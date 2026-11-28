@@ -11,6 +11,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-11-28
+
 ### Added
 - Página inicial **Hoje**: a home da Makima vira um painel do dia — o que está acontecendo agora (foco ativo e próximo compromisso), o que pede ação (tarefas vencidas, contas a pagar, aniversários) e "Seus números" que você escolhe, oculta e reordena. A aba **Agentes** traz a grade de agentes com um número vivo e a ação rápida de cada um. Barra inferior no celular.
 - Home: **captura universal** — uma linha ("gastei 32 no ifood", "ligar pro contador amanhã", "comprar presente @Bia") vira gasto, receita ou tarefa, sempre mostrando o que foi entendido antes de salvar e com Desfazer.
@@ -688,7 +690,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.61.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.62.0...HEAD
+[0.62.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.60.0...v0.61.0
 [0.60.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.58.1...v0.59.0
