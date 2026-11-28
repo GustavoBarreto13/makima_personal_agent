@@ -14,7 +14,7 @@ export interface DueInfo {
 }
 
 /** "Hoje", "Amanhã", "Ontem", dia da semana (próximos 6 dias), ou "12 set" — com a hora, se houver. */
-export function dueInfo(task: Pick<Task, 'due_date' | 'due_time'>, today: string): DueInfo {
+export function dueInfo(task: Pick<Task, 'due_date' | 'due_time'> & { type?: Task['type'] }, today: string): DueInfo {
   if (!task.due_date) return { label: '', tone: 'none', days: null }
   const days = diffDays(today, task.due_date)
   let label: string
@@ -24,7 +24,8 @@ export function dueInfo(task: Pick<Task, 'due_date' | 'due_time'>, today: string
   else if (days > 1 && days <= 6) label = WEEKDAYS_SHORT[parseISODate(task.due_date).getDay()]
   else label = fmtDate(task.due_date)
   if (task.due_time) label += ` ${task.due_time}`
-  const tone: DueTone = days < 0 ? 'overdue' : days === 0 ? 'today' : days <= 2 ? 'soon' : 'later'
+  // Evento que já passou não está "atrasado": compromisso não se conclui — fica neutro (sem vermelho).
+  const tone: DueTone = days < 0 ? (task.type === 'event' ? 'none' : 'overdue') : days === 0 ? 'today' : days <= 2 ? 'soon' : 'later'
   return { label, tone, days }
 }
 
@@ -72,16 +73,17 @@ export function fmtMinutes(min: number): string {
 }
 
 /** Faixa de vencimento para facetas/agrupamentos (ordenável pela posição em DUE_BUCKETS). */
-export type DueBucket = 'overdue' | 'today' | 'tomorrow' | 'week' | 'later' | 'none'
+export type DueBucket = 'overdue' | 'past' | 'today' | 'tomorrow' | 'week' | 'later' | 'none'
 export const DUE_BUCKETS: { value: DueBucket; label: string }[] = [
-  { value: 'overdue', label: 'Atrasadas' }, { value: 'today', label: 'Hoje' }, { value: 'tomorrow', label: 'Amanhã' },
+  { value: 'overdue', label: 'Atrasadas' }, { value: 'past', label: 'Passados' }, { value: 'today', label: 'Hoje' }, { value: 'tomorrow', label: 'Amanhã' },
   { value: 'week', label: 'Próximos 7 dias' }, { value: 'later', label: 'Depois' }, { value: 'none', label: 'Sem data' },
 ]
 
-export function dueBucket(task: Pick<Task, 'due_date'>, today: string): DueBucket {
+export function dueBucket(task: Pick<Task, 'due_date'> & { type?: Task['type'] }, today: string): DueBucket {
   if (!task.due_date) return 'none'
   const days = diffDays(today, task.due_date)
-  if (days < 0) return 'overdue'
+  // Evento passado vai para "Passados", nunca para "Atrasadas" (compromisso não se conclui).
+  if (days < 0) return task.type === 'event' ? 'past' : 'overdue'
   if (days === 0) return 'today'
   if (days === 1) return 'tomorrow'
   return days <= 7 ? 'week' : 'later'

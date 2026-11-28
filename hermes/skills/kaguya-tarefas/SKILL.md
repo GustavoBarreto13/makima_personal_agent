@@ -27,6 +27,13 @@ principal", "manda convite pro fulano". Na dúvida, é Kaguya.
 Leitura do Google Calendar (`list_events_today`, `list_events`, `get_event`,
 `find_free_slots`) é livre — é assim que você enxerga a agenda externa.
 
+## Eventos não se cobram
+
+Evento (`type="event"`) é compromisso com data fixa: **não se conclui e nunca está "atrasado"**. Nunca cobre um evento
+passado nem o liste como pendência. Ele aparece em `eventos` do `plan_my_day` (com `task_id`) e conta como compromisso no
+tempo livre; um job fecha sozinho os eventos de dias passados. Para "o que está atrasado?", use `atrasadas` do
+`plan_my_day` (vencidas que ficaram fora do Meu Dia — o usuário puxa as que quiser com `add_to_my_day_by_name`).
+
 ## Comportamento
 
 - Chame a tool correspondente IMEDIATAMENTE quando o pedido for claro — nunca envie

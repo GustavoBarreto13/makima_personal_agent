@@ -38,7 +38,8 @@ def list_completed(
         ``{"items": [...], "total": n, "by_day": {"YYYY-MM-DD": n}}``. Cada item traz
         ``completed_day`` (dia local), ``project_name`` e ``context``. **Listagem**.
     """
-    where = ["t.deleted_at IS NULL", "t.completed_at IS NOT NULL"]
+    # Evento fechado sozinho (job close_past_events) não entra nas concluídas: não é "tarefa feita".
+    where = ["t.deleted_at IS NULL", "t.completed_at IS NOT NULL", "t.type <> 'event'"]
     params: dict = {}
     if start_date:
         where.append(f"{_DAY_LOCAL} >= %(a)s")

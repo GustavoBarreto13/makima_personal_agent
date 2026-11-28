@@ -29,6 +29,7 @@ from scheduler.jobs import (
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
+    run_close_past_events,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -237,6 +238,14 @@ JOBS: list[ScheduledJob] = [
         trigger=every(minutes=1),
         description="Lembretes do app por push: tarefas/eventos com hora, hábitos, aniversários, reuniões do Google e resumo das 07:30",
         quiet_success=True,
+    ),
+    # Fecha sozinho os eventos da Kaguya de dias passados (compromisso não se "conclui"): limpa as listas e,
+    # nas recorrentes, faz nascer a próxima ocorrência. 00:10, já no dia seguinte ao evento.
+    ScheduledJob(
+        name="close_past_events",
+        func=run_close_past_events,
+        trigger=daily_at(0, 10),
+        description="Fecha os eventos da Kaguya de dias passados (não contam como tarefa feita)",
     ),
     # kaguya_due_reminders (lembrete pontual de tarefas via WhatsApp) — DESATIVADO a
     # pedido do usuário logo depois de testado em produção ("não gostei, deixa só pelo

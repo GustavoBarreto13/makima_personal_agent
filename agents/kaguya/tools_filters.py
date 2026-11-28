@@ -30,6 +30,7 @@ from typing import Optional
 from psycopg2.extras import Json
 
 from agents.db import get_conn, run_select, run_dml
+from agents.kaguya.task_state import is_overdue_eligible, overdue_sql
 from agents.kaguya.tz import now_sp as _tz_now_sp, today_sp as _tz_today_sp
 
 # Incremento padrão entre posições manuais na sidebar (mesma constante semântica das listas).
@@ -244,6 +245,8 @@ def _build_where_from_rules(rules: dict, default_open: bool = True):
                 elif op == "overdue":
                     # Vencida = data no passado (CURRENT_DATE é palavra SQL, não entrada do usuário).
                     fragments.append("t.due_date < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date")
+                    # Evento nunca fica vencido (compromisso não se conclui) — regra em task_state.
+                    fragments.append(overdue_sql("t"))
                 elif op == "within":
                     # Janela [hoje, hoje+N]: resolve o atalho em Python e parametriza as duas pontas.
                     hi = _resolve_relative_date(value) or _today()
@@ -506,7 +509,10 @@ def list_today_overdue(space: Optional[str] = None) -> list:
         {"field": "due_date", "op": "before", "value": (_today() + timedelta(days=1)).isoformat()},
     ]}
     # ``before amanhã`` = ``<= hoje`` (datas civis): pega hoje e tudo que está vencido.
-    return _run_filter_rules(rules, space)["tasks"]
+    tarefas = _run_filter_rules(rules, space)["tasks"]
+    # Evento de dias passados não é "vencido": compromisso não se conclui (task_state).
+    hoje = _today().isoformat()
+    return [t for t in tarefas if t.get("due_date") == hoje or is_overdue_eligible(t)]
 
 
 # ─────────────────────────────────────────────────────────────────────────────

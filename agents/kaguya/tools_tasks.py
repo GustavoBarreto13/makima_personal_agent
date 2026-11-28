@@ -30,7 +30,7 @@ from agents.kaguya.tools_projects import resolve_project_id_by_name
 from agents.kaguya.tools_tags import _set_task_tags, _attach_tags
 from agents.kaguya.tz import now_sp as _tz_now_sp, today_sp as _tz_today_sp
 # Regra única de "o que cobra": tipo da coluna do Kanban + status GTD (ver task_state.py).
-from agents.kaguya.task_state import chargeable_sql, flow_state
+from agents.kaguya.task_state import chargeable_sql, flow_state, is_overdue_eligible, overdue_sql
 
 # Incremento padrão entre posições manuais (mesma constante semântica do Journal).
 _POSITION_STEP = 1000
@@ -754,7 +754,11 @@ def list_tasks_today(space: Optional[str] = None, only_chargeable: bool = False)
         item["context"] = r.get("context") or "personal"
         item["flow_state"] = flow_state(item)
         # due_date já é string ISO aqui; compara como texto (ISO ordena cronologicamente).
-        (due_today if item["due_date"] == today else overdue).append(item)
+        if item["due_date"] == today:
+            due_today.append(item)
+        elif is_overdue_eligible(item):
+            # Evento de dias passados não é "atrasado": compromisso não se conclui (task_state).
+            overdue.append(item)
     # Anexa a recorrência ativa (glyph/eco) e as tags às tarefas das duas seções.
     _attach_recurrence(overdue)
     _attach_recurrence(due_today)
@@ -856,6 +860,7 @@ def list_tasks_due_for_reminder() -> list[dict]:
           AND t.deleted_at IS NULL
           AND t.completed_at IS NULL
           AND {chargeable_sql()}
+          AND {overdue_sql()}
           AND t.due_reminder_sent_at IS NULL
           AND t.due_date IS NOT NULL
           AND p.archived_at IS NULL
@@ -2698,6 +2703,70 @@ def _gcal_events_for_day(day_str: str) -> tuple[list[dict], list[tuple[int, int]
         return [], [], [], [], False
 
 
+def _kaguya_events_for_day(day_str: str, plano_ids: set) -> list[dict]:
+    """Lista os eventos (tarefas ``type="event"``) da Kaguya que caem em ``day_str``.
+
+    Eventos criados na Kaguya moram no banco (e só são espelhados no Google no calendário
+    "Kaguya — Tarefas", que o Meu Dia exclui de propósito para não duplicar). Sem esta
+    função eles não apareciam em lugar nenhum do Meu Dia.
+
+    Reaproveita ``tools_calendar.list_tasks_in_range`` (traz ``context``, recorrentes
+    virtuais e ignora listas arquivadas). Nunca levanta: qualquer falha devolve ``[]``.
+
+    Args:
+        day_str: Dia no formato "YYYY-MM-DD".
+        plano_ids: Ids de tarefas já no plano de hoje (evita mostrar o mesmo evento 2×).
+
+    Returns:
+        Lista de dicts no mesmo formato de ``_gcal_events_for_day`` (``id``, ``title``,
+        ``start``, ``end``, ``all_day``, ``calendar_id``, ``calendar_name``, ``color``,
+        ``context``, ``location``) mais ``task_id`` e ``is_virtual``.
+    """
+    try:
+        from agents.kaguya.tools_calendar import list_tasks_in_range
+        from agents.kaguya.tz import SP_TZ
+
+        itens = list_tasks_in_range(day_str, day_str)
+        saida: list[dict] = []
+        for t in itens:
+            if t.get("type") != "event":
+                continue
+            task_id = t.get("series_task_id") or t["id"]
+            if task_id in plano_ids:
+                continue  # já aparece no plano/linha do dia como bloco de tempo
+
+            # Duração padrão de 30 min quando o evento só tem hora de início.
+            duracao = t.get("duration_min") or 30
+            inicio = fim = None
+            if t.get("start_at"):
+                inicio = datetime.fromisoformat(t["start_at"]).astimezone(SP_TZ)
+                fim = (
+                    datetime.fromisoformat(t["end_at"]).astimezone(SP_TZ)
+                    if t.get("end_at") else inicio + timedelta(minutes=duracao)
+                )
+            elif t.get("due_time"):
+                inicio = datetime.fromisoformat(f"{t['due_date']}T{t['due_time']}").replace(tzinfo=SP_TZ)
+                fim = inicio + timedelta(minutes=duracao)
+
+            saida.append({
+                "id": f"kaguya:{t['id']}",
+                "title": t.get("title") or "(sem título)",
+                "start": inicio.isoformat() if inicio else None,
+                "end": fim.isoformat() if fim else None,
+                "all_day": inicio is None,
+                "calendar_id": "kaguya",
+                "calendar_name": "Kaguya",
+                "color": None,
+                "context": t.get("context") or "personal",
+                "location": "",
+                "task_id": task_id,
+                "is_virtual": bool(t.get("is_virtual")),
+            })
+        return saida
+    except Exception:
+        return []
+
+
 def _free_time_for_day(
     day: date,
     eventos_tuplas: list,
@@ -2802,6 +2871,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
         JOIN task_projects p ON p.id = t.project_id
         LEFT JOIN tasks mae ON mae.id = t.parent_id
         WHERE t.my_day_date < %(hoje)s
+          AND {overdue_sql()}
           AND t.completed_at IS NULL
           AND t.deleted_at IS NULL
           AND p.archived_at IS NULL
@@ -2836,6 +2906,31 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
         {"hoje": hoje_str, "janela_fim": janela_fim_str},
     )
 
+    # ── Atrasadas: venceram antes de hoje, nunca entraram no Meu Dia, ainda abertas ──
+    # Visão para o usuário PUXAR o que quiser (botão "Puxar"). Fora daqui: evento (não se
+    # conclui), o que já está no plano de hoje ou nas pendências de ontem, e o que não cobra
+    # (Homolog/Blocked/Backlog, aguardando/algum dia — chargeable_sql).
+    atrasadas_rows = run_select(
+        f"""
+        SELECT {campos}, p.name AS project_name, p.context, mae.title AS parent_title
+        FROM tasks t
+        JOIN task_projects p ON p.id = t.project_id
+        LEFT JOIN task_columns c ON c.id = t.column_id
+        LEFT JOIN tasks mae ON mae.id = t.parent_id
+        WHERE t.due_date < %(hoje)s
+          AND t.my_day_date IS NULL
+          AND {chargeable_sql()}
+          AND {overdue_sql()}
+          AND t.completed_at IS NULL
+          AND t.deleted_at IS NULL
+          AND p.archived_at IS NULL
+          AND p.deleted_at IS NULL
+          AND (t.start_date IS NULL OR t.start_date <= %(hoje)s)
+        ORDER BY t.due_date, t.priority DESC
+        """,
+        {"hoje": hoje_str},
+    )
+
     # Serializa, anexa tags e assignees em bloco (sem N+1).
     # run_select já devolveu dicts — _serialize_task e r["project_name"] funcionam normalmente.
     # parent_title (novo) é injetado diretamente na tarefa serializada para o frontend.
@@ -2857,6 +2952,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
     plano = _prepare(plano_rows)
     pendencias = _prepare(pendencias_rows)
     sugestoes = _prepare(sugestoes_rows)
+    atrasadas = _prepare(atrasadas_rows)
 
     # Partição por contexto (spec 038, US2) — pura filtragem em memória, sem query extra.
     def _split(items: list) -> tuple[list, list]:
@@ -2867,6 +2963,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
     plano_work, plano_personal = _split(plano)
     pendencias_work, pendencias_personal = _split(pendencias)
     sugestoes_work, sugestoes_personal = _split(sugestoes)
+    atrasadas_work, atrasadas_personal = _split(atrasadas)
 
     # ── Hábitos selecionados para o Meu Dia deste dia (spec 067) ──
     # Hábito NÃO selecionado é invisível aqui — `add_habit_to_my_day` é a única forma de
@@ -2891,6 +2988,19 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
     eventos_serial, eventos_tuplas, eventos_tuplas_work, eventos_tuplas_personal, cal_ok = (
         _gcal_events_for_day(hoje_str)
     )
+
+    # Eventos criados na Kaguya (tarefas type="event"): vão para a Agenda/linha do dia e contam
+    # como compromisso na capacity e no tempo livre, igual aos do Google.
+    for ev in _kaguya_events_for_day(hoje_str, {t["id"] for t in plano}):
+        eventos_serial.append(ev)
+        if not ev["all_day"] and ev["start"] and ev["end"]:
+            ini = datetime.fromisoformat(ev["start"])
+            fim = datetime.fromisoformat(ev["end"])
+            tupla = (ini.hour * 60 + ini.minute, fim.hour * 60 + fim.minute)
+            if tupla[1] > tupla[0]:
+                eventos_tuplas.append(tupla)
+                (eventos_tuplas_work if ev["context"] == "work" else eventos_tuplas_personal).append(tupla)
+    eventos_serial.sort(key=lambda e: (not e["all_day"], e["start"] or ""))
 
     # Hábitos selecionados entram na estimativa total e na de Pessoal (nunca na de
     # Trabalho — spec 067 decisão de produto, hábitos não têm contexto).
@@ -2933,6 +3043,9 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
             "pendencias_ontem_personal": pendencias_personal,
             "sugestoes_work": [],
             "sugestoes_personal": sugestoes_personal,
+            "atrasadas": atrasadas_personal,
+            "atrasadas_work": [],
+            "atrasadas_personal": atrasadas_personal,
             "capacity_work": compute_capacity([], [], calendar_ok=cal_ok),
             "capacity_personal": cap_personal,
             "eventos": eventos_serial,
@@ -2955,6 +3068,10 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
         "pendencias_ontem_personal": pendencias_personal,
         "sugestoes_work": sugestoes_work,
         "sugestoes_personal": sugestoes_personal,
+        # Atrasadas (due_date < hoje, fora do plano): o usuário puxa o que quiser.
+        "atrasadas": atrasadas,
+        "atrasadas_work": atrasadas_work,
+        "atrasadas_personal": atrasadas_personal,
         "capacity_work": cap_work,
         "capacity_personal": cap_personal,
         # Eventos do Google Calendar do dia (já filtrados por visibilidade).

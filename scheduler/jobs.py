@@ -278,6 +278,24 @@ def run_gcal_mirror() -> None:
         )
 
 
+def run_close_past_events() -> None:
+    """Fecha os eventos da Kaguya cujo dia já passou (`scripts/close_past_events.py`).
+
+    Chama `run()` direto (sem subprocesso): é uma função pura que não usa `sys.exit`. Cada
+    evento é fechado isoladamente; se algum falhar, levantamos para o runner registrar e alertar.
+
+    Raises:
+        RuntimeError: Se um ou mais eventos não puderam ser fechados.
+    """
+    from scripts.close_past_events import run
+
+    outcome = run()
+    if outcome["errors"]:
+        raise RuntimeError(
+            f"close_past_events: {len(outcome['errors'])} evento(s) não fechado(s) — ids {outcome['errors'][:10]}"
+        )
+
+
 def run_kaguya_due_reminders() -> None:
     """Executa o lembrete periódico de tarefas com vencimento (Kaguya) — spec 064 US5.
 

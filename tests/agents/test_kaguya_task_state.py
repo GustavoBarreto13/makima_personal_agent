@@ -217,3 +217,12 @@ def test_reorder_columns_persiste_a_ordem_e_valida(board):
     outra = P.create_project("Outra")["id"]
     assert P.reorder_columns(outra, nova)["status"] == "error"
     assert [c["id"] for c in P.list_columns(board["pid"])] == nova
+
+
+def test_overdue_sql_e_is_overdue_eligible_tiram_evento():
+    """Evento nunca fica "atrasado": compromisso com data fixa não se conclui."""
+    assert S.overdue_sql() == "(t.type IS NULL OR t.type NOT IN ('event'))"
+    assert S.overdue_sql("x") == "(x.type IS NULL OR x.type NOT IN ('event'))"
+    assert S.is_overdue_eligible({"type": "event"}) is False
+    assert S.is_overdue_eligible({"type": "task"}) is True
+    assert S.is_overdue_eligible({}) is True

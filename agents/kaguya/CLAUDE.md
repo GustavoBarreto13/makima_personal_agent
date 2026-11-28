@@ -712,6 +712,24 @@ URL quando o local já é um link (Google Meet etc.).
 
 ---
 
+### Meu Dia — Atrasadas e eventos da Kaguya
+
+- **`atrasadas` / `atrasadas_work` / `atrasadas_personal`** em `list_my_day`: `due_date < hoje`, `type` ≠ evento, aberta, cobrável
+  (`chargeable_sql`), lista viva, `start_date` já chegou e **`my_day_date IS NULL`** (quem já está no plano/pendências fica de fora).
+  É uma visão para o usuário **puxar** (`add_to_my_day`); não entra na capacity. Modo férias: igual às sugestões (só Pessoal).
+- **Eventos da Kaguya em `eventos`**: `_kaguya_events_for_day` reusa `list_tasks_in_range` e devolve tarefas `type="event"` do dia no
+  formato do Google (`calendar_id="kaguya"`, `calendar_name="Kaguya"`) mais `task_id`/`is_virtual`. Horário: `start_at`/`end_at`, senão
+  `due_time` + `duration_min` (30 min se vazio), senão dia inteiro. Entram nas tuplas de capacity e no tempo livre; evento que já está no
+  plano não duplica. Falha isolada (`[]`).
+
+- **Eventos fechados sozinhos** (`scripts/close_past_events.py`, job `close_past_events`, 00:10): `type='event'` aberto com
+  `due_date` antes de hoje (fuso SP) é concluído com `complete_task(cascade=True)`, um por vez (falha isolada). Recorrente gera a próxima.
+  Evento fechado **não** é "tarefa feita": `tools_stats` e `tools_logbook` filtram `t.type <> 'event'` e `gcal_sync` não põe "✓" no título.
+  1ª execução fecha o histórico — conferir com `--dry-run` antes.
+- **Digest matinal**: `build_digest_context` junta `tools_tasks._kaguya_events_for_day` a `events` (com `summary`, para o renderizador do
+  Google) e às tuplas de capacidade; evento sai de `today_tasks`/próximas ações/rápidas (não é item a sugerir). Modo férias filtra os de trabalho.
+- **Front** (`lib/taskView.ts`): `dueInfo`/`dueBucket` recebem o `type`; evento passado é tom neutro e faixa "Passados" (`'past'`).
+
 ## Spec 075 — espaço Trabalho/Pessoal, agenda, adiar/aguardar/dependências e planejamento
 
 Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referencia/POSTGRES.md`):
@@ -809,6 +827,10 @@ validação), nem uma delegada ou "algum dia". Antes disso o digest, o Conselho 
   `list_tasks_awaiting()` (Homolog/Blocked) e a lista GTD `waiting` vão para as IAs só como **contexto**
   ("aguardando — não cobre"); o prompt do digest e do Hermes proíbem cobrar esses estados.
 - `annotate_flow_state(tasks)` anexa `column_kind`/`flow_state` a listas de outras queries (Próximas Ações, Rápidas).
+- **Evento nunca atrasa** (`NON_OVERDUE_TYPES = ("event",)`, `overdue_sql()`, `is_overdue_eligible()`): compromisso com data fixa não se
+  conclui, então não entra em `overdue` de `list_tasks_today` (digest, resumo 07:30, Hub, Violet), no alarme "venceu"
+  (`list_tasks_due_for_reminder`), nas Pendências de ontem, na seção Atrasadas do Meu Dia, no op `overdue` da DSL nem em "Hoje + Vencidas".
+  O `chargeable_sql()` não muda: o push "começa em N min" do evento segue valendo.
 
 ---
 

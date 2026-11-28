@@ -22,6 +22,8 @@ COLUMN_KINDS = ("backlog", "blocked", "todo", "doing", "review", "done")
 NON_CHARGEABLE_KINDS = ("backlog", "blocked", "review")
 # Status GTD que também não cobram: delegada (aguardando) e algum dia.
 NON_CHARGEABLE_GTD = ("waiting", "someday")
+# Tipos de tarefa que nunca ficam "atrasados": compromisso com data fixa não se conclui.
+NON_OVERDUE_TYPES = ("event",)
 
 # Sinônimos (já normalizados: minúsculo, sem acento) → tipo da coluna.
 _SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -109,6 +111,47 @@ def chargeable_sql(t: str = "t", c: str = "c") -> str:
         f"(({c}.kind IS NULL OR {c}.kind NOT IN ({kinds})) "
         f"AND ({t}.gtd_status IS NULL OR {t}.gtd_status NOT IN ({gtd})))"
     )
+
+
+def overdue_sql(t: str = "t") -> str:
+    """Gerar o trecho SQL que tira da conta de "atrasadas" o que não pode atrasar.
+
+    Evento/compromisso não precisa ser concluído: passou o dia, acabou. Por isso nunca
+    entra em atrasadas nem dispara cobrança de "venceu" (o aviso do evento é o push
+    antes do início, que usa outra regra).
+
+    Args:
+        t: Alias da tabela ``tasks`` na query.
+
+    Returns:
+        Fragmento SQL booleano, já entre parênteses.
+
+    Example:
+        >>> overdue_sql()
+        "(t.type IS NULL OR t.type NOT IN ('event'))"
+    """
+    tipos = ", ".join(f"'{x}'" for x in NON_OVERDUE_TYPES)
+    return f"({t}.type IS NULL OR {t}.type NOT IN ({tipos}))"
+
+
+def is_overdue_eligible(task: dict) -> bool:
+    """Dizer se uma tarefa pode ser cobrada como "atrasada" (versão Python de ``overdue_sql``).
+
+    Args:
+        task: Dict com a chave ``type`` (ausente vale tarefa comum).
+
+    Returns:
+        False para evento; True para o resto.
+
+    Example:
+        >>> is_overdue_eligible({"type": "event"})
+        False
+        >>> is_overdue_eligible({"type": "task"})
+        True
+        >>> is_overdue_eligible({})
+        True
+    """
+    return task.get("type") not in NON_OVERDUE_TYPES
 
 
 def flow_state(task: dict) -> str:

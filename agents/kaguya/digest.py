@@ -319,6 +319,22 @@ def build_digest_context(today: date | None = None) -> dict:
         except Exception as exc:  # noqa: BLE001 — melhor esforço, nunca derruba o digest
             logger.warning("Falha ao filtrar eventos de trabalho do digest: %s", exc)
 
+    # Eventos criados na Kaguya (tarefas type="event") moram no banco e o espelho no Google é
+    # excluído acima — entram aqui como compromisso da agenda (mesmo formato dos do Google, com
+    # `summary`), e saem das listas de ação: evento não é item a sugerir nem a cobrar.
+    try:
+        from agents.kaguya.tools_tasks import _kaguya_events_for_day
+        for ev in _kaguya_events_for_day(today.isoformat(), set()):
+            if hide_work and ev["context"] == "work":
+                continue
+            events.append({**ev, "summary": ev["title"]})
+    except Exception as exc:  # noqa: BLE001 — melhor esforço, nunca derruba o digest
+        logger.warning("Falha ao buscar os eventos da Kaguya para o digest: %s", exc)
+    events.sort(key=lambda e: _parse_minutes(e.get("start")) if _parse_minutes(e.get("start")) is not None else -1)
+    tasks_today = {**tasks_today, "today": [t for t in tasks_today["today"] if t.get("type") != "event"]}
+    next_actions = [t for t in next_actions if t.get("type") != "event"]
+    quick = [t for t in quick if t.get("type") != "event"]
+
     candidate_tasks = tasks_today["overdue"] + tasks_today["today"] + next_actions
     seen_ids: set[int] = set()
     estimado_work = estimado_personal = 0

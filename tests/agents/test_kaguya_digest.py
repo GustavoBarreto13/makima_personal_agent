@@ -150,3 +150,35 @@ def test_aniversarios_do_digest_respeitam_o_espaco_e_nao_derrubam_o_digest(monke
     assert D._upcoming_birthdays(date(2026, 6, 1), hide_work=False) == []
     monkeypatch.setattr(K, "upcoming_birthdays", lambda **_: {"status": "error", "message": "x"})
     assert D._upcoming_birthdays(date(2026, 6, 1), hide_work=False) == []
+
+
+def test_digest_evento_da_kaguya_vai_para_a_agenda_e_sai_das_tarefas(monkeypatch):
+    """Evento criado na Kaguya aparece como compromisso (com `summary`), ocupa o tempo e não é tarefa a sugerir."""
+    from agents.kaguya import tools_tasks
+
+    ev = {"id": "kaguya:9", "title": "Dentista", "start": "2026-06-01T14:00:00-03:00",
+          "end": "2026-06-01T15:00:00-03:00", "all_day": False, "calendar_id": "kaguya",
+          "calendar_name": "Kaguya", "context": "personal", "task_id": 9}
+    ev_trab = {**ev, "id": "kaguya:10", "title": "Reunião", "context": "work", "task_id": 10,
+               "start": "2026-06-01T10:00:00-03:00", "end": "2026-06-01T11:00:00-03:00"}
+    monkeypatch.setattr(tools_tasks, "_kaguya_events_for_day", lambda d, ids: [ev, ev_trab])
+    base = _build(monkeypatch, date(2026, 6, 1))
+    assert [e["summary"] for e in base["events"]] == ["Reunião", "Dentista"]   # ordenado por horário
+    # os dois compromissos (2h, dentro do expediente) descontam do tempo livre do trabalho
+    assert base["free_time"]["work"]["livre_min"] == 480 - 120
+
+
+def test_digest_evento_em_today_tasks_nao_vira_tarefa(monkeypatch):
+    from agents.kaguya import tools_tasks
+
+    monkeypatch.setattr(tools_tasks, "_kaguya_events_for_day", lambda d, ids: [])
+    from agents.kaguya import digest as D
+    ctx = _build(monkeypatch, date(2026, 6, 1))
+    assert {t["id"] for t in ctx["today_tasks"]} == {1, 2}
+    # reconstrói com um evento disfarçado de tarefa vindo de list_tasks_today
+    from agents.kaguya import tools_tasks as TT
+    original = TT.list_tasks_today
+    monkeypatch.setattr(TT, "list_tasks_today", lambda **kw: {
+        "overdue": [], "today": original()["today"] + [{**_task(3, "personal", 30), "type": "event"}]})
+    ctx = D.build_digest_context(date(2026, 6, 1))
+    assert {t["id"] for t in ctx["today_tasks"]} == {1, 2}

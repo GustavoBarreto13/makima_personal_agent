@@ -4,7 +4,7 @@
 
 import { DndContext } from '@dnd-kit/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { DayTimeline } from './DayTimeline'
 import type { Task, TimelineEvent } from '../types'
 
@@ -41,6 +41,16 @@ describe('Linha do dia', () => {
     expect(slot.classList.contains('kn-tl-tiny')).toBe(true)
     expect(slot.getAttribute('title')).toContain('Evento a')
     expect(slot.getAttribute('title')).toContain('09:00')
+  })
+
+  it('evento da Kaguya (com task_id) abre a tarefa; o do Google continua só leitura', () => {
+    const onOpen = vi.fn()
+    const { getByRole, queryByRole } = render(
+      <DndContext><DayTimeline today="2026-06-01" plano={[]} eventos={[{ ...ev('k', '09:00', '10:00'), task_id: 42 }, ev('g', '11:00', '12:00')]} sources={[]} onToggleCalendar={vi.fn()} onOpen={onOpen} onResize={vi.fn()} onClearBlock={vi.fn()} /></DndContext>,
+    )
+    fireEvent.click(getByRole('button', { name: 'Evento k' }))
+    expect(onOpen).toHaveBeenCalledWith(42)
+    expect(queryByRole('button', { name: 'Evento g' })).toBeNull()
   })
 
   it('bloco de 1 hora mostra o intervalo todo', () => {

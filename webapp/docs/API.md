@@ -614,6 +614,9 @@ Meu Dia de hoje). `GET /api/tasks/my-day` ganhou a chave `habitos` (spec 067) �
 selecionados via as duas rotas acima; sua `duration_min` já entra somada em `capacity`/
 `capacity_personal` (nunca `capacity_work` — hábitos não têm contexto) e não é afetada pelo modo
 férias.
+`GET /api/tasks/my-day` também traz `atrasadas`/`atrasadas_work`/`atrasadas_personal` (vencidas
+antes de hoje, fora do Meu Dia, nunca evento) e, em `eventos`, os eventos criados na Kaguya
+(`calendar_id: "kaguya"`, com `task_id` para abrir a tarefa).
 
 ### Tiny Experiments (spec 029)
 

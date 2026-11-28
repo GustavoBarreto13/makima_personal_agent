@@ -49,6 +49,7 @@ def _completions(start: date, end: date, space: Optional[str]) -> list[dict]:
                p.id AS project_id, p.name AS project_name, p.context
           FROM tasks t JOIN task_projects p ON p.id = t.project_id
          WHERE t.deleted_at IS NULL AND t.parent_id IS NULL AND t.completed_at IS NOT NULL
+           AND t.type <> 'event'  -- evento fechado sozinho não é "tarefa feita"
            AND {_LOCAL_DAY} BETWEEN %(a)s AND %(b)s {clause}
         """,
         params,
@@ -79,6 +80,7 @@ def _count_completed(start: date, end: date, space: Optional[str]) -> int:
     return int(run_select(
         f"SELECT COUNT(*) AS n FROM tasks t JOIN task_projects p ON p.id = t.project_id "
         f"WHERE t.deleted_at IS NULL AND t.parent_id IS NULL AND t.completed_at IS NOT NULL "
+        f"AND t.type <> 'event' "
         f"AND {_LOCAL_DAY} BETWEEN %(a)s AND %(b)s {clause}", params)[0]["n"])
 
 

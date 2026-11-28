@@ -110,7 +110,9 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
 
       {allDay.length > 0 && (
         <div className="kn-tl-allday">
-          {allDay.map((e) => <span key={e.id} className="kn-tl-chip" style={{ '--kn-cc': e.color || 'var(--ds-ink-4)' } as CSSProperties} title={`${e.calendar_name} — dia inteiro`}>{e.title}</span>)}
+          {allDay.map((e) => (e.task_id != null
+            ? <button key={e.id} type="button" className="kn-tl-chip" style={{ '--kn-cc': e.color || 'var(--ds-ink-4)' } as CSSProperties} title={`${e.calendar_name} — dia inteiro`} onClick={() => onOpen(e.task_id!)}>{e.title}</button>
+            : <span key={e.id} className="kn-tl-chip" style={{ '--kn-cc': e.color || 'var(--ds-ink-4)' } as CSSProperties} title={`${e.calendar_name} — dia inteiro`}>{e.title}</span>))}
         </div>
       )}
 
@@ -124,7 +126,9 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
           return (
             <div key={e.id} className={`kn-tl-slot kn-tl-event${blocked.length > 0 ? ' kn-tl-half' : ''}${dur < TINY_MIN ? ' kn-tl-tiny' : ''}`} style={{ top: top(s), height: height(dur), '--kn-cc': e.color || 'var(--ds-ink-4)' } as CSSProperties} title={`${e.title} · ${minToLabel(s)}${e.end ? `–${minToLabel(timeToMin(e.end))}` : ''} · ${e.calendar_name}${e.location ? ` · ${e.location}` : ''}`}>
               <span className="ds-mono">{minToLabel(s)}{e.end && dur >= TINY_MIN ? `–${minToLabel(timeToMin(e.end))}` : ''}</span>
-              <b>{e.title}</b>
+              {e.task_id != null
+                ? <button type="button" className="kn-main" onClick={() => onOpen(e.task_id!)}><b>{e.title}</b></button>
+                : <b>{e.title}</b>}
               {e.location && dur >= TINY_MIN && <a href={mapsLinkFor(e.location)} target="_blank" rel="noreferrer" title={e.location}>{e.location}</a>}
             </div>
           )

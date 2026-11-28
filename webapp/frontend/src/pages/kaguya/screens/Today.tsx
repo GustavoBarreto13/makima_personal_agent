@@ -67,6 +67,8 @@ function TodayBody({ data }: { data: MyDayResponse }) {
   const deps = useMemo(() => ({ reload: k.reload }), [k.reload])
   const sensors = useDndSensors()
   const [dragId, setDragId] = useState<number | null>(null)
+  // "Atrasadas" pode ser longa: mostra 5 e abre o resto sob demanda (não empurra o plano pra baixo).
+  const [allLate, setAllLate] = useState(false)
   // O Modo férias saiu da tela (o espaço Trabalho/Pessoal já cobre). Quem ainda o tinha ligado tem o trabalho escondido
   // pelo servidor sem como desligar: desliga uma vez, em silêncio.
   useEffect(() => { if (data.hide_work) void kaguyaApi.setMyDayPrefs(false).then(k.reload).catch(() => {}) }, [data.hide_work]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,6 +87,7 @@ function TodayBody({ data }: { data: MyDayResponse }) {
   const plano = pick(data.plano_work, data.plano_personal, data.plano)
   const pendencias = pick(data.pendencias_ontem_work, data.pendencias_ontem_personal, data.pendencias_ontem)
   const sugestoes = pick(data.sugestoes_work, data.sugestoes_personal, data.sugestoes)
+  const atrasadas = pick(data.atrasadas_work ?? [], data.atrasadas_personal ?? [], data.atrasadas ?? [])
   const eventos = space === 'all' ? data.eventos : data.eventos.filter((e) => e.context === space)
   const now = new Date()
   const total = data.capacity.no_plano
@@ -246,6 +249,18 @@ function TodayBody({ data }: { data: MyDayResponse }) {
               </section>
             )}
 
+            {atrasadas.length > 0 && (
+              <section aria-labelledby="kn-late">
+                <SectionHeader id="kn-late" title="Atrasadas" mono={`${atrasadas.length} · vencidas, fora do plano`} />
+                {rows(allLate ? atrasadas : atrasadas.slice(0, 5), { suggestion: true })}
+                {atrasadas.length > 5 && (
+                  <Button size="sm" variant="ghost" onClick={() => setAllLate((v) => !v)}>
+                    {allLate ? 'Mostrar menos' : `Ver todas (${atrasadas.length})`}
+                  </Button>
+                )}
+              </section>
+            )}
+
             <section aria-labelledby="kn-plano">
               <SectionHeader id="kn-plano" title="Plano de hoje" mono={`${plano.length}`} />
               {split ? (
@@ -272,7 +287,9 @@ function TodayBody({ data }: { data: MyDayResponse }) {
                   {eventos.map((e) => (
                     <li key={e.id}>
                       <span className="ds-mono">{e.all_day ? 'dia todo' : `${e.start?.slice(11, 16)}–${e.end?.slice(11, 16)}`}</span>
-                      <span>{e.title}</span>
+                      {e.task_id != null
+                        ? <button type="button" className="kn-main" onClick={() => k.openTask(e.task_id!)}><span className="kn-title">{e.title}</span></button>
+                        : <span>{e.title}</span>}
                       <span className="kn-proj">{e.calendar_name}{e.context === 'work' ? ' · trabalho' : ''}</span>
                     </li>
                   ))}

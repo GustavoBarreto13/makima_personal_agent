@@ -115,6 +115,15 @@ describe('esquema da coleção de tarefas', () => {
       .toEqual(['overdue', 'today', 'tomorrow', 'week', 'later', 'none'])
   })
 
+  it('evento passado não é atrasado: tom neutro e faixa "Passados"', () => {
+    expect(dueInfo({ due_date: '2026-06-09', due_time: null, type: 'event' }, TODAY)).toMatchObject({ label: 'Ontem', tone: 'none' })
+    expect(dueInfo({ due_date: '2026-06-09', due_time: null, type: 'task' }, TODAY)).toMatchObject({ tone: 'overdue' })
+    expect(dueBucket({ due_date: '2026-06-09', type: 'event' }, TODAY)).toBe('past')
+    expect(dueBucket({ due_date: '2026-06-09', type: 'task' }, TODAY)).toBe('overdue')
+    // evento de hoje e do futuro seguem as faixas normais
+    expect(dueBucket({ due_date: '2026-06-10', type: 'event' }, TODAY)).toBe('today')
+  })
+
   it('a faceta Lista só aparece quando há mais de uma lista', () => {
     expect(makeTasksSchema({ scope: 'a', today: TODAY }).facets.some((f) => f.id === 'project')).toBe(false)
     expect(makeTasksSchema({ scope: 'a', today: TODAY, projectNames: { 1: 'A', 2: 'B' } }).facets.some((f) => f.id === 'project')).toBe(true)

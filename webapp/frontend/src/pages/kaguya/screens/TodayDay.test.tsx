@@ -132,6 +132,29 @@ describe('Meu Dia — linha do dia', () => {
     expect((within(tl).getByRole('link', { name: 'Rua A, 10' }) as HTMLAnchorElement).href).toContain('google.com/maps')
   })
 
+  it('Atrasadas: tarefa vencida e fora do plano aparece com o botão Puxar', async () => {
+    const velha = task(9, 'Pagar boleto antigo', { my_day_date: null, due_date: '2026-05-20' })
+    api.myDay.mockResolvedValue(day({ atrasadas: [velha], atrasadas_work: [], atrasadas_personal: [velha] }))
+    await open()
+    const sec = (await screen.findByText('Atrasadas')).closest('section')!
+    expect(within(sec).getByText('Pagar boleto antigo')).toBeTruthy()
+    expect(within(sec).getByRole('button', { name: /Puxar/ })).toBeTruthy()
+  })
+
+  it('sem atrasadas a seção não aparece', async () => {
+    await open()
+    await screen.findByRole('region', { name: 'Linha do dia' })
+    expect(screen.queryByText('Atrasadas')).toBeNull()
+  })
+
+  it('evento da Kaguya aparece na Agenda e abre a tarefa ao clicar', async () => {
+    const ev = { id: 'kaguya:9', title: 'Consulta marcada', start: `${TODAY}T09:00:00-03:00`, end: `${TODAY}T09:30:00-03:00`, all_day: false, calendar_id: 'kaguya', calendar_name: 'Kaguya', color: null, context: 'personal', location: '', task_id: 9, is_virtual: false }
+    api.myDay.mockResolvedValue(day({ eventos: [ev] }))
+    await open()
+    const agenda = (await screen.findByText('Agenda')).closest('section')!
+    expect(within(agenda).getByRole('button', { name: 'Consulta marcada' })).toBeTruthy()
+  })
+
   it('liberar o horário limpa o bloco e tem Desfazer', async () => {
     const user = await open()
     await user.click(await screen.findByRole('button', { name: 'Liberar o horário de Escrever relatório' }))

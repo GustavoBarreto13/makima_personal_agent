@@ -449,6 +449,11 @@ def my_day_status() -> str:
         partes.append(f"folga de {fmtmin(cap['folga_min'])}")
     if pendencias:
         partes.append(f"{len(pendencias)} pendência(s) de ontem")
+    # Atrasadas (vencidas fora do plano, para puxar) e compromissos do dia: só contagem, em uma linha.
+    if r.get("atrasadas"):
+        partes.append(f"{len(r['atrasadas'])} atrasada(s) para puxar")
+    if r.get("eventos"):
+        partes.append(f"{len(r['eventos'])} compromisso(s) hoje")
     # Dois blocos por contexto (spec 038) — só aparece quando há algo planejado em algum lado
     # e o modo férias (spec 065) não está escondendo o Trabalho.
     if not r.get("hide_work") and (cap_work["no_plano"] or cap_personal["no_plano"]):

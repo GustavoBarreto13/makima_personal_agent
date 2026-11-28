@@ -140,6 +140,9 @@ export interface TimelineEvent {
   color: string | null       // Cor do usuário (calendar_prefs) ou null para default
   context: WorkContext       // Trabalho/Pessoal do calendário de origem (spec 038)
   location?: string          // local do evento (spec 039) — pode ser "" (sem local)
+  // Evento criado na Kaguya (tarefa type="event"): id da tarefa para abrir o painel. Ausente nos do Google.
+  task_id?: number | null
+  is_virtual?: boolean       // ocorrência projetada de uma série recorrente
 }
 
 // Resposta do endpoint GET /api/tasks/my-day.
@@ -148,6 +151,7 @@ export interface MyDayResponse {
   plano: Task[]             // tarefas selecionadas para hoje (my_day_date == date) — união (visão única)
   pendencias_ontem: Task[]  // abertas de dias anteriores (my_day_date < date) — união
   sugestoes: Task[]         // vencem em ≤7 dias, fora do plano — união
+  atrasadas: Task[]         // venceram antes de hoje, fora do Meu Dia, ainda abertas — para puxar (evento nunca entra)
   capacity: CapacityStats   // capacity total (visão única)
   eventos: TimelineEvent[]  // eventos do Google Calendar do dia (filtrados por visibilidade)
   // Divisão por contexto (spec 038, US2) — sempre presentes, podem ser listas vazias.
@@ -157,6 +161,8 @@ export interface MyDayResponse {
   pendencias_ontem_personal: Task[]
   sugestoes_work: Task[]
   sugestoes_personal: Task[]
+  atrasadas_work: Task[]
+  atrasadas_personal: Task[]
   capacity_work: CapacityStats
   capacity_personal: CapacityStats
   // Modo férias (spec 065): true = o backend já excluiu tudo com contexto Trabalho
