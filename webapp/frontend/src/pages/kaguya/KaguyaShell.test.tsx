@@ -18,6 +18,16 @@ const api = vi.hoisted(() => ({
   schedule: { get: vi.fn(), overrides: vi.fn(), update: vi.fn(), setOverride: vi.fn(), clearOverride: vi.fn() },
 }))
 vi.mock('./api', () => ({ kaguyaApi: api }))
+// Criar e concluir passam pela fila offline (writeOrQueue → authFetch), que não usa o kaguyaApi simulado.
+// Aqui "há internet": a escrita cai nas mesmas funções simuladas do api, e o teste continua olhando para elas.
+vi.mock('../../lib/offlineWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/offlineWrites')>()),
+  writeOrQueue: async (_method: string, path: string, body: Record<string, unknown>) => {
+    if (path === '/api/tasks/bulk') return { queued: false, data: await api.bulk(body.task_ids, body.action, body.value) }
+    if (path === '/api/tasks') return { queued: false, data: await api.createTask(body) }
+    throw new Error(`escrita não simulada: ${path}`)
+  },
+}))
 
 import { KaguyaShell } from './KaguyaShell'
 import type { MyDayResponse, Project, Sidebar, Task, TimeBucket } from './types'
@@ -45,7 +55,8 @@ const REPORT = task({ id: 10, title: 'Relatório semanal', project_id: 2, projec
 const MERCADO = task({ id: 11, title: 'Comprar pão', project_id: 3, project_name: 'Casa', my_day_date: TODAY, duration_min: 30 })
 
 const MYDAY: MyDayResponse = {
-  date: TODAY, plano: [REPORT, MERCADO], pendencias_ontem: [], sugestoes: [], capacity: CAP, eventos: [],
+  date: TODAY, plano: [REPORT, MERCADO], pendencias_ontem: [], sugestoes: [], atrasadas: [], capacity: CAP, eventos: [],
+  atrasadas_work: [], atrasadas_personal: [],
   plano_work: [REPORT], plano_personal: [MERCADO], pendencias_ontem_work: [], pendencias_ontem_personal: [], sugestoes_work: [], sugestoes_personal: [],
   capacity_work: CAP, capacity_personal: CAP, hide_work: false, habitos: [],
   free_time: { works: true, work: bucket(480, 60), general: bucket(420, 30), total: bucket(900, 90), calendar_ok: true },
