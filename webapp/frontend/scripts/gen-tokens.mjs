@@ -52,7 +52,7 @@ const base = [
   ...Object.entries(t.radius).map(([k, v]) => decl(`r-${k}`, v)),
   ...Object.entries(t.space).map(([k, v]) => decl(`space-${k}`, v)),
   ...Object.entries(t.text).map(([k, v]) => decl(`text-${k}`, v)),
-  ...Object.entries(t.motion).map(([k, v]) => decl(k, v)),
+  ...Object.entries(t.motion).filter(([k]) => !k.startsWith('$')).map(([k, v]) => decl(k, v)),
   ...Object.entries(t.z).map(([k, v]) => decl(`z-${k}`, v)),
   ...Object.entries(t.width).map(([k, v]) => decl(`w-${k}`, v)),
   decl('blur', t.blur.default),

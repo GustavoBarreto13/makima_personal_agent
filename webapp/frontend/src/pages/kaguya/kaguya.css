@@ -195,7 +195,7 @@
 .kn-kcard {
   position: relative; display: flex; align-items: flex-start; gap: var(--ds-space-3); padding: 13px 14px;
   border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card-2); box-shadow: var(--ds-shadow-sm);
-  cursor: grab; user-select: none; transition: box-shadow 0.14s var(--ds-ease), border-color 0.14s var(--ds-ease);
+  cursor: grab; user-select: none; transition: box-shadow var(--ds-dur-quick) var(--ds-ease), border-color var(--ds-dur-quick) var(--ds-ease);
 }
 .kn-kcard:hover { border-color: var(--ds-accent-tint-2); box-shadow: var(--ds-shadow-md); }
 .kn-kcard::before { content: ''; position: absolute; inset: 0 13px auto; height: 2px; border-radius: var(--ds-r-xs); background: var(--kn-pr, transparent); }

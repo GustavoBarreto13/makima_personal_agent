@@ -15,19 +15,20 @@ import { useCommandProvider, type CommandProvider } from '../../design/headless/
 import { AppShell, SegmentedControl, SettingRow, Toggle, type NavGroup } from '../../design'
 import { ComponentsView } from './views/Components'
 import { HomeView } from './views/Home'
+import { LabView } from './views/Lab'
 import { StatsView } from './views/Stats'
 import { WorkoutForm, type WorkoutDraft } from './views/WorkoutForm'
 import { WorkoutsView } from './views/Workouts'
 import './design-page.css'
 
-type View = 'home' | 'workouts' | 'stats' | 'comp'
+type View = 'home' | 'workouts' | 'stats' | 'comp' | 'lab'
 
 const NAV: NavGroup[] = [
   { label: 'Treinos', items: [{ id: 'home', label: 'Início', icon: 'home', key: 'h' }, { id: 'workouts', label: 'Treinos', icon: 'workout', key: 't' }, { id: 'stats', label: 'Estatísticas', icon: 'stats', key: 'e' }] },
-  { label: 'Biblioteca do padrão', items: [{ id: 'comp', label: 'Componentes', icon: 'apps' }] },
+  { label: 'Biblioteca do padrão', items: [{ id: 'comp', label: 'Componentes', icon: 'apps' }, { id: 'lab', label: 'Laboratório', icon: 'experiment' }] },
 ]
 
-const TITLES: Record<View, string> = { home: 'Início', workouts: 'Treinos', stats: 'Estatísticas', comp: 'Componentes' }
+const TITLES: Record<View, string> = { home: 'Início', workouts: 'Treinos', stats: 'Estatísticas', comp: 'Componentes', lab: 'Laboratório' }
 
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'caderno', label: 'Caderno' }, { value: 'nautica', label: 'Carta náutica' }, { value: 'noir', label: 'Cinema noir' }, { value: 'elfica', label: 'Biblioteca élfica' }, { value: 'neon', label: 'Neon kawaii' }, { value: 'shuchiin', label: 'Shuchiin aristocrático' }, { value: 'papel', label: 'Papel de carta' }]
 
@@ -88,10 +89,12 @@ export function DesignShell() {
       ? <StatsView workouts={workouts} today={today} onOpen={open} />
       : view === 'comp'
         ? <ComponentsView workouts={workouts} onNew={() => setForm({ id: null, prefill: null })} />
+        : view === 'lab'
+          ? <LabView />
         : null
 
   const title = view === 'workouts' && detailId !== null ? workouts.find((w) => w.id === detailId)?.title ?? 'Treino' : TITLES[view]
-  const subtitle = view === 'workouts' ? `${workouts.filter((w) => w.status === 'done').length} registrados` : view === 'home' ? new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) : view === 'stats' ? 'Retrospectiva' : 'Biblioteca do padrão'
+  const subtitle = view === 'workouts' ? `${workouts.filter((w) => w.status === 'done').length} registrados` : view === 'home' ? new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) : view === 'stats' ? 'Retrospectiva' : view === 'lab' ? '3 direções antes de construir' : 'Biblioteca do padrão'
   const editing = form?.id ? workouts.find((w) => w.id === form.id) ?? null : null
 
   return (

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Makima — prévia do Design System</title>
+    <!-- Só para desenvolvimento (npm run dev → /design-preview.html): abre a referência viva do /design
+         sem login nem backend, para comparar antes/depois e montar o Laboratório. O build de produção
+         usa apenas o index.html; este arquivo não entra no dist/. -->
+    <script>try{var t=localStorage.getItem("makima-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-ds-theme",t)}catch(e){}</script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/pages/design/preview.tsx"></script>
+  </body>
+</html>

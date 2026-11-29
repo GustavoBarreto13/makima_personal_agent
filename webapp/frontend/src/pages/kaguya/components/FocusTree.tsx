@@ -55,7 +55,7 @@ export function FocusTree({ minutes, outcome, color = 'var(--ds-success)', growt
       ) : (
         <>
           <rect x={22} y={40 - trunk} width={4} height={trunk} rx={1.5} fill="var(--ds-ink-3)" />
-          <g style={{ transform: `scale(${g})`, transformOrigin: '24px 30px', transition: 'transform .25s ease' }}><Canopy species={species} color={color} /></g>
+          <g style={{ transform: `scale(${g})`, transformOrigin: '24px 30px', transition: 'transform var(--ds-dur-fast) var(--ds-ease)' }}><Canopy species={species} color={color} /></g>
         </>
       )}
     </svg>

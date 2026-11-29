@@ -141,7 +141,7 @@
 .ds-count{font-size:12.5px;color:var(--ds-ink-3);margin:14px 0 12px}
 .ds-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
 .ds-grp-h{display:flex;gap:10px;align-items:baseline;margin:22px 0 12px}.ds-grp-h h3{font-family:var(--ds-font-display);font-weight:800;font-size:16px;letter-spacing:-.02em}
-.ds-mcard{display:flex;flex-direction:column;overflow:hidden;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);cursor:pointer;box-shadow:var(--ds-shadow-sm);transition:box-shadow var(--ds-dur-2),transform var(--ds-dur-2) var(--ds-ease),border-color var(--ds-dur-2);animation:ds-rise var(--ds-dur-3) var(--ds-ease) both;animation-delay:calc(var(--ds-i,0) * 30ms);text-align:left}
+.ds-mcard{display:flex;flex-direction:column;overflow:hidden;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);cursor:pointer;box-shadow:var(--ds-shadow-sm);transition:box-shadow var(--ds-dur-2),transform var(--ds-dur-2) var(--ds-ease),border-color var(--ds-dur-2);animation:ds-rise var(--ds-dur-3) var(--ds-ease) both;animation-delay:calc(var(--ds-i,0) * var(--ds-dur-stagger));text-align:left}
 .ds-mcard:hover{box-shadow:var(--ds-shadow-md);transform:translateY(-2px);border-color:var(--ds-ink-4)}
 .ds-cover{position:relative;height:104px;display:grid;place-items:center;color:var(--ds-white);background:linear-gradient(150deg,oklch(0.6 0.15 var(--ds-ch)),oklch(0.38 0.11 calc(var(--ds-ch) - 20)))}
 .ds-cover::after{content:'';position:absolute;inset:0;background-image:radial-gradient(circle,oklch(1 0 0 / .22) 1px,transparent 1px);background-size:14px 14px;mix-blend-mode:overlay}
@@ -156,7 +156,7 @@
 .ds-list{display:flex;flex-direction:column;gap:8px}
 .ds-empty{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:48px 20px;border:1px dashed var(--ds-line);border-radius:var(--ds-r-md);color:var(--ds-ink-3)}
 .ds-empty .ds-eic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--ds-accent-tint);color:var(--ds-accent-deep)}.ds-empty h3{font-family:var(--ds-font-display);font-weight:800;font-size:17px;color:var(--ds-ink-1)}.ds-empty p{max-width:340px}
-.ds-sk{border-radius:var(--ds-r-md);background:linear-gradient(100deg,var(--ds-line-2) 30%,var(--ds-card-2) 50%,var(--ds-line-2) 70%);background-size:300% 100%;animation:ds-shimmer 1.3s linear infinite}
+.ds-sk{border-radius:var(--ds-r-md);background:linear-gradient(100deg,var(--ds-line-2) 30%,var(--ds-card-2) 50%,var(--ds-line-2) 70%);background-size:300% 100%;animation:ds-shimmer var(--ds-loop-shimmer) linear infinite}
 
 /* stats */
 .ds-cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}.ds-panel{padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -166,12 +166,12 @@
 .ds-hm-mo{display:flex;flex-direction:column;flex-shrink:0}
 .ds-hm-name{font-family:var(--ds-font-mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--ds-ink-4);margin-bottom:7px;text-align:center}
 .ds-hm-cells{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px}
-.ds-hm-cells .ds-hm-c{width:11px;height:11px;transition:transform .1s}.ds-hm-cells .ds-hm-c:hover{transform:scale(1.4)}.ds-hm-c.ds-nul{background:transparent}
+.ds-hm-cells .ds-hm-c{width:11px;height:11px;transition:transform var(--ds-dur-micro)}.ds-hm-cells .ds-hm-c:hover{transform:scale(1.4)}.ds-hm-c.ds-nul{background:transparent}
 .ds-hm-c{border-radius:3px;background:var(--ds-line-2)}.ds-hm-c.ds-l1{background:color-mix(in oklab,var(--ds-accent) 28%,var(--ds-line-2))}.ds-hm-c.ds-l2{background:color-mix(in oklab,var(--ds-accent) 50%,var(--ds-line-2))}.ds-hm-c.ds-l3{background:color-mix(in oklab,var(--ds-accent) 75%,var(--ds-line-2))}.ds-hm-c.ds-l4{background:var(--ds-accent)}.ds-hm-c.ds-fut{opacity:.35}.ds-hm-c.ds-mark{background:color-mix(in oklab,var(--ds-danger) 70%,var(--ds-line-2))}.ds-hm-c.ds-mark.ds-l3,.ds-hm-c.ds-mark.ds-l4{background:var(--ds-danger)}.ds-hm-markleg{display:inline-flex;align-items:center;gap:4px;margin-left:12px}
 .ds-hm-leg{display:flex;gap:4px;align-items:center;font-size:11px;color:var(--ds-ink-4);justify-content:flex-end;margin-top:2px}.ds-hm-leg i{width:11px;height:11px;border-radius:3px;display:block}
 .ds-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;align-items:end;height:170px}
 .ds-bcol{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;height:100%;min-width:0}
-.ds-bcol .ds-bv{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}.ds-bcol .ds-bb{width:100%;max-width:34px;border-radius:7px 7px 3px 3px;background:color-mix(in oklab,var(--ds-accent) 45%,var(--ds-card-2));transform-origin:bottom;animation:ds-draw var(--ds-dur-3) var(--ds-ease) both;animation-delay:calc(var(--ds-i) * 25ms)}
+.ds-bcol .ds-bv{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}.ds-bcol .ds-bb{width:100%;max-width:34px;border-radius:7px 7px 3px 3px;background:color-mix(in oklab,var(--ds-accent) 45%,var(--ds-card-2));transform-origin:bottom;animation:ds-draw var(--ds-dur-3) var(--ds-ease) both;animation-delay:calc(var(--ds-i) * var(--ds-dur-stagger) * 0.6)}
 .ds-bcol.ds-best .ds-bb{background:var(--ds-accent)}
 .ds-dist{display:flex;flex-direction:column;gap:6px}.ds-drow{display:grid;grid-template-columns:76px 1fr 30px;gap:10px;align-items:center;font-size:12px}.ds-drow .ds-bar{height:9px}.ds-drow b{text-align:right;font-variant-numeric:tabular-nums}
 .ds-rank{display:flex;flex-direction:column;gap:10px}.ds-rk{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center}
@@ -190,13 +190,19 @@
 .ds-tli:last-child{border-color:transparent}.ds-tli b{font-weight:600}.ds-tli span{color:var(--ds-ink-3);font-size:12.5px}
 
 /* sobreposições */
+/* Saída (v2): .ds-closing entra pelo useExit; fecha mais rápido que abre e sem bounce. No celular, a regra do
+   bottom sheet (container query abaixo) troca a saída do modal por slidedown-out. */
+.ds-ov.ds-closing{pointer-events:none}
+.ds-ov.ds-closing .ds-ov-s{animation:ds-fade-out var(--ds-dur-quick) var(--ds-ease-in) both}
+.ds-ov.ds-closing .ds-modal{animation:ds-zoomout var(--ds-dur-quick) var(--ds-ease-in) both}
+.ds-ov.ds-closing .ds-sheet{animation:ds-slideside-out var(--ds-dur-medium) var(--ds-ease-in) both}
 .ds-ov{position:absolute;inset:0;z-index:var(--ds-z-modal);display:flex;align-items:center;justify-content:center;padding:20px}
 .ds-ov-s{position:absolute;inset:0;background:var(--ds-scrim);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:ds-fade var(--ds-dur-2) both}
-.ds-modal{position:relative;width:100%;max-width:540px;max-height:100%;display:flex;flex-direction:column;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-lg);box-shadow:var(--ds-shadow-lg);animation:ds-fadescale var(--ds-dur-3) var(--ds-ease)}
+.ds-modal{position:relative;width:100%;max-width:540px;max-height:100%;display:flex;flex-direction:column;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-lg);box-shadow:var(--ds-shadow-lg);animation:ds-zoomin var(--ds-dur-fast) var(--ds-ease-out)}
 .ds-m-h{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--ds-line-2)}.ds-m-h h2{font-family:var(--ds-font-display);font-weight:800;font-size:18px;letter-spacing:-.02em}
 .ds-m-b{padding:18px 20px;overflow:auto;display:flex;flex-direction:column;gap:16px}.ds-m-f{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px calc(14px + var(--ds-safe-bottom));border-top:1px solid var(--ds-line-2)}
 .ds-grab{display:none;width:38px;height:4px;border-radius:9px;background:var(--ds-line);margin:8px auto 0}
-.ds-ov.ds-right{justify-content:flex-end;padding:0}.ds-sheet{position:relative;width:400px;max-width:100%;height:100%;display:flex;flex-direction:column;background:var(--ds-paper);border-left:1px solid var(--ds-line);box-shadow:var(--ds-shadow-lg);animation:ds-slideside var(--ds-dur-3) var(--ds-ease)}
+.ds-ov.ds-right{justify-content:flex-end;padding:0}.ds-sheet{position:relative;width:400px;max-width:100%;height:100%;display:flex;flex-direction:column;background:var(--ds-paper);border-left:1px solid var(--ds-line);box-shadow:var(--ds-shadow-lg);animation:ds-slideside var(--ds-dur-slow) var(--ds-ease-out)}
 .ds-sheet .ds-m-b{flex:1}.ds-fgrp{display:flex;flex-direction:column;gap:8px}.ds-fgrp>.ds-lbl-f{display:flex;justify-content:space-between}.ds-chips{display:flex;gap:6px;flex-wrap:wrap}
 .ds-setrow{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 0}.ds-setrow-t{flex:1 1 150px;min-width:0}.ds-setrow-c{flex:0 1 auto;max-width:100%;display:flex;justify-content:flex-end}.ds-setrow-c:has(.ds-nav-prefs,.kn-navprefs){flex-basis:100%;justify-content:flex-start}.ds-setrow p{font-size:12px;color:var(--ds-ink-3)}
 .ds-ov.ds-pal{z-index:var(--ds-z-palette);align-items:flex-start;padding-top:12%}.ds-pal-box{position:relative;width:100%;max-width:560px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-lg);box-shadow:var(--ds-shadow-lg);overflow:hidden;animation:ds-fadescale var(--ds-dur-2) var(--ds-ease)}
@@ -234,7 +240,8 @@
   .ds-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ds-cover{height:84px}.ds-cover-poster{height:auto}.ds-grid-poster{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}.ds-mc-b{padding:10px 12px 12px}.ds-mc-b h3{font-size:14px}
   .ds-kpis{grid-template-columns:repeat(2,1fr)}.ds-kpi .ds-v{font-size:26px}.ds-dhead{flex-direction:column}.ds-dcover{width:100%;aspect-ratio:16/8}.ds-bars{gap:4px}.ds-bcol .ds-bv{display:none}
   .ds-toolbar .ds-search{display:flex;width:100%;order:-1}.ds-btn,.ds-chip,.ds-iconbtn,.ds-seg button,.ds-input,.ds-select{min-height:44px}.ds-iconbtn{width:44px;height:44px}.ds-btn.ds-sm{height:44px}.ds-chip{padding:0 14px}.ds-drow{grid-template-columns:62px 1fr 28px}
-  .ds-ov{align-items:flex-end;padding:0}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-3) var(--ds-ease);max-height:92%}.ds-grab{display:block}
+  .ds-ov{align-items:flex-end;padding:0}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-medium) var(--ds-ease-out);max-height:92%}
+  .ds-ov.ds-closing .ds-modal{animation:ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both}.ds-grab{display:block}
   .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(84px + var(--ds-safe-bottom));align-items:stretch}.ds-dp{left:auto;right:0}
 }
 
@@ -288,3 +295,36 @@
 .ds-prose code{font-family:var(--ds-font-mono);font-size:.9em;padding:1px 6px;border-radius:var(--ds-r-xs);background:var(--ds-mist)}
 .ds-prose a{color:var(--ds-accent-deep);text-decoration:underline;text-underline-offset:2px}
 .ds-prose a:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px;border-radius:var(--ds-r-xs)}
+
+/* ── Movimento v2 (receitas do transitions.dev adaptadas a --ds-*; animações no catálogo de motion.css) ── */
+/* Indicador deslizante: useIndicator grava --ds-ind-x/--ds-ind-w e data-ds-ind no contêiner. Sem JS, o estilo
+   antigo (.ds-on / borda da aba) continua valendo. */
+.ds-seg{position:relative}
+.ds-seg[data-ds-ind] button{position:relative;z-index:1}
+.ds-seg[data-ds-ind] button.ds-on{background:transparent;box-shadow:none}
+.ds-seg[data-ds-ind]::before{content:'';position:absolute;top:3px;bottom:3px;left:0;width:var(--ds-ind-w);transform:translateX(var(--ds-ind-x));background:var(--ds-card);border-radius:var(--ds-r-xs);box-shadow:var(--ds-shadow-sm);transition:transform var(--ds-dur-fast) var(--ds-ease-out);pointer-events:none}
+.ds-tabs{position:relative}
+.ds-tabs[data-ds-ind] button[aria-selected="true"]{border-color:transparent}
+.ds-tabs[data-ds-ind]::after{content:'';position:absolute;left:0;bottom:-1px;height:2px;width:1px;transform-origin:0 50%;transform:translateX(var(--ds-ind-x)) scaleX(var(--ds-ind-n));background:var(--ds-accent);transition:transform var(--ds-dur-fast) var(--ds-ease-out);pointer-events:none}
+.ds-tabs button{transition:color var(--ds-dur-quick) var(--ds-ease-out)}
+
+/* Collapse (accordion): 0fr → 1fr anima a altura sem medir; abre em fast, fecha em quick. */
+.ds-collapse{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--ds-dur-quick) var(--ds-ease-out)}
+.ds-collapse[data-open="true"]{grid-template-rows:1fr;transition-duration:var(--ds-dur-fast)}
+.ds-collapse>.ds-collapse-in{overflow:hidden;min-height:0;opacity:0;transition:opacity var(--ds-dur-quick) var(--ds-ease-out)}
+.ds-collapse[data-open="true"]>.ds-collapse-in{opacity:1;transition-duration:var(--ds-dur-fast)}
+.ds-collapse:not([data-open="true"])>.ds-collapse-in{visibility:hidden;transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s linear var(--ds-dur-quick)}
+
+/* Campo com erro: o controle treme uma vez e a mensagem sobe. */
+.ds-field.ds-err :is(.ds-input,.ds-select,.ds-textarea){animation:ds-shake var(--ds-dur-medium) var(--ds-ease-out)}
+.ds-errmsg{animation:ds-rise var(--ds-dur-quick) var(--ds-ease-out)}
+
+/* Skeleton → conteúdo e estados vazio/erro: aparecem com um leve desfoque, sem deslocar. */
+.ds-reveal,.ds-empty{animation:ds-reveal var(--ds-dur-fast) var(--ds-ease-out)}
+
+/* Troca no lugar (ícone, texto curto, número): <Swap k={valor}> remonta e toca ds-swap. */
+.ds-swap{display:inline-flex;animation:ds-swap var(--ds-dur-fast) var(--ds-ease-out)}
+
+/* TextReveal: palavras escalonadas por --ds-i (stagger 40 ms; o componente limita o total). */
+.ds-trv{display:inline}
+.ds-trv-w{display:inline-block;white-space:pre;animation:ds-word var(--ds-dur-medium) var(--ds-ease-out) both;animation-delay:calc(var(--ds-i,0) * var(--ds-dur-stagger))}

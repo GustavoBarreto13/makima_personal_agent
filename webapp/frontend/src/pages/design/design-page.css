@@ -118,5 +118,22 @@
   text-align: center;
 }
 .ds-pop {
-  animation: ds-checkpop 0.4s var(--ds-ease);
+  animation: ds-checkpop var(--ds-dur-slow) var(--ds-ease);
+}
+
+/* Laboratório (3 direções lado a lado). No celular as direções empilham. */
+.dp-lab-intro p { color: var(--ds-ink-3); max-width: var(--ds-w-prose); }
+.dp-lab-act { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); margin-top: var(--ds-space-3); }
+.dp-lab-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-4); }
+.dp-lab-dir { display: flex; flex-direction: column; gap: var(--ds-space-4); }
+.dp-lab-h { display: flex; gap: var(--ds-space-3); align-items: flex-start; }
+.dp-lab-h h3 { margin: 0; }
+.dp-lab-h p { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.dp-lab-k { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--ds-r-xs); background: var(--ds-accent-tint); color: var(--ds-accent-deep); font-weight: 800; font-family: var(--ds-font-mono); }
+.dp-lab-stage { display: flex; flex-direction: column; gap: var(--ds-space-2); padding: var(--ds-space-5); border-radius: var(--ds-r-md); background: var(--ds-mist); min-height: 132px; justify-content: center; }
+.dp-lab-t { font-family: var(--ds-font-display); font-weight: 800; font-size: var(--ds-text-2xl); letter-spacing: -0.02em; line-height: 1.1; }
+.dp-lab-s { color: var(--ds-ink-3); }
+.dp-motion-row { display: flex; flex-wrap: wrap; gap: var(--ds-space-3); align-items: center; }
+@container ds-frame (max-width: 899px) {
+  .dp-lab-grid { grid-template-columns: 1fr; }
 }

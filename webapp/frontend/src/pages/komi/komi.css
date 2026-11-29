@@ -48,7 +48,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform var(--ds-dur-quick) ease, box-shadow var(--ds-dur-quick) ease;
 }
 
 .km-card:hover { transform: translateY(-2px) rotate(-0.4deg); }

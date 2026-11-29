@@ -65,6 +65,16 @@ describe('lint estático reprova o que deve reprovar', () => {
     expect(rules('src/design/ui/extras.css', '@keyframes x{from{opacity:0}}', 'ui')).toContain('keyframes-in-motion')
     expect(rules('src/design/motion.css', '@keyframes x{from{opacity:0}}', 'motion-css')).toEqual([])
   })
+  it('duração ou curva literal no movimento (v2)', () => {
+    expect(rules('src/design/ui/x.css', '.a{transition:opacity .2s}', 'ui')).toContain('no-literal-motion')
+    expect(rules('src/design/ui/x.css', '.a{animation:ds-fade 180ms var(--ds-ease)}', 'ui')).toContain('no-literal-motion')
+    expect(rules('src/design/ui/x.css', '.a{transition:transform var(--ds-dur-fast) cubic-bezier(.2,.8,.3,1)}', 'ui')).toContain('no-literal-motion')
+    expect(rules('src/pages/x/X.tsx', "<g style={{ transition: 'transform .25s ease' }} />", 'page')).toContain('no-literal-motion')
+    // tokens, atraso zero de visibility e o próprio catálogo passam
+    expect(rules('src/design/ui/x.css', '.a{transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s linear var(--ds-dur-quick)}', 'ui')).toEqual([])
+    expect(rules('src/design/ui/x.css', '.a{animation-delay:calc(var(--ds-i) * var(--ds-dur-stagger))}', 'ui')).toEqual([])
+    expect(rules('src/design/motion.css', '.a{transition:opacity .2s}', 'motion-css')).toEqual([])
+  })
   it('core/ puro: sem react, DOM nem storage', () => {
     expect(rules('src/design/core/a.ts', "import { useState } from 'react'", 'core')).toContain('core-pure')
     expect(rules('src/design/core/a.ts', 'const v = localStorage.getItem("a")', 'core')).toContain('core-pure')

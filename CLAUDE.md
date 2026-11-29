@@ -456,7 +456,9 @@ E7 aposentadoria do `coordinator/` e E8 QoL pendentes).
 
 Padrão único de UI em `webapp/frontend/src/design/` (tokens `--ds-*`, `AppShell`, `Hero`, coleções,
 captura rápida, estatísticas, estrelas 0–5 com meia estrela, ícones Lucide). Referência viva na rota
-`/design`; guia em `webapp/docs/DESIGN_SYSTEM.md`.
+`/design` (sem login em dev: `/design-preview.html`; aba **Laboratório** para as 3 direções); guia em
+`webapp/docs/DESIGN_SYSTEM.md`. **Quando usar cada ferramenta de design do repo** (Impeccable, transitions.dev,
+Taste Skill, Stageshow, `TextReveal`) e em que ordem: skill `makima-design-system`, seção "Ferramentas".
 
 **Toda alteração de front-end (tela, componente, estilo, copy de UI, estado vazio/erro, responsivo)
 segue o fluxo da skill `impeccable`** (`.claude/skills/impeccable/`, v4.5.2) **aplicado sobre o

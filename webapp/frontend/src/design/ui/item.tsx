@@ -3,6 +3,7 @@
 // capa tipográfica (gradiente + ícone do domínio).
 
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useIndicator } from '../headless/motion'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 import { Stars } from './rating'
@@ -74,7 +75,7 @@ export function MediaCard({ title, subtitle, image, icon, hue, rating, status, c
       tabIndex={0}
       role="button"
       aria-label={title}
-      style={{ '--ds-i': Math.min(index, 10), '--ds-ch': hue } as CSSProperties}
+      style={{ '--ds-i': Math.min(index, 7), '--ds-ch': hue } as CSSProperties}
       onClick={onOpen}
       onKeyDown={onKey}
     >
@@ -157,6 +158,9 @@ export interface TabDef {
 
 export function Tabs({ tabs, value, onChange, label }: { tabs: TabDef[]; value: string; onChange: (id: string) => void; label: string }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
+  // Sublinhado que desliza até a aba ativa.
+  const bar = useRef<HTMLDivElement>(null)
+  useIndicator(bar, value)
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return
     e.preventDefault()
@@ -166,7 +170,7 @@ export function Tabs({ tabs, value, onChange, label }: { tabs: TabDef[]; value: 
     refs.current[tabs[n].id]?.focus()
   }
   return (
-    <div className="ds-tabs" role="tablist" aria-label={label} onKeyDown={onKey}>
+    <div ref={bar} className="ds-tabs" role="tablist" aria-label={label} onKeyDown={onKey}>
       {tabs.map((t) => (
         <button
           key={t.id}
