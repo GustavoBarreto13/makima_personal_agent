@@ -71,4 +71,6 @@ def send_telegram_alert(job_name: str, error_text: str) -> None:
         log.info(f"Alerta de falha do job '{job_name}' enviado no Telegram.")
     except requests.RequestException as exc:
         # Falha ao alertar não pode derrubar o scheduler — só registra e segue.
-        log.warning(f"Falha ao enviar alerta no Telegram: {exc}")
+        # A mensagem do requests traz a URL inteira, e a URL contém o token do bot:
+        # trocamos o token por "***" para ele não ir parar nos logs.
+        log.warning(f"Falha ao enviar alerta no Telegram: {str(exc).replace(token, '***')}")

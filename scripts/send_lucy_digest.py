@@ -65,25 +65,31 @@ def main() -> int:
         merged.append({**e, **c})
 
     # Aplica só a label por item — não arquiva (FR-015/R9: falha individual não derruba o lote).
+    # Etiquetar é um extra: se a reconexão falhar (ex.: timeout do Gmail em 29/11/2026), o digest
+    # já classificado ainda precisa ser enviado e gravado — por isso aqui só avisamos no log.
     junk_count = 0
+    mail = None
     try:
         mail = gmail_imap.open_connection()
-    except Exception as exc:  # noqa: BLE001 — falha estrutural (conexão IMAP)
-        log.error("Falha ao reconectar no IMAP para labelar: %s", exc)
-        return 1
+    except Exception as exc:  # noqa: BLE001 — etiquetar é opcional; não pode perder o digest
+        log.warning("Sem etiquetas hoje: falha ao reconectar no IMAP para labelar: %s", exc)
 
-    try:
-        for item in merged:
-            uid = item["imap_uid"]
-            category = item["category"]
+    if mail is not None:
+        try:
+            for item in merged:
+                uid = item["imap_uid"]
+                category = item["category"]
+                try:
+                    gmail_imap.apply_label(mail, uid, category)
+                    if category == "Junk":
+                        junk_count += 1
+                except Exception as exc:  # noqa: BLE001 — falha por item, não derruba o lote
+                    log.warning("Falha ao labelar uid=%s: %s", uid, exc)
+        finally:
             try:
-                gmail_imap.apply_label(mail, uid, category)
-                if category == "Junk":
-                    junk_count += 1
-            except Exception as exc:  # noqa: BLE001 — falha por item, não derruba o lote
-                log.warning("Falha ao labelar uid=%s: %s", uid, exc)
-    finally:
-        mail.logout()
+                mail.logout()
+            except Exception as exc:  # noqa: BLE001 — encerrar a sessão não pode derrubar o digest
+                log.warning("Falha ao encerrar a conexão IMAP: %s", exc)
 
     digest_html = build_telegram_digest(
         [{"category": item["category"], "priority": item["priority"],
