@@ -1,0 +1,41 @@
+/* LABORATÓRIO: experimento atual = LISTA + DETALHE lado a lado. Usa só os tokens e componentes do padrão
+   (a pele Apple + Liquid Glass já vem de design/ui/components.css). Se aprovado, vira o componente SplitView. */
+.dp-root .lab-intro { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
+.dp-root .lab-intro h3 { font-family: var(--ds-font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.022em; }
+.dp-root .lab-intro p { color: var(--ds-ink-3); max-width: 72ch; }
+.dp-root .lab-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.dp-root .lab-split { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; height: min(74vh, 700px); }
+.dp-root .lab-split-list { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding: 2px 4px 2px 2px; scrollbar-width: thin; }
+.dp-root .lab-split-tools { position: sticky; top: 0; z-index: var(--ds-z-sticky); display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; }
+.dp-root .lab-split-tools .ds-search { width: 100%; height: 36px; }
+.dp-root .lab-split-tools .ds-seg { width: 100%; }
+.dp-root .lab-split-tools .ds-seg button { flex: 1; }
+.dp-root .lab-split-count { padding-left: 4px; }
+.dp-root .lab-split .ds-lrow[aria-current="true"] { background-color: var(--ds-accent); background-image: none; color: var(--ds-on-accent); border-radius: 12px; box-shadow: none; }
+.dp-root .lab-split .ds-lrow[aria-current="true"] .ds-t b, .dp-root .lab-split .ds-lrow[aria-current="true"] .ds-t span { color: var(--ds-on-accent); }
+.dp-root .lab-split .ds-lrow[aria-current="true"] .ds-t span { opacity: 0.85; }
+.dp-root .lab-split .ds-lrow[aria-current="true"] .ds-lead { background: color-mix(in oklab, var(--ds-on-accent) 22%, transparent); color: var(--ds-on-accent); }
+.dp-root .lab-split .ds-lrow[aria-current="true"] + .ds-lrow { background-image: none; }
+.dp-root .lab-split-detail { min-height: 0; overflow: auto; padding: 30px 32px; border-radius: var(--ds-r-md); background: var(--ds-glass-bg); box-shadow: var(--ds-edge), var(--ds-glass-shadow); -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8); scrollbar-width: thin; }
+.dp-root .lab-detail { display: flex; flex-direction: column; gap: 20px; animation: ds-reveal var(--ds-dur-quick) var(--ds-ease-out); }
+.dp-root .lab-detail-h { display: flex; gap: 16px; align-items: center; }
+.dp-root .lab-detail-h h2 { font-family: var(--ds-font-display); font-size: 34px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; }
+.dp-root .lab-detail-h .ds-lead { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 14px; background: oklch(from var(--ds-accent) 0.62 0.17 var(--ds-ch)); color: var(--ds-white); }
+.dp-root .lab-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 20px; }
+.dp-root .lab-detail-grid > div { display: flex; flex-direction: column; gap: 6px; }
+.dp-root .lab-detail-grid b { font-family: var(--ds-font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.03em; }
+.dp-root .lab-back { display: none; }
+@container ds-frame (max-width: 899px) {
+  .dp-root .lab-split { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .dp-root .lab-split-list { max-height: 70vh; }
+  .dp-root .lab-split[data-open="true"] .lab-split-list { display: none; }
+  .dp-root .lab-split[data-open="false"] .lab-split-detail { display: none; }
+  .dp-root .lab-back { display: inline-flex; }
+  .dp-root .lab-split-detail { padding: 22px 20px; }
+  .dp-root .lab-detail-h h2 { font-size: 28px; }
+}
+@container ds-frame (max-width: 639px) {
+  .dp-root .lab-split .ds-lrow .ds-stars { display: none; }
+  .dp-root .lab-split .ds-lrow .ds-t b, .dp-root .lab-split .ds-lrow .ds-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+}

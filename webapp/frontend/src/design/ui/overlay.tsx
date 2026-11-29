@@ -134,7 +134,8 @@ export interface MenuItem {
 
 export function Menu({ items, onClose, label, className }: { items: MenuItem[]; onClose: () => void; label: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
-  useDismissable(ref, onClose)
+  const { closing, close } = useExit(ref, onClose)
+  useDismissable(ref, close)
   // Menu perto da borda direita (ex.: "…" no fim da linha) abria para fora da tela; se não couber, alinha pela direita.
   const [flip, setFlip] = useState(false)
   useLayoutEffect(() => {
@@ -142,7 +143,7 @@ export function Menu({ items, onClose, label, className }: { items: MenuItem[]; 
     if (r && r.right > window.innerWidth - 8) setFlip(true)
   }, [])
   return (
-    <div ref={ref} className={cx('ds-menu', flip && 'ds-menu-r', className)} role="menu" aria-label={label}>
+    <div ref={ref} className={cx('ds-menu', flip && 'ds-menu-r', closing && 'ds-closing', className)} role="menu" aria-label={label}>
       {items.map((it) => (
         <button
           key={it.id}
@@ -150,7 +151,7 @@ export function Menu({ items, onClose, label, className }: { items: MenuItem[]; 
           role="menuitem"
           disabled={it.disabled}
           className={cx('ds-mi', it.checked && 'ds-on')}
-          onClick={() => { it.onSelect(); onClose() }}
+          onClick={() => { it.onSelect(); close() }}
         >
           {it.label}
           {it.checked && <Icon name="check" size={14} />}

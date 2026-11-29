@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { filterCommands, useProviders, type Command, type SearchResult } from '../headless/commands'
+import { usePresence } from '../headless/motion'
 import { shortcutLabel } from '../headless/web'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
@@ -27,6 +28,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  // A caixa some do DOM no mesmo render em que `open` vira false; o portal fica, então ele serve para ler a duração.
+  const rootRef = useRef<Element | null>(null)
+  rootRef.current = root
+  const pres = usePresence(open, rootRef)
 
   useEffect(() => {
     if (open) { setQ(''); setActive(0); setTimeout(() => inputRef.current?.focus(), 0) }
@@ -46,7 +51,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   useEffect(() => { setActive((a) => Math.min(a, Math.max(0, rows.length - 1))) }, [rows.length])
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }) }, [active])
 
-  if (!open || !root) return null
+  if (!pres.show || !root) return null
 
   const run = (r?: Row) => { if (!r) return; onClose(); r.run() }
   const onKey = (e: React.KeyboardEvent) => {
@@ -58,7 +63,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   let lastGroup = ''
   return createPortal(
-    <div className="ds-ov ds-pal" onKeyDown={onKey}>
+    <div className={`ds-ov ds-pal${pres.closing ? ' ds-closing' : ''}`} onKeyDown={onKey}>
       <div className="ds-ov-s" onClick={onClose} />
       <div className="ds-pal-box" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
         <div className="ds-pal-in">

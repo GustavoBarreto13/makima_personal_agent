@@ -328,3 +328,137 @@
 /* TextReveal: palavras escalonadas por --ds-i (stagger 40 ms; o componente limita o total). */
 .ds-trv{display:inline}
 .ds-trv-w{display:inline-block;white-space:pre;animation:ds-word var(--ds-dur-medium) var(--ds-ease-out) both;animation-delay:calc(var(--ds-i,0) * var(--ds-dur-stagger))}
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════════════════
+   v3 · APPLE + LIQUID GLASS (máximo). Camada final: reveste as mesmas classes .ds-* (nenhum seletor novo de estrutura).
+   Liquid Glass = translúcido + desfoque + realce de borda ("brilho especular") + sombra suave sobre um fundo com cor.
+   Perf: superfícies grandes e raras recebem desfoque de verdade; itens repetidos (cartões de coleção) usam só a
+   translucidez, sem backdrop-filter, para a rolagem de listas longas continuar leve.
+   ══════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+.ds-frame { --ds-edge: inset 0 1px 0 var(--ds-glass-hi), inset 0 0 0 0.5px var(--ds-glass-border); --ds-glass-pop: color-mix(in oklab, var(--ds-card) 78%, transparent); letter-spacing: -0.011em; }
+
+/* fundo com cor por trás do vidro: estende-se por baixo da barra lateral e do topo (guia da Apple) */
+.ds-app { background:
+    radial-gradient(70% 38% at 10% 0%, color-mix(in oklab, var(--ds-accent) 30%, transparent), transparent 72%),
+    radial-gradient(55% 34% at 96% 22%, oklch(from var(--ds-accent) l c calc(h + 70) / 0.28), transparent 72%),
+    radial-gradient(60% 34% at 20% 64%, oklch(from var(--ds-accent) l c calc(h - 60) / 0.22), transparent 72%),
+    radial-gradient(55% 30% at 90% 94%, color-mix(in oklab, var(--ds-accent) 22%, transparent), transparent 72%),
+    var(--ds-paper); }
+.ds-main { background: transparent; }
+
+/* superfícies de vidro grandes (desfoque real) */
+.ds-side, .ds-topbar, .ds-card, .ds-panel, .ds-qc, .ds-kpi, .ds-glass, .ds-bottomnav, .ds-list:has(> .ds-lrow), .ds-menu, .ds-dp, .ds-agsw, .ds-pal-box, .ds-modal, .ds-sheet, .ds-toast:not(.ds-err) {
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+  backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+}
+.ds-side { background: color-mix(in oklab, var(--ds-card) 44%, transparent); border-right: 0; box-shadow: inset -0.5px 0 0 var(--ds-glass-border); }
+.ds-topbar { background: color-mix(in oklab, var(--ds-card) 40%, transparent); border-bottom: 0; box-shadow: inset 0 -0.5px 0 var(--ds-glass-border); }
+.ds-card, .ds-panel, .ds-qc, .ds-kpi, .ds-glass, .ds-list:has(> .ds-lrow) { background: var(--ds-glass-bg); border: 0; box-shadow: var(--ds-edge), var(--ds-glass-shadow); }
+.ds-card { border-radius: var(--ds-r-md); }
+.ds-menu, .ds-dp, .ds-agsw, .ds-pal-box, .ds-modal, .ds-sheet { background: var(--ds-glass-pop); border: 0; box-shadow: var(--ds-edge), var(--ds-shadow-lg); }
+.ds-sheet { border-left: 0; }
+.ds-toast:not(.ds-err) { background: color-mix(in oklab, var(--ds-ink-1) 78%, transparent); color: var(--ds-paper); box-shadow: var(--ds-shadow-lg); }
+.ds-bottomnav { background: color-mix(in oklab, var(--ds-card) 46%, transparent); border-top: 0; box-shadow: inset 0 0.5px 0 var(--ds-glass-border); }
+.ds-ov-s { backdrop-filter: blur(10px) saturate(1.4); -webkit-backdrop-filter: blur(10px) saturate(1.4); }
+
+/* cartões repetidos: translúcidos, sem desfoque (leve em listas longas) */
+.ds-mcard { background: color-mix(in oklab, var(--ds-card) 72%, transparent); border: 0; border-radius: var(--ds-r-md); box-shadow: var(--ds-edge), var(--ds-glass-shadow); }
+.ds-mcard { transition: transform var(--ds-dur-fast) var(--ds-ease-spring), box-shadow var(--ds-dur-fast) var(--ds-ease-out); }
+.ds-mcard:hover { transform: scale(1.012); box-shadow: var(--ds-edge), var(--ds-shadow-lg); border-color: transparent; transition: transform var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out); }
+.ds-mcard:active { transform: scale(0.985); }
+.ds-empty { border: 0; background: color-mix(in oklab, var(--ds-card) 50%, transparent); box-shadow: var(--ds-edge); border-radius: var(--ds-r-md); }
+
+/* controles: vidro fino, cápsula, cor da marca só no que é clicável */
+.ds-btn, .ds-chip, .ds-seg, .ds-input, .ds-select, .ds-textarea, .ds-search, .ds-money, .ds-taginput, .ds-agbtn, .ds-back { background: color-mix(in oklab, var(--ds-card) 52%, transparent); border: 0; box-shadow: var(--ds-edge), 0 6px 20px color-mix(in oklab, var(--ds-ink-1) 7%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: blur(18px) saturate(1.8); }
+.ds-btn { height: 38px; padding: 0 18px; border-radius: 999px; color: var(--ds-accent-deep); font-weight: 600; letter-spacing: -0.011em; font-size: 14.5px; transition: transform var(--ds-dur-quick) var(--ds-ease-out), background var(--ds-dur-quick) var(--ds-ease-out), filter var(--ds-dur-quick) var(--ds-ease-out); }
+.ds-btn:hover { background: color-mix(in oklab, var(--ds-card) 72%, transparent); border: 0; }
+.ds-btn:active { transform: scale(0.97); }
+.ds-btn.ds-primary { background: var(--ds-accent); color: var(--ds-on-accent); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 6px 18px color-mix(in oklab, var(--ds-accent) 35%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ds-btn.ds-primary:hover { background: var(--ds-accent); filter: brightness(1.08); }
+.ds-btn.ds-ghost { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--ds-accent-deep); }
+.ds-btn.ds-ghost:hover { background: var(--ds-accent-tint); }
+.ds-btn.ds-danger { background: var(--ds-danger); color: var(--ds-on-danger); }
+.ds-btn.ds-sm { height: 32px; padding: 0 14px; font-size: 13.5px; }
+.ds-iconbtn { border-radius: 999px; }
+.ds-iconbtn.ds-primary { box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 6px 18px color-mix(in oklab, var(--ds-accent) 35%, transparent); }
+.ds-chip { padding: 6px 14px; border-radius: 999px; color: var(--ds-ink-2); font-weight: 500; font-size: 13.5px; transition: background-color var(--ds-dur-quick) var(--ds-ease-out), color var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out); }
+.ds-chip.ds-on { background: var(--ds-accent); color: var(--ds-on-accent); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 6px 18px color-mix(in oklab, var(--ds-accent) 30%, transparent); border: 0; font-weight: 600; }
+.ds-seg { border-radius: 999px; padding: 3px; }
+.ds-seg button { border-radius: 999px; }
+.ds-seg button.ds-on { background: var(--ds-card); color: var(--ds-ink-1); box-shadow: 0 1px 4px color-mix(in oklab, var(--ds-ink-1) 18%, transparent); }
+.ds-seg[data-ds-ind]::before { border-radius: 999px; background: var(--ds-card); box-shadow: 0 1px 4px color-mix(in oklab, var(--ds-ink-1) 18%, transparent); }
+.ds-input, .ds-select { height: 40px; border-radius: 12px; padding: 0 14px; font-size: 15px; }
+.ds-textarea { border-radius: 12px; }
+.ds-search { border-radius: 999px; }
+.ds-input:focus, .ds-select:focus, .ds-textarea:focus { border: 0; box-shadow: var(--ds-edge), 0 0 0 4px var(--ds-accent-tint-2); }
+.ds-qc-box { border: 0; border-radius: 14px; background: color-mix(in oklab, var(--ds-paper) 55%, transparent); box-shadow: inset 0 0 0 0.5px var(--ds-glass-border); }
+.ds-qc-box:focus-within { border: 0; box-shadow: inset 0 0 0 0.5px var(--ds-glass-border), 0 0 0 4px var(--ds-accent-tint-2); }
+.ds-st { border-radius: 999px; font-weight: 600; }
+.ds-tag { border: 0; background: color-mix(in oklab, var(--ds-card-2) 80%, transparent); }
+.ds-bar { height: 6px; background: color-mix(in oklab, var(--ds-ink-1) 10%, transparent); }
+
+/* navegação: seleção em cápsula suave */
+.ds-nav-item { border-radius: 999px; }
+.ds-nav-item[aria-current="page"] { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.ds-back, .ds-agbtn { border-radius: var(--ds-r-md); }
+.ds-tabs { border-bottom: 0; box-shadow: inset 0 -0.5px 0 var(--ds-glass-border); }
+.ds-tt h1 { font-weight: 700; letter-spacing: -0.03em; }
+.ds-sec-h h2, .ds-panel h3, .ds-grp-h h3 { font-weight: 700; letter-spacing: -0.022em; }
+.ds-sec-h h2 { font-size: 22px; }
+
+/* números e rótulos: hierarquia por peso e cor, não por caixa alta */
+.ds-kpi { padding: 20px; gap: 8px; border-radius: var(--ds-r-md); }
+.ds-kpi .ds-v { font-weight: 700; font-size: 40px; letter-spacing: -0.04em; }
+.ds-kpi .ds-v small { font-weight: 500; font-size: 15px; letter-spacing: -0.01em; }
+
+/* cartões de mídia: capa suave com ícone, sem degradê nem pontilhado */
+.ds-cover { background: light-dark(oklch(from var(--ds-accent) 0.94 0.045 var(--ds-ch)), oklch(from var(--ds-accent) 0.3 0.07 var(--ds-ch))); color: light-dark(oklch(from var(--ds-accent) 0.5 0.15 var(--ds-ch)), oklch(from var(--ds-accent) 0.82 0.12 var(--ds-ch))); }
+.ds-cover::after { display: none; }
+.ds-cover .ds-ic { width: 44px; height: 44px; stroke-width: 1.4; opacity: 1; }
+.ds-dcover { background: light-dark(oklch(from var(--ds-accent) 0.94 0.045 var(--ds-ch)), oklch(from var(--ds-accent) 0.3 0.07 var(--ds-ch))); color: light-dark(oklch(from var(--ds-accent) 0.5 0.15 var(--ds-ch)), oklch(from var(--ds-accent) 0.82 0.12 var(--ds-ch))); }
+.ds-mc-b h3 { font-weight: 600; letter-spacing: -0.02em; font-size: 16px; }
+
+/* listas agrupadas (estilo iOS): linhas finas que começam no texto */
+.ds-list:has(> .ds-lrow) { gap: 0; overflow: hidden; border-radius: var(--ds-r-md); }
+.ds-lrow { border: 0; border-radius: 0; background: transparent; padding: 11px 16px; }
+.ds-lrow:has(.ds-lead) { --ds-inset: 62px; }
+.ds-lrow + .ds-lrow { background: linear-gradient(var(--ds-glass-border), var(--ds-glass-border)) var(--ds-inset, 16px) 0 / calc(100% - var(--ds-inset, 16px)) 0.5px no-repeat; }
+.ds-lrow:hover { background-color: color-mix(in oklab, var(--ds-card) 55%, transparent); border: 0; }
+.ds-lrow:active { background-color: color-mix(in oklab, var(--ds-card-2) 70%, transparent); }
+.ds-lrow .ds-lead { width: 32px; height: 32px; border-radius: 8px; background: oklch(from var(--ds-accent) 0.62 0.17 var(--ds-ch)); color: var(--ds-white); }
+.ds-lrow .ds-t b { font-weight: 500; font-size: 15.5px; }
+
+/* banner do agente: vidro tingido com o personagem em pé, saindo da base (sem degradê nem brilho desfocado) */
+.ds-hero { background: var(--ds-hero-bg, color-mix(in oklab, var(--ds-accent) 14%, transparent)); color: var(--ds-hero-fg, var(--ds-ink-1)); border: 0; border-radius: calc(var(--ds-r-lg) + 2px); box-shadow: var(--ds-edge), var(--ds-glass-shadow); -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8); }
+.ds-hero::before, .ds-hero .ds-spark { display: none; }
+.ds-hero-in { max-width: 62%; padding: 36px 38px; gap: 10px; }
+.ds-hero .ds-eyebrow { color: var(--ds-hero-eyebrow, var(--ds-ink-3)); font-family: var(--ds-font-sans); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.ds-hero h2 { font-size: clamp(34px, 4.6vw, 54px); font-weight: var(--ds-hero-weight, 700); line-height: 1.04; letter-spacing: -0.035em; }
+.ds-hero .ds-meta { color: var(--ds-ink-3); font-size: 15px; }
+.ds-hero .ds-meta .ds-chipg { background: color-mix(in oklab, var(--ds-card) 60%, transparent); border: 0; color: var(--ds-ink-2); font-weight: 500; box-shadow: var(--ds-edge); }
+.ds-hero .ds-btn { height: 44px; padding: 0 22px; }
+.ds-hero .ds-btn.ds-primary { background: var(--ds-hero-btn-bg, var(--ds-accent)); color: var(--ds-hero-btn-fg, var(--ds-on-accent)); }
+.ds-hero .ds-btn.ds-ghost { background: color-mix(in oklab, var(--ds-card) 52%, transparent); border: 0; color: var(--ds-accent-deep); box-shadow: var(--ds-edge); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: blur(18px) saturate(1.8); }
+.ds-hero-p { display: block; right: 44px; top: 18px; bottom: 0; width: auto; }
+.ds-hero-p .ds-halo { display: block; height: 78%; width: auto; aspect-ratio: 1; top: 50%; filter: none; background: var(--ds-accent-tint-2); }
+.ds-hero-p svg, .ds-hero-p .ds-hero-img { height: 100%; width: auto; max-width: none; filter: none; }
+.ds-hero-p.ds-hero-p-compact { width: auto; }
+
+@container ds-frame (max-width:639px) {
+  .ds-hero { flex-direction: column; align-items: stretch; min-height: 0; }
+  .ds-hero-p, .ds-hero-p.ds-hero-p-compact { position: relative; order: -1; right: auto; top: auto; bottom: auto; align-self: center; display: block; width: auto; height: 150px; margin-top: 22px; }
+  .ds-hero-in, .ds-hero-in.ds-hero-in-compact { max-width: 100%; padding: 14px 20px 24px; }
+  .ds-hero h2 { font-size: 30px; letter-spacing: -0.03em; }
+  .ds-hero .ds-btn { flex: 1; }
+  .ds-kpis { grid-template-columns: 1fr; gap: 10px; }
+  .ds-kpi { padding: 16px 18px; }
+  .ds-kpi .ds-v { font-size: 38px; }
+  .ds-fab { box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 8px 24px color-mix(in oklab, var(--ds-accent) 40%, transparent); }
+}
+/* saída de menus, calendário, troca de agente e paleta: mais rápida que a entrada e sem bounce (usePresence / useExit) */
+.ds-menu.ds-closing, .ds-dp.ds-closing, .ds-agsw.ds-closing { animation: ds-fadescale-out var(--ds-dur-quick) var(--ds-ease-in) both; pointer-events: none; }
+.ds-ov.ds-pal.ds-closing .ds-pal-box { animation: ds-fadescale-out var(--ds-dur-quick) var(--ds-ease-in) both; }
+@media (prefers-reduced-transparency: reduce) {
+  .ds-frame { --ds-glass-bg: var(--ds-card); --ds-glass-pop: var(--ds-card); }
+  .ds-side, .ds-topbar, .ds-bottomnav { background: var(--ds-card); }
+}

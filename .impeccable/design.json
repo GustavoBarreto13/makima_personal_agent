@@ -5,22 +5,22 @@
     "shadows": [
       {
         "name": "shadow-sm",
-        "value": "0 1px 2px oklch(0.4 0.02 350 / 0.06)",
+        "value": "none",
         "purpose": "Superfícies sólidas sobre o vidro."
       },
       {
         "name": "shadow-md",
-        "value": "0 4px 14px oklch(0.4 0.02 350 / 0.1)",
+        "value": "0 1px 2px oklch(0.2 0.01 260 / 0.05)",
         "purpose": "Superfícies sólidas sobre o vidro."
       },
       {
         "name": "shadow-lg",
-        "value": "0 12px 34px oklch(0.4 0.02 350 / 0.16)",
+        "value": "0 14px 38px oklch(0.2 0.01 260 / 0.14)",
         "purpose": "Superfícies sólidas sobre o vidro."
       },
       {
         "name": "glass-shadow",
-        "value": "0 10px 34px oklch(0.32 0.05 348 / 0.1)",
+        "value": "0 10px 32px oklch(0.2 0.01 260 / 0.11)",
         "purpose": "Painéis de vidro sobre o fundo ambiente."
       }
     ],

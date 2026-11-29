@@ -5,6 +5,12 @@
 > componentes, estados, temas, estilo de arte e celular.
 > Status de adoção por página: [`DESIGN_CONFORMANCE.md`](DESIGN_CONFORMANCE.md) (gerado).
 
+> **v3, "Vidro Líquido" (nov/2026).** A pele do padrão foi refeita no espírito da Apple com Liquid Glass em intensidade máxima:
+> fundo com manchas da cor do agente, superfícies de vidro, controles em cápsula, listas agrupadas e banner com o personagem
+> em pé. Os nomes de classe, as props e os hooks não mudaram. Os estilos de arte (`art/*.css`) agora só trocam a voz
+> tipográfica. A camada fica no fim de `ui/components.css` (seção "v3"). Regra de desempenho: desfoque (`backdrop-filter`)
+> só em superfícies grandes; itens repetidos de lista usam só translucidez. Detalhes: `src/design/DESIGN.body.md`.
+
 ## Por quê
 
 Cada um dos 10 shells nasceu com CSS próprio: 7 fontes de título, 8 escalas de raio, 3 esquemas de

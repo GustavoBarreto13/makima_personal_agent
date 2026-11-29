@@ -1,7 +1,7 @@
 // Movimento que precisa de JS: ler a duração de um token, animar a saída antes de desmontar e medir o indicador
 // deslizante de abas/segmentos. As animações em si continuam no catálogo de src/design/motion.css.
 
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** Duração (ms) de um token de movimento no elemento, ou 0 se o movimento estiver desligado
  *  (prefers-reduced-motion, toggle "Reduzir animações") ou se o CSS não estiver carregado (testes). */
@@ -31,6 +31,25 @@ export function useExit(ref: RefObject<HTMLElement | null>, onDone: () => void, 
     window.setTimeout(() => { pending.current = false; done.current() }, ms)
   }, [ref, token])
   return { closing, close }
+}
+
+/** Presença com saída animada para elementos que o próprio componente abre e fecha por um booleano (menu, popover,
+ *  paleta). `show` diz se o elemento deve estar no DOM (aberto OU ainda saindo) e `closing` liga a classe .ds-closing.
+ *  `ref` aponta qualquer elemento do componente, só para ler a duração do token. Sem movimento, desmonta na hora. */
+export function usePresence(open: boolean, ref: RefObject<Element | null>, token = 'dur-quick'): { show: boolean; closing: boolean } {
+  const [leaving, setLeaving] = useState(false)
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (open) { wasOpen.current = true; setLeaving(false); return }
+    if (!wasOpen.current) return
+    wasOpen.current = false
+    const ms = motionMs(ref.current, token)
+    if (!ms) return
+    setLeaving(true)
+    const t = window.setTimeout(() => setLeaving(false), ms)
+    return () => window.clearTimeout(t)
+  }, [open, ref, token])
+  return { show: open || leaving, closing: !open && leaving }
 }
 
 /** Indicador deslizante (aba ativa, segmento ativo): grava --ds-ind-x e --ds-ind-w no contêiner a partir do item
