@@ -219,10 +219,16 @@ Os agentes usam Gemini (`GEMINI_API_KEY`; para Vertex AI, `GOOGLE_GENAI_USE_VERT
 ### Testes
 
 ```bash
-pytest                                   # backend
-cd webapp/frontend && npm test           # frontend (vitest)
+pip install -r requirements-dev.txt      # pytest e pytest-cov
+pytest                                   # backend (sem banco: os testes de integração são pulados)
+DATABASE_URL="postgresql://postgres:test@127.0.0.1:55433/makima_test" pytest   # com um Postgres DESCARTÁVEL
+cd webapp/frontend && npm test           # frontend (vitest; precisa de Node 22)
 cd webapp/frontend && npm run audit:design   # conformidade com o Design System
 ```
+
+> Os testes de integração criam e apagam bancos temporários: **nunca** aponte `DATABASE_URL` para o banco de produção.
+> Subir um Postgres descartável: `docker run -d --name makima-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=makima_test -p 127.0.0.1:55433:5432 postgres:16-alpine`.
+> O CI (`.github/workflows/tests.yml`) roda tudo isso a cada push e pull request.
 
 ---
 

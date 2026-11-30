@@ -1,0 +1,4 @@
+# Dependências só de desenvolvimento/testes (as de produção ficam em requirements.txt).
+-r requirements.txt
+pytest
+pytest-cov

@@ -11,6 +11,15 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Fixed
+- Restaurar várias tarefas de uma vez pela lixeira (`POST /api/tasks/trash/restore`) respondia erro 422, porque a rota de restaurar uma tarefa (`/{task_id}/restore`) interceptava o caminho. A rota agora só aceita número no id.
+
+### Added
+- Testes: smoke de **todos** os endpoints do webapp (um caso por rota: existe, não é interceptada por outra, responde sem erro de servidor e exige login), com uma trava que falha se algum endpoint ficar de fora (`tests/routers`).
+- Testes de integração com PostgreSQL real da API (tarefas e finanças) e dos módulos que ainda não tinham teste: Mai (séries), MyAnimeList da Marin, memória da Kurisu, foco/revisão/templates/contextos da Kaguya, lista de compras e empréstimos da Nami, scripts agendados (cobranças, alertas, relatório, backup), agendador, servidor MCP do Calendar e histórico do chat.
+- Testes de contrato dos `toolset.py` de todos os agentes e dos provedores de calendário, Memória da Komi, hábitos e metas.
+- Frontend: testes de `pages/mai` e `pages/yato` (datas, passos do protocolo, componentes) e de contrato dos wrappers `maiApi` e `yatoApi`.
+
 ### Changed
 - Design System v3, "Vidro Líquido": visual novo no espírito da Apple com Liquid Glass em intensidade máxima (barra lateral, topo, cartões, listas agrupadas, banner com o personagem em pé, controles em cápsula, menus e janelas). Paleta neutra fria, fonte do sistema (Inter de reserva), cantos e sombras novos, fundo com manchas da cor do agente. Nenhuma função mudou.
 - Os 8 estilos de arte dos agentes (Kaguya, Violet, Akane, Frieren, Marin, Komi, Nami e o exemplo) viraram só a voz tipográfica (fonte do título e do banner); o material é o mesmo em todos.
