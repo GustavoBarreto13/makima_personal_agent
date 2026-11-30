@@ -59,3 +59,4 @@ tests/test_finances_router.py::TestTransactions::test_get_transactions_with_filt
 tests/agents/test_akane.py::test_sc003_letterboxd_dedup
 tests/agents/test_akane_letterboxd.py::test_rss003_tmdb_down_during_sync
 tests/agents/test_akane_stats.py::test_companhia_conta_sessoes_com_a_pessoa
+tests/agents/test_akane.py::test_watch_context_is_per_session_and_can_be_cleared
