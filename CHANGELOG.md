@@ -11,6 +11,18 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Changed
+- Design System v3, "Vidro Líquido": visual novo no espírito da Apple com Liquid Glass em intensidade máxima (barra lateral, topo, cartões, listas agrupadas, banner com o personagem em pé, controles em cápsula, menus e janelas). Paleta neutra fria, fonte do sistema (Inter de reserva), cantos e sombras novos, fundo com manchas da cor do agente. Nenhuma função mudou.
+- Os 8 estilos de arte dos agentes (Kaguya, Violet, Akane, Frieren, Marin, Komi, Nami e o exemplo) viraram só a voz tipográfica (fonte do título e do banner); o material é o mesmo em todos.
+
+### Added
+- Design System v2, movimento: escala única de tempos, curvas, distâncias e desfoques; modais e painéis agora **saem** com animação (mais rápida que a entrada); abas e seletores ganham indicador que desliza; novos `Collapse`, `Swap` e `TextReveal` (título que entra palavra por palavra). Tudo para com "Reduzir animações".
+- `/design` ganha a aba **Laboratório** para comparar 3 direções lado a lado antes de construir, e a prévia `/design-preview.html` abre a referência sem login em desenvolvimento.
+- Ferramentas de design no repo (Transitions.dev, Taste Skill, Stageshow, React Bits) com a regra de quando usar cada uma na skill `makima-design-system`.
+
+### Changed
+- O lint do Design System reprova duração ou curva escrita à mão (`no-literal-motion`); Kaguya, Komi, Makima e `/design` passaram a usar os tokens.
+
 ## [0.62.0] - 2026-11-28
 
 ### Added

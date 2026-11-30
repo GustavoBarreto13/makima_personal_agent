@@ -77,7 +77,7 @@
 .kn-legacy .kg-toolbar-chip {
   padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
   background: var(--card); color: var(--ink-3); font-family: var(--sans);
-  font-size: 12px; cursor: pointer; transition: all 0.12s;
+  font-size: 12px; cursor: pointer; transition: all var(--ds-dur-quick);
   display: inline-flex; align-items: center; gap: 5px;
 }
 .kn-legacy .kg-toolbar-chip:hover { border-color: var(--ink-4); color: var(--ink-2); }
@@ -111,20 +111,20 @@
 .kn-legacy .kcol-head .kc-name { display: inline-flex; align-items: center; gap: 7px; font-family: var(--sans); font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); white-space: nowrap; }
 .kn-legacy .kcol-head .kc-name .kc-dot { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; }
 .kn-legacy .kcol-head .kc-sub { font-family: var(--mono); font-size: 10px; color: var(--ink-4); white-space: nowrap; }
-.kn-legacy .kcol-head .kc-settings { margin-left: auto; background: none; border: none; cursor: pointer; padding: 3px; display: inline-flex; align-items: center; flex-shrink: 0; color: var(--ink-4); transition: color .12s; }
+.kn-legacy .kcol-head .kc-settings { margin-left: auto; background: none; border: none; cursor: pointer; padding: 3px; display: inline-flex; align-items: center; flex-shrink: 0; color: var(--ink-4); transition: color var(--ds-dur-quick); }
 .kn-legacy .kcol-head .kc-settings:hover { color: var(--kg-deep); }
 .kn-legacy .kcol-cap { display: flex; gap: 3px; margin-top: 13px; }
-.kn-legacy .kcol-cap i { height: 4px; border-radius: 2px; flex: 1; background: var(--kc-color, var(--kg)); opacity: 0.2; transition: opacity .3s; }
+.kn-legacy .kcol-cap i { height: 4px; border-radius: 2px; flex: 1; background: var(--kc-color, var(--kg)); opacity: 0.2; transition: opacity var(--ds-dur-fast); }
 .kn-legacy .kcol-cap i.on { opacity: 0.7; }
 .kn-legacy .kcol-body { padding: 4px 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 40px; scrollbar-width: thin; flex: 1; }
 .kn-legacy .kcol-add { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px; margin: 0 12px 14px; border: 1px dashed color-mix(in oklab, var(--ink-3) 35%, transparent); border-radius: 12px;
-  font-family: var(--sans); font-size: 12px; color: var(--ink-4); cursor: pointer; background: color-mix(in oklab, var(--card) 25%, transparent); transition: all .12s; }
+  font-family: var(--sans); font-size: 12px; color: var(--ink-4); cursor: pointer; background: color-mix(in oklab, var(--card) 25%, transparent); transition: all var(--ds-dur-quick); }
 .kn-legacy .kcol-add:hover { border-color: var(--kg); color: var(--kg-deep); background: var(--kg-tint); }
 .kn-legacy .kcol-add svg { width: 13px; height: 13px; }
 
 .kn-legacy .kcard { position: relative; display: flex; gap: 11px; align-items: flex-start;
   background: color-mix(in oklab, var(--card) 78%, transparent); border: 1px solid var(--g-border); border-radius: 14px;
-  padding: 13px 14px; box-shadow: 0 2px 10px color-mix(in oklab, var(--ink) 7%, transparent); cursor: grab; transition: box-shadow 0.14s, border-color .14s; user-select: none; }
+  padding: 13px 14px; box-shadow: 0 2px 10px color-mix(in oklab, var(--ink) 7%, transparent); cursor: grab; transition: box-shadow var(--ds-dur-quick), border-color var(--ds-dur-quick); user-select: none; }
 .kn-legacy .kcard:hover { box-shadow: 0 4px 16px color-mix(in oklab, var(--ink) 13%, transparent); border-color: var(--g-hi); }
 .kn-legacy .kcard:focus-visible { outline: 2px solid var(--kg); outline-offset: 2px; }
 .kn-legacy .kcard::before { content: ''; position: absolute; left: 13px; right: 13px; top: 0; height: 2px; border-radius: 2px; background: var(--pr-color, transparent); }
@@ -180,16 +180,16 @@
 .kn-legacy .cal-week-lbl { font-family: var(--mono); font-size: 11px; color: var(--ink-4); text-transform: uppercase; letter-spacing: 0.08em; }
 .kn-legacy .calx[data-variant='editorial'] .cal-month { font-family: var(--serif); font-size: 27px; font-weight: 700; letter-spacing: -0.01em; }
 .kn-legacy .cal-nav { display: flex; align-items: center; gap: 4px; }
-.kn-legacy .cal-iconbtn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--ink-3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .12s, color .12s, border-color .12s; }
+.kn-legacy .cal-iconbtn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--ink-3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background var(--ds-dur-quick), color var(--ds-dur-quick), border-color var(--ds-dur-quick); }
 .kn-legacy .cal-iconbtn:hover { background: var(--card-2); color: var(--ink); }
 .kn-legacy .cal-iconbtn svg { width: 17px; height: 17px; }
-.kn-legacy .cal-today { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink-2); font-family: var(--sans); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all .12s; }
+.kn-legacy .cal-today { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink-2); font-family: var(--sans); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all var(--ds-dur-quick); }
 .kn-legacy .cal-today:hover { border-color: var(--ink-4); color: var(--ink); }
 .kn-legacy .cal-filter { display: inline-flex; align-items: center; gap: 6px; }
 .kn-legacy .cal-filter.on { border-color: var(--kg); background: var(--kg-tint); color: var(--kg-deep); }
 .kn-legacy .cal-spacer { flex: 1; }
 .kn-legacy .cal-seg { display: flex; padding: 3px; gap: 2px; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; }
-.kn-legacy .cal-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 13px; border: none; background: transparent; border-radius: 7px; font-family: var(--sans); font-size: 12.5px; font-weight: 600; color: var(--ink-3); cursor: pointer; transition: all .13s; }
+.kn-legacy .cal-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 13px; border: none; background: transparent; border-radius: 7px; font-family: var(--sans); font-size: 12.5px; font-weight: 600; color: var(--ink-3); cursor: pointer; transition: all var(--ds-dur-quick); }
 .kn-legacy .cal-seg button:hover { color: var(--ink); }
 .kn-legacy .cal-seg button.on { background: var(--card); color: var(--kg-deep); box-shadow: var(--shadow-sm); }
 .kn-legacy .cal-body { flex: 1; display: flex; min-height: 0; }
@@ -209,7 +209,7 @@
 .kn-legacy .mini-nav svg { width: 13px; height: 13px; }
 .kn-legacy .mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
 .kn-legacy .mini-dow { font-family: var(--mono); font-size: 8.5px; text-transform: uppercase; color: var(--ink-4); text-align: center; padding: 3px 0 5px; }
-.kn-legacy .mini-day { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10.5px; color: var(--ink-2); border-radius: 50%; cursor: pointer; position: relative; transition: background .1s; }
+.kn-legacy .mini-day { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10.5px; color: var(--ink-2); border-radius: 50%; cursor: pointer; position: relative; transition: background var(--ds-dur-quick); }
 .kn-legacy .mini-day:hover { background: var(--card-2); }
 .kn-legacy .mini-day.dim { color: var(--ink-4); opacity: .55; }
 .kn-legacy .mini-day.today { color: var(--kg-deep); font-weight: 700; }
@@ -226,26 +226,26 @@
 .kn-legacy .cal-srch svg { width: 14px; height: 14px; flex-shrink: 0; }
 .kn-legacy .cal-srch input { flex: 1; min-width: 0; border: none; background: transparent; outline: none; font-family: var(--sans); font-size: 12.5px; color: var(--ink); }
 .kn-legacy .cal-srch input::placeholder { color: var(--ink-4); }
-.kn-legacy .cal-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: none; background: transparent; border-radius: 8px; cursor: pointer; transition: background .1s; text-align: left; }
+.kn-legacy .cal-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: none; background: transparent; border-radius: 8px; cursor: pointer; transition: background var(--ds-dur-quick); text-align: left; }
 .kn-legacy .cal-item:hover { background: var(--card-2); }
-.kn-legacy .cal-item .ci-box { width: 17px; height: 17px; border-radius: 5px; flex-shrink: 0; cursor: pointer; position: relative; border: 1.8px solid var(--cc); background: var(--cc); display: inline-flex; align-items: center; justify-content: center; transition: background .12s, border-color .12s; }
+.kn-legacy .cal-item .ci-box { width: 17px; height: 17px; border-radius: 5px; flex-shrink: 0; cursor: pointer; position: relative; border: 1.8px solid var(--cc); background: var(--cc); display: inline-flex; align-items: center; justify-content: center; transition: background var(--ds-dur-quick), border-color var(--ds-dur-quick); }
 .kn-legacy .cal-item .ci-box svg { width: 12px; height: 12px; color: var(--ds-white); opacity: 1; }
 .kn-legacy .cal-item.off .ci-box { background: transparent; }
 .kn-legacy .cal-item.off .ci-box svg { opacity: 0; }
 .kn-legacy .cal-item .ci-name { flex: 1; min-width: 0; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kn-legacy .cal-item.off .ci-name { color: var(--ink-3); }
 .kn-legacy .cal-item .ci-tag { font-family: var(--mono); font-size: 8.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-4); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; flex-shrink: 0; }
-.kn-legacy .cal-item .ci-eye { opacity: 0; color: var(--ink-4); display: inline-flex; flex-shrink: 0; transition: opacity .12s; cursor: pointer; }
+.kn-legacy .cal-item .ci-eye { opacity: 0; color: var(--ink-4); display: inline-flex; flex-shrink: 0; transition: opacity var(--ds-dur-quick); cursor: pointer; }
 .kn-legacy .cal-item:hover .ci-eye { opacity: 1; }
 /* Toque não tem hover: os botões de contexto, cor e mostrar/ocultar ficam sempre visíveis. */
 @media (hover: none) { .kn-legacy .cal-item .ci-eye { opacity: 1; } }
 .kn-legacy .cal-item .ci-eye:hover { color: var(--ink); }
 .kn-legacy .cal-item .ci-eye svg { width: 14px; height: 14px; }
-.kn-legacy .cal-addacct { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 8px; margin-top: 14px; border: 1px dashed var(--line); border-radius: 9px; background: transparent; color: var(--ink-3); font-family: var(--sans); font-size: 12.5px; cursor: pointer; transition: all .12s; }
+.kn-legacy .cal-addacct { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 8px; margin-top: 14px; border: 1px dashed var(--line); border-radius: 9px; background: transparent; color: var(--ink-3); font-family: var(--sans); font-size: 12.5px; cursor: pointer; transition: all var(--ds-dur-quick); }
 .kn-legacy .cal-addacct:hover { border-color: var(--kg); color: var(--kg-deep); }
 .kn-legacy .cal-addacct svg { width: 15px; height: 15px; }
 .kn-legacy .cal-tray { margin-top: 18px; }
-.kn-legacy .cal-tray-card { display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-top: 7px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; cursor: grab; transition: box-shadow .12s, border-color .12s; }
+.kn-legacy .cal-tray-card { display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-top: 7px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; cursor: grab; transition: box-shadow var(--ds-dur-quick), border-color var(--ds-dur-quick); }
 .kn-legacy .cal-tray-card:hover { box-shadow: var(--shadow-sm); border-color: var(--ink-4); }
 .kn-legacy .cal-tray-card.dragging { opacity: .4; }
 .kn-legacy .cal-tray-card .tc-bar { width: 3px; align-self: stretch; border-radius: 3px; background: var(--cc); flex-shrink: 0; }
@@ -255,7 +255,7 @@
 .kn-legacy .cal-dayhead { display: grid; border-bottom: 1px solid var(--line); flex-shrink: 0; background: var(--paper); position: relative; z-index: 2; }
 .kn-legacy .cdh-corner { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; }
 .kn-legacy .cdh-tz { font-family: var(--mono); font-size: 8.5px; color: var(--ink-4); text-transform: uppercase; }
-.kn-legacy .cdh-day { text-align: center; padding: 9px 4px 8px; border-left: 1px solid var(--line-2); cursor: pointer; transition: background .1s; }
+.kn-legacy .cdh-day { text-align: center; padding: 9px 4px 8px; border-left: 1px solid var(--line-2); cursor: pointer; transition: background var(--ds-dur-quick); }
 .kn-legacy .cdh-day:hover { background: var(--card-2); }
 .kn-legacy .cdh-dow { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-4); }
 .kn-legacy .cdh-num { font-family: var(--display); font-size: 19px; font-weight: 700; color: var(--ink); margin-top: 2px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; border-radius: 50%; }
@@ -280,7 +280,7 @@
 .kn-legacy .cg-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--p-high); z-index: calc(var(--ds-z-base) + 8); pointer-events: none; }
 .kn-legacy .cg-now::before { content: ''; position: absolute; left: -5px; top: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--p-high); }
 .kn-legacy .cg-now-badge { position: absolute; right: 100%; top: -8px; margin-right: 6px; font-family: var(--mono); font-size: 9px; font-weight: 600; color: var(--ds-white); background: var(--p-high); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
-.kn-legacy .cg-event { position: absolute; border-radius: 7px; padding: 3px 8px; overflow: hidden; cursor: grab; font-size: 11.5px; z-index: calc(var(--ds-z-base) + 4); user-select: none; background: color-mix(in oklab, var(--cc) 22%, var(--card)); border: 1px solid color-mix(in oklab, var(--cc) 40%, transparent); border-left: 3px solid var(--cc); color: var(--cc); transition: box-shadow .12s; }
+.kn-legacy .cg-event { position: absolute; border-radius: 7px; padding: 3px 8px; overflow: hidden; cursor: grab; font-size: 11.5px; z-index: calc(var(--ds-z-base) + 4); user-select: none; background: color-mix(in oklab, var(--cc) 22%, var(--card)); border: 1px solid color-mix(in oklab, var(--cc) 40%, transparent); border-left: 3px solid var(--cc); color: var(--cc); transition: box-shadow var(--ds-dur-quick); }
 .kn-legacy .cg-event:hover { box-shadow: var(--shadow-sm); z-index: calc(var(--ds-z-base) + 6); }
 .kn-legacy .cg-event.dragging { opacity: .85; box-shadow: var(--shadow-md); z-index: calc(var(--ds-z-base) + 20); cursor: grabbing; }
 .kn-legacy .cg-event.task { border-style: dashed; }
@@ -291,10 +291,10 @@
 .kn-legacy .cg-event.tiny .ce-title { -webkit-line-clamp: 1; }
 .kn-legacy .cg-event.tiny .ce-time { margin-top: 0; }
 .kn-legacy .cg-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; }
-.kn-legacy .cg-resize::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); width: 22px; height: 3px; border-radius: 3px; background: currentColor; opacity: .15; transition: opacity .12s; }
+.kn-legacy .cg-resize::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); width: 22px; height: 3px; border-radius: 3px; background: currentColor; opacity: .15; transition: opacity var(--ds-dur-quick); }
 .kn-legacy .cg-event:hover .cg-resize::after { opacity: .5; }
 .kn-legacy .kg-tl-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; border-radius: 0 0 5px 5px; }
-.kn-legacy .kg-tl-resize::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); width: 20px; height: 3px; border-radius: 3px; background: currentColor; opacity: .15; transition: opacity .12s; }
+.kn-legacy .kg-tl-resize::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); width: 20px; height: 3px; border-radius: 3px; background: currentColor; opacity: .15; transition: opacity var(--ds-dur-quick); }
 .kn-legacy .kg-tl-slot.task:hover .kg-tl-resize::after { opacity: .5; }
 .kn-legacy .cpop-dur-select { font-size: 12px; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
 .kn-legacy .calx[data-variant='helvetico'] .cg-event { background: var(--cc); border-color: transparent; border-left: none; color: var(--ds-white); border-radius: 6px; }
@@ -311,7 +311,7 @@
 .kn-legacy .cmo-dow { font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-4); text-align: right; padding: 8px 12px; border-left: 1px solid var(--line-2); }
 .kn-legacy .cmo-weeks { display: grid; min-height: 0; }
 .kn-legacy .cmo-week { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--line); min-height: 0; }
-.kn-legacy .cmo-cell { border-left: 1px solid var(--line-2); padding: 5px 6px 7px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background .1s; }
+.kn-legacy .cmo-cell { border-left: 1px solid var(--line-2); padding: 5px 6px 7px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background var(--ds-dur-quick); }
 .kn-legacy .cmo-cell:hover { background: var(--card-2); }
 .kn-legacy .cmo-cell.dim { background: var(--card-2); }
 .kn-legacy .cmo-cell.dim .cmo-num { color: var(--ink-4); }
@@ -336,12 +336,12 @@
 .kn-legacy .cpop-cal { display: flex; align-items: center; gap: 7px; margin-top: 12px; font-size: 12.5px; color: var(--ink-2); }
 .kn-legacy .cpop-cal .pc-dot { width: 9px; height: 9px; border-radius: 3px; background: var(--cc); }
 .kn-legacy .cpop-actions { display: flex; gap: 7px; margin-top: 15px; }
-.kn-legacy .cpop-btn { flex: 1; height: 33px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink-2); font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: all .12s; }
+.kn-legacy .cpop-btn { flex: 1; height: 33px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink-2); font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: all var(--ds-dur-quick); }
 .kn-legacy .cpop-btn:hover { border-color: var(--ink-4); color: var(--ink); }
 .kn-legacy .cpop-btn svg { width: 14px; height: 14px; }
 .kn-legacy .cpop-btn.danger:hover { border-color: var(--p-high); color: var(--p-high); }
 .kn-legacy .cal-colors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.kn-legacy .cal-sw { width: 24px; height: 24px; border-radius: 7px; cursor: pointer; border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line) inset; transition: transform .1s; }
+.kn-legacy .cal-sw { width: 24px; height: 24px; border-radius: 7px; cursor: pointer; border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line) inset; transition: transform var(--ds-dur-quick); }
 .kn-legacy .cal-sw:hover { transform: scale(1.12); }
 .kn-legacy .cal-sw.sel { border-color: var(--ink); }
 .kn-legacy .cal-ctx { position: fixed; z-index: calc(var(--ds-z-popover) + 2); min-width: 184px; background: var(--paper); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shadow-lg); padding: 6px; animation: ds-fadescale var(--ds-dur-2) var(--ds-ease); }
@@ -353,7 +353,7 @@
 .kn-legacy .cal-ctx-sep { height: 1px; background: var(--line); margin: 5px 4px; }
 .kn-legacy .cal-ctx-row { display: flex; gap: 6px; padding: 7px 10px 4px; }
 .kn-legacy .cal-ctx-row .cal-sw { width: 19px; height: 19px; }
-.kn-legacy .cal-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: calc(var(--ds-z-base) + 9); background: color-mix(in oklab, var(--ink) 90%, transparent); color: var(--paper); font-size: 11.5px; padding: 7px 14px; border-radius: 999px; box-shadow: var(--shadow-md); pointer-events: none; opacity: 0; transition: opacity .2s; white-space: nowrap; }
+.kn-legacy .cal-hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: calc(var(--ds-z-base) + 9); background: color-mix(in oklab, var(--ink) 90%, transparent); color: var(--paper); font-size: 11.5px; padding: 7px 14px; border-radius: 999px; box-shadow: var(--shadow-md); pointer-events: none; opacity: 0; transition: opacity var(--ds-dur-fast); white-space: nowrap; }
 .kn-legacy .cal-hint.show { opacity: 1; }
 .kn-legacy .calx[data-variant='editorial'] { --hh: 60px; }
 .kn-legacy .calx[data-variant='helvetico'] { --hh: 54px; }
@@ -387,7 +387,7 @@
 .kn-legacy .kg-field-label { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
 .kn-legacy .kg-select { font-family: var(--sans); font-size: 13.5px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: var(--kg-r-sm); padding: 9px 11px; outline: none; }
 .kn-legacy .kg-select:focus-visible, .kn-legacy .kg-btn:focus-visible { outline: 2px solid var(--kg); outline-offset: 1px; }
-.kn-legacy .kg-btn { font-family: var(--sans); font-size: 13px; font-weight: 600; border-radius: var(--kg-r-sm); padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--ink); transition: filter .15s, background .15s; display: inline-flex; align-items: center; gap: 6px; }
+.kn-legacy .kg-btn { font-family: var(--sans); font-size: 13px; font-weight: 600; border-radius: var(--kg-r-sm); padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--ink); transition: filter var(--ds-dur-quick), background var(--ds-dur-quick); display: inline-flex; align-items: center; gap: 6px; }
 .kn-legacy .kg-btn:hover { background: var(--card-2); }
 .kn-legacy .kg-btn[aria-pressed='true'] { border-color: var(--kg); background: var(--kg-tint); color: var(--kg-deep); }
 .kn-legacy .kg-btn-ghost { background: none; border-color: transparent; }

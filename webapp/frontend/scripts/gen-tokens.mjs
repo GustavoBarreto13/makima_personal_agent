@@ -52,7 +52,7 @@ const base = [
   ...Object.entries(t.radius).map(([k, v]) => decl(`r-${k}`, v)),
   ...Object.entries(t.space).map(([k, v]) => decl(`space-${k}`, v)),
   ...Object.entries(t.text).map(([k, v]) => decl(`text-${k}`, v)),
-  ...Object.entries(t.motion).map(([k, v]) => decl(k, v)),
+  ...Object.entries(t.motion).filter(([k]) => !k.startsWith('$')).map(([k, v]) => decl(k, v)),
   ...Object.entries(t.z).map(([k, v]) => decl(`z-${k}`, v)),
   ...Object.entries(t.width).map(([k, v]) => decl(`w-${k}`, v)),
   decl('blur', t.blur.default),
@@ -65,8 +65,8 @@ const base = [
   ...chartLines(t.chart.light),
   decl('chart-positive', t.chart.positive.light),
   decl('chart-negative', t.chart.negative.light),
-  // Fundo ambiente: dois blobs (acento e magenta) sobre degradê névoa → papel.
-  decl('ambient', 'radial-gradient(120% 90% at 12% 0%, var(--ds-accent-tint), transparent 46%), radial-gradient(120% 90% at 92% 8%, oklch(0.62 0.15 340 / 0.09), transparent 44%), linear-gradient(160deg, var(--ds-mist), var(--ds-paper) 60%)'),
+  // Fundo ambiente: manchas suaves de cor do agente sob o vidro (o Liquid Glass precisa de cor por trás para aparecer).
+  decl('ambient', 'radial-gradient(70% 38% at 10% 0%, color-mix(in oklab, var(--ds-accent) 30%, transparent), transparent 72%), radial-gradient(55% 34% at 96% 22%, oklch(from var(--ds-accent) l c calc(h + 70) / 0.28), transparent 72%), radial-gradient(60% 34% at 20% 64%, oklch(from var(--ds-accent) l c calc(h - 60) / 0.22), transparent 72%), radial-gradient(55% 30% at 90% 94%, color-mix(in oklab, var(--ds-accent) 22%, transparent), transparent 72%), var(--ds-paper)'),
   decl('texture', 'linear-gradient(transparent, transparent)'),
   '  color-scheme: light;',
 ]
@@ -101,7 +101,7 @@ const header = `/* GERADO por scripts/gen-tokens.mjs a partir de src/design/toke
    Para mudar um token: edite tokens.json e rode \`npm run tokens\`. */\n`
 
 const fontImport =
-  "@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Bricolage+Grotesque:wght@600;700;800&family=DM+Serif+Display:ital@0;1&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Caveat:wght@400;500;600;700&display=swap');\n\n"
+  "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Serif+Display:ital@0;1&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Caveat:wght@400;500;600;700&display=swap');\n\n"
 
 const tokensCss =
   fontImport + header + '\n' +

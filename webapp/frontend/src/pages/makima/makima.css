@@ -254,9 +254,9 @@
 
 /* "Respondendo…": três pontos que sobem e descem (parados quando o sistema pede menos movimento). */
 .mk-dots { display: inline-flex; gap: 5px; align-items: center; height: 22px; }
-.mk-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ds-ink-3); animation: ds-dot 1.1s var(--ds-ease) infinite; }
-.mk-dots i:nth-child(2) { animation-delay: 0.15s; }
-.mk-dots i:nth-child(3) { animation-delay: 0.3s; }
+.mk-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ds-ink-3); animation: ds-dot var(--ds-loop-dot) var(--ds-ease) infinite; }
+.mk-dots i:nth-child(2) { animation-delay: var(--ds-dur-quick); }
+.mk-dots i:nth-child(3) { animation-delay: calc(2 * var(--ds-dur-quick)); }
 
 .mk-chat-bar {
   display: flex;

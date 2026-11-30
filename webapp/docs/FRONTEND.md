@@ -530,7 +530,10 @@ Em erros HTTP (`!response.ok`), o wrapper lança `Error("HTTP <status>")`.
 
 > **Design System Makima.** Existe um padrão compartilhado em `webapp/frontend/src/design/` (tokens
 > `--ds-*`, tema global, `AppShell`, componentes, coleções, captura rápida, estatísticas), com
-> página de referência em `/design`. Os shells abaixo ainda usam a identidade própria de cada
+> página de referência em `/design` (abas Início, Treinos, Estatísticas, Componentes — com o bloco "Movimento (v2)" —
+> e **Laboratório**, onde três direções ficam lado a lado antes de construir; `views/Lab.tsx`). Em desenvolvimento,
+> `/design-preview.html` (`pages/design/preview.tsx`) monta o `/design` sem login nem backend; não entra no build de
+> produção. Os shells abaixo ainda usam a identidade própria de cada
 > um (`legacy`) e migram um por vez — ver [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) (guia) e
 > [`DESIGN_CONFORMANCE.md`](DESIGN_CONFORMANCE.md) (status por página). No padrão, cada agente
 > mantém só a **cor de identidade** (`agents.json`) e o retrato; a estrutura é igual para todos.

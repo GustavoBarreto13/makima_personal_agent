@@ -52,6 +52,13 @@ export function classify(rel, pageFiles = new Set()) {
 
 const isComment = (line) => /^\s*(\/\/|\*|\/\*|<!--)/.test(line)
 
+/** Valor de transition/animation com duração literal (ex.: 120ms, .3s) ou cubic-bezier( escrito à mão.
+ *  `0s`/`0ms` passam (atraso zero de visibility). Os tokens vivem em tokens.json → --ds-dur-* / --ds-ease-*. */
+export function hasLiteralMotion(value) {
+  if (/cubic-bezier\(/i.test(value)) return true
+  return /(?<![\w.-])(\d*\.\d+|\d+)m?s\b/g.test(value.replace(/(?<![\w.-])0m?s\b/g, ''))
+}
+
 const LAYOUT_PROPS = /^(display|grid[\w-]*|flex[\w-]*|position|width|height|min-|max-|margin[\w-]*|padding[\w-]*|gap|order|z-index|top|left|right|bottom|inset)/
 
 /**
@@ -82,6 +89,7 @@ export function lintSource(rel, content, kind) {
       if (/new Date\(\s*['"`][^'"`]*\d{4}-\d{2}-\d{2}/.test(line) || /new Date\([^)]*\+\s*['"`]T00:00/.test(line)) add(i, 'no-utc-date', "new Date('YYYY-MM-DD') interpreta como UTC e erra o dia: use parseISODate")
       if (/toISOString\(\)\s*\.\s*slice\(\s*0\s*,\s*10\s*\)/.test(line)) add(i, 'no-utc-date', 'toISOString().slice(0,10) é UTC: use isoDate/todayISO')
       if (/zIndex:\s*(\d+)/.test(line) && Number(RegExp.$1) > 3) add(i, 'no-literal-z', 'z-index literal: use var(--ds-z-*)')
+      if (/(transition|animation)[A-Za-z]*\s*:\s*['"`][^'"`]*/.test(line) && hasLiteralMotion(line.match(/(transition|animation)[A-Za-z]*\s*:\s*['"`]([^'"`]*)/)[2])) add(i, 'no-literal-motion', 'duração/curva literal no movimento: use var(--ds-dur-*) / var(--ds-ease-*)')
       if (kind !== 'core' && /\p{Extended_Pictographic}/u.test(line)) {
         const bad = [...line].filter((ch) => /\p{Extended_Pictographic}/u.test(ch) && !ALLOWED_SYMBOLS.has(ch))
         if (bad.length) add(i, 'no-emoji-ui', `emoji "${bad[0]}" como ícone de UI: use <Icon name="…" />`)
@@ -90,6 +98,12 @@ export function lintSource(rel, content, kind) {
       const z = /z-index\s*:\s*(\d+)/.exec(line)
       if (z && Number(z[1]) > 3) add(i, 'no-literal-z', 'z-index literal > 3: use var(--ds-z-*)')
       if (/@keyframes/.test(line) && kind !== 'motion-css') add(i, 'keyframes-in-motion', '@keyframes só em motion.css (catálogo fechado de animações)')
+      if (kind !== 'motion-css') {
+        for (const decl of line.split(/[;{}]/)) {
+          const m = /^\s*(transition|animation)[\w-]*\s*:(.*)$/i.exec(decl)
+          if (m && hasLiteralMotion(m[2])) { add(i, 'no-literal-motion', 'duração/curva literal no movimento: use var(--ds-dur-*) / var(--ds-ease-*) (tokens.json)'); break }
+        }
+      }
     }
   })
 

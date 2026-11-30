@@ -4,8 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import {
-  Avatar, Button, Chip, DataTable, DatePicker, EmptyState, ErrorState, Field, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
-  ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, Select, SettingRow, Sheet, StatusChip, Stars, Tag, TagInput, TimePicker, Toggle, IconButton,
+  Avatar, Button, Chip, Collapse, DataTable, DatePicker, EmptyState, ErrorState, Field, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
+  ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, Select, SettingRow, Sheet, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
   type IconName, type PersonOption,
 } from '../../../design'
 import { TYPE_META, type Workout } from '../demoData'
@@ -40,6 +40,9 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
   const [modal, setModal] = useState(false)
   const [sheet, setSheet] = useState(false)
   const [pop, setPop] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [count, setCount] = useState(12)
+  const [reveal, setReveal] = useState(0)
   const bad = title.length > 0 && title.trim().length < 3
 
   const stateBody = state === 'load' ? <LoadingState count={3} />
@@ -129,6 +132,21 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
           <Button className={pop ? 'ds-pop' : undefined} onClick={() => { setPop(false); requestAnimationFrame(() => setPop(true)) }}>Animação check-pop</Button>
         </div>
         <p className="ds-hint">Ctrl+Z desfaz a última ação do aviso. Ctrl+Enter salva um formulário aberto. Esc fecha.</p>
+      </Block>
+
+      <Block title="Movimento (v2)">
+        <div className="dp-motion-row">
+          <Button icon={open ? 'up' : 'down'} aria-expanded={open} aria-controls="dp-collapse" onClick={() => setOpen((o) => !o)}>{open ? 'Fechar detalhes' : 'Ver detalhes'}</Button>
+          <Button onClick={() => setCount((n) => n + 1)}>Somar um treino</Button>
+          <span className="ds-mono">Total: <Swap k={count}>{count}</Swap></span>
+          <Button variant="ghost" icon="refresh" onClick={() => setReveal((n) => n + 1)}>Repetir o título</Button>
+        </div>
+        <Collapse open={open} id="dp-collapse">
+          <p className="ds-hint">Collapse anima a altura (0fr → 1fr): abre em --ds-dur-fast e fecha em --ds-dur-quick. Fechado, fica fora do Tab.</p>
+        </Collapse>
+        <TextReveal key={reveal} as="h2" className="dp-lab-t" text="Seu ano em treino" />
+        <SegmentedControl label="Período (indicador deslizante)" value={seg} onChange={setSeg} options={[{ value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'year', label: 'Ano' }]} />
+        <p className="ds-hint">Modal: abre em 250 ms, fecha em 150 ms. Painel lateral: 400/350 ms. Campo com erro treme uma vez. Tudo para com "Reduzir animações".</p>
       </Block>
 
       <Block title="Os 4 estados de toda tela">

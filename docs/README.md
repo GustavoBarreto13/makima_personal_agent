@@ -22,6 +22,7 @@ o que é intenção futura e o que é só registro do passado:
 - [`referencia/BACKUP_POSTGRES.md`](referencia/BACKUP_POSTGRES.md) — como o backup diário funciona, como verificar e restaurar
 - [`referencia/APP_ANDROID_BUILD.md`](referencia/APP_ANDROID_BUILD.md) — app Android: chave de assinatura (onde estão as cópias), como gerar/instalar o APK (PC ou GitHub Actions) e como recuperar tudo se perder o PC
 - [`referencia/KURISU_BASE_CONHECIMENTO.md`](referencia/KURISU_BASE_CONHECIMENTO.md) — explicação **em linguagem leiga** da base de conhecimento (RAG) da Kurisu
+- [`referencia/FERRAMENTAS_DE_UI.md`](referencia/FERRAMENTAS_DE_UI.md) — ferramentas de design instaladas (Impeccable, Transitions.dev, SplitText, Taste Skill, Stageshow) e as pegadinhas; a regra de uso vive na skill `makima-design-system`
 - [`../webapp/docs/DESIGN_SYSTEM.md`](../webapp/docs/DESIGN_SYSTEM.md) — Design System do frontend (tokens, componentes, padrões de coleção/captura/estatísticas, governança) e [`DESIGN_CONFORMANCE.md`](../webapp/docs/DESIGN_CONFORMANCE.md) (status de adoção por página, gerado)
 
 ## Planos futuros

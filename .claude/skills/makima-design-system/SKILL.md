@@ -1,6 +1,6 @@
 ---
 name: makima-design-system
-description: Use SEMPRE que for criar, migrar, alterar ou revisar uma tela, componente ou estilo em webapp/frontend (pages/<agente>/, src/design/). Aplica o Design System Makima (tokens --ds-*, AppShell, Hero, useCollection, QuickCapture, StatsPage, DetailPage, Stars 0-5 com meia estrela), pergunta a direção de arte da página, roda a auditoria e mantém o manifesto de conformidade. Não usar para backend.
+description: Use SEMPRE que for criar, migrar, alterar, animar ou revisar uma tela, componente ou estilo em webapp/frontend (pages/<agente>/, src/design/), e antes de usar qualquer ferramenta de design do repo (impeccable, transitions-dev, transitions-polish, design-taste-frontend, stageshow, TextReveal/SplitText). Diz quando usar cada ferramenta, o ponto forte de cada uma e a ordem. Aplica o Design System Makima (tokens --ds-*, AppShell, Hero, useCollection, QuickCapture, StatsPage, DetailPage, Stars 0-5 com meia estrela), pergunta a direção de arte da página, roda a auditoria e mantém o manifesto de conformidade. Não usar para backend.
 user-invocable: true
 disable-model-invocation: false
 ---
@@ -13,6 +13,65 @@ antes de começar, invocar `/impeccable` (roda `impeccable context --target <alv
 arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O padrão vive em
 `webapp/frontend/src/design/`; a referência viva é a rota `/design`; o guia é
 `webapp/docs/DESIGN_SYSTEM.md` (leia antes de começar). Status de adoção: `webapp/docs/DESIGN_CONFORMANCE.md`.
+
+## Ferramentas: quando usar, ponto forte e ordem
+
+### Mapa rápido — o que você está fazendo?
+
+| Tarefa | Ferramentas, nesta ordem |
+|---|---|
+| Tela nova de agente / migração de shell | esta skill → `impeccable` (`shape`/`craft`) → Laboratório (3 direções) → código no DS → `transitions-polish` → verificação → antes/depois |
+| Ajuste visual em tela existente | esta skill → `impeccable` (`polish`/`layout`/`clarify`…) → código → `transitions refine` se for tempo/easing → verificação (+ antes/depois se a mudança for relevante) |
+| Animar algo, ou "o movimento está estranho" | `transitions-dev` (`transitions review`, depois `transitions apply <receita>`) → adaptar para `--ds-*` / `motion.css` → `transitions-polish` |
+| Componente ou padrão novo no `design/` | Laboratório (3 direções) → `design/` (`tokens.json`, `ui/`) → rota `/design` → `audit:design` + `npm test` → antes/depois |
+| Título de destaque animado | `TextReveal` do DS (nunca o `SplitText` direto) |
+| Página de apresentação / marketing (fora do app) | `design-taste-frontend` (a página) + `stageshow` (as ilustrações das telas) + look do DS |
+| Ilustração ou demo animada de uma tela da Makima | `stageshow` (kit em `webapp/frontend/src/showcase/`, look do DS, `film.mjs --gate`) |
+| Revisar uma tela pronta | `impeccable` (`critique`/`audit` + `detect`) |
+
+### Cada ferramenta: quando usar · ponto forte · quando NÃO usar
+
+- **`makima-design-system` (esta skill)** — sempre, em toda UI do app. **Ponto forte:** é a autoridade visual
+  (tokens `--ds-*`, componentes de `design/`, arte por página, lint e conformance). **Vence qualquer conflito** com as
+  outras ferramentas: nenhuma delas introduz cor, fonte, raio, ícone, duração ou componente fora do DS.
+- **`impeccable`** — toda mudança de front-end, como *processo de pensar e refinar*. **Ponto forte:** escolhe o comando
+  certo (`shape`, `craft`, `polish`, `layout`, `typeset`, `colorize`, `adapt`, `clarify`, `distill`, `harden`, `animate`,
+  `critique`, `audit`, `detect`) e acha problemas de UX, hierarquia e acessibilidade. **Não** decide cor, fonte ou
+  componente: isso é do DS.
+- **`transitions-dev`** — quando algo precisa animar: dropdown, modal, toast, accordion, abas, check, shake de erro, troca
+  de número ou ícone, skeleton, texto. **Ponto forte:** 38 receitas CSS prontas, todas com `prefers-reduced-motion`.
+  **Não** colar as classes `.t-*` nem as variáveis `--duration-*`/`--ease-*` dele: adaptar para `.ds-*`, tokens
+  `--ds-*` e o catálogo fechado de `src/design/motion.css`.
+- **`transitions-polish`** — antes de fechar qualquer tela que tenha movimento. **Ponto forte:** regras de *timing*:
+  fechar mais rápido que abrir, nunca bounce ao fechar, stagger de 40 ms com total abaixo de 300 ms, hover-in rápido,
+  atraso de intenção só em tooltip. `transitions review` e `transitions refine` são só leitura; `transitions polish`
+  edita depois de confirmar.
+- **`TextReveal` (DS) / `SplitText` (React Bits)** — só em título de destaque (`Hero`, boas-vindas). **Ponto forte:**
+  entrada por palavra ou linha. Use o `TextReveal`; o `SplitText` (`src/components/SplitText.jsx`, GSAP) ignora o
+  "Reduzir animações" e não entra nas telas. Nunca em listas, tabelas ou texto longo.
+- **`design-taste-frontend` (Taste Skill)** — só páginas de marketing ou apresentação. **Ponto forte:** foge da cara de
+  "site feito por IA" (direção sorteada, fotos licenciadas com crédito, inspeção em 1440/768/390). **Nunca** nas telas
+  do app; **nunca** rodar `gate.mjs` ou `--start` neste projeto (registra um hook de Stop que bloquearia o app). Do app,
+  só reaproveitar `scripts/shoot.mjs` (prints por URL) e `scripts/perf.mjs`.
+- **`stageshow`** — ilustrações e demos animadas de telas da Makima para apresentação (README, página de apresentação,
+  docs, divulgação do app). **Ponto forte:** produto "falso" que parece real: enquadramento, poucos textos reais,
+  cursor com causa e `film.mjs --gate` reprovando falhas visuais. **Nunca** dentro das telas do app. O look vem do DS
+  (mapear `--ds-*` para os tokens do kit, `references/looks.md`); começar de um exemplo "gold"; definir o `poster`;
+  entregar só com `--gate` passando na largura normal e em 390 px.
+- **Laboratório (aba do `/design`)** — 3 direções lado a lado antes de construir algo novo ou redesenhar. **Ponto
+  forte:** decidir vendo, com os tokens reais, em claro/escuro, desktop/celular e estilo de arte. As variantes
+  descartadas são apagadas antes do merge.
+
+### A ordem (regra geral)
+
+1. **Contexto:** `impeccable context` (uma vez por sessão) + ler `DESIGN_SYSTEM.md` e a entrada em `conformance.json`.
+2. **Decidir:** direção de arte (pergunta única) → 3 direções no Laboratório (se for novo ou redesenho) → stats e facetas.
+3. **Construir:** só componentes e tokens do DS; o que faltar evolui o `design/` primeiro (com Laboratório).
+4. **Mover:** `transitions-dev` para o que precisa animar → `transitions-polish` para o timing.
+5. **Verificar:** `impeccable detect` + `npm run audit:design` + `npm test`; claro/escuro; celular < 640 px.
+6. **Comparar:** antes/depois em prints (claro e escuro, 1440 e 390 px, modais afetados). Ajuste pequeno (espaço,
+   texto, token) dispensa.
+7. **Fechar:** `conformance.json`, `npm run audit:design -- --report` e docs.
 
 ## Roteiro
 
@@ -27,6 +86,8 @@ arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O pad
    em `src/design/art/<estilo>.css` (nada de layout; o lint rejeita).
 3. **Confirmar com o usuário** (só se não estiver claro) as **estatísticas** do domínio (métricas
    mínimas em `statsRequired`) e as **facetas** das coleções (busca + status/tipo + data + 2 ordenações).
+   **3 direções:** se a tela é nova, um redesenho ou pede um componente que o `design/` não tem, montar três
+   variantes no Laboratório do `/design` e deixar o usuário escolher antes de seguir.
 4. **Implementar** seguindo o checklist de tela nova do `DESIGN_SYSTEM.md`:
    - esqueleto `AppShell` (agente de `agents.json`), um CTA primário, `Hero` na tela Início;
    - listas em `useCollection` (esquema com `defineCollection`); criação rápida em `QuickCapture`
@@ -35,7 +96,8 @@ arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O pad
    - 4 estados em toda tela (`LoadingState`, `EmptyState`, `ErrorState`, dados);
    - ícones só de `design/` (`<Icon name>`); estrelas só `Stars`/`RateInput` (0–5, meia estrela);
    - atalhos no padrão **Windows** (`Ctrl`), sempre com botão/comando equivalente.
-5. **Regras que não se negociam:** tokens `--ds-*` (nunca cor/raio/fonte literal); sem
+5. **Regras que não se negociam:** tokens `--ds-*` (nunca cor/raio/fonte/duração/curva literal — o lint
+   `no-literal-motion` reprova `120ms` ou `cubic-bezier(` em transition/animation); `@keyframes` só em `motion.css`; sem
    `<input type=date|time>`, `alert/confirm/prompt`, emoji de UI, `new Date('YYYY-MM-DD')`,
    `toISOString().slice(0,10)`; datas no fuso America/Sao_Paulo; o `design/` nunca chama a rede
    (a tela liga a API); `core/` sem React/DOM.
@@ -44,7 +106,9 @@ arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O pad
    tema claro/escuro e celular (< 640px: gaveta, barra inferior, FAB, bottom sheet).
 7. **Revisão visual (obrigatória):** `impeccable detect --json <arquivos alterados>` e a skill
    `impeccable` em *critique/audit* (ou `polish`) sobre a tela pronta; aplicar os achados respeitando
-   as regras do passo 5.
+   as regras do passo 5. Se a tela tem movimento, rodar antes `transitions polish` (timing pelos tokens do DS).
+   **Antes e depois:** em mudança visual relevante, prints do antes e do depois (claro/escuro, 1440 e 390 px, modais
+   afetados) pelo navegador do app ou `scripts/shoot.mjs` do Taste Skill, mostrados ao usuário.
 8. **Atualizar** `conformance.json` (status → `migrating`/`conformant`, itens adotados, métricas de
    stats), regenerar o relatório com `npm run audit:design -- --report`, e a documentação:
    `agents/<nome>/CLAUDE.md` se mudou tool/rota, `webapp/docs/FRONTEND.md`, `ROADMAP.md`.

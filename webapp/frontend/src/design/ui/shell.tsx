@@ -23,6 +23,7 @@ import type { IconName } from './icons'
 import { CommandPalette } from './palette'
 import { ConfirmHost, OverlayRootContext, Sheet, usePortalRoot } from './overlay'
 import { Button, cx, IconButton, SegmentedControl, SettingRow, Toggle } from './primitives'
+import { usePresence } from '../headless/motion'
 import { createPortal } from 'react-dom'
 
 // ── agente atual (cor, retrato) ──────────────────────────────────────────────
@@ -114,6 +115,7 @@ export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProp
   const root = usePortalRoot()
   const close = useCallback(() => { setOpen(false); btn.current?.focus() }, [])
   useDismissable(pop, close, open, btn)
+  const pres = usePresence(open, btn)
   // Ao abrir, o foco vai para o primeiro agente que não é o atual.
   useEffect(() => {
     if (open) pop.current?.querySelector<HTMLButtonElement>('button.ds-ag:not([aria-current]):not([disabled])')?.focus()
@@ -142,10 +144,10 @@ export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProp
       >
         <Icon name="apps" size={18} />
       </button>
-      {open && root && createPortal(
+      {pres.show && root && createPortal(
         <>
           <div className="ds-agscrim" />
-          <div ref={pop} className="ds-agsw" role="menu" aria-label="Ir para outro agente" onKeyDown={onKey}>
+          <div ref={pop} className={cx('ds-agsw', pres.closing && 'ds-closing')} role="menu" aria-label="Ir para outro agente" onKeyDown={onKey}>
             <div className="ds-agh ds-mono">Ir para outro agente</div>
             {rows.map((a) => (
               <button

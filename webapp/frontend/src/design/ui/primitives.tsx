@@ -1,7 +1,8 @@
 // Primitivos do padrão: botões, chips, segmentado, status, tag, progresso, avatar, toggle, kbd.
 // Regras: uma ação primária por contexto; ação destrutiva nunca é primária; cor nunca é o único sinal.
 
-import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useIndicator } from '../headless/motion'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 
@@ -85,8 +86,11 @@ export interface SegmentedControlProps<V extends string> {
 }
 
 export function SegmentedControl<V extends string>({ value, options, onChange, label, className }: SegmentedControlProps<V>) {
+  // Pílula deslizante atrás do segmento ativo (receita "tabs sliding", adaptada a --ds-*).
+  const ref = useRef<HTMLDivElement>(null)
+  useIndicator(ref, value)
   return (
-    <div className={cx('ds-seg', className)} role="group" aria-label={label}>
+    <div ref={ref} className={cx('ds-seg', className)} role="group" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}

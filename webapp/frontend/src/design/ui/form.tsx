@@ -8,6 +8,7 @@ import { TimepickerUI } from 'timepicker-ui'
 import 'timepicker-ui/main.css'
 import { fmtDate, fmtNumber, isoDate, MONTHS_LONG, parseISODate, todayISO, WEEKDAYS_SHORT } from '../core/format'
 import { useDismissable } from '../headless/overlay'
+import { usePresence } from '../headless/motion'
 import { Avatar, cx, useFieldId } from './primitives'
 import { Icon } from './Icon'
 
@@ -182,14 +183,15 @@ export function DatePicker({ value, onChange, ...a11y }: DatePickerProps) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useDismissable(ref, () => setOpen(false), open)
+  const pres = usePresence(open, ref)
   return (
     <div className="ds-anchor" ref={ref}>
       <button type="button" className="ds-input ds-datebtn" {...a11y} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span>{value ? fmtDate(value) : 'Escolher data'}</span>
         <Icon name="calendar" size={16} />
       </button>
-      {open && (
-        <div className="ds-dp">
+      {pres.show && (
+        <div className={cx('ds-dp', pres.closing && 'ds-closing')}>
           <MiniCalendar value={value} onPick={(iso) => { onChange(iso); setOpen(false) }} />
         </div>
       )}

@@ -5,6 +5,12 @@
 > componentes, estados, temas, estilo de arte e celular.
 > Status de adoção por página: [`DESIGN_CONFORMANCE.md`](DESIGN_CONFORMANCE.md) (gerado).
 
+> **v3, "Vidro Líquido" (nov/2026).** A pele do padrão foi refeita no espírito da Apple com Liquid Glass em intensidade máxima:
+> fundo com manchas da cor do agente, superfícies de vidro, controles em cápsula, listas agrupadas e banner com o personagem
+> em pé. Os nomes de classe, as props e os hooks não mudaram. Os estilos de arte (`art/*.css`) agora só trocam a voz
+> tipográfica. A camada fica no fim de `ui/components.css` (seção "v3"). Regra de desempenho: desfoque (`backdrop-filter`)
+> só em superfícies grandes; itens repetidos de lista usam só translucidez. Detalhes: `src/design/DESIGN.body.md`.
+
 ## Por quê
 
 Cada um dos 10 shells nasceu com CSS próprio: 7 fontes de título, 8 escalas de raio, 3 esquemas de
@@ -234,13 +240,50 @@ Encontrados na auditoria que originou o padrão:
 
 ## Movimento
 
-Catálogo **fechado** (`motion.css`): `fade` · `fadescale` (popover/menu) · `slideup`
-(toast/sheet mobile) · `slideside` (drawer/sheet) · `rise` (entrada de lista, escalonada por
-`--ds-i`) · `draw` (barras) · `shimmer` (skeleton) · `checkpop` (concluir/avaliar). Nenhum
-componente inventa animação. Só `transform` e `opacity`; saídas mais rápidas que entradas; nada
-bloqueia a interação. `prefers-reduced-motion` e o toggle "Reduzir animações" desligam
-deslocamentos. Interações **otimistas** (`runOptimistic`): atualiza na hora, reverte com toast de
-erro se o servidor falhar.
+**v2 (escala adaptada do transitions.dev).** Toda duração, curva, distância, escala e desfoque vem de um token
+(`tokens.json` → `--ds-*`), escolhido pelo **uso**, não pelo número mais próximo:
+
+| Grupo | Tokens | Uso |
+|---|---|---|
+| Duração | `dur-stagger` 40 · `dur-micro` 80 · `dur-quick` 150 · `dur-fast` 250 · `dur-medium` 350 · `dur-slow` 400 · `dur-xslow` 500 ms | passo do escalonamento · hover mínimo · fechar menu/modal, troca de texto · abrir menu/modal, abas, troca de ícone · fechar painel, bottom sheet · abrir painel · raro |
+| Loop | `loop-shimmer` 1300 · `loop-dot` 1100 ms | skeleton · "respondendo" do chat |
+| Curva | `ease-out` (padrão) · `ease-in` (saídas) · `ease-in-out` · `ease-linear` · `ease-spring` (só entradas) | — |
+| Distância | `dist-micro` 4 · `dist-sm` 6 · `dist-base` 8 · `dist-md` 12 · `dist-lg` 30 px | shake, pontos · menu · lista, palavra · toast · painel |
+| Escala inicial | `scale-modal` .96 · `scale-menu` .97 · `scale-tip` .98 · `scale-close` .99 | sempre termina em 1 |
+| Desfoque inicial | `blur-in-sm` 2 · `blur-in-md` 3 · `blur-in-lg` 8 px | troca, revelação, palavra |
+
+`dur-1..4` e `ease` são **apelidos da v1** (continuam valendo; `dur-1` = quick, `dur-2`/`dur-3` = fast, `dur-4` = slow).
+
+**Catálogo fechado** (`motion.css`, único lugar com `@keyframes`). Entradas: `fade` · `fadescale` (menu/popover) ·
+`zoomin` (modal) · `slideup` (toast, bottom sheet) · `slideside` (painel) · `rise` (lista, com `--ds-i`) · `swap` (troca
+no lugar) · `reveal` (skeleton → conteúdo, vazio/erro) · `word` (`TextReveal`) · `draw` (barras) · `shimmer` ·
+`checkpop` · `shake` (erro de campo) · `dot`. Saídas: `fade-out` · `fadescale-out` · `zoomout` · `slidedown-out` ·
+`slideside-out`.
+
+**Regras de timing (polish):** fechar é mais rápido que abrir (modal 250/150, painel 400/350, bottom sheet 350/150);
+nunca bounce ao fechar; stagger de 40 ms com total abaixo de 300 ms (`MediaCard` e `TextReveal` param em 7 passos);
+atraso de intenção só em tooltip; deslocamento acima de 40 px ou escala abaixo de .9 são proibidos. Só `transform`,
+`opacity` e `filter` (desfoque) animam; o detect do Impeccable acusa transição de `width`/`height`.
+
+**Como os componentes usam:** `Modal` e `Sheet` animam a saída pelo `useExit` (`headless/motion.ts`), que liga
+`.ds-closing` e só desmonta depois do token; sem movimento, fecham na hora. `Tabs` e `SegmentedControl` têm indicador
+deslizante (`useIndicator`). `Collapse` (accordion por `grid-template-rows`), `Swap` (troca no lugar) e `TextReveal`
+(título de destaque por palavra, acessível) estão em `ui/motion.tsx`. Campo com erro treme uma vez; estados vazio e
+erro aparecem com `reveal`. Receitas do transitions.dev entram **adaptadas** a `.ds-*`/`--ds-*`, nunca com `.t-*`.
+
+`prefers-reduced-motion` e o toggle "Reduzir animações" (`data-ds-motion="off"`) zeram tudo. Interações **otimistas**
+(`runOptimistic`): atualiza na hora, reverte com toast de erro se o servidor falhar. O `SplitText` do React Bits
+(`src/components/`) não entra nas telas: ignora o toggle; use o `TextReveal`.
+
+## Decidir antes de construir
+
+- **3 direções** — tela nova, redesenho ou componente que o `design/` não tem: três variantes lado a lado na aba
+  **Laboratório** do `/design` (tokens reais, claro/escuro, celular, arte). O usuário escolhe; as outras saem antes do
+  merge. Sem login em desenvolvimento: `npm run dev` → `/design-preview.html`.
+- **Antes e depois** — mudança visual relevante: prints do antes e do depois (claro e escuro, 1440 e 390 px, modais
+  afetados); para movimento, também os tempos medidos no navegador. Ajuste pequeno (espaço, texto, token) dispensa.
+- **DS antes das telas** — se a tela pede algo que o `design/` não tem, evoluir o `design/` primeiro.
+- Quando usar cada ferramenta (Impeccable, transitions.dev, Taste Skill, Stageshow…): skill `makima-design-system`.
 
 ## Responsividade e acessibilidade
 
@@ -333,7 +376,7 @@ cartões; sem desfoque; pior contraste 4,9:1, calculado em `specs/077-komi-ds/co
 | Peça | O que faz |
 |---|---|
 | `npm run tokens` / `tokens:check` | regenera / confere `tokens.css`, `accents.css`, `tokens.generated.ts` |
-| `npm run lint:design` | lint estático (cores literais, `type=date`, `alert`, UTC, emoji, z-index, `@keyframes`, pureza do `core/`, camadas, rede, arte sem layout) em `src/design/` e nas páginas `migrating`/`conformant` |
+| `npm run lint:design` | lint estático (cores literais, `type=date`, `alert`, UTC, emoji, z-index, `@keyframes`, duração/curva literal no movimento (`no-literal-motion`), pureza do `core/`, camadas, rede, arte sem layout) em `src/design/` e nas páginas `migrating`/`conformant` |
 | `npm run audit:design` | tokens em dia + lint + contraste WCAG (agente × tema) + manifesto × código; `-- --report` grava `DESIGN_CONFORMANCE.md`; `-- --contrast` lista todos os pares |
 | `npm test` | inclui `audit.test.ts` (repositório em dia **e** casos negativos) e os testes de componente/hooks (jsdom + axe) |
 | `src/design/conformance.json` | manifesto por página: `legacy` só no relatório · `migrating` falha o lint · `conformant` falha em **qualquer** item | Em `collections`, `"prefixo:*"` cobre escopos dinâmicos (`prefixo:${id}`): basta o prefixo literal estar no `scope:` do esquema (a Kaguya usa `kaguya:*`).

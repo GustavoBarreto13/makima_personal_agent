@@ -1,12 +1,34 @@
-/* Movimento do Design System: catálogo FECHADO de padrões. Nenhum componente inventa animação própria.
-   Só animar transform e opacity. Respeita prefers-reduced-motion e [data-ds-motion="off"]. */
+/* Movimento do Design System (v2): catálogo FECHADO de padrões. Nenhum componente inventa animação própria.
+   Só animar transform e opacity (e filter: blur nos de entrada suave). Distâncias, escalas e blur vêm dos tokens
+   --ds-dist-*, --ds-scale-*, --ds-blur-in-* (tokens.json). Respeita prefers-reduced-motion e [data-ds-motion="off"].
+   Regras de uso (fechar mais rápido que abrir, sem bounce ao fechar, stagger 40 ms): webapp/docs/DESIGN_SYSTEM.md. */
 
-/* Padrões: fade · fadescale (popover/menu) · slideup (toast/sheet mobile) · slideside (drawer/sheet) ·
-   rise (entrada de lista, com --ds-i para escalonar) · draw (barras) · shimmer (skeleton) · checkpop (concluir/avaliar) ·
-   dot (indicador "respondendo" do chat: três pontos que sobem e descem, com atraso escalonado) */
-@keyframes ds-fade{from{opacity:0}}@keyframes ds-fadescale{from{opacity:0;transform:translateY(-6px) scale(.98)}}@keyframes ds-slideup{from{opacity:0;transform:translateY(14px)}}
-@keyframes ds-slideside{from{transform:translateX(24px);opacity:0}}@keyframes ds-rise{from{opacity:0;transform:translateY(8px)}}@keyframes ds-draw{from{transform:scaleY(0)}}
-@keyframes ds-shimmer{to{background-position:-100% 0}}@keyframes ds-checkpop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
-@keyframes ds-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+/* Entradas: fade · fadescale (popover/menu) · zoomin (modal) · slideup (toast/sheet mobile) · slideside (painel) ·
+   rise (entrada de lista, escalonada por --ds-i) · swap (troca de ícone/texto/número no lugar) ·
+   reveal (skeleton → conteúdo, estados vazio/erro) · word (TextReveal, por palavra) · draw (barras) ·
+   shimmer (skeleton) · checkpop (concluir/avaliar) · shake (erro de campo) · dot (chat "respondendo") */
+@keyframes ds-fade{from{opacity:0}}
+@keyframes ds-fadescale{from{opacity:0;transform:translateY(calc(-1 * var(--ds-dist-sm))) scale(var(--ds-scale-menu))}}
+@keyframes ds-zoomin{from{opacity:0;transform:scale(var(--ds-scale-modal))}}
+@keyframes ds-slideup{from{opacity:0;transform:translateY(var(--ds-dist-md))}}
+@keyframes ds-slideside{from{opacity:0;transform:translateX(var(--ds-dist-lg))}}
+@keyframes ds-rise{from{opacity:0;transform:translateY(var(--ds-dist-base))}}
+@keyframes ds-swap{from{opacity:0;transform:scale(var(--ds-scale-tip));filter:blur(var(--ds-blur-in-sm))}}
+@keyframes ds-reveal{from{opacity:0;filter:blur(var(--ds-blur-in-md))}}
+@keyframes ds-word{from{opacity:0;transform:translateY(var(--ds-dist-base));filter:blur(var(--ds-blur-in-sm))}}
+@keyframes ds-draw{from{transform:scaleY(0)}}
+@keyframes ds-shimmer{to{background-position:-100% 0}}
+@keyframes ds-checkpop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes ds-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(calc(-1 * var(--ds-dist-micro)))}40%{transform:translateX(var(--ds-dist-micro))}60%{transform:translateX(calc(-0.5 * var(--ds-dist-micro)))}80%{transform:translateX(calc(0.5 * var(--ds-dist-micro)))}}
+@keyframes ds-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(calc(-1 * var(--ds-dist-micro)));opacity:1}}
+
+/* Saídas (classe .ds-closing no contêiner, ver useExit em headless/overlay.ts): sempre mais curtas que a entrada
+   e sem bounce. fade-out · fadescale-out (menu) · zoomout (modal) · slidedown-out (bottom sheet) · slideside-out (painel) */
+@keyframes ds-fade-out{to{opacity:0}}
+@keyframes ds-fadescale-out{to{opacity:0;transform:translateY(calc(-1 * var(--ds-dist-micro))) scale(var(--ds-scale-close))}}
+@keyframes ds-zoomout{to{opacity:0;transform:scale(var(--ds-scale-close))}}
+@keyframes ds-slidedown-out{to{opacity:0;transform:translateY(var(--ds-dist-lg))}}
+@keyframes ds-slideside-out{to{opacity:0;transform:translateX(var(--ds-dist-lg))}}
+
 @media (prefers-reduced-motion:reduce){.ds-frame *,.ds-frame *::before,.ds-frame *::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .ds-app[data-ds-motion="off"] *,.ds-app[data-ds-motion="off"] *::before,.ds-app[data-ds-motion="off"] *::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}

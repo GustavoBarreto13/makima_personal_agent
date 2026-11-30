@@ -78,7 +78,7 @@ const sidecar = {
     shadows: ['shadow-sm', 'shadow-md', 'shadow-lg', 'glass-shadow'].map((n) => ({
       name: n, value: t.color.light[n], purpose: n === 'glass-shadow' ? 'Painéis de vidro sobre o fundo ambiente.' : 'Superfícies sólidas sobre o vidro.',
     })),
-    motion: Object.entries(t.motion).map(([name, value]) => ({ name, value, purpose: 'Catálogo fechado em src/design/motion.css.' })),
+    motion: Object.entries(t.motion).filter(([name]) => !name.startsWith('$')).map(([name, value]) => ({ name, value, purpose: 'Catálogo fechado em src/design/motion.css; escolher pelo uso (webapp/docs/DESIGN_SYSTEM.md, Movimento).' })),
     breakpoints: Object.entries(t.breakpoint).map(([name, v]) => ({ name, value: `${v}px` })),
   },
   components: [],
