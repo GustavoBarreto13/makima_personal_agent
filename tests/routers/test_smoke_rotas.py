@@ -29,7 +29,7 @@ from starlette.routing import Match
 
 from webapp.backend.main import app
 
-from tests.routers._rotas import CASOS, METODOS_COM_CORPO
+from tests.routers._rotas import CASOS, METODOS_COM_CORPO, achatar_rotas
 from tests.routers.conftest import agentes_falsos, valor_falso_para
 
 # Erros que significam apenas "o dublê devolveu um dado de mentira que o handler não esperava"
@@ -61,11 +61,16 @@ def test_rota_nao_e_engolida(caso):
     """
     # Cenário mínimo que o Starlette usa para decidir qual rota atende a requisição.
     escopo = {"type": "http", "method": caso.metodo, "path": caso.concreto, "root_path": "", "headers": []}
-    for rota in app.router.routes:
-        resultado, _ = rota.matches(escopo)
+    # Percorremos as rotas já "achatadas" (na mesma ordem em que o servidor as tentaria). Cada rota só conhece
+    # o seu caminho LOCAL; o prefixo do router incluído (ex.: /api/tasks) é descontado do caminho antes de casar.
+    for completo, rota in achatar_rotas(app.routes):
+        prefixo = completo[: len(completo) - len(rota.path)]
+        if not caso.concreto.startswith(prefixo):
+            continue
+        resultado, _ = rota.matches({**escopo, "path": caso.concreto[len(prefixo):]})
         if resultado == Match.FULL:
             # A primeira que casa por inteiro é a que o servidor usaria de verdade.
-            assert rota is caso.rota, f"{caso.id} foi interceptada por {getattr(rota, 'path', rota)}"
+            assert rota.endpoint is caso.rota.endpoint, f"{caso.id} foi interceptada por {completo}"
             return
     pytest.fail(f"nenhuma rota casou com {caso.id}")
 

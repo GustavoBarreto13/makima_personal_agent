@@ -8,11 +8,9 @@ Como rodar:
     pytest tests/routers/test_cobertura_rotas.py -v
 """
 
-from fastapi.routing import APIRoute
-
 from webapp.backend.main import app
 
-from tests.routers._rotas import CASOS, ROTAS_PUBLICAS
+from tests.routers._rotas import CASOS, ROTAS_PUBLICAS, achatar_rotas
 
 # Prefixos que contam como "API do webapp". Rotas fora disso (arquivos estáticos, documentação
 # automática do FastAPI) não são endpoints do produto.
@@ -23,9 +21,9 @@ def test_todo_endpoint_da_api_esta_na_lista_de_casos():
     """Cada rota de ``/api`` e ``/auth`` registrada no app precisa gerar pelo menos um caso de teste."""
     # Todas as combinações método + caminho que o app realmente atende.
     reais = {
-        f"{metodo} {rota.path}"
-        for rota in app.routes
-        if isinstance(rota, APIRoute) and rota.path.startswith(_PREFIXOS_API)
+        f"{metodo} {caminho}"
+        for caminho, rota in achatar_rotas(app.routes)
+        if caminho.startswith(_PREFIXOS_API)
         for metodo in rota.methods - {"HEAD", "OPTIONS"}
     }
     cobertas = {caso.id for caso in CASOS}

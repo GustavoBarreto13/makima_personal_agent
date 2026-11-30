@@ -10,6 +10,7 @@ Usage:
 
 import re
 from dataclasses import dataclass
+from typing import Iterator
 
 from fastapi.routing import APIRoute
 
@@ -78,6 +79,29 @@ def _preencher_parametros(modelo: str) -> str:
     return re.sub(r"\{[^}]+\}", "1", modelo)
 
 
+def achatar_rotas(rotas, prefixo: str = "") -> Iterator[tuple[str, APIRoute]]:
+    """Percorrer as rotas do app devolvendo ``(caminho completo, rota)``, em qualquer versão do FastAPI.
+
+    Nas versões mais antigas, ``include_router`` copia cada rota para ``app.routes`` já com o prefixo no
+    caminho. Nas mais novas (0.16x), ``app.routes`` guarda um ``_IncludedRouter`` por router incluído, e o
+    prefixo fica separado (``include_context.prefix``). Este helper entende os dois formatos, para os
+    testes não dependerem da versão instalada (o CI instala sempre a mais recente).
+
+    Args:
+        rotas: Lista de rotas (``app.routes`` ou as de um router incluído).
+        prefixo: Prefixo acumulado dos routers já atravessados.
+
+    Yields:
+        Pares ``(caminho completo, APIRoute)``.
+    """
+    for rota in rotas:
+        if isinstance(rota, APIRoute):
+            yield prefixo + rota.path, rota
+        elif hasattr(rota, "original_router"):
+            # Formato novo: o router incluído e o prefixo com que ele foi incluído.
+            yield from achatar_rotas(rota.original_router.routes, prefixo + rota.include_context.prefix)
+
+
 def listar_casos() -> list[CasoRota]:
     """Listar todos os endpoints da API (rotas de ``/api`` e de ``/auth``), um caso por método.
 
@@ -85,14 +109,12 @@ def listar_casos() -> list[CasoRota]:
         Lista de ``CasoRota`` ordenada por caminho e método, para a ordem dos testes ser estável.
     """
     casos: list[CasoRota] = []
-    for rota in app.routes:
+    for caminho, rota in achatar_rotas(app.routes):
         # Só interessam as rotas de API; arquivos estáticos e a documentação ficam de fora.
-        if not isinstance(rota, APIRoute):
-            continue
-        if not (rota.path.startswith("/api") or rota.path.startswith("/auth")):
+        if not (caminho.startswith("/api") or caminho.startswith("/auth")):
             continue
         for metodo in sorted(rota.methods - _METODOS_IGNORADOS):
-            casos.append(CasoRota(metodo, rota.path, _preencher_parametros(rota.path), rota))
+            casos.append(CasoRota(metodo, caminho, _preencher_parametros(caminho), rota))
     return sorted(casos, key=lambda c: (c.modelo, c.metodo))
 
 
