@@ -872,7 +872,9 @@ def delete_task_route(
     return _check_result(delete_task(task_id, scope))
 
 
-@router.post("/{task_id}/restore")
+# ":int" faz o caminho só casar com números. Sem isso, "/trash/restore" (restaurar várias tarefas da
+# lixeira) era interceptado por esta rota com task_id="trash" e respondia 422 em produção.
+@router.post("/{task_id:int}/restore")
 def restore_task_route(task_id: int, user: dict = Depends(require_user)) -> dict:
     """Restaura uma tarefa da lixeira."""
     return _check_result(restore_task(task_id))
