@@ -49,6 +49,18 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Instalar dependências
         run: pip install -r requirements-dev.txt
+      - name: Aplicar os schemas no banco de teste
+        # Vários testes de rota consultam tabelas reais (ex.: accounts) e quebram num banco vazio. A ordem
+        # importa: a Komi vem antes da Kaguya, que referencia as tabelas dela. Os testes de integração
+        # ainda criam seus próprios bancos temporários; este aqui serve aos demais.
+        run: |
+          sudo apt-get install -y -qq postgresql-client > /dev/null
+          for arquivo in agents/komi/schema_pg.sql agents/nami/schema_pg.sql agents/frieren/schema_pg.sql \
+                         agents/kaguya/schema_tasks_pg.sql agents/akane/schema_pg.sql agents/marin/schema_pg.sql \
+                         agents/mai/schema_pg.sql agents/yato/schema_pg.sql agents/lucy/schema_pg.sql \
+                         scheduler/schema_pg.sql webapp/backend/schema_pg.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$arquivo"
+          done
       - name: pytest (com cobertura)
         # --cov mede quais linhas dos pacotes de produção os testes percorrem; o relatório fica no log.
         run: >

@@ -56,3 +56,6 @@ tests/agents/test_kaguya_tasks.py::test_historico_registra_criar_reagendar_concl
 tests/agents/test_kaguya_tasks.py::test_subtasks_one_level_and_nesting
 tests/test_finances_router.py::TestCards::test_get_cards_summary_returns_200
 tests/test_finances_router.py::TestTransactions::test_get_transactions_with_filters
+tests/agents/test_akane.py::test_sc003_letterboxd_dedup
+tests/agents/test_akane_letterboxd.py::test_rss003_tmdb_down_during_sync
+tests/agents/test_akane_stats.py::test_companhia_conta_sessoes_com_a_pessoa
