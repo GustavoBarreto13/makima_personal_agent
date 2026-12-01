@@ -215,6 +215,31 @@ def _hm(iso: Optional[str]) -> Optional[str]:
     return iso.split("T", 1)[1][:5]
 
 
+def gcal_hub_items(events: list[dict], start: date, days: int) -> list[dict]:
+    """Eventos do Google Calendar (`gcal.list_events`) no formato dos itens do hub (função pura).
+
+    O Google NÃO é uma fonte do Calendar Hub: a tela de Calendário do webapp busca os eventos por `/calendar/events`. Sem
+    isto a agenda do widget mostraria tarefas, aniversários e cinema, mas nenhuma reunião.
+
+    Evento de dia inteiro usa `start`/`end` em `AAAA-MM-DD` com `end` EXCLUSIVO (uma viagem de 3 dias aparece nos 3 dias);
+    evento com hora cai no dia de `start` (já em UTC-3, ver `gcal._to_brt`).
+    """
+    window = {(start + timedelta(days=i)).isoformat() for i in range(days)}
+    out: list[dict] = []
+    for ev in events:
+        st, en = ev.get("start") or "", ev.get("end") or ""
+        if len(st) == 10:  # dia inteiro
+            d = date.fromisoformat(st)
+            last = date.fromisoformat(en) if len(en) == 10 else d + timedelta(days=1)
+            while d < max(last, date.fromisoformat(st) + timedelta(days=1)):
+                if d.isoformat() in window:
+                    out.append({"cal": "gcal", "date": d.isoformat(), "title": ev.get("summary") or "", "all_day": True})
+                d += timedelta(days=1)
+        elif st[:10] in window:
+            out.append({"cal": "gcal", "date": st[:10], "title": ev.get("summary") or "", "start": st, "all_day": False})
+    return out
+
+
 def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub_items: list[dict]) -> list[dict]:
     """Montar a agenda por dia (função pura, testável sem banco).
 
@@ -230,11 +255,12 @@ def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub
         com os itens do dia em ordem de hora (dia inteiro primeiro).
     """
     by_day: dict[str, list[dict]] = {(start + timedelta(days=i)).isoformat(): [] for i in range(days)}
-    if "task" in kinds:
-        for t in tasks:
-            day = t.get("due_date")
-            if day in by_day and not t.get("completed_at"):
-                by_day[day].append({"kind": "task", "title": t.get("title") or "", "time": t.get("due_time"), "source": "kaguya", "id": t.get("id")})
+    for t in tasks:
+        day = t.get("due_date")
+        # Compromisso da Kaguya (type="event") é "evento", não "tarefa": quem filtra só eventos também o vê.
+        kind = "event" if t.get("type") == "event" else "task"
+        if kind in kinds and day in by_day and not t.get("completed_at"):
+            by_day[day].append({"kind": kind, "title": t.get("title") or "", "time": t.get("due_time"), "source": "kaguya", "id": t.get("id")})
     for it in hub_items:
         cal = (it.get("cal") or "").split(":")[0]
         if cal in _SKIP_SOURCES or it.get("date") not in by_day:
@@ -259,12 +285,21 @@ def widget_agenda(
     wanted = {k.strip() for k in kinds.split(",") if k.strip() in VALID_KINDS}
     start = today_sp()
     end = start + timedelta(days=days - 1)
-    tasks = list_tasks_in_range(start.isoformat(), end.isoformat(), None, None) if "task" in wanted else []
+    tasks = list_tasks_in_range(start.isoformat(), end.isoformat(), None, None) if wanted & {"task", "event"} else []
     hub: list[dict] = []
     errors: list[str] = []
     if wanted - {"task"}:
         res = aggregate(start.isoformat(), end.isoformat())  # falha de uma fonte vira `errors`, nunca derruba
         hub, errors = list(res.get("items") or []), list(res.get("errors") or [])
+    if "event" in wanted:
+        try:
+            from agents.kaguya import gcal
+
+            # Sem os alertas de hábito ("Kaguya — Hábitos"): quem avisa é o app, e na agenda só poluiriam (mesma regra do Meu Dia).
+            events = gcal.list_events(start.isoformat(), end.isoformat(), exclude=(*gcal._DEFAULT_EXCLUDE, "Kaguya — Hábitos"))
+            hub += gcal_hub_items(events, start, days)
+        except Exception:  # Google fora do ar ou sem credencial: o resto da agenda continua
+            errors.append("gcal")
     return {
         "days": build_agenda(start, days, wanted, tasks, hub),
         "errors": errors,

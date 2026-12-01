@@ -179,6 +179,34 @@ def test_fontes_da_configuracao_viram_source_valido():
     assert {s["source"] for s in out["views"]} == {"view:myday", "view:today", "view:next7", "view:inbox"}
 
 
+def test_eventos_do_google_entram_na_agenda():
+    events = [
+        {"summary": "Reunião", "start": "2026-12-02T14:30:00-03:00", "end": "2026-12-02T15:00:00-03:00"},
+        {"summary": "Viagem", "start": "2026-12-03", "end": "2026-12-05"},          # dia inteiro, fim exclusivo: dias 3 e 4
+        {"summary": "Fora", "start": "2026-12-20T10:00:00-03:00", "end": "2026-12-20T11:00:00-03:00"},
+    ]
+    items = w.gcal_hub_items(events, date(2026, 12, 2), 7)
+    assert [(i["date"], i["title"]) for i in items] == [("2026-12-02", "Reunião"), ("2026-12-03", "Viagem"), ("2026-12-04", "Viagem")]
+    out = w.build_agenda(date(2026, 12, 2), 7, {"event"}, [], items)
+    assert [(i["kind"], i["time"]) for i in out[0]["items"]] == [("event", "14:30")]
+    assert out[1]["items"][0]["time"] is None  # dia inteiro
+
+
+def test_compromisso_da_kaguya_e_evento_nao_tarefa():
+    tasks = [{"id": 1, "title": "Consulta", "type": "event", "due_date": "2026-12-02", "due_time": "09:00"},
+             {"id": 2, "title": "Pagar", "type": "task", "due_date": "2026-12-02"}]
+    so_eventos = w.build_agenda(date(2026, 12, 2), 1, {"event"}, tasks, [])
+    assert [i["title"] for i in so_eventos[0]["items"]] == ["Consulta"]
+    so_tarefas = w.build_agenda(date(2026, 12, 2), 1, {"task"}, tasks, [])
+    assert [i["title"] for i in so_tarefas[0]["items"]] == ["Pagar"]
+
+
+def test_agenda_do_google_falhando_nao_derruba(client, token):
+    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]), patch(f"{ROTA}.aggregate", return_value={"items": [], "errors": []}),          patch("agents.kaguya.gcal.list_events", side_effect=RuntimeError("sem credencial")):
+        r = client.get("/api/widgets/agenda?days=3&kinds=event", headers=_h(token))
+    assert r.status_code == 200 and r.json()["errors"] == ["gcal"] and len(r.json()["days"]) == 3
+
+
 def test_agenda_respeita_os_tipos_pedidos():
     hub = [{"cal": "komi", "date": "2026-12-02", "title": "Bia"}, {"cal": "gcal", "date": "2026-12-02", "title": "Reunião"}]
     out = w.build_agenda(date(2026, 12, 2), 1, {"event"}, [], hub)
