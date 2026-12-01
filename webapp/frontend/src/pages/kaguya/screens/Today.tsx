@@ -161,7 +161,9 @@ function TodayBody({ data }: { data: MyDayResponse }) {
                 <Button size="sm" variant="ghost" onClick={() => void move(t, 'later')}>Depois</Button>
               </span>
             ) : opts.suggestion ? (
-              <Button size="sm" icon="add" onClick={() => void act.addToMyDay(deps, [t.id])}>Puxar</Button>
+              <span className="kn-trail">
+                <Button size="sm" icon="add" onClick={() => void act.addToMyDay(deps, [t.id])}>Puxar</Button>
+              </span>
             ) : undefined}
           />
         )

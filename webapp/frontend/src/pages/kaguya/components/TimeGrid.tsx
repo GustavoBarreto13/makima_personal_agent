@@ -49,7 +49,14 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
   const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes() })()
 
   // Abre mostrando ~07:00 (ou o começo do intervalo, quando ele começa depois).
-  useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight * Math.max(0, (420 - range.start) / span) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // No celular a semana é mais larga que a tela (colunas de largura mínima, ver legacy.css): rola até o dia de hoje.
+  useEffect(() => {
+    const sc = scrollRef.current
+    if (!sc) return
+    sc.scrollTop = sc.scrollHeight * Math.max(0, (420 - range.start) / span)
+    const col = sc.querySelector<HTMLElement>('.cg-col.today-col')
+    if (col && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, col.offsetLeft - col.offsetWidth)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const colFromX = useCallback((x: number) => {
     const cols = gridRef.current?.querySelectorAll<HTMLElement>('.cg-col')
@@ -134,9 +141,10 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
   const byDay: Record<string, CalEvent[]> = {}
   for (const ev of events) if (ev.day) (byDay[ev.day] ??= []).push(ev)
 
-  const cols = { gridTemplateColumns: `var(--gutter) repeat(${ncols}, 1fr)` }
+  // `--col-min` é 0 no desktop (colunas dividem a largura) e ~84px no celular (a semana rola na horizontal).
+  const cols = { gridTemplateColumns: `var(--gutter) repeat(${ncols}, minmax(var(--col-min, 0px), 1fr))` }
   return (
-    <div className="cal-scroll" ref={scrollRef}>
+    <div className="cal-scroll" ref={scrollRef} style={{ '--ncols': ncols } as CSSProperties}>
       <div className="cal-stickytop">
         <div className="cal-dayhead" style={cols}>
           <div className="cdh-corner"><span className="cdh-tz">BRT</span></div>

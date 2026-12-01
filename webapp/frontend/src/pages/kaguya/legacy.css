@@ -375,6 +375,32 @@
   .kn-legacy .cal-scroll { min-height: 70vh; }
 }
 .kn-legacy .cmo-grid { overflow-y: auto; }
+
+/* Celular: a barra quebra em 2 linhas (mês + navegação / filtros + visão), a semana ganha colunas de largura mínima e rola na
+   horizontal (cabeçalho, "todo o dia" e grade rolam juntos no .cal-scroll), e o mês rola em vez de espremer as pílulas.
+   Fica depois das regras base: container query não aumenta a especificidade. */
+@container ds-frame (max-width: 639px) {
+  .kn-legacy .calx { --gutter: 44px; --col-min: 84px; }
+  .kn-legacy .cal-bar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  /* A base do título (100% − a navegação ‹ Hoje ›) só deixa a navegação caber na 1ª linha; o resto desce para a 2ª. */
+  .kn-legacy .cal-title { flex: 1 1 calc(100% - 156px); flex-wrap: wrap; gap: 0 8px; }
+  .kn-legacy .cal-month { font-size: 18px; }
+  .kn-legacy .cal-spacer { display: none; }
+  .kn-legacy .cal-nav { flex: none; }
+  .kn-legacy .cal-iconbtn { width: 36px; height: 36px; }
+  .kn-legacy .cal-today { height: 36px; padding: 0 12px; }
+  .kn-legacy .cal-seg { flex: 1 1 0; min-width: 0; }
+  .kn-legacy .cal-seg button { flex: 1; justify-content: center; padding: 6px 4px; }
+  .kn-legacy .cal-stickytop, .kn-legacy .cal-grid { min-width: calc(var(--gutter) + var(--ncols, 7) * var(--col-min)); }
+  /* Gutter de horas e "Todo o dia" ficam colados à esquerda enquanto as colunas rolam. */
+  .kn-legacy .cg-gutter, .kn-legacy .cdh-corner, .kn-legacy .cad-label { position: sticky; left: 0; z-index: 3; background: var(--paper); }
+  .kn-legacy .cal-allday { max-height: 96px; }
+  .kn-legacy .cad-pill { -webkit-line-clamp: 2; }
+  /* Folga no fim da rolagem: o botão "+" do shell nunca cobre a última hora. */
+  .kn-legacy .cal-grid { margin-bottom: 80px; }
+  .kn-legacy .cmo-grid { overflow-x: auto; }
+  .kn-legacy .cmo-dow-row, .kn-legacy .cmo-weeks { min-width: 560px; }
+}
 .kn-legacy .cal-iconbtn.on { background: var(--kg-tint); color: var(--kg-deep); }
 
 /* ─── Página de Kanban como bloco (o .ds-page é coluna com gap de 28px; o antigo usava margens) ─── */

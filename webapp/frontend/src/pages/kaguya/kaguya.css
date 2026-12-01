@@ -90,17 +90,6 @@
 .kn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .kn-main:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; border-radius: var(--ds-r-xs); }
 .kn-title { overflow: hidden; color: var(--ds-ink-1); font-size: var(--ds-text-md); text-overflow: ellipsis; white-space: nowrap; }
-/* Celular: o título quebra linha e os sinais descem para uma segunda linha, em vez de espremer o texto. */
-@container ds-frame (max-width: 639px) {
-  .kn-row { flex-wrap: wrap; align-items: flex-start; row-gap: 2px; }
-  .kn-main { flex: 1 1 0; }
-  .kn-title { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.35; }
-  .kn-snippet { white-space: normal; -webkit-line-clamp: 1; display: -webkit-box; -webkit-box-orient: vertical; }
-  .kn-signals { order: 5; flex-basis: 100%; flex-wrap: wrap; padding-inline-start: 50px; padding-bottom: 4px; }
-  .kn-menu { order: 3; }
-  .kn-grip { display: none; }
-  .kn-check, .kn-twist, .kn-twist-gap { margin-top: 4px; }
-}
 .kn-snippet { overflow: hidden; color: var(--ds-ink-4); font-size: var(--ds-text-xs); text-overflow: ellipsis; white-space: nowrap; }
 
 .kn-signals { flex: none; display: inline-flex; align-items: center; gap: var(--ds-space-2); color: var(--ds-ink-3); font-size: var(--ds-text-xs); }
@@ -121,6 +110,21 @@
 .kn-row:hover .kn-more, .kn-row:focus-within .kn-more, .kn-more[aria-expanded="true"] { opacity: 1; }
 .kn-more:hover { background: var(--ds-mist); }
 @media (hover: none) { .kn-more { opacity: 1; } }
+
+/* Celular: o título quebra linha e os sinais descem para uma segunda linha, as ações (Puxar, Hoje/Amanhã…) para uma terceira,
+   em vez de espremer o texto. Fica DEPOIS das regras base de .kn-signals/.kn-snippet: container query não aumenta a
+   especificidade, então se vier antes o `flex: none` e o `white-space: nowrap` delas anulam este bloco. */
+@container ds-frame (max-width: 639px) {
+  .kn-row { flex-wrap: wrap; align-items: flex-start; row-gap: 2px; }
+  .kn-main { flex: 1 1 0; }
+  .kn-title { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.35; }
+  .kn-snippet { white-space: normal; -webkit-line-clamp: 1; display: -webkit-box; -webkit-box-orient: vertical; }
+  .kn-signals { order: 5; flex-basis: 100%; flex-wrap: wrap; padding-inline-start: 50px; padding-bottom: 4px; }
+  .kn-trail { order: 6; flex-basis: 100%; flex-wrap: wrap; padding-inline-start: 50px; padding-bottom: 6px; }
+  .kn-menu { order: 3; }
+  .kn-grip { display: none; }
+  .kn-check, .kn-twist, .kn-twist-gap { margin-top: 4px; }
+}
 
 /* ── Barra de ação em massa ── */
 .kn-bulk { position: sticky; top: 0; z-index: var(--ds-z-sticky); display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-2) var(--ds-space-3); border: 1px solid var(--ds-accent-tint-2); border-radius: var(--ds-r-md); background: var(--ds-card); box-shadow: var(--ds-shadow-md); }
@@ -381,12 +385,8 @@
   .kn-row { min-height: 44px; }
   .kn-cmo-pill, .kn-cpill { min-height: 28px; }
 }
-/* Semana no celular: as 7 colunas ficam legíveis e a grade rola na horizontal em vez de espremer. */
+/* (Semana/Mês no celular: ver o bloco @container ds-frame em legacy.css — as classes .kn-c* antigas não existem mais.) */
 @media (max-width: 640px) {
-  .kn-cscroll { overflow-x: auto; }
-  .kn-cdayhead, .kn-callday, .kn-cgrid { min-width: 620px; }
-  .kn-cmo { overflow-x: auto; }
-  .kn-cmo-dow, .kn-cmo-weeks { min-width: 560px; }
   .kn-quad { min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
