@@ -14,6 +14,8 @@ describe('parseDeepLink', () => {
     ['makima://violet/hoje', '/journal#hoje'],
     ['makima://violet/naodito/novo', '/journal#naodito/novo'], // atalho do ícone: registrar um não dito
     ['MAKIMA://Yato/viagem/3', '/travel#viagem/3'], // esquema e agente sem diferenciar maiúsculas
+    ['makima://avisos/41', '/avisos#ler/41'], // Central de Avisos (spec 078): abre o aviso na leitura
+    ['makima://avisos', '/avisos'],
   ])('%s → %s', (link, rota) => {
     expect(parseDeepLink(link)).toBe(rota)
   })

@@ -100,6 +100,41 @@ def _extract_body(msg: email.message.Message) -> str:
     return body
 
 
+def _extract_html(msg: email.message.Message) -> str:
+    """Extrair o corpo HTML cru (para ler a newsletter na íntegra na Central de Avisos).
+
+    Prefere `text/html`; sem ele, converte o `text/plain` em parágrafos simples. Ignora anexos.
+    O HTML sai **sem sanitizar** — quem grava (`notifications.sanitize`) é que limpa.
+    """
+    html_body = ""
+    plain_body = ""
+    parts = msg.walk() if msg.is_multipart() else [msg]
+    for part in parts:
+        if "attachment" in str(part.get("Content-Disposition")):
+            continue
+        content_type = part.get_content_type()
+        if content_type not in ("text/html", "text/plain"):
+            continue
+        payload = part.get_payload(decode=True)
+        if not payload:
+            continue
+        text = payload.decode(part.get_content_charset() or "utf-8", errors="ignore")
+        if content_type == "text/html" and not html_body:
+            html_body = text
+        elif content_type == "text/plain" and not plain_body:
+            plain_body = text
+    if html_body:
+        return html_body
+    if plain_body:
+        paragrafos = [p.strip() for p in re.split(r"\n\s*\n", plain_body) if p.strip()]
+        escapados = [
+            "<p>" + p.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>") + "</p>"
+            for p in paragrafos
+        ]
+        return "".join(escapados)
+    return ""
+
+
 def _extract_snippet(msg: email.message.Message) -> str:
     """Extrair um snippet de texto puro do corpo do email (~500 chars)."""
     full_text = " ".join(_extract_body(msg).split())
@@ -150,6 +185,10 @@ def _parse_message(uid: bytes, fetch_data) -> Optional[dict]:
     from_name, from_addr = _split_from(from_header)
     date_header = msg.get("Date", "")
 
+    list_unsubscribe = _decode(msg.get("List-Unsubscribe", "")).strip()
+    list_id = _decode(msg.get("List-Id", "")).strip()
+    list_unsubscribe_post = _decode(msg.get("List-Unsubscribe-Post", "")).strip()
+
     return {
         "imap_uid": uid.decode("utf-8"),
         "gmail_msgid": _extract_gmail_msgid(fetch_data),
@@ -158,6 +197,12 @@ def _parse_message(uid: bytes, fetch_data) -> Optional[dict]:
         "subject": subject,
         "date": date_header,
         "snippet": _extract_snippet(msg),
+        "html": _extract_html(msg),
+        # Cabeçalhos de lista — sinal forte de newsletter e base do "descadastrar".
+        "list_id": list_id,
+        "list_unsubscribe": list_unsubscribe,
+        "list_unsubscribe_post": list_unsubscribe_post,
+        "has_list_headers": bool(list_id or list_unsubscribe),
     }
 
 
@@ -261,7 +306,23 @@ _LABEL_MAP = {
     "Work": '"Work"',
     "Junk": '"Junk"',
     "Other": '"Other"',
+    # Sub-tag: newsletter é Knowledge + a label aninhada Knowledge/Newsletter.
+    "Knowledge/Newsletter": '"Knowledge/Newsletter"',
 }
+
+
+def ensure_label(mail: imaplib.IMAP4_SSL, label: str) -> None:
+    """Garantir que a label exista no Gmail (CREATE é idempotente — erro "já existe" é ignorado).
+
+    Para labels aninhadas (`Knowledge/Newsletter`) o Gmail cria o pai se faltar.
+    """
+    imap_label = _LABEL_MAP.get(label)
+    if not imap_label:
+        return
+    try:
+        mail.create(imap_label)
+    except imaplib.IMAP4.error:
+        pass
 
 
 def apply_label(mail: imaplib.IMAP4_SSL, uid: str, label: str) -> None:
@@ -304,6 +365,15 @@ def open_connection() -> imaplib.IMAP4_SSL:
     O chamador é responsável por `mail.logout()` ao final.
     """
     return _connect()
+
+
+def knowledge_last_days_criteria(days: int = 7) -> str:
+    """Critério IMAP (extensão Gmail X-GM-RAW) p/ os e-mails com a label Knowledge dos últimos N dias.
+
+    Passado inteiro como um único argumento de SEARCH — `fetch_emails(criteria)` o repassa como está.
+    """
+    days = max(1, int(days))
+    return f'X-GM-RAW "label:knowledge newer_than:{days}d"'
 
 
 def yesterday_search_criteria(now: Optional[datetime] = None) -> str:

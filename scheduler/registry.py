@@ -29,7 +29,7 @@ from scheduler.jobs import (
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
-    run_close_past_events,
+    run_close_past_events, run_notifications_purge,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -246,6 +246,12 @@ JOBS: list[ScheduledJob] = [
         func=run_close_past_events,
         trigger=daily_at(0, 10),
         description="Fecha os eventos da Kaguya de dias passados (não contam como tarefa feita)",
+    ),
+    ScheduledJob(
+        name="notifications_purge",
+        func=run_notifications_purge,
+        trigger=daily_at(3, 30),
+        description="Central de Avisos: arquiva lembretes lidos há 7 dias e apaga arquivados há 180",
     ),
     # kaguya_due_reminders (lembrete pontual de tarefas via WhatsApp) — DESATIVADO a
     # pedido do usuário logo depois de testado em produção ("não gostei, deixa só pelo

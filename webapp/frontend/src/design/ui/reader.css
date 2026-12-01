@@ -1,0 +1,68 @@
+/* Leitura confortável (reader.tsx) + Badge. Só tokens --ds-*. */
+
+/* ── Badge ─────────────────────────────────────────────────────────────── */
+.ds-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--ds-r-pill);
+  background: var(--ds-accent); color: var(--ds-on-accent);
+  font-family: var(--ds-font-mono); font-size: 10.5px; font-weight: 700; line-height: 1;
+}
+.ds-badge.ds-dot { min-width: 9px; width: 9px; height: 9px; padding: 0; }
+.ds-bn-ic { position: relative; display: inline-flex; }
+.ds-bn-badge { position: absolute; top: -5px; left: 55%; box-shadow: 0 0 0 2px var(--ds-paper); }
+
+/* ── Leitura ───────────────────────────────────────────────────────────── */
+.ds-reader {
+  font-family: var(--ds-read-font, var(--ds-font-serif));
+  font-size: var(--ds-read-size, 1.04rem);
+  line-height: var(--ds-read-lh, 1.7);
+  color: var(--ds-ink-1);
+  max-width: var(--ds-read-w, 68ch);
+  overflow-wrap: anywhere;
+}
+.ds-reader p { margin: 0 0 1em; }
+.ds-reader h1, .ds-reader h2, .ds-reader h3, .ds-reader h4 { font-family: var(--ds-font-display); line-height: 1.25; margin: 1.4em 0 0.5em; }
+.ds-reader h1 { font-size: 1.5em; } .ds-reader h2 { font-size: 1.28em; } .ds-reader h3, .ds-reader h4 { font-size: 1.1em; }
+.ds-reader a { color: var(--ds-accent-deep); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in oklab, var(--ds-accent) 45%, transparent); }
+.ds-reader a:hover { text-decoration-color: currentColor; }
+.ds-reader ul, .ds-reader ol { padding-left: 1.3em; margin: 0 0 1em; }
+.ds-reader li { margin: 0.25em 0; }
+.ds-reader blockquote { margin: 1em 0; padding: 0.4em 1em; border-radius: var(--ds-r-sm); background: var(--ds-accent-tint); color: var(--ds-ink-2); font-style: italic; }
+.ds-reader blockquote > :last-child { margin-bottom: 0; }
+.ds-reader hr { border: 0; border-top: 1px solid var(--ds-line); margin: 1.6em 0; }
+.ds-reader img { max-width: 100%; height: auto; border-radius: var(--ds-r-sm); }
+.ds-reader table { max-width: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
+.ds-reader td, .ds-reader th { padding: 4px 8px; border: 1px solid var(--ds-line); vertical-align: top; }
+.ds-reader pre, .ds-reader code { font-family: var(--ds-font-mono); font-size: 0.88em; }
+.ds-reader pre { white-space: pre-wrap; background: var(--ds-mist); padding: var(--ds-space-3); border-radius: var(--ds-r-sm); }
+/* Avisos de agente (HTML simples do Telegram) respeitam as quebras de linha originais. */
+.ds-reader.ds-prewrap { white-space: pre-wrap; }
+
+/* Papel pautado: uma linha por linha de texto, como o caderno da Violet. */
+.ds-reader.ds-ruled {
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--ds-read-size, 1.04rem) * var(--ds-read-lh, 1.7) - 1px), var(--ds-line) calc(var(--ds-read-size, 1.04rem) * var(--ds-read-lh, 1.7) - 1px), var(--ds-line) calc(var(--ds-read-size, 1.04rem) * var(--ds-read-lh, 1.7)));
+  background-attachment: local;
+}
+
+/* ── Painel "Aa" ───────────────────────────────────────────────────────── */
+.ds-rset-wrap { position: relative; display: inline-flex; }
+.ds-rset {
+  position: absolute; right: 0; top: calc(100% + var(--ds-space-2)); z-index: var(--ds-z-popover);
+  width: min(340px, calc(100vw - 24px)); padding: var(--ds-space-3);
+  display: flex; flex-direction: column; gap: var(--ds-space-2);
+  background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); box-shadow: var(--ds-shadow-lg);
+}
+/* Celular: o painel ocupa a largura da tela em vez de vazar pela esquerda. */
+@container ds-frame (max-width: 639px) {
+  .ds-rset { position: fixed; left: var(--ds-space-3); right: var(--ds-space-3); top: 4.5rem; width: auto; }
+}
+.ds-rfonts { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--ds-space-2); }
+.ds-rfont {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--ds-space-2) var(--ds-space-1);
+  background: var(--ds-paper); border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); color: var(--ds-ink-2); cursor: pointer;
+  transition: border-color var(--ds-dur-fast) var(--ds-ease), background var(--ds-dur-fast) var(--ds-ease);
+}
+.ds-rfont:hover { border-color: var(--ds-accent); }
+.ds-rfont.ds-on { border-color: var(--ds-accent); background: var(--ds-accent-tint); color: var(--ds-ink-1); }
+.ds-rfont-aa { font-family: var(--ds-sample-font); font-size: 1.5rem; line-height: 1.1; }
+.ds-rfont-name { font-size: var(--ds-text-xs); font-weight: 600; }

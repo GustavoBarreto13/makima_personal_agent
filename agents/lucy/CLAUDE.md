@@ -205,6 +205,25 @@ ver `scheduler/CLAUDE.md` para o padrão geral de jobs.
 
 ---
 
+## Sub-tag Newsletter (spec 078)
+
+Newsletter **não é uma categoria nova**: é uma sub-tag de `Knowledge`. O e-mail continua com `category='Knowledge'`, ganha
+`subcategory='Newsletter'` em `lucy_emails` e a label aninhada **`Knowledge/Newsletter`** no Gmail (além de `Knowledge`).
+
+- `gmail_imap._parse_message` agora devolve `list_id`, `list_unsubscribe`, `list_unsubscribe_post`, `has_list_headers` e o `html` cru.
+- `tools.classify_newsletters(emails)` (Gemini, só sobre os de Knowledge) decide `is_newsletter` e escreve o resumo de 2–3 frases;
+  `has_list_headers` é indício forte, não decisivo. `tools.mark_newsletters` grava a sub-tag.
+- O digest (`scripts/send_lucy_digest.py`) publica cada edição na **Central de Avisos** (`kind='newsletter'`, HTML sanitizado,
+  `dedup_key=lucy:<X-GM-MSGID>`) — remetente oculto/descadastrado fica de fora — e passa a só **contar** as newsletters
+  ("N newsletters novas na Central de Avisos"). O digest em si é gravado com `kind='lucy_digest'`; para ele ir (ou não) ao
+  Discord/WhatsApp vale a tela de Canais (padrão: `NOTIFY_LONG_CHANNELS`, ou seja Discord — não Telegram).
+- Ocultar/descadastrar: `notifications/newsletter.py` (one-click RFC 8058 só para https público, sem redirect; senão devolve o link).
+  A Lucy segue **somente leitura**: a Makima nunca envia e-mail.
+- **Piloto/backfill:** `python -m scripts.lucy_newsletter_backfill [--days 7] [--apply [--to-inbox]]` (dry-run por padrão).
+  Limitação: busca na caixa de entrada (`label:knowledge newer_than:Nd`); e-mail já arquivado fica de fora.
+
+---
+
 ## Variáveis de ambiente
 
 | Variável | Obrigatório | Descrição |

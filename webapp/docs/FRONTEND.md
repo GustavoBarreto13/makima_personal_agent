@@ -491,6 +491,20 @@ Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 **Agentes** (`screens/Agents.tsx`): grade compacta (retrato, 1 número se existir, ação curta "+ Gasto/Tarefa…"); sem campo
 de busca. API: `makimaApi.ts` (`today`, `summary`, `capture*`, `search`, `chat*`). Detalhes de rotas: `webapp/docs/API.md`.
 
+### AvisosShell — Central de Avisos (`src/pages/avisos/`) — no Design System (spec 078)
+
+Rota `/avisos/*` · API `avisosApi` (`notificationsApi.ts` → `/api/notifications/*`) · arte "Papel de carta" (`usePrefs('avisos')`: arte + fonte/tamanho/largura/pautado da leitura).
+Rotas por hash: `#nao-lidas` (padrão), `#todas`, `#newsletters`, `#arquivadas`, `#canais`, `#remetentes`; a leitura é `#<aba>/ler/<id>`
+(e `#ler/<id>`, vindo de push ou de `makima://avisos/<id>`).
+
+- `screens/Inbox.tsx` — lista agrupada por dia (fuso local) + leitura. Desktop ≥1180px: duas colunas; abaixo, lista **ou** leitura em tela cheia
+  (CSS puro com `@container ds-frame`). Ações otimistas com Desfazer; atalhos `j`/`k` (navega), `e` (arquiva), `u` (lida/não lida), `m` (marcar tudo como lido).
+- `components/Reader.tsx` — papel + `ReaderSettings` ("Aa"), imagens de newsletter bloqueadas até "Carregar imagens", Ocultar/Descadastrar (com `confirm()`), "Abrir no <agente>".
+- `screens/Channels.tsx` — matriz tipo × canal (a central é fixa); `screens/Senders.tsx` — remetentes de newsletter.
+- `components/NotificationBell.tsx` — sino com contador (`useUnreadCount`: recarrega ao voltar ao app, a cada minuto e no evento `avisos:changed`);
+  montado **uma vez** em `App.tsx` via `ShellExtrasProvider` e aparece na topbar de todo `AppShell`.
+- Deep link `makima://avisos/<id>` → `/avisos#ler/<id>` (`lib/deepLink.ts`). `/api/notifications` **não** entra no cache do service worker (conteúdo privado).
+
 ## Cliente de API
 
 Todos os domínios compartilham o mesmo mecanismo base em `src/lib/api.ts`:

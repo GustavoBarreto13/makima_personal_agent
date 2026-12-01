@@ -22,7 +22,7 @@ import { Icon } from './Icon'
 import type { IconName } from './icons'
 import { CommandPalette } from './palette'
 import { ConfirmHost, OverlayRootContext, Sheet, usePortalRoot } from './overlay'
-import { Button, cx, IconButton, SegmentedControl, SettingRow, Toggle } from './primitives'
+import { Badge, Button, cx, IconButton, SegmentedControl, SettingRow, Toggle } from './primitives'
 import { usePresence } from '../headless/motion'
 import { createPortal } from 'react-dom'
 
@@ -41,6 +41,13 @@ export interface AgentIdentity {
 
 const AgentContext = createContext<AgentIdentity | null>(null)
 export const useAgent = (): AgentIdentity | null => useContext(AgentContext)
+
+// Itens globais da topbar (ex.: o sino de avisos): declarados UMA vez na raiz do app e aparecem em todo AppShell,
+// sem cada shell precisar conhecê-los. O design/ não sabe o que são — só os desenha.
+const ShellExtrasContext = createContext<ReactNode>(null)
+export function ShellExtrasProvider({ extra, children }: { extra: ReactNode; children: ReactNode }) {
+  return <ShellExtrasContext.Provider value={extra}>{children}</ShellExtrasContext.Provider>
+}
 
 /** Silhueta usada quando o agente ainda não tem retrato. */
 export function PortraitArt({ size = 34 }: { size?: number }) {
@@ -298,6 +305,7 @@ export function AppShell({
   agent, nav, active, onNavigate, primary, title, subtitle, search, onGoAgent, preferences, commands = [], art, artValue,
   embedded, extraAgents, mobileTabs, topbarExtra, navSlot, children,
 }: AppShellProps) {
+  const globalExtra = useContext(ShellExtrasContext)
   const frameRef = useRef<HTMLDivElement>(null)
   const [appEl, setAppEl] = useState<HTMLDivElement | null>(null)
   const bp = useContainerBreakpoint(frameRef)
@@ -437,6 +445,7 @@ export function AppShell({
                   )}
                   {/* Só no celular (CSS): a busca e o Ctrl+K do topo somem, então a lupa abre a paleta com busca e comandos. */}
                   <IconButton className="ds-searchbtn" icon="search" label="Buscar e comandos" size={20} onClick={() => setPaletteOpen(true)} />
+                  {globalExtra}
                   {topbarExtra}
                   <Button size="sm" className="ds-cmdk" aria-label="Abrir a paleta de comandos" title="Busca e comandos" onClick={() => setPaletteOpen(true)}>
                     <kbd className="ds-kbd">{shortcutLabel('mod+k')}</kbd>
@@ -448,7 +457,7 @@ export function AppShell({
               <nav className="ds-bottomnav" aria-label="Navegação principal">
                 {tabs.map((n) => (
                   <button key={n.id} type="button" aria-current={n.id === active ? 'page' : undefined} onClick={() => go(n.id)}>
-                    <Icon name={n.icon} size={22} />{n.label}
+                    <span className="ds-bn-ic"><Icon name={n.icon} size={22} />{typeof n.count === 'number' && <Badge count={n.count} className="ds-bn-badge" />}</span>{n.label}
                   </button>
                 ))}
                 <button type="button" aria-expanded={drawer} aria-controls="ds-side" aria-current={moreActive ? 'page' : undefined} onClick={() => setDrawer(true)}><Icon name="menu" size={22} />Mais</button>

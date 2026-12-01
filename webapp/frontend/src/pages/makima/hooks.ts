@@ -6,26 +6,8 @@ import { remainingNow } from './lib'
 
 const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
-/**
- * Chama `refresh` (recarga silenciosa) ao voltar para a aba/app e a cada `everyMs` enquanto a tela está visível.
- * Em pausa (aba em segundo plano) não gasta rede nem bateria. No app Android, abrir o app de novo dispara o mesmo
- * `visibilitychange` do WebView.
- */
-export function useAutoRefresh(refresh: () => void, everyMs = 60_000): void {
-  const ref = useRef(refresh)
-  ref.current = refresh
-  useEffect(() => {
-    const onVisible = () => { if (visible()) ref.current() }
-    const timer = setInterval(() => { if (visible()) ref.current() }, everyMs)
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('online', onVisible)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('online', onVisible)
-    }
-  }, [everyMs])
-}
+// `useAutoRefresh` virou do Design System (src/design/headless/useAutoRefresh.ts) para o sino de avisos usar o mesmo.
+export { useAutoRefresh } from '../../design/headless/useAutoRefresh'
 
 /** "Agora" que se atualiza a cada minuto e ao voltar ao app — saudação e data não ficam velhas depois da meia-noite. */
 export function useNow(everyMs = 60_000): Date {

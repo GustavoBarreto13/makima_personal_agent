@@ -18,6 +18,8 @@ Usage:
 
 import logging
 import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from agents.kaguya.digest import (
     SuggestionError,
@@ -48,7 +50,7 @@ def main() -> int:
 
     digest_text = build_whatsapp_digest(context, suggestion)
 
-    if not send_notification(digest_text, title="Kaguya · Seu dia", link="makima://kaguya", agent="kaguya", long=True):
+    if not send_notification(digest_text, title="Kaguya · Seu dia", link="makima://kaguya", agent="kaguya", long=True, kind="kaguya_digest", dedup_key=f"kaguya_digest:{datetime.now(ZoneInfo('America/Sao_Paulo')).date()}"):
         log.error("Falha ao enviar o digest: nenhum canal recebeu")
         return 1
 

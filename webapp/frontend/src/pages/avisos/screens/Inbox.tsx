@@ -1,0 +1,268 @@
+// Lista de avisos + leitura: Não lidas, Todas, Newsletters e Arquivadas.
+// Desktop largo: duas colunas (lista à esquerda, leitura à direita). Celular: a lista, e o aviso abre em tela cheia.
+// Todas as ações são otimistas e têm Desfazer; o sino e a navegação recontam pelo evento `avisos:changed`.
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Button, Chip, confirm, EmptyState, ErrorState, LoadingState, toast, todayISO, useHotkeys, type ReaderPrefs,
+} from '../../../design'
+import { parseDeepLink } from '../../../lib/deepLink'
+import { Reader } from '../components/Reader'
+import { NoticeRow } from '../components/NoticeRow'
+import { agentOf, groupByDay, type Route } from '../lib'
+import { avisosApi, notifyChanged } from '../notificationsApi'
+import type { ListView, Notice } from '../types'
+
+const EMPTY: Record<ListView, { icon: 'inbox' | 'mail' | 'archive'; title: string; hint: string }> = {
+  unread: { icon: 'inbox', title: 'Tudo lido', hint: 'Nenhum aviso novo. Quando um agente mandar algo, aparece aqui.' },
+  all: { icon: 'inbox', title: 'Nada por aqui ainda', hint: 'Digests, lembretes, alertas e newsletters dos agentes ficam guardados nesta lista.' },
+  newsletters: { icon: 'mail', title: 'Nenhuma newsletter', hint: 'As newsletters que a Lucy encontrar na caixa de entrada chegam aqui, prontas para ler.' },
+  archived: { icon: 'archive', title: 'Arquivo vazio', hint: 'O que você arquivar fica guardado aqui.' },
+}
+
+export interface InboxProps {
+  view: ListView
+  selectedId: number | undefined
+  goto: (route: Route) => void
+  /** Muda quando algo de fora (ex.: "marcar tudo como lido") pede para recarregar a lista. */
+  rev: number
+  prefs: ReaderPrefs
+  onPrefs: (patch: Partial<ReaderPrefs>) => void
+}
+
+export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProps) {
+  const navigate = useNavigate()
+  const [items, setItems] = useState<Notice[]>([])
+  const [cursor, setCursor] = useState<number | null>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [more, setMore] = useState(false)
+  const [agentFilter, setAgentFilter] = useState<string | null>(null)
+  const [detail, setDetail] = useState<Notice | null>(null)
+  const today = useMemo(() => todayISO(), [])
+
+  const load = useCallback(async () => {
+    setState((s) => (s === 'ready' ? s : 'loading'))
+    try {
+      const page = await avisosApi.list(view)
+      setItems(page.items)
+      setCursor(page.next_cursor)
+      setState('ready')
+    } catch {
+      setState('error')
+    }
+  }, [view])
+
+  useEffect(() => { setAgentFilter(null) }, [view])
+  useEffect(() => { void load() }, [load, rev])
+
+  const loadMore = async () => {
+    if (!cursor) return
+    setMore(true)
+    try {
+      const page = await avisosApi.list(view, { cursor })
+      setItems((cur) => [...cur, ...page.items.filter((p) => !cur.some((c) => c.id === p.id))])
+      setCursor(page.next_cursor)
+    } catch {
+      toast('Não consegui carregar mais avisos.', { tone: 'error' })
+    } finally {
+      setMore(false)
+    }
+  }
+
+  const patchLocal = useCallback((id: number, patch: Partial<Notice>) => {
+    setItems((cur) => cur.map((n) => (n.id === id ? { ...n, ...patch } : n)))
+    setDetail((d) => (d && d.id === id ? { ...d, ...patch } : d))
+  }, [])
+
+  // Abrir um aviso: busca o texto inteiro e marca como lido.
+  useEffect(() => {
+    if (!selectedId) { setDetail(null); return }
+    let alive = true
+    setDetail((d) => (d && d.id === selectedId ? d : null))
+    avisosApi.get(selectedId).then((full) => {
+      if (!alive) return
+      if (full.read) { setDetail(full); return }
+      const now = new Date().toISOString()
+      setDetail({ ...full, read: true, read_at: now })
+      patchLocal(full.id, { read: true, read_at: now })
+      avisosApi.setState(full.id, { read: true }).then(notifyChanged).catch(() => { /* a leitura não falha por isso */ })
+    }).catch(() => { if (alive) toast('Não encontrei esse aviso.', { tone: 'error' }) })
+    return () => { alive = false }
+  }, [selectedId, patchLocal])
+
+  const toggleRead = useCallback(async (n: Notice) => {
+    const read = !n.read
+    patchLocal(n.id, { read, read_at: read ? new Date().toISOString() : null })
+    try {
+      await avisosApi.setState(n.id, { read })
+      notifyChanged()
+    } catch {
+      patchLocal(n.id, { read: n.read, read_at: n.read_at })
+      toast('Não consegui atualizar o aviso.', { tone: 'error' })
+    }
+  }, [patchLocal])
+
+  const toggleArchive = useCallback(async (n: Notice) => {
+    const archived = !n.archived
+    // Sai da lista atual (Arquivadas ↔ as demais) e, se estava aberto, volta para a lista.
+    setItems((cur) => cur.filter((x) => x.id !== n.id))
+    if (selectedId === n.id) goto({ view })
+    try {
+      await avisosApi.setState(n.id, { archived })
+      notifyChanged()
+      toast(archived ? 'Aviso arquivado.' : 'Aviso desarquivado.', {
+        undo: () => { void avisosApi.setState(n.id, { archived: !archived }).then(() => { notifyChanged(); void load() }) },
+      })
+    } catch {
+      void load()
+      toast('Não consegui arquivar.', { tone: 'error' })
+    }
+  }, [goto, load, selectedId, view])
+
+  const archiveRead = async () => {
+    try {
+      const { ids, count } = await avisosApi.bulk({ action: 'archive_read' })
+      if (!count) { toast('Nenhum aviso lido para arquivar.'); return }
+      notifyChanged()
+      void load()
+      toast(`${count} ${count === 1 ? 'aviso arquivado' : 'avisos arquivados'}.`, {
+        undo: () => { void avisosApi.bulk({ action: 'unarchive', ids }).then(() => { notifyChanged(); void load() }) },
+      })
+    } catch {
+      toast('Não consegui arquivar os lidos.', { tone: 'error' })
+    }
+  }
+
+  const hideSender = async (n: Notice) => {
+    if (n.sender_id === null) return
+    const senderId = n.sender_id
+    const ok = await confirm({
+      title: 'Ocultar esta newsletter?',
+      body: 'Ela deixa de aparecer na central. Você continua inscrito no e-mail; para sair de vez, use Descadastrar.',
+      confirmLabel: 'Ocultar',
+    })
+    if (!ok) return
+    try {
+      await avisosApi.hideSender(senderId)
+      setItems((cur) => cur.filter((x) => x.sender_id !== senderId))
+      goto({ view })
+      notifyChanged()
+      toast('Newsletter oculta.', { undo: () => { void avisosApi.unhideSender(senderId).then(() => void load()) } })
+    } catch {
+      toast('Não consegui ocultar.', { tone: 'error' })
+    }
+  }
+
+  const unsubscribe = async (n: Notice) => {
+    if (n.sender_id === null) return
+    const senderId = n.sender_id
+    const ok = await confirm({
+      title: 'Descadastrar desta newsletter?',
+      body: 'A Makima pede o descadastro ao remetente e oculta as edições daqui. Se ele exigir um passo manual, abro o link para você concluir.',
+      confirmLabel: 'Descadastrar',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      const res = await avisosApi.unsubscribe(senderId)
+      setItems((cur) => cur.filter((x) => x.sender_id !== senderId))
+      goto({ view })
+      notifyChanged()
+      toast(res.message)
+      if (res.action === 'open' && res.url) {
+        if (res.url.startsWith('mailto:')) window.location.href = res.url
+        else window.open(res.url, '_blank', 'noopener,noreferrer')
+      }
+    } catch {
+      toast('Não consegui descadastrar.', { tone: 'error' })
+    }
+  }
+
+  const visible = useMemo(() => (agentFilter ? items.filter((n) => n.agent === agentFilter) : items), [items, agentFilter])
+  const agents = useMemo(() => [...new Set(items.map((n) => n.agent))], [items])
+  const groups = useMemo(() => groupByDay(visible, today), [visible, today])
+
+  const move = useCallback((step: 1 | -1) => {
+    if (!visible.length) return
+    const i = visible.findIndex((n) => n.id === selectedId)
+    const target = i === -1 ? (step === 1 ? 0 : visible.length - 1) : Math.min(Math.max(i + step, 0), visible.length - 1)
+    goto({ view, id: visible[target].id })
+  }, [goto, selectedId, view, visible])
+
+  const current = detail ?? visible.find((n) => n.id === selectedId) ?? null
+  useHotkeys([
+    { keys: 'j', handler: () => move(1) },
+    { keys: 'k', handler: () => move(-1) },
+    { keys: 'e', handler: () => { if (current) void toggleArchive(current) } },
+    { keys: 'u', handler: () => { if (current) void toggleRead(current) } },
+  ])
+
+  const openAgent = (n: Notice) => {
+    const path = n.link ? parseDeepLink(n.link) : null
+    return path ? () => navigate(path) : null
+  }
+
+  return (
+    <div className={`av-split${selectedId ? ' av-has-sel' : ''}`}>
+      <section className="av-list" aria-label="Avisos">
+        {(agents.length > 1 || view === 'all') && (
+          <div className="av-filters">
+            {agents.length > 1 && (
+              <span className="av-chips" role="group" aria-label="Filtrar por agente">
+                <Chip on={agentFilter === null} onClick={() => setAgentFilter(null)}>Todos</Chip>
+                {agents.map((a) => (
+                  <Chip key={a} on={agentFilter === a} onClick={() => setAgentFilter(agentFilter === a ? null : a)}>{agentOf(a)?.name ?? a}</Chip>
+                ))}
+              </span>
+            )}
+            {view === 'all' && <Button size="sm" icon="archive" onClick={() => void archiveRead()}>Arquivar lidas</Button>}
+          </div>
+        )}
+        {state === 'loading' && <LoadingState variant="row" count={6} />}
+        {state === 'error' && <ErrorState onRetry={() => void load()} />}
+        {state === 'ready' && visible.length === 0 && <EmptyState icon={EMPTY[view].icon} title={EMPTY[view].title} hint={EMPTY[view].hint} />}
+        {state === 'ready' && groups.map((g) => (
+          <div key={g.key} className="av-day">
+            <h3 className="av-day-h ds-mono">{g.label}</h3>
+            <ul className="av-rows">
+              {g.items.map((n) => (
+                <NoticeRow
+                  key={n.id}
+                  notice={n}
+                  selected={n.id === selectedId}
+                  onOpen={() => goto({ view, id: n.id })}
+                  onToggleRead={() => void toggleRead(n)}
+                  onToggleArchive={() => void toggleArchive(n)}
+                />
+              ))}
+            </ul>
+          </div>
+        ))}
+        {state === 'ready' && cursor && (
+          <div className="av-more"><Button onClick={() => void loadMore()} disabled={more}>{more ? 'Carregando…' : 'Carregar mais'}</Button></div>
+        )}
+      </section>
+
+      <section className="av-pane" aria-label="Leitura">
+        {detail
+          ? (
+            <Reader
+              notice={detail}
+              prefs={prefs}
+              onPrefs={onPrefs}
+              onBack={() => goto({ view })}
+              onToggleRead={() => void toggleRead(detail)}
+              onToggleArchive={() => void toggleArchive(detail)}
+              onOpenAgent={openAgent(detail)}
+              onHideSender={() => void hideSender(detail)}
+              onUnsubscribe={() => void unsubscribe(detail)}
+            />
+          )
+          : selectedId
+            ? <LoadingState variant="row" count={3} />
+            : <EmptyState icon="inbox" title="Escolha um aviso" hint="O texto inteiro aparece aqui, no papel e na fonte que você preferir." />}
+      </section>
+    </div>
+  )
+}

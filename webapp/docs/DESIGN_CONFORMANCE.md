@@ -10,6 +10,7 @@ Política: `legacy` só aparece aqui; `migrating` falha o lint estático; `confo
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | design | conformant | default | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | makima | migrating | default | 🟡 | ⬜ | 🟡 | 🟡 | ⬜ | ⬜ | ⬜ | ⬜ | 🟡 | 🟡 | 🟡 |
+| avisos | migrating | papel | 🟡 | ⬜ | 🟡 | 🟡 | ⬜ | ⬜ | ⬜ | ⬜ | 🟡 | 🟡 | 🟡 |
 | nami | conformant | nautica | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | kaguya | conformant | shuchiin | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | frieren | conformant | elfica | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

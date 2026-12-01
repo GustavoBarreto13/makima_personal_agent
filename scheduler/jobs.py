@@ -296,6 +296,17 @@ def run_close_past_events() -> None:
         )
 
 
+def run_notifications_purge() -> None:
+    """Limpeza diária da Central de Avisos (spec 078).
+
+    Lembretes lidos há mais de 7 dias vão para o arquivo; arquivados há mais de 180 dias são apagados.
+    Digests e newsletters ficam até o usuário arquivar.
+    """
+    from notifications.store import purge
+
+    purge()
+
+
 def run_kaguya_due_reminders() -> None:
     """Executa o lembrete periódico de tarefas com vencimento (Kaguya) — spec 064 US5.
 

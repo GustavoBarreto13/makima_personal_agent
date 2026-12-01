@@ -376,6 +376,13 @@ makima_personal_agent/
 │   │   ├── komi-pessoas/SKILL.md
 │   │   └── yato-viagens/SKILL.md
 │   └── CLAUDE.md          # como ativar com segurança (app Dokploy separada, cutover do Telegram)
+├── notifications/       # Central de Avisos (spec 078): tudo que os agentes enviam, gravado para ler
+│   ├── schema_pg.sql / schema.py   # notifications, notification_prefs, newsletter_senders (+ ensure_schema sob demanda)
+│   ├── kinds.py         # catálogo dos tipos de aviso (agente, rótulo, longo/curto, canais padrão)
+│   ├── store.py         # record/list/get/set_state/bulk/unread_count/purge
+│   ├── prefs.py         # canais extras por tipo (tabela > catálogo > envs NOTIFY_*)
+│   ├── sanitize.py      # nh3: HTML seguro + resumo em texto puro
+│   └── newsletter.py    # remetentes: ocultar e descadastrar (one-click RFC 8058, anti-SSRF)
 ├── scheduler/           # agendador de jobs recorrentes (container makima-scheduler) — APScheduler
 │   ├── __init__.py
 │   ├── registry.py      # lista declarativa JOBS + ScheduledJob + helpers daily_at()/every()

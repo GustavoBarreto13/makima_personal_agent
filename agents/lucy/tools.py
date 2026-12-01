@@ -83,6 +83,10 @@ def _ensure_tables() -> None:
                 CREATE INDEX IF NOT EXISTS idx_lucy_emails_cat_date
                 ON lucy_emails (category, received_date DESC)
             """)
+            # Sub-tag Newsletter (spec 078): continua category='Knowledge', ganha subcategory.
+            cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS subcategory TEXT")
+            cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_id TEXT")
+            cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_unsubscribe TEXT")
 
 
 # ─── Tools read-only do lucy_agent (US2) ───────────────────────────────────────
@@ -307,9 +311,177 @@ def classify_emails(emails: list[dict]) -> dict:
     raise ClassificationError(f"Falha ao classificar emails após {_MAX_RETRIES} tentativas: {last_exc}")
 
 
+# ─── Sub-tag Newsletter (Knowledge/Newsletter) — spec 078 ───────────────────────
+
+NEWSLETTER_SUBCATEGORY = "Newsletter"
+NEWSLETTER_LABEL = "Knowledge/Newsletter"
+
+_NEWSLETTER_SYSTEM_PROMPT = (
+    "Você é Lucy, netrunner fria e objetiva. Todos os e-mails abaixo já estão na categoria Knowledge. "
+    "Decida, para cada um, se é uma NEWSLETTER: publicação periódica enviada em massa (boletim, digest, "
+    "curadoria, substack, blog por e-mail, resumo semanal) que o usuário assinou para ler. "
+    "NÃO é newsletter: e-mail transacional, aviso de curso individual, resposta de uma pessoa, promoção "
+    "de loja, notificação de rede social ou código de verificação. "
+    "O campo has_list_headers=true (cabeçalhos List-Id/List-Unsubscribe) é um indício forte, mas não decisivo "
+    "(lojas e redes sociais também os usam). "
+    "Para newsletters, escreva em 'summary' um resumo de 2 a 3 frases, em português, dizendo do que trata "
+    "esta edição, sem enrolação. Para as demais, deixe 'summary' vazio. Preserve sempre o 'uid' original."
+)
+
+_NEWSLETTER_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "uid": {"type": "STRING"},
+            "is_newsletter": {"type": "BOOLEAN"},
+            "summary": {"type": "STRING"},
+        },
+        "required": ["uid", "is_newsletter", "summary"],
+    },
+}
+
+
+def _gemini_json(prompt: str, system: str, schema: dict) -> tuple[list, dict]:
+    """Chamada Gemini one-shot com JSON estruturado + retry (mesma política do `classify_emails`).
+
+    Returns:
+        (itens_json, {"prompt_tokens", "candidates_tokens"}).
+
+    Raises:
+        ClassificationError: sem chave ou falha após `_MAX_RETRIES` tentativas.
+    """
+    from google import genai  # import lazy
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise ClassificationError("GEMINI_API_KEY não configurada")
+
+    model = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
+    client = genai.Client(api_key=api_key)
+
+    last_exc: Exception | None = None
+    for attempt in range(1, _MAX_RETRIES + 1):
+        try:
+            resp = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config={
+                    "system_instruction": system,
+                    "response_mime_type": "application/json",
+                    "response_schema": schema,
+                },
+            )
+            parsed = json.loads(resp.text)
+            usage = getattr(resp, "usage_metadata", None)
+            return parsed, {
+                "prompt_tokens": getattr(usage, "prompt_token_count", 0) or 0,
+                "candidates_tokens": getattr(usage, "candidates_token_count", 0) or 0,
+            }
+        except Exception as exc:  # noqa: BLE001 — rede, quota, JSON malformado
+            last_exc = exc
+            logger.warning("gemini_json tentativa %d/%d falhou: %s", attempt, _MAX_RETRIES, exc)
+            if attempt < _MAX_RETRIES:
+                time.sleep(_RETRY_BACKOFF * (2 ** (attempt - 1)))
+
+    raise ClassificationError(f"Falha na chamada ao Gemini após {_MAX_RETRIES} tentativas: {last_exc}")
+
+
+def classify_newsletters(emails: list[dict]) -> dict:
+    """Decidir quais e-mails de Knowledge são newsletters e resumi-los (2–3 frases).
+
+    Args:
+        emails: dicts no formato de `gmail_imap.fetch_emails` (usa `imap_uid`, `subject`,
+            `from_name`/`from_addr`, `snippet`, `has_list_headers`).
+
+    Returns:
+        {"classified": [{uid, is_newsletter, summary}...], "usage": {...}}
+        — `uid` é o `imap_uid` enviado; uids desconhecidos devolvidos pelo modelo são descartados.
+
+    Raises:
+        ClassificationError: falha estrutural no Gemini.
+    """
+    if not emails:
+        return {"classified": [], "usage": {"prompt_tokens": 0, "candidates_tokens": 0}}
+
+    payload = [
+        {
+            "uid": e["imap_uid"],
+            "subject": e.get("subject", ""),
+            "from": e.get("from_name") or e.get("from_addr", ""),
+            "has_list_headers": bool(e.get("has_list_headers")),
+            "snippet": e.get("snippet", ""),
+        }
+        for e in emails
+    ]
+    prompt = (
+        "Para cada e-mail abaixo, diga se é newsletter e, se for, resuma:\n\n"
+        f"{json.dumps(payload, ensure_ascii=False, indent=2)}"
+    )
+    parsed, usage = _gemini_json(prompt, _NEWSLETTER_SYSTEM_PROMPT, _NEWSLETTER_SCHEMA)
+
+    known = {e["imap_uid"] for e in emails}
+    classified = []
+    for item in parsed:
+        uid = str(item.get("uid", ""))
+        if uid not in known:
+            continue
+        is_nl = bool(item.get("is_newsletter"))
+        classified.append({
+            "uid": uid,
+            "is_newsletter": is_nl,
+            "summary": (item.get("summary") or "").strip() if is_nl else "",
+        })
+    return {"classified": classified, "usage": usage}
+
+
+def mark_newsletters(records: list[dict]) -> None:
+    """Gravar a sub-tag Newsletter em `lucy_emails` (upsert; mantém category='Knowledge').
+
+    Args:
+        records: dicts com `gmail_uid`, `from_name`, `from_addr`, `subject`, `summary`,
+            `received_date`, `list_id`, `list_unsubscribe`.
+    """
+    if not records:
+        return
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            for r in records:
+                if not r.get("gmail_uid"):
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO lucy_emails (id, gmail_uid, from_name, from_addr, subject, category,
+                                             summary, received_date, subcategory, list_id,
+                                             list_unsubscribe, classified_at)
+                    VALUES (%(id)s, %(gmail_uid)s, %(from_name)s, %(from_addr)s, %(subject)s, 'Knowledge',
+                            %(summary)s, %(received_date)s, %(sub)s, %(list_id)s, %(list_unsub)s, NOW())
+                    ON CONFLICT (gmail_uid) DO UPDATE SET
+                        category         = 'Knowledge',
+                        subcategory      = EXCLUDED.subcategory,
+                        summary          = COALESCE(NULLIF(EXCLUDED.summary, ''), lucy_emails.summary),
+                        list_id          = EXCLUDED.list_id,
+                        list_unsubscribe = EXCLUDED.list_unsubscribe,
+                        classified_at    = NOW()
+                    """,
+                    {
+                        "id": str(uuid.uuid4()),
+                        "gmail_uid": r["gmail_uid"],
+                        "from_name": r.get("from_name"),
+                        "from_addr": r.get("from_addr"),
+                        "subject": r.get("subject"),
+                        "summary": r.get("summary"),
+                        "received_date": r.get("received_date"),
+                        "sub": NEWSLETTER_SUBCATEGORY,
+                        "list_id": r.get("list_id") or None,
+                        "list_unsub": r.get("list_unsubscribe") or None,
+                    },
+                )
+
+
 # ─── Digest (montagem da mensagem Telegram) ────────────────────────────────────
 
-def build_telegram_digest(classified: list[dict], usage: dict) -> str:
+def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count: int = 0) -> str:
     """Montar a mensagem HTML do digest diário (layout do base, FR-010/FR-011).
 
     Args:
@@ -323,6 +495,15 @@ def build_telegram_digest(classified: list[dict], usage: dict) -> str:
     lines: list[str] = []
     lines.append("🕸️ <b>LUCY — Net Scan Matinal</b>")
     lines.append("━━━━━━━━━━━━━━━━━━")
+
+    if not classified and newsletter_count:
+        lines.append("<i>\"Só newsletters na rede ontem — nada urgente.\"</i>")
+        plural = "newsletter nova" if newsletter_count == 1 else "newsletters novas"
+        lines.append(f"📰 {newsletter_count} {plural} na Central de Avisos, prontas para ler.")
+        lines.append("")
+        lines.append("━━━━━━━━━━━━━━━━━━")
+        lines.append(f"🕗 {datetime.now(_TZ).strftime('%H:%M')}")
+        return "\n".join(lines)
 
     if not classified:
         lines.append("<i>\"A rede estava quieta ontem. Nada de novo na inbox.\"</i>")
@@ -346,6 +527,9 @@ def build_telegram_digest(classified: list[dict], usage: dict) -> str:
         else "Só ruído na rede ontem. Nada que mereça sua atenção."
     )
     lines.append(f"<i>\"{overview}\"</i>")
+    if newsletter_count:
+        plural = "newsletter nova" if newsletter_count == 1 else "newsletters novas"
+        lines.append(f"📰 {newsletter_count} {plural} na Central de Avisos, prontas para ler.")
     lines.append("")
 
     knowledge_items = grouped.get("Knowledge", [])

@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS lucy_emails (
     classified_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()   -- momento da classificação; atualizado no upsert
 );
 
+-- Sub-tag Newsletter (spec 078): o e-mail segue em category='Knowledge' e ganha subcategory='Newsletter'
+-- (+ a label aninhada Knowledge/Newsletter no Gmail). list_* vêm dos cabeçalhos List-Id / List-Unsubscribe.
+ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS subcategory      TEXT;
+ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_id          TEXT;
+ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_unsubscribe TEXT;
+
 -- Índice para consulta por categoria/período (base para tela futura).
 CREATE INDEX IF NOT EXISTS idx_lucy_emails_cat_date
     ON lucy_emails (category, received_date DESC);

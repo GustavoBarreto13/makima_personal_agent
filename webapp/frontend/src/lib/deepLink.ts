@@ -23,9 +23,11 @@ const SAFE_SEGMENT = /^[\w.~-]+$/
 const isDotSegment = (p: string) => /^\.+$/.test(p)
 
 /** Rotas por id de agente (só os ativos). 'makima' é o hub (`/`). */
-const ROUTES: Record<string, string> = Object.fromEntries(
-  AGENTS.filter((a) => a.status === 'active').map((a) => [a.id, a.route]),
-)
+const ROUTES: Record<string, string> = {
+  ...Object.fromEntries(AGENTS.filter((a) => a.status === 'active').map((a) => [a.id, a.route])),
+  // Central de Avisos (spec 078): não é um agente, mas recebe links (toque numa notificação de texto longo).
+  avisos: '/avisos',
+}
 
 /**
  * Converte um deep link em rota interna.
@@ -50,5 +52,7 @@ export function parseDeepLink(link: string): string | null {
   if (rota === undefined) return null
 
   if (!resto.every((p) => SAFE_SEGMENT.test(p) && !isDotSegment(p))) return null
+  // makima://avisos/41 abre o aviso 41 na leitura (o hash curto `#ler/<id>` vale para qualquer aba).
+  if (agente.toLowerCase() === 'avisos' && resto.length === 1 && /^\d+$/.test(resto[0])) return `${rota}#ler/${resto[0]}`
   return resto.length ? `${rota}#${resto.join('/')}` : rota
 }

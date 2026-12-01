@@ -132,6 +132,26 @@
       "hotkeys": true,
       "mobile": true
     },
+    "avisos": {
+      "status": "migrating",
+      "dir": "src/pages/avisos",
+      "shell": "src/pages/avisos/AvisosShell.tsx",
+      "art": "papel",
+      "appShell": true,
+      "hero": false,
+      "theme": true,
+      "icons": true,
+      "collections": [],
+      "quickCapture": null,
+      "stats": {
+        "page": false,
+        "metrics": []
+      },
+      "detail": false,
+      "prefs": true,
+      "hotkeys": true,
+      "mobile": true
+    },
     "nami": {
       "status": "conformant",
       "dir": "src/pages/nami",

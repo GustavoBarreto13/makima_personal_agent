@@ -17,6 +17,9 @@ import { MaiShell }   from './pages/mai/MaiShell'              // Shell de séri
 import { KomiShell }  from './pages/komi/KomiShell'            // Shell de pessoas e contatos (Komi, spec 014)
 import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viagens (Yato, spec 066)
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
+import { AvisosShell } from './pages/avisos/AvisosShell'        // Central de Avisos — digests, lembretes e newsletters para ler (spec 078)
+import { NotificationBell } from './pages/avisos/components/NotificationBell' // Sino com contador na topbar de todas as páginas
+import { ShellExtrasProvider } from './design'                     // Itens globais da topbar do AppShell
 
 // Referência viva do Design System (agente fictício). Carregada sob demanda: o CSS do padrão só vai
 // para o navegador quando /design é aberta, então nada muda nos shells existentes.
@@ -134,6 +137,8 @@ function App() {
       <NativeBridge />
       {/* App Android: bloqueio por biometria ao abrir; cobre a tela sem desmontar o que está aberto. */}
       <AppLock />
+      {/* O sino de avisos aparece na topbar de todo AppShell, sem cada shell conhecê-lo. */}
+      <ShellExtrasProvider extra={<NotificationBell />}>
       <Routes>
         {/* Frieren (livros) sobre o AppShell do Design System; a tela e o livro aberto vivem no hash (#livro/<id>). */}
         <Route path="/books/*" element={<FrierenShell />} />
@@ -179,6 +184,10 @@ function App() {
             Antes do catch-all /* para não ser capturada por ele. */}
         <Route path="/design" element={<Suspense fallback={null}><DesignShell /></Suspense>} />
 
+        {/* Central de Avisos (spec 078) — tela por hash (#nao-lidas, #newsletters, #canais, #nao-lidas/ler/12).
+            Antes do catch-all para o shell assumir as sub-rotas de /avisos. */}
+        <Route path="/avisos/*" element={<AvisosShell />} />
+
         {/* Makima · Hub — Centro de Controle em tela cheia (spec 023).
             Rota exata `/`, renderizada SEM o Layout/sidebar global. Deve vir
             antes do catch-all /* para não ser capturada por ele. */}
@@ -195,6 +204,7 @@ function App() {
         {/* Qualquer outro endereço volta para o Hub. */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </ShellExtrasProvider>
     </BrowserRouter>
   )
 }

@@ -262,6 +262,42 @@ def _send_push(
     return enviadas > 0
 
 
+def _inbox_enabled() -> bool:
+    """`NOTIFY_INBOX=false` desliga a gravação na Central de Avisos (válvula de escape)."""
+    return os.environ.get("NOTIFY_INBOX", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _kind_is_long(kind: str) -> bool:
+    from notifications.kinds import get_kind
+
+    return bool(get_kind(kind)["long"])
+
+
+def _channels_from_prefs(kind: str, long: bool) -> list[str]:
+    """Canais extras do tipo, segundo a tela de Canais (cai nas envs se o banco estiver fora)."""
+    from notifications.prefs import channels_for
+
+    return channels_for(kind, long=long)
+
+
+def _record_in_center(
+    message: str, title: str, link: str | None, agent: str | None, long: bool,
+    kind: str | None, summary: str | None, dedup_key: str | None,
+) -> int | None:
+    """Grava o aviso na Central de Avisos. Melhor esforço: falha só vai para o log, os canais seguem."""
+    if not kind or not _inbox_enabled():
+        return None
+    try:
+        from notifications import store
+
+        return store.record(
+            kind, title, message, agent=agent, summary=summary, link=link, dedup_key=dedup_key,
+        )
+    except Exception as exc:  # noqa: BLE001 — a central nunca derruba o envio pelos canais
+        log.warning("Falha ao gravar o aviso na central (%s): %s", kind, exc)
+        return None
+
+
 def send_notification(
     message: str,
     channels: list[str] | None = None,
@@ -272,6 +308,9 @@ def send_notification(
     long: bool = False,
     push_data: dict[str, str] | None = None,
     push_data_only: bool = False,
+    kind: str | None = None,
+    summary: str | None = None,
+    dedup_key: str | None = None,
 ) -> bool:
     """Manda `message` (HTML no padrão Telegram já usado pelos jobs) para os canais
     pedidos, via as rotas de notificação do Hermes.
@@ -297,13 +336,28 @@ def send_notification(
             para o usuário silenciar um agente sem silenciar os outros. Só vale no push.
         push_data: Dados extras entregues ao app junto do push (ex.: botões da notificação).
         push_data_only: Push só de dados, desenhado pelo app (precisa para ter botões).
+        kind: Tipo do aviso no catálogo da Central de Avisos (`notifications/kinds.py`). Quando vem,
+            o aviso é **gravado na central** (sempre, antes dos canais) e os canais extras passam a
+            seguir a tela de Canais (`notifications.prefs`) em vez de só as variáveis de ambiente.
+        summary: Resumo curto em texto puro para a lista da central (padrão: derivado de `message`).
+        dedup_key: Chave que impede gravar duas vezes o mesmo aviso na central.
 
     Returns:
-        `True` se pelo menos um canal recebeu a notificação com sucesso.
+        `True` se pelo menos um canal recebeu a notificação com sucesso — ou se não havia nenhum canal
+        extra (tudo desligado na tela de Canais) e o aviso ficou gravado na central.
     """
+    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key)
+
     if channels is None:
-        var, padrao = ("NOTIFY_LONG_CHANNELS", "discord") if long else ("NOTIFY_DEFAULT_CHANNELS", "push")
-        channels = [c.strip() for c in os.environ.get(var, padrao).split(",") if c.strip()]
+        if kind:
+            channels = _channels_from_prefs(kind, long)
+        else:
+            var, padrao = ("NOTIFY_LONG_CHANNELS", "discord") if long else ("NOTIFY_DEFAULT_CHANNELS", "push")
+            channels = [c.strip() for c in os.environ.get(var, padrao).split(",") if c.strip()]
+
+    # Texto longo que vai ao push: o toque abre o aviso inteiro na central, não o agente.
+    if notif_id and kind and _kind_is_long(kind):
+        link = f"makima://avisos/{notif_id}"
 
     sent_any = False
 
@@ -364,4 +418,5 @@ def send_notification(
             log.info("Notificação enviada via %s (%d/%d bloco(s)).", channel, enviados, len(textos))
             sent_any = True
 
-    return sent_any
+    # Sem nenhum canal extra (tudo desligado na tela de Canais), estar gravado na central já é entregar.
+    return sent_any or (notif_id is not None and not channels)

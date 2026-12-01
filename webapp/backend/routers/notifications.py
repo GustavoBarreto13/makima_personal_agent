@@ -1,0 +1,151 @@
+"""Router da Central de Avisos (spec 078): tudo que os agentes enviam, para ler, arquivar e configurar.
+
+Rotas (todas exigem login via `require_user`):
+    GET   /api/notifications                       — lista paginada (view, agent, kind, cursor)
+    GET   /api/notifications/unread-count          — contador do sino (total + por agente)
+    GET   /api/notifications/prefs                 — tipos de aviso + canais extras de cada um
+    PUT   /api/notifications/prefs/{kind}          — troca os canais extras de um tipo
+    GET   /api/notifications/newsletters           — remetentes de newsletter
+    POST  /api/notifications/newsletters/{id}/hide|unhide|unsubscribe
+    POST  /api/notifications/bulk                  — ler/não ler/arquivar em lote (devolve os ids afetados)
+    GET   /api/notifications/{id}                  — um aviso inteiro (com o corpo)
+    PATCH /api/notifications/{id}                  — marcar lida/não lida, arquivar/desarquivar
+
+Usage:
+    app.include_router(notifications_router.router, prefix="/api/notifications", tags=["notifications"])
+"""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from notifications import newsletter, prefs, store
+from notifications.kinds import VALID_CHANNELS
+from webapp.backend.deps import require_user
+
+router = APIRouter()
+
+
+class StateBody(BaseModel):
+    """Corpo de `PATCH /{id}`: só os campos enviados mudam."""
+
+    read: bool | None = None
+    archived: bool | None = None
+
+
+class BulkBody(BaseModel):
+    """Corpo de `POST /bulk`.
+
+    Attributes:
+        action: o que fazer.
+        ids: avisos explícitos (têm prioridade).
+        view: sem `ids`, vale para esta visão (ex.: "marcar todas como lidas" na aba Não lidas).
+        agent: restringe a um agente.
+    """
+
+    action: Literal["read", "unread", "archive", "unarchive", "archive_read"]
+    ids: list[int] | None = Field(default=None, max_length=500)
+    view: Literal["unread", "all", "archived", "newsletters"] | None = None
+    agent: str | None = None
+
+
+class PrefsBody(BaseModel):
+    """Corpo de `PUT /prefs/{kind}`: canais extras (a central está sempre ligada)."""
+
+    channels: list[str]
+
+
+@router.get("")
+def list_notifications(
+    view: Literal["unread", "all", "archived", "newsletters"] = "unread",
+    agent: str | None = None,
+    kind: str | None = None,
+    limit: int = Query(40, ge=1, le=100),
+    cursor: int | None = None,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Lista os avisos (sem o corpo), do mais novo para o mais antigo."""
+    return store.list_(view, agent=agent, kind=kind, limit=limit, cursor=cursor)
+
+
+@router.get("/unread-count")
+def unread_count(user: dict = Depends(require_user)) -> dict:
+    """Contador do sino. Nunca derruba a página: sem banco, devolve zero."""
+    try:
+        return store.unread_count()
+    except Exception:  # noqa: BLE001 — o sino aparece em todas as páginas
+        return {"total": 0, "by_agent": {}}
+
+
+@router.get("/prefs")
+def get_prefs(user: dict = Depends(require_user)) -> dict:
+    """Tipos de aviso e os canais extras de cada um (tela de Canais)."""
+    return {"kinds": prefs.list_prefs(), "channels": list(VALID_CHANNELS)}
+
+
+@router.put("/prefs/{kind}")
+def put_prefs(kind: str, body: PrefsBody, user: dict = Depends(require_user)) -> dict:
+    """Troca os canais extras de um tipo de aviso."""
+    try:
+        return {"kind": kind, "channels": prefs.set_channels(kind, body.channels)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/newsletters")
+def list_newsletters(user: dict = Depends(require_user)) -> dict:
+    """Remetentes de newsletter com estado (ativa / oculta / descadastrada)."""
+    return {"senders": newsletter.list_senders()}
+
+
+@router.post("/newsletters/{sender_id}/hide")
+def hide_newsletter(sender_id: int, user: dict = Depends(require_user)) -> dict:
+    """Para de mostrar as edições deste remetente na central (só na Makima)."""
+    if not newsletter.set_hidden(sender_id, True):
+        raise HTTPException(status_code=404, detail="Remetente não encontrado.")
+    return {"status": "ok"}
+
+
+@router.post("/newsletters/{sender_id}/unhide")
+def unhide_newsletter(sender_id: int, user: dict = Depends(require_user)) -> dict:
+    """Volta a mostrar este remetente."""
+    if not newsletter.set_hidden(sender_id, False):
+        raise HTTPException(status_code=404, detail="Remetente não encontrado.")
+    return {"status": "ok"}
+
+
+@router.post("/newsletters/{sender_id}/unsubscribe")
+def unsubscribe_newsletter(sender_id: int, user: dict = Depends(require_user)) -> dict:
+    """Descadastra (one-click quando o remetente permite; senão devolve o link para abrir) e oculta."""
+    resultado = newsletter.unsubscribe(sender_id)
+    if resultado["action"] == "missing":
+        raise HTTPException(status_code=404, detail=resultado["message"])
+    return resultado
+
+
+@router.post("/bulk")
+def bulk_update(body: BulkBody, user: dict = Depends(require_user)) -> dict:
+    """Ação em lote; devolve os ids que mudaram (o app usa para o Desfazer)."""
+    ids = store.bulk(body.action, ids=body.ids, view=body.view, agent=body.agent)
+    return {"ids": ids, "count": len(ids)}
+
+
+@router.get("/{notification_id}")
+def get_notification(notification_id: int, user: dict = Depends(require_user)) -> dict:
+    """Um aviso inteiro, com o corpo já sanitizado."""
+    item = store.get(notification_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Aviso não encontrado.")
+    return item
+
+
+@router.patch("/{notification_id}")
+def update_notification(
+    notification_id: int, body: StateBody, user: dict = Depends(require_user)
+) -> dict:
+    """Marca como lida/não lida e/ou arquiva/desarquiva."""
+    item = store.set_state(notification_id, read=body.read, archived=body.archived)
+    if not item:
+        raise HTTPException(status_code=404, detail="Aviso não encontrado.")
+    return item

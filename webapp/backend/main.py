@@ -31,6 +31,7 @@ from webapp.backend.routers import chat as chat_router  # Chat da home com o Her
 from webapp.backend.routers import travel as travel_router  # Yato — viagens (spec 066)
 from webapp.backend.routers import devices as devices_router  # App Android — aparelhos e push
 from webapp.backend.routers import push_actions as push_actions_router  # Botões da notificação push
+from webapp.backend.routers import notifications as notifications_router  # Central de Avisos (spec 078)
 from webapp.backend.config import SESSION_SECRET
 from webapp.backend.idempotency import IdempotencyMiddleware  # Reenvio da fila offline sem duplicar
 
@@ -112,6 +113,10 @@ app.include_router(travel_router.router, prefix="/api/travel", tags=["travel"])
 app.include_router(devices_router.router, prefix="/api/devices", tags=["devices"])
 # Botões da notificação (Concluir/Adiar): a credencial é o token assinado da tarefa, não a sessão.
 app.include_router(push_actions_router.router, prefix="/api/push", tags=["push"])
+
+# --- Central de Avisos (spec 078) ---
+# Tudo que os agentes enviam, gravado para ler, arquivar e configurar canais; newsletters na íntegra.
+app.include_router(notifications_router.router, prefix="/api/notifications", tags=["notifications"])
 
 # --- CORS (Cross-Origin Resource Sharing) ---
 # O navegador bloqueia requisições entre origens diferentes por segurança.

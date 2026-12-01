@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+// A Central de Avisos de ponta a ponta no jsdom: o shell de verdade, com a API simulada (spec 078).
+// Cobre: lista agrupada, abrir (marca lida e mostra o texto), arquivar com Desfazer, filtro por agente,
+// newsletter (imagens bloqueadas, descadastrar), canais e o sino com contador.
+
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
+import { __resetToasts } from '../../design/headless/toast'
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(), unreadCount: vi.fn(), get: vi.fn(), setState: vi.fn(), bulk: vi.fn(), prefs: vi.fn(), setChannels: vi.fn(),
+  senders: vi.fn(), hideSender: vi.fn(), unhideSender: vi.fn(), unsubscribe: vi.fn(),
+}))
+vi.mock('./notificationsApi', () => ({ avisosApi: api, AVISOS_CHANGED: 'avisos:changed', notifyChanged: vi.fn() }))
+
+import { AvisosShell } from './AvisosShell'
+import { NotificationBell } from './components/NotificationBell'
+
+const now = new Date().toISOString()
+const base = {
+  kind_label: 'Digest da Kaguya', body_format: 'telegram_html' as const, link: 'makima://kaguya', sender_id: null,
+  created_at: now, read_at: null, archived_at: null, read: false, archived: false,
+}
+const DIGEST = { ...base, id: 1, kind: 'kaguya_digest', agent: 'kaguya', title: 'Kaguya · Seu dia', summary: '3 vencidas e 2 para hoje' }
+const NEWS = {
+  ...base, id: 2, kind: 'newsletter', kind_label: 'Newsletters', agent: 'lucy', title: 'Edição 42', summary: 'Resumo da edição.',
+  body_format: 'html' as const, link: null, sender_id: 9,
+}
+const FULL_DIGEST = { ...DIGEST, body: '<b>KAGUYA</b>\nBom dia' }
+const FULL_NEWS = { ...NEWS, body: '<p>Texto da newsletter</p><img data-src="https://x/a.jpg" alt="capa">' }
+
+beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
+beforeEach(() => {
+  Object.values(api).forEach((m) => m.mockReset())
+  api.list.mockResolvedValue({ items: [DIGEST, NEWS], next_cursor: null })
+  api.unreadCount.mockResolvedValue({ total: 2, by_agent: { kaguya: 1, lucy: 1 } })
+  api.get.mockImplementation(async (id: number) => (id === 2 ? FULL_NEWS : FULL_DIGEST))
+  api.setState.mockResolvedValue({})
+  api.bulk.mockResolvedValue({ ids: [], count: 0 })
+  api.prefs.mockResolvedValue({
+    channels: ['push', 'whatsapp', 'discord', 'telegram'],
+    kinds: [{ kind: 'kaguya_digest', agent: 'kaguya', label: 'Digest da Kaguya', description: 'Resumo das 07:00.', long: true, channels: ['discord'], customized: false }],
+  })
+  api.setChannels.mockResolvedValue({ kind: 'kaguya_digest', channels: [] })
+  api.senders.mockResolvedValue({ senders: [] })
+  window.location.hash = ''
+})
+afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200) })
+
+const open = (hash = '') => {
+  window.location.hash = hash
+  const user = userEvent.setup()
+  render(<MemoryRouter><AvisosShell /></MemoryRouter>)
+  return user
+}
+
+describe('lista', () => {
+  it('mostra os avisos do dia com agente, resumo e não lida', async () => {
+    open()
+    expect(await screen.findByText('Kaguya · Seu dia')).toBeTruthy()
+    expect(screen.getByText('3 vencidas e 2 para hoje')).toBeTruthy()
+    expect(screen.getByText('Hoje')).toBeTruthy()
+    expect(screen.getAllByRole('img', { name: 'Não lida' })).toHaveLength(2)
+    expect(api.list).toHaveBeenCalledWith('unread')
+  })
+
+  it('lista vazia mostra o estado "Tudo lido"', async () => {
+    api.list.mockResolvedValue({ items: [], next_cursor: null })
+    open()
+    expect(await screen.findByText('Tudo lido')).toBeTruthy()
+  })
+
+  it('erro de rede mostra "tentar de novo" e recarrega', async () => {
+    api.list.mockRejectedValueOnce(new Error('x'))
+    const user = open()
+    await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByText('Kaguya · Seu dia')).toBeTruthy()
+  })
+
+  it('filtra por agente', async () => {
+    const user = open()
+    await screen.findByText('Kaguya · Seu dia')
+    await user.click(screen.getByRole('button', { name: 'Lucy' }))
+    expect(screen.queryByText('Kaguya · Seu dia')).toBeNull()
+    expect(screen.getByText('Edição 42')).toBeTruthy()
+  })
+})
+
+describe('leitura', () => {
+  it('abrir mostra o texto inteiro e marca como lida', async () => {
+    const user = open()
+    await user.click(await screen.findByText('Kaguya · Seu dia'))
+    const article = await screen.findByRole('article', { name: 'Kaguya · Seu dia' })
+    expect(within(article).getByText(/Bom dia/)).toBeTruthy()
+    await waitFor(() => expect(api.setState).toHaveBeenCalledWith(1, { read: true }))
+    expect(window.location.hash).toBe('#nao-lidas/ler/1')
+  })
+
+  it('link curto #ler/<id> abre direto no aviso', async () => {
+    open('#ler/2')
+    expect(await screen.findByRole('article', { name: 'Edição 42' })).toBeTruthy()
+    expect(api.get).toHaveBeenCalledWith(2)
+  })
+
+  it('newsletter começa com as imagens bloqueadas e libera sob demanda', async () => {
+    const user = open('#newsletters/ler/2')
+    const article = await screen.findByRole('article', { name: 'Edição 42' })
+    expect(article.querySelector('img[src]')).toBeNull()
+    await user.click(within(article).getByRole('button', { name: /Carregar imagens/ }))
+    expect(article.querySelector('img[src="https://x/a.jpg"]')).not.toBeNull()
+  })
+
+  it('"Abrir no Kaguya" só aparece quando o aviso aponta para o app', async () => {
+    open('#ler/1')
+    expect(await screen.findByRole('button', { name: /Abrir no Kaguya/ })).toBeTruthy()
+    cleanup()
+    open('#ler/2')
+    await screen.findByRole('article', { name: 'Edição 42' })
+    expect(screen.queryByRole('button', { name: /Abrir no/ })).toBeNull()
+  })
+})
+
+describe('ações', () => {
+  it('arquivar tira da lista e oferece Desfazer', async () => {
+    const user = open()
+    await screen.findByText('Kaguya · Seu dia')
+    const row = screen.getByText('Kaguya · Seu dia').closest('li') as HTMLElement
+    await user.click(within(row).getByRole('button', { name: 'Arquivar' }))
+    await waitFor(() => expect(api.setState).toHaveBeenCalledWith(1, { archived: true }))
+    expect(screen.queryByText('Kaguya · Seu dia')).toBeNull()
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.setState).toHaveBeenCalledWith(1, { archived: false }))
+  })
+
+  it('marcar como lida pelo botão da linha', async () => {
+    const user = open()
+    await screen.findByText('Kaguya · Seu dia')
+    const row = screen.getByText('Kaguya · Seu dia').closest('li') as HTMLElement
+    await user.click(within(row).getByRole('button', { name: 'Marcar como lida' }))
+    await waitFor(() => expect(api.setState).toHaveBeenCalledWith(1, { read: true }))
+    expect(within(row).getByRole('button', { name: 'Marcar como não lida' })).toBeTruthy()
+  })
+
+  it('marcar tudo como lido (ação principal) oferece Desfazer pelos ids afetados', async () => {
+    api.bulk.mockResolvedValueOnce({ ids: [1, 2], count: 2 })
+    const user = open()
+    await screen.findByText('Kaguya · Seu dia')
+    await user.click(screen.getAllByRole('button', { name: 'Marcar tudo como lido' })[0])
+    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith({ action: 'read', view: 'unread' }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith({ action: 'unread', ids: [1, 2] }))
+  })
+
+  it('descadastrar pede confirmação, usa a API e some com as edições do remetente', async () => {
+    api.unsubscribe.mockResolvedValue({ action: 'done', message: 'Descadastro enviado ao remetente.' })
+    const user = open('#newsletters/ler/2')
+    const article = await screen.findByRole('article', { name: 'Edição 42' })
+    await user.click(within(article).getByRole('button', { name: 'Descadastrar' }))
+    expect(api.unsubscribe).not.toHaveBeenCalled() // antes da confirmação nada acontece
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Descadastrar' }))
+    await waitFor(() => expect(api.unsubscribe).toHaveBeenCalledWith(9))
+    expect(await screen.findByText('Descadastro enviado ao remetente.')).toBeTruthy()
+  })
+})
+
+describe('canais', () => {
+  it('lista os tipos com a central sempre ligada e salva a troca de canal', async () => {
+    const user = open('#canais')
+    expect(await screen.findByText('Digest da Kaguya')).toBeTruthy()
+    const central = screen.getByRole('switch', { name: 'Central (sempre ligada)' })
+    expect(central.getAttribute('aria-checked')).toBe('true')
+    const discord = screen.getByRole('switch', { name: 'Discord para Digest da Kaguya' })
+    expect(discord.getAttribute('aria-checked')).toBe('true')
+    await user.click(discord)
+    await waitFor(() => expect(api.setChannels).toHaveBeenCalledWith('kaguya_digest', []))
+  })
+
+  it('falha ao salvar desfaz a troca na tela', async () => {
+    api.setChannels.mockRejectedValue(new Error('x'))
+    const user = open('#canais')
+    const discord = await screen.findByRole('switch', { name: 'Discord para Digest da Kaguya' })
+    await user.click(discord)
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Discord para Digest da Kaguya' }).getAttribute('aria-checked')).toBe('true'))
+  })
+})
+
+describe('sino', () => {
+  it('mostra o contador de não lidas', async () => {
+    render(<MemoryRouter><NotificationBell /></MemoryRouter>)
+    expect(await screen.findByRole('button', { name: 'Avisos: 2 não lidos' })).toBeTruthy()
+  })
+
+  it('sem não lidas não mostra número e nunca quebra se a API falhar', async () => {
+    api.unreadCount.mockRejectedValue(new Error('x'))
+    render(<MemoryRouter><NotificationBell /></MemoryRouter>)
+    expect(await screen.findByRole('button', { name: 'Avisos' })).toBeTruthy()
+  })
+})

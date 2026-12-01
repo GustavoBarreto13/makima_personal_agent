@@ -200,3 +200,16 @@ export function Kbd({ children }: { children: ReactNode }) {
 export function useFieldId(prefix = 'f'): string {
   return `${prefix}-${useId().replace(/:/g, '')}`
 }
+
+// ── Badge (contador / ponto de "não lido") ───────────────────────────────────
+
+/** Contador numérico (com teto `max`, ex.: "99+") ou, sem `count`, um ponto de aviso. Some quando `count` é 0. */
+export function Badge({ count, max = 99, label, className }: { count?: number; max?: number; label?: string; className?: string }) {
+  if (count !== undefined && count <= 0) return null
+  const text = count === undefined ? undefined : count > max ? `${max}+` : String(count)
+  return (
+    <span className={cx('ds-badge', text === undefined && 'ds-dot', className)} role={label ? 'status' : undefined} aria-label={label}>
+      {text}
+    </span>
+  )
+}

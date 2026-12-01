@@ -17,9 +17,13 @@ import sys
 
 from agents.lucy import gmail_imap
 from agents.lucy.tools import (
+    NEWSLETTER_LABEL,
+    NEWSLETTER_SUBCATEGORY,
     ClassificationError,
     build_telegram_digest,
     classify_emails,
+    classify_newsletters,
+    mark_newsletters,
     persist_classified,
     yesterday_local_date,
 )
@@ -27,6 +31,67 @@ from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("lucy-digest")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
+
+
+def _detect_newsletters(merged: list[dict]) -> dict[str, str]:
+    """Entre os e-mails de Knowledge, descobre quais são newsletters (sub-tag).
+
+    Returns:
+        `{imap_uid: resumo de 2–3 frases}`. Falha do Gemini aqui não derruba o digest: devolve vazio.
+    """
+    candidatos = [e for e in merged if e.get("category") == "Knowledge"]
+    if not candidatos:
+        return {}
+    try:
+        result = classify_newsletters(candidatos)
+    except ClassificationError as exc:
+        log.warning("Sem sub-tag Newsletter hoje: %s", exc)
+        return {}
+    return {c["uid"]: c["summary"] for c in result["classified"] if c["is_newsletter"]}
+
+
+def _publish_newsletters(newsletters: list[dict]) -> int:
+    """Grava cada edição na Central de Avisos (remetente oculto/descadastrado fica de fora).
+
+    Returns:
+        Quantas edições novas entraram. Melhor esforço: erro vira log, nunca derruba o digest.
+    """
+    if not newsletters:
+        return 0
+    try:
+        from notifications import newsletter as nl_senders
+        from notifications import store
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Central de Avisos indisponível: %s", exc)
+        return 0
+
+    novas = 0
+    for e in newsletters:
+        try:
+            sender = nl_senders.upsert_sender(
+                e.get("from_addr") or "",
+                e.get("from_name"),
+                e.get("list_id"),
+                e.get("list_unsubscribe"),
+                "one-click" in (e.get("list_unsubscribe_post") or "").lower(),
+            )
+            if sender["hidden"]:
+                continue
+            nid = store.record(
+                "newsletter",
+                e.get("subject") or "(sem assunto)",
+                e.get("html") or e.get("snippet") or "",
+                agent="lucy",
+                summary=e.get("summary") or None,
+                body_format="html",
+                source_ref=e.get("gmail_msgid"),
+                sender_id=sender["id"],
+                dedup_key=f"lucy:{e.get('gmail_msgid')}" if e.get("gmail_msgid") else None,
+            )
+            novas += 1 if nid else 0
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Falha ao publicar newsletter uid=%s: %s", e.get("imap_uid"), exc)
+    return novas
 
 
 def main() -> int:
@@ -41,7 +106,7 @@ def main() -> int:
     if not emails:
         log.info("Nenhum email de ontem encontrado.")
         digest_html = build_telegram_digest([], {"prompt_tokens": 0, "candidates_tokens": 0})
-        if not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True):
+        if not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
             log.error("Falha ao enviar digest (sem emails): nenhum canal recebeu")
             return 1
         print("[lucy-digest] 0 emails, nada a processar")
@@ -64,6 +129,14 @@ def main() -> int:
             continue
         merged.append({**e, **c})
 
+    # Sub-tag Newsletter: segue em Knowledge, ganha a label aninhada e vai ler na Central de Avisos.
+    newsletter_summaries = _detect_newsletters(merged)
+    for item in merged:
+        if item["imap_uid"] in newsletter_summaries:
+            item["subcategory"] = NEWSLETTER_SUBCATEGORY
+            item["summary"] = newsletter_summaries[item["imap_uid"]] or item["summary"]
+    newsletters = [i for i in merged if i.get("subcategory") == NEWSLETTER_SUBCATEGORY]
+
     # Aplica só a label por item — não arquiva (FR-015/R9: falha individual não derruba o lote).
     # Etiquetar é um extra: se a reconexão falhar (ex.: timeout do Gmail em 29/11/2026), o digest
     # já classificado ainda precisa ser enviado e gravado — por isso aqui só avisamos no log.
@@ -81,6 +154,8 @@ def main() -> int:
                 category = item["category"]
                 try:
                     gmail_imap.apply_label(mail, uid, category)
+                    if item.get("subcategory") == NEWSLETTER_SUBCATEGORY:
+                        gmail_imap.apply_label(mail, uid, NEWSLETTER_LABEL)
                     if category == "Junk":
                         junk_count += 1
                 except Exception as exc:  # noqa: BLE001 — falha por item, não derruba o lote
@@ -91,12 +166,18 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 — encerrar a sessão não pode derrubar o digest
                 log.warning("Falha ao encerrar a conexão IMAP: %s", exc)
 
+    novas = _publish_newsletters(newsletters)
+    log.info("%d newsletter(s) detectada(s), %d nova(s) na central", len(newsletters), novas)
+
+    # Newsletters saem da lista do digest: ficam na central, e o digest só conta quantas vieram.
     digest_html = build_telegram_digest(
         [{"category": item["category"], "priority": item["priority"],
-          "action": item["action"], "summary": item["summary"]} for item in merged],
+          "action": item["action"], "summary": item["summary"]}
+         for item in merged if item.get("subcategory") != NEWSLETTER_SUBCATEGORY],
         usage,
+        newsletter_count=len(newsletters),
     )
-    if not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True):
+    if not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
         log.error("Falha ao enviar digest: nenhum canal recebeu")
         return 1
 
@@ -117,6 +198,10 @@ def main() -> int:
     ]
     try:
         persist_classified(records)
+        mark_newsletters([
+            {**r, "list_id": item.get("list_id"), "list_unsubscribe": item.get("list_unsubscribe")}
+            for r, item in zip(records, merged) if item.get("subcategory") == NEWSLETTER_SUBCATEGORY
+        ])
     except Exception as exc:  # noqa: BLE001 — falha estrutural (DB)
         log.error("Falha ao persistir histórico em lucy_emails: %s", exc)
         return 1

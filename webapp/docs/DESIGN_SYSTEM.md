@@ -238,6 +238,15 @@ Encontrados na auditoria que originou o padrão:
   sessões (`:392`); `date.today()` em `:159,:299`.
 - **Sem tela de stats:** Yato, tarefas da Kaguya (só foco). *(A Komi ganhou a sua na spec 077.)*
 
+### Leitura confortável e Badge (spec 078)
+
+- **`ui/reader.tsx`** (+ `reader.css`): `ReaderSettings` (botão "Aa": fonte Limpa/Serifada/Máquina/À mão, tamanho, largura, papel pautado),
+  `ReaderFontChoice`, `readerStyle(prefs)` (define `--ds-read-font|size|lh|w`) e `readerClass(prefs)` (`.ds-reader`, `.ds-ruled`).
+  Use em qualquer texto longo; as preferências ficam com quem usa (`usePrefs`). *(O `FontPicker` da Violet segue próprio — movê-lo para cá é um follow-up.)*
+- **`Badge`** (`primitives.tsx`): contador (`99+`) ou ponto; some quando `count` é 0. Os itens de nav com `count` numérico ganham o badge também na barra inferior do celular.
+- **`ShellExtrasProvider`** (`shell.tsx`): itens globais da topbar declarados uma vez na raiz do app (hoje, o sino de avisos). O `design/` só os desenha, nunca chama a rede.
+- **`useAutoRefresh`** (`headless/`): recarga silenciosa ao voltar ao app e a cada N ms (antes vivia em `pages/makima/hooks.ts`, que reexporta).
+
 ## Movimento
 
 **v2 (escala adaptada do transitions.dev).** Toda duração, curva, distância, escala e desfoque vem de um token

@@ -68,7 +68,8 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 | **Mai** (Bunny Girl Senpai) | Séries de TV | Catálogo, temporadas/episódios via TMDB, diário com nota | `/series` |
 | **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/people` |
 | **Lucy** (Cyberpunk: Edgerunners) | Email | Lê o Gmail (somente leitura) e manda o digest matinal classificado | — |
-| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/journal` |
+| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/avisos` | Central de Avisos: digests, lembretes, alertas e newsletters dos agentes para ler (papel, fonte à escolha), arquivar e escolher por onde mais chegam |
+| `/journal` |
 | **Yato** (Noragami) | Viagens | Roteiro dia a dia, dossiê de mobilidade urbana sem carro, checklist e orçamento (lança na Nami) | `/travel` |
 
 **Integração entre agentes:** a Komi é dona da identidade das pessoas e qualquer agente se liga a ela por um contrato único (`agents/komi/integration.py`) — o passo a passo está no [CLAUDE.md](CLAUDE.md). Kaguya + Nami compartilham a transação de "paguei, conclui e lança".

@@ -2067,6 +2067,44 @@ pra sempre.
 
 ---
 
+## 12.6.1. Central de Avisos (spec 078)
+
+Definição em `notifications/schema_pg.sql` (aplicada por `scripts/setup_schemas.py` e, sob demanda, por `notifications.schema.ensure_schema`).
+
+### `notifications`
+
+Cada aviso enviado por um agente. Sem FKs.
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `id` | BIGSERIAL PK | |
+| `kind` | TEXT | Tipo do catálogo `notifications/kinds.py` (`kaguya_digest`, `lucy_digest`, `newsletter`, `reminder`…) |
+| `agent` | TEXT | Agente de origem (`kaguya`, `lucy`, `nami`, `violet`, `makima`) |
+| `title` / `summary` | TEXT | Título e resumo em texto puro (~280 caracteres) |
+| `body` | TEXT | Texto inteiro, **já sanitizado** |
+| `body_format` | TEXT | `telegram_html` (HTML simples, quebras de linha) ou `html` (newsletter) |
+| `link` | TEXT | Deep link `makima://agente/…` |
+| `source_ref` | TEXT | Referência livre à origem (X-GM-MSGID, semana…) |
+| `sender_id` | BIGINT | `newsletter_senders.id` (só `kind='newsletter'`; sem FK) |
+| `dedup_key` | TEXT UNIQUE | Impede gravar duas vezes o mesmo aviso (ex.: `lucy_digest:2026-12-01`) |
+| `created_at` / `read_at` / `archived_at` | TIMESTAMPTZ | Lida = `read_at` preenchido; arquivada = `archived_at` |
+
+Índices: feed `(archived_at, id DESC)`, não lidas (parcial) e por `kind`. Retenção (`notifications_purge`): lembretes lidos há mais de 7 dias vão para o arquivo; arquivados há mais de 180 dias são apagados.
+
+### `notification_prefs`
+
+`kind` (PK) · `channels TEXT[]` (canais extras além da central; vazio = só a central) · `updated_at`. Sem linha, vale o padrão do catálogo ou as envs `NOTIFY_*`.
+
+### `newsletter_senders`
+
+`id` · `from_addr` (UNIQUE) · `from_name` · `list_id` · `list_unsubscribe` · `list_unsubscribe_post` (BOOL, one-click) · `hidden_at` · `unsubscribed_at` · `last_seen_at`.
+
+### `lucy_emails` — colunas novas
+
+`subcategory TEXT` (só `Newsletter`; o e-mail segue em `category='Knowledge'`), `list_id TEXT`, `list_unsubscribe TEXT`.
+
+---
+
 ## 13. Como (re)criar o banco
 
 ```bash

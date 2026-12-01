@@ -66,8 +66,10 @@ def test_envia_so_por_push_com_titulo_corpo_link_e_canal(ambiente):
     assert extra["kind"] == "task_actions" and extra["task_id"] == "7"
     assert extra["actions"] == "complete,snooze_1h,tomorrow" and extra["token"]
     assert enviados == [{
-        "message": "14:00 · em 10 min · Saúde", "channels": ["push"], "title": "Dentista",
+        # Canais vêm do catálogo da Central de Avisos (tipo "reminder" = push), não mais fixos no script.
+        "message": "14:00 · em 10 min · Saúde", "channels": None, "title": "Dentista",
         "link": "makima://kaguya/tarefa/7", "agent": "kaguya", "push_data_only": True,
+        "kind": "reminder", "dedup_key": "reminder:task:7:2026-11-06T14:00-03:00:10",
     }]
 
 

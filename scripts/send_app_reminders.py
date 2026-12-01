@@ -111,8 +111,9 @@ def run(now: datetime | None = None) -> dict:
             continue  # já avisado (por esta ou por outra rodada)
         push_data, data_only = _action_payload(r)
         ok = send_notification(
-            r.body, channels=["push"], title=r.title, link=r.link, agent=r.agent,
+            r.body, title=r.title, link=r.link, agent=r.agent,
             push_data=push_data, push_data_only=data_only,
+            kind="reminder", dedup_key=f"reminder:{r.key}",
         )
         if ok:
             enviados += 1

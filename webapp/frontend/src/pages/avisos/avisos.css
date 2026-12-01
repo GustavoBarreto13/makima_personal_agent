@@ -1,0 +1,89 @@
+/* Central de Avisos — complementos da página sobre o Design System (spec 078).
+ * O "papel" e a voz serifada vêm do estilo de arte (src/design/art/papel.css) e da leitura (design/ui/reader.css);
+ * aqui só o que é da página. Tokens --ds-* apenas; classes com prefixo .av- (nada vaza para outros shells). */
+
+/* ── sino (topbar de todas as páginas) ─────────────────────────────────── */
+.av-bell { position: relative; display: inline-flex; }
+.av-bell-badge { position: absolute; top: 0; right: 0; transform: translate(25%, -15%); pointer-events: none; box-shadow: 0 0 0 2px var(--ds-paper); }
+
+/* ── marca do agente ───────────────────────────────────────────────────── */
+.av-mark { flex: none; border-radius: var(--ds-r-pill); object-fit: cover; background: var(--ds-accent-tint); }
+.av-mark-letter { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--ds-accent-deep); }
+
+/* ── duas colunas (desktop) · lista OU leitura (celular) ───────────────── */
+.av-split { display: grid; grid-template-columns: 1fr; gap: var(--ds-space-4); align-items: start; }
+.av-split:not(.av-has-sel) .av-pane { display: none; }
+.av-split.av-has-sel .av-list { display: none; }
+.av-back { display: inline-flex; }
+
+@container ds-frame (min-width: 1180px) {
+  .av-split { grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); }
+  .av-split:not(.av-has-sel) .av-pane,
+  .av-split.av-has-sel .av-list { display: block; }
+  .av-pane { position: sticky; top: var(--ds-space-4); max-height: calc(100dvh - 7rem); overflow-y: auto; }
+  .av-back { display: none; }
+}
+
+/* ── lista ─────────────────────────────────────────────────────────────── */
+.av-list { min-width: 0; }
+.av-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); margin-bottom: var(--ds-space-3); }
+.av-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+.av-day + .av-day { margin-top: var(--ds-space-4); }
+.av-day-h { margin: 0 0 var(--ds-space-2); padding: 0 var(--ds-space-2); font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.av-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ds-space-1); }
+.av-more { display: flex; justify-content: center; margin-top: var(--ds-space-4); }
+
+.av-row { position: relative; display: flex; align-items: stretch; border-radius: var(--ds-r-md); border: 1px solid transparent; transition: background var(--ds-dur-fast) var(--ds-ease), border-color var(--ds-dur-fast) var(--ds-ease); }
+.av-row:hover { background: var(--ds-mist); }
+.av-row.av-sel { background: var(--ds-accent-tint); border-color: var(--ds-accent-tint-2); }
+.av-row-main { flex: 1; min-width: 0; display: flex; gap: var(--ds-space-3); align-items: flex-start; padding: var(--ds-space-3); text-align: left; background: none; border: 0; border-radius: inherit; color: inherit; cursor: pointer; }
+.av-row-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.av-row-top { display: flex; align-items: baseline; gap: var(--ds-space-2); }
+.av-row-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--ds-space-2); font-weight: 500; color: var(--ds-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-unread .av-row-title { font-weight: 700; color: var(--ds-ink-1); }
+.av-dot { flex: none; width: 8px; height: 8px; border-radius: var(--ds-r-pill); background: var(--ds-accent); }
+.av-row-time { flex: none; font-size: var(--ds-text-xs); color: var(--ds-ink-4); }
+.av-row-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--ds-text-sm); line-height: 1.45; color: var(--ds-ink-3); }
+.av-unread .av-row-sum { color: var(--ds-ink-2); }
+.av-row-meta { font-size: var(--ds-text-xs); color: var(--ds-ink-4); }
+/* Ações rápidas: aparecem ao passar o mouse / focar (desktop) e ficam sempre à vista no toque. */
+.av-row-act { flex: none; display: flex; align-items: center; gap: 2px; padding-right: var(--ds-space-2); opacity: 0; transition: opacity var(--ds-dur-fast) var(--ds-ease); }
+.av-row:hover .av-row-act, .av-row:focus-within .av-row-act, .av-row.av-sel .av-row-act { opacity: 1; }
+@media (hover: none) { .av-row-act { opacity: 1; } }
+@container ds-frame (max-width: 639px) { .av-row-act { opacity: 1; } .av-row-main { padding-right: var(--ds-space-1); } }
+
+/* ── leitura ───────────────────────────────────────────────────────────── */
+.av-reader { display: flex; flex-direction: column; gap: var(--ds-space-3); min-width: 0; }
+.av-reader-head { display: flex; align-items: center; gap: var(--ds-space-3); }
+.av-reader-id { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.av-reader-id b { font-weight: 700; }
+.av-reader-id span { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.av-reader-tools { display: flex; align-items: center; gap: 2px; }
+.av-paper { background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); box-shadow: var(--ds-shadow-sm); padding: var(--ds-space-6) clamp(var(--ds-space-4), 5vw, var(--ds-space-8)); }
+.av-stamp { display: block; margin: calc(-1 * var(--ds-space-2)) 0 var(--ds-space-4); font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+/* Lendo no celular: o botão flutuante de "marcar tudo como lido" só atrapalha. */
+.ds-app:has(.av-has-sel) .ds-fab { display: none; }
+.av-title { margin: 0 0 var(--ds-space-3); font-family: var(--ds-font-title, var(--ds-font-display)); font-size: var(--ds-text-2xl); line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
+.av-imgbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); margin: 0 0 var(--ds-space-4); padding: var(--ds-space-2) var(--ds-space-3); border-radius: var(--ds-r-sm); background: var(--ds-info-tint); color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.av-reader-foot { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+
+/* ── canais ────────────────────────────────────────────────────────────── */
+.av-lede { max-width: var(--ds-w-prose); margin: 0 0 var(--ds-space-4); color: var(--ds-ink-3); line-height: 1.55; }
+.av-kinds { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ds-space-3); }
+.av-kind { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-space-4); background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); }
+.av-kind-txt { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.av-kind-txt span { font-size: var(--ds-text-sm); color: var(--ds-ink-3); }
+.av-kind-txt .ds-mono { font-size: var(--ds-text-xs); color: var(--ds-ink-4); }
+.av-kind-ch { flex: 1 1 280px; display: flex; flex-wrap: wrap; gap: var(--ds-space-2) var(--ds-space-4); justify-content: flex-end; }
+.av-ch { display: inline-flex; align-items: center; gap: var(--ds-space-2); font-size: var(--ds-text-sm); color: var(--ds-ink-2); }
+.av-ch-fixed { opacity: 0.7; }
+
+/* ── remetentes ────────────────────────────────────────────────────────── */
+.av-senders { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ds-space-2); }
+.av-sender { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-space-4); background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); }
+.av-sender-txt { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.av-sender-txt span { font-size: var(--ds-text-xs); color: var(--ds-ink-3); overflow-wrap: anywhere; }
+.av-state { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.av-sender[data-state="unsubscribed"] .av-state { color: var(--ds-danger); }
+.av-sender[data-state="hidden"] .av-state { color: var(--ds-warn); }
+.av-sender-act { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }

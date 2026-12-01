@@ -133,6 +133,13 @@ link="makima://kaguya/hoje", agent="kaguya")`: `agent` vira o canal de notifica�
 silenciar os outros) e `link` o deep link aberto no toque (`src/lib/deepLink.ts`). Tokens recusados pelo FCM são apagados.
 Os outros canais ignoram `title`/`link`/`agent`. Plano: `docs/planos/app_android/etapa-3-push.md`.
 
+**Central de Avisos (spec 078):** `send_notification(..., kind="kaguya_digest", dedup_key=…)` **grava o aviso na central**
+(`notifications/store.py`, melhor esforço — nunca impede o envio; `NOTIFY_INBOX=false` desliga) e, com `kind`, os canais
+extras passam a vir da tela de Canais (`notifications.prefs.channels_for`): preferência salva > `channels` fixo do tipo >
+`NOTIFY_LONG_CHANNELS` / `NOTIFY_DEFAULT_CHANNELS`. `channels=[...]` explícito ainda vence tudo. Texto longo que vai ao push
+abre o aviso inteiro (`makima://avisos/<id>`). Com todos os canais desligados, estar gravado na central conta como entregue.
+Tipos novos entram em `notifications/kinds.py`. Sem `kind`, nada é gravado (comportamento antigo).
+
 `send_notification` nunca levanta exceção por conta própria (falha de UM canal não afeta
 os outros) — devolve `True`/`False` (pelo menos um canal recebeu?) para quem chama decidir
 se isso é falha do job. Mensagem em HTML simples (`<b>`, `<i>`, `<code>`) — convertida para
@@ -152,6 +159,7 @@ markdown leve nos canais que não são Telegram.
 | `recurring_charges` | Todo dia 08:30 | Cobranças recorrentes (Nami): avisa D-3, lança automaticamente assinaturas/contas fixas com `auto_lancar=True` (via `mark_subscription_paid`, atômico) e pede confirmação das contas fixas manuais no vencimento — mensagens do dia agrupadas numa notificação só (`scripts/process_recurring_charges.py`, spec 048) |
 | `budget_alert` | Todo dia 09:00 | Alerta de orçamento (Nami): categorias ≥90% do limite ou estouradas no mês corrente → Telegram; silencioso se tudo dentro do limite (`scripts/send_budget_alert.py`, spec 048) |
 | `monthly_report` | Todo dia 1º 08:00 | Relatório do fechamento do mês anterior (Nami): top categorias, comparação com o mês anterior a esse, score de saúde financeira (`scripts/send_monthly_report.py`, spec 048) |
+| `notifications_purge` | Todo dia 03:30 | Central de Avisos: lembretes lidos há 7 dias vão para o arquivo; arquivados há 180 dias são apagados (`notifications/store.py::purge`) |
 | `gcal_mirror` | A cada 1h | Espelho Calendar Hub → Google Calendar (spec 069): reconcilia as 7 fontes (Nami/Frieren/Violet/Akane/Marin/Mai/Komi) contra seus calendários Google dedicados na janela cheia (±365d) — diff insert/patch/delete via `agents/kaguya/gcal_mirror.py::reconcile_all`. Rede de segurança do gatilho `mark_dirty` (best-effort, disparado nas mutações dos agentes, janela estreita); também faz o backfill inicial. Falha de ≥1 fonte → `raise` → alerta (`scripts/sync_gcal_mirror.py`) |
 | `app_reminders` | **A cada minuto** (`quiet_success`) | Lembretes do app por push, sem depender do Google Calendar: tarefas/eventos com hora, hábitos, aniversários da Komi, reuniões do Google e o resumo das 07:30. Reserva cada aviso em `app_reminder_log` (at-most-once) e tenta de novo se o push falhar, dentro de 15 min. Roda **em processo** (não subprocesso). Detalhes: `agents/kaguya/CLAUDE.md` § "Lembretes nativos do app" (`scripts/send_app_reminders.py`) |
 | `close_past_events` | Todo dia 00:10 | Fecha os eventos da Kaguya (`type='event'`) de dias passados com `complete_task(cascade=True)`, um a um (falha isolada → alerta); nas recorrentes nasce a próxima ocorrência. Não contam como "tarefa feita" (stats/logbook ignoram evento). A 1ª execução fecha o histórico: conferir antes com `--dry-run` (`scripts/close_past_events.py`) |

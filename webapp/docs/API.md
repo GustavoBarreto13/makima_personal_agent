@@ -1076,6 +1076,24 @@ Contrato detalhado: `specs/066-travel-agent/contracts/api-travel.md`.
 
 ---
 
+## Central de Avisos (`/api/notifications/*`) — spec 078
+
+Tudo o que os agentes enviam (digests, lembretes, alertas, newsletters), gravado por `scheduler/notify_channels.send_notification(kind=…)`.
+Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`notifications/sanitize.py`, nh3).
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/notifications` | Lista sem corpo, do mais novo ao mais antigo. Query: `view` (`unread`, `all`, `archived`, `newsletters`; padrão `unread`), `agent`, `kind`, `limit` (1–100, padrão 40), `cursor` (id). Devolve `{items, next_cursor}`; cada item traz `kind_label`, `read`, `archived`, `sender_id`. 422 para `view` inválida. |
+| `GET` | `/api/notifications/unread-count` | `{total, by_agent}` (fora do arquivo). Nunca 500: sem banco devolve zero. |
+| `GET` | `/api/notifications/{id}` | Um aviso inteiro (com `body`). 404 se não existe. |
+| `PATCH` | `/api/notifications/{id}` | Corpo `{read?, archived?}`: marca lida/não lida, arquiva/desarquiva. 404 se não existe. |
+| `POST` | `/api/notifications/bulk` | Corpo `{action, ids?, view?, agent?}`; `action` = `read`, `unread`, `archive`, `unarchive` ou `archive_read`. Devolve `{ids, count}` — os que **mudaram** (base do "Desfazer"). |
+| `GET` | `/api/notifications/prefs` | `{kinds: [{kind, agent, label, description, long, channels, customized}], channels}` — tela de Canais. |
+| `PUT` | `/api/notifications/prefs/{kind}` | Corpo `{channels}` (de `push`, `whatsapp`, `discord`, `telegram`; lista vazia = só a central). 400 para tipo ou canal inválido. |
+| `GET` | `/api/notifications/newsletters` | Remetentes: `{senders: [{id, from_addr, from_name, can_unsubscribe, state, editions, last_seen_at}]}`; `state` = `active`, `hidden` ou `unsubscribed`. |
+| `POST` | `/api/notifications/newsletters/{id}/hide` e `/unhide` | Para/volta a mostrar as edições do remetente (só na Makima). 404 se não existe. |
+| `POST` | `/api/notifications/newsletters/{id}/unsubscribe` | Descadastra: `{action: "done" \| "open" \| "none", url?, message}`. `done` = POST one-click (RFC 8058; só https público, sem redirect) já feito; `open` = o front abre `url` (https ou `mailto:`). Em todos os casos o remetente fica oculto. |
+
 ## Hub (`/api/hub/*`)
 
 Endpoint agregador da tela inicial (Makima · Hub, spec 023 — `specs/023-makima-hub/`).
