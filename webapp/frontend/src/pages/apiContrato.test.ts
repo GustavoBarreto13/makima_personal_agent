@@ -79,7 +79,7 @@ describe('detalhes que o contrato genérico não pega', () => {
   it('maiApi.list só põe na URL os filtros informados', async () => {
     await maiApi.list()
     await maiApi.list('assistindo', 'Drama')
-    expect(http.get.mock.calls.map(c => c[0])).toEqual(['/api/series', '/api/series?status=assistindo&genre=Drama'])
+    expect((http.get.mock.calls as unknown[][]).map(c => c[0])).toEqual(['/api/series', '/api/series?status=assistindo&genre=Drama'])
   })
 
   it('maiApi.setEpisodeWatched manda { watched } no corpo', async () => {
@@ -95,7 +95,7 @@ describe('detalhes que o contrato genérico não pega', () => {
   it('yatoApi.listTrips só põe na URL os parâmetros informados', async () => {
     await yatoApi.listTrips()
     await yatoApi.listTrips({ status: 'planejada', limit: 5 })
-    expect(http.get.mock.calls.map(c => c[0])).toEqual([
+    expect((http.get.mock.calls as unknown[][]).map(c => c[0])).toEqual([
       '/api/travel/trips', '/api/travel/trips?status=planejada&limit=5',
     ])
   })
