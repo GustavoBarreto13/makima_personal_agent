@@ -55,7 +55,9 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     if (!sc) return
     sc.scrollTop = sc.scrollHeight * Math.max(0, (420 - range.start) / span)
     const col = sc.querySelector<HTMLElement>('.cg-col.today-col')
-    if (col && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, col.offsetLeft - col.offsetWidth)
+    // Ontem · hoje · amanhã: hoje fica na coluna do meio (o gutter de horas é fixo à esquerda).
+    const gutter = sc.querySelector<HTMLElement>('.cg-gutter')?.offsetWidth ?? 0
+    if (col && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, col.offsetLeft - gutter - col.offsetWidth)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const colFromX = useCallback((x: number) => {

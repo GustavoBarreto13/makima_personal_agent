@@ -380,7 +380,8 @@
    horizontal (cabeçalho, "todo o dia" e grade rolam juntos no .cal-scroll), e o mês rola em vez de espremer as pílulas.
    Fica depois das regras base: container query não aumenta a especificidade. */
 @container ds-frame (max-width: 639px) {
-  .kn-legacy .calx { --gutter: 44px; --col-min: 84px; }
+  /* 3 dias cabem na tela (cada coluna = 1/3 do que sobra depois do gutter de horas); os demais deslizam na horizontal. */
+  .kn-legacy .calx { --gutter: 44px; --col-min: max(104px, calc((100cqw - var(--gutter)) / 3)); }
   .kn-legacy .cal-bar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
   /* A base do título (100% − a navegação ‹ Hoje ›) só deixa a navegação caber na 1ª linha; o resto desce para a 2ª. */
   .kn-legacy .cal-title { flex: 1 1 calc(100% - 156px); flex-wrap: wrap; gap: 0 8px; }
@@ -395,7 +396,6 @@
   /* Gutter de horas e "Todo o dia" ficam colados à esquerda enquanto as colunas rolam. */
   .kn-legacy .cg-gutter, .kn-legacy .cdh-corner, .kn-legacy .cad-label { position: sticky; left: 0; z-index: 3; background: var(--paper); }
   .kn-legacy .cal-allday { max-height: 96px; }
-  .kn-legacy .cad-pill { -webkit-line-clamp: 2; }
   /* Folga no fim da rolagem: o botão "+" do shell nunca cobre a última hora. */
   .kn-legacy .cal-grid { margin-bottom: 80px; }
   .kn-legacy .cmo-grid { overflow-x: auto; }

@@ -13,7 +13,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ### Fixed
 - Kaguya no celular: nas listas de tarefas (Meu Dia, Todas, projetos) o título voltou a ocupar a largura toda; lista, estimativa e data descem para a segunda linha e o botão Puxar / Hoje-Amanhã-Depois para a terceira. A regra de celular era anulada pela ordem do CSS.
-- Calendário da Kaguya no celular: a barra quebra em duas linhas (o seletor Dia/Semana/Mês não sai mais da tela), a semana tem colunas de largura mínima com rolagem horizontal (abre no dia de hoje, com as horas coladas à esquerda) e o mês também rola em vez de espremer; sobra espaço no fim da grade para o botão "+" não cobrir a última hora.
+- Calendário da Kaguya no celular: a barra quebra em duas linhas (o seletor Dia/Semana/Mês não sai mais da tela), a semana mostra 3 dias por tela e desliza na horizontal para o resto (abre com ontem · hoje · amanhã, e as horas ficam coladas à esquerda) e o mês também rola em vez de espremer; sobra espaço no fim da grade para o botão "+" não cobrir a última hora.
 
 ## [0.63.0] - 2026-12-01
 
