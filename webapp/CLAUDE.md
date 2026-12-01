@@ -23,6 +23,7 @@ webapp/
 │   ├── config.py       # todas as env vars do módulo (SESSION_SECRET, ALLOWED_EMAIL, etc.)
 │   ├── deps.py         # require_user() → valida Authorization: Bearer (app Android) OU cookie makima_session (itsdangerous)
 │   ├── mobile_auth.py  # login do app: ID token Google → access token curto + refresh rotativo + aparelhos (docs/planos/app_android)
+│   ├── widget_auth.py  # token dos widgets do Android (salt makima-widget, 120 dias, atrelado ao aparelho; vale só em /api/widgets/*) — spec 079
 │   ├── push_store.py   # tabela push_devices (tokens FCM) — usada pelo router e pelo scheduler
 │   ├── schema_pg.sql   # mobile_devices + push_devices
 │   └── routers/
@@ -38,6 +39,7 @@ webapp/
 │       ├── pessoas.py  # /api/people/*  → wraps tools da Komi (pessoas + vínculos)
 │       ├── travel.py   # /api/travel/*  → wraps tools do Yato (viagens + dossiê de mobilidade)
 │       ├── notifications.py # /api/notifications/* → Central de Avisos (spec 078; lógica em notifications/)
+│       ├── widgets.py   # /api/widgets/* → widgets da tela inicial do Android (spec 079); token próprio em widget_auth.py, NÃO usa require_user (exceto POST /token)
 │       └── hub.py      # /api/hub/summary → stats agregados dos 9 agentes (só leitura)
 └── frontend/
     └── src/

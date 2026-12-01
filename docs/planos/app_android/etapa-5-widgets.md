@@ -35,8 +35,7 @@ independentemente de o app ser Capacitor ou outro. É a única parte do projeto 
 
 Mockups em HTML/CSS no tamanho real (célula ≈ 80×96 dp, menos 16 de margem), em
 `webapp/frontend/src/pages/design/views/Widgets.tsx` e `widgets/` (dados fictícios em `widgetData.ts`).
-Abrir `/design-preview.html` → **Widgets**. **Status: aguardando aprovação visual** — nada de Kotlin/Glance nem
-endpoint novo foi escrito.
+Abrir `/design-preview.html` → **Widgets**. **Status: desenho aprovado; implementação em andamento** (ver "Implementação" no fim).
 
 ### Princípio: o widget é configurável, não um "Hoje" fixo
 Ao soltar o widget na tela inicial o Android abre uma tela de configuração (mockada no topo da aba, com prévia ao
@@ -99,3 +98,30 @@ valores vêm de `tokens.json`; não inventar cor nova no Kotlin). Capas de livro
 **Configuração do widget de hábito:** o anel (2×2) e a semana (4×1) deixam escolher *qual hábito* mostrar na tela de configuração (`GET /api/widgets/habits` ainda a criar).
 
 **Regra do filme de hoje:** o sorteio é determinístico pela data local (UTC-3), então o filme não muda a cada atualização do widget e é o mesmo em todos os aparelhos. "Outro" anda para o próximo de uma ordem embaralhada do dia (passa por todos antes de repetir). Quando o filme é visto, ele sai da watchlist e o widget sorteia outro. Modo discreto: "Filme da watchlist" e a contagem da fila, sem título.
+
+## Implementação (spec 079)
+
+**Feito e verificado** (build `assembleDebug` + testes + emulador Android 17):
+
+| Peça | Onde |
+|---|---|
+| Token próprio dos widgets (lacuna 1) | `webapp/backend/widget_auth.py` — salt `makima-widget`, 120 dias, atrelado ao aparelho; vale só em `/api/widgets/*` |
+| API dos widgets (lacunas 2 e 3) | `webapp/backend/routers/widgets.py` — `token`, `sources`, `tasks` (+complete/reopen), `agenda`, `habits` (+checkin) · rotas em `webapp/docs/API.md` · testes `tests/test_widgets_router.py` |
+| Kotlin + Glance + Compose no Gradle (lacuna 5) | `android/build.gradle` (Kotlin 2.1.21 + plugin do Compose), `android/app/build.gradle` (Glance 1.1.1, WorkManager) |
+| Cores dos tokens do DS | `webapp/frontend/scripts/gen-widget-colors.mjs` → `widgets/WidgetPalette.kt` (**gerado**; `npm run tokens:android` depois de `npm run tokens`) |
+| Widgets | `widgets/TaskWidgets.kt` (lista, configurável) · `AgendaWidget.kt` · `HabitWidgets.kt` (grade 4×N, um hábito: anel 2×2 ou semana 4×1) |
+| Tela de configuração | `widgets/WidgetConfigActivity.kt` (fonte/período/hábito/agrupar por dia/modo discreto **por widget**) |
+| Atualização | `widgets/WidgetUpdater.kt` — a cada 30 min (WorkManager), ao abrir o app e depois de cada ação |
+| Ponte app → widget | `WidgetBridgePlugin.java` + `src/native/widgets.ts` (renova o token a cada abertura/volta; apaga ao sair da conta) |
+| Toques | concluir tarefa, marcar/desmarcar hábito de hoje, **Desfazer** (8 s) — o servidor confirma antes de ajustar o cache |
+
+Dados em cache (`WidgetStore`) mostram "Sem conexão · atualizado às HH:MM" quando a rede falha; sem token ou token recusado, "Sessão expirada · Abrir a Makima".
+
+**Visto no emulador** (Pixel, API 37, tema claro e escuro): lista 4×4 com agrupamento de atrasadas/prioridade alta, próxima tarefa 2×2, agenda 2×2 e grade de hábitos 4×2 com a cor de cada hábito.
+
+**Ainda não feito** (fica para a próxima fatia):
+- widgets **Makima · chat**, **Frieren · leitura**, **Foco**, **Livre pra gastar**, **Assistindo**, **Diário**, **Pessoas** e **Filme de hoje** (precisam de rotas `/api/widgets/*` próprias);
+- tile do painel rápido e timer de foco em primeiro plano (itens 5 e 6 do passo a passo);
+- atualização por push de "dados mudaram" (hoje: 30 min + ao abrir o app);
+- pré-visualização real dos widgets no seletor do Android (hoje mostra um cartão "Makima");
+- teste com servidor de verdade e com o aparelho do usuário (bateria/restrição de fabricante).

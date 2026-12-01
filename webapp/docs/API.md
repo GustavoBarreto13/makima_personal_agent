@@ -56,6 +56,24 @@ Todas exigem login (cookie ou bearer). Tabelas `mobile_devices` e `push_devices`
 |---|---|---|
 | `POST` | `/api/push/action` | **Sem login**: a credencial é o token assinado de UMA tarefa (`makima-push-action`, 36 h) que veio no push. Corpo `{token, action}` com `action` ∈ `complete` · `snooze_1h` · `tomorrow`. `200` ok (concluir uma tarefa já concluída também devolve ok, sem repetir); `400` ação inválida; `401` token inválido/vencido; `404` tarefa inexistente; `409` há subtarefas abertas (abrir o app). Adiar move o bloco de tempo (`start_at`) ou `due_date`/`due_time`. |
 
+### Widgets da tela inicial (`/api/widgets/*`)
+
+Respostas mínimas para o código nativo dos widgets (Kotlin + Glance, `webapp/frontend/android/.../widgets/`). O widget roda **fora do WebView**
+e não tem a sessão do app, então usa um **token próprio** (`webapp/backend/widget_auth.py`, salt `makima-widget`, 120 dias, atrelado ao aparelho:
+revogar o aparelho derruba os widgets). Esse token **só vale neste prefixo** — não abre o resto da API, e os outros tokens não valem aqui.
+Só `POST /token` usa a sessão normal (o app chama ao abrir e renova). Limites: 30 tarefas, 7 dias de agenda.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `POST` | `/api/widgets/token` | **Sessão do app** (bearer com aparelho). Devolve `{token}`. `400` no site (sem aparelho). |
+| `GET` | `/api/widgets/sources` | Visões, listas, filtros salvos (+ built-ins GTD) e tags que o widget de tarefas pode mostrar, já no formato `source`. |
+| `GET` | `/api/widgets/tasks?source=&space=&limit=` | `source`: `view:myday\|today\|next7\|inbox` · `project:<id>` · `filter:<id>` · `builtin:<chave>` · `tag:<nome>`. `{title,total,late,items:[{id,title,due,time,priority,late}],updated_at}`, atrasadas primeiro. `400` fonte desconhecida. |
+| `POST` | `/api/widgets/tasks/{id}/complete` | Concluir (idempotente). `409` se há subtarefas abertas (abrir o app); `404` inexistente. |
+| `POST` | `/api/widgets/tasks/{id}/reopen` | Desfazer a conclusão. |
+| `GET` | `/api/widgets/agenda?days=&kinds=` | `days` 1–7; `kinds` ⊂ `task,event,birthday,bill,session`. `{days:[{date,items:[{kind,title,time,source}]}],errors,updated_at}`; falha de uma fonte vira `errors`. |
+| `GET` | `/api/widgets/habits` | `{items:[{id,name,icon,color,consistency,recent_done,recent_total,done_today,week[7]}],today_index}`; `week` domingo → sábado com `done·miss·off·pending·future` (`off` = fora da agenda, inferido de `habit_schedules`). |
+| `POST` / `DELETE` | `/api/widgets/habits/{id}/checkin` | Marcar / desmarcar **hoje** (fuso de São Paulo). |
+
 ### Escrita offline (`Idempotency-Key`)
 
 O app enfileira escritas sem internet e reenvia depois. Em `POST /api/tasks`, `/api/tasks/{id}/complete`,

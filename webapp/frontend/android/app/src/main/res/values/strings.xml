@@ -14,4 +14,13 @@
     <string name="shortcut_unsaid_long">Registrar algo que não disse</string>
     <string name="shortcut_focus_short">Iniciar foco</string>
     <string name="shortcut_focus_long">Iniciar uma sessão de foco</string>
+    <string name="widget_tasks_name">Tarefas</string>
+    <string name="widget_tasks_desc">Qualquer visão, lista, filtro salvo ou tag da Kaguya, com concluir num toque.</string>
+    <string name="widget_agenda_name">Agenda</string>
+    <string name="widget_agenda_desc">Tarefas, eventos, aniversários e contas dos próximos dias.</string>
+    <string name="widget_habits_name">Hábitos</string>
+    <string name="widget_habits_desc">A semana dos seus hábitos; um toque marca hoje.</string>
+    <string name="widget_habit_name">Hábito</string>
+    <string name="widget_habit_desc">Um hábito: anel de consistência ou a semana em bolinhas.</string>
+    <string name="widget_config_title">Configurar widget</string>
 </resources>

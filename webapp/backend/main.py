@@ -32,6 +32,7 @@ from webapp.backend.routers import travel as travel_router  # Yato — viagens (
 from webapp.backend.routers import devices as devices_router  # App Android — aparelhos e push
 from webapp.backend.routers import push_actions as push_actions_router  # Botões da notificação push
 from webapp.backend.routers import notifications as notifications_router  # Central de Avisos (spec 078)
+from webapp.backend.routers import widgets as widgets_router  # Widgets da tela inicial do Android (spec 079)
 from webapp.backend.config import SESSION_SECRET
 from webapp.backend.idempotency import IdempotencyMiddleware  # Reenvio da fila offline sem duplicar
 
@@ -113,6 +114,8 @@ app.include_router(travel_router.router, prefix="/api/travel", tags=["travel"])
 app.include_router(devices_router.router, prefix="/api/devices", tags=["devices"])
 # Botões da notificação (Concluir/Adiar): a credencial é o token assinado da tarefa, não a sessão.
 app.include_router(push_actions_router.router, prefix="/api/push", tags=["push"])
+# Widgets da tela inicial: token próprio (widget_auth.py), aceito só neste prefixo; só POST /token usa a sessão.
+app.include_router(widgets_router.router, prefix="/api/widgets", tags=["widgets"])
 
 # --- Central de Avisos (spec 078) ---
 # Tudo que os agentes enviam, gravado para ler, arquivar e configurar canais; newsletters na íntegra.

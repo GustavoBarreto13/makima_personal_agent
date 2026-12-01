@@ -1,0 +1,68 @@
+package br.com.gustavo.makima.widgets
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Resultado de uma chamada: o JSON, ou o motivo de não ter vindo. */
+sealed interface ApiResult {
+    data class Ok(val json: JSONObject) : ApiResult
+    /** Token recusado (401/403): o widget mostra "Abra o app". */
+    data object LoginNeeded : ApiResult
+    /** Sem rede, servidor fora ou 5xx: o widget segue com o último dado e mostra "Sem conexão". */
+    data object Offline : ApiResult
+    /** Recusa de negócio (400/404/409): `message` vem do servidor, em português. */
+    data class Rejected(val code: Int, val message: String) : ApiResult
+}
+
+/** Cliente HTTP mínimo dos widgets (`/api/widgets/…`). Sem bibliotecas: poupa tamanho e bateria. */
+object WidgetApi {
+    private const val TIMEOUT_MS = 12_000
+
+    suspend fun get(ctx: Context, path: String): ApiResult = call(ctx, "GET", path)
+    suspend fun post(ctx: Context, path: String): ApiResult = call(ctx, "POST", path)
+    suspend fun delete(ctx: Context, path: String): ApiResult = call(ctx, "DELETE", path)
+
+    private suspend fun call(ctx: Context, method: String, path: String): ApiResult = withContext(Dispatchers.IO) {
+        val token = WidgetStore.token(ctx) ?: return@withContext ApiResult.LoginNeeded
+        val base = WidgetStore.apiBase(ctx)
+        if (base.isBlank()) return@withContext ApiResult.Offline
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Accept", "application/json")
+                if (method == "POST") {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    outputStream.use { it.write("{}".toByteArray()) }
+                }
+            }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            when {
+                code in 200..299 -> ApiResult.Ok(runCatching { JSONObject(body) }.getOrDefault(JSONObject()))
+                code == 401 || code == 403 -> { WidgetStore.markNeedsLogin(ctx); ApiResult.LoginNeeded }
+                code in 400..499 -> ApiResult.Rejected(code, runCatching { JSONObject(body).optString("detail") }.getOrDefault("").ifBlank { "Não foi possível." })
+                else -> ApiResult.Offline
+            }
+        } catch (_: java.io.IOException) {
+            ApiResult.Offline
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** Busca uma fonte, guarda no cache e devolve o resultado. Falha de rede não apaga o cache antigo. */
+    suspend fun refresh(ctx: Context, key: String): ApiResult {
+        val r = get(ctx, SourceKey.path(key))
+        if (r is ApiResult.Ok) WidgetStore.saveCache(ctx, key, r.json)
+        return r
+    }
+}

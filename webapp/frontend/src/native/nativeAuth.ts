@@ -158,6 +158,13 @@ export async function signOut(): Promise<void> {
   } catch {
     /* sem push configurado ou sem rede: o servidor limpa o token quando o FCM o recusar */
   }
+  // Os widgets da tela inicial perdem o acesso junto com a sessão.
+  try {
+    const { clearWidgetToken } = await import('./widgets')
+    await clearWidgetToken()
+  } catch {
+    /* build antigo sem o plugin: o servidor revoga o aparelho de qualquer forma */
+  }
   const s = await session.current()
   if (s) {
     try {

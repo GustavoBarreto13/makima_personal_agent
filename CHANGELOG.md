@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Widgets Android (spec 079):** Tarefas (qualquer visão, lista, filtro ou tag), Agenda e Hábitos (grade, anel e semana) na tela inicial, com Jetpack Glance, tela de configuração, modo discreto por widget, atualização a cada 30 min e "Desfazer" ao concluir/marcar. Token próprio dos widgets (`/api/widgets/*`), que não abre o resto da API.
 - Aba **Widgets** no `/design`: mockups dos widgets da tela inicial do Android no tamanho real — lista de tarefas e agenda configuráveis (qualquer visão, lista, filtro ou tag, com tela de configuração e prévia), hábitos (grade, anel, semana), chat da Makima, leitura da Frieren (+10 páginas / +1 capítulo com Desfazer) e sugestões (foco, livre pra gastar, filme de hoje sorteado da watchlist, assistindo, diário, pessoas) — com estados (vazio, carregando, sem login, desatualizado) e modo discreto por widget (cada um com o seu; o hábito do anel e da semana é escolhido na configuração). Só desenho para aprovação; o widget nativo vem depois (plano em `docs/planos/app_android/etapa-5-widgets.md`).
 
 ### Fixed

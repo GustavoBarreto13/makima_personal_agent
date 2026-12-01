@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "tokens": "node scripts/gen-tokens.mjs && node scripts/gen-design-md.mjs",
+    "tokens:android": "node scripts/gen-widget-colors.mjs",
     "tokens:check": "node scripts/gen-tokens.mjs --check",
     "lint:design": "node scripts/audit-design.mjs --only lint",
     "audit:design": "node scripts/audit-design.mjs"

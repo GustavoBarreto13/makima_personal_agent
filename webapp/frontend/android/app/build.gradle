@@ -1,4 +1,7 @@
 apply plugin: 'com.android.application'
+// Kotlin + Compose só para os widgets da tela inicial (Jetpack Glance). O resto do app segue em Java.
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 // Endereço do servidor (o mesmo VITE_API_BASE_URL do .env.android): o receptor dos botões da notificação
 // roda em Java, fora do JavaScript, e precisa saber para onde mandar o POST.
@@ -43,6 +46,14 @@ android {
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures {
         buildConfig = true
+        compose = true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    kotlinOptions {
+        jvmTarget = '21'
     }
     defaultConfig {
         applicationId "br.com.gustavo.makima"
@@ -85,6 +96,15 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+
+    // Widgets da tela inicial (spec 079): Jetpack Glance + WorkManager (atualização periódica) + Compose (tela de configuração).
+    implementation 'androidx.glance:glance-appwidget:1.1.1'
+    implementation 'androidx.work:work-runtime-ktx:2.10.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation platform('androidx.compose:compose-bom:2025.10.01')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    testImplementation 'org.json:json:20250517'
 }
 
 apply from: 'capacitor.build.gradle'

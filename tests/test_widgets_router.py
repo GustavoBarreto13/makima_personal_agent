@@ -1,0 +1,185 @@
+"""Widgets do Android: token próprio, rotas /api/widgets/* e as funções puras da agenda e da semana dos hábitos."""
+
+from datetime import date
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from webapp.backend import widget_auth as wa
+from webapp.backend.main import app
+from webapp.backend.routers import widgets as w
+
+ROTA = "webapp.backend.routers.widgets"
+EMAIL = "gustavobarreto1304@gmail.com"
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+@pytest.fixture
+def token():
+    """Token válido de um aparelho ativo (o banco é simulado)."""
+    with patch.object(wa, "is_device_active", return_value=True), patch.object(wa, "ALLOWED_EMAIL", EMAIL):
+        yield wa.issue_widget_token(EMAIL, "dev1")
+
+
+def _h(tok):
+    return {"Authorization": f"Bearer {tok}"}
+
+
+# ─── token ───────────────────────────────────────────────────────────────────
+
+def test_token_vai_e_volta(token):
+    with patch.object(wa, "is_device_active", return_value=True), patch.object(wa, "ALLOWED_EMAIL", EMAIL):
+        assert wa.read_widget_token(token) == {"email": EMAIL, "did": "dev1"}
+
+
+def test_token_de_outro_contexto_nao_vale():
+    """Um token de acesso do app (salt makima-mobile) NÃO abre os widgets."""
+    from webapp.backend.mobile_auth import issue_access_token
+
+    with pytest.raises(wa.WidgetAuthError) as exc:
+        wa.read_widget_token(issue_access_token(EMAIL, "x", "dev1"))
+    assert exc.value.status == 401
+
+
+def test_token_de_aparelho_revogado_e_recusado():
+    tok = wa.issue_widget_token(EMAIL, "dev1")
+    with patch.object(wa, "is_device_active", return_value=False), pytest.raises(wa.WidgetAuthError) as exc:
+        wa.read_widget_token(tok)
+    assert exc.value.status == 401
+
+
+def test_token_vencido_e_recusado(monkeypatch):
+    tok = wa.issue_widget_token(EMAIL, "dev1")
+    monkeypatch.setattr(wa, "WIDGET_MAX_AGE_SECONDS", -1)
+    with patch.object(wa, "is_device_active", return_value=True), pytest.raises(wa.WidgetAuthError):
+        wa.read_widget_token(tok)
+
+
+def test_token_do_widget_nao_abre_o_resto_da_api(client, token):
+    # Outros arquivos de teste deixam `require_user` substituído no app compartilhado: aqui precisa valer a autenticação de verdade.
+    saved = dict(app.dependency_overrides)
+    app.dependency_overrides.clear()
+    try:
+        assert client.get("/api/tasks/today", headers=_h(token)).status_code == 401
+    finally:
+        app.dependency_overrides.update(saved)
+
+
+# ─── rotas ───────────────────────────────────────────────────────────────────
+
+def test_rotas_exigem_token(client):
+    assert client.get("/api/widgets/tasks").status_code == 401
+    assert client.get("/api/widgets/habits", headers=_h("lixo")).status_code == 401
+
+
+def test_emitir_token_so_no_app(client):
+    from webapp.backend.deps import require_user
+
+    app.dependency_overrides[require_user] = lambda: {"email": EMAIL, "name": "G"}  # sessão de site, sem aparelho
+    try:
+        assert client.post("/api/widgets/token").status_code == 400
+        app.dependency_overrides[require_user] = lambda: {"email": EMAIL, "name": "G", "did": "dev1"}
+        r = client.post("/api/widgets/token")
+        assert r.status_code == 200 and r.json()["token"]
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+def _task(i, due=None, time=None, prio=0):
+    return {"id": i, "title": f"T{i}", "due_date": due, "due_time": time, "priority": prio}
+
+
+def test_lista_ordena_marca_atrasadas_e_limita(client, token):
+    tasks = [_task(1, "2099-01-02"), _task(2, None), _task(3, "2000-01-01", "09:00"), _task(4, "2099-01-02", "08:00", 3)]
+    with patch(f"{ROTA}._source_tasks", return_value=("Meu Dia", tasks)):
+        r = client.get("/api/widgets/tasks?source=view:myday&limit=3", headers=_h(token))
+    j = r.json()
+    assert r.status_code == 200
+    assert [i["id"] for i in j["items"]] == [3, 4, 1]  # atrasada, depois por data/hora; sem data fica fora do corte
+    assert j["total"] == 4 and j["late"] == 1 and j["items"][0]["late"] is True
+
+
+def test_fonte_desconhecida_e_400(client, token):
+    assert client.get("/api/widgets/tasks?source=banana", headers=_h(token)).status_code == 400
+
+
+def test_concluir_e_idempotente(client, token):
+    with patch(f"{ROTA}.run_select", return_value=[{"done": True}]), patch(f"{ROTA}.tools_tasks.complete_task") as c:
+        r = client.post("/api/widgets/tasks/5/complete", headers=_h(token))
+    assert r.status_code == 200
+    c.assert_not_called()
+
+
+def test_concluir_com_subtarefas_pede_o_app(client, token):
+    with patch(f"{ROTA}.run_select", return_value=[{"done": False}]), \
+         patch(f"{ROTA}.tools_tasks.complete_task", return_value={"status": "ok", "needs_cascade": True}):
+        assert client.post("/api/widgets/tasks/5/complete", headers=_h(token)).status_code == 409
+
+
+def test_checkin_e_desfazer_usam_hoje(client, token):
+    with patch(f"{ROTA}.tools_habits.check_in", return_value={"status": "ok"}) as ci, \
+         patch(f"{ROTA}.tools_habits.remove_check_in", return_value={"status": "ok"}) as rm:
+        assert client.post("/api/widgets/habits/3/checkin", headers=_h(token)).status_code == 200
+        assert client.delete("/api/widgets/habits/3/checkin", headers=_h(token)).status_code == 200
+    assert ci.call_args.args[0] == 3 and rm.call_args.args[0] == 3
+    assert ci.call_args.args[1] == rm.call_args.args[1]  # o mesmo "hoje" (fuso de São Paulo)
+
+
+# ─── funções puras ───────────────────────────────────────────────────────────
+
+QUARTA = date(2026, 12, 2)  # semana: dom 29/11 … sáb 05/12
+
+
+def test_semana_do_habito_sem_agenda():
+    cells = w.week_cells(QUARTA, {"2026-11-29", "2026-12-01"}, set())
+    assert cells == ["done", "miss", "done", "pending", "future", "future", "future"]
+
+
+def test_semana_do_habito_com_agenda_marca_fora_da_agenda():
+    # Agendado só seg/qua/sex; segunda sem check-in é "não feito", terça é "fora da agenda".
+    cells = w.week_cells(QUARTA, set(), {"MO", "WE", "FR"})
+    assert cells == ["off", "miss", "off", "pending", "off", "future", "off"]
+
+
+def test_check_in_em_dia_fora_da_agenda_continua_feito():
+    assert w.week_cells(QUARTA, {"2026-12-01"}, {"MO", "WE"})[2] == "done"
+
+
+def test_agenda_junta_fontes_sem_duplicar_tarefas():
+    tasks = [
+        {"id": 1, "title": "Pagar boleto", "due_date": "2026-12-02", "due_time": "10:00"},
+        {"id": 2, "title": "Feita", "due_date": "2026-12-02", "completed_at": "x"},
+    ]
+    hub = [
+        {"cal": "kaguya", "date": "2026-12-02", "title": "Pagar boleto"},                    # duplicata da tarefa: ignorada
+        {"cal": "komi", "date": "2026-12-03", "title": "Bia", "all_day": True},               # aniversário
+        {"cal": "gcal:abc", "date": "2026-12-02", "title": "Reunião", "start": "2026-12-02T14:30:00-03:00"},
+        {"cal": "nami", "date": "2026-12-09", "title": "fora da janela"},
+    ]
+    out = w.build_agenda(date(2026, 12, 2), 2, {"task", "event", "birthday", "bill", "session"}, tasks, hub)
+    assert [d["date"] for d in out] == ["2026-12-02", "2026-12-03"]
+    assert [(i["kind"], i["title"], i["time"]) for i in out[0]["items"]] == [("task", "Pagar boleto", "10:00"), ("event", "Reunião", "14:30")]
+    assert [(i["kind"], i["title"]) for i in out[1]["items"]] == [("birthday", "Bia")]
+
+
+def test_fontes_da_configuracao_viram_source_valido():
+    sidebar = {
+        "projects": [{"id": 1, "name": "Caixa", "is_inbox": True}, {"id": 7, "name": "Casa"}],
+        "filters": [{"id": 3, "name": "Prioridade alta"}],
+    }
+    out = w.build_sources(sidebar, [{"name": "estudo"}], [{"key": "waiting", "name": "Aguardando"}])
+    assert [s["source"] for s in out["lists"]] == ["project:7"]          # a Caixa de entrada já está nas visões
+    assert [s["source"] for s in out["filters"]] == ["filter:3", "builtin:waiting"]
+    assert out["tags"] == [{"source": "tag:estudo", "name": "#estudo"}]
+    assert {s["source"] for s in out["views"]} == {"view:myday", "view:today", "view:next7", "view:inbox"}
+
+
+def test_agenda_respeita_os_tipos_pedidos():
+    hub = [{"cal": "komi", "date": "2026-12-02", "title": "Bia"}, {"cal": "gcal", "date": "2026-12-02", "title": "Reunião"}]
+    out = w.build_agenda(date(2026, 12, 2), 1, {"event"}, [], hub)
+    assert [i["title"] for i in out[0]["items"]] == ["Reunião"]

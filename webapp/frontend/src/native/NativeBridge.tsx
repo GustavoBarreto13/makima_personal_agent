@@ -16,6 +16,7 @@ import { flushOfflineWrites } from '../lib/offlineWrites'
 import { initPush } from './push'
 import { initShare } from './share'
 import { initVoice } from './voice'
+import { syncWidgetToken } from './widgets'
 
 export function NativeBridge() {
   const navigate = useNavigate()
@@ -50,8 +51,13 @@ export function NativeBridge() {
   // Voltou para o app: reenvia o que foi escrito sem internet (o evento "online" nem sempre dispara no celular).
   useEffect(() => {
     if (!isNativeApp()) return
+    // Os widgets da tela inicial não têm a sessão do app: ao abrir e a cada volta, renova o token deles.
+    void syncWidgetToken()
     const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) void flushOfflineWrites()
+      if (isActive) {
+        void flushOfflineWrites()
+        void syncWidgetToken()
+      }
     })
     return () => {
       void sub.then((h) => h.remove())
