@@ -1,0 +1,180 @@
+/* Widgets de lista/agenda configuráveis, Makima (chat), Frieren (leitura), sugestões e tela de configuração.
+   Continuação de widgets.css: mesmas regras (só tokens --ds-*, cartão sólido, sem animação). */
+
+/* ── lista: linha com meta embaixo (2×N), grupos por dia ─────────────────────────────────────────── */
+.dp-root .wg-row-b { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dp-root .wg-row-s { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-list[data-narrow="true"] .wg-row { min-height: 56px; }
+.dp-root .wg-list[data-narrow="true"] .wg-row-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--ds-text-sm); }
+.dp-root .wg-grp { padding: 8px 4px 2px; font-size: var(--ds-text-xs); font-weight: 700; color: var(--ds-ink-3); }
+.dp-root .wg-grp[data-late="true"] { color: var(--ds-danger); }
+.dp-root .wg-grp + .wg-row { border-top: 0; }
+.dp-root .wg-h > .ds-ic { flex: none; color: var(--ds-accent); }
+/* 2 colunas (144 dp): título pode ter duas linhas e o contador sai do cabeçalho */
+.dp-root .wg[data-cols="2"] .wg-h-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--ds-text-md); line-height: 1.1; }
+.dp-root .wg[data-cols="2"] .wg-h-n { display: none; }
+
+/* ── 2×2: a próxima tarefa / o próximo compromisso, em destaque ─────────────────────────────────── */
+.dp-root .wg-next { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.dp-root .wg-next.wg-hue small::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: var(--ds-r-pill); background: var(--wg-color); }
+.dp-root .wg-next small { font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); }
+.dp-root .wg-next.wg-hue small { color: var(--wg-color); }
+.dp-root .wg-next > b { font-size: var(--ds-text-lg); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dp-root .wg-next:has(.wg-next-n) > b { -webkit-line-clamp: 2; }
+.dp-root .wg-next-n { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: var(--ds-text-xs); color: var(--ds-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-next-f { margin-top: auto; display: flex; align-items: center; justify-content: space-between; min-height: 36px; font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent); }
+.dp-root .wg-next-f i { font-style: normal; color: var(--ds-ink-3); font-weight: 400; }
+.dp-root .wg-next-f .wg-chk { margin: 0 -10px -6px 0; }
+
+/* ── Makima · chat ─────────────────────────────────────────────────────────────────────────────── */
+.dp-root .wg-av { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--ds-r-pill); background: var(--ds-accent); color: var(--ds-on-accent); font-weight: 700; }
+.dp-root .wg-h .wg-av { width: 24px; height: 24px; font-size: var(--ds-text-xs); }
+.dp-root .wg-reply { flex: 1; min-height: 0; margin: 2px 0 8px; font-size: var(--ds-text-sm); color: var(--ds-ink-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.dp-root .wg-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden; padding: 2px 0 6px; }
+.dp-root .wg-bub { max-width: 88%; padding: 7px 11px; border-radius: var(--ds-r-md); font-size: var(--ds-text-sm); }
+.dp-root .wg-me { align-self: flex-end; background: var(--ds-accent); color: var(--ds-on-accent); border-bottom-right-radius: var(--ds-r-xs); }
+.dp-root .wg-bot { align-self: flex-start; background: var(--ds-card-2); border-bottom-left-radius: var(--ds-r-xs); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dp-root .wg-chips { flex: none; display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; scrollbar-width: none; }
+.dp-root .wg > .wg-cap-in { flex: none; }
+.dp-root .wg-sk[data-compact="true"] { gap: 10px; padding: 8px 2px; }
+.dp-root .wg-sk[data-compact="true"] i:nth-child(3) { display: none; }
+.dp-root .wg-sug { flex: none; min-height: 32px; padding: 0 12px; border-radius: var(--ds-r-pill); border: 1px solid var(--ds-line); font-size: var(--ds-text-sm); color: var(--ds-ink-2); white-space: nowrap; }
+
+/* ── Frieren · leitura ─────────────────────────────────────────────────────────────────────────── */
+.dp-root .wg-cover { display: grid; place-items: center; flex: none; width: 44px; height: 64px; border-radius: var(--ds-r-xs); background: linear-gradient(160deg, var(--wg-color), color-mix(in oklab, var(--wg-color) 55%, var(--ds-ink-1))); color: var(--ds-on-accent); font-weight: 700; box-shadow: inset 3px 0 0 color-mix(in oklab, var(--ds-ink-1) 25%, transparent); }
+.dp-root .wg-cover[data-size="sm"] { width: 32px; height: 46px; font-size: var(--ds-text-xs); }
+.dp-root .wg-cover[data-size="lg"] { width: 56px; height: 82px; font-size: var(--ds-text-lg); }
+.dp-root .wg-steps { display: flex; gap: 6px; flex: none; }
+.dp-root .wg-steps[data-big="true"] { width: 100%; }
+.dp-root .wg-steps[data-big="true"] .wg-step { flex: 1; }
+.dp-root .wg-step { min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: var(--ds-r-pill); background: var(--wg-tint, var(--ds-accent-tint)); color: var(--wg-color, var(--ds-accent)); font-weight: 700; font-size: var(--ds-text-sm); white-space: nowrap; }
+.dp-root .wg-step-ghost { background: transparent; border: 1px solid var(--ds-line); color: var(--ds-ink-2); font-weight: 600; }
+.dp-root .wg-undo { flex: none; display: flex; align-items: center; gap: 6px; min-height: 40px; font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-success); }
+.dp-root .wg-undo button { margin-left: auto; min-height: 40px; padding: 0 6px; color: var(--ds-accent); font-weight: 700; }
+.dp-root .wg-rd1 { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.dp-root .wg-rd1-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dp-root .wg-rd1-h > span { display: flex; flex-direction: column; min-width: 0; }
+.dp-root .wg-rd1-h b { font-size: var(--ds-text-sm); line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dp-root .wg-rd1-h small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-rd-row { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; }
+.dp-root .wg-rd-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dp-root .wg-rd-t b { font-size: var(--ds-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-rd-t small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-rd-t .wg-bar { margin-top: 2px; }
+.dp-root .wg-rd-li { display: flex; align-items: center; gap: 8px; min-height: 58px; border-top: 1px solid var(--ds-line-2); }
+.dp-root .wg-rd-li:first-child { border-top: 0; }
+.dp-root .wg-rd2 { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; }
+.dp-root .wg-rd2-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dp-root .wg-rd2-b b { font-size: var(--ds-text-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-rd2-b small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); min-height: 14px; }
+.dp-root .wg-rd2-p { font-size: var(--ds-text-xs); color: var(--ds-ink-3); margin-top: 3px; }
+.dp-root .wg-rd2-a { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.dp-root .wg-foot-l { display: flex; align-items: center; gap: 6px; justify-content: flex-start; text-align: left; }
+
+/* ── Sugestões: foco, plano do mês, assistindo, diário, pessoas ────────────────────────────────── */
+.dp-root .wg-fc1 { flex: 1; min-height: 0; display: flex; align-items: center; gap: 10px; }
+.dp-root .wg-play { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--ds-r-pill); background: var(--ds-accent); color: var(--ds-on-accent); }
+.dp-root .wg-fc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dp-root .wg-fc-t b { font-size: var(--ds-text-lg); font-variant-numeric: tabular-nums; }
+.dp-root .wg-fc-t small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-fc-r { flex: none; width: 52px; }
+.dp-root .wg-fc2 { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.dp-root .wg-fc2 .wg-h { align-self: stretch; }
+.dp-root .wg-fc2 .wg-bar { align-self: stretch; margin-top: 6px; }
+.dp-root .wg-fc2 .wg-cap-new { min-height: 40px; margin-top: 4px; }
+.dp-root .wg-fc-clock { font-family: var(--ds-font-display); font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.dp-root .wg-fc2 small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-pl { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.dp-root .wg-pl-v { font-family: var(--ds-font-display); font-size: 21px; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
+.dp-root .wg-pl:has(.wg-pl-b) .wg-pl-v { font-size: 28px; }
+.dp-root .wg-pl small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-pl-b { list-style: none; margin: 4px 0 auto; padding: 0; display: flex; flex-direction: column; }
+.dp-root .wg-pl-b li { display: flex; align-items: baseline; gap: 8px; min-height: 24px; font-size: var(--ds-text-sm); }
+.dp-root .wg-pl-b span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-pl-b em { font-style: normal; font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-pl .wg-cap-new { margin-top: auto; min-height: 40px; }
+.dp-root .wg-wt { display: flex; align-items: center; gap: 8px; min-height: 58px; border-top: 1px solid var(--ds-line-2); }
+.dp-root .wg-wt:first-child { border-top: 0; }
+.dp-root .wg-wt-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dp-root .wg-wt-t b { font-size: var(--ds-text-md); }
+.dp-root .wg-wt-t small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-dy { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.dp-root .wg-dy-d { display: flex; justify-content: space-between; gap: 4px; }
+.dp-root .wg-dy-d span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--ds-r-pill); background: var(--ds-card-2); }
+.dp-root .wg-dy-d em { font-style: normal; font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); }
+.dp-root .wg-dy-d span[data-s="done"] { background: var(--ds-accent); }
+.dp-root .wg-dy-d span[data-s="done"] em { color: var(--ds-on-accent); }
+.dp-root .wg-dy-d span[data-s="pending"] { background: transparent; box-shadow: inset 0 0 0 2px var(--ds-accent); }
+.dp-root .wg-dy-d span[data-s="pending"] em { color: var(--ds-accent); }
+.dp-root .wg-dy-d span[data-s="future"] { background: var(--ds-line-2); opacity: 0.6; }
+.dp-root .wg-dy-c { flex: 1; min-height: 0; margin: 0; font-size: var(--ds-text-sm); color: var(--ds-ink-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dp-root .wg-dy .wg-cap-new { min-height: 40px; }
+.dp-root .wg-pp { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.dp-root .wg-pp-b { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--ds-r-sm); background: var(--ds-accent-tint); color: var(--ds-accent); }
+.dp-root .wg-pp-b > span { display: flex; flex-direction: column; min-width: 0; }
+.dp-root .wg-pp-b b { font-size: var(--ds-text-sm); color: var(--ds-ink-1); }
+.dp-root .wg-pp-b small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-pp-h { font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); }
+.dp-root .wg-pp-l { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.dp-root .wg-pp-l li { flex: 1; min-width: 0; }
+.dp-root .wg-pp-l button { width: 100%; min-height: 44px; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 6px; align-items: center; text-align: left; }
+.dp-root .wg-pp-a { grid-row: 1 / 3; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--ds-r-pill); background: var(--ds-accent-tint-2); color: var(--ds-accent); font-weight: 700; font-size: var(--ds-text-xs); }
+.dp-root .wg-pp-l b { font-size: var(--ds-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-root .wg-pp-l small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+
+/* ── Tela de configuração e ideias ─────────────────────────────────────────────────────────────── */
+.dp-root .wg-cfg { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 16px; margin-bottom: 14px; padding: 16px; border-radius: var(--ds-r-md); background: var(--ds-card); box-shadow: var(--ds-shadow-md); }
+.dp-root .wg-cfg-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dp-root .wg-cfg-form h4 { font-family: var(--ds-font-display); font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+.dp-root .wg-cfg-form p { color: var(--ds-ink-3); }
+.dp-root .wg-cfg-g { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.dp-root .wg-cfg-g legend { padding: 0; margin-bottom: 6px; font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); }
+.dp-root .wg-cfg-g > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.dp-root .wg-cfg-form .ds-setrow { padding: 0; min-height: 0; }
+.dp-root .wg-cfg-r { font-size: var(--ds-text-xs); }
+.dp-root .wg-cfg-r code { font-family: var(--ds-font-mono); color: var(--ds-ink-2); }
+.dp-root .wg-cfg-pv { align-items: center; justify-content: center; gap: 10px; min-height: 320px; }
+.dp-root .wg-cfg-l { align-self: flex-start; padding: 1px 8px; border-radius: var(--ds-r-pill); font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-2); background: var(--ds-card); }
+.dp-root .wg-ideas { margin-top: 16px; }
+.dp-root .wg-ideas h4 { font-family: var(--ds-font-display); font-size: 15px; font-weight: 700; }
+.dp-root .wg-ideas ul { margin: 6px 0 0; padding-left: 18px; color: var(--ds-ink-3); display: flex; flex-direction: column; gap: 2px; }
+@container ds-frame (max-width: 899px) {
+  .dp-root .wg-cfg { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── Ajustes do critique do Impeccable ─────────────────────────────────────────────────────────── */
+/* faixa "sem conexão" ocupa espaço (não cobre a última linha) */
+.dp-root .wg-stale { position: static; flex: none; margin: 4px -12px -8px; }
+/* dia futuro sem opacidade (a opacidade derrubava o contraste da letra) */
+.dp-root .wg-cell[data-s="future"] { opacity: 1; }
+.dp-root .wg-dy-d span[data-s="future"] { opacity: 1; }
+/* áreas de toque de 44 dp com o desenho menor: o Glance usa um Box clicável maior que o glifo */
+.dp-root .wg-add, .dp-root .wg-step, .dp-root .wg-sug, .dp-root .wg-cap-new { position: relative; }
+.dp-root .wg-add::after { content: ""; position: absolute; inset: -8px; }
+.dp-root .wg-step::after, .dp-root .wg-cap-new::after { content: ""; position: absolute; inset: -2px; }
+.dp-root .wg-sug::after { content: ""; position: absolute; inset: -6px 0; }
+.dp-root button.wg-cell::after { inset: -7px -11px; }
+.dp-root .wg-hw-d button.wg-cell::after { inset: -9px -4px; }
+/* contraste do texto dos botões de passo (a cor do hábito sozinha ficava abaixo de 4,5:1) */
+.dp-root .wg-step { color: color-mix(in oklab, var(--wg-color, var(--ds-accent)) 72%, var(--ds-ink-1)); }
+.dp-root .wg-step-ghost { color: var(--ds-ink-2); }
+/* prioridade alta também por glifo, não só pela cor da borda */
+.dp-root .wg-chk > span b { font-size: var(--ds-text-xs); line-height: 1; color: var(--ds-danger); }
+/* modo discreto: a contagem ocupa o cartão em vez de deixar 80% vazio */
+.dp-root .wg-dis { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.dp-root .wg-dis .wg-big b { font-size: 48px; }
+.dp-root .wg-controls { min-width: 0; }
+.dp-root .wg-controls .ds-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 640px) {
+  .dp-root .wg-cfg-pv { align-items: flex-start; overflow-x: auto; }
+}
+/* com a faixa "sem conexão" ocupando espaço, os cartões 4×2 e 2×2 de sugestão perdem o texto secundário */
+.dp-root .wg:has(.wg-stale) .wg-dy-c,
+.dp-root .wg:has(.wg-stale) .wg-pl-b,
+.dp-root .wg:has(.wg-stale) .wg-pl small,
+.dp-root .wg:has(.wg-stale) .wg-pp-h { display: none; }
+.dp-root .wg-dy { gap: 4px; }
+.dp-root .wg-pl { gap: 0; }
+
+/* Modo discreto por widget: chips por tipo logo abaixo do interruptor geral. */
+.dp-root .wg-dchips { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }

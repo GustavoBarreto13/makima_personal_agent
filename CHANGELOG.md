@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- Aba **Widgets** no `/design`: mockups dos widgets da tela inicial do Android no tamanho real — lista de tarefas e agenda configuráveis (qualquer visão, lista, filtro ou tag, com tela de configuração e prévia), hábitos (grade, anel, semana), chat da Makima, leitura da Frieren (+10 páginas / +1 capítulo com Desfazer) e sugestões (foco, livre pra gastar, assistindo, diário, pessoas) — com estados (vazio, carregando, sem login, desatualizado) e modo discreto por widget (cada um com o seu; o hábito do anel e da semana é escolhido na configuração). Só desenho para aprovação; o widget nativo vem depois (plano em `docs/planos/app_android/etapa-5-widgets.md`).
+
 ### Fixed
 - Kaguya no celular: nas listas de tarefas (Meu Dia, Todas, projetos) o título voltou a ocupar a largura toda; lista, estimativa e data descem para a segunda linha e o botão Puxar / Hoje-Amanhã-Depois para a terceira. A regra de celular era anulada pela ordem do CSS.
 - Calendário da Kaguya no celular: a barra quebra em duas linhas (o seletor Dia/Semana/Mês não sai mais da tela), a semana mostra 3 dias por tela e desliza na horizontal para o resto (abre com ontem · hoje · amanhã, e as horas ficam coladas à esquerda) e o mês também rola em vez de espremer; sobra espaço no fim da grade para o botão "+" não cobrir a última hora.
