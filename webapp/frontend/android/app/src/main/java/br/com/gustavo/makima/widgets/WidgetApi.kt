@@ -1,6 +1,7 @@
 package br.com.gustavo.makima.widgets
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -21,6 +22,7 @@ sealed interface ApiResult {
 /** Cliente HTTP mínimo dos widgets (`/api/widgets/…`). Sem bibliotecas: poupa tamanho e bateria. */
 object WidgetApi {
     private const val TIMEOUT_MS = 12_000
+    private const val TAG = "MakimaWidget"
 
     suspend fun get(ctx: Context, path: String): ApiResult = call(ctx, "GET", path)
     suspend fun post(ctx: Context, path: String): ApiResult = call(ctx, "POST", path)
@@ -46,13 +48,16 @@ object WidgetApi {
             }
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            // Só método, caminho e status (nunca o token nem o conteúdo): é o que permite diagnosticar um widget vazio pelo logcat.
+            Log.i(TAG, "$method ${path.substringBefore('?')} -> $code (${body.length} bytes)")
             when {
                 code in 200..299 -> ApiResult.Ok(runCatching { JSONObject(body) }.getOrDefault(JSONObject()))
                 code == 401 || code == 403 -> { WidgetStore.markNeedsLogin(ctx); ApiResult.LoginNeeded }
                 code in 400..499 -> ApiResult.Rejected(code, runCatching { JSONObject(body).optString("detail") }.getOrDefault("").ifBlank { "Não foi possível." })
                 else -> ApiResult.Offline
             }
-        } catch (_: java.io.IOException) {
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "$method ${path.substringBefore('?')} falhou: ${e.javaClass.simpleName}")
             ApiResult.Offline
         } finally {
             conn?.disconnect()

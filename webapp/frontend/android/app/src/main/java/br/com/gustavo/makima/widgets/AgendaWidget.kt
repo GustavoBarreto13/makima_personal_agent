@@ -87,25 +87,42 @@ private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discr
     }
 }
 
+/** Um dia da agenda já cortado para caber: [items] são só os que cabem (vazio = "Nada marcado" ou, no modo discreto, só a contagem). */
+data class PlannedDay(val day: AgendaDay, val items: List<AgendaItem>)
+
+/** O que o widget consegue desenhar: os dias (cortados) e quantos itens ficaram de fora. */
+data class AgendaPlan(val days: List<PlannedDay>, val hidden: Int)
+
+/**
+ * Decide o que cabe em [budget] linhas. Regra que importa: um dia com MAIS itens do que cabe **é cortado**, nunca descartado —
+ * antes, hoje com 5 tarefas num widget de 3 linhas sumia inteiro e o widget ficava vazio.
+ * No modo discreto cada dia custa uma linha (só a contagem).
+ */
+fun planAgenda(all: List<AgendaDay>, today: String, budget: Int, discreet: Boolean): AgendaPlan {
+    var remaining = budget
+    var shownItems = 0
+    val days = mutableListOf<PlannedDay>()
+    for (d in all) {
+        if (remaining <= 0) break
+        when {
+            d.items.isEmpty() -> if (d.date == today) { days += PlannedDay(d, emptyList()); remaining -= 1 } // hoje livre aparece; outro dia livre não gasta linha
+            discreet -> { days += PlannedDay(d, d.items); shownItems += d.items.size; remaining -= 1 }
+            else -> { val take = d.items.take(remaining); days += PlannedDay(d, take); shownItems += take.size; remaining -= take.size }
+        }
+    }
+    return AgendaPlan(days, all.sumOf { it.items.size } - shownItems)
+}
+
 @Composable
 private fun DayList(c: WColors, all: List<AgendaDay>, total: Int, g: Grid, discreet: Boolean, today: String) {
     val pendingToday = all.firstOrNull { it.date == today }?.items?.count { it.kind == "task" } ?: 0
     val chipRow = if (pendingToday > 0 && g.rows >= 3) 1 else 0
     val budget = (if (g.rows >= 4) 6 else if (g.rows == 3) 4 else 3) - chipRow
-    var used = 0
-    var shownItems = 0
-    val shown = mutableListOf<AgendaDay>()
-    for (d in all) {
-        if (d.items.isEmpty() && d.date != today) continue
-        val cost = if (discreet) 1 else maxOf(1, d.items.size)
-        if (used + cost > budget) break
-        used += cost
-        shown += d
-        shownItems += d.items.size
-    }
+    val plan = planAgenda(all, today, budget, discreet)
     Column(modifier = GlanceModifier.fillMaxWidth()) {
         if (chipRow > 0) WText("$pendingToday ${if (pendingToday == 1) "tarefa pendente" else "tarefas pendentes"}", c.accentText, 12, bold = true, modifier = GlanceModifier.padding(bottom = 4.dp))
-        for (d in shown) {
+        for (planned in plan.days) {
+            val d = planned.day
             Row(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)) {
                 Column(modifier = GlanceModifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     WText(dowShort(d.date), c.ink3, 11)
@@ -117,13 +134,12 @@ private fun DayList(c: WColors, all: List<AgendaDay>, total: Int, g: Grid, discr
                     when {
                         d.items.isEmpty() -> WText("Nada marcado", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
                         discreet -> WText("${d.items.size} ${if (d.items.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
-                        else -> d.items.forEach { Pill(it) }
+                        else -> planned.items.forEach { Pill(it) }
                     }
                 }
             }
         }
-        val hidden = total - shownItems
-        if (hidden > 0) WText("+$hidden ${if (hidden == 1) "item" else "itens"} depois", c.ink3, 11, modifier = GlanceModifier.padding(top = 2.dp))
+        if (plan.hidden > 0) WText("+${plan.hidden} ${if (plan.hidden == 1) "item" else "itens"} depois", c.ink3, 11, modifier = GlanceModifier.padding(top = 2.dp))
     }
 }
 
