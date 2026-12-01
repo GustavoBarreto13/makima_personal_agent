@@ -70,44 +70,14 @@ class WidgetModelsTest {
         assertTrue(days[1].items.isEmpty())
     }
 
-    private fun item(t: String) = AgendaItem("task", t, null, "kaguya")
-
-    @Test
-    fun diaCheioEhCortadoNaoDescartado() {
-        // Regressão: hoje com 5 itens num widget de 3 linhas sumia inteiro e o widget ficava vazio.
-        val hoje = AgendaDay("2026-12-01", (1..5).map { item("T$it") })
-        val amanha = AgendaDay("2026-12-02", listOf(item("A")))
-        val plan = planAgenda(listOf(hoje, amanha), today = "2026-12-01", budget = 3, discreet = false)
-        assertEquals(1, plan.days.size)
-        assertEquals(listOf("T1", "T2", "T3"), plan.days[0].items.map { it.title })
-        assertEquals(3, plan.hidden) // 2 de hoje + 1 de amanhã
-    }
-
-    @Test
-    fun diaLivreSoGastaLinhaSeForHoje() {
-        val livre = AgendaDay("2026-12-02", emptyList())
-        val hojeLivre = AgendaDay("2026-12-01", emptyList())
-        val com = AgendaDay("2026-12-03", listOf(item("X")))
-        val plan = planAgenda(listOf(hojeLivre, livre, com), today = "2026-12-01", budget = 3, discreet = false)
-        assertEquals(listOf("2026-12-01", "2026-12-03"), plan.days.map { it.day.date })
-        assertEquals(0, plan.hidden)
-    }
-
-    @Test
-    fun modoDiscretoGastaUmaLinhaPorDia() {
-        val d1 = AgendaDay("2026-12-01", (1..4).map { item("T$it") })
-        val d2 = AgendaDay("2026-12-02", listOf(item("A")))
-        val plan = planAgenda(listOf(d1, d2), today = "2026-12-01", budget = 3, discreet = true)
-        assertEquals(2, plan.days.size)
-        assertEquals(0, plan.hidden)
-    }
-
     @Test
     fun chaveDeCacheEPathDaFonte() {
         val key = SourceKey.of(SourceKey.KIND_TASKS, JSONObject().put("source", "tag:#estudo"))
         assertEquals("tasks|tag:#estudo", key)
         assertEquals("/api/widgets/tasks?source=tag%3A%23estudo", SourceKey.path(key!!))
-        assertEquals("/api/widgets/agenda?days=3&kinds=task,event", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject().put("days", 3).put("kinds", "task,event"))!!))
+        // Sem fontes escolhidas, o servidor usa o que o Calendário da Kaguya mostra; o período padrão é de 30 dias (sem o limite de 7).
+        assertEquals("/api/widgets/agenda?days=30", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject())!!))
+        assertEquals("/api/widgets/agenda?days=90&sources=tasks,nami", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject().put("days", 90).put("sources", "tasks,nami"))!!))
         assertEquals("/api/widgets/habits", SourceKey.path(SourceKey.of(SourceKey.KIND_HABITS, JSONObject())!!))
     }
 }

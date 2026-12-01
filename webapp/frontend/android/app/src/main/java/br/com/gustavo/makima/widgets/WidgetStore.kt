@@ -97,7 +97,7 @@ data class CachedPayload(val data: JSONObject, val fetchedAt: Long)
 object SourceKey {
     fun of(kind: String, cfg: JSONObject): String? = when (kind) {
         KIND_TASKS -> "tasks|" + cfg.optString("source", "view:myday")
-        KIND_AGENDA -> "agenda|" + cfg.optInt("days", 7) + "|" + cfg.optString("kinds", ALL_AGENDA_KINDS)
+        KIND_AGENDA -> "agenda|" + cfg.optInt("days", DEFAULT_AGENDA_DAYS) + "|" + cfg.optString("sources", "")
         KIND_HABITS -> "habits"
         else -> null
     }
@@ -107,7 +107,7 @@ object SourceKey {
         val parts = key.split("|")
         return when (parts[0]) {
             "tasks" -> "/api/widgets/tasks?source=" + java.net.URLEncoder.encode(parts[1], "UTF-8")
-            "agenda" -> "/api/widgets/agenda?days=${parts[1]}&kinds=${parts[2]}"
+            "agenda" -> "/api/widgets/agenda?days=${parts[1]}" + if (parts[2].isBlank()) "" else "&sources=${parts[2]}"
             else -> "/api/widgets/habits"
         }
     }
@@ -115,5 +115,6 @@ object SourceKey {
     const val KIND_TASKS = "tasks"
     const val KIND_AGENDA = "agenda"
     const val KIND_HABITS = "habits"
-    const val ALL_AGENDA_KINDS = "task,event,birthday,bill,session"
+    /** Agenda sem `sources` = tudo que o Calendário da Kaguya mostra (as fontes que o usuário não ocultou lá). */
+    const val DEFAULT_AGENDA_DAYS = 30
 }

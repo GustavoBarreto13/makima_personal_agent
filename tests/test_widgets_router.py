@@ -203,8 +203,43 @@ def test_compromisso_da_kaguya_e_evento_nao_tarefa():
 
 def test_agenda_do_google_falhando_nao_derruba(client, token):
     with patch(f"{ROTA}.list_tasks_in_range", return_value=[]), patch(f"{ROTA}.aggregate", return_value={"items": [], "errors": []}),          patch("agents.kaguya.gcal.list_events", side_effect=RuntimeError("sem credencial")):
-        r = client.get("/api/widgets/agenda?days=3&kinds=event", headers=_h(token))
-    assert r.status_code == 200 and r.json()["errors"] == ["gcal"] and len(r.json()["days"]) == 3
+        r = client.get("/api/widgets/agenda?days=3&sources=gcal", headers=_h(token))
+    assert r.status_code == 200 and r.json()["errors"] == ["gcal"]
+    assert len(r.json()["days"]) == 1  # só hoje: dias vazios não vão na resposta
+
+
+def test_agenda_sem_limite_de_7_dias_e_tudo_por_padrao(client, token):
+    """Sem `sources` entram tarefas, Google e o hub (visíveis nas prefs do Calendário); o limite de dias é 180."""
+    hub = {"items": [{"cal": "frieren", "date": "2026-12-09", "title": "Ler"}, {"cal": "violet", "date": "2026-12-09", "title": "Diário"}], "errors": []}
+    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]) as lt, patch(f"{ROTA}.aggregate", return_value=hub) as ag,          patch(f"{ROTA}.today_sp", return_value=date(2026, 12, 2)),          patch("agents.kaguya.gcal.list_events", return_value=[]), patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[]):
+        r = client.get("/api/widgets/agenda?days=60", headers=_h(token))
+        assert client.get("/api/widgets/agenda?days=181", headers=_h(token)).status_code == 422
+    assert r.status_code == 200
+    assert ag.call_args.kwargs["sources"] is None  # None = só as fontes visíveis nas prefs do usuário
+    lt.assert_called_once()
+    j = r.json()
+    assert [d["date"] for d in j["days"]] == ["2026-12-02", "2026-12-09"]  # hoje (vazio) + o dia com itens
+    assert {i["kind"] for i in j["days"][1]["items"]} == {"reading", "diary"}  # Frieren e Violet agora entram
+
+
+def test_agenda_so_das_fontes_marcadas(client, token):
+    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]) as lt, patch(f"{ROTA}.aggregate", return_value={"items": [], "errors": []}) as ag:
+        r = client.get("/api/widgets/agenda?days=7&sources=nami,komi", headers=_h(token))
+    assert r.status_code == 200
+    lt.assert_not_called()                                   # "tasks" desmarcado
+    assert ag.call_args.kwargs["sources"] == ["komi", "nami"]  # só as do hub marcadas; sem Google
+
+
+def test_calendarios_do_google_ocultos_na_kaguya():
+    prefs = [{"calendar_id": "gcal:abc@group", "visible": False}, {"calendar_id": "def", "visible": True}, {"calendar_id": "nami", "visible": False}]
+    assert w.hidden_gcal_calendars(prefs) >= {"abc@group", "gcal:abc@group"}
+    assert "def" not in w.hidden_gcal_calendars(prefs)
+
+
+def test_fontes_da_agenda_seguem_as_prefs_do_calendario():
+    hub = [{"id": "kaguya", "name": "Kaguya", "visible": True}, {"id": "nami", "name": "Nami", "visible": True}, {"id": "violet", "name": "Violet", "visible": False}]
+    out = w.build_agenda_sources(hub)
+    assert [(s["id"], s["on"]) for s in out] == [("tasks", True), ("gcal", True), ("nami", True), ("violet", False)]
 
 
 def test_agenda_respeita_os_tipos_pedidos():

@@ -12,7 +12,7 @@ Rotas:
     GET  /tasks?source=...            — lista de tarefas de uma visão, lista, filtro salvo ou tag
     POST /tasks/{id}/complete         — concluir uma tarefa
     POST /tasks/{id}/reopen           — desfazer (reabrir)
-    GET  /agenda?days=&kinds=         — agenda dos próximos dias (tarefas + eventos + aniversários…)
+    GET  /agenda?days=&sources=       — agenda dos próximos dias (tudo que o Calendário da Kaguya mostra; até 180 dias)
     GET  /habits                      — hábitos com a semana (domingo → sábado)
     POST /habits/{id}/checkin         — marcar hoje
     DELETE /habits/{id}/checkin       — desmarcar hoje (desfazer)
@@ -42,7 +42,7 @@ router = APIRouter()
 
 # Limites: o widget maior (4×4) mostra ~12 linhas; mandar mais só gasta dados e bateria.
 MAX_TASKS = 30
-MAX_AGENDA_DAYS = 7
+MAX_AGENDA_DAYS = 180  # a agenda rola dentro do widget: o limite é de tamanho da resposta, não de tela
 _WEEKDAY_CODE = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")  # date.weekday(): segunda = 0
 
 
@@ -95,14 +95,24 @@ def build_sources(sidebar: dict, tags: list[dict], builtins: list[dict]) -> dict
     }
 
 
+def build_agenda_sources(hub_sources: list[dict]) -> list[dict]:
+    """Fontes que a agenda pode juntar, com `on` = como o Calendário da Kaguya as deixa por padrão (função pura)."""
+    out = [{"id": _TASKS_SOURCE, "name": "Tarefas e compromissos", "on": True}, {"id": _GCAL_SOURCE, "name": "Google Calendar", "on": True}]
+    out += [{"id": s["id"], "name": s.get("name") or s["id"], "on": bool(s.get("visible", True))} for s in hub_sources if s["id"] not in _SKIP_SOURCES]
+    return out
+
+
 @router.get("/sources")
 def widget_sources(_: dict = Depends(require_widget)) -> dict:
-    """Visões, listas, filtros salvos e tags que o widget de tarefas pode mostrar (para a tela de configuração)."""
+    """Visões, listas, filtros salvos e tags do widget de tarefas, e as fontes da agenda (para a tela de configuração)."""
+    from agents.kaguya.calendar_hub import list_sources
     from agents.kaguya.tools_filters import list_builtin_filters
     from agents.kaguya.tools_projects import get_sidebar
     from agents.kaguya.tools_tags import list_tags
 
-    return build_sources(get_sidebar(), list_tags(), list_builtin_filters())
+    out = build_sources(get_sidebar(), list_tags(), list_builtin_filters())
+    out["agenda"] = build_agenda_sources(list_sources(with_prefs=True))
+    return out
 
 
 # ─── Tarefas ──────────────────────────────────────────────────────────────────
@@ -203,9 +213,14 @@ def widget_reopen_task(task_id: int, _: dict = Depends(require_widget)) -> dict:
 
 # Fonte do Calendar Hub → tipo do widget. `kaguya` fica de fora (as tarefas vêm de `list_tasks_in_range`,
 # senão apareceriam duas vezes); Frieren/Violet não têm desenho de agenda.
-_KIND_BY_SOURCE = {"komi": "birthday", "nami": "bill", "akane": "session", "marin": "session", "mai": "session"}
-_SKIP_SOURCES = {"kaguya", "frieren", "violet"}
-VALID_KINDS = ("task", "event", "birthday", "bill", "session")
+_KIND_BY_SOURCE = {
+    "komi": "birthday", "nami": "bill", "akane": "session", "marin": "session", "mai": "session",
+    "frieren": "reading", "violet": "diary",
+}
+_SKIP_SOURCES = {"kaguya"}  # o stub do hub: as tarefas vêm de `list_tasks_in_range`
+VALID_KINDS = ("task", "event", "birthday", "bill", "session", "reading", "diary")
+# Fontes que NÃO são do hub e a agenda trata à parte.
+_TASKS_SOURCE, _GCAL_SOURCE = "tasks", "gcal"
 
 
 def _hm(iso: Optional[str]) -> Optional[str]:
@@ -269,39 +284,68 @@ def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub
         if kind in kinds:
             by_day[it["date"]].append({"kind": kind, "title": it.get("title") or "", "time": None if it.get("all_day") else _hm(it.get("start")), "source": cal})
     out = []
+    today_iso = start.isoformat()
     for day, items in by_day.items():
         items.sort(key=lambda i: (i["time"] is not None, i["time"] or ""))
-        out.append({"date": day, "items": items})
+        # Só os dias com algo (e hoje): numa agenda de meses, centenas de dias vazios só pesariam na resposta.
+        if items or day == today_iso:
+            out.append({"date": day, "items": items})
+    return out
+
+
+def hidden_gcal_calendars(prefs: list[dict]) -> set[str]:
+    """Ids dos calendários do Google que o usuário ocultou no Calendário da Kaguya (`gcal:<id>` ou o id puro). Função pura."""
+    out: set[str] = set()
+    for p in prefs:
+        if p.get("visible") is False:
+            cid = str(p.get("calendar_id") or "")
+            out.add(cid)
+            out.add(cid.removeprefix("gcal:"))
     return out
 
 
 @router.get("/agenda")
 def widget_agenda(
-    days: int = Query(7, ge=1, le=MAX_AGENDA_DAYS),
-    kinds: str = Query(",".join(VALID_KINDS), description="task,event,birthday,bill,session"),
+    days: int = Query(30, ge=1, le=MAX_AGENDA_DAYS),
+    sources: Optional[str] = Query(None, description="tasks,gcal e ids do hub (nami,komi,…). Vazio = as fontes visíveis no Calendário da Kaguya."),
+    kinds: Optional[str] = Query(None, description="obsoleto (APK antigo): ignorado — vale `sources`"),
     _: dict = Depends(require_widget),
 ) -> dict:
-    """Agenda dos próximos `days` dias (a partir de hoje), juntando tarefas, eventos, aniversários, contas e cinema."""
-    wanted = {k.strip() for k in kinds.split(",") if k.strip() in VALID_KINDS}
+    """Agenda dos próximos `days` dias (a partir de hoje): tudo que o Calendário da Kaguya mostra, salvo o que foi desmarcado."""
+    wanted = {x.strip() for x in sources.split(",") if x.strip()} if sources else None
     start = today_sp()
     end = start + timedelta(days=days - 1)
-    tasks = list_tasks_in_range(start.isoformat(), end.isoformat(), None, None) if wanted & {"task", "event"} else []
-    hub: list[dict] = []
     errors: list[str] = []
-    if wanted - {"task"}:
-        res = aggregate(start.isoformat(), end.isoformat())  # falha de uma fonte vira `errors`, nunca derruba
-        hub, errors = list(res.get("items") or []), list(res.get("errors") or [])
-    if "event" in wanted:
+
+    tasks: list[dict] = []
+    if wanted is None or _TASKS_SOURCE in wanted:
         try:
-            from agents.kaguya import gcal
+            tasks = list_tasks_in_range(start.isoformat(), end.isoformat(), None, None)
+        except Exception:
+            errors.append(_TASKS_SOURCE)
+
+    hub_ids = None if wanted is None else sorted(wanted - {_TASKS_SOURCE, _GCAL_SOURCE})
+    hub: list[dict] = []
+    if hub_ids is None or hub_ids:
+        try:
+            res = aggregate(start.isoformat(), end.isoformat(), sources=hub_ids)  # None = só as visíveis nas prefs
+            hub, errors = list(res.get("items") or []), errors + list(res.get("errors") or [])
+        except Exception:
+            errors.append("hub")
+
+    if wanted is None or _GCAL_SOURCE in wanted:
+        try:
+            from agents.kaguya import calendar_prefs, gcal
 
             # Sem os alertas de hábito ("Kaguya — Hábitos"): quem avisa é o app, e na agenda só poluiriam (mesma regra do Meu Dia).
             events = gcal.list_events(start.isoformat(), end.isoformat(), exclude=(*gcal._DEFAULT_EXCLUDE, "Kaguya — Hábitos"))
-            hub += gcal_hub_items(events, start, days)
+            hidden = hidden_gcal_calendars(calendar_prefs.get_calendar_prefs())
+            hub += gcal_hub_items([e for e in events if e.get("calendar_id") not in hidden], start, days)
         except Exception:  # Google fora do ar ou sem credencial: o resto da agenda continua
-            errors.append("gcal")
+            errors.append(_GCAL_SOURCE)
+
     return {
-        "days": build_agenda(start, days, wanted, tasks, hub),
+        "days": build_agenda(start, days, set(VALID_KINDS), tasks, hub),
         "errors": errors,
         "updated_at": now_sp().isoformat(timespec="minutes"),
     }

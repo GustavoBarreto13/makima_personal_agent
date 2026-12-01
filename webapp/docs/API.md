@@ -66,11 +66,11 @@ Só `POST /token` usa a sessão normal (o app chama ao abrir e renova). Limites:
 | Método | Caminho | Descrição |
 |---|---|---|
 | `POST` | `/api/widgets/token` | **Sessão do app** (bearer com aparelho). Devolve `{token}`. `400` no site (sem aparelho). |
-| `GET` | `/api/widgets/sources` | Visões, listas, filtros salvos (+ built-ins GTD) e tags que o widget de tarefas pode mostrar, já no formato `source`. |
+| `GET` | `/api/widgets/sources` | Visões, listas, filtros salvos (+ built-ins GTD) e tags do widget de tarefas, já no formato `source`; e `agenda`: as fontes da agenda `[{id,name,on}]` (`on` = como o Calendário da Kaguya as deixa). |
 | `GET` | `/api/widgets/tasks?source=&space=&limit=` | `source`: `view:myday\|today\|next7\|inbox` · `project:<id>` · `filter:<id>` · `builtin:<chave>` · `tag:<nome>`. `{title,total,late,items:[{id,title,due,time,priority,late}],updated_at}`, atrasadas primeiro. `400` fonte desconhecida. |
 | `POST` | `/api/widgets/tasks/{id}/complete` | Concluir (idempotente). `409` se há subtarefas abertas (abrir o app); `404` inexistente. |
 | `POST` | `/api/widgets/tasks/{id}/reopen` | Desfazer a conclusão. |
-| `GET` | `/api/widgets/agenda?days=&kinds=` | `days` 1–7; `kinds` ⊂ `task,event,birthday,bill,session`. `{days:[{date,items:[{kind,title,time,source}]}],errors,updated_at}`; falha de uma fonte vira `errors`. Junta tarefas (compromisso da Kaguya `type=event` conta como `event`), o Calendar Hub (aniversários, contas, cinema) **e os eventos do Google Calendar** (que não são fonte do hub; sem os alertas de "Kaguya — Hábitos"); se o Google falhar, `errors` traz `gcal` e o resto segue. |
+| `GET` | `/api/widgets/agenda?days=&sources=` | `days` 1–180 (padrão 30). `sources` = `tasks,gcal` + ids do hub (`nami,komi,frieren,violet,akane,marin,mai`); **vazio = o que o Calendário da Kaguya mostra** (fontes visíveis nas prefs; calendários do Google ocultos lá também ficam de fora). `kinds` é obsoleto e ignorado. `{days:[{date,items:[{kind,title,time,source}]}],errors,updated_at}` — só dias com itens (e hoje); `kind` ∈ `task·event·birthday·bill·session·reading·diary`; compromisso da Kaguya (`type=event`) conta como `event`; Google sem os alertas de "Kaguya — Hábitos". Falha de uma fonte vira `errors` (ex.: `gcal`). |
 | `GET` | `/api/widgets/habits` | `{items:[{id,name,icon,color,consistency,recent_done,recent_total,done_today,week[7]}],today_index}`; `week` domingo → sábado com `done·miss·off·pending·future` (`off` = fora da agenda, inferido de `habit_schedules`). |
 | `POST` / `DELETE` | `/api/widgets/habits/{id}/checkin` | Marcar / desmarcar **hoje** (fuso de São Paulo). |
 

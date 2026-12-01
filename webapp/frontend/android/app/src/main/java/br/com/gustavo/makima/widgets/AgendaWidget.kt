@@ -12,11 +12,13 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -43,16 +45,16 @@ class AgendaReceiver : GlanceAppWidgetReceiver() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) = appWidgetIds.forEach { WidgetStore.deleteConfig(context, it) }
 }
 
-/** Cada tipo de item usa o acento do agente de onde vem (Kaguya, Komi, Nami, Akane) — o mesmo do mockup. */
-private fun agentOf(kind: String) = when (kind) { "birthday" -> "komi"; "bill" -> "nami"; "session" -> "akane"; else -> "kaguya" }
-private fun glyph(kind: String) = when (kind) { "task" -> "☐"; "birthday" -> "✦"; "bill" -> "R$"; "session" -> "▶"; else -> "◷" }
+/** Cada tipo de item usa o acento do agente de onde vem (Kaguya, Komi, Nami, Akane, Frieren, Violet) — o mesmo do mockup. */
+private fun agentOf(kind: String) = when (kind) { "birthday" -> "komi"; "bill" -> "nami"; "session" -> "akane"; "reading" -> "frieren"; "diary" -> "violet"; else -> "kaguya" }
+private fun glyph(kind: String) = when (kind) { "task" -> "☐"; "birthday" -> "✦"; "bill" -> "R$"; "session" -> "▶"; "reading" -> "▤"; "diary" -> "✎"; else -> "◷" }
 
 @Composable
 private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<List<AgendaDay>>) {
     val c = WColors("kaguya")
     val g = gridOf(LocalSize.current)
     val discreet = cfg.optBoolean("discreet")
-    val days = cfg.optInt("days", 7)
+    val days = cfg.optInt("days", SourceKey.DEFAULT_AGENDA_DAYS)
     val today = dayKey()
 
     WidgetCard(c, onClick = openApp(ctx, "makima://kaguya")) {
@@ -61,12 +63,12 @@ private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<List<AgendaD
             val data = load as Load.Data<List<AgendaDay>>
             val all = data.value
             val flat = all.flatMap { d -> d.items.map { d to it } }
-            val title = if (days == 1) "Hoje" else "Próx. $days dias"
+            val title = if (days == 1) "Hoje" else if (days <= 7) "Próx. $days dias" else "Agenda"
             if (g.cols <= 2 && g.rows <= 2) {
                 NextEvent(c, flat, discreet, today)
             } else {
                 WidgetHeader(c, title, null, null, narrow = g.cols <= 2)
-                if (flat.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, all, flat.size, g, discreet, today)
+                if (flat.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, all, g, discreet, today)
             }
             StaleLine(c, load)
         }
@@ -87,59 +89,38 @@ private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discr
     }
 }
 
-/** Um dia da agenda já cortado para caber: [items] são só os que cabem (vazio = "Nada marcado" ou, no modo discreto, só a contagem). */
-data class PlannedDay(val day: AgendaDay, val items: List<AgendaItem>)
-
-/** O que o widget consegue desenhar: os dias (cortados) e quantos itens ficaram de fora. */
-data class AgendaPlan(val days: List<PlannedDay>, val hidden: Int)
-
 /**
- * Decide o que cabe em [budget] linhas. Regra que importa: um dia com MAIS itens do que cabe **é cortado**, nunca descartado —
- * antes, hoje com 5 tarefas num widget de 3 linhas sumia inteiro e o widget ficava vazio.
- * No modo discreto cada dia custa uma linha (só a contagem).
+ * Todos os dias com algo (e hoje), numa lista que ROLA — nada é cortado nem some. Antes a agenda tinha um "orçamento" de
+ * linhas e, com muitos eventos de hoje, o resto (tarefas, animes, aniversários) ficava de fora.
+ * No modo discreto cada dia mostra só a contagem.
  */
-fun planAgenda(all: List<AgendaDay>, today: String, budget: Int, discreet: Boolean): AgendaPlan {
-    var remaining = budget
-    var shownItems = 0
-    val days = mutableListOf<PlannedDay>()
-    for (d in all) {
-        if (remaining <= 0) break
-        when {
-            d.items.isEmpty() -> if (d.date == today) { days += PlannedDay(d, emptyList()); remaining -= 1 } // hoje livre aparece; outro dia livre não gasta linha
-            discreet -> { days += PlannedDay(d, d.items); shownItems += d.items.size; remaining -= 1 }
-            else -> { val take = d.items.take(remaining); days += PlannedDay(d, take); shownItems += take.size; remaining -= take.size }
+@Composable
+private fun ColumnScope.DayList(c: WColors, all: List<AgendaDay>, g: Grid, discreet: Boolean, today: String) {
+    val pendingToday = all.firstOrNull { it.date == today }?.items?.count { it.kind == "task" } ?: 0
+    LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+        if (pendingToday > 0 && g.rows >= 3) item {
+            WText("$pendingToday ${if (pendingToday == 1) "tarefa pendente" else "tarefas pendentes"}", c.accentText, 12, bold = true, modifier = GlanceModifier.padding(bottom = 4.dp))
         }
+        items(all.size) { i -> DayRow(c, all[i], discreet, today) }
     }
-    return AgendaPlan(days, all.sumOf { it.items.size } - shownItems)
 }
 
 @Composable
-private fun DayList(c: WColors, all: List<AgendaDay>, total: Int, g: Grid, discreet: Boolean, today: String) {
-    val pendingToday = all.firstOrNull { it.date == today }?.items?.count { it.kind == "task" } ?: 0
-    val chipRow = if (pendingToday > 0 && g.rows >= 3) 1 else 0
-    val budget = (if (g.rows >= 4) 6 else if (g.rows == 3) 4 else 3) - chipRow
-    val plan = planAgenda(all, today, budget, discreet)
-    Column(modifier = GlanceModifier.fillMaxWidth()) {
-        if (chipRow > 0) WText("$pendingToday ${if (pendingToday == 1) "tarefa pendente" else "tarefas pendentes"}", c.accentText, 12, bold = true, modifier = GlanceModifier.padding(bottom = 4.dp))
-        for (planned in plan.days) {
-            val d = planned.day
-            Row(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Column(modifier = GlanceModifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    WText(dowShort(d.date), c.ink3, 11)
-                    if (d.date == today) Dot(c.accent, 26) { WText("${d.date.takeLast(2).toInt()}", c.onAccent, 13, bold = true) }
-                    else WText("${d.date.takeLast(2).toInt()}", c.ink1, 15, bold = true)
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    when {
-                        d.items.isEmpty() -> WText("Nada marcado", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
-                        discreet -> WText("${d.items.size} ${if (d.items.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
-                        else -> planned.items.forEach { Pill(it) }
-                    }
-                }
+private fun DayRow(c: WColors, d: AgendaDay, discreet: Boolean, today: String) {
+    Row(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Column(modifier = GlanceModifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            WText(dowShort(d.date), c.ink3, 11)
+            if (d.date == today) Dot(c.accent, 26) { WText("${d.date.takeLast(2).toInt()}", c.onAccent, 13, bold = true) }
+            else WText("${d.date.takeLast(2).toInt()}", c.ink1, 15, bold = true)
+        }
+        Spacer(GlanceModifier.width(8.dp))
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            when {
+                d.items.isEmpty() -> WText("Nada marcado", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
+                discreet -> WText("${d.items.size} ${if (d.items.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
+                else -> d.items.forEach { Pill(it) }
             }
         }
-        if (plan.hidden > 0) WText("+${plan.hidden} ${if (plan.hidden == 1) "item" else "itens"} depois", c.ink3, 11, modifier = GlanceModifier.padding(top = 2.dp))
     }
 }
 

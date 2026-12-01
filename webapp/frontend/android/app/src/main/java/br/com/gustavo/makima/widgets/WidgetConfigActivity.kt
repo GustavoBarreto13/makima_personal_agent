@@ -48,7 +48,17 @@ private val DEFAULT_SOURCES = listOf(
     SourceOption("view:inbox", "Caixa de entrada", "Visões"),
 )
 
-private val AGENDA_KINDS = listOf("task" to "Tarefas", "event" to "Eventos", "birthday" to "Aniversários", "bill" to "Finanças", "session" to "Cinema")
+/** Uma fonte da agenda: `on` = como o Calendário da Kaguya a deixa por padrão (o usuário pode ter ocultado lá). */
+private data class AgendaSource(val id: String, val name: String, val on: Boolean)
+
+// Plano B quando o servidor não responde ao abrir a configuração: as fontes de sempre, todas ligadas.
+private val DEFAULT_AGENDA_SOURCES = listOf(
+    AgendaSource("tasks", "Tarefas e compromissos", true), AgendaSource("gcal", "Google Calendar", true), AgendaSource("nami", "Nami", true),
+    AgendaSource("frieren", "Frieren", true), AgendaSource("violet", "Violet", true), AgendaSource("akane", "Akane", true),
+    AgendaSource("marin", "Marin", true), AgendaSource("mai", "Mai", true), AgendaSource("komi", "Komi", true),
+)
+
+private val AGENDA_PERIODS = listOf(1 to "Hoje", 7 to "7 dias", 14 to "14 dias", 30 to "30 dias", 90 to "90 dias", 180 to "180 dias")
 
 /**
  * A tela que o Android abre ao soltar o widget na tela inicial (e ao tocar na engrenagem): escolhe a fonte, o período, o hábito
@@ -97,8 +107,10 @@ class WidgetConfigActivity : ComponentActivity() {
     private fun ConfigScreen(kind: String, initial: JSONObject, onSave: (JSONObject) -> Unit) {
         var source by remember { mutableStateOf(initial.optString("source", "view:myday")) }
         var groupByDay by remember { mutableStateOf(initial.optBoolean("groupByDay")) }
-        var days by remember { mutableStateOf(initial.optInt("days", 7)) }
-        var kinds by remember { mutableStateOf(initial.optString("kinds", SourceKey.ALL_AGENDA_KINDS).split(",").filter { it.isNotBlank() }.toSet()) }
+        var days by remember { mutableStateOf(initial.optInt("days", SourceKey.DEFAULT_AGENDA_DAYS)) }
+        var agendaSources by remember { mutableStateOf(DEFAULT_AGENDA_SOURCES) }
+        // Fontes marcadas. Vazio e sem escolha antiga = "as que o Calendário da Kaguya mostra" (os `on` do servidor).
+        var picked by remember { mutableStateOf(initial.optString("sources", "").split(",").filter { it.isNotBlank() }.toSet()) }
         var habitId by remember { mutableStateOf(initial.optInt("habitId", -1)) }
         var discreet by remember { mutableStateOf(initial.optBoolean("discreet")) }
         var sources by remember { mutableStateOf(DEFAULT_SOURCES) }
@@ -115,6 +127,12 @@ class WidgetConfigActivity : ComponentActivity() {
                     }
                     sources = out
                 }
+            } else if (kind == SourceKey.KIND_AGENDA) {
+                (WidgetApi.get(this@WidgetConfigActivity, "/api/widgets/sources") as? ApiResult.Ok)?.json?.optJSONArray("agenda")?.let { arr ->
+                    val list = (0 until arr.length()).map { arr.getJSONObject(it).let { o -> AgendaSource(o.getString("id"), o.optString("name", o.getString("id")), o.optBoolean("on", true)) } }
+                    if (list.isNotEmpty()) agendaSources = list
+                }
+                if (picked.isEmpty()) picked = agendaSources.filter { it.on }.map { it.id }.toSet()
             } else if (kind == "habit") {
                 (WidgetApi.refresh(this@WidgetConfigActivity, "habits") as? ApiResult.Ok)?.let { r ->
                     habits = parseHabits(r.json).items.map { it.id to it.name }
@@ -135,12 +153,13 @@ class WidgetConfigActivity : ComponentActivity() {
                 }
                 SourceKey.KIND_AGENDA -> {
                     Text("Período", style = MaterialTheme.typography.titleSmall)
-                    for ((n, label) in listOf(1 to "Hoje", 3 to "3 dias", 7 to "7 dias")) ChoiceRow(label, days == n) { days = n }
+                    for ((n, label) in AGENDA_PERIODS) ChoiceRow(label, days == n) { days = n }
                     Text("Mostrar", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                    for ((k, label) in AGENDA_KINDS) Row(
-                        modifier = Modifier.fillMaxWidth().clickable { kinds = if (k in kinds) kinds - k else kinds + k },
+                    Text("Começa como o seu Calendário da Kaguya; desmarque o que não quiser ver.", style = MaterialTheme.typography.bodySmall)
+                    for (src in agendaSources) Row(
+                        modifier = Modifier.fillMaxWidth().clickable { picked = if (src.id in picked) picked - src.id else picked + src.id },
                         verticalAlignment = Alignment.CenterVertically,
-                    ) { Checkbox(checked = k in kinds, onCheckedChange = { kinds = if (it) kinds + k else kinds - k }); Text(label) }
+                    ) { Checkbox(checked = src.id in picked, onCheckedChange = { picked = if (it) picked + src.id else picked - src.id }); Text(src.name) }
                 }
                 "habit" -> {
                     Text("Qual hábito", style = MaterialTheme.typography.titleSmall)
@@ -158,7 +177,11 @@ class WidgetConfigActivity : ComponentActivity() {
                     val cfg = JSONObject().put("discreet", discreet)
                     when (kind) {
                         SourceKey.KIND_TASKS -> cfg.put("source", source).put("groupByDay", groupByDay)
-                        SourceKey.KIND_AGENDA -> cfg.put("days", days).put("kinds", kinds.joinToString(",").ifBlank { SourceKey.ALL_AGENDA_KINDS })
+                        SourceKey.KIND_AGENDA -> {
+                            // Igual ao padrão do Calendário = não guarda nada (acompanha o que o usuário mostrar/ocultar lá depois).
+                            val defaults = agendaSources.filter { it.on }.map { it.id }.toSet()
+                            cfg.put("days", days).put("sources", if (picked == defaults || picked.isEmpty()) "" else picked.sorted().joinToString(","))
+                        }
                         "habit" -> cfg.put("habitId", habitId)
                     }
                     onSave(cfg)
