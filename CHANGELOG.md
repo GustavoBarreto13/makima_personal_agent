@@ -11,6 +11,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-01
+
 ### Fixed
 - Restaurar várias tarefas de uma vez pela lixeira (`POST /api/tasks/trash/restore`) respondia erro 422, porque a rota de restaurar uma tarefa (`/{task_id}/restore`) interceptava o caminho. A rota agora só aceita número no id.
 
@@ -714,7 +716,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.62.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.60.0...v0.61.0
 [0.60.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.59.0...v0.60.0
