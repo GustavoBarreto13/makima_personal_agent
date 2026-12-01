@@ -63,7 +63,8 @@ fun parseTasks(o: JSONObject): TasksPayload {
 
 // ── Agenda ────────────────────────────────────────────────────────────────────────────────────────────
 
-data class AgendaItem(val kind: String, val title: String, val time: String?, val source: String)
+/** `color` = `#RRGGBB` do calendário de origem (a mesma do Calendário da Kaguya); `id` só nas tarefas (abre a tarefa). */
+data class AgendaItem(val kind: String, val title: String, val time: String?, val source: String, val end: String? = null, val loc: String? = null, val color: String? = null, val id: Int? = null)
 data class AgendaDay(val date: String, val items: List<AgendaItem>)
 
 fun parseAgenda(o: JSONObject): List<AgendaDay> {
@@ -73,7 +74,7 @@ fun parseAgenda(o: JSONObject): List<AgendaDay> {
         val arr = d.optJSONArray("items") ?: JSONArray()
         AgendaDay(d.getString("date"), (0 until arr.length()).map { j ->
             val it = arr.getJSONObject(j)
-            AgendaItem(it.optString("kind"), it.optString("title"), it.optStringOrNull("time"), it.optString("source"))
+            AgendaItem(it.optString("kind"), it.optString("title"), it.optStringOrNull("time"), it.optString("source"), it.optStringOrNull("end"), it.optStringOrNull("loc"), it.optStringOrNull("color"), if (it.isNull("id") || !it.has("id")) null else it.optInt("id"))
         })
     }
 }

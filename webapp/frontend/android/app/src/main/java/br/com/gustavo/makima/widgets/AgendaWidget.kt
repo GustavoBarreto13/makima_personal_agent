@@ -26,6 +26,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.unit.ColorProvider
+import androidx.glance.unit.ColorProvider as FixedColor
 import org.json.JSONObject
 
 /** Agenda: tarefas, eventos, aniversários, contas e cinema dos próximos dias (período e tipos configuráveis). */
@@ -67,8 +69,8 @@ private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<List<AgendaD
             if (g.cols <= 2 && g.rows <= 2) {
                 NextEvent(c, flat, discreet, today)
             } else {
-                WidgetHeader(c, title, null, null, narrow = g.cols <= 2)
-                if (flat.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, all, g, discreet, today)
+                WidgetHeader(c, title, null, if (data.stale) null else openApp(ctx, "makima://kaguya/nova"), narrow = g.cols <= 2)
+                if (flat.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, ctx, all, g, discreet, today)
             }
             StaleLine(c, load)
         }
@@ -82,7 +84,10 @@ private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discr
     val second = flat.firstOrNull { it !== first && it.second.kind != "task" } ?: flat.firstOrNull { it !== first }
     val k = WColors(agentOf(first.second.kind))
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        WText((dayLabel(first.first.date, today) ?: "") + (first.second.time?.let { " · $it" } ?: ""), k.accentText, 12, bold = true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            hexColor(first.second.color)?.let { Dot(FixedColor(it), 8); Spacer(GlanceModifier.width(6.dp)) }
+            WText((dayLabel(first.first.date, today) ?: "") + (timeLabel(first.second)?.let { " · $it" } ?: ""), k.accentText, 12, bold = true)
+        }
         WText(if (discreet) "${flat.size} ${if (flat.size == 1) "compromisso" else "compromissos"}" else first.second.title, c.ink1, 16, bold = true, maxLines = 3, modifier = GlanceModifier.defaultWeight())
         if (!discreet && second != null) WText(second.second.title, c.ink3, 12)
         WText("${flat.size} ${if (flat.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
@@ -95,20 +100,20 @@ private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discr
  * No modo discreto cada dia mostra só a contagem.
  */
 @Composable
-private fun ColumnScope.DayList(c: WColors, all: List<AgendaDay>, g: Grid, discreet: Boolean, today: String) {
+private fun ColumnScope.DayList(c: WColors, ctx: Context, all: List<AgendaDay>, g: Grid, discreet: Boolean, today: String) {
     val pendingToday = all.firstOrNull { it.date == today }?.items?.count { it.kind == "task" } ?: 0
     LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
         if (pendingToday > 0 && g.rows >= 3) item {
             WText("$pendingToday ${if (pendingToday == 1) "tarefa pendente" else "tarefas pendentes"}", c.accentText, 12, bold = true, modifier = GlanceModifier.padding(bottom = 4.dp))
         }
-        items(all.size) { i -> DayRow(c, all[i], discreet, today) }
+        items(all.size) { i -> DayRow(c, ctx, all[i], discreet, today, wide = g.cols >= 3) }
     }
 }
 
 @Composable
-private fun DayRow(c: WColors, d: AgendaDay, discreet: Boolean, today: String) {
+private fun DayRow(c: WColors, ctx: Context, d: AgendaDay, discreet: Boolean, today: String, wide: Boolean) {
     Row(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(modifier = GlanceModifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(modifier = GlanceModifier.width(36.dp).clickable(openApp(ctx, "makima://kaguya/calendario")), horizontalAlignment = Alignment.CenterHorizontally) {
             WText(dowShort(d.date), c.ink3, 11)
             if (d.date == today) Dot(c.accent, 26) { WText("${d.date.takeLast(2).toInt()}", c.onAccent, 13, bold = true) }
             else WText("${d.date.takeLast(2).toInt()}", c.ink1, 15, bold = true)
@@ -118,22 +123,35 @@ private fun DayRow(c: WColors, d: AgendaDay, discreet: Boolean, today: String) {
             when {
                 d.items.isEmpty() -> WText("Nada marcado", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
                 discreet -> WText("${d.items.size} ${if (d.items.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
-                else -> d.items.forEach { Pill(it) }
+                else -> d.items.forEach { Pill(ctx, it, wide) }
             }
         }
     }
 }
 
+/** Texto de horário como no widget do Google: "14:30–15:15", ou só o início quando não há fim. */
+private fun timeLabel(item: AgendaItem): String? = item.time?.let { t -> if (item.end != null && item.end != t) "$t–${item.end}" else t }
+
+/** Toque no item: a tarefa abre no app; o resto abre o Calendário da Kaguya. */
+private fun itemLink(item: AgendaItem) = if (item.kind == "task" && item.id != null) "makima://kaguya/tarefa/${item.id}" else "makima://kaguya/calendario"
+
 @Composable
-private fun Pill(item: AgendaItem) {
+private fun Pill(ctx: Context, item: AgendaItem, wide: Boolean) {
+    val own = hexColor(item.color)
     val k = WColors(agentOf(item.kind))
+    // Com cor de calendário: pílula sólida nessa cor (como no Google); sem cor: o tom do agente de onde o item vem.
+    val bg: ColorProvider = own?.let { FixedColor(it) } ?: k.tint
+    val fg: ColorProvider = own?.let { FixedColor(onColor(it)) } ?: k.accentText
+    val glyph = if (item.kind == "event") null else glyph(item.kind)
     Row(
-        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 2.dp).background(k.tint).cornerRadius(10.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 2.dp).background(bg).cornerRadius(10.dp).padding(horizontal = 8.dp, vertical = 4.dp).clickable(openApp(ctx, itemLink(item))),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WText(glyph(item.kind), k.accentText, 12, bold = true)
-        Spacer(GlanceModifier.width(6.dp))
-        WText(item.title, k.accentText, 13, modifier = GlanceModifier.defaultWeight())
-        if (item.time != null) WText(item.time, k.accentText, 12)
+        if (glyph != null) { WText(glyph, fg, 12, bold = true); Spacer(GlanceModifier.width(6.dp)) }
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            WText(item.title, fg, 13)
+            if (wide && !item.loc.isNullOrBlank()) WText(item.loc, fg, 11)
+        }
+        timeLabel(item)?.let { Spacer(GlanceModifier.width(6.dp)); WText(it, fg, 12) }
     }
 }

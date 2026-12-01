@@ -211,7 +211,8 @@ def test_agenda_do_google_falhando_nao_derruba(client, token):
 def test_agenda_sem_limite_de_7_dias_e_tudo_por_padrao(client, token):
     """Sem `sources` entram tarefas, Google e o hub (visíveis nas prefs do Calendário); o limite de dias é 180."""
     hub = {"items": [{"cal": "frieren", "date": "2026-12-09", "title": "Ler"}, {"cal": "violet", "date": "2026-12-09", "title": "Diário"}], "errors": []}
-    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]) as lt, patch(f"{ROTA}.aggregate", return_value=hub) as ag,          patch(f"{ROTA}.today_sp", return_value=date(2026, 12, 2)),          patch("agents.kaguya.gcal.list_events", return_value=[]), patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[]):
+    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]) as lt, patch(f"{ROTA}.aggregate", return_value=hub) as ag,          patch(f"{ROTA}.today_sp", return_value=date(2026, 12, 2)),          patch("agents.kaguya.gcal.list_events", return_value=[]), patch("agents.kaguya.gcal.list_calendars", return_value=[]), \
+         patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[]):
         r = client.get("/api/widgets/agenda?days=60", headers=_h(token))
         assert client.get("/api/widgets/agenda?days=181", headers=_h(token)).status_code == 422
     assert r.status_code == 200
@@ -230,16 +231,69 @@ def test_agenda_so_das_fontes_marcadas(client, token):
     assert ag.call_args.kwargs["sources"] == ["komi", "nami"]  # só as do hub marcadas; sem Google
 
 
-def test_calendarios_do_google_ocultos_na_kaguya():
+def test_calendarios_ocultos_e_escolha_do_widget():
     prefs = [{"calendar_id": "gcal:abc@group", "visible": False}, {"calendar_id": "def", "visible": True}, {"calendar_id": "nami", "visible": False}]
-    assert w.hidden_gcal_calendars(prefs) >= {"abc@group", "gcal:abc@group"}
-    assert "def" not in w.hidden_gcal_calendars(prefs)
+    hidden = w.hidden_calendars(prefs)
+    assert hidden == {"gcal:abc@group", "nami"}
+    # Sem escolha (ou "gcal"): vale o que o Calendário da Kaguya mostra; o oculto lá fica de fora.
+    assert w.wants_gcal("abc@group", None, hidden) is False and w.wants_gcal("outro", None, hidden) is True
+    assert w.wants_gcal("abc@group", {"gcal"}, hidden) is False
+    # Com calendários escolhidos: só eles — e a escolha do widget vale mesmo se lá estiver oculto.
+    assert w.wants_gcal("abc@group", {"gcal:abc@group"}, hidden) is True
+    assert w.wants_gcal("outro", {"gcal:abc@group"}, hidden) is False
 
 
-def test_fontes_da_agenda_seguem_as_prefs_do_calendario():
-    hub = [{"id": "kaguya", "name": "Kaguya", "visible": True}, {"id": "nami", "name": "Nami", "visible": True}, {"id": "violet", "name": "Violet", "visible": False}]
-    out = w.build_agenda_sources(hub)
-    assert [(s["id"], s["on"]) for s in out] == [("tasks", True), ("gcal", True), ("nami", True), ("violet", False)]
+def test_fontes_da_agenda_com_cor_e_grupo():
+    sources = [
+        {"id": "kaguya", "name": "Kaguya", "account": "makima", "color": "oklch(0.62 0.19 290)", "visible": True},
+        {"id": "nami", "name": "Nami", "account": "makima", "color": "#B04100", "visible": False},
+        {"id": "gcal:cal1", "name": "Trabalho", "account": "Google", "kind": "integration", "color": "#4285F4", "visible": True},
+        {"id": "gcal:hab", "name": "Kaguya · Hábitos", "account": "makima", "kind": "base", "color": None, "visible": True},
+    ]
+    out = {s_["id"]: s_ for s_ in w.build_agenda_sources(sources)}
+    assert out["tasks"]["name"] == "Tarefas e compromissos" and out["tasks"]["color"].startswith("#")
+    assert out["nami"] == {"id": "nami", "name": "Nami", "group": "Makima", "color": "#B04100", "on": False}
+    assert out["gcal:cal1"]["group"] == "Google" and out["gcal:cal1"]["on"] is True
+    assert out["gcal:hab"]["group"] == "Makima"  # os alertas de hábito moram na seção Makima, como na barra lateral
+
+
+def test_cor_do_calendario_vira_hex():
+    assert w.color_hex("#4285f4") == "#4285F4"
+    assert w.color_hex("#abc") == "#AABBCC"
+    assert w.color_hex("oklch(0.62 0.19 290)") == "#886BEE"
+    assert w.color_hex("oklch(62% 0.19 290 / 0.5)") == "#886BEE"
+    assert w.color_hex("banana") is None and w.color_hex(None) is None
+
+
+def test_evento_do_google_traz_cor_horario_de_fim_e_local():
+    events = [{"summary": "Reunião", "start": "2026-12-02T14:30:00-03:00", "end": "2026-12-02T15:15:00-03:00", "location": "Sala 2", "calendar_id": "cal1"}]
+    items = w.gcal_hub_items(events, date(2026, 12, 2), 3, {"cal1": "#039BE5"})
+    out = w.build_agenda(date(2026, 12, 2), 3, {"event"}, [], items)
+    got = out[0]["items"][0]
+    assert (got["time"], got["end"], got["loc"], got["color"], got["source"]) == ("14:30", "15:15", "Sala 2", "#039BE5", "gcal:cal1")
+
+
+def test_agenda_so_dos_calendarios_escolhidos(client, token):
+    evs = [{"summary": "A", "start": "2026-12-02T10:00:00-03:00", "end": "2026-12-02T11:00:00-03:00", "calendar_id": "c1"},
+           {"summary": "B", "start": "2026-12-02T12:00:00-03:00", "end": "2026-12-02T13:00:00-03:00", "calendar_id": "c2"}]
+    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]), patch(f"{ROTA}.aggregate", return_value={"items": [], "errors": []}), \
+         patch(f"{ROTA}.today_sp", return_value=date(2026, 12, 2)), \
+         patch("agents.kaguya.gcal.list_events", return_value=evs), patch("agents.kaguya.gcal.list_calendars", return_value=[{"id": "c1", "bg_color": "#7986CB"}]), \
+         patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[{"calendar_id": "gcal:c2", "visible": True, "color": "oklch(0.62 0.19 290)"}]):
+        r = client.get("/api/widgets/agenda?days=3&sources=gcal:c1,gcal:c2", headers=_h(token))
+        so_c2 = client.get("/api/widgets/agenda?days=3&sources=gcal:c2", headers=_h(token))
+    items = r.json()["days"][0]["items"]
+    assert [(i["title"], i["color"]) for i in items] == [("A", "#7986CB"), ("B", "#886BEE")]  # nativa do Google × a escolhida na Kaguya
+    assert [i["title"] for i in so_c2.json()["days"][0]["items"]] == ["B"]
+
+
+def test_mudar_cor_do_calendario_grava_as_prefs_da_kaguya(client, token):
+    with patch("agents.kaguya.calendar_prefs.set_calendar_pref", return_value={"status": "ok"}) as sp:
+        assert client.post("/api/widgets/calendars/gcal:abc@group.calendar.google.com", json={"color": "#039be5"}, headers=_h(token)).status_code == 200
+        assert client.post("/api/widgets/calendars/tasks", json={"visible": False}, headers=_h(token)).status_code == 200
+        assert client.post("/api/widgets/calendars/nami", json={"color": "azul"}, headers=_h(token)).status_code == 400
+    assert sp.call_args_list[0].args[0] == "gcal:abc@group.calendar.google.com" and sp.call_args_list[0].kwargs["color"] == "#039BE5"
+    assert sp.call_args_list[1].args[0] == "kaguya"  # "tasks" é a fonte `kaguya` do Calendário
 
 
 def test_agenda_respeita_os_tipos_pedidos():

@@ -1,5 +1,6 @@
 package br.com.gustavo.makima.widgets
 
+import androidx.compose.ui.graphics.toArgb
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -68,6 +69,25 @@ class WidgetModelsTest {
         assertEquals(2, days.size)
         assertEquals("14:30", days[0].items[0].time)
         assertTrue(days[1].items.isEmpty())
+    }
+
+    @Test
+    fun leCorFimELocalDoEvento() {
+        val d = parseAgenda(JSONObject("""{"days":[{"date":"2026-12-02","items":[
+            {"kind":"event","title":"Reunião","time":"14:30","end":"15:15","loc":"Sala 2","color":"#039BE5","source":"gcal:c1","id":null},
+            {"kind":"task","title":"Pagar","time":null,"end":null,"loc":null,"color":null,"source":"kaguya","id":42}]}]}"""))
+        val (ev, tarefa) = d[0].items
+        assertEquals("15:15", ev.end); assertEquals("Sala 2", ev.loc); assertEquals("#039BE5", ev.color); assertNull(ev.id)
+        assertEquals(42, tarefa.id); assertNull(tarefa.color)
+    }
+
+    @Test
+    fun corHexELegibilidadeDoTexto() {
+        assertNull(hexColor("banana")); assertNull(hexColor(null)); assertNull(hexColor("#12345"))
+        assertEquals(0xFF039BE5L.toInt(), hexColor("#039BE5")!!.toArgb())
+        // Fundo escuro pede texto claro; fundo claro (amarelo do Google) pede texto escuro.
+        assertEquals(androidx.compose.ui.graphics.Color.White, onColor(hexColor("#3F51B5")!!))
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF16181B), onColor(hexColor("#F6BF26")!!))
     }
 
     @Test

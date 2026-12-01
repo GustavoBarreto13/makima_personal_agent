@@ -7,7 +7,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +29,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -48,15 +56,18 @@ private val DEFAULT_SOURCES = listOf(
     SourceOption("view:inbox", "Caixa de entrada", "Visões"),
 )
 
-/** Uma fonte da agenda: `on` = como o Calendário da Kaguya a deixa por padrão (o usuário pode ter ocultado lá). */
-private data class AgendaSource(val id: String, val name: String, val on: Boolean)
+/**
+ * Uma fonte da agenda, como na barra lateral do Calendário da Kaguya: `group` = "Makima" ou "Google" (um item por calendário do Google),
+ * `color` = `#RRGGBB` (as mesmas prefs do Calendário: mudar aqui muda lá) e `on` = visível por padrão lá.
+ */
+private data class AgendaSource(val id: String, val name: String, val group: String, val color: String?, val on: Boolean)
 
-// Plano B quando o servidor não responde ao abrir a configuração: as fontes de sempre, todas ligadas.
-private val DEFAULT_AGENDA_SOURCES = listOf(
-    AgendaSource("tasks", "Tarefas e compromissos", true), AgendaSource("gcal", "Google Calendar", true), AgendaSource("nami", "Nami", true),
-    AgendaSource("frieren", "Frieren", true), AgendaSource("violet", "Violet", true), AgendaSource("akane", "Akane", true),
-    AgendaSource("marin", "Marin", true), AgendaSource("mai", "Mai", true), AgendaSource("komi", "Komi", true),
-)
+// Plano B quando o servidor não responde ao abrir a configuração: as fontes da Makima, todas ligadas (sem calendários do Google).
+private val DEFAULT_AGENDA_SOURCES = listOf("tasks" to "Tarefas e compromissos", "nami" to "Nami", "frieren" to "Frieren", "violet" to "Violet", "akane" to "Akane", "marin" to "Marin", "mai" to "Mai", "komi" to "Komi")
+    .map { (id, name) -> AgendaSource(id, name, "Makima", null, true) }
+
+/** As 12 cores de evento do Google Calendar — a paleta oferecida para cada calendário. */
+private val CALENDAR_PALETTE = listOf("#D50000", "#E67C73", "#F4511E", "#F6BF26", "#33B679", "#0B8043", "#039BE5", "#3F51B5", "#7986CB", "#8E24AA", "#616161", "#795548")
 
 private val AGENDA_PERIODS = listOf(1 to "Hoje", 7 to "7 dias", 14 to "14 dias", 30 to "30 dias", 90 to "90 dias", 180 to "180 dias")
 
@@ -112,6 +123,8 @@ class WidgetConfigActivity : ComponentActivity() {
         // Fontes marcadas. Vazio e sem escolha antiga = "as que o Calendário da Kaguya mostra" (os `on` do servidor).
         var picked by remember { mutableStateOf(initial.optString("sources", "").split(",").filter { it.isNotBlank() }.toSet()) }
         var habitId by remember { mutableStateOf(initial.optInt("habitId", -1)) }
+        var colorFor by remember { mutableStateOf<AgendaSource?>(null) } // calendário cuja cor está sendo escolhida
+        val scope = rememberCoroutineScope()
         var discreet by remember { mutableStateOf(initial.optBoolean("discreet")) }
         var sources by remember { mutableStateOf(DEFAULT_SOURCES) }
         var habits by remember { mutableStateOf(emptyList<Pair<Int, String>>()) }
@@ -129,10 +142,14 @@ class WidgetConfigActivity : ComponentActivity() {
                 }
             } else if (kind == SourceKey.KIND_AGENDA) {
                 (WidgetApi.get(this@WidgetConfigActivity, "/api/widgets/sources") as? ApiResult.Ok)?.json?.optJSONArray("agenda")?.let { arr ->
-                    val list = (0 until arr.length()).map { arr.getJSONObject(it).let { o -> AgendaSource(o.getString("id"), o.optString("name", o.getString("id")), o.optBoolean("on", true)) } }
+                    val list = (0 until arr.length()).map {
+                        arr.getJSONObject(it).let { o -> AgendaSource(o.getString("id"), o.optString("name", o.getString("id")), o.optString("group", "Makima"), o.optStringOrNull("color"), o.optBoolean("on", true)) }
+                    }
                     if (list.isNotEmpty()) agendaSources = list
                 }
+                // "gcal" (escolha antiga = todos os calendários do Google) vira a lista de calendários; sem escolha = o que o Calendário mostra.
                 if (picked.isEmpty()) picked = agendaSources.filter { it.on }.map { it.id }.toSet()
+                else if ("gcal" in picked) picked = picked - "gcal" + agendaSources.filter { it.group == "Google" && it.on }.map { it.id }
             } else if (kind == "habit") {
                 (WidgetApi.refresh(this@WidgetConfigActivity, "habits") as? ApiResult.Ok)?.let { r ->
                     habits = parseHabits(r.json).items.map { it.id to it.name }
@@ -155,11 +172,20 @@ class WidgetConfigActivity : ComponentActivity() {
                     Text("Período", style = MaterialTheme.typography.titleSmall)
                     for ((n, label) in AGENDA_PERIODS) ChoiceRow(label, days == n) { days = n }
                     Text("Mostrar", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                    Text("Começa como o seu Calendário da Kaguya; desmarque o que não quiser ver.", style = MaterialTheme.typography.bodySmall)
-                    for (src in agendaSources) Row(
-                        modifier = Modifier.fillMaxWidth().clickable { picked = if (src.id in picked) picked - src.id else picked + src.id },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) { Checkbox(checked = src.id in picked, onCheckedChange = { picked = if (it) picked + src.id else picked - src.id }); Text(src.name) }
+                    Text("Começa como o seu Calendário da Kaguya; desmarque o que não quiser ver. Toque na bolinha para trocar a cor (vale também no Calendário).", style = MaterialTheme.typography.bodySmall)
+                    for (group in agendaSources.map { it.group }.distinct()) {
+                        Text(group, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                        for (src in agendaSources.filter { it.group == group }) Row(
+                            modifier = Modifier.fillMaxWidth().clickable { picked = if (src.id in picked) picked - src.id else picked + src.id },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = src.id in picked, onCheckedChange = { picked = if (it) picked + src.id else picked - src.id })
+                            Text(src.name, modifier = Modifier.weight(1f))
+                            Box(
+                                modifier = Modifier.size(28.dp).clip(CircleShape).background(hexColor(src.color) ?: MaterialTheme.colorScheme.outline).clickable { colorFor = src },
+                            )
+                        }
+                    }
                 }
                 "habit" -> {
                     Text("Qual hábito", style = MaterialTheme.typography.titleSmall)
@@ -170,6 +196,27 @@ class WidgetConfigActivity : ComponentActivity() {
             }
             SwitchRow("Modo discreto", discreet) { discreet = it }
             Text("Esconde títulos e nomes; mostra só contagens.", style = MaterialTheme.typography.bodySmall)
+            colorFor?.let { src ->
+                AlertDialog(
+                    onDismissRequest = { colorFor = null },
+                    title = { Text("Cor de ${src.name}") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            for (row in CALENDAR_PALETTE.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                for (hex in row) Box(
+                                    modifier = Modifier.size(44.dp).clip(CircleShape).background(hexColor(hex)!!).clickable {
+                                        // Grava nas prefs do Calendário (as mesmas da Kaguya) e já mostra a nova cor na lista.
+                                        agendaSources = agendaSources.map { if (it.id == src.id) it.copy(color = hex) else it }
+                                        colorFor = null
+                                        scope.launch { WidgetApi.post(this@WidgetConfigActivity, "/api/widgets/calendars/${src.id}", JSONObject().put("color", hex)) }
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { colorFor = null }) { Text("Fechar") } },
+                )
+            }
             Button(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 enabled = kind != "habit" || habitId >= 0,

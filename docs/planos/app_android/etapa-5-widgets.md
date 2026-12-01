@@ -119,6 +119,8 @@ Dados em cache (`WidgetStore`) mostram "Sem conexão · atualizado às HH:MM" qu
 
 **Visto no emulador** (Pixel, API 37, tema claro e escuro): lista 4×4 com agrupamento de atrasadas/prioridade alta, próxima tarefa 2×2, agenda 2×2 e grade de hábitos 4×2 com a cor de cada hábito.
 
+**Agenda como substituta do widget do Google Calendar:** já tem lista rolável de até 180 dias; escolha de quais calendários do Google (e das fontes da Makima) aparecem, com a cor de cada um (as mesmas prefs do Calendário da Kaguya, editáveis pela configuração do widget); item na cor do calendário com horário de início–fim e local; toque no item abre a tarefa ou o Calendário; botão "+" abre a criação; toque no dia abre o Calendário. **Falta** para igualar o Google: widget de **mês** (grade) e de **semana**, criar evento direto no Google pelo widget, eventos de dia inteiro em destaque no topo, e abrir o evento (hoje abre o Calendário da Kaguya no dia, não o evento).
+
 **Ainda não feito** (fica para a próxima fatia):
 - widgets **Makima · chat**, **Frieren · leitura**, **Foco**, **Livre pra gastar**, **Assistindo**, **Diário**, **Pessoas** e **Filme de hoje** (precisam de rotas `/api/widgets/*` próprias);
 - tile do painel rápido e timer de foco em primeiro plano (itens 5 e 6 do passo a passo);

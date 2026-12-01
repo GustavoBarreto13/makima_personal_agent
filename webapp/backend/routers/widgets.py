@@ -13,6 +13,8 @@ Rotas:
     POST /tasks/{id}/complete         — concluir uma tarefa
     POST /tasks/{id}/reopen           — desfazer (reabrir)
     GET  /agenda?days=&sources=       — agenda dos próximos dias (tudo que o Calendário da Kaguya mostra; até 180 dias)
+    POST /calendars/{id}              — cor / visibilidade de um calendário (as mesmas prefs do Calendário da Kaguya; POST porque o
+                                        HttpURLConnection do Android não envia PATCH)
     GET  /habits                      — hábitos com a semana (domingo → sábado)
     POST /habits/{id}/checkin         — marcar hoje
     DELETE /habits/{id}/checkin       — desmarcar hoje (desfazer)
@@ -21,10 +23,13 @@ Usage:
     app.include_router(widgets_router.router, prefix="/api/widgets", tags=["widgets"])
 """
 
+import math
+import re
 from datetime import date, timedelta
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
 
 from agents.db import run_select
 from agents.kaguya import tools_habits, tools_tasks
@@ -74,6 +79,43 @@ def issue_token(user: dict = Depends(require_user)) -> dict:
     return {"token": issue_widget_token(user["email"], device_id)}
 
 
+# ─── Cores dos calendários ────────────────────────────────────────────────────
+
+_HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_OKLCH_RE = re.compile(r"^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*(?:/[^)]*)?\)$", re.I)
+
+
+def color_hex(value: Optional[str]) -> Optional[str]:
+    """Cor do calendário (`#RGB`, `#RRGGBB` ou `oklch(L C H)`) como `#RRGGBB`; vazio ou ilegível = None (função pura).
+
+    A Kaguya guarda a cor escolhida pelo usuário em `calendar_prefs` (hex ou OKLCH) e o Google manda `#RRGGBB`.
+    O Glance só entende cor RGB, então o servidor entrega tudo já convertido.
+    """
+    v = (value or "").strip()
+    if _HEX_RE.match(v):
+        return "#" + (v[1:] if len(v) == 7 else "".join(c * 2 for c in v[1:])).upper()
+    m = _OKLCH_RE.match(v)
+    if not m:
+        return None
+    lum = float(m.group(1)) / (100 if m.group(2) else 1)
+    chroma, hue = float(m.group(3)), math.radians(float(m.group(4)))
+    a, b = chroma * math.cos(hue), chroma * math.sin(hue)
+    l_ = (lum + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m_ = (lum - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s_ = (lum - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    lin = (
+        4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+    )
+
+    def gamma(x: float) -> int:
+        x = min(1.0, max(0.0, x))
+        return round((12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055) * 255)
+
+    return "#%02X%02X%02X" % tuple(gamma(c) for c in lin)
+
+
 # ─── Fontes (tela de configuração do widget) ──────────────────────────────────
 
 VIEWS = [
@@ -95,10 +137,23 @@ def build_sources(sidebar: dict, tags: list[dict], builtins: list[dict]) -> dict
     }
 
 
-def build_agenda_sources(hub_sources: list[dict]) -> list[dict]:
-    """Fontes que a agenda pode juntar, com `on` = como o Calendário da Kaguya as deixa por padrão (função pura)."""
-    out = [{"id": _TASKS_SOURCE, "name": "Tarefas e compromissos", "on": True}, {"id": _GCAL_SOURCE, "name": "Google Calendar", "on": True}]
-    out += [{"id": s["id"], "name": s.get("name") or s["id"], "on": bool(s.get("visible", True))} for s in hub_sources if s["id"] not in _SKIP_SOURCES]
+def build_agenda_sources(sources: list[dict]) -> list[dict]:
+    """Fontes da agenda como o Calendário da Kaguya as lista (função pura).
+
+    Entrada: `calendar_sources_route` (fontes do hub + um item `gcal:<id>` por calendário do Google, já com cor e
+    visibilidade das prefs). Saída: `{id, name, group, color, on}` — `tasks` no lugar de `kaguya`, `on` = visível no
+    Calendário da Kaguya, `group` = "Makima" ou "Google".
+    """
+    out = []
+    for s_ in sources:
+        sid = s_.get("id") or ""
+        out.append({
+            "id": _TASKS_SOURCE if sid == "kaguya" else sid,
+            "name": "Tarefas e compromissos" if sid == "kaguya" else (s_.get("name") or sid),
+            "group": "Google" if sid.startswith("gcal:") and s_.get("account") == "Google" else "Makima",
+            "color": color_hex(s_.get("color")),
+            "on": bool(s_.get("visible", True)),
+        })
     return out
 
 
@@ -111,8 +166,35 @@ def widget_sources(_: dict = Depends(require_widget)) -> dict:
     from agents.kaguya.tools_tags import list_tags
 
     out = build_sources(get_sidebar(), list_tags(), list_builtin_filters())
-    out["agenda"] = build_agenda_sources(list_sources(with_prefs=True))
+    try:
+        from webapp.backend.routers.tasks import calendar_sources_route
+
+        sources = calendar_sources_route({})  # a mesma lista da barra lateral do Calendário da Kaguya (com os calendários do Google)
+    except Exception:
+        sources = list_sources(with_prefs=True)  # sem Google: só as fontes do hub
+    out["agenda"] = build_agenda_sources(sources)
     return out
+
+
+class CalendarPrefBody(BaseModel):
+    """Cor e/ou visibilidade de um calendário — as MESMAS prefs do Calendário da Kaguya (mudar aqui muda lá)."""
+
+    color: Optional[str] = None
+    visible: Optional[bool] = None
+
+
+@router.post("/calendars/{calendar_id:path}")
+def widget_set_calendar_pref(calendar_id: str, body: CalendarPrefBody, _: dict = Depends(require_widget)) -> dict:
+    """Escolher a cor (`#RRGGBB`) ou ocultar/mostrar um calendário. `tasks` é a fonte de tarefas da Kaguya."""
+    from agents.kaguya.calendar_prefs import set_calendar_pref
+
+    if body.color is not None and not _HEX_RE.match(body.color):
+        raise HTTPException(status_code=400, detail="Cor inválida (use #RRGGBB).")
+    key = "kaguya" if calendar_id == _TASKS_SOURCE else calendar_id
+    result = set_calendar_pref(key, visible=body.visible, color=color_hex(body.color) if body.color else None)
+    if isinstance(result, dict) and result.get("status") == "error":
+        raise HTTPException(status_code=400, detail=result.get("message", "Não foi possível salvar."))
+    return {"status": "ok"}
 
 
 # ─── Tarefas ──────────────────────────────────────────────────────────────────
@@ -230,59 +312,70 @@ def _hm(iso: Optional[str]) -> Optional[str]:
     return iso.split("T", 1)[1][:5]
 
 
-def gcal_hub_items(events: list[dict], start: date, days: int) -> list[dict]:
+def gcal_hub_items(events: list[dict], start: date, days: int, colors: Optional[dict[str, str]] = None) -> list[dict]:
     """Eventos do Google Calendar (`gcal.list_events`) no formato dos itens do hub (função pura).
 
     O Google NÃO é uma fonte do Calendar Hub: a tela de Calendário do webapp busca os eventos por `/calendar/events`. Sem
     isto a agenda do widget mostraria tarefas, aniversários e cinema, mas nenhuma reunião.
 
     Evento de dia inteiro usa `start`/`end` em `AAAA-MM-DD` com `end` EXCLUSIVO (uma viagem de 3 dias aparece nos 3 dias);
-    evento com hora cai no dia de `start` (já em UTC-3, ver `gcal._to_brt`).
+    evento com hora cai no dia de `start` (já em UTC-3, ver `gcal._to_brt`). Cada item leva o calendário de origem
+    (`cal = gcal:<id>`), a cor dele (`colors[calendar_id]`), o horário de fim e o local — o que o widget do Google mostra.
     """
     window = {(start + timedelta(days=i)).isoformat() for i in range(days)}
     out: list[dict] = []
     for ev in events:
         st, en = ev.get("start") or "", ev.get("end") or ""
+        cid = ev.get("calendar_id") or ""
+        base = {"cal": f"gcal:{cid}" if cid else "gcal", "title": ev.get("summary") or "", "loc": ev.get("location") or None, "color": (colors or {}).get(cid)}
         if len(st) == 10:  # dia inteiro
             d = date.fromisoformat(st)
             last = date.fromisoformat(en) if len(en) == 10 else d + timedelta(days=1)
             while d < max(last, date.fromisoformat(st) + timedelta(days=1)):
                 if d.isoformat() in window:
-                    out.append({"cal": "gcal", "date": d.isoformat(), "title": ev.get("summary") or "", "all_day": True})
+                    out.append({**base, "date": d.isoformat(), "all_day": True})
                 d += timedelta(days=1)
         elif st[:10] in window:
-            out.append({"cal": "gcal", "date": st[:10], "title": ev.get("summary") or "", "start": st, "all_day": False})
+            out.append({**base, "date": st[:10], "start": st, "end": en or None, "all_day": False})
     return out
 
 
-def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub_items: list[dict]) -> list[dict]:
+def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub_items: list[dict], colors: Optional[dict[str, str]] = None) -> list[dict]:
     """Montar a agenda por dia (função pura, testável sem banco).
 
     Args:
         start: Primeiro dia.
-        days: Quantos dias (1–7).
+        days: Quantos dias (1–180).
         kinds: Tipos pedidos (`VALID_KINDS`).
         tasks: Tarefas datadas na janela (`list_tasks_in_range`).
-        hub_items: Itens do Calendar Hub (`aggregate(...)["items"]`).
+        hub_items: Itens do Calendar Hub e do Google (`aggregate(...)["items"]` + `gcal_hub_items`).
+        colors: Cor `#RRGGBB` por fonte (`kaguya`, `nami`, `gcal:<id>`…); o item pode trazer a própria (`color`).
 
     Returns:
-        `[{"date", "items": [{"kind", "title", "time", "source"}]}]`, um registro por dia (inclusive vazios),
-        com os itens do dia em ordem de hora (dia inteiro primeiro).
+        `[{"date", "items": [{"kind","title","time","end","loc","color","source","id"}]}]` só dos dias com itens (e hoje),
+        em ordem de hora (dia inteiro primeiro). `source` é o id da fonte (`gcal:<id>`, `nami`…).
     """
     by_day: dict[str, list[dict]] = {(start + timedelta(days=i)).isoformat(): [] for i in range(days)}
+    palette = colors or {}
     for t in tasks:
         day = t.get("due_date")
         # Compromisso da Kaguya (type="event") é "evento", não "tarefa": quem filtra só eventos também o vê.
         kind = "event" if t.get("type") == "event" else "task"
         if kind in kinds and day in by_day and not t.get("completed_at"):
-            by_day[day].append({"kind": kind, "title": t.get("title") or "", "time": t.get("due_time"), "source": "kaguya", "id": t.get("id")})
+            by_day[day].append({"kind": kind, "title": t.get("title") or "", "time": t.get("due_time"), "end": None, "loc": None, "color": palette.get("kaguya"), "source": "kaguya", "id": t.get("id")})
     for it in hub_items:
-        cal = (it.get("cal") or "").split(":")[0]
-        if cal in _SKIP_SOURCES or it.get("date") not in by_day:
+        cal = it.get("cal") or ""
+        head = cal.split(":")[0]
+        if head in _SKIP_SOURCES or it.get("date") not in by_day:
             continue
-        kind = _KIND_BY_SOURCE.get(cal, "event")
+        kind = _KIND_BY_SOURCE.get(head, "event")
         if kind in kinds:
-            by_day[it["date"]].append({"kind": kind, "title": it.get("title") or "", "time": None if it.get("all_day") else _hm(it.get("start")), "source": cal})
+            timed = not it.get("all_day")
+            by_day[it["date"]].append({
+                "kind": kind, "title": it.get("title") or "", "time": _hm(it.get("start")) if timed else None,
+                "end": _hm(it.get("end")) if timed else None, "loc": it.get("loc"),
+                "color": it.get("color") or palette.get(cal) or palette.get(head), "source": cal, "id": None,
+            })
     out = []
     today_iso = start.isoformat()
     for day, items in by_day.items():
@@ -293,21 +386,24 @@ def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub
     return out
 
 
-def hidden_gcal_calendars(prefs: list[dict]) -> set[str]:
-    """Ids dos calendários do Google que o usuário ocultou no Calendário da Kaguya (`gcal:<id>` ou o id puro). Função pura."""
-    out: set[str] = set()
-    for p in prefs:
-        if p.get("visible") is False:
-            cid = str(p.get("calendar_id") or "")
-            out.add(cid)
-            out.add(cid.removeprefix("gcal:"))
-    return out
+def hidden_calendars(prefs: list[dict]) -> set[str]:
+    """Ids ocultos no Calendário da Kaguya (`gcal:<id>`, `nami`…). Função pura."""
+    return {str(p.get("calendar_id")) for p in prefs if p.get("visible") is False}
+
+
+def wants_gcal(cid: str, wanted: Optional[set[str]], hidden: set[str]) -> bool:
+    """Este calendário do Google entra? Sem escolha (None) ou com `gcal` = os visíveis no Calendário da Kaguya;
+    com `gcal:<id>` explícitos = só esses, mesmo que lá estejam ocultos (a escolha do widget vale). Função pura."""
+    key = f"gcal:{cid}"
+    if wanted is None or "gcal" in wanted:
+        return key not in hidden
+    return key in wanted
 
 
 @router.get("/agenda")
 def widget_agenda(
     days: int = Query(30, ge=1, le=MAX_AGENDA_DAYS),
-    sources: Optional[str] = Query(None, description="tasks,gcal e ids do hub (nami,komi,…). Vazio = as fontes visíveis no Calendário da Kaguya."),
+    sources: Optional[str] = Query(None, description="tasks, ids do hub (nami,komi,…) e gcal:<id> de cada calendário do Google. Vazio = o que o Calendário da Kaguya mostra."),
     kinds: Optional[str] = Query(None, description="obsoleto (APK antigo): ignorado — vale `sources`"),
     _: dict = Depends(require_widget),
 ) -> dict:
@@ -317,14 +413,25 @@ def widget_agenda(
     end = start + timedelta(days=days - 1)
     errors: list[str] = []
 
+    try:
+        from agents.kaguya.calendar_prefs import get_calendar_prefs
+        from agents.kaguya.calendar_hub import list_sources
+
+        prefs = get_calendar_prefs()
+        hub_colors = {s_["id"]: color_hex(s_.get("color")) for s_ in list_sources(with_prefs=True)}
+    except Exception:
+        prefs, hub_colors = [], {}
+    hidden = hidden_calendars(prefs)
+    colors: dict[str, str] = {k: v for k, v in hub_colors.items() if v}
+
     tasks: list[dict] = []
-    if wanted is None or _TASKS_SOURCE in wanted:
+    if (wanted is None and "kaguya" not in hidden) or (wanted is not None and _TASKS_SOURCE in wanted):
         try:
             tasks = list_tasks_in_range(start.isoformat(), end.isoformat(), None, None)
         except Exception:
             errors.append(_TASKS_SOURCE)
 
-    hub_ids = None if wanted is None else sorted(wanted - {_TASKS_SOURCE, _GCAL_SOURCE})
+    hub_ids = None if wanted is None else sorted(x for x in wanted if x != _TASKS_SOURCE and not x.startswith("gcal"))
     hub: list[dict] = []
     if hub_ids is None or hub_ids:
         try:
@@ -333,19 +440,25 @@ def widget_agenda(
         except Exception:
             errors.append("hub")
 
-    if wanted is None or _GCAL_SOURCE in wanted:
+    if wanted is None or any(x == _GCAL_SOURCE or x.startswith("gcal:") for x in wanted):
         try:
-            from agents.kaguya import calendar_prefs, gcal
+            from agents.kaguya import gcal
 
             # Sem os alertas de hábito ("Kaguya — Hábitos"): quem avisa é o app, e na agenda só poluiriam (mesma regra do Meu Dia).
-            events = gcal.list_events(start.isoformat(), end.isoformat(), exclude=(*gcal._DEFAULT_EXCLUDE, "Kaguya — Hábitos"))
-            hidden = hidden_gcal_calendars(calendar_prefs.get_calendar_prefs())
-            hub += gcal_hub_items([e for e in events if e.get("calendar_id") not in hidden], start, days)
+            events = [e for e in gcal.list_events(start.isoformat(), end.isoformat(), exclude=(*gcal._DEFAULT_EXCLUDE, "Kaguya — Hábitos")) if wants_gcal(e.get("calendar_id") or "", wanted, hidden)]
+            pref_color = {str(p["calendar_id"]).removeprefix("gcal:"): color_hex(p.get("color")) for p in prefs if p.get("color")}
+            native = {}
+            try:
+                native = {c["id"]: color_hex(c.get("bg_color")) for c in gcal.list_calendars()}
+            except Exception:
+                pass
+            gcolors = {cid: pref_color.get(cid) or native.get(cid) or "#4285F4" for cid in {e.get("calendar_id") or "" for e in events}}
+            hub += gcal_hub_items(events, start, days, gcolors)
         except Exception:  # Google fora do ar ou sem credencial: o resto da agenda continua
             errors.append(_GCAL_SOURCE)
 
     return {
-        "days": build_agenda(start, days, set(VALID_KINDS), tasks, hub),
+        "days": build_agenda(start, days, set(VALID_KINDS), tasks, hub, colors),
         "errors": errors,
         "updated_at": now_sp().isoformat(timespec="minutes"),
     }

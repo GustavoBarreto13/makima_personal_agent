@@ -26,9 +26,11 @@ object WidgetApi {
 
     suspend fun get(ctx: Context, path: String): ApiResult = call(ctx, "GET", path)
     suspend fun post(ctx: Context, path: String): ApiResult = call(ctx, "POST", path)
+    /** POST com corpo JSON. (O HttpURLConnection do Android não aceita PATCH: o servidor usa POST nessas rotas.) */
+    suspend fun post(ctx: Context, path: String, body: org.json.JSONObject): ApiResult = call(ctx, "POST", path, body.toString())
     suspend fun delete(ctx: Context, path: String): ApiResult = call(ctx, "DELETE", path)
 
-    private suspend fun call(ctx: Context, method: String, path: String): ApiResult = withContext(Dispatchers.IO) {
+    private suspend fun call(ctx: Context, method: String, path: String, body: String? = null): ApiResult = withContext(Dispatchers.IO) {
         val token = WidgetStore.token(ctx) ?: return@withContext ApiResult.LoginNeeded
         val base = WidgetStore.apiBase(ctx)
         if (base.isBlank()) return@withContext ApiResult.Offline
@@ -43,17 +45,17 @@ object WidgetApi {
                 if (method == "POST") {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
-                    outputStream.use { it.write("{}".toByteArray()) }
+                    outputStream.use { it.write((body ?: "{}").toByteArray()) }
                 }
             }
             val code = conn.responseCode
-            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             // Só método, caminho e status (nunca o token nem o conteúdo): é o que permite diagnosticar um widget vazio pelo logcat.
-            Log.i(TAG, "$method ${path.substringBefore('?')} -> $code (${body.length} bytes)")
+            Log.i(TAG, "$method ${path.substringBefore('?')} -> $code (${text.length} bytes)")
             when {
-                code in 200..299 -> ApiResult.Ok(runCatching { JSONObject(body) }.getOrDefault(JSONObject()))
+                code in 200..299 -> ApiResult.Ok(runCatching { JSONObject(text) }.getOrDefault(JSONObject()))
                 code == 401 || code == 403 -> { WidgetStore.markNeedsLogin(ctx); ApiResult.LoginNeeded }
-                code in 400..499 -> ApiResult.Rejected(code, runCatching { JSONObject(body).optString("detail") }.getOrDefault("").ifBlank { "Não foi possível." })
+                code in 400..499 -> ApiResult.Rejected(code, runCatching { JSONObject(text).optString("detail") }.getOrDefault("").ifBlank { "Não foi possível." })
                 else -> ApiResult.Offline
             }
         } catch (e: java.io.IOException) {
