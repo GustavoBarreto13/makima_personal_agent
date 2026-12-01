@@ -69,6 +69,7 @@ devolve erro de "menor que a última" e o widget recarrega.
 | **Assistindo** 4×2 (`+1 ep.` e próximo episódio) | Marin + Mai | `GET /api/animes/currently-watching`, `/schedule`; séries `/upcoming` + `PATCH …/episodes/…` |
 | **Diário** 4×2 (força da semana, Conselho do dia, "Escrever agora") | Violet (spec 076) | `GET /api/journal/strength`, `/counsel`; atalho `makima://violet/novo` |
 | **Pessoas** 4×2 (aniversário próximo, "pede um oi") | Komi (spec 077) | `GET /api/people/overview` |
+| **Filme de hoje** 2×2 e 4×2 (um filme sorteado da watchlist; "Outro" e "Vi hoje" com Desfazer) | Akane (spec 072) | `GET /api/movies/watchlist`; registrar a sessão pela rota de log do filme |
 
 Ainda sem desenho: viagem (Yato), metas, experimentos, não lidos da Central de Avisos, e-mails da Lucy, "o que assistir hoje" (Akane).
 
@@ -96,3 +97,5 @@ valores vêm de `tokens.json`; não inventar cor nova no Kotlin). Capas de livro
 5. **Sem Kotlin/Compose no projeto** (só Java + Capacitor). Glance exige `kotlin-android` e Compose no `build.gradle`.
 
 **Configuração do widget de hábito:** o anel (2×2) e a semana (4×1) deixam escolher *qual hábito* mostrar na tela de configuração (`GET /api/widgets/habits` ainda a criar).
+
+**Regra do filme de hoje:** o sorteio é determinístico pela data local (UTC-3), então o filme não muda a cada atualização do widget e é o mesmo em todos os aparelhos. "Outro" anda para o próximo de uma ordem embaralhada do dia (passa por todos antes de repetir). Quando o filme é visto, ele sai da watchlist e o widget sorteia outro. Modo discreto: "Filme da watchlist" e a contagem da fila, sem título.

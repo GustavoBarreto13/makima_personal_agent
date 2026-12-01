@@ -178,3 +178,14 @@
 
 /* Modo discreto por widget: chips por tipo logo abaixo do interruptor geral. */
 .dp-root .wg-dchips { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+
+/* Cinema (Akane): filme do dia — capa à esquerda (4×2), título e ações; no 2×2 só o título e os botões. */
+.dp-root .wg-cn { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+.dp-root .wg-cn-m { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; }
+.dp-root .wg-cn-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dp-root .wg-cn-t b { font-family: var(--ds-font-display); font-size: var(--ds-text-lg); line-height: 1.2; letter-spacing: -0.02em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dp-root .wg-cn[data-wide="false"] .wg-cn-t b { font-size: var(--ds-text-md); -webkit-line-clamp: 4; }
+.dp-root .wg-cn-t small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.dp-root .wg-cn-a { flex: none; display: flex; gap: 6px; }
+.dp-root .wg-cn-a .wg-step { flex: 1; }
+.dp-root .wg-cn-a .wg-undo { flex: 1; }

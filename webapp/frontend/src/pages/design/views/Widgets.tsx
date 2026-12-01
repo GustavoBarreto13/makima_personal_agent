@@ -11,6 +11,7 @@
 import { useMemo, useState } from 'react'
 import { Chip, Page, SectionHeader, SegmentedControl, SettingRow, Toggle } from '../../../design'
 import { ChatWidget } from '../widgets/ChatWidget'
+import { CinemaWidget } from '../widgets/CinemaWidget'
 import { DiaryWidget, FocusWidget, PeopleWidget, PlanWidget, WatchWidget } from '../widgets/ExtraWidgets'
 import { HabitGridWidget, HabitRingWidget, HabitWeekWidget } from '../widgets/HabitWidgets'
 import { ReadingBook, ReadingList, ReadingRow, ReadingSmall, type Last } from '../widgets/ReadingWidgets'
@@ -43,7 +44,6 @@ const IDEAS = [
   'Experimentos (Kaguya): check-in rápido do experimento de hoje.',
   'Avisos: não lidos da Central de Avisos, com toque para abrir.',
   'Lucy: e-mails importantes do digest da manhã.',
-  'Cinema (Akane): "o que assistir hoje" com a watchlist e o último filme visto.',
 ]
 
 export function WidgetsView() {
@@ -143,6 +143,8 @@ export function WidgetsView() {
           <FocusWidget cols={4} {...withD('extras')} />
           <PlanWidget cols={2} {...withD('extras')} />
           <PlanWidget cols={4} {...withD('extras')} />
+          <CinemaWidget cols={2} {...withD('extras')} />
+          <CinemaWidget cols={4} {...withD('extras')} />
           <WatchWidget {...withD('extras')} />
           <DiaryWidget {...withD('extras')} />
           <PeopleWidget {...withD('extras')} />

@@ -251,3 +251,36 @@ export const PEOPLE = {
     { name: 'Tio Zé', days: 45 },
   ],
 }
+
+// ── Cinema (Akane): filme de hoje, sorteado da watchlist ──────────────────────────────────────────────────
+
+export interface WMovie { id: string; title: string; year: number; runtime: number; genre: string; hue: number }
+
+/** Filmes com status 'watchlist' (GET /api/movies/watchlist). Dado fictício. */
+export const WATCHLIST: WMovie[] = [
+  { id: 'm1', title: 'Paddington 2', year: 2017, runtime: 103, genre: 'Comédia', hue: 25 },
+  { id: 'm2', title: 'Perfect Days', year: 2023, runtime: 124, genre: 'Drama', hue: 150 },
+  { id: 'm3', title: 'A Viagem de Chihiro', year: 2001, runtime: 125, genre: 'Animação', hue: 200 },
+  { id: 'm4', title: 'Aftersun', year: 2022, runtime: 102, genre: 'Drama', hue: 52 },
+  { id: 'm5', title: 'Ladrões de Bicicleta', year: 1948, runtime: 89, genre: 'Drama', hue: 285 },
+  { id: 'm6', title: 'Mad Max: Estrada da Fúria', year: 2015, runtime: 120, genre: 'Ação', hue: 40 },
+  { id: 'm7', title: 'Past Lives', year: 2023, runtime: 106, genre: 'Romance', hue: 350 },
+]
+
+/** "AAAA-MM-DD" pelas partes locais (UTC-3), nunca toISOString. */
+export function localDayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * O filme do dia: fixo para a data (o widget não troca a cada atualização) e sempre o mesmo em todos os aparelhos.
+ * `skips` é quantas vezes o usuário tocou em "Outro" hoje; cada toque anda para o próximo da ordem embaralhada do dia.
+ * A ordem é um embaralhamento determinístico pela data, então "Outro" nunca repete um filme antes de passar por todos.
+ */
+export function pickMovie(list: readonly WMovie[], dayKey: string, skips = 0): WMovie | undefined {
+  if (list.length === 0) return undefined
+  let seed = 0
+  for (const c of dayKey) seed = (seed * 31 + c.charCodeAt(0)) >>> 0
+  const order = list.map((m, i) => ({ m, k: ((seed ^ (i * 2654435761)) >>> 0) % 100003 })).sort((a, b) => a.k - b.k)
+  return order[skips % order.length].m
+}
