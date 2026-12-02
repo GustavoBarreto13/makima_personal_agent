@@ -273,6 +273,23 @@ def test_evento_do_google_traz_cor_horario_de_fim_e_local():
     assert (got["time"], got["end"], got["loc"], got["color"], got["source"]) == ("14:30", "15:15", "Sala 2", "#039BE5", "gcal:cal1")
 
 
+def test_atrasadas_entram_no_topo_da_agenda(client, token):
+    hoje = [{"id": 1, "title": "Velha", "type": "task", "due_date": "2026-10-16", "priority": 3},
+            {"id": 2, "title": "Ontem", "type": "task", "due_date": "2026-11-30"},
+            {"id": 3, "title": "Evento passado", "type": "event", "due_date": "2026-11-20"},      # compromisso nunca atrasa
+            {"id": 4, "title": "Feita", "type": "task", "due_date": "2026-11-01", "completed_at": "x"},
+            {"id": 5, "title": "De hoje", "type": "task", "due_date": "2026-12-02"}]               # hoje não é atrasada
+    with patch(f"{ROTA}.list_tasks_in_range", return_value=[]), patch(f"{ROTA}.aggregate", return_value={"items": [], "errors": []}), \
+         patch(f"{ROTA}.today_sp", return_value=date(2026, 12, 2)), patch(f"{ROTA}.tools_tasks.list_tasks_today", return_value={"overdue": hoje, "today": []}), \
+         patch("agents.kaguya.gcal.list_events", return_value=[]), patch("agents.kaguya.gcal.list_calendars", return_value=[]), \
+         patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[]):
+        r = client.get("/api/widgets/agenda?days=7", headers=_h(token)).json()
+        sem = client.get("/api/widgets/agenda?days=7&overdue=false", headers=_h(token)).json()
+        so_nami = client.get("/api/widgets/agenda?days=7&sources=nami", headers=_h(token)).json()
+    assert [(t["id"], t["due"]) for t in r["overdue"]] == [(1, "2026-10-16"), (2, "2026-11-30")]  # mais antiga primeiro
+    assert sem["overdue"] == [] and so_nami["overdue"] == []  # desligado, ou "tasks" desmarcado
+
+
 def test_agenda_so_dos_calendarios_escolhidos(client, token):
     evs = [{"summary": "A", "start": "2026-12-02T10:00:00-03:00", "end": "2026-12-02T11:00:00-03:00", "calendar_id": "c1"},
            {"summary": "B", "start": "2026-12-02T12:00:00-03:00", "end": "2026-12-02T13:00:00-03:00", "calendar_id": "c2"}]

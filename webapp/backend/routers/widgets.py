@@ -386,6 +386,24 @@ def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub
     return out
 
 
+MAX_OVERDUE = 50
+
+
+def overdue_items(rows: list[dict], today: str) -> list[dict]:
+    """Tarefas abertas com vencimento ANTES de hoje, as mais antigas primeiro (função pura).
+
+    É o que a Kaguya mostra em "Hoje" como atrasadas. O calendário de grade só mostra de hoje em diante, mas quem usa a agenda
+    no lugar do Google Calendar quer ver o que ficou para trás. Compromisso (`type=event`) nunca atrasa, e concluída não conta.
+    """
+    out = [
+        {"id": t["id"], "title": t.get("title") or "", "due": t.get("due_date"), "time": t.get("due_time"), "priority": t.get("priority") or 0}
+        for t in rows
+        if t.get("id") is not None and t.get("type") != "event" and not t.get("completed_at") and (t.get("due_date") or "9999") < today
+    ]
+    out.sort(key=lambda i: (i["due"] or "", i["time"] or "", i["id"]))
+    return out[:MAX_OVERDUE]
+
+
 def hidden_calendars(prefs: list[dict]) -> set[str]:
     """Ids ocultos no Calendário da Kaguya (`gcal:<id>`, `nami`…). Função pura."""
     return {str(p.get("calendar_id")) for p in prefs if p.get("visible") is False}
@@ -405,6 +423,7 @@ def widget_agenda(
     days: int = Query(30, ge=1, le=MAX_AGENDA_DAYS),
     sources: Optional[str] = Query(None, description="tasks, ids do hub (nami,komi,…) e gcal:<id> de cada calendário do Google. Vazio = o que o Calendário da Kaguya mostra."),
     kinds: Optional[str] = Query(None, description="obsoleto (APK antigo): ignorado — vale `sources`"),
+    overdue: bool = Query(True, description="inclui as tarefas atrasadas (abertas, vencidas antes de hoje), como a Kaguya mostra em Hoje"),
     _: dict = Depends(require_widget),
 ) -> dict:
     """Agenda dos próximos `days` dias (a partir de hoje): tudo que o Calendário da Kaguya mostra, salvo o que foi desmarcado."""
@@ -430,6 +449,13 @@ def widget_agenda(
             tasks = list_tasks_in_range(start.isoformat(), end.isoformat(), None, None)
         except Exception:
             errors.append(_TASKS_SOURCE)
+
+    late: list[dict] = []
+    if overdue and (wanted is None and "kaguya" not in hidden or wanted is not None and _TASKS_SOURCE in wanted):
+        try:
+            late = overdue_items(list(tools_tasks.list_tasks_today(None).get("overdue") or []), start.isoformat())
+        except Exception:
+            errors.append("overdue")
 
     hub_ids = None if wanted is None else sorted(x for x in wanted if x != _TASKS_SOURCE and not x.startswith("gcal"))
     hub: list[dict] = []
@@ -459,6 +485,7 @@ def widget_agenda(
 
     return {
         "days": build_agenda(start, days, set(VALID_KINDS), tasks, hub, colors),
+        "overdue": late,
         "errors": errors,
         "updated_at": now_sp().isoformat(timespec="minutes"),
     }

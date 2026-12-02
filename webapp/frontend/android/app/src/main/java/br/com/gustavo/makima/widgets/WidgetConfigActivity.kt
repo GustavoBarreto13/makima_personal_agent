@@ -119,6 +119,7 @@ class WidgetConfigActivity : ComponentActivity() {
         var source by remember { mutableStateOf(initial.optString("source", "view:myday")) }
         var groupByDay by remember { mutableStateOf(initial.optBoolean("groupByDay")) }
         var days by remember { mutableStateOf(initial.optInt("days", SourceKey.DEFAULT_AGENDA_DAYS)) }
+        var overdue by remember { mutableStateOf(initial.optBoolean("overdue", true)) }
         var agendaSources by remember { mutableStateOf(DEFAULT_AGENDA_SOURCES) }
         // Fontes marcadas. Vazio e sem escolha antiga = "as que o Calendário da Kaguya mostra" (os `on` do servidor).
         var picked by remember { mutableStateOf(initial.optString("sources", "").split(",").filter { it.isNotBlank() }.toSet()) }
@@ -171,6 +172,8 @@ class WidgetConfigActivity : ComponentActivity() {
                 SourceKey.KIND_AGENDA -> {
                     Text("Período", style = MaterialTheme.typography.titleSmall)
                     for ((n, label) in AGENDA_PERIODS) ChoiceRow(label, days == n) { days = n }
+                    SwitchRow("Mostrar tarefas atrasadas", overdue) { overdue = it }
+                    Text("Como em Hoje na Kaguya: as tarefas abertas que venceram antes de hoje, no topo, com a caixinha de concluir.", style = MaterialTheme.typography.bodySmall)
                     Text("Mostrar", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     Text("Começa como o seu Calendário da Kaguya; desmarque o que não quiser ver. Toque na bolinha para trocar a cor (vale também no Calendário).", style = MaterialTheme.typography.bodySmall)
                     for (group in agendaSources.map { it.group }.distinct()) {
@@ -227,7 +230,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         SourceKey.KIND_AGENDA -> {
                             // Igual ao padrão do Calendário = não guarda nada (acompanha o que o usuário mostrar/ocultar lá depois).
                             val defaults = agendaSources.filter { it.on }.map { it.id }.toSet()
-                            cfg.put("days", days).put("sources", if (picked == defaults || picked.isEmpty()) "" else picked.sorted().joinToString(","))
+                            cfg.put("days", days).put("overdue", overdue).put("sources", if (picked == defaults || picked.isEmpty()) "" else picked.sorted().joinToString(","))
                         }
                         "habit" -> cfg.put("habitId", habitId)
                     }

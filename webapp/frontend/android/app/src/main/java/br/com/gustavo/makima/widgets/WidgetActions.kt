@@ -31,6 +31,7 @@ class CompleteTaskAction : ActionCallback {
         val id = parameters[KEY_ID] ?: return
         val title = parameters[KEY_TITLE].orEmpty()
         if (failed(context, WidgetApi.post(context, "/api/widgets/tasks/$id/complete"))) return
+        WidgetCache.removeFromAgendaOverdue(context, id)
         WidgetCache.mutateTasks(context) { items -> (0 until items.length()).map { items.getJSONObject(it) }.filter { it.getInt("id") != id } }
         WidgetStore.setUndo(context, "task", id, "Concluída")
         WidgetUpdater.afterAction(context)
@@ -74,6 +75,17 @@ object WidgetCache {
             o.put("items", JSONArray(items))
             o.put("total", maxOf(0, c.data.optInt("total") - ((c.data.optJSONArray("items")?.length() ?: 0) - items.size)))
             o.put("late", items.count { it.optBoolean("late") })
+            WidgetStore.saveCache(ctx, key, o, c.fetchedAt)
+        }
+    }
+
+    /** Tira a tarefa concluída da seção "Atrasadas" da agenda em cache (a lista de tarefas é tratada em [mutateTasks]). */
+    fun removeFromAgendaOverdue(ctx: Context, taskId: Int) {
+        for (key in WidgetUpdater.cachedKeys(ctx).filter { it.startsWith("agenda|") }) {
+            val c = WidgetStore.cached(ctx, key) ?: continue
+            val old = c.data.optJSONArray("overdue") ?: continue
+            val o = JSONObject(c.data.toString())
+            o.put("overdue", JSONArray((0 until old.length()).map { old.getJSONObject(it) }.filter { it.getInt("id") != taskId }))
             WidgetStore.saveCache(ctx, key, o, c.fetchedAt)
         }
     }

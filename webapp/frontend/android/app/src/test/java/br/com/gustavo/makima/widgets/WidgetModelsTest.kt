@@ -63,9 +63,12 @@ class WidgetModelsTest {
 
     @Test
     fun leAgendaPorDia() {
-        val days = parseAgenda(
-            JSONObject("""{"days":[{"date":"2026-12-02","items":[{"kind":"event","title":"Reunião","time":"14:30","source":"gcal"}]},{"date":"2026-12-03","items":[]}]}"""),
+        val payload = parseAgenda(
+            JSONObject("""{"days":[{"date":"2026-12-02","items":[{"kind":"event","title":"Reunião","time":"14:30","source":"gcal"}]},{"date":"2026-12-03","items":[]}],
+                "overdue":[{"id":7,"title":"Velha","due":"2026-10-16","time":null,"priority":3}]}"""),
         )
+        val days = payload.days
+        assertEquals("Velha", payload.overdue[0].title); assertEquals(true, payload.overdue[0].late)
         assertEquals(2, days.size)
         assertEquals("14:30", days[0].items[0].time)
         assertTrue(days[1].items.isEmpty())
@@ -76,7 +79,7 @@ class WidgetModelsTest {
         val d = parseAgenda(JSONObject("""{"days":[{"date":"2026-12-02","items":[
             {"kind":"event","title":"Reunião","time":"14:30","end":"15:15","loc":"Sala 2","color":"#039BE5","source":"gcal:c1","id":null},
             {"kind":"task","title":"Pagar","time":null,"end":null,"loc":null,"color":null,"source":"kaguya","id":42}]}]}"""))
-        val (ev, tarefa) = d[0].items
+        val (ev, tarefa) = d.days[0].items
         assertEquals("15:15", ev.end); assertEquals("Sala 2", ev.loc); assertEquals("#039BE5", ev.color); assertNull(ev.id)
         assertEquals(42, tarefa.id); assertNull(tarefa.color)
     }
@@ -91,12 +94,20 @@ class WidgetModelsTest {
     }
 
     @Test
+    fun dataCurtaDoQueFicouParaTras() {
+        assertEquals("Ontem", pastLabel("2026-11-30", today = "2026-12-01"))
+        assertEquals("sáb 28", pastLabel("2026-11-28", today = "2026-12-01"))
+        assertEquals("16 out", pastLabel("2026-10-16", today = "2026-12-01")) // mais de uma semana: o mês entra
+    }
+
+    @Test
     fun chaveDeCacheEPathDaFonte() {
         val key = SourceKey.of(SourceKey.KIND_TASKS, JSONObject().put("source", "tag:#estudo"))
         assertEquals("tasks|tag:#estudo", key)
         assertEquals("/api/widgets/tasks?source=tag%3A%23estudo", SourceKey.path(key!!))
         // Sem fontes escolhidas, o servidor usa o que o Calendário da Kaguya mostra; o período padrão é de 30 dias (sem o limite de 7).
         assertEquals("/api/widgets/agenda?days=30", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject())!!))
+        assertEquals("/api/widgets/agenda?days=30&overdue=false", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject().put("overdue", false))!!))
         assertEquals("/api/widgets/agenda?days=90&sources=tasks,nami", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject().put("days", 90).put("sources", "tasks,nami"))!!))
         assertEquals("/api/widgets/habits", SourceKey.path(SourceKey.of(SourceKey.KIND_HABITS, JSONObject())!!))
     }

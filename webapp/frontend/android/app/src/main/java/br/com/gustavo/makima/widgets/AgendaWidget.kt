@@ -15,6 +15,9 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.LocalContext
+import androidx.glance.action.actionParametersOf
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -52,7 +55,7 @@ private fun agentOf(kind: String) = when (kind) { "birthday" -> "komi"; "bill" -
 private fun glyph(kind: String) = when (kind) { "task" -> "☐"; "birthday" -> "✦"; "bill" -> "R$"; "session" -> "▶"; "reading" -> "▤"; "diary" -> "✎"; else -> "◷" }
 
 @Composable
-private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<List<AgendaDay>>) {
+private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<AgendaPayload>) {
     val c = WColors("kaguya")
     val g = gridOf(LocalSize.current)
     val discreet = cfg.optBoolean("discreet")
@@ -62,15 +65,16 @@ private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<List<AgendaD
     WidgetCard(c, onClick = openApp(ctx, "makima://kaguya")) {
         Column(modifier = GlanceModifier.fillMaxSize()) {
             if (StateBody(c, ctx, load)) return@Column
-            val data = load as Load.Data<List<AgendaDay>>
-            val all = data.value
+            val data = load as Load.Data<AgendaPayload>
+            val all = data.value.days
+            val late = data.value.overdue
             val flat = all.flatMap { d -> d.items.map { d to it } }
             val title = if (days == 1) "Hoje" else if (days <= 7) "Próx. $days dias" else "Agenda"
             if (g.cols <= 2 && g.rows <= 2) {
-                NextEvent(c, flat, discreet, today)
+                NextEvent(c, ctx, flat, late, discreet, today)
             } else {
                 WidgetHeader(c, title, null, if (data.stale) null else openApp(ctx, "makima://kaguya/nova"), narrow = g.cols <= 2)
-                if (flat.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, ctx, all, g, discreet, today)
+                if (flat.isEmpty() && late.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, ctx, all, late, g, discreet, today)
             }
             StaleLine(c, load)
         }
@@ -79,7 +83,21 @@ private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<List<AgendaD
 
 /** 2×2: o PRÓXIMO compromisso (não tarefa) em destaque, e o que vem depois. */
 @Composable
-private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discreet: Boolean, today: String) {
+private fun NextEvent(c: WColors, ctx: Context, flat: List<Pair<AgendaDay, AgendaItem>>, late: List<TaskItem>, discreet: Boolean, today: String) {
+    // Só atrasadas (nada marcado daqui para a frente): a mais antiga em destaque, com a caixinha de concluir.
+    if (flat.isEmpty() && late.isNotEmpty()) {
+        val t = late.first()
+        if (discreet) return Message(c, "${late.size} ${if (late.size == 1) "atrasada" else "atrasadas"}")
+        Column(modifier = GlanceModifier.fillMaxSize().clickable(openApp(ctx, "makima://kaguya/tarefa/${t.id}"))) {
+            WText("Atrasada", c.danger, 12, bold = true)
+            WText(t.title, c.ink1, 16, bold = true, maxLines = 4, modifier = GlanceModifier.defaultWeight())
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                WText((t.due?.let { pastLabel(it, today) } ?: "") + if (late.size > 1) " · +${late.size - 1}" else "", c.danger, 12, modifier = GlanceModifier.defaultWeight())
+                CheckBox(c, false, t.priority, actionRunCallback<CompleteTaskAction>(actionParametersOf(KEY_ID to t.id, KEY_TITLE to t.title)))
+            }
+        }
+        return
+    }
     val first = flat.firstOrNull { it.second.kind != "task" } ?: flat.firstOrNull() ?: return Message(c, "Nada marcado")
     val second = flat.firstOrNull { it !== first && it.second.kind != "task" } ?: flat.firstOrNull { it !== first }
     val k = WColors(agentOf(first.second.kind))
@@ -90,7 +108,7 @@ private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discr
         }
         WText(if (discreet) "${flat.size} ${if (flat.size == 1) "compromisso" else "compromissos"}" else first.second.title, c.ink1, 16, bold = true, maxLines = 3, modifier = GlanceModifier.defaultWeight())
         if (!discreet && second != null) WText(second.second.title, c.ink3, 12)
-        WText("${flat.size} ${if (flat.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
+        WText("${flat.size} ${if (flat.size == 1) "item" else "itens"}" + if (late.isNotEmpty()) " · ${late.size} atrasadas" else "", if (late.isNotEmpty()) c.danger else c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
     }
 }
 
@@ -100,13 +118,29 @@ private fun NextEvent(c: WColors, flat: List<Pair<AgendaDay, AgendaItem>>, discr
  * No modo discreto cada dia mostra só a contagem.
  */
 @Composable
-private fun ColumnScope.DayList(c: WColors, ctx: Context, all: List<AgendaDay>, g: Grid, discreet: Boolean, today: String) {
+private fun ColumnScope.DayList(c: WColors, ctx: Context, all: List<AgendaDay>, late: List<TaskItem>, g: Grid, discreet: Boolean, today: String) {
     val pendingToday = all.firstOrNull { it.date == today }?.items?.count { it.kind == "task" } ?: 0
     LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+        // "Atrasadas" no topo, como em Hoje na Kaguya: tarefas abertas que venceram antes de hoje (a grade do calendário só olha para a frente).
+        if (late.isNotEmpty()) {
+            item { WText("Atrasadas · ${late.size}", c.danger, 12, bold = true, modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp)) }
+            if (discreet) item { WText("${late.size} ${if (late.size == 1) "tarefa" else "tarefas"}", c.ink3, 12, modifier = GlanceModifier.padding(bottom = 4.dp)) }
+            else items(late.size) { i -> OverdueRow(c, late[i], today) }
+        }
         if (pendingToday > 0 && g.rows >= 3) item {
             WText("$pendingToday ${if (pendingToday == 1) "tarefa pendente" else "tarefas pendentes"}", c.accentText, 12, bold = true, modifier = GlanceModifier.padding(bottom = 4.dp))
         }
         items(all.size) { i -> DayRow(c, ctx, all[i], discreet, today, wide = g.cols >= 3) }
+    }
+}
+
+@Composable
+private fun OverdueRow(c: WColors, t: TaskItem, today: String) {
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        CheckBox(c, false, t.priority, actionRunCallback<CompleteTaskAction>(actionParametersOf(KEY_ID to t.id, KEY_TITLE to t.title)))
+        Column(modifier = GlanceModifier.defaultWeight().clickable(openApp(LocalContext.current, "makima://kaguya/tarefa/${t.id}"))) { WText(t.title, c.ink1, 14, maxLines = 2) }
+        Spacer(GlanceModifier.width(8.dp))
+        WText(t.due?.let { pastLabel(it, today) } ?: "", c.danger, 12)
     }
 }
 

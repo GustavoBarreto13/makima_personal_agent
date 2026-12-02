@@ -97,7 +97,7 @@ data class CachedPayload(val data: JSONObject, val fetchedAt: Long)
 object SourceKey {
     fun of(kind: String, cfg: JSONObject): String? = when (kind) {
         KIND_TASKS -> "tasks|" + cfg.optString("source", "view:myday")
-        KIND_AGENDA -> "agenda|" + cfg.optInt("days", DEFAULT_AGENDA_DAYS) + "|" + cfg.optString("sources", "")
+        KIND_AGENDA -> "agenda|" + cfg.optInt("days", DEFAULT_AGENDA_DAYS) + "|" + cfg.optString("sources", "") + "|" + if (cfg.optBoolean("overdue", true)) "1" else "0"
         KIND_HABITS -> "habits"
         else -> null
     }
@@ -107,7 +107,7 @@ object SourceKey {
         val parts = key.split("|")
         return when (parts[0]) {
             "tasks" -> "/api/widgets/tasks?source=" + java.net.URLEncoder.encode(parts[1], "UTF-8")
-            "agenda" -> "/api/widgets/agenda?days=${parts[1]}" + if (parts[2].isBlank()) "" else "&sources=${parts[2]}"
+            "agenda" -> "/api/widgets/agenda?days=${parts[1]}" + (if (parts[2].isBlank()) "" else "&sources=${parts[2]}") + (if (parts.getOrNull(3) == "0") "&overdue=false" else "")
             else -> "/api/widgets/habits"
         }
     }

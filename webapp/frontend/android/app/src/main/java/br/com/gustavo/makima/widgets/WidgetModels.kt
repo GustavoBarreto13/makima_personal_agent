@@ -36,6 +36,14 @@ fun shiftDay(day: String, n: Int): String {
     return "%04d-%02d-%02d".format(Locale.ROOT, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
 }
 
+private val MONTHS = arrayOf("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+
+/** Data curta para o que ficou para trás: "Ontem" ou "qua 25" até uma semana atrás; antes disso o mês entra ("16 out"). */
+fun pastLabel(day: String, today: String = dayKey()): String {
+    val near = (1..7).any { shiftDay(today, -it) == day }
+    return if (near) (dayLabel(day, today) ?: day) else "${day.takeLast(2).toInt()} ${MONTHS[day.substring(5, 7).toInt() - 1]}"
+}
+
 /** Rótulo do dia para a lista: Hoje, Amanhã, Ontem ou "qua 3" — sempre relativo a [today], não ao relógio do aparelho. */
 fun dayLabel(day: String?, today: String = dayKey()): String? {
     if (day == null) return null
@@ -67,9 +75,14 @@ fun parseTasks(o: JSONObject): TasksPayload {
 data class AgendaItem(val kind: String, val title: String, val time: String?, val source: String, val end: String? = null, val loc: String? = null, val color: String? = null, val id: Int? = null)
 data class AgendaDay(val date: String, val items: List<AgendaItem>)
 
-fun parseAgenda(o: JSONObject): List<AgendaDay> {
+/** `overdue` = tarefas abertas vencidas antes de hoje (como a Kaguya mostra em Hoje), mais antigas primeiro. */
+data class AgendaPayload(val days: List<AgendaDay>, val overdue: List<TaskItem>)
+
+fun parseAgenda(o: JSONObject): AgendaPayload {
     val days = o.optJSONArray("days") ?: JSONArray()
-    return (0 until days.length()).map { i ->
+    val late = o.optJSONArray("overdue") ?: JSONArray()
+    val overdue = (0 until late.length()).map { i -> late.getJSONObject(i).let { TaskItem(it.getInt("id"), it.optString("title"), it.optStringOrNull("due"), it.optStringOrNull("time"), it.optInt("priority"), true) } }
+    val parsed = (0 until days.length()).map { i ->
         val d = days.getJSONObject(i)
         val arr = d.optJSONArray("items") ?: JSONArray()
         AgendaDay(d.getString("date"), (0 until arr.length()).map { j ->
@@ -77,6 +90,7 @@ fun parseAgenda(o: JSONObject): List<AgendaDay> {
             AgendaItem(it.optString("kind"), it.optString("title"), it.optStringOrNull("time"), it.optString("source"), it.optStringOrNull("end"), it.optStringOrNull("loc"), it.optStringOrNull("color"), if (it.isNull("id") || !it.has("id")) null else it.optInt("id"))
         })
     }
+    return AgendaPayload(parsed, overdue)
 }
 
 // ── Hábitos ───────────────────────────────────────────────────────────────────────────────────────────
