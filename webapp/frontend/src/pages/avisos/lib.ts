@@ -1,38 +1,52 @@
 // Funções puras da Central de Avisos: rotas por hash, agrupamento por dia (fuso local), texto das imagens.
 
 import { AGENTS, type AgentInfo } from '../../design/core/agents'
-import type { Notice, View } from './types'
+import type { Notice, ReadFilter, View } from './types'
 
-// ── rotas por hash: #nao-lidas · #todas · #newsletters · #arquivadas · #canais · #remetentes · #nao-lidas/ler/12 ──
+// ── rotas por hash: #notificacoes[/lidas] · #newsletters[/lidas] · #arquivadas · #canais · #remetentes ──
+// A leitura é `<aba>[/lidas]/ler/<id>`. `#nao-lidas` e `#todas` (links antigos) abrem Notificações.
 
 export interface Route {
   view: View
+  /** Só em Notificações e Newsletters: não lidas (padrão) ou lidas. */
+  filter?: ReadFilter
   /** Aviso aberto na leitura. */
   id?: number
 }
 
 const SLUG: Record<View, string> = {
-  unread: 'nao-lidas', all: 'todas', newsletters: 'newsletters', archived: 'arquivadas', channels: 'canais', senders: 'remetentes',
+  notifications: 'notificacoes', newsletters: 'newsletters', archived: 'arquivadas', channels: 'canais', senders: 'remetentes',
 }
-const BY_SLUG = Object.fromEntries(Object.entries(SLUG).map(([view, slug]) => [slug, view as View])) as Record<string, View>
+const BY_SLUG: Record<string, View> = {
+  ...Object.fromEntries(Object.entries(SLUG).map(([view, slug]) => [slug, view as View])),
+  'nao-lidas': 'notifications',
+  todas: 'notifications',
+}
+
+/** Notificações e Newsletters têm o par Não lidas · Lidas; as demais telas não. */
+export const hasReadFilter = (view: View): boolean => view === 'notifications' || view === 'newsletters'
 
 export function routeFromHash(hash: string): Route {
   const parts = hash.replace(/^#/, '').split('/').filter(Boolean)
-  // Link curto vindo de push/deep link: #ler/41 (sem saber de qual aba veio).
+  // Link curto vindo de push/deep link: #ler/41 (sem saber de qual aba veio — a tela corrige se for newsletter).
   if (parts[0] === 'ler') {
     const id = Number(parts[1])
-    return Number.isInteger(id) && id > 0 ? { view: 'all', id } : { view: 'unread' }
+    return Number.isInteger(id) && id > 0 ? { view: 'notifications', filter: 'unread', id } : { view: 'notifications', filter: 'unread' }
   }
-  const view = BY_SLUG[parts[0] ?? ''] ?? 'unread'
-  if (parts[1] === 'ler') {
-    const id = Number(parts[2])
-    if (Number.isInteger(id) && id > 0) return { view, id }
+  const view = BY_SLUG[parts[0] ?? ''] ?? 'notifications'
+  const rest = parts.slice(1)
+  const filter: ReadFilter | undefined = hasReadFilter(view) ? (rest[0] === 'lidas' ? 'read' : 'unread') : undefined
+  if (rest[0] === 'lidas') rest.shift()
+  if (rest[0] === 'ler') {
+    const id = Number(rest[1])
+    if (Number.isInteger(id) && id > 0) return { view, filter, id }
   }
-  return { view }
+  return filter ? { view, filter } : { view }
 }
 
 export function hashFor(route: Route): string {
-  return route.id ? `${SLUG[route.view]}/ler/${route.id}` : SLUG[route.view]
+  const base = route.filter === 'read' && hasReadFilter(route.view) ? `${SLUG[route.view]}/lidas` : SLUG[route.view]
+  return route.id ? `${base}/ler/${route.id}` : base
 }
 
 // ── datas: sempre as partes LOCAIS do navegador (America/Sao_Paulo), nunca toISOString().slice ──

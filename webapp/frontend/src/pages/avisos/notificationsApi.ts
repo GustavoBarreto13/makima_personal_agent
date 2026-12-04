@@ -12,8 +12,9 @@ export const AVISOS_CHANGED = 'avisos:changed'
 export const notifyChanged = (): void => { window.dispatchEvent(new Event(AVISOS_CHANGED)) }
 
 export const avisosApi = {
-  list: (view: ListView, opts: { agent?: string | null; cursor?: number | null; limit?: number } = {}) => {
+  list: (view: ListView, opts: { read?: boolean; agent?: string | null; cursor?: number | null; limit?: number } = {}) => {
     const q = new URLSearchParams({ view, limit: String(opts.limit ?? 40) })
+    if (opts.read !== undefined) q.set('read', String(opts.read))
     if (opts.agent) q.set('agent', opts.agent)
     if (opts.cursor) q.set('cursor', String(opts.cursor))
     return api.get<NoticePage>(`${BASE}?${q}`)

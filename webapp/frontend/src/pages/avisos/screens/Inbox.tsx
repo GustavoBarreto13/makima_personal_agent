@@ -1,37 +1,52 @@
-// Lista de avisos + leitura: Não lidas, Todas, Newsletters e Arquivadas.
+// Lista de avisos + leitura: Notificações e Newsletters (cada uma com Não lidas · Lidas) e Arquivadas (as duas juntas).
 // Desktop largo: duas colunas (lista à esquerda, leitura à direita). Celular: a lista, e o aviso abre em tela cheia.
 // Todas as ações são otimistas e têm Desfazer; o sino e a navegação recontam pelo evento `avisos:changed`.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Button, Chip, confirm, EmptyState, ErrorState, LoadingState, toast, todayISO, useHotkeys, type ReaderPrefs,
+  Button, Chip, confirm, EmptyState, ErrorState, LoadingState, SegmentedControl, toast, todayISO, useHotkeys, type ReaderPrefs,
 } from '../../../design'
 import { parseDeepLink } from '../../../lib/deepLink'
 import { Reader } from '../components/Reader'
 import { NoticeRow } from '../components/NoticeRow'
-import { agentOf, groupByDay, type Route } from '../lib'
+import { agentOf, groupByDay, hasReadFilter, type Route } from '../lib'
 import { avisosApi, notifyChanged } from '../notificationsApi'
-import type { ListView, Notice } from '../types'
+import type { ListView, Notice, ReadFilter } from '../types'
 
-const EMPTY: Record<ListView, { icon: 'inbox' | 'mail' | 'archive'; title: string; hint: string }> = {
-  unread: { icon: 'inbox', title: 'Tudo lido', hint: 'Nenhum aviso novo. Quando um agente mandar algo, aparece aqui.' },
-  all: { icon: 'inbox', title: 'Nada por aqui ainda', hint: 'Digests, lembretes, alertas e newsletters dos agentes ficam guardados nesta lista.' },
-  newsletters: { icon: 'mail', title: 'Nenhuma newsletter', hint: 'As newsletters que a Lucy encontrar na caixa de entrada chegam aqui, prontas para ler.' },
-  archived: { icon: 'archive', title: 'Arquivo vazio', hint: 'O que você arquivar fica guardado aqui.' },
+type EmptyCopy = { icon: 'inbox' | 'mail' | 'archive'; title: string; hint: string }
+
+const EMPTY: Record<ListView, Record<ReadFilter, EmptyCopy>> = {
+  notifications: {
+    unread: { icon: 'inbox', title: 'Tudo lido', hint: 'Nenhuma notificação nova. Quando um agente mandar algo, aparece aqui.' },
+    read: { icon: 'inbox', title: 'Nada lido ainda', hint: 'As notificações que você abrir ficam guardadas aqui.' },
+  },
+  newsletters: {
+    unread: { icon: 'mail', title: 'Nenhuma newsletter nova', hint: 'As newsletters que a Lucy encontrar na caixa de entrada chegam aqui, prontas para ler.' },
+    read: { icon: 'mail', title: 'Nenhuma newsletter lida', hint: 'As edições que você abrir ficam guardadas aqui.' },
+  },
+  archived: {
+    unread: { icon: 'archive', title: 'Arquivo vazio', hint: 'O que você arquivar (notificações e newsletters) fica guardado aqui.' },
+    read: { icon: 'archive', title: 'Arquivo vazio', hint: 'O que você arquivar (notificações e newsletters) fica guardado aqui.' },
+  },
 }
+
+const READ_OPTIONS = [{ value: 'unread' as const, label: 'Não lidas' }, { value: 'read' as const, label: 'Lidas' }]
 
 export interface InboxProps {
   view: ListView
+  /** Não lidas ou Lidas (só vale em Notificações e Newsletters). */
+  filter: ReadFilter
   selectedId: number | undefined
-  goto: (route: Route) => void
+  /** `replace` troca a entrada do histórico em vez de empilhar (usado ao corrigir a aba de um link curto). */
+  goto: (route: Route, replace?: boolean) => void
   /** Muda quando algo de fora (ex.: "marcar tudo como lido") pede para recarregar a lista. */
   rev: number
   prefs: ReaderPrefs
   onPrefs: (patch: Partial<ReaderPrefs>) => void
 }
 
-export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProps) {
+export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: InboxProps) {
   const navigate = useNavigate()
   const [items, setItems] = useState<Notice[]>([])
   const [cursor, setCursor] = useState<number | null>(null)
@@ -41,26 +56,29 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
   const [detail, setDetail] = useState<Notice | null>(null)
   const today = useMemo(() => todayISO(), [])
 
+  // Em Arquivadas não há filtro de leitura; nas outras abas o par Não lidas · Lidas manda para o servidor.
+  const readOpts = useMemo(() => (hasReadFilter(view) ? { read: filter === 'read' } : {}), [view, filter])
+
   const load = useCallback(async () => {
     setState((s) => (s === 'ready' ? s : 'loading'))
     try {
-      const page = await avisosApi.list(view)
+      const page = await avisosApi.list(view, readOpts)
       setItems(page.items)
       setCursor(page.next_cursor)
       setState('ready')
     } catch {
       setState('error')
     }
-  }, [view])
+  }, [view, readOpts])
 
-  useEffect(() => { setAgentFilter(null) }, [view])
+  useEffect(() => { setAgentFilter(null) }, [view, filter])
   useEffect(() => { void load() }, [load, rev])
 
   const loadMore = async () => {
     if (!cursor) return
     setMore(true)
     try {
-      const page = await avisosApi.list(view, { cursor })
+      const page = await avisosApi.list(view, { ...readOpts, cursor })
       setItems((cur) => [...cur, ...page.items.filter((p) => !cur.some((c) => c.id === p.id))])
       setCursor(page.next_cursor)
     } catch {
@@ -82,6 +100,8 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
     setDetail((d) => (d && d.id === selectedId ? d : null))
     avisosApi.get(selectedId).then((full) => {
       if (!alive) return
+      // Link curto (#ler/<id>) não sabe a aba: se for newsletter, corrige para o espaço certo.
+      if (full.kind === 'newsletter' && view === 'notifications') { goto({ view: 'newsletters', filter: 'unread', id: full.id }, true); return }
       if (full.read) { setDetail(full); return }
       const now = new Date().toISOString()
       setDetail({ ...full, read: true, read_at: now })
@@ -89,7 +109,7 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
       avisosApi.setState(full.id, { read: true }).then(notifyChanged).catch(() => { /* a leitura não falha por isso */ })
     }).catch(() => { if (alive) toast('Não encontrei esse aviso.', { tone: 'error' }) })
     return () => { alive = false }
-  }, [selectedId, patchLocal])
+  }, [selectedId, patchLocal, view, goto])
 
   const toggleRead = useCallback(async (n: Notice) => {
     const read = !n.read
@@ -107,7 +127,7 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
     const archived = !n.archived
     // Sai da lista atual (Arquivadas ↔ as demais) e, se estava aberto, volta para a lista.
     setItems((cur) => cur.filter((x) => x.id !== n.id))
-    if (selectedId === n.id) goto({ view })
+    if (selectedId === n.id) goto({ view, filter })
     try {
       await avisosApi.setState(n.id, { archived })
       notifyChanged()
@@ -118,11 +138,11 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
       void load()
       toast('Não consegui arquivar.', { tone: 'error' })
     }
-  }, [goto, load, selectedId, view])
+  }, [filter, goto, load, selectedId, view])
 
   const archiveRead = async () => {
     try {
-      const { ids, count } = await avisosApi.bulk({ action: 'archive_read' })
+      const { ids, count } = await avisosApi.bulk({ action: 'archive_read', view })
       if (!count) { toast('Nenhum aviso lido para arquivar.'); return }
       notifyChanged()
       void load()
@@ -146,7 +166,7 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
     try {
       await avisosApi.hideSender(senderId)
       setItems((cur) => cur.filter((x) => x.sender_id !== senderId))
-      goto({ view })
+      goto({ view, filter })
       notifyChanged()
       toast('Newsletter oculta.', { undo: () => { void avisosApi.unhideSender(senderId).then(() => void load()) } })
     } catch {
@@ -167,7 +187,7 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
     try {
       const res = await avisosApi.unsubscribe(senderId)
       setItems((cur) => cur.filter((x) => x.sender_id !== senderId))
-      goto({ view })
+      goto({ view, filter })
       notifyChanged()
       toast(res.message)
       if (res.action === 'open' && res.url) {
@@ -187,8 +207,8 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
     if (!visible.length) return
     const i = visible.findIndex((n) => n.id === selectedId)
     const target = i === -1 ? (step === 1 ? 0 : visible.length - 1) : Math.min(Math.max(i + step, 0), visible.length - 1)
-    goto({ view, id: visible[target].id })
-  }, [goto, selectedId, view, visible])
+    goto({ view, filter, id: visible[target].id })
+  }, [filter, goto, selectedId, view, visible])
 
   const current = detail ?? visible.find((n) => n.id === selectedId) ?? null
   useHotkeys([
@@ -206,8 +226,16 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
   return (
     <div className={`av-split${selectedId ? ' av-has-sel' : ''}`}>
       <section className="av-list" aria-label="Avisos">
-        {(agents.length > 1 || view === 'all') && (
+        {(hasReadFilter(view) || agents.length > 1) && (
           <div className="av-filters">
+            {hasReadFilter(view) && (
+              <SegmentedControl
+                label="Filtrar por leitura"
+                value={filter}
+                options={READ_OPTIONS}
+                onChange={(next) => goto({ view, filter: next })}
+              />
+            )}
             {agents.length > 1 && (
               <span className="av-chips" role="group" aria-label="Filtrar por agente">
                 <Chip on={agentFilter === null} onClick={() => setAgentFilter(null)}>Todos</Chip>
@@ -216,12 +244,12 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
                 ))}
               </span>
             )}
-            {view === 'all' && <Button size="sm" icon="archive" onClick={() => void archiveRead()}>Arquivar lidas</Button>}
+            {hasReadFilter(view) && filter === 'read' && <Button size="sm" icon="archive" onClick={() => void archiveRead()}>Arquivar lidas</Button>}
           </div>
         )}
         {state === 'loading' && <LoadingState variant="row" count={6} />}
         {state === 'error' && <ErrorState onRetry={() => void load()} />}
-        {state === 'ready' && visible.length === 0 && <EmptyState icon={EMPTY[view].icon} title={EMPTY[view].title} hint={EMPTY[view].hint} />}
+        {state === 'ready' && visible.length === 0 && <EmptyState icon={EMPTY[view][filter].icon} title={EMPTY[view][filter].title} hint={EMPTY[view][filter].hint} />}
         {state === 'ready' && groups.map((g) => (
           <div key={g.key} className="av-day">
             <h3 className="av-day-h ds-mono">{g.label}</h3>
@@ -231,7 +259,7 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
                   key={n.id}
                   notice={n}
                   selected={n.id === selectedId}
-                  onOpen={() => goto({ view, id: n.id })}
+                  onOpen={() => goto({ view, filter, id: n.id })}
                   onToggleRead={() => void toggleRead(n)}
                   onToggleArchive={() => void toggleArchive(n)}
                 />
@@ -251,7 +279,7 @@ export function Inbox({ view, selectedId, goto, rev, prefs, onPrefs }: InboxProp
               notice={detail}
               prefs={prefs}
               onPrefs={onPrefs}
-              onBack={() => goto({ view })}
+              onBack={() => goto({ view, filter })}
               onToggleRead={() => void toggleRead(detail)}
               onToggleArchive={() => void toggleArchive(detail)}
               onOpenAgent={openAgent(detail)}

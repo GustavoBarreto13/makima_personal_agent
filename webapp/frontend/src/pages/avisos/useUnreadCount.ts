@@ -6,7 +6,7 @@ import { useAutoRefresh } from '../../design'
 import { AVISOS_CHANGED, avisosApi } from './notificationsApi'
 import type { UnreadCount } from './types'
 
-const EMPTY: UnreadCount = { total: 0, by_agent: {} }
+const EMPTY: UnreadCount = { total: 0, by_agent: {}, newsletters: 0 }
 
 export function useUnreadCount(): UnreadCount {
   const [count, setCount] = useState<UnreadCount>(EMPTY)

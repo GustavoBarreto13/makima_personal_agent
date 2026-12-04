@@ -124,6 +124,40 @@ def test_list_pagina_por_cursor_e_nao_devolve_corpo():
     assert sel.call_args.args[1]["lim"] == 3  # pede um a mais para saber se há próxima página
 
 
+def test_list_notificacoes_exclui_newsletter_e_filtra_por_leitura():
+    with patch.object(store, "ensure_schema"), patch.object(store, "run_select", return_value=[]) as sel:
+        store.list_("notifications", read=True)
+        store.list_("newsletters", read=False)
+    sql_notif, sql_news = sel.call_args_list[0].args[0], sel.call_args_list[1].args[0]
+    assert "kind <> 'newsletter'" in sql_notif and "read_at IS NOT NULL" in sql_notif
+    assert "kind = 'newsletter'" in sql_news and "read_at IS NULL" in sql_news
+
+
+def test_unread_count_separa_newsletters_do_sino():
+    rows = [
+        {"agent": "kaguya", "is_news": False, "n": 2},
+        {"agent": "lucy", "is_news": False, "n": 1},
+        {"agent": "lucy", "is_news": True, "n": 5},
+    ]
+    with patch.object(store, "ensure_schema"), patch.object(store, "run_select", return_value=rows):
+        out = store.unread_count()
+    assert out == {"total": 3, "by_agent": {"kaguya": 2, "lucy": 1}, "newsletters": 5}
+
+
+def test_bulk_archive_read_respeita_a_visao():
+    cur = MagicMock()
+    cur.fetchall.return_value = []
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cur
+    with patch.object(store, "ensure_schema"), patch.object(store, "get_conn") as get_conn:
+        get_conn.return_value.__enter__.return_value = conn
+        store.bulk("archive_read", view="newsletters")
+        store.bulk("archive_read")
+    com_view, sem_view = cur.execute.call_args_list[0].args[0], cur.execute.call_args_list[1].args[0]
+    assert "kind = 'newsletter'" in com_view
+    assert "newsletter" not in sem_view
+
+
 def test_list_sem_mais_paginas_nao_tem_cursor():
     with patch.object(store, "ensure_schema"), patch.object(store, "run_select", return_value=[_linha(1)]):
         assert store.list_("all", limit=5)["next_cursor"] is None
@@ -294,7 +328,15 @@ def test_api_lista_repassa_filtros(client):
     with patch(f"{R}.store.list_", return_value={"items": [], "next_cursor": None}) as lista:
         r = client.get("/api/notifications?view=all&agent=lucy&limit=10&cursor=50")
     assert r.status_code == 200
-    lista.assert_called_once_with("all", agent="lucy", kind=None, limit=10, cursor=50)
+    lista.assert_called_once_with("all", agent="lucy", kind=None, read=None, limit=10, cursor=50)
+
+
+def test_api_lista_padrao_e_notificacoes_e_repassa_o_filtro_de_leitura(client):
+    with patch(f"{R}.store.list_", return_value={"items": [], "next_cursor": None}) as lista:
+        assert client.get("/api/notifications").status_code == 200
+        assert client.get("/api/notifications?view=newsletters&read=true").status_code == 200
+    assert lista.call_args_list[0].args[0] == "notifications" and lista.call_args_list[0].kwargs["read"] is None
+    assert lista.call_args_list[1].args[0] == "newsletters" and lista.call_args_list[1].kwargs["read"] is True
 
 
 def test_api_visao_invalida_e_422(client):
@@ -304,7 +346,7 @@ def test_api_visao_invalida_e_422(client):
 def test_api_contador_nunca_quebra(client):
     with patch(f"{R}.store.unread_count", side_effect=RuntimeError("db")):
         r = client.get("/api/notifications/unread-count")
-    assert r.status_code == 200 and r.json() == {"total": 0, "by_agent": {}}
+    assert r.status_code == 200 and r.json() == {"total": 0, "by_agent": {}, "newsletters": 0}
 
 
 def test_api_patch_e_404_quando_nao_existe(client):

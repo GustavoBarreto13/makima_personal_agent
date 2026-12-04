@@ -1,6 +1,8 @@
 // Tipos da Central de Avisos — espelham o que /api/notifications devolve (notifications/store.py).
 
-export type ListView = 'unread' | 'all' | 'newsletters' | 'archived'
+export type ListView = 'notifications' | 'newsletters' | 'archived'
+/** Filtro de leitura das abas Notificações e Newsletters (o padrão é `unread`). */
+export type ReadFilter = 'unread' | 'read'
 export type View = ListView | 'channels' | 'senders'
 
 export interface Notice {
@@ -28,8 +30,11 @@ export interface NoticePage {
 }
 
 export interface UnreadCount {
+  /** Notificações não lidas (o que o sino conta — newsletters ficam de fora). */
   total: number
   by_agent: Record<string, number>
+  /** Newsletters não lidas (número ao lado da aba Newsletters). */
+  newsletters: number
 }
 
 export type Channel = 'push' | 'whatsapp' | 'discord' | 'telegram'

@@ -1102,8 +1102,8 @@ Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| `GET` | `/api/notifications` | Lista sem corpo, do mais novo ao mais antigo. Query: `view` (`unread`, `all`, `archived`, `newsletters`; padrão `unread`), `agent`, `kind`, `limit` (1–100, padrão 40), `cursor` (id). Devolve `{items, next_cursor}`; cada item traz `kind_label`, `read`, `archived`, `sender_id`. 422 para `view` inválida. |
-| `GET` | `/api/notifications/unread-count` | `{total, by_agent}` (fora do arquivo). Nunca 500: sem banco devolve zero. |
+| `GET` | `/api/notifications` | Lista sem corpo, do mais novo ao mais antigo. Query: `view` (`notifications` = tudo que não é newsletter, `newsletters`, `archived`; `unread` e `all` seguem aceitas por compatibilidade; padrão `notifications`), `read` (`false` = só não lidas, `true` = só lidas; omitido = sem filtro), `agent`, `kind`, `limit` (1–100, padrão 40), `cursor` (id). Devolve `{items, next_cursor}`; cada item traz `kind_label`, `read`, `archived`, `sender_id`. 422 para `view` inválida. |
+| `GET` | `/api/notifications/unread-count` | `{total, by_agent, newsletters}` (fora do arquivo): `total`/`by_agent` contam só notificações (é o número do sino); `newsletters` são as edições não lidas. Nunca 500: sem banco devolve zero. |
 | `GET` | `/api/notifications/{id}` | Um aviso inteiro (com `body`). 404 se não existe. |
 | `PATCH` | `/api/notifications/{id}` | Corpo `{read?, archived?}`: marca lida/não lida, arquiva/desarquiva. 404 se não existe. |
 | `POST` | `/api/notifications/bulk` | Corpo `{action, ids?, view?, agent?}`; `action` = `read`, `unread`, `archive`, `unarchive` ou `archive_read`. Devolve `{ids, count}` — os que **mudaram** (base do "Desfazer"). |

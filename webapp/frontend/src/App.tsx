@@ -184,7 +184,7 @@ function App() {
             Antes do catch-all /* para não ser capturada por ele. */}
         <Route path="/design" element={<Suspense fallback={null}><DesignShell /></Suspense>} />
 
-        {/* Central de Avisos (spec 078) — tela por hash (#nao-lidas, #newsletters, #canais, #nao-lidas/ler/12).
+        {/* Central de Avisos (spec 078) — tela por hash (#notificacoes, #newsletters, #canais, #notificacoes/ler/12).
             Antes do catch-all para o shell assumir as sub-rotas de /avisos. */}
         <Route path="/avisos/*" element={<AvisosShell />} />
 

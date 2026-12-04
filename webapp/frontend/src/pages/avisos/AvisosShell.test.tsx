@@ -36,7 +36,7 @@ beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset())
   api.list.mockResolvedValue({ items: [DIGEST, NEWS], next_cursor: null })
-  api.unreadCount.mockResolvedValue({ total: 2, by_agent: { kaguya: 1, lucy: 1 } })
+  api.unreadCount.mockResolvedValue({ total: 2, by_agent: { kaguya: 1, lucy: 1 }, newsletters: 4 })
   api.get.mockImplementation(async (id: number) => (id === 2 ? FULL_NEWS : FULL_DIGEST))
   api.setState.mockResolvedValue({})
   api.bulk.mockResolvedValue({ ids: [], count: 0 })
@@ -64,7 +64,7 @@ describe('lista', () => {
     expect(screen.getByText('3 vencidas e 2 para hoje')).toBeTruthy()
     expect(screen.getByText('Hoje')).toBeTruthy()
     expect(screen.getAllByRole('img', { name: 'Não lida' })).toHaveLength(2)
-    expect(api.list).toHaveBeenCalledWith('unread')
+    expect(api.list).toHaveBeenCalledWith('notifications', { read: false })
   })
 
   it('lista vazia mostra o estado "Tudo lido"', async () => {
@@ -89,6 +89,44 @@ describe('lista', () => {
   })
 })
 
+describe('separação Notificações × Newsletters', () => {
+  it('Notificações e Newsletters têm contadores próprios na navegação', async () => {
+    open()
+    await screen.findByText('Kaguya · Seu dia')
+    expect(await screen.findAllByText('4')).not.toHaveLength(0)
+  })
+
+  it('trocar para Lidas pede só as lidas ao servidor e muda o endereço', async () => {
+    const user = open()
+    await screen.findByText('Kaguya · Seu dia')
+    await user.click(screen.getByRole('button', { name: 'Lidas' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('notifications', { read: true }))
+    expect(window.location.hash).toBe('#notificacoes/lidas')
+  })
+
+  it('aba Newsletters pede só newsletters (não lidas por padrão)', async () => {
+    open('#newsletters')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('newsletters', { read: false }))
+  })
+
+  it('Arquivadas não tem filtro de leitura', async () => {
+    open('#arquivadas')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('archived', {}))
+    expect(screen.queryByRole('button', { name: 'Lidas' })).toBeNull()
+  })
+
+  it('link curto de uma newsletter troca para a aba Newsletters', async () => {
+    open('#ler/2')
+    expect(await screen.findByRole('article', { name: 'Edição 42' })).toBeTruthy()
+    await waitFor(() => expect(window.location.hash).toBe('#newsletters/ler/2'))
+  })
+
+  it('links antigos #nao-lidas e #todas abrem Notificações', async () => {
+    open('#todas')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('notifications', { read: false }))
+  })
+})
+
 describe('leitura', () => {
   it('abrir mostra o texto inteiro e marca como lida', async () => {
     const user = open()
@@ -96,7 +134,7 @@ describe('leitura', () => {
     const article = await screen.findByRole('article', { name: 'Kaguya · Seu dia' })
     expect(within(article).getByText(/Bom dia/)).toBeTruthy()
     await waitFor(() => expect(api.setState).toHaveBeenCalledWith(1, { read: true }))
-    expect(window.location.hash).toBe('#nao-lidas/ler/1')
+    expect(window.location.hash).toBe('#notificacoes/ler/1')
   })
 
   it('link curto #ler/<id> abre direto no aviso', async () => {
@@ -149,7 +187,7 @@ describe('ações', () => {
     const user = open()
     await screen.findByText('Kaguya · Seu dia')
     await user.click(screen.getAllByRole('button', { name: 'Marcar tudo como lido' })[0])
-    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith({ action: 'read', view: 'unread' }))
+    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith({ action: 'read', view: 'notifications' }))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
     await waitFor(() => expect(api.bulk).toHaveBeenCalledWith({ action: 'unread', ids: [1, 2] }))
   })

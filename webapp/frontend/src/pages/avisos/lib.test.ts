@@ -10,20 +10,30 @@ const notice = (id: number, created_at: string): Notice => ({
 })
 
 describe('rotas por hash', () => {
-  it('abas e leitura de ida e volta', () => {
-    expect(routeFromHash('#nao-lidas')).toEqual({ view: 'unread' })
-    expect(routeFromHash('#newsletters/ler/12')).toEqual({ view: 'newsletters', id: 12 })
+  it('abas, filtro de leitura e leitura de ida e volta', () => {
+    expect(routeFromHash('#notificacoes')).toEqual({ view: 'notifications', filter: 'unread' })
+    expect(routeFromHash('#notificacoes/lidas')).toEqual({ view: 'notifications', filter: 'read' })
+    expect(routeFromHash('#newsletters/ler/12')).toEqual({ view: 'newsletters', filter: 'unread', id: 12 })
+    expect(routeFromHash('#newsletters/lidas/ler/12')).toEqual({ view: 'newsletters', filter: 'read', id: 12 })
+    expect(routeFromHash('#arquivadas')).toEqual({ view: 'archived' })
     expect(hashFor({ view: 'archived' })).toBe('arquivadas')
-    expect(hashFor({ view: 'all', id: 7 })).toBe('todas/ler/7')
-    expect(routeFromHash(`#${hashFor({ view: 'newsletters', id: 5 })}`)).toEqual({ view: 'newsletters', id: 5 })
+    expect(hashFor({ view: 'notifications', filter: 'unread' })).toBe('notificacoes')
+    expect(hashFor({ view: 'notifications', filter: 'read' })).toBe('notificacoes/lidas')
+    expect(hashFor({ view: 'notifications', filter: 'unread', id: 7 })).toBe('notificacoes/ler/7')
+    expect(hashFor({ view: 'newsletters', filter: 'read', id: 5 })).toBe('newsletters/lidas/ler/5')
+    expect(routeFromHash(`#${hashFor({ view: 'newsletters', filter: 'read', id: 5 })}`)).toEqual({ view: 'newsletters', filter: 'read', id: 5 })
   })
-  it('link curto #ler/<id> vem de push e abre em "Todas"', () => {
-    expect(routeFromHash('#ler/41')).toEqual({ view: 'all', id: 41 })
+  it('links antigos #nao-lidas e #todas abrem Notificações', () => {
+    expect(routeFromHash('#nao-lidas')).toEqual({ view: 'notifications', filter: 'unread' })
+    expect(routeFromHash('#todas/ler/3')).toEqual({ view: 'notifications', filter: 'unread', id: 3 })
   })
-  it('lixo cai em Não lidas', () => {
-    expect(routeFromHash('')).toEqual({ view: 'unread' })
-    expect(routeFromHash('#ler/abc')).toEqual({ view: 'unread' })
-    expect(routeFromHash('#qualquer-coisa/ler/-3')).toEqual({ view: 'unread' })
+  it('link curto #ler/<id> vem de push e abre em Notificações', () => {
+    expect(routeFromHash('#ler/41')).toEqual({ view: 'notifications', filter: 'unread', id: 41 })
+  })
+  it('lixo cai em Notificações não lidas', () => {
+    expect(routeFromHash('')).toEqual({ view: 'notifications', filter: 'unread' })
+    expect(routeFromHash('#ler/abc')).toEqual({ view: 'notifications', filter: 'unread' })
+    expect(routeFromHash('#qualquer-coisa/ler/-3')).toEqual({ view: 'notifications', filter: 'unread' })
   })
 })
 

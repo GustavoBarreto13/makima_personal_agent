@@ -494,8 +494,11 @@ de busca. API: `makimaApi.ts` (`today`, `summary`, `capture*`, `search`, `chat*`
 ### AvisosShell — Central de Avisos (`src/pages/avisos/`) — no Design System (spec 078)
 
 Rota `/avisos/*` · API `avisosApi` (`notificationsApi.ts` → `/api/notifications/*`) · arte "Papel de carta" (`usePrefs('avisos')`: arte + fonte/tamanho/largura/pautado da leitura).
-Rotas por hash: `#nao-lidas` (padrão), `#todas`, `#newsletters`, `#arquivadas`, `#canais`, `#remetentes`; a leitura é `#<aba>/ler/<id>`
-(e `#ler/<id>`, vindo de push ou de `makima://avisos/<id>`).
+Navegação: **Notificações** (digests, lembretes, alertas) e **Newsletters** são espaços separados, cada um com o par **Não lidas · Lidas**
+(`SegmentedControl` no topo da lista, padrão Não lidas) e o próprio contador; **Arquivadas** reúne os dois. O sino conta só notificações.
+Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arquivadas`, `#canais`, `#remetentes`; a leitura é `#<aba>[/lidas]/ler/<id>`
+(e `#ler/<id>`, vindo de push ou de `makima://avisos/<id>`: abre em Notificações e, se for newsletter, a tela troca para `#newsletters/ler/<id>`).
+`#nao-lidas` e `#todas` (links antigos) abrem Notificações.
 
 - `screens/Inbox.tsx` — lista agrupada por dia (fuso local) + leitura. Desktop ≥1180px: duas colunas; abaixo, lista **ou** leitura em tela cheia
   (CSS puro com `@container ds-frame`). Ações otimistas com Desfazer; atalhos `j`/`k` (navega), `e` (arquiva), `u` (lida/não lida), `m` (marcar tudo como lido).

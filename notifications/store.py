@@ -16,7 +16,7 @@ from notifications.schema import ensure_schema
 
 log = logging.getLogger("notifications.store")
 
-VIEWS = ("unread", "all", "archived", "newsletters")
+VIEWS = ("notifications", "newsletters", "archived", "unread", "all")
 BULK_ACTIONS = ("read", "unread", "archive", "unarchive", "archive_read")
 
 _LIST_COLUMNS = (
@@ -25,6 +25,8 @@ _LIST_COLUMNS = (
 
 # Filtro de cada visão (sempre sobre a tabela `notifications`).
 _VIEW_WHERE = {
+    # Notificações = tudo que não é newsletter (as newsletters têm espaço próprio — spec 078).
+    "notifications": "archived_at IS NULL AND kind <> 'newsletter'",
     "unread": "archived_at IS NULL AND read_at IS NULL",
     "all": "archived_at IS NULL",
     "archived": "archived_at IS NOT NULL",
@@ -113,10 +115,13 @@ def list_(
     *,
     agent: str | None = None,
     kind: str | None = None,
+    read: bool | None = None,
     limit: int = 40,
     cursor: int | None = None,
 ) -> dict:
     """Lista paginada por cursor (id decrescente), sem o corpo.
+
+    `read=False` traz só as não lidas e `read=True` só as lidas; `None` não filtra por leitura.
 
     Returns:
         `{"items": [...], "next_cursor": int | None}`.
@@ -130,6 +135,10 @@ def list_(
     if kind:
         where.append("kind = %(kind)s")
         params["kind"] = kind
+    if read is True:
+        where.append("read_at IS NOT NULL")
+    elif read is False:
+        where.append("read_at IS NULL")
     if cursor:
         where.append("id < %(cursor)s")
         params["cursor"] = cursor
@@ -210,7 +219,7 @@ def bulk(
         where.append("id = ANY(%(ids)s)")
         params["ids"] = [int(i) for i in ids]
     else:
-        if action != "archive_read":
+        if view or action != "archive_read":
             where.append(_VIEW_WHERE.get(view or "all", _VIEW_WHERE["all"]))
         if agent:
             where.append("agent = %(agent)s")
@@ -225,17 +234,26 @@ def bulk(
 
 
 def unread_count() -> dict:
-    """Quantas não lidas (fora do arquivo), no total e por agente."""
+    """Quantas não lidas (fora do arquivo).
+
+    `total`/`by_agent` contam só notificações (o sino); as newsletters não lidas vêm à parte em `newsletters`.
+    """
     ensure_schema()
     rows = run_select(
         """
-        SELECT agent, COUNT(*)::int AS n FROM notifications
+        SELECT agent, kind = 'newsletter' AS is_news, COUNT(*)::int AS n FROM notifications
          WHERE archived_at IS NULL AND read_at IS NULL
-         GROUP BY agent
+         GROUP BY agent, is_news
         """
     )
-    by_agent = {r["agent"]: r["n"] for r in rows}
-    return {"total": sum(by_agent.values()), "by_agent": by_agent}
+    by_agent: dict[str, int] = {}
+    newsletters = 0
+    for r in rows:
+        if r["is_news"]:
+            newsletters += r["n"]
+        else:
+            by_agent[r["agent"]] = by_agent.get(r["agent"], 0) + r["n"]
+    return {"total": sum(by_agent.values()), "by_agent": by_agent, "newsletters": newsletters}
 
 
 def purge(*, reminder_days: int = 7, archived_days: int = 180) -> dict:

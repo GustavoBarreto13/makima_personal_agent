@@ -1,8 +1,8 @@
 """Router da Central de Avisos (spec 078): tudo que os agentes enviam, para ler, arquivar e configurar.
 
 Rotas (todas exigem login via `require_user`):
-    GET   /api/notifications                       — lista paginada (view, agent, kind, cursor)
-    GET   /api/notifications/unread-count          — contador do sino (total + por agente)
+    GET   /api/notifications                       — lista paginada (view, read, agent, kind, cursor)
+    GET   /api/notifications/unread-count          — contador do sino (notificações) + newsletters não lidas
     GET   /api/notifications/prefs                 — tipos de aviso + canais extras de cada um
     PUT   /api/notifications/prefs/{kind}          — troca os canais extras de um tipo
     GET   /api/notifications/newsletters           — remetentes de newsletter
@@ -40,13 +40,13 @@ class BulkBody(BaseModel):
     Attributes:
         action: o que fazer.
         ids: avisos explícitos (têm prioridade).
-        view: sem `ids`, vale para esta visão (ex.: "marcar todas como lidas" na aba Não lidas).
+        view: sem `ids`, vale para esta visão (ex.: "marcar todas como lidas" em Notificações).
         agent: restringe a um agente.
     """
 
     action: Literal["read", "unread", "archive", "unarchive", "archive_read"]
     ids: list[int] | None = Field(default=None, max_length=500)
-    view: Literal["unread", "all", "archived", "newsletters"] | None = None
+    view: Literal["notifications", "newsletters", "archived", "unread", "all"] | None = None
     agent: str | None = None
 
 
@@ -58,15 +58,16 @@ class PrefsBody(BaseModel):
 
 @router.get("")
 def list_notifications(
-    view: Literal["unread", "all", "archived", "newsletters"] = "unread",
+    view: Literal["notifications", "newsletters", "archived", "unread", "all"] = "notifications",
     agent: str | None = None,
     kind: str | None = None,
+    read: bool | None = None,
     limit: int = Query(40, ge=1, le=100),
     cursor: int | None = None,
     user: dict = Depends(require_user),
 ) -> dict:
     """Lista os avisos (sem o corpo), do mais novo para o mais antigo."""
-    return store.list_(view, agent=agent, kind=kind, limit=limit, cursor=cursor)
+    return store.list_(view, agent=agent, kind=kind, read=read, limit=limit, cursor=cursor)
 
 
 @router.get("/unread-count")
@@ -75,7 +76,7 @@ def unread_count(user: dict = Depends(require_user)) -> dict:
     try:
         return store.unread_count()
     except Exception:  # noqa: BLE001 — o sino aparece em todas as páginas
-        return {"total": 0, "by_agent": {}}
+        return {"total": 0, "by_agent": {}, "newsletters": 0}
 
 
 @router.get("/prefs")

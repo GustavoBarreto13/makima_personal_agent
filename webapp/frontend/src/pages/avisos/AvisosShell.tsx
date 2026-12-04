@@ -1,6 +1,7 @@
 // Central de Avisos — tudo que os agentes enviam (digests, lembretes, alertas, newsletters), para ler com calma.
 // Sobre o AppShell do Design System, arte "Papel de carta" por padrão. Rota `/avisos`; as telas vivem no hash
-// (#nao-lidas, #todas, #newsletters, #arquivadas, #canais, #remetentes) e a leitura em #<aba>/ler/<id> (spec 078).
+// (#notificacoes, #newsletters — cada uma com /lidas —, #arquivadas, #canais, #remetentes) e a leitura em
+// #<aba>[/lidas]/ler/<id> (spec 078). Notificações e Newsletters são espaços separados; Arquivadas reúne os dois.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -9,7 +10,7 @@ import { AppShell, DEFAULT_READER_PREFS, ReaderFontChoice, SettingRow, toast, us
 import { getAgent } from '../../design/core/agents'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
-import { hashFor, routeFromHash, type Route } from './lib'
+import { hasReadFilter, hashFor, routeFromHash, type Route } from './lib'
 import { avisosApi, notifyChanged } from './notificationsApi'
 import { Channels } from './screens/Channels'
 import { Inbox } from './screens/Inbox'
@@ -28,15 +29,14 @@ interface AvisosPrefs {
 const DEFAULT_PREFS: AvisosPrefs = { art: 'papel', reader: DEFAULT_READER_PREFS }
 
 const TITLES: Record<View, [string, string]> = {
-  unread: ['Não lidas', 'O que ainda não foi lido'],
-  all: ['Todas', 'Tudo o que os agentes enviaram'],
+  notifications: ['Notificações', 'Digests, lembretes e alertas dos agentes'],
   newsletters: ['Newsletters', 'Para ler com calma'],
-  archived: ['Arquivadas', 'O que você guardou'],
+  archived: ['Arquivadas', 'Notificações e newsletters que você guardou'],
   channels: ['Canais', 'Onde cada aviso deve chegar'],
   senders: ['Remetentes', 'Quem manda newsletter'],
 }
 
-const isList = (v: View): v is ListView => v === 'unread' || v === 'all' || v === 'newsletters' || v === 'archived'
+const isList = (v: View): v is ListView => v === 'notifications' || v === 'newsletters' || v === 'archived'
 
 export function AvisosShell() {
   useDocumentTitle('Avisos · Makima', AGENT_TABS.makima.icon)
@@ -44,7 +44,7 @@ export function AvisosShell() {
   const [prefs, setPrefs] = usePrefs<AvisosPrefs>('avisos', DEFAULT_PREFS)
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
   const [rev, setRev] = useState(0)
-  const { total } = useUnreadCount()
+  const { total, newsletters } = useUnreadCount()
 
   useEffect(() => {
     const on = () => setRoute(routeFromHash(window.location.hash))
@@ -53,10 +53,14 @@ export function AvisosShell() {
     return () => { window.removeEventListener('hashchange', on); window.removeEventListener('popstate', on) }
   }, [])
 
-  const goto = useCallback((to: Route) => {
+  const goto = useCallback((to: Route, replace = false) => {
     setRoute(to)
     const hash = `#${hashFor(to)}`
-    if (window.location.hash !== hash) window.history.pushState(window.history.state, '', `${window.location.pathname}${hash}`)
+    if (window.location.hash !== hash) {
+      const url = `${window.location.pathname}${hash}`
+      if (replace) window.history.replaceState(window.history.state, '', url)
+      else window.history.pushState(window.history.state, '', url)
+    }
     window.scrollTo?.({ top: 0 })
   }, [])
 
@@ -64,7 +68,7 @@ export function AvisosShell() {
 
   // Ação principal: marcar tudo como lido (na visão atual), com Desfazer.
   const markAllRead = useCallback(async () => {
-    const view: ListView = isList(route.view) && route.view !== 'archived' ? route.view : 'unread'
+    const view: ListView = isList(route.view) && route.view !== 'archived' ? route.view : 'notifications'
     try {
       const { ids, count } = await avisosApi.bulk({ action: 'read', view })
       if (!count) { toast('Nada para marcar: já está tudo lido.'); return }
@@ -82,9 +86,8 @@ export function AvisosShell() {
     {
       label: 'Avisos',
       items: [
-        { id: 'unread', label: 'Não lidas', icon: 'inbox', key: 'n', count: total || undefined },
-        { id: 'all', label: 'Todas', icon: 'bell', key: 't' },
-        { id: 'newsletters', label: 'Newsletters', icon: 'mail', key: 'l' },
+        { id: 'notifications', label: 'Notificações', icon: 'bell', key: 'n', count: total || undefined },
+        { id: 'newsletters', label: 'Newsletters', icon: 'mail', key: 'l', count: newsletters || undefined },
         { id: 'archived', label: 'Arquivadas', icon: 'archive', key: 'a' },
       ],
     },
@@ -95,7 +98,7 @@ export function AvisosShell() {
         { id: 'senders', label: 'Remetentes', icon: 'tag', key: 'r' },
       ],
     },
-  ], [total])
+  ], [total, newsletters])
 
   const [title, subtitle] = TITLES[route.view]
 
@@ -104,8 +107,8 @@ export function AvisosShell() {
       agent={{ id: 'makima', name: 'Avisos', subtitle: 'Central de avisos', portrait: AGENT.portrait }}
       nav={nav}
       active={route.view}
-      onNavigate={(id) => goto({ view: id as View })}
-      mobileTabs={['unread', 'all', 'newsletters']}
+      onNavigate={(id) => goto({ view: id as View, filter: hasReadFilter(id as View) ? 'unread' : undefined })}
+      mobileTabs={['notifications', 'newsletters', 'archived']}
       primary={{ label: 'Marcar tudo como lido', icon: 'check', key: 'm', onClick: () => void markAllRead() }}
       title={title}
       subtitle={subtitle}
@@ -113,8 +116,8 @@ export function AvisosShell() {
       art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
       artValue={prefs.art}
       commands={[
-        { id: 'avisos.unread', label: 'Ver avisos não lidos', icon: 'inbox', keywords: 'avisos notificações central', run: () => goto({ view: 'unread' }) },
-        { id: 'avisos.newsletters', label: 'Ler newsletters', icon: 'mail', keywords: 'newsletter lucy email', run: () => goto({ view: 'newsletters' }) },
+        { id: 'avisos.notifications', label: 'Ver notificações', icon: 'bell', keywords: 'avisos notificações central não lidas', run: () => goto({ view: 'notifications', filter: 'unread' }) },
+        { id: 'avisos.newsletters', label: 'Ler newsletters', icon: 'mail', keywords: 'newsletter lucy email', run: () => goto({ view: 'newsletters', filter: 'unread' }) },
         { id: 'avisos.channels', label: 'Canais dos avisos', icon: 'prefs', keywords: 'whatsapp discord digest push', run: () => goto({ view: 'channels' }) },
       ]}
       preferences={
@@ -124,7 +127,7 @@ export function AvisosShell() {
       }
     >
       {isList(route.view)
-        ? <Inbox view={route.view} selectedId={route.id} goto={goto} rev={rev} prefs={prefs.reader} onPrefs={onReader} />
+        ? <Inbox view={route.view} filter={route.filter ?? 'unread'} selectedId={route.id} goto={goto} rev={rev} prefs={prefs.reader} onPrefs={onReader} />
         : route.view === 'channels' ? <Channels /> : <Senders />}
     </AppShell>
   )
