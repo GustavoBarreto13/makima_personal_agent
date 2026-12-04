@@ -39,3 +39,6 @@ webapp/frontend/dist/
 # Impeccable: binário do Linux é baixado pelo launcher sob demanda (o do Windows fica versionado)
 .claude/skills/impeccable/scripts/bin/linux-x64/
 !.impeccable/design.json
+
+# Fixtures das specs (casos compartilhados entre os testes Python e TS)
+!specs/**/fixtures/*.json
