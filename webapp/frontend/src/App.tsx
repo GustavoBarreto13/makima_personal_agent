@@ -14,7 +14,6 @@ import { KaguyaShell } from './pages/kaguya/KaguyaShell'      // Shell de tarefa
 import { AkaneShell }  from './pages/akane/AkaneShell'         // Shell de filmes (cinemateca pessoal, spec 015; no Design System desde a spec 072)
 import { MarinShell }  from './pages/marin/MarinShell'         // Shell de animes (catálogo Marin, spec 021)
 import { MaiShell }   from './pages/mai/MaiShell'              // Shell de séries de TV (Mai Sakurajima, spec 022)
-import { KurisuShell } from './pages/kurisu/KurisuShell'          // Caderno da Kurisu — notas em Markdown (spec 080)
 import { KomiShell }  from './pages/komi/KomiShell'            // Shell de pessoas e contatos (Komi, spec 014)
 import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viagens (Yato, spec 066)
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
@@ -24,6 +23,8 @@ import { ShellExtrasProvider } from './design'                     // Itens glob
 
 // Referência viva do Design System (agente fictício). Carregada sob demanda: o CSS do padrão só vai
 // para o navegador quando /design é aberta, então nada muda nos shells existentes.
+// Caderno da Kurisu (spec 080): o CodeMirror pesa ~400 kB; carregado só em /kurisu (e o bundle principal fica abaixo do limite de 2 MiB do precache do PWA).
+const KurisuShell = lazy(() => import('./pages/kurisu/KurisuShell').then((m) => ({ default: m.KurisuShell })))
 const DesignShell = lazy(() => import('./pages/design/DesignShell').then((m) => ({ default: m.DesignShell })))
 
 import { ApiError, api } from './lib/api'                        // Wrapper de fetch com cookie de sessão automático
@@ -177,7 +178,7 @@ function App() {
             Antes do catch-all /* para o shell assumir as sub-rotas de /people. */}
         <Route path="/people/*" element={<KomiShell />} />
         {/* Kurisu · Caderno — notas em Markdown (spec 080). Antes do catch-all /*. */}
-        <Route path="/kurisu/*" element={<KurisuShell />} />
+        <Route path="/kurisu/*" element={<Suspense fallback={null}><KurisuShell /></Suspense>} />
 
         {/* Yato · Viagens — roteiro, dossiê de mobilidade e orçamento (spec 066).
             Antes do catch-all /* para o shell assumir as sub-rotas de /travel. */}
