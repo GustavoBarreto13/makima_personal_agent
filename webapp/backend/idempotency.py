@@ -30,8 +30,11 @@ log = logging.getLogger("webapp.idempotency")
 # Escritas que o app enfileira offline (ver webapp/frontend/src/lib/offlineWrites.ts).
 _ROUTES = re.compile(
     r"^/api/(tasks|tasks/bulk|tasks/\d+/complete|tasks/habits/\d+/checkin"
-    r"|finances/transactions|journal/bullets|journal/unsaid|hub/capture/commit)$"
+    r"|finances/transactions|journal/bullets|journal/unsaid|hub/capture/commit|kurisu/notes)$"
 )
+# Notas do Caderno (spec 080): o PATCH com `base_hash` também precisa ser idempotente — reenviar um
+# salvamento que já foi gravado geraria uma falsa "cópia de conflito" (o hash base já andou).
+_PATCH_ROUTES = re.compile(r"^/api/kurisu/notes/[\w-]+$")
 HEADER = "Idempotency-Key"
 _MAX_KEY_LEN = 100
 # Uma requisição "em andamento" há mais que isso morreu no meio (deploy, queda): a chave pode ser retomada.
@@ -47,7 +50,7 @@ def is_eligible(method: str, path: str) -> bool:
         path: Caminho da URL (sem query).
 
     Returns:
-        `True` só para POSTs das rotas de escrita offline.
+        `True` só para POSTs das rotas de escrita offline e para o PATCH das notas do Caderno.
 
     Example:
         >>> is_eligible("POST", "/api/tasks")
@@ -55,6 +58,8 @@ def is_eligible(method: str, path: str) -> bool:
         >>> is_eligible("GET", "/api/tasks")
         False
     """
+    if method == "PATCH":
+        return bool(_PATCH_ROUTES.match(path))
     return method == "POST" and bool(_ROUTES.match(path))
 
 

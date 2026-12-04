@@ -38,6 +38,7 @@ webapp/
 │       ├── series.py   # /api/series/*  → wraps tools da Mai (TMDB API v4)
 │       ├── pessoas.py  # /api/people/*  → wraps tools da Komi (pessoas + vínculos)
 │       ├── travel.py   # /api/travel/*  → wraps tools do Yato (viagens + dossiê de mobilidade)
+│       ├── kurisu.py   # /api/kurisu/* → Caderno de notas da Kurisu (spec 080; lógica em agents/kurisu/notes/)
 │       ├── notifications.py # /api/notifications/* → Central de Avisos (spec 078; lógica em notifications/)
 │       ├── widgets.py   # /api/widgets/* → widgets da tela inicial do Android (spec 079); token próprio em widget_auth.py, NÃO usa require_user (exceto POST /token)
 │       └── hub.py      # /api/hub/summary → stats agregados dos 9 agentes (só leitura)

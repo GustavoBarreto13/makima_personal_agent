@@ -16,6 +16,7 @@ describe('parseDeepLink', () => {
     ['MAKIMA://Yato/viagem/3', '/travel#viagem/3'], // esquema e agente sem diferenciar maiúsculas
     ['makima://avisos/41', '/avisos#ler/41'], // Central de Avisos (spec 078): abre o aviso na leitura
     ['makima://avisos', '/avisos'],
+    ['makima://kurisu', '/kurisu'], // Caderno (spec 080)
   ])('%s → %s', (link, rota) => {
     expect(parseDeepLink(link)).toBe(rota)
   })
@@ -30,7 +31,7 @@ describe('parseDeepLink', () => {
     ['makima://'],
     ['makima:///'],
     ['makima://agente-inexistente/x'],
-    ['makima://kurisu/x'], // agente ainda "em breve" (sem tela)
+    ['makima://lucy/x'], // agente ainda "em breve" (sem tela)
     ['makima://kaguya/../../etc/passwd'],
     ['makima://kaguya/<script>'],
     ['makima://kaguya/a b'],

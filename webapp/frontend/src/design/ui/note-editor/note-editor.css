@@ -1,0 +1,134 @@
+/* NoteEditor (Design System): estilo do texto do editor de Markdown (CodeMirror 6 em live preview) — títulos com marcador
+   na margem, pílulas de #tag, chips de pessoa/referência, checkbox tátil, callouts, tabela e menu de autocomplete.
+   Só tokens --ds-*; movimento só em transform/opacity (mais o traço do checkbox). A tipografia vem de .ds-note-doc. */
+
+.ds-note-doc {
+  width: 100%; font-family: var(--ds-font-sans); font-size: 16.5px; line-height: 1.7; color: var(--ds-ink-1); caret-color: var(--ds-accent);
+  -webkit-font-smoothing: antialiased;
+}
+.ds-note-doc[data-font="serif"] { font-family: var(--ds-font-serif); font-size: 17.5px; }
+
+/* ── CodeMirror: o texto herda a tipografia do .nb-page ─────────────────────────────────────────────────────── */
+.ds-note-editor .cm-editor { background: transparent; color: inherit; font: inherit; }
+.ds-note-editor .cm-editor.cm-focused, .ds-note-editor .cm-content:focus-visible { outline: none; }
+.ds-note-editor .cm-scroller { overflow: visible; font: inherit; line-height: inherit; }
+.ds-note-editor .cm-content { padding: 0; caret-color: var(--ds-accent); }
+.ds-note-editor .cm-line { padding: 0; }
+.ds-note-editor .cm-placeholder { color: var(--ds-ink-4); }
+.ds-note-editor ::selection { background: var(--ds-accent-tint-2); }
+
+/* títulos com o marcador pendurado na margem esquerda (H1–H3) */
+.ds-note-editor .nb-h { position: relative; font-weight: 700; letter-spacing: -0.02em; }
+.ds-note-editor .nb-h1 { padding-top: 0.5em; font-size: 1.85em; line-height: 1.25; }
+.ds-note-editor .nb-h2 { padding-top: 0.45em; font-size: 1.4em; line-height: 1.3; }
+.ds-note-editor .nb-h3 { padding-top: 0.3em; font-size: 1.15em; line-height: 1.4; }
+.ds-note-editor .nb-h4 { font-size: 1em; }
+.ds-note-editor :is(.nb-h1, .nb-h2, .nb-h3)::before {
+  position: absolute; left: -2.2rem; top: 0.55em; font-family: var(--ds-font-sans); font-size: 0.7rem; font-weight: 600; letter-spacing: 0;
+  color: var(--ds-editor-syntax); opacity: 0.75; user-select: none;
+  transition: color var(--ds-dur-fast) var(--ds-ease-out), opacity var(--ds-dur-fast) var(--ds-ease-out);
+}
+.ds-note-editor .nb-h1::before { content: "H1"; top: 1.15em; }
+.ds-note-editor .nb-h2::before { content: "H2"; top: 1em; }
+.ds-note-editor .nb-h3::before { content: "H3"; top: 0.85em; }
+.ds-note-editor :is(.nb-h1, .nb-h2, .nb-h3):hover::before { color: var(--ds-accent); opacity: 1; }
+
+.ds-note-editor .nb-syntax { color: var(--ds-editor-syntax); font-weight: 400; font-style: normal; }
+.ds-note-editor .nb-strong { font-weight: 700; }
+.ds-note-editor .nb-em { font-style: italic; }
+.ds-note-editor .nb-del { text-decoration: line-through; color: var(--ds-ink-3); }
+.ds-note-editor .nb-code { padding: 0.1em 0.38em; border-radius: var(--ds-r-xs); background: var(--ds-mist); font-family: var(--ds-font-mono); font-size: 0.88em; }
+.ds-note-editor .nb-hl { padding: 0 0.15em; border-radius: var(--ds-r-xs); background: var(--ds-editor-hl); }
+.ds-note-editor .nb-link { color: var(--ds-accent-deep); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.ds-note-editor .nb-wiki { color: var(--ds-accent-deep); border-bottom: 1px solid var(--ds-accent-tint-2); }
+.ds-note-editor .nb-wiki.is-missing { border-bottom-style: dashed; opacity: 0.8; }
+.ds-note-editor .nb-wiki-raw { border-bottom: 0; }
+.ds-note-editor .nb-lmark { color: var(--ds-accent); font-weight: 600; }
+.ds-note-editor .nb-bullet { display: inline-block; width: 1.1em; color: var(--ds-accent); font-weight: 700; text-align: center; }
+
+/* #tag vira pílula; clicar filtra a coluna da esquerda */
+.ds-note-editor .nb-tag {
+  padding: 0.1em 0.55em; border-radius: var(--ds-r-pill); background: var(--ds-editor-tag-bg); color: var(--ds-editor-tag-ink);
+  font-size: 0.88em; font-weight: 500; cursor: pointer;
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out);
+}
+.ds-note-editor .nb-tag:hover { background: var(--ds-accent); color: var(--ds-on-accent); }
+
+/* chips de pessoa (Komi) e de referência (agentes) */
+.ds-note-editor .nb-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 0 0.6em; border-radius: var(--ds-r-pill); font-size: 0.9em; font-weight: 500; line-height: 1.5; vertical-align: baseline; }
+.ds-note-editor .nb-chip-person { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.ds-note-editor .nb-chip-ref { background: var(--ds-mist); color: var(--ds-ink-1); box-shadow: inset 0 0 0 1px var(--ds-line); }
+.ds-note-editor .nb-chip-agent { font-family: var(--ds-font-mono); font-size: 0.72em; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ds-accent-deep); }
+.ds-note-editor .nb-token-raw { font-family: var(--ds-font-mono); font-size: 0.86em; }
+
+/* checkbox tátil: preenche na cor de destaque, mola ao soltar, traço desenhado, texto concluído a 45% */
+.ds-note-editor .nb-check {
+  display: inline-grid; place-items: center; width: 1.12em; height: 1.12em; margin-right: 0.5em; vertical-align: -0.2em;
+  border: 1.5px solid var(--ds-ink-4); border-radius: 0.32em; cursor: pointer;
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), border-color var(--ds-dur-fast) var(--ds-ease-out), transform var(--ds-dur-fast) var(--ds-ease-spring);
+}
+.ds-note-editor .nb-check:hover { border-color: var(--ds-accent); }
+.ds-note-editor .nb-check:active { transform: scale(0.88); }
+.ds-note-editor .nb-check svg { width: 100%; height: 100%; fill: none; stroke: var(--ds-on-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ds-note-editor .nb-check path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--ds-dur-medium) var(--ds-ease-out); }
+.ds-note-editor .nb-check.is-on { border-color: var(--ds-accent); background: var(--ds-accent); }
+.ds-note-editor .nb-check.is-on path { stroke-dashoffset: 0; }
+.ds-note-editor .nb-done { opacity: 0.45; transition: opacity var(--ds-dur-medium) var(--ds-ease-out); }
+
+/* citação e callouts (> [!NOTE] Título) */
+.ds-note-editor .nb-quote { padding: 0 1em; background: var(--ds-mist); color: var(--ds-ink-3); }
+.ds-note-editor .nb-callout { --nb-cc: var(--ds-accent); background: color-mix(in oklab, var(--nb-cc) 10%, transparent); color: var(--ds-ink-1); }
+.ds-note-editor .nb-callout-warning { --nb-cc: var(--ds-warn); }
+.ds-note-editor .nb-callout-danger { --nb-cc: var(--ds-danger); }
+.ds-note-editor .nb-callout-tip { --nb-cc: var(--ds-success); }
+.ds-note-editor .nb-callout-info { --nb-cc: var(--ds-info); }
+.ds-note-editor .nb-callout-quote { --nb-cc: var(--ds-ink-4); }
+.ds-note-editor .nb-callout-head { padding-top: 0.3em; border-top-right-radius: var(--ds-r-sm); font-weight: 600; }
+.ds-note-editor .nb-callout-label { margin-right: 0.55em; font-size: 0.72em; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--nb-cc); }
+
+/* bloco de código, tabela, imagem embutida e separador */
+.ds-note-editor .nb-codeblock { padding: 0 1em; background: var(--ds-mist); font-family: var(--ds-font-mono); font-size: 0.88em; line-height: 1.6; }
+.ds-note-editor .nb-fence-open { padding-top: 0.5em; border-top-left-radius: var(--ds-r-sm); border-top-right-radius: var(--ds-r-sm); }
+.ds-note-editor .nb-fence-close { padding-bottom: 0.5em; border-bottom-left-radius: var(--ds-r-sm); border-bottom-right-radius: var(--ds-r-sm); }
+.ds-note-editor .nb-fence { color: var(--ds-editor-syntax); font-size: 0.75em; }
+.ds-note-editor .nb-table-raw { font-family: var(--ds-font-mono); font-size: 0.86em; color: var(--ds-ink-2); }
+.ds-note-editor .nb-table-wrap { margin: 0.6em 0; overflow: auto; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); cursor: text; }
+.ds-note-editor .nb-table { width: 100%; border-collapse: collapse; font-size: 0.94em; line-height: 1.5; }
+.ds-note-editor .nb-table :is(th, td) { padding: 0.5em 0.85em; border-bottom: 1px solid var(--ds-line-2); }
+.ds-note-editor .nb-table th { background: var(--ds-mist); font-weight: 600; }
+.ds-note-editor .nb-table tbody tr:last-child td { border-bottom: 0; }
+.ds-note-editor .nb-embed { display: flex; flex-direction: column; gap: 6px; margin: 0.6em 0; }
+.ds-note-editor .nb-embed-art { display: block; height: 160px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: linear-gradient(135deg, var(--ds-accent-tint-2), var(--ds-mist)); }
+.ds-note-editor .nb-embed:not(.is-image) .nb-embed-art { height: 44px; }
+.ds-note-editor .nb-embed-cap { font-family: var(--ds-font-mono); font-size: 0.74em; color: var(--ds-ink-3); }
+.ds-note-editor .nb-embed-raw { font-family: var(--ds-font-mono); font-size: 0.86em; }
+.ds-note-editor .nb-hr { display: block; height: 1px; margin: 0.9em 0; background: var(--ds-line); }
+
+/* menu de autocomplete ([[  @  #  /) */
+.cm-tooltip.nb-complete {
+  min-width: 240px; overflow: hidden; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-card);
+  box-shadow: var(--ds-shadow-lg); font-family: var(--ds-font-sans); font-size: var(--ds-text-sm); z-index: 3;
+}
+.cm-tooltip.nb-complete > ul { max-height: 17em; font-family: inherit; }
+.cm-tooltip.nb-complete > ul > li { display: flex; align-items: baseline; gap: 14px; padding: 7px 12px; color: var(--ds-ink-1); }
+.cm-tooltip.nb-complete > ul > li[aria-selected] { background: var(--ds-accent); color: var(--ds-on-accent); }
+.cm-tooltip.nb-complete .cm-completionDetail { margin-left: auto; font-size: 0.85em; font-style: normal; opacity: 0.7; }
+.cm-tooltip.nb-complete .cm-completionIcon { display: none; }
+.cm-tooltip.nb-complete .cm-completionMatchedText { text-decoration: none; font-weight: 700; }
+
+/* cápsula de formatação (BIU): flutua com o material de vidro do padrão; a tela decide onde ela fica */
+.ds-note-capsule {
+  display: inline-flex; align-items: center; gap: 2px; padding: 5px;
+  border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-pill); background: var(--ds-glass-bg);
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+  box-shadow: var(--ds-glass-shadow); max-width: 100%; overflow-x: auto;
+}
+.ds-note-cap-group { display: flex; align-items: center; gap: 1px; animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out) both; }
+.ds-note-cap-btn {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--ds-r-pill); color: var(--ds-ink-2);
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), color var(--ds-dur-fast) var(--ds-ease-out), transform var(--ds-dur-fast) var(--ds-ease-spring);
+}
+.ds-note-cap-btn:hover { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.ds-note-cap-btn:active { transform: scale(0.9); }
+.ds-note-cap-toggle[aria-expanded="true"] { color: var(--ds-accent-deep); }
+.ds-note-cap-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--ds-line); }

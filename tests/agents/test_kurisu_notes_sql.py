@@ -1,0 +1,81 @@
+"""Spec 080 · fatia 1 — rede de segurança do SQL do Caderno SEM banco.
+
+Roda cada tool de ``agents/kurisu/notes/tools.py`` contra um cursor FALSO (devolve uma linha genérica) para
+exercitar o fluxo de controle e, em seguida, confere a sintaxe de TODA instrução SQL emitida com o parser
+real do PostgreSQL (``pglast``). Não prova a lógica contra dados reais (isso é o ``test_kurisu_notes_db.py``,
+que precisa de DATABASE_URL), mas pega erro de digitação em SQL antes do deploy.
+
+    pytest tests/agents/test_kurisu_notes_sql.py -v
+"""
+
+import contextlib
+import datetime as dt
+import re
+
+import pytest
+
+pglast = pytest.importorskip("pglast")
+
+from agents.kurisu.notes import rules, tools as T  # noqa: E402
+
+_NOW = dt.datetime(2026, 12, 3, tzinfo=dt.timezone.utc)
+_ROW = dict(id="n1", path="A/B.md", folder="A", title="B", title_norm="b", preview="", pinned=False, word_count=1,
+            created_at=_NOW, updated_at=_NOW, deleted_at=_NOW, body_md="# B\n\ntexto", content_hash="h0", frontmatter={},
+            p="a/b.md", last=None, tag="x", note_id="n1", n=1, rank=0.1, source="web", notes=1, trash=0, last_source="web")
+
+
+class _Cur:
+    rowcount = 1
+
+    def __init__(self, log):
+        self.log = log
+
+    def execute(self, sql, params=None):
+        self.log.append(sql)
+
+    def fetchone(self):
+        return dict(_ROW)
+
+    def fetchall(self):
+        return [dict(_ROW)]
+
+
+@pytest.fixture()
+def sql_log(monkeypatch):
+    log: list[str] = []
+
+    @contextlib.contextmanager
+    def fake_cursor():
+        yield _Cur(log)
+
+    monkeypatch.setattr(T, "_cursor", fake_cursor)
+    monkeypatch.setattr(rules, "now_utc", lambda: _NOW)
+    monkeypatch.setattr(T.psycopg2.extras, "execute_values", lambda cur, sql, rows: log.append(sql.replace("%s", "(%s)")))
+    return log
+
+
+def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
+    chamadas = [
+        lambda: T.create_note("Limites", "Faculdade"), lambda: T.get_note("n1"),
+        lambda: T.list_notes("A", "t", "calc", True, True), lambda: T.list_notes(),
+        lambda: T.update_note("n1", "# novo", "h0", title="Outro", pinned=True),
+        lambda: T.update_note("n1", "# x", "hash-velho"),            # caminho do conflito
+        lambda: T.move_note("n1", "Z", "Novo"), lambda: T.delete_note("n1"), lambda: T.list_trash(),
+        lambda: T.restore_note("n1"), lambda: T.purge_note("n1"), lambda: T.list_versions("n1"),
+        lambda: T.get_version("n1", "v1"), lambda: T.restore_version("n1", "v1", "h0"), lambda: T.prune_versions(),
+        lambda: T.get_tree(), lambda: T.create_folder("X/Y"), lambda: T.rename_folder("A", "B"),
+        lambda: T.delete_folder("A", True), lambda: T.search_notes("cálculo"), lambda: T.quick_find("li"),
+        lambda: T.quick_find(""), lambda: T.home(),
+    ]
+    for chamar in chamadas:
+        assert isinstance(chamar(), dict)
+    assert len(sql_log) > 50
+    for sql in sql_log:
+        pglast.parse_sql(re.sub(r"%s", "$1", sql))
+
+
+def test_schema_sql_tem_sintaxe_valida():
+    from pathlib import Path
+
+    sql = (Path(T.__file__).with_name("schema_pg.sql")).read_text(encoding="utf-8")
+    assert len(pglast.parse_sql(sql)) >= 10

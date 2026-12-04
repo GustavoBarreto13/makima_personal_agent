@@ -43,7 +43,7 @@ Cada agente especialista é um pacote local em `agents/`. Cada um tem seu própr
 |---|---|---|---|
 | `agents/nami/` | Finanças (PostgreSQL) | ✅ Fase 1, 040–048, 071 | `agents/nami/CLAUDE.md` |
 | `agents/kaguya/` | Tarefas + Agenda (PostgreSQL próprio + Calendar via MCP) + Calendar Hub (019) + Meu Dia (016) + Kanban views (024) + Tiny Experiments (029) + Metas (030) + GTD/revisão semanal (034/035) + Foco gameficado (037/062) + modo férias (065) | ✅ Fases 2, 011–020, 024–026, 029–030, 034–039, 062, 065 · ✅ 075 (Design System em `/tasks` + espaço Trabalho/Pessoal + agenda; a integração Komi `people.context` foi resolvida na spec 077) | `agents/kaguya/CLAUDE.md` |
-| `agents/kurisu/` | Knowledge base (Vertex AI RAG — corpus ativo) + memória unificada + Tutor de Idiomas (031) + IA da Violet: Conselho do Dia, revisão semanal e leitura emocional (061/076) | ✅ Fases 027, 031, 061, 076 · 🔧 028 parcial | `agents/kurisu/CLAUDE.md` |
+| `agents/kurisu/` | Knowledge base (Vertex AI RAG — corpus ativo) + memória unificada + Tutor de Idiomas (031) + IA da Violet: Conselho do Dia, revisão semanal e leitura emocional (061/076) + **Caderno** (080): notas em Markdown no Postgres, pastas/tags, versões, lixeira — página `/kurisu` | ✅ Fases 027, 031, 061, 076 · ✅ 080 fatia 1 (links, agentes, Git e IA nas próximas) · 🔧 028 parcial | `agents/kurisu/CLAUDE.md` |
 | `agents/frieren/` | Livros (PostgreSQL + Google Books) + favoritos/coração + estatísticas no padrão do DS (073) | ✅ Fase 5a, 073 | `agents/frieren/CLAUDE.md` |
 | `agents/akane/` | Filmes (PostgreSQL + TMDB + Letterboxd) | ✅ Fase 015, 072 | `agents/akane/CLAUDE.md` |
 | `agents/marin/` | Animes (PostgreSQL + Jikan/AniList + MAL OAuth) + favoritos/coração + estatísticas no padrão do DS (074) | ✅ Fase 021, 074 | `agents/marin/CLAUDE.md` |
@@ -272,6 +272,7 @@ makima_personal_agent/
 │   │   ├── violet_tools.py    # tools da Violet que dependem da Kurisu, para o Hermes (spec 076)
 │   │   ├── models.py          # VIOLET_MODEL — modelo único da IA da Violet (spec 076)
 │   │   ├── memory/      # memória unificada (spec 028): exporters.py, render.py, store.py, sync.py
+│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py (motores PUROS), tools.py (CRUD, pastas, lixeira, versões, busca) — CLAUDE.md próprio
 │   │   └── CLAUDE.md    # arquitetura RAG, setup Vertex AI, checklist de ativação, Tutor, Conselho do Dia
 │   ├── frieren/         # agente de livros — Fase 5a ✅
 │   │   ├── __init__.py
@@ -422,7 +423,7 @@ makima_personal_agent/
 │   └── .gitignore             # exclui client_secret.json do git
 ├── docs/                    # organizada por tipo — ver docs/README.md (mapa completo)
 │   ├── README.md            # índice: o que é vivo, o que é plano, o que é histórico
-│   ├── referencia/          # docs VIVAS: POSTGRES.md (64 tabelas), BACKUP_POSTGRES.md, APP_ANDROID_BUILD.md (chave/APK/recuperação), KURISU_BASE_CONHECIMENTO.md (leiga)
+│   ├── referencia/          # docs VIVAS: POSTGRES.md (68 tabelas), BACKUP_POSTGRES.md, APP_ANDROID_BUILD.md (chave/APK/recuperação), KURISU_BASE_CONHECIMENTO.md (leiga)
 │   ├── planos/              # planos FUTUROS: PLANO_VIOLET_EVERGARDEN.md, PLANO_KAGUYA_MELHORIAS_2026H2.md…
 │   ├── arquivo/             # HISTÓRICO: PLAN.md original, MIGRACAO_POSTGRES.md, persistencia-sessao, setup-hook, superpowers/
 │   └── claude_design/       # design handoffs (HTML/CSS de referência) dos shells
@@ -653,5 +654,5 @@ Use a skill `obsidian-vault` para consultar os caminhos corretos e atualizar a d
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/066-travel-agent/plan.md
+at specs/080-kurisu-caderno/plan.md
 <!-- SPECKIT END -->

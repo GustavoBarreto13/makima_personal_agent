@@ -10,5 +10,6 @@ export const AGENT_TABS = {
   komi:    { title: 'Komi',    icon: '/favicon-komi.png' },
   violet:  { title: 'Violet',  icon: '/favicon-violet.png' },
   yato:    { title: 'Yato',    icon: '/favicon-yato.png' },
+  kurisu:  { title: 'Kurisu',  icon: '/favicon.png' },
   makima:  { title: 'Makima',  icon: '/favicon.png' },
 } as const

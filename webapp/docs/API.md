@@ -1113,6 +1113,31 @@ Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`
 | `POST` | `/api/notifications/newsletters/{id}/hide` e `/unhide` | Para/volta a mostrar as edições do remetente (só na Makima). 404 se não existe. |
 | `POST` | `/api/notifications/newsletters/{id}/unsubscribe` | Descadastra: `{action: "done" \| "open" \| "none", url?, message}`. `done` = POST one-click (RFC 8058; só https público, sem redirect) já feito; `open` = o front abre `url` (https ou `mailto:`). Em todos os casos o remetente fica oculto. |
 
+## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
+
+Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `status`: `error` vira HTTP 400 (mensagem em português);
+`conflict` passa como **200** (a cópia de conflito já foi gravada). `POST /notes` e `PATCH /notes/{id}` aceitam `Idempotency-Key`.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/kurisu/home` | `{recent, pinned, counts{notes, trash}}` |
+| `GET` | `/api/kurisu/tree` | `{folders, tags, counts{all, untagged, trash}}` — árvores com contagem (pasta inclui subpastas) |
+| `GET` | `/api/kurisu/notes` | Lista (fixadas primeiro, depois mais recentes). Query: `folder`, `tag`, `q`, `untagged`, `pinned`, `limit` (1–500, padrão 200), `offset`. `{items, has_more}` |
+| `POST` | `/api/kurisu/notes` | Cria (201). Corpo `{title?, folder?, body?, template?}`; caminho colidido ganha ` (2)` |
+| `GET` | `/api/kurisu/notes/{id}` | Nota completa: texto, `content_hash`, tags, frontmatter, sumário |
+| `PATCH` | `/api/kurisu/notes/{id}` | `{body_md?, base_hash?, title?, pinned?, source?}`. **Texto exige `base_hash`** (422 sem ele); hash divergente → `{status:"conflict", copy, note, message}`. `source` ∈ `web`/`ai`/`hermes`/`agent` (`git`/`restore` são internos) |
+| `POST` | `/api/kurisu/notes/{id}/move` | `{folder?, title?}`: mover e/ou renomear o arquivo |
+| `DELETE` | `/api/kurisu/notes/{id}` | Manda para a lixeira |
+| `POST` | `/api/kurisu/notes/{id}/restore` | Tira da lixeira |
+| `DELETE` | `/api/kurisu/notes/{id}/purge` | Exclui de vez (só quem está na lixeira) |
+| `GET` | `/api/kurisu/notes/{id}/versions` | Histórico `{items: [{id, source, created_at, words, title}]}` |
+| `GET` | `/api/kurisu/notes/{id}/versions/{vid}` | Texto de uma versão antiga |
+| `POST` | `/api/kurisu/notes/{id}/versions/{vid}/restore` | `{base_hash}`: o texto atual vira versão e a antiga volta |
+| `GET` | `/api/kurisu/trash` | Notas na lixeira |
+| `POST` / `PATCH` / `DELETE` | `/api/kurisu/folders` | Criar `{path}`; renomear `{path, new_path}` (reescreve os caminhos das notas); apagar `{path, confirm}` — com notas dentro exige `confirm` e manda as notas para a lixeira |
+| `GET` | `/api/kurisu/search` | `q` (1–200), `limit`: busca de texto sem acento, `{items: [{note, snippet}]}` |
+| `GET` | `/api/kurisu/quick` | `q`, `limit`: seletor rápido (Ctrl+O) por título, `{items: [{id, title, path}]}` |
+
 ## Hub (`/api/hub/*`)
 
 Endpoint agregador da tela inicial (Makima · Hub, spec 023 — `specs/023-makima-hub/`).

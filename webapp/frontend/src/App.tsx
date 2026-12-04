@@ -14,6 +14,7 @@ import { KaguyaShell } from './pages/kaguya/KaguyaShell'      // Shell de tarefa
 import { AkaneShell }  from './pages/akane/AkaneShell'         // Shell de filmes (cinemateca pessoal, spec 015; no Design System desde a spec 072)
 import { MarinShell }  from './pages/marin/MarinShell'         // Shell de animes (catálogo Marin, spec 021)
 import { MaiShell }   from './pages/mai/MaiShell'              // Shell de séries de TV (Mai Sakurajima, spec 022)
+import { KurisuShell } from './pages/kurisu/KurisuShell'          // Caderno da Kurisu — notas em Markdown (spec 080)
 import { KomiShell }  from './pages/komi/KomiShell'            // Shell de pessoas e contatos (Komi, spec 014)
 import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viagens (Yato, spec 066)
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
@@ -175,6 +176,8 @@ function App() {
         {/* Komi · Pessoas — identidade canônica de pessoas e contatos (spec 014).
             Antes do catch-all /* para o shell assumir as sub-rotas de /people. */}
         <Route path="/people/*" element={<KomiShell />} />
+        {/* Kurisu · Caderno — notas em Markdown (spec 080). Antes do catch-all /*. */}
+        <Route path="/kurisu/*" element={<KurisuShell />} />
 
         {/* Yato · Viagens — roteiro, dossiê de mobilidade e orçamento (spec 066).
             Antes do catch-all /* para o shell assumir as sub-rotas de /travel. */}

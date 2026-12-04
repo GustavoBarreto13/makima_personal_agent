@@ -1,0 +1,170 @@
+/* Kurisu · Caderno (spec 080) — só complementos do Design System: tokens --ds-*, sem cor, raio, duração ou curva
+   literal. O texto do editor mora em src/design/ui/note-editor/note-editor.css. Movimento só em transform/opacity. */
+
+.kr-muted { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kr-pad { padding: 24px; }
+.kr-grow { flex: 1; }
+.kr-menu { position: relative; display: inline-flex; }
+.kr-form { display: flex; flex-direction: column; gap: 14px; }
+
+/* ── Notas: pastas | lista | editor ─────────────────────────────────────────────────────────────────────────── */
+.kr-notes {
+  --kr-side: 220px;
+  --kr-list: 280px;
+  flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: var(--kr-side) var(--kr-list) minmax(0, 1fr);
+  background: var(--ds-card); color: var(--ds-ink-1);
+}
+.kr-notes[data-focus="true"] { grid-template-columns: 0 0 minmax(0, 1fr); }
+.kr-notes[data-focus="true"] :is(.kr-side, .kr-col-list) { visibility: hidden; overflow: hidden; border: 0; }
+
+/* pastas e tags: superfície escura nos dois temas (a mesma aprovada no laboratório) */
+.kr-side { display: flex; flex-direction: column; min-height: 0; background: var(--ds-editor-nav-bg); color: var(--ds-editor-nav-ink); }
+.kr-side-head { display: flex; flex-direction: column; gap: 10px; padding: 16px 14px 10px; }
+.kr-brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: -0.01em; }
+.kr-newfolder {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: var(--ds-r-pill);
+  background: color-mix(in oklab, var(--ds-editor-nav-ink) 12%, transparent); color: inherit; font-size: var(--ds-text-sm); font-weight: 600;
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), transform var(--ds-dur-fast) var(--ds-ease-spring);
+}
+.kr-newfolder:hover { background: color-mix(in oklab, var(--ds-editor-nav-ink) 20%, transparent); }
+.kr-newfolder:active { transform: scale(0.97); }
+
+.kr-tree { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 16px; scrollbar-width: thin; }
+.kr-tree ul { list-style: none; margin: 0; padding: 0; }
+.kr-tree-title { display: flex; align-items: center; gap: 6px; margin: 14px 8px 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ds-editor-nav-ink-2); }
+.kr-tree-toggle { width: calc(100% - 16px); text-align: left; margin-top: 18px; }
+.kr-tree-empty { padding: 6px 10px; font-size: var(--ds-text-sm); color: var(--ds-editor-nav-ink-2); }
+.kr-row { display: flex; align-items: center; padding-left: calc(var(--d, 0) * 14px); border-radius: var(--ds-r-sm); }
+.kr-twisty, .kr-twisty-sp { flex: none; display: grid; place-items: center; width: 20px; height: 30px; color: var(--ds-editor-nav-ink-2); }
+.kr-rowbtn {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px; border-radius: var(--ds-r-sm);
+  color: inherit; font-size: var(--ds-text-sm); text-align: left; transition: background-color var(--ds-dur-fast) var(--ds-ease-out);
+}
+.kr-rowbtn:hover { background: color-mix(in oklab, var(--ds-editor-nav-ink) 9%, transparent); }
+.kr-row[data-current="true"] .kr-rowbtn { background: color-mix(in oklab, var(--ds-editor-nav-ink) 15%, transparent); color: var(--ds-white); }
+.kr-hash { color: var(--ds-editor-nav-ink-2); }
+.kr-row[data-current="true"] .kr-hash { color: var(--ds-accent-bright); }
+.kr-rowname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kr-count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ds-editor-nav-ink-2); }
+
+/* lista de notas */
+.kr-col-list { min-width: 0; min-height: 0; background: var(--ds-paper-2); border-right: 1px solid var(--ds-line-2); }
+.kr-list { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.kr-list-head { display: flex; flex-direction: column; gap: 8px; padding: 14px 14px 8px; }
+.kr-list-top { display: flex; align-items: center; gap: 6px; min-height: 0; }
+.kr-list-top:not(:has(.kr-menu)):not(:has(.kr-back:not([hidden]))) { display: none; }
+.kr-search { width: 100%; height: 34px; }
+.kr-list-count { padding-left: 2px; }
+.kr-list-items { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.kr-note {
+  display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--ds-line-2);
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out);
+}
+.kr-note:hover { background: color-mix(in oklab, var(--ds-card) 55%, transparent); }
+.kr-note[aria-current="true"] { background: var(--ds-card); box-shadow: inset 3px 0 0 var(--ds-accent); }
+.kr-note b { display: flex; align-items: center; gap: 5px; font-size: var(--ds-text-md); font-weight: 650; letter-spacing: -0.01em; }
+.kr-note b svg { color: var(--ds-ink-3); }
+.kr-note-prev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--ds-text-sm); line-height: 1.45; color: var(--ds-ink-3); }
+.kr-note-meta { color: var(--ds-ink-4); }
+.kr-back { display: none; align-items: center; gap: 4px; height: 32px; padding: 0 10px 0 0; border-radius: var(--ds-r-pill); font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent-deep); }
+
+/* ── a nota aberta ──────────────────────────────────────────────────────────────────────────────────────────── */
+.kr-col-note { position: relative; min-width: 0; min-height: 0; display: flex; }
+.kr-col-note > .ds-empty { margin: auto; }
+.kr-workspace { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; isolation: isolate; }
+.kr-workspace[data-loading="true"] .kr-canvas { opacity: 0.55; }
+.kr-actions {
+  position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--ds-line-2);
+  background: var(--ds-card); transition: opacity var(--ds-dur-medium) var(--ds-ease-out);
+}
+.kr-crumbs { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-ink-3); }
+.kr-status { padding: 0 8px; font-size: 11px; letter-spacing: 0.04em; color: var(--ds-ink-4); }
+.kr-status[data-status="dirty"] { color: var(--ds-ink-3); }
+.kr-status[data-status="queued"] { color: var(--ds-warn); }
+.kr-status[data-status="error"] { color: var(--ds-danger); }
+.kr-banner {
+  display: flex; align-items: center; gap: 10px; margin: 10px 14px 0; padding: 10px 12px; border-radius: var(--ds-r-md);
+  background: color-mix(in oklab, var(--ds-warn) 12%, transparent); font-size: var(--ds-text-sm); line-height: 1.4;
+}
+.kr-banner svg { flex: none; color: var(--ds-warn); }
+.kr-banner p { flex: 1; margin: 0; }
+.kr-canvas { flex: 1; min-height: 0; overflow: auto; background: var(--ds-card); scrollbar-width: thin; transition: opacity var(--ds-dur-fast) var(--ds-ease-out); }
+.kr-doc { display: flex; justify-content: center; min-height: 100%; }
+.kr-page { width: 100%; max-width: calc(68ch + 7rem); padding: 3rem 3.5rem 9rem; }
+.kr-workspace[data-typing="true"] :is(.kr-actions, .kr-capsule) { opacity: 0.35; }
+.kr-capsule { position: absolute; left: 50%; bottom: 18px; z-index: 2; transform: translateX(-50%); transition: opacity var(--ds-dur-medium) var(--ds-ease-out); max-width: calc(100% - 20px); }
+
+/* informações e sumário (vidro do padrão) */
+.kr-info {
+  position: absolute; top: 54px; right: 14px; z-index: 3; width: min(300px, calc(100% - 28px)); padding: 16px; transform-origin: top right;
+  border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-md); background: var(--ds-glass-bg);
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+  box-shadow: var(--ds-glass-shadow); animation: ds-fadescale var(--ds-dur-quick) var(--ds-ease-out) both;
+}
+.kr-info-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.kr-info-stats div { display: flex; flex-direction: column; }
+.kr-info-stats b { font-family: var(--ds-font-display); font-size: 20px; letter-spacing: -0.03em; }
+.kr-info-stats span { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.kr-info-title { margin-bottom: 4px; }
+.kr-info-path { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ds-line-2); overflow-wrap: anywhere; }
+.kr-outline { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; scrollbar-width: thin; }
+.kr-outline button {
+  width: 100%; padding: 4px 8px 4px calc(var(--lvl, 0) * 14px + 8px); border-radius: var(--ds-r-xs); text-align: left; font-size: var(--ds-text-sm);
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out);
+}
+.kr-outline button:hover { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+
+/* ── Início e Lixeira ───────────────────────────────────────────────────────────────────────────────────────── */
+.kr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.kr-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 16px; text-align: left; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md);
+  background: var(--ds-card); transition: transform var(--ds-dur-fast) var(--ds-ease-out), box-shadow var(--ds-dur-fast) var(--ds-ease-out);
+}
+.kr-card:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md); }
+.kr-card b { display: flex; align-items: center; gap: 5px; font-size: var(--ds-text-md); font-weight: 650; letter-spacing: -0.01em; }
+.kr-card-prev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--ds-text-sm); line-height: 1.5; color: var(--ds-ink-3); }
+.kr-trash { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); overflow: hidden; background: var(--ds-card); }
+.kr-trash-row { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--ds-line-2); }
+.kr-trash-row:last-child { border-bottom: 0; }
+.kr-trash-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kr-trash-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── diálogos ───────────────────────────────────────────────────────────────────────────────────────────────── */
+.kr-versions { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; min-height: 280px; }
+.kr-version-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); }
+.kr-version-list button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--ds-line-2); }
+.kr-version-list button:hover { background: var(--ds-accent-tint); }
+.kr-version-list button[aria-current="true"] { background: var(--ds-accent-tint); box-shadow: inset 3px 0 0 var(--ds-accent); }
+.kr-version-text { margin: 0; padding: 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-paper-2); font-family: var(--ds-font-mono); font-size: var(--ds-text-sm); line-height: 1.55; color: var(--ds-ink-2); }
+.kr-quick { display: flex; flex-direction: column; gap: 10px; }
+.kr-quick-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.kr-quick-list button { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 9px 12px; border-radius: var(--ds-r-sm); text-align: left; }
+.kr-quick-list button[data-current="true"] { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.kr-quick-empty { padding: 12px; }
+
+/* ── adaptação: o container do próprio caderno ─────────────────────────────────────────────────────────────── */
+@container kr-notes (max-width: 1099px) {
+  .kr-notes { --kr-side: 180px; --kr-list: 240px; }
+  .kr-page { padding-inline: 2.4rem; }
+}
+/* estreito (celular): uma coluna por vez — pastas → lista → nota */
+@container kr-notes (max-width: 899px) {
+  .kr-notes, .kr-notes[data-focus="true"] { grid-template-columns: minmax(0, 1fr); }
+  .kr-notes:not([data-pane="tree"]) .kr-side,
+  .kr-notes:not([data-pane="list"]) .kr-col-list,
+  .kr-notes:not([data-pane="note"]) .kr-col-note { display: none; }
+  .kr-notes[data-focus="true"] :is(.kr-side, .kr-col-list) { visibility: visible; }
+  .kr-col-list { border-right: 0; }
+  .kr-back { display: inline-flex; }
+  .kr-focusbtn { display: none; }
+  .kr-page { padding: 1.6rem 1.2rem 8rem; font-size: 16px; }
+  .kr-actions { padding-inline: 8px; }
+  /* o botão flutuante do shell fica à direita: a cápsula cede o canto e rola na horizontal se faltar espaço */
+  .kr-capsule { left: 10px; right: 76px; bottom: 12px; transform: none; max-width: none; overflow-x: auto; scrollbar-width: none; }
+  .kr-crumbs { display: none; }
+  .kr-versions { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A página do shell ocupa a largura toda (sem isso o `margin: auto` do .ds-page encolhe o caderno ao conteúdo) e é o
+   contêiner das adaptações: uma regra de @container nunca estiliza o próprio contêiner, só os filhos dele. */
+.ds-page:has(> .kr-notes) { width: 100%; margin: 0; container: kr-notes / inline-size; }

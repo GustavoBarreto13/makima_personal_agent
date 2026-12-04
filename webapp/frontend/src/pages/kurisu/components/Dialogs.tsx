@@ -1,0 +1,174 @@
+// Diálogos do Caderno: nome (pasta nova/renomear), mover/renomear nota, versões e seletor rápido (Ctrl+O).
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Field, Icon, Input, LoadingState, Modal, EmptyState } from '../../../design'
+import { fmtRelative } from '../../../design/core/format'
+import { localDay } from '../lib/dates'
+import { toast } from '../../../design/headless/toast'
+import { useKurisu } from '../context'
+import { kurisuApi } from '../kurisuApi'
+import type { Note, QuickHit, TreeNode, VersionFull, VersionRow } from '../types'
+
+const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
+
+// ── nome simples (nova pasta, renomear pasta) ────────────────────────────────────────────────────────────────
+
+export function NameDialog({ title, label, hint, initial, confirmLabel, onSubmit, onClose }: {
+  title: string; label: string; hint?: string; initial?: string; confirmLabel: string
+  onSubmit: (value: string) => Promise<void>; onClose: () => void
+}) {
+  const [value, setValue] = useState(initial ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const submit = async () => {
+    if (!value.trim()) { setError('Escreva um nome.'); return }
+    setBusy(true); setError(null)
+    try { await onSubmit(value.trim()); onClose() } catch (e) { setError(errorText(e, 'Não foi possível salvar.')); setBusy(false) }
+  }
+  return (
+    <Modal title={title} size="sm" onClose={onClose} dirty={value !== (initial ?? '')}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={busy} onClick={() => void submit()}>{confirmLabel}</Button></>}>
+      <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
+        <Field label={label} hint={hint} error={error}>{(c) => <Input {...c} autoFocus value={value} onChange={(e) => setValue(e.target.value)} />}</Field>
+      </form>
+    </Modal>
+  )
+}
+
+// ── mover / renomear nota ────────────────────────────────────────────────────────────────────────────────────
+
+const flat = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => [n.path, ...flat(n.children)])
+
+export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: () => void; onMoved: (note: Note) => void }) {
+  const k = useKurisu()
+  const fileName = note.path.split('/').pop()!.replace(/\.md$/i, '')
+  const [folder, setFolder] = useState(note.folder)
+  const [name, setName] = useState(fileName)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const folders = useMemo(() => flat(k.tree?.folders ?? []), [k.tree])
+  const dirty = folder !== note.folder || name !== fileName
+
+  const submit = async () => {
+    if (!name.trim()) { setError('A nota precisa de um nome.'); return }
+    setBusy(true); setError(null)
+    try {
+      const r = await kurisuApi.move(note.id, { folder: folder.trim().replace(/^\/+|\/+$/g, ''), title: name.trim() })
+      k.reload()
+      onMoved(r.note)
+      toast('Nota movida', { tone: 'success' })
+      onClose()
+    } catch (e) { setError(errorText(e, 'Não foi possível mover.')); setBusy(false) }
+  }
+  return (
+    <Modal title="Mover ou renomear" size="sm" onClose={onClose} dirty={dirty}
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={busy || !dirty} onClick={() => void submit()}>Salvar</Button></>}>
+      <form className="kr-form" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+        <Field label="Nome do arquivo" hint="É o nome que o Obsidian também mostra.">{(c) => <Input {...c} autoFocus value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+        <Field label="Pasta" hint="Vazio = raiz. Use / para subpastas. Pasta nova é criada ao mover." error={error}>
+          {(c) => (
+            <>
+              <Input {...c} list="kr-folders" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Faculdade/Cálculo" />
+              <datalist id="kr-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
+            </>
+          )}
+        </Field>
+      </form>
+    </Modal>
+  )
+}
+
+// ── versões ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+const SOURCE: Record<string, string> = { web: 'Editor', git: 'Obsidian', ai: 'IA', hermes: 'Hermes', agent: 'Agente', restore: 'Restauração' }
+
+export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string; onClose: () => void; onRestore: (versionId: string) => Promise<void> }) {
+  const k = useKurisu()
+  const [rows, setRows] = useState<VersionRow[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [picked, setPicked] = useState<VersionFull | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    kurisuApi.versions(noteId).then((r) => { if (live) setRows(r.items) }).catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [noteId])
+
+  const open = async (id: string) => {
+    try { setPicked((await kurisuApi.version(noteId, id)).version) } catch { toast('Não foi possível abrir esta versão.', { tone: 'error' }) }
+  }
+  const restore = async () => {
+    if (!picked) return
+    setBusy(true)
+    try { await onRestore(picked.id); onClose() } catch (e) { toast(errorText(e, 'Não foi possível restaurar.'), { tone: 'error' }); setBusy(false) }
+  }
+
+  return (
+    <Modal title="Versões da nota" size="lg" onClose={onClose}
+      footer={<><Button onClick={onClose}>Fechar</Button><Button variant="primary" icon="restore" disabled={!picked || busy} onClick={() => void restore()}>Restaurar esta versão</Button></>}>
+      {failed ? <p className="kr-muted">Não foi possível carregar as versões.</p>
+        : !rows ? <LoadingState variant="row" count={4} />
+        : rows.length === 0 ? <EmptyState icon="history" title="Ainda sem versões" hint="A primeira edição guarda o texto anterior; depois, uma versão a cada 10 minutos de escrita." />
+        : (
+          <div className="kr-versions">
+            <ul className="kr-version-list" aria-label="Versões">
+              {rows.map((v) => (
+                <li key={v.id}>
+                  <button type="button" aria-current={picked?.id === v.id ? 'true' : undefined} onClick={() => void open(v.id)}>
+                    <b>{fmtRelative(localDay(v.created_at), k.today)} · {new Date(v.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</b>
+                    <span className="ds-mono">{SOURCE[v.source] ?? v.source} · {v.words} palavras</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <pre className="kr-version-text" aria-label="Texto da versão">{picked ? picked.body_md : 'Escolha uma versão para ver o texto.'}</pre>
+          </div>
+        )}
+    </Modal>
+  )
+}
+
+// ── seletor rápido (Ctrl+O) ──────────────────────────────────────────────────────────────────────────────────
+
+export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<QuickHit[]>([])
+  const [cursor, setCursor] = useState(0)
+  const seq = useRef(0)
+
+  useEffect(() => {
+    const mine = ++seq.current
+    const t = setTimeout(() => {
+      kurisuApi.quick(query).then((r) => { if (mine === seq.current) { setHits(r.items); setCursor(0) } }).catch(() => { if (mine === seq.current) setHits([]) })
+    }, query ? 120 : 0)
+    return () => clearTimeout(t)
+  }, [query])
+
+  const choose = (h?: QuickHit) => { if (h) { onPick(h.id); onClose() } }
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((c) => Math.min(c + 1, hits.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)) }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(hits[cursor]) }
+  }
+
+  return (
+    <Modal title="Abrir nota" size="md" onClose={onClose}>
+      <div className="kr-quick" onKeyDown={onKey}>
+        <label className="ds-search kr-search"><Icon name="search" size={15} />
+          <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Digite o nome da nota" aria-label="Nome da nota" role="combobox" aria-expanded="true" aria-controls="kr-quick-list" />
+        </label>
+        <ul id="kr-quick-list" role="listbox" aria-label="Notas encontradas" className="kr-quick-list">
+          {hits.map((h, i) => (
+            <li key={h.id} role="option" aria-selected={i === cursor}>
+              <button type="button" tabIndex={-1} data-current={i === cursor ? 'true' : 'false'} onMouseEnter={() => setCursor(i)} onClick={() => choose(h)}>
+                <b>{h.title}</b><span className="ds-mono">{h.path.split('/').slice(0, -1).join(' / ') || 'Raiz'}</span>
+              </button>
+            </li>
+          ))}
+          {hits.length === 0 && <li className="kr-muted kr-quick-empty">{query ? 'Nenhuma nota com esse nome.' : 'Sem notas ainda.'}</li>}
+        </ul>
+      </div>
+    </Modal>
+  )
+}

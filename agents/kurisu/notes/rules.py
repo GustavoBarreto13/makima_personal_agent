@@ -1,0 +1,139 @@
+"""Regras PURAS do Caderno (sem banco): quando guardar versão, cópia de conflito, árvores e trecho de busca.
+
+Ficam separadas de ``tools.py`` para serem testáveis sem PostgreSQL.
+
+Usage:
+    >>> from datetime import datetime, timezone
+    >>> conflict_title('Aulas', datetime(2026, 12, 3, 21, 5, tzinfo=timezone.utc))
+    'Aulas (conflito 2026-12-03 1805)'
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Iterable
+from zoneinfo import ZoneInfo
+
+from agents.kurisu.notes.paths import fold_preserving, normalize
+
+SP = ZoneInfo("America/Sao_Paulo")
+SNAPSHOT_EVERY = timedelta(minutes=10)
+VALID_SOURCES = {"web", "git", "ai", "hermes", "agent", "restore"}
+USER_SOURCES = {"web", "ai", "hermes", "agent"}  # origens que a API aceita do cliente
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def should_snapshot(last_snapshot_at: datetime | None, last_source: str | None, new_source: str, now: datetime) -> bool:
+    """Guardar o texto ANTERIOR como versão? Sim se nunca guardou, se passaram >= 10 min ou se a origem mudou."""
+    if last_snapshot_at is None:
+        return True
+    if last_source and last_source != new_source:
+        return True
+    return (now - last_snapshot_at) >= SNAPSHOT_EVERY
+
+
+def conflict_title(title: str, now: datetime) -> str:
+    """Título da cópia de conflito, na hora local de São Paulo (``Aulas (conflito 2026-12-03 1805)``)."""
+    local = now.astimezone(SP)
+    return f"{title} (conflito {local:%Y-%m-%d %H%M})"
+
+
+def _sort_nodes(nodes: list[dict]) -> None:
+    nodes.sort(key=lambda n: normalize(n["name"]))
+    for n in nodes:
+        _sort_nodes(n["children"])
+
+
+def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] = ()) -> list[dict]:
+    """Árvore de pastas. ``count`` = notas na pasta e subpastas; pastas vazias entram com 0.
+
+    Args:
+        note_folders: Uma entrada por nota ativa (a pasta dela; ``''`` na raiz é ignorada).
+        empty_folders: Caminhos de ``kurisu_folders`` (podem estar vazios).
+    """
+    by_path: dict[str, dict] = {}
+    roots: list[dict] = []
+
+    def ensure(path: str) -> dict:
+        node = by_path.get(path)
+        if node:
+            return node
+        i = path.rfind("/")
+        node = {"name": path if i < 0 else path[i + 1:], "path": path, "count": 0, "children": []}
+        by_path[path] = node
+        if i < 0:
+            roots.append(node)
+        else:
+            ensure(path[:i])["children"].append(node)
+        return node
+
+    for folder in empty_folders:
+        if folder:
+            ensure(folder)
+    for folder in note_folders:
+        if not folder:
+            continue
+        parts = folder.split("/")
+        for n in range(1, len(parts) + 1):
+            ensure("/".join(parts[:n]))["count"] += 1
+    _sort_nodes(roots)
+    return roots
+
+
+def build_tag_tree(tag_lists: Iterable[Iterable[str]]) -> list[dict]:
+    """Árvore de tags. ``count`` = notas distintas com a tag ou alguma subtag (uma contagem por nota por nó)."""
+    by_path: dict[str, dict] = {}
+    roots: list[dict] = []
+
+    def ensure(path: str) -> dict:
+        node = by_path.get(path)
+        if node:
+            return node
+        i = path.rfind("/")
+        node = {"name": path if i < 0 else path[i + 1:], "path": path, "count": 0, "children": []}
+        by_path[path] = node
+        if i < 0:
+            roots.append(node)
+        else:
+            ensure(path[:i])["children"].append(node)
+        return node
+
+    for tags in tag_lists:
+        prefixes: set[str] = set()
+        for tag in tags:
+            parts = tag.split("/")
+            for n in range(1, len(parts) + 1):
+                prefixes.add("/".join(parts[:n]))
+        for p in prefixes:
+            ensure(p)["count"] += 1
+    _sort_nodes(roots)
+    return roots
+
+
+def snippet(body: str, query: str, radius: int = 60) -> str:
+    """Trecho do texto em volta da primeira ocorrência (sem diferenciar acento/caixa) da consulta."""
+    q = normalize(query)
+    text = " ".join(body.split())
+    if not q:
+        return text[: radius * 2]
+    folded = fold_preserving(text)
+    i = folded.find(q.split()[0]) if q.split() else -1
+    if i < 0:
+        return text[: radius * 2].strip()
+    start = max(0, i - radius)
+    end = min(len(text), i + len(q) + radius)
+    return ("…" if start > 0 else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+
+
+def tsquery_prefix(query: str) -> str | None:
+    """Expressão para ``to_tsquery('portuguese', …)`` com prefixo em cada termo (``calc:* & lim:*``).
+
+    Só passam letras e dígitos (nada de operador do tsquery vindo do usuário). ``None`` se não sobrou termo.
+    """
+    import re
+
+    terms = re.findall(r"[^\W_]+", normalize(query))
+    return " & ".join(f"{t}:*" for t in terms) if terms else None

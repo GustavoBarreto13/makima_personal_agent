@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest'
+import { hashFor, routeFromHash, type Route } from './routes'
+
+const roundTrip = (r: Route) => routeFromHash(`#${hashFor(r)}`)
+
+describe('rotas do Caderno', () => {
+  it('hash vazio ou desconhecido abre o Início', () => {
+    expect(routeFromHash('').view).toBe('home')
+    expect(routeFromHash('#qualquer-coisa').view).toBe('home')
+  })
+
+  it('nota aberta vive na URL', () => {
+    expect(routeFromHash('#nota/abc-123')).toMatchObject({ view: 'notes', noteId: 'abc-123' })
+    expect(hashFor({ view: 'notes', filter: { kind: 'all' }, noteId: 'abc-123' })).toBe('nota/abc-123')
+  })
+
+  it('pasta com acento e barra volta igual (ida e volta)', () => {
+    const r: Route = { view: 'notes', filter: { kind: 'folder', path: 'Faculdade/Cálculo I' } }
+    expect(hashFor(r)).toBe('notas/pasta/Faculdade/C%C3%A1lculo%20I')
+    expect(roundTrip(r)).toEqual(r)
+  })
+
+  it('tag aninhada, sem tag e fixadas fazem a ida e volta', () => {
+    for (const filter of [{ kind: 'tag', path: 'projetos/editor' }, { kind: 'untagged' }, { kind: 'pinned' }, { kind: 'all' }] as const) {
+      const r: Route = { view: 'notes', filter }
+      expect(roundTrip(r)).toEqual(r)
+    }
+  })
+
+  it('lixeira', () => {
+    expect(routeFromHash('#lixeira').view).toBe('trash')
+  })
+
+  it('hash com escape quebrado não derruba a leitura', () => {
+    expect(routeFromHash('#notas/pasta/%E0%A4%A').view).toBe('notes')
+  })
+})

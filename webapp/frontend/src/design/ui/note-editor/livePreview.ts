@@ -1,0 +1,408 @@
+// Live preview do Caderno (CodeMirror 6): o documento continua sendo Markdown puro 1:1; esta extensão só PINTA por
+// cima. Fora do cursor a sintaxe some (`**`, `#`, `[[ ]]`, `==`…) e volta quando o cursor encosta no trecho.
+// Tudo sai de um StateField (e não de um ViewPlugin) porque blocos e trocas que atravessam quebra de linha, como a
+// tabela renderizada, só podem vir do estado. Documentos de nota são pequenos: reconstruímos a cada mudança de
+// texto/seleção. Estilos: classes `.nb-*` em design-page.css (só tokens --ds-*).
+
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
+import { EditorState, StateField, type Extension, type Range } from '@codemirror/state'
+import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { TAG_RE } from '../../core/notes'
+
+export interface LivePreviewOptions {
+  /** A nota `title` existe? (link para nota inexistente aparece tracejado). */
+  resolveNote: (title: string) => boolean
+  onOpenNote: (title: string) => void
+  onTag: (tag: string) => void
+  onOpenLink: (href: string) => void
+}
+
+interface Built { deco: DecorationSet; atomic: DecorationSet }
+
+const AGENT_LABEL: Record<string, string> = { kaguya: 'Kaguya', akane: 'Akane', frieren: 'Frieren', marin: 'Marin', mai: 'Mai', yato: 'Yato', kurisu: 'Kurisu' }
+const TYPE_LABEL: Record<string, string> = { task: 'Tarefa', movie: 'Filme', book: 'Livro', anime: 'Anime', series: 'Série', trip: 'Viagem', note: 'Nota' }
+const CALLOUT_LABEL: Record<string, string> = { note: 'Nota', tip: 'Dica', info: 'Info', warning: 'Atenção', danger: 'Perigo', important: 'Importante', quote: 'Citação' }
+const TOKEN_URL = /^(komi|kaguya|akane|frieren|marin|mai|yato|kurisu):/
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i
+
+/** Um único passe por linha: embed, wikilink, pessoa, referência de agente, marca-texto e #tag. */
+const TOKEN_RE = new RegExp([
+  String.raw`(?<embed>!\[\[(?<embedTarget>[^\]\n|]+)(?:\|[^\]\n]*)?\]\])`,
+  String.raw`(?<wiki>\[\[(?<wikiTarget>[^\]\n|#]*)(?:#(?<wikiHead>[^\]\n|]*))?(?:\|(?<wikiAlias>[^\]\n]*))?\]\])`,
+  String.raw`(?<person>@\[(?<personName>[^\]\n]+)\]\(komi:(?<personId>\d+)\))`,
+  String.raw`(?<ref>\[(?<refLabel>[^\]\n]+)\]\((?<refAgent>kaguya|akane|frieren|marin|mai|yato|kurisu):(?<refType>[a-z_]+):(?<refId>[\w-]+)\))`,
+  String.raw`(?<hl>==(?=\S)(?<hlText>[^=\n]*[^=\s])==)`,
+  `(?<tag>${TAG_RE.source})`,
+].join('|'), 'gu')
+
+// ── widgets ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const svgNs = 'http://www.w3.org/2000/svg'
+
+class CheckboxWidget extends WidgetType {
+  constructor(readonly checked: boolean) { super() }
+  eq(other: CheckboxWidget) { return other.checked === this.checked }
+  private paint(dom: HTMLElement) {
+    dom.classList.toggle('is-on', this.checked)
+    dom.setAttribute('aria-checked', String(this.checked))
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement('span')
+    box.className = 'nb-check'
+    box.setAttribute('role', 'checkbox')
+    box.setAttribute('aria-label', 'Concluir item')
+    const svg = document.createElementNS(svgNs, 'svg')
+    svg.setAttribute('viewBox', '0 0 16 16')
+    svg.setAttribute('aria-hidden', 'true')
+    const path = document.createElementNS(svgNs, 'path')
+    path.setAttribute('d', 'M3.5 8.4l3 3 6-6.8')
+    path.setAttribute('pathLength', '1')
+    svg.append(path)
+    box.append(svg)
+    this.paint(box)
+    box.addEventListener('mousedown', (e) => { e.preventDefault(); toggleTaskAt(view, view.posAtDOM(box)) })
+    return box
+  }
+  // Mesmo widget, outro estado: muda só as classes, para a transição CSS (mola + traço) rodar de verdade.
+  updateDOM(dom: HTMLElement) { this.paint(dom); return true }
+  ignoreEvent() { return true }
+}
+
+/** Alterna `[ ]` ⇄ `[x]` na linha da posição dada. Usada pelo clique no checkbox e por Ctrl+Enter. */
+export function toggleTaskAt(view: EditorView, pos: number): boolean {
+  const line = view.state.doc.lineAt(pos)
+  const m = /^(\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]/.exec(line.text)
+  if (!m) return false
+  const at = line.from + m[1].length + 1
+  view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' } })
+  return true
+}
+
+class TextWidget extends WidgetType {
+  constructor(readonly cls: string, readonly text: string) { super() }
+  eq(other: TextWidget) { return other.cls === this.cls && other.text === this.text }
+  toDOM() { const s = document.createElement('span'); s.className = this.cls; s.textContent = this.text; return s }
+  ignoreEvent() { return false }
+}
+
+class ChipWidget extends WidgetType {
+  constructor(readonly kind: 'person' | 'ref', readonly label: string, readonly agent = '', readonly type = '') { super() }
+  eq(o: ChipWidget) { return o.kind === this.kind && o.label === this.label && o.agent === this.agent && o.type === this.type }
+  toDOM() {
+    const chip = document.createElement('span')
+    chip.className = `nb-chip nb-chip-${this.kind}`
+    if (this.kind === 'person') {
+      chip.textContent = `@${this.label}`
+    } else {
+      const tag = document.createElement('span')
+      tag.className = 'nb-chip-agent'
+      tag.textContent = TYPE_LABEL[this.type] ?? AGENT_LABEL[this.agent] ?? this.agent
+      const text = document.createElement('span')
+      text.textContent = this.label
+      chip.append(tag, text)
+      chip.title = `${AGENT_LABEL[this.agent] ?? this.agent}: ${this.label}`
+    }
+    return chip
+  }
+  ignoreEvent() { return false }
+}
+
+class EmbedWidget extends WidgetType {
+  constructor(readonly target: string) { super() }
+  eq(o: EmbedWidget) { return o.target === this.target }
+  toDOM() {
+    const isImage = IMAGE_EXT.test(this.target)
+    const fig = document.createElement('span')
+    fig.className = `nb-embed${isImage ? ' is-image' : ''}`
+    const art = document.createElement('span')
+    art.className = 'nb-embed-art'
+    art.setAttribute('aria-hidden', 'true')
+    const cap = document.createElement('span')
+    cap.className = 'nb-embed-cap'
+    cap.textContent = isImage ? `${this.target} · imagem de exemplo` : this.target
+    fig.append(art, cap)
+    return fig
+  }
+  ignoreEvent() { return false }
+}
+
+class RuleWidget extends WidgetType {
+  eq() { return true }
+  toDOM() { const s = document.createElement('span'); s.className = 'nb-hr'; return s }
+  ignoreEvent() { return false }
+}
+
+// Inline mínimo dentro da célula da tabela: **negrito**, _itálico_, `código`, ==marca-texto==. Só nós de texto: sem innerHTML.
+function inlineInto(parent: HTMLElement, text: string) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`|==[^=]+==)/g)) {
+    if (!part) continue
+    const wrap = (tag: string, cls: string, inner: string) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = inner; parent.append(el) }
+    if (/^\*\*.+\*\*$/.test(part)) wrap('strong', '', part.slice(2, -2))
+    else if (/^_.+_$/.test(part)) wrap('em', '', part.slice(1, -1))
+    else if (/^`.+`$/.test(part)) wrap('code', 'nb-code', part.slice(1, -1))
+    else if (/^==.+==$/.test(part)) wrap('mark', 'nb-hl', part.slice(2, -2))
+    else parent.append(document.createTextNode(part))
+  }
+}
+
+function splitRow(row: string): string[] {
+  const cells = row.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/)
+  return cells.map((c) => c.trim().replace(/\\\|/g, '|'))
+}
+
+class TableWidget extends WidgetType {
+  constructor(readonly src: string) { super() }
+  eq(o: TableWidget) { return o.src === this.src }
+  toDOM(view: EditorView) {
+    const lines = this.src.split('\n')
+    const head = splitRow(lines[0] ?? '')
+    const align = splitRow(lines[1] ?? '').map((c) => (/^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : 'left'))
+    const wrap = document.createElement('div')
+    wrap.className = 'nb-table-wrap'
+    const table = document.createElement('table')
+    table.className = 'nb-table'
+    const thead = table.createTHead().insertRow()
+    head.forEach((h, i) => { const th = document.createElement('th'); th.style.textAlign = align[i] ?? 'left'; inlineInto(th, h); thead.append(th) })
+    const body = table.createTBody()
+    for (const line of lines.slice(2)) {
+      const tr = body.insertRow()
+      splitRow(line).forEach((c, i) => { const td = tr.insertCell(); td.style.textAlign = align[i] ?? 'left'; inlineInto(td, c) })
+    }
+    wrap.append(table)
+    // Clique na tabela renderizada = entrar nela para editar o Markdown cru.
+    wrap.addEventListener('mousedown', (e) => { e.preventDefault(); view.dispatch({ selection: { anchor: view.posAtDOM(wrap) }, scrollIntoView: true }); view.focus() })
+    return wrap
+  }
+  ignoreEvent() { return true }
+}
+
+// ── construção das decorações ──────────────────────────────────────────────────────────────────────────────────
+
+const HIDE = Decoration.replace({})
+const mark = (cls: string, attributes?: Record<string, string>) => Decoration.mark({ class: cls, attributes })
+const lineDeco = (cls: string) => Decoration.line({ class: cls })
+
+function build(state: EditorState, opts: LivePreviewOptions): Built {
+  const doc = state.doc
+  const tree = ensureSyntaxTree(state, doc.length, 120) ?? syntaxTree(state)
+  const sel = state.selection.ranges
+  const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from)
+  const activeLine = (pos: number) => { const l = doc.lineAt(pos); return touches(l.from, l.to) }
+
+  const deco: Range<Decoration>[] = []
+  const hidden: Range<Decoration>[] = []
+  const hide = (from: number, to: number) => {
+    if (to <= from) return
+    const r = HIDE.range(from, to)
+    deco.push(r)
+    hidden.push(r)
+  }
+  const syntax = (from: number, to: number) => { if (to > from) deco.push(mark('nb-syntax').range(from, to)) }
+  const lines = (from: number, to: number, cls: string, fn?: (n: number) => string | null) => {
+    for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
+      const extra = fn?.(n)
+      deco.push(lineDeco(extra ? `${cls} ${extra}` : cls).range(doc.line(n).from))
+    }
+  }
+  const inCode = (pos: number) => {
+    for (let n: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1); n; n = n.parent) {
+      if (n.name === 'InlineCode' || n.name === 'FencedCode' || n.name === 'CodeBlock') return true
+    }
+    return false
+  }
+  const renderedTables: Array<[number, number]> = []
+
+  tree.iterate({
+    enter(node) {
+      const { name, from, to } = node
+      const h = /^ATXHeading(\d)$/.exec(name)
+      if (h) {
+        const lvl = Number(h[1])
+        lines(from, from, `nb-h nb-h${Math.min(lvl, 4)}`)
+        const hm = node.node.getChild('HeaderMark')
+        if (hm) {
+          const line = doc.lineAt(from)
+          if (touches(line.from, line.to)) syntax(hm.from, hm.to)
+          else hide(hm.from, Math.min(hm.to + 1, line.to))
+        }
+        return
+      }
+      if (name === 'StrongEmphasis' || name === 'Emphasis' || name === 'Strikethrough') {
+        const marks = node.node.getChildren(name === 'Strikethrough' ? 'StrikethroughMark' : 'EmphasisMark')
+        if (marks.length < 2) return
+        const open = marks[0]
+        const close = marks[marks.length - 1]
+        deco.push(mark(name === 'StrongEmphasis' ? 'nb-strong' : name === 'Emphasis' ? 'nb-em' : 'nb-del').range(open.to, close.from))
+        if (touches(from, to)) { syntax(open.from, open.to); syntax(close.from, close.to) } else { hide(open.from, open.to); hide(close.from, close.to) }
+        return
+      }
+      if (name === 'InlineCode') {
+        const marks = node.node.getChildren('CodeMark')
+        if (marks.length < 2) return
+        const open = marks[0]
+        const close = marks[marks.length - 1]
+        deco.push(mark('nb-code').range(open.to, close.from))
+        if (touches(from, to)) { syntax(open.from, open.to); syntax(close.from, close.to) } else { hide(open.from, open.to); hide(close.from, close.to) }
+        return
+      }
+      if (name === 'Link') {
+        const url = node.node.getChild('URL')
+        const href = url ? state.sliceDoc(url.from, url.to) : ''
+        if (TOKEN_URL.test(href)) return false // chips: tratados no passe de tokens
+        const marks = node.node.getChildren('LinkMark')
+        if (marks.length < 2) return
+        deco.push(mark('nb-link', { 'data-href': href, title: 'Ctrl+clique para abrir' }).range(marks[0].to, marks[1].from))
+        if (touches(from, to)) { for (const m of marks) syntax(m.from, m.to); if (url) syntax(url.from, url.to) } else { hide(marks[0].from, marks[0].to); hide(marks[1].from, to) }
+        return false
+      }
+      if (name === 'Blockquote') {
+        const first = doc.lineAt(from).text
+        const callout = /^\s*>\s*\[!([A-Za-z]+)\]/.exec(first)
+        const type = callout ? callout[1].toLowerCase() : ''
+        const start = doc.lineAt(from).number
+        lines(from, to, 'nb-quote', (n) => (callout ? `nb-callout nb-callout-${CALLOUT_LABEL[type] ? type : 'note'}${n === start ? ' nb-callout-head' : ''}` : null))
+        if (callout) {
+          const head = doc.lineAt(from)
+          const open = head.text.indexOf('[!')
+          if (!touches(head.from, head.to) && open >= 0) {
+            const close = head.text.indexOf(']', open) + 1
+            const label = CALLOUT_LABEL[type] ?? `${type.charAt(0).toUpperCase()}${type.slice(1)}`
+            const r = Decoration.replace({ widget: new TextWidget('nb-callout-label', label) }).range(head.from + open, head.from + close)
+            deco.push(r)
+            hidden.push(r)
+          }
+        }
+        return
+      }
+      if (name === 'QuoteMark') {
+        const line = doc.lineAt(from)
+        if (touches(line.from, line.to)) syntax(from, to)
+        else hide(from, Math.min(to + 1, line.to))
+        return
+      }
+      if (name === 'FencedCode') {
+        const first = doc.lineAt(from)
+        const last = doc.lineAt(to)
+        const closes = last.number > first.number && /^\s*(```|~~~)\s*$/.test(last.text)
+        lines(from, to, 'nb-codeblock', (n) => (n === first.number ? 'nb-fence nb-fence-open' : closes && n === last.number ? 'nb-fence nb-fence-close' : null))
+        return
+      }
+      if (name === 'ListMark') {
+        const item = node.node.parent
+        const kind = item?.parent?.name
+        const task = item?.getChild('Task')
+        const line = doc.lineAt(from)
+        if (task) {
+          const tm = task.getChild('TaskMarker')
+          if (tm) {
+            const checked = /[xX]/.test(state.sliceDoc(tm.from, tm.to))
+            deco.push(lineDeco('nb-task').range(line.from))
+            const r = Decoration.replace({ widget: new CheckboxWidget(checked) }).range(from, tm.to)
+            deco.push(r)
+            hidden.push(r)
+            if (checked) deco.push(mark('nb-done').range(tm.to, line.to))
+          }
+          return
+        }
+        if (kind === 'BulletList' && !activeLine(from)) {
+          const r = Decoration.replace({ widget: new TextWidget('nb-bullet', '•') }).range(from, to)
+          deco.push(r)
+          hidden.push(r)
+        } else deco.push(mark('nb-lmark').range(from, to))
+        return
+      }
+      if (name === 'HorizontalRule') {
+        if (!touches(from, to)) { const r = Decoration.replace({ widget: new RuleWidget() }).range(from, to); deco.push(r); hidden.push(r) }
+        return
+      }
+      if (name === 'Table') {
+        const start = doc.lineAt(from).from
+        const end = doc.lineAt(to).to
+        if (touches(start, end)) {
+          lines(start, end, 'nb-table-raw')
+        } else {
+          renderedTables.push([start, end])
+          const r = Decoration.replace({ widget: new TableWidget(state.sliceDoc(start, end)), block: true }).range(start, end)
+          deco.push(r)
+          hidden.push(r)
+        }
+        return false
+      }
+    },
+  })
+
+  // Passe de tokens (fora de código e fora de tabela renderizada).
+  for (let n = 1; n <= doc.lines; n++) {
+    const line = doc.line(n)
+    if (!/[#=\[@]/.test(line.text)) continue
+    for (const m of line.text.matchAll(TOKEN_RE)) {
+      const g = m.groups!
+      const from = line.from + (m.index ?? 0)
+      const to = from + m[0].length
+      if (inCode(from) || renderedTables.some(([a, b]) => from >= a && to <= b)) continue
+      const active = touches(from, to)
+      if (g.embed) {
+        if (active) { deco.push(mark('nb-syntax nb-embed-raw').range(from, to)) } else { const r = Decoration.replace({ widget: new EmbedWidget(g.embedTarget.trim()) }).range(from, to); deco.push(r); hidden.push(r) }
+      } else if (g.wiki) {
+        const target = g.wikiTarget.trim()
+        const cls = `nb-wiki${target && !opts.resolveNote(target) ? ' is-missing' : ''}`
+        const attrs = { 'data-note': target, title: 'Ctrl+clique para abrir' }
+        if (active) deco.push(mark(`${cls} nb-wiki-raw`, attrs).range(from, to))
+        else if (g.wikiAlias !== undefined) {
+          const aliasFrom = to - 2 - g.wikiAlias.length
+          hide(from, aliasFrom)
+          deco.push(mark(cls, attrs).range(aliasFrom, to - 2))
+          hide(to - 2, to)
+        } else {
+          hide(from, from + 2)
+          deco.push(mark(cls, attrs).range(from + 2, to - 2))
+          hide(to - 2, to)
+        }
+      } else if (g.person) {
+        if (active) deco.push(mark('nb-syntax nb-token-raw').range(from, to))
+        else { const r = Decoration.replace({ widget: new ChipWidget('person', g.personName) }).range(from, to); deco.push(r); hidden.push(r) }
+      } else if (g.ref) {
+        if (active) deco.push(mark('nb-syntax nb-token-raw').range(from, to))
+        else { const r = Decoration.replace({ widget: new ChipWidget('ref', g.refLabel, g.refAgent, g.refType) }).range(from, to); deco.push(r); hidden.push(r) }
+      } else if (g.hl) {
+        deco.push(mark('nb-hl').range(from + 2, to - 2))
+        if (active) { syntax(from, from + 2); syntax(to - 2, to) } else { hide(from, from + 2); hide(to - 2, to) }
+      } else if (g.tag) {
+        deco.push(mark('nb-tag', { 'data-tag': g.tag.slice(1).toLowerCase() }).range(from, to))
+      }
+    }
+  }
+
+  return { deco: Decoration.set(deco, true), atomic: Decoration.set(hidden, true) }
+}
+
+export function livePreview(opts: LivePreviewOptions): Extension {
+  const field = StateField.define<Built>({
+    create: (state) => build(state, opts),
+    update(value, tr) {
+      if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state, opts)
+      return value
+    },
+    provide: (f) => [
+      EditorView.decorations.from(f, (v) => v.deco),
+      EditorView.atomicRanges.of((view) => view.state.field(f).atomic),
+    ],
+  })
+
+  const clicks = EditorView.domEventHandlers({
+    mousedown(event) {
+      const el = event.target instanceof HTMLElement ? event.target : null
+      if (!el) return false
+      const tag = el.closest<HTMLElement>('[data-tag]')
+      if (tag && !event.ctrlKey && !event.metaKey) { event.preventDefault(); opts.onTag(tag.dataset.tag ?? ''); return true }
+      if (!(event.ctrlKey || event.metaKey)) return false
+      const note = el.closest<HTMLElement>('[data-note]')
+      if (note) { event.preventDefault(); opts.onOpenNote(note.dataset.note ?? ''); return true }
+      const link = el.closest<HTMLElement>('[data-href]')
+      if (link) { event.preventDefault(); opts.onOpenLink(link.dataset.href ?? ''); return true }
+      return false
+    },
+  })
+
+  return [field, clicks]
+}

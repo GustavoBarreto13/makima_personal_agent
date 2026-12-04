@@ -238,6 +238,14 @@ Encontrados na auditoria que originou o padrão:
   sessões (`:392`); `date.today()` em `:159,:299`.
 - **Sem tela de stats:** Yato, tarefas da Kaguya (só foco). *(A Komi ganhou a sua na spec 077.)*
 
+### Editor de notas — `NoteEditor` (spec 080)
+
+`design/ui/note-editor/` (CodeMirror 6, sem rede, texto cru). `NoteEditor` guarda o texto na própria engine (nunca `useState` por tecla): recebe `noteId` +
+`initialText` e avisa `onChange(id, texto)` com debounce; cada nota guarda o próprio `EditorState` (desfazer e cursor sobrevivem à troca). Live preview: a sintaxe
+(`**`, `_`, `==`, `#`, `[[ ]]`) some fora do cursor; títulos com marcador na margem, `#tags` em pílula, checkbox tátil, callouts, tabelas, código. `FormatBar` é a cápsula
+de formatação (B/I/marca-texto/código/título/lista/tarefa/citação/link). Cores e raios saem de tokens `--ds-editor-*` / `--ds-*`; o acento é o do agente. Motor puro de
+tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é alimentado por `data` (a tela liga a rede). Referência viva: aba **Caderno (editor)** do `/design`.
+
 ### Leitura confortável e Badge (spec 078)
 
 - **`ui/reader.tsx`** (+ `reader.css`): `ReaderSettings` (botão "Aa": fonte Limpa/Serifada/Máquina/À mão, tamanho, largura, papel pautado),

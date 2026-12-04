@@ -26,6 +26,12 @@ responde, nunca cria nem edita notas.
 
 ---
 
+## Caderno de notas (spec 080)
+
+A Kurisu também é dona do **Caderno**: notas em Markdown no Postgres, com pastas, tags, versões, lixeira e busca, editadas na página `/kurisu`. Lógica, regras e testes em [`notes/CLAUDE.md`](notes/CLAUDE.md). Continua valendo que a persona RAG (`buscar_na_base`) é somente leitura; o Caderno é a parte que escreve.
+
+---
+
 ## Tutor de Idiomas na Violet (spec 031) — `tutor_mastery.py` + `tutor.py`
 
 Um botão discreto em cada bullet do diário (Violet) pede uma análise de escrita em

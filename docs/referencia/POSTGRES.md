@@ -2105,6 +2105,36 @@ Cada aviso enviado por um agente. Sem FKs.
 
 ---
 
+## 12.8. Caderno da Kurisu (spec 080)
+
+Criadas sob demanda por `agents/kurisu/notes/schema.py` (`ensure_schema()`, lock consultivo) — não passam pelo `setup_schemas.py`.
+
+### `kurisu_notes`
+| Coluna | Tipo | Notas |
+|---|---|---|
+| `id` | TEXT PK | UUID gerado em Python |
+| `path` | TEXT | `Pasta/Sub/Título.md` (identidade no espelho Git); único entre notas ativas, sem diferenciar maiúsculas (`uq_kurisu_notes_path_ativa`) |
+| `folder` | TEXT | pasta (`''` = raiz), derivada de `path` |
+| `title` / `title_norm` | TEXT | derivados do texto; `title_norm` = minúsculo sem acento (seletor rápido) |
+| `preview` | TEXT | primeira linha de texto depois do título (lista) |
+| `body_md` | TEXT | texto cru, **fonte da verdade** (inclui frontmatter) |
+| `frontmatter` | JSONB | chaves conhecidas do bloco `---` |
+| `content_hash` | TEXT | SHA-256 do `body_md` — base da concorrência otimista |
+| `search_text` / `search_vec` | TEXT / TSVECTOR | título + corpo normalizados; `to_tsvector('portuguese', …)` com índice GIN |
+| `pinned` | BOOLEAN | fixada no topo |
+| `word_count` | INTEGER | cache para a faixa de informações |
+| `last_source` | TEXT | origem da última escrita (`web`/`git`/`ai`/`hermes`/`agent`/`restore`) — regra de snapshot |
+| `created_at` / `updated_at` / `deleted_at` | TIMESTAMPTZ | `deleted_at` NULL = ativa; preenchido = lixeira |
+
+### `kurisu_folders`
+`path` TEXT PK (sem barra final), `created_at`. Só para pasta **vazia**; pasta com nota é implícita.
+
+### `kurisu_note_tags`
+`(note_id → kurisu_notes ON DELETE CASCADE, tag)` PK composta; `tag` minúscula `a/b/c`. Reconstruída a cada salvamento a partir do texto.
+
+### `kurisu_note_versions`
+`id` TEXT PK, `note_id` (CASCADE), `body_md` (texto **anterior**), `source`, `created_at`; índice `(note_id, created_at DESC)`.
+
 ## 13. Como (re)criar o banco
 
 ```bash

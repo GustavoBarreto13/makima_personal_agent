@@ -11,7 +11,7 @@
     { "id": "komi",    "name": "Komi",    "domain": "Pessoas e contatos", "hue": 288, "chroma": 0.15, "route": "/people",  "portrait": "/komi.png",    "favicon": "/favicon-komi.png",    "status": "active", "art": "bilhetes" },
     { "id": "violet",  "name": "Violet",  "domain": "Diário",             "hue": 252, "chroma": 0.135, "route": "/journal", "portrait": "/violet.png",  "favicon": "/favicon-violet.png",  "status": "active", "art": "papel" },
     { "id": "yato",    "name": "Yato",    "domain": "Viagens",            "hue": 230, "chroma": 0.1,  "route": "/travel",  "portrait": "/yato.png",    "favicon": "/favicon-yato.png",    "status": "active", "art": null },
-    { "id": "kurisu",  "name": "Kurisu",  "domain": "Conhecimento",       "hue": 225, "chroma": 0.12, "route": "/kurisu",  "portrait": null,           "favicon": null,                   "status": "soon",   "art": null },
+    { "id": "kurisu",  "name": "Kurisu",  "domain": "Conhecimento",       "hue": 225, "chroma": 0.12, "route": "/kurisu",  "portrait": null,           "favicon": null,                   "status": "active", "art": "default" },
     { "id": "lucy",    "name": "Lucy",    "domain": "E-mail",             "hue": 340, "chroma": 0.15, "route": "/lucy",    "portrait": null,           "favicon": null,                   "status": "soon",   "art": null }
   ]
 }

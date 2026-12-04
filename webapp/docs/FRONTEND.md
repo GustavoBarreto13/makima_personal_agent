@@ -508,6 +508,21 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
   montado **uma vez** em `App.tsx` via `ShellExtrasProvider` e aparece na topbar de todo `AppShell`.
 - Deep link `makima://avisos/<id>` → `/avisos#ler/<id>` (`lib/deepLink.ts`). `/api/notifications` **não** entra no cache do service worker (conteúdo privado).
 
+### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
+
+Rota `/kurisu/*` · API `kurisuApi` (`kurisuApi.ts` → `/api/kurisu/*`) · arte "Padrão Makima" (`usePrefs('kurisu')`: arte + fonte do texto).
+Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas]`, `#nota/<id>`, `#lixeira` (`lib/routes.ts`).
+
+- `screens/Notes.tsx` — três colunas (pastas e tags | lista | editor); abaixo de 900 px de largura do próprio caderno (`@container`) é um painel por vez
+  (pastas → lista → nota). `Ctrl+\` recolhe as colunas (modo foco). `screens/Home.tsx` (hero + recentes/fixadas) e `screens/Trash.tsx`.
+- `components/NoteWorkspace.tsx` — liga o `NoteEditor` do DS à API: carrega a nota, status Salvo/Salvando/Offline, sumário e informações, cápsula de formatação,
+  versões, mover/renomear, lixeira com Desfazer. Nota recém-criada já abre com o cursor no fim.
+- `lib/saver.ts` (`NoteSaver`) — gravação automática com debounce, um por app (grava mesmo ao trocar de tela), `base_hash` previsto após escritas na fila offline;
+  **depois de um conflito o texto do servidor volta ao editor e o do usuário fica na cópia de conflito** (nunca sobrescreve em silêncio).
+- Escritas passam por `writeOrQueue` (fila offline + `Idempotency-Key`); leituras não são guardadas offline (privacidade, como o diário).
+- `lib/dates.ts` — instante ISO → dia local (nunca `slice(0, 10)`: UTC adianta o dia depois das 21h).
+- O editor vive em `src/design/ui/note-editor/` (CodeMirror 6, live preview, `FormatBar`); o motor puro em `src/design/core/notes.ts` (espelho de `agents/kurisu/notes/mdparse.py`).
+
 ## Cliente de API
 
 Todos os domínios compartilham o mesmo mecanismo base em `src/lib/api.ts`:

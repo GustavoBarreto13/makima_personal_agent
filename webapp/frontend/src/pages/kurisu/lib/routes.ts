@@ -1,0 +1,67 @@
+// Rotas por hash do Caderno (/kurisu#notas, /kurisu#nota/<id>, /kurisu#notas/pasta/Faculdade%2FCálculo).
+// A tela, o filtro e a nota aberta vivem na URL: Voltar, links salvos e recarregar funcionam.
+// `#nota/<id>` é também o link que outras páginas usam para abrir uma nota, então não muda de nome.
+
+import type { NoteFilter } from '../types'
+
+export type ViewId = 'home' | 'notes' | 'trash'
+
+export interface Route {
+  view: ViewId
+  /** Filtro da coluna de notas (só na tela Notas). */
+  filter: NoteFilter
+  /** Nota aberta (#nota/<id>). */
+  noteId?: string
+}
+
+export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira' }
+
+const ALL: NoteFilter = { kind: 'all' }
+
+/** Lê o hash (com ou sem `#`). Hash desconhecido vira o Início. */
+export function routeFromHash(hash: string): Route {
+  const parts = hash.replace(/^#/, '').split('/').filter(Boolean).map((p) => {
+    try { return decodeURIComponent(p) } catch { return p }
+  })
+  const [head, a, ...rest] = parts
+  if (head === 'nota' && a) return { view: 'notes', filter: ALL, noteId: a }
+  if (head === 'lixeira') return { view: 'trash', filter: ALL }
+  if (head === 'notas') {
+    const value = rest.join('/')
+    if (a === 'pasta' && value) return { view: 'notes', filter: { kind: 'folder', path: value } }
+    if (a === 'tag' && value) return { view: 'notes', filter: { kind: 'tag', path: value } }
+    if (a === 'sem-tag') return { view: 'notes', filter: { kind: 'untagged' } }
+    if (a === 'fixadas') return { view: 'notes', filter: { kind: 'pinned' } }
+    return { view: 'notes', filter: ALL }
+  }
+  return { view: 'home', filter: ALL }
+}
+
+/** Gera o hash (sem `#`) de uma rota. Inverso de `routeFromHash`. */
+export function hashFor(route: Route): string {
+  if (route.noteId) return `nota/${encodeURIComponent(route.noteId)}`
+  if (route.view === 'trash') return VIEW_HASH.trash
+  if (route.view === 'home') return VIEW_HASH.home
+  const f = route.filter
+  const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+  switch (f.kind) {
+    case 'folder': return `notas/pasta/${enc(f.path)}`
+    case 'tag': return `notas/tag/${enc(f.path)}`
+    case 'untagged': return 'notas/sem-tag'
+    case 'pinned': return 'notas/fixadas'
+    default: return VIEW_HASH.notes
+  }
+}
+
+export function filterLabel(f: NoteFilter): string {
+  switch (f.kind) {
+    case 'all': return 'Todas as notas'
+    case 'untagged': return 'Sem tag'
+    case 'pinned': return 'Fixadas'
+    case 'tag': return `#${f.path}`
+    default: return f.path.split('/').pop() ?? f.path
+  }
+}
+
+export const sameFilter = (a: NoteFilter, b: NoteFilter): boolean =>
+  a.kind === b.kind && ('path' in a ? 'path' in b && a.path === b.path : true)

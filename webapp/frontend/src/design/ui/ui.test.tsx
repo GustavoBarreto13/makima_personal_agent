@@ -467,7 +467,8 @@ describe('AppShell', () => {
     const nami = within(menu).getByRole('menuitem', { name: /Nami/ })
     expect(nami.getAttribute('aria-current')).toBe('true')
     expect(nami.textContent).toContain('Aqui')
-    expect((within(menu).getByRole('menuitem', { name: /Kurisu/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(menu).getByRole('menuitem', { name: /Lucy/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(menu).getByRole('menuitem', { name: /Kurisu/ }) as HTMLButtonElement).disabled).toBe(false)
     // foco inicial no primeiro agente que não é o atual; setas navegam
     expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: /Kaguya/ }))
     await userEvent.keyboard('{ArrowDown}')

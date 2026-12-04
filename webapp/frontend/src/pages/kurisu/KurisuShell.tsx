@@ -1,0 +1,171 @@
+// Kurisu · Caderno — shell sobre o AppShell do Design System (spec 080).
+// Guarda a rota por hash (/kurisu#notas/pasta/…, /kurisu#nota/<id>), a árvore de pastas e tags, o índice de notas
+// (para [[links]]), a gravação automática (um NoteSaver para o app todo, para gravar mesmo ao trocar de tela)
+// e as ações comuns (nova nota, abrir nota, seletor rápido Ctrl+O).
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import '../../design'
+import { AppShell, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { getAgent } from '../../design/core/agents'
+import { todayISO } from '../../design/core/format'
+import { toast } from '../../design/headless/toast'
+import { useHotkeys } from '../../design/headless/useHotkeys'
+import { usePrefs } from '../../design/headless/usePrefs'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { AGENT_TABS } from '../../lib/agentTabs'
+import { onOfflineSynced } from '../../lib/offlineWrites'
+import { QuickSwitcher } from './components/Dialogs'
+import { DEFAULT_PREFS, KurisuContext, type KurisuCtx, type KurisuPrefs } from './context'
+import { kurisuApi } from './kurisuApi'
+import { sha256Hex } from './lib/hash'
+import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
+import { NoteSaver, type Outcome } from './lib/saver'
+import { useLoad } from './lib/useLoad'
+import { Home } from './screens/Home'
+import { Notes } from './screens/Notes'
+import { Trash } from './screens/Trash'
+import type { NoteFilter, NoteSummary } from './types'
+import './kurisu.css'
+
+const AGENT = getAgent('kurisu')
+
+const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira' }
+const SUBTITLES: Record<ViewId, string> = { home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas' }
+const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }]
+const NO_INDEX: NoteSummary[] = []
+const ALL: NoteFilter = { kind: 'all' }
+/** A lista só recarrega a cada tanto durante a digitação: título, prévia e tags mudam, mas sem uma consulta por gravação. */
+const LIST_REFRESH_MS = 4000
+
+type Listener = (id: string, outcome: Outcome) => void
+
+export function KurisuShell() {
+  useDocumentTitle(AGENT_TABS.kurisu.title, AGENT_TABS.kurisu.icon)
+  const navigate = useNavigate()
+  const today = useMemo(() => todayISO(), [])
+  const [prefs, setPrefs] = usePrefs<KurisuPrefs>('kurisu', useMemo(() => ({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
+  const [rev, setRev] = useState(0)
+  const [listRev, setListRev] = useState(0)
+  const [quick, setQuick] = useState(false)
+
+  // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
+  const lastFilter = useRef<NoteFilter>(ALL)
+  const adopt = useCallback((r: Route): Route => {
+    if (r.noteId && r.filter.kind === 'all') return { ...r, filter: lastFilter.current }
+    if (!r.noteId) lastFilter.current = r.filter
+    return r
+  }, [])
+  const [route, setRoute] = useState<Route>(() => adopt(routeFromHash(window.location.hash)))
+
+  const reload = useCallback(() => setRev((n) => n + 1), [])
+
+  const { state: treeState, retry: retryTree } = useLoad(() => kurisuApi.tree(), [rev, listRev])
+  const { state: indexState } = useLoad(() => kurisuApi.list(ALL, 500).then((r) => r.items), [rev, listRev])
+  const tree = treeState.status === 'ok' ? treeState.data : null
+  const index = indexState.status === 'ok' ? indexState.data : NO_INDEX
+
+  useEffect(() => {
+    const onHash = () => setRoute(adopt(routeFromHash(window.location.hash)))
+    window.addEventListener('hashchange', onHash)
+    window.addEventListener('popstate', onHash)
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash) }
+  }, [adopt])
+
+  // Escritas que saíram da fila offline mudaram o servidor: recarrega.
+  useEffect(() => onOfflineSynced(reload), [reload])
+
+  const goto = useCallback((to: Route | ViewId) => {
+    const next: Route = adopt(typeof to === 'string' ? { view: to, filter: to === 'notes' ? lastFilter.current : ALL } : to)
+    setRoute(next)
+    const hash = `#${hashFor(next)}`
+    if (window.location.hash !== hash) window.history.pushState(window.history.state, '', `${window.location.pathname}${hash}`)
+    window.scrollTo?.({ top: 0 })
+  }, [adopt])
+
+  const openNote = useCallback((id: string) => goto({ view: 'notes', filter: lastFilter.current, noteId: id }), [goto])
+
+  // ── gravação automática ──────────────────────────────────────────────────────────────────────────────────────
+  const listeners = useRef(new Set<Listener>())
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const saver = useMemo(() => new NoteSaver({
+    save: (id, text, base) => kurisuApi.saveText(id, text, base),
+    hash: sha256Hex,
+    onOutcome: (id, outcome) => {
+      listeners.current.forEach((fn) => fn(id, outcome))
+      if ((outcome.kind === 'saved' || outcome.kind === 'conflict') && refreshTimer.current === undefined) {
+        refreshTimer.current = setTimeout(() => { refreshTimer.current = undefined; setListRev((n) => n + 1) }, LIST_REFRESH_MS)
+      }
+    },
+  }), [])
+  useEffect(() => () => clearTimeout(refreshTimer.current), [])
+  const onOutcome = useCallback((fn: Listener) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } }, [])
+
+  // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
+  const justCreated = useRef<string | null>(null)
+  const newNote = useCallback(async (opts?: { folder?: string; title?: string }): Promise<string | null> => {
+    const filter = lastFilter.current
+    const folder = opts?.folder ?? (filter.kind === 'folder' ? filter.path : '')
+    try {
+      const r = await kurisuApi.create({ title: opts?.title, folder })
+      justCreated.current = r.note.id
+      reload()
+      goto({ view: 'notes', filter, noteId: r.note.id })
+      return r.note.id
+    } catch (e) {
+      toast(e instanceof Error && e.message ? e.message : 'Não foi possível criar a nota. Confira a conexão.', { tone: 'error' })
+      return null
+    }
+  }, [goto, reload])
+
+  const openQuick = useCallback(() => setQuick(true), [])
+  useHotkeys([{ keys: 'mod+o', global: true, handler: (e) => { e.preventDefault(); setQuick(true) } }])
+
+  const ctx = useMemo<KurisuCtx>(() => ({
+    rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
+    justCreated, onOutcome, prefs, setPrefs, openQuick,
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick])
+
+  const nav: NavGroup[] = [{
+    label: 'Caderno',
+    items: [
+      { id: 'home', label: 'Início', icon: 'home', key: 'h' },
+      { id: 'notes', label: 'Notas', icon: 'journal', key: 'o', count: tree?.counts.all || undefined },
+      { id: 'trash', label: 'Lixeira', icon: 'archive', key: 'l', count: tree?.counts.trash || undefined },
+    ],
+  }]
+
+  const SCREENS: Record<ViewId, () => React.ReactElement> = { home: () => <Home />, notes: () => <Notes />, trash: () => <Trash /> }
+
+  return (
+    <KurisuContext.Provider value={ctx}>
+      <AppShell
+        agent={{ id: 'kurisu', name: AGENT.name, subtitle: 'Caderno · Conhecimento', portrait: AGENT.portrait }}
+        nav={nav}
+        active={route.view}
+        onNavigate={(id) => goto(id as ViewId)}
+        mobileTabs={['home', 'notes', 'trash']}
+        primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
+        title={TITLES[route.view]}
+        subtitle={SUBTITLES[route.view]}
+        onGoAgent={(to) => navigate(to)}
+        art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
+        artValue={prefs.art}
+        commands={[
+          { id: 'kurisu.new', label: 'Nova nota', icon: 'add', keywords: 'criar escrever anotar caderno', run: () => void newNote() },
+          { id: 'kurisu.open', label: 'Abrir nota…', icon: 'search', keywords: 'buscar achar ir para nota', run: openQuick },
+          { id: 'kurisu.trash', label: 'Ver a lixeira', icon: 'archive', keywords: 'apagadas restaurar', run: () => goto('trash') },
+          { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
+        ]}
+        preferences={
+          <SettingRow title="Fonte do texto" help="Vale para o corpo das notas.">
+            <SegmentedControl label="Fonte do texto" value={prefs.font} options={[{ value: 'sans', label: 'Sem serifa' }, { value: 'serif', label: 'Com serifa' }]} onChange={(font) => setPrefs({ font })} />
+          </SettingRow>
+        }
+      >
+        {SCREENS[route.view]()}
+        {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}
+      </AppShell>
+    </KurisuContext.Provider>
+  )
+}

@@ -379,14 +379,14 @@
       "mobile": false
     },
     "kurisu": {
-      "status": "legacy",
+      "status": "migrating",
       "dir": "src/pages/kurisu",
       "shell": "src/pages/kurisu/KurisuShell.tsx",
-      "art": null,
-      "appShell": false,
-      "hero": false,
-      "theme": false,
-      "icons": false,
+      "art": "default",
+      "appShell": true,
+      "hero": true,
+      "theme": true,
+      "icons": true,
       "collections": [],
       "quickCapture": null,
       "stats": {
@@ -394,9 +394,9 @@
         "metrics": []
       },
       "detail": false,
-      "prefs": false,
-      "hotkeys": false,
-      "mobile": false
+      "prefs": true,
+      "hotkeys": true,
+      "mobile": true
     },
     "lucy": {
       "status": "legacy",
