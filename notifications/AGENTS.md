@@ -1,0 +1,35 @@
+# AGENTS.md — notifications/
+
+## O que é
+
+Pacote compartilhado da **Central de Avisos** (spec 078): persiste e roteia tudo o que os agentes enviam ao usuário (digests, lembretes, alertas e newsletters da Lucy), servindo tanto o `scheduler/` (grava e decide canais) quanto o `webapp/` (leitura, arquivo, canais e remetentes).
+
+---
+
+## Arquivos
+
+| Arquivo | Papel |
+|---|---|
+| `schema_pg.sql` | DDL das 3 tabelas (`notifications`, `notification_prefs`, `newsletter_senders`) |
+| `schema.py` | `ensure_schema()` — cria/garante as tabelas sob demanda com lock consultivo |
+| `kinds.py` | Catálogo `KINDS` (10 tipos: `kaguya_digest`, `kaguya_review_reminder`, `reminder`, `lucy_digest`, `newsletter`, `violet_weekly_review`, `nami_budget_alert`, `nami_recurring`, `nami_monthly_report`, `system`) + `VALID_CHANNELS` |
+| `store.py` | CRUD puro sobre `agents.db`: `record()`, `list_notifications()`, `get_notification()`, `set_state()`, `bulk_action()`, `unread_count()`, `purge()` |
+| `prefs.py` | `channels_for(kind)`, `list_prefs()`, `set_channels()` — precedência: tabela `notification_prefs` > `channels` fixo do catálogo > envs (`NOTIFY_LONG_CHANNELS` / `NOTIFY_DEFAULT_CHANNELS`) |
+| `sanitize.py` | `sanitize()` via `nh3` (`telegram_html` ou `html` rico de newsletter — imagens movidas para `data-src`, tracking pixels 0/1px removidos) e `to_summary()` |
+| `newsletter.py` | `upsert_sender()`, `list_senders()`, `set_hidden()`, descadastro one-click RFC 8058 (`is_safe_https_url()` anti-SSRF; sem one-click devolve link para abrir no navegador) |
+
+---
+
+## Armazenamento e retenção
+
+O schema detalhado (colunas, tipos, índices) fica em [`docs/referencia/POSTGRES.md`](../docs/referencia/POSTGRES.md).
+
+- **Política de limpeza (`store.py::purge`):** executada diariamente às 03:30 pelo job `notifications_purge` (`scheduler/`). Arquiva avisos **lidos** há mais de 7 dias e apaga **arquivados** há mais de 180 dias.
+
+---
+
+## Integrações
+
+- **Scheduler (`scheduler/notify_channels.py`):** `send_notification(..., kind=..., dedup_key=...)` grava o aviso na central (`store.record()`, best-effort; `NOTIFY_INBOX=false` desativa) e resolve canais extras por `prefs.channels_for(kind)`.
+- **Lucy (`agents/lucy/`):** newsletters detectadas recebem sub-tag `Knowledge/Newsletter`, registram remetente em `newsletter_senders` e entram com `kind="newsletter"`, `body_format="html"`.
+- **Webapp (`webapp/`):** router `/api/notifications/*` (`webapp/backend/routers/notifications.py`) e UI `/avisos/*` (`webapp/frontend/src/pages/avisos/`).

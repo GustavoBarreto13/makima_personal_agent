@@ -34,9 +34,10 @@ webapp/frontend/
     ├── main.tsx              # createRoot + StrictMode
     ├── App.tsx               # verificação de auth (/auth/me) + BrowserRouter + rotas
     ├── lib/
-    │   └── api.ts            # fetch tipado (api, booksApi)
-    ├── components/
-    │   └── Layout.tsx        # sidebar Makima (legado) + área de conteúdo
+    │   └── api.ts            # fetch tipado (api, ApiError, apiUrl, authFetch)
+    ├── design/               # Design System Makima (core/ -> headless/ -> ui/ + art/ + tokens)
+    ├── pwa/                  # service worker, checkSession offline, aviso de atualização
+    ├── native/               # ponte Capacitor (login nativo, biometria, deep links, push)
     ├── pages/
     │   ├── Login.tsx         # tela de login (botão Google)
     │   ├── nami/             # shell de finanças (Nami)
@@ -47,9 +48,11 @@ webapp/frontend/
     │   ├── marin/            # shell de animes (Marin)
     │   ├── mai/              # shell de séries de TV (Mai)
     │   ├── komi/             # shell de pessoas (Komi)
+    │   ├── kurisu/           # shell do Caderno da Kurisu (spec 080)
     │   ├── yato/             # shell de viagens (Yato)
-    │   ├── makima/           # home "Hoje" (Makima) — rota /, AppShell do DS, abas #hoje e #agentes
-    │   └── *.tsx             # páginas legadas de finanças (Transactions, Accounts, etc.)
+    │   ├── avisos/           # shell da Central de Avisos (spec 078)
+    │   ├── design/           # referência viva do Design System (/design)
+    │   └── makima/           # home "Hoje" (Makima) — rota /, AppShell do DS, abas #hoje/#conversar/#agentes
     └── public/               # imagens copiadas para dist/ pelo Vite
         ├── nami.jpg / nami.png / nami-hero.png
         ├── violet.png
@@ -87,16 +90,19 @@ return <BrowserRouter>...</BrowserRouter>;
 Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 
 ```
-/books/*         → FrierenShell   (livros)
+/books/*         → FrierenShell   (livros; /books-next/* redireciona para cá)
 /journal/*       → VioletShell    (diário pessoal)
 /nami/*          → NamiShell      (finanças — canônico)
-/tasks/*         → KaguyaShell    (tarefas + agenda)
-/movies/*        → AkaneShell     (filmes)
+/tasks/*         → KaguyaShell    (tarefas + agenda; /tasks-next/* redireciona mantendo o hash)
+/movies/*        → AkaneShell     (filmes; /movies-next/* redireciona para cá)
 /animes/*        → MarinShell     (animes)
 /series/*        → MaiShell       (séries de TV)
 /people/*        → KomiShell      (pessoas e contatos)
+/kurisu/*        → KurisuShell    (Caderno de notas — lazy)
 /travel/*        → YatoShell      (viagens — roteiro + dossiê de mobilidade)
-/                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#agentes)
+/design          → DesignShell    (referência viva do Design System — lazy)
+/avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
+/                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
 ```
@@ -104,12 +110,12 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 > **Páginas legadas removidas (spec 071):** o `Layout` global e as páginas soltas `Transactions`, `Accounts`, `Cards`, `Loans`,
 > `Budgets`, `Subscriptions` e `Dashboard` foram apagados; as rotas antigas redirecionam. A rota `/` é o Hub (`MakimaShell`).
 
-## Os dez shells
+## Os shells
 
 Cada domínio implementado tem um "shell": um componente raiz que cuida da navegação interna,
 carregamento de dados, theming e modais. Eles **não usam React Router internamente** — o roteamento
-dentro de cada shell é por estado interno ou hash de URL (exceção: o `MakimaShell` é uma tela
-única, sem navegação interna).
+dentro de cada shell é por estado interno ou hash de URL. Os detalhes dos shells já migrados ou nativos do
+Design System também seguem o [`DESIGN_CONFORMANCE.md`](DESIGN_CONFORMANCE.md).
 
 ---
 
@@ -447,7 +453,7 @@ API: `komiApi.ts` — todos os `/api/people/*` (normaliza `null` em listas). CSS
   nunca formulário único; cores de veredito (`--verdict-ok/none/unknown/pending`) são fixas,
   independentes do acento trocável (`data-accent`).
 - `yatoApi.ts` desembrulha o `{status, trip|item: {...}}` que as tools do backend sempre devolvem
-  (o router é fachada fina, não desembrulha) — ver `agents/yato/CLAUDE.md`.
+  (o router é fachada fina, não desembrulha) — ver `agents/yato/AGENTS.md`.
 - Datas de timestamp (`checked_at`, `last_checked_at`) usam `isoDateOnly()` (não `slice(0,10)`) para
   não errar o dia perto da meia-noite UTC, mesma classe de bug do `todayLocalISO()`.
 - **Checklist** agrupa por categoria LIVRE dos dados (`app`/`contato`/`seguranca`/custom), não pelos
@@ -574,14 +580,17 @@ Em erros HTTP (`!response.ok`), o wrapper lança `Error("HTTP <status>")`.
 |---|---|---|
 | `api` | `lib/api.ts` | base; reexportado para usos avulsos |
 | `violetApi` | `pages/violet/violetApi.ts` | todos os `/api/journal/*` |
-| `booksApi` | `lib/api.ts` | todos os `/api/books/*` |
+| `frierenApi` | `pages/frieren/frierenApi.ts` | todos os `/api/books/*` |
 | `namiApi` | `pages/nami/namiApi.ts` | todos os `/api/finances/*` |
 | `kaguyaApi` | `pages/kaguya/api.ts` | todos os `/api/tasks/*` |
 | `akaneApi` | `pages/akane/akaneApi.ts` | todos os `/api/movies/*` |
 | `marinApi` | `pages/marin/marinApi.ts` | todos os `/api/animes/*` |
 | `maiApi` | `pages/mai/maiApi.ts` | todos os `/api/series/*` |
 | `komiApi` | `pages/komi/komiApi.ts` | todos os `/api/people/*` |
-| `makimaApi` | `pages/makima/makimaApi.ts` | `/api/hub/summary` |
+| `kurisuApi` | `pages/kurisu/kurisuApi.ts` | todos os `/api/kurisu/*` |
+| `yatoApi` | `pages/yato/yatoApi.ts` | todos os `/api/travel/*` |
+| `avisosApi` | `pages/avisos/notificationsApi.ts` | todos os `/api/notifications/*` |
+| `makimaApi` | `pages/makima/makimaApi.ts` | `/api/hub/*`, `/api/chat/*` |
 
 **`uploadIcon`** em `namiApi.ts` usa `fetch` cru com `FormData` (o wrapper não suporta multipart).
 
@@ -601,31 +610,24 @@ Cada shell tem identidade visual própria baseada num personagem de anime:
 
 | Shell | Personagem | Imagem | Arquivo CSS | Classe raiz |
 |---|---|---|---|---|
-| NamiShell | Nami (One Piece) | `nami.jpg`, `nami-hero.png` | `nami.css` | `.nami-app` |
-| VioletShell | Violet Evergarden | `violet.png` | `violet.css` (só complementos `.vl-*` do DS) | `.ds-app` (Design System) |
-| FrierenShell | Frieren Beyond Journey's End | `frieren.png` | `frieren.css` (só complementos `.fr-*` do DS) | `.ds-app` (Design System) |
-| KaguyaShell | Kaguya (Kaguya-sama: Love is War) | `kaguya.jpg` | `kaguya.css` + `legacy.css` (só complementos `.kn-*` do DS) | `.ds-app` (Design System) |
-| AkaneShell | Akane Kurokawa (Oshi no Ko) | `akane.png` | `akane.css` (só complementos `.ax-*` do DS) | `.ds-app` (Design System) |
-| MarinShell | Marin Kitagawa (Sono Bisque Doll) | `marin.png` | `marin.css` | `.marin-shell` |
-| MaiShell | Mai Sakurajima (Seishun Buta Yarou) | `mai.png` | `mai.css` | `.mai-shell` |
-| KomiShell | Komi Shouko (Komi-san) | `komi.png` | `komi.css` (só complementos `.km-*` do DS) | `.ds-app` (Design System) |
-| MakimaShell | Makima (Chainsaw Man) | `makima.png` | `makima.css` | `.mkA` |
+| NamiShell | Nami (One Piece) | `nami.jpg`, `nami-hero.png` | `nami.css` (complementos do DS) | `.ds-app` (Design System) |
+| VioletShell | Violet Evergarden | `violet.png` | `violet.css` (complementos `.vl-*` do DS) | `.ds-app` (Design System) |
+| FrierenShell | Frieren Beyond Journey's End | `frieren.png` | `frieren.css` (complementos `.fr-*` do DS) | `.ds-app` (Design System) |
+| KaguyaShell | Kaguya (Kaguya-sama: Love is War) | `kaguya.jpg` | `kaguya.css` + `legacy.css` (complementos `.kn-*` do DS) | `.ds-app` (Design System) |
+| AkaneShell | Akane Kurokawa (Oshi no Ko) | `akane.png` | `akane.css` (complementos `.ax-*` do DS) | `.ds-app` (Design System) |
+| MarinShell | Marin Kitagawa (Sono Bisque Doll) | `marin.png` | `marin.css` (complementos `.mr-*` do DS) | `.ds-app` (Design System) |
+| MaiShell | Mai Sakurajima (Seishun Buta Yarou) | `mai.png` | `mai.css` | `.mai-shell` (legacy) |
+| KomiShell | Komi Shouko (Komi-san) | `komi.png` | `komi.css` (complementos `.km-*` do DS) | `.ds-app` (Design System) |
+| KurisuShell | Kurisu Makise (Steins;Gate) | `kurisu.png` | `kurisu.css` (sobre DS) | `.ds-app` (Design System) |
+| YatoShell | Yato (Noragami) | `yato.png` | `yato.css` | `.yato-shell` (legacy) |
+| AvisosShell | — | retratos por agente | `avisos.css` (sobre DS) | `.ds-app` (Design System) |
+| MakimaShell | Makima (Chainsaw Man) | `makima.png` | `makima.css` (sobre DS) | `.ds-app` (Design System) |
 
 **Como o theming funciona:**
-1. Cada CSS de personagem define tokens OKLCH ou variáveis CSS sob a classe raiz.
-2. O shell aplica atributos `data-*` no elemento raiz:
-   - NamiShell: `data-theme="dark|light"`, `data-acento="Tangerina|Azul-maré|Coral|Ouro"`,
-     `data-privacy` (embaralha valores `.amount`), `data-density`.
-   - Shells novos (Mai, Makima): `data-theme` dark/light aplicado
-     na classe raiz; densidade onde houver (ex.: Mai).
-3. Preferências são persistidas em `localStorage` (chaves `nami:*`, `fr-tweaks`,
-   `kg-tweaks`, `akane-tweaks`, `mr-tweaks`, `mai-tweaks`, `makima-hub-theme`).
+1. Nos shells no Design System, a cor de identidade vem de `design/agents.json`, o tema claro/escuro/sistema é global e a voz tipográfica vem de `design/art/*.css` (preferências em `localStorage` via `usePrefs`).
+2. Nos shells legados (Mai e Yato), cada CSS define tokens próprios sob a classe raiz com `data-theme` e preferências em `localStorage` (`mai-tweaks`, `yato-tweaks`).
 
-**Tokens Tailwind para cores de personagem** (`tailwind.config.js`):
-`c-makima`, `c-nami`, `c-frieren`, `c-kaguya`, `c-kurisu`, `c-journal`.
-São usados nas páginas legadas e no `Layout` global; os shells modernos usam os tokens OKLCH
-dos seus próprios arquivos CSS. O token `c-kurisu` existe mas o shell desse domínio ainda não
-foi construído.
+**Tokens Tailwind:** `tailwind.config.js` mantém tokens legados de apoio; todos os shells modernos usam exclusivamente `--ds-*` (Design System) ou tokens OKLCH escopados (legados Mai/Yato).
 
 ## Build e desenvolvimento
 

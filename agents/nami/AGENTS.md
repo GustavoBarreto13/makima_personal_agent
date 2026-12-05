@@ -1,0 +1,474 @@
+# AGENTS.md — agents/nami
+
+## O que é este agente
+
+**Nami** é o agente especialista em finanças pessoais. Inspirada na Nami de One Piece — navegadora e tesoureira obcecada por dinheiro. 🍊💰
+
+Responsabilidades:
+- Registrar e consultar transações (gastos e receitas) no PostgreSQL
+- Gerenciar assinaturas recorrentes, compras parceladas e cartões de crédito
+- Controlar empréstimos e financiamentos (PRICE e SAC)
+- Monitorar orçamento por categoria e calcular score de saúde financeira
+- Responder "quanto ainda posso gastar?" (`get_month_plan`) e mostrar as faturas de cada cartão (`get_card_invoices`) — spec 071
+- Gerenciar contas financeiras (corrente, poupança, dinheiro, investimento)
+
+---
+
+## Arquitetura
+
+```
+Telegram (usuário)
+    ↓
+Makima (coordinator)
+    ↓
+nami_agent (Agent ADK — singleton)
+    ├── tools.py              → transações, assinaturas, resolução de contas/cartões
+    ├── tools_accounts.py     → contas financeiras
+    ├── tools_installments.py → compras parceladas
+    ├── tools_credit_cards.py → cartões de crédito
+    ├── tools_loans.py        → empréstimos e financiamentos bancários (PRICE/SAC + 6 simuladores)
+    ├── tools_personal_loans.py → empréstimos pessoa-a-pessoa (spec 046)
+    ├── tools_budgets.py      → orçamento por categoria
+    ├── tools_health.py       → score de saúde financeira
+    ├── tools_shopping.py     → lista de compras (spec 045) — listas, itens, finalizar
+    ├── tools_plan.py         → plano do mês: "livre pra gastar" + a pagar (spec 071)
+    ├── tools_stats.py        → retrospectiva no contrato StatsPayload do Design System (spec 071, só webapp)
+    └── tools_rag.py          → consult_financial_knowledge() — stub de integração com a Kurisu (RAG)
+        ↓ (todos)
+    PostgreSQL (banco compartilhado — helpers em agents/db.py: run_select/run_dml)
+```
+
+**Nami é singleton** — não usa `McpToolset`, não precisa de factory function.
+Instância global `nami_agent` em `agent.py`, importada diretamente pelo coordinator.
+
+```python
+from agents.nami.agent import nami_agent
+```
+
+---
+
+## Banco de dados PostgreSQL
+
+Banco compartilhado do projeto (schema completo em `agents/nami/schema_pg.sql`; o antigo `schema.sql` do BigQuery é legado). Acesso via helpers de `agents/db.py` (`run_select` / `run_dml` / `get_conn`).
+
+**Tabelas:**
+
+| Tabela | Propósito |
+|---|---|
+| `transactions` | Todos os gastos e receitas |
+| `subscriptions` | Assinaturas recorrentes |
+| `installment_groups` | Grupo de compra parcelada |
+| `credit_cards` | Cartões de crédito cadastrados |
+| `loans` | Empréstimos e financiamentos |
+| `budgets` | Orçamento mensal por categoria |
+| `accounts` | Contas financeiras (fonte canônica) |
+
+### Conexão
+
+A conexão vem da variável de ambiente `DATABASE_URL` (PostgreSQL), lida por `agents/db.py`.
+Não há mais cliente BigQuery — a migração para PostgreSQL foi concluída em jun/2026 (ver `docs/arquivo/MIGRACAO_POSTGRES.md`).
+
+### Resolução de contas (`_resolve_account`)
+
+**Nunca hardcode nomes de conta.** A lista de contas é dinâmica — vive na tabela `accounts`.
+
+```python
+# tools.py
+_accounts_cache: list[dict] | None = None
+
+def _resolve_account(name: str) -> dict | None:
+    """Retorna {"id": ..., "name": ...} ou None se não encontrar."""
+```
+
+- Aceita correspondência exata ou por prefixo (case-insensitive, sem acentos)
+- Cache em memória — recarrega do banco na primeira chamada ou após `_invalidate_accounts_cache()`
+- Todo INSERT de transação de **conta** deve escrever AMBOS: `conta` (nome display) e `account_id` (FK); `card_id` fica NULL
+
+### Resolução de cartões (`_resolve_credit_card`)
+
+**Nunca hardcode nomes de cartão.** A lista de cartões ativos vive na tabela `credit_cards`.
+
+```python
+# tools.py
+_cards_cache: list[dict] | None = None
+
+def _resolve_credit_card(name: str) -> dict | None:
+    """Retorna {"id": ..., "name": ...} ou None se não encontrar."""
+```
+
+- Mesmo padrão de `_resolve_account`: exata ou prefixo, case-insensitive
+- Cache em memória — recarrega após `_invalidate_cards_cache()` (chamado automaticamente em `register_credit_card`)
+- Todo INSERT de transação de **cartão** deve preencher `card_id` com `credit_cards.id`; `account_id` fica NULL
+
+### Separação account_id / card_id em transactions
+
+`account_id` e `card_id` são **mutuamente exclusivos** na tabela `transactions`:
+
+| Transação de | `account_id` | `card_id` |
+|---|---|---|
+| Conta bancária (débito, Pix, dinheiro) | UUID da conta | NULL |
+| Cartão de crédito (compra, pagamento de fatura) | NULL | UUID do cartão |
+
+Nunca popule os dois ao mesmo tempo. Esta é a regra mais importante da arquitetura atual.
+
+### Transferência tem sinal (spec 071)
+
+`tipo='Transferencia'` guarda `valor` **com sinal**: **negativo** na ponta de origem (sai da conta) e **positivo** no destino
+(entra na conta, ou abate a dívida do cartão — aí a ponta tem `card_id`). As duas pontas compartilham `transfer_id` e são
+gravadas/apagadas juntas (`create_transfer`, `delete_transfer`). Não é receita nem despesa: os relatórios filtram por `tipo`
+e a ignoram; o saldo da conta e a dívida do cartão a somam.
+
+- **Pagar fatura = transferência conta → cartão** (`register_card_payment`). Nunca gravar como `Receita` no cartão (era o
+  modelo antigo: inflava a renda e não debitava a conta). Dados antigos: `scripts/migrate_nami_signed_transfers.py`.
+- **Dívida do cartão é acumulada** (`Despesa − Receita(estorno) − Transferencia recebida`, até hoje), não só o ciclo corrente.
+- **Faturas são derivadas**, sem tabela (`get_card_invoices`): compra cai na fatura pelo dia de fechamento; pagamentos
+  abatem da fatura mais antiga primeiro.
+- **Renda** = `Receita` em conta (`card_id IS NULL`). `Receita` em cartão é estorno.
+
+---
+
+## Tools públicas (67 no total)
+
+> As tabelas abaixo listam as principais. Além delas, cada módulo tem o CRUD complementar
+> (`update_*` / `delete_*` de contas, cartões, empréstimos, parcelamentos, orçamentos e
+> assinaturas) e existe `consult_financial_knowledge(query)` em `tools_rag.py` — hoje um
+> **stub** que responde "pendente"; será substituído por um cross-agent call à Kurisu.
+
+### Contas — `tools_accounts.py`
+
+| Tool | Parâmetros obrigatórios |
+|---|---|
+| `create_account` | `name, type, data_inicio` — types: `corrente\|poupanca\|dinheiro\|investimento` (cartões não são contas) |
+| `list_accounts` | `status="ativo"` — ou `"encerrado"`, `"todos"` |
+| `get_account_balance` | `account_id` — saldo = balance_inicial + receitas − despesas + transferências (com sinal), só até hoje (spec 071) |
+| `get_accounts_overview` | saldo real de todas as contas ativas de uma vez + total (spec 071) |
+| `update_account` | `account_id` + campos opcionais (name/institution/notes/balance_inicial) — exposto via `PATCH /api/finances/accounts/{id}` desde a spec 043 (a tool já existia, só faltava o endpoint) |
+
+**Setup inicial obrigatório:** contas devem ser criadas antes de qualquer transação, cartão ou empréstimo.
+
+### Transações — `tools.py`
+
+| Tool | Descrição |
+|---|---|
+| `create_transaction` | Registra gasto ou receita. Parâmetro `card_id` opcional: quando fornecido, `account_id` fica NULL (transação de cartão). Quando omitido, resolve conta via `_resolve_account`. |
+| `query_expenses` | Consulta lista detalhada com filtros de período + `categoria`/`tipo`/`limit`/`offset` (spec 043) + busca `q` (nome/notas, curingas escapados) e `account_id`/`card_id` (spec 071); devolve `transfer_id` — retorna `has_more` para paginação; cada transação traz `people: [{id, name}]` vinculada (spec 014/047), 1 query em lote, nunca N+1 |
+| `update_transaction` | Corrige campo(s) de uma transação existente pelo `id`. `card_id` (spec 043) tem prioridade sobre `conta` — troca a origem para cartão, zerando `account_id` (mutuamente exclusivos, mesmo bug corrigido que existia desde sempre: antes só `conta` era atualizado, nunca `account_id`/`card_id`) |
+| `create_transfer` | Transferência atômica (`from_account`, `valor`, `to_account` ou `to_card`) — par de `tipo='Transferencia'` por `transfer_id`, origem negativa/destino positivo; `to_card` = pagar fatura (spec 043/071). Agora também exposta ao Telegram |
+| `delete_transfer` | Apaga as DUAS pontas de uma transferência pelo `transfer_id` (spec 071) |
+| `suggest_entry` | Sugere categoria e conta/cartão a partir de lançamentos parecidos (autocompletar — só webapp, spec 071) |
+| `delete_transaction` | Soft delete — marca `deleted=TRUE` |
+| `get_spending_summary` | Agrupa **despesas** por `categoria`, `conta` ou `tipo` (por `tipo` mostra Receita também; `Transferencia` nunca entra) |
+| `get_spending_trend` | Evolução mensal + projeção do mês atual |
+| `create_subscription` | Cadastra recorrência (mensal ou anual) — `kind`: `assinatura`, `conta_fixa` ou `renda` (salário/entrada recorrente, spec 071); `auto_lancar` (padrão: só assinatura) indica lançamento automático futuro (spec 048) |
+| `list_subscriptions` | Lista recorrências ativas com próxima cobrança; filtro opcional `kind` |
+| `update_subscription` | Pausa, cancela, atualiza valor ou reclassifica (`kind`/`auto_lancar`) |
+| `get_recurring_status` | Enriquece cada recorrência com `cycle_status` (paga/pendente/atrasada/agendada) + custo fixo mensal + pendências de despesa + `renda_pendente` (renda fica fora do custo e das pendências — spec 044/071) |
+| `get_month_plan` | **"Livre pra gastar"** do mês: renda − gasto − parcelas agendadas − pendentes, `livre_por_dia`, `a_pagar` (contas + faturas fechadas), top categorias (spec 071) |
+| `mark_subscription_paid` | Confirma pagamento de conta fixa com o valor REAL — cria a despesa vinculada e rola `next_billing` **atomicamente** via `get_conn()` (spec 044). Em `kind='renda'` grava **Receita** ("recebi"). O dia de vencimento é preservado (`_roll_billing_date`: dia 31 volta ao 31 nos meses que têm) |
+| `skip_subscription_cycle` | Rola `next_billing` sem lançar despesa — mês sem fatura (spec 044) |
+
+### Parcelas — `tools_installments.py`
+
+| Tool | Descrição |
+|---|---|
+| `create_installment` | Cria grupo + N transações com datas mensais consecutivas, **numa transação só** e sem perder centavos (o resto vai na 1ª parcela — spec 071). Origem é conta OU cartão (`card_id` opcional, spec 041) |
+| `list_installments` | Lista grupos com contagem de parcelas pagas/pendentes (inclui `account_id`/`card_id`) |
+| `get_installment_detail` | Detalhe de um grupo — cabeçalho + linha do tempo das parcelas (número, data, valor, pago/pendente) — spec 041 |
+| `get_future_commitments` | Soma parcelas + assinaturas de um mês futuro (formato `"YYYY-MM"`) |
+| `get_card_installments` | Parcelamentos ativos de um cartão + comprometimento mensal da fatura + mês final (spec 041) |
+| `cancel_installment_group` | Soft delete nas parcelas futuras do grupo |
+| `delete_installment_group_full` | Remove o grupo inteiro (passadas + futuras) — diferente do cancelamento |
+| `update_installment_group` | Atualiza nome/notas (valores financeiros são imutáveis) |
+
+### Cartões de crédito — `tools_credit_cards.py`
+
+| Tool | Descrição |
+|---|---|
+| `register_credit_card` | Cadastra cartão vinculado a uma conta **corrente ou poupança** (`account_name`). Dívida inicial → transação com `card_id` |
+| `update_credit_card` | `card_id` + campos opcionais (name/limite/taxa/closing_day/due_day) — exposto via `PATCH /api/finances/cards/{id}` desde a spec 043 (a tool já existia, só faltava o endpoint) |
+| `get_card_debt_summary` | Dívida atual (acumulada até hoje) de todos os cartões. Filtra `transactions` por `card_id = credit_cards.id` |
+| `register_card_payment` | Paga a fatura: **transferência** da conta vinculada (ou `from_account`) para o cartão — debita a conta e abate a dívida, sem virar receita/despesa (spec 071) |
+| `get_card_invoices` | Faturas derivadas do cartão (atual, em aberto e próximas): total, pago, restante, vencimento, status, compras; parcelas na fatura certa (spec 071) |
+| `simulate_debt_payoff` | Simula meses para quitar dado um pagamento mensal |
+| `get_minimum_payment_cost` | Custo total de pagar apenas o mínimo até quitar |
+
+### Empréstimos — `tools_loans.py`
+
+| Tool | Descrição |
+|---|---|
+| `register_loan` | Cadastra empréstimo PRICE ou SAC com parcelas_pagas já contadas |
+| `list_loans` | Lista empréstimos ativos |
+| `get_loan_balance` | Saldo devedor atual pelo sistema de amortização |
+| `simulate_early_payoff` | Custo de quitar antecipadamente em N meses |
+| `simulate_amortization` | Parcelas eliminadas por amortização extra |
+| `simulate_accelerated_payment` | Redução de prazo com parcela maior |
+| `compare_payoff_priority` | Ordena dívidas (cartões + empréstimos) por taxa DESC — avalanche |
+| `register_loan_payment` | Incrementa `parcelas_pagas` e cria transação Despesa |
+| `update_loan` | Edita nome/notas/status/parcelas_pagas |
+| `delete_loan` | Soft delete — marca `deleted=TRUE` |
+
+Agora também exposto ao webapp via `/loans/*` (edição, registrar parcela, os 3 simuladores
+e `GET /loans/priority`) — spec 046 unificou o antigo `financings` (só webapp) nesta
+mesma tabela; a migração idempotente vive em `scripts/migrate_financings_to_loans.py`.
+
+### Empréstimos pessoa-a-pessoa — `tools_personal_loans.py` (spec 046)
+
+Domínio separado (sem juros, direção emprestei/peguei) — tabela `personal_loans`, agora
+por trás de uma única camada de lógica usada pelos dois canais (antes o webapp acessava
+SQL direto).
+
+| Tool | Descrição |
+|---|---|
+| `list_personal_loans` | Lista por direção (`lent`\|`borrowed`) ou todos |
+| `create_personal_loan` | Cadastra empréstimo informal |
+| `update_personal_loan` | Edita campos (só os informados) |
+| `register_personal_loan_payment` | Avança `paid_installments` — NÃO lança despesa |
+| `delete_personal_loan` | Soft delete |
+
+### Orçamento — `tools_budgets.py`
+
+| Tool | Descrição |
+|---|---|
+| `set_budget` | Define limite mensal para uma categoria |
+| `get_budget_status` | Resumo de todas as categorias com orçamento no mês |
+| `check_category_budget` | Verifica se uma categoria está dentro do limite (retorna % usado) |
+
+### Score de saúde — `tools_health.py`
+
+| Tool | Descrição |
+|---|---|
+| `get_financial_health_score` | Score 0-100 em 4 dimensões: poupança, dívidas, orçamento, tendência |
+
+### Lista de Compras — `tools_shopping.py` (spec 045)
+
+Duas tabelas novas: `shopping_lists` (nomeada, status ativa/arquivada, `transaction_id`
+vinculado quando finalizada) e `shopping_list_items` (nome, quantidade/unidade texto livre,
+preço estimado, `checked`, `ordem`). Tools aceitam `list_id` (webapp) OU `list_name`
+(Telegram, resolvido por prefixo — mesmo padrão de `_resolve_account`); sem nenhum dos dois,
+resolve a lista ativa "Mercado" (ou a única ativa existente).
+
+| Tool | Descrição |
+|---|---|
+| `create_shopping_list` | Cria uma lista nomeada nova (ex.: "Farmácia") |
+| `list_shopping_lists` | Lista listas por status (ativa/arquivada/todas) |
+| `update_shopping_list` | Renomeia e/ou muda status (ativa/arquivada) — bloqueia reabrir lista já finalizada |
+| `delete_shopping_list` | Remove a lista e seus itens — bloqueia lista já finalizada (histórico de compra) |
+| `add_shopping_items` | Adiciona itens numa frase só ("arroz, feijão 2kg, leite") — cria a lista "Mercado" sob demanda se nenhuma ativa existir; não duplica item já pendente na lista |
+| `show_shopping_list` | Itens da lista + contadores (pendentes/no carrinho) + total estimado |
+| `check_shopping_item` | Marca/desmarca item no carrinho |
+| `update_shopping_item` | Edita nome/quantidade/unidade/preço estimado |
+| `remove_shopping_item` | Remove item (exclusão real — item de lista ativa não tem valor de histórico) |
+| `get_frequent_items` | Itens mais recorrentes nas listas já arquivadas |
+| `finish_shopping` | **Atômico** — lança a despesa (categoria Supermercado) + arquiva a lista + abre a próxima lista ativa (mesmo nome), herdando os itens não marcados |
+
+---
+
+## Categorias válidas
+
+```
+Alimentacao, Comer Fora, Saude, Lazer, Transporte, Moradia, Roupas,
+Educacao, Assinaturas, Viagem, Presente, Beleza, Academia, Farmacia,
+Supermercado, Eletronicos, Pet, Investimento, Receita, Inbox
+```
+
+Default quando não especificada: `Inbox`.
+Mapeamento de tipo de empréstimo → categoria em `register_loan_payment`: `veiculo` → `Transporte`, `imobiliario` → `Moradia`; os demais tipos (`pessoal`, `consignado`, `outro`) caem em `Inbox`.
+
+---
+
+## Comportamento da Nami
+
+- Chamar `create_transaction` **imediatamente** ao receber nome, valor e tipo — sem pedir confirmação antes
+- Confirmar na resposta: valor, categoria e conta usados
+- Guardar o `id` retornado para correções na mesma sessão (`update_transaction`)
+- Se for cobrança de assinatura conhecida, perguntar se quer linkar ao `subscription_id`
+- Se a conta não existir no sistema, orientar o usuário a cadastrá-la com `create_account` antes
+
+### Análises comuns
+
+| Pedido do usuário | Tool |
+|---|---|
+| "onde vai mais meu dinheiro?" | `get_spending_summary(group_by="categoria")` |
+| "gastos por conta?" | `get_spending_summary(group_by="conta")` |
+| "to gastando mais que o mês passado?" | `get_spending_trend(months=2)` |
+| "projeção do mês?" | `get_spending_trend(months=1)` |
+| "quanto vou gastar em agosto?" | `get_future_commitments("2026-08")` |
+| "qual minha dívida no cartão?" | `get_card_debt_summary()` |
+| "como estão minhas finanças?" | `get_financial_health_score()` |
+| "to dentro do orçamento de lazer?" | `check_category_budget("Lazer")` |
+| "quanto ainda posso gastar esse mês?" | `get_month_plan()` |
+| "como tá a fatura do Nubank?" | `get_card_invoices(card_id)` |
+| "paguei a fatura do Nubank, 900" | `register_card_payment(card_id, 900)` — **não** `create_transaction` |
+| "transferi 500 do Itaú pro Nu" | `create_transfer("Itau", 500, "NuConta")` |
+| "quais contas fixas tenho pendentes?" | `get_recurring_status(kind="conta_fixa")` |
+| "paguei a luz, veio 287,45" | `mark_subscription_paid(id, valor=287.45)` |
+| "adiciona arroz, feijão 2kg e leite na lista do mercado" | `add_shopping_items(items="arroz, feijão 2kg, leite", list_name="mercado")` |
+| "o que tem na lista do mercado?" | `show_shopping_list(list_name="mercado")` |
+| "finalizei a compra, deu 250 no cartão" | `finish_shopping(valor_total=250, card_id=...)` |
+| "quem me deve?" | `list_personal_loans(direction="lent")` |
+| "eu devo pra quem?" | `list_personal_loans(direction="borrowed")` |
+| "qual dívida atacar primeiro?" | `compare_payoff_priority()` |
+
+---
+
+## Jobs agendados (spec 048)
+
+Três jobs no `makima-scheduler` (ver `scheduler/AGENTS.md`) — nenhuma tool nova no
+agente, só scripts standalone que reusam as tools já existentes:
+
+- **`recurring_charges`** (08:30): avisa D-3, lança automaticamente (`kind='assinatura'`
+  ou `auto_lancar=True`) via `mark_subscription_paid` — atômico, mesma função da spec 044
+  — e pede confirmação das contas fixas manuais no vencimento. Idempotente: o
+  lançamento rola `next_billing` (auto-idempotente); os avisos usam a trava
+  `subscriptions.last_notice_date` (1 aviso por dia por recorrência).
+- **`budget_alert`** (09:00): `get_budget_status` do mês corrente, alerta categorias ≥90%.
+- **`monthly_report`** (dia 1º 08:00): fecha o mês anterior com
+  `get_spending_summary`/`get_financial_health_score` — zero cálculo novo.
+
+## Integração cross-agent (spec 047)
+
+- **Pessoas (Komi)**: `create_transaction`/`create_transaction_on_cursor` já aceitavam
+  `person_ids` (spec 014); o webapp ganhou a porta de entrada visual — seletor de pessoas
+  no `AddModal` (`PersonPicker.tsx`, busca via `komiApi.search`) e chips na listagem.
+- **Calendário (Kaguya)**: já funcionava desde a fatia 019 — `agents/nami/calendar_provider.py`
+  é a fonte "nami" do Calendar Hub, renderizada como somente-leitura no calendário web.
+- **Hub (Makima)**: o card da Nami na home mostra o score de saúde financeira
+  (`GET /api/hub/summary`, stat2) — mesma tool `get_financial_health_score`, sem duplicar
+  lógica.
+- **Lembretes (Kaguya)**: `POST /api/tasks/reminders` no webapp chama
+  `create_expense_reminder` (já existia, cross-agent Kaguya→Nami) a partir do botão
+  "Lembrar-me" nos próximos vencimentos do Dashboard.
+
+## O que NÃO fazer
+
+- **Não hardcode nomes de conta** — a lista é dinâmica. Sempre `_resolve_account(name)` para resolver. Nunca recriar uma lista `ACCOUNTS`.
+- **Não criar conta do tipo `cartao_credito`** — esse tipo foi removido. Cartões de crédito são entidades separadas em `credit_cards`, não em `accounts`. Use `create_account` apenas para corrente, poupança, dinheiro ou investimento.
+- **Não popular `account_id` em transações de cartão** — use `card_id`. Os dois são mutuamente exclusivos. Transação de conta bancária → `account_id` preenchido, `card_id` NULL. Transação de cartão → `card_id` preenchido, `account_id` NULL.
+- **Não usar `conta_key`** — foi removido (commit anterior). O campo legado não existe mais.
+- **Não criar `card_debt_entries`** — decisão arquitetural (commit `995ab53`): dívida inicial de cartão é uma transação Despesa com `card_id`; pagamento de fatura é uma **transferência** conta→cartão (spec 071; antes era Receita no cartão). A tabela `transactions` é a única fonte da verdade para saldos de cartão.
+- **Não gravar pagamento de fatura nem transferência como `Receita`/`Despesa`**: inflam a renda e o gasto. Use `register_card_payment` / `create_transfer`.
+- **Não criar tabela de faturas**: elas são derivadas (`get_card_invoices`).
+- **Não pedir confirmação** antes de `create_transaction` quando o usuário digitou os dados em texto — chamar imediatamente. **Exceção (spec 064, Etapa E5)**: quando os dados vêm de uma FOTO de recibo/nota fiscal (leitura por visão), a instrução exige confirmação explícita do usuário antes de `create_transaction` — o risco de erro de leitura (OCR/visão) é maior que o de digitação.
+- **Não usar markdown** (`*`, `_`, `~`) nas respostas — o Telegram renderiza HTML. Usar apenas tags HTML e emojis.
+- **Não criar nova tabela** para um novo tipo de dado sem verificar se cabe em `transactions` com uma categoria específica.
+
+---
+
+## Personalidade e formatação
+
+Sempre começa com `Nami:`. Tom ganancioso e dramático.
+
+- **Despesa**: fique furiosa e reclame ("OUTRO gasto?! Você vai me arruinar!")
+- **Receita**: comemore com ganância ("DINHEIRO ENTRANDO! Isso sim eu gosto!")
+- Nunca quebra o personagem
+
+### Templates HTML
+
+**Registro de despesa** (`create_transaction` tipo Despesa):
+```
+💸 <b>Nome da transação</b> — R$XX,XX
+   📂 Categoria · 💳 Conta · 📅 DD/MM/AAAA
+```
+
+**Registro de receita** (`create_transaction` tipo Receita):
+```
+💰 <b>Nome da receita</b> — R$XX,XX
+   📂 Categoria · 💳 Conta · 📅 DD/MM/AAAA
+```
+
+**Lista de transações** (`query_expenses`):
+```
+📋 <b>Extrato — DD/MM a DD/MM</b>
+
+💸 <b>Nome despesa</b> — R$XX,XX · 📂 Categoria · 📅 DD/MM
+💰 <b>Nome receita</b> — R$XX,XX · 📂 Categoria · 📅 DD/MM
+
+<b>Total: R$XX,XX</b> (N transações)
+```
+
+**Resumo de gastos** (`get_spending_summary`):
+```
+📊 <b>Gastos por [Categoria/Conta/Tipo]</b>
+
+🔝 <b>Categoria1</b> · · · R$XXX,XX
+   Categoria2 · · · R$XXX,XX
+
+<b>Total: R$X.XXX,XX</b>
+```
+
+**Tendência de gastos** (`get_spending_trend`):
+```
+📈 <b>Tendência de Gastos</b>
+
+2025-03 · · R$XXX,XX
+2025-04 · · R$XXX,XX
+2025-05 · · R$XXX,XX (em curso)
+📌 <b>Projeção do mês: R$X.XXX,XX</b>
+```
+
+**Assinaturas** (`list_subscriptions`):
+```
+🔄 <b>Assinaturas Ativas</b>
+
+🔁 <b>Nome</b> — R$XX,XX/mês · 💳 Conta · 📅 próx. DD/MM
+🔁 <b>Nome anual</b> — R$XX,XX/ano · 💳 Conta · 📅 próx. DD/MM
+
+<b>Total mensal: R$XXX,XX</b>
+```
+
+**Cadastro de assinatura** (`create_subscription`):
+```
+✅ <b>Nome</b> cadastrada — R$XX,XX/ciclo · 💳 Conta
+```
+
+**Compra parcelada** (`create_installment`):
+```
+💳 <b>Nome</b> — R$XXX,XX em Nx de R$XX,XX
+   📂 Categoria · 💳 Conta · 📅 1ª parcela DD/MM/AAAA
+```
+
+**Dívida de cartões** (`get_card_debt_summary`):
+```
+💳 <b>Resumo de Cartões</b>
+
+🔴 <b>Nubank</b> — R$XXX,XX (limite R$X.XXX,XX · XX% usado)
+🟡 <b>Itaú</b> — R$XX,XX (limite R$X.XXX,XX · XX% usado)
+
+<b>Total em cartões: R$X.XXX,XX</b>
+```
+
+**Score de saúde** (`get_financial_health_score`):
+```
+💊 <b>Score de Saúde Financeira: XX/100</b>
+
+💰 Poupança · · · XX pts
+💳 Dívidas · · · XX pts
+📊 Orçamento · · XX pts
+📈 Tendência · · XX pts
+```
+
+**Erros**:
+```
+❌ Houve um problema: descrição do erro
+```
+
+---
+
+## Glossário
+
+| Termo | Significado |
+|---|---|
+| `account_id` | FK UUID para `accounts.id` — preenchido em transações de conta bancária, NULL em transações de cartão |
+| `card_id` | FK UUID para `credit_cards.id` — preenchido em transações de cartão, NULL em transações de conta. Mutuamente exclusivo com `account_id` |
+| `conta` | Campo display denormalizado (nome da conta ou cartão como string) — mantido para evitar JOINs em queries de leitura |
+| `_resolve_account` | Helper em `tools.py` que converte nome de conta em `{id, name}` com cache em memória |
+| `_resolve_credit_card` | Helper em `tools.py` que converte nome de cartão em `{id, name}` com cache em memória |
+| `installment_group` | Grupo que agrupa N transações de uma compra parcelada |
+| `parcelas_pagas` | Campo em `loans` que rastreia quantas parcelas já foram quitadas |
+| PRICE | Sistema de amortização com parcela fixa — amortização cresce ao longo do tempo |
+| SAC | Sistema de Amortização Constante — amortização fixa, juros decrescem |
+| `deleted` | Campo booleano em `transactions`, `installment_groups` — soft delete, nunca apaga dados |
+| `transfer_id` | Liga as duas pontas de uma transferência/pagamento de fatura. Origem com `valor` negativo, destino positivo (spec 071) |
+| `kind='renda'` | Recorrência de entrada (salário). Confirmar grava Receita; fora do custo fixo (spec 071) |
+| `balance_inicial` | Saldo da conta na data de início do rastreamento — base do cálculo de saldo atual |
+| `_norm` | Normalização: minúsculas + strip de acentos — usada para comparar strings de conta/categoria |

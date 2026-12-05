@@ -25,37 +25,46 @@ diferentes.
     (`+asyncpg`) na URL; o `_get_dsn()` remove esse sufixo porque as tools usam psycopg2 **síncrono**.
 
 - **Criação das tabelas:** há **duas formas** de as tabelas nascerem:
-  - O script `scripts/setup_schemas.py` aplica **oito** arquivos `.sql`, nesta ordem:
+  - O script `scripts/setup_schemas.py` aplica **doze** arquivos `.sql`, nesta ordem:
     `agents/nami/schema_pg.sql` (finanças) → `agents/frieren/schema_pg.sql` (livros) →
-    `agents/kaguya/schema_tasks_pg.sql` (tarefas/hábitos/experimentos/metas) →
+    `agents/kaguya/schema_tasks_pg.sql` (tarefas/hábitos/experimentos/metas/foco/agenda) →
     `agents/akane/schema_pg.sql` (filmes) → `agents/marin/schema_pg.sql` (animes) →
     `agents/mai/schema_pg.sql` (séries de TV) → `agents/komi/schema_pg.sql` (pessoas) →
-    `scheduler/schema_pg.sql` (agendador de jobs).
-  - O domínio **Journal** (diário) **não** está no `setup_schemas.py`: suas tabelas são criadas **sob
-    demanda** por `agents/journal/tools.py` (`_ensure_tables()`), executado na importação do módulo.
-  - As tabelas de **sessão do ADK** (histórico de conversa do Telegram) são criadas e gerenciadas
+    `scheduler/schema_pg.sql` (agendador de jobs) → `agents/lucy/schema_pg.sql` (email) →
+    `agents/yato/schema_pg.sql` (viagens) → `webapp/backend/schema_pg.sql` (app Android e chat) →
+    `notifications/schema_pg.sql` (Central de Avisos).
+  - Outros módulos **não** passam pelo `setup_schemas.py` e criam suas tabelas **sob demanda** com
+    lock consultivo ou `_ensure_tables()`: **Journal + Valores** (`agents/journal/tools.py`, `values.py`),
+    **IA da Violet / Tutor** (`agents/kurisu/tutor.py`, `counsel.py`, `weekly_review.py`, `emotion_analysis.py`),
+    **Caderno da Kurisu** (`agents/kurisu/notes/schema.py`), **Digest da Kaguya** (`agents/kaguya/digest.py`)
+    e **`personal_loans`** (`scripts/migrate_nami_webapp.py`).
+  - As tabelas de **sessão do ADK** (histórico de conversa do Telegram legado) são criadas e gerenciadas
     pelo próprio `DatabaseSessionService` do ADK (ex.: `sessions`, `events`, `app_states`,
     `user_states`) — não estão em nenhum schema do repo e não são documentadas aqui.
 
   Todos os schemas do repo são **idempotentes** (`CREATE TABLE IF NOT EXISTS`,
   `CREATE INDEX IF NOT EXISTS`), então rodar de novo não dá erro nem duplica dados.
 
-### Os dez domínios (72 tabelas no total)
+### Visão por domínio (129 tabelas ativas no total)
 
-| Domínio | Onde | Tabelas |
+| Domínio / Bloco | Onde | Tabelas |
 |---|---|---|
-| **Finanças** | Agente Nami | `transactions`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets` |
-| **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets` |
-| **Tarefas / hábitos / experimentos / metas** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity` |
-| **Filmes** | Agente Akane | `movies`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites` |
+| **Finanças** | Agente Nami | `transactions`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
+| **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
+| **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
+| **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites` |
 | **Animes** | Agente Marin | `anime`, `watch_logs`, `episodes`, `mal_sync_state`, `anime_lists`, `anime_list_items`, `anime_favorites` |
 | **Séries de TV** | Agente Mai | `series`, `seasons`, `series_episodes`, `series_watch_logs` |
 | **Pessoas** | Agente Komi | `people`, `person_aliases`, `person_dates`, `person_links`, `person_categories`, `person_notes`, `person_interactions`, `person_memory_summaries`, `person_relation_kinds`, `person_relations`, `person_groups`, `person_group_members`, `komi_migrations` |
-| **Diário** (Violet) | `agents/journal` | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions`, `journal_refs`, `journal_emotions`, `journal_emotion_logs`, `journal_letters`, `journal_unsaid`, `journal_values_assessments`, `journal_values_areas`, `journal_values_commitments`, `journal_values_checkins` |
-| **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_skills`, `journal_tutor_guides` |
-| **Conselho do Dia, revisão semanal e leitura emocional** (cross-domain — IA da Violet) | Agente Kurisu | `journal_counsel`, `journal_counsel_messages`, `journal_weekly_reviews`, `journal_emotion_analyses` |
+| **Diário + Valores** (Violet) | `agents/journal` | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions`, `journal_refs`, `journal_emotions`, `journal_emotion_logs`, `journal_letters`, `journal_unsaid`, `journal_values_assessments`, `journal_values_areas`, `journal_values_commitments`, `journal_values_checkins` |
+| **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_guides`, `journal_tutor_skills` |
+| **Conselho do Dia, revisão semanal e leitura emocional** (IA da Violet) | Agente Kurisu | `journal_counsel`, `journal_counsel_messages`, `journal_weekly_reviews`, `journal_emotion_analyses` |
+| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state` |
+| **Email** | Agente Lucy | `lucy_emails` |
+| **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
+| **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **App Android** (aparelhos e push) | `webapp/backend/` | `mobile_devices`, `push_devices` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `push_devices`, `idempotency_keys`, `app_chat_messages` |
 
 ---
 
@@ -135,6 +144,26 @@ erDiagram
     journal_emotions ||--o{ journal_emotion_logs : "emotion_id (FK)"
     journal_pages ||--o{ journal_letters : "page_id (FK)"
     journal_pages ||--o{ journal_unsaid : "page_id (FK)"
+
+    %% ---------- Caderno da Kurisu (spec 080) ----------
+    kurisu_notes ||--o{ kurisu_note_tags : "note_id (FK)"
+    kurisu_notes ||--o{ kurisu_note_versions : "note_id (FK)"
+    kurisu_notes ||--o{ kurisu_note_links : "source_id / target_id (FK)"
+    kurisu_notes ||--o{ kurisu_note_refs : "note_id (FK)"
+    kurisu_notes ||--o{ kurisu_note_entities : "note_id (FK)"
+    kurisu_notes ||--o{ kurisu_entity_sync_log : "note_id (FK)"
+
+    %% ---------- Viagens (Yato, spec 066) ----------
+    trips ||--o{ trip_items : "trip_id (FK)"
+    trips ||--o{ trip_checklist_items : "trip_id (FK)"
+    trips ||--o{ trip_budget_items : "trip_id (FK)"
+    trips ||--o{ trip_mobility_snapshots : "trip_id (FK)"
+    mobility_dossiers ||--o{ mobility_checks : "dossier_id (FK)"
+    mobility_dossiers ||--o{ trip_mobility_snapshots : "dossier_id (FK)"
+
+    %% ---------- Lista de compras (Nami) e Central de Avisos ----------
+    shopping_lists ||--o{ shopping_list_items : "list_id (lógica)"
+    newsletter_senders ||--o{ notifications : "sender_id (lógica)"
 ```
 
 > `||--o{` = um-para-muitos · `||--||` = um-para-um · tabelas de ligação N:N (muitos-para-muitos):
@@ -317,6 +346,56 @@ Orçamento mensal por categoria.
 
 **Constraints:** `UNIQUE(month, categoria)` — cada categoria tem no máximo um orçamento por mês.
 
+### `shopping_lists` *(spec 045)*
+
+Listas de compras nomeadas (Mercado, Farmácia…); ao finalizar uma compra (`finish_shopping`), a lista é arquivada com `transaction_id` e uma nova ativa nasce herdando os itens não marcados.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `name` | TEXT | NÃO | — | Nome da lista. |
+| `status` | TEXT | SIM | `'ativa'` | `ativa` \| `arquivada`. |
+| `transaction_id` | TEXT | SIM | — | ID lógico da transação criada na finalização. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação / atualização. |
+
+**Índices:** `idx_shopping_lists_status` em `(status)`.
+
+### `shopping_list_items` *(spec 045)*
+
+Itens dentro de uma lista de compras.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `list_id` | TEXT | NÃO | — | ID lógico de `shopping_lists(id)`. |
+| `name` | TEXT | NÃO | — | Nome do item. |
+| `quantidade` / `unidade` | TEXT | SIM | — | Quantidade e unidade em texto livre. |
+| `preco_estimado` | NUMERIC | SIM | — | Estimativa de preço. |
+| `checked` | BOOLEAN | SIM | `FALSE` | Marcado no carrinho. |
+| `ordem` | INTEGER | SIM | `0` | Posição na lista. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação / atualização. |
+
+**Índices:** `idx_shopping_list_items_list_id` em `(list_id)`.
+
+### `personal_loans` *(criada em `scripts/migrate_nami_webapp.py`)*
+
+Empréstimos pessoa-a-pessoa (emprestei / peguei emprestado), separados da tabela `loans` (PRICE/SAC).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `direction` | TEXT | NÃO | — | `lent` \| `borrowed` (CHECK). |
+| `person_name` | TEXT | NÃO | — | Nome da pessoa. |
+| `total_amount` | NUMERIC(12,2) | NÃO | — | Valor total. |
+| `installments` | INTEGER | NÃO | `1` | Total de parcelas. |
+| `paid_installments` | INTEGER | NÃO | `0` | Parcelas pagas. |
+| `next_due_day` | INTEGER | SIM | — | Dia do vencimento (CHECK `1..28`). |
+| `note` | TEXT | SIM | — | Observação. |
+| `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+| `deleted` | BOOLEAN | NÃO | `FALSE` | *Soft delete*. |
+
+> **Nota sobre `financings`:** criada originalmente em `scripts/migrate_nami_webapp.py` e unificada dentro de `loans` na spec 046 (`scripts/migrate_financings_to_loans.py`, coluna `financing_source_id`); a tabela antiga fica preservada apenas como backup histórico.
+
 ---
 
 ## 4. Domínio Frieren — Livros
@@ -436,6 +515,25 @@ anotações). Consumida apenas pelo webapp (`/api/books/{id}/bullets`), não é 
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Última atualização. |
 
 **Índices:** `idx_book_bullets_book` (book_id).
+
+### `book_favorites` *(spec 073)*
+
+Vitrine de até 4 livros escolhidos para o Início da Frieren (independente de `books.liked`).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `book_id` | TEXT | PK | — | **FK** → `books(id)` `ON DELETE CASCADE`. |
+| `position` | INTEGER | NÃO | `0` | Ordem na vitrine. |
+
+### `frieren_mal_state`
+
+Tabela singleton (`CHECK (id = 1)`) com o `last_sync_at` do delta sync de mangás com o MyAnimeList (os tokens OAuth são compartilhados na tabela `mal_sync_state` da Marin).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | INTEGER | PK | `1` | Sempre `1` (`CHECK (id = 1)`). |
+| `last_sync_at` | TIMESTAMPTZ | SIM | — | Último delta sync de mangá concluído. |
+| `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Última atualização. |
 
 ---
 
@@ -853,6 +951,46 @@ Marcos nomeados dentro de uma meta (contribuem para o progresso por marcos).
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação (ordena a lista, ASC). |
 
 **Índices:** `idx_goal_milestones_goal` em `(goal_id)`.
+
+### `goal_external_links` *(spec 036)*
+
+Vínculos não-exclusivos entre uma meta e itens de **outros agentes** (ex.: livros da Frieren) resolvidos em runtime por `agents/kaguya/goal_link_providers.py`, sem FK cross-domínio.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | SERIAL | PK | — | ID. |
+| `goal_id` | INTEGER | NÃO | — | **FK** → `goals(id)` `ON DELETE CASCADE`. |
+| `provider_id` | TEXT | NÃO | — | Chave do registry (ex.: `frieren_books`). |
+| `entity_id` | TEXT | NÃO | — | ID da entidade externa em formato texto. |
+| `created_at` | TIMESTAMPTZ | NÃO | `now()` | Criação. |
+
+**Constraints/Índices:** `UNIQUE (goal_id, provider_id, entity_id)` · `idx_goal_external_links_goal (goal_id)`.
+
+### `task_contexts` *(spec 034 — GTD)*
+
+Contextos de execução dedicados (no máximo um por tarefa via `tasks.context_id`, `ON DELETE SET NULL`). Sem seed inicial.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | SERIAL | PK | — | ID. |
+| `name` | TEXT | NÃO | — | Nome do contexto (único case-insensitive: `uq_task_contexts_name`). |
+| `icon` | TEXT | SIM | — | Ícone opcional. |
+| `position` | BIGINT | NÃO | `0` | Ordenação. |
+| `created_at` | TIMESTAMPTZ | NÃO | `now()` | Criação. |
+
+### `task_weekly_reviews` *(spec 035 — GTD)*
+
+Registro leve de cada ritual de revisão semanal; os dados exibidos nos passos são sempre consultados ao vivo.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | SERIAL | PK | — | ID. |
+| `started_at` | TIMESTAMPTZ | NÃO | `now()` | Início da revisão. |
+| `completed_at` | TIMESTAMPTZ | SIM | — | Conclusão (`NULL` enquanto aberta). |
+| `steps_seen` | TEXT[] | NÃO | `'{}'` | Passos já visitados no wizard. |
+| `note` | TEXT | SIM | — | Nota final opcional. |
+
+**Índices:** `uq_task_weekly_reviews_open` (`UNIQUE ((true)) WHERE completed_at IS NULL` — no máximo 1 revisão aberta) · `idx_task_weekly_reviews_completed_at (completed_at DESC)`.
 
 ### `kaguya_schedule_prefs` *(spec 075 — agenda de trabalho)*
 
@@ -1937,80 +2075,7 @@ no máximo um aviso por lembrete) e a apaga se o push falhar, para tentar de nov
 
 **Índices:** `idx_app_reminder_log_sent (sent_at)`.
 
-## 12.5. Infraestrutura — `scheduler_runs`
-
-Histórico de execuções do **agendador de jobs** (pacote `scheduler/`, container
-`makima-scheduler`). Cada vez que um job agendado roda (backup, sync da Kurisu, sync do
-Letterboxd, …), grava-se aqui uma linha: começa como `running` e termina como `success` ou
-`error`. Serve para inspecionar quando cada job rodou e diagnosticar falhas (o padrão antigo de
-loop não deixava rastro — foi assim que o backup ficou meses quebrado sem ninguém notar).
-
-| Coluna | Tipo | Regras / propósito |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK. Inteiro crescente gerado pelo banco. |
-| `job_name` | `TEXT NOT NULL` | Nome do job (ex.: `backup_postgres`) — o mesmo `name` do `scheduler/registry.py`. |
-| `started_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Início da execução. Para a hora local: `started_at AT TIME ZONE 'America/Sao_Paulo'`. |
-| `finished_at` | `TIMESTAMPTZ` | Término. `NULL` enquanto o job ainda roda. |
-| `status` | `TEXT NOT NULL` | `DEFAULT 'running'`. Um de: `running`, `success`, `error`. |
-| `error` | `TEXT` | Traceback quando `status='error'`; `NULL` em sucesso. |
-| `duration_ms` | `INTEGER` | Duração da execução em milissegundos. |
-
-**Índices:** `idx_scheduler_runs_job (job_name, started_at DESC)` — busca rápida das últimas
-execuções de um job.
-
-Sem FKs (tabela de infraestrutura, independente dos domínios de negócio).
-
----
-
-## 12.5.1. App Android — `mobile_devices`, `push_devices` e `idempotency_keys`
-
-Schema em `webapp/backend/schema_pg.sql` (registrado em `scripts/setup_schemas.py`). Usadas pelo login
-do app (`webapp/backend/mobile_auth.py`) e pelo canal `push` do `scheduler/notify_channels.py`.
-Plano completo: `docs/planos/app_android/`.
-
-**`mobile_devices`** — um aparelho que fez login no app.
-
-| Coluna | Tipo | Regras / propósito |
-|---|---|---|
-| `id` | `TEXT` | PK. UUID (hex) gerado no Python; vai embutido no refresh token (`<id>.<segredo>`). |
-| `email` | `TEXT NOT NULL` | Dono do aparelho (hoje sempre `ALLOWED_EMAIL`). |
-| `name` | `TEXT NOT NULL` | `DEFAULT 'Android'`. Nome amigável ("aparelhos conectados"). |
-| `refresh_hash` | `TEXT NOT NULL` | SHA-256 do refresh token **atual** (o token em si nunca é guardado). Muda a cada renovação. |
-| `created_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. |
-| `last_used_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Base da expiração deslizante de 90 dias. |
-| `revoked_at` | `TIMESTAMPTZ` | `NULL` = ativo. Preenchido no logout, ao "desconectar" ou ao detectar reuso de refresh. |
-
-**Índice:** `idx_mobile_devices_email (email) WHERE revoked_at IS NULL`.
-
-**`push_devices`** — token FCM (Firebase Cloud Messaging) de um aparelho.
-
-| Coluna | Tipo | Regras / propósito |
-|---|---|---|
-| `id` | `TEXT` | PK (UUID hex). |
-| `fcm_token` | `TEXT NOT NULL UNIQUE` | "Endereço" do aparelho no FCM. Upsert por este campo. |
-| `device_name` | `TEXT NOT NULL` | `DEFAULT 'Android'`. |
-| `mobile_device_id` | `TEXT` | FK `mobile_devices(id) ON DELETE SET NULL` — o push segue funcionando mesmo se o login for apagado. |
-| `created_at` / `last_used_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. |
-
-**Índice:** `idx_push_devices_mobile (mobile_device_id)`. Tokens que o FCM recusa (`UNREGISTERED`) são apagados no envio.
-
-**`idempotency_keys`** — reenvio seguro das escritas feitas offline (`webapp/backend/idempotency.py`).
-
-| Coluna | Tipo | Regras / propósito |
-|---|---|---|
-| `key` | `TEXT` | PK. Valor do cabeçalho `Idempotency-Key` (o app usa o id único do item da fila offline). |
-| `route` | `TEXT NOT NULL` | Rota que reservou a chave (só depuração). |
-| `status` | `INTEGER` | `NULL` = requisição ainda em andamento; preenchido (2xx) quando terminou. |
-| `response` | `TEXT` | Corpo JSON da resposta, devolvido idêntico nos reenvios. |
-| `created_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Linhas com mais de 30 dias são apagadas no próprio uso; reserva sem resposta há mais de 2 min é retomada. |
-
-**Índice:** `idx_idempotency_keys_created (created_at)`.
-
-**Migração:** só `CREATE TABLE IF NOT EXISTS` — aplicar com `setup_schemas.py` dentro do `makima-web`.
-
----
-
-## 12.6. Domínio Lucy — Email (spec 032)
+## 13. Domínio Lucy — Email (spec 032)
 
 ### `lucy_emails`
 
@@ -2025,6 +2090,8 @@ de storage em relação ao script base do n8n (que era stateless).
 | `from_name` / `from_addr` | `TEXT` | Remetente (nome decodificado RFC2047 / endereço). |
 | `subject` | `TEXT` | Assunto decodificado. |
 | `category` | `TEXT NOT NULL` | Uma das 10 categorias fixas (`Art / Hobbies`, `Finance`, `Knowledge`, `Shopping`, `Personal`, `Health`, `Security`, `Work`, `Junk`, `Other`). |
+| `subcategory` | `TEXT` | Sub-categoria (ex.: `'Newsletter'` quando detectada como newsletter; mantém `category='Knowledge'`). |
+| `list_id` / `list_unsubscribe` | `TEXT` | Cabeçalhos `List-Id` e `List-Unsubscribe` capturados pelo digest/backfill. |
 | `priority` | `TEXT` | `high` \| `medium` \| `low`. |
 | `summary` | `TEXT` | Resumo de 1 linha gerado pela IA. |
 | `action` | `TEXT` | `arquivar` \| `responder` \| `ler` \| `agir` \| `ignorar`. |
@@ -2032,15 +2099,153 @@ de storage em relação ao script base do n8n (que era stateless).
 | `classified_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Momento da classificação; atualizado no upsert. |
 
 **Índice:** `idx_lucy_emails_cat_date (category, received_date DESC)` — consulta por
-categoria/período (base para tela futura).
+categoria/período.
 
 **Upsert:** `INSERT ... ON CONFLICT (gmail_uid) DO UPDATE SET ...` — reexecutar o digest
-para o mesmo dia sobrescreve o registro existente (Clarification 2026-07-05), nunca
-duplica linhas.
+para o mesmo dia sobrescreve o registro existente, nunca duplica linhas.
 
 ---
 
-## 12.7. Domínio Kaguya — Digest matinal (tarefas/agenda, WhatsApp)
+## 14. Domínio Yato — Viagens (spec 066)
+
+Fonte: `agents/yato/schema_pg.sql` (8 tabelas aplicadas via `scripts/setup_schemas.py`). IDs `TEXT` (`str(uuid.uuid4())`); enums como `TEXT` sem `CHECK`/`ENUM` nativo; `updated_at` atualizado manualmente nas tools.
+
+### `trips`
+
+Raiz da viagem (uma cidade/UF por viagem).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `title` | TEXT | SIM | — | Título livre (se vazio, a UI exibe `"Cidade/UF"`). |
+| `city` / `state_uf` | TEXT | NÃO | — | Cidade e UF (2 letras maiúsculas). |
+| `start_date` / `end_date` | DATE | NÃO | — | Intervalo da viagem (`end_date >= start_date`, máximo 60 dias validado em `tools.py`). |
+| `profile` | TEXT | NÃO | `'equilibrado'` | `economia` \| `equilibrado` \| `conforto`. |
+| `status` | TEXT | NÃO | `'planejando'` | `planejando` \| `confirmada` \| `em_curso` \| `concluida` \| `cancelada`. |
+| `notes` | TEXT | SIM | — | Observações. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação / atualização. |
+| `deleted` | BOOLEAN | NÃO | `FALSE` | *Soft delete*. |
+
+**Índices:** `idx_trips_deleted (deleted)` · `idx_trips_status (status)` · `idx_trips_dates (start_date, end_date)`.
+
+### `trip_items`
+
+Roteiro dia a dia — uma linha por atividade.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `trip_id` | TEXT | NÃO | — | **FK** → `trips(id)`. |
+| `day_date` | DATE | NÃO | — | Data dentro de `[trips.start_date, trips.end_date]`. |
+| `period` | TEXT | NÃO | — | `manha` \| `tarde` \| `noite`. |
+| `start_time` | TIME | SIM | — | Horário opcional. |
+| `title` | TEXT | NÃO | — | Nome da atividade. |
+| `address` | TEXT | SIM | — | Endereço em texto livre. |
+| `transport_mode` | TEXT | SIM | — | `a_pe` \| `transporte_publico` \| `app_corrida` \| `taxi` \| `mototaxi` \| `transfer` \| `outro`. |
+| `cost_estimate` | NUMERIC(10,2) | SIM | — | Custo estimado. |
+| `notes` | TEXT | SIM | — | Notas. |
+| `position` | INTEGER | NÃO | `0` | Ordem dentro do par `(day_date, period)`. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação / atualização. |
+
+**Índices:** `idx_trip_items_trip (trip_id)` · `idx_trip_items_day (trip_id, day_date)`.
+
+### `mobility_dossiers`
+
+Dossiê de mobilidade global por cidade (`UNIQUE (city, state_uf)`), reaproveitado entre viagens.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `city` / `state_uf` | TEXT | NÃO | — | Cidade e UF (`UNIQUE (city, state_uf)`). |
+| `city_size` | TEXT | SIM | — | `capital` \| `media` \| `pequena`. |
+| `pedestrian_scale` | BOOLEAN | NÃO | `FALSE` | Cidade de escala pedonal (ex.: Jericoacoara). |
+| `summary` | TEXT | SIM | — | Resumo do dossiê. |
+| `last_checked_at` | TIMESTAMPTZ | SIM | — | Última checagem. |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação / atualização. |
+
+**Índices:** `idx_mobility_dossiers_last_checked (last_checked_at)`.
+
+### `mobility_checks`
+
+Cada passo do protocolo de 7 passos de honestidade epistêmica por dossiê.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `dossier_id` | TEXT | NÃO | — | **FK** → `mobility_dossiers(id)`. |
+| `check_key` | TEXT | NÃO | — | `porte_cidade` \| `uber` \| `99` \| `indrive` \| `transporte_publico` \| `hospedagem_transfer` \| `deslocamentos`. |
+| `verdict` | TEXT | NÃO | `'pendente'` | `confirmado` \| `ausente` \| `inconclusivo` \| `pendente`. |
+| `source` | TEXT | SIM | — | `simulacao_in_app` \| `pagina_oficial` \| `google_maps` \| `moovit` \| `contato_hospedagem` \| `relato_local` \| `outro`. |
+| `evidence` | TEXT | SIM | — | Evidência observada. |
+| `checked_at` | TIMESTAMPTZ | SIM | — | Quando foi verificado. |
+
+**Constraints/Índices:** `UNIQUE (dossier_id, check_key)` · `idx_mobility_checks_dossier (dossier_id)`.
+
+### `trip_mobility_snapshots`
+
+Cópia congelada dos 7 checks no momento em que a viagem é confirmada.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `trip_id` | TEXT | NÃO | — | **FK** → `trips(id)`. |
+| `dossier_id` | TEXT | NÃO | — | **FK** → `mobility_dossiers(id)`. |
+| `snapshot_at` | TIMESTAMPTZ | NÃO | `NOW()` | Momento do congelamento. |
+| `checks_payload` | JSONB | NÃO | — | Array dos 7 checks congelados `[{check_key, verdict, source, evidence, checked_at}]`. |
+
+**Índices:** `idx_trip_mobility_snapshots_trip (trip_id)`.
+
+### `mobility_apps`
+
+Base de conhecimento de cobertura **declarada** de apps regionais (semeada por `scripts/seed_mobility_apps.py`).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | ID. |
+| `name` | TEXT | NÃO | — | Nome do app. |
+| `kind` | TEXT | NÃO | — | `app_corrida` \| `transporte_publico` \| `taxi`. |
+| `coverage_scope` | TEXT | NÃO | — | `nacional` \| `regiao` \| `uf` \| `cidades`. |
+| `coverage_values` | TEXT[] | SIM | — | Regiões, UFs ou cidades cobertas. |
+| `url` / `notes` | TEXT | SIM | — | Link oficial e observações. |
+| `source_updated_at` | DATE | SIM | — | Data da fonte. |
+
+**Índices:** `idx_mobility_apps_kind (kind)`.
+
+### `trip_checklist_items`
+
+Checklist pré-embarque (semeado do dossiê ou manual).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `trip_id` | TEXT | NÃO | — | **FK** → `trips(id)`. |
+| `label` | TEXT | NÃO | — | Descrição do item. |
+| `category` | TEXT | SIM | — | Categoria livre (`app`, `documento`, `contato`…). |
+| `done` | BOOLEAN | NÃO | `FALSE` | Concluído. |
+| `position` | INTEGER | NÃO | `0` | Ordem. |
+| `origin` | TEXT | NÃO | `'manual'` | `dossie` \| `manual`. |
+| `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+
+**Índices:** `idx_trip_checklist_items_trip (trip_id)`.
+
+### `trip_budget_items`
+
+Orçamento estimado × realizado por categoria, com vínculo aos lançamentos criados na Nami (`log_trip_expense`).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `trip_id` | TEXT | NÃO | — | **FK** → `trips(id)`. |
+| `category` | TEXT | NÃO | — | `transporte_ida` \| `transporte_volta` \| `hospedagem` \| `alimentacao` \| `mobilidade_local` \| `passeios` \| `outros`. |
+| `estimated` / `actual` | NUMERIC(10,2) | NÃO | `0` | Estimado e realizado. |
+| `nami_transaction_ids` | TEXT[] | SIM | — | IDs lógicos das transações correspondentes na Nami. |
+| `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Última atualização. |
+
+**Constraints/Índices:** `UNIQUE (trip_id, category)` · `idx_trip_budget_items_trip (trip_id)`.
+
+---
+
+## 15. Domínio Kaguya — Digest matinal (`kaguya_digests`)
 
 ### `kaguya_digests`
 
@@ -2067,7 +2272,7 @@ pra sempre.
 
 ---
 
-## 12.6.1. Central de Avisos (spec 078)
+## 16. Central de Avisos (`notifications/`, spec 078)
 
 Definição em `notifications/schema_pg.sql` (aplicada por `scripts/setup_schemas.py` e, sob demanda, por `notifications.schema.ensure_schema`).
 
@@ -2099,13 +2304,9 @@ Cada aviso enviado por um agente. Sem FKs.
 
 `id` · `from_addr` (UNIQUE) · `from_name` · `list_id` · `list_unsubscribe` · `list_unsubscribe_post` (BOOL, one-click) · `hidden_at` · `unsubscribed_at` · `last_seen_at`.
 
-### `lucy_emails` — colunas novas
-
-`subcategory TEXT` (só `Newsletter`; o e-mail segue em `category='Knowledge'`), `list_id TEXT`, `list_unsubscribe TEXT`.
-
 ---
 
-## 12.8. Caderno da Kurisu (spec 080)
+## 17. Caderno da Kurisu (spec 080)
 
 Criadas sob demanda por `agents/kurisu/notes/schema.py` (`ensure_schema()`, lock consultivo) — não passam pelo `setup_schemas.py`.
 
@@ -2152,7 +2353,7 @@ Colunas novas em `kurisu_notes` (adicionadas por `ALTER … IF NOT EXISTS`; a mi
 `[Rótulo](agente:tipo:id)` extraídos do texto (mesmo padrão de `journal_refs`). PK `(note_id → kurisu_notes ON DELETE CASCADE, agent, entity_type, entity_id)`, `label`; índice por `(agent, entity_type, entity_id)`.
 
 ### `kurisu_meta`
-`(key, value)` — guarda `schema_version` (hoje 3); as subidas 1→2 e 2→3 rodam uma vez.
+`(key, value)` — guarda `schema_version` (hoje 5); as subidas de versão rodam uma vez sob lock.
 
 ### `kurisu_note_entities`
 Ligação entre uma nota e o item de agente de que ela é o texto (fatia 3). `note_id` → `kurisu_notes` ON DELETE CASCADE; `agent`, `entity_type`, `entity_id` (TEXT). **Dois únicos:** `(agent, entity_type, entity_id)` (um item tem uma nota) e `note_id` (uma nota serve a um item). `created_at`. Nota na lixeira mantém o vínculo (nada é criado por cima).
@@ -2171,35 +2372,75 @@ Linha única (`id = 1`). `enabled` (só vira `TRUE` quando o dono conecta na tel
 
 As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
 
-## 13. Como (re)criar o banco
+---
 
-```bash
-python scripts/setup_schemas.py
-```
+## 18. Infraestrutura, Scheduler e App Android
 
-Isso aplica os nove `*_pg.sql` na ordem do script (Nami → Frieren → Kaguya → Akane → Marin →
-Mai → Komi → scheduler → Lucy). É idempotente — pode rodar quantas vezes quiser. As tabelas do
-**Journal** não saem daqui: nascem sozinhas quando a webapp importa `agents/journal/tools.py`
-(que chama `_ensure_tables()`).
+### `scheduler_runs`
 
-**No VPS:** o hostname do PostgreSQL (`personal-agent-makimadb-k3bxg9`) é um nome de serviço Docker
-Swarm e **não resolve na shell do host**. Rode os scripts **de dentro do container `makima-web`**:
+Histórico de execuções do **agendador de jobs** (pacote `scheduler/`, container
+`makima-scheduler`). Cada vez que um job agendado roda, grava-se aqui uma linha:
+começa como `running` e termina como `success` ou `error`.
 
-```bash
-docker exec makima-web sh -c "cd /app && python -m scripts.setup_schemas"
-```
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `id` | `BIGSERIAL` | PK. Inteiro crescente gerado pelo banco. |
+| `job_name` | `TEXT NOT NULL` | Nome do job (ex.: `backup_postgres`) — o mesmo `name` do `scheduler/registry.py`. |
+| `started_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Início da execução. |
+| `finished_at` | `TIMESTAMPTZ` | Término. `NULL` enquanto o job ainda roda. |
+| `status` | `TEXT NOT NULL` | `DEFAULT 'running'`. Um de: `running`, `success`, `error`. |
+| `error` | `TEXT` | Traceback quando `status='error'`; `NULL` em sucesso. |
+| `duration_ms` | `INTEGER` | Duração da execução em milissegundos. |
 
-(Se o script não estiver na imagem, copie antes com `docker cp scripts/setup_schemas.py
-makima-web:/app/scripts/`.)
+**Índices:** `idx_scheduler_runs_job (job_name, started_at DESC)`.
 
+### Webapp & App Android (`webapp/backend/schema_pg.sql`)
 
-## Chat do app com o Hermes (webapp)
+Aplicadas por `scripts/setup_schemas.py`. Usadas pelo login do app (`webapp/backend/mobile_auth.py`),
+canal `push` (`scheduler/notify_channels.py`), fila offline (`idempotency.py`) e aba Conversar (`chat_store.py`).
 
-Definida em `webapp/backend/schema_pg.sql` e criada sob demanda por `webapp/backend/chat_store.py`.
+#### `mobile_devices`
 
-### `app_chat_messages`
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `id` | `TEXT` | PK. UUID (hex) gerado no Python; vai embutido no refresh token (`<id>.<segredo>`). |
+| `email` | `TEXT NOT NULL` | Dono do aparelho (hoje sempre `ALLOWED_EMAIL`). |
+| `name` | `TEXT NOT NULL` | `DEFAULT 'Android'`. Nome amigável ("aparelhos conectados"). |
+| `refresh_hash` | `TEXT NOT NULL` | SHA-256 do refresh token **atual**. Muda a cada renovação. |
+| `created_at` / `last_used_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Base da expiração deslizante de 90 dias. |
+| `revoked_at` | `TIMESTAMPTZ` | `NULL` = ativo. Preenchido no logout, ao "desconectar" ou reuso de refresh. |
 
-Histórico da aba **Conversar** (conversa própria do app, separada de WhatsApp/Telegram).
+**Índice:** `idx_mobile_devices_email (email) WHERE revoked_at IS NULL`.
+
+#### `push_devices`
+
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `id` | `TEXT` | PK (UUID hex). |
+| `fcm_token` | `TEXT NOT NULL UNIQUE` | Endereço do aparelho no FCM (upsert por este campo). |
+| `device_name` | `TEXT NOT NULL` | `DEFAULT 'Android'`. |
+| `mobile_device_id` | `TEXT` | **FK** → `mobile_devices(id) ON DELETE SET NULL`. |
+| `created_at` / `last_used_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. |
+
+**Índice:** `idx_push_devices_mobile (mobile_device_id)`. Tokens recusados pelo FCM (`UNREGISTERED`) são apagados no envio.
+
+#### `idempotency_keys`
+
+Reenvio seguro das escritas feitas offline (`webapp/backend/idempotency.py`).
+
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `key` | `TEXT` | PK. Valor do cabeçalho `Idempotency-Key`. |
+| `route` | `TEXT NOT NULL` | Rota que reservou a chave (só depuração). |
+| `status` | `INTEGER` | `NULL` = em andamento; preenchido (2xx) quando terminou. |
+| `response` | `TEXT` | Corpo JSON da resposta, devolvido idêntico nos reenvios. |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Linhas > 30 dias são apagadas no próprio uso. |
+
+**Índice:** `idx_idempotency_keys_created (created_at)`.
+
+#### `app_chat_messages`
+
+Histórico da aba **Conversar** (conversa própria do app com o Hermes, separada de WhatsApp/Telegram; também garantida sob demanda por `webapp/backend/chat_store.py`).
 
 | Coluna | Tipo | Nulo | Padrão | Descrição |
 |---|---|---|---|---|
@@ -2210,4 +2451,27 @@ Histórico da aba **Conversar** (conversa própria do app, separada de WhatsApp/
 | `actions` | JSONB | NÃO | `'[]'` | Cartões do que os agentes fizeram nesta resposta: `[{agent, tool, label}]`. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 
-Índice `idx_app_chat_messages_email (email, id DESC)`.
+**Índice:** `idx_app_chat_messages_email (email, id DESC)`.
+
+---
+
+## 19. Como (re)criar o banco
+
+```bash
+python scripts/setup_schemas.py
+```
+
+Isso aplica os doze `*_pg.sql` na ordem do script (Nami → Frieren → Kaguya → Akane → Marin →
+Mai → Komi → scheduler → Lucy → Yato → webapp → notifications). É idempotente — pode rodar
+quantas vezes quiser. As tabelas criadas **sob demanda** (Journal/Valores, IA da Violet,
+Caderno da Kurisu e `kaguya_digests`) nascem automaticamente no primeiro uso dos respectivos módulos.
+
+**No VPS:** o hostname do PostgreSQL (`personal-agent-makimadb-k3bxg9`) é um nome de serviço Docker
+Swarm e **não resolve na shell do host**. Rode os scripts **de dentro do container `makima-web`**:
+
+```bash
+docker exec makima-web sh -c "cd /app && python -m scripts.setup_schemas"
+```
+
+(Se o script não estiver na imagem, copie antes com `docker cp scripts/setup_schemas.py
+makima-web:/app/scripts/`.)

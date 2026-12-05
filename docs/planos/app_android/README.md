@@ -1,10 +1,6 @@
 # App Android da Makima
 
-> **Status: em execução — retomar na Etapa 2, seções C, D e E.** O app já instala e roda no celular, com
-> login nativo do Google funcionando (validado em 04/11/2026). Código e servidor estão na `master`.
-> Quando uma etapa for entregue por inteiro, atualizar o `ROADMAP.md` e mover o que estiver concluído para
-> `docs/arquivo/`. **Para retomar:** abrir [`etapa-2-capacitor-login.md`](etapa-2-capacitor-login.md), seção
-> "Estado atual" (feito / falta fazer / não-código / armadilhas já encontradas).
+> **Status: em execução (atualizado em dez/2026) — Etapas 0–4, 6 e base da 5/7 já entregues na `master` (`v0.62.0`+).** O app já instala com APK assinado (CI + `npm run android:install`), login nativo do Google, biometria, deep links, push com ações, entrada rápida, modo offline, chat com o Hermes e Widgets Android (spec 079: Tarefas, Agenda e Hábitos). Detalhes de build/chave: [`../../referencia/APP_ANDROID_BUILD.md`](../../referencia/APP_ANDROID_BUILD.md).
 
 ## Objetivo
 
@@ -44,20 +40,20 @@ para widgets/tile.** Motivo: o frontend tem ~48 mil linhas de React; o Capacitor
 
 **MVP útil = etapas 0–3** (~5–7 semanas).
 
-## Quadro de progresso (atualizado em 04/11/2026)
+## Quadro de progresso (atualizado em dez/2026)
 
-Legenda: ✅ feito e testado · 🟡 parcial (código pronto, falta ligar/testar no aparelho) · ⬜ não começou.
+Legenda: ✅ entregue na `master` · 🟡 parcial (falta item secundário/validação) · ⬜ não começou.
 
-| Etapa | Status | Já feito (código) | Falta fazer |
+| Etapa | Status | Já feito (código e entrega) | Falta fazer |
 |---|---|---|---|
 | 0 — Preparar | ✅ | Android Studio, depuração USB e projeto Firebase "Makima" prontos | — |
-| 1 — PWA | 🟡 | Service worker, ícones, manifesto, aviso de versão, tela "sem conexão", abrir offline, limpeza de cache (dentro do app o service worker fica desligado) | **Você:** instalar no Chrome do celular e testar no modo avião; rodar Lighthouse |
-| 2 — Casca + login | 🟡 | **A e B ✅ (testado no celular):** Capacitor + `android/`, login nativo Google, tokens no Keystore com refresh em fila única, `.env.android` + `npm run android:sync`, servidor ligado (`GOOGLE_MOBILE_CLIENT_IDS`, tabelas no VPS). Antes: backend do login, `apiUrl`/bearer, `deepLink.ts` | **C** portas nativas (`native.ts`); **D** biometria, botão voltar, barra de status, haptics, deep links no manifesto; **E** APK assinado (**você:** keystore de release em 2 lugares + SHA-1 dela no Google Cloud); separar "sem internet" de "erro do servidor" |
-| 3 — Push | ✅ recebido no celular | Backend (tabela, rotas, canal, conteúdo oculto no bloqueio, `agent`/`link` nos 8 scripts) + app (permissão, 8 canais por agente, registro do token, toque abre a tela) + **Firebase ligado e notificação de teste recebida (05/nov)** | **Você:** decidir `NOTIFY_DEFAULT_CHANNELS` (só push ou push + WhatsApp). **Botões *Concluir · Adiar 1h · Amanhã*: código pronto (06/nov, branch `feat/app-android-acoes-offline-atalhos`) — falta rodar `setup_schemas.py`, fazer o deploy e testar no celular** |
-| 4 — Entrada rápida | 🟡 | Parser de links compartilhados + **atalhos do ícone, Compartilhar → Makima e microfone na captura rápida (código pronto, falta testar no celular)** | **Mídia:** bucket GCS privado + `POST /api/media` (pré-requisito da câmera); câmera (ISBN, recibo, foto do diário); microfone dentro do editor do diário |
-| 5 — Widgets | ⬜ | — | Endpoints `/api/widgets/*` (Bloco E, opcional ficou de fora), widgets em Kotlin/Glance, tile de foco, timer em serviço |
-| 6 — Offline | 🟡 | Fila de escritas persistente ligada a **criar/concluir tarefa, gasto simples, check-in de hábito e momento novo do diário**, reenvio ao voltar a internet, servidor que não duplica (`Idempotency-Key`) e aviso "N aguardam a internet" (código pronto, falta testar no celular) | Editar/excluir offline, gasto parcelado/transferência, modo viagem da Yato |
-| 7 — Chat | ⬜ | — | Verificar API do Hermes, rota de streaming, tela de chat |
+| 1 — PWA | ✅ | Service worker (`vite-plugin-pwa`), ícones, manifesto, aviso de versão, tela "sem conexão", leitura offline, limpeza de cache | — |
+| 2 — Casca + login | ✅ | Capacitor (`android/`), login nativo Google + Keystore, portas nativas (`src/native/`), biometria (`AppLock`), botão voltar, barra de status/área segura, deep links (`makima://`), APK assinado (CI + `npm run android:install`) | — |
+| 3 — Push | ✅ | Tabelas `push_devices`/`app_reminder_log`, FCM (`scheduler/notify_channels.py`), canais por agente, job `app_reminders` a cada minuto, botões *Concluir · Adiar 1h · Amanhã* (`routers/push_actions.py`) | — |
+| 4 — Entrada rápida | 🟡 | Atalhos ao segurar o ícone, *Compartilhar → Makima* (Letterboxd/TMDB/MAL/AniList/Google Books) e microfone na captura rápida | Câmera (ISBN/recibo/foto) e microfone dentro do editor do diário |
+| 5 — Widgets | 🟡 | Endpoints `/api/widgets/*` (`widget_auth.py`), mockups no `/design` e Widgets Android Jetpack Glance (spec 079: Tarefas, Agenda e Hábitos com modo discreto e Desfazer) | Widgets restantes (chat, Frieren, sugestões), tile rápido e timer em serviço |
+| 6 — Offline | ✅ | Fila offline persistente (`offlineQueue.ts`), criação/conclusão de tarefa, gasto simples, check-in de hábito e bullet do diário sem internet, reenvio com `Idempotency-Key` | — |
+| 7 — Chat | 🟡 | Aba **Conversar** (`MakimaShell`, `routers/chat.py`, `app_chat_messages`) com streaming do Hermes | Ativar `HERMES_API_URL`/`HERMES_API_KEY` no VPS (runbook em `hermes/AGENTS.md`) |
 | 8 — Extras | ⬜ | — | Sob demanda |
 
 ### Próximos passos, em ordem
@@ -78,9 +74,7 @@ Legenda: ✅ feito e testado · 🟡 parcial (código pronto, falta ligar/testar
 - Confirmar se `webapp/uploads` está num volume persistente no Dokploy.
 - Reenvio da fila offline pode duplicar se a resposta se perder (o `id` por item já existe para o servidor deduplicar).
 - Revisar o login com `/code-review` antes de qualquer deploy.
-- Node 18 local precisa de `NODE_OPTIONS=--experimental-global-webcrypto` para buildar o PWA (produção usa Node 20).
-- Capacitor 7+ exige Node 20: usar o Node do PC ou fixar Capacitor 6.
-- Alterações da branch `feat/app-android-prep` ainda **não foram commitadas** nem mescladas na `master`.
+- Node 20+ para buildar o PWA/Capacitor (produção usa Node 20).
 
 ## O que já foi adiantado (só com código, sem Android Studio)
 

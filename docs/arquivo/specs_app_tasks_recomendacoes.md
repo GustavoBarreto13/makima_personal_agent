@@ -1,5 +1,7 @@
 # App de Tasks (Makima / Kaguya) — Recomendações para as Specs
 
+> ✅ **IMPLEMENTADO (registro histórico)** — Recomendações pré-spec 011 (rompimento com TickTick), executadas nas specs 011–075. Referência viva: [`agents/kaguya/AGENTS.md`](../../agents/kaguya/AGENTS.md).
+
 Documento de referência para esboçar as specs de um **sistema de tarefas próprio**, com
 PostgreSQL como source of truth, integrado ao `makima_personal_agent`.
 Decisão de partida: **romper com o TickTick** — você passa a ser dono do motor.

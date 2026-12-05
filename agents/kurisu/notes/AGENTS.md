@@ -1,0 +1,102 @@
+# Kurisu — Caderno (spec 080)
+
+Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu no webapp (`/kurisu`). As notas moram no
+**PostgreSQL**; o espelho Git com o vault do Obsidian, a integração com os agentes e a IA são fatias seguintes
+(`specs/080-kurisu-caderno/tasks.md`). **Hoje:** CRUD, pastas (principal) e tags (secundárias), lixeira, versões e busca
+(fatia 1) + `[[links]]`, backlinks, menções sem link, `@` pessoas da Komi, `/` itens de outros agentes, modelos e nota do dia
+(fatia 2).
+
+## Regras que não se negociam
+
+- **O texto cru (`body_md`) é a fonte da verdade** (inclui o bloco `---` do frontmatter). Título, prévia, tags, palavras
+  e busca são derivados em `tools._index`, na **mesma transação** do salvamento — nunca editados à mão.
+- **Escrita de texto exige `base_hash`** (SHA-256 hex do UTF-8 que o editor viu). Hash divergente **nunca sobrescreve**:
+  vira a cópia `Título (conflito AAAA-MM-DD HHmm)` e a nota original fica intacta (`{"status": "conflict", copy, note}`).
+  Se `sha256(body) == content_hash` é reenvio idempotente (fila offline), não conflito.
+- **Apagar = lixeira** (`deleted_at`); só `purge_note` destrói (e leva tags e versões junto).
+- **Sem extensões do Postgres** (`unaccent`/`pg_trgm` não existem no banco): a busca usa `search_text` normalizado em Python
+  (`paths.normalize`) + `to_tsvector('portuguese', …)`.
+- Datas locais em America/Sao_Paulo; o servidor só devolve instantes ISO — quem mostra "hoje/ontem" é o front (`lib/dates.ts`).
+
+### Links (fatia 2)
+
+- **`[[link]]` aponta para o nome do arquivo** (Obsidian). `link_key` = nome sem `.md`, NFC + minúsculo, acento mantido.
+  `[[Pasta/Nota]]` casa pelo caminho (completo ou final). Nome repetido: vence a nota da mesma pasta da origem, depois a mais antiga;
+  o autocomplete insere o caminho quando o nome é ambíguo. Link sem alvo fica pendente (`target_id NULL`) e resolve ao criar,
+  renomear ou restaurar a nota; mandar para a lixeira solta os links que apontam para ela.
+- **O `# Título` conduz o arquivo** (`follow_title`): o cliente chama `POST /notes/{id}/sync-name` só quando o título "assenta"
+  (cursor saiu da linha, blur, troca de nota ou 2,5 s parado). Renome manual para outro nome desliga o `follow_title`; nota do dia,
+  modelos e cópias de conflito nascem com ele desligado. Edições por Git/Hermes não renomeiam.
+- **Renomear/mover (nota ou pasta) reescreve os links das outras notas na mesma transação** (fora de código, mantendo `#título`,
+  `|apelido` e `!`), com versão (origem `agent`) e reindexação; devolve `rewritten_links`/`rewritten_notes`. Mesmo nome de arquivo
+  que antes não conta.
+- **Tudo que é derivado do texto nasce em `_index`:** tags, links com contexto, refs `[Rótulo](agente:tipo:id)` e pessoas
+  `@[Nome](komi:id)` (via `sync_people` da Komi, num SAVEPOINT — se a Komi falhar a nota é gravada assim mesmo).
+- **Migração 1→2** roda sozinha em `ensure_schema` (tabela `kurisu_meta`, sob o lock): preenche `link_key`/`follow_title` e reindexa as notas.
+- **Nota do dia:** `Notas do dia/AAAA-MM-DD.md`, idempotente, separada do diário da Violet. **Modelos** são notas comuns de `Modelos/`
+  (`{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD/MM/YYYY}}`); a pasta é semeada uma vez com 3 exemplos.
+- **Komi:** `komi_provider.py` (`entity_type "kurisu_note"`) põe as notas na Memória da pessoa; desvincular tira a menção do texto.
+
+## Textos dos agentes na nota (fatia 3)
+
+A nota de um item (`Livros/<Título>.md`, frontmatter `agente/tipo/id`) é a **fonte do texto**; o que o agente guarda é o espelho. Formato: `specs/080-kurisu-caderno/contracts/note-format.md`.
+
+- **Seções** (`sections.py`, motor PURO): `## Resenha`, `## Marcações` (`> [!QUOTE|cor] Pág. N`), `## Sessões` com `### <data>[ · onde]`, `## Anotações`; título sem acento/caixa. Seção ausente = `None` (não é vazia). Data inválida num `###` vira trecho livre — nunca é descartada.
+- **Nota → agente** (`entities.sync_note_to_agent`, chamado por `tools.update_note`/`restore_version` em `SAVEPOINT kurisu_entity`): idempotente, **nunca apaga** (FR-022). Só atualiza o que já existe (sessão: data que já tem leitura); seção vazia só limpa o campo no pedido explícito (`write_section`), nunca numa edição geral. Falha vira linha em `kurisu_entity_sync_log` e a nota é gravada assim mesmo.
+- **Agente → nota** (`entities.push`, best-effort depois que o agente gravou): cria a nota na primeira vez que há texto, nunca apaga texto da nota e não dispara o sentido contrário (anti-eco). `drop_quote` tira da nota a marcação apagada no agente.
+- **Página do item**: `write_section` (usa `base_hash` = sha256 do texto da seção; hash velho → cópia "(conflito …)" e `status: conflict`), `read_item_text` (sem nota, mostra o texto que o agente guarda e não cria nada), `ensure_item_note`, `append_to_item` (usada pela tool `anotar_no_item` do Hermes, em `agents/kurisu/item_note_tools.py`; só acrescenta ao fim da seção, nunca substitui).
+- **Ponte por agente** (`agents/<x>/notes_bridge.py`): `AGENT`, `TYPE`, `FOLDER`, `snapshot(cur, id)`, `apply(cur, id, parsed, explicit)`, `push_<x>`, `candidates(cur)`; opcionais `WITH_REVIEW_SECTION` (padrão `True`; Akane `False`: filme não tem resenha), `WITH_NOTES_SECTION` (Akane `True`) e `has_content(snap)`. Registrada em `entities.BRIDGES`: hoje `frieren/book`, `marin/anime`, `mai/series`, `akane/movie` e `komi/person`. Ponte cuja seção é uma **lista** (Komi) define `merge_notes(atual, snap)` — `_merge_snapshot` o usa no lugar de trocar a seção inteira, para só acrescentar o que falta e preservar o resto do texto — e usa `entities.rewrite_section(agente, tipo, id, chave, fn)` para tirar uma linha (anotação apagada/editada no agente) sem criar nota nem disparar o sentido contrário.
+- **Sessões** (`session_sync.py`): `SessionTable(table, fk, date_col, text_col, prefer, on_write)` + `group_sessions_by_day` + `apply_sessions(...)` — a regra única das quatro pontes (só atualiza data existente; mais de um registro com texto no dia → não mexe e avisa; vazio só limpa com `"sessao"` em `explicit`; `on_write` serve para a Frieren carimbar `local_updated_at`, a Marin não usa).
+- **Migração**: `scripts/migrate_kurisu_notes.py` (dry-run por padrão, `--apply` grava, idempotente; roda dentro do `makima-web`). Itera `BRIDGES` e usa `bridge.candidates`.
+
+## Anexos (fatia 4)
+
+Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `![[anexos/nome.png]]`. `attachments.py`: o **tipo vem dos primeiros bytes** (`sniff`; SVG fica de fora por ser XSS), o arquivo vai para o GCS (`KURISU_ATTACHMENTS_BUCKET`, prefixo `caderno/anexos/<sha[:2]>/<sha><ext>`) **antes** da linha em `kurisu_attachments` (uma linha nunca aponta para objeto inexistente), o mesmo sha256 reaproveita linha e objeto, e nome repetido ganha ` (2)` (sem diferenciar caixa; nome genérico do navegador vira `Imagem AAAA-MM-DD HHMMSS`). **Não usar o bucket do backup**: ele expira objetos em 30 dias. O webapp serve só com sessão (`/api/kurisu/attachments`). `![[anexos/…]]` não vira link pendente nem backlink (`paths.is_attachment_target`, ignorado em `links.write_links`). Schema v4 só cria a tabela.
+
+## Espelho Git (fatia 5)
+
+`git_sync.py` espelha as notas como `.md` num repositório GitHub, **nos dois sentidos**, pela API Git Data (sem binário `git`; roda no `makima-web` e no scheduler). O Postgres segue sendo a fonte. Configuração só por ambiente (`NOTES_GIT_REPO`, `NOTES_GIT_TOKEN`, opcionais `NOTES_GIT_BRANCH`/`NOTES_GIT_ROOT`/`NOTES_GIT_ATTACH_MAX_BYTES`); **nada é enviado nem importado antes do `connect`** (`kurisu_git_state.enabled`). Guia: `docs/referencia/KURISU_OBSIDIAN_GIT.md`.
+
+- **Ciclo** (`run`, nunca levanta; `status` = `ok`/`error`/`disabled`/`busy`): lê a árvore remota e, por nota, compara TRÊS pontos — texto da nota (`content_hash` × `git_synced_hash`), arquivo no repositório (sha × `git_blob_sha`) e caminho (`path` × `git_path`). Só a nota mudou → envia; só o arquivo → `update_note(source="git")`; os dois → `merge3.merge(base, nota, arquivo)` (base = blob do último sync, buscado no GitHub). **Mesmo trecho = conflito:** a versão do repositório vira `Título (conflito …)` e a da nota segue para o repositório — nada se perde.
+- **Estado só depois do commit:** o `git_blob_sha`/`git_synced_hash` de uma nota enviada é gravado depois que a branch avançou, com o hash do texto que FOI enviado (edição feita no meio do ciclo continua pendente). O commit nunca usa `force`: se o repositório mudou no meio (422), o ciclo falha e o próximo refaz.
+- **Apagar:** nota na lixeira apaga o arquivo; arquivo apagado manda a nota para a lixeira só se ela não mudou (senão recria o arquivo). Renomear/mover vale nos dois lados (no repositório, por conteúdo idêntico). `.obsidian/` e pastas que começam com ponto são ignoradas; só `.md` e anexos de `anexos/` entram; `\r\n` vira `\n`.
+- **Ocioso:** mesmo commit + nenhuma nota pendente + anexos em dia = nenhuma escrita. Importações por ciclo limitadas (150 arquivos, 20 anexos); sobrou trabalho → `last_commit_sha` não é marcado e o próximo ciclo continua.
+- **Trava mole:** `kurisu_git_state.running_since` (10 min) evita dois ciclos ao mesmo tempo (job + botão).
+- **Anexos:** os que ainda não estão no repositório e têm até `NOTES_GIT_ATTACH_MAX_BYTES` (5 MB) sobem; imagem/PDF novo em `anexos/` no repositório entra por `attachments.store`.
+- **Limite conhecido:** nota excluída de vez logo depois de espelhada pode voltar na importação (apague o arquivo também).
+
+## Arquivos
+
+| Arquivo | O que é |
+|---|---|
+| `schema_pg.sql` / `schema.py` | 11 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 (v4 = anexos; v5 = espelho Git; sem migração de dados) |
+| `paths.py` | motor PURO: normalizar texto, caminho seguro (`..`, `\`, controle), nome de arquivo, caminho único (`Título (2).md`) |
+| `mdparse.py` | motor PURO: frontmatter, título, prévia, tags aninhadas (fora de código), sumário H1–H3, palavras, e (fatia 2) `extract_links`/`extract_people`/`extract_refs`/`extract_tasks`, `rewrite_links`, `find_mentions`, `wrap_mention`. **Espelho de `webapp/frontend/src/design/core/notes.ts`** (a parte de tags/sumário/título + `extractLinks`/`linkKey`; o resto é só Python) — paridade testada com `specs/080-kurisu-caderno/fixtures/mdparse_cases.json` |
+| `rules.py` | motor PURO: regra de snapshot de versão (primeira edição, ≥ 10 min, troca de origem, antes de restaurar) e poda |
+| `tools.py` | camada de lógica: `create/get/list/update/move/delete/restore/purge_note`, versões, pastas, `get_tree`, `search_notes`, `quick_find`, `home`, `sync_name`, `_index` (tudo que é derivado do texto) |
+| `links.py` | índice de links no banco (recebe o cursor da transação): `resolve_target` (caminho × nome, desempate), `write_links`/`write_refs`, `resolve_pending`, `release_links_to`, `link_text_for` (forma nova do alvo ao renomear: nome ou caminho) |
+| `templates.py` | motor PURO: variáveis `{{title}}`/`{{date}}`/`{{time}}`, os 3 modelos de exemplo (`SEED`) e `daily_path` |
+| `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `daily_note`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |
+| `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
+| `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
+| `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |
+| `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
+| `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |
+
+Todas as funções devolvem `{"status": "ok" | "error" | "conflict", …}` com mensagem em português; nunca levantam por dado inválido.
+
+## Webapp
+
+Router `webapp/backend/routers/kurisu.py` (`/api/kurisu/*`, rotas em `webapp/docs/API.md`); `POST/PATCH /notes` são
+idempotentes (`webapp/backend/idempotency.py`). Frontend: `webapp/frontend/src/pages/kurisu/` + o componente
+`NoteEditor` do Design System (`src/design/ui/note-editor/`, CodeMirror 6 com live preview).
+
+## Testes
+
+```bash
+python -m pytest tests/agents/test_kurisu_notes_pure.py tests/agents/test_kurisu_notes_sql.py tests/routers/test_kurisu_notes_router.py
+python -m pytest tests/agents/test_kurisu_notes_db.py   # precisa de DATABASE_URL (Postgres temporário); sem ele, são pulados
+```
+
+`test_kurisu_notes_sql.py` valida a sintaxe das consultas com `pglast` (sem banco). Os testes de banco cobrem a concorrência
+(conflito vs. reenvio idempotente), lixeira, versões e a regra de caminho único.

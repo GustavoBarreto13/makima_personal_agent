@@ -1,5 +1,7 @@
 # PLAN.md — Interface Web do Makima
 
+> 🗄️ **HISTÓRICO** — Plano inicial do webapp (pré-migração BigQuery → PostgreSQL). Referência viva: [`webapp/AGENTS.md`](../../webapp/AGENTS.md) e [`webapp/docs/`](../../webapp/docs/).
+
 > Painel web para gerenciar todos os dados do Makima, compartilhando o máximo de backend
 > possível com o bot do Telegram. O bot e a web são **duas faces dos mesmos dados**.
 

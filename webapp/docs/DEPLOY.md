@@ -25,17 +25,19 @@ O contexto do build é a **raiz do repositório** (não `webapp/`) porque o back
 
 ## docker-compose
 
-O `docker-compose.yml` na raiz define 4 serviços:
+O `docker-compose.yml` na raiz define os serviços principais (com o `makima` legado comentado após o cutover para o Hermes):
 
 | Serviço | Container | Porta | Papel |
 |---|---|---|---|
 | `web` | `makima-web` | `8080:8080` | webapp (FastAPI + React) |
-| `makima` | `makima-bot` | — | bot Telegram (coordinator) |
+| `mcp` | `makima-mcp` | `127.0.0.1:8090` | host MCP HTTP multi-domínio |
+| `scheduler` | `makima-scheduler` | — | agendador APScheduler (inclui backup diário, digests, syncs e espelhos) |
 | `adminer` | — | `127.0.0.1:8082` | UI de banco (acesso local) |
-| `backup` | — | — | pg_dump diário → GCS |
+| `makima` *(comentado)* | `makima-bot` | — | bot Telegram legado (coordinator ADK) |
 
-Ambos os serviços `web` e `makima` estão na rede `dokploy-network` (externa) para que o
-reverse proxy do Dokploy consiga rotear o tráfego.
+O Hermes Agent roda em app separada no Dokploy via [`docker-compose.hermes.yml`](../../docker-compose.hermes.yml) (`makima-hermes`).
+
+Todos os serviços de app usam a rede externa `dokploy-network` para o proxy Traefik e o PostgreSQL.
 
 ## Variáveis de ambiente
 
@@ -50,10 +52,16 @@ do Dokploy (ou em `.env` para desenvolvimento local).
 | `GOOGLE_OAUTH_CLIENT_SECRET` | ✅ | `""` | Client Secret do OAuth no GCP Console. |
 | `OAUTH_REDIRECT_URL` | ✅ | `http://localhost:8080/auth/callback` | URL de callback registrada no GCP. Em produção: `https://<dominio>/auth/callback`. Se começa com `https://`, o cookie `makima_session` terá a flag `Secure`. |
 | `DATABASE_URL` | ✅ | `""` | DSN PostgreSQL. Exemplo: `postgresql://user:pass@host:5432/dbname`. O sufixo `+asyncpg` adicionado pelo ADK é removido automaticamente por `agents/db.py`. |
+| `GOOGLE_MOBILE_CLIENT_IDS` | — | `""` | Client IDs OAuth aceitos em `POST /auth/mobile` (app Android). Vazio desliga o login mobile (503). |
+| `GOOGLE_CALENDAR_*` / `GCAL_SYNC_ENABLED` | — | `""` / `true` | Credenciais OAuth do Google Calendar e flag para o espelho/Calendar Hub dentro do `makima-web`. |
+| `HERMES_API_URL` / `HERMES_API_KEY` / `HERMES_API_MODEL` | — | `""` / `hermes-agent` | Gateway OpenAI-compatible do Hermes para a aba Conversar (`POST /api/chat/stream`). Vazio desliga o chat (503). |
+| `KURISU_ATTACHMENTS_BUCKET` | — | `""` | Bucket GCS privado para anexos do Caderno da Kurisu (não usar o bucket de backup). |
+| `NOTES_GIT_REPO` / `NOTES_GIT_TOKEN` | — | `""` | Repositório e token fine-grained para o espelho Git do Caderno ↔ Obsidian. |
+| `FIREBASE_CREDENTIALS_JSON` | — | `""` | JSON da conta de serviço Firebase (push FCM); usado no scheduler/push. |
 
-> **GCP_PROJECT_ID e GCP_CREDENTIALS_JSON** são lidas diretamente pelas tools dos agentes
-> (`agents/nami/`, `agents/frieren/`, etc.) e pelo script de backup. O `config.py` do webapp
-> **não** as exporta — elas precisam estar no ambiente mas não são de responsabilidade do webapp.
+> **GCP_PROJECT_ID, GCP_CREDENTIALS_JSON, TMDB_API_KEY, LETTERBOXD_USERNAME** são lidas diretamente pelas tools dos agentes
+> (`agents/nami/`, `agents/frieren/`, `agents/akane/`, `agents/mai/`, `agents/kurisu/`). O `config.py` do webapp
+> **não** as reexporta — elas precisam estar no ambiente mas não são configuradas por ele.
 
 ## Deploy em produção (Dokploy + Hostinger VPS)
 
@@ -106,8 +114,8 @@ pip install -r requirements.txt
 # 2. Configurar variáveis de ambiente (copie e edite)
 cp .env.example .env               # se existir; senão crie o arquivo manualmente
 
-# 3. Iniciar o backend FastAPI
-uvicorn webapp.backend.main:app --reload --port 8080
+# 3. Iniciar o backend FastAPI (porta 8000 em dev para casar com o proxy do Vite)
+uvicorn webapp.backend.main:app --reload --port 8000
 
 # 4. Em outra aba de terminal — instalar dependências JS e iniciar o frontend
 cd webapp/frontend
@@ -115,29 +123,7 @@ npm install
 npm run dev                        # dev server em http://localhost:5173
 ```
 
-Abra `http://localhost:5173`. O Vite proxy repassa `/api/*` e `/auth/*` para o backend.
-
-### Problema conhecido: conflito de porta no proxy do Vite
-
-`webapp/frontend/vite.config.ts` está configurado para fazer proxy para `localhost:8000`:
-
-```ts
-// vite.config.ts (situação atual — há discrepância)
-proxy: {
-  '/api': 'http://localhost:8000',
-  '/auth': 'http://localhost:8000',
-}
-```
-
-Porém o backend é instruído a rodar na **porta 8080** em toda a documentação e no Dockerfile.
-
-**Workaround enquanto a inconsistência não for corrigida:** suba o uvicorn na porta 8000:
-
-```bash
-uvicorn webapp.backend.main:app --reload --port 8000
-```
-
-Ou edite `vite.config.ts` para apontar para `:8080` durante o desenvolvimento local.
+Abra `http://localhost:5173`. O Vite proxy (`webapp/frontend/vite.config.ts`) repassa `/api/*` e `/auth/*` para `http://localhost:8000` (em produção, o container uvicorn roda na porta `8080` e serve `dist/` diretamente).
 
 ### Build de produção local
 

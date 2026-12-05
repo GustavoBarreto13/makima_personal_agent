@@ -1,5 +1,7 @@
 # Plano — Kaguya: 6 melhorias (specs 034–039)
 
+> ✅ **IMPLEMENTADO** — Todas as 6 melhorias (specs 034–039) foram entregues. Mantido em `docs/arquivo/` como registro histórico. Referência viva: [`agents/kaguya/AGENTS.md`](../../agents/kaguya/AGENTS.md).
+
 **Status: planejado, não executado** · criado em 2026-07-06
 
 Roadmap das 6 melhorias da lista "Kaguya Shinomiya – Task Agent", organizadas em specs a

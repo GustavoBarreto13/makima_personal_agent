@@ -3,43 +3,48 @@
 ## Visão geral
 
 ```
-Navegador
+Navegador / PWA / App Android (Capacitor)
     │
-    │  HTTP (cookie makima_session)
+    │  HTTP: cookie makima_session (web) · Bearer mobile (app) · Bearer widget (/api/widgets/*)
     ▼
-webapp/backend/main.py          ← FastAPI (uvicorn, porta 8080)
-    ├── /auth/*                 ← auth.py   — Google OIDC
-    ├── /api/finances/*         ← finances.py
-    ├── /api/books/*            ← books.py
-    ├── /api/journal/*          ← journal.py
+webapp/backend/main.py          ← FastAPI (uvicorn, porta 8080 em produção)
+    ├── /auth/*                 ← auth.py   — Google OIDC + /auth/mobile*
+    ├── /api/hub/*              ← hub.py    — resumo + busca global
+    ├── /api/chat/*             ← chat.py   — proxy SSE para o Hermes
+    ├── /api/finances/*         ← finances.py (Nami)
+    ├── /api/tasks/*            ← tasks.py    (Kaguya)
+    ├── /api/kurisu/*           ← kurisu.py   (Caderno + anexos + espelho Git)
+    ├── /api/books|movies|animes|series/* ← Frieren, Akane, Marin, Mai
+    ├── /api/people|travel|journal/*      ← Komi, Yato, Violet (Journal + IA da Kurisu)
+    ├── /api/notifications/*    ← notifications.py (Central de Avisos)
+    ├── /api/devices|push|widgets/*       ← app Android (devices.py, push_actions.py, widgets.py)
     ├── /assets/*               ← StaticFiles (JS/CSS do Vite)
     ├── /uploads/*              ← StaticFiles (ícones enviados pelo usuário)
     └── /{any}                  ← SPA catch-all → index.html
             │
-            │  importação Python direta (sem HTTP, sem ADK)
+            │  importação Python direta (sem ADK)
             ▼
-    agents/nami/tools*.py       ─┐
-    agents/frieren/tools.py      ├─→  PostgreSQL compartilhado
-    agents/journal/tools.py      │      (mesmo DATABASE_URL do bot)
-    agents/db.py                ─┘
+    agents/* · notifications/* · agents/kurisu/notes/*  →  PostgreSQL compartilhado
 ```
 
-O webapp é um processo separado do bot do Telegram — dois containers Docker no mesmo Compose
-(`makima-web` e `makima-bot`) — mas **leem e escrevem as mesmas tabelas PostgreSQL**. Uma
-edição no webapp aparece instantaneamente no Telegram e vice-versa.
+O webapp é um container separado (`makima-web`) do host MCP (`makima-mcp`), do agendador
+(`makima-scheduler`) e do gateway conversacional (`makima-hermes`), mas **todos leem e escrevem
+as mesmas tabelas PostgreSQL**. Uma edição no webapp aparece instantaneamente no WhatsApp/Telegram/Discord
+e vice-versa.
 
-## Relação com o coordinator (bot Telegram)
+## Relação com os agentes e com o Hermes
 
 O webapp **não instancia o ADK** (`InMemoryRunner`, `Agent`, `DatabaseSessionService`).
-Ele importa as tools dos agentes como funções Python puras:
+Os routers importam as funções Python puras dos agentes diretamente:
 
 ```python
 # finances.py — exemplo de importação direta
 from agents.nami.tools import create_transaction, list_transactions
 ```
 
-O ADK só entra em cena no `coordinator/` (bot). Qualquer futuro painel de chat (Fatia 6)
-precisaria instanciar o coordinator — mas isso ainda não está construído.
+A única exceção conversacional é `routers/chat.py` (aba **Conversar** na home), que faz proxy
+para o endpoint OpenAI-compatible do **Hermes Agent** (`HERMES_API_URL`) e persiste o histórico
+em `app_chat_messages`. O `coordinator/` (ADK) continua no repo apenas para dev local/rollback.
 
 ## Padrão dos routers de backend
 
@@ -66,7 +71,7 @@ def create_tx(body: CreateTransactionBody, user: dict = Depends(require_user)):
 
 **Atenção — divergência no router de journal:** algumas tools do journal **não** retornam o campo
 `"status"`, então `_check_result` não pode ser usado nelas. Veja a seção
-[Camada de dados](#camada-de-dados) e a documentação em `webapp/CLAUDE.md`.
+[Camada de dados](#camada-de-dados) e a documentação em [`../AGENTS.md`](../AGENTS.md).
 
 ## Autenticação
 
@@ -106,17 +111,11 @@ O salt do cookie é `"makima-session"` — se mudar, todos os logins ativos fica
 - Strip automático de sufixos assíncronos do DSN (`+asyncpg`, `+pg8000`) — o ADK acrescenta esses
   sufixos para sua sessão assíncrona, mas o psycopg2 precisa do DSN puro.
 
-**Tabelas por domínio:**
+**Tabelas e schema:** a lista completa das tabelas, colunas, FKs e índices de todos os domínios vive em
+um único lugar: [`docs/referencia/POSTGRES.md`](../../docs/referencia/POSTGRES.md).
 
-| Domínio | Tabelas |
-|---|---|
-| Finanças (Nami) | `transactions`, `accounts`, `credit_cards`, `subscriptions`, `personal_loans`, `financings`, `loans`, `installment_groups`, `installment_transactions` |
-| Livros (Frieren) | `books`, `reading_logs`, `book_shelves`, `book_shelf_members` |
-| Diário (Journal/Violet) | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions` |
-
-**Acoplamento especial do journal:** `agents/journal/tools.py` importa `DATABASE_URL` diretamente
-de `webapp.backend.config` (não usa `agents/db.py`). Além disso, ele **cria as tabelas do journal
-automaticamente ao ser importado** — tolerante a banco indisponível no momento da importação.
+**Acoplamento especial do journal:** `agents/journal/tools.py` cria suas tabelas automaticamente sob demanda
+(com `agents/db.py`), tolerante a banco indisponível no momento da importação.
 
 ## Servir o SPA
 
@@ -135,12 +134,7 @@ diretório `dist/` antes de servi-lo (impede ataques do tipo `GET /../../etc/pas
 React Router como `/journal` ou `/books` — o SPA precisaria de um arquivo `journal/index.html` que
 não existe. O catch-all manual resolve isso corretamente.
 
-## Nota sobre PLAN.md
+## Nota sobre o plano inicial (`WEBAPP_PLAN.md`)
 
-`webapp/PLAN.md` é o documento de intenção original do webapp. Ele menciona **BigQuery** como
-storage e um endpoint `/api/chat` — ambos **nunca foram implementados**. O storage real desde o
-início é PostgreSQL. Trate o `PLAN.md` como registro histórico, não como fonte da verdade do
-código atual.
-
-Docstrings em `webapp/backend/routers/finances.py` e `books.py` também contêm menções a "BigQuery"
-por herança dos comentários iniciais — o código real usa psycopg2 + PostgreSQL.
+[`docs/arquivo/WEBAPP_PLAN.md`](../../docs/arquivo/WEBAPP_PLAN.md) é o documento de intenção original do webapp. Ele menciona **BigQuery** como
+storage e um `/api/chat` via ADK — o storage real desde o início é PostgreSQL, e o chat atual fala com o Hermes. Trate-o como registro histórico, não como fonte da verdade do código atual.

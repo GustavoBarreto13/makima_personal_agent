@@ -1,5 +1,7 @@
 # Plano — Nami: reforma completa do webapp de finanças (specs 040–048)
 
+> ✅ **IMPLEMENTADO** — Todas as 9 entregas (specs 040–048) foram concluídas. Mantido em `docs/arquivo/` como registro histórico. Referência viva: [`agents/nami/AGENTS.md`](../../agents/nami/AGENTS.md).
+
 **Status: planejado, não executado** · criado em 2026-07-06
 **Exceção:** a spec 040 (bugs) já está **codificada na branch `040-nami-reforma`** (working tree, sem commit) — falta verificação e commit.
 

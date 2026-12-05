@@ -48,31 +48,30 @@ Mande mensagens como se falasse com uma pessoa. A Makima identifica o domínio s
 | "escreve no diário: dia puxado, mas rendeu" | Violet 📝 | Adiciona ao diário de hoje |
 | "monta o roteiro de 3 dias em Paraty" | Yato 🧭 | Roteiro dia a dia + como se locomover sem carro |
 
-Além de responder, ela **avisa por conta própria**: digest de tarefas e emails de manhã, alerta de orçamento, lembretes e a revisão semanal do diário (ver [jobs do scheduler](scheduler/CLAUDE.md)).
+Além de responder, ela **avisa por conta própria**: digest de tarefas e emails de manhã, alerta de orçamento, lembretes e a revisão semanal do diário (ver [jobs do scheduler](scheduler/AGENTS.md)).
 
 ---
 
 ## Os agentes
 
-Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspirada num personagem) e um `CLAUDE.md` com tools, regras e armazenamento. **O detalhe vive lá**; aqui fica o mapa.
+Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspirada num personagem) e um `AGENTS.md` (com symlinks `CLAUDE.md` e `GEMINI.md`) com tools, regras e armazenamento. **O detalhe vive lá**; aqui fica o mapa.
 
 | Agente | Domínio | O que faz, em uma linha | Tela web |
 |---|---|---|---|
 | **Makima** (Chainsaw Man) | Coordenação | Só roteia; hoje é a persona do Hermes (`hermes/SOUL.md`) | `/` (Hub) |
 | **Nami** (One Piece) | Finanças | Transações, cartões e faturas, parcelas, empréstimos, orçamento, plano do mês, lista de compras | `/nami` |
 | **Kaguya** (Kaguya-sama) | Tarefas e agenda | Tarefas/listas/Kanban, Meu Dia, hábitos, metas, foco, calendário integrado ao Google, espaços Trabalho e Pessoal | `/tasks` |
-| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (Vertex AI), memória unificada, Tutor de Idiomas e Conselho do Dia da Violet | — |
+| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (Vertex AI), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
 | **Frieren** (Frieren) | Livros | Catálogo, leitura por página/capítulo/volume, estantes, resenhas, mangás sincronizados com o MyAnimeList | `/books` |
 | **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd | `/movies` |
 | **Marin** (My Dress-Up Darling) | Animes | Catálogo e diário de episódios, lançamentos, sync bidirecional com o MyAnimeList | `/animes` |
 | **Mai** (Bunny Girl Senpai) | Séries de TV | Catálogo, temporadas/episódios via TMDB, diário com nota | `/series` |
 | **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/people` |
-| **Lucy** (Cyberpunk: Edgerunners) | Email | Lê o Gmail (somente leitura) e manda o digest matinal classificado | — |
-| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/avisos` | Central de Avisos: digests, lembretes, alertas e newsletters dos agentes para ler (papel, fonte à escolha), arquivar e escolher por onde mais chegam |
-| `/journal` |
+| **Lucy** (Cyberpunk: Edgerunners) | Email | Lê o Gmail (somente leitura), manda o digest matinal classificado e envia newsletters para a Central de Avisos | — |
+| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Não ditos, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/journal` |
 | **Yato** (Noragami) | Viagens | Roteiro dia a dia, dossiê de mobilidade urbana sem carro, checklist e orçamento (lança na Nami) | `/travel` |
 
-**Integração entre agentes:** a Komi é dona da identidade das pessoas e qualquer agente se liga a ela por um contrato único (`agents/komi/integration.py`) — o passo a passo está no [CLAUDE.md](CLAUDE.md). Kaguya + Nami compartilham a transação de "paguei, conclui e lança".
+**Integração entre agentes:** a Komi é dona da identidade das pessoas e qualquer agente se liga a ela por um contrato único (`agents/komi/integration.py`) — o passo a passo está no [AGENTS.md](AGENTS.md). Kaguya + Nami compartilham a transação de "paguei, conclui e lança".
 
 ---
 
@@ -82,16 +81,18 @@ Painel em `makima.gusstavo42-vps.cloud`, com login Google restrito ao e-mail do 
 
 | Rota | O que é |
 |---|---|
-| `/` | **Hub**: resumo de todos os domínios |
+| `/` | **Hub**: painel Hoje, captura universal, aba Conversar (Hermes) e grade de agentes |
 | `/nami` | Início ("livre pra gastar"), lançamentos, cartões e faturas, recorrentes, resumo do ano, contas, empréstimos, orçamentos, lista de compras |
 | `/tasks` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
+| `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos e espelho Git com o Obsidian |
 | `/books` · `/movies` · `/animes` · `/series` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
 | `/people` | Pessoas, Memória, aniversários, anotações e contatos |
-| `/journal` | Diário: escrever, Arquivo, Cartas, Emoções, Refletir, Insights, Conselho do Dia |
+| `/journal` | Diário: escrever, Arquivo, Cartas, Não ditos, Emoções, Refletir, Insights, Conselho do Dia |
 | `/travel` | Viagens: roteiro, mobilidade, checklist, orçamento |
+| `/avisos` | Central de Avisos: digests, lembretes, alertas e newsletters dos agentes para ler, arquivar e configurar canais |
 | `/design` | Referência viva do Design System |
 
-**Stack:** FastAPI + React 19 + TypeScript + Tailwind, servidos pelo mesmo container. As telas seguem o **Design System Makima** (`webapp/frontend/src/design/`, tokens `--ds-*`); Nami, Kaguya, Frieren, Akane, Marin, Komi e Violet já estão nele — Mai e Yato ainda não (status em [`webapp/docs/DESIGN_CONFORMANCE.md`](webapp/docs/DESIGN_CONFORMANCE.md)).
+**Stack:** FastAPI + React 19 + TypeScript + Tailwind, servidos pelo mesmo container. As telas seguem o **Design System Makima** (`webapp/frontend/src/design/`, tokens `--ds-*`); Nami, Kaguya, Frieren, Akane, Marin, Komi e Violet estão `conformant`, Makima/Avisos/Kurisu usam o DS em migração (`migrating`), e Mai e Yato ainda são `legacy` (status em [`webapp/docs/DESIGN_CONFORMANCE.md`](webapp/docs/DESIGN_CONFORMANCE.md)).
 
 **PWA e app Android (em andamento):** o site instala como PWA e o app Android (Capacitor, em `webapp/frontend/android/`) mostra o mesmo site com login nativo do Google, notificações push, biometria e links `makima://`. Já roda no celular; faltam as etapas finais (widgets, entrada rápida, chat). Estado atual e roteiro: [`docs/planos/app_android/README.md`](docs/planos/app_android/README.md).
 
@@ -101,11 +102,12 @@ Painel em `makima.gusstavo42-vps.cloud`, com login Google restrito ao e-mail do 
 
 ```
 makima_personal_agent/
-├── agents/          # um pacote por especialista (nami … yato), cada um com CLAUDE.md próprio
+├── agents/          # um pacote por especialista (nami … yato), cada um com AGENTS.md próprio
 ├── mcp_servers/     # makima/ (host MCP multi-domínio) e calendar/ (Google Calendar)
-├── hermes/          # persona, config e skills do Hermes Agent — runbook em hermes/CLAUDE.md
+├── hermes/          # persona, config e skills do Hermes Agent — runbook em hermes/AGENTS.md
+├── notifications/   # Central de Avisos (store, catálogo, preferências, sanitização, newsletters)
 ├── scheduler/       # jobs agendados (APScheduler) e envio multicanal de notificações
-├── webapp/          # backend FastAPI + frontend React/Capacitor — ver webapp/CLAUDE.md e webapp/docs/
+├── webapp/          # backend FastAPI + frontend React/Capacitor — ver webapp/AGENTS.md e webapp/docs/
 ├── coordinator/     # bot Telegram original (Google ADK) — legado, só dev local/rollback
 ├── scripts/         # setup de schemas, OAuth, syncs, migrações e publicação de Releases
 ├── tests/           # testes de backend (pytest)
@@ -113,7 +115,7 @@ makima_personal_agent/
 ├── docs/            # referencia/ · planos/ · arquivo/ — ver docs/README.md
 ├── ROADMAP.md       # fonte única do status das fases e pendências
 ├── CHANGELOG.md     # histórico de versões
-└── CLAUDE.md        # guia de desenvolvimento (árvore completa de arquivos, convenções)
+└── AGENTS.md        # guia de desenvolvimento (CLAUDE.md e GEMINI.md são symlinks relativos)
 ```
 
 ---
@@ -133,7 +135,7 @@ touch .env                       # preencha conforme a próxima seção
 
 ### Variáveis de ambiente
 
-Cada bloco só é necessário para o agente correspondente. A lista oficial do painel web está em [`webapp/docs/DEPLOY.md`](webapp/docs/DEPLOY.md); a do Hermes, em [`hermes/CLAUDE.md`](hermes/CLAUDE.md).
+Cada bloco só é necessário para o agente correspondente. A lista oficial do painel web está em [`webapp/docs/DEPLOY.md`](webapp/docs/DEPLOY.md); a do Hermes, em [`hermes/AGENTS.md`](hermes/AGENTS.md).
 
 ```env
 # Base (todos os agentes)
@@ -181,6 +183,9 @@ MAL_CLIENT_SECRET=              # tokens ficam no PostgreSQL, nunca aqui
 # Kurisu e Violet
 VERTEX_RAG_CORPUS=              # projects/<id>/locations/us-central1/ragCorpora/<id>
 VIOLET_WEEKLY_REVIEW_HOUR=      # opcional: hora da revisão semanal (padrão: domingo 20:30)
+KURISU_ATTACHMENTS_BUCKET=      # bucket GCS privado para anexos do Caderno (não o de backup)
+NOTES_GIT_REPO=                 # <dono>/<repo> do espelho Git com o Obsidian
+NOTES_GIT_TOKEN=                # token fine-grained do GitHub para o espelho Git
 
 # Lucy
 GMAIL_USERNAME=
@@ -204,8 +209,8 @@ Depois, cadastre suas contas e cartões conversando com a Nami (`"cria uma conta
 ## Rodar localmente
 
 ```bash
-# Painel web
-uvicorn webapp.backend.main:app --reload --port 8080
+# Painel web (porta 8000 em dev para casar com o proxy do Vite; container de produção usa 8080)
+uvicorn webapp.backend.main:app --reload --port 8000
 cd webapp/frontend && npm install && npm run dev      # http://localhost:5173
 
 # Host MCP (o que o Hermes consome)
@@ -240,13 +245,13 @@ VPS Hostinger com Dokploy; o deploy é automático por push na `master`.
 - `docker-compose.yml`: `web` (FastAPI + React), `mcp` (host `makima-mcp`), `scheduler` e `adminer`. O serviço `makima` (bot Telegram legado) está comentado.
 - `docker-compose.hermes.yml`: o Hermes Agent em app separada no mesmo projeto Dokploy (Telegram, WhatsApp, Discord e dashboard em `hermes.<domínio>`).
 - Scripts de migração rodam **dentro** do container (`docker exec makima-web sh -c "cd /app && python -m scripts.<nome>"`), porque o hostname do PostgreSQL só existe na rede interna.
-- Detalhes: [`webapp/docs/DEPLOY.md`](webapp/docs/DEPLOY.md), [`scheduler/CLAUDE.md`](scheduler/CLAUDE.md), [`hermes/CLAUDE.md`](hermes/CLAUDE.md).
+- Detalhes: [`webapp/docs/DEPLOY.md`](webapp/docs/DEPLOY.md), [`scheduler/AGENTS.md`](scheduler/AGENTS.md), [`hermes/AGENTS.md`](hermes/AGENTS.md).
 
 ---
 
 ## Versionamento
 
-Uma versão única para o repositório, em SemVer `0.x`. Cada versão é uma tag `vX.Y.Z` na `master`, com notas no [CHANGELOG.md](CHANGELOG.md) e um [Release](https://github.com/GustavoBarreto13/makima_personal_agent/releases) no GitHub. MINOR = funcionalidade, PATCH = correção. O passo a passo para lançar uma versão está no [CLAUDE.md](CLAUDE.md), seção "Versionamento".
+Uma versão única para o repositório, em SemVer `0.x`. Cada versão é uma tag `vX.Y.Z` na `master`, com notas no [CHANGELOG.md](CHANGELOG.md) e um [Release](https://github.com/GustavoBarreto13/makima_personal_agent/releases) no GitHub. MINOR = funcionalidade, PATCH = correção. O passo a passo para lançar uma versão está no [AGENTS.md](AGENTS.md), seção "Versionamento".
 
 ---
 
@@ -255,9 +260,9 @@ Uma versão única para o repositório, em SemVer `0.x`. Cada versão é uma tag
 | Documento | Para quê |
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | Status de cada fase e pendências (fonte única da verdade) |
-| [CLAUDE.md](CLAUDE.md) | Guia de desenvolvimento: convenções, árvore de arquivos, integrações entre agentes |
+| [AGENTS.md](AGENTS.md) | Guia de desenvolvimento: convenções, árvore de arquivos, integrações entre agentes (`CLAUDE.md`/`GEMINI.md` são symlinks) |
 | [docs/README.md](docs/README.md) | Mapa da documentação (referência · planos · arquivo) |
 | [docs/referencia/POSTGRES.md](docs/referencia/POSTGRES.md) | O banco inteiro, tabela por tabela |
 | [webapp/docs/](webapp/docs/) | API, arquitetura, deploy, Design System e telas do webapp |
-| `agents/<nome>/CLAUDE.md` | Tools, schema e personalidade de cada agente |
+| `agents/<nome>/AGENTS.md` | Tools, schema e personalidade de cada agente |
 | [docs/planos/app_android/](docs/planos/app_android/README.md) | Estudo e roteiro do app Android |

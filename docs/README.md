@@ -1,7 +1,7 @@
 # docs/ — mapa da documentação
 
 > **Vai criar ou mover um doc?** O guia de manutenção da estrutura (onde cada coisa vive,
-> checklist por fase, ciclo de vida dos docs) está no `CLAUDE.md` da raiz, seção
+> checklist por fase, ciclo de vida dos docs) está no [`AGENTS.md`](../AGENTS.md) da raiz, seção
 > **"Como manter a documentação"**.
 
 A pasta é organizada por **tipo de documento**, para que fique claro o que é confiável hoje,
@@ -16,9 +16,10 @@ o que é intenção futura e o que é só registro do passado:
 
 ## Referência viva
 
-- [`../CHANGELOG.md`](../CHANGELOG.md) — histórico de versões (SemVer 0.x, tags `vX.Y.Z` na `master`); convenção em [`CLAUDE.md`](../CLAUDE.md) § "Versionamento"
+- [`../CHANGELOG.md`](../CHANGELOG.md) — histórico de versões (SemVer 0.x, tags `vX.Y.Z` na `master`); convenção em [`AGENTS.md`](../AGENTS.md) § "Versionamento"
+- [`../webapp/README.md`](../webapp/README.md) e [`../webapp/docs/`](../webapp/docs/) — documentação técnica do webapp (arquitetura, API REST, frontend, deploy, Design System)
 
-- [`referencia/POSTGRES.md`](referencia/POSTGRES.md) — o banco inteiro: 9 domínios, 68 tabelas coluna a coluna, padrões e pegadinhas
+- [`referencia/POSTGRES.md`](referencia/POSTGRES.md) — o banco inteiro: 129 tabelas ativas em todos os domínios/infra, coluna a coluna, padrões e pegadinhas
 - [`referencia/BACKUP_POSTGRES.md`](referencia/BACKUP_POSTGRES.md) — como o backup diário funciona, como verificar e restaurar
 - [`referencia/APP_ANDROID_BUILD.md`](referencia/APP_ANDROID_BUILD.md) — app Android: chave de assinatura (onde estão as cópias), como gerar/instalar o APK (PC ou GitHub Actions) e como recuperar tudo se perder o PC
 - [`referencia/KURISU_OBSIDIAN_GIT.md`](referencia/KURISU_OBSIDIAN_GIT.md) — Caderno ↔ Obsidian: repositório, token, variáveis `NOTES_GIT_*`, plugin Obsidian Git e como o espelho decide (conflitos, apagar, renomear)
@@ -28,13 +29,16 @@ o que é intenção futura e o que é só registro do passado:
 
 ## Planos futuros
 
-- [`planos/PLANO_VIOLET_EVERGARDEN.md`](planos/PLANO_VIOLET_EVERGARDEN.md) — personalidade Violet + rename `agents/journal → agents/violet`
-- [`planos/PLANO_KAGUYA_MELHORIAS_2026H2.md`](planos/PLANO_KAGUYA_MELHORIAS_2026H2.md) — roadmap das 6 melhorias da Kaguya (specs 034–039: GTD core, weekly review, vínculos cross-agent, pomodoro, work/pessoal no Meu Dia, QoL)
-- [`planos/PLANO_NAMI_REFORMA_2026H2.md`](planos/PLANO_NAMI_REFORMA_2026H2.md) — reforma completa do webapp de finanças (specs 040–048: bugs/timezone, parcelamentos com drill-down, dashboard insights, QoL, contas fixas, lista de compras, unificação de dívidas, cross-agent, jobs do scheduler)
-- [`planos/app_android/`](planos/app_android/README.md) — estudo e roteiro (etapas 0–8) para transformar a Makima em app Android: Capacitor + push + widgets + offline + chat (planejado, não executado)
+- [`planos/PLANO_VIOLET_EVERGARDEN.md`](planos/PLANO_VIOLET_EVERGARDEN.md) — personalidade Violet + rename `agents/journal → agents/violet` (personalidade já aplicada em `agents/journal/`, rename mantido pendente)
+- [`planos/app_android/`](planos/app_android/README.md) — estudo e roteiro (etapas 0–8) para transformar a Makima em app Android: Capacitor + push + widgets + offline + chat (em execução — base e widgets já entregues; ver `README.md` da pasta)
 - [`planos/PLANO_ANKI_KAGUYA.md`](planos/PLANO_ANKI_KAGUYA.md) — hábito automatizado de flashcards (spec 068): Anki Sync Server no VPS + espelho do revlog no Postgres + provider `habit_source_providers` + tela de estatísticas na Kaguya
 
 ## Arquivo (histórico)
+
+- [`arquivo/PLANO_KAGUYA_MELHORIAS_2026H2.md`](arquivo/PLANO_KAGUYA_MELHORIAS_2026H2.md) — roadmap das 6 melhorias da Kaguya (✅ implementado nas specs 034–039)
+- [`arquivo/PLANO_NAMI_REFORMA_2026H2.md`](arquivo/PLANO_NAMI_REFORMA_2026H2.md) — reforma completa do webapp de finanças (✅ implementado nas specs 040–048)
+- [`arquivo/specs_app_tasks_recomendacoes.md`](arquivo/specs_app_tasks_recomendacoes.md) — recomendações iniciais do app de tarefas próprio da Kaguya (✅ implementado nas specs 011–075)
+- [`arquivo/WEBAPP_PLAN.md`](arquivo/WEBAPP_PLAN.md) — plano inicial do webapp pré-BigQuery→Postgres (histórico)
 
 - [`arquivo/PLANO_INTEGRACAO_VIOLET_KOMI.md`](arquivo/PLANO_INTEGRACAO_VIOLET_KOMI.md) — autocomplete `@menção` no diário usando a Komi (✅ implementado nas specs 076/077)
 - [`arquivo/PLAN.md`](arquivo/PLAN.md) — design original do projeto (congelado ~jun/2026); o roadmap atual é o [`ROADMAP.md`](../ROADMAP.md) na raiz
