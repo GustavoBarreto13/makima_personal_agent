@@ -27,7 +27,8 @@ _ADVISORY_KEY = 780_001
 
 # Versão do schema do Caderno. 2 = fatia 2 (links, referências, pessoas): a subida 1 → 2 reindexa as notas, uma vez.
 # 3 = fatia 3 (notas ligadas a itens dos agentes): só tabelas novas, sem migração de dados.
-SCHEMA_VERSION = 3
+# 4 = fatia 4 (anexos): só tabela nova, sem migração de dados.
+SCHEMA_VERSION = 4
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0

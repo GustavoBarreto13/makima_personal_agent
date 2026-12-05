@@ -48,6 +48,14 @@ def safe_filename(title: str, max_len: int = MAX_FILENAME) -> str:
     return name
 
 
+ATTACH_PREFIX = "anexos/"   # pasta virtual dos anexos (imagem/PDF): ``![[anexos/x.png]]`` é um arquivo, não uma nota
+
+
+def is_attachment_target(target: str) -> bool:
+    """O alvo de um ``![[…]]`` é um anexo (e não uma nota)?"""
+    return (target or "").strip().lower().startswith(ATTACH_PREFIX)
+
+
 def split_path(path: str) -> list[str]:
     return [p for p in (path or "").split("/") if p != ""]
 

@@ -12,10 +12,10 @@ Usage:
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from agents.kurisu.notes import entities
+from agents.kurisu.notes import attachments, entities
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
 from webapp.backend.deps import require_user
@@ -327,6 +327,40 @@ def write_item_section(agent: str, entity_type: str, entity_id: str, body: Secti
     """Escrever uma seção (cria a nota se preciso) e refletir no agente. Hash divergente vira cópia de conflito (HTTP 200)."""
     return _check_result(entities.write_section(agent, entity_type, entity_id, body.section, body.text,
                                                 base_hash=body.base_hash, date=body.date))
+
+
+# ── Anexos (fatia 4): imagem e PDF no GCS, servidos só com sessão ───────────────────────────────────────────────
+
+@router.post("/attachments", status_code=201)
+def upload_attachment(file: UploadFile = File(...)):
+    """Guardar uma imagem ou PDF (até 20 MB). O mesmo conteúdo enviado de novo devolve o anexo que já existe."""
+    data = file.file.read(attachments.MAX_BYTES + 1)   # lê um byte a mais: é o que revela "passou do limite"
+    return _check_result(attachments.store(data, file.filename))["attachment"]
+
+
+def _serve(result: dict) -> Response:
+    if result.get("status") == "error":
+        raise HTTPException(status_code=404 if "não encontrado" in result.get("message", "") else 503, detail=result["message"])
+    meta = result["attachment"]
+    return Response(
+        content=result["data"], media_type=meta["mime"],
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable",   # o conteúdo de um anexo nunca muda
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+        },
+    )
+
+
+@router.get("/attachments/by-path")
+def attachment_by_path(path: str = Query(..., min_length=1, max_length=400)):
+    """O arquivo de ``![[anexos/x.png]]`` pelo caminho que está no texto."""
+    return _serve(attachments.read(path=path))
+
+
+@router.get("/attachments/{attachment_id}")
+def attachment_by_id(attachment_id: str):
+    return _serve(attachments.read(attachment_id=attachment_id))
 
 
 @router.get("/quick")

@@ -213,3 +213,53 @@ def test_item_erro_vira_400(client_logado, entities_falsas):
 def test_item_text_exige_secao_valida(client_logado, entities_falsas):
     assert client_logado.get("/api/kurisu/items/frieren/book/b1/text").status_code == 422
     assert client_logado.get("/api/kurisu/items/frieren/book/b1/text?section=resenha").status_code == 200
+
+
+# ── Anexos (fatia 4) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+_ANEXO = {"id": "a1", "path": "anexos/foto.png", "mime": "image/png", "size": 4, "sha256": "x", "created_at": "2026-12-05T00:00:00+00:00"}
+
+
+def test_upload_de_anexo_responde_201_com_o_caminho(client_logado, monkeypatch):
+    recebido = {}
+
+    def store(data, filename):
+        recebido.update(data=data, filename=filename)
+        return {"status": "ok", "attachment": _ANEXO, "reused": False}
+
+    monkeypatch.setattr(router_mod.attachments, "store", store)
+    r = client_logado.post("/api/kurisu/attachments", files={"file": ("foto.png", b"\x89PNGdados", "image/png")})
+    assert r.status_code == 201 and r.json()["path"] == "anexos/foto.png"
+    assert recebido == {"data": b"\x89PNGdados", "filename": "foto.png"}
+
+
+def test_upload_recusado_vira_400_com_a_mensagem(client_logado, monkeypatch):
+    monkeypatch.setattr(router_mod.attachments, "store",
+                        lambda data, filename: {"status": "error", "message": "Tipo de arquivo não aceito."})
+    r = client_logado.post("/api/kurisu/attachments", files={"file": ("x.svg", b"<svg/>", "image/svg+xml")})
+    assert r.status_code == 400 and "não aceito" in r.json()["detail"]
+
+
+def test_anexo_e_servido_com_cabecalhos_seguros(client_logado, monkeypatch):
+    monkeypatch.setattr(router_mod.attachments, "read",
+                        lambda attachment_id=None, path=None: {"status": "ok", "attachment": _ANEXO, "data": b"PNG!"})
+    for url in ("/api/kurisu/attachments/a1", "/api/kurisu/attachments/by-path?path=anexos/foto.png"):
+        r = client_logado.get(url)
+        assert r.status_code == 200 and r.content == b"PNG!"
+        assert r.headers["content-type"] == "image/png"
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert "private" in r.headers["cache-control"]
+
+
+def test_anexo_inexistente_e_404_e_falha_do_bucket_e_503(client_logado, monkeypatch):
+    monkeypatch.setattr(router_mod.attachments, "read",
+                        lambda **kw: {"status": "error", "message": "Anexo não encontrado."})
+    assert client_logado.get("/api/kurisu/attachments/zzz").status_code == 404
+    monkeypatch.setattr(router_mod.attachments, "read",
+                        lambda **kw: {"status": "error", "message": "Não foi possível abrir o anexo agora."})
+    assert client_logado.get("/api/kurisu/attachments/a1").status_code == 503
+
+
+def test_anexos_exigem_login(client_anonimo):
+    assert client_anonimo.get("/api/kurisu/attachments/a1").status_code == 401
+    assert client_anonimo.post("/api/kurisu/attachments", files={"file": ("a.png", b"x")}).status_code == 401

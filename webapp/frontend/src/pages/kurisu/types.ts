@@ -97,6 +97,9 @@ export interface RefResult {
 // ── fatia 3: notas ligadas a itens dos agentes ──
 
 /** Texto de uma seção da nota do item e o hash dele (o `base_hash` da próxima escrita). Sem nota ainda: `note_id` nulo e texto vazio. */
+/** Anexo guardado (imagem ou PDF): `path` é o que vai no texto, em `![[anexos/foto.png]]`. */
+export interface Attachment { id: string; path: string; mime: string; size: number; sha256: string; created_at: string }
+
 export interface ItemText { status: 'ok'; note_id: string | null; text: string; hash: string }
 
 export type ItemSection = 'resenha' | 'sessao' | 'anotacoes'

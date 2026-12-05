@@ -5,7 +5,7 @@
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type {
-  BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  Attachment, BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
   RenameResult, SaveResult, SearchHit, SectionResult, SyncNameResult, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
@@ -102,6 +102,21 @@ export const kurisuApi = {
   /** Escreve a seção (cria a nota se preciso). Hash velho = nada é sobrescrito: `status: 'conflict'` com a cópia guardada. */
   putSection: (agent: string, type: string, id: string, body: { section: ItemSection; date?: string; text: string; base_hash?: string }) =>
     api.put<SectionResult>(`${BASE}/items/${agent}/${type}/${id}/section`, body),
+
+  // ── Anexos (fatia 4): multipart e binário, então passam pelo `authFetch` (base da API + bearer do app) ──
+  uploadAttachment: async (file: File): Promise<Attachment> => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await authFetch(`${BASE}/attachments`, { method: 'POST', body: form })
+    if (!res.ok) throw await errorFromResponse(res)
+    return res.json()
+  },
+  /** Os bytes do anexo de `![[anexos/x.png]]`. O `<img>` não manda o bearer do app, por isso o front baixa e usa um blob. */
+  attachmentBlob: async (path: string): Promise<Blob> => {
+    const res = await authFetch(`${BASE}/attachments/by-path${q({ path })}`)
+    if (!res.ok) throw await errorFromResponse(res)
+    return res.blob()
+  },
 
   search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
   quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),

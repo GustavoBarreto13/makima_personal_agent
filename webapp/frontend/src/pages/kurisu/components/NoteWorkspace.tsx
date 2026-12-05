@@ -11,6 +11,7 @@ import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, ty
 import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
+import { openAttachment, sendAttachment } from '../lib/attachments'
 import { findLinked } from '../lib/links'
 import type { Outcome } from '../lib/saver'
 import { useTitleFollow } from '../lib/useTitleFollow'
@@ -243,6 +244,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     },
     onOpenPerson: (id) => openHref(`/people#pessoa/${encodeURIComponent(id)}`),
     onOpenRef: (agent, type, id) => openHref(refDeepLink(agent, type, id)),
+    attachment: openAttachment,
     embedInfo: async (target) => {
       const hit = findLinked(kRef.current.index, target, loadedNoteFolder.current)
       if (hit) return { title: hit.title, preview: hit.preview }
@@ -410,6 +412,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               onActivity={onActivity}
               data={data}
               preview={preview}
+              onAttach={sendAttachment}
               tooltipParent={tooltipParent}
               debounceMs={900}
               font={k.prefs.font}

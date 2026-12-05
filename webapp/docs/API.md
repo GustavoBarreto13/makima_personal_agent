@@ -1152,6 +1152,14 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `st
 
 As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `GET /api/journal/people/suggest` e `GET /api/journal/refs/providers|search`.
 
+**Anexos (fatia 4).** Imagem ou PDF colado no editor. O tipo vem dos primeiros bytes (SVG é recusado). Sem `KURISU_ATTACHMENTS_BUCKET` o upload responde 400 "Os anexos ainda não estão configurados".
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `POST` | `/api/kurisu/attachments` | Multipart `file` (até 20 MB; PNG/JPG/GIF/WebP/AVIF/PDF). 201 `{id, path, mime, size, sha256, created_at}`; mesmo conteúdo devolve o anexo existente. 400 com a mensagem para vazio, grande demais ou tipo não aceito |
+| `GET` | `/api/kurisu/attachments/by-path` | `path` (`anexos/foto.png`, sem diferenciar maiúsculas): os bytes, com `Cache-Control: private, immutable` e `nosniff`. 404 se não existe; 503 se o bucket falhou |
+| `GET` | `/api/kurisu/attachments/{id}` | Os bytes pelo id |
+
 Rotas de nota (continuação):
 
 | Método | Caminho | Descrição |

@@ -2160,6 +2160,9 @@ Ligação entre uma nota e o item de agente de que ela é o texto (fatia 3). `no
 ### `kurisu_entity_sync_log`
 Últimos resultados do espelhamento nota ↔ agente, para a faixa do item mostrar o último erro. `id`, `note_id` → `kurisu_notes` ON DELETE CASCADE, `agent`, `entity_id`, `direction` (`note_to_agent`/`agent_to_note`), `ok`, `message`, `created_at`; guarda as 10 últimas por nota.
 
+### `kurisu_attachments`
+Imagens e PDFs colados no Caderno (fatia 4, schema v4). O arquivo mora no GCS (`KURISU_ATTACHMENTS_BUCKET`, prefixo `caderno/anexos/`); a linha guarda só os metadados. `id` (TEXT, PK), `path` (`anexos/<nome>`, como aparece em `![[…]]`; único sem diferenciar maiúsculas — `uq_kurisu_attachments_path`), `gcs_key` (`caderno/anexos/<sha[:2]>/<sha>.<ext>`), `mime`, `size` (bytes, até 20 MB), `sha256` (único — `uq_kurisu_attachments_sha`: o mesmo conteúdo reaproveita a linha e o objeto), `created_at`. Sem FK: o texto só cita o caminho, e apagar a nota não apaga o anexo.
+
 As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
 
 ## 13. Como (re)criar o banco

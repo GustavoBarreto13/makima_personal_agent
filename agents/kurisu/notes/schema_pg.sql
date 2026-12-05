@@ -121,3 +121,16 @@ CREATE TABLE IF NOT EXISTS kurisu_entity_sync_log (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_kurisu_entity_sync_log_note ON kurisu_entity_sync_log (note_id, id DESC);
+
+-- ── fatia 4: anexos (imagem e PDF no GCS, citados no texto por ![[anexos/…]]) ──────────────────────────────────
+CREATE TABLE IF NOT EXISTS kurisu_attachments (
+    id          TEXT        PRIMARY KEY,
+    path        TEXT        NOT NULL,                           -- 'anexos/<nome>' — como o texto e o vault enxergam o arquivo
+    gcs_key     TEXT        NOT NULL,                           -- objeto no bucket: caderno/anexos/<sha[:2]>/<sha>.<ext>
+    mime        TEXT        NOT NULL,                           -- detectado pelos bytes, não pelo cliente
+    size        INTEGER     NOT NULL,
+    sha256      TEXT        NOT NULL,                           -- dedup: o mesmo conteúdo reaproveita a linha e o objeto
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kurisu_attachments_sha  ON kurisu_attachments (sha256);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kurisu_attachments_path ON kurisu_attachments (lower(path));

@@ -105,6 +105,11 @@
 .ds-note-editor .nb-embed-card.is-missing { border-style: dashed; opacity: 0.8; }
 .ds-note-editor .nb-embed-title { font-weight: 600; color: var(--ds-ink-1); }
 .ds-note-editor .nb-embed-body { font-size: 0.88em; color: var(--ds-ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ds-note-editor .nb-embed-img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-mist); }
+.ds-note-editor .nb-embed-file.is-missing .nb-embed-art { border-style: dashed; }
+.ds-note-editor .nb-embed-file.is-pdf { flex-direction: row; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-mist); }
+.ds-note-editor .nb-embed-file.is-pdf .nb-embed-art { height: 28px; width: 22px; flex: none; }
+.ds-note-editor .nb-embed-open { color: var(--ds-accent); text-decoration: underline; text-underline-offset: 2px; }
 .ds-note-editor .nb-embed-raw { font-family: var(--ds-font-mono); font-size: 0.86em; }
 .ds-note-editor .nb-hr { display: block; height: 1px; margin: 0.9em 0; background: var(--ds-line); }
 

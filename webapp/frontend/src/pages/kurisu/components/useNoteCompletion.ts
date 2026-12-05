@@ -8,6 +8,7 @@ import { toast } from '../../../design/headless/toast'
 import type { CompletionData, LivePreviewOptions } from '../../../design/ui/note-editor'
 import { refDeepLink } from '../../violet/lib/refs'
 import { kurisuApi } from '../kurisuApi'
+import { openAttachment } from '../lib/attachments'
 import type { RefProvider } from '../types'
 
 export function useNoteCompletion(): { data: CompletionData; preview: LivePreviewOptions } {
@@ -34,6 +35,7 @@ export function useNoteCompletion(): { data: CompletionData; preview: LivePrevie
     onOpenLink: (href) => { if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer') },
     onOpenPerson: (pid) => navigate(`/people#pessoa/${encodeURIComponent(pid)}`),
     onOpenRef: (a, t, rid) => navigate(refDeepLink(a, t, rid)),
+    attachment: openAttachment,
   }), [navigate])
 
   return { data, preview }

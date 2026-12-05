@@ -3,7 +3,7 @@
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { EditorState, Prec, type Extension } from '@codemirror/state'
+import { EditorState, Prec, StateField, type Extension } from '@codemirror/state'
 import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, setHeading, toggleWrap } from './commands'
 import { notebookCompletions, type CompletionData } from './completions'
@@ -23,6 +23,12 @@ export interface NoteStateConfig {
    * ou `blur` (o editor perdeu o foco). A tela usa isso para saber quando o `# Título` "assentou".
    */
   onActivity?: (e: EditorActivity) => void
+  /**
+   * Arquivo colado ou arrastado para o texto. Devolve o caminho guardado (`anexos/foto.png`) e o editor insere
+   * `![[anexos/foto.png]]`; `null` = não anexou (a tela já avisou o motivo e o texto não muda). Sem isto, colar/arrastar
+   * arquivos não faz nada de especial.
+   */
+  onAttach?: (file: File) => Promise<string | null>
   debounceMs?: number
   /** Onde ancorar o menu de autocomplete. Precisa ficar FORA de qualquer ancestral com `transform` (o modo foco usa um). */
   tooltipParent?: HTMLElement
@@ -43,7 +49,34 @@ const formatKeymap = keymap.of([
   { key: 'Shift-Tab', run: (v) => nestList(v, -1) },
 ])
 
+/** Arquivos de uma colagem ou de um arrastar. Todos seguem para a tela, que recusa com aviso o que não é imagem/PDF
+ * (ignorar em silêncio deixaria o navegador abrir o arquivo no lugar da nota). */
+function droppedFiles(list: FileList | null | undefined): File[] {
+  return Array.from(list ?? [])
+}
+
+/** `![[caminho]]` em linha própria: se o ponto não está no começo de uma linha, abre uma; sempre fecha a linha. */
+function embedInsert(view: EditorView, pos: number, path: string) {
+  const at = Math.max(0, Math.min(pos, view.state.doc.length))
+  const line = view.state.doc.lineAt(at)
+  const lead = at > line.from && line.text.slice(0, at - line.from).trim() ? '\n' : ''
+  const text = `${lead}![[${path}]]\n`
+  view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: 'input.paste' })
+}
+
 export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState {
+  // Marca deste estado: quando o envio termina, o editor pode já estar mostrando OUTRA nota — aí não se insere nada.
+  const mark = {}
+  const markField = StateField.define<object>({ create: () => mark, update: (v) => v })
+
+  const attach = async (view: EditorView, files: File[], pos: () => number) => {
+    if (!cfg.onAttach) return
+    for (const file of files) {
+      const path = await cfg.onAttach(file)
+      if (!path || view.state.field(markField, false) !== mark) continue
+      embedInsert(view, pos(), path)
+    }
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   let latest: EditorState | null = null
   const flush = () => { timer = undefined; if (latest) cfg.onDoc(latest.doc.toString()) }
@@ -59,6 +92,26 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     Prec.high(formatKeymap),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.contentAttributes.of({ 'aria-label': 'Texto da nota', spellcheck: 'true', lang: 'pt-BR', autocapitalize: 'sentences' }),
+    markField,
+    EditorView.domEventHandlers({
+      paste(event, view) {
+        // Texto copiado junto (Word, planilha) manda: só vira anexo o que veio sem texto.
+        const hasText = !!event.clipboardData?.getData('text/plain')
+        const files = cfg.onAttach && !hasText ? droppedFiles(event.clipboardData?.files) : []
+        if (!files.length) return false
+        event.preventDefault()
+        void attach(view, files, () => view.state.selection.main.head)
+        return true
+      },
+      drop(event, view) {
+        const files = cfg.onAttach ? droppedFiles(event.dataTransfer?.files) : []
+        if (!files.length) return false
+        event.preventDefault()
+        const where = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head
+        void attach(view, files, () => where)
+        return true
+      },
+    }),
     EditorView.domEventHandlers({
       paste(event, view) {
         const text = event.clipboardData?.getData('text/plain') ?? ''

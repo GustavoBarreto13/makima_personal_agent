@@ -13,6 +13,8 @@ import { TAG_RE } from '../../core/notes'
 export interface NoteTarget { target: string; heading: string }
 /** O que o card de `![[nota]]` mostra. */
 export interface EmbedInfo { title: string; preview: string }
+/** Um anexo (imagem ou PDF) pronto para mostrar: endereço que o navegador abre sem cabeçalho de autenticação (blob URL). */
+export interface AttachmentView { url: string; mime: string; name: string }
 
 export interface LivePreviewOptions {
   /** A nota existe? (link para nota inexistente aparece tracejado). */
@@ -26,6 +28,8 @@ export interface LivePreviewOptions {
   onOpenRef?: (agent: string, type: string, id: string) => void
   /** Título e prévia da nota citada com `![[nota]]`; `null` = nota inexistente. Pode ser assíncrono. */
   embedInfo?: (target: string) => EmbedInfo | null | Promise<EmbedInfo | null>
+  /** O arquivo de `![[anexos/foto.png]]` (imagem ou PDF). `null` = não existe ou não abriu. Sem isto o embed mostra só o nome. */
+  attachment?: (path: string) => Promise<AttachmentView | null>
 }
 
 interface Built { deco: DecorationSet; atomic: DecorationSet }
@@ -35,6 +39,7 @@ const TYPE_LABEL: Record<string, string> = { task: 'Tarefa', movie: 'Filme', boo
 const CALLOUT_LABEL: Record<string, string> = { note: 'Nota', tip: 'Dica', info: 'Info', warning: 'Atenção', danger: 'Perigo', important: 'Importante', quote: 'Citação' }
 const TOKEN_URL = /^(komi|kaguya|akane|frieren|marin|mai|yato|kurisu):/
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i
+const ATTACHMENT = /^anexos\//i
 
 /** Um único passe por linha: embed, wikilink, pessoa, referência de agente, marca-texto e #tag. */
 const TOKEN_RE = new RegExp([
@@ -122,9 +127,14 @@ class ChipWidget extends WidgetType {
 }
 
 class EmbedWidget extends WidgetType {
-  constructor(readonly target: string, readonly info?: LivePreviewOptions['embedInfo']) { super() }
+  constructor(
+    readonly target: string,
+    readonly info?: LivePreviewOptions['embedInfo'],
+    readonly attachment?: LivePreviewOptions['attachment'],
+  ) { super() }
   eq(o: EmbedWidget) { return o.target === this.target }
   toDOM() {
+    if (this.attachment && ATTACHMENT.test(this.target)) return this.file(this.attachment)
     const isImage = IMAGE_EXT.test(this.target)
     if (!isImage && this.info) return this.card(this.info)
     const fig = document.createElement('span')
@@ -136,6 +146,45 @@ class EmbedWidget extends WidgetType {
     cap.className = 'nb-embed-cap'
     cap.textContent = isImage ? `${this.target} · imagem de exemplo` : this.target
     fig.append(art, cap)
+    return fig
+  }
+  /** Anexo de verdade: imagem na largura da página, ou cartão com "Abrir" para PDF. O arquivo chega depois (blob autenticado). */
+  private file(open: NonNullable<LivePreviewOptions['attachment']>) {
+    const isPdf = /\.pdf$/i.test(this.target)
+    const fig = document.createElement('span')
+    fig.className = `nb-embed nb-embed-file${isPdf ? ' is-pdf' : ' is-image'}`
+    fig.dataset.attachment = this.target
+    const art = document.createElement('span')
+    art.className = 'nb-embed-art'
+    art.setAttribute('aria-hidden', 'true')
+    const cap = document.createElement('span')
+    cap.className = 'nb-embed-cap'
+    cap.textContent = `${this.target} · carregando…`
+    fig.append(art, cap)
+    const missing = (text: string) => { fig.classList.add('is-missing'); cap.textContent = text }
+    open(this.target).then((a) => {
+      if (!a) { missing(`${this.target} · anexo não encontrado`); return }
+      if (isPdf || a.mime === 'application/pdf') {
+        fig.classList.add('is-pdf')
+        cap.textContent = ''
+        const link = document.createElement('a')
+        link.className = 'nb-embed-open'
+        link.href = a.url
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = `Abrir ${a.name}`
+        cap.append(link)
+        return
+      }
+      const img = document.createElement('img')
+      img.className = 'nb-embed-img'
+      img.alt = a.name
+      img.decoding = 'async'
+      img.onload = () => { art.remove(); cap.textContent = a.name }
+      img.onerror = () => missing(`${this.target} · não foi possível mostrar a imagem`)
+      img.src = a.url
+      fig.prepend(img)
+    }).catch(() => missing(`${this.target} · não foi possível abrir`))
     return fig
   }
   /** Card da nota citada: título e prévia chegam depois (a tela pode buscar no servidor). Ctrl+clique abre a nota. */
@@ -376,7 +425,7 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
       if (inCode(from) || renderedTables.some(([a, b]) => from >= a && to <= b)) continue
       const active = touches(from, to)
       if (g.embed) {
-        if (active) { deco.push(mark('nb-syntax nb-embed-raw').range(from, to)) } else { const r = Decoration.replace({ widget: new EmbedWidget(g.embedTarget.trim(), opts.embedInfo) }).range(from, to); deco.push(r); hidden.push(r) }
+        if (active) { deco.push(mark('nb-syntax nb-embed-raw').range(from, to)) } else { const r = Decoration.replace({ widget: new EmbedWidget(g.embedTarget.trim(), opts.embedInfo, opts.attachment) }).range(from, to); deco.push(r); hidden.push(r) }
       } else if (g.wiki) {
         const target = g.wikiTarget.trim()
         const heading = (g.wikiHead ?? '').trim()

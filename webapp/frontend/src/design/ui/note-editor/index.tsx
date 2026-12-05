@@ -16,7 +16,7 @@ import './note-editor.css'
 
 export type { AgentInfo, CompletionData, MentionPerson, MentionRef, NoteHit, TemplateHit } from './completions'
 export type { EditorActivity } from './editor'
-export type { EmbedInfo, LivePreviewOptions, NoteTarget } from './livePreview'
+export type { AttachmentView, EmbedInfo, LivePreviewOptions, NoteTarget } from './livePreview'
 
 export interface NoteEditorHandle {
   /** Texto atual (inclui o que ainda não passou pelo debounce). `null` se o editor não está montado. */
@@ -45,6 +45,8 @@ export interface NoteEditorProps {
   onActivity?: (e: EditorActivity) => void
   data: CompletionData
   preview: LivePreviewOptions
+  /** Arquivo colado/arrastado: devolve o caminho do anexo (`anexos/x.png`) para virar `![[…]]` no texto; `null` = não anexou. */
+  onAttach?: (file: File) => Promise<string | null>
   /** Onde ancorar o menu de autocomplete: fora de qualquer ancestral com `transform`. */
   tooltipParent?: HTMLElement | null
   debounceMs?: number
@@ -88,6 +90,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       onType: () => live.current.onType?.(),
       onActivity: (e) => live.current.onActivity?.(e),
       onDoc: (t) => live.current.onChange(id, t),
+      onAttach: live.current.onAttach ? (f) => live.current.onAttach?.(f) ?? Promise.resolve(null) : undefined,
       data: {
         notes: (q) => live.current.data.notes(q),
         headings: (t) => live.current.data.headings?.(t) ?? [],
@@ -106,6 +109,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
         onOpenPerson: (id) => live.current.preview.onOpenPerson?.(id),
         onOpenRef: (a, t, id) => live.current.preview.onOpenRef?.(a, t, id),
         embedInfo: (t) => live.current.preview.embedInfo?.(t) ?? null,
+        attachment: live.current.preview.attachment ? (p) => live.current.preview.attachment?.(p) ?? Promise.resolve(null) : undefined,
       },
     })
   }, [])

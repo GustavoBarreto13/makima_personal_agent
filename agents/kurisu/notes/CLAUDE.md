@@ -49,11 +49,15 @@ A nota de um item (`Livros/<Título>.md`, frontmatter `agente/tipo/id`) é a **f
 - **Sessões** (`session_sync.py`): `SessionTable(table, fk, date_col, text_col, prefer, on_write)` + `group_sessions_by_day` + `apply_sessions(...)` — a regra única das quatro pontes (só atualiza data existente; mais de um registro com texto no dia → não mexe e avisa; vazio só limpa com `"sessao"` em `explicit`; `on_write` serve para a Frieren carimbar `local_updated_at`, a Marin não usa).
 - **Migração**: `scripts/migrate_kurisu_notes.py` (dry-run por padrão, `--apply` grava, idempotente; roda dentro do `makima-web`). Itera `BRIDGES` e usa `bridge.candidates`.
 
+## Anexos (fatia 4)
+
+Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `![[anexos/nome.png]]`. `attachments.py`: o **tipo vem dos primeiros bytes** (`sniff`; SVG fica de fora por ser XSS), o arquivo vai para o GCS (`KURISU_ATTACHMENTS_BUCKET`, prefixo `caderno/anexos/<sha[:2]>/<sha><ext>`) **antes** da linha em `kurisu_attachments` (uma linha nunca aponta para objeto inexistente), o mesmo sha256 reaproveita linha e objeto, e nome repetido ganha ` (2)` (sem diferenciar caixa; nome genérico do navegador vira `Imagem AAAA-MM-DD HHMMSS`). **Não usar o bucket do backup**: ele expira objetos em 30 dias. O webapp serve só com sessão (`/api/kurisu/attachments`). `![[anexos/…]]` não vira link pendente nem backlink (`paths.is_attachment_target`, ignorado em `links.write_links`). Schema v4 só cria a tabela.
+
 ## Arquivos
 
 | Arquivo | O que é |
 |---|---|
-| `schema_pg.sql` / `schema.py` | 9 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 |
+| `schema_pg.sql` / `schema.py` | 10 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 (v4 só acrescenta a tabela de anexos) |
 | `paths.py` | motor PURO: normalizar texto, caminho seguro (`..`, `\`, controle), nome de arquivo, caminho único (`Título (2).md`) |
 | `mdparse.py` | motor PURO: frontmatter, título, prévia, tags aninhadas (fora de código), sumário H1–H3, palavras, e (fatia 2) `extract_links`/`extract_people`/`extract_refs`/`extract_tasks`, `rewrite_links`, `find_mentions`, `wrap_mention`. **Espelho de `webapp/frontend/src/design/core/notes.ts`** (a parte de tags/sumário/título + `extractLinks`/`linkKey`; o resto é só Python) — paridade testada com `specs/080-kurisu-caderno/fixtures/mdparse_cases.json` |
 | `rules.py` | motor PURO: regra de snapshot de versão (primeira edição, ≥ 10 min, troca de origem, antes de restaurar) e poda |
@@ -62,6 +66,7 @@ A nota de um item (`Livros/<Título>.md`, frontmatter `agente/tipo/id`) é a **f
 | `templates.py` | motor PURO: variáveis `{{title}}`/`{{date}}`/`{{time}}`, os 3 modelos de exemplo (`SEED`) e `daily_path` |
 | `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `daily_note`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |
 | `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
+| `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |
 

@@ -68,6 +68,8 @@ def write_links(cur, note_id: str, body: str, folder: str) -> int:
         target = link["target"]
         if not target:
             continue  # [[#Título]] aponta para a própria nota
+        if paths.is_attachment_target(target):
+            continue  # ![[anexos/x.png]] é um arquivo, não uma nota: não vira link pendente nem entra nos backlinks
         kind = "embed" if link["embed"] else "wikilink"
         heading = link["heading"] or ""
         ident = (target, kind, heading)

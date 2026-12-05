@@ -538,6 +538,7 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
   (tecla `D`), botão no Início e comando na paleta (sem atalho global, para não conflitar com AltGr no teclado ABNT2).
 
 **Fatia 3 / 3b / 3c — texto dos agentes na nota (Frieren, Akane, Marin, Mai e Komi)**
+- `lib/attachments.ts` — anexos (fatia 4): `sendAttachment(file)` valida (20 MB, imagem/PDF), envia e devolve o caminho com aviso em tela se falhar; `openAttachment(path)` baixa com `authFetch` e devolve um blob URL em cache (o `<img>` não manda o bearer do app). Ligados ao `NoteEditor` por `onAttach` e `preview.attachment` (`NoteWorkspace`, `useNoteCompletion`).
 - `components/SectionEditor.tsx` — editor compacto de UMA seção da nota de um item (o `NoteEditor` do DS com `@` e `/`). Carrega por `kurisuApi.itemText`, grava sozinho
   (debounce 600 ms, um pedido por vez) por `putSection` e mostra "Salvo no Caderno / Salvando… / Não salvou". Conflito: toast, o texto atual volta ao campo e o digitado fica numa cópia no Caderno.
   Falha de carga tem "Tentar de novo". Não faz flush ao desmontar (o último trecho pode se perder se a página fechar nos 600 ms finais).
