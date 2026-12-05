@@ -3,7 +3,7 @@
 // Abas: Visão geral (sinopse, resenha — nota do Caderno editada aqui —, ficha), Diário (as sessões deste livro,
 // com editar/excluir) e Marcações (trechos coloridos).
 
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Button, Chip, DetailPage, EmptyState, ErrorState, hueFromName, Icon, IconButton, InfoRow, LoadingState, Menu, Page,
@@ -12,7 +12,6 @@ import {
 import { fmtDate, fmtMoney } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
-import { SectionEditor } from '../../kurisu/components/SectionEditor'
 import { kurisuApi } from '../../kurisu/kurisuApi'
 import { BookForm } from '../components/BookForm'
 import { BookMarks } from '../components/BookMarks'
@@ -28,6 +27,10 @@ import { useLoad } from '../lib/useLoad'
 import type { ApiHistoryLog, Book, BookStatus, Session } from '../types'
 
 const MAX_FAVORITES = 4
+
+// O editor (CodeMirror 6) é pesado: vem em um bloco à parte, só quando a página de um livro abre. Se ele entrasse no
+// bundle principal, o PWA passaria do limite de precache (2 MiB) e o build quebraria.
+const SectionEditor = lazy(() => import('../../kurisu/components/SectionEditor').then((m) => ({ default: m.SectionEditor })))
 
 /** Sessões do histórico no formato do Diário (para reaproveitar o editor e o excluir com "Desfazer"). */
 export function toSessions(logs: ApiHistoryLog[], book: Book): Session[] {
@@ -54,7 +57,9 @@ function Review({ book }: { book: Book }) {
 
   return (
     <div className="ds-stack">
-      <SectionEditor agent="frieren" type="book" id={book.id} section="resenha" label="Resenha" placeholder="O que esse livro deixou em você?" />
+      <Suspense fallback={<LoadingState />}>
+        <SectionEditor agent="frieren" type="book" id={book.id} section="resenha" label="Resenha" placeholder="O que esse livro deixou em você?" />
+      </Suspense>
       <div><Button size="sm" variant="ghost" icon="journal" disabled={opening} onClick={() => void openInNotebook()}>Abrir no Caderno</Button></div>
     </div>
   )
