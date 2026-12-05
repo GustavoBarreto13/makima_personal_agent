@@ -195,6 +195,15 @@ def _touch_calendar() -> None:
         pass
 
 
+def _push_note(anime_id: str) -> None:
+    """Refletir anotações e texto das sessões do anime na nota do Caderno (spec 080, fatia 3b). Best-effort."""
+    try:
+        from agents.marin.notes_bridge import push_anime
+        push_anime(anime_id)
+    except Exception:
+        pass
+
+
 def _push_best_effort(
     mal_id: int | None,
     status: str | None = None,
@@ -824,6 +833,7 @@ def log_watch(
     elif ep_count:
         ep_desc = f" ({ep_count} ep)"
 
+    _push_note(anime_id)
     _touch_calendar()
     return _ok(
         log_id=log_id,
@@ -1524,6 +1534,7 @@ def restore_watch_log(
         if atualizado:
             _push_best_effort(a["mal_id"], status=atualizado[0]["status"],
                               num_watched_episodes=atualizado[0]["episodes_watched"])
+    _push_note(anime_id)
     _touch_calendar()
     return _ok(message="Sessão restaurada.")
 
@@ -1549,6 +1560,7 @@ def set_anime_notes(anime_id_or_query: str, notes: str) -> dict:
         "UPDATE anime SET notes = %(n)s, updated_at = %(now)s WHERE id = %(id)s",
         {"n": notes or None, "now": _now(), "id": anime["id"]},
     )
+    _push_note(anime["id"])
     return _ok(message=f"Anotações de '{anime['title']}' salvas.", notes=notes or None)
 
 

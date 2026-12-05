@@ -29,12 +29,21 @@ import re
 import uuid
 
 from agents.kurisu.notes.sections import DEFAULT_COLOR, ParsedItemNote, Quote
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
 
 logger = logging.getLogger(__name__)
 
 AGENT = "frieren"
 TYPE = "book"
 FOLDER = "Livros"
+
+
+def _stamp(cur, book_id: str) -> None:
+    """O texto da sessão mudou pela nota: o livro conta como alterado localmente (vence o MyAnimeList nos conflitos)."""
+    cur.execute("UPDATE books SET local_updated_at = NOW() WHERE id = %s", (book_id,))
+
+
+_SESSIONS = SessionTable("reading_logs", "book_id", "date", "session_notes", on_write=_stamp)
 
 
 def _norm(text: str) -> str:
@@ -53,15 +62,13 @@ def snapshot(cur, book_id: str) -> dict | None:
             ORDER BY date, created_at""",
         (book_id,),
     )
-    by_day: dict[str, list[str]] = {}
-    for r in cur.fetchall():
-        by_day.setdefault(r["date"], []).append(r["session_notes"].strip())
+    sessions = group_sessions_by_day((r["date"], r["session_notes"]) for r in cur.fetchall())
     cur.execute("SELECT content, color, page_number FROM book_bullets WHERE book_id = %s ORDER BY position, created_at", (book_id,))
     quotes = [Quote(r["color"], r["page_number"], r["content"].strip()) for r in cur.fetchall() if (r["content"] or "").strip()]
     return {
         "title": book["title"] or "Sem título",
         "review": (book["notes"] or "").strip(),
-        "sessions": [(d, "\n\n".join(parts)) for d, parts in by_day.items()],
+        "sessions": sessions,
         "quotes": quotes,
         "notes": None,
     }
@@ -82,27 +89,8 @@ def apply(cur, book_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list
         if new != old and (new or "resenha" in explicit):
             cur.execute("UPDATE books SET notes = %s, updated_at = NOW(), local_updated_at = NOW() WHERE id = %s", (new or None, book_id))
 
-    # ### data → reading_logs.session_notes
-    for s in parsed.sessions:
-        cur.execute(
-            "SELECT id, session_notes FROM reading_logs WHERE book_id = %s AND date = %s ORDER BY created_at, id",
-            (book_id, s.date),
-        )
-        logs = cur.fetchall()
-        if not logs:
-            if s.text:
-                warnings.append(f"Não há leitura registrada em {s.date}: o texto fica só na nota.")
-            continue
-        with_notes = [l for l in logs if (l["session_notes"] or "").strip()]
-        if len(with_notes) > 1:
-            warnings.append(f"Há mais de uma leitura com texto em {s.date}: edite pela página do livro.")
-            continue
-        target = with_notes[0] if with_notes else logs[0]
-        old = (target["session_notes"] or "").strip()
-        if s.text == old or (not s.text and "sessao" not in explicit):
-            continue
-        cur.execute("UPDATE books SET local_updated_at = NOW() WHERE id = %s", (book_id,))
-        cur.execute("UPDATE reading_logs SET session_notes = %s WHERE id = %s", (s.text or None, target["id"]))
+    # ### data → reading_logs.session_notes (regra compartilhada: agents/kurisu/notes/session_sync.py)
+    warnings += apply_sessions(cur, _SESSIONS, book_id, parsed.sessions, explicit, noun="leitura", page="do livro")
 
     # ## Marcações → book_bullets (acrescenta e atualiza; nunca remove)
     if parsed.quotes:

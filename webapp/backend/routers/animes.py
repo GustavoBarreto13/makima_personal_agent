@@ -565,6 +565,16 @@ def get_anime_endpoint(anime_id: str, user: dict = Depends(require_user)) -> dic
     if result.get("status") == "error":
         # "error" em detalhe = não encontrado → 404
         raise HTTPException(status_code=404, detail=result.get("message"))
+
+    # Nota do Caderno da Kurisu ligada ao anime (spec 080, fatia 3b): None se ainda não existe ou se o Caderno não responde.
+    # Usa o id real do anime (o parâmetro da URL pode ser mal_id ou título).
+    try:
+        from agents.kurisu.notes.entities import get_item_note
+        linked = get_item_note("marin", "anime", result["anime"]["id"]).get("note")
+        result["anime"]["note_id"] = linked["id"] if linked else None
+    except Exception:
+        if isinstance(result.get("anime"), dict):
+            result["anime"]["note_id"] = None
     return result
 
 

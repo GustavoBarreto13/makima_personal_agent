@@ -1,0 +1,232 @@
+"""Spec 080 · fatia 3b — nota ↔ Marin (anime), Mai (série) e Akane (filme) contra um PostgreSQL descartável.
+
+As três pontes seguem o molde da Frieren; este arquivo roda os mesmos cenários em cada agente por meio de um
+adaptador (como inserir o item/sessão e ler o estado) e acrescenta o que é só de cada um.
+
+Como rodar:
+    export DATABASE_URL="postgresql://postgres:test@127.0.0.1:55432/makima_test"
+    pytest tests/agents/test_kurisu_bridges_db.py -v
+"""
+
+import os
+import uuid
+from dataclasses import dataclass
+from typing import Callable
+
+import pytest
+
+from agents.db import get_conn
+from agents.kurisu.notes import entities as E, schema, sections as S, tools as T
+from tests.agents.db_testing import banco_temporario
+
+pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL não definida")
+
+
+def _sql(sql, params=()):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(sql, params)
+        try:
+            return cur.fetchall()
+        except Exception:  # noqa: BLE001 — comando sem resultado
+            return []
+
+
+@dataclass
+class Kit:
+    """Como cada agente guarda o texto: onde ficam o item, a sessão e o que a nota espelha."""
+
+    key: tuple[str, str]
+    schema_file: str
+    folder: str
+    review_section: str            # seção do texto do item na nota ("resenha" ou "anotacoes")
+    item: Callable[..., str]       # (titulo, texto) → id
+    session: Callable[..., str]    # (item_id, dia, texto, **kw) → id
+    state: Callable[[str], dict]   # item_id → {"item": texto, "logs": [(dia, texto)]}
+    set_item_text: Callable[[str, str], None]
+    noun: str                      # palavra do aviso ("sessão", "série"…)
+
+
+def _anime_item(titulo="Frieren", texto=None):
+    aid = str(uuid.uuid4())
+    _sql("INSERT INTO anime (id, title, normalizado, status, notes) VALUES (%s, %s, %s, 'assistindo', %s)",
+         (aid, titulo, titulo.lower(), texto))
+    return aid
+
+
+def _anime_session(aid, dia, texto=None, source="manual"):
+    lid = str(uuid.uuid4())
+    _sql("INSERT INTO watch_logs (id, anime_id, anime_title, watched_date, ep_start, ep_end, episodes_count, notes, source) "
+         "VALUES (%s, %s, 'x', %s, 1, 1, 1, %s, %s)", (lid, aid, dia, texto, source))
+    return lid
+
+
+def _anime_state(aid):
+    return {
+        "item": _sql("SELECT notes FROM anime WHERE id = %s", (aid,))[0][0],
+        "logs": _sql("SELECT watched_date::text, notes FROM watch_logs WHERE anime_id = %s ORDER BY watched_date, id", (aid,)),
+    }
+
+
+KITS = {
+    "marin": Kit(("marin", "anime"), "agents/marin/schema_pg.sql", "Animes", "resenha", _anime_item, _anime_session, _anime_state,
+                 lambda i, t: _sql("UPDATE anime SET notes = %s WHERE id = %s", (t, i)), "sessão"),
+}
+
+
+@pytest.fixture(params=sorted(KITS))
+def kit(request):
+    k = KITS[request.param]
+    with banco_temporario(f"kurisu_bridges_{request.param}", [k.schema_file, "agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield k
+
+
+def _nota(k, iid):
+    n = E.get_item_note(*k.key, iid)["note"]
+    assert n, "a nota do item deveria existir"
+    return n
+
+
+def _salvar(nota, corpo, **kw):
+    r = T.update_note(nota["id"], corpo, nota["content_hash"], **kw)
+    assert r["status"] == "ok", r
+    return r["note"]
+
+
+def _parsed(nota):
+    return S.parse_item_note(nota["body_md"], 2026)
+
+
+def _texto_item(k, parsed):
+    return parsed.review if k.review_section == "resenha" else parsed.notes
+
+
+# ── agente → nota ────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_push_cria_a_nota_na_pasta_do_agente(kit):
+    iid = kit.item("Frieren", "Linda jornada.")
+    kit.session(iid, "2026-12-02", "Ep. 1 no sofá.")
+    assert E.push(*kit.key, iid)["created"] is True
+    n = _nota(kit, iid)
+    assert n["path"] == f"{kit.folder}/Frieren.md" and n["frontmatter"]["agente"] == kit.key[0]
+    p = _parsed(n)
+    assert _texto_item(kit, p) == "Linda jornada." and p.sessions[0].text == "Ep. 1 no sofá."
+
+
+def test_push_sem_texto_nao_cria_nota(kit):
+    iid = kit.item("Vazio")
+    kit.session(iid, "2026-12-02", None)
+    assert E.push(*kit.key, iid).get("skipped")
+    assert E.get_item_note(*kit.key, iid)["note"] is None
+
+
+def test_push_reflete_mudanca_e_e_idempotente(kit):
+    iid = kit.item("Frieren", "v1")
+    E.push(*kit.key, iid)
+    kit.set_item_text(iid, "v2")
+    assert E.push(*kit.key, iid)["changed"] is True
+    assert E.push(*kit.key, iid)["changed"] is False
+    assert _texto_item(kit, _parsed(_nota(kit, iid))) == "v2"
+
+
+# ── nota → agente ────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_editar_o_texto_do_item_na_nota_atualiza_o_agente(kit):
+    iid = kit.item("Frieren", "antes")
+    E.push(*kit.key, iid)
+    n = _nota(kit, iid)
+    _salvar(n, S.replace_section(n["body_md"], kit.review_section, "depois"))
+    assert kit.state(iid)["item"] == "depois"
+
+
+def test_sessao_so_atualiza_data_que_existe(kit):
+    iid = kit.item("Frieren", "x")
+    kit.session(iid, "2026-12-02", "velho")
+    E.push(*kit.key, iid)
+    n = _nota(kit, iid)
+    corpo = S.set_session(n["body_md"], "2026-12-02", "novo")
+    corpo = S.set_session(corpo, "2026-12-03", "dia sem sessão")
+    r = _salvar(n, corpo)
+    assert kit.state(iid)["logs"] == [("2026-12-02", "novo")]               # nada foi inventado no diário
+    assert "dia sem sessão" in r["body_md"]                                   # e o texto continua na nota
+
+
+def test_secao_removida_da_nota_nao_apaga_nada_no_agente(kit):
+    iid = kit.item("Frieren", "texto")
+    kit.session(iid, "2026-12-02", "sessão")
+    E.push(*kit.key, iid)
+    antes = kit.state(iid)
+    n = _nota(kit, iid)
+    _salvar(n, f"---\nagente: {kit.key[0]}\ntipo: {kit.key[1]}\nid: x\n---\n# Frieren\n\nsó uma introdução\n")
+    assert kit.state(iid) == antes                                            # FR-022
+
+
+def test_texto_vazio_so_limpa_no_pedido_explicito(kit):
+    iid = kit.item("Frieren", "texto")
+    E.push(*kit.key, iid)
+    n = _nota(kit, iid)
+    _salvar(n, S.replace_section(n["body_md"], kit.review_section, ""))
+    assert kit.state(iid)["item"] == "texto"
+    base = E.read_item_text(*kit.key, iid, kit.review_section)["hash"]
+    r = E.write_section(*kit.key, iid, kit.review_section, "", base_hash=base)
+    assert r["status"] == "ok" and kit.state(iid)["item"] is None
+
+
+def test_duas_sessoes_com_texto_no_mesmo_dia_nao_sao_mexidas(kit):
+    iid = kit.item("Frieren", "x")
+    kit.session(iid, "2026-12-02", "a"); kit.session(iid, "2026-12-02", "b")
+    E.push(*kit.key, iid)
+    n = _nota(kit, iid)
+    _salvar(n, S.set_session(n["body_md"], "2026-12-02", "editado"))
+    assert sorted(t for _, t in kit.state(iid)["logs"]) == ["a", "b"]
+    assert f"mais de uma {kit.noun}" in E.get_entity_of_note(n["id"])["entity"]["last_sync"]["message"]
+
+
+def test_aplicar_o_mesmo_texto_varias_vezes_da_o_mesmo_estado(kit):
+    iid = kit.item("Frieren", "r")
+    kit.session(iid, "2026-12-02", "s")
+    E.push(*kit.key, iid)
+    n = _nota(kit, iid)
+    corpo = S.set_session(S.replace_section(n["body_md"], kit.review_section, "novo"), "2026-12-02", "novo s")
+    n = _salvar(n, corpo)
+    estado = kit.state(iid)
+    for _ in range(3):
+        n = _salvar(n, n["body_md"] + "\n")
+        assert kit.state(iid) == estado
+
+
+def test_sem_nota_a_pagina_do_item_mostra_o_texto_do_agente(kit):
+    iid = kit.item("Frieren", "texto antigo")
+    got = E.read_item_text(*kit.key, iid, kit.review_section)
+    assert got["note_id"] is None and got["text"] == "texto antigo"
+    assert E.get_item_note(*kit.key, iid)["note"] is None
+
+
+# ── só da Marin ──────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def marin():
+    with banco_temporario("kurisu_bridges_marin_extra", ["agents/marin/schema_pg.sql", "agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield KITS["marin"]
+
+
+def test_marin_gravar_texto_pela_nota_nao_carimba_local_updated_at(marin):
+    """Texto não é mudança de status/nota: carimbar faria o anime vencer o MyAnimeList num conflito."""
+    iid = marin.item("Frieren", "r")
+    marin.session(iid, "2026-12-02", "s")
+    E.push(*marin.key, iid)
+    n = _nota(marin, iid)
+    corpo = S.set_session(S.replace_section(n["body_md"], "resenha", "novo"), "2026-12-02", "novo s")
+    _salvar(n, corpo)
+    assert marin.state(iid)["item"] == "novo"
+    assert _sql("SELECT local_updated_at FROM anime WHERE id = %s", (iid,))[0][0] is None
+
+
+def test_marin_sessao_do_mal_so_recebe_texto_se_for_a_unica(marin):
+    iid = marin.item("Frieren", "r")
+    mal = marin.session(iid, "2026-12-02", None, source="mal_sync")
+    manual = marin.session(iid, "2026-12-02", None, source="manual")
+    E.write_section(*marin.key, iid, "sessao", "comentário", date="2026-12-02", base_hash=E.read_item_text(*marin.key, iid, "sessao", "2026-12-02")["hash"])
+    textos = dict(_sql("SELECT id, notes FROM watch_logs WHERE anime_id = %s", (iid,)))
+    assert textos[manual] == "comentário" and textos[mal] is None

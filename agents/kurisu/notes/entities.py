@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 # (agente, tipo) → módulo da ponte. Importado sob demanda: cada agente é opcional.
 BRIDGES = {
     ("frieren", "book"): "agents.frieren.notes_bridge",
+    ("marin", "anime"): "agents.marin.notes_bridge",
 }
 
 SECTION_KEYS = {"resenha": "resenha", "sessao": "sessoes", "anotacoes": "anotacoes"}
@@ -82,8 +83,23 @@ def _link_of_item(cur, agent: str, entity_type: str, entity_id: str) -> dict | N
     return cur.fetchone()
 
 
-def _has_content(snap: dict) -> bool:
+def _has_content(snap: dict, bridge=None) -> bool:
+    """Há texto a pôr numa nota nova? A ponte pode refinar (``has_content``): por exemplo, a Akane só empurra quando
+    há anotação ou review — importar o diário do Letterboxd sem texto não cria uma nota por filme."""
+    custom = getattr(bridge, "has_content", None)
+    if custom:
+        return bool(custom(snap))
     return bool((snap.get("review") or "").strip() or snap.get("quotes") or snap.get("sessions") or (snap.get("notes") or "").strip())
+
+
+def _render(bridge, entity_id: str, snap: dict) -> str:
+    """Texto de uma nota de item recém-criada a partir do que o agente guarda (usado ao criar e ao ler sem nota)."""
+    return sections.render_new_note(
+        snap["title"], bridge.AGENT, bridge.TYPE, str(entity_id), review=snap.get("review") or "", quotes=snap.get("quotes") or None,
+        sessions=snap.get("sessions") or None, notes=snap.get("notes"),
+        with_notes_section=bool(getattr(bridge, "WITH_NOTES_SECTION", False)),
+        with_review=bool(getattr(bridge, "WITH_REVIEW_SECTION", True)),
+    )
 
 
 def _lock_item(cur, agent: str, entity_type: str, entity_id: str) -> None:
@@ -93,10 +109,7 @@ def _lock_item(cur, agent: str, entity_type: str, entity_id: str) -> None:
 
 def _create(cur, bridge, entity_id: str, snap: dict, source: str) -> str:
     """Criar a nota do item (``Livros/<Título>.md``) já com o que o agente guarda hoje, e ligá-la."""
-    body = sections.render_new_note(
-        snap["title"], bridge.AGENT, bridge.TYPE, str(entity_id), review=snap.get("review") or "", quotes=snap.get("quotes") or None,
-        sessions=snap.get("sessions") or None, notes=snap.get("notes"), with_notes_section=bool(getattr(bridge, "WITH_NOTES_SECTION", False)),
-    )
+    body = _render(bridge, entity_id, snap)
     wanted = paths.join_path(bridge.FOLDER, paths.with_md(paths.safe_filename(snap["title"] or "Sem título")))
     path = paths.unique_path(T._taken(cur, wanted), wanted)  # noqa: SLF001
     note_id = T._insert_note(cur, path, body, source, rules.now_utc(), follow_title=False)  # noqa: SLF001
@@ -188,11 +201,7 @@ def _agent_section_text(agent: str, entity_type: str, entity_id: str, key: str, 
         return ""
     if not snap:
         return ""
-    body = sections.render_new_note(
-        snap["title"], bridge.AGENT, bridge.TYPE, str(entity_id), review=snap.get("review") or "", quotes=snap.get("quotes") or None,
-        sessions=snap.get("sessions") or None, notes=snap.get("notes"), with_notes_section=bool(getattr(bridge, "WITH_NOTES_SECTION", False)),
-    )
-    return _read_section(body, key, date, rules.now_utc().year)
+    return _read_section(_render(bridge, entity_id, snap), key, date, rules.now_utc().year)
 
 
 def _read_section(body: str, key: str, date: str | None, year: int) -> str:
@@ -218,7 +227,7 @@ def push(agent: str, entity_type: str, entity_id: str, source: str = "agent") ->
             if snap is None:
                 return {"status": "ok", "skipped": True}
             if not link:
-                if not _has_content(snap):
+                if not _has_content(snap, bridge):
                     return {"status": "ok", "skipped": True}
                 note_id, _ = _note_for(cur, bridge, str(entity_id), create=True, source=source)
                 return {"status": "ok", "note_id": note_id, "created": True}

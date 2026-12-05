@@ -332,12 +332,15 @@ def _ensure(md: str, key: str) -> str:
 
 
 def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *, review: str = "", quotes: list[Quote] | None = None,
-                    sessions: list[tuple[str, str]] | None = None, notes: str | None = None, with_notes_section: bool = False) -> str:
+                    sessions: list[tuple[str, str]] | None = None, notes: str | None = None, with_notes_section: bool = False,
+                    with_review: bool = True) -> str:
     """Texto de uma nota de item recém-criada: frontmatter, ``# Título`` e as seções que têm conteúdo
-    (``## Resenha`` sempre, para o usuário ter onde escrever; ``## Anotações`` só quando pedida, para pessoas)."""
+    (``## Resenha`` sempre, para o usuário ter onde escrever, salvo ``with_review=False`` — itens que só têm anotações,
+    como o filme da Akane; ``## Anotações`` só quando pedida ou com texto)."""
     front = f"---\nagente: {agent}\ntipo: {entity_type}\nid: {entity_id}\n---\n"
     md = f"{front}# {title.strip() or 'Sem título'}\n"
-    md = _ensure(replace_section(md, "resenha", review or ""), "resenha")
+    if with_review or review:
+        md = _ensure(replace_section(md, "resenha", review or ""), "resenha")
     if quotes:
         md = replace_section(md, "marcacoes", render_quotes(quotes))
     for iso, text in sorted(sessions or []):
