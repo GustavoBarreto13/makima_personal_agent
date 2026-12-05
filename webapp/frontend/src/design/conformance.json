@@ -66,6 +66,12 @@
       "birthdays",
       "cross_mentions"
     ],
+    "kurisu": [
+      "notes_per_month",
+      "words_written",
+      "orphan_notes",
+      "most_linked_notes"
+    ],
     "yato": [
       "trips",
       "days_travelled",
@@ -390,8 +396,13 @@
       "collections": [],
       "quickCapture": null,
       "stats": {
-        "page": false,
-        "metrics": []
+        "page": true,
+        "metrics": [
+          "notes_per_month",
+          "words_written",
+          "orphan_notes",
+          "most_linked_notes"
+        ]
       },
       "detail": false,
       "prefs": true,

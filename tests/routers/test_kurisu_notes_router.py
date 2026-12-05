@@ -376,6 +376,24 @@ def test_aceite_com_nota_mudada_passa_como_200_conflict(client_logado, monkeypat
     assert r.status_code == 200 and r.json()["status"] == "conflict"
 
 
+def test_stats_e_grafo_repassam_parametros_e_validam(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.stats, "get_stats_payload", lambda y, m: visto.append(("stats", y, m)) or {"status": "ok"})
+    monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d: visto.append(("graph", n, d)) or {"status": "ok"})
+    assert client_logado.get("/api/kurisu/stats?year=2026&month=3").status_code == 200
+    assert client_logado.get("/api/kurisu/stats").status_code == 200
+    assert client_logado.get("/api/kurisu/graph?note_id=n1&depth=2").status_code == 200
+    assert client_logado.get("/api/kurisu/graph").status_code == 200
+    assert visto == [("stats", 2026, 3), ("stats", 0, None), ("graph", "n1", 2), ("graph", None, 1)]
+    assert client_logado.get("/api/kurisu/stats?month=13").status_code == 422
+    assert client_logado.get("/api/kurisu/graph?depth=9").status_code == 422
+
+
+def test_stats_e_grafo_exigem_login(client_anonimo):
+    assert client_anonimo.get("/api/kurisu/stats").status_code == 401
+    assert client_anonimo.get("/api/kurisu/graph").status_code == 401
+
+
 def test_rotas_da_ia_exigem_login(client_anonimo):
     assert client_anonimo.post("/api/kurisu/ask", json={"question": "foco?"}).status_code == 401
     assert client_anonimo.post("/api/kurisu/notes/n1/ai/summary").status_code == 401

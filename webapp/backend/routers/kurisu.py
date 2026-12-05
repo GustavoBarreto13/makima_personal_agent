@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from agents.kurisu.notes import ai, attachments, entities, git_sync
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
+from agents.kurisu.notes import tools_stats as stats
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -233,6 +234,18 @@ def get_tree():
 def home():
     """Início: recentes, fixadas e contagens."""
     return _check_result(notes.home())
+
+
+@router.get("/stats")
+def get_stats(year: int = Query(0, ge=0, le=2200), month: Optional[int] = Query(None, ge=1, le=12)):
+    """Estatísticas do ano (ou de um mês) no contrato `StatsPayload` do Design System."""
+    return _check_result(stats.get_stats_payload(year, month))
+
+
+@router.get("/graph")
+def get_graph(note_id: Optional[str] = Query(None), depth: int = Query(1, ge=1, le=stats.GRAPH_MAX_DEPTH)):
+    """Grafo de notas: global (as mais ligadas) ou local (em volta de `note_id`)."""
+    return _check_result(stats.get_graph(note_id, depth))
 
 
 # ── Pastas ────────────────────────────────────────────────────────────────────

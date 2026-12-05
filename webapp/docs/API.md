@@ -1121,6 +1121,8 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `st
 | Método | Caminho | Descrição |
 |---|---|---|
 | `GET` | `/api/kurisu/home` | `{recent, pinned, counts{notes, trash}}` |
+| `GET` | `/api/kurisu/stats` | `StatsPayload` do Design System. Query: `year` (0 = ano corrente em America/Sao_Paulo), `month` (1–12, opcional; 422 fora disso). KPIs `notes_created`/`words` (comparados com o mesmo trecho do ano anterior), `notes_total`, `orphans`; `daily` = notas criadas ou editadas por dia; rankings `linked`, `stale_orphans`, `tags`, `folders`; `first_year`. Notas vindas do espelho Git (`last_source='git'`) e a lixeira não contam |
+| `GET` | `/api/kurisu/graph` | Grafo de notas: `{scope: "global"\|"local", nodes: [{id, title, folder, degree, center}], edges: [{source, target}], truncated}`. Query: `note_id` (centro; sem ele, as 400 notas mais ligadas), `depth` (1–3, padrão 1; 422 fora). 400 se `note_id` não existe |
 | `GET` | `/api/kurisu/tree` | `{folders, tags, counts{all, untagged, trash}}` — árvores com contagem (`count` da pasta inclui subpastas; `direct` é só o que está direto nela, igual à lista de `GET /notes?folder=`, que **não** desce às subpastas) |
 | `GET` | `/api/kurisu/notes` | Lista (fixadas primeiro, depois mais recentes). Query: `folder`, `tag`, `q`, `untagged`, `pinned`, `limit` (1–500, padrão 200), `offset`. `{items, has_more}` |
 | `POST` | `/api/kurisu/notes` | Cria (201). Corpo `{title?, folder?, body?, template?}`; caminho colidido ganha ` (2)` |

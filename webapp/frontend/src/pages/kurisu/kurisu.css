@@ -256,3 +256,22 @@
 .kr-ai-pick span { overflow-wrap: anywhere; }
 .kr-ai-why { display: block; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
 .kr-ai-tags { flex-direction: row; flex-wrap: wrap; gap: 8px 16px; }
+
+/* ── grafo de notas ─────────────────────────────────────────────────────────────────────────────────────────── */
+.kr-graph { width: 100%; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-paper-2); overflow: hidden; }
+.kr-graph svg { display: block; max-width: 100%; height: auto; }
+.kr-graph-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kr-graph-edge { stroke: var(--ds-line); stroke-width: 1.25; }
+.kr-graph-edge-lit { stroke: var(--ds-accent); stroke-width: 2; }
+.kr-graph-node { cursor: pointer; outline: none; }
+.kr-graph-node circle { fill: var(--ds-ink-4); stroke: var(--ds-paper-2); stroke-width: 2; }
+.kr-graph-node.is-center circle { fill: var(--ds-accent); }
+.kr-graph-node.is-picked circle { fill: var(--ds-accent); stroke: var(--ds-ink-1); }
+.kr-graph-node:focus-visible circle { stroke: var(--ds-accent); stroke-width: 3; }
+.kr-graph-node.is-dim { opacity: 0.35; }
+.kr-graph-node text { fill: var(--ds-ink-2); font-size: var(--ds-text-xs); paint-order: stroke; stroke: var(--ds-paper-2); stroke-width: 3; stroke-linejoin: round; pointer-events: none; }
+.kr-graph-note { margin: 8px 0 0; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kr-graph-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; min-height: 40px; }
+.kr-graph-pick-text { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; }
+.kr-graph-pick-text strong, .kr-graph-pick-text span { overflow-wrap: anywhere; }
+.kr-graph-pick-text span, .kr-graph-hint { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }

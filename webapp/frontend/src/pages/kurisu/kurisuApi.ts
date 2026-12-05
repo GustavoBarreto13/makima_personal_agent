@@ -4,8 +4,9 @@
 
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
+import type { StatsPayload } from '../../design/core/stats'
 import type {
-  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphPayload, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
   RenameResult, SaveResult, SearchHit, SectionResult, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
@@ -136,4 +137,9 @@ export const kurisuApi = {
 
   search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
   quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),
+
+  // ── estatísticas e grafo ─────────────────────────────────────────────────────────────────────────────────────
+  stats: (year: number) => api.get<StatsPayload & { first_year: number }>(`${BASE}/stats${q({ year })}`),
+  /** Sem `noteId`, o grafo global (as notas mais ligadas); com ele, a nota e os vizinhos até `depth` saltos. */
+  graph: (noteId?: string, depth = 1) => api.get<GraphPayload>(`${BASE}/graph${q({ note_id: noteId, depth: noteId ? depth : undefined })}`),
 }

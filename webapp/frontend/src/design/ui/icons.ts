@@ -14,7 +14,7 @@ import {
   Ban, Building2, MonitorPlay, RadioTower,
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
   GripVertical, Heading2, Hourglass, Italic, Lightbulb, ListOrdered, ListTodo, ListTree, Lock, LockOpen, Notebook, PanelRight, Pin, Quote, Sunset,
-  Table, TreePine, AlarmClock, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, type LucideIcon,
+  Table, TreePine, AlarmClock, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, type LucideIcon,
 } from 'lucide-react'
 
 export const ICONS = {
@@ -30,7 +30,7 @@ export const ICONS = {
   // tempo
   calendar: Calendar, days: CalendarDays, clock: Clock, timer: Timer, sunrise: Sunrise,
   // dados
-  stats: BarChart3, 'trend-up': TrendingUp, 'trend-down': TrendingDown, trophy: Trophy, medal: Medal, award: Award, activity: Activity,
+  graph: Network, stats: BarChart3, 'trend-up': TrendingUp, 'trend-down': TrendingDown, trophy: Trophy, medal: Medal, award: Award, activity: Activity,
   // conceitos do domínio (um ícone por conceito, em todo o app)
   task: ListChecks, habit: Repeat, goal: Target, experiment: FlaskConical, focus: Timer, inbox: Inbox,
   book: BookOpen, movie: Film, anime: Clapperboard, series: Tv, person: User, people: Users, trip: Plane, money: Wallet, bank: Banknote,

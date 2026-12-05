@@ -141,7 +141,7 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 ## Phase 8: Polish e fechamento
 
-- [ ] T068 [P] Estatísticas (`StatsPage`): notas criadas, palavras escritas, mais linkadas, órfãs e sequência; grafo local/global (carregado sob demanda)
+- [x] T068 [P] Estatísticas (`StatsPage`): notas criadas, palavras escritas, mais linkadas, órfãs e sequência; grafo local/global (carregado sob demanda)
 - [ ] T069 [P] Documentação final: `ROADMAP.md`, `docs/referencia/POSTGRES.md` (todas as tabelas), `agents/kurisu/CLAUDE.md`, `webapp/docs/*`, árvore do `CLAUDE.md`, `README.md`, `hermes/CLAUDE.md`
 - [ ] T070 Bump PATCH da constituição (`.specify/memory/constitution.md`: Kurisu = base de conhecimento + caderno de notas) e `CHANGELOG.md` `[Unreleased]` → release conforme o fluxo de versionamento do `CLAUDE.md`
 - [ ] T071 Validação final com o `quickstart.md` de ponta a ponta e `impeccable critique` na página `/kurisu`

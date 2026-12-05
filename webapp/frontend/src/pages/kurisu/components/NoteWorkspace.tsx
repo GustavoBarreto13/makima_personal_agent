@@ -379,6 +379,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
     { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
     { id: 'ai-tasks', label: 'IA: extrair tarefas…', onSelect: () => void openAi('tasks') },
+    { id: 'graph', label: 'Ver no grafo', onSelect: () => k.goto({ view: 'graph', filter: { kind: 'all' }, graphFrom: noteId }) },
     { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
     { id: 'template', label: 'Salvar como modelo', onSelect: () => void saveAsTemplate() },
     { id: 'versions', label: 'Versões…', onSelect: () => void openVersions() },

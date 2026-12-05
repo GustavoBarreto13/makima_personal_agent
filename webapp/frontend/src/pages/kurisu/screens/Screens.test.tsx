@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+// Estatísticas e grafo do Caderno (spec 080, fechamento): estados da tela e o que o clique em uma nota faz.
+
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
+import { KurisuContext, type KurisuCtx } from '../context'
+
+const api = vi.hoisted(() => ({ stats: vi.fn(), graph: vi.fn() }))
+vi.mock('../kurisuApi', () => ({ kurisuApi: api }))
+
+import Graph from './Graph'
+import { Stats } from './Stats'
+
+beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
+afterEach(() => { cleanup(); api.stats.mockReset(); api.graph.mockReset() })
+
+function ctx(over: Partial<KurisuCtx> = {}): KurisuCtx {
+  return { rev: 0, listRev: 0, today: '2026-12-05', route: { view: 'graph', filter: { kind: 'all' } }, goto: vi.fn(), openNote: vi.fn(), ...over } as unknown as KurisuCtx
+}
+const wrap = (c: KurisuCtx, ui: React.ReactElement) => render(<KurisuContext.Provider value={c}>{ui}</KurisuContext.Provider>)
+
+const node = (id: string, degree = 1, center = false) => ({ id, title: id.toUpperCase(), folder: 'Estudo', degree, center })
+
+describe('Grafo', () => {
+  it('sem nenhuma ligação, explica como criar', async () => {
+    api.graph.mockResolvedValue({ status: 'ok', scope: 'global', nodes: [], edges: [], truncated: false })
+    wrap(ctx(), <Graph />)
+    expect(await screen.findByText('Nenhuma nota ligada ainda')).toBeTruthy()
+  })
+
+  it('desenha as notas, abre a nota escolhida e permite ver em volta dela', async () => {
+    api.graph.mockResolvedValue({ status: 'ok', scope: 'global', nodes: [node('a', 2), node('b'), node('c')], edges: [{ source: 'a', target: 'b' }, { source: 'a', target: 'c' }], truncated: false })
+    const c = ctx()
+    const user = userEvent.setup()
+    wrap(c, <Graph />)
+    await user.click(await screen.findByRole('button', { name: /^A, 2 ligações/ }))
+    await user.click(screen.getByRole('button', { name: 'Abrir nota' }))
+    expect(c.openNote).toHaveBeenCalledWith('a')
+    await user.click(screen.getByRole('button', { name: 'Ver em volta' }))
+    expect(c.goto).toHaveBeenCalledWith({ view: 'graph', filter: { kind: 'all' }, graphFrom: 'a' })
+  })
+
+  it('no grafo local pede só a nota e os saltos, e avisa quando o recorte foi cortado', async () => {
+    api.graph.mockResolvedValue({ status: 'ok', scope: 'local', nodes: [node('a', 1, true), node('b')], edges: [{ source: 'a', target: 'b' }], truncated: true })
+    wrap(ctx({ route: { view: 'graph', filter: { kind: 'all' }, graphFrom: 'a' } }), <Graph />)
+    expect(await screen.findByText(/Mostrando só as 2 notas mais ligadas/)).toBeTruthy()
+    expect(api.graph).toHaveBeenCalledWith('a', 1)
+    expect(screen.getByText('Em volta de “A”')).toBeTruthy()
+  })
+
+  it('erro de rede mostra "tentar de novo"', async () => {
+    api.graph.mockRejectedValue(new Error('x'))
+    wrap(ctx(), <Graph />)
+    expect(await screen.findByRole('button', { name: /tentar/i })).toBeTruthy()
+  })
+})
+
+describe('Estatísticas', () => {
+  it('resume o ano em notas, palavras e órfãs', async () => {
+    api.stats.mockResolvedValue({
+      period: { year: 2026, month: null, label: '2026' }, previous: null, first_year: 2026, daily: [], monthly: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, value: 0 })),
+      monthlyUnit: 'notas', distribution: [], rankings: {}, records: [], moments: [],
+      kpis: [
+        { key: 'notes_created', label: 'Notas escritas', value: 12, prev: null, decimals: 0 },
+        { key: 'words', label: 'Palavras escritas', value: 3400, prev: null, decimals: 0 },
+        { key: 'notes_total', label: 'Notas no Caderno', value: 40, prev: null, decimals: 0 },
+        { key: 'orphans', label: 'Notas órfãs', value: 5, prev: null, decimals: 0 },
+      ],
+    })
+    wrap(ctx({ route: { view: 'stats', filter: { kind: 'all' } } }), <Stats />)
+    expect(await screen.findByText('12 notas escritas')).toBeTruthy()
+    expect(screen.getByText('5 notas órfãs')).toBeTruthy()
+    expect(api.stats).toHaveBeenCalledWith(2026)
+  })
+})

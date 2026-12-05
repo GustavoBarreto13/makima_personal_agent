@@ -31,6 +31,16 @@ describe('rotas do Caderno', () => {
     expect(routeFromHash('#lixeira').view).toBe('trash')
   })
 
+  it('estatísticas e grafo (global e local) fazem a ida e volta', () => {
+    expect(routeFromHash('#estatisticas').view).toBe('stats')
+    for (const r of [
+      { view: 'stats', filter: { kind: 'all' } },
+      { view: 'graph', filter: { kind: 'all' } },
+      { view: 'graph', filter: { kind: 'all' }, graphFrom: 'abc-123' },
+    ] as Route[]) expect(roundTrip(r)).toEqual(r)
+    expect(hashFor({ view: 'graph', filter: { kind: 'all' }, graphFrom: 'a/b' })).toBe('grafo/a%2Fb')
+  })
+
   it('hash com escape quebrado não derruba a leitura', () => {
     expect(routeFromHash('#notas/pasta/%E0%A4%A').view).toBe('notes')
   })

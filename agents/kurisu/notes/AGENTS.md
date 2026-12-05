@@ -87,6 +87,14 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 - **Exporter `caderno`** (`memory/exporters.py::export_caderno`, registrado em `memory/sync.py`): 1 doc por nota (sem frontmatter, título no topo, até 8.000 caracteres), fora `wiki/…`, `index.md`, `Modelos/`, lixeira e notas com menos de 20 caracteres. Depende do sync da memória unificada (spec 028, ainda não implantado no VPS) e do `VERTEX_RAG_CORPUS`; sem eles a pergunta funciona só com a busca por texto.
 - Rotas: `POST /ask`, `POST /notes/{id}/ai/{action}` e `…/accept` (`webapp/docs/API.md`). Testes: `tests/agents/test_kurisu_ai.py`, `tests/agents/test_kurisu_caderno_tools.py`.
 
+## Estatísticas e grafo (fechamento)
+
+`tools_stats.py` — duas leituras só de consulta, sem escrever nada:
+
+- `get_stats_payload(year, month)`: o `StatsPayload` do DS (mesmo molde da Komi, reaproveita `period_bounds`/`compute_streaks`). KPIs: notas e palavras **escritas** no período (com o mesmo trecho do ano anterior), notas no Caderno e **órfãs** (sem ligação nem entrando nem saindo; a pasta `Notas do dia` não conta). Série/mapa de calor = notas **criadas ou editadas** por dia (par nota × dia). Rankings: mais linkadas (notas distintas que apontam), órfãs paradas há mais tempo, tags, pastas. Recordes: dia mais produtivo, maior sequência, sequência atual, nota mais longa. Dias em America/Sao_Paulo; lixeira fora; **o que veio do espelho Git (`last_source='git'`) não conta como escrita**, para importar o vault do Obsidian não virar "1.044 notas hoje".
+- `get_graph(note_id, depth)`: `build_graph` (PURO) devolve nós (com grau), arestas únicas e o recorte — global = as `GRAPH_MAX_NODES` (400) mais ligadas; local = a nota e os vizinhos até `depth` (1–3) saltos, nos dois sentidos. `truncated` avisa o corte. Só notas ativas.
+- Rotas `GET /stats` e `GET /graph`. Front: `screens/Stats.tsx` (`StatsPage`) e `screens/Graph.tsx` (carregado com `lazy`; disposição por forças determinística em `lib/graphLayout.ts`). Testes: `tests/agents/test_kurisu_stats.py`.
+
 ## Arquivos
 
 | Arquivo | O que é |
@@ -103,6 +111,7 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 | `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
 | `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |
 | `ai_merge.py` | fatia 5c: `enabled`, `validate` (travas puras), `build_prompt`, `resolve` (Gemini) e `MergeUnavailable`; tabela `kurisu_merges` (schema v7) |
+| `tools_stats.py` | fechamento: `get_stats_payload`, `get_graph` + peças puras `build_stats_payload`, `build_graph` |
 | `ai.py` | fatia 6: `ask`, `propose`, `accept` + peças puras (`excerpt`, `sanitize_tags/tasks`, `append_block`, `rag_note_id`, prompts) |
 | `git_scope.py` | motor PURO (fatia 5b): escopo do espelho (`parse`, `in_scope`, `is_readonly`, `local_items`, `note_sync`) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |

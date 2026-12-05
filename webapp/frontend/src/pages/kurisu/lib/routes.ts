@@ -4,7 +4,7 @@
 
 import type { NoteFilter } from '../types'
 
-export type ViewId = 'home' | 'notes' | 'trash'
+export type ViewId = 'home' | 'notes' | 'trash' | 'stats' | 'graph'
 
 export interface Route {
   view: ViewId
@@ -12,9 +12,11 @@ export interface Route {
   filter: NoteFilter
   /** Nota aberta (#nota/<id>). */
   noteId?: string
+  /** Grafo local: nota central (#grafo/<id>). Sem ela, o grafo é o global. */
+  graphFrom?: string
 }
 
-export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira' }
+export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo' }
 
 const ALL: NoteFilter = { kind: 'all' }
 
@@ -26,6 +28,8 @@ export function routeFromHash(hash: string): Route {
   const [head, a, ...rest] = parts
   if (head === 'nota' && a) return { view: 'notes', filter: ALL, noteId: a }
   if (head === 'lixeira') return { view: 'trash', filter: ALL }
+  if (head === 'estatisticas') return { view: 'stats', filter: ALL }
+  if (head === 'grafo') return a ? { view: 'graph', filter: ALL, graphFrom: a } : { view: 'graph', filter: ALL }
   if (head === 'notas') {
     const value = rest.join('/')
     if (a === 'pasta' && value) return { view: 'notes', filter: { kind: 'folder', path: value } }
@@ -41,6 +45,8 @@ export function routeFromHash(hash: string): Route {
 export function hashFor(route: Route): string {
   if (route.noteId) return `nota/${encodeURIComponent(route.noteId)}`
   if (route.view === 'trash') return VIEW_HASH.trash
+  if (route.view === 'stats') return VIEW_HASH.stats
+  if (route.view === 'graph') return route.graphFrom ? `${VIEW_HASH.graph}/${encodeURIComponent(route.graphFrom)}` : VIEW_HASH.graph
   if (route.view === 'home') return VIEW_HASH.home
   const f = route.filter
   const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/')

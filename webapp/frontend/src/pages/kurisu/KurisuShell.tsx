@@ -3,10 +3,10 @@
 // (para [[links]]), a gravação automática (um NoteSaver para o app todo, para gravar mesmo ao trocar de tela)
 // e as ações comuns (nova nota, abrir nota, seletor rápido Ctrl+O).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, Button, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, Button, LoadingState, Page, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { toast } from '../../design/headless/toast'
@@ -28,14 +28,20 @@ import { SyncProvider, useSync } from './lib/SyncProvider'
 import { useLoad } from './lib/useLoad'
 import { Home } from './screens/Home'
 import { Notes } from './screens/Notes'
+import { Stats } from './screens/Stats'
 import { Trash } from './screens/Trash'
 import type { NoteFilter, NoteSummary } from './types'
 import './kurisu.css'
 
+// O grafo (desenho + disposição das forças) só carrega quando alguém abre a tela.
+const Graph = lazy(() => import('./screens/Graph'))
+
 const AGENT = getAgent('kurisu')
 
-const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira' }
-const SUBTITLES: Record<ViewId, string> = { home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas' }
+const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira', stats: 'Estatísticas', graph: 'Grafo' }
+const SUBTITLES: Record<ViewId, string> = {
+  home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Quem aponta para quem',
+}
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }]
 const NO_INDEX: NoteSummary[] = []
 const ALL: NoteFilter = { kind: 'all' }
@@ -162,11 +168,16 @@ function KurisuApp() {
       { id: 'home', label: 'Início', icon: 'home', key: 'h' },
       { id: 'daily', label: 'Hoje', icon: 'calendar', key: 'd' },
       { id: 'notes', label: 'Notas', icon: 'journal', key: 'o', count: tree?.counts.all || undefined },
+      { id: 'graph', label: 'Grafo', icon: 'graph', key: 'f' },
+      { id: 'stats', label: 'Estatísticas', icon: 'stats', key: 'e' },
       { id: 'trash', label: 'Lixeira', icon: 'archive', key: 'l', count: tree?.counts.trash || undefined },
     ],
   }]
 
-  const SCREENS: Record<ViewId, () => React.ReactElement> = { home: () => <Home />, notes: () => <Notes />, trash: () => <Trash /> }
+  const SCREENS: Record<ViewId, () => React.ReactElement> = {
+    home: () => <Home />, notes: () => <Notes />, trash: () => <Trash />, stats: () => <Stats />,
+    graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
+  }
   const onNavigate = (id: string) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }
 
   return (
@@ -192,6 +203,8 @@ function KurisuApp() {
           { id: 'kurisu.open', label: 'Abrir nota…', icon: 'search', keywords: 'buscar achar ir para nota', run: openQuick },
           { id: 'kurisu.trash', label: 'Ver a lixeira', icon: 'archive', keywords: 'apagadas restaurar', run: () => goto('trash') },
           { id: 'kurisu.sync', label: 'Sincronizar com o Obsidian…', icon: 'refresh', keywords: 'git github obsidian espelho vault sincronização', run: () => setSyncOpen(true) },
+          { id: 'kurisu.graph', label: 'Ver o grafo de notas', icon: 'graph', keywords: 'ligações links mapa conexões', run: () => goto({ view: 'graph', filter: ALL }) },
+          { id: 'kurisu.stats', label: 'Ver as estatísticas', icon: 'stats', keywords: 'palavras escritas sequência órfãs números', run: () => goto('stats') },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
         ]}
         preferences={

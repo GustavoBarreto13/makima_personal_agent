@@ -66,6 +66,16 @@ export interface HomePayload {
   counts: { notes: number; trash: number }
 }
 
+/** Grafo de notas (`GET /graph`): nós com o número de ligações e arestas únicas. */
+export interface GraphPayload {
+  status: 'ok'
+  scope: 'global' | 'local'
+  nodes: { id: string; title: string; folder: string; degree: number; center: boolean }[]
+  edges: { source: string; target: string }[]
+  /** O recorte passou do limite de nós: só os mais ligados vieram. */
+  truncated: boolean
+}
+
 export interface SearchHit { note: NoteSummary; snippet: string }
 export interface QuickHit { id: string; title: string; path: string }
 
