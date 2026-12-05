@@ -6,8 +6,9 @@ import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import {
   Button, Chip, DetailPage, EmptyState, ErrorState, Field, Icon, IconButton, InfoRow, LoadingState, Menu, Page, ProgressBar, RateInput, SectionHeader,
-  Select, Stars, StatusChip, Tag, TagInput, Textarea, hueFromName, type MenuItem,
+  Select, Stars, StatusChip, Tag, TagInput, hueFromName, type MenuItem,
 } from '../../../design'
+import { ItemNoteField } from '../../kurisu/components/ItemNoteField'
 import { AddToListModal } from '../components/AddToListModal'
 import { useMarin } from '../context'
 import { epLabel, nextEpisode } from '../lib/log'
@@ -26,7 +27,6 @@ export function AnimeDetail({ id }: { id: string }) {
   const [tab, setTab] = useState('geral')
   const [menu, setMenu] = useState(false)
   const [listDialog, setListDialog] = useState(false)
-  const [notes, setNotes] = useState<string | null>(null)
 
   const back = () => marin.goto('catalog')
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
@@ -106,8 +106,6 @@ export function AnimeDetail({ id }: { id: string }) {
     anime.abandoned ? { title: 'Abandonado em', value: fmtDate(anime.abandoned) } : null,
   ].filter((x): x is { title: string; value: string } => !!x)
 
-  const savedNotes = anime.notes
-  const draftNotes = notes ?? savedNotes
   const tone = STATUS[anime.status].tone
 
   return (
@@ -187,15 +185,7 @@ export function AnimeDetail({ id }: { id: string }) {
                   </section>
                   <section aria-labelledby="mr-caderno">
                     <SectionHeader title="Caderno da Marin" id="mr-caderno" />
-                    <div className="ds-stack">
-                      <Field label="Anotações sobre o anime" hint="Soltas, só suas. A anotação de cada sessão fica em Sessões.">
-                        {(a) => <Textarea {...a} rows={6} value={draftNotes} onChange={(e) => setNotes(e.target.value)} />}
-                      </Field>
-                      <div className="ds-inline">
-                        <Button variant="primary" icon="check" disabled={draftNotes === savedNotes} onClick={() => { void act(() => marinApi.setNotes(anime.id, draftNotes), 'Anotações salvas').then(() => setNotes(null)) }}>Salvar anotações</Button>
-                        {draftNotes !== savedNotes && <Button variant="ghost" onClick={() => setNotes(null)}>Descartar</Button>}
-                      </div>
-                    </div>
+                    <ItemNoteField agent="marin" type="anime" id={anime.id} section="resenha" label="Anotações sobre o anime" placeholder="Soltas, só suas. A anotação de cada sessão fica em Sessões." />
                   </section>
                 </div>
                 <div className="ds-list">{facts.map((f) => <InfoRow key={f.title} title={f.title} value={f.value} />)}</div>

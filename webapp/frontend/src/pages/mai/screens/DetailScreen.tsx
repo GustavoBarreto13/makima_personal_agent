@@ -13,6 +13,7 @@ import { PosterCard } from '../components/PosterCard'
 import { StatusChip } from '../components/StatusChip'
 import { Stars, RateInput } from '../components/Stars'
 import { SeasonAccordion } from '../components/SeasonAccordion'
+import { ItemNoteField } from '../../kurisu/components/ItemNoteField'
 import { IconArrowL, IconEdit, IconRefresh, IconTrash, IconCheck } from '../components/MaiIcons'
 
 interface Props {
@@ -260,12 +261,11 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
               <div className="detail-empty">Sinopse não disponível.</div>
             )}
 
-            {s.notes && (
-              <div className="notes-block">
-                <span className="nb-tag">🐰 Notas</span>
-                {s.notes}
-              </div>
-            )}
+            {/* Anotações da série: moram na nota do Caderno da Kurisu (spec 080, fatia 3b). O campo usa o editor do Design
+                System, em cartão próprio (tokens --ds-*) para ler bem em qualquer tema do shell da Mai. */}
+            <div className="mai-note-field" data-agent="mai">
+              <ItemNoteField agent="mai" type="series" id={s.id} section="resenha" label="Anotações sobre a série" placeholder="Soltas, só suas. A resenha de cada sessão fica em Diário." />
+            </div>
           </div>
 
           {/* Metadados da série */}

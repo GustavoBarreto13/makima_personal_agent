@@ -6,8 +6,9 @@ import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import {
   Button, Chip, DetailPage, EmptyState, ErrorState, Field, Icon, IconButton, InfoRow, Input, LoadingState, Menu, Modal, Page, SectionHeader, Select, Stars, StatusChip,
-  Tag, Textarea, hueFromName, type MenuItem,
+  Tag, hueFromName, type MenuItem,
 } from '../../../design'
+import { ItemNoteField } from '../../kurisu/components/ItemNoteField'
 import { akaneApi } from '../akaneApi'
 import { AddToListModal } from '../components/AddToListModal'
 import { CatalogEditor } from '../components/CatalogEditor'
@@ -38,7 +39,6 @@ export function MovieDetail({ id }: { id: string }) {
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [editing, setEditing] = useState<DiaryEntry | null>(null)
-  const [notes, setNotes] = useState<string | null>(null)
 
   const back = () => akane.goto('films')
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
@@ -87,9 +87,6 @@ export function MovieDetail({ id }: { id: string }) {
     movie.original_language ? { title: 'Idioma original', value: languageName(movie.original_language) } : null,
     movie.countries?.length ? { title: 'Países', value: movie.countries.map(countryName).join(', ') } : null,
   ].filter((x): x is { title: string; value: string } => !!x)
-
-  const savedNotes = movie.notes ?? ''
-  const draftNotes = notes ?? savedNotes
 
   return (
     <Page>
@@ -150,12 +147,7 @@ export function MovieDetail({ id }: { id: string }) {
                   </section>
                   <section aria-labelledby="ax-notas">
                     <SectionHeader title="Notas" id="ax-notas" />
-                    <div className="ds-stack">
-                      <Field label="Anotações sobre o filme" hint="Soltas, só suas. A resenha de cada sessão fica em Sessões.">
-                        {(a) => <Textarea {...a} rows={6} value={draftNotes} onChange={(e) => setNotes(e.target.value)} />}
-                      </Field>
-                      <div><Button variant="primary" icon="check" disabled={draftNotes === savedNotes} onClick={() => { void act(() => akaneApi.setNotes(movie.id, draftNotes), 'Anotações salvas').then(() => setNotes(null)) }}>Salvar anotações</Button></div>
-                    </div>
+                    <ItemNoteField agent="akane" type="movie" id={movie.id} section="anotacoes" label="Anotações sobre o filme" placeholder="Soltas, só suas. A resenha de cada sessão fica em Sessões." />
                   </section>
                 </div>
                 {facts.length > 0 && <div className="ds-list">{facts.map((f) => <InfoRow key={f.title} title={f.title} value={f.value} />)}</div>}

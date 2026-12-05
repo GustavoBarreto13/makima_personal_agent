@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
   lists: vi.fn(), listDetail: vi.fn(), createList: vi.fn(), updateList: vi.fn(), deleteList: vi.fn(), addToList: vi.fn(), removeFromList: vi.fn(), tags: vi.fn(),
 }))
 vi.mock('./marinApi', () => ({ marinApi: api }))
+// As anotações moram na nota do anime no Caderno (spec 080, fatia 3b): a página lê e grava pela API da Kurisu.
+const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn() }))
+vi.mock('../kurisu/kurisuApi', () => ({ kurisuApi: kurisu }))
 
 import { MarinShell } from './MarinShell'
 import { normalizeAnime, normalizeEpisode, normalizeList, normalizeListItem, normalizeSession } from './lib/normalize'
@@ -38,6 +41,10 @@ beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset())
+  Object.values(kurisu).forEach((m) => m.mockReset())
+  kurisu.itemText.mockResolvedValue({ status: 'ok', note_id: 'n1', text: 'ótimo', hash: 'h1' })
+  kurisu.putSection.mockResolvedValue({ status: 'ok', note_id: 'n1', text: '', hash: 'h2', warnings: [] })
+  kurisu.openItemNote.mockResolvedValue({ status: 'ok', note: { id: 'n1' } })
   api.list.mockResolvedValue([ANIME()])
   api.favorites.mockResolvedValue([])
   api.detail.mockImplementation(async () => detail())
@@ -103,13 +110,12 @@ describe('detalhe do anime', () => {
     await waitFor(() => expect(api.rate).toHaveBeenLastCalledWith('a1', 4))     // a nota 8/10 de antes
   })
 
-  it('salvar o Caderno só liga quando o texto muda', async () => {
+  it('as anotações são a seção Resenha da nota do anime no Caderno, e "Abrir no Caderno" abre a nota', async () => {
     const user = await openAt('#anime/a1', 'Uma maga elfa depois da jornada.')
-    const save = screen.getByRole('button', { name: 'Salvar anotações' })
-    expect((save as HTMLButtonElement).disabled).toBe(true)
-    await user.type(screen.getByLabelText('Anotações sobre o anime'), ' demais')
-    await user.click(save)
-    await waitFor(() => expect(api.setNotes).toHaveBeenCalledWith('a1', 'ótimo demais'))
+    expect(await screen.findByText('ótimo', {}, { timeout: 5000 })).toBeTruthy()
+    expect(kurisu.itemText).toHaveBeenCalledWith('marin', 'anime', 'a1', 'resenha', undefined)
+    await user.click(screen.getByRole('button', { name: 'Abrir no Caderno' }))
+    await waitFor(() => expect(kurisu.openItemNote).toHaveBeenCalledWith('marin', 'anime', 'a1'))
   })
 
   it('etiquetas: adicionar e remover chamam a API certa', async () => {

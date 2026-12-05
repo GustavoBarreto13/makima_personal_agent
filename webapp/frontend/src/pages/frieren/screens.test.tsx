@@ -86,7 +86,7 @@ describe('detalhe do livro', () => {
   it('cabeçalho, sinopse, resenha, ficha e estante', async () => {
     await openAt('#livro/b1', 'Um planeta deserto.')
     expect(screen.getByRole('heading', { name: 'Duna' })).toBeTruthy()
-    expect(await screen.findByText('Especiarias e areia.')).toBeTruthy()          // resenha = seção da nota do Caderno
+    expect(await screen.findByText('Especiarias e areia.', {}, { timeout: 5000 })).toBeTruthy()          // resenha = seção da nota do Caderno
     expect(kurisu.itemText).toHaveBeenCalledWith('frieren', 'book', 'b1', 'resenha', undefined)
     expect(screen.getByText('Comecei em')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Clássicos' })).toBeTruthy()

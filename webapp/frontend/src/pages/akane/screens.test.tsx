@@ -18,6 +18,9 @@ const api = vi.hoisted(() => ({
   addVault: vi.fn(), deleteVault: vi.fn(), updateDiaryEntry: vi.fn(), createWatchLocation: vi.fn(),
 }))
 vi.mock('./akaneApi', () => ({ akaneApi: api }))
+// As anotações moram na nota do filme no Caderno (spec 080, fatia 3b): a página lê e grava pela API da Kurisu.
+const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn() }))
+vi.mock('../kurisu/kurisuApi', () => ({ kurisuApi: kurisu }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 
 import { AkaneShell } from './AkaneShell'
@@ -59,6 +62,10 @@ beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset())
+  Object.values(kurisu).forEach((m) => m.mockReset())
+  kurisu.itemText.mockResolvedValue({ status: 'ok', note_id: 'n1', text: 'Rever com calma', hash: 'h1' })
+  kurisu.putSection.mockResolvedValue({ status: 'ok', note_id: 'n1', text: '', hash: 'h2', warnings: [] })
+  kurisu.openItemNote.mockResolvedValue({ status: 'ok', note: { id: 'n1' } })
   api.watchLocations.mockResolvedValue({ status: 'ok', locations: [] })
   api.detail.mockResolvedValue(DETAIL)
   api.like.mockResolvedValue({ status: 'ok' })
@@ -133,7 +140,7 @@ describe('detalhe do filme', () => {
     expect(screen.getByText('Obra-prima')).toBeTruthy()                                   // a resenha da sessão
     expect(screen.getByRole('button', { name: /Editar sessão de/ })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Notas' })).toBeTruthy()
-    expect(screen.getByLabelText('Anotações sobre o filme')).toBeTruthy()
+    expect(await screen.findByLabelText('Anotações sobre o filme', {}, { timeout: 5000 })).toBeTruthy()   // seção da nota do Caderno
     // só sobram duas abas: a página do filme e o Cofre
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Visão geral', 'Cofre (1)'])
   })
@@ -142,17 +149,15 @@ describe('detalhe do filme', () => {
     api.detail.mockResolvedValue({ ...DETAIL, diary: [] })
     await detail()
     expect(screen.getByText('Nenhuma sessão ainda')).toBeTruthy()
-    expect(screen.getByLabelText('Anotações sobre o filme')).toBeTruthy()
+    expect(await screen.findByLabelText('Anotações sobre o filme', {}, { timeout: 5000 })).toBeTruthy()
   })
 
-  it('anotações só podem ser salvas depois de mudar', async () => {
+  it('as anotações são a seção Anotações da nota do filme no Caderno, e "Abrir no Caderno" abre a nota', async () => {
     const user = await detail()
-    const save = screen.getByRole('button', { name: 'Salvar anotações' }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    await user.type(screen.getByLabelText('Anotações sobre o filme'), 'Rever com calma')
-    expect(save.disabled).toBe(false)
-    await user.click(save)
-    await waitFor(() => expect(api.setNotes).toHaveBeenCalledWith('m1', 'Rever com calma'))
+    expect(await screen.findByText('Rever com calma', {}, { timeout: 5000 })).toBeTruthy()
+    expect(kurisu.itemText).toHaveBeenCalledWith('akane', 'movie', 'm1', 'anotacoes', undefined)
+    await user.click(screen.getByRole('button', { name: 'Abrir no Caderno' }))
+    await waitFor(() => expect(kurisu.openItemNote).toHaveBeenCalledWith('akane', 'movie', 'm1'))
   })
 
   it('sessões: excluir pede confirmação e o Desfazer recria a sessão do mesmo filme', async () => {

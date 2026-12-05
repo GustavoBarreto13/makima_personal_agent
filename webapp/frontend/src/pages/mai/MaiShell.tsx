@@ -18,6 +18,7 @@ import { DetailScreen }    from './screens/DetailScreen'
 // Componentes
 import { NextBar }  from './components/NextBar'
 import { Toast }    from './components/Toast'
+import { ToastHost } from '../../design'
 import {
   IconHome, IconGrid, IconBook, IconList,
   IconCalendar, IconBarChart, IconPlus, IconSettings,
@@ -190,6 +191,8 @@ export function MaiShell() {
       data-accent={tweaks.accent}
       data-density={tweaks.density}
     >
+      {/* Avisos do Design System (o campo de anotações da série usa o editor do Caderno, que avisa por eles) */}
+      <ToastHost />
       {/* ── Sidebar ──────────────────────────────────────────────────── */}
       <aside className="mai-side">
         {/* Brand — clicável para ir ao Início */}
