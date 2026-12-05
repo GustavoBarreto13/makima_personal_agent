@@ -2,7 +2,8 @@
 // (o EditLogModal do shell antigo). O servidor recalcula o avanço a partir da posição nova.
 
 import { useState } from 'react'
-import { Button, DatePicker, Field, Modal, NumberInput, Textarea } from '../../../design'
+import { Button, DatePicker, Field, Modal, NumberInput } from '../../../design'
+import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { toast } from '../../../design/headless/toast'
 import { useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
@@ -56,7 +57,7 @@ export function SessionEditor({ session, onClose }: { session: Session; onClose:
           </Field>
         </div>
         <Field label="Nota do dia" hint="Deixe vazio para apagar.">
-          {(a) => <Textarea {...a} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
+          {() => <SessionTextField label="Nota do dia" onSubmit={() => void submit()} value={note} onChange={setNote} />}
         </Field>
         {error?.field === 'form' && <p className="ds-errmsg" role="alert">{error.message}</p>}
       </div>

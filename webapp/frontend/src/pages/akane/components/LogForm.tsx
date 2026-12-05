@@ -3,10 +3,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
-  Button, Chip, DatePicker, Field, Icon, Img, Input, Modal, PersonPicker, RateInput, TagInput, Textarea,
+  Button, Chip, DatePicker, Field, Icon, Img, Input, Modal, PersonPicker, RateInput, TagInput,
   type PersonOption,
 } from '../../../design'
 import { komiApi } from '../../komi/komiApi'
+import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import { validateDraft, type CaptureIssues, type LogDraft } from '../lib/log'
@@ -140,7 +141,7 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
           )}
         </Field>
         <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={d.tags} onChange={(tags) => set({ tags })} />}</Field>
-        <Field label="Resenha">{(a) => <Textarea {...a} rows={3} value={d.review} placeholder="O que ficou na cabeça?" onChange={(e) => set({ review: e.target.value })} />}</Field>
+        <Field label="Resenha">{() => <SessionTextField size="roomy" label="Resenha" onSubmit={() => void submit()} value={d.review} placeholder="O que ficou na cabeça?" onChange={(review) => set({ review })} />}</Field>
 
         {error?.field === 'form' && <p className="ds-errmsg" role="alert">{error.message}</p>}
       </div>

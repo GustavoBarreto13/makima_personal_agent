@@ -3,7 +3,8 @@
 // nota e uma linha sobre a sessão. Ctrl+Enter salva.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput, Textarea } from '../../../design'
+import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput } from '../../../design'
+import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { useMarin } from '../context'
 import { nextEpisode, searchAnimes, validateDraft, type LogDraft } from '../lib/log'
 import { malLabel } from '../lib/score'
@@ -118,7 +119,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
         </div>
 
         <Field label="Uma linha sobre a sessão" hint="Opcional.">
-          {(a) => <Textarea {...a} rows={2} value={d.notes} placeholder="O que ficou da sessão?" onChange={(e) => set({ notes: e.target.value })} />}
+          {() => <SessionTextField label="Uma linha sobre a sessão" onSubmit={() => void submit()} value={d.notes} placeholder="O que ficou da sessão?" onChange={(notes) => set({ notes })} />}
         </Field>
 
         {error?.field === 'form' && <p className="ds-errmsg" role="alert">{error.message}</p>}

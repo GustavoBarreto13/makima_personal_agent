@@ -1,9 +1,10 @@
 // Editar uma sessão do diário: data, nota, onde, com quem, etiquetas e resenha.
 
 import { useState } from 'react'
-import { Button, DatePicker, Field, Modal, PersonPicker, RateInput, TagInput, Textarea, type PersonOption } from '../../../design'
+import { Button, DatePicker, Field, Modal, PersonPicker, RateInput, TagInput, type PersonOption } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { komiApi } from '../../komi/komiApi'
+import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import type { DiaryEntry } from '../types'
@@ -68,7 +69,7 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
           )}
         </Field>
         <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={tags} onChange={setTags} />}</Field>
-        <Field label="Resenha">{(a) => <Textarea {...a} rows={4} value={review} onChange={(e) => setReview(e.target.value)} />}</Field>
+        <Field label="Resenha">{() => <SessionTextField size="roomy" label="Resenha" value={review} onChange={setReview} />}</Field>
         {error && !error.includes('data') && <p className="ds-errmsg" role="alert">{error}</p>}
       </div>
     </Modal>

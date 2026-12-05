@@ -4,7 +4,8 @@
 // o dia, uma linha sobre hoje e, se terminou, a nota de meia a cinco estrelas. Ctrl+Enter salva.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput, Textarea, Toggle } from '../../../design'
+import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput, Toggle } from '../../../design'
+import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { useFrieren } from '../context'
 import { searchBooks, validateDraft, type LogDraft } from '../lib/log'
 import { STATUS } from '../lib/status'
@@ -134,7 +135,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
         )}
 
         <Field label="Uma linha sobre hoje" hint="Opcional.">
-          {(a) => <Textarea {...a} rows={2} value={d.note} placeholder="O que ficou de hoje?" onChange={(e) => set({ note: e.target.value })} />}
+          {() => <SessionTextField label="Uma linha sobre hoje" onSubmit={() => void submit()} value={d.note} placeholder="O que ficou de hoje?" onChange={(note) => set({ note })} />}
         </Field>
 
         {error?.field === 'form' && <p className="ds-errmsg" role="alert">{error.message}</p>}

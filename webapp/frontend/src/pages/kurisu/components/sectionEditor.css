@@ -15,3 +15,12 @@
 
 .kr-sec-skel { height: 6.5rem; border-radius: var(--ds-r-md); background: var(--ds-mist); }
 .kr-sec-fail { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); color: var(--ds-ink-2); }
+
+/* Texto de sessão dentro de um formulário (SessionTextEditor): sem o "Salvo no Caderno" — quem salva é o formulário. */
+.kr-sess .kr-sec-doc { min-height: 4rem; }
+.kr-sess[data-size="roomy"] .kr-sec-doc { min-height: 7rem; }
+.kr-sess .kr-sec-doc.kr-sec-skel { height: auto; min-height: 4rem; padding: 0; }
+.kr-sess[data-size="roomy"] .kr-sec-doc.kr-sec-skel { min-height: 7rem; }
+
+/* Com a dica do campo à mostra, a do próprio editor ("Comece a escrever…") sai: duas dicas empilhadas se leem mal. */
+.kr-sec-doc:has(.kr-sec-hint) .cm-placeholder { display: none; }

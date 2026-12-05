@@ -12,6 +12,7 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react'
 import type { Series } from '../types'
 import { maiApi, type TMDBSearchResult } from '../maiApi'
+import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { RateInput } from '../components/Stars'
 import { IconX, IconTv, IconSearch } from '../components/MaiIcons'
 
@@ -432,12 +433,9 @@ export function LogWatchModal({ prefilledSeriesId, prefilledTitle, onClose, onSu
             <label className="modal-label">
               Impressões <span className="ml-hint">(opcional)</span>
             </label>
-            <textarea
-              className="note-input"
-              placeholder="O que achou desta sessão…"
-              value={review}
-              onChange={e => setReview(e.target.value)}
-            />
+            <div data-agent="mai">
+              <SessionTextField size="roomy" label="Impressões" placeholder="O que achou desta sessão…" value={review} onChange={setReview} />
+            </div>
           </div>
 
           {/* Mensagem de erro (validação ou falha de API) */}

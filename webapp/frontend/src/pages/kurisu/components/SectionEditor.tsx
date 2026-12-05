@@ -3,13 +3,12 @@
 // `[[links]]` e #tags ficam para o Caderno. Grava sozinho (um pedido por vez); se o texto mudou em outro lugar, nada é
 // sobrescrito: a versão digitada fica numa cópia no Caderno e o campo mostra o texto atual.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from '../../../design/headless/toast'
-import { NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle } from '../../../design/ui/note-editor'
-import { refDeepLink } from '../../violet/lib/refs'
+import { NoteEditor, type NoteEditorHandle } from '../../../design/ui/note-editor'
 import { kurisuApi } from '../kurisuApi'
-import type { ItemSection, RefProvider } from '../types'
+import type { ItemSection } from '../types'
+import { useNoteCompletion } from './useNoteCompletion'
 import './sectionEditor.css'
 
 type Status = 'saved' | 'dirty' | 'error'
@@ -31,7 +30,6 @@ export interface SectionEditorProps {
 }
 
 export function SectionEditor({ agent, type, id, section, date, label, placeholder, onSaved, onNote }: SectionEditorProps) {
-  const navigate = useNavigate()
   const editorRef = useRef<NoteEditorHandle>(null)
   const [load, setLoad] = useState<'loading' | 'ok' | 'error'>('loading')
   const [initial, setInitial] = useState('')
@@ -96,29 +94,7 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
   const onChange = useCallback((_: string, text: string) => { latest.current = text; setEmpty(!text.trim()); setStatus('dirty'); void flush() }, [flush])
   const onType = useCallback(() => setStatus((s) => (s === 'dirty' ? s : 'dirty')), [])
 
-  // `@` e `/` com os mesmos provedores do Caderno e da Violet.
-  const providers = useRef<Promise<RefProvider[]> | null>(null)
-  const data = useMemo<CompletionData>(() => ({
-    notes: () => [],
-    tags: () => [],
-    people: async (q) => (await kurisuApi.people(q)).people.map((p) => ({ id: p.id, name: p.name, hint: p.relationship ?? undefined })),
-    agents: () => {
-      if (!providers.current) providers.current = kurisuApi.refProviders().catch((e: unknown) => { providers.current = null; throw e })
-      return providers.current
-    },
-    refs: async (a, q) => (await kurisuApi.refSearch(a, q)).results.map((r) => ({
-      agent: r.agent, type: r.entity_type, id: r.entity_id, label: r.label, hint: r.sublabel ?? undefined,
-    })),
-  }), [])
-
-  const preview = useMemo<LivePreviewOptions>(() => ({
-    resolveNote: () => false,
-    onOpenNote: () => toast('Abra a nota no Caderno para seguir esse link.', { tone: 'info' }),
-    onTag: () => undefined,
-    onOpenLink: (href) => { if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer') },
-    onOpenPerson: (pid) => navigate(`/people#pessoa/${encodeURIComponent(pid)}`),
-    onOpenRef: (a, t, rid) => navigate(refDeepLink(a, t, rid)),
-  }), [navigate])
+  const { data, preview } = useNoteCompletion()
 
   if (load === 'loading') return <div className="kr-sec" aria-busy="true"><div className="kr-sec-skel" /></div>
   if (load === 'error') {
@@ -131,7 +107,11 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
   }
   return (
     <div className="kr-sec" data-status={status}>
-      <div className="kr-sec-doc" aria-label={label}>
+      <div
+        className="kr-sec-doc" aria-label={label}
+        // Clicar no vazio do cartão (abaixo da última linha) leva o cursor ao fim, como num campo de texto comum.
+        onMouseDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('ds-note-doc')) { e.preventDefault(); editorRef.current?.focus(true) } }}
+      >
         <NoteEditor
           ref={editorRef}
           key={key}

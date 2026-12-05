@@ -334,6 +334,6 @@ O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são
 - **Agente → nota:** `log_watch` e `set_notes` chamam `_push_note`. O TMDB não grava texto.
 - **Shell legado:** o `MaiShell` monta o `ToastHost` do DS e `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as cores da própria Mai (o tema do DS segue o do sistema, o da Mai é claro).
 - **Limites conhecidos:** `log_watch` usa `date.today()` (UTC do servidor — bug anterior, não tratado aqui); "Abrir a série" na faixa da nota cai em `/series` (sem rota por item).
-- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". Formulários de sessão seguem com `<textarea>` e o texto chega à nota pelo espelho. Nenhuma mudança no `toolset.py`.
+- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". O modal de sessão (`LogWatchModal`) usa o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `resenha`/`sessao`). Nenhuma mudança no `toolset.py`.
 - Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
 
