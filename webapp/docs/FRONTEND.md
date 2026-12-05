@@ -62,6 +62,7 @@ webapp/frontend/
         ├── marin.png
         ├── mai.png
         ├── komi.png
+        ├── kurisu.png
         ├── yato.png
         └── makima.png
 ```
