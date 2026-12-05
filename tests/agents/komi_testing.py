@@ -29,7 +29,23 @@ def reset_komi_schema() -> None:
         with conn.cursor() as cur:
             cur.execute(f"DROP TABLE IF EXISTS {KOMI_TABLES.replace(' ', ', ')} CASCADE")
     schema.reset_for_tests()
+    _esquecer_schema_do_caderno()
     assert schema.ensure_schema(force=True), "não foi possível aplicar o schema da Komi no banco de teste"
+
+
+def _esquecer_schema_do_caderno() -> None:
+    """Zerar a memória do ``ensure_schema`` do Caderno da Kurisu (spec 080).
+
+    As anotações da Komi refletem na nota do Caderno (``notes_bridge``), o que pode aplicar o schema da Kurisu no
+    banco do teste. Como o flag vive no processo, sem este reset o banco temporário seguinte (que não tem essas tabelas)
+    seria tratado como já preparado.
+    """
+    try:
+        from agents.kurisu.notes import schema as kurisu_schema  # noqa: PLC0415
+
+        kurisu_schema.reset_for_tests()
+    except Exception:  # noqa: BLE001 — a Kurisu é opcional para quem só testa a Komi
+        pass
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -86,6 +102,7 @@ def banco_completo(nome: str = "komi_prov_pytest"):
         from agents.komi import integration
         schema.reset_for_tests()
         integration.reset_providers()
+        _esquecer_schema_do_caderno()
         yield novo
     finally:
         if violet is not None:

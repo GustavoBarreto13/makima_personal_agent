@@ -26,6 +26,33 @@ KINDS = ("presente", "gosta", "nao_gosta", "nota")
 STATUSES = ("ativa", "sugerida", "descartada")
 
 
+def _refletir(person_id: str) -> None:
+    """Pôr as anotações ativas da pessoa na nota dela do Caderno (spec 080). Best-effort: nunca derruba a anotação."""
+    try:
+        from agents.komi import notes_bridge  # noqa: PLC0415 — a Kurisu é opcional; evita ciclo
+
+        notes_bridge.push_person(person_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _esquecer(person_id: str, texto: str) -> None:
+    """Tirar da nota do Caderno a linha de uma anotação apagada ou editada. Best-effort."""
+    try:
+        from agents.komi import notes_bridge  # noqa: PLC0415
+
+        notes_bridge.forget_note(person_id, texto)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _anotacao(cur, note_id: int) -> dict | None:
+    """``person_id``, ``text`` e ``status`` de uma anotação viva (ou ``None``), para os ganchos do Caderno."""
+    cur.execute("SELECT person_id, text, status FROM person_notes WHERE id = %s AND deleted = FALSE", (note_id,))
+    r = cur.fetchone()
+    return {"person_id": valor(r, 0, "person_id"), "text": valor(r, 1, "text"), "status": valor(r, 2, "status")} if r else None
+
+
 def _serializar(r: dict) -> dict:
     """Converter uma linha de ``person_notes`` no formato devolvido às telas e ao Hermes.
 
@@ -98,15 +125,17 @@ def add_person_note(person_id: str, text: str, kind: str = "nota", context: str 
                     return {"status": "error", "message": "Você já tem essa anotação."}
                 cur.execute("UPDATE person_notes SET status = 'ativa', kind = %s, context = %s, updated_at = NOW() WHERE id = %s",
                             (kind, espaco, nota_id))
-                return {"status": "ok", "id": nota_id, "message": "Anotação salva."}
-
-            cur.execute(
-                "INSERT INTO person_notes (person_id, kind, context, text, text_norm) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                (person_id, kind, espaco, texto, naming.norm(texto)),
-            )
-            return {"status": "ok", "id": valor(cur.fetchone(), 0, "id"), "message": "Anotação salva."}
+                novo_id = nota_id
+            else:
+                cur.execute(
+                    "INSERT INTO person_notes (person_id, kind, context, text, text_norm) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                    (person_id, kind, espaco, texto, naming.norm(texto)),
+                )
+                novo_id = valor(cur.fetchone(), 0, "id")
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}
+    _refletir(person_id)
+    return {"status": "ok", "id": novo_id, "message": "Anotação salva."}
 
 
 def list_person_notes(person_id: str, context: str | None = None, status: str | None = None) -> dict:
@@ -175,9 +204,13 @@ def update_person_note(note_id: int, text: str | None = None, kind: str | None =
     valores.append(note_id)
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            antes = _anotacao(cur, note_id)
             cur.execute(f"UPDATE person_notes SET {', '.join(sets)}, updated_at = NOW() WHERE id = %s AND deleted = FALSE", valores)
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Anotação não encontrada."}
+        if antes and antes["status"] == "ativa":      # sugestão não está na nota; ativa: troca a linha antiga pela nova
+            _esquecer(antes["person_id"], antes["text"])
+            _refletir(antes["person_id"])
         return {"status": "ok", "message": "Anotação atualizada."}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}
@@ -219,10 +252,17 @@ def _marcar_apagada(note_id: int, apagada: bool) -> dict:
     """
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT person_id, text, status FROM person_notes WHERE id = %s", (note_id,))
+            r = cur.fetchone()
             cur.execute("UPDATE person_notes SET deleted = %s, updated_at = NOW() WHERE id = %s AND deleted = %s",
                         (apagada, note_id, not apagada))
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Anotação não encontrada."}
+        if r and valor(r, 2, "status") == "ativa":
+            if apagada:
+                _esquecer(valor(r, 0, "person_id"), valor(r, 1, "text"))
+            else:
+                _refletir(valor(r, 0, "person_id"))
         return {"status": "ok", "message": "Anotação apagada." if apagada else "Anotação restaurada."}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}
@@ -279,6 +319,9 @@ def _mudar_status(note_id: int, de: str, para: str, mensagem: str) -> dict:
             )
             if cur.rowcount == 0:
                 return {"status": "error", "message": f"Essa anotação não está {de}."}
+            alvo = _anotacao(cur, note_id)
+        if para == "ativa" and alvo:                  # aceitar uma sugestão: ela passa a existir na nota
+            _refletir(alvo["person_id"])
         return {"status": "ok", "message": mensagem}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}

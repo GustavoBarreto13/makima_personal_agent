@@ -378,6 +378,10 @@ def create_person(
                 )
         if resultado["status"] == "ok":
             _marcar_calendario_sujo(birth_day is not None)
+            if naming.clean(notes):
+                from agents.komi.tools_notes import _refletir  # noqa: PLC0415
+
+                _refletir(resultado["id"])
             resultado["message"] = f"{naming.clean(name)} cadastrada com sucesso."
         return resultado
     except Exception as e:  # noqa: BLE001 — traduz unicidade; o resto vira mensagem de erro
@@ -555,6 +559,10 @@ def update_person(person_id: str, **campos) -> dict:
                 elif texto_nota:
                     cur.execute("UPDATE people SET updated_at = NOW() WHERE id = %s", (person_id,))
         _marcar_calendario_sujo(any(k in campos for k in ("name", "birth_day", "birth_month", "birth_year", "birthday_remind_days")))
+        if naming.clean(campos.get("notes")):
+            from agents.komi.tools_notes import _refletir  # noqa: PLC0415
+
+            _refletir(person_id)
         return {"status": "ok", "message": "Perfil atualizado com sucesso."}
     except Exception as e:  # noqa: BLE001
         return _erro_de_unicidade(e, naming.clean(campos.get("name")) or naming.clean(campos.get("nickname")) or "")

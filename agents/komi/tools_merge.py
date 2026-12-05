@@ -298,7 +298,9 @@ def merge_people(keep_id: str, drop_id: str) -> dict:
             cur.execute("DELETE FROM person_memory_summaries WHERE person_id = ANY(%s)", ([keep_id, drop_id],))
 
         from agents.komi.tools import _marcar_calendario_sujo  # noqa: PLC0415
+        from agents.komi.tools_notes import _refletir  # noqa: PLC0415
         _marcar_calendario_sujo(True)
+        _refletir(keep_id)          # as anotações da absorvida passaram para quem fica: a nota de quem fica as recebe
         return {"status": "ok", "message": f"{drop['name']} foi mesclada em {nome_final}.", "moved": {**movido, "agents": reapontados},
                 "warnings": avisos}
     except Exception as e:  # noqa: BLE001

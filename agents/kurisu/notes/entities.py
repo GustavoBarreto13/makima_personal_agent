@@ -42,6 +42,7 @@ BRIDGES = {
     ("marin", "anime"): "agents.marin.notes_bridge",
     ("mai", "series"): "agents.mai.notes_bridge",
     ("akane", "movie"): "agents.akane.notes_bridge",
+    ("komi", "person"): "agents.komi.notes_bridge",
 }
 
 SECTION_KEYS = {"resenha": "resenha", "sessao": "sessoes", "anotacoes": "anotacoes"}
@@ -237,7 +238,7 @@ def push(agent: str, entity_type: str, entity_id: str, source: str = "agent") ->
             row = T._fetch(cur, note_id, lock=True)  # noqa: SLF001
             if not row:
                 return {"status": "ok", "skipped": True}
-            body = _merge_snapshot(row["body_md"], snap)
+            body = _merge_snapshot(row["body_md"], snap, bridge)
             if body == row["body_md"]:
                 return {"status": "ok", "note_id": note_id, "changed": False}
             now = rules.now_utc()
@@ -250,7 +251,7 @@ def push(agent: str, entity_type: str, entity_id: str, source: str = "agent") ->
         return {"status": "error", "message": str(exc)}
 
 
-def _merge_snapshot(body: str, snap: dict) -> str:
+def _merge_snapshot(body: str, snap: dict, bridge=None) -> str:
     """Pôr na nota o que o agente tem, sem apagar nada que a nota tem a mais."""
     if (snap.get("review") or "").strip():
         body = sections.replace_section(body, "resenha", snap["review"].strip())
@@ -259,9 +260,38 @@ def _merge_snapshot(body: str, snap: dict) -> str:
     for iso, text in snap.get("sessions") or []:
         if (text or "").strip():
             body = sections.set_session(body, iso, text.strip())
-    if (snap.get("notes") or "").strip():
+    merge = getattr(bridge, "merge_notes", None)
+    if merge:                        # a ponte guarda uma LISTA nas Anotações (Komi): acrescenta o que falta, preserva o resto
+        current = sections.get_section_text(body, "anotacoes") or ""
+        merged = merge(current, snap)
+        if merged != current:
+            body = sections.replace_section(body, "anotacoes", merged)
+    elif (snap.get("notes") or "").strip():
         body = sections.replace_section(body, "anotacoes", snap["notes"].strip())
     return body
+
+
+def rewrite_section(agent: str, entity_type: str, entity_id: str, key: str, fn, source: str = "agent") -> dict:
+    """Reescrever uma seção da nota do item com ``fn(texto_atual) -> texto_novo`` (ex.: tirar a linha de uma anotação
+    apagada no agente). Best-effort e sem criar nota; não dispara o sentido contrário (anti-eco)."""
+    try:
+        with T._cursor() as cur:  # noqa: SLF001
+            link = _link_of_item(cur, agent, entity_type, entity_id)
+            row = T._fetch(cur, link["note_id"], lock=True) if link else None  # noqa: SLF001
+            if not row:
+                return {"status": "ok", "skipped": True}
+            current = sections.get_section_text(row["body_md"], key) or ""
+            new = fn(current)
+            if new == current:
+                return {"status": "ok", "changed": False}
+            body = sections.replace_section(row["body_md"], key, new)
+            now = rules.now_utc()
+            T._snapshot(cur, row, source, now)  # noqa: SLF001
+            T._index(cur, row["id"], body, source, now)  # noqa: SLF001
+            return {"status": "ok", "changed": body != row["body_md"]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Caderno: não consegui reescrever a seção %s da nota de %s/%s.", key, agent, entity_id, exc_info=True)
+        return {"status": "error", "message": str(exc)}
 
 
 # ── nota → agente ────────────────────────────────────────────────────────────────────────────────────────────

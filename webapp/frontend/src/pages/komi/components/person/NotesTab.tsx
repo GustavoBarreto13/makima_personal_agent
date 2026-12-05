@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Modal, SegmentedControl, Select, Tag, Textarea } from '../../../../design'
 import { toast } from '../../../../design/headless/toast'
+import { OpenInNotebookButton } from '../../../kurisu/components/OpenInNotebookButton'
 import { useKomi } from '../../context'
 import { komiApi } from '../../komiApi'
 import { NOTE, NOTE_ORDER, RECORD_SPACE } from '../../lib/kinds'
@@ -93,7 +94,10 @@ export function NotesTab({ person }: { person: PersonRow }) {
 
   return (
     <div className="ds-stack km-tab">
-      <div><Button variant="primary" size="sm" icon="add" onClick={() => setEditing({ kind: 'new' })}>Nova anotação</Button></div>
+      <div className="km-notes-bar">
+        <Button variant="primary" size="sm" icon="add" onClick={() => setEditing({ kind: 'new' })}>Nova anotação</Button>
+        {active.length > 0 && <OpenInNotebookButton agent="komi" type="person" id={person.id} />}
+      </div>
 
       {suggested.length > 0 && (
         <section className="ds-card km-suggest" aria-label="Sugestões da IA">

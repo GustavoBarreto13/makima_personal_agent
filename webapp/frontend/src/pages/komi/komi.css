@@ -237,3 +237,6 @@
   .km-contacts { margin-left: 0; }
   .km-row-main { flex-basis: 140px; }
 }
+
+/* Anotações: barra com "Nova anotação" e o atalho para a nota do Caderno (spec 080, fatia 3c) */
+.km-notes-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
