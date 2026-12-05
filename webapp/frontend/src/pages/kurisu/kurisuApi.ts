@@ -6,7 +6,7 @@ import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type {
   Attachment, BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
-  RenameResult, SaveResult, SearchHit, SectionResult, SyncNameResult, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
+  RenameResult, SaveResult, SearchHit, SectionResult, SyncConnectResult, SyncNameResult, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
 const BASE = '/api/kurisu'
@@ -117,6 +117,11 @@ export const kurisuApi = {
     if (!res.ok) throw await errorFromResponse(res)
     return res.blob()
   },
+
+  // ── Espelho Git (fatia 5) ──
+  syncStatus: () => api.get<SyncStatus>(`${BASE}/sync`),
+  syncConnect: (enabled = true) => api.post<SyncConnectResult>(`${BASE}/sync/connect`, { enabled }),
+  syncRun: () => api.post<{ status: 'started' | 'busy'; message?: string }>(`${BASE}/sync/run`, {}),
 
   search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
   quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),

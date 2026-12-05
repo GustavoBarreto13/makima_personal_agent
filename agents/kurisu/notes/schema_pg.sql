@@ -134,3 +134,23 @@ CREATE TABLE IF NOT EXISTS kurisu_attachments (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kurisu_attachments_sha  ON kurisu_attachments (sha256);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kurisu_attachments_path ON kurisu_attachments (lower(path));
+
+-- ── fatia 5: espelho Git (arquivos .md num repositório GitHub, nos dois sentidos) ───────────────────────────────
+-- git_blob_sha = sha do arquivo no repositório no último sync (também é como se busca o texto-base do merge em 3 vias);
+-- git_synced_hash = content_hash da nota naquele momento; git_path = caminho que a nota tinha (detecta renomear/mover).
+ALTER TABLE kurisu_notes ADD COLUMN IF NOT EXISTS git_blob_sha    TEXT;
+ALTER TABLE kurisu_notes ADD COLUMN IF NOT EXISTS git_synced_hash TEXT;
+ALTER TABLE kurisu_notes ADD COLUMN IF NOT EXISTS git_path        TEXT;
+
+-- Linha única. `enabled` só vira TRUE quando o dono conecta (nada é enviado nem importado antes disso).
+CREATE TABLE IF NOT EXISTS kurisu_git_state (
+    id              SMALLINT    PRIMARY KEY CHECK (id = 1),
+    enabled         BOOLEAN     NOT NULL DEFAULT FALSE,
+    last_commit_sha TEXT,
+    synced_at       TIMESTAMPTZ,
+    last_error      TEXT,
+    last_error_at   TIMESTAMPTZ,
+    running_since   TIMESTAMPTZ,                                -- trava mole: um ciclo por vez (vence em 10 min)
+    last_stats      JSONB       NOT NULL DEFAULT '{}'::jsonb    -- do último ciclo: importadas, atualizadas, enviadas, conflitos…
+);
+INSERT INTO kurisu_git_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

@@ -53,11 +53,23 @@ A nota de um item (`Livros/<Título>.md`, frontmatter `agente/tipo/id`) é a **f
 
 Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `![[anexos/nome.png]]`. `attachments.py`: o **tipo vem dos primeiros bytes** (`sniff`; SVG fica de fora por ser XSS), o arquivo vai para o GCS (`KURISU_ATTACHMENTS_BUCKET`, prefixo `caderno/anexos/<sha[:2]>/<sha><ext>`) **antes** da linha em `kurisu_attachments` (uma linha nunca aponta para objeto inexistente), o mesmo sha256 reaproveita linha e objeto, e nome repetido ganha ` (2)` (sem diferenciar caixa; nome genérico do navegador vira `Imagem AAAA-MM-DD HHMMSS`). **Não usar o bucket do backup**: ele expira objetos em 30 dias. O webapp serve só com sessão (`/api/kurisu/attachments`). `![[anexos/…]]` não vira link pendente nem backlink (`paths.is_attachment_target`, ignorado em `links.write_links`). Schema v4 só cria a tabela.
 
+## Espelho Git (fatia 5)
+
+`git_sync.py` espelha as notas como `.md` num repositório GitHub, **nos dois sentidos**, pela API Git Data (sem binário `git`; roda no `makima-web` e no scheduler). O Postgres segue sendo a fonte. Configuração só por ambiente (`NOTES_GIT_REPO`, `NOTES_GIT_TOKEN`, opcionais `NOTES_GIT_BRANCH`/`NOTES_GIT_ROOT`/`NOTES_GIT_ATTACH_MAX_BYTES`); **nada é enviado nem importado antes do `connect`** (`kurisu_git_state.enabled`). Guia: `docs/referencia/KURISU_OBSIDIAN_GIT.md`.
+
+- **Ciclo** (`run`, nunca levanta; `status` = `ok`/`error`/`disabled`/`busy`): lê a árvore remota e, por nota, compara TRÊS pontos — texto da nota (`content_hash` × `git_synced_hash`), arquivo no repositório (sha × `git_blob_sha`) e caminho (`path` × `git_path`). Só a nota mudou → envia; só o arquivo → `update_note(source="git")`; os dois → `merge3.merge(base, nota, arquivo)` (base = blob do último sync, buscado no GitHub). **Mesmo trecho = conflito:** a versão do repositório vira `Título (conflito …)` e a da nota segue para o repositório — nada se perde.
+- **Estado só depois do commit:** o `git_blob_sha`/`git_synced_hash` de uma nota enviada é gravado depois que a branch avançou, com o hash do texto que FOI enviado (edição feita no meio do ciclo continua pendente). O commit nunca usa `force`: se o repositório mudou no meio (422), o ciclo falha e o próximo refaz.
+- **Apagar:** nota na lixeira apaga o arquivo; arquivo apagado manda a nota para a lixeira só se ela não mudou (senão recria o arquivo). Renomear/mover vale nos dois lados (no repositório, por conteúdo idêntico). `.obsidian/` e pastas que começam com ponto são ignoradas; só `.md` e anexos de `anexos/` entram; `\r\n` vira `\n`.
+- **Ocioso:** mesmo commit + nenhuma nota pendente + anexos em dia = nenhuma escrita. Importações por ciclo limitadas (150 arquivos, 20 anexos); sobrou trabalho → `last_commit_sha` não é marcado e o próximo ciclo continua.
+- **Trava mole:** `kurisu_git_state.running_since` (10 min) evita dois ciclos ao mesmo tempo (job + botão).
+- **Anexos:** os que ainda não estão no repositório e têm até `NOTES_GIT_ATTACH_MAX_BYTES` (5 MB) sobem; imagem/PDF novo em `anexos/` no repositório entra por `attachments.store`.
+- **Limite conhecido:** nota excluída de vez logo depois de espelhada pode voltar na importação (apague o arquivo também).
+
 ## Arquivos
 
 | Arquivo | O que é |
 |---|---|
-| `schema_pg.sql` / `schema.py` | 10 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 (v4 só acrescenta a tabela de anexos) |
+| `schema_pg.sql` / `schema.py` | 11 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 (v4 = anexos; v5 = espelho Git; sem migração de dados) |
 | `paths.py` | motor PURO: normalizar texto, caminho seguro (`..`, `\`, controle), nome de arquivo, caminho único (`Título (2).md`) |
 | `mdparse.py` | motor PURO: frontmatter, título, prévia, tags aninhadas (fora de código), sumário H1–H3, palavras, e (fatia 2) `extract_links`/`extract_people`/`extract_refs`/`extract_tasks`, `rewrite_links`, `find_mentions`, `wrap_mention`. **Espelho de `webapp/frontend/src/design/core/notes.ts`** (a parte de tags/sumário/título + `extractLinks`/`linkKey`; o resto é só Python) — paridade testada com `specs/080-kurisu-caderno/fixtures/mdparse_cases.json` |
 | `rules.py` | motor PURO: regra de snapshot de versão (primeira edição, ≥ 10 min, troca de origem, antes de restaurar) e poda |
@@ -67,6 +79,7 @@ Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `!
 | `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `daily_note`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |
 | `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
 | `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
+| `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |
 

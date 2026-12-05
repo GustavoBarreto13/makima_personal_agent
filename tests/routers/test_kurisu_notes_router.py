@@ -263,3 +263,53 @@ def test_anexo_inexistente_e_404_e_falha_do_bucket_e_503(client_logado, monkeypa
 def test_anexos_exigem_login(client_anonimo):
     assert client_anonimo.get("/api/kurisu/attachments/a1").status_code == 401
     assert client_anonimo.post("/api/kurisu/attachments", files={"file": ("a.png", b"x")}).status_code == 401
+
+
+# ── Espelho Git (fatia 5) ────────────────────────────────────────────────────────────────────────────────────────
+
+def _estado(**kw):
+    return {"status": "ok", "configured": True, "missing": [], "enabled": True, "running": False, "pending": 0, **kw}
+
+
+def test_estado_do_espelho_passa_pela_rota(client_logado, monkeypatch):
+    monkeypatch.setattr(router_mod.git_sync, "status", lambda: _estado(repo="dono/vault"))
+    r = client_logado.get("/api/kurisu/sync")
+    assert r.status_code == 200 and r.json()["repo"] == "dono/vault"
+
+
+def test_conectar_repassa_o_pedido_e_erro_vira_400(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.git_sync, "connect", lambda enabled: visto.append(enabled) or {"status": "ok", "enabled": enabled})
+    assert client_logado.post("/api/kurisu/sync/connect", json={}).json()["enabled"] is True
+    assert client_logado.post("/api/kurisu/sync/connect", json={"enabled": False}).json()["enabled"] is False
+    assert visto == [True, False]
+    monkeypatch.setattr(router_mod.git_sync, "connect", lambda enabled: {"status": "error", "message": "O GitHub recusou o token."})
+    r = client_logado.post("/api/kurisu/sync/connect", json={})
+    assert r.status_code == 400 and "token" in r.json()["detail"]
+
+
+def test_sincronizar_agora_dispara_em_segundo_plano(client_logado, monkeypatch):
+    rodou = []
+    monkeypatch.setattr(router_mod.git_sync, "status", lambda: _estado())
+    monkeypatch.setattr(router_mod.git_sync, "run", lambda: rodou.append(1))
+    r = client_logado.post("/api/kurisu/sync/run")
+    assert r.status_code == 202 and r.json()["status"] == "started" and rodou == [1]
+
+
+def test_sincronizar_agora_recusa_sem_conexao_ou_configuracao_e_nao_duplica(client_logado, monkeypatch):
+    rodou = []
+    monkeypatch.setattr(router_mod.git_sync, "run", lambda: rodou.append(1))
+    monkeypatch.setattr(router_mod.git_sync, "status", lambda: _estado(enabled=False))
+    assert client_logado.post("/api/kurisu/sync/run").status_code == 400
+    monkeypatch.setattr(router_mod.git_sync, "status", lambda: _estado(configured=False, missing=["NOTES_GIT_TOKEN"]))
+    r = client_logado.post("/api/kurisu/sync/run")
+    assert r.status_code == 400 and "NOTES_GIT_TOKEN" in r.json()["detail"]
+    monkeypatch.setattr(router_mod.git_sync, "status", lambda: _estado(running=True))
+    assert client_logado.post("/api/kurisu/sync/run").json()["status"] == "busy"
+    assert rodou == []
+
+
+def test_rotas_do_espelho_exigem_login(client_anonimo):
+    assert client_anonimo.get("/api/kurisu/sync").status_code == 401
+    assert client_anonimo.post("/api/kurisu/sync/run").status_code == 401
+    assert client_anonimo.post("/api/kurisu/sync/connect", json={}).status_code == 401

@@ -100,6 +100,17 @@ export interface RefResult {
 /** Anexo guardado (imagem ou PDF): `path` é o que vai no texto, em `![[anexos/foto.png]]`. */
 export interface Attachment { id: string; path: string; mime: string; size: number; sha256: string; created_at: string }
 
+/** Estado do espelho Git (GET /sync). */
+export interface SyncStatus {
+  configured: boolean; missing: string[]; enabled: boolean
+  repo: string | null; branch: string | null; root: string | null
+  running: boolean; pending: number
+  synced_at: string | null; last_error: string | null; last_error_at: string | null
+  stats: { imported?: number; updated?: number; pushed?: number; deleted_remote?: number; deleted_local?: number; moved?: number
+    conflicts?: string[]; attachments_pushed?: number; attachments_pulled?: number; skipped?: string[]; idle?: boolean }
+}
+export interface SyncConnectResult { enabled: boolean; message: string; remote_notes?: number; local_notes?: number }
+
 export interface ItemText { status: 'ok'; note_id: string | null; text: string; hash: string }
 
 export type ItemSection = 'resenha' | 'sessao' | 'anotacoes'

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, Button, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { toast } from '../../design/headless/toast'
@@ -16,6 +16,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
 import { NameDialog, QuickSwitcher, TemplatePicker } from './components/Dialogs'
+import { SyncDialog } from './components/SyncDialog'
 import { SideNav } from './components/SideNav'
 import { DEFAULT_PREFS, KurisuContext, type KurisuCtx, type KurisuPrefs } from './context'
 import { kurisuApi } from './kurisuApi'
@@ -51,6 +52,7 @@ export function KurisuShell() {
   const [quick, setQuick] = useState(false)
   const [templatePicker, setTemplatePicker] = useState(false)
   const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null)
+  const [syncOpen, setSyncOpen] = useState(false)
 
   // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
@@ -175,15 +177,22 @@ export function KurisuShell() {
           { id: 'kurisu.template', label: 'Nova nota a partir de modelo…', icon: 'add', keywords: 'modelo template reunião estudo', run: newFromTemplate },
           { id: 'kurisu.open', label: 'Abrir nota…', icon: 'search', keywords: 'buscar achar ir para nota', run: openQuick },
           { id: 'kurisu.trash', label: 'Ver a lixeira', icon: 'archive', keywords: 'apagadas restaurar', run: () => goto('trash') },
+          { id: 'kurisu.sync', label: 'Sincronizar com o Obsidian…', icon: 'refresh', keywords: 'git github obsidian espelho vault sincronização', run: () => setSyncOpen(true) },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
         ]}
         preferences={
-          <SettingRow title="Fonte do texto" help="Vale para o corpo das notas.">
-            <SegmentedControl label="Fonte do texto" value={prefs.font} options={[{ value: 'sans', label: 'Sem serifa' }, { value: 'serif', label: 'Com serifa' }]} onChange={(font) => setPrefs({ font })} />
-          </SettingRow>
+          <>
+            <SettingRow title="Fonte do texto" help="Vale para o corpo das notas.">
+              <SegmentedControl label="Fonte do texto" value={prefs.font} options={[{ value: 'sans', label: 'Sem serifa' }, { value: 'serif', label: 'Com serifa' }]} onChange={(font) => setPrefs({ font })} />
+            </SettingRow>
+            <SettingRow title="Obsidian (Git)" help="Espelha as notas num repositório, nos dois sentidos.">
+              <Button onClick={() => setSyncOpen(true)}>Sincronização…</Button>
+            </SettingRow>
+          </>
         }
       >
         {SCREENS[route.view]()}
+        {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} onChanged={reload} />}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}
         {folderDialog && (
           <NameDialog title="Nova pasta" label="Nome da pasta" hint="Use / para criar uma subpasta (Faculdade/Cálculo)." initial={folderDialog.initial} confirmLabel="Criar"

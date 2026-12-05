@@ -29,7 +29,7 @@ from scheduler.jobs import (
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
-    run_close_past_events, run_notifications_purge,
+    run_close_past_events, run_notifications_purge, run_notes_git_sync,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -237,6 +237,15 @@ JOBS: list[ScheduledJob] = [
         func=run_app_reminders,
         trigger=every(minutes=1),
         description="Lembretes do app por push: tarefas/eventos com hora, hábitos, aniversários, reuniões do Google e resumo das 07:30",
+        quiet_success=True,
+    ),
+    # Espelho Git do Caderno da Kurisu (spec 080): notas ↔ arquivos .md do repositório do vault, a cada 5 min.
+    # Só faz algo depois que o dono conecta na tela do Caderno; falha vira alerta (limitado a um a cada 30 min).
+    ScheduledJob(
+        name="notes_git_sync",
+        func=run_notes_git_sync,
+        trigger=every(minutes=5),
+        description="Espelho Git do Caderno da Kurisu: notas ↔ repositório do vault (Obsidian), nos dois sentidos",
         quiet_success=True,
     ),
     # Fecha sozinho os eventos da Kaguya de dias passados (compromisso não se "conclui"): limpa as listas e,

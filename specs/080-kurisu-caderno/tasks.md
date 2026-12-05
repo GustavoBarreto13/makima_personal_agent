@@ -127,9 +127,9 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 ## Phase 6: User Stories 4 e 5 — Espelho Git e anexos (P3) — *épico*
 
 - [x] T061 [US5] `kurisu_attachments` + `attachments.py` (GCS `caderno/anexos/`, 20 MB, imagem/PDF, dedup por sha256), rotas `POST/GET /attachments`, colar/arrastar no `NoteEditor` insere `![[anexos/…]]`
-- [ ] T062 [US4] `kurisu_git_state` + colunas `git_blob_sha`/`git_synced_hash`; `merge3.py` (merge 3 vias por linha) com testes; `git_sync.py` (Git Data API, pull/push, importação inicial do vault, ignora `.obsidian/`)
-- [ ] T063 [US4] Job `notes_git_sync` em `scheduler/registry.py` + `jobs.py` (5 min, alerta em falha), rotas `sync`, `sync/run`, `sync/connect` e tela de sincronização (estado, último erro, conflitos, "Sincronizar agora")
-- [ ] T064 [P] [US4] Testes de `git_sync` com cliente GitHub mockado: pull/push, ref adiantado, conflito, anexos grandes ficam só no GCS; guia do plugin Obsidian Git em `docs/referencia/`
+- [x] T062 [US4] `kurisu_git_state` + colunas `git_blob_sha`/`git_synced_hash`; `merge3.py` (merge 3 vias por linha) com testes; `git_sync.py` (Git Data API, pull/push, importação inicial do vault, ignora `.obsidian/`)
+- [x] T063 [US4] Job `notes_git_sync` em `scheduler/registry.py` + `jobs.py` (5 min, alerta em falha), rotas `sync`, `sync/run`, `sync/connect` e tela de sincronização (estado, último erro, conflitos, "Sincronizar agora")
+- [x] T064 [P] [US4] Testes de `git_sync` com cliente GitHub mockado: pull/push, ref adiantado, conflito, anexos grandes ficam só no GCS; guia do plugin Obsidian Git em `docs/referencia/`
 
 ## Phase 7: User Story 6 — IA da Kurisu nas notas (P3) — *épico*
 

@@ -1160,6 +1160,14 @@ As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `G
 | `GET` | `/api/kurisu/attachments/by-path` | `path` (`anexos/foto.png`, sem diferenciar maiúsculas): os bytes, com `Cache-Control: private, immutable` e `nosniff`. 404 se não existe; 503 se o bucket falhou |
 | `GET` | `/api/kurisu/attachments/{id}` | Os bytes pelo id |
 
+**Espelho Git (fatia 5).** Notas ↔ arquivos `.md` de um repositório GitHub (guia: `docs/referencia/KURISU_OBSIDIAN_GIT.md`). O token e o repositório vêm de variáveis de ambiente do servidor e nunca aparecem nas respostas.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/kurisu/sync` | `{configured, missing[], enabled, repo, branch, root, running, pending, synced_at, last_error, last_error_at, stats{pushed, updated, imported, moved, deleted_remote, deleted_local, conflicts[], attachments_pushed, attachments_pulled, skipped[]}}`. `pending` = notas que esperam o próximo ciclo |
+| `POST` | `/api/kurisu/sync/connect` | `{enabled?: true}`: liga (confere o acesso e devolve `remote_notes`, `local_notes`, `message`) ou desliga (`false`). 400 com a causa se falta configuração, o token foi recusado ou o repositório está vazio |
+| `POST` | `/api/kurisu/sync/run` | "Sincronizar agora": 202 `{status: "started"}` e roda em segundo plano (acompanhe por `GET /sync`); `{status: "busy"}` se já há um ciclo; 400 se não configurado ou desligado |
+
 Rotas de nota (continuação):
 
 | Método | Caminho | Descrição |

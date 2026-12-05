@@ -190,3 +190,17 @@
 .kr-entity-note { color: var(--ds-ink-2); }
 .kr-entity[data-failed="true"] { background: color-mix(in oklab, var(--ds-warn) 12%, transparent); color: var(--ds-ink-1); }
 .kr-entity[data-failed="true"] svg { color: var(--ds-warn); }
+
+/* ── Sincronização com o Obsidian (fatia 5) ── */
+.kr-sync { display: flex; flex-direction: column; gap: 12px; font-size: var(--ds-text-md); color: var(--ds-ink-2); }
+.kr-sync p { margin: 0; }
+.kr-sync code { font-family: var(--ds-font-mono); font-size: 0.92em; padding: 1px 5px; border-radius: var(--ds-r-sm); background: var(--ds-paper-2); }
+.kr-sync-state { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ds-ink-1); }
+.kr-sync-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.kr-sync-meta dt { color: var(--ds-ink-3); }
+.kr-sync-meta dd { margin: 0; overflow-wrap: anywhere; }
+.kr-sync-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.kr-sync-muted { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kr-sync-ok { color: var(--ds-ink-1); }
+.kr-sync-error { padding: 10px 12px; border-radius: var(--ds-r-md); border: 1px solid var(--ds-danger); background: var(--ds-danger-tint); color: var(--ds-ink-1); }
+.kr-sync-warn { padding: 10px 12px; border-radius: var(--ds-r-md); border: 1px solid var(--ds-line); background: var(--ds-accent-tint); color: var(--ds-ink-1); }

@@ -12,10 +12,10 @@ Usage:
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from agents.kurisu.notes import attachments, entities
+from agents.kurisu.notes import attachments, entities, git_sync
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
 from webapp.backend.deps import require_user
@@ -361,6 +361,38 @@ def attachment_by_path(path: str = Query(..., min_length=1, max_length=400)):
 @router.get("/attachments/{attachment_id}")
 def attachment_by_id(attachment_id: str):
     return _serve(attachments.read(attachment_id=attachment_id))
+
+
+# ── Espelho Git (fatia 5): as notas como arquivos .md num repositório GitHub, nos dois sentidos ────────────────
+
+class SyncConnectBody(BaseModel):
+    enabled: bool = True
+
+
+@router.get("/sync")
+def sync_status():
+    """Estado do espelho: configurado no servidor?, conectado?, último sync, último erro, quantas notas esperam."""
+    return _check_result(git_sync.status())
+
+
+@router.post("/sync/connect")
+def sync_connect(body: SyncConnectBody):
+    """Liga (confere o acesso ao repositório e diz quantas notas ele já tem) ou desliga o espelho."""
+    return _check_result(git_sync.connect(body.enabled))
+
+
+@router.post("/sync/run", status_code=202)
+def sync_run(background: BackgroundTasks):
+    """"Sincronizar agora": dispara um ciclo em segundo plano (a 1ª vez pode demorar); a tela acompanha por ``GET /sync``."""
+    st = git_sync.status()
+    if not st["configured"]:
+        raise HTTPException(status_code=400, detail=f"Falta configurar o servidor: {', '.join(st['missing'])}.")
+    if not st["enabled"]:
+        raise HTTPException(status_code=400, detail="O espelho Git não está conectado.")
+    if st["running"]:
+        return {"status": "busy", "message": "Já existe uma sincronização em andamento."}
+    background.add_task(git_sync.run)
+    return {"status": "started"}
 
 
 @router.get("/quick")

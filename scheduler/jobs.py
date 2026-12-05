@@ -278,6 +278,22 @@ def run_gcal_mirror() -> None:
         )
 
 
+def run_notes_git_sync() -> None:
+    """Espelho Git do Caderno (spec 080): um ciclo de sincronização com o repositório do vault.
+
+    Desconectado (ou sem ``NOTES_GIT_*`` configurado e nunca conectado) não é falha: o ciclo só não faz nada.
+    Falha real (token recusado, repositório mudou, erro inesperado) levanta para o runner registrar e avisar o dono.
+
+    Raises:
+        RuntimeError: Se o ciclo falhou.
+    """
+    from agents.kurisu.notes import git_sync
+
+    outcome = git_sync.run()
+    if outcome["status"] == "error":
+        raise RuntimeError(f"notes_git_sync: {outcome['message']}")
+
+
 def run_close_past_events() -> None:
     """Fecha os eventos da Kaguya cujo dia já passou (`scripts/close_past_events.py`).
 
