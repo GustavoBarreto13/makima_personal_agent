@@ -84,7 +84,7 @@ Painel em `makima.gusstavo42-vps.cloud`, com login Google restrito ao e-mail do 
 | `/` | **Hub**: painel Hoje, captura universal, aba Conversar (Hermes) e grade de agentes |
 | `/nami` | Início ("livre pra gastar"), lançamentos, cartões e faturas, recorrentes, resumo do ano, contas, empréstimos, orçamentos, lista de compras |
 | `/tasks` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
-| `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos e espelho Git com o Obsidian |
+| `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo de notas |
 | `/books` · `/movies` · `/animes` · `/series` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
 | `/people` | Pessoas, Memória, aniversários, anotações e contatos |
 | `/journal` | Diário: escrever, Arquivo, Cartas, Não ditos, Emoções, Refletir, Insights, Conselho do Dia |

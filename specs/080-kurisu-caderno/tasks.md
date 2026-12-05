@@ -21,7 +21,7 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 ## Phase 1: Setup (estrutura compartilhada)
 
 - [X] T001 Criar o subpacote `agents/kurisu/notes/` com `__init__.py` e um `CLAUDE.md` inicial (escopo, regra "texto cru é a fonte", como rodar os testes), e registrar o subpacote na árvore de arquivos do `CLAUDE.md` da raiz
-- [ ] T002 [P] Criar `tests/agents/__init__.py` e `conftest.py` (fixture de conexão ao Postgres de teste reaproveitando o padrão dos testes da Komi; `ensure_schema(force=True)` e limpeza das tabelas `kurisu_*`)
+- [x] T002 [P] Criar `tests/agents/__init__.py` e `conftest.py` (fixture de conexão ao Postgres de teste reaproveitando o padrão dos testes da Komi; `ensure_schema(force=True)` e limpeza das tabelas `kurisu_*`) — _feito de outro jeito: `tests/agents/__init__.py` + `tests/agents/db_testing.py` (`banco_temporario`) servem de fixture; não precisou de `conftest.py`_
 - [X] T003 [P] Mover os arquivos do protótipo para a camada do DS: `webapp/frontend/src/pages/design/views/notebook/{editor,livePreview,commands,completions}.ts` → `webapp/frontend/src/design/ui/note-editor/` e `notebook.css` → `note-editor.css` (classes `.nb-*` viram `.ds-note-*`, seletor raiz `.ds-note-editor`); manter `git mv` para preservar histórico
 - [X] T004 [P] Mover `webapp/frontend/src/pages/design/views/notebook/text.ts` e `text.test.ts` → `webapp/frontend/src/design/core/notes.ts` e `notes.test.ts` (TS puro, sem React/DOM) e ajustar os imports do protótipo
 - [X] T005 Ajustar `webapp/frontend/src/pages/design/views/LabNotebook.tsx` para consumir `src/design/ui/note-editor/` e `core/notes.ts` (o laboratório continua funcionando como referência) e rodar `npm test` + `npm run audit:design` para garantir que a mudança de pasta não quebrou nada
@@ -68,8 +68,8 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 ### Frontend — editor no Design System
 
 - [X] T025 [US1] Expor o componente `NoteEditor` em `webapp/frontend/src/design/ui/note-editor/index.tsx` e exportá-lo em `design/ui/index.ts`: props `value`, `onChange(text)` (debounce 600 ms), `onTag`, `onOpenLink`, `data` (notas, tags, pessoas, refs para o autocomplete), `placeholder`, `compact` (versão curta para os formulários dos agentes), `tooltipParent`; um `EditorState` por `noteKey` (preserva o desfazer); nunca chama a rede
-- [ ] T026 [P] [US1] Teste de componente `webapp/frontend/src/design/ui/note-editor/note-editor.test.tsx`: monta, digita, `onChange` dispara com debounce, troca de `noteKey` preserva desfazer, `compact` não mostra a cápsula
-- [ ] T027 [P] [US1] Documentar o `NoteEditor` em `webapp/docs/DESIGN_SYSTEM.md` (props, regras: sem rede, texto cru, acento por `AgentScope`) e exibir na rota `/design` (aba Componentes), atualizando `src/design/conformance.json`
+- [x] T026 [P] [US1] Teste de componente `webapp/frontend/src/design/ui/note-editor/note-editor.test.tsx`: monta, digita, `onChange` dispara com debounce, troca de `noteKey` preserva desfazer, `compact` não mostra a cápsula — _7 testes: monta, debounce, cursor não é edição, troca de nota preserva o desfazer, `replaceText` sem `onChange`, `format`, `FormatBar`_
+- [x] T027 [P] [US1] Documentar o `NoteEditor` em `webapp/docs/DESIGN_SYSTEM.md` (props, regras: sem rede, texto cru, acento por `AgentScope`) e exibir na rota `/design` (aba Componentes), atualizando `src/design/conformance.json`
 - [X] T028 [US1] Registrar o agente Kurisu no DS: `agents.json` (`status: "active"`, rota `/kurisu`), `design/art/kurisu.css` (arte padrão com hue 225 até o dono escolher), `lib/agentTabs.ts`, `conformance.json` (`migrating`) e `npm run tokens`; **antes**, perguntar ao dono a direção de arte da página (AskUserQuestion, pergunta única — R13)
 
 ### Frontend — página `/kurisu`
@@ -84,7 +84,7 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 - [X] T036 [P] [US1] `pages/kurisu/screens/Trash.tsx`: lixeira com restaurar e excluir definitivamente (`confirm()` explícito: "não dá para desfazer")
 - [X] T037 [P] [US1] `pages/kurisu/components/QuickSwitcher.tsx` (Ctrl+O, por título via `/quick`) e comandos na paleta Ctrl+K (`design/ui/palette.tsx`): Nova nota, Ir para nota, Lixeira
 - [X] T038 [US1] `pages/kurisu/kurisu.css` (só complementos `.ku-*` com tokens `--ds-*`); conferir contraste e o comportamento do chrome que some ao digitar, em claro/escuro e < 640 px
-- [ ] T039 [P] [US1] Testes `pages/kurisu/KurisuShell.test.tsx`: renderiza os 4 estados, filtra por pasta e por tag, criar nota chama a API, conflito mostra aviso, offline enfileira
+- [x] T039 [P] [US1] Testes `pages/kurisu/KurisuShell.test.tsx`: renderiza os 4 estados, filtra por pasta e por tag, criar nota chama a API, conflito mostra aviso, offline enfileira — _conflito e fila offline ficam em `lib/saver.test.ts` (motor da gravação); o teste do shell cobre estados, filtros e criação_
 
 ### Fechamento da fatia 1
 
@@ -142,8 +142,8 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 ## Phase 8: Polish e fechamento
 
 - [x] T068 [P] Estatísticas (`StatsPage`): notas criadas, palavras escritas, mais linkadas, órfãs e sequência; grafo local/global (carregado sob demanda)
-- [ ] T069 [P] Documentação final: `ROADMAP.md`, `docs/referencia/POSTGRES.md` (todas as tabelas), `agents/kurisu/CLAUDE.md`, `webapp/docs/*`, árvore do `CLAUDE.md`, `README.md`, `hermes/CLAUDE.md`
-- [ ] T070 Bump PATCH da constituição (`.specify/memory/constitution.md`: Kurisu = base de conhecimento + caderno de notas) e `CHANGELOG.md` `[Unreleased]` → release conforme o fluxo de versionamento do `CLAUDE.md`
+- [x] T069 [P] Documentação final: `ROADMAP.md`, `docs/referencia/POSTGRES.md` (todas as tabelas), `agents/kurisu/CLAUDE.md`, `webapp/docs/*`, árvore do `CLAUDE.md`, `README.md`, `hermes/CLAUDE.md`
+- [ ] T070 Bump PATCH da constituição (`.specify/memory/constitution.md`: Kurisu = base de conhecimento + caderno de notas) e `CHANGELOG.md` `[Unreleased]` → release conforme o fluxo de versionamento do `CLAUDE.md` — _constituição 2.0.1 feita; o corte da versão (CHANGELOG `[0.64.0]`, bump, tag) fica para depois da validação final (T071), para não taguear antes dos ajustes_
 - [ ] T071 Validação final com o `quickstart.md` de ponta a ponta e `impeccable critique` na página `/kurisu`
 
 ---

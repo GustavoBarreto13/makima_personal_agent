@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+// O Caderno de ponta a ponta no jsdom: o shell de verdade, com a API simulada (spec 080, T039).
+// Cobre os 4 estados do Início, o filtro por pasta e por tag (rota por hash) e criar nota (com falha de rede).
+// Conflito de gravação e fila offline moram no motor da gravação e são testados a fundo em lib/saver.test.ts.
+
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
+import { __resetToasts } from '../../design/headless/toast'
+import type { HomePayload, NoteSummary, Tree } from './types'
+
+const api = vi.hoisted(() => ({
+  home: vi.fn(), tree: vi.fn(), list: vi.fn(), create: vi.fn(), get: vi.fn(), syncStatus: vi.fn(), search: vi.fn(),
+  daily: vi.fn(), createFolder: vi.fn(), templates: vi.fn(),
+}))
+vi.mock('./kurisuApi', async () => {
+  const real = await vi.importActual<typeof import('./kurisuApi')>('./kurisuApi')
+  return { ...real, kurisuApi: api }
+})
+
+import { KurisuShell } from './KurisuShell'
+
+const note = (over: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary => ({
+  path: `${over.title}.md`, folder: '', preview: 'texto da nota', tags: [], pinned: false, words: 12,
+  created_at: '2026-12-01T10:00:00-03:00', updated_at: '2026-12-04T10:00:00-03:00', sync: null, ...over,
+})
+const NOTES: NoteSummary[] = [
+  note({ id: 'n1', title: 'Cálculo — limites', folder: 'Faculdade/Cálculo', tags: ['estudo'], pinned: true }),
+  note({ id: 'n2', title: 'Ideias de viagem', folder: 'Pessoal', tags: ['viagem'] }),
+  note({ id: 'n3', title: 'Sem pasta' }),
+]
+const HOME: HomePayload = { recent: NOTES, pinned: [NOTES[0]], counts: { notes: 3, trash: 1 } }
+const TREE: Tree = {
+  folders: [
+    { name: 'Faculdade', path: 'Faculdade', count: 1, direct: 0, children: [{ name: 'Cálculo', path: 'Faculdade/Cálculo', count: 1, direct: 1, children: [] }] },
+    { name: 'Pessoal', path: 'Pessoal', count: 1, direct: 1, children: [] },
+  ],
+  tags: [{ name: 'estudo', path: 'estudo', count: 1, children: [] }, { name: 'viagem', path: 'viagem', count: 1, children: [] }],
+  counts: { all: 3, untagged: 1, trash: 1 },
+}
+
+beforeAll(() => { mockMatchMedia(false); mockLayoutApis(); window.scrollTo = vi.fn() })
+
+beforeEach(() => {
+  Object.values(api).forEach((m) => m.mockReset())
+  api.home.mockResolvedValue(HOME)
+  api.tree.mockResolvedValue(TREE)
+  api.list.mockResolvedValue({ items: NOTES, has_more: false })
+  api.search.mockResolvedValue({ items: [] })
+  api.templates.mockResolvedValue({ items: [] })
+  api.syncStatus.mockResolvedValue({ configured: false, enabled: false })
+  api.create.mockResolvedValue({ status: 'ok', note: note({ id: 'novo', title: 'Sem título' }) })
+  api.get.mockRejectedValue(new Error('sem editor neste teste'))
+  window.location.hash = ''
+})
+afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
+
+const open = (hash = '') => {
+  window.location.hash = hash
+  const user = userEvent.setup()
+  render(<MemoryRouter><KurisuShell /></MemoryRouter>)
+  return user
+}
+
+describe('Início — os 4 estados', () => {
+  it('carregando: mostra o esqueleto antes dos dados chegarem', async () => {
+    api.home.mockReturnValue(new Promise(() => undefined))
+    open()
+    await waitFor(() => expect(api.home).toHaveBeenCalled())
+    expect(screen.queryByText('Seu caderno começa aqui')).toBeNull()
+    expect(screen.queryByText('Recentes')).toBeNull()
+  })
+
+  it('com dados: fixadas e recentes, e o total de notas', async () => {
+    open()
+    expect(await screen.findByRole('region', { name: 'Fixadas' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Recentes' })).toBeTruthy()
+    expect(screen.getByText(/3 notas · 1 na lixeira/)).toBeTruthy()
+    expect(screen.getAllByText('Ideias de viagem').length).toBeGreaterThan(0)
+  })
+
+  it('vazio: convida a escrever a primeira nota e cria ao clicar', async () => {
+    api.home.mockResolvedValue({ recent: [], pinned: [], counts: { notes: 0, trash: 0 } })
+    const user = open()
+    await user.click(await screen.findByRole('button', { name: /Primeira nota/ }))
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
+  })
+
+  it('erro: oferece tentar de novo e se recupera', async () => {
+    api.home.mockRejectedValueOnce(new Error('rede'))
+    const user = open()
+    await user.click(await screen.findByRole('button', { name: /tentar/i }))
+    expect(await screen.findByRole('region', { name: 'Recentes' })).toBeTruthy()
+    expect(api.home).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Notas — pastas, tags e criação', () => {
+  it('o hash da pasta filtra a lista pela pasta', async () => {
+    open('#notas/pasta/Faculdade/C%C3%A1lculo')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'folder', path: 'Faculdade/Cálculo' }))
+    expect(await screen.findByText(/Cálculo · \d+ notas?/)).toBeTruthy()
+  })
+
+  it('o hash da tag filtra pela tag; o das fixadas, pelas fixadas', async () => {
+    open('#notas/tag/viagem')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'tag', path: 'viagem' }))
+    cleanup()
+    api.list.mockClear()
+    open('#notas/fixadas')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'pinned' }))
+  })
+
+  it('"Nova nota" cria na pasta aberta e abre a nota criada', async () => {
+    const user = open('#notas/pasta/Pessoal')
+    await screen.findByText(/Pessoal · \d+ notas?/)
+    await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ folder: 'Pessoal' })))
+    await waitFor(() => expect(window.location.hash).toBe('#nota/novo'))
+  })
+
+  it('falha ao criar não perde o lugar: avisa e continua na lista', async () => {
+    api.create.mockRejectedValue(new Error('Sem conexão com o servidor.'))
+    const user = open('#notas')
+    await screen.findByText(/Todas as notas · \d+ notas?/)
+    await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
+    expect(await screen.findByText('Sem conexão com o servidor.')).toBeTruthy()
+    expect(window.location.hash).toBe('#notas')
+  })
+})

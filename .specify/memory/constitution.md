@@ -1,5 +1,16 @@
 <!--
 SYNC IMPACT REPORT
+Version change: 2.0.0 → 2.0.1 (PATCH)
+Modified principles: Principle I (Agent Specialization) — atualização factual do domínio
+  kurisu: "knowledge base (Vertex AI RAG)" → "base de conhecimento (Vertex AI RAG) + Caderno de
+  notas em Markdown (PostgreSQL), spec 080". Nenhuma mudança normativa de princípio: o Caderno
+  mora em agents/kurisu/notes/ e as pontes dos outros agentes (Frieren, Akane, Marin, Mai, Komi)
+  usam o contrato de integração da Komi e as funções do próprio domínio, sem lógica da Kurisu
+  dentro do coordenador.
+Templates updated: nenhum (mudança factual)
+Deferred TODOs: nenhum
+
+--- Histórico anterior ---
 Version change: 1.0.1 → 2.0.0 (MAJOR)
 Modified sections:
   - Principle I (Agent Specialization) — lista de agentes atualizada para bater com o
@@ -61,7 +72,7 @@ domain logic — she only delegates. Domain logic lives in the agent's `tools.py
 
 - nami → finanças (PostgreSQL)
 - kaguya → tarefas + agenda (PostgreSQL próprio + Google Calendar via MCP)
-- kurisu → knowledge base (Vertex AI RAG)
+- kurisu → base de conhecimento (Vertex AI RAG) + Caderno de notas em Markdown (PostgreSQL)
 - frieren → livros (PostgreSQL + Google Books)
 - akane → filmes (PostgreSQL + TMDB + Letterboxd)
 - marin → animes (PostgreSQL + Jikan/AniList + MAL OAuth)
@@ -168,4 +179,4 @@ incompatível → MAJOR bump. Clarificações → PATCH bump.
 **Compliance**: todo `plan.md` gerado via `/speckit-plan` MUST incluir um
 "Constitution Check" verificando os cinco princípios antes de prosseguir.
 
-**Version**: 2.0.0 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-08-07
+**Version**: 2.0.1 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-05
