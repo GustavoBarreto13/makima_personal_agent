@@ -71,6 +71,10 @@ Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `!
 - **`preview()`** é somente leitura (sem trava, sem escrita): mesma classificação do ciclo (`_remote_view`) e devolve contagens + itens (`new/changed/moved/trashed/pull/import/link/both/deleted_remote/skipped…`). `status()` traz `pending_items` (só olhando o Caderno, sem GitHub), `include`, `readonly` e `history` (20 ciclos em `kurisu_git_state.history`, schema v6). Cada nota do `list_notes` traz `sync` (`synced`/`pending`/`None`, via `git_scope.note_sync`).
 - `*.excalidraw.md` (desenho do plugin Excalidraw) é ignorado. Tela: indicador `SyncChip` no topo + `SyncDialog` com Pendentes/Prévia/Atividade (ver `webapp/docs/FRONTEND.md`).
 
+### Conflito resolvido pela IA (fatia 5c)
+
+Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gemini (`ai_merge.resolve`, via `violet_ai.gemini_json`, temperatura 0,1) a junção das duas versões a partir da base. `ai_merge.validate` é a rede de segurança determinística (não vazio, sem marcadores de conflito novos, frontmatter preservado, tamanho entre 0,5×a menor e a soma+200, **toda linha em que as duas versões concordam continua**). Qualquer falha (`MergeUnavailable`: IA desligada via `NOTES_AI_MERGE=off`, sem chave, nota > 60 mil caracteres, mais de 8 mesclas no ciclo, resposta reprovada) cai no comportamento antigo: cópia `Título (conflito …)` + a versão da nota segue ao repositório. Quando passa: `update_note(source="git")` com o texto juntado, que sobe no mesmo ciclo, e `kurisu_merges` guarda `ours`/`theirs`/`merged` (60 dias, schema v7). `status()` devolve `merges` (até 15) e `ai_merge`; `restore_merge(id, side)` (`ours`=Caderno, `theirs`=Obsidian) regrava a versão escolhida e o próximo ciclo a envia. O job roda no `makima-scheduler`, que precisa de `GEMINI_API_KEY`.
+
 ## Arquivos
 
 | Arquivo | O que é |
@@ -86,6 +90,7 @@ Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `!
 | `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
 | `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
 | `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |
+| `ai_merge.py` | fatia 5c: `enabled`, `validate` (travas puras), `build_prompt`, `resolve` (Gemini) e `MergeUnavailable`; tabela `kurisu_merges` (schema v7) |
 | `git_scope.py` | motor PURO (fatia 5b): escopo do espelho (`parse`, `in_scope`, `is_readonly`, `local_items`, `note_sync`) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |

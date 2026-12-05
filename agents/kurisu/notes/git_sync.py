@@ -41,7 +41,7 @@ from typing import Any
 
 import requests
 
-from agents.kurisu.notes import attachments, git_scope, merge3, paths, rules, tools as T
+from agents.kurisu.notes import ai_merge, attachments, git_scope, merge3, paths, rules, tools as T
 
 logger = logging.getLogger(__name__)
 
@@ -226,6 +226,42 @@ def _iso(v: datetime | None) -> str | None:
     return T._iso(v)  # noqa: SLF001
 
 
+MERGES_SHOWN = 15
+
+
+def _recent_merges(cur) -> list[dict]:
+    """Últimas mesclas por IA cuja nota ainda existe (a tela oferece abrir a nota e voltar a uma das versões)."""
+    cur.execute(
+        """SELECT m.id, m.note_id, n.path, m.restored, m.created_at FROM kurisu_merges m
+           JOIN kurisu_notes n ON n.id = m.note_id AND n.deleted_at IS NULL
+           ORDER BY m.created_at DESC, m.id DESC LIMIT %s""", (MERGES_SHOWN,))
+    return [{"id": r["id"], "note_id": r["note_id"], "title": paths.title_from_path(r["path"]), "path": r["path"],
+             "restored": r["restored"], "at": _iso(r["created_at"])} for r in cur.fetchall()]
+
+
+def restore_merge(merge_id: int, side: str) -> dict:
+    """Volta a nota a uma das duas versões que existiam antes da mescla por IA (``ours`` = Caderno, ``theirs`` = Obsidian).
+    A nota passa a ter esse texto e o próximo ciclo o envia ao repositório."""
+    if side not in {"ours", "theirs"}:
+        return T._err("Escolha a versão do Caderno ou a do Obsidian.")  # noqa: SLF001
+    with T._cursor() as cur:  # noqa: SLF001
+        cur.execute("SELECT note_id, ours, theirs FROM kurisu_merges WHERE id = %s", (merge_id,))
+        m = cur.fetchone()
+    if not m:
+        return T._err("Essa mescla não existe mais.")  # noqa: SLF001
+    with T._cursor() as cur:  # noqa: SLF001
+        cur.execute("SELECT content_hash, deleted_at FROM kurisu_notes WHERE id = %s", (m["note_id"],))
+        n = cur.fetchone()
+    if not n or n["deleted_at"] is not None:
+        return T._err("A nota dessa mescla não está mais no Caderno.")  # noqa: SLF001
+    res = T.update_note(m["note_id"], body_md=m[side], base_hash=n["content_hash"])
+    if res["status"] != "ok":
+        return res
+    with T._cursor() as cur:  # noqa: SLF001
+        cur.execute("UPDATE kurisu_merges SET restored = %s WHERE id = %s", (side, merge_id))
+    return {"status": "ok", "note": res["note"]}
+
+
 def status() -> dict:
     """Estado do espelho para a tela: configurado?, conectado?, último sync, último erro e o que está pendente."""
     cfg, missing = load_config()
@@ -234,6 +270,7 @@ def status() -> dict:
         st = _state(cur)
         cur.execute("SELECT id, path, content_hash, deleted_at, git_path, git_synced_hash FROM kurisu_notes")
         items = git_scope.local_items(cur.fetchall(), include, readonly)
+        merges = _recent_merges(cur)
     busy = bool(st["running_since"] and (rules.now_utc() - st["running_since"]).total_seconds() < BUSY_MINUTES * 60)
     for it in items:
         it["title"] = paths.title_from_path(it["path"])
@@ -243,7 +280,7 @@ def status() -> dict:
         "include": list(include), "readonly": list(readonly),
         "running": busy, "pending": len(items), "pending_items": items[:PREVIEW_ITEMS], "synced_at": _iso(st["synced_at"]),
         "last_error": st["last_error"], "last_error_at": _iso(st["last_error_at"]), "stats": st["last_stats"] or {},
-        "history": st["history"] or [],
+        "history": st["history"] or [], "merges": merges, "ai_merge": ai_merge.enabled(),
     }
 
 
@@ -303,6 +340,8 @@ def _summary_of(stats: dict) -> dict:
     out = {k: stats.get(k, 0) for k in keys if stats.get(k)}
     if stats.get("conflicts"):
         out["conflicts"] = len(stats["conflicts"])
+    if stats.get("ai_merged"):
+        out["ai_merged"] = len(stats["ai_merged"])
     if stats.get("skipped"):
         out["skipped"] = len(stats["skipped"])
     return out
@@ -379,9 +418,10 @@ class _Cycle:
         self.push: dict[str, tuple[str, str]] = {}              # caminho → (texto, id da nota)
         self.delete: dict[str, str | None] = {}                 # caminho → id da nota a limpar depois (None = só apagar)
         self.stats: dict[str, Any] = {"imported": 0, "updated": 0, "pushed": 0, "deleted_remote": 0, "deleted_local": 0,
-                                      "moved": 0, "conflicts": [], "conflict_notes": [], "attachments_pushed": 0,
-                                      "attachments_pulled": 0, "skipped": []}
+                                      "moved": 0, "conflicts": [], "conflict_notes": [], "ai_merged": [],
+                                      "attachments_pushed": 0, "attachments_pulled": 0, "skipped": []}
         self.budget = MAX_FILES_PER_CYCLE
+        self.ai_used = 0                                         # mesclas por IA tentadas neste ciclo (limite em ai_merge)
         self.leftover = False
 
     def skip(self, rel: str, why: str) -> None:
@@ -492,8 +532,18 @@ class _Cycle:
             return
         result = merge3.merge(base, ours, theirs)
         if result.conflict:
-            self._conflict_copy(row, theirs)
-            self.push[rel] = (ours, row["id"])      # o repositório passa a ter a versão do Caderno; a dele ficou na cópia
+            merged = self._ai_merge(rel, base_sha, base, ours, theirs)
+            if merged is None:
+                self._conflict_copy(row, theirs)
+                self.push[rel] = (ours, row["id"])  # o repositório passa a ter a versão do Caderno; a dele ficou na cópia
+            else:
+                res = T.update_note(row["id"], body_md=merged, base_hash=content_hash, source="git")
+                if res["status"] != "ok":
+                    self.skip(gp, "mudou no Caderno durante a sincronização; tento de novo no próximo ciclo")
+                    return
+                self.stats["updated"] += 1
+                self._log_merge(row, ours, theirs, merged)
+                self.push[rel] = (merged, row["id"])
         else:
             text = result.text
             if text != ours:
@@ -505,6 +555,27 @@ class _Cycle:
             self.push[rel] = (text, row["id"])
         if rel != gp:
             self.delete[gp] = None
+
+    def _ai_merge(self, rel: str, base_sha: str | None, base: str, ours: str, theirs: str) -> str | None:
+        """O texto mesclado pela IA, ou ``None`` para cair na cópia de conflito (IA fora, recusada pelas travas, nota grande,
+        limite de mesclas do ciclo)."""
+        if not ai_merge.enabled() or self.ai_used >= ai_merge.MAX_PER_CYCLE:
+            return None
+        self.ai_used += 1
+        try:
+            return ai_merge.resolve(rel, base if base_sha else None, ours, theirs)
+        except ai_merge.MergeUnavailable as exc:
+            logger.info("Caderno: mescla por IA não usada em %s (%s); vira cópia de conflito.", rel, exc)
+            return None
+
+    def _log_merge(self, row: dict, ours: str, theirs: str, merged: str) -> None:
+        """Guarda as duas versões originais (o dono pode voltar a qualquer uma) e conta a mescla no ciclo."""
+        with T._cursor() as cur:  # noqa: SLF001
+            cur.execute("DELETE FROM kurisu_merges WHERE created_at < NOW() - INTERVAL '60 days'")
+            cur.execute("INSERT INTO kurisu_merges (note_id, path, ours, theirs, merged) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                        (row["id"], row["path"], ours, theirs, merged))
+            merge_id = cur.fetchone()["id"]
+        self.stats["ai_merged"].append({"id": row["id"], "merge_id": merge_id, "title": paths.title_from_path(row["path"])})
 
     def _conflict_copy(self, row: dict, theirs: str) -> None:
         now = rules.now_utc()

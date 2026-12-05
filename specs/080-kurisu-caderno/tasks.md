@@ -130,6 +130,7 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 - [x] T062 [US4] `kurisu_git_state` + colunas `git_blob_sha`/`git_synced_hash`; `merge3.py` (merge 3 vias por linha) com testes; `git_sync.py` (Git Data API, pull/push, importação inicial do vault, ignora `.obsidian/`)
 - [x] T063 [US4] Job `notes_git_sync` em `scheduler/registry.py` + `jobs.py` (5 min, alerta em falha), rotas `sync`, `sync/run`, `sync/connect` e tela de sincronização (estado, último erro, conflitos, "Sincronizar agora")
 - [x] T064b [US4] Fatia 5b — operar o espelho de dentro do Caderno: escopo por pasta (`NOTES_GIT_INCLUDE`/`READONLY`, `git_scope.py`), `GET /sync/preview` (somente leitura), pendentes, histórico (schema v6), `*.excalidraw.md` ignorado; indicador `SyncChip` no topo, diálogo com abas Pendentes/Prévia/Atividade e ponto de "não sincronizada" na lista
+- [x] T064c [US4] Fatia 5c — conflito se resolve sozinho: `agents/kurisu/notes/ai_merge.py` (Gemini junta as duas versões + travas determinísticas), tabela `kurisu_merges` (schema v7, originais por 60 dias), `restore_merge`, rota `POST /sync/merges/{id}/restore`, bloco "A IA juntou N notas" no `SyncDialog` com Versão do Caderno/Obsidian; `NOTES_AI_MERGE=off` desliga; falha da IA cai na cópia de conflito
 - [x] T064 [P] [US4] Testes de `git_sync` com cliente GitHub mockado: pull/push, ref adiantado, conflito, anexos grandes ficam só no GCS; guia do plugin Obsidian Git em `docs/referencia/`
 
 ## Phase 7: User Story 6 — IA da Kurisu nas notas (P3) — *épico*

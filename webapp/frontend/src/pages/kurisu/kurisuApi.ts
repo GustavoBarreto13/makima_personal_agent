@@ -121,6 +121,8 @@ export const kurisuApi = {
   // ── Espelho Git (fatia 5) ──
   syncStatus: () => api.get<SyncStatus>(`${BASE}/sync`),
   syncPreview: () => api.get<SyncPreview>(`${BASE}/sync/preview`),
+  /** Volta a nota a uma das versões de antes da mescla por IA (`ours` = Caderno, `theirs` = Obsidian). */
+  syncRestoreMerge: (id: number, side: 'ours' | 'theirs') => api.post<{ status: string }>(`${BASE}/sync/merges/${id}/restore`, { side }),
   syncConnect: (enabled = true) => api.post<SyncConnectResult>(`${BASE}/sync/connect`, { enabled }),
   syncRun: () => api.post<{ status: 'started' | 'busy'; message?: string }>(`${BASE}/sync/run`, {}),
 

@@ -156,3 +156,17 @@ CREATE TABLE IF NOT EXISTS kurisu_git_state (
 -- Últimos ciclos (mais novo primeiro): `[{at, status: ok|error, summary{contagens}|message}]` — a aba "Atividade" da tela de sincronização.
 ALTER TABLE kurisu_git_state ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
 INSERT INTO kurisu_git_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Mesclas feitas pela IA quando Caderno e Obsidian mudaram o mesmo trecho (fatia 5c). Guarda as DUAS versões originais
+-- para o dono restaurar uma delas; some sozinha com a nota e é podada depois de 60 dias. `restored` = lado escolhido.
+CREATE TABLE IF NOT EXISTS kurisu_merges (
+    id          BIGSERIAL   PRIMARY KEY,
+    note_id     TEXT        NOT NULL REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    path        TEXT        NOT NULL,                            -- caminho da nota no momento da mescla
+    ours        TEXT        NOT NULL,                            -- versão do Caderno
+    theirs      TEXT        NOT NULL,                            -- versão do Obsidian (repositório)
+    merged      TEXT        NOT NULL,                            -- o que a IA devolveu e foi aplicado
+    restored    TEXT        CHECK (restored IN ('ours', 'theirs')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_kurisu_merges_created ON kurisu_merges (created_at DESC);

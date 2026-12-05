@@ -9,7 +9,7 @@ import { toast } from '../../../design/headless/toast'
 import { kurisuApi } from '../kurisuApi'
 import { ago, describePreview, STATE_HINT, STATE_LABEL, summarize, summarizeEntry } from '../lib/sync'
 import { useSync } from '../lib/SyncProvider'
-import type { PendingItem, SyncPreview, SyncStatus } from '../types'
+import type { PendingItem, SyncMerge, SyncPreview, SyncStatus } from '../types'
 
 type TabId = 'pending' | 'preview' | 'activity'
 
@@ -98,6 +98,14 @@ export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpe
     } catch (e) { toast(errorText(e, 'Não foi possível sincronizar agora.'), { tone: 'error' }) } finally { setBusy(false) }
   }
 
+  const restoreMerge = async (m: SyncMerge, side: 'ours' | 'theirs') => {
+    try {
+      await kurisuApi.syncRestoreMerge(m.id, side)
+      toast(`“${m.title}” voltou à versão do ${side === 'ours' ? 'Caderno' : 'Obsidian'}. O próximo ciclo a envia ao repositório.`)
+      await reload()
+    } catch (e) { toast(errorText(e, 'Não foi possível voltar a essa versão.'), { tone: 'error' }) }
+  }
+
   const body = () => {
     if (error && !st) return <ErrorState hint={error} onRetry={() => void reload()} />
     if (!st) return <LoadingState label="Lendo o estado…" />
@@ -147,6 +155,24 @@ export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpe
             <strong>Conflitos:</strong> {conflictNames.join(', ')}. A versão do repositório ficou numa cópia “… (conflito …)” ao lado da nota; compare e apague a que não servir.
             {conflicts.length > 0 && <> Abrir: {conflicts.map((c, i) => <span key={c.id}>{i > 0 ? ', ' : ''}<button type="button" className="kr-sync-link" onClick={() => open(c.id)}>{c.title}</button></span>)}.</>}
           </div>
+        )}
+        {st.merges.length > 0 && (
+          <details className="kr-sync-warn" open={(st.stats.ai_merged?.length ?? 0) > 0}>
+            <summary>A IA juntou {st.merges.length} {st.merges.length === 1 ? 'nota' : 'notas'} que mudaram nos dois lados — confira</summary>
+            <p className="kr-sync-muted">As duas versões originais ficam guardadas. Se a junção não ficou boa, volte a uma delas; o próximo ciclo a envia ao repositório.</p>
+            <ul className="kr-sync-merges" aria-label="Notas mescladas pela IA">
+              {st.merges.map((m) => (
+                <li key={m.id}>
+                  <button type="button" className="kr-sync-link" onClick={() => open(m.note_id)}>{m.title}</button>
+                  <span className="kr-sync-muted">{ago(m.at)}{m.restored ? ` · voltou à versão do ${m.restored === 'ours' ? 'Caderno' : 'Obsidian'}` : ''}</span>
+                  <span className="kr-sync-merge-actions">
+                    <Button size="sm" disabled={m.restored === 'ours'} onClick={() => void restoreMerge(m, 'ours')}>Versão do Caderno</Button>
+                    <Button size="sm" disabled={m.restored === 'theirs'} onClick={() => void restoreMerge(m, 'theirs')}>Versão do Obsidian</Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {skipped.length > 0 && <details className="kr-sync-muted"><summary>{skipped.length} {skipped.length === 1 ? 'arquivo ignorado' : 'arquivos ignorados'}</summary><ul className="kr-sync-list">{skipped.map((s) => <li key={s}>{s}</li>)}</ul></details>}
 

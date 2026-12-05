@@ -29,6 +29,7 @@ No Dokploy, no **Environment** (o `makima-web` e o `makima-scheduler` leem o mes
 | `NOTES_GIT_BRANCH` | opcional — padrão `main` (o vault "Knowledge Base" usa `master`) |
 | `NOTES_GIT_INCLUDE` | opcional — pastas do vault que entram no espelho, separadas por vírgula; vazio = o vault inteiro. `.` = arquivos soltos na raiz; `anexos` liga imagens/PDFs |
 | `NOTES_GIT_READONLY` | opcional — dentro do escopo, pastas que só **descem** (edição feita no Caderno nunca sobe; ex.: `raw`) |
+| `NOTES_AI_MERGE` | opcional — `off`/`0`/`false`/`no` desliga a mescla por IA (volta às cópias de conflito); padrão ligado. Precisa de `GEMINI_API_KEY` (ou Vertex) no `makima-scheduler`, onde o ciclo agendado roda |
 | `NOTES_GIT_ROOT` | opcional — subpasta do vault dentro do repositório (ex.: `Caderno`); vazio = a raiz |
 | `NOTES_GIT_ATTACH_MAX_BYTES` | opcional — anexos maiores que isso ficam só no GCS (padrão 5 MB) |
 
@@ -61,7 +62,7 @@ sync (o texto-base é buscado no GitHub pelo `git_blob_sha`).
 | Só a nota mudou | o arquivo é atualizado no repositório |
 | Só o arquivo mudou | a nota é atualizada (origem registrada como `git` nas versões) |
 | Os dois mudaram, em trechos diferentes | as edições são **combinadas** por linha, nos dois lados |
-| Os dois mudaram o **mesmo trecho** | a versão do repositório vira a cópia `Nota (conflito AAAA-MM-DD HHmm)` e a da nota segue para o repositório — nada se perde; a tela mostra o aviso |
+| Os dois mudaram o **mesmo trecho** | a **IA junta as duas versões** (ver "Conflitos resolvidos pela IA"); se ela estiver desligada, indisponível ou o resultado não passar nas travas, a versão do repositório vira a cópia `Nota (conflito AAAA-MM-DD HHmm)` e a da nota segue para o repositório — nada se perde; a tela mostra o aviso |
 | Nota nova no Caderno / arquivo novo no repositório | o outro lado recebe (pasta e nome iguais) |
 | Nota na lixeira | o arquivo é apagado do repositório (o histórico do Git guarda) |
 | Arquivo apagado no repositório | a nota vai para a lixeira **se não foi editada desde o último sync**; se foi, o arquivo é recriado |
@@ -84,6 +85,20 @@ Como no plugin Obsidian Git, o estado fica sempre à vista:
 - **Diálogo → Pendentes** (o que está só aqui e vai subir), **Prévia** (consulta o repositório **sem alterar nada** e diz o que o
   próximo ciclo faria nos dois sentidos — aparece sozinha antes de **Conectar**) e **Atividade** (últimos 20 ciclos, com erros).
   Cópias de conflito têm link para a nota.
+
+## Conflitos resolvidos pela IA (fatia 5c)
+
+Quando o Caderno e o Obsidian mudam **as mesmas linhas** de uma nota, o Gemini recebe a versão-base e as duas edições e
+devolve o texto com as duas mudanças juntas. O resultado só é aceito se passar em travas determinísticas: não vazio, sem
+marcadores de conflito novos, frontmatter preservado, tamanho coerente (nem menos da metade da menor versão, nem mais que a
+soma) e **toda linha em que os dois lados concordam continua lá**. Reprovou, ou a IA falhou/está desligada, ou a nota passa
+de 60 mil caracteres, ou já houve 8 mesclas no ciclo → cai na cópia `Nota (conflito …)` de sempre.
+
+- As **duas versões originais ficam guardadas** (tabela `kurisu_merges`, 60 dias). No diálogo de sincronização, o bloco
+  *"A IA juntou N notas"* lista cada uma, com o link da nota e os botões **Versão do Caderno** / **Versão do Obsidian**:
+  voltar grava essa versão na nota e o próximo ciclo a leva para o repositório.
+- A nota mesclada também entra no histórico de versões da nota (origem `git`), então dá para voltar por lá também.
+- Desligar: `NOTES_AI_MERGE=off`.
 
 ## Migrar o vault aos poucos
 
@@ -111,6 +126,6 @@ Antes de ligar: dê commit/push no que estiver pendente no vault; clone fora do 
 ## Onde está no código
 
 `agents/kurisu/notes/git_sync.py` (cliente da API Git Data do GitHub e o ciclo) · `agents/kurisu/notes/merge3.py` (merge em
-3 vias por linha, motor puro) · job `notes_git_sync` em `scheduler/registry.py` · rotas `GET /api/kurisu/sync`,
+3 vias por linha, motor puro) · `agents/kurisu/notes/ai_merge.py` (mescla por IA + travas) · job `notes_git_sync` em `scheduler/registry.py` · rotas `GET /api/kurisu/sync`,
 `POST /api/kurisu/sync/connect`, `POST /api/kurisu/sync/run` · tabela `kurisu_git_state` e colunas `git_*` em `kurisu_notes`
 (`docs/referencia/POSTGRES.md`).

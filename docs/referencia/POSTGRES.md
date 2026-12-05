@@ -59,7 +59,7 @@ diferentes.
 | **Diário + Valores** (Violet) | `agents/journal` | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions`, `journal_refs`, `journal_emotions`, `journal_emotion_logs`, `journal_letters`, `journal_unsaid`, `journal_values_assessments`, `journal_values_areas`, `journal_values_commitments`, `journal_values_checkins` |
 | **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_guides`, `journal_tutor_skills` |
 | **Conselho do Dia, revisão semanal e leitura emocional** (IA da Violet) | Agente Kurisu | `journal_counsel`, `journal_counsel_messages`, `journal_weekly_reviews`, `journal_emotion_analyses` |
-| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state` |
+| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`, `kurisu_merges` |
 | **Email** | Agente Lucy | `lucy_emails` |
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
@@ -2369,6 +2369,9 @@ Colunas novas em `kurisu_notes` (`ALTER … IF NOT EXISTS`): `git_blob_sha` (sha
 
 ### `kurisu_git_state`
 Linha única (`id = 1`). `enabled` (só vira `TRUE` quando o dono conecta na tela), `last_commit_sha` (último commit visto; igual ao atual e sem nota pendente = ciclo ocioso), `synced_at`, `last_error`/`last_error_at`, `running_since` (trava mole de um ciclo por vez; vence em 10 min), `last_stats` JSONB (do último ciclo: enviadas, atualizadas, importadas, conflitos, ignoradas…), `history` JSONB (v6: últimos 20 ciclos — data, status, contagens, erro). O token e o repositório ficam só nas variáveis de ambiente, nunca aqui.
+
+### `kurisu_merges` (fatia 5c, schema v7)
+Uma linha por conflito do espelho Git que a IA juntou: `id` BIGSERIAL, `note_id` (FK `kurisu_notes` ON DELETE CASCADE), `path`, `ours` (texto do Caderno antes), `theirs` (texto do Obsidian antes), `merged` (o que a IA devolveu e foi gravado), `restored` (`'ours'`/`'theirs'` quando o dono voltou a uma delas; `NULL` = ficou a mescla), `created_at`. Poda: linhas com mais de 60 dias saem a cada nova mescla. Índice `idx_kurisu_merges_created`.
 
 As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
 

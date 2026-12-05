@@ -112,9 +112,14 @@ export interface SyncStatus {
   synced_at: string | null; last_error: string | null; last_error_at: string | null
   stats: { imported?: number; updated?: number; pushed?: number; deleted_remote?: number; deleted_local?: number; moved?: number
     conflicts?: string[]; conflict_notes?: { id: string; title: string }[]
+    ai_merged?: { id: string; merge_id: number; title: string }[]
     attachments_pushed?: number; attachments_pulled?: number; skipped?: string[]; idle?: boolean }
   history: SyncHistoryEntry[]
+  /** Mesclas feitas pela IA (as 15 mais novas cuja nota ainda existe) e se o servidor tem a mescla ligada. */
+  merges: SyncMerge[]; ai_merge: boolean
 }
+/** Uma nota que a IA juntou quando Caderno e Obsidian mudaram o mesmo trecho; `restored` = lado a que o dono voltou. */
+export interface SyncMerge { id: number; note_id: string; title: string; path: string; restored: 'ours' | 'theirs' | null; at: string }
 /** `new | changed | moved | trashed` sobem; `pull | moved_remote | deleted_remote` descem; `import` é arquivo novo no repositório;
  *  `link` junta nota e arquivo de mesmo nome; `both` mudou nos dois lados; `skipped` não entra. */
 export type SyncState = 'new' | 'changed' | 'moved' | 'trashed' | 'pull' | 'moved_remote' | 'deleted_remote' | 'import' | 'link' | 'both' | 'skipped'

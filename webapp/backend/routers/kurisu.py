@@ -381,6 +381,16 @@ def sync_preview():
     return _check_result(git_sync.preview())
 
 
+class MergeRestoreBody(BaseModel):
+    side: Literal["ours", "theirs"]   # ours = versão do Caderno, theirs = versão do Obsidian
+
+
+@router.post("/sync/merges/{merge_id}/restore")
+def sync_merge_restore(merge_id: int, body: MergeRestoreBody):
+    """Volta a nota a uma das duas versões de antes da mescla por IA; o próximo ciclo a envia ao repositório."""
+    return _check_result(git_sync.restore_merge(merge_id, body.side))
+
+
 @router.post("/sync/connect")
 def sync_connect(body: SyncConnectBody):
     """Liga (confere o acesso ao repositório e diz quantas notas ele já tem) ou desliga o espelho."""

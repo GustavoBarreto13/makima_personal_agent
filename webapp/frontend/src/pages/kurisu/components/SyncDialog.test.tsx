@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import type { SyncStatus } from '../types'
 
-const api = vi.hoisted(() => ({ syncStatus: vi.fn(), syncConnect: vi.fn(), syncRun: vi.fn(), syncPreview: vi.fn() }))
+const api = vi.hoisted(() => ({ syncStatus: vi.fn(), syncConnect: vi.fn(), syncRun: vi.fn(), syncPreview: vi.fn(), syncRestoreMerge: vi.fn() }))
 vi.mock('../kurisuApi', () => ({ kurisuApi: api }))
 
 import { SyncProvider } from '../lib/SyncProvider'
@@ -17,7 +17,7 @@ beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 afterEach(() => { cleanup(); Object.values(api).forEach((m) => m.mockReset()) })
 
 const status = (over: Partial<SyncStatus> = {}): SyncStatus => ({
-  configured: true, missing: [], enabled: true, repo: 'dono/vault', branch: 'main', root: '', running: false, pending: 0, include: [], readonly: [], pending_items: [], history: [],
+  configured: true, missing: [], enabled: true, repo: 'dono/vault', branch: 'main', root: '', running: false, pending: 0, include: [], readonly: [], pending_items: [], history: [], merges: [], ai_merge: true,
   synced_at: new Date().toISOString(), last_error: null, last_error_at: null, stats: {}, ...over,
 })
 
@@ -29,6 +29,17 @@ describe('SyncDialog', () => {
     open()
     expect(await screen.findByText('NOTES_GIT_TOKEN')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Conectar' })).toBeNull()
+  })
+
+  it('notas que a IA juntou aparecem com a opção de voltar a uma das versões', async () => {
+    const merge = { id: 7, note_id: 'n1', title: 'Ideia', path: 'Ideia.md', restored: null, at: new Date().toISOString() }
+    api.syncStatus.mockResolvedValue(status({ merges: [merge], stats: { ai_merged: [{ id: 'n1', merge_id: 7, title: 'Ideia' }] } }))
+    api.syncRestoreMerge.mockResolvedValue({ status: 'ok' })
+    const user = userEvent.setup()
+    open()
+    expect(await screen.findByText(/A IA juntou 1 nota/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Versão do Obsidian' }))
+    await waitFor(() => expect(api.syncRestoreMerge).toHaveBeenCalledWith(7, 'theirs'))
   })
 
   it('ligado: "Sincronizar agora" dispara o ciclo', async () => {

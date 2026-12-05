@@ -318,7 +318,18 @@ def test_sincronizar_agora_recusa_sem_conexao_ou_configuracao_e_nao_duplica(clie
     assert rodou == []
 
 
+def test_voltar_uma_mescla_da_ia_passa_pela_rota(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.git_sync, "restore_merge", lambda mid, side: visto.append((mid, side)) or {"status": "ok", "note": {}})
+    assert client_logado.post("/api/kurisu/sync/merges/7/restore", json={"side": "theirs"}).status_code == 200
+    assert visto == [(7, "theirs")]
+    assert client_logado.post("/api/kurisu/sync/merges/7/restore", json={"side": "outra"}).status_code == 422
+    monkeypatch.setattr(router_mod.git_sync, "restore_merge", lambda mid, side: {"status": "error", "message": "Essa mescla não existe mais."})
+    assert client_logado.post("/api/kurisu/sync/merges/7/restore", json={"side": "ours"}).status_code == 400
+
+
 def test_rotas_do_espelho_exigem_login(client_anonimo):
+    assert client_anonimo.post("/api/kurisu/sync/merges/1/restore", json={"side": "ours"}).status_code == 401
     assert client_anonimo.get("/api/kurisu/sync").status_code == 401
     assert client_anonimo.get("/api/kurisu/sync/preview").status_code == 401
     assert client_anonimo.post("/api/kurisu/sync/run").status_code == 401

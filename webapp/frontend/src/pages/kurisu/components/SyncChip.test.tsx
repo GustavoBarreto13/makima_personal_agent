@@ -18,7 +18,7 @@ afterEach(() => { cleanup(); api.syncStatus.mockReset() })
 
 const status = (over: Partial<SyncStatus> = {}): SyncStatus => ({
   configured: true, missing: [], enabled: true, repo: 'a/b', branch: 'master', root: '', running: false, pending: 0,
-  synced_at: new Date().toISOString(), last_error: null, last_error_at: null, stats: {}, include: [], readonly: [], pending_items: [], history: [], ...over,
+  synced_at: new Date().toISOString(), last_error: null, last_error_at: null, stats: {}, include: [], readonly: [], pending_items: [], history: [], merges: [], ai_merge: true, ...over,
 })
 const show = (onOpen: () => void = () => undefined) => render(<SyncProvider><SyncChip onOpen={onOpen} /></SyncProvider>)
 

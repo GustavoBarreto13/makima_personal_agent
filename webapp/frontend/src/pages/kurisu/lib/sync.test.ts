@@ -4,7 +4,7 @@ import type { SyncStatus } from '../types'
 
 const base = {
   configured: true, missing: [], enabled: true, repo: 'a/b', branch: 'master', root: '', running: false, pending: 0,
-  synced_at: '2026-12-05T11:55:00Z', last_error: null, last_error_at: null, stats: {}, include: [], readonly: [], pending_items: [], history: [],
+  synced_at: '2026-12-05T11:55:00Z', last_error: null, last_error_at: null, stats: {}, include: [], readonly: [], pending_items: [], history: [], merges: [], ai_merge: true,
 } as SyncStatus
 
 describe('chipInfo', () => {

@@ -226,5 +226,9 @@
 .kr-sync-activity li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 8px; align-items: center; }
 .kr-sync-activity li[data-status='error'] svg { color: var(--ds-danger); }
 .kr-sync-activity li[data-status='ok'] svg { color: var(--ds-success); }
+.kr-sync-warn summary { cursor: pointer; font-weight: 600; }
+.kr-sync-merges { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; }
+.kr-sync-merges li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.kr-sync-merge-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .kr-sync-preview { display: flex; flex-direction: column; gap: 8px; }
 .kr-pend { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--ds-warn); vertical-align: middle; }

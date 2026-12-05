@@ -102,6 +102,7 @@ def banco(monkeypatch):
     monkeypatch.delenv("NOTES_GIT_ROOT", raising=False)
     monkeypatch.delenv("NOTES_GIT_INCLUDE", raising=False)
     monkeypatch.delenv("NOTES_GIT_READONLY", raising=False)
+    monkeypatch.setenv("NOTES_AI_MERGE", "off")        # os testes de conflito esperam a cópia; a IA tem testes próprios
     bucket = FakeBucket()
     monkeypatch.setattr(A, "_bucket", lambda: bucket)
     with banco_temporario("kurisu_git_pytest", ["agents/kurisu/notes/schema_pg.sql"]):
@@ -576,3 +577,96 @@ def test_conflito_traz_o_id_da_copia(banco):
     r = G.run(client=gh)
     copia = r["stats"]["conflict_notes"][0]
     assert "conflito" in copia["title"] and "versão do Obsidian" in body(copia["id"])
+
+
+# ── mescla por IA (fatia 5c) ─────────────────────────────────────────────────────────────────────────────────────
+
+from agents.kurisu.notes import ai_merge  # noqa: E402
+
+JUNTA = BASE.replace("linha 2", "linha 2 (nota e Obsidian)")
+
+
+def _conflito(gh):
+    """Prepara o conflito do mesmo trecho (com a IA ligada pelo teste) e devolve ``(nota, resultado do ciclo)``."""
+    n = nota("Ideia", body=BASE)
+    conectar(gh)
+    G.run(client=gh)
+    edit(n["id"], BASE.replace("linha 2", "versão da nota"))
+    gh.put("Ideia.md", BASE.replace("linha 2", "versão do Obsidian"))
+    return n, G.run(client=gh)
+
+
+def test_conflito_com_ia_junta_os_dois_sem_criar_copia(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_AI_MERGE", "on")
+    chamadas = []
+    monkeypatch.setattr(ai_merge, "resolve", lambda path, base, ours, theirs: chamadas.append((path, base, ours, theirs)) or JUNTA)
+    gh = FakeGitHub()
+    n, r = _conflito(gh)
+    assert r["stats"]["conflicts"] == [] and len(T.list_notes()["items"]) == 1          # nenhuma cópia de conflito
+    assert body(n["id"]) == JUNTA and gh.text("Ideia.md") == JUNTA                      # nota e repositório ficam iguais
+    assert chamadas[0][1] == BASE and "versão da nota" in chamadas[0][2] and "versão do Obsidian" in chamadas[0][3]
+    assert [m["title"] for m in r["stats"]["ai_merged"]] == ["Ideia"]
+
+
+def test_mescla_por_ia_guarda_as_duas_versoes_e_aparece_no_estado(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_AI_MERGE", "on")
+    monkeypatch.setattr(ai_merge, "resolve", lambda *a: JUNTA)
+    gh = FakeGitHub()
+    n, _ = _conflito(gh)
+    st = G.status()
+    assert st["ai_merge"] is True and len(st["merges"]) == 1
+    assert st["merges"][0]["note_id"] == n["id"] and st["merges"][0]["title"] == "Ideia" and st["merges"][0]["restored"] is None
+    assert st["history"][0]["summary"]["ai_merged"] == 1
+
+
+def test_voltar_a_versao_do_caderno_ou_do_obsidian_e_envia_ao_repositorio(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_AI_MERGE", "on")
+    monkeypatch.setattr(ai_merge, "resolve", lambda *a: JUNTA)
+    gh = FakeGitHub()
+    n, _ = _conflito(gh)
+    mid = G.status()["merges"][0]["id"]
+    assert G.restore_merge(mid, "theirs")["status"] == "ok"
+    assert body(n["id"]) == BASE.replace("linha 2", "versão do Obsidian")
+    G.run(client=gh)                                                                   # o próximo ciclo leva ao repositório
+    assert gh.text("Ideia.md") == body(n["id"])
+    assert G.status()["merges"][0]["restored"] == "theirs"
+    assert G.restore_merge(mid, "ours")["status"] == "ok" and body(n["id"]) == BASE.replace("linha 2", "versão da nota")
+    assert G.restore_merge(mid, "outra")["status"] == "error" and G.restore_merge(999999, "ours")["status"] == "error"
+
+
+def test_ia_indisponivel_cai_na_copia_de_conflito(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_AI_MERGE", "on")
+
+    def fora(*a):
+        raise ai_merge.MergeUnavailable("sem chave")
+    monkeypatch.setattr(ai_merge, "resolve", fora)
+    gh = FakeGitHub()
+    n, r = _conflito(gh)
+    assert r["stats"]["conflicts"] == ["Ideia"] and r["stats"]["ai_merged"] == []
+    assert body(n["id"]) == BASE.replace("linha 2", "versão da nota") and len(T.list_notes()["items"]) == 2
+
+
+def test_limite_de_mesclas_por_ciclo_o_resto_vira_copia(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_AI_MERGE", "on")
+    monkeypatch.setattr(ai_merge, "MAX_PER_CYCLE", 1)
+    monkeypatch.setattr(ai_merge, "resolve", lambda *a: JUNTA)
+    gh = FakeGitHub()
+    a, b = nota("Um", body=BASE), nota("Dois", body=BASE)
+    conectar(gh)
+    G.run(client=gh)
+    for n, nome in ((a, "Um"), (b, "Dois")):
+        edit(n["id"], BASE.replace("linha 2", "da nota"))
+        gh.put(f"{nome}.md", BASE.replace("linha 2", "do Obsidian"))
+    r = G.run(client=gh)
+    assert len(r["stats"]["ai_merged"]) == 1 and len(r["stats"]["conflicts"]) == 1
+
+
+def test_mescla_de_nota_na_lixeira_nao_aparece_nem_restaura(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_AI_MERGE", "on")
+    monkeypatch.setattr(ai_merge, "resolve", lambda *a: JUNTA)
+    gh = FakeGitHub()
+    n, r = _conflito(gh)
+    mid = r["stats"]["ai_merged"][0]["merge_id"]
+    T.delete_note(n["id"])
+    assert G.status()["merges"] == []
+    assert G.restore_merge(mid, "ours")["status"] == "error"
