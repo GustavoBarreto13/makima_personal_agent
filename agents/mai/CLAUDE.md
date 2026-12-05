@@ -322,3 +322,18 @@ Rota registrada em `App.tsx` ANTES do catch-all `/*`:
 
 Token global em `index.css`: `--c-mai: #8b8cdb`, `--c-mai-dim: #221f40`.
 Entry em `Layout.tsx` DOMAINS: personagem "Mai", label "Séries", path `/series`.
+### Texto da série na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3b)
+
+O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são o **espelho** que o agente/Hermes/webapp continuam lendo. Quem sincroniza é `agents/kurisu/notes/entities.py`; a regra de sessões é o helper `agents/kurisu/notes/session_sync.py` (data só atualiza se já existe; mais de um registro com texto no mesmo dia → a nota não mexe e avisa; texto vazio só limpa em pedido explícito; nunca apaga).
+
+| Na nota | Na Mai |
+|---|---|
+| `## Resenha` | `series.notes` |
+| `### <data>` em `## Sessões` | `series_watch_logs.review` (pela `watched_date`) |
+
+- **Agente → nota:** `log_watch` e `set_notes` chamam `_push_note`. O TMDB não grava texto.
+- **Shell legado:** o `MaiShell` monta o `ToastHost` do DS e `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as cores da própria Mai (o tema do DS segue o do sistema, o da Mai é claro).
+- **Limites conhecidos:** `log_watch` usa `date.today()` (UTC do servidor — bug anterior, não tratado aqui); "Abrir a série" na faixa da nota cai em `/series` (sem rota por item).
+- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". Formulários de sessão seguem com `<textarea>` e o texto chega à nota pelo espelho. Nenhuma mudança no `toolset.py`.
+- Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
+

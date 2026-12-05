@@ -1148,7 +1148,7 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `st
 | `GET` | `/api/kurisu/items/{agent}/{type}/{id}/text` | `section` ∈ `resenha`/`sessao`/`anotacoes`, `date` (só `sessao`): `{note_id, text, hash}`. Sem nota ainda, devolve o texto que o agente já guarda (não cria nada) |
 | `PUT` | `/api/kurisu/items/{agent}/{type}/{id}/section` | `{section, date?, text, base_hash?}`: grava a seção (cria a nota se preciso) e reflete no agente. `base_hash` velho → `200 {status:"conflict", text, hash, copy}` e o texto enviado vira cópia de conflito; reenviar o mesmo texto não é conflito. Texto vazio limpa o campo no agente (pedido explícito) |
 
-`GET /api/books/{id}` ganhou `note_id` (nota do livro ou `null`).
+`GET /api/books/{id}`, `GET /api/movies/{id}`, `GET /api/animes/{id}` e `GET /api/series/{id}` ganharam `note_id` (nota do item ou `null`; sempre o id real do item, mesmo que a URL use título/`mal_id`).
 
 As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `GET /api/journal/people/suggest` e `GET /api/journal/refs/providers|search`.
 

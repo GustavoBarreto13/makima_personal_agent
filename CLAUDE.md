@@ -274,7 +274,7 @@ makima_personal_agent/
 │   │   ├── models.py          # VIOLET_MODEL — modelo único da IA da Violet (spec 076)
 │   │   ├── memory/      # memória unificada (spec 028): exporters.py, render.py, store.py, sync.py
 │   │   ├── komi_provider.py # provedor da Komi: notas do Caderno na Memória da pessoa (`kurisu_note`) — spec 080
-│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py + templates.py (motores PUROS), links.py (índice de links), tools.py (CRUD, pastas, lixeira, versões, busca), tools_links.py (backlinks, menções, nota do dia, modelos), sections.py (PURO: seções/sessões/citações das notas de item) + entities.py (vínculo nota ↔ item de agente, sync nos dois sentidos, `write_section`) — CLAUDE.md próprio
+│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py + templates.py (motores PUROS), links.py (índice de links), tools.py (CRUD, pastas, lixeira, versões, busca), tools_links.py (backlinks, menções, nota do dia, modelos), sections.py (PURO: seções/sessões/citações das notas de item) + entities.py (vínculo nota ↔ item de agente, sync nos dois sentidos, `write_section`) + session_sync.py (regra de sessões compartilhada pelas pontes) — CLAUDE.md próprio
 │   │   └── CLAUDE.md    # arquitetura RAG, setup Vertex AI, checklist de ativação, Tutor, Conselho do Dia
 │   ├── frieren/         # agente de livros — Fase 5a ✅
 │   │   ├── __init__.py
@@ -307,6 +307,7 @@ makima_personal_agent/
 │   │   ├── __init__.py
 │   │   ├── tools.py     # PostgreSQL + TMDB + sync Letterboxd (RSS/CSV)
 │   │   ├── tools_stats.py # estatísticas no contrato StatsPayload do DS — filmes distintos, 8 métricas (spec 072)
+│   │   ├── notes_bridge.py # ponte com o Caderno: `movies.notes` ↔ `## Anotações`, review da sessão ↔ `### data` em `Filmes/<Título>.md` (spec 080 fatia 3b)
 │   │   ├── calendar_provider.py # fonte "akane" do Calendar Hub — sessões + filmes vistos (spec 069)
 │   │   ├── agent.py     # akane_agent — singleton
 │   │   ├── schema_pg.sql # schema das 7 tabelas PostgreSQL
@@ -315,6 +316,7 @@ makima_personal_agent/
 │   │   ├── __init__.py
 │   │   ├── tools.py     # PostgreSQL (anime, watch_logs, episodes, mal_sync_state)
 │   │   ├── tools_stats.py # StatsPayload do DS — episódios reais, completos/dropados do período, 6 métricas (spec 074, só webapp)
+│   │   ├── notes_bridge.py # ponte com o Caderno: `anime.notes` ↔ `## Resenha`, `watch_logs.notes` ↔ `### data` em `Animes/<Título>.md` (spec 080 fatia 3b)
 │   │   ├── metadata.py  # search/enrich via Jikan + AniList + ARM
 │   │   ├── mal_auth.py  # OAuth2 PKCE do MyAnimeList (refresh automático)
 │   │   ├── mal_sync.py  # pull delta/full do MAL para o PostgreSQL
@@ -331,6 +333,7 @@ makima_personal_agent/
 │   ├── mai/             # agente de séries de TV — Fase 022 ✅
 │   │   ├── __init__.py
 │   │   ├── tools.py     # PostgreSQL (series, seasons, series_episodes, series_watch_logs)
+│   │   ├── notes_bridge.py # ponte com o Caderno: `series.notes` ↔ `## Resenha`, `series_watch_logs.review` ↔ `### data` em `Séries/<Título>.md` (spec 080 fatia 3b)
 │   │   ├── metadata.py  # TMDB API v3 (api_key) + retry + skip-logic incremental
 │   │   ├── agent.py     # mai_agent — singleton
 │   │   ├── schema_pg.sql # schema das 4 tabelas PostgreSQL

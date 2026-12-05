@@ -426,6 +426,20 @@ docker exec makima-web sh -c "cd /app && python -m scripts.import_letterboxd_csv
 | `TMDB_API_KEY` | sim | API key v3 do TMDB (obtida em themoviedb.org/settings/api) |
 | `LETTERBOXD_USERNAME` | sim (sync RSS) | Username público do Letterboxd |
 
+### Texto do filme na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3b)
+
+O texto vive numa nota da Kurisu (`Filmes/<Título>.md`); os campos da Akane são o **espelho** que o agente/Hermes/webapp continuam lendo. Quem sincroniza é `agents/kurisu/notes/entities.py`; a regra de sessões é o helper `agents/kurisu/notes/session_sync.py` (data só atualiza se já existe; mais de um registro com texto no mesmo dia → a nota não mexe e avisa; texto vazio só limpa em pedido explícito; nunca apaga).
+
+| Na nota | Na Akane |
+|---|---|
+| `## Anotações` | `movies.notes` |
+| `### <data>` em `## Sessões` | `diary_entries.review` (pela `watched_date`) |
+
+- **Sem `## Resenha`:** o filme não tem resenha própria (a review é da sessão); a nota nasce com `## Anotações` (`WITH_REVIEW_SECTION = False`, `WITH_NOTES_SECTION = True`).
+- **Agente → nota:** `log_watch`, `update_diary_entry`, `set_notes`, `upsert_movie_from_letterboxd` e `backfill_diary_review` chamam `_push_note` (best-effort). Só empurra quando há texto: importar o Letterboxd sem review não cria nota por filme. Reimportar não duplica (a chave `(letterboxd_uri, data)` do banco + o `### data` da nota são substituídos, não somados).
+- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". Formulários de sessão seguem com `<textarea>` e o texto chega à nota pelo espelho. Nenhuma mudança no `toolset.py`.
+- Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
+
 ---
 
 ## Personalidade e formatação

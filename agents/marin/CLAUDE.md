@@ -386,3 +386,17 @@ para America/Sao_Paulo. No VPS, rodar de dentro do `makima-web` (ver `CLAUDE.md`
   do DS (0–5, meia estrela) com **meia estrela = 1 ponto do MAL** (`lib/score.ts`).
 - **Armadilha — colunas de array são NULL:** `genres`/`tags` podem vir `null` do banco; o webapp normaliza na borda
   (`pages/marin/lib/normalize.ts`). Não "conserte" no backend sem checar o agente.
+### Texto do anime na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3b)
+
+O texto vive numa nota da Kurisu (`Animes/<Título>.md`); os campos da Marin são o **espelho** que o agente/Hermes/webapp continuam lendo. Quem sincroniza é `agents/kurisu/notes/entities.py`; a regra de sessões é o helper `agents/kurisu/notes/session_sync.py` (data só atualiza se já existe; mais de um registro com texto no mesmo dia → a nota não mexe e avisa; texto vazio só limpa em pedido explícito; nunca apaga).
+
+| Na nota | Na Marin |
+|---|---|
+| `## Resenha` | `anime.notes` ("Caderno da Marin") |
+| `### <data>` em `## Sessões` | `watch_logs.notes` (pela `watched_date`) |
+
+- **Agente → nota:** `log_watch`, `restore_watch_log` e `set_anime_notes` chamam `_push_note`. O pull do MyAnimeList nunca grava texto (sem eco). Registro vindo do MAL só recebe texto se for o único do dia.
+- **Não carimba `local_updated_at`** ao gravar texto vindo da nota (senão venceria o MAL nos conflitos de status/nota).
+- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". Formulários de sessão seguem com `<textarea>` e o texto chega à nota pelo espelho. Nenhuma mudança no `toolset.py`.
+- Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
+
