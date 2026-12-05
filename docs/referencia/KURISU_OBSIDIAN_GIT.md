@@ -26,7 +26,9 @@ No Dokploy, no **Environment** (o `makima-web` e o `makima-scheduler` leem o mes
 |---|---|
 | `NOTES_GIT_REPO` | `dono/nome` do repositório (ex.: `gustavo/meu-vault`) |
 | `NOTES_GIT_TOKEN` | o token do passo 2 |
-| `NOTES_GIT_BRANCH` | opcional — padrão `main` |
+| `NOTES_GIT_BRANCH` | opcional — padrão `main` (o vault "Knowledge Base" usa `master`) |
+| `NOTES_GIT_INCLUDE` | opcional — pastas do vault que entram no espelho, separadas por vírgula; vazio = o vault inteiro. `.` = arquivos soltos na raiz; `anexos` liga imagens/PDFs |
+| `NOTES_GIT_READONLY` | opcional — dentro do escopo, pastas que só **descem** (edição feita no Caderno nunca sobe; ex.: `raw`) |
 | `NOTES_GIT_ROOT` | opcional — subpasta do vault dentro do repositório (ex.: `Caderno`); vazio = a raiz |
 | `NOTES_GIT_ATTACH_MAX_BYTES` | opcional — anexos maiores que isso ficam só no GCS (padrão 5 MB) |
 
@@ -71,6 +73,31 @@ sync (o texto-base é buscado no GitHub pelo `git_blob_sha`).
 - Quebras de linha do Windows (`\r\n`) são normalizadas para `\n` ao importar.
 - Notas de itens dos agentes (`Livros/…`, `Filmes/…`) são espelhadas como as demais; editar o texto no Obsidian atualiza também
   o campo do agente, como no Caderno (regras da fatia 3).
+
+## Operar de dentro do Caderno (fatia 5b)
+
+Como no plugin Obsidian Git, o estado fica sempre à vista:
+
+- **Indicador no topo** (`Sincronizado há 3 min`, `2 pendentes`, `Sincronizando…`, `Erro na sincronização`); clique abre o diálogo.
+  No celular vira só o ícone. Só aparece se o servidor tem o espelho configurado.
+- **Ponto laranja** na lista de notas = nota que ainda não foi para o repositório.
+- **Diálogo → Pendentes** (o que está só aqui e vai subir), **Prévia** (consulta o repositório **sem alterar nada** e diz o que o
+  próximo ciclo faria nos dois sentidos — aparece sozinha antes de **Conectar**) e **Atividade** (últimos 20 ciclos, com erros).
+  Cópias de conflito têm link para a nota.
+
+## Migrar o vault aos poucos
+
+Os caminhos do repositório **não mudam** (a wiki mantida pelo LLM e o RAG dependem deles): migrar é **alargar o escopo**.
+Sugestão, conferindo a **Prévia** a cada etapa antes de salvar a lista nova e fazer **Redeploy**:
+
+1. `NOTES_GIT_INCLUDE=.,dev` (raiz + `dev`) →
+2. `…,wiki_work` →
+3. `…,wiki` (o workflow de RAG continua a funcionar: os arquivos seguem nos mesmos caminhos) →
+4. `…,raw` com `NOTES_GIT_READONLY=raw` (fontes imutáveis só descem).
+
+Notas já espelhadas cuja pasta saiu da lista ficam **quietas** (nunca vão para a lixeira nem apagam o arquivo). Arquivos
+`*.excalidraw.md` (desenhos do plugin Excalidraw) são **ignorados**: editar o JSON comprimido como texto corromperia o desenho.
+Antes de ligar: dê commit/push no que estiver pendente no vault; clone fora do Google Drive se puder.
 
 ## Erros e alertas
 

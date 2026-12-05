@@ -30,13 +30,14 @@ from typing import Any, Iterator
 import psycopg2.extras
 
 from agents.db import get_conn
-from agents.kurisu.notes import links, mdparse, paths, rules, templates
+from agents.kurisu.notes import git_scope, links, mdparse, paths, rules, templates
 from agents.kurisu.notes.schema import ensure_schema
 
 logger = logging.getLogger(__name__)
 
 MAX_BODY = 1_000_000
-_LIST_COLS = "n.id, n.path, n.folder, n.title, n.preview, n.pinned, n.word_count, n.created_at, n.updated_at"
+_LIST_COLS = ("n.id, n.path, n.folder, n.title, n.preview, n.pinned, n.word_count, n.created_at, n.updated_at, "
+              "n.content_hash, n.git_path, n.git_synced_hash")
 
 
 # ── infraestrutura ───────────────────────────────────────────────────────────────────────────────────────────
@@ -85,6 +86,7 @@ def _summary(row: dict, tags: list[str]) -> dict:
         "words": row["word_count"],
         "created_at": _iso(row.get("created_at")),
         "updated_at": _iso(row["updated_at"]),
+        "sync": git_scope.note_sync(row),   # "synced" | "pending" | None — a marca da lista (só vale com o espelho Git ligado)
     }
 
 

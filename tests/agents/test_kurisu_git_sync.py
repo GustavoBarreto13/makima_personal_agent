@@ -100,6 +100,8 @@ def banco(monkeypatch):
     monkeypatch.setenv("NOTES_GIT_REPO", "dono/vault")
     monkeypatch.setenv("NOTES_GIT_TOKEN", "segredo")
     monkeypatch.delenv("NOTES_GIT_ROOT", raising=False)
+    monkeypatch.delenv("NOTES_GIT_INCLUDE", raising=False)
+    monkeypatch.delenv("NOTES_GIT_READONLY", raising=False)
     bucket = FakeBucket()
     monkeypatch.setattr(A, "_bucket", lambda: bucket)
     with banco_temporario("kurisu_git_pytest", ["agents/kurisu/notes/schema_pg.sql"]):
@@ -393,3 +395,184 @@ def test_imagem_colada_no_obsidian_vira_anexo(banco):
     assert r["stats"]["attachments_pulled"] == 1
     assert A.read(path="anexos/Print.png")["data"] == PNG
     assert G.run(client=gh)["stats"].get("idle")
+
+
+# ── escopo por pasta (migração aos poucos) ───────────────────────────────────────────────────────────────────────
+
+def test_escopo_so_importa_e_so_envia_as_pastas_incluidas(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_GIT_INCLUDE", "dev,.")
+    gh = FakeGitHub({"dev/a.md": "# A\n", "wiki/b.md": "# B\n", "raiz.md": "# Raiz\n", "raw/c.md": "# C\n"})
+    nota("Dentro", folder="dev")
+    nota("Fora", folder="Livros")
+    conectar(gh)
+    r = G.run(client=gh)
+    assert {n["path"] for n in T.list_notes()["items"]} == {"dev/a.md", "raiz.md", "dev/Dentro.md", "Livros/Fora.md"}
+    assert r["stats"]["imported"] == 2 and gh.text("dev/Dentro.md") is not None
+    assert gh.text("Livros/Fora.md") is None            # nota nova fora do escopo não sobe
+    assert "wiki/b.md" in gh.files and "raw/c.md" in gh.files   # e o que está fora do escopo no repositório não é tocado
+
+
+def test_tirar_uma_pasta_do_escopo_nao_manda_as_notas_para_a_lixeira(banco, monkeypatch):
+    gh = FakeGitHub({"dev/a.md": "# A\n", "wiki/b.md": "# B\n"})
+    conectar(gh)
+    G.run(client=gh)
+    monkeypatch.setenv("NOTES_GIT_INCLUDE", "dev")
+    gh.remove("wiki/b.md")
+    r = G.run(client=gh)
+    assert r["stats"]["deleted_local"] == 0 and len(T.list_notes()["items"]) == 2
+    assert G.status()["pending"] == 0
+
+
+def test_anexos_so_entram_se_anexos_estiver_no_escopo(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_GIT_INCLUDE", "dev")
+    pequeno = A.store(PNG, "foto.png")["attachment"]
+    outro = PNG + b"\x02"            # conteúdo diferente: o Caderno não guarda dois anexos idênticos
+    gh = FakeGitHub({"anexos/Print.png": outro})
+    conectar(gh)
+    G.run(client=gh)
+    assert pequeno["path"] not in gh.files and A.read(path="anexos/Print.png")["status"] != "ok"
+    monkeypatch.setenv("NOTES_GIT_INCLUDE", "dev,anexos")
+    r = G.run(client=gh)
+    assert r["status"] == "ok" and r["stats"]["attachments_pulled"] == 1, r
+    assert gh.files.get(pequeno["path"]) == PNG and A.read(path="anexos/Print.png")["data"] == outro
+
+
+def test_somente_leitura_desce_mas_nunca_sobe(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_GIT_READONLY", "raw")
+    gh = FakeGitHub({"raw/fonte.md": "# Fonte\n\nv1\n"})
+    conectar(gh)
+    G.run(client=gh)
+    fonte = next(n for n in T.list_notes()["items"] if n["path"] == "raw/fonte.md")
+    edit(fonte["id"], "# Fonte\n\neditada no Caderno\n")
+    assert G.status()["pending"] == 0                              # edição em pasta somente leitura não conta como pendente
+    G.run(client=gh)
+    assert gh.text("raw/fonte.md") == "# Fonte\n\nv1\n"             # nunca sobe
+    gh.put("raw/fonte.md", "# Fonte\n\nv2 do repositório\n")
+    r = G.run(client=gh)
+    assert body(fonte["id"]) == "# Fonte\n\neditada no Caderno\n"   # com edição local, o repositório não sobrescreve
+    assert any("somente leitura" in x for x in r["stats"]["skipped"])
+    nova = nota("Fonte nova", folder="raw")
+    G.run(client=gh)
+    assert gh.text("raw/Fonte nova.md") is None and nova                 # nota nova em pasta somente leitura também não sobe
+
+
+def test_somente_leitura_sem_edicao_local_acompanha_o_repositorio(banco, monkeypatch):
+    monkeypatch.setenv("NOTES_GIT_READONLY", "raw")
+    gh = FakeGitHub({"raw/fonte.md": "# Fonte\n\nv1\n"})
+    conectar(gh)
+    G.run(client=gh)
+    gh.put("raw/fonte.md", "# Fonte\n\nv2\n")
+    G.run(client=gh)
+    fonte = next(n for n in T.list_notes()["items"] if n["path"] == "raw/fonte.md")
+    assert body(fonte["id"]) == "# Fonte\n\nv2\n"
+
+
+def test_desenho_do_excalidraw_nao_vira_nota(banco):
+    gh = FakeGitHub({"Excalidraw/Drawing 2026.excalidraw.md": "---\nexcalidraw-plugin: parsed\n---\n", "Ideia.md": "# Ideia\n"})
+    conectar(gh)
+    r = G.run(client=gh)
+    assert r["stats"]["imported"] == 1 and {n["path"] for n in T.list_notes()["items"]} == {"Ideia.md"}
+
+
+# ── pendentes, prévia e atividade (a tela de sincronização) ──────────────────────────────────────────────────────
+
+def test_status_lista_o_que_esta_pendente(banco):
+    velha = nota("Velha", body="# Velha\n")
+    mexida = nota("Mexida", body="# Mexida\n\nv1\n")
+    morta = nota("Morta")
+    gh = FakeGitHub()
+    conectar(gh)
+    G.run(client=gh)
+    assert G.status()["pending"] == 0 and G.status()["pending_items"] == []
+    edit(mexida["id"], "# Mexida\n\nv2\n")
+    T.delete_note(morta["id"])
+    nova = nota("Nova")
+    estados = {i["note_id"]: i["state"] for i in G.status()["pending_items"]}
+    assert estados == {mexida["id"]: "changed", morta["id"]: "trashed", nova["id"]: "new"} and velha
+    assert G.status()["pending"] == 3
+    assert {i["title"] for i in G.status()["pending_items"]} == {"Mexida", "Morta", "Nova"}
+
+
+def test_previa_nao_escreve_nada_e_bate_com_o_ciclo(banco):
+    gh = FakeGitHub({"Livros/Dune.md": "# Dune\n", "Ideia.md": "# Ideia\n", "inválido:x.md": "# x\n"})
+    nota("Minha", body="# Minha\n")
+    conectar(gh)
+    antes = {n["path"] for n in T.list_notes()["items"]}
+    prev = G.preview(client=gh)
+    assert prev["status"] == "ok" and prev["first_sync"] is True and prev["behind"] is True
+    assert prev["counts"] == {"import": 2, "new": 1, "skipped": 1}
+    assert gh.commits == 0 and {n["path"] for n in T.list_notes()["items"]} == antes   # nada foi escrito
+    assert G.status()["synced_at"] is None
+    r = G.run(client=gh)
+    assert r["stats"]["imported"] == prev["counts"]["import"] and r["stats"]["pushed"] == prev["counts"]["new"]
+    again = G.preview(client=gh)
+    assert again["counts"] == {"skipped": 1} and again["behind"] is False   # o arquivo recusado continua listado
+
+
+def test_previa_mostra_o_que_desce_o_que_sobe_e_o_que_se_mescla(banco):
+    pull = nota("Pull", body="# Pull\n\nv1\n")
+    ambos = nota("Ambos", body="# Ambos\n\nv1\n")
+    sobe = nota("Sobe", body="# Sobe\n\nv1\n")
+    apagada = nota("Apagada", body="# Apagada\n")
+    gh = FakeGitHub()
+    conectar(gh)
+    G.run(client=gh)
+    gh.put("Pull.md", "# Pull\n\nv2\n")
+    gh.put("Ambos.md", "# Ambos\n\nv2 repo\n")
+    edit(ambos["id"], "# Ambos\n\nv2 nota\n")
+    edit(sobe["id"], "# Sobe\n\nv2\n")
+    gh.remove("Apagada.md")
+    prev = G.preview(client=gh)
+    estados = {i["note_id"]: i["state"] for i in prev["items"]}
+    assert estados == {pull["id"]: "pull", ambos["id"]: "both", sobe["id"]: "changed", apagada["id"]: "deleted_remote"}
+    assert [i["state"] for i in prev["items"]][0] == "both"        # o que pode dar conflito vem primeiro
+
+
+def test_previa_reconhece_renomear_no_repositorio_e_nota_com_arquivo_de_mesmo_nome(banco):
+    n = nota("Velho", body="# Velho\n\nx\n")
+    nota("Ideia", body="# Ideia\n\nigual\n")
+    gh = FakeGitHub()
+    conectar(gh)
+    G.run(client=gh)
+    conteudo = gh.files["Velho.md"]
+    gh.remove("Velho.md")
+    gh.put("Pasta/Novo.md", conteudo)
+    prev = G.preview(client=gh)
+    assert prev["counts"] == {"moved_remote": 1} and prev["items"][0]["note_id"] == n["id"]
+    nota("Mesma", body="# Mesma\n\nminha\n")
+    gh.put("Mesma.md", "# Mesma\n\ndo vault\n")
+    assert G.preview(client=gh)["counts"] == {"moved_remote": 1, "link": 1}
+
+
+def test_previa_sem_configuracao_do_servidor_explica(banco, monkeypatch):
+    monkeypatch.delenv("NOTES_GIT_TOKEN")
+    r = G.preview()
+    assert r["status"] == "error" and "NOTES_GIT_TOKEN" in r["message"]
+
+
+def test_historico_guarda_ciclos_com_trabalho_e_erros_sem_repetir(banco):
+    nota("Ideia")
+    gh = FakeGitHub()
+    conectar(gh)
+    G.run(client=gh)
+    G.run(client=gh)                                              # ocioso: não entra no histórico
+    h = G.status()["history"]
+    assert len(h) == 1 and h[0]["status"] == "ok" and h[0]["summary"]["pushed"] == 1
+    for _ in range(2):
+        gh.fail_next_commit = GitError("O repositório mudou durante a sincronização", 422)
+        nota(f"Mais {_}")
+        G.run(client=gh)
+    h = G.status()["history"]
+    assert [x["status"] for x in h] == ["error", "ok"]            # o erro repetido ocupa uma linha só
+
+
+def test_conflito_traz_o_id_da_copia(banco):
+    n = nota("Ideia", body=BASE)
+    gh = FakeGitHub()
+    conectar(gh)
+    G.run(client=gh)
+    edit(n["id"], BASE.replace("linha 2", "versão da nota"))
+    gh.put("Ideia.md", BASE.replace("linha 2", "versão do Obsidian"))
+    r = G.run(client=gh)
+    copia = r["stats"]["conflict_notes"][0]
+    assert "conflito" in copia["title"] and "versão do Obsidian" in body(copia["id"])

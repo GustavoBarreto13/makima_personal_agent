@@ -29,7 +29,8 @@ _ADVISORY_KEY = 780_001
 # 3 = fatia 3 (notas ligadas a itens dos agentes): só tabelas novas, sem migração de dados.
 # 4 = fatia 4 (anexos): só tabela nova, sem migração de dados.
 # 5 = espelho Git: colunas `git_*` em kurisu_notes e a tabela `kurisu_git_state`, sem migração de dados.
-SCHEMA_VERSION = 5
+# 6 = `kurisu_git_state.history` (atividade da sincronização), sem migração de dados.
+SCHEMA_VERSION = 6
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0

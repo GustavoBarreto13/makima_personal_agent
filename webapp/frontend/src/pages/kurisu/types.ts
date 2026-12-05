@@ -12,6 +12,8 @@ export interface NoteSummary {
   words: number
   created_at: string | null
   updated_at: string
+  /** Marca do espelho Git: `pending` = ainda não foi para o repositório (só vale com a sincronização ligada); `null` = fora do escopo. */
+  sync?: 'synced' | 'pending' | null
 }
 
 export interface OutlineEntry { level: 1 | 2 | 3; text: string; from: number }
@@ -104,10 +106,30 @@ export interface Attachment { id: string; path: string; mime: string; size: numb
 export interface SyncStatus {
   configured: boolean; missing: string[]; enabled: boolean
   repo: string | null; branch: string | null; root: string | null
-  running: boolean; pending: number
+  /** Pastas do vault que entram no espelho (vazio = tudo) e as que só descem. */
+  include: string[]; readonly: string[]
+  running: boolean; pending: number; pending_items: PendingItem[]
   synced_at: string | null; last_error: string | null; last_error_at: string | null
   stats: { imported?: number; updated?: number; pushed?: number; deleted_remote?: number; deleted_local?: number; moved?: number
-    conflicts?: string[]; attachments_pushed?: number; attachments_pulled?: number; skipped?: string[]; idle?: boolean }
+    conflicts?: string[]; conflict_notes?: { id: string; title: string }[]
+    attachments_pushed?: number; attachments_pulled?: number; skipped?: string[]; idle?: boolean }
+  history: SyncHistoryEntry[]
+}
+/** `new | changed | moved | trashed` sobem; `pull | moved_remote | deleted_remote` descem; `import` é arquivo novo no repositório;
+ *  `link` junta nota e arquivo de mesmo nome; `both` mudou nos dois lados; `skipped` não entra. */
+export type SyncState = 'new' | 'changed' | 'moved' | 'trashed' | 'pull' | 'moved_remote' | 'deleted_remote' | 'import' | 'link' | 'both' | 'skipped'
+export interface PendingItem { note_id: string | null; path: string; title: string; state: SyncState; reason?: string | null }
+export interface SyncHistoryEntry {
+  at: string; status: 'ok' | 'error'
+  summary?: Record<string, number>; message?: string
+}
+/** O que um ciclo faria agora (GET /sync/preview) — só leitura. */
+export interface SyncPreview {
+  enabled: boolean; first_sync: boolean; behind: boolean
+  counts: Partial<Record<SyncState, number>>; total: number
+  items: PendingItem[]; truncated: boolean
+  remote_notes: number; local_notes: number
+  attachments: { push: number; pull: number }
 }
 export interface SyncConnectResult { enabled: boolean; message: string; remote_notes?: number; local_notes?: number }
 

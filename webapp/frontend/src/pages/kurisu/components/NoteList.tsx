@@ -58,7 +58,7 @@ export function NoteList({ filter, selectedId, onOpen, head }: Props) {
         {state.status === 'error' && <ErrorState onRetry={retry} />}
         {state.status === 'ok' && items.map(({ note, snippet }) => (
           <button key={note.id} type="button" role="option" aria-selected={note.id === selectedId} aria-current={note.id === selectedId ? 'true' : undefined} className="kr-note" onClick={() => onOpen(note.id)}>
-            <b>{note.pinned && <Icon name="pin" size={12} />}{note.title}</b>
+            <b>{note.pinned && <Icon name="pin" size={12} />}{note.title}{k.syncEnabled && note.sync === 'pending' && <i className="kr-pend" role="img" aria-label="Ainda não sincronizada com o repositório" title="Ainda não sincronizada com o repositório" />}</b>
             <span className="kr-note-prev">{snippet ?? (note.preview || 'Sem texto')}</span>
             <span className="ds-mono kr-note-meta">{fmtRelative(localDay(note.updated_at), k.today)}{note.folder ? ` · ${note.folder.split('/').pop()}` : ''}</span>
           </button>

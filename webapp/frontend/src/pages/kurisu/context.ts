@@ -47,6 +47,10 @@ export interface KurisuCtx {
   openQuick: () => void
   /** Abre o diálogo "Nova pasta" (`initial` = caminho já preenchido, ex.: `Faculdade/`). */
   newFolder: (initial?: string) => void
+  /** O espelho Git está conectado? (a lista só mostra a marca "não sincronizada" nesse caso.) */
+  syncEnabled: boolean
+  /** Abre o diálogo de sincronização com o Obsidian. */
+  openSync: () => void
 }
 
 export const KurisuContext = createContext<KurisuCtx | null>(null)

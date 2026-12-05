@@ -2368,7 +2368,7 @@ Imagens e PDFs colados no Caderno (fatia 4, schema v4). O arquivo mora no GCS (`
 Colunas novas em `kurisu_notes` (`ALTER … IF NOT EXISTS`): `git_blob_sha` (sha do arquivo no repositório no último sync — também é como se busca o texto-base do merge), `git_synced_hash` (`content_hash` da nota naquele momento) e `git_path` (caminho que a nota tinha; detecta renomear/mover). Nota com `git_path` nulo ainda não foi espelhada.
 
 ### `kurisu_git_state`
-Linha única (`id = 1`). `enabled` (só vira `TRUE` quando o dono conecta na tela), `last_commit_sha` (último commit visto; igual ao atual e sem nota pendente = ciclo ocioso), `synced_at`, `last_error`/`last_error_at`, `running_since` (trava mole de um ciclo por vez; vence em 10 min), `last_stats` JSONB (do último ciclo: enviadas, atualizadas, importadas, conflitos, ignoradas…). O token e o repositório ficam só nas variáveis de ambiente, nunca aqui.
+Linha única (`id = 1`). `enabled` (só vira `TRUE` quando o dono conecta na tela), `last_commit_sha` (último commit visto; igual ao atual e sem nota pendente = ciclo ocioso), `synced_at`, `last_error`/`last_error_at`, `running_since` (trava mole de um ciclo por vez; vence em 10 min), `last_stats` JSONB (do último ciclo: enviadas, atualizadas, importadas, conflitos, ignoradas…), `history` JSONB (v6: últimos 20 ciclos — data, status, contagens, erro). O token e o repositório ficam só nas variáveis de ambiente, nunca aqui.
 
 As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
 

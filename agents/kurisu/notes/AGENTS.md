@@ -65,6 +65,12 @@ Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `!
 - **Anexos:** os que ainda não estão no repositório e têm até `NOTES_GIT_ATTACH_MAX_BYTES` (5 MB) sobem; imagem/PDF novo em `anexos/` no repositório entra por `attachments.store`.
 - **Limite conhecido:** nota excluída de vez logo depois de espelhada pode voltar na importação (apague o arquivo também).
 
+### Escopo, prévia e operação pela tela (fatia 5b)
+
+- **Escopo por pasta** (`git_scope.py`, motor PURO): `NOTES_GIT_INCLUDE` (pastas do vault que entram; vazio = tudo; `.` = soltos na raiz; `anexos` liga os anexos) e `NOTES_GIT_READONLY` (só descem: edição local nunca sobe, lixeira não apaga arquivo). Nota cujo `git_path` ou `path` está fora do escopo fica **quieta** — nunca vai para a lixeira nem apaga o arquivo. Migrar um vault = alargar a lista, sem mudar caminhos.
+- **`preview()`** é somente leitura (sem trava, sem escrita): mesma classificação do ciclo (`_remote_view`) e devolve contagens + itens (`new/changed/moved/trashed/pull/import/link/both/deleted_remote/skipped…`). `status()` traz `pending_items` (só olhando o Caderno, sem GitHub), `include`, `readonly` e `history` (20 ciclos em `kurisu_git_state.history`, schema v6). Cada nota do `list_notes` traz `sync` (`synced`/`pending`/`None`, via `git_scope.note_sync`).
+- `*.excalidraw.md` (desenho do plugin Excalidraw) é ignorado. Tela: indicador `SyncChip` no topo + `SyncDialog` com Pendentes/Prévia/Atividade (ver `webapp/docs/FRONTEND.md`).
+
 ## Arquivos
 
 | Arquivo | O que é |
@@ -80,6 +86,7 @@ Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `!
 | `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
 | `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
 | `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |
+| `git_scope.py` | motor PURO (fatia 5b): escopo do espelho (`parse`, `in_scope`, `is_readonly`, `local_items`, `note_sync`) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |
 

@@ -16,6 +16,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
 import { NameDialog, QuickSwitcher, TemplatePicker } from './components/Dialogs'
+import { SyncChip } from './components/SyncChip'
 import { SyncDialog } from './components/SyncDialog'
 import { SideNav } from './components/SideNav'
 import { DEFAULT_PREFS, KurisuContext, type KurisuCtx, type KurisuPrefs } from './context'
@@ -23,6 +24,7 @@ import { kurisuApi } from './kurisuApi'
 import { sha256Hex } from './lib/hash'
 import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
 import { NoteSaver, type Outcome } from './lib/saver'
+import { SyncProvider, useSync } from './lib/SyncProvider'
 import { useLoad } from './lib/useLoad'
 import { Home } from './screens/Home'
 import { Notes } from './screens/Notes'
@@ -42,7 +44,12 @@ const LIST_REFRESH_MS = 4000
 
 type Listener = (id: string, outcome: Outcome) => void
 
+/** O estado da sincronização fica acima de tudo: o indicador do topo, o diálogo e a lista leem do mesmo lugar. */
 export function KurisuShell() {
+  return <SyncProvider><KurisuApp /></SyncProvider>
+}
+
+function KurisuApp() {
   useDocumentTitle(AGENT_TABS.kurisu.title, AGENT_TABS.kurisu.icon)
   const navigate = useNavigate()
   const today = useMemo(() => todayISO(), [])
@@ -64,6 +71,12 @@ export function KurisuShell() {
   const [route, setRoute] = useState<Route>(() => adopt(routeFromHash(window.location.hash)))
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
+
+  // Um ciclo de sincronização terminou: notas e pastas podem ter mudado (veio coisa do repositório).
+  const sync = useSync()
+  useEffect(() => { if (sync.cycles > 0) reload() }, [sync.cycles, reload])
+  const syncEnabled = !!sync.st?.enabled
+  const openSync = useCallback(() => setSyncOpen(true), [])
 
   const { state: treeState, retry: retryTree } = useLoad(() => kurisuApi.tree(), [rev, listRev])
   const { state: indexState } = useLoad(() => kurisuApi.list(ALL, 500).then((r) => r.items), [rev, listRev])
@@ -140,8 +153,8 @@ export function KurisuShell() {
 
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
-    justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder])
+    justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync])
 
   const nav: NavGroup[] = [{
     label: 'Caderno',
@@ -167,6 +180,7 @@ export function KurisuShell() {
         mobileTabs={['home', 'notes', 'trash']}
         primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
         title={TITLES[route.view]}
+        topbarExtra={<SyncChip onOpen={openSync} />}
         subtitle={SUBTITLES[route.view]}
         onGoAgent={(to) => navigate(to)}
         art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
@@ -192,7 +206,7 @@ export function KurisuShell() {
         }
       >
         {SCREENS[route.view]()}
-        {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} onChanged={reload} />}
+        {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} onOpenNote={openNote} />}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}
         {folderDialog && (
           <NameDialog title="Nova pasta" label="Nome da pasta" hint="Use / para criar uma subpasta (Faculdade/Cálculo)." initial={folderDialog.initial} confirmLabel="Criar"

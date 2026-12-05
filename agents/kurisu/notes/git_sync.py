@@ -14,8 +14,10 @@ repositório e o que os dois tinham no último sync (``git_blob_sha``, buscado n
 
 Configuração (variáveis de ambiente — o token nunca vai ao banco nem às respostas): ``NOTES_GIT_TOKEN`` (fine-grained,
 *Contents: read & write* só neste repositório), ``NOTES_GIT_REPO`` (``dono/nome``), ``NOTES_GIT_BRANCH`` (padrão
-``main``), ``NOTES_GIT_ROOT`` (subpasta do vault dentro do repositório; vazio = a raiz). Nada é enviado nem importado
-antes de o dono *conectar* (``connect``).
+``main``), ``NOTES_GIT_ROOT`` (subpasta do vault dentro do repositório; vazio = a raiz), ``NOTES_GIT_INCLUDE`` (pastas do
+vault que entram no espelho — migração aos poucos; vazio = tudo) e ``NOTES_GIT_READONLY`` (pastas que só descem; ver
+``git_scope``). Nada é enviado nem importado antes de o dono *conectar* (``connect``); ``preview`` mostra, sem escrever
+nada, o que um ciclo faria.
 
 Usage:
     >>> from agents.kurisu.notes import git_sync
@@ -29,15 +31,17 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import logging
 import os
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import requests
 
-from agents.kurisu.notes import attachments, merge3, paths, rules, tools as T
+from agents.kurisu.notes import attachments, git_scope, merge3, paths, rules, tools as T
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +50,8 @@ MAX_FILES_PER_CYCLE = 150       # importações por ciclo: o resto fica para o p
 MAX_ATTACH_PER_CYCLE = 20
 ATTACH_DIR = attachments.PREFIX  # "anexos/"
 BUSY_MINUTES = 10                # a trava mole vence depois disso (um ciclo que morreu no meio)
+HISTORY_MAX = 20                 # ciclos lembrados na aba "Atividade"
+PREVIEW_ITEMS = 200              # itens listados na prévia (as contagens são sempre completas)
 
 
 class GitError(Exception):
@@ -65,6 +71,19 @@ class Config:
     branch: str
     root: str            # subpasta do vault no repositório, sem barras nas pontas ('' = raiz)
     attach_max: int
+    include: tuple[str, ...] = ()    # pastas do vault que entram (vazio = tudo) — NOTES_GIT_INCLUDE
+    readonly: tuple[str, ...] = ()   # pastas que só descem — NOTES_GIT_READONLY
+
+    def in_scope(self, rel: str) -> bool:
+        return git_scope.in_scope(rel, self.include)
+
+    def is_readonly(self, rel: str) -> bool:
+        return git_scope.is_readonly(rel, self.readonly)
+
+    @property
+    def attach_enabled(self) -> bool:
+        """Imagens/PDFs entram no espelho? Com escopo definido, só se ``anexos`` estiver na lista."""
+        return self.in_scope(ATTACH_DIR + "x")
 
     def remote(self, rel: str) -> str:
         return f"{self.root}/{rel}" if self.root else rel
@@ -90,9 +109,11 @@ def load_config() -> tuple[Config | None, list[str]]:
         attach_max = int(os.environ.get("NOTES_GIT_ATTACH_MAX_BYTES", str(5 * 1024 * 1024)))
     except ValueError:
         attach_max = 5 * 1024 * 1024
+    include, readonly = git_scope.env_scope()
     return Config(
         repo=repo, token=token, branch=os.environ.get("NOTES_GIT_BRANCH", "main").strip() or "main",
         root=os.environ.get("NOTES_GIT_ROOT", "").strip().strip("/"), attach_max=attach_max,
+        include=include, readonly=readonly,
     ), []
 
 
@@ -174,7 +195,9 @@ class GitHubClient:
 # ── arquivos do repositório que entram no espelho ────────────────────────────────────────────────────────────────
 
 def _ignored(rel: str) -> bool:
-    return any(part.startswith(".") for part in rel.split("/"))
+    """``.obsidian/`` e qualquer pasta/arquivo que começa com ponto; e os desenhos do plugin Excalidraw (``*.excalidraw.md``:
+    JSON comprimido com extensão ``.md`` — virar nota e ser editado como texto os corromperia)."""
+    return any(part.startswith(".") for part in rel.split("/")) or rel.lower().endswith(".excalidraw.md")
 
 
 def _is_note(rel: str) -> bool:
@@ -206,19 +229,21 @@ def _iso(v: datetime | None) -> str | None:
 def status() -> dict:
     """Estado do espelho para a tela: configurado?, conectado?, último sync, último erro e o que está pendente."""
     cfg, missing = load_config()
+    include, readonly = (cfg.include, cfg.readonly) if cfg else git_scope.env_scope()
     with T._cursor() as cur:  # noqa: SLF001
         st = _state(cur)
-        cur.execute(
-            """SELECT COUNT(*) AS n FROM kurisu_notes
-               WHERE (deleted_at IS NULL AND (git_path IS NULL OR git_synced_hash IS DISTINCT FROM content_hash OR git_path IS DISTINCT FROM path))
-                  OR (deleted_at IS NOT NULL AND git_path IS NOT NULL)""")
-        pending = cur.fetchone()["n"]
+        cur.execute("SELECT id, path, content_hash, deleted_at, git_path, git_synced_hash FROM kurisu_notes")
+        items = git_scope.local_items(cur.fetchall(), include, readonly)
     busy = bool(st["running_since"] and (rules.now_utc() - st["running_since"]).total_seconds() < BUSY_MINUTES * 60)
+    for it in items:
+        it["title"] = paths.title_from_path(it["path"])
     return {
         "status": "ok", "configured": cfg is not None, "missing": missing, "enabled": bool(st["enabled"]),
         "repo": cfg.repo if cfg else None, "branch": cfg.branch if cfg else None, "root": cfg.root if cfg else None,
-        "running": busy, "pending": pending, "synced_at": _iso(st["synced_at"]),
+        "include": list(include), "readonly": list(readonly),
+        "running": busy, "pending": len(items), "pending_items": items[:PREVIEW_ITEMS], "synced_at": _iso(st["synced_at"]),
         "last_error": st["last_error"], "last_error_at": _iso(st["last_error_at"]), "stats": st["last_stats"] or {},
+        "history": st["history"] or [],
     }
 
 
@@ -239,7 +264,7 @@ def connect(enabled: bool = True, client: GitHubClient | None = None) -> dict:
         tree = client.tree(tree_sha)
     except GitError as exc:
         return T._err(str(exc))  # noqa: SLF001
-    remote_notes = sum(1 for p in tree if (r := cfg.relative(p)) is not None and _is_note(r))
+    remote_notes = sum(1 for p in tree if (r := cfg.relative(p)) is not None and _is_note(r) and cfg.in_scope(r))
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("UPDATE kurisu_git_state SET enabled = TRUE, last_error = NULL, last_error_at = NULL WHERE id = 1")
         cur.execute("SELECT COUNT(*) AS n FROM kurisu_notes WHERE deleted_at IS NULL")
@@ -261,18 +286,41 @@ def _release() -> None:
         cur.execute("UPDATE kurisu_git_state SET running_since = NULL WHERE id = 1")
 
 
-def _finish(commit_sha: str | None, stats: dict) -> None:
-    import json  # noqa: PLC0415
+def _history_add(cur, entry: dict) -> None:
+    """Acrescenta um ciclo ao histórico (mais novo primeiro, até ``HISTORY_MAX``). Erro repetido só atualiza a hora."""
+    cur.execute("SELECT history FROM kurisu_git_state WHERE id = 1")
+    hist = list(cur.fetchone()["history"] or [])
+    if entry["status"] == "error" and hist and hist[0].get("status") == "error" and hist[0].get("message") == entry["message"]:
+        hist[0] = entry
+    else:
+        hist.insert(0, entry)
+    cur.execute("UPDATE kurisu_git_state SET history = %s::jsonb WHERE id = 1", (json.dumps(hist[:HISTORY_MAX]),))
 
+
+def _summary_of(stats: dict) -> dict:
+    """Só as contagens do ciclo (o histórico não guarda nomes de arquivo, só quantos)."""
+    keys = ("imported", "updated", "pushed", "deleted_remote", "deleted_local", "moved", "attachments_pushed", "attachments_pulled")
+    out = {k: stats.get(k, 0) for k in keys if stats.get(k)}
+    if stats.get("conflicts"):
+        out["conflicts"] = len(stats["conflicts"])
+    if stats.get("skipped"):
+        out["skipped"] = len(stats["skipped"])
+    return out
+
+
+def _finish(commit_sha: str | None, stats: dict) -> None:
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute(
             """UPDATE kurisu_git_state SET last_commit_sha = %s, synced_at = NOW(), last_error = NULL, last_error_at = NULL,
                       last_stats = %s::jsonb WHERE id = 1""", (commit_sha, json.dumps(stats)))
+        if not stats.get("idle"):   # ciclo sem nada a fazer (a cada 5 min) não vira linha do histórico
+            _history_add(cur, {"at": rules.now_utc().isoformat(), "status": "ok", "summary": _summary_of(stats)})
 
 
 def _fail(message: str) -> None:
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("UPDATE kurisu_git_state SET last_error = %s, last_error_at = NOW() WHERE id = 1", (message[:500],))
+        _history_add(cur, {"at": rules.now_utc().isoformat(), "status": "error", "message": message[:300]})
 
 
 # ── o ciclo ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -331,7 +379,8 @@ class _Cycle:
         self.push: dict[str, tuple[str, str]] = {}              # caminho → (texto, id da nota)
         self.delete: dict[str, str | None] = {}                 # caminho → id da nota a limpar depois (None = só apagar)
         self.stats: dict[str, Any] = {"imported": 0, "updated": 0, "pushed": 0, "deleted_remote": 0, "deleted_local": 0,
-                                      "moved": 0, "conflicts": [], "attachments_pushed": 0, "attachments_pulled": 0, "skipped": []}
+                                      "moved": 0, "conflicts": [], "conflict_notes": [], "attachments_pushed": 0,
+                                      "attachments_pulled": 0, "skipped": []}
         self.budget = MAX_FILES_PER_CYCLE
         self.leftover = False
 
@@ -354,6 +403,8 @@ class _Cycle:
         nid, rel = row["id"], row["path"]
         trashed = row["deleted_at"] is not None
         gp = row["git_path"]
+        if self.cfg.is_readonly(gp):
+            return self._reconcile_readonly(row, remote_sha)
         if trashed:
             if remote_sha is None:
                 with T._cursor() as cur:  # noqa: SLF001
@@ -385,6 +436,28 @@ class _Cycle:
                 self.delete[gp] = None
         else:
             self._merge(row, remote_sha, base_sha=row["git_blob_sha"])
+
+    def _reconcile_readonly(self, row: dict, remote_sha: str | None) -> None:
+        """Pasta somente leitura: o repositório manda. Edição feita no Caderno nunca sobe, e nota na lixeira não apaga arquivo."""
+        nid, gp = row["id"], row["git_path"]
+        if row["deleted_at"] is not None:
+            return
+        local_changed = row["content_hash"] != row["git_synced_hash"] or row["path"] != gp
+        if remote_sha is None:
+            if not local_changed:
+                T.delete_note(nid)
+                self.stats["deleted_local"] += 1
+            else:
+                self.skip(gp, "sumiu do repositório, mas tem edição no Caderno (pasta somente leitura); mantive a nota")
+                with T._cursor() as cur:  # noqa: SLF001
+                    _set_state(cur, nid, None, None, None)
+            return
+        if remote_sha == row["git_blob_sha"]:
+            return
+        if local_changed:
+            self.skip(gp, "mudou no repositório, mas tem edição no Caderno (pasta somente leitura); mantive a do Caderno")
+        else:
+            self._pull(row, remote_sha)
 
     def _pull(self, row: dict, remote_sha: str) -> None:
         if self.budget <= 0:
@@ -439,8 +512,9 @@ class _Cycle:
         wanted = paths.join_path(row["folder"], paths.with_md(paths.safe_filename(title)))
         with T._cursor() as cur:  # noqa: SLF001
             path = paths.unique_path(T._taken(cur, wanted), wanted)  # noqa: SLF001
-            T._insert_note(cur, path, theirs, "git", now, follow_title=False)  # noqa: SLF001
+            copy_id = T._insert_note(cur, path, theirs, "git", now, follow_title=False)  # noqa: SLF001
         self.stats["conflicts"].append(paths.title_from_path(row["path"]))
+        self.stats["conflict_notes"].append({"id": copy_id, "title": paths.title_from_path(path)})
 
     # ── nota que o repositório ainda não conhece ──
     def link_or_push(self, row: dict, remote_path: str | None, remote_sha: str | None) -> None:
@@ -476,37 +550,49 @@ class _Cycle:
         self.stats["imported"] += 1
 
 
-def _cycle(client: GitHubClient, cfg: Config) -> dict:
+def _remote_view(client: GitHubClient, cfg: Config) -> tuple[str, str, dict[str, str], dict[str, str]]:
+    """``(commit, árvore, notas, anexos)`` do repositório, já só com o que está no escopo do espelho (caminhos do vault)."""
     head_sha, tree_sha = client.head()
-    tree = client.tree(tree_sha)
     remote: dict[str, str] = {}
     remote_att: dict[str, str] = {}
-    for full, sha in tree.items():
+    for full, sha in client.tree(tree_sha).items():
         rel = cfg.relative(full)
-        if rel is None:
+        if rel is None or not cfg.in_scope(rel):
             continue
         if _is_note(rel):
             remote[rel] = sha
         elif _is_attachment(rel):
             remote_att[rel] = sha
+    return head_sha, tree_sha, remote, remote_att
+
+
+_ROW_COLS = "id, path, folder, title, content_hash, deleted_at, git_blob_sha, git_synced_hash, git_path"
+
+
+def _cycle(client: GitHubClient, cfg: Config) -> dict:
+    head_sha, tree_sha, remote, remote_att = _remote_view(client, cfg)
 
     with T._cursor() as cur:  # noqa: SLF001
-        cur.execute("SELECT id, path, folder, content_hash, deleted_at, git_blob_sha, git_synced_hash, git_path FROM kurisu_notes")
-        rows = cur.fetchall()
+        cur.execute(f"SELECT {_ROW_COLS} FROM kurisu_notes")
+        all_rows = cur.fetchall()
         cur.execute("SELECT last_commit_sha FROM kurisu_git_state WHERE id = 1")
         last_commit = cur.fetchone()["last_commit_sha"]
 
     c = _Cycle(client, cfg, remote, remote_att)
-    known = {r["git_path"] for r in rows if r["git_path"] is not None}
+    # `known` vê TODAS as notas (um arquivo já espelhado não é reimportado, mesmo que a pasta tenha saído do escopo);
+    # o resto do ciclo só mexe nas notas dentro do escopo — fora dele, nada é enviado, importado nem apagado.
+    known = {r["git_path"] for r in all_rows if r["git_path"] is not None}
+    rows = [r for r in all_rows if git_scope.row_in_scope(r, cfg.include)]
     synced = [r for r in rows if r["git_path"] is not None]
-    unsynced = [r for r in rows if r["git_path"] is None and r["deleted_at"] is None]
+    unsynced = [r for r in rows if r["git_path"] is None and r["deleted_at"] is None and not cfg.is_readonly(r["path"])]
     lower = {p.lower(): p for p in remote}
     new_remote = {p: s for p, s in remote.items() if p not in known}
 
-    # Nada mudou em lugar nenhum: nem o repositório (mesmo commit) nem as notas.
+    # Nada mudou em lugar nenhum: nem o repositório (mesmo commit) nem as notas (edição em pasta somente leitura não conta).
     local_dirty = bool(unsynced) or any(
-        (r["deleted_at"] is None and (r["content_hash"] != r["git_synced_hash"] or r["path"] != r["git_path"]))
-        or (r["deleted_at"] is not None) for r in synced)
+        not cfg.is_readonly(r["git_path"]) and (
+            (r["deleted_at"] is None and (r["content_hash"] != r["git_synced_hash"] or r["path"] != r["git_path"]))
+            or r["deleted_at"] is not None) for r in synced)
     if head_sha == last_commit and not local_dirty and _attachments_in_sync(cfg, remote_att):
         return {"last_commit_sha": head_sha, "stats": {**c.stats, "skipped": [], "idle": True}}
 
@@ -586,6 +672,8 @@ def _local_attachments() -> list[dict]:
 
 
 def _attachments_in_sync(cfg: Config, remote_att: dict[str, str]) -> bool:
+    if not cfg.attach_enabled:
+        return True
     low = {p.lower() for p in remote_att}
     local = _local_attachments()
     return all(a["path"].lower() in low or a["size"] > cfg.attach_max for a in local) and \
@@ -595,6 +683,8 @@ def _attachments_in_sync(cfg: Config, remote_att: dict[str, str]) -> bool:
 def _attachment_work(c: _Cycle) -> tuple[list[dict], int]:
     """Anexos locais que o repositório ainda não tem (até o limite de tamanho; os grandes ficam só no GCS)."""
     entries: list[dict] = []
+    if not c.cfg.attach_enabled:
+        return entries, 0
     have = {p.lower() for p in c.remote_att}
     n = 0
     for a in _local_attachments():
@@ -623,3 +713,97 @@ def _pull_attachments(c: _Cycle) -> int:
         else:
             c.skip(rel, res.get("message", "anexo recusado"))
     return n
+
+
+# ── prévia (somente leitura) ─────────────────────────────────────────────────────────────────────────────────────
+
+_PREVIEW_ORDER = ("both", "link", "new", "changed", "moved", "trashed", "pull", "moved_remote", "deleted_remote", "skipped", "import")
+
+
+def preview(client: GitHubClient | None = None) -> dict:
+    """O que um ciclo faria AGORA, sem escrever nada (nem no banco, nem no repositório) e sem pegar a trava.
+
+    ``items`` (até ``PREVIEW_ITEMS``) tem ``{note_id, path, title, state}``; ``state`` é ``new | changed | moved | trashed``
+    (sobem), ``pull | moved_remote | deleted_remote`` (descem), ``import`` (arquivo novo no repositório), ``link`` (nota e
+    arquivo de mesmo nome que serão juntados), ``both`` (mudou nos dois lados: será mesclada) ou ``skipped`` (não entra,
+    com ``reason``). ``counts`` é sempre completo.
+    """
+    cfg, missing = load_config()
+    if not cfg:
+        return T._err(f"Falta configurar o servidor: {', '.join(missing)}.")  # noqa: SLF001
+    try:
+        head_sha, _, remote, remote_att = _remote_view(client or GitHubClient(cfg), cfg)
+    except GitError as exc:
+        return T._err(str(exc))  # noqa: SLF001
+    with T._cursor() as cur:  # noqa: SLF001
+        cur.execute(f"SELECT {_ROW_COLS} FROM kurisu_notes")
+        all_rows = cur.fetchall()
+        st = _state(cur)
+
+    items: dict[str, dict] = {it["note_id"]: it for it in git_scope.local_items(all_rows, cfg.include, cfg.readonly)}
+    extra: list[dict] = []
+    known = {r["git_path"] for r in all_rows if r["git_path"] is not None}
+    rows = [r for r in all_rows if git_scope.row_in_scope(r, cfg.include)]
+    new_remote = {p: s for p, s in remote.items() if p not in known}
+    by_sha = {s: p for p, s in new_remote.items()}
+    matched: set[str] = set()
+    for r in rows:
+        gp = r["git_path"]
+        if gp is None or r["deleted_at"] is not None:
+            continue
+        local_changed = r["content_hash"] != r["git_synced_hash"] or r["path"] != gp
+        remote_sha = remote.get(gp)
+        if remote_sha is None:                                   # o arquivo sumiu do caminho de sempre
+            new_rel = by_sha.get(r["git_blob_sha"]) if not local_changed else None
+            if new_rel and new_rel not in matched:
+                matched.add(new_rel)
+                extra.append({"note_id": r["id"], "path": new_rel, "state": "moved_remote"})
+            elif not local_changed:
+                extra.append({"note_id": r["id"], "path": gp, "state": "deleted_remote"})
+            continue
+        if remote_sha == r["git_blob_sha"]:
+            continue
+        if cfg.is_readonly(gp):
+            state = "skipped" if local_changed else "pull"
+            reason = "mudou no repositório, mas tem edição no Caderno (somente leitura)" if local_changed else None
+            extra.append({"note_id": r["id"], "path": gp, "state": state, "reason": reason})
+        elif local_changed:
+            items.pop(r["id"], None)
+            extra.append({"note_id": r["id"], "path": gp, "state": "both"})
+        else:
+            extra.append({"note_id": r["id"], "path": gp, "state": "pull"})
+
+    lower = {p.lower(): p for p in remote}
+    claimed: set[str] = set()
+    for r in rows:
+        if r["git_path"] is not None or r["deleted_at"] is not None or cfg.is_readonly(r["path"]):
+            continue
+        hit = lower.get(r["path"].lower())
+        if hit is not None and hit in new_remote and hit not in matched:
+            claimed.add(hit)
+            items[r["id"]] = {"note_id": r["id"], "path": hit, "state": "link"}
+    for rel in new_remote:
+        if rel in matched or rel in claimed:
+            continue
+        err = paths.validate_path(rel)
+        extra.append({"note_id": None, "path": rel, "state": "skipped" if err else "import", "reason": err})
+
+    listed = [*items.values(), *extra]
+    counts = Counter(i["state"] for i in listed)
+    listed.sort(key=lambda i: (_PREVIEW_ORDER.index(i["state"]), i["path"].lower()))
+    for it in listed:
+        it.setdefault("title", paths.title_from_path(it["path"]))
+
+    local_atts = _local_attachments() if cfg.attach_enabled else []
+    remote_low = {p.lower() for p in remote_att}
+    local_low = {a["path"].lower() for a in local_atts}
+    return {
+        "status": "ok", "enabled": bool(st["enabled"]), "first_sync": st["last_commit_sha"] is None,
+        "behind": head_sha != st["last_commit_sha"], "counts": dict(counts), "total": len(listed),
+        "items": listed[:PREVIEW_ITEMS], "truncated": len(listed) > PREVIEW_ITEMS,
+        "remote_notes": len(remote), "local_notes": sum(1 for r in rows if r["deleted_at"] is None),
+        "attachments": {
+            "push": sum(1 for a in local_atts if a["path"].lower() not in remote_low and a["size"] <= cfg.attach_max),
+            "pull": sum(1 for p in remote_att if p.lower() not in local_low),
+        },
+    }

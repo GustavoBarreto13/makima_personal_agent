@@ -1164,7 +1164,8 @@ As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `G
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| `GET` | `/api/kurisu/sync` | `{configured, missing[], enabled, repo, branch, root, running, pending, synced_at, last_error, last_error_at, stats{pushed, updated, imported, moved, deleted_remote, deleted_local, conflicts[], attachments_pushed, attachments_pulled, skipped[]}}`. `pending` = notas que esperam o próximo ciclo |
+| `GET` | `/api/kurisu/sync` | `{configured, missing[], enabled, repo, branch, root, running, pending, synced_at, last_error, last_error_at, stats{pushed, updated, imported, moved, deleted_remote, deleted_local, conflicts[], attachments_pushed, attachments_pulled, skipped[]}}`. `pending` = notas que esperam o próximo ciclo. Fatia 5b acrescenta `include[]`/`readonly[]` (escopo de pastas), `pending_items[{note_id, path, state: new\|changed\|moved\|trashed}]` e `history[]` (últimos 20 ciclos). `GET /api/kurisu/notes` traz `sync: "synced"\|"pending"\|null` em cada nota |
+| `GET` | `/api/kurisu/sync/preview` | Prévia **somente leitura** (2 chamadas ao GitHub): `{enabled, first_sync, behind, counts{estado: n}, total, items[{path, state, note_id?}] (até 200; `truncated`), remote_notes, local_notes, attachments{push, pull}}` do que o próximo ciclo faria nos dois sentidos; 400 se não configurado |
 | `POST` | `/api/kurisu/sync/connect` | `{enabled?: true}`: liga (confere o acesso e devolve `remote_notes`, `local_notes`, `message`) ou desliga (`false`). 400 com a causa se falta configuração, o token foi recusado ou o repositório está vazio |
 | `POST` | `/api/kurisu/sync/run` | "Sincronizar agora": 202 `{status: "started"}` e roda em segundo plano (acompanhe por `GET /sync`); `{status: "busy"}` se já há um ciclo; 400 se não configurado ou desligado |
 

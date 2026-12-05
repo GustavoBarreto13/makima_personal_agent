@@ -375,6 +375,12 @@ def sync_status():
     return _check_result(git_sync.status())
 
 
+@router.get("/sync/preview")
+def sync_preview():
+    """Prévia, só leitura: o que um ciclo faria agora (importar, enviar, trazer, mesclar…). Consulta o GitHub, mas não grava nada."""
+    return _check_result(git_sync.preview())
+
+
 @router.post("/sync/connect")
 def sync_connect(body: SyncConnectBody):
     """Liga (confere o acesso ao repositório e diz quantas notas ele já tem) ou desliga o espelho."""

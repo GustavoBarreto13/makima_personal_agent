@@ -277,6 +277,15 @@ def test_estado_do_espelho_passa_pela_rota(client_logado, monkeypatch):
     assert r.status_code == 200 and r.json()["repo"] == "dono/vault"
 
 
+def test_previa_do_espelho_passa_pela_rota_e_erro_vira_400(client_logado, monkeypatch):
+    monkeypatch.setattr(router_mod.git_sync, "preview", lambda: {"status": "ok", "counts": {"import": 3}, "items": []})
+    r = client_logado.get("/api/kurisu/sync/preview")
+    assert r.status_code == 200 and r.json()["counts"] == {"import": 3}
+    monkeypatch.setattr(router_mod.git_sync, "preview", lambda: {"status": "error", "message": "O GitHub recusou o token."})
+    r = client_logado.get("/api/kurisu/sync/preview")
+    assert r.status_code == 400 and "token" in r.json()["detail"]
+
+
 def test_conectar_repassa_o_pedido_e_erro_vira_400(client_logado, monkeypatch):
     visto = []
     monkeypatch.setattr(router_mod.git_sync, "connect", lambda enabled: visto.append(enabled) or {"status": "ok", "enabled": enabled})
@@ -311,5 +320,6 @@ def test_sincronizar_agora_recusa_sem_conexao_ou_configuracao_e_nao_duplica(clie
 
 def test_rotas_do_espelho_exigem_login(client_anonimo):
     assert client_anonimo.get("/api/kurisu/sync").status_code == 401
+    assert client_anonimo.get("/api/kurisu/sync/preview").status_code == 401
     assert client_anonimo.post("/api/kurisu/sync/run").status_code == 401
     assert client_anonimo.post("/api/kurisu/sync/connect", json={}).status_code == 401

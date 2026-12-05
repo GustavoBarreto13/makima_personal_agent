@@ -153,4 +153,6 @@ CREATE TABLE IF NOT EXISTS kurisu_git_state (
     running_since   TIMESTAMPTZ,                                -- trava mole: um ciclo por vez (vence em 10 min)
     last_stats      JSONB       NOT NULL DEFAULT '{}'::jsonb    -- do último ciclo: importadas, atualizadas, enviadas, conflitos…
 );
+-- Últimos ciclos (mais novo primeiro): `[{at, status: ok|error, summary{contagens}|message}]` — a aba "Atividade" da tela de sincronização.
+ALTER TABLE kurisu_git_state ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
 INSERT INTO kurisu_git_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
