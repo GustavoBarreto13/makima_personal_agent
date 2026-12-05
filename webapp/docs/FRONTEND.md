@@ -537,13 +537,14 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - **Modelos:** "Nova nota → De um modelo…" (`TemplatePicker`), "Salvar como modelo" no menu da nota e comando na paleta. **Nota de hoje:** item "Hoje" na navegação
   (tecla `D`), botão no Início e comando na paleta (sem atalho global, para não conflitar com AltGr no teclado ABNT2).
 
-**Fatia 3 / 3b — texto dos agentes na nota (Frieren, Akane, Marin e Mai)**
+**Fatia 3 / 3b / 3c — texto dos agentes na nota (Frieren, Akane, Marin, Mai e Komi)**
 - `components/SectionEditor.tsx` — editor compacto de UMA seção da nota de um item (o `NoteEditor` do DS com `@` e `/`). Carrega por `kurisuApi.itemText`, grava sozinho
   (debounce 600 ms, um pedido por vez) por `putSection` e mostra "Salvo no Caderno / Salvando… / Não salvou". Conflito: toast, o texto atual volta ao campo e o digitado fica numa cópia no Caderno.
   Falha de carga tem "Tentar de novo". Não faz flush ao desmontar (o último trecho pode se perder se a página fechar nos 600 ms finais).
 - `components/EntityBar.tsx` — faixa no topo de uma nota ligada a um item ("Livro · Duna", "Abrir o livro", aviso do último erro de sincronização); `entityHref` monta o link do agente.
 - `components/ItemNoteField.tsx` — o campo de texto de um item (`agent`, `type`, `id`, `section`, `label`): o `SectionEditor` atrás de `React.lazy` + `Suspense` (mantém o bloco do editor fora do bundle principal; o limite de precache do PWA é 2 MiB) e o botão "Abrir no Caderno" (`kurisuApi.openItemNote` → `/kurisu#nota/<id>`). Usado em `frieren/screens/BookDetail.tsx` (Resenha), `akane/screens/MovieDetail.tsx` (Anotações), `marin/screens/AnimeDetail.tsx` e `mai/screens/DetailScreen.tsx` (Resenha). Os formulários de sessão seguem
   com `<textarea>`: o texto vai para a nota pelo espelho do servidor.
+- `components/OpenInNotebookButton.tsx` — só o botão "Abrir no Caderno" (sem o editor), usado pelo `ItemNoteField` e pela aba **Anotações** da Komi (`komi/components/person/NotesTab.tsx`, aparece quando há anotação ativa). A Komi não embute o editor: a aba segue com a lista estruturada (tipo, espaço, sugestões da IA), que já é a tela de edição desse dado.
 - **Mai (shell legado):** `MaiShell` monta o `ToastHost`; `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as variáveis da Mai, porque o tema do DS segue o do sistema e o da Mai é próprio. "Abrir a série" na `EntityBar` cai em `/series` (sem rota por item).
 
 ## Cliente de API

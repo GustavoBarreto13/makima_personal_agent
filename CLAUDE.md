@@ -296,6 +296,7 @@ makima_personal_agent/
 │   │   ├── tools_notes.py / tools_interactions.py / tools_categories.py / tools_relations.py  # anotações (IA sugere), contatos, relacionamentos configuráveis, relações/grupos — spec 077
 │   │   ├── tools_merge.py + duplicates.py  # mesclar (prévia, sem desfazer) e sugestão de duplicatas — spec 077
 │   │   ├── briefing.py       # "antes de falar com ela" — blocos isolados — spec 077
+│   │   ├── notes_bridge.py   # ponte com o Caderno da Kurisu: anotações ativas ↔ lista em `## Anotações` de `Pessoas/<Nome>.md` (spec 080 fatia 3c)
 │   │   ├── summaries.py      # cache do resumo de IA (person_memory_summaries) — spec 077
 │   │   ├── tools_stats.py    # StatsPayload do DS (contatos, sem contato, aniversários, menções cruzadas) — spec 077
 │   │   ├── calendar_provider.py # fonte "komi" do Calendar Hub: aniversários e datas COMO EVENTO, com lembrete — spec 069/077

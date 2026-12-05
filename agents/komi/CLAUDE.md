@@ -37,6 +37,7 @@ Hermes (MCP)    → mcp_servers/makima (domínio komi, 34 tools + resumo da Kuri
 | `tools_notes.py` / `tools_interactions.py` / `tools_categories.py` / `tools_relations.py` | Anotações, interações, relacionamentos configuráveis, relações e grupos |
 | `tools_merge.py` + `duplicates.py` | Mesclar (prévia → confirmar, **sem desfazer**) e sugestão de duplicatas |
 | `briefing.py` | "O que eu preciso saber antes de falar com ela?" (cada bloco isolado) |
+| `notes_bridge.py` | Ponte com o Caderno da Kurisu: anotações ativas da pessoa ↔ lista em `## Anotações` de `Pessoas/<Nome>.md` (spec 080, fatia 3c) |
 | `summaries.py` | Cache do resumo de IA (`person_memory_summaries`) |
 | `tools_stats.py` | `StatsPayload` do Design System (contatos por mês, sem contato, aniversários, menções cruzadas) |
 | `calendar_provider.py` | Fonte `komi` do Calendar Hub da Kaguya: aniversários e datas **no calendário, não como tarefa** |
@@ -79,6 +80,32 @@ Coluna a coluna em [`docs/referencia/POSTGRES.md`](../../docs/referencia/POSTGRE
   29/02 cai em 28/02 em ano comum. Lembrete = `birthday_remind_days` (`NULL` = sem; `0` = no dia).
 - **Anotação sugerida pela IA nunca vira ativa sozinha**; descartada guarda `text_norm` para não voltar.
 - **Mesclar não tem desfazer** (a tool, o router e a tela dizem isso antes); apagar pessoa tem.
+
+---
+
+## Anotações na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3c)
+
+`person_notes` continua sendo o que a Komi, o Hermes e a aba Anotações leem; a nota `Pessoas/<Nome>.md` é o espelho em Markdown, sincronizado nos dois sentidos por `agents/kurisu/notes/entities.py` (`komi/person`). Diferente dos outros agentes, a seção é uma **lista**:
+
+```
+## Anotações
+
+### Presentes
+- livro de orquídeas
+- (trabalho) caneca da firma     ← só quando o espaço foge do padrão da pessoa
+
+### Gosta
+- café sem açúcar
+```
+
+Blocos: `Presentes`, `Gosta`, `Não gosta`, `Notas` (= `presente`/`gosta`/`nao_gosta`/`nota`); o padrão de espaço é `work` para quem é só do trabalho e `personal` nos demais, e o marcador `(trabalho)`/`(pessoal)` só aparece quando a anotação diverge disso.
+
+- **Só as ativas** vão para a nota; sugeridas e descartadas ficam só na Komi (aceitar uma sugestão a leva à nota).
+- **Nota → Komi:** item novo vira anotação ativa; item já conhecido é reativado (inclusive sugerida/descartada) e ajustado (tipo pelo bloco; espaço só se houver marcador — sem marcador não mexe). **Nunca apaga**: tirar a linha da nota não apaga a anotação. Texto editado na nota vira uma anotação **nova** (a antiga continua; apague-a pela aba Anotações). Tarefas `- [ ]`, itens aninhados, parágrafos e código são ignorados e preservados.
+- **Komi → nota:** `add_person_note`, `update_person_note`, `delete/restore_person_note`, `accept_person_note`, `create_person`/`update_person` com `notes=` e `merge_people` chamam os ganchos best-effort de `tools_notes.py` (`_refletir` → `push_person`; `_esquecer` → `forget_note`, que tira a linha antiga). O `merge_notes` só acrescenta o que falta e preserva o texto livre da seção. `toolset.py` não muda.
+- A nota só nasce quando a pessoa tem anotação ativa (`has_content`); o título é o **Nome** e não acompanha mudanças de nome depois.
+- Levar as anotações que já existem: `scripts/migrate_kurisu_notes.py` (dry-run por padrão, `--apply` grava; dentro do `makima-web`).
+- Testes: `tests/agents/test_kurisu_komi_bridge.py` (motor puro + banco).
 
 ---
 
