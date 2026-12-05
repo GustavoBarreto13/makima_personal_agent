@@ -392,7 +392,8 @@ export function AppShell({
                   {primary.label}
                 </Button>
               </div>
-              <nav className="ds-nav" aria-label="Seções">
+              {/* Com `navSlot` os itens são da tela: escolher um (`.ds-nav-item`) também fecha a gaveta do celular. */}
+              <nav className="ds-nav" aria-label="Seções" onClick={navSlot ? (e) => { if ((e.target as HTMLElement).closest('.ds-nav-item')) setDrawer(false) } : undefined}>
                 {navSlot ?? nav.map((g, gi) => (
                   <div key={gi} style={{ display: 'contents' }}>
                     {g.label && <span className="ds-nav-label ds-mono">{g.label}</span>}

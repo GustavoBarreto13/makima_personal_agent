@@ -513,8 +513,9 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 Rota `/kurisu/*` · API `kurisuApi` (`kurisuApi.ts` → `/api/kurisu/*`) · arte "Padrão Makima" (`usePrefs('kurisu')`: arte + fonte do texto).
 Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas]`, `#nota/<id>`, `#lixeira` (`lib/routes.ts`).
 
-- `screens/Notes.tsx` — três colunas (pastas e tags | lista | editor); abaixo de 900 px de largura do próprio caderno (`@container`) é um painel por vez
-  (pastas → lista → nota). `Ctrl+\` recolhe as colunas (modo foco). `screens/Home.tsx` (hero + recentes/fixadas) e `screens/Trash.tsx`.
+- `components/SideNav.tsx` — a **única** barra lateral: entra no `AppShell` por `navSlot` (como a Kaguya) e traz as seções (Início, Hoje, Notas, Fixadas, Lixeira), as **Pastas** (aninhadas, com "+" para nova pasta) e as **Tags** (recolhíveis). Em barra de ícones (640–899 px) a árvore some e o topo da lista ganha o menu "Pastas e tags"; no celular a árvore fica na gaveta do shell, que fecha ao escolher um item (`.ds-nav-item`).
+- `screens/Notes.tsx` — duas colunas (lista | editor); abaixo de 900 px de largura do próprio caderno (`@container`) é um painel por vez
+  (lista → nota). `Ctrl+\` recolhe a lista (modo foco). `screens/Home.tsx` (hero + recentes/fixadas) e `screens/Trash.tsx`.
 - `components/NoteWorkspace.tsx` — liga o `NoteEditor` do DS à API: carrega a nota, status Salvo/Salvando/Offline, sumário e informações, cápsula de formatação,
   versões, mover/renomear, lixeira com Desfazer. Nota recém-criada já abre com o cursor no fim.
 - `lib/saver.ts` (`NoteSaver`) — gravação automática com debounce, um por app (grava mesmo ao trocar de tela), `base_hash` previsto após escritas na fila offline;

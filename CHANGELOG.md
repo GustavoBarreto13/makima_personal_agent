@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Changed
+- **Caderno da Kurisu:** uma barra lateral só. As pastas e tags passaram para o menu lateral do shell (no padrão do Design System, como as listas da Kaguya) e a coluna escura extra saiu; a tela de notas ficou com a lista e o editor. No celular as pastas ficam na gaveta, que agora fecha ao escolher uma pasta, tag ou lista (vale também para a Kaguya).
+
 ### Added
 - **Caderno da Kurisu (spec 080, fatia 2):** `[[links]]` pelo nome do arquivo (com `#título` e `|apelido`; link para nota que não existe aparece tracejado e, ao clicar, cria a nota), painel **Conexões** no fim de cada nota (quem cita a nota, com a linha em volta; trechos citados sem link, com **Linkar** e **Linkar todas**; pessoas e itens citados), `@` para citar pessoas da Komi (a nota passa a aparecer na Memória delas) e `/` para citar itens da Kaguya, Akane, Frieren, Marin, Mai e Yato. Mudar o `# Título` renomeia o arquivo sozinho e atualiza os links das outras notas; mover nota ou pasta também. Modelos (pasta `Modelos/`, com `{{title}}`, `{{date}}` e `{{time}}`; já vem com Reunião, Estudo e Nota do dia) e **Nota de hoje** (`Notas do dia/AAAA-MM-DD.md`, separada do diário da Violet).
 - **Caderno da Kurisu (spec 080, fatia 1):** a Kurisu ganhou página (`/kurisu`) com um caderno de notas em Markdown no estilo Obsidian/Bear — pastas como navegação principal e `#tags` aninhadas como secundária, editor com a sintaxe que some fora do cursor (títulos, negrito, marca-texto, checklist, callouts, código, tabelas), gravação automática, versões, lixeira com Desfazer, busca sem acento e seletor rápido (Ctrl+O). Editar a mesma nota em dois lugares nunca sobrescreve: o texto vira uma cópia de conflito. O editor também entrou no Design System (`NoteEditor`).

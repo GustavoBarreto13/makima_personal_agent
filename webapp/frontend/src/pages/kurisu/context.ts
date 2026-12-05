@@ -45,6 +45,8 @@ export interface KurisuCtx {
   setPrefs: (patch: Partial<KurisuPrefs>) => void
   /** Abre o seletor rápido (Ctrl+O). */
   openQuick: () => void
+  /** Abre o diálogo "Nova pasta" (`initial` = caminho já preenchido, ex.: `Faculdade/`). */
+  newFolder: (initial?: string) => void
 }
 
 export const KurisuContext = createContext<KurisuCtx | null>(null)

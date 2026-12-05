@@ -401,12 +401,13 @@ describe('StatsPage', () => {
 
 // ── AppShell ─────────────────────────────────────────────────────────────────
 
-function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}, art }: { onGoAgent?: (r: string, a?: { id: string; name: string }) => void; onNavigate?: (id: string) => void; primary?: () => void; art?: string }) {
+function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}, art, navSlot }: { onGoAgent?: (r: string, a?: { id: string; name: string }) => void; onNavigate?: (id: string) => void; primary?: () => void; art?: string; navSlot?: React.ReactNode }) {
   return (
     <AppShell
       embedded
       agent={{ id: 'nami', name: 'Nami', subtitle: 'Finanças' }}
       nav={[{ label: 'Seções', items: [{ id: 'home', label: 'Início', icon: 'home', key: 'h' }, { id: 'list', label: 'Lista', icon: 'list', key: 't' }] }]}
+      navSlot={navSlot}
       active="home"
       onNavigate={onNavigate}
       primary={{ label: 'Novo item', icon: 'add', key: 'n', onClick: primary }}
@@ -447,6 +448,15 @@ describe('AppShell', () => {
     expect(side.hasAttribute('inert')).toBe(false)
     expect(container.querySelector('.ds-app')!.className).toContain('ds-drawer-open')
     await userEvent.keyboard('{Escape}')
+    expect(container.querySelector('.ds-app')!.className).not.toContain('ds-drawer-open')
+  })
+  it('celular: escolher um item do navSlot fecha a gaveta; botões que não são itens de navegação não fecham', async () => {
+    setMockWidth(390)
+    const { container } = render(<Shell navSlot={<><button type="button" className="ds-nav-item">Pasta</button><button type="button">Recolher</button></>} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir menu' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Recolher' }))
+    expect(container.querySelector('.ds-app')!.className).toContain('ds-drawer-open')
+    await userEvent.click(screen.getByRole('button', { name: 'Pasta' }))
     expect(container.querySelector('.ds-app')!.className).not.toContain('ds-drawer-open')
   })
   it('Voltar à Makima navega sem recarregar', async () => {

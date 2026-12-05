@@ -15,7 +15,8 @@ import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
-import { QuickSwitcher, TemplatePicker } from './components/Dialogs'
+import { NameDialog, QuickSwitcher, TemplatePicker } from './components/Dialogs'
+import { SideNav } from './components/SideNav'
 import { DEFAULT_PREFS, KurisuContext, type KurisuCtx, type KurisuPrefs } from './context'
 import { kurisuApi } from './kurisuApi'
 import { sha256Hex } from './lib/hash'
@@ -49,6 +50,7 @@ export function KurisuShell() {
   const [listRev, setListRev] = useState(0)
   const [quick, setQuick] = useState(false)
   const [templatePicker, setTemplatePicker] = useState(false)
+  const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null)
 
   // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
@@ -131,12 +133,13 @@ export function KurisuShell() {
   const newFromTemplate = useCallback(() => setTemplatePicker(true), [])
 
   const openQuick = useCallback(() => setQuick(true), [])
+  const newFolder = useCallback((initial = '') => setFolderDialog({ initial }), [])
   useHotkeys([{ keys: 'mod+o', global: true, handler: (e) => { e.preventDefault(); setQuick(true) } }])
 
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
-    justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate])
+    justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder,
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder])
 
   const nav: NavGroup[] = [{
     label: 'Caderno',
@@ -149,14 +152,16 @@ export function KurisuShell() {
   }]
 
   const SCREENS: Record<ViewId, () => React.ReactElement> = { home: () => <Home />, notes: () => <Notes />, trash: () => <Trash /> }
+  const onNavigate = (id: string) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }
 
   return (
     <KurisuContext.Provider value={ctx}>
       <AppShell
         agent={{ id: 'kurisu', name: AGENT.name, subtitle: 'Caderno · Conhecimento', portrait: AGENT.portrait }}
         nav={nav}
+        navSlot={<SideNav nav={nav} onNavigate={onNavigate} />}
         active={route.view}
-        onNavigate={(id) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }}
+        onNavigate={onNavigate}
         mobileTabs={['home', 'notes', 'trash']}
         primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
         title={TITLES[route.view]}
@@ -180,6 +185,15 @@ export function KurisuShell() {
       >
         {SCREENS[route.view]()}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}
+        {folderDialog && (
+          <NameDialog title="Nova pasta" label="Nome da pasta" hint="Use / para criar uma subpasta (Faculdade/Cálculo)." initial={folderDialog.initial} confirmLabel="Criar"
+            onClose={() => setFolderDialog(null)}
+            onSubmit={async (path) => {
+              await kurisuApi.createFolder(path)
+              reload()
+              goto({ view: 'notes', filter: { kind: 'folder', path: path.replace(/^\/+|\/+$/g, '') } })
+            }} />
+        )}
         {templatePicker && <TemplatePicker onClose={() => setTemplatePicker(false)} onPick={(t) => void newNote({ template: t.id, title: t.name })} />}
       </AppShell>
     </KurisuContext.Provider>

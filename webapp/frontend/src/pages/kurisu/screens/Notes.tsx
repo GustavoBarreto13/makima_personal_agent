@@ -1,31 +1,33 @@
-// Notas: pastas e tags | lista | editor. No celular é uma coluna por vez (pastas → lista → nota).
-// Ctrl+\ recolhe as colunas (modo foco) e deixa só o texto.
+// Notas: lista | editor (as pastas e tags moram na barra lateral do shell). No celular é uma coluna por vez (lista → nota).
+// Ctrl+\ recolhe a lista (modo foco) e deixa só o texto.
 
 import { useState, type KeyboardEvent } from 'react'
 import { EmptyState, Icon, IconButton, Menu, Page, type MenuItem } from '../../../design'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
-import { FolderTree } from '../components/FolderTree'
 import { NameDialog } from '../components/Dialogs'
 import { NoteList } from '../components/NoteList'
 import { NoteWorkspace } from '../components/NoteWorkspace'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
-import type { NoteFilter } from '../types'
+import { sameFilter } from '../lib/routes'
+import type { NoteFilter, TreeNode } from '../types'
 
-type Dialog = { kind: 'new-folder'; initial: string } | { kind: 'rename-folder'; path: string } | null
+type Dialog = { kind: 'rename-folder'; path: string } | null
+
+const flat = (nodes: TreeNode[]): TreeNode[] => nodes.flatMap((n) => [n, ...flat(n.children)])
 
 export function Notes() {
   const k = useKurisu()
   const { filter, noteId } = k.route
-  const [pane, setPane] = useState<'tree' | 'list'>('list')
   const [focus, setFocus] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [folderMenu, setFolderMenu] = useState(false)
+  const [whereMenu, setWhereMenu] = useState(false)
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
-  const active = noteId ? 'note' : pane
+  const active = noteId ? 'note' : 'list'
 
-  const pick = (f: NoteFilter) => { setPane('list'); k.goto({ view: 'notes', filter: f }) }
+  const pick = (f: NoteFilter) => k.goto({ view: 'notes', filter: f })
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); setFocus((f) => !f) }
   }
@@ -54,13 +56,26 @@ export function Notes() {
 
   const folderItems: MenuItem[] = filter.kind === 'folder' ? [
     { id: 'rename', label: 'Renomear a pasta…', onSelect: () => setDialog({ kind: 'rename-folder', path: filter.path }) },
-    { id: 'sub', label: 'Nova subpasta…', onSelect: () => setDialog({ kind: 'new-folder', initial: `${filter.path}/` }) },
+    { id: 'sub', label: 'Nova subpasta…', onSelect: () => k.newFolder(`${filter.path}/`) },
     { id: 'delete', label: 'Apagar a pasta…', onSelect: () => void deleteFolder(filter.path) },
   ] : []
 
+  // Com a barra do shell em ícones (largura média) a árvore não cabe: este menu leva às mesmas pastas e tags.
+  const filterTo = (id: string, label: string, f: NoteFilter): MenuItem => ({ id, label, checked: sameFilter(filter, f), onSelect: () => pick(f) })
+  const whereItems: MenuItem[] = [
+    filterTo('all', 'Todas as notas', { kind: 'all' }),
+    filterTo('pinned', 'Fixadas', { kind: 'pinned' }),
+    ...flat(k.tree?.folders ?? []).map((n) => filterTo(`f:${n.path}`, n.path, { kind: 'folder', path: n.path })),
+    filterTo('untagged', 'Sem tag', { kind: 'untagged' }),
+    ...flat(k.tree?.tags ?? []).map((n) => filterTo(`t:${n.path}`, `#${n.path}`, { kind: 'tag', path: n.path })),
+  ]
+
   const head = (
     <div className="kr-list-top">
-      <button type="button" className="kr-back" onClick={() => setPane('tree')}><Icon name="left" size={14} /> Pastas</button>
+      <span className="kr-menu kr-where">
+        <IconButton icon="folder" label="Pastas e tags" aria-expanded={whereMenu} onClick={() => setWhereMenu((v) => !v)} />
+        {whereMenu && <Menu label="Pastas e tags" items={whereItems} onClose={() => setWhereMenu(false)} />}
+      </span>
       <span className="kr-grow" />
       {filter.kind === 'folder' && (
         <span className="kr-menu">
@@ -74,16 +89,6 @@ export function Notes() {
   return (
     <Page full fill>
       <div ref={setRoot} className="kr-notes" data-pane={active} data-focus={focus ? 'true' : 'false'} onKeyDown={onKeyDown}>
-        <aside className="kr-side" aria-label="Pastas e tags" inert={focus}>
-          <div className="kr-side-head">
-            <span className="kr-brand"><Icon name="knowledge" size={16} /> Caderno</span>
-            <button type="button" className="kr-newfolder" onClick={() => setDialog({ kind: 'new-folder', initial: currentFolder ? `${currentFolder}/` : '' })}>
-              <Icon name="folder" size={14} /> Nova pasta
-            </button>
-          </div>
-          <FolderTree filter={filter} onPick={pick} />
-        </aside>
-
         <div className="kr-col-list" inert={focus}>
           <NoteList filter={filter} selectedId={noteId} onOpen={(id) => k.openNote(id)} head={head} />
         </div>
@@ -96,11 +101,6 @@ export function Notes() {
         </main>
       </div>
 
-      {dialog?.kind === 'new-folder' && (
-        <NameDialog title="Nova pasta" label="Nome da pasta" hint="Use / para criar uma subpasta (Faculdade/Cálculo)." initial={dialog.initial} confirmLabel="Criar"
-          onClose={() => setDialog(null)}
-          onSubmit={async (path) => { await kurisuApi.createFolder(path); k.reload(); pick({ kind: 'folder', path: path.replace(/^\/+|\/+$/g, '') }) }} />
-      )}
       {dialog?.kind === 'rename-folder' && (
         <NameDialog title="Renomear a pasta" label="Novo caminho" hint="Mudar o caminho move as notas junto." initial={dialog.path} confirmLabel="Renomear"
           onClose={() => setDialog(null)}
