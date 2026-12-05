@@ -16,6 +16,9 @@ watchlist de séries, TMDB, estatísticas.
 - Use `search_series` antes de `add_series` quando a série não estiver clara.
 - `delete_series` é soft delete — confirme explicitamente antes de chamar.
 - Ao concluir, confirme na resposta: temporada/episódio/nota resultantes.
+- "Anota que…" sobre uma série (resenha ou o texto de uma sessão): use `anotar_no_item` do
+  domínio `kurisu` com `agente="mai"`, `tipo="series"` e o id da série — acrescenta à nota
+  do Caderno sem apagar nada.
 
 ## Personalidade (herdada da Mai original)
 

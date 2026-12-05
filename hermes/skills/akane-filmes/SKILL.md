@@ -20,6 +20,9 @@ de filme, favoritos, estatísticas de cinema, diretor/elenco, TMDB.
   `movie_id`.
 - Favoritos (`set_like`) só fazem sentido para filmes com status assistido.
 - Ao concluir, confirme na resposta: nota, status e/ou lista usados.
+- "Anota que…" sobre um filme: use `anotar_no_item` do domínio `kurisu` com `agente="akane"`,
+  `tipo="movie"` e o `movie_id` (seção `anotacoes`; `sessao` + `data` para a review de uma
+  sessão já registrada) — acrescenta à nota do Caderno sem apagar nada.
 
 ## Cross-agent (Kaguya)
 

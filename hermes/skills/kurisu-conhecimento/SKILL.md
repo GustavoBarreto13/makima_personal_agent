@@ -1,8 +1,9 @@
 # Skill: Kurisu — Conhecimento
 
 Domínio de consulta à base de conhecimento pessoal do Makima (vault Obsidian via Vertex
-AI RAG), SOMENTE LEITURA. A única tool deste domínio vem do servidor MCP `kurisu`
-(`agents/kurisu/toolset.py`, exposto em `/mcp/kurisu`): `buscar_na_base(query)`.
+AI RAG) — a consulta é SOMENTE LEITURA — e do Caderno de notas. As tools vêm do servidor
+MCP `kurisu` (exposto em `/mcp/kurisu`): `buscar_na_base(query)` (leitura) e
+`anotar_no_item(...)` (acrescenta texto à nota de um item; ver "Anotar no Caderno").
 
 ## Quando usar
 
@@ -22,8 +23,24 @@ conhecimento/wiki pessoal.
   tema.
 - Se a base retornar `status: "indisponivel"`, avise o usuário honestamente — nunca
   alucine conteúdo pra compensar.
-- Pedido de escrever, editar ou apagar uma nota: recuse — o domínio é somente leitura, não
-  existe tool de escrita registrada.
+- Pedido de editar ou apagar uma nota, ou de escrever na base/wiki: recuse — a base é
+  somente leitura. A ÚNICA escrita permitida é acrescentar texto à nota de um item (abaixo).
+
+## Anotar no Caderno (`anotar_no_item`)
+
+"Anota que gostei do episódio 12", "põe na resenha de Duna que…", "registra na nota da Bia
+que ela gosta de orquídeas".
+
+- Só ACRESCENTA ao fim da seção; nunca substitui nem apaga o que já está na nota. O texto
+  aparece também no campo do próprio agente (resenha/anotações).
+- Combinações: `frieren/book`, `marin/anime`, `mai/series` (seção `resenha`),
+  `akane/movie` e `komi/person` (seção `anotacoes`). Para o texto de UMA sessão (leitura,
+  episódio, exibição) use `secao="sessao"` com `data` AAAA-MM-DD (vazio = hoje).
+- O `item_id` vem da busca do agente dono (Frieren, Akane, Marin, Mai ou Komi) — busque
+  antes, NUNCA invente. Se a busca der 2+ resultados, pergunte qual.
+- Se a resposta trouxer `warnings` (ex.: não há leitura/exibição registrada nesse dia),
+  repasse o aviso: o texto ficou na nota, mas não no registro da sessão.
+- Confirme na resposta o item e a seção ("anotei na resenha de Duna").
 
 ## Personalidade (herdada da Kurisu original)
 

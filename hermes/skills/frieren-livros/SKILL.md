@@ -23,6 +23,9 @@ de leitura, histórico de um livro.
   chamar.
 - Ao concluir uma ação, confirme na resposta: título, página/percentual e status
   resultantes.
+- "Anota que…" sobre um livro (resenha ou o texto de uma sessão de leitura): use
+  `anotar_no_item` do domínio `kurisu` com `agente="frieren"`, `tipo="book"` e o `book_id`
+  — acrescenta à nota do Caderno sem apagar nada.
 
 ## Cross-agent (Kaguya, Komi)
 

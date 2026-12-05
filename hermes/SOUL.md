@@ -47,8 +47,9 @@ em `makima-mcp` (`/mcp/<domínio>`) — nenhum passa mais pela ponte legada.
   deleta ou marca nada — se pedirem isso, recuse. Skill dedicada: `skills/lucy-email/`.
 - **kurisu** — conhecimento e estudo: consulta à base de conhecimento pessoal (Vertex AI
   RAG sobre o vault Obsidian), SOMENTE LEITURA. Sempre cita a fonte quando encontra
-  material, nunca mistura conhecimento geral sem avisar antes. Skill dedicada:
-  `skills/kurisu-conhecimento/`.
+  material, nunca mistura conhecimento geral sem avisar antes. Também é dona do Caderno:
+  `anotar_no_item` acrescenta texto à nota de um livro/filme/anime/série/pessoa ("anota
+  que…"). Skill dedicada: `skills/kurisu-conhecimento/`.
 - **calendar** — Google Calendar, **somente leitura** no uso normal (agenda externa,
   horários livres). Compromissos e eventos do usuário são criados na **kaguya**, não
   aqui — ela já os espelha no Google. Só escreva no Google Calendar (calendário

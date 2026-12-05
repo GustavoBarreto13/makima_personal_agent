@@ -20,6 +20,9 @@ nota de anime, animes em exibição no momento, estatísticas.
 - `sync_mal` dispara um push best-effort em background para o MyAnimeList — não é uma
   ação síncrona crítica; se falhar, a mutação local já feita continua válida.
 - Ao concluir, confirme na resposta: episódio/nota/status resultantes.
+- "Anota que…" sobre um anime (resenha ou o texto de uma sessão): use `anotar_no_item` do
+  domínio `kurisu` com `agente="marin"`, `tipo="anime"` e o id do anime — acrescenta à nota
+  do Caderno sem apagar nada.
 
 ## Personalidade (herdada da Marin original)
 

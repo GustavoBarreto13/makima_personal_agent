@@ -28,6 +28,9 @@ from agents.kurisu.violet_tools import VIOLET_KURISU_TOOLS as _VIOLET_KURISU_TOO
 # Spec 077 — o resumo de IA da Memória das pessoas vive na Kurisu; entra no domínio komi aqui, para
 # agents/komi continuar sem depender da Kurisu.
 from agents.kurisu.komi_tools import KOMI_KURISU_TOOLS as _KOMI_KURISU_TOOLS
+# Spec 080 — "anota que…": acrescenta texto à nota do Caderno de um livro/filme/anime/série/pessoa. Só no host MCP: o
+# kurisu_agent (ADK, legado) continua somente leitura e não recebe esta tool.
+from agents.kurisu.item_note_tools import ITEM_NOTE_TOOLS as _ITEM_NOTE_TOOLS
 
 DOMAINS: dict[str, list[Callable]] = {
     "nami": _NAMI_TOOLS,
@@ -38,7 +41,7 @@ DOMAINS: dict[str, list[Callable]] = {
     "marin": _MARIN_TOOLS,
     "mai": _MAI_TOOLS,
     "lucy": _LUCY_TOOLS,
-    "kurisu": _KURISU_TOOLS,
+    "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS],
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
 }
