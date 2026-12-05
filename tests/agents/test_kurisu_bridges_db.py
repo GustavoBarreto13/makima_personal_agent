@@ -88,7 +88,30 @@ def _series_state(sid):
     }
 
 
+def _movie_item(titulo="Perfect Blue", texto=None):
+    mid = str(uuid.uuid4())
+    _sql("INSERT INTO movies (id, title, normalizado, status, notes) VALUES (%s, %s, %s, 'watched', %s)",
+         (mid, titulo, titulo.lower(), texto))
+    return mid
+
+
+def _movie_session(mid, dia, texto=None, uri=None):
+    did = str(uuid.uuid4())
+    _sql("INSERT INTO diary_entries (id, movie_id, movie_title, watched_date, review, letterboxd_uri, source) "
+         "VALUES (%s, %s, 'x', %s, %s, %s, 'manual')", (did, mid, dia, texto, uri))
+    return did
+
+
+def _movie_state(mid):
+    return {
+        "item": _sql("SELECT notes FROM movies WHERE id = %s", (mid,))[0][0],
+        "logs": _sql("SELECT watched_date::text, review FROM diary_entries WHERE movie_id = %s ORDER BY watched_date, id", (mid,)),
+    }
+
+
 KITS = {
+    "akane": Kit(("akane", "movie"), "agents/akane/schema_pg.sql", "Filmes", "anotacoes", _movie_item, _movie_session, _movie_state,
+                 lambda i, t: _sql("UPDATE movies SET notes = %s WHERE id = %s", (t, i)), "sessão"),
     "mai": Kit(("mai", "series"), "agents/mai/schema_pg.sql", "Séries", "resenha", _series_item, _series_session, _series_state,
                lambda i, t: _sql("UPDATE series SET notes = %s WHERE id = %s", (t, i)), "sessão"),
     "marin": Kit(("marin", "anime"), "agents/marin/schema_pg.sql", "Animes", "resenha", _anime_item, _anime_session, _anime_state,
@@ -253,3 +276,46 @@ def test_marin_sessao_do_mal_so_recebe_texto_se_for_a_unica(marin):
     E.write_section(*marin.key, iid, "sessao", "comentário", date="2026-12-02", base_hash=E.read_item_text(*marin.key, iid, "sessao", "2026-12-02")["hash"])
     textos = dict(_sql("SELECT id, notes FROM watch_logs WHERE anime_id = %s", (iid,)))
     assert textos[manual] == "comentário" and textos[mal] is None
+
+
+# ── só da Akane ──────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def akane():
+    with banco_temporario("kurisu_bridges_akane_extra", ["agents/akane/schema_pg.sql", "agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield KITS["akane"]
+
+
+def test_akane_a_nota_do_filme_nasce_sem_resenha_e_com_anotacoes(akane):
+    """O filme não tem resenha própria (a review é da sessão): `## Resenha` não aparece."""
+    mid = akane.item("Perfect Blue", "Obra-prima.")
+    E.push(*akane.key, mid)
+    corpo = _nota(akane, mid)["body_md"]
+    assert "## Anotações" in corpo and "## Resenha" not in corpo
+
+
+def test_akane_letterboxd_repetido_nao_duplica_a_sessao_na_nota(akane):
+    from datetime import date
+
+    from agents.akane.tools import upsert_movie_from_letterboxd
+
+    uri = "https://boxd.it/abc"
+    for _ in range(3):
+        upsert_movie_from_letterboxd("Perfect Blue", 1997, uri, 4.5, "Ainda me assombra.", date(2026, 12, 2),
+                                     source="letterboxd_csv", enrich_tmdb=False)
+    mid = _sql("SELECT id FROM movies WHERE letterboxd_uri = %s", (uri,))[0][0]
+    corpo = _nota(akane, mid)["body_md"]
+    assert corpo.count("### ") == 1 and "Ainda me assombra." in corpo
+    assert len(akane.state(mid)["logs"]) == 1
+
+
+def test_akane_importar_o_diario_sem_review_nao_cria_nota(akane):
+    from datetime import date
+
+    from agents.akane.tools import upsert_movie_from_letterboxd
+
+    upsert_movie_from_letterboxd("Paprika", 2006, "https://boxd.it/xyz", 4.0, None, date(2026, 12, 2),
+                                 source="letterboxd_csv", enrich_tmdb=False)
+    mid = _sql("SELECT id FROM movies WHERE letterboxd_uri = 'https://boxd.it/xyz'")[0][0]
+    assert E.get_item_note(*akane.key, mid)["note"] is None

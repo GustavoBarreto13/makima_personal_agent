@@ -713,6 +713,16 @@ def get_movie_endpoint(movie_id: str, user: dict = Depends(require_user)) -> dic
     if result.get("status") == "error":
         # 404 para "não encontrado" (não 400)
         raise HTTPException(status_code=404, detail=result.get("message"))
+
+    # Nota do Caderno da Kurisu ligada ao filme (spec 080, fatia 3b): None se ainda não existe ou se o Caderno não responde.
+    # Usa o id real do filme (o parâmetro da URL pode ser texto fuzzy).
+    try:
+        from agents.kurisu.notes.entities import get_item_note
+        linked = get_item_note("akane", "movie", result["movie"]["id"]).get("note")
+        result["movie"]["note_id"] = linked["id"] if linked else None
+    except Exception:
+        if isinstance(result.get("movie"), dict):
+            result["movie"]["note_id"] = None
     return result
 
 

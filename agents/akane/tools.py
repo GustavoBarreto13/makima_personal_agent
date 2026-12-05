@@ -173,6 +173,15 @@ def _err(message: str) -> dict:
     return {"status": "error", "message": message}
 
 
+def _push_note(movie_id: str) -> None:
+    """Refletir anotações e review das sessões do filme na nota do Caderno (spec 080, fatia 3b). Best-effort."""
+    try:
+        from agents.akane.notes_bridge import push_movie
+        push_movie(movie_id)
+    except Exception:
+        pass
+
+
 def _touch_calendar() -> None:
     """Reconcilia o calendário-espelho "Akane — Filmes" no Google (spec 069).
 
@@ -902,6 +911,8 @@ def log_watch(
                 },
             )
 
+    if review:
+        _push_note(movie_id)
     _touch_calendar()
     return _ok(
         diary_id=diary_id,
@@ -1039,6 +1050,7 @@ def set_notes(movie_id: str, notes: str) -> dict:
         "UPDATE movies SET notes = %(n)s, updated_at = %(now)s WHERE id = %(id)s",
         {"n": notes or None, "now": _now(), "id": movie_id},
     )
+    _push_note(movie_id)
     return _ok(message=f"Anotações de '{rows[0]['title']}' salvas.")
 
 
@@ -1625,6 +1637,8 @@ def update_diary_entry(
         "SELECT last_watched_date, times_watched FROM movies WHERE id = %(id)s",
         {"id": movie_id},
     )
+    if review is not None:
+        _push_note(movie_id)
     _touch_calendar()
     return _ok(entry=entry[0], movie=movie[0])
 
@@ -2572,6 +2586,8 @@ def upsert_movie_from_letterboxd(
         },
     )
 
+    if review:
+        _push_note(movie_id)   # só com texto: importar o diário sem review não cria uma nota por filme
     _touch_calendar()
     return {"status": "created" if movie_created else "updated", "id": movie_id}
 
@@ -2604,7 +2620,7 @@ def backfill_diary_review(
     """
     rows = run_select(
         """
-        SELECT id, review, tags FROM diary_entries
+        SELECT id, movie_id, review, tags FROM diary_entries
         WHERE letterboxd_uri = %(uri)s AND watched_date = %(date)s
         """,
         {"uri": letterboxd_uri, "date": watched_date},
@@ -2627,6 +2643,8 @@ def backfill_diary_review(
         f"UPDATE diary_entries SET {set_clause} WHERE id = %(id)s",
         {**fields, "id": existing["id"]},
     )
+    if "review" in fields:
+        _push_note(existing["movie_id"])
     return {"status": "updated", "id": existing["id"]}
 
 

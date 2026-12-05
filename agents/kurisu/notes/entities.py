@@ -41,6 +41,7 @@ BRIDGES = {
     ("frieren", "book"): "agents.frieren.notes_bridge",
     ("marin", "anime"): "agents.marin.notes_bridge",
     ("mai", "series"): "agents.mai.notes_bridge",
+    ("akane", "movie"): "agents.akane.notes_bridge",
 }
 
 SECTION_KEYS = {"resenha": "resenha", "sessao": "sessoes", "anotacoes": "anotacoes"}
