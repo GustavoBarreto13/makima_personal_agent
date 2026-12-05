@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 BRIDGES = {
     ("frieren", "book"): "agents.frieren.notes_bridge",
     ("marin", "anime"): "agents.marin.notes_bridge",
+    ("mai", "series"): "agents.mai.notes_bridge",
 }
 
 SECTION_KEYS = {"resenha": "resenha", "sessao": "sessoes", "anotacoes": "anotacoes"}

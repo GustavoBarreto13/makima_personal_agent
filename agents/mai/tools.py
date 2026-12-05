@@ -56,6 +56,15 @@ def _touch_calendar() -> None:
         pass
 
 
+def _push_note(series_id: str) -> None:
+    """Refletir anotações e texto das sessões da série na nota do Caderno (spec 080, fatia 3b). Best-effort."""
+    try:
+        from agents.mai.notes_bridge import push_series
+        push_series(series_id)
+    except Exception:
+        pass
+
+
 def _err(message: str) -> dict:
     """Monta resposta de erro com status='error' + mensagem.
 
@@ -372,6 +381,7 @@ def log_watch(
             (log_date, series_id),
         )
 
+    _push_note(series_id)
     _touch_calendar()
     return _ok(log_id=log_id, episodes_count=episodes_count or 0, series_title=series_title)
 
@@ -469,6 +479,7 @@ def set_notes(series_id: str, notes: str) -> dict:
         "UPDATE series SET notes = %s, updated_at = NOW() WHERE id = %s",
         (notes or None, series_id),
     )
+    _push_note(series_id)
     return _ok(series_id=series_id)
 
 

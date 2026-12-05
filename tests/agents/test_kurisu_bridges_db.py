@@ -67,7 +67,30 @@ def _anime_state(aid):
     }
 
 
+def _series_item(titulo="Dark", texto=None):
+    sid = str(uuid.uuid4())
+    _sql("INSERT INTO series (id, title, normalizado, status, notes) VALUES (%s, %s, %s, 'assistindo', %s)",
+         (sid, titulo, titulo.lower(), texto))
+    return sid
+
+
+def _series_session(sid, dia, texto=None):
+    lid = str(uuid.uuid4())
+    _sql("INSERT INTO series_watch_logs (id, series_id, series_title, watched_date, season_number, ep_start, ep_end, episodes_count, review) "
+         "VALUES (%s, %s, 'x', %s, 1, 1, 1, 1, %s)", (lid, sid, dia, texto))
+    return lid
+
+
+def _series_state(sid):
+    return {
+        "item": _sql("SELECT notes FROM series WHERE id = %s", (sid,))[0][0],
+        "logs": _sql("SELECT watched_date::text, review FROM series_watch_logs WHERE series_id = %s ORDER BY watched_date, id", (sid,)),
+    }
+
+
 KITS = {
+    "mai": Kit(("mai", "series"), "agents/mai/schema_pg.sql", "Séries", "resenha", _series_item, _series_session, _series_state,
+               lambda i, t: _sql("UPDATE series SET notes = %s WHERE id = %s", (t, i)), "sessão"),
     "marin": Kit(("marin", "anime"), "agents/marin/schema_pg.sql", "Animes", "resenha", _anime_item, _anime_session, _anime_state,
                  lambda i, t: _sql("UPDATE anime SET notes = %s WHERE id = %s", (t, i)), "sessão"),
 }

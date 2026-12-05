@@ -285,7 +285,17 @@ def get_detail_endpoint(
     Returns:
         Dict com 'series', 'seasons', 'next_episode' e 'recent_logs'.
     """
-    return _check_result(get_series_detail(series_id))
+    result = _check_result(get_series_detail(series_id))
+
+    # Nota do Caderno da Kurisu ligada à série (spec 080, fatia 3b): None se ainda não existe ou se o Caderno não responde.
+    try:
+        from agents.kurisu.notes.entities import get_item_note
+        linked = get_item_note("mai", "series", result["series"]["id"]).get("note")
+        result["series"]["note_id"] = linked["id"] if linked else None
+    except Exception:
+        if isinstance(result.get("series"), dict):
+            result["series"]["note_id"] = None
+    return result
 
 
 @router.post("/{series_id}/log", status_code=201)
