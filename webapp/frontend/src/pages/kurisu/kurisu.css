@@ -178,3 +178,15 @@
 /* A página do shell ocupa a largura toda (sem isso o `margin: auto` do .ds-page encolhe o caderno ao conteúdo) e é o
    contêiner das adaptações: uma regra de @container nunca estiliza o próprio contêiner, só os filhos dele. */
 .ds-page:has(> .kr-notes) { width: 100%; margin: 0; container: kr-notes / inline-size; }
+
+/* faixa do item: a nota pertence a um livro, filme, anime, série ou pessoa (fatia 3) */
+.kr-entity {
+  display: flex; align-items: center; gap: 10px; margin: 10px 14px 0; padding: 8px 12px; border-radius: var(--ds-r-md);
+  background: var(--ds-accent-tint); color: var(--ds-accent-deep); font-size: var(--ds-text-sm); line-height: 1.4;
+}
+.kr-entity svg { flex: none; }
+.kr-entity-text { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.kr-entity-kind { margin-right: 8px; font-size: var(--ds-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ds-ink-3); }
+.kr-entity-note { color: var(--ds-ink-2); }
+.kr-entity[data-failed="true"] { background: color-mix(in oklab, var(--ds-warn) 12%, transparent); color: var(--ds-ink-1); }
+.kr-entity[data-failed="true"] svg { color: var(--ds-warn); }

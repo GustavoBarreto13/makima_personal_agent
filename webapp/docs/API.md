@@ -1138,6 +1138,18 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `st
 | `GET` | `/api/kurisu/templates/{id}/render` | `title?`: texto do modelo com `{{title}}`, `{{date}}`, `{{time}}` (e `{{date:DD/MM/YYYY}}`) trocados, para inserir no cursor |
 | `POST` | `/api/kurisu/templates` | `{note_id, name?}`: guarda uma cópia da nota como modelo (201) |
 
+**Notas de item de agente (fatia 3).** O texto de resenhas/sessões/marcações vive numa nota; estas rotas leem e gravam uma *seção* dela e espelham no agente (`agents/kurisu/notes/entities.py`). `agent`/`type`/`id` hoje: `frieren`/`book`/`<id do livro>`.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/kurisu/notes/{id}/entity` | O item de agente a que a nota pertence: `{entity: {agent, type, id, title, exists, last_sync} \| null}` (alimenta a `EntityBar`) |
+| `GET` | `/api/kurisu/items/{agent}/{type}/{id}/note` | A nota do item ou `{note: null}` (não cria) |
+| `POST` | `/api/kurisu/items/{agent}/{type}/{id}/note` | Garante a nota (cria `Livros/<Título>.md` a partir do que o agente guarda) — o "Abrir no Caderno" |
+| `GET` | `/api/kurisu/items/{agent}/{type}/{id}/text` | `section` ∈ `resenha`/`sessao`/`anotacoes`, `date` (só `sessao`): `{note_id, text, hash}`. Sem nota ainda, devolve o texto que o agente já guarda (não cria nada) |
+| `PUT` | `/api/kurisu/items/{agent}/{type}/{id}/section` | `{section, date?, text, base_hash?}`: grava a seção (cria a nota se preciso) e reflete no agente. `base_hash` velho → `200 {status:"conflict", text, hash, copy}` e o texto enviado vira cópia de conflito; reenviar o mesmo texto não é conflito. Texto vazio limpa o campo no agente (pedido explícito) |
+
+`GET /api/books/{id}` ganhou `note_id` (nota do livro ou `null`).
+
 As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `GET /api/journal/people/suggest` e `GET /api/journal/refs/providers|search`.
 
 Rotas de nota (continuação):

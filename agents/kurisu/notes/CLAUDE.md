@@ -37,11 +37,22 @@ Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu n
   (`{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD/MM/YYYY}}`); a pasta é semeada uma vez com 3 exemplos.
 - **Komi:** `komi_provider.py` (`entity_type "kurisu_note"`) põe as notas na Memória da pessoa; desvincular tira a menção do texto.
 
+## Textos dos agentes na nota (fatia 3)
+
+A nota de um item (`Livros/<Título>.md`, frontmatter `agente/tipo/id`) é a **fonte do texto**; o que o agente guarda é o espelho. Formato: `specs/080-kurisu-caderno/contracts/note-format.md`.
+
+- **Seções** (`sections.py`, motor PURO): `## Resenha`, `## Marcações` (`> [!QUOTE|cor] Pág. N`), `## Sessões` com `### <data>[ · onde]`, `## Anotações`; título sem acento/caixa. Seção ausente = `None` (não é vazia). Data inválida num `###` vira trecho livre — nunca é descartada.
+- **Nota → agente** (`entities.sync_note_to_agent`, chamado por `tools.update_note`/`restore_version` em `SAVEPOINT kurisu_entity`): idempotente, **nunca apaga** (FR-022). Só atualiza o que já existe (sessão: data que já tem leitura); seção vazia só limpa o campo no pedido explícito (`write_section`), nunca numa edição geral. Falha vira linha em `kurisu_entity_sync_log` e a nota é gravada assim mesmo.
+- **Agente → nota** (`entities.push`, best-effort depois que o agente gravou): cria a nota na primeira vez que há texto, nunca apaga texto da nota e não dispara o sentido contrário (anti-eco). `drop_quote` tira da nota a marcação apagada no agente.
+- **Página do item**: `write_section` (usa `base_hash` = sha256 do texto da seção; hash velho → cópia "(conflito …)" e `status: conflict`), `read_item_text` (sem nota, mostra o texto que o agente guarda e não cria nada), `ensure_item_note`, `append_to_item` (ainda sem tool no Hermes).
+- **Ponte por agente** (`agents/<x>/notes_bridge.py`): `AGENT`, `TYPE`, `FOLDER`, `snapshot(cur, id)`, `apply(cur, id, parsed, explicit)`; registrada em `entities.BRIDGES`. Hoje só `frieren/book`. Akane, Marin, Mai e Komi (T054–T057) repetem o molde.
+- **Migração**: `scripts/migrate_kurisu_notes.py` (dry-run por padrão, `--apply` grava, idempotente; roda dentro do `makima-web`). Itera `BRIDGES` e usa `bridge.candidates`.
+
 ## Arquivos
 
 | Arquivo | O que é |
 |---|---|
-| `schema_pg.sql` / `schema.py` | 7 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migração 1→2 |
+| `schema_pg.sql` / `schema.py` | 9 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 |
 | `paths.py` | motor PURO: normalizar texto, caminho seguro (`..`, `\`, controle), nome de arquivo, caminho único (`Título (2).md`) |
 | `mdparse.py` | motor PURO: frontmatter, título, prévia, tags aninhadas (fora de código), sumário H1–H3, palavras, e (fatia 2) `extract_links`/`extract_people`/`extract_refs`/`extract_tasks`, `rewrite_links`, `find_mentions`, `wrap_mention`. **Espelho de `webapp/frontend/src/design/core/notes.ts`** (a parte de tags/sumário/título + `extractLinks`/`linkKey`; o resto é só Python) — paridade testada com `specs/080-kurisu-caderno/fixtures/mdparse_cases.json` |
 | `rules.py` | motor PURO: regra de snapshot de versão (primeira edição, ≥ 10 min, troca de origem, antes de restaurar) e poda |
@@ -49,6 +60,8 @@ Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu n
 | `links.py` | índice de links no banco (recebe o cursor da transação): `resolve_target` (caminho × nome, desempate), `write_links`/`write_refs`, `resolve_pending`, `release_links_to`, `link_text_for` (forma nova do alvo ao renomear: nome ou caminho) |
 | `templates.py` | motor PURO: variáveis `{{title}}`/`{{date}}`/`{{time}}`, os 3 modelos de exemplo (`SEED`) e `daily_path` |
 | `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `daily_note`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |
+| `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
+| `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |
 
 Todas as funções devolvem `{"status": "ok" | "error" | "conflict", …}` com mensagem em português; nunca levantam por dado inválido.

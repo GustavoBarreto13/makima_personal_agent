@@ -1,0 +1,17 @@
+/* Editor de uma seção da nota de um item (SectionEditor): um campo de texto no padrão do DS, com o NoteEditor dentro.
+   Só tokens --ds-*; sem movimento próprio. O texto herda a tipografia de .ds-note-doc. */
+
+.kr-sec { position: relative; display: grid; gap: var(--ds-space-2); }
+.kr-sec-doc {
+  position: relative; min-height: 6.5rem; padding: var(--ds-space-3) var(--ds-space-4);
+  border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card);
+}
+.kr-sec-doc:focus-within { border-color: var(--ds-accent); outline: 2px solid var(--ds-accent-tint); outline-offset: 0; }
+.kr-sec-editor.ds-note-doc { font-size: 1rem; line-height: 1.65; }
+.kr-sec-editor .ds-note-editor :is(.nb-h1, .nb-h2, .nb-h3)::before { display: none; }   /* sem o "H2" na margem: o campo é estreito */
+.kr-sec-hint { position: absolute; top: var(--ds-space-3); left: var(--ds-space-4); right: var(--ds-space-4); color: var(--ds-ink-4); pointer-events: none; }
+.kr-sec-status { justify-self: end; font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.kr-sec[data-status="error"] .kr-sec-status { color: var(--ds-danger); }
+
+.kr-sec-skel { height: 6.5rem; border-radius: var(--ds-r-md); background: var(--ds-mist); }
+.kr-sec-fail { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); color: var(--ds-ink-2); }

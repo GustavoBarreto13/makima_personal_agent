@@ -15,6 +15,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from agents.kurisu.notes import entities
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
 from webapp.backend.deps import require_user
@@ -66,6 +67,15 @@ class LinkMentionBody(BaseModel):
 class SaveTemplateBody(BaseModel):
     note_id: str = Field(..., max_length=64)
     name: Optional[str] = Field(None, max_length=120)
+
+
+class SectionBody(BaseModel):
+    """Escrever uma seção da nota de um item (resenha, sessão de uma data, anotações)."""
+
+    section: Literal["resenha", "sessao", "anotacoes"]
+    date: Optional[str] = Field(None, max_length=10, description="AAAA-MM-DD, só para a sessão")
+    text: str = Field("", max_length=MAX_BODY)
+    base_hash: Optional[str] = Field(None, max_length=128, description="hash da seção que o cliente viu (read text)")
 
 
 class RestoreVersionBody(BaseModel):
@@ -283,6 +293,40 @@ def save_template(body: SaveTemplateBody):
 def search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=50)):
     """Busca por texto (ignora acento), com trecho destacado."""
     return _check_result(notes.search_notes(q, limit=limit))
+
+
+# ── Notas ligadas a itens dos agentes (fatia 3) ────────────────────────────────────────────────────────────
+
+@router.get("/notes/{note_id}/entity")
+def note_entity(note_id: str):
+    """A que item de agente a nota pertence (faixa do item) e o último resultado da sincronização; ``entity: null`` se é nota comum."""
+    return _check_result(entities.get_entity_of_note(note_id))
+
+
+@router.get("/items/{agent}/{entity_type}/{entity_id}/note")
+def item_note(agent: str, entity_type: str, entity_id: str):
+    """A nota ligada ao item, ou ``note: null`` se ele ainda não tem. Não cria nada."""
+    return _check_result(entities.get_item_note(agent, entity_type, entity_id))
+
+
+@router.post("/items/{agent}/{entity_type}/{entity_id}/note")
+def open_item_note(agent: str, entity_type: str, entity_id: str):
+    """"Abrir no Caderno": devolve a nota do item, criando-a (com o que o agente já guarda) se ainda não existir."""
+    return _check_result(entities.ensure_item_note(agent, entity_type, entity_id))
+
+
+@router.get("/items/{agent}/{entity_type}/{entity_id}/text")
+def item_text(agent: str, entity_type: str, entity_id: str,
+              section: Literal["resenha", "sessao", "anotacoes"] = Query(...), date: Optional[str] = Query(None, max_length=10)):
+    """Texto de uma seção da nota do item e o hash dele (``base_hash`` da próxima escrita). Sem nota ainda: texto vazio."""
+    return _check_result(entities.read_item_text(agent, entity_type, entity_id, section, date))
+
+
+@router.put("/items/{agent}/{entity_type}/{entity_id}/section")
+def write_item_section(agent: str, entity_type: str, entity_id: str, body: SectionBody):
+    """Escrever uma seção (cria a nota se preciso) e refletir no agente. Hash divergente vira cópia de conflito (HTTP 200)."""
+    return _check_result(entities.write_section(agent, entity_type, entity_id, body.section, body.text,
+                                                base_hash=body.base_hash, date=body.date))
 
 
 @router.get("/quick")

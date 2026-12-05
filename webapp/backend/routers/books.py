@@ -764,6 +764,14 @@ def get_book(
     )
     serialized["shelves"] = [r["shelf_id"] for r in shelf_rows]
 
+    # Nota do Caderno da Kurisu ligada ao livro (spec 080, fatia 3): None se ainda não existe ou se o Caderno não responde.
+    try:
+        from agents.kurisu.notes.entities import get_item_note
+        linked = get_item_note("frieren", "book", book_id).get("note")
+        serialized["note_id"] = linked["id"] if linked else None
+    except Exception:
+        serialized["note_id"] = None
+
     return {"status": "ok", "book": serialized}
 
 

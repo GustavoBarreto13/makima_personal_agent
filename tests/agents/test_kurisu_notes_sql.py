@@ -16,14 +16,15 @@ import pytest
 
 pglast = pytest.importorskip("pglast")
 
-from agents.kurisu.notes import rules, tools as T, tools_links as TL  # noqa: E402
+from agents.kurisu.notes import entities as E, rules, tools as T, tools_links as TL  # noqa: E402
 
 _NOW = dt.datetime(2026, 12, 3, tzinfo=dt.timezone.utc)
 _ROW = dict(id="n1", path="A/B.md", folder="A", title="B", title_norm="b", preview="", pinned=False, word_count=1,
             created_at=_NOW, updated_at=_NOW, deleted_at=_NOW, body_md="# B\n\ntexto", content_hash="h0", frontmatter={},
             p="a/b.md", last=None, tag="x", note_id="n1", n=1, rank=0.1, source="web", notes=1, trash=0, last_source="web",
             link_key="b", has_people=False, follow_title=True, heading="", context="", target_text="B", kind="wikilink",
-            source_id="n1", target_id="n1", value="1")
+            source_id="n1", target_id="n1", value="1",
+            agent="frieren", entity_type="book", entity_id="b1", direction="note_to_agent", ok=True, message="")
 
 
 class _Cur:
@@ -52,6 +53,7 @@ def sql_log(monkeypatch):
 
     monkeypatch.setattr(T, "_cursor", fake_cursor)
     monkeypatch.setattr(TL, "_cursor", fake_cursor)
+    monkeypatch.setattr(E.T, "_cursor", fake_cursor)
     monkeypatch.setattr(rules, "now_utc", lambda: _NOW)
     monkeypatch.setattr(T.psycopg2.extras, "execute_values", lambda cur, sql, rows: log.append(sql.replace("%s", "(%s)")))
     return log
@@ -75,6 +77,8 @@ def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
         lambda: TL.suggest_notes("li"), lambda: TL.suggest_notes(""), lambda: TL.resolve_link("Pasta/Nota", "n1"),
         lambda: TL.daily_note("2026-12-04"), lambda: TL.list_templates(), lambda: TL.render_template("n1", "Minha nota"), lambda: TL.save_as_template("n1", "Meu modelo"),
         lambda: T.create_note("Reunião", "", None, "web", "Reunião"), lambda: {"n": TL.migrate_v2(_Cur(sql_log))},
+        # fatia 3: o SQL que passa pela ponte da Frieren é conferido contra um Postgres de verdade (test_kurisu_entities_db.py)
+        lambda: E.get_item_note("frieren", "book", "b1"), lambda: E.read_item_text("frieren", "book", "b1", "resenha"),
     ]
     for chamar in chamadas:
         assert isinstance(chamar(), dict)

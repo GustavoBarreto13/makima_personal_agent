@@ -112,17 +112,17 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 **Goal**: nota como fonte do texto de Frieren, Akane, Marin, Mai e Komi, com sessões e marcações sincronizadas.
 
-- [ ] T050 [US3] `schema_pg.sql`: `kurisu_note_entities` (únicos por item e por nota) e `kurisu_entity_sync_log`; `mdparse.py`: `extract_sections`, `parse_session_date` (formatos de `note-format.md`), `render_sections`
-- [ ] T051 [US3] `agents/kurisu/notes/entities.py`: `link_entity`, `get_item_note`, `write_item_text` (agente → nota, cria a nota na pasta do tipo com frontmatter e faixa) e `read_item_text`; sync nota → campos em SAVEPOINT dentro de `update_note`, idempotente e **sem apagar** (FR-022)
-- [ ] T052 [P] [US3] Testes de propriedade do sync em `tests/test_entities.py`: aplicar N vezes = mesmo estado, seção sumida não apaga sessão, data inválida preservada como texto livre, conflito nota × agente gera cópia
-- [ ] T053 [US3] Frieren: `agents/frieren/notes_bridge.py` (resenha → `## Resenha`, `session_notes` → `### data`, `book_bullets` ↔ `## Marcações` com cor e página) e `pages/frieren/screens/BookDetail.tsx` passa a usar `NoteEditor` na seção "Resenha"; formulário de sessão com `NoteEditor compact`
+- [x] T050 [US3] `schema_pg.sql`: `kurisu_note_entities` (únicos por item e por nota) e `kurisu_entity_sync_log`; `mdparse.py`: `extract_sections`, `parse_session_date` (formatos de `note-format.md`), `render_sections` *(fatia 3: feito — `sections.py` no lugar de `mdparse.py`)*
+- [x] T051 [US3] `agents/kurisu/notes/entities.py`: `link_entity`, `get_item_note`, `write_item_text` (agente → nota, cria a nota na pasta do tipo com frontmatter e faixa) e `read_item_text`; sync nota → campos em SAVEPOINT dentro de `update_note`, idempotente e **sem apagar** (FR-022) *(feito: `entities.py`; `push` no lugar de `write_item_text`)*
+- [x] T052 [P] [US3] Testes de propriedade do sync em `tests/test_entities.py`: aplicar N vezes = mesmo estado, seção sumida não apaga sessão, data inválida preservada como texto livre, conflito nota × agente gera cópia *(feito: `tests/agents/test_kurisu_sections.py` e `test_kurisu_entities_db.py`)*
+- [~] T053 [US3] Frieren: `agents/frieren/notes_bridge.py` (resenha → `## Resenha`, `session_notes` → `### data`, `book_bullets` ↔ `## Marcações` com cor e página) e `pages/frieren/screens/BookDetail.tsx` passa a usar `NoteEditor` na seção "Resenha"; formulário de sessão com `NoteEditor compact` *(Frieren feito; falta o formulário de sessão com `NoteEditor compact`)*
 - [ ] T054 [P] [US3] Akane: `notes_bridge.py` (`movies.notes`, `movie_watch_logs.review`, importação do Letterboxd entra como `### data` sem duplicar por `letterboxd_uri` + data) e `MovieDetail.tsx`/`SessionEditor.tsx`
 - [ ] T055 [P] [US3] Marin: `notes_bridge.py` (`anime.notes`, `watch_logs.notes`) e `AnimeDetail.tsx`/`LogForm.tsx`
 - [ ] T056 [P] [US3] Mai: `notes_bridge.py` (`series.notes`, `series_watch_logs.review`) e telas de detalhe/log
 - [ ] T057 [P] [US3] Komi: `notes_bridge.py` (anotações da pessoa ↔ `## Anotações`) e a aba Anotações do perfil
-- [ ] T058 [US3] `scripts/migrate_kurisu_notes.py`: cria as notas a partir dos textos atuais de cada agente (dry-run por padrão, `--apply` grava, idempotente, relatório por agente, sem alterar o que o agente guarda)
-- [ ] T059 [US3] Faixa do item (`EntityBar`) em `NoteView`, "Abrir no Caderno" nas páginas dos agentes, `note_id` nas respostas de detalhe e rotas `items/{agent}/{type}/{id}/note|section`
-- [ ] T060 [US3] Tools do Hermes que escrevem resenha/anotação passam a gravar na nota (`agents/*/toolset.py` + skills), atualizar o `CLAUDE.md` de cada agente tocado e documentar o fluxo cross-domain (princípio I)
+- [~] T058 [US3] `scripts/migrate_kurisu_notes.py`: cria as notas a partir dos textos atuais de cada agente (dry-run por padrão, `--apply` grava, idempotente, relatório por agente, sem alterar o que o agente guarda) *(feito só para a Frieren — `scripts/migrate_kurisu_notes.py` itera `BRIDGES`)*
+- [x] T059 [US3] Faixa do item (`EntityBar`) em `NoteView`, "Abrir no Caderno" nas páginas dos agentes, `note_id` nas respostas de detalhe e rotas `items/{agent}/{type}/{id}/note|section` *(feito: `EntityBar`, "Abrir no Caderno", `note_id`, rotas `items/…`)*
+- [~] T060 [US3] Tools do Hermes que escrevem resenha/anotação passam a gravar na nota (`agents/*/toolset.py` + skills), atualizar o `CLAUDE.md` de cada agente tocado e documentar o fluxo cross-domain (princípio I) *(Frieren: já coberto, as tools passam por `_after_local_change`; falta `append_to_item` como tool/skill)*
 
 ## Phase 6: User Stories 4 e 5 — Espelho Git e anexos (P3) — *épico*
 

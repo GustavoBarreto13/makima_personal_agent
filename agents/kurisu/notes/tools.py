@@ -178,6 +178,13 @@ def _sync_people(cur, note_id: str, person_ids: list[str], had_people: bool) -> 
     cur.execute("UPDATE kurisu_notes SET has_people = %s WHERE id = %s", (bool(person_ids) or (had_people and not ok), note_id))
 
 
+def _sync_entity(cur, note_id: str, body: str) -> None:
+    """Nota ligada a um item de agente (livro, filme…): grava no agente o que a nota diz (fatia 3). Nunca derruba o salvamento."""
+    from agents.kurisu.notes import entities  # noqa: PLC0415 — entities importa este módulo
+
+    entities.sync_note_to_agent(cur, note_id, body)
+
+
 def _snapshot(cur, note: dict, new_source: str, now: datetime, force: bool = False) -> None:
     """Guardar o texto ATUAL (que vai ser substituído) como versão, se a regra pedir."""
     cur.execute("SELECT max(created_at) AS last FROM kurisu_note_versions WHERE note_id = %s", (note["id"],))
@@ -350,6 +357,7 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
         if body_md is not None and _hash(body_md) != row["content_hash"]:
             _snapshot(cur, row, source, now)
             _index(cur, note_id, body_md, source, now)
+            _sync_entity(cur, note_id, body_md)
         if pinned is not None:
             cur.execute("UPDATE kurisu_notes SET pinned = %s WHERE id = %s", (bool(pinned), note_id))
         stats = {"rewritten_links": 0, "rewritten_notes": 0}
@@ -550,6 +558,7 @@ def restore_version(note_id: str, version_id: str, base_hash: str) -> dict:
             return _err("Versão não encontrada.")
         _snapshot(cur, row, "restore", now, force=True)
         _index(cur, note_id, v["body_md"], "restore", now)
+        _sync_entity(cur, note_id, v["body_md"])
         return {"status": "ok", "note": _full_by_id(cur, note_id)}
 
 

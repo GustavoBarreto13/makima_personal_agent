@@ -94,3 +94,30 @@ CREATE TABLE IF NOT EXISTS kurisu_meta (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL
 );
+
+-- ── fatia 3: notas ligadas a itens dos agentes (livro, filme, anime, série, pessoa) ───────────────────────────
+-- Uma nota por item (UNIQUE agent+tipo+id) e uma nota pertence a no máximo um item (UNIQUE note_id). O texto da
+-- resenha/sessões/marcações vive na nota; o campo do agente é espelho sincronizado (agents/kurisu/notes/entities.py).
+-- Item apagado no agente: a ligação sai, a nota fica.
+CREATE TABLE IF NOT EXISTS kurisu_note_entities (
+    note_id      TEXT        NOT NULL UNIQUE REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    agent        TEXT        NOT NULL CHECK (agent IN ('frieren', 'akane', 'marin', 'mai', 'komi')),
+    entity_type  TEXT        NOT NULL CHECK (entity_type IN ('book', 'movie', 'anime', 'series', 'person')),
+    entity_id    TEXT        NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (agent, entity_type, entity_id)
+);
+
+-- Resultado das últimas sincronizações por nota (a faixa do item mostra "não foi possível atualizar a Frieren").
+-- Guarda só as 10 mais recentes de cada nota.
+CREATE TABLE IF NOT EXISTS kurisu_entity_sync_log (
+    id          BIGSERIAL   PRIMARY KEY,
+    note_id     TEXT        NOT NULL REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    agent       TEXT        NOT NULL,
+    entity_id   TEXT        NOT NULL,
+    direction   TEXT        NOT NULL CHECK (direction IN ('note_to_agent', 'agent_to_note')),
+    ok          BOOLEAN     NOT NULL,
+    message     TEXT        NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_kurisu_entity_sync_log_note ON kurisu_entity_sync_log (note_id, id DESC);

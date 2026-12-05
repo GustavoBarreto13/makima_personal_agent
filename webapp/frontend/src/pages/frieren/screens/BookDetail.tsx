@@ -1,16 +1,19 @@
 // Página do livro (DetailPage do DS). Cabeçalho com capa, situação, gênero e nota; ações: registrar leitura,
 // curtir, trocar a situação (os 7 status, com "Desfazer"), estantes, e o menu ⋯ (editar, vitrine, excluir).
-// Abas: Visão geral (sinopse, resenha editável na própria página, ficha), Diário (as sessões deste livro,
+// Abas: Visão geral (sinopse, resenha — nota do Caderno editada aqui —, ficha), Diário (as sessões deste livro,
 // com editar/excluir) e Marcações (trechos coloridos).
 
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
-  Button, Chip, DetailPage, EmptyState, ErrorState, Field, hueFromName, Icon, IconButton, InfoRow, LoadingState, Menu, Page,
-  ProgressBar, SectionHeader, StatusChip, Tag, Textarea, type MenuItem,
+  Button, Chip, DetailPage, EmptyState, ErrorState, hueFromName, Icon, IconButton, InfoRow, LoadingState, Menu, Page,
+  ProgressBar, SectionHeader, StatusChip, Tag, type MenuItem,
 } from '../../../design'
 import { fmtDate, fmtMoney } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
+import { SectionEditor } from '../../kurisu/components/SectionEditor'
+import { kurisuApi } from '../../kurisu/kurisuApi'
 import { BookForm } from '../components/BookForm'
 import { BookMarks } from '../components/BookMarks'
 import { SessionEditor } from '../components/SessionEditor'
@@ -35,52 +38,24 @@ export function toSessions(logs: ApiHistoryLog[], book: Book): Session[] {
   })
 }
 
-/** Resenha editável na própria página (o editor inline do shell antigo): Ctrl+Enter salva, Esc cancela. */
+/** Resenha na própria página: o texto mora na nota do livro no Caderno da Kurisu (spec 080) e a Frieren guarda o espelho. */
 function Review({ book }: { book: Book }) {
-  const frieren = useFrieren()
-  const [draft, setDraft] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const navigate = useNavigate()
+  const [opening, setOpening] = useState(false)
 
-  const save = async () => {
-    if (draft === null) return
-    setSaving(true)
+  const openInNotebook = async () => {
+    setOpening(true)
     try {
-      // Esvaziar apaga a resenha (antes um texto vazio não tinha como ser gravado).
-      await frierenApi.updateMetadata(book.id, draft.trim() ? { notes: draft.trim() } : { clear: ['notes'] })
-      frieren.reload()
-      toast(draft.trim() ? 'Resenha salva' : 'Resenha apagada', { tone: 'success' })
-      setDraft(null)
-    } catch { toast('Não foi possível salvar a resenha.', { tone: 'error' }) }
-    setSaving(false)
+      const { note } = await kurisuApi.openItemNote('frieren', 'book', book.id)
+      navigate(`/kurisu#nota/${note.id}`)
+    } catch { toast('Não foi possível abrir a nota no Caderno.', { tone: 'error' }) }
+    setOpening(false)
   }
 
-  if (draft !== null) {
-    return (
-      <div className="ds-stack" onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void save() }
-        if (e.key === 'Escape') { e.preventDefault(); setDraft(null) }
-      }}>
-        <Field label="Resenha" hint="Ctrl+Enter salva · Esc cancela">
-          {(a) => <Textarea {...a} rows={8} autoFocus value={draft} placeholder="O que esse livro deixou em você?" onChange={(e) => setDraft(e.target.value)} />}
-        </Field>
-        <div className="ds-inline">
-          <Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void save()}>Salvar resenha</Button>
-          <Button variant="ghost" onClick={() => setDraft(null)}>Cancelar</Button>
-        </div>
-      </div>
-    )
-  }
-  if (!book.review) {
-    return (
-      <button type="button" className="fr-review-empty" onClick={() => setDraft('')}>
-        <Icon name="review" size={18} /> Escrever uma resenha
-      </button>
-    )
-  }
   return (
     <div className="ds-stack">
-      <button type="button" className="fr-review" title="Clique para editar" onClick={() => setDraft(book.review)}>{book.review}</button>
-      <div><Button size="sm" variant="ghost" icon="edit" onClick={() => setDraft(book.review)}>Editar resenha</Button></div>
+      <SectionEditor agent="frieren" type="book" id={book.id} section="resenha" label="Resenha" placeholder="O que esse livro deixou em você?" />
+      <div><Button size="sm" variant="ghost" icon="journal" disabled={opening} onClick={() => void openInNotebook()}>Abrir no Caderno</Button></div>
     </div>
   )
 }

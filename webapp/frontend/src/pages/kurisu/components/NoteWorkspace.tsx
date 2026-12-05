@@ -16,6 +16,7 @@ import type { Outcome } from '../lib/saver'
 import { useTitleFollow } from '../lib/useTitleFollow'
 import type { Note, NoteSummary, RefProvider, TreeNode } from '../types'
 import { Connections } from './Connections'
+import { EntityBar } from './EntityBar'
 import { MoveDialog, VersionsDialog } from './Dialogs'
 
 type Status = 'saved' | 'dirty' | 'queued' | 'error'
@@ -385,6 +386,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
           {menu && <Menu label="Ações da nota" items={menuItems} onClose={() => setMenu(false)} />}
         </span>
       </div>
+
+      <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
 
       {conflict && (
         <div className="kr-banner" role="alert">

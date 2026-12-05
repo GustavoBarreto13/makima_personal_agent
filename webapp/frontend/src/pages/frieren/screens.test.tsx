@@ -17,6 +17,9 @@ const api = vi.hoisted(() => ({
   restoreSession: vi.fn(), createBullet: vi.fn(), deleteBullet: vi.fn(),
 }))
 vi.mock('./frierenApi', () => ({ frierenApi: api }))
+// A resenha mora na nota do livro no Caderno (spec 080, fatia 3): a página lê e grava pela API da Kurisu.
+const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn() }))
+vi.mock('../kurisu/kurisuApi', () => ({ kurisuApi: kurisu }))
 
 import { FrierenShell } from './FrierenShell'
 
@@ -64,6 +67,10 @@ beforeEach(() => {
   api.createShelf.mockResolvedValue({ status: 'ok', id: 's-new' })
   api.createBullet.mockResolvedValue({ status: 'ok' })
   api.stats.mockImplementation(async (year: number) => STATS(year))
+  Object.values(kurisu).forEach((m) => m.mockReset())
+  kurisu.itemText.mockResolvedValue({ status: 'ok', note_id: 'n1', text: 'Especiarias e areia.', hash: 'h1' })
+  kurisu.putSection.mockResolvedValue({ status: 'ok', note_id: 'n1', text: '', hash: 'h2', warnings: [] })
+  kurisu.openItemNote.mockResolvedValue({ status: 'ok', note: { id: 'n1' } })
 })
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); window.location.hash = '' })
 
@@ -79,7 +86,8 @@ describe('detalhe do livro', () => {
   it('cabeçalho, sinopse, resenha, ficha e estante', async () => {
     await openAt('#livro/b1', 'Um planeta deserto.')
     expect(screen.getByRole('heading', { name: 'Duna' })).toBeTruthy()
-    expect(screen.getByText('Especiarias e areia.')).toBeTruthy()
+    expect(await screen.findByText('Especiarias e areia.')).toBeTruthy()          // resenha = seção da nota do Caderno
+    expect(kurisu.itemText).toHaveBeenCalledWith('frieren', 'book', 'b1', 'resenha', undefined)
     expect(screen.getByText('Comecei em')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Clássicos' })).toBeTruthy()
   })
@@ -112,13 +120,10 @@ describe('detalhe do livro', () => {
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith('b1'))
   })
 
-  it('resenha: editar na página e apagar (texto vazio vira clear)', async () => {
+  it('resenha: "Abrir no Caderno" cria/abre a nota do livro', async () => {
     const user = await openAt('#livro/b1', 'Um planeta deserto.')
-    await user.click(screen.getByRole('button', { name: 'Editar resenha' }))
-    const box = screen.getByRole('textbox', { name: 'Resenha' })
-    await user.clear(box)
-    await user.click(screen.getByRole('button', { name: /^Salvar resenha/ }))
-    await waitFor(() => expect(api.updateMetadata).toHaveBeenCalledWith('b1', { clear: ['notes'] }))
+    await user.click(screen.getByRole('button', { name: 'Abrir no Caderno' }))
+    await waitFor(() => expect(kurisu.openItemNote).toHaveBeenCalledWith('frieren', 'book', 'b1'))
   })
 
   it('abas Diário e Marcações', async () => {

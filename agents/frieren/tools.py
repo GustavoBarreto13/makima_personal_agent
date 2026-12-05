@@ -148,8 +148,17 @@ def _book_has_logs(book_id: str) -> bool:
     return bool(rows)
 
 
+def _push_note(book_id: str) -> None:
+    """Refletir resenha, sessões e marcações do livro na nota do Caderno (spec 080, fatia 3). Best-effort."""
+    try:
+        from agents.frieren.notes_bridge import push_book
+        push_book(book_id)
+    except Exception:
+        pass
+
+
 def _after_local_change(book_id: str) -> None:
-    """Registrar uma mudança LOCAL no livro e propagá-la ao MyAnimeList (best-effort).
+    """Registrar uma mudança LOCAL no livro e propagá-la ao MyAnimeList e à nota do Caderno (best-effort).
 
     Faz duas coisas, sempre DEPOIS de a mutação já estar gravada:
       1. carimba ``books.local_updated_at`` (é o que decide o vencedor quando status/nota mudam dos
@@ -163,6 +172,7 @@ def _after_local_change(book_id: str) -> None:
     Args:
         book_id: ID do livro que acabou de mudar.
     """
+    _push_note(book_id)
     try:
         run_dml("UPDATE books SET local_updated_at = %(now)s WHERE id = %(id)s", {"now": _now(), "id": book_id})
         rows = run_select(
@@ -2220,6 +2230,7 @@ def restore_reading_log(
         {"id": log_id, "book_id": book_id, "title": book["title"], "date": log_date,
          "start": page_start, "end": page_end, "read": pages_read, "notes": session_notes, "now": _now()},
     )
+    _push_note(book_id)
     try:
         from agents.kaguya import gcal_mirror as _gm
         _gm.mark_dirty("frieren")
@@ -2422,6 +2433,7 @@ def create_book_bullet(
         RETURNING id, book_id, content, color, page_number, position,
                   created_at::text AS created_at
     """, [bullet_id, book_id, content.strip(), color, page_number, next_pos])
+    _push_note(book_id)
     return {"status": "ok", "bullet": rows[0]}
 
 
@@ -2476,6 +2488,7 @@ def update_book_bullet(
     """, params)
     if not rows:
         return {"status": "error", "message": f"Marcação com ID '{bullet_id}' não encontrada."}
+    _push_note(rows[0]["book_id"])
     return {"status": "ok", "bullet": rows[0]}
 
 
@@ -2488,7 +2501,14 @@ def delete_book_bullet(bullet_id: str) -> dict:
     Returns:
         dict com status e mensagem.
     """
+    old = run_select("SELECT book_id, content FROM book_bullets WHERE id = %s", [bullet_id])
     run_dml("DELETE FROM book_bullets WHERE id = %s", [bullet_id])
+    if old:
+        try:
+            from agents.frieren.notes_bridge import forget_quote
+            forget_quote(old[0]["book_id"], old[0]["content"])
+        except Exception:
+            pass
     return {"status": "ok", "message": "Marcação removida."}
 
 

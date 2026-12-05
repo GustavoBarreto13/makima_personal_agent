@@ -93,3 +93,25 @@ export interface RefResult {
   agent: string; entity_type: string; entity_id: string; label: string
   sublabel: string | null; cover_url: string | null; deep_link: string | null; token: string
 }
+
+// ── fatia 3: notas ligadas a itens dos agentes ──
+
+/** Texto de uma seção da nota do item e o hash dele (o `base_hash` da próxima escrita). Sem nota ainda: `note_id` nulo e texto vazio. */
+export interface ItemText { status: 'ok'; note_id: string | null; text: string; hash: string }
+
+export type ItemSection = 'resenha' | 'sessao' | 'anotacoes'
+
+export type SectionResult =
+  | { status: 'ok'; note_id: string; text: string; hash: string; warnings: string[] }
+  | { status: 'conflict'; note_id: string; text: string; hash: string; copy: NoteSummary; message: string }
+
+/** A que item de agente a nota pertence (faixa do item) e como foi a última sincronização. */
+export interface EntityInfo {
+  agent: 'frieren' | 'akane' | 'marin' | 'mai' | 'komi'
+  type: 'book' | 'movie' | 'anime' | 'series' | 'person'
+  id: string
+  title: string | null
+  /** O item ainda existe no agente? */
+  exists: boolean
+  last_sync: { direction: 'note_to_agent' | 'agent_to_note'; ok: boolean; message: string; at: string } | null
+}

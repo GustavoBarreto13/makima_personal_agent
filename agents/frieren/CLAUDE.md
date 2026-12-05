@@ -166,6 +166,21 @@ Espelho da lista de **mangás** do MyAnimeList (a Marin faz o mesmo com a de ani
   Migração do schema: `scripts/migrate_frieren_mal.py` (**rodar antes do deploy**: o código lê as colunas novas).
 - Webapp: `POST /api/books/sync-mal` + botões na engrenagem da Frieren; `GET /api/books` traz `mal_manga_id`.
 
+### Texto do livro na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3)
+
+A resenha, o texto das sessões e as marcações vivem numa nota da Kurisu (`Livros/<Título>.md`); `books.notes`, `reading_logs.session_notes` e `book_bullets` são o **espelho** que a Frieren, o Hermes e o webapp continuam lendo. Quem sincroniza é `agents/kurisu/notes/entities.py`; este módulo só lê/grava o lado da Frieren.
+
+| Na nota | Na Frieren |
+|---|---|
+| `## Resenha` | `books.notes` |
+| `### <data>` em `## Sessões` | `reading_logs.session_notes` (pela `date`) |
+| `## Marcações` (`> [!QUOTE\|cor] Pág. N`) | `book_bullets` (cor, página, texto) |
+
+- **Agente → nota:** `_after_local_change`, `restore_reading_log`, `create_book_bullet` e `update_book_bullet` chamam `notes_bridge.push_book`; `delete_book_bullet` chama `forget_quote` (tira a citação da nota para a próxima gravação não recriá-la). Todas as tools do agente/Hermes passam por aí — nenhuma mudança no `toolset.py`. Best-effort: falha da nota nunca desfaz o livro.
+- **Nota → agente:** só atualiza o que existe e **nunca apaga**. Sessão: só em data que já tem leitura registrada; com duas leituras com texto no mesmo dia a nota não mexe (edite pela página do livro). Marcação: casa pelo texto normalizado, acrescenta/atualiza cor e página, nunca remove; marcação editada na nota vira uma marcação nova (a antiga fica).
+- Página do livro: a Resenha usa o `SectionEditor` (grava na nota). O formulário de sessão segue com `<textarea>` e o texto chega à nota pelo espelho.
+- Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
+
 ### Tabelas `shelves` e `book_shelves` — estantes (coleções)
 
 Agrupam livros em coleções temáticas (feature usada pela tela "Estantes" do webapp; migração one-time em `scripts/migrate_frieren_shelves.py`).

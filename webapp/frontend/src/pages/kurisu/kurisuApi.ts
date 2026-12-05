@@ -5,8 +5,8 @@
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type {
-  BacklinkGroup, HomePayload, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
-  RenameResult, SaveResult, SearchHit, SyncNameResult, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
+  BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  RenameResult, SaveResult, SearchHit, SectionResult, SyncNameResult, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
 const BASE = '/api/kurisu'
@@ -91,6 +91,17 @@ export const kurisuApi = {
   people: (query: string) => api.get<{ people: PersonSuggestion[] }>(`${JOURNAL}/people/suggest${q({ q: query })}`),
   refProviders: () => api.get<RefProvider[]>(`${JOURNAL}/refs/providers`),
   refSearch: (agent: string, query: string) => api.get<{ results: RefResult[] }>(`${JOURNAL}/refs/search${q({ agent, q: query })}`),
+
+  // ── notas ligadas a itens dos agentes (livro…): a nota é a fonte do texto, o campo do agente é o espelho ──
+  entity: (noteId: string) => api.get<{ status: 'ok'; entity: EntityInfo | null }>(`${BASE}/notes/${noteId}/entity`),
+  itemNote: (agent: string, type: string, id: string) => api.get<{ status: 'ok'; note: Note | null }>(`${BASE}/items/${agent}/${type}/${id}/note`),
+  /** "Abrir no Caderno": devolve a nota do item, criando-a (com o que o agente já guarda) se ainda não existir. */
+  openItemNote: (agent: string, type: string, id: string) => api.post<{ status: 'ok'; note: Note }>(`${BASE}/items/${agent}/${type}/${id}/note`, {}),
+  itemText: (agent: string, type: string, id: string, section: ItemSection, date?: string) =>
+    api.get<ItemText>(`${BASE}/items/${agent}/${type}/${id}/text${q({ section, date })}`),
+  /** Escreve a seção (cria a nota se preciso). Hash velho = nada é sobrescrito: `status: 'conflict'` com a cópia guardada. */
+  putSection: (agent: string, type: string, id: string, body: { section: ItemSection; date?: string; text: string; base_hash?: string }) =>
+    api.put<SectionResult>(`${BASE}/items/${agent}/${type}/${id}/section`, body),
 
   search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
   quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),

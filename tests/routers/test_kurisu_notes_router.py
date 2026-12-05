@@ -162,3 +162,54 @@ def test_modelos_listar_e_salvar(client_logado, tools):
     assert client_logado.get("/api/kurisu/templates/abc/render?title=Minha%20nota").status_code == 200
     r = client_logado.post("/api/kurisu/templates", json={"note_id": "abc", "name": "Meu modelo"})
     assert r.status_code == 201
+
+
+# ── fatia 3: notas ligadas a itens dos agentes ────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def entities_falsas(monkeypatch):
+    chamadas: list[tuple[str, tuple, dict]] = []
+    respostas: dict[str, dict] = {}
+
+    def falsa(nome):
+        def _f(*args, **kwargs):
+            chamadas.append((nome, args, kwargs))
+            return respostas.get(nome, {"status": "ok"})
+        return _f
+
+    for nome in ("get_entity_of_note", "get_item_note", "ensure_item_note", "read_item_text", "write_section"):
+        monkeypatch.setattr(router_mod.entities, nome, falsa(nome))
+    return chamadas, respostas
+
+
+def test_item_section_repassa_o_corpo_para_a_tool(client_logado, entities_falsas):
+    chamadas, _ = entities_falsas
+    r = client_logado.put("/api/kurisu/items/frieren/book/b1/section",
+                          json={"section": "sessao", "date": "2026-12-02", "text": "Boa.", "base_hash": "h"})
+    assert r.status_code == 200
+    nome, args, kwargs = chamadas[-1]
+    assert nome == "write_section" and args == ("frieren", "book", "b1", "sessao", "Boa.")
+    assert kwargs == {"base_hash": "h", "date": "2026-12-02"}
+
+
+def test_item_section_rejeita_secao_desconhecida(client_logado, entities_falsas):
+    assert client_logado.put("/api/kurisu/items/frieren/book/b1/section", json={"section": "outra", "text": "x"}).status_code == 422
+
+
+def test_item_section_conflito_passa_como_200(client_logado, entities_falsas):
+    _, respostas = entities_falsas
+    respostas["write_section"] = {"status": "conflict", "copy": {"id": "c"}, "text": "atual", "hash": "h2"}
+    r = client_logado.put("/api/kurisu/items/frieren/book/b1/section", json={"section": "resenha", "text": "x", "base_hash": "velho"})
+    assert r.status_code == 200 and r.json()["status"] == "conflict"
+
+
+def test_item_erro_vira_400(client_logado, entities_falsas):
+    _, respostas = entities_falsas
+    respostas["ensure_item_note"] = {"status": "error", "message": "Item não encontrado."}
+    r = client_logado.post("/api/kurisu/items/frieren/book/zzz/note")
+    assert r.status_code == 400 and r.json()["detail"] == "Item não encontrado."
+
+
+def test_item_text_exige_secao_valida(client_logado, entities_falsas):
+    assert client_logado.get("/api/kurisu/items/frieren/book/b1/text").status_code == 422
+    assert client_logado.get("/api/kurisu/items/frieren/book/b1/text?section=resenha").status_code == 200

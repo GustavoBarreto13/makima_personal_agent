@@ -274,11 +274,12 @@ makima_personal_agent/
 │   │   ├── models.py          # VIOLET_MODEL — modelo único da IA da Violet (spec 076)
 │   │   ├── memory/      # memória unificada (spec 028): exporters.py, render.py, store.py, sync.py
 │   │   ├── komi_provider.py # provedor da Komi: notas do Caderno na Memória da pessoa (`kurisu_note`) — spec 080
-│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py + templates.py (motores PUROS), links.py (índice de links), tools.py (CRUD, pastas, lixeira, versões, busca), tools_links.py (backlinks, menções, nota do dia, modelos) — CLAUDE.md próprio
+│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py + templates.py (motores PUROS), links.py (índice de links), tools.py (CRUD, pastas, lixeira, versões, busca), tools_links.py (backlinks, menções, nota do dia, modelos), sections.py (PURO: seções/sessões/citações das notas de item) + entities.py (vínculo nota ↔ item de agente, sync nos dois sentidos, `write_section`) — CLAUDE.md próprio
 │   │   └── CLAUDE.md    # arquitetura RAG, setup Vertex AI, checklist de ativação, Tutor, Conselho do Dia
 │   ├── frieren/         # agente de livros — Fase 5a ✅
 │   │   ├── __init__.py
 │   │   ├── tools.py     # PostgreSQL + Google Books API
+│   │   ├── notes_bridge.py # ponte com o Caderno da Kurisu: resenha/sessões/marcações ↔ nota `Livros/<Título>.md` (spec 080 fatia 3)
 │   │   ├── tools_stats.py # StatsPayload e blocos do Início (spec 073, só webapp) — páginas/capítulos/volumes separados
 │   │   ├── mal_sync.py  # sync de mangás com o MyAnimeList: pull (mangalist → livros/sessões de ajuste) + push best-effort (reusa o OAuth da Marin)
 │   │   ├── units.py     # motor PURO: unidades (páginas/capítulos/volumes) e formatos (físico/ebook/audiobook/mangá) — espelhado em frontend lib/units.ts
@@ -415,6 +416,7 @@ makima_personal_agent/
 │   ├── backfill_violet_distortions.py # classifica distorções dos registros emocionais antigos (dry-run) — spec 076
 │   ├── seed_mobility_apps.py  # semeia agents/yato/mobility_apps a partir do research.md — spec 066
 │   ├── migrate_kaguya_column_kind.py # tipo semântico das colunas do Kanban (Homolog→review…) — dry-run por padrão, --apply grava; AINDA NÃO RODADA no VPS
+│   ├── migrate_kurisu_notes.py # leva os textos atuais dos agentes (hoje só Frieren) para notas do Caderno — dry-run por padrão, --apply grava, idempotente; AINDA NÃO RODADA no VPS
 │   ├── migrate_*.py           # migrações one-time já executadas (BQ→PG, shelves, aniversários, timezone…)
 │   ├── migrate_komi_ds.py     # espaço, apelido, aniversário (tarefas birthday → lixeira) e notas das pessoas — spec 077 (dry-run por padrão, --apply grava; AINDA NÃO RODADA no VPS)
 │   ├── migrate_frieren_units.py # formato e unidade de progresso dos livros (mangá/audiobook em capítulos/volumes) — dry-run por padrão, --apply grava; já aplicada no VPS em 29/out
