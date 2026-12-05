@@ -2135,6 +2135,27 @@ Criadas sob demanda por `agents/kurisu/notes/schema.py` (`ensure_schema()`, lock
 ### `kurisu_note_versions`
 `id` TEXT PK, `note_id` (CASCADE), `body_md` (texto **anterior**), `source`, `created_at`; índice `(note_id, created_at DESC)`.
 
+### Fatia 2 — links, referências e o título que conduz o arquivo
+
+Colunas novas em `kurisu_notes` (adicionadas por `ALTER … IF NOT EXISTS`; a migração 1→2 as preenche e reindexa as notas, uma vez, sob o lock):
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| `link_key` | TEXT | nome do arquivo sem `.md`, NFC e minúsculo (acento mantido) — a chave que `[[Nota]]` procura; índice parcial entre notas ativas |
+| `follow_title` | BOOLEAN | o nome do arquivo acompanha o `# Título` (liga ao criar pela web; desliga em renome manual, cópia de conflito, nota do dia e modelos) |
+| `has_people` | BOOLEAN | o texto tem `@[Nome](komi:id)`; evita chamar a Komi a cada salvamento de quem nunca citou ninguém |
+
+### `kurisu_note_links`
+`[[links]]` e `![[embeds]]` extraídos do texto a cada salvamento. PK `(source_id, target_text, kind, heading)`; `source_id` → `kurisu_notes` ON DELETE CASCADE; `target_id` → `kurisu_notes` ON DELETE SET NULL (`NULL` = link pendente, resolvido quando a nota é criada, renomeada ou restaurada). `kind` = `wikilink`/`embed`; `heading` = `''` quando não há `#título`; `context` = a linha em volta (painel de backlinks); `link_key` = chave do alvo. Índices em `target_id` e (pendentes) em `link_key`.
+
+### `kurisu_note_refs`
+`[Rótulo](agente:tipo:id)` extraídos do texto (mesmo padrão de `journal_refs`). PK `(note_id → kurisu_notes ON DELETE CASCADE, agent, entity_type, entity_id)`, `label`; índice por `(agent, entity_type, entity_id)`.
+
+### `kurisu_meta`
+`(key, value)` — guarda `schema_version`; a subida 1→2 roda uma vez.
+
+As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
+
 ## 13. Como (re)criar o banco
 
 ```bash

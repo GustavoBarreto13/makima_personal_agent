@@ -94,6 +94,22 @@
 .kr-workspace[data-typing="true"] :is(.kr-actions, .kr-capsule) { opacity: 0.35; }
 .kr-capsule { position: absolute; left: 50%; bottom: 18px; z-index: 2; transform: translateX(-50%); transition: opacity var(--ds-dur-medium) var(--ds-ease-out); max-width: calc(100% - 20px); }
 
+/* conexões: backlinks, menções sem link, pessoas e itens citados (fim do texto) */
+.kr-conn { margin-top: 3.5rem; padding-top: 1.4rem; border-top: 1px solid var(--ds-line-2); display: flex; flex-direction: column; gap: 18px; }
+.kr-conn-title { margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-ink-4); }
+.kr-conn-block h3 { margin: 0 0 8px; font-size: var(--ds-text-sm); font-weight: 650; color: var(--ds-ink-2); }
+.kr-conn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kr-conn-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-paper-2); }
+.kr-conn-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kr-conn-head .kr-muted { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kr-conn-note { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; color: var(--ds-accent-deep); text-align: left; }
+.kr-conn-note:hover { text-decoration: underline; }
+.kr-conn-snippet { display: flex; align-items: center; gap: 10px; }
+.kr-conn-snippet p { flex: 1; min-width: 0; margin: 0; font-size: var(--ds-text-sm); line-height: 1.5; color: var(--ds-ink-2); overflow-wrap: anywhere; }
+.kr-conn-hit { padding: 0 2px; border-radius: var(--ds-r-xs); background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.kr-conn-tag { margin-right: 6px; padding: 0 6px; border-radius: var(--ds-r-pill); background: var(--ds-mist); font-size: 10.5px; color: var(--ds-ink-3); }
+.kr-conn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* informações e sumário (vidro do padrão) */
 .kr-info {
   position: absolute; top: 54px; right: 14px; z-index: 3; width: min(300px, calc(100% - 28px)); padding: 16px; transform-origin: top right;

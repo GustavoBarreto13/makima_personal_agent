@@ -25,6 +25,9 @@ _SCHEMA_PATH = Path(__file__).with_name("schema_pg.sql")
 # Chave do advisory lock: serializa web, mcp e scheduler aplicando o schema ao mesmo tempo.
 _ADVISORY_KEY = 780_001
 
+# Versão do schema do Caderno. 2 = fatia 2 (links, referências, pessoas): a subida 1 → 2 reindexa as notas, uma vez.
+SCHEMA_VERSION = 2
+
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0
 
@@ -59,12 +62,34 @@ def ensure_schema(force: bool = False) -> bool:
                     cur.execute("SET LOCAL lock_timeout = '5s'")
                     cur.execute("SELECT pg_advisory_xact_lock(%s)", (_ADVISORY_KEY,))
                     cur.execute(sql)
+                    _migrate(conn, cur)
             _aplicado = True
             return True
         except Exception:  # noqa: BLE001 — falha aqui não pode derrubar a tool
             _ultima_falha = time.monotonic()
             logger.warning("Caderno: não foi possível aplicar o schema agora.", exc_info=True)
             return False
+
+
+def _migrate(conn, cur) -> None:
+    """Rodar as migrações de dados pendentes (na mesma transação e sob o mesmo lock do schema)."""
+    cur.execute("SELECT value FROM kurisu_meta WHERE key = 'schema_version'")
+    row = cur.fetchone()
+    version = int(row[0]) if row else 0
+    if version >= SCHEMA_VERSION:
+        return
+    import psycopg2.extras  # noqa: PLC0415
+
+    from agents.kurisu.notes import tools_links  # noqa: PLC0415 — evita ciclo: tools_links importa tools, que importa este módulo
+
+    if version < 2:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as dict_cur:
+            n = tools_links.migrate_v2(dict_cur)
+        logger.info("Caderno: schema 1 → 2, %s nota(s) reindexada(s).", n)
+    cur.execute(
+        "INSERT INTO kurisu_meta (key, value) VALUES ('schema_version', %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        (str(SCHEMA_VERSION),),
+    )
 
 
 def reset_for_tests() -> None:

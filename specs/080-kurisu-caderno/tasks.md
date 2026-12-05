@@ -100,13 +100,13 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 **Goal**: `[[links]]`, backlinks, menções sem link, renomear sem quebrar, `@` (Komi), `/` (agentes), modelos e nota do dia.
 
-- [ ] T043 [US2] Estender `mdparse.py` e `core/notes.ts` com `[[Nota]]`/`[[Nota|apelido]]`/`[[Nota#Título]]`/`![[embed]]`, `@[Nome](komi:id)`, `[Rótulo](agente:tipo:id)`, `- [ ]`, e atualizar `fixtures/mdparse_cases.json` (paridade)
-- [ ] T044 [US2] Adicionar a tabela `kurisu_note_links` e `kurisu_note_refs` em `schema_pg.sql`; `_index_note` passa a gravar links (resolvendo por título/caminho; `target_id` NULL se ainda não existe) e refs; ao criar/renomear uma nota, reresolver links pendentes
-- [ ] T045 [US2] `tools.py`: `backlinks(id)`, `unlinked_mentions(id)`, `link_mention`, `suggest_notes(q)` e **reescrita de links no `move_note`** (fora de blocos de código; transacional; devolve `rewritten_links`)
-- [ ] T046 [P] [US2] `agents/kurisu/komi_provider.py` (`LINK_TYPES` com `kurisu_note`) e `sync_people(cur, "kurisu_note", id, person_ids)` dentro de `update_note` em SAVEPOINT
-- [ ] T047 [US2] Rotas da fatia 2 em `routers/kurisu.py` e `kurisuApi.ts`: `backlinks`, `unlinked`, `link-mention`, `suggest`, `daily`, `templates`
-- [ ] T048 [US2] Frontend: autocomplete `[[` (notas do servidor), `@` (`/api/journal/people/suggest`), `/` (`/api/journal/refs/*`), clique em `[[link]]` abre/cria a nota, painel de backlinks e menções em `NoteView`, modelos, nota do dia e seletor
-- [ ] T049 [P] [US2] Testes: renomear com 20 referências deixa 0 links quebrados (SC-004), link dentro de código não conta, nota criada resolve links pendentes, `sync_people` chamado
+- [x] T043 [US2] Estender `mdparse.py` e `core/notes.ts` com `[[Nota]]`/`[[Nota|apelido]]`/`[[Nota#Título]]`/`![[embed]]`, `@[Nome](komi:id)`, `[Rótulo](agente:tipo:id)`, `- [ ]`, e atualizar `fixtures/mdparse_cases.json` (paridade)
+- [x] T044 [US2] Adicionar a tabela `kurisu_note_links` e `kurisu_note_refs` em `schema_pg.sql`; `_index_note` passa a gravar links (resolvendo por título/caminho; `target_id` NULL se ainda não existe) e refs; ao criar/renomear uma nota, reresolver links pendentes
+- [x] T045 [US2] `tools.py`: `backlinks(id)`, `unlinked_mentions(id)`, `link_mention`, `suggest_notes(q)` e **reescrita de links no `move_note`** (fora de blocos de código; transacional; devolve `rewritten_links`)
+- [x] T046 [P] [US2] `agents/kurisu/komi_provider.py` (`LINK_TYPES` com `kurisu_note`) e `sync_people(cur, "kurisu_note", id, person_ids)` dentro de `update_note` em SAVEPOINT
+- [x] T047 [US2] Rotas da fatia 2 em `routers/kurisu.py` e `kurisuApi.ts`: `backlinks`, `unlinked`, `link-mention`, `suggest`, `daily`, `templates`
+- [x] T048 [US2] Frontend: autocomplete `[[` (notas do servidor), `@` (`/api/journal/people/suggest`), `/` (`/api/journal/refs/*`), clique em `[[link]]` abre/cria a nota, painel de backlinks e menções em `NoteView`, modelos, nota do dia e seletor
+- [x] T049 [P] [US2] Testes: renomear com 20 referências deixa 0 links quebrados (SC-004), link dentro de código não conta, nota criada resolve links pendentes, `sync_people` chamado
 
 ## Phase 5: User Story 3 — Resenhas dos agentes no Caderno (P2) — *épico*
 

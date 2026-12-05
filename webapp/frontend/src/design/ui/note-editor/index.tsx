@@ -10,12 +10,13 @@ import { Icon } from '../Icon'
 import type { IconName } from '../icons'
 import { insertLink, setHeading, setListKind, toggleWrap } from './commands'
 import type { CompletionData } from './completions'
-import { createNoteState } from './editor'
+import { createNoteState, type EditorActivity } from './editor'
 import type { LivePreviewOptions } from './livePreview'
 import './note-editor.css'
 
-export type { CompletionData, MentionPerson, MentionRef } from './completions'
-export type { LivePreviewOptions } from './livePreview'
+export type { AgentInfo, CompletionData, MentionPerson, MentionRef, NoteHit, TemplateHit } from './completions'
+export type { EditorActivity } from './editor'
+export type { EmbedInfo, LivePreviewOptions, NoteTarget } from './livePreview'
 
 export interface NoteEditorHandle {
   /** Texto atual (inclui o que ainda não passou pelo debounce). `null` se o editor não está montado. */
@@ -40,6 +41,8 @@ export interface NoteEditorProps {
   onChange: (noteId: string, text: string) => void
   /** Chamado em toda edição (barato): alimenta o "chrome que desaparece" enquanto se digita. */
   onType?: () => void
+  /** Edição, movimento do cursor e perda de foco (com a linha do cursor): para saber quando o título assentou. */
+  onActivity?: (e: EditorActivity) => void
   data: CompletionData
   preview: LivePreviewOptions
   /** Onde ancorar o menu de autocomplete: fora de qualquer ancestral com `transform`. */
@@ -83,18 +86,26 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       tooltipParent: live.current.tooltipParent ?? undefined,
       debounceMs: live.current.debounceMs,
       onType: () => live.current.onType?.(),
+      onActivity: (e) => live.current.onActivity?.(e),
       onDoc: (t) => live.current.onChange(id, t),
       data: {
-        notes: () => live.current.data.notes(),
+        notes: (q) => live.current.data.notes(q),
+        headings: (t) => live.current.data.headings?.(t) ?? [],
         tags: () => live.current.data.tags(),
-        people: () => live.current.data.people(),
-        refs: () => live.current.data.refs(),
+        people: (q) => live.current.data.people(q),
+        agents: () => live.current.data.agents(),
+        refs: (a, q) => live.current.data.refs(a, q),
+        templates: () => live.current.data.templates?.() ?? [],
+        applyTemplate: async (id) => (await live.current.data.applyTemplate?.(id)) ?? null,
       },
       preview: {
         resolveNote: (t) => live.current.preview.resolveNote(t),
         onOpenNote: (t) => live.current.preview.onOpenNote(t),
         onTag: (t) => live.current.preview.onTag(t),
         onOpenLink: (h) => live.current.preview.onOpenLink(h),
+        onOpenPerson: (id) => live.current.preview.onOpenPerson?.(id),
+        onOpenRef: (a, t, id) => live.current.preview.onOpenRef?.(a, t, id),
+        embedInfo: (t) => live.current.preview.embedInfo?.(t) ?? null,
       },
     })
   }, [])

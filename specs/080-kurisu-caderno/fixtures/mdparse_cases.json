@@ -1,28 +1,184 @@
 {
   "_comentario": "Casos compartilhados: pytest (agents/kurisu/notes/mdparse.py) e vitest (design/core/notes.ts) leem este arquivo. Mudou um lado, mude o outro.",
   "tags": [
-    { "input": "Oi #Projetos/Editor e #ideias, de novo #projetos/editor", "expected": ["projetos/editor", "ideias"] },
-    { "input": "# Título\n\nVeja https://x.com/#ancora e [[Nota#Seção]] e `#nada`\n\n```\n#bloco\n```\n\nok #certa", "expected": ["certa"] },
-    { "input": "#faculdade/cálculo #2026 #ação", "expected": ["faculdade/cálculo", "ação"] },
-    { "input": "---\nstatus: Lido # comentário\n---\n# T\n\n#livro", "expected": ["livro"] }
+    {
+      "input": "Oi #Projetos/Editor e #ideias, de novo #projetos/editor",
+      "expected": [
+        "projetos/editor",
+        "ideias"
+      ]
+    },
+    {
+      "input": "# Título\n\nVeja https://x.com/#ancora e [[Nota#Seção]] e `#nada`\n\n```\n#bloco\n```\n\nok #certa",
+      "expected": [
+        "certa"
+      ]
+    },
+    {
+      "input": "#faculdade/cálculo #2026 #ação",
+      "expected": [
+        "faculdade/cálculo",
+        "ação"
+      ]
+    },
+    {
+      "input": "---\nstatus: Lido # comentário\n---\n# T\n\n#livro",
+      "expected": [
+        "livro"
+      ]
+    }
   ],
   "title": [
-    { "input": "# Plano\n\ntexto", "expected": "Plano" },
-    { "input": "só uma linha", "expected": "só uma linha" },
-    { "input": "", "expected": "Sem título" },
-    { "input": "---\nagente: frieren\n---\n# Hábitos Atômicos\n\nx", "expected": "Hábitos Atômicos" }
+    {
+      "input": "# Plano\n\ntexto",
+      "expected": "Plano"
+    },
+    {
+      "input": "só uma linha",
+      "expected": "só uma linha"
+    },
+    {
+      "input": "",
+      "expected": "Sem título"
+    },
+    {
+      "input": "---\nagente: frieren\n---\n# Hábitos Atômicos\n\nx",
+      "expected": "Hábitos Atômicos"
+    }
   ],
   "preview": [
-    { "input": "# Plano\n\nTexto **forte** com [[Outra|apelido]].\n\n## Parte 1", "expected": "Texto forte com apelido." },
-    { "input": "# T\n\n#a/b #c\n\nDepois do texto #d continua", "expected": "Depois do texto continua" }
+    {
+      "input": "# Plano\n\nTexto **forte** com [[Outra|apelido]].\n\n## Parte 1",
+      "expected": "Texto forte com apelido."
+    },
+    {
+      "input": "# T\n\n#a/b #c\n\nDepois do texto #d continua",
+      "expected": "Depois do texto continua"
+    }
   ],
   "word_count": [
-    { "input": "# Oi\n\n**dois** [[três|quatro]] `cinco`\n- [ ] seis", "expected": 4 }
+    {
+      "input": "# Oi\n\n**dois** [[três|quatro]] `cinco`\n- [ ] seis",
+      "expected": 4
+    }
   ],
   "outline": [
     {
       "input": "# Plano\n\nTexto.\n\n## Parte 1\n```\n# não é título\n```\n### Detalhe\n#### H4 fica fora",
-      "expected": [[1, "Plano"], [2, "Parte 1"], [3, "Detalhe"]]
+      "expected": [
+        [
+          1,
+          "Plano"
+        ],
+        [
+          2,
+          "Parte 1"
+        ],
+        [
+          3,
+          "Detalhe"
+        ]
+      ]
+    }
+  ],
+  "links": [
+    {
+      "input": "Veja [[Nota B]] e [[Pasta/Nota C#Seção|apelido]] e ![[Imagem]]",
+      "expected": [
+        [
+          "Nota B",
+          null,
+          null,
+          false,
+          5
+        ],
+        [
+          "Pasta/Nota C",
+          "Seção",
+          "apelido",
+          false,
+          18
+        ],
+        [
+          "Imagem",
+          null,
+          null,
+          true,
+          51
+        ]
+      ]
+    },
+    {
+      "input": "Sem link `[[em código]]` e\n```\n[[no bloco]]\n```\nmas [[fora]]",
+      "expected": [
+        [
+          "fora",
+          null,
+          null,
+          false,
+          52
+        ]
+      ]
+    },
+    {
+      "input": "---\nrelacionada: [[No Frontmatter]]\n---\n# T\n\n[[Depois#]] e [[#Só título]]",
+      "expected": [
+        [
+          "Depois",
+          null,
+          null,
+          false,
+          45
+        ],
+        [
+          "",
+          "Só título",
+          null,
+          false,
+          59
+        ]
+      ]
+    },
+    {
+      "input": "Acento [[Cálculo I]] e espaços [[  Álgebra  |  linear ]]",
+      "expected": [
+        [
+          "Cálculo I",
+          null,
+          null,
+          false,
+          7
+        ],
+        [
+          "Álgebra",
+          null,
+          "linear",
+          false,
+          31
+        ]
+      ]
+    }
+  ],
+  "link_key": [
+    {
+      "input": "Nota B",
+      "expected": "nota b"
+    },
+    {
+      "input": "Pasta/Nota C.md",
+      "expected": "nota c"
+    },
+    {
+      "input": "Faculdade\\Cálculo I",
+      "expected": "cálculo i"
+    },
+    {
+      "input": "  Ação.MD  ",
+      "expected": "ação"
+    },
+    {
+      "input": "Café",
+      "expected": "café"
     }
   ]
 }

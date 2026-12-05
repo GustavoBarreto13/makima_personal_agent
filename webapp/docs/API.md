@@ -1126,7 +1126,24 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `st
 | `POST` | `/api/kurisu/notes` | Cria (201). Corpo `{title?, folder?, body?, template?}`; caminho colidido ganha ` (2)` |
 | `GET` | `/api/kurisu/notes/{id}` | Nota completa: texto, `content_hash`, tags, frontmatter, sumário |
 | `PATCH` | `/api/kurisu/notes/{id}` | `{body_md?, base_hash?, title?, pinned?, source?}`. **Texto exige `base_hash`** (422 sem ele); hash divergente → `{status:"conflict", copy, note, message}`. `source` ∈ `web`/`ai`/`hermes`/`agent` (`git`/`restore` são internos) |
-| `POST` | `/api/kurisu/notes/{id}/move` | `{folder?, title?}`: mover e/ou renomear o arquivo |
+| `GET` | `/api/kurisu/notes/suggest` | `q`, `limit` (1–30, padrão 8): notas para o autocomplete do `[[` — prefixo antes de trecho; `insert` já vem com o caminho quando o nome repete. `{items: [{id, title, path, insert?}]}` |
+| `GET` | `/api/kurisu/notes/{id}/backlinks` | Quem aponta para a nota: `{items: [{note, links: [{kind, heading, context}]}]}` |
+| `GET` | `/api/kurisu/notes/{id}/unlinked` | Trechos de outras notas que citam esta sem linkar: `{items: [{note{…, content_hash}, mentions: [{start, end, text, context}]}]}` |
+| `POST` | `/api/kurisu/notes/{id}/link-mention` | `{source_id, base_hash, start?, end?, all?}`: transforma a menção (ou todas as da nota `source_id`) em `[[link]]`. `422` sem `start`+`end` nem `all`. `{linked}` |
+| `POST` | `/api/kurisu/notes/{id}/sync-name` | O arquivo passa a seguir o `# Título` (só se `follow_title` estiver ligado e o nome mudar). Reescreve os links das outras notas. `{renamed, note, rewritten_links, rewritten_notes}` |
+| `POST` | `/api/kurisu/notes/{id}/move` | `{folder?, title?}`: mover e/ou renomear o arquivo. Reescreve, na mesma transação, os `[[links]]` das outras notas (fora de código; mantém `#título`, `\|apelido` e `!`). Devolve `rewritten_links` e `rewritten_notes` |
+| `GET` | `/api/kurisu/resolve` | `target`, `from` (id da nota de origem, opcional): a que nota `[[target]]` se refere; `{note: null}` se não existe |
+| `GET` | `/api/kurisu/daily` | `date` (AAAA-MM-DD, padrão hoje em America/Sao_Paulo): nota do dia em `Notas do dia/AAAA-MM-DD.md`; cria na primeira vez (usa `Modelos/Nota do dia.md` se existir); idempotente. Separada do diário da Violet |
+| `GET` | `/api/kurisu/templates` | Modelos (notas da pasta `Modelos/`); a primeira chamada semeia Reunião, Estudo e Nota do dia |
+| `GET` | `/api/kurisu/templates/{id}/render` | `title?`: texto do modelo com `{{title}}`, `{{date}}`, `{{time}}` (e `{{date:DD/MM/YYYY}}`) trocados, para inserir no cursor |
+| `POST` | `/api/kurisu/templates` | `{note_id, name?}`: guarda uma cópia da nota como modelo (201) |
+
+As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `GET /api/journal/people/suggest` e `GET /api/journal/refs/providers|search`.
+
+Rotas de nota (continuação):
+
+| Método | Caminho | Descrição |
+|---|---|---|
 | `DELETE` | `/api/kurisu/notes/{id}` | Manda para a lixeira |
 | `POST` | `/api/kurisu/notes/{id}/restore` | Tira da lixeira |
 | `DELETE` | `/api/kurisu/notes/{id}/purge` | Exclui de vez (só quem está na lixeira) |

@@ -37,6 +37,14 @@ export const DEMO_PEOPLE: DemoPerson[] = [
   { id: '4', name: 'Duda Prado' },
 ]
 
+export const DEMO_AGENTS = [
+  { key: 'kaguya', aliases: ['k'], label: 'Kaguya', hint: 'tarefas, hábitos e metas' },
+  { key: 'akane', aliases: [], label: 'Akane', hint: 'filmes' },
+  { key: 'frieren', aliases: [], label: 'Frieren', hint: 'livros' },
+  { key: 'marin', aliases: [], label: 'Marin', hint: 'animes' },
+  { key: 'yato', aliases: [], label: 'Yato', hint: 'viagens' },
+]
+
 export const DEMO_REFS: DemoRef[] = [
   { agent: 'kaguya', type: 'task', id: '12', label: 'Revisar os tokens do Design System' },
   { agent: 'kaguya', type: 'task', id: '31', label: 'Reservar o hotel em Lisboa' },

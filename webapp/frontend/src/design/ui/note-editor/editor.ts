@@ -9,6 +9,8 @@ import { insertLink, nestList, pasteUrlAsLink, setHeading, toggleWrap } from './
 import { notebookCompletions, type CompletionData } from './completions'
 import { livePreview, toggleTaskAt, type LivePreviewOptions } from './livePreview'
 
+export interface EditorActivity { kind: 'edit' | 'move' | 'blur'; line: string }
+
 export interface NoteStateConfig {
   preview: LivePreviewOptions
   data: CompletionData
@@ -16,6 +18,11 @@ export interface NoteStateConfig {
   onDoc: (text: string) => void
   /** Chamado em toda edição (barato): alimenta o "chrome que desaparece" enquanto se digita. */
   onType: () => void
+  /**
+   * O que o usuário está fazendo no texto, com a linha onde o cursor está: `edit` (digitou), `move` (só moveu o cursor)
+   * ou `blur` (o editor perdeu o foco). A tela usa isso para saber quando o `# Título` "assentou".
+   */
+  onActivity?: (e: EditorActivity) => void
   debounceMs?: number
   /** Onde ancorar o menu de autocomplete. Precisa ficar FORA de qualquer ancestral com `transform` (o modo foco usa um). */
   tooltipParent?: HTMLElement
@@ -60,7 +67,16 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
         return true
       },
     }),
+    EditorView.domEventHandlers({
+      blur(_e, view) {
+        cfg.onActivity?.({ kind: 'blur', line: view.state.doc.lineAt(view.state.selection.main.head).text })
+        return false
+      },
+    }),
     EditorView.updateListener.of((u) => {
+      if (cfg.onActivity && (u.docChanged || u.selectionSet)) {
+        cfg.onActivity({ kind: u.docChanged ? 'edit' : 'move', line: u.state.doc.lineAt(u.state.selection.main.head).text })
+      }
       if (!u.docChanged) return
       cfg.onType()
       latest = u.state

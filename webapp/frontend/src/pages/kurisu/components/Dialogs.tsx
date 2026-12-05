@@ -1,13 +1,13 @@
 // Diálogos do Caderno: nome (pasta nova/renomear), mover/renomear nota, versões e seletor rápido (Ctrl+O).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Field, Icon, Input, LoadingState, Modal, EmptyState } from '../../../design'
+import { Button, EmptyState, ErrorState, Field, Icon, Input, LoadingState, Modal } from '../../../design'
 import { fmtRelative } from '../../../design/core/format'
 import { localDay } from '../lib/dates'
 import { toast } from '../../../design/headless/toast'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
-import type { Note, QuickHit, TreeNode, VersionFull, VersionRow } from '../types'
+import type { Note, QuickHit, TemplateItem, TreeNode, VersionFull, VersionRow } from '../types'
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
@@ -56,7 +56,7 @@ export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: ()
       const r = await kurisuApi.move(note.id, { folder: folder.trim().replace(/^\/+|\/+$/g, ''), title: name.trim() })
       k.reload()
       onMoved(r.note)
-      toast('Nota movida', { tone: 'success' })
+      toast(r.rewritten_links > 0 ? `Nota movida · ${r.rewritten_links} ${r.rewritten_links === 1 ? 'link atualizado' : 'links atualizados'}` : 'Nota movida', { tone: 'success' })
       onClose()
     } catch (e) { setError(errorText(e, 'Não foi possível mover.')); setBusy(false) }
   }
@@ -169,6 +169,44 @@ export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick
           {hits.length === 0 && <li className="kr-muted kr-quick-empty">{query ? 'Nenhuma nota com esse nome.' : 'Sem notas ainda.'}</li>}
         </ul>
       </div>
+    </Modal>
+  )
+}
+
+// ── nova nota a partir de um modelo ──────────────────────────────────────────────────────────────────────────
+
+export function TemplatePicker({ onClose, onPick }: { onClose: () => void; onPick: (template: TemplateItem) => void }) {
+  const [items, setItems] = useState<TemplateItem[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+
+  useEffect(() => {
+    let live = true
+    setFailed(false)
+    kurisuApi.templates().then((r) => { if (live) setItems(r.items) }).catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [tries])
+
+  return (
+    <Modal title="Nova nota a partir de um modelo" size="md" onClose={onClose}>
+      {failed ? (
+        <ErrorState onRetry={() => setTries((n) => n + 1)} />
+      ) : items === null ? (
+        <LoadingState variant="row" count={3} />
+      ) : items.length === 0 ? (
+        <EmptyState icon="journal" title="Nenhum modelo ainda"
+          hint="Modelos são notas comuns na pasta Modelos. Use “Salvar como modelo” no menu de uma nota." />
+      ) : (
+        <ul className="kr-quick-list" aria-label="Modelos">
+          {items.map((t) => (
+            <li key={t.id}>
+              <button type="button" onClick={() => { onPick(t); onClose() }}>
+                <b>{t.name}</b><span className="ds-mono">{t.preview || 'Modelo vazio'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Modal>
   )
 }

@@ -42,10 +42,18 @@ conforme R7 do research. Cascade com a nota; `purge` definitivo apaga as versõe
 
 ## Fatia 2
 
+### Colunas novas em `kurisu_notes`
+`link_key` (nome do arquivo sem `.md`, NFC e minúsculo — a chave que `[[Nota]]` procura), `follow_title` (o nome do arquivo acompanha o
+`# Título`) e `has_people` (o texto tem `@[Nome](komi:id)`).
+
 ### `kurisu_note_links`
-`source_id`, `target_id` (NULL = ainda não existe), `target_text` (como escrito), `kind` (`wikilink|embed`),
-`heading` (NULL ou o `#Título`), `context` (trecho curto para backlinks), PK `(source_id, target_text, kind, heading)`.
-Resolvido na escrita; reresolvido quando uma nota com aquele título é criada/renomeada.
+`source_id`, `target_id` (NULL = ainda não existe), `target_text` (como escrito), `link_key`, `kind` (`wikilink|embed`),
+`heading` (**`''`** quando não há `#Título` — fora do NULL para caber na chave primária), `context` (linha em volta, para os backlinks),
+PK `(source_id, target_text, kind, heading)`.
+Resolvido na escrita; reresolvido quando uma nota com aquele nome de arquivo é criada, renomeada ou restaurada.
+
+### `kurisu_meta`
+`(key, value)`: guarda `schema_version`. A subida 1→2 preenche `link_key`/`follow_title` e reindexa links, refs e pessoas, uma vez, sob o lock do `ensure_schema`.
 
 ### Vínculos de pessoas
 Não há tabela nova: a nota usa o contrato da Komi (`sync_people(cur, "kurisu_note", note_id, person_ids)`) e

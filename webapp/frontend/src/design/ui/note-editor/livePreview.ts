@@ -9,12 +9,23 @@ import { EditorState, StateField, type Extension, type Range } from '@codemirror
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 import { TAG_RE } from '../../core/notes'
 
+/** Para onde aponta um `[[link]]`: o nome (ou caminho) escrito e, se houver, o `#título` da seção. */
+export interface NoteTarget { target: string; heading: string }
+/** O que o card de `![[nota]]` mostra. */
+export interface EmbedInfo { title: string; preview: string }
+
 export interface LivePreviewOptions {
-  /** A nota `title` existe? (link para nota inexistente aparece tracejado). */
-  resolveNote: (title: string) => boolean
-  onOpenNote: (title: string) => void
+  /** A nota existe? (link para nota inexistente aparece tracejado). */
+  resolveNote: (t: NoteTarget) => boolean
+  onOpenNote: (t: NoteTarget) => void
   onTag: (tag: string) => void
   onOpenLink: (href: string) => void
+  /** Ctrl+clique no chip `@Pessoa` (abre o perfil dela na Komi). */
+  onOpenPerson?: (id: string) => void
+  /** Ctrl+clique no chip de item de outro agente. */
+  onOpenRef?: (agent: string, type: string, id: string) => void
+  /** Título e prévia da nota citada com `![[nota]]`; `null` = nota inexistente. Pode ser assíncrono. */
+  embedInfo?: (target: string) => EmbedInfo | null | Promise<EmbedInfo | null>
 }
 
 interface Built { deco: DecorationSet; atomic: DecorationSet }
@@ -86,21 +97,24 @@ class TextWidget extends WidgetType {
 }
 
 class ChipWidget extends WidgetType {
-  constructor(readonly kind: 'person' | 'ref', readonly label: string, readonly agent = '', readonly type = '') { super() }
-  eq(o: ChipWidget) { return o.kind === this.kind && o.label === this.label && o.agent === this.agent && o.type === this.type }
+  constructor(readonly kind: 'person' | 'ref', readonly label: string, readonly agent = '', readonly type = '', readonly id = '') { super() }
+  eq(o: ChipWidget) { return o.kind === this.kind && o.label === this.label && o.agent === this.agent && o.type === this.type && o.id === this.id }
   toDOM() {
     const chip = document.createElement('span')
     chip.className = `nb-chip nb-chip-${this.kind}`
     if (this.kind === 'person') {
       chip.textContent = `@${this.label}`
+      chip.dataset.personId = this.id
+      chip.title = 'Ctrl+clique para abrir a pessoa'
     } else {
+      chip.dataset.ref = `${this.agent}:${this.type}:${this.id}`
       const tag = document.createElement('span')
       tag.className = 'nb-chip-agent'
       tag.textContent = TYPE_LABEL[this.type] ?? AGENT_LABEL[this.agent] ?? this.agent
       const text = document.createElement('span')
       text.textContent = this.label
       chip.append(tag, text)
-      chip.title = `${AGENT_LABEL[this.agent] ?? this.agent}: ${this.label}`
+      chip.title = `${AGENT_LABEL[this.agent] ?? this.agent}: ${this.label} · Ctrl+clique para abrir`
     }
     return chip
   }
@@ -108,10 +122,11 @@ class ChipWidget extends WidgetType {
 }
 
 class EmbedWidget extends WidgetType {
-  constructor(readonly target: string) { super() }
+  constructor(readonly target: string, readonly info?: LivePreviewOptions['embedInfo']) { super() }
   eq(o: EmbedWidget) { return o.target === this.target }
   toDOM() {
     const isImage = IMAGE_EXT.test(this.target)
+    if (!isImage && this.info) return this.card(this.info)
     const fig = document.createElement('span')
     fig.className = `nb-embed${isImage ? ' is-image' : ''}`
     const art = document.createElement('span')
@@ -122,6 +137,25 @@ class EmbedWidget extends WidgetType {
     cap.textContent = isImage ? `${this.target} · imagem de exemplo` : this.target
     fig.append(art, cap)
     return fig
+  }
+  /** Card da nota citada: título e prévia chegam depois (a tela pode buscar no servidor). Ctrl+clique abre a nota. */
+  private card(info: NonNullable<LivePreviewOptions['embedInfo']>) {
+    const card = document.createElement('span')
+    card.className = 'nb-embed nb-embed-card'
+    card.dataset.note = this.target
+    const title = document.createElement('span')
+    title.className = 'nb-embed-title'
+    title.textContent = this.target
+    const body = document.createElement('span')
+    body.className = 'nb-embed-body'
+    body.textContent = 'Carregando…'
+    card.append(title, body)
+    Promise.resolve(info(this.target)).then((r) => {
+      if (!r) { card.classList.add('is-missing'); body.textContent = 'Nota não encontrada'; return }
+      title.textContent = r.title
+      body.textContent = r.preview || 'Nota vazia'
+    }).catch(() => { card.classList.add('is-missing'); body.textContent = 'Não foi possível carregar' })
+    return card
   }
   ignoreEvent() { return false }
 }
@@ -342,11 +376,12 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
       if (inCode(from) || renderedTables.some(([a, b]) => from >= a && to <= b)) continue
       const active = touches(from, to)
       if (g.embed) {
-        if (active) { deco.push(mark('nb-syntax nb-embed-raw').range(from, to)) } else { const r = Decoration.replace({ widget: new EmbedWidget(g.embedTarget.trim()) }).range(from, to); deco.push(r); hidden.push(r) }
+        if (active) { deco.push(mark('nb-syntax nb-embed-raw').range(from, to)) } else { const r = Decoration.replace({ widget: new EmbedWidget(g.embedTarget.trim(), opts.embedInfo) }).range(from, to); deco.push(r); hidden.push(r) }
       } else if (g.wiki) {
         const target = g.wikiTarget.trim()
-        const cls = `nb-wiki${target && !opts.resolveNote(target) ? ' is-missing' : ''}`
-        const attrs = { 'data-note': target, title: 'Ctrl+clique para abrir' }
+        const heading = (g.wikiHead ?? '').trim()
+        const cls = `nb-wiki${target && !opts.resolveNote({ target, heading }) ? ' is-missing' : ''}`
+        const attrs = { 'data-note': target, 'data-heading': heading, title: 'Ctrl+clique para abrir' }
         if (active) deco.push(mark(`${cls} nb-wiki-raw`, attrs).range(from, to))
         else if (g.wikiAlias !== undefined) {
           const aliasFrom = to - 2 - g.wikiAlias.length
@@ -360,10 +395,10 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         }
       } else if (g.person) {
         if (active) deco.push(mark('nb-syntax nb-token-raw').range(from, to))
-        else { const r = Decoration.replace({ widget: new ChipWidget('person', g.personName) }).range(from, to); deco.push(r); hidden.push(r) }
+        else { const r = Decoration.replace({ widget: new ChipWidget('person', g.personName, '', '', g.personId) }).range(from, to); deco.push(r); hidden.push(r) }
       } else if (g.ref) {
         if (active) deco.push(mark('nb-syntax nb-token-raw').range(from, to))
-        else { const r = Decoration.replace({ widget: new ChipWidget('ref', g.refLabel, g.refAgent, g.refType) }).range(from, to); deco.push(r); hidden.push(r) }
+        else { const r = Decoration.replace({ widget: new ChipWidget('ref', g.refLabel, g.refAgent, g.refType, g.refId) }).range(from, to); deco.push(r); hidden.push(r) }
       } else if (g.hl) {
         deco.push(mark('nb-hl').range(from + 2, to - 2))
         if (active) { syntax(from, from + 2); syntax(to - 2, to) } else { hide(from, from + 2); hide(to - 2, to) }
@@ -397,7 +432,14 @@ export function livePreview(opts: LivePreviewOptions): Extension {
       if (tag && !event.ctrlKey && !event.metaKey) { event.preventDefault(); opts.onTag(tag.dataset.tag ?? ''); return true }
       if (!(event.ctrlKey || event.metaKey)) return false
       const note = el.closest<HTMLElement>('[data-note]')
-      if (note) { event.preventDefault(); opts.onOpenNote(note.dataset.note ?? ''); return true }
+      if (note) { event.preventDefault(); opts.onOpenNote({ target: note.dataset.note ?? '', heading: note.dataset.heading ?? '' }); return true }
+      const person = el.closest<HTMLElement>('[data-person-id]')
+      if (person && opts.onOpenPerson) { event.preventDefault(); opts.onOpenPerson(person.dataset.personId ?? ''); return true }
+      const ref = el.closest<HTMLElement>('[data-ref]')
+      if (ref && opts.onOpenRef) {
+        const [agent = '', type = '', ...id] = (ref.dataset.ref ?? '').split(':')
+        event.preventDefault(); opts.onOpenRef(agent, type, id.join(':')); return true
+      }
       const link = el.closest<HTMLElement>('[data-href]')
       if (link) { event.preventDefault(); opts.onOpenLink(link.dataset.href ?? ''); return true }
       return false

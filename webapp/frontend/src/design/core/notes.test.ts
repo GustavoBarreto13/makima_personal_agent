@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildFolderTree, buildTagTree, folderOf, extractOutline, extractTags, matchesTag, previewOf, readingMinutes, stripFrontmatter, titleOf, wordCount } from './notes'
+import { buildFolderTree, buildTagTree, folderOf, extractLinks, extractOutline, extractTags, linkKey, matchesTag, previewOf, readingMinutes, stripFrontmatter, titleOf, wordCount } from './notes'
 
 describe('extractTags', () => {
   it('acha tags simples e aninhadas, em minúsculas e sem repetição', () => {
@@ -77,6 +77,8 @@ interface Cases {
   preview: Array<{ input: string; expected: string }>
   word_count: Array<{ input: string; expected: number }>
   outline: Array<{ input: string; expected: Array<[number, string]> }>
+  links: Array<{ input: string; expected: Array<[string, string | null, string | null, boolean, number]> }>
+  link_key: Array<{ input: string; expected: string }>
 }
 const CASES: Cases = JSON.parse(readFileSync(resolve(process.cwd(), '../../specs/080-kurisu-caderno/fixtures/mdparse_cases.json'), 'utf-8'))
 
@@ -88,6 +90,13 @@ describe('paridade com o mdparse.py', () => {
   it.each(CASES.outline)('sumário: $input', ({ input, expected }) => {
     expect(extractOutline(input).map((o) => [o.level, o.text])).toEqual(expected)
   })
+})
+
+describe('links', () => {
+  it.each(CASES.links)('links: $input', ({ input, expected }) => {
+    expect(extractLinks(input).map((l) => [l.target, l.heading, l.alias, l.embed, l.start])).toEqual(expected)
+  })
+  it.each(CASES.link_key)('chave: $input', ({ input, expected }) => expect(linkKey(input)).toBe(expected))
 })
 
 describe('stripFrontmatter', () => {

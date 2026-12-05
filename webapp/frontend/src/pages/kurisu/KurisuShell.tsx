@@ -15,7 +15,7 @@ import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
-import { QuickSwitcher } from './components/Dialogs'
+import { QuickSwitcher, TemplatePicker } from './components/Dialogs'
 import { DEFAULT_PREFS, KurisuContext, type KurisuCtx, type KurisuPrefs } from './context'
 import { kurisuApi } from './kurisuApi'
 import { sha256Hex } from './lib/hash'
@@ -48,6 +48,7 @@ export function KurisuShell() {
   const [rev, setRev] = useState(0)
   const [listRev, setListRev] = useState(0)
   const [quick, setQuick] = useState(false)
+  const [templatePicker, setTemplatePicker] = useState(false)
 
   // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
@@ -103,11 +104,11 @@ export function KurisuShell() {
 
   // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
   const justCreated = useRef<string | null>(null)
-  const newNote = useCallback(async (opts?: { folder?: string; title?: string }): Promise<string | null> => {
+  const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string }): Promise<string | null> => {
     const filter = lastFilter.current
     const folder = opts?.folder ?? (filter.kind === 'folder' ? filter.path : '')
     try {
-      const r = await kurisuApi.create({ title: opts?.title, folder })
+      const r = await kurisuApi.create({ title: opts?.title, folder, template: opts?.template })
       justCreated.current = r.note.id
       reload()
       goto({ view: 'notes', filter, noteId: r.note.id })
@@ -118,18 +119,30 @@ export function KurisuShell() {
     }
   }, [goto, reload])
 
+  const openDaily = useCallback(async () => {
+    try {
+      const r = await kurisuApi.daily()
+      if (r.created) reload()
+      goto({ view: 'notes', filter: lastFilter.current, noteId: r.note.id })
+    } catch (e) {
+      toast(e instanceof Error && e.message ? e.message : 'Não foi possível abrir a nota de hoje. Confira a conexão.', { tone: 'error' })
+    }
+  }, [goto, reload])
+  const newFromTemplate = useCallback(() => setTemplatePicker(true), [])
+
   const openQuick = useCallback(() => setQuick(true), [])
   useHotkeys([{ keys: 'mod+o', global: true, handler: (e) => { e.preventDefault(); setQuick(true) } }])
 
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
-    justCreated, onOutcome, prefs, setPrefs, openQuick,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick])
+    justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate,
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate])
 
   const nav: NavGroup[] = [{
     label: 'Caderno',
     items: [
       { id: 'home', label: 'Início', icon: 'home', key: 'h' },
+      { id: 'daily', label: 'Hoje', icon: 'calendar', key: 'd' },
       { id: 'notes', label: 'Notas', icon: 'journal', key: 'o', count: tree?.counts.all || undefined },
       { id: 'trash', label: 'Lixeira', icon: 'archive', key: 'l', count: tree?.counts.trash || undefined },
     ],
@@ -143,7 +156,7 @@ export function KurisuShell() {
         agent={{ id: 'kurisu', name: AGENT.name, subtitle: 'Caderno · Conhecimento', portrait: AGENT.portrait }}
         nav={nav}
         active={route.view}
-        onNavigate={(id) => goto(id as ViewId)}
+        onNavigate={(id) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }}
         mobileTabs={['home', 'notes', 'trash']}
         primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
         title={TITLES[route.view]}
@@ -153,6 +166,8 @@ export function KurisuShell() {
         artValue={prefs.art}
         commands={[
           { id: 'kurisu.new', label: 'Nova nota', icon: 'add', keywords: 'criar escrever anotar caderno', run: () => void newNote() },
+          { id: 'kurisu.daily', label: 'Nota de hoje', icon: 'calendar', keywords: 'diário dia hoje daily', run: () => void openDaily() },
+          { id: 'kurisu.template', label: 'Nova nota a partir de modelo…', icon: 'add', keywords: 'modelo template reunião estudo', run: newFromTemplate },
           { id: 'kurisu.open', label: 'Abrir nota…', icon: 'search', keywords: 'buscar achar ir para nota', run: openQuick },
           { id: 'kurisu.trash', label: 'Ver a lixeira', icon: 'archive', keywords: 'apagadas restaurar', run: () => goto('trash') },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
@@ -165,6 +180,7 @@ export function KurisuShell() {
       >
         {SCREENS[route.view]()}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}
+        {templatePicker && <TemplatePicker onClose={() => setTemplatePicker(false)} onPick={(t) => void newNote({ template: t.id, title: t.name })} />}
       </AppShell>
     </KurisuContext.Provider>
   )

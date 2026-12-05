@@ -43,7 +43,7 @@ Cada agente especialista é um pacote local em `agents/`. Cada um tem seu própr
 |---|---|---|---|
 | `agents/nami/` | Finanças (PostgreSQL) | ✅ Fase 1, 040–048, 071 | `agents/nami/CLAUDE.md` |
 | `agents/kaguya/` | Tarefas + Agenda (PostgreSQL próprio + Calendar via MCP) + Calendar Hub (019) + Meu Dia (016) + Kanban views (024) + Tiny Experiments (029) + Metas (030) + GTD/revisão semanal (034/035) + Foco gameficado (037/062) + modo férias (065) | ✅ Fases 2, 011–020, 024–026, 029–030, 034–039, 062, 065 · ✅ 075 (Design System em `/tasks` + espaço Trabalho/Pessoal + agenda; a integração Komi `people.context` foi resolvida na spec 077) | `agents/kaguya/CLAUDE.md` |
-| `agents/kurisu/` | Knowledge base (Vertex AI RAG — corpus ativo) + memória unificada + Tutor de Idiomas (031) + IA da Violet: Conselho do Dia, revisão semanal e leitura emocional (061/076) + **Caderno** (080): notas em Markdown no Postgres, pastas/tags, versões, lixeira — página `/kurisu` | ✅ Fases 027, 031, 061, 076 · ✅ 080 fatia 1 (links, agentes, Git e IA nas próximas) · 🔧 028 parcial | `agents/kurisu/CLAUDE.md` |
+| `agents/kurisu/` | Knowledge base (Vertex AI RAG — corpus ativo) + memória unificada + Tutor de Idiomas (031) + IA da Violet: Conselho do Dia, revisão semanal e leitura emocional (061/076) + **Caderno** (080): notas em Markdown no Postgres, pastas/tags, versões, lixeira — página `/kurisu` | ✅ Fases 027, 031, 061, 076 · ✅ 080 fatias 1–2 (notas, pastas, `[[links]]`, backlinks, `@`/`/`, modelos, nota do dia; agentes, Git e IA nas próximas) · 🔧 028 parcial | `agents/kurisu/CLAUDE.md` |
 | `agents/frieren/` | Livros (PostgreSQL + Google Books) + favoritos/coração + estatísticas no padrão do DS (073) | ✅ Fase 5a, 073 | `agents/frieren/CLAUDE.md` |
 | `agents/akane/` | Filmes (PostgreSQL + TMDB + Letterboxd) | ✅ Fase 015, 072 | `agents/akane/CLAUDE.md` |
 | `agents/marin/` | Animes (PostgreSQL + Jikan/AniList + MAL OAuth) + favoritos/coração + estatísticas no padrão do DS (074) | ✅ Fase 021, 074 | `agents/marin/CLAUDE.md` |
@@ -176,6 +176,7 @@ regra de resolução. Detalhes e o formato do provedor: `agents/komi/CLAUDE.md` 
 | Violet | `create_letter` / `update_letter` | `"journal_letter"` |
 | Violet | `create_unsaid` / `update_unsaid` ("Não ditos" — a Memória mostra só que existe, sem o texto) | `"journal_unsaid"` |
 | Akane | sessões do diário (acompanhantes) | `"movie_diary_entry"` |
+| Kurisu | notas do Caderno que citam `@[Nome](komi:id)` (spec 080) | `"kurisu_note"` |
 
 ### Regra de resolução (0/1/2+) antes de vincular
 
@@ -272,7 +273,8 @@ makima_personal_agent/
 │   │   ├── violet_tools.py    # tools da Violet que dependem da Kurisu, para o Hermes (spec 076)
 │   │   ├── models.py          # VIOLET_MODEL — modelo único da IA da Violet (spec 076)
 │   │   ├── memory/      # memória unificada (spec 028): exporters.py, render.py, store.py, sync.py
-│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py (motores PUROS), tools.py (CRUD, pastas, lixeira, versões, busca) — CLAUDE.md próprio
+│   │   ├── komi_provider.py # provedor da Komi: notas do Caderno na Memória da pessoa (`kurisu_note`) — spec 080
+│   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py + templates.py (motores PUROS), links.py (índice de links), tools.py (CRUD, pastas, lixeira, versões, busca), tools_links.py (backlinks, menções, nota do dia, modelos) — CLAUDE.md próprio
 │   │   └── CLAUDE.md    # arquitetura RAG, setup Vertex AI, checklist de ativação, Tutor, Conselho do Dia
 │   ├── frieren/         # agente de livros — Fase 5a ✅
 │   │   ├── __init__.py

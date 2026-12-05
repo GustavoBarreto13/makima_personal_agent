@@ -45,6 +45,10 @@ Em qualquer nota, digito `[[` e escolho outra nota; o link aparece formatado e a
 4. **Given** o texto "Nota B" escrito sem link em outra nota, **When** abro B, **Then** essa menção aparece em "menções sem link" com opção de transformá-la em link.
 5. **Given** que escrevo `@Bia`, **When** escolho a pessoa no menu, **Then** o nome vira um chip e a nota passa a aparecer na Memória dessa pessoa na Komi.
 
+> **Decisões da fatia 2 (04/12/2026):** o `[[link]]` aponta para o **nome do arquivo** (como no Obsidian); o **`# Título` conduz o arquivo** — mudar o título renomeia o arquivo sozinho
+> (quando o título "assenta") e reescreve os links das outras notas; a nota do dia é `Notas do dia/AAAA-MM-DD.md`, separada do diário da Violet; modelos são notas comuns da pasta `Modelos/`
+> (`{{title}}`, `{{date}}`, `{{time}}`); o grafo fica para o fechamento (T068).
+
 ---
 
 ### User Story 3 - Resenhas e anotações dos agentes vivem no Caderno (Priority: P2)

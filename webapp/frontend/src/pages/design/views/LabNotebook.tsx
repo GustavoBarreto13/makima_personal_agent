@@ -12,7 +12,7 @@ import type { IconName } from '../../../design'
 import { fmtRelative, todayISO } from '../../../design/core/format'
 import { toast } from '../../../design/headless/toast'
 import { insertLink, setHeading, setListKind, toggleWrap } from '../../../design/ui/note-editor/commands'
-import { createDemoNotes, DEMO_PEOPLE, DEMO_REFS, type DemoNote } from './notebook/demoNotes'
+import { createDemoNotes, DEMO_AGENTS, DEMO_PEOPLE, DEMO_REFS, type DemoNote } from './notebook/demoNotes'
 import { createNoteState } from '../../../design/ui/note-editor/editor'
 import { buildFolderTree, buildTagTree, extractOutline, extractTags, folderOf, matchesTag, previewOf, readingMinutes, titleOf, wordCount, type TagNode } from '../../../design/core/notes'
 import '../../../design/ui/note-editor/note-editor.css'
@@ -111,21 +111,22 @@ export function LabNotebook() {
       onType: markTyping,
       onDoc: (text) => api.current.commit(id, text),
       data: {
-        notes: () => notesRef.current.map((n) => ({ id: n.id, title: titleOf(n.body), path: n.path })),
+        notes: (q) => notesRef.current.map((n) => ({ id: n.id, title: titleOf(n.body), path: n.path })).filter((n) => !q || norm(n.title).includes(norm(q))),
         tags: () => {
           const out: Array<{ path: string; count: number }> = []
           const walk = (list: TagNode[]) => list.forEach((t) => { out.push({ path: t.path, count: t.count }); walk(t.children) })
           walk(buildTagTree(notesRef.current.map((n) => ({ tags: extractTags(n.body) }))))
           return out
         },
-        people: () => DEMO_PEOPLE,
-        refs: () => DEMO_REFS,
+        people: (q) => DEMO_PEOPLE.filter((p) => !q || norm(p.name).includes(norm(q))),
+        agents: () => DEMO_AGENTS,
+        refs: (agent, q) => DEMO_REFS.filter((r) => r.agent === agent && (!q || norm(r.label).includes(norm(q)))),
       },
       preview: {
-        resolveNote: (title) => notesRef.current.some((n) => norm(titleOf(n.body)) === norm(title)),
-        onOpenNote: (title) => {
-          const hit = notesRef.current.find((n) => norm(titleOf(n.body)) === norm(title))
-          if (hit) { setSelectedId(hit.id); uiRef.current.setPane('note') } else api.current.createNote(title)
+        resolveNote: ({ target }) => notesRef.current.some((n) => norm(titleOf(n.body)) === norm(target)),
+        onOpenNote: ({ target }) => {
+          const hit = notesRef.current.find((n) => norm(titleOf(n.body)) === norm(target))
+          if (hit) { setSelectedId(hit.id); uiRef.current.setPane('note') } else api.current.createNote(target)
         },
         onTag: (tag) => { uiRef.current.setFilter({ kind: 'tag', path: tag }); uiRef.current.setPane('list') },
         onOpenLink: (href) => { if (/^https?:\/\//.test(href)) window.open(href, '_blank', 'noopener,noreferrer'); else toast(`Link: ${href}`) },

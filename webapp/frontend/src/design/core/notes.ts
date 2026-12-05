@@ -165,3 +165,52 @@ export function previewOf(source: string, max = 110): string {
   const text = plainText(rest.join(' ').replace(TAG_RE, '')).replace(/\s+/g, ' ').trim()
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
+
+// ── links (fatia 2) ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** `[[Alvo#Título|apelido]]` e `![[embed]]`: alvo sem `|`/`#`, título e apelido opcionais. */
+const LINK_RE = /(!?)\[\[([^\]\n|#]*)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]\]/g
+
+export interface NoteLink {
+  /** Como foi escrito, sem `#título` nem `|apelido` (pode ser `Pasta/Nota`). Vazio em `[[#Título]]`. */
+  target: string
+  heading: string | null
+  alias: string | null
+  embed: boolean
+  /** Offsets no texto inteiro (com o frontmatter), para rolar ou reescrever. */
+  start: number
+  end: number
+}
+
+/** Troca por espaços o que não conta (código, frontmatter), mantendo o tamanho: os offsets seguem valendo. */
+function maskedText(md: string): string {
+  const blank = (s: string) => s.replace(/[^\n]/g, ' ')
+  let text = md.replace(FENCE_RE, blank).replace(INLINE_CODE_RE, blank)
+  const fm = FRONTMATTER_RE.exec(md)
+  if (fm) text = blank(text.slice(0, fm[0].length)) + text.slice(fm[0].length)
+  return text
+}
+
+/** `[[links]]` e `![[embeds]]` fora de código e do frontmatter, na ordem em que aparecem. */
+export function extractLinks(md: string): NoteLink[] {
+  const out: NoteLink[] = []
+  for (const m of maskedText(md).matchAll(LINK_RE)) {
+    const start = m.index ?? 0
+    out.push({
+      target: m[2].trim(),
+      heading: (m[3] ?? '').trim() || null,
+      alias: (m[4] ?? '').trim() || null,
+      embed: m[1] === '!',
+      start,
+      end: start + m[0].length,
+    })
+  }
+  return out
+}
+
+/** Chave de um link: nome do arquivo sem `.md`, em minúsculas e NFC (o acento é mantido). */
+export function linkKey(target: string): string {
+  let name = (target ?? '').trim().replace(/\\/g, '/').split('/').pop()?.trim() ?? ''
+  if (name.toLowerCase().endsWith('.md')) name = name.slice(0, -3)
+  return name.normalize('NFC').toLowerCase().trim()
+}

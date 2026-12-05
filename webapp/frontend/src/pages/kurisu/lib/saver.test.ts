@@ -5,7 +5,7 @@ import { NoteSaver, type Outcome } from './saver'
 
 const note = (body: string, hash: string): Note => ({
   id: 'n1', path: 'N.md', folder: '', title: 'N', preview: '', tags: [], pinned: false, words: 1, created_at: null, updated_at: '2026-12-03T10:00:00Z',
-  body_md: body, content_hash: hash, frontmatter: {}, outline: [],
+  body_md: body, content_hash: hash, frontmatter: {}, outline: [], follow_title: true, people: [], refs: [],
 })
 const ok = (body: string, hash: string): WriteResult<SaveResult> => ({ queued: false, data: { status: 'ok', note: note(body, hash) } })
 

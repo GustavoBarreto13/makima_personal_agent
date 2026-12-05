@@ -104,7 +104,12 @@ export function Notes() {
       {dialog?.kind === 'rename-folder' && (
         <NameDialog title="Renomear a pasta" label="Novo caminho" hint="Mudar o caminho move as notas junto." initial={dialog.path} confirmLabel="Renomear"
           onClose={() => setDialog(null)}
-          onSubmit={async (path) => { await kurisuApi.renameFolder(dialog.path, path); k.reload(); pick({ kind: 'folder', path: path.replace(/^\/+|\/+$/g, '') }) }} />
+          onSubmit={async (path) => {
+            const r = await kurisuApi.renameFolder(dialog.path, path)
+            k.reload()
+            pick({ kind: 'folder', path: path.replace(/^\/+|\/+$/g, '') })
+            if (r.rewritten_links > 0) toast(`Pasta renomeada · ${r.rewritten_links} ${r.rewritten_links === 1 ? 'link atualizado' : 'links atualizados'}`, { tone: 'success' })
+          }} />
       )}
     </Page>
   )

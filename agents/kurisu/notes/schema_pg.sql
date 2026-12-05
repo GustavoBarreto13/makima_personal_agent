@@ -53,3 +53,44 @@ CREATE TABLE IF NOT EXISTS kurisu_note_versions (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_kurisu_note_versions_note ON kurisu_note_versions (note_id, created_at DESC);
+
+-- ── fatia 2: links, backlinks, referências e o título que conduz o arquivo ────────────────────────────────────
+-- link_key: nome do arquivo sem .md, NFC e minúsculo (acento mantido) — a chave que [[Nota]] procura.
+ALTER TABLE kurisu_notes ADD COLUMN IF NOT EXISTS link_key     TEXT    NOT NULL DEFAULT '';
+-- follow_title: o nome do arquivo acompanha o "# Título" (liga ao criar pela web; desliga se o nome foi escolhido à mão).
+ALTER TABLE kurisu_notes ADD COLUMN IF NOT EXISTS follow_title BOOLEAN NOT NULL DEFAULT FALSE;
+-- has_people: o texto tem @[Nome](komi:id); evita chamar a Komi a cada salvamento de quem nunca citou ninguém.
+ALTER TABLE kurisu_notes ADD COLUMN IF NOT EXISTS has_people   BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_kurisu_notes_link_key ON kurisu_notes (link_key) WHERE deleted_at IS NULL;
+
+-- [[links]] e ![[embeds]] extraídos do texto a cada salvamento (nunca editados à mão).
+-- target_id NULL = a nota ainda não existe (link pendente, resolvido quando ela for criada).
+CREATE TABLE IF NOT EXISTS kurisu_note_links (
+    source_id    TEXT NOT NULL REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    target_id    TEXT REFERENCES kurisu_notes(id) ON DELETE SET NULL,
+    target_text  TEXT NOT NULL,                                 -- como foi escrito (sem #título nem |apelido)
+    link_key     TEXT NOT NULL,                                 -- link_key do alvo
+    kind         TEXT NOT NULL DEFAULT 'wikilink' CHECK (kind IN ('wikilink', 'embed')),
+    heading      TEXT NOT NULL DEFAULT '',                      -- '' = sem #título (fora do NULL para caber na chave)
+    context      TEXT NOT NULL DEFAULT '',                      -- a linha em volta, para o painel de backlinks
+    PRIMARY KEY (source_id, target_text, kind, heading)
+);
+CREATE INDEX IF NOT EXISTS idx_kurisu_note_links_target ON kurisu_note_links (target_id) WHERE target_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_kurisu_note_links_key    ON kurisu_note_links (link_key) WHERE target_id IS NULL;
+
+-- [Rótulo](agente:tipo:id) extraídos do texto (mesmo padrão de journal_refs).
+CREATE TABLE IF NOT EXISTS kurisu_note_refs (
+    note_id      TEXT NOT NULL REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    agent        TEXT NOT NULL,
+    entity_type  TEXT NOT NULL,
+    entity_id    TEXT NOT NULL,
+    label        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (note_id, agent, entity_type, entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_kurisu_note_refs_entity ON kurisu_note_refs (agent, entity_type, entity_id);
+
+-- Versão do schema do Caderno: a subida 1 → 2 reindexa as notas existentes (links, refs, pessoas), uma vez.
+CREATE TABLE IF NOT EXISTS kurisu_meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);

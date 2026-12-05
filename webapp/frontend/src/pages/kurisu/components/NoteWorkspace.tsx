@@ -2,15 +2,20 @@
 // mover/renomear, fixar e apagar (com Desfazer). O texto vive dentro do editor; o React só vê o texto com debounce.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button, ErrorState, Icon, IconButton, LoadingState, Menu, type MenuItem } from '../../../design'
 import { readingMinutes, extractOutline, type OutlineItem } from '../../../design/core/notes'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
-import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle } from '../../../design/ui/note-editor'
+import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
+import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
+import { findLinked } from '../lib/links'
 import type { Outcome } from '../lib/saver'
-import type { Note, NoteSummary, TreeNode } from '../types'
+import { useTitleFollow } from '../lib/useTitleFollow'
+import type { Note, NoteSummary, RefProvider, TreeNode } from '../types'
+import { Connections } from './Connections'
 import { MoveDialog, VersionsDialog } from './Dialogs'
 
 type Status = 'saved' | 'dirty' | 'queued' | 'error'
@@ -19,6 +24,7 @@ const STATUS_LABEL: Record<Status, string> = {
   saved: 'Salvo', dirty: 'Salvando…', queued: 'Salvo no aparelho', error: 'Não salvou',
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 const flatTags = (nodes: TreeNode[]): Array<{ path: string; count: number }> =>
   nodes.flatMap((n) => [{ path: n.path, count: n.count }, ...flatTags(n.children)])
@@ -37,6 +43,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const k = useKurisu()
   const kRef = useRef(k)
   kRef.current = k
+  const navigate = useNavigate()
 
   const editorRef = useRef<NoteEditorHandle>(null)
   const loadedId = useRef<string | null>(null)
@@ -51,7 +58,13 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<'versions' | 'move' | null>(null)
   const [tries, setTries] = useState(0)
+  /** Sobe a cada gravação do texto: o painel Conexões se refaz. */
+  const [connKey, setConnKey] = useState(0)
+  const noteRef = useRef<Note | null>(null)
+  noteRef.current = note
   loadedNoteFolder.current = note?.folder ?? ''
+  /** Link com `#seção` para outra nota: rola até a seção assim que ela abrir. */
+  const pendingJump = useRef<{ id: string; heading: string } | null>(null)
 
   // ── carregar a nota (e gravar a anterior antes de trocar) ────────────────────────────────────────────────────
   const flush = useCallback(() => {
@@ -59,6 +72,30 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     const text = editorRef.current?.getText()
     if (id && text != null) void kRef.current.saver.submit(id, text)
   }, [])
+
+  // O `# Título` conduz o nome do arquivo: quando ele assenta, o servidor renomeia e reescreve os links das outras notas.
+  // Fica ANTES do efeito que carrega a nota: ao trocar de nota, o título da anterior assenta antes de ela sair do editor.
+  const syncTitle = useCallback(async (id: string) => {
+    const sent = loadedId.current === id ? editorRef.current?.getText() ?? null : null
+    if (sent != null) await kRef.current.saver.submit(id, sent)
+    const r = await kurisuApi.syncName(id)
+    if (!r.renamed) return
+    kRef.current.reload()
+    if (loadedId.current === id) {
+      setConnKey((n) => n + 1)
+      setNote((cur) => (cur && cur.id === id ? { ...cur, path: r.note.path, folder: r.note.folder, title: r.note.title } : cur))
+      const now = editorRef.current?.getText() ?? null
+      if (now !== null && r.note.body_md !== now) {
+        // A própria nota citava a si mesma e o servidor reescreveu o link: o editor passa a mostrar o texto novo.
+        kRef.current.saver.rebase(id, r.note.body_md, r.note.content_hash)
+        if (now === sent) editorRef.current?.replaceText(r.note.body_md)
+      }
+    }
+    if (r.rewritten_links > 0) {
+      toast(`Renomeado para “${r.note.title}” · ${plural(r.rewritten_links, 'link atualizado', 'links atualizados')}`, { tone: 'success' })
+    }
+  }, [])
+  const onActivity = useTitleFollow(noteId, syncTitle)
 
   // Nota recém-criada: o editor já nasce com o cursor nela, no fim do texto, pronto para escrever.
   const [autoFocus, setAutoFocus] = useState(false)
@@ -107,8 +144,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     if (id !== loadedId.current) return
     if (o.kind === 'saved') {
       setStatus('saved')
-      setNote((cur) => (cur && cur.id === id ? { ...cur, title: o.note.title, path: o.note.path, folder: o.note.folder, tags: o.note.tags, words: o.note.words, updated_at: o.note.updated_at, content_hash: o.note.content_hash } : cur))
+      setNote((cur) => (cur && cur.id === id ? { ...cur, title: o.note.title, path: o.note.path, folder: o.note.folder, tags: o.note.tags, words: o.note.words, updated_at: o.note.updated_at, content_hash: o.note.content_hash, people: o.note.people ?? cur.people, refs: o.note.refs ?? cur.refs } : cur))
       setWords(o.note.words)
+      setConnKey((n) => n + 1)
     } else if (o.kind === 'queued') setStatus('queued')
     else if (o.kind === 'error') setStatus('error')
     else {
@@ -122,26 +160,107 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   }), [k])
 
   // ── dados do editor (autocomplete e links), sempre lidos pelo contexto mais novo ──────────────────────────────
+  const providers = useRef<Promise<RefProvider[]> | null>(null)
+  const getProviders = () => {
+    if (!providers.current) providers.current = kurisuApi.refProviders().catch((e: unknown) => { providers.current = null; throw e })
+    return providers.current
+  }
+
+  /** Id da nota a que `[[target]]` aponta: primeiro o índice daqui (mesmas regras do servidor), depois `/resolve`. */
+  const idOf = useCallback(async (target: string): Promise<string | null> => {
+    const hit = findLinked(kRef.current.index, target, loadedNoteFolder.current)
+    if (hit) return hit.id
+    return (await kurisuApi.resolve(target, loadedId.current ?? undefined)).note?.id ?? null
+  }, [])
+
+  const jumpToHeading = useCallback((heading: string) => {
+    const hit = extractOutline(editorRef.current?.getText() ?? '').find((o) => norm(o.text) === norm(heading))
+    if (hit) editorRef.current?.jumpTo(hit.from)
+  }, [])
+
   const data = useMemo<CompletionData>(() => ({
-    notes: () => kRef.current.index.map((n) => ({ id: n.id, title: n.title, path: n.path })),
+    notes: async (q) => {
+      if (!q.trim()) return kRef.current.index.slice(0, 8).map((n) => ({ id: n.id, title: n.title, path: n.path }))
+      return (await kurisuApi.suggest(q)).items.map((n) => ({ id: n.id, title: n.title, path: n.path, insert: n.insert }))
+    },
+    headings: async (target) => {
+      const id = await idOf(target)
+      if (!id) return []
+      if (id === loadedId.current) return extractOutline(editorRef.current?.getText() ?? '').map((o) => o.text)
+      return (await kurisuApi.get(id)).outline.map((o) => o.text)
+    },
     tags: () => flatTags(kRef.current.tree?.tags ?? []),
-    people: () => [],
-    refs: () => [],
-  }), [])
+    people: async (q) => (await kurisuApi.people(q)).people.map((p) => ({ id: p.id, name: p.name, hint: p.relationship ?? undefined })),
+    agents: () => getProviders(),
+    refs: async (agent, q) => (await kurisuApi.refSearch(agent, q)).results.map((r) => ({
+      agent: r.agent, type: r.entity_type, id: r.entity_id, label: r.label, hint: r.sublabel ?? undefined,
+    })),
+    templates: async () => (await kurisuApi.templates()).items.map((t) => ({ id: t.id, title: t.name })),
+    applyTemplate: async (id) => {
+      try {
+        let text = (await kurisuApi.renderTemplate(id, noteRef.current?.title ?? '')).text
+        // A nota já tem título: o `# …` do modelo não vira um segundo título.
+        if (/^#\s/m.test(editorRef.current?.getText() ?? '')) text = text.replace(/^#\s.*\n+/, '')
+        return text
+      } catch {
+        toast('Não foi possível inserir o modelo.', { tone: 'error' })
+        return null
+      }
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [idOf])
+
+  const openTarget = useCallback(async ({ target, heading }: NoteTarget) => {
+    const ctx = kRef.current
+    if (!target) { if (heading) jumpToHeading(heading); return } // [[#Seção]]: a própria nota
+    let id: string | null
+    try { id = await idOf(target) } catch { toast('Não consegui procurar essa nota agora.', { tone: 'error' }); return }
+    if (!id) {
+      // Link para nota que não existe: o clique cria a nota (na pasta do caminho escrito, ou na desta nota).
+      const parts = target.replace(/\\/g, '/').split('/')
+      const title = (parts.pop() ?? '').replace(/\.md$/i, '').trim()
+      await ctx.newNote({ title, folder: parts.length ? parts.join('/') : loadedNoteFolder.current })
+      return
+    }
+    if (id === loadedId.current) { if (heading) jumpToHeading(heading); return }
+    if (heading) pendingJump.current = { id, heading }
+    ctx.openNote(id)
+  }, [idOf, jumpToHeading])
+
+  const openHref = useCallback((href: string) => {
+    if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
+    else navigate(href)
+  }, [navigate])
 
   const preview = useMemo<LivePreviewOptions>(() => ({
-    resolveNote: (title) => kRef.current.index.some((n) => norm(n.title) === norm(title)),
-    onOpenNote: (title) => {
-      const hit = kRef.current.index.find((n) => norm(n.title) === norm(title))
-      if (hit) kRef.current.openNote(hit.id)
-      else void kRef.current.newNote({ title, folder: loadedNoteFolder.current })
-    },
+    resolveNote: ({ target }) => findLinked(kRef.current.index, target, loadedNoteFolder.current) !== null,
+    onOpenNote: (t) => { void openTarget(t) },
     onTag: (tag) => kRef.current.goto({ view: 'notes', filter: { kind: 'tag', path: tag } }),
     onOpenLink: (href) => {
       if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
       else toast('Esse link não abre daqui.', { tone: 'info' })
     },
-  }), [])
+    onOpenPerson: (id) => openHref(`/people#pessoa/${encodeURIComponent(id)}`),
+    onOpenRef: (agent, type, id) => openHref(refDeepLink(agent, type, id)),
+    embedInfo: async (target) => {
+      const hit = findLinked(kRef.current.index, target, loadedNoteFolder.current)
+      if (hit) return { title: hit.title, preview: hit.preview }
+      const id = await idOf(target)
+      if (!id) return null
+      const n = await kurisuApi.get(id)
+      return { title: n.title, preview: n.preview }
+    },
+  }), [openTarget, openHref, idOf])
+
+  // Chegou por um link com `#seção`: rola até ela quando a nota abre.
+  useEffect(() => {
+    const j = pendingJump.current
+    if (load !== 'ok' || !note || !j || j.id !== note.id) return
+    pendingJump.current = null
+    const t = setTimeout(() => jumpToHeading(j.heading), 0)
+    return () => clearTimeout(t)
+  }, [load, note, jumpToHeading])
+
   // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -208,8 +327,35 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     toast('Versão restaurada. O texto anterior virou uma versão.', { tone: 'success' })
   }
 
+  const openMove = async () => {
+    // Grava o que está pendente antes: mover reescreve o texto de quem cita esta nota (e, às vezes, o desta).
+    const id = loadedId.current
+    const text = editorRef.current?.getText()
+    if (id && text != null) await k.saver.submit(id, text)
+    setDialog('move')
+  }
+
+  const onMoved = (n: Note) => {
+    k.saver.rebase(n.id, n.body_md, n.content_hash)
+    if (editorRef.current?.getText() !== n.body_md) editorRef.current?.replaceText(n.body_md)
+    setNote((cur) => (cur ? { ...cur, path: n.path, folder: n.folder, title: n.title } : cur))
+  }
+
+  const saveAsTemplate = async () => {
+    if (!note) return
+    const id = loadedId.current
+    const text = editorRef.current?.getText()
+    if (id && text != null) await k.saver.submit(id, text)
+    try {
+      const r = await kurisuApi.saveTemplate(note.id)
+      k.reload()
+      toast(`Modelo salvo em ${r.note.path}`, { tone: 'success' })
+    } catch { toast('Não foi possível salvar o modelo.', { tone: 'error' }) }
+  }
+
   const menuItems: MenuItem[] = [
-    { id: 'move', label: 'Mover ou renomear…', onSelect: () => setDialog('move') },
+    { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
+    { id: 'template', label: 'Salvar como modelo', onSelect: () => void saveAsTemplate() },
     { id: 'versions', label: 'Versões…', onSelect: () => void openVersions() },
     { id: 'trash', label: 'Mandar para a lixeira…', onSelect: () => void trash() },
   ]
@@ -258,6 +404,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               initialText={note.body_md}
               onChange={onChange}
               onType={onType}
+              onActivity={onActivity}
               data={data}
               preview={preview}
               tooltipParent={tooltipParent}
@@ -265,6 +412,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               font={k.prefs.font}
               autoFocus={autoFocus}
             />
+            <Connections note={note} reloadKey={connKey} onOpenNote={(id) => k.openNote(id)} onOpenHref={openHref} />
           </div>
         </div>
       </div>
@@ -292,7 +440,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
       <FormatBar className="kr-capsule" open={k.prefs.capsule} onToggle={() => k.setPrefs({ capsule: !k.prefs.capsule })} onFormat={(cmd) => editorRef.current?.format(cmd)} />
 
-      {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={(n) => setNote((cur) => (cur ? { ...cur, path: n.path, folder: n.folder, title: n.title } : cur))} />}
+      {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
     </div>
   )

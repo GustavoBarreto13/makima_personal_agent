@@ -523,6 +523,19 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - `lib/dates.ts` — instante ISO → dia local (nunca `slice(0, 10)`: UTC adianta o dia depois das 21h).
 - O editor vive em `src/design/ui/note-editor/` (CodeMirror 6, live preview, `FormatBar`); o motor puro em `src/design/core/notes.ts` (espelho de `agents/kurisu/notes/mdparse.py`).
 
+**Fatia 2 — links, `@`, `/`, modelos e nota do dia**
+- `components/Connections.tsx` — painel "Conexões" no fim do texto (como no Obsidian): "Citada em N notas" (backlinks com a linha de contexto), "Citada sem link"
+  (botão **Linkar** por trecho e **Linkar todas**), "Pessoas citadas" (abre `/people#pessoa/<id>`) e "Itens citados" (deep link do agente). Quatro estados do DS;
+  recarrega a cada gravação e quando a janela volta ao foco.
+- `lib/useTitleFollow.ts` + `lib/titleFollow.ts` (`TitleFollower`) — o `# Título` conduz o nome do arquivo: só chama `syncName` quando o título "assenta"
+  (cursor sai da linha, blur, troca de nota, 2,5 s parado); mostra o toast "Renomeado para “X” · N links atualizados" só quando N > 0.
+- `lib/links.ts` (`findLinked`) — acha o link sob o cursor/clique. `NoteWorkspace` resolve o clique pelo índice local, depois por `/resolve`; se a nota não existe, **cria**
+  com aquele título (link tracejado = ainda não existe). `[[nota#Título]]` rola até o título.
+- Autocomplete do editor (`CompletionData` assíncrono): `[[` notas (e `#` títulos da nota escolhida), `@` pessoas da Komi (rotas da Violet), `/` em dois níveis
+  (`/akane` → `/akane Matrix`) e `/modelo` (lista os modelos e insere o texto renderizado no servidor). `![[nota]]` vira um card com título e prévia (transclusão completa fica para a fatia 3).
+- **Modelos:** "Nova nota → De um modelo…" (`TemplatePicker`), "Salvar como modelo" no menu da nota e comando na paleta. **Nota de hoje:** item "Hoje" na navegação
+  (tecla `D`), botão no Início e comando na paleta (sem atalho global, para não conflitar com AltGr no teclado ABNT2).
+
 ## Cliente de API
 
 Todos os domínios compartilham o mesmo mecanismo base em `src/lib/api.ts`:

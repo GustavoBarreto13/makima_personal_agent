@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from agents.kurisu.notes import tools as notes
+from agents.kurisu.notes import tools_links as connections
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -52,6 +53,19 @@ class UpdateNoteBody(BaseModel):
 class MoveNoteBody(BaseModel):
     folder: Optional[str] = Field(None, max_length=400)
     title: Optional[str] = Field(None, max_length=200)
+
+
+class LinkMentionBody(BaseModel):
+    source_id: str = Field(..., max_length=64)
+    base_hash: str = Field(..., max_length=128)
+    start: Optional[int] = Field(None, ge=0)
+    end: Optional[int] = Field(None, ge=0)
+    all: bool = False
+
+
+class SaveTemplateBody(BaseModel):
+    note_id: str = Field(..., max_length=64)
+    name: Optional[str] = Field(None, max_length=120)
 
 
 class RestoreVersionBody(BaseModel):
@@ -92,10 +106,14 @@ def list_notes(
 @router.post("/notes", status_code=201)
 def create_note(body: CreateNoteBody):
     """Criar uma nota. O caminho é único (`Título (2).md` se colidir)."""
-    if body.template:
-        # Modelos chegam na fatia 2; hoje o campo é aceito e ignorado para não quebrar o cliente.
-        pass
-    return _check_result(notes.create_note(title=body.title, folder=body.folder, body=body.body))
+    return _check_result(notes.create_note(title=body.title, folder=body.folder, body=body.body, template=body.template))
+
+
+# Rotas fixas ANTES de `/notes/{note_id}`: senão "suggest" seria lido como um id.
+@router.get("/notes/suggest")
+def suggest_notes(q: str = Query("", max_length=200), limit: int = Query(8, ge=1, le=30)):
+    """Notas para o autocomplete do `[[` (prefixo antes de trecho; `insert` já vem com o caminho se o nome repete)."""
+    return _check_result(connections.suggest_notes(q, limit=limit))
 
 
 @router.get("/notes/{note_id}")
@@ -114,6 +132,33 @@ def update_note(note_id: str, body: UpdateNoteBody):
         note_id, body_md=body.body_md, base_hash=body.base_hash, title=body.title,
         pinned=body.pinned, source=body.source,
     ))
+
+
+@router.get("/notes/{note_id}/backlinks")
+def backlinks(note_id: str):
+    """Quem aponta para a nota, com a linha em volta de cada link."""
+    return _check_result(connections.backlinks(note_id))
+
+
+@router.get("/notes/{note_id}/unlinked")
+def unlinked_mentions(note_id: str):
+    """Trechos de outras notas que citam esta nota sem linkar."""
+    return _check_result(connections.unlinked_mentions(note_id))
+
+
+@router.post("/notes/{note_id}/link-mention")
+def link_mention(note_id: str, body: LinkMentionBody):
+    """Transformar uma menção (ou todas as de uma nota) em `[[link]]`."""
+    if not body.all and (body.start is None or body.end is None):
+        raise HTTPException(status_code=422, detail="Informe start e end, ou all=true.")
+    return _check_result(connections.link_mention(
+        note_id, body.source_id, body.base_hash, start=body.start, end=body.end, all_mentions=body.all))
+
+
+@router.post("/notes/{note_id}/sync-name")
+def sync_name(note_id: str):
+    """O título assentou: renomeia o arquivo para acompanhá-lo (só se a nota segue o título) e reescreve os links."""
+    return _check_result(notes.sync_name(note_id))
 
 
 @router.post("/notes/{note_id}/move")
@@ -198,6 +243,38 @@ def rename_folder(body: RenameFolderBody):
 def delete_folder(body: DeleteFolderBody):
     """Apagar pasta. Com notas dentro exige `confirm` e manda as notas para a lixeira."""
     return _check_result(notes.delete_folder(body.path, confirm=body.confirm))
+
+
+# ── Conexões: resolver link, nota do dia e modelos ────────────────────────────
+
+@router.get("/resolve")
+def resolve_link(target: str = Query(..., min_length=1, max_length=400), from_id: Optional[str] = Query(None, alias="from", max_length=64)):
+    """A que nota `[[target]]` se refere (a partir da pasta da nota `from`). `note: null` se não existe."""
+    return _check_result(connections.resolve_link(target, from_id))
+
+
+@router.get("/daily")
+def daily(date: Optional[str] = Query(None, max_length=10)):
+    """Nota do dia (`Notas do dia/AAAA-MM-DD.md`); cria na primeira vez. Separada do diário da Violet."""
+    return _check_result(connections.daily_note(date))
+
+
+@router.get("/templates")
+def list_templates():
+    """Modelos (notas da pasta `Modelos/`); na primeira vez semeia 3 de exemplo."""
+    return _check_result(connections.list_templates())
+
+
+@router.get("/templates/{template_id}/render")
+def render_template(template_id: str, title: str = Query("", max_length=200)):
+    """Texto do modelo com as variáveis trocadas (data/hora de agora, `title` = nota onde vai entrar)."""
+    return _check_result(connections.render_template(template_id, title))
+
+
+@router.post("/templates", status_code=201)
+def save_template(body: SaveTemplateBody):
+    """Guardar uma cópia da nota como modelo."""
+    return _check_result(connections.save_as_template(body.note_id, body.name))
 
 
 # ── Busca ─────────────────────────────────────────────────────────────────────

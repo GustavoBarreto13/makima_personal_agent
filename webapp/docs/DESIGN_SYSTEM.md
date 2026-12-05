@@ -246,6 +246,11 @@ Encontrados na auditoria que originou o padrão:
 de formatação (B/I/marca-texto/código/título/lista/tarefa/citação/link). Cores e raios saem de tokens `--ds-editor-*` / `--ds-*`; o acento é o do agente. Motor puro de
 tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é alimentado por `data` (a tela liga a rede). Referência viva: aba **Caderno (editor)** do `/design`.
 
+**Contrato de dados (fatia 2).** `CompletionData` é assíncrono (`Maybe<T>` = valor ou Promise; o `settle()` respeita `ctx.aborted`): `notes(q)`, `headings?(alvo)`, `tags()`, `people(q)`,
+`agents()`, `refs(agent, q)`, `templates?()` e `applyTemplate?(id)`. `/` tem dois níveis (`splitSlashQuery` de `core/markdown`: `/akane` e depois `/akane Matrix`) e `/modelo` insere o texto de um modelo.
+`LivePreviewOptions` ganhou `resolveNote(t)` / `onOpenNote(t)` com `NoteTarget {target, heading}`, `embedInfo` (card de `![[nota]]`), `onOpenPerson` e `onOpenRef` (Ctrl+clique nos chips `@` e `/`).
+`onActivity({kind: 'edit'|'move'|'blur', line})` avisa a tela por onde o cursor passa (base do renome automático). O `design/` continua sem chamar a rede — a tela injeta as funções.
+
 ### Leitura confortável e Badge (spec 078)
 
 - **`ui/reader.tsx`** (+ `reader.css`): `ReaderSettings` (botão "Aa": fonte Limpa/Serifada/Máquina/À mão, tamanho, largura, papel pautado),

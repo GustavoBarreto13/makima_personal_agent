@@ -16,6 +16,10 @@ Usage:
 from __future__ import annotations
 
 import re
+import unicodedata
+
+from agents.journal import markup as _markup
+from agents.kurisu.notes.paths import fold_preserving
 
 _FENCE_RE = re.compile(r"^(```|~~~)[^\n]*\n[\s\S]*?\n\1[^\n]*$", re.M)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
@@ -24,6 +28,11 @@ _WIKILINK_RE = re.compile(r"!?\[\[[^\]\n]*\]\]")
 _TAG_RE = re.compile(r"(?<![\w/#&])#([\w-]*(?:[^\W\d]|-)[\w-]*(?:/[\w-]+)*)")
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 _WORD_RE = re.compile(r"[^\W_](?:[^\W_]|['’-])*")
+# [[Alvo#Título|apelido]] e ![[embed]]: alvo sem `|`/`#`, título opcional, apelido opcional.
+_LINK_RE = re.compile(r"(!?)\[\[([^\]\n|#]*)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]\]")
+_MD_LINK_RE = re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)")
+_TASK_RE = re.compile(r"^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$", re.M)
+_BLANK_RE = re.compile(r"[^\n]")
 
 
 def split_frontmatter(md: str) -> tuple[str | None, str]:
@@ -151,3 +160,149 @@ def outline(md: str) -> list[dict]:
                 out.append({"level": len(m.group(1)), "text": m.group(2), "from": offset})
         offset += len(line) + 1
     return out
+
+
+# ── links, menções e referências (fatia 2) ────────────────────────────────────────────────────────────────────
+
+
+def _blank(m: re.Match) -> str:
+    return _BLANK_RE.sub(" ", m.group(0))
+
+
+def mask_code(md: str) -> str:
+    """Trocar blocos e trechos de código por espaços, mantendo o tamanho (os offsets continuam valendo)."""
+    return _INLINE_CODE_RE.sub(_blank, _FENCE_RE.sub(_blank, md or ""))
+
+
+def _masked(md: str) -> str:
+    """Texto sem código e sem o frontmatter, do mesmo tamanho do original."""
+    md = md or ""
+    text = mask_code(md)
+    m = _FRONTMATTER_RE.match(md)
+    if m:
+        text = _BLANK_RE.sub(" ", text[: m.end()]) + text[m.end():]
+    return text
+
+
+def link_key(target: str) -> str:
+    """Chave de um ``[[link]]``: nome do arquivo sem ``.md``, em minúsculas e NFC (acento é mantido)."""
+    name = (target or "").strip().replace("\\", "/").split("/")[-1].strip()
+    if name.lower().endswith(".md"):
+        name = name[:-3]
+    return unicodedata.normalize("NFC", name).lower().strip()
+
+
+def _line_context(md: str, start: int, end: int, width: int = 240) -> str:
+    a = md.rfind("\n", 0, start) + 1
+    b = md.find("\n", end)
+    b = len(md) if b < 0 else b
+    line = md[a:b]
+    if len(line) <= width:
+        return line.strip()
+    lo = max(0, min(start - a - width // 3, len(line) - width))
+    chunk = line[lo: lo + width].strip()
+    return ("…" if lo > 0 else "") + chunk + ("…" if lo + width < len(line) else "")
+
+
+def extract_links(md: str) -> list[dict]:
+    """``[[links]]`` e ``![[embeds]]`` fora de código e do frontmatter, na ordem em que aparecem.
+
+    Cada item: ``target`` (como escrito, sem ``#``/``|``), ``heading`` (ou ``None``), ``alias`` (ou ``None``),
+    ``embed``, ``start``/``end`` (offsets no texto inteiro) e ``context`` (a linha em volta).
+    """
+    md = md or ""
+    out: list[dict] = []
+    for m in _LINK_RE.finditer(_masked(md)):
+        out.append({
+            "target": m.group(2).strip(),
+            "heading": (m.group(3) or "").strip() or None,
+            "alias": (m.group(4) or "").strip() or None,
+            "embed": m.group(1) == "!",
+            "start": m.start(),
+            "end": m.end(),
+            "context": _line_context(md, m.start(), m.end()),
+        })
+    return out
+
+
+def extract_people(md: str) -> list[dict]:
+    """Pessoas citadas com o token ``@[Nome](komi:id)`` (só as resolvidas, sem repetição)."""
+    parsed = _markup.parse(_masked(md))
+    seen: dict[str, dict] = {}
+    for p in parsed.people:
+        if p.person_id and p.person_id not in seen:
+            seen[p.person_id] = {"id": p.person_id, "name": p.name}
+    return list(seen.values())
+
+
+def extract_refs(md: str) -> list[dict]:
+    """Itens de outros agentes citados com ``[Rótulo](agente:tipo:id)``, sem repetição."""
+    return [
+        {"agent": r.agent, "entity_type": r.entity_type, "entity_id": r.entity_id, "label": r.label}
+        for r in _markup.parse(_masked(md)).refs
+    ]
+
+
+def extract_tasks(md: str) -> list[dict]:
+    """Itens ``- [ ]`` / ``- [x]`` fora de código, com o texto de cada um."""
+    return [{"text": m.group(2).strip(), "done": m.group(1) != " "} for m in _TASK_RE.finditer(_masked(md))]
+
+
+def rewrite_links(md: str, resolve) -> tuple[str, int]:
+    """Reescrever o alvo dos ``[[links]]``/``![[embeds]]`` fora de código.
+
+    Args:
+        md: Texto da nota.
+        resolve: ``resolve(link) -> novo_alvo | None`` (``link`` é um item de ``extract_links``);
+            ``None`` ou o mesmo alvo mantém o link como está.
+
+    Returns:
+        ``(texto_novo, quantos_links_mudaram)``. ``#título``, ``|apelido`` e ``!`` são preservados.
+    """
+    out = md or ""
+    changed = 0
+    for link in reversed(extract_links(out)):
+        new = resolve(link)
+        if new is None or new == link["target"]:
+            continue
+        text = ("![[" if link["embed"] else "[[") + new
+        if link["heading"]:
+            text += "#" + link["heading"]
+        if link["alias"]:
+            text += "|" + link["alias"]
+        text += "]]"
+        out = out[: link["start"]] + text + out[link["end"]:]
+        changed += 1
+    return out, changed
+
+
+def find_mentions(md: str, phrases: list[str]) -> list[dict]:
+    """Trechos que citam alguma das frases (título, nome do arquivo) **sem** serem link.
+
+    Casa sem acento e sem caixa, com borda de palavra. Ignora código, frontmatter, wikilinks, links Markdown e
+    tokens de pessoa/agente. Devolve ``{start, end, text, phrase, context}`` em ordem, sem sobreposição.
+    """
+    md = md or ""
+    text = _masked(md)
+    text = _MD_LINK_RE.sub(_blank, _LINK_RE.sub(_blank, text))
+    folded = fold_preserving(text)
+    cands: list[tuple[int, int, str]] = []
+    for phrase in {p.strip() for p in phrases if p and len(p.strip()) >= 3}:
+        pattern = re.compile(r"(?<!\w)" + re.escape(fold_preserving(phrase)) + r"(?!\w)")
+        cands += [(m.start(), m.end(), phrase) for m in pattern.finditer(folded)]
+    cands.sort(key=lambda c: (c[0], -(c[1] - c[0])))
+    out: list[dict] = []
+    last_end = -1
+    for start, end, phrase in cands:
+        if start < last_end:
+            continue
+        last_end = end
+        out.append({"start": start, "end": end, "text": md[start:end], "phrase": phrase, "context": _line_context(md, start, end)})
+    return out
+
+
+def wrap_mention(md: str, start: int, end: int, target: str) -> str:
+    """Transformar o trecho ``md[start:end]`` em ``[[alvo]]`` (ou ``[[alvo|trecho]]`` se o texto difere)."""
+    seen = md[start:end]
+    link = f"[[{target}]]" if seen == target else f"[[{target}|{seen}]]"
+    return md[:start] + link + md[end:]

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agents.kurisu.notes import mdparse, paths, rules
+from agents.kurisu.notes import mdparse, paths, rules, templates
 
 _CASOS = json.loads((Path(__file__).resolve().parents[2] / "specs/080-kurisu-caderno/fixtures/mdparse_cases.json").read_text(encoding="utf-8"))
 
@@ -35,6 +35,17 @@ def test_preview(caso):
 @pytest.mark.parametrize("caso", _CASOS["word_count"])
 def test_word_count(caso):
     assert mdparse.word_count(caso["input"]) == caso["expected"]
+
+
+@pytest.mark.parametrize("caso", _CASOS["links"])
+def test_extract_links_paridade(caso):
+    achados = mdparse.extract_links(caso["input"])
+    assert [[l["target"], l["heading"], l["alias"], l["embed"], l["start"]] for l in achados] == caso["expected"]
+
+
+@pytest.mark.parametrize("caso", _CASOS["link_key"])
+def test_link_key_paridade(caso):
+    assert mdparse.link_key(caso["input"]) == caso["expected"]
 
 
 @pytest.mark.parametrize("caso", _CASOS["outline"])
@@ -159,3 +170,78 @@ def test_snippet_acha_sem_diferenciar_acento():
 def test_tsquery_prefix_so_deixa_letras_e_digitos():
     assert rules.tsquery_prefix("Cálculo; DROP & x") == "calculo:* & drop:* & x:*"
     assert rules.tsquery_prefix("  &|!  ") is None
+
+
+# ── fatia 2: links, pessoas, referências, reescrita e menções ────────────────────────────────────────────────
+
+def test_link_com_contexto_e_offsets_no_texto_inteiro():
+    md = "---\nx: 1\n---\n# T\n\nAntes de [[Nota B#Parte|a B]] depois\nOutra linha"
+    [l] = mdparse.extract_links(md)
+    assert md[l["start"]:l["end"]] == "[[Nota B#Parte|a B]]"
+    assert (l["target"], l["heading"], l["alias"]) == ("Nota B", "Parte", "a B")
+    assert l["context"] == "Antes de [[Nota B#Parte|a B]] depois"
+
+
+def test_link_em_codigo_ou_frontmatter_nao_conta():
+    md = "---\nrel: [[Fm]]\n---\n`[[a]]`\n```\n[[b]]\n```\n~~~\n[[c]]\n~~~\n[[ok]]"
+    assert [l["target"] for l in mdparse.extract_links(md)] == ["ok"]
+
+
+def test_pessoas_refs_e_tarefas():
+    md = ("Com @[Bia](komi:42) e @[Bia](komi:42), vi [Matrix](akane:movie:3) e `@[Zé](komi:9)`\n"
+          "- [ ] ligar\n- [x] pagar\n```\n- [ ] não\n```")
+    assert mdparse.extract_people(md) == [{"id": "42", "name": "Bia"}]
+    assert mdparse.extract_refs(md) == [{"agent": "akane", "entity_type": "movie", "entity_id": "3", "label": "Matrix"}]
+    assert mdparse.extract_tasks(md) == [{"text": "ligar", "done": False}, {"text": "pagar", "done": True}]
+
+
+def test_reescrever_links_preserva_titulo_apelido_embed_e_ignora_codigo():
+    md = "[[Velha]] [[Velha#Seção|apelido]] ![[Velha]] [[Outra]] `[[Velha]]`\n```\n[[Velha]]\n```"
+    novo, n = mdparse.rewrite_links(md, lambda l: "Pasta/Nova" if l["target"] == "Velha" else None)
+    assert n == 3
+    assert novo == "[[Pasta/Nova]] [[Pasta/Nova#Seção|apelido]] ![[Pasta/Nova]] [[Outra]] `[[Velha]]`\n```\n[[Velha]]\n```"
+
+
+def test_reescrever_sem_mudanca_nao_conta():
+    assert mdparse.rewrite_links("[[A]]", lambda l: "A") == ("[[A]]", 0)
+    assert mdparse.rewrite_links("[[A]]", lambda l: None) == ("[[A]]", 0)
+
+
+def test_mencoes_sem_link_borda_de_palavra_acento_e_exclusoes():
+    md = ("Estudei cálculo hoje. Calculo2 não conta. Veja [[Cálculo]] e [cálculo](https://x.com) e `cálculo`.\n"
+          "```\ncálculo\n```\nO CALCULO volta amanhã.")
+    achados = mdparse.find_mentions(md, ["Cálculo"])
+    assert [a["text"] for a in achados] == ["cálculo", "CALCULO"]
+    assert md[achados[0]["start"]:achados[0]["end"]] == "cálculo"
+
+
+def test_mencoes_frases_curtas_sao_ignoradas_e_sem_sobreposicao():
+    assert mdparse.find_mentions("ab ab", ["ab"]) == []
+    achados = mdparse.find_mentions("Plano de estudos de hoje", ["Plano de estudos", "Plano"])
+    assert [a["text"] for a in achados] == ["Plano de estudos"]
+
+
+def test_wrap_mention_usa_apelido_quando_o_texto_difere():
+    md = "falei de cálculo ontem"
+    [m] = mdparse.find_mentions(md, ["Cálculo"])
+    assert mdparse.wrap_mention(md, m["start"], m["end"], "Cálculo") == "falei de [[Cálculo|cálculo]] ontem"
+    assert mdparse.wrap_mention("Cálculo", 0, 7, "Cálculo") == "[[Cálculo]]"
+
+
+# ── modelos ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_modelo_troca_variaveis_com_formato():
+    quando = datetime(2026, 12, 4, 9, 5)
+    texto = "# {{title}}\n{{date}} · {{date:DD/MM/YYYY}} · {{time}} · {{ time:HH }}h · {{outra}}"
+    assert templates.render(texto, "Reunião", quando) == "# Reunião\n2026-12-04 · 04/12/2026 · 09:05 · 09h · {{outra}}"
+
+
+def test_modelos_de_exemplo_renderizam_sem_variavel_sobrando():
+    for nome, corpo in templates.SEED.items():
+        saida = templates.render(corpo, "Teste", datetime(2026, 12, 4, 9, 5))
+        assert "{{" not in saida, nome
+        assert mdparse.extract_title(saida) != "Sem título", nome
+
+
+def test_caminho_da_nota_do_dia():
+    assert templates.daily_path("2026-12-04") == "Notas do dia/2026-12-04.md"

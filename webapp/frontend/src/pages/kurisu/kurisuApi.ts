@@ -5,10 +5,13 @@
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type {
-  HomePayload, Note, NoteFilter, NoteSummary, QuickHit, SaveResult, SearchHit, Tree, TrashedNote, VersionFull, VersionRow,
+  BacklinkGroup, HomePayload, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  RenameResult, SaveResult, SearchHit, SyncNameResult, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
 const BASE = '/api/kurisu'
+// `@` e `/` reaproveitam as rotas da Violet (mesma Komi, mesmos provedores de agentes): não há cópia no Caderno.
+const JOURNAL = '/api/journal'
 
 const q = (params: Record<string, string | number | boolean | undefined | null>): string => {
   const usable = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== false)
@@ -34,7 +37,7 @@ export const kurisuApi = {
   get: (id: string) => api.get<Note>(`${BASE}/notes/${id}`),
 
   /** Criar precisa do id de volta para abrir a nota: sem internet, avisa e não cria. */
-  create: (body: { title?: string; folder?: string; body?: string }) =>
+  create: (body: { title?: string; folder?: string; body?: string; template?: string }) =>
     api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes`, body),
 
   /** Grava o texto. `base_hash` = hash do texto que o editor viu. Pode ficar na fila se não houver rede. */
@@ -44,7 +47,7 @@ export const kurisuApi = {
   pin: (id: string, pinned: boolean) => api.patch<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}`, { pinned }),
   rename: (id: string, title: string) => api.patch<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}`, { title }),
   move: (id: string, body: { folder?: string; title?: string }) =>
-    api.post<{ status: 'ok'; note: Note; rewritten_links: number }>(`${BASE}/notes/${id}/move`, body),
+    api.post<{ status: 'ok'; note: Note } & RenameResult>(`${BASE}/notes/${id}/move`, body),
   remove: (id: string) => api.del<{ status: 'ok' }>(`${BASE}/notes/${id}`),
   restore: (id: string) => api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}/restore`, {}),
   purge: (id: string) => api.del<{ status: 'ok' }>(`${BASE}/notes/${id}/purge`),
@@ -56,7 +59,7 @@ export const kurisuApi = {
     api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}/versions/${versionId}/restore`, { base_hash: baseHash }),
 
   createFolder: (path: string) => api.post<{ status: 'ok' }>(`${BASE}/folders`, { path }),
-  renameFolder: (path: string, newPath: string) => api.patch<{ status: 'ok' }>(`${BASE}/folders`, { path, new_path: newPath }),
+  renameFolder: (path: string, newPath: string) => api.patch<{ status: 'ok'; moved: number } & RenameResult>(`${BASE}/folders`, { path, new_path: newPath }),
   /** DELETE com corpo: o `api.del` base não envia JSON, então a chamada fica aqui. */
   deleteFolder: async (path: string, confirm: boolean): Promise<{ status: 'ok'; trashed?: number }> => {
     const res = await authFetch(`${BASE}/folders`, {
@@ -65,6 +68,29 @@ export const kurisuApi = {
     if (!res.ok) throw await errorFromResponse(res)
     return res.json()
   },
+
+  // ── links e conexões ──
+  backlinks: (id: string) => api.get<{ items: BacklinkGroup[] }>(`${BASE}/notes/${id}/backlinks`),
+  unlinked: (id: string) => api.get<{ items: UnlinkedGroup[] }>(`${BASE}/notes/${id}/unlinked`),
+  /** Transforma uma menção (ou todas as de uma nota) em `[[link]]`. `baseHash` é o hash da nota de ORIGEM. */
+  linkMention: (id: string, body: { source_id: string; base_hash: string; start?: number; end?: number; all?: boolean }) =>
+    api.post<{ status: 'ok'; linked: number; note: NoteSummary }>(`${BASE}/notes/${id}/link-mention`, body),
+  /** O título assentou: o servidor renomeia o arquivo (se a nota segue o título) e reescreve os links das outras notas. */
+  syncName: (id: string) => api.post<{ status: 'ok' } & SyncNameResult>(`${BASE}/notes/${id}/sync-name`, {}),
+  suggest: (query: string, limit = 8) => api.get<{ items: NoteSuggestion[] }>(`${BASE}/notes/suggest${q({ q: query, limit })}`),
+  resolve: (target: string, from?: string) => api.get<{ note: NoteBrief | null }>(`${BASE}/resolve${q({ target, from })}`),
+
+  // ── nota do dia e modelos ──
+  daily: (date?: string) => api.get<{ created: boolean; note: Note }>(`${BASE}/daily${q({ date })}`),
+  templates: () => api.get<{ items: TemplateItem[] }>(`${BASE}/templates`),
+  /** Texto do modelo com `{{title}}`/`{{date}}`/`{{time}}` trocados, para inserir no cursor (`title` = a nota onde entra). */
+  renderTemplate: (id: string, title: string) => api.get<{ text: string }>(`${BASE}/templates/${id}/render${q({ title })}`),
+  saveTemplate: (noteId: string, name?: string) => api.post<{ status: 'ok'; note: Note }>(`${BASE}/templates`, { note_id: noteId, name }),
+
+  // ── `@` (Komi) e `/` (outros agentes) — rotas da Violet ──
+  people: (query: string) => api.get<{ people: PersonSuggestion[] }>(`${JOURNAL}/people/suggest${q({ q: query })}`),
+  refProviders: () => api.get<RefProvider[]>(`${JOURNAL}/refs/providers`),
+  refSearch: (agent: string, query: string) => api.get<{ results: RefResult[] }>(`${JOURNAL}/refs/search${q({ agent, q: query })}`),
 
   search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
   quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),

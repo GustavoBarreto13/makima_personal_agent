@@ -24,8 +24,11 @@ def tools(monkeypatch):
         return _f
 
     for nome in ("update_note", "create_note", "get_note", "move_note", "delete_note", "list_notes",
-                 "delete_folder", "restore_version", "search_notes"):
+                 "delete_folder", "restore_version", "search_notes", "sync_name"):
         monkeypatch.setattr(router_mod.notes, nome, falsa(nome))
+    for nome in ("backlinks", "unlinked_mentions", "link_mention", "suggest_notes", "resolve_link", "daily_note",
+                 "list_templates", "save_as_template", "render_template"):
+        monkeypatch.setattr(router_mod.connections, nome, falsa(nome))
     return chamadas, respostas
 
 
@@ -98,3 +101,64 @@ def test_idempotencia_cobre_post_e_patch_das_notas():
     assert not is_eligible("PATCH", "/api/kurisu/notes/3f2a/move")
     assert not is_eligible("DELETE", "/api/kurisu/notes/3f2a")
     assert not is_eligible("PATCH", "/api/tasks/12")
+
+
+# ── fatia 2: links, backlinks, nota do dia e modelos ─────────────────────────────
+
+def test_suggest_nao_e_lido_como_id_de_nota(client_logado, tools):
+    chamadas, _ = tools
+    r = client_logado.get("/api/kurisu/notes/suggest?q=li")
+    assert r.status_code == 200
+    assert [c[0] for c in chamadas] == ["suggest_notes"]
+
+
+def test_backlinks_e_mencoes_chamam_a_nota_certa(client_logado, tools):
+    chamadas, _ = tools
+    assert client_logado.get("/api/kurisu/notes/abc/backlinks").status_code == 200
+    assert client_logado.get("/api/kurisu/notes/abc/unlinked").status_code == 200
+    assert [(c[0], c[1]["args"]) for c in chamadas] == [("backlinks", ("abc",)), ("unlinked_mentions", ("abc",))]
+
+
+def test_link_mention_exige_posicao_ou_all(client_logado, tools):
+    r = client_logado.post("/api/kurisu/notes/abc/link-mention", json={"source_id": "s1", "base_hash": "h"})
+    assert r.status_code == 422
+    ok = client_logado.post("/api/kurisu/notes/abc/link-mention", json={"source_id": "s1", "base_hash": "h", "all": True})
+    assert ok.status_code == 200
+    assert [c for c in tools[0] if c[0] == "link_mention"][0][1]["all_mentions"] is True
+
+
+def test_link_mention_com_posicao(client_logado, tools):
+    r = client_logado.post("/api/kurisu/notes/abc/link-mention", json={"source_id": "s1", "base_hash": "h", "start": 3, "end": 9})
+    assert r.status_code == 200
+    kw = [c for c in tools[0] if c[0] == "link_mention"][0][1]
+    assert (kw["start"], kw["end"]) == (3, 9)
+
+
+def test_erro_de_regra_nas_rotas_novas_vira_400(client_logado, tools):
+    _, respostas = tools
+    respostas["daily_note"] = {"status": "error", "message": "Data inválida. Use AAAA-MM-DD."}
+    r = client_logado.get("/api/kurisu/daily?date=ontem")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Data inválida. Use AAAA-MM-DD."
+
+
+def test_criar_nota_repassa_o_modelo_e_sync_name_funciona(client_logado, tools):
+    chamadas, respostas = tools
+    respostas["sync_name"] = {"status": "ok", "renamed": True, "rewritten_links": 2}
+    assert client_logado.post("/api/kurisu/notes", json={"title": "Reunião", "template": "Reunião"}).status_code == 201
+    assert [c for c in chamadas if c[0] == "create_note"][0][1]["template"] == "Reunião"
+    r = client_logado.post("/api/kurisu/notes/abc/sync-name")
+    assert r.status_code == 200 and r.json()["rewritten_links"] == 2
+
+
+def test_resolver_link_usa_o_parametro_from(client_logado, tools):
+    chamadas, _ = tools
+    assert client_logado.get("/api/kurisu/resolve?target=Pasta/Nota&from=n1").status_code == 200
+    assert [c for c in chamadas if c[0] == "resolve_link"][0][1]["args"] == ("Pasta/Nota", "n1")
+
+
+def test_modelos_listar_e_salvar(client_logado, tools):
+    assert client_logado.get("/api/kurisu/templates").status_code == 200
+    assert client_logado.get("/api/kurisu/templates/abc/render?title=Minha%20nota").status_code == 200
+    r = client_logado.post("/api/kurisu/templates", json={"note_id": "abc", "name": "Meu modelo"})
+    assert r.status_code == 201

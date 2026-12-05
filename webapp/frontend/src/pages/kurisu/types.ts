@@ -16,12 +16,20 @@ export interface NoteSummary {
 
 export interface OutlineEntry { level: 1 | 2 | 3; text: string; from: number }
 
+export interface NotePerson { id: string; name: string }
+export interface NoteRef { agent: string; entity_type: string; entity_id: string; label: string }
+
 export interface Note extends NoteSummary {
   body_md: string
   /** SHA-256 do texto: é o `base_hash` da próxima gravação. */
   content_hash: string
   frontmatter: Record<string, unknown>
   outline: OutlineEntry[]
+  /** O nome do arquivo acompanha o `# Título` (nota criada pela web). */
+  follow_title: boolean
+  /** Pessoas (Komi) citadas com `@` e itens de outros agentes citados com `/`, lidos do texto. */
+  people: NotePerson[]
+  refs: NoteRef[]
 }
 
 export interface TrashedNote extends NoteSummary { deleted_at: string }
@@ -57,3 +65,31 @@ export type NoteFilter =
   | { kind: 'pinned' }
   | { kind: 'folder'; path: string }
   | { kind: 'tag'; path: string }
+
+// ── links, conexões, modelos e nota do dia (fatia 2) ─────────────────────────────────────────────────────────────
+
+/** Nota citada por outra: o que o painel Conexões mostra. */
+export interface NoteBrief { id: string; title: string; path: string; folder: string; updated_at: string }
+
+export interface BacklinkGroup {
+  note: NoteBrief
+  links: Array<{ kind: 'wikilink' | 'embed'; heading: string | null; context: string }>
+}
+
+export interface UnlinkedMention { start: number; end: number; text: string; context: string }
+export interface UnlinkedGroup { note: NoteBrief & { content_hash: string }; mentions: UnlinkedMention[] }
+
+/** Sugestão do `[[`: `insert` é o que vai entre os colchetes (o caminho completo quando o nome é repetido). */
+export interface NoteSuggestion extends NoteBrief { name: string; insert: string; ambiguous: boolean }
+
+export interface TemplateItem extends NoteBrief { name: string; preview: string }
+
+export interface RenameResult { rewritten_links: number; rewritten_notes: number }
+export interface SyncNameResult extends RenameResult { renamed: boolean; note: Note }
+
+export interface PersonSuggestion { id: string; name: string; relationship: string | null; avatar_url: string | null; alias: string | null }
+export interface RefProvider { key: string; aliases: string[]; label: string; hint: string }
+export interface RefResult {
+  agent: string; entity_type: string; entity_id: string; label: string
+  sublabel: string | null; cover_url: string | null; deep_link: string | null; token: string
+}
