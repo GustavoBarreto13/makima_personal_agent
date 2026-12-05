@@ -334,3 +334,49 @@ def test_rotas_do_espelho_exigem_login(client_anonimo):
     assert client_anonimo.get("/api/kurisu/sync/preview").status_code == 401
     assert client_anonimo.post("/api/kurisu/sync/run").status_code == 401
     assert client_anonimo.post("/api/kurisu/sync/connect", json={}).status_code == 401
+
+
+# ── IA da Kurisu (fatia 6) ──────────────────────────────────────────────────────────────────────────────────
+
+def test_perguntar_repassa_a_pergunta_e_valida_o_tamanho(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.ai, "ask", lambda q: visto.append(q) or {"status": "ok", "found": False, "answer": "x", "sources": []})
+    assert client_logado.post("/api/kurisu/ask", json={"question": "O que escrevi sobre foco?"}).status_code == 200
+    assert visto == ["O que escrevi sobre foco?"]
+    assert client_logado.post("/api/kurisu/ask", json={"question": "a"}).status_code == 422
+    assert client_logado.post("/api/kurisu/ask", json={"question": "x" * 601}).status_code == 422
+    monkeypatch.setattr(router_mod.ai, "ask", lambda q: {"status": "error", "message": "O Gemini não respondeu."})
+    assert client_logado.post("/api/kurisu/ask", json={"question": "tudo bem?"}).status_code == 400
+
+
+def test_proposta_da_ia_so_aceita_as_quatro_acoes(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.ai, "propose", lambda nid, act: visto.append((nid, act)) or {"status": "ok", "empty": True})
+    for act in ("summary", "links", "tags", "tasks"):
+        assert client_logado.post(f"/api/kurisu/notes/n1/ai/{act}").status_code == 200
+    assert [a for _, a in visto] == ["summary", "links", "tags", "tasks"]
+    assert client_logado.post("/api/kurisu/notes/n1/ai/apagar").status_code == 422
+    monkeypatch.setattr(router_mod.ai, "propose", lambda nid, act: {"status": "error", "message": "Nota curta demais."})
+    assert client_logado.post("/api/kurisu/notes/n1/ai/summary").status_code == 400
+
+
+def test_aceite_repassa_texto_ou_itens_conforme_a_acao(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.ai, "accept", lambda nid, act, items, base_hash="": visto.append((act, items, base_hash)) or {"status": "ok"})
+    client_logado.post("/api/kurisu/notes/n1/ai/summary/accept", json={"base_hash": "h", "text": "Resumo."})
+    client_logado.post("/api/kurisu/notes/n1/ai/tags/accept", json={"base_hash": "h", "items": ["a", "b"]})
+    client_logado.post("/api/kurisu/notes/n1/ai/tasks/accept", json={"items": [{"title": "Ligar", "due": None}]})
+    assert visto == [("summary", "Resumo.", "h"), ("tags", ["a", "b"], "h"), ("tasks", [{"title": "Ligar", "due": None}], "")]
+    assert client_logado.post("/api/kurisu/notes/n1/ai/tags/accept", json={"items": ["x"] * 21}).status_code == 422
+
+
+def test_aceite_com_nota_mudada_passa_como_200_conflict(client_logado, monkeypatch):
+    monkeypatch.setattr(router_mod.ai, "accept", lambda *a, **k: {"status": "conflict", "message": "A nota mudou desde a proposta."})
+    r = client_logado.post("/api/kurisu/notes/n1/ai/summary/accept", json={"base_hash": "velho", "text": "x"})
+    assert r.status_code == 200 and r.json()["status"] == "conflict"
+
+
+def test_rotas_da_ia_exigem_login(client_anonimo):
+    assert client_anonimo.post("/api/kurisu/ask", json={"question": "foco?"}).status_code == 401
+    assert client_anonimo.post("/api/kurisu/notes/n1/ai/summary").status_code == 401
+    assert client_anonimo.post("/api/kurisu/notes/n1/ai/summary/accept", json={}).status_code == 401

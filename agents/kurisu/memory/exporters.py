@@ -120,6 +120,58 @@ def export_tarefas(cur, since: "datetime | None") -> list:
     return docs
 
 
+#: Pastas do Caderno que não entram na memória: a wiki (e o `index.md`) já têm corpus próprio e os modelos são esqueleto.
+CADERNO_EXCLUIDAS = ("wiki/", "Modelos/")
+CADERNO_MAX_CHARS = 8000
+
+
+def export_caderno(cur, since: "datetime | None") -> list:
+    """Exporta as notas do Caderno (spec 080, fatia 6) — 1 documento por nota, para a busca semântica da Kurisu.
+
+    Fica de fora o que o corpus da wiki já cobre (`wiki/…` e `index.md`) e os modelos. O `source_ref` é
+    `note:<id>`, então o nome do arquivo no corpus é `AAAA-MM-DD__note-<id>.md` — é por ele que `notes/ai.py`
+    descobre a nota de volta. O texto é o da nota sem o frontmatter, com o título no topo, cortado em
+    `CADERNO_MAX_CHARS`. A data do documento é a da última edição em UTC-3. Nota editada muda o hash e é
+    reenviada pelo sync; nota na lixeira sai do corpus (o prune cuida).
+
+    Args:
+        cur: Cursor psycopg2 **read-only**.
+        since: Ignorado — o diff por hash do sync decide o que mudou.
+
+    Returns:
+        Lista de `MemoryDoc` do domínio "caderno".
+    """
+    cur.execute(
+        """
+        SELECT id, path, title, body_md, (updated_at AT TIME ZONE 'America/Sao_Paulo')::date AS dia
+        FROM kurisu_notes
+        WHERE deleted_at IS NULL AND btrim(body_md) <> ''
+        ORDER BY updated_at
+        """
+    )
+    docs: list = []
+    for note_id, path, title, body, dia in cur.fetchall():
+        if path == "index.md" or any(path.startswith(p) for p in CADERNO_EXCLUIDAS):
+            continue
+        texto = body
+        if texto.startswith("---"):                     # frontmatter fora: é metadado, não conteúdo
+            fim = texto.find("\n---", 3)
+            texto = texto[fim + 4:] if fim >= 0 else texto
+        texto = texto.strip()
+        if len(texto) < 20:
+            continue
+        docs.append(
+            MemoryDoc(
+                texto=f"Nota do Caderno: {title} ({path})\n\n{texto[:CADERNO_MAX_CHARS]}",
+                domain="caderno",
+                doc_date=dia,
+                source_ref=f"note:{note_id}",
+                source_type="individual",
+            )
+        )
+    return docs
+
+
 # --- Próximos exporters a implementar (fase 028 / US4) ---------------------------------
 # Ainda faltam 6 dos 8 domínios. Cada novo exporter segue a mesma forma dos acima:
 # uma consulta SELECT só de leitura + a montagem de objetos MemoryDoc.

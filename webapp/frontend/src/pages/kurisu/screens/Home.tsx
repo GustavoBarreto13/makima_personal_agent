@@ -1,15 +1,18 @@
 // Início: o caderno de relance — fixadas e recentes, e um atalho para escrever.
 
+import { useState } from 'react'
 import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
 import { fmtNumber, fmtRelative } from '../../../design/core/format'
 import { localDay } from '../lib/dates'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
 import { useLoad } from '../lib/useLoad'
+import { AskDialog } from '../components/AskDialog'
 import type { NoteSummary } from '../types'
 
 export function Home() {
   const k = useKurisu()
+  const [asking, setAsking] = useState(false)
   const { state, retry } = useLoad(() => kurisuApi.home(), [k.rev, k.listRev])
 
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
@@ -38,8 +41,10 @@ export function Home() {
           <Button icon="calendar" onClick={() => void k.openDaily()}>Nota de hoje</Button>
           <Button icon="search" kbd="Ctrl+O" onClick={k.openQuick}>Abrir nota</Button>
           <Button variant="ghost" icon="journal" onClick={k.newFromTemplate}>De um modelo</Button>
+          <Button variant="ghost" icon="sparkles" onClick={() => setAsking(true)}>Perguntar às notas</Button>
         </>}
       />
+      {asking && <AskDialog onClose={() => setAsking(false)} onOpenNote={(id) => k.openNote(id)} />}
       {pinned.length > 0 && (
         <section aria-label="Fixadas">
           <SectionHeader title="Fixadas" />

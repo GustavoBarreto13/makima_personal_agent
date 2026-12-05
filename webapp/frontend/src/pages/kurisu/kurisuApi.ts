@@ -5,7 +5,7 @@
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type {
-  Attachment, BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
   RenameResult, SaveResult, SearchHit, SectionResult, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
@@ -125,6 +125,14 @@ export const kurisuApi = {
   syncRestoreMerge: (id: number, side: 'ours' | 'theirs') => api.post<{ status: string }>(`${BASE}/sync/merges/${id}/restore`, { side }),
   syncConnect: (enabled = true) => api.post<SyncConnectResult>(`${BASE}/sync/connect`, { enabled }),
   syncRun: () => api.post<{ status: 'started' | 'busy'; message?: string }>(`${BASE}/sync/run`, {}),
+
+  // ── IA da Kurisu (fatia 6): perguntar às notas e propostas que o usuário aceita ou descarta ──
+  ask: (question: string) => api.post<AskResult>(`${BASE}/ask`, { question }),
+  /** Proposta da IA para a nota. Não grava nada. */
+  aiPropose: (id: string, action: AiAction) => api.post<AiProposal>(`${BASE}/notes/${id}/ai/${action}`, {}),
+  /** Aplica o que foi aceito: `summary` → `text`; `links`/`tags`/`tasks` → `items`. `base_hash` = o da proposta. */
+  aiAccept: (id: string, action: AiAction, body: { base_hash?: string; text?: string; items?: unknown[] }) =>
+    api.post<AiAcceptResult>(`${BASE}/notes/${id}/ai/${action}/accept`, body),
 
   search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
   quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),

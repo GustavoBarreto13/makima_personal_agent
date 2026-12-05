@@ -1170,6 +1170,14 @@ As rotas `@` (pessoas) e `/` (itens de outros agentes) do editor reaproveitam `G
 | `POST` | `/api/kurisu/sync/connect` | `{enabled?: true}`: liga (confere o acesso e devolve `remote_notes`, `local_notes`, `message`) ou desliga (`false`). 400 com a causa se falta configuração, o token foi recusado ou o repositório está vazio |
 | `POST` | `/api/kurisu/sync/run` | "Sincronizar agora": 202 `{status: "started"}` e roda em segundo plano (acompanhe por `GET /sync`); `{status: "busy"}` se já há um ciclo; 400 se não configurado ou desligado |
 
+IA da Kurisu (fatia 6). A IA só **propõe**: nada é gravado até o aceite, e o servidor revalida tudo no aceite. Falha do Gemini = 400 com a mensagem; nada é gravado.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `POST` | `/api/kurisu/ask` | Body `{question}` (3–600 caracteres). Responde **só com o que está nas notas**: `{status, found, answer, sources[{n, note_id, title, path}]}`, com citações `[1]`, `[2, 3]` no texto que abrem a nota de origem. Sem nota que responda, ou sem citação válida, `found: false` e a frase "Não encontrei nas suas notas…" (nunca inventa). Busca por texto sempre; soma a busca semântica (Vertex RAG) só se `VERTEX_RAG_CORPUS` estiver definido |
+| `POST` | `/api/kurisu/notes/{id}/ai/{action}` | `action` = `summary` \| `links` \| `tags` \| `tasks` (outra → 422). Devolve a proposta `{status, action, note_id, base_hash, empty, summary \| links[{note_id, title, path, reason}] \| tags[] \| tasks[{title, due}]}`; `base_hash` é o hash da nota que a IA leu. 400 se a nota tem menos de 40 caracteres |
+| `POST` | `/api/kurisu/notes/{id}/ai/{action}/accept` | Aplica o que foi aceito. Body `{base_hash?, text?, items?}`: `summary` → `text`; `links` → `items` = ids de notas (os inexistentes e a própria nota são descartados); `tags` → `items` = tags (validadas pelo reconhecedor do editor); `tasks` → `items` = `[{title, due}]`, criadas na Kaguya (`{status, created[], failed[]}`). Escrita acrescenta ao **fim** da nota com origem `ai` no histórico de versões. Hash velho = `200 {status: "conflict", message}` sem gravar e **sem** criar cópia de conflito |
+
 Rotas de nota (continuação):
 
 | Método | Caminho | Descrição |

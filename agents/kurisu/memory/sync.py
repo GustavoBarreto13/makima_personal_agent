@@ -30,7 +30,7 @@ from vertexai.preview import rag
 
 from agents.kurisu.memory import store
 from agents.kurisu.memory.render import PREFIXO_OPERACIONAL
-from agents.kurisu.memory.exporters import export_diario, export_tarefas
+from agents.kurisu.memory.exporters import export_caderno, export_diario, export_tarefas
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +49,7 @@ _CHUNK_OVERLAP = 100
 EXPORTERS = {
     "diario": export_diario,
     "tarefas": export_tarefas,
+    "caderno": export_caderno,   # notas do Caderno (spec 080, fatia 6), sem o que o corpus da wiki já cobre
     # TODO (US4) — replicar o padrão dos exporters acima nos domínios restantes:
     # "financas": export_financas,   # Nami    — resumo datado de gastos
     # "pessoas": export_pessoas,     # Komi    — 1 doc individual por pessoa

@@ -41,7 +41,7 @@ montado como sub-app Starlette sob `/mcp/<domínio>`:
 | `/mcp/marin` | `agents/marin/toolset.py` | E6 |
 | `/mcp/mai` | `agents/mai/toolset.py` | E6 |
 | `/mcp/lucy` | `agents/lucy/toolset.py` | E6 |
-| `/mcp/kurisu` | `agents/kurisu/toolset.py` + `item_note_tools.py` | E6 (`buscar_na_base`) + spec 080 (`anotar_no_item`, só neste host; o `kurisu_agent` ADK continua somente leitura) |
+| `/mcp/kurisu` | `agents/kurisu/toolset.py` + `item_note_tools.py` + `caderno_tools.py` | E6 (`buscar_na_base`) + spec 080 (`anotar_no_item` e, na fatia 6, `buscar_notas`/`ler_nota`/`criar_nota`/`anexar_na_nota`/`anexar_na_nota_do_dia` do Caderno, só neste host, só acrescentam; o `kurisu_agent` ADK continua somente leitura) |
 | `/mcp/journal` | `agents/journal/toolset.py` (`violet_agent` — pacote continua `journal`, personalidade Violet) | Ativação da Violet, fora da E6 |
 | `/mcp/calendar` | `mcp_servers/calendar/server.py` (reaproveitado — só muda transporte, stdio→HTTP) | E1 |
 | `/mcp/legacy` | `legacy.py` — 1 tool (`perguntar_makima_legado`), sem domínio pra rotear | E2, some na E7 |

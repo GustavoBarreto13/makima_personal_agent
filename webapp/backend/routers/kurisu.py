@@ -15,7 +15,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from agents.kurisu.notes import attachments, entities, git_sync
+from agents.kurisu.notes import ai, attachments, entities, git_sync
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
 from webapp.backend.deps import require_user
@@ -293,6 +293,41 @@ def save_template(body: SaveTemplateBody):
 def search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=50)):
     """Busca por texto (ignora acento), com trecho destacado."""
     return _check_result(notes.search_notes(q, limit=limit))
+
+
+# ── IA da Kurisu (fatia 6) ──────────────────────────────────────────────────────────────────────────────────
+
+class AskBody(BaseModel):
+    question: str = Field(..., min_length=3, max_length=600)
+
+
+class AiAcceptBody(BaseModel):
+    """O que o usuário aceitou: ``summary`` → texto; ``links`` → ids de notas; ``tags`` → tags; ``tasks`` → ``{title, due}``."""
+    base_hash: str = Field("", max_length=64)
+    text: Optional[str] = Field(None, max_length=4000)
+    items: list = Field(default_factory=list, max_length=20)
+
+
+AiAction = Literal["summary", "links", "tags", "tasks"]
+
+
+@router.post("/ask")
+def ask(body: AskBody):
+    """Pergunta às notas: resposta com citações que abrem as notas de origem, ou ``found: false`` (não inventa)."""
+    return _check_result(ai.ask(body.question))
+
+
+@router.post("/notes/{note_id}/ai/{action}")
+def ai_propose(note_id: str, action: AiAction):
+    """Proposta da IA para a nota (resumo, links, tags ou tarefas). **Não grava nada.**"""
+    return _check_result(ai.propose(note_id, action))
+
+
+@router.post("/notes/{note_id}/ai/{action}/accept")
+def ai_accept(note_id: str, action: AiAction, body: AiAcceptBody):
+    """Aplicar o que o usuário aceitou: escreve na nota (hash velho = ``status: conflict``) ou cria as tarefas na Kaguya."""
+    items = body.text if action == "summary" else body.items
+    return _check_result(ai.accept(note_id, action, items or "", base_hash=body.base_hash))
 
 
 # ── Notas ligadas a itens dos agentes (fatia 3) ────────────────────────────────────────────────────────────

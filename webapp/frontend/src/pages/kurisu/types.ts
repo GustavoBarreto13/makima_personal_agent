@@ -36,6 +36,21 @@ export interface Note extends NoteSummary {
 
 export interface TrashedNote extends NoteSummary { deleted_at: string }
 
+// ── IA da Kurisu (fatia 6) ──
+export interface AskSource { n: number; note_id: string; title: string; path: string }
+export interface AskResult { status: 'ok'; found: boolean; answer: string; sources: AskSource[] }
+export type AiAction = 'summary' | 'links' | 'tags' | 'tasks'
+interface ProposalBase { status: 'ok'; note_id: string; base_hash: string; empty: boolean }
+export type AiProposal =
+  | (ProposalBase & { action: 'summary'; summary: string })
+  | (ProposalBase & { action: 'links'; links: Array<{ note_id: string; title: string; path: string; reason: string }> })
+  | (ProposalBase & { action: 'tags'; tags: string[] })
+  | (ProposalBase & { action: 'tasks'; tasks: Array<{ title: string; due: string | null }> })
+export type AiAcceptResult =
+  | { status: 'ok'; note: Note }
+  | { status: 'ok'; created: string[]; failed: string[] }
+  | { status: 'conflict'; message: string }
+
 /** `count` = com as subpastas; `direct` (só pastas) = as que estão direto nela, o que a lista mostra ao abrir. */
 export interface TreeNode { name: string; path: string; count: number; direct?: number; children: TreeNode[] }
 

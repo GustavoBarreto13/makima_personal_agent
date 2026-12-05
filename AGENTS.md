@@ -282,7 +282,8 @@ makima_personal_agent/
 │   │   ├── violet_context.py  # contexto lido antes de aconselhar: diário, conselhos, Kaguya, sinais, valores (spec 076)
 │   │   ├── violet_tools.py    # tools da Violet que dependem da Kurisu, para o Hermes (spec 076)
 │   │   ├── item_note_tools.py # `anotar_no_item`: o Hermes acrescenta texto à nota do Caderno de um livro/filme/anime/série/pessoa (spec 080) — só no host MCP
-│   │   ├── models.py          # VIOLET_MODEL — modelo único da IA da Violet (spec 076)
+│   │   ├── caderno_tools.py   # tools do Caderno para o Hermes: `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` (spec 080 fatia 6) — só no host MCP, só acrescentam
+│   │   ├── models.py          # VIOLET_MODEL — modelo único da IA da Violet (spec 076) + KURISU_MODEL (IA do Caderno, spec 080)
 │   │   ├── memory/      # memória unificada (spec 028): exporters.py, render.py, store.py, sync.py
 │   │   ├── komi_provider.py # provedor da Komi: notas do Caderno na Memória da pessoa (`kurisu_note`) — spec 080
 │   │   ├── notes/       # Caderno (spec 080): schema_pg.sql/schema.py, paths.py + mdparse.py + rules.py + templates.py (motores PUROS), links.py (índice de links), tools.py (CRUD, pastas, lixeira, versões, busca), tools_links.py (backlinks, menções, nota do dia, modelos), sections.py (PURO: seções/sessões/citações das notas de item) + entities.py (vínculo nota ↔ item de agente, sync nos dois sentidos, `write_section`) + session_sync.py (regra de sessões compartilhada pelas pontes) + attachments.py (anexos: imagem/PDF no GCS, dedup por sha256, `KURISU_ATTACHMENTS_BUCKET`) + git_sync.py/merge3.py (espelho Git com o vault do Obsidian pela API do GitHub; merge de 3 vias por linha, motor puro; job `notes_git_sync`) — AGENTS.md próprio

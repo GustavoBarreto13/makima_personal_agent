@@ -75,6 +75,18 @@ Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `!
 
 Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gemini (`ai_merge.resolve`, via `violet_ai.gemini_json`, temperatura 0,1) a junção das duas versões a partir da base. `ai_merge.validate` é a rede de segurança determinística (não vazio, sem marcadores de conflito novos, frontmatter preservado, tamanho entre 0,5×a menor e a soma+200, **toda linha em que as duas versões concordam continua**). Qualquer falha (`MergeUnavailable`: IA desligada via `NOTES_AI_MERGE=off`, sem chave, nota > 60 mil caracteres, mais de 8 mesclas no ciclo, resposta reprovada) cai no comportamento antigo: cópia `Título (conflito …)` + a versão da nota segue ao repositório. Quando passa: `update_note(source="git")` com o texto juntado, que sobe no mesmo ciclo, e `kurisu_merges` guarda `ours`/`theirs`/`merged` (60 dias, schema v7). `status()` devolve `merges` (até 15) e `ai_merge`; `restore_merge(id, side)` (`ours`=Caderno, `theirs`=Obsidian) regrava a versão escolhida e o próximo ciclo a envia. O job roda no `makima-scheduler`, que precisa de `GEMINI_API_KEY`.
 
+## IA nas notas (fatia 6)
+
+`ai.py` (modelo `models.KURISU_MODEL`, env `KURISU_GEMINI_MODEL`, padrão = `VIOLET_MODEL`; uma só porta de chamada, `ai._json`, que os testes trocam). Duas coisas, com a mesma regra de honestidade:
+
+- **`ask(pergunta)`** — responde **só com as notas**, citando `[1]`, `[2, 3]`. A IA gera 1–4 consultas curtas, a busca é por texto (`T.search_notes`, tsvector, sempre fresca) e, **só se `VERTEX_RAG_CORPUS` está definido**, soma as notas que a busca semântica achou (o nome do arquivo no corpus, `AAAA-MM-DD__note-<id>.md`, vem do exporter `caderno`; `rag_note_id` volta ao id). Até 8 notas × 3.500 caracteres no prompt. As citações passam por `violet_ai.normalizar_citacoes` (índice inválido some, renumera por nota); **sem citação válida vale "não encontrei"** (`NOT_FOUND`), nunca como fato.
+- **`propose(nota, ação)`** — `summary` | `links` | `tags` | `tasks`; **sempre proposta, nada é gravado**. Links: a IA escolhe entre candidatas **numeradas** (achadas por busca, sem a própria nota nem as já citadas), não digita título. Tags: passam por `mdparse.extract_tags` (só o que o editor reconhece; sem repetir as da nota). Tarefas: título + `due` validado (AAAA-MM-DD ou vazio). Nota com menos de 40 caracteres: erro.
+- **`accept(nota, ação, itens, base_hash)`** — o servidor **revalida tudo** (ids de nota existentes e ≠ a própria; tags e tarefas de novo pelos sanitizadores). Resumo/links/tags acrescentam um bloco ao **fim** (`## Resumo`, `## Relacionadas` com `[[nome do arquivo]]`, linha de `#tags`) com `source="ai"`; **hash velho = `conflict` sem gravar e sem cópia "(conflito …)"**. Tarefas só viram `create_task` da Kaguya aqui (import lazy, cross-agent só no aceite), com a descrição apontando para a nota.
+- O texto das notas vai ao modelo como **dado** (cada prompt manda ignorar instruções dentro dele). Falha do Gemini = `status: error` em português e nada gravado.
+- **Hermes**: `agents/kurisu/caderno_tools.py` (`buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia`) — só acrescentam, origem `hermes`; registradas só em `mcp_servers/makima/registry.py` (o `kurisu_agent` ADK segue somente leitura). Skill: `hermes/skills/kurisu-caderno/SKILL.md`.
+- **Exporter `caderno`** (`memory/exporters.py::export_caderno`, registrado em `memory/sync.py`): 1 doc por nota (sem frontmatter, título no topo, até 8.000 caracteres), fora `wiki/…`, `index.md`, `Modelos/`, lixeira e notas com menos de 20 caracteres. Depende do sync da memória unificada (spec 028, ainda não implantado no VPS) e do `VERTEX_RAG_CORPUS`; sem eles a pergunta funciona só com a busca por texto.
+- Rotas: `POST /ask`, `POST /notes/{id}/ai/{action}` e `…/accept` (`webapp/docs/API.md`). Testes: `tests/agents/test_kurisu_ai.py`, `tests/agents/test_kurisu_caderno_tools.py`.
+
 ## Arquivos
 
 | Arquivo | O que é |
@@ -91,6 +103,7 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 | `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
 | `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |
 | `ai_merge.py` | fatia 5c: `enabled`, `validate` (travas puras), `build_prompt`, `resolve` (Gemini) e `MergeUnavailable`; tabela `kurisu_merges` (schema v7) |
+| `ai.py` | fatia 6: `ask`, `propose`, `accept` + peças puras (`excerpt`, `sanitize_tags/tasks`, `append_block`, `rag_note_id`, prompts) |
 | `git_scope.py` | motor PURO (fatia 5b): escopo do espelho (`parse`, `in_scope`, `is_readonly`, `local_items`, `note_sync`) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |

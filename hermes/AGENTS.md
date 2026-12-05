@@ -157,6 +157,7 @@ manual por SSH (ou repetir o comando acima manualmente).
 | `skills/komi-pessoas/SKILL.md` | Regras de comportamento do domínio Komi (pessoas) | Estático — versionado |
 | `skills/lucy-email/SKILL.md` | Regras de comportamento do domínio Lucy (email) | Estático — versionado |
 | `skills/kurisu-conhecimento/SKILL.md` | Regras de comportamento do domínio Kurisu (conhecimento) | Estático — versionado |
+| `skills/kurisu-caderno/SKILL.md` | Caderno de notas da Kurisu (spec 080): `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` — só acrescenta, nunca substitui nem apaga | Estático — versionado |
 | `MEMORY.md`, `USER.md`, `sessions.db`, `platforms/whatsapp/session/` | Memória de longo prazo, sessões, pareamento WhatsApp | **Não existem aqui** — vivem só no volume `hermes_data`, nunca versionados |
 
 ## Changelog de ajustes de persona (`SOUL.md`, 14/ago/2026)

@@ -135,9 +135,9 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 ## Phase 7: User Story 6 — IA da Kurisu nas notas (P3) — *épico*
 
-- [ ] T065 [US6] Exporter `export_caderno` em `agents/kurisu/memory/exporters.py` (registrado em `EXPORTERS`, exclui caminhos já cobertos pelo corpus da wiki)
-- [ ] T066 [US6] `agents/kurisu/notes/ai.py` + `KURISU_MODEL` em `models.py`: `ask(question)` (RAG + fallback tsvector, citações que abrem a nota, "não encontrei" sem base) e ações `summary|links|tags|tasks` sempre como **proposta**; rotas `ask` e `notes/{id}/ai/*`; "extrair tarefas" cria na Kaguya só após aceite
-- [ ] T067 [US6] UI "Perguntar" (Início) e painel de propostas na nota; `agents/kurisu/toolset.py` ganha `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia`, `buscar_notas`, `ler_nota` + `hermes/skills/kurisu-caderno/SKILL.md`
+- [x] T065 [US6] Exporter `export_caderno` em `agents/kurisu/memory/exporters.py` (registrado em `EXPORTERS`, exclui caminhos já cobertos pelo corpus da wiki)
+- [x] T066 [US6] `agents/kurisu/notes/ai.py` + `KURISU_MODEL` em `models.py`: `ask(question)` (RAG + fallback tsvector, citações que abrem a nota, "não encontrei" sem base) e ações `summary|links|tags|tasks` sempre como **proposta**; rotas `ask` e `notes/{id}/ai/*`; "extrair tarefas" cria na Kaguya só após aceite
+- [x] T067 [US6] UI "Perguntar" (Início) e painel de propostas na nota; as 5 tools do Caderno (`agents/kurisu/caderno_tools.py`, registradas só no host MCP — o `kurisu_agent` ADK segue somente leitura) ganham `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia`, `buscar_notas`, `ler_nota` + `hermes/skills/kurisu-caderno/SKILL.md`
 
 ## Phase 8: Polish e fechamento
 

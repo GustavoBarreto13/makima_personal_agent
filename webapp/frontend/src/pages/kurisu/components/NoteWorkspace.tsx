@@ -15,7 +15,8 @@ import { openAttachment, sendAttachment } from '../lib/attachments'
 import { findLinked } from '../lib/links'
 import type { Outcome } from '../lib/saver'
 import { useTitleFollow } from '../lib/useTitleFollow'
-import type { Note, NoteSummary, RefProvider, TreeNode } from '../types'
+import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../types'
+import { AiDialog } from './AiDialog'
 import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
 import { MoveDialog, VersionsDialog } from './Dialogs'
@@ -59,6 +60,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const [words, setWords] = useState(0)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<'versions' | 'move' | null>(null)
+  const [ai, setAi] = useState<AiAction | null>(null)
   const [tries, setTries] = useState(0)
   /** Sobe a cada gravação do texto: o painel Conexões se refaz. */
   const [connKey, setConnKey] = useState(0)
@@ -356,7 +358,27 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     } catch { toast('Não foi possível salvar o modelo.', { tone: 'error' }) }
   }
 
+  const openAi = async (action: AiAction) => {
+    // Grava o que está pendente antes: a IA lê o texto salvo e o aceite usa o hash dele.
+    const id = loadedId.current
+    const text = editorRef.current?.getText()
+    if (id && text != null) await k.saver.submit(id, text)
+    setAi(action)
+  }
+
+  const onAiApplied = (n: Note) => {
+    k.saver.rebase(n.id, n.body_md, n.content_hash)
+    editorRef.current?.replaceText(n.body_md)
+    setNote(n)
+    setWords(n.words)
+    k.reload()
+  }
+
   const menuItems: MenuItem[] = [
+    { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void openAi('summary') },
+    { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
+    { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
+    { id: 'ai-tasks', label: 'IA: extrair tarefas…', onSelect: () => void openAi('tasks') },
     { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
     { id: 'template', label: 'Salvar como modelo', onSelect: () => void saveAsTemplate() },
     { id: 'versions', label: 'Versões…', onSelect: () => void openVersions() },
@@ -448,6 +470,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
+      {ai && <AiDialog noteId={note.id} action={ai} onClose={() => setAi(null)} onApplied={onAiApplied} />}
     </div>
   )
 }

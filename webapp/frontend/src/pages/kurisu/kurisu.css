@@ -232,3 +232,27 @@
 .kr-sync-merge-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .kr-sync-preview { display: flex; flex-direction: column; gap: 8px; }
 .kr-pend { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--ds-warn); vertical-align: middle; }
+
+/* IA da Kurisu (fatia 6): perguntar às notas e propostas que o usuário aceita ou descarta */
+.kr-ai { display: flex; flex-direction: column; gap: 12px; }
+.kr-ai-wait { margin-top: 12px; }
+.kr-ai-answer { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ds-line); display: flex; flex-direction: column; gap: 10px; }
+.kr-ai-q { margin: 0; color: var(--ds-ink-3); font-size: var(--ds-text-sm); overflow-wrap: anywhere; }
+.kr-ai-text { margin: 0; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kr-ai-none { margin: 0; display: flex; align-items: flex-start; gap: 6px; color: var(--ds-ink-2); }
+.kr-ai-none svg { flex: none; margin-top: 3px; }
+.kr-cite {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin: 0 1px; padding: 0 5px;
+  border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-paper-2); color: var(--ds-ink-1);
+  font: inherit; font-size: var(--ds-text-xs); font-weight: 600; line-height: 1; vertical-align: baseline; cursor: pointer;
+}
+.kr-cite:hover { background: var(--ds-accent-tint); border-color: var(--ds-accent); }
+.kr-cite:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.kr-ai-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.kr-ai-sources li { display: grid; grid-template-columns: 1.5em minmax(0, max-content) minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.kr-ai-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
+.kr-ai-pick label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.kr-ai-pick input[type='checkbox'] { margin-top: 4px; accent-color: var(--ds-accent); cursor: pointer; }
+.kr-ai-pick span { overflow-wrap: anywhere; }
+.kr-ai-why { display: block; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kr-ai-tags { flex-direction: row; flex-wrap: wrap; gap: 8px 16px; }
