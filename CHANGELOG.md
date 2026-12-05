@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Changed
+- **Caderno da Kurisu:** ao clicar numa pasta, a lista mostra só as notas que estão direto nela, sem as das subpastas (antes misturava tudo, o que ficava inviável com um vault grande). O número ao lado da pasta na barra lateral passa a contar o mesmo que a lista mostra.
 - **Caderno da Kurisu:** uma barra lateral só. As pastas e tags passaram para o menu lateral do shell (no padrão do Design System, como as listas da Kaguya) e a coluna escura extra saiu; a tela de notas ficou com a lista e o editor. No celular as pastas ficam na gaveta, que agora fecha ao escolher uma pasta, tag ou lista (vale também para a Kaguya).
 
 ### Added

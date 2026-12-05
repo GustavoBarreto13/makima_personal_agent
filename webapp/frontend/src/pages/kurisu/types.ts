@@ -36,7 +36,8 @@ export interface Note extends NoteSummary {
 
 export interface TrashedNote extends NoteSummary { deleted_at: string }
 
-export interface TreeNode { name: string; path: string; count: number; children: TreeNode[] }
+/** `count` = com as subpastas; `direct` (só pastas) = as que estão direto nela, o que a lista mostra ao abrir. */
+export interface TreeNode { name: string; path: string; count: number; direct?: number; children: TreeNode[] }
 
 export interface Tree {
   folders: TreeNode[]

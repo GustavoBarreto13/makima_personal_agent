@@ -154,6 +154,9 @@ def test_arvore_de_pastas_soma_subpastas_e_inclui_vazias():
     assert [(n["name"], n["count"]) for n in tree] == [("Faculdade", 3), ("Inbox", 1), ("Vazia", 0)]
     assert [(c["path"], c["count"]) for c in tree[0]["children"]] == [("Faculdade/Cálculo", 2)]
     assert tree[2]["children"][0]["path"] == "Vazia/Sub"
+    # `direct` = só as notas que estão diretamente na pasta (é o que a lista mostra ao abrir)
+    assert [(n["name"], n["direct"]) for n in tree] == [("Faculdade", 1), ("Inbox", 1), ("Vazia", 0)]
+    assert tree[0]["children"][0]["direct"] == 2
 
 
 def test_arvore_de_tags_conta_cada_nota_uma_vez_por_no():

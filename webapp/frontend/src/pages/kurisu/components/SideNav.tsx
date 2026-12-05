@@ -50,7 +50,7 @@ export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id:
     return (
       <div key={key} className="kr-sn-branch">
         <Item
-          entry={{ id: key, label: node.name, icon: 'folder', hash: kind === 'tag', count: node.count }}
+          entry={{ id: key, label: node.name, icon: 'folder', hash: kind === 'tag', count: kind === 'folder' ? node.direct ?? node.count : node.count }}
           current={view === 'notes' && sameFilter(filter, target)} depth={depth} onGo={() => pick(target)}
           caret={hasKids ? { open, label: `${open ? 'Recolher' : 'Abrir'} ${kind === 'tag' ? '#' : ''}${node.path}`, onToggle: () => toggle(key) } : 'none'}
         />

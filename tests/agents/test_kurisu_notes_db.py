@@ -33,9 +33,12 @@ def test_criar_ler_listar(banco):
     n = _nova(corpo="# Limites\n\nAula de #cálculo sobre limites")
     assert n["path"] == "Faculdade/Cálculo/Limites.md" and n["tags"] == ["cálculo"] and n["title"] == "Limites"
     assert T.get_note(n["id"])["note"]["body_md"].startswith("# Limites")
-    assert [i["id"] for i in T.list_notes(folder="Faculdade")["items"]] == [n["id"]]      # inclui subpastas
+    assert [i["id"] for i in T.list_notes(folder="Faculdade/Cálculo")["items"]] == [n["id"]]
+    assert T.list_notes(folder="Faculdade")["items"] == []      # só o que está direto na pasta: as subpastas ficam para quando se abre a subpasta
     assert [i["id"] for i in T.list_notes(tag="cálculo")["items"]] == [n["id"]]
     assert T.list_notes(untagged=True)["items"] == []
+    solta = _nova("Plano", "Faculdade")
+    assert [i["id"] for i in T.list_notes(folder="Faculdade")["items"]] == [solta["id"]]
 
 
 def test_caminho_unico_ganha_numero(banco):

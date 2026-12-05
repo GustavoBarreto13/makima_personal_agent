@@ -1121,7 +1121,7 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. Tools devolvem `st
 | Método | Caminho | Descrição |
 |---|---|---|
 | `GET` | `/api/kurisu/home` | `{recent, pinned, counts{notes, trash}}` |
-| `GET` | `/api/kurisu/tree` | `{folders, tags, counts{all, untagged, trash}}` — árvores com contagem (pasta inclui subpastas) |
+| `GET` | `/api/kurisu/tree` | `{folders, tags, counts{all, untagged, trash}}` — árvores com contagem (`count` da pasta inclui subpastas; `direct` é só o que está direto nela, igual à lista de `GET /notes?folder=`, que **não** desce às subpastas) |
 | `GET` | `/api/kurisu/notes` | Lista (fixadas primeiro, depois mais recentes). Query: `folder`, `tag`, `q`, `untagged`, `pinned`, `limit` (1–500, padrão 200), `offset`. `{items, has_more}` |
 | `POST` | `/api/kurisu/notes` | Cria (201). Corpo `{title?, folder?, body?, template?}`; caminho colidido ganha ` (2)` |
 | `GET` | `/api/kurisu/notes/{id}` | Nota completa: texto, `content_hash`, tags, frontmatter, sumário |

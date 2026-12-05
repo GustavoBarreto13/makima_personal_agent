@@ -279,8 +279,9 @@ def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: b
     where = ["n.deleted_at IS NULL"]
     params: list[Any] = []
     if folder:
-        where.append("(n.folder = %s OR left(n.folder, %s) = %s)")
-        params += [folder, len(folder) + 1, folder + "/"]
+        # Só as notas que estão DIRETO na pasta: as das subpastas aparecem ao abrir a subpasta.
+        where.append("n.folder = %s")
+        params.append(folder)
     if tag:
         where.append("EXISTS (SELECT 1 FROM kurisu_note_tags t WHERE t.note_id = n.id AND (t.tag = %s OR left(t.tag, %s) = %s))")
         params += [tag, len(tag) + 1, tag + "/"]

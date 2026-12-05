@@ -48,7 +48,8 @@ def _sort_nodes(nodes: list[dict]) -> None:
 
 
 def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] = ()) -> list[dict]:
-    """Árvore de pastas. ``count`` = notas na pasta e subpastas; pastas vazias entram com 0.
+    """Árvore de pastas. ``count`` = notas na pasta e subpastas; ``direct`` = só as que estão
+    diretamente nela (é o que a lista mostra ao abrir a pasta); pastas vazias entram com 0.
 
     Args:
         note_folders: Uma entrada por nota ativa (a pasta dela; ``''`` na raiz é ignorada).
@@ -62,7 +63,7 @@ def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] 
         if node:
             return node
         i = path.rfind("/")
-        node = {"name": path if i < 0 else path[i + 1:], "path": path, "count": 0, "children": []}
+        node = {"name": path if i < 0 else path[i + 1:], "path": path, "count": 0, "direct": 0, "children": []}
         by_path[path] = node
         if i < 0:
             roots.append(node)
@@ -79,6 +80,7 @@ def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] 
         parts = folder.split("/")
         for n in range(1, len(parts) + 1):
             ensure("/".join(parts[:n]))["count"] += 1
+        by_path[folder]["direct"] += 1
     _sort_nodes(roots)
     return roots
 
