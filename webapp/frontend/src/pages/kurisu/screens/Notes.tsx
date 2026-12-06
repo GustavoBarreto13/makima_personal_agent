@@ -6,6 +6,7 @@ import { EmptyState, Icon, IconButton, Menu, Page, type MenuItem } from '../../.
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { NameDialog } from '../components/Dialogs'
+import { MoveFolderDialog, treeMenuItems } from '../components/FolderActions'
 import { NoteList } from '../components/NoteList'
 import { NoteWorkspace } from '../components/NoteWorkspace'
 import { useKurisu } from '../context'
@@ -24,6 +25,7 @@ export function Notes() {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [folderMenu, setFolderMenu] = useState(false)
   const [whereMenu, setWhereMenu] = useState(false)
+  const [moving, setMoving] = useState<string | null>(null)
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const active = noteId ? 'note' : 'list'
 
@@ -57,6 +59,8 @@ export function Notes() {
   const folderItems: MenuItem[] = filter.kind === 'folder' ? [
     { id: 'rename', label: 'Renomear a pasta…', onSelect: () => setDialog({ kind: 'rename-folder', path: filter.path }) },
     { id: 'sub', label: 'Nova subpasta…', onSelect: () => k.newFolder(`${filter.path}/`) },
+    // Mover, subir/descer e o espaço (Pessoal/Trabalho) valem também aqui: é o caminho do celular, sem arrastar.
+    ...treeMenuItems(k, 'folder', filter.path, setMoving),
     { id: 'delete', label: 'Apagar a pasta…', onSelect: () => void deleteFolder(filter.path) },
   ] : []
 
@@ -101,6 +105,7 @@ export function Notes() {
         </main>
       </div>
 
+      {moving && <MoveFolderDialog k={k} path={moving} onClose={() => setMoving(null)} />}
       {dialog?.kind === 'rename-folder' && (
         <NameDialog title="Renomear a pasta" label="Novo caminho" hint="Mudar o caminho move as notas junto." initial={dialog.path} confirmLabel="Renomear"
           onClose={() => setDialog(null)}

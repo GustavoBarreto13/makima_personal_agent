@@ -34,6 +34,11 @@ def _check_result(result: dict) -> dict:
     return result
 
 
+Space = Literal["all", "personal", "work"]
+# Espaço Trabalho/Pessoal (fatia 7a): a nota herda o da pasta. `all` (padrão) não filtra.
+_SPACE_Q = Query("all", description="all | personal | work — a nota herda o espaço da pasta")
+
+
 # ── Modelos ───────────────────────────────────────────────────────────────────
 
 class CreateNoteBody(BaseModel):
@@ -92,6 +97,19 @@ class RenameFolderBody(BaseModel):
     new_path: str = Field(..., min_length=1, max_length=400)
 
 
+class TreeOrderBody(BaseModel):
+    """Ordem manual de um grupo de irmãs: ``ordered`` = caminhos completos, na ordem desejada, todos filhos de ``parent``."""
+
+    kind: Literal["folder", "tag"]
+    parent: str = Field("", max_length=400)
+    ordered: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class FolderSpaceBody(BaseModel):
+    path: str = Field(..., min_length=1, max_length=400)
+    space: Optional[Literal["personal", "work"]] = Field(None, description="null = herdar da pasta-mãe")
+
+
 class DeleteFolderBody(BaseModel):
     path: str = Field(..., min_length=1, max_length=400)
     confirm: bool = False
@@ -108,10 +126,11 @@ def list_notes(
     pinned: bool = False,
     limit: int = Query(200, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    space: Space = _SPACE_Q,
 ):
     """Listar notas (fixadas primeiro, depois as mais recentes), com filtros."""
     return _check_result(notes.list_notes(folder=folder, tag=tag, q=q, untagged=untagged, pinned=pinned,
-                                          limit=limit, offset=offset))
+                                          limit=limit, offset=offset, space=space))
 
 
 @router.post("/notes", status_code=201)
@@ -225,27 +244,33 @@ def list_trash():
 
 
 @router.get("/tree")
-def get_tree():
-    """Árvore de pastas (principal), de tags (secundária) e contagens."""
-    return _check_result(notes.get_tree())
+def get_tree(space: Space = _SPACE_Q):
+    """Árvore de pastas (principal), de tags (secundária) e contagens, na ordem manual de cada nível."""
+    return _check_result(notes.get_tree(space=space))
+
+
+@router.put("/tree/order")
+def set_tree_order(body: TreeOrderBody):
+    """Gravar a ordem manual de pastas ou tags irmãs (regrava a lista inteira)."""
+    return _check_result(notes.set_tree_order(body.kind, body.parent, body.ordered))
 
 
 @router.get("/home")
-def home():
+def home(space: Space = _SPACE_Q):
     """Início: recentes, fixadas e contagens."""
-    return _check_result(notes.home())
+    return _check_result(notes.home(space=space))
 
 
 @router.get("/stats")
-def get_stats(year: int = Query(0, ge=0, le=2200), month: Optional[int] = Query(None, ge=1, le=12)):
+def get_stats(year: int = Query(0, ge=0, le=2200), month: Optional[int] = Query(None, ge=1, le=12), space: Space = _SPACE_Q):
     """Estatísticas do ano (ou de um mês) no contrato `StatsPayload` do Design System."""
-    return _check_result(stats.get_stats_payload(year, month))
+    return _check_result(stats.get_stats_payload(year, month, space=space))
 
 
 @router.get("/graph")
-def get_graph(note_id: Optional[str] = Query(None), depth: int = Query(1, ge=1, le=stats.GRAPH_MAX_DEPTH)):
+def get_graph(note_id: Optional[str] = Query(None), depth: int = Query(1, ge=1, le=stats.GRAPH_MAX_DEPTH), space: Space = _SPACE_Q):
     """Grafo de notas: global (as mais ligadas) ou local (em volta de `note_id`)."""
-    return _check_result(stats.get_graph(note_id, depth))
+    return _check_result(stats.get_graph(note_id, depth, space=space))
 
 
 # ── Pastas ────────────────────────────────────────────────────────────────────
@@ -260,6 +285,12 @@ def create_folder(body: FolderBody):
 def rename_folder(body: RenameFolderBody):
     """Renomear/mover pasta; os caminhos das notas dentro dela são reescritos."""
     return _check_result(notes.rename_folder(body.path, body.new_path))
+
+
+@router.put("/folders/space")
+def set_folder_space(body: FolderSpaceBody):
+    """Escolher o espaço (Pessoal/Trabalho) de uma pasta; `null` volta a herdar da pasta-mãe."""
+    return _check_result(notes.set_folder_space(body.path, body.space))
 
 
 @router.delete("/folders")
@@ -303,9 +334,9 @@ def save_template(body: SaveTemplateBody):
 # ── Busca ─────────────────────────────────────────────────────────────────────
 
 @router.get("/search")
-def search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=50)):
+def search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=50), space: Space = _SPACE_Q):
     """Busca por texto (ignora acento), com trecho destacado."""
-    return _check_result(notes.search_notes(q, limit=limit))
+    return _check_result(notes.search_notes(q, limit=limit, space=space))
 
 
 # ── IA da Kurisu (fatia 6) ──────────────────────────────────────────────────────────────────────────────────
@@ -325,9 +356,9 @@ AiAction = Literal["summary", "links", "tags", "tasks"]
 
 
 @router.post("/ask")
-def ask(body: AskBody):
+def ask(body: AskBody, space: Space = _SPACE_Q):
     """Pergunta às notas: resposta com citações que abrem as notas de origem, ou ``found: false`` (não inventa)."""
-    return _check_result(ai.ask(body.question))
+    return _check_result(ai.ask(body.question, space=space))
 
 
 @router.post("/notes/{note_id}/ai/{action}")
@@ -460,6 +491,6 @@ def sync_run(background: BackgroundTasks):
 
 
 @router.get("/quick")
-def quick(q: str = Query("", max_length=200), limit: int = Query(20, ge=1, le=50)):
+def quick(q: str = Query("", max_length=200), limit: int = Query(20, ge=1, le=50), space: Space = _SPACE_Q):
     """Seletor rápido (Ctrl+O): notas por título."""
-    return _check_result(notes.quick_find(q, limit=limit))
+    return _check_result(notes.quick_find(q, limit=limit, space=space))

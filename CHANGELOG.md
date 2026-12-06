@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Caderno da Kurisu — ordem e espaço na barra lateral (fatia 7a):** pastas e tags agora se reordenam arrastando (alça à esquerda; segurar no celular; ou o menu "…" com Subir/Descer na barra e **Mover para…**). Soltar uma pasta dentro de outra muda o caminho, com confirmação que diz quantas notas mudam. Cada pasta pode ser **Pessoal** ou **Trabalho** (as subpastas e notas herdam; sem escolha, é Pessoal) e um seletor **Tudo · Pessoal · Trabalho** no topo filtra Início, lista, árvore, busca, ⌘K, Estatísticas, Grafo e Perguntar às notas. Ordem e espaço ficam só no banco (schema 9: `kurisu_folder_prefs`, `kurisu_tag_prefs`) e não alteram o espelho Git nem o Hermes. Rotas `PUT /api/kurisu/tree/order` e `PUT /api/kurisu/folders/space`, e `?space=` nas leituras.
+
 ## [0.64.0] - 2026-12-05
 
 Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e backlinks, pontes com Frieren/Akane/Marin/Mai/Komi, anexos, espelho Git com o Obsidian, IA nas notas, Estatísticas e Grafo.

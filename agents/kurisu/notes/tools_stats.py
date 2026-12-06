@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from agents.kurisu.notes import rules, templates
-from agents.kurisu.notes.tools import _cursor, _err
+from agents.kurisu.notes.tools import _cursor, _err, _space_folders
 from agents.komi.tools_stats import MESES, compute_streaks, period_bounds
 
 # Quantas notas/arestas o grafo devolve no máximo (o desenho fica ilegível e pesado acima disso).
@@ -131,23 +131,29 @@ _ESCRITA = "n.deleted_at IS NULL AND n.last_source <> 'git'"
 _DIA = "(%s AT TIME ZONE 'America/Sao_Paulo')::date"
 
 
-def _totais(cur, inicio: date, fim: date) -> dict:
+def _in(alias: str, folders: list[str] | None) -> str:
+    """Trecho SQL do filtro de espaço (``folders`` = pastas do espaço; ``None`` = sem filtro). Parâmetro ``%(sp)s``."""
+    return "" if folders is None else f" AND {alias}.folder = ANY(%(sp)s)"
+
+
+def _totais(cur, inicio: date, fim: date, folders: list[str] | None = None) -> dict:
     """Notas e palavras escritas num intervalo (dias locais de São Paulo)."""
     cur.execute(
         f"SELECT COUNT(*) AS notas, COALESCE(SUM(n.word_count), 0) AS palavras FROM kurisu_notes n "
-        f"WHERE {_ESCRITA} AND {_DIA % 'n.created_at'} BETWEEN %(a)s AND %(b)s",
-        {"a": inicio, "b": fim},
+        f"WHERE {_ESCRITA}{_in('n', folders)} AND {_DIA % 'n.created_at'} BETWEEN %(a)s AND %(b)s",
+        {"a": inicio, "b": fim, "sp": folders},
     )
     r = cur.fetchone()
     return {"notes": int(r["notas"]), "words": int(r["palavras"])}
 
 
-def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
+def get_stats_payload(year: int = 0, month: int | None = None, space: str | None = None) -> dict:
     """Estatísticas do Caderno de um ano (ou de um mês dele) no contrato ``StatsPayload``.
 
     Args:
         year: Ano (0 = ano corrente em America/Sao_Paulo).
         month: Mês 1–12 para fechar o foco num mês; ``None`` = ano inteiro.
+        space: ``'personal'``/``'work'`` conta só as notas das pastas daquele espaço; ``'all'``/vazio = tudo.
 
     Returns:
         ``{"status": "ok", **StatsPayload}`` ou ``{"status": "error", "message": ...}``.
@@ -159,84 +165,87 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
     inicio, fim, ini_ant, fim_ant = period_bounds(year, month, hoje)
     daily_folder = templates.DAILY_FOLDER
     with _cursor() as cur:
-        totals, prev_totals = _totais(cur, inicio, fim), _totais(cur, ini_ant, fim_ant)
+        fl = _space_folders(cur, space)
+        sp = {"sp": fl}
+        totals, prev_totals = _totais(cur, inicio, fim, fl), _totais(cur, ini_ant, fim_ant, fl)
 
         # Atividade do ano: uma ocorrência por nota e dia em que foi criada ou editada.
         cur.execute(
             f"""
             SELECT dia::text AS dia, COUNT(*) AS n FROM (
-                SELECT DISTINCT n.id, {_DIA % 'n.created_at'} AS dia FROM kurisu_notes n WHERE {_ESCRITA}
+                SELECT DISTINCT n.id, {_DIA % 'n.created_at'} AS dia FROM kurisu_notes n WHERE {_ESCRITA}{_in('n', fl)}
                 UNION
-                SELECT DISTINCT n.id, {_DIA % 'n.updated_at'} AS dia FROM kurisu_notes n WHERE {_ESCRITA}
+                SELECT DISTINCT n.id, {_DIA % 'n.updated_at'} AS dia FROM kurisu_notes n WHERE {_ESCRITA}{_in('n', fl)}
             ) t WHERE dia BETWEEN %(a)s AND %(b)s GROUP BY dia ORDER BY dia
             """,
-            {"a": date(year, 1, 1), "b": date(year, 12, 31)},
+            {"a": date(year, 1, 1), "b": date(year, 12, 31), **sp},
         )
         daily = [{"date": r["dia"], "value": int(r["n"])} for r in cur.fetchall()]
 
         # Retrato de hoje: totais, ligações e órfãs (sem ligação nenhuma, nem entrando nem saindo).
-        cur.execute("SELECT COUNT(*) AS n FROM kurisu_notes WHERE deleted_at IS NULL")
+        cur.execute(f"SELECT COUNT(*) AS n FROM kurisu_notes n WHERE n.deleted_at IS NULL{_in('n', fl)}", sp)
         total = int(cur.fetchone()["n"])
         cur.execute(
-            """
+            f"""
             SELECT COUNT(*) AS n FROM kurisu_note_links l
-            JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL
-            JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL
+            JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL{_in('s', fl)}
+            JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL{_in('t', fl)}
             WHERE l.source_id <> l.target_id
-            """
+            """,
+            sp,
         )
         ligacoes = int(cur.fetchone()["n"])
-        orfas_sql = """
+        orfas_sql = f"""
             FROM kurisu_notes n
-            WHERE n.deleted_at IS NULL AND n.folder NOT LIKE %(daily)s
-              AND NOT EXISTS (SELECT 1 FROM kurisu_note_links l JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL
+            WHERE n.deleted_at IS NULL AND n.folder NOT LIKE %(daily)s{_in('n', fl)}
+              AND NOT EXISTS (SELECT 1 FROM kurisu_note_links l JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL{_in('s', fl)}
                               WHERE l.target_id = n.id AND l.source_id <> n.id)
-              AND NOT EXISTS (SELECT 1 FROM kurisu_note_links l JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM kurisu_note_links l JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL{_in('t', fl)}
                               WHERE l.source_id = n.id AND l.target_id <> n.id)
         """
-        cur.execute(f"SELECT COUNT(*) AS n {orfas_sql}", {"daily": daily_folder + "%"})
+        cur.execute(f"SELECT COUNT(*) AS n {orfas_sql}", {"daily": daily_folder + "%", **sp})
         orfas = int(cur.fetchone()["n"])
         cur.execute(
             f"SELECT n.title, {_DIA % 'NOW()'} - {_DIA % 'n.updated_at'} AS dias {orfas_sql} ORDER BY n.updated_at, n.title LIMIT %(k)s",
-            {"daily": daily_folder + "%", "k": RANK_SIZE},
+            {"daily": daily_folder + "%", "k": RANK_SIZE, **sp},
         )
         mais_paradas = [{"label": r["title"], "count": int(r["dias"])} for r in cur.fetchall()]
 
         cur.execute(
-            """
+            f"""
             SELECT t.title AS label, COUNT(DISTINCT l.source_id) AS count
             FROM kurisu_note_links l
-            JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL
-            JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL
+            JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL{_in('t', fl)}
+            JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL{_in('s', fl)}
             WHERE l.source_id <> l.target_id
             GROUP BY t.id, t.title ORDER BY count DESC, t.title LIMIT %(k)s
             """,
-            {"k": RANK_SIZE},
+            {"k": RANK_SIZE, **sp},
         )
         mais_linkadas = [dict(r) for r in cur.fetchall()]
 
         cur.execute(
-            """
+            f"""
             SELECT g.tag AS label, COUNT(*) AS count FROM kurisu_note_tags g
-            JOIN kurisu_notes n ON n.id = g.note_id AND n.deleted_at IS NULL
+            JOIN kurisu_notes n ON n.id = g.note_id AND n.deleted_at IS NULL{_in('n', fl)}
             GROUP BY g.tag ORDER BY count DESC, g.tag LIMIT %(k)s
             """,
-            {"k": RANK_SIZE},
+            {"k": RANK_SIZE, **sp},
         )
         tags = [{"label": "#" + r["label"], "count": r["count"]} for r in cur.fetchall()]
 
         cur.execute(
-            "SELECT n.folder AS label, COUNT(*) AS count FROM kurisu_notes n WHERE n.deleted_at IS NULL "
+            f"SELECT n.folder AS label, COUNT(*) AS count FROM kurisu_notes n WHERE n.deleted_at IS NULL{_in('n', fl)} "
             "GROUP BY n.folder ORDER BY count DESC, n.folder LIMIT %(k)s",
-            {"k": RANK_SIZE},
+            {"k": RANK_SIZE, **sp},
         )
         pastas = [{"label": r["label"] or "Raiz", "count": r["count"]} for r in cur.fetchall()]
 
-        cur.execute("SELECT title, word_count FROM kurisu_notes WHERE deleted_at IS NULL ORDER BY word_count DESC, title LIMIT 1")
+        cur.execute(f"SELECT n.title, n.word_count FROM kurisu_notes n WHERE n.deleted_at IS NULL{_in('n', fl)} ORDER BY n.word_count DESC, n.title LIMIT 1", sp)
         r = cur.fetchone()
         longest = {"title": r["title"], "words": int(r["word_count"])} if r and r["word_count"] else None
 
-        cur.execute(f"SELECT MIN(EXTRACT(YEAR FROM {_DIA % 'created_at'}))::int AS ano FROM kurisu_notes n WHERE {_ESCRITA}")
+        cur.execute(f"SELECT MIN(EXTRACT(YEAR FROM {_DIA % 'created_at'}))::int AS ano FROM kurisu_notes n WHERE {_ESCRITA}{_in('n', fl)}", sp)
         primeiro = cur.fetchone()["ano"]
 
     payload = build_stats_payload(
@@ -315,19 +324,25 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
     }
 
 
-def get_graph(note_id: str | None = None, depth: int = 1) -> dict:
+def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = None) -> dict:
     """Grafo de notas: global (as mais ligadas) ou local (em volta de ``note_id``).
 
     Args:
         note_id: Nota central; ``None`` = grafo global.
         depth: Saltos a partir da nota central (1 a 3).
+        space: ``'personal'``/``'work'`` desenha só as notas (e ligações entre elas) daquele espaço. A nota central
+            entra sempre, mesmo de outro espaço.
 
     Returns:
         ``{"status": "ok", nodes, edges, truncated, scope}`` ou erro se a nota não existe.
     """
     with _cursor() as cur:
+        fl = _space_folders(cur, space)
         cur.execute("SELECT id, title, folder FROM kurisu_notes WHERE deleted_at IS NULL")
         notas = [dict(r) for r in cur.fetchall()]
+        if fl is not None:
+            keep = set(fl)
+            notas = [n for n in notas if n["folder"] in keep or n["id"] == note_id]
         if note_id is not None and not any(n["id"] == note_id for n in notas):
             return _err("Nota não encontrada.")
         cur.execute(
@@ -338,5 +353,8 @@ def get_graph(note_id: str | None = None, depth: int = 1) -> dict:
             """
         )
         arestas = [(r["source_id"], r["target_id"]) for r in cur.fetchall()]
+    if fl is not None:
+        ids = {n["id"] for n in notas}
+        arestas = [(a, b) for a, b in arestas if a in ids and b in ids]
     grafo = build_graph(notas, arestas, center=note_id, depth=depth)
     return {"status": "ok", "scope": "local" if note_id else "global", **grafo}

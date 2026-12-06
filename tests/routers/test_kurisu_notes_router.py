@@ -24,7 +24,8 @@ def tools(monkeypatch):
         return _f
 
     for nome in ("update_note", "create_note", "get_note", "move_note", "delete_note", "list_notes",
-                 "delete_folder", "restore_version", "search_notes", "sync_name"):
+                 "delete_folder", "restore_version", "search_notes", "sync_name", "get_tree", "home", "quick_find",
+                 "set_tree_order", "set_folder_space"):
         monkeypatch.setattr(router_mod.notes, nome, falsa(nome))
     for nome in ("backlinks", "unlinked_mentions", "link_mention", "suggest_notes", "resolve_link", "daily_note",
                  "list_templates", "save_as_template", "render_template"):
@@ -340,12 +341,12 @@ def test_rotas_do_espelho_exigem_login(client_anonimo):
 
 def test_perguntar_repassa_a_pergunta_e_valida_o_tamanho(client_logado, monkeypatch):
     visto = []
-    monkeypatch.setattr(router_mod.ai, "ask", lambda q: visto.append(q) or {"status": "ok", "found": False, "answer": "x", "sources": []})
+    monkeypatch.setattr(router_mod.ai, "ask", lambda q, space="all": visto.append(q) or {"status": "ok", "found": False, "answer": "x", "sources": []})
     assert client_logado.post("/api/kurisu/ask", json={"question": "O que escrevi sobre foco?"}).status_code == 200
     assert visto == ["O que escrevi sobre foco?"]
     assert client_logado.post("/api/kurisu/ask", json={"question": "a"}).status_code == 422
     assert client_logado.post("/api/kurisu/ask", json={"question": "x" * 601}).status_code == 422
-    monkeypatch.setattr(router_mod.ai, "ask", lambda q: {"status": "error", "message": "O Gemini não respondeu."})
+    monkeypatch.setattr(router_mod.ai, "ask", lambda q, space="all": {"status": "error", "message": "O Gemini não respondeu."})
     assert client_logado.post("/api/kurisu/ask", json={"question": "tudo bem?"}).status_code == 400
 
 
@@ -378,13 +379,16 @@ def test_aceite_com_nota_mudada_passa_como_200_conflict(client_logado, monkeypat
 
 def test_stats_e_grafo_repassam_parametros_e_validam(client_logado, monkeypatch):
     visto = []
-    monkeypatch.setattr(router_mod.stats, "get_stats_payload", lambda y, m: visto.append(("stats", y, m)) or {"status": "ok"})
-    monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d: visto.append(("graph", n, d)) or {"status": "ok"})
+    monkeypatch.setattr(router_mod.stats, "get_stats_payload", lambda y, m, space="all": visto.append(("stats", y, m, space)) or {"status": "ok"})
+    monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d, space="all": visto.append(("graph", n, d, space)) or {"status": "ok"})
     assert client_logado.get("/api/kurisu/stats?year=2026&month=3").status_code == 200
     assert client_logado.get("/api/kurisu/stats").status_code == 200
     assert client_logado.get("/api/kurisu/graph?note_id=n1&depth=2").status_code == 200
     assert client_logado.get("/api/kurisu/graph").status_code == 200
-    assert visto == [("stats", 2026, 3), ("stats", 0, None), ("graph", "n1", 2), ("graph", None, 1)]
+    assert visto == [("stats", 2026, 3, "all"), ("stats", 0, None, "all"), ("graph", "n1", 2, "all"), ("graph", None, 1, "all")]
+    assert client_logado.get("/api/kurisu/stats?space=work").status_code == 200
+    assert client_logado.get("/api/kurisu/graph?space=personal").status_code == 200
+    assert visto[-2:] == [("stats", 0, None, "work"), ("graph", None, 1, "personal")]
     assert client_logado.get("/api/kurisu/stats?month=13").status_code == 422
     assert client_logado.get("/api/kurisu/graph?depth=9").status_code == 422
 
@@ -398,3 +402,48 @@ def test_rotas_da_ia_exigem_login(client_anonimo):
     assert client_anonimo.post("/api/kurisu/ask", json={"question": "foco?"}).status_code == 401
     assert client_anonimo.post("/api/kurisu/notes/n1/ai/summary").status_code == 401
     assert client_anonimo.post("/api/kurisu/notes/n1/ai/summary/accept", json={}).status_code == 401
+
+
+# ── fatia 7a: ordem de pastas/tags e espaço Trabalho/Pessoal ────────────────────────────────────────────────────
+
+def _kw(chamadas, nome):
+    return [kw for n, kw in chamadas if n == nome][-1]
+
+
+@pytest.mark.parametrize("rota,tool", [("/api/kurisu/notes", "list_notes"), ("/api/kurisu/tree", "get_tree"),
+                                       ("/api/kurisu/home", "home"), ("/api/kurisu/quick", "quick_find"),
+                                       ("/api/kurisu/search?q=x", "search_notes")])
+def test_espaco_chega_nas_tools_e_o_padrao_e_tudo(client_logado, tools, rota, tool):
+    sep = "&" if "?" in rota else "?"
+    assert client_logado.get(rota).status_code == 200
+    assert _kw(tools[0], tool)["space"] == "all"
+    assert client_logado.get(f"{rota}{sep}space=work").status_code == 200
+    assert _kw(tools[0], tool)["space"] == "work"
+    assert client_logado.get(f"{rota}{sep}space=ambos").status_code == 422
+
+
+def test_ordenar_arvore_repassa_e_valida(client_logado, tools):
+    r = client_logado.put("/api/kurisu/tree/order", json={"kind": "folder", "parent": "A", "ordered": ["A/y", "A/x"]})
+    assert r.status_code == 200
+    assert tools[0][-1][1]["args"] == ("folder", "A", ["A/y", "A/x"])
+    assert client_logado.put("/api/kurisu/tree/order", json={"kind": "outra", "ordered": ["a"]}).status_code == 422
+    assert client_logado.put("/api/kurisu/tree/order", json={"kind": "tag", "ordered": []}).status_code == 422
+    tools[1]["set_tree_order"] = {"status": "error", "message": "Só dá para ordenar irmãs."}
+    r = client_logado.put("/api/kurisu/tree/order", json={"kind": "tag", "ordered": ["a"]})
+    assert r.status_code == 400 and r.json()["detail"] == "Só dá para ordenar irmãs."
+
+
+def test_espaco_da_pasta_aceita_null_para_herdar(client_logado, tools):
+    assert client_logado.put("/api/kurisu/folders/space", json={"path": "Trabalho", "space": "work"}).status_code == 200
+    assert tools[0][-1][1]["args"] == ("Trabalho", "work")
+    assert client_logado.put("/api/kurisu/folders/space", json={"path": "Trabalho", "space": None}).status_code == 200
+    assert tools[0][-1][1]["args"] == ("Trabalho", None)
+    assert client_logado.put("/api/kurisu/folders/space", json={"path": "Trabalho", "space": "ambos"}).status_code == 422
+
+
+def test_perguntar_repassa_o_espaco(client_logado, monkeypatch):
+    visto = []
+    monkeypatch.setattr(router_mod.ai, "ask", lambda q, space="all": visto.append(space) or {"status": "ok", "found": False, "answer": "x", "sources": []})
+    client_logado.post("/api/kurisu/ask?space=work", json={"question": "O que escrevi?"})
+    client_logado.post("/api/kurisu/ask", json={"question": "O que escrevi?"})
+    assert visto == ["work", "all"]

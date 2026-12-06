@@ -32,7 +32,8 @@ _ADVISORY_KEY = 780_001
 # 6 = `kurisu_git_state.history` (atividade da sincronização), sem migração de dados.
 # 7 = `kurisu_merges` (mesclas por IA do espelho, com as duas versões originais), só tabela nova.
 # 8 = a prévia da lista passou a ser limpa linha a linha (sem `- [x]`, tabela nem callout): a subida recalcula a coluna.
-SCHEMA_VERSION = 8
+# 9 = fatia 7a: `kurisu_folder_prefs` (ordem + espaço Trabalho/Pessoal por pasta) e `kurisu_tag_prefs` (ordem das tags), só tabelas novas.
+SCHEMA_VERSION = 9
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0

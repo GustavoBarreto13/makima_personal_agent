@@ -34,6 +34,32 @@
 .kr-sn-hash { display: inline-grid; place-items: center; width: 18px; flex: none; color: var(--ds-ink-4); font-weight: 600; }
 .kr-sn-item[aria-current="page"] .kr-sn-hash { color: var(--ds-accent-deep); }
 .kr-sn-empty { padding: 4px 10px; color: var(--ds-ink-4); font-size: var(--ds-text-xs); }
+/* arrastar pastas e tags: alça, menu "…", marca do espaço e indicador de onde vai cair */
+.kr-sn-trow { position: relative; border-radius: var(--ds-r-sm); touch-action: manipulation; }
+.kr-sn-trow[data-dragging] { z-index: var(--ds-z-sticky); background: var(--ds-card); box-shadow: var(--ds-shadow-lg); opacity: 0.94; }
+.kr-sn-grip { display: inline-grid; place-items: center; flex: none; width: 16px; height: 28px; margin-inline-start: -6px; padding: 0; border: 0; background: none; color: var(--ds-ink-4); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--ds-dur-1); }
+.kr-sn-grip:active { cursor: grabbing; }
+.kr-sn-trow .ds-iconbtn { opacity: 0; transition: opacity var(--ds-dur-1); }
+.kr-sn-trow:hover .kr-sn-grip, .kr-sn-trow:focus-within .kr-sn-grip, .kr-sn-trow[data-dragging] .kr-sn-grip,
+.kr-sn-trow:hover .ds-iconbtn, .kr-sn-trow:focus-within .ds-iconbtn, .kr-sn-trow .ds-iconbtn[aria-expanded="true"] { opacity: 1; }
+.kr-sn-space { display: inline-grid; place-items: center; flex: none; width: 18px; color: var(--ds-ink-4); }
+.kr-sn-row[data-drop] { position: relative; }
+.kr-sn-row[data-drop="before"]::before, .kr-sn-row[data-drop="after"]::after {
+  content: ''; position: absolute; inset-inline: 4px; height: 2px; border-radius: 2px; background: var(--ds-accent); pointer-events: none;
+}
+.kr-sn-row[data-drop="before"]::before { top: -1px; }
+.kr-sn-row[data-drop="after"]::after { bottom: -1px; }
+.kr-sn-row[data-drop="child"] { border-radius: var(--ds-r-sm); background: var(--ds-accent-tint); outline: 1px dashed var(--ds-accent); outline-offset: -1px; }
+@media (pointer: coarse) { .kr-sn-grip, .kr-sn-trow .ds-iconbtn { opacity: 1; } }
+
+/* escolher pasta ("Mover para…", "Em qual pasta de Trabalho?") */
+.kr-pick { display: flex; flex-direction: column; gap: 2px; max-height: min(52vh, 360px); margin-top: var(--ds-space-3); overflow-y: auto; }
+.kr-pick-row { display: flex; align-items: center; gap: var(--ds-space-2); min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--ds-r-sm); background: none; color: var(--ds-ink-1); font: inherit; text-align: start; cursor: pointer; }
+.kr-pick-row:hover:not(:disabled) { background: var(--ds-card-2); }
+.kr-pick-row[aria-checked="true"] { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.kr-pick-row:disabled { color: var(--ds-ink-4); cursor: default; }
+.kr-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kr-pick-note { color: var(--ds-ink-4); font-size: var(--ds-text-xs); }
 /* barra em ícones (largura média): a árvore aninhada não cabe, ficam só as seções do topo */
 @container ds-frame (min-width: 640px) and (max-width: 899px) { .kr-sn-tree { display: none; } }
 
@@ -287,3 +313,5 @@
 .kr-graph-pick-text { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; }
 .kr-graph-pick-text strong, .kr-graph-pick-text span { overflow-wrap: anywhere; }
 .kr-graph-pick-text span, .kr-graph-hint { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+/* celular: o seletor de espaço entra no topo sem espremer o título (só ícones, mais justo) */
+@media (max-width: 640px) { .ds-tb-right { gap: 4px; } .ds-tb-right .ds-seg-compact button { padding-inline: 7px; } }

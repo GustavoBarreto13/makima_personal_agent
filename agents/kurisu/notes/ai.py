@@ -187,11 +187,11 @@ def rag_note_id(fonte: str) -> str | None:
 
 # ─── Perguntar ──────────────────────────────────────────────────────────────────
 
-def _search_ids(queries: list[str], per_query: int = 6) -> list[str]:
+def _search_ids(queries: list[str], per_query: int = 6, space: str | None = None) -> list[str]:
     """Ids das notas achadas pelo texto, intercalando as consultas (a 1ª de cada uma primeiro)."""
     listas = []
     for q in queries:
-        r = T.search_notes(q, limit=per_query)
+        r = T.search_notes(q, limit=per_query, space=space)
         listas.append([it["note"]["id"] for it in r.get("items", [])])
     seen: list[str] = []
     for depth in range(max((len(x) for x in listas), default=0)):
@@ -219,13 +219,17 @@ def _rag_ids(question: str) -> list[str]:
     return ids
 
 
-def _load_notes(ids: list[str], chars: int = NOTE_CHARS) -> list[dict]:
+def _load_notes(ids: list[str], chars: int = NOTE_CHARS, folders: set[str] | None = None) -> list[dict]:
+    """Carregar as notas (até o limite de trechos). ``folders`` = pastas do espaço ativo; nota de fora é ignorada
+    (a busca semântica não conhece o espaço)."""
     out = []
     for nid in ids:
         r = T.get_note(nid)
         if r.get("status") != "ok":
             continue
         n = r["note"]
+        if folders is not None and n["folder"] not in folders:
+            continue
         out.append({"id": n["id"], "title": n["title"], "path": n["path"], "text": excerpt(n["body_md"], chars)})
     return out
 
@@ -244,8 +248,11 @@ def _citations(text: str, notes: list[dict]) -> tuple[str, list[dict]]:
     return limpo, sources
 
 
-def ask(question: str) -> dict:
-    """Responder uma pergunta com as notas. ``{"status": "ok", "found", "answer", "sources": [{n, note_id, title, path}]}``."""
+def ask(question: str, space: str | None = None) -> dict:
+    """Responder uma pergunta com as notas. ``{"status": "ok", "found", "answer", "sources": [{n, note_id, title, path}]}``.
+
+    ``space`` = ``'personal'``/``'work'`` responde só com as notas das pastas daquele espaço (``'all'``/vazio = todas).
+    """
     q = clean_question(question)
     if len(q) < 3:
         return _err("Escreva a pergunta.")
@@ -257,11 +264,13 @@ def ask(question: str) -> dict:
             raise
         except Exception:  # noqa: BLE001 — consultas ruins não impedem a busca pela própria pergunta
             queries = []
-        ids = _search_ids([*queries, q][:5])
+        ids = _search_ids([*queries, q][:5], space=space)
         for nid in _rag_ids(q):
             if nid not in ids:
                 ids.append(nid)
-        notes = _load_notes(ids[:MAX_NOTES])
+        # Com espaço, a busca semântica (que não filtra) pode trazer notas de fora: olha mais fundo e descarta.
+        scoped = T.space_folders(space)
+        notes = _load_notes(ids if scoped is not None else ids[:MAX_NOTES], folders=scoped)[:MAX_NOTES]
         if not notes:
             return {"status": "ok", "found": False, "answer": NOT_FOUND, "sources": []}
         out = _json(build_ask_prompt(q, notes), ANSWER_SCHEMA)

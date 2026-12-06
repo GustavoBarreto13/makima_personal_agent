@@ -16,6 +16,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
 import { NameDialog, QuickSwitcher, TemplatePicker } from './components/Dialogs'
+import { FolderPickerDialog, newNoteTargets } from './components/FolderActions'
 import { SyncChip } from './components/SyncChip'
 import { SyncDialog } from './components/SyncDialog'
 import { SideNav } from './components/SideNav'
@@ -30,7 +31,7 @@ import { Home } from './screens/Home'
 import { Notes } from './screens/Notes'
 import { Stats } from './screens/Stats'
 import { Trash } from './screens/Trash'
-import type { NoteFilter, NoteSummary } from './types'
+import type { NoteFilter, NoteSummary, SpaceChoice } from './types'
 import './kurisu.css'
 
 // O grafo (desenho + disposição das forças) só carrega quando alguém abre a tela.
@@ -43,6 +44,9 @@ const SUBTITLES: Record<ViewId, string> = {
   home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Quem aponta para quem',
 }
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }]
+const SPACE_OPTIONS: { value: SpaceChoice; label: string; icon: 'apps' | 'work' | 'personal' }[] = [
+  { value: 'all', label: 'Tudo', icon: 'apps' }, { value: 'personal', label: 'Pessoal', icon: 'personal' }, { value: 'work', label: 'Trabalho', icon: 'work' },
+]
 const NO_INDEX: NoteSummary[] = []
 const ALL: NoteFilter = { kind: 'all' }
 /** A lista só recarrega a cada tanto durante a digitação: título, prévia e tags mudam, mas sem uma consulta por gravação. */
@@ -66,6 +70,8 @@ function KurisuApp() {
   const [templatePicker, setTemplatePicker] = useState(false)
   const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null)
   const [syncOpen, setSyncOpen] = useState(false)
+  // Com Trabalho ativo, nota nova na raiz cairia em Pessoal (a raiz é sempre Pessoal): pergunta a pasta antes.
+  const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string } | null>(null)
 
   // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
@@ -84,7 +90,7 @@ function KurisuApp() {
   const syncEnabled = !!sync.st?.enabled
   const openSync = useCallback(() => setSyncOpen(true), [])
 
-  const { state: treeState, retry: retryTree } = useLoad(() => kurisuApi.tree(), [rev, listRev])
+  const { state: treeState, retry: retryTree } = useLoad(() => kurisuApi.tree(prefs.space), [rev, listRev, prefs.space])
   const { state: indexState } = useLoad(() => kurisuApi.list(ALL, 500).then((r) => r.items), [rev, listRev])
   const tree = treeState.status === 'ok' ? treeState.data : null
   const index = indexState.status === 'ok' ? indexState.data : NO_INDEX
@@ -106,6 +112,13 @@ function KurisuApp() {
     if (window.location.hash !== hash) window.history.pushState(window.history.state, '', `${window.location.pathname}${hash}`)
     window.scrollTo?.({ top: 0 })
   }, [adopt])
+
+  // Trocar de espaço: o filtro de pasta/tag que sobrou de outro espaço esvaziaria a lista, então volta a "todas".
+  const changeSpace = useCallback((space: SpaceChoice) => {
+    setPrefs({ space })
+    const f = route.filter
+    if (route.view === 'notes' && !route.noteId && (f.kind === 'folder' || f.kind === 'tag')) goto({ view: 'notes', filter: ALL })
+  }, [setPrefs, route, goto])
 
   const openNote = useCallback((id: string) => goto({ view: 'notes', filter: lastFilter.current, noteId: id }), [goto])
 
@@ -130,6 +143,7 @@ function KurisuApp() {
   const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string }): Promise<string | null> => {
     const filter = lastFilter.current
     const folder = opts?.folder ?? (filter.kind === 'folder' ? filter.path : '')
+    if (!folder && prefs.space === 'work') { setFolderAsk({ title: opts?.title, template: opts?.template }); return null }
     try {
       const r = await kurisuApi.create({ title: opts?.title, folder, template: opts?.template })
       justCreated.current = r.note.id
@@ -140,7 +154,7 @@ function KurisuApp() {
       toast(e instanceof Error && e.message ? e.message : 'Não foi possível criar a nota. Confira a conexão.', { tone: 'error' })
       return null
     }
-  }, [goto, reload])
+  }, [goto, reload, prefs.space])
 
   const openDaily = useCallback(async () => {
     try {
@@ -191,8 +205,13 @@ function KurisuApp() {
         mobileTabs={['home', 'notes', 'trash']}
         primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
         title={TITLES[route.view]}
-        topbarExtra={<SyncChip onOpen={openSync} />}
-        subtitle={SUBTITLES[route.view]}
+        topbarExtra={
+          <>
+            <SegmentedControl label="Espaço" className="ds-seg-compact" value={prefs.space} options={SPACE_OPTIONS} onChange={changeSpace} />
+            <SyncChip onOpen={openSync} />
+          </>
+        }
+        subtitle={prefs.space === 'all' ? SUBTITLES[route.view] : `${SUBTITLES[route.view]} · Espaço: ${prefs.space === 'work' ? 'Trabalho' : 'Pessoal'}`}
         onGoAgent={(to) => navigate(to)}
         art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
         artValue={prefs.art}
@@ -205,6 +224,9 @@ function KurisuApp() {
           { id: 'kurisu.sync', label: 'Sincronizar com o Obsidian…', icon: 'refresh', keywords: 'git github obsidian espelho vault sincronização', run: () => setSyncOpen(true) },
           { id: 'kurisu.graph', label: 'Ver o grafo de notas', icon: 'graph', keywords: 'ligações links mapa conexões', run: () => goto({ view: 'graph', filter: ALL }) },
           { id: 'kurisu.stats', label: 'Ver as estatísticas', icon: 'stats', keywords: 'palavras escritas sequência órfãs números', run: () => goto('stats') },
+          { id: 'kurisu.space.work', label: 'Espaço: só Trabalho', icon: 'work', keywords: 'trabalho pasta filtro', run: () => changeSpace('work') },
+          { id: 'kurisu.space.personal', label: 'Espaço: só Pessoal', icon: 'personal', keywords: 'pessoal pasta filtro', run: () => changeSpace('personal') },
+          { id: 'kurisu.space.all', label: 'Espaço: Tudo', icon: 'apps', keywords: 'todos trabalho pessoal filtro', run: () => changeSpace('all') },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
         ]}
         preferences={
@@ -225,10 +247,18 @@ function KurisuApp() {
           <NameDialog title="Nova pasta" label="Nome da pasta" hint="Use / para criar uma subpasta (Faculdade/Cálculo)." initial={folderDialog.initial} confirmLabel="Criar"
             onClose={() => setFolderDialog(null)}
             onSubmit={async (path) => {
+              const clean = path.replace(/^\/+|\/+$/g, '')
               await kurisuApi.createFolder(path)
+              // Pasta nova na raiz com Trabalho ativo nasceria Pessoal e sumiria da tela: já nasce em Trabalho.
+              if (prefs.space === 'work' && clean && !clean.includes('/')) await kurisuApi.setFolderSpace(clean, 'work')
               reload()
-              goto({ view: 'notes', filter: { kind: 'folder', path: path.replace(/^\/+|\/+$/g, '') } })
+              goto({ view: 'notes', filter: { kind: 'folder', path: clean } })
             }} />
+        )}
+        {folderAsk && (
+          <FolderPickerDialog title="Em qual pasta de Trabalho?" confirmLabel="Criar a nota" targets={newNoteTargets(tree?.folders ?? [], prefs.space)}
+            hint="Com o espaço Trabalho ligado, a nota precisa nascer numa pasta de Trabalho (a raiz é Pessoal). Crie uma pasta pela barra lateral se ainda não houver."
+            onPick={async (folder) => { const ask = folderAsk; await newNote({ ...ask, folder }) }} onClose={() => setFolderAsk(null)} />
         )}
         {templatePicker && <TemplatePicker onClose={() => setTemplatePicker(false)} onPick={(t) => void newNote({ template: t.id, title: t.name })} />}
       </AppShell>

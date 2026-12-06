@@ -148,6 +148,13 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 ---
 
+## Phase 9: Fatia 7a — Ordem e espaço da barra lateral
+
+- [x] T072 Schema v9 (`kurisu_folder_prefs`, `kurisu_tag_prefs`, sem migração de dados) + motor puro (`rules.effective_space`, `folders_in_space`, `build_folder_tree/build_tag_tree` com ordem manual) e `tools.set_tree_order`/`set_folder_space`; renomear/mover/excluir pasta leva ou apaga as prefs
+- [x] T073 Filtro `?space=all|personal|work` em notas, árvore, início, busca, ⌘K, estatísticas, grafo e perguntar; rotas `PUT /tree/order` e `PUT /folders/space`
+- [x] T074 Frontend: arrastar pastas e tags (`@dnd-kit`, `lib/treeDnd.ts` puro + testes), "Mover para…", mover pasta para outra com confirmação, seletor Tudo·Pessoal·Trabalho no topo e seletor de espaço por pasta
+- [x] T075 Docs (`notes/AGENTS.md`, `POSTGRES.md`, `API.md`, `FRONTEND.md`), `CHANGELOG.md` e verificação no navegador (desktop e 375 px)
+
 ## Dependencies & Execution Order
 
 - **Fase 1 → Fase 2 → Fase 3 (US1)**: sequencial; US1 é o MVP.

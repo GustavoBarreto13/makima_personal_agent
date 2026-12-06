@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
-import { KurisuContext, type KurisuCtx } from '../context'
+import { DEFAULT_PREFS, KurisuContext, type KurisuCtx } from '../context'
 
 const api = vi.hoisted(() => ({ stats: vi.fn(), graph: vi.fn() }))
 vi.mock('../kurisuApi', () => ({ kurisuApi: api }))
@@ -17,7 +17,7 @@ beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 afterEach(() => { cleanup(); api.stats.mockReset(); api.graph.mockReset() })
 
 function ctx(over: Partial<KurisuCtx> = {}): KurisuCtx {
-  return { rev: 0, listRev: 0, today: '2026-12-05', route: { view: 'graph', filter: { kind: 'all' } }, goto: vi.fn(), openNote: vi.fn(), ...over } as unknown as KurisuCtx
+  return { rev: 0, listRev: 0, today: '2026-12-05', prefs: DEFAULT_PREFS, route: { view: 'graph', filter: { kind: 'all' } }, goto: vi.fn(), openNote: vi.fn(), ...over } as unknown as KurisuCtx
 }
 const wrap = (c: KurisuCtx, ui: React.ReactElement) => render(<KurisuContext.Provider value={c}>{ui}</KurisuContext.Provider>)
 
@@ -46,7 +46,7 @@ describe('Grafo', () => {
     api.graph.mockResolvedValue({ status: 'ok', scope: 'local', nodes: [node('a', 1, true), node('b')], edges: [{ source: 'a', target: 'b' }], truncated: true })
     wrap(ctx({ route: { view: 'graph', filter: { kind: 'all' }, graphFrom: 'a' } }), <Graph />)
     expect(await screen.findByText(/Mostrando só as 2 notas mais ligadas/)).toBeTruthy()
-    expect(api.graph).toHaveBeenCalledWith('a', 1)
+    expect(api.graph).toHaveBeenCalledWith('a', 1, 'all')
     expect(screen.getByText('Em volta de “A”')).toBeTruthy()
   })
 
@@ -72,6 +72,6 @@ describe('Estatísticas', () => {
     wrap(ctx({ route: { view: 'stats', filter: { kind: 'all' } } }), <Stats />)
     expect(await screen.findByText('12 notas escritas')).toBeTruthy()
     expect(screen.getByText('5 notas órfãs')).toBeTruthy()
-    expect(api.stats).toHaveBeenCalledWith(2026)
+    expect(api.stats).toHaveBeenCalledWith(2026, 'all')
   })
 })

@@ -24,7 +24,7 @@ _ROW = dict(id="n1", path="A/B.md", folder="A", title="B", title_norm="b", previ
             p="a/b.md", last=None, tag="x", note_id="n1", n=1, rank=0.1, source="web", notes=1, trash=0, last_source="web",
             link_key="b", has_people=False, follow_title=True, heading="", context="", target_text="B", kind="wikilink",
             source_id="n1", target_id="n1", value="1",
-            agent="frieren", entity_type="book", entity_id="b1", direction="note_to_agent", ok=True, message="")
+            agent="frieren", entity_type="book", entity_id="b1", direction="note_to_agent", ok=True, message="", position=1, space="work")
 
 
 class _Cur:
@@ -71,6 +71,11 @@ def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
         lambda: T.get_tree(), lambda: T.create_folder("X/Y"), lambda: T.rename_folder("A", "B"),
         lambda: T.delete_folder("A", True), lambda: T.search_notes("cálculo"), lambda: T.quick_find("li"),
         lambda: T.quick_find(""), lambda: T.home(),
+        # fatia 7a: ordem de pastas/tags e espaço Trabalho/Pessoal
+        lambda: T.get_tree("work"), lambda: T.list_notes("A", "t", "calc", False, False, 10, 0, "personal"),
+        lambda: T.search_notes("cálculo", 5, "work"), lambda: T.quick_find("li", 5, "work"), lambda: T.quick_find("", 5, "personal"),
+        lambda: T.home("work"), lambda: T.set_tree_order("folder", "A", ["A/b", "A/c"]), lambda: T.set_tree_order("tag", "", ["x", "y"]),
+        lambda: T.set_folder_space("A", "work"), lambda: T.set_folder_space("A", None), lambda: T.rename_folder("A", "Z/A"),
         # fatia 2
         lambda: T.sync_name("n1"), lambda: TL.backlinks("n1"), lambda: TL.unlinked_mentions("n1"),
         lambda: TL.link_mention("n1", "n2", "h0", 0, 1), lambda: TL.link_mention("n1", "n2", "h0", all_mentions=True),

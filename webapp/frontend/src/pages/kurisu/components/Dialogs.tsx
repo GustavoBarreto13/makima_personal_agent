@@ -132,6 +132,8 @@ export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string;
 // ── seletor rápido (Ctrl+O) ──────────────────────────────────────────────────────────────────────────────────
 
 export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
+  const k = useKurisu()
+  const space = k.prefs.space
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<QuickHit[]>([])
   const [cursor, setCursor] = useState(0)
@@ -140,10 +142,10 @@ export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick
   useEffect(() => {
     const mine = ++seq.current
     const t = setTimeout(() => {
-      kurisuApi.quick(query).then((r) => { if (mine === seq.current) { setHits(r.items); setCursor(0) } }).catch(() => { if (mine === seq.current) setHits([]) })
+      kurisuApi.quick(query, space).then((r) => { if (mine === seq.current) { setHits(r.items); setCursor(0) } }).catch(() => { if (mine === seq.current) setHits([]) })
     }, query ? 120 : 0)
     return () => clearTimeout(t)
-  }, [query])
+  }, [query, space])
 
   const choose = (h?: QuickHit) => { if (h) { onPick(h.id); onClose() } }
   const onKey = (e: React.KeyboardEvent) => {

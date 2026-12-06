@@ -35,7 +35,7 @@ export default function Graph() {
   const [depth, setDepth] = useState(1)
   const [picked, setPicked] = useState<string | null>(null)
   const [ref, width] = useWidth()
-  const { state, retry } = useLoad(() => kurisuApi.graph(from, depth), [from, depth, k.rev])
+  const { state, retry } = useLoad(() => kurisuApi.graph(from, depth, k.prefs.space), [from, depth, k.rev, k.prefs.space])
 
   const height = Math.round(Math.min(620, Math.max(340, width * 0.66)))
   const data = state.status === 'ok' ? state.data : null

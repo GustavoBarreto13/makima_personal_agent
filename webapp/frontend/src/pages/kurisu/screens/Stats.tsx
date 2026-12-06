@@ -13,7 +13,7 @@ export function Stats() {
   const k = useKurisu()
   const maxYear = Number(k.today.slice(0, 4))
   const [year, setYear] = useState(maxYear)
-  const { state, retry } = useLoad(() => kurisuApi.stats(year), [year, k.rev])
+  const { state, retry } = useLoad(() => kurisuApi.stats(year, k.prefs.space), [year, k.rev, k.prefs.space])
 
   if (state.status === 'loading') return <Page wide><LoadingState variant="stat" count={4} /></Page>
   if (state.status === 'error') return <Page wide><ErrorState onRetry={retry} /></Page>
