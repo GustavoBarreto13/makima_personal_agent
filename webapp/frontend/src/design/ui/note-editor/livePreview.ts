@@ -262,6 +262,7 @@ class TableWidget extends WidgetType {
 // ── construção das decorações ──────────────────────────────────────────────────────────────────────────────────
 
 const HIDE = Decoration.replace({})
+const ID_MARK_RE = /[ \t]*<!--[a-z]:[\w-]+-->/g
 const mark = (cls: string, attributes?: Record<string, string>) => Decoration.mark({ class: cls, attributes })
 const lineDeco = (cls: string) => Decoration.line({ class: cls })
 
@@ -454,6 +455,19 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
       } else if (g.tag) {
         deco.push(mark('nb-tag', { 'data-tag': g.tag.slice(1).toLowerCase() }).range(from, to))
       }
+    }
+  }
+
+  // Marcadores de id que os agentes põem na linha (`<!--q:ID-->`): invisíveis, salvo na linha onde está o cursor.
+  for (let n = 1; n <= doc.lines; n++) {
+    const line = doc.line(n)
+    if (!line.text.includes('<!--')) continue
+    for (const m of line.text.matchAll(ID_MARK_RE)) {
+      const from = line.from + (m.index ?? 0)
+      const to = from + m[0].length
+      if (inCode(from) || renderedTables.some(([a, b]) => from >= a && to <= b)) continue
+      if (activeLine(from)) syntax(from, to)
+      else hide(from, to)
     }
   }
 

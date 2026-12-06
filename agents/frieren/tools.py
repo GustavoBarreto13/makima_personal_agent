@@ -2510,7 +2510,7 @@ def delete_book_bullet(bullet_id: str) -> dict:
     if old:
         try:
             from agents.frieren.notes_bridge import forget_quote
-            forget_quote(old[0]["book_id"], old[0]["content"])
+            forget_quote(old[0]["book_id"], old[0]["content"], bullet_id)
         except Exception:
             pass
     return {"status": "ok", "message": "Marcação removida."}

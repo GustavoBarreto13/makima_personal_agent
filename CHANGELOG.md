@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Fixed
+- **Caderno da Kurisu:** editar o texto de uma marcação de livro na nota agora atualiza a mesma marcação na Frieren, em vez de criar uma cópia e deixar a antiga. Cada marcação carrega um id invisível na nota (`<!--q:ID-->`), e apagar a marcação no livro tira a linha da nota mesmo que o texto tenha sido editado.
+
 ## [0.65.0] - 2026-12-06
 
 Caderno da Kurisu: ordem manual e espaço Trabalho/Pessoal na barra lateral, cartões arrastáveis dos agentes e nota completa nas páginas dos itens.

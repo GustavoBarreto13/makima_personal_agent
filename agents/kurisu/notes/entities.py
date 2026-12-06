@@ -450,7 +450,7 @@ def drop_session(agent: str, entity_type: str, entity_id: str, iso: str, source:
         return {"status": "error", "message": str(exc)}
 
 
-def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: str = "agent") -> dict:
+def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: str = "agent", quote_id: str | None = None) -> dict:
     """Tirar da nota a marcação apagada no agente (ver ``sections.remove_quote``). Best-effort."""
     try:
         with T._cursor() as cur:  # noqa: SLF001
@@ -458,7 +458,7 @@ def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: 
             row = T._fetch(cur, link["note_id"], lock=True) if link else None  # noqa: SLF001
             if not row:
                 return {"status": "ok", "skipped": True}
-            body = sections.remove_quote(row["body_md"], text)
+            body = sections.remove_quote(row["body_md"], text, quote_id)
             if body != row["body_md"]:
                 now = rules.now_utc()
                 T._snapshot(cur, row, source, now)  # noqa: SLF001

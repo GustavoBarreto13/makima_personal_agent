@@ -60,6 +60,7 @@ _MONTHS = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "
 _MONTH_ABBR = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."]
 
 _HEAD_RE = re.compile(r"^(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+_QUOTE_ID_RE = re.compile(r"[ \t]*<!--q:([\w-]+)-->")
 _QUOTE_RE = re.compile(r"^>[ \t]*\[!QUOTE(?:\|([^\]\s]+))?\][ \t]*(.*)$", re.I)
 _CARD_RE = re.compile(r"^>[ \t]*\[!([^\]\s|]+)\][+-]?(?:[ \t].*)?$")
 _ISO_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
@@ -125,6 +126,7 @@ class Quote:
     color: str
     page: int | None
     text: str
+    id: str | None = None    # id da marcação no agente (``<!--q:ID-->`` no cabeçalho): editar o texto atualiza, não duplica
 
 
 @dataclass
@@ -269,7 +271,7 @@ def parse_quotes(text: str) -> list[Quote]:
         if current is not None:
             body = "\n".join(current["lines"]).strip()
             if body:
-                quotes.append(Quote(current["color"], current["page"], body))
+                quotes.append(Quote(current["color"], current["page"], body, current["id"]))
         current = None
 
     for line in (text or "").split("\n"):
@@ -277,8 +279,11 @@ def parse_quotes(text: str) -> list[Quote]:
         if m:
             close()
             color = normalize(m[1] or "")
-            page = re.search(r"(\d{1,5})", m[2] or "")
-            current = {"color": color if color in COLORS else DEFAULT_COLOR, "page": int(page[1]) if page else None, "lines": []}
+            ident = _QUOTE_ID_RE.search(m[2] or "")
+            head = _QUOTE_ID_RE.sub("", m[2] or "")      # o id não pode virar "página" (uuid tem dígitos)
+            page = re.search(r"(\d{1,5})", head)
+            current = {"color": color if color in COLORS else DEFAULT_COLOR, "page": int(page[1]) if page else None, "lines": [],
+                       "id": ident[1] if ident else None}
         elif current is not None and line.startswith(">"):
             current["lines"].append(re.sub(r"^>[ \t]?", "", line))
         else:
@@ -502,7 +507,7 @@ def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
 
 
 def render_quote(q: Quote) -> str:
-    head = f"> [!QUOTE|{q.color}]" + (f" Pág. {q.page}" if q.page else "")
+    head = f"> [!QUOTE|{q.color}]" + (f" Pág. {q.page}" if q.page else "") + (f" <!--q:{q.id}-->" if q.id else "")
     body = [("> " + ln) if ln.strip() else ">" for ln in q.text.strip().split("\n")]
     return "\n".join([head] + body)
 
@@ -547,15 +552,17 @@ def _norm_text(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip().lower()
 
 
-def remove_quote(md: str, text: str) -> str:
-    """Tirar de ``## Marcações`` a citação com esse texto (apagar a marcação na página do item a tira da nota também,
-    senão a próxima gravação da nota a traria de volta). Só essa citação muda; a seção é reescrita no formato padrão."""
+def remove_quote(md: str, text: str, quote_id: str | None = None) -> str:
+    """Tirar de ``## Marcações`` a citação com esse id (ou, sem id, com esse texto) — apagar a marcação na página do item
+    a tira da nota também, senão a próxima gravação da nota a traria de volta. Só essa citação muda; a seção é
+    reescrita no formato padrão."""
     current = get_section_text(md, "marcacoes")
     if current is None:
         return md
     wanted = _norm_text(text)
-    kept = [q for q in parse_quotes(current) if _norm_text(q.text) != wanted]
-    if len(kept) == len(parse_quotes(current)):
+    quotes = parse_quotes(current)
+    kept = [q for q in quotes if not ((quote_id and q.id == quote_id) or (not q.id or not quote_id) and _norm_text(q.text) == wanted)]
+    if len(kept) == len(quotes):
         return md
     if not kept:
         return _remove_region(md, "marcacoes")

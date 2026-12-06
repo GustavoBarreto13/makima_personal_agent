@@ -180,6 +180,23 @@ def test_remove_quote():
     assert S.remove_quote(NOTA, "inexistente") == NOTA
 
 
+def test_id_da_marcacao_vai_no_cabecalho_e_volta_sem_virar_pagina():
+    q = S.Quote("rosa", None, "texto", "3f9a1c27-8b45-4d10-9a77-123456789abc")
+    md = S.render_quotes([q, S.Quote("azul", 12, "outro", "77aa")])
+    assert "<!--q:3f9a1c27-8b45-4d10-9a77-123456789abc-->" in md
+    assert S.parse_quotes(md) == [q, S.Quote("azul", 12, "outro", "77aa")]       # o id (tem dígitos) não é a página
+    assert S.parse_quotes("> [!QUOTE|rosa] Pág. 5\n> sem id") == [S.Quote("rosa", 5, "sem id")]
+
+
+def test_remove_quote_por_id_acha_a_linha_mesmo_com_o_texto_editado():
+    md = S.replace_section("# T\n", "marcacoes", S.render_quotes([S.Quote("rosa", 1, "texto editado na nota", "id1"), S.Quote("azul", 2, "fica", "id2")]))
+    novo = S.remove_quote(md, "texto original", "id1")
+    assert [q.text for q in S.parse_quotes(S.get_section_text(novo, "marcacoes") or "")] == ["fica"]
+    assert "fica" in novo and "texto editado na nota" not in novo
+    # sem id continua casando pelo texto
+    assert "fica" not in S.remove_quote(md, "fica")
+
+
 # ── cartões (fatia 7) ────────────────────────────────────────────────────────────────────────────────────────
 
 CARTOES = """---

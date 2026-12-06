@@ -63,8 +63,8 @@ def snapshot(cur, book_id: str) -> dict | None:
         (book_id,),
     )
     sessions = group_sessions_by_day((r["date"], r["session_notes"]) for r in cur.fetchall())
-    cur.execute("SELECT content, color, page_number FROM book_bullets WHERE book_id = %s ORDER BY position, created_at", (book_id,))
-    quotes = [Quote(r["color"], r["page_number"], r["content"].strip()) for r in cur.fetchall() if (r["content"] or "").strip()]
+    cur.execute("SELECT id, content, color, page_number FROM book_bullets WHERE book_id = %s ORDER BY position, created_at", (book_id,))
+    quotes = [Quote(r["color"], r["page_number"], r["content"].strip(), str(r["id"])) for r in cur.fetchall() if (r["content"] or "").strip()]
     return {
         "title": book["title"] or "Sem título",
         "review": (book["notes"] or "").strip(),
@@ -92,20 +92,28 @@ def apply(cur, book_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list
     # ### data → reading_logs.session_notes (regra compartilhada: agents/kurisu/notes/session_sync.py)
     warnings += apply_sessions(cur, _SESSIONS, book_id, parsed.sessions, explicit, noun="leitura", page="do livro")
 
-    # ## Marcações → book_bullets (acrescenta e atualiza; nunca remove)
+    # ## Marcações → book_bullets (acrescenta e atualiza; nunca remove). O id da linha (``<!--q:ID-->``) tem
+    # prioridade: texto editado na nota ATUALIZA a marcação; sem id (ou id desconhecido/repetido), casa pelo texto.
     if parsed.quotes:
         cur.execute("SELECT id, content, color, page_number, position FROM book_bullets WHERE book_id = %s", (book_id,))
-        existing = {_norm(b["content"]): b for b in cur.fetchall()}
-        next_pos = max([b["position"] for b in existing.values()] + [-1]) + 1
+        rows = cur.fetchall()
+        by_id = {str(b["id"]): b for b in rows}
+        existing = {_norm(b["content"]): b for b in rows}
+        next_pos = max([b["position"] for b in rows] + [-1]) + 1
+        claimed: set[str] = set()
         for q in parsed.quotes:
             key = _norm(q.text)
             if not key:
                 continue
-            found = existing.get(key)
+            found = by_id.get(q.id) if q.id and q.id not in claimed else None
+            if found is None:
+                cand = existing.get(key)
+                found = cand if cand is not None and str(cand["id"]) not in claimed else None
             if found:
-                if found["color"] != q.color or found["page_number"] != q.page:
-                    cur.execute("UPDATE book_bullets SET color = %s, page_number = %s, updated_at = NOW() WHERE id = %s",
-                                (q.color or DEFAULT_COLOR, q.page, found["id"]))
+                claimed.add(str(found["id"]))
+                if found["color"] != q.color or found["page_number"] != q.page or _norm(found["content"]) != key:
+                    cur.execute("UPDATE book_bullets SET content = %s, color = %s, page_number = %s, updated_at = NOW() WHERE id = %s",
+                                (q.text.strip(), q.color or DEFAULT_COLOR, q.page, found["id"]))
             else:
                 cur.execute(
                     "INSERT INTO book_bullets (id, book_id, content, color, page_number, position) VALUES (%s, %s, %s, %s, %s, %s)",
@@ -125,12 +133,13 @@ def push_book(book_id: str) -> None:
         logger.warning("Frieren: não consegui refletir o livro %s na nota do Caderno.", book_id, exc_info=True)
 
 
-def forget_quote(book_id: str, content: str) -> None:
-    """A marcação foi apagada na Frieren: tira a citação da nota (senão a próxima gravação da nota a recriaria)."""
+def forget_quote(book_id: str, content: str, quote_id: str | None = None) -> None:
+    """A marcação foi apagada na Frieren: tira a citação da nota (senão a próxima gravação da nota a recriaria).
+    Com o id, acha a linha mesmo que o texto tenha sido editado na nota."""
     try:
         from agents.kurisu.notes import entities  # noqa: PLC0415
 
-        entities.drop_quote(AGENT, TYPE, str(book_id), content)
+        entities.drop_quote(AGENT, TYPE, str(book_id), content, quote_id=quote_id)
     except Exception:  # noqa: BLE001
         logger.warning("Frieren: não consegui tirar a marcação do livro %s da nota.", book_id, exc_info=True)
 

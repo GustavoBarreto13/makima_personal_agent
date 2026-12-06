@@ -126,7 +126,7 @@ export function cardSummary(key: CardKey, inner: string): CardSummary {
     while (i < lines.length) {
       const m = /^>[ \t]*\[!QUOTE(?:\|[^\]\s]+)?\][ \t]*(.*)$/i.exec(lines[i])
       if (!m) { i++; continue }
-      const page = /(\d{1,5})/.exec(m[1])
+      const page = /(\d{1,5})/.exec(m[1].replace(/<!--.*?-->/g, ''))   // o id (`<!--q:uuid-->`) tem dígitos: não é página
       const text: string[] = []
       i++
       while (i < lines.length && lines[i].startsWith('>') && !/^>[ \t]*\[!QUOTE/i.test(lines[i])) { text.push(lines[i].replace(/^>[ \t]?/, '')); i++ }

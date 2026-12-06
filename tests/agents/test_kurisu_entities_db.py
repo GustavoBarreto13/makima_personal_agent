@@ -85,7 +85,7 @@ def test_push_cria_a_nota_com_o_que_o_agente_ja_guarda(banco):
     assert n["path"] == "Livros/Duna.md" and n["frontmatter"]["agente"] == "frieren"
     p = S.parse_item_note(n["body_md"], 2026)
     assert p.review == "Ótimo livro." and p.sessions[0].text == "Li no sofá."
-    assert p.quotes == [S.Quote("rosa", 27, "O medo é o assassino da mente.")]
+    assert p.quotes == [S.Quote("rosa", 27, "O medo é o assassino da mente.", _ids(bid)["O medo é o assassino da mente."])]
 
 
 def test_push_sem_nada_a_dizer_nao_cria_nota(banco):
@@ -161,6 +161,52 @@ def test_marcacoes_acrescenta_e_atualiza_mas_nunca_remove(banco):
     corpo = S.replace_section(n["body_md"], "marcacoes", S.render_quotes([S.Quote("verde", 1, "um"), S.Quote("amarelo", None, "novo")]))
     _salvar(n, corpo)
     assert _estado(bid)["bullets"] == [("um", "verde", 1), ("dois", "azul", 2), ("novo", "amarelo", None)]
+
+
+def _ids(bid):
+    return {r[1]: str(r[0]) for r in _sql("SELECT id, content FROM book_bullets WHERE book_id = %s", (bid,))}
+
+
+def test_marcacao_editada_na_nota_atualiza_pelo_id_em_vez_de_duplicar(banco):
+    bid = _livro()
+    _marca(bid, "texto antigo", "rosa", 3)
+    E.push(*A, bid)
+    n = _nota(bid)
+    ident = _ids(bid)["texto antigo"]
+    assert f"<!--q:{ident}-->" in n["body_md"]                           # o push já escreve o id
+    corpo = S.replace_section(n["body_md"], "marcacoes", S.render_quotes([S.Quote("azul", 3, "texto novo", ident)]))
+    _salvar(n, corpo)
+    assert _estado(bid)["bullets"] == [("texto novo", "azul", 3)]         # a mesma marcação mudou; nada novo nasceu
+    assert _ids(bid) == {"texto novo": ident}
+
+
+def test_id_repetido_ou_desconhecido_cai_no_texto_e_nunca_apaga(banco):
+    bid = _livro()
+    _marca(bid, "um", "rosa", 1)
+    E.push(*A, bid)
+    n = _nota(bid)
+    ident = _ids(bid)["um"]
+    corpo = S.replace_section(n["body_md"], "marcacoes", S.render_quotes([
+        S.Quote("rosa", 1, "um", ident), S.Quote("verde", 2, "cópia do cartão", ident), S.Quote("azul", 3, "de outro lugar", "nao-existe"),
+    ]))
+    _salvar(n, corpo)
+    assert sorted(t for t, _, _ in _estado(bid)["bullets"]) == ["cópia do cartão", "de outro lugar", "um"]
+    assert _ids(bid)["um"] == ident
+
+
+def test_apagar_a_marcacao_no_agente_tira_a_linha_pelo_id_mesmo_com_texto_diferente(banco):
+    from agents.frieren import tools as F
+
+    bid = _livro()
+    _marca(bid, "original", "rosa", 1)
+    _marca(bid, "outra", "azul", 2, pos=1)
+    E.push(*A, bid)
+    n = _nota(bid)
+    ident = _ids(bid)["original"]
+    n = _salvar(n, S.replace_section(n["body_md"], "marcacoes", S.render_quotes([S.Quote("rosa", 1, "editado", ident), S.Quote("azul", 2, "outra", _ids(bid)["outra"])])))
+    F.delete_book_bullet(ident)
+    corpo = _nota(bid)["body_md"]
+    assert "editado" not in corpo and "outra" in corpo
 
 
 def test_duas_leituras_com_texto_no_mesmo_dia_nao_sao_mexidas(banco):

@@ -204,7 +204,8 @@ Pergunto "o que escrevi sobre foco este mês?" e a Kurisu responde com citaçõe
 - **FR-040**: Tudo o que é escrito sobre um item (livro, filme, anime, série, pessoa) MUST ser visível no Caderno e vice-versa: a página do item MUST ter a **nota completa** editável, e o que for escrito num lado MUST aparecer no outro em até 5 segundos.
 - **FR-041**: Os contatos registrados na Komi MUST aparecer na nota da pessoa em um cartão "Interações", gerado pelo agente; editar esse cartão na nota NÃO MUST criar nem alterar contato na Komi, e a janela de edição MUST avisar isso.
 - **FR-042**: As notas existentes MUST ser convertidas para cartões por migração com prévia e reexecução segura, e a leitura MUST continuar aceitando o formato antigo.
-- **FR-043** *(ainda não implementado)*: Uma marcação editada na nota MUST atualizar a existente (id por linha), e uma nota criada à mão MUST poder ser ligada a um item sem gerar nota duplicada.
+- **FR-043**: Uma marcação editada na nota MUST atualizar a existente (id por linha), sem criar outra. *(implementado)*
+- **FR-044** *(ainda não implementado)*: Uma nota criada à mão MUST poder ser ligada a um item sem gerar nota duplicada.
 
 ### Key Entities *(include if feature involves data)*
 

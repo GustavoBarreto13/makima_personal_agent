@@ -64,7 +64,8 @@ Marcações, sessões, anotações e interações deixaram de ser seções fixas
 - **Editor** (`design/ui/note-editor/blockCards.ts`): `StateField` com `Decoration.replace({block:true})` + `atomicRanges`; alça de arrastar (ponteiro, não HTML5 DnD), ↑/↓, "Editar" abre `CardDialog` (modal com `NoteEditor` do conteúdo interno); cursor dentro = Markdown cru. Prop `cards` liga isso: **ligado** no Caderno e na "Nota completa"; **desligado** no `SectionEditor`.
 - **Nota completa** (`FullNoteField`/`FullNoteEditor`): a nota inteira editável na página do livro/filme/anime/série/pessoa, para nada escrito ficar invisível do lado do agente; `itemNoteSync` mantém ela e o campo da seção em dia.
 - **Migração**: `scripts/migrate_kurisu_blocks.py` (dry-run por padrão, `--apply` grava, idempotente; no `makima-web`). Não é urgente: a leitura aceita o formato antigo.
-- **Ainda não feito (7c):** id por linha nas marcações (`<!--q:ID-->`), local/acompanhantes/episódio no título da sessão, "Ligar a um item…", painel "Citado em", cartões "Cofre"/"Estantes".
+- **Id por linha nas marcações:** `Quote.id` (`<!--q:ID-->` no cabeçalho do `[!QUOTE]`, o `book_bullets.id`). `parse_quotes` lê e **não confunde o id com a página**; `render_quote` escreve; `remove_quote(md, texto, quote_id)` acha pelo id. A ponte da Frieren casa **primeiro pelo id** (editar o texto atualiza em vez de duplicar), cai no texto se o id falta, é desconhecido ou aparece duas vezes. O editor esconde `<!--x:ID-->` fora da linha do cursor (`livePreview.ts`).
+- **Ainda não feito (7c):** local/acompanhantes/episódio no título da sessão, "Ligar a um item…", painel "Citado em", cartões "Cofre"/"Estantes".
 
 ## Anexos (fatia 4)
 

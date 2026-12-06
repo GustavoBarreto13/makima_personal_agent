@@ -75,6 +75,11 @@ describe('cardSummary', () => {
     expect(cardSummary('sessoes', cardInner(NOTA, sessoes)).count).toBe(2)
     expect(cardSummary('anotacoes', '### Gosta\n- café <!--n:1-->\n- chá').items).toEqual(['café', 'chá'])
   })
+
+  it('o id da marcação não vira número de página', () => {
+    const inner = '> [!QUOTE|rosa] <!--q:3f9a1c27-8b45-4d10-9a77-123456789abc-->\n> sem página\n\n> [!QUOTE|azul] Pág. 8 <!--q:77777-aaaa-->\n> com página'
+    expect(cardSummary('marcacoes', inner).items).toEqual(['sem página', 'p. 8 · com página'])
+  })
 })
 
 describe('mover', () => {

@@ -67,6 +67,7 @@ Regras:
 - O bloco são as linhas contíguas que começam com `>`, a partir de `> [!chave] Título`. A chave é `marcacoes`, `sessoes`, `anotacoes` ou `interacoes`; outra chave de callout é callout comum. Cercas de código e o frontmatter são ignorados.
 - **Um cartão por chave por nota**: se houver dois, vale o primeiro.
 - **Compatibilidade:** a leitura aceita a seção antiga (`## Marcações`, `## Sessões`). Ao gravar, o texto vira cartão **no mesmo lugar**; se não existe nada, o cartão nasce no fim da nota. `scripts/migrate_kurisu_blocks.py` converte as notas existentes (dry-run por padrão, idempotente).
+- **Id da marcação:** o cabeçalho de cada `[!QUOTE]` pode terminar com `<!--q:ID-->` (o id da marcação no agente). Com ele, editar o texto atualiza a mesma marcação; sem ele, vale o texto. O comentário é HTML, invisível no Obsidian, e não é página nem texto da citação.
 - **Texto livre de uma seção** = o corpo sem os cartões que estiverem dentro dela. O `base_hash` da resenha é calculado sobre esse texto, então mover um cartão não gera conflito.
 - **Cartão gerado** (`GENERATED_CARDS` na ponte): o agente o regenera a cada gravação e ele some quando o agente não tem nada. Editar na nota **não volta** para o agente.
 - Mover um cartão pelo editor é um só desfazer (apagar + inserir numa transação do CodeMirror).

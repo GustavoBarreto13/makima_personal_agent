@@ -39,6 +39,15 @@ describe('NoteEditor', () => {
     expect(ref.current?.getText()).toBe('# Título\n\ntexto')
   })
 
+  it('o marcador de id dos agentes (`<!--q:ID-->`) não aparece na linha, mas continua no texto', () => {
+    const texto = '# T\n\nfora\n\n> [!QUOTE|rosa] Pág. 4 <!--q:abc-123-->\n> citação\n'
+    const ref = createRef<NoteEditorHandle>()
+    const { container } = render(<NoteEditor ref={ref} {...props({ initialText: texto })} />)
+    viewOf(container).dispatch({ selection: { anchor: 0 } })
+    expect(container.textContent).not.toContain('<!--q:abc-123-->')
+    expect(ref.current?.getText()).toBe(texto)
+  })
+
   it('onChange sai uma vez, só depois do debounce, com o id da nota e o texto final', () => {
     const onChange = vi.fn()
     const { container } = render(<NoteEditor {...props({ onChange })} />)
