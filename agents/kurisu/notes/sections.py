@@ -44,8 +44,15 @@ from agents.kurisu.notes import mdparse
 from agents.kurisu.notes.paths import normalize
 
 # Ordem canônica das seções (usada para inserir uma seção nova no lugar certo).
-ORDER = ("resenha", "marcacoes", "sessoes", "anotacoes")
-TITLES = {"resenha": "Resenha", "marcacoes": "Marcações", "sessoes": "Sessões", "anotacoes": "Anotações"}
+ORDER = ("resenha", "marcacoes", "sessoes", "anotacoes", "interacoes")
+TITLES = {"resenha": "Resenha", "marcacoes": "Marcações", "sessoes": "Sessões", "anotacoes": "Anotações", "interacoes": "Interações"}
+
+# Cartões (spec 080 fatia 7): o que vem de um agente (marcações, sessões, anotações/interações da Komi) mora num bloco de
+# callout ``> [!marcacoes] Marcações`` que o usuário arrasta para qualquer ponto da nota. O conteúdo de dentro (sem o
+# ``> `` externo) é IGUAL ao corpo da seção antiga, então o resto do motor não muda. Texto livre (resenha, anotações do
+# filme) continua em seção ``##``.
+CARD_KEYS = ("marcacoes", "sessoes", "anotacoes", "interacoes")
+DEFAULT_CARDS = ("marcacoes", "sessoes")    # viram cartão por padrão; "anotacoes" só nas pontes que declaram CARD_KEYS
 COLORS = ("rosa", "amarelo", "verde", "azul", "laranja")
 DEFAULT_COLOR = "amarelo"
 
@@ -54,6 +61,7 @@ _MONTH_ABBR = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "
 
 _HEAD_RE = re.compile(r"^(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _QUOTE_RE = re.compile(r"^>[ \t]*\[!QUOTE(?:\|([^\]\s]+))?\][ \t]*(.*)$", re.I)
+_CARD_RE = re.compile(r"^>[ \t]*\[!([^\]\s|]+)\][+-]?(?:[ \t].*)?$")
 _ISO_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
 _SLASH_RE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")
 _LONG_RE = re.compile(r"^(\d{1,2})\s+de\s+([a-z]+)\.?(?:\s+de\s+(\d{4}))?$")
@@ -169,13 +177,71 @@ def _trim(lines: list[str]) -> str:
     return "\n".join(lines[start:end])
 
 
+def find_cards(md: str) -> list[tuple[str, int, int]]:
+    """Cartões da nota: ``(chave, linha do cabeçalho, linha seguinte ao fim)``, na ordem em que aparecem. Um cartão é o
+    ``> [!chave]`` e as linhas seguintes que também começam com ``>`` (uma linha em branco o encerra); fora de código;
+    só o PRIMEIRO de cada chave vale (um segundo vira texto comum)."""
+    lines, masked = _split(md)
+    out: list[tuple[str, int, int]] = []
+    seen: set[str] = set()
+    i = 0
+    while i < len(lines):
+        m = _CARD_RE.match(masked[i].rstrip("\r"))
+        key = normalize(m[1]) if m else ""
+        if key in CARD_KEYS:
+            j = i + 1
+            while j < len(lines) and lines[j].startswith(">"):
+                j += 1
+            if key not in seen:
+                out.append((key, i, j))
+                seen.add(key)
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def find_card(md: str, key: str) -> tuple[int, int] | None:
+    return next(((s, e) for k, s, e in find_cards(md) if k == key), None)
+
+
+def render_card(key: str, content: str) -> list[str]:
+    """Linhas do cartão ``key`` com ``content`` dentro (vazio = só o cabeçalho)."""
+    return [f"> [!{key}] {TITLES[key]}"] + [("> " + ln) if ln.strip() else ">" for ln in _body_lines(content)]
+
+
+def card_inner(md: str, key: str) -> str | None:
+    """Conteúdo do cartão sem o ``> `` externo (igual ao corpo da seção antiga) ou ``None`` se não há cartão."""
+    span = find_card(md, key)
+    if span is None:
+        return None
+    lines, _ = _split(md)
+    return _trim([re.sub(r"^>[ \t]?", "", ln) for ln in lines[span[0] + 1:span[1]]])
+
+
+def _cards_inside(md: str, start: int, end: int, skip: str | None = None) -> list[tuple[str, int, int]]:
+    return [(k, s, e) for k, s, e in find_cards(md) if start <= s and e <= end and k != skip]
+
+
 def get_section_text(md: str, key: str) -> str | None:
-    """Texto da seção (sem o cabeçalho, sem linhas em branco nas pontas) ou ``None`` se ela não existe."""
+    """Texto da seção (sem o cabeçalho, sem linhas em branco nas pontas) ou ``None`` se ela não existe. Para as chaves de
+    cartão, o conteúdo do cartão vence a seção antiga; numa seção de texto livre, os cartões que estiverem dentro dela
+    (arrastados para lá) NÃO fazem parte do texto."""
+    if key in CARD_KEYS:
+        inner = card_inner(md, key)
+        if inner is not None:
+            return inner
     span = find_section(md, key)
     if span is None:
         return None
     lines, _ = _split(md)
-    return _trim(lines[span[0] + 1:span[1]])
+    pieces: list[list[str]] = []
+    pos = span[0] + 1
+    for _, s, e in sorted(_cards_inside(md, span[0] + 1, span[1]), key=lambda c: c[1]):
+        pieces.append(lines[pos:s])
+        pos = e
+    pieces.append(lines[pos:span[1]])
+    return _trim(_assemble(pieces)) if len(pieces) > 1 else _trim(pieces[0])
 
 
 def _h3_blocks(lines: list[str], masked: list[str], start: int, end: int) -> list[tuple[int, int, str]]:
@@ -221,18 +287,25 @@ def parse_quotes(text: str) -> list[Quote]:
     return quotes
 
 
+def _sessions_doc(body: str) -> str:
+    """Corpo das sessões como um mini-documento com ``## Sessões`` na linha 0 (o motor de seções trabalha sobre ele,
+    seja o texto de um cartão ou de uma seção antiga)."""
+    return f"## {TITLES['sessoes']}\n\n{body}\n" if body else f"## {TITLES['sessoes']}\n"
+
+
 def parse_item_note(md: str, default_year: int) -> ParsedItemNote:
     """Ler as seções de uma nota de item. ``default_year`` vale para datas sem ano (o ano em que a nota nasceu)."""
-    lines, masked = _split(md)
     out = ParsedItemNote()
     out.review = get_section_text(md, "resenha")
     out.notes = get_section_text(md, "anotacoes")
     q = get_section_text(md, "marcacoes")
     out.quotes = None if q is None else parse_quotes(q)
-    span = find_section(md, "sessoes")
-    if span is not None:
+    sessions = get_section_text(md, "sessoes")      # cartão ou seção antiga: o mesmo corpo de ``###``
+    if sessions is not None:
+        tmp = _sessions_doc(sessions)
+        lines, masked = _split(tmp)
         out.has_sessions_section = True
-        for i, end, title in _h3_blocks(lines, masked, span[0] + 1, span[1]):
+        for i, end, title in _h3_blocks(lines, masked, 1, len(lines)):
             date_text, place = _split_heading(title)
             text = _trim(lines[i + 1:end])
             iso = parse_session_date(date_text, default_year)
@@ -260,44 +333,118 @@ def _join(before: list[str], block: list[str], after: list[str]) -> str:
     while tail and not tail[0].strip():
         tail.pop(0)
     parts: list[str] = []
-    if head:
-        parts += head + [""]
-    parts += block
-    if tail:
-        parts += [""] + tail
+    for seg in (head, list(block), tail):
+        if seg:
+            parts += ([""] if parts else []) + seg
     return "\n".join(parts).rstrip("\n") + "\n"
 
 
-def replace_section(md: str, key: str, content: str) -> str:
-    """Trocar o conteúdo de uma seção (o resto da nota fica como está). Seção ausente é criada na ordem canônica;
-    seção ausente com conteúdo vazio continua ausente."""
-    md = md or ""
+def _assemble(parts: list[list[str]]) -> list[str]:
+    """Juntar pedaços de linhas com UMA linha em branco entre os que têm texto (pontas em branco de cada um saem)."""
+    out: list[str] = []
+    for part in parts:
+        start, end = 0, len(part)
+        while start < end and not part[start].strip():
+            start += 1
+        while end > start and not part[end - 1].strip():
+            end -= 1
+        if end > start:
+            out += ([""] if out else []) + part[start:end]
+    return out
+
+
+def _insert_point(md: str, key: str) -> int:
+    """Linha onde entra uma região nova de ``key``: antes da primeira região conhecida (seção ou cartão) que vem depois
+    na ordem canônica; senão no fim da nota."""
+    lines, masked = _split(md)
+    pos = ORDER.index(key)
+    later = [i for i, name in _h2(masked) if _key_of(name) and ORDER.index(_key_of(name)) > pos]
+    later += [s for k, s, _ in find_cards(md) if ORDER.index(k) > pos]
+    return min(later) if later else len(lines)
+
+
+def _replace_card(md: str, key: str, content: str, create_empty: bool = False) -> str:
+    """Pôr ``content`` no cartão ``key``: troca o cartão onde ele está; senão converte a seção antiga NO LUGAR dela
+    (cartões de outras chaves que estavam dentro dela ficam logo depois); senão cria na ordem canônica."""
+    lines, _ = _split(md)
+    block = render_card(key, content)
+    card = find_card(md, key)
+    if card:
+        return _join(lines[:card[0]], block, lines[card[1]:])
+    span = find_section(md, key)
+    if span:
+        foreign = [lines[s:e] for _, s, e in _cards_inside(md, span[0] + 1, span[1])]
+        return _join(lines[:span[0]], _assemble([block] + foreign), lines[span[1]:])
+    if not _body_lines(content) and not create_empty:
+        return md
+    at = _insert_point(md, key)
+    return _join(lines[:at], block, lines[at:])
+
+
+def _replace_in_section(md: str, key: str, content: str) -> str:
+    """Trocar o texto livre de uma seção ``##``. Cartões que o usuário arrastou para dentro dela ficam onde estão: o
+    texto novo ocupa o lugar do primeiro trecho de texto (os outros trechos esvaziam, porque ``get_section_text`` já
+    os juntou). Seção ausente é criada na ordem canônica; ausente com conteúdo vazio continua ausente."""
     lines, masked = _split(md)
     span = find_section(md, key)
     body = _body_lines(content)
     if span is not None:
-        block = [lines[span[0]]] + ([""] + body if body else [])
+        cards = sorted(_cards_inside(md, span[0] + 1, span[1]), key=lambda c: c[1])
+        if not cards:
+            block = [lines[span[0]]] + ([""] + body if body else [])
+            return _join(lines[:span[0]], block, lines[span[1]:])
+        segments: list[tuple[str, list[str]]] = []
+        pos = span[0] + 1
+        for _, s, e in cards:
+            segments += [("text", lines[pos:s]), ("card", lines[s:e])]
+            pos = e
+        segments.append(("text", lines[pos:span[1]]))
+        first = next((n for n, (kind, seg) in enumerate(segments) if kind == "text" and any(x.strip() for x in seg)), None)
+        if first is None:
+            segments.insert(0, ("text", body))
+        else:
+            segments = [(k, (body if n == first else []) if k == "text" else seg) for n, (k, seg) in enumerate(segments)]
+        block = _assemble([[lines[span[0]]]] + [seg for _, seg in segments])
         return _join(lines[:span[0]], block, lines[span[1]:])
     if not body:
         return md
-    heads = _h2(masked)
-    later = next((i for i, name in heads if _key_of(name) and ORDER.index(_key_of(name)) > ORDER.index(key)), None)
-    at = later if later is not None else len(lines)
+    at = _insert_point(md, key)
     return _join(lines[:at], [f"## {TITLES[key]}", ""] + body, lines[at:])
+
+
+def replace_section(md: str, key: str, content: str, card: bool | None = None) -> str:
+    """Trocar o conteúdo de uma região da nota (o resto fica como está).
+
+    ``card`` diz se a região é um cartão (``None`` = o padrão da chave: marcações e sessões são cartões; resenha e
+    anotações são texto livre numa seção). Se já existe um cartão da chave, ele é o que se atualiza. Região ausente é
+    criada na ordem canônica; ausente com conteúdo vazio continua ausente."""
+    md = md or ""
+    as_card = (key in DEFAULT_CARDS) if card is None else card
+    if key in CARD_KEYS and (as_card or find_card(md, key)):
+        return _replace_card(md, key, content)
+    return _replace_in_section(md, key, content)
+
+
+def _remove_region(md: str, key: str) -> str:
+    """Tirar a região inteira (cartão ou seção) — cartões de outras chaves que estavam dentro da seção ficam."""
+    lines, _ = _split(md)
+    card = find_card(md, key) if key in CARD_KEYS else None
+    if card:
+        return _join(lines[:card[0]], [], lines[card[1]:])
+    span = find_section(md, key)
+    if span is None:
+        return md
+    foreign = [lines[s:e] for _, s, e in _cards_inside(md, span[0] + 1, span[1])]
+    return _join(lines[:span[0]], _assemble(foreign), lines[span[1]:])
 
 
 def _session_heading(iso: str, place: str | None) -> str:
     return f"### {format_session_date(iso)}" + (f" · {place}" if place else "")
 
 
-def set_session(md: str, iso: str, text: str, place: str | None = None, default_year: int | None = None) -> str:
-    """Escrever o texto da sessão de ``iso``: troca o corpo da subseção daquela data (mantendo o título que o usuário
-    escreveu) ou cria ``### data`` em ordem cronológica. Texto vazio numa data que não existe não cria nada."""
-    md = md or ""
-    year = default_year or int(iso[:4])
+def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int) -> str:
+    """``set_session`` sobre um mini-documento que já tem ``## Sessões`` (ver ``_sessions_doc``)."""
     has_text = bool((text or "").strip())
-    if find_section(md, "sessoes") is None:
-        return replace_section(md, "sessoes", _session_heading(iso, place) + "\n\n" + text.strip()) if has_text else md
     lines, masked = _split(md)
     start, end = find_section(md, "sessoes")  # type: ignore[misc]
     blocks = _h3_blocks(lines, masked, start + 1, end)
@@ -311,18 +458,32 @@ def set_session(md: str, iso: str, text: str, place: str | None = None, default_
     return _join(lines[:at], [_session_heading(iso, place), ""] + _body_lines(text), lines[at:])
 
 
+def set_session(md: str, iso: str, text: str, place: str | None = None, default_year: int | None = None) -> str:
+    """Escrever o texto da sessão de ``iso``: troca o corpo da subseção daquela data (mantendo o título que o usuário
+    escreveu) ou cria ``### data`` em ordem cronológica. Texto vazio numa data que não existe não cria nada. As sessões
+    vivem no cartão ``[!sessoes]`` (uma seção ``## Sessões`` antiga é convertida em cartão quando algo muda)."""
+    md = md or ""
+    year = default_year or int(iso[:4])
+    current = get_section_text(md, "sessoes") or ""
+    new_doc = _set_session_doc(_sessions_doc(current), iso, text or "", place, year)
+    new = get_section_text(new_doc, "sessoes") or ""
+    return md if new == current else replace_section(md, "sessoes", new, card=True)
+
+
 def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
-    """Tirar de ``## Sessões`` a subseção ``###`` da data ``iso`` (título e texto). Usada quando a sessão muda de dia no
+    """Tirar das sessões a subseção ``###`` da data ``iso`` (título e texto). Usada quando a sessão muda de dia no
     agente: o texto passa a viver na data nova e a antiga não fica com uma cópia velha. Sem a data, nada muda."""
     md = md or ""
-    span = find_section(md, "sessoes")
-    if span is None:
+    current = get_section_text(md, "sessoes")
+    if current is None:
         return md
     year = default_year or int(iso[:4])
-    lines, masked = _split(md)
-    for i, b_end, title in _h3_blocks(lines, masked, span[0] + 1, span[1]):
+    doc = _sessions_doc(current)
+    lines, masked = _split(doc)
+    for i, b_end, title in _h3_blocks(lines, masked, 1, len(lines)):
         if parse_session_date(_split_heading(title)[0], year) == iso:
-            return _join(lines[:i], [], lines[b_end:])
+            new = get_section_text(_join(lines[:i], [], lines[b_end:]), "sessoes") or ""
+            return replace_section(md, "sessoes", new, card=True)
     return md
 
 
@@ -336,22 +497,24 @@ def render_quotes(quotes: list[Quote]) -> str:
     return "\n\n".join(render_quote(q) for q in quotes)
 
 
-def _ensure(md: str, key: str) -> str:
-    """Garantir o cabeçalho da seção (mesmo vazia), na ordem canônica."""
+def _ensure(md: str, key: str, card: bool = False) -> str:
+    """Garantir o cabeçalho da seção (ou o cartão), mesmo vazio, na ordem canônica."""
+    if card:
+        return _replace_card(md, key, "", create_empty=True) if find_card(md, key) is None and find_section(md, key) is None else md
     if find_section(md, key) is not None:
         return md
-    lines, masked = _split(md)
-    later = next((i for i, name in _h2(masked) if _key_of(name) and ORDER.index(_key_of(name)) > ORDER.index(key)), None)
-    at = later if later is not None else len(lines)
+    lines, _ = _split(md)
+    at = _insert_point(md, key)
     return _join(lines[:at], [f"## {TITLES[key]}"], lines[at:])
 
 
 def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *, review: str = "", quotes: list[Quote] | None = None,
                     sessions: list[tuple[str, str]] | None = None, notes: str | None = None, with_notes_section: bool = False,
-                    with_review: bool = True) -> str:
-    """Texto de uma nota de item recém-criada: frontmatter, ``# Título`` e as seções que têm conteúdo
-    (``## Resenha`` sempre, para o usuário ter onde escrever, salvo ``with_review=False`` — itens que só têm anotações,
-    como o filme da Akane; ``## Anotações`` só quando pedida ou com texto)."""
+                    with_review: bool = True, card_keys: tuple[str, ...] = ()) -> str:
+    """Texto de uma nota de item recém-criada: frontmatter, ``# Título``, a seção ``## Resenha`` (sempre, para o usuário
+    ter onde escrever, salvo ``with_review=False`` — itens que só têm anotações, como o filme da Akane) e os cartões
+    que têm conteúdo (marcações, sessões). ``## Anotações`` só quando pedida ou com texto; nas pontes cuja lista de
+    anotações é um cartão (Komi: ``card_keys=("anotacoes",)``) ela nasce como cartão."""
     front = f"---\nagente: {agent}\ntipo: {entity_type}\nid: {entity_id}\n---\n"
     md = f"{front}# {title.strip() or 'Sem título'}\n"
     if with_review or review:
@@ -361,7 +524,8 @@ def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *,
     for iso, text in sorted(sessions or []):
         md = set_session(md, iso, text)
     if notes or with_notes_section:
-        md = _ensure(replace_section(md, "anotacoes", notes or ""), "anotacoes")
+        as_card = "anotacoes" in card_keys
+        md = _ensure(replace_section(md, "anotacoes", notes or "", card=as_card), "anotacoes", card=as_card)
     return md.rstrip("\n") + "\n"
 
 
@@ -380,7 +544,5 @@ def remove_quote(md: str, text: str) -> str:
     if len(kept) == len(parse_quotes(current)):
         return md
     if not kept:
-        span = find_section(md, "marcacoes")
-        lines, _ = _split(md)
-        return _join(lines[:span[0]], [], lines[span[1]:]) if span else md
+        return _remove_region(md, "marcacoes")
     return replace_section(md, "marcacoes", render_quotes(kept))

@@ -47,7 +47,8 @@ AGENT = "komi"
 TYPE = "person"
 FOLDER = "Pessoas"
 WITH_REVIEW_SECTION = False     # uma pessoa não tem "resenha"
-WITH_NOTES_SECTION = True       # a nota nasce com `## Anotações`
+WITH_NOTES_SECTION = True       # a nota nasce com o cartão de anotações
+CARD_KEYS = ("anotacoes",)      # a lista de anotações é um cartão `> [!anotacoes]` (arrastável); seção `## Anotações` antiga ainda é lida
 
 KINDS = ("presente", "gosta", "nao_gosta", "nota")
 HEADINGS = {"presente": "Presentes", "gosta": "Gosta", "nao_gosta": "Não gosta", "nota": "Notas"}

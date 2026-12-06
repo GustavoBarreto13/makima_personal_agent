@@ -127,7 +127,7 @@ def test_secao_nova_entra_na_ordem_canonica():
     novo = S.replace_section(md, "resenha", "R")
     assert novo.index("## Resenha") < novo.index("## Sessões")
     novo = S.replace_section(novo, "marcacoes", S.render_quotes([S.Quote("rosa", 1, "q")]))
-    assert novo.index("## Resenha") < novo.index("## Marcações") < novo.index("## Sessões")
+    assert novo.index("## Resenha") < novo.index("> [!marcacoes] Marcações") < novo.index("## Sessões")   # marcações nascem como cartão
 
 
 def test_secao_ausente_com_texto_vazio_continua_ausente():
@@ -138,7 +138,8 @@ def test_secao_ausente_com_texto_vazio_continua_ausente():
 
 def test_set_session_atualiza_mantendo_o_titulo_do_usuario():
     novo = S.set_session(NOTA, "2026-12-02", "Reescrito.")
-    assert "### 2 de dez. · casa\n\nReescrito." in novo
+    assert "> ### 2 de dez. · casa\n>\n> Reescrito." in novo     # a seção antiga virou cartão, no mesmo lugar
+    assert "## Sessões" not in novo and "> [!sessoes] Sessões" in novo
     p = S.parse_item_note(novo, ANO)
     assert [s.text for s in p.sessions] == ["Reescrito.", "Começo."]
 
@@ -177,6 +178,142 @@ def test_remove_quote():
     vazio = S.remove_quote(novo, "linha 1 linha 2")
     assert S.parse_item_note(vazio, ANO).quotes is None   # última citação some junto com a seção
     assert S.remove_quote(NOTA, "inexistente") == NOTA
+
+
+# ── cartões (fatia 7) ────────────────────────────────────────────────────────────────────────────────────────
+
+CARTOES = """---
+agente: frieren
+tipo: book
+id: b1
+---
+# Dune
+
+Antes de tudo.
+
+> [!sessoes] Sessões
+> ### 2 de dez. · casa
+>
+> Li no sofá.
+>
+> ### 5/11/2026
+> Começo.
+
+## Resenha
+
+Primeiro trecho.
+
+> [!marcacoes] Marcações
+> > [!QUOTE|rosa] Pág. 27
+> > Linha 1
+> > Linha 2
+>
+> > [!QUOTE|azul]
+> > Sem página
+
+Segundo trecho.
+
+## Outra coisa
+
+não é seção.
+"""
+
+
+def test_cartoes_sao_lidos_em_qualquer_posicao():
+    p = S.parse_item_note(CARTOES, ANO)
+    assert p.quotes == [S.Quote("rosa", 27, "Linha 1\nLinha 2"), S.Quote("azul", None, "Sem página")]
+    assert [(s.date, s.place, s.text) for s in p.sessions] == [("2026-12-02", "casa", "Li no sofá."), ("2026-11-05", "", "Começo.")]
+    assert p.has_sessions_section
+
+
+def test_texto_livre_da_resenha_nao_inclui_o_cartao_arrastado_para_dentro():
+    assert S.get_section_text(CARTOES, "resenha") == "Primeiro trecho.\n\nSegundo trecho."
+    assert S.parse_item_note(CARTOES, ANO).review == "Primeiro trecho.\n\nSegundo trecho."
+
+
+def test_escrever_a_resenha_mantem_o_cartao_no_lugar():
+    novo = S.replace_section(CARTOES, "resenha", "Novo texto.\n\nMais um.")
+    assert S.get_section_text(novo, "resenha") == "Novo texto.\n\nMais um."
+    assert S.parse_item_note(novo, ANO).quotes == S.parse_item_note(CARTOES, ANO).quotes
+    assert novo.index("## Resenha") < novo.index("Novo texto.") < novo.index("> [!marcacoes]")   # o texto ficou antes do cartão
+    assert "Segundo trecho." not in novo and "Primeiro trecho." not in novo
+    assert S.replace_section(novo, "resenha", "Novo texto.\n\nMais um.") == novo                    # idempotente
+
+
+def test_resenha_vazia_com_cartao_dentro_nao_apaga_o_cartao():
+    novo = S.replace_section(CARTOES, "resenha", "")
+    assert S.get_section_text(novo, "resenha") == ""
+    assert S.parse_item_note(novo, ANO).quotes is not None
+
+
+def test_resenha_so_com_cartao_ganha_texto_antes_dele():
+    md = "# x\n\n## Resenha\n\n> [!marcacoes] Marcações\n> > [!QUOTE|rosa]\n> > q\n"
+    novo = S.replace_section(md, "resenha", "Oi.")
+    assert novo.index("Oi.") < novo.index("[!marcacoes]") and S.parse_item_note(novo, ANO).quotes == [S.Quote("rosa", None, "q")]
+
+
+def test_atualizar_marcacoes_troca_o_cartao_onde_ele_esta():
+    novo = S.replace_section(CARTOES, "marcacoes", S.render_quotes([S.Quote("verde", 3, "Só esta")]))
+    assert S.parse_item_note(novo, ANO).quotes == [S.Quote("verde", 3, "Só esta")]
+    assert novo.index("Primeiro trecho.") < novo.index("> [!marcacoes]") < novo.index("Segundo trecho.")   # não mudou de lugar
+
+
+def test_set_session_atualiza_o_cartao_sem_mexer_no_resto():
+    novo = S.set_session(CARTOES, "2026-12-02", "Reescrito.")
+    assert [s.text for s in S.parse_item_note(novo, ANO).sessions] == ["Reescrito.", "Começo."]
+    assert S.get_section_text(novo, "resenha") == "Primeiro trecho.\n\nSegundo trecho."
+    assert S.set_session(novo, "2026-12-02", "Reescrito.") == novo
+    nova_data = S.set_session(CARTOES, "2026-12-20", "Outra.")
+    assert [s.date for s in S.parse_item_note(nova_data, ANO).sessions] == ["2026-12-02", "2026-11-05", "2026-12-20"]
+
+
+def test_remove_session_no_cartao():
+    novo = S.remove_session(CARTOES, "2026-12-02", ANO)
+    assert [s.date for s in S.parse_item_note(novo, ANO).sessions] == ["2026-11-05"]
+    assert S.find_card(novo, "sessoes") is not None
+
+
+def test_remove_quote_no_cartao_e_ultima_some_com_o_cartao():
+    um = S.remove_quote(CARTOES, "sem página")
+    assert S.parse_item_note(um, ANO).quotes == [S.Quote("rosa", 27, "Linha 1\nLinha 2")]
+    nenhum = S.remove_quote(um, "linha 1 linha 2")
+    assert S.parse_item_note(nenhum, ANO).quotes is None and "[!marcacoes]" not in nenhum
+    assert S.get_section_text(nenhum, "resenha") == "Primeiro trecho.\n\nSegundo trecho."
+
+
+def test_cartao_em_codigo_ou_repetido_nao_vale():
+    md = "# x\n\n```\n> [!marcacoes] Marcações\n> > [!QUOTE]\n> > fantasma\n```\n"
+    assert S.parse_item_note(md, ANO).quotes is None
+    dois = "# x\n\n> [!marcacoes] A\n> > [!QUOTE|rosa]\n> > um\n\n> [!marcacoes] B\n> > [!QUOTE|rosa]\n> > dois\n"
+    assert [q.text for q in S.parse_item_note(dois, ANO).quotes] == ["um"]
+
+
+def test_cartao_de_anotacoes_so_quando_a_ponte_pede():
+    # Komi: a lista de anotações é cartão; Akane: "Anotações" continua texto livre numa seção.
+    komi = S.render_new_note("Bia", "komi", "person", "1", notes="- gosta de café", with_notes_section=True, card_keys=("anotacoes",))
+    assert "> [!anotacoes] Anotações\n> - gosta de café" in komi and "## Anotações" not in komi
+    assert S.parse_item_note(komi, ANO).notes == "- gosta de café"
+    vazio = S.render_new_note("Bia", "komi", "person", "1", with_notes_section=True, card_keys=("anotacoes",))
+    assert "> [!anotacoes] Anotações" in vazio and S.parse_item_note(vazio, ANO).notes == ""
+    akane = S.render_new_note("Filme", "akane", "movie", "1", notes="bom", with_notes_section=True, with_review=False)
+    assert "## Anotações\n\nbom" in akane and "[!anotacoes]" not in akane
+    novo = S.replace_section(komi, "anotacoes", "- gosta de café\n- odeia fila", card=True)
+    assert S.parse_item_note(novo, ANO).notes == "- gosta de café\n- odeia fila"
+
+
+def test_secao_antiga_de_anotacoes_converte_no_lugar_quando_a_ponte_pede():
+    md = "# Bia\n\n## Anotações\n\n- a\n\n## Outra\n\nx\n"
+    novo = S.replace_section(md, "anotacoes", "- a\n- b", card=True)
+    assert novo.index("[!anotacoes]") < novo.index("## Outra") and "## Anotações" not in novo
+    assert S.replace_section(md, "anotacoes", "- a\n- b").count("## Anotações") == 1       # sem o pedido, segue seção
+
+
+def test_novo_cartao_entra_na_ordem_canonica():
+    md = "# x\n\n## Resenha\n\nR\n\n## Anotações\n\nA\n"
+    novo = S.replace_section(md, "marcacoes", S.render_quotes([S.Quote("rosa", 1, "q")]))
+    assert novo.index("## Resenha") < novo.index("[!marcacoes]") < novo.index("## Anotações")
+    sem_nada = S.replace_section("# x\n", "marcacoes", S.render_quotes([S.Quote("rosa", 1, "q")]))
+    assert sem_nada.rstrip().endswith("> > q")
 
 
 def test_remove_session():

@@ -153,6 +153,20 @@ def _salvar(nota, corpo, **kw):
     return r["note"]
 
 
+def _lista(nota):
+    """Texto de dentro do cartão de anotações (o mesmo corpo que a seção antiga tinha)."""
+    from agents.kurisu.notes import sections as S
+
+    return S.get_section_text(nota["body_md"], "anotacoes") or ""
+
+
+def _editar(nota, fn):
+    """Corpo da nota com o conteúdo do cartão de anotações trocado por ``fn(conteúdo atual)``."""
+    from agents.kurisu.notes import sections as S
+
+    return S.replace_section(nota["body_md"], "anotacoes", fn(_lista(nota)), card=True)
+
+
 @db
 def test_anotacao_da_komi_cria_a_nota_em_pessoas(banco):
     from agents.komi.tools_notes import add_person_note
@@ -161,7 +175,7 @@ def test_anotacao_da_komi_cria_a_nota_em_pessoas(banco):
     assert add_person_note(pid, "gosta de orquídeas", kind="gosta")["status"] == "ok"
     nota = _nota(pid)
     assert nota["path"].startswith("Pessoas/Bia")
-    assert "## Anotações" in nota["body_md"] and "### Gosta\n- gosta de orquídeas" in nota["body_md"]
+    assert "> [!anotacoes] Anotações" in nota["body_md"] and "> ### Gosta\n> - gosta de orquídeas" in nota["body_md"]
     assert "## Resenha" not in nota["body_md"]
 
 
@@ -196,7 +210,7 @@ def test_aceitar_sugestao_leva_para_a_nota(banco):
     nid = _sql("SELECT id FROM person_notes WHERE text = 'livro de poemas'")[0][0]
     assert "livro de poemas" not in _nota(pid)["body_md"]
     assert accept_person_note(nid)["status"] == "ok"
-    assert "### Presentes\n- livro de poemas" in _nota(pid)["body_md"]
+    assert "### Presentes\n- livro de poemas" in _lista(_nota(pid))
 
 
 @db
@@ -206,8 +220,7 @@ def test_editar_na_nota_cria_anotacao_nova_e_nao_apaga(banco):
     pid = _pessoa()
     add_person_note(pid, "café", kind="gosta")
     nota = _nota(pid)
-    corpo = nota["body_md"].replace("- café", "- café sem açúcar").rstrip() + "\n\n### Presentes\n- orquídea\n"
-    _salvar(nota, corpo)
+    _salvar(nota, _editar(nota, lambda t: t.replace("- café", "- café sem açúcar").rstrip() + "\n\n### Presentes\n- orquídea\n"))
     textos = {t for _, _, t in _anotacoes(pid)}
     assert textos == {"café", "café sem açúcar", "orquídea"}           # a antiga fica (FR-022)
     assert ("presente", "personal", "orquídea") in _anotacoes(pid)
@@ -221,7 +234,7 @@ def test_remover_da_nota_nao_apaga_da_komi(banco):
     add_person_note(pid, "café", kind="gosta")
     add_person_note(pid, "chá", kind="gosta")
     nota = _nota(pid)
-    _salvar(nota, nota["body_md"].replace("- chá\n", "").replace("- chá", ""))
+    _salvar(nota, _editar(nota, lambda t: t.replace("- chá\n", "").replace("- chá", "")))
     assert {t for _, _, t in _anotacoes(pid)} == {"café", "chá"}
 
 
@@ -232,7 +245,7 @@ def test_reordenar_para_outro_bloco_muda_o_tipo(banco):
     pid = _pessoa()
     add_person_note(pid, "livro", kind="nota")
     nota = _nota(pid)
-    _salvar(nota, nota["body_md"].replace("### Notas\n- livro", "### Presentes\n- livro"))
+    _salvar(nota, _editar(nota, lambda t: t.replace("### Notas\n- livro", "### Presentes\n- livro")))
     assert _anotacoes(pid) == [("presente", "personal", "livro")]
 
 
@@ -244,9 +257,9 @@ def test_marcador_trabalho_define_o_espaco_e_sem_marcador_preserva(banco):
     add_person_note(pid, "pontual", kind="nota", context="work")
     add_person_note(pid, "gosta de futebol", kind="nota", context="personal")
     nota = _nota(pid)
-    assert "- (trabalho) pontual" in nota["body_md"] and "- gosta de futebol" in nota["body_md"]
+    assert "- (trabalho) pontual" in _lista(nota) and "- gosta de futebol" in _lista(nota)
     _sql("UPDATE people SET context = 'work' WHERE id = %s", (pid,))            # o padrão da pessoa muda depois
-    _salvar(nota, nota["body_md"] + "\n- novo item\n")
+    _salvar(nota, _editar(nota, lambda t: t + "\n- novo item\n"))
     por_texto = {t: c for _, c, t in _anotacoes(pid)}
     assert por_texto["pontual"] == "work" and por_texto["gosta de futebol"] == "personal"   # sem marcador não mexe
     assert por_texto["novo item"] == "work"                                     # nasce no padrão atual da pessoa
@@ -261,7 +274,7 @@ def test_texto_da_nota_reativa_sugestao_e_descartada(banco):
     save_suggestions(pid, [{"kind": "gosta", "text": "jazz"}, {"kind": "gosta", "text": "ópera"}])
     dismiss_person_note(_sql("SELECT id FROM person_notes WHERE text = 'ópera'")[0][0])
     nota = _nota(pid)
-    _salvar(nota, nota["body_md"] + "\n### Gosta\n- jazz\n- ópera\n")
+    _salvar(nota, _editar(nota, lambda t: t + "\n\n### Gosta\n- jazz\n- ópera\n"))
     assert {"jazz", "ópera"} <= {t for _, _, t in _anotacoes(pid)}
     assert _anotacoes(pid, "sugerida") == [] and _anotacoes(pid, "descartada") == []
 
@@ -292,7 +305,7 @@ def test_editar_na_komi_troca_a_linha_antiga_pela_nova(banco):
     nid = _sql("SELECT id FROM person_notes WHERE text = 'café'")[0][0]
     update_person_note(nid, text="café sem açúcar", kind="presente")
     nota = _nota(pid)
-    assert "- café\n" not in nota["body_md"] + "\n" and "### Presentes\n- café sem açúcar" in nota["body_md"]
+    assert "- café\n" not in _lista(nota) + "\n" and "### Presentes\n- café sem açúcar" in _lista(nota)
     _salvar(nota, nota["body_md"] + "\n\nfim")                           # salvar a nota não faz a antiga voltar
     assert {t for _, _, t in _anotacoes(pid)} == {"café sem açúcar"}
 
@@ -304,7 +317,7 @@ def test_texto_livre_da_nota_sobrevive_ao_push(banco):
     pid = _pessoa()
     add_person_note(pid, "um", kind="nota")
     nota = _nota(pid)
-    _salvar(nota, nota["body_md"].replace("## Anotações\n", "## Anotações\n\nConheci na faculdade.\n"))
+    _salvar(nota, nota["body_md"].replace("> [!anotacoes] Anotações\n", "> [!anotacoes] Anotações\n> Conheci na faculdade.\n>\n"))
     add_person_note(pid, "dois", kind="nota")                            # push depois da edição livre
     corpo = _nota(pid)["body_md"]
     assert "Conheci na faculdade." in corpo and "- um" in corpo and "- dois" in corpo

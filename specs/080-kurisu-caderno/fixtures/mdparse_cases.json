@@ -54,15 +54,36 @@
     {
       "input": "# T\n\n#a/b #c\n\nDepois do texto #d continua",
       "expected": "Depois do texto continua"
+    },
+    {
+      "input": "# Dune\n\n> [!marcacoes] Marcações\n> > [!QUOTE|rosa] Pág. 27\n> > trecho bom #nao\n>\n> > [!QUOTE]\n> > outro\n\ntexto depois",
+      "expected": "Marcações Pág. 27 trecho bom outro texto depois"
     }
   ],
   "word_count": [
+    {
+      "input": "# Dune\n\n> [!marcacoes] Marcações\n> > [!QUOTE|rosa] Pág. 27\n> > trecho bom #nao\n>\n> > [!QUOTE]\n> > outro\n\ntexto depois",
+      "expected": 10
+    },
     {
       "input": "# Oi\n\n**dois** [[três|quatro]] `cinco`\n- [ ] seis",
       "expected": 4
     }
   ],
   "outline": [
+    {
+      "input": "# Dune\n\n> [!sessoes] Sessões\n> ### 2 de dez.\n> Li no sofá.\n\n## Resenha",
+      "expected": [
+        [
+          1,
+          "Dune"
+        ],
+        [
+          2,
+          "Resenha"
+        ]
+      ]
+    },
     {
       "input": "# Plano\n\nTexto.\n\n## Parte 1\n```\n# não é título\n```\n### Detalhe\n#### H4 fica fora",
       "expected": [

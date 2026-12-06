@@ -105,7 +105,7 @@ def plain_text(md: str) -> str:
     t = re.sub(r"!\[\[[^\]\n]*\]\]", " ", t)
     t = re.sub(r"\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]", r"\1", t)
     t = re.sub(r"@?\[([^\]\n]*)\]\([^)\n]*\)", r"\1", t)
-    t = re.sub(r"^\s*>\s*\[![a-z]+(?:\|[^\]\n]*)?\][+-]?\s*", "", t, flags=re.I | re.M)
+    t = re.sub(r"^\s*(?:>\s*)+\[![a-z]+(?:\|[^\]\n]*)?\][+-]?\s*", "", t, flags=re.I | re.M)   # callout, inclusive aninhado (cartão > citação)
     t = re.sub(r"[#>*_~=|`]", " ", t)
     t = re.sub(r"^\s*[-+]\s+(\[[ xX]\]\s+)?", "", t, flags=re.M)
     return t

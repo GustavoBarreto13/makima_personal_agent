@@ -95,6 +95,11 @@ def _has_content(snap: dict, bridge=None) -> bool:
     return bool((snap.get("review") or "").strip() or snap.get("quotes") or snap.get("sessions") or (snap.get("notes") or "").strip())
 
 
+def _card_flag(bridge, key: str) -> bool | None:
+    """``True`` se a ponte guarda essa seção como cartão (``CARD_KEYS``; a Komi, nas anotações); senão o padrão da chave."""
+    return True if bridge is not None and key in getattr(bridge, "CARD_KEYS", ()) else None
+
+
 def _render(bridge, entity_id: str, snap: dict) -> str:
     """Texto de uma nota de item recém-criada a partir do que o agente guarda (usado ao criar e ao ler sem nota)."""
     return sections.render_new_note(
@@ -102,6 +107,7 @@ def _render(bridge, entity_id: str, snap: dict) -> str:
         sessions=snap.get("sessions") or None, notes=snap.get("notes"),
         with_notes_section=bool(getattr(bridge, "WITH_NOTES_SECTION", False)),
         with_review=bool(getattr(bridge, "WITH_REVIEW_SECTION", True)),
+        card_keys=tuple(getattr(bridge, "CARD_KEYS", ())),
     )
 
 
@@ -265,9 +271,9 @@ def _merge_snapshot(body: str, snap: dict, bridge=None) -> str:
         current = sections.get_section_text(body, "anotacoes") or ""
         merged = merge(current, snap)
         if merged != current:
-            body = sections.replace_section(body, "anotacoes", merged)
+            body = sections.replace_section(body, "anotacoes", merged, card=_card_flag(bridge, "anotacoes"))
     elif (snap.get("notes") or "").strip():
-        body = sections.replace_section(body, "anotacoes", snap["notes"].strip())
+        body = sections.replace_section(body, "anotacoes", snap["notes"].strip(), card=_card_flag(bridge, "anotacoes"))
     return body
 
 
@@ -284,7 +290,7 @@ def rewrite_section(agent: str, entity_type: str, entity_id: str, key: str, fn, 
             new = fn(current)
             if new == current:
                 return {"status": "ok", "changed": False}
-            body = sections.replace_section(row["body_md"], key, new)
+            body = sections.replace_section(row["body_md"], key, new, card=_card_flag(_bridge(agent, entity_type), key))
             now = rules.now_utc()
             T._snapshot(cur, row, source, now)  # noqa: SLF001
             T._index(cur, row["id"], body, source, now)  # noqa: SLF001
@@ -382,7 +388,7 @@ def write_section(agent: str, entity_type: str, entity_id: str, section: str, te
         if key == "sessoes":
             body = sections.set_session(row["body_md"], date, text, default_year=year)
         else:
-            body = sections.replace_section(row["body_md"], key, text)
+            body = sections.replace_section(row["body_md"], key, text, card=_card_flag(bridge, key))
         if body != row["body_md"]:
             now = rules.now_utc()
             T._snapshot(cur, row, source, now)  # noqa: SLF001

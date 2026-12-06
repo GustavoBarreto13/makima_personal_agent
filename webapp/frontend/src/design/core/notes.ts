@@ -134,7 +134,7 @@ export function plainText(md: string): string {
     .replace(/!\[\[[^\]\n]*\]\]/g, ' ')
     .replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]/g, '$1')
     .replace(/@?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
-    .replace(/^\s*>\s*\[![a-z]+\]\s*/gim, '')
+    .replace(/^\s*(?:>\s*)+\[![a-z]+(?:\|[^\]\n]*)?\][+-]?\s*/gim, '')
     .replace(/[#>*_~=|`]/g, ' ')
     .replace(/^\s*[-+]\s+(\[[ xX]\]\s+)?/gm, '')
 }
@@ -162,7 +162,8 @@ export function previewOf(source: string, max = 110): string {
   const lines = stripCode(stripFrontmatter(source)).split('\n').map((l) => l.trim())
   const i = lines.findIndex((l) => /^#\s+/.test(l))
   const rest = lines.slice(i + 1).filter((l) => l.length > 0 && !/^#{1,6}\s/.test(l) && !/^[|:-]+$/.test(l))
-  const text = plainText(rest.join(' ').replace(TAG_RE, '')).replace(/\s+/g, ' ').trim()
+  // linha a linha (como no Python): o `^` da limpeza de callouts vale por linha, não pelo texto todo
+  const text = rest.map((l) => plainText(l.replace(TAG_RE, '')).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ')
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
 
