@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, episode_label, snapshot_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -30,25 +30,27 @@ AGENT = "mai"
 TYPE = "series"
 FOLDER = "Séries"
 
-_SESSIONS = SessionTable("series_watch_logs", "series_id", "watched_date", "review")
+def _labels(cur, ids: list) -> dict:
+    """Rótulo de cada sessão: temporada e episódios (``T2 E3–5``). O título da sessão na nota vira ``### data · T2 E3–5``."""
+    if not ids:
+        return {}
+    cur.execute("SELECT id, season_number, ep_start, ep_end FROM series_watch_logs WHERE id = ANY(%s)", (ids,))
+    return {r["id"]: episode_label(r["ep_start"], r["ep_end"], r["season_number"]) for r in cur.fetchall()}
+
+
+_SESSIONS = SessionTable("series_watch_logs", "series_id", "watched_date", "review", labels=_labels)
 
 
 def snapshot(cur, series_id: str) -> dict | None:
-    """O que a Mai guarda da série: título, anotações e o texto de cada sessão (junto por data)."""
+    """O que a Mai guarda da série: título, anotações e o texto de cada sessão (junto por data e temporada/episódios)."""
     cur.execute("SELECT id, title, notes FROM series WHERE id = %s AND deleted = FALSE", (series_id,))
     series = cur.fetchone()
     if not series:
         return None
-    cur.execute(
-        """SELECT watched_date::text AS date, review FROM series_watch_logs
-            WHERE series_id = %s AND review IS NOT NULL AND btrim(review) <> ''
-            ORDER BY watched_date, created_at""",
-        (series_id,),
-    )
     return {
         "title": series["title"] or "Sem título",
         "review": (series["notes"] or "").strip(),
-        "sessions": group_sessions_by_day((r["date"], r["review"]) for r in cur.fetchall()),
+        "sessions": snapshot_sessions(cur, _SESSIONS, series_id),
         "quotes": None,
         "notes": None,
     }

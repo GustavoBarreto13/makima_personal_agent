@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Caderno da Kurisu — sessões com local e episódio no título:** na nota do filme, a sessão passa a se chamar `2 de dez. de 2026 · cinema, com @Ana` (local e acompanhantes da Akane); no anime, `· ep 11–12`; na série, `· T2 E3–5`. Dois registros no mesmo dia deixam de ser juntados num só texto: cada um tem o seu bloco na nota e o que você escreve ali volta para o registro certo. Notas antigas ganham o rótulo no próximo ciclo, sem duplicar.
+
 ### Fixed
 - **Caderno da Kurisu:** editar o texto de uma marcação de livro na nota agora atualiza a mesma marcação na Frieren, em vez de criar uma cópia e deixar a antiga. Cada marcação carrega um id invisível na nota (`<!--q:ID-->`), e apagar a marcação no livro tira a linha da nota mesmo que o texto tenha sido editado.
 

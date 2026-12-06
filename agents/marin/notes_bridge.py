@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, episode_label, snapshot_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -32,25 +32,27 @@ AGENT = "marin"
 TYPE = "anime"
 FOLDER = "Animes"
 
-_SESSIONS = SessionTable("watch_logs", "anime_id", "watched_date", "notes", prefer="(source = 'mal_sync'),")
+def _labels(cur, ids: list) -> dict:
+    """Rótulo de cada sessão: os episódios (``ep 11–12``). O título da sessão na nota vira ``### data · ep 11–12``."""
+    if not ids:
+        return {}
+    cur.execute("SELECT id, ep_start, ep_end FROM watch_logs WHERE id = ANY(%s)", (ids,))
+    return {r["id"]: episode_label(r["ep_start"], r["ep_end"]) for r in cur.fetchall()}
+
+
+_SESSIONS = SessionTable("watch_logs", "anime_id", "watched_date", "notes", prefer="(source = 'mal_sync'),", labels=_labels)
 
 
 def snapshot(cur, anime_id: str) -> dict | None:
-    """O que a Marin guarda do anime: título, anotações e o texto de cada sessão (junto por data)."""
+    """O que a Marin guarda do anime: título, anotações e o texto de cada sessão (junto por data e episódios)."""
     cur.execute("SELECT id, title, notes FROM anime WHERE id = %s AND deleted = FALSE", (anime_id,))
     anime = cur.fetchone()
     if not anime:
         return None
-    cur.execute(
-        """SELECT watched_date::text AS date, notes FROM watch_logs
-            WHERE anime_id = %s AND notes IS NOT NULL AND btrim(notes) <> ''
-            ORDER BY watched_date, created_at""",
-        (anime_id,),
-    )
     return {
         "title": anime["title"] or "Sem título",
         "review": (anime["notes"] or "").strip(),
-        "sessions": group_sessions_by_day((r["date"], r["notes"]) for r in cur.fetchall()),
+        "sessions": snapshot_sessions(cur, _SESSIONS, anime_id),
         "quotes": None,
         "notes": None,
     }

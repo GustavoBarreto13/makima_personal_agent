@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, snapshot_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -34,25 +34,51 @@ FOLDER = "Filmes"
 WITH_REVIEW_SECTION = False   # a review é da sessão, não do filme
 WITH_NOTES_SECTION = True     # as anotações soltas do filme
 
-_SESSIONS = SessionTable("diary_entries", "movie_id", "watched_date", "review")
+def _labels(cur, ids: list) -> dict:
+    """Rótulo de cada sessão: ``cinema`` e/ou ``com @[Ana](komi:id)`` (local + acompanhantes). O título da sessão na nota
+    vira ``### 2 de dez. de 2026 · cinema, com @[Ana](komi:id)`` e é isso que separa duas sessões do mesmo dia."""
+    if not ids:
+        return {}
+    cur.execute(
+        """SELECT d.id, l.name AS place FROM diary_entries d
+            LEFT JOIN movie_watch_locations l ON l.id = d.watch_location_id WHERE d.id = ANY(%s)""",
+        (ids,),
+    )
+    places = {r["id"]: (r["place"] or "").strip() for r in cur.fetchall()}
+    companions: dict[str, list[str]] = {}
+    cur.execute("SELECT to_regclass('person_links') IS NOT NULL AND to_regclass('people') IS NOT NULL AS ok")
+    if cur.fetchone()["ok"]:                           # a Komi pode não estar instalada (bancos de teste, ambiente novo)
+        cur.execute(
+            """SELECT pl.entity_id AS entry, p.id AS pid, p.name FROM person_links pl
+                JOIN people p ON p.id = pl.person_id
+                WHERE pl.entity_type = 'movie_diary_entry' AND pl.entity_id = ANY(%s) AND COALESCE(p.deleted, FALSE) = FALSE
+                ORDER BY p.name, p.id""",
+            ([str(i) for i in ids],),
+        )
+        for r in cur.fetchall():
+            companions.setdefault(str(r["entry"]), []).append(f"@[{r['name']}](komi:{r['pid']})")
+    out = {}
+    for i in ids:
+        parts = [places.get(i, "")] if places.get(i) else []
+        if companions.get(str(i)):
+            parts.append("com " + ", ".join(companions[str(i)]))
+        out[i] = ", ".join(parts)
+    return out
+
+
+_SESSIONS = SessionTable("diary_entries", "movie_id", "watched_date", "review", labels=_labels)
 
 
 def snapshot(cur, movie_id: str) -> dict | None:
-    """O que a Akane guarda do filme: título, anotações e a review de cada sessão (junta por data)."""
+    """O que a Akane guarda do filme: título, anotações e a review de cada sessão (junta por data e rótulo)."""
     cur.execute("SELECT id, title, notes FROM movies WHERE id = %s AND COALESCE(deleted, FALSE) = FALSE", (movie_id,))
     movie = cur.fetchone()
     if not movie:
         return None
-    cur.execute(
-        """SELECT watched_date::text AS date, review FROM diary_entries
-            WHERE movie_id = %s AND review IS NOT NULL AND btrim(review) <> ''
-            ORDER BY watched_date, created_at""",
-        (movie_id,),
-    )
     return {
         "title": movie["title"] or "Sem título",
         "review": "",
-        "sessions": group_sessions_by_day((r["date"], r["review"]) for r in cur.fetchall()),
+        "sessions": snapshot_sessions(cur, _SESSIONS, movie_id),
         "quotes": None,
         "notes": (movie["notes"] or "").strip(),
     }

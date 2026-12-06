@@ -349,3 +349,78 @@ def test_remove_session():
     assert S.parse_item_note(novo, ANO).quotes == S.parse_item_note(NOTA, ANO).quotes   # o resto não muda
     assert S.remove_session(NOTA, "2026-01-01", ANO) == NOTA                              # data inexistente: nada muda
     assert S.remove_session("# Sem seção\n", "2026-12-02", ANO) == "# Sem seção\n"
+
+
+# ── rótulo da sessão: "### data · local/episódio" (fatia 7c) ────────────────────────────────────────────────
+
+from agents.kurisu.notes import session_sync as SS  # noqa: E402
+
+
+def test_episode_label():
+    assert SS.episode_label(11, 12) == "ep 11–12"
+    assert SS.episode_label(11, 11) == "ep 11"
+    assert SS.episode_label(None, 5) == "ep 5"
+    assert SS.episode_label(3, 5, 2) == "T2 E3–5"
+    assert SS.episode_label(None, None, 2) == "T2"
+    assert SS.episode_label(None, None) == ""
+
+
+def test_group_sessions_by_day_separa_por_rotulo():
+    rows = [("2026-12-02", "A", "cinema"), ("2026-12-02", "B", "casa"), ("2026-12-02", "C", "Cinema"), ("2026-12-03", "D", ""), ("2026-12-04", "  ", "x")]
+    assert SS.group_sessions_by_day(rows) == [("2026-12-02", "A\n\nC", "cinema"), ("2026-12-02", "B", "casa"), ("2026-12-03", "D")]
+    # sem rótulo, o formato antigo (data, texto) e o junta-por-dia continuam
+    assert SS.group_sessions_by_day([("2026-12-02", "A"), ("2026-12-02", "B")]) == [("2026-12-02", "A\n\nB")]
+
+
+def test_set_session_com_rotulo_cria_um_bloco_por_rotulo():
+    md = S.set_session("# x\n", "2026-12-02", "No cinema.", "cinema")
+    md = S.set_session(md, "2026-12-02", "Em casa.", "casa")
+    p = S.parse_item_note(md, ANO)
+    assert [(s.place, s.text) for s in p.sessions] == [("cinema", "No cinema."), ("casa", "Em casa.")]
+    assert "### 2 de dez. de 2026 · cinema" in md
+    # reescrever é idempotente e cada rótulo cai no seu bloco (acento e caixa não diferenciam)
+    again = S.set_session(S.set_session(md, "2026-12-02", "No cinema.", "Cinema"), "2026-12-02", "Em casa.", "casa")
+    assert again == md
+    novo = S.set_session(md, "2026-12-02", "Outra.", "CASA")
+    assert [(s.place, s.text) for s in S.parse_item_note(novo, ANO).sessions] == [("cinema", "No cinema."), ("casa", "Outra.")]
+
+
+def test_set_session_bloco_sem_lugar_ganha_o_rotulo():
+    md = S.set_session("# x\n", "2026-12-02", "Antes.")
+    novo = S.set_session(md, "2026-12-02", "Depois.", "ep 11–12")
+    p = S.parse_item_note(novo, ANO)
+    assert [(s.place, s.text) for s in p.sessions] == [("ep 11–12", "Depois.")]      # um bloco só: o antigo foi adotado
+    # com um segundo rótulo no mesmo dia, nasce outro bloco
+    dois = S.set_session(novo, "2026-12-02", "Segunda.", "ep 13")
+    assert [s.place for s in S.parse_item_note(dois, ANO).sessions] == ["ep 11–12", "ep 13"]
+
+
+def test_set_session_titulo_do_usuario_e_respeitado_quando_o_dia_tem_um_registro_so():
+    md = "# x\n\n## Sessões\n\n### 2 de dez. · casa da Ana\nTexto.\n"
+    com_sole = S.set_session(md, "2026-12-02", "Novo.", "cinema", sole=True)
+    p = S.parse_item_note(com_sole, ANO)
+    assert [(s.place, s.text) for s in p.sessions] == [("casa da Ana", "Novo.")]          # mantém o título que ele escreveu
+    sem_sole = S.set_session(md, "2026-12-02", "Novo.", "cinema", sole=False)
+    assert [s.place for s in S.parse_item_note(sem_sole, ANO).sessions] == ["casa da Ana", "cinema"]
+
+
+def test_set_session_sem_rotulo_segue_a_regra_antiga():
+    md = S.set_session(S.set_session("# x\n", "2026-12-02", "A.", "cinema"), "2026-12-02", "B.", "casa")
+    novo = S.set_session(md, "2026-12-02", "Reescrito.")          # sem rótulo: o primeiro bloco do dia
+    assert [s.text for s in S.parse_item_note(novo, ANO).sessions] == ["Reescrito.", "B."]
+
+
+def test_render_new_note_aceita_rotulo():
+    md = S.render_new_note("Naruto", "marin", "anime", "a1", sessions=[("2026-12-02", "A", "ep 1–2"), ("2026-12-02", "B", "ep 3"), ("2026-11-01", "C")])
+    p = S.parse_item_note(md, ANO)
+    assert [(s.date, s.place, s.text) for s in p.sessions] == [("2026-11-01", "", "C"), ("2026-12-02", "ep 1–2", "A"), ("2026-12-02", "ep 3", "B")]
+
+
+def test_set_session_registro_sem_rotulo_entre_rotulados_nao_rouba_bloco():
+    md = S.set_session("# x\n", "2026-12-02", "Em casa.", None, sole=False)        # sem rótulo, mas o dia tem outro registro
+    md = S.set_session(md, "2026-12-02", "No cinema.", "cinema", sole=False)          # não adota o bloco sem lugar
+    assert sorted((s.place, s.text) for s in S.parse_item_note(md, ANO).sessions) == [("", "Em casa."), ("cinema", "No cinema.")]
+    # e o contrário: o sem rótulo não cai no bloco do cinema
+    md2 = S.set_session(S.set_session("# x\n", "2026-12-02", "No cinema.", "cinema", sole=False), "2026-12-02", "Em casa.", None, sole=False)
+    assert sorted((s.place, s.text) for s in S.parse_item_note(md2, ANO).sessions) == [("", "Em casa."), ("cinema", "No cinema.")]
+    assert S.set_session(md2, "2026-12-02", "Em casa.", None, sole=False) == md2

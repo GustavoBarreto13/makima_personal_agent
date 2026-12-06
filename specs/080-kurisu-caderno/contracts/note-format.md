@@ -88,7 +88,7 @@ Regras:
 ## Regras de seção (nota de item)
 
 - Reconhecimento por título exato, sem acento e sem diferença de caixa: `Resenha`, `Sessões`, `Marcações`, `Anotações` (formato antigo; hoje as três últimas vivem em cartões — ver acima).
-- `### <data>[ · <onde>]`: a data aceita `02/12/2026`, `02/12`, `2 de dez.`, `2 de dezembro de 2026`, `2026-12-02`; sem ano usa o ano da nota. Data não reconhecida = trecho livre (mantido, não sincroniza).
+- `### <data>[ · <rótulo>]`: o rótulo é escrito pelo agente (Akane: local e `com @[Pessoa](komi:id)`; Marin: `ep 11–12`; Mai: `T2 E3–5`; Frieren: nenhum) e, junto com a data, identifica a sessão — dois registros no mesmo dia com rótulos diferentes têm um bloco cada. Título sem rótulo vale para o dia todo. A data aceita `02/12/2026`, `02/12`, `2 de dez.`, `2 de dezembro de 2026`, `2026-12-02`; sem ano usa o ano da nota. Data não reconhecida = trecho livre (mantido, não sincroniza).
 - Seção ausente ou título editado: **nada** é apagado no agente (FR-022).
 - Texto fora das seções (introdução, links) é preservado e **não** é enviado ao agente.
 - Cada sincronização é idempotente: aplicar o mesmo texto N vezes dá o mesmo estado.

@@ -152,7 +152,8 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 - [x] T073 Cartões (7b): callouts `[!marcacoes]`/`[!sessoes]`/`[!anotacoes]` em `sections.py` + `design/core/noteBlocks.ts`, editor `blockCards.ts` (arrastar, ↑/↓, modal `CardDialog`), `scripts/migrate_kurisu_blocks.py`
 - [x] T074 Paridade (7c): "Nota completa" nas páginas de livro/filme/anime/série/pessoa (`FullNoteField`, `itemNoteSync`) e cartão gerado "Interações" da Komi (`GENERATED_CARDS`)
 - [x] T075a Id por linha nas marcações (`<!--q:ID-->`): editar o texto na nota atualiza a marcação da Frieren em vez de duplicar; `remove_quote` por id; marcador oculto no editor
-- [ ] T075 7c restante: local/acompanhantes/episódio no título da sessão, "Ligar a um item…", painel "Citado em", cartões "Cofre"/"Estantes"
+- [x] T075b Rótulo da sessão: título `### data · local/episódio` (Akane local + acompanhantes, Marin `ep 11–12`, Mai `T2 E3–5`), chave data + rótulo, vários registros no mesmo dia deixam de ser juntados e bloqueados
+- [ ] T075 7c restante: "Ligar a um item…", painel "Citado em", cartões "Cofre"/"Estantes"
 - [ ] T076 7a (outra sessão, branch `claude/quizzical-kowalevski-db40be`): espaço Trabalho/Pessoal por pasta e ordem manual de pastas/tags
 
 ---

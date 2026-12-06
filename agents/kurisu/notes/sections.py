@@ -456,15 +456,43 @@ def _session_heading(iso: str, place: str | None) -> str:
     return f"### {format_session_date(iso)}" + (f" · {place}" if place else "")
 
 
-def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int) -> str:
+def _place_key(place: str) -> str:
+    return " ".join(normalize(place or "").split())
+
+
+def _block_of_session(same: list, place: str | None, sole: bool | None) -> tuple[tuple | None, bool]:
+    """Qual dos blocos da mesma data recebe o texto. Sem lugar: o primeiro (``sole=False`` — o dia tem outros registros
+    com rótulo —, só um bloco sem lugar; sem ele nasce um novo). Com lugar: o de título igual; senão um bloco sem lugar
+    (que passa a ter o lugar no título — o segundo valor é ``True``); senão, se o dia tem um registro só (``sole=True``)
+    e um bloco só, o bloco que o usuário já tinha (ele retitulou). Nada disso → ``None`` (nasce um bloco novo)."""
+    if not same:
+        return None, False
+    if not (place or "").strip():
+        if sole is False:
+            return next((b for b in same if not _split_heading(b[2])[1]), None), False
+        return same[0], False
+    wanted = _place_key(place)
+    exact = next((b for b in same if _place_key(_split_heading(b[2])[1]) == wanted), None)
+    if exact:
+        return exact, False
+    empty = next((b for b in same if not _split_heading(b[2])[1]), None)
+    if empty and sole is not False:         # com outros registros no dia, o bloco sem lugar pode ser de um deles
+        return empty, True
+    return (same[0], False) if sole is True and len(same) == 1 else (None, False)
+
+
+def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int, sole: bool | None = None) -> str:
     """``set_session`` sobre um mini-documento que já tem ``## Sessões`` (ver ``_sessions_doc``)."""
     has_text = bool((text or "").strip())
     lines, masked = _split(md)
     start, end = find_section(md, "sessoes")  # type: ignore[misc]
     blocks = _h3_blocks(lines, masked, start + 1, end)
-    for i, b_end, title in blocks:
-        if parse_session_date(_split_heading(title)[0], year) == iso:
-            return _join(lines[:i], [lines[i]] + ([""] + _body_lines(text) if has_text else []), lines[b_end:])
+    same = [b for b in blocks if parse_session_date(_split_heading(b[2])[0], year) == iso]
+    pick, relabel = _block_of_session(same, place, sole)
+    if pick:
+        i, b_end, _title = pick
+        head = f"{lines[i]} · {place.strip()}" if relabel and has_text else lines[i]
+        return _join(lines[:i], [head] + ([""] + _body_lines(text) if has_text else []), lines[b_end:])
     if not has_text:
         return md
     after = next((i for i, _, title in blocks if (parse_session_date(_split_heading(title)[0], year) or "9999-99-99") > iso), None)
@@ -472,14 +500,20 @@ def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int)
     return _join(lines[:at], [_session_heading(iso, place), ""] + _body_lines(text), lines[at:])
 
 
-def set_session(md: str, iso: str, text: str, place: str | None = None, default_year: int | None = None) -> str:
+def set_session(md: str, iso: str, text: str, place: str | None = None, default_year: int | None = None,
+                sole: bool | None = None) -> str:
     """Escrever o texto da sessão de ``iso``: troca o corpo da subseção daquela data (mantendo o título que o usuário
-    escreveu) ou cria ``### data`` em ordem cronológica. Texto vazio numa data que não existe não cria nada. As sessões
-    vivem no cartão ``[!sessoes]`` (uma seção ``## Sessões`` antiga é convertida em cartão quando algo muda)."""
+    escreveu) ou cria ``### data · lugar`` em ordem cronológica. Texto vazio numa data que não existe não cria nada. As
+    sessões vivem no cartão ``[!sessoes]`` (uma seção ``## Sessões`` antiga é convertida em cartão quando algo muda).
+
+    ``place`` é o rótulo da sessão (local, ``ep 11–12``…): com ele, duas sessões do mesmo dia têm blocos separados — o de
+    título igual recebe o texto, um bloco sem lugar passa a ter o lugar no título e, se ``sole=True`` (o dia só tem este
+    registro), o único bloco que já existe é reaproveitado mesmo com outro título. ``sole=False``: o dia tem outros registros
+    (sessão sem rótulo só usa bloco sem lugar). ``None``: não se sabe (regra antiga)."""
     md = md or ""
     year = default_year or int(iso[:4])
     current = get_section_text(md, "sessoes") or ""
-    new_doc = _set_session_doc(_sessions_doc(current), iso, text or "", place, year)
+    new_doc = _set_session_doc(_sessions_doc(current), iso, text or "", place, year, sole)
     new = get_section_text(new_doc, "sessoes") or ""
     return md if new == current else replace_section(md, "sessoes", new, card=True)
 
@@ -528,7 +562,7 @@ def _ensure(md: str, key: str, card: bool = False) -> str:
 
 
 def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *, review: str = "", quotes: list[Quote] | None = None,
-                    sessions: list[tuple[str, str]] | None = None, notes: str | None = None, with_notes_section: bool = False,
+                    sessions: list[tuple] | None = None, notes: str | None = None, with_notes_section: bool = False,
                     with_review: bool = True, card_keys: tuple[str, ...] = ()) -> str:
     """Texto de uma nota de item recém-criada: frontmatter, ``# Título``, a seção ``## Resenha`` (sempre, para o usuário
     ter onde escrever, salvo ``with_review=False`` — itens que só têm anotações, como o filme da Akane) e os cartões
@@ -540,8 +574,9 @@ def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *,
         md = _ensure(replace_section(md, "resenha", review or ""), "resenha")
     if quotes:
         md = replace_section(md, "marcacoes", render_quotes(quotes))
-    for iso, text in sorted(sessions or []):
-        md = set_session(md, iso, text)
+    items = sorted(sessions or [], key=lambda s: s[0])          # (data, texto[, rótulo]); a ordem do dia é a de chegada
+    for s in items:
+        md = set_session(md, s[0], s[1], (s[2] if len(s) > 2 else None) or None, sole=sum(1 for x in items if x[0] == s[0]) == 1)
     if notes or with_notes_section:
         as_card = "anotacoes" in card_keys
         md = _ensure(replace_section(md, "anotacoes", notes or "", card=as_card), "anotacoes", card=as_card)

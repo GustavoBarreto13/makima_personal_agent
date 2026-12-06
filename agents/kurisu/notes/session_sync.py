@@ -1,4 +1,4 @@
-"""Sessões (``### <data>``) das notas de item ↔ o texto de cada sessão no agente (spec 080, fatia 3/3b).
+"""Sessões (``### <data>``) das notas de item ↔ o texto de cada sessão no agente (spec 080, fatia 3/3b/7c).
 
 Frieren (``reading_logs.session_notes``), Akane (``diary_entries.review``), Marin (``watch_logs.notes``) e Mai
 (``series_watch_logs.review``) guardam o texto de cada sessão numa linha de uma tabela com uma data. A regra de
@@ -10,6 +10,11 @@ sincronização é a mesma para todas e mora aqui, para as pontes só dizerem *o
 - sem texto em nenhum dos registros do dia, vale o primeiro (``prefer`` põe na frente, por exemplo, as sessões que não
   vieram de uma sincronização externa);
 - texto vazio na nota **só limpa** o campo no pedido explícito (``"sessao"`` em ``explicit``) — nunca numa edição geral.
+
+**Rótulo da sessão (fatia 7c):** quando a ponte sabe dizer *onde/qual* foi a sessão (Akane: local e acompanhantes; Marin:
+``ep 11–12``; Mai: ``T2 E3–5``), o título na nota vira ``### <data> · <rótulo>`` e a chave da sessão passa a ser
+**data + rótulo**. Dois registros no mesmo dia com rótulos diferentes deixam de ser "juntados e bloqueados": cada um tem o
+seu bloco na nota e a nota grava no registro certo. ``SessionTable.labels`` devolve ``{id da linha: rótulo}``.
 
 Nunca apaga linhas (FR-022).
 
@@ -23,6 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
+from agents.kurisu.notes.paths import normalize
+
 
 @dataclass(frozen=True)
 class SessionTable:
@@ -34,15 +41,53 @@ class SessionTable:
     text_col: str           # coluna com o texto
     prefer: str = ""        # trecho de ORDER BY que vem antes de created_at (ex.: "(source = 'mal_sync'),")
     on_write: Callable[[object, str], None] | None = None   # chamado (cur, item_id) antes de gravar
+    labels: Callable[[object, list], dict] | None = None    # (cur, ids das linhas) -> {id: rótulo}; sem ele não há rótulo
 
 
-def group_sessions_by_day(rows: Iterable[tuple[str, str | None]]) -> list[tuple[str, str]]:
-    """``[(data, texto)]`` em ordem → um texto por dia (vários registros do dia juntos por linha em branco). Vazios saem."""
-    by_day: dict[str, list[str]] = {}
-    for day, text in rows:
+def label_key(label: str | None) -> str:
+    """Forma de comparar rótulos: sem acento, caixa nem espaços repetidos."""
+    return " ".join(normalize(label or "").split())
+
+
+def episode_label(ep_start, ep_end, season=None) -> str:
+    """Rótulo de episódios para o título da sessão: ``ep 11–12``, ``ep 11``, ``T2 E3–5``, ``T2``. Sem nada, ``""``."""
+    first, last = ep_start or ep_end, ep_end or ep_start
+    eps = "" if not first else (f"{first}" if first == last else f"{first}–{last}")
+    if season:
+        return f"T{season}" + (f" E{eps}" if eps else "")
+    return f"ep {eps}" if eps else ""
+
+
+def group_sessions_by_day(rows: Iterable[tuple]) -> list[tuple]:
+    """``[(data, texto[, rótulo])]`` em ordem → um texto por (dia, rótulo) (vários registros iguais, juntos por linha em
+    branco). Vazios saem. Sem rótulo a saída é ``(data, texto)``; com rótulo, ``(data, texto, rótulo)``."""
+    groups: dict[tuple[str, str], list[str]] = {}
+    shown: dict[tuple[str, str], str] = {}
+    for row in rows:
+        day, text = row[0], row[1]
+        label = (row[2] if len(row) > 2 else "") or ""
         if (text or "").strip():
-            by_day.setdefault(day, []).append(text.strip())
-    return [(d, "\n\n".join(parts)) for d, parts in by_day.items()]
+            key = (day, label_key(label))
+            groups.setdefault(key, []).append(text.strip())
+            shown.setdefault(key, label.strip())
+    out: list[tuple] = []
+    for key, parts in groups.items():
+        text = "\n\n".join(parts)
+        out.append((key[0], text, shown[key]) if shown[key] else (key[0], text))
+    return out
+
+
+def snapshot_sessions(cur, spec: SessionTable, item_id: str) -> list[tuple]:
+    """Sessões com texto do item, já agrupadas por (dia, rótulo) — o que a ponte põe em ``snapshot["sessions"]``."""
+    cur.execute(
+        f"SELECT id, {spec.date_col}::text AS date, {spec.text_col} AS text FROM {spec.table} "  # noqa: S608
+        f"WHERE {spec.fk} = %s AND {spec.text_col} IS NOT NULL AND btrim({spec.text_col}) <> '' "
+        f"ORDER BY {spec.date_col}, created_at, id",
+        (item_id,),
+    )
+    rows = cur.fetchall()
+    labels = spec.labels(cur, [r["id"] for r in rows]) if (spec.labels and rows) else {}
+    return group_sessions_by_day((r["date"], r["text"], labels.get(r["id"], "")) for r in rows)
 
 
 def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explicit: set[str], *, noun: str = "sessão",
@@ -60,6 +105,10 @@ def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explic
             if s.text:
                 warnings.append(f"Não há {noun} registrada em {s.date}: o texto fica só na nota.")
             continue
+        rows, skip = _rows_of_title(cur, spec, rows, getattr(s, "place", ""), s.date, noun, page)
+        if skip:
+            warnings.append(skip)
+            continue
         with_text = [r for r in rows if (r["text"] or "").strip()]
         if len(with_text) > 1:
             warnings.append(f"Há mais de uma {noun} com texto em {s.date}: edite pela página {page}.")
@@ -72,3 +121,20 @@ def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explic
             spec.on_write(cur, item_id)
         cur.execute(f"UPDATE {spec.table} SET {spec.text_col} = %s WHERE id = %s", (s.text or None, target["id"]))  # noqa: S608
     return warnings
+
+
+def _rows_of_title(cur, spec: SessionTable, rows: list, place: str, day: str, noun: str, page: str) -> tuple[list, str]:
+    """Dos registros do dia, os que o título ``### data · lugar`` da nota designa. Sem rótulo na ponte, ou título sem lugar,
+    vale o dia inteiro (regra antiga). Lugar que não bate: se o dia tem um rótulo só, o usuário apenas renomeou o título;
+    com vários, não dá para saber qual é — avisa e não mexe."""
+    if not spec.labels or not (place or "").strip():
+        return rows, ""
+    labels = spec.labels(cur, [r["id"] for r in rows])
+    wanted = label_key(place)
+    chosen = [r for r in rows if label_key(labels.get(r["id"], "")) == wanted]
+    if chosen:
+        return chosen, ""
+    relevant = [r for r in rows if (r["text"] or "").strip()] or rows       # registros sem texto não disputam o dia
+    if len({label_key(labels.get(r["id"], "")) for r in relevant}) <= 1:
+        return rows, ""
+    return [], f"Não achei a {noun} “{place}” em {day}: edite pela página {page}."

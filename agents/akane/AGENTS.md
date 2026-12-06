@@ -438,6 +438,7 @@ O texto vive numa nota da Kurisu (`Filmes/<Título>.md`); os campos da Akane sã
 - **Sem `## Resenha`:** o filme não tem resenha própria (a review é da sessão); a nota nasce com `## Anotações` (`WITH_REVIEW_SECTION = False`, `WITH_NOTES_SECTION = True`).
 - **Agente → nota:** `log_watch`, `update_diary_entry`, `set_notes`, `upsert_movie_from_letterboxd` e `backfill_diary_review` chamam `_push_note` (best-effort). Só empurra quando há texto: importar o Letterboxd sem review não cria nota por filme. Reimportar não duplica (a chave `(letterboxd_uri, data)` do banco + o `### data` da nota são substituídos, não somados).
 - Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". Os formulários de sessão (`LogForm`, `SessionEditor`) usam o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `anotacoes`/`sessao`). Nenhuma mudança no `toolset.py`.
+- **Rótulo da sessão (fatia 7c):** o título da sessão na nota é `### <data> · <local>[, com @Pessoa]` (local de `movie_watch_locations` + acompanhantes da Komi); dois registros no mesmo dia com locais/acompanhantes diferentes têm um bloco cada. Sem a Komi instalada, o rótulo é só o local.
 - Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
 
 ---

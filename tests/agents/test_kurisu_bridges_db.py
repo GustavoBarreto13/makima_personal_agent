@@ -354,3 +354,104 @@ def test_akane_importar_o_diario_sem_review_nao_cria_nota(akane):
                                  source="letterboxd_csv", enrich_tmdb=False)
     mid = _sql("SELECT id FROM movies WHERE letterboxd_uri = 'https://boxd.it/xyz'")[0][0]
     assert E.get_item_note(*akane.key, mid)["note"] is None
+
+
+# ── rótulo da sessão: local/acompanhantes (Akane), episódios (Marin), T/E (Mai) — fatia 7c ───────────────────
+
+def _anime_log(aid, dia, ini, fim, texto):
+    lid = str(uuid.uuid4())
+    _sql("INSERT INTO watch_logs (id, anime_id, anime_title, watched_date, ep_start, ep_end, episodes_count, notes, source) "
+         "VALUES (%s, %s, 'x', %s, %s, %s, %s, %s, 'manual')", (lid, aid, dia, ini, fim, fim - ini + 1, texto))
+    return lid
+
+
+def _notes_of(lid):
+    return _sql("SELECT notes FROM watch_logs WHERE id = %s", (lid,))[0][0]
+
+
+def test_marin_dois_registros_no_mesmo_dia_viram_dois_blocos_e_cada_um_volta_ao_seu(marin):
+    iid = marin.item("Frieren", "r")
+    a = _anime_log(iid, "2026-12-02", 1, 2, "Abertura boa.")
+    b = _anime_log(iid, "2026-12-02", 3, 3, "Luta incrível.")
+    E.push(*marin.key, iid)
+    n = _nota(marin, iid)
+    assert [(s.place, s.text) for s in _parsed(n).sessions] == [("ep 1–2", "Abertura boa."), ("ep 3", "Luta incrível.")]
+    # editar cada bloco grava no registro certo, sem aviso de "mais de uma sessão"
+    corpo = S.set_session(n["body_md"], "2026-12-02", "Abertura ótima.", "ep 1–2")
+    corpo = S.set_session(corpo, "2026-12-02", "Luta absurda.", "ep 3")
+    n = _salvar(n, corpo)
+    assert (_notes_of(a), _notes_of(b)) == ("Abertura ótima.", "Luta absurda.")
+    assert not (E.get_entity_of_note(n["id"])["entity"]["last_sync"].get("message") or "")
+    # idempotente: reaplicar o mesmo corpo não muda nada
+    _salvar(n, n["body_md"] + "\n")
+    assert (_notes_of(a), _notes_of(b)) == ("Abertura ótima.", "Luta absurda.")
+
+
+def test_marin_bloco_antigo_sem_rotulo_ganha_o_episodio_no_proximo_push(marin):
+    iid = marin.item("Frieren", "r")
+    a = _anime_log(iid, "2026-12-02", 5, 6, "Texto.")
+    E.push(*marin.key, iid)
+    n = _nota(marin, iid)
+    sem = S.set_session(S.remove_session(n["body_md"], "2026-12-02"), "2026-12-02", "Texto.")           # como era antes da fatia 7c
+    n = _salvar(n, sem)
+    assert [s.place for s in _parsed(n).sessions] == [""]
+    E.push(*marin.key, iid)
+    assert [s.place for s in _parsed(_nota(marin, iid)).sessions] == ["ep 5–6"]                          # adotou o rótulo, sem duplicar
+    assert _notes_of(a) == "Texto."
+
+
+def test_marin_titulo_que_o_usuario_trocou_nao_para_de_sincronizar(marin):
+    iid = marin.item("Frieren", "r")
+    a = _anime_log(iid, "2026-12-02", 5, 6, "Texto.")
+    E.push(*marin.key, iid)
+    n = _nota(marin, iid)
+    n = _salvar(n, n["body_md"].replace("· ep 5–6", "· maratona de sábado").replace("Texto.", "Texto novo."))
+    assert _notes_of(a) == "Texto novo."                              # um registro só no dia: o título é do usuário
+
+
+def test_marin_titulo_desconhecido_com_dois_registros_avisa_e_nao_mexe(marin):
+    iid = marin.item("Frieren", "r")
+    a = _anime_log(iid, "2026-12-02", 1, 2, "A.")
+    b = _anime_log(iid, "2026-12-02", 3, 3, "B.")
+    E.push(*marin.key, iid)
+    n = _nota(marin, iid)
+    n = _salvar(n, n["body_md"].replace("· ep 3", "· outro nome").replace("B.", "B editado."))
+    assert (_notes_of(a), _notes_of(b)) == ("A.", "B.")
+    assert "Não achei a sessão" in E.get_entity_of_note(n["id"])["entity"]["last_sync"]["message"]
+
+
+def test_mai_rotulo_tem_temporada_e_episodios(kit):
+    if kit.key != ("mai", "series"):
+        pytest.skip("só da Mai")
+    sid = kit.item("Dark", "r")
+    _sql("INSERT INTO series_watch_logs (id, series_id, series_title, watched_date, season_number, ep_start, ep_end, episodes_count, review) "
+         "VALUES (%s, %s, 'x', '2026-12-02', 2, 3, 5, 3, 'Tensa.')", (str(uuid.uuid4()), sid))
+    E.push(*kit.key, sid)
+    assert [(s.place, s.text) for s in _parsed(_nota(kit, sid)).sessions] == [("T2 E3–5", "Tensa.")]
+
+
+@pytest.fixture()
+def akane_ctx():
+    with banco_temporario("kurisu_bridges_akane_ctx", ["agents/akane/schema_pg.sql", "agents/komi/schema_pg.sql", "agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield KITS["akane"]
+
+
+def test_akane_local_e_acompanhantes_entram_no_titulo_da_sessao(akane_ctx):
+    k = akane_ctx
+    mid = k.item("Perfect Blue", None)
+    _sql("INSERT INTO movie_watch_locations (id, name, normalizado, kind) VALUES ('l1', 'Cinema', 'cinema', 'cinema')")
+    _sql("INSERT INTO people (id, name, normalizado) VALUES ('p1', 'Ana', 'ana')")
+    cinema = k.session(mid, "2026-12-02", "No cinema.")
+    casa = k.session(mid, "2026-12-02", "Em casa.")
+    _sql("UPDATE diary_entries SET watch_location_id = 'l1' WHERE id = %s", (cinema,))
+    _sql("INSERT INTO person_links (person_id, entity_type, entity_id) VALUES ('p1', 'movie_diary_entry', %s)", (cinema,))
+    E.push(*k.key, mid)
+    n = _nota(k, mid)
+    sess = _parsed(n).sessions
+    assert sorted((s.place, s.text) for s in sess) == [("", "Em casa."), ("Cinema, com @[Ana](komi:p1)", "No cinema.")]
+    # editar o bloco do cinema grava só na sessão do cinema
+    corpo = S.set_session(n["body_md"], "2026-12-02", "Chorei.", "Cinema, com @[Ana](komi:p1)")
+    _salvar(n, corpo)
+    textos = dict(_sql("SELECT id, review FROM diary_entries WHERE movie_id = %s", (mid,)))
+    assert textos[cinema] == "Chorei." and textos[casa] == "Em casa."

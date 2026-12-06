@@ -277,9 +277,12 @@ def _merge_snapshot(body: str, snap: dict, bridge=None) -> str:
         body = sections.replace_section(body, "resenha", snap["review"].strip())
     if snap.get("quotes"):
         body = sections.replace_section(body, "marcacoes", sections.render_quotes(snap["quotes"]))
-    for iso, text in snap.get("sessions") or []:
+    sess = snap.get("sessions") or []
+    for item in sess:
+        iso, text = item[0], item[1]
+        place = item[2] if len(item) > 2 else None       # rótulo da sessão (local, episódio…): título "### data · rótulo"
         if (text or "").strip():
-            body = sections.set_session(body, iso, text.strip())
+            body = sections.set_session(body, iso, text.strip(), place or None, sole=sum(1 for x in sess if x[0] == iso) == 1)
     merge = getattr(bridge, "merge_notes", None)
     if merge:                        # a ponte guarda uma LISTA nas Anotações (Komi): acrescenta o que falta, preserva o resto
         current = sections.get_section_text(body, "anotacoes") or ""
@@ -406,6 +409,8 @@ def write_section(agent: str, entity_type: str, entity_id: str, section: str, te
                     "copy": T._full_by_id(cur, copy_id),  # noqa: SLF001
                     "message": "O texto mudou em outro lugar. Guardei o que você escreveu numa cópia de conflito."}
         if key == "sessoes":
+            if sum(1 for s in sections.parse_item_note(row["body_md"], year).sessions if s.date == date) > 1:
+                return T._err("Há mais de uma sessão nesse dia na nota (local ou episódio diferente): edite pela nota.")  # noqa: SLF001
             body = sections.set_session(row["body_md"], date, text, default_year=year)
         else:
             body = sections.replace_section(row["body_md"], key, text, card=_card_flag(bridge, key))
