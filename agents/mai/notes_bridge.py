@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, group_sessions_by_day
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,16 @@ FOLDER = "Séries"
 _SESSIONS = SessionTable("series_watch_logs", "series_id", "watched_date", "review")
 
 
+def _session_ctx(season: int | None, ep_start: int | None, ep_end: int | None, count: int | None) -> str:
+    parts = []
+    if season is not None:
+        parts.append(f"T{season}")
+    ep = format_range(ep_start, ep_end, count, "ep.", "eps.")
+    if ep:
+        parts.append(ep)
+    return " · ".join(parts)
+
+
 def snapshot(cur, series_id: str) -> dict | None:
     """O que a Mai guarda da série: título, anotações e o texto de cada sessão (junto por data)."""
     cur.execute("SELECT id, title, notes FROM series WHERE id = %s AND deleted = FALSE", (series_id,))
@@ -40,7 +50,7 @@ def snapshot(cur, series_id: str) -> dict | None:
     if not series:
         return None
     cur.execute(
-        """SELECT watched_date::text AS date, review FROM series_watch_logs
+        """SELECT watched_date::text AS date, review, season_number, ep_start, ep_end, episodes_count FROM series_watch_logs
             WHERE series_id = %s AND review IS NOT NULL AND btrim(review) <> ''
             ORDER BY watched_date, created_at""",
         (series_id,),
@@ -48,7 +58,10 @@ def snapshot(cur, series_id: str) -> dict | None:
     return {
         "title": series["title"] or "Sem título",
         "review": (series["notes"] or "").strip(),
-        "sessions": group_sessions_by_day((r["date"], r["review"]) for r in cur.fetchall()),
+        "sessions": group_sessions_by_day(
+            (r["date"], r["review"], _session_ctx(r.get("season_number"), r.get("ep_start"), r.get("ep_end"), r.get("episodes_count")))
+            for r in cur.fetchall()
+        ),
         "quotes": None,
         "notes": None,
     }

@@ -2326,7 +2326,10 @@ def delete_shelf(shelf_id: str) -> dict:
         dict com status e mensagem.
     """
     # CASCADE no book_shelves cuida de apagar os vínculos automaticamente
+    affected = [r["book_id"] for r in run_select("SELECT book_id FROM book_shelves WHERE shelf_id = %s::uuid", [shelf_id])]
     run_dml("DELETE FROM shelves WHERE id = %s::uuid", [shelf_id])
+    for bid in affected:
+        _push_note(bid)
     return {"status": "ok", "message": "Estante removida com sucesso."}
 
 
@@ -2345,6 +2348,7 @@ def add_book_to_shelf(book_id: str, shelf_id: str) -> dict:
         "INSERT INTO book_shelves(book_id, shelf_id) VALUES(%s, %s::uuid) ON CONFLICT DO NOTHING",
         [book_id, shelf_id]
     )
+    _push_note(book_id)
     return {"status": "ok", "message": "Livro adicionado à estante."}
 
 
@@ -2362,6 +2366,7 @@ def remove_book_from_shelf(book_id: str, shelf_id: str) -> dict:
         "DELETE FROM book_shelves WHERE book_id = %s AND shelf_id = %s::uuid",
         [book_id, shelf_id]
     )
+    _push_note(book_id)
     return {"status": "ok", "message": "Livro removido da estante."}
 
 
@@ -2510,7 +2515,7 @@ def delete_book_bullet(bullet_id: str) -> dict:
     if old:
         try:
             from agents.frieren.notes_bridge import forget_quote
-            forget_quote(old[0]["book_id"], old[0]["content"])
+            forget_quote(old[0]["book_id"], old[0]["content"], quote_id=bullet_id)
         except Exception:
             pass
     return {"status": "ok", "message": "Marcação removida."}

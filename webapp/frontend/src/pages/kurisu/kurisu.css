@@ -181,6 +181,8 @@
 .kr-quick-list button { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 9px 12px; border-radius: var(--ds-r-sm); text-align: left; }
 .kr-quick-list button[data-current="true"] { background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
 .kr-quick-empty { padding: 12px; }
+.kr-link-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+.kr-link-err { margin: 0; font-size: var(--ds-text-sm); color: var(--ds-danger); }
 
 /* ── adaptação: o container do próprio caderno ─────────────────────────────────────────────────────────────── */
 @container kr-notes (max-width: 1099px) {

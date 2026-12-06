@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, group_sessions_by_day
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ def snapshot(cur, anime_id: str) -> dict | None:
     if not anime:
         return None
     cur.execute(
-        """SELECT watched_date::text AS date, notes FROM watch_logs
+        """SELECT watched_date::text AS date, notes, ep_start, ep_end, episodes_count FROM watch_logs
             WHERE anime_id = %s AND notes IS NOT NULL AND btrim(notes) <> ''
             ORDER BY watched_date, created_at""",
         (anime_id,),
@@ -50,7 +50,10 @@ def snapshot(cur, anime_id: str) -> dict | None:
     return {
         "title": anime["title"] or "Sem título",
         "review": (anime["notes"] or "").strip(),
-        "sessions": group_sessions_by_day((r["date"], r["notes"]) for r in cur.fetchall()),
+        "sessions": group_sessions_by_day(
+            (r["date"], r["notes"], format_range(r.get("ep_start"), r.get("ep_end"), r.get("episodes_count"), "ep.", "eps."))
+            for r in cur.fetchall()
+        ),
         "quotes": None,
         "notes": None,
     }

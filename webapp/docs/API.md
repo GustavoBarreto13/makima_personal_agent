@@ -1147,6 +1147,8 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7
 | Método | Caminho | Descrição |
 |---|---|---|
 | `GET` | `/api/kurisu/notes/{id}/entity` | O item de agente a que a nota pertence: `{entity: {agent, type, id, title, exists, last_sync} \| null}` (alimenta a `EntityBar`) |
+| `POST` | `/api/kurisu/notes/{id}/entity` | `{agent, entity_type, entity_id}`: liga uma nota criada à mão a um item (livro, filme, anime, série ou pessoa) sem duplicar a nota nem sobrescrever texto existente; devolve `{note, entity}` |
+| `GET` | `/api/kurisu/items/{agent}/{type}/{id}/mentions` | Notas do Caderno que citam o item (por `/ref` ou `[[link]]`), fora a própria nota do item: `{items: [{id, path, folder, title, preview, context, updated_at}]}` (alimenta o painel "Citado em") |
 | `GET` | `/api/kurisu/items/{agent}/{type}/{id}/note` | A nota do item ou `{note: null}` (não cria) |
 | `POST` | `/api/kurisu/items/{agent}/{type}/{id}/note` | Garante a nota (cria `Livros/<Título>.md` a partir do que o agente guarda) — o "Abrir no Caderno" |
 | `GET` | `/api/kurisu/items/{agent}/{type}/{id}/text` | `section` ∈ `resenha`/`sessao`/`anotacoes`, `date` (só `sessao`): `{note_id, text, hash}`. Sem nota ainda, devolve o texto que o agente já guarda (não cria nada) |

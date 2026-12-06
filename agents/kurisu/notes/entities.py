@@ -175,22 +175,120 @@ def get_item_note(agent: str, entity_type: str, entity_id: str) -> dict:
         return {"status": "ok", "note": T._full_by_id(cur, link["note_id"]) if row else None}  # noqa: SLF001
 
 
+def _entity_payload(cur, note_id: str) -> dict | None:
+    link = _link_of_note(cur, note_id)
+    if not link:
+        return None
+    bridge = _bridge(link["agent"], link["entity_type"])
+    snap = bridge.snapshot(cur, link["entity_id"]) if bridge else None
+    cur.execute("SELECT direction, ok, message, created_at FROM kurisu_entity_sync_log WHERE note_id = %s ORDER BY id DESC LIMIT 1", (note_id,))
+    last = cur.fetchone()
+    return {
+        "agent": link["agent"], "type": link["entity_type"], "id": link["entity_id"],
+        "title": snap["title"] if snap else None, "exists": snap is not None,
+        "last_sync": None if not last else {"direction": last["direction"], "ok": last["ok"], "message": last["message"],
+                                            "at": last["created_at"].isoformat()},
+    }
+
+
 def get_entity_of_note(note_id: str) -> dict:
     """Faixa do item na nota: a que item ela pertence, o título dele hoje e o último erro de sincronização."""
     with T._cursor() as cur:  # noqa: SLF001
-        link = _link_of_note(cur, note_id)
-        if not link:
-            return {"status": "ok", "entity": None}
-        bridge = _bridge(link["agent"], link["entity_type"])
-        snap = bridge.snapshot(cur, link["entity_id"]) if bridge else None
-        cur.execute("SELECT direction, ok, message, created_at FROM kurisu_entity_sync_log WHERE note_id = %s ORDER BY id DESC LIMIT 1", (note_id,))
-        last = cur.fetchone()
-        return {"status": "ok", "entity": {
-            "agent": link["agent"], "type": link["entity_type"], "id": link["entity_id"],
-            "title": snap["title"] if snap else None, "exists": snap is not None,
-            "last_sync": None if not last else {"direction": last["direction"], "ok": last["ok"], "message": last["message"],
-                                                "at": last["created_at"].isoformat()},
-        }}
+        return {"status": "ok", "entity": _entity_payload(cur, note_id)}
+
+
+def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str, source: str = "web") -> dict:
+    """Ligar uma nota já existente (criada à mão) a um item de agente, sem duplicar a nota nem apagar o texto atual."""
+    bridge = _bridge(agent, entity_type)
+    if not bridge:
+        return T._err("Esse tipo de item ainda não pode ser ligado a uma nota.")  # noqa: SLF001
+    entity_id = str(entity_id).strip()
+    if not entity_id:
+        return T._err("Faltou o identificador do item.")  # noqa: SLF001
+    source = T._clean_source(source)  # noqa: SLF001
+    with T._cursor() as cur:  # noqa: SLF001
+        _lock_item(cur, agent, entity_type, entity_id)
+        row = T._fetch(cur, note_id, lock=True)  # noqa: SLF001
+        if not row:
+            return T._err("Nota não encontrada.")  # noqa: SLF001
+        existing_note = _link_of_note(cur, note_id)
+        if existing_note:
+            if (existing_note["agent"], existing_note["entity_type"], existing_note["entity_id"]) == (agent, entity_type, entity_id):
+                return {"status": "ok", "note": T._full_by_id(cur, note_id), "entity": _entity_payload(cur, note_id)}  # noqa: SLF001
+            return T._err("Esta nota já está ligada a outro item.")  # noqa: SLF001
+        existing_item = _link_of_item(cur, agent, entity_type, entity_id)
+        if existing_item:
+            return T._err("Esse item já tem uma nota ligada no Caderno.")  # noqa: SLF001
+        snap = bridge.snapshot(cur, entity_id)
+        if snap is None:
+            return T._err("Item não encontrado.")  # noqa: SLF001
+        cur.execute(
+            "INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES (%s, %s, %s, %s)",
+            (note_id, agent, entity_type, entity_id),
+        )
+        cur.execute("UPDATE kurisu_notes SET follow_title = FALSE WHERE id = %s", (note_id,))
+        body = sections.set_entity_frontmatter(row["body_md"], agent, entity_type, entity_id)
+        # Se a nota manual já tem resenha/anotações preenchidas, preserva o que o usuário escreveu (não sobrescreve).
+        snap_for_link = dict(snap)
+        if (sections.get_section_text(body, "resenha") or "").strip():
+            snap_for_link["review"] = ""
+        if not getattr(bridge, "merge_notes", None) and (sections.get_section_text(body, "anotacoes") or "").strip():
+            snap_for_link["notes"] = None
+        body = _merge_snapshot(body, snap_for_link, bridge)
+        if body != row["body_md"]:
+            now = rules.now_utc()
+            T._snapshot(cur, row, source, now)  # noqa: SLF001
+            T._index(cur, note_id, body, source, now)  # noqa: SLF001
+        sync_note_to_agent(cur, note_id, body)
+        _log(cur, note_id, agent, entity_id, "agent_to_note", True, "Nota ligada manualmente ao item.")
+        return {"status": "ok", "note": T._full_by_id(cur, note_id), "entity": _entity_payload(cur, note_id)}  # noqa: SLF001
+
+
+def item_mentions(agent: str, entity_type: str, entity_id: str, limit: int = 50) -> dict:
+    """Notas do Caderno que citam o item (por ``/ref`` ou por ``[[link]]`` para a nota do item), fora a própria nota."""
+    if not _bridge(agent, entity_type):
+        return T._err("Esse tipo de item ainda não tem menções no Caderno.")  # noqa: SLF001
+    entity_id = str(entity_id).strip()
+    with T._cursor() as cur:  # noqa: SLF001
+        own = _link_of_item(cur, agent, entity_type, entity_id)
+        own_id = own["note_id"] if own else None
+        cur.execute(
+            """SELECT n.id, n.path, n.folder, n.title, n.preview, n.updated_at, r.label AS context
+                 FROM kurisu_note_refs r
+                 JOIN kurisu_notes n ON n.id = r.note_id
+                WHERE r.agent = %s AND r.entity_type = %s AND r.entity_id = %s
+                  AND n.deleted_at IS NULL
+                  AND (%s IS NULL OR n.id <> %s)
+                ORDER BY n.updated_at DESC
+                LIMIT %s""",
+            (agent, entity_type, entity_id, own_id, own_id, limit),
+        )
+        found: dict[str, dict] = {}
+        for r in cur.fetchall():
+            found[r["id"]] = {
+                "id": r["id"], "path": r["path"], "folder": r["folder"], "title": r["title"],
+                "preview": r["preview"], "context": r["context"] or "", "updated_at": r["updated_at"].isoformat(),
+            }
+        if own_id:
+            cur.execute(
+                """SELECT n.id, n.path, n.folder, n.title, n.preview, n.updated_at, l.context
+                     FROM kurisu_note_links l
+                     JOIN kurisu_notes n ON n.id = l.source_id
+                    WHERE l.target_id = %s
+                      AND n.deleted_at IS NULL
+                      AND n.id <> %s
+                    ORDER BY n.updated_at DESC
+                    LIMIT %s""",
+                (own_id, own_id, limit),
+            )
+            for r in cur.fetchall():
+                if r["id"] not in found:
+                    found[r["id"]] = {
+                        "id": r["id"], "path": r["path"], "folder": r["folder"], "title": r["title"],
+                        "preview": r["preview"], "context": r["context"] or "", "updated_at": r["updated_at"].isoformat(),
+                    }
+        items = sorted(found.values(), key=lambda x: x["updated_at"], reverse=True)[:limit]
+        return {"status": "ok", "items": items}
 
 
 def read_item_text(agent: str, entity_type: str, entity_id: str, section: str, date: str | None = None) -> dict:
@@ -277,9 +375,10 @@ def _merge_snapshot(body: str, snap: dict, bridge=None) -> str:
         body = sections.replace_section(body, "resenha", snap["review"].strip())
     if snap.get("quotes"):
         body = sections.replace_section(body, "marcacoes", sections.render_quotes(snap["quotes"]))
-    for iso, text in snap.get("sessions") or []:
+    for entry in snap.get("sessions") or []:
+        iso, text, place = sections._unpack_session(entry)  # noqa: SLF001
         if (text or "").strip():
-            body = sections.set_session(body, iso, text.strip())
+            body = sections.set_session(body, iso, text.strip(), place=place)
     merge = getattr(bridge, "merge_notes", None)
     if merge:                        # a ponte guarda uma LISTA nas Anotações (Komi): acrescenta o que falta, preserva o resto
         current = sections.get_section_text(body, "anotacoes") or ""
@@ -450,7 +549,7 @@ def drop_session(agent: str, entity_type: str, entity_id: str, iso: str, source:
         return {"status": "error", "message": str(exc)}
 
 
-def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: str = "agent") -> dict:
+def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: str = "agent", quote_id: str | None = None) -> dict:
     """Tirar da nota a marcação apagada no agente (ver ``sections.remove_quote``). Best-effort."""
     try:
         with T._cursor() as cur:  # noqa: SLF001
@@ -458,7 +557,7 @@ def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: 
             row = T._fetch(cur, link["note_id"], lock=True) if link else None  # noqa: SLF001
             if not row:
                 return {"status": "ok", "skipped": True}
-            body = sections.remove_quote(row["body_md"], text)
+            body = sections.remove_quote(row["body_md"], text, quote_id=quote_id)
             if body != row["body_md"]:
                 now = rules.now_utc()
                 T._snapshot(cur, row, source, now)  # noqa: SLF001

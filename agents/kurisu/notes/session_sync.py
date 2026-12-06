@@ -36,13 +36,34 @@ class SessionTable:
     on_write: Callable[[object, str], None] | None = None   # chamado (cur, item_id) antes de gravar
 
 
-def group_sessions_by_day(rows: Iterable[tuple[str, str | None]]) -> list[tuple[str, str]]:
-    """``[(data, texto)]`` em ordem → um texto por dia (vários registros do dia juntos por linha em branco). Vazios saem."""
+def format_range(start: int | None, end: int | None, count: int | None, prefix: str, plural: str | None = None) -> str:
+    """Formatar intervalo de episódios/páginas para o subtítulo da sessão (ex.: ``ep. 1–3``, ``pág. 42``, ``2 eps.``)."""
+    if start is not None and end is not None:
+        return f"{prefix} {start}" if start == end else f"{prefix} {start}–{end}"
+    if start is not None:
+        return f"{prefix} {start}"
+    if end is not None:
+        return f"{prefix} {end}"
+    if count:
+        return f"{count} {prefix if count == 1 else (plural or prefix)}"
+    return ""
+
+
+def group_sessions_by_day(rows: Iterable[tuple]) -> list[tuple[str, str, str]]:
+    """``[(data, texto[, contexto])]`` em ordem → ``[(data, texto, contexto)]`` (vários registros do dia juntos por linha
+    em branco; contextos distintos do mesmo dia separados por `` · ``). Vazios saem."""
     by_day: dict[str, list[str]] = {}
-    for day, text in rows:
+    ctx_by_day: dict[str, list[str]] = {}
+    for row in rows:
+        day, text = row[0], row[1]
+        ctx = (row[2] or "").strip() if len(row) > 2 else ""
         if (text or "").strip():
             by_day.setdefault(day, []).append(text.strip())
-    return [(d, "\n\n".join(parts)) for d, parts in by_day.items()]
+            if ctx:
+                bucket = ctx_by_day.setdefault(day, [])
+                if ctx not in bucket:
+                    bucket.append(ctx)
+    return [(d, "\n\n".join(parts), " · ".join(ctx_by_day.get(d, []))) for d, parts in by_day.items()]
 
 
 def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explicit: set[str], *, noun: str = "sessão",

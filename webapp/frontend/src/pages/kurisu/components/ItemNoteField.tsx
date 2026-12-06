@@ -7,6 +7,7 @@ import { lazy, Suspense } from 'react'
 import { LoadingState } from '../../../design'
 import type { ItemSection } from '../types'
 import { FullNoteField } from './FullNoteField'
+import { ItemMentions } from './ItemMentions'
 import { OpenInNotebookButton } from './OpenInNotebookButton'
 
 const SectionEditor = lazy(() => import('./SectionEditor').then((m) => ({ default: m.SectionEditor })))
@@ -28,6 +29,7 @@ export function ItemNoteField({ agent, type, id, section, label, placeholder }: 
       </Suspense>
       <div><OpenInNotebookButton agent={agent} type={type} id={id} /></div>
       <FullNoteField agent={agent} type={type} id={id} />
+      <ItemMentions agent={agent} type={type} id={id} />
     </div>
   )
 }

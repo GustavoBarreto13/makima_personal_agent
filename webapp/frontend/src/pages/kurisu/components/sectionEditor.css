@@ -24,3 +24,16 @@
 
 /* Com a dica do campo à mostra, a do próprio editor ("Comece a escrever…") sai: duas dicas empilhadas se leem mal. */
 .kr-sec-doc:has(.kr-sec-hint) .cm-placeholder { display: none; }
+
+/* Painel "Citado em" na página do item (spec 080, fatia 7c). */
+.kr-mentions { display: grid; gap: var(--ds-space-2); padding-top: var(--ds-space-2); border-top: 1px solid var(--ds-line-2); }
+.kr-mentions-title { margin: 0; font-size: var(--ds-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-ink-4); }
+.kr-mentions-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ds-space-1); }
+.kr-mentions-btn {
+  display: flex; align-items: center; gap: var(--ds-space-2); width: 100%;
+  padding: var(--ds-space-2) var(--ds-space-3); border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm);
+  background: var(--ds-card); color: var(--ds-ink); text-align: left; font-size: var(--ds-text-sm);
+}
+.kr-mentions-btn:hover { border-color: var(--ds-accent); color: var(--ds-accent-deep); }
+.kr-mentions-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.kr-mentions-folder { color: var(--ds-ink-3); font-size: var(--ds-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }

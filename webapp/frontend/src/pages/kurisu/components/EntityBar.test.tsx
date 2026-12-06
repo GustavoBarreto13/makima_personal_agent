@@ -8,10 +8,15 @@ import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import type { Note } from '../types'
 
-const api = vi.hoisted(() => ({ entity: vi.fn(), itemText: vi.fn(), putSection: vi.fn(), people: vi.fn(), refProviders: vi.fn(), refSearch: vi.fn() }))
+const api = vi.hoisted(() => ({
+  entity: vi.fn(), linkEntity: vi.fn(), itemMentions: vi.fn(),
+  itemText: vi.fn(), putSection: vi.fn(), people: vi.fn(), refProviders: vi.fn(), refSearch: vi.fn(),
+}))
 vi.mock('../kurisuApi', () => ({ kurisuApi: api }))
 
 import { EntityBar, entityHref } from './EntityBar'
+import { ItemMentions } from './ItemMentions'
+import { LinkEntityDialog } from './LinkEntityDialog'
 import { SectionEditor } from './SectionEditor'
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
@@ -71,5 +76,41 @@ describe('SectionEditor', () => {
     await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByText('O que deixou em você?')).toBeTruthy()
     expect(api.itemText).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('ItemMentions', () => {
+  it('fica oculto sem citações e lista as notas quando há', async () => {
+    api.itemMentions.mockResolvedValueOnce({ status: 'ok', items: [] })
+    const { unmount } = render(<MemoryRouter><ItemMentions agent="frieren" type="book" id="b1" /></MemoryRouter>)
+    await waitFor(() => expect(api.itemMentions).toHaveBeenCalledWith('frieren', 'book', 'b1'))
+    expect(screen.queryByText('Citado em')).toBeNull()
+    unmount()
+
+    api.itemMentions.mockResolvedValueOnce({
+      status: 'ok',
+      items: [{ id: 'n2', path: 'Estudos/Ficção.md', folder: 'Estudos', title: 'Ficção', preview: '', context: 'Duna', updated_at: '2026-12-06T12:00:00Z' }],
+    })
+    render(<MemoryRouter><ItemMentions agent="frieren" type="book" id="b1" /></MemoryRouter>)
+    expect(await screen.findByText('Citado em')).toBeTruthy()
+    expect(screen.getByText('Ficção')).toBeTruthy()
+  })
+})
+
+describe('LinkEntityDialog', () => {
+  it('busca um livro e liga a nota a ele', async () => {
+    api.refSearch.mockResolvedValue({
+      results: [{ agent: 'frieren', entity_type: 'book', entity_id: 'b1', label: 'Duna', sublabel: 'Frank Herbert', cover_url: null, deep_link: null, token: '' }],
+    })
+    const linkedNote = { id: 'n1', title: 'Duna', frontmatter: { agente: 'frieren' } } as unknown as Note
+    api.linkEntity.mockResolvedValue({ status: 'ok', note: linkedNote, entity: { agent: 'frieren', type: 'book', id: 'b1', title: 'Duna', exists: true, last_sync: null } })
+    const onLinked = vi.fn()
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+    render(<MemoryRouter><LinkEntityDialog note={{ id: 'n1', title: 'Duna' } as unknown as Note} onLinked={onLinked} onClose={onClose} /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: /Duna/ }))
+    await waitFor(() => expect(api.linkEntity).toHaveBeenCalledWith('n1', { agent: 'frieren', entity_type: 'book', entity_id: 'b1' }))
+    expect(onLinked).toHaveBeenCalledWith(linkedNote)
+    expect(onClose).toHaveBeenCalled()
   })
 })

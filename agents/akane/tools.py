@@ -2368,6 +2368,7 @@ def add_vault_item(
         """,
         {"id": item_id, "mid": movie_id, "type": type, "title": title, "url": url, "source": source},
     )
+    _push_note(movie_id)
     return _ok(id=item_id, message=f"Conteúdo '{title}' salvo no Cofre.")
 
 
@@ -2380,11 +2381,12 @@ def delete_vault_item(vault_id: str) -> dict:
     Returns:
         Dict com status "ok" ou "error".
     """
-    rows = run_select("SELECT title FROM movie_vault_items WHERE id = %(id)s", {"id": vault_id})
+    rows = run_select("SELECT movie_id, title FROM movie_vault_items WHERE id = %(id)s", {"id": vault_id})
     if not rows:
         return _err("Item do Cofre não encontrado.")
 
     run_dml("DELETE FROM movie_vault_items WHERE id = %(id)s", {"id": vault_id})
+    _push_note(rows[0]["movie_id"])
     return _ok(message=f"'{rows[0]['title']}' removido do Cofre.")
 
 

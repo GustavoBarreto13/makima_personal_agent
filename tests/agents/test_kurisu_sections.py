@@ -332,3 +332,70 @@ def test_remove_session():
     assert S.parse_item_note(novo, ANO).quotes == S.parse_item_note(NOTA, ANO).quotes   # o resto não muda
     assert S.remove_session(NOTA, "2026-01-01", ANO) == NOTA                              # data inexistente: nada muda
     assert S.remove_session("# Sem seção\n", "2026-12-02", ANO) == "# Sem seção\n"
+
+
+# ── fatia 7c (T075): id nas marcações, subtítulo da sessão, frontmatter, Cofre e Estantes ────────────────────
+
+def test_quote_id_ida_e_volta_e_nao_confunde_uuid_com_pagina():
+    q1 = S.Quote("rosa", 27, "Com página", id="5c2f1234-abcd")
+    q2 = S.Quote("azul", None, "Sem página", id="987654-uuid")
+    rendered = S.render_quotes([q1, q2])
+    assert "<!--q:5c2f1234-abcd-->" in rendered and "<!--q:987654-uuid-->" in rendered
+    parsed = S.parse_quotes(rendered)
+    assert parsed == [q1, q2]
+    assert parsed[1].page is None           # os dígitos do uuid NÃO viram página
+
+
+def test_remove_quote_por_id():
+    md = S.render_new_note("L", "frieren", "book", "b1", quotes=[
+        S.Quote("rosa", 10, "Texto editado", id="q-1"),
+        S.Quote("azul", None, "Outra", id="q-2"),
+    ])
+    novo = S.remove_quote(md, "texto antigo que não bate mais", quote_id="q-1")
+    assert S.parse_item_note(novo, ANO).quotes == [S.Quote("azul", None, "Outra", id="q-2")]
+
+
+def test_session_subtitle_enriquece_sem_sobrescrever_titulo_do_usuario():
+    from agents.kurisu.notes.session_sync import format_range, group_sessions_by_day
+
+    assert format_range(1, 3, 3, "ep.", "eps.") == "ep. 1–3"
+    assert format_range(4, 4, 1, "ep.", "eps.") == "ep. 4"
+    assert format_range(None, None, 2, "ep.", "eps.") == "2 eps."
+    assert group_sessions_by_day([("2026-12-02", "A", "Cinema"), ("2026-12-02", "B", "com Bia")]) == [
+        ("2026-12-02", "A\n\nB", "Cinema · com Bia"),
+    ]
+    md = S.render_new_note("Filme", "akane", "movie", "m1", sessions=[("2026-12-02", "Ótimo.", "Cinema · com Bia")], with_review=False)
+    assert "> ### 2 de dez. de 2026 · Cinema · com Bia" in md
+    # Sessão existente sem subtítulo ganha o subtítulo no push; com subtítulo do usuário, mantém o do usuário.
+    sem_sub = S.render_new_note("Filme", "akane", "movie", "m1", sessions=[("2026-12-02", "Ótimo.")], with_review=False)
+    enriquecida = S.set_session(sem_sub, "2026-12-02", "Ótimo.", place="Cinema")
+    assert "> ### 2 de dez. de 2026 · Cinema" in enriquecida
+    mantida = S.set_session(enriquecida, "2026-12-02", "Ótimo.", place="Outro lugar")
+    assert "> ### 2 de dez. de 2026 · Cinema" in mantida and "Outro lugar" not in mantida
+
+
+def test_set_entity_frontmatter_preserva_outras_chaves():
+    assert S.set_entity_frontmatter("# Duna\n\ntexto\n", "frieren", "book", "b1").startswith(
+        "---\nagente: frieren\ntipo: book\nid: b1\n---\n# Duna\n"
+    )
+    com_fm = "---\nstatus: lendo\nagente: velho\nnota: 5\n---\n# Duna\n"
+    novo = S.set_entity_frontmatter(com_fm, "frieren", "book", "b1")
+    assert "status: lendo" in novo and "nota: 5" in novo and "agente: frieren" in novo and "velho" not in novo
+
+
+def test_cartoes_cofre_e_estantes():
+    from agents.akane.notes_bridge import render_vault
+    from agents.frieren.notes_bridge import render_shelves
+
+    vault = render_vault([{"title": "Análise", "url": "https://youtu.be/x", "type": "video"}, {"title": "Nota", "url": "", "type": "essay"}])
+    assert vault == "- [Análise](https://youtu.be/x) · vídeo\n- Nota · ensaio"
+    md = S.replace_section("# Filme\n", "cofre", vault, card=True)
+    assert "> [!cofre] Cofre\n> - [Análise](https://youtu.be/x) · vídeo" in md
+    assert S.find_card(md, "cofre") is not None
+    assert S.remove_card(md, "cofre") == "# Filme\n"
+
+    shelves = render_shelves(["Favoritos", "Ficção Científica"])
+    assert shelves == "- Favoritos\n- Ficção Científica"
+    md2 = S.replace_section("# Duna\n", "estantes", shelves, card=True)
+    assert "> [!estantes] Estantes\n> - Favoritos" in md2
+    assert S.find_card(md2, "estantes") is not None

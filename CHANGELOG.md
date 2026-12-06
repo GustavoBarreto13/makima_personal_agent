@@ -11,6 +11,14 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Caderno da Kurisu — fechamento da fatia 7c (spec 080, T075):**
+  - Marcações de livro agora carregam id oculto (`<!--q:ID-->`): editar o texto de uma marcação na nota atualiza a marcação existente na Frieren em vez de criar duplicata (citações antigas sem id continuam funcionando).
+  - Títulos das sessões (`### data · contexto`) agora incluem local e acompanhantes (Akane), episódio/temporada (Marin/Mai) e intervalo de páginas/capítulos (Frieren), preservando títulos editados pelo usuário.
+  - **Ligar a um item…** no menu da nota (`POST /api/kurisu/notes/{id}/entity`): vincula uma nota criada à mão a um livro, filme, anime, série ou pessoa sem gerar nota duplicada nem apagar o texto já escrito.
+  - Painel **Citado em** (`GET /api/kurisu/items/{agent}/{type}/{id}/mentions`) nas páginas de livro, filme, anime e série, listando as notas do Caderno que mencionam o item (via `/ref` ou `[[link]]`).
+  - Cartões gerados **Cofre** (Akane) e **Estantes** (Frieren) na nota do item (somente ida, atualizados automaticamente ao adicionar/remover itens no Cofre ou mudar estantes).
+
 ## [0.65.0] - 2026-12-06
 
 Caderno da Kurisu: ordem manual e espaço Trabalho/Pessoal na barra lateral, cartões arrastáveis dos agentes e nota completa nas páginas dos itens.

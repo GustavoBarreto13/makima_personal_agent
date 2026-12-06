@@ -6,7 +6,7 @@ import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type { StatsPayload } from '../../design/core/stats'
 import type {
-  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphPayload, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphPayload, HomePayload, ItemMention, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
   NoteSpace, RenameResult, SaveResult, SearchHit, SectionResult, SpaceChoice, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
@@ -104,6 +104,10 @@ export const kurisuApi = {
 
   // ── notas ligadas a itens dos agentes (livro…): a nota é a fonte do texto, o campo do agente é o espelho ──
   entity: (noteId: string) => api.get<{ status: 'ok'; entity: EntityInfo | null }>(`${BASE}/notes/${noteId}/entity`),
+  linkEntity: (noteId: string, body: { agent: EntityInfo['agent']; entity_type: EntityInfo['type']; entity_id: string }) =>
+    api.post<{ status: 'ok'; note: Note; entity: EntityInfo }>(`${BASE}/notes/${noteId}/entity`, body),
+  itemMentions: (agent: string, type: string, id: string) =>
+    api.get<{ status: 'ok'; items: ItemMention[] }>(`${BASE}/items/${agent}/${type}/${id}/mentions`),
   itemNote: (agent: string, type: string, id: string) => api.get<{ status: 'ok'; note: Note | null }>(`${BASE}/items/${agent}/${type}/${id}/note`),
   /** "Abrir no Caderno": devolve a nota do item, criando-a (com o que o agente já guarda) se ainda não existir. */
   openItemNote: (agent: string, type: string, id: string) => api.post<{ status: 'ok'; note: Note }>(`${BASE}/items/${agent}/${type}/${id}/note`, {}),

@@ -29,13 +29,16 @@ import re
 import uuid
 
 from agents.kurisu.notes.sections import DEFAULT_COLOR, ParsedItemNote, Quote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, group_sessions_by_day
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, group_sessions_by_day
 
 logger = logging.getLogger(__name__)
 
 AGENT = "frieren"
 TYPE = "book"
 FOLDER = "Livros"
+GENERATED_CARDS = {"estantes": "shelves"}   # cartão só de IDA: estantes do livro na Frieren
+
+_UNIT_PREFIX = {"pages": ("pág.", "págs."), "chapters": ("cap.", "caps."), "volumes": ("vol.", "vols.")}
 
 
 def _stamp(cur, book_id: str) -> None:
@@ -50,27 +53,43 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "")).strip().lower()
 
 
+def render_shelves(names: list[str]) -> str:
+    """Lista de estantes do livro para o cartão gerado ``Estantes``."""
+    return "\n".join(f"- {name.strip()}" for name in names if (name or "").strip())
+
+
 def snapshot(cur, book_id: str) -> dict | None:
-    """O que a Frieren guarda do livro: título, resenha, sessões com texto (juntas por data) e marcações."""
-    cur.execute("SELECT id, title, notes FROM books WHERE id = %s AND deleted = FALSE", (book_id,))
+    """O que a Frieren guarda do livro: título, resenha, sessões com texto (juntas por data), marcações e estantes."""
+    cur.execute("SELECT id, title, notes, progress_unit FROM books WHERE id = %s AND deleted = FALSE", (book_id,))
     book = cur.fetchone()
     if not book:
         return None
+    unit_s, unit_p = _UNIT_PREFIX.get(book.get("progress_unit") or "pages", ("pág.", "págs."))
     cur.execute(
-        """SELECT date::text AS date, session_notes FROM reading_logs
+        """SELECT date::text AS date, session_notes, page_start, page_end, pages_read FROM reading_logs
             WHERE book_id = %s AND session_notes IS NOT NULL AND btrim(session_notes) <> ''
             ORDER BY date, created_at""",
         (book_id,),
     )
-    sessions = group_sessions_by_day((r["date"], r["session_notes"]) for r in cur.fetchall())
-    cur.execute("SELECT content, color, page_number FROM book_bullets WHERE book_id = %s ORDER BY position, created_at", (book_id,))
-    quotes = [Quote(r["color"], r["page_number"], r["content"].strip()) for r in cur.fetchall() if (r["content"] or "").strip()]
+    sessions = group_sessions_by_day(
+        (r["date"], r["session_notes"], format_range(r.get("page_start"), r.get("page_end"), r.get("pages_read"), unit_s, unit_p))
+        for r in cur.fetchall()
+    )
+    cur.execute("SELECT id, content, color, page_number FROM book_bullets WHERE book_id = %s ORDER BY position, created_at", (book_id,))
+    quotes = [Quote(r["color"], r["page_number"], r["content"].strip(), r["id"]) for r in cur.fetchall() if (r["content"] or "").strip()]
+    cur.execute(
+        """SELECT s.name FROM book_shelves bs JOIN shelves s ON s.id = bs.shelf_id
+            WHERE bs.book_id = %s ORDER BY s.name""",
+        (book_id,),
+    )
+    shelves = render_shelves([r["name"] for r in cur.fetchall()])
     return {
         "title": book["title"] or "Sem título",
         "review": (book["notes"] or "").strip(),
         "sessions": sessions,
         "quotes": quotes,
         "notes": None,
+        "shelves": shelves,
     }
 
 
@@ -92,25 +111,41 @@ def apply(cur, book_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list
     # ### data → reading_logs.session_notes (regra compartilhada: agents/kurisu/notes/session_sync.py)
     warnings += apply_sessions(cur, _SESSIONS, book_id, parsed.sessions, explicit, noun="leitura", page="do livro")
 
-    # ## Marcações → book_bullets (acrescenta e atualiza; nunca remove)
+    # ## Marcações → book_bullets (casa por id <!--q:ID--> primeiro, depois por texto; nunca remove)
     if parsed.quotes:
         cur.execute("SELECT id, content, color, page_number, position FROM book_bullets WHERE book_id = %s", (book_id,))
-        existing = {_norm(b["content"]): b for b in cur.fetchall()}
-        next_pos = max([b["position"] for b in existing.values()] + [-1]) + 1
+        rows = cur.fetchall()
+        by_id = {b["id"]: b for b in rows}
+        by_text = {_norm(b["content"]): b for b in rows}
+        next_pos = max([b["position"] for b in rows] + [-1]) + 1
         for q in parsed.quotes:
-            key = _norm(q.text)
+            text = q.text.strip()
+            key = _norm(text)
             if not key:
                 continue
-            found = existing.get(key)
+            found = by_id.get(q.id) if q.id else None
+            if found is None:
+                found = by_text.get(key)
             if found:
-                if found["color"] != q.color or found["page_number"] != q.page:
-                    cur.execute("UPDATE book_bullets SET color = %s, page_number = %s, updated_at = NOW() WHERE id = %s",
-                                (q.color or DEFAULT_COLOR, q.page, found["id"]))
+                new_color = q.color or DEFAULT_COLOR
+                if found["content"] != text or found["color"] != new_color or found["page_number"] != q.page:
+                    cur.execute(
+                        "UPDATE book_bullets SET content = %s, color = %s, page_number = %s, updated_at = NOW() WHERE id = %s",
+                        (text, new_color, q.page, found["id"]),
+                    )
+                    found["content"] = text
+                    found["color"] = new_color
+                    found["page_number"] = q.page
+                    by_text[key] = found
             else:
+                new_id = str(uuid.uuid4())
                 cur.execute(
                     "INSERT INTO book_bullets (id, book_id, content, color, page_number, position) VALUES (%s, %s, %s, %s, %s, %s)",
-                    (str(uuid.uuid4()), book_id, q.text.strip(), q.color or DEFAULT_COLOR, q.page, next_pos),
+                    (new_id, book_id, text, q.color or DEFAULT_COLOR, q.page, next_pos),
                 )
+                row = {"id": new_id, "content": text, "color": q.color or DEFAULT_COLOR, "page_number": q.page, "position": next_pos}
+                by_id[new_id] = row
+                by_text[key] = row
                 next_pos += 1
     return warnings
 
@@ -125,12 +160,12 @@ def push_book(book_id: str) -> None:
         logger.warning("Frieren: não consegui refletir o livro %s na nota do Caderno.", book_id, exc_info=True)
 
 
-def forget_quote(book_id: str, content: str) -> None:
+def forget_quote(book_id: str, content: str, quote_id: str | None = None) -> None:
     """A marcação foi apagada na Frieren: tira a citação da nota (senão a próxima gravação da nota a recriaria)."""
     try:
         from agents.kurisu.notes import entities  # noqa: PLC0415
 
-        entities.drop_quote(AGENT, TYPE, str(book_id), content)
+        entities.drop_quote(AGENT, TYPE, str(book_id), content, quote_id=quote_id)
     except Exception:  # noqa: BLE001
         logger.warning("Frieren: não consegui tirar a marcação do livro %s da nota.", book_id, exc_info=True)
 

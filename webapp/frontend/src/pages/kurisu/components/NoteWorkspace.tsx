@@ -22,6 +22,7 @@ import { AiDialog } from './AiDialog'
 import { CardDialog } from './CardDialog'
 import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
+import { LinkEntityDialog } from './LinkEntityDialog'
 import { MoveDialog, VersionsDialog } from './Dialogs'
 
 type Status = 'saved' | 'dirty' | 'queued' | 'error'
@@ -62,7 +63,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const [outline, setOutline] = useState<OutlineItem[]>([])
   const [words, setWords] = useState(0)
   const [menu, setMenu] = useState(false)
-  const [dialog, setDialog] = useState<'versions' | 'move' | null>(null)
+  const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | null>(null)
   const [ai, setAi] = useState<AiAction | null>(null)
   /** Cartão dos agentes aberto no modal de edição. */
   const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
@@ -383,12 +384,31 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     k.reload()
   }
 
+  const openLink = async () => {
+    const id = loadedId.current
+    const text = editorRef.current?.getText()
+    if (id && text != null) await k.saver.submit(id, text)
+    setDialog('link')
+  }
+
+  const onLinked = (n: Note) => {
+    k.saver.rebase(n.id, n.body_md, n.content_hash)
+    if (editorRef.current?.getText() !== n.body_md) editorRef.current?.replaceText(n.body_md)
+    setNote(n)
+    setWords(n.words)
+    setConnKey((c) => c + 1)
+    k.reload()
+  }
+
+  const isLinked = typeof note?.frontmatter?.agente === 'string'
+
   const menuItems: MenuItem[] = [
     { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void openAi('summary') },
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
     { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
     { id: 'ai-tasks', label: 'IA: extrair tarefas…', onSelect: () => void openAi('tasks') },
     { id: 'graph', label: 'Ver no grafo', onSelect: () => k.goto({ view: 'graph', filter: { kind: 'all' }, graphFrom: noteId }) },
+    ...(!isLinked ? [{ id: 'link-entity', label: 'Ligar a um item…', onSelect: () => void openLink() }] : []),
     { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
     { id: 'template', label: 'Salvar como modelo', onSelect: () => void saveAsTemplate() },
     { id: 'versions', label: 'Versões…', onSelect: () => void openVersions() },
@@ -480,6 +500,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       <FormatBar className="kr-capsule" open={k.prefs.capsule} onToggle={() => k.setPrefs({ capsule: !k.prefs.capsule })} onFormat={(cmd) => editorRef.current?.format(cmd)} />
 
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
+      {dialog === 'link' && <LinkEntityDialog note={note} onClose={() => setDialog(null)} onLinked={onLinked} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
       {card && (
         <CardDialog cardKey={card.key} inner={card.inner} data={data} preview={preview} font={k.prefs.font} onClose={() => setCard(null)}

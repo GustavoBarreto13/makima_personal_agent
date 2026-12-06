@@ -44,14 +44,22 @@ from agents.kurisu.notes import mdparse
 from agents.kurisu.notes.paths import normalize
 
 # Ordem canônica das seções (usada para inserir uma seção nova no lugar certo).
-ORDER = ("resenha", "marcacoes", "sessoes", "anotacoes", "interacoes")
-TITLES = {"resenha": "Resenha", "marcacoes": "Marcações", "sessoes": "Sessões", "anotacoes": "Anotações", "interacoes": "Interações"}
+ORDER = ("resenha", "marcacoes", "sessoes", "anotacoes", "interacoes", "cofre", "estantes")
+TITLES = {
+    "resenha": "Resenha",
+    "marcacoes": "Marcações",
+    "sessoes": "Sessões",
+    "anotacoes": "Anotações",
+    "interacoes": "Interações",
+    "cofre": "Cofre",
+    "estantes": "Estantes",
+}
 
-# Cartões (spec 080 fatia 7): o que vem de um agente (marcações, sessões, anotações/interações da Komi) mora num bloco de
-# callout ``> [!marcacoes] Marcações`` que o usuário arrasta para qualquer ponto da nota. O conteúdo de dentro (sem o
-# ``> `` externo) é IGUAL ao corpo da seção antiga, então o resto do motor não muda. Texto livre (resenha, anotações do
-# filme) continua em seção ``##``.
-CARD_KEYS = ("marcacoes", "sessoes", "anotacoes", "interacoes")
+# Cartões (spec 080 fatia 7): o que vem de um agente (marcações, sessões, anotações/interações da Komi, cofre da Akane,
+# estantes da Frieren) mora num bloco de callout ``> [!marcacoes] Marcações`` que o usuário arrasta para qualquer ponto
+# da nota. O conteúdo de dentro (sem o ``> `` externo) é IGUAL ao corpo da seção antiga, então o resto do motor não muda.
+# Texto livre (resenha, anotações do filme) continua em seção ``##``.
+CARD_KEYS = ("marcacoes", "sessoes", "anotacoes", "interacoes", "cofre", "estantes")
 DEFAULT_CARDS = ("marcacoes", "sessoes")    # viram cartão por padrão; "anotacoes" só nas pontes que declaram CARD_KEYS
 COLORS = ("rosa", "amarelo", "verde", "azul", "laranja")
 DEFAULT_COLOR = "amarelo"
@@ -61,6 +69,7 @@ _MONTH_ABBR = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "
 
 _HEAD_RE = re.compile(r"^(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _QUOTE_RE = re.compile(r"^>[ \t]*\[!QUOTE(?:\|([^\]\s]+))?\][ \t]*(.*)$", re.I)
+_QUOTE_ID_RE = re.compile(r"\s*<!--\s*q:([A-Za-z0-9_-]{1,64})\s*-->\s*")
 _CARD_RE = re.compile(r"^>[ \t]*\[!([^\]\s|]+)\][+-]?(?:[ \t].*)?$")
 _ISO_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
 _SLASH_RE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")
@@ -125,6 +134,7 @@ class Quote:
     color: str
     page: int | None
     text: str
+    id: str | None = None
 
 
 @dataclass
@@ -260,7 +270,7 @@ def _split_heading(title: str) -> tuple[str, str]:
 
 
 def parse_quotes(text: str) -> list[Quote]:
-    """Citações ``> [!QUOTE|cor] Pág. N`` + linhas ``> texto``. Parágrafos que não são citação são ignorados."""
+    """Citações ``> [!QUOTE|cor] Pág. N <!--q:ID-->`` + linhas ``> texto``. Parágrafos que não são citação são ignorados."""
     quotes: list[Quote] = []
     current: dict | None = None
 
@@ -269,7 +279,7 @@ def parse_quotes(text: str) -> list[Quote]:
         if current is not None:
             body = "\n".join(current["lines"]).strip()
             if body:
-                quotes.append(Quote(current["color"], current["page"], body))
+                quotes.append(Quote(current["color"], current["page"], body, current["id"]))
         current = None
 
     for line in (text or "").split("\n"):
@@ -277,8 +287,13 @@ def parse_quotes(text: str) -> list[Quote]:
         if m:
             close()
             color = normalize(m[1] or "")
-            page = re.search(r"(\d{1,5})", m[2] or "")
-            current = {"color": color if color in COLORS else DEFAULT_COLOR, "page": int(page[1]) if page else None, "lines": []}
+            rest = m[2] or ""
+            id_m = _QUOTE_ID_RE.search(rest)
+            qid = id_m[1] if id_m else None
+            clean_rest = _QUOTE_ID_RE.sub(" ", rest).strip()
+            page = re.search(r"(\d{1,5})", clean_rest)
+            current = {"color": color if color in COLORS else DEFAULT_COLOR, "page": int(page[1]) if page else None,
+                       "id": qid, "lines": []}
         elif current is not None and line.startswith(">"):
             current["lines"].append(re.sub(r"^>[ \t]?", "", line))
         else:
@@ -458,8 +473,10 @@ def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int)
     start, end = find_section(md, "sessoes")  # type: ignore[misc]
     blocks = _h3_blocks(lines, masked, start + 1, end)
     for i, b_end, title in blocks:
-        if parse_session_date(_split_heading(title)[0], year) == iso:
-            return _join(lines[:i], [lines[i]] + ([""] + _body_lines(text) if has_text else []), lines[b_end:])
+        date_part, cur_place = _split_heading(title)
+        if parse_session_date(date_part, year) == iso:
+            heading = f"{lines[i].rstrip()} · {place}" if (place and not cur_place) else lines[i]
+            return _join(lines[:i], [heading] + ([""] + _body_lines(text) if has_text else []), lines[b_end:])
     if not has_text:
         return md
     after = next((i for i, _, title in blocks if (parse_session_date(_split_heading(title)[0], year) or "9999-99-99") > iso), None)
@@ -502,7 +519,7 @@ def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
 
 
 def render_quote(q: Quote) -> str:
-    head = f"> [!QUOTE|{q.color}]" + (f" Pág. {q.page}" if q.page else "")
+    head = f"> [!QUOTE|{q.color}]" + (f" Pág. {q.page}" if q.page else "") + (f" <!--q:{q.id}-->" if q.id else "")
     body = [("> " + ln) if ln.strip() else ">" for ln in q.text.strip().split("\n")]
     return "\n".join([head] + body)
 
@@ -522,8 +539,24 @@ def _ensure(md: str, key: str, card: bool = False) -> str:
     return _join(lines[:at], [f"## {TITLES[key]}"], lines[at:])
 
 
+def set_entity_frontmatter(md: str, agent: str, entity_type: str, entity_id: str) -> str:
+    """Gravar ``agente``, ``tipo`` e ``id`` no frontmatter da nota, preservando outras chaves já presentes."""
+    raw, rest = mdparse.split_frontmatter(md or "")
+    header = [f"agente: {agent}", f"tipo: {entity_type}", f"id: {entity_id}"]
+    if raw is None:
+        return "---\n" + "\n".join(header) + "\n---\n" + rest
+    kept = [ln for ln in raw.splitlines() if not re.match(r"^\s*(?:agente|tipo|id)\s*:", ln)]
+    return "---\n" + "\n".join(header + kept) + "\n---\n" + rest
+
+
+def _unpack_session(entry: tuple) -> tuple[str, str, str | None]:
+    if len(entry) >= 3:
+        return entry[0], entry[1], (entry[2] or None)
+    return entry[0], entry[1], None
+
+
 def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *, review: str = "", quotes: list[Quote] | None = None,
-                    sessions: list[tuple[str, str]] | None = None, notes: str | None = None, with_notes_section: bool = False,
+                    sessions: list[tuple] | None = None, notes: str | None = None, with_notes_section: bool = False,
                     with_review: bool = True, card_keys: tuple[str, ...] = ()) -> str:
     """Texto de uma nota de item recém-criada: frontmatter, ``# Título``, a seção ``## Resenha`` (sempre, para o usuário
     ter onde escrever, salvo ``with_review=False`` — itens que só têm anotações, como o filme da Akane) e os cartões
@@ -535,8 +568,9 @@ def render_new_note(title: str, agent: str, entity_type: str, entity_id: str, *,
         md = _ensure(replace_section(md, "resenha", review or ""), "resenha")
     if quotes:
         md = replace_section(md, "marcacoes", render_quotes(quotes))
-    for iso, text in sorted(sessions or []):
-        md = set_session(md, iso, text)
+    for entry in sorted(sessions or [], key=lambda s: s[0]):
+        iso, text, place = _unpack_session(entry)
+        md = set_session(md, iso, text, place=place)
     if notes or with_notes_section:
         as_card = "anotacoes" in card_keys
         md = _ensure(replace_section(md, "anotacoes", notes or "", card=as_card), "anotacoes", card=as_card)
@@ -547,15 +581,19 @@ def _norm_text(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip().lower()
 
 
-def remove_quote(md: str, text: str) -> str:
-    """Tirar de ``## Marcações`` a citação com esse texto (apagar a marcação na página do item a tira da nota também,
-    senão a próxima gravação da nota a traria de volta). Só essa citação muda; a seção é reescrita no formato padrão."""
+def remove_quote(md: str, text: str, quote_id: str | None = None) -> str:
+    """Tirar de ``## Marcações`` a citação com esse ``quote_id`` ou texto (apagar a marcação na página do item a tira da
+    nota também, senão a próxima gravação da nota a traria de volta). Só essa citação muda; a seção é reescrita no formato padrão."""
     current = get_section_text(md, "marcacoes")
     if current is None:
         return md
+    quotes = parse_quotes(current)
     wanted = _norm_text(text)
-    kept = [q for q in parse_quotes(current) if _norm_text(q.text) != wanted]
-    if len(kept) == len(parse_quotes(current)):
+    if quote_id and any(q.id == quote_id for q in quotes):
+        kept = [q for q in quotes if q.id != quote_id]
+    else:
+        kept = [q for q in quotes if _norm_text(q.text) != wanted]
+    if len(kept) == len(quotes):
         return md
     if not kept:
         return _remove_region(md, "marcacoes")

@@ -52,19 +52,27 @@ Marcações, sessões, anotações e interações **não são mais seções fixa
 
 > [!interacoes] Interações        (Komi, só de ida)
 > - 2026-12-02 · ligação — falamos do aniversário
+
+> [!cofre] Cofre                  (Akane, só de ida)
+> - [Análise](https://youtu.be/…) · vídeo
+
+> [!estantes] Estantes            (Frieren, só de ida)
+> - Favoritos
 ```
 
 | Chave | Agentes | Direção |
 |---|---|---|
-| `marcacoes` | Frieren | nota ↔ agente |
-| `sessoes` | Frieren, Akane, Marin, Mai | nota ↔ agente |
+| `marcacoes` | Frieren (com `<!--q:ID-->` por citação) | nota ↔ agente |
+| `sessoes` | Frieren, Akane, Marin, Mai (com `· local/acompanhantes/ep./pág.`) | nota ↔ agente |
 | `anotacoes` | Komi (lista por tipo) | nota ↔ agente |
 | `interacoes` | Komi | **só agente → nota** |
+| `cofre` | Akane (`movie_vault_items`) | **só agente → nota** |
+| `estantes` | Frieren (`book_shelves`) | **só agente → nota** |
 
 Regras:
 
 - **Conteúdo interno** = as linhas do bloco sem o `> ` externo. Ele é **idêntico ao corpo da seção antiga** (`## Marcações` etc.), então as regras de seção abaixo valem sem mudança dentro do cartão.
-- O bloco são as linhas contíguas que começam com `>`, a partir de `> [!chave] Título`. A chave é `marcacoes`, `sessoes`, `anotacoes` ou `interacoes`; outra chave de callout é callout comum. Cercas de código e o frontmatter são ignorados.
+- O bloco são as linhas contíguas que começam com `>`, a partir de `> [!chave] Título`. A chave é `marcacoes`, `sessoes`, `anotacoes`, `interacoes`, `cofre` ou `estantes`; outra chave de callout é callout comum. Cercas de código e o frontmatter são ignorados.
 - **Um cartão por chave por nota**: se houver dois, vale o primeiro.
 - **Compatibilidade:** a leitura aceita a seção antiga (`## Marcações`, `## Sessões`). Ao gravar, o texto vira cartão **no mesmo lugar**; se não existe nada, o cartão nasce no fim da nota. `scripts/migrate_kurisu_blocks.py` converte as notas existentes (dry-run por padrão, idempotente).
 - **Texto livre de uma seção** = o corpo sem os cartões que estiverem dentro dela. O `base_hash` da resenha é calculado sobre esse texto, então mover um cartão não gera conflito.

@@ -87,11 +87,11 @@
 
 ## Status atual (dez/2026)
 
-Fases `001`–`080` entregues quase integralmente (`CHANGELOG.md` na `v0.63.0` + `[Unreleased]` com spec 079 e spec 080 fatias 1–5). Em aberto:
+Fases `001`–`080` entregues quase integralmente (`CHANGELOG.md` na `v0.65.0` + `[Unreleased]`). Em aberto:
 - **028** (memória unificada da Kurisu): parcial — faltam os 6 exporters restantes e deploy no VPS.
 - **064** (Hermes Agent multicanal): E1–E4, E6, Violet e notificações multi-canal em produção (`mcp_servers/makima/AGENTS.md`, `hermes/AGENTS.md`); restam voz/imagem (E5), aposentadoria do `coordinator/` (E7) e QoL (E8).
 - **068** (Anki → Kaguya): planejada, sem código escrito (`docs/planos/PLANO_ANKI_KAGUYA.md`).
-- **080** (Caderno da Kurisu): fatias 1–6 entregues (anexos e espelho Git aguardam bucket/token no VPS); estatísticas e grafo (T068) entregues; restam a constituição + release (T070) e a validação final (T071).
+- **080** (Caderno da Kurisu): **código completo** (fatias 1–7 entregues até T076, incluindo cartões, ordem/espaço, `<!--q:ID-->`, "Ligar a um item…", "Citado em" e cartões Cofre/Estantes); restam apenas itens operacionais opcionais no VPS (`scripts/migrate_kurisu_blocks.py`, bucket de anexos e credenciais do espelho Git).
 - **App Android:** Etapas 0–3, 6 e Widgets core (079) entregues; câmera, widgets adicionais e ativação do chat no VPS pendentes (`docs/planos/app_android/README.md`).
 
 ## Pendências em aberto
