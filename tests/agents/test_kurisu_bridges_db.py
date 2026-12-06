@@ -174,6 +174,26 @@ def test_drop_session_tira_so_a_data_antiga_da_nota(kit):
     assert ("2026-12-02", "Dia novo.") in [tuple(r) for r in kit.state(iid)["logs"]]   # o agente nunca perde nada
 
 
+def test_migracao_converte_secoes_antigas_em_cartoes(kit):
+    from scripts import migrate_kurisu_blocks as M
+
+    iid = kit.item("Frieren", "Linda jornada.")
+    kit.session(iid, "2026-12-02", "Ep. 1 no sofá.")
+    E.push(*kit.key, iid)
+    nota = _nota(kit, iid)
+    # Reescreve o cartão de sessões no formato antigo (`## Sessões`) para simular o que já está no banco.
+    lines = nota["body_md"].split("\n")
+    s, e = S.find_card(nota["body_md"], "sessoes")
+    legado = "\n".join(lines[:s] + ["## Sessões", "", "### 2 de dez. de 2026", "", "Ep. 1 no sofá.", ""] + lines[e:])
+    _salvar(nota, legado)
+    assert "[!sessoes]" not in _nota(kit, iid)["body_md"]
+    assert M.main(apply=False)["converteria"] == 1 and "[!sessoes]" not in _nota(kit, iid)["body_md"]   # prévia não grava
+    assert M.main(apply=True)["convertidas"] == 1
+    assert "[!sessoes]" in _nota(kit, iid)["body_md"]
+    assert M.main(apply=True)["convertidas"] == 0                                                      # idempotente
+    assert _texto_item(kit, _parsed(_nota(kit, iid))) == "Linda jornada."
+
+
 def test_push_sem_texto_nao_cria_nota(kit):
     iid = kit.item("Vazio")
     kit.session(iid, "2026-12-02", None)

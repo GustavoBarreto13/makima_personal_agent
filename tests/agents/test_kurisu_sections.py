@@ -316,6 +316,16 @@ def test_novo_cartao_entra_na_ordem_canonica():
     assert sem_nada.rstrip().endswith("> > q")
 
 
+def test_to_cards_converte_secoes_antigas_no_lugar_e_e_idempotente():
+    novo = S.to_cards(NOTA)
+    assert "## Marcações" not in novo and "## Sessões" not in novo
+    assert S.parse_item_note(novo, ANO) == S.parse_item_note(NOTA, ANO)          # mesmo conteúdo, nova moldura
+    assert novo.index("## Resenha") < novo.index("[!marcacoes]") < novo.index("[!sessoes]") < novo.index("## Outra coisa")
+    assert S.to_cards(novo) == novo
+    assert "## Anotações" in S.to_cards("# x\n\n## Anotações\n\ntexto\n")             # texto livre só vira cartão se a ponte pede
+    assert "[!anotacoes]" in S.to_cards("# x\n\n## Anotações\n\n- a\n", ("anotacoes",))
+
+
 def test_remove_session():
     novo = S.remove_session(NOTA, "2026-12-02", ANO)
     assert [s.date for s in S.parse_item_note(novo, ANO).sessions] == ["2026-11-05"]

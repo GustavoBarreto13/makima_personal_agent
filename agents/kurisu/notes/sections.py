@@ -425,6 +425,15 @@ def replace_section(md: str, key: str, content: str, card: bool | None = None) -
     return _replace_in_section(md, key, content)
 
 
+def to_cards(md: str, extra_keys: tuple[str, ...] = ()) -> str:
+    """Converter no lugar as seções antigas (``## Marcações``, ``## Sessões`` e, se a ponte pede, ``## Anotações``) em
+    cartões. Idempotente: quem já é cartão, ou não existe, não muda. Usada pela migração."""
+    for key in DEFAULT_CARDS + tuple(k for k in extra_keys if k not in DEFAULT_CARDS):
+        if find_card(md, key) is None and find_section(md, key) is not None:
+            md = _replace_card(md, key, get_section_text(md, key) or "", create_empty=True)
+    return md
+
+
 def _remove_region(md: str, key: str) -> str:
     """Tirar a região inteira (cartão ou seção) — cartões de outras chaves que estavam dentro da seção ficam."""
     lines, _ = _split(md)
