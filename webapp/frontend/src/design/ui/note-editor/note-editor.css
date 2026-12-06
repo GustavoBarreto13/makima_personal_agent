@@ -88,7 +88,7 @@
 
 /* cartões dos agentes (marcações, sessões, anotações): bloco arrastável no fluxo do texto — spec 080 fatia 7 */
 .ds-note-editor .nb-card {
-  position: relative; margin: 0.7em 0; padding: 4px 6px 10px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md);
+  position: relative; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; contain: inline-size; margin: 0.7em 0; padding: 4px 6px 10px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md);
   background: color-mix(in oklab, var(--ds-accent) 5%, var(--ds-surface, transparent)); font-size: 0.92em; line-height: 1.5; cursor: pointer;
   transition: opacity var(--ds-dur-fast) var(--ds-ease-out), transform var(--ds-dur-fast) var(--ds-ease-out);
 }
@@ -96,9 +96,9 @@
 .ds-note-editor .nb-card.is-dragging { opacity: 0.55; cursor: grabbing; }
 .ds-note-editor .nb-card-head { display: flex; align-items: center; gap: 6px; min-height: 40px; }
 .ds-note-editor .nb-card-icon { display: inline-flex; color: var(--ds-accent); }
-.ds-note-editor .nb-card-title { font-weight: 600; color: var(--ds-ink-1); }
-.ds-note-editor .nb-card-count { font-size: 0.86em; color: var(--ds-ink-3); }
-.ds-note-editor .nb-card-actions { display: flex; gap: 2px; margin-left: auto; }
+.ds-note-editor .nb-card-title { font-weight: 600; color: var(--ds-ink-1); white-space: nowrap; }
+.ds-note-editor .nb-card-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.86em; color: var(--ds-ink-3); }
+.ds-note-editor .nb-card-actions { display: flex; flex-shrink: 0; gap: 2px; margin-left: auto; }
 .ds-note-editor .nb-card-btn {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--ds-r-sm);
   background: transparent; color: var(--ds-ink-3); cursor: pointer;
@@ -122,7 +122,7 @@
   .ds-note-editor .nb-card-head { min-height: 48px; }
 }
 @media (max-width: 639px) {
-  .ds-note-editor .nb-card-raw-btn { display: none; }
+  .ds-note-editor .nb-card-raw-btn, .ds-note-editor .nb-card-count { display: none; }
 }
 
 /* bloco de código, tabela, imagem embutida e separador */
