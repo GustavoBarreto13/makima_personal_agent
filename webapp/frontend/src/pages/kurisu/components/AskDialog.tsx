@@ -5,14 +5,15 @@ import { useState } from 'react'
 import { Button, Field, Icon, LoadingState, Modal, Textarea } from '../../../design'
 import { kurisuApi } from '../kurisuApi'
 import { splitAnswer } from '../lib/ask'
-import type { AskResult } from '../types'
+import type { AskResult, SpaceChoice } from '../types'
 
 /** Aparelho de toque (sem teclado físico por padrão): não mostra dicas de atalho. */
 const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
 
 const errorText =(e: unknown) => (e instanceof Error && e.message ? e.message : 'Não consegui perguntar agora. Tente de novo.')
 
-export function AskDialog({ onClose, onOpenNote }: { onClose: () => void; onOpenNote: (id: string) => void }) {
+/** `space` = o espaço ativo: responde só com as notas das pastas dele (o servidor filtra; `all` = todas). */
+export function AskDialog({ onClose, onOpenNote, space = 'all' }: { onClose: () => void; onOpenNote: (id: string) => void; space?: SpaceChoice }) {
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -22,7 +23,7 @@ export function AskDialog({ onClose, onOpenNote }: { onClose: () => void; onOpen
     const q = question.trim()
     if (q.length < 3) { setError('Escreva a pergunta.'); return }
     setBusy(true); setError(null)
-    try { setResult({ asked: q, data: await kurisuApi.ask(q) }) } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+    try { setResult({ asked: q, data: await kurisuApi.ask(q, space) }) } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
 
   const open = (id: string) => { onClose(); onOpenNote(id) }

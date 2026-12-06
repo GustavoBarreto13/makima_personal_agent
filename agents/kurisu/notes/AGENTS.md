@@ -104,6 +104,14 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 - **Exporter `caderno`** (`memory/exporters.py::export_caderno`, registrado em `memory/sync.py`): 1 doc por nota (sem frontmatter, título no topo, até 8.000 caracteres), fora `wiki/…`, `index.md`, `Modelos/`, lixeira e notas com menos de 20 caracteres. Depende do sync da memória unificada (spec 028, ainda não implantado no VPS) e do `VERTEX_RAG_CORPUS`; sem eles a pergunta funciona só com a busca por texto.
 - Rotas: `POST /ask`, `POST /notes/{id}/ai/{action}` e `…/accept` (`webapp/docs/API.md`). Testes: `tests/agents/test_kurisu_ai.py`, `tests/agents/test_kurisu_caderno_tools.py`.
 
+## Ordem e espaço da barra lateral (fatia 7a, schema v9)
+
+- **Só no banco:** `kurisu_folder_prefs(path, position, space)` e `kurisu_tag_prefs(tag, position)`, chaveadas por caminho; linha órfã (caminho que já não existe) é ignorada, e a pasta continua existindo só pelas notas/`kurisu_folders`. Nada vai para o espelho Git (lá a ordem segue alfabética) nem para Hermes/IA/exporter da memória — eles **não** enxergam espaço.
+- **Ordem** (`rules.build_folder_tree/build_tag_tree(rank=…)`): irmãs posicionadas primeiro, o resto em ordem alfabética. `tools.set_tree_order(kind, parent, ordered)` regrava a lista inteira (0..n-1), exige que os caminhos sejam irmãos de `parent`.
+- **Espaço** (`rules.effective_space`): pasta explícita `personal`/`work`, senão sobe pelas mães; a raiz é Pessoal. A nota herda da sua pasta. `set_folder_space(path, space|None)`. O filtro vira `n.folder = ANY(%s)` (a lista vem de `space_folders`/`_space_folders`, resolvida em Python, não em SQL).
+- **Renomear/mover/excluir pasta** (`rename_folder`/`delete_folder`) leva ou apaga as prefs (`_move_folder_prefs`): mudou de mãe → a posição vira `NULL` (cai em ordem alfabética no destino) e o espaço explícito é mantido; as descendentes mantêm as posições; se o destino já tinha pref, a do destino vence. **`move_note` por Git** (rename feito no Obsidian) deixa prefs órfãs inofensivas.
+- Testes: `tests/agents/test_kurisu_notes_pure.py` (regras), `tests/agents/test_kurisu_notes_space_db.py` (precisa de `DATABASE_URL`).
+
 ## Estatísticas e grafo (fechamento)
 
 `tools_stats.py` — duas leituras só de consulta, sem escrever nada:

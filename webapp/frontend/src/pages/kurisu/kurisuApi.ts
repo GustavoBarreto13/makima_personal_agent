@@ -7,7 +7,7 @@ import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type { StatsPayload } from '../../design/core/stats'
 import type {
   AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphPayload, HomePayload, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
-  RenameResult, SaveResult, SearchHit, SectionResult, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
+  NoteSpace, RenameResult, SaveResult, SearchHit, SectionResult, SpaceChoice, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
 const BASE = '/api/kurisu'
@@ -30,11 +30,14 @@ export function filterParams(f: NoteFilter): Record<string, string | boolean> {
   }
 }
 
+/** `space=all` é o padrão do servidor: só vai na URL quando há filtro de verdade. */
+const sp = (space?: SpaceChoice): string | undefined => (space && space !== 'all' ? space : undefined)
+
 export const kurisuApi = {
-  home: () => api.get<HomePayload>(`${BASE}/home`),
-  tree: () => api.get<Tree>(`${BASE}/tree`),
-  list: (filter: NoteFilter, limit = 300) =>
-    api.get<{ items: NoteSummary[]; has_more: boolean }>(`${BASE}/notes${q({ ...filterParams(filter), limit })}`),
+  home: (space?: SpaceChoice) => api.get<HomePayload>(`${BASE}/home${q({ space: sp(space) })}`),
+  tree: (space?: SpaceChoice) => api.get<Tree>(`${BASE}/tree${q({ space: sp(space) })}`),
+  list: (filter: NoteFilter, limit = 300, space?: SpaceChoice) =>
+    api.get<{ items: NoteSummary[]; has_more: boolean }>(`${BASE}/notes${q({ ...filterParams(filter), limit, space: sp(space) })}`),
   get: (id: string) => api.get<Note>(`${BASE}/notes/${id}`),
 
   /** Criar precisa do id de volta para abrir a nota: sem internet, avisa e não cria. */
@@ -60,6 +63,12 @@ export const kurisuApi = {
     api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}/versions/${versionId}/restore`, { base_hash: baseHash }),
 
   createFolder: (path: string) => api.post<{ status: 'ok' }>(`${BASE}/folders`, { path }),
+  /** Ordem manual de irmãs (pastas ou tags): `ordered` = caminhos completos, todos filhos diretos de `parent`. */
+  setTreeOrder: (kind: 'folder' | 'tag', parent: string, ordered: string[]) =>
+    api.put<{ status: 'ok' }>(`${BASE}/tree/order`, { kind, parent, ordered }),
+  /** Espaço da pasta; `null` volta a herdar da pasta-mãe. */
+  setFolderSpace: (path: string, space: NoteSpace | null) =>
+    api.put<{ status: 'ok'; path: string; space: NoteSpace | null; effective_space: NoteSpace }>(`${BASE}/folders/space`, { path, space }),
   renameFolder: (path: string, newPath: string) => api.patch<{ status: 'ok'; moved: number } & RenameResult>(`${BASE}/folders`, { path, new_path: newPath }),
   /** DELETE com corpo: o `api.del` base não envia JSON, então a chamada fica aqui. */
   deleteFolder: async (path: string, confirm: boolean): Promise<{ status: 'ok'; trashed?: number }> => {
@@ -128,18 +137,19 @@ export const kurisuApi = {
   syncRun: () => api.post<{ status: 'started' | 'busy'; message?: string }>(`${BASE}/sync/run`, {}),
 
   // ── IA da Kurisu (fatia 6): perguntar às notas e propostas que o usuário aceita ou descarta ──
-  ask: (question: string) => api.post<AskResult>(`${BASE}/ask`, { question }),
+  ask: (question: string, space?: SpaceChoice) => api.post<AskResult>(`${BASE}/ask${q({ space: sp(space) })}`, { question }),
   /** Proposta da IA para a nota. Não grava nada. */
   aiPropose: (id: string, action: AiAction) => api.post<AiProposal>(`${BASE}/notes/${id}/ai/${action}`, {}),
   /** Aplica o que foi aceito: `summary` → `text`; `links`/`tags`/`tasks` → `items`. `base_hash` = o da proposta. */
   aiAccept: (id: string, action: AiAction, body: { base_hash?: string; text?: string; items?: unknown[] }) =>
     api.post<AiAcceptResult>(`${BASE}/notes/${id}/ai/${action}/accept`, body),
 
-  search: (query: string, limit = 20) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit })}`),
-  quick: (query: string) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query })}`),
+  search: (query: string, limit = 20, space?: SpaceChoice) => api.get<{ items: SearchHit[] }>(`${BASE}/search${q({ q: query, limit, space: sp(space) })}`),
+  quick: (query: string, space?: SpaceChoice) => api.get<{ items: QuickHit[] }>(`${BASE}/quick${q({ q: query, space: sp(space) })}`),
 
   // ── estatísticas e grafo ─────────────────────────────────────────────────────────────────────────────────────
-  stats: (year: number) => api.get<StatsPayload & { first_year: number }>(`${BASE}/stats${q({ year })}`),
+  stats: (year: number, space?: SpaceChoice) => api.get<StatsPayload & { first_year: number }>(`${BASE}/stats${q({ year, space: sp(space) })}`),
   /** Sem `noteId`, o grafo global (as notas mais ligadas); com ele, a nota e os vizinhos até `depth` saltos. */
-  graph: (noteId?: string, depth = 1) => api.get<GraphPayload>(`${BASE}/graph${q({ note_id: noteId, depth: noteId ? depth : undefined })}`),
+  graph: (noteId?: string, depth = 1, space?: SpaceChoice) =>
+    api.get<GraphPayload>(`${BASE}/graph${q({ note_id: noteId, depth: noteId ? depth : undefined, space: sp(space) })}`),
 }

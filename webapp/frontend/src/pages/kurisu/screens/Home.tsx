@@ -13,7 +13,7 @@ import type { NoteSummary } from '../types'
 export function Home() {
   const k = useKurisu()
   const [asking, setAsking] = useState(false)
-  const { state, retry } = useLoad(() => kurisuApi.home(), [k.rev, k.listRev])
+  const { state, retry } = useLoad(() => kurisuApi.home(k.prefs.space), [k.rev, k.listRev, k.prefs.space])
 
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
@@ -42,7 +42,7 @@ export function Home() {
           <Button variant="ghost" icon="calendar" onClick={() => void k.openDaily()}>Nota de hoje</Button>
         </>}
       />
-      {asking && <AskDialog onClose={() => setAsking(false)} onOpenNote={(id) => k.openNote(id)} />}
+      {asking && <AskDialog space={k.prefs.space} onClose={() => setAsking(false)} onOpenNote={(id) => k.openNote(id)} />}
       {pinned.length > 0 && (
         <section aria-label="Fixadas">
           <SectionHeader title="Fixadas" />

@@ -170,3 +170,18 @@ CREATE TABLE IF NOT EXISTS kurisu_merges (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_kurisu_merges_created ON kurisu_merges (created_at DESC);
+
+-- ── fatia 7a: ordem manual de pastas e tags + espaço Trabalho/Pessoal por pasta ─────────────────────────────────
+-- Preferência presa ao CAMINHO: não cria a pasta (pasta que sumiu, por exemplo no Obsidian, não reaparece) e a linha
+-- órfã é ignorada. `position` vale entre irmãs (menor primeiro; sem posição vem depois, em ordem alfabética).
+-- `space` NULL = herda da pasta-mãe; a raiz sem nada é "personal". A nota herda o espaço da pasta (sem coluna em kurisu_notes).
+CREATE TABLE IF NOT EXISTS kurisu_folder_prefs (
+    path      TEXT PRIMARY KEY,
+    position  INTEGER,
+    space     TEXT CHECK (space IN ('personal', 'work'))
+);
+
+CREATE TABLE IF NOT EXISTS kurisu_tag_prefs (
+    tag       TEXT PRIMARY KEY,
+    position  INTEGER NOT NULL
+);

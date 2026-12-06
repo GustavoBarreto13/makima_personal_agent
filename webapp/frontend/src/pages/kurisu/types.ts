@@ -51,8 +51,19 @@ export type AiAcceptResult =
   | { status: 'ok'; created: string[]; failed: string[] }
   | { status: 'conflict'; message: string }
 
-/** `count` = com as subpastas; `direct` (só pastas) = as que estão direto nela, o que a lista mostra ao abrir. */
-export interface TreeNode { name: string; path: string; count: number; direct?: number; children: TreeNode[] }
+/** Espaço Trabalho/Pessoal de uma pasta; a nota herda o da pasta, a raiz é Pessoal. */
+export type NoteSpace = 'personal' | 'work'
+/** O que a barra do topo escolhe: `all` não filtra. */
+export type SpaceChoice = 'all' | NoteSpace
+
+/**
+ * `count` = com as subpastas; `direct` (só pastas) = as que estão direto nela, o que a lista mostra ao abrir.
+ * `space` (só pastas) = o espaço que o usuário escolheu (`null` = herda); `effective_space` = o que vale, com a herança.
+ */
+export interface TreeNode {
+  name: string; path: string; count: number; direct?: number; children: TreeNode[]
+  space?: NoteSpace | null; effective_space?: NoteSpace
+}
 
 export interface Tree {
   folders: TreeNode[]

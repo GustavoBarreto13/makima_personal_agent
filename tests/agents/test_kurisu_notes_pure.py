@@ -182,6 +182,53 @@ def test_arvore_de_tags_conta_cada_nota_uma_vez_por_no():
     assert [(c["path"], c["count"]) for c in tree[1]["children"]] == [("projetos/caderno", 1), ("projetos/editor", 1)]
 
 
+def test_ordem_manual_vem_antes_do_alfabetico_e_so_vale_entre_irmas():
+    pastas = ["Zeta", "Alfa", "Beta", "Alfa/b", "Alfa/a"]
+    sem = rules.build_folder_tree(pastas)
+    assert [n["name"] for n in sem] == ["Alfa", "Beta", "Zeta"]
+    com = rules.build_folder_tree(pastas, rank={"Zeta": 0, "Beta": 1, "Alfa/b": 0})
+    assert [n["name"] for n in com] == ["Zeta", "Beta", "Alfa"]                 # com posição primeiro, sem posição depois (alfabético)
+    assert [c["name"] for c in com[2]["children"]] == ["b", "a"]               # a posição vale entre as irmãs do mesmo nível
+
+
+def test_ordem_manual_ignora_caminho_que_nao_existe_mais():
+    tree = rules.build_folder_tree(["Beta", "Alfa"], rank={"Fantasma": 0, "Beta": 5})
+    assert [n["name"] for n in tree] == ["Beta", "Alfa"] and all(n["path"] != "Fantasma" for n in tree)
+
+
+def test_ordem_manual_das_tags():
+    tree = rules.build_tag_tree([["a", "b/y", "b/x"], ["c"]], rank={"c": 0, "b/y": 0})
+    assert [n["name"] for n in tree] == ["c", "a", "b"]
+    assert [c["name"] for c in tree[2]["children"]] == ["y", "x"]
+
+
+def test_espaco_herda_da_pasta_mae_e_a_raiz_e_pessoal():
+    explicit = {"Trabalho": "work", "Trabalho/Pessoal-la": "personal", "Vida": "personal"}
+    assert rules.effective_space("", explicit) == "personal"
+    assert rules.effective_space("Sem pref", explicit) == "personal"
+    assert rules.effective_space("Trabalho", explicit) == "work"
+    assert rules.effective_space("Trabalho/Reuniões/2026", explicit) == "work"          # herda da mãe mais próxima
+    assert rules.effective_space("Trabalho/Pessoal-la/x", explicit) == "personal"       # o da filha vale mais que o da avó
+    assert rules.effective_space("Qualquer", None) == "personal"
+
+
+def test_pastas_do_espaco_e_filtro_limpo():
+    explicit = {"Trabalho": "work"}
+    pastas = ["", "Vida", "Trabalho", "Trabalho/Reuniões", "Trabalho", "Vida/Casa"]
+    assert rules.folders_in_space("work", pastas, explicit) == ["Trabalho", "Trabalho/Reuniões"]
+    assert rules.folders_in_space("personal", pastas, explicit) == ["", "Vida", "Vida/Casa"]
+    assert [rules.clean_space(x) for x in ("work", "personal", "all", "", None, "lixo")] == ["work", "personal", None, None, None, None]
+
+
+def test_no_da_arvore_traz_espaco_escolhido_e_efetivo():
+    tree = rules.build_folder_tree(["Trabalho/Reuniões", "Vida"], spaces={"Trabalho": "work"})
+    trabalho = next(n for n in tree if n["name"] == "Trabalho")
+    assert (trabalho["space"], trabalho["effective_space"]) == ("work", "work")
+    assert (trabalho["children"][0]["space"], trabalho["children"][0]["effective_space"]) == (None, "work")
+    vida = next(n for n in tree if n["name"] == "Vida")
+    assert (vida["space"], vida["effective_space"]) == (None, "personal")
+
+
 def test_snippet_acha_sem_diferenciar_acento():
     s = rules.snippet("Aula de Cálculo sobre limites e derivadas e muito mais texto no meio da nota", "calculo", 5)
     assert "Cálculo" in s and s.startswith("…")

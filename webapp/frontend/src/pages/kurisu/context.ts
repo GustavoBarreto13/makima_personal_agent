@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 import type { Loaded } from './lib/useLoad'
 import type { NoteSaver, Outcome } from './lib/saver'
 import type { Route, ViewId } from './lib/routes'
-import type { NoteSummary, Tree } from './types'
+import type { NoteSummary, SpaceChoice, Tree } from './types'
 
 export interface KurisuPrefs {
   art: string
@@ -12,9 +12,13 @@ export interface KurisuPrefs {
   font: 'sans' | 'serif'
   /** Cápsula de formatação aberta. */
   capsule: boolean
+  /** Espaço ativo: o Caderno mostra só as notas das pastas Pessoal ou Trabalho (`all` = tudo). */
+  space: SpaceChoice
+  /** Pastas e tags recolhidas na barra lateral (`folder:<caminho>` / `tag:<caminho>`). */
+  collapsed: string[]
 }
 
-export const DEFAULT_PREFS: KurisuPrefs = { art: 'default', font: 'sans', capsule: true }
+export const DEFAULT_PREFS: KurisuPrefs = { art: 'default', font: 'sans', capsule: true, space: 'all', collapsed: [] }
 
 export interface KurisuCtx {
   /** Sobe a cada gravação que muda a estrutura (criar, mover, apagar): as telas recarregam. */

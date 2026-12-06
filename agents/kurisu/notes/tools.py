@@ -64,6 +64,47 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
+# ── ordem das pastas/tags e espaço Trabalho/Pessoal (fatia 7a) ───────────────────────────────────────────────
+
+def _folder_prefs(cur) -> tuple[dict[str, int], dict[str, str]]:
+    """``({caminho: posição}, {caminho: espaço})`` de ``kurisu_folder_prefs`` (só o que foi escolhido)."""
+    cur.execute("SELECT path, position, space FROM kurisu_folder_prefs")
+    rank: dict[str, int] = {}
+    spaces: dict[str, str] = {}
+    for r in cur.fetchall():
+        if r["position"] is not None:
+            rank[r["path"]] = r["position"]
+        if r["space"]:
+            spaces[r["path"]] = r["space"]
+    return rank, spaces
+
+
+def _tag_rank(cur) -> dict[str, int]:
+    cur.execute("SELECT tag, position FROM kurisu_tag_prefs")
+    return {r["tag"]: r["position"] for r in cur.fetchall()}
+
+
+def _space_folders(cur, space: str | None) -> list[str] | None:
+    """Pastas (das notas ativas) que pertencem ao ``space``; ``None`` = sem filtro (``all`` ou vazio).
+
+    São poucas pastas, então a herança é resolvida em Python e o SQL só recebe ``n.folder = ANY(%s)``.
+    """
+    wanted = rules.clean_space(space)
+    if wanted is None:
+        return None
+    cur.execute("SELECT DISTINCT folder FROM kurisu_notes WHERE deleted_at IS NULL")
+    folders = [r["folder"] for r in cur.fetchall()]   # antes da próxima consulta: o cursor é o mesmo
+    _, spaces = _folder_prefs(cur)
+    return rules.folders_in_space(wanted, folders, spaces)
+
+
+def space_folders(space: str | None) -> set[str] | None:
+    """Versão para quem não tem cursor (a IA do Caderno): conjunto de pastas do espaço, ``None`` = tudo."""
+    with _cursor() as cur:
+        found = _space_folders(cur, space)
+    return None if found is None else set(found)
+
+
 def _tags_by_note(cur, ids: list[str]) -> dict[str, list[str]]:
     if not ids:
         return {}
@@ -275,9 +316,13 @@ def get_note(note_id: str) -> dict:
         return {"status": "ok", "note": _full(row, _tags_by_note(cur, [note_id]).get(note_id, []))}
 
 
-def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: bool, pinned: bool) -> tuple[str, list]:
+def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: bool, pinned: bool,
+                 in_folders: list[str] | None = None) -> tuple[str, list]:
     where = ["n.deleted_at IS NULL"]
     params: list[Any] = []
+    if in_folders is not None:
+        where.append("n.folder = ANY(%s)")
+        params.append(in_folders)
     if folder:
         # Só as notas que estão DIRETO na pasta: as das subpastas aparecem ao abrir a subpasta.
         where.append("n.folder = %s")
@@ -302,12 +347,15 @@ def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: b
 
 
 def list_notes(folder: str | None = None, tag: str | None = None, q: str | None = None, untagged: bool = False,
-               pinned: bool = False, limit: int = 200, offset: int = 0) -> dict:
-    """Listar notas ativas (fixadas primeiro, depois as mais recentes), com filtro por pasta, tag e texto."""
+               pinned: bool = False, limit: int = 200, offset: int = 0, space: str | None = None) -> dict:
+    """Listar notas ativas (fixadas primeiro, depois as mais recentes), com filtro por pasta, tag, texto e espaço.
+
+    ``space`` = ``'personal'``/``'work'`` (a nota herda o espaço da pasta); ``'all'`` ou vazio = sem filtro.
+    """
     limit = max(1, min(int(limit), 500))
     offset = max(0, int(offset))
-    where, params = _where_notes(folder, tag, q, untagged, pinned)
     with _cursor() as cur:
+        where, params = _where_notes(folder, tag, q, untagged, pinned, _space_folders(cur, space))
         cur.execute(
             f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE {where} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT %s OFFSET %s",
             [*params, limit + 1, offset],
@@ -580,21 +628,35 @@ def prune_versions() -> dict:
 # ── pastas e árvore ──────────────────────────────────────────────────────────────────────────────────────────
 
 
-def get_tree() -> dict:
-    """Árvore de pastas e de tags, com contagem de notas, e os totais (todas, sem tag, lixeira)."""
+def get_tree(space: str | None = None) -> dict:
+    """Árvore de pastas e de tags, com contagem de notas, e os totais (todas, sem tag, lixeira).
+
+    Respeita a ordem manual (``kurisu_folder_prefs``/``kurisu_tag_prefs``). Com ``space`` (``personal``/``work``) só
+    entram as notas e pastas daquele espaço (a pasta-mãe aparece se algum filho aparece); a lixeira conta tudo.
+    """
     with _cursor() as cur:
-        cur.execute("SELECT folder FROM kurisu_notes WHERE deleted_at IS NULL")
-        note_folders = [r["folder"] for r in cur.fetchall()]
+        rank, spaces = _folder_prefs(cur)
+        wanted = rules.clean_space(space)
+        cur.execute("SELECT id, folder FROM kurisu_notes WHERE deleted_at IS NULL")
+        notes = [(r["id"], r["folder"]) for r in cur.fetchall()]
+        if wanted:
+            notes = [(i, f) for i, f in notes if rules.effective_space(f, spaces) == wanted]
+        ids = {i for i, _ in notes}
+        note_folders = [f for _, f in notes]
         cur.execute("SELECT path FROM kurisu_folders")
         empty = [r["path"] for r in cur.fetchall()]
+        if wanted:
+            empty = [p for p in empty if rules.effective_space(p, spaces) == wanted]
         cur.execute("SELECT t.note_id, t.tag FROM kurisu_note_tags t JOIN kurisu_notes n ON n.id = t.note_id WHERE n.deleted_at IS NULL")
         by_note: dict[str, list[str]] = {}
         for r in cur.fetchall():
-            by_note.setdefault(r["note_id"], []).append(r["tag"])
+            if r["note_id"] in ids:
+                by_note.setdefault(r["note_id"], []).append(r["tag"])
         cur.execute("SELECT count(*) AS n FROM kurisu_notes WHERE deleted_at IS NOT NULL")
         trash = cur.fetchone()["n"]
         total = len(note_folders)
-        return {"status": "ok", "folders": rules.build_folder_tree(note_folders, empty), "tags": rules.build_tag_tree(by_note.values()),
+        return {"status": "ok", "folders": rules.build_folder_tree(note_folders, empty, rank, spaces),
+                "tags": rules.build_tag_tree(by_note.values(), _tag_rank(cur)),
                 "counts": {"all": total, "untagged": total - len(by_note), "trash": trash}}
 
 
@@ -658,7 +720,98 @@ def rename_folder(path: str, new_path: str) -> dict:
             cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path + r["path"][len(path):],))
         if not plan:
             cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path,))
+        _move_folder_prefs(cur, path, new_path)
         return {"status": "ok", "moved": len(plan), "rewritten_links": rewritten_links, "rewritten_notes": rewritten_notes}
+
+
+def _move_folder_prefs(cur, path: str, new_path: str) -> None:
+    """Levar a ordem e o espaço da pasta (e das subpastas) para o caminho novo, na transação da renomeação.
+
+    Mudou de pasta-mãe: a posição da pasta movida deixa de valer (era entre as irmãs de antes) e ela volta à
+    ordem alfabética; as subpastas mantêm a posição (continuam entre as mesmas irmãs). Se o destino já tinha
+    preferência (mesclar com pasta existente), vale a do destino.
+    """
+    cur.execute("SELECT path, position, space FROM kurisu_folder_prefs WHERE path = %s OR left(path, %s) = %s",
+                (path, len(path) + 1, path + "/"))
+    rows = cur.fetchall()
+    if not rows:
+        return
+    cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
+    same_parent = paths.folder_of(path) == paths.folder_of(new_path)
+    for r in rows:
+        moved = new_path + r["path"][len(path):]
+        position = r["position"] if (r["path"] != path or same_parent) else None
+        if position is None and not r["space"]:
+            continue
+        cur.execute("INSERT INTO kurisu_folder_prefs (path, position, space) VALUES (%s, %s, %s) ON CONFLICT (path) DO NOTHING",
+                    (moved, position, r["space"]))
+
+
+def set_tree_order(kind: str, parent: str, ordered: list[str]) -> dict:
+    """Gravar a ordem manual de um grupo de irmãs (pastas ou tags): regrava a lista inteira, posições 0..n-1.
+
+    Args:
+        kind: ``'folder'`` ou ``'tag'``.
+        parent: Caminho da mãe (``''`` = raiz); todas as de ``ordered`` têm de ser filhas diretas dela.
+        ordered: Caminhos completos das irmãs, na ordem que o usuário quer.
+    """
+    if kind not in ("folder", "tag"):
+        return _err("Tipo inválido: use 'folder' ou 'tag'.")
+    parent = "/".join(paths.split_path(parent or ""))
+    items = ["/".join(paths.split_path(p or "")) for p in (ordered or [])]
+    if not items or len(items) > 500 or "" in items:
+        return _err("Informe os itens a ordenar.")
+    if len(set(items)) != len(items):
+        return _err("A lista tem itens repetidos.")
+    for it in items:
+        if paths.folder_of(it) != parent:
+            return _err("Só dá para ordenar itens que estão dentro da mesma pasta-mãe.")
+        if kind == "folder":
+            err = paths.validate_folder(it)
+            if err:
+                return _err(err)
+    with _cursor() as cur:
+        for pos, it in enumerate(items):
+            if kind == "folder":
+                cur.execute("""INSERT INTO kurisu_folder_prefs (path, position) VALUES (%s, %s)
+                               ON CONFLICT (path) DO UPDATE SET position = EXCLUDED.position""", (it, pos))
+            else:
+                cur.execute("""INSERT INTO kurisu_tag_prefs (tag, position) VALUES (%s, %s)
+                               ON CONFLICT (tag) DO UPDATE SET position = EXCLUDED.position""", (it, pos))
+    return {"status": "ok", "kind": kind, "parent": parent, "count": len(items)}
+
+
+def _folder_exists(cur, path: str) -> bool:
+    cur.execute("""SELECT 1 FROM kurisu_notes WHERE deleted_at IS NULL AND (folder = %s OR left(folder, %s) = %s)
+                   UNION ALL SELECT 1 FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s LIMIT 1""",
+                (path, len(path) + 1, path + "/", path, len(path) + 1, path + "/"))
+    return cur.fetchone() is not None
+
+
+def set_folder_space(path: str, space: str | None) -> dict:
+    """Escolher o espaço (``'personal'``/``'work'``) de uma pasta; ``None`` = voltar a herdar da pasta-mãe.
+
+    A raiz não tem espaço próprio (é sempre Pessoal). As notas e subpastas herdam enquanto não escolherem o delas.
+    """
+    path = "/".join(paths.split_path(path or ""))
+    if not path:
+        return _err("A raiz é sempre Pessoal: escolha uma pasta.")
+    err = paths.validate_folder(path)
+    if err:
+        return _err(err)
+    if space is not None and space not in rules.SPACES:
+        return _err("Espaço inválido: use 'personal', 'work' ou nenhum (herdar).")
+    with _cursor() as cur:
+        if not _folder_exists(cur, path):
+            return _err("Pasta não encontrada.")
+        if space is None:
+            cur.execute("UPDATE kurisu_folder_prefs SET space = NULL WHERE path = %s", (path,))
+            cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = %s AND position IS NULL AND space IS NULL", (path,))
+        else:
+            cur.execute("""INSERT INTO kurisu_folder_prefs (path, space) VALUES (%s, %s)
+                           ON CONFLICT (path) DO UPDATE SET space = EXCLUDED.space""", (path, space))
+        _, spaces = _folder_prefs(cur)
+    return {"status": "ok", "path": path, "space": space, "effective_space": rules.effective_space(path, spaces)}
 
 
 def delete_folder(path: str, confirm: bool = False) -> dict:
@@ -675,52 +828,63 @@ def delete_folder(path: str, confirm: bool = False) -> dict:
             for n in notes:
                 links.release_links_to(cur, n["id"])
         cur.execute("DELETE FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
+        cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
         return {"status": "ok", "trashed": len(notes)}
 
 
 # ── busca, seletor rápido e início ───────────────────────────────────────────────────────────────────────────
 
 
-def search_notes(q: str, limit: int = 20) -> dict:
+def search_notes(q: str, limit: int = 20, space: str | None = None) -> dict:
     """Busca por texto no título e no corpo (sem diferenciar acento nem maiúsculas), com trecho em volta."""
     tsq = rules.tsquery_prefix(q or "")
     if not tsq:
         return {"status": "ok", "items": []}
     nq = paths.normalize(q)
     with _cursor() as cur:
+        in_folders = _space_folders(cur, space)
         cur.execute(
             f"""SELECT {_LIST_COLS}, n.body_md,
                        ts_rank(n.search_vec, to_tsquery('portuguese', %s)) AS rank
                   FROM kurisu_notes n
                  WHERE n.deleted_at IS NULL AND (n.search_vec @@ to_tsquery('portuguese', %s) OR strpos(n.search_text, %s) > 0)
+                   {"" if in_folders is None else "AND n.folder = ANY(%s)"}
                  ORDER BY rank DESC, n.updated_at DESC LIMIT %s""",
-            (tsq, tsq, nq, max(1, min(limit, 100))))
+            (tsq, tsq, nq, *([] if in_folders is None else [in_folders]), max(1, min(limit, 100))))
         rows = cur.fetchall()
         tags = _tags_by_note(cur, [r["id"] for r in rows])
         return {"status": "ok", "items": [{"note": _summary(r, tags.get(r["id"], [])), "snippet": rules.snippet(r["body_md"], q)} for r in rows]}
 
 
-def quick_find(q: str = "", limit: int = 20) -> dict:
+def quick_find(q: str = "", limit: int = 20, space: str | None = None) -> dict:
     """Seletor rápido (Ctrl+O): por título; sem texto, devolve as mais recentes."""
     nq = paths.normalize(q or "")
+    limit = max(1, min(limit, 50))
     with _cursor() as cur:
+        in_folders = _space_folders(cur, space)
+        extra = "" if in_folders is None else " AND folder = ANY(%s)"
+        tail = [] if in_folders is None else [in_folders]
         if nq:
-            cur.execute("""SELECT id, title, path FROM kurisu_notes WHERE deleted_at IS NULL AND strpos(title_norm, %s) > 0
-                           ORDER BY (strpos(title_norm, %s) = 1) DESC, updated_at DESC LIMIT %s""", (nq, nq, max(1, min(limit, 50))))
+            cur.execute(f"""SELECT id, title, path FROM kurisu_notes WHERE deleted_at IS NULL AND strpos(title_norm, %s) > 0{extra}
+                           ORDER BY (strpos(title_norm, %s) = 1) DESC, updated_at DESC LIMIT %s""", (nq, *tail, nq, limit))
         else:
-            cur.execute("SELECT id, title, path FROM kurisu_notes WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT %s", (max(1, min(limit, 50)),))
+            cur.execute(f"SELECT id, title, path FROM kurisu_notes WHERE deleted_at IS NULL{extra} ORDER BY updated_at DESC LIMIT %s",
+                        (*tail, limit))
         return {"status": "ok", "items": [dict(r) for r in cur.fetchall()]}
 
 
-def home() -> dict:
-    """Tela inicial: notas recentes, fixadas e totais."""
+def home(space: str | None = None) -> dict:
+    """Tela inicial: notas recentes, fixadas e totais (a lixeira conta tudo, sem filtro de espaço)."""
     with _cursor() as cur:
-        cur.execute(f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE n.deleted_at IS NULL ORDER BY n.updated_at DESC LIMIT 8")
+        in_folders = _space_folders(cur, space)
+        extra = "" if in_folders is None else " AND n.folder = ANY(%s)"
+        tail = [] if in_folders is None else [in_folders]
+        cur.execute(f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE n.deleted_at IS NULL{extra} ORDER BY n.updated_at DESC LIMIT 8", tail)
         recent = cur.fetchall()
-        cur.execute(f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE n.deleted_at IS NULL AND n.pinned ORDER BY n.updated_at DESC LIMIT 50")
+        cur.execute(f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE n.deleted_at IS NULL AND n.pinned{extra} ORDER BY n.updated_at DESC LIMIT 50", tail)
         pinned = cur.fetchall()
         tags = _tags_by_note(cur, list({r["id"] for r in [*recent, *pinned]}))
-        cur.execute("SELECT count(*) FILTER (WHERE deleted_at IS NULL) AS notes, count(*) FILTER (WHERE deleted_at IS NOT NULL) AS trash FROM kurisu_notes")
+        cur.execute(f"SELECT count(*) FILTER (WHERE n.deleted_at IS NULL{extra}) AS notes, count(*) FILTER (WHERE n.deleted_at IS NOT NULL) AS trash FROM kurisu_notes n", tail)
         c = cur.fetchone()
         return {"status": "ok", "recent": [_summary(r, tags.get(r["id"], [])) for r in recent],
                 "pinned": [_summary(r, tags.get(r["id"], [])) for r in pinned], "counts": {"notes": c["notes"], "trash": c["trash"]}}

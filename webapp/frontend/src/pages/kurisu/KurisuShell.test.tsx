@@ -100,17 +100,17 @@ describe('Início — os 4 estados', () => {
 describe('Notas — pastas, tags e criação', () => {
   it('o hash da pasta filtra a lista pela pasta', async () => {
     open('#notas/pasta/Faculdade/C%C3%A1lculo')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'folder', path: 'Faculdade/Cálculo' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'folder', path: 'Faculdade/Cálculo' }, 300, 'all'))
     expect(await screen.findByText(/Cálculo · \d+ notas?/)).toBeTruthy()
   })
 
   it('o hash da tag filtra pela tag; o das fixadas, pelas fixadas', async () => {
     open('#notas/tag/viagem')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'tag', path: 'viagem' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'tag', path: 'viagem' }, 300, 'all'))
     cleanup()
     api.list.mockClear()
     open('#notas/fixadas')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'pinned' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'pinned' }, 300, 'all'))
   })
 
   it('"Nova nota" cria na pasta aberta e abre a nota criada', async () => {
@@ -128,5 +128,25 @@ describe('Notas — pastas, tags e criação', () => {
     await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
     expect(await screen.findByText('Sem conexão com o servidor.')).toBeTruthy()
     expect(window.location.hash).toBe('#notas')
+  })
+})
+
+describe('Espaço Trabalho/Pessoal', () => {
+  it('escolher Trabalho recarrega o Início, a árvore e a lista com o espaço', async () => {
+    const user = open('#notas')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'all'))
+    await user.click(screen.getByRole('button', { name: 'Trabalho' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'work'))
+    expect(api.tree).toHaveBeenLastCalledWith('work')
+    expect(screen.getByText(/Espaço: Trabalho/)).toBeTruthy()
+  })
+
+  it('a escolha fica lembrada', async () => {
+    const user = open('#notas')
+    await user.click(await screen.findByRole('button', { name: 'Pessoal' }))
+    cleanup()
+    api.list.mockClear()
+    open('#notas')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'personal'))
   })
 })

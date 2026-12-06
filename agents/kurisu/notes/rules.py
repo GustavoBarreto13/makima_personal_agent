@@ -41,19 +41,56 @@ def conflict_title(title: str, now: datetime) -> str:
     return f"{title} (conflito {local:%Y-%m-%d %H%M})"
 
 
-def _sort_nodes(nodes: list[dict]) -> None:
-    nodes.sort(key=lambda n: normalize(n["name"]))
+SPACES = ("personal", "work")
+DEFAULT_SPACE = "personal"   # a raiz (e toda pasta sem espaço salvo em lugar nenhum da cadeia) é Pessoal
+
+
+def clean_space(space: str | None) -> str | None:
+    """``'personal'``/``'work'`` passam; ``'all'``, vazio ou qualquer outra coisa = sem filtro (``None``)."""
+    return space if space in SPACES else None
+
+
+def effective_space(folder: str, explicit: dict[str, str] | None) -> str:
+    """Espaço de uma pasta: o da própria se tiver, senão o da mãe mais próxima que tiver, senão Pessoal.
+
+    Args:
+        folder: Caminho da pasta (``''`` = raiz, sempre Pessoal).
+        explicit: ``{caminho: 'personal'|'work'}`` só das pastas com espaço escolhido (``kurisu_folder_prefs``).
+    """
+    explicit = explicit or {}
+    path = folder
+    while path:
+        if explicit.get(path) in SPACES:
+            return explicit[path]
+        i = path.rfind("/")
+        path = path[:i] if i >= 0 else ""
+    return DEFAULT_SPACE
+
+
+def folders_in_space(space: str, folders: Iterable[str], explicit: dict[str, str] | None) -> list[str]:
+    """Das ``folders`` dadas (sem repetir), as que pertencem ao ``space`` pedido."""
+    return sorted({f for f in folders if effective_space(f, explicit) == space})
+
+
+def _sort_nodes(nodes: list[dict], rank: dict[str, int] | None = None) -> None:
+    """Ordem manual primeiro (posição menor antes); quem não tem posição vem depois, em ordem alfabética."""
+    rank = rank or {}
+    nodes.sort(key=lambda n: (0, rank[n["path"]], "") if n["path"] in rank else (1, 0, normalize(n["name"])))
     for n in nodes:
-        _sort_nodes(n["children"])
+        _sort_nodes(n["children"], rank)
 
 
-def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] = ()) -> list[dict]:
+def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] = (), rank: dict[str, int] | None = None,
+                      spaces: dict[str, str] | None = None) -> list[dict]:
     """Árvore de pastas. ``count`` = notas na pasta e subpastas; ``direct`` = só as que estão
     diretamente nela (é o que a lista mostra ao abrir a pasta); pastas vazias entram com 0.
 
     Args:
         note_folders: Uma entrada por nota ativa (a pasta dela; ``''`` na raiz é ignorada).
         empty_folders: Caminhos de ``kurisu_folders`` (podem estar vazios).
+        rank: ``{caminho: posição}`` da ordem manual entre irmãs (caminho sem posição vai depois, alfabético).
+        spaces: ``{caminho: espaço}`` só das pastas com espaço escolhido; cada nó ganha ``space`` (o escolhido
+            ou ``None``) e ``effective_space`` (o que vale, com herança).
     """
     by_path: dict[str, dict] = {}
     roots: list[dict] = []
@@ -63,7 +100,8 @@ def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] 
         if node:
             return node
         i = path.rfind("/")
-        node = {"name": path if i < 0 else path[i + 1:], "path": path, "count": 0, "direct": 0, "children": []}
+        node = {"name": path if i < 0 else path[i + 1:], "path": path, "count": 0, "direct": 0,
+                "space": (spaces or {}).get(path), "effective_space": effective_space(path, spaces), "children": []}
         by_path[path] = node
         if i < 0:
             roots.append(node)
@@ -81,12 +119,15 @@ def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] 
         for n in range(1, len(parts) + 1):
             ensure("/".join(parts[:n]))["count"] += 1
         by_path[folder]["direct"] += 1
-    _sort_nodes(roots)
+    _sort_nodes(roots, rank)
     return roots
 
 
-def build_tag_tree(tag_lists: Iterable[Iterable[str]]) -> list[dict]:
-    """Árvore de tags. ``count`` = notas distintas com a tag ou alguma subtag (uma contagem por nota por nó)."""
+def build_tag_tree(tag_lists: Iterable[Iterable[str]], rank: dict[str, int] | None = None) -> list[dict]:
+    """Árvore de tags. ``count`` = notas distintas com a tag ou alguma subtag (uma contagem por nota por nó).
+
+    ``rank`` = ``{tag: posição}`` da ordem manual entre irmãs (mesma regra das pastas).
+    """
     by_path: dict[str, dict] = {}
     roots: list[dict] = []
 
@@ -111,7 +152,7 @@ def build_tag_tree(tag_lists: Iterable[Iterable[str]]) -> list[dict]:
                 prefixes.add("/".join(parts[:n]))
         for p in prefixes:
             ensure(p)["count"] += 1
-    _sort_nodes(roots)
+    _sort_nodes(roots, rank)
     return roots
 
 

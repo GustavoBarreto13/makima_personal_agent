@@ -33,12 +33,12 @@ export function NoteList({ filter, selectedId, onOpen, head }: Props) {
   const key = filter.kind === 'folder' || filter.kind === 'tag' ? `${filter.kind}:${filter.path}` : filter.kind
   const { state, retry } = useLoad<Item[]>(async () => {
     if (debounced) {
-      const r = await kurisuApi.search(debounced)
+      const r = await kurisuApi.search(debounced, 20, k.prefs.space)
       return r.items.map((h) => ({ note: h.note, snippet: h.snippet }))
     }
-    const r = await kurisuApi.list(filter)
+    const r = await kurisuApi.list(filter, 300, k.prefs.space)
     return r.items.map((note) => ({ note }))
-  }, [key, debounced, k.rev, k.listRev])
+  }, [key, debounced, k.rev, k.listRev, k.prefs.space])
 
   const items = state.status === 'ok' ? state.data : []
   const label = debounced ? `Busca: “${debounced}”` : filterLabel(filter)

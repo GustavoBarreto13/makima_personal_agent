@@ -27,7 +27,7 @@ describe('AskDialog', () => {
     await user.type(screen.getByRole('textbox'), 'O que escrevi sobre foco?')
     await user.click(screen.getByRole('button', { name: 'Perguntar' }))
     await user.click(await screen.findByRole('button', { name: /Abrir a nota Foco/ }))
-    expect(api.ask).toHaveBeenCalledWith('O que escrevi sobre foco?')
+    expect(api.ask).toHaveBeenCalledWith('O que escrevi sobre foco?', 'all')
     expect(open).toHaveBeenCalledWith('n1')
     expect(close).toHaveBeenCalled()
   })

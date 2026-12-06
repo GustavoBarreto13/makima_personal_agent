@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Caderno da Kurisu — ordem e espaço na barra lateral (fatia 7a):** pastas e tags agora se reordenam arrastando (alça à esquerda; segurar no celular; ou o menu "…" com Subir/Descer na barra e **Mover para…**). Soltar uma pasta dentro de outra muda o caminho, com confirmação que diz quantas notas mudam. Cada pasta pode ser **Pessoal** ou **Trabalho** (as subpastas e notas herdam; sem escolha, é Pessoal) e um seletor **Tudo · Pessoal · Trabalho** no topo filtra Início, lista, árvore, busca, ⌘K, Estatísticas, Grafo e Perguntar às notas. Ordem e espaço ficam só no banco (schema 9: `kurisu_folder_prefs`, `kurisu_tag_prefs`) e não alteram o espelho Git nem o Hermes. Rotas `PUT /api/kurisu/tree/order` e `PUT /api/kurisu/folders/space`, e `?space=` nas leituras.
 - **Caderno da Kurisu — cartões dos agentes:** marcações do livro, textos das sessões, anotações e contatos da Komi aparecem na nota como cartões que você arrasta para onde quiser (um por tipo), com botão Editar, ↑/↓ e modal de edição. A resenha continua texto livre dos dois lados.
 - **Nota completa nas páginas dos itens:** livro, filme, anime, série e pessoa ganham um campo com a nota inteira do Caderno, para tudo o que for escrito lá ficar visível e editável também pela página do item.
 - **Komi → Caderno:** os contatos registrados passam a aparecer no cartão "Interações" da nota da pessoa (só de ida, edições na nota não voltam).
