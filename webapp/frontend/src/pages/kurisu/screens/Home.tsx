@@ -38,10 +38,8 @@ export function Home() {
         meta={<span className="ds-mono">{fmtNumber(counts.notes)} {counts.notes === 1 ? 'nota' : 'notas'}{counts.trash ? ` · ${counts.trash} na lixeira` : ''}</span>}
         actions={<>
           <Button variant="primary" icon="add" onClick={() => void k.newNote()}>Nova nota</Button>
-          <Button icon="calendar" onClick={() => void k.openDaily()}>Nota de hoje</Button>
-          <Button icon="search" kbd="Ctrl+O" onClick={k.openQuick}>Abrir nota</Button>
-          <Button variant="ghost" icon="journal" onClick={k.newFromTemplate}>De um modelo</Button>
-          <Button variant="ghost" icon="sparkles" onClick={() => setAsking(true)}>Perguntar às notas</Button>
+          <Button icon="sparkles" onClick={() => setAsking(true)}>Perguntar às notas</Button>
+          <Button variant="ghost" icon="calendar" onClick={() => void k.openDaily()}>Nota de hoje</Button>
         </>}
       />
       {asking && <AskDialog onClose={() => setAsking(false)} onOpenNote={(id) => k.openNote(id)} />}

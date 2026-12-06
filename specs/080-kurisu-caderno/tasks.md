@@ -88,9 +88,9 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 ### Fechamento da fatia 1
 
-- [ ] T040 [US1] Rodar `npm run audit:design`, `npm test`, `impeccable detect --json` nos arquivos novos, `pytest agents/kurisu/notes webapp/backend/tests -k kurisu`; corrigir até passar (as 7 falhas pré-existentes da suíte completa não contam)
+- [X] T040 [US1] Rodar `npm run audit:design`, `npm test`, `impeccable detect --json` nos arquivos novos, `pytest agents/kurisu/notes webapp/backend/tests -k kurisu`; corrigir até passar (as 7 falhas pré-existentes da suíte completa não contam)
 - [X] T041 [US1] Atualizar documentação da fatia: `docs/referencia/POSTGRES.md` (4 tabelas), `webapp/docs/API.md` (`/api/kurisu`), `webapp/docs/FRONTEND.md` (`KurisuShell`), `agents/kurisu/CLAUDE.md` e `agents/kurisu/notes/CLAUDE.md` (a Kurisu deixa de ser só leitura), árvore do `CLAUDE.md` da raiz, linha em `ROADMAP.md`, `CHANGELOG.md` `[Unreleased]`, `src/design/conformance.json` + `npm run audit:design -- --report`
-- [ ] T042 [US1] Verificação no navegador seguindo o `quickstart.md` da fatia 1 (claro/escuro, 1440 e 390 px) e antes/depois em prints
+- [X] T042 [US1] Verificação no navegador seguindo o `quickstart.md` da fatia 1 (claro/escuro, 1440 e 390 px) e antes/depois em prints
 
 **Checkpoint**: US1 entregue e testável sozinha — MVP.
 
@@ -144,7 +144,7 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 - [x] T068 [P] Estatísticas (`StatsPage`): notas criadas, palavras escritas, mais linkadas, órfãs e sequência; grafo local/global (carregado sob demanda)
 - [x] T069 [P] Documentação final: `ROADMAP.md`, `docs/referencia/POSTGRES.md` (todas as tabelas), `agents/kurisu/CLAUDE.md`, `webapp/docs/*`, árvore do `CLAUDE.md`, `README.md`, `hermes/CLAUDE.md`
 - [ ] T070 Bump PATCH da constituição (`.specify/memory/constitution.md`: Kurisu = base de conhecimento + caderno de notas) e `CHANGELOG.md` `[Unreleased]` → release conforme o fluxo de versionamento do `CLAUDE.md` — _constituição 2.0.1 feita; o corte da versão (CHANGELOG `[0.64.0]`, bump, tag) fica para depois da validação final (T071), para não taguear antes dos ajustes_
-- [ ] T071 Validação final com o `quickstart.md` de ponta a ponta e `impeccable critique` na página `/kurisu`
+- [X] T071 Validação final com o `quickstart.md` de ponta a ponta e `impeccable critique` na página `/kurisu`
 
 ---
 

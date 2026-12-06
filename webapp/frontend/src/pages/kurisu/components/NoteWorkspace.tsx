@@ -7,6 +7,7 @@ import { Button, ErrorState, Icon, IconButton, LoadingState, Menu, type MenuItem
 import { readingMinutes, extractOutline, type OutlineItem } from '../../../design/core/notes'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
+import { onOfflineSynced } from '../../../lib/offlineWrites'
 import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu } from '../context'
@@ -162,6 +163,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       kRef.current.reload()
     }
   }), [k])
+
+  // A fila offline enviou o que estava guardado no aparelho: o selo deixa de dizer "Salvo no aparelho".
+  useEffect(() => onOfflineSynced(() => setStatus((s) => (s === 'queued' ? 'saved' : s))), [])
 
   // ── dados do editor (autocomplete e links), sempre lidos pelo contexto mais novo ──────────────────────────────
   const providers = useRef<Promise<RefProvider[]> | null>(null)

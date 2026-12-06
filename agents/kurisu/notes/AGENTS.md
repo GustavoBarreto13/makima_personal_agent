@@ -32,7 +32,8 @@ Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu n
   que antes não conta.
 - **Tudo que é derivado do texto nasce em `_index`:** tags, links com contexto, refs `[Rótulo](agente:tipo:id)` e pessoas
   `@[Nome](komi:id)` (via `sync_people` da Komi, num SAVEPOINT — se a Komi falhar a nota é gravada assim mesmo).
-- **Migração 1→2** roda sozinha em `ensure_schema` (tabela `kurisu_meta`, sob o lock): preenche `link_key`/`follow_title` e reindexa as notas.
+- **Migração 1→2** roda sozinha em `ensure_schema` (tabela `kurisu_meta`, sob o lock): preenche `link_key`/`follow_title` e reindexa as notas. **Migração →8** (mesmo lugar): recalcula só a coluna `preview` de todas as notas com `mdparse.preview` (a prévia é limpa linha a linha: sem `- [x]`, tabela nem callout), sem tocar em `updated_at` nem `last_source`. Quem muda a regra de qualquer coluna derivada persistida precisa subir `SCHEMA_VERSION` e recalcular no `_migrate`.
+- **Título padrão não é citação:** `tools_links._name_phrases` ignora notas chamadas "Sem título"/"Untitled" ao procurar menções sem link.
 - **Nota do dia:** `Notas do dia/AAAA-MM-DD.md`, idempotente, separada do diário da Violet. **Modelos** são notas comuns de `Modelos/`
   (`{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD/MM/YYYY}}`); a pasta é semeada uma vez com 3 exemplos.
 - **Komi:** `komi_provider.py` (`entity_type "kurisu_note"`) põe as notas na Memória da pessoa; desvincular tira a menção do texto.

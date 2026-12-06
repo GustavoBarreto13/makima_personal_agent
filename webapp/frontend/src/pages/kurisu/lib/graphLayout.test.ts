@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layoutGraph, nodeRadius, type GraphEdge, type GraphNode } from './graphLayout'
+import { folderPalette, layoutGraph, nodeRadius, topFolder, type GraphEdge, type GraphNode } from './graphLayout'
 
 const node = (id: string, degree = 1, center = false): GraphNode => ({ id, title: id.toUpperCase(), folder: '', degree, center })
 
@@ -37,6 +37,21 @@ describe('layoutGraph', () => {
     expect(mean(within)).toBeLessThan(mean(across))
   })
 
+  it('um grafo pequeno ocupa o quadro, não fica boiando no meio', () => {
+    const small = ['a', 'b', 'c', 'd'].map((id) => node(id, 2))
+    const e: GraphEdge[] = [{ source: 'a', target: 'b' }, { source: 'b', target: 'c' }, { source: 'c', target: 'd' }, { source: 'd', target: 'a' }]
+    const placed = layoutGraph(small, e, { width: 1000, height: 660 })
+    const xs = placed.map((p) => p.x); const ys = placed.map((p) => p.y)
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1000 * 0.35)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(660 * 0.35)
+    for (const p of placed) { expect(p.x).toBeGreaterThanOrEqual(24); expect(p.x).toBeLessThanOrEqual(976); expect(p.y).toBeGreaterThanOrEqual(24); expect(p.y).toBeLessThanOrEqual(636) }
+  })
+
+  it('no grafo local o nó central continua no meio depois de ampliar', () => {
+    const placed = layoutGraph([node('a', 2, true), node('b'), node('c')], [{ source: 'a', target: 'b' }, { source: 'a', target: 'c' }], { width: 1000, height: 660 })
+    expect(placed[0]).toMatchObject({ id: 'a', x: 500, y: 330 })
+  })
+
   it('grafo vazio e arestas para nós ausentes não quebram', () => {
     expect(layoutGraph([], [], { width: 100, height: 100 })).toEqual([])
     expect(layoutGraph([node('a')], [{ source: 'a', target: 'zzz' }], { width: 100, height: 100 })).toHaveLength(1)
@@ -46,5 +61,22 @@ describe('layoutGraph', () => {
     expect(nodeRadius(0)).toBeLessThan(nodeRadius(9))
     expect(nodeRadius(10_000)).toBeLessThanOrEqual(14)
     expect(nodeRadius(1, true)).toBeGreaterThan(nodeRadius(1))
+  })
+})
+
+describe('folderPalette', () => {
+  const n = (id: string, folder: string): GraphNode => ({ id, title: id, folder, degree: 1, center: false })
+
+  it('agrupa pela pasta de primeiro nível; as mais cheias ganham as primeiras cores', () => {
+    const palette = folderPalette([n('a', 'Livros'), n('b', 'Livros/Ficção'), n('c', 'Filmes'), n('d', ''), n('e', 'Livros')])
+    expect(topFolder('Faculdade/Cálculo')).toBe('Faculdade')
+    expect(palette.get('Livros')).toBe(0)
+    expect(palette.get('Filmes')).toBe(1)
+    expect(palette.has('')).toBe(false)
+  })
+
+  it('passou de 8 pastas, as menores ficam sem cor', () => {
+    const nodes = Array.from({ length: 10 }, (_, i) => n(`n${i}`, `P${i}`))
+    expect(folderPalette(nodes).size).toBe(8)
   })
 })

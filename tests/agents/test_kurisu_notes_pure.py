@@ -32,6 +32,23 @@ def test_preview(caso):
     assert mdparse.preview(caso["input"]) == caso["expected"]
 
 
+def test_titulo_padrao_nao_conta_como_citacao():
+    """Uma nota "Sem título" não pede link das outras notas que usam essas palavras."""
+    from agents.kurisu.notes import tools_links
+
+    assert tools_links._name_phrases({"title": "Sem título", "path": "Sem título.md"}) == []
+    assert tools_links._name_phrases({"title": "Limites", "path": "Cálculo/Limites.md"}) == ["Limites"]
+
+
+def test_preview_sem_sintaxe_de_markdown():
+    """A prévia da lista nunca mostra `- [x]`, separador de tabela nem o rótulo do callout."""
+    md = (
+        "# T\n\n- [ ] Resolver lista 1\n- [x] Ler capítulo 2\n\n| Função | Derivada |\n| --- | :-: |\n| x² | 2x |\n\n"
+        "---\n\n> [!QUOTE|rosa] Pág. 27 O medo\n"
+    )
+    assert mdparse.preview(md, max_len=200) == "Resolver lista 1 Ler capítulo 2 Função Derivada x² 2x Pág. 27 O medo"
+
+
 @pytest.mark.parametrize("caso", _CASOS["word_count"])
 def test_word_count(caso):
     assert mdparse.word_count(caso["input"]) == caso["expected"]

@@ -80,10 +80,43 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
   }
 
   const pad = 24
+  // Ocupa o espaço: um grafo pequeno não fica boiando no meio de um quadro grande. Escala uniforme (mantém as proporções)
+  // em torno do nó central (grafo local) ou do centro do desenho (global); nunca encolhe, e o teto evita esticar demais.
+  const centerIdx = nodes.findIndex((node) => node.center)
+  let ax = cx
+  let ay = cy
+  if (centerIdx < 0) {
+    ax = (Math.min(...px) + Math.max(...px)) / 2
+    ay = (Math.min(...py) + Math.max(...py)) / 2
+  } else { ax = px[centerIdx]; ay = py[centerIdx] }
+  let reachX = 0
+  let reachY = 0
+  for (let i = 0; i < n; i++) { reachX = Math.max(reachX, Math.abs(px[i] - ax)); reachY = Math.max(reachY, Math.abs(py[i] - ay)) }
+  const grow = Math.min(MAX_GROW, reachX > 0 ? (cx - pad) / reachX : MAX_GROW, reachY > 0 ? (cy - pad) / reachY : MAX_GROW)
+  const k = Math.max(1, grow)
   return nodes.map((node, i) => {
     if (node.center) return { ...node, x: cx, y: cy }
-    return { ...node, x: Math.min(width - pad, Math.max(pad, px[i])), y: Math.min(height - pad, Math.max(pad, py[i])) }
+    const x = cx + (px[i] - ax) * k
+    const y = cy + (py[i] - ay) * k
+    return { ...node, x: Math.min(width - pad, Math.max(pad, x)), y: Math.min(height - pad, Math.max(pad, y)) }
   })
+}
+
+/** Teto da ampliação automática do desenho (grafos minúsculos não viram linhas de 700 px). */
+const MAX_GROW = 2.6
+
+/** Pasta de primeiro nível de um nó (`Faculdade/Cálculo` → `Faculdade`); `''` = raiz. */
+export const topFolder = (folder: string): string => folder.split('/')[0] ?? ''
+
+/**
+ * Cor de cada pasta de primeiro nível: índice 0–7 (as 8 cores do gráfico do DS) para as pastas com mais notas; o que
+ * passa de 8 pastas e as notas soltas na raiz ficam sem cor (cinza). Estável para o mesmo grafo.
+ */
+export function folderPalette(nodes: GraphNode[], size = 8): Map<string, number> {
+  const count = new Map<string, number>()
+  for (const node of nodes) { const f = topFolder(node.folder); if (f) count.set(f, (count.get(f) ?? 0) + 1) }
+  const ordered = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
+  return new Map(ordered.slice(0, size).map(([folder], i) => [folder, i]))
 }
 
 /** Raio do círculo de um nó: cresce devagar com o número de ligações. */

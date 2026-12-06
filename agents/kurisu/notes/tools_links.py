@@ -46,10 +46,16 @@ def backlinks(note_id: str) -> dict:
         return {"status": "ok", "items": list(grouped.values())}
 
 
+# Títulos que o próprio Caderno dá a uma nota ainda sem nome: citá-los não é citar a nota.
+_PLACEHOLDER_NAMES = {"sem titulo", "untitled"}
+
+
 def _name_phrases(row: dict) -> list[str]:
-    """Frases que contam como "citar esta nota": o título e o nome do arquivo."""
+    """Frases que contam como "citar esta nota": o título e o nome do arquivo (menos o título-padrão)."""
     out: list[str] = []
     for p in (row["title"], paths.title_from_path(row["path"])):
+        if p and paths.normalize(p).strip() in _PLACEHOLDER_NAMES:
+            continue
         if p and len(p.strip()) >= 3 and p.strip().lower() not in {o.lower() for o in out}:
             out.append(p.strip())
     return out

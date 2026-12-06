@@ -274,7 +274,7 @@
   .ds-tabs{overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}.ds-tabs::-webkit-scrollbar{display:none}
   .ds-tabs button{flex:none;min-height:44px;scroll-snap-align:start;white-space:nowrap}
   /* Teclado aberto: barra de baixo e botão flutuante saem do caminho (senão sobem junto e cobrem o campo) */
-  .ds-frame:has(:is(input:not([type=checkbox]):not([type=radio]),textarea,select):focus) :is(.ds-bottomnav,.ds-fab){display:none}
+  .ds-frame:has(:is(input:not([type=checkbox]):not([type=radio]),textarea,select,.cm-content):focus) :is(.ds-bottomnav,.ds-fab){display:none}
 }
 @container ds-frame (max-width:639px){
   /* Botão de remover chip/filtro continua pequeno de olho, mas com área de toque de ~44px (pseudo-elemento invisível) */

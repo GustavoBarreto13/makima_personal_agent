@@ -7,7 +7,10 @@ import { kurisuApi } from '../kurisuApi'
 import { splitAnswer } from '../lib/ask'
 import type { AskResult } from '../types'
 
-const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Não consegui perguntar agora. Tente de novo.')
+/** Aparelho de toque (sem teclado físico por padrão): não mostra dicas de atalho. */
+const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
+
+const errorText =(e: unknown) => (e instanceof Error && e.message ? e.message : 'Não consegui perguntar agora. Tente de novo.')
 
 export function AskDialog({ onClose, onOpenNote }: { onClose: () => void; onOpenNote: (id: string) => void }) {
   const [question, setQuestion] = useState('')
@@ -28,7 +31,7 @@ export function AskDialog({ onClose, onOpenNote }: { onClose: () => void; onOpen
     <Modal title="Perguntar à Kurisu" onClose={onClose}
       footer={<><Button onClick={onClose}>Fechar</Button><Button variant="primary" icon="sparkles" disabled={busy} onClick={() => void ask()}>Perguntar</Button></>}>
       <form className="kr-ai" onSubmit={(e) => { e.preventDefault(); void ask() }}>
-        <Field label="O que você quer saber das suas notas?" hint="Ela responde só com o que você escreveu e mostra de onde tirou. Ctrl+Enter pergunta." error={error}>
+        <Field label="O que você quer saber das suas notas?" hint={`Ela responde só com o que você escreveu e mostra de onde tirou.${TOUCH ? '' : ' Ctrl+Enter pergunta.'}`} error={error}>
           {(c) => (
             <Textarea {...c} autoFocus rows={3} value={question} placeholder="O que escrevi sobre foco este mês?"
               onChange={(e) => setQuestion(e.target.value)}

@@ -105,7 +105,7 @@ def plain_text(md: str) -> str:
     t = re.sub(r"!\[\[[^\]\n]*\]\]", " ", t)
     t = re.sub(r"\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]", r"\1", t)
     t = re.sub(r"@?\[([^\]\n]*)\]\([^)\n]*\)", r"\1", t)
-    t = re.sub(r"^\s*>\s*\[![a-z]+\]\s*", "", t, flags=re.I | re.M)
+    t = re.sub(r"^\s*>\s*\[![a-z]+(?:\|[^\]\n]*)?\][+-]?\s*", "", t, flags=re.I | re.M)
     t = re.sub(r"[#>*_~=|`]", " ", t)
     t = re.sub(r"^\s*[-+]\s+(\[[ xX]\]\s+)?", "", t, flags=re.M)
     return t
@@ -134,12 +134,20 @@ def extract_title(md: str) -> str:
 
 
 def preview(md: str, max_len: int = 110) -> str:
-    """Prévia curta para a lista: primeira linha de texto depois do título (sem tags)."""
+    """Prévia curta para a lista: o texto depois do título, limpo linha a linha (sem tags nem sintaxe de Markdown)."""
     lines = [l.strip() for l in strip_code(strip_frontmatter(md)).split("\n")]
     idx = next((i for i, l in enumerate(lines) if re.match(r"^#\s+", l)), -1)
-    rest = [l for l in lines[idx + 1:] if l and not re.match(r"^#{1,6}\s", l) and not re.match(r"^[|:-]+$", l)]
-    joined = _TAG_RE.sub("", " ".join(rest))
-    text = re.sub(r"\s+", " ", plain_text(joined)).strip()
+    parts: list[str] = []
+    for line in lines[idx + 1:]:
+        # Fora: vazio, títulos, régua (---), separador de tabela (| --- | :-: |).
+        if not line or re.match(r"^#{1,6}\s", line) or re.match(r"^[|:\s-]+$", line):
+            continue
+        clean = re.sub(r"\s+", " ", plain_text(_TAG_RE.sub("", line))).strip()
+        if clean:
+            parts.append(clean)
+        if sum(len(x) + 1 for x in parts) > max_len * 2:
+            break
+    text = " ".join(parts)
     return text if len(text) <= max_len else text[: max_len - 1].rstrip() + "…"
 
 

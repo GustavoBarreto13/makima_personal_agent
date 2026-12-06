@@ -31,7 +31,8 @@ _ADVISORY_KEY = 780_001
 # 5 = espelho Git: colunas `git_*` em kurisu_notes e a tabela `kurisu_git_state`, sem migração de dados.
 # 6 = `kurisu_git_state.history` (atividade da sincronização), sem migração de dados.
 # 7 = `kurisu_merges` (mesclas por IA do espelho, com as duas versões originais), só tabela nova.
-SCHEMA_VERSION = 7
+# 8 = a prévia da lista passou a ser limpa linha a linha (sem `- [x]`, tabela nem callout): a subida recalcula a coluna.
+SCHEMA_VERSION = 8
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0
@@ -91,6 +92,17 @@ def _migrate(conn, cur) -> None:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as dict_cur:
             n = tools_links.migrate_v2(dict_cur)
         logger.info("Caderno: schema 1 → 2, %s nota(s) reindexada(s).", n)
+    if version < 8:
+        from agents.kurisu.notes import mdparse  # noqa: PLC0415
+
+        cur.execute("SELECT id, body_md, preview FROM kurisu_notes")
+        changed = 0
+        for note_id, body, old in cur.fetchall():
+            new = mdparse.preview(body or "")
+            if new != old:  # só a coluna; não é edição do usuário (updated_at e last_source ficam)
+                cur.execute("UPDATE kurisu_notes SET preview = %s WHERE id = %s", (new, note_id))
+                changed += 1
+        logger.info("Caderno: schema → 8, %s prévia(s) recalculada(s).", changed)
     cur.execute(
         "INSERT INTO kurisu_meta (key, value) VALUES ('schema_version', %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
         (str(SCHEMA_VERSION),),

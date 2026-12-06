@@ -302,6 +302,22 @@ def test_migracao_1_para_2_indexa_as_notas_antigas(banco):
         assert cur.fetchone()["n"] == 1
 
 
+def test_migracao_para_8_recalcula_a_previa_sem_mexer_em_updated_at(banco):
+    n = _nova("Tarefas", "", "# Tarefas\n\n- [x] comprar pão\n\n> [!NOTE] Lembrar do troco")
+    with T._cursor() as cur:                                                              # prévia gravada pela regra antiga
+        cur.execute("UPDATE kurisu_notes SET preview = '- [x] comprar pão' WHERE id = %s", (n["id"],))
+        cur.execute("SELECT updated_at FROM kurisu_notes WHERE id = %s", (n["id"],))
+        antes = cur.fetchone()["updated_at"]
+        cur.execute("UPDATE kurisu_meta SET value = '7' WHERE key = 'schema_version'")
+    schema.reset_for_tests()
+    assert schema.ensure_schema(force=True) is True
+    with T._cursor() as cur:
+        cur.execute("SELECT preview, updated_at FROM kurisu_notes WHERE id = %s", (n["id"],))
+        row = cur.fetchone()
+    assert "[x]" not in row["preview"] and "[!NOTE]" not in row["preview"] and "comprar pão" in row["preview"]
+    assert row["updated_at"] == antes                                                     # não conta como edição do usuário
+
+
 def test_apagar_de_vez_nota_com_pessoas_limpa_a_memoria(banco, monkeypatch):
     chamadas = []
     monkeypatch.setattr("agents.komi.integration.sync_people", lambda cur, tipo, id_, ids: chamadas.append(list(ids)) or {})

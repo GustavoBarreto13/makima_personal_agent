@@ -265,11 +265,23 @@
 .kr-graph-edge-lit { stroke: var(--ds-accent); stroke-width: 2; }
 .kr-graph-node { cursor: pointer; outline: none; }
 .kr-graph-node circle { fill: var(--ds-ink-4); stroke: var(--ds-paper-2); stroke-width: 2; }
+/* cor por pasta de primeiro nível (as 8 cores do gráfico do DS); a nota central e a escolhida seguem no acento */
+.kr-graph-node.kr-gf0 circle, .kr-graph-dot.kr-gf0 { fill: var(--ds-chart-1); background: var(--ds-chart-1); }
+.kr-graph-node.kr-gf1 circle, .kr-graph-dot.kr-gf1 { fill: var(--ds-chart-2); background: var(--ds-chart-2); }
+.kr-graph-node.kr-gf2 circle, .kr-graph-dot.kr-gf2 { fill: var(--ds-chart-3); background: var(--ds-chart-3); }
+.kr-graph-node.kr-gf3 circle, .kr-graph-dot.kr-gf3 { fill: var(--ds-chart-4); background: var(--ds-chart-4); }
+.kr-graph-node.kr-gf4 circle, .kr-graph-dot.kr-gf4 { fill: var(--ds-chart-5); background: var(--ds-chart-5); }
+.kr-graph-node.kr-gf5 circle, .kr-graph-dot.kr-gf5 { fill: var(--ds-chart-6); background: var(--ds-chart-6); }
+.kr-graph-node.kr-gf6 circle, .kr-graph-dot.kr-gf6 { fill: var(--ds-chart-7); background: var(--ds-chart-7); }
+.kr-graph-node.kr-gf7 circle, .kr-graph-dot.kr-gf7 { fill: var(--ds-chart-8); background: var(--ds-chart-8); }
+.kr-graph-legend { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kr-graph-legend li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.kr-graph-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .kr-graph-node.is-center circle { fill: var(--ds-accent); }
 .kr-graph-node.is-picked circle { fill: var(--ds-accent); stroke: var(--ds-ink-1); }
 .kr-graph-node:focus-visible circle { stroke: var(--ds-accent); stroke-width: 3; }
 .kr-graph-node.is-dim { opacity: 0.35; }
-.kr-graph-node text { fill: var(--ds-ink-2); font-size: var(--ds-text-xs); paint-order: stroke; stroke: var(--ds-paper-2); stroke-width: 3; stroke-linejoin: round; pointer-events: none; }
+.kr-graph-node text { fill: var(--ds-ink-2); font-size: var(--ds-text-sm); paint-order: stroke; stroke: var(--ds-paper-2); stroke-width: 3; stroke-linejoin: round; pointer-events: none; }
 .kr-graph-note { margin: 8px 0 0; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
 .kr-graph-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; min-height: 40px; }
 .kr-graph-pick-text { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; }

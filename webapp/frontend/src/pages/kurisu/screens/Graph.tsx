@@ -6,7 +6,7 @@ import { Button, EmptyState, ErrorState, LoadingState, Page, SectionHeader, Segm
 import { fmtNumber } from '../../../design/core/format'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
-import { layoutGraph, nodeRadius, type Placed } from '../lib/graphLayout'
+import { folderPalette, layoutGraph, nodeRadius, topFolder, type Placed } from '../lib/graphLayout'
 import { useLoad } from '../lib/useLoad'
 
 const DEPTHS = [{ value: '1', label: '1 salto' }, { value: '2', label: '2 saltos' }, { value: '3', label: '3 saltos' }]
@@ -41,6 +41,8 @@ export default function Graph() {
   const data = state.status === 'ok' ? state.data : null
   const placed = useMemo<Placed[]>(() => (data ? layoutGraph(data.nodes, data.edges, { width, height }) : []), [data, width, height])
   const byId = useMemo(() => new Map(placed.map((p) => [p.id, p])), [placed])
+  const palette = useMemo(() => folderPalette(placed), [placed])
+  const colorOf = (p: Placed) => palette.get(topFolder(p.folder))
   const neighbours = useMemo(() => {
     const set = new Set<string>()
     if (picked && data) for (const e of data.edges) { if (e.source === picked) set.add(e.target); if (e.target === picked) set.add(e.source) }
@@ -78,8 +80,9 @@ export default function Graph() {
               {placed.map((p) => {
                 const dim = picked !== null && p.id !== picked && !neighbours.has(p.id)
                 const r = nodeRadius(p.degree, p.center)
+                const tone = colorOf(p)
                 return (
-                  <g key={p.id} className={`kr-graph-node${p.center ? ' is-center' : ''}${p.id === picked ? ' is-picked' : ''}${dim ? ' is-dim' : ''}`}
+                  <g key={p.id} className={`kr-graph-node${tone !== undefined ? ` kr-gf${tone}` : ''}${p.center ? ' is-center' : ''}${p.id === picked ? ' is-picked' : ''}${dim ? ' is-dim' : ''}`}
                     role="button" tabIndex={0} aria-label={`${p.title}, ${p.degree} ${p.degree === 1 ? 'ligação' : 'ligações'}`} aria-pressed={p.id === picked}
                     onClick={() => setPicked(p.id === picked ? null : p.id)}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPicked(p.id === picked ? null : p.id) } }}>
@@ -91,6 +94,13 @@ export default function Graph() {
             </g>
           </svg>
         </div>
+        {palette.size > 0 && (
+          <ul className="kr-graph-legend" aria-label="Pastas">
+            {[...palette.entries()].map(([folder, tone]) => (
+              <li key={folder}><span className={`kr-graph-dot kr-gf${tone}`} aria-hidden="true" />{folder}</li>
+            ))}
+          </ul>
+        )}
         {data?.truncated && <p className="kr-graph-note">Mostrando só as {fmtNumber(placed.length)} notas mais ligadas.</p>}
         <div className="kr-graph-pick" aria-live="polite">
           {sel ? (

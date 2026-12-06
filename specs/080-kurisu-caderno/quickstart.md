@@ -22,7 +22,7 @@ npm run dev                                            # em webapp/frontend; abr
 
 Cenários a conferir à mão (celular < 640 px e tema claro/escuro incluídos):
 1. Criar nota em `Faculdade/Cálculo/`, escrever título, tarefas, tabela e `#projetos/editor`; recarregar → tudo igual (SC-001).
-2. Árvore: pasta filtra a lista (com subpastas); tag filtra; seção Tags recolhe.
+2. Árvore: pasta filtra a lista (só as notas diretas, sem as das subpastas); tag filtra; seção Tags recolhe.
 3. Buscar uma palavra do corpo sem acento → acha a nota (FR-005).
 4. Apagar → Lixeira → restaurar; voltar a uma versão antiga e conferir que a atual entrou no histórico.
 5. Abrir a mesma nota em duas abas, editar nas duas → a segunda recebe aviso e a cópia `(conflito …)` existe (SC-007).
