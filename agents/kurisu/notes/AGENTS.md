@@ -50,6 +50,22 @@ A nota de um item (`Livros/<Título>.md`, frontmatter `agente/tipo/id`) é a **f
 - **Sessões** (`session_sync.py`): `SessionTable(table, fk, date_col, text_col, prefer, on_write)` + `group_sessions_by_day` + `apply_sessions(...)` — a regra única das quatro pontes (só atualiza data existente; mais de um registro com texto no dia → não mexe e avisa; vazio só limpa com `"sessao"` em `explicit`; `on_write` serve para a Frieren carimbar `local_updated_at`, a Marin não usa).
 - **Migração**: `scripts/migrate_kurisu_notes.py` (dry-run por padrão, `--apply` grava, idempotente; roda dentro do `makima-web`). Itera `BRIDGES` e usa `bridge.candidates`.
 
+## Cartões dos agentes na nota (fatia 7)
+
+Marcações, sessões, anotações e interações deixaram de ser seções fixas (`## Marcações`…) e viram **cartões**: blocos de callout do Markdown que se arrastam para qualquer ponto da nota (Obsidian mostra como callout). Um cartão por tipo por nota; a resenha segue texto livre (`## Resenha`; no filme, `## Anotações`).
+
+```
+> [!marcacoes] Marcações        > [!sessoes] Sessões        > [!anotacoes] Anotações        > [!interacoes] Interações
+```
+
+- **O conteúdo interno (sem o `> ` externo) é idêntico ao corpo da seção antiga**, então `parse_quotes`, `group_sessions_by_day`, `apply_sessions` e os `apply` das pontes não mudaram. Leitura ainda aceita a seção antiga; escrita converte para cartão **no mesmo lugar** (sem nada, cria no fim). O primeiro cartão de cada chave vale; cercas de código e frontmatter são ignorados.
+- **`sections.py`** (PURO): `to_cards`, `find_cards`, `replace_card`, `remove_card`; o texto livre de uma seção = corpo **sem** os cartões (`base_hash` não muda ao mover um cartão). Espelho TS: `design/core/noteBlocks.ts` (`planMove` = apagar + inserir num só `dispatch`, um desfazer).
+- **Ponte**: `CARD_KEYS` (o que a ponte entende de volta) e `GENERATED_CARDS = {chave: campo_do_snapshot}` — cartão **só de ida**: o agente o regenera a cada push (`entities._generated`, `_merge_snapshot`) e some quando o agente não tem nada; editar na nota **não volta** (o modal avisa). Hoje: Komi → `interacoes` (`person_interactions`, até 30, `- AAAA-MM-DD · tipo — texto`; `tools_interactions` empurra ao registrar/editar/apagar contato).
+- **Editor** (`design/ui/note-editor/blockCards.ts`): `StateField` com `Decoration.replace({block:true})` + `atomicRanges`; alça de arrastar (ponteiro, não HTML5 DnD), ↑/↓, "Editar" abre `CardDialog` (modal com `NoteEditor` do conteúdo interno); cursor dentro = Markdown cru. Prop `cards` liga isso: **ligado** no Caderno e na "Nota completa"; **desligado** no `SectionEditor`.
+- **Nota completa** (`FullNoteField`/`FullNoteEditor`): a nota inteira editável na página do livro/filme/anime/série/pessoa, para nada escrito ficar invisível do lado do agente; `itemNoteSync` mantém ela e o campo da seção em dia.
+- **Migração**: `scripts/migrate_kurisu_blocks.py` (dry-run por padrão, `--apply` grava, idempotente; no `makima-web`). Não é urgente: a leitura aceita o formato antigo.
+- **Ainda não feito (7c):** id por linha nas marcações (`<!--q:ID-->`), local/acompanhantes/episódio no título da sessão, "Ligar a um item…", painel "Citado em", cartões "Cofre"/"Estantes".
+
 ## Anexos (fatia 4)
 
 Imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF de até 20 MB, citados no texto por `![[anexos/nome.png]]`. `attachments.py`: o **tipo vem dos primeiros bytes** (`sniff`; SVG fica de fora por ser XSS), o arquivo vai para o GCS (`KURISU_ATTACHMENTS_BUCKET`, prefixo `caderno/anexos/<sha[:2]>/<sha><ext>`) **antes** da linha em `kurisu_attachments` (uma linha nunca aponta para objeto inexistente), o mesmo sha256 reaproveita linha e objeto, e nome repetido ganha ` (2)` (sem diferenciar caixa; nome genérico do navegador vira `Imagem AAAA-MM-DD HHMMSS`). **Não usar o bucket do backup**: ele expira objetos em 30 dias. O webapp serve só com sessão (`/api/kurisu/attachments`). `![[anexos/…]]` não vira link pendente nem backlink (`paths.is_attachment_target`, ignorado em `links.write_links`). Schema v4 só cria a tabela.

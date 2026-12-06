@@ -11,6 +11,14 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Caderno da Kurisu — cartões dos agentes:** marcações do livro, textos das sessões, anotações e contatos da Komi aparecem na nota como cartões que você arrasta para onde quiser (um por tipo), com botão Editar, ↑/↓ e modal de edição. A resenha continua texto livre dos dois lados.
+- **Nota completa nas páginas dos itens:** livro, filme, anime, série e pessoa ganham um campo com a nota inteira do Caderno, para tudo o que for escrito lá ficar visível e editável também pela página do item.
+- **Komi → Caderno:** os contatos registrados passam a aparecer no cartão "Interações" da nota da pessoa (só de ida, edições na nota não voltam).
+
+### Fixed
+- Sessão de livro editada pelo webapp, resenha pelo modal Editar livro e sessões da Mai à noite (fuso UTC-3) agora chegam certas à nota; `anotar_no_item` em pessoa passa a escrever em lista.
+
 ## [0.64.0] - 2026-12-05
 
 Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e backlinks, pontes com Frieren/Akane/Marin/Mai/Komi, anexos, espelho Git com o Obsidian, IA nas notas, Estatísticas e Grafo.
