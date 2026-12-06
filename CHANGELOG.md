@@ -11,14 +11,20 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-05
+
+Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e backlinks, pontes com Frieren/Akane/Marin/Mai/Komi, anexos, espelho Git com o Obsidian, IA nas notas, Estatísticas e Grafo.
+
 ### Changed
 - **Caderno da Kurisu:** ao clicar numa pasta, a lista mostra só as notas que estão direto nela, sem as das subpastas (antes misturava tudo, o que ficava inviável com um vault grande). O número ao lado da pasta na barra lateral passa a contar o mesmo que a lista mostra.
 - **Caderno da Kurisu:** uma barra lateral só. As pastas e tags passaram para o menu lateral do shell (no padrão do Design System, como as listas da Kaguya) e a coluna escura extra saiu; a tela de notas ficou com a lista e o editor. No celular as pastas ficam na gaveta, que agora fecha ao escolher uma pasta, tag ou lista (vale também para a Kaguya).
-
+- **Central de Avisos:** Notificações e Newsletters agora são espaços separados, cada um com **Não lidas · Lidas** e o próprio contador; a aba "Todas" saiu e **Arquivadas** reúne os dois. O sino conta só notificações (as newsletters não lidas aparecem ao lado da aba Newsletters).
 - **Caderno da Kurisu — ajustes da validação final:** a prévia das notas na lista não mostra mais Markdown cru (`- [x]`, tabelas, `> [!NOTE]`); notas já salvas são corrigidas sozinhas na primeira subida (schema 8, sem mexer na data de edição). O título padrão "Sem título" deixou de aparecer como "menção sem link" nas outras notas. No Início, **Perguntar às notas** virou a segunda ação em destaque. O Grafo passou a ocupar o quadro (um grafo pequeno não fica boiando no meio), colore as notas pela pasta de primeiro nível e ganhou legenda. No celular, a dica do diálogo de perguntas não fala mais de Ctrl+Enter e o botão `+` some enquanto o teclado está aberto no editor.
 
 ### Fixed
 - **Caderno da Kurisu:** depois de uma edição feita sem internet ser enviada, o selo do editor continuava em "Salvo no aparelho"; agora muda para "Salvo" quando a fila é enviada.
+- Kaguya no celular: nas listas de tarefas (Meu Dia, Todas, projetos) o título voltou a ocupar a largura toda; lista, estimativa e data descem para a segunda linha e o botão Puxar / Hoje-Amanhã-Depois para a terceira. A regra de celular era anulada pela ordem do CSS.
+- Calendário da Kaguya no celular: a barra quebra em duas linhas (o seletor Dia/Semana/Mês não sai mais da tela), a semana mostra 3 dias por tela e desliza na horizontal para o resto (abre com ontem · hoje · amanhã, e as horas ficam coladas à esquerda) e o mês também rola em vez de espremer; sobra espaço no fim da grade para o botão "+" não cobrir a última hora.
 
 ### Added
 - **Caderno da Kurisu — Estatísticas e Grafo (spec 080, fechamento):** a nova tela **Estatísticas** mostra o ano em notas — notas e palavras escritas (comparadas com o mesmo trecho do ano anterior), mapa de dias escrevendo, maior sequência, notas órfãs (sem nenhuma ligação), as mais linkadas, tags e pastas. O que veio do espelho com o Obsidian não conta como escrita, então importar o vault não infla os números. O **Grafo** desenha quem aponta para quem: todas as notas mais ligadas ou só o entorno de uma nota (1 a 3 saltos, também pelo menu da nota → *Ver no grafo*); clique numa nota para ver as ligações dela, abri-la ou ver em volta. Carrega só quando você abre a tela. Rotas `GET /api/kurisu/stats` e `GET /api/kurisu/graph`.
@@ -35,13 +41,6 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Caderno da Kurisu (spec 080, fatia 1):** a Kurisu ganhou página (`/kurisu`) com um caderno de notas em Markdown no estilo Obsidian/Bear — pastas como navegação principal e `#tags` aninhadas como secundária, editor com a sintaxe que some fora do cursor (títulos, negrito, marca-texto, checklist, callouts, código, tabelas), gravação automática, versões, lixeira com Desfazer, busca sem acento e seletor rápido (Ctrl+O). Editar a mesma nota em dois lugares nunca sobrescreve: o texto vira uma cópia de conflito. O editor também entrou no Design System (`NoteEditor`).
 - **Widgets Android (spec 079):** Tarefas (qualquer visão, lista, filtro ou tag), Agenda e Hábitos (grade, anel e semana) na tela inicial, com Jetpack Glance, tela de configuração, modo discreto por widget, atualização a cada 30 min e "Desfazer" ao concluir/marcar. Token próprio dos widgets (`/api/widgets/*`), que não abre o resto da API.
 - Aba **Widgets** no `/design`: mockups dos widgets da tela inicial do Android no tamanho real — lista de tarefas e agenda configuráveis (qualquer visão, lista, filtro ou tag, com tela de configuração e prévia), hábitos (grade, anel, semana), chat da Makima, leitura da Frieren (+10 páginas / +1 capítulo com Desfazer) e sugestões (foco, livre pra gastar, filme de hoje sorteado da watchlist, assistindo, diário, pessoas) — com estados (vazio, carregando, sem login, desatualizado) e modo discreto por widget (cada um com o seu; o hábito do anel e da semana é escolhido na configuração). Só desenho para aprovação; o widget nativo vem depois (plano em `docs/planos/app_android/etapa-5-widgets.md`).
-
-### Changed
-- **Central de Avisos:** Notificações e Newsletters agora são espaços separados, cada um com **Não lidas · Lidas** e o próprio contador; a aba "Todas" saiu e **Arquivadas** reúne os dois. O sino conta só notificações (as newsletters não lidas aparecem ao lado da aba Newsletters).
-
-### Fixed
-- Kaguya no celular: nas listas de tarefas (Meu Dia, Todas, projetos) o título voltou a ocupar a largura toda; lista, estimativa e data descem para a segunda linha e o botão Puxar / Hoje-Amanhã-Depois para a terceira. A regra de celular era anulada pela ordem do CSS.
-- Calendário da Kaguya no celular: a barra quebra em duas linhas (o seletor Dia/Semana/Mês não sai mais da tela), a semana mostra 3 dias por tela e desliza na horizontal para o resto (abre com ontem · hoje · amanhã, e as horas ficam coladas à esquerda) e o mês também rola em vez de espremer; sobra espaço no fim da grade para o botão "+" não cobrir a última hora.
 
 ## [0.63.0] - 2026-12-01
 
@@ -748,7 +747,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.60.0...v0.61.0
