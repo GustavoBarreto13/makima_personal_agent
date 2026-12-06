@@ -100,8 +100,22 @@ def _card_flag(bridge, key: str) -> bool | None:
     return True if bridge is not None and key in getattr(bridge, "CARD_KEYS", ()) else None
 
 
+def _generated(bridge, snap: dict) -> dict[str, str]:
+    """Cartões gerados pelo agente (só de ida: ``GENERATED_CARDS = {chave: campo do snapshot}``), com texto. A nota os
+    mostra e o agente os reescreve a cada push; o que se edita neles na nota não volta ao agente."""
+    mapping = getattr(bridge, "GENERATED_CARDS", None) or {}
+    return {key: str(snap.get(field)).strip() for key, field in mapping.items() if str(snap.get(field) or "").strip()}
+
+
 def _render(bridge, entity_id: str, snap: dict) -> str:
     """Texto de uma nota de item recém-criada a partir do que o agente guarda (usado ao criar e ao ler sem nota)."""
+    md = _render_base(bridge, entity_id, snap)
+    for key, text in _generated(bridge, snap).items():
+        md = sections.replace_section(md, key, text, card=True)
+    return md
+
+
+def _render_base(bridge, entity_id: str, snap: dict) -> str:
     return sections.render_new_note(
         snap["title"], bridge.AGENT, bridge.TYPE, str(entity_id), review=snap.get("review") or "", quotes=snap.get("quotes") or None,
         sessions=snap.get("sessions") or None, notes=snap.get("notes"),
@@ -274,6 +288,12 @@ def _merge_snapshot(body: str, snap: dict, bridge=None) -> str:
             body = sections.replace_section(body, "anotacoes", merged, card=_card_flag(bridge, "anotacoes"))
     elif (snap.get("notes") or "").strip():
         body = sections.replace_section(body, "anotacoes", snap["notes"].strip(), card=_card_flag(bridge, "anotacoes"))
+    generated = _generated(bridge, snap)
+    for key, field in (getattr(bridge, "GENERATED_CARDS", None) or {}).items():
+        if key in generated:
+            body = sections.replace_section(body, key, generated[key], card=True)
+        elif snap.get(field) is not None:       # o agente ficou sem nada (apagou os contatos): o cartão some, não fica velho
+            body = sections.remove_card(body, key)
     return body
 
 

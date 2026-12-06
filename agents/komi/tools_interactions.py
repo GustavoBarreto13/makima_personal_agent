@@ -94,6 +94,24 @@ def _serializar(r: dict) -> dict:
     }
 
 
+def _refletir_na_nota(person_id: str | None) -> None:
+    """Atualizar o cartão ``Interações`` da nota da pessoa no Caderno (best-effort; falha nunca derruba o contato)."""
+    if not person_id:
+        return
+    try:
+        from agents.komi import notes_bridge  # noqa: PLC0415 — evita ciclo e deixa a Kurisu opcional
+
+        notes_bridge.push_person(str(person_id))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pessoa_da_interacao(cur, interaction_id: int) -> str | None:
+    cur.execute("SELECT person_id FROM person_interactions WHERE id = %s", (interaction_id,))
+    row = cur.fetchone()
+    return str(row[0]) if row else None
+
+
 def log_interaction(
     person_id: str,
     kind: str = "outro",
@@ -134,6 +152,7 @@ def log_interaction(
                 (person_id, kind, espaco, quando, naming.clean(note)),
             )
             novo_id = cur.fetchone()[0]
+        _refletir_na_nota(person_id)
         return {"status": "ok", "id": novo_id, "message": "Interação registrada."}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}
@@ -213,6 +232,8 @@ def update_interaction(
             cur.execute(f"UPDATE person_interactions SET {', '.join(sets)} WHERE id = %s AND deleted = FALSE", valores)
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Interação não encontrada."}
+            dona = _pessoa_da_interacao(cur, interaction_id)
+        _refletir_na_nota(dona)
         return {"status": "ok", "message": "Interação atualizada."}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}
@@ -260,6 +281,8 @@ def _marcar_apagada(interaction_id: int, apagada: bool) -> dict:
             )
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Interação não encontrada."}
+            dona = _pessoa_da_interacao(cur, interaction_id)
+        _refletir_na_nota(dona)
         return {"status": "ok", "message": "Interação apagada." if apagada else "Interação restaurada."}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}

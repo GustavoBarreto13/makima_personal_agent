@@ -342,3 +342,71 @@ def test_migracao_so_pega_quem_tem_anotacao_ativa(banco):
     _sql("INSERT INTO person_notes (person_id, kind, context, text, text_norm, status, source) VALUES (%s, 'nota', 'personal', 'y', 'y', 'sugerida', 'ia')", (so_sugerida,))
     with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         assert B.candidates(cur) == [com]
+
+
+# ── cartão "Interações" (gerado pela Komi, só de ida — spec 080 fatia 7c) ──────────────────────────────────────
+
+
+def test_render_interacoes_do_mais_novo_ao_mais_antigo_e_so_com_texto_quando_ha():
+    rows = [
+        {"date": "2026-12-05", "kind": "ligacao", "note": "combinar a viagem"},
+        {"date": "2026-12-01", "kind": "video", "note": None},
+        {"date": "2026-11-20", "kind": "outro", "note": "  "},
+    ]
+    assert B.render_interactions(rows) == (
+        "- 2026-12-05 · ligação — combinar a viagem\n- 2026-12-01 · vídeo\n- 2026-11-20 · contato"
+    )
+
+
+def test_render_interacoes_limita_o_tamanho():
+    rows = [{"date": f"2026-01-{i % 28 + 1:02d}", "kind": "mensagem", "note": f"n{i}"} for i in range(50)]
+    assert len(B.render_interactions(rows).split("\n")) == B.MAX_INTERACTIONS
+
+
+@db
+def test_contato_registrado_aparece_no_cartao_de_interacoes(banco):
+    from agents.komi.tools_interactions import log_interaction
+    from agents.komi.tools_notes import add_person_note
+    from agents.kurisu.notes import sections as S
+
+    pid = _pessoa("Bia")
+    assert add_person_note(pid, "gosta de orquídeas", kind="gosta")["status"] == "ok"
+    assert log_interaction(pid, kind="ligacao", happened_at="2026-12-05", note="combinar a viagem")["status"] == "ok"
+    corpo = _nota(pid)["body_md"]
+    assert "> [!interacoes] Interações" in corpo
+    assert S.get_section_text(corpo, "interacoes") == "- 2026-12-05 · ligação — combinar a viagem"
+    # o cartão de anotações e o de interações convivem
+    assert "> [!anotacoes] Anotações" in corpo
+
+
+@db
+def test_editar_e_apagar_o_contato_atualiza_o_cartao(banco):
+    from agents.komi.tools_interactions import delete_interaction, log_interaction, update_interaction
+    from agents.komi.tools_notes import add_person_note
+    from agents.kurisu.notes import sections as S
+
+    pid = _pessoa("Bia")
+    add_person_note(pid, "gosta de orquídeas", kind="gosta")
+    cid = log_interaction(pid, kind="mensagem", happened_at="2026-12-05", note="oi")["id"]
+    assert update_interaction(cid, note="oi, tudo bem?")["status"] == "ok"
+    assert S.get_section_text(_nota(pid)["body_md"], "interacoes") == "- 2026-12-05 · mensagem — oi, tudo bem?"
+    assert delete_interaction(cid)["status"] == "ok"
+    # a Komi ficou sem contatos: o cartão gerado some, não fica com o texto velho
+    assert "[!interacoes]" not in _nota(pid)["body_md"]
+    assert "[!anotacoes]" in _nota(pid)["body_md"]
+
+
+@db
+def test_editar_o_cartao_de_interacoes_na_nota_nao_cria_nada_na_komi(banco):
+    from agents.komi.tools_interactions import log_interaction
+    from agents.komi.tools_notes import add_person_note
+    from agents.kurisu.notes import sections as S
+
+    pid = _pessoa("Bia")
+    add_person_note(pid, "gosta de orquídeas", kind="gosta")
+    log_interaction(pid, kind="ligacao", happened_at="2026-12-05", note="x")
+    nota = _nota(pid)
+    novo = S.replace_section(nota["body_md"], "interacoes", "- 2026-12-09 · encontro — inventado na nota", card=True)
+    _salvar(nota, novo)
+    total = _sql("SELECT COUNT(*) FROM person_interactions WHERE person_id = %s AND deleted = FALSE", (pid,))[0][0]
+    assert total == 1

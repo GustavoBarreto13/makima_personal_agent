@@ -479,6 +479,11 @@ def set_session(md: str, iso: str, text: str, place: str | None = None, default_
     return md if new == current else replace_section(md, "sessoes", new, card=True)
 
 
+def remove_card(md: str, key: str) -> str:
+    """Tirar o cartão (ou a seção) ``key`` da nota; sem ele, nada muda."""
+    return _remove_region(md or "", key)
+
+
 def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
     """Tirar das sessões a subseção ``###`` da data ``iso`` (título e texto). Usada quando a sessão muda de dia no
     agente: o texto passa a viver na data nova e a antiga não fica com uma cópia velha. Sem a data, nada muda."""

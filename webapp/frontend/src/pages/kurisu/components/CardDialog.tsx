@@ -10,7 +10,7 @@ const HINT: Record<CardKey, string> = {
   marcacoes: 'Uma marcação por citação. A página e a cor ficam na linha do cabeçalho de cada uma.',
   sessoes: 'Um título ### por sessão (data e local). Escreva o que quiser logo abaixo.',
   anotacoes: 'Uma anotação por item da lista, agrupadas pelo título ###.',
-  interacoes: 'Um item por contato: data, tipo e o que foi dito.',
+  interacoes: 'Gerado pela Komi: um item por contato. O que você mudar aqui não volta para o perfil dela.',
 }
 
 interface Props {

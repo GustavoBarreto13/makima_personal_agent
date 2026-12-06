@@ -48,6 +48,7 @@ TYPE = "person"
 FOLDER = "Pessoas"
 WITH_REVIEW_SECTION = False     # uma pessoa não tem "resenha"
 WITH_NOTES_SECTION = True       # a nota nasce com o cartão de anotações
+GENERATED_CARDS = {"interacoes": "interactions"}   # cartão só de IDA: a Komi escreve (contatos), a nota mostra; nunca é lido de volta
 CARD_KEYS = ("anotacoes",)      # a lista de anotações é um cartão `> [!anotacoes]` (arrastável); seção `## Anotações` antiga ainda é lida
 
 KINDS = ("presente", "gosta", "nao_gosta", "nota")
@@ -58,6 +59,9 @@ _MARK_RE = re.compile(r"^\((trabalho|pessoal)\)\s*", re.IGNORECASE)
 _BULLET_RE = re.compile(r"^[-*+]\s+(?!\[[ xX]\]\s)(.+)$")      # só no nível zero; `- [ ]` é tarefa, não anotação
 _HEADING_RE = re.compile(r"^###\s+(.+?)\s*#*\s*$")
 _FENCE = "```"
+
+_KIND_LABEL = {"mensagem": "mensagem", "ligacao": "ligação", "encontro": "encontro", "video": "vídeo", "outro": "contato"}
+MAX_INTERACTIONS = 30
 
 # (tipo, espaço marcado — None = o padrão da pessoa —, texto)
 Item = tuple[str, "str | None", str]
@@ -85,6 +89,16 @@ def render_notes(rows: list[dict], person_context: str = "personal") -> str:
         if lines:
             blocks.append(f"### {HEADINGS[kind]}\n" + "\n".join(lines))
     return "\n\n".join(blocks)
+
+
+def render_interactions(rows: list[dict]) -> str:
+    """Texto do cartão ``Interações``: um item por contato (``- AAAA-MM-DD · ligação — observação``), do mais novo ao mais
+    antigo, até ``MAX_INTERACTIONS``. Cartão gerado pela Komi: o que se edita na nota não volta para a Komi."""
+    lines = []
+    for r in rows[:MAX_INTERACTIONS]:
+        text = naming.clean(r.get("note")) or ""
+        lines.append(f"- {r['date']} · {_KIND_LABEL.get(r['kind'], r['kind'])}" + (f" — {text}" if text else ""))
+    return "\n".join(lines)
 
 
 def parse_notes(text: str | None) -> list[Item]:
@@ -184,12 +198,19 @@ def snapshot(cur, person_id: str) -> dict | None:
         "ORDER BY created_at, id",
         (person_id,),
     )
+    notes = render_notes(cur.fetchall(), person["context"] or "personal")
+    cur.execute(
+        "SELECT kind, note, (happened_at AT TIME ZONE 'America/Sao_Paulo')::date::text AS date FROM person_interactions "
+        "WHERE person_id = %s AND deleted = FALSE ORDER BY happened_at DESC, id DESC LIMIT %s",
+        (person_id, MAX_INTERACTIONS),
+    )
     return {
         "title": person["name"] or "Sem nome",
         "review": "",
         "sessions": None,
         "quotes": None,
-        "notes": render_notes(cur.fetchall(), person["context"] or "personal"),
+        "notes": notes,
+        "interactions": render_interactions([dict(r) for r in cur.fetchall()]),
     }
 
 
