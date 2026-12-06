@@ -29,6 +29,10 @@ export function normalizeAnime(a: ApiAnime): Anime {
   const status: AnimeStatus = isAnimeStatus(a.status) ? a.status : 'quero_assistir'
   const total = a.episodes_total && a.episodes_total > 0 ? a.episodes_total : null
   const watched = a.episodes_watched ?? 0
+  const isRewatching = !!a.is_rewatching
+  const rewatchCount = Math.max(0, a.rewatch_count ?? 0)
+  const currentCycle = Math.max(1, a.current_cycle ?? 1)
+  const rewatchDates = list(a.rewatch_dates).map((d) => day(d)).filter((d): d is string => !!d)
   return {
     id: a.id,
     malId: a.mal_id ?? null,
@@ -55,8 +59,12 @@ export function normalizeAnime(a: ApiAnime): Anime {
     addedAt: localDay(a.created_at),
     updatedAt: localDay(a.updated_at),
     liked: !!a.liked,
-    // Progresso só quando dá para calcular e há algo visto; limitado a 100%.
-    progress: total && watched > 0 ? Math.min(1, watched / total) : null,
+    isRewatching,
+    rewatchCount,
+    currentCycle,
+    rewatchDates,
+    // Progresso quando dá para calcular e há algo visto (ou está em rewatch, começando em 0%); limitado a 100%.
+    progress: total && (watched > 0 || isRewatching) ? Math.min(1, watched / total) : null,
   }
 }
 
@@ -72,6 +80,8 @@ export function normalizeSession(l: ApiLog): Session {
     count,
     rating: toStars(l.rating),
     notes: l.notes ?? '',
+    cycle: Math.max(1, l.cycle ?? 1),
+    isRewatch: !!(l.is_rewatch || (l.cycle ?? 1) > 1),
     source: l.source ?? 'manual',
     poster: l.poster_url ?? null,
   }

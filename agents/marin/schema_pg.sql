@@ -192,3 +192,19 @@ CREATE TABLE IF NOT EXISTS anime_favorites (
     anime_id  TEXT     PRIMARY KEY REFERENCES anime(id) ON DELETE CASCADE,
     position  INTEGER  NOT NULL                        -- 0..3, ordem escolhida pelo usuário
 );
+
+
+-- ── Suporte a Rewatching (rodadas de reassistida) ────────────────────────────
+-- Espelha o modelo da API v2 do MyAnimeList: o anime permanece com status='completo'
+-- enquanto is_rewatching=TRUE; episodes_watched guarda o progresso da rodada ativa
+-- (current_cycle), preservando date_finished e o histórico completo em watch_logs.
+ALTER TABLE anime ADD COLUMN IF NOT EXISTS is_rewatching BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE anime ADD COLUMN IF NOT EXISTS rewatch_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE anime ADD COLUMN IF NOT EXISTS current_cycle INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE anime ADD COLUMN IF NOT EXISTS rewatch_dates DATE[]  NOT NULL DEFAULT '{}';
+
+ALTER TABLE watch_logs ADD COLUMN IF NOT EXISTS cycle      INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE watch_logs ADD COLUMN IF NOT EXISTS is_rewatch BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_logs_anime_cycle
+    ON watch_logs (anime_id, cycle);

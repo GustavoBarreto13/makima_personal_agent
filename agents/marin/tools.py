@@ -209,6 +209,8 @@ def _push_best_effort(
     status: str | None = None,
     score: float | None = None,
     num_watched_episodes: int | None = None,
+    is_rewatching: bool | None = None,
+    num_times_rewatched: int | None = None,
 ) -> None:
     """Propaga uma mutação local para o MAL sem nunca poder falhar a operação.
 
@@ -222,13 +224,106 @@ def _push_best_effort(
         status: Novo status local, se mudou.
         score: Nova nota local, se mudou.
         num_watched_episodes: Novo total de episódios assistidos, se mudou.
+        is_rewatching: Se o anime está em rewatch no MAL (opcional).
+        num_times_rewatched: Total de rewatches concluídos no MAL (opcional).
     """
     if not mal_id:
         return
     try:
-        _push_mal_status(mal_id, status=status, score=score, num_watched_episodes=num_watched_episodes)
+        _push_mal_status(
+            mal_id,
+            status=status,
+            score=score,
+            num_watched_episodes=num_watched_episodes,
+            is_rewatching=is_rewatching,
+            num_times_rewatched=num_times_rewatched,
+        )
     except Exception:
         pass  # best-effort — a mutação local já está confirmada
+
+
+def project_cycle_episodes(
+    anime_id: str,
+    cycle: int,
+    episodes: list[dict],
+    episodes_watched: int = 0,
+) -> list[dict]:
+    """Projeta `watched` e `watched_date` de episódios para uma rodada específica de rewatch.
+
+    Não altera a tabela `episodes` (preserva o histórico da 1ª assistida); lê os
+    `watch_logs` da rodada `cycle` e marca apenas os episódios já vistos nela.
+    """
+    if not episodes:
+        return episodes
+
+    cycle_logs = run_select(
+        """
+        SELECT ep_start, ep_end, watched_date
+        FROM watch_logs
+        WHERE anime_id = %(id)s AND cycle = %(cycle)s
+        ORDER BY watched_date ASC, created_at ASC
+        """,
+        {"id": anime_id, "cycle": cycle},
+    )
+    seen: dict[int, date | str | None] = {}
+    has_ranges = False
+    for lg in cycle_logs:
+        es, ee = lg.get("ep_start"), lg.get("ep_end")
+        if es is not None and ee is not None:
+            has_ranges = True
+            for n in range(int(es), int(ee) + 1):
+                seen[n] = lg.get("watched_date")
+
+    projected: list[dict] = []
+    for ep in episodes:
+        item = dict(ep)
+        num = int(item["number"])
+        if has_ranges:
+            if num in seen:
+                item["watched"] = True
+                item["watched_date"] = seen[num]
+            else:
+                item["watched"] = False
+                item["watched_date"] = None
+        else:
+            item["watched"] = num <= int(episodes_watched or 0)
+            item["watched_date"] = None
+        projected.append(item)
+    return projected
+
+
+def _next_episode_for_anime(anime: dict) -> dict | None:
+    """Retorna o próximo episódio não assistido do anime (respeitando rewatch ativo)."""
+    anime_id = anime["id"]
+    if anime.get("is_rewatching"):
+        cycle = int(anime.get("current_cycle") or 1)
+        all_eps = run_select(
+            """
+            SELECT id, number, title, aired, synopsis, thumbnail_url,
+                   airing_status, watched, watched_date
+            FROM episodes
+            WHERE anime_id = %(anime_id)s
+            ORDER BY number ASC
+            """,
+            {"anime_id": anime_id},
+        )
+        for ep in project_cycle_episodes(anime_id, cycle, all_eps, int(anime.get("episodes_watched") or 0)):
+            if not ep["watched"]:
+                return ep
+        return None
+
+    next_ep_rows = run_select(
+        """
+        SELECT id, number, title, aired, synopsis, thumbnail_url,
+               airing_status, watched, watched_date
+        FROM episodes
+        WHERE anime_id = %(anime_id)s AND watched = FALSE
+        ORDER BY number ASC
+        LIMIT 1
+        """,
+        {"anime_id": anime_id},
+    )
+    return next_ep_rows[0] if next_ep_rows else None
 
 
 def _validate_score(score: float | int | None) -> str | None:
@@ -646,15 +741,19 @@ def log_watch(
     watched_date: str | None = None,
     rating: float | None = None,
     notes: str | None = None,
+    rewatch: bool | None = None,
 ) -> dict:
     """Loga uma sessão de episódios assistidos e atualiza o progresso do anime.
 
     Em uma única transação:
-    - Insere uma linha em `watch_logs`
-    - Atualiza `anime.episodes_watched` (soma de todos os watch_logs)
-    - Marca `episodes.watched=TRUE` para os episódios da sessão
+    - Determina a rodada (`cycle`): se o anime está em rewatch (`is_rewatching=TRUE`),
+      ou já está `completo` (rewatch implícito ou explícito), usa/abre uma rodada de rewatch
+    - Insere uma linha em `watch_logs` com `cycle` e `is_rewatch`
+    - Atualiza `anime.episodes_watched` (soma dos watch_logs da rodada ativa)
+    - Marca `episodes.watched=TRUE` (preservando histórico da 1ª assistida)
     - Atualiza `anime.date_started` se for a primeira sessão
-    - Atualiza `anime.date_finished` e status='completo' se terminou
+    - Conclui a 1ª assistida (`status='completo'`, `date_finished`) ou conclui o rewatch
+      (`is_rewatching=FALSE`, `rewatch_count + 1`, append em `rewatch_dates`)
 
     Args:
         anime_id_or_query: UUID do anime no banco, mal_id numérico, ou título
@@ -664,9 +763,11 @@ def log_watch(
         watched_date: Data da sessão no formato YYYY-MM-DD. Default: hoje.
         rating: Nota da sessão (0–10, passo 0.5; null = sem avaliação).
         notes: Observações específicas desta sessão (opcional).
+        rewatch: Força/impede início automático de rewatch em anime completo (opcional;
+            quando None, infere automaticamente se o anime já está completo).
 
     Returns:
-        Dict com "log_id" e mensagem de confirmação, ou "error" em caso de falha.
+        Dict com "log_id", "is_rewatch", "cycle" e mensagem de confirmação, ou "error".
     """
     # ── 1. Resolve o anime ─────────────────────────────────────────────────────
     anime = _find_anime_by_query(anime_id_or_query)
@@ -704,42 +805,91 @@ def log_watch(
             return _err(f"ep_end ({ep_end}) deve ser >= ep_start ({ep_start}).")
         ep_count = ep_end - ep_start + 1
 
-    # ── 5. Insere o log e atualiza o progresso — em transação ────────────────
+    # ── 5. Determina a rodada (1ª assistida vs rewatch) ──────────────────────
+    already_rewatching = bool(anime.get("is_rewatching") or False)
+    current_cycle = int(anime.get("current_cycle") or 1)
+    episodes_total = anime.get("episodes_total")
+    episodes_watched_now = int(anime.get("episodes_watched") or 0)
+
+    starting_new_cycle = False
+    if already_rewatching:
+        target_cycle = current_cycle
+        is_rewatch_log = True
+    elif anime.get("status") == "completo" and rewatch is not False:
+        # Anime já completo e fora de rewatch: iniciar nova rodada de rewatch
+        # automaticamente (ou explicitamente via rewatch=True), evitando estourar 13/12.
+        if rewatch is True or episodes_total is None or episodes_watched_now >= episodes_total or (
+            ep_start is not None and ep_start <= episodes_watched_now
+        ):
+            starting_new_cycle = True
+            target_cycle = current_cycle  # calculado dentro da transação com MAX(cycle)
+            is_rewatch_log = True
+        else:
+            target_cycle = current_cycle
+            is_rewatch_log = current_cycle > 1
+    else:
+        target_cycle = current_cycle
+        is_rewatch_log = current_cycle > 1
+
+    # ── 6. Insere o log e atualiza o progresso — em transação ────────────────
     log_id = str(uuid.uuid4())
     now = _now()
+    rewatch_completed = False
 
     with get_conn() as conn:
         with conn.cursor() as cur:
+            if starting_new_cycle:
+                cur.execute(
+                    "SELECT COALESCE(MAX(cycle), 1) FROM watch_logs WHERE anime_id = %(anime_id)s",
+                    {"anime_id": anime_id},
+                )
+                row_max = cur.fetchone()
+                max_logged = int((row_max["coalesce"] if isinstance(row_max, dict) else row_max[0]) or 1)
+                target_cycle = max(current_cycle, max_logged) + 1
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET is_rewatching = TRUE,
+                        current_cycle = %(cycle)s,
+                        episodes_watched = 0,
+                        updated_at = %(now)s,
+                        local_updated_at = %(now)s
+                    WHERE id = %(anime_id)s
+                    """,
+                    {"cycle": target_cycle, "now": now, "anime_id": anime_id},
+                )
+
             # Insere a sessão no diário de episódios
             cur.execute(
                 """
                 INSERT INTO watch_logs (
                     id, anime_id, anime_title, watched_date,
-                    ep_start, ep_end, episodes_count, rating, notes, source, created_at
+                    ep_start, ep_end, episodes_count, rating, notes,
+                    cycle, is_rewatch, source, created_at
                 ) VALUES (
                     %(id)s, %(anime_id)s, %(anime_title)s, %(watched_date)s,
                     %(ep_start)s, %(ep_end)s, %(ep_count)s,
-                    %(rating)s, %(notes)s, 'manual', %(now)s
+                    %(rating)s, %(notes)s,
+                    %(cycle)s, %(is_rewatch)s, 'manual', %(now)s
                 )
                 """,
                 {
-                    "id":          log_id,
-                    "anime_id":    anime_id,
-                    "anime_title": anime["title"],
+                    "id":           log_id,
+                    "anime_id":     anime_id,
+                    "anime_title":  anime["title"],
                     "watched_date": watch_date,
-                    "ep_start":    ep_start,
-                    "ep_end":      ep_end,
-                    "ep_count":    ep_count,
-                    "rating":      score_final,
-                    "notes":       notes,
-                    "now":         now,
+                    "ep_start":     ep_start,
+                    "ep_end":       ep_end,
+                    "ep_count":     ep_count,
+                    "rating":       score_final,
+                    "notes":        notes,
+                    "cycle":        target_cycle,
+                    "is_rewatch":   is_rewatch_log,
+                    "now":          now,
                 },
             )
 
-            # Atualiza episodes_watched como SUM de todos os logs do anime
-            # (mais correto que incrementar — evita drift se logs forem deletados).
-            # local_updated_at (spec 053) marca que esta é uma mutação LOCAL —
-            # usado pelo pull do MAL para resolver conflitos de convergência.
+            # Atualiza episodes_watched como SUM dos logs DA RODADA ATIVA
             cur.execute(
                 """
                 UPDATE anime
@@ -747,25 +897,25 @@ def log_watch(
                         SELECT COALESCE(SUM(episodes_count), 0)
                         FROM watch_logs
                         WHERE anime_id = %(anime_id)s
+                          AND cycle = %(cycle)s
                           AND episodes_count IS NOT NULL
                     ),
                     updated_at = %(now)s,
                     local_updated_at = %(now)s
                 WHERE id = %(anime_id)s
                 """,
-                {"anime_id": anime_id, "now": now},
+                {"anime_id": anime_id, "cycle": target_cycle, "now": now},
             )
 
-            # Marca episódios individuais como assistidos (se o range foi fornecido)
+            # Marca episódios individuais como assistidos (preservando a data mais recente)
             if ep_start is not None and ep_end is not None:
                 cur.execute(
                     """
                     UPDATE episodes
                     SET watched      = TRUE,
-                        watched_date = %(watch_date)s
+                        watched_date = GREATEST(COALESCE(watched_date, %(watch_date)s), %(watch_date)s)
                     WHERE anime_id = %(anime_id)s
                       AND number BETWEEN %(ep_start)s AND %(ep_end)s
-                      AND watched = FALSE
                     """,
                     {
                         "anime_id":   anime_id,
@@ -786,41 +936,72 @@ def log_watch(
                     {"d": watch_date, "anime_id": anime_id, "now": now},
                 )
 
-            # Verifica se o anime foi completado (episodes_watched >= episodes_total)
-            # e atualiza status e date_finished automaticamente
-            if anime.get("episodes_total"):
-                cur.execute(
-                    """
-                    UPDATE anime
-                    SET
-                        status        = CASE WHEN episodes_watched >= episodes_total
-                                             THEN 'completo'
-                                             ELSE status
-                                        END,
-                        date_finished = CASE WHEN episodes_watched >= episodes_total
-                                             AND date_finished IS NULL
-                                             THEN %(d)s
-                                             ELSE date_finished
-                                        END,
-                        updated_at = %(now)s
-                    WHERE id = %(anime_id)s
-                    """,
-                    {"d": watch_date, "anime_id": anime_id, "now": now},
-                )
+            # Verifica conclusão da rodada (1ª assistida vs rewatch)
+            if episodes_total:
+                if is_rewatch_log:
+                    cur.execute(
+                        """
+                        UPDATE anime
+                        SET
+                            is_rewatching = CASE WHEN episodes_watched >= episodes_total
+                                                 THEN FALSE
+                                                 ELSE is_rewatching
+                                            END,
+                            rewatch_count = CASE WHEN episodes_watched >= episodes_total
+                                                 THEN rewatch_count + 1
+                                                 ELSE rewatch_count
+                                            END,
+                            rewatch_dates = CASE WHEN episodes_watched >= episodes_total
+                                                 THEN array_append(rewatch_dates, %(d)s::date)
+                                                 ELSE rewatch_dates
+                                            END,
+                            updated_at = %(now)s
+                        WHERE id = %(anime_id)s
+                        RETURNING is_rewatching
+                        """,
+                        {"d": watch_date, "anime_id": anime_id, "now": now},
+                    )
+                    rw_row = cur.fetchone()
+                    if rw_row is not None:
+                        still_rw = rw_row["is_rewatching"] if isinstance(rw_row, dict) else rw_row[0]
+                        rewatch_completed = not bool(still_rw)
+                else:
+                    cur.execute(
+                        """
+                        UPDATE anime
+                        SET
+                            status        = CASE WHEN episodes_watched >= episodes_total
+                                                 THEN 'completo'
+                                                 ELSE status
+                                            END,
+                            date_finished = CASE WHEN episodes_watched >= episodes_total
+                                                 AND date_finished IS NULL
+                                                 THEN %(d)s
+                                                 ELSE date_finished
+                                            END,
+                            updated_at = %(now)s
+                        WHERE id = %(anime_id)s
+                        """,
+                        {"d": watch_date, "anime_id": anime_id, "now": now},
+                    )
 
-    # ── 6. Propaga para o MAL (best-effort, spec 053 FR-001) ─────────────────
-    # Busca o estado final (episodes_watched/status podem ter mudado pela
-    # transação acima) para enviar o total real, não o que veio nos argumentos.
+    # ── 7. Propaga para o MAL (best-effort, spec 053 FR-001) ─────────────────
     if anime.get("mal_id"):
         atualizado = run_select(
-            "SELECT episodes_watched, status FROM anime WHERE id = %(id)s",
+            "SELECT episodes_watched, episodes_total, status, is_rewatching, rewatch_count FROM anime WHERE id = %(id)s",
             {"id": anime_id},
         )
         if atualizado:
+            row_u = atualizado[0]
+            eps_push = int(row_u.get("episodes_watched") or 0)
+            if row_u.get("episodes_total"):
+                eps_push = min(eps_push, int(row_u["episodes_total"]))
             _push_best_effort(
                 anime["mal_id"],
-                status=atualizado[0]["status"],
-                num_watched_episodes=atualizado[0]["episodes_watched"],
+                status=row_u["status"],
+                num_watched_episodes=eps_push,
+                is_rewatching=bool(row_u.get("is_rewatching")),
+                num_times_rewatched=int(row_u.get("rewatch_count") or 0) if (is_rewatch_log or row_u.get("rewatch_count")) else None,
             )
 
     # Monta mensagem amigável descrevendo o que foi logado
@@ -833,11 +1014,149 @@ def log_watch(
     elif ep_count:
         ep_desc = f" ({ep_count} ep)"
 
+    rw_suffix = " · rewatch concluído!" if rewatch_completed else (" · rewatch" if is_rewatch_log else "")
     _push_note(anime_id)
     _touch_calendar()
     return _ok(
         log_id=log_id,
-        message=f"Sessão de '{anime['title']}'{ep_desc} registrada para {watch_date}.",
+        cycle=target_cycle,
+        is_rewatch=is_rewatch_log,
+        rewatch_completed=rewatch_completed,
+        message=f"Sessão de '{anime['title']}'{ep_desc} registrada para {watch_date}{rw_suffix}.",
+    )
+
+
+def start_rewatch(anime_id_or_query: str) -> dict:
+    """Inicia uma nova rodada de rewatch para um anime já completo.
+
+    Mantém `status='completo'` (padrão MyAnimeList), liga `is_rewatching=TRUE`,
+    avança `current_cycle` e zera `episodes_watched` para acompanhar o progresso
+    da nova rodada sem apagar `date_finished` nem o histórico de `watch_logs`.
+
+    Args:
+        anime_id_or_query: UUID, mal_id ou título fuzzy do anime.
+
+    Returns:
+        Dict com status 'ok', id, current_cycle e mensagem, ou 'error'.
+    """
+    anime = _find_anime_by_query(anime_id_or_query)
+    if not anime:
+        return _err(f"Anime '{anime_id_or_query}' não encontrado no catálogo.")
+
+    if anime.get("is_rewatching"):
+        return _err(f"'{anime['title']}' já está em rewatch.")
+
+    if anime.get("status") != "completo":
+        return _err(f"Só é possível iniciar rewatch de animes completos ('{anime['title']}' está como '{anime.get('status')}').")
+
+    anime_id = anime["id"]
+    now = _now()
+    current_cycle = int(anime.get("current_cycle") or 1)
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COALESCE(MAX(cycle), 1) FROM watch_logs WHERE anime_id = %(id)s",
+                {"id": anime_id},
+            )
+            row_max = cur.fetchone()
+            max_logged = int((row_max["coalesce"] if isinstance(row_max, dict) else row_max[0]) or 1)
+            new_cycle = max(current_cycle, max_logged) + 1
+            cur.execute(
+                """
+                UPDATE anime
+                SET is_rewatching = TRUE,
+                    current_cycle = %(cycle)s,
+                    episodes_watched = 0,
+                    updated_at = %(now)s,
+                    local_updated_at = %(now)s
+                WHERE id = %(id)s
+                """,
+                {"cycle": new_cycle, "now": now, "id": anime_id},
+            )
+
+    if anime.get("mal_id"):
+        _push_best_effort(
+            anime["mal_id"],
+            status="completo",
+            num_watched_episodes=0,
+            is_rewatching=True,
+        )
+
+    _touch_calendar()
+    return _ok(
+        id=anime_id,
+        current_cycle=new_cycle,
+        is_rewatching=True,
+        message=f"Rewatch de '{anime['title']}' iniciado ({new_cycle}ª vez)!",
+    )
+
+
+def cancel_rewatch(anime_id_or_query: str) -> dict:
+    """Cancela um rewatch em andamento sem incrementar `rewatch_count` nem apagar sessões.
+
+    Desliga `is_rewatching=FALSE` e restaura `episodes_watched` para o total do anime
+    (mantendo-o limpo como completo).
+
+    Args:
+        anime_id_or_query: UUID, mal_id ou título fuzzy do anime.
+
+    Returns:
+        Dict com status 'ok' e mensagem, ou 'error'.
+    """
+    anime = _find_anime_by_query(anime_id_or_query)
+    if not anime:
+        return _err(f"Anime '{anime_id_or_query}' não encontrado no catálogo.")
+
+    if not anime.get("is_rewatching"):
+        return _err(f"'{anime['title']}' não está em rewatch.")
+
+    anime_id = anime["id"]
+    now = _now()
+    episodes_total = anime.get("episodes_total")
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            if episodes_total:
+                restored = int(episodes_total)
+            else:
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(episodes_count), 0)
+                    FROM watch_logs
+                    WHERE anime_id = %(id)s AND cycle < %(c)s AND episodes_count IS NOT NULL
+                    """,
+                    {"id": anime_id, "c": int(anime.get("current_cycle") or 2)},
+                )
+                row_sum = cur.fetchone()
+                restored = int((row_sum["coalesce"] if isinstance(row_sum, dict) else row_sum[0]) or 0)
+
+            cur.execute(
+                """
+                UPDATE anime
+                SET is_rewatching = FALSE,
+                    episodes_watched = %(eps)s,
+                    updated_at = %(now)s,
+                    local_updated_at = %(now)s
+                WHERE id = %(id)s
+                """,
+                {"eps": restored, "now": now, "id": anime_id},
+            )
+
+    if anime.get("mal_id"):
+        _push_best_effort(
+            anime["mal_id"],
+            status="completo",
+            num_watched_episodes=restored,
+            is_rewatching=False,
+        )
+
+    _touch_calendar()
+    return _ok(
+        id=anime_id,
+        is_rewatching=False,
+        episodes_watched=restored,
+        message=f"Rewatch de '{anime['title']}' cancelado. Sessões já registradas foram mantidas no diário.",
     )
 
 
@@ -859,10 +1178,11 @@ def delete_watch_log(log_id: str) -> dict:
     Returns:
         Dict com status "ok" ou "error".
     """
-    # Busca a sessão para pegar o anime_id (e o mal_id, para o push depois)
+    # Busca a sessão para pegar o anime_id, rodada e estado de rewatch
     rows = run_select(
         """
-        SELECT w.anime_id, a.mal_id
+        SELECT w.anime_id, w.cycle, w.is_rewatch,
+               a.mal_id, a.current_cycle, a.is_rewatching, a.episodes_total, a.rewatch_count
         FROM watch_logs w
         JOIN anime a ON a.id = w.anime_id
         WHERE w.id = %(id)s
@@ -872,16 +1192,21 @@ def delete_watch_log(log_id: str) -> dict:
     if not rows:
         return _err("Sessão não encontrada no diário.")
 
-    anime_id = rows[0]["anime_id"]
-    mal_id = rows[0]["mal_id"]
+    info = rows[0]
+    anime_id = info["anime_id"]
+    mal_id = info["mal_id"]
+    log_cycle = int(info.get("cycle") or 1)
+    anime_cycle = int(info.get("current_cycle") or 1)
+    was_rewatching = bool(info.get("is_rewatching") or False)
 
     with get_conn() as conn:
         with conn.cursor() as cur:
             # Remove a sessão do diário
             cur.execute("DELETE FROM watch_logs WHERE id = %(id)s", {"id": log_id})
 
-            # Recalcula episodes_watched a partir dos logs restantes.
-            # local_updated_at (spec 053) marca esta como mutação LOCAL.
+            # Recalcula episodes_watched para a rodada ativa (current_cycle).
+            # Se o log apagado era de uma rodada antiga e o anime não está em rewatch,
+            # mantém episodes_watched coerente com a rodada ativa.
             cur.execute(
                 """
                 UPDATE anime
@@ -889,6 +1214,7 @@ def delete_watch_log(log_id: str) -> dict:
                         SELECT COALESCE(SUM(episodes_count), 0)
                         FROM watch_logs
                         WHERE anime_id = %(mid)s
+                          AND cycle = current_cycle
                           AND episodes_count IS NOT NULL
                     ),
                     date_started = (
@@ -903,9 +1229,7 @@ def delete_watch_log(log_id: str) -> dict:
                 {"mid": anime_id},
             )
 
-            # Re-deriva episodes.watched do zero: desmarca tudo e remarca só os
-            # números cobertos pelas sessões que sobraram (aceito pela spec —
-            # "re-derivar marcações do zero é aceitável").
+            # Re-deriva episodes.watched do zero (histórico geral "já assistido alguma vez")
             cur.execute(
                 "UPDATE episodes SET watched = FALSE, watched_date = NULL WHERE anime_id = %(mid)s",
                 {"mid": anime_id},
@@ -930,40 +1254,74 @@ def delete_watch_log(log_id: str) -> dict:
                 {"mid": anime_id},
             )
 
-            # Reverte status/completude se o anime deixou de estar completo
-            cur.execute(
-                """
-                UPDATE anime
-                SET status = CASE
-                                 WHEN status = 'completo'
-                                      AND episodes_total IS NOT NULL
-                                      AND episodes_watched < episodes_total
-                                 THEN 'assistindo'
-                                 ELSE status
-                             END,
-                    date_finished = CASE
-                                        WHEN status = 'completo'
-                                             AND episodes_total IS NOT NULL
-                                             AND episodes_watched < episodes_total
-                                        THEN NULL
-                                        ELSE date_finished
-                                    END
-                WHERE id = %(mid)s
-                """,
-                {"mid": anime_id},
-            )
+            # Reverte conclusão da 1ª assistida ou do rewatch recém-concluído
+            if log_cycle == 1 and anime_cycle == 1 and not was_rewatching:
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET status = CASE
+                                     WHEN status = 'completo'
+                                          AND episodes_total IS NOT NULL
+                                          AND episodes_watched < episodes_total
+                                     THEN 'assistindo'
+                                     ELSE status
+                                 END,
+                        date_finished = CASE
+                                            WHEN status = 'completo'
+                                                 AND episodes_total IS NOT NULL
+                                                 AND episodes_watched < episodes_total
+                                            THEN NULL
+                                            ELSE date_finished
+                                        END
+                    WHERE id = %(mid)s
+                    """,
+                    {"mid": anime_id},
+                )
+            elif log_cycle == anime_cycle and anime_cycle > 1 and not was_rewatching:
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET is_rewatching = CASE
+                                            WHEN episodes_total IS NOT NULL
+                                                 AND episodes_watched < episodes_total
+                                            THEN TRUE
+                                            ELSE is_rewatching
+                                        END,
+                        rewatch_count = CASE
+                                            WHEN episodes_total IS NOT NULL
+                                                 AND episodes_watched < episodes_total
+                                            THEN GREATEST(0, rewatch_count - 1)
+                                            ELSE rewatch_count
+                                        END,
+                        rewatch_dates = CASE
+                                            WHEN episodes_total IS NOT NULL
+                                                 AND episodes_watched < episodes_total
+                                                 AND COALESCE(array_length(rewatch_dates, 1), 0) > 0
+                                            THEN rewatch_dates[1:array_length(rewatch_dates, 1) - 1]
+                                            ELSE rewatch_dates
+                                        END
+                    WHERE id = %(mid)s
+                    """,
+                    {"mid": anime_id},
+                )
 
-    # Propaga o novo total (e possível reversão de status) para o MAL (best-effort)
+    # Propaga o novo total (e possível reversão de status/rewatch) para o MAL (best-effort)
     if mal_id:
         atualizado = run_select(
-            "SELECT episodes_watched, status FROM anime WHERE id = %(id)s",
+            "SELECT episodes_watched, episodes_total, status, is_rewatching, rewatch_count FROM anime WHERE id = %(id)s",
             {"id": anime_id},
         )
         if atualizado:
+            row_u = atualizado[0]
+            eps_push = int(row_u.get("episodes_watched") or 0)
+            if row_u.get("episodes_total"):
+                eps_push = min(eps_push, int(row_u["episodes_total"]))
             _push_best_effort(
                 mal_id,
-                status=atualizado[0]["status"],
-                num_watched_episodes=atualizado[0]["episodes_watched"],
+                status=row_u["status"],
+                num_watched_episodes=eps_push,
+                is_rewatching=bool(row_u.get("is_rewatching")),
+                num_times_rewatched=int(row_u.get("rewatch_count") or 0) if (anime_cycle > 1 or row_u.get("rewatch_count")) else None,
             )
 
     _touch_calendar()
@@ -975,22 +1333,23 @@ def delete_watch_log(log_id: str) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def get_currently_watching() -> dict:
-    """Lista os animes com status 'assistindo' (em progresso).
+    """Lista os animes em andamento: status 'assistindo' OU em rewatch (`is_rewatching=TRUE`).
 
     Ordena por data de atualização mais recente — o anime que o usuário
     assistiu por último aparece primeiro.
 
     Returns:
-        Dict com "animes": lista de animes com status='assistindo'.
+        Dict com "animes": lista de animes em andamento.
     """
     rows = run_select(
         """
         SELECT
             id, mal_id, title, media_type, season, studio,
             episodes_total, episodes_watched, status, airing_status,
-            score, poster_url, banner_url, genres, date_started, updated_at
+            score, poster_url, banner_url, genres, date_started, updated_at,
+            is_rewatching, rewatch_count, current_cycle, rewatch_dates
         FROM anime
-        WHERE status = 'assistindo' AND deleted = FALSE
+        WHERE (status = 'assistindo' OR is_rewatching = TRUE) AND deleted = FALSE
         ORDER BY updated_at DESC
         """,
     )
@@ -1048,7 +1407,7 @@ def get_watch_history(anime_id_or_query: str | None = None, limit: int = 50) -> 
             SELECT
                 w.id, w.anime_id, w.anime_title, w.watched_date,
                 w.ep_start, w.ep_end, w.episodes_count,
-                w.rating, w.notes, w.source, w.created_at,
+                w.rating, w.notes, w.cycle, w.is_rewatch, w.source, w.created_at,
                 a.poster_url, a.status AS anime_status
             FROM watch_logs w
             JOIN anime a ON a.id = w.anime_id
@@ -1065,7 +1424,7 @@ def get_watch_history(anime_id_or_query: str | None = None, limit: int = 50) -> 
             SELECT
                 w.id, w.anime_id, w.anime_title, w.watched_date,
                 w.ep_start, w.ep_end, w.episodes_count,
-                w.rating, w.notes, w.source, w.created_at,
+                w.rating, w.notes, w.cycle, w.is_rewatch, w.source, w.created_at,
                 a.poster_url, a.status AS anime_status
             FROM watch_logs w
             JOIN anime a ON a.id = w.anime_id
@@ -1106,19 +1465,8 @@ def get_anime_details(anime_id_or_query: str) -> dict:
     # Adiciona poster_key ao anime (fallback tipográfico)
     anime["poster_key"] = _poster_key(anime.get("title", ""))
 
-    # Próximo episódio não assistido (menor número maior que o último assistido)
-    next_ep_rows = run_select(
-        """
-        SELECT id, number, title, aired, synopsis, thumbnail_url,
-               airing_status, watched, watched_date
-        FROM episodes
-        WHERE anime_id = %(anime_id)s AND watched = FALSE
-        ORDER BY number ASC
-        LIMIT 1
-        """,
-        {"anime_id": anime_id},
-    )
-    next_episode = next_ep_rows[0] if next_ep_rows else None
+    # Próximo episódio não assistido (respeita a rodada ativa em caso de rewatch)
+    next_episode = _next_episode_for_anime(anime)
 
     # Primeiros 12 episódios (página 1) — paginação adicional via endpoint próprio
     episodes = run_select(
@@ -1132,6 +1480,13 @@ def get_anime_details(anime_id_or_query: str) -> dict:
         """,
         {"anime_id": anime_id},
     )
+    if anime.get("is_rewatching"):
+        episodes = project_cycle_episodes(
+            anime_id,
+            int(anime.get("current_cycle") or 1),
+            episodes,
+            int(anime.get("episodes_watched") or 0),
+        )
 
     # Contagem total de episódios no cache (para paginação no frontend)
     count_rows = run_select(
@@ -1140,14 +1495,14 @@ def get_anime_details(anime_id_or_query: str) -> dict:
     )
     episodes_total_cached = int((count_rows[0] if count_rows else {}).get("cnt", 0))
 
-    # Últimas 5 sessões deste anime (para o caderno de notas no detalhe)
+    # Últimas sessões deste anime (para o histórico no detalhe)
     recent_logs = run_select(
         """
-        SELECT id, watched_date, ep_start, ep_end, episodes_count, rating, notes, source
+        SELECT id, watched_date, ep_start, ep_end, episodes_count, rating, notes, cycle, is_rewatch, source
         FROM watch_logs
         WHERE anime_id = %(anime_id)s
         ORDER BY watched_date DESC, created_at DESC
-        LIMIT 5
+        LIMIT 10
         """,
         {"anime_id": anime_id},
     )
@@ -1449,6 +1804,8 @@ def restore_watch_log(
     rating: float | None = None,
     notes: str | None = None,
     source: str = "manual",
+    cycle: int = 1,
+    is_rewatch: bool = False,
 ) -> dict:
     """Desfaz a exclusão de uma sessão do diário, regravando-a com o mesmo ID (spec 074).
 
@@ -1466,12 +1823,14 @@ def restore_watch_log(
         rating: Nota da sessão 0–10 (ou None).
         notes: Observações da sessão.
         source: Origem da sessão ('manual' ou 'mal_sync').
+        cycle: Rodada da sessão (1 = 1ª vez, >1 = rewatch).
+        is_rewatch: Se a sessão era de rewatch.
 
     Returns:
         Dict com status "ok" ou "error".
     """
     anime = run_select(
-        "SELECT id, title, mal_id, episodes_total FROM anime WHERE id = %(id)s AND deleted = FALSE",
+        "SELECT id, title, mal_id, episodes_total, current_cycle, is_rewatching FROM anime WHERE id = %(id)s AND deleted = FALSE",
         {"id": anime_id},
     )
     if not anime:
@@ -1485,19 +1844,19 @@ def restore_watch_log(
             cur.execute(
                 """
                 INSERT INTO watch_logs (id, anime_id, anime_title, watched_date, ep_start, ep_end,
-                                        episodes_count, rating, notes, source, created_at)
-                VALUES (%(id)s, %(aid)s, %(title)s, %(wd)s, %(s)s, %(e)s, %(c)s, %(r)s, %(n)s, %(src)s, %(now)s)
+                                        episodes_count, rating, notes, cycle, is_rewatch, source, created_at)
+                VALUES (%(id)s, %(aid)s, %(title)s, %(wd)s, %(s)s, %(e)s, %(c)s, %(r)s, %(n)s, %(cy)s, %(rw)s, %(src)s, %(now)s)
                 """,
                 {"id": log_id, "aid": anime_id, "title": a["title"], "wd": watched_date,
                  "s": ep_start, "e": ep_end, "c": episodes_count, "r": rating, "n": notes,
-                 "src": source, "now": _now()},
+                 "cy": cycle, "rw": bool(is_rewatch or cycle > 1), "src": source, "now": _now()},
             )
-            # Mesmos recálculos do delete_watch_log: soma de episódios e primeira data
+            # Recalcula soma de episódios na rodada ativa e primeira data
             cur.execute(
                 """
                 UPDATE anime
                 SET episodes_watched = (SELECT COALESCE(SUM(episodes_count), 0) FROM watch_logs
-                                        WHERE anime_id = %(id)s AND episodes_count IS NOT NULL),
+                                        WHERE anime_id = %(id)s AND cycle = current_cycle AND episodes_count IS NOT NULL),
                     date_started = (SELECT MIN(watched_date) FROM watch_logs WHERE anime_id = %(id)s),
                     updated_at = NOW(), local_updated_at = NOW()
                 WHERE id = %(id)s
@@ -1515,25 +1874,48 @@ def restore_watch_log(
                     """,
                     {"id": anime_id, "wd": watched_date, "s": ep_start, "e": ep_end},
                 )
-            # Se a sessão devolvida completa o anime, a conclusão (revertida na exclusão) volta
-            cur.execute(
-                """
-                UPDATE anime
-                SET status = 'completo',
-                    date_finished = (SELECT MAX(watched_date) FROM watch_logs WHERE anime_id = %(id)s)
-                WHERE id = %(id)s AND episodes_total IS NOT NULL
-                  AND episodes_watched >= episodes_total AND status = 'assistindo'
-                """,
-                {"id": anime_id},
-            )
+            # Se a sessão devolvida completa a 1ª assistida ou o rewatch em andamento, conclui
+            if cycle > 1:
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET is_rewatching = FALSE,
+                        rewatch_count = rewatch_count + 1,
+                        rewatch_dates = array_append(rewatch_dates, %(wd)s::date)
+                    WHERE id = %(id)s AND episodes_total IS NOT NULL
+                      AND episodes_watched >= episodes_total AND is_rewatching = TRUE
+                    """,
+                    {"id": anime_id, "wd": watched_date},
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET status = 'completo',
+                        date_finished = (SELECT MAX(watched_date) FROM watch_logs WHERE anime_id = %(id)s AND cycle = 1)
+                    WHERE id = %(id)s AND episodes_total IS NOT NULL
+                      AND episodes_watched >= episodes_total AND status = 'assistindo'
+                    """,
+                    {"id": anime_id},
+                )
 
     if a.get("mal_id"):
         atualizado = run_select(
-            "SELECT episodes_watched, status FROM anime WHERE id = %(id)s", {"id": anime_id},
+            "SELECT episodes_watched, episodes_total, status, is_rewatching, rewatch_count FROM anime WHERE id = %(id)s",
+            {"id": anime_id},
         )
         if atualizado:
-            _push_best_effort(a["mal_id"], status=atualizado[0]["status"],
-                              num_watched_episodes=atualizado[0]["episodes_watched"])
+            row_u = atualizado[0]
+            eps_push = int(row_u.get("episodes_watched") or 0)
+            if row_u.get("episodes_total"):
+                eps_push = min(eps_push, int(row_u["episodes_total"]))
+            _push_best_effort(
+                a["mal_id"],
+                status=row_u["status"],
+                num_watched_episodes=eps_push,
+                is_rewatching=bool(row_u.get("is_rewatching")),
+                num_times_rewatched=int(row_u.get("rewatch_count") or 0) if (cycle > 1 or row_u.get("rewatch_count")) else None,
+            )
     _push_note(anime_id)
     _touch_calendar()
     return _ok(message="Sessão restaurada.")
@@ -2101,8 +2483,10 @@ def get_home() -> dict:
         SELECT
             w.id AS log_id, w.anime_id, w.watched_date,
             w.ep_start, w.ep_end, w.episodes_count, w.rating, w.notes,
-            a.title, a.status, a.episodes_total, a.episodes_watched,
-            a.poster_url, a.banner_url, a.airing_status
+            w.cycle, w.is_rewatch,
+            a.id, a.title, a.status, a.episodes_total, a.episodes_watched,
+            a.poster_url, a.banner_url, a.airing_status, a.score,
+            a.is_rewatching, a.rewatch_count, a.current_cycle, a.rewatch_dates
         FROM watch_logs w
         JOIN anime a ON a.id = w.anime_id
         WHERE a.deleted = FALSE
@@ -2114,30 +2498,26 @@ def get_home() -> dict:
     if last_log_rows:
         row = last_log_rows[0]
         anime_id = row["anime_id"]
-        # Próximo episódio do anime da última sessão
-        next_ep_rows = run_select(
-            """
-            SELECT id, number, title, aired, airing_status
-            FROM episodes
-            WHERE anime_id = %(id)s AND watched = FALSE
-            ORDER BY number ASC
-            LIMIT 1
-            """,
-            {"id": anime_id},
-        )
+        next_ep = _next_episode_for_anime({
+            "id": anime_id,
+            "is_rewatching": row.get("is_rewatching"),
+            "current_cycle": row.get("current_cycle"),
+            "episodes_watched": row.get("episodes_watched"),
+        })
         last_session = {
             "anime":        {k: v for k, v in row.items()},
             "log":          {"id": row["log_id"], "watched_date": str(row["watched_date"])},
-            "next_episode": next_ep_rows[0] if next_ep_rows else None,
+            "next_episode": next_ep,
         }
 
-    # ── Animes assistindo no momento ─────────────────────────────────────────
+    # ── Animes assistindo no momento (inclui rewatches ativos) ───────────────
     currently_watching = run_select(
         """
         SELECT id, title, episodes_total, episodes_watched,
-               status, poster_url, airing_status, score, updated_at
+               status, poster_url, airing_status, score, updated_at,
+               is_rewatching, rewatch_count, current_cycle, rewatch_dates
         FROM anime
-        WHERE status = 'assistindo' AND deleted = FALSE
+        WHERE (status = 'assistindo' OR is_rewatching = TRUE) AND deleted = FALSE
         ORDER BY updated_at DESC
         LIMIT 8
         """,
@@ -2151,6 +2531,7 @@ def get_home() -> dict:
         SELECT
             w.id, w.anime_id, w.anime_title, w.watched_date,
             w.ep_start, w.ep_end, w.episodes_count, w.rating, w.notes,
+            w.cycle, w.is_rewatch,
             a.poster_url
         FROM watch_logs w
         JOIN anime a ON a.id = w.anime_id

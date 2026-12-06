@@ -40,21 +40,22 @@ export function nextEpisode(a: Anime): number | null {
 /** Todos os nomes pelos quais um anime pode ser achado (principal, inglês e japonês). */
 const names = (a: Anime): string[] => [a.title, a.titleEnglish, a.titleJapanese].filter(Boolean)
 
-/** Animes na ordem em que o formulário sugere: assistindo, pausados, os da fila e, por fim, o resto. */
+/** Animes na ordem em que o formulário sugere: assistindo/reassistindo, pausados, os da fila e, por fim, o resto. */
 export function candidates(animes: Anime[]): Anime[] {
   const rank: Record<string, number> = { assistindo: 0, pausado: 1, quero_assistir: 2, completo: 3, abandonado: 4 }
-  return [...animes].sort((a, b) => rank[a.status] - rank[b.status] || b.updatedAt.localeCompare(a.updatedAt))
+  const r = (a: Anime) => (a.isRewatching ? 0 : rank[a.status])
+  return [...animes].sort((a, b) => r(a) - r(b) || b.updatedAt.localeCompare(a.updatedAt))
 }
 
 /** O anime "certo" para o título digitado, só quando não há dúvida.
- *  - Sem título: o único anime que está sendo assistido.
+ *  - Sem título: o único anime que está sendo assistido (ou reassistido).
  *  - Título igual (sem acento/maiúscula): se só um anime tem esse nome.
  *  - Começo do título ("Dungeon" → "Dungeon Meshi"): se só um anime começa assim.
  *  Qualquer empate → null (o formulário pergunta). */
 export function pickAnime(title: string, animes: Anime[]): Anime | null {
   const t = norm(title)
   if (!t) {
-    const watching = animes.filter((a) => a.status === 'assistindo')
+    const watching = animes.filter((a) => a.status === 'assistindo' || a.isRewatching)
     return watching.length === 1 ? watching[0] : null
   }
   const exact = animes.filter((a) => names(a).some((n) => norm(n) === t))

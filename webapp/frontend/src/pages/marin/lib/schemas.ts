@@ -57,6 +57,8 @@ export function makeAnimesSchema(animes: Anime[], sortBy: AnimeSort = 'updated')
       { kind: 'tags', id: 'tags', label: 'Etiquetas', get: (a) => a.tags },
       { kind: 'range', id: 'rating', label: 'Nota mínima', get: (a) => a.rating, min: 0.5, max: 5, step: 0.5, display: 'stars' },
       { kind: 'flag', id: 'liked', label: 'Só os que curti', get: (a) => a.liked },
+      { kind: 'flag', id: 'rewatching', label: 'Reassistindo agora', get: (a) => a.isRewatching },
+      { kind: 'flag', id: 'rewatched', label: 'Já reassistidos', get: (a) => a.rewatchCount > 0 || a.isRewatching },
       { kind: 'dateRange', id: 'updated', label: 'Atualizado em', get: (a) => a.updatedAt, buckets: ['last30', 'last90', 'thisYear', 'all'], defaultBucket: 'all' },
     ],
     groups: [
@@ -99,6 +101,7 @@ export function makeDiarySchema(): CollectionSchema<Session> {
     scope: 'marin:diario',
     search: (s) => [s.title, s.notes],
     facets: [
+      { kind: 'flag', id: 'rewatch', label: 'Só rewatches', get: (s) => s.isRewatch },
       { kind: 'range', id: 'rating', label: 'Nota mínima', get: (s) => s.rating, min: 0.5, max: 5, step: 0.5, display: 'stars' },
       { kind: 'dateRange', id: 'date', label: 'Período', get: (s) => s.date, buckets: ['last7', 'last30', 'last90', 'thisYear', 'all'], defaultBucket: 'all' },
     ],

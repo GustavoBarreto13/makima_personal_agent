@@ -261,6 +261,8 @@ def _insert_enriched_anime(
     score_final: float | None,
     mal_updated_at: datetime,
     finish_date: date | None,
+    is_rewatching: bool = False,
+    num_times_rewatched: int = 0,
 ) -> str:
     """Insere um anime novo vindo do pull, já enriquecido (spec 053, FR-007).
 
@@ -300,6 +302,8 @@ def _insert_enriched_anime(
         overview = overview[:2000] or None
 
     episodes_total = meta.get("episodes_total")
+    rewatch_count = max(0, int(num_times_rewatched or 0))
+    current_cycle = rewatch_count + (2 if is_rewatching else 1)
 
     run_dml(
         """
@@ -309,14 +313,18 @@ def _insert_enriched_anime(
             media_type, season, studio, episodes_total,
             airing_status, status, episodes_watched, score,
             overview, genres, poster_url, banner_url,
-            source, mal_updated_at, date_finished, date_abandoned, created_at, updated_at
+            source, mal_updated_at, date_finished, date_abandoned,
+            is_rewatching, rewatch_count, current_cycle,
+            created_at, updated_at
         ) VALUES (
             %(id)s, %(mal_id)s, %(anilist_id)s, %(tmdb_id)s,
             %(title)s, %(title_english)s, %(title_japanese)s, %(normalizado)s,
             %(media_type)s, %(season)s, %(studio)s, %(episodes_total)s,
             %(airing_status)s, %(status)s, %(episodes_watched)s, %(score)s,
             %(overview)s, %(genres)s, %(poster_url)s, %(banner_url)s,
-            'mal_sync', %(mal_updated_at)s, %(date_finished)s, %(date_abandoned)s, %(now)s, %(now)s
+            'mal_sync', %(mal_updated_at)s, %(date_finished)s, %(date_abandoned)s,
+            %(is_rewatching)s, %(rewatch_count)s, %(current_cycle)s,
+            %(now)s, %(now)s
         )
         ON CONFLICT DO NOTHING
         """,
@@ -345,6 +353,9 @@ def _insert_enriched_anime(
             "date_finished":    finish_date if status_banco == "completo" else None,
             # Spec 074: dia local em que o MAL registrou o abandono (alimenta "dropados no período")
             "date_abandoned":   mal_updated_at.astimezone(_TZ).date() if status_banco == "abandonado" else None,
+            "is_rewatching":    bool(is_rewatching),
+            "rewatch_count":    rewatch_count,
+            "current_cycle":    current_cycle,
             "now":              now,
         },
     )
@@ -361,7 +372,7 @@ def _insert_enriched_anime(
                     synopsis = ep.get("synopsis")
                     if synopsis:
                         synopsis = synopsis[:2000] or None
-                    watched_flag = numero <= episodes_watched
+                    watched_flag = (status_banco == "completo") or (numero <= episodes_watched)
                     cur.execute(
                         """
                         INSERT INTO episodes (
@@ -399,20 +410,22 @@ def _insert_enriched_anime(
             """
             INSERT INTO watch_logs (
                 id, anime_id, anime_title, watched_date,
-                ep_start, ep_end, episodes_count, source, created_at
+                ep_start, ep_end, episodes_count, cycle, is_rewatch, source, created_at
             ) VALUES (
                 %(id)s, %(anime_id)s, %(title)s, %(wd)s,
-                1, %(ep_end)s, %(ep_count)s, 'mal_sync', %(now)s
+                1, %(ep_end)s, %(ep_count)s, %(cycle)s, %(is_rewatch)s, 'mal_sync', %(now)s
             )
             """,
             {
-                "id":       str(uuid.uuid4()),
-                "anime_id": anime_id,
-                "title":    titulo,
-                "wd":       watch_date,
-                "ep_end":   episodes_watched,
-                "ep_count": episodes_watched,
-                "now":      now,
+                "id":         str(uuid.uuid4()),
+                "anime_id":   anime_id,
+                "title":      titulo,
+                "wd":         watch_date,
+                "ep_end":     episodes_watched,
+                "ep_count":   episodes_watched,
+                "cycle":      current_cycle,
+                "is_rewatch": current_cycle > 1,
+                "now":        now,
             },
         )
         run_dml(
@@ -431,6 +444,8 @@ def _upsert_mal_entry(
     score: float,
     updated_at_str: str,
     finish_date_str: str | None = None,
+    is_rewatching: bool = False,
+    num_times_rewatched: int = 0,
 ) -> str:
     """Insere ou atualiza uma entrada MAL no catálogo local de animes.
 
@@ -485,6 +500,8 @@ def _upsert_mal_entry(
         return _insert_enriched_anime(
             mal_id, title, status_banco, episodes_watched, score_final,
             mal_updated_at, finish_date,
+            is_rewatching=bool(is_rewatching),
+            num_times_rewatched=int(num_times_rewatched or 0),
         )
 
     # ── Anime existe — converge ───────────────────────────────────────────────
@@ -496,75 +513,153 @@ def _upsert_mal_entry(
     local_status = anime.get("status")
     local_score = float(anime["score"]) if anime.get("score") is not None else None
     local_updated_at = anime.get("local_updated_at")
+    local_rewatching = bool(anime.get("is_rewatching") or False)
+    local_rewatch_count = int(anime.get("rewatch_count") or 0)
+    local_cycle = int(anime.get("current_cycle") or 1)
+    mal_rewatching = bool(is_rewatching)
+    mal_rewatch_count = max(0, int(num_times_rewatched or 0))
 
     changed = False
+    mal_wins = local_updated_at is None or mal_updated_at > local_updated_at
+    watch_date_fallback = finish_date or mal_updated_at.astimezone(_TZ).date()
 
     with get_conn() as conn:
         with conn.cursor() as cur:
-            # ── 1. Progresso: "maior progresso vence" (Assumptions do spec) ──
+            # ── 0. Transições de rewatch vindas do MAL ────────────────────────
+            active_cycle = local_cycle
+            active_rewatching = local_rewatching
+
+            if mal_wins and mal_rewatching and not local_rewatching:
+                # Usuário começou um rewatch no MAL: abre uma nova rodada local.
+                cur.execute(
+                    "SELECT COALESCE(MAX(cycle), 1) FROM watch_logs WHERE anime_id = %(id)s",
+                    {"id": anime_id},
+                )
+                row_max = cur.fetchone()
+                max_logged = int((row_max["coalesce"] if isinstance(row_max, dict) else row_max[0]) or 1)
+                active_cycle = max(local_cycle, max_logged) + 1
+                active_rewatching = True
+                local_progress = 0
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET is_rewatching = TRUE,
+                        current_cycle = %(c)s,
+                        episodes_watched = 0,
+                        updated_at = NOW()
+                    WHERE id = %(id)s
+                    """,
+                    {"c": active_cycle, "id": anime_id},
+                )
+                changed = True
+            elif mal_wins and not mal_rewatching and local_rewatching:
+                # Rewatch foi encerrado ou concluído no MAL.
+                finished_rewatch = mal_rewatch_count > local_rewatch_count
+                if finished_rewatch and episodes_total and local_progress < episodes_total:
+                    ep_start = local_progress + 1
+                    ep_end = int(episodes_total)
+                    cur.execute(
+                        """
+                        INSERT INTO watch_logs (
+                            id, anime_id, anime_title, watched_date,
+                            ep_start, ep_end, episodes_count, cycle, is_rewatch, source, created_at
+                        ) VALUES (
+                            %(id)s, %(anime_id)s, %(title)s, %(wd)s,
+                            %(es)s, %(ee)s, %(ec)s, %(cycle)s, TRUE, 'mal_sync', NOW()
+                        )
+                        """,
+                        {
+                            "id": str(uuid.uuid4()), "anime_id": anime_id, "title": title,
+                            "wd": watch_date_fallback, "es": ep_start, "ee": ep_end,
+                            "ec": ep_end - ep_start + 1, "cycle": active_cycle,
+                        },
+                    )
+                restored_eps = int(episodes_total or mal_progress or local_progress)
+                cur.execute(
+                    """
+                    UPDATE anime
+                    SET is_rewatching = FALSE,
+                        episodes_watched = %(eps)s,
+                        rewatch_count = GREATEST(rewatch_count, %(rc)s),
+                        rewatch_dates = CASE WHEN %(fin)s
+                                             THEN array_append(rewatch_dates, %(wd)s::date)
+                                             ELSE rewatch_dates END,
+                        updated_at = NOW()
+                    WHERE id = %(id)s
+                    """,
+                    {
+                        "eps": restored_eps,
+                        "rc": mal_rewatch_count,
+                        "fin": finished_rewatch,
+                        "wd": watch_date_fallback,
+                        "id": anime_id,
+                    },
+                )
+                active_rewatching = False
+                local_progress = restored_eps
+                local_rewatch_count = max(local_rewatch_count, mal_rewatch_count)
+                changed = True
+
+            # ── 1. Progresso: "maior progresso vence" dentro da rodada ativa ──
             # Se o MAL está atrás do local, o pull não mexe em nada — o próprio
             # push (disparado pela mutação local) vai levar o MAL a convergir.
             if mal_progress > local_progress:
                 ep_start = local_progress + 1
                 ep_end = mal_progress
-                # Anime completo no MAL com episodes_total conhecido: cobre até
-                # o total real, não só o num_episodes_watched (que o MAL às
-                # vezes deixa desatualizado para séries finalizadas) — FR-005.
-                if status_banco == "completo" and episodes_total and ep_end < episodes_total:
+                # Anime completo no MAL (sem estar em rewatch) com episodes_total conhecido:
+                # cobre até o total real — FR-005.
+                if not active_rewatching and status_banco == "completo" and episodes_total and ep_end < episodes_total:
                     ep_end = episodes_total
 
-                watch_date = finish_date or mal_updated_at.astimezone(_TZ).date()
+                watch_date = watch_date_fallback
 
                 cur.execute(
                     """
                     INSERT INTO watch_logs (
                         id, anime_id, anime_title, watched_date,
-                        ep_start, ep_end, episodes_count, source, created_at
+                        ep_start, ep_end, episodes_count, cycle, is_rewatch, source, created_at
                     ) VALUES (
                         %(id)s, %(anime_id)s, %(title)s, %(wd)s,
-                        %(es)s, %(ee)s, %(ec)s, 'mal_sync', NOW()
+                        %(es)s, %(ee)s, %(ec)s, %(cycle)s, %(is_rewatch)s, 'mal_sync', NOW()
                     )
                     """,
                     {
                         "id": str(uuid.uuid4()), "anime_id": anime_id, "title": title,
                         "wd": watch_date, "es": ep_start, "ee": ep_end,
-                        "ec": ep_end - ep_start + 1,
+                        "ec": ep_end - ep_start + 1, "cycle": active_cycle,
+                        "is_rewatch": active_cycle > 1,
                     },
                 )
                 cur.execute(
                     """
                     UPDATE episodes
-                    SET watched = TRUE, watched_date = %(wd)s
+                    SET watched = TRUE,
+                        watched_date = GREATEST(COALESCE(watched_date, %(wd)s), %(wd)s)
                     WHERE anime_id = %(anime_id)s
                       AND number BETWEEN %(es)s AND %(ee)s
-                      AND watched = FALSE
                     """,
                     {"anime_id": anime_id, "es": ep_start, "ee": ep_end, "wd": watch_date},
                 )
-                # episodes_watched sempre derivado da soma das sessões (nunca gravado direto)
+                # episodes_watched sempre derivado da soma das sessões da rodada ativa
                 cur.execute(
                     """
                     UPDATE anime
                     SET episodes_watched = (
                             SELECT COALESCE(SUM(episodes_count), 0)
                             FROM watch_logs
-                            WHERE anime_id = %(id)s AND episodes_count IS NOT NULL
+                            WHERE anime_id = %(id)s
+                              AND cycle = %(cycle)s
+                              AND episodes_count IS NOT NULL
                         ),
                         date_started = COALESCE(date_started, %(wd)s),
                         updated_at = NOW()
                     WHERE id = %(id)s
                     """,
-                    {"id": anime_id, "wd": watch_date},
+                    {"id": anime_id, "cycle": active_cycle, "wd": watch_date},
                 )
                 changed = True
 
-            # ── 2. Status/nota: convergência determinística (FR-004) ─────────
-            # O MAL só "vence" quando seu timestamp é mais recente que a última
-            # mutação local conhecida (ou quando nunca houve mutação local
-            # registrada) — senão, o valor local já é o mais novo e o próximo
-            # push (das tools) é quem propaga para o MAL, não o pull.
-            mal_wins = local_updated_at is None or mal_updated_at > local_updated_at
-
+            # ── 2. Status/nota/rewatch_count: convergência determinística ────
             sets: list[str] = []
             params: dict = {"id": anime_id}
             if mal_wins and status_banco != local_status:
@@ -573,6 +668,9 @@ def _upsert_mal_entry(
             if mal_wins and score_final != local_score:
                 sets.append("score = %(score)s")
                 params["score"] = score_final
+            if (mal_wins and mal_rewatch_count != local_rewatch_count) or mal_rewatch_count > local_rewatch_count:
+                sets.append("rewatch_count = %(rc)s")
+                params["rc"] = mal_rewatch_count if mal_wins else max(local_rewatch_count, mal_rewatch_count)
             if sets:
                 cur.execute(
                     f"UPDATE anime SET {', '.join(sets)}, updated_at = NOW() WHERE id = %(id)s",
@@ -662,6 +760,8 @@ def push_list_status(
     status: str | None = None,
     score: float | None = None,
     num_watched_episodes: int | None = None,
+    is_rewatching: bool | None = None,
+    num_times_rewatched: int | None = None,
 ) -> bool:
     """Propaga uma mudança local para a lista do usuário no MAL (best-effort).
 
@@ -698,6 +798,10 @@ def push_list_status(
         body["score"] = str(int(round(score)))
     if num_watched_episodes is not None:
         body["num_watched_episodes"] = str(num_watched_episodes)
+    if is_rewatching is not None:
+        body["is_rewatching"] = "true" if is_rewatching else "false"
+    if num_times_rewatched is not None:
+        body["num_times_rewatched"] = str(max(0, int(num_times_rewatched)))
 
     if not body:
         return True  # Nada para enviar — não é uma falha
@@ -831,7 +935,7 @@ def sync_mal(full: bool = False) -> dict:
         # Campos extras do list_status que queremos na resposta.
         # finish_date (spec 053, FR-005): data real de término no MAL, usada na
         # sessão de ajuste quando o anime chega/vira 'completed'.
-        "fields": "list_status{score,num_episodes_watched,status,updated_at,finish_date}",
+        "fields": "list_status{score,num_episodes_watched,status,updated_at,finish_date,is_rewatching,num_times_rewatched}",
         "nsfw":   "true",     # Inclui conteúdo adulto (lista pessoal completa)
         "limit":  _MAL_PAGE_LIMIT,
         "sort":   "list_updated_at",  # Mais recente primeiro — essencial para o delta
@@ -883,6 +987,8 @@ def sync_mal(full: bool = False) -> dict:
                 score: float      = float(list_status.get("score", 0) or 0)
                 updated_at_str: str = list_status.get("updated_at", "")
                 finish_date_str: str | None = list_status.get("finish_date")
+                is_rewatching: bool = bool(list_status.get("is_rewatching", False))
+                num_times_rewatched: int = int(list_status.get("num_times_rewatched", 0) or 0)
 
                 # ── Verificação delta: para quando encontra entrada não modificada ──
                 if last_sync_at and updated_at_str:
@@ -927,6 +1033,8 @@ def sync_mal(full: bool = False) -> dict:
                     score=score,
                     updated_at_str=updated_at_str,
                     finish_date_str=finish_date_str,
+                    is_rewatching=is_rewatching,
+                    num_times_rewatched=num_times_rewatched,
                 )
 
                 # Acumula as métricas de acordo com o resultado do upsert

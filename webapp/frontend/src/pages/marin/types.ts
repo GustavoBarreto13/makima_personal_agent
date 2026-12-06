@@ -43,6 +43,10 @@ export interface ApiAnime {
   created_at: string | null
   updated_at: string | null
   liked?: boolean | null
+  is_rewatching?: boolean | null
+  rewatch_count?: number | null
+  current_cycle?: number | null
+  rewatch_dates?: string[] | null
 }
 
 export interface ApiLog {
@@ -56,6 +60,8 @@ export interface ApiLog {
   /** Nota da sessão na escala do MAL (0–10). */
   rating: number | null
   notes: string | null
+  cycle?: number | null
+  is_rewatch?: boolean | null
   source?: string | null
   poster_url?: string | null
 }
@@ -147,6 +153,14 @@ export interface Anime {
   /** Dia local da última alteração (YYYY-MM-DD). */
   updatedAt: string
   liked: boolean
+  /** Se está reassistindo agora (mantém status 'completo', igual ao MAL). */
+  isRewatching: boolean
+  /** Quantos rewatches completos foram concluídos. */
+  rewatchCount: number
+  /** Rodada ativa (1 = 1ª vez, 2 = 1º rewatch…). */
+  currentCycle: number
+  /** Datas (YYYY-MM-DD) de conclusão de cada rewatch. */
+  rewatchDates: string[]
   /** Fração assistida (0–1); null quando o total é desconhecido ou nada foi visto. */
   progress: number | null
 }
@@ -163,6 +177,9 @@ export interface Session {
   /** Nota da sessão em estrelas; null = sem nota. */
   rating: number | null
   notes: string
+  /** Rodada a que a sessão pertence (1 = 1ª vez, >1 = rewatch). */
+  cycle: number
+  isRewatch: boolean
   source: string
   poster: string | null
 }

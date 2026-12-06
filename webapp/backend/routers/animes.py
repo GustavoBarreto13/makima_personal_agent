@@ -36,9 +36,12 @@ from agents.marin.tools import (
     add_anime,
     delete_anime,
     refresh_anime_metadata,
-    # Sessões de episódios
+    # Sessões de episódios e rewatches
     log_watch,
+    start_rewatch,
+    cancel_rewatch,
     delete_watch_log,
+    project_cycle_episodes,
     # Atualização de catálogo
     update_anime_status,
     rate_anime,
@@ -124,6 +127,7 @@ class LogWatchBody(BaseModel):
     watched_date: Optional[str] = None      # Data YYYY-MM-DD (padrão: hoje)
     rating: Optional[float] = None          # Nota 0–10, passo 0.5 (opcional)
     notes: Optional[str] = None             # Observações da sessão (opcional)
+    rewatch: Optional[bool] = None          # Força/impede início automático de rewatch (opcional)
 
 
 class StatusBody(BaseModel):
@@ -157,6 +161,8 @@ class RestoreLogBody(BaseModel):
     rating: Optional[float] = None
     notes: Optional[str] = None
     source: str = "manual"
+    cycle: int = 1
+    is_rewatch: bool = False
 
 
 class SyncBody(BaseModel):
@@ -287,7 +293,8 @@ def list_animes_endpoint(
             id, mal_id, title, media_type, season, studio,
             episodes_total, episodes_watched, status, airing_status,
             score, poster_url, banner_url, genres, tags, date_started, updated_at,
-            created_at, liked, date_finished, date_abandoned
+            created_at, liked, date_finished, date_abandoned,
+            is_rewatching, rewatch_count, current_cycle, rewatch_dates
         FROM anime
         WHERE {where_clause}
         ORDER BY {order_clause}
@@ -480,6 +487,7 @@ def restore_log_endpoint(body: RestoreLogBody, user: dict = Depends(require_user
         anime_id=body.anime_id, log_id=body.id, watched_date=body.watched_date,
         ep_start=body.ep_start, ep_end=body.ep_end, episodes_count=body.episodes_count,
         rating=body.rating, notes=body.notes, source=body.source,
+        cycle=body.cycle, is_rewatch=body.is_rewatch,
     ))
 
 
@@ -620,6 +628,17 @@ def get_episodes_endpoint(
         """,
         {"id": anime_id, "limit": per_page, "offset": offset},
     )
+    anime_rows = run_select(
+        "SELECT is_rewatching, current_cycle, episodes_watched FROM anime WHERE id = %(id)s",
+        {"id": anime_id},
+    )
+    if anime_rows and anime_rows[0].get("is_rewatching"):
+        episodes = project_cycle_episodes(
+            anime_id,
+            int(anime_rows[0].get("current_cycle") or 1),
+            episodes,
+            int(anime_rows[0].get("episodes_watched") or 0),
+        )
 
     return {"status": "ok", "episodes": episodes, "total": total, "page": page}
 
@@ -654,10 +673,23 @@ def log_watch_endpoint(
         watched_date=body.watched_date,
         rating=body.rating,
         notes=body.notes,
+        rewatch=body.rewatch,
     )
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message"))
     return result
+
+
+@router.post("/{anime_id}/rewatch")
+def start_rewatch_endpoint(anime_id: str, user: dict = Depends(require_user)) -> dict:
+    """Iniciar uma nova rodada de rewatch para um anime completo."""
+    return _check_result(start_rewatch(anime_id_or_query=anime_id))
+
+
+@router.delete("/{anime_id}/rewatch")
+def cancel_rewatch_endpoint(anime_id: str, user: dict = Depends(require_user)) -> dict:
+    """Cancelar um rewatch em andamento sem perder as sessões já registradas."""
+    return _check_result(cancel_rewatch(anime_id_or_query=anime_id))
 
 
 @router.patch("/{anime_id}/status")

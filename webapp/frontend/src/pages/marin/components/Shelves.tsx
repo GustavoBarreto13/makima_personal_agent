@@ -40,7 +40,7 @@ export function WatchingShelf({ animes }: { animes: Anime[] }) {
             <Poster title={a.title} src={a.poster} titleOnCover={false} progress={a.progress} onOpen={() => marin.goto({ view: 'catalog', animeId: a.id })} />
             <b className="mr-watch-t">{a.title}</b>
             {a.progress !== null && <ProgressBar value={a.progress * 100} label={`${Math.round(a.progress * 100)}% de ${a.title}`} />}
-            <span className="mr-watch-s">ep {progressText(a)}</span>
+            <span className="mr-watch-s">{a.isRewatching && <Icon name="rewatch" size={12} label="Reassistindo" />} ep {progressText(a)}</span>
           </div>
         ))}
       </div>

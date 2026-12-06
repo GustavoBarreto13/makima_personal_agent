@@ -198,6 +198,10 @@ def build_stats_payload(
     if top_anime and top_anime["episodes"] > 0:
         records.append({"label": "Mais assistido", "value": f"{top_anime['episodes']} episódios",
                         "detail": top_anime["title"]})
+    rw_done = int(totals.get("rewatches") or 0)
+    if rw_done > 0:
+        records.append({"label": "Rewatches concluídos",
+                        "value": f"{rw_done} {'anime' if rw_done == 1 else 'animes'}"})
 
     titles = {
         "studios": "Estúdios", "genres": "Gêneros", "seasons": "Temporada de lançamento",
@@ -260,7 +264,7 @@ def _period_totals(start: date, end: date) -> dict:
         """,
         params,
     )[0]["avg"]
-    completed = run_select(
+    completed_first = run_select(
         """
         SELECT COUNT(*) AS n FROM anime
          WHERE deleted = FALSE AND status = 'completo'
@@ -268,6 +272,16 @@ def _period_totals(start: date, end: date) -> dict:
         """,
         params,
     )[0]["n"]
+    rewatches = run_select(
+        """
+        SELECT COUNT(*) AS n
+          FROM anime, UNNEST(rewatch_dates) AS d
+         WHERE deleted = FALSE
+           AND d BETWEEN %(start)s AND %(end)s
+        """,
+        params,
+    )[0]["n"]
+    completed = int(completed_first) + int(rewatches)
     dropped = run_select(
         """
         SELECT COUNT(*) AS n FROM anime
@@ -278,7 +292,7 @@ def _period_totals(start: date, end: date) -> dict:
     )[0]["n"]
     return {
         "animes": int(row["animes"]), "sessions": int(row["sessions"]), "episodes": int(row["episodes"]),
-        "completed": int(completed), "dropped": int(dropped),
+        "completed": completed, "rewatches": int(rewatches), "dropped": int(dropped),
         "avg_score": float(avg) if avg is not None else None,
     }
 

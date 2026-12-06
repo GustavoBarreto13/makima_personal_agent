@@ -89,7 +89,30 @@ export function AnimeDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível salvar as etiquetas.', { tone: 'error' }) }
   }
 
+  const beginRewatch = async () => {
+    try {
+      await marinApi.startRewatch(anime.id)
+      marin.reload()
+      toast(`Rewatch de ${anime.title} iniciado`, { tone: 'success' })
+    } catch { toast('Não foi possível iniciar o rewatch.', { tone: 'error' }) }
+  }
+
+  const stopRewatch = async () => {
+    const ok = await confirm({
+      title: `Cancelar rewatch de “${anime.title}”?`,
+      body: 'O anime volta ao estado completo. As sessões já registradas continuam salvas no diário.',
+      confirmLabel: 'Cancelar rewatch',
+    })
+    if (!ok) return
+    try {
+      await marinApi.cancelRewatch(anime.id)
+      marin.reload()
+      toast('Rewatch cancelado')
+    } catch { toast('Não foi possível cancelar o rewatch.', { tone: 'error' }) }
+  }
+
   const items: MenuItem[] = [
+    ...(anime.isRewatching ? [{ id: 'cancel-rewatch', label: 'Cancelar rewatch', onSelect: () => { void stopRewatch() } }] : []),
     { id: 'refresh', label: anime.malId ? 'Atualizar dados (MyAnimeList)' : 'Atualizar dados (precisa de um anime do MyAnimeList)', disabled: !anime.malId, onSelect: () => { void act(() => marinApi.refreshMetadata(anime.id), 'Dados atualizados') } },
     { id: 'delete', label: 'Remover do catálogo', onSelect: () => { void remove() } },
   ]
@@ -100,6 +123,7 @@ export function AnimeDetail({ id }: { id: string }) {
     anime.mediaType ? { title: 'Formato', value: FORMAT_LABEL[anime.mediaType] } : null,
     { title: 'Episódios', value: anime.total ? String(anime.total) : 'em exibição' },
     { title: 'Progresso', value: anime.total ? `${anime.watched}/${anime.total}` : String(anime.watched) },
+    anime.rewatchCount > 0 ? { title: 'Reassistido', value: anime.rewatchCount === 1 ? '1 vez' : `${anime.rewatchCount} vezes` } : null,
     { title: 'Sessões', value: String(logs.length) },
     anime.started ? { title: 'Começou em', value: fmtDate(anime.started) } : null,
     anime.finished ? { title: 'Terminou em', value: fmtDate(anime.finished) } : null,
@@ -115,7 +139,14 @@ export function AnimeDetail({ id }: { id: string }) {
         onBack={back}
         title={anime.title}
         subtitle={[anime.titleJapanese, anime.studio, anime.season].filter(Boolean).join(' · ')}
-        chips={<>{tone ? <StatusChip status={tone} label={STATUS[anime.status].label} /> : <Tag pr>{STATUS[anime.status].label}</Tag>}{anime.genres.slice(0, 3).map((g) => <Tag key={g}>{g}</Tag>)}</>}
+        chips={
+          <>
+            {anime.isRewatching
+              ? <Tag pr><Icon name="rewatch" size={12} /> Reassistindo · {anime.currentCycle}ª vez</Tag>
+              : (tone ? <StatusChip status={tone} label={STATUS[anime.status].label} /> : <Tag pr>{STATUS[anime.status].label}</Tag>)}
+            {anime.genres.slice(0, 3).map((g) => <Tag key={g}>{g}</Tag>)}
+          </>
+        }
         image={anime.poster}
         icon="anime"
         hue={hueFromName(anime.title)}
@@ -125,6 +156,9 @@ export function AnimeDetail({ id }: { id: string }) {
           <>
             <span className="mr-actions-main">
               <Button variant="primary" icon="episode" onClick={() => marin.openLog({ animeId: anime.id, episode: upNext ?? undefined })}>{upNext ? `Logar ep ${upNext}` : 'Logar sessão'}</Button>
+              {anime.status === 'completo' && !anime.isRewatching && (
+                <Button icon="rewatch" onClick={() => void beginRewatch()}>Reassistir</Button>
+              )}
               <Chip on={anime.liked} icon="heart" aria-pressed={anime.liked} onClick={() => void toggleLike()}>Curti</Chip>
               <Button icon="list" onClick={() => setListDialog(true)}>Adicionar à lista</Button>
               <span className="mr-menu">
@@ -157,7 +191,7 @@ export function AnimeDetail({ id }: { id: string }) {
                       <span className="ds-mono">{anime.watched}/{anime.total} episódios · {Math.round(anime.progress * 100)}%</span>
                     </div>
                   )}
-                  {next && anime.status !== 'completo' && <p className="mr-next ds-hint">Próximo: <b>Ep {next.number}{next.title ? ` · ${next.title}` : ''}</b>{next.aired ? ` · ${fmtDate(next.aired)}` : ''}</p>}
+                  {next && (anime.status !== 'completo' || anime.isRewatching) && <p className="mr-next ds-hint">Próximo: <b>Ep {next.number}{next.title ? ` · ${next.title}` : ''}</b>{next.aired ? ` · ${fmtDate(next.aired)}` : ''}</p>}
                 </section>
                 <div className="mr-split">
                   <section aria-labelledby="mr-sessoes">
@@ -170,7 +204,7 @@ export function AnimeDetail({ id }: { id: string }) {
                             <div key={s.id} className="ds-lrow mr-session mr-srow">
                               <span className="ds-lead"><Icon name="episode" size={18} /></span>
                               <span className="ds-t">
-                                <b>{fmtDate(s.date)}</b>
+                                <b>{fmtDate(s.date)}{s.isRewatch ? ` · ${s.cycle > 1 ? `${s.cycle}ª vez` : 'Rewatch'}` : ''}</b>
                                 <span>{epLabel(s.epStart, s.epEnd, s.count)}{s.count > 1 && s.epStart !== null ? ` · ${s.count} eps` : ''}</span>
                                 {s.notes && <span className="mr-srev">{s.notes}</span>}
                               </span>
@@ -231,6 +265,9 @@ function EpisodeList({ anime, firstPage, total }: { anime: Anime; firstPage: Epi
   }
   return (
     <div className="ds-stack">
+      {anime.isRewatching && (
+        <p className="ds-hint">Progresso da {anime.currentCycle}ª vez assistindo — o histórico das assistidas anteriores continua salvo.</p>
+      )}
       <div className="ds-list" role="list" aria-label="Episódios">
         {shown.map((e) => (
           <div key={e.id} role="listitem" className="ds-lrow mr-ep">

@@ -74,7 +74,7 @@ export function Home() {
         meta={
           <div className="mr-herometa">
             {last
-              ? <p className="mr-now">{last.anime.total ? `Ep ${last.anime.watched} de ${last.anime.total}` : `Ep ${last.anime.watched}`}{next ? <> · próximo: <b>ep {next.number}{next.title ? ` · ${next.title}` : ''}</b></> : null}{last.anime.rating ? <em> · {last.anime.rating.toFixed(1)} ★</em> : null}</p>
+              ? <p className="mr-now">{last.anime.isRewatching ? `Reassistindo (${last.anime.currentCycle}ª vez) · ` : ''}{last.anime.total ? `Ep ${last.anime.watched} de ${last.anime.total}` : `Ep ${last.anime.watched}`}{next ? <> · próximo: <b>ep {next.number}{next.title ? ` · ${next.title}` : ''}</b></> : null}{last.anime.rating ? <em> · {last.anime.rating.toFixed(1)} ★</em> : null}</p>
               : <p className="mr-now">Nenhuma sessão registrada ainda: <em>o primeiro episódio te espera</em>.</p>}
           </div>
         }

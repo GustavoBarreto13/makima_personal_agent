@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react'
 import { fmtRelative, parseISODate, WEEKDAYS_SHORT } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, IconButton, Page, Stars } from '../../../design'
+import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, IconButton, Page, Stars, Tag } from '../../../design'
 import { Poster } from '../components/Poster'
 import { useMarin } from '../context'
 import { epLabel } from '../lib/log'
@@ -54,7 +54,7 @@ export function Diary() {
             </div>
             <Poster title={s.title} src={s.poster} small onOpen={() => marin.goto({ view: 'catalog', animeId: s.animeId })} />
             <button type="button" className="mr-link mr-dmain" onClick={() => marin.goto({ view: 'catalog', animeId: s.animeId })}>
-              <span className="mr-dtitle">{s.title}</span>
+              <span className="mr-dtitle">{s.title}{s.isRewatch && <> <Tag><Icon name="rewatch" size={11} /> {s.cycle > 1 ? `${s.cycle}ª vez` : 'Rewatch'}</Tag></>}</span>
               <span className="mr-deps">{epLabel(s.epStart, s.epEnd, s.count)}{s.epStart !== null && s.count > 1 ? ` · ${s.count} eps` : ''}</span>
               {s.notes && <span className="mr-dnote">“{s.notes}”</span>}
             </button>

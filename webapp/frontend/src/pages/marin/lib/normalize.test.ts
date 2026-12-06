@@ -25,6 +25,13 @@ describe('normalizeAnime', () => {
   it('progresso nunca passa de 100%', () => {
     expect(normalizeAnime({ ...BARE, episodes_total: 12, episodes_watched: 20 }).progress).toBe(1)
   })
+  it('rewatch preserva contagem, rodada e mostra progresso a partir de 0%', () => {
+    const a = normalizeAnime({
+      ...BARE, status: 'completo', episodes_total: 12, episodes_watched: 0,
+      is_rewatching: true, rewatch_count: 1, current_cycle: 3, rewatch_dates: ['2025-05-10'],
+    })
+    expect(a).toMatchObject({ isRewatching: true, rewatchCount: 1, currentCycle: 3, rewatchDates: ['2025-05-10'], progress: 0 })
+  })
 })
 
 describe('normalizeEpisode', () => {
@@ -47,7 +54,11 @@ describe('datas', () => {
 describe('normalizeSession / Schedule / List / Home', () => {
   it('sessão sem episódios calcula a contagem pelo intervalo', () => {
     const s = normalizeSession({ id: 'l1', anime_id: 'a1', anime_title: null, watched_date: '2026-10-01', ep_start: 5, ep_end: 8, episodes_count: null, rating: 8, notes: null })
-    expect(s).toMatchObject({ title: 'Anime', count: 4, rating: 4, notes: '', source: 'manual' })
+    expect(s).toMatchObject({ title: 'Anime', count: 4, rating: 4, notes: '', source: 'manual', cycle: 1, isRewatch: false })
+  })
+  it('sessão de rewatch preserva rodada e flag isRewatch', () => {
+    const s = normalizeSession({ id: 'l2', anime_id: 'a1', anime_title: 'Frieren', watched_date: '2026-10-08', ep_start: 1, ep_end: 2, episodes_count: 2, rating: null, notes: null, cycle: 2, is_rewatch: true })
+    expect(s).toMatchObject({ cycle: 2, isRewatch: true })
   })
   it('lançamento só com o dia não inventa horário', () => {
     expect(normalizeSchedule({ anime_id: 'a1', anime_title: 'X', poster_url: null, episode_number: 3, aired: '2026-10-09' })).toMatchObject({ date: '2026-10-09', at: null, episodeTitle: '' })
