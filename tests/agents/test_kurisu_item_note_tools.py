@@ -38,6 +38,12 @@ def test_data_so_vale_para_sessao():
     assert r["status"] == "error" and "sessao" in r["message"]
 
 
+def test_komi_ganha_marcador_de_lista():
+    # A Komi só lê itens de lista (`- …`) da seção; parágrafo solto ficaria só na nota.
+    assert N._as_list_items("gosta de café\n\n  - sem açúcar\nodeia fila") == "- gosta de café\n- sem açúcar\n- odeia fila"
+    assert N._as_list_items("* já é item") == "* já é item"
+
+
 def test_registrada_so_no_host_mcp():
     from agents.kurisu.toolset import TOOLS as ADK_TOOLS
     from mcp_servers.makima.registry import DOMAINS

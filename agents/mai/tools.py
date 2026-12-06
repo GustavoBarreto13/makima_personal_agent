@@ -19,6 +19,7 @@ import uuid
 import logging
 from datetime import date, datetime
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 # Helpers compartilhados do projeto — mesma conexão PostgreSQL de todos os agentes
 from agents.db import get_conn, run_select, run_dml
@@ -31,6 +32,11 @@ from agents.mai import metadata as tmdb
 logger = logging.getLogger(__name__)
 
 # ─── Helpers internos ──────────────────────────────────────────────────────
+
+def _today_sp() -> date:
+    """"Hoje" no fuso do usuário (America/Sao_Paulo) — `date.today()` seria o UTC do servidor."""
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
 
 def _ok(**kwargs) -> dict:
     """Monta resposta de sucesso com status='ok' + campos extras.
@@ -325,7 +331,7 @@ def log_watch(
             return _err(err)
 
     # Data da sessão — padrão: hoje
-    log_date = watched_date or date.today().isoformat()
+    log_date = watched_date or _today_sp().isoformat()
     try:
         date.fromisoformat(log_date)
     except ValueError:
@@ -784,7 +790,7 @@ def get_stats(year: Optional[int] = None) -> dict:
         dict com status='ok' e campos: total_series, total_episodes, total_hours,
         avg_rating, top_genres, top_networks, by_status, monthly (12 valores).
     """
-    target_year = year or date.today().year
+    target_year = year or _today_sp().year
 
     # ── Total de séries com log no ano ───────────────────────────────────
     series_count = run_select(
@@ -901,7 +907,7 @@ def get_stats(year: Optional[int] = None) -> dict:
     # Gera array contíguo de 1º/jan até 31/dez (ou até hoje no ano corrente)
     from datetime import timedelta  # import local — evita poluir o topo do módulo
     start_date = date(target_year, 1, 1)
-    end_date = min(date(target_year, 12, 31), date.today())
+    end_date = min(date(target_year, 12, 31), _today_sp())
     daily: list[dict] = []
     cursor = start_date
     while cursor <= end_date:

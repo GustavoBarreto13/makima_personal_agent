@@ -177,3 +177,11 @@ def test_remove_quote():
     vazio = S.remove_quote(novo, "linha 1 linha 2")
     assert S.parse_item_note(vazio, ANO).quotes is None   # última citação some junto com a seção
     assert S.remove_quote(NOTA, "inexistente") == NOTA
+
+
+def test_remove_session():
+    novo = S.remove_session(NOTA, "2026-12-02", ANO)
+    assert [s.date for s in S.parse_item_note(novo, ANO).sessions] == ["2026-11-05"]
+    assert S.parse_item_note(novo, ANO).quotes == S.parse_item_note(NOTA, ANO).quotes   # o resto não muda
+    assert S.remove_session(NOTA, "2026-01-01", ANO) == NOTA                              # data inexistente: nada muda
+    assert S.remove_session("# Sem seção\n", "2026-12-02", ANO) == "# Sem seção\n"

@@ -70,7 +70,7 @@ from agents.frieren.tools import (
 from agents.frieren.tools_stats import get_books_home, get_stats_payload
 
 # _fetch_google_books: busca metadados de livros na Google Books API
-from agents.frieren.tools import _fetch_google_books
+from agents.frieren.tools import _fetch_google_books, _after_local_change
 
 # run_select executa SELECT no PostgreSQL e retorna lista de dicts
 # run_dml executa INSERT/UPDATE/DELETE no PostgreSQL
@@ -1186,7 +1186,7 @@ def update_log_endpoint(
     # Usamos %s (psycopg2 positional) — run_select aceita lista de parâmetros.
     rows = run_select(
         """
-        SELECT rl.id, rl.book_id, rl.page_start, rl.page_end,
+        SELECT rl.id, rl.book_id, rl.page_start, rl.page_end, rl.date::text AS date,
                b.total_pages
         FROM reading_logs rl
         JOIN books b ON b.id = rl.book_id
@@ -1255,6 +1255,14 @@ def update_log_endpoint(
 
     # Executa o UPDATE no PostgreSQL via run_dml (sem transação explícita — operação atômica)
     run_dml(sql, params)
+
+    # Reflete a edição na nota do Caderno (e no MyAnimeList, se o livro estiver vinculado): sem isso a nota ficava
+    # com o texto velho e o próximo save dela o devolvia ao livro. Se a sessão mudou de dia, o texto da data antiga
+    # sai da nota ANTES do push (o push põe o da data nova e recoloca o da antiga se outra leitura do dia tiver texto).
+    if body.log_date is not None and body.log_date != log["date"]:
+        from agents.frieren.notes_bridge import forget_session
+        forget_session(log["book_id"], log["date"])
+    _after_local_change(log["book_id"])
 
     return {"status": "ok", "message": "Sessão de leitura atualizada."}
 

@@ -2074,7 +2074,11 @@ def update_book_metadata_by_id(
 
     # Mudou a nota (ou a unidade/total, que alteram o que vai ao MAL): carimba e propaga (best-effort).
     if rating is not None or "rating" in (clear or []) or "progress_unit" in params:
-        _after_local_change(book_id)
+        _after_local_change(book_id)       # já reflete a resenha na nota (_push_note)
+    elif notes is not None or "notes" in (clear or []):
+        # Resenha mexida pelo "Editar livro": sem isto a nota do Caderno ficava com o texto velho e o próximo save
+        # dela sobrescrevia a resenha nova no livro. Só a nota — nada vai ao MyAnimeList por causa de texto.
+        _push_note(book_id)
 
     # Espelho Calendar Hub → Google Calendar (spec 069) — reconcilia "Frieren — Livros"
     try:

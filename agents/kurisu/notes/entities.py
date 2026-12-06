@@ -405,6 +405,25 @@ def append_to_item(agent: str, entity_type: str, entity_id: str, section: str, t
     return write_section(agent, entity_type, entity_id, section, joined, base_hash=current["hash"], date=date, source=source)
 
 
+def drop_session(agent: str, entity_type: str, entity_id: str, iso: str, source: str = "agent") -> dict:
+    """Tirar da nota a sessão de uma data que deixou de existir no agente (a sessão mudou de dia). Best-effort."""
+    try:
+        with T._cursor() as cur:  # noqa: SLF001
+            link = _link_of_item(cur, agent, entity_type, entity_id)
+            row = T._fetch(cur, link["note_id"], lock=True) if link else None  # noqa: SLF001
+            if not row:
+                return {"status": "ok", "skipped": True}
+            body = sections.remove_session(row["body_md"], iso, _note_year(row))
+            if body != row["body_md"]:
+                now = rules.now_utc()
+                T._snapshot(cur, row, source, now)  # noqa: SLF001
+                T._index(cur, row["id"], body, source, now)  # noqa: SLF001
+            return {"status": "ok", "changed": body != row["body_md"]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Caderno: não consegui tirar a sessão de %s da nota de %s/%s.", iso, agent, entity_id, exc_info=True)
+        return {"status": "error", "message": str(exc)}
+
+
 def drop_quote(agent: str, entity_type: str, entity_id: str, text: str, source: str = "agent") -> dict:
     """Tirar da nota a marcação apagada no agente (ver ``sections.remove_quote``). Best-effort."""
     try:

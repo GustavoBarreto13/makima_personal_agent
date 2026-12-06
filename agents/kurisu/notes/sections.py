@@ -311,6 +311,21 @@ def set_session(md: str, iso: str, text: str, place: str | None = None, default_
     return _join(lines[:at], [_session_heading(iso, place), ""] + _body_lines(text), lines[at:])
 
 
+def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
+    """Tirar de ``## Sessões`` a subseção ``###`` da data ``iso`` (título e texto). Usada quando a sessão muda de dia no
+    agente: o texto passa a viver na data nova e a antiga não fica com uma cópia velha. Sem a data, nada muda."""
+    md = md or ""
+    span = find_section(md, "sessoes")
+    if span is None:
+        return md
+    year = default_year or int(iso[:4])
+    lines, masked = _split(md)
+    for i, b_end, title in _h3_blocks(lines, masked, span[0] + 1, span[1]):
+        if parse_session_date(_split_heading(title)[0], year) == iso:
+            return _join(lines[:i], [], lines[b_end:])
+    return md
+
+
 def render_quote(q: Quote) -> str:
     head = f"> [!QUOTE|{q.color}]" + (f" Pág. {q.page}" if q.page else "")
     body = [("> " + ln) if ln.strip() else ">" for ln in q.text.strip().split("\n")]

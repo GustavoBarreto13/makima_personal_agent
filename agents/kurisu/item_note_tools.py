@@ -24,6 +24,17 @@ _SECTIONS = {
 _LABEL = {"resenha": "Resenha", "anotacoes": "Anotações", "sessao": "Sessões"}
 
 
+def _as_list_items(texto: str) -> str:
+    """Cada linha não vazia vira item de lista (`- texto`), sem duplicar marcador que já existe."""
+    out = []
+    for line in (texto or "").strip().splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        out.append(s if s[:2] in ("- ", "* ") or s.startswith("+ ") else f"- {s}")
+    return "\n".join(out)
+
+
 def anotar_no_item(agente: str, tipo: str, item_id: str, texto: str, secao: str = "", data: str = "") -> dict:
     """Acrescentar texto à nota do Caderno de um item (livro, filme, anime, série ou pessoa).
 
@@ -72,6 +83,8 @@ def anotar_no_item(agente: str, tipo: str, item_id: str, texto: str, secao: str 
     elif data:
         return {"status": "error", "message": "A data só vale para a seção 'sessao'."}
 
+    if agente == "komi":
+        texto = _as_list_items(texto)   # a Komi só lê itens de lista (`- …`) da seção; parágrafo ficaria só na nota
     r = entities.append_to_item(agente, tipo, str(item_id).strip(), secao, texto, date=data or None, source="hermes")
     if r.get("status") == "ok":
         return {"status": "ok", "note_id": r.get("note_id"), "section": _LABEL[secao], "text": r.get("text", ""),

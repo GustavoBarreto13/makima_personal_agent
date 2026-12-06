@@ -159,6 +159,21 @@ def test_push_cria_a_nota_na_pasta_do_agente(kit):
     assert _texto_item(kit, p) == "Linda jornada." and p.sessions[0].text == "Ep. 1 no sofá."
 
 
+def test_drop_session_tira_so_a_data_antiga_da_nota(kit):
+    # Sessão que mudou de dia no agente: a nota perde o texto da data antiga (o push põe o da nova),
+    # sem mexer nas outras datas nem no que o agente guarda.
+    iid = kit.item("Frieren", "Linda jornada.")
+    kit.session(iid, "2026-12-02", "Dia novo.")
+    kit.session(iid, "2026-11-05", "Dia velho.")
+    E.push(*kit.key, iid)
+    r = E.drop_session(*kit.key, iid, "2026-12-02")
+    assert r["status"] == "ok", r
+    p = _parsed(_nota(kit, iid))
+    assert [(s.date, s.text) for s in p.sessions] == [("2026-11-05", "Dia velho.")]
+    assert _texto_item(kit, p) == "Linda jornada."
+    assert ("2026-12-02", "Dia novo.") in [tuple(r) for r in kit.state(iid)["logs"]]   # o agente nunca perde nada
+
+
 def test_push_sem_texto_nao_cria_nota(kit):
     iid = kit.item("Vazio")
     kit.session(iid, "2026-12-02", None)

@@ -135,6 +135,16 @@ def forget_quote(book_id: str, content: str) -> None:
         logger.warning("Frieren: não consegui tirar a marcação do livro %s da nota.", book_id, exc_info=True)
 
 
+def forget_session(book_id: str, iso: str) -> None:
+    """A sessão mudou de dia na Frieren: tira da nota o texto da data antiga (o push põe o da data nova)."""
+    try:
+        from agents.kurisu.notes import entities  # noqa: PLC0415
+
+        entities.drop_session(AGENT, TYPE, str(book_id), iso)
+    except Exception:  # noqa: BLE001
+        logger.warning("Frieren: não consegui tirar a sessão de %s do livro %s da nota.", iso, book_id, exc_info=True)
+
+
 def candidates(cur) -> list[str]:
     """Livros que já têm texto na Frieren (resenha, sessão com texto ou marcação) — o que a migração leva para o Caderno."""
     cur.execute(
