@@ -43,5 +43,13 @@ Configurar `NOTES_GIT_TOKEN`, `NOTES_GIT_REPO` (repo de teste); `POST /api/kuris
 ## Fatia 5 — IA (US6)
 Com ≥ 10 notas: perguntar algo que está numa delas → resposta cita a nota certa; pergunta sem resposta → "não encontrei".
 
+## Fatia 7 — cartões e paridade (FR-037 a FR-042)
+1. `.venv\Scripts\python -m scripts.migrate_kurisu_blocks` (prévia, não grava; `converteria: N`) → `--apply` → rodar de novo: `converteria: 0`. Dentro do `makima-web` em produção.
+2. Abrir a nota de um livro com marcações e sessões: aparecem **dois cartões**. Arrastar o cartão "Marcações" para o meio do texto e soltar; `Ctrl+Z` volta numa só ação. Repetir em 375 px com os botões ↑/↓ (o cartão não pode estourar a largura).
+3. Clicar em Editar no cartão → janela com o conteúdo, `@` e `/` funcionando; salvar → a marcação muda na página do livro.
+4. Na página do livro, abrir **Nota completa**, escrever um parágrafo solto e uma seção `## Ideias` → ambos aparecem na nota do Caderno (e o inverso, em até 5 s). A resenha editada num lado aparece no outro.
+5. Komi: registrar um contato ("falei com a Bia ontem") → a nota `Pessoas/Bia.md` ganha o cartão "Interações"; editar o cartão na nota **não** muda o contato na Komi (a janela avisa).
+6. `tests/agents/test_kurisu_komi_bridge.py`, `tests/agents/test_kurisu_sections.py` e, no frontend, `npx vitest run src/design/core src/design/ui/note-editor src/pages/kurisu`.
+
 ## Auditoria final
 `npm run audit:design -- --report`, `impeccable detect --json <arquivos>`, `npm test`, atualizar `conformance.json`, docs do checklist de fase do `CLAUDE.md`.

@@ -196,6 +196,16 @@ Pergunto "o que escrevi sobre foco este mês?" e a Kurisu responde com citaçõe
 
 - **FR-036**: Todas as rotas e anexos MUST exigir o usuário autenticado; leitura de notas antigas não é guardada para uso offline.
 
+**Cartões dos agentes e paridade (fatia 7)**
+
+- **FR-037**: Marcações, textos de sessão e anotações dos agentes MUST aparecer na nota como **cartões** (um por tipo), que o usuário arrasta para qualquer ponto do texto; a resenha MUST continuar texto livre, visível e editável na nota e na página do item.
+- **FR-038**: Mover um cartão MUST ser uma única ação desfazível, sem alterar o que o agente guarda; cada cartão MUST ter alternativa por teclado e por botão (sem depender de arrastar), inclusive no celular.
+- **FR-039**: Editar um cartão MUST abrir uma janela com o conteúdo dele, com os mesmos `@` e `/` do editor; salvar regrava só o trecho do cartão.
+- **FR-040**: Tudo o que é escrito sobre um item (livro, filme, anime, série, pessoa) MUST ser visível no Caderno e vice-versa: a página do item MUST ter a **nota completa** editável, e o que for escrito num lado MUST aparecer no outro em até 5 segundos.
+- **FR-041**: Os contatos registrados na Komi MUST aparecer na nota da pessoa em um cartão "Interações", gerado pelo agente; editar esse cartão na nota NÃO MUST criar nem alterar contato na Komi, e a janela de edição MUST avisar isso.
+- **FR-042**: As notas existentes MUST ser convertidas para cartões por migração com prévia e reexecução segura, e a leitura MUST continuar aceitando o formato antigo.
+- **FR-043** *(ainda não implementado)*: Uma marcação editada na nota MUST atualizar a existente (id por linha), e uma nota criada à mão MUST poder ser ligada a um item sem gerar nota duplicada.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Nota**: texto em Markdown com título, pasta, fixada ou não, datas de criação e edição e estado de lixeira. O caminho (`Pasta/Subpasta/Título.md`) é a identidade no espelho.
@@ -207,6 +217,7 @@ Pergunto "o que escrevi sobre foco este mês?" e a Kurisu responde com citaçõe
 - **Anexo**: imagem ou PDF guardado fora do texto e referenciado nele.
 - **Estado do espelho**: último ponto sincronizado, momento e último erro.
 - **Sessão (dentro da nota de item)**: subseção datada que corresponde a uma sessão de leitura/exibição do agente.
+- **Cartão**: bloco de callout (`> [!marcacoes]`, `[!sessoes]`, `[!anotacoes]`, `[!interacoes]`) que agrupa os dados de um agente na nota, arrastável para qualquer ponto; um por tipo por nota.
 
 ## Success Criteria *(mandatory)*
 
@@ -222,6 +233,8 @@ Pergunto "o que escrevi sobre foco este mês?" e a Kurisu responde com citaçõe
 - **SC-008**: Uma resposta da Kurisu sobre as notas traz pelo menos uma citação que abre a nota de origem em 90% das perguntas cuja resposta está nas notas, e 0 respostas inventadas quando não está.
 - **SC-009**: Todas as telas do Caderno passam na auditoria do Design System, funcionam em celular (menos de 640 px) e nos temas claro e escuro, e a escrita funciona sem conexão (fila).
 - **SC-010**: O dono consegue sair do sistema a qualquer momento: todas as notas, na mesma estrutura de pastas, estão disponíveis como arquivos `.md` comuns no espelho.
+- **SC-011**: Arrastar um cartão para outro ponto da nota leva uma ação e um desfazer, em desktop e em celular (375 px), sem o cartão estourar a largura.
+- **SC-012**: 100% do texto que o dono escreve sobre um item, em qualquer dos dois lados, está visível no outro lado (nota completa), incluindo parágrafos soltos e seções que o agente não entende.
 
 ## Assumptions
 
