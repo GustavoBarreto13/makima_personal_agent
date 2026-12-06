@@ -11,6 +11,10 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-06
+
+Caderno da Kurisu: ordem manual e espaço Trabalho/Pessoal na barra lateral, cartões arrastáveis dos agentes e nota completa nas páginas dos itens.
+
 ### Added
 - **Caderno da Kurisu — ordem e espaço na barra lateral (fatia 7a):** pastas e tags agora se reordenam arrastando (alça à esquerda; segurar no celular; ou o menu "…" com Subir/Descer na barra e **Mover para…**). Soltar uma pasta dentro de outra muda o caminho, com confirmação que diz quantas notas mudam. Cada pasta pode ser **Pessoal** ou **Trabalho** (as subpastas e notas herdam; sem escolha, é Pessoal) e um seletor **Tudo · Pessoal · Trabalho** no topo filtra Início, lista, árvore, busca, ⌘K, Estatísticas, Grafo e Perguntar às notas. Ordem e espaço ficam só no banco (schema 9: `kurisu_folder_prefs`, `kurisu_tag_prefs`) e não alteram o espelho Git nem o Hermes. Rotas `PUT /api/kurisu/tree/order` e `PUT /api/kurisu/folders/space`, e `?space=` nas leituras.
 - **Caderno da Kurisu — cartões dos agentes:** marcações do livro, textos das sessões, anotações e contatos da Komi aparecem na nota como cartões que você arrasta para onde quiser (um por tipo), com botão Editar, ↑/↓ e modal de edição. A resenha continua texto livre dos dois lados.
@@ -756,7 +760,8 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.64.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.61.0...v0.62.0
