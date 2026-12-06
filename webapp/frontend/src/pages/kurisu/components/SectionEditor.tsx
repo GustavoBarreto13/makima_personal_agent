@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from '../../../design/headless/toast'
 import { NoteEditor, type NoteEditorHandle } from '../../../design/ui/note-editor'
 import { kurisuApi } from '../kurisuApi'
+import { announceItemNote, onItemNoteChanged } from '../lib/itemNoteSync'
 import type { ItemSection } from '../types'
 import { useNoteCompletion } from './useNoteCompletion'
 import './sectionEditor.css'
@@ -60,6 +61,16 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
     return () => { alive = false }
   }, [agent, type, id, section, date, tries])
 
+  // A "Nota completa" da mesma página gravou: traz o texto novo para cá, em silêncio, se aqui não há nada por enviar.
+  useEffect(() => onItemNoteChanged(agent, type, id, 'section', () => {
+    if (inflight.current || latest.current !== null) return
+    kurisuApi.itemText(agent, type, id, section, date).then((r) => {
+      if (inflight.current || latest.current !== null) return
+      hash.current = r.hash
+      if (editorRef.current?.getText() !== r.text) { editorRef.current?.replaceText(r.text); setEmpty(!r.text.trim()) }
+    }).catch(() => undefined)
+  }), [agent, type, id, section, date])
+
   const flush = useCallback(async () => {
     if (inflight.current) return
     inflight.current = true
@@ -78,6 +89,7 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
           } else {
             cb.current.onNote?.(r.note_id)
             cb.current.onSaved?.(r.note_id)
+            announceItemNote(agent, type, id, 'section')
             r.warnings.forEach((w) => toast(w, { tone: 'info' }))
           }
           if (latest.current === null) setStatus('saved')

@@ -1,0 +1,106 @@
+// A nota inteira de um item de agente, dentro da página do próprio item (spec 080, fatia 7c): tudo que está na nota —
+// parágrafos soltos, seções que o agente não conhece, os cartões — fica visível e editável aqui, sem precisar abrir o
+// Caderno. É o mesmo editor da nota (cartões arrastáveis incluídos); grava com o mesmo motor de gravação do Caderno.
+// Vem em bloco à parte (lazy), como o SectionEditor: o editor não entra no bundle principal.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ErrorState, LoadingState } from '../../../design'
+import type { CardKey } from '../../../design/core/noteBlocks'
+import { toast } from '../../../design/headless/toast'
+import { NoteEditor, type NoteEditorHandle } from '../../../design/ui/note-editor'
+import { kurisuApi } from '../kurisuApi'
+import { announceItemNote, onItemNoteChanged } from '../lib/itemNoteSync'
+import { NoteSaver } from '../lib/saver'
+import type { Note } from '../types'
+import { CardDialog } from './CardDialog'
+import { useNoteCompletion } from './useNoteCompletion'
+import './sectionEditor.css'
+
+type Status = 'saved' | 'dirty' | 'error'
+const LABEL: Record<Status, string> = { saved: 'Salvo no Caderno', dirty: 'Salvando…', error: 'Não salvou' }
+const ME = 'full'
+
+export function FullNoteEditor({ agent, type, id }: { agent: string; type: string; id: string }) {
+  const editorRef = useRef<NoteEditorHandle>(null)
+  const [note, setNote] = useState<Note | null>(null)
+  const [load, setLoad] = useState<'loading' | 'ok' | 'error'>('loading')
+  const [status, setStatus] = useState<Status>('saved')
+  const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
+  const [tries, setTries] = useState(0)
+  const { data, preview } = useNoteCompletion()
+  const cards = useMemo(() => ({ onEdit: (key: CardKey, inner: string) => setCard({ key, inner }) }), [])
+
+  const saver = useMemo(() => new NoteSaver({
+    save: (nid, text, base) => kurisuApi.saveText(nid, text, base),
+    hash: async () => null,
+    onOutcome: (nid, o) => {
+      if (o.kind === 'saved' || o.kind === 'queued') {
+        setStatus('saved')
+        if (o.kind === 'saved') announceItemNote(agent, type, id, ME)
+      } else if (o.kind === 'conflict') {
+        editorRef.current?.replaceText(o.note.body_md)
+        setStatus('saved')
+        toast('A nota mudou em outro lugar. O que você escreveu ficou numa cópia no Caderno.', { tone: 'info' })
+      } else {
+        setStatus('error')
+        toast('Não foi possível salvar. Confira a conexão.', { tone: 'error' })
+      }
+      void nid
+    },
+  }), [agent, type, id])
+
+  useEffect(() => {
+    let alive = true
+    setLoad('loading')
+    kurisuApi.openItemNote(agent, type, id)
+      .then((r) => {
+        if (!alive) return
+        saver.open(r.note.id, r.note.body_md, r.note.content_hash)
+        setNote(r.note)
+        setLoad('ok')
+      })
+      .catch(() => { if (alive) setLoad('error') })
+    return () => { alive = false }
+  }, [agent, type, id, saver, tries])
+
+  // O campo de seção gravou: traz o texto novo para cá (se não há nada digitado aqui ainda).
+  useEffect(() => onItemNoteChanged(agent, type, id, ME, () => {
+    const current = note
+    if (!current) return
+    const text = editorRef.current?.getText() ?? ''
+    if (saver.isDirty(current.id, text)) return
+    void kurisuApi.get(current.id).then((fresh) => {
+      saver.rebase(fresh.id, fresh.body_md, fresh.content_hash)
+      if (editorRef.current?.getText() !== fresh.body_md) editorRef.current?.replaceText(fresh.body_md)
+    }).catch(() => undefined)
+  }), [agent, type, id, note, saver])
+
+  const onChange = useCallback((nid: string, text: string) => { void saver.submit(nid, text) }, [saver])
+  const onType = useCallback(() => setStatus((s) => (s === 'dirty' ? s : 'dirty')), [])
+
+  if (load === 'loading') return <LoadingState />
+  if (load === 'error' || !note) return <ErrorState onRetry={() => setTries((n) => n + 1)} />
+  return (
+    <div className="kr-sec kr-full" data-status={status}>
+      <div className="kr-sec-doc" aria-label="Nota completa">
+        <NoteEditor
+          ref={editorRef}
+          noteId={note.id}
+          initialText={note.body_md}
+          onChange={onChange}
+          onType={onType}
+          data={data}
+          preview={preview}
+          cards={cards}
+          debounceMs={900}
+          className="kr-sec-editor"
+        />
+      </div>
+      <span className="kr-sec-status" role="status">{LABEL[status]}</span>
+      {card && (
+        <CardDialog cardKey={card.key} inner={card.inner} data={data} preview={preview} font="sans" onClose={() => setCard(null)}
+          onSave={(content) => { if (!editorRef.current?.replaceCard(card.key, content)) toast('Esse cartão não está mais na nota.', { tone: 'error' }) }} />
+      )}
+    </div>
+  )
+}
