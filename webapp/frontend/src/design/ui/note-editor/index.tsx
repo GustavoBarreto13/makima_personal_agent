@@ -10,7 +10,9 @@ import { Icon } from '../Icon'
 import type { IconName } from '../icons'
 import { insertLink, setHeading, setListKind, toggleWrap } from './commands'
 import type { CompletionData } from './completions'
+import { replaceCardContent } from './blockCards'
 import { createNoteState, type EditorActivity } from './editor'
+import type { CardKey } from '../../core/noteBlocks'
 import type { LivePreviewOptions } from './livePreview'
 import './note-editor.css'
 
@@ -28,7 +30,11 @@ export interface NoteEditorHandle {
   replaceText: (text: string) => void
   /** Aplica um comando de formatação à seleção (cápsula). */
   format: (cmd: FormatCommand) => void
+  /** Troca o conteúdo de um cartão dos agentes (o modal salvou). `false` se o cartão não está mais na nota. */
+  replaceCard: (key: CardKey, content: string) => boolean
 }
+
+export type { CardKey } from '../../core/noteBlocks'
 
 export type FormatCommand = 'bold' | 'italic' | 'highlight' | 'code' | 'heading' | 'bullet' | 'task' | 'quote' | 'link'
 
@@ -49,6 +55,11 @@ export interface NoteEditorProps {
   onAttach?: (file: File) => Promise<string | null>
   /** Onde ancorar o menu de autocomplete: fora de qualquer ancestral com `transform`. */
   tooltipParent?: HTMLElement | null
+  /**
+   * Cartões dos agentes como blocos arrastáveis (a nota do Caderno). Ausente = o bloco aparece como Markdown, que é o
+   * que a página do item quer (ela edita só o texto livre). Vale na abertura da nota: não muda com o editor montado.
+   */
+  cards?: { onEdit: (key: CardKey, inner: string) => void }
   debounceMs?: number
   /** `serif` usa a fonte editorial do Design System no corpo do texto. */
   font?: 'sans' | 'serif'
@@ -87,6 +98,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     return createNoteState(text, {
       tooltipParent: live.current.tooltipParent ?? undefined,
       debounceMs: live.current.debounceMs,
+      cards: live.current.cards ? { onEdit: (k, i) => live.current.cards?.onEdit(k, i) } : undefined,
       onType: () => live.current.onType?.(),
       onActivity: (e) => live.current.onActivity?.(e),
       onDoc: (t) => live.current.onChange(id, t),
@@ -157,6 +169,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       v.setState(stateFor(currentId.current, text))
     },
     format: (cmd) => { const v = viewRef.current; if (v) COMMANDS[cmd](v) },
+    replaceCard: (key, content) => { const v = viewRef.current; return v ? replaceCardContent(v, key, content) : false },
   }), [stateFor])
 
   return <div className={`ds-note-doc ${className ?? ''}`.trim()} data-font={font}><div ref={hostRef} className="ds-note-editor" /></div>

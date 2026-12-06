@@ -6,6 +6,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { EditorState, Prec, StateField, type Extension } from '@codemirror/state'
 import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, setHeading, toggleWrap } from './commands'
+import { blockCards, type BlockCardsOptions } from './blockCards'
 import { notebookCompletions, type CompletionData } from './completions'
 import { livePreview, toggleTaskAt, type LivePreviewOptions } from './livePreview'
 
@@ -29,6 +30,8 @@ export interface NoteStateConfig {
    * arquivos não faz nada de especial.
    */
   onAttach?: (file: File) => Promise<string | null>
+  /** Liga os cartões dos agentes (marcações, sessões…) como blocos arrastáveis. Sem isto o bloco aparece como Markdown. */
+  cards?: BlockCardsOptions
   debounceMs?: number
   /** Onde ancorar o menu de autocomplete. Precisa ficar FORA de qualquer ancestral com `transform` (o modo foco usa um). */
   tooltipParent?: HTMLElement
@@ -86,6 +89,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage }),
     livePreview(cfg.preview),
+    ...(cfg.cards ? [blockCards(cfg.cards)] : []),
     notebookCompletions(cfg.data),
     ...(cfg.tooltipParent ? [tooltips({ parent: cfg.tooltipParent, position: 'absolute' })] : []),
     placeholder('Comece a escrever…'),

@@ -17,7 +17,9 @@ import { findLinked } from '../lib/links'
 import type { Outcome } from '../lib/saver'
 import { useTitleFollow } from '../lib/useTitleFollow'
 import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../types'
+import type { CardKey } from '../../../design/core/noteBlocks'
 import { AiDialog } from './AiDialog'
+import { CardDialog } from './CardDialog'
 import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
 import { MoveDialog, VersionsDialog } from './Dialogs'
@@ -62,6 +64,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<'versions' | 'move' | null>(null)
   const [ai, setAi] = useState<AiAction | null>(null)
+  /** Cartão dos agentes aberto no modal de edição. */
+  const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
+  const cards = useMemo(() => ({ onEdit: (key: CardKey, inner: string) => setCard({ key, inner }) }), [])
   const [tries, setTries] = useState(0)
   /** Sobe a cada gravação do texto: o painel Conexões se refaz. */
   const [connKey, setConnKey] = useState(0)
@@ -439,6 +444,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               onActivity={onActivity}
               data={data}
               preview={preview}
+              cards={cards}
               onAttach={sendAttachment}
               tooltipParent={tooltipParent}
               debounceMs={900}
@@ -475,6 +481,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
+      {card && (
+        <CardDialog cardKey={card.key} inner={card.inner} data={data} preview={preview} font={k.prefs.font} onClose={() => setCard(null)}
+          onSave={(content) => { if (!editorRef.current?.replaceCard(card.key, content)) toast('Esse cartão não está mais na nota.', { tone: 'error' }) }} />
+      )}
       {ai && <AiDialog noteId={note.id} action={ai} onClose={() => setAi(null)} onApplied={onAiApplied} />}
     </div>
   )

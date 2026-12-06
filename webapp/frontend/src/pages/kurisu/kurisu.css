@@ -2,6 +2,9 @@
    literal. O texto do editor mora em src/design/ui/note-editor/note-editor.css. Movimento só em transform/opacity. */
 
 .kr-muted { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+/* editor do cartão (modal): o mesmo texto da nota, numa área com borda */
+.kr-card-hint { margin: 0 0 var(--ds-sp-3, 12px); }
+.kr-card-editor { min-height: 240px; padding: 12px 14px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-mist); }
 .kr-pad { padding: 24px; }
 .kr-grow { flex: 1; }
 .kr-menu { position: relative; display: inline-flex; }
