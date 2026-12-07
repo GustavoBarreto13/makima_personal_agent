@@ -70,6 +70,7 @@ from agents.kaguya.tools_experiments import (  # noqa: F401
     create_experiment, list_experiments, get_experiment, update_experiment,
     delete_experiment, log_experiment, remove_log, pause_experiment,
     resume_experiment, review_experiment, list_experiments_due_today,
+    link_experiment_item, unlink_experiment_item, list_experiment_linkable_items,
 )
 # Metas — spec 030. Webapp-first: re-exportadas para o router REST (/api/tasks/goals/*), mas
 # nesta fatia NÃO registradas no agente ADK em ``agent.py`` (research D8). A lógica nasce agnóstica

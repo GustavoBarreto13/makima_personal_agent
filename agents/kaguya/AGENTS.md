@@ -399,9 +399,16 @@ Camada de lógica (`tools_experiments.py`): `create_experiment`, `list_experimen
 fecha a pausa aberta antes da aderência final) e `list_experiments_due_today()` (para o Meu Dia —
 ativos cuja cadência cai hoje e sem check-in no período). "Hoje" sempre em **UTC-3**.
 
-Persistência: 2 tabelas em `schema_tasks_pg.sql` (`tiny_experiments`, `tiny_experiment_logs`) +
-índice parcial `idx_tiny_experiments_open`. `goal_id` (vínculo com Metas) **não** existe aqui —
-será adicionado pela spec 030 (D5).
+Persistência: 3 tabelas em `schema_tasks_pg.sql` (`tiny_experiments`, `tiny_experiment_logs` com
+`auto_logged` e `tiny_experiment_links` N:N com `task`/`habit`, `ON DELETE CASCADE`) + índice parcial
+`idx_tiny_experiments_open`. Vínculos (`link_experiment_item`, `unlink_experiment_item`,
+`list_experiment_linkable_items`): concluir uma tarefa vinculada (`_complete_task_on_cursor`) ou
+cumprir um hábito vinculado (`_check_in_on_cursor` + `habit_strength.met_target`) sincroniza
+automaticamente `tiny_experiment_logs` (`done=TRUE, auto_logged=TRUE`, preservando `feeling`/`note`)
+nos experimentos ativos cuja janela contém a data; reabrir/remover check-in só desfaz logs
+`auto_logged=TRUE` sem reflexão e sem outro item cumprido no período. Tarefas recorrentes propagam o
+vínculo em `_generate_next_occurrence` enquanto o experimento não estiver concluído e `end_date >= nxt`.
+`goal_id` (vínculo com Metas) vem da spec 030 (D5).
 
 ### Metas (spec 030) — `goal_progress.py` + `tools_goals.py`
 

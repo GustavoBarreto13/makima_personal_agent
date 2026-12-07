@@ -416,11 +416,30 @@ CREATE TABLE IF NOT EXISTS tiny_experiment_logs (
     done          BOOLEAN NOT NULL,                     -- fez? (obrigatório, FR-005)
     feeling       SMALLINT CHECK (feeling BETWEEN 1 AND 5),  -- sensação 1–5 (opcional, FR-005)
     note          TEXT,                                 -- nota livre (opcional, FR-005)
+    auto_logged   BOOLEAN NOT NULL DEFAULT FALSE,       -- TRUE quando gerado por task/hábito vinculado
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- Um único check-in por período (FR-006) — habilita o upsert ON CONFLICT.
     UNIQUE (experiment_id, period_date)
 );
+
+-- Bancos existentes: garante a coluna auto_logged (CREATE TABLE IF NOT EXISTS é no-op).
+ALTER TABLE tiny_experiment_logs ADD COLUMN IF NOT EXISTS auto_logged BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Vínculo N:N Experimento ↔ Tasks/Hábitos (checkpoints planejáveis do experimento).
+-- Excluir o experimento remove só os vínculos (ON DELETE CASCADE), nunca as tarefas ou hábitos.
+CREATE TABLE IF NOT EXISTS tiny_experiment_links (
+    id            SERIAL PRIMARY KEY,
+    experiment_id INTEGER NOT NULL REFERENCES tiny_experiments(id) ON DELETE CASCADE,
+    item_type     TEXT NOT NULL CHECK (item_type IN ('task', 'habit')),
+    item_id       INTEGER NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (experiment_id, item_type, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tiny_experiment_links_exp
+    ON tiny_experiment_links (experiment_id);
+CREATE INDEX IF NOT EXISTS idx_tiny_experiment_links_item
+    ON tiny_experiment_links (item_type, item_id);
 
 
 -- ----------------------------------------------------------------------------

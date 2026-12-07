@@ -567,6 +567,10 @@ def _generate_next_occurrence(cur, task_id: int) -> Optional[dict]:
         from agents.komi.integration import copy_links  # noqa: PLC0415 — contrato da Komi (spec 077)
         copy_links(cur, "task", task_id, new_id)
 
+    # Vínculos de Tiny Experiments abertos acompanham a série até o end_date do experimento.
+    from agents.kaguya.tools_experiments import _copy_experiment_links_for_next_occurrence  # noqa: PLC0415
+    _copy_experiment_links_for_next_occurrence(cur, task_id, new_id, nxt)
+
     # Se o status herdado é "waiting", esta é uma NOVA espera (R10/clarificação) — o
     # timestamp reseta para agora, nunca herda o waiting_since da ocorrência anterior.
     if gtd_status == "waiting":
@@ -1460,6 +1464,7 @@ def update_task(
             current_gtd_status = existing[2]   # status GTD atual — base das regras de transição (spec 034)
             was_completed = existing[3] is not None
             completed_via_column = False   # True quando soltar na coluna done concluiu a tarefa
+            reopened_via_column = False    # True quando tirar da coluna done reabriu a tarefa
 
             sets, params = [], {"id": task_id}
             if title is not None:
@@ -1546,6 +1551,7 @@ def update_task(
                     params["column_id"] = column_id
                     if was_completed and not col_row[0]:
                         sets.append("completed_at = NULL")
+                        reopened_via_column = True
 
             # Antecedência do aviso por push: _UNSET = não mexe · None = padrão · valor = grava.
             if reminder_lead_min is not _UNSET:
@@ -1625,6 +1631,10 @@ def update_task(
                     _log_activity(cur, task_id, "deferred", to_value=deferred_to)
                 if "project_id" in params:
                     _log_activity(cur, task_id, "moved", from_value=current_project_id, to_value=params["project_id"])
+                if reopened_via_column and existing[3] is not None:
+                    from agents.kaguya.tools_experiments import _unsync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
+                    prev_dt = existing[3].astimezone(_SP_TZ) if existing[3].tzinfo else existing[3].replace(tzinfo=_SP_TZ)
+                    _unsync_experiment_logs_for_item_on_cursor(cur, "task", task_id, prev_dt.date())
 
             # Tags: aplica o conjunto exato de etiquetas (lista vazia = remover todas).
             if tags is not None:
@@ -1737,8 +1747,14 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
     )
     _log_activity(cur, task_id, "completed")
 
+    # Sincroniza check-in automático nos Tiny Experiments ativos vinculados a esta tarefa.
+    from agents.kaguya.tools_experiments import _sync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
+    synced_exps = _sync_experiment_logs_for_item_on_cursor(cur, "task", task_id, _tz_today_sp())
+
     # ── Recorrência: gerar a próxima ocorrência ou encerrar a série ──
     result = {"status": "ok"}
+    if synced_exps:
+        result["synced_experiments"] = synced_exps
     cur.execute("SELECT 1 FROM task_recurrences WHERE task_id = %s AND active", (task_id,))
     if cur.fetchone():
         if end_series:
@@ -1914,7 +1930,7 @@ def reopen_task(task_id: int) -> dict:
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT parent_id, deleted_at FROM tasks WHERE id = %s", (task_id,)
+                "SELECT parent_id, deleted_at, completed_at FROM tasks WHERE id = %s", (task_id,)
             )
             row = cur.fetchone()
             if not row or row[1] is not None:
@@ -1940,6 +1956,10 @@ def reopen_task(task_id: int) -> dict:
                 (task_id,),
             )
             _log_activity(cur, task_id, "reopened")
+            if row[2] is not None:
+                from agents.kaguya.tools_experiments import _unsync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
+                prev_dt = row[2].astimezone(_SP_TZ) if row[2].tzinfo else row[2].replace(tzinfo=_SP_TZ)
+                _unsync_experiment_logs_for_item_on_cursor(cur, "task", task_id, prev_dt.date())
     try:
         from agents.kaguya import gcal_sync as _gs
         _gs.push_task(task_id)

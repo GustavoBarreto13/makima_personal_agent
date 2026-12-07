@@ -426,3 +426,41 @@ def test_rotas_literais_de_um_segmento_nao_sao_engolidas_por_task_id():
             assert first is r, f"{method} {r.path} é respondida por {first.path if first else None}"
             checadas += 1
     assert checadas > 10  # o guarda não pode ficar vazio de novo
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Tiny Experiments — vínculos N:N com tasks e hábitos (checkpoints)
+# ─────────────────────────────────────────────────────────────────────────────
+@patch("webapp.backend.routers.tasks.list_experiment_linkable_items")
+def test_experiment_linkable_route_nao_cai_em_experiment_id(mock_linkable):
+    mock_linkable.return_value = [{"id": 10, "label": "Meditar 5 min", "already_linked": False}]
+    resp = client.get(f"{_BASE}/experiments/linkable?item_type=task&experiment_id=5")
+    assert resp.status_code == 200
+    assert resp.json()[0]["id"] == 10
+    mock_linkable.assert_called_once_with("task", 5)
+
+
+def test_experiment_linkable_tipo_invalido_vira_422():
+    resp = client.get(f"{_BASE}/experiments/linkable?item_type=experiment")
+    assert resp.status_code == 422
+
+
+@patch("webapp.backend.routers.tasks.link_experiment_item")
+def test_link_experiment_item_route(mock_link):
+    mock_link.return_value = {"status": "ok", "message": "Item vinculado ao experimento."}
+    resp = client.post(f"{_BASE}/experiments/5/link", json={"item_type": "habit", "item_id": 3})
+    assert resp.status_code == 200
+    mock_link.assert_called_once_with(5, "habit", 3)
+
+
+@patch("webapp.backend.routers.tasks.unlink_experiment_item")
+def test_unlink_experiment_item_route(mock_unlink):
+    mock_unlink.return_value = {"status": "ok", "message": "Item desvinculado do experimento."}
+    resp = client.post(f"{_BASE}/experiments/5/unlink", json={"item_type": "task", "item_id": 9})
+    assert resp.status_code == 200
+    mock_unlink.assert_called_once_with(5, "task", 9)
+
+
+def test_link_experiment_item_tipo_invalido_vira_422():
+    resp = client.post(f"{_BASE}/experiments/5/link", json={"item_type": "goal", "item_id": 1})
+    assert resp.status_code == 422
