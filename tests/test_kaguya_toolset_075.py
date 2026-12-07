@@ -15,7 +15,7 @@ ESPERADAS = {
     "add_dependency", "duplicate_task", "apply_template", "list_completed", "get_planning_insights",
     # metas e experimentos
     "create_goal", "list_goals", "add_milestone", "review_goal",
-    "create_experiment", "log_experiment", "review_experiment", "link_experiment_item", "unlink_experiment_item",
+    "create_experiment", "log_experiment", "review_experiment", "attach_experiment_task", "detach_experiment_task",
     # foco
     "start_focus_session", "finish_focus_session", "cancel_focus_session", "get_focus_stats",
     # grupos, inbox, férias, massa

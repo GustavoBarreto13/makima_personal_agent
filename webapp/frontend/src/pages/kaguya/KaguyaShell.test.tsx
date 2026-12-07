@@ -13,7 +13,7 @@ import { todayISO } from '../../design/core/format'
 
 const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), myDay: vi.fn(), listTasks: vi.fn(), getTask: vi.fn(), createTask: vi.fn(),
-  updateTask: vi.fn(), bulk: vi.fn(), bulkUndo: vi.fn(), setMyDayPrefs: vi.fn(), reschedule: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve([])) },
+  updateTask: vi.fn(), bulk: vi.fn(), bulkUndo: vi.fn(), setMyDayPrefs: vi.fn(), reschedule: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) },
   search: vi.fn(), addToMyDay: vi.fn(), builtinTasks: vi.fn(), filterTasks: vi.fn(),
   schedule: { get: vi.fn(), overrides: vi.fn(), update: vi.fn(), setOverride: vi.fn(), clearOverride: vi.fn() },
 }))

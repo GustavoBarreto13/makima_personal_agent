@@ -1,13 +1,20 @@
 // Criar/editar uma meta e um experimento. Meta: título, porquê, área, prazo, métrica numérica opcional (alvo + unidade),
 // anti-metas e accountability — o VALOR ATUAL e os MARCOS ficam no detalhe. Experimento: fórmula, porquê, hipótese,
-// cadência, início/fim e a meta a que pertence. Excluir pede confirmação e diz o que acontece com o que está vinculado.
+// cadência, início/fim, a meta a que pertence e, ao criar, a tarefa do check-in (cada ocorrência = um período). Excluir pede confirmação e diz o que acontece com o que está vinculado.
 
 import { useEffect, useState } from 'react'
-import { Button, Chip, DatePicker, Field, Input, Modal, NumberInput, Select, Toggle, confirm, toast } from '../../../design'
-import { addDaysISO } from '../../../design/core/format'
+import { Button, Chip, DatePicker, Field, Input, Modal, NumberInput, Select, TimePicker, Toggle, confirm, toast } from '../../../design'
+import { addDaysISO, fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import type { Experiment, ExperimentCadence, Goal } from '../types'
+
+/** Quantos check-ins (ocorrências da tarefa) o experimento terá entre o início e o fim, inclusive. */
+export function checkinCount(cadence: ExperimentCadence, start: string, end: string): number {
+  if (!start || !end || end < start) return 0
+  const days = Math.round((Date.parse(`${end}T12:00:00`) - Date.parse(`${start}T12:00:00`)) / 86_400_000)
+  return cadence === 'weekly' ? Math.floor(days / 7) + 1 : days + 1
+}
 
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
@@ -88,6 +95,13 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
 
 const CADENCES: { value: ExperimentCadence; label: string }[] = [{ value: 'daily', label: 'Diária' }, { value: 'weekly', label: 'Semanal' }]
 
+function previewText(title: string, cadence: ExperimentCadence, start: string, end: string): string {
+  const n = checkinCount(cadence, start, end)
+  if (!n) return 'Escolha o início e o fim para ver as ocorrências.'
+  const freq = cadence === 'weekly' ? 'toda semana' : 'todo dia'
+  return `${title.trim() || 'Tarefa'} · ${freq} · ${n} ${n === 1 ? 'vez' : 'vezes'} (${fmtDate(start)} → ${fmtDate(end)})`
+}
+
 export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDeleted }: { experiment?: Experiment; goalId?: number; onClose: () => void; onSaved: () => void; onDeleted?: () => void }) {
   const k = useKaguya()
   const [title, setTitle] = useState(experiment?.title ?? '')
@@ -99,6 +113,9 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
   const [end, setEnd] = useState(experiment?.end_date ?? addDaysISO(k.today, 14))
   const [goals, setGoals] = useState<Goal[]>([])
   const [goal, setGoal] = useState<number | null>(goalId ?? experiment?.goal_id ?? null)
+  // Só na criação: a tarefa recorrente cujas ocorrências são os check-ins (ligada por padrão).
+  const [withTask, setWithTask] = useState(true)
+  const [dueTime, setDueTime] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -112,7 +129,7 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
     try {
       const body = { title: title.trim(), start_date: start, end_date: end, why: why.trim() || null, hypothesis: hypothesis.trim() || null, cadence }
       if (!experiment) {
-        const res = await kaguyaApi.experiments.create(body)
+        const res = await kaguyaApi.experiments.create({ ...body, create_task: withTask, due_time: withTask && dueTime ? dueTime : null })
         // Nasce vinculado à meta escolhida (inclusive quando vem do fluxo “Novo experimento” da própria meta).
         if (goal != null && res.id != null) {
           try { await kaguyaApi.goals.link(goal, 'experiment', res.id) } catch { toast('Experimento criado, mas não foi possível vinculá-lo à meta.', { tone: 'error' }) }
@@ -127,7 +144,7 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
           } catch { toast('Experimento salvo, mas não foi possível atualizar a meta.', { tone: 'error' }) }
         }
       }
-      toast(experiment ? 'Experimento atualizado.' : 'Experimento criado.', { tone: 'success' })
+      toast(experiment ? 'Experimento atualizado.' : withTask ? 'Experimento criado, com a tarefa do check-in.' : 'Experimento criado.', { tone: 'success' })
       onSaved()
       onClose()
     } catch (e) { setError(reason(e, 'Não foi possível salvar o experimento.')) } finally { setSaving(false) }
@@ -167,6 +184,18 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
         <Field label="Início">{(c) => <DatePicker id={c.id} value={start} onChange={setStart} />}</Field>
         <Field label="Fim">{(c) => <DatePicker id={c.id} value={end} onChange={setEnd} />}</Field>
       </div>
+      {!experiment && (
+        <section className="kn-exp-task" aria-label="Tarefa do check-in">
+          <Toggle checked={withTask} onChange={setWithTask} label="Criar a tarefa do check-in" />
+          {withTask ? (
+            <>
+              <p className="ds-hint">{previewText(title, cadence, start, end)}</p>
+              <Field label="Horário (opcional)">{(c) => <TimePicker id={c.id} value={dueTime} onChange={setDueTime} />}</Field>
+              <p className="ds-hint">Cada ocorrência é o check-in do período: concluir marca “fiz”; se o dia passar sem concluir, fica “não fiz”.</p>
+            </>
+          ) : <p className="ds-hint">Sem tarefa, o check-in é manual (“Fiz hoje” no experimento).</p>}
+        </section>
+      )}
       <Field label="Meta (opcional)">{(c) => (
         <Select {...c} value={goal ?? ''} onChange={(e) => setGoal(e.target.value ? Number(e.target.value) : null)}>
           <option value="">Nenhuma meta</option>

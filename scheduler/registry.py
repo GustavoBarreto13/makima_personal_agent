@@ -30,6 +30,7 @@ from scheduler.jobs import (
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
     run_close_past_events, run_notifications_purge, run_notes_git_sync,
+    run_experiment_missed,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -255,6 +256,14 @@ JOBS: list[ScheduledJob] = [
         func=run_close_past_events,
         trigger=daily_at(0, 10),
         description="Fecha os eventos da Kaguya de dias passados (não contam como tarefa feita)",
+    ),
+    # Experimentos com tarefa do check-in: o período que passou sem a ocorrência concluída vira
+    # "não fiz", a ocorrência é encerrada como pulada e a próxima nasce. 00:05, logo depois da virada.
+    ScheduledJob(
+        name="experiment_missed",
+        func=run_experiment_missed,
+        trigger=daily_at(0, 5),
+        description="Experimentos: período sem check-in concluído vira 'não fiz' e a série avança",
     ),
     ScheduledJob(
         name="notifications_purge",

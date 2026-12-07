@@ -180,3 +180,59 @@ def test_summary_logged_current_diario():
     com_hoje = A.summary(start_date=start, end_date=HOJE + timedelta(days=5), cadence="daily",
                          logs=_logs([(HOJE, False)]), today=HOJE)
     assert com_hoje["logged_current"] is True   # existe check-in de hoje (mesmo que done=False)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# timeline() — a linha do tempo de check-ins (um item por período)
+# ──────────────────────────────────────────────────────────────────────────────
+def _estados(itens):
+    return [i["state"] for i in itens]
+
+
+def test_timeline_diaria_feito_nao_feito_vazio_hoje_futuro():
+    """5 dias: fiz, não fiz (fechado sozinho), esquecido, hoje e amanhã."""
+    inicio = HOJE - timedelta(days=3)
+    logs = [
+        {"period_date": inicio, "done": True, "feeling": 4, "note": "bom", "task_id": 10},
+        {"period_date": inicio + timedelta(days=1), "done": False, "task_id": 11},
+    ]
+    itens = A.timeline(start_date=inicio, end_date=HOJE + timedelta(days=1), cadence="daily", logs=logs, today=HOJE)
+    assert _estados(itens) == [A.STATE_DONE, A.STATE_MISSED, A.STATE_EMPTY, A.STATE_TODAY, A.STATE_FUTURE]
+    assert itens[0] == {"period_date": inicio.isoformat(), "state": "done", "done": True, "feeling": 4, "note": "bom", "task_id": 10}
+    assert itens[1]["done"] is False and itens[1]["task_id"] == 11
+
+
+def test_timeline_registro_de_hoje_vence_o_estado_hoje():
+    itens = A.timeline(start_date=HOJE, end_date=HOJE, logs=[{"period_date": HOJE, "done": True}], today=HOJE)
+    assert _estados(itens) == [A.STATE_DONE]
+
+
+def test_timeline_pausado_marca_da_pausa_ate_hoje_e_mantem_os_registros():
+    inicio = HOJE - timedelta(days=4)
+    pausa = HOJE - timedelta(days=2)
+    logs = [{"period_date": inicio, "done": True}, {"period_date": pausa, "done": False}]
+    itens = A.timeline(start_date=inicio, end_date=HOJE + timedelta(days=1), status="paused",
+                       paused_at=pausa, logs=logs, today=HOJE)
+    assert _estados(itens) == [A.STATE_DONE, A.STATE_EMPTY, A.STATE_MISSED, A.STATE_PAUSED, A.STATE_PAUSED, A.STATE_FUTURE]
+
+
+def test_timeline_pausa_so_vale_com_status_pausado():
+    """``paused_at`` antigo de um experimento retomado não pinta nada como pausado."""
+    itens = A.timeline(start_date=HOJE - timedelta(days=1), end_date=HOJE, status="active",
+                       paused_at=HOJE - timedelta(days=1), today=HOJE)
+    assert _estados(itens) == [A.STATE_EMPTY, A.STATE_TODAY]
+
+
+def test_timeline_semanal_agrupa_por_semana_e_casa_o_check_in_do_meio_da_semana():
+    """Semanal começando numa quarta: o check-in de sexta conta para a semana da quarta."""
+    inicio = HOJE - timedelta(days=12)  # quarta, 17/06
+    logs = [{"period_date": inicio + timedelta(days=2), "done": True}]
+    itens = A.timeline(start_date=inicio, end_date=HOJE + timedelta(days=9), cadence="weekly", logs=logs, today=HOJE)
+    assert _estados(itens) == [A.STATE_DONE, A.STATE_EMPTY, A.STATE_TODAY, A.STATE_FUTURE]
+    assert len({i["period_date"] for i in itens}) == 4
+
+
+def test_period_dates_conta_igual_ao_count_periods():
+    inicio, fim = HOJE - timedelta(days=10), HOJE + timedelta(days=17)
+    for cad in ("daily", "weekly"):
+        assert len(A.period_dates(inicio, fim, cad)) == A.count_periods(inicio, fim, cad)

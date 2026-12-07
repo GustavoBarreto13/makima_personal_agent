@@ -63,7 +63,7 @@ from agents.kaguya.tools_goals import (
 from agents.kaguya.tools_experiments import (
     create_experiment, list_experiments, get_experiment, update_experiment, log_experiment,
     pause_experiment, resume_experiment, review_experiment, list_experiments_due_today,
-    link_experiment_item, unlink_experiment_item,
+    attach_experiment_task, detach_experiment_task,
 )
 from agents.kaguya import tools_focus as _focus
 from agents.kaguya.tools_focus import get_focus_today, get_focus_stats
@@ -149,7 +149,7 @@ TOOLS = [
     link_movement, unlink_movement, review_goal,
     create_experiment, list_experiments, get_experiment, update_experiment, log_experiment,
     pause_experiment, resume_experiment, review_experiment, list_experiments_due_today,
-    link_experiment_item, unlink_experiment_item,
+    attach_experiment_task, detach_experiment_task,
     # Foco gamificado (Pomodoro): iniciar, concluir, desistir, e o resumo
     start_focus_session, finish_focus_session, cancel_focus_session, get_active_focus_session,
     get_focus_today, get_focus_stats,

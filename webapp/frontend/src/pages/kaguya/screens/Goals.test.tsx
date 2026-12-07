@@ -11,6 +11,7 @@ import { __resetToasts } from '../../../design/headless/toast'
 import { addDaysISO, todayISO } from '../../../design/core/format'
 import { deadlineText, metricSummary } from './Goals'
 import { expDeadline } from './Experiments'
+import { checkinCount } from '../components/GoalModals'
 
 const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(),
@@ -24,8 +25,9 @@ const api = vi.hoisted(() => ({
   experiments: {
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), del: vi.fn(),
     log: vi.fn(), removeLog: vi.fn(), pause: vi.fn(), resume: vi.fn(), review: vi.fn(),
-    linkable: vi.fn(), link: vi.fn(), unlink: vi.fn(),
+    attachTask: vi.fn(), detachTask: vi.fn(), forTask: vi.fn(),
   },
+  search: vi.fn(),
   focus: { active: vi.fn() },
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))
@@ -46,7 +48,7 @@ const goal = (over: Partial<Goal> = {}): Goal => ({
 const exp = (over: Partial<Experiment> = {}): Experiment => ({
   id: 5, title: 'Vou ler 20 min por dia', why: 'Foco', hypothesis: null, cadence: 'daily', start_date: addDaysISO(TODAY, -5), end_date: addDaysISO(TODAY, 9), status: 'active',
   verdict: null, review: null, goal_id: 1, goal_title: 'Ler 12 livros', periods_done: 4, periods_expected: 5, adherence_pct: 80, logged_current: false, days_remaining: 9, is_overdue: false,
-  created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', ...over,
+  has_task: false, series_id: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', ...over,
 })
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
@@ -76,15 +78,19 @@ beforeEach(() => {
   for (const f of ['create', 'update', 'del', 'addMilestone', 'updateMilestone', 'delMilestone', 'link', 'unlink', 'review', 'setMetricMode']) api.goals[f as 'create'].mockResolvedValue({ status: 'ok', id: 50 })
   api.experiments.list.mockResolvedValue([exp(), exp({ id: 6, title: 'Meditar de manhã', status: 'completed', verdict: 'persist', review: 'Funcionou', logged_current: true })])
   api.experiments.get.mockResolvedValue({
-    ...exp(),
+    ...exp({ has_task: true, series_id: 'abc' }),
     logs: [{ id: 1, period_date: addDaysISO(TODAY, -1), done: true, feeling: 4, note: 'Boa', auto_logged: false }],
-    links: {
-      tasks: [{ id: 9, title: 'Ler 20 min hoje', completed: false, due_date: TODAY, due_time: null, completed_at: null, is_recurring: true, in_my_day: true }],
-      habits: [{ id: 3, name: 'Leitura', consistency: 75, done_today: false, target_value: null, unit: null }],
-    },
+    periods: [
+      { period_date: addDaysISO(TODAY, -2), state: 'missed', done: false, feeling: null, note: null, task_id: 30 },
+      { period_date: addDaysISO(TODAY, -1), state: 'done', done: true, feeling: 4, note: 'Boa', task_id: 31 },
+      { period_date: TODAY, state: 'today' },
+      { period_date: addDaysISO(TODAY, 1), state: 'future' },
+    ],
+    task: { id: 32, title: 'Ler 20 min', due_date: TODAY, due_time: '07:00', completed: false, project_id: 1, project_name: 'Inbox', recurrence_text: 'todo dia até 16/12/2026' },
   })
-  api.experiments.linkable.mockResolvedValue([{ id: 15, label: 'Preparar livro', already_linked: false }, { id: 9, label: 'Ler 20 min hoje', already_linked: true }])
-  for (const f of ['create', 'update', 'del', 'log', 'removeLog', 'pause', 'resume', 'review', 'link', 'unlink']) api.experiments[f as 'create'].mockResolvedValue({ status: 'ok', id: 60 })
+  api.experiments.forTask.mockResolvedValue({ experiment: null, available: [] })
+  api.search.mockResolvedValue([{ id: 15, title: 'Preparar livro', parent_id: null, completed_at: null }, { id: 16, title: 'Sub', parent_id: 15, completed_at: null }])
+  for (const f of ['create', 'update', 'del', 'log', 'removeLog', 'pause', 'resume', 'review', 'attachTask', 'detachTask']) api.experiments[f as 'create'].mockResolvedValue({ status: 'ok', id: 60 })
   api.schedule.get.mockResolvedValue({ work_days: [1], work_start: '09:00', work_end: '18:00', lunch_start: null, lunch_end: null, lunch_is_free: false, wake_time: '07:00', sleep_time: '23:00' })
   api.schedule.overrides.mockResolvedValue([])
 })
@@ -192,7 +198,18 @@ describe('Metas', () => {
 })
 
 describe('Experimentos', () => {
-  it('lista ativos com “Fiz hoje” e concluídos com o veredicto', async () => {
+  it('quantos check-ins o experimento terá', () => {
+    expect(checkinCount('daily', '2026-12-07', '2026-12-11')).toBe(5)
+    expect(checkinCount('weekly', '2026-12-07', '2026-12-31')).toBe(4)
+    expect(checkinCount('daily', '2026-12-11', '2026-12-07')).toBe(0)
+  })
+
+  it('lista ativos com “Fiz hoje” (manual registra; com tarefa conclui a ocorrência) e concluídos com o veredicto', async () => {
+    api.experiments.list.mockResolvedValue([
+      exp(),
+      exp({ id: 7, title: 'Acordar cedo', has_task: true, series_id: 'abc', task: { id: 40, due_date: TODAY } }),
+      exp({ id: 6, title: 'Meditar de manhã', status: 'completed', verdict: 'persist', review: 'Funcionou', logged_current: true }),
+    ])
     const user = await open('#experimentos')
     const active = await screen.findByRole('article', { name: 'Vou ler 20 min por dia' })
     expect(within(active).getByText('Aderência 80% · 4/5')).toBeTruthy()
@@ -201,30 +218,75 @@ describe('Experimentos', () => {
     expect(within(done).getByText('“Funcionou”')).toBeTruthy()
     await user.click(within(active).getByRole('button', { name: 'Fiz hoje' }))
     await waitFor(() => expect(api.experiments.log).toHaveBeenCalledWith(5, { period_date: TODAY, done: true }))
+    await user.click(within(screen.getByRole('article', { name: 'Acordar cedo' })).getByRole('button', { name: 'Fiz hoje' }))
+    await waitFor(() => expect(api.complete).toHaveBeenCalledWith(40, true))
   })
 
-  it('criar vincula à meta escolhida', async () => {
+  it('criar já com a tarefa do check-in (horário e prévia) e vinculado à meta', async () => {
     api.goals.list.mockResolvedValue([goal()])
     const user = await open('#experimentos')
     await user.click((await screen.findAllByRole('button', { name: 'Novo experimento' }))[0])
     await user.type(await screen.findByLabelText('Fórmula'), 'Vou caminhar 10 min')
+    expect(screen.getByText(/Vou caminhar 10 min · todo dia · 15 vezes/)).toBeTruthy()
     await user.selectOptions(await screen.findByLabelText('Meta (opcional)'), '1')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(api.experiments.create).toHaveBeenCalled())
-    expect(api.experiments.create.mock.calls[0][0]).toMatchObject({ title: 'Vou caminhar 10 min', start_date: TODAY, end_date: addDaysISO(TODAY, 14), cadence: 'daily' })
+    expect(api.experiments.create.mock.calls[0][0]).toMatchObject({ title: 'Vou caminhar 10 min', start_date: TODAY, end_date: addDaysISO(TODAY, 14), cadence: 'daily', create_task: true, due_time: null })
     await waitFor(() => expect(api.goals.link).toHaveBeenCalledWith(1, 'experiment', 60))
   })
 
-  it('o detalhe mostra o tracker, corrige um check-in e remove outro', async () => {
+  it('criar sem tarefa: o check-in fica manual', async () => {
+    const user = await open('#experimentos')
+    await user.click((await screen.findAllByRole('button', { name: 'Novo experimento' }))[0])
+    await user.type(await screen.findByLabelText('Fórmula'), 'Vou escrever')
+    await user.click(screen.getByRole('switch', { name: 'Criar a tarefa do check-in' }))
+    expect(screen.getByText(/o check-in é manual/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.experiments.create.mock.calls[0][0]).toMatchObject({ create_task: false }))
+  })
+
+  it('o detalhe mostra a tarefa e a linha do tempo; corrigir um período e remover o registro', async () => {
     const user = await open('#experimentos/5')
-    const row = (await screen.findByText('Boa')).closest('tr')!
-    expect(within(row).getByText('4/5')).toBeTruthy()
-    await user.click(within(row).getByRole('button', { name: /Corrigir o check-in/ }))
+    const strip = await screen.findByLabelText('Tarefa do check-in')
+    expect(within(strip).getByText(/todo dia até 16\/12\/2026/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /: Não fiz$/ })).toBeTruthy()
+    expect((screen.getByRole('button', { name: /: Ainda não$/ }) as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: /: Fiz$/ }))
     expect((screen.getByLabelText('Nota (opcional)') as HTMLInputElement).value).toBe('Boa')
-    await user.click(screen.getByRole('button', { name: 'Salvar check-in' }))
-    await waitFor(() => expect(api.experiments.log).toHaveBeenCalledWith(5, { period_date: addDaysISO(TODAY, -1), done: true, feeling: 4, note: 'Boa' }))
-    await user.click(within(row).getByRole('button', { name: /Remover o check-in/ }))
-    await waitFor(() => expect(api.experiments.removeLog).toHaveBeenCalledWith(5, addDaysISO(TODAY, -1)))
+    await user.click(screen.getByRole('button', { name: 'Não fiz' }))
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.experiments.log).toHaveBeenCalledWith(5, { period_date: addDaysISO(TODAY, -1), done: false, feeling: 4, note: 'Boa' }))
+    await user.click(screen.getByRole('button', { name: /: Não fiz$/ }))
+    await user.click(await screen.findByRole('button', { name: 'Remover registro' }))
+    await waitFor(() => expect(api.experiments.removeLog).toHaveBeenCalledWith(5, addDaysISO(TODAY, -2)))
+  })
+
+  it('hoje: marcar “Fiz” registra o período de hoje', async () => {
+    const user = await open('#experimentos/5')
+    await user.click(await screen.findByRole('button', { name: /: Hoje$/ }))
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.experiments.log).toHaveBeenCalledWith(5, { period_date: TODAY, done: true, feeling: null, note: null }))
+  })
+
+  it('desvincular a tarefa pede confirmação', async () => {
+    const user = await open('#experimentos/5')
+    await user.click(within(await screen.findByLabelText('Tarefa do check-in')).getByRole('button', { name: 'Desvincular' }))
+    expect(api.experiments.detachTask).not.toHaveBeenCalled()
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Desvincular' }))
+    await waitFor(() => expect(api.experiments.detachTask).toHaveBeenCalledWith(5))
+  })
+
+  it('sem tarefa: criar agora ou usar uma existente (só tarefas raiz)', async () => {
+    api.experiments.get.mockResolvedValue({ ...exp(), periods: [{ period_date: TODAY, state: 'today' }], task: null })
+    const user = await open('#experimentos/5')
+    await user.click(await screen.findByRole('button', { name: 'Criar tarefa do check-in' }))
+    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ title: 'Vou ler 20 min por dia', due_date: TODAY }))
+    await waitFor(() => expect(api.experiments.attachTask).toHaveBeenCalledWith(5, 77))
+    await user.click(screen.getByRole('button', { name: 'Usar tarefa existente' }))
+    await user.type(screen.getByLabelText('Buscar tarefa'), 'Prep')
+    await user.click(await screen.findByRole('button', { name: 'Preparar livro' }))
+    expect(screen.queryByRole('button', { name: 'Sub' })).toBeNull()
+    await waitFor(() => expect(api.experiments.attachTask).toHaveBeenCalledWith(5, 15))
   })
 
   it('pausar e concluir com revisão', async () => {
@@ -238,49 +300,5 @@ describe('Experimentos', () => {
     await user.type(screen.getByLabelText('O que você aprendeu com este experimento?'), 'Mudar o horário')
     await user.click(screen.getByRole('button', { name: 'Concluir experimento' }))
     await waitFor(() => expect(api.experiments.review).toHaveBeenCalledWith(5, { verdict: 'pivot', review: 'Mudar o horário' }))
-  })
-
-  it('checkpoints: executa tarefa e hábito, vincula existente, desvincula e cria hábito já vinculado', async () => {
-    const user = await open('#experimentos/5')
-    await user.click(await screen.findByRole('tab', { name: 'Checkpoints' }))
-    expect(await screen.findByText('Ler 20 min hoje')).toBeTruthy()
-    expect(screen.getByText('Leitura')).toBeTruthy()
-
-    // Concluir tarefa e marcar hábito direto da aba.
-    await user.click(screen.getByRole('checkbox', { name: 'Concluir a tarefa “Ler 20 min hoje”' }))
-    await waitFor(() => expect(api.complete).toHaveBeenCalledWith(9))
-    await user.click(screen.getByRole('checkbox', { name: 'Registrar check-in de hoje de “Leitura”' }))
-    await waitFor(() => expect(api.checkin).toHaveBeenCalledWith(3, { date: TODAY }))
-
-    // Desvincular tarefa existente.
-    await user.click(screen.getByRole('button', { name: 'Desvincular Ler 20 min hoje' }))
-    await waitFor(() => expect(api.experiments.unlink).toHaveBeenCalledWith(5, 'task', 9))
-
-    // Vincular tarefa existente do seletor.
-    await user.click(await screen.findByRole('button', { name: 'Preparar livro' }))
-    await waitFor(() => expect(api.experiments.link).toHaveBeenCalledWith(5, 'task', 15))
-
-    // Criar novo hábito já vinculado ao experimento.
-    await user.click(screen.getByRole('button', { name: 'Novo hábito' }))
-    await user.type(await screen.findByLabelText('Nome'), 'Alongar')
-    await user.click(screen.getByRole('button', { name: 'Salvar' }))
-    await waitFor(() => expect(api.createHabit).toHaveBeenCalled())
-    await waitFor(() => expect(api.experiments.link).toHaveBeenCalledWith(5, 'habit', 88))
-  })
-
-  it('checkpoints: botão “Nova tarefa” pré-preenche recorrência e vincula ao experimento', async () => {
-    const user = await open('#experimentos/5')
-    await user.click(await screen.findByRole('tab', { name: 'Checkpoints' }))
-    const checkpointsRegion = screen.getByRole('region', { name: 'Vincular checkpoint' })
-    await user.click(within(checkpointsRegion).getByRole('button', { name: 'Nova tarefa' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Nova tarefa' })
-    await user.click(within(dialog).getByRole('button', { name: 'Criar tarefa' }))
-    await waitFor(() => expect(api.createTask).toHaveBeenCalled())
-    expect(api.createTask.mock.calls[0][0]).toMatchObject({
-      title: 'Vou ler 20 min por dia',
-      due_date: TODAY,
-      recurrence: { rrule: 'FREQ=DAILY', mode: 'fixed' },
-    })
-    await waitFor(() => expect(api.experiments.link).toHaveBeenCalledWith(5, 'task', 77))
   })
 })

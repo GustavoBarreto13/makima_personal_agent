@@ -154,7 +154,7 @@ def _load_task(task_id: int) -> dict | None:
     """
     rows = run_select(
         """
-        SELECT id, title, type, due_date, due_time, start_at, end_at, completed_at,
+        SELECT id, title, type, due_date, due_time, start_at, end_at, completed_at, skipped,
                google_event_id, deleted_at
         FROM tasks
         WHERE id = %(task_id)s
@@ -185,7 +185,9 @@ def _build_event_payload(task: dict) -> dict:
     # Prefixo "✓ " quando a tarefa está concluída
     title = task["title"] or "(sem título)"
     # Evento fechado sozinho depois de passar não ganha "✓": compromisso não se "conclui".
-    if task.get("completed_at") and task.get("type") != "event":
+    if task.get("skipped"):
+        summary = f"✗ {title}"   # ocorrência de experimento "não fiz"
+    elif task.get("completed_at") and task.get("type") != "event":
         summary = f"✓ {title}"
     else:
         summary = title

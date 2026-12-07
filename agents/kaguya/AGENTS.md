@@ -34,7 +34,7 @@ agents/kaguya/
 ├── habit_strength.py     # motor PURO (sem banco): fórmula da força do hábito (Loop) — fatia 014
 ├── tools_habits.py       # camada de lógica: hábitos + check-ins + histórico — fatia 014
 ├── experiment_adherence.py # motor PURO (sem banco): aderência de experimento (razão simples) — spec 029
-├── tools_experiments.py  # camada de lógica: Tiny Experiments (CRUD + check-in + pausa + review) — spec 029
+├── tools_experiments.py  # camada de lógica: Tiny Experiments (CRUD + check-in = ocorrência da tarefa + pausa + review) — spec 029
 ├── goal_progress.py      # motor PURO (sem banco): progresso de meta (métrica + marcos) — spec 030
 ├── tools_goals.py        # camada de lógica: Metas (CRUD + marcos + vínculo de movimentos + review) — spec 030
 ├── goal_link_providers.py    # registry: vínculo de meta com outro agente (search/resolve) — spec 036
@@ -399,16 +399,26 @@ Camada de lógica (`tools_experiments.py`): `create_experiment`, `list_experimen
 fecha a pausa aberta antes da aderência final) e `list_experiments_due_today()` (para o Meu Dia —
 ativos cuja cadência cai hoje e sem check-in no período). "Hoje" sempre em **UTC-3**.
 
-Persistência: 3 tabelas em `schema_tasks_pg.sql` (`tiny_experiments`, `tiny_experiment_logs` com
-`auto_logged` e `tiny_experiment_links` N:N com `task`/`habit`, `ON DELETE CASCADE`) + índice parcial
-`idx_tiny_experiments_open`. Vínculos (`link_experiment_item`, `unlink_experiment_item`,
-`list_experiment_linkable_items`): concluir uma tarefa vinculada (`_complete_task_on_cursor`) ou
-cumprir um hábito vinculado (`_check_in_on_cursor` + `habit_strength.met_target`) sincroniza
-automaticamente `tiny_experiment_logs` (`done=TRUE, auto_logged=TRUE`, preservando `feeling`/`note`)
-nos experimentos ativos cuja janela contém a data; reabrir/remover check-in só desfaz logs
-`auto_logged=TRUE` sem reflexão e sem outro item cumprido no período. Tarefas recorrentes propagam o
-vínculo em `_generate_next_occurrence` enquanto o experimento não estiver concluído e `end_date >= nxt`.
-`goal_id` (vínculo com Metas) vem da spec 030 (D5).
+**Check-in = ocorrência da tarefa recorrente** (substitui os "checkpoints" N:N). Um experimento tem no máximo
+UMA tarefa (`tiny_experiments.series_id` = `tasks.series_id`), criada junto (`create_experiment(create_task=True,
+task_title?, due_time?, project_id?)`, atômico) ou anexada depois (`attach_experiment_task`; `detach_experiment_task`
+só desfaz o vínculo). A regra sai do experimento, modo `fixed`, âncora = início: diária `FREQ=DAILY;UNTIL=<fim>`;
+semanal `FREQ=WEEKLY;BYDAY=<dia do início>;UNTIL=<fim>` (`UNTIL`, não `COUNT`: mudar as datas só reescreve o `UNTIL`).
+Cada ocorrência é o check-in do período do **seu vencimento**:
+- **concluir** (`_complete_task_on_cursor` → `_checkin_from_occurrence_on_cursor`) grava `done=TRUE, auto_logged, task_id`
+  preservando sensação/nota; a próxima sai do vencimento (não de hoje), para cada período ter a sua;
+- **reabrir** (`_undo_checkin_on_cursor`) apaga o log sem reflexão, ou grava `done=FALSE` se houver nota/sensação;
+- **período encerrado sem concluir** (`close_missed_experiment_occurrences`, job `experiment_missed` às 00:05 + preguiçoso
+  em `list_experiments`/`get_experiment`/`list_my_day`): log `done=FALSE` (nunca sobrescreve um registro), ocorrência
+  fechada como `tasks.skipped` (+ `completed_at`, atividade `skipped`) e a próxima gerada. Pausado só avança a série;
+- **corrigir à mão** (`log_experiment`): "fiz"/"não fiz" no período ainda aberto conclui/pula a ocorrência; num período
+  já fechado só troca o `skipped`. `review_experiment` encerra a série (ocorrência viva para a lixeira, regra desativada);
+  `delete_experiment` mantém a tarefa.
+`tasks.skipped` sai de estatísticas, logbook (contagem) e foco; o logbook mostra "Não fiz". `get_experiment` traz `task`
+e `periods` (linha do tempo do motor puro `timeline()`: `done`/`missed`/`today`/`future`/`paused`/`empty`);
+`get_task_experiment(task_id)` alimenta o painel da tarefa; `list_experiments_due_today` ignora experimentos com tarefa
+(a ocorrência já está no Meu Dia). Hábitos não geram mais check-in. `tiny_experiment_links` é **legado** (não lido nem
+escrito; `scripts/migrate_kaguya_experiment_series.py` converte os vínculos de tarefa). `goal_id` (vínculo com Metas) vem da spec 030 (D5).
 
 ### Metas (spec 030) — `goal_progress.py` + `tools_goals.py`
 
@@ -747,7 +757,7 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
   calendário, views e stats. Listas guardam `context`; o **grupo** também (listas novas herdam; `set_group_context` aplica às existentes).
 - **Data fim / prazo** (`deadline`): `due_date` = quando pretendo fazer; `deadline` = até quando posso terminar (`create_task`/`update_task`, DSL `deadline`).
   Validação: prazo ≥ data. "Atrasada" (Meu Dia, `overdue` do DSL) usa `OVERDUE_DATE_SQL = COALESCE(deadline, due_date)`. `start_date` (adiar) pode passar
-  da data, mas não do prazo. `tools_experiments.list_task_experiments(task_id)` alimenta a seção "Experimentos" do painel da tarefa.
+  da data, mas não do prazo. `tools_experiments.get_task_experiment(task_id)` alimenta a seção "Experimento" do painel da tarefa.
 - **Agenda** (`tools_schedule.py` + `capacity.compute_free_time`): expediente, almoço (`lunch_is_free` decide se conta como livre), acordar/dormir
   (dormir antes de acordar = depois da meia-noite) e exceções por dia. O Meu Dia devolve `free_time = {works, work, general, total}` — o
   tempo livre **do trabalho** e o **geral** (dois buckets). O digest só fala de trabalho em dia de trabalho (regra + exceção do dia).
@@ -764,7 +774,7 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
 - **Excluir lista ≠ arquivar** (`deleted_at`); `list_deleted_projects`/`restore_deleted_project`; `list_projects_due_review` (cadência).
 - **Estatísticas** (`tools_stats.get_stats_payload`, `get_planning_insights`): `StatsPayload` + achados com ação sugerida
   ("você conclui só 30% do que coloca no Meu Dia"). O motor puro (`planning_stats.py`) é testado sem banco.
-- **Toolset do Hermes**: 109 tools (antes 53) — agenda, dependências, templates, logbook, planejamento, metas, experimentos, foco
+- **Toolset do Hermes**: 111 tools (antes 53) — agenda, dependências, templates, logbook, planejamento, metas, experimentos, foco
   (`start_focus_session`…), grupos, fila do Inbox, modo férias, edição em massa, hábitos arquivados. `tests/test_kaguya_toolset_075.py` garante
   nomes únicos, docstring em todas e schema montável pelo FastMCP.
 - **Migração**: `scripts/migrate_kaguya_ds.py` (dry-run por padrão, `--apply` grava) — rodar no VPS **antes** do deploy do backend.

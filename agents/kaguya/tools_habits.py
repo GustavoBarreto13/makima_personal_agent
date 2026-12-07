@@ -739,16 +739,8 @@ def _check_in_on_cursor(cur, habit_id: int, date_iso: str, value: Optional[float
         """,
         (habit_id, date_iso, value),
     )
-    # Sincroniza check-in automático nos Tiny Experiments ativos vinculados a este hábito.
-    from agents.kaguya.tools_experiments import (  # noqa: PLC0415
-        _sync_experiment_logs_for_item_on_cursor,
-        _unsync_experiment_logs_for_item_on_cursor,
-    )
-    ev_date = date.fromisoformat(date_iso)
-    if HS.met_target(value, target_value):
-        _sync_experiment_logs_for_item_on_cursor(cur, "habit", habit_id, ev_date)
-    else:
-        _unsync_experiment_logs_for_item_on_cursor(cur, "habit", habit_id, ev_date)
+    # Hábitos não geram mais check-in de experimento: o check-in do experimento é a ocorrência da
+    # tarefa recorrente dele (tools_experiments, "check-in = ocorrência").
     return True
 
 
@@ -805,8 +797,6 @@ def remove_check_in(habit_id: int, date_iso: Optional[str] = None) -> dict:
             )
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Não havia check-in nesse dia."}
-            from agents.kaguya.tools_experiments import _unsync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
-            _unsync_experiment_logs_for_item_on_cursor(cur, "habit", habit_id, date.fromisoformat(dia))
     return {"status": "ok", "message": "Check-in removido."}
 
 

@@ -15,13 +15,16 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Kaguya — Data fim (prazo):** a tarefa ganha `deadline`, separado da Data (quando pretendo fazer). Aparece no modal, na lista com selo "prazo em N dias", no filtro e conta para "atrasada" no Meu Dia. "Adiar até" pode passar da data, mas não do prazo.
 - **Kaguya — A série termina:** séries recorrentes podem acabar numa data fixa ou depois de N vezes (antes só dava para repetir para sempre).
 - **Kaguya — Promover subtarefa:** botão na lista de subtarefas e na faixa "Subtarefa de…" do modal, com Desfazer.
-- **Kaguya — Experimentos no modal da tarefa:** nova seção para vincular a tarefa como checkpoint; a aba Checkpoints do experimento ganhou busca única no padrão das outras seções.
+- **Kaguya — Check-in do experimento = ocorrência da tarefa:** ao criar um experimento, "Criar a tarefa do check-in" (ligado por padrão) gera uma tarefa recorrente com uma ocorrência por período ("acordar cedo por 5 dias" = 5 vezes). Concluir a ocorrência marca "fiz" no dia dela; o dia que passa sem concluir vira "não fiz" sozinho (job das 00:05) e aparece assim no Concluídas. O detalhe do experimento virou uma linha do tempo de check-ins editável, e o painel da tarefa mostra de qual experimento ela é o check-in (ou deixa usá-la como check-in de um).
 - **Caderno da Kurisu — fechamento da fatia 7c (spec 080, T075):**
   - Marcações de livro agora carregam id oculto (`<!--q:ID-->`): editar o texto de uma marcação na nota atualiza a marcação existente na Frieren em vez de criar duplicata (citações antigas sem id continuam funcionando).
   - Títulos das sessões (`### data · rótulo`) agora incluem local e acompanhantes (Akane), episódio/temporada (Marin/Mai) e intervalo de páginas/capítulos (Frieren), preservando títulos editados pelo usuário. O rótulo faz parte da chave da sessão: dois registros no mesmo dia com rótulos diferentes (cinema e casa, ep. 1–2 e ep. 3) têm um bloco cada na nota e o que você escreve em cada um volta para o registro certo, em vez de ser juntado e bloqueado.
   - **Ligar a um item…** no menu da nota (`POST /api/kurisu/notes/{id}/entity`): vincula uma nota criada à mão a um livro, filme, anime, série ou pessoa sem gerar nota duplicada nem apagar o texto já escrito.
   - Painel **Citado em** (`GET /api/kurisu/items/{agent}/{type}/{id}/mentions`) nas páginas de livro, filme, anime e série, listando as notas do Caderno que mencionam o item (via `/ref` ou `[[link]]`).
   - Cartões gerados **Cofre** (Akane) e **Estantes** (Frieren) na nota do item (somente ida, atualizados automaticamente ao adicionar/remover itens no Cofre ou mudar estantes).
+
+### Removed
+- **Kaguya — Checkpoints de experimento:** sai o vínculo de várias tarefas e hábitos a um experimento (e o "Vincular checkpoint"); agora é uma tarefa por experimento. Migração: `scripts/migrate_kaguya_experiment_series.py`.
 
 ## [0.65.0] - 2026-12-06
 

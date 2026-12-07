@@ -53,7 +53,8 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const [tags, setTags] = useState<string[]>([])
   const [assignees, setAssignees] = useState<PersonOption[]>([])
   const [repeat, setRepeat] = useState<RecurrencePreset>(defaults?.repeat ?? 'none')
-  const [mode, setMode] = useState<RecurrenceMode>('fixed')
+  // Toda série criada pelo app conta pela data da regra ("Data fixa"); o modo "após concluir" saiu da tela.
+  const mode: RecurrenceMode = 'fixed'
   const [seriesEnd, setSeriesEnd] = useState<RecurrenceEnd>({ kind: 'never' })
   const [deadline, setDeadline] = useState('')
   const [gtd, setGtd] = useState<GtdStatus | ''>('')
@@ -163,10 +164,6 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
       }
       for (const s of subs) await kaguyaApi.createTask({ title: s, parent_id: id, project_id: finalProject })
       if (myDay) await kaguyaApi.addToMyDay(id)
-      if (defaults?.experimentId != null) {
-        try { await kaguyaApi.experiments.link(defaults.experimentId, 'task', id) }
-        catch { toast('Tarefa criada, mas não foi possível vinculá-la ao experimento.', { tone: 'error' }) }
-      }
       if (finalProject && columnId !== null && !targets) { try { localStorage.setItem(colKey(finalProject), String(columnId)) } catch { /* sem armazenamento */ } }
 
       k.reload()
@@ -274,13 +271,8 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
                 {presetLabels(effDue || null).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
             )}</Field>
-            {repeat !== 'none' && (
-              <Field label="Próxima vence">{() => (
-                <SegmentedControl<RecurrenceMode> label="Modo da repetição" value={mode} options={[{ value: 'fixed', label: 'Data fixa' }, { value: 'after_completion', label: 'Após concluir' }]} onChange={setMode} />
-              )}</Field>
-            )}
+            {repeat !== 'none' && <RecurrenceEndField end={seriesEnd} onChange={setSeriesEnd} anchor={effDue} />}
           </div>
-          {repeat !== 'none' && <RecurrenceEndField end={seriesEnd} onChange={setSeriesEnd} anchor={effDue} />}
 
           <Field label="Etiquetas">{(c) => <TagInput id={c.id} value={tags} onChange={setTags} />}</Field>
           <Field label="Pessoas" hint="Quem participa ou responde por esta tarefa (cadastro da Komi).">{(c) => (

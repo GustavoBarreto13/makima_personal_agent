@@ -312,6 +312,17 @@ def run_close_past_events() -> None:
         )
 
 
+def run_experiment_missed() -> None:
+    """Fecha os períodos vencidos das tarefas de check-in dos experimentos (Kaguya).
+
+    Chama ``close_missed_experiment_occurrences(force=True)`` direto: idempotente, e a leitura das
+    telas faz o mesmo de forma preguiçosa se este job falhar.
+    """
+    from agents.kaguya.tools_experiments import close_missed_experiment_occurrences
+
+    close_missed_experiment_occurrences(force=True)
+
+
 def run_notifications_purge() -> None:
     """Limpeza diária da Central de Avisos (spec 078).
 

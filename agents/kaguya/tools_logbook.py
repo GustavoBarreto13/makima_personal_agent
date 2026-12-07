@@ -39,6 +39,7 @@ def list_completed(
         ``completed_day`` (dia local), ``project_name`` e ``context``. **Listagem**.
     """
     # Evento fechado sozinho (job close_past_events) não entra nas concluídas: não é "tarefa feita".
+    # Ocorrência de experimento "não fiz" (skipped) aparece na lista marcada, mas fica fora da contagem por dia.
     where = ["t.deleted_at IS NULL", "t.completed_at IS NOT NULL", "t.type <> 'event'"]
     params: dict = {}
     if start_date:
@@ -63,7 +64,7 @@ def list_completed(
     )[0]["n"]
     by_day_rows = run_select(
         f"SELECT {_DAY_LOCAL} AS day, COUNT(*) AS n FROM tasks t JOIN task_projects p ON p.id = t.project_id "
-        f"WHERE {where_sql} GROUP BY 1 ORDER BY 1 DESC",
+        f"WHERE {where_sql} AND NOT t.skipped GROUP BY 1 ORDER BY 1 DESC",  # "não fiz" não conta como feita
         params,
     )
     rows = run_select(

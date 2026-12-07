@@ -440,6 +440,8 @@ CREATE INDEX IF NOT EXISTS idx_tiny_experiment_links_exp
     ON tiny_experiment_links (experiment_id);
 CREATE INDEX IF NOT EXISTS idx_tiny_experiment_links_item
     ON tiny_experiment_links (item_type, item_id);
+-- LEGADO desde "check-in = ocorrência": não é mais lido nem escrito. O experimento aponta para a série
+-- da tarefa (tiny_experiments.series_id, abaixo); scripts/migrate_kaguya_experiment_series.py converte.
 
 
 -- ----------------------------------------------------------------------------
@@ -967,7 +969,7 @@ CREATE TABLE IF NOT EXISTS task_activity (
     task_id     INT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     kind        TEXT NOT NULL CHECK (kind IN (
                     'created', 'completed', 'reopened', 'rescheduled',
-                    'my_day_in', 'my_day_out', 'deferred', 'moved', 'deleted', 'restored')),
+                    'my_day_in', 'my_day_out', 'deferred', 'moved', 'deleted', 'restored', 'skipped')),
     from_value  TEXT,
     to_value    TEXT,
     at          TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -1008,3 +1010,30 @@ CREATE TABLE IF NOT EXISTS app_reminder_log (
     sent_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_app_reminder_log_sent ON app_reminder_log (sent_at);
+
+
+-- ============================================================================
+-- Experimento ↔ série da tarefa: o check-in É a ocorrência
+-- ----------------------------------------------------------------------------
+-- Um experimento tem no máximo UMA tarefa recorrente (a série, tasks.series_id). Cada ocorrência é o
+-- check-in do seu período: concluir = "fiz"; virar o dia sem concluir = "não fiz" (a ocorrência é
+-- encerrada como pulada e a próxima nasce). Ver agents/kaguya/tools_experiments.py.
+-- ============================================================================
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS series_id UUID;
+CREATE INDEX IF NOT EXISTS idx_tiny_experiments_series ON tiny_experiments (series_id)
+    WHERE series_id IS NOT NULL;
+
+-- A ocorrência que originou o check-in (para desfazer ao reabrir e para abrir a tarefa do período).
+ALTER TABLE tiny_experiment_logs ADD COLUMN IF NOT EXISTS task_id INTEGER;
+CREATE INDEX IF NOT EXISTS idx_tiny_experiment_logs_task ON tiny_experiment_logs (task_id)
+    WHERE task_id IS NOT NULL;
+
+-- Ocorrência encerrada sem ter sido feita ("não fiz"). Tem completed_at (sai das listas abertas),
+-- mas não conta como concluída em estatísticas, logbook e foco.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS skipped BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Histórico ganha o evento 'skipped'.
+ALTER TABLE task_activity DROP CONSTRAINT IF EXISTS task_activity_kind_check;
+ALTER TABLE task_activity ADD CONSTRAINT task_activity_kind_check CHECK (kind IN (
+    'created', 'completed', 'reopened', 'rescheduled', 'my_day_in', 'my_day_out', 'deferred',
+    'moved', 'deleted', 'restored', 'skipped'));

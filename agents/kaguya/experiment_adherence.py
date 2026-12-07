@@ -199,3 +199,78 @@ def summary(
         "days_remaining": (end_date - ref).days,
         "is_overdue": status == "active" and ref > end_date,
     }
+
+
+# Estados de um período na linha do tempo do experimento (UI "Check-ins").
+STATE_DONE = "done"        # fiz (check-in com done=True)
+STATE_MISSED = "missed"    # não fiz (check-in com done=False — manual ou fechado sozinho)
+STATE_TODAY = "today"      # período corrente, ainda sem registro
+STATE_FUTURE = "future"    # ainda não chegou
+STATE_PAUSED = "paused"    # sem registro enquanto o experimento está pausado
+STATE_EMPTY = "empty"      # passou sem registro (experimento sem tarefa, check-in manual esquecido)
+
+
+def period_dates(start: date, end_inclusive: date, cadence: str) -> list[date]:
+    """Lista as datas canônicas de todos os períodos de ``start`` a ``end_inclusive``.
+
+    ``daily``: cada dia. ``weekly``: a segunda de cada semana tocada pelo intervalo.
+    Intervalo invertido devolve lista vazia.
+    """
+    if end_inclusive < start:
+        return []
+    step = timedelta(days=7 if cadence == _WEEKLY else 1)
+    d = period_date_for(start, cadence)
+    last = period_date_for(end_inclusive, cadence)
+    out = []
+    while d <= last:
+        out.append(d)
+        d += step
+    return out
+
+
+def timeline(
+    *,
+    start_date: date,
+    end_date: date,
+    cadence: str = _DAILY,
+    status: str = "active",
+    paused_at: Optional[date] = None,
+    logs: Iterable[Mapping] = (),
+    today: Optional[date] = None,
+) -> list[dict]:
+    """Linha do tempo do experimento: um item por período de ``start_date`` a ``end_date``.
+
+    Cada item traz ``period_date`` (ISO), ``state`` (ver ``STATE_*``) e, quando há check-in,
+    ``done``/``feeling``/``note``/``task_id``. O registro manda: um período com check-in é
+    ``done``/``missed`` mesmo que esteja no futuro (backfill antecipado é raro, mas não some).
+
+    Pausa: só a pausa **aberta** é conhecida (o banco guarda o acumulado, não os intervalos), então
+    ``paused`` marca os períodos sem registro de ``paused_at`` até hoje quando o status é ``paused``.
+    """
+    ref = today or _tz_today_sp()
+    current = period_date_for(ref, cadence)
+    by_period = {period_date_for(l["period_date"], cadence): l for l in logs}
+    paused_from = (
+        period_date_for(paused_at, cadence) if status == "paused" and paused_at is not None else None
+    )
+
+    out = []
+    for p in period_dates(start_date, end_date, cadence):
+        log = by_period.get(p)
+        item: dict = {"period_date": p.isoformat()}
+        if log is not None:
+            item["state"] = STATE_DONE if log.get("done") else STATE_MISSED
+            item["done"] = bool(log.get("done"))
+            item["feeling"] = log.get("feeling")
+            item["note"] = log.get("note")
+            item["task_id"] = log.get("task_id")
+        elif p > current:
+            item["state"] = STATE_FUTURE
+        elif paused_from is not None and p >= paused_from:
+            item["state"] = STATE_PAUSED
+        elif p == current:
+            item["state"] = STATE_TODAY
+        else:
+            item["state"] = STATE_EMPTY
+        out.append(item)
+    return out

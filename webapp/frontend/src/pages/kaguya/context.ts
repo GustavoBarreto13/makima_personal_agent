@@ -56,7 +56,6 @@ export interface NewTaskDefaults {
   duration?: number
   myDay?: boolean
   repeat?: RecurrencePreset
-  experimentId?: number
 }
 
 /** Abre os formulários de organização (lista, grupo, smart-list, locais). Sem argumento = criar. */

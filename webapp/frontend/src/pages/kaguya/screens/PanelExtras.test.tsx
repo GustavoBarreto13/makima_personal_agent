@@ -12,7 +12,7 @@ import { todayISO } from '../../../design/core/format'
 
 const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), listTasks: vi.fn(), getTask: vi.fn(), updateTask: vi.fn(), setTimeBlock: vi.fn(), clearTimeBlock: vi.fn(), listColumns: vi.fn(),
-  listContexts: vi.fn(), listPeople: vi.fn(), createPerson: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve([])) },
+  listContexts: vi.fn(), listPeople: vi.fn(), createPerson: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) },
   focus: { active: vi.fn() },
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))
@@ -113,11 +113,12 @@ describe('Painel — propriedades extras', () => {
     expect(screen.queryByLabelText('Coluna do quadro')).toBeNull()
   })
 
-  it('modo da repetição aparece só em tarefas recorrentes e regrava a regra', async () => {
-    api.getTask.mockResolvedValue(base({ recurrence: { active: true, rrule: 'FREQ=WEEKLY', mode: 'fixed' }, recurrence_text: 'toda semana' }))
+  it('série recorrente: sem campo de modo; "Termina após N vezes" regrava a regra em data fixa', async () => {
+    api.getTask.mockResolvedValue(base({ recurrence: { active: true, rrule: 'FREQ=WEEKLY', mode: 'after_completion' }, recurrence_text: 'toda semana' }))
     const user = await open()
-    await user.click(await within(await screen.findByRole('group', { name: 'Modo da repetição' })).findByRole('button', { name: 'Após concluir' }))
-    await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { recurrence: { rrule: 'FREQ=WEEKLY', mode: 'after_completion' } }))
+    expect(screen.queryByRole('group', { name: 'Modo da repetição' })).toBeNull()
+    await user.click(await within(await screen.findByRole('group', { name: 'Fim da série' })).findByRole('button', { name: 'Após N vezes' }))
+    await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { recurrence: { rrule: 'FREQ=WEEKLY;COUNT=5', mode: 'fixed' } }))
   })
 })
 

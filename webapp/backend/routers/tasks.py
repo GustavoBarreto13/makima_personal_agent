@@ -101,7 +101,7 @@ from agents.kaguya.tools_experiments import (
     create_experiment, list_experiments, get_experiment, update_experiment,
     delete_experiment, log_experiment, remove_log, pause_experiment,
     resume_experiment, review_experiment, list_experiments_due_today,
-    list_task_experiments, link_experiment_item, unlink_experiment_item, list_experiment_linkable_items,
+    get_task_experiment, attach_experiment_task, detach_experiment_task,
 )
 # Metas — spec 030 (camada de lógica em agents/kaguya/tools_goals.py).
 from agents.kaguya.tools_goals import (
@@ -468,6 +468,11 @@ class CreateExperimentBody(BaseModel):
     why: Optional[str] = None
     hypothesis: Optional[str] = None
     cadence: Literal["daily", "weekly"] = "daily"
+    # Tarefa do check-in criada junto (cada ocorrência = o check-in de um período).
+    create_task: bool = False
+    task_title: Optional[str] = None
+    due_time: Optional[str] = None                      # HH:MM
+    project_id: Optional[int] = None                    # padrão: Inbox
 
 
 class UpdateExperimentBody(BaseModel):
@@ -494,10 +499,9 @@ class ReviewExperimentBody(BaseModel):
     review: str
 
 
-class LinkExperimentItemBody(BaseModel):
-    """Body de vínculo/desvínculo de uma tarefa ou hábito a um Tiny Experiment (N:N)."""
-    item_type: Literal["task", "habit"]
-    item_id: int
+class AttachExperimentTaskBody(BaseModel):
+    """Body para usar uma tarefa existente como a tarefa do check-in do experimento."""
+    task_id: int
 
 
 # ── Metas — spec 030 ──────────────────────────────────────────────────────────
@@ -1582,16 +1586,6 @@ def experiments_due_today_route(user: dict = Depends(require_user)) -> list[dict
     return list_experiments_due_today()  # listagem — sem _check_result
 
 
-@router.get("/experiments/linkable")
-def experiment_linkable_route(
-    item_type: Literal["task", "habit"] = Query(..., description="task | habit"),
-    experiment_id: Optional[int] = Query(None, description="Experimento alvo (marca already_linked)"),
-    user: dict = Depends(require_user),
-) -> list[dict]:
-    """Tarefas abertas ou hábitos ativos vinculáveis a um Tiny Experiment."""
-    return list_experiment_linkable_items(item_type, experiment_id)  # listagem — sem _check_result
-
-
 @router.post("/experiments", status_code=201)
 def create_experiment_route(body: CreateExperimentBody, user: dict = Depends(require_user)) -> dict:
     """Cria um experimento (400 se ``end_date < start_date`` ou cadência inválida)."""
@@ -1660,20 +1654,18 @@ def review_experiment_route(
     return _check_result(review_experiment(experiment_id, body.verdict, body.review))
 
 
-@router.post("/experiments/{experiment_id}/link")
-def link_experiment_item_route(
-    experiment_id: int, body: LinkExperimentItemBody, user: dict = Depends(require_user)
+@router.post("/experiments/{experiment_id}/task")
+def attach_experiment_task_route(
+    experiment_id: int, body: AttachExperimentTaskBody, user: dict = Depends(require_user)
 ) -> dict:
-    """Vincula uma tarefa ou hábito (N:N) a um Tiny Experiment."""
-    return _check_result(link_experiment_item(experiment_id, body.item_type, body.item_id))
+    """Usa uma tarefa existente como a tarefa do check-in (a repetição dela vira a do experimento)."""
+    return _check_result(attach_experiment_task(experiment_id, body.task_id))
 
 
-@router.post("/experiments/{experiment_id}/unlink")
-def unlink_experiment_item_route(
-    experiment_id: int, body: LinkExperimentItemBody, user: dict = Depends(require_user)
-) -> dict:
-    """Desvincula uma tarefa ou hábito de um Tiny Experiment (o item permanece intacto)."""
-    return _check_result(unlink_experiment_item(experiment_id, body.item_type, body.item_id))
+@router.delete("/experiments/{experiment_id}/task")
+def detach_experiment_task_route(experiment_id: int, user: dict = Depends(require_user)) -> dict:
+    """Desvincula a tarefa do check-in (a tarefa continua; o check-in volta a ser manual)."""
+    return _check_result(detach_experiment_task(experiment_id))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2361,10 +2353,10 @@ def projects_due_review_route(user: dict = Depends(require_user)) -> list:
 # rotas estáticas (my-day, kanban-views, tags, calendar, habits, etc.).
 # Se estiver antes delas, o FastAPI captura "/my-day" como task_id="my-day",
 # falha ao converter para int e devolve 422 para todas essas rotas.
-@router.get("/{task_id:int}/experiments")
-def task_experiments_route(task_id: int, user: dict = Depends(require_user)) -> list[dict]:
-    """Experimentos vinculáveis à tarefa (``linked`` = já é checkpoint), para a seção do painel."""
-    return list_task_experiments(task_id)  # listagem — sem _check_result
+@router.get("/{task_id:int}/experiment")
+def task_experiment_route(task_id: int, user: dict = Depends(require_user)) -> dict:
+    """O experimento de que a tarefa é o check-in (ou os que ainda não têm tarefa), para o painel."""
+    return get_task_experiment(task_id)  # leitura — sem _check_result
 
 
 @router.get("/{task_id:int}")

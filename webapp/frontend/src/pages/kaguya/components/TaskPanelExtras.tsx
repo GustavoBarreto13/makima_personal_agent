@@ -14,7 +14,7 @@ import { leadOptionsFor, leadToSelect, selectToLead } from '../lib/reminder'
 import { parseEnd, withEnd } from '../lib/recurrence'
 import { RecurrenceEndField } from './RecurrenceEnd'
 import { safe, useLoad } from '../lib/useLoad'
-import type { Column, Person, RecurrenceMode, Task, TaskContext, TaskType, WorkContext } from '../types'
+import type { Column, Person, Task, TaskContext, TaskType, WorkContext } from '../types'
 
 type Save = (p: Parameters<typeof kaguyaApi.updateTask>[1], ok?: string) => Promise<void>
 
@@ -108,7 +108,6 @@ export function useTaskExtras(task: Task, save: Save) {
   const waitingPerson = task.waiting_person_id ? people.all.find((p) => p.id === task.waiting_person_id) : undefined
   const waitingValue: PersonOption[] = task.waiting_person_id ? [waitingPerson ? opt(waitingPerson) : { id: task.waiting_person_id, name: 'Pessoa da Komi' }] : []
   const ctxs = contexts.state.status === 'ok' ? contexts.state.data : []
-  const mode: RecurrenceMode = task.recurrence?.mode ?? 'fixed'
 
   const type = (
     <Field label="Tipo">{() => (
@@ -160,23 +159,12 @@ export function useTaskExtras(task: Task, save: Save) {
     )}</Field>
   )
 
-  const recurrenceMode = task.recurrence?.active ? (
-    <Field label="Próxima vence" hint={mode === 'fixed' ? 'Na data da regra, mesmo que você atrase.' : 'Conta a partir do dia em que você concluir.'}>{() => (
-      <SegmentedControl<RecurrenceMode>
-        label="Modo da repetição"
-        value={mode}
-        options={[{ value: 'fixed', label: 'Data fixa' }, { value: 'after_completion', label: 'Após concluir' }]}
-        onChange={(m) => void save({ recurrence: { rrule: task.recurrence!.rrule, mode: m } })}
-      />
-    )}</Field>
-  ) : null
-
   // Fim da série: grava na hora, mantendo a regra e o modo.
   const recurrenceEnd = task.recurrence?.active ? (
     <RecurrenceEndField
       end={parseEnd(task.recurrence.rrule)}
       anchor={task.due_date}
-      onChange={(e) => void save({ recurrence: { rrule: withEnd(task.recurrence!.rrule, e), mode } })}
+      onChange={(e) => void save({ recurrence: { rrule: withEnd(task.recurrence!.rrule, e), mode: 'fixed' } })}
     />
   ) : null
 
@@ -196,11 +184,11 @@ export function useTaskExtras(task: Task, save: Save) {
   const hasBlock = startMin !== null
   const setDuration = (minutes: number) => (hasBlock ? block({ duration: minutes }) : save({ duration_min: minutes || null }))
 
-  return { type, time, remind, column, where, recurrenceMode, recurrenceEnd, people: peopleField, waiting, setDuration }
+  return { type, time, remind, column, where, recurrenceEnd, people: peopleField, waiting, setDuration }
 }
 
 /** Todos os extras em sequência (a ordem do painel lateral original). */
 export function TaskPanelExtras({ task, save }: { task: Task; save: Save }) {
   const x = useTaskExtras(task, save)
-  return <>{x.type}{x.time}{x.remind}<div className="kn-props">{x.column}{x.where}{x.recurrenceMode}</div>{x.recurrenceEnd}{x.people}{x.waiting}</>
+  return <>{x.type}{x.time}{x.remind}<div className="kn-props">{x.column}{x.where}</div>{x.recurrenceEnd}{x.people}{x.waiting}</>
 }

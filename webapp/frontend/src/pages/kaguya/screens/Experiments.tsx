@@ -1,38 +1,51 @@
-// Experimentos (Tiny Experiments): testes com prazo. A aderência mede o esforço e perdoa uma falha isolada. A lista traz os
-// ativos/pausados (com “Fiz hoje” rápido) e os concluídos com o veredicto; o detalhe (DetailPage do DS) tem o tracker de
-// check-ins por período (com backfill e correção) e a revisão de encerramento.
+// Experimentos (Tiny Experiments): testes com prazo. A aderência mede o esforço e perdoa uma falha isolada.
+// Check-in = ocorrência: o experimento pode ter UMA tarefa recorrente, e cada ocorrência é o check-in do seu período
+// (concluir = fiz; o período passar sem concluir = não fiz). Sem tarefa, o check-in é manual ("Fiz hoje").
+// A lista traz ativos/pausados e concluídos; o detalhe (DetailPage do DS) tem a aba Check-ins — a tarefa no topo e a
+// linha do tempo dos períodos, editável — e a revisão de encerramento.
 
 import { useCallback, useState } from 'react'
-import { Button, Chip, DatePicker, DetailPage, EmptyState, ErrorState, Field, Icon, IconButton, Input, LoadingState, Page, ProgressBar, SectionHeader, Textarea, confirm, toast } from '../../../design'
+import { Button, Chip, DetailPage, EmptyState, ErrorState, Field, Icon, Input, LoadingState, Page, ProgressBar, SectionHeader, Textarea, confirm, toast } from '../../../design'
+import type { IconName } from '../../../design'
 import { getAgent } from '../../../design/core/agents'
 import { fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { ExperimentModal } from '../components/GoalModals'
-import { HabitModal } from '../components/HabitModal'
 import { useKaguya } from '../context'
 import { useLoad } from '../lib/useLoad'
-import type { Experiment, ExperimentLinkableItem, ExperimentLinkedHabit, ExperimentLinkedTask, ExperimentLinkType, ExperimentLog, ExperimentVerdict } from '../types'
+import type { Experiment, ExperimentPeriod, ExperimentPeriodState, ExperimentTask, ExperimentVerdict, Task } from '../types'
 
 const HUE = getAgent('kaguya').hue
 const VERDICTS: { value: ExperimentVerdict; label: string }[] = [{ value: 'persist', label: 'Persistir' }, { value: 'pause', label: 'Pausar' }, { value: 'pivot', label: 'Pivotar' }]
 const VERDICT_LABEL = Object.fromEntries(VERDICTS.map((v) => [v.value, v.label])) as Record<ExperimentVerdict, string>
-const LINK_TYPES: { value: ExperimentLinkType; label: string }[] = [{ value: 'task', label: 'Tarefa' }, { value: 'habit', label: 'Hábito' }]
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
 const cadenceLabel = (c: string) => (c === 'weekly' ? 'Semanal' : 'Diária')
-const linkedSummary = (e: Pick<Experiment, 'linked_tasks_count' | 'linked_habits_count'>): string => {
-  const parts: string[] = []
-  const t = e.linked_tasks_count ?? 0
-  const h = e.linked_habits_count ?? 0
-  if (t > 0) parts.push(`${t} ${t === 1 ? 'tarefa' : 'tarefas'}`)
-  if (h > 0) parts.push(`${h} ${h === 1 ? 'hábito' : 'hábitos'}`)
-  return parts.join(' · ')
-}
 export function expDeadline(e: Pick<Experiment, 'is_overdue' | 'days_remaining'>): string {
   if (e.is_overdue) return `atrasado ${Math.abs(e.days_remaining)}d`
   if (e.days_remaining === 0) return 'termina hoje'
   if (e.days_remaining < 0) return 'encerrado'
   return `faltam ${e.days_remaining}d`
+}
+
+const STATE: Record<ExperimentPeriodState, { label: string; icon: IconName }> = {
+  done: { label: 'Fiz', icon: 'check' },
+  missed: { label: 'Não fiz', icon: 'close' },
+  today: { label: 'Hoje', icon: 'clock' },
+  future: { label: 'Ainda não', icon: 'calendar' },
+  paused: { label: 'Pausado', icon: 'pause' },
+  empty: { label: 'Sem registro', icon: 'minus' },
+}
+
+/** "Fiz hoje": com tarefa, conclui a ocorrência aberta (que vira o check-in); sem tarefa, registra à mão. */
+async function doneToday(exp: Experiment, today: string): Promise<void> {
+  const live = exp.task && 'id' in exp.task ? exp.task : null
+  if (exp.has_task && live && live.due_date && live.due_date <= today) {
+    const res = await kaguyaApi.complete(live.id, true)
+    if (res.status === 'error') throw new Error(res.message ?? 'Não foi possível concluir a tarefa.')
+    return
+  }
+  await kaguyaApi.experiments.log(exp.id, { period_date: today, done: true })
 }
 
 function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number) => void; onCheckin: (e: Experiment) => void }) {
@@ -46,7 +59,7 @@ function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number
         {done && exp.verdict && <Chip on>{VERDICT_LABEL[exp.verdict]}</Chip>}
       </div>
       {exp.why && <p className="ds-hint">{exp.why}</p>}
-      <p className="ds-mono kn-goal-meta">{[cadenceLabel(exp.cadence), done ? `aderência final ${exp.adherence_pct}%` : expDeadline(exp), linkedSummary(exp), exp.goal_title ? `meta: ${exp.goal_title}` : ''].filter(Boolean).join(' · ')}</p>
+      <p className="ds-mono kn-goal-meta">{[cadenceLabel(exp.cadence), done ? `aderência final ${exp.adherence_pct}%` : expDeadline(exp), exp.has_task ? 'com tarefa' : 'check-in manual', exp.goal_title ? `meta: ${exp.goal_title}` : ''].filter(Boolean).join(' · ')}</p>
       <ProgressBar value={exp.adherence_pct} label={`Aderência de ${exp.title}: ${exp.adherence_pct}% (${exp.periods_done} de ${exp.periods_expected})`} />
       <p className="ds-hint">Aderência {exp.adherence_pct}% · {exp.periods_done}/{exp.periods_expected}</p>
       {done && exp.review && <p>“{exp.review}”</p>}
@@ -68,7 +81,7 @@ export function Experiments() {
   const [modal, setModal] = useState(false)
   const open = (id: number) => k.goto({ view: 'experiments', id })
   const checkin = async (e: Experiment) => {
-    try { await kaguyaApi.experiments.log(e.id, { period_date: k.today, done: true }); toast('Check-in de hoje registrado.', { tone: 'success' }); k.reload() }
+    try { await doneToday(e, k.today); toast('Check-in de hoje registrado.', { tone: 'success' }); k.reload() }
     catch (err) { toast(reason(err, 'Não foi possível registrar o check-in.'), { tone: 'error' }) }
   }
   return (
@@ -99,27 +112,136 @@ export function Experiments() {
   )
 }
 
-const feelingLabel = (n: number | null) => (n == null ? '—' : `${n}/5`)
+/** Faixa da tarefa do check-in: a tarefa, ou como ligar uma (criar agora / usar uma existente). */
+function TaskStrip({ exp, task, onChanged }: { exp: Experiment; task: ExperimentTask | null; onChanged: () => void }) {
+  const k = useKaguya()
+  const [picking, setPicking] = useState(false)
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<Task[]>([])
+  const completed = exp.status === 'completed'
+
+  const run = async (fn: () => Promise<unknown>, fallback: string, ok: string) => {
+    try { await fn(); toast(ok, { tone: 'success' }); onChanged() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) }
+  }
+  const search = async (q: string) => {
+    setQuery(q)
+    if (q.trim().length < 2) { setFound([]); return }
+    try { setFound((await kaguyaApi.search(q.trim())).filter((t) => !t.parent_id && !t.completed_at).slice(0, 8)) } catch { setFound([]) }
+  }
+  const createNow = () => run(async () => {
+    const res = await kaguyaApi.createTask({ title: exp.title, due_date: exp.start_date > k.today ? exp.start_date : k.today })
+    if (res.id == null) throw new Error('Não foi possível criar a tarefa.')
+    await kaguyaApi.experiments.attachTask(exp.id, res.id)
+  }, 'Não foi possível criar a tarefa do check-in.', 'Tarefa do check-in criada.')
+  const detach = async () => {
+    const ok = await confirm({ title: 'Desvincular a tarefa?', body: 'A tarefa continua na lista com a repetição dela; daqui em diante o check-in do experimento é manual.', confirmLabel: 'Desvincular' })
+    if (ok) await run(() => kaguyaApi.experiments.detachTask(exp.id), 'Não foi possível desvincular.', 'Tarefa desvinculada.')
+  }
+
+  if (task) {
+    const meta = [task.recurrence_text, task.completed ? 'série encerrada' : task.due_date ? `próxima ${fmtDate(task.due_date)}${task.due_time ? ` ${task.due_time}` : ''}` : '', task.project_name].filter(Boolean).join(' · ')
+    return (
+      <div className="kn-exp-task" aria-label="Tarefa do check-in">
+        <Icon name="recurring" size={16} />
+        <div className="kn-exp-task-b">
+          <button type="button" className="kn-goal-title" onClick={() => k.openTask(task.id)}>{task.title}</button>
+          {meta && <span className="ds-mono kn-goal-meta">{meta}</span>}
+        </div>
+        <Button variant="ghost" onClick={() => k.openTask(task.id)}>Abrir tarefa</Button>
+        {!completed && <Button variant="ghost" icon="close" onClick={() => void detach()}>Desvincular</Button>}
+      </div>
+    )
+  }
+  if (completed) return <p className="ds-hint">Check-in manual.</p>
+  return (
+    <div className="kn-exp-task kn-exp-task-empty" aria-label="Tarefa do check-in">
+      <p className="ds-hint">Sem tarefa, o check-in é manual. Com uma, cada ocorrência vira o check-in do período e o dia que passar sem ela fica como “não fiz”.</p>
+      <div className="kn-quick-i">
+        <Button icon="add" onClick={() => void createNow()}>Criar tarefa do check-in</Button>
+        <Button variant="ghost" icon="link" onClick={() => setPicking((p) => !p)}>Usar tarefa existente</Button>
+      </div>
+      {picking && (
+        <>
+          <Input aria-label="Buscar tarefa" placeholder="Buscar tarefa…" value={query} onChange={(e) => void search(e.target.value)} />
+          <p className="ds-hint">A repetição da tarefa passa a ser a do experimento.</p>
+          {found.length > 0 && (
+            <ul className="kn-sublist kn-found">
+              {found.map((t) => (
+                <li key={t.id}>
+                  <Icon name="checklist" size={14} />
+                  <button type="button" className="kn-main" onClick={() => void run(() => kaguyaApi.experiments.attachTask(exp.id, t.id), 'Não foi possível usar esta tarefa.', 'A tarefa agora é o check-in do experimento.')}>
+                    <span className="kn-title">{t.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Uma linha da linha do tempo; clicar abre a edição (fiz/não fiz, sensação, nota). */
+function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: ExperimentPeriod; open: boolean; onToggle: () => void; onSaved: () => void }) {
+  const [done, setDone] = useState(p.done ?? true)
+  const [feeling, setFeeling] = useState<number | null>(p.feeling ?? null)
+  const [note, setNote] = useState(p.note ?? '')
+  const [saving, setSaving] = useState(false)
+  const st = STATE[p.state]
+  const editable = exp.status !== 'completed' && p.state !== 'future'
+  // Na semanal o período é a segunda-feira, que pode ser antes do início: o backend recusa datas fora do intervalo.
+  const day = p.period_date < exp.start_date ? exp.start_date : p.period_date
+  const label = exp.cadence === 'weekly' ? `semana de ${fmtDate(p.period_date)}` : fmtDate(p.period_date)
+
+  const save = async () => {
+    setSaving(true)
+    try { await kaguyaApi.experiments.log(exp.id, { period_date: day, done, feeling, note: note.trim() || null }); toast('Check-in salvo.', { tone: 'success' }); onSaved() }
+    catch (e) { toast(reason(e, 'Não foi possível salvar o check-in.'), { tone: 'error' }) } finally { setSaving(false) }
+  }
+  const remove = async () => {
+    try { await kaguyaApi.experiments.removeLog(exp.id, day); toast('Registro removido.', { tone: 'success' }); onSaved() }
+    catch (e) { toast(reason(e, 'Não foi possível remover o registro.'), { tone: 'error' }) }
+  }
+
+  return (
+    <li className={`kn-period kn-period-${p.state}${open ? ' kn-period-open' : ''}`}>
+      <button type="button" className="kn-period-h" disabled={!editable} aria-expanded={editable ? open : undefined} aria-label={`${label}: ${st.label}`} onClick={onToggle}>
+        <span className="kn-period-dot"><Icon name={st.icon} size={12} strokeWidth={3} /></span>
+        <span className="kn-period-d">{label}</span>
+        <span className="kn-period-s">{st.label}</span>
+        {p.feeling != null && <span className="ds-mono">{p.feeling}/5</span>}
+        {p.note && <span className="kn-period-n">{p.note}</span>}
+      </button>
+      {open && editable && (
+        <div className="kn-period-edit">
+          <div className="kn-chips" role="group" aria-label="Fez?">
+            <Chip on={done} aria-pressed={done} icon="check" onClick={() => setDone(true)}>Fiz</Chip>
+            <Chip on={!done} aria-pressed={!done} icon="close" onClick={() => setDone(false)}>Não fiz</Chip>
+          </div>
+          <div className="kn-chips" role="group" aria-label="Sensação de 1 a 5">
+            {[1, 2, 3, 4, 5].map((n) => <Chip key={n} on={feeling === n} aria-pressed={feeling === n} aria-label={`Sensação ${n}`} onClick={() => setFeeling(feeling === n ? null : n)}>{n}</Chip>)}
+          </div>
+          <Field label="Nota (opcional)">{(c) => <Input {...c} value={note} placeholder="Como foi?" onChange={(e) => setNote(e.target.value)} />}</Field>
+          <div className="kn-quick-i">
+            <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
+            {p.done !== undefined && <Button variant="ghost" icon="delete" onClick={() => void remove()}>Remover registro</Button>}
+          </div>
+        </div>
+      )}
+    </li>
+  )
+}
 
 export function ExperimentDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.experiments.get(id), [id, k.rev])
-  const [tab, setTab] = useState('tracker')
+  const [tab, setTab] = useState('checkins')
   const [editing, setEditing] = useState(false)
-  const [date, setDate] = useState(k.today)
-  const [done, setDone] = useState(true)
-  const [feeling, setFeeling] = useState<number | null>(null)
-  const [note, setNote] = useState('')
+  const [openPeriod, setOpenPeriod] = useState<string | null>(null)
   const [verdict, setVerdict] = useState<ExperimentVerdict | null>(null)
   const [review, setReview] = useState('')
   const [concluding, setConcluding] = useState(false)
-  const [linkType, setLinkType] = useState<ExperimentLinkType>('task')
-  const [linkQuery, setLinkQuery] = useState('')
-  const [newHabit, setNewHabit] = useState(false)
-  const linkables = useLoad<ExperimentLinkableItem[]>(() => kaguyaApi.experiments.linkable(linkType, id), [linkType, id, k.rev])
-  const linkOptions = (linkables.state.status === 'ok' ? linkables.state.data : [])
-    .filter((l) => !l.already_linked && l.label.toLowerCase().includes(linkQuery.trim().toLowerCase()))
-    .slice(0, 8)
   const back = useCallback(() => k.goto({ view: 'experiments' }), [k])
 
   const run = async (fn: () => Promise<unknown>, fallback: string, ok?: string) => {
@@ -130,60 +252,10 @@ export function ExperimentDetail({ id }: { id: number }) {
   if (state.status === 'error') return <Page wide><ErrorState onRetry={retry} /></Page>
   const exp = state.data
   const completed = exp.status === 'completed'
-  const logs = exp.logs ?? []
-  const links = exp.links ?? { tasks: [], habits: [] }
+  const periods = exp.periods ?? []
+  const task = exp.task && 'title' in exp.task ? exp.task : null
+  const counts = periods.reduce((acc, p) => ({ ...acc, [p.state]: (acc[p.state] ?? 0) + 1 }), {} as Partial<Record<ExperimentPeriodState, number>>)
 
-  const toggleLinkedTask = async (t: ExperimentLinkedTask) => {
-    try {
-      if (t.completed) {
-        await kaguyaApi.reopen(t.id)
-        toast('Tarefa reaberta.', { tone: 'success' })
-      } else {
-        const res = await kaguyaApi.complete(t.id)
-        if (res.needs_cascade) {
-          const ok = await confirm({
-            title: `Concluir “${t.title}” e suas subtarefas?`,
-            body: res.message ?? 'Esta tarefa tem subtarefas abertas.',
-            confirmLabel: 'Concluir todas',
-          })
-          if (!ok) return
-          await kaguyaApi.complete(t.id, true)
-        }
-        toast('Checkpoint concluído.', { tone: 'success' })
-      }
-      k.reload()
-    } catch (e) {
-      toast(reason(e, 'Não foi possível atualizar a tarefa.'), { tone: 'error' })
-    }
-  }
-
-  const toggleLinkedHabit = async (h: ExperimentLinkedHabit) => {
-    try {
-      if (h.done_today) {
-        await kaguyaApi.removeCheckin(h.id, k.today)
-        toast('Check-in do hábito removido.', { tone: 'success' })
-      } else {
-        await kaguyaApi.checkin(h.id, h.target_value != null ? { date: k.today, value: h.target_value } : { date: k.today })
-        toast('Check-in do hábito registrado.', { tone: 'success' })
-      }
-      k.reload()
-    } catch (e) {
-      toast(reason(e, 'Não foi possível atualizar o hábito.'), { tone: 'error' })
-    }
-  }
-
-  // Corrigir um check-in: o período é grampeado em [início, fim] — na cadência semanal o registro guarda a segunda-feira,
-  // que pode ser ANTES do início (semana parcial) e o backend recusaria reenviá-la.
-  const editLog = (log: ExperimentLog) => {
-    setDate(log.period_date < exp.start_date ? exp.start_date : log.period_date > exp.end_date ? exp.end_date : log.period_date)
-    setDone(log.done); setFeeling(log.feeling); setNote(log.note ?? '')
-  }
-  const submitCheckin = async () => {
-    if (!date) { toast('Escolha uma data.', { tone: 'error' }); return }
-    if (await run(() => kaguyaApi.experiments.log(id, { period_date: date, done, feeling, note: note.trim() || null }), 'Não foi possível registrar o check-in.', 'Check-in registrado.')) {
-      setFeeling(null); setNote(''); setDone(true)
-    }
-  }
   const conclude = async () => {
     if (!verdict) { toast('Escolha um veredicto.', { tone: 'error' }); return }
     if (!review.trim()) { toast('Escreva o aprendizado.', { tone: 'error' }); return }
@@ -192,169 +264,31 @@ export function ExperimentDetail({ id }: { id: number }) {
     setConcluding(false)
   }
 
-  const tracker = (
+  const checkins = (
     <>
       <ProgressBar value={exp.adherence_pct} label={`Aderência: ${exp.adherence_pct}%`} />
-      <p className="ds-hint">Aderência {exp.adherence_pct}% · {exp.periods_done}/{exp.periods_expected} períodos</p>
+      <p className="ds-hint">Aderência {exp.adherence_pct}% · {exp.periods_done}/{exp.periods_expected} períodos{counts.missed ? ` · ${counts.missed} não ${counts.missed === 1 ? 'feito' : 'feitos'}` : ''}</p>
       {(exp.why || exp.hypothesis) && (
         <div>{exp.why && <p><b>Por quê:</b> {exp.why}</p>}{exp.hypothesis && <p><b>Hipótese:</b> {exp.hypothesis}</p>}</div>
       )}
-      {logs.length === 0 ? <p className="ds-hint">Nenhum check-in ainda.</p> : (
-        <table className="kn-tracker">
-          <caption className="ds-hint">Check-ins por período</caption>
-          <thead><tr><th scope="col">Período</th><th scope="col">Fez?</th><th scope="col">Sensação</th><th scope="col">Nota</th><th scope="col"><span className="kn-sr">Ações</span></th></tr></thead>
-          <tbody>
-            {logs.map((log) => (
-              <tr key={log.id}>
-                <td>{fmtDate(log.period_date)}</td>
-                <td><Icon name={log.done ? 'check' : 'close'} size={14} aria-label={log.done ? 'Fez' : 'Não fez'} /></td>
-                <td className="ds-mono">{feelingLabel(log.feeling)}</td>
-                <td>{log.note ?? (log.auto_logged ? 'automático' : '—')}</td>
-                <td>
-                  {!completed && (
-                    <span className="kn-quick-i">
-                      <IconButton icon="edit" label={`Corrigir o check-in de ${fmtDate(log.period_date)}`} size={14} onClick={() => editLog(log)} />
-                      <IconButton icon="delete" label={`Remover o check-in de ${fmtDate(log.period_date)}`} size={14} onClick={() => void run(() => kaguyaApi.experiments.removeLog(id, log.period_date), 'Não foi possível remover o check-in.', 'Check-in removido.')} />
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {!completed && (
-        <section aria-label="Registrar check-in">
-          <SectionHeader title="Registrar ou corrigir um check-in" />
-          <div className="kn-props">
-            <Field label="Dia">{(c) => <DatePicker id={c.id} value={date} onChange={setDate} />}</Field>
-            <Field label="Fez?">{() => (
-              <div className="kn-chips" role="group" aria-label="Fez?">
-                <Chip on={done} aria-pressed={done} onClick={() => setDone(true)}>Sim</Chip>
-                <Chip on={!done} aria-pressed={!done} onClick={() => setDone(false)}>Não</Chip>
-              </div>
-            )}</Field>
-            <Field label="Sensação">{() => (
-              <div className="kn-chips" role="group" aria-label="Sensação de 1 a 5">
-                {[1, 2, 3, 4, 5].map((n) => <Chip key={n} on={feeling === n} aria-pressed={feeling === n} aria-label={`Sensação ${n}`} onClick={() => setFeeling(feeling === n ? null : n)}>{n}</Chip>)}
-              </div>
-            )}</Field>
-          </div>
-          <Field label="Nota (opcional)">{(c) => <Input {...c} value={note} placeholder="Como foi?" onChange={(e) => setNote(e.target.value)} />}</Field>
-          <div><Button variant="primary" onClick={() => void submitCheckin()}>Salvar check-in</Button></div>
-        </section>
-      )}
-    </>
-  )
-
-  const unlink = (type: ExperimentLinkType, itemId: number, label: string) =>
-    <IconButton icon="close" label={`Desvincular ${label}`} size={14} onClick={() => void run(() => kaguyaApi.experiments.unlink(id, type, itemId), 'Não foi possível desvincular.', 'Item desvinculado.')} />
-
-  const taskMeta = (t: ExperimentLinkedTask) => [
-    t.due_date ? `${fmtDate(t.due_date)}${t.due_time ? ` ${t.due_time}` : ''}` : '',
-    t.is_recurring ? 'recorrente' : '',
-    t.in_my_day ? 'Meu Dia' : '',
-    t.completed ? 'concluída' : '',
-  ].filter(Boolean).join(' · ')
-
-  const checkpoints = (
-    <>
-      {links.tasks.length > 0 && (
-        <section aria-label="Tarefas vinculadas">
-          <SectionHeader title="Tarefas" mono={`${links.tasks.filter((t) => t.completed).length}/${links.tasks.length} concluídas`} />
-          <ul className="kn-sublist">
-            {links.tasks.map((t) => (
-              <li key={t.id} className={t.completed ? 'kn-ms-done' : ''}>
-                <button
-                  type="button"
-                  className={`kn-check kn-p1${t.completed ? ' kn-checked' : ''}`}
-                  role="checkbox"
-                  aria-checked={t.completed}
-                  aria-label={t.completed ? `Reabrir a tarefa “${t.title}”` : `Concluir a tarefa “${t.title}”`}
-                  onClick={() => void toggleLinkedTask(t)}
-                >
-                  {t.completed && <Icon name="check" size={12} strokeWidth={3} />}
-                </button>
-                <button type="button" className="kn-main" onClick={() => k.openTask(t.id)}>
-                  <span className="kn-title">{t.title}</span>
-                </button>
-                {taskMeta(t) && <span className="ds-mono">{taskMeta(t)}</span>}
-                {!completed && unlink('task', t.id, t.title)}
-              </li>
+      <TaskStrip exp={exp} task={task} onChanged={k.reload} />
+      <section aria-label="Linha do tempo">
+        <SectionHeader title="Check-ins" mono={`${counts.done ?? 0}/${periods.length}`} />
+        {periods.length === 0 ? <p className="ds-hint">Nenhum período no intervalo.</p> : (
+          <ul className="kn-periods">
+            {periods.map((p) => (
+              <PeriodRow
+                key={`${p.period_date}-${p.state}-${p.done ?? ''}-${p.feeling ?? ''}-${p.note ?? ''}`}
+                exp={exp}
+                p={p}
+                open={openPeriod === p.period_date}
+                onToggle={() => setOpenPeriod(openPeriod === p.period_date ? null : p.period_date)}
+                onSaved={() => { setOpenPeriod(null); k.reload() }}
+              />
             ))}
           </ul>
-        </section>
-      )}
-      {links.habits.length > 0 && (
-        <section aria-label="Hábitos vinculados">
-          <SectionHeader title="Hábitos" mono={`${links.habits.length}`} />
-          <ul className="kn-sublist">
-            {links.habits.map((h) => (
-              <li key={h.id}>
-                <button
-                  type="button"
-                  className={`kn-check kn-p1${h.done_today ? ' kn-checked' : ''}`}
-                  role="checkbox"
-                  aria-checked={h.done_today}
-                  aria-label={h.done_today ? `Desfazer check-in de hoje de “${h.name}”` : `Registrar check-in de hoje de “${h.name}”`}
-                  onClick={() => void toggleLinkedHabit(h)}
-                >
-                  {h.done_today && <Icon name="check" size={12} strokeWidth={3} />}
-                </button>
-                <span className="kn-title">{h.name}</span>
-                <span className="ds-mono">{`consistência ${h.consistency}%${h.done_today ? ' · feito hoje' : ''}`}</span>
-                {!completed && unlink('habit', h.id, h.name)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {links.tasks.length === 0 && links.habits.length === 0 && (
-        <p className="ds-hint">Nenhuma tarefa ou hábito vinculado ainda. Concluir um checkpoint vinculado registra o check-in do experimento automaticamente.</p>
-      )}
-
-      {!completed && (
-        <section aria-label="Vincular checkpoint" className="kn-subs">
-          <h3 className="kn-h3"><Icon name="link" size={14} /> Vincular checkpoint</h3>
-          <div className="kn-chips" role="group" aria-label="Tipo de item">
-            {LINK_TYPES.map((t) => (
-              <Chip key={t.value} on={linkType === t.value} aria-pressed={linkType === t.value} onClick={() => { setLinkType(t.value); setLinkQuery('') }}>{t.label}s</Chip>
-            ))}
-          </div>
-          <Input aria-label="Buscar item para vincular" placeholder={linkType === 'task' ? 'Buscar tarefa…' : 'Buscar hábito…'} value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
-          {linkOptions.length > 0 ? (
-            <ul className="kn-sublist kn-found">
-              {linkOptions.map((l) => (
-                <li key={l.id}>
-                  <Icon name={linkType === 'task' ? 'checklist' : 'habit'} size={14} />
-                  <button
-                    type="button"
-                    className="kn-main"
-                    onClick={() => void run(() => kaguyaApi.experiments.link(id, linkType, l.id), 'Não foi possível vincular.', 'Item vinculado ao experimento.').then((ok) => { if (ok) setLinkQuery('') })}
-                  >
-                    <span className="kn-title">{l.label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : linkables.state.status === 'ok' && <p className="ds-hint">{linkQuery.trim() ? 'Nada com esse nome.' : 'Nenhum item disponível para vincular.'}</p>}
-          <div className="kn-quick-i">
-            <Button
-              icon="add"
-              onClick={() => k.newTask({
-                title: exp.title,
-                due: exp.start_date > k.today ? exp.start_date : k.today,
-                repeat: exp.cadence === 'weekly' ? 'weekly' : 'daily',
-                myDay: exp.start_date <= k.today,
-                experimentId: exp.id,
-              })}
-            >
-              Nova tarefa
-            </Button>
-            <Button icon="add" onClick={() => setNewHabit(true)}>Novo hábito</Button>
-          </div>
-        </section>
-      )}
+        )}
+      </section>
     </>
   )
 
@@ -365,7 +299,7 @@ export function ExperimentDetail({ id }: { id: number }) {
     </>
   ) : (
     <>
-      <p className="ds-hint">Encerrar com um veredicto e o que você aprendeu.</p>
+      <p className="ds-hint">Encerrar com um veredicto e o que você aprendeu.{task ? ' A ocorrência que ainda estiver aberta vai para a lixeira.' : ''}</p>
       <div className="kn-chips" role="group" aria-label="Veredicto">
         {VERDICTS.map((v) => <Chip key={v.value} on={verdict === v.value} aria-pressed={verdict === v.value} onClick={() => setVerdict(v.value)}>{v.label}</Chip>)}
       </div>
@@ -393,15 +327,13 @@ export function ExperimentDetail({ id }: { id: number }) {
           </>
         )}
         tabs={[
-          { id: 'tracker', label: 'Tracker', content: tracker },
-          { id: 'checkpoints', label: 'Checkpoints', content: checkpoints },
+          { id: 'checkins', label: 'Check-ins', content: checkins },
           { id: 'revisao', label: 'Revisão', content: revisao },
         ]}
         tab={tab}
         onTab={setTab}
       />
       {editing && <ExperimentModal experiment={exp} onClose={() => setEditing(false)} onSaved={k.reload} onDeleted={back} />}
-      {newHabit && <HabitModal experimentId={exp.id} onClose={() => setNewHabit(false)} onSaved={k.reload} />}
     </Page>
   )
 }

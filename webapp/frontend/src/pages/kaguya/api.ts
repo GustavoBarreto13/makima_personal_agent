@@ -19,7 +19,7 @@ import { api } from '../../lib/api'
 import { writeOrQueue } from '../../lib/offlineWrites'
 import { todayLocalISO } from '../violet/dateUtils'  // "hoje" no fuso local (helper canônico do projeto)
 import type { StatsPayload } from '../../design/core/stats'
-import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, ExperimentLinkType, ExperimentLinkableItem, TaskExperiment, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, TaskFocusSummary, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
+import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, TaskExperimentInfo, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, TaskFocusSummary, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
 
 // Regra de recorrência enviada ao backend (a âncora é derivada do due_date lá).
 interface RecurrenceInput {
@@ -338,6 +338,7 @@ export const kaguyaApi = {
     create: (body: {
       title: string; start_date: string; end_date: string
       why?: string | null; hypothesis?: string | null; cadence?: ExperimentCadence
+      create_task?: boolean; task_title?: string | null; due_time?: string | null; project_id?: number | null
     }) => api.post<MutationResult>(`${BASE}/experiments`, body),
     update: (id: number, body: Partial<{
       title: string; why: string | null; hypothesis: string | null
@@ -354,17 +355,11 @@ export const kaguyaApi = {
     // Revisão de encerramento: veredicto + aprendizado (US2).
     review: (id: number, body: { verdict: ExperimentVerdict; review: string }) =>
       api.post<MutationResult>(`${BASE}/experiments/${id}/review`, body),
-    // Vínculo N:N com tarefas e hábitos (checkpoints).
-    linkable: (itemType: ExperimentLinkType, experimentId?: number) => {
-      const qs = new URLSearchParams({ item_type: itemType })
-      if (experimentId != null) qs.set('experiment_id', String(experimentId))
-      return api.get<ExperimentLinkableItem[]>(`${BASE}/experiments/linkable?${qs}`)
-    },
-    forTask: (taskId: number) => api.get<TaskExperiment[]>(`${BASE}/${taskId}/experiments`),
-    link: (id: number, itemType: ExperimentLinkType, itemId: number) =>
-      api.post<MutationResult>(`${BASE}/experiments/${id}/link`, { item_type: itemType, item_id: itemId }),
-    unlink: (id: number, itemType: ExperimentLinkType, itemId: number) =>
-      api.post<MutationResult>(`${BASE}/experiments/${id}/unlink`, { item_type: itemType, item_id: itemId }),
+    // Tarefa do check-in: usar uma existente / desvincular; e o experimento visto da tarefa.
+    attachTask: (id: number, taskId: number) =>
+      api.post<MutationResult>(`${BASE}/experiments/${id}/task`, { task_id: taskId }),
+    detachTask: (id: number) => api.del<MutationResult>(`${BASE}/experiments/${id}/task`),
+    forTask: (taskId: number) => api.get<TaskExperimentInfo>(`${BASE}/${taskId}/experiment`),
   },
 
   // ── Metas — spec 030 ────────────────────────────────────────────────────────

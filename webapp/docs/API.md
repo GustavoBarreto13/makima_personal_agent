@@ -497,7 +497,7 @@ estão nos contratos das specs: `specs/011-tasks-mvp/contracts/`,
 | `GET` | `/api/tasks/{task_id}` | Busca uma tarefa pelo id (com subtarefas, recorrência, tags e responsáveis). |
 | `POST` | `/api/tasks` | Cria uma tarefa ou subtarefa (o webapp permite título vazio para edição inline). |
 | `PATCH` | `/api/tasks/{task_id}` | Edita uma tarefa (mover de lista aplica a regra da coluna). Aceita `deadline` (prazo/data fim; `null` limpa; 400 se antes de `due_date`). |
-| `GET` | `/api/tasks/{task_id}/experiments` | Experimentos que a tarefa pode integrar (`linked` = já é checkpoint); alimenta a seção "Experimentos" do painel. |
+| `GET` | `/api/tasks/{task_id}/experiment` | `{experiment, available}`: o experimento de que a tarefa é o check-in, ou os experimentos sem tarefa para anexar; alimenta a seção "Experimento" do painel. |
 | `POST` | `/api/tasks/{task_id}/complete` | Completa a tarefa; `needs_cascade` volta como 200 pedindo confirmação (repetir com `cascade=true`). |
 | `POST` | `/api/tasks/{task_id}/reopen` | Reabre uma tarefa concluída (bloqueado se o pai está concluído). |
 | `POST` | `/api/tasks/{task_id}/position` | Reordena uma tarefa entre dois vizinhos (posição esparsa). |
@@ -644,7 +644,7 @@ antes de hoje, fora do Meu Dia, nunca evento) e, em `eventos`, os eventos criado
 |---|---|---|
 | `GET` | `/api/tasks/experiments` | Lista os experimentos (`?include_completed=` para incluir concluídos). |
 | `GET` | `/api/tasks/experiments/due-today` | Experimentos cuja cadência cai hoje e ainda sem check-in (para o Meu Dia). |
-| `POST` | `/api/tasks/experiments` | Cria um experimento (400 se `end_date < start_date` ou cadência inválida). |
+| `POST` | `/api/tasks/experiments` | Cria um experimento (400 se `end_date < start_date` ou cadência inválida). Com `create_task: true` (+ `task_title`, `due_time`, `project_id` opcionais) cria junto a tarefa recorrente do check-in. |
 | `GET` | `/api/tasks/experiments/{experiment_id}` | Detalhe (com `logs` e métricas derivadas). |
 | `PATCH` | `/api/tasks/experiments/{experiment_id}` | Edita (fórmula, why/hipótese, cadência, datas). |
 | `DELETE` | `/api/tasks/experiments/{experiment_id}` | Exclui (hard delete — check-ins vão junto por CASCADE). |
@@ -652,7 +652,9 @@ antes de hoje, fora do Meu Dia, nunca evento) e, em `eventos`, os eventos criado
 | `DELETE` | `/api/tasks/experiments/{experiment_id}/log` | Remove o check-in de um período (`?period_date=`). |
 | `POST` | `/api/tasks/experiments/{experiment_id}/pause` | Pausa um experimento ativo. |
 | `POST` | `/api/tasks/experiments/{experiment_id}/resume` | Retoma um experimento pausado. |
-| `POST` | `/api/tasks/experiments/{experiment_id}/review` | Encerra com a revisão (veredicto + aprendizado). |
+| `POST` | `/api/tasks/experiments/{experiment_id}/review` | Encerra com a revisão (veredicto + aprendizado); a série da tarefa do check-in acaba. |
+| `POST` | `/api/tasks/experiments/{experiment_id}/task` | Usa uma tarefa existente (`{task_id}`) como o check-in: a repetição dela vira a do experimento. 400 se já houver tarefa. |
+| `DELETE` | `/api/tasks/experiments/{experiment_id}/task` | Desvincula a tarefa (ela e a repetição continuam; o check-in volta a ser manual). |
 
 ### Metas (spec 030)
 

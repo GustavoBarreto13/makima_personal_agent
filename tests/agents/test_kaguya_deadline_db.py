@@ -5,7 +5,7 @@ Cobre:
 - "adiar até" pode passar da data planejada, mas não do prazo;
 - "atrasada" no Meu Dia conta pelo prazo quando existe (``COALESCE(deadline, due_date)``);
 - série com ``UNTIL``/``COUNT`` aceita pelo ``update_task``;
-- ``list_task_experiments``: ``linked`` marca os vinculados e concluídos só aparecem se vinculados.
+- ``get_task_experiment``: o experimento da tarefa e os que ainda não têm tarefa (para anexar).
 
 Como rodar (banco descartável em 127.0.0.1, nunca produção):
     export DATABASE_URL="postgresql://postgres:test@127.0.0.1:55433/makima_test"
@@ -37,7 +37,6 @@ def _banco():
 def _limpo():
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM tiny_experiment_links")
             cur.execute("DELETE FROM tiny_experiments")
             cur.execute("DELETE FROM task_recurrences")
             cur.execute("DELETE FROM tasks")
@@ -100,16 +99,17 @@ def test_serie_com_until_e_count_passa_pelo_update():
     assert rec["rrule"].endswith("COUNT=3") and "UNTIL" not in rec["rrule"]
 
 
-def test_experimentos_da_tarefa_marcam_vinculados():
+def test_experimento_da_tarefa_e_os_disponiveis():
     hoje = today_sp()
     ativo = E.create_experiment(title="Ativo", start_date=hoje.isoformat(), end_date=(hoje + timedelta(days=7)).isoformat(), cadence="daily")["id"]
     outro = E.create_experiment(title="Outro", start_date=hoje.isoformat(), end_date=(hoje + timedelta(days=7)).isoformat(), cadence="daily")["id"]
     tid = T.create_task("Checkpoint", due_date=_dia(0))["id"]
 
-    antes = {e["id"]: e for e in E.list_task_experiments(tid)}
-    assert set(antes) == {ativo, outro} and not any(e["linked"] for e in antes.values())
+    antes = E.get_task_experiment(tid)
+    assert antes["experiment"] is None and {e["id"] for e in antes["available"]} == {ativo, outro}
 
-    assert E.link_experiment_item(ativo, "task", tid)["status"] == "ok"
-    depois = E.list_task_experiments(tid)
-    assert depois[0]["id"] == ativo and depois[0]["linked"] is True  # vinculados primeiro
-    assert [e["linked"] for e in depois if e["id"] == outro] == [False]
+    assert E.attach_experiment_task(ativo, tid)["status"] == "ok"
+    depois = E.get_task_experiment(tid)
+    assert depois["experiment"]["id"] == ativo
+    assert depois["available"] == []  # já é check-in: não oferece outro
+    assert {e["id"] for e in E.get_task_experiment(T.create_task("Solta", due_date=_dia(0))["id"])["available"]} == {outro}

@@ -71,6 +71,11 @@ tempo livre; um job fecha sozinho os eventos de dias passados. Para "o que está
 - **Revisão**: `list_projects_due_review()` (listas vencidas pela cadência) e `get_planning_insights()` ("onde meu planejamento falha").
 - **Metas, experimentos e foco**: `create_goal`/`add_milestone`/`review_goal`, `create_experiment`/`log_experiment`/`review_experiment`,
   `start_focus_session`/`finish_focus_session`/`cancel_focus_session` (uma sessão ativa por vez).
+- **Experimento com tarefa**: o check-in do experimento É a ocorrência de uma tarefa recorrente. "Vou acordar cedo por 5 dias" →
+  `create_experiment(..., create_task=True, due_time="06:30")` cria a tarefa que acontece 5 vezes; concluir a ocorrência = "fiz",
+  o dia que passa sem concluir vira "não fiz" sozinho. Para usar uma tarefa que já existe: `attach_experiment_task(experiment_id, task_id)`
+  (a repetição dela passa a ser a do experimento — avise); `detach_experiment_task` desfaz. Um experimento tem no máximo uma tarefa;
+  hábitos não viram check-in.
 - Recorrência rica em `set_task_recurrence`: vários dias, dias úteis, último dia do mês, `count` e `until`.
 
 ## Digest matinal (respostas ao resumo do dia)

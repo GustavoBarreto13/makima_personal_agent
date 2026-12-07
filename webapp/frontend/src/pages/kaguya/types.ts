@@ -92,6 +92,7 @@ export interface Task {
   follow_up_date?: string | null    // "YYYY-MM-DD" — quando cobrar (tarefa aguardando)
   waiting_person_id?: string | null // id da pessoa na Komi
   series_id?: string | null         // identidade da série de uma recorrente
+  skipped?: boolean                 // ocorrência de experimento encerrada como "não fiz"
   blocked?: boolean                 // tem bloqueador aberto (dependência)
   // Presente só nos resultados de busca global (spec 039) — true quando a lista dona
   // está arquivada (a busca é a exceção que continua achando tarefas arquivadas).
@@ -567,49 +568,48 @@ export interface ExperimentLog {
   done: boolean                // fez?
   feeling: number | null       // sensação 1–5 (opcional)
   note: string | null          // nota livre (opcional)
-  auto_logged?: boolean        // true quando gerado automaticamente por task/hábito vinculado
+  auto_logged?: boolean        // true quando veio da tarefa (concluída = fiz; passou o dia = não fiz)
+  task_id?: number | null
 }
 
-// Tipo de item vinculável como checkpoint de um Tiny Experiment (N:N).
-export type ExperimentLinkType = 'task' | 'habit'
+// Estado de um período na linha do tempo do experimento (aba "Check-ins").
+export type ExperimentPeriodState = 'done' | 'missed' | 'today' | 'future' | 'paused' | 'empty'
 
-export interface ExperimentLinkedTask {
+export interface ExperimentPeriod {
+  period_date: string          // "YYYY-MM-DD"
+  state: ExperimentPeriodState
+  done?: boolean
+  feeling?: number | null
+  note?: string | null
+  task_id?: number | null      // ocorrência da tarefa que gerou o check-in
+}
+
+/** Tarefa do check-in (a ocorrência aberta, ou a última se a série acabou). */
+export interface ExperimentTask {
   id: number
   title: string
-  completed: boolean
   due_date: string | null
   due_time: string | null
-  completed_at: string | null
-  is_recurring: boolean
-  in_my_day: boolean
+  completed: boolean
+  project_id: number | null
+  project_name: string | null
+  recurrence_text: string | null
 }
 
-export interface ExperimentLinkedHabit {
-  id: number
-  name: string
-  consistency: number
-  done_today: boolean
-  target_value: number | null
-  unit: string | null
-}
-
-export interface ExperimentLinks {
-  tasks: ExperimentLinkedTask[]
-  habits: ExperimentLinkedHabit[]
-}
-
-/** Experimento visto da tarefa: `linked` = ela já é checkpoint dele. */
-export interface TaskExperiment {
+/** Resumo de experimento visto da tarefa (painel). */
+export interface ExperimentBrief {
   id: number
   title: string
-  status: string
-  linked: boolean
+  status: ExperimentStatus
+  cadence: ExperimentCadence
+  start_date: string
+  end_date: string
 }
 
-export interface ExperimentLinkableItem {
-  id: number
-  label: string
-  already_linked: boolean
+/** Seção "Experimento" do painel: o experimento desta tarefa, ou os que ainda não têm tarefa. */
+export interface TaskExperimentInfo {
+  experiment: ExperimentBrief | null
+  available: ExperimentBrief[]
 }
 
 // Um experimento testável com prazo. As métricas (aderência etc.) são DERIVADAS — calculadas
@@ -628,9 +628,9 @@ export interface Experiment {
   // Vínculo com uma Meta (spec 030) — opcional; goal_title vem do JOIN na leitura.
   goal_id: number | null
   goal_title: string | null
-  // Contagem de checkpoints (tarefas e hábitos vivos) vinculados — presente na lista e detalhe.
-  linked_tasks_count?: number
-  linked_habits_count?: number
+  // Tarefa do check-in: cada ocorrência é o check-in de um período. Sem ela, o check-in é manual.
+  has_task: boolean
+  series_id: string | null
   // Derivados (na resposta, não no banco):
   periods_done: number         // check-ins com done=true
   periods_expected: number     // períodos decorridos menos os pausados
@@ -642,7 +642,9 @@ export interface Experiment {
   updated_at: string
   // Presentes só no detalhe (GET /experiments/{id}):
   logs?: ExperimentLog[]
-  links?: ExperimentLinks
+  periods?: ExperimentPeriod[]
+  /** Detalhe: resumo da tarefa; lista: só a ocorrência aberta ({id, due_date}). */
+  task?: ExperimentTask | { id: number; due_date: string | null } | null
 }
 
 // Item mínimo de "experimentos de hoje" (US3, GET /experiments/due-today).

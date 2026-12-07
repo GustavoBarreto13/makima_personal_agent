@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  Button, DatePicker, EmptyState, ErrorState, Icon, IconButton, Input, ListPicker, LoadingState, Menu, Modal, Select, SegmentedControl, TagInput, Toggle, Field, toast, MarkdownEditor,
+  Button, DatePicker, EmptyState, ErrorState, Icon, IconButton, Input, ListPicker, LoadingState, Menu, Modal, Select, SegmentedControl, TagInput, Toggle, Field, toast, confirm, MarkdownEditor,
   type MentionSource,
 } from '../../../design'
 import { fmtDate } from '../../../design/core/format'
@@ -173,7 +173,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
     if (value === 'none') return save({ clear_recurrence: true })
     if (value === 'custom') return
     if (!task.due_date) { toast('Defina uma data de vencimento antes de repetir.', { tone: 'error' }); return }
-    await save({ recurrence: { rrule: withEnd(ruleFor(value, task.due_date), parseEnd(task.recurrence?.rrule)), mode: task.recurrence?.mode ?? 'fixed' } })
+    await save({ recurrence: { rrule: withEnd(ruleFor(value, task.due_date), parseEnd(task.recurrence?.rrule)), mode: 'fixed' } })
   }
 
   // Promover: a subtarefa vira tarefa da própria lista (new_parent_id = null). Desfazer devolve ao pai de antes.
@@ -273,9 +273,8 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
             {preset === 'custom' && <option value="custom">{task.recurrence_text ?? 'Personalizada'}</option>}
           </Select>
         )}</Field>
-        {x.recurrenceMode}
+        {x.recurrenceEnd}
       </div>
-      {x.recurrenceEnd}
 
       <Field label="Adiar até" hint="Some do Meu Dia, das cobranças e das listas até este dia — não muda a data nem o prazo.">{(c) => (
         <span className="kn-quick-i">
@@ -416,42 +415,51 @@ function Dependencies({ task }: { task: Task }) {
   )
 }
 
-/** Experimentos (Tiny Experiments) em que a tarefa é checkpoint: concluir a tarefa registra o check-in. */
+/** Experimento de que esta tarefa é o check-in (cada ocorrência = um período), ou usá-la como check-in de um. */
 function TaskExperiments({ task }: { task: Task }) {
   const k = useKaguya()
   const { state } = useLoad(() => kaguyaApi.experiments.forTask(task.id), [task.id, k.rev])
   const [q, setQ] = useState('')
-  const all = state.status === 'ok' ? state.data : []
-  const linked = all.filter((e) => e.linked)
+  const info = state.status === 'ok' ? state.data : null
+  const exp = info?.experiment ?? null
   const needle = q.trim().toLowerCase()
-  const options = all.filter((e) => !e.linked && e.status !== 'completed' && (!needle || e.title.toLowerCase().includes(needle))).slice(0, 5)
-  const run = (fn: () => Promise<unknown>, clear = false) => fn().then(() => { if (clear) setQ(''); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
+  const options = (info?.available ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle)).slice(0, 5)
+  const run = (fn: () => Promise<unknown>, ok: string) => fn().then(() => { setQ(''); toast(ok, { tone: 'success' }); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
+  const detach = async (id: number) => {
+    const ok = await confirm({ title: 'Desvincular do experimento?', body: 'A tarefa continua com a repetição dela; o check-in do experimento volta a ser manual.', confirmLabel: 'Desvincular' })
+    if (ok) void run(() => kaguyaApi.experiments.detachTask(id), 'Tarefa desvinculada do experimento.')
+  }
+  if (task.parent_id) return null
 
   return (
-    <section aria-label="Experimentos" className="kn-subs">
-      <h3 className="kn-h3"><Icon name="experiment" size={14} /> Experimentos</h3>
-      {linked.length > 0 ? (
+    <section aria-label="Experimento" className="kn-subs">
+      <h3 className="kn-h3"><Icon name="experiment" size={14} /> Experimento</h3>
+      {exp ? (
         <ul className="kn-sublist">
-          {linked.map((e) => (
-            <li key={e.id}>
-              <Icon name="experiment" size={14} />
-              <button type="button" className="kn-main" onClick={() => k.goto({ view: 'experiments', id: e.id })}><span className="kn-title">{e.title}</span></button>
-              {e.status === 'paused' && <span className="ds-mono">pausado</span>}
-              <IconButton icon="close" label={`Desvincular do experimento ${e.title}`} onClick={() => void run(() => kaguyaApi.experiments.unlink(e.id, 'task', task.id))} />
-            </li>
-          ))}
+          <li>
+            <Icon name="experiment" size={14} />
+            <button type="button" className="kn-main" onClick={() => k.goto({ view: 'experiments', id: exp.id })}>
+              <span className="kn-title">Check-in de “{exp.title}”</span>
+              <span className="kn-snippet">{exp.cadence === 'weekly' ? 'semanal' : 'diário'} · {fmtDate(exp.start_date)} → {fmtDate(exp.end_date)}{exp.status === 'paused' ? ' · pausado' : ''}</span>
+            </button>
+            {exp.status !== 'completed' && <IconButton icon="close" label={`Desvincular do experimento ${exp.title}`} onClick={() => void detach(exp.id)} />}
+          </li>
         </ul>
-      ) : <p className="ds-hint">Nenhum. Vinculada, concluir esta tarefa registra o check-in do experimento.</p>}
-      {all.some((e) => !e.linked && e.status !== 'completed') && (
+      ) : (
         <>
-          <Input aria-label="Vincular a um experimento" placeholder="Vincular a um experimento…" value={q} onChange={(e) => setQ(e.target.value)} />
-          {(needle || options.length > 0) && (
-            <ul className="kn-sublist kn-found">
-              {options.map((e) => (
-                <li key={e.id}><button type="button" className="kn-main" onClick={() => void run(() => kaguyaApi.experiments.link(e.id, 'task', task.id), true)}><span className="kn-title">{e.title}</span></button></li>
-              ))}
-              {options.length === 0 && <li><span className="ds-hint">Nenhum experimento com esse nome.</span></li>}
-            </ul>
+          <p className="ds-hint">Usada como check-in de um experimento, cada ocorrência vira um período: concluir marca “fiz”; o dia passar sem ela, “não fiz”.</p>
+          {(info?.available?.length ?? 0) > 0 && (
+            <>
+              <Input aria-label="Usar como check-in de um experimento" placeholder="Usar como check-in de um experimento…" value={q} onChange={(e) => setQ(e.target.value)} />
+              {(needle || options.length > 0) && (
+                <ul className="kn-sublist kn-found">
+                  {options.map((e) => (
+                    <li key={e.id}><button type="button" className="kn-main" onClick={() => void run(() => kaguyaApi.experiments.attachTask(e.id, task.id), 'A repetição da tarefa agora é a do experimento.')}><span className="kn-title">{e.title}</span><span className="kn-snippet">a repetição da tarefa vira a do experimento</span></button></li>
+                  ))}
+                  {options.length === 0 && <li><span className="ds-hint">Nenhum experimento com esse nome.</span></li>}
+                </ul>
+              )}
+            </>
           )}
         </>
       )}

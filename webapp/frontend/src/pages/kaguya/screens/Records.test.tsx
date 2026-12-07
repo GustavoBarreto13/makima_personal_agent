@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), completed: vi.fn(), trashDetailed: vi.fn(), deletedProjects: vi.fn(),
   trashRestore: vi.fn(), trashPurge: vi.fn(), trashEmpty: vi.fn(), restoreDeletedProject: vi.fn(), listArchivedProjects: vi.fn(), restoreProject: vi.fn(),
   templates: vi.fn(), applyTemplate: vi.fn(), deleteTemplate: vi.fn(), tagCounts: vi.fn(), updateTag: vi.fn(), deleteTag: vi.fn(), mergeTags: vi.fn(),
-  bulk: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve([])) }, search: vi.fn(),
+  bulk: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) }, search: vi.fn(),
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))
 vi.mock('../api', () => ({ kaguyaApi: api }))
@@ -80,6 +80,19 @@ describe('Concluídas', () => {
     expect(await screen.findByText('Pagar luz')).toBeTruthy()
     expect(screen.getByText('2 concluídas')).toBeTruthy()
     expect(screen.getByText('1 concluída')).toBeTruthy()
+  })
+
+  it('check-in de experimento não feito aparece como "Não fiz", sem o visual de concluída', async () => {
+    api.completed.mockResolvedValue({
+      items: [{ ...task({ id: 8, title: 'Acordar cedo', completed_at: '2026-06-10T03:00:00Z', skipped: true }), completed_day: '2026-06-10' }],
+      total: 1, by_day: {},
+    })
+    await at('#concluidas')
+    const row = (await screen.findByText('Acordar cedo')).closest('li')!
+    expect(row.className).toContain('kn-skipped')
+    expect(row.className).not.toContain('kn-done')
+    expect(within(row).getByText('Não fiz')).toBeTruthy()
+    expect(within(row).getByRole('checkbox').getAttribute('aria-checked')).toBe('false')
   })
 
   it('erro mostra "tentar de novo"', async () => {

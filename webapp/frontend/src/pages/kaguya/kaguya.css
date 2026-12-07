@@ -96,6 +96,10 @@
 .kn-sig { display: inline-flex; align-items: center; gap: 3px; }
 .kn-sig.kn-warn { color: var(--ds-danger); }
 .kn-sig.kn-accent { color: var(--ds-accent-deep); }
+.kn-sig.kn-miss { color: var(--ds-danger); font-weight: 600; }
+/* Check-in de experimento não feito: fechado, mas sem o risco de concluída. */
+.kn-row.kn-skipped .kn-title { color: var(--ds-ink-3); }
+.kn-row.kn-skipped .kn-check { color: var(--ds-danger); border-color: var(--ds-danger); }
 .kn-tag { padding: 1px 7px; border-radius: var(--ds-r-pill); background: var(--ds-mist); color: var(--ds-ink-3); }
 .kn-proj { color: var(--ds-ink-4); }
 .kn-due { padding: 1px 8px; border-radius: var(--ds-r-pill); font-weight: 500; }
@@ -474,3 +478,24 @@
 .kn-parent { display: flex; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-2) var(--ds-space-3); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card-2); color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
 .kn-parent > span { flex: 1; min-width: 0; }
 .kn-link { background: none; border: 0; padding: 0; color: var(--ds-ink-1); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* Experimento — tarefa do check-in (faixa) e linha do tempo dos períodos (aba Check-ins). */
+.kn-exp-task { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-3); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card-2); }
+.kn-exp-task-b { display: flex; flex: 1 1 12rem; flex-direction: column; gap: 2px; min-width: 0; }
+.kn-exp-task-empty { flex-direction: column; align-items: stretch; }
+.kn-periods { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.kn-period { border-bottom: 1px solid var(--ds-line); }
+.kn-period-h { display: flex; align-items: center; gap: var(--ds-space-2); width: 100%; padding: 8px 4px; border: 0; background: none; color: var(--ds-ink-1); font: inherit; text-align: left; cursor: pointer; }
+.kn-period-h:disabled { cursor: default; }
+.kn-period-h:not(:disabled):hover, .kn-period-open .kn-period-h { background: var(--ds-card-2); }
+.kn-period-dot { display: inline-grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: var(--ds-r-pill); background: var(--ds-card-2); color: var(--ds-ink-3); }
+.kn-period-d { flex: none; min-width: 6.5rem; font-variant-numeric: tabular-nums; }
+.kn-period-s { flex: none; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kn-period-n { overflow: hidden; color: var(--ds-ink-2); font-size: var(--ds-text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.kn-period-done .kn-period-dot { background: var(--ds-success-tint); color: var(--ds-success); }
+.kn-period-missed .kn-period-dot { background: var(--ds-danger-tint); color: var(--ds-danger); }
+.kn-period-today .kn-period-dot { background: var(--ds-accent-tint); color: var(--ds-accent); }
+.kn-period-today .kn-period-s { color: var(--ds-accent); font-weight: 500; }
+.kn-period-future .kn-period-d, .kn-period-future .kn-period-s { color: var(--ds-ink-4); }
+.kn-period-paused .kn-period-dot { background: var(--ds-warn-tint); color: var(--ds-warn); }
+.kn-period-edit { display: flex; flex-direction: column; gap: var(--ds-space-2); padding: 0 4px var(--ds-space-3) 34px; }

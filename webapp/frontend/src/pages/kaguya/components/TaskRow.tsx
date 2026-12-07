@@ -44,7 +44,9 @@ export function TaskRow({
   onToggle, onOpen, onSelect, menu, trailing, rowRef, grip, dropZone, dragging,
 }: TaskRowProps) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const done = !!task.completed_at
+  // Ocorrência de check-in de experimento encerrada sem fazer: fechada, mas não concluída.
+  const skipped = !!task.completed_at && !!task.skipped
+  const done = !!task.completed_at && !skipped
   const due = dueInfo(task, today)
   const prazo = deadlineInfo(task.deadline, today)
   const prog = subtaskProgress(task)
@@ -61,7 +63,7 @@ export function TaskRow({
   return (
     <li
       ref={rowRef}
-      className={cx('kn-row', done && 'kn-done', selected && 'kn-sel', active && 'kn-active', focused && 'kn-focus', dragging && 'kn-dragging', dropZone && `kn-drop-${dropZone}`)}
+      className={cx('kn-row', done && 'kn-done', skipped && 'kn-skipped', selected && 'kn-sel', active && 'kn-active', focused && 'kn-focus', dragging && 'kn-dragging', dropZone && `kn-drop-${dropZone}`)}
       style={{ paddingInlineStart: `calc(var(--ds-space-3) + ${depth} * var(--ds-space-5))` }}
       data-task-id={task.id}
       data-type={task.type !== 'task' ? task.type : undefined}
@@ -79,10 +81,11 @@ export function TaskRow({
         className={cx('kn-check', PRIO_CLASS[task.priority], done && 'kn-checked')}
         role="checkbox"
         aria-checked={done}
-        aria-label={done ? `Reabrir “${task.title}”` : `Concluir “${task.title}”`}
+        aria-label={done || skipped ? `Reabrir “${task.title}”` : `Concluir “${task.title}”`}
         onClick={onToggle}
       >
         {done && <Icon name="check" size={12} strokeWidth={3} />}
+        {skipped && <Icon name="close" size={12} strokeWidth={3} />}
       </button>
 
       <button type="button" className="kn-main" onClick={click}>
@@ -95,6 +98,7 @@ export function TaskRow({
       </button>
 
       <span className="kn-signals">
+        {skipped && <span className="kn-sig kn-miss" title="Check-in do experimento não feito">Não fiz</span>}
         {task.blocked && <span className="kn-sig kn-warn" title="Bloqueada por outra tarefa"><Icon name="blocked" size={13} label="Bloqueada" /></span>}
         {defer && <span className="kn-sig" title="Adiada"><Icon name="defer" size={13} />{defer}</span>}
         {followUpDue(task, today) && <span className="kn-sig kn-warn" title="Hora de cobrar"><Icon name="follow-up" size={13} />Cobrar</span>}

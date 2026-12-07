@@ -629,7 +629,8 @@ O núcleo do sistema. Uma linha vira tarefa, subtarefa, evento ou aniversário.
 | `deadline` | DATE | SIM | — | **Data fim / prazo**: até quando a tarefa precisa estar pronta (`due_date` = quando pretendo fazer). Não pode ser antes de `due_date`; "atrasada" no Meu Dia e no filtro `overdue` usa `COALESCE(deadline, due_date)`. |
 | `waiting_person_id` | TEXT | SIM | — | *(spec 075)* Pessoa (id da Komi, `people.id`) de quem se espera uma resposta. Sem FK de propósito (como `person_links`). |
 | `follow_up_date` | DATE | SIM | — | *(spec 075)* Quando cobrar: no dia, a tarefa "aguardando" cai no Meu Dia. |
-| `series_id` | UUID | SIM | — | *(spec 075)* Identidade da série de uma recorrente: todas as ocorrências (concluídas e a viva) compartilham. |
+| `series_id` | UUID | SIM | — | *(spec 075)* Identidade da série de uma recorrente: todas as ocorrências (concluídas e a viva) compartilham. Também liga a série ao experimento (`tiny_experiments.series_id`). |
+| `skipped` | BOOLEAN | NÃO | `FALSE` | Ocorrência do check-in de um experimento encerrada **sem fazer** ("não fiz"): tem `completed_at`, mas não conta como concluída — estatísticas, logbook e foco filtram `NOT skipped`; o logbook mostra "Não fiz". |
 | `reminder_lead_min` | SMALLINT | SIM | — | *(lembretes do app)* Antecedência do **aviso por push**, em minutos antes do horário (`due_time` ou bloco `start_at`). `NULL` = padrão do motor (10 min) · `0` = na hora · `-1` = sem aviso · até 10080 (7 dias). Tarefa só com data não tem aviso próprio (entra no resumo das 07:30). |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
@@ -880,6 +881,7 @@ calculada **na leitura** pelo motor puro `experiment_adherence.py` — nunca per
 | `verdict` | TEXT | SIM | — | Veredicto da revisão: `persist` \| `pause` \| `pivot`. |
 | `review` | TEXT | SIM | — | Aprendizado registrado na revisão. |
 | `goal_id` | INTEGER | SIM | — | **FK** → `goals(id)` `ON DELETE SET NULL`. Meta vinculada (spec 030). |
+| `series_id` | UUID | SIM | — | Série da **tarefa do check-in** (= `tasks.series_id`): cada ocorrência é o check-in do período do seu vencimento. NULL = check-in manual. No máximo uma tarefa por experimento. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
 
@@ -887,7 +889,11 @@ calculada **na leitura** pelo motor puro `experiment_adherence.py` — nunca per
 `verdict IN ('persist','pause','pivot')` · `end_date >= start_date`.
 
 **Índices:** `idx_tiny_experiments_open` — parcial em `(status) WHERE status <> 'completed'`
-(a listagem padrão exclui concluídos) · `idx_tiny_experiments_goal` — `(goal_id) WHERE goal_id IS NOT NULL`.
+(a listagem padrão exclui concluídos) · `idx_tiny_experiments_goal` — `(goal_id) WHERE goal_id IS NOT NULL` ·
+`idx_tiny_experiments_series` — `(series_id) WHERE series_id IS NOT NULL`.
+
+> **Legado:** `tiny_experiment_links` (vínculos N:N com tarefas/hábitos, os antigos "checkpoints") não é mais lida nem
+> escrita. `scripts/migrate_kaguya_experiment_series.py` converte os vínculos de tarefa em `series_id`; os de hábito ficam ignorados.
 
 ### `tiny_experiment_logs` *(spec 029)*
 
@@ -901,6 +907,8 @@ Check-ins de um experimento (o "tracker") — no máximo um por período.
 | `done` | BOOLEAN | NÃO | — | Fez? (obrigatório). |
 | `feeling` | SMALLINT | SIM | — | Sensação 1–5 (CHECK). |
 | `note` | TEXT | SIM | — | Nota livre. |
+| `auto_logged` | BOOLEAN | NÃO | `FALSE` | Gravado pela tarefa do check-in (concluir = fiz; período encerrado sem concluir = não fiz), não à mão. |
+| `task_id` | INTEGER | SIM | — | Ocorrência da tarefa que originou o check-in (sem FK; índice `idx_tiny_experiment_logs_task`). Reabrir a ocorrência desfaz o check-in. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
 
@@ -1054,7 +1062,7 @@ Histórico de eventos da tarefa, *append-only*, gravado na **mesma transação**
 |---|---|---|---|---|
 | `id` | BIGSERIAL | PK | — | ID. |
 | `task_id` | INT | NÃO | — | **FK** → `tasks(id)` `ON DELETE CASCADE`. |
-| `kind` | TEXT | NÃO | — | `created` \| `completed` \| `reopened` \| `rescheduled` \| `my_day_in` \| `my_day_out` \| `deferred` \| `moved` \| `deleted` \| `restored` (`CHECK`). |
+| `kind` | TEXT | NÃO | — | `created` \| `completed` \| `reopened` \| `rescheduled` \| `my_day_in` \| `my_day_out` \| `deferred` \| `moved` \| `deleted` \| `restored` \| `skipped` (`CHECK`). |
 | `from_value` / `to_value` | TEXT | SIM | — | Valor antes/depois como texto (data ISO, id de lista…). |
 | `at` | TIMESTAMPTZ | NÃO | `NOW()` | Quando. |
 

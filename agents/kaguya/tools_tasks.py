@@ -63,7 +63,7 @@ _TASK_FIELDS = [
     # spec 034: status GTD real + campos de espera + contexto de execução.
     "gtd_status", "waiting_note", "waiting_since", "context_id",
     # spec 075: adiar (start_date), aguardando com pessoa + follow-up e identidade da série.
-    "start_date", "follow_up_date", "waiting_person_id", "series_id",
+    "start_date", "follow_up_date", "waiting_person_id", "series_id", "skipped",
     # Prazo final (data fim): ``due_date`` é quando pretendo fazer, ``deadline`` é até quando posso terminar.
     "deadline",
     # Antecedência do aviso por push (minutos; NULL = padrão 10; 0 = na hora; -1 = sem aviso).
@@ -474,7 +474,7 @@ def _set_recurrence_on_cursor(cur, task_id: int, rrule: str, mode: str) -> dict:
     return {"status": "ok"}
 
 
-def _generate_next_occurrence(cur, task_id: int) -> Optional[dict]:
+def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = None) -> Optional[dict]:
     """Gera a próxima ocorrência de uma tarefa recorrente (modelo "completar-e-gerar").
 
     Pressupõe que a tarefa ``task_id`` acabou de ser consumida (concluída ou excluída como
@@ -485,6 +485,9 @@ def _generate_next_occurrence(cur, task_id: int) -> Optional[dict]:
     Args:
         cur: Cursor psycopg2 ativo (mesma transação da conclusão/exclusão).
         task_id: Id da ocorrência consumida.
+        completed_on: Data da conclusão (padrão: hoje, UTC-3). O fechamento de ocorrências "não
+            feitas" de experimento passa o próprio vencimento, para avançar a série UMA ocorrência
+            por vez (em modo ``fixed``, concluir atrasado com hoje pularia as intermediárias).
 
     Returns:
         ``{"generated_task_id": int, "next_due_date": str}`` quando gerou; ``None`` quando a
@@ -518,7 +521,7 @@ def _generate_next_occurrence(cur, task_id: int) -> Optional[dict]:
 
     # Calcula a próxima data pela semântica do motor puro (research.md §3).
     nxt = rec_engine.next_occurrence(
-        rrule, anchor_date, mode, current_due=due_date, completed_on=_tz_today_sp()
+        rrule, anchor_date, mode, current_due=due_date, completed_on=completed_on or _tz_today_sp()
     )
     if nxt is None:
         # Série esgotada (COUNT/UNTIL): desativa a regra, não gera.
@@ -572,10 +575,6 @@ def _generate_next_occurrence(cur, task_id: int) -> Optional[dict]:
     if cur.fetchone()[0]:
         from agents.komi.integration import copy_links  # noqa: PLC0415 — contrato da Komi (spec 077)
         copy_links(cur, "task", task_id, new_id)
-
-    # Vínculos de Tiny Experiments abertos acompanham a série até o end_date do experimento.
-    from agents.kaguya.tools_experiments import _copy_experiment_links_for_next_occurrence  # noqa: PLC0415
-    _copy_experiment_links_for_next_occurrence(cur, task_id, new_id, nxt)
 
     # Se o status herdado é "waiting", esta é uma NOVA espera (R10/clarificação) — o
     # timestamp reseta para agora, nunca herda o waiting_since da ocorrência anterior.
@@ -1563,7 +1562,7 @@ def update_task(
                     sets.append("column_id = %(column_id)s")
                     params["column_id"] = column_id
                     if was_completed and not col_row[0]:
-                        sets.append("completed_at = NULL")
+                        sets.append("completed_at = NULL"); sets.append("skipped = FALSE")
                         reopened_via_column = True
 
             # Antecedência do aviso por push: _UNSET = não mexe · None = padrão · valor = grava.
@@ -1655,9 +1654,8 @@ def update_task(
                 if "project_id" in params:
                     _log_activity(cur, task_id, "moved", from_value=current_project_id, to_value=params["project_id"])
                 if reopened_via_column and existing[3] is not None:
-                    from agents.kaguya.tools_experiments import _unsync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
-                    prev_dt = existing[3].astimezone(_SP_TZ) if existing[3].tzinfo else existing[3].replace(tzinfo=_SP_TZ)
-                    _unsync_experiment_logs_for_item_on_cursor(cur, "task", task_id, prev_dt.date())
+                    from agents.kaguya.tools_experiments import _undo_checkin_on_cursor  # noqa: PLC0415
+                    _undo_checkin_on_cursor(cur, task_id)
 
             # Tags: aplica o conjunto exato de etiquetas (lista vazia = remover todas).
             if tags is not None:
@@ -1760,8 +1758,9 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
             )
 
     # Completa a própria tarefa — e, em lista com board, leva o card para a coluna "Concluído".
+    # Concluir de verdade nunca é "não fiz": limpa o skipped (ocorrência de experimento corrigida).
     cur.execute(
-        "UPDATE tasks SET completed_at = now(), updated_at = now() WHERE id = %s", (task_id,)
+        "UPDATE tasks SET completed_at = now(), skipped = FALSE, updated_at = now() WHERE id = %s", (task_id,)
     )
     cur.execute(
         "UPDATE tasks t SET column_id = c.id FROM task_columns c "
@@ -1770,9 +1769,9 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
     )
     _log_activity(cur, task_id, "completed")
 
-    # Sincroniza check-in automático nos Tiny Experiments ativos vinculados a esta tarefa.
-    from agents.kaguya.tools_experiments import _sync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
-    synced_exps = _sync_experiment_logs_for_item_on_cursor(cur, "task", task_id, _tz_today_sp())
+    # Ocorrência da série de um experimento = check-in "fiz" do período do vencimento dela.
+    from agents.kaguya.tools_experiments import _checkin_from_occurrence_on_cursor  # noqa: PLC0415
+    synced_exps = _checkin_from_occurrence_on_cursor(cur, task_id)
 
     # ── Recorrência: gerar a próxima ocorrência ou encerrar a série ──
     result = {"status": "ok"}
@@ -1786,7 +1785,13 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
             result["generated_task_id"] = None
             result["series_ended"] = True
         else:
-            gen = _generate_next_occurrence(cur, task_id)
+            # Check-in de experimento: a próxima sai do vencimento DESTA ocorrência (não de hoje),
+            # para cada período ter a sua — os que passaram sem conclusão o fechamento marca "não fiz".
+            completed_on = None
+            if synced_exps:
+                cur.execute("SELECT due_date FROM tasks WHERE id = %s", (task_id,))
+                completed_on = cur.fetchone()[0]
+            gen = _generate_next_occurrence(cur, task_id, completed_on=completed_on)
             result["generated_task_id"] = gen["generated_task_id"] if gen else None
             if gen:
                 result["next_due_date"] = gen["next_due_date"]
@@ -1968,7 +1973,8 @@ def reopen_task(task_id: int) -> dict:
                         "message": "A tarefa-pai está concluída — reabra-a primeiro.",
                     }
             cur.execute(
-                "UPDATE tasks SET completed_at = NULL, updated_at = now() WHERE id = %s", (task_id,)
+                "UPDATE tasks SET completed_at = NULL, skipped = FALSE, updated_at = now() WHERE id = %s",
+                (task_id,),
             )
             # Reabrir tira o card da coluna "Concluído": volta à primeira coluna do board.
             cur.execute(
@@ -1980,9 +1986,8 @@ def reopen_task(task_id: int) -> dict:
             )
             _log_activity(cur, task_id, "reopened")
             if row[2] is not None:
-                from agents.kaguya.tools_experiments import _unsync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
-                prev_dt = row[2].astimezone(_SP_TZ) if row[2].tzinfo else row[2].replace(tzinfo=_SP_TZ)
-                _unsync_experiment_logs_for_item_on_cursor(cur, "task", task_id, prev_dt.date())
+                from agents.kaguya.tools_experiments import _undo_checkin_on_cursor  # noqa: PLC0415
+                _undo_checkin_on_cursor(cur, task_id)
     try:
         from agents.kaguya import gcal_sync as _gs
         _gs.push_task(task_id)
@@ -2878,6 +2883,11 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
 
     hoje = date.fromisoformat(date_str) if date_str else _today_sp()
     hoje_str = hoje.isoformat()
+    # Ocorrências de experimento que passaram sem conclusão viram "não fiz" e a próxima nasce antes
+    # de montar o dia (o job das 00:05 é a via principal; isto cobre o job fora do ar).
+    if not date_str:
+        from agents.kaguya.tools_experiments import _lazy_close  # noqa: PLC0415
+        _lazy_close()
     janela_fim_str = (hoje + timedelta(days=7)).isoformat()   # janela das sugestões (≤7 dias)
 
     # Usa _qualified("t") pois há JOIN com task_projects (evita colunas ambíguas).
