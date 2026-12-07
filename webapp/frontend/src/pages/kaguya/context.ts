@@ -4,6 +4,7 @@
 import { createContext, useContext } from 'react'
 import type { Space } from './api'
 import type { SpaceChoice } from './lib/nav'
+import type { RecurrencePreset } from './lib/recurrence'
 import type { Route } from './lib/routes'
 import type { Loaded } from './lib/useLoad'
 import type { Filter, Group, Project, Task } from './types'
@@ -45,7 +46,18 @@ export const DEFAULT_PREFS: KaguyaPrefs = {
 export interface NewTaskTarget { projectId: number; columnId: number; listName: string }
 
 /** Valores iniciais do formulário “Nova tarefa”. `columnId` cria direto numa coluna; `targets` restringe a lista. */
-export interface NewTaskDefaults { projectId?: number; due?: string; title?: string; columnId?: number; targets?: NewTaskTarget[]; time?: string; duration?: number; myDay?: boolean }
+export interface NewTaskDefaults {
+  projectId?: number
+  due?: string
+  title?: string
+  columnId?: number
+  targets?: NewTaskTarget[]
+  time?: string
+  duration?: number
+  myDay?: boolean
+  repeat?: RecurrencePreset
+  experimentId?: number
+}
 
 /** Abre os formulários de organização (lista, grupo, smart-list, locais). Sem argumento = criar. */
 export interface ManageActions {

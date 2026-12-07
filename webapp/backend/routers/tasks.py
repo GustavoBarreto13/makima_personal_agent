@@ -101,6 +101,7 @@ from agents.kaguya.tools_experiments import (
     create_experiment, list_experiments, get_experiment, update_experiment,
     delete_experiment, log_experiment, remove_log, pause_experiment,
     resume_experiment, review_experiment, list_experiments_due_today,
+    link_experiment_item, unlink_experiment_item, list_experiment_linkable_items,
 )
 # Metas — spec 030 (camada de lógica em agents/kaguya/tools_goals.py).
 from agents.kaguya.tools_goals import (
@@ -489,6 +490,12 @@ class ReviewExperimentBody(BaseModel):
     """Body da revisão de encerramento: veredicto + aprendizado (US2)."""
     verdict: Literal["persist", "pause", "pivot"]
     review: str
+
+
+class LinkExperimentItemBody(BaseModel):
+    """Body de vínculo/desvínculo de uma tarefa ou hábito a um Tiny Experiment (N:N)."""
+    item_type: Literal["task", "habit"]
+    item_id: int
 
 
 # ── Metas — spec 030 ──────────────────────────────────────────────────────────
@@ -1573,6 +1580,16 @@ def experiments_due_today_route(user: dict = Depends(require_user)) -> list[dict
     return list_experiments_due_today()  # listagem — sem _check_result
 
 
+@router.get("/experiments/linkable")
+def experiment_linkable_route(
+    item_type: Literal["task", "habit"] = Query(..., description="task | habit"),
+    experiment_id: Optional[int] = Query(None, description="Experimento alvo (marca already_linked)"),
+    user: dict = Depends(require_user),
+) -> list[dict]:
+    """Tarefas abertas ou hábitos ativos vinculáveis a um Tiny Experiment."""
+    return list_experiment_linkable_items(item_type, experiment_id)  # listagem — sem _check_result
+
+
 @router.post("/experiments", status_code=201)
 def create_experiment_route(body: CreateExperimentBody, user: dict = Depends(require_user)) -> dict:
     """Cria um experimento (400 se ``end_date < start_date`` ou cadência inválida)."""
@@ -1639,6 +1656,22 @@ def review_experiment_route(
 ) -> dict:
     """Encerra um experimento com a revisão (veredicto + aprendizado)."""
     return _check_result(review_experiment(experiment_id, body.verdict, body.review))
+
+
+@router.post("/experiments/{experiment_id}/link")
+def link_experiment_item_route(
+    experiment_id: int, body: LinkExperimentItemBody, user: dict = Depends(require_user)
+) -> dict:
+    """Vincula uma tarefa ou hábito (N:N) a um Tiny Experiment."""
+    return _check_result(link_experiment_item(experiment_id, body.item_type, body.item_id))
+
+
+@router.post("/experiments/{experiment_id}/unlink")
+def unlink_experiment_item_route(
+    experiment_id: int, body: LinkExperimentItemBody, user: dict = Depends(require_user)
+) -> dict:
+    """Desvincula uma tarefa ou hábito de um Tiny Experiment (o item permanece intacto)."""
+    return _check_result(unlink_experiment_item(experiment_id, body.item_type, body.item_id))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

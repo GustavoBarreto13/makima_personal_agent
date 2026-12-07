@@ -51,7 +51,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const [duration, setDuration] = useState(defaults?.duration ?? 0)
   const [tags, setTags] = useState<string[]>([])
   const [assignees, setAssignees] = useState<PersonOption[]>([])
-  const [repeat, setRepeat] = useState<RecurrencePreset>('none')
+  const [repeat, setRepeat] = useState<RecurrencePreset>(defaults?.repeat ?? 'none')
   const [mode, setMode] = useState<RecurrenceMode>('fixed')
   const [gtd, setGtd] = useState<GtdStatus | ''>('')
   const [waitNote, setWaitNote] = useState('')
@@ -159,6 +159,10 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
       }
       for (const s of subs) await kaguyaApi.createTask({ title: s, parent_id: id, project_id: finalProject })
       if (myDay) await kaguyaApi.addToMyDay(id)
+      if (defaults?.experimentId != null) {
+        try { await kaguyaApi.experiments.link(defaults.experimentId, 'task', id) }
+        catch { toast('Tarefa criada, mas não foi possível vinculá-la ao experimento.', { tone: 'error' }) }
+      }
       if (finalProject && columnId !== null && !targets) { try { localStorage.setItem(colKey(finalProject), String(columnId)) } catch { /* sem armazenamento */ } }
 
       k.reload()

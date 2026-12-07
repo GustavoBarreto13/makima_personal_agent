@@ -22,7 +22,7 @@ Contrato REST: ``specs/029-tasks-tiny-experiments/contracts/api-experiments.md``
 Regras/estados: ``specs/029-tasks-tiny-experiments/data-model.md``.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -40,6 +40,24 @@ _UNSET = object()
 # Conjuntos válidos — validamos aqui para devolver erro amigável (400) antes do CHECK do banco.
 _VALID_CADENCES = {"daily", "weekly"}
 _VALID_VERDICTS = {"persist", "pause", "pivot"}
+_VALID_LINK_TYPES = {"task", "habit"}
+
+# Mapa estático item_type → (tabela, coluna de rótulo, filtro de item vivo, filtro de vinculável).
+# Allow-list estrita: nunca interpolar entrada de usuário em identificadores SQL.
+_LINK_TABLES = {
+    "task": (
+        "tasks",
+        "title",
+        "deleted_at IS NULL",
+        "deleted_at IS NULL AND completed_at IS NULL AND parent_id IS NULL",
+    ),
+    "habit": (
+        "habits",
+        "name",
+        "archived_at IS NULL",
+        "archived_at IS NULL",
+    ),
+}
 
 # Colunas persistidas de tiny_experiments (ordem estável nas respostas).
 _EXP_FIELDS = [
@@ -134,6 +152,7 @@ def _serialize_log(row: dict) -> dict:
         "done": row["done"],
         "feeling": row.get("feeling"),
         "note": row.get("note"),
+        "auto_logged": bool(row.get("auto_logged", False)),
     }
 
 
@@ -233,7 +252,7 @@ def list_experiments(include_completed: bool = False) -> list:
     ids = [e["id"] for e in exps]
     logs = run_select(
         """
-        SELECT id, experiment_id, period_date, done, feeling, note
+        SELECT id, experiment_id, period_date, done, feeling, note, auto_logged
         FROM tiny_experiment_logs
         WHERE experiment_id = ANY(%(ids)s)
         ORDER BY period_date
@@ -244,6 +263,26 @@ def list_experiments(include_completed: bool = False) -> list:
     for l in logs:
         by_exp[l["experiment_id"]].append(l)
 
+    # Contagem de tasks/hábitos vivos vinculados por experimento numa única query (evita N+1).
+    link_rows = run_select(
+        """
+        SELECT l.experiment_id, l.item_type, COUNT(*) AS cnt
+        FROM tiny_experiment_links l
+        LEFT JOIN tasks t ON l.item_type = 'task' AND t.id = l.item_id
+        LEFT JOIN habits h ON l.item_type = 'habit' AND h.id = l.item_id
+        WHERE l.experiment_id = ANY(%(ids)s)
+          AND (
+              (l.item_type = 'task' AND t.id IS NOT NULL AND t.deleted_at IS NULL)
+              OR (l.item_type = 'habit' AND h.id IS NOT NULL AND h.archived_at IS NULL)
+          )
+        GROUP BY l.experiment_id, l.item_type
+        """,
+        {"ids": ids},
+    )
+    counts: dict[int, dict[str, int]] = {e["id"]: {"task": 0, "habit": 0} for e in exps}
+    for lr in link_rows:
+        counts[lr["experiment_id"]][lr["item_type"]] = int(lr["cnt"])
+
     hoje = _today()
     # Na listagem o payload é enxuto (sem o array `logs`): calculamos as métricas a partir dos
     # check-ins do experimento e removemos o array anexado por `_serialize_experiment`.
@@ -251,19 +290,21 @@ def list_experiments(include_completed: bool = False) -> list:
     for e in exps:
         item = _serialize_experiment(e, by_exp[e["id"]], today=hoje)
         item.pop("logs", None)
+        item["linked_tasks_count"] = counts[e["id"]]["task"]
+        item["linked_habits_count"] = counts[e["id"]]["habit"]
         out.append(item)
     return out
 
 
 def get_experiment(experiment_id: int) -> dict:
-    """Busca um experimento específico com os campos derivados e os check-ins (``logs``).
+    """Busca um experimento específico com os campos derivados, check-ins (``logs``) e ``links``.
 
     Args:
         experiment_id: Id do experimento.
 
     Returns:
-        Dicionário do experimento (incluindo ``logs`` ordenados por ``period_date``), ou
-        ``{"status": "error", ...}`` se não existir (o router converte em 400).
+        Dicionário do experimento (incluindo ``logs`` ordenados por ``period_date`` e ``links``
+        com tarefas e hábitos vinculados), ou ``{"status": "error", ...}`` se não existir.
     """
     rows = run_select(
         f"""
@@ -278,14 +319,20 @@ def get_experiment(experiment_id: int) -> dict:
         return {"status": "error", "message": "Experimento não encontrado."}
     logs = run_select(
         """
-        SELECT id, experiment_id, period_date, done, feeling, note
+        SELECT id, experiment_id, period_date, done, feeling, note, auto_logged
         FROM tiny_experiment_logs
         WHERE experiment_id = %(id)s
         ORDER BY period_date
         """,
         {"id": experiment_id},
     )
-    return _serialize_experiment(rows[0], logs)
+    hoje = _today()
+    out = _serialize_experiment(rows[0], logs, today=hoje)
+    links = _links_for_experiment(experiment_id, today=hoje)
+    out["links"] = links
+    out["linked_tasks_count"] = len(links["tasks"])
+    out["linked_habits_count"] = len(links["habits"])
+    return out
 
 
 def update_experiment(
@@ -429,11 +476,11 @@ def log_experiment(
             pd = _period_date(d, exp["cadence"])
             cur.execute(
                 """
-                INSERT INTO tiny_experiment_logs (experiment_id, period_date, done, feeling, note)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO tiny_experiment_logs (experiment_id, period_date, done, feeling, note, auto_logged)
+                VALUES (%s, %s, %s, %s, %s, FALSE)
                 ON CONFLICT (experiment_id, period_date)
                 DO UPDATE SET done = EXCLUDED.done, feeling = EXCLUDED.feeling,
-                              note = EXCLUDED.note, updated_at = now()
+                              note = EXCLUDED.note, auto_logged = FALSE, updated_at = now()
                 """,
                 (experiment_id, pd, done, feeling, note),
             )
@@ -611,3 +658,337 @@ def list_experiments_due_today() -> list:
         {"hoje": hoje, "seg": segunda},
     )
     return [{"id": r["id"], "title": r["title"], "cadence": r["cadence"]} for r in rows]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Vínculo N:N com Tarefas e Hábitos (Checkpoints) + Sync automático
+# ─────────────────────────────────────────────────────────────────────────────
+def _links_for_experiment(experiment_id: int, *, today: Optional[date] = None) -> dict:
+    """Agrega tarefas e hábitos vinculados a um experimento, com status vivo para a UI.
+
+    Tarefas deletadas e hábitos arquivados são filtrados — nunca quebram a tela. Tarefas
+    concluídas permanecem visíveis (como histórico de checkpoints concluídos), listadas
+    depois das abertas. Import lazy de ``tools_habits`` para evitar ciclos.
+    """
+    from agents.kaguya.tools_habits import get_habit  # noqa: PLC0415 — lazy contra ciclo
+
+    ref = today or _today()
+    task_rows = run_select(
+        """
+        SELECT t.id, t.title, t.completed_at, t.due_date, t.due_time, t.my_day_date,
+               EXISTS (
+                   SELECT 1 FROM task_recurrences r
+                   WHERE r.task_id = t.id AND r.active
+               ) AS is_recurring
+        FROM tiny_experiment_links l
+        JOIN tasks t ON t.id = l.item_id
+        WHERE l.experiment_id = %(e)s
+          AND l.item_type = 'task'
+          AND t.deleted_at IS NULL
+        ORDER BY (t.completed_at IS NOT NULL), t.due_date NULLS LAST,
+                 t.completed_at DESC NULLS LAST, t.id DESC
+        """,
+        {"e": experiment_id},
+    )
+    tasks = [
+        {
+            "id": t["id"],
+            "title": t["title"],
+            "completed": t["completed_at"] is not None,
+            "due_date": t["due_date"].isoformat() if t.get("due_date") else None,
+            "due_time": t["due_time"].strftime("%H:%M") if t.get("due_time") else None,
+            "completed_at": t["completed_at"].isoformat() if t.get("completed_at") else None,
+            "is_recurring": bool(t.get("is_recurring")),
+            "in_my_day": t.get("my_day_date") == ref,
+        }
+        for t in task_rows
+    ]
+
+    habits = []
+    habit_rows = run_select(
+        """
+        SELECT h.id
+        FROM tiny_experiment_links l
+        JOIN habits h ON h.id = l.item_id
+        WHERE l.experiment_id = %(e)s
+          AND l.item_type = 'habit'
+          AND h.archived_at IS NULL
+        ORDER BY l.id
+        """,
+        {"e": experiment_id},
+    )
+    for r in habit_rows:
+        h = get_habit(r["id"])
+        if h.get("status") == "error":
+            continue
+        habits.append(
+            {
+                "id": h["id"],
+                "name": h["name"],
+                "consistency": h["consistency"],
+                "done_today": bool(h.get("done_today")),
+                "target_value": h.get("target_value"),
+                "unit": h.get("unit"),
+            }
+        )
+
+    return {"tasks": tasks, "habits": habits}
+
+
+def link_experiment_item(experiment_id: int, item_type: str, item_id: int) -> dict:
+    """Vincula uma tarefa ou hábito a um Tiny Experiment (relação N:N, idempotente).
+
+    Concluir uma tarefa vinculada ou fazer check-in num hábito vinculado marca automaticamente
+    o período correspondente do experimento como cumprido (``done=True``), preservando
+    sensação e nota para reflexão manual.
+
+    Args:
+        experiment_id: Id do experimento (não pode estar concluído).
+        item_type: ``"task"`` ou ``"habit"``.
+        item_id: Id da tarefa ou hábito.
+
+    Returns:
+        Dicionário de status (``ok`` ou ``error``).
+    """
+    if item_type not in _VALID_LINK_TYPES:
+        return {"status": "error", "message": "Tipo de item inválido: use 'task' ou 'habit'."}
+    table, _title, alive, _linkable = _LINK_TABLES[item_type]
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            exp = _fetch_experiment(cur, experiment_id)
+            if not exp:
+                return {"status": "error", "message": "Experimento não encontrado."}
+            if exp["status"] == "completed":
+                return {
+                    "status": "error",
+                    "message": "Não é possível vincular itens a um experimento concluído.",
+                }
+            cur.execute(f"SELECT 1 FROM {table} WHERE id = %s AND {alive}", (item_id,))
+            if not cur.fetchone():
+                return {"status": "error", "message": "Item não encontrado ou indisponível para vínculo."}
+            cur.execute(
+                """
+                INSERT INTO tiny_experiment_links (experiment_id, item_type, item_id)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (experiment_id, item_type, item_id) DO NOTHING
+                """,
+                (experiment_id, item_type, item_id),
+            )
+    return {"status": "ok", "message": "Item vinculado ao experimento."}
+
+
+def unlink_experiment_item(experiment_id: int, item_type: str, item_id: int) -> dict:
+    """Remove o vínculo entre um Tiny Experiment e uma tarefa ou hábito.
+
+    A tarefa ou o hábito permanecem intactos na sua seção de origem.
+
+    Args:
+        experiment_id: Id do experimento.
+        item_type: ``"task"`` ou ``"habit"``.
+        item_id: Id da tarefa ou hábito.
+
+    Returns:
+        Dicionário de status (erro se o vínculo não existir).
+    """
+    if item_type not in _VALID_LINK_TYPES:
+        return {"status": "error", "message": "Tipo de item inválido: use 'task' ou 'habit'."}
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM tiny_experiment_links
+                WHERE experiment_id = %s AND item_type = %s AND item_id = %s
+                """,
+                (experiment_id, item_type, item_id),
+            )
+            if cur.rowcount == 0:
+                return {"status": "error", "message": "Vínculo não encontrado."}
+    return {"status": "ok", "message": "Item desvinculado do experimento."}
+
+
+def list_experiment_linkable_items(item_type: str, experiment_id: Optional[int] = None) -> list:
+    """Lista tarefas abertas ou hábitos ativos que podem ser vinculados a um experimento.
+
+    Quando ``experiment_id`` é informado, cada item traz ``already_linked: bool`` para a UI
+    destacar ou filtrar os itens já vinculados a este experimento.
+
+    Args:
+        item_type: ``"task"`` ou ``"habit"``.
+        experiment_id: Id do experimento (opcional).
+
+    Returns:
+        Lista ``[{"id", "label", "already_linked"}]``. É uma **listagem**.
+    """
+    if item_type not in _VALID_LINK_TYPES:
+        return []
+    table, title_col, _alive, where = _LINK_TABLES[item_type]
+    rows = run_select(
+        f"SELECT id, {title_col} AS label FROM {table} WHERE {where} ORDER BY id DESC"
+    )
+    linked_ids: set[int] = set()
+    if experiment_id is not None:
+        linked_rows = run_select(
+            """
+            SELECT item_id FROM tiny_experiment_links
+            WHERE experiment_id = %(e)s AND item_type = %(t)s
+            """,
+            {"e": experiment_id, "t": item_type},
+        )
+        linked_ids = {r["item_id"] for r in linked_rows}
+    return [
+        {"id": r["id"], "label": r["label"], "already_linked": r["id"] in linked_ids}
+        for r in rows
+    ]
+
+
+def _sync_experiment_logs_for_item_on_cursor(
+    cur, item_type: str, item_id: int, event_date: date
+) -> list[int]:
+    """Sincroniza check-ins automáticos em experimentos ativos vinculados a um item.
+
+    Chamada dentro da mesma transação de conclusão de tarefa (``_complete_task_on_cursor``)
+    ou check-in de hábito (``_check_in_on_cursor``). Apenas experimentos ``active`` cujo
+    intervalo ``[start_date, end_date]`` contém ``event_date`` são atualizados.
+
+    No upsert: preserva ``feeling``, ``note`` e ``auto_logged`` caso já exista registro no
+    período (nunca apaga reflexão manual do usuário).
+
+    Returns:
+        Lista de ids dos experimentos sincronizados.
+    """
+    if item_type not in _VALID_LINK_TYPES:
+        return []
+    cur.execute(
+        """
+        SELECT te.id, te.cadence
+        FROM tiny_experiment_links l
+        JOIN tiny_experiments te ON te.id = l.experiment_id
+        WHERE l.item_type = %s AND l.item_id = %s
+          AND te.status = 'active'
+          AND te.start_date <= %s AND te.end_date >= %s
+        """,
+        (item_type, item_id, event_date, event_date),
+    )
+    synced: list[int] = []
+    for exp_id, cadence in cur.fetchall():
+        pd = _period_date(event_date, cadence)
+        cur.execute(
+            """
+            INSERT INTO tiny_experiment_logs (experiment_id, period_date, done, auto_logged)
+            VALUES (%s, %s, TRUE, TRUE)
+            ON CONFLICT (experiment_id, period_date)
+            DO UPDATE SET done = TRUE, updated_at = now()
+            """,
+            (exp_id, pd),
+        )
+        synced.append(exp_id)
+    return synced
+
+
+def _unsync_experiment_logs_for_item_on_cursor(
+    cur, item_type: str, item_id: int, event_date: date
+) -> list[int]:
+    """Desfaz check-ins automáticos ao reabrir tarefa ou remover check-in de hábito.
+
+    Regra conservadora: só remove o log do período quando:
+      1. ``auto_logged = TRUE`` (nunca apaga check-in manual ou editado),
+      2. ``feeling IS NULL AND note IS NULL`` (nunca apaga reflexão), e
+      3. Nenhum outro item vinculado ao experimento sustenta o mesmo período.
+
+    Pressupõe que a mutação de origem (``completed_at = NULL`` ou ``DELETE habit_checkins``)
+    já foi executada no cursor corrente.
+
+    Returns:
+        Lista de ids dos experimentos cujo log automático foi removido.
+    """
+    if item_type not in _VALID_LINK_TYPES:
+        return []
+    cur.execute(
+        """
+        SELECT te.id, te.cadence
+        FROM tiny_experiment_links l
+        JOIN tiny_experiments te ON te.id = l.experiment_id
+        WHERE l.item_type = %s AND l.item_id = %s
+          AND te.status = 'active'
+          AND te.start_date <= %s AND te.end_date >= %s
+        """,
+        (item_type, item_id, event_date, event_date),
+    )
+    unsynced: list[int] = []
+    for exp_id, cadence in cur.fetchall():
+        pd = _period_date(event_date, cadence)
+        cur.execute(
+            """
+            SELECT id FROM tiny_experiment_logs
+            WHERE experiment_id = %s AND period_date = %s
+              AND auto_logged = TRUE
+              AND feeling IS NULL AND note IS NULL
+            """,
+            (exp_id, pd),
+        )
+        log_row = cur.fetchone()
+        if not log_row:
+            continue
+        p_start = pd
+        p_end = pd + timedelta(days=6) if cadence == "weekly" else pd
+
+        # Verifica se ainda há alguma outra tarefa vinculada concluída neste período (UTC-3).
+        cur.execute(
+            """
+            SELECT 1
+            FROM tiny_experiment_links l
+            JOIN tasks t ON t.id = l.item_id
+            WHERE l.experiment_id = %s AND l.item_type = 'task'
+              AND t.deleted_at IS NULL AND t.completed_at IS NOT NULL
+              AND (t.completed_at AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN %s AND %s
+            LIMIT 1
+            """,
+            (exp_id, p_start, p_end),
+        )
+        if cur.fetchone():
+            continue
+
+        # Verifica se ainda há algum hábito vinculado cumprido neste período.
+        cur.execute(
+            """
+            SELECT 1
+            FROM tiny_experiment_links l
+            JOIN habits h ON h.id = l.item_id
+            JOIN habit_checkins hc ON hc.habit_id = h.id
+            WHERE l.experiment_id = %s AND l.item_type = 'habit'
+              AND h.archived_at IS NULL
+              AND hc.date BETWEEN %s AND %s
+              AND (h.target_value IS NULL OR (hc.value IS NOT NULL AND hc.value >= h.target_value))
+            LIMIT 1
+            """,
+            (exp_id, p_start, p_end),
+        )
+        if cur.fetchone():
+            continue
+
+        cur.execute("DELETE FROM tiny_experiment_logs WHERE id = %s", (log_row[0],))
+        unsynced.append(exp_id)
+    return unsynced
+
+
+def _copy_experiment_links_for_next_occurrence(
+    cur, old_task_id: int, new_task_id: int, next_due: Optional[date]
+) -> None:
+    """Propaga vínculos de experimentos abertos ao gerar a próxima ocorrência recorrente.
+
+    Mantém o vínculo na ocorrência anterior (como histórico) e copia para ``new_task_id``
+    apenas para experimentos não concluídos cujo ``end_date`` ainda alcança ``next_due``.
+    """
+    cur.execute(
+        """
+        INSERT INTO tiny_experiment_links (experiment_id, item_type, item_id)
+        SELECT l.experiment_id, 'task', %s
+        FROM tiny_experiment_links l
+        JOIN tiny_experiments te ON te.id = l.experiment_id
+        WHERE l.item_type = 'task' AND l.item_id = %s
+          AND te.status <> 'completed'
+          AND (%s::date IS NULL OR te.end_date >= %s::date)
+        ON CONFLICT (experiment_id, item_type, item_id) DO NOTHING
+        """,
+        (new_task_id, old_task_id, next_due, next_due),
+    )

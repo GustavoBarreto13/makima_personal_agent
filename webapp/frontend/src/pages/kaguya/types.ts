@@ -566,6 +566,41 @@ export interface ExperimentLog {
   done: boolean                // fez?
   feeling: number | null       // sensação 1–5 (opcional)
   note: string | null          // nota livre (opcional)
+  auto_logged?: boolean        // true quando gerado automaticamente por task/hábito vinculado
+}
+
+// Tipo de item vinculável como checkpoint de um Tiny Experiment (N:N).
+export type ExperimentLinkType = 'task' | 'habit'
+
+export interface ExperimentLinkedTask {
+  id: number
+  title: string
+  completed: boolean
+  due_date: string | null
+  due_time: string | null
+  completed_at: string | null
+  is_recurring: boolean
+  in_my_day: boolean
+}
+
+export interface ExperimentLinkedHabit {
+  id: number
+  name: string
+  consistency: number
+  done_today: boolean
+  target_value: number | null
+  unit: string | null
+}
+
+export interface ExperimentLinks {
+  tasks: ExperimentLinkedTask[]
+  habits: ExperimentLinkedHabit[]
+}
+
+export interface ExperimentLinkableItem {
+  id: number
+  label: string
+  already_linked: boolean
 }
 
 // Um experimento testável com prazo. As métricas (aderência etc.) são DERIVADAS — calculadas
@@ -584,6 +619,9 @@ export interface Experiment {
   // Vínculo com uma Meta (spec 030) — opcional; goal_title vem do JOIN na leitura.
   goal_id: number | null
   goal_title: string | null
+  // Contagem de checkpoints (tarefas e hábitos vivos) vinculados — presente na lista e detalhe.
+  linked_tasks_count?: number
+  linked_habits_count?: number
   // Derivados (na resposta, não no banco):
   periods_done: number         // check-ins com done=true
   periods_expected: number     // períodos decorridos menos os pausados
@@ -593,8 +631,9 @@ export interface Experiment {
   is_overdue: boolean          // ativo e passou do fim
   created_at: string
   updated_at: string
-  // Presente só no detalhe (GET /experiments/{id}): check-ins ordenados por período.
+  // Presentes só no detalhe (GET /experiments/{id}):
   logs?: ExperimentLog[]
+  links?: ExperimentLinks
 }
 
 // Item mínimo de "experimentos de hoje" (US3, GET /experiments/due-today).

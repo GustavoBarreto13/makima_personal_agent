@@ -19,7 +19,7 @@ const WEEKDAYS: { code: string; label: string }[] = [
 const SLOTS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
-export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose: () => void; onSaved: () => void }) {
+export function HabitModal({ habit, experimentId, onClose, onSaved }: { habit?: Habit; experimentId?: number; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(habit?.name ?? '')
   const [freqNum, setFreqNum] = useState(habit?.freq_num ?? 1)
   const [freqDen, setFreqDen] = useState(habit?.freq_den ?? 1)
@@ -54,10 +54,14 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
     setSaving(true)
     try {
       if (!habit) {
-        await kaguyaApi.createHabit({
+        const res = await kaguyaApi.createHabit({
           name: name.trim(), freq_num: freqNum, freq_den: freqDen, target_value: tv, unit: measurable ? unit.trim() || null : null,
           source_provider_id: providerId || null, schedules: list, reminder_lead_min: lead, duration_min: dur,
         })
+        if (experimentId != null && res.id != null) {
+          try { await kaguyaApi.experiments.link(experimentId, 'habit', res.id) }
+          catch { toast('Hábito criado, mas não foi possível vinculá-lo ao experimento.', { tone: 'error' }) }
+        }
       } else {
         // `schedules` sempre viaja (semântica de conjunto): o modal é a fonte da verdade, inclusive para esvaziá-lo.
         await kaguyaApi.updateHabit(habit.id, {

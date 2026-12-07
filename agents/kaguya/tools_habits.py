@@ -724,9 +724,11 @@ def _check_in_on_cursor(cur, habit_id: int, date_iso: str, value: Optional[float
         ``True`` se o hábito existia e estava ativo (check-in gravado/atualizado);
         ``False`` caso contrário.
     """
-    cur.execute("SELECT 1 FROM habits WHERE id = %s AND archived_at IS NULL", (habit_id,))
-    if not cur.fetchone():
+    cur.execute("SELECT target_value FROM habits WHERE id = %s AND archived_at IS NULL", (habit_id,))
+    row = cur.fetchone()
+    if not row:
         return False
+    target_value = row[0]
     # Upsert: cria o check-in; se já existir para o dia, atualiza o valor (idempotente —
     # concluir a mesma sessão duas vezes, ou já ter feito check-in manual hoje, não duplica).
     cur.execute(
@@ -737,6 +739,16 @@ def _check_in_on_cursor(cur, habit_id: int, date_iso: str, value: Optional[float
         """,
         (habit_id, date_iso, value),
     )
+    # Sincroniza check-in automático nos Tiny Experiments ativos vinculados a este hábito.
+    from agents.kaguya.tools_experiments import (  # noqa: PLC0415
+        _sync_experiment_logs_for_item_on_cursor,
+        _unsync_experiment_logs_for_item_on_cursor,
+    )
+    ev_date = date.fromisoformat(date_iso)
+    if HS.met_target(value, target_value):
+        _sync_experiment_logs_for_item_on_cursor(cur, "habit", habit_id, ev_date)
+    else:
+        _unsync_experiment_logs_for_item_on_cursor(cur, "habit", habit_id, ev_date)
     return True
 
 
@@ -785,12 +797,16 @@ def remove_check_in(habit_id: int, date_iso: Optional[str] = None) -> dict:
         Dicionário de status (erro se não havia check-in naquele dia).
     """
     dia = date_iso or _tz_today_sp().isoformat()
-    affected = run_dml(
-        "DELETE FROM habit_checkins WHERE habit_id = %(id)s AND date = %(d)s",
-        {"id": habit_id, "d": dia},
-    )
-    if affected == 0:
-        return {"status": "error", "message": "Não havia check-in nesse dia."}
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM habit_checkins WHERE habit_id = %s AND date = %s",
+                (habit_id, dia),
+            )
+            if cur.rowcount == 0:
+                return {"status": "error", "message": "Não havia check-in nesse dia."}
+            from agents.kaguya.tools_experiments import _unsync_experiment_logs_for_item_on_cursor  # noqa: PLC0415
+            _unsync_experiment_logs_for_item_on_cursor(cur, "habit", habit_id, date.fromisoformat(dia))
     return {"status": "ok", "message": "Check-in removido."}
 
 
