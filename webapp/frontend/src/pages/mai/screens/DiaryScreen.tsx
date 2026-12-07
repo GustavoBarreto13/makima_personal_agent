@@ -97,7 +97,14 @@ export function DiaryScreen({ onNav, onOpenLog }: Props) {
 
                 {/* Meta: título + eps + review */}
                 <div className="dr-main">
-                  <div className="dr-title">{log.series_title}</div>
+                  <div className="dr-title">
+                    {log.series_title}
+                    {log.is_rewatch && (
+                      <span className="tag-chip" style={{ marginLeft: 8, fontSize: 10 }}>
+                        ↻ {log.cycle && log.cycle > 1 ? `${log.cycle}ª vez` : 'Rewatch'}
+                      </span>
+                    )}
+                  </div>
                   {epsLabel && <div className="dr-eps">{epsLabel}</div>}
                   {log.review && <div className="dr-note">{log.review}</div>}
                 </div>

@@ -29,6 +29,7 @@ export async function deleteSession(s: Session, reload: () => void): Promise<boo
       void marinApi.restoreLog({
         id: s.id, anime_id: s.animeId, watched_date: s.date, ep_start: s.epStart, ep_end: s.epEnd,
         episodes_count: s.count || null, stars: s.rating, notes: s.notes || null, source: s.source,
+        cycle: s.cycle, is_rewatch: s.isRewatch,
       }).then(reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
     },
   })

@@ -193,3 +193,14 @@ export interface EntityInfo {
   exists: boolean
   last_sync: { direction: 'note_to_agent' | 'agent_to_note'; ok: boolean; message: string; at: string } | null
 }
+
+/** Nota do Caderno que cita um item de agente (painel "Citado em" na página do item). */
+export interface ItemMention {
+  id: string
+  path: string
+  folder: string
+  title: string
+  preview: string
+  context: string
+  updated_at: string
+}

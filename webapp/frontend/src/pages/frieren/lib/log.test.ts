@@ -81,8 +81,18 @@ describe('validateDraft', () => {
 })
 
 describe('candidates', () => {
-  it('lendo primeiro, depois a pilha, por último os lidos', () => {
+  it('lendo e relendo primeiro, depois a pilha, por último os lidos', () => {
     expect(candidates(BOOKS).map((b) => b.id)).toEqual(['b1', 'b2', 'b3'])
+    const rr = book('b4', 'Relendo', { status: 'lido', is_rereading: true, current_page: 20, last_read: '2026-10-08' })
+    expect(candidates([...BOOKS, rr]).map((b) => b.id)[0]).toBe('b4')
+  })
+})
+
+describe('validateDraft em releitura implícita', () => {
+  it('aceita posição menor que o total em livro já lido (inicia releitura)', () => {
+    const lido = book('b9', 'Duna', { status: 'lido', total_pages: 400, current_page: 400 })
+    const d = { ...draftFromCapture(logParser('Duna p. 40'), { today: TODAY, books: [lido] }) }
+    expect(validateDraft(d, lido, TODAY)).toBeNull()
   })
 })
 

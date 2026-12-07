@@ -76,9 +76,15 @@ describe('cardSummary', () => {
     expect(cardSummary('anotacoes', '### Gosta\n- café <!--n:1-->\n- chá').items).toEqual(['café', 'chá'])
   })
 
-  it('o id da marcação não vira número de página', () => {
-    const inner = '> [!QUOTE|rosa] <!--q:3f9a1c27-8b45-4d10-9a77-123456789abc-->\n> sem página\n\n> [!QUOTE|azul] Pág. 8 <!--q:77777-aaaa-->\n> com página'
-    expect(cardSummary('marcacoes', inner).items).toEqual(['sem página', 'p. 8 · com página'])
+  it('ignora <!--q:ID--> ao ler página nas marcações e reconhece Cofre/Estantes', () => {
+    const semPag = '> [!QUOTE|azul] <!--q:987654-uuid-->\n> Sem página'
+    expect(cardSummary('marcacoes', semPag).items).toEqual(['Sem página'])
+    const comPag = '> [!QUOTE|rosa] Pág. 12 <!--q:987654-uuid-->\n> Com página'
+    expect(cardSummary('marcacoes', comPag).items).toEqual(['p. 12 · Com página'])
+    const md = '# Filme\n\n> [!cofre] Cofre\n> - [Vídeo](https://youtu.be/x) · vídeo\n\n> [!estantes] Estantes\n> - Favoritos\n'
+    expect(findCards(md).map((c) => c.key)).toEqual(['cofre', 'estantes'])
+    expect(cardSummary('cofre', '- [Vídeo](https://youtu.be/x) · vídeo').items).toEqual(['Vídeo · vídeo'])
+    expect(cardSummary('estantes', '- Favoritos').items).toEqual(['Favoritos'])
   })
 })
 

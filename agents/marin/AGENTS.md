@@ -398,6 +398,14 @@ O texto vive numa nota da Kurisu (`Animes/<Título>.md`); os campos da Marin sã
 - **Agente → nota:** `log_watch`, `restore_watch_log` e `set_anime_notes` chamam `_push_note`. O pull do MyAnimeList nunca grava texto (sem eco). Registro vindo do MAL só recebe texto se for o único do dia.
 - **Não carimba `local_updated_at`** ao gravar texto vindo da nota (senão venceria o MAL nos conflitos de status/nota).
 - Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". O formulário de sessão (`LogForm`) usa o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `resenha`/`sessao`). Nenhuma mudança no `toolset.py`.
-- **Rótulo da sessão (fatia 7c):** o título da sessão na nota é `### <data> · ep 11–12` (`ep_start`/`ep_end`); dois registros no mesmo dia com episódios diferentes têm um bloco cada.
+- **Rótulo da sessão (fatia 7c):** o título da sessão na nota é `### <data> · ep. 11–12` (`ep_start`/`ep_end`); o rótulo faz parte da chave da sessão: dois registros no mesmo dia com episódios diferentes têm um bloco cada.
 - Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
 
+
+### Rewatching (rodadas de reassistida)
+
+- **Banco:** `anime` ganha `is_rewatching`, `rewatch_count`, `current_cycle` e `rewatch_dates DATE[]`; `watch_logs` ganha `cycle` e `is_rewatch` (`idx_logs_anime_cycle`).
+- **Modelo de estado:** o anime permanece com `status = 'completo'` enquanto `is_rewatching = TRUE` (paridade 1:1 com a API v2 do MyAnimeList: `is_rewatching` / `num_times_rewatched`), preservando `date_finished` original e a contagem de completos. `episodes_watched` acompanha a rodada ativa (`current_cycle`).
+- **Tools / API:** `start_rewatch(query)` (`POST /api/animes/{id}/rewatch`) e `cancel_rewatch(query)` (`DELETE /api/animes/{id}/rewatch`). Chamar `log_watch` num anime completo fora de rewatch inicia nova rodada automaticamente (e conclui na mesma transação se atingir `episodes_total`, ex.: filmes de 1 ep).
+- **Episódios:** durante `is_rewatching = TRUE`, `project_cycle_episodes` projeta `watched`/`watched_date` da rodada atual sem apagar `episodes.watched` histórico.
+- **MAL / Stats / Calendário:** `mal_sync.py` faz pull/push de `is_rewatching` e `num_times_rewatched`; `tools_stats.py` conta `rewatch_dates` em Completos e nos Recordes; `calendar_provider.py` exibe sessões e conclusões de rewatch com `🔁`.

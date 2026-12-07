@@ -70,8 +70,10 @@ function epLabel(log: WatchLog): string {
 function EpProgress({ series }: { series: Series }) {
   const total   = series.episodes_count
   const watched = series.episodes_watched
-  const done    = series.status === 'concluida' ||
-                  (total != null && watched >= total && watched > 0)
+  const done    = !series.is_rewatching && (
+                    series.status === 'concluida' ||
+                    (total != null && watched >= total && watched > 0)
+                  )
   const pct     = total
     ? Math.min(100, (watched / total) * 100)
     : Math.min(100, ((watched % 12) / 12) * 100)
@@ -84,7 +86,7 @@ function EpProgress({ series }: { series: Series }) {
       <div className={`ep-count${done ? ' done' : ''}`}>
         {done
           ? 'Concluída ✓'
-          : <>{watched} / {total == null ? '?' : total} eps</>
+          : <>{series.is_rewatching ? '↻ ' : ''}{watched} / {total == null ? '?' : total} eps</>
         }
       </div>
     </div>
@@ -140,8 +142,8 @@ export function HomeScreen({ onNav, onOpenLog }: Props) {
     [catalog]
   )
 
-  // Séries sendo assistidas ativamente
-  const watching = catalog.filter(s => s.status === 'assistindo' && !s.deleted)
+  // Séries sendo assistidas ativamente (inclui rewatches em andamento)
+  const watching = catalog.filter(s => (s.status === 'assistindo' || s.is_rewatching) && !s.deleted)
   // Séries na watchlist
   const queue    = catalog.filter(s => s.status === 'quero_assistir' && !s.deleted)
 

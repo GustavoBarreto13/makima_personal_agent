@@ -43,6 +43,16 @@ class _Cur:
         return [dict(_ROW)]
 
 
+def _liga_sem_snapshot():
+    """``link_note_to_item`` com o snapshot do agente trocado: a linha falsa não serve para as consultas da ponte (conferidas em test_kurisu_entities_db.py)."""
+    original = E._entity_payload  # noqa: SLF001
+    E._entity_payload = lambda cur, note_id: {}  # noqa: SLF001
+    try:
+        return E.link_note_to_item("n1", "frieren", "book", "b1")
+    finally:
+        E._entity_payload = original  # noqa: SLF001
+
+
 @pytest.fixture()
 def sql_log(monkeypatch):
     log: list[str] = []
@@ -84,6 +94,9 @@ def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
         lambda: T.create_note("Reunião", "", None, "web", "Reunião"), lambda: {"n": TL.migrate_v2(_Cur(sql_log))},
         # fatia 3: o SQL que passa pela ponte da Frieren é conferido contra um Postgres de verdade (test_kurisu_entities_db.py)
         lambda: E.get_item_note("frieren", "book", "b1"), lambda: E.read_item_text("frieren", "book", "b1", "resenha"),
+        # fatia 7c: ligar nota a item e menções do item
+        lambda: E.item_mentions("frieren", "book", "b1"),
+        lambda: _liga_sem_snapshot(),
     ]
     for chamar in chamadas:
         assert isinstance(chamar(), dict)

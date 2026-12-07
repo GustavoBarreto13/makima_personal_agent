@@ -27,6 +27,8 @@ const PATHS: Record<string, string[]> = {
   sessoes: ['M8 2v4', 'M16 2v4', 'M3 10h18', 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
   anotacoes: ['M3 6h.01', 'M3 12h.01', 'M3 18h.01', 'M8 6h13', 'M8 12h13', 'M8 18h13'],
   interacoes: ['M7.9 20A9 9 0 1 0 4 16.1L2 22Z'],
+  cofre: ['M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2H3V7z', 'M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9', 'M10 13h4'],
+  estantes: ['M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20'],
 }
 
 function icon(name: string, size = 16): SVGSVGElement {

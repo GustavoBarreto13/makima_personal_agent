@@ -27,6 +27,7 @@ export async function deleteSession(s: Session, reload: () => void): Promise<voi
       frierenApi
         .restoreSession(s.bookId, {
           id: s.id, date: s.date, page_start: s.page - s.pages, page_end: s.page, pages_read: s.pages, session_notes: s.note,
+          cycle: s.cycle, is_reread: s.isReread,
         })
         .then(reload)
         .catch(() => toast('Não foi possível desfazer. Registre a sessão de novo.', { tone: 'error' }))

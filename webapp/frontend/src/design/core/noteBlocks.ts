@@ -9,10 +9,17 @@
 //
 // O conteúdo de dentro (sem o `> ` externo) é igual ao corpo das seções antigas (`## Marcações`).
 
-export type CardKey = 'marcacoes' | 'sessoes' | 'anotacoes' | 'interacoes'
+export type CardKey = 'marcacoes' | 'sessoes' | 'anotacoes' | 'interacoes' | 'cofre' | 'estantes'
 
-export const CARD_KEYS: readonly CardKey[] = ['marcacoes', 'sessoes', 'anotacoes', 'interacoes']
-export const CARD_TITLES: Record<CardKey, string> = { marcacoes: 'Marcações', sessoes: 'Sessões', anotacoes: 'Anotações', interacoes: 'Interações' }
+export const CARD_KEYS: readonly CardKey[] = ['marcacoes', 'sessoes', 'anotacoes', 'interacoes', 'cofre', 'estantes']
+export const CARD_TITLES: Record<CardKey, string> = {
+  marcacoes: 'Marcações',
+  sessoes: 'Sessões',
+  anotacoes: 'Anotações',
+  interacoes: 'Interações',
+  cofre: 'Cofre',
+  estantes: 'Estantes',
+}
 
 const CARD_RE = /^>[ \t]*\[!([^\]\s|]+)\][+-]?(?:[ \t].*)?$/
 const FENCE_RE = /^\s{0,3}(```|~~~)/
@@ -115,6 +122,8 @@ const NOUN: Record<CardKey, [string, string]> = {
   sessoes: ['sessão', 'sessões'],
   anotacoes: ['anotação', 'anotações'],
   interacoes: ['interação', 'interações'],
+  cofre: ['item', 'itens'],
+  estantes: ['estante', 'estantes'],
 }
 
 /** Quantos itens o cartão tem e as primeiras linhas, para a versão fechada. Só leitura: nada daqui volta ao texto. */
@@ -126,7 +135,7 @@ export function cardSummary(key: CardKey, inner: string): CardSummary {
     while (i < lines.length) {
       const m = /^>[ \t]*\[!QUOTE(?:\|[^\]\s]+)?\][ \t]*(.*)$/i.exec(lines[i])
       if (!m) { i++; continue }
-      const page = /(\d{1,5})/.exec(m[1].replace(/<!--.*?-->/g, ''))   // o id (`<!--q:uuid-->`) tem dígitos: não é página
+      const page = /(\d{1,5})/.exec(m[1].replace(/<!--.*?-->/g, ''))
       const text: string[] = []
       i++
       while (i < lines.length && lines[i].startsWith('>') && !/^>[ \t]*\[!QUOTE/i.test(lines[i])) { text.push(lines[i].replace(/^>[ \t]?/, '')); i++ }
@@ -142,7 +151,7 @@ export function cardSummary(key: CardKey, inner: string): CardSummary {
   } else {
     for (const l of lines) {
       const m = /^[-*+][ \t]+(?!\[[ xX]\])(.+)$/.exec(l)
-      if (m) items.push(m[1].replace(/<!--.*?-->/g, '').trim())
+      if (m) items.push(m[1].replace(/<!--.*?-->/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim())
     }
   }
   return { count: items.length, noun: NOUN[key], items }

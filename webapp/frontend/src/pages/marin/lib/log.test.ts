@@ -40,16 +40,19 @@ describe('pickAnime', () => {
 })
 
 describe('candidates', () => {
-  it('assistindo primeiro, depois fila, completos por último', () => {
+  it('assistindo e reassistindo primeiro, depois fila, completos por último', () => {
     expect(candidates(ANIMES).map((a) => a.id)).toEqual(['a1', 'a2', 'a3'])
+    const rw = anime('a4', 'Rewatch', { status: 'completo', is_rewatching: true, episodes_watched: 2, updated_at: '2026-10-08T12:00:00-03:00' })
+    expect(candidates([...ANIMES, rw]).map((a) => a.id)[0]).toBe('a4')
   })
 })
 
 describe('nextEpisode', () => {
-  it('é o seguinte ao último visto; nulo quando já viu todos', () => {
+  it('é o seguinte ao último visto; nulo quando já viu todos; em rewatch começa no 1', () => {
     expect(nextEpisode(ANIMES[0])).toBe(12)
     expect(nextEpisode(ANIMES[2])).toBeNull()
     expect(nextEpisode(anime('a5', 'Sem total', { episodes_total: null, episodes_watched: 3 }))).toBe(4)
+    expect(nextEpisode(anime('a6', 'Rewatch', { status: 'completo', is_rewatching: true, episodes_total: 12, episodes_watched: 0 }))).toBe(1)
   })
 })
 

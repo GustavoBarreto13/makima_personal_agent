@@ -22,6 +22,7 @@ export interface WatchBody {
   /** Nota da sessão em ESTRELAS (0.5–5); a conversão para a escala do MAL acontece aqui. */
   stars?: number | null
   notes?: string | null
+  rewatch?: boolean | null
 }
 
 /** A sessão apagada que o "Desfazer" devolve ao servidor, com o mesmo ID. */
@@ -36,6 +37,8 @@ export interface RestoreLog {
   stars: number | null
   notes: string | null
   source: string
+  cycle?: number
+  is_rewatch?: boolean
 }
 
 const animes = (r: { animes?: ApiAnime[] | null }): Anime[] => (r.animes ?? []).map(normalizeAnime)
@@ -73,7 +76,10 @@ export const marinApi = {
       watched_date: b.watched_date,
       rating: b.stars ? toMal(b.stars) : null,
       notes: b.notes ?? null,
+      rewatch: b.rewatch ?? null,
     }),
+  startRewatch: (animeId: string) => api.post<Ok & { current_cycle?: number }>(`/api/animes/${animeId}/rewatch`, {}),
+  cancelRewatch: (animeId: string) => api.del<Ok>(`/api/animes/${animeId}/rewatch`),
   updateStatus: (animeId: string, status: AnimeStatus) => api.patch<Ok>(`/api/animes/${animeId}/status`, { status }),
   rate: (animeId: string, stars: number | null) => api.patch<Ok>(`/api/animes/${animeId}/score`, { score: toMal(stars) }),
   like: (animeId: string, liked: boolean) => api.patch<Ok>(`/api/animes/${animeId}/like`, { liked }),
@@ -90,6 +96,7 @@ export const marinApi = {
     api.post<Ok>('/api/animes/logs/restore', {
       id: l.id, anime_id: l.anime_id, watched_date: l.watched_date, ep_start: l.ep_start, ep_end: l.ep_end,
       episodes_count: l.episodes_count, rating: l.stars ? toMal(l.stars) : null, notes: l.notes, source: l.source,
+      cycle: l.cycle ?? 1, is_rewatch: l.is_rewatch ?? false,
     }),
 
   // ── favoritos (vitrine do Início) ──

@@ -12,7 +12,7 @@ sincronização é a mesma para todas e mora aqui, para as pontes só dizerem *o
 - texto vazio na nota **só limpa** o campo no pedido explícito (``"sessao"`` em ``explicit``) — nunca numa edição geral.
 
 **Rótulo da sessão (fatia 7c):** quando a ponte sabe dizer *onde/qual* foi a sessão (Akane: local e acompanhantes; Marin:
-``ep 11–12``; Mai: ``T2 E3–5``), o título na nota vira ``### <data> · <rótulo>`` e a chave da sessão passa a ser
+``ep. 11–12``; Mai: ``T2 · ep. 3–5``; Frieren: ``pág. 42–60``), o título na nota vira ``### <data> · <rótulo>`` e a chave da sessão passa a ser
 **data + rótulo**. Dois registros no mesmo dia com rótulos diferentes deixam de ser "juntados e bloqueados": cada um tem o
 seu bloco na nota e a nota grava no registro certo. ``SessionTable.labels`` devolve ``{id da linha: rótulo}``.
 
@@ -49,13 +49,17 @@ def label_key(label: str | None) -> str:
     return " ".join(normalize(label or "").split())
 
 
-def episode_label(ep_start, ep_end, season=None) -> str:
-    """Rótulo de episódios para o título da sessão: ``ep 11–12``, ``ep 11``, ``T2 E3–5``, ``T2``. Sem nada, ``""``."""
-    first, last = ep_start or ep_end, ep_end or ep_start
-    eps = "" if not first else (f"{first}" if first == last else f"{first}–{last}")
-    if season:
-        return f"T{season}" + (f" E{eps}" if eps else "")
-    return f"ep {eps}" if eps else ""
+def format_range(start: int | None, end: int | None, count: int | None, prefix: str, plural: str | None = None) -> str:
+    """Formatar intervalo de episódios/páginas para o rótulo da sessão (ex.: ``ep. 1–3``, ``pág. 42``, ``2 eps.``)."""
+    if start is not None and end is not None:
+        return f"{prefix} {start}" if start == end else f"{prefix} {start}–{end}"
+    if start is not None:
+        return f"{prefix} {start}"
+    if end is not None:
+        return f"{prefix} {end}"
+    if count:
+        return f"{count} {prefix if count == 1 else (plural or prefix)}"
+    return ""
 
 
 def group_sessions_by_day(rows: Iterable[tuple]) -> list[tuple]:
@@ -87,7 +91,7 @@ def snapshot_sessions(cur, spec: SessionTable, item_id: str) -> list[tuple]:
     )
     rows = cur.fetchall()
     labels = spec.labels(cur, [r["id"] for r in rows]) if (spec.labels and rows) else {}
-    return group_sessions_by_day((r["date"], r["text"], labels.get(r["id"], "")) for r in rows)
+    return group_sessions_by_day((r["date"], r["text"], labels.get(r["id"], "")) for r in rows if r.get("date"))
 
 
 def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explicit: set[str], *, noun: str = "sessão",

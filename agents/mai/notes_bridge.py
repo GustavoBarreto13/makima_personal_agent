@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, episode_label, snapshot_sessions
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, snapshot_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -30,19 +30,29 @@ AGENT = "mai"
 TYPE = "series"
 FOLDER = "Séries"
 
+def _session_ctx(season: int | None, ep_start: int | None, ep_end: int | None, count: int | None) -> str:
+    parts = []
+    if season is not None:
+        parts.append(f"T{season}")
+    ep = format_range(ep_start, ep_end, count, "ep.", "eps.")
+    if ep:
+        parts.append(ep)
+    return " · ".join(parts)
+
+
 def _labels(cur, ids: list) -> dict:
-    """Rótulo de cada sessão: temporada e episódios (``T2 E3–5``). O título da sessão na nota vira ``### data · T2 E3–5``."""
+    """Rótulo de cada sessão: temporada e episódios (``T2 · ep. 3–5``). O título na nota vira ``### data · T2 · ep. 3–5``."""
     if not ids:
         return {}
-    cur.execute("SELECT id, season_number, ep_start, ep_end FROM series_watch_logs WHERE id = ANY(%s)", (ids,))
-    return {r["id"]: episode_label(r["ep_start"], r["ep_end"], r["season_number"]) for r in cur.fetchall()}
+    cur.execute("SELECT id, season_number, ep_start, ep_end, episodes_count FROM series_watch_logs WHERE id = ANY(%s)", (ids,))
+    return {r["id"]: _session_ctx(r["season_number"], r["ep_start"], r["ep_end"], r["episodes_count"]) for r in cur.fetchall()}
 
 
 _SESSIONS = SessionTable("series_watch_logs", "series_id", "watched_date", "review", labels=_labels)
 
 
 def snapshot(cur, series_id: str) -> dict | None:
-    """O que a Mai guarda da série: título, anotações e o texto de cada sessão (junto por data e temporada/episódios)."""
+    """O que a Mai guarda da série: título, anotações e o texto de cada sessão (junto por data)."""
     cur.execute("SELECT id, title, notes FROM series WHERE id = %s AND deleted = FALSE", (series_id,))
     series = cur.fetchone()
     if not series:

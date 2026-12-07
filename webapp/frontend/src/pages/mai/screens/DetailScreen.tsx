@@ -81,6 +81,23 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
     onShowToast('Metadados atualizados! 🐰')
   }
 
+  /** Inicia uma nova rodada de rewatch para a série concluída. */
+  async function handleStartRewatch() {
+    if (!detail) return
+    await maiApi.startRewatch(seriesId)
+    load()
+    onShowToast(`Rewatch de "${detail.series.title}" iniciado!`)
+  }
+
+  /** Cancela o rewatch em andamento preservando as sessões do diário. */
+  async function handleCancelRewatch() {
+    if (!detail) return
+    if (!window.confirm(`Cancelar rewatch de "${detail.series.title}"? As sessões registradas continuam no diário.`)) return
+    await maiApi.cancelRewatch(seriesId)
+    load()
+    onShowToast('Rewatch cancelado')
+  }
+
   /** Remove a série do catálogo com soft delete. */
   async function handleDelete() {
     if (!detail) return
@@ -163,10 +180,15 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
               )}
             </div>
 
-            {/* Status (chip clicável — abre menu) + nota */}
+            {/* Status (chip clicável — abre menu) + badge rewatch + nota */}
             <div className="detail-rating-row">
               {/* StatusChip em modo interativo: onSelect dispara handleStatusChange */}
               <StatusChip status={s.status} size="md" onSelect={handleStatusChange} />
+              {s.is_rewatching && (
+                <span className="tag-chip" style={{ borderColor: 'var(--mai)', color: 'var(--mai-bright)' }}>
+                  ↻ Reassistindo · {s.current_cycle ?? 2}ª vez
+                </span>
+              )}
               {s.rating && <Stars rating={s.rating} size="md" showNum />}
             </div>
           </div>
@@ -183,6 +205,16 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
           >
             📺 Registrar sessão
           </button>
+          {s.status === 'concluida' && !s.is_rewatching && (
+            <button className="btn btn-ghost" onClick={handleStartRewatch}>
+              ↻ Reassistir
+            </button>
+          )}
+          {s.is_rewatching && (
+            <button className="btn btn-ghost" onClick={handleCancelRewatch}>
+              Cancelar rewatch
+            </button>
+          )}
           {/* Botão Editar: abre painel com a avaliação (status agora fica no chip) */}
           <button className="btn btn-ghost icon-toggle" onClick={() => setEditing(e => !e)}>
             <IconEdit /> Editar
@@ -215,7 +247,7 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
         {epTotal > 0 && (
           <div className="detail-progress-card">
             <div className="dpc-head">
-              <span className="t">Progresso</span>
+              <span className="t">{s.is_rewatching ? `Progresso · ${s.current_cycle ?? 2}ª vez` : 'Progresso'}</span>
               {detail.next_episode && (
                 // Exibe: "● Próximo: T1 E5 · Título · 20 jun" (data agora incluída)
                 <span className="dpc-next">
@@ -280,6 +312,9 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
               {s.episodes_count && <div className="dm-cell"><div className="k">Episódios</div><div className="v">{s.episodes_count}</div></div>}
               {s.date_started   && <div className="dm-cell"><div className="k">Início</div><div className="v">{new Date(s.date_started + 'T00:00:00').toLocaleDateString('pt-BR')}</div></div>}
               {s.date_finished  && <div className="dm-cell"><div className="k">Conclusão</div><div className="v">{new Date(s.date_finished + 'T00:00:00').toLocaleDateString('pt-BR')}</div></div>}
+              {(s.rewatch_count ?? 0) > 0 && (
+                <div className="dm-cell"><div className="k">Reassistida</div><div className="v">{s.rewatch_count === 1 ? '1 vez' : `${s.rewatch_count} vezes`}</div></div>
+              )}
             </div>
 
             {/* Tags de gênero */}
@@ -300,6 +335,7 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
               Temporadas <span className="st-line" />
             </div>
             <SeasonAccordion
+              key={`${seriesId}-c${s.current_cycle ?? 1}-${s.is_rewatching ? 'rw' : 'base'}`}
               seriesId={seriesId}
               seasons={detail.seasons}
               /**
@@ -338,6 +374,7 @@ export function DetailScreen({ seriesId, onBack, onOpenLog, onShowToast }: Props
                   <div key={log.id} className="sess-item">
                     <div className="sess-date">
                       {new Date(log.watched_date + 'T00:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}
+                      {log.is_rewatch && <> · ↻ {log.cycle && log.cycle > 1 ? `${log.cycle}ª vez` : 'Rewatch'}</>}
                     </div>
                     <div className="sess-row">
                       {epsLabel && <span className="sess-eps">{epsLabel}</span>}

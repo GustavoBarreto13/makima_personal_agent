@@ -293,54 +293,78 @@ def log_watch(
     episodes_count: Optional[int] = None,
     rating: Optional[float] = None,
     review: Optional[str] = None,
+    rewatch: Optional[bool] = None,
 ) -> dict:
-    """Registrar uma sessão de episódios assistidos.
+    """Registrar uma sessão de episódios assistidos (suporta rewatches por rodada).
 
-    Cria uma entrada em `watch_logs` e incrementa `episodes_watched` na série.
-    Se season_number + ep_start + ep_end forem informados, também marca os
-    episódios individuais como watched=TRUE na tabela `episodes`.
-
-    Args:
-        series_id: UUID da série.
-        watched_date: Data da sessão (ISO YYYY-MM-DD). Default: hoje.
-        season_number: Temporada assistida (opcional).
-        ep_start: Primeiro episódio da sessão (opcional).
-        ep_end: Último episódio da sessão (opcional, default=ep_start se omitido).
-        episodes_count: Número total de eps (alternativo a start/end).
-        rating: Nota da sessão 0.5–5.0 (opcional).
-        review: Impressões escritas sobre a sessão (opcional).
-
-    Returns:
-        dict com status='ok', log_id e episodes_count registrado.
+    Cria uma entrada em `series_watch_logs`, atualiza `episodes_watched` na rodada ativa
+    e marca episódios individuais (em `series_episodes` na 1ª assistida ou em
+    `series_episode_watches` durante rewatch).
     """
-    # Valida que a série existe e não está deletada
     rows = run_select(
-        "SELECT id, title, status FROM series WHERE id = %s AND deleted = FALSE",
+        """
+        SELECT id, title, status, episodes_count, episodes_watched,
+               is_rewatching, rewatch_count, current_cycle
+        FROM series
+        WHERE id = %s AND deleted = FALSE
+        """,
         (series_id,),
     )
     if not rows:
         return _err(f"Série '{series_id}' não encontrada no catálogo")
 
-    series_title = rows[0]["title"]
-    series_status = rows[0]["status"]
+    srow = rows[0]
+    series_title = srow["title"]
+    series_status = srow["status"]
+    already_rewatching = bool(srow.get("is_rewatching") or False)
+    current_cycle = int(srow.get("current_cycle") or 1)
+    total_eps = srow.get("episodes_count")
 
-    # Valida rating se fornecido
     if rating is not None:
         err = _validate_rating(rating)
         if err:
             return _err(err)
 
-    # Data da sessão — padrão: hoje
     log_date = watched_date or _today_sp().isoformat()
     try:
         date.fromisoformat(log_date)
     except ValueError:
         return _err(f"Data inválida: '{log_date}'. Use formato YYYY-MM-DD")
 
-    # Calcula episodes_count se não fornecido explicitamente
     if episodes_count is None and ep_start is not None:
         ep_end_calc = ep_end if ep_end is not None else ep_start
         episodes_count = max(1, ep_end_calc - ep_start + 1)
+
+    # ── Determina rodada (1ª assistida vs rewatch) ─────────────────────────
+    starting_new_cycle = False
+    if already_rewatching:
+        target_cycle = current_cycle
+        is_rewatch_log = True
+    elif series_status == "concluida" and rewatch is not False:
+        starting_new_cycle = True
+        max_rows = run_select(
+            "SELECT COALESCE(MAX(cycle), 1) AS mc FROM series_watch_logs WHERE series_id = %s",
+            (series_id,),
+        )
+        max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
+        target_cycle = max(current_cycle, max_logged) + 1
+        is_rewatch_log = True
+    else:
+        target_cycle = current_cycle
+        is_rewatch_log = current_cycle > 1
+
+    if starting_new_cycle:
+        run_dml(
+            """
+            UPDATE series
+            SET is_rewatching = TRUE,
+                current_cycle = %s,
+                episodes_watched = 0,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (target_cycle, series_id),
+        )
 
     # ── Insere o log ───────────────────────────────────────────────────────
     log_id = str(uuid.uuid4())
@@ -349,39 +373,54 @@ def log_watch(
         INSERT INTO series_watch_logs (
             id, series_id, series_title, watched_date,
             season_number, ep_start, ep_end, episodes_count,
-            rating, review, source
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manual')
+            rating, review, cycle, is_rewatch, source
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manual')
         """,
         (
             log_id, series_id, series_title, log_date,
             season_number, ep_start, ep_end, episodes_count,
-            rating, review,
+            rating, review, target_cycle, is_rewatch_log,
         ),
     )
 
-    # ── Incrementa episodes_watched na série ──────────────────────────────
-    if episodes_count and episodes_count > 0:
+    # ── Marca episódios individuais conforme a rodada ──────────────────────
+    if season_number is not None and ep_start is not None:
+        ep_end_mark = ep_end if ep_end is not None else ep_start
+        if is_rewatch_log:
+            run_dml(
+                """
+                INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
+                SELECT %s, %s, %s, generate_series(%s, %s), %s::date
+                ON CONFLICT (series_id, cycle, season_number, episode_number)
+                DO UPDATE SET watched_date = EXCLUDED.watched_date
+                """,
+                (series_id, target_cycle, season_number, ep_start, ep_end_mark, log_date),
+            )
+        else:
+            run_dml(
+                """
+                UPDATE series_episodes
+                SET watched = TRUE, watched_date = %s
+                WHERE series_id = %s
+                  AND season_number = %s
+                  AND episode_number BETWEEN %s AND %s
+                """,
+                (log_date, series_id, season_number, ep_start, ep_end_mark),
+            )
+
+    # ── Atualiza episodes_watched e verifica conclusão de rewatch ──────────
+    rewatch_completed = False
+    if is_rewatch_log:
+        new_watched = _recompute_rewatch_watched(series_id, target_cycle)
+        rewatch_completed = _maybe_complete_rewatch(series_id, new_watched, total_eps, log_date)
+    elif episodes_count and episodes_count > 0:
         run_dml(
             "UPDATE series SET episodes_watched = episodes_watched + %s, updated_at = NOW() WHERE id = %s",
             (episodes_count, series_id),
         )
 
-    # ── Marca episódios individuais como watched se ep_start informado ────
-    if season_number is not None and ep_start is not None:
-        ep_end_mark = ep_end if ep_end is not None else ep_start
-        run_dml(
-            """
-            UPDATE series_episodes
-            SET watched = TRUE, watched_date = %s
-            WHERE series_id = %s
-              AND season_number = %s
-              AND episode_number BETWEEN %s AND %s
-            """,
-            (log_date, series_id, season_number, ep_start, ep_end_mark),
-        )
-
     # ── Atualiza status para 'assistindo' se ainda for 'quero_assistir' ──
-    if series_status == "quero_assistir":
+    if not is_rewatch_log and series_status == "quero_assistir":
         run_dml(
             "UPDATE series SET status = 'assistindo', date_started = %s, updated_at = NOW() WHERE id = %s",
             (log_date, series_id),
@@ -389,7 +428,102 @@ def log_watch(
 
     _push_note(series_id)
     _touch_calendar()
-    return _ok(log_id=log_id, episodes_count=episodes_count or 0, series_title=series_title)
+    return _ok(
+        log_id=log_id,
+        episodes_count=episodes_count or 0,
+        series_title=series_title,
+        cycle=target_cycle,
+        is_rewatch=is_rewatch_log,
+        rewatch_completed=rewatch_completed,
+    )
+
+
+def start_rewatch(series_id: str) -> dict:
+    """Iniciar uma nova rodada de rewatch para uma série já concluída.
+
+    Mantém `status='concluida'`, liga `is_rewatching=TRUE`, avança `current_cycle`
+    e zera `episodes_watched` para acompanhar a nova rodada sem apagar `series_episodes.watched`.
+    """
+    rows = run_select(
+        "SELECT id, title, status, is_rewatching, current_cycle FROM series WHERE id = %s AND deleted = FALSE",
+        (series_id,),
+    )
+    if not rows:
+        return _err(f"Série '{series_id}' não encontrada")
+    s = rows[0]
+    if s.get("is_rewatching"):
+        return _err(f"'{s['title']}' já está em rewatch")
+    if s.get("status") != "concluida":
+        return _err(f"Só é possível iniciar rewatch de séries concluídas ('{s['title']}' está como '{s.get('status')}')")
+
+    current_cycle = int(s.get("current_cycle") or 1)
+    max_rows = run_select(
+        """
+        SELECT GREATEST(
+            COALESCE((SELECT MAX(cycle) FROM series_watch_logs WHERE series_id = %s), 1),
+            COALESCE((SELECT MAX(cycle) FROM series_episode_watches WHERE series_id = %s), 1)
+        ) AS mc
+        """,
+        (series_id, series_id),
+    )
+    max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
+    new_cycle = max(current_cycle, max_logged) + 1
+
+    run_dml(
+        """
+        UPDATE series
+        SET is_rewatching = TRUE,
+            current_cycle = %s,
+            episodes_watched = 0,
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        (new_cycle, series_id),
+    )
+    _touch_calendar()
+    return _ok(
+        series_id=series_id,
+        current_cycle=new_cycle,
+        is_rewatching=True,
+        message=f"Rewatch de '{s['title']}' iniciado ({new_cycle}ª vez)!",
+    )
+
+
+def cancel_rewatch(series_id: str) -> dict:
+    """Cancelar um rewatch em andamento sem incrementar `rewatch_count` nem apagar sessões."""
+    rows = run_select(
+        "SELECT id, title, is_rewatching, episodes_count FROM series WHERE id = %s AND deleted = FALSE",
+        (series_id,),
+    )
+    if not rows:
+        return _err(f"Série '{series_id}' não encontrada")
+    s = rows[0]
+    if not s.get("is_rewatching"):
+        return _err(f"'{s['title']}' não está em rewatch")
+
+    run_dml(
+        """
+        UPDATE series
+        SET is_rewatching = FALSE,
+            episodes_watched = COALESCE(
+                NULLIF((SELECT COUNT(*) FROM series_episodes WHERE series_id = %s AND watched = TRUE), 0),
+                episodes_count,
+                0
+            ),
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        (series_id, series_id),
+    )
+    restored = run_select("SELECT episodes_watched FROM series WHERE id = %s", (series_id,))
+    eps = int(restored[0]["episodes_watched"]) if restored else 0
+    _touch_calendar()
+    return _ok(
+        series_id=series_id,
+        is_rewatching=False,
+        episodes_watched=eps,
+        message=f"Rewatch de '{s['title']}' cancelado. As sessões já registradas foram preservadas.",
+    )
 
 
 def update_status(series_id: str, status: str) -> dict:
@@ -526,7 +660,8 @@ def list_series(
         SELECT id, tmdb_id, title, title_original, first_air_date, last_air_date,
                series_status, network, seasons_count, episodes_count, episodes_watched,
                status, rating, poster_url, genres, tags, notes, date_started,
-               date_finished, updated_at
+               date_finished, is_rewatching, rewatch_count, current_cycle, rewatch_dates,
+               updated_at
         FROM series
         WHERE {where}
         ORDER BY updated_at DESC
@@ -561,25 +696,47 @@ def get_series_detail(series_id: str) -> dict:
     for field in ("first_air_date", "last_air_date", "date_started", "date_finished"):
         if series.get(field):
             series[field] = str(series[field])
+    if isinstance(series.get("rewatch_dates"), list):
+        series["rewatch_dates"] = [str(d) for d in series["rewatch_dates"]]
     if series.get("created_at"):
         series["created_at"] = series["created_at"].isoformat()
     if series.get("updated_at"):
         series["updated_at"] = series["updated_at"].isoformat()
 
-    # ── Temporadas com watched_count ──────────────────────────────────────
-    season_rows = run_select(
-        """
-        SELECT s.*,
-               COUNT(e.id) FILTER (WHERE e.watched = TRUE) AS watched_count
-        FROM seasons s
-        LEFT JOIN series_episodes e ON e.series_id = s.series_id
-                            AND e.season_number = s.season_number
-        WHERE s.series_id = %s
-        GROUP BY s.id
-        ORDER BY s.season_number
-        """,
-        (series_id,),
-    )
+    is_rw = bool(series.get("is_rewatching") or False)
+    cycle = int(series.get("current_cycle") or 1)
+
+    # ── Temporadas com watched_count (na rodada ativa em caso de rewatch) ──
+    if is_rw:
+        season_rows = run_select(
+            """
+            SELECT s.*,
+                   COUNT(w.episode_number) AS watched_count
+            FROM seasons s
+            LEFT JOIN series_episode_watches w
+              ON w.series_id = s.series_id
+             AND w.cycle = %s
+             AND w.season_number = s.season_number
+            WHERE s.series_id = %s
+            GROUP BY s.id
+            ORDER BY s.season_number
+            """,
+            (cycle, series_id),
+        )
+    else:
+        season_rows = run_select(
+            """
+            SELECT s.*,
+                   COUNT(e.id) FILTER (WHERE e.watched = TRUE) AS watched_count
+            FROM seasons s
+            LEFT JOIN series_episodes e ON e.series_id = s.series_id
+                                AND e.season_number = s.season_number
+            WHERE s.series_id = %s
+            GROUP BY s.id
+            ORDER BY s.season_number
+            """,
+            (series_id,),
+        )
     seasons = []
     for r in season_rows:
         s = dict(r)
@@ -587,16 +744,33 @@ def get_series_detail(series_id: str) -> dict:
             s["air_date"] = str(s["air_date"])
         seasons.append(s)
 
-    # ── Próximo episódio não assistido ────────────────────────────────────
-    next_ep_rows = run_select(
-        """
-        SELECT * FROM series_episodes
-        WHERE series_id = %s AND watched = FALSE
-        ORDER BY season_number, episode_number
-        LIMIT 1
-        """,
-        (series_id,),
-    )
+    # ── Próximo episódio não assistido (na rodada ativa em caso de rewatch) ─
+    if is_rw:
+        next_ep_rows = run_select(
+            """
+            SELECT e.*
+            FROM series_episodes e
+            LEFT JOIN series_episode_watches w
+              ON w.series_id = e.series_id
+             AND w.cycle = %s
+             AND w.season_number = e.season_number
+             AND w.episode_number = e.episode_number
+            WHERE e.series_id = %s AND w.episode_number IS NULL
+            ORDER BY e.season_number, e.episode_number
+            LIMIT 1
+            """,
+            (cycle, series_id),
+        )
+    else:
+        next_ep_rows = run_select(
+            """
+            SELECT * FROM series_episodes
+            WHERE series_id = %s AND watched = FALSE
+            ORDER BY season_number, episode_number
+            LIMIT 1
+            """,
+            (series_id,),
+        )
     next_episode = None
     if next_ep_rows:
         ne = dict(next_ep_rows[0])
@@ -662,7 +836,7 @@ def get_watchlist() -> dict:
 
 
 def get_currently_watching() -> dict:
-    """Retornar séries com status 'assistindo' e seus próximos episódios.
+    """Retornar séries em andamento: status 'assistindo' OU em rewatch (`is_rewatching=TRUE`).
 
     Returns:
         dict com status='ok' e lista 'series', cada item com campo 'next_episode'.
@@ -670,9 +844,10 @@ def get_currently_watching() -> dict:
     rows = run_select(
         """
         SELECT id, title, title_original, network, seasons_count, episodes_count,
-               episodes_watched, status, rating, poster_url, date_started
+               episodes_watched, status, rating, poster_url, date_started,
+               is_rewatching, rewatch_count, current_cycle
         FROM series
-        WHERE status = 'assistindo' AND deleted = FALSE
+        WHERE (status = 'assistindo' OR is_rewatching = TRUE) AND deleted = FALSE
         ORDER BY updated_at DESC
         """,
         (),
@@ -684,17 +859,33 @@ def get_currently_watching() -> dict:
         if s.get("date_started"):
             s["date_started"] = str(s["date_started"])
 
-        # Busca o próximo episódio não assistido para cada série
-        ne_rows = run_select(
-            """
-            SELECT season_number, episode_number, title, air_date, still_url, airing_status
-            FROM series_episodes
-            WHERE series_id = %s AND watched = FALSE
-            ORDER BY season_number, episode_number
-            LIMIT 1
-            """,
-            (s["id"],),
-        )
+        if s.get("is_rewatching"):
+            ne_rows = run_select(
+                """
+                SELECT e.season_number, e.episode_number, e.title, e.air_date, e.still_url, e.airing_status
+                FROM series_episodes e
+                LEFT JOIN series_episode_watches w
+                  ON w.series_id = e.series_id
+                 AND w.cycle = %s
+                 AND w.season_number = e.season_number
+                 AND w.episode_number = e.episode_number
+                WHERE e.series_id = %s AND w.episode_number IS NULL
+                ORDER BY e.season_number, e.episode_number
+                LIMIT 1
+                """,
+                (int(s.get("current_cycle") or 1), s["id"]),
+            )
+        else:
+            ne_rows = run_select(
+                """
+                SELECT season_number, episode_number, title, air_date, still_url, airing_status
+                FROM series_episodes
+                WHERE series_id = %s AND watched = FALSE
+                ORDER BY season_number, episode_number
+                LIMIT 1
+                """,
+                (s["id"],),
+            )
         s["next_episode"] = None
         if ne_rows:
             ne = dict(ne_rows[0])
@@ -946,6 +1137,16 @@ def get_stats(year: Optional[int] = None) -> dict:
             "sessions_year": int(r["sessions_year"]),
         }
 
+    rw_rows = run_select(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM series, UNNEST(rewatch_dates) AS d
+        WHERE deleted = FALSE AND EXTRACT(YEAR FROM d) = %s
+        """,
+        (target_year,),
+    )
+    rewatches_completed = int(rw_rows[0]["cnt"]) if rw_rows else 0
+
     return _ok(
         year=target_year,
         total_series=int(total_series),
@@ -958,6 +1159,7 @@ def get_stats(year: Optional[int] = None) -> dict:
         monthly=monthly,
         daily=daily,
         highlight=highlight,
+        rewatches_completed=rewatches_completed,
     )
 
 
@@ -1071,6 +1273,48 @@ def sync_metadata(series_id: str) -> dict:
     return _ok(series_id=series_id, **stats)
 
 
+def _recompute_rewatch_watched(series_id: str, cycle: int) -> int:
+    """Recomputa episodes_watched para uma rodada de rewatch (checkboxes ou logs)."""
+    run_dml(
+        """
+        UPDATE series
+        SET episodes_watched = GREATEST(
+                (SELECT COUNT(*) FROM series_episode_watches WHERE series_id = %s AND cycle = %s),
+                (SELECT COALESCE(SUM(episodes_count), 0) FROM series_watch_logs
+                 WHERE series_id = %s AND cycle = %s AND episodes_count IS NOT NULL)
+            ),
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        (series_id, cycle, series_id, cycle, series_id),
+    )
+    updated = run_select("SELECT episodes_watched FROM series WHERE id = %s", (series_id,))
+    return int(updated[0]["episodes_watched"]) if updated and updated[0]["episodes_watched"] is not None else 0
+
+
+def _maybe_complete_rewatch(
+    series_id: str,
+    episodes_watched: int,
+    episodes_count: Optional[int],
+    finish_date: str,
+) -> bool:
+    """Conclui o rewatch automaticamente quando a rodada ativa atinge episodes_count."""
+    if not episodes_count or episodes_watched < int(episodes_count):
+        return False
+    run_dml(
+        """
+        UPDATE series
+        SET is_rewatching = FALSE,
+            rewatch_count = rewatch_count + 1,
+            rewatch_dates = array_append(rewatch_dates, %s::date),
+            updated_at = NOW()
+        WHERE id = %s AND is_rewatching = TRUE
+        """,
+        (finish_date, series_id),
+    )
+    return True
+
+
 def _recompute_episodes_watched(series_id: str) -> int:
     """Recomputa o contador episodes_watched via COUNT(*) e grava no banco.
 
@@ -1136,13 +1380,19 @@ def set_episode_watched(
     """
     # Valida que a série existe e não está deletada
     series_rows = run_select(
-        "SELECT id, status, episodes_watched FROM series WHERE id = %s AND deleted = FALSE",
+        """
+        SELECT id, status, episodes_watched, episodes_count, is_rewatching, current_cycle
+        FROM series WHERE id = %s AND deleted = FALSE
+        """,
         (series_id,),
     )
     if not series_rows:
         return _err(f"Série '{series_id}' não encontrada")
 
     series_data = series_rows[0]
+    is_rw = bool(series_data.get("is_rewatching") or False)
+    cycle = int(series_data.get("current_cycle") or 1)
+    hoje_sp = _today_sp().isoformat()
 
     # Valida que o episódio clicado existe no cache local (garante que o sync já foi feito)
     ep_rows = run_select(
@@ -1158,49 +1408,72 @@ def set_episode_watched(
             "— execute sync_metadata primeiro"
         )
 
-    # Salva o contador atual para detectar se houve mudança real
     old_count = int(series_data["episodes_watched"] or 0)
+    rewatch_completed = False
 
-    if watched:
-        # ── Marcação cumulativa: marca todos os eps ≤ N já lançados ────────
-        # COALESCE preserva a data original de eps que já estavam marcados.
-        # IS DISTINCT FROM 'agendado' cobre tanto 'agendado' quanto NULL (ep sem status).
-        run_dml(
-            """
-            UPDATE series_episodes
-            SET watched      = TRUE,
-                watched_date = COALESCE(watched_date, CURRENT_DATE)
-            WHERE series_id     = %s
-              AND season_number  = %s
-              AND episode_number <= %s
-              AND airing_status IS DISTINCT FROM 'agendado'
-            """,
-            (series_id, season_number, episode_number),
-        )
+    if is_rw:
+        if watched:
+            run_dml(
+                """
+                INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
+                SELECT %s, %s, season_number, episode_number, %s::date
+                FROM series_episodes
+                WHERE series_id = %s
+                  AND season_number = %s
+                  AND episode_number <= %s
+                  AND airing_status IS DISTINCT FROM 'agendado'
+                ON CONFLICT (series_id, cycle, season_number, episode_number) DO NOTHING
+                """,
+                (series_id, cycle, hoje_sp, series_id, season_number, episode_number),
+            )
+        else:
+            run_dml(
+                """
+                DELETE FROM series_episode_watches
+                WHERE series_id = %s
+                  AND cycle = %s
+                  AND season_number = %s
+                  AND episode_number >= %s
+                """,
+                (series_id, cycle, season_number, episode_number),
+            )
+        new_count = _recompute_rewatch_watched(series_id, cycle)
+        if watched:
+            rewatch_completed = _maybe_complete_rewatch(series_id, new_count, series_data.get("episodes_count"), hoje_sp)
     else:
-        # ── Desmarcação simétrica: desmarca todos os eps ≥ N ────────────────
-        # "Parei aqui" — os episódios depois do N também não foram vistos.
-        run_dml(
-            """
-            UPDATE series_episodes
-            SET watched      = FALSE,
-                watched_date = NULL
-            WHERE series_id     = %s
-              AND season_number  = %s
-              AND episode_number >= %s
-            """,
-            (series_id, season_number, episode_number),
-        )
+        if watched:
+            run_dml(
+                """
+                UPDATE series_episodes
+                SET watched      = TRUE,
+                    watched_date = COALESCE(watched_date, %s::date)
+                WHERE series_id     = %s
+                  AND season_number  = %s
+                  AND episode_number <= %s
+                  AND airing_status IS DISTINCT FROM 'agendado'
+                """,
+                (hoje_sp, series_id, season_number, episode_number),
+            )
+        else:
+            run_dml(
+                """
+                UPDATE series_episodes
+                SET watched      = FALSE,
+                    watched_date = NULL
+                WHERE series_id     = %s
+                  AND season_number  = %s
+                  AND episode_number >= %s
+                """,
+                (series_id, season_number, episode_number),
+            )
 
-    # Recomputa o contador via COUNT para evitar drift com operações em lote
-    new_count = _recompute_episodes_watched(series_id)
+        new_count = _recompute_episodes_watched(series_id)
 
-    # Se marcou como assistido e a série ainda era 'quero_assistir', avança para 'assistindo'
-    if watched and series_data["status"] == "quero_assistir":
-        run_dml(
-            "UPDATE series SET status = 'assistindo', date_started = CURRENT_DATE, updated_at = NOW() WHERE id = %s",
-            (series_id,),
-        )
+        if watched and series_data["status"] == "quero_assistir":
+            run_dml(
+                "UPDATE series SET status = 'assistindo', date_started = %s::date, updated_at = NOW() WHERE id = %s",
+                (hoje_sp, series_id),
+            )
 
     _touch_calendar()
     return _ok(
@@ -1209,7 +1482,8 @@ def set_episode_watched(
         episode_number=episode_number,
         watched=watched,
         episodes_watched=new_count,
-        changed=(old_count != new_count),  # True se ao menos um episódio mudou de estado
+        changed=(old_count != new_count),
+        rewatch_completed=rewatch_completed,
     )
 
 
@@ -1238,50 +1512,75 @@ def set_season_watched(
     """
     # Valida que a série existe e não está deletada
     series_rows = run_select(
-        "SELECT id, status FROM series WHERE id = %s AND deleted = FALSE",
+        "SELECT id, status, episodes_count, is_rewatching, current_cycle FROM series WHERE id = %s AND deleted = FALSE",
         (series_id,),
     )
     if not series_rows:
         return _err(f"Série '{series_id}' não encontrada")
 
     series_data = series_rows[0]
+    is_rw = bool(series_data.get("is_rewatching") or False)
+    cycle = int(series_data.get("current_cycle") or 1)
+    hoje_sp = _today_sp().isoformat()
+    rewatch_completed = False
 
-    if watched:
-        # ── Marca todos os episódios lançados da temporada ──────────────────
-        # COALESCE preserva watched_date de eps que já estavam marcados antes.
-        run_dml(
-            """
-            UPDATE series_episodes
-            SET watched      = TRUE,
-                watched_date = COALESCE(watched_date, CURRENT_DATE)
-            WHERE series_id    = %s
-              AND season_number = %s
-              AND airing_status IS DISTINCT FROM 'agendado'
-            """,
-            (series_id, season_number),
-        )
+    if is_rw:
+        if watched:
+            run_dml(
+                """
+                INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
+                SELECT %s, %s, season_number, episode_number, %s::date
+                FROM series_episodes
+                WHERE series_id = %s
+                  AND season_number = %s
+                  AND airing_status IS DISTINCT FROM 'agendado'
+                ON CONFLICT (series_id, cycle, season_number, episode_number) DO NOTHING
+                """,
+                (series_id, cycle, hoje_sp, series_id, season_number),
+            )
+        else:
+            run_dml(
+                """
+                DELETE FROM series_episode_watches
+                WHERE series_id = %s AND cycle = %s AND season_number = %s
+                """,
+                (series_id, cycle, season_number),
+            )
+        new_count = _recompute_rewatch_watched(series_id, cycle)
+        if watched:
+            rewatch_completed = _maybe_complete_rewatch(series_id, new_count, series_data.get("episodes_count"), hoje_sp)
     else:
-        # ── Desmarca todos os episódios da temporada (inclusive futuros) ────
-        run_dml(
-            """
-            UPDATE series_episodes
-            SET watched      = FALSE,
-                watched_date = NULL
-            WHERE series_id    = %s
-              AND season_number = %s
-            """,
-            (series_id, season_number),
-        )
+        if watched:
+            run_dml(
+                """
+                UPDATE series_episodes
+                SET watched      = TRUE,
+                    watched_date = COALESCE(watched_date, %s::date)
+                WHERE series_id    = %s
+                  AND season_number = %s
+                  AND airing_status IS DISTINCT FROM 'agendado'
+                """,
+                (hoje_sp, series_id, season_number),
+            )
+        else:
+            run_dml(
+                """
+                UPDATE series_episodes
+                SET watched      = FALSE,
+                    watched_date = NULL
+                WHERE series_id    = %s
+                  AND season_number = %s
+                """,
+                (series_id, season_number),
+            )
 
-    # Recomputa o contador total de episódios assistidos (todas as temporadas)
-    new_count = _recompute_episodes_watched(series_id)
+        new_count = _recompute_episodes_watched(series_id)
 
-    # Promoção automática de status ao marcar a primeira temporada
-    if watched and series_data["status"] == "quero_assistir":
-        run_dml(
-            "UPDATE series SET status = 'assistindo', date_started = CURRENT_DATE, updated_at = NOW() WHERE id = %s",
-            (series_id,),
-        )
+        if watched and series_data["status"] == "quero_assistir":
+            run_dml(
+                "UPDATE series SET status = 'assistindo', date_started = %s::date, updated_at = NOW() WHERE id = %s",
+                (hoje_sp, series_id),
+            )
 
     _touch_calendar()
     return _ok(
@@ -1289,6 +1588,7 @@ def set_season_watched(
         season_number=season_number,
         watched=watched,
         episodes_watched=new_count,
+        rewatch_completed=rewatch_completed,
     )
 
 
@@ -1310,7 +1610,7 @@ def get_episodes_for_season(series_id: str, season_number: int) -> dict:
 
     # Verifica se a série existe
     series_rows = run_select(
-        "SELECT id, tmdb_id, seasons_count FROM series WHERE id = %s AND deleted = FALSE",
+        "SELECT id, tmdb_id, seasons_count, is_rewatching, current_cycle FROM series WHERE id = %s AND deleted = FALSE",
         (series_id,),
     )
     if not series_rows:
@@ -1383,9 +1683,25 @@ def get_episodes_for_season(series_id: str, season_number: int) -> dict:
             (series_id, season_number),
         )
 
+    rw_map: dict[int, object] | None = None
+    if series.get("is_rewatching"):
+        rw_rows = run_select(
+            """
+            SELECT episode_number, watched_date
+            FROM series_episode_watches
+            WHERE series_id = %s AND cycle = %s AND season_number = %s
+            """,
+            (series_id, int(series.get("current_cycle") or 1), season_number),
+        )
+        rw_map = {int(r["episode_number"]): r.get("watched_date") for r in rw_rows}
+
     episodes = []
     for r in ep_rows:
         ep = dict(r)
+        if rw_map is not None:
+            num = int(ep["episode_number"])
+            ep["watched"] = num in rw_map
+            ep["watched_date"] = rw_map.get(num)
         if ep.get("air_date"):
             ep["air_date"] = str(ep["air_date"])
         if ep.get("watched_date"):

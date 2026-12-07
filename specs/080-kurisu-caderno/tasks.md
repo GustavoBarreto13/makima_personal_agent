@@ -143,7 +143,7 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 
 - [x] T068 [P] Estatísticas (`StatsPage`): notas criadas, palavras escritas, mais linkadas, órfãs e sequência; grafo local/global (carregado sob demanda)
 - [x] T069 [P] Documentação final: `ROADMAP.md`, `docs/referencia/POSTGRES.md` (todas as tabelas), `agents/kurisu/CLAUDE.md`, `webapp/docs/*`, árvore do `CLAUDE.md`, `README.md`, `hermes/CLAUDE.md`
-- [ ] T070 Bump PATCH da constituição (`.specify/memory/constitution.md`: Kurisu = base de conhecimento + caderno de notas) e `CHANGELOG.md` `[Unreleased]` → release conforme o fluxo de versionamento do `CLAUDE.md` — _constituição 2.0.1 feita; o corte da versão (CHANGELOG `[0.64.0]`, bump, tag) fica para depois da validação final (T071), para não taguear antes dos ajustes_
+- [x] T070 Bump PATCH da constituição (`.specify/memory/constitution.md`: Kurisu = base de conhecimento + caderno de notas) e `CHANGELOG.md` `[Unreleased]` → release conforme o fluxo de versionamento do `CLAUDE.md` — _constituição 2.0.1 e releases `v0.64.0`/`v0.65.0` publicadas_
 - [X] T071 Validação final com o `quickstart.md` de ponta a ponta e `impeccable critique` na página `/kurisu`
 
 ## Phase 9: Fatia 7 — cartões dos agentes e paridade nota ↔ item
@@ -151,19 +151,9 @@ description: "Tarefas da spec 080 — Caderno da Kurisu"
 - [x] T072 Correções de sincronização (7.0): sessão de livro editada no webapp, resenha pelo modal Editar livro, `log_watch` da Mai no fuso UTC-3, `anotar_no_item` em pessoa como lista
 - [x] T073 Cartões (7b): callouts `[!marcacoes]`/`[!sessoes]`/`[!anotacoes]` em `sections.py` + `design/core/noteBlocks.ts`, editor `blockCards.ts` (arrastar, ↑/↓, modal `CardDialog`), `scripts/migrate_kurisu_blocks.py`
 - [x] T074 Paridade (7c): "Nota completa" nas páginas de livro/filme/anime/série/pessoa (`FullNoteField`, `itemNoteSync`) e cartão gerado "Interações" da Komi (`GENERATED_CARDS`)
-- [x] T075a Id por linha nas marcações (`<!--q:ID-->`): editar o texto na nota atualiza a marcação da Frieren em vez de duplicar; `remove_quote` por id; marcador oculto no editor
-- [x] T075b Rótulo da sessão: título `### data · local/episódio` (Akane local + acompanhantes, Marin `ep 11–12`, Mai `T2 E3–5`), chave data + rótulo, vários registros no mesmo dia deixam de ser juntados e bloqueados
-- [ ] T075 7c restante: "Ligar a um item…", painel "Citado em", cartões "Cofre"/"Estantes"
-- [ ] T076 7a (outra sessão, branch `claude/quizzical-kowalevski-db40be`): espaço Trabalho/Pessoal por pasta e ordem manual de pastas/tags
-
----
-
-## Phase 9: Fatia 7a — Ordem e espaço da barra lateral
-
-- [x] T072 Schema v9 (`kurisu_folder_prefs`, `kurisu_tag_prefs`, sem migração de dados) + motor puro (`rules.effective_space`, `folders_in_space`, `build_folder_tree/build_tag_tree` com ordem manual) e `tools.set_tree_order`/`set_folder_space`; renomear/mover/excluir pasta leva ou apaga as prefs
-- [x] T073 Filtro `?space=all|personal|work` em notas, árvore, início, busca, ⌘K, estatísticas, grafo e perguntar; rotas `PUT /tree/order` e `PUT /folders/space`
-- [x] T074 Frontend: arrastar pastas e tags (`@dnd-kit`, `lib/treeDnd.ts` puro + testes), "Mover para…", mover pasta para outra com confirmação, seletor Tudo·Pessoal·Trabalho no topo e seletor de espaço por pasta
-- [x] T075 Docs (`notes/AGENTS.md`, `POSTGRES.md`, `API.md`, `FRONTEND.md`), `CHANGELOG.md` e verificação no navegador (desktop e 375 px)
+- [x] T075 7c restante: id por linha nas marcações (`<!--q:ID-->`), local/acompanhantes/episódio/páginas no título da sessão, "Ligar a um item…" (`POST /notes/{id}/entity`), painel "Citado em" (`GET /items/{agent}/{type}/{id}/mentions` + `ItemMentions`), cartões gerados "Cofre" (Akane) e "Estantes" (Frieren)
+- [x] T075b Rótulo da sessão como chave (data + rótulo): dois registros no mesmo dia viram dois blocos e cada um volta ao registro certo (`SessionTable.labels`, `snapshot_sessions`, `set_session(sole=)`, aviso de título que não bate)
+- [x] T076 7a: espaço Trabalho/Pessoal por pasta e ordem manual de pastas/tags (schema v9 `kurisu_folder_prefs`/`kurisu_tag_prefs`, `PUT /tree/order`, `PUT /folders/space`, `?space=`, `@dnd-kit`, `lib/treeDnd.ts`, docs e verificação no navegador — entregue na `v0.65.0`)
 
 ## Dependencies & Execution Order
 

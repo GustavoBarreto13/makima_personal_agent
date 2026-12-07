@@ -46,9 +46,12 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   // Trocar de anime pré-preenche o episódio com o próximo dele (fica fácil só confirmar).
   const choose = (id: string) => {
     const a = marin.animes.find((x) => x.id === id)
-    const ep = a ? nextEpisode(a) : null
+    const ep = a ? (nextEpisode(a) ?? (a.status === 'completo' ? 1 : null)) : null
     set({ animeId: id, epStart: ep, epEnd: ep })
   }
+
+  const willStartRewatch = !!anime && anime.status === 'completo' && !anime.isRewatching
+  const nextEp = anime ? (nextEpisode(anime) ?? (willStartRewatch ? 1 : null)) : null
 
   const count = d.epStart !== null && d.epEnd !== null && d.epEnd >= d.epStart ? d.epEnd - d.epStart + 1 : null
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
@@ -82,7 +85,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
       }
     >
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
-        <Field label="Qual anime?" error={err('anime')} hint={anime ? `${anime.title}${anime.studio ? ` · ${anime.studio}` : ''} · ${STATUS[anime.status].label}` : 'Busque pelo título e toque no pôster.'}>
+        <Field label="Qual anime?" error={err('anime')} hint={anime ? `${anime.title}${anime.studio ? ` · ${anime.studio}` : ''} · ${anime.isRewatching ? `Reassistindo (${anime.currentCycle}ª vez)` : STATUS[anime.status].label}${willStartRewatch ? ' · salvar inicia um rewatch' : ''}` : 'Busque pelo título e toque no pôster.'}>
           {(a) => <Input {...a} value={query} placeholder="Buscar por título ou estúdio…" autoComplete="off" onChange={(e) => setQuery(e.target.value)} />}
         </Field>
         <div className="mr-pick" ref={stripRef} role="listbox" aria-label="Animes">
@@ -100,7 +103,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
               <NumberInput aria-label="Primeiro episódio" min={1} max={anime?.total ?? undefined} value={d.epStart ?? ''} onChange={(e) => { const n = int(e.target.value); set({ epStart: n, epEnd: d.epEnd === null || (n !== null && d.epEnd < n) ? n : d.epEnd }) }} />
               <span aria-hidden="true">até</span>
               <NumberInput aria-label="Último episódio" min={1} max={anime?.total ?? undefined} value={d.epEnd ?? ''} onChange={(e) => set({ epEnd: int(e.target.value) })} />
-              <Button size="sm" disabled={!anime || nextEpisode(anime) === null} onClick={() => { const n = anime ? nextEpisode(anime) : null; set({ epStart: n, epEnd: n }) }}>próximo ep</Button>
+              <Button size="sm" disabled={!anime || nextEp === null} onClick={() => set({ epStart: nextEp, epEnd: nextEp })}>{willStartRewatch ? 'ep 1 (rewatch)' : 'próximo ep'}</Button>
               <Button size="sm" disabled={d.epEnd === null || (anime?.total != null && d.epEnd >= anime.total)} onClick={() => set({ epEnd: (d.epEnd ?? 0) + 1 })}>+1</Button>
             </div>
           )}

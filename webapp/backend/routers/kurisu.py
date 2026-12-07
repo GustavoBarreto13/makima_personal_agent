@@ -84,6 +84,14 @@ class SectionBody(BaseModel):
     base_hash: Optional[str] = Field(None, max_length=128, description="hash da seção que o cliente viu (read text)")
 
 
+class LinkEntityBody(BaseModel):
+    """Ligar uma nota já existente a um item de agente (livro, filme, anime, série ou pessoa)."""
+
+    agent: Literal["frieren", "akane", "marin", "mai", "komi"]
+    entity_type: Literal["book", "movie", "anime", "series", "person"]
+    entity_id: str = Field(..., min_length=1, max_length=128)
+
+
 class RestoreVersionBody(BaseModel):
     base_hash: str = Field(..., max_length=128)
 
@@ -380,6 +388,18 @@ def ai_accept(note_id: str, action: AiAction, body: AiAcceptBody):
 def note_entity(note_id: str):
     """A que item de agente a nota pertence (faixa do item) e o último resultado da sincronização; ``entity: null`` se é nota comum."""
     return _check_result(entities.get_entity_of_note(note_id))
+
+
+@router.post("/notes/{note_id}/entity")
+def link_note_entity(note_id: str, body: LinkEntityBody):
+    """Ligar uma nota já existente (criada à mão) a um item de agente, sem duplicar a nota."""
+    return _check_result(entities.link_note_to_item(note_id, body.agent, body.entity_type, body.entity_id))
+
+
+@router.get("/items/{agent}/{entity_type}/{entity_id}/mentions")
+def item_mentions(agent: str, entity_type: str, entity_id: str):
+    """Notas do Caderno que citam o item (por ``/ref`` ou ``[[link]]``), fora a própria nota do item."""
+    return _check_result(entities.item_mentions(agent, entity_type, entity_id))
 
 
 @router.get("/items/{agent}/{entity_type}/{entity_id}/note")

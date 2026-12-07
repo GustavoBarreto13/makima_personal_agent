@@ -12,10 +12,12 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
-- **Caderno da Kurisu — sessões com local e episódio no título:** na nota do filme, a sessão passa a se chamar `2 de dez. de 2026 · cinema, com @Ana` (local e acompanhantes da Akane); no anime, `· ep 11–12`; na série, `· T2 E3–5`. Dois registros no mesmo dia deixam de ser juntados num só texto: cada um tem o seu bloco na nota e o que você escreve ali volta para o registro certo. Notas antigas ganham o rótulo no próximo ciclo, sem duplicar.
-
-### Fixed
-- **Caderno da Kurisu:** editar o texto de uma marcação de livro na nota agora atualiza a mesma marcação na Frieren, em vez de criar uma cópia e deixar a antiga. Cada marcação carrega um id invisível na nota (`<!--q:ID-->`), e apagar a marcação no livro tira a linha da nota mesmo que o texto tenha sido editado.
+- **Caderno da Kurisu — fechamento da fatia 7c (spec 080, T075):**
+  - Marcações de livro agora carregam id oculto (`<!--q:ID-->`): editar o texto de uma marcação na nota atualiza a marcação existente na Frieren em vez de criar duplicata (citações antigas sem id continuam funcionando).
+  - Títulos das sessões (`### data · rótulo`) agora incluem local e acompanhantes (Akane), episódio/temporada (Marin/Mai) e intervalo de páginas/capítulos (Frieren), preservando títulos editados pelo usuário. O rótulo faz parte da chave da sessão: dois registros no mesmo dia com rótulos diferentes (cinema e casa, ep. 1–2 e ep. 3) têm um bloco cada na nota e o que você escreve em cada um volta para o registro certo, em vez de ser juntado e bloqueado.
+  - **Ligar a um item…** no menu da nota (`POST /api/kurisu/notes/{id}/entity`): vincula uma nota criada à mão a um livro, filme, anime, série ou pessoa sem gerar nota duplicada nem apagar o texto já escrito.
+  - Painel **Citado em** (`GET /api/kurisu/items/{agent}/{type}/{id}/mentions`) nas páginas de livro, filme, anime e série, listando as notas do Caderno que mencionam o item (via `/ref` ou `[[link]]`).
+  - Cartões gerados **Cofre** (Akane) e **Estantes** (Frieren) na nota do item (somente ida, atualizados automaticamente ao adicionar/remover itens no Cofre ou mudar estantes).
 
 ## [0.65.0] - 2026-12-06
 

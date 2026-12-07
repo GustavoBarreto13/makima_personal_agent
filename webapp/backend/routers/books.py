@@ -64,6 +64,7 @@ from agents.frieren.tools import (
 # Spec 073: coração, vitrine de favoritos e "Desfazer" — retornam dicts com status
 from agents.frieren.tools import (
     set_book_like, get_book_favorites, set_book_favorites, restore_book, restore_reading_log,
+    start_reread_by_id, cancel_reread_by_id,
 )
 
 # Spec 073: Início e Estatísticas no contrato do Design System
@@ -180,10 +181,10 @@ def _serialize_book(row: dict) -> dict:
     """
     out = {}
     for k, v in row.items():
-        # hasattr(v, 'isoformat') é True para date, datetime e time do Python
-        # — todos esses tipos têm o método isoformat() que retorna string ISO 8601
         if hasattr(v, 'isoformat'):
             out[k] = v.isoformat()  # Converte para string (ex.: "2026-06-01")
+        elif isinstance(v, list):
+            out[k] = [x.isoformat() if hasattr(x, 'isoformat') else x for x in v]
         else:
             out[k] = v  # Tipos nativos (str, int, float, bool, None) passam sem conversão
     return out
@@ -227,6 +228,7 @@ class LogReadingBody(BaseModel):
     current_page: int                      # Página atual do leitor após a sessão (obrigatório)
     session_notes: Optional[str] = None   # Anotações opcionais sobre a sessão
     log_date: Optional[str] = None        # Data da sessão em YYYY-MM-DD (padrão: hoje)
+    reread: Optional[bool] = None         # Força/impede início automático de releitura (opcional)
 
 
 class FinishBookBody(BaseModel):
@@ -296,6 +298,8 @@ class RestoreLogBody(BaseModel):
     page_end: Optional[int] = None
     pages_read: Optional[int] = None
     session_notes: Optional[str] = None
+    cycle: int = 1
+    is_reread: bool = False
 
 
 class CreateBulletBody(BaseModel):
@@ -404,8 +408,16 @@ def list_books(
             b.price,
             b.liked,
             b.date_abandoned,
-            MAX(rl.page_end) AS current_page,
-            MAX(rl.date)     AS last_read
+            b.is_rereading,
+            b.reread_count,
+            b.current_cycle,
+            b.reread_dates,
+            CASE
+                WHEN b.is_rereading THEN COALESCE(MAX(rl.page_end) FILTER (WHERE rl.cycle = b.current_cycle), 0)
+                WHEN b.status = 'lido' AND b.total_pages IS NOT NULL THEN b.total_pages
+                ELSE COALESCE(MAX(rl.page_end) FILTER (WHERE rl.cycle = b.current_cycle), MAX(rl.page_end))
+            END AS current_page,
+            MAX(rl.date) AS last_read
         FROM books b
         LEFT JOIN reading_logs rl ON rl.book_id = b.id
         WHERE b.deleted = FALSE
@@ -413,14 +425,15 @@ def list_books(
         -- agrupando só por ela
         GROUP BY b.id
         ORDER BY
-            CASE b.status
-                WHEN 'lendo'      THEN 0
-                WHEN 'estante'    THEN 1
-                WHEN 'quero_ler'  THEN 2
-                WHEN 'wishlist'   THEN 3
-                WHEN 'pausado'    THEN 4
-                WHEN 'lido'       THEN 5
-                WHEN 'abandonado' THEN 6
+            CASE
+                WHEN b.is_rereading THEN 0
+                WHEN b.status = 'lendo'      THEN 0
+                WHEN b.status = 'estante'    THEN 1
+                WHEN b.status = 'quero_ler'  THEN 2
+                WHEN b.status = 'wishlist'   THEN 3
+                WHEN b.status = 'pausado'    THEN 4
+                WHEN b.status = 'lido'       THEN 5
+                WHEN b.status = 'abandonado' THEN 6
                 ELSE 7
             END,
             b.updated_at DESC
@@ -743,15 +756,24 @@ def get_book(
     if book is None:
         raise HTTPException(status_code=404, detail="Livro não encontrado.")
 
-    # Busca a página atual: último page_end registrado nos logs
-    last_logs = run_select(
-        "SELECT page_end FROM reading_logs WHERE book_id = %(book_id)s ORDER BY date DESC, created_at DESC LIMIT 1",
-        {"book_id": book_id},
-    )
-
-    # Se não há nenhum log ou page_end for NULL, current_page = 0
-    raw_page = last_logs[0]["page_end"] if last_logs else None
-    current_page = int(raw_page) if raw_page is not None else 0
+    # Busca a posição atual: na releitura, apenas os logs da rodada ativa
+    cycle = int(book.get("current_cycle") or 1)
+    if book.get("is_rereading"):
+        last_logs = run_select(
+            "SELECT page_end FROM reading_logs WHERE book_id = %(book_id)s AND cycle = %(c)s ORDER BY date DESC, created_at DESC LIMIT 1",
+            {"book_id": book_id, "c": cycle},
+        )
+        raw_page = last_logs[0]["page_end"] if last_logs else None
+        current_page = int(raw_page) if raw_page is not None else 0
+    elif book.get("status") == "lido" and book.get("total_pages"):
+        current_page = int(book["total_pages"])
+    else:
+        last_logs = run_select(
+            "SELECT page_end FROM reading_logs WHERE book_id = %(book_id)s AND cycle = %(c)s ORDER BY date DESC, created_at DESC LIMIT 1",
+            {"book_id": book_id, "c": cycle},
+        )
+        raw_page = last_logs[0]["page_end"] if last_logs else None
+        current_page = int(raw_page) if raw_page is not None else 0
 
     # Serializa o livro (converte date/datetime para string) e adiciona current_page
     serialized = _serialize_book(dict(book))
@@ -796,7 +818,7 @@ def book_history(
         HTTPException: 401 se o usuário não estiver autenticado.
     """
     logs = run_select(
-        "SELECT id, date, page_start, page_end, pages_read, session_notes FROM reading_logs WHERE book_id = %(book_id)s ORDER BY date ASC, created_at ASC",
+        "SELECT id, date, page_start, page_end, pages_read, session_notes, cycle, is_reread FROM reading_logs WHERE book_id = %(book_id)s ORDER BY date ASC, created_at ASC",
         {"book_id": book_id},
     )
 
@@ -891,6 +913,7 @@ def log_reading_endpoint(
         current_page=body.current_page,
         session_notes=body.session_notes,
         log_date=body.log_date,
+        reread=body.reread,
     )
     result = _books_check(msg)
 
@@ -1009,6 +1032,18 @@ def restore_book_endpoint(book_id: str, user: dict = Depends(require_user)) -> d
     return _dict_check(restore_book(book_id))
 
 
+@router.post("/{book_id}/reread")
+def start_reread_endpoint(book_id: str, user: dict = Depends(require_user)) -> dict:
+    """Iniciar uma nova rodada de releitura para um livro já concluído."""
+    return _dict_check(start_reread_by_id(book_id))
+
+
+@router.delete("/{book_id}/reread")
+def cancel_reread_endpoint(book_id: str, user: dict = Depends(require_user)) -> dict:
+    """Cancelar uma releitura em andamento sem apagar sessões do diário."""
+    return _dict_check(cancel_reread_by_id(book_id))
+
+
 @router.post("/{book_id}/logs/restore", status_code=201)
 def restore_log_endpoint(book_id: str, body: RestoreLogBody, user: dict = Depends(require_user)) -> dict:
     """Desfazer a exclusão de uma sessão de leitura, regravando-a com os mesmos valores.
@@ -1024,6 +1059,7 @@ def restore_log_endpoint(book_id: str, body: RestoreLogBody, user: dict = Depend
     return _dict_check(restore_reading_log(
         book_id=book_id, log_id=body.id, log_date=body.date, page_start=body.page_start,
         page_end=body.page_end, pages_read=body.pages_read, session_notes=body.session_notes,
+        cycle=body.cycle, is_reread=body.is_reread,
     ))
 
 

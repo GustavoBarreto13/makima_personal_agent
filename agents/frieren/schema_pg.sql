@@ -136,3 +136,16 @@ CREATE TABLE IF NOT EXISTS frieren_mal_state (
     last_sync_at TIMESTAMPTZ,
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ── Suporte a Releitura (rodadas de releitura) ──────────────────────────────
+-- Espelha o modelo da API v2 do MyAnimeList (mangá) e da Marin: o livro permanece
+-- com status='lido' enquanto is_rereading=TRUE; current_page deriva dos logs da
+-- rodada ativa (current_cycle), preservando date_finished e metas da Kaguya.
+ALTER TABLE books ADD COLUMN IF NOT EXISTS is_rereading  BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS reread_count  INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS current_cycle INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS reread_dates  DATE[]  NOT NULL DEFAULT '{}';
+
+ALTER TABLE reading_logs ADD COLUMN IF NOT EXISTS cycle     INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE reading_logs ADD COLUMN IF NOT EXISTS is_reread BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_reading_logs_book_cycle ON reading_logs(book_id, cycle);

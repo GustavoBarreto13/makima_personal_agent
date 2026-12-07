@@ -152,7 +152,8 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
         wl.watched_date,
         wl.ep_start,
         wl.ep_end,
-        wl.episodes_count
+        wl.episodes_count,
+        wl.is_rewatch
     FROM watch_logs wl
     JOIN anime a ON a.id = wl.anime_id AND a.deleted = FALSE
     WHERE wl.watched_date BETWEEN %(start)s::date AND %(end)s::date
@@ -162,8 +163,9 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
 
     items = []
     for row in rows:
-        # Título compacto para o grid — "▶️ Título do Anime"
-        title = f"▶️ {row['anime_title']}"
+        # Título compacto para o grid — "🔁 Título" em rewatch, "▶️ Título" na 1ª vez
+        prefix = "🔁" if row.get("is_rewatch") else "▶️"
+        title = f"{prefix} {row['anime_title']}"
 
         # Detalhe: "ep 1–3" quando há intervalo; "1 ep" quando há só contagem
         ep_start = row.get("ep_start")
@@ -299,6 +301,36 @@ def _finished_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "anime-finished",
             "ref_id": row["id"],
+            "deep_link": "/animes",
+            "color": None,
+            "loc": loc,
+        })
+
+    # Rewatches concluídos na janela (rewatch_dates[])
+    rw_rows = run_select(
+        """
+        SELECT id, title, score, d AS rewatch_date
+        FROM anime, UNNEST(rewatch_dates) AS d
+        WHERE deleted = FALSE
+          AND d BETWEEN %(start)s::date AND %(end)s::date
+        ORDER BY d, title
+        """,
+        {"start": start, "end": end},
+    )
+    for row in rw_rows:
+        score = row.get("score")
+        loc = f"★ {score:.1f}" if score else None
+        d = row["rewatch_date"]
+        date_str = d.isoformat() if hasattr(d, "isoformat") else str(d)
+        items.append({
+            "cal": "marin",
+            "date": date_str,
+            "start": None,
+            "end": None,
+            "all_day": True,
+            "title": f"🔁 Reassisti {row['title']}",
+            "kind": "anime-finished",
+            "ref_id": f"{row['id']}:rw:{date_str}",
             "deep_link": "/animes",
             "color": None,
             "loc": loc,

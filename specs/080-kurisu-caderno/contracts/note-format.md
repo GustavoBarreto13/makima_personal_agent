@@ -52,19 +52,27 @@ Marcações, sessões, anotações e interações **não são mais seções fixa
 
 > [!interacoes] Interações        (Komi, só de ida)
 > - 2026-12-02 · ligação — falamos do aniversário
+
+> [!cofre] Cofre                  (Akane, só de ida)
+> - [Análise](https://youtu.be/…) · vídeo
+
+> [!estantes] Estantes            (Frieren, só de ida)
+> - Favoritos
 ```
 
 | Chave | Agentes | Direção |
 |---|---|---|
-| `marcacoes` | Frieren | nota ↔ agente |
-| `sessoes` | Frieren, Akane, Marin, Mai | nota ↔ agente |
+| `marcacoes` | Frieren (com `<!--q:ID-->` por citação) | nota ↔ agente |
+| `sessoes` | Frieren, Akane, Marin, Mai (com `· local/acompanhantes/ep./pág.`) | nota ↔ agente |
 | `anotacoes` | Komi (lista por tipo) | nota ↔ agente |
 | `interacoes` | Komi | **só agente → nota** |
+| `cofre` | Akane (`movie_vault_items`) | **só agente → nota** |
+| `estantes` | Frieren (`book_shelves`) | **só agente → nota** |
 
 Regras:
 
 - **Conteúdo interno** = as linhas do bloco sem o `> ` externo. Ele é **idêntico ao corpo da seção antiga** (`## Marcações` etc.), então as regras de seção abaixo valem sem mudança dentro do cartão.
-- O bloco são as linhas contíguas que começam com `>`, a partir de `> [!chave] Título`. A chave é `marcacoes`, `sessoes`, `anotacoes` ou `interacoes`; outra chave de callout é callout comum. Cercas de código e o frontmatter são ignorados.
+- O bloco são as linhas contíguas que começam com `>`, a partir de `> [!chave] Título`. A chave é `marcacoes`, `sessoes`, `anotacoes`, `interacoes`, `cofre` ou `estantes`; outra chave de callout é callout comum. Cercas de código e o frontmatter são ignorados.
 - **Um cartão por chave por nota**: se houver dois, vale o primeiro.
 - **Compatibilidade:** a leitura aceita a seção antiga (`## Marcações`, `## Sessões`). Ao gravar, o texto vira cartão **no mesmo lugar**; se não existe nada, o cartão nasce no fim da nota. `scripts/migrate_kurisu_blocks.py` converte as notas existentes (dry-run por padrão, idempotente).
 - **Id da marcação:** o cabeçalho de cada `[!QUOTE]` pode terminar com `<!--q:ID-->` (o id da marcação no agente). Com ele, editar o texto atualiza a mesma marcação; sem ele, vale o texto. O comentário é HTML, invisível no Obsidian, e não é página nem texto da citação.
@@ -88,7 +96,7 @@ Regras:
 ## Regras de seção (nota de item)
 
 - Reconhecimento por título exato, sem acento e sem diferença de caixa: `Resenha`, `Sessões`, `Marcações`, `Anotações` (formato antigo; hoje as três últimas vivem em cartões — ver acima).
-- `### <data>[ · <rótulo>]`: o rótulo é escrito pelo agente (Akane: local e `com @[Pessoa](komi:id)`; Marin: `ep 11–12`; Mai: `T2 E3–5`; Frieren: nenhum) e, junto com a data, identifica a sessão — dois registros no mesmo dia com rótulos diferentes têm um bloco cada. Título sem rótulo vale para o dia todo. A data aceita `02/12/2026`, `02/12`, `2 de dez.`, `2 de dezembro de 2026`, `2026-12-02`; sem ano usa o ano da nota. Data não reconhecida = trecho livre (mantido, não sincroniza).
+- `### <data>[ · <rótulo>]`: o rótulo é escrito pelo agente (Akane: local e `com @[Pessoa](komi:id)`; Marin: `ep. 11–12`; Mai: `T2 · ep. 3–5`; Frieren: `pág. 42–60`) e, junto com a data, identifica a sessão — dois registros no mesmo dia com rótulos diferentes têm um bloco cada. Título sem rótulo vale para o dia todo. A data aceita `02/12/2026`, `02/12`, `2 de dez.`, `2 de dezembro de 2026`, `2026-12-02`; sem ano usa o ano da nota. Data não reconhecida = trecho livre (mantido, não sincroniza).
 - Seção ausente ou título editado: **nada** é apagado no agente (FR-022).
 - Texto fora das seções (introdução, links) é preservado e **não** é enviado ao agente.
 - Cada sincronização é idempotente: aplicar o mesmo texto N vezes dá o mesmo estado.

@@ -13,6 +13,11 @@ de leitura, histórico de um livro.
 
 - `log_reading(book_query, current_page, ...)` com `book_query` vazio usa
   AUTOMATICAMENTE o último livro logado — não pergunte qual livro nesse caso.
+- **Releitura:** para reler um livro/mangá já `lido`, use `start_reread(book_query)` (ou
+  `log_reading` direto num livro já lido, que abre nova rodada automaticamente) e
+  `cancel_reread(book_query)` para cancelar sem apagar o diário. Mantém `status='lido'` com
+  `is_rereading=TRUE` (preserva metas da Kaguya e `date_finished` original; sincroniza
+  `is_rereading`/`num_times_reread` com o MAL nos mangás).
 - Antes de `add_book`, use `search_book(query, publisher?)` quando houver ambiguidade de
   edição/autor — resolve o `google_books_id` correto a partir do Google Books.
 - Status válidos: `lendo, lido, quero_ler, pausado, abandonado` — qualquer outro valor é

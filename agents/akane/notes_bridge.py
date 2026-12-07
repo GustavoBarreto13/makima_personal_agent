@@ -33,10 +33,28 @@ TYPE = "movie"
 FOLDER = "Filmes"
 WITH_REVIEW_SECTION = False   # a review é da sessão, não do filme
 WITH_NOTES_SECTION = True     # as anotações soltas do filme
+GENERATED_CARDS = {"cofre": "vault"}   # cartão só de IDA: itens do Cofre na Akane
+
+_VAULT_TYPE_LABEL = {"video": "vídeo", "article": "artigo", "essay": "ensaio", "review": "crítica"}
+
+
+def render_vault(rows: list[dict]) -> str:
+    """Lista de itens do Cofre para o cartão gerado ``Cofre``."""
+    lines = []
+    for r in rows:
+        title = (r.get("title") or "").strip()
+        if not title:
+            continue
+        url = (r.get("url") or "").strip()
+        label = f"[{title}]({url})" if url and url.startswith(("http://", "https://")) else title
+        kind = _VAULT_TYPE_LABEL.get(r.get("type") or "", r.get("type") or "")
+        lines.append(f"- {label}" + (f" · {kind}" if kind else ""))
+    return "\n".join(lines)
+
 
 def _labels(cur, ids: list) -> dict:
-    """Rótulo de cada sessão: ``cinema`` e/ou ``com @[Ana](komi:id)`` (local + acompanhantes). O título da sessão na nota
-    vira ``### 2 de dez. de 2026 · cinema, com @[Ana](komi:id)`` e é isso que separa duas sessões do mesmo dia."""
+    """Rótulo de cada sessão: ``Cinema · com @[Ana](komi:id)`` (local + acompanhantes da Komi). O título da sessão na nota
+    vira ``### 2 de dez. de 2026 · Cinema · com @[Ana](komi:id)`` e é isso que separa duas sessões do mesmo dia."""
     if not ids:
         return {}
     cur.execute(
@@ -62,7 +80,7 @@ def _labels(cur, ids: list) -> dict:
         parts = [places.get(i, "")] if places.get(i) else []
         if companions.get(str(i)):
             parts.append("com " + ", ".join(companions[str(i)]))
-        out[i] = ", ".join(parts)
+        out[i] = " · ".join(parts)
     return out
 
 
@@ -70,17 +88,23 @@ _SESSIONS = SessionTable("diary_entries", "movie_id", "watched_date", "review", 
 
 
 def snapshot(cur, movie_id: str) -> dict | None:
-    """O que a Akane guarda do filme: título, anotações e a review de cada sessão (junta por data e rótulo)."""
+    """O que a Akane guarda do filme: título, anotações, reviews das sessões (com local/acompanhantes) e Cofre."""
     cur.execute("SELECT id, title, notes FROM movies WHERE id = %s AND COALESCE(deleted, FALSE) = FALSE", (movie_id,))
     movie = cur.fetchone()
     if not movie:
         return None
+    cur.execute(
+        "SELECT type, title, url FROM movie_vault_items WHERE movie_id = %s ORDER BY created_at, id",
+        (movie_id,),
+    )
+    vault = render_vault([dict(r) for r in cur.fetchall()])
     return {
         "title": movie["title"] or "Sem título",
         "review": "",
         "sessions": snapshot_sessions(cur, _SESSIONS, movie_id),
         "quotes": None,
         "notes": (movie["notes"] or "").strip(),
+        "vault": vault,
     }
 
 

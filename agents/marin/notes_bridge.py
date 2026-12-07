@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 
 from agents.kurisu.notes.sections import ParsedItemNote
-from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, episode_label, snapshot_sessions
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, snapshot_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -33,18 +33,18 @@ TYPE = "anime"
 FOLDER = "Animes"
 
 def _labels(cur, ids: list) -> dict:
-    """Rótulo de cada sessão: os episódios (``ep 11–12``). O título da sessão na nota vira ``### data · ep 11–12``."""
+    """Rótulo de cada sessão: os episódios (``ep. 11–12``). O título da sessão na nota vira ``### data · ep. 11–12``."""
     if not ids:
         return {}
-    cur.execute("SELECT id, ep_start, ep_end FROM watch_logs WHERE id = ANY(%s)", (ids,))
-    return {r["id"]: episode_label(r["ep_start"], r["ep_end"]) for r in cur.fetchall()}
+    cur.execute("SELECT id, ep_start, ep_end, episodes_count FROM watch_logs WHERE id = ANY(%s)", (ids,))
+    return {r["id"]: format_range(r["ep_start"], r["ep_end"], r["episodes_count"], "ep.", "eps.") for r in cur.fetchall()}
 
 
 _SESSIONS = SessionTable("watch_logs", "anime_id", "watched_date", "notes", prefer="(source = 'mal_sync'),", labels=_labels)
 
 
 def snapshot(cur, anime_id: str) -> dict | None:
-    """O que a Marin guarda do anime: título, anotações e o texto de cada sessão (junto por data e episódios)."""
+    """O que a Marin guarda do anime: título, anotações e o texto de cada sessão (junto por data)."""
     cur.execute("SELECT id, title, notes FROM anime WHERE id = %s AND deleted = FALSE", (anime_id,))
     anime = cur.fetchone()
     if not anime:

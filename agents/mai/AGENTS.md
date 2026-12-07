@@ -335,6 +335,13 @@ O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são
 - **Shell legado:** o `MaiShell` monta o `ToastHost` do DS e `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as cores da própria Mai (o tema do DS segue o do sistema, o da Mai é claro).
 - **Limites conhecidos:** `log_watch` usa `date.today()` (UTC do servidor — bug anterior, não tratado aqui); "Abrir a série" na faixa da nota cai em `/series` (sem rota por item).
 - Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". O modal de sessão (`LogWatchModal`) usa o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `resenha`/`sessao`). Nenhuma mudança no `toolset.py`.
-- **Rótulo da sessão (fatia 7c):** o título da sessão na nota é `### <data> · T2 E3–5` (`season_number` + `ep_start`/`ep_end`); dois registros no mesmo dia com episódios diferentes têm um bloco cada.
+- **Rótulo da sessão (fatia 7c):** o título da sessão na nota é `### <data> · T2 · ep. 3–5` (`season_number` + `ep_start`/`ep_end`); o rótulo faz parte da chave da sessão: dois registros no mesmo dia com episódios diferentes têm um bloco cada.
 - Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
 
+
+### Rewatching (rodadas de reassistida)
+
+- **Banco:** `series` ganha `is_rewatching`, `rewatch_count`, `current_cycle` e `rewatch_dates DATE[]`; `series_watch_logs` ganha `cycle` e `is_rewatch` (`idx_wlogs_series_cycle`); nova tabela `series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)` guarda checkboxes cumulativos de episódios/temporadas para rodadas `cycle > 1` sem alterar `series_episodes.watched` da 1ª assistida.
+- **Modelo de estado:** a série permanece com `status = 'concluida'` enquanto `is_rewatching = TRUE`, aparecendo em `get_currently_watching()` e na Home com progresso da rodada ativa.
+- **Tools / API:** `start_rewatch(series_id)` (`POST /api/series/{id}/rewatch`) e `cancel_rewatch(series_id)` (`DELETE /api/series/{id}/rewatch`). `set_episode_watched`, `set_season_watched` e `log_watch` operam na rodada ativa e concluem automaticamente o rewatch ao atingir `episodes_count`. `get_series_detail` e `get_episodes_for_season` projetam `watched` e `watched_count` a partir de `series_episode_watches` quando `is_rewatching = TRUE`.
+- **Stats / Calendário:** `get_stats` retorna `rewatches_completed` a partir de `rewatch_dates`; `calendar_provider.py` exibe sessões e conclusões de rewatch com `🔁`.
