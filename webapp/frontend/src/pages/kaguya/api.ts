@@ -113,6 +113,7 @@ export const kaguyaApi = {
     priority?: number
     type?: string
     due_date?: string | null
+    deadline?: string | null
     due_time?: string | null
     description?: string | null
     column_id?: number                  // coluna do Kanban (criar direto numa coluna)

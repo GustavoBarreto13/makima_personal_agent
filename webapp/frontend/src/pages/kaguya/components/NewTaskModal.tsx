@@ -15,7 +15,8 @@ import { localISO, minToLabel, timeToMin } from '../lib/calendar'
 import { DURATIONS, durationBetween, endFromDuration } from '../lib/durations'
 import { listOptions } from '../lib/listOptions'
 import { resolveProject, taskParser } from '../lib/quickAdd'
-import { presetLabels, ruleFor, type RecurrencePreset } from '../lib/recurrence'
+import { presetLabels, ruleFor, withEnd, type RecurrenceEnd, type RecurrencePreset } from '../lib/recurrence'
+import { RecurrenceEndField } from './RecurrenceEnd'
 import { DEFAULT_LEAD_VALUE, LEAD_OPTIONS, selectToLead } from '../lib/reminder'
 import { PRIORITY_LABEL } from '../lib/taskView'
 import { safe, useLoad } from '../lib/useLoad'
@@ -53,6 +54,8 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const [assignees, setAssignees] = useState<PersonOption[]>([])
   const [repeat, setRepeat] = useState<RecurrencePreset>(defaults?.repeat ?? 'none')
   const [mode, setMode] = useState<RecurrenceMode>('fixed')
+  const [seriesEnd, setSeriesEnd] = useState<RecurrenceEnd>({ kind: 'never' })
+  const [deadline, setDeadline] = useState('')
   const [gtd, setGtd] = useState<GtdStatus | ''>('')
   const [waitNote, setWaitNote] = useState('')
   const [contextId, setContextId] = useState<number | ''>('')
@@ -124,7 +127,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
     const finalStart = start || (due ? '' : f.dueTime ?? '')
     const finalDuration = duration || (f.duration && f.duration > 0 ? Math.round(f.duration) : 0)
     const finalTags = [...new Set([...tags, ...f.tags])]
-    const recurrence = repeat !== 'none' && repeat !== 'custom' && finalDue ? { rrule: ruleFor(repeat, finalDue), mode } : f.recur ? { rrule: f.recur.rule, mode: f.recur.mode } : undefined
+    const recurrence = repeat !== 'none' && repeat !== 'custom' && finalDue ? { rrule: withEnd(ruleFor(repeat, finalDue), seriesEnd), mode } : f.recur ? { rrule: f.recur.rule, mode: f.recur.mode } : undefined
     if (repeat !== 'none' && !finalDue) { toast('Defina uma data de vencimento antes de repetir.', { tone: 'error' }); return }
     if (f.place && tokenProject === undefined && !projectTouched) toast(`Não achei a lista “${f.place}”. A tarefa foi para a lista escolhida.`)
 
@@ -135,6 +138,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
       const pr = priority || f.priority || 0
       if (pr) body.priority = pr
       if (finalDue) body.due_date = finalDue
+      if (deadline && finalDue) body.deadline = deadline
       if (finalStart && finalDue) body.due_time = finalStart
       if (finalStart && finalDue && lead !== DEFAULT_LEAD_VALUE) body.reminder_lead_min = selectToLead(lead)
       if (finalTags.length) body.tags = finalTags
@@ -227,7 +231,13 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
             <Field label="Data">{(c) => (
               <span className="kn-quick-i">
                 <DatePicker id={c.id} value={due} onChange={setDue} />
-                {due && <IconButton icon="close" label="Remover data" onClick={() => { setDue(''); setStart(''); setEnd(''); setRepeat('none') }} />}
+                {due && <IconButton icon="close" label="Remover data" onClick={() => { setDue(''); setStart(''); setEnd(''); setRepeat('none'); setDeadline('') }} />}
+              </span>
+            )}</Field>
+            <Field label="Data fim" hint="Prazo: até quando preciso terminar.">{(c) => (
+              <span className="kn-quick-i">
+                <DatePicker id={c.id} value={deadline} onChange={setDeadline} />
+                {deadline && <IconButton icon="close" label="Remover prazo" onClick={() => setDeadline('')} />}
               </span>
             )}</Field>
             <Field label="Duração">{(c) => (
@@ -265,11 +275,12 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
               </Select>
             )}</Field>
             {repeat !== 'none' && (
-              <Field label="A série se repete">{() => (
+              <Field label="Próxima vence">{() => (
                 <SegmentedControl<RecurrenceMode> label="Modo da repetição" value={mode} options={[{ value: 'fixed', label: 'Data fixa' }, { value: 'after_completion', label: 'Após concluir' }]} onChange={setMode} />
               )}</Field>
             )}
           </div>
+          {repeat !== 'none' && <RecurrenceEndField end={seriesEnd} onChange={setSeriesEnd} anchor={effDue} />}
 
           <Field label="Etiquetas">{(c) => <TagInput id={c.id} value={tags} onChange={setTags} />}</Field>
           <Field label="Pessoas" hint="Quem participa ou responde por esta tarefa (cadastro da Komi).">{(c) => (

@@ -4,14 +4,15 @@
 // quem se espera. Cada campo salva sozinho, como o resto do painel.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, DatePicker, Field, IconButton, Input, PersonPicker, SegmentedControl, Select, TimePicker, toast, type PersonOption } from '../../../design'
-import { addDaysISO, diffDays, todayISO } from '../../../design/core/format'
+import { Button, DatePicker, Field, IconButton, PersonPicker, SegmentedControl, Select, TimePicker, toast, type PersonOption } from '../../../design'
+import { addDaysISO, diffDays } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import { localISO, localDayOf, minToLabel, timeToMin } from '../lib/calendar'
 import { durationBetween, endFromDuration } from '../lib/durations'
 import { leadOptionsFor, leadToSelect, selectToLead } from '../lib/reminder'
-import { parseEnd, withEnd, type RecurrenceEnd } from '../lib/recurrence'
+import { parseEnd, withEnd } from '../lib/recurrence'
+import { RecurrenceEndField } from './RecurrenceEnd'
 import { safe, useLoad } from '../lib/useLoad'
 import type { Column, Person, RecurrenceMode, Task, TaskContext, TaskType, WorkContext } from '../types'
 
@@ -160,7 +161,7 @@ export function useTaskExtras(task: Task, save: Save) {
   )
 
   const recurrenceMode = task.recurrence?.active ? (
-    <Field label="A série se repete" hint={mode === 'fixed' ? 'A próxima vence na data da regra, mesmo que você atrase.' : 'A próxima conta a partir do dia em que você concluir.'}>{() => (
+    <Field label="Próxima vence" hint={mode === 'fixed' ? 'Na data da regra, mesmo que você atrase.' : 'Conta a partir do dia em que você concluir.'}>{() => (
       <SegmentedControl<RecurrenceMode>
         label="Modo da repetição"
         value={mode}
@@ -170,30 +171,13 @@ export function useTaskExtras(task: Task, save: Save) {
     )}</Field>
   ) : null
 
-  // Fim da série: nunca · até uma data fixa (UNTIL) · depois de N vezes (COUNT). Grava na hora, mantendo a regra e o modo.
-  const end = parseEnd(task.recurrence?.rrule)
-  const [countDraft, setCountDraft] = useState(end.kind === 'count' ? String(end.count) : '')
-  useEffect(() => setCountDraft(end.kind === 'count' ? String(end.count) : ''), [task.id, end.kind === 'count' ? end.count : null])
-  const saveEnd = (e: RecurrenceEnd) => save({ recurrence: { rrule: withEnd(task.recurrence!.rrule, e), mode } })
+  // Fim da série: grava na hora, mantendo a regra e o modo.
   const recurrenceEnd = task.recurrence?.active ? (
-    <Field label="A série termina" hint={end.kind === 'never' ? 'Sem fim: continua enquanto você concluir.' : end.kind === 'until' ? 'Nenhuma ocorrência depois dessa data.' : 'Conta a ocorrência atual.'}>{(c) => (
-      <span className="kn-quick-i">
-        <SegmentedControl<RecurrenceEnd['kind']>
-          label="Fim da série"
-          value={end.kind}
-          options={[{ value: 'never', label: 'Nunca' }, { value: 'until', label: 'Em uma data' }, { value: 'count', label: 'Após N vezes' }]}
-          onChange={(kind) => void saveEnd(kind === 'never' ? { kind } : kind === 'until' ? { kind, date: addDaysISO(task.due_date ?? todayISO(), 30) } : { kind, count: 5 })}
-        />
-        {end.kind === 'until' && <DatePicker id={c.id} value={end.date} onChange={(iso) => iso && void saveEnd({ kind: 'until', date: iso })} />}
-        {end.kind === 'count' && (
-          <Input
-            id={c.id} type="number" inputMode="numeric" min={1} max={999} value={countDraft} aria-label="Número de ocorrências" style={{ width: '5.5rem' }}
-            onChange={(e) => setCountDraft(e.target.value)}
-            onBlur={() => { const n = Math.floor(Number(countDraft)); if (n >= 1 && n !== end.count) void saveEnd({ kind: 'count', count: Math.min(n, 999) }); else setCountDraft(String(end.count)) }}
-          />
-        )}
-      </span>
-    )}</Field>
+    <RecurrenceEndField
+      end={parseEnd(task.recurrence.rrule)}
+      anchor={task.due_date}
+      onChange={(e) => void save({ recurrence: { rrule: withEnd(task.recurrence!.rrule, e), mode } })}
+    />
   ) : null
 
   const peopleField = (
