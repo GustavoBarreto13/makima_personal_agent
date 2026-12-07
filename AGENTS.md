@@ -439,16 +439,16 @@ makima_personal_agent/
 │   ├── cleanup_violet_empty_pages.py # remove páginas vazias do diário (dry-run por padrão) — spec 076
 │   ├── backfill_violet_distortions.py # classifica distorções dos registros emocionais antigos (dry-run) — spec 076
 │   ├── seed_mobility_apps.py  # semeia agents/yato/mobility_apps a partir do research.md — spec 066
-│   ├── migrate_kaguya_column_kind.py # tipo semântico das colunas do Kanban (Homolog→review…) — dry-run por padrão, --apply grava; AINDA NÃO RODADA no VPS
+│   ├── migrate_kaguya_column_kind.py # tipo semântico das colunas do Kanban (Homolog→review…) — dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez
 │   ├── migrate_kurisu_notes.py # leva os textos atuais dos agentes (Frieren/Akane/Marin/Mai/Komi) para notas do Caderno — dry-run por padrão, --apply grava, idempotente
 │   ├── migrate_kurisu_blocks.py # converte `## Marcações`/`## Sessões`/`## Anotações` das notas em cartões (callouts `[!marcacoes]`…) — dry-run por padrão, --apply grava, idempotente; já aplicada no VPS em 06/dez (spec 080 fatia 7)
 │   ├── migrate_*.py           # migrações one-time já executadas (BQ→PG, shelves, aniversários, timezone…)
-│   ├── migrate_komi_ds.py     # espaço, apelido, aniversário (tarefas birthday → lixeira) e notas das pessoas — spec 077 (dry-run por padrão, --apply grava; AINDA NÃO RODADA no VPS)
+│   ├── migrate_komi_ds.py     # espaço, apelido, aniversário (tarefas birthday → lixeira) e notas das pessoas — spec 077 (dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez)
 │   ├── migrate_frieren_units.py # formato e unidade de progresso dos livros (mangá/audiobook em capítulos/volumes) — dry-run por padrão, --apply grava; já aplicada no VPS em 29/out
-│   ├── migrate_frieren_mal.py # colunas de vínculo com o MyAnimeList (mal_manga_id, mal_updated_at, local_updated_at, reading_logs.source) + frieren_mal_state — dry-run por padrão, --apply grava; AINDA NÃO RODADA no VPS
+│   ├── migrate_frieren_mal.py # colunas de vínculo com o MyAnimeList (mal_manga_id, mal_updated_at, local_updated_at, reading_logs.source) + frieren_mal_state — dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez
 │   ├── sync_frieren_mal.py    # importação/pull manual dos mangás do MyAnimeList (dry-run por padrão; --full --apply na 1ª vez)
 │   ├── migrate_marin_ds.py    # coração, data de abandono e vitrine de favoritos dos animes — spec 074 (dry-run por padrão, --apply grava; já aplicada no VPS em 08/out)
-│   ├── migrate_nami_signed_transfers.py # transferências com sinal + pagamento de fatura como transferência — spec 071 (dry-run por padrão, --apply grava; AINDA NÃO RODADA no VPS)
+│   ├── migrate_nami_signed_transfers.py # transferências com sinal + pagamento de fatura como transferência — spec 071 (dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez)
 │   └── .gitignore             # exclui client_secret.json do git
 ├── docs/                    # organizada por tipo — ver docs/README.md (mapa completo)
 │   ├── README.md            # índice: o que é vivo, o que é plano, o que é histórico
