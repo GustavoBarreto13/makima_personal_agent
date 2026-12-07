@@ -88,6 +88,7 @@ export interface Task {
   context?: WorkContext
   // spec 075: adiar (a tarefa só aparece a partir deste dia), aguardando com pessoa, série, bloqueio.
   start_date?: string | null        // "YYYY-MM-DD" — adiada até este dia
+  deadline?: string | null          // "YYYY-MM-DD" — prazo final (data fim); due_date é quando pretendo fazer
   follow_up_date?: string | null    // "YYYY-MM-DD" — quando cobrar (tarefa aguardando)
   waiting_person_id?: string | null // id da pessoa na Komi
   series_id?: string | null         // identidade da série de uma recorrente
@@ -309,7 +310,7 @@ export type FilterField =
   | 'project_id' | 'priority' | 'due_date' | 'tag' | 'state' | 'text' | 'gtd_status' | 'context_id'
   | 'assignee' | 'has_children' | 'recurring' | 'has_description' | 'my_day'
   // spec 075: espaço, grupo, adiar, bloqueio, estimativa, follow-up, pessoa aguardada e conclusão
-  | 'type' | 'space' | 'group_id' | 'start_date' | 'blocked' | 'duration_min' | 'follow_up_date' | 'waiting_person' | 'completed_at'
+  | 'type' | 'space' | 'group_id' | 'start_date' | 'deadline' | 'blocked' | 'duration_min' | 'follow_up_date' | 'waiting_person' | 'completed_at'
 export type FilterCombinator = 'and' | 'or'
 
 // Uma condição da regra: {campo, operador, valor}. O valor varia por campo (ver DSL).
@@ -595,6 +596,14 @@ export interface ExperimentLinkedHabit {
 export interface ExperimentLinks {
   tasks: ExperimentLinkedTask[]
   habits: ExperimentLinkedHabit[]
+}
+
+/** Experimento visto da tarefa: `linked` = ela já é checkpoint dele. */
+export interface TaskExperiment {
+  id: number
+  title: string
+  status: string
+  linked: boolean
 }
 
 export interface ExperimentLinkableItem {

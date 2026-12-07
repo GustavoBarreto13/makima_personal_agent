@@ -21,10 +21,38 @@ export function ruleFor(preset: Exclude<RecurrencePreset, 'none' | 'custom'>, du
   }
 }
 
-/** Qual preset descreve a regra atual (comparando com os gerados para a mesma data). */
+/** Como a série termina: nunca, numa data (UNTIL) ou depois de N ocorrências (COUNT). */
+export type RecurrenceEnd = { kind: 'never' } | { kind: 'until'; date: string } | { kind: 'count'; count: number }
+
+const END_PART = /;?(UNTIL|COUNT)=[^;]*/gi
+
+/** Lê o fim da regra: `UNTIL=20261231` vira `{kind:'until', date:'2026-12-31'}`. */
+export function parseEnd(rrule: string | null | undefined): RecurrenceEnd {
+  const rule = (rrule ?? '').replace(/^RRULE:/i, '')
+  const count = /(?:^|;)COUNT=(\d+)/i.exec(rule)
+  if (count) return { kind: 'count', count: Number(count[1]) }
+  const until = /(?:^|;)UNTIL=(\d{4})(\d{2})(\d{2})/i.exec(rule)
+  if (until) return { kind: 'until', date: `${until[1]}-${until[2]}-${until[3]}` }
+  return { kind: 'never' }
+}
+
+/** A mesma regra sem o fim (a base do preset). */
+export function stripEnd(rrule: string): string {
+  return rrule.replace(/^RRULE:/i, '').replace(END_PART, '')
+}
+
+/** Regra com o fim trocado; `never` só remove. COUNT e UNTIL nunca coexistem. */
+export function withEnd(rrule: string, end: RecurrenceEnd): string {
+  const base = stripEnd(rrule)
+  if (end.kind === 'until') return `${base};UNTIL=${end.date.replace(/-/g, '')}`
+  if (end.kind === 'count') return `${base};COUNT=${Math.max(1, Math.floor(end.count))}`
+  return base
+}
+
+/** Qual preset descreve a regra atual (comparando com os gerados para a mesma data). O fim não conta. */
 export function presetOf(rrule: string | null | undefined, due: string | null): RecurrencePreset {
   if (!rrule) return 'none'
-  const rule = rrule.replace(/^RRULE:/i, '')
+  const rule = stripEnd(rrule)
   if (due) {
     for (const p of ['daily', 'weekdays', 'weekly', 'monthly', 'yearly'] as const) if (ruleFor(p, due) === rule) return p
   } else {

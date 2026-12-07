@@ -745,6 +745,9 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
   em lógica de usuário (o bug de "hoje vira amanhã depois das 21h" veio daí).
 - **Espaço** (`space=work|personal`): o campo existe no DSL (`space`, `group_id`) e em `list_tasks_today`, `list_eisenhower_tasks`, `search_tasks`,
   calendário, views e stats. Listas guardam `context`; o **grupo** também (listas novas herdam; `set_group_context` aplica às existentes).
+- **Data fim / prazo** (`deadline`): `due_date` = quando pretendo fazer; `deadline` = até quando posso terminar (`create_task`/`update_task`, DSL `deadline`).
+  Validação: prazo ≥ data. "Atrasada" (Meu Dia, `overdue` do DSL) usa `OVERDUE_DATE_SQL = COALESCE(deadline, due_date)`. `start_date` (adiar) pode passar
+  da data, mas não do prazo. `tools_experiments.list_task_experiments(task_id)` alimenta a seção "Experimentos" do painel da tarefa.
 - **Agenda** (`tools_schedule.py` + `capacity.compute_free_time`): expediente, almoço (`lunch_is_free` decide se conta como livre), acordar/dormir
   (dormir antes de acordar = depois da meia-noite) e exceções por dia. O Meu Dia devolve `free_time = {works, work, general, total}` — o
   tempo livre **do trabalho** e o **geral** (dois buckets). O digest só fala de trabalho em dia de trabalho (regra + exceção do dia).

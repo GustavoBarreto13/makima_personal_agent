@@ -122,7 +122,7 @@ def _roda_meu_dia(monkeypatch, eventos=None, rows_por_trecho=None):
 
 def test_atrasadas_so_tarefa_cobravel_fora_do_meu_dia(monkeypatch):
     _, queries = _roda_meu_dia(monkeypatch)
-    atrasadas = [q for q in queries if "t.due_date < %(hoje)s" in q]
+    atrasadas = [q for q in queries if "COALESCE(t.deadline, t.due_date) < %(hoje)s" in q]
     assert atrasadas, "a consulta de atrasadas não rodou"
     sql = atrasadas[0]
     assert "t.type NOT IN ('event')" in sql          # evento nunca atrasa
@@ -139,7 +139,7 @@ def test_pendencias_de_ontem_ignoram_evento(monkeypatch):
 def test_resposta_traz_atrasadas_divididas_por_espaco(monkeypatch):
     base = {"id": 7, "title": "Pagar boleto", "project_id": 1, "type": "task", "due_date": __import__("datetime").date(2026, 5, 28)}
     res, _ = _roda_meu_dia(monkeypatch, rows_por_trecho={
-        "t.due_date < %(hoje)s": [{**base, "project_name": "Casa", "context": "personal", "parent_title": None}],
+        "COALESCE(t.deadline, t.due_date) < %(hoje)s": [{**base, "project_name": "Casa", "context": "personal", "parent_title": None}],
     })
     assert [t["id"] for t in res["atrasadas"]] == [7]
     assert [t["id"] for t in res["atrasadas_personal"]] == [7]

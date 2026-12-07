@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), completed: vi.fn(), trashDetailed: vi.fn(), deletedProjects: vi.fn(),
   trashRestore: vi.fn(), trashPurge: vi.fn(), trashEmpty: vi.fn(), restoreDeletedProject: vi.fn(), listArchivedProjects: vi.fn(), restoreProject: vi.fn(),
   templates: vi.fn(), applyTemplate: vi.fn(), deleteTemplate: vi.fn(), tagCounts: vi.fn(), updateTag: vi.fn(), deleteTag: vi.fn(), mergeTags: vi.fn(),
-  bulk: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), search: vi.fn(),
+  bulk: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve([])) }, search: vi.fn(),
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))
 vi.mock('../api', () => ({ kaguyaApi: api }))

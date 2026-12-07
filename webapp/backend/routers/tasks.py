@@ -101,7 +101,7 @@ from agents.kaguya.tools_experiments import (
     create_experiment, list_experiments, get_experiment, update_experiment,
     delete_experiment, log_experiment, remove_log, pause_experiment,
     resume_experiment, review_experiment, list_experiments_due_today,
-    link_experiment_item, unlink_experiment_item, list_experiment_linkable_items,
+    list_task_experiments, link_experiment_item, unlink_experiment_item, list_experiment_linkable_items,
 )
 # Metas — spec 030 (camada de lógica em agents/kaguya/tools_goals.py).
 from agents.kaguya.tools_goals import (
@@ -238,6 +238,7 @@ class CreateTaskBody(BaseModel):
     person_ids: Optional[list[str]] = None       # responsáveis Komi (fatia 025)
     # Antecedência do aviso por push, em minutos (None/omitido = padrão 10; 0 = na hora; -1 = sem aviso).
     reminder_lead_min: Optional[int] = None
+    deadline: Optional[str] = None               # prazo final / data fim (AAAA-MM-DD)
 
 
 class UpdateTaskBody(BaseModel):
@@ -262,6 +263,7 @@ class UpdateTaskBody(BaseModel):
     # spec 075: adiar até uma data, follow-up e aguardando com pessoa (None = limpa).
     start_date: Optional[str] = None
     follow_up_date: Optional[str] = None
+    deadline: Optional[str] = None               # prazo final / data fim (None = limpa)
     waiting_person_id: Optional[str] = None
     # Antecedência do aviso por push (minutos). Omitido = não mexe; null = volta ao padrão (10); -1 = sem aviso.
     reminder_lead_min: Optional[int] = None
@@ -2359,6 +2361,12 @@ def projects_due_review_route(user: dict = Depends(require_user)) -> list:
 # rotas estáticas (my-day, kanban-views, tags, calendar, habits, etc.).
 # Se estiver antes delas, o FastAPI captura "/my-day" como task_id="my-day",
 # falha ao converter para int e devolve 422 para todas essas rotas.
+@router.get("/{task_id:int}/experiments")
+def task_experiments_route(task_id: int, user: dict = Depends(require_user)) -> list[dict]:
+    """Experimentos vinculáveis à tarefa (``linked`` = já é checkpoint), para a seção do painel."""
+    return list_task_experiments(task_id)  # listagem — sem _check_result
+
+
 @router.get("/{task_id:int}")
 def get_task_route(task_id: int, user: dict = Depends(require_user)) -> dict:
     """Busca uma tarefa específica pelo id (com subtarefas, recorrência, tags e responsáveis).

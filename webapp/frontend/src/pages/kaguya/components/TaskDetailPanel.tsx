@@ -14,8 +14,8 @@ import * as act from '../lib/actions'
 import { activityTime, describeActivity } from '../lib/activity'
 import { DURATIONS } from '../lib/durations'
 import { listOptions } from '../lib/listOptions'
-import { presetLabels, presetOf, ruleFor, type RecurrencePreset } from '../lib/recurrence'
-import { dueInfo, PRIORITY_LABEL } from '../lib/taskView'
+import { parseEnd, presetLabels, presetOf, ruleFor, withEnd, type RecurrencePreset } from '../lib/recurrence'
+import { deadlineInfo, dueInfo, PRIORITY_LABEL } from '../lib/taskView'
 import { useLoad } from '../lib/useLoad'
 import type { GtdStatus, Task } from '../types'
 import { TaskFormLayout } from './TaskFormLayout'
@@ -167,12 +167,25 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
   const due = dueInfo(task, k.today)
   const preset = presetOf(task.recurrence?.active ? task.recurrence.rrule : null, task.due_date)
   const myDay = task.my_day_date === k.today
+  const deadlineLabel = deadlineInfo(task.deadline, k.today)
 
   const setRecurrence = async (value: RecurrencePreset) => {
     if (value === 'none') return save({ clear_recurrence: true })
     if (value === 'custom') return
     if (!task.due_date) { toast('Defina uma data de vencimento antes de repetir.', { tone: 'error' }); return }
-    await save({ recurrence: { rrule: ruleFor(value, task.due_date), mode: task.recurrence?.mode ?? 'fixed' } })
+    await save({ recurrence: { rrule: withEnd(ruleFor(value, task.due_date), parseEnd(task.recurrence?.rrule)), mode: task.recurrence?.mode ?? 'fixed' } })
+  }
+
+  // Promover: a subtarefa vira tarefa da própria lista (new_parent_id = null). Desfazer devolve ao pai de antes.
+  const promote = async (id: number, parentId: number | null, title: string) => {
+    try {
+      await kaguyaApi.moveTask(id, { new_parent_id: null })
+      toast(`“${title}” virou tarefa.`, {
+        tone: 'success',
+        undo: parentId != null ? () => { void kaguyaApi.moveTask(id, { new_parent_id: parentId }).then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } : undefined,
+      })
+      k.reload()
+    } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
 
   const addSub = async () => {
@@ -189,6 +202,14 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
   // pessoas · GTD/onde · Meu Dia. Aqui cada campo grava na hora.
   const fields = (
     <>
+      {task.parent_id != null && (
+        <div className="kn-parent">
+          <Icon name="subtasks" size={14} />
+          <span>Subtarefa de <button type="button" className="kn-link" onClick={() => k.openTask(task.parent_id!)}>{task.parent_title ?? 'tarefa'}</button></span>
+          <Button size="sm" icon="up" onClick={() => void promote(task.id, task.parent_id, task.title)}>Promover a tarefa</Button>
+        </div>
+      )}
+
       <Field label="Título">{(c) => (
         <Input
           {...c}
@@ -227,6 +248,13 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
             {due.label && <span className={`kn-due kn-due-${due.tone}`}>{due.label}</span>}
           </span>
         )}</Field>
+        <Field label="Data fim" hint="Prazo: até quando preciso terminar.">{(c) => (
+          <span className="kn-quick-i">
+            <DatePicker id={c.id} value={task.deadline ?? ''} onChange={(iso) => void save({ deadline: iso })} />
+            {task.deadline && <IconButton icon="close" label="Remover prazo" onClick={() => void save({ deadline: null })} />}
+            {deadlineLabel && <span className={`kn-due kn-due-${deadlineLabel.tone}`}>{deadlineLabel.label}</span>}
+          </span>
+        )}</Field>
         <Field label="Duração">{(c) => (
           <Select {...c} value={task.duration_min ?? 0} onChange={(e) => void x.setDuration(Number(e.target.value))}>
             {task.duration_min != null && !DURATIONS.some((d) => d.v === task.duration_min) && <option value={task.duration_min}>{task.duration_min} min</option>}
@@ -247,8 +275,9 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
         )}</Field>
         {x.recurrenceMode}
       </div>
+      {x.recurrenceEnd}
 
-      <Field label="Adiar até" hint="Some das listas até este dia.">{(c) => (
+      <Field label="Adiar até" hint="Some do Meu Dia, das cobranças e das listas até este dia — não muda a data nem o prazo.">{(c) => (
         <span className="kn-quick-i">
           <DatePicker id={c.id} value={task.start_date ?? ''} onChange={(iso) => void save({ start_date: iso })} />
           {task.start_date && <IconButton icon="close" label="Remover adiamento" onClick={() => void save({ start_date: null })} />}
@@ -324,6 +353,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
                 {s.completed_at && <Icon name="check" size={12} strokeWidth={3} />}
               </button>
               <button type="button" className="kn-main" onClick={() => k.openTask(s.id)}><span className="kn-title">{s.title}</span></button>
+              <IconButton icon="up" label={`Tornar “${s.title}” uma tarefa`} size={14} onClick={() => void promote(s.id, task.id, s.title)} />
             </li>
           ))}
         </ul>
@@ -332,6 +362,8 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
       </section>
 
       <Dependencies task={task} />
+
+      <TaskExperiments task={task} />
 
       <p className="kn-foot">Criada em {fmtDate(task.created_at.slice(0, 10))}</p>
     </>
@@ -379,6 +411,49 @@ function Dependencies({ task }: { task: Task }) {
         <ul className="kn-sublist kn-found">
           {found.map((f) => <li key={f.id}><button type="button" className="kn-main" onClick={() => void add(f.id)}><span className="kn-title">{f.title}</span><span className="kn-snippet">{f.project_name}</span></button></li>)}
         </ul>
+      )}
+    </section>
+  )
+}
+
+/** Experimentos (Tiny Experiments) em que a tarefa é checkpoint: concluir a tarefa registra o check-in. */
+function TaskExperiments({ task }: { task: Task }) {
+  const k = useKaguya()
+  const { state } = useLoad(() => kaguyaApi.experiments.forTask(task.id), [task.id, k.rev])
+  const [q, setQ] = useState('')
+  const all = state.status === 'ok' ? state.data : []
+  const linked = all.filter((e) => e.linked)
+  const needle = q.trim().toLowerCase()
+  const options = all.filter((e) => !e.linked && e.status !== 'completed' && (!needle || e.title.toLowerCase().includes(needle))).slice(0, 5)
+  const run = (fn: () => Promise<unknown>, clear = false) => fn().then(() => { if (clear) setQ(''); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
+
+  return (
+    <section aria-label="Experimentos" className="kn-subs">
+      <h3 className="kn-h3"><Icon name="experiment" size={14} /> Experimentos</h3>
+      {linked.length > 0 ? (
+        <ul className="kn-sublist">
+          {linked.map((e) => (
+            <li key={e.id}>
+              <Icon name="experiment" size={14} />
+              <button type="button" className="kn-main" onClick={() => k.goto({ view: 'experiments', id: e.id })}><span className="kn-title">{e.title}</span></button>
+              {e.status === 'paused' && <span className="ds-mono">pausado</span>}
+              <IconButton icon="close" label={`Desvincular do experimento ${e.title}`} onClick={() => void run(() => kaguyaApi.experiments.unlink(e.id, 'task', task.id))} />
+            </li>
+          ))}
+        </ul>
+      ) : <p className="ds-hint">Nenhum. Vinculada, concluir esta tarefa registra o check-in do experimento.</p>}
+      {all.some((e) => !e.linked && e.status !== 'completed') && (
+        <>
+          <Input aria-label="Vincular a um experimento" placeholder="Vincular a um experimento…" value={q} onChange={(e) => setQ(e.target.value)} />
+          {(needle || options.length > 0) && (
+            <ul className="kn-sublist kn-found">
+              {options.map((e) => (
+                <li key={e.id}><button type="button" className="kn-main" onClick={() => void run(() => kaguyaApi.experiments.link(e.id, 'task', task.id), true)}><span className="kn-title">{e.title}</span></button></li>
+              ))}
+              {options.length === 0 && <li><span className="ds-hint">Nenhum experimento com esse nome.</span></li>}
+            </ul>
+          )}
+        </>
       )}
     </section>
   )

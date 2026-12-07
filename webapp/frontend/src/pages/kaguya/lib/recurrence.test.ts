@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { presetLabels, presetOf, ruleFor } from './recurrence'
+import { parseEnd, presetLabels, presetOf, ruleFor, withEnd } from './recurrence'
 
 const QUA = '2026-06-10' // quarta-feira
 
@@ -34,5 +34,24 @@ describe('presets de recorrência', () => {
     expect(l.weekly).toBe('Toda quarta')
     expect(l.monthly).toBe('Todo dia 10')
     expect(presetLabels(null).find((o) => o.value === 'weekly')!.label).toBe('Toda semana')
+  })
+})
+
+describe('fim da série (UNTIL / COUNT)', () => {
+  it('lê o fim da regra', () => {
+    expect(parseEnd('FREQ=DAILY')).toEqual({ kind: 'never' })
+    expect(parseEnd('FREQ=DAILY;UNTIL=20261231')).toEqual({ kind: 'until', date: '2026-12-31' })
+    expect(parseEnd('RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=5')).toEqual({ kind: 'count', count: 5 })
+  })
+
+  it('troca o fim sem deixar UNTIL e COUNT juntos', () => {
+    expect(withEnd('FREQ=DAILY;COUNT=3', { kind: 'until', date: '2027-01-10' })).toBe('FREQ=DAILY;UNTIL=20270110')
+    expect(withEnd('FREQ=DAILY;UNTIL=20270110', { kind: 'count', count: 4 })).toBe('FREQ=DAILY;COUNT=4')
+    expect(withEnd('FREQ=DAILY;UNTIL=20270110', { kind: 'never' })).toBe('FREQ=DAILY')
+  })
+
+  it('o fim não muda o preset reconhecido', () => {
+    expect(presetOf('FREQ=DAILY;COUNT=3', '2026-12-07')).toBe('daily')
+    expect(presetOf('FREQ=MONTHLY;BYMONTHDAY=7;UNTIL=20271207', '2026-12-07')).toBe('monthly')
   })
 })

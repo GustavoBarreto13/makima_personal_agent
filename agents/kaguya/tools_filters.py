@@ -62,6 +62,7 @@ _FIELD_OPS = {
     "group_id": {"in", "not_in"},
     "type": {"in", "not_in"},        # tarefa / evento / aniversário (lista de valores)
     "start_date": {"eq", "before", "after", "none", "deferred"},
+    "deadline": {"eq", "before", "after", "within", "none"},
     "blocked": {"eq"},
     "duration_min": {"eq", "gte", "lte", "none"},
     "follow_up_date": {"eq", "before", "after", "within", "none"},
@@ -244,7 +245,7 @@ def _build_where_from_rules(rules: dict, default_open: bool = True):
                     fragments.append("t.due_date IS NULL")  # sem valor → sem placeholder
                 elif op == "overdue":
                     # Vencida = data no passado (CURRENT_DATE é palavra SQL, não entrada do usuário).
-                    fragments.append("t.due_date < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date")
+                    fragments.append("COALESCE(t.deadline, t.due_date) < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date")
                     # Evento nunca fica vencido (compromisso não se conclui) — regra em task_state.
                     fragments.append(overdue_sql("t"))
                 elif op == "within":
@@ -367,6 +368,19 @@ def _build_where_from_rules(rules: dict, default_open: bool = True):
                     params[key] = int(value)
                     sql_op = {"eq": "=", "gte": ">=", "lte": "<="}[op]
                     fragments.append(f"t.duration_min {sql_op} %({key})s")
+
+            elif field == "deadline":
+                if op == "none":
+                    fragments.append("t.deadline IS NULL")
+                elif op == "within":
+                    hi = _resolve_relative_date(value) or _today()
+                    params[f"{key}_lo"] = _today()
+                    params[f"{key}_hi"] = hi
+                    fragments.append(f"t.deadline BETWEEN %({key}_lo)s AND %({key}_hi)s")
+                else:  # eq | before | after
+                    params[key] = _resolve_relative_date(value)
+                    sql_op = {"eq": "=", "before": "<", "after": ">"}[op]
+                    fragments.append(f"t.deadline {sql_op} %({key})s")
 
             elif field == "follow_up_date":
                 if op == "none":

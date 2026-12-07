@@ -626,6 +626,7 @@ O núcleo do sistema. Uma linha vira tarefa, subtarefa, evento ou aniversário.
 | `completed_at` | TIMESTAMPTZ | SIM | — | NULL = aberta; preenchida = concluída. |
 | `deleted_at` | TIMESTAMPTZ | SIM | — | *Soft delete* (NULL = viva). |
 | `start_date` | DATE | SIM | — | *(spec 075)* **Adiar até**: a tarefa só aparece nas visões a partir deste dia. Diferente de `start_at` (bloco de horário). |
+| `deadline` | DATE | SIM | — | **Data fim / prazo**: até quando a tarefa precisa estar pronta (`due_date` = quando pretendo fazer). Não pode ser antes de `due_date`; "atrasada" no Meu Dia e no filtro `overdue` usa `COALESCE(deadline, due_date)`. |
 | `waiting_person_id` | TEXT | SIM | — | *(spec 075)* Pessoa (id da Komi, `people.id`) de quem se espera uma resposta. Sem FK de propósito (como `person_links`). |
 | `follow_up_date` | DATE | SIM | — | *(spec 075)* Quando cobrar: no dia, a tarefa "aguardando" cai no Meu Dia. |
 | `series_id` | UUID | SIM | — | *(spec 075)* Identidade da série de uma recorrente: todas as ocorrências (concluídas e a viva) compartilham. |
@@ -647,7 +648,7 @@ O núcleo do sistema. Uma linha vira tarefa, subtarefa, evento ou aniversário.
 - `idx_tasks_completed` — `(completed_at) WHERE completed_at IS NOT NULL`.
 - `idx_tasks_my_day` — `(my_day_date) WHERE my_day_date IS NOT NULL`.
 - `idx_tasks_goal` — `(goal_id) WHERE goal_id IS NOT NULL`.
-- `idx_tasks_start_date` / `idx_tasks_follow_up` *(spec 075)* — parciais, só abertas e vivas.
+- `idx_tasks_start_date` / `idx_tasks_follow_up` *(spec 075)* e `idx_tasks_deadline` — parciais, só abertas e vivas.
 - `idx_tasks_series` *(spec 075)* — `(series_id) WHERE series_id IS NOT NULL`.
 
 ### `task_recurrences` *(ativa desde a fatia 012)*

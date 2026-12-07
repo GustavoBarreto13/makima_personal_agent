@@ -496,7 +496,8 @@ estão nos contratos das specs: `specs/011-tasks-mvp/contracts/`,
 | `GET` | `/api/tasks/trash` | Lista a lixeira (soft delete), opcionalmente por lista. |
 | `GET` | `/api/tasks/{task_id}` | Busca uma tarefa pelo id (com subtarefas, recorrência, tags e responsáveis). |
 | `POST` | `/api/tasks` | Cria uma tarefa ou subtarefa (o webapp permite título vazio para edição inline). |
-| `PATCH` | `/api/tasks/{task_id}` | Edita uma tarefa (mover de lista aplica a regra da coluna). |
+| `PATCH` | `/api/tasks/{task_id}` | Edita uma tarefa (mover de lista aplica a regra da coluna). Aceita `deadline` (prazo/data fim; `null` limpa; 400 se antes de `due_date`). |
+| `GET` | `/api/tasks/{task_id}/experiments` | Experimentos que a tarefa pode integrar (`linked` = já é checkpoint); alimenta a seção "Experimentos" do painel. |
 | `POST` | `/api/tasks/{task_id}/complete` | Completa a tarefa; `needs_cascade` volta como 200 pedindo confirmação (repetir com `cascade=true`). |
 | `POST` | `/api/tasks/{task_id}/reopen` | Reabre uma tarefa concluída (bloqueado se o pai está concluído). |
 | `POST` | `/api/tasks/{task_id}/position` | Reordena uma tarefa entre dois vizinhos (posição esparsa). |

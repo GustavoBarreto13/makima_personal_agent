@@ -20,7 +20,7 @@ export const SMARTLIST_FIELDS: FieldDef[] = [
   ...KANBAN_FIELDS,
   { field: 'type', label: 'Tipo' }, { field: 'project_id', label: 'Lista' }, { field: 'group_id', label: 'Grupo' }, { field: 'space', label: 'Espaço' },
   { field: 'gtd_status', label: 'Status GTD' }, { field: 'context_id', label: 'Onde (@)' },
-  { field: 'duration_min', label: 'Estimativa' }, { field: 'start_date', label: 'Adiada até' }, { field: 'follow_up_date', label: 'Cobrar em' },
+  { field: 'duration_min', label: 'Estimativa' }, { field: 'start_date', label: 'Adiada até' }, { field: 'follow_up_date', label: 'Cobrar em' }, { field: 'deadline', label: 'Prazo (data fim)' },
   { field: 'completed_at', label: 'Concluída em' },
   { field: 'my_day', label: 'No Meu Dia' }, { field: 'recurring', label: 'Recorrente' }, { field: 'blocked', label: 'Bloqueada' },
   { field: 'has_children', label: 'Tem subtarefas' }, { field: 'has_description', label: 'Tem notas' },
@@ -47,6 +47,7 @@ const OPS: Record<FilterField, { op: string; label: string }[]> = {
   duration_min: [{ op: 'gte', label: '≥' }, { op: 'lte', label: '≤' }, { op: 'eq', label: '=' }, { op: 'none', label: 'sem estimativa' }],
   start_date: [{ op: 'deferred', label: 'adiadas (ainda não começaram)' }, { op: 'before', label: 'antes de' }, { op: 'after', label: 'depois de' }, { op: 'eq', label: 'na data' }, { op: 'none', label: 'sem data' }],
   follow_up_date: DATE_OPS,
+  deadline: DATE_OPS,
   completed_at: [{ op: 'within', label: 'nos últimos' }, { op: 'before', label: 'antes de' }, { op: 'after', label: 'depois de' }, { op: 'eq', label: 'na data' }],
   my_day: BOOL_OPS, recurring: BOOL_OPS, blocked: BOOL_OPS, has_children: BOOL_OPS, has_description: BOOL_OPS,
   assignee: [{ op: 'has', label: 'tem' }, { op: 'not_has', label: 'não tem' }],
@@ -71,7 +72,7 @@ export function defaultValue(field: FilterField, op: string, today: string): unk
     case 'duration_min': return 15
     case 'project_id': case 'group_id': case 'type': return []
     case 'context_id': return null
-    case 'due_date': case 'follow_up_date': case 'completed_at': return op === 'within' ? '7d' : today
+    case 'due_date': case 'follow_up_date': case 'deadline': case 'completed_at': return op === 'within' ? '7d' : today
     case 'start_date': return today
     default: return ''
   }
@@ -151,7 +152,7 @@ export function FilterBuilder({ value, onChange, today, fields = KANBAN_FIELDS, 
         </Select>
       )
       case 'duration_min': return <Input aria-label="Minutos" type="number" min={0} value={Number(c.value) || 0} onChange={(e) => patch(i, { value: Math.max(0, Number(e.target.value) || 0) })} />
-      case 'due_date': case 'follow_up_date': case 'completed_at': case 'start_date':
+      case 'due_date': case 'follow_up_date': case 'deadline': case 'completed_at': case 'start_date':
         if (c.op === 'within') {
           const days = Number(String(c.value ?? '7d').replace('d', '')) || 7
           return <Input aria-label="Dias" type="number" min={0} value={days} onChange={(e) => patch(i, { value: `${Math.max(0, Number(e.target.value) || 0)}d` })} />

@@ -12,7 +12,7 @@ import { todayISO } from '../../../design/core/format'
 
 const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), listTasks: vi.fn(), getTask: vi.fn(), createTask: vi.fn(), updateTask: vi.fn(), setTimeBlock: vi.fn(), addToMyDay: vi.fn(),
-  listColumns: vi.fn(), listContexts: vi.fn(), listPeople: vi.fn(), createPerson: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), listKanbanViews: vi.fn(),
+  listColumns: vi.fn(), listContexts: vi.fn(), listPeople: vi.fn(), createPerson: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve([])) }, listKanbanViews: vi.fn(),
   focus: { active: vi.fn() },
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))

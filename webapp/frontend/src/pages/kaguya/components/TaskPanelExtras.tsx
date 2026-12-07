@@ -4,13 +4,14 @@
 // quem se espera. Cada campo salva sozinho, como o resto do painel.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, DatePicker, Field, IconButton, PersonPicker, SegmentedControl, Select, TimePicker, toast, type PersonOption } from '../../../design'
-import { addDaysISO, diffDays } from '../../../design/core/format'
+import { Button, DatePicker, Field, IconButton, Input, PersonPicker, SegmentedControl, Select, TimePicker, toast, type PersonOption } from '../../../design'
+import { addDaysISO, diffDays, todayISO } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import { localISO, localDayOf, minToLabel, timeToMin } from '../lib/calendar'
 import { durationBetween, endFromDuration } from '../lib/durations'
 import { leadOptionsFor, leadToSelect, selectToLead } from '../lib/reminder'
+import { parseEnd, withEnd, type RecurrenceEnd } from '../lib/recurrence'
 import { safe, useLoad } from '../lib/useLoad'
 import type { Column, Person, RecurrenceMode, Task, TaskContext, TaskType, WorkContext } from '../types'
 
@@ -169,6 +170,32 @@ export function useTaskExtras(task: Task, save: Save) {
     )}</Field>
   ) : null
 
+  // Fim da série: nunca · até uma data fixa (UNTIL) · depois de N vezes (COUNT). Grava na hora, mantendo a regra e o modo.
+  const end = parseEnd(task.recurrence?.rrule)
+  const [countDraft, setCountDraft] = useState(end.kind === 'count' ? String(end.count) : '')
+  useEffect(() => setCountDraft(end.kind === 'count' ? String(end.count) : ''), [task.id, end.kind === 'count' ? end.count : null])
+  const saveEnd = (e: RecurrenceEnd) => save({ recurrence: { rrule: withEnd(task.recurrence!.rrule, e), mode } })
+  const recurrenceEnd = task.recurrence?.active ? (
+    <Field label="A série termina" hint={end.kind === 'never' ? 'Sem fim: continua enquanto você concluir.' : end.kind === 'until' ? 'Nenhuma ocorrência depois dessa data.' : 'Conta a ocorrência atual.'}>{(c) => (
+      <span className="kn-quick-i">
+        <SegmentedControl<RecurrenceEnd['kind']>
+          label="Fim da série"
+          value={end.kind}
+          options={[{ value: 'never', label: 'Nunca' }, { value: 'until', label: 'Em uma data' }, { value: 'count', label: 'Após N vezes' }]}
+          onChange={(kind) => void saveEnd(kind === 'never' ? { kind } : kind === 'until' ? { kind, date: addDaysISO(task.due_date ?? todayISO(), 30) } : { kind, count: 5 })}
+        />
+        {end.kind === 'until' && <DatePicker id={c.id} value={end.date} onChange={(iso) => iso && void saveEnd({ kind: 'until', date: iso })} />}
+        {end.kind === 'count' && (
+          <Input
+            id={c.id} type="number" inputMode="numeric" min={1} max={999} value={countDraft} aria-label="Número de ocorrências" style={{ width: '5.5rem' }}
+            onChange={(e) => setCountDraft(e.target.value)}
+            onBlur={() => { const n = Math.floor(Number(countDraft)); if (n >= 1 && n !== end.count) void saveEnd({ kind: 'count', count: Math.min(n, 999) }); else setCountDraft(String(end.count)) }}
+          />
+        )}
+      </span>
+    )}</Field>
+  ) : null
+
   const peopleField = (
     <Field label="Pessoas" hint="Quem participa ou responde por esta tarefa (cadastro da Komi).">{(c) => (
       <PersonPicker id={c.id} value={assignees} search={people.search} onCreate={people.create} onChange={(list) => void save({ person_ids: list.map((p) => p.id) })} />
@@ -185,11 +212,11 @@ export function useTaskExtras(task: Task, save: Save) {
   const hasBlock = startMin !== null
   const setDuration = (minutes: number) => (hasBlock ? block({ duration: minutes }) : save({ duration_min: minutes || null }))
 
-  return { type, time, remind, column, where, recurrenceMode, people: peopleField, waiting, setDuration }
+  return { type, time, remind, column, where, recurrenceMode, recurrenceEnd, people: peopleField, waiting, setDuration }
 }
 
 /** Todos os extras em sequência (a ordem do painel lateral original). */
 export function TaskPanelExtras({ task, save }: { task: Task; save: Save }) {
   const x = useTaskExtras(task, save)
-  return <>{x.type}{x.time}{x.remind}<div className="kn-props">{x.column}{x.where}{x.recurrenceMode}</div>{x.people}{x.waiting}</>
+  return <>{x.type}{x.time}{x.remind}<div className="kn-props">{x.column}{x.where}{x.recurrenceMode}</div>{x.recurrenceEnd}{x.people}{x.waiting}</>
 }

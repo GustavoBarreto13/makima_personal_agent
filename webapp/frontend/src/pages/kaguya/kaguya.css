@@ -469,3 +469,8 @@
 .kcol-head .kc-grip { opacity: 0; transition: opacity var(--ds-dur-1); width: 18px; }
 .kcol:hover .kc-grip, .kcol-head .kc-grip:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .kcol-head .kc-grip { opacity: 1; } }
+
+/* Subtarefa aberta: faixa com o pai e o atalho para promovê-la a tarefa. */
+.kn-parent { display: flex; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-2) var(--ds-space-3); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card-2); color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kn-parent > span { flex: 1; min-width: 0; }
+.kn-link { background: none; border: 0; padding: 0; color: var(--ds-ink-1); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

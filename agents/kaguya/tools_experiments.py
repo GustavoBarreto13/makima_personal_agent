@@ -841,6 +841,33 @@ def list_experiment_linkable_items(item_type: str, experiment_id: Optional[int] 
     ]
 
 
+def list_task_experiments(task_id: int) -> list:
+    """Experimentos que uma tarefa pode integrar, com ``linked`` marcando os que já a têm como checkpoint.
+
+    Traz os experimentos ativos/pausados e, dos concluídos, só os que já estão vinculados
+    (para a UI mostrar e permitir desvincular). É uma **listagem** — alimenta a seção
+    "Experimentos" do painel da tarefa.
+
+    Args:
+        task_id: Id da tarefa.
+
+    Returns:
+        Lista ``[{"id", "title", "status", "linked"}]``, vinculados primeiro.
+    """
+    return run_select(
+        """
+        SELECT te.id, te.title, te.status,
+               (l.experiment_id IS NOT NULL) AS linked
+        FROM tiny_experiments te
+        LEFT JOIN tiny_experiment_links l
+               ON l.experiment_id = te.id AND l.item_type = 'task' AND l.item_id = %(t)s
+        WHERE te.status <> 'completed' OR l.experiment_id IS NOT NULL
+        ORDER BY (l.experiment_id IS NULL), te.start_date DESC, te.id DESC
+        """,
+        {"t": task_id},
+    )
+
+
 def _sync_experiment_logs_for_item_on_cursor(
     cur, item_type: str, item_id: int, event_date: date
 ) -> list[int]:

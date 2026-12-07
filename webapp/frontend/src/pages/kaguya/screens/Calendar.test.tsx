@@ -15,7 +15,7 @@ import { title } from './Calendar'
 const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), calendar: vi.fn(), calendarAggregate: vi.fn(), calendarEvents: vi.fn(), calendarSources: vi.fn(),
   gcalStatus: vi.fn(), taskFilterIds: vi.fn(), setCalendarPref: vi.fn(), updateTask: vi.fn(), setTimeBlock: vi.fn(), clearTimeBlock: vi.fn(), getTask: vi.fn(), bulk: vi.fn(), remove: vi.fn(),
-  createCalendarEvent: vi.fn(), deleteCalendarEvent: vi.fn(), updateCalendarEvent: vi.fn(), duplicateTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(),
+  createCalendarEvent: vi.fn(), deleteCalendarEvent: vi.fn(), updateCalendarEvent: vi.fn(), duplicateTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve([])) },
   focus: { active: vi.fn() },
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))

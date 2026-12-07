@@ -3,7 +3,7 @@
 // check-ins por período (com backfill e correção) e a revisão de encerramento.
 
 import { useCallback, useState } from 'react'
-import { Button, Chip, DatePicker, DetailPage, EmptyState, ErrorState, Field, Icon, IconButton, Input, LoadingState, Page, ProgressBar, SectionHeader, Select, Textarea, confirm, toast } from '../../../design'
+import { Button, Chip, DatePicker, DetailPage, EmptyState, ErrorState, Field, Icon, IconButton, Input, LoadingState, Page, ProgressBar, SectionHeader, Textarea, confirm, toast } from '../../../design'
 import { getAgent } from '../../../design/core/agents'
 import { fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
@@ -114,9 +114,12 @@ export function ExperimentDetail({ id }: { id: number }) {
   const [review, setReview] = useState('')
   const [concluding, setConcluding] = useState(false)
   const [linkType, setLinkType] = useState<ExperimentLinkType>('task')
-  const [linkItem, setLinkItem] = useState('')
+  const [linkQuery, setLinkQuery] = useState('')
   const [newHabit, setNewHabit] = useState(false)
   const linkables = useLoad<ExperimentLinkableItem[]>(() => kaguyaApi.experiments.linkable(linkType, id), [linkType, id, k.rev])
+  const linkOptions = (linkables.state.status === 'ok' ? linkables.state.data : [])
+    .filter((l) => !l.already_linked && l.label.toLowerCase().includes(linkQuery.trim().toLowerCase()))
+    .slice(0, 8)
   const back = useCallback(() => k.goto({ view: 'experiments' }), [k])
 
   const run = async (fn: () => Promise<unknown>, fallback: string, ok?: string) => {
@@ -311,26 +314,30 @@ export function ExperimentDetail({ id }: { id: number }) {
       )}
 
       {!completed && (
-        <section aria-label="Vincular checkpoint">
-          <SectionHeader title="Vincular checkpoint" />
-          <div className="kn-quick">
-            <Select aria-label="Tipo de item" value={linkType} onChange={(e) => { setLinkType(e.target.value as ExperimentLinkType); setLinkItem('') }}>
-              {LINK_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </Select>
-            <Select aria-label="Item a vincular" value={linkItem} onChange={(e) => setLinkItem(e.target.value)}>
-              <option value="">Escolher item…</option>
-              {linkables.state.status === 'ok' && linkables.state.data.map((l) => (
-                <option key={l.id} value={l.id} disabled={l.already_linked}>{l.label}{l.already_linked ? ' (já vinculado)' : ''}</option>
-              ))}
-            </Select>
-            <Button
-              variant="primary"
-              disabled={!linkItem}
-              onClick={() => void run(() => kaguyaApi.experiments.link(id, linkType, Number(linkItem)), 'Não foi possível vincular.', 'Item vinculado ao experimento.').then((ok) => { if (ok) setLinkItem('') })}
-            >
-              Vincular
-            </Button>
+        <section aria-label="Vincular checkpoint" className="kn-subs">
+          <h3 className="kn-h3"><Icon name="link" size={14} /> Vincular checkpoint</h3>
+          <div className="kn-chips" role="group" aria-label="Tipo de item">
+            {LINK_TYPES.map((t) => (
+              <Chip key={t.value} on={linkType === t.value} aria-pressed={linkType === t.value} onClick={() => { setLinkType(t.value); setLinkQuery('') }}>{t.label}s</Chip>
+            ))}
           </div>
+          <Input aria-label="Buscar item para vincular" placeholder={linkType === 'task' ? 'Buscar tarefa…' : 'Buscar hábito…'} value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
+          {linkOptions.length > 0 ? (
+            <ul className="kn-sublist kn-found">
+              {linkOptions.map((l) => (
+                <li key={l.id}>
+                  <Icon name={linkType === 'task' ? 'checklist' : 'habit'} size={14} />
+                  <button
+                    type="button"
+                    className="kn-main"
+                    onClick={() => void run(() => kaguyaApi.experiments.link(id, linkType, l.id), 'Não foi possível vincular.', 'Item vinculado ao experimento.').then((ok) => { if (ok) setLinkQuery('') })}
+                  >
+                    <span className="kn-title">{l.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : linkables.state.status === 'ok' && <p className="ds-hint">{linkQuery.trim() ? 'Nada com esse nome.' : 'Nenhum item disponível para vincular.'}</p>}
           <div className="kn-quick-i">
             <Button
               icon="add"

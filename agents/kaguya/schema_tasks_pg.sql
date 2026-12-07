@@ -883,6 +883,11 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS follow_up_date DATE;
 -- Identidade da série de uma recorrente: todas as ocorrências (concluídas e a viva) compartilham.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS series_id UUID;
 
+-- deadline: prazo final (data fim). due_date = quando pretendo fazer; deadline = até quando posso terminar.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deadline DATE;
+CREATE INDEX IF NOT EXISTS idx_tasks_deadline ON tasks (deadline)
+    WHERE deadline IS NOT NULL AND deleted_at IS NULL AND completed_at IS NULL;
+
 CREATE INDEX IF NOT EXISTS idx_tasks_start_date ON tasks (start_date)
     WHERE start_date IS NOT NULL AND deleted_at IS NULL AND completed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_follow_up ON tasks (follow_up_date)

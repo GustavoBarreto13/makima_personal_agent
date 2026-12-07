@@ -3,8 +3,9 @@
 // quem chama decide o que cada clique faz.
 
 import { useState, type MouseEvent, type ReactNode, type Ref } from 'react'
+import { fmtDate } from '../../../design/core/format'
 import { Icon, Menu, cx, type MenuItem } from '../../../design'
-import { deferLabel, dueInfo, fmtMinutes, followUpDue, subtaskProgress } from '../lib/taskView'
+import { deadlineInfo, deferLabel, dueInfo, fmtMinutes, followUpDue, subtaskProgress } from '../lib/taskView'
 import type { Task } from '../types'
 
 export interface TaskRowProps {
@@ -45,6 +46,7 @@ export function TaskRow({
   const [menuOpen, setMenuOpen] = useState(false)
   const done = !!task.completed_at
   const due = dueInfo(task, today)
+  const prazo = deadlineInfo(task.deadline, today)
   const prog = subtaskProgress(task)
   const defer = deferLabel(task, today)
   const tags = task.tags ?? []
@@ -105,6 +107,7 @@ export function TaskRow({
         {showDetails && tags.slice(0, 2).map((g) => <span key={g.id} className="kn-tag" style={g.color ? ({ '--kn-cc': g.color } as React.CSSProperties) : undefined} data-colored={g.color ? '' : undefined}>#{g.name}</span>)}
         {showProject && task.project_name && <span className="kn-proj">{task.project_name}</span>}
         {due.label && <span className={cx('kn-due', `kn-due-${due.tone}`)}>{due.label}</span>}
+        {prazo && <span className={cx('kn-due', `kn-due-${prazo.tone}`)} title={`Prazo: ${fmtDate(task.deadline!)}`}>{prazo.label}</span>}
       </span>
 
       {trailing}

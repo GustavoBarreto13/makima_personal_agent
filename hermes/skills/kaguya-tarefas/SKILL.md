@@ -63,7 +63,8 @@ tempo livre; um job fecha sozinho os eventos de dias passados. Para "o que está
   grupos têm o espaço também (`create_group(name, context)`, `set_group_context`).
 - **Agenda**: "meu expediente é das 9 às 18" → `set_schedule_prefs`; "sábado vou trabalhar" → `set_schedule_override(day, works=True)`;
   "terça é folga" → `works=False`. O tempo livre do trabalho e o geral saem do Meu Dia (`my_day_status`).
-- **Adiar / aguardando / depender**: `update_task(start_date=...)` esconde até o dia; `gtd_status="waiting"` + `waiting_person_id` +
+- **Data × prazo**: `due_date` é quando pretendo fazer; `deadline` (data fim) é até quando preciso terminar — "tenho até sexta" vai em `deadline`. Não pode ser antes da data.
+- **Adiar / aguardando / depender**: `update_task(start_date=...)` esconde até o dia (do Meu Dia, cobranças e listas; não muda data nem prazo); `gtd_status="waiting"` + `waiting_person_id` +
   `follow_up_date` para cobrar; `add_dependency(task_id, blocked_by_id)` para "só depois de…".
 - **Em massa**: `bulk_update_tasks(task_ids, action, value)` (concluir, mover, data, prioridade…) devolve um `undo`; se o usuário se
   arrepender, `undo_bulk_update(undo)`.

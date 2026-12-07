@@ -257,8 +257,7 @@ describe('Experimentos', () => {
     await waitFor(() => expect(api.experiments.unlink).toHaveBeenCalledWith(5, 'task', 9))
 
     // Vincular tarefa existente do seletor.
-    await user.selectOptions(await screen.findByLabelText('Item a vincular'), '15')
-    await user.click(screen.getByRole('button', { name: 'Vincular' }))
+    await user.click(await screen.findByRole('button', { name: 'Preparar livro' }))
     await waitFor(() => expect(api.experiments.link).toHaveBeenCalledWith(5, 'task', 15))
 
     // Criar novo hábito já vinculado ao experimento.

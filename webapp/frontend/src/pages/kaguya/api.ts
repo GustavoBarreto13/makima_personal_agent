@@ -19,7 +19,7 @@ import { api } from '../../lib/api'
 import { writeOrQueue } from '../../lib/offlineWrites'
 import { todayLocalISO } from '../violet/dateUtils'  // "hoje" no fuso local (helper canônico do projeto)
 import type { StatsPayload } from '../../design/core/stats'
-import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, ExperimentLinkType, ExperimentLinkableItem, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, TaskFocusSummary, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
+import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, ExperimentLinkType, ExperimentLinkableItem, TaskExperiment, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, TaskFocusSummary, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
 
 // Regra de recorrência enviada ao backend (a âncora é derivada do due_date lá).
 interface RecurrenceInput {
@@ -138,6 +138,7 @@ export const kaguyaApi = {
     context_id: number | null                                 // contexto de execução
     start_date: string | null                                 // adiar até (spec 075)
     follow_up_date: string | null                             // quando cobrar (aguardando)
+    deadline: string | null                                   // prazo final (data fim)
     waiting_person_id: string | null                          // pessoa de quem se espera (Komi)
   }>) => api.patch<MutationResult>(`${BASE}/${id}`, body),
 
@@ -358,6 +359,7 @@ export const kaguyaApi = {
       if (experimentId != null) qs.set('experiment_id', String(experimentId))
       return api.get<ExperimentLinkableItem[]>(`${BASE}/experiments/linkable?${qs}`)
     },
+    forTask: (taskId: number) => api.get<TaskExperiment[]>(`${BASE}/${taskId}/experiments`),
     link: (id: number, itemType: ExperimentLinkType, itemId: number) =>
       api.post<MutationResult>(`${BASE}/experiments/${id}/link`, { item_type: itemType, item_id: itemId }),
     unlink: (id: number, itemType: ExperimentLinkType, itemId: number) =>

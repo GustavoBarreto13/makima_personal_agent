@@ -29,6 +29,16 @@ export function dueInfo(task: Pick<Task, 'due_date' | 'due_time'> & { type?: Tas
   return { label, tone, days }
 }
 
+/** Prazo (data fim): "prazo em 3 dias" / "prazo hoje" / "prazo vencido há 2 dias"; vazio sem prazo. */
+export function deadlineInfo(deadline: string | null | undefined, today: string): { label: string; tone: DueTone } | null {
+  if (!deadline) return null
+  const days = diffDays(today, deadline)
+  if (days < 0) return { label: `prazo vencido há ${-days} ${-days === 1 ? 'dia' : 'dias'}`, tone: 'overdue' }
+  if (days === 0) return { label: 'prazo hoje', tone: 'today' }
+  if (days === 1) return { label: 'prazo amanhã', tone: 'soon' }
+  return { label: `prazo em ${days} dias`, tone: days <= 3 ? 'soon' : 'later' }
+}
+
 export const PRIORITY_LABEL: Record<number, string> = { 0: 'Sem prioridade', 1: 'Baixa', 2: 'Média', 3: 'Alta' }
 /** Ordem de exibição (mais urgente primeiro) — usada em agrupamentos. */
 export const PRIORITY_ORDER = [3, 2, 1, 0] as const

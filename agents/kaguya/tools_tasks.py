@@ -49,6 +49,10 @@ _UNSET = object()
 # Vale nas visões de trabalho (listas, Hoje, Meu Dia, DSL); a visão "Adiadas" é a exceção.
 AVAILABLE_SQL = "(t.start_date IS NULL OR t.start_date <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)"
 
+# Data em que a tarefa "estoura": o prazo (``deadline``), quando existe; senão a data planejada.
+# ``due_date`` = quando pretendo fazer; ``deadline`` = até quando posso terminar. Exige o alias ``t``.
+OVERDUE_DATE_SQL = "COALESCE(t.deadline, t.due_date)"
+
 # Colunas da tarefa que viajam nas respostas (ordem estável; nested subtasks à parte).
 _TASK_FIELDS = [
     "id", "project_id", "column_id", "parent_id", "title", "description", "type", "priority",
@@ -60,6 +64,8 @@ _TASK_FIELDS = [
     "gtd_status", "waiting_note", "waiting_since", "context_id",
     # spec 075: adiar (start_date), aguardando com pessoa + follow-up e identidade da série.
     "start_date", "follow_up_date", "waiting_person_id", "series_id",
+    # Prazo final (data fim): ``due_date`` é quando pretendo fazer, ``deadline`` é até quando posso terminar.
+    "deadline",
     # Antecedência do aviso por push (minutos; NULL = padrão 10; 0 = na hora; -1 = sem aviso).
     "reminder_lead_min",
     "position", "completed_at", "deleted_at", "created_at", "updated_at",
@@ -134,7 +140,7 @@ def _serialize_task(row: dict) -> dict:
     out.setdefault("assignees", [])
     out.setdefault("parent_title", None)
     # Datas simples → "YYYY-MM-DD"
-    for f in ("due_date", "my_day_date", "start_date", "follow_up_date"):
+    for f in ("due_date", "my_day_date", "start_date", "follow_up_date", "deadline"):
         if out.get(f) is not None:
             out[f] = out[f].isoformat()
     if out.get("series_id") is not None:
@@ -1163,6 +1169,7 @@ def create_task(
     person_ids: Optional[list] = None,
     allow_empty_title: bool = False,
     reminder_lead_min: Optional[int] = None,
+    deadline: Optional[str] = None,
 ) -> dict:
     """Cria uma tarefa (ou subtarefa) e a posiciona no fim da sua lista/escopo.
 
@@ -1225,6 +1232,8 @@ def create_task(
         return {"status": "error", "message": "Prioridade inválida (use 0, 1, 2 ou 3)."}
     if type not in _VALID_TYPES:
         return {"status": "error", "message": "Tipo inválido (use task, event ou birthday)."}
+    if deadline and due_date and str(deadline) < str(due_date):
+        return {"status": "error", "message": "O prazo não pode ser antes da data."}
     if due_time and not due_date:
         return {"status": "error", "message": "Hora de vencimento exige uma data."}
     if (erro := _check_reminder_lead(reminder_lead_min)) is not None:
@@ -1327,13 +1336,13 @@ def create_task(
                 """
                 INSERT INTO tasks
                     (project_id, column_id, parent_id, title, description, type, priority,
-                     due_date, due_time, position, reminder_lead_min)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     due_date, due_time, position, reminder_lead_min, deadline)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
                     resolved_project, resolved_column, parent_id, title.strip(),
-                    description, type, priority, due_date, due_time, position, reminder_lead_min,
+                    description, type, priority, due_date, due_time, position, reminder_lead_min, deadline,
                 ),
             )
             new_id = cur.fetchone()[0]
@@ -1390,6 +1399,7 @@ def update_task(
     follow_up_date: Optional[str] = _UNSET,
     waiting_person_id: Optional[str] = _UNSET,
     reminder_lead_min: Optional[int] = _UNSET,
+    deadline: Optional[str] = _UNSET,
 ) -> dict:
     """Edita campos de uma tarefa; mover de lista aplica a regra da coluna do destino.
 
@@ -1429,6 +1439,9 @@ def update_task(
             desassocia; int = associa (no máximo um contexto por tarefa).
         start_date: Data de início / "adiar até" (``YYYY-MM-DD``, spec 075): a tarefa some das visões
             até esse dia. Omitido = não mexe; ``None`` = limpa; não pode passar do vencimento.
+        deadline: Prazo final / data fim (``YYYY-MM-DD``): até quando a tarefa precisa estar pronta.
+            ``due_date`` continua sendo quando pretendo fazer. Omitido = não mexe; ``None`` = limpa;
+            não pode ser antes de ``due_date``. Sem prazo, a tarefa estoura pela ``due_date``.
         follow_up_date: Quando cobrar uma tarefa "aguardando" (``YYYY-MM-DD``): no dia ela cai no
             Meu Dia. Omitido = não mexe; ``None`` = limpa.
         waiting_person_id: Pessoa (id da Komi) de quem se espera. Omitido = não mexe; ``None`` = limpa.
@@ -1453,7 +1466,7 @@ def update_task(
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT due_date, project_id, gtd_status, completed_at "
+                "SELECT due_date, project_id, gtd_status, completed_at, deadline "
                 "FROM tasks WHERE id = %s AND deleted_at IS NULL",
                 (task_id,),
             )
@@ -1592,11 +1605,21 @@ def update_task(
             deferred_to = _UNSET
             if start_date is not _UNSET:
                 eff_due = due_date if due_date is not _UNSET else existing[0]
-                if start_date is not None and eff_due is not None and str(start_date) > str(eff_due):
-                    return {"status": "error", "message": "A data de início não pode ser depois do vencimento."}
+                eff_end = deadline if deadline is not _UNSET else existing[4]
+                limite = eff_end or eff_due  # adiar até depois da data planejada, mas antes do prazo, vale
+                if start_date is not None and limite is not None and str(start_date) > str(limite):
+                    return {"status": "error", "message": "O adiamento não pode passar do prazo (ou da data, se não há prazo)."}
                 sets.append("start_date = %(start_date)s")
                 params["start_date"] = start_date
                 deferred_to = start_date
+            if deadline is not _UNSET or due_date is not _UNSET:
+                eff_due2 = due_date if due_date is not _UNSET else existing[0]
+                eff_end2 = deadline if deadline is not _UNSET else existing[4]
+                if eff_due2 is not None and eff_end2 is not None and str(eff_end2) < str(eff_due2):
+                    return {"status": "error", "message": "O prazo não pode ser antes da data."}
+            if deadline is not _UNSET:
+                sets.append("deadline = %(deadline)s")
+                params["deadline"] = deadline
             if follow_up_date is not _UNSET:
                 sets.append("follow_up_date = %(follow_up_date)s")
                 params["follow_up_date"] = follow_up_date
@@ -2937,7 +2960,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
         JOIN task_projects p ON p.id = t.project_id
         LEFT JOIN task_columns c ON c.id = t.column_id
         LEFT JOIN tasks mae ON mae.id = t.parent_id
-        WHERE t.due_date < %(hoje)s
+        WHERE {OVERDUE_DATE_SQL} < %(hoje)s
           AND t.my_day_date IS NULL
           AND {chargeable_sql()}
           AND {overdue_sql()}
