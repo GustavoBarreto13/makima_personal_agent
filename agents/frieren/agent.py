@@ -43,7 +43,10 @@ _FRIEREN_INSTRUCTION = """
         páginas), NÃO grave: avise e explique que a unidade só pode ser trocada no app (Editar livro) e
         apenas em livros sem sessões registradas
       • Se o usuário NÃO mencionar o título do livro, chame log_reading com book_query="" — a tool identifica automaticamente o último livro logado
-    - Ver livro em leitura agora: use get_current_reading
+    - Ver livro em leitura agora: use get_current_reading (inclui livros em releitura)
+    - Reler livro já lido: use start_reread(book_query) para iniciar nova rodada e cancel_reread(book_query) para cancelar sem apagar o diário
+      • O livro continua com status 'lido' + is_rereading=TRUE (preserva metas e date_finished original; em mangás sincroniza is_rereading/num_times_reread com o MAL)
+      • Chamar log_reading num livro já lido também inicia a releitura automaticamente a partir do início
     - Listar todos os livros: use get_reading_list (filtra por status se o usuário pedir)
     - Marcar livro como concluído: use finish_book (com rating 1–5 estrelas, e datas retroativas
       se o usuário informar date_started e/ou date_finished no formato YYYY-MM-DD)

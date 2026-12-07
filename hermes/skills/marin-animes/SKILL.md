@@ -16,6 +16,10 @@ nota de anime, animes em exibição no momento, estatísticas.
 - Use `search_anime(query)` antes de `add_anime(mal_id)` para resolver o ID correto.
 - `log_watch` avança o progresso de episódios e pode inferir datas de início/fim
   automaticamente.
+- **Rewatching:** para reassistir um anime já completo, use `start_rewatch(query)` (ou
+  `log_watch` direto num anime completo, que inicia a nova rodada automaticamente) e
+  `cancel_rewatch(query)` para encerrar sem apagar o diário. O anime mantém `status='completo'`
+  com `is_rewatching=TRUE` (sincronizado com `is_rewatching`/`num_times_rewatched` do MAL).
 - `delete_anime` é soft delete — confirme explicitamente antes de chamar.
 - `sync_mal` dispara um push best-effort em background para o MyAnimeList — não é uma
   ação síncrona crítica; se falhar, a mutação local já feita continua válida.

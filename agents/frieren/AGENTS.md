@@ -530,3 +530,11 @@ para processar callbacks de botões inline sem passar pelo agente.
 | "me mostra o menu do Duna" | `get_book_menu_data` → menu interativo |
 | "quantos livros li esse ano" | `get_reading_stats` |
 | "histórico de leitura do Duna" | `get_book_history` |
+
+
+### Releitura (rodadas de releitura)
+
+- **Banco:** `books` ganha `is_rereading`, `reread_count`, `current_cycle` e `reread_dates DATE[]`; `reading_logs` ganha `cycle` e `is_reread` (`idx_reading_logs_book_cycle`).
+- **Modelo de estado:** o livro permanece com `status = 'lido'` enquanto `is_rereading = TRUE`, preservando `date_finished` original, metas da Kaguya (`goal_provider.py`) e paridade 1:1 com a API v2 do MyAnimeList para mangás (`is_rereading` / `num_times_reread`). `current_page` deriva apenas dos logs da rodada ativa (`cycle = current_cycle`), eliminando erro de delta negativo ao reler.
+- **Tools / API:** `start_reread(book_query)` / `start_reread_by_id(book_id)` (`POST /api/books/{id}/reread`) e `cancel_reread(book_query)` / `cancel_reread_by_id(book_id)` (`DELETE /api/books/{id}/reread`). Chamar `log_reading` num livro `lido` também inicia a releitura automaticamente a partir da posição base (páginas, capítulos ou volumes), e `finish_book_by_id` conclui a releitura preservando `date_finished`.
+- **MAL / Stats / Calendário / Hábitos:** `mal_sync.py` faz pull/push de `is_rereading` e `num_times_reread`; `tools_stats.py` conta `reread_dates` em Lidos e nos Recordes; `calendar_provider.py` exibe sessões e conclusões de releitura com `🔁`; páginas relidas somam normalmente em `habit_provider.py`.

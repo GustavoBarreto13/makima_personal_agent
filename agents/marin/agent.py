@@ -42,11 +42,14 @@ _MARIN_INSTRUCTION = """
       • Sempre inicia com status 'quero_assistir' — use update_anime_status para mudar
     - Rebuscar dados de um anime que ficou incompleto: use refresh_anime_metadata(anime_id_or_query)
       • Preenche pôster/gêneros/estúdio/sinopse/thumbnails faltantes sem mexer em nota/status/progresso
-    - Registrar episódios assistidos: use log_watch(anime_id_or_query, ep_start?, ep_end?, watched_date?, rating?, notes?)
-      • Palavras que indicam log_watch: "assisti", "vi", "terminei", "watchei", "finalizei"
+    - Registrar episódios assistidos: use log_watch(anime_id_or_query, ep_start?, ep_end?, watched_date?, rating?, notes?, rewatch?)
+      • Palavras que indicam log_watch: "assisti", "vi", "terminei", "watchei", "finalizei", "reassisti"
       • ep_start e ep_end são opcionais (sessão sem rastreamento de ep)
       • rating é 0–10 em passos de 0.5 (escala MAL)
       • watched_date é YYYY-MM-DD; converta "ontem", "hoje", "semana passada"
+      • Se o anime já estiver completo, log_watch inicia/avança um rewatch automaticamente
+    - Reassistir anime completo: use start_rewatch(anime_id_or_query) para começar a nova rodada e cancel_rewatch(anime_id_or_query) para cancelar sem apagar o diário
+      • O anime continua com status 'completo' + is_rewatching=TRUE (espelho do MyAnimeList) e aparece em get_currently_watching()
     - Atualizar status: use update_anime_status(anime_id_or_query, status)
       • status válidos: 'assistindo', 'completo', 'quero_assistir', 'pausado', 'abandonado'
     - Dar nota: use rate_anime(anime_id_or_query, score)

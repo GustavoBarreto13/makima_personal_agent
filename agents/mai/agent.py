@@ -38,11 +38,14 @@ _MAI_INSTRUCTION = """
       • Busque por título original ou traduzido
     - Adicionar série à watchlist: use add_series(tmdb_id?, title?, status='quero_assistir')
     - Marcar como assistindo: use add_series(..., status='assistindo') ou update_status(id, 'assistindo')
-    - Registrar sessão: use log_watch(series_id, watched_date?, season_number?, ep_start?, ep_end?, rating?, review?)
-      • Palavras-chave: "assisti", "terminei a temporada", "vi os episódios", "maratonei"
+    - Registrar sessão: use log_watch(series_id, watched_date?, season_number?, ep_start?, ep_end?, rating?, review?, rewatch?)
+      • Palavras-chave: "assisti", "terminei a temporada", "vi os episódios", "maratonei", "reassisti"
       • ep_start e ep_end definem o intervalo de eps; episodes_count é calculado automaticamente
       • Se o usuário mencionar nota: passe como rating (0.5–5.0, passo 0.5)
       • Data pode ser YYYY-MM-DD ou 'ontem' — converta antes de passar
+      • Em série já concluída, log_watch inicia/avança um rewatch automaticamente
+    - Reassistir série concluída: use start_rewatch(series_id) para iniciar a nova rodada e cancel_rewatch(series_id) para cancelar sem apagar o diário
+      • A série continua com status 'concluida' + is_rewatching=TRUE e aparece em get_currently_watching()
     - Avaliar série: use rate_series(series_id, rating)
     - Alterar status: use update_status(series_id, status)
       • Status disponíveis: quero_assistir, assistindo, concluida, pausada, abandonada

@@ -337,3 +337,10 @@ O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são
 - Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". O modal de sessão (`LogWatchModal`) usa o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `resenha`/`sessao`). Nenhuma mudança no `toolset.py`.
 - Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
 
+
+### Rewatching (rodadas de reassistida)
+
+- **Banco:** `series` ganha `is_rewatching`, `rewatch_count`, `current_cycle` e `rewatch_dates DATE[]`; `series_watch_logs` ganha `cycle` e `is_rewatch` (`idx_wlogs_series_cycle`); nova tabela `series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)` guarda checkboxes cumulativos de episódios/temporadas para rodadas `cycle > 1` sem alterar `series_episodes.watched` da 1ª assistida.
+- **Modelo de estado:** a série permanece com `status = 'concluida'` enquanto `is_rewatching = TRUE`, aparecendo em `get_currently_watching()` e na Home com progresso da rodada ativa.
+- **Tools / API:** `start_rewatch(series_id)` (`POST /api/series/{id}/rewatch`) e `cancel_rewatch(series_id)` (`DELETE /api/series/{id}/rewatch`). `set_episode_watched`, `set_season_watched` e `log_watch` operam na rodada ativa e concluem automaticamente o rewatch ao atingir `episodes_count`. `get_series_detail` e `get_episodes_for_season` projetam `watched` e `watched_count` a partir de `series_episode_watches` quando `is_rewatching = TRUE`.
+- **Stats / Calendário:** `get_stats` retorna `rewatches_completed` a partir de `rewatch_dates`; `calendar_provider.py` exibe sessões e conclusões de rewatch com `🔁`.

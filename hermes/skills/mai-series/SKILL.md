@@ -14,6 +14,10 @@ watchlist de séries, TMDB, estatísticas.
 - Rating vai de 0.5 a 5.0 em passos de 0.5 (mesma escala da Akane; **diferente da escala
   0.0–10.0 da Marin**).
 - Use `search_series` antes de `add_series` quando a série não estiver clara.
+- **Rewatching:** para reassistir uma série já `concluida`, use `start_rewatch(series_id)`
+  (ou `log_watch` direto na série concluída, que abre a nova rodada automaticamente) e
+  `cancel_rewatch(series_id)` para cancelar sem apagar o diário. Mantém `status='concluida'`
+  com `is_rewatching=TRUE` e rastreia checkboxes da rodada em `series_episode_watches`.
 - `delete_series` é soft delete — confirme explicitamente antes de chamar.
 - Ao concluir, confirme na resposta: temporada/episódio/nota resultantes.
 - "Anota que…" sobre uma série (resenha ou o texto de uma sessão): use `anotar_no_item` do
