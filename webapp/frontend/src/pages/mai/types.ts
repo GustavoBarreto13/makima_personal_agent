@@ -71,6 +71,10 @@ export interface Series {
   notes: string | null
   date_started: string | null
   date_finished: string | null
+  is_rewatching?: boolean
+  rewatch_count?: number
+  current_cycle?: number
+  rewatch_dates?: string[]
   source: string | null           // 'manual' | 'tmdb_sync'
   created_at: string
   updated_at: string
@@ -135,6 +139,8 @@ export interface WatchLog {
   episodes_count: number | null
   rating: number | null          // 0.5–5.0
   review: string | null
+  cycle?: number
+  is_rewatch?: boolean
   source: string | null
   created_at: string
 }
@@ -199,6 +205,7 @@ export interface Stats {
   daily: { date: string; count: number }[]
   /** Série destaque do ano (mais bem avaliada com logs), ou null se não houver dados. */
   highlight: StatsHighlight | null
+  rewatches_completed?: number
 }
 
 // ── Configurações salvas em localStorage ─────────────────────────────────

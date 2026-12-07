@@ -7,9 +7,10 @@ import { PosterCard } from '../components/PosterCard'
 import { STATUS_LABELS } from '../components/StatusChip'
 import { Stars } from '../components/Stars'
 
-const STATUS_CHIPS: { id: MaiStatus | 'all'; label: string }[] = [
+const STATUS_CHIPS: { id: MaiStatus | 'all' | 'rewatching'; label: string }[] = [
   { id: 'all',           label: 'Todas' },
   { id: 'assistindo',    label: 'Assistindo' },
+  { id: 'rewatching',    label: 'Reassistindo' },
   { id: 'concluida',     label: 'Concluídas' },
   { id: 'quero_assistir',label: 'Quero assistir' },
   { id: 'pausada',       label: 'Pausadas' },
@@ -24,14 +25,18 @@ interface Props {
 
 /** CatalogScreen — grid filtrado com pôsteres 2:3. */
 export function CatalogScreen({ initialStatus, onNav }: Props) {
-  const [statusFilter, setStatusFilter] = useState<MaiStatus | 'all'>(initialStatus ?? 'all')
+  const [statusFilter, setStatusFilter] = useState<MaiStatus | 'all' | 'rewatching'>(initialStatus ?? 'all')
   const [series, setSeries]             = useState<Series[]>([])
   const [loading, setLoading]           = useState(true)
 
   useEffect(() => {
     setLoading(true)
-    maiApi.list(statusFilter === 'all' ? undefined : statusFilter)
-      .then(res => setSeries((res as any).series ?? []))
+    const apiStatus = statusFilter === 'all' || statusFilter === 'rewatching' ? undefined : statusFilter
+    maiApi.list(apiStatus)
+      .then(res => {
+        const list: Series[] = (res as any).series ?? []
+        setSeries(statusFilter === 'rewatching' ? list.filter(s => !!s.is_rewatching) : list)
+      })
       .catch(() => setSeries([]))
       .finally(() => setLoading(false))
   }, [statusFilter])
@@ -60,7 +65,7 @@ export function CatalogScreen({ initialStatus, onNav }: Props) {
         <div className="empty-state" style={{ marginTop: 48 }}>Carregando…</div>
       ) : series.length === 0 ? (
         <div className="empty-state" style={{ marginTop: 48 }}>
-          Nenhuma série {statusFilter !== 'all' ? `com status "${STATUS_LABELS[statusFilter as MaiStatus]}"` : 'no catálogo'}.
+          Nenhuma série {statusFilter === 'rewatching' ? 'sendo reassistida no momento' : statusFilter !== 'all' ? `com status "${STATUS_LABELS[statusFilter as MaiStatus]}"` : 'no catálogo'}.
         </div>
       ) : (
         <div className="poster-grid" style={{ marginTop: 24 }}>
@@ -80,6 +85,8 @@ export function CatalogScreen({ initialStatus, onNav }: Props) {
                       {s.rating.toFixed(1)}
                     </span>
                   )}
+                  {s.is_rewatching && <span title="Reassistindo">↻ {s.current_cycle ?? 2}ª</span>}
+                  {!s.is_rewatching && (s.rewatch_count ?? 0) > 0 && <span title={`Reassistida ${s.rewatch_count}×`}>↻ {s.rewatch_count}×</span>}
                   {s.first_air_date && (
                     <span>{new Date(s.first_air_date + 'T00:00:00').getFullYear()}</span>
                   )}

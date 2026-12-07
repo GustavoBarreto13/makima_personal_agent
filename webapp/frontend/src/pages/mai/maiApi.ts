@@ -38,6 +38,7 @@ export interface LogWatchBody {
   episodes_count?: number   // Qtd de eps (alternativo a start/end)
   rating?: number           // 0.5–5.0 (opcional)
   review?: string           // Impressões da sessão (opcional)
+  rewatch?: boolean         // Força/impede início automático de rewatch (opcional)
 }
 
 /** Body para alterar status de uma série. */
@@ -229,6 +230,14 @@ export const maiApi = {
    */
   logWatch: (seriesId: string, body: LogWatchBody) =>
     api.post<OkResponse>(`/api/series/${seriesId}/log`, body),
+
+  /** Inicia uma nova rodada de rewatch para uma série concluída. */
+  startRewatch: (seriesId: string) =>
+    api.post<OkResponse>(`/api/series/${seriesId}/rewatch`, {}),
+
+  /** Cancela um rewatch em andamento sem apagar sessões do diário. */
+  cancelRewatch: (seriesId: string) =>
+    api.del<OkResponse>(`/api/series/${seriesId}/rewatch`),
 
   /**
    * Retorna o diário de sessões cronológico (mais recente primeiro).

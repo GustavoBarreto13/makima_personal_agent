@@ -156,7 +156,8 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
         wl.season_number,
         wl.ep_start,
         wl.ep_end,
-        wl.episodes_count
+        wl.episodes_count,
+        wl.is_rewatch
     FROM series_watch_logs wl
     JOIN series s ON s.id = wl.series_id AND s.deleted = FALSE
     WHERE wl.watched_date BETWEEN %(start)s::date AND %(end)s::date
@@ -166,8 +167,9 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
 
     items = []
     for row in rows:
-        # Título compacto para o grid — "▶️ Título da Série"
-        title = f"▶️ {row['series_title']}"
+        # Título compacto para o grid — "🔁 Título" em rewatch, "▶️ Título" na 1ª vez
+        prefix = "🔁" if row.get("is_rewatch") else "▶️"
+        title = f"{prefix} {row['series_title']}"
 
         # Detalhe: "T2 · ep 5–8" ou "T2" ou "ep 5–8" conforme disponível
         season = row.get("season_number")
@@ -309,6 +311,36 @@ def _finished_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "series-finished",
             "ref_id": row["id"],
+            "deep_link": "/series",
+            "color": None,
+            "loc": loc,
+        })
+
+    # Rewatches concluídos na janela (rewatch_dates[])
+    rw_rows = run_select(
+        """
+        SELECT id, title, rating, d AS rewatch_date
+        FROM series, UNNEST(rewatch_dates) AS d
+        WHERE deleted = FALSE
+          AND d BETWEEN %(start)s::date AND %(end)s::date
+        ORDER BY d, title
+        """,
+        {"start": start, "end": end},
+    )
+    for row in rw_rows:
+        rating = row.get("rating")
+        loc = f"★ {rating:.1f}" if rating else None
+        d = row["rewatch_date"]
+        date_str = d.isoformat() if hasattr(d, "isoformat") else str(d)
+        items.append({
+            "cal": "mai",
+            "date": date_str,
+            "start": None,
+            "end": None,
+            "all_day": True,
+            "title": f"🔁 Reassisti {row['title']}",
+            "kind": "series-finished",
+            "ref_id": f"{row['id']}:rw:{date_str}",
             "deep_link": "/series",
             "color": None,
             "loc": loc,

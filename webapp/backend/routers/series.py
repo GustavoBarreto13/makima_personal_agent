@@ -25,6 +25,8 @@ from agents.mai.tools import (
     search_series,
     add_series,
     log_watch,
+    start_rewatch,
+    cancel_rewatch,
     update_status,
     rate_series,
     set_notes,
@@ -90,6 +92,7 @@ class LogWatchBody(BaseModel):
     episodes_count: Optional[int] = None  # Qtd de eps (alternativo a start/end)
     rating: Optional[float] = None        # Nota 0.5–5.0 (opcional)
     review: Optional[str] = None          # Impressões da sessão (opcional)
+    rewatch: Optional[bool] = None        # Força/impede início automático de rewatch (opcional)
 
 
 class UpdateStatusBody(BaseModel):
@@ -327,8 +330,21 @@ def log_watch_endpoint(
             episodes_count=body.episodes_count,
             rating=body.rating,
             review=body.review,
+            rewatch=body.rewatch,
         )
     )
+
+
+@router.post("/{series_id}/rewatch")
+def start_rewatch_endpoint(series_id: str, user: dict = Depends(require_user)) -> dict:
+    """Iniciar uma nova rodada de rewatch para uma série concluída."""
+    return _check_result(start_rewatch(series_id=series_id))
+
+
+@router.delete("/{series_id}/rewatch")
+def cancel_rewatch_endpoint(series_id: str, user: dict = Depends(require_user)) -> dict:
+    """Cancelar um rewatch em andamento sem apagar sessões do diário."""
+    return _check_result(cancel_rewatch(series_id=series_id))
 
 
 @router.patch("/{series_id}/status")

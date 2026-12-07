@@ -259,3 +259,31 @@ CREATE INDEX IF NOT EXISTS idx_wlogs_series ON series_watch_logs (series_id);
 
 -- Índice para ordenação cronológica do diário.
 CREATE INDEX IF NOT EXISTS idx_wlogs_date   ON series_watch_logs (watched_date);
+
+
+-- ─────────────────────────────────────────────────────────────
+-- Suporte a Rewatching (rodadas de reassistida + checkboxes por rodada)
+-- Espelha Marin e Frieren: a série permanece com status='concluida'
+-- enquanto is_rewatching=TRUE; episodes_watched guarda o progresso da
+-- rodada ativa (current_cycle). `series_episode_watches` armazena os
+-- checkboxes de episódios/temporadas para rodadas de rewatch (cycle > 1)
+-- preservando intacto `series_episodes.watched` da 1ª assistida.
+-- ─────────────────────────────────────────────────────────────
+ALTER TABLE series ADD COLUMN IF NOT EXISTS is_rewatching BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE series ADD COLUMN IF NOT EXISTS rewatch_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE series ADD COLUMN IF NOT EXISTS current_cycle INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE series ADD COLUMN IF NOT EXISTS rewatch_dates DATE[]  NOT NULL DEFAULT '{}';
+
+ALTER TABLE series_watch_logs ADD COLUMN IF NOT EXISTS cycle      INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE series_watch_logs ADD COLUMN IF NOT EXISTS is_rewatch BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_wlogs_series_cycle ON series_watch_logs (series_id, cycle);
+
+CREATE TABLE IF NOT EXISTS series_episode_watches (
+    series_id      TEXT    NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    cycle          INTEGER NOT NULL,
+    season_number  INTEGER NOT NULL,
+    episode_number INTEGER NOT NULL,
+    watched_date   DATE,
+    PRIMARY KEY (series_id, cycle, season_number, episode_number)
+);
+CREATE INDEX IF NOT EXISTS idx_ep_watches_cycle ON series_episode_watches (series_id, cycle, season_number);
