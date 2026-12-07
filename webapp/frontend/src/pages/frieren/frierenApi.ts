@@ -89,9 +89,11 @@ export const frierenApi = {
   updateMetadata: (id: string, patch: MetadataPatch) => api.patch<Ok>(`/api/books/${id}/metadata`, patch),
   finish: (id: string, body: { rating?: number; date_finished?: string; date_started?: string; notes?: string }) =>
     api.post<Ok>(`/api/books/${id}/finish`, body),
+  startReread: (id: string) => api.post<Ok & { current_cycle?: number }>(`/api/books/${id}/reread`, {}),
+  cancelReread: (id: string) => api.del<Ok>(`/api/books/${id}/reread`),
 
   // ── sessões de leitura ──
-  log: (id: string, body: { current_page: number; session_notes?: string; log_date?: string }) =>
+  log: (id: string, body: { current_page: number; session_notes?: string; log_date?: string; reread?: boolean }) =>
     api.post<Ok & { log_id: string | null }>(`/api/books/${id}/log`, body),
   sessions: (limit = 1000) =>
     api.get<{ status: 'ok'; activity: ApiSession[] }>(`/api/books/activity?limit=${limit}`).then((r) => (r.activity ?? []).map(normalizeSession)),
@@ -99,7 +101,7 @@ export const frierenApi = {
     api.patch<Ok>(`/api/books/${bookId}/logs/${logId}`, body),
   deleteSession: (bookId: string, logId: string) => api.del<Ok>(`/api/books/${bookId}/logs/${logId}`),
   /** Desfaz a exclusão de uma sessão, regravando-a com os mesmos valores (inclusive o ID). */
-  restoreSession: (bookId: string, log: { id: string; date: string; page_start: number; page_end: number; pages_read: number; session_notes: string }) =>
+  restoreSession: (bookId: string, log: { id: string; date: string; page_start: number; page_end: number; pages_read: number; session_notes: string; cycle?: number; is_reread?: boolean }) =>
     api.post<Ok>(`/api/books/${bookId}/logs/restore`, log),
 
   // ── agregações ──

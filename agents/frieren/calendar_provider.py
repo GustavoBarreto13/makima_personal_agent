@@ -74,7 +74,7 @@ def _reading_session_events(start: str, end: str) -> list[dict]:
     # Seleciona todos os logs de leitura no período, trazendo o book_id para o deep_link
     sql = """
     SELECT rl.id, rl.book_id, rl.book_title, rl.date,
-           rl.pages_read, rl.page_start, rl.page_end, b.progress_unit
+           rl.pages_read, rl.page_start, rl.page_end, rl.is_reread, b.progress_unit
     FROM reading_logs rl
     JOIN books b ON b.id = rl.book_id AND b.deleted = FALSE
     WHERE rl.date BETWEEN %(start)s::date AND %(end)s::date
@@ -88,7 +88,8 @@ def _reading_session_events(start: str, end: str) -> list[dict]:
         # O avanço vem na unidade do livro: "12 pág.", "3 cap." ou "1 vol.".
         unidade = row.get("progress_unit")
         pages = row.get("pages_read") or 0
-        title = f"📖 {row['book_title']} — {unit_label(unidade, pages, abbr=True)}"
+        icone = "🔁" if row.get("is_reread") else "📖"
+        title = f"{icone} {row['book_title']} — {unit_label(unidade, pages, abbr=True)}"
 
         # Informação de página para detalhes (ex.: "p. 80 → p. 122")
         page_start = row.get("page_start")
@@ -159,6 +160,36 @@ def _finished_book_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "book-finished",
             "ref_id": row["id"],
+            "deep_link": "/books",
+            "color": None,
+            "loc": loc,
+        })
+
+    # Releituras concluídas no intervalo (reread_dates[])
+    rr_rows = run_select(
+        """
+        SELECT id, title, rating, d AS reread_date
+        FROM books, UNNEST(reread_dates) AS d
+        WHERE deleted = FALSE
+          AND d BETWEEN %(start)s::date AND %(end)s::date
+        ORDER BY d, title
+        """,
+        {"start": start, "end": end},
+    )
+    for row in rr_rows:
+        rating = row.get("rating")
+        loc = f"★ {rating:.1f}" if rating else None
+        d = row["reread_date"]
+        date_str = d.isoformat() if hasattr(d, "isoformat") else str(d)
+        items.append({
+            "cal": "frieren",
+            "date": date_str,
+            "start": None,
+            "end": None,
+            "all_day": True,
+            "title": f"🔁 Reli {row['title']}",
+            "kind": "book-finished",
+            "ref_id": f"{row['id']}:rr:{date_str}",
             "deep_link": "/books",
             "color": None,
             "loc": loc,

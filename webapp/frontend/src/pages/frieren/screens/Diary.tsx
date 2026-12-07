@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { fmtRelative, parseISODate, WEEKDAYS_SHORT } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, IconButton, Page } from '../../../design'
+import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, IconButton, Page, Tag } from '../../../design'
 import { BookCover } from '../components/BookCover'
 import { SessionEditor } from '../components/SessionEditor'
 import { useFrieren } from '../context'
@@ -73,7 +73,7 @@ export function Diary() {
               </div>
               <BookCover title={s.title} src={covers.get(s.bookId) ?? null} small onOpen={open} />
               <button type="button" className="fr-link fr-dmain" onClick={open}>
-                <span className="fr-dtitle">{s.title}</span>
+                <span className="fr-dtitle">{s.title}{s.isReread && <> <Tag><Icon name="rewatch" size={11} /> {s.cycle > 1 ? `${s.cycle}ª vez` : 'Releitura'}</Tag></>}</span>
                 {s.note && <span className="fr-dnote">“{s.note}”</span>}
               </button>
               <div className="fr-dright">

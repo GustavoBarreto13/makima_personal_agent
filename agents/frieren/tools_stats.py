@@ -267,6 +267,10 @@ def build_stats_payload(
     # "Destaques do ano" do shell antigo: quantos gêneros diferentes passaram pelas mãos.
     if genre_count > 1:
         records.append({"label": "Gêneros diferentes", "value": str(genre_count)})
+    rr_done = int(totals.get("rereads") or 0)
+    if rr_done > 0:
+        records.append({"label": "Releituras concluídas",
+                        "value": _plural(rr_done, "livro", "livros")})
 
     titles = {"genres": "Gêneros", "authors": "Autores", "languages": "Idiomas", "formats": "Formatos"}
     ranking_out = {
@@ -357,7 +361,9 @@ def _period_totals(start: date, end: date) -> dict:
         SELECT
             (SELECT COUNT(*) FROM books b
               WHERE b.deleted = FALSE AND b.date_started BETWEEN %(start)s AND %(end)s) AS started,
-            (SELECT COUNT(*) FROM books b WHERE {_FINISHED}) AS finished,
+            (SELECT COUNT(*) FROM books b WHERE {_FINISHED}) AS finished_first,
+            (SELECT COUNT(*) FROM books b, UNNEST(b.reread_dates) AS d
+              WHERE b.deleted = FALSE AND d BETWEEN %(start)s AND %(end)s) AS rereads,
             (SELECT COUNT(*) FROM books b
               WHERE b.deleted = FALSE AND b.status = 'abandonado'
                 AND b.date_abandoned BETWEEN %(start)s AND %(end)s) AS abandoned,
@@ -371,7 +377,9 @@ def _period_totals(start: date, end: date) -> dict:
         params,
     )[0]
     return {
-        "started": int(books["started"]), "finished": int(books["finished"]),
+        "started": int(books["started"]),
+        "finished": int(books["finished_first"]) + int(books["rereads"]),
+        "rereads": int(books["rereads"]),
         "abandoned": int(books["abandoned"]),
         "pages": int(logs["pages"]), "chapters": int(logs["chapters"]), "volumes": int(logs["volumes"]),
         "sessions": int(logs["sessions"]),
@@ -613,13 +621,14 @@ def get_books_home() -> dict:
              ORDER BY f.position
             """
         )
-        # Lendo agora, com a página atual (maior page_end) e o último dia lido.
+        # Lendo agora (inclui releituras ativas), com a posição na rodada ativa e o último dia lido.
         reading = run_select(
             """
             SELECT b.id, b.title, b.author, b.cover_url, b.total_pages, b.date_started, b.progress_unit,
+                   b.first_unit, b.is_rereading, b.reread_count, b.current_cycle,
                    COALESCE(MAX(rl.page_end), 0) AS current_page, MAX(rl.date) AS last_read
-              FROM books b LEFT JOIN reading_logs rl ON rl.book_id = b.id
-             WHERE b.deleted = FALSE AND b.status = 'lendo'
+              FROM books b LEFT JOIN reading_logs rl ON rl.book_id = b.id AND rl.cycle = b.current_cycle
+             WHERE b.deleted = FALSE AND (b.status = 'lendo' OR b.is_rereading = TRUE)
              GROUP BY b.id
              ORDER BY MAX(rl.date) DESC NULLS LAST, b.updated_at DESC
             """
@@ -659,9 +668,12 @@ def get_books_home() -> dict:
 
         finished_year = run_select(
             """
-            SELECT COUNT(*) AS n FROM books b
-             WHERE b.deleted = FALSE AND b.status <> 'abandonado'
-               AND EXTRACT(YEAR FROM b.date_finished) = %(year)s
+            SELECT
+                (SELECT COUNT(*) FROM books b
+                  WHERE b.deleted = FALSE AND b.status <> 'abandonado'
+                    AND EXTRACT(YEAR FROM b.date_finished) = %(year)s)
+              + (SELECT COUNT(*) FROM books b, UNNEST(b.reread_dates) AS d
+                  WHERE b.deleted = FALSE AND EXTRACT(YEAR FROM d) = %(year)s) AS n
             """,
             {"year": today.year},
         )[0]["n"]

@@ -36,6 +36,10 @@ export interface ApiBook {
   store_url: string | null
   price: number | null
   liked: boolean | null
+  is_rereading?: boolean | null
+  reread_count?: number | null
+  current_cycle?: number | null
+  reread_dates?: string[] | null
   created_at: string | null
   updated_at: string | null
   /** Maior página registrada nas sessões (null = nenhuma sessão ainda). */
@@ -81,6 +85,14 @@ export interface Book {
   /** Resenha (campo `notes` no banco). */
   review: string
   liked: boolean
+  /** Se está relendo agora (mantém status 'lido', preservando metas e data original). */
+  isRereading: boolean
+  /** Quantas releituras completas foram concluídas. */
+  rereadCount: number
+  /** Rodada ativa (1 = 1ª leitura, 2 = 1ª releitura…). */
+  currentCycle: number
+  /** Datas (YYYY-MM-DD) de conclusão de cada releitura. */
+  rereadDates: string[]
   shelves: string[]
   storeUrl: string | null
   price: number | null
@@ -108,6 +120,8 @@ export interface ApiSession {
   unit?: string | null
   note: string | null
   rating: number | null
+  cycle?: number | null
+  is_reread?: boolean | null
   /** Inferido pelo servidor: primeira sessão, a do dia do término ou progresso comum. */
   type: 'started' | 'finished' | 'progress' | string
 }
@@ -124,6 +138,8 @@ export interface Session {
   page: number
   unit: ProgressUnit
   note: string
+  cycle: number
+  isReread: boolean
   kind: 'started' | 'finished' | 'progress'
 }
 
@@ -135,6 +151,8 @@ export interface ApiHistoryLog {
   page_end: number | null
   pages_read: number | null
   session_notes: string | null
+  cycle?: number | null
+  is_reread?: boolean | null
 }
 
 export interface ApiShelf {
@@ -204,6 +222,10 @@ export interface HomeData {
     last_read: string | null
     /** Unidade do livro (pages | chapters | volumes) em que `current_page`/`total_pages` estão. */
     progress_unit?: string | null
+    first_unit?: number | null
+    is_rereading?: boolean | null
+    reread_count?: number | null
+    current_cycle?: number | null
   }[]
   recent_finished: {
     id: string

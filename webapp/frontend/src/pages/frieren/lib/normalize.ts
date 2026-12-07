@@ -25,6 +25,10 @@ export function normalizeBook(b: ApiBook): Book {
   const pages = b.total_pages && b.total_pages > 0 ? b.total_pages : null
   const page = b.current_page ?? 0
   const genres = splitList(b.genre)
+  const isRereading = !!b.is_rereading
+  const rereadCount = Math.max(0, b.reread_count ?? 0)
+  const currentCycle = Math.max(1, b.current_cycle ?? 1)
+  const rereadDates = (Array.isArray(b.reread_dates) ? b.reread_dates : []).map((d) => day(d)).filter((d): d is string => !!d)
   return {
     id: b.id,
     title: b.title || 'Sem título',
@@ -40,9 +44,8 @@ export function normalizeBook(b: ApiBook): Book {
     language: b.language ?? '',
     status,
     page,
-    // Progresso só quando dá para calcular e há alguma leitura; limitado a 100%.
-    // Desconta o capítulo/volume inicial (Vol. 2 do cap. 24 ao 36 com 30 lido = 7 de 13).
-    progress: pages && page > 0 ? progressFraction(page, pages, b.first_unit, asUnit(b.progress_unit)) : null,
+    // Progresso quando dá para calcular e há alguma leitura (ou está em releitura, começando em 0%).
+    progress: pages && (page > 0 || isRereading) ? progressFraction(page, pages, b.first_unit, asUnit(b.progress_unit)) : null,
     started: day(b.date_started),
     finished: day(b.date_finished),
     abandoned: day(b.date_abandoned),
@@ -51,6 +54,10 @@ export function normalizeBook(b: ApiBook): Book {
     rating: b.rating ?? null,
     review: b.notes ?? '',
     liked: !!b.liked,
+    isRereading,
+    rereadCount,
+    currentCycle,
+    rereadDates,
     shelves: b.shelves ?? [],
     storeUrl: b.store_url || null,
     price: b.price ?? null,
@@ -71,6 +78,8 @@ export function normalizeSession(s: ApiSession): Session {
     page: s.page ?? 0,
     unit: asUnit(s.unit),
     note: s.note ?? '',
+    cycle: Math.max(1, s.cycle ?? 1),
+    isReread: !!(s.is_reread || (s.cycle ?? 1) > 1),
     kind,
   }
 }

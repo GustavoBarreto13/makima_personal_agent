@@ -52,7 +52,7 @@ _PAGE_LIMIT = 100
 # Campos pedidos ao MAL: o próprio `mangalist` já traz capa, autores, gêneros e totais — assim a
 # importação não depende do Jikan (nem do limite dele, 1 chamada por título).
 _FIELDS = (
-    "list_status{status,score,num_volumes_read,num_chapters_read,start_date,finish_date,updated_at},"
+    "list_status{status,score,num_volumes_read,num_chapters_read,start_date,finish_date,updated_at,is_rereading,num_times_reread},"
     "num_chapters,num_volumes,main_picture,genres,authors{first_name,last_name},start_date,media_type,synopsis"
 )
 
@@ -265,6 +265,9 @@ def _insert_manga(node: dict, ls: dict, mal_id: int, title: str) -> str:
     start = _parse_date(ls.get("start_date"))
     ano = (node.get("start_date") or "")[:4]
     media = (node.get("media_type") or "").lower()
+    is_rereading = bool(ls.get("is_rereading", False))
+    reread_count = max(0, int(ls.get("num_times_reread") or 0))
+    current_cycle = reread_count + (2 if is_rereading else 1)
     livro_id = str(uuid.uuid4())
 
     with get_conn() as conn:
@@ -275,12 +278,14 @@ def _insert_manga(node: dict, ls: dict, mal_id: int, title: str) -> str:
                     id, title, author, total_pages, cover_url, description, genre, published_year,
                     status, date_started, date_finished, date_abandoned, rating,
                     source, created_at, updated_at, deleted,
-                    format, progress_unit, first_unit, mal_manga_id, mal_updated_at
+                    format, progress_unit, first_unit, mal_manga_id, mal_updated_at,
+                    is_rereading, reread_count, current_cycle
                 ) VALUES (
                     %(id)s, %(title)s, %(author)s, %(total)s, %(cover)s, %(desc)s, %(genre)s, %(year)s,
                     %(status)s, %(started)s, %(finished)s, %(abandoned)s, %(rating)s,
                     'mal_sync', NOW(), NOW(), FALSE,
-                    %(format)s, %(unit)s, 1, %(mal_id)s, %(mal_updated)s
+                    %(format)s, %(unit)s, 1, %(mal_id)s, %(mal_updated)s,
+                    %(is_rereading)s, %(reread_count)s, %(current_cycle)s
                 )
                 """,
                 {
@@ -297,26 +302,35 @@ def _insert_manga(node: dict, ls: dict, mal_id: int, title: str) -> str:
                     "rating": rating_from_score(ls.get("score")),
                     "format": "fisico" if media in _TEXT_MEDIA_TYPES else "quadrinho",
                     "unit": unit, "mal_id": mal_id, "mal_updated": mal_updated,
+                    "is_rereading": is_rereading, "reread_count": reread_count, "current_cycle": current_cycle,
                 },
             )
             # O progresso inicial vira UMA sessão de ajuste (o contador sempre deriva das sessões).
             if posicao > 0:
-                _insert_adjustment(cur, livro_id, title, 0, posicao, finish or dia_mal)
+                _insert_adjustment(cur, livro_id, title, 0, posicao, finish or dia_mal, cycle=current_cycle)
     return "created"
 
 
-def _insert_adjustment(cur, book_id: str, title: str, de: int, ate: int, dia: date) -> None:
+def _insert_adjustment(
+    cur,
+    book_id: str,
+    title: str,
+    de: int,
+    ate: int,
+    dia: date,
+    cycle: int = 1,
+) -> None:
     """Gravar a sessão de ajuste que leva a posição de ``de`` até ``ate`` (origem ``mal_sync``)."""
     cur.execute(
         """
         INSERT INTO reading_logs (
-            id, book_id, book_title, date, page_start, page_end, pages_read, source, created_at
+            id, book_id, book_title, date, page_start, page_end, pages_read, cycle, is_reread, source, created_at
         ) VALUES (
-            %(id)s, %(book_id)s, %(title)s, %(date)s, %(de)s, %(ate)s, %(n)s, 'mal_sync', NOW()
+            %(id)s, %(book_id)s, %(title)s, %(date)s, %(de)s, %(ate)s, %(n)s, %(cycle)s, %(is_reread)s, 'mal_sync', NOW()
         )
         """,
         {"id": str(uuid.uuid4()), "book_id": book_id, "title": title, "date": dia,
-         "de": de, "ate": ate, "n": ate - de},
+         "de": de, "ate": ate, "n": ate - de, "cycle": cycle, "is_reread": cycle > 1},
     )
 
 
@@ -354,6 +368,11 @@ def _upsert_manga_entry(entrada: dict) -> str:
     status_mal = status_from_mal(ls.get("status"))
     rating_mal = rating_from_score(ls.get("score"))
     local_ts = livro.get("local_updated_at")
+    local_rereading = bool(livro.get("is_rereading") or False)
+    local_reread_count = int(livro.get("reread_count") or 0)
+    local_cycle = int(livro.get("current_cycle") or 1)
+    mal_rereading = bool(ls.get("is_rereading", False))
+    mal_reread_count = max(0, int(ls.get("num_times_reread") or 0))
     # O MAL só "vence" status/nota quando é mais recente que a última mudança LOCAL conhecida;
     # senão o valor local é o novo e quem o leva ao MAL é o push das tools.
     mal_vence = local_ts is None or mal_updated > local_ts
@@ -361,24 +380,57 @@ def _upsert_manga_entry(entrada: dict) -> str:
 
     with get_conn() as conn:
         with conn.cursor() as cur:
-            # ── 1. Progresso: "maior progresso vence" (o pull só avança) ─────
+            # ── 0. Transições de releitura vindas do MAL ──────────────────────
+            active_cycle = local_cycle
+            if mal_vence and mal_rereading and not local_rereading:
+                cur.execute(
+                    "SELECT COALESCE(MAX(cycle), 1) AS mc FROM reading_logs WHERE book_id = %(b)s",
+                    {"b": livro["id"]},
+                )
+                rmax = cur.fetchone()
+                max_logged = int((rmax["mc"] if isinstance(rmax, dict) else rmax[0]) or 1)
+                active_cycle = max(local_cycle, max_logged) + 1
+                cur.execute(
+                    "UPDATE books SET is_rereading = TRUE, current_cycle = %(c)s, updated_at = NOW() WHERE id = %(b)s",
+                    {"c": active_cycle, "b": livro["id"]},
+                )
+                changed = True
+            elif mal_vence and not mal_rereading and local_rereading:
+                finished_rr = mal_reread_count > local_reread_count
+                cur.execute(
+                    """
+                    UPDATE books
+                    SET is_rereading = FALSE,
+                        reread_count = GREATEST(reread_count, %(rc)s),
+                        reread_dates = CASE WHEN %(fin)s
+                                            THEN array_append(reread_dates, %(d)s::date)
+                                            ELSE reread_dates END,
+                        updated_at = NOW()
+                    WHERE id = %(b)s
+                    """,
+                    {"rc": mal_reread_count, "fin": finished_rr, "d": finish or dia_mal, "b": livro["id"]},
+                )
+                local_reread_count = max(local_reread_count, mal_reread_count)
+                changed = True
+
+            # ── 1. Progresso: "maior progresso vence" dentro da rodada ativa ──
             mal_pos = progress_for_unit(unit, ls.get("num_chapters_read") or 0, ls.get("num_volumes_read") or 0)
             if mal_pos is not None:
                 cur.execute(
-                    "SELECT COALESCE(MAX(page_end), 0) AS pos FROM reading_logs WHERE book_id = %(b)s",
-                    {"b": livro["id"]},
+                    "SELECT COALESCE(MAX(page_end), 0) AS pos FROM reading_logs WHERE book_id = %(b)s AND cycle = %(c)s",
+                    {"b": livro["id"], "c": active_cycle},
                 )
                 row = cur.fetchone()
                 local_pos = int((row["pos"] if isinstance(row, dict) else row[0]) or 0)
                 if mal_pos > local_pos:
-                    _insert_adjustment(cur, livro["id"], livro["title"], local_pos, mal_pos, finish or dia_mal)
+                    _insert_adjustment(cur, livro["id"], livro["title"], local_pos, mal_pos, finish or dia_mal, cycle=active_cycle)
                     # Total defasado (o MAL leu mais do que o total cadastrado): acompanha a leitura.
                     if livro.get("total_pages") and mal_pos > int(livro["total_pages"]):
                         cur.execute("UPDATE books SET total_pages = %(t)s WHERE id = %(b)s",
                                     {"t": mal_pos, "b": livro["id"]})
                     changed = True
 
-            # ── 2. Status e nota: o carimbo mais recente vence ───────────────
+            # ── 2. Status, nota e contagem de releituras: carimbo mais recente ─
             if mal_vence and status_mal != livro.get("status"):
                 # As datas acompanham o status (início ao ler, dia do abandono…) — regra da Frieren.
                 from agents.frieren.tools import _status_set_sql
@@ -391,6 +443,11 @@ def _upsert_manga_entry(entrada: dict) -> str:
             if mal_vence and rating_mal != nota_local:
                 cur.execute("UPDATE books SET rating = %(r)s, updated_at = NOW() WHERE id = %(b)s",
                             {"r": rating_mal, "b": livro["id"]})
+                changed = True
+            if (mal_vence and mal_reread_count != local_reread_count) or mal_reread_count > local_reread_count:
+                novo_rc = mal_reread_count if mal_vence else max(local_reread_count, mal_reread_count)
+                cur.execute("UPDATE books SET reread_count = %(rc)s, updated_at = NOW() WHERE id = %(b)s",
+                            {"rc": novo_rc, "b": livro["id"]})
                 changed = True
 
             # ── 3. Datas do MAL entram só onde ainda não há data ─────────────
@@ -522,6 +579,8 @@ def push_manga_status(
     rating: float | None = None,
     chapters_read: int | None = None,
     volumes_read: int | None = None,
+    is_rereading: bool | None = None,
+    num_times_reread: int | None = None,
 ) -> bool:
     """Propagar uma mudança local para a lista de mangás do usuário no MAL.
 
@@ -552,6 +611,10 @@ def push_manga_status(
         body["num_chapters_read"] = str(int(chapters_read))
     if volumes_read is not None:
         body["num_volumes_read"] = str(int(volumes_read))
+    if is_rereading is not None:
+        body["is_rereading"] = "true" if is_rereading else "false"
+    if num_times_reread is not None:
+        body["num_times_reread"] = str(max(0, int(num_times_reread)))
     if not body:
         return True  # nada para enviar não é falha
     try:

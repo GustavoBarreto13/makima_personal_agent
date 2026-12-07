@@ -29,12 +29,23 @@ describe('normalizeBook', () => {
     expect(b.status).toBe('quero_ler')
     expect(b.progress).toBe(1)
   })
+  it('releitura preserva contagem, rodada e mostra progresso a partir de 0%', () => {
+    const b = normalizeBook({
+      ...RAW, status: 'lido', total_pages: 400, current_page: 0,
+      is_rereading: true, reread_count: 1, current_cycle: 3, reread_dates: ['2025-07-01'],
+    })
+    expect(b).toMatchObject({ isRereading: true, rereadCount: 1, currentCycle: 3, rereadDates: ['2025-07-01'], progress: 0 })
+  })
 })
 
 describe('normalizeSession', () => {
   it('tipo desconhecido vira progresso comum', () => {
     const s = normalizeSession({ id: 'l1', date: '2026-10-01', book_id: 'b1', title: '', author: null, pages: null, page: null, note: null, rating: null, type: 'review' })
-    expect(s).toMatchObject({ kind: 'progress', title: 'Livro', pages: 0, page: 0, note: '' })
+    expect(s).toMatchObject({ kind: 'progress', title: 'Livro', pages: 0, page: 0, note: '', cycle: 1, isReread: false })
+  })
+  it('sessão de releitura preserva cycle e isReread', () => {
+    const s = normalizeSession({ id: 'l2', date: '2026-10-08', book_id: 'b1', title: 'Duna', author: null, pages: 40, page: 40, note: null, rating: null, cycle: 2, is_reread: true, type: 'progress' })
+    expect(s).toMatchObject({ cycle: 2, isReread: true })
   })
 })
 

@@ -176,24 +176,43 @@ def _after_local_change(book_id: str) -> None:
     try:
         run_dml("UPDATE books SET local_updated_at = %(now)s WHERE id = %(id)s", {"now": _now(), "id": book_id})
         rows = run_select(
-            "SELECT mal_manga_id, status, rating, progress_unit FROM books WHERE id = %(id)s", {"id": book_id}
+            "SELECT mal_manga_id, status, rating, progress_unit, total_pages, is_rereading, reread_count, current_cycle FROM books WHERE id = %(id)s",
+            {"id": book_id},
         )
         livro = rows[0] if rows else {}
         if not livro.get("mal_manga_id"):
             return  # sem vínculo com o MAL: nada a propagar (o caso da maioria dos livros)
         unidade = normalize_unit(livro.get("progress_unit"))
-        pos_rows = run_select(
-            "SELECT COALESCE(MAX(page_end), 0) AS pos FROM reading_logs WHERE book_id = %(id)s", {"id": book_id}
-        )
-        posicao = int(pos_rows[0]["pos"]) if pos_rows else 0
+        is_rr = bool(livro.get("is_rereading") or False)
+        cycle = int(livro.get("current_cycle") or 1)
+        reread_count = int(livro.get("reread_count") or 0)
+        if is_rr:
+            pos_rows = run_select(
+                "SELECT COALESCE(MAX(page_end), 0) AS pos FROM reading_logs WHERE book_id = %(id)s AND cycle = %(c)s",
+                {"id": book_id, "c": cycle},
+            )
+            posicao = int(pos_rows[0]["pos"]) if pos_rows else 0
+        elif livro.get("status") == "lido" and livro.get("total_pages"):
+            posicao = int(livro["total_pages"])
+        else:
+            pos_rows = run_select(
+                "SELECT COALESCE(MAX(page_end), 0) AS pos FROM reading_logs WHERE book_id = %(id)s AND cycle = %(c)s",
+                {"id": book_id, "c": cycle},
+            )
+            posicao = int(pos_rows[0]["pos"]) if pos_rows else 0
         # Import lazy: o módulo do MAL só carrega quando existe mesmo um livro vinculado.
         from agents.frieren.mal_sync import push_manga_status
+        extra: dict = {}
+        if is_rr or reread_count > 0 or cycle > 1:
+            extra["is_rereading"] = is_rr
+            extra["num_times_reread"] = reread_count
         push_manga_status(
             livro["mal_manga_id"],
             status=livro.get("status"),
             rating=float(livro["rating"]) if livro.get("rating") is not None else None,
             chapters_read=posicao if unidade == "chapters" else None,
             volumes_read=posicao if unidade == "volumes" else None,
+            **extra,
         )
     except Exception:
         # Best-effort: nunca propaga (nem o carimbo é essencial para a operação local).
@@ -903,10 +922,11 @@ def log_reading(
     current_page: int = 0,
     session_notes: str | None = None,
     log_date: str | None = None,
+    reread: bool | None = None,
 ) -> str:
     """
-    Registra o progresso de leitura de um livro.
-    'Li o Duna até a página 80' → loga a sessão calculando delta desde o último registro.
+    Registra o progresso de leitura de um livro (incluindo rodadas de releitura).
+    'Li o Duna até a página 80' → loga a sessão calculando delta desde o último registro da rodada.
     'Ouvi até o capítulo 12' / 'terminei o volume 5' → o mesmo, na unidade em que o livro é contado.
 
     Parâmetros:
@@ -917,11 +937,12 @@ def log_reading(
                         O nome é histórico; o livro diz a unidade (campo progress_unit).
         session_notes — Anotações opcionais sobre a sessão (impressões, citações, etc.)
         log_date      — Data da leitura no formato YYYY-MM-DD (padrão: hoje)
+        reread        — Se True/False força ou impede início automático de releitura quando o livro
+                        já está com status 'lido'. Quando None, infere automaticamente.
     """
 
     # ── 1. Localiza o livro pelo termo de busca ───────────────────────────────
     if book_query.strip():
-        # Busca fuzzy pelo título informado pelo usuário
         book = _find_book_by_query(book_query)
         if book is None:
             return (
@@ -929,7 +950,6 @@ def log_reading(
                 "Adicione o livro ao catálogo primeiro com o comando de adicionar livro."
             )
     else:
-        # Sem título informado — usa o livro com o registro de leitura mais recente
         book = _get_last_logged_book()
         if book is None:
             return (
@@ -937,7 +957,6 @@ def log_reading(
                 "Informe o título do livro para registrar o progresso."
             )
 
-    # Unidade em que ESTE livro é contado (página, capítulo ou volume).
     unidade = normalize_unit(book.get("progress_unit"))
 
     # ── 2. Valida que a posição informada é um número não-negativo ────────────
@@ -953,32 +972,62 @@ def log_reading(
             "Se você terminou o livro, use o comando de finalizar leitura."
         )
 
-    # ── 4. Busca o último log de leitura para calcular o delta ────────────────
+    # ── 4. Determina a rodada (1ª leitura vs releitura) e último log da rodada ─
     book_id = book["id"]
-    sql_last = """
+    base = base_position(book.get("first_unit"), unidade)
+    already_rereading = bool(book.get("is_rereading") or False)
+    current_cycle = int(book.get("current_cycle") or 1)
+
+    last_logs = run_select(
+        """
         SELECT page_end
         FROM reading_logs
-        WHERE book_id = %(book_id)s
+        WHERE book_id = %(book_id)s AND cycle = %(cycle)s
         ORDER BY date DESC, created_at DESC
         LIMIT 1
-    """
-    last_params = {"book_id": book_id}
-    last_logs = run_select(sql_last, last_params)
+        """,
+        {"book_id": book_id, "cycle": current_cycle},
+    )
+    last_in_cycle = last_logs[0]["page_end"] if last_logs else None
 
-    # page_start = última posição registrada; sem logs, a posição base do livro (0, ou capítulo
-    # inicial - 1 nos mangás de numeração contínua: o Vol. 2 começando no cap. 24 parte do 23).
-    base = base_position(book.get("first_unit"), unidade)
-    page_start = last_logs[0]["page_end"] if last_logs else base
+    starting_new_cycle = False
+    if already_rereading:
+        target_cycle = current_cycle
+        is_reread_log = True
+        page_start = last_in_cycle if last_in_cycle is not None else base
+    elif book.get("status") == "lido" and reread is not False:
+        # Livro já lido fora de releitura: inicia nova rodada automaticamente
+        # (evita erro de delta negativo quando a posição informada é menor que a da 1ª leitura).
+        if reread is True or last_in_cycle is None or current_page <= last_in_cycle or (
+            total_pages and last_in_cycle >= total_pages
+        ):
+            starting_new_cycle = True
+            max_rows = run_select(
+                "SELECT COALESCE(MAX(cycle), 1) AS mc FROM reading_logs WHERE book_id = %(book_id)s",
+                {"book_id": book_id},
+            )
+            max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
+            target_cycle = max(current_cycle, max_logged) + 1
+            is_reread_log = True
+            page_start = base
+        else:
+            target_cycle = current_cycle
+            is_reread_log = current_cycle > 1
+            page_start = last_in_cycle
+    else:
+        target_cycle = current_cycle
+        is_reread_log = current_cycle > 1
+        page_start = last_in_cycle if last_in_cycle is not None else base
+
     if current_page < base:
         return (
             f"A posição <b>{current_page}</b> vem antes do início de <b>{book['title']}</b>, "
             f"que começa {stopped_label(unidade)} <b>{base + 1}</b>."
         )
 
-    # ── 5. Calcula as páginas lidas nesta sessão ──────────────────────────────
+    # ── 5. Calcula as unidades lidas nesta sessão ─────────────────────────────
     pages_read = current_page - page_start
 
-    # Detecta inconsistência: a página atual é MENOR que a última registrada
     if pages_read < 0:
         return (
             f"A posição <b>{current_page}</b> é menor que a última registrada "
@@ -986,105 +1035,218 @@ def log_reading(
             f"(contado em {unit_label(unidade)}). Verifique se informou o número certo."
         )
 
-    # Nenhuma página nova foi lida — evita criar um log inútil no banco
     if pages_read == 0:
         return (
             f"<b>{book['title']}</b> já estava registrado {stopped_label(unidade)} <b>{page_start}</b>. "
             "Nenhum progresso novo para registrar."
         )
 
-    # ── 6. Determina a data da sessão ─────────────────────────────────────────
+    # ── 6. Data, ID e gravação ────────────────────────────────────────────────
     entry_date = log_date if log_date else str(_today())
-
-    # ── 7. Gera ID único para este log ────────────────────────────────────────
     log_id = str(uuid.uuid4())
-
-    # ── 8. Insere o registro na tabela reading_logs ───────────────────────────
-    # book_title desnormalizado facilita consultas históricas sem JOIN
     agora = _now()
-    sql_insert = """
+
+    if starting_new_cycle:
+        run_dml(
+            """
+            UPDATE books
+            SET is_rereading = TRUE,
+                current_cycle = %(cycle)s,
+                updated_at = %(now)s
+            WHERE id = %(book_id)s
+            """,
+            {"cycle": target_cycle, "now": agora, "book_id": book_id},
+        )
+
+    run_dml(
+        """
         INSERT INTO reading_logs (
             id, book_id, book_title, date,
             page_start, page_end, pages_read,
-            session_notes, created_at
+            session_notes, cycle, is_reread, created_at
         ) VALUES (
             %(id)s, %(book_id)s, %(book_title)s, %(date)s,
             %(page_start)s, %(page_end)s, %(pages_read)s,
-            %(session_notes)s, %(created_at)s
+            %(session_notes)s, %(cycle)s, %(is_reread)s, %(created_at)s
         )
-    """
-    insert_params = {
-        "id":            log_id,
-        "book_id":       book_id,
-        "book_title":    book["title"],
-        "date":          entry_date,
-        "page_start":    page_start,
-        "page_end":      current_page,
-        "pages_read":    pages_read,
-        "session_notes": session_notes,
-        "created_at":    agora,
-    }
-    run_dml(sql_insert, insert_params)
+        """,
+        {
+            "id":            log_id,
+            "book_id":       book_id,
+            "book_title":    book["title"],
+            "date":          entry_date,
+            "page_start":    page_start,
+            "page_end":      current_page,
+            "pages_read":    pages_read,
+            "session_notes": session_notes,
+            "cycle":         target_cycle,
+            "is_reread":     is_reread_log,
+            "created_at":    agora,
+        },
+    )
 
-    # ── 9. Atualiza status do livro para 'lendo' se necessário ────────────────
-    # Se o livro estava como 'quero_ler', 'pausado' ou outro status,
-    # o ato de registrar progresso implica que a leitura foi (re)iniciada.
-    # COALESCE(date_started, @today) preserva a data de início original se já existia.
-    if book.get("status") != "lendo":
+    # ── 7. Atualiza status ou conclui a releitura se chegou ao fim ────────────
+    reread_completed = False
+    if is_reread_log:
+        if total_pages and current_page >= total_pages:
+            run_dml(
+                """
+                UPDATE books
+                SET is_rereading = FALSE,
+                    reread_count = reread_count + 1,
+                    reread_dates = array_append(reread_dates, %(d)s::date),
+                    updated_at = %(now)s
+                WHERE id = %(book_id)s
+                """,
+                {"d": entry_date, "now": agora, "book_id": book_id},
+            )
+            reread_completed = True
+    elif book.get("status") != "lendo":
         today_str = str(_today())
-        sql_update = """
+        run_dml(
+            """
             UPDATE books
             SET status = 'lendo',
                 date_started = COALESCE(date_started, %(today)s),
                 updated_at = %(now)s
             WHERE id = %(book_id)s
-        """
-        update_params = {
-            "today":   today_str,
-            "now":     agora,
-            "book_id": book_id,
-        }
-        run_dml(sql_update, update_params)
+            """,
+            {"today": today_str, "now": agora, "book_id": book_id},
+        )
 
-    # Carimba a mudança local e leva status/posição ao MyAnimeList (best-effort).
     _after_local_change(book_id)
 
-    # Espelho Calendar Hub → Google Calendar (spec 069) — reconcilia "Frieren — Livros"
     try:
         from agents.kaguya import gcal_mirror as _gm
         _gm.mark_dirty("frieren")
     except Exception:
         pass
 
-    # ── 10. Monta a mensagem de confirmação com o progresso ───────────────────
+    # ── 8. Monta a mensagem de confirmação com o progresso ────────────────────
     titulo = book["title"]
+    rr_tag = " · releitura concluída!" if reread_completed else (f" · releitura ({target_cycle}ª vez)" if is_reread_log else "")
 
     if total_pages:
-        # Percentual e "restantes" contam só o que o livro tem (descontando o capítulo inicial).
         percent = round(progress_fraction(current_page, total_pages, book.get("first_unit"), unidade) * 100, 1)
         remaining = total_pages - current_page
 
         return (
-            f"<b>{titulo}</b> — <b>{percent}%</b> concluído "
+            f"<b>{titulo}</b>{rr_tag} — <b>{percent}%</b> concluído "
             f"({current_page}/{unit_label(unidade, total_pages)}, {remaining} restantes)\n"
             f"📖 {unit_label(unidade, pages_read)} nesta sessão."
         )
     else:
         return (
-            f"<b>{titulo}</b> — {unit_label(unidade, 1).split(' ', 1)[1]} <b>{current_page}</b>\n"
+            f"<b>{titulo}</b>{rr_tag} — {unit_label(unidade, 1).split(' ', 1)[1]} <b>{current_page}</b>\n"
             f"📖 {unit_label(unidade, pages_read)} nesta sessão."
         )
 
 
+def start_reread_by_id(book_id: str) -> dict:
+    """Iniciar uma nova rodada de releitura para um livro já lido (pelo ID).
+
+    Mantém `status='lido'` (preserva `date_finished` e metas da Kaguya), liga
+    `is_rereading=TRUE` e avança `current_cycle` para que o progresso recomece do zero.
+    """
+    book = get_book_by_id(book_id)
+    if book is None:
+        return {"status": "error", "message": "Livro não encontrado."}
+    if book.get("is_rereading"):
+        return {"status": "error", "message": f"'{book['title']}' já está em releitura."}
+    if book.get("status") != "lido":
+        return {"status": "error", "message": f"Só é possível reler livros já lidos ('{book['title']}' está como '{book.get('status')}')."}
+
+    current_cycle = int(book.get("current_cycle") or 1)
+    max_rows = run_select(
+        "SELECT COALESCE(MAX(cycle), 1) AS mc FROM reading_logs WHERE book_id = %(id)s",
+        {"id": book_id},
+    )
+    max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
+    new_cycle = max(current_cycle, max_logged) + 1
+
+    run_dml(
+        """
+        UPDATE books
+        SET is_rereading = TRUE,
+            current_cycle = %(cycle)s,
+            updated_at = %(now)s
+        WHERE id = %(id)s
+        """,
+        {"cycle": new_cycle, "now": _now(), "id": book_id},
+    )
+    _after_local_change(book_id)
+    try:
+        from agents.kaguya import gcal_mirror as _gm
+        _gm.mark_dirty("frieren")
+    except Exception:
+        pass
+    return {
+        "status": "ok",
+        "id": book_id,
+        "current_cycle": new_cycle,
+        "is_rereading": True,
+        "message": f"Releitura de '{book['title']}' iniciada ({new_cycle}ª vez)!",
+    }
+
+
+def start_reread(book_query: str) -> str:
+    """Inicia uma nova rodada de releitura para um livro já concluído (tool do agente)."""
+    book = _find_book_by_query(book_query)
+    if book is None:
+        return f"Nenhum livro encontrado para '<b>{book_query}</b>'."
+    res = start_reread_by_id(book["id"])
+    if res["status"] == "error":
+        return f"❌ {res['message']}"
+    return f"🔁 Releitura de <b>{book['title']}</b> iniciada ({res['current_cycle']}ª vez)."
+
+
+def cancel_reread_by_id(book_id: str) -> dict:
+    """Cancelar uma releitura em andamento sem incrementar `reread_count` nem apagar sessões."""
+    book = get_book_by_id(book_id)
+    if book is None:
+        return {"status": "error", "message": "Livro não encontrado."}
+    if not book.get("is_rereading"):
+        return {"status": "error", "message": f"'{book['title']}' não está em releitura."}
+
+    run_dml(
+        """
+        UPDATE books
+        SET is_rereading = FALSE,
+            updated_at = %(now)s
+        WHERE id = %(id)s
+        """,
+        {"now": _now(), "id": book_id},
+    )
+    _after_local_change(book_id)
+    try:
+        from agents.kaguya import gcal_mirror as _gm
+        _gm.mark_dirty("frieren")
+    except Exception:
+        pass
+    return {
+        "status": "ok",
+        "id": book_id,
+        "is_rereading": False,
+        "message": f"Releitura de '{book['title']}' cancelada. As sessões já registradas foram preservadas.",
+    }
+
+
+def cancel_reread(book_query: str) -> str:
+    """Cancela uma releitura em andamento sem perder os registros no diário (tool do agente)."""
+    book = _find_book_by_query(book_query)
+    if book is None:
+        return f"Nenhum livro encontrado para '<b>{book_query}</b>'."
+    res = cancel_reread_by_id(book["id"])
+    if res["status"] == "error":
+        return f"❌ {res['message']}"
+    return f"✅ {res['message']}"
+
+
 def get_current_reading() -> str:
     """
-    Retorna todos os livros com status 'lendo', com o progresso atual
-    baseado no último log de leitura registrado.
-
-    Usa LEFT JOIN para trazer o progresso mesmo quando não há nenhum log ainda
-    (ex.: livro adicionado como 'lendo' mas sem log de páginas).
+    Retorna todos os livros em leitura ativa (status 'lendo' OU `is_rereading = TRUE`),
+    com o progresso atual baseado no último log da rodada ativa (`current_cycle`).
     """
-    # Query única com LEFT JOIN — MAX(rl.page_end) dá a página mais avançada lida
     sql = """
         SELECT
             b.id,
@@ -1094,12 +1256,15 @@ def get_current_reading() -> str:
             b.progress_unit,
             b.first_unit,
             b.date_started,
+            b.is_rereading,
+            b.current_cycle,
             MAX(rl.page_end)  AS current_page,
             COUNT(rl.id)      AS total_sessions
         FROM books b
-        LEFT JOIN reading_logs rl ON rl.book_id = b.id
-        WHERE b.status = 'lendo' AND b.deleted = FALSE
-        GROUP BY b.id, b.title, b.author, b.total_pages, b.progress_unit, b.first_unit, b.date_started
+        LEFT JOIN reading_logs rl ON rl.book_id = b.id AND rl.cycle = b.current_cycle
+        WHERE (b.status = 'lendo' OR b.is_rereading = TRUE) AND b.deleted = FALSE
+        GROUP BY b.id, b.title, b.author, b.total_pages, b.progress_unit, b.first_unit,
+                 b.date_started, b.is_rereading, b.current_cycle
         ORDER BY b.updated_at DESC
     """
 
@@ -1284,6 +1449,33 @@ def finish_book_by_id(
     # ── 4. Atualiza o registro do livro no PostgreSQL ─────────────────────────
     finished_str = date_finished if date_finished else str(_today())
     agora        = _now()
+
+    if book.get("is_rereading"):
+        # Conclui a releitura em andamento preservando date_finished original da 1ª leitura
+        run_dml(
+            """
+            UPDATE books
+            SET
+                is_rereading  = FALSE,
+                reread_count  = reread_count + 1,
+                reread_dates  = array_append(reread_dates, %(date_finished)s::date),
+                rating        = COALESCE(%(rating)s, rating),
+                notes         = COALESCE(%(notes)s, notes),
+                updated_at    = %(updated_at)s
+            WHERE id = %(book_id)s
+            """,
+            {
+                "date_finished": finished_str,
+                "rating":        rating,
+                "notes":         notes,
+                "updated_at":    agora,
+                "book_id":       book_id,
+            },
+        )
+        _after_local_change(book_id)
+        titulo     = book["title"]
+        rating_txt = f" · ⭐ {rating}/5.0" if rating is not None else ""
+        return f"🔁 Releitura de <b>{titulo}</b> concluída em {finished_str}{rating_txt}."
 
     # Monta SET dinâmico: date_started só é atualizado se o usuário informou
     # (COALESCE preservaria o valor existente, mas se o usuário quer sobrescrever
@@ -1747,22 +1939,55 @@ def delete_reading_log(log_id: str) -> str:
     Returns:
         Mensagem de confirmação com data e páginas do log removido, ou erro se não encontrado.
     """
-    # Busca detalhes do log antes de deletar para exibir na confirmação
+    # Busca detalhes do log (e estado de releitura do livro) antes de deletar
     log_rows = run_select(
-        "SELECT book_id, book_title, date, pages_read FROM reading_logs WHERE id = %(log_id)s",
+        """
+        SELECT rl.book_id, rl.book_title, rl.date, rl.pages_read, rl.cycle,
+               b.current_cycle, b.is_rereading, b.total_pages, b.reread_count
+        FROM reading_logs rl
+        LEFT JOIN books b ON b.id = rl.book_id
+        WHERE rl.id = %(log_id)s
+        """,
         {"log_id": log_id},
     )
     if not log_rows:
         return f"❌ Log de leitura '{log_id}' não encontrado."
 
     log = log_rows[0]
+    book_id = log.get("book_id")
+    log_cycle = int(log.get("cycle") or 1)
+    book_cycle = int(log.get("current_cycle") or 1)
+    was_rereading = bool(log.get("is_rereading") or False)
+    total_pages = log.get("total_pages")
 
     # Hard delete: remove permanentemente o registro
     run_dml("DELETE FROM reading_logs WHERE id = %(log_id)s", {"log_id": log_id})
 
+    # Se apagou o log final de uma releitura recém-concluída, reverte a conclusão
+    if book_id and log_cycle == book_cycle and book_cycle > 1 and not was_rereading and total_pages:
+        pos_rows = run_select(
+            "SELECT COALESCE(MAX(page_end), 0) AS pos FROM reading_logs WHERE book_id = %(b)s AND cycle = %(c)s",
+            {"b": book_id, "c": book_cycle},
+        )
+        new_pos = int((pos_rows[0]["pos"] if pos_rows else 0) or 0)
+        if new_pos < int(total_pages):
+            run_dml(
+                """
+                UPDATE books
+                SET is_rereading = TRUE,
+                    reread_count = GREATEST(0, reread_count - 1),
+                    reread_dates = CASE WHEN COALESCE(array_length(reread_dates, 1), 0) > 0
+                                        THEN reread_dates[1:array_length(reread_dates, 1) - 1]
+                                        ELSE reread_dates END,
+                    updated_at = %(now)s
+                WHERE id = %(b)s
+                """,
+                {"now": _now(), "b": book_id},
+            )
+
     # A posição do livro mudou: carimba e leva a nova posição ao MyAnimeList (best-effort).
-    if log.get("book_id"):
-        _after_local_change(log["book_id"])
+    if book_id:
+        _after_local_change(book_id)
 
     # Espelho Calendar Hub → Google Calendar (spec 069) — reconcilia "Frieren — Livros"
     try:
@@ -2201,23 +2426,13 @@ def restore_reading_log(
     page_end: int | None,
     pages_read: int | None,
     session_notes: str | None = None,
+    cycle: int = 1,
+    is_reread: bool = False,
 ) -> dict:
     """Desfazer a exclusão de uma sessão de leitura, regravando-a exatamente como era.
 
     A sessão é apagada de verdade (hard delete), então o "Desfazer" do webapp guarda a linha
     inteira e a devolve aqui, com o mesmo ID.
-
-    Args:
-        book_id: UUID do livro da sessão.
-        log_id: ID original da sessão.
-        log_date: Data da sessão (YYYY-MM-DD).
-        page_start: Página antes da sessão.
-        page_end: Página ao fim da sessão.
-        pages_read: Páginas lidas na sessão.
-        session_notes: Nota da sessão.
-
-    Returns:
-        {"status": "ok"} ou {"status": "error", "message": ...}.
     """
     book = get_book_by_id(book_id)
     if book is None:
@@ -2228,13 +2443,26 @@ def restore_reading_log(
     run_dml(
         """
         INSERT INTO reading_logs (id, book_id, book_title, date, page_start, page_end, pages_read,
-                                  session_notes, created_at)
-        VALUES (%(id)s, %(book_id)s, %(title)s, %(date)s, %(start)s, %(end)s, %(read)s, %(notes)s, %(now)s)
+                                  session_notes, cycle, is_reread, created_at)
+        VALUES (%(id)s, %(book_id)s, %(title)s, %(date)s, %(start)s, %(end)s, %(read)s, %(notes)s, %(cycle)s, %(rr)s, %(now)s)
         """,
         {"id": log_id, "book_id": book_id, "title": book["title"], "date": log_date,
-         "start": page_start, "end": page_end, "read": pages_read, "notes": session_notes, "now": _now()},
+         "start": page_start, "end": page_end, "read": pages_read, "notes": session_notes,
+         "cycle": cycle, "rr": bool(is_reread or cycle > 1), "now": _now()},
     )
-    _push_note(book_id)
+    if cycle > 1 and book.get("is_rereading") and book.get("total_pages") and page_end and page_end >= int(book["total_pages"]):
+        run_dml(
+            """
+            UPDATE books
+            SET is_rereading = FALSE,
+                reread_count = reread_count + 1,
+                reread_dates = array_append(reread_dates, %(d)s::date),
+                updated_at = %(now)s
+            WHERE id = %(id)s
+            """,
+            {"d": log_date, "now": _now(), "id": book_id},
+        )
+    _after_local_change(book_id)
     try:
         from agents.kaguya import gcal_mirror as _gm
         _gm.mark_dirty("frieren")
@@ -2549,11 +2777,14 @@ def get_activity_feed(limit: int = 50) -> dict:
             b.author,
             rl.pages_read AS pages,
             rl.page_end AS page,
+            rl.cycle,
+            rl.is_reread,
             b.progress_unit AS unit,
             rl.session_notes AS note,
             b.rating,
             CASE
-                WHEN b.date_finished IS NOT NULL AND b.date_finished = rl.date THEN 'finished'
+                WHEN (b.date_finished IS NOT NULL AND b.date_finished = rl.date AND rl.cycle = 1)
+                     OR (rl.is_reread = TRUE AND rl.date = ANY(b.reread_dates)) THEN 'finished'
                 WHEN rl.page_start <= 1 THEN 'started'
                 ELSE 'progress'
             END AS type

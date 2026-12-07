@@ -63,6 +63,7 @@ export function ReadingStrip({ reading }: { reading: HomeData['reading'] }) {
               <BookCover title={b.title} src={b.cover_url} titleOnCover={false} progress={progress} onOpen={() => frieren.goto({ view: 'catalog', bookId: b.id })} />
               <b className="fr-now-t">{b.title}</b>
               <span className="fr-now-s">
+                {b.is_rereading && <><Icon name="rewatch" size={12} label="Relendo" /> </>}
                 {b.total_pages ? `p. ${b.current_page} de ${b.total_pages}` : b.current_page ? `p. ${b.current_page}` : 'ainda sem registro'}
                 {progress !== null && ` · ${Math.round(progress * 100)}%`}
               </span>

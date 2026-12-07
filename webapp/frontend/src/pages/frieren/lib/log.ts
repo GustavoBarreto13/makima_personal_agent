@@ -43,21 +43,22 @@ export function splitFinish(title: string): { title: string; finished: boolean }
   return { title: title.trim(), finished: false }
 }
 
-/** Livros na ordem em que o formulário sugere: lendo, pausados, os da pilha e, por fim, o resto. */
+/** Livros na ordem em que o formulário sugere: lendo/relendo, pausados, os da pilha e, por fim, o resto. */
 export function candidates(books: Book[]): Book[] {
   const rank: Record<string, number> = { lendo: 0, pausado: 1, estante: 2, quero_ler: 3, wishlist: 4, lido: 5, abandonado: 6 }
-  return [...books].sort((a, b) => rank[a.status] - rank[b.status] || (b.lastRead ?? '').localeCompare(a.lastRead ?? ''))
+  const r = (b: Book) => (b.isRereading ? 0 : rank[b.status])
+  return [...books].sort((a, b) => r(a) - r(b) || (b.lastRead ?? '').localeCompare(a.lastRead ?? ''))
 }
 
 /** O livro "certo" para o título digitado, só quando não há dúvida.
- *  - Sem título: o único livro que está sendo lido (como o agente do Telegram faz).
+ *  - Sem título: o único livro que está sendo lido (ou relido).
  *  - Título igual (sem acento/maiúscula): se só um livro tem esse título.
  *  - Começo do título ("Duna" → "Duna: Messias"): se só um livro começa assim.
  *  Qualquer empate → null (o formulário pergunta). */
 export function pickBook(title: string, books: Book[]): Book | null {
   const t = norm(title)
   if (!t) {
-    const reading = books.filter((b) => b.status === 'lendo')
+    const reading = books.filter((b) => b.status === 'lendo' || b.isRereading)
     return reading.length === 1 ? reading[0] : null
   }
   const exact = books.filter((b) => norm(b.title) === t)
@@ -107,11 +108,14 @@ export function validateDraft(d: LogDraft, book: Book | null, today: string): { 
     const base = basePosition(book.first, book.unit)
     if (d.page < base) return { field: 'page', message: `Este livro começa ${stoppedLabel(book.unit)} ${base + 1}.` }
   }
-  const advances = d.page !== null && d.page > book.page
+  const startingReread = book.status === 'lido' && !book.isRereading
+  const base = basePosition(book.first, book.unit)
+  const effectivePos = startingReread ? base : book.page
+  const advances = d.page !== null && d.page > effectivePos
   // Sem página nova e sem terminar, não há nada para registrar (o servidor recusaria "nenhum progresso").
   if (!advances && !d.finished) {
     const onde = stoppedLabel(book.unit)
-    return { field: 'page', message: book.page > 0 ? `Você já estava ${onde} ${book.page}. Informe um número maior.` : `Informe ${withArticle(book.unit)} onde parou.` }
+    return { field: 'page', message: effectivePos > 0 ? `Você já estava ${onde} ${effectivePos}. Informe um número maior.` : `Informe ${withArticle(book.unit)} onde parou.` }
   }
   if (d.rating !== null && (d.rating < 0.5 || d.rating > 5 || Math.round(d.rating * 2) !== d.rating * 2)) {
     return { field: 'rating', message: 'A nota vai de meia a cinco estrelas.' }

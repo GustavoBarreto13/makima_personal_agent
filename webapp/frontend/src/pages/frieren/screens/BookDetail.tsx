@@ -31,8 +31,12 @@ const MAX_FAVORITES = 4
 export function toSessions(logs: ApiHistoryLog[], book: Book): Session[] {
   return [...logs].reverse().map((l) => {
     const page = l.page_end ?? 0
-    const kind: Session['kind'] = book.finished && l.date.slice(0, 10) === book.finished ? 'finished' : (l.page_start ?? 0) <= 1 ? 'started' : 'progress'
-    return { id: l.id, date: l.date.slice(0, 10), bookId: book.id, title: book.title, author: book.author, pages: l.pages_read ?? 0, page, unit: book.unit, note: l.session_notes ?? '', kind }
+    const cycle = Math.max(1, l.cycle ?? 1)
+    const isReread = !!(l.is_reread || cycle > 1)
+    const d = l.date.slice(0, 10)
+    const finishedDay = isReread ? book.rereadDates.includes(d) : (book.finished === d)
+    const kind: Session['kind'] = finishedDay ? 'finished' : (l.page_start ?? 0) <= 1 ? 'started' : 'progress'
+    return { id: l.id, date: d, bookId: book.id, title: book.title, author: book.author, pages: l.pages_read ?? 0, page, unit: book.unit, note: l.session_notes ?? '', cycle, isReread, kind }
   })
 }
 
@@ -125,7 +129,30 @@ export function BookDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível excluir o livro.', { tone: 'error' }) }
   }
 
+  const beginReread = async () => {
+    try {
+      await frierenApi.startReread(book.id)
+      frieren.reload()
+      toast(`Releitura de ${book.title} iniciada`, { tone: 'success' })
+    } catch { toast('Não foi possível iniciar a releitura.', { tone: 'error' }) }
+  }
+
+  const stopReread = async () => {
+    const ok = await confirm({
+      title: `Cancelar releitura de “${book.title}”?`,
+      body: 'O livro volta ao estado lido. As sessões já registradas continuam salvas no diário.',
+      confirmLabel: 'Cancelar releitura',
+    })
+    if (!ok) return
+    try {
+      await frierenApi.cancelReread(book.id)
+      frieren.reload()
+      toast('Releitura cancelada')
+    } catch { toast('Não foi possível cancelar a releitura.', { tone: 'error' }) }
+  }
+
   const moreItems: MenuItem[] = [
+    ...(book.isRereading ? [{ id: 'cancel-reread', label: 'Cancelar releitura', onSelect: () => { void stopReread() } }] : []),
     { id: 'edit', label: 'Editar dados', onSelect: () => setDialog('edit') },
     { id: 'fav', label: isFav ? 'Tirar da vitrine de favoritos' : 'Pôr na vitrine de favoritos', disabled: !favorites, onSelect: () => { void toggleFavorite() } },
     { id: 'delete', label: 'Excluir livro', onSelect: () => { void remove() } },
@@ -140,6 +167,7 @@ export function BookDetail({ id }: { id: string }) {
     // Mangá de numeração contínua: mostra a faixa do volume (ex.: "cap. 24–36").
     rangeLabel(book.first, book.pages, book.unit) ? { title: 'Faixa', value: rangeLabel(book.first, book.pages, book.unit) as string } : null,
     book.pages ? { title: unitName(book.unit).charAt(0).toUpperCase() + unitName(book.unit).slice(1), value: book.page ? `${book.page} de ${book.pages}` : String(book.pages) } : null,
+    book.rereadCount > 0 ? { title: 'Relido', value: book.rereadCount === 1 ? '1 vez' : `${book.rereadCount} vezes` } : null,
     // Livro sincronizado com a lista de mangás do MyAnimeList (o link para a série fica abaixo da ficha).
     book.malId ? { title: 'MyAnimeList', value: `mangá ${book.malId}` } : null,
     book.started ? { title: 'Comecei em', value: fmtDate(book.started) } : null,
@@ -162,7 +190,9 @@ export function BookDetail({ id }: { id: string }) {
         subtitle={[book.author, book.year].filter(Boolean).join(' · ') || undefined}
         chips={
           <>
-            {meta.tone ? <StatusChip status={meta.tone} label={meta.label} /> : <Tag>{meta.label}</Tag>}
+            {book.isRereading
+              ? <Tag pr><Icon name="rewatch" size={12} /> Relendo · {book.currentCycle}ª vez</Tag>
+              : (meta.tone ? <StatusChip status={meta.tone} label={meta.label} /> : <Tag>{meta.label}</Tag>)}
             {book.genres.slice(0, 3).map((g) => <Tag key={g}>{g}</Tag>)}
           </>
         }
@@ -175,6 +205,9 @@ export function BookDetail({ id }: { id: string }) {
         actions={
           <>
             <Button variant="primary" icon="add" onClick={() => frieren.openLog({ bookId: book.id })}>Registrar leitura</Button>
+            {book.status === 'lido' && !book.isRereading && (
+              <Button icon="rewatch" onClick={() => void beginReread()}>Reler</Button>
+            )}
             <Chip on={book.liked} icon="heart" aria-pressed={book.liked} onClick={() => void toggleLike()}>Curti</Chip>
             <span className="fr-menu">
               <Button icon={meta.icon} iconRight="down" aria-haspopup="menu" aria-expanded={menu === 'status'} onClick={() => setMenu(menu === 'status' ? null : 'status')}>{meta.label}</Button>
@@ -192,9 +225,9 @@ export function BookDetail({ id }: { id: string }) {
             id: 'geral', label: 'Visão geral',
             content: (
               <>
-                {book.status === 'lendo' && book.progress !== null && (
+                {(book.status === 'lendo' || book.isRereading) && book.progress !== null && (
                   <section className="ds-card fr-pad">
-                    <ProgressBar value={book.progress * 100} label={`${Math.round(book.progress * 100)}% lido · ${unitSingular(book.unit)} ${book.page} de ${book.pages}`} />
+                    <ProgressBar value={book.progress * 100} label={`${book.isRereading ? `Releitura (${book.currentCycle}ª vez) · ` : ''}${Math.round(book.progress * 100)}% lido · ${unitSingular(book.unit)} ${book.page} de ${book.pages}`} />
                   </section>
                 )}
                 <section className="ds-card fr-pad"><p className="fr-synopsis">{detail.description || 'Sem sinopse. Use “Editar dados” para escrever uma.'}</p></section>
@@ -237,7 +270,7 @@ export function BookDetail({ id }: { id: string }) {
                     <div key={s.id} className="ds-lrow fr-srow">
                       <span className="ds-lead"><Icon name={s.kind === 'finished' ? 'finished' : s.kind === 'started' ? 'book' : 'page'} size={18} /></span>
                       <span className="ds-t">
-                        <b>{fmtDate(s.date)}</b>
+                        <b>{fmtDate(s.date)}{s.isReread ? ` · ${s.cycle > 1 ? `${s.cycle}ª vez` : 'Releitura'}` : ''}</b>
                         <span>{s.kind === 'finished' ? 'Terminou' : `+${unitCount(s.unit, s.pages)}`} · até {withArticle(s.unit)} {s.page}</span>
                         {s.note && <span className="fr-srev">{s.note}</span>}
                       </span>

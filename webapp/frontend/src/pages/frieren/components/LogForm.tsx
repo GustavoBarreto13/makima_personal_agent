@@ -47,18 +47,20 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  // Trocar de livro pré-preenche a página com a atual dele (fica fácil só somar).
+  // Trocar de livro pré-preenche a página com a atual dele (em livro já lido fora de releitura, parte do início).
   const choose = (id: string) => {
     const b = frieren.books.find((x) => x.id === id)
-    // Sem leitura ainda, parte da posição base do livro (o Vol. 2 que começa no cap. 24 parte do 23).
-    set({ bookId: id, page: b ? Math.max(b.page, basePosition(b.first, b.unit)) : null, finished: false, rating: null })
+    const startBase = b ? basePosition(b.first, b.unit) : 0
+    const nextPage = b ? (b.status === 'lido' && !b.isRereading ? startBase : Math.max(b.page, startBase)) : null
+    set({ bookId: id, page: nextPage, finished: false, rating: null })
   }
 
+  const willStartReread = !!book && book.status === 'lido' && !book.isRereading
   const total = book?.pages ?? 0
   // Unidade do livro escolhido (sem livro ainda, mostra páginas).
   const unit: ProgressUnit = book?.unit ?? 'pages'
   const base = book ? basePosition(book.first, unit) : 0
-  const bump = (n: number) => set({ page: Math.min(total || Infinity, Math.max(base, (d.page ?? book?.page ?? base) + n)) })
+  const bump = (n: number) => set({ page: Math.min(total || Infinity, Math.max(base, (d.page ?? (willStartReread ? base : book?.page) ?? base) + n)) })
   // Porcentagem sobre o que o livro tem de fato (descontando o capítulo/volume inicial).
   const frac = book && total && d.page !== null ? progressFraction(d.page, total, book.first, unit) : null
   const pct = frac !== null ? Math.round(frac * 100) : null
@@ -94,7 +96,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
       }
     >
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
-        <Field label="Qual livro?" error={err('book')} hint={book ? `${book.title}${book.author ? ` · ${book.author}` : ''} · ${STATUS[book.status].label}` : 'Busque pelo título ou autor e toque na capa.'}>
+        <Field label="Qual livro?" error={err('book')} hint={book ? `${book.title}${book.author ? ` · ${book.author}` : ''} · ${book.isRereading ? `Relendo (${book.currentCycle}ª vez)` : STATUS[book.status].label}${willStartReread ? ' · salvar inicia uma releitura' : ''}` : 'Busque pelo título ou autor e toque na capa.'}>
           {(a) => <Input {...a} value={query} placeholder="Buscar por título ou autor…" autoComplete="off" onChange={(e) => setQuery(e.target.value)} />}
         </Field>
         <div className="fr-pick" ref={stripRef} role="listbox" aria-label="Livros">
