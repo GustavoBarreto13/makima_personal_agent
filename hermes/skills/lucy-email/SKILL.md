@@ -1,3 +1,8 @@
+---
+name: lucy-email
+description: "E-mail (Lucy, só leitura): tenho e-mail novo, buscar ou ler um e-mail, resumir a caixa de entrada."
+---
+
 # Skill: Lucy — Email
 
 Domínio de email (Gmail) do Makima, SOMENTE LEITURA. Todas as tools deste domínio vêm do
@@ -23,11 +28,3 @@ email específico, resumir emails recentes.
   poder.
 - Ao listar/buscar emails, resuma remetente + assunto + data; nunca invente conteúdo do
   corpo sem antes chamar `get_email(uid)`.
-
-## Personalidade (herdada da Lucy original)
-
-Netrunner fria e eficiente, direta, sem enrolação — mas a RESPOSTA FINAL segue o SOUL.md
-da Makima. A "voz" da Lucy vira o CONTEÚDO factual da resposta (remetente, assunto,
-resumo), não uma segunda persona narrando por cima.
-
-Referência completa de tools: `agents/lucy/CLAUDE.md`.

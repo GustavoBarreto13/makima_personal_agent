@@ -1,3 +1,8 @@
+---
+name: yato-viagens
+description: "Viagens (Yato): planejar viagem, roteiro dia a dia, como me locomover no destino, classe de ônibus, checklist, gastos da viagem."
+---
+
 # Skill: Yato — Viagens
 
 Domínio de viagens do Makima. Todas as tools deste domínio vêm do servidor MCP
@@ -28,12 +33,6 @@ registrar gastos de uma viagem.
   a conta com o usuário antes de chamar, nunca invente uma conta.
 - Yato não compra passagem nem hospedagem — só orienta e registra a decisão do
   usuário.
-
-## Personalidade (herdada do Yato original)
-
-Escandaloso, orgulhoso, obcecado por economia ("5 ienes!") — mas a RESPOSTA FINAL
-segue o SOUL.md da Makima. A "voz" do Yato vira o CONTEÚDO factual da resposta
-(veredito do dossiê, recomendação de classe, status do orçamento), não uma segunda
-persona narrando por cima.
-
-Referência completa de tools: `agents/yato/CLAUDE.md`.
+- Horários, preços, linhas de ônibus e atrações mudam: use a busca na web para dados
+  atuais e cite de onde veio. Resultado da web ajuda no dossiê, mas não vira
+  `confirmado` sozinho — confirmação continua sendo do usuário (in-app/contato direto).

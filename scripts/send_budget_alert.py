@@ -37,6 +37,25 @@ def _build_message(envelopes: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _dedup_key(month: str, envelopes: list[dict]) -> str:
+    """Montar a chave que identifica "esta situação do orçamento neste mês".
+
+    Args:
+        month: Mês `AAAA-MM`.
+        envelopes: Categorias em alerta (com `categoria` e `estourado`).
+
+    Returns:
+        Texto estável, independente da ordem das categorias.
+
+    Example:
+        >>> _dedup_key("2026-12", [{"categoria": "Lazer", "estourado": True},
+        ...                        {"categoria": "Beleza", "estourado": False}])
+        'nami_budget_alert:2026-12:Beleza=quase|Lazer=estourou'
+    """
+    partes = sorted(f"{e['categoria']}={'estourou' if e['estourado'] else 'quase'}" for e in envelopes)
+    return f"nami_budget_alert:{month}:{'|'.join(partes)}"
+
+
 def main() -> int:
     """Executa o job. Returns 0 em sucesso (com ou sem envio), 1 em falha estrutural."""
     month = _today_date().strftime("%Y-%m")
@@ -57,7 +76,13 @@ def main() -> int:
         print(f"[budget-alert] {month}: todas as categorias dentro do limite — nada a enviar")
         return 0
 
-    if not send_notification(_build_message(envelopes_em_alerta), title="Nami · Orçamento", link="makima://nami", agent="nami", kind="nami_budget_alert"):
+    # Mesma situação já avisada neste mês (mesmas categorias, mesmo estado) → não repete.
+    # Antes o alerta saía todo dia enquanto a categoria seguisse acima de 90%; agora só
+    # volta quando uma categoria nova entra ou uma "quase lá" estoura.
+    if not send_notification(
+        _build_message(envelopes_em_alerta), title="Nami · Orçamento", link="makima://nami", agent="nami",
+        kind="nami_budget_alert", dedup_key=_dedup_key(month, envelopes_em_alerta), skip_if_sent=True,
+    ):
         log.error("Falha ao enviar alerta: nenhum canal recebeu a notificação")
         return 1
 

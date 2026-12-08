@@ -47,6 +47,18 @@ log = logging.getLogger("scheduler.notify_channels")
 _TIMEOUT = 15
 _KNOWN_CHANNELS = ("whatsapp", "telegram", "discord", "push")
 
+# Canais que passam pelo Hermes ganham uma segunda tentativa: um restart do container ou
+# uma oscilação de rede derrubava o aviso do dia inteiro na primeira falha.
+_ATTEMPTS = 2
+_RETRY_PAUSE_S = 3
+
+# Quando um canal do Hermes falha (ex.: WhatsApp deslogado), avisamos no Telegram direto
+# (notify.send_telegram_alert, que não depende do Hermes). No máximo um alerta a cada
+# 30 min por canal: o scheduler é um processo que fica de pé, então guardar em memória
+# basta, e um canal caído não vira um alerta por aviso.
+_ALERT_COOLDOWN_S = 30 * 60
+_last_channel_alert: dict[str, float] = {}
+
 # O FCM aceita no máximo ~4 KB por mensagem; cortamos o texto para sobrar folga.
 _PUSH_MAX_CHARS = 1000
 
@@ -262,6 +274,70 @@ def _send_push(
     return enviadas > 0
 
 
+def _post_with_retry(url: str, body: bytes, channel: str) -> bool:
+    """Fazer o POST assinado na rota do Hermes, com até `_ATTEMPTS` tentativas.
+
+    A assinatura é refeita a cada tentativa (o timestamp entra no HMAC e o Hermes recusa
+    assinatura com mais de 300s).
+
+    Args:
+        url: Rota `notify-<canal>` do Hermes.
+        body: Corpo JSON já codificado (`{"message": ...}`).
+        channel: Nome do canal, só para o log.
+
+    Returns:
+        `True` se alguma tentativa recebeu resposta 2xx.
+    """
+    for tentativa in range(1, _ATTEMPTS + 1):
+        signed = _sign(body)
+        if not signed:
+            log.warning("WEBHOOK_SECRET não configurado — notificação NÃO enviada (%s).", channel)
+            return False
+        timestamp, signature = signed
+        headers = {
+            "Content-Type": "application/json",
+            "X-Webhook-Timestamp": timestamp,
+            "X-Webhook-Signature-V2": signature,
+        }
+        try:
+            resp = requests.post(url, data=body, headers=headers, timeout=_TIMEOUT)
+            resp.raise_for_status()
+            return True
+        except requests.RequestException as exc:
+            log.warning("Falha ao enviar notificação via %s (tentativa %d/%d): %s",
+                        channel, tentativa, _ATTEMPTS, exc)
+            if tentativa < _ATTEMPTS:
+                time.sleep(_RETRY_PAUSE_S)
+    return False
+
+
+def _alert_failed_channels(failed: list[str], kind: str | None) -> None:
+    """Avisar no Telegram (direto, sem Hermes) que um canal não recebeu o aviso.
+
+    Antes, se o push saísse e o WhatsApp falhasse, `send_notification` devolvia `True` e
+    ninguém ficava sabendo — foi assim que o WhatsApp passou semanas deslogado.
+
+    Args:
+        failed: Canais que falharam neste envio.
+        kind: Tipo do aviso (para dizer qual aviso se perdeu).
+    """
+    agora = time.monotonic()
+    novos = [c for c in failed if agora - _last_channel_alert.get(c, -_ALERT_COOLDOWN_S) >= _ALERT_COOLDOWN_S]
+    if not novos:
+        return
+    for canal in novos:
+        _last_channel_alert[canal] = agora
+
+    # Import tardio: notify.py é leve, mas mantemos o mesmo padrão dos outros imports.
+    from scheduler.notify import send_telegram_alert
+
+    send_telegram_alert(
+        f"aviso {kind or 'sem tipo'}",
+        f"Canal(is) sem entrega: {', '.join(novos)}. O aviso ficou na Central de Avisos (se tinha tipo). "
+        "Confira o Hermes (WhatsApp pareado? container de pé?).",
+    )
+
+
 def _inbox_enabled() -> bool:
     """`NOTIFY_INBOX=false` desliga a gravação na Central de Avisos (válvula de escape)."""
     return os.environ.get("NOTIFY_INBOX", "true").strip().lower() not in ("0", "false", "no", "off")
@@ -278,6 +354,17 @@ def _channels_from_prefs(kind: str, long: bool) -> list[str]:
     from notifications.prefs import channels_for
 
     return channels_for(kind, long=long)
+
+
+def _already_sent(dedup_key: str) -> bool:
+    """Dizer se o aviso com `dedup_key` já está na central (banco fora → `False`, envia)."""
+    try:
+        from notifications import store
+
+        return store.dedup_exists(dedup_key)
+    except Exception as exc:  # noqa: BLE001 — na dúvida, é melhor avisar de novo que calar
+        log.warning("Não consegui checar o aviso %s na central: %s", dedup_key, exc)
+        return False
 
 
 def _record_in_center(
@@ -311,6 +398,7 @@ def send_notification(
     kind: str | None = None,
     summary: str | None = None,
     dedup_key: str | None = None,
+    skip_if_sent: bool = False,
 ) -> bool:
     """Manda `message` (HTML no padrão Telegram já usado pelos jobs) para os canais
     pedidos, via as rotas de notificação do Hermes.
@@ -341,11 +429,19 @@ def send_notification(
             seguir a tela de Canais (`notifications.prefs`) em vez de só as variáveis de ambiente.
         summary: Resumo curto em texto puro para a lista da central (padrão: derivado de `message`).
         dedup_key: Chave que impede gravar duas vezes o mesmo aviso na central.
+        skip_if_sent: Com `dedup_key`, não manda nada pelos canais se um aviso com essa chave já
+            existe (devolve `True`: o aviso já foi entregue antes). Sem isso, o aviso deixa de ser
+            regravado na central, mas os canais recebem de novo.
 
     Returns:
         `True` se pelo menos um canal recebeu a notificação com sucesso — ou se não havia nenhum canal
-        extra (tudo desligado na tela de Canais) e o aviso ficou gravado na central.
+        extra (tudo desligado na tela de Canais) e o aviso ficou gravado na central. Um canal do Hermes
+        que falhou (depois de 2 tentativas) gera um alerta no Telegram mesmo quando o retorno é `True`.
     """
+    if skip_if_sent and dedup_key and _already_sent(dedup_key):
+        log.info("Aviso %s já enviado antes — nada a reenviar.", dedup_key)
+        return True
+
     notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key)
 
     if channels is None:
@@ -360,6 +456,9 @@ def send_notification(
         link = f"makima://avisos/{notif_id}"
 
     sent_any = False
+    # Canais do Hermes que não receberam tudo (o push fica de fora: sem aparelho
+    # cadastrado ele "falha" todo dia e o alerta viraria ruído).
+    failed: list[str] = []
 
     for channel in channels:
         if channel not in _KNOWN_CHANNELS:
@@ -378,6 +477,7 @@ def send_notification(
                 "HERMES_WEBHOOK_BASE_URL não configurado — notificação NÃO enviada (%s).",
                 channel,
             )
+            failed.append(channel)
             continue
 
         # Telegram entende a marcação HTML original (parse_mode=HTML aplicado no lado do
@@ -393,30 +493,19 @@ def send_notification(
         enviados = 0
         for texto in textos:
             body = json.dumps({"message": texto}).encode()
-
-            signed = _sign(body)
-            if not signed:
-                log.warning("WEBHOOK_SECRET não configurado — notificação NÃO enviada (%s).", channel)
-                break
-            timestamp, signature = signed
-
-            headers = {
-                "Content-Type": "application/json",
-                "X-Webhook-Timestamp": timestamp,
-                "X-Webhook-Signature-V2": signature,
-            }
-
-            try:
-                resp = requests.post(url, data=body, headers=headers, timeout=_TIMEOUT)
-                resp.raise_for_status()
-                enviados += 1
-            except requests.RequestException as exc:
-                log.warning("Falha ao enviar notificação via %s: %s", channel, exc)
+            if not _post_with_retry(url, body, channel):
                 break  # não manda os blocos seguintes fora de ordem
+            enviados += 1
 
         if enviados:
             log.info("Notificação enviada via %s (%d/%d bloco(s)).", channel, enviados, len(textos))
             sent_any = True
+        if enviados < len(textos):
+            # Faltou bloco (ou o aviso inteiro) neste canal: entra no alerta abaixo.
+            failed.append(channel)
+
+    if failed:
+        _alert_failed_channels(failed, kind)
 
     # Sem nenhum canal extra (tudo desligado na tela de Canais), estar gravado na central já é entregar.
     return sent_any or (notif_id is not None and not channels)

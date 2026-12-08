@@ -10,6 +10,7 @@ Variáveis de ambiente usadas:
     TELEGRAM_ALERT_CHAT_ID — id do chat que deve receber os alertas (NOVA var).
 """
 
+import html
 import logging
 import os
 
@@ -47,23 +48,25 @@ def send_telegram_alert(job_name: str, error_text: str) -> None:
     # Monta a mensagem. Cortamos o erro em 3000 caracteres porque o Telegram
     # limita a mensagem em ~4096 e o resto é o cabeçalho.
     trecho_erro = error_text.strip()[:3000]
+    # HTML com escape (não Markdown): no Markdown antigo do Telegram, um `_` ou uma
+    # crase solta no texto do erro fazia a API recusar a mensagem e o alerta sumia.
     mensagem = (
-        f"🚨 *Job agendado falhou*\n\n"
-        f"*Job:* `{job_name}`\n\n"
-        f"```\n{trecho_erro}\n```"
+        f"🚨 <b>Job agendado falhou</b>\n\n"
+        f"<b>Job:</b> <code>{html.escape(job_name)}</code>\n\n"
+        f"<pre>{html.escape(trecho_erro)}</pre>"
     )
 
     # Endpoint oficial da Bot API para enviar mensagens.
     url = f"https://api.telegram.org/bot{token}/sendMessage"
 
     try:
-        # parse_mode=Markdown permite o negrito e o bloco de código na mensagem.
+        # parse_mode=HTML permite o negrito e o bloco de código na mensagem.
         resposta = requests.post(
             url,
             json={
                 "chat_id": chat_id,
                 "text": mensagem,
-                "parse_mode": "Markdown",
+                "parse_mode": "HTML",
             },
             timeout=_TIMEOUT,
         )

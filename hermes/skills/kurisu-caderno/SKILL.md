@@ -1,3 +1,8 @@
+---
+name: kurisu-caderno
+description: "Caderno de notas (Kurisu): anota aí, lembra de (sem data), criar nota, acrescentar numa nota, o que eu escrevi sobre X, nota do dia."
+---
+
 # Skill: Kurisu — Caderno de notas
 
 O Caderno é o lugar das notas em Markdown do usuário (pastas, tags, `[[links]]`, nota do dia). As
@@ -35,5 +40,3 @@ sobre X?", "abre a nota Y", "acrescenta isso na nota Z".
   resposta válida — não complete com conhecimento geral como se fosse delas.
 - Confirme o que fez e onde ("anotei na nota do dia", "criei *Reunião com o contador* em Trabalho").
 - Se a tool avisar que a nota mudou durante a escrita, tente de novo uma vez antes de reportar o erro.
-
-A resposta final segue o `SOUL.md` da Makima. Referência: `agents/kurisu/notes/AGENTS.md`.

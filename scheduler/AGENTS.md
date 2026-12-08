@@ -142,7 +142,12 @@ Tipos novos entram em `notifications/kinds.py`. Sem `kind`, nada é gravado (com
 
 `send_notification` nunca levanta exceção por conta própria (falha de UM canal não afeta
 os outros) — devolve `True`/`False` (pelo menos um canal recebeu?) para quem chama decidir
-se isso é falha do job. Mensagem em HTML simples (`<b>`, `<i>`, `<code>`) — convertida para
+se isso é falha do job. Desde dez/2026: cada canal do Hermes tem **2 tentativas** (3s entre elas)
+e, se um deles falhar mesmo assim, sai um **alerta no Telegram** (`send_telegram_alert`, direto,
+no máximo um a cada 30 min por canal) — mesmo quando outro canal entregou e o retorno é `True`.
+O push fica de fora do alerta (sem aparelho cadastrado ele "falha" todo dia).
+`skip_if_sent=True` + `dedup_key` não reenvia pelos canais um aviso que já está na central
+(usado pelo `budget_alert`, que só avisa de novo quando a situação do mês muda). Mensagem em HTML simples (`<b>`, `<i>`, `<code>`) — convertida para
 markdown leve nos canais que não são Telegram.
 
 ## Jobs atuais

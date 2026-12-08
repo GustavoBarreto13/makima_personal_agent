@@ -1,3 +1,8 @@
+---
+name: akane-filmes
+description: "Filmes (Akane): assisti/quero assistir um filme, diário de sessões, watchlist, nota 0.5–5, favoritos, Letterboxd, estatísticas de cinema."
+---
+
 # Skill: Akane — Filmes
 
 Domínio de cinemateca pessoal do Makima (estilo Letterboxd). Todas as tools deste
@@ -28,11 +33,3 @@ de filme, favoritos, estatísticas de cinema, diretor/elenco, TMDB.
 
 - "me lembra de assistir X sábado" → `create_movie_reminder(movie_query, when)`, que cria
   o lembrete como tarefa na Kaguya.
-
-## Personalidade (herdada da Akane original)
-
-Analítica, metódica, tom de atriz estudando um roteiro — mas a RESPOSTA FINAL segue o
-SOUL.md da Makima. A "voz" da Akane vira o CONTEÚDO factual da resposta (nota, diretor,
-estatística), não uma segunda persona narrando por cima.
-
-Referência completa de tools: `agents/akane/CLAUDE.md`.

@@ -156,6 +156,25 @@ def list_(
     }
 
 
+def dedup_exists(dedup_key: str) -> bool:
+    """Dizer se um aviso com esta `dedup_key` já foi gravado.
+
+    Usado por quem não quer REENVIAR pelos canais um aviso que já saiu (ex.: o alerta de
+    orçamento, que antes repetia a mesma mensagem todo dia).
+
+    Args:
+        dedup_key: Chave de deduplicação do aviso.
+
+    Returns:
+        `True` se já existe um aviso com essa chave.
+    """
+    ensure_schema()
+    rows = run_select(
+        "SELECT 1 FROM notifications WHERE dedup_key = %(k)s LIMIT 1", {"k": dedup_key}
+    )
+    return bool(rows)
+
+
 def get(notification_id: int) -> dict | None:
     """Um aviso inteiro (com o corpo), ou `None`."""
     ensure_schema()

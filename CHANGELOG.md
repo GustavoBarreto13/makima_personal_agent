@@ -23,6 +23,17 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
   - Painel **Citado em** (`GET /api/kurisu/items/{agent}/{type}/{id}/mentions`) nas páginas de livro, filme, anime e série, listando as notas do Caderno que mencionam o item (via `/ref` ou `[[link]]`).
   - Cartões gerados **Cofre** (Akane) e **Estantes** (Frieren) na nota do item (somente ida, atualizados automaticamente ao adicionar/remover itens no Cofre ou mudar estantes).
 
+### Changed
+- **Makima no chat (Hermes) — bot afinado:** as skills de cada agente voltam a chegar ao bot (ficavam presas numa versão apagada do disco) e ganharam descrição de quando usar; respostas em Markdown que aparecem formatadas em todo canal (fim do `<b>` literal no Telegram); sem bolhas de "ferramenta rodando"; data/hora em cada mensagem (fim do "hoje" errado); busca na web, memória de longo prazo com fatos, aprendizado automático, voz em português (áudio recebido → resposta em áudio) e modelo reserva quando o principal falha.
+- **Chat do app:** uma conversa nova por dia e outra depois de "limpar histórico"; pergunta que ficou sem resposta (Hermes fora do ar) sai do histórico.
+- **Alerta de orçamento (Nami):** só avisa de novo quando a situação do mês muda (categoria nova acima de 90% ou uma que estourou), não mais todo dia.
+
+### Fixed
+- **Servidor das ferramentas (makima-mcp):** uma ferramenta lenta (ex.: Conselho do Dia) travava todas as outras; agora cada uma roda separada, com tempo máximo e aviso claro quando passa dele. Consultas ao banco também ganharam tempo máximo.
+- **Komi e Violet pelo chat:** editar pessoa, completar registro emocional e editar carta não funcionavam pelo Hermes.
+- **Avisos:** um canal que falha (ex.: WhatsApp deslogado) tenta de novo e, se continuar fora, gera um alerta no Telegram; antes falhava em silêncio quando outro canal entregava. O alerta de falha de job não some mais quando o erro tem crase ou `_`.
+- **Digest da Kaguya:** gravado antes de enviar (a resposta "só a 1 e 3" sempre encontra a sugestão) e um por dia, mesmo rodando o job de novo.
+
 ### Removed
 - **Kaguya — Checkpoints de experimento:** sai o vínculo de várias tarefas e hábitos a um experimento (e o "Vincular checkpoint"); agora é uma tarefa por experimento. Migração: `scripts/migrate_kaguya_experiment_series.py`.
 

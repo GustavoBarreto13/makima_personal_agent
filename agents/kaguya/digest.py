@@ -645,23 +645,58 @@ def build_whatsapp_digest(context: dict, suggestion: dict) -> str:
 # ─── Persistência (histórico + estado pendente) ─────────────────────────────────
 
 def persist_digest(digest_date: str, suggested_items: list[dict]) -> int:
-    """Grava o digest enviado em `kaguya_digests` (status inicial `pending`).
+    """Gravar o digest do dia em `kaguya_digests` (status `pending`), um por data.
+
+    É chamado ANTES do envio: se a resposta do usuário chegar, o Hermes já acha a
+    sugestão pendente. Rodar o job de novo no mesmo dia (ex.: `--run kaguya_digest`)
+    atualiza a linha daquela data em vez de criar outra — antes ficavam duas sugestões
+    "pending" e a resposta era interpretada contra a mais nova.
+
+    Sem índice único de propósito: o histórico antigo pode ter datas repetidas. A
+    exclusividade vem de uma trava consultiva por data dentro da transação.
 
     Args:
         digest_date: Data do digest, `"YYYY-MM-DD"`.
         suggested_items: A lista `items` devolvida por `generate_suggestion()`.
 
     Returns:
-        O `id` do registro criado.
+        O `id` do registro criado ou atualizado.
     """
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # Duas execuções simultâneas da mesma data esperam uma pela outra aqui.
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext('kaguya_digest:' || %s))", (digest_date,))
+            cur.execute(
+                "SELECT id FROM kaguya_digests WHERE digest_date = %s ORDER BY id DESC LIMIT 1",
+                (digest_date,),
+            )
+            existente = cur.fetchone()
+            if existente:
+                # Mesma data: substitui a sugestão e volta a esperar resposta.
+                cur.execute(
+                    "UPDATE kaguya_digests SET suggested_items = %s, sent_at = now(), status = 'pending', "
+                    "resolved_at = NULL, resolution_summary = NULL WHERE id = %s",
+                    (Json(suggested_items), existente[0]),
+                )
+                return existente[0]
             cur.execute(
                 "INSERT INTO kaguya_digests (digest_date, suggested_items) "
                 "VALUES (%s, %s) RETURNING id",
                 (digest_date, Json(suggested_items)),
             )
             return cur.fetchone()[0]
+
+
+def discard_digest(digest_id: int) -> None:
+    """Marcar como `expired` um digest que não chegou a canal nenhum.
+
+    Sem isso, um "sim" do usuário horas depois seria aplicado a uma sugestão que ele
+    nunca recebeu.
+
+    Args:
+        digest_id: `id` devolvido por `persist_digest`.
+    """
+    run_dml("UPDATE kaguya_digests SET status = 'expired' WHERE id = %(id)s", {"id": digest_id})
 
 
 # ─── Tools expostas via MCP (chamadas pelo Hermes) ──────────────────────────────

@@ -78,10 +78,35 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _stream_hermes(email: str, history: list[dict]) -> Iterator[str]:
-    """Chama o Hermes em streaming e devolve eventos SSE; grava a resposta no fim."""
-    messages = [{"role": m["role"], "content": m["content"]} for m in history]
-    headers = {"Content-Type": "application/json", "X-Hermes-Session-Id": f"app:{email}"}
+def session_id_for(email: str, day: str, first_message_id: int | None) -> str:
+    """Montar o id da sessão do Hermes para o chat do app.
+
+    Uma sessão por dia (e uma nova depois de "limpar histórico"): antes o id era fixo
+    (`app:<email>`) e a mesma sessão ficou aberta semanas, com a data "congelada".
+
+    Args:
+        email: Usuário logado.
+        day: Data local `AAAA-MM-DD` (America/Sao_Paulo).
+        first_message_id: Id da primeira mensagem do usuário hoje (`None` = nenhuma).
+
+    Returns:
+        O id enviado em `X-Hermes-Session-Id`.
+
+    Example:
+        >>> session_id_for("a@b.com", "2026-12-08", 41)
+        'app:a@b.com:2026-12-08:41'
+    """
+    return f"app:{email}:{day}:{first_message_id or 0}"
+
+
+def _stream_hermes(email: str, message: str, session_id: str, user_msg_id: int) -> Iterator[str]:
+    """Chamar o Hermes em streaming e devolver eventos SSE; gravar a resposta no fim.
+
+    Só a mensagem nova vai no corpo: com `X-Hermes-Session-Id` o Hermes usa o histórico
+    da própria sessão e ignorava as 30 mensagens que mandávamos.
+    """
+    messages = [{"role": "user", "content": message}]
+    headers = {"Content-Type": "application/json", "X-Hermes-Session-Id": session_id}
     if config.HERMES_API_KEY:
         headers["Authorization"] = f"Bearer {config.HERMES_API_KEY}"
     text_parts: list[str] = []
@@ -145,6 +170,13 @@ def _stream_hermes(email: str, history: list[dict]) -> Iterator[str]:
         log.warning("chat: falha ao falar com o Hermes: %s", e)
         yield _sse("error", {"message": "Não consegui falar com a Makima agora. Tente de novo em instantes."})
     reply = "".join(text_parts).strip()
+    if failed or not reply:
+        # Sem resposta: tira a pergunta do histórico para ela não ficar "órfã" na tela
+        # (o usuário manda de novo e a conversa continua coerente).
+        try:
+            chat_store.delete_message(email, user_msg_id)
+        except Exception as e:  # noqa: BLE001
+            log.warning("chat: não apagou a pergunta sem resposta: %s", e)
     if reply and not failed:
         try:
             msg_id = chat_store.add_message(email, "assistant", reply, actions)
@@ -170,7 +202,10 @@ def chat_history(limit: int = 60, user: dict = Depends(require_user)) -> dict:
 
 @router.delete("/history")
 def chat_clear(user: dict = Depends(require_user)) -> dict:
-    """Limpa o histórico do app (a memória do Hermes não é apagada)."""
+    """Limpa o histórico do app e faz a próxima mensagem abrir uma sessão nova no Hermes.
+
+    A memória de longo prazo do Hermes (o que ele sabe do usuário) não é apagada.
+    """
     return {"status": "ok", "removed": chat_store.clear_messages(user["email"])}
 
 
@@ -180,9 +215,12 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
     if not config.HERMES_API_URL:
         raise HTTPException(status_code=503, detail="O chat com a Makima ainda não foi ligado neste servidor.")
     email = user["email"]
-    chat_store.add_message(email, "user", body.message.strip())
-    history = chat_store.list_messages(email, 30)
+    message = body.message.strip()
+    user_msg_id = chat_store.add_message(email, "user", message)
+    # Sessão do dia: a pergunta acabou de ser gravada, então sempre há uma "primeira de hoje".
+    day, first_id = chat_store.session_anchor(email)
     return StreamingResponse(
-        _stream_hermes(email, history), media_type="text/event-stream",
+        _stream_hermes(email, message, session_id_for(email, day, first_id), user_msg_id),
+        media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

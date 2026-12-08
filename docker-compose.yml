@@ -49,6 +49,11 @@ services:
       dockerfile: mcp_servers/makima/Dockerfile
     container_name: makima-mcp
     env_file: .env
+    environment:
+      # Teto de 15s por comando SQL só neste serviço: uma consulta presa numa tool do
+      # Hermes não segura uma thread para sempre (agents/db.py → _connect_kwargs).
+      # Jobs e migrações (scheduler, web) seguem sem limite.
+      DB_STATEMENT_TIMEOUT_MS: "15000"
     restart: unless-stopped
     ports:
       # Vincula ao loopback para não expor publicamente — acesso por SSH tunnel

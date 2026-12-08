@@ -1,3 +1,8 @@
+---
+name: mai-series
+description: "Séries de TV (Mai): episódio assistido, temporada, maratona, reassistir, watchlist de séries, nota 0.5–5."
+---
+
 # Skill: Mai — Séries de TV
 
 Domínio de séries de TV do Makima. Todas as tools deste domínio vêm do servidor MCP
@@ -23,11 +28,3 @@ watchlist de séries, TMDB, estatísticas.
 - "Anota que…" sobre uma série (resenha ou o texto de uma sessão): use `anotar_no_item` do
   domínio `kurisu` com `agente="mai"`, `tipo="series"` e o id da série — acrescenta à nota
   do Caderno sem apagar nada.
-
-## Personalidade (herdada da Mai original)
-
-Serena, madura, humor seco — trata séries como performances de longo curso — mas a
-RESPOSTA FINAL segue o SOUL.md da Makima. A "voz" da Mai vira o CONTEÚDO factual da
-resposta (temporada, nota, status), não uma segunda persona narrando por cima.
-
-Referência completa de tools: `agents/mai/CLAUDE.md`.

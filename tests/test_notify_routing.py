@@ -72,9 +72,13 @@ def test_digest_grande_sai_em_blocos_ordenados_dentro_do_limite_do_discord(herme
 def test_falha_num_bloco_interrompe_os_seguintes(hermes, monkeypatch):
     enviados = []
 
+    # Sem espera real entre tentativas e sem alerta de verdade no Telegram.
+    monkeypatch.setattr(nc.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(nc, "_alert_failed_channels", lambda *a, **k: None)
+
     def _falha_no_segundo(url, data=None, headers=None, timeout=None):
         enviados.append(1)
-        if len(enviados) == 2:
+        if len(enviados) >= 2:  # do 2º bloco em diante o canal está fora
             raise nc.requests.ConnectionError("caiu")
 
         class _R:
@@ -86,9 +90,66 @@ def test_falha_num_bloco_interrompe_os_seguintes(hermes, monkeypatch):
     monkeypatch.setattr(nc.requests, "post", _falha_no_segundo)
     linhas = ["y" * 90 for _ in range(60)]
     assert nc.send_notification("\n".join(linhas), channels=["discord"]) is True  # o 1º bloco saiu
-    assert len(enviados) == 2  # parou no que falhou, sem mandar o resto fora de ordem
+    # 1º bloco + as tentativas do 2º; parou nele, sem mandar o resto fora de ordem.
+    assert len(enviados) == 1 + nc._ATTEMPTS
 
 
 def test_texto_sem_quebra_gigante_e_cortado_no_limite():
     blocos = nc._split_for_discord("z" * 4000)
     assert [len(b) for b in blocos] == [1900, 1900, 200]
+
+
+def test_segunda_tentativa_recupera_uma_falha_passageira(hermes, monkeypatch):
+    monkeypatch.setattr(nc.time, "sleep", lambda _s: None)
+    alertas: list = []
+    monkeypatch.setattr(nc, "_alert_failed_channels", lambda falhos, kind: alertas.append(falhos))
+    tentativas: list[int] = []
+
+    class _R:
+        def raise_for_status(self):
+            return None
+
+    def _cai_uma_vez(url, data=None, headers=None, timeout=None):
+        tentativas.append(1)
+        if len(tentativas) == 1:
+            raise nc.requests.ConnectionError("restart do Hermes")
+        return _R()
+
+    monkeypatch.setattr(nc.requests, "post", _cai_uma_vez)
+    assert nc.send_notification("oi", channels=["whatsapp"]) is True
+    assert len(tentativas) == 2
+    assert alertas == []  # recuperou: nada a alertar
+
+
+def test_canal_que_falha_gera_alerta_mesmo_com_outro_canal_ok(hermes, monkeypatch):
+    # Push entregou, WhatsApp caiu: antes isso voltava True em silêncio.
+    monkeypatch.setattr(nc.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(nc, "_send_push", lambda *a, **k: True)
+    alertas: list = []
+    monkeypatch.setattr(nc, "_alert_failed_channels", lambda falhos, kind: alertas.append((falhos, kind)))
+
+    def _sempre_cai(url, data=None, headers=None, timeout=None):
+        raise nc.requests.ConnectionError("not connected")
+
+    monkeypatch.setattr(nc.requests, "post", _sempre_cai)
+    assert nc.send_notification("oi", channels=["push", "whatsapp"]) is True
+    assert alertas == [(["whatsapp"], None)]
+
+
+def test_alerta_de_canal_respeita_o_intervalo(monkeypatch):
+    enviados: list = []
+    monkeypatch.setattr("scheduler.notify.send_telegram_alert", lambda job, texto: enviados.append(job))
+    monkeypatch.setattr(nc, "_last_channel_alert", {})
+
+    nc._alert_failed_channels(["whatsapp"], "kaguya_digest")
+    nc._alert_failed_channels(["whatsapp"], "kaguya_digest")  # dentro dos 30 min: não repete
+    assert enviados == ["aviso kaguya_digest"]
+
+
+def test_skip_if_sent_nao_reenvia_aviso_ja_gravado(hermes, monkeypatch):
+    # Alerta de orçamento: mesma situação no mês → nenhum canal recebe de novo.
+    monkeypatch.setattr(nc, "_already_sent", lambda chave: chave == "k:repetida")
+    assert nc.send_notification("oi", channels=["discord"], dedup_key="k:repetida", skip_if_sent=True) is True
+    assert hermes == []
+    assert nc.send_notification("oi", channels=["discord"], dedup_key="k:nova", skip_if_sent=True) is True
+    assert [u for u, _ in hermes] == ["http://hermes/webhooks/notify-discord"]

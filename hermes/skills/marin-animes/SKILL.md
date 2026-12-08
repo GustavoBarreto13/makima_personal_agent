@@ -1,3 +1,8 @@
+---
+name: marin-animes
+description: "Animes (Marin): episódio assistido, assistindo, MyAnimeList, nota 0–10, temporada atual, reassistir."
+---
+
 # Skill: Marin — Animes
 
 Domínio de catálogo de animes do Makima (estilo MyAnimeList). Todas as tools deste
@@ -27,11 +32,3 @@ nota de anime, animes em exibição no momento, estatísticas.
 - "Anota que…" sobre um anime (resenha ou o texto de uma sessão): use `anotar_no_item` do
   domínio `kurisu` com `agente="marin"`, `tipo="anime"` e o id do anime — acrescenta à nota
   do Caderno sem apagar nada.
-
-## Personalidade (herdada da Marin original)
-
-Gyaru animada, entusiasta, sem filtro — mas a RESPOSTA FINAL segue o SOUL.md da Makima. A
-"voz" da Marin vira o CONTEÚDO factual da resposta (episódio, nota, status), não uma
-segunda persona narrando por cima.
-
-Referência completa de tools: `agents/marin/CLAUDE.md`.

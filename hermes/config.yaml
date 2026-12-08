@@ -1,247 +1,248 @@
-# Template de config.yaml do Hermes Agent (spec 064 — Etapa E3/E4).
+# config.yaml do Hermes Agent (spec 064) — Makima em produção.
 #
-# NÃO é lido automaticamente pelo Hermes: é uma referência versionada, copiada/mesclada
-# manualmente em $HERMES_HOME/config.yaml (volume "hermes_data", montado em /opt/data no
-# container makima-hermes — ver docker-compose.hermes.yml) na primeira configuração.
+# Este arquivo É lido pelo Hermes: entra no container `makima-hermes` como bind mount
+# somente leitura em /opt/data/config.yaml (ver docker-compose.hermes.yml). Mudou algo
+# aqui? Só vale depois que o container for RECRIADO (o Custom Command do Dokploy com
+# `--force-recreate` faz isso a cada deploy — ver "Deploy" em hermes/AGENTS.md).
 #
-# Schema de `model`/`mcp_servers`/`platforms` abaixo já foi confirmado contra a
-# documentação pública do Hermes Agent (hermes-agent.nousresearch.com, consultada em
-# 09/ago/2026) — ver changelog em hermes/CLAUDE.md. Ainda ficam como "verificar depois",
-# sem confirmação externa: o bloco `tools.terminal` e a chave `profile: default`, e a
-# nidificação de `whatsapp`/`discord` sob `platforms:` (inferida por convenção a partir
-# do schema confirmado do `telegram`, não checada linha a linha). Confirme com
-# `hermes config get` / `hermes --help` antes do primeiro boot.
+# Todas as chaves abaixo foram conferidas contra o código do Hermes v0.20.0 instalado
+# na imagem (hermes_cli/config.py → DEFAULT_CONFIG), não contra a doc pública, que
+# diverge do código. Histórico das lições aprendidas: hermes/AGENTS.md.
+#
+# Regra de ouro dos `${VAR}`: o Hermes expande `${VAR}` em qualquer valor deste arquivo,
+# MAS se a variável não existir no Environment ele segue com o texto literal
+# "${VAR}", sem erro. Ao adicionar um `${VAR}` novo, conferir com
+# `hermes config get <caminho> --json` (nunca em `mcp_servers`, que imprime o token).
 
-# Fuso horário do usuário — lido por hermes_time.py (prioridade 2, atrás só de
-# HERMES_TIMEZONE). run.py faz a ponte sozinho no boot (config.yaml → env var
-# HERMES_TIMEZONE), não precisa setar nada no Environment do Dokploy. Sem isso, o Hermes
-# usa o relógio do container (UTC) — achado em produção em 15/ago/2026: às 23h de Brasília,
-# perguntar "hoje" já respondia como se fosse o dia seguinte (23h BRT = ~02h UTC).
-#
-# ATENÇÃO (achado em set/2026): `timezone:` sozinho NÃO basta. agent/system_prompt.py
-# injeta só a linha `Conversation started: <data>` (data, sem hora), e build_system_prompt()
-# é chamado UMA VEZ por sessão (cache; rebuild só em compressão de contexto) — não "a cada
-# turno". Numa sessão de canal que nunca recicla, essa data congela na criação e o modelo
-# passa a calcular "hoje/amanhã" a partir dela (visto em prod: sessão de 09/ago ainda
-# ativa em 06/set respondendo "amanhã = 10/ago"). Por isso o bloco `session_reset` abaixo
-# é obrigatório. O horário/data exatos o modelo obtém via a tool `get_current_datetime`
-# (domínio kaguya) — ver a regra em SOUL.md e skills/kaguya-tarefas/SKILL.md.
+# Fuso do usuário (UTC-3). O Hermes copia isto para HERMES_TIMEZONE no boot.
 timezone: America/Sao_Paulo
 
-# Reset automático das sessões de canal — RESTAURA o default que o Hermes tinha ATÉ
-# jul/2026 ("both": reset diário às 4h + após ocioso). O upstream trocou o default para
-# "none" (SessionResetPolicy em gateway/config.py) "por surpreender quem esperava
-# conversas persistentes" — mas com "none" a linha `Conversation started` do system prompt
-# (ver comentário do `timezone:` acima) nunca é atualizada e o bot erra a data por semanas.
-# `at_hour` usa o fuso de `timezone:` acima. `notify: true` avisa o usuário quando a
-# sessão vira ("nova conversa" no chat).
+# Reset automático das sessões de canal: às 4h e depois de 12h parada. Sem isso a
+# sessão nunca recicla e a linha "Conversation started: <data>" do system prompt fica
+# congelada por semanas (visto em produção em set/2026). `notify` avisa no chat.
 session_reset:
   mode: both
   at_hour: 4
-  idle_minutes: 720   # 12h — mais curto que o default histórico de 1440 (24h)
+  idle_minutes: 720
   notify: true
 
+# Modelo principal: Gemini pelo endpoint compatível com OpenAI.
+# Nov/2026: o dono trocou para gemini-4-hydrogen. O tool-calling dele ainda não teve o
+# roteiro de teste feito com o 3.6-flash (hermes/AGENTS.md); por isso existe o
+# `fallback_model` logo abaixo.
 model:
   provider: custom
-  # gemini-3.6-flash, não gemini-2.5-flash — escolhido após teste real de tool-calling
-  # via a app Hermes deployada (ver changelog em hermes/CLAUDE.md): o 2.5-flash falhou
-  # ~60% das vezes em tools com argumentos obrigatórios (adivinhava nome de argumento
-  # errado ou pulava a chamada), enquanto o 3.6-flash consultou o schema (`tool_describe`)
-  # antes de chamar e acertou 100% nos mesmos testes. Também evita a migração forçada do
-  # 2.5-flash, que desliga em 16/out/2026.
-  # Nov/2026: o dono trocou TODOS os modelos do bot para gemini-4-hydrogen. Ainda sem o teste de
-  # tool-calling descrito acima: se as ferramentas voltarem a falhar, reverta para gemini-3.6-flash.
   model: gemini-4-hydrogen
   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-  # api_key interpolado direto de ${GEMINI_API_KEY} (já presente no .env raiz do
-  # repo/Environment do Dokploy, usado pelos outros serviços) — não precisa de um
-  # OPENAI_API_KEY separado.
   api_key: "${GEMINI_API_KEY}"
 
-# Etapa E5 (voz/imagem, spec 064) — STT e visão já vêm ligados por padrão no Hermes
-# (achado ao investigar: `hermes config get stt`/`hermes tools list` confirmaram os dois
-# ativos sem nenhuma config nossa). Trazemos os dois pro template versionado por dois
-# motivos: (1) deixar de depender de default implícito e não documentado; (2) corrigir
-# um achado real em produção — `stt.language` estava em `en` (provavelmente herdado de
-# um teste anterior via CLI), o que degrada a transcrição de áudio em português. `image_input_mode`
-# permanece "auto" (default) — com Gemini (suporta visão nativa), o Hermes já anexa os
-# pixels da imagem diretamente ao modelo em vez de rodar um modelo auxiliar de descrição.
-stt:
-  enabled: true
-  provider: local   # faster-whisper, roda no próprio container — grátis, sem API key
-  language: pt       # corrigido de "en" — a maioria dos áudios recebidos é em português
-  echo_transcripts: true   # ecoa a transcrição ao usuário antes do agente responder —
-                            # útil pro fluxo "bullet de diário por voz" (spec 064 E5):
-                            # o usuário confirma visualmente que a fala foi entendida
+# Modelo reserva: usado quando o principal falha (erro de API, cota, modelo fora do ar).
+# gemini-3.6-flash é o modelo que passou no teste de tool-calling de ago/2026.
+# `key_env` diz o NOME da variável que guarda a chave (hermes_cli/fallback_config.py).
+fallback_model:
+  provider: custom
+  model: gemini-3.6-flash
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  key_env: GEMINI_API_KEY
+
+# Tarefas auxiliares que rodam por trás (aprender com a conversa e organizar as skills
+# aprendidas). Vão para o flash, que é 3–5× mais barato que o modelo principal e não
+# precisa da qualidade dele para isso. Um `base_url` sem provider nomeado vira "custom".
+auxiliary:
+  background_review:
+    model: gemini-3.6-flash
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key: "${GEMINI_API_KEY}"
+  curator:
+    model: gemini-3.6-flash
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key: "${GEMINI_API_KEY}"
 
 agent:
-  image_input_mode: auto   # native quando o modelo suporta visão (caso do Gemini) —
-                            # pixels reais + descrição textual automática injetada no
-                            # texto da mensagem antes do turno do agente
+  # Imagem recebida vai direto ao Gemini (que enxerga imagens), sem modelo auxiliar.
+  image_input_mode: auto
+  # Quando o modelo responde só "vou fazer X" e para, o Hermes manda ele continuar.
+  intent_ack_continuation: true
+  # Lembrete extra no prompt para o Gemini CHAMAR a ferramenta em vez de responder de
+  # cabeça (o problema visto nos testes de ago/2026).
+  tool_use_enforcement: [gemini]
 
-# Um bloco por domínio MCP montado em makima-mcp (mcp_servers/makima/app.py), chaveado
-# por nome (dict, não lista). Espelha mcp_servers/makima/registry.py.DOMAINS — desde a
-# Etapa E6, os 9 domínios migrados (nami, kaguya + os 7 que faltavam) + calendar + legacy
-# (legacy fica vazia até a Etapa E7 remover o bloco por completo).
-# Ver specs/064-hermes-multicanal/contracts/mcp-servers.md.
+# Áudio recebido → texto. `small` acerta bem mais em português que o `base` padrão e
+# ainda roda no próprio container, sem custo.
+stt:
+  enabled: true
+  provider: local
+  language: pt
+  echo_transcripts: true   # mostra a transcrição antes da resposta (bom para o diário por voz)
+  local:
+    model: small
+
+# Texto → áudio (a Makima responde em voz quando recebe voz — regra no SOUL.md).
+# edge-tts é grátis; a voz padrão do Hermes é em inglês, por isso trocamos.
+tts:
+  provider: edge
+  edge:
+    voice: pt-BR-FranciscaNeural
+
+# Resposta aparece enquanto é escrita (Telegram edita a mensagem aos poucos).
+streaming:
+  enabled: true
+
+# O que aparece no chat além da resposta final. Desligamos as bolhas de "ferramenta
+# rodando" e as mensagens intermediárias: o usuário quer só a resposta (regra do SOUL).
+display:
+  platforms:
+    telegram:
+      tool_progress: "off"
+      interim_assistant_messages: false
+    whatsapp:
+      tool_progress: "off"
+      interim_assistant_messages: false
+    discord:
+      tool_progress: "off"
+      interim_assistant_messages: false
+
+gateway:
+  # Prefixa cada mensagem recebida com data e hora. Resolve de vez o "hoje" errado em
+  # sessões longas (o system prompt só tem a data de quando a conversa começou).
+  message_timestamps:
+    enabled: true
+
+# Compressão do histórico: o padrão (50% da janela) nunca dispara com o Gemini, cuja
+# janela é enorme — a conversa crescia sem limite e cada mensagem ficava mais cara.
+compression:
+  threshold_tokens: 64000
+  proactive_prune_tokens: 40000   # resultados de tool muito longos são resumidos antes
+
+# Memória de longo prazo em SQLite local (plugin holographic, fica no volume
+# hermes_data, que tem backup diário no GCS). Guarda fatos com busca e confiança, sem o
+# limite de ~2 mil caracteres da memória padrão (MEMORY.md/USER.md, que continuam ativos).
+memory:
+  provider: holographic
+
+# Busca na web pelo DuckDuckGo (sem chave). Precisa do pacote `ddgs` instalado uma vez
+# no volume — ver "Busca na web" em hermes/AGENTS.md.
+web:
+  search_backend: ddgs
+
+# Skills do repositório (somente leitura) entram por aqui; a pasta padrão
+# /opt/data/skills fica GRAVÁVEL para as skills que a Makima aprende sozinha.
+skills:
+  external_dirs:
+    - /opt/makima-skills
+
+tools:
+  # As ~380 tools MCP ficam "adiadas" atrás de tool_search/tool_call. A listagem diz ao
+  # modelo o que existe; com 4000 tokens (padrão) só cabiam os NOMES, e o modelo
+  # gastava uma chamada `tool_describe` antes de quase toda ação. Com um orçamento
+  # maior cabe nome + descrição curta. Decisão do usuário (dez/2026): aumentar a
+  # listagem, sem tirar nenhuma tool por enquanto.
+  tool_search:
+    listing: "on"
+    listing_max_tokens: 16000
+
+# Um bloco por domínio do makima-mcp (mcp_servers/makima/registry.py → DOMAINS) +
+# calendar. `resources`/`prompts: false`: nossos servidores só têm tools; sem isso o
+# Hermes registra 4 tools utilitárias extras por servidor que não servem para nada.
 mcp_servers:
   nami:
     url: "http://makima-mcp:8090/mcp/nami"
-    headers:
+    headers: &mcp_auth
       Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    tools: &mcp_only_tools
+      resources: false
+      prompts: false
   kaguya:
     url: "http://makima-mcp:8090/mcp/kaguya"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   frieren:
     url: "http://makima-mcp:8090/mcp/frieren"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   akane:
     url: "http://makima-mcp:8090/mcp/akane"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   komi:
     url: "http://makima-mcp:8090/mcp/komi"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   marin:
     url: "http://makima-mcp:8090/mcp/marin"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   mai:
     url: "http://makima-mcp:8090/mcp/mai"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   lucy:
     url: "http://makima-mcp:8090/mcp/lucy"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   kurisu:
     url: "http://makima-mcp:8090/mcp/kurisu"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   journal:
-    # Personalidade "Violet" (Auto Memory Doll) — o pacote continua agents/journal/ e a
-    # chave MCP continua "journal" por convenção (nome do pacote), mesmo padrão já usado
-    # pelo provedor de hábito "violet_diary" apontando pra agents.journal.habit_provider.
+    # Violet (diário). O pacote continua agents/journal/, por isso a chave é "journal".
     url: "http://makima-mcp:8090/mcp/journal"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   yato:
-    # Viagens — spec 066. Espelha DOMAINS["yato"] de registry.py (plan.md D11).
     url: "http://makima-mcp:8090/mcp/yato"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   calendar:
     url: "http://makima-mcp:8090/mcp/calendar"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
-  legacy:
-    url: "http://makima-mcp:8090/mcp/legacy"
-    headers:
-      Authorization: "Bearer ${MAKIMA_MCP_TOKEN}"
-    # perguntar_makima_legado segue registrada, mas sem domínio para rotear desde a
-    # Etapa E6 (_LEGACY_DOMAIN_AGENTS vazia). Este bloco inteiro é removido na Etapa E7.
+    headers: *mcp_auth
+    tools: *mcp_only_tools
 
-# Tools de terminal/execução de código do Hermes MUST permanecer desabilitadas — agente
-# mexe em finanças e email pessoal (Technical Context / Constraints do plan.md).
-# ATENÇÃO: o bloco abaixo (tools.terminal.enabled) NÃO tem efeito no Hermes atual —
-# `hermes tools list` continuava mostrando terminal/file/code_execution ligadas.
-# O que realmente controla é `platform_toolsets` (logo a seguir).
-tools:
-  terminal:
-    enabled: false
-
-# Lista EXPLÍCITA de toolsets ligados por canal (2026-12-08). Fica de fora, de propósito:
-#   terminal, file, code_execution  → risco de prompt injection (e-mail/web/webhook)
-#                                     executar comandos ou ler/escrever arquivos.
-# Continuam ligados: web, browser, vision, image_gen, bfl, tts, skills, todo, memory,
-# session_search, clarify, delegation, cronjob, kanban, computer_use (para não mudar o
-# comportamento atual além do necessário). `spotify` fica desligado até ser configurado.
-# Ao incluir QUALQUER toolset configurável aqui, o Hermes passa a usar só esta lista.
+# Ferramentas nativas do Hermes ligadas por canal. Lista EXPLÍCITA: com qualquer
+# toolset aqui, o Hermes usa só esta lista.
+#   Fora de propósito: terminal, file, code_execution (risco de prompt injection vindo
+#   de e-mail/web executar comandos); browser e delegation (lentos, caros e sem uso);
+#   todo (concorre com a Kaguya); cronjob (cron do Hermes roda sem memória — os
+#   agendamentos ficam no scheduler/); image_gen, bfl, computer_use, kanban (sem chave
+#   ou sem uso). Sobram ~20 KB a menos de schema em toda chamada.
 platform_toolsets:
-  telegram: &toolsets_makima [web, browser, vision, image_gen, bfl, tts, skills, todo, memory, session_search, clarify, delegation, cronjob, kanban, computer_use]
-  whatsapp: *toolsets_makima
-  cli: *toolsets_makima
-  discord: *toolsets_makima
-  cron: *toolsets_makima
-  api_server: [web, browser, vision, image_gen, bfl, skills, todo, memory, session_search, delegation, cronjob]
-  webhook: [web, vision, clarify]
-
-# Perfil único para todos os canais e domínios (research.md #8) — memória unificada, sem
-# fragmentar por área da vida.
-profile: default
+  telegram: &toolsets_chat [web, vision, skills, memory, session_search, clarify, tts]
+  whatsapp: *toolsets_chat
+  discord: *toolsets_chat
+  cli: *toolsets_chat
+  # Chat do app (webapp/Android): sem clarify (não há botão de escolha) e sem tts.
+  api_server: [web, vision, skills, memory, session_search]
+  # Mantidos explícitos para nunca cair no padrão (que inclui terminal).
+  cron: [web, vision, skills, session_search]
+  webhook: [web, vision]
 
 platforms:
   telegram:
     bot_token: "${TELEGRAM_BOT_TOKEN}"
-    # chat_id real via ${VAR} (não hardcoded no git — mesma convenção de
-    # TELEGRAM_ALERT_CHAT_ID). Descoberto lendo a tabela sessions do Postgres
-    # (user_id = chat_id puro, ver coordinator/CLAUDE.md) em vez de getUpdates — o bot
-    # makima já está fazendo long-polling, então getUpdates sempre voltava vazio.
-    #
-    # `allow_from` (não `allowed_users` — 1ª correção, ver changelog em hermes/CLAUDE.md).
-    # Aceito tanto solto sob `telegram:` quanto aninhado sob `extra:` — gateway/config.py
-    # (`_merge_platform_map`) faz o bridge de `allow_from` do nível de cima pro `.extra`
-    # automaticamente. O que REALMENTE importa: quando esta chave existe (não é `None`),
-    # ela vira a AUTORIDADE ÚNICA de autorização do adaptador — curto-circuita
-    # `TELEGRAM_ALLOWED_USERS` (env var) e o pareamento (`hermes pairing approve`)
-    # completamente (`plugins/platforms/telegram/adapter.py`,
-    # `_is_user_authorized_from_message`: `if adapter_allow_from is not None: ...`, sem
-    # fallback pros outros mecanismos). Confirmado em produção: com
-    # `TELEGRAM_HERMES_ALLOWED_USER_ID` ausente do Environment, `${...}` não interpola,
-    # `allow_from` vira `["${TELEGRAM_HERMES_ALLOWED_USER_ID}"]` — uma string literal que
-    # não é `None` — e nega TODO MUNDO em silêncio, inclusive o dono do bot, mesmo com
-    # env var e pareamento configurados corretamente à parte. A causa raiz real do
-    # bloqueio persistente documentado nas revisões anteriores deste arquivo era essa: a
-    # variável simplesmente não estava setada no Environment da app Hermes no Dokploy.
-    # Ou seja: `TELEGRAM_HERMES_ALLOWED_USER_ID` é OBRIGATÓRIA sempre que este bloco
-    # `allow_from` existir — sem ela, o bot fica inacessível pra qualquer um.
+    # `allow_from`, quando existe, é a ÚNICA regra de quem pode falar com o bot. Se
+    # TELEGRAM_HERMES_ALLOWED_USER_ID faltar no Environment, vira o texto literal
+    # "${...}" e bloqueia todo mundo, inclusive o dono (incidente de ago/2026).
     extra:
       allow_from:
         - "${TELEGRAM_HERMES_ALLOWED_USER_ID}"
 
   whatsapp:
-    # Conector Baileys (sessão WhatsApp Web) — número dedicado, pareado via QR code
-    # (`hermes whatsapp` dentro do container). Sem config declarativa de token: a sessão
-    # pareada vive só no volume (whatsapp/session/creds.json).
-    #
-    # PROPOSITALMENTE sem `extra.allow_from` aqui — lição aprendida com o Telegram (ver
-    # comentário acima e "Causa raiz real do bloqueio" em hermes/CLAUDE.md):
-    # `plugins/platforms/whatsapp/adapter.py` usa a MESMA regra de precedência perigosa
-    # (`if "allow_from" in config.extra: ... `, "select by key *presence*" — comentário
-    # do próprio código-fonte) — se essa chave existisse aqui com um `${VAR}` e a env var
-    # não estivesse setada no Dokploy, bloquearia todo mundo em silêncio, do mesmo jeito
-    # que aconteceu no Telegram. O wizard `hermes whatsapp` já pergunta o número
-    # autorizado interativamente e grava em `WHATSAPP_ALLOWED_USERS` dentro do
-    # `$HERMES_HOME/.env` (arquivo do VOLUME, não deste repo) — a env var então vira a
-    # única fonte, sem risco de string-literal-não-interpolada. Ver "Como parear o
-    # WhatsApp" em hermes/CLAUDE.md.
+    # Sessão pareada por QR (Baileys), vive só no volume. SEM `allow_from` de propósito:
+    # o adaptador usa a mesma regra do Telegram e um `${VAR}` vazio trancaria tudo. A
+    # allowlist vem de WHATSAPP_ALLOWED_USERS no .env do volume (wizard `hermes whatsapp`).
+    # (Bloco vazio de propósito: a chave existir já basta.)
 
   webhook:
-    # Rotas de notificação genérica multi-canal (spec 064, User Story 5 / FR-011+FR-012)
-    # — usado pelo scheduler/ pra push determinístico (--deliver-only, sem LLM) em
-    # qualquer canal configurado. As rotas em si (notify-whatsapp/telegram/discord) são
-    # criadas via `hermes webhook subscribe` (estado dinâmico, vive no volume
-    # hermes_data — não neste arquivo estático). Alcançável só dentro da
-    # dokploy-network, sem porta pública/Traefik — mesmo isolamento do makima-mcp
-    # (ver mcp_servers/makima/CLAUDE.md). Ver scheduler/CLAUDE.md e scheduler/notify_channels.py.
+    # Rotas notify-<canal> usadas pelo scheduler/ (envio direto, sem LLM). As rotas em
+    # si vivem no volume (`hermes webhook subscribe`). Só na rede interna do Docker.
     enabled: true
     extra:
       port: 8644
       secret: "${WEBHOOK_SECRET}"
 
-  # Chat do app (webapp/Android) com a Makima. API compativel com OpenAI do gateway
-  # (`gateway/platforms/api_server.py`, lido no codigo da imagem em nov/2026; padrao 127.0.0.1:8642).
-  # So dentro da dokploy-network (sem porta publica nem Traefik): o makima-web chama
-  # http://makima-hermes:8642/v1/chat/completions com `Authorization: Bearer <key>` e
-  # `X-Hermes-Session-Id` (continuidade de sessao exige a key). As ferramentas chegam no stream
-  # como `event: hermes.tool.progress`.
-  # A KEY NAO FICA AQUI: `extra.key: "${VAR}"` NAO funciona (o gateway usa o texto literal, sem
-  # expandir; testado em nov/2026 -> 401). Sem `extra.key`, o servidor le o segredo `API_SERVER_KEY`
-  # do `.env` do perfil ($HERMES_HOME/.env, no volume hermes_data — sobrevive a deploy).
-  # O MESMO valor vai em HERMES_API_KEY do makima-web. Ver "Chat do app" em hermes/CLAUDE.md.
+  # Chat do app: o makima-web chama http://makima-hermes:8642/v1/chat/completions.
+  # A chave NÃO fica aqui (`extra.key: "${VAR}"` não é expandido → 401): vem de
+  # API_SERVER_KEY no .env do volume. Ver "Chat do app" em hermes/AGENTS.md.
   api_server:
     enabled: true
     extra:
@@ -250,14 +251,8 @@ platforms:
 
   discord:
     bot_token: "${DISCORD_BOT_TOKEN}"
-    # Diferente do Telegram/WhatsApp: `plugins/platforms/discord/adapter.py` usa
-    # semântica OR, não autoridade única — `_is_allowed_user()` checa o pareamento
-    # (`hermes pairing approve`) PRIMEIRO e incondicionalmente, antes mesmo de olhar
-    # `allow_from`/`DISCORD_ALLOWED_USERS`. Ou seja, mesmo que `allow_from` abaixo fique
-    # com um `${VAR}` não interpolado por engano, o pareamento continua funcionando como
-    # rede de segurança — não é o mesmo risco de lockout total do Telegram. Ainda assim,
-    # `DISCORD_HERMES_ALLOWED_USER_ID` PRECISA estar no Environment do Dokploy pra esta
-    # allowlist funcionar de verdade (mesma mecânica de interpolação do Telegram).
+    # No Discord o pareamento é checado antes do allow_from (semântica OU), então um
+    # `${VAR}` vazio aqui não tranca o dono.
     extra:
       allow_from:
         - "${DISCORD_HERMES_ALLOWED_USER_ID}"

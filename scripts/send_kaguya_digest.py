@@ -25,6 +25,7 @@ from agents.kaguya.digest import (
     SuggestionError,
     build_digest_context,
     build_whatsapp_digest,
+    discard_digest,
     generate_suggestion,
     persist_digest,
 )
@@ -50,14 +51,26 @@ def main() -> int:
 
     digest_text = build_whatsapp_digest(context, suggestion)
 
-    if not send_notification(digest_text, title="Kaguya · Seu dia", link="makima://kaguya", agent="kaguya", long=True, kind="kaguya_digest", dedup_key=f"kaguya_digest:{datetime.now(ZoneInfo('America/Sao_Paulo')).date()}"):
-        log.error("Falha ao enviar o digest: nenhum canal recebeu")
-        return 1
-
+    # Grava ANTES de enviar: quando a resposta do usuário chegar ("só a 1 e 3"), o Hermes
+    # precisa achar a sugestão pendente. Antes o envio vinha primeiro e, se a gravação
+    # falhasse, a resposta não tinha contra o que ser interpretada.
     try:
-        persist_digest(context["today"], suggestion["items"])
+        digest_id = persist_digest(context["today"], suggestion["items"])
     except Exception as exc:  # noqa: BLE001 — falha estrutural (DB)
         log.error("Falha ao persistir o digest em kaguya_digests: %s", exc)
+        return 1
+
+    hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    if not send_notification(
+        digest_text, title="Kaguya · Seu dia", link="makima://kaguya", agent="kaguya", long=True,
+        kind="kaguya_digest", dedup_key=f"kaguya_digest:{hoje}",
+    ):
+        log.error("Falha ao enviar o digest: nenhum canal recebeu")
+        # Não chegou a ninguém: tira de "pendente" para um "sim" solto não aplicar nada.
+        try:
+            discard_digest(digest_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Não consegui marcar o digest %s como expirado: %s", digest_id, exc)
         return 1
 
     print(f"[kaguya-digest] {len(suggestion['items'])} itens sugeridos")

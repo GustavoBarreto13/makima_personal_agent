@@ -1,3 +1,8 @@
+---
+name: frieren-livros
+description: "Livros e mangás (Frieren): começar/terminar leitura, registrar páginas ou capítulos, status, releitura, estante, estatísticas de leitura."
+---
+
 # Skill: Frieren — Livros
 
 Domínio de leitura do Makima. Todas as tools deste domínio vêm do servidor MCP
@@ -39,11 +44,3 @@ de leitura, histórico de um livro.
   pra não estranhar menções cruzadas em relatórios.
 - `add_book` aceita `person_ids` — use `find_people` da Komi antes de vincular um livro a
   uma pessoa (ex.: indicação de leitura).
-
-## Personalidade (herdada da Frieren original)
-
-Contemplativa, calma, tom levemente distante sobre o tempo que passa — mas a RESPOSTA
-FINAL segue o SOUL.md da Makima. A "voz" da Frieren vira o CONTEÚDO factual da resposta
-(página, status, estatística), não uma segunda persona narrando por cima.
-
-Referência completa de tools: `agents/frieren/CLAUDE.md`.

@@ -7,8 +7,14 @@ Rodar localmente (fora de Docker):
     uvicorn mcp_servers.makima.app:app --host 0.0.0.0 --port 8090
 """
 
+import functools
+import inspect
+import logging
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Any, Callable
 
+import anyio
+import anyio.to_thread
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
@@ -35,6 +41,93 @@ from mcp_servers.makima.registry import DOMAINS
 # código de negócio, independente do header Host. Nenhum cliente aqui é um navegador.
 _INSECURE_TRANSPORT = TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
+logger = logging.getLogger(__name__)
+
+# Nossas tools são funções SÍNCRONAS (psycopg2, requests, Gemini). O FastMCP chama função
+# síncrona direto no event loop, e o uvicorn tem um processo só: uma tool lenta (o
+# Conselho do Dia leva ~90s) travava os 12 domínios e o /healthz juntos. Por isso cada
+# tool roda numa thread separada (`_run_in_thread`), com teto de threads e de tempo.
+
+# Quantas tools rodam ao mesmo tempo. Cada uma pega uma conexão do pool do Postgres
+# (agents/db.py), então este número fica abaixo do tamanho do pool.
+_TOOL_LIMITER = anyio.CapacityLimiter(8)
+
+# Tempo máximo de uma tool comum, em segundos. O Hermes desiste em 300s; respondendo
+# antes, o modelo recebe uma mensagem útil em vez de um erro genérico de conexão.
+_DEFAULT_TIMEOUT_S = 30.0
+
+# Tools que chamam IA ou APIs externas lentas (MyAnimeList, TMDB) ganham mais tempo.
+_SLOW_TIMEOUT_S = 150.0
+_SLOW_TOOLS = frozenset({
+    "summarize_person_memory",
+    "leitura_emocional",
+    "refresh_anime_metadata",
+    "sync_metadata",
+})
+
+
+def _timeout_for(name: str) -> float:
+    """Devolver o tempo máximo (segundos) que a tool `name` pode levar.
+
+    Args:
+        name: Nome da função da tool.
+
+    Returns:
+        150s para geração por IA (`gerar_*`), sincronizações (`sync_*`) e as tools de
+        `_SLOW_TOOLS`; 30s para o resto.
+
+    Example:
+        >>> _timeout_for("gerar_conselho_do_dia")
+        150.0
+        >>> _timeout_for("list_accounts")
+        30.0
+    """
+    if name.startswith(("gerar_", "sync_")) or name in _SLOW_TOOLS:
+        return _SLOW_TIMEOUT_S
+    return _DEFAULT_TIMEOUT_S
+
+
+def _run_in_thread(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Embrulhar uma tool síncrona numa função async que roda em thread, com timeout.
+
+    `functools.wraps` copia nome, docstring e `__wrapped__`: o FastMCP lê a assinatura
+    da função original (inspect segue `__wrapped__`), então o schema que o Hermes vê
+    não muda nada. Tools que já são async passam direto.
+
+    Args:
+        fn: A função da tool, como está no `toolset.py` do agente.
+
+    Returns:
+        Uma função async com o mesmo nome, docstring e parâmetros.
+    """
+    if inspect.iscoroutinefunction(fn):
+        return fn
+
+    timeout = _timeout_for(fn.__name__)
+
+    @functools.wraps(fn)
+    async def _wrapper(**kwargs: Any) -> Any:
+        try:
+            with anyio.fail_after(timeout):
+                # abandon_on_cancel: se estourar o tempo, a resposta volta já e a
+                # thread termina sozinha em segundo plano (Python não mata thread).
+                return await anyio.to_thread.run_sync(
+                    functools.partial(fn, **kwargs),
+                    limiter=_TOOL_LIMITER,
+                    abandon_on_cancel=True,
+                )
+        except TimeoutError:
+            logger.warning("tool %s passou de %ss", fn.__name__, timeout)
+            # Dict com status/hint no mesmo formato de erro que as tools já usam:
+            # o modelo entende e explica ao usuário em vez de tentar de novo às cegas.
+            return {
+                "status": "error",
+                "message": f"A operação demorou mais de {int(timeout)}s e foi interrompida.",
+                "hint": "Pode ter sido gravada mesmo assim: confira antes de repetir.",
+            }
+
+    return _wrapper
+
 
 async def _healthz(_request):
     return JSONResponse({"status": "ok"})
@@ -58,7 +151,8 @@ def _build_domain_app(name: str, tools: list):
         stateless_http=True,
     )
     for tool in tools:
-        server.tool()(tool)
+        # Cada tool roda em thread com timeout (ver _run_in_thread).
+        server.tool()(_run_in_thread(tool))
     return server.streamable_http_app()
 
 
@@ -70,37 +164,23 @@ def _build_calendar_app():
     """
     from mcp_servers.calendar.server import mcp as calendar_mcp
 
-    calendar_mcp.settings.streamable_http_path = "/"
-    calendar_mcp.settings.transport_security = _INSECURE_TRANSPORT
-    calendar_mcp.settings.stateless_http = True  # mesma razão dos domínios (ver _build_domain_app)
-    return calendar_mcp.streamable_http_app()
-
-
-def _build_legacy_app():
-    """Monta a ponte legada (Etapa E2), se o módulo já existir.
-
-    Encolhe/desaparece conforme os domínios migram para seu próprio toolset.py — por
-    isso o import é condicional em vez de uma dependência direta no topo do arquivo.
-    """
-    try:
-        from mcp_servers.makima.legacy import mcp as legacy_mcp
-    except ImportError:
-        return None
-
-    legacy_mcp.settings.streamable_http_path = "/"
-    legacy_mcp.settings.transport_security = _INSECURE_TRANSPORT
-    legacy_mcp.settings.stateless_http = True  # mesma razão dos domínios (ver _build_domain_app)
-    return legacy_mcp.streamable_http_app()
+    # As tools do Calendar também são síncronas (API do Google pode travar): em vez de
+    # servir o FastMCP original, criamos um novo com as MESMAS funções, passando pelo
+    # mesmo embrulho de thread + timeout dos outros domínios. O nome do servidor
+    # ("google_calendar") continua igual.
+    funcoes = [tool.fn for tool in calendar_mcp._tool_manager.list_tools()]
+    return _build_domain_app(calendar_mcp.name, funcoes)
 
 
 def _build_domain_apps() -> dict:
+    """Montar um app HTTP por domínio + o do Calendar.
+
+    A ponte legada (/mcp/legacy, Etapa E2) deixou de ser montada em dez/2026: não
+    roteava mais nada desde a E6 e carregava o ADK inteiro na memória deste processo.
+    O módulo legacy.py só é apagado na Etapa E7.
+    """
     apps = {name: _build_domain_app(name, tools) for name, tools in DOMAINS.items()}
     apps["calendar"] = _build_calendar_app()
-
-    legacy_app = _build_legacy_app()
-    if legacy_app is not None:
-        apps["legacy"] = legacy_app
-
     return apps
 
 

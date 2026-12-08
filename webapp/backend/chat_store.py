@@ -62,6 +62,42 @@ def list_messages(email: str, limit: int = 60) -> list[dict]:
     return list(reversed(out))
 
 
+def delete_message(email: str, message_id: int) -> None:
+    """Apagar uma mensagem do usuário (usado quando o Hermes falha e a pergunta ficaria sem resposta)."""
+    ensure_table()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM app_chat_messages WHERE email = %s AND id = %s", (email, message_id))
+
+
+def session_anchor(email: str) -> tuple[str, int | None]:
+    """Devolver a data local de hoje e o id da primeira mensagem de hoje deste usuário.
+
+    O chat do app monta o id da sessão do Hermes com esses dois valores. Assim a sessão
+    vira sozinha a cada dia (o Hermes guarda a data em que a conversa começou e errava
+    "hoje" numa sessão aberta há semanas) e, depois de "limpar histórico", a primeira
+    mensagem nova tem outro id e abre uma sessão nova lá também.
+
+    Args:
+        email: Usuário logado.
+
+    Returns:
+        `("AAAA-MM-DD", id)` com a data em America/Sao_Paulo; `id` é `None` se ainda não
+        há mensagem hoje.
+    """
+    ensure_table()
+    rows = run_select(
+        """
+        SELECT (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AS hoje,
+               (SELECT MIN(id) FROM app_chat_messages
+                 WHERE email = %(e)s
+                   AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date
+                       = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date) AS primeira
+        """,
+        {"e": email},
+    )
+    return rows[0]["hoje"].isoformat(), rows[0]["primeira"]
+
+
 def clear_messages(email: str) -> int:
     """Apaga todo o histórico deste usuário. Devolve quantas mensagens saíram."""
     ensure_table()

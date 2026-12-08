@@ -33,12 +33,34 @@ services:
       # Único volume de estado — sessões, memória (MEMORY.md/USER.md), pareamento do
       # WhatsApp. Sobrevive a redeploy (constraint do plan.md).
       - hermes_data:/opt/data
-      # Templates estáticos versionados neste repo, montados read-only por cima do
-      # volume — config.yaml/SOUL.md/skills continuam em git, nunca editados a mão
-      # dentro do container.
+      # config.yaml e SOUL.md versionados neste repo, montados read-only por cima do
+      # volume (o Hermes só os procura dentro de $HERMES_HOME, por isso o mount é de
+      # arquivo). ATENÇÃO: mount de arquivo prende o inode — quando o Dokploy re-clona o
+      # repo, o container antigo continua lendo a versão apagada. Por isso o deploy
+      # PRECISA recriar o container (Custom Command com --force-recreate, ver
+      # hermes/AGENTS.md § Deploy) e o healthcheck abaixo acusa quando isso não aconteceu.
       - ./hermes/config.yaml:/opt/data/config.yaml:ro
       - ./hermes/SOUL.md:/opt/data/SOUL.md:ro
-      - ./hermes/skills:/opt/data/skills:ro
+      # Skills do repo numa pasta PRÓPRIA (lida via `skills.external_dirs` no config).
+      # /opt/data/skills fica gravável no volume para as skills que a Makima aprende
+      # sozinha (background_review/curator) — antes ela tentava gravar ali e falhava.
+      - ./hermes/skills:/opt/makima-skills:ro
+    healthcheck:
+      # Saudável = (1) os arquivos montados ainda existem no host (contagem de links
+      # do inode > 0; 0 quer dizer que o deploy re-clonou o repo sem recriar o
+      # container e o bot está lendo config/SOUL velhos), (2) as skills do repo estão
+      # visíveis e (3) a API do gateway responde.
+      test:
+        - CMD-SHELL
+        - >-
+          [ "$$(stat -c %h /opt/data/config.yaml)" != "0" ]
+          && [ "$$(stat -c %h /opt/data/SOUL.md)" != "0" ]
+          && [ -f /opt/makima-skills/kaguya-tarefas/SKILL.md ]
+          && curl -fsS -o /dev/null http://127.0.0.1:8642/health
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     networks:
       - dokploy-network
 

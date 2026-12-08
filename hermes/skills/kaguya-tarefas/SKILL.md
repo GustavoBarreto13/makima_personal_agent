@@ -1,3 +1,8 @@
+---
+name: kaguya-tarefas
+description: "Tarefas e agenda (Kaguya): criar/concluir tarefas, compromissos, o que tenho hoje/amanhã, Meu Dia, hábitos, metas, experimentos, foco, GTD, respostas ao resumo da manhã."
+---
+
 # Skill: Kaguya — Tarefas e Agenda
 
 Domínio de tarefas e agenda do Makima. Tools deste domínio vêm de dois servidores MCP:
@@ -48,9 +53,10 @@ tempo livre; um job fecha sozinho os eventos de dias passados. Para "o que está
 - Capture em linguagem natural e ECOE a interpretação: título, lista, prioridade e data
   assumidos. Prioridades: 0 nenhuma · 1 baixa · 2 média · 3 alta. Datas em
   `AAAA-MM-DD`, fuso `America/Sao_Paulo`.
-- Antes de resolver qualquer data relativa ("amanhã", "sexta que vem", "daqui a 3 dias"),
-  chame `get_current_datetime` — não confie na linha "Conversation started" do contexto,
-  ela é a data em que a conversa começou, não necessariamente hoje.
+- Datas relativas ("amanhã", "sexta que vem", "daqui a 3 dias"): use a data/hora que vem
+  no início de cada mensagem do usuário. Se ela não estiver lá, chame `get_current_datetime`.
+  Nunca use a linha "Conversation started" do contexto: é a data em que a conversa
+  começou, não necessariamente hoje.
 - Listas são resolvidas dinamicamente por nome (prefixo) via `list_projects()` — nunca
   hardcode.
 - `needs_cascade` no retorno de `complete_task` NÃO é erro — é pedido de confirmação
@@ -80,11 +86,11 @@ tempo livre; um job fecha sozinho os eventos de dias passados. Para "o que está
 
 ## Digest matinal (respostas ao resumo do dia)
 
-Todo dia às 07:00 (America/Sao_Paulo) o usuário recebe pelo WhatsApp um resumo (vencidas,
-hoje, Próximas Ações, Rápidas, agenda) com uma **sugestão numerada** de plano para o dia
-(`scripts/send_kaguya_digest.py` → `scheduler`). O envio é um push direto
-(`--deliver-only`, não passa por você) — mas a RESPOSTA do usuário chega normal, como
-qualquer mensagem de WhatsApp, e é você quem decide o que fazer com ela.
+Todo dia às 07:00 (America/Sao_Paulo) o usuário recebe um resumo (vencidas, hoje,
+Próximas Ações, Rápidas, agenda) com uma **sugestão numerada** de plano para o dia, pelos
+canais escolhidos na Central de Avisos (app, Discord, Telegram ou WhatsApp). O envio é
+direto, não passa por você — mas a RESPOSTA do usuário chega como qualquer mensagem, e é
+você quem decide o que fazer com ela.
 
 Hábitos NÃO aparecem mais nesse resumo (spec 067) — o alerta de hábito virou o próprio
 evento no Google Calendar ("Kaguya — Hábitos"), no dia/hora certos configurados por
@@ -110,5 +116,3 @@ hábito, em vez de uma linha genérica "pendente hoje" que ignorava a frequênci
   conclui a tarefa e lança a despesa).
 - Despesa futura com data → registre na Nami primeiro, depois `create_expense_reminder`
   na Kaguya.
-
-Referência completa de tools: `agents/kaguya/CLAUDE.md`.

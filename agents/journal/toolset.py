@@ -25,21 +25,85 @@ from agents.journal.tools import (
     create_emotion,
     list_emotion_logs,
     create_emotion_log,
-    update_emotion_log,
     delete_emotion_log,
     get_emotion_stats,
     set_favorite,
     list_favorite_days,
     list_letters,
     create_letter,
-    update_letter,
     seal_letter,
     delete_letter,
 )
+from agents.journal.tools import update_emotion_log as _update_emotion_log
+from agents.journal.tools import update_letter as _update_letter
 # Spec 076 — tools pensadas para o chat (resolvem @pessoas e /referências do texto livre).
 from agents.journal.chat_tools import CHAT_TOOLS
 # "Não ditos" — registrar/consultar/dar desfecho ao que não foi dito para alguém.
 from agents.journal.tools_unsaid import create_unsaid, list_all_unsaid, resolve_unsaid
+
+# As duas funções abaixo são versões para o MCP de funções que recebem ``**fields``: o
+# FastMCP transformava ``**fields`` num parâmetro de texto obrigatório "fields" e as
+# tools nunca funcionavam pelo Hermes. Cada campo vira um parâmetro opcional; ``None``
+# (não passado) não mexe. As originais seguem em agents/journal/tools.py para o webapp.
+
+
+def update_emotion_log(
+    log_id: int,
+    emotion_id: int | None = None,
+    intensity: int | None = None,
+    situation: str | None = None,
+    automatic_thought: str | None = None,
+    adaptive_response: str | None = None,
+    reappraised_intensity: int | None = None,
+) -> dict:
+    """Completar ou corrigir um registro emocional (só os campos passados mudam).
+
+    Args:
+        log_id: ID do registro (de ``list_emotion_logs``/``listar_registros_emocionais``).
+        emotion_id: Nova emoção (de ``list_emotions``).
+        intensity: Intensidade 0–10.
+        situation: O que aconteceu.
+        automatic_thought: Pensamento automático.
+        adaptive_response: Resposta adaptativa (o pensamento alternativo).
+        reappraised_intensity: Intensidade 0–10 depois de reavaliar.
+
+    Returns:
+        ``{"status": "ok", "log": {...}}`` ou ``{"status": "error", "message": str}``.
+    """
+    candidatos = {
+        "emotion_id": emotion_id, "intensity": intensity, "situation": situation,
+        "automatic_thought": automatic_thought, "adaptive_response": adaptive_response,
+        "reappraised_intensity": reappraised_intensity,
+    }
+    campos = {chave: valor for chave, valor in candidatos.items() if valor is not None}
+    return _update_emotion_log(log_id, **campos)
+
+
+def update_letter(
+    letter_id: int,
+    recipient: str | None = None,
+    title: str | None = None,
+    body: str | None = None,
+    font: str | None = None,
+    person_ids: list[str] | None = None,
+) -> dict:
+    """Editar uma carta em rascunho (só os campos passados mudam; lacrada não muda).
+
+    Args:
+        letter_id: ID da carta (de ``listar_cartas``).
+        recipient: Destinatário.
+        title: Título.
+        body: Texto inteiro da carta (substitui o texto atual).
+        font: ``normal``, ``roteiro`` ou ``cursiva``.
+        person_ids: Pessoas da Komi vinculadas; passada, SUBSTITUI os vínculos atuais.
+
+    Returns:
+        ``{"status": "ok", "letter": {...}}`` ou ``{"status": "error", "message": str}``.
+    """
+    candidatos = {"recipient": recipient, "title": title, "body": body, "font": font}
+    campos = {chave: valor for chave, valor in candidatos.items() if valor is not None}
+    return _update_letter(letter_id, person_ids=person_ids, **campos)
+
 
 TOOLS = [
     get_or_create_page,

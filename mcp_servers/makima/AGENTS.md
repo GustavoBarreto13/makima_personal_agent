@@ -7,12 +7,10 @@
 Calendar pelo protocolo MCP, para qualquer cliente MCP consumir — o cliente real em
 produção é o Hermes Agent (`hermes/config.yaml::mcp_servers`).
 
-Status: **Etapas E1, E2 e E6 entregues**, mais a ativação da Violet (fora do roteiro
-original da spec 064, feita a pedido do usuário logo depois da E6) — os 11 domínios de
-agente (os 10 originais + a Yato, spec 066) têm `toolset.py` próprio e estão em `registry.py::DOMAINS`; `legacy.py` (ponte
-ADK, Etapa E2) segue montada mas com `_LEGACY_DOMAIN_AGENTS` vazia, sem nenhum domínio
-pra rotear — só é removida de fato na Etapa E7. Ver `ROADMAP.md` (linha da fase 064)
-para o estado das demais etapas.
+Status: **Etapas E1, E2 e E6 entregues**, mais a ativação da Violet — os 11 domínios de agente
+(os 10 originais + a Yato, spec 066) têm `toolset.py` próprio e estão em `registry.py::DOMAINS`.
+Desde dez/2026 a ponte legada (`/mcp/legacy`) **não é mais montada** (não roteava nada desde a E6 e
+carregava o ADK inteiro na memória); o arquivo `legacy.py` só é apagado na Etapa E7. Ver `ROADMAP.md`.
 
 ---
 
@@ -44,11 +42,33 @@ montado como sub-app Starlette sob `/mcp/<domínio>`:
 | `/mcp/kurisu` | `agents/kurisu/toolset.py` + `item_note_tools.py` + `caderno_tools.py` | E6 (`buscar_na_base`) + spec 080 (`anotar_no_item` e, na fatia 6, `buscar_notas`/`ler_nota`/`criar_nota`/`anexar_na_nota`/`anexar_na_nota_do_dia` do Caderno, só neste host, só acrescentam; o `kurisu_agent` ADK continua somente leitura) |
 | `/mcp/journal` | `agents/journal/toolset.py` (`violet_agent` — pacote continua `journal`, personalidade Violet) | Ativação da Violet, fora da E6 |
 | `/mcp/calendar` | `mcp_servers/calendar/server.py` (reaproveitado — só muda transporte, stdio→HTTP) | E1 |
-| `/mcp/legacy` | `legacy.py` — 1 tool (`perguntar_makima_legado`), sem domínio pra rotear | E2, some na E7 |
+| ~~`/mcp/legacy`~~ | `legacy.py` — não montado desde dez/2026; arquivo some na E7 | E2 |
 
 `registry.py` é o ponto único de verdade sobre quais domínios têm `toolset.py` próprio
-— `app.py` itera `DOMAINS` para montá-los; `calendar` e `legacy` são casos especiais,
-montados à parte (não vêm de um `toolset.py` de agente).
+— `app.py` itera `DOMAINS` para montá-los; `calendar` é o caso especial, montado à parte
+(não vem de um `toolset.py` de agente).
+
+### Tools em thread, com timeout (dez/2026)
+
+As tools são funções **síncronas** (psycopg2, requests, Gemini) e o FastMCP chama função síncrona
+direto no event loop; com um processo uvicorn só, uma `gerar_conselho_do_dia` (~90s) travava os 12
+domínios e o `/healthz`. `app.py::_run_in_thread` embrulha cada tool (inclusive as do Calendar, que
+são remontadas num FastMCP novo com as mesmas funções) numa função async que:
+
+- roda a tool numa thread (`anyio.to_thread.run_sync`), no máximo **8 ao mesmo tempo**
+  (`_TOOL_LIMITER`, abaixo do pool do banco);
+- desiste em **30s** (150s para `gerar_*`, `sync_*`, `summarize_person_memory`, `leitura_emocional`,
+  `refresh_anime_metadata`, `sync_metadata`) e devolve `{"status": "error", "message", "hint"}` —
+  o Hermes espera até 300s, então ele recebe um erro legível em vez de uma conexão caída;
+- preserva nome, docstring e assinatura (`functools.wraps`): o schema que o Hermes vê não muda.
+
+No banco: `connect_timeout` de 5s em toda conexão (`DB_CONNECT_TIMEOUT`) e `statement_timeout` de
+15s **só neste serviço** (`DB_STATEMENT_TIMEOUT_MS=15000` no `docker-compose.yml`; `agents/db.py`).
+
+**Nenhuma tool pode ter `**kwargs` ou `*args`**: o FastMCP transforma `**kwargs` num parâmetro de
+texto obrigatório e a tool nunca funciona. As três que tinham (`update_person`, `update_emotion_log`,
+`update_letter`) ganharam versões com parâmetros explícitos no `toolset.py` do agente; o teste
+`tests/test_mcp_makima_robustez.py::test_nenhuma_tool_usa_kwargs` barra casos novos.
 
 ### `agents/<nome>/toolset.py`
 

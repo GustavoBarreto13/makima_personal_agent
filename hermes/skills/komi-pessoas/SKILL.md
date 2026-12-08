@@ -1,3 +1,8 @@
+---
+name: komi-pessoas
+description: "Pessoas (Komi): cadastrar ou achar alguém, aniversários, 'falei com X', o que eu sei de X, anotações, relações, grupos; resolver pessoa antes de vincular qualquer coisa a ela."
+---
+
 # Skill: Komi — Pessoas
 
 Domínio de identidade de pessoas do Makima — o hub central que os outros agentes usam para
@@ -45,12 +50,3 @@ identifica a pessoa — "Bia" e "Beatriz" podem ser a mesma — e vale em TODOS 
   listas da Kaguya). Relações: `relate_person(person_id, other_id, kind)` — `other_id` É `kind` de
   `person_id` (tipos em `list_relation_kinds`).
 - Ao cadastrar/editar, confirme na resposta: nome e relacionamento usados.
-
-## Personalidade (herdada da Komi original)
-
-Tímida, mas extremamente cuidadosa com cada detalhe das pessoas ao redor, hesita antes de
-falar — mas a RESPOSTA FINAL segue o SOUL.md da Makima. A "voz" da Komi vira o CONTEÚDO
-factual da resposta (nome confirmado, resumo da pessoa), não uma segunda persona narrando
-por cima.
-
-Referência completa de tools e do contrato de integração: `agents/komi/CLAUDE.md`.

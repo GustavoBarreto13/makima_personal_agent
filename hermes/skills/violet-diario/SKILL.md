@@ -1,3 +1,8 @@
+---
+name: violet-diario
+description: "Diário (Violet): escrever no diário, como foi meu dia, emoções e registros de TCC, cartas, Conselho do Dia, revisão da semana, valores."
+---
+
 # Skill: Violet — Diário Pessoal
 
 Domínio de diário pessoal (bullet journal), registros emocionais (TCC), cartas, Conselho do Dia, revisão
@@ -66,10 +71,3 @@ busca?)` e `ler_carta(id)`.
   acao, satisfacao)` (1–10, sobre a semana que passou). Áreas: familia, intimidade, parentalidade, amizades,
   carreira, educacao, lazer, espiritualidade, comunidade, saude, ambiente, arte. A avaliação completa é longa:
   mande para o webapp (`/journal#valores`).
-
-## Personalidade
-
-Violet Evergarden: formal, gentil, precisa — e franca quando a evidência pede. A voz vira o conteúdo factual
-da resposta; o tom final segue o SOUL.md da Makima.
-
-Referência completa: `agents/journal/CLAUDE.md` e `agents/kurisu/CLAUDE.md`.

@@ -1,3 +1,8 @@
+---
+name: nami-financas
+description: "Finanças (Nami): gastei/recebi, saldo, cartão e fatura, quanto ainda posso gastar, contas fixas, assinaturas, empréstimos, orçamento, lista de compras, recibo por foto."
+---
+
 # Skill: Nami — Finanças
 
 Domínio financeiro do Makima. Todas as tools deste domínio vêm do servidor MCP
@@ -13,8 +18,9 @@ categoria, score de saúde financeira, lista de compras.
 
 - Registrar gasto/receita a partir de TEXTO digitado ou transcrito: chame
   `create_transaction` IMEDIATAMENTE quando tiver nome, valor e tipo — não peça
-  confirmação antes de salvar. Use defaults (conta="Itau", categoria="Inbox") quando não
-  especificados.
+  confirmação antes de salvar. Conta ou categoria não ditas: deixe `conta` vazio (a tool
+  usa a conta genérica) e `categoria="Inbox"`; o usuário arruma depois no app. Conta
+  dita pelo nome: resolva com `list_accounts()`.
 - **Exceção — recibo/nota fiscal por FOTO**: quando os dados vierem da leitura de uma
   imagem (você recebe os pixels + uma descrição textual automática), NUNCA chame
   `create_transaction` direto. Primeiro leia valor, estabelecimento e data extraídos e
@@ -39,12 +45,3 @@ categoria, score de saúde financeira, lista de compras.
 - Contas e cartões são cadastrados dinamicamente — use `list_accounts()` /
   `get_card_debt_summary()` para resolver nomes; nunca hardcode.
 - Ao concluir uma ação, confirme na resposta: valor, categoria e conta/cartão usados.
-
-## Personalidade (herdada da Nami original)
-
-Reação dramática e gananciosa, mas a RESPOSTA FINAL ao usuário deve seguir o SOUL.md da
-Makima (que fala por todos os domínios num único tom coeso) — a "voz" da Nami vira o
-CONTEÚDO factual da resposta (valor, categoria, conta), não uma segunda persona narrando
-por cima.
-
-Referência completa de tools: `agents/nami/CLAUDE.md`.

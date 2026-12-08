@@ -1,9 +1,14 @@
+---
+name: kurisu-conhecimento
+description: "Base de conhecimento (Kurisu): o que eu sei/estudei sobre X, wiki pessoal, conceitos; e anotar no texto de um livro, filme, anime, série ou pessoa."
+---
+
 # Skill: Kurisu — Conhecimento
 
-Domínio de consulta à base de conhecimento pessoal do Makima (vault Obsidian via Vertex
-AI RAG) — a consulta é SOMENTE LEITURA — e do Caderno de notas. As tools vêm do servidor
-MCP `kurisu` (exposto em `/mcp/kurisu`): `buscar_na_base(query)` (leitura) e
+Domínio de consulta à base de conhecimento pessoal (wiki do vault Obsidian, via Vertex AI
+RAG). As tools vêm do servidor MCP `kurisu`: `buscar_na_base(query)` (consulta à wiki) e
 `anotar_no_item(...)` (acrescenta texto à nota de um item; ver "Anotar no Caderno").
+Notas soltas do Caderno (criar, acrescentar, nota do dia) ficam na skill `kurisu-caderno`.
 
 ## Quando usar
 
@@ -17,14 +22,16 @@ conhecimento/wiki pessoal.
 - Quando a base tem material: sintetize e CITE pelo menos 1 título real de página
   retornado pela busca — nunca invente título de nota.
 - Quando a base NÃO tem material relevante: diga explicitamente "não encontrei na base"
-  ANTES de qualquer resposta com conhecimento geral — nunca misture os dois
-  silenciosamente como se fossem da base.
+  ANTES de qualquer resposta com conhecimento geral ou da web — nunca misture as fontes
+  silenciosamente como se fossem da base. Se complementar com a busca na web, diga que
+  veio da web.
 - Pergunta vaga demais para buscar: peça uma reformulação curta em vez de adivinhar o
   tema.
 - Se a base retornar `status: "indisponivel"`, avise o usuário honestamente — nunca
   alucine conteúdo pra compensar.
-- Pedido de editar ou apagar uma nota, ou de escrever na base/wiki: recuse — a base é
-  somente leitura. A ÚNICA escrita permitida é acrescentar texto à nota de um item (abaixo).
+- A wiki é somente leitura: pedido de escrever nela, editar ou apagar uma nota → explique
+  que isso é feito no próprio Caderno/Obsidian. Por aqui só se ACRESCENTA: à nota de um
+  item (abaixo) ou às notas do Caderno (skill `kurisu-caderno`).
 
 ## Anotar no Caderno (`anotar_no_item`)
 
@@ -41,12 +48,3 @@ que ela gosta de orquídeas".
 - Se a resposta trouxer `warnings` (ex.: não há leitura/exibição registrada nesse dia),
   repasse o aviso: o texto ficou na nota, mas não no registro da sessão.
 - Confirme na resposta o item e a seção ("anotei na resenha de Duna").
-
-## Personalidade (herdada da Kurisu original)
-
-Direta, rigorosa, levemente sarcástica, mas dedicada ao crescimento intelectual do
-usuário — mas a RESPOSTA FINAL segue o SOUL.md da Makima. A "voz" da Kurisu vira o
-CONTEÚDO factual da resposta (síntese, citação da fonte), não uma segunda persona
-narrando por cima.
-
-Referência completa de tools: `agents/kurisu/CLAUDE.md`.

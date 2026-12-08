@@ -107,7 +107,7 @@ def test_stream_ok_encaminha_texto_cartao_e_salva(monkeypatch):
     monkeypatch.setattr(chat_router.config, "HERMES_API_KEY", "segredo")
     with patch.object(chat_router.httpx, "stream", fake_stream), \
          patch.object(chat_router.chat_store, "add_message", side_effect=lambda *a, **k: saved.append(a) or len(saved)), \
-         patch.object(chat_router.chat_store, "list_messages", return_value=[{"role": "user", "content": "lança 32 no ifood"}]):
+         patch.object(chat_router.chat_store, "session_anchor", return_value=("2026-12-08", 1)):
         r = client.post("/api/chat/stream", json={"message": "lança 32 no ifood"})
     assert real_stream is not None
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
@@ -115,7 +115,9 @@ def test_stream_ok_encaminha_texto_cartao_e_salva(monkeypatch):
     assert [e for e, _ in ev] == ["delta", "action", "delta", "done"]
     assert ev[1][1]["agent"] == "nami"
     assert seen["url"] == "http://hermes.test/v1/chat/completions" and seen["auth"] == "Bearer segredo"
-    assert seen["session"] == "app:test@example.com" and seen["body"]["stream"] is True
+    # Sessão do dia (data + 1ª mensagem de hoje) e só a mensagem nova no corpo.
+    assert seen["session"] == "app:test@example.com:2026-12-08:1" and seen["body"]["stream"] is True
+    assert seen["body"]["messages"] == [{"role": "user", "content": "lança 32 no ifood"}]
     # gravou a pergunta e a resposta completa, com o cartão
     assert saved[0][1] == "user" and saved[1][1] == "assistant"
     assert saved[1][2] == "Feito. Lancei R$ 32." and saved[1][3][0]["tool"] == "create_transaction"
@@ -124,18 +126,21 @@ def test_stream_ok_encaminha_texto_cartao_e_salva(monkeypatch):
 def test_stream_hermes_fora_do_ar_vira_evento_de_erro_sem_salvar_resposta(monkeypatch):
     monkeypatch.setattr(chat_router.config, "HERMES_API_URL", "http://hermes.test")
     saved: list[tuple] = []
+    apagadas: list[int] = []
 
     def boom(method, url, **kw):
         raise httpx.ConnectError("sem rota")
 
     with patch.object(chat_router.httpx, "stream", boom), \
-         patch.object(chat_router.chat_store, "add_message", side_effect=lambda *a, **k: saved.append(a) or 1), \
-         patch.object(chat_router.chat_store, "list_messages", return_value=[]):
+         patch.object(chat_router.chat_store, "add_message", side_effect=lambda *a, **k: saved.append(a) or 7), \
+         patch.object(chat_router.chat_store, "session_anchor", return_value=("2026-12-08", 7)), \
+         patch.object(chat_router.chat_store, "delete_message", side_effect=lambda e, i: apagadas.append(i)):
         r = client.post("/api/chat/stream", json={"message": "oi"})
     assert r.status_code == 200
     ev = _events(r.text)
     assert ev == [("error", {"message": "Não consegui falar com a Makima agora. Tente de novo em instantes."})]
     assert [s[1] for s in saved] == ["user"]  # só a pergunta
+    assert apagadas == [7]  # e ela sai do histórico para não ficar sem resposta
 
 
 def test_historico_e_limpar():

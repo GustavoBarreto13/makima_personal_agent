@@ -25,9 +25,9 @@ from agents.komi.tools import (
     restore_person,
     set_birthday,
     update_important_date,
-    update_person,
     upcoming_birthdays,
 )
+from agents.komi.tools import update_person as _update_person
 from agents.komi.tools_categories import create_category, list_categories
 from agents.komi.tools_interactions import list_interactions, log_interaction
 from agents.komi.tools_merge import find_duplicates, merge_people, preview_merge
@@ -105,6 +105,69 @@ def relate_person(person_id: str, other_id: str, kind: str) -> dict:
         ``{"status": "ok", "created": bool}`` ou ``{"status": "error", "message": ...}``.
     """
     return relate_people(other_id, person_id, kind)
+
+
+def update_person(
+    person_id: str,
+    name: str | None = None,
+    nickname: str | None = None,
+    full_name: str | None = None,
+    relationship: str | None = None,
+    category: str | None = None,
+    context: str | None = None,
+    phone: str | None = None,
+    email: str | None = None,
+    instagram: str | None = None,
+    telegram: str | None = None,
+    city: str | None = None,
+    avatar_url: str | None = None,
+    birth_day: int | None = None,
+    birth_month: int | None = None,
+    birth_year: int | None = None,
+    birthday_remind_days: int | None = None,
+    notes: str | None = None,
+) -> dict:
+    """Atualizar campos do perfil de uma pessoa (só os campos passados mudam).
+
+    Versão para o MCP de ``agents.komi.tools.update_person``: lá os campos chegam por
+    ``**campos``, que o FastMCP transformava num parâmetro de texto obrigatório chamado
+    "campos" — e a tool nunca funcionava pelo Hermes. Aqui cada campo é um parâmetro
+    opcional; ``None`` (não passado) não mexe, texto vazio limpa o campo.
+
+    Args:
+        person_id: UUID da pessoa (de ``resolve_person``/``find_people``).
+        name: Nome (como o usuário chama a pessoa).
+        nickname: Apelido.
+        full_name: Nome completo.
+        relationship: Texto livre do relacionamento.
+        category: Slug do relacionamento (ver ``list_categories``).
+        context: Espaço: ``personal``, ``work`` ou ``both``.
+        phone: Telefone.
+        email: E-mail.
+        instagram: Usuário do Instagram.
+        telegram: Usuário do Telegram.
+        city: Cidade.
+        avatar_url: URL da foto.
+        birth_day: Dia do aniversário (1–31). Prefira ``set_birthday`` para aniversário.
+        birth_month: Mês do aniversário (1–12).
+        birth_year: Ano de nascimento (opcional).
+        birthday_remind_days: Dias de antecedência do lembrete (0 = no dia).
+        notes: ACRESCENTA uma anotação (não substitui nada).
+
+    Returns:
+        ``{"status": "ok", "message": ...}`` ou ``{"status": "error", "message": ...}``.
+    """
+    # Junta só o que veio preenchido: None = "não mexer" (atualização parcial).
+    candidatos = {
+        "name": name, "nickname": nickname, "full_name": full_name,
+        "relationship": relationship, "category": category, "context": context,
+        "phone": phone, "email": email, "instagram": instagram, "telegram": telegram,
+        "city": city, "avatar_url": avatar_url, "birth_day": birth_day,
+        "birth_month": birth_month, "birth_year": birth_year,
+        "birthday_remind_days": birthday_remind_days, "notes": notes,
+    }
+    campos = {chave: valor for chave, valor in candidatos.items() if valor is not None}
+    return _update_person(person_id, **campos)
 
 
 TOOLS = [

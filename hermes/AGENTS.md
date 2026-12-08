@@ -1,23 +1,81 @@
 # AGENTS.md — hermes/
 
-Arquivos versionados do Hermes Agent (Etapa E3/E4 da spec 064). **Nenhum destes arquivos
-é lido automaticamente** — são templates copiados/mesclados manualmente em
-`$HERMES_HOME` (`/opt/data` dentro do container `makima-hermes`, volume nomeado
-`hermes_data`) na primeira configuração, ou montados como bind mount read-only via
-`docker-compose.hermes.yml` (ver serviço `hermes` nesse arquivo, separado do
-`docker-compose.yml` principal — ver seção abaixo sobre o porquê).
+Arquivos versionados do Hermes Agent (spec 064), **em produção**: o Hermes atende
+Telegram, WhatsApp, Discord e o chat do app (`hermes:v0.20.0`, container `makima-hermes`,
+app própria no Dokploy via `docker-compose.hermes.yml`). Estes arquivos **são lidos** pelo
+bot, por bind mount somente leitura:
 
-**O backend que o Hermes vai consumir (Etapas E1/E2, `makima-mcp`) já está em produção
-e verificado** — `tools/list` correto nos 4 domínios (`nami`/`kaguya`/`calendar`/`legacy`),
-`401` sem token, handshake `initialize` completo testado com `curl` real contra a VPS.
-Detalhes e os 3 bugs de produção achados/corrigidos no processo:
-`mcp_servers/makima/AGENTS.md`.
+| Arquivo do repo | Dentro do container | Observação |
+|---|---|---|
+| `config.yaml` | `/opt/data/config.yaml` | mount de arquivo (o Hermes só procura em `$HERMES_HOME`) |
+| `SOUL.md` | `/opt/data/SOUL.md` | idem |
+| `skills/` | `/opt/makima-skills/` | lida via `skills.external_dirs`; `/opt/data/skills` fica gravável para as skills aprendidas |
 
-**Etapa E3 iniciada**: o Hermes de verdade já está instalado e deployado (app própria no
-Dokploy, `docker-compose.hermes.yml`, sem `TELEGRAM_BOT_TOKEN` configurado de propósito —
-não conflita com o `makima` em produção). Conectividade MCP, tool-calling e a escolha de
-modelo já foram validados ao vivo — ver "Validação de tool-calling em produção" abaixo.
-O que falta é só o cutover real do Telegram (parar `makima`, ligar o token no Hermes).
+Mudança em qualquer um só vale depois de **recriar** o container (ver "Deploy" abaixo).
+O backend (`makima-mcp`, 11 domínios + `calendar`) está em `mcp_servers/makima/AGENTS.md`.
+
+> As seções mais abaixo guardam o histórico das etapas E3/E4 (cutover, allowlists, WhatsApp,
+> webhooks). O estado atual da configuração está em **"Reforma de dez/2026"**, logo a seguir.
+
+## Reforma de dez/2026 — bot afinado (Fase 1)
+
+Diagnóstico (dez/2026): ~20 mensagens/mês, porque o bot estava quebrado em pontos básicos.
+O que foi achado e o que mudou:
+
+| Problema | Correção |
+|---|---|
+| Skills nunca chegavam ao bot: o re-clone do Dokploy apaga o arquivo montado e o container antigo segue lendo o inode apagado (`stat -c %h` = 0). Container de 19/10 → o `--force-recreate` não estava ativo | Skills montadas em `/opt/makima-skills` + **healthcheck** que fica *unhealthy* quando config/SOUL estão com contagem de links 0. Ação do usuário: conferir o Custom Command (abaixo) |
+| `SKILL.md` sem frontmatter (`name`/`description`) → sem gatilho no índice | Frontmatter nas 12 skills; tiradas a seção de personalidade repetida e o rodapé apontando para `agents/*/CLAUDE.md`; contradições corrigidas (canal do digest, conta padrão da Nami, Kurisu "só leitura" × Caderno) |
+| SOUL mandava HTML no Telegram (aparecia `<b>` literal) e `*x*` no WhatsApp | Regra única: **Markdown padrão**, o Hermes converte por canal |
+| SOUL desatualizado (10 domínios, `legacy`, sem Yato) | Tabela dos 11 domínios + skills, seção "Memória de longo prazo", regra de áudio → áudio, travas em ações destrutivas |
+| Bolhas de "ferramenta rodando" e mensagens intermediárias no chat | `display.platforms.<canal>: {tool_progress: off, interim_assistant_messages: false}` |
+| "Hoje" errado em sessões longas | `gateway.message_timestamps.enabled: true` (data/hora em cada mensagem) |
+| Compressão nunca disparava (50% de uma janela enorme) | `compression.threshold_tokens: 64000`, `proactive_prune_tokens: 40000` |
+| Listagem de tools só com nomes (4000 tokens) → um `tool_describe` antes de quase toda ação | `tools.tool_search.listing: on`, `listing_max_tokens: 16000` (decisão do usuário: aumentar a listagem, sem excluir tools); `resources`/`prompts: false` em cada servidor MCP |
+| Toolsets nativos inúteis ou concorrentes (browser, delegation, todo, cronjob, image_gen, bfl, computer_use, kanban) | Chats só com `[web, vision, skills, memory, session_search, clarify, tts]` |
+| Sem modelo reserva; `gemini-4-hydrogen` sem teste de tool-calling | `fallback_model: gemini-3.6-flash` (`key_env: GEMINI_API_KEY`) |
+| `legacy` montado à toa | Removido do `config.yaml` e do `makima-mcp` |
+
+Ligado também (recursos do Hermes que estavam parados):
+
+- **Busca na web** (`web.search_backend: ddgs`, DuckDuckGo, sem chave). Exige o pacote `ddgs`
+  instalado UMA vez no volume (ação do usuário, com o container de pé):
+  `docker exec makima-hermes sh -c 'pip install --target /opt/data/lazy-packages ddgs'`.
+- **Memória `holographic`** (`memory.provider`): fatos em SQLite no volume (`memory_store.db`), tool
+  `fact_store`; convive com `MEMORY.md`/`USER.md`. Coberta pelo backup diário do `hermes_data`.
+- **Aprendizado automático** (`background_review` + `curator`, roteados para `gemini-3.6-flash` em
+  `auxiliary.*`): as skills aprendidas vão para `/opt/data/skills` (gravável). Conferir com
+  `hermes learning list` / `hermes curator status`. Para não encher o índice com as ~14 categorias de
+  skills que vêm com a imagem (apple, mlops, github…): `docker exec makima-hermes hermes skills opt-out --remove -y`
+  (ação do usuário, mexe no volume).
+- **Voz**: STT `small` (melhor em português) e TTS `edge` com `pt-BR-FranciscaNeural` (o `edge-tts`
+  se instala sozinho; por isso `streaming.allow_lazy_installs` fica no padrão).
+- **Streaming** da resposta (`streaming.enabled: true`).
+
+Fica de fora de propósito: `gateway.strict` (restringe envio de mídia e poderia barrar o áudio de
+resposta), profiles/delegation (decisão: uma Makima só), MoA, geração de imagem, Google Meet.
+
+**Cron do Hermes roda sem memória** (`cron/scheduler.py` usa `skip_memory=True`): automações que
+precisam da memória (as análises da Kaguya/Violet, spec da Fase 3) vão pelo `scheduler/` chamando a
+API `/v1/runs` do Hermes, não por `hermes cron`.
+
+**Chat do app**: sessão `app:<email>:<AAAA-MM-DD>:<id da 1ª mensagem do dia>` — vira a cada dia e depois
+de "limpar histórico"; o corpo leva só a mensagem nova (`webapp/backend/routers/chat.py`).
+
+### Pendências manuais (fora do código)
+
+1. Dokploy → app Hermes → Advanced → **Custom Command** salvo como
+   `docker compose -f docker-compose.hermes.yml up -d --force-recreate --remove-orphans` (o container
+   de 19/10 prova que não estava valendo). Depois do deploy: `docker inspect -f '{{.State.Health.Status}}' makima-hermes` → `healthy`.
+2. **WhatsApp deslogado desde ~19/10** (`whatsapp/bridge.log`: "Logged out"): reparear seguindo
+   "Troca self-chat → Separate bot number" abaixo (apagar `whatsapp/session/` e rodar `hermes whatsapp`).
+3. Instalar `ddgs` e rodar o `skills opt-out` (acima).
+4. Validar o tool-calling do `gemini-4-hydrogen` com o roteiro de "Validação de tool-calling em
+   produção" (se falhar, trocar `model.model` para `gemini-3.6-flash`).
+
+Conferências pós-deploy: `docker exec makima-hermes ls /opt/makima-skills` (12 pastas);
+`hermes prompt-size` (índice de skills > 0, listagem com descrição); `hermes mcp list` sem `legacy`;
+`hermes config get display --json`. Nunca rodar `hermes config get mcp_servers…` (imprime o token).
 
 ## Desvio do plan.md original: sem `hermes/Dockerfile`
 
@@ -145,7 +203,7 @@ manual por SSH (ou repetir o comando acima manualmente).
 
 | Arquivo | Papel | Estático/dinâmico |
 |---|---|---|
-| `config.yaml` | mcp_servers (nami/kaguya/calendar/legacy), model provider (Gemini via endpoint OpenAI-compatible), canais (telegram/whatsapp/discord) | Estático — versionado |
+| `config.yaml` | mcp_servers (11 domínios + calendar), modelo + reserva (Gemini via endpoint OpenAI-compatible), memória, voz, web, canais (telegram/whatsapp/discord/webhook/api_server) | Estático — versionado |
 | `SOUL.md` | Persona da Makima, portada de `coordinator/agent.py::_MAKIMA_INSTRUCTION` | Estático — versionado |
 | `skills/nami-financas/SKILL.md` | Regras de comportamento do domínio Nami | Estático — versionado |
 | `skills/kaguya-tarefas/SKILL.md` | Regras de comportamento do domínio Kaguya | Estático — versionado |
@@ -776,7 +834,7 @@ O app (site e Android) tem uma aba **Conversar** que fala com o Hermes pelo `mak
 (`webapp/backend/routers/chat.py`, SSE). O navegador nunca conhece o Hermes: o backend chama
 `POST {HERMES_API_URL}/v1/chat/completions` (API compativel com OpenAI, `stream: true`) pela rede
 interna `dokploy-network`, com `Authorization: Bearer {HERMES_API_KEY}` e o cabecalho
-`X-Hermes-Session-Id: app:<email>` (sessao propria do app; a memoria de longo prazo do Hermes e a mesma).
+`X-Hermes-Session-Id: app:<email>:<AAAA-MM-DD>:<id>` (uma sessao por dia, nova ao limpar o historico; a memoria de longo prazo do Hermes e a mesma).
 
 **Confirmado lendo o codigo da imagem (`/opt/hermes/gateway/platforms/api_server.py`, nov/2026):**
 
