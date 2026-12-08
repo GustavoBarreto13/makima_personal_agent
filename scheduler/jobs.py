@@ -387,6 +387,45 @@ def run_notifications_purge() -> None:
     purge()
 
 
+def run_history_purge() -> dict:
+    """Limpa históricos que só crescem: `scheduler_runs` e `lucy_emails`.
+
+    Regras (conservadoras — a ideia é higiene, não economizar espaço, pois as tabelas são pequenas):
+      - `scheduler_runs`: apaga execuções com sucesso com mais de 90 dias. Execuções com ERRO ficam
+        365 dias, porque são o histórico que ajuda a investigar problemas antigos.
+      - `lucy_emails`: apaga emails classificados há mais de 365 dias.
+
+    Returns:
+        Quantas linhas foram apagadas de cada tabela, ex.: {"scheduler_runs": 10, "lucy_emails": 0}.
+
+    Example:
+        >>> run_history_purge()  # doctest: +SKIP
+        {'scheduler_runs': 0, 'lucy_emails': 0}
+    """
+    # Import dentro da função (lazy), igual aos outros jobs: evita carregar o banco ao importar o módulo.
+    from agents.db import get_conn
+
+    apagados: dict[str, int] = {}
+    with get_conn() as conn, conn.cursor() as cur:
+        # make_interval(days => N) monta "N dias" de forma segura (sem concatenar texto no SQL).
+        cur.execute(
+            """
+            DELETE FROM scheduler_runs
+             WHERE (status = 'success' AND started_at < NOW() - make_interval(days => %s))
+                OR (status <> 'success' AND started_at < NOW() - make_interval(days => %s))
+            """,
+            (90, 365),
+        )
+        apagados["scheduler_runs"] = cur.rowcount
+        cur.execute(
+            "DELETE FROM lucy_emails WHERE classified_at < NOW() - make_interval(days => %s)",
+            (365,),
+        )
+        apagados["lucy_emails"] = cur.rowcount
+    print(f"Purge de históricos: {apagados}")
+    return apagados
+
+
 def run_kaguya_due_reminders() -> None:
     """Executa o lembrete periódico de tarefas com vencimento (Kaguya) — spec 064 US5.
 

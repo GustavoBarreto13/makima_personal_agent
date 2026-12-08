@@ -29,7 +29,7 @@ from scheduler.jobs import (
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
-    run_close_past_events, run_notifications_purge, run_notes_git_sync,
+    run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
     run_experiment_missed,
 )
 
@@ -278,6 +278,13 @@ JOBS: list[ScheduledJob] = [
         func=run_notifications_purge,
         trigger=daily_at(3, 30),
         description="Central de Avisos: arquiva lembretes lidos há 7 dias e apaga arquivados há 180",
+    ),
+    # Higiene dos históricos que só crescem (scheduler_runs > 90 dias, lucy_emails > 365 dias).
+    ScheduledJob(
+        name="history_purge",
+        func=run_history_purge,
+        trigger=daily_at(3, 45),
+        description="Purge de scheduler_runs (90d; erros 365d) e lucy_emails (365d)",
     ),
     # kaguya_due_reminders (lembrete pontual de tarefas via WhatsApp) — DESATIVADO a
     # pedido do usuário logo depois de testado em produção ("não gostei, deixa só pelo

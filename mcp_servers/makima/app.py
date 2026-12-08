@@ -47,7 +47,16 @@ def _build_domain_app(name: str, tools: list):
     ``/mcp/<domínio>`` no host Starlette — sem isso, o path efetivo duplicaria "mcp"
     (``/mcp/<domínio>/mcp``).
     """
-    server = FastMCP(name, streamable_http_path="/", transport_security=_INSECURE_TRANSPORT)
+    # stateless_http=True: o servidor NÃO guarda sessão entre requisições. Assim, quando o
+    # makima-mcp reinicia num redeploy, o Hermes (que lembrava um id de sessão antigo) não
+    # recebe mais "404 Session terminated" — cada chamada é independente. Nossas tools são
+    # simples pergunta/resposta (nenhuma depende de sessão), então não perdemos nada.
+    server = FastMCP(
+        name,
+        streamable_http_path="/",
+        transport_security=_INSECURE_TRANSPORT,
+        stateless_http=True,
+    )
     for tool in tools:
         server.tool()(tool)
     return server.streamable_http_app()
@@ -63,6 +72,7 @@ def _build_calendar_app():
 
     calendar_mcp.settings.streamable_http_path = "/"
     calendar_mcp.settings.transport_security = _INSECURE_TRANSPORT
+    calendar_mcp.settings.stateless_http = True  # mesma razão dos domínios (ver _build_domain_app)
     return calendar_mcp.streamable_http_app()
 
 
@@ -79,6 +89,7 @@ def _build_legacy_app():
 
     legacy_mcp.settings.streamable_http_path = "/"
     legacy_mcp.settings.transport_security = _INSECURE_TRANSPORT
+    legacy_mcp.settings.stateless_http = True  # mesma razão dos domínios (ver _build_domain_app)
     return legacy_mcp.streamable_http_app()
 
 

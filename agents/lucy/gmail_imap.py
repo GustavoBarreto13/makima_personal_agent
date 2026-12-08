@@ -16,6 +16,7 @@ import email
 import imaplib
 import os
 import re
+import time
 from datetime import datetime, timedelta
 from email.header import decode_header
 from typing import Optional
@@ -217,7 +218,56 @@ def _split_from(from_header: str) -> tuple[str, str]:
     return "", from_header.strip()
 
 
+# Erros de REDE/conexão que valem uma nova tentativa (ex.: "The read operation timed out").
+# OSError cobre timeout, conexão resetada e erros de SSL; imaplib.IMAP4.error cobre
+# o servidor derrubando a sessão no meio.
+_RETRYABLE_ERRORS = (OSError, imaplib.IMAP4.error)
+# Esperas (em segundos) entre as tentativas: 5s e depois 15s => no máximo 3 tentativas.
+_RETRY_DELAYS = (5, 15)
+
+
+def _with_retry(func, *args, **kwargs):
+    """Executar `func` repetindo em caso de falha de rede, com espera crescente (backoff).
+
+    Por que: o Gmail às vezes demora a responder e a leitura estoura o tempo limite. Uma única
+    falha dessas derrubava o digest inteiro da manhã (visto em 29/nov/2026). Tentar de novo
+    após alguns segundos resolve quase sempre.
+
+    Args:
+        func: função a executar (cada tentativa abre sua própria conexão).
+        *args: argumentos posicionais repassados a `func`.
+        **kwargs: argumentos nomeados repassados a `func`.
+
+    Returns:
+        O que `func` retornar na primeira tentativa que funcionar.
+
+    Raises:
+        OSError | imaplib.IMAP4.error: o último erro, se todas as tentativas falharem.
+    """
+    for attempt, delay in enumerate((*_RETRY_DELAYS, None), start=1):
+        try:
+            return func(*args, **kwargs)
+        except _RETRYABLE_ERRORS:
+            # Última tentativa falhou: deixa o erro subir para o runner alertar.
+            if delay is None:
+                raise
+            time.sleep(delay)
+
+
 def fetch_emails(criteria: str, limit: int = 50) -> list[dict]:
+    """Buscar emails por critério IMAP, repetindo se a conexão falhar (ver `_with_retry`).
+
+    Args:
+        criteria: critério de busca IMAP.
+        limit: cap de resultados — se houver mais, mantém os `limit` mais recentes.
+
+    Returns:
+        Lista de dicts `{imap_uid, gmail_msgid, from_name, from_addr, subject, date, snippet}`.
+    """
+    return _with_retry(_fetch_emails_once, criteria, limit)
+
+
+def _fetch_emails_once(criteria: str, limit: int = 50) -> list[dict]:
     """Buscar emails por critério IMAP (ex.: `(SINCE "..." BEFORE "...")`).
 
     Usa `mail.uid('SEARCH', ...)` para localizar UIDs e `mail.uid('FETCH', ...,
