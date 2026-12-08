@@ -38,9 +38,16 @@ O que foi achado e o que mudou:
 
 Ligado também (recursos do Hermes que estavam parados):
 
-- **Busca na web** (`web.search_backend: ddgs`, DuckDuckGo, sem chave). Exige o pacote `ddgs`
-  instalado UMA vez no volume (ação do usuário, com o container de pé):
-  `docker exec makima-hermes sh -c 'pip install --target /opt/data/lazy-packages ddgs'`.
+- **Busca na web** (`web.search_backend: ddgs`, metabuscador sem chave: Bing/Yahoo/Yandex; o backend
+  DuckDuckGo puro falha deste IP e às vezes a 1ª consulta volta vazia). Exige o pacote `ddgs` no volume,
+  numa pasta ISOLADA (`/opt/data/ddgs-pkgs`) + `PYTHONPATH` no compose — o `pip` não existe na imagem e o
+  `lazy-packages` não chega ao processo filho que faz a busca ("No module named 'ddgs'"). Instalação
+  (uma vez, com o container de pé; refazer se o volume for perdido):
+  ```bash
+  docker exec -u hermes makima-hermes sh -c 'uv pip install --quiet --python /opt/hermes/.venv/bin/python3 --target /opt/data/ddgs-pkgs ddgs && cd /opt/data/ddgs-pkgs && for d in $(ls -d */ | tr -d /); do [ -e /opt/hermes/.venv/lib/python3.13/site-packages/$d ] && rm -rf "$d"; done'
+  ```
+  (a limpeza tira o que o venv já tem, para o `PYTHONPATH` não sombrear nada). `web_extract` (ler uma
+  página) não existe com ddgs: só busca.
 - **Memória `holographic`** (`memory.provider`): fatos em SQLite no volume (`memory_store.db`), tool
   `fact_store`; convive com `MEMORY.md`/`USER.md`. Coberta pelo backup diário do `hermes_data`.
 - **Aprendizado automático** (`background_review` + `curator`, roteados para `gemini-3.6-flash` em
@@ -89,7 +96,7 @@ agentes, elas passaram a morar no volume `hermes_data` (coberto pelo backup diá
    de 19/10 prova que não estava valendo). Depois do deploy: `docker inspect -f '{{.State.Health.Status}}' makima-hermes` → `healthy`.
 2. **WhatsApp deslogado desde ~19/10** (`whatsapp/bridge.log`: "Logged out"): reparear seguindo
    "Troca self-chat → Separate bot number" abaixo (apagar `whatsapp/session/` e rodar `hermes whatsapp`).
-3. Instalar `ddgs` (acima). Feito em 08/dez: `/opt/data/skills` (sobra do mount antigo, dono `root`) passou
+3. ~~Instalar `ddgs`~~ feito em 08/dez (pasta `ddgs-pkgs` + `PYTHONPATH`; vale depois do deploy abaixo). Feito em 08/dez: `/opt/data/skills` (sobra do mount antigo, dono `root`) passou
    para `hermes:hermes` — sem isso o aprendizado não grava skills — e o marcador `/opt/data/.no-bundled-skills`
    foi criado (`hermes skills opt-out`), então as skills da imagem não são copiadas.
 4. Validar o tool-calling do `gemini-4-hydrogen` com o roteiro de "Validação de tool-calling em

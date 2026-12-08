@@ -22,6 +22,12 @@ services:
     command: gateway run
     restart: unless-stopped
     env_file: .env
+    environment:
+      # Busca na web (web.search_backend: ddgs): o pacote `ddgs` roda num processo filho que
+      # NÃO herda o sys.path do gateway, então a pasta de pacotes do volume precisa estar no
+      # PYTHONPATH. Pasta isolada (/opt/data/ddgs-pkgs) só com ddgs, primp e lxml — nada que
+      # sombreie pacotes do venv do Hermes. Instalação: hermes/AGENTS.md § "Busca na web".
+      PYTHONPATH: /opt/data/ddgs-pkgs
     ports:
       # Dashboard web do Hermes (serviço s6 "dashboard", ligado por HERMES_DASHBOARD=true
       # no Environment — ver hermes/CLAUDE.md § "Dashboard web"). Acesso normal é pelo
