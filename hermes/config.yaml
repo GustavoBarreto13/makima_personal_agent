@@ -127,9 +127,15 @@ web:
 
 # Skills do repositório (somente leitura) entram por aqui; a pasta padrão
 # /opt/data/skills fica GRAVÁVEL para as skills que a Makima aprende sozinha.
-skills:
-  external_dirs:
-    - /opt/makima-skills
+skills: {}
+
+# Curadoria só por inatividade: as skills dos agentes agora vivem no volume
+# (/opt/data/skills) e o Hermes pode editá-las. Sem isto o curator arquivaria, depois de
+# 90 dias, uma skill pouco usada (ex.: lucy-email). A consolidação (juntar skills) já é
+# opt-in e fica desligada.
+curator:
+  stale_after_days: 3650
+  archive_after_days: 3650
 
 tools:
   # As ~380 tools MCP ficam "adiadas" atrás de tool_search/tool_call. A listagem diz ao

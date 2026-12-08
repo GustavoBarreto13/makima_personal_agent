@@ -41,21 +41,21 @@ services:
       # hermes/AGENTS.md § Deploy) e o healthcheck abaixo acusa quando isso não aconteceu.
       - ./hermes/config.yaml:/opt/data/config.yaml:ro
       - ./hermes/SOUL.md:/opt/data/SOUL.md:ro
-      # Skills do repo numa pasta PRÓPRIA (lida via `skills.external_dirs` no config).
-      # /opt/data/skills fica gravável no volume para as skills que a Makima aprende
-      # sozinha (background_review/curator) — antes ela tentava gravar ali e falhava.
-      - ./hermes/skills:/opt/makima-skills:ro
+      # Skills NÃO são montadas: vivem no volume (/opt/data/skills), graváveis, para o
+      # Hermes poder atualizá-las (aprendizado/curadoria só edita skills do volume; as de
+      # `skills.external_dirs` são somente leitura para ele). `hermes/skills/` no git é só a
+      # SEMENTE inicial — ver hermes/AGENTS.md § "Skills vivem no volume".
     healthcheck:
       # Saudável = (1) os arquivos montados ainda existem no host (contagem de links
       # do inode > 0; 0 quer dizer que o deploy re-clonou o repo sem recriar o
-      # container e o bot está lendo config/SOUL velhos), (2) as skills do repo estão
-      # visíveis e (3) a API do gateway responde.
+      # container e o bot está lendo config/SOUL velhos), (2) há skills no volume
+      # e (3) a API do gateway responde.
       test:
         - CMD-SHELL
         - >-
           [ "$$(stat -c %h /opt/data/config.yaml)" != "0" ]
           && [ "$$(stat -c %h /opt/data/SOUL.md)" != "0" ]
-          && [ -f /opt/makima-skills/kaguya-tarefas/SKILL.md ]
+          && [ -n "$$(find /opt/data/skills -name SKILL.md -print -quit)" ]
           && curl -fsS -o /dev/null http://127.0.0.1:8642/health
       interval: 60s
       timeout: 10s

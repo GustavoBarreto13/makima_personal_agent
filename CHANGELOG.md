@@ -27,6 +27,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Makima no chat (Hermes) — bot afinado:** as skills de cada agente voltam a chegar ao bot (ficavam presas numa versão apagada do disco) e ganharam descrição de quando usar; respostas em Markdown que aparecem formatadas em todo canal (fim do `<b>` literal no Telegram); sem bolhas de "ferramenta rodando"; data/hora em cada mensagem (fim do "hoje" errado); busca na web, memória de longo prazo com fatos, aprendizado automático, voz em português (áudio recebido → resposta em áudio) e modelo reserva quando o principal falha.
 - **Chat do app:** uma conversa nova por dia e outra depois de "limpar histórico"; pergunta que ficou sem resposta (Hermes fora do ar) sai do histórico.
 - **Alerta de orçamento (Nami):** só avisa de novo quando a situação do mês muda (categoria nova acima de 90% ou uma que estourou), não mais todo dia.
+- **Skills dos agentes no volume do Hermes:** as 12 skills passam a viver em `/opt/data/skills` para o Hermes poder atualizá-las sozinho (aprendizado/curadoria); `hermes/skills/` no git é só a semente.
 
 ### Fixed
 - **Servidor das ferramentas (makima-mcp):** uma ferramenta lenta (ex.: Conselho do Dia) travava todas as outras; agora cada uma roda separada, com tempo máximo e aviso claro quando passa dele. Consultas ao banco também ganharam tempo máximo.

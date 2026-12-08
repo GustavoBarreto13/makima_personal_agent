@@ -9,7 +9,7 @@ bot, por bind mount somente leitura:
 |---|---|---|
 | `config.yaml` | `/opt/data/config.yaml` | mount de arquivo (o Hermes só procura em `$HERMES_HOME`) |
 | `SOUL.md` | `/opt/data/SOUL.md` | idem |
-| `skills/` | `/opt/makima-skills/` | lida via `skills.external_dirs`; `/opt/data/skills` fica gravável para as skills aprendidas |
+| `skills/` | *(não é montada)* | só **semente**: as skills vivem no volume, em `/opt/data/skills` (ver "Skills vivem no volume") |
 
 Mudança em qualquer um só vale depois de **recriar** o container (ver "Deploy" abaixo).
 O backend (`makima-mcp`, 11 domínios + `calendar`) está em `mcp_servers/makima/AGENTS.md`.
@@ -24,7 +24,7 @@ O que foi achado e o que mudou:
 
 | Problema | Correção |
 |---|---|
-| Skills nunca chegavam ao bot: o re-clone do Dokploy apaga o arquivo montado e o container antigo segue lendo o inode apagado (`stat -c %h` = 0). Container de 19/10 → o `--force-recreate` não estava ativo | Skills montadas em `/opt/makima-skills` + **healthcheck** que fica *unhealthy* quando config/SOUL estão com contagem de links 0. Ação do usuário: conferir o Custom Command (abaixo) |
+| Skills nunca chegavam ao bot: o re-clone do Dokploy apaga o arquivo montado e o container antigo segue lendo o inode apagado (`stat -c %h` = 0). Container de 19/10 → o `--force-recreate` não estava ativo | Skills no volume (`/opt/data/skills`, ver seção abaixo) + **healthcheck** que fica *unhealthy* quando config/SOUL estão com contagem de links 0. Ação do usuário: conferir o Custom Command (abaixo) |
 | `SKILL.md` sem frontmatter (`name`/`description`) → sem gatilho no índice | Frontmatter nas 12 skills; tiradas a seção de personalidade repetida e o rodapé apontando para `agents/*/CLAUDE.md`; contradições corrigidas (canal do digest, conta padrão da Nami, Kurisu "só leitura" × Caderno) |
 | SOUL mandava HTML no Telegram (aparecia `<b>` literal) e `*x*` no WhatsApp | Regra única: **Markdown padrão**, o Hermes converte por canal |
 | SOUL desatualizado (10 domínios, `legacy`, sem Yato) | Tabela dos 11 domínios + skills, seção "Memória de longo prazo", regra de áudio → áudio, travas em ações destrutivas |
@@ -62,18 +62,40 @@ API `/v1/runs` do Hermes, não por `hermes cron`.
 **Chat do app**: sessão `app:<email>:<AAAA-MM-DD>:<id da 1ª mensagem do dia>` — vira a cada dia e depois
 de "limpar histórico"; o corpo leva só a mensagem nova (`webapp/backend/routers/chat.py`).
 
+### Skills vivem no volume (decisão de 08/dez/2026)
+
+O Hermes só edita sozinho (aprendizado `background_review` e curadoria) skills que estão em
+`/opt/data/skills`; as de `skills.external_dirs` são **somente leitura** para ele
+(`tools/skill_manager_tool.py`, `agent/curator.py`). Para ele poder atualizar as 12 skills dos
+agentes, elas passaram a morar no volume `hermes_data` (coberto pelo backup diário no GCS).
+
+- **`hermes/skills/` no git virou só a SEMENTE** (volume novo ou perdido). Não é mais montada nem
+  sincronizada: editar o arquivo no repo **não** altera o bot. Para restaurar/forçar uma versão do repo:
+  `docker cp hermes/skills/<nome> makima-hermes:/opt/data/skills/ && docker exec makima-hermes chown -R hermes:hermes /opt/data/skills/<nome>`.
+- Mudança que você quer fazer à mão: editar direto no volume (`docker exec -it makima-hermes vi /opt/data/skills/<nome>/SKILL.md`)
+  ou pedir à Makima; depois, se quiser manter no git, copie de volta para `hermes/skills/`.
+- O Hermes trata essas skills como "criadas pelo agente" (não são da imagem nem do hub): o `background_review`
+  pode ajustá-las depois das conversas. O curator só arquiva por inatividade e `curator.stale_after_days`/
+  `archive_after_days` estão em 3650 para nunca arquivar uma skill pouco usada; a consolidação segue desligada.
+- Conferir o que mudou: `hermes learning list`, `hermes curator status`, ou `diff -r hermes/skills <(docker cp …)`.
+- Risco aceito: o Hermes pode piorar uma skill; a semente do git e o backup do volume permitem voltar.
+
 ### Pendências manuais (fora do código)
 
 1. Dokploy → app Hermes → Advanced → **Custom Command** salvo como
-   `docker compose -f docker-compose.hermes.yml up -d --force-recreate --remove-orphans` (o container
+   `compose -p personal-agent-hermes-agent-uw57ni -f docker-compose.hermes.yml up -d --force-recreate --remove-orphans`
+   (sem o `docker` na frente: o Dokploy já acrescenta; e com o `-p`, senão o projeto vira `code` e o
+   volume `hermes_data` sai vazio — WhatsApp, memória e sessões "somem") (o container
    de 19/10 prova que não estava valendo). Depois do deploy: `docker inspect -f '{{.State.Health.Status}}' makima-hermes` → `healthy`.
 2. **WhatsApp deslogado desde ~19/10** (`whatsapp/bridge.log`: "Logged out"): reparear seguindo
    "Troca self-chat → Separate bot number" abaixo (apagar `whatsapp/session/` e rodar `hermes whatsapp`).
-3. Instalar `ddgs` e rodar o `skills opt-out` (acima).
+3. Instalar `ddgs` (acima). Feito em 08/dez: `/opt/data/skills` (sobra do mount antigo, dono `root`) passou
+   para `hermes:hermes` — sem isso o aprendizado não grava skills — e o marcador `/opt/data/.no-bundled-skills`
+   foi criado (`hermes skills opt-out`), então as skills da imagem não são copiadas.
 4. Validar o tool-calling do `gemini-4-hydrogen` com o roteiro de "Validação de tool-calling em
    produção" (se falhar, trocar `model.model` para `gemini-3.6-flash`).
 
-Conferências pós-deploy: `docker exec makima-hermes ls /opt/makima-skills` (12 pastas);
+Conferências pós-deploy: `docker exec makima-hermes ls /opt/data/skills` (12 pastas);
 `hermes prompt-size` (índice de skills > 0, listagem com descrição); `hermes mcp list` sem `legacy`;
 `hermes config get display --json`. Nunca rodar `hermes config get mcp_servers…` (imprime o token).
 
@@ -183,8 +205,13 @@ exigia `docker restart makima-hermes` manual por SSH depois do deploy.
 (campo que sobrescreve o comando de deploy) para sempre recriar o container:
 
 ```bash
-docker compose -f docker-compose.hermes.yml up -d --force-recreate --remove-orphans
+compose -p personal-agent-hermes-agent-uw57ni -f docker-compose.hermes.yml up -d --force-recreate --remove-orphans
 ```
+
+O campo **não leva `docker`** (o Dokploy prefixa sozinho: `docker docker compose…` dá
+`unknown shorthand flag: 'f'`, visto em dez/2026) e **precisa do `-p`** com o nome da app: sem ele
+o Compose usa o nome da pasta (`code`) como projeto, cria um volume `code_hermes_data` vazio e esbarra
+no `container_name` já em uso. O nome do projeto atual: `docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' makima-hermes`.
 
 Diferente do `--profile` (que precisa vir ANTES de `up` e por isso nunca foi injetável
 pelo Dokploy — ver seção acima), `--force-recreate` e `--remove-orphans` vêm DEPOIS de
