@@ -117,8 +117,20 @@ services:
     container_name: makima-scheduler
     restart: unless-stopped
     env_file: .env
+    volumes:
+      # Volume de estado do Hermes (WhatsApp, memória, sessões), SOMENTE LEITURA, para o job
+      # `backup_hermes_data` copiar para o GCS. `:ro` garante que o scheduler nunca altera o Hermes.
+      - hermes_data:/hermes_data:ro
     networks:
       - dokploy-network
+
+# Volume do Hermes, criado pelo outro app do Dokploy (docker-compose.hermes.yml). "external"
+# = não criar aqui, só usar o que já existe. O nome inclui o id do app no Dokploy; se o app do
+# Hermes for recriado, este nome muda e precisa ser atualizado (ver docs/referencia/BACKUP_POSTGRES.md).
+volumes:
+  hermes_data:
+    external: true
+    name: personal-agent-hermes-agent-uw57ni_hermes_data
 
 # Declara a rede do Dokploy como externa — já existe, não criamos aqui
 networks:

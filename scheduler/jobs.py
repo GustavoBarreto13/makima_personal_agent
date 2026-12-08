@@ -9,8 +9,34 @@ Não colocamos lógica de negócio aqui — só a "cola" que chama o código que
 existe em `scripts/` e `agents/`.
 """
 
+import os
 import subprocess
 import sys
+import urllib.request
+
+
+def ping_monitor(env_var: str) -> None:
+    """Avisa o Uptime Kuma (Push Monitor) que um job terminou com sucesso.
+
+    É o "dead man's switch" (alarme do homem morto): o Uptime Kuma espera receber este
+    aviso todo dia; se ele NÃO chegar (container caiu, job travou), o Kuma alerta você.
+    Nunca levanta exceção: uma falha no aviso não pode derrubar um backup que deu certo.
+
+    Args:
+        env_var: Nome da variável de ambiente com a URL de push do monitor
+            (ex.: "UPTIME_PUSH_BACKUP_POSTGRES"). Se não estiver definida, não faz nada.
+
+    Example:
+        >>> ping_monitor("VARIAVEL_QUE_NAO_EXISTE")  # sem URL configurada: ignora em silêncio
+    """
+    url = os.environ.get(env_var, "").strip()
+    if not url:
+        return
+    try:
+        # timeout curto: não vale travar o scheduler esperando o monitor.
+        urllib.request.urlopen(url, timeout=10).read()
+    except Exception as exc:  # noqa: BLE001 — o aviso é "melhor esforço"
+        print(f"Aviso: não consegui avisar o monitor ({env_var}): {exc}")
 
 
 def run_backup() -> None:
@@ -44,6 +70,33 @@ def run_backup() -> None:
             f"backup_postgres saiu com código {resultado.returncode}.\n"
             f"stderr:\n{resultado.stderr}"
         )
+
+    # Chegou aqui = backup deu certo: avisa o monitor (se configurado).
+    ping_monitor("UPTIME_PUSH_BACKUP_POSTGRES")
+
+
+def run_backup_hermes_data() -> None:
+    """Executa o backup do volume `hermes_data` (WhatsApp, memória, sessões) → GCS.
+
+    Mesmo padrão do `run_backup`: roda o script como subprocesso para que um
+    `sys.exit(1)` vire exceção aqui e o runner registre a falha e alerte.
+
+    Raises:
+        RuntimeError: Se o backup falhar (código de saída ≠ 0).
+    """
+    resultado = subprocess.run(
+        [sys.executable, "-m", "scripts.backup_hermes_data"],
+        capture_output=True,
+        text=True,
+    )
+    if resultado.stdout:
+        print(resultado.stdout, end="")
+    if resultado.returncode != 0:
+        raise RuntimeError(
+            f"backup_hermes_data saiu com código {resultado.returncode}.\n"
+            f"stderr:\n{resultado.stderr}"
+        )
+    ping_monitor("UPTIME_PUSH_BACKUP_HERMES")
 
 
 def run_kurisu_sync() -> None:

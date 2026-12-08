@@ -25,7 +25,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 # Importa as funções que fazem o trabalho de cada job.
 from scheduler.jobs import (
-    run_backup, run_kurisu_sync, run_letterboxd, run_lucy_digest, run_kaguya_digest,
+    run_backup, run_backup_hermes_data, run_kurisu_sync, run_letterboxd, run_lucy_digest, run_kaguya_digest,
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
@@ -125,6 +125,14 @@ JOBS: list[ScheduledJob] = [
         func=run_backup,
         trigger=daily_at(3, 0),
         description="pg_dump do PostgreSQL → Google Cloud Storage",
+    ),
+    # Backup do volume do Hermes (pareamento do WhatsApp, memória, sessões) → GCS.
+    # 03:30: meia hora depois do backup do Postgres, para não competirem por disco/rede.
+    ScheduledJob(
+        name="backup_hermes_data",
+        func=run_backup_hermes_data,
+        trigger=daily_at(3, 30),
+        description="Backup do volume hermes_data → Google Cloud Storage",
     ),
     # Sync da memória unificada da Kurisu (Postgres → corpus Vertex AI RAG).
     # Roda 1h depois do backup para não competirem por recursos ao mesmo tempo.
