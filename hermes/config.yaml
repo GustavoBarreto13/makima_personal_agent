@@ -146,9 +146,28 @@ mcp_servers:
 
 # Tools de terminal/execução de código do Hermes MUST permanecer desabilitadas — agente
 # mexe em finanças e email pessoal (Technical Context / Constraints do plan.md).
+# ATENÇÃO: o bloco abaixo (tools.terminal.enabled) NÃO tem efeito no Hermes atual —
+# `hermes tools list` continuava mostrando terminal/file/code_execution ligadas.
+# O que realmente controla é `platform_toolsets` (logo a seguir).
 tools:
   terminal:
     enabled: false
+
+# Lista EXPLÍCITA de toolsets ligados por canal (2026-12-08). Fica de fora, de propósito:
+#   terminal, file, code_execution  → risco de prompt injection (e-mail/web/webhook)
+#                                     executar comandos ou ler/escrever arquivos.
+# Continuam ligados: web, browser, vision, image_gen, bfl, tts, skills, todo, memory,
+# session_search, clarify, delegation, cronjob, kanban, computer_use (para não mudar o
+# comportamento atual além do necessário). `spotify` fica desligado até ser configurado.
+# Ao incluir QUALQUER toolset configurável aqui, o Hermes passa a usar só esta lista.
+platform_toolsets:
+  telegram: &toolsets_makima [web, browser, vision, image_gen, bfl, tts, skills, todo, memory, session_search, clarify, delegation, cronjob, kanban, computer_use]
+  whatsapp: *toolsets_makima
+  cli: *toolsets_makima
+  discord: *toolsets_makima
+  cron: *toolsets_makima
+  api_server: [web, browser, vision, image_gen, bfl, skills, todo, memory, session_search, delegation, cronjob]
+  webhook: [web, vision, clarify]
 
 # Perfil único para todos os canais e domínios (research.md #8) — memória unificada, sem
 # fragmentar por área da vida.

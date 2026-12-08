@@ -70,9 +70,10 @@ services:
     # Reinicia automaticamente se o container cair ou no boot do host.
     restart: unless-stopped
     ports:
-      # Expõe a porta 8080 do container como 8080 no host.
-      # O reverse proxy do Dokploy vai rotear o subdomínio para esta porta.
-      - "8080:8080"
+      # Expõe a porta 8080 do container como 8080 SOMENTE dentro da própria VPS
+      # (127.0.0.1 = "esta máquina"). Antes estava aberta para a internet em HTTP puro.
+      # O Traefik (reverse proxy do Dokploy) continua roteando o subdomínio via HTTPS.
+      - "127.0.0.1:8080:8080"
     networks:
       # Rede padrão do compose (isolamento do serviço)
       - default
