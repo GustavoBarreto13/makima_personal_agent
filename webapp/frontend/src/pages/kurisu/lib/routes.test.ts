@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hashFor, routeFromHash, type Route } from './routes'
+import { filterLabel, hashFor, routeFromHash, type Route } from './routes'
 
 const roundTrip = (r: Route) => routeFromHash(`#${hashFor(r)}`)
 
@@ -20,11 +20,13 @@ describe('rotas do Caderno', () => {
     expect(roundTrip(r)).toEqual(r)
   })
 
-  it('tag aninhada, sem tag e fixadas fazem a ida e volta', () => {
-    for (const filter of [{ kind: 'tag', path: 'projetos/editor' }, { kind: 'untagged' }, { kind: 'pinned' }, { kind: 'all' }] as const) {
+  it('tag aninhada, raiz, sem tag e fixadas fazem a ida e volta', () => {
+    for (const filter of [{ kind: 'tag', path: 'projetos/editor' }, { kind: 'root' }, { kind: 'untagged' }, { kind: 'pinned' }, { kind: 'all' }] as const) {
       const r: Route = { view: 'notes', filter }
       expect(roundTrip(r)).toEqual(r)
     }
+    expect(hashFor({ view: 'notes', filter: { kind: 'root' } })).toBe('notas/raiz')
+    expect(filterLabel({ kind: 'root' })).toBe('Raiz')
   })
 
   it('lixeira', () => {

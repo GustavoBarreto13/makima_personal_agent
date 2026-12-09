@@ -69,6 +69,7 @@ export function Notes() {
   const whereItems: MenuItem[] = [
     filterTo('all', 'Todas as notas', { kind: 'all' }),
     filterTo('pinned', 'Fixadas', { kind: 'pinned' }),
+    ...(k.prefs.space !== 'work' ? [filterTo('root', 'Raiz', { kind: 'root' })] : []),
     ...flat(k.tree?.folders ?? []).map((n) => filterTo(`f:${n.path}`, n.path, { kind: 'folder', path: n.path })),
     filterTo('untagged', 'Sem tag', { kind: 'untagged' }),
     ...flat(k.tree?.tags ?? []).map((n) => filterTo(`t:${n.path}`, `#${n.path}`, { kind: 'tag', path: n.path })),

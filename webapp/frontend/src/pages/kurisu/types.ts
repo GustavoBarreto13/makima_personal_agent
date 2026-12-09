@@ -68,7 +68,7 @@ export interface TreeNode {
 export interface Tree {
   folders: TreeNode[]
   tags: TreeNode[]
-  counts: { all: number; untagged: number; trash: number }
+  counts: { all: number; root: number; untagged: number; trash: number }
 }
 
 export interface HomePayload {
@@ -100,6 +100,7 @@ export type SaveResult =
 
 export type NoteFilter =
   | { kind: 'all' }
+  | { kind: 'root' }
   | { kind: 'untagged' }
   | { kind: 'pinned' }
   | { kind: 'folder'; path: string }

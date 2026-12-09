@@ -317,13 +317,16 @@ def get_note(note_id: str) -> dict:
 
 
 def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: bool, pinned: bool,
-                 in_folders: list[str] | None = None) -> tuple[str, list]:
+                 in_folders: list[str] | None = None, root: bool = False) -> tuple[str, list]:
     where = ["n.deleted_at IS NULL"]
     params: list[Any] = []
     if in_folders is not None:
         where.append("n.folder = ANY(%s)")
         params.append(in_folders)
-    if folder:
+    if root:
+        # Só as notas soltas na raiz (fora de qualquer pasta).
+        where.append("n.folder = ''")
+    elif folder:
         # Só as notas que estão DIRETO na pasta: as das subpastas aparecem ao abrir a subpasta.
         where.append("n.folder = %s")
         params.append(folder)
@@ -347,15 +350,17 @@ def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: b
 
 
 def list_notes(folder: str | None = None, tag: str | None = None, q: str | None = None, untagged: bool = False,
-               pinned: bool = False, limit: int = 200, offset: int = 0, space: str | None = None) -> dict:
-    """Listar notas ativas (fixadas primeiro, depois as mais recentes), com filtro por pasta, tag, texto e espaço.
+               pinned: bool = False, limit: int = 200, offset: int = 0, space: str | None = None,
+               root: bool = False) -> dict:
+    """Listar notas ativas (fixadas primeiro, depois as mais recentes), com filtro por pasta, raiz, tag, texto e espaço.
 
     ``space`` = ``'personal'``/``'work'`` (a nota herda o espaço da pasta); ``'all'`` ou vazio = sem filtro.
+    ``root=True`` retorna apenas as notas soltas na raiz (``folder = ''``).
     """
     limit = max(1, min(int(limit), 500))
     offset = max(0, int(offset))
     with _cursor() as cur:
-        where, params = _where_notes(folder, tag, q, untagged, pinned, _space_folders(cur, space))
+        where, params = _where_notes(folder, tag, q, untagged, pinned, _space_folders(cur, space), root=root)
         cur.execute(
             f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE {where} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT %s OFFSET %s",
             [*params, limit + 1, offset],
@@ -655,9 +660,10 @@ def get_tree(space: str | None = None) -> dict:
         cur.execute("SELECT count(*) AS n FROM kurisu_notes WHERE deleted_at IS NOT NULL")
         trash = cur.fetchone()["n"]
         total = len(note_folders)
+        root = sum(1 for f in note_folders if not f)
         return {"status": "ok", "folders": rules.build_folder_tree(note_folders, empty, rank, spaces),
                 "tags": rules.build_tag_tree(by_note.values(), _tag_rank(cur)),
-                "counts": {"all": total, "untagged": total - len(by_note), "trash": trash}}
+                "counts": {"all": total, "root": root, "untagged": total - len(by_note), "trash": trash}}
 
 
 def create_folder(path: str) -> dict:

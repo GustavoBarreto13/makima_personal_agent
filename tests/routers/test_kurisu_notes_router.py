@@ -447,3 +447,11 @@ def test_perguntar_repassa_o_espaco(client_logado, monkeypatch):
     client_logado.post("/api/kurisu/ask?space=work", json={"question": "O que escrevi?"})
     client_logado.post("/api/kurisu/ask", json={"question": "O que escrevi?"})
     assert visto == ["work", "all"]
+
+
+def test_listar_notas_repassa_filtro_root(client_logado, tools):
+    assert client_logado.get("/api/kurisu/notes").status_code == 200
+    assert _kw(tools[0], "list_notes")["root"] is False
+    assert client_logado.get("/api/kurisu/notes?root=true").status_code == 200
+    assert _kw(tools[0], "list_notes")["root"] is True
+    assert client_logado.get("/api/kurisu/notes?root=talvez").status_code == 422

@@ -202,6 +202,10 @@ export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id:
                 <IconButton icon="add" label="Nova pasta" size={14} onClick={() => k.newFolder(currentFolder ? `${currentFolder}/` : '')} />
               </span>
             </div>
+            {k.prefs.space !== 'work' && (
+              <Item entry={{ id: 'root', label: 'Raiz', icon: 'page', count: tree?.counts.root }}
+                current={view === 'notes' && sameFilter(filter, { kind: 'root' })} onGo={() => pick({ kind: 'root' })} caret="none" />
+            )}
             {tree?.folders.map((n) => <TreeBranch key={`folder:${n.path}`} kind="folder" node={n} depth={0} ctl={ctl} />)}
             {tree && tree.folders.length === 0 && (
               <span className="kr-sn-empty">{k.prefs.space === 'all' ? 'Crie uma pasta para organizar as notas.' : `Nenhuma pasta em ${k.prefs.space === 'work' ? 'Trabalho' : 'Pessoal'} ainda.`}</span>

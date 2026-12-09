@@ -33,6 +33,7 @@ export function routeFromHash(hash: string): Route {
   if (head === 'notas') {
     const value = rest.join('/')
     if (a === 'pasta' && value) return { view: 'notes', filter: { kind: 'folder', path: value } }
+    if (a === 'raiz') return { view: 'notes', filter: { kind: 'root' } }
     if (a === 'tag' && value) return { view: 'notes', filter: { kind: 'tag', path: value } }
     if (a === 'sem-tag') return { view: 'notes', filter: { kind: 'untagged' } }
     if (a === 'fixadas') return { view: 'notes', filter: { kind: 'pinned' } }
@@ -52,6 +53,7 @@ export function hashFor(route: Route): string {
   const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/')
   switch (f.kind) {
     case 'folder': return `notas/pasta/${enc(f.path)}`
+    case 'root': return 'notas/raiz'
     case 'tag': return `notas/tag/${enc(f.path)}`
     case 'untagged': return 'notas/sem-tag'
     case 'pinned': return 'notas/fixadas'
@@ -62,6 +64,7 @@ export function hashFor(route: Route): string {
 export function filterLabel(f: NoteFilter): string {
   switch (f.kind) {
     case 'all': return 'Todas as notas'
+    case 'root': return 'Raiz'
     case 'untagged': return 'Sem tag'
     case 'pinned': return 'Fixadas'
     case 'tag': return `#${f.path}`

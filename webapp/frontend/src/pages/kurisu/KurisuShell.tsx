@@ -117,7 +117,7 @@ function KurisuApp() {
   const changeSpace = useCallback((space: SpaceChoice) => {
     setPrefs({ space })
     const f = route.filter
-    if (route.view === 'notes' && !route.noteId && (f.kind === 'folder' || f.kind === 'tag')) goto({ view: 'notes', filter: ALL })
+    if (route.view === 'notes' && !route.noteId && (f.kind === 'folder' || f.kind === 'tag' || (f.kind === 'root' && space === 'work'))) goto({ view: 'notes', filter: ALL })
   }, [setPrefs, route, goto])
 
   const openNote = useCallback((id: string) => goto({ view: 'notes', filter: lastFilter.current, noteId: id }), [goto])

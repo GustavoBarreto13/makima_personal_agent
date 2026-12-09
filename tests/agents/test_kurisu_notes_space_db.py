@@ -164,11 +164,14 @@ def test_arvore_filtrada_por_espaco_conta_so_o_espaco_e_mantem_a_mae(banco):
     trabalho = arv["folders"][0]
     assert trabalho["count"] == 2 and _nomes(trabalho["children"]) == ["Reuniões"]
     assert _nomes(arv["tags"]) == ["projeto"]                                  # tags só das notas do espaço
-    assert arv["counts"]["all"] == 2 and arv["counts"]["untagged"] == 0
+    assert arv["counts"]["all"] == 2 and arv["counts"]["root"] == 0 and arv["counts"]["untagged"] == 0
     pes = T.get_tree(space="personal")
     assert _nomes(pes["folders"]) == ["Vida"] and _nomes(pes["tags"]) == ["casa"]
-    assert pes["counts"]["all"] == 2 and pes["counts"]["untagged"] == 1        # a nota solta não tem tag
-    assert T.get_tree()["counts"]["all"] == 4
+    assert pes["counts"]["all"] == 2 and pes["counts"]["root"] == 1 and pes["counts"]["untagged"] == 1  # a nota solta não tem tag
+    assert T.get_tree()["counts"]["all"] == 4 and T.get_tree()["counts"]["root"] == 1
+    assert {n["title"] for n in T.list_notes(root=True)["items"]} == {"Solta"}
+    assert {n["title"] for n in T.list_notes(root=True, space="personal")["items"]} == {"Solta"}
+    assert T.list_notes(root=True, space="work")["items"] == []
 
 
 def test_pasta_vazia_aparece_so_no_espaco_dela(banco):

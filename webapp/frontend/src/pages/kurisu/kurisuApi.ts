@@ -23,6 +23,7 @@ const q = (params: Record<string, string | number | boolean | undefined | null>)
 export function filterParams(f: NoteFilter): Record<string, string | boolean> {
   switch (f.kind) {
     case 'folder': return { folder: f.path }
+    case 'root': return { root: true }
     case 'tag': return { tag: f.path }
     case 'untagged': return { untagged: true }
     case 'pinned': return { pinned: true }

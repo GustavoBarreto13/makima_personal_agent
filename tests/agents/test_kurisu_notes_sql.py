@@ -73,6 +73,7 @@ def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
     chamadas = [
         lambda: T.create_note("Limites", "Faculdade"), lambda: T.get_note("n1"),
         lambda: T.list_notes("A", "t", "calc", True, True), lambda: T.list_notes(),
+        lambda: T.list_notes(root=True), lambda: T.list_notes(root=True, space="personal"),
         lambda: T.update_note("n1", "# novo", "h0", title="Outro", pinned=True),
         lambda: T.update_note("n1", "# x", "hash-velho"),            # caminho do conflito
         lambda: T.move_note("n1", "Z", "Novo"), lambda: T.delete_note("n1"), lambda: T.list_trash(),

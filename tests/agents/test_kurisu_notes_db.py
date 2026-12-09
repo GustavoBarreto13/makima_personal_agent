@@ -39,6 +39,8 @@ def test_criar_ler_listar(banco):
     assert T.list_notes(untagged=True)["items"] == []
     solta = _nova("Plano", "Faculdade")
     assert [i["id"] for i in T.list_notes(folder="Faculdade")["items"]] == [solta["id"]]
+    raiz = _nova("Solta na raiz", "")
+    assert [i["id"] for i in T.list_notes(root=True)["items"]] == [raiz["id"]]
 
 
 def test_caminho_unico_ganha_numero(banco):
@@ -118,8 +120,9 @@ def test_busca_sem_acento_e_por_prefixo(banco):
 def test_arvore_e_contagens(banco):
     _nova("A", "Faculdade/Cálculo", "# A\n\n#projetos/editor")
     _nova("B", "Faculdade", "# B\n\nsem tag")
+    _nova("C", "", "# C\n\nna raiz")
     t = T.get_tree()
-    assert t["counts"] == {"all": 2, "untagged": 1, "trash": 0}
+    assert t["counts"] == {"all": 3, "root": 1, "untagged": 2, "trash": 0}
     assert t["folders"][0]["count"] == 2 and t["tags"][0]["path"] == "projetos"
 
 

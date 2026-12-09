@@ -132,13 +132,14 @@ def list_notes(
     q: Optional[str] = Query(None, max_length=200),
     untagged: bool = False,
     pinned: bool = False,
+    root: bool = False,
     limit: int = Query(200, ge=1, le=500),
     offset: int = Query(0, ge=0),
     space: Space = _SPACE_Q,
 ):
     """Listar notas (fixadas primeiro, depois as mais recentes), com filtros."""
     return _check_result(notes.list_notes(folder=folder, tag=tag, q=q, untagged=untagged, pinned=pinned,
-                                          limit=limit, offset=offset, space=space))
+                                          limit=limit, offset=offset, space=space, root=root))
 
 
 @router.post("/notes", status_code=201)

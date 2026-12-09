@@ -20,6 +20,7 @@ vi.mock('./kurisuApi', async () => {
   return { ...real, kurisuApi: api }
 })
 
+import { filterParams } from './kurisuApi'
 import { KurisuShell } from './KurisuShell'
 
 const note = (over: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary => ({
@@ -38,7 +39,7 @@ const TREE: Tree = {
     { name: 'Pessoal', path: 'Pessoal', count: 1, direct: 1, children: [] },
   ],
   tags: [{ name: 'estudo', path: 'estudo', count: 1, children: [] }, { name: 'viagem', path: 'viagem', count: 1, children: [] }],
-  counts: { all: 3, untagged: 1, trash: 1 },
+  counts: { all: 3, root: 1, untagged: 1, trash: 1 },
 }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis(); window.scrollTo = vi.fn() })
@@ -119,6 +120,26 @@ describe('Notas — pastas, tags e criação', () => {
     await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
     await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ folder: 'Pessoal' })))
     await waitFor(() => expect(window.location.hash).toBe('#nota/novo'))
+  })
+
+  it('o hash #notas/raiz e o item Raiz na barra filtram só notas fora de pastas e criam na raiz', async () => {
+    expect(filterParams({ kind: 'root' })).toEqual({ root: true })
+    const user = open('#notas')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'all'))
+    await user.click(await screen.findByRole('button', { name: /Raiz/ }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'root' }, 300, 'all'))
+    expect(window.location.hash).toBe('#notas/raiz')
+    expect(await screen.findByText(/Raiz · \d+ notas?/)).toBeTruthy()
+    await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
+    await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ folder: '' })))
+  })
+
+  it('no espaço Trabalho, Raiz some da barra e o filtro volta para todas as notas', async () => {
+    const user = open('#notas/raiz')
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'root' }, 300, 'all'))
+    await user.click(screen.getByRole('button', { name: 'Trabalho' }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'work'))
+    expect(screen.queryByRole('button', { name: /^Raiz/ })).toBeNull()
   })
 
   it('falha ao criar não perde o lugar: avisa e continua na lista', async () => {
