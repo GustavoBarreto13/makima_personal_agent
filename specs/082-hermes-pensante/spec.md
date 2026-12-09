@@ -18,7 +18,7 @@ Na sexta à noite e no domingo recebo na Central de Avisos (e no push) um plano 
 
 **Acceptance Scenarios**:
 1. **Given** o cron `fechamento-sexta`, **When** ele roda, **Then** um aviso aparece na aba e no push, sem gravar nada em Nami/Kaguya.
-2. **Given** o mesmo e-mail já proposto ontem, **When** `caca-pendencias` roda, **Then** não há aviso repetido (`chave_dedup`).
+2. ~~**Given** o mesmo e-mail já proposto ontem, **When** `caca-pendencias` roda, **Then** não há aviso repetido.~~ **Cancelado (09/12/2026):** o aviso de e-mail é um só, o digest da Lucy escrito pelo Hermes (`digest-lucy`); ver "Desvios" em `plan.md`.
 3. **Given** a memória do usuário, **When** o cron roda, **Then** ele conhece as preferências (lidas por `memoria_leitura.py`) e a memória não é alterada.
 
 ### User Story 2 - Conversar sobre um aviso (Priority: P1)

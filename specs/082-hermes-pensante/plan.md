@@ -159,3 +159,10 @@ Código Python segue o CLAUDE.md: docstrings Google, comentários em português 
 - **6**: `curl` interno no `infra-alerta`. Monitor de teste pausado no Kuma → aviso. Proxy sem token → 401, com token → aviso.
   Compra simulada (Nubank/iFood) → proposta → "sim" pelo chat → lançamento na Nami. Não-compra → nada.
   Conferir no log da execução que a rota `banco` não tem tools da Nami.
+
+## Desvios do plano e estado final (09/12/2026)
+- **`caca-pendencias` cancelado:** o usuário não quer dois avisos de e-mail. O digest da Lucy virou o único, escrito pelo Hermes (`digest-lucy`, 8h15, tool `preparar_digest_lucy`); o script do scheduler segue classificando e etiquetando no Gmail.
+- **Sombra por padrão:** `MOTOR_LUCY_DIGEST`, `MOTOR_BUDGET_ALERT`, `MOTOR_MONTHLY_REPORT`, `MOTOR_KAGUYA_DIGEST` e `MOTOR_VIOLET_WEEKLY_REVIEW` valem `shadow` no `docker-compose.yml`; `MOTOR_WEEKLY_REVIEW_REMINDER` vale `python`. O corte é a tarefa #727.
+- **Sem duplicar código:** as `salvar_*` reaproveitam `persist_digest`, `gravar_revisao` (extraída de `gerar_revisao_semanal`) e `marcar_enviada`. Em `shadow` nada é gravado.
+- **Não feito:** `--monitor-script` no `nami-orcamento` (hoje roda o agente todo dia e fica em silêncio), rota `github`, seletor "anexar aviso" no chat, citações `[N]` na revisão da Violet do Hermes.
+- **Verificado em produção:** fork do "Conversar sobre isso", `infra-alerta`, `banco`, `leitura` (nota no Caderno), proxy público por HTTPS, `chat_store`/`gravar_revisao` em Postgres real. **Não verificado:** Kuma real, notificação bancária real, botão no navegador, digest da Kaguya com tarefas, modo `hermes` da Violet.
