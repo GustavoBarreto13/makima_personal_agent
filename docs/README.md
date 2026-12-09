@@ -25,6 +25,7 @@ o que é intenção futura e o que é só registro do passado:
 - [`referencia/KURISU_OBSIDIAN_GIT.md`](referencia/KURISU_OBSIDIAN_GIT.md) — Caderno ↔ Obsidian: repositório, token, variáveis `NOTES_GIT_*`, plugin Obsidian Git e como o espelho decide (conflitos, apagar, renomear)
 - [`referencia/KURISU_BASE_CONHECIMENTO.md`](referencia/KURISU_BASE_CONHECIMENTO.md) — explicação **em linguagem leiga** da base de conhecimento (RAG) da Kurisu
 - [`referencia/FERRAMENTAS_DE_UI.md`](referencia/FERRAMENTAS_DE_UI.md) — ferramentas de design instaladas (Impeccable, Transitions.dev, SplitText, Taste Skill, Stageshow) e as pegadinhas; a regra de uso vive na skill `makima-design-system`
+- [`referencia/AUTENTICACAO_MCP_LLMS.md`](referencia/AUTENTICACAO_MCP_LLMS.md) — como autenticar LLMs externos na Makima via Bearer token (Claude Code, Antigravity, GitHub Copilot, Cursor, Gemini CLI, Codex CLI, Claude Desktop), começando pela Kaguya e expandindo para os 12 domínios MCP
 - [`../webapp/docs/DESIGN_SYSTEM.md`](../webapp/docs/DESIGN_SYSTEM.md) — Design System do frontend (tokens, componentes, padrões de coleção/captura/estatísticas, governança) e [`DESIGN_CONFORMANCE.md`](../webapp/docs/DESIGN_CONFORMANCE.md) (status de adoção por página, gerado)
 
 ## Planos futuros

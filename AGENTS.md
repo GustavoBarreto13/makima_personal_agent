@@ -452,7 +452,7 @@ makima_personal_agent/
 │   └── .gitignore             # exclui client_secret.json do git
 ├── docs/                    # organizada por tipo — ver docs/README.md (mapa completo)
 │   ├── README.md            # índice: o que é vivo, o que é plano, o que é histórico
-│   ├── referencia/          # docs VIVAS: POSTGRES.md (129 tabelas), BACKUP_POSTGRES.md, APP_ANDROID_BUILD.md, KURISU_OBSIDIAN_GIT.md, KURISU_BASE_CONHECIMENTO.md, FERRAMENTAS_DE_UI.md
+│   ├── referencia/          # docs VIVAS: POSTGRES.md (129 tabelas), BACKUP_POSTGRES.md, APP_ANDROID_BUILD.md, KURISU_OBSIDIAN_GIT.md, KURISU_BASE_CONHECIMENTO.md, FERRAMENTAS_DE_UI.md, AUTENTICACAO_MCP_LLMS.md
 │   ├── planos/              # planos FUTUROS: PLANO_ANKI_KAGUYA.md, PLANO_VIOLET_EVERGARDEN.md (rename), app_android/
 │   ├── arquivo/             # HISTÓRICO: PLAN.md original, WEBAPP_PLAN.md, PLANO_KAGUYA_MELHORIAS_2026H2.md, PLANO_NAMI_REFORMA_2026H2.md, MIGRACAO_POSTGRES.md…
 │   └── claude_design/       # design handoffs (HTML/CSS de referência) dos shells

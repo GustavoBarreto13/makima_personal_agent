@@ -238,7 +238,7 @@ a VPS depois do deploy do `makima-mcp` com as mudanças desta etapa, como foi fe
 
 ---
 
-## Conectar um cliente MCP externo (Claude Code, Cursor, VS Code, Claude Desktop…)
+## Conectar um cliente MCP externo (Claude Code, Antigravity, Copilot, Cursor, Claude Desktop…)
 
 Desde a exposição pública da Kaguya (out/2026), a Kaguya tem um domínio HTTPS próprio no
 Dokploy (`https://mcp.gusstavo42-vps.cloud/mcp/kaguya/`, roteado pelo Traefik — só esse
@@ -256,64 +256,7 @@ e **ChatGPT** (conectores/GPTs) só aceitam servidores MCP com OAuth 2.1 (DCR + 
 conectam aqui. Dar suporte a eles exigiria implementar um servidor de autorização OAuth
 no `makima-mcp`, fora do escopo desta exposição.
 
-### Claude Code
-
-Registro (escopo user, uma vez):
-
-```bash
-claude mcp add --scope user --transport http kaguya \
-  https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ \
-  --header "Authorization: Bearer <token externo>"
-```
-
-A **barra final** é obrigatória por convenção: os sub-apps usam
-`streamable_http_path="/"`, então `/mcp/kaguya` responde 307 para `/mcp/kaguya/`.
-Verificar com `claude mcp list` → `kaguya √ Connected`. **Nunca `claude mcp get`**: ele
-imprime o header `Authorization` em texto puro (o `add` redige, o `get` não).
-
-### Cursor / VS Code (via `mcp.json`)
-
-Cursor e VS Code (extensão oficial do Claude ou GitHub Copilot) leem `http`/`headers`
-nativamente num `mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "kaguya": {
-      "url": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
-      "headers": { "Authorization": "Bearer <token externo>" }
-    }
-  }
-}
-```
-
-### Claude Desktop (via `mcp-remote`)
-
-Claude Desktop ainda não fala HTTP streamável nativo com headers customizados — usar o
-proxy `mcp-remote` (`npx mcp-remote`) no `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "kaguya": {
-      "command": "npx",
-      "args": [
-        "mcp-remote",
-        "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
-        "--header", "Authorization:Bearer <token externo>"
-      ]
-    }
-  }
-}
-```
-
-### Liberar outro domínio além da Kaguya
-
-1. Acrescentar o nome do domínio em `MAKIMA_MCP_EXTERNAL_DOMAINS` (Environment do
-   Dokploy) e redeployar.
-2. No painel **Domains** do serviço `mcp`, adicionar um path novo (`/mcp/<domínio>`) ao
-   mesmo domínio público (ou um domínio/path dedicado).
-3. Nenhuma mudança de código — `auth.py` já lê a lista do env.
+O guia completo passo a passo — geração de tokens, configuração no Dokploy, snippets prontos para cada cliente (Claude Code, Antigravity, GitHub Copilot VS Code/CLI, Cursor, Gemini CLI, Codex CLI, Claude Desktop) e expansão para liberar outros ou todos os 12 domínios — vive em [`docs/referencia/AUTENTICACAO_MCP_LLMS.md`](../../docs/referencia/AUTENTICACAO_MCP_LLMS.md).
 
 ### Fallback: túnel SSH (loopback do VPS)
 
