@@ -147,6 +147,12 @@ Estado: **Fases 1 (base) e 2 (meta-skills) feitas no código, ainda não implant
   Para ligar: rebuild de `makima-scheduler` e `makima-mcp`, `bash scripts/hermes_crons.sh`, depois `MOTOR_LUCY_DIGEST=shadow`.
   **Não testado em conversa/cron real.** As labels continuam sendo do Gemini (o Hermes não tem tool de escrita no Gmail).
 
+- **Migração simples em modo sombra (Fase 4)**: `budget_alert` → cron `nami-orcamento` (9h), `monthly_report` → cron `fechamento-mes`
+  (dia 1, 8h20) e `weekly_review_reminder` → absorvido pela `auditoria-domingo`. Chaves `MOTOR_BUDGET_ALERT` e `MOTOR_MONTHLY_REPORT`
+  (padrão `shadow` no compose, nos serviços mcp e scheduler); `MOTOR_WEEKLY_REVIEW_REMINDER` (padrão `python`, `hermes` desliga o lembrete antigo).
+  Os 3 scripts em `scripts/send_*.py` só deixam de enviar quando a chave é `hermes`. **Limite:** o `nami-orcamento` roda o agente todo dia
+  (o `--monitor-script` que evitaria o LLM é um TODO no `hermes_crons.sh`).
+
 Pendências manuais da Fase 1 (nada disto foi feito): (1) rebuild/redeploy do `makima-mcp` e do `makima-web`;
 (2) `docker restart makima-hermes` (o `config.yaml` ganhou `mcp_servers.avisos` e o toolset do webhook), **depois** do
 `makima-mcp`; (3) `bash scripts/hermes_crons.sh --so-scripts`; (4) `docker exec makima-hermes hermes mcp test avisos`.

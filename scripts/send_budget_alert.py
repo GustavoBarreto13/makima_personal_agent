@@ -15,6 +15,7 @@ Usage:
 import logging
 import sys
 
+from agents.motor import motor
 from agents.nami.tools import _today_date
 from agents.nami.tools_budgets import get_budget_status
 from scheduler.notify_channels import send_notification
@@ -74,6 +75,12 @@ def main() -> int:
 
     if not envelopes_em_alerta:
         print(f"[budget-alert] {month}: todas as categorias dentro do limite — nada a enviar")
+        return 0
+
+    # Chave de motor (spec 082): em `hermes` o cron nami-orcamento escreve o aviso e este script só não envia.
+    # Em `python` e `shadow` o alerta de sempre continua saindo daqui (no shadow o Hermes manda o "(beta)").
+    if motor("budget_alert") == "hermes":
+        print(f"[budget-alert] {month}: motor=hermes — o aviso fica com o Hermes")
         return 0
 
     # Mesma situação já avisada neste mês (mesmas categorias, mesmo estado) → não repete.

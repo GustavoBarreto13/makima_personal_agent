@@ -72,6 +72,15 @@ recriar_job digest-lucy "15 8 * * *" \
   "Execute o job digest-lucy (tipo de aviso: lucy_digest, job: lucy_digest) seguindo as skills rotinas-makima e digest-lucy." \
   "${COMUNS[@]}" --skill digest-lucy
 
+# Fase 4 — migração em modo sombra (MOTOR_BUDGET_ALERT / MOTOR_MONTHLY_REPORT; padrão `shadow` no compose).
+# O `enviar_aviso` leva `job=` na skill: em `python` ele é ignorado, em `shadow` sai "(beta)", em `hermes` é o aviso oficial.
+# TODO: trocar o agente diário do nami-orcamento por `--monitor-script` (checagem barata que só chama o LLM
+# quando algo muda); hoje roda o agente todo dia e fica em silêncio quando está tudo dentro do limite.
+recriar_job nami-orcamento "0 9 * * *" \
+  "Execute o job nami-orcamento (tipo de aviso: nami_budget_alert, job: budget_alert) seguindo a skill rotinas-makima." "${COMUNS[@]}"
+recriar_job fechamento-mes "20 8 1 * *" \
+  "Execute o job fechamento-mes (tipo de aviso: nami_monthly_report, job: monthly_report) seguindo a skill rotinas-makima." "${COMUNS[@]}"
+# weekly_review_reminder NÃO ganha job: é absorvido pela auditoria-domingo (MOTOR_WEEKLY_REVIEW_REMINDER=hermes desliga o antigo).
+
 # Ainda por vir:
-#   Fase 4: nami-orcamento, fechamento-mes
 #   Fase 5 (resto): digest-dia, revisao-violet

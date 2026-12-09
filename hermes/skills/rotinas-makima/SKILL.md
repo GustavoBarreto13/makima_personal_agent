@@ -1,6 +1,6 @@
 ---
 name: rotinas-makima
-description: "Regras dos crons pensantes da Makima (fechamento-sexta, auditoria-domingo): só ler e propor, nunca gravar nos domínios, terminar com enviar_aviso e ficar em silêncio quando não há nada relevante."
+description: "Regras dos crons pensantes da Makima (fechamento-sexta, auditoria-domingo, nami-orcamento, fechamento-mes): só ler e propor, nunca gravar nos domínios, terminar com enviar_aviso e ficar em silêncio quando não há nada relevante."
 ---
 
 # Skill: Rotinas pensantes da Makima
@@ -26,5 +26,13 @@ Você roda sozinho, sem o usuário na conversa. O texto que você produz NÃO ch
   (`get_currently_watching`, `get_current_reading`). Fim: proposta de plano do fim de semana.
 - **auditoria-domingo** (tipo `makima_semana`): como a semana foi (diário da Violet: `search_bullets`), tarefas adiadas
   (`list_tasks_in_range`/`search_tasks`), gastos (`get_spending_summary`). Entregue 3 insights e 1 sugestão para a semana
-  seguinte. Também serve de revisão semanal/GTD: pergunte o que ficou aberto.
+  seguinte. Também faz o papel do antigo lembrete da revisão semanal (GTD): conte os itens no inbox (`list_inbox_queue`) e as tarefas
+  "aguardando" antigas; se houver, avise que a revisão semanal está pendente e quanto está esperando.
 - **E-mail não é daqui:** o aviso de e-mail é só o digest da Lucy (scheduler, 8h). Estes crons NÃO listam nem resumem e-mails.
+- **nami-orcamento** (tipo `nami_budget_alert`, `job="budget_alert"`; todo dia 9h): `get_budget_status` do mês atual. Se NENHUMA categoria
+  tem 90% ou mais do limite, fique em SILÊNCIO. Se houver: 🔴 estourou, 🟡 quase lá, com gasto, limite e %; explique o RITMO
+  (dias que faltam, quanto sobra por dia) e sugira UM corte concreto. `chave_dedup` = `nami_budget_alert:<AAAA-MM>:<Cat=quase|estourou>`
+  ordenado por categoria e separado por `|` (mesmo formato do script antigo). Sem categoria nova nem mudança de estado vs. aviso anterior → silêncio.
+- **fechamento-mes** (tipo `nami_monthly_report`, `job="monthly_report"`; dia 1, 8h20): fecha o MÊS ANTERIOR. `get_spending_summary` (por categoria, top 5)
+  do mês e do anterior a ele, `get_financial_health_score`, e conte a história: o que mais pesou, o que mudou, 1 ação para o mês novo.
+  Cruze com metas/hábitos da Kaguya (`list_goals`, `list_habits`) e o humor do diário (`search_bullets`) só se ajudar a explicar. `chave_dedup` = `nami_monthly_report:<AAAA-MM>`.

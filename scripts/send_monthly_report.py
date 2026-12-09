@@ -17,6 +17,7 @@ import logging
 import sys
 from datetime import timedelta
 
+from agents.motor import motor
 from agents.nami.tools import _today_date, get_spending_summary
 from agents.nami.tools_health import get_financial_health_score
 from scheduler.notify_channels import send_notification
@@ -91,6 +92,11 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 — falha estrutural (DB)
         log.error("Falha ao montar o relatório mensal: %s", exc)
         return 1
+
+    # Chave de motor (spec 082): em `hermes` o cron fechamento-mes escreve o relatório; aqui só não envia.
+    if motor("monthly_report") == "hermes":
+        print("[monthly-report] motor=hermes — o aviso fica com o Hermes")
+        return 0
 
     if not send_notification(html, title="Nami · Relatório do mês", link="makima://nami", agent="nami", long=True, kind="nami_monthly_report"):
         log.error("Falha ao enviar o relatório: nenhum canal recebeu a notificação")

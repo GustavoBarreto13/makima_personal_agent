@@ -57,6 +57,8 @@ services:
       # Spec 082: quem escreve o digest de e-mail (python | shadow | hermes). Em `shadow` os dois saem
       # (o do Hermes com "(beta)"). Precisa ter o MESMO valor no scheduler. Sobrescreva no .env se quiser.
       MOTOR_LUCY_DIGEST: ${MOTOR_LUCY_DIGEST:-shadow}
+      MOTOR_BUDGET_ALERT: ${MOTOR_BUDGET_ALERT:-shadow}
+      MOTOR_MONTHLY_REPORT: ${MOTOR_MONTHLY_REPORT:-shadow}
     restart: unless-stopped
     ports:
       # Vincula ao loopback para não expor publicamente — acesso por SSH tunnel
@@ -128,6 +130,8 @@ services:
     environment:
       # Spec 082: mesma chave do serviço `mcp` (ver lá). O script do digest de e-mail lê daqui.
       MOTOR_LUCY_DIGEST: ${MOTOR_LUCY_DIGEST:-shadow}
+      MOTOR_BUDGET_ALERT: ${MOTOR_BUDGET_ALERT:-shadow}
+      MOTOR_MONTHLY_REPORT: ${MOTOR_MONTHLY_REPORT:-shadow}
     volumes:
       # Volume de estado do Hermes (WhatsApp, memória, sessões), SOMENTE LEITURA, para o job
       # `backup_hermes_data` copiar para o GCS. `:ro` garante que o scheduler nunca altera o Hermes.

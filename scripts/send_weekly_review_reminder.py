@@ -17,6 +17,7 @@ import logging
 import sys
 
 from agents.kaguya.tools_review import get_reminder_summary
+from agents.motor import motor
 from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("weekly-review-reminder")
@@ -47,6 +48,11 @@ def main() -> int:
 
     if not summary["should_send"]:
         print("[weekly-review-reminder] revisão concluída nos últimos 7 dias — nada a enviar")
+        return 0
+
+    # Chave de motor (spec 082): em `hermes` o lembrete é absorvido pelo cron auditoria-domingo (Hermes).
+    if motor("weekly_review_reminder") == "hermes":
+        print("[weekly-review-reminder] motor=hermes — o lembrete fica com a auditoria-domingo")
         return 0
 
     if not send_notification(_build_message(summary), title="Kaguya · Revisão semanal", link="makima://kaguya", agent="kaguya", kind="kaguya_review_reminder"):
