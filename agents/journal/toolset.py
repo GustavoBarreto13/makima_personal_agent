@@ -105,6 +105,8 @@ def update_letter(
     return _update_letter(letter_id, person_ids=person_ids, **campos)
 
 
+from agents.kurisu.revisao_hermes import preparar_revisao_semanal, salvar_revisao_semanal
+
 TOOLS = [
     get_or_create_page,
     upsert_bullet,
@@ -131,4 +133,7 @@ TOOLS = [
     list_all_unsaid,
     resolve_unsaid,
     *CHAT_TOOLS,
+    # Spec 082: revisão semanal escrita pelo Hermes (conforme MOTOR_VIOLET_WEEKLY_REVIEW).
+    preparar_revisao_semanal,
+    salvar_revisao_semanal,
 ]

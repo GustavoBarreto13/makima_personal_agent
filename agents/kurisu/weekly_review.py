@@ -192,6 +192,70 @@ PADRÕES EMOCIONAIS DA SEMANA (calculados):
     return texto, {"dias": len(dias), "conselhos": len(conselhos), "sinais": sinais, "citadas": citadas}
 
 
+def _metricas(meta: dict) -> dict:
+    """Montar os números da semana a partir dos sinais calculados por `_contexto`.
+
+    Compartilhada entre a geração pelo Gemini e a revisão escrita pelo Hermes (spec 082), para os dois
+    gravarem exatamente as mesmas métricas.
+    """
+    s = meta["sinais"]
+    return {
+        "forca": (s.get("forca") or {}).get("agora"), "forca_antes": (s.get("forca") or {}).get("semana_passada"),
+        "dias_escritos": (s.get("forca") or {}).get("dias_escritos"),
+        "emocao_media": ((s.get("emocao") or {}).get("semana") or {}).get("media"),
+        "foco_min": (s.get("foco_min") or {}).get("semana"), "conselhos": meta["conselhos"],
+    }
+
+
+def gravar_revisao(a: date, escrito: dict, essay: str, digest: dict, sources: list, metrics: dict,
+                   model: str, tokens_in: int, tokens_out: int) -> dict:
+    """Gravar (ou atualizar) a revisão da semana em `journal_weekly_reviews`.
+
+    Único ponto que escreve nessa tabela: a revisão do Gemini e a do Hermes (spec 082) passam por aqui.
+
+    Args:
+        a: Segunda-feira da semana.
+        escrito: Campos escritos (`verdict`, `tone`, `actions` com `texto` e `motivo`).
+        essay: Texto completo em Markdown (já com as citações normalizadas).
+        digest: `foi_bem`, `piorou`, `padroes` e `fontes_citadas`.
+        sources: Fontes citadas no texto.
+        metrics: Números da semana (`_metricas`).
+        model: Nome do modelo que escreveu (para o histórico).
+        tokens_in: Tokens de entrada (0 se não souber).
+        tokens_out: Tokens de saída (0 se não souber).
+
+    Returns:
+        A linha gravada (`RealDictRow`), pronta para `_serialize`.
+    """
+    conn = _get_conn()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT actions_json FROM journal_weekly_reviews WHERE week_start = %s", (a,))
+            prev = cur.fetchone()
+            prev_task = {x["texto"]: x.get("task_id") for x in _json(prev["actions_json"], []) if x.get("task_id")} if prev else {}
+            actions = [{"texto": x.get("texto", ""), "motivo": x.get("motivo", ""), "task_id": prev_task.get(x.get("texto", ""))}
+                       for x in escrito.get("actions") or []]
+            cur.execute("""
+                INSERT INTO journal_weekly_reviews
+                    (week_start, verdict, tone, essay_md, digest_json, sources_json, actions_json, metrics_json,
+                     model, tokens_in, tokens_out)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (week_start) DO UPDATE SET
+                    verdict = EXCLUDED.verdict, tone = EXCLUDED.tone, essay_md = EXCLUDED.essay_md,
+                    digest_json = EXCLUDED.digest_json, sources_json = EXCLUDED.sources_json,
+                    actions_json = EXCLUDED.actions_json, metrics_json = EXCLUDED.metrics_json,
+                    model = EXCLUDED.model, tokens_in = EXCLUDED.tokens_in, tokens_out = EXCLUDED.tokens_out,
+                    updated_at = NOW()
+                RETURNING *
+            """, (a, escrito.get("verdict"), escrito.get("tone"), essay, json.dumps(digest), json.dumps(sources),
+                  json.dumps(actions), json.dumps(metrics), model, tokens_in, tokens_out))
+            row = cur.fetchone()
+        conn.commit()
+    finally:
+        conn.close()
+    return row
+
+
 def gerar_revisao_semanal(week: Optional[str] = None) -> dict:
     """Gerar (ou regerar) a revisão de uma semana (qualquer data dela; default: a última fechada).
 
@@ -252,40 +316,7 @@ Responda SOMENTE no JSON pedido.""", _REVISAO_SCHEMA, usage)
     essay, sources = AI.normalizar_citacoes(escrito.get("essay_md") or "", trechos)
     digest = {k: escrito.get(k) or [] for k in ("foi_bem", "piorou", "padroes")}
     digest["fontes_citadas"] = [s["uri"] or s["fonte"] for s in sources]
-    s = meta["sinais"]
-    metrics = {
-        "forca": (s.get("forca") or {}).get("agora"), "forca_antes": (s.get("forca") or {}).get("semana_passada"),
-        "dias_escritos": (s.get("forca") or {}).get("dias_escritos"),
-        "emocao_media": ((s.get("emocao") or {}).get("semana") or {}).get("media"),
-        "foco_min": (s.get("foco_min") or {}).get("semana"), "conselhos": meta["conselhos"],
-    }
-
-    conn = _get_conn()
-    try:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT actions_json FROM journal_weekly_reviews WHERE week_start = %s", (a,))
-            prev = cur.fetchone()
-            prev_task = {x["texto"]: x.get("task_id") for x in _json(prev["actions_json"], []) if x.get("task_id")} if prev else {}
-            actions = [{"texto": x.get("texto", ""), "motivo": x.get("motivo", ""), "task_id": prev_task.get(x.get("texto", ""))}
-                       for x in escrito.get("actions") or []]
-            cur.execute("""
-                INSERT INTO journal_weekly_reviews
-                    (week_start, verdict, tone, essay_md, digest_json, sources_json, actions_json, metrics_json,
-                     model, tokens_in, tokens_out)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (week_start) DO UPDATE SET
-                    verdict = EXCLUDED.verdict, tone = EXCLUDED.tone, essay_md = EXCLUDED.essay_md,
-                    digest_json = EXCLUDED.digest_json, sources_json = EXCLUDED.sources_json,
-                    actions_json = EXCLUDED.actions_json, metrics_json = EXCLUDED.metrics_json,
-                    model = EXCLUDED.model, tokens_in = EXCLUDED.tokens_in, tokens_out = EXCLUDED.tokens_out,
-                    updated_at = NOW()
-                RETURNING *
-            """, (a, escrito.get("verdict"), escrito.get("tone"), essay, json.dumps(digest), json.dumps(sources),
-                  json.dumps(actions), json.dumps(metrics), VIOLET_MODEL, usage["in"], usage["out"]))
-            row = cur.fetchone()
-        conn.commit()
-    finally:
-        conn.close()
+    row = gravar_revisao(a, escrito, essay, digest, sources, _metricas(meta), VIOLET_MODEL, usage["in"], usage["out"])
     return {"status": "ok", "review": _serialize(row)}
 
 

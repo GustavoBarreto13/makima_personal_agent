@@ -39,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="Regera e reenvia mesmo se já enviada")
     args = parser.parse_args(argv)
 
+    from agents.motor import motor
+    # Chave de motor (spec 082): em `hermes` o cron revisao-violet escreve, grava e avisa; aqui não faz nada.
+    if motor("violet_weekly_review") == "hermes":
+        print("[violet-weekly-review] motor=hermes — a revisão fica com o Hermes")
+        return 0
+
     from agents.journal.tools import _today_sp
     from agents.kurisu import weekly_review as W
 

@@ -92,6 +92,8 @@ finish_focus_session = _named(_focus.finish_session, "finish_focus_session")
 cancel_focus_session = _named(_focus.cancel_session, "cancel_focus_session")
 get_active_focus_session = _named(_focus.get_active_session, "get_active_focus_session")
 
+from agents.kaguya.digest_hermes import preparar_digest_dia, salvar_digest_dia
+
 TOOLS = [
     # Data/hora atual (America/Sao_Paulo) — âncora p/ datas relativas; a linha
     # "Conversation started" do Hermes congela na criação da sessão, não serve.
@@ -156,4 +158,6 @@ TOOLS = [
     # Grupos de listas (com o espaço Trabalho/Pessoal), fila do Inbox, modo férias e edição em massa
     create_group, update_group, delete_group, set_group_context,
     list_inbox_queue, set_myday_prefs, bulk_update_tasks, undo_bulk_update,
+    # Spec 082: digest da manhã escrito pelo Hermes (preparar = leitura; salvar = grava + avisa, conforme MOTOR_KAGUYA_DIGEST).
+    preparar_digest_dia, salvar_digest_dia,
 ]

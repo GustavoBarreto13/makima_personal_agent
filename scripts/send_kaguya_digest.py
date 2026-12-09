@@ -29,6 +29,7 @@ from agents.kaguya.digest import (
     generate_suggestion,
     persist_digest,
 )
+from agents.motor import motor
 from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("kaguya-digest")
@@ -37,6 +38,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(me
 
 def main() -> int:
     """Executa o digest diário. Returns 0 em sucesso, 1 em falha estrutural."""
+    # Chave de motor (spec 082): em `hermes` o cron digest-dia escreve, grava e avisa; aqui não faz nada
+    # (nem chama o Gemini). Em `python` e `shadow` o digest de sempre segue saindo daqui.
+    if motor("kaguya_digest") == "hermes":
+        print("[kaguya-digest] motor=hermes — o digest fica com o Hermes")
+        return 0
+
     try:
         context = build_digest_context()
     except Exception as exc:  # noqa: BLE001 — falha estrutural (banco/Calendar/diário/RAG)

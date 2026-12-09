@@ -82,5 +82,9 @@ recriar_job fechamento-mes "20 8 1 * *" \
   "Execute o job fechamento-mes (tipo de aviso: nami_monthly_report, job: monthly_report) seguindo a skill rotinas-makima." "${COMUNS[@]}"
 # weekly_review_reminder NÃO ganha job: é absorvido pela auditoria-domingo (MOTOR_WEEKLY_REVIEW_REMINDER=hermes desliga o antigo).
 
-# Ainda por vir:
-#   Fase 5 (resto): digest-dia, revisao-violet
+# Fase 5 (resto) — digest da Kaguya e revisão da Violet. As tools salvar_* é que gravam e avisam (respeitando
+# MOTOR_KAGUYA_DIGEST / MOTOR_VIOLET_WEEKLY_REVIEW), por isso o prompt manda NÃO chamar enviar_aviso.
+recriar_job digest-dia "15 7 * * *" \
+  "Execute o job digest-dia (tool de gravação: salvar_digest_dia) seguindo a skill rotinas-makima." "${COMUNS[@]}"
+recriar_job revisao-violet "45 20 * * 0" \
+  "Execute o job revisao-violet (tool de gravação: salvar_revisao_semanal) seguindo a skill rotinas-makima." "${COMUNS[@]}"

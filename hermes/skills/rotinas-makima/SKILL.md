@@ -1,6 +1,6 @@
 ---
 name: rotinas-makima
-description: "Regras dos crons pensantes da Makima (fechamento-sexta, auditoria-domingo, nami-orcamento, fechamento-mes): só ler e propor, nunca gravar nos domínios, terminar com enviar_aviso e ficar em silêncio quando não há nada relevante."
+description: "Regras dos crons pensantes da Makima (fechamento-sexta, auditoria-domingo, nami-orcamento, fechamento-mes, digest-dia, revisao-violet): só ler e propor, nunca gravar nos domínios, terminar com enviar_aviso e ficar em silêncio quando não há nada relevante."
 ---
 
 # Skill: Rotinas pensantes da Makima
@@ -36,3 +36,11 @@ Você roda sozinho, sem o usuário na conversa. O texto que você produz NÃO ch
 - **fechamento-mes** (tipo `nami_monthly_report`, `job="monthly_report"`; dia 1, 8h20): fecha o MÊS ANTERIOR. `get_spending_summary` (por categoria, top 5)
   do mês e do anterior a ele, `get_financial_health_score`, e conte a história: o que mais pesou, o que mudou, 1 ação para o mês novo.
   Cruze com metas/hábitos da Kaguya (`list_goals`, `list_habits`) e o humor do diário (`search_bullets`) só se ajudar a explicar. `chave_dedup` = `nami_monthly_report:<AAAA-MM>`.
+- **digest-dia** (tipo `kaguya_digest`; todo dia 7h15): `preparar_digest_dia()` (kaguya) e escolha as tarefas do dia: o que está vencido, o que é de
+  hoje e cabe na capacidade e na agenda, 1 ou 2 rápidas, sem cobrar o que está em `aguardando_nao_cobrar`. Chame `salvar_digest_dia(itens, texto)`:
+  `itens` = `[{id, label, reason}]` (ids SÓ de `preparar_digest_dia`, no máximo 8, a ordem é a prioridade) e `texto` = o plano em 2 a 4 frases
+  (cite aniversário próximo e energia do diário se importar). A tool grava, numera e avisa; NÃO chame `enviar_aviso` neste job. Fim de semana: leve.
+- **revisao-violet** (tipo `violet_weekly_review`; domingo 20h45): `preparar_revisao_semanal()` (journal) traz o `tom` oficial da Violet, o contexto
+  da semana e o formato. Escreva nesse tom, só com evidência do contexto, e chame `salvar_revisao_semanal(week_start, verdict, tone, essay_md,
+  foi_bem, piorou, padroes, actions)` (3 a 5 `actions` com `texto` e `motivo`). A tool grava, avisa e marca como enviada; NÃO chame `enviar_aviso`.
+  Semana sem escrita: a revisão fala do silêncio, sem inventar.

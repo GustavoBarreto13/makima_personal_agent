@@ -153,6 +153,14 @@ Estado: **Fases 1 (base) e 2 (meta-skills) feitas no código, ainda não implant
   Os 3 scripts em `scripts/send_*.py` só deixam de enviar quando a chave é `hermes`. **Limite:** o `nami-orcamento` roda o agente todo dia
   (o `--monitor-script` que evitaria o LLM é um TODO no `hermes_crons.sh`).
 
+- **Digest da Kaguya e revisão da Violet (Fase 5, resto)**: mesma premissa da Lucy — um aviso só, escrito pelo Hermes, reaproveitando o código
+  existente. Crons `digest-dia` (7h15) e `revisao-violet` (dom 20h45). Tools: `preparar_digest_dia`/`salvar_digest_dia` (domínio `kaguya`,
+  `agents/kaguya/digest_hermes.py`) e `preparar_revisao_semanal`/`salvar_revisao_semanal` (domínio `journal`, `agents/kurisu/revisao_hermes.py`).
+  Chaves `MOTOR_KAGUYA_DIGEST` e `MOTOR_VIOLET_WEEKLY_REVIEW` (`shadow` por padrão no compose). Em `shadow` NADA é gravado (senão haveria dois
+  digests pendentes / duas revisões); em `hermes` as tools gravam (`persist_digest`, `gravar_revisao`, antes do aviso) e os scripts antigos não fazem nada.
+  `gravar_revisao`/`_metricas` foram extraídas de `gerar_revisao_semanal` e são o único caminho de escrita em `journal_weekly_reviews`.
+  **Limites:** a revisão do Hermes não numera citações da base (`sources` vazio); só testado com banco falso (o caminho com Postgres real ficou de fora).
+
 Pendências manuais da Fase 1 (nada disto foi feito): (1) rebuild/redeploy do `makima-mcp` e do `makima-web`;
 (2) `docker restart makima-hermes` (o `config.yaml` ganhou `mcp_servers.avisos` e o toolset do webhook), **depois** do
 `makima-mcp`; (3) `bash scripts/hermes_crons.sh --so-scripts`; (4) `docker exec makima-hermes hermes mcp test avisos`.
