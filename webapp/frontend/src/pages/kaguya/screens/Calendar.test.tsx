@@ -364,3 +364,44 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
     expect(screen.getAllByRole('button', { name: /Ligar toda semana/ }).length).toBeGreaterThan(0)
   })
 })
+
+describe('Calendário — ocorrências virtuais de série/experimento', () => {
+  it('posiciona cada virtual na coluna do seu dia, não vaza para Sem horário e abre a série no popover', async () => {
+    const d0 = TODAY
+    const d1 = addDaysISO(TODAY, 1)
+    const d2 = addDaysISO(TODAY, 2)
+    api.calendar.mockResolvedValue([
+      task({ id: 50, title: 'Experimento', due_date: d0, start_at: `${d0}T09:00:00-03:00`, end_at: `${d0}T09:30:00-03:00`, series_id: 'exp1' }),
+      { ...task({ id: 0, title: 'Experimento', due_date: d1, start_at: `${d1}T09:00:00-03:00`, end_at: `${d1}T09:30:00-03:00`, series_id: 'exp1' }), id: null as unknown as number, is_virtual: true, series_task_id: 50 },
+      { ...task({ id: 0, title: 'Experimento', due_date: d2, start_at: `${d2}T09:00:00-03:00`, end_at: `${d2}T09:30:00-03:00`, series_id: 'exp1' }), id: null as unknown as number, is_virtual: true, series_task_id: 50 },
+      { ...task({ id: 0, title: 'Sem hora prevista', due_date: d1, series_id: 'exp2' }), id: null as unknown as number, is_virtual: true, series_task_id: 51 },
+    ])
+    const user = await open()
+    const btns = await screen.findAllByRole('button', { name: /Experimento, 09:00 às 09:30/ })
+    expect(btns).toHaveLength(3)
+
+    // Cada ocorrência (1 viva + 2 virtuais) fica em sua própria coluna, nunca empilhada no mesmo dia.
+    for (const day of [d0, d1, d2]) {
+      const col = document.querySelector(`.cg-col[data-day="${day}"]`)
+      if (col) {
+        const expEvents = [...col.querySelectorAll('.cg-event')].filter((el) => el.textContent?.includes('Experimento'))
+        expect(expEvents).toHaveLength(1)
+      }
+    }
+
+    // Virtuais têm classe .virtual e não têm alça de resize; não entram na bandeja "Sem horário".
+    const virtualEls = document.querySelectorAll('.cg-event.virtual')
+    expect(virtualEls.length).toBeGreaterThanOrEqual(2)
+    for (const el of virtualEls) expect(el.querySelector('.cg-resize')).toBeNull()
+    const tray = screen.queryByRole('region', { name: 'Sem horário' })
+    expect(tray ? within(tray).queryByText('Sem hora prevista') : null).toBeNull()
+
+    // Clicar numa virtual abre popover somente leitura com "Abrir série" e sem "Excluir".
+    await user.click(virtualEls[0] as HTMLElement)
+    const pop = await screen.findByRole('dialog', { name: 'Evento: Experimento' })
+    expect(within(pop).queryByRole('button', { name: 'Excluir' })).toBeNull()
+    expect(within(pop).getByText(/prevista/)).toBeTruthy()
+    await user.click(within(pop).getByRole('button', { name: 'Abrir série' }))
+    expect(window.location.hash).toContain('/t/50')
+  })
+})

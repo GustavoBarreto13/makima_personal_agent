@@ -280,19 +280,23 @@
 .kn-legacy .cg-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--p-high); z-index: calc(var(--ds-z-base) + 8); pointer-events: none; }
 .kn-legacy .cg-now::before { content: ''; position: absolute; left: -5px; top: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--p-high); }
 .kn-legacy .cg-now-badge { position: absolute; right: 100%; top: -8px; margin-right: 6px; font-family: var(--mono); font-size: 9px; font-weight: 600; color: var(--ds-white); background: var(--p-high); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
-.kn-legacy .cg-event { position: absolute; border-radius: 7px; padding: 3px 8px; overflow: hidden; cursor: grab; font-size: 11.5px; z-index: calc(var(--ds-z-base) + 4); user-select: none; background: color-mix(in oklab, var(--cc) 22%, var(--card)); border: 1px solid color-mix(in oklab, var(--cc) 40%, transparent); border-left: 3px solid var(--cc); color: var(--cc); transition: box-shadow var(--ds-dur-quick); }
+.kn-legacy .cg-event { position: absolute; min-height: 20px; border-radius: 7px; padding: 3px 8px; overflow: hidden; cursor: grab; font-size: 11.5px; z-index: calc(var(--ds-z-base) + 4); user-select: none; background: color-mix(in oklab, var(--cc) 22%, var(--card)); border: 1px solid color-mix(in oklab, var(--cc) 40%, transparent); border-left: 3px solid var(--cc); color: var(--cc); transition: box-shadow var(--ds-dur-quick); }
 .kn-legacy .cg-event:hover { box-shadow: var(--shadow-sm); z-index: calc(var(--ds-z-base) + 6); }
 .kn-legacy .cg-event.dragging { opacity: .85; box-shadow: var(--shadow-md); z-index: calc(var(--ds-z-base) + 20); cursor: grabbing; }
 .kn-legacy .cg-event.task { border-style: dashed; }
 .kn-legacy .cg-event .ce-title { font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.kn-legacy .cg-event .ce-title .ds-ic, .kn-legacy .cad-pill .ds-ic { display: inline-block; vertical-align: -1.5px; margin-inline-end: 4px; }
 .kn-legacy .cg-event .ce-time { font-family: var(--mono); font-size: 9px; opacity: .82; margin-top: 1px; white-space: nowrap; }
 .kn-legacy .cg-event .ce-loc { font-size: 9.5px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kn-legacy .cg-event.tiny { padding: 1px 7px; display: flex; align-items: baseline; gap: 5px; }
-.kn-legacy .cg-event.tiny .ce-title { -webkit-line-clamp: 1; }
-.kn-legacy .cg-event.tiny .ce-time { margin-top: 0; }
+.kn-legacy .cg-event.tiny { padding: 0 7px; display: flex; align-items: center; gap: 5px; }
+.kn-legacy .cg-event.tiny .ce-title { display: block; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kn-legacy .cg-event.tiny .ce-time { margin-top: 0; flex-shrink: 0; }
 .kn-legacy .cg-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; }
 .kn-legacy .cg-resize::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); width: 22px; height: 3px; border-radius: 3px; background: currentColor; opacity: .15; transition: opacity var(--ds-dur-quick); }
 .kn-legacy .cg-event:hover .cg-resize::after { opacity: .5; }
+.kn-legacy .cg-event.tiny .cg-resize { height: 6px; }
+.kn-legacy .cg-event.tiny .cg-resize::after { bottom: 1px; opacity: 0; }
+.kn-legacy .cg-event.tiny:hover .cg-resize::after { opacity: .5; }
 .kn-legacy .kg-tl-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; border-radius: 0 0 5px 5px; }
 .kn-legacy .kg-tl-resize::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); width: 20px; height: 3px; border-radius: 3px; background: currentColor; opacity: .15; transition: opacity var(--ds-dur-quick); }
 .kn-legacy .kg-tl-slot.task:hover .kg-tl-resize::after { opacity: .5; }
@@ -365,6 +369,7 @@
 .kn-legacy .cg-work { position: absolute; inset-inline: 0; background: color-mix(in oklab, var(--kg) 7%, transparent); pointer-events: none; }
 .kn-legacy .cg-lunch { position: absolute; inset-inline: 0; background: repeating-linear-gradient(135deg, transparent 0, transparent 5px, var(--line) 5px, var(--line) 6px); opacity: .6; pointer-events: none; }
 .kn-legacy .cg-event.done, .kn-legacy .cad-pill.done, .kn-legacy .cmo-pill.done { opacity: .55; text-decoration: line-through; }
+.kn-legacy .cg-event.virtual, .kn-legacy .cad-pill.virtual, .kn-legacy .cmo-pill.virtual { opacity: .8; }
 .kn-legacy .tc-open { border: 0; background: none; padding: 0; font: inherit; text-align: left; cursor: pointer; }
 .kn-legacy .cal-pop .cpop-title:focus-visible, .kn-legacy .cal-aside [role='button']:focus-visible, .kn-legacy .cg-event:focus-visible { outline: 2px solid var(--kg); outline-offset: 1px; }
 /* menu de contexto: o Menu do DS dentro da moldura do antigo */

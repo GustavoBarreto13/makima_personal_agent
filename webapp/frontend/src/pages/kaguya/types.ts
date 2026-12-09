@@ -860,6 +860,9 @@ export interface CalEvent {
   description?: string
   done?: boolean          // tarefa concluída (aparece riscada)
   recurring?: boolean     // tarefa de uma série recorrente
+  virtual?: boolean       // ocorrência futura projetada de uma série recorrente (somente leitura)
+  seriesTaskId?: number   // id da tarefa viva da série (para abrir o detalhe a partir de uma virtual)
+  skipped?: boolean       // ocorrência de experimento encerrada como "não fiz"
 }
 
 // CalendarItem: forma de wire do backend (snake_case, hub aggregate response)

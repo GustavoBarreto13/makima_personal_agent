@@ -164,7 +164,7 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
               {(byDay[iso] ?? []).filter((e) => e.allDay || !e.start).map((ev) => (
                 <div
                   key={ev.id}
-                  className={`cad-pill${ev.done ? ' done' : ''}`}
+                  className={['cad-pill', ev.done ? 'done' : '', ev.virtual ? 'virtual' : ''].filter(Boolean).join(' ')}
                   style={{ '--cc': resolveColor(ev, cals) } as CSSProperties}
                   role="button"
                   tabIndex={0}
@@ -215,10 +215,10 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
                 return (
                   <div
                     key={ev.id}
-                    className={['cg-event', ev.kind === 'task' ? 'task' : '', endMin - startMin <= 30 ? 'tiny' : '', ev.done ? 'done' : ''].filter(Boolean).join(' ')}
+                    className={['cg-event', ev.kind === 'task' ? 'task' : '', endMin - startMin <= 30 ? 'tiny' : '', ev.done ? 'done' : '', ev.virtual ? 'virtual' : ''].filter(Boolean).join(' ')}
                     style={{
                       '--cc': resolveColor(ev, cals), top: pct(startMin), height: `${heightPct}%`,
-                      left: `${(lane / totalLanes) * 100}%`, width: `calc(${100 / totalLanes}% - 2px)`, cursor: editable ? 'grab' : 'default',
+                      left: `${(lane / totalLanes) * 100}%`, width: `calc(${100 / totalLanes}% - 2px)`, cursor: editable ? 'grab' : 'pointer',
                     } as CSSProperties}
                     role="button"
                     tabIndex={0}

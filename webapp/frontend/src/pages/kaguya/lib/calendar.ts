@@ -79,7 +79,21 @@ export const localDayOf = (instant: string): string => isoDate(new Date(instant)
 
 /** Tarefa → evento: com bloco de tempo; com data e hora (ponto no tempo); só com data (dia inteiro); sem data → nada. */
 export function taskToEvent(t: Task): CalEvent | null {
-  const base = { id: String(t.id), cal: 'kaguya', color: null, kind: 'task' as const, title: t.title, taskId: t.id, done: !!t.completed_at, recurring: !!(t.recurrence || t.series_id) }
+  const isVirtual = !!t.is_virtual
+  const seriesTaskId = t.series_task_id ?? undefined
+  const base = {
+    id: isVirtual ? `virtual-${t.series_task_id ?? t.series_id ?? 'x'}-${t.due_date ?? ''}` : String(t.id),
+    cal: 'kaguya',
+    color: null,
+    kind: 'task' as const,
+    title: t.title,
+    taskId: isVirtual ? undefined : t.id,
+    seriesTaskId,
+    virtual: isVirtual,
+    done: !!t.completed_at,
+    recurring: !!(t.recurrence || t.series_id || isVirtual),
+    skipped: !!t.skipped,
+  }
   if (t.start_at) return { ...base, day: localDayOf(t.start_at), start: t.start_at, end: t.end_at ?? null, allDay: false }
   if (t.due_date && t.due_time) return { ...base, day: t.due_date, start: `${t.due_date}T${t.due_time}`, end: null, allDay: false }
   if (t.due_date) return { ...base, day: t.due_date, start: null, end: null, allDay: true }
@@ -112,6 +126,7 @@ export function resolveColor(ev: CalEvent, cals: Calendar[]): string {
 
 /** Só tarefas e eventos de calendários Google com permissão de escrita podem ser movidos/redimensionados. */
 export function isEditable(ev: CalEvent, cals: Calendar[]): boolean {
+  if (ev.virtual) return false
   if (ev.cal === 'kaguya') return true
   return isGcalId(ev.cal) && !!cals.find((c) => c.id === ev.cal)?.writable
 }

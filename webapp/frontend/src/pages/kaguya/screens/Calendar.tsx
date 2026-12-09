@@ -76,7 +76,7 @@ export function Calendar() {
     return Object.fromEntries(win.days.map((d) => [d, workBand(d, prefs, ov)]))
   }, [win.days, sched.state, overrides.state])
 
-  const unscheduled = useMemo(() => filteredTasks.filter((t) => t.due_date && win.days.includes(t.due_date) && !t.start_at && !t.due_time && !t.completed_at), [filteredTasks, win.days])
+  const unscheduled = useMemo(() => filteredTasks.filter((t) => !t.is_virtual && t.due_date && win.days.includes(t.due_date) && !t.start_at && !t.due_time && !t.completed_at), [filteredTasks, win.days])
   const undated = useMemo(() => (undatedAll.state.status === 'ok' ? f.apply(undatedAll.state.data.filter((t) => !t.due_date && !t.completed_at && !t.parent_id)).slice(0, 8) : []), [undatedAll.state, f.apply]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const setView = (v: CalView) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* só não lembra */ } }

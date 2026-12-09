@@ -55,7 +55,7 @@ export function MonthGrid({ days, refDate, today, events, cals, onDay, onOpen, o
                   {list.slice(0, MAX).map((ev, i) => (
                     <Fragment key={`${ev.id}-${i}`}>
                       <div
-                        className={`cmo-pill${ev.allDay || !ev.start ? ' filled' : ''}${ev.done ? ' done' : ''}`}
+                        className={`cmo-pill${ev.allDay || !ev.start ? ' filled' : ''}${ev.done ? ' done' : ''}${ev.virtual ? ' virtual' : ''}`}
                         style={{ '--cc': resolveColor(ev, cals) } as CSSProperties}
                         role="button"
                         tabIndex={0}

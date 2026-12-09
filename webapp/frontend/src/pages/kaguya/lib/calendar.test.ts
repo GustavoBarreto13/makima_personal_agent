@@ -57,6 +57,22 @@ describe('eventos', () => {
   it('marca concluída e recorrente', () => {
     expect(taskToEvent(task({ due_date: '2026-06-10', completed_at: '2026-06-10T10:00:00Z', series_id: 's1' }))).toMatchObject({ done: true, recurring: true })
   })
+  it('ocorrência virtual gera id único, é somente leitura e carrega seriesTaskId', () => {
+    const v = taskToEvent({
+      ...task({ due_date: '2026-06-11', start_at: '2026-06-11T09:00:00-03:00', end_at: '2026-06-11T09:30:00-03:00', series_id: 's1' }),
+      id: null as unknown as number,
+      is_virtual: true,
+      series_task_id: 12,
+    })
+    expect(v).toMatchObject({
+      id: 'virtual-12-2026-06-11',
+      day: '2026-06-11',
+      taskId: undefined,
+      seriesTaskId: 12,
+      virtual: true,
+      recurring: true,
+    })
+  })
   it('o dia de um bloco vem do fuso local, não do dia UTC', () => {
     // 22:30 em UTC-3 é 01:30 UTC do dia seguinte: o dia correto é o local do navegador do instante.
     const e = taskToEvent(task({ start_at: '2026-06-10T22:30:00-03:00' }))!
@@ -72,8 +88,9 @@ describe('eventos', () => {
 
 describe('permissões e espaço', () => {
   const cals = [{ id: 'gcal:w', writable: true, context: 'work' }, { id: 'gcal:r', writable: false }, { id: 'gcal:p', writable: true, context: 'personal' }] as Calendar[]
-  it('só tarefas e Google com escrita são editáveis', () => {
+  it('só tarefas e Google com escrita são editáveis (virtuais são somente leitura)', () => {
     expect(isEditable(ev({ cal: 'kaguya' }), cals)).toBe(true)
+    expect(isEditable(ev({ cal: 'kaguya', virtual: true }), cals)).toBe(false)
     expect(isEditable(ev({ cal: 'gcal:w' }), cals)).toBe(true)
     expect(isEditable(ev({ cal: 'gcal:r' }), cals)).toBe(false)
     expect(isEditable(ev({ cal: 'nami' }), cals)).toBe(false)

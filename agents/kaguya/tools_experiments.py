@@ -539,7 +539,7 @@ def attach_experiment_task(experiment_id: int, task_id: int) -> dict:
             if exp["series_id"]:
                 return {"status": "error", "message": "Este experimento já tem a tarefa do check-in."}
             cur.execute(
-                "SELECT series_id, parent_id, completed_at, deleted_at FROM tasks WHERE id = %s", (task_id,)
+                "SELECT series_id, parent_id, completed_at, deleted_at, start_at, end_at FROM tasks WHERE id = %s", (task_id,)
             )
             t = cur.fetchone()
             if not t or t[3] is not None or t[2] is not None:
@@ -547,6 +547,7 @@ def attach_experiment_task(experiment_id: int, task_id: int) -> dict:
             if t[1] is not None:
                 return {"status": "error", "message": "Subtarefas não podem ser o check-in de um experimento."}
             series_id = str(t[0]) if t[0] else str(uuid.uuid4())
+            start_at, end_at = t[4], t[5]
             cur.execute(
                 "SELECT 1 FROM tiny_experiments WHERE series_id = %s AND id <> %s", (series_id, experiment_id)
             )
@@ -557,9 +558,18 @@ def attach_experiment_task(experiment_id: int, task_id: int) -> dict:
             )
             if due is None:
                 return {"status": "error", "message": "O experimento já terminou — não há mais períodos."}
+            new_start = start_at
+            new_end = end_at
+            if start_at is not None:
+                start_local = start_at.astimezone(_SP_TZ) if start_at.tzinfo is not None else start_at
+                delta = timedelta(days=(due - start_local.date()).days)
+                new_start = start_local + delta
+                if end_at is not None:
+                    end_local = end_at.astimezone(_SP_TZ) if end_at.tzinfo is not None else end_at
+                    new_end = new_start + (end_local - start_local)
             cur.execute(
-                "UPDATE tasks SET series_id = %s, due_date = %s, updated_at = now() WHERE id = %s",
-                (series_id, due, task_id),
+                "UPDATE tasks SET series_id = %s, due_date = %s, start_at = %s, end_at = %s, updated_at = now() WHERE id = %s",
+                (series_id, due, new_start, new_end, task_id),
             )
             _write_series_rule(cur, task_id, _rrule_for(exp["cadence"], exp["start_date"], exp["end_date"]),
                                exp["start_date"])

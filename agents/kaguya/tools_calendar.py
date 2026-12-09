@@ -15,10 +15,30 @@ Convenção: é uma **listagem** (retorna a lista direto, sem "status"). Cada it
 ``series_task_id`` apontando para a tarefa viva da série (e ``id = None``).
 """
 
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from agents.db import run_select
 from agents.kaguya import recurrence as rec_engine
+from agents.kaguya.tz import SP_TZ
+
+
+def _shift_time_block(
+    start_at: Optional[datetime],
+    end_at: Optional[datetime],
+    target_day: date,
+) -> tuple[Optional[str], Optional[str]]:
+    """Desloca um bloco de tempo (``start_at``/``end_at``) para ``target_day`` em SP_TZ."""
+    if start_at is None:
+        return None, None
+    start_local = start_at.astimezone(SP_TZ) if start_at.tzinfo is not None else start_at
+    delta = timedelta(days=(target_day - start_local.date()).days)
+    new_start = start_local + delta
+    if end_at is not None:
+        end_local = end_at.astimezone(SP_TZ) if end_at.tzinfo is not None else end_at
+        new_end = new_start + (end_local - start_local)
+        return new_start.isoformat(), new_end.isoformat()
+    return new_start.isoformat(), None
 
 
 def list_tasks_in_range(
@@ -99,6 +119,7 @@ def list_tasks_in_range(
         JOIN task_projects p ON p.id = t.project_id
         WHERE r.active
           AND t.deleted_at IS NULL
+          AND t.completed_at IS NULL
           AND p.archived_at IS NULL
           AND t.due_date IS NOT NULL
           {proj_clause}
@@ -116,11 +137,9 @@ def list_tasks_in_range(
     live_serialized = _attach_tags(live_serialized)
     tags_por_id = {t["id"]: t.get("tags", []) for t in live_serialized}
 
-    from datetime import date as _date
-
     virtuais = []
-    janela_ini = _date.fromisoformat(start_date)
-    janela_fim = _date.fromisoformat(end_date)
+    janela_ini = date.fromisoformat(start_date)
+    janela_fim = date.fromisoformat(end_date)
     for r in rec_rows:
         # Projeta as próximas datas da série dentro da janela (puro, sem banco).
         datas = rec_engine.project_occurrences(
@@ -134,13 +153,18 @@ def list_tasks_in_range(
         base = _serialize_task(r)              # campos de exibição da série (título, prioridade…)
         for d in datas:
             # Clona o "cartão" da série para a data projetada; marca como virtual.
+            v_start, v_end = _shift_time_block(r.get("start_at"), r.get("end_at"), d)
             ocorrencia = dict(base)
             ocorrencia["id"] = None                       # virtual não tem linha própria
             ocorrencia["series_task_id"] = r["id"]        # aponta para a tarefa viva da série
             ocorrencia["is_virtual"] = True
             ocorrencia["due_date"] = d.isoformat()
+            ocorrencia["start_at"] = v_start
+            ocorrencia["end_at"] = v_end
             ocorrencia["completed_at"] = None             # projeção futura está sempre aberta
+            ocorrencia["skipped"] = False
             ocorrencia["project_name"] = r["project_name"]
+            ocorrencia["context"] = r.get("context") or "personal"
             ocorrencia["tags"] = tags_por_id.get(r["id"], [])
             virtuais.append(ocorrencia)
 

@@ -126,3 +126,17 @@ def test_range_filters_by_project(inbox_id):
     T.create_task("no inbox", due_date="2026-06-12")
     itens = C.list_tasks_in_range(JUN_START.isoformat(), JUN_END.isoformat(), project_id=casa)
     assert {t["title"] for t in itens} == {"em casa"}
+
+
+def test_recurring_virtual_shifts_time_block_to_each_projected_day(inbox_id):
+    """Ocorrências virtuais de uma série de 5 dias com bloco de horário deslocam start_at/end_at para cada dia."""
+    tid = T.create_task("experimento", due_date="2026-06-01")["id"]
+    T.set_time_block(tid, "2026-06-01T09:00:00-03:00", "2026-06-01T09:30:00-03:00")
+    T.set_recurrence(tid, "FREQ=DAILY;UNTIL=20260605", "fixed")
+
+    itens = C.list_tasks_in_range(JUN_START.isoformat(), JUN_END.isoformat())
+    virtuais = [t for t in itens if t["is_virtual"]]
+    assert [v["due_date"] for v in virtuais] == ["2026-06-02", "2026-06-03", "2026-06-04", "2026-06-05"]
+    for v in virtuais:
+        assert v["start_at"].startswith(f"{v['due_date']}T09:00:00")
+        assert v["end_at"].startswith(f"{v['due_date']}T09:30:00")

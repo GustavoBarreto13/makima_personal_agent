@@ -107,7 +107,7 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
           {editable
             ? <input className="cpop-title" aria-label="Título do evento" value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
             : <span className="cpop-title">{ev.title}</span>}
-          <div className="cpop-meta"><Icon name="clock" size={13} />{fmtDate(ev.day)} · {time}{ev.recurring && <> · <Icon name="recurring" size={12} /> repete</>}</div>
+          <div className="cpop-meta"><Icon name="clock" size={13} />{fmtDate(ev.day)} · {time}{ev.recurring && <> · <Icon name="recurring" size={12} /> repete</>}{ev.virtual && ' · prevista'}{ev.skipped && ' · não feita'}</div>
           {editable && !ev.allDay && ev.start && (
             <Select aria-label="Duração" value={duration} disabled={busy} onChange={(e) => changeDuration(Number(e.target.value))}>
               {DURATIONS.filter((d) => d.v > 0).map((d) => <option key={d.v} value={d.v}>{d.label}</option>)}
@@ -125,6 +125,7 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
 
           <div className="cpop-actions">
             {ev.taskId && <Button size="sm" variant="primary" icon="detail-panel" onClick={() => { k.openTask(ev.taskId); onClose() }}>Abrir tarefa</Button>}
+            {ev.virtual && ev.seriesTaskId && <Button size="sm" variant="primary" icon="detail-panel" onClick={() => { k.openTask(ev.seriesTaskId!); onClose() }}>Abrir série</Button>}
             {ev.taskId && <Button size="sm" icon={ev.done ? 'undo' : 'check'} disabled={busy} onClick={() => void run(() => toggleTaskOf(ev, k), 'Não foi possível concluir.')}>{ev.done ? 'Reabrir' : 'Concluir'}</Button>}
             {!editable && ev.deepLink && <Button size="sm" variant="primary" icon="link" onClick={() => { window.location.href = ev.deepLink! }}>Abrir em {cal?.name ?? ev.cal}</Button>}
             {editable && isGcalId(ev.cal) && <Button size="sm" icon="palette" aria-pressed={colors} onClick={() => setColors((v) => !v)}>Cor</Button>}
@@ -147,6 +148,8 @@ export function EventMenu({ ev, cals, pos, onClose, onRefresh, onOpen }: Common 
   if (ev.taskId) {
     items.push({ id: 'panel', label: 'Abrir tarefa', onSelect: () => k.openTask(ev.taskId) })
     items.push({ id: 'done', label: ev.done ? 'Reabrir' : 'Concluir', onSelect: guard(() => toggleTaskOf(ev, k), 'Não foi possível concluir.') })
+  } else if (ev.virtual && ev.seriesTaskId) {
+    items.push({ id: 'series', label: 'Abrir série', onSelect: () => k.openTask(ev.seriesTaskId!) })
   }
   if (editable) {
     items.push({ id: 'dup', label: 'Duplicar', onSelect: guard(() => duplicate(ev, k), 'Não foi possível duplicar.') })
