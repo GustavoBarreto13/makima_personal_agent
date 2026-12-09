@@ -313,3 +313,8 @@ Telas, rotas por hash e componentes: [`docs/FRONTEND.md`](docs/FRONTEND.md#viole
   `docker run --rm -v $PWD/webapp/frontend:/app -w /app node:22-slim npx vitest run src/pages/makima src/pages/avisos`.
   Na suíte inteira (146 arquivos) há ~70 falhas em outras telas (Akane, Marin, Frieren, Kaguya, Komi, Violet, Kurisu/editor de
   notas, `audit.test.ts`), nenhuma em `makima`/`avisos`; o editor de notas ainda precisa de `@codemirror` no `node_modules`.
+
+## Webhooks públicos (`/api/hooks`, spec 082)
+`routers/hooks.py`: `POST /api/hooks/{rota}` (rotas `banco` e `leitura`), SEM sessão: a credencial é o token da rota (`X-Hook-Token`, de `HOOK_TOKENS`).
+Falha fechada (sem token configurado = 404), corpo ≤ 32 KB, 30/min por rota; repassa ao Hermes (`http://makima-hermes:8644/webhooks/<rota>`) com `HOOK_SECRET_<ROTA>`.
+Responde 202; o resultado vira aviso na Central. Testes: `tests/test_hooks_proxy.py`. Detalhes e contratos: `hermes/AGENTS.md` § "Webhooks agênticos".

@@ -109,7 +109,16 @@ Conferências pós-deploy: `docker exec makima-hermes ls /opt/data/skills` (12 p
 ## Hermes pensante (spec 082, dez/2026)
 
 O Hermes deixa de só responder e passa a escrever avisos sozinho (`specs/082-hermes-pensante/`, tarefa #719 da Kaguya).
-Estado: **Fases 1 (base) e 2 (meta-skills) feitas no código, ainda não implantadas**; Fases 3 a 6 pendentes.
+Estado (09/12/2026): **Fases 1 a 6 feitas e implantadas** (master `11403d7`), com ressalvas: os jobs migrados rodam em modo SOMBRA (`MOTOR_*=shadow`, duas
+versões do aviso, a do Hermes com "(beta)"); o corte para `hermes` é a tarefa #727. O que ainda NÃO foi verificado: o digest da Kaguya com tarefas reais, a
+gravação da revisão da Violet com Postgres real, a rota `leitura`, e o proxy público (falta `HOOK_TOKENS` no `.env` do `makima-web`). `caca-pendencias` foi
+CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
+
+**Jobs do `hermes cron` hoje** (todos criados por `scripts/hermes_crons.sh`, `--deliver local`): `fechamento-sexta` (sex 18h), `auditoria-domingo` (dom 19h),
+`digest-lucy` (8h15), `nami-orcamento` (9h), `fechamento-mes` (dia 1, 8h20), `digest-dia` (7h15), `revisao-violet` (dom 20h45). Fuso: `America/Sao_Paulo` (confirmado).
+**Rotas de webhook com agente** (criadas por `scripts/hermes_webhooks.sh`): `infra-alerta`, `banco`, `leitura`; testadas por dentro da rede com `infra-alerta` e `banco`.
+**Atenção:** um push que mexe em `hermes/` faz o Dokploy reimplantar o container do Hermes (reinicia na hora; jobs e rotas ficam no volume).
+**Segredos:** `HOOK_SECRET_<ROTA>` (Hermes e `makima-web`) e `HOOK_TOKENS` (só `makima-web`) vivem no `.env` do Dokploy, nunca no git; o segredo do Uptime Kuma é o da rota `infra-alerta`.
 
 - **Motor = `hermes cron` nativo.** O cron roda com `skip_memory=True` fixo no código do Hermes (`cron/scheduler.py`):
   não vê `USER.md`, `MEMORY.md` nem o `fact_store`. Para os crons conhecerem o usuário SEM poder gravar memória, o job usa
@@ -180,9 +189,9 @@ Corpo do `banco`: `{"app":"com.nu.production","titulo":"…","texto":"Compra de 
 Criar as rotas: `HOOK_SECRET_INFRA_ALERTA=… HOOK_SECRET_BANCO=… HOOK_SECRET_LEITURA=… bash scripts/hermes_webhooks.sh`.
 O app do celular que dispara o `banco` fica para a entrega mobile. **Não testado de ponta a ponta**; o `--script` do `banco` assume que a saída padrão vira o payload.
 
-Pendências manuais da Fase 1 (nada disto foi feito): (1) rebuild/redeploy do `makima-mcp` e do `makima-web`;
-(2) `docker restart makima-hermes` (o `config.yaml` ganhou `mcp_servers.avisos` e o toolset do webhook), **depois** do
-`makima-mcp`; (3) `bash scripts/hermes_crons.sh --so-scripts`; (4) `docker exec makima-hermes hermes mcp test avisos`.
+Pendências da ativação (atualizado em 09/12/2026): as da Fase 1 (redeploy, restart, `--so-scripts`, `mcp test avisos`) já foram feitas. Faltam: (1) colar
+`HOOK_TOKENS`, `HOOK_SECRET_BANCO` e `HOOK_SECRET_LEITURA` no `.env` do `makima-web` (sem isso `/api/hooks/*` dá 404, de propósito); (2) configurar o
+Uptime Kuma (tarefa #764); (3) testar `leitura`; (4) o celular/MacroDroid (tarefa #729); (5) cortar a sombra (#727); (6) reparear o WhatsApp.
 
 ## Desvio do plan.md original: sem `hermes/Dockerfile`
 

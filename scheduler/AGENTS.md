@@ -187,3 +187,8 @@ Hermes sai "(beta)" e não grava estado) | `hermes` (o wrapper de `jobs.py` deve
 **Fase 1: só a chave existe** (nenhum wrapper foi ligado ainda); `budget_alert`, `monthly_report`, `weekly_review_reminder`
 (Fase 4) e `kaguya_digest`, `violet_weekly_review`, `lucy_digest` (Fase 5) ligam a chave quando migrarem. Os outros 14 jobs
 (backups, syncs, `app_reminders`, `recurring_charges`, purges…) continuam só em Python: são determinísticos.
+
+## Chaves de motor (spec 082)
+Jobs migrando para o Hermes têm `MOTOR_<JOB>` = `python` | `shadow` | `hermes` (`agents/motor.py`; definidas no `docker-compose.yml`, em `mcp` e `scheduler`):
+`MOTOR_LUCY_DIGEST`, `MOTOR_BUDGET_ALERT`, `MOTOR_MONTHLY_REPORT`, `MOTOR_KAGUYA_DIGEST`, `MOTOR_VIOLET_WEEKLY_REVIEW` (padrão `shadow`) e
+`MOTOR_WEEKLY_REVIEW_REMINDER` (padrão `python`). Em `hermes` o script em `scripts/send_*.py` não envia (ou nem roda a IA); o cron do Hermes assume. Ver `hermes/AGENTS.md`.

@@ -321,3 +321,7 @@ projeto:
 3. Remover o agente correspondente de `_LEGACY_DOMAIN_AGENTS` em `legacy.py`.
 4. Adicionar o bloco `mcp_servers:` correspondente em `hermes/config.yaml`.
 5. Testar `tools/list` em `/mcp/<nome>` (local e, se possível, em produção como acima).
+
+## Tools novas da spec 082 (Fase 5)
+`lucy`: `preparar_digest_lucy` (lê `lucy_emails`). `kaguya`: `preparar_digest_dia`, `salvar_digest_dia`. `journal`: `preparar_revisao_semanal`, `salvar_revisao_semanal`.
+As `salvar_*` respeitam `MOTOR_<JOB>` (python = ignora; shadow = só aviso beta, não grava; hermes = grava e avisa). Testes: `tests/test_digest_hermes_082.py`, `tests/test_lucy_digest_hermes.py`.
