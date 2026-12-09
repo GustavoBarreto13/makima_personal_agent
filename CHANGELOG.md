@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Webhooks agênticos (spec 082, Fase 6):** proxy público `POST /api/hooks/{rota}` (token por rota, falha fechada, limite de tamanho e taxa), rotas `infra-alerta`, `banco` e `leitura` no `scripts/hermes_webhooks.sh`, skills `alertas-infra`, `compra-detectada` e `leitura-artigo`, filtro `banco_filtro.py`.
 - **Digest da Kaguya e revisão da Violet pelo Hermes (spec 082, Fase 5, sem duplicar):** tools `preparar_/salvar_digest_dia` e `preparar_/salvar_revisao_semanal`, crons `digest-dia` e `revisao-violet`, chaves `MOTOR_KAGUYA_DIGEST` e `MOTOR_VIOLET_WEEKLY_REVIEW`; `gravar_revisao` extraída de `gerar_revisao_semanal`.
 - **Migração em modo sombra (spec 082, Fase 4):** crons `nami-orcamento` e `fechamento-mes` (Hermes); `send_budget_alert`, `send_monthly_report` e `send_weekly_review_reminder` respeitam `MOTOR_<JOB>`; `auditoria-domingo` absorve o lembrete da revisão semanal.
 - **Digest de e-mail pelo Hermes (spec 082, Fase 5, sem deploy):** tool `preparar_digest_lucy` (lê `lucy_emails`), skill `digest-lucy`, cron `digest-lucy` (8h15) no `scripts/hermes_crons.sh` e a chave `MOTOR_LUCY_DIGEST` no `send_lucy_digest.py` (em `hermes` o script só não envia). Fase 3: crons `fechamento-sexta` e `auditoria-domingo` + skill `rotinas-makima`; `caca-pendencias` cancelado (o digest é o único aviso de e-mail).

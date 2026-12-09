@@ -18,6 +18,7 @@ from starlette.middleware.sessions import SessionMiddleware  # Middleware de ses
 
 # Importa os routers registrados na aplicação e o segredo de sessão
 from webapp.backend.routers import auth as auth_router
+from webapp.backend.routers import hooks as hooks_router
 from webapp.backend.routers import finances as finances_router
 from webapp.backend.routers import books as books_router
 from webapp.backend.routers import journal as journal_router
@@ -117,6 +118,10 @@ app.include_router(devices_router.router, prefix="/api/devices", tags=["devices"
 app.include_router(push_actions_router.router, prefix="/api/push", tags=["push"])
 # Widgets da tela inicial: token próprio (widget_auth.py), aceito só neste prefixo; só POST /token usa a sessão.
 app.include_router(widgets_router.router, prefix="/api/widgets", tags=["widgets"])
+
+# --- Webhooks agênticos (spec 082, Fase 6) ---
+# Credencial = token por rota (HOOK_TOKENS), não a sessão. Falha fechada: sem token configurado, 404.
+app.include_router(hooks_router.router, prefix="/api/hooks", tags=["hooks"])
 
 # --- Central de Avisos (spec 078) ---
 # Tudo que os agentes enviam, gravado para ler, arquivar e configurar canais; newsletters na íntegra.

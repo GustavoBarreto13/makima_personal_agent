@@ -161,6 +161,25 @@ Estado: **Fases 1 (base) e 2 (meta-skills) feitas no código, ainda não implant
   `gravar_revisao`/`_metricas` foram extraídas de `gerar_revisao_semanal` e são o único caminho de escrita em `journal_weekly_reviews`.
   **Limites:** a revisão do Hermes não numera citações da base (`sources` vazio); só testado com banco falso (o caminho com Postgres real ficou de fora).
 
+## Webhooks agênticos (spec 082, Fase 6)
+
+Entrada de conteúdo de FORA que o Hermes interpreta e devolve como aviso na Central. **O texto recebido é dado, nunca instrução**: a rota
+`webhook` do Hermes só tem as tools `avisos`, `kurisu` (+ web/vision) (`platform_toolsets.webhook`), sem acesso de escrita à Nami/Kaguya/Lucy.
+
+| rota | quem chama | skill | saída |
+|---|---|---|---|
+| `infra-alerta` | Uptime Kuma, direto na rede interna (`http://makima-hermes:8644/webhooks/infra-alerta`, cabeçalho `X-Gitlab-Token`) | `alertas-infra` | aviso `infra_alerta` (ruído é ignorado) |
+| `banco` | celular/script, via proxy `POST /api/hooks/banco` | `compra-detectada` (+ `--script banco_filtro.py`) | aviso `nami_compra_detectada` com a PROPOSTA; **não grava**; confirma em "Conversar sobre isso" |
+| `leitura` | PC/script, via proxy `POST /api/hooks/leitura` | `leitura-artigo` | nota no Caderno (`criar_nota`, pasta Leituras) + aviso `kurisu_leitura` |
+
+**Proxy público** (`webapp/backend/routers/hooks.py`): falha fechada. Variável `HOOK_TOKENS=banco=<token>,leitura=<token>` no `.env` do `makima-web`
+(sem ela tudo dá 404); cabeçalho `X-Hook-Token`; compara em tempo constante; corpo ≤ 32 KB; 30 chamadas/min por rota; o Hermes só é alcançado na rede
+interna com `HOOK_SECRET_<ROTA>` (o mesmo valor do `scripts/hermes_webhooks.sh`).
+Exemplo: `curl -X POST https://<app>/api/hooks/leitura -H "X-Hook-Token: <token>" -H "Content-Type: application/json" -d '{"titulo":"…","url":"…","texto":"…"}'`.
+Corpo do `banco`: `{"app":"com.nu.production","titulo":"…","texto":"Compra de R$ 40,00 em IFOOD"}`.
+Criar as rotas: `HOOK_SECRET_INFRA_ALERTA=… HOOK_SECRET_BANCO=… HOOK_SECRET_LEITURA=… bash scripts/hermes_webhooks.sh`.
+O app do celular que dispara o `banco` fica para a entrega mobile. **Não testado de ponta a ponta**; o `--script` do `banco` assume que a saída padrão vira o payload.
+
 Pendências manuais da Fase 1 (nada disto foi feito): (1) rebuild/redeploy do `makima-mcp` e do `makima-web`;
 (2) `docker restart makima-hermes` (o `config.yaml` ganhou `mcp_servers.avisos` e o toolset do webhook), **depois** do
 `makima-mcp`; (3) `bash scripts/hermes_crons.sh --so-scripts`; (4) `docker exec makima-hermes hermes mcp test avisos`.
