@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS app_chat_messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_app_chat_messages_email ON app_chat_messages (email, id DESC);
+-- Spec 082: conversa sobre um aviso ("Conversar sobre isso"). NULL = chat do dia (como sempre foi);
+-- 'aviso-<id>' = conversa dedicada a um aviso da Central. Idempotente: roda a cada boot sem custo.
+ALTER TABLE app_chat_messages ADD COLUMN IF NOT EXISTS thread_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_app_chat_messages_thread ON app_chat_messages (email, thread_id, id DESC);
 """
 
 
@@ -34,26 +38,43 @@ def ensure_table() -> None:
     _READY = True
 
 
-def add_message(email: str, role: str, content: str, actions: list[dict] | None = None) -> int:
-    """Grava uma mensagem e devolve o id."""
+def add_message(
+    email: str, role: str, content: str, actions: list[dict] | None = None, thread_id: str | None = None
+) -> int:
+    """Grava uma mensagem e devolve o id.
+
+    Args:
+        email: Usuário logado.
+        role: `user` ou `assistant`.
+        content: Texto da mensagem.
+        actions: Cartões "o que foi feito" (só nas respostas).
+        thread_id: Conversa dedicada (ex.: `aviso-41`); `None` = chat do dia.
+    """
     ensure_table()
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO app_chat_messages (email, role, content, actions) VALUES (%s, %s, %s, %s::jsonb) RETURNING id",
-            (email, role, content, json.dumps(actions or [], ensure_ascii=False)),
+            "INSERT INTO app_chat_messages (email, role, content, actions, thread_id) "
+            "VALUES (%s, %s, %s, %s::jsonb, %s) RETURNING id",
+            (email, role, content, json.dumps(actions or [], ensure_ascii=False), thread_id),
         )
         return cur.fetchone()[0]
 
 
-def list_messages(email: str, limit: int = 60) -> list[dict]:
-    """Últimas `limit` mensagens, da mais antiga para a mais nova."""
+def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> list[dict]:
+    """Últimas `limit` mensagens, da mais antiga para a mais nova.
+
+    Args:
+        email: Usuário logado.
+        limit: Quantas mensagens (1 a 200).
+        thread_id: Conversa dedicada; `None` = só o chat do dia (as conversas de aviso não aparecem nele).
+    """
     ensure_table()
     rows = run_select(
         """
         SELECT id, role, content, actions, created_at FROM app_chat_messages
-         WHERE email = %(e)s ORDER BY id DESC LIMIT %(n)s
+         WHERE email = %(e)s AND thread_id IS NOT DISTINCT FROM %(t)s ORDER BY id DESC LIMIT %(n)s
         """,
-        {"e": email, "n": max(1, min(limit, 200))},
+        {"e": email, "n": max(1, min(limit, 200)), "t": thread_id},
     )
     out = [
         {"id": r["id"], "role": r["role"], "content": r["content"], "actions": r["actions"] or [], "created_at": r["created_at"].isoformat()}
@@ -90,6 +111,7 @@ def session_anchor(email: str) -> tuple[str, int | None]:
         SELECT (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AS hoje,
                (SELECT MIN(id) FROM app_chat_messages
                  WHERE email = %(e)s
+                   AND thread_id IS NULL  -- conversas de aviso não mexem na sessão do dia
                    AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date
                        = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date) AS primeira
         """,
@@ -99,8 +121,29 @@ def session_anchor(email: str) -> tuple[str, int | None]:
 
 
 def clear_messages(email: str) -> int:
-    """Apaga todo o histórico deste usuário. Devolve quantas mensagens saíram."""
+    """Apaga o histórico do CHAT DO DIA deste usuário. Devolve quantas mensagens saíram.
+
+    As conversas dedicadas a avisos (`thread_id` preenchido) ficam: pertencem ao aviso, não ao dia.
+    """
     ensure_table()
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("DELETE FROM app_chat_messages WHERE email = %s", (email,))
+        cur.execute("DELETE FROM app_chat_messages WHERE email = %s AND thread_id IS NULL", (email,))
         return cur.rowcount
+
+
+def thread_has_messages(email: str, thread_id: str) -> bool:
+    """Dizer se a conversa dedicada já tem mensagens (vira "Continuar conversa" na tela do aviso).
+
+    Args:
+        email: Usuário logado.
+        thread_id: Ex.: `aviso-41`.
+
+    Returns:
+        `True` se há pelo menos uma mensagem nessa conversa.
+    """
+    ensure_table()
+    rows = run_select(
+        "SELECT 1 FROM app_chat_messages WHERE email = %(e)s AND thread_id = %(t)s LIMIT 1",
+        {"e": email, "t": thread_id},
+    )
+    return bool(rows)

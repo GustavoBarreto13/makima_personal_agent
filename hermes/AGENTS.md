@@ -106,6 +106,42 @@ Conferências pós-deploy: `docker exec makima-hermes ls /opt/data/skills` (12 p
 `hermes prompt-size` (índice de skills > 0, listagem com descrição); `hermes mcp list` sem `legacy`;
 `hermes config get display --json`. Nunca rodar `hermes config get mcp_servers…` (imprime o token).
 
+## Hermes pensante (spec 082, dez/2026)
+
+O Hermes deixa de só responder e passa a escrever avisos sozinho (`specs/082-hermes-pensante/`, tarefa #719 da Kaguya).
+Estado: **Fases 1 (base) e 2 (meta-skills) feitas no código, ainda não implantadas**; Fases 3 a 6 pendentes.
+
+- **Motor = `hermes cron` nativo.** O cron roda com `skip_memory=True` fixo no código do Hermes (`cron/scheduler.py`):
+  não vê `USER.md`, `MEMORY.md` nem o `fact_store`. Para os crons conhecerem o usuário SEM poder gravar memória, o job usa
+  `--script memoria_leitura.py`: a saída do script entra no prompt. O script (`hermes/scripts/`) abre o banco com
+  `mode=ro`. Como `--script` só enxerga `/opt/data/scripts/`, ele é copiado para o volume (`bash scripts/hermes_crons.sh --so-scripts`).
+- **Saída única: `enviar_aviso`** (domínio MCP `avisos`, servido pelo `makima-mcp`). Tipos numa lista fechada. O texto é
+  Markdown e a tool converte para o HTML da central. `origem` = nome do cron/rota (é assim que o aviso acha a sessão).
+  Sem nada relevante a avisar, o cron NÃO chama a tool.
+- **Toolset do webhook** (`platform_toolsets.webhook`): `[web, vision, avisos, kurisu]`. Um nome de servidor MCP na lista
+  vira allowlist: conteúdo externo (texto de banco, newsletter, alerta) nunca alcança escrita da Nami/Kaguya/Lucy.
+- **Modo sombra** (`MOTOR_<JOB>`, ver `agents/motor.py`): `python` (padrão) | `shadow` (os dois rodam; o aviso do Hermes vem
+  com "(beta)" e não grava estado) | `hermes` (o job Python não roda). Voltar = trocar a variável.
+- **Conversar sobre isso**: o botão do aviso abre `#conversar/aviso-<id>` no app. O backend (`webapp/backend/chat_threads.py`)
+  faz *fork* da sessão do Hermes que escreveu o aviso (`POST /api/sessions/<origem>/fork` com id `app-aviso-<id>`); o
+  `/v1/chat/completions` com `X-Hermes-Session-Id` carrega o histórico copiado. A sessão do cron tem título
+  `<nome do job> · <data>`, e é por esse prefixo + o `source_ref` do aviso que a origem é achada. **O fork marca a sessão
+  original como `branched`** (mensagens intactas). Sem origem: sessão vazia, e o corpo do aviso vai de contexto na 1ª mensagem.
+- **Receita do volume**: `scripts/hermes_crons.sh` (scripts + jobs) e `scripts/hermes_webhooks.sh` (rotas com agente) são
+  idempotentes e refazem tudo se o volume for perdido. A busca do id de um job pelo nome (`id_do_job`) **ainda não foi
+  validada**: não havia job para observar a saída de `hermes cron list`.
+
+- **Meta-skills cross-domínio (Fase 2)**: `despejo-do-dia` (relato do dia → ações por domínio; lista tudo e só grava depois de um "sim"),
+  `briefing-encontro` e `tempo-livre` (só leitura). Sementes em `hermes/skills/`; a seção "Fluxos compostos" do `SOUL.md` aponta
+  para elas. Elas só citam tools que existem nos `toolset.py` (conferido), mas os parâmetros exatos de algumas leituras de mídia
+  (`list_movies`, `get_watchlist`) não foram revisados: o modelo descobre pelo `tool_describe`. **Não testadas por conversa.**
+  Para ativar: `docker cp hermes/skills/<nome> makima-hermes:/opt/data/skills/ && docker exec makima-hermes chown -R hermes:hermes /opt/data/skills/<nome>`
+  (as 3 pastas) e recriar o container (o `SOUL.md` é bind mount de arquivo único: ver "Deploy").
+
+Pendências manuais da Fase 1 (nada disto foi feito): (1) rebuild/redeploy do `makima-mcp` e do `makima-web`;
+(2) `docker restart makima-hermes` (o `config.yaml` ganhou `mcp_servers.avisos` e o toolset do webhook), **depois** do
+`makima-mcp`; (3) `bash scripts/hermes_crons.sh --so-scripts`; (4) `docker exec makima-hermes hermes mcp test avisos`.
+
 ## Desvio do plan.md original: sem `hermes/Dockerfile`
 
 O `plan.md` original previa um `hermes/Dockerfile` próprio. Pesquisa feita durante a

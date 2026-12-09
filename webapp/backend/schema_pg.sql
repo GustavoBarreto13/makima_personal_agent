@@ -64,3 +64,6 @@ CREATE TABLE IF NOT EXISTS app_chat_messages (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_app_chat_messages_email ON app_chat_messages (email, id DESC);
+-- Spec 082: conversa dedicada a um aviso (NULL = chat do dia; 'aviso-<id>' = "Conversar sobre isso").
+ALTER TABLE app_chat_messages ADD COLUMN IF NOT EXISTS thread_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_app_chat_messages_thread ON app_chat_messages (email, thread_id, id DESC);

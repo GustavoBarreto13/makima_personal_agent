@@ -179,3 +179,11 @@ markdown leve nos canais que não são Telegram.
 
 ## Monitor de "silêncio" (Uptime Kuma)
 `backup_postgres` e `backup_hermes_data` chamam `scheduler/jobs.py::ping_monitor(env_var)` ao terminar com sucesso, usando a URL de push guardada nas envs `UPTIME_PUSH_BACKUP_POSTGRES` / `UPTIME_PUSH_BACKUP_HERMES` (Push Monitors do Kuma, intervalo 26 h; se o aviso não chegar, o Kuma alerta). Sem a env definida, o ping é ignorado. Falha no ping nunca derruba o job.
+
+## Migração para o Hermes: `MOTOR_<JOB>` (spec 082)
+
+Jobs que passam a ser escritos pelo Hermes usam `agents/motor.py`: `python` (padrão, nada muda) | `shadow` (os dois rodam; o do
+Hermes sai "(beta)" e não grava estado) | `hermes` (o wrapper de `jobs.py` deve pular o job Python via `python_deve_rodar(job)`).
+**Fase 1: só a chave existe** (nenhum wrapper foi ligado ainda); `budget_alert`, `monthly_report`, `weekly_review_reminder`
+(Fase 4) e `kaguya_digest`, `violet_weekly_review`, `lucy_digest` (Fase 5) ligam a chave quando migrarem. Os outros 14 jobs
+(backups, syncs, `app_reminders`, `recurring_charges`, purges…) continuam só em Python: são determinísticos.

@@ -33,3 +33,10 @@ O schema detalhado (colunas, tipos, índices) fica em [`docs/referencia/POSTGRES
 - **Scheduler (`scheduler/notify_channels.py`):** `send_notification(..., kind=..., dedup_key=...)` grava o aviso na central (`store.record()`, best-effort; `NOTIFY_INBOX=false` desativa) e resolve canais extras por `prefs.channels_for(kind)`.
 - **Lucy (`agents/lucy/`):** newsletters detectadas recebem sub-tag `Knowledge/Newsletter`, registram remetente em `newsletter_senders` e entram com `kind="newsletter"`, `body_format="html"`.
 - **Webapp (`webapp/`):** router `/api/notifications/*` (`webapp/backend/routers/notifications.py`) e UI `/avisos/*` (`webapp/frontend/src/pages/avisos/`).
+
+## Tipos da spec 082 e `source_ref`
+
+`makima_semana` (longo), `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `kurisu_leitura` entram no catálogo
+(`kinds.py`) e aparecem sozinhos na tela de Canais. `send_notification(..., source_ref=)` grava a origem do aviso (nome do
+cron/rota do Hermes); é por ela que "Conversar sobre isso" acha a sessão do Hermes. `store.id_by_dedup(chave)` devolve o id
+de um aviso já gravado. Quem escreve esses avisos é o Hermes, pela tool `enviar_aviso` (`agents/avisos/`).

@@ -22,6 +22,8 @@ from agents.lucy.toolset import TOOLS as _LUCY_TOOLS
 from agents.kurisu.toolset import TOOLS as _KURISU_TOOLS
 from agents.journal.toolset import TOOLS as _JOURNAL_TOOLS
 from agents.yato.toolset import TOOLS as _YATO_TOOLS
+# Spec 082 — o Hermes manda avisos para a Central de Avisos (única saída dos crons/webhooks pensantes).
+from agents.avisos.toolset import TOOLS as _AVISOS_TOOLS
 # Spec 076 — Conselho, Revisão semanal e leitura emocional da Violet vivem na Kurisu (dona do
 # RAG); entram no domínio journal aqui, para agents/journal continuar sem depender da Kurisu.
 from agents.kurisu.violet_tools import VIOLET_KURISU_TOOLS as _VIOLET_KURISU_TOOLS
@@ -46,4 +48,5 @@ DOMAINS: dict[str, list[Callable]] = {
     "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS, *_CADERNO_TOOLS],
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
+    "avisos": _AVISOS_TOOLS,
 }

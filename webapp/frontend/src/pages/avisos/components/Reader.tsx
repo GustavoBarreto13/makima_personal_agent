@@ -18,11 +18,15 @@ export interface ReaderProps {
   onToggleArchive: () => void
   /** `null` quando o aviso não aponta para uma tela do app. */
   onOpenAgent: (() => void) | null
+  /** Abre a conversa com a Makima sobre este aviso (spec 082); `null` quando o tipo não tem conversa (newsletter). */
+  onChat?: (() => void) | null
+  /** `true` quando já existe conversa sobre o aviso: o botão vira "Continuar conversa". */
+  chatExists?: boolean
   onHideSender: () => void
   onUnsubscribe: () => void
 }
 
-export function Reader({ notice: n, prefs, onPrefs, onBack, onToggleRead, onToggleArchive, onOpenAgent, onHideSender, onUnsubscribe }: ReaderProps) {
+export function Reader({ notice: n, prefs, onPrefs, onBack, onToggleRead, onToggleArchive, onOpenAgent, onChat, chatExists, onHideSender, onUnsubscribe }: ReaderProps) {
   const [images, setImages] = useState(false)
   useEffect(() => setImages(false), [n.id]) // cada aviso começa com as imagens bloqueadas
   const html = useMemo(() => withImages(n.body ?? '', images), [n.body, images])
@@ -63,6 +67,7 @@ export function Reader({ notice: n, prefs, onPrefs, onBack, onToggleRead, onTogg
       </div>
 
       <footer className="av-reader-foot">
+        {onChat && <Button variant="primary" icon="journal" onClick={onChat}>{chatExists ? 'Continuar conversa' : 'Conversar sobre isso'}</Button>}
         {onOpenAgent && <Button icon="right" onClick={onOpenAgent}>Abrir no {agent?.name ?? 'app'}</Button>}
         {isNewsletter && n.sender_id !== null && (
           <>

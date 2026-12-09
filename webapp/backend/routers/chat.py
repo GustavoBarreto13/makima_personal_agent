@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from webapp.backend import chat_store
+from webapp.backend import chat_threads
 from webapp.backend import config
 from webapp.backend.deps import require_user
 
@@ -46,6 +47,14 @@ _READ_ONLY = {"check_category_budget"}
 
 class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    # Spec 082: conversa dedicada a um aviso (`aviso-<id>`); vazio = chat do dia.
+    thread_id: str | None = Field(default=None, max_length=40)
+    # Spec 082: aviso anexado a uma mensagem do chat do dia (o texto dele vai como contexto).
+    about_notification_id: int | None = Field(default=None, ge=1)
+
+
+class ThreadBody(BaseModel):
+    notification_id: int = Field(ge=1)
 
 
 def action_from_tool(name: str) -> dict | None:
@@ -99,13 +108,24 @@ def session_id_for(email: str, day: str, first_message_id: int | None) -> str:
     return f"app:{email}:{day}:{first_message_id or 0}"
 
 
-def _stream_hermes(email: str, message: str, session_id: str, user_msg_id: int) -> Iterator[str]:
+def _stream_hermes(
+    email: str, message: str, session_id: str, user_msg_id: int,
+    thread_id: str | None = None, hermes_message: str | None = None,
+) -> Iterator[str]:
     """Chamar o Hermes em streaming e devolver eventos SSE; gravar a resposta no fim.
 
     Só a mensagem nova vai no corpo: com `X-Hermes-Session-Id` o Hermes usa o histórico
     da própria sessão e ignorava as 30 mensagens que mandávamos.
+
+    Args:
+        email: Usuário logado.
+        message: O que o usuário digitou (é o que fica no histórico do app).
+        session_id: Sessão do Hermes (`X-Hermes-Session-Id`).
+        user_msg_id: Id da pergunta já gravada (apagada se o Hermes falhar).
+        thread_id: Conversa dedicada a um aviso; `None` = chat do dia.
+        hermes_message: O que vai ao Hermes, se diferir de `message` (ex.: com o contexto do aviso na frente).
     """
-    messages = [{"role": "user", "content": message}]
+    messages = [{"role": "user", "content": hermes_message or message}]
     headers = {"Content-Type": "application/json", "X-Hermes-Session-Id": session_id}
     if config.HERMES_API_KEY:
         headers["Authorization"] = f"Bearer {config.HERMES_API_KEY}"
@@ -179,7 +199,7 @@ def _stream_hermes(email: str, message: str, session_id: str, user_msg_id: int) 
             log.warning("chat: não apagou a pergunta sem resposta: %s", e)
     if reply and not failed:
         try:
-            msg_id = chat_store.add_message(email, "assistant", reply, actions)
+            msg_id = chat_store.add_message(email, "assistant", reply, actions, thread_id=thread_id)
             yield _sse("done", {"id": msg_id})
         except Exception as e:  # noqa: BLE001
             log.warning("chat: não salvou a resposta: %s", e)
@@ -195,9 +215,9 @@ def chat_status(user: dict = Depends(require_user)) -> dict:
 
 
 @router.get("/history")
-def chat_history(limit: int = 60, user: dict = Depends(require_user)) -> dict:
-    """Histórico do chat do app (mais antigas primeiro)."""
-    return {"messages": chat_store.list_messages(user["email"], limit)}
+def chat_history(limit: int = 60, thread_id: str | None = None, user: dict = Depends(require_user)) -> dict:
+    """Histórico do chat do app (mais antigas primeiro). Com `thread_id`, o da conversa de um aviso."""
+    return {"messages": chat_store.list_messages(user["email"], limit, thread_id=thread_id)}
 
 
 @router.delete("/history")
@@ -209,18 +229,84 @@ def chat_clear(user: dict = Depends(require_user)) -> dict:
     return {"status": "ok", "removed": chat_store.clear_messages(user["email"])}
 
 
+def _aviso_ou_404(notification_id: int) -> dict:
+    """Ler o aviso da Central ou responder 404 (importa `notifications` só quando preciso)."""
+    from notifications import store as notif_store
+
+    aviso = notif_store.get(notification_id)
+    if not aviso:
+        raise HTTPException(status_code=404, detail="Aviso não encontrado.")
+    return aviso
+
+
+@router.get("/threads/{notification_id}")
+def chat_thread_status(notification_id: int, user: dict = Depends(require_user)) -> dict:
+    """Diz se já existe conversa sobre o aviso (a tela do aviso mostra "Continuar conversa")."""
+    thread_id = chat_threads.thread_id_for(notification_id)
+    return {"thread_id": thread_id, "exists": chat_store.thread_has_messages(user["email"], thread_id)}
+
+
+@router.post("/threads")
+def chat_thread_open(body: ThreadBody, user: dict = Depends(require_user)) -> dict:
+    """Abre (ou reabre) a conversa sobre um aviso: faz fork da sessão do Hermes que o escreveu.
+
+    Idempotente. Sem sessão de origem, a conversa abre vazia e o corpo do aviso vai de contexto na
+    primeira mensagem.
+    """
+    if not config.HERMES_API_URL:
+        raise HTTPException(status_code=503, detail="O chat com a Makima ainda não foi ligado neste servidor.")
+    aviso = _aviso_ou_404(body.notification_id)
+    try:
+        info = chat_threads.open_thread(aviso)
+    except RuntimeError as e:
+        log.warning("chat: não abriu a conversa do aviso %s: %s", body.notification_id, e)
+        raise HTTPException(status_code=502, detail="Não consegui abrir a conversa com a Makima agora.") from e
+    return {**info, "title": aviso["title"], "kind": aviso["kind"]}
+
+
 @router.post("/stream")
 def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> StreamingResponse:
-    """Envia uma mensagem ao Hermes e devolve a resposta em SSE (ver o cabeçalho do módulo)."""
+    """Envia uma mensagem ao Hermes e devolve a resposta em SSE (ver o cabeçalho do módulo).
+
+    Com `thread_id`, a mensagem vai para a conversa do aviso (sessão `app-aviso-<id>`). Com
+    `about_notification_id`, o texto do aviso vai de contexto na frente da mensagem do chat do dia.
+    """
     if not config.HERMES_API_URL:
         raise HTTPException(status_code=503, detail="O chat com a Makima ainda não foi ligado neste servidor.")
     email = user["email"]
     message = body.message.strip()
+
+    # Conversa dedicada a um aviso: sessão própria, fora da sessão do dia.
+    if body.thread_id:
+        nid = chat_threads.notification_id_from_thread(body.thread_id)
+        if nid is None:
+            raise HTTPException(status_code=422, detail="thread_id inválido.")
+        aviso = _aviso_ou_404(nid)
+        primeira = not chat_store.thread_has_messages(email, body.thread_id)
+        # Garante a sessão (fork ou vazia) mesmo se o usuário digitou sem passar pelo botão.
+        try:
+            chat_threads.open_thread(aviso)
+        except RuntimeError as e:
+            log.warning("chat: sessão do aviso %s indisponível: %s", nid, e)
+            raise HTTPException(status_code=502, detail="Não consegui abrir a conversa com a Makima agora.") from e
+        # O contexto do aviso vai SÓ na primeira mensagem (depois a sessão do Hermes já o tem).
+        para_hermes = chat_threads.contexto_do_aviso(aviso) + message if primeira else message
+        user_msg_id = chat_store.add_message(email, "user", message, thread_id=body.thread_id)
+        return StreamingResponse(
+            _stream_hermes(email, message, chat_threads.session_id_for(nid), user_msg_id, body.thread_id, para_hermes),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    # Chat do dia (com, ou sem, um aviso anexado).
+    para_hermes = None
+    if body.about_notification_id:
+        para_hermes = chat_threads.contexto_do_aviso(_aviso_ou_404(body.about_notification_id)) + message
     user_msg_id = chat_store.add_message(email, "user", message)
     # Sessão do dia: a pergunta acabou de ser gravada, então sempre há uma "primeira de hoje".
     day, first_id = chat_store.session_anchor(email)
     return StreamingResponse(
-        _stream_hermes(email, message, session_id_for(email, day, first_id), user_msg_id),
+        _stream_hermes(email, message, session_id_for(email, day, first_id), user_msg_id, None, para_hermes),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

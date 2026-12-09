@@ -370,6 +370,7 @@ def _already_sent(dedup_key: str) -> bool:
 def _record_in_center(
     message: str, title: str, link: str | None, agent: str | None, long: bool,
     kind: str | None, summary: str | None, dedup_key: str | None,
+    source_ref: str | None = None,
 ) -> int | None:
     """Grava o aviso na Central de Avisos. Melhor esforço: falha só vai para o log, os canais seguem."""
     if not kind or not _inbox_enabled():
@@ -379,6 +380,7 @@ def _record_in_center(
 
         return store.record(
             kind, title, message, agent=agent, summary=summary, link=link, dedup_key=dedup_key,
+            source_ref=source_ref,
         )
     except Exception as exc:  # noqa: BLE001 — a central nunca derruba o envio pelos canais
         log.warning("Falha ao gravar o aviso na central (%s): %s", kind, exc)
@@ -399,6 +401,7 @@ def send_notification(
     summary: str | None = None,
     dedup_key: str | None = None,
     skip_if_sent: bool = False,
+    source_ref: str | None = None,
 ) -> bool:
     """Manda `message` (HTML no padrão Telegram já usado pelos jobs) para os canais
     pedidos, via as rotas de notificação do Hermes.
@@ -429,6 +432,8 @@ def send_notification(
             seguir a tela de Canais (`notifications.prefs`) em vez de só as variáveis de ambiente.
         summary: Resumo curto em texto puro para a lista da central (padrão: derivado de `message`).
         dedup_key: Chave que impede gravar duas vezes o mesmo aviso na central.
+        source_ref: Origem do aviso (nome do cron/rota do Hermes que o escreveu); fica gravada na central e
+            é por ela que o "Conversar sobre isso" acha a sessão do Hermes para continuar.
         skip_if_sent: Com `dedup_key`, não manda nada pelos canais se um aviso com essa chave já
             existe (devolve `True`: o aviso já foi entregue antes). Sem isso, o aviso deixa de ser
             regravado na central, mas os canais recebem de novo.
@@ -442,7 +447,7 @@ def send_notification(
         log.info("Aviso %s já enviado antes — nada a reenviar.", dedup_key)
         return True
 
-    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key)
+    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key, source_ref)
 
     if channels is None:
         if kind:

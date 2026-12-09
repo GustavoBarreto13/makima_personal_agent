@@ -12,6 +12,13 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+
+- **Spec 082 · Hermes pensante, Fase 1 (base comum)**. Domínio MCP `avisos` com a tool `enviar_aviso` (única saída dos
+  crons/webhooks do Hermes para a Central de Avisos); cinco tipos novos de aviso (`makima_semana`, `makima_pendencia`,
+  `infra_alerta`, `nami_compra_detectada`, `kurisu_leitura`); chave de motor por job (`agents/motor.py`, `MOTOR_<JOB>` =
+  `python`/`shadow`/`hermes`); `hermes/scripts/memoria_leitura.py` (memória só para leitura nos crons); **"Conversar sobre
+  isso"** (botão no aviso → conversa dedicada, fork da sessão do Hermes que o escreveu; `thread_id` no chat do app; aviso
+  anexável ao chat do dia pelo backend); `scripts/hermes_crons.sh` e `scripts/hermes_webhooks.sh`.
 - **Kaguya — Data fim (prazo):** a tarefa ganha `deadline`, separado da Data (quando pretendo fazer). Aparece no modal, na lista com selo "prazo em N dias", no filtro e conta para "atrasada" no Meu Dia. "Adiar até" pode passar da data, mas não do prazo.
 - **Kaguya — A série termina:** séries recorrentes podem acabar numa data fixa ou depois de N vezes (antes só dava para repetir para sempre).
 - **Kaguya — Promover subtarefa:** botão na lista de subtarefas e na faixa "Subtarefa de…" do modal, com Desfazer.

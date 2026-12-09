@@ -12,6 +12,7 @@ import { Reader } from '../components/Reader'
 import { NoticeRow } from '../components/NoticeRow'
 import { agentOf, groupByDay, hasReadFilter, type Route } from '../lib'
 import { avisosApi, notifyChanged } from '../notificationsApi'
+import { makimaApi } from '../../makima/makimaApi'
 import type { ListView, Notice, ReadFilter } from '../types'
 
 type EmptyCopy = { icon: 'inbox' | 'mail' | 'archive'; title: string; hint: string }
@@ -218,6 +219,19 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     { keys: 'u', handler: () => { if (current) void toggleRead(current) } },
   ])
 
+  // Spec 082: "Conversar sobre isso" abre o chat da Makima numa conversa dedicada ao aviso (#conversar/aviso-<id>).
+  // Newsletter não tem conversa: não foi a Makima quem a escreveu.
+  const [chatExists, setChatExists] = useState(false)
+  const detailId = detail?.id
+  useEffect(() => {
+    setChatExists(false)
+    if (detailId === undefined) return
+    let vivo = true
+    makimaApi.chatThreadStatus(detailId).then((r) => { if (vivo) setChatExists(r.exists) }).catch(() => undefined)
+    return () => { vivo = false }
+  }, [detailId])
+  const openChat = (n: Notice) => (n.kind === 'newsletter' ? null : () => navigate(`/#conversar/aviso-${n.id}`))
+
   const openAgent = (n: Notice) => {
     const path = n.link ? parseDeepLink(n.link) : null
     return path ? () => navigate(path) : null
@@ -283,6 +297,8 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
               onToggleRead={() => void toggleRead(detail)}
               onToggleArchive={() => void toggleArchive(detail)}
               onOpenAgent={openAgent(detail)}
+              onChat={openChat(detail)}
+              chatExists={chatExists}
               onHideSender={() => void hideSender(detail)}
               onUnsubscribe={() => void unsubscribe(detail)}
             />

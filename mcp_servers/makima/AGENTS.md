@@ -110,6 +110,14 @@ só é removido na Etapa E7.
 
 ---
 
+## Domínio `avisos` (spec 082)
+
+`agents/avisos/toolset.py` → `DOMAINS["avisos"]` (`/mcp/avisos`). Uma tool, `enviar_aviso(tipo, titulo, texto, resumo,
+chave_dedup, origem, job)`: valida o tipo (lista fechada `TIPOS_PERMITIDOS`), escapa o HTML do modelo, respeita
+`MOTOR_<JOB>` (`agents/motor.py`) e grava na Central via `scheduler.notify_channels.send_notification(kind=…, source_ref=origem)`.
+Devolve `{status, id, duplicado}`. O container já tem `DATABASE_URL`, `HERMES_WEBHOOK_BASE_URL` e `FIREBASE_CREDENTIALS_JSON`
+(`env_file: .env`). Testes: `tests/test_avisos_motor.py`. Rodar testes com `.venv/bin/python -m pytest` (o python do host não tem as dependências).
+
 ## Autenticação (`auth.py`)
 
 `BearerAuthMiddleware` envolve o app Starlette inteiro — roda **antes** de qualquer

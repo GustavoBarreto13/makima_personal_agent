@@ -296,3 +296,20 @@ Telas, rotas por hash e componentes: [`docs/FRONTEND.md`](docs/FRONTEND.md#viole
 - **Não fazer `fetch` diretamente em componentes React** — usar o `*Api` do domínio (`namiApi`, `frierenApi`, `violetApi`…) ou `api.*` de `lib/api.ts`
 - **Não adicionar rotas de novo Shell após o `/*`** em `App.tsx` — o catch-all capturaria a rota antes do Shell
 - **Não criar arquivos em `frontend/dist/`** — é artefato de build; tudo que precisa ser servido deve ir em `frontend/public/` (imagens de personagens, ícones) ou em `/uploads/icons/` (ícones de conta enviados via webapp)
+
+### Conversar sobre um aviso (spec 082)
+
+- **Backend** (`backend/routers/chat.py`, `backend/chat_threads.py`): `POST /api/chat/threads {notification_id}` abre (ou
+  reabre, idempotente) a conversa; `GET /api/chat/threads/{id}` diz se já existe; `GET /api/chat/history?thread_id=` lê;
+  `POST /api/chat/stream` aceita `thread_id` (sessão `app-aviso-<id>`, contexto do aviso só na 1ª mensagem) e
+  `about_notification_id` (aviso anexado ao chat do dia, como contexto). `app_chat_messages.thread_id` (NULL = chat do dia) é
+  criado por `chat_store.ensure_table()` com `ALTER TABLE … IF NOT EXISTS`: nada a migrar à mão. "Limpar conversa" só apaga o chat do dia.
+- **Frontend**: o `Reader` do aviso ganhou "Conversar sobre isso" / "Continuar conversa"; o `MakimaShell` lê o hash
+  `#conversar/aviso-<id>` (`threadFromHash` em `pages/makima/lib.ts`) e monta o `Chat` com `threadId`. **Pendente:** o seletor
+  de "anexar aviso" no campo de mensagem do chat do dia (só o backend existe).
+- **Testes**: `tests/test_chat_threads.py` (backend). Frontend: `MakimaCaptureChat.test.tsx` (bloco "conversa sobre um aviso") e
+  `lib.test.ts` (`threadFromHash`). **Node:** o host tem Node 18 e o jsdom 30 exige Node 20.19+ (sem isso o worker do vitest
+  morre com `ERR_REQUIRE_ESM`). Rodar num container, sem instalar nada no host:
+  `docker run --rm -v $PWD/webapp/frontend:/app -w /app node:22-slim npx vitest run src/pages/makima src/pages/avisos`.
+  Na suíte inteira (146 arquivos) há ~70 falhas em outras telas (Akane, Marin, Frieren, Kaguya, Komi, Violet, Kurisu/editor de
+  notas, `audit.test.ts`), nenhuma em `makima`/`avisos`; o editor de notas ainda precisa de `@codemirror` no `node_modules`.

@@ -175,6 +175,22 @@ def dedup_exists(dedup_key: str) -> bool:
     return bool(rows)
 
 
+def id_by_dedup(dedup_key: str) -> int | None:
+    """Achar o id do aviso gravado com esta `dedup_key`.
+
+    Args:
+        dedup_key: Chave de deduplicação do aviso.
+
+    Returns:
+        O id do aviso, ou `None` se não existe.
+    """
+    ensure_schema()
+    rows = run_select(
+        "SELECT id FROM notifications WHERE dedup_key = %(k)s LIMIT 1", {"k": dedup_key}
+    )
+    return rows[0]["id"] if rows else None
+
+
 def get(notification_id: int) -> dict | None:
     """Um aviso inteiro (com o corpo), ou `None`."""
     ensure_schema()

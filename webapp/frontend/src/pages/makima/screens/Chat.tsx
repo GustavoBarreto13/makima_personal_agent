@@ -12,6 +12,8 @@ import { actionText, formatClock, prefersTouchKeyboard, useLoad } from '../lib'
 import type { ChatAction, ChatMessage } from '../types'
 
 const SUGGESTIONS = ['O que eu tenho hoje?', 'Quanto posso gastar este mês?', 'Resumo da minha semana']
+// Conversa dedicada a um aviso (spec 082): perguntas que fazem sentido sobre o que a Makima acabou de escrever.
+const THREAD_SUGGESTIONS = ['Por que você sugeriu isso?', 'Resume em duas linhas', 'Cria uma tarefa com isso']
 /** Distância do fim (px) até onde ainda consideramos que o usuário está "acompanhando" a conversa. */
 const NEAR_BOTTOM = 96
 
@@ -20,12 +22,19 @@ let cache: { enabled: boolean; messages: ChatMessage[] } | null = null
 /** Só para testes: limpa o cache entre casos. */
 export const __resetChatCache = () => { cache = null }
 
-export function Chat({ go }: { go: (href: string) => void }) {
+/** `threadId` (ex.: `aviso-41`) abre a conversa dedicada a um aviso; sem ele, é o chat do dia. */
+export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: string }) {
   const { state, retry } = useLoad(async () => {
-    const [status, hist] = await Promise.all([makimaApi.chatStatus(), makimaApi.chatHistory()])
-    return { enabled: status.enabled, messages: hist.messages }
+    // Na conversa de um aviso, abrir a sessão (fork do cron) é parte do carregamento; é idempotente.
+    const avisoId = threadId ? Number(threadId.replace('aviso-', '')) : null
+    const [status, hist, thread] = await Promise.all([
+      makimaApi.chatStatus(),
+      makimaApi.chatHistory(threadId),
+      avisoId ? makimaApi.chatThreadOpen(avisoId) : Promise.resolve(null),
+    ])
+    return { enabled: status.enabled, messages: hist.messages, title: thread?.title }
   })
-  const [messages, setMessages] = useState<ChatMessage[]>(() => cache?.messages ?? [])
+  const [messages, setMessages] = useState<ChatMessage[]>(() => (threadId ? [] : cache?.messages ?? []))
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState<{ text: string; message: string } | null>(null)
@@ -37,7 +46,8 @@ export function Chat({ go }: { go: (href: string) => void }) {
   const voice = useVoiceProvider()
   const inset = useKeyboardInset()
 
-  const enabled = state.status === 'ok' ? state.data.enabled : cache?.enabled
+  const enabled = state.status === 'ok' ? state.data.enabled : threadId ? undefined : cache?.enabled
+  const threadTitle = state.status === 'ok' ? state.data.title : undefined
   // O histórico do servidor entra UMA vez por carga, e nunca por cima de uma conversa em andamento
   // (senão, ao terminar a resposta, a tela voltaria ao histórico antigo e apagaria as mensagens novas).
   const sendingRef = useRef(false)
@@ -49,7 +59,8 @@ export function Chat({ go }: { go: (href: string) => void }) {
       setMessages(state.data.messages)
     }
   }, [state])
-  useEffect(() => { if (enabled !== undefined) cache = { enabled, messages } }, [enabled, messages])
+  // O cache de reabertura é só do chat do dia: a conversa de um aviso sempre recarrega do servidor.
+  useEffect(() => { if (!threadId && enabled !== undefined) cache = { enabled, messages } }, [enabled, messages, threadId])
   useEffect(() => () => abort.current?.abort(), [])
 
   const toBottom = useCallback((smooth = false) => {
@@ -104,7 +115,7 @@ export function Chat({ go }: { go: (href: string) => void }) {
         onAction: (a) => patchBot((m) => ({ ...m, actions: [...m.actions, a] })),
         onDone: () => undefined,
         onError: (message) => { setFailed({ text: msg, message }); dropEmptyBot() },
-      }, abort.current.signal)
+      }, abort.current.signal, { threadId })
     } catch (e) {
       if ((e as Error).name === 'AbortError') {
         patchBot((m) => ({ ...m, stopped: true }))
@@ -117,7 +128,7 @@ export function Chat({ go }: { go: (href: string) => void }) {
       setSending(false)
       abort.current = null
     }
-  }, [sending])
+  }, [sending, threadId])
 
   const stop = () => abort.current?.abort()
 
@@ -155,7 +166,13 @@ export function Chat({ go }: { go: (href: string) => void }) {
   return (
     <Page fill>
       <div className="mk-chat" style={inset ? { paddingBottom: inset } : undefined}>
-        {messages.length > 0 && (
+        {threadId && (
+          <div className="mk-chat-top">
+            <Button variant="ghost" size="sm" icon="left" onClick={() => { window.location.hash = '#conversar' }}>Chat do dia</Button>
+            <strong>{threadTitle ? `Sobre: ${threadTitle}` : 'Sobre o aviso'}</strong>
+          </div>
+        )}
+        {messages.length > 0 && !threadId && (
           <div className="mk-chat-top">
             <Button variant="ghost" size="sm" icon="delete" onClick={() => void clear()} disabled={sending}>Limpar conversa</Button>
           </div>
@@ -165,8 +182,8 @@ export function Chat({ go }: { go: (href: string) => void }) {
           <div className="mk-chat-log" ref={log} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversa com a Makima">
             {messages.length === 0 && (
               <div className="mk-chat-empty">
-                <EmptyState portrait={getAgent('makima').portrait ?? undefined} title="Fale com a Makima" hint="Peça, pergunte ou registre. Ela usa os mesmos dados do app." />
-                <div className="mk-cap-ex">{SUGGESTIONS.map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
+                <EmptyState portrait={getAgent('makima').portrait ?? undefined} title={threadId ? 'Converse sobre este aviso' : 'Fale com a Makima'} hint={threadId ? 'Ela lembra do que leu para escrever o aviso. Pergunte o porquê ou peça para agir.' : 'Peça, pergunte ou registre. Ela usa os mesmos dados do app.'} />
+                <div className="mk-cap-ex">{(threadId ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
               </div>
             )}
             {messages.map((m) => <Bubble key={m.id} m={m} go={go} />)}

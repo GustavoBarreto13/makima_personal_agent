@@ -53,7 +53,8 @@ def test_toda_tool_tem_assinatura_inspecionavel(agente):
 
 
 def test_registro_mcp_cobre_todos_os_dominios():
-    assert set(DOMAINS) == set(AGENTES)
+    # `avisos` (spec 082) é um domínio de infraestrutura do Hermes (enviar_aviso), não um agente com personalidade.
+    assert set(DOMAINS) - {"avisos"} == set(AGENTES)
 
 
 @pytest.mark.parametrize("agente", AGENTES)

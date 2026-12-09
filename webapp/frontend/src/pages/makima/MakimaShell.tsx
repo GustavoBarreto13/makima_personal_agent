@@ -14,7 +14,7 @@ import { AGENT_TABS } from '../../lib/agentTabs'
 import { FOCUS_CAPTURE_EVENT } from './components/UniversalCapture'
 import { WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
-import { DEFAULT_PREFS, greeting, longDate, type HomePrefs } from './lib'
+import { DEFAULT_PREFS, greeting, longDate, threadFromHash, type HomePrefs } from './lib'
 import { Agents } from './screens/Agents'
 import { Chat } from './screens/Chat'
 import { Today } from './screens/Today'
@@ -32,7 +32,8 @@ const STATIC_TITLES: Record<Exclude<View, 'today'>, { title: string; subtitle: s
 
 function viewFromHash(hash: string): View {
   const h = hash.replace('#', '')
-  return h === HASH.agents ? 'agents' : h === HASH.chat ? 'chat' : 'today'
+  // `#conversar/aviso-41` também é a aba do chat (conversa dedicada a um aviso, spec 082).
+  return h === HASH.agents ? 'agents' : h === HASH.chat || h.startsWith(`${HASH.chat}/`) ? 'chat' : 'today'
 }
 
 export function MakimaShell() {
@@ -40,11 +41,12 @@ export function MakimaShell() {
   const navigate = useNavigate()
   const now = useNow()
   const [view, setView] = useState<View>(() => viewFromHash(window.location.hash))
+  const [thread, setThread] = useState<string | undefined>(() => threadFromHash(window.location.hash))
   const [prefs, setPrefs] = usePrefs<HomePrefs>('makima', DEFAULT_PREFS)
 
   // Voltar/avançar do navegador e links com #… trocam de aba.
   useEffect(() => {
-    const onHash = () => setView(viewFromHash(window.location.hash))
+    const onHash = () => { setView(viewFromHash(window.location.hash)); setThread(threadFromHash(window.location.hash)) }
     window.addEventListener('hashchange', onHash)
     window.addEventListener('popstate', onHash)
     return () => {
@@ -56,6 +58,7 @@ export function MakimaShell() {
   const goView = useCallback((v: View) => {
     setView(v)
     const hash = `#${HASH[v]}`
+    setThread(undefined) // trocar de aba pelas abas volta ao chat do dia
     if (window.location.hash !== hash) window.history.pushState(window.history.state, '', `${window.location.pathname}${hash}`)
     window.scrollTo?.({ top: 0 })
   }, [])
@@ -104,7 +107,7 @@ export function MakimaShell() {
       commands={commands}
       preferences={<WidgetRows prefs={prefs} setPrefs={setPrefs} />}
     >
-      {view === 'today' ? <Today prefs={prefs} setPrefs={setPrefs} go={go} /> : view === 'chat' ? <Chat go={go} /> : <Agents go={go} />}
+      {view === 'today' ? <Today prefs={prefs} setPrefs={setPrefs} go={go} /> : view === 'chat' ? <Chat key={thread ?? 'dia'} threadId={thread} go={go} /> : <Agents go={go} />}
     </AppShell>
   )
 }

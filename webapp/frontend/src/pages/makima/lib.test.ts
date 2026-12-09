@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionText, DEFAULT_PREFS, greeting, moveWidget, remaining, visibleWidgets, WIDGETS } from './lib'
+import { attentionText, DEFAULT_PREFS, greeting, moveWidget, remaining, threadFromHash, visibleWidgets, WIDGETS } from './lib'
 
 describe('widgets da home', () => {
   it('mostra todos na ordem padrão', () => {
@@ -36,5 +36,16 @@ describe('textos da home', () => {
     expect(attentionText(0)).toBe('Nada pede sua atenção agora')
     expect(attentionText(1)).toBe('1 coisa pede atenção')
     expect(attentionText(4)).toBe('4 coisas pedem atenção')
+  })
+})
+
+describe('threadFromHash', () => {
+  it('lê a conversa de um aviso do hash', () => {
+    expect(threadFromHash('#conversar/aviso-41')).toBe('aviso-41')
+  })
+  it('qualquer outra coisa é o chat do dia', () => {
+    for (const h of ['', '#conversar', '#hoje', '#conversar/aviso-x', '#conversar/aviso-41/extra', '#conversar/outro-3', '#conversar/aviso-']) {
+      expect(threadFromHash(h)).toBeUndefined()
+    }
   })
 })

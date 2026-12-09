@@ -56,6 +56,31 @@ KINDS: dict[str, dict] = {
         "label": "Relatório mensal da Nami",
         "description": "Fechamento do mês anterior: categorias, comparação e saúde financeira.",
     },
+    "makima_semana": {
+        "agent": "makima", "long": True,
+        "label": "Planos e auditorias da Makima",
+        "description": "Fechamento de sexta (plano do fim de semana) e auditoria de domingo, escritos pelo Hermes.",
+    },
+    "makima_pendencia": {
+        "agent": "makima", "long": False,
+        "label": "Pendências que a Makima achou",
+        "description": "E-mails que parecem pedir ação, com a proposta de tarefa ou lançamento (nada é gravado sem o seu sim).",
+    },
+    "infra_alerta": {
+        "agent": "makima", "long": False,
+        "label": "Alertas de infraestrutura",
+        "description": "Problemas reais da VPS e dos deploys, já separados do ruído (Uptime Kuma, GitHub Actions).",
+    },
+    "nami_compra_detectada": {
+        "agent": "nami", "long": False,
+        "label": "Compra detectada",
+        "description": "Notificação do banco lida pela Makima, com a proposta de lançamento para você confirmar.",
+    },
+    "kurisu_leitura": {
+        "agent": "kurisu", "long": False,
+        "label": "Leitura salva na Kurisu",
+        "description": "Artigo ou texto enviado para a Makima: resumo e onde foi guardado no Caderno.",
+    },
     "system": {
         "agent": "makima", "long": False,
         "label": "Outros avisos",

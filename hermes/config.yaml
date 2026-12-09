@@ -148,7 +148,7 @@ tools:
     listing_max_tokens: 16000
 
 # Um bloco por domínio do makima-mcp (mcp_servers/makima/registry.py → DOMAINS) +
-# calendar. `resources`/`prompts: false`: nossos servidores só têm tools; sem isso o
+# calendar (e `avisos`, spec 082). `resources`/`prompts: false`: nossos servidores só têm tools; sem isso o
 # Hermes registra 4 tools utilitárias extras por servidor que não servem para nada.
 mcp_servers:
   nami:
@@ -203,6 +203,11 @@ mcp_servers:
     url: "http://makima-mcp:8090/mcp/calendar"
     headers: *mcp_auth
     tools: *mcp_only_tools
+  avisos:
+    # Spec 082: única saída dos crons e webhooks "pensantes" (enviar_aviso → Central de Avisos).
+    url: "http://makima-mcp:8090/mcp/avisos"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
 
 # Ferramentas nativas do Hermes ligadas por canal. Lista EXPLÍCITA: com qualquer
 # toolset aqui, o Hermes usa só esta lista.
@@ -220,7 +225,11 @@ platform_toolsets:
   api_server: [web, vision, skills, memory, session_search]
   # Mantidos explícitos para nunca cair no padrão (que inclui terminal).
   cron: [web, vision, skills, session_search]
-  webhook: [web, vision]
+  # Webhook = conteúdo de FORA (texto de banco, newsletter, alerta). Por isso a lista de servidores MCP é
+  # fechada: só `avisos` (mandar aviso) e `kurisu` (Caderno, só acrescenta). Nenhum acesso de escrita a
+  # Nami/Kaguya/Lucy: uma notificação maliciosa não consegue lançar gasto nem criar tarefa. (Um nome de
+  # servidor MCP na lista vira allowlist: ver hermes_cli/tools_config.py, `explicit_mcp_servers`.)
+  webhook: [web, vision, avisos, kurisu]
 
 platforms:
   telegram:

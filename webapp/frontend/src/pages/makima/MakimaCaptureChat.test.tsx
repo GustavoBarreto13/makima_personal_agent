@@ -12,7 +12,7 @@ import type { CapturePreview, ChatMessage, TodayPayload } from './types'
 
 const api = vi.hoisted(() => ({
   today: vi.fn(), summary: vi.fn(), captureParse: vi.fn(), captureCommit: vi.fn(), captureUndo: vi.fn(), search: vi.fn(),
-  chatStatus: vi.fn(), chatHistory: vi.fn(), chatClear: vi.fn(), chatStream: vi.fn(),
+  chatStatus: vi.fn(), chatHistory: vi.fn(), chatClear: vi.fn(), chatStream: vi.fn(), chatThreadOpen: vi.fn(),
 }))
 vi.mock('./makimaApi', () => ({ makimaApi: api }))
 
@@ -214,7 +214,7 @@ describe('chat com a Makima', () => {
     expect(area.value).toBe('oi\ntudo bem')
     expect(api.chatStream).not.toHaveBeenCalled()
     await user2.click(screen.getByRole('button', { name: 'Enviar' }))
-    await waitFor(() => expect(api.chatStream).toHaveBeenCalledWith('oi\ntudo bem', expect.anything(), expect.anything()))
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledWith('oi\ntudo bem', expect.anything(), expect.anything(), { threadId: undefined }))
   })
 
   it('Enviar fica desligado sem texto; durante a resposta o botão vira Parar e a resposta fica marcada como interrompida', async () => {
@@ -267,5 +267,38 @@ describe('chat com a Makima', () => {
     open('#conversar')
     expect(screen.getByText('Primeira vez')).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Abrindo a conversa…' })).toBeNull()
+  })
+
+  // Spec 082: conversa dedicada a um aviso (#conversar/aviso-<id>).
+  describe('conversa sobre um aviso', () => {
+    beforeEach(() => {
+      api.chatThreadOpen.mockResolvedValue({ thread_id: 'aviso-41', title: 'Plano do fim de semana', kind: 'makima_semana', mode: 'fork' })
+    })
+
+    it('abre a conversa do aviso: título, histórico da conversa e sem "Limpar conversa"', async () => {
+      api.chatHistory.mockResolvedValue({ messages: [{ id: 1, role: 'assistant', content: 'Sexta livre', actions: [] }] })
+      open('#conversar/aviso-41')
+      expect(await screen.findByText('Sobre: Plano do fim de semana')).toBeTruthy()
+      expect(api.chatThreadOpen).toHaveBeenCalledWith(41)
+      expect(api.chatHistory).toHaveBeenCalledWith('aviso-41')
+      expect(await screen.findByText('Sexta livre')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Limpar conversa' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Chat do dia' })).toBeTruthy()
+    })
+
+    it('envia a mensagem com o thread_id do aviso', async () => {
+      api.chatStream.mockImplementation(async (_m: string, h: any) => { h.onDelta('porque sim'); h.onDone() })
+      const user = open('#conversar/aviso-41')
+      await screen.findByText('Sobre: Plano do fim de semana')
+      await typeIn(user, 'por que?{Enter}')
+      await waitFor(() => expect(api.chatStream).toHaveBeenCalledWith('por que?', expect.anything(), expect.anything(), { threadId: 'aviso-41' }))
+    })
+
+    it('o chat do dia não abre sessão de aviso nem pede histórico de conversa', async () => {
+      open('#conversar')
+      await screen.findByLabelText('Mensagem para a Makima')
+      expect(api.chatThreadOpen).not.toHaveBeenCalled()
+      expect(api.chatHistory).toHaveBeenCalledWith(undefined)
+    })
   })
 })

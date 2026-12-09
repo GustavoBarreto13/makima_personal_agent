@@ -18,6 +18,12 @@ export interface ChatStreamHandlers {
   onError: (message: string) => void
 }
 
+/** Destino da mensagem: conversa de um aviso (`threadId`) ou chat do dia com um aviso anexado. */
+export interface ChatStreamOptions {
+  threadId?: string
+  aboutNotificationId?: number
+}
+
 export const makimaApi = {
   /** Painel "Hoje": agora, precisa de você e números (cada bloco já isolado no backend). */
   today: () => api.get<TodayPayload>('/api/hub/today'),
@@ -38,15 +44,23 @@ export const makimaApi = {
   search: (q: string) => api.get<{ q: string; results: SearchHit[]; errors: string[] }>(`/api/hub/search?q=${encodeURIComponent(q)}`),
 
   chatStatus: () => api.get<{ enabled: boolean }>('/api/chat/status'),
-  chatHistory: () => api.get<{ messages: ChatMessage[] }>('/api/chat/history?limit=60'),
+  /** Histórico do chat do dia; com `threadId` (ex.: `aviso-41`), o da conversa sobre um aviso. */
+  chatHistory: (threadId?: string) =>
+    api.get<{ messages: ChatMessage[] }>(`/api/chat/history?limit=60${threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''}`),
+  /** Abre (ou reabre) a conversa sobre um aviso da Central — faz fork da sessão do Hermes que o escreveu. */
+  chatThreadOpen: (notificationId: number) =>
+    api.post<{ thread_id: string; title: string; kind: string; mode: string }>('/api/chat/threads', { notification_id: notificationId }),
+  /** Já existe conversa sobre este aviso? (o botão vira "Continuar conversa"). */
+  chatThreadStatus: (notificationId: number) =>
+    api.get<{ thread_id: string; exists: boolean }>(`/api/chat/threads/${notificationId}`),
   chatClear: () => api.del<{ status: string; removed: number }>('/api/chat/history'),
 
   /** Envia uma mensagem e lê a resposta em streaming (SSE). Resolve quando o stream termina. */
-  chatStream: async (message: string, h: ChatStreamHandlers, signal?: AbortSignal): Promise<void> => {
+  chatStream: async (message: string, h: ChatStreamHandlers, signal?: AbortSignal, opts?: ChatStreamOptions): Promise<void> => {
     const res = await authFetch('/api/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, thread_id: opts?.threadId, about_notification_id: opts?.aboutNotificationId }),
       signal,
     })
     if (!res.ok) throw await errorFromResponse(res)

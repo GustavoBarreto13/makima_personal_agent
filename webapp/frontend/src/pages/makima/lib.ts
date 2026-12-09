@@ -175,3 +175,11 @@ export function remainingNow(totalSec: number | null, loadedAtMs: number, nowMs:
   if (totalSec == null) return null
   return Math.max(0, totalSec - Math.floor((nowMs - loadedAtMs) / 1000))
 }
+
+/**
+ * Conversa dedicada a um aviso, lida do hash da URL (spec 082): `#conversar/aviso-41` → `aviso-41`.
+ * Qualquer outro formato (inclusive `aviso-x` ou texto extra) vale como chat do dia (`undefined`).
+ */
+export function threadFromHash(hash: string): string | undefined {
+  return /^#conversar\/(aviso-\d+)$/.exec(hash)?.[1]
+}
