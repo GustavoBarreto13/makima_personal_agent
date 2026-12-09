@@ -9,10 +9,13 @@ são listadas aqui — as capacidades de escrita (label/archive) vivem em gmail_
 nunca são registradas como tool, nem aqui nem em agent.py.
 """
 
+from agents.lucy.digest_hermes import preparar_digest_lucy
 from agents.lucy.tools import fetch_recent_emails, get_email, search_emails
 
 TOOLS = [
     fetch_recent_emails,
     search_emails,
     get_email,
+    # Spec 082: leitura do que o digest já classificou (só banco; continua sem escrever no Gmail).
+    preparar_digest_lucy,
 ]

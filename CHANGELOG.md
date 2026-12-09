@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Digest de e-mail pelo Hermes (spec 082, Fase 5, sem deploy):** tool `preparar_digest_lucy` (lê `lucy_emails`), skill `digest-lucy`, cron `digest-lucy` (8h15) no `scripts/hermes_crons.sh` e a chave `MOTOR_LUCY_DIGEST` no `send_lucy_digest.py` (em `hermes` o script só não envia). Fase 3: crons `fechamento-sexta` e `auditoria-domingo` + skill `rotinas-makima`; `caca-pendencias` cancelado (o digest é o único aviso de e-mail).
 
 - **Spec 082 · Hermes pensante, Fase 1 (base comum)**. Domínio MCP `avisos` com a tool `enviar_aviso` (única saída dos
   crons/webhooks do Hermes para a Central de Avisos); cinco tipos novos de aviso (`makima_semana`, `makima_pendencia`,

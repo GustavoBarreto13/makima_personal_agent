@@ -49,8 +49,29 @@ recriar_job() {
 sincronizar_scripts
 [ "${1:-}" = "--so-scripts" ] && exit 0
 
-# Os jobs entram aqui, um `recriar_job` por linha, conforme as fases da spec 082:
-#   Fase 3: fechamento-sexta, auditoria-domingo, caca-pendencias
+# Copia a skill das regras comuns dos crons para o volume (os jobs a anexam com --skill).
+docker cp "$RAIZ/hermes/skills/rotinas-makima" "$CONTAINER:/opt/data/skills/"
+docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/rotinas-makima
+
+# Opções comuns da Fase 3: só entrega local (o aviso sai por enviar_aviso), skill de regras e memória só leitura.
+COMUNS=(--skill rotinas-makima --script memoria_leitura.py)
+
+# Fase 3 — crons novos. Horários em America/Sao_Paulo (o Hermes lê `timezone` do config.yaml).
+recriar_job fechamento-sexta "0 18 * * 5" \
+  "Execute o job fechamento-sexta (tipo de aviso: makima_semana) seguindo a skill rotinas-makima." "${COMUNS[@]}"
+recriar_job auditoria-domingo "0 19 * * 0" \
+  "Execute o job auditoria-domingo (tipo de aviso: makima_semana) seguindo a skill rotinas-makima." "${COMUNS[@]}"
+# `caca-pendencias` NÃO existe de propósito: o aviso de e-mail é UM só, o digest abaixo (junta tudo).
+
+# Fase 5 — digest de e-mail com a inteligência e a memória do Hermes. Roda 15 min depois do script do scheduler
+# (8h), que classifica, etiqueta e grava em lucy_emails; este cron só lê e escreve o aviso. Controlado por
+# MOTOR_LUCY_DIGEST (python | shadow | hermes). Em `python` o enviar_aviso é ignorado (nada muda para o usuário).
+docker cp "$RAIZ/hermes/skills/digest-lucy" "$CONTAINER:/opt/data/skills/"
+docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/digest-lucy
+recriar_job digest-lucy "15 8 * * *" \
+  "Execute o job digest-lucy (tipo de aviso: lucy_digest, job: lucy_digest) seguindo as skills rotinas-makima e digest-lucy." \
+  "${COMUNS[@]}" --skill digest-lucy
+
+# Ainda por vir:
 #   Fase 4: nami-orcamento, fechamento-mes
-#   Fase 5: digest-dia, revisao-violet, digest-lucy
-echo ">> nenhum job pensante definido ainda (Fases 3 a 5 da spec 082)"
+#   Fase 5 (resto): digest-dia, revisao-violet

@@ -103,7 +103,7 @@ Todos com `--deliver local --skill rotinas-makima --script memoria_leitura.py`:
 |---|---|---|---|
 | `fechamento-sexta` | sex 18h | saldo livre + agenda do fim de semana + pessoas/aniversários + mídia em andamento → plano | `makima_semana` |
 | `auditoria-domingo` | dom 19h | Violet + adiadas na Kaguya + gastos → 3 insights; **absorve o lembrete do GTD** | `makima_semana` |
-| `caca-pendencias` | seg–sex 12h | e-mails que pedem ação → proposta; dedup pelo id do e-mail | `makima_pendencia` |
+| ~~`caca-pendencias`~~ | — | **Cancelado (09/12/2026):** o digest da Lucy (8h) já traz ação imediata, categorias e prioridade; dois avisos de e-mail seriam repetição |
 Conferir antes se o cron respeita o `timezone` do config (senão, horas em UTC).
 
 ## Fase 4: migração simples do scheduler (modo sombra)

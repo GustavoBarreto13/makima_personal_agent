@@ -16,6 +16,7 @@ import logging
 import sys
 
 from agents.lucy import gmail_imap
+from agents.motor import motor
 from agents.lucy.tools import (
     NEWSLETTER_LABEL,
     NEWSLETTER_SUBCATEGORY,
@@ -96,6 +97,10 @@ def _publish_newsletters(newsletters: list[dict]) -> int:
 
 def main() -> int:
     """Executa o digest diário. Returns 0 em sucesso, 1 em falha estrutural."""
+    # Chave de motor (spec 082): em `hermes` o Hermes escreve o aviso (cron digest-lucy, 8h15) e este
+    # script só faz a parte mecânica (classificar, etiquetar, gravar). Em `python` e `shadow` o digest
+    # de sempre continua saindo daqui; no `shadow` o Hermes manda a versão "(beta)" ao lado, para comparar.
+    enviar_digest_python = motor("lucy_digest") != "hermes"
     try:
         criteria = gmail_imap.yesterday_search_criteria()
         emails = gmail_imap.fetch_emails(criteria, limit=50)
@@ -106,7 +111,7 @@ def main() -> int:
     if not emails:
         log.info("Nenhum email de ontem encontrado.")
         digest_html = build_telegram_digest([], {"prompt_tokens": 0, "candidates_tokens": 0})
-        if not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
+        if enviar_digest_python and not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
             log.error("Falha ao enviar digest (sem emails): nenhum canal recebeu")
             return 1
         print("[lucy-digest] 0 emails, nada a processar")
@@ -177,7 +182,7 @@ def main() -> int:
         usage,
         newsletter_count=len(newsletters),
     )
-    if not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
+    if enviar_digest_python and not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
         log.error("Falha ao enviar digest: nenhum canal recebeu")
         return 1
 

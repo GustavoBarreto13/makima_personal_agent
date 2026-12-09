@@ -1,0 +1,103 @@
+"""Leitura dos e-mails já classificados, para o digest escrito pelo Hermes (spec 082, Fase 5).
+
+O script `scripts/send_lucy_digest.py` continua fazendo a parte mecânica e barata (buscar no Gmail,
+classificar, aplicar label, gravar em `lucy_emails`). Este módulo só LÊ o resultado, para o cron
+`digest-lucy` do Hermes escrever o aviso com contexto e memória. Nada aqui escreve no Gmail nem no banco.
+
+Usage:
+    from agents.lucy.digest_hermes import preparar_digest_lucy
+    preparar_digest_lucy()          # e-mails classificados de ontem
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from agents.db import get_conn
+from agents.lucy.tools import yesterday_local_date
+
+# Tetos para o texto que o modelo recebe não explodir o contexto num dia de caixa cheia.
+_MAX_EMAILS = 60
+_MAX_RESUMO = 240
+
+
+def _como_texto(valor: object) -> str | None:
+    """Converte datas em texto simples e deixa o resto como está.
+
+    Args:
+        valor: Valor vindo do banco (pode ser data, texto ou None).
+
+    Returns:
+        Texto ISO para datas; o próprio valor nos demais casos.
+
+    Example:
+        >>> _como_texto(date(2026, 12, 8))
+        '2026-12-08'
+        >>> _como_texto(None) is None
+        True
+    """
+    if isinstance(valor, (date, datetime)):
+        return valor.isoformat()
+    return valor  # type: ignore[return-value]
+
+
+def preparar_digest_lucy(dia: str | None = None) -> dict:
+    """Ler os e-mails já classificados de um dia (padrão: ontem) para escrever o digest.
+
+    Somente leitura: não aplica label, não arquiva, não grava nada. A classificação (categoria,
+    prioridade, ação sugerida e resumo de uma linha) já foi feita pelo script do scheduler.
+
+    Args:
+        dia: Data local no formato YYYY-MM-DD. Sem valor, usa "ontem" no fuso de São Paulo.
+
+    Returns:
+        ``{"status": "success", "dia", "total", "newsletters", "por_categoria", "emails": [...]}``
+        onde cada e-mail traz ``uid, de, assunto, categoria, prioridade, acao, resumo``.
+        Newsletters não entram em ``emails`` (ficam na Central de Avisos); só são contadas.
+        Em falha: ``{"status": "error", "message": ...}``.
+    """
+    dia = dia or yesterday_local_date()
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT gmail_uid, from_name, from_addr, subject, category, priority,
+                           action, summary, subcategory
+                    FROM lucy_emails
+                    WHERE received_date = %s
+                    ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                             classified_at
+                    """,
+                    (dia,),
+                )
+                linhas = cur.fetchall()
+    except Exception as exc:  # noqa: BLE001 — a tool nunca levanta: devolve o erro para o agente
+        return {"status": "error", "message": f"Não consegui ler lucy_emails: {exc}"}
+
+    emails: list[dict] = []
+    newsletters = 0
+    por_categoria: dict[str, int] = {}
+    for (uid, nome, addr, assunto, cat, prio, acao, resumo, sub) in linhas:
+        if sub == "Newsletter":
+            newsletters += 1
+            continue
+        por_categoria[cat] = por_categoria.get(cat, 0) + 1
+        if len(emails) < _MAX_EMAILS:
+            emails.append({
+                "uid": uid,
+                "de": nome or addr,
+                "assunto": assunto,
+                "categoria": cat,
+                "prioridade": prio,
+                "acao": acao,
+                "resumo": (resumo or "")[:_MAX_RESUMO],
+            })
+    return {
+        "status": "success",
+        "dia": _como_texto(dia),
+        "total": len(linhas),
+        "newsletters": newsletters,
+        "por_categoria": por_categoria,
+        "emails": emails,
+    }

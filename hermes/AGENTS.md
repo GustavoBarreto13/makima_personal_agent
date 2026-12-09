@@ -138,6 +138,15 @@ Estado: **Fases 1 (base) e 2 (meta-skills) feitas no código, ainda não implant
   Para ativar: `docker cp hermes/skills/<nome> makima-hermes:/opt/data/skills/ && docker exec makima-hermes chown -R hermes:hermes /opt/data/skills/<nome>`
   (as 3 pastas) e recriar o container (o `SOUL.md` é bind mount de arquivo único: ver "Deploy").
 
+- **Digest de e-mail com a inteligência do Hermes (Fase 5, `lucy_digest`)**: o aviso de e-mail é UM só (o `caca-pendencias`
+  foi cancelado por isso). O script `scripts/send_lucy_digest.py` (scheduler, 8h) continua fazendo a parte mecânica (Gmail,
+  classificação Gemini, labels, `lucy_emails`, newsletters). O cron `digest-lucy` (8h15, skill `digest-lucy`) lê o resultado
+  com a tool `preparar_digest_lucy` (domínio `lucy`, só banco) e escreve o aviso com a memória e o contexto (Kaguya/Komi/Nami).
+  Chave `MOTOR_LUCY_DIGEST` (precisa estar no ambiente do **scheduler** E do **makima-mcp**): `python` (padrão; o `enviar_aviso`
+  do cron é ignorado e nada muda), `shadow` (os dois saem; o do Hermes com "(beta)") e `hermes` (o script só não envia).
+  Para ligar: rebuild de `makima-scheduler` e `makima-mcp`, `bash scripts/hermes_crons.sh`, depois `MOTOR_LUCY_DIGEST=shadow`.
+  **Não testado em conversa/cron real.** As labels continuam sendo do Gemini (o Hermes não tem tool de escrita no Gmail).
+
 Pendências manuais da Fase 1 (nada disto foi feito): (1) rebuild/redeploy do `makima-mcp` e do `makima-web`;
 (2) `docker restart makima-hermes` (o `config.yaml` ganhou `mcp_servers.avisos` e o toolset do webhook), **depois** do
 `makima-mcp`; (3) `bash scripts/hermes_crons.sh --so-scripts`; (4) `docker exec makima-hermes hermes mcp test avisos`.
