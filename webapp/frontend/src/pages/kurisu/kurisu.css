@@ -71,7 +71,8 @@
 @container ds-frame (min-width: 640px) and (max-width: 899px) { .kr-sn-tree { display: none; } }
 
 /* lista de notas */
-.kr-col-list { min-width: 0; min-height: 0; background: var(--ds-paper-2); border-right: 1px solid var(--ds-line-2); }
+/* a coluna é um trecho mais fundo da mesa, sem divisória dura: a separação vem do tom */
+.kr-col-list { min-width: 0; min-height: 0; background: var(--ds-paper-2); }
 .kr-list { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .kr-list-head { display: flex; flex-direction: column; gap: 8px; padding: 14px 14px 8px; }
 .kr-list-top { display: flex; align-items: center; gap: 6px; min-height: 0; }
@@ -82,18 +83,34 @@
   .kr-list-top:not(:has(.kr-menu:not(.kr-where))) { display: flex; }
 }
 .kr-search { width: 100%; height: 34px; }
-.kr-list-count { padding-left: 2px; }
-.kr-list-items { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.kr-list-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.kr-list-count { padding-left: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+.kr-list-view { flex: none; width: 28px; height: 28px; color: var(--ds-ink-3); }
+.kr-list-view[aria-pressed="true"] { color: var(--ds-accent-deep); }
+.kr-list-items { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 2px; padding: 0 8px 16px; }
+/* cada nota é um cartão macio (sem divisória): o hover acende o fundo; a aberta fica na cor da folha, com sombra leve
+   e um fio de acento à esquerda */
 .kr-note {
-  display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--ds-line-2);
-  transition: background-color var(--ds-dur-fast) var(--ds-ease-out);
+  display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 10px 12px; text-align: left; border-radius: var(--ds-r-sm);
+  transition: background-color var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out);
 }
-.kr-note:hover { background: color-mix(in oklab, var(--ds-card) 55%, transparent); }
-.kr-note[aria-current="true"] { background: var(--ds-card); box-shadow: inset 3px 0 0 var(--ds-accent); }
-.kr-note b { display: flex; align-items: center; gap: 5px; font-size: var(--ds-text-md); font-weight: 650; letter-spacing: -0.01em; }
-.kr-note b svg { color: var(--ds-ink-3); }
+.kr-note:hover { background: color-mix(in oklab, var(--ds-card) 60%, transparent); }
+.kr-note[aria-current="true"] { background: var(--ds-card); box-shadow: inset 3px 0 0 var(--ds-accent), var(--ds-shadow-md); }
+.kr-note:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+.kr-note b { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--ds-text-md); font-weight: 650; letter-spacing: -0.01em; color: var(--ds-ink-1); }
+.kr-note-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kr-note b svg { flex: none; color: var(--ds-ink-3); }
 .kr-note-prev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--ds-text-sm); line-height: 1.45; color: var(--ds-ink-3); }
-.kr-note-meta { color: var(--ds-ink-4); }
+.kr-note-meta { font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
+/* a lista fala com a mesma voz do texto: com a letra de livro, títulos e prévias em serifa */
+.kr-list[data-font="serif"] .kr-note b { font-family: var(--ds-font-serif); font-size: 1.02rem; font-weight: 600; letter-spacing: -0.005em; }
+.kr-list[data-font="serif"] .kr-note-prev { font-family: var(--ds-font-serif); font-size: 0.92rem; }
+/* só títulos: uma linha por nota (~32px), como no Obsidian */
+.kr-list[data-view="titles"] .kr-list-items { gap: 0; }
+.kr-list[data-view="titles"] .kr-note { min-height: 32px; justify-content: center; padding: 5px 12px; border-radius: var(--ds-r-xs); }
+.kr-list[data-view="titles"] .kr-note b { font-size: var(--ds-text-sm); font-weight: 500; }
+.kr-list[data-view="titles"][data-font="serif"] .kr-note b { font-size: 0.95rem; font-weight: 500; }
+.kr-list[data-view="titles"] .kr-note[aria-current="true"] b { font-weight: 650; }
 .kr-back { display: none; align-items: center; gap: 4px; height: 32px; padding: 0 10px 0 0; border-radius: var(--ds-r-pill); font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent-deep); }
 
 /* ── a nota aberta ──────────────────────────────────────────────────────────────────────────────────────────── */

@@ -238,12 +238,20 @@ function KurisuApp() {
           { id: 'kurisu.space.work', label: 'Espaço: só Trabalho', icon: 'work', keywords: 'trabalho pasta filtro', run: () => changeSpace('work') },
           { id: 'kurisu.space.personal', label: 'Espaço: só Pessoal', icon: 'personal', keywords: 'pessoal pasta filtro', run: () => changeSpace('personal') },
           { id: 'kurisu.space.all', label: 'Espaço: Tudo', icon: 'apps', keywords: 'todos trabalho pessoal filtro', run: () => changeSpace('all') },
+          {
+            id: 'kurisu.listview', label: prefs.listView === 'titles' ? 'Lista com prévia' : 'Lista só com títulos', icon: 'list',
+            keywords: 'compacta títulos prévia obsidian lista de notas', run: () => setPrefs({ listView: prefs.listView === 'titles' ? 'preview' : 'titles' }),
+          },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
         ]}
         preferences={
           <>
             <SettingRow title="Aparência do texto" help="Fonte, tamanho, espaço entre linhas e largura. Também dá para ajustar pela barra de cada nota, vendo o texto mudar.">
               <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
+            </SettingRow>
+            <SettingRow title="Lista de notas" help="Só títulos mostra uma linha por nota, como no Obsidian. A busca sempre mostra o trecho encontrado.">
+              <SegmentedControl label="Lista de notas" value={prefs.listView} onChange={(listView) => setPrefs({ listView })}
+                options={[{ value: 'preview', label: 'Com prévia' }, { value: 'titles', label: 'Só títulos' }]} />
             </SettingRow>
             <SettingRow title="Obsidian (Git)" help="Espelha as notas num repositório, nos dois sentidos.">
               <Button onClick={() => setSyncOpen(true)}>Sincronização…</Button>

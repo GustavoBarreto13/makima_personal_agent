@@ -152,6 +152,30 @@ describe('Notas — pastas, tags e criação', () => {
   })
 })
 
+describe('Lista de notas — só títulos', () => {
+  it('o botão alterna para só títulos (sem prévia) e volta; a escolha fica guardada', async () => {
+    const user = open('#notas')
+    const list = await screen.findByRole('region', { name: 'Notas' })
+    await screen.findAllByText('texto da nota')
+    await user.click(screen.getByRole('button', { name: 'Mostrar só os títulos' }))
+    expect(list.getAttribute('data-view')).toBe('titles')
+    expect(screen.queryByText('texto da nota')).toBeNull()
+    expect(screen.getByRole('option', { name: /Ideias de viagem/ })).toBeTruthy()
+    expect(Object.keys(localStorage).some((key) => localStorage.getItem(key)?.includes('"listView":"titles"'))).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Mostrar a prévia das notas' }))
+    expect(list.getAttribute('data-view')).toBe('preview')
+    expect((await screen.findAllByText('texto da nota')).length).toBeGreaterThan(0)
+  })
+
+  it('na busca, mesmo em só títulos, o trecho encontrado aparece', async () => {
+    api.search.mockResolvedValue({ items: [{ note: NOTES[1], snippet: 'praia em janeiro' }] })
+    const user = open('#notas')
+    await user.click(await screen.findByRole('button', { name: 'Mostrar só os títulos' }))
+    await user.type(screen.getByRole('textbox', { name: 'Buscar nas notas' }), 'praia')
+    expect(await screen.findByText('praia em janeiro')).toBeTruthy()
+  })
+})
+
 describe('Espaço Trabalho/Pessoal', () => {
   it('escolher Trabalho recarrega o Início, a árvore e a lista com o espaço', async () => {
     const user = open('#notas')

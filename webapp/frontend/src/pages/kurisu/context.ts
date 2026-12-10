@@ -16,6 +16,8 @@ export interface KurisuPrefs {
   leading: number | null
   /** Largura do texto em letras por linha (mais estreita = margens maiores, texto mais centralizado). */
   measure: number
+  /** Lista de notas: com prévia (título, trecho e data) ou só os títulos, uma linha por nota (como no Obsidian). */
+  listView: 'preview' | 'titles'
   /** Tipografia esperta ao digitar (aspas curvas, —, …, →). Ligada por padrão; desliga no popover Aparência. */
   smartTypography: boolean
   /** Cápsula de formatação aberta. Nasce recolhida: o menu que aparece ao selecionar texto cobre o uso comum. */
@@ -41,7 +43,7 @@ export const FONT_DEFAULTS = { serif: { size: 19, leading: 1.75 }, sans: { size:
 export const PREFS_VERSION = 3
 
 export const DEFAULT_PREFS: KurisuPrefs = {
-  art: 'default', font: 'serif', textSize: null, leading: null, measure: MEASURE.initial, smartTypography: true, capsule: false, space: 'all', collapsed: [],
+  art: 'default', font: 'serif', textSize: null, leading: null, measure: MEASURE.initial, smartTypography: true, listView: 'preview', capsule: false, space: 'all', collapsed: [],
   // 0 de propósito: o objeto gravado é misturado com este padrão, então quem tem preferências antigas (sem `v`) fica
   // com 0 e passa pela migração; quem chega agora também passa, sem efeito nenhum (já nasce com os padrões novos).
   v: 0,

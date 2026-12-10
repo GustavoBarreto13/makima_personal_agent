@@ -2,7 +2,7 @@
 // Com texto na busca, a lista vira o resultado da busca no servidor (com o trecho encontrado).
 
 import { useEffect, useState } from 'react'
-import { Button, EmptyState, ErrorState, Icon, Input, LoadingState } from '../../../design'
+import { Button, EmptyState, ErrorState, Icon, IconButton, Input, LoadingState } from '../../../design'
 import { fmtRelative } from '../../../design/core/format'
 import { localDay } from '../lib/dates'
 import { useKurisu } from '../context'
@@ -42,25 +42,33 @@ export function NoteList({ filter, selectedId, onOpen, head }: Props) {
 
   const items = state.status === 'ok' ? state.data : []
   const label = debounced ? `Busca: “${debounced}”` : filterLabel(filter)
+  // "Só títulos" vale para navegar; na busca o trecho encontrado é o que importa, então a prévia volta.
+  const titles = k.prefs.listView === 'titles' && !debounced
+  const toggleLabel = k.prefs.listView === 'titles' ? 'Mostrar a prévia das notas' : 'Mostrar só os títulos'
 
   return (
-    <section className="kr-list" aria-label="Notas">
+    <section className="kr-list" aria-label="Notas" data-view={titles ? 'titles' : 'preview'} data-font={k.prefs.font}>
       <div className="kr-list-head">
         {head}
         <label className="ds-search kr-search">
           <Icon name="search" size={15} />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nas notas" aria-label="Buscar nas notas" />
         </label>
-        <p className="ds-mono kr-list-count">{label} · {items.length} {items.length === 1 ? 'nota' : 'notas'}</p>
+        <div className="kr-list-bar">
+          <p className="kr-list-count">{label} · {items.length} {items.length === 1 ? 'nota' : 'notas'}</p>
+          <IconButton icon={k.prefs.listView === 'titles' ? 'page' : 'list'} size={16} label={toggleLabel} aria-pressed={k.prefs.listView === 'titles'}
+            className="kr-list-view" onClick={() => k.setPrefs({ listView: k.prefs.listView === 'titles' ? 'preview' : 'titles' })} />
+        </div>
       </div>
-      <div className="kr-list-items" role="listbox" aria-label="Notas">
+      {/* `key` pela forma da lista: trocar de modo remonta os itens e eles entram de novo, escalonados (sem pulo). */}
+      <div key={titles ? 'titles' : 'preview'} className="kr-list-items" role="listbox" aria-label="Notas">
         {state.status === 'loading' && <LoadingState variant="row" count={5} />}
         {state.status === 'error' && <ErrorState onRetry={retry} />}
         {state.status === 'ok' && items.map(({ note, snippet }) => (
           <button key={note.id} type="button" role="option" aria-selected={note.id === selectedId} aria-current={note.id === selectedId ? 'true' : undefined} className="kr-note" onClick={() => onOpen(note.id)}>
-            <b>{note.pinned && <Icon name="pin" size={12} />}{note.title}{k.syncEnabled && note.sync === 'pending' && <i className="kr-pend" role="img" aria-label="Ainda não sincronizada com o repositório" title="Ainda não sincronizada com o repositório" />}</b>
-            <span className="kr-note-prev">{snippet ?? (note.preview || 'Sem texto')}</span>
-            <span className="ds-mono kr-note-meta">{fmtRelative(localDay(note.updated_at), k.today)}{note.folder ? ` · ${note.folder.split('/').pop()}` : ''}</span>
+            <b>{note.pinned && <Icon name="pin" size={12} />}<span className="kr-note-title">{note.title}</span>{k.syncEnabled && note.sync === 'pending' && <i className="kr-pend" role="img" aria-label="Ainda não sincronizada com o repositório" title="Ainda não sincronizada com o repositório" />}</b>
+            {!titles && <span className="kr-note-prev">{snippet ?? (note.preview || 'Sem texto')}</span>}
+            {!titles && <span className="kr-note-meta">{fmtRelative(localDay(note.updated_at), k.today)}{note.folder ? ` · ${note.folder.split('/').pop()}` : ''}</span>}
           </button>
         ))}
         {state.status === 'ok' && items.length === 0 && (
