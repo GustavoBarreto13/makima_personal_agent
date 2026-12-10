@@ -28,6 +28,12 @@ export default defineConfig({
         // Arquivos do app que entram no cache logo na instalação. As imagens grandes dos
         // personagens ficam de fora: são guardadas sob demanda (regra de imagens abaixo).
         globPatterns: ['**/*.{js,css,html,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'favicon.png'],
+        // O bundle principal passou de 2 MiB (limite padrão do precache) com o Caderno técnico: sobe o teto para 4 MiB.
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // Pacotes pesados que só carregam sob demanda (diagramas, desenho, fórmulas): ficam de fora do precache da
+        // instalação e entram no cache na primeira vez que são usados (regra de runtime abaixo não é necessária: o
+        // navegador já guarda por HTTP). Evita o PWA baixar vários MB que talvez nunca sejam abertos.
+        globIgnores: ['**/{mermaid.core,elk,subset-shared,percentages,cynefin,cytoscape,katex,KaTeX_}*', '**/*{Diagram,diagram,Diagram-v2}*', '**/{pt,en,es,fr,de,it,ja,ko,zh,ru,ar,hi,tr,pl,nl,sv,da,nb,nn,fi,cs,sk,sl,ro,hu,bg,uk,he,fa,th,vi,id,ca,gl,eu,lt,lv,az,bn,km,kk,ku,mr,my,oc,pa,si,ta,kab,kaa}-*-*.js'],
         cleanupOutdatedCaches: true,
         // Rotas do React Router (/tasks, /nami…) devolvem o index.html do cache quando offline,
         // mas NUNCA a API, o login nem os uploads.
