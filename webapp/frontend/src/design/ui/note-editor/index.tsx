@@ -15,12 +15,15 @@ import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
 import { createNoteState, SELECTION_MENU_CLASS, type EditorActivity } from './editor'
+import { fenceAt, fenceCode, replaceFenceCode, type CodeEditorRequest } from './codeBlock'
+import { CodeEditorDialog } from './CodeEditor'
 import type { CardKey } from '../../core/noteBlocks'
 import type { LivePreviewOptions } from './livePreview'
 import './note-editor.css'
 
 export type { AgentInfo, CompletionData, MentionPerson, MentionRef, NoteHit, TemplateHit } from './completions'
 export type { EditorActivity } from './editor'
+export { CodeEditor, CodeEditorDialog } from './CodeEditor'
 export type { AttachmentView, EmbedInfo, LivePreviewOptions, NoteTarget } from './livePreview'
 
 export interface NoteEditorHandle {
@@ -42,6 +45,8 @@ export interface NoteEditorHandle {
   setColor: (kind: ColorKind, color: NoteColor | null) => void
   /** Troca o conteúdo de um cartão dos agentes (o modal salvou). `false` se o cartão não está mais na nota. */
   replaceCard: (key: CardKey, content: string) => boolean
+  /** Abre o 1º bloco de código da nota no editor em tela cheia (nota de código). `false` se a nota não tem bloco. */
+  openCode: () => boolean
 }
 
 export type { CardKey } from '../../core/noteBlocks'
@@ -125,6 +130,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   // celular fica a cápsula, para não brigar com o menu nativo de seleção do sistema.
   const docRef = useRef<HTMLDivElement>(null)
   const [selMenu, setSelMenu] = useState<SelMenuPos | null>(null)
+  // Bloco de código aberto em tela cheia (botão "Abrir como editor" do cabeçalho do bloco).
+  const [codeReq, setCodeReq] = useState<CodeEditorRequest | null>(null)
   const showSel = useRef((range: { from: number; to: number } | null, view: EditorView) => {
     if (!range || live.current.selectionMenu === false || isCoarsePointer()) { setSelMenu(null); return }
     setSelMenu(menuPosition(view, range, docRef.current))
@@ -138,6 +145,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       tooltipParent: live.current.tooltipParent ?? undefined,
       debounceMs: live.current.debounceMs,
       cards: live.current.cards ? { onEdit: (k, i) => live.current.cards?.onEdit(k, i) } : undefined,
+      code: { onFullscreen: (req) => setCodeReq(req) },
       onType: () => live.current.onType?.(),
       onActivity: (e) => live.current.onActivity?.(e),
       onSelect: (r, v) => showSel.current(r, v),
@@ -219,6 +227,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     format: (cmd) => { const v = viewRef.current; if (v) COMMANDS[cmd](v) },
     setColor: (kind, color) => { const v = viewRef.current; if (v) setColor(v, kind, color) },
     replaceCard: (key, content) => { const v = viewRef.current; return v ? replaceCardContent(v, key, content) : false },
+    openCode: () => {
+      const v = viewRef.current
+      if (!v) return false
+      const m = /^[ \t]*(```|~~~)/m.exec(v.state.doc.toString())
+      const f = m ? fenceAt(v.state, m.index + m[0].length) : null
+      if (!f) return false
+      setCodeReq({ from: f.from, code: fenceCode(v.state, f), lang: f.info.lang, title: f.info.title })
+      return true
+    },
   }), [stateFor])
 
   // Comandos do menu de seleção: agem no editor e deixam o menu onde está (a seleção continua).
@@ -232,6 +249,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
           onFormat={(cmd) => run((v) => COMMANDS[cmd](v))}
           onColor={(kind, c) => run((v) => setColor(v, kind, c))}
           onClose={() => { setSelMenu(null); viewRef.current?.focus() }} />
+      )}
+      {codeReq && (
+        <CodeEditorDialog
+          lang={codeReq.lang}
+          title={codeReq.title}
+          code={codeReq.code}
+          onSave={(code) => { const v = viewRef.current; if (v) replaceFenceCode(v, codeReq.from, code) }}
+          onClose={() => { setCodeReq(null); viewRef.current?.focus() }}
+        />
       )}
     </div>
   )

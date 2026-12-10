@@ -461,3 +461,7 @@
 .kr-list-items > .kr-note:nth-child(4), .kr-grid > .kr-card:nth-child(4) { animation-delay: calc(var(--ds-dur-stagger) * 3); }
 .kr-list-items > .kr-note:nth-child(5), .kr-grid > .kr-card:nth-child(5) { animation-delay: calc(var(--ds-dur-stagger) * 4); }
 .kr-list-items > .kr-note:nth-child(n + 6), .kr-grid > .kr-card:nth-child(n + 6) { animation-delay: calc(var(--ds-dur-stagger) * 5); }
+
+/* nota de desenho (Excalidraw): o canvas ocupa a folha */
+.kr-drawing { height: min(78vh, 900px); min-height: 420px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); overflow: hidden; background: var(--ds-card); }
+@media (max-width: 639px) { .kr-drawing { height: 70vh; min-height: 360px; } }

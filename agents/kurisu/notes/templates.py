@@ -80,3 +80,79 @@ SEED: dict[str, str] = {
         "## Para lembrar\n\n"
     ),
 }
+
+
+# Modelos técnicos (documentação de código, SQL e decisões). Semeados UMA vez à parte (chave própria em
+# ``kurisu_meta``), para chegarem também a quem já tinha a pasta ``Modelos/`` antes deles existirem — sem recriar
+# o que a pessoa apagar depois. Os blocos de código usam a moldura do Caderno (linguagem + ``title="…"``).
+TECH_SEED: dict[str, str] = {
+    "Nota de código": (
+        "---\n"
+        "tipo: codigo\n"
+        "linguagem: python\n"
+        "---\n"
+        "# {{title}}\n\n"
+        "O que este código faz e quando usar.\n\n"
+        "```python title=\"{{title}}.py\"\n\n```\n"
+    ),
+    # Desenho (Excalidraw): mesmo formato do plugin do Obsidian, sem compressão; o JSON fica numa linha só.
+    "Desenho": (
+        "---\nexcalidraw-plugin: parsed\ntipo: desenho\n---\n"
+        "# {{title}}\n\n"
+        "# Excalidraw Data\n\n## Text Elements\n\n%%\n## Drawing\n```json\n"
+        '{"type":"excalidraw","version":2,"source":"makima","elements":[],"appState":{"viewBackgroundColor":"transparent","gridSize":null},"files":{}}\n'
+        "```\n%%\n"
+    ),
+    "Decisão (ADR)": (
+        "# {{title}}\n\n"
+        "**Data:** {{date:DD/MM/YYYY}} · **Status:** proposta\n\n"
+        "## Contexto\n\nQual problema levou a essa decisão?\n\n"
+        "## Decisão\n\nO que ficou decidido.\n\n"
+        "## Alternativas consideradas\n\n- \n\n"
+        "## Consequências\n\n- \n"
+    ),
+    "Runbook": (
+        "# {{title}}\n\n"
+        "#runbook\n\n"
+        "## Quando usar\n\n\n"
+        "## Antes de começar\n\n- [ ] \n\n"
+        "## Passo a passo\n\n1. \n\n"
+        "```bash\n\n```\n\n"
+        "## Como saber se deu certo\n\n\n"
+        "## Se der errado\n\n"
+    ),
+    "Snippet": (
+        "# {{title}}\n\n"
+        "#snippet\n\n"
+        "Para que serve.\n\n"
+        "```\n\n```\n\n"
+        "## Observações\n\n"
+    ),
+    "Aprendi hoje (TIL)": (
+        "# {{title}}\n\n"
+        "#til\n\n"
+        "**Data:** {{date:DD/MM/YYYY}}\n\n"
+        "## O que aprendi\n\n\n"
+        "## Exemplo\n\n```\n\n```\n\n"
+        "## Fonte\n\n"
+    ),
+    "Doc de tabela SQL": (
+        "# {{title}}\n\n"
+        "#banco\n\n"
+        "Para que serve esta tabela.\n\n"
+        "## Colunas\n\n"
+        "| Coluna | Tipo | Nulo? | O que guarda |\n|---|---|---|---|\n|  |  |  |  |\n\n"
+        "## Consulta de exemplo\n\n"
+        "```sql title=\"exemplo.sql\"\nSELECT *\nFROM {{title}}\nLIMIT 10;\n```\n\n"
+        "## Relacionamentos\n\n- \n"
+    ),
+    "Post-mortem": (
+        "# {{title}}\n\n"
+        "**Data:** {{date:DD/MM/YYYY}}\n\n"
+        "## O que aconteceu\n\n\n"
+        "## Linha do tempo\n\n- \n\n"
+        "## Causa raiz\n\n\n"
+        "## O que fizemos\n\n\n"
+        "## O que muda daqui para frente\n\n- [ ] \n"
+    ),
+}

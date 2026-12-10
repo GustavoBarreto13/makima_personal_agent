@@ -170,11 +170,53 @@
   .ds-note-editor .nb-card-raw-btn, .ds-note-editor .nb-card-count { display: none; }
 }
 
-/* bloco de código, tabela, imagem embutida e separador */
-.ds-note-editor .nb-codeblock { padding: 0 1em; background: var(--ds-mist); font-family: var(--ds-font-mono); font-size: 0.88em; line-height: 1.6; }
+/* ── bloco de código "tipo editor" (codeBlock.ts) ───────────────────────────────────────────────────────────
+   Moldura: cabeçalho no lugar da cerca de abertura, número de linha na margem (data-ln), linhas destacadas e uma faixa
+   quando recolhido. Cores de sintaxe: classes .nb-tok-* (codeTheme.ts) lendo os tokens --ds-code-*. */
+.ds-note-editor .nb-codeblock { padding: 0 1em; background: var(--ds-code-bg); color: var(--ds-code-ink); font-family: var(--ds-font-mono); font-size: 0.88em; line-height: 1.6; }
+/* cerca crua (cursor na linha, ou bloco sem cabeçalho): texto discreto */
 .ds-note-editor .nb-fence-open { padding-top: 0.5em; border-top-left-radius: var(--ds-r-sm); border-top-right-radius: var(--ds-r-sm); }
 .ds-note-editor .nb-fence-close { padding-bottom: 0.5em; border-bottom-left-radius: var(--ds-r-sm); border-bottom-right-radius: var(--ds-r-sm); }
-.ds-note-editor .nb-fence { color: var(--ds-editor-syntax); font-size: 0.75em; }
+.ds-note-editor .nb-fence { color: var(--ds-code-gutter); font-size: 0.8em; }
+/* cerca de fechamento escondida: sobra só uma folga de fundo no pé do bloco */
+.ds-note-editor .nb-fence-close-hidden { height: 0.7em; padding-top: 0; padding-bottom: 0; line-height: 0.7em; }
+/* a linha de abertura vira o cabeçalho */
+.ds-note-editor .nb-codehead-line { padding: 0; font-size: 0.88em; background: var(--ds-code-head-bg); border-bottom: 1px solid var(--ds-line); }
+.ds-note-editor .nb-fence-collapsed { border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.ds-note-editor .nb-codehead { position: relative; display: flex; align-items: center; gap: var(--ds-space-2); min-height: 38px; padding: 0 var(--ds-space-2) 0 var(--ds-space-3); font-family: var(--ds-font-sans); font-size: 13px; line-height: 1; color: var(--ds-ink-2); cursor: text; user-select: none; }
+.ds-note-editor .nb-codelang { display: inline-flex; align-items: center; min-height: 28px; padding: 0 var(--ds-space-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-pill); background: var(--ds-card); color: var(--ds-ink-1); font: inherit; font-weight: 600; cursor: pointer; transition: background var(--ds-dur-1), border-color var(--ds-dur-1); }
+.ds-note-editor .nb-codelang:hover { background: var(--ds-mist); }
+.ds-note-editor .nb-codelang:focus-visible, .ds-note-editor .nb-codebtn:focus-visible, .ds-note-editor .nb-codefolded:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.ds-note-editor .nb-codetitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-mono); font-size: 12.5px; color: var(--ds-ink-2); }
+.ds-note-editor .nb-codemeta { flex: none; font-size: 12px; color: var(--ds-ink-3); }
+.ds-note-editor .nb-codeactions { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+.ds-note-editor .nb-codebtn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--ds-r-xs); background: transparent; color: var(--ds-ink-3); cursor: pointer; transition: background var(--ds-dur-1), color var(--ds-dur-1); }
+.ds-note-editor .nb-codebtn:hover { background: var(--ds-mist); color: var(--ds-ink-1); }
+@media (pointer: coarse) { .ds-note-editor .nb-codebtn { width: 44px; height: 44px; } .ds-note-editor .nb-codelang { min-height: 36px; } }
+/* número da linha (CSS puro: o número vem do atributo, então funciona mesmo com o começo do bloco fora da tela) */
+.ds-note-editor .nb-codeline { position: relative; padding-left: 3.6em; tab-size: 4; }
+.ds-note-editor .nb-codeline::before { content: attr(data-ln); position: absolute; left: 0; width: 2.2em; text-align: right; color: var(--ds-code-gutter); font-variant-numeric: tabular-nums; user-select: none; pointer-events: none; }
+.ds-note-editor .nb-code-hl { background: linear-gradient(var(--ds-code-line-hl), var(--ds-code-line-hl)) no-repeat 0 0 / 100% 100%, var(--ds-code-bg); }
+/* faixa do bloco recolhido */
+.ds-note-editor .nb-codefolded { display: block; width: 100%; min-height: 36px; padding: 0 var(--ds-space-3); border: 0; border-bottom-left-radius: var(--ds-r-sm); border-bottom-right-radius: var(--ds-r-sm); background: var(--ds-code-bg); color: var(--ds-ink-3); font: inherit; font-family: var(--ds-font-sans); font-size: 12.5px; text-align: left; cursor: pointer; }
+.ds-note-editor .nb-codefolded:hover { color: var(--ds-ink-1); }
+/* seletor de linguagem */
+.ds-note-editor .nb-langpicker { position: absolute; top: calc(100% - 4px); left: var(--ds-space-2); z-index: var(--ds-z-popover); width: min(260px, calc(100vw - 32px)); padding: var(--ds-space-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-card); box-shadow: var(--ds-shadow-lg); color: var(--ds-ink-1); }
+.ds-note-editor .nb-langsearch { width: 100%; min-height: 36px; padding: 0 var(--ds-space-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-xs); background: var(--ds-paper); color: inherit; font: inherit; }
+.ds-note-editor .nb-langsearch:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+.ds-note-editor .nb-langlist { max-height: 220px; margin: var(--ds-space-2) 0 0; padding: 0; overflow: auto; list-style: none; }
+.ds-note-editor .nb-langitem { padding: 8px var(--ds-space-2); border-radius: var(--ds-r-xs); font-size: 13.5px; cursor: pointer; }
+.ds-note-editor .nb-langitem.is-active, .ds-note-editor .nb-langitem:hover { background: var(--ds-mist); }
+/* cores de sintaxe */
+.ds-note-editor .nb-tok-keyword { color: var(--ds-code-keyword); }
+.ds-note-editor .nb-tok-string, .ds-note-editor .nb-tok-inserted { color: var(--ds-code-string); }
+.ds-note-editor .nb-tok-number { color: var(--ds-code-number); }
+.ds-note-editor .nb-tok-comment { color: var(--ds-code-comment); font-style: italic; }
+.ds-note-editor .nb-tok-function { color: var(--ds-code-function); }
+.ds-note-editor .nb-tok-type { color: var(--ds-code-type); }
+.ds-note-editor .nb-tok-property { color: var(--ds-code-ink); }
+.ds-note-editor .nb-tok-operator { color: var(--ds-code-operator); }
+.ds-note-editor .nb-tok-deleted, .ds-note-editor .nb-tok-invalid { color: var(--ds-danger); }
 .ds-note-editor .nb-table-raw { font-family: var(--ds-font-mono); font-size: 0.86em; color: var(--ds-ink-2); }
 .ds-note-editor .nb-table-wrap { margin: 0.6em 0; overflow: auto; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); cursor: text; }
 .ds-note-editor .nb-table { width: 100%; border-collapse: collapse; font-size: 0.94em; line-height: 1.5; }
@@ -281,3 +323,41 @@
 /* cores: o menu abre do lado de fora da seleção (em cima quando a barra está em cima) */
 .ds-note-selcolors { position: absolute; bottom: calc(100% + 6px); }
 .ds-note-selmenu[data-below="true"] .ds-note-selcolors { bottom: auto; top: calc(100% + 6px); }
+
+/* ── editor de código (CodeEditor.tsx): diálogo "Abrir como editor" e nota de código ────────────────────────── */
+.ds-code-editor { min-height: 0; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-code-bg); overflow: hidden; }
+.ds-code-editor-dialog { height: min(62vh, 640px); }
+.ds-code-editor .cm-editor { height: 100%; background: transparent; color: var(--ds-code-ink); font-family: var(--ds-font-mono); font-size: 13.5px; }
+.ds-code-editor .cm-editor.cm-focused { outline: none; }
+.ds-code-editor .cm-scroller { overflow: auto; font: inherit; line-height: 1.6; }
+.ds-code-editor .cm-content { padding: var(--ds-space-2) 0; caret-color: var(--ds-accent); }
+.ds-code-editor .cm-gutters { border: 0; background: var(--ds-code-head-bg); color: var(--ds-code-gutter); }
+.ds-code-editor .cm-activeLine { background: var(--ds-code-line-hl); }
+.ds-code-editor .cm-activeLineGutter { background: var(--ds-code-line-hl); color: var(--ds-ink-1); }
+.ds-code-editor .cm-selectionBackground, .ds-code-editor .cm-focused .cm-selectionBackground { background: var(--ds-accent-tint-2); }
+.ds-code-editor .cm-cursor { border-left: 2px solid var(--ds-accent); }
+.ds-code-editor .cm-matchingBracket { background: var(--ds-accent-tint-2); outline: 1px solid var(--ds-accent); }
+.ds-code-editor .cm-foldPlaceholder { padding: 0 6px; border: 0; border-radius: var(--ds-r-xs); background: var(--ds-mist); color: var(--ds-ink-3); }
+.ds-code-editor .cm-panels { background: var(--ds-card); color: var(--ds-ink-1); border-color: var(--ds-line); font-family: var(--ds-font-sans); }
+.ds-code-editor .cm-panels input, .ds-code-editor .cm-panels button { font: inherit; }
+.ds-code-editor .cm-searchMatch { background: var(--ds-code-line-hl); outline: 1px solid var(--ds-line); }
+.ds-code-editor .nb-tok-keyword { color: var(--ds-code-keyword); }
+.ds-code-editor :is(.nb-tok-string, .nb-tok-inserted) { color: var(--ds-code-string); }
+.ds-code-editor .nb-tok-number { color: var(--ds-code-number); }
+.ds-code-editor .nb-tok-comment { color: var(--ds-code-comment); font-style: italic; }
+.ds-code-editor .nb-tok-function { color: var(--ds-code-function); }
+.ds-code-editor .nb-tok-type { color: var(--ds-code-type); }
+.ds-code-editor .nb-tok-operator { color: var(--ds-code-operator); }
+.ds-code-editor :is(.nb-tok-deleted, .nb-tok-invalid) { color: var(--ds-danger); }
+.ds-code-hint { color: var(--ds-ink-3); font-size: 12px; }
+@media (max-width: 639px) { .ds-code-editor-dialog { height: 70vh; } .ds-code-hint { display: none; } }
+
+/* ── diagrama Mermaid e fórmula KaTeX no editor ─────────────────────────────────────────────────────────────── */
+.ds-note-editor .nb-mermaid, .ds-md-mermaid { display: grid; place-items: center; margin: 0.6em 0; padding: var(--ds-space-3); overflow: auto; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-card); color: var(--ds-ink-3); font-size: 13px; cursor: text; }
+.ds-note-editor .nb-mermaid.is-ready svg, .ds-md-mermaid.is-ready svg { max-width: 100%; height: auto; }
+.ds-note-editor .nb-mermaid.is-error, .ds-md-mermaid.is-error { place-items: stretch; background: var(--ds-danger-tint); }
+.nb-mermaid-error { margin: 0 0 var(--ds-space-2); color: var(--ds-danger); font-weight: 600; }
+.nb-mermaid-src { margin: 0; padding: var(--ds-space-2); overflow: auto; border-radius: var(--ds-r-xs); background: var(--ds-code-bg); color: var(--ds-code-ink); font-family: var(--ds-font-mono); font-size: 12.5px; }
+.ds-note-editor .nb-math { cursor: text; }
+.ds-note-editor .nb-math-block { display: block; margin: 0.6em 0; padding: var(--ds-space-2) 0; overflow-x: auto; text-align: center; }
+.ds-note-editor .nb-math-pending { color: var(--ds-ink-3); font-family: var(--ds-font-mono); font-size: 0.9em; }

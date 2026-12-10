@@ -3,6 +3,7 @@
 // As fontes de dados podem ser assíncronas (a tela busca no servidor; o `design/` nunca chama a rede). Filtramos nós
 // mesmos (sem acento, prefixo antes de trecho) e desligamos o filtro do CodeMirror.
 
+import { languageLabel } from './codeFence'
 import {
   autocompletion, startCompletion, type Completion, type CompletionContext, type CompletionResult, type CompletionSource,
 } from '@codemirror/autocomplete'
@@ -122,7 +123,19 @@ const BLOCKS: Command[] = [
   { key: 'callout', label: 'Destaque', hint: 'Caixa de aviso (callout)', icon: 'idea', kind: 'block', insert: () => '> [!NOTE] Título\n> ' },
   { key: 'tabela', label: 'Tabela', hint: '2 × 2', icon: 'table', kind: 'block', insert: () => TABLE, back: TABLE.length - '| Coluna 1'.length },
   { key: 'separador', label: 'Divisor', hint: 'Linha horizontal', icon: 'minus', kind: 'block', insert: () => '---\n' },
-  { key: 'codigo', label: 'Bloco de código', hint: 'Texto em mono', icon: 'code', kind: 'block', insert: () => '```\n\n```', back: 4 },
+  { key: 'codigo', label: 'Bloco de código', hint: 'Com cor, números e cabeçalho', icon: 'code', kind: 'block', insert: () => '```\n\n```', back: 4 },
+  { key: 'diagrama', label: 'Diagrama', hint: 'Fluxo, sequência, ER (Mermaid)', icon: 'graph', kind: 'block', insert: () => '```mermaid\nflowchart LR\n  A[Início] --> B[Fim]\n```', back: 0 },
+  { key: 'formula', label: 'Fórmula', hint: 'Matemática (LaTeX)', icon: 'code', kind: 'block', insert: () => '$$\n\n$$', back: 3 },
+  // Atalhos por linguagem: o bloco já nasce com a linguagem marcada (cor de sintaxe e rótulo certos).
+  ...(['sql', 'python', 'typescript', 'bash', 'json', 'yaml'] as const).map((lang): Command => ({
+    key: lang === 'typescript' ? 'ts' : lang,
+    label: `Código ${languageLabel(lang)}`,
+    hint: 'Bloco de código',
+    icon: 'code',
+    kind: 'block',
+    insert: () => `\`\`\`${lang}\n\n\`\`\``,
+    back: 4,
+  })),
 ]
 
 /** Coisas que entram no meio do texto (grupo "Inserir"). */

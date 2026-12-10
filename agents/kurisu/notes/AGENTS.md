@@ -107,6 +107,19 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 - **Exporter `caderno`** (`memory/exporters.py::export_caderno`, registrado em `memory/sync.py`): 1 doc por nota (sem frontmatter, título no topo, até 8.000 caracteres), fora `wiki/…`, `index.md`, `Modelos/`, lixeira e notas com menos de 20 caracteres. Depende do sync da memória unificada (spec 028, ainda não implantado no VPS) e do `VERTEX_RAG_CORPUS`; sem eles a pergunta funciona só com a busca por texto.
 - Rotas: `POST /ask`, `POST /notes/{id}/ai/{action}` e `…/accept` (`webapp/docs/API.md`). Testes: `tests/agents/test_kurisu_ai.py`, `tests/agents/test_kurisu_caderno_tools.py`.
 
+## Documentação técnica: blocos de código e modelos (spec 080, ext.)
+
+- **Formato em disco** (Markdown puro; o Obsidian ignora o que não conhece): ```` ```sql title="gastos.sql" {2,4-6} fold ````.
+  A 1ª palavra é a linguagem; `title` = nome do arquivo no cabeçalho; `{…}` = linhas destacadas; `fold` = começa recolhido.
+  O motor puro que lê/escreve isso é `webapp/frontend/src/design/ui/note-editor/codeFence.ts`.
+- **Nota de código** = nota comum com frontmatter `tipo: codigo` + `linguagem: …` e um bloco cercado (modelo "Nota de código").
+  Para a IA/RAG não muda nada: o código é texto do corpo.
+- **Modelos técnicos** (`templates.TECH_SEED`): semeados uma vez por `_seed_group(..., "templates_seeded_tech", …)` em `tools_links.py`,
+  à parte dos básicos para chegarem a quem já tinha `Modelos/`. Apagar um modelo não o recria.
+- **Diagrama e fórmula:** ```` ```mermaid ```` (bloco) e `$…$`/`$$…$$` são Markdown comum que o Obsidian também entende; o front desenha com Mermaid/KaTeX sob demanda (`richRender.ts`, `mathDeco.ts`).
+- **Nota de desenho** (`tipo: desenho`, modelo "Desenho"): formato do plugin Excalidraw do Obsidian, sem compressão; o JSON fica em UMA linha para o merge por linha do espelho Git tratar o desenho como bloco atômico. O texto dos elementos fica em `## Text Elements` (é o que a busca/RAG veem; o bloco ```json é removido por `strip_code`). Motor puro: `webapp/frontend/src/pages/kurisu/lib/excalidrawMd.ts`. Limitação: imagens coladas no desenho não são guardadas. Desenhos `*.excalidraw.md` criados no plugin continuam ignorados pelo espelho.
+- Front: moldura/teclado/recolher em `codeBlock.ts`, cores em `codeTheme.ts` + tokens `--ds-code-*`, editor em tela cheia em `CodeEditor.tsx`.
+
 ## Ordem e espaço da barra lateral (fatia 7a, schema v9)
 
 - **Só no banco:** `kurisu_folder_prefs(path, position, space)` e `kurisu_tag_prefs(tag, position)`, chaveadas por caminho; linha órfã (caminho que já não existe) é ignorada, e a pasta continua existindo só pelas notas/`kurisu_folders`. Nada vai para o espelho Git (lá a ordem segue alfabética) nem para Hermes/IA/exporter da memória — eles **não** enxergam espaço.

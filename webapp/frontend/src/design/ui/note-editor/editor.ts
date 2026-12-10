@@ -7,6 +7,9 @@ import { EditorState, Prec, StateField, type Extension } from '@codemirror/state
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
+import { toast } from '../../headless/toast'
+import { codeBlock, pasteAsCodeBlock, type CodeBlockOptions } from './codeBlock'
+import { codeTheme, findCodeLanguage } from './codeTheme'
 import { notebookCompletions, type CompletionData } from './completions'
 import { livePreview, toggleTaskAt, type LivePreviewOptions } from './livePreview'
 import { smartTypography } from './smartTypography'
@@ -33,6 +36,8 @@ export interface NoteStateConfig {
   onAttach?: (file: File) => Promise<string | null>
   /** Liga os cartões dos agentes (marcações, sessões…) como blocos arrastáveis. Sem isto o bloco aparece como Markdown. */
   cards?: BlockCardsOptions
+  /** Bloco de código "tipo editor": o que a tela liga a ele (ex.: abrir em tela cheia). */
+  code?: CodeBlockOptions
   debounceMs?: number
   /** Onde ancorar o menu de autocomplete. Precisa ficar FORA de qualquer ancestral com `transform` (o modo foco usa um). */
   tooltipParent?: HTMLElement
@@ -110,7 +115,10 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     // entre as posições (CSS em note-editor.css). 1,1 s por piscada: um pouco mais calmo que o padrão do CodeMirror.
     drawSelection({ cursorBlinkRate: 1100 }),
     EditorView.lineWrapping,
-    markdown({ base: markdownLanguage }),
+    // `codeLanguages`: cada bloco ```linguagem ganha a gramática certa, carregada só quando aparece (não pesa no início).
+    markdown({ base: markdownLanguage, codeLanguages: (info) => findCodeLanguage(info) }),
+    codeTheme,
+    codeBlock(cfg.code),
     livePreview(cfg.preview),
     smartTypography(cfg.smartTypography ?? (() => true)),
     ...(cfg.cards ? [blockCards(cfg.cards)] : []),
@@ -143,6 +151,8 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     EditorView.domEventHandlers({
       paste(event, view) {
         const text = event.clipboardData?.getData('text/plain') ?? ''
+        // Código colado fora de um bloco vira bloco (com "Desfazer" no aviso); depois, URL colada vira link.
+        if (pasteAsCodeBlock(view, text, (message, undo) => toast(message, { undo }))) { event.preventDefault(); return true }
         if (!pasteUrlAsLink(view, text)) return false
         event.preventDefault()
         return true

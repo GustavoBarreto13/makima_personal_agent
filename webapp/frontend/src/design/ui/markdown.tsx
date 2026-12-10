@@ -7,6 +7,9 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import {
   applyMention, checklistStats, continueList, expandLegacyMentions, findMention, indentLines, linkSelection, pasteUrlOverSelection, toggleChecklistItem, toggleLinePrefix, wrapSelection,
   type Edit, type MentionMatch,
@@ -14,6 +17,9 @@ import {
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 import { cx } from './primitives'
+import { renderMermaid } from './note-editor/richRender'
+import { highlightToSegments, segmentsToLines, type CodeSegment } from './note-editor/codeHighlight'
+import { isHighlighted, languageLabel, parseFenceInfo } from './note-editor/codeFence'
 
 /** Um item sugerido ao digitar `@` ou `[[`. */
 export interface MentionItem { id: string; label: string; hint?: string }
@@ -157,7 +163,8 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
     <div className="ds-md" onClick={(e) => { if (!(e.target as HTMLElement).closest('a, input, button, pre')) setEditing(true) }}>
       {value.trim() ? (
         <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[[rehypeKatex, { strict: 'ignore', throwOnError: false }]]}
           urlTransform={safeUrl}
           components={{
             a: ({ href = '', children }) => renderLink?.(href, children) ?? (
@@ -179,7 +186,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
               const kind = CALLOUT_KIND[textOf(children).trim().split(/\s/)[0]] ?? null
               return <blockquote className={cx(kind && 'ds-callout', kind && `ds-callout-${kind}`)}>{children}</blockquote>
             },
-            pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+            pre: ({ node, children }) => <CodeBlock node={node as unknown as HastNode | undefined}>{children}</CodeBlock>,
           }}
         >
           {withCallouts(expandLegacyMentions(value))}
@@ -241,20 +248,93 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
   )
 }
 
-/** Bloco de código com botão de copiar. */
-function CodeBlock({ children }: { children: ReactNode }) {
+/** O pedaço da árvore do react-markdown que interessa ao bloco de código. */
+interface HastNode { type: string; value?: string; tagName?: string; properties?: { className?: string[] }; data?: { meta?: string }; children?: HastNode[] }
+
+const hastText = (n: HastNode): string => (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(hastText).join(''))
+
+/**
+ * Bloco de código da leitura: o mesmo visual do editor (cabeçalho com linguagem e título, número de linha, linhas
+ * destacadas, recolher e copiar). A cor chega depois que a gramática da linguagem carrega; até lá o texto aparece simples.
+ */
+function CodeBlock({ node, children }: { node?: HastNode; children: ReactNode }) {
+  const codeEl = node?.children?.find((c) => c.tagName === 'code')
+  const langClass = (codeEl?.properties?.className ?? []).find((c) => c.startsWith('language-'))
+  const info = parseFenceInfo(`${langClass ? langClass.slice(9) : ''} ${codeEl?.data?.meta ?? ''}`)
+  // Sem o nó (uso fora do react-markdown) cai no texto dos filhos.
+  const code = (codeEl ? hastText(codeEl) : textOf(children)).replace(/\n$/, '')
   const [copied, setCopied] = useState(false)
+  const [collapsed, setCollapsed] = useState(info.fold)
+  const [segments, setSegments] = useState<CodeSegment[] | null>(null)
+  useEffect(() => {
+    let alive = true
+    setSegments(null)
+    void highlightToSegments(code, info.lang).then((s) => { if (alive) setSegments(s) })
+    return () => { alive = false }
+  }, [code, info.lang])
+
+  if (info.lang === 'mermaid') return <MermaidView code={code} />
+
+  const framed = !!(info.lang || info.title)
+  const lines = segmentsToLines(segments ?? [{ text: code, cls: '' }])
+  const copy = () => { void navigator.clipboard?.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }
+
+  if (!framed) {
+    return (
+      <div className="ds-md-code">
+        <button type="button" className="ds-iconbtn ds-md-copy" aria-label={copied ? 'Copiado' : 'Copiar código'} onClick={copy}>
+          <Icon name={copied ? 'check' : 'copy'} size={14} />
+        </button>
+        <pre>{children}</pre>
+      </div>
+    )
+  }
   return (
-    <div className="ds-md-code">
-      <button
-        type="button"
-        className="ds-iconbtn ds-md-copy"
-        aria-label={copied ? 'Copiado' : 'Copiar código'}
-        onClick={() => { void navigator.clipboard?.writeText(textOf(children)); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }}
-      >
-        <Icon name={copied ? 'check' : 'copy'} size={14} />
-      </button>
-      <pre>{children}</pre>
+    <div className="ds-md-code ds-md-framed">
+      <div className="ds-md-codehead">
+        <span className="ds-md-codelang">{languageLabel(info.lang)}</span>
+        {info.title && <span className="ds-md-codetitle">{info.title}</span>}
+        {collapsed && <span className="ds-md-codemeta">{lines.length} {lines.length === 1 ? 'linha' : 'linhas'}</span>}
+        <span className="ds-md-codeactions">
+          <button type="button" className="ds-iconbtn" aria-label={copied ? 'Copiado' : 'Copiar código'} onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /></button>
+          <button type="button" className="ds-iconbtn" aria-expanded={!collapsed} aria-label={collapsed ? 'Expandir o bloco' : 'Recolher o bloco'} onClick={() => setCollapsed((c) => !c)}>
+            <Icon name={collapsed ? 'right' : 'down'} size={14} />
+          </button>
+        </span>
+      </div>
+      {!collapsed && (
+        <pre className="ds-md-codebody">
+          <code>
+            {lines.map((line, i) => (
+              <span key={i} className={cx('ds-md-codeline', isHighlighted(info, i + 1) && 'is-hl')} data-ln={i + 1}>
+                {line.length ? line.map((seg, j) => <span key={j} className={seg.cls || undefined}>{seg.text}</span>) : '\u200b'}
+                {'\n'}
+              </span>
+            ))}
+          </code>
+        </pre>
+      )}
     </div>
   )
+}
+
+/** Diagrama Mermaid na leitura. Erro de sintaxe mostra o motivo e o código, em vez de sumir. */
+function MermaidView({ code }: { code: string }) {
+  const [res, setRes] = useState<{ svg?: string; error?: string } | null>(null)
+  useEffect(() => {
+    let alive = true
+    void renderMermaid(code).then((r) => { if (alive) setRes(r) })
+    return () => { alive = false }
+  }, [code])
+  if (!res) return <div className="ds-md-mermaid" role="img" aria-label="Diagrama">Desenhando o diagrama…</div>
+  if (res.error) {
+    return (
+      <div className="ds-md-mermaid is-error" role="img" aria-label="Diagrama com erro">
+        <p className="nb-mermaid-error">Diagrama com erro: {res.error}</p>
+        <pre className="nb-mermaid-src">{code}</pre>
+      </div>
+    )
+  }
+  // O Mermaid (modo strict) já limpa o SVG que devolve.
+  return <div className="ds-md-mermaid is-ready" role="img" aria-label="Diagrama" dangerouslySetInnerHTML={{ __html: res.svg ?? '' }} />
 }

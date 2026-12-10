@@ -472,3 +472,10 @@ nos vazios, nunca em rótulos funcionais.
   sumir, o topo recolhe e, no celular, a barra de baixo e o botão `+` descem para fora da tela (todos ficam `inert`). Entra em
   `--ds-dur-medium` e sai em `--ds-dur-fast`. A tela liga e desliga (ex.: Ctrl+\\ no Caderno, Esc para sair) e **precisa** oferecer um
   botão visível de saída, porque o menu some junto. Exemplo: interruptor "Modo imersivo" no topo do `/design`.
+
+## Tokens de código (`--ds-code-*`)
+
+Família usada pelo bloco de código do Caderno (editor, leitura e editor em tela cheia): `code-bg`, `code-head-bg`, `code-gutter`,
+`code-line-hl`, `code-ink` e as cores de sintaxe `code-keyword|string|number|comment|function|type|operator`. Claro e escuro,
+todas com contraste ≥ 4,5:1 sobre `code-bg` (número de linha sobre `code-head-bg` também). O CodeMirror só marca o tipo de cada
+trecho (`nb-tok-*`); a cor vem do CSS, nunca do TypeScript.

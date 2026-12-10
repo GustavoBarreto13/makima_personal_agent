@@ -8,6 +8,8 @@ import { readingMinutes, extractOutline, type OutlineItem } from '../../../desig
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { onOfflineSynced } from '../../../lib/offlineWrites'
+import { DrawingEditor } from './DrawingEditor'
+import { isDrawingNote } from '../lib/excalidrawMd'
 import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu } from '../context'
@@ -452,7 +454,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     el.classList.add('kr-enter')
   }, [shownId])
 
+  const isCodeNote = note?.frontmatter?.tipo === 'codigo'
+  const isDrawing = !!note && isDrawingNote(note.body_md)
+
   const menuItems: MenuItem[] = [
+    ...(isCodeNote ? [{ id: 'open-code', label: 'Abrir o código no editor', onSelect: () => { editorRef.current?.openCode() } }] : []),
     { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void openAi('summary') },
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
     { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
@@ -507,6 +513,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
+            {isDrawing ? (
+              <DrawingEditor noteId={note.id} md={note.body_md} onChange={onChange} />
+            ) : (
             <NoteEditor
               ref={editorRef}
               noteId={note.id}
@@ -524,6 +533,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               smartTypography={k.prefs.smartTypography}
               autoFocus={autoFocus}
             />
+            )}
           </article>
           <div className="kr-below">
             <Connections note={note} reloadKey={connKey} onOpenNote={(id) => k.openNote(id)} onOpenHref={openHref} />

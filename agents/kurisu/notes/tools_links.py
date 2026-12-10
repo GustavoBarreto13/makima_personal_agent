@@ -213,17 +213,24 @@ def daily_note(day: str | None = None) -> dict:
         return {"status": "ok", "created": True, "note": _full_by_id(cur, note_id)}
 
 
-def _seed_templates(cur, now: datetime) -> None:
-    """Na primeira vez, cria os modelos de exemplo em ``Modelos/``. Depois disso são notas comuns (nunca recria)."""
-    cur.execute("INSERT INTO kurisu_meta (key, value) VALUES ('templates_seeded', 'true') ON CONFLICT (key) DO NOTHING RETURNING key")
+def _seed_group(cur, now: datetime, meta_key: str, models: dict[str, str]) -> None:
+    """Cria um grupo de modelos de exemplo uma única vez (a chave em ``kurisu_meta`` marca que já foi feito)."""
+    cur.execute("INSERT INTO kurisu_meta (key, value) VALUES (%s, 'true') ON CONFLICT (key) DO NOTHING RETURNING key", (meta_key,))
     if not cur.fetchone():
         return
-    for name, body in templates.SEED.items():
+    for name, body in models.items():
         wanted = paths.join_path(templates.TEMPLATES_FOLDER, paths.with_md(paths.safe_filename(name)))
         cur.execute("SELECT 1 FROM kurisu_notes WHERE deleted_at IS NULL AND lower(path) = %s", (wanted.lower(),))
         if cur.fetchone():
             continue
         _insert_note(cur, wanted, body, "web", now, follow_title=False)
+
+
+def _seed_templates(cur, now: datetime) -> None:
+    """Semeia os modelos de exemplo: os básicos na 1ª vez e os técnicos na 1ª vez em que existirem. Depois são notas
+    comuns (nunca recria o que a pessoa apagou)."""
+    _seed_group(cur, now, "templates_seeded", templates.SEED)
+    _seed_group(cur, now, "templates_seeded_tech", templates.TECH_SEED)
 
 
 def list_templates() -> dict:

@@ -271,6 +271,25 @@
 .ds-md-code pre code { padding: 0; background: none; }
 .ds-md-copy { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity var(--ds-dur-1); }
 .ds-md-code:hover .ds-md-copy, .ds-md-copy:focus-visible { opacity: 1; }
+/* bloco de código com cabeçalho (leitura): mesmo visual do editor do Caderno, tokens --ds-code-* */
+.ds-md-framed { border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-code-bg); overflow: hidden; }
+.ds-md-framed .ds-md-codehead { display: flex; align-items: center; gap: var(--ds-space-2); min-height: 38px; padding: 0 var(--ds-space-2) 0 var(--ds-space-3); background: var(--ds-code-head-bg); border-bottom: 1px solid var(--ds-line); font-size: 13px; color: var(--ds-ink-2); }
+.ds-md-framed .ds-md-codelang { display: inline-flex; align-items: center; min-height: 26px; padding: 0 var(--ds-space-2); border: 1px solid var(--ds-line); border-radius: var(--ds-r-pill); background: var(--ds-card); color: var(--ds-ink-1); font-weight: 600; }
+.ds-md-framed .ds-md-codetitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-mono); font-size: 12.5px; }
+.ds-md-framed .ds-md-codemeta { color: var(--ds-ink-3); font-size: 12px; }
+.ds-md-framed .ds-md-codeactions { display: inline-flex; margin-left: auto; gap: 2px; }
+.ds-md-framed pre.ds-md-codebody { margin: 0; padding: var(--ds-space-2) 0; border: 0; border-radius: 0; background: transparent; color: var(--ds-code-ink); font-size: 0.88em; line-height: 1.6; overflow-x: auto; tab-size: 4; }
+.ds-md-framed .ds-md-codeline { position: relative; display: block; padding: 0 var(--ds-space-3) 0 3.6em; white-space: pre; }
+.ds-md-framed .ds-md-codeline::before { content: attr(data-ln); position: absolute; left: 0; width: 2.2em; text-align: right; color: var(--ds-code-gutter); font-variant-numeric: tabular-nums; user-select: none; }
+.ds-md-framed .ds-md-codeline.is-hl { background: var(--ds-code-line-hl); }
+.ds-md-code .nb-tok-keyword { color: var(--ds-code-keyword); }
+.ds-md-code .nb-tok-string, .ds-md-code .nb-tok-inserted { color: var(--ds-code-string); }
+.ds-md-code .nb-tok-number { color: var(--ds-code-number); }
+.ds-md-code .nb-tok-comment { color: var(--ds-code-comment); font-style: italic; }
+.ds-md-code .nb-tok-function { color: var(--ds-code-function); }
+.ds-md-code .nb-tok-type { color: var(--ds-code-type); }
+.ds-md-code .nb-tok-operator { color: var(--ds-code-operator); }
+.ds-md-code .nb-tok-deleted, .ds-md-code .nb-tok-invalid { color: var(--ds-danger); }
 .ds-md blockquote { margin: 0.6em 0; padding: 4px var(--ds-space-3); border-inline-start: 3px solid var(--ds-line-2); color: var(--ds-ink-2); }
 .ds-md blockquote.ds-callout { border-radius: var(--ds-r-sm); border-inline-start-width: 4px; }
 .ds-md blockquote.ds-callout-note { border-color: var(--ds-accent); background: var(--ds-accent-tint); }

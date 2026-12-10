@@ -7,6 +7,8 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorState, StateField, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { codeFoldField, decorateFence } from './codeBlock'
+import { decorateMath } from './mathDeco'
 import { findColorSpans } from '../../core/noteColors'
 import { TAG_RE } from '../../core/notes'
 
@@ -378,10 +380,8 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         return
       }
       if (name === 'FencedCode') {
-        const first = doc.lineAt(from)
-        const last = doc.lineAt(to)
-        const closes = last.number > first.number && /^\s*(```|~~~)\s*$/.test(last.text)
-        lines(from, to, 'nb-codeblock', (n) => (n === first.number ? 'nb-fence nb-fence-open' : closes && n === last.number ? 'nb-fence nb-fence-close' : null))
+        // Cabeçalho, números de linha, destaque e recolhimento do bloco: tudo em codeBlock.ts.
+        decorateFence(state, from, to, touches, { deco, hidden })
         return
       }
       if (name === 'ListMark') {
@@ -427,6 +427,9 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
       }
     },
   })
+
+  // Fórmulas ($$…$$ e $…$): fora de código e de tabela renderizada.
+  decorateMath(state, touches, (pos) => inCode(pos) || renderedTables.some(([a, b]) => pos >= a && pos <= b), { deco, hidden })
 
   // Passe das cores (estilo Notion): <span style="color:#…">texto</span> e <mark style="background:#…">texto</mark>.
   // O texto de dentro ganha a cor da paleta (tokens do DS, claro/escuro); as etiquetas somem. Como são longas, elas
@@ -515,7 +518,7 @@ export function livePreview(opts: LivePreviewOptions): Extension {
   const field = StateField.define<Built>({
     create: (state) => build(state, opts),
     update(value, tr) {
-      if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state, opts)
+      if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState) || tr.state.field(codeFoldField, false) !== tr.startState.field(codeFoldField, false)) return build(tr.state, opts)
       return value
     },
     provide: (f) => [

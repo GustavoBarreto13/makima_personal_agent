@@ -336,3 +336,20 @@ def test_titulo_previa_palavras_e_sumario_sem_html_de_cor():
     assert mdparse.preview(_COR) == "Hoje nada mais"
     assert mdparse.word_count(_COR) == 6  # Plano urgente Hoje nada mais real
     assert mdparse.outline(_COR)[0]["text"] == "Plano urgente"
+
+
+def test_modelos_tecnicos_renderizam_e_nota_de_codigo_tem_frontmatter():
+    """Os modelos técnicos existem, trocam as variáveis e a nota de código nasce com `tipo: codigo` e um bloco de código."""
+    from datetime import datetime
+
+    from agents.kurisu.notes import mdparse, templates
+
+    assert {"Nota de código", "Decisão (ADR)", "Runbook", "Snippet", "Aprendi hoje (TIL)", "Doc de tabela SQL", "Post-mortem"} <= set(templates.TECH_SEED)
+    body = templates.render(templates.TECH_SEED["Nota de código"], "soma", datetime(2026, 12, 10, 9, 0))
+    fm = mdparse.parse_frontmatter(body)
+    assert fm.get("tipo") == "codigo" and fm.get("linguagem") == "python"
+    assert '```python title="soma.py"' in body
+    assert "{{" not in body
+    # nenhum modelo técnico deixa variável sem trocar
+    for name, raw in templates.TECH_SEED.items():
+        assert "{{" not in templates.render(raw, "x", datetime(2026, 12, 10, 9, 0)), name
