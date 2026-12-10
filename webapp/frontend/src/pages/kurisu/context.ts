@@ -83,7 +83,7 @@ export interface KurisuCtx {
   retryTree: () => void
   /** Notas conhecidas (título e caminho), para `[[` e para marcar link de nota inexistente. */
   index: NoteSummary[]
-  newNote: (opts?: { folder?: string; title?: string; template?: string }) => Promise<string | null>
+  newNote: (opts?: { folder?: string; title?: string; template?: string; body?: string }) => Promise<string | null>
   /** Abre (criando na primeira vez) a nota de hoje, em `Notas do dia/AAAA-MM-DD`. */
   openDaily: () => Promise<void>
   /** Abre o seletor de modelos: a nota nasce já com o texto do modelo escolhido. */

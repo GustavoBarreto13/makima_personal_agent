@@ -16,6 +16,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
 import { NameDialog, QuickSwitcher, TemplatePicker } from './components/Dialogs'
+import { codeNoteBody, drawingBody } from './lib/newNotes'
 import { FolderPickerDialog, newNoteTargets } from './components/FolderActions'
 import { SyncChip } from './components/SyncChip'
 import { SyncDialog } from './components/SyncDialog'
@@ -74,7 +75,7 @@ function KurisuApp() {
   const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null)
   const [syncOpen, setSyncOpen] = useState(false)
   // Com Trabalho ativo, nota nova na raiz cairia em Pessoal (a raiz é sempre Pessoal): pergunta a pasta antes.
-  const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string } | null>(null)
+  const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string; body?: string } | null>(null)
 
   // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
@@ -148,12 +149,12 @@ function KurisuApp() {
 
   // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
   const justCreated = useRef<string | null>(null)
-  const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string }): Promise<string | null> => {
+  const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string; body?: string }): Promise<string | null> => {
     const filter = lastFilter.current
     const folder = opts?.folder ?? (filter.kind === 'folder' ? filter.path : '')
-    if (!folder && prefs.space === 'work') { setFolderAsk({ title: opts?.title, template: opts?.template }); return null }
+    if (!folder && prefs.space === 'work') { setFolderAsk({ title: opts?.title, template: opts?.template, body: opts?.body }); return null }
     try {
-      const r = await kurisuApi.create({ title: opts?.title, folder, template: opts?.template })
+      const r = await kurisuApi.create({ title: opts?.title, folder, template: opts?.template, body: opts?.body })
       justCreated.current = r.note.id
       reload()
       goto({ view: 'notes', filter, noteId: r.note.id })
@@ -233,6 +234,8 @@ function KurisuApp() {
         artValue={prefs.art}
         commands={[
           { id: 'kurisu.new', label: 'Nova nota', icon: 'add', keywords: 'criar escrever anotar caderno', run: () => void newNote() },
+          { id: 'kurisu.drawing', label: 'Novo desenho', icon: 'edit', keywords: 'excalidraw desenhar diagrama esquema quadro', run: () => void newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') }) },
+          { id: 'kurisu.codenote', label: 'Nova nota de código', icon: 'code', keywords: 'código sql python snippet script', run: () => void newNote({ title: 'Nova nota de código', body: codeNoteBody('Nova nota de código') }) },
           { id: 'kurisu.daily', label: 'Nota de hoje', icon: 'calendar', keywords: 'diário dia hoje daily', run: () => void openDaily() },
           { id: 'kurisu.template', label: 'Nova nota a partir de modelo…', icon: 'add', keywords: 'modelo template reunião estudo', run: newFromTemplate },
           { id: 'kurisu.open', label: 'Abrir nota…', icon: 'search', keywords: 'buscar achar ir para nota', run: openQuick },

@@ -1,5 +1,6 @@
 // Início: o caderno de relance — fixadas e recentes, e um atalho para escrever.
 
+import { codeNoteBody, drawingBody } from '../lib/newNotes'
 import { useState } from 'react'
 import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
 import { fmtNumber, fmtRelative } from '../../../design/core/format'
@@ -38,6 +39,8 @@ export function Home() {
         meta={<span className="ds-mono">{fmtNumber(counts.notes)} {counts.notes === 1 ? 'nota' : 'notas'}{counts.trash ? ` · ${counts.trash} na lixeira` : ''}</span>}
         actions={<>
           <Button variant="primary" icon="add" onClick={() => void k.newNote()}>Nova nota</Button>
+          <Button icon="edit" onClick={() => void k.newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') })}>Novo desenho</Button>
+          <Button icon="code" onClick={() => void k.newNote({ title: 'Nova nota de código', body: codeNoteBody('Nova nota de código') })}>Nota de código</Button>
           <Button icon="sparkles" onClick={() => setAsking(true)}>Perguntar às notas</Button>
           <Button variant="ghost" icon="calendar" onClick={() => void k.openDaily()}>Nota de hoje</Button>
         </>}
