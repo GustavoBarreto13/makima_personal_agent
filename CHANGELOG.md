@@ -12,6 +12,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Caderno da Kurisu mais gostoso de escrever:** letra de livro (serifa) por padrão, nota como folha sobre a mesa, cursor que desliza, Aparência ajustável (tamanho, entrelinha e largura do texto por barra deslizante), nota nova com o título selecionado, modo zen de verdade (some menu e topo; Esc sai) e animações suaves.
+- **Caderno — formatar e navegar:** cor do texto e do fundo como no Notion (compatível com o Obsidian), menu ao selecionar texto, tipografia esperta (aspas curvas, —, …, →), grupo Blocos no "/", lista com modo "Só títulos", Início com "Continuar de onde parou", sumário na margem e contador de palavras com meta do dia (`GET /api/kurisu/today`, tabela `kurisu_word_log`).
 - **Webhooks agênticos (spec 082, Fase 6):** proxy público `POST /api/hooks/{rota}` (token por rota, falha fechada, limite de tamanho e taxa), rotas `infra-alerta`, `banco` e `leitura` no `scripts/hermes_webhooks.sh`, skills `alertas-infra`, `compra-detectada` e `leitura-artigo`, filtro `banco_filtro.py`.
 - **Digest da Kaguya e revisão da Violet pelo Hermes (spec 082, Fase 5, sem duplicar):** tools `preparar_/salvar_digest_dia` e `preparar_/salvar_revisao_semanal`, crons `digest-dia` e `revisao-violet`, chaves `MOTOR_KAGUYA_DIGEST` e `MOTOR_VIOLET_WEEKLY_REVIEW`; `gravar_revisao` extraída de `gerar_revisao_semanal`.
 - **Migração em modo sombra (spec 082, Fase 4):** crons `nami-orcamento` e `fechamento-mes` (Hermes); `send_budget_alert`, `send_monthly_report` e `send_weekly_review_reminder` respeitam `MOTOR_<JOB>`; `auditoria-domingo` absorve o lembrete da revisão semanal.

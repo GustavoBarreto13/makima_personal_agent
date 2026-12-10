@@ -59,7 +59,7 @@ diferentes.
 | **Diário + Valores** (Violet) | `agents/journal` | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions`, `journal_refs`, `journal_emotions`, `journal_emotion_logs`, `journal_letters`, `journal_unsaid`, `journal_values_assessments`, `journal_values_areas`, `journal_values_commitments`, `journal_values_checkins` |
 | **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_guides`, `journal_tutor_skills` |
 | **Conselho do Dia, revisão semanal e leitura emocional** (IA da Violet) | Agente Kurisu | `journal_counsel`, `journal_counsel_messages`, `journal_weekly_reviews`, `journal_emotion_analyses` |
-| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`, `kurisu_merges`, `kurisu_folder_prefs`, `kurisu_tag_prefs` |
+| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`, `kurisu_merges`, `kurisu_folder_prefs`, `kurisu_tag_prefs`, `kurisu_word_log` |
 | **Email** | Agente Lucy | `lucy_emails` |
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
@@ -2387,6 +2387,9 @@ Preferências da barra lateral do Caderno, **chaveadas pelo caminho** (nunca cri
 - `kurisu_folder_prefs`: `path` TEXT PK, `position` INTEGER (ordem manual entre irmãs; `NULL` = alfabética, depois das posicionadas), `space` TEXT (`'personal'`/`'work'`; `NULL` = herda da pasta-mãe; a raiz é Pessoal) com CHECK.
 - `kurisu_tag_prefs`: `tag` TEXT PK, `position` INTEGER NOT NULL (só ordem; tag não tem espaço).
 Renomear/mover/excluir pasta pelo Caderno leva ou apaga as linhas. Sem migração de dados (tabelas vazias = comportamento anterior). Ordem e espaço **não** vão para o espelho Git (fica alfabético).
+
+### `kurisu_word_log` (contador e meta do dia, schema v11)
+Palavras escritas por dia: uma linha por nota × dia local. `note_id` TEXT (FK `kurisu_notes` ON DELETE CASCADE), `day` DATE (dia em America/Sao_Paulo), `start_words` INTEGER (contagem antes da primeira gravação do dia), `end_words` INTEGER (contagem depois da última), `updated_at` TIMESTAMPTZ. PK (`note_id`, `day`); índice `idx_kurisu_word_log_day`. Gravada por `tools.update_note` só nas origens `web`, `hermes` e `ai` (Git e pontes dos agentes não contam). "Hoje" = soma de `GREATEST(0, end_words - start_words)`. Só tabela nova (sem migração de dados).
 
 As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
 

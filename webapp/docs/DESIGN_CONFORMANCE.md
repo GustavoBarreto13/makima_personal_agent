@@ -27,6 +27,6 @@ Política: `legacy` só aparece aqui; `migrating` falha o lint estático; `confo
 
 - nenhuma violação
 
-## Contraste (WCAG AA) — 236 pares verificados, 0 falhando
+## Contraste (WCAG AA) — 290 pares verificados, 0 falhando
 
 Cada acento de agente × tema claro/escuro. Detalhes: `npm run audit:design -- --contrast`.

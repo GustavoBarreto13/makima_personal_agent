@@ -526,7 +526,12 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
   (lista → nota). `Ctrl+\` recolhe a lista (modo foco). `screens/Home.tsx` (hero + recentes/fixadas) e `screens/Trash.tsx`.
 - `screens/Stats.tsx` — Estatísticas no `StatsPage` do DS (`GET /stats`): notas e palavras escritas, dias escrevendo, órfãs, mais linkadas. `screens/Graph.tsx` — grafo global ou "em volta de uma nota" (`#grafo/<id>`, 1–3 saltos; também no menu da nota → *Ver no grafo*): SVG com disposição por forças determinística (`lib/graphLayout.ts`, sem dependência nova), clique seleciona e destaca as ligações (teclado: Enter/Espaço), "Abrir nota" / "Ver em volta". Importado com `React.lazy` no shell (chunk próprio; fora do bundle principal).
 - `components/NoteWorkspace.tsx` — liga o `NoteEditor` do DS à API: carrega a nota, status Salvo/Salvando/Offline, sumário e informações, cápsula de formatação,
-  versões, mover/renomear, lixeira com Desfazer. Nota recém-criada já abre com o cursor no fim.
+  versões, mover/renomear, lixeira com Desfazer. Nota recém-criada já abre com o título selecionado (é só digitar); "Continuar de onde parou" abre com o cursor no fim.
+- **Escrita (pente fino):** a nota é uma **folha sobre a mesa** (`.kr-page` com `--ds-shadow-sheet`; no celular, tela cheia); barra de ações discreta que some ao digitar;
+  **Aparência** (`components/Appearance.tsx`: fonte, tamanho, entrelinha, largura do texto e tipografia esperta, no popover da nota e nas Preferências); **modo zen**
+  (`Ctrl+\`, Esc sai) usa o `immersive` do `AppShell`; **sumário na margem** (`components/OutlineRail.tsx`, só quando cabe e com 2+ títulos); **contador e meta do dia**
+  (`components/WordCount.tsx`, `GET /today`; meta nas Preferências); lista com **Só títulos** (`prefs.listView`, botão no topo da lista, Preferências e `Ctrl+K`).
+  Preferências versionadas (`PREFS_VERSION` 3, `migratePrefs` aplica cada passo uma vez).
 - `lib/saver.ts` (`NoteSaver`) — gravação automática com debounce, um por app (grava mesmo ao trocar de tela), `base_hash` previsto após escritas na fila offline;
   **depois de um conflito o texto do servidor volta ao editor e o do usuário fica na cópia de conflito** (nunca sobrescreve em silêncio).
 - Escritas passam por `writeOrQueue` (fila offline + `Idempotency-Key`); leituras não são guardadas offline (privacidade, como o diário).

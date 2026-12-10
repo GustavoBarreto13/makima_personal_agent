@@ -121,7 +121,7 @@ halo; toda tela "Início" abre com ele, mostrando o contexto mais relevante do a
 |---|---|
 | Primitivos | `Button`, `IconButton`, `Chip`, `SegmentedControl`, `StatusChip`, `Tag`, `ProgressBar`, `ProgressRing`, `Avatar`, `Toggle`, `SettingRow`, `Kbd` |
 | Avaliação | `Stars` (exibição) e `RateInput` (edição) — **0 a 5, com meia estrela**; `snapHalf` é a única fonte do arredondamento; escalas de origem (MAL 1–10) convertem nas bordas com `toFiveScale/fromFiveScale` |
-| Formulário | `Field`, `Input`, `Textarea`, `Select`, `NumberInput`, `MoneyInput`, `TagInput`, `DatePicker` + `MiniCalendar`, `TimePicker` (relógio 24 h da `timepicker-ui`, pintado com os tokens `--ds-*` em `extras.css`), `PersonPicker` (smart-match da Komi: 0 → cadastrar, 1 → confirmar, 2+ → escolher), `ListPicker` (escolhe uma lista/pasta: busca, grupos, ícone, cor e teclado) |
+| Formulário | `Field`, `Input`, `Textarea`, `Select`, `NumberInput`, `MoneyInput`, `TagInput`, `DatePicker` + `MiniCalendar`, `TimePicker` (relógio 24 h da `timepicker-ui`, pintado com os tokens `--ds-*` em `extras.css`), `PersonPicker` (smart-match da Komi: 0 → cadastrar, 1 → confirmar, 2+ → escolher), `ListPicker` (escolhe uma lista/pasta: busca, grupos, ícone, cor e teclado), `Slider` (barra deslizante com rótulo, valor formatado e pontas: `<input type=range>` pintado com tokens, teclado e toque ≥ 44 px) |
 | Texto de IA | `RichText` (`ui/prose.tsx`) + `parseRichText` (`core/richtext.ts`, puro e testado): negrito, itálico, código, listas e links http(s) em **elementos React**, nunca `dangerouslySetInnerHTML`; o que não for marcação conhecida (`<script>`, `javascript:`) fica como texto escapado. Use para resposta de chat/IA; texto do usuário continua texto puro |
 | Camadas | `Modal` (vira bottom sheet no celular; `dirty` pede confirmação; `size` sm/md/lg/**xl**; `headerExtra` para abas e ações no cabeçalho), `Sheet`, `Menu`, `ConfirmHost` + `confirm()` (substitui `window.confirm`; perigo foca "Cancelar") |
 | Feedback | `ToastHost` + `toast()` (com **Desfazer**), `Skeleton`, `LoadingState`, `EmptyState`, `ErrorState` |
@@ -250,6 +250,20 @@ tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é 
 `agents()`, `refs(agent, q)`, `templates?()` e `applyTemplate?(id)`. `/` tem dois níveis (`splitSlashQuery` de `core/markdown`: `/akane` e depois `/akane Matrix`) e `/modelo` insere o texto de um modelo.
 `LivePreviewOptions` ganhou `resolveNote(t)` / `onOpenNote(t)` com `NoteTarget {target, heading}`, `embedInfo` (card de `![[nota]]`), `onOpenPerson` e `onOpenRef` (Ctrl+clique nos chips `@` e `/`).
 `onActivity({kind: 'edit'|'move'|'blur', line})` avisa a tela por onde o cursor passa (base do renome automático). O `design/` continua sem chamar a rede — a tela injeta as funções.
+
+**Escrita gostosa (pente fino do Caderno).**
+- `font="serif"` = letra de livro (Newsreader, tamanho óptico); tamanho/entrelinha por `--ds-note-size`/`--ds-note-leading` (padrão atual como reserva). Cursor e seleção
+  desenhados pelo editor (`drawSelection`): o cursor desliza entre posições e "respira" ao piscar; "Reduzir animações" desliga.
+- `autoFocus: boolean | 'title'` — `'title'` seleciona o texto do `# Título` (nota nova: é só digitar).
+- **Cores (estilo Notion):** paleta fixa de 9 cores em `core/noteColors.ts`; o arquivo guarda `<span style="color:#hex">` / `<mark style="background:#hex">` (o Obsidian pinta),
+  a tela usa os tokens `--ds-editor-ink-<cor>` / `--ds-editor-bg-<cor>` (claro/escuro, contraste AA no `audit:design`). Hex fora da paleta fica cru. Handle `setColor(kind, cor|null)`;
+  `ColorMenu` (Cor do texto / Cor do fundo / Padrão, teclado) na cápsula e no menu de seleção; `Ctrl+Shift+L` repete a última cor.
+- **Menu ao selecionar texto** (`selectionMenu`, padrão ligado; só ponteiro fino): negrito, itálico, marca-texto, código, link e cores sobre a seleção.
+- **Tipografia esperta** (`smartTypography`, padrão ligada; `note-editor/smartTypography.ts`): aspas curvas, `--`→—, `...`→…, `->`→→, `<-`→←; nunca em código, frontmatter,
+  URL, `[[link]]` ou HTML; cada troca é um passo de desfazer separado.
+- **`/` com Blocos:** grupos Blocos (títulos, listas, tarefa, citação, destaque, tabela, divisor, código) · Inserir · Itens dos agentes, com ícones do registro; título/lista
+  transformam a linha, bloco de várias linhas entra na linha de baixo (`applyCommand`).
+- Handle ganhou `lineTop(pos)` (topo da linha na tela, para um sumário de margem saber o título visível).
 
 ### Leitura confortável e Badge (spec 078)
 

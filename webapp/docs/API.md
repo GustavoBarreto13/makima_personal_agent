@@ -1124,6 +1124,7 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7
 | Método | Caminho | Descrição |
 |---|---|---|
 | `GET` | `/api/kurisu/home` | `{recent, pinned, counts{notes, trash}}` |
+| `GET` | `/api/kurisu/today` | Palavras escritas hoje (dia local America/Sao_Paulo): `{status, day, words}`. Soma, por nota, `max(0, fim − início)` do dia em `kurisu_word_log`; só gravações da pessoa (web, Hermes, IA aceita). O `PATCH /notes/{id}` com texto também devolve `today_words` |
 | `GET` | `/api/kurisu/stats` | `StatsPayload` do Design System. Query: `year` (0 = ano corrente em America/Sao_Paulo), `month` (1–12, opcional; 422 fora disso). KPIs `notes_created`/`words` (comparados com o mesmo trecho do ano anterior), `notes_total`, `orphans`; `daily` = notas criadas ou editadas por dia; rankings `linked`, `stale_orphans`, `tags`, `folders`; `first_year`. Notas vindas do espelho Git (`last_source='git'`) e a lixeira não contam |
 | `GET` | `/api/kurisu/graph` | Grafo de notas: `{scope: "global"\|"local", nodes: [{id, title, folder, degree, center}], edges: [{source, target}], truncated}`. Query: `note_id` (centro; sem ele, as 400 notas mais ligadas), `depth` (1–3, padrão 1; 422 fora). 400 se `note_id` não existe |
 | `PUT` | `/api/kurisu/tree/order` | Ordem manual na barra lateral. Body `{kind: "folder"\|"tag", parent: "", ordered: [caminhos das irmãs na nova ordem]}`; grava a lista inteira (posições 0..n-1). 400 se um caminho não é irmão de `parent`. Pastas ou tags de fora da lista voltam à ordem alfabética |
