@@ -9,6 +9,7 @@ import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, togg
 import { blockCards, type BlockCardsOptions } from './blockCards'
 import { notebookCompletions, type CompletionData } from './completions'
 import { livePreview, toggleTaskAt, type LivePreviewOptions } from './livePreview'
+import { smartTypography } from './smartTypography'
 
 export interface EditorActivity { kind: 'edit' | 'move' | 'blur'; line: string }
 
@@ -40,6 +41,8 @@ export interface NoteStateConfig {
    * editor tem o foco e o mouse NÃO está arrastando (o menu não pula enquanto se seleciona); `null` = esconder.
    */
   onSelect?: (range: { from: number; to: number } | null, view: EditorView) => void
+  /** Tipografia esperta ligada? (aspas curvas, —, …, →, ←). Lida a cada tecla. Ausente = ligada. */
+  smartTypography?: () => boolean
 }
 
 /** Classe do menu de seleção: perder o foco para dentro dele não esconde o menu (ex.: abrir as cores pelo teclado). */
@@ -109,6 +112,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage }),
     livePreview(cfg.preview),
+    smartTypography(cfg.smartTypography ?? (() => true)),
     ...(cfg.cards ? [blockCards(cfg.cards)] : []),
     notebookCompletions(cfg.data),
     ...(cfg.tooltipParent ? [tooltips({ parent: cfg.tooltipParent, position: 'absolute' })] : []),

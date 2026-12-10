@@ -3,7 +3,7 @@
 // ajustar vendo o texto mudar ao vivo. Tudo vira variáveis CSS (`appearanceStyle`) lidas pelo editor e pela folha.
 
 import { useRef, useState, type CSSProperties } from 'react'
-import { Button, IconButton, SegmentedControl, Slider } from '../../../design'
+import { Button, IconButton, SegmentedControl, Slider, Toggle } from '../../../design'
 import { useDismissable } from '../../../design/headless/overlay'
 import { usePresence } from '../../../design/headless/motion'
 import { DEFAULT_PREFS, FONT_DEFAULTS, LEADING, MEASURE, TEXT_SIZE, type KurisuPrefs } from '../context'
@@ -48,6 +48,13 @@ export function AppearanceControls({ prefs, setPrefs }: ControlsProps) {
         format={(v) => v.toFixed(2).replace('.', ',')} ends={['Junto', 'Arejado']} onChange={(v) => setPrefs({ leading: Math.round(v * 100) / 100 })} />
       <Slider label="Largura do texto" value={eff.measure} min={MEASURE.min} max={MEASURE.max} step={1}
         format={(v) => `${v} letras por linha`} ends={['Mais margem', 'Mais largo']} onChange={(v) => setPrefs({ measure: v })} />
+      <label className="kr-appear-toggle">
+        <span>
+          <b>Tipografia esperta</b>
+          <small>Aspas “curvas”, -- vira —, ... vira …, -&gt; vira →. Ctrl+Z logo depois volta ao que foi digitado.</small>
+        </span>
+        <Toggle label="Tipografia esperta" checked={prefs.smartTypography} onChange={(smartTypography) => setPrefs({ smartTypography })} />
+      </label>
       {custom && (
         <Button size="sm" variant="ghost" icon="refresh"
           onClick={() => setPrefs({ font: DEFAULT_PREFS.font, textSize: null, leading: null, measure: DEFAULT_PREFS.measure })}>

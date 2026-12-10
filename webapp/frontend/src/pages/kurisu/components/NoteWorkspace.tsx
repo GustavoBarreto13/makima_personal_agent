@@ -498,6 +498,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               tooltipParent={tooltipParent}
               debounceMs={900}
               font={k.prefs.font}
+              smartTypography={k.prefs.smartTypography}
               autoFocus={autoFocus}
             />
           </article>

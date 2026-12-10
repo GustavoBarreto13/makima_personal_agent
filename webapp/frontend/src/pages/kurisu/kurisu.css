@@ -151,6 +151,11 @@
 .kr-appear { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .kr-appear .ds-seg { align-self: flex-start; }
 .kr-appear > .ds-btn { align-self: flex-start; }
+/* linha "Tipografia esperta": texto à esquerda, interruptor à direita */
+.kr-appear-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.kr-appear-toggle > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kr-appear-toggle b { font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-ink-1); }
+.kr-appear-toggle small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); line-height: 1.4; }
 .ds-setrow .kr-appear { width: min(320px, 100%); }
 .kr-pop {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--ds-z-popover); width: min(320px, calc(100vw - 32px)); padding: 16px; transform-origin: top right;

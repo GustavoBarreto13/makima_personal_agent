@@ -75,6 +75,8 @@ export interface NoteEditorProps {
   autoFocus?: boolean | 'title'
   /** Menu que aparece ao selecionar texto (só com mouse). Padrão: ligado. */
   selectionMenu?: boolean
+  /** Tipografia esperta: aspas curvas, -- vira —, ... vira …, -> vira →, <- vira ←. Padrão: ligada. */
+  smartTypography?: boolean
   className?: string
 }
 
@@ -134,6 +136,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       onType: () => live.current.onType?.(),
       onActivity: (e) => live.current.onActivity?.(e),
       onSelect: (r, v) => showSel.current(r, v),
+      smartTypography: () => live.current.smartTypography !== false,
       onDoc: (t) => live.current.onChange(id, t),
       onAttach: live.current.onAttach ? (f) => live.current.onAttach?.(f) ?? Promise.resolve(null) : undefined,
       data: {
