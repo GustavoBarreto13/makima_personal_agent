@@ -8,7 +8,9 @@ const prefs = (over: Partial<KurisuPrefs> = {}): KurisuPrefs => ({ ...DEFAULT_PR
 
 describe('migratePrefs', () => {
   it('leva quem tinha a letra lisa gravada (preferência antiga, sem versão) para a letra de livro, uma vez', () => {
-    expect(migratePrefs(prefs({ font: 'sans', v: 0 }))).toEqual({ font: 'serif', v: PREFS_VERSION })
+    expect(migratePrefs(prefs({ font: 'sans', v: 0 }))).toEqual({ font: 'serif', capsule: false, v: PREFS_VERSION })
+    // quem já estava na v2 (e pode ter escolhido a letra lisa) só recebe a cápsula recolhida
+    expect(migratePrefs(prefs({ font: 'sans', capsule: true, v: 2 }))).toEqual({ capsule: false, v: PREFS_VERSION })
   })
   it('não mexe em quem já está na versão atual (a escolha pela letra lisa depois disso é respeitada)', () => {
     expect(migratePrefs(prefs({ font: 'sans', v: PREFS_VERSION }))).toBeNull()

@@ -35,7 +35,15 @@ export interface NoteStateConfig {
   debounceMs?: number
   /** Onde ancorar o menu de autocomplete. Precisa ficar FORA de qualquer ancestral com `transform` (o modo foco usa um). */
   tooltipParent?: HTMLElement
+  /**
+   * Seleção de texto "assentada", para o menu que aparece ao selecionar: `{from, to}` quando há texto selecionado, o
+   * editor tem o foco e o mouse NÃO está arrastando (o menu não pula enquanto se seleciona); `null` = esconder.
+   */
+  onSelect?: (range: { from: number; to: number } | null, view: EditorView) => void
 }
+
+/** Classe do menu de seleção: perder o foco para dentro dele não esconde o menu (ex.: abrir as cores pelo teclado). */
+export const SELECTION_MENU_CLASS = 'ds-note-selmenu'
 
 const formatKeymap = keymap.of([
   { key: 'Mod-b', run: (v) => toggleWrap(v, '**') },
@@ -84,6 +92,13 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   let latest: EditorState | null = null
+  // Menu de seleção: enquanto o botão do mouse está apertado (arrastando para selecionar), o menu fica escondido.
+  let dragging = false
+  const report = (view: EditorView) => {
+    if (!cfg.onSelect) return
+    const r = view.state.selection.main
+    cfg.onSelect(!dragging && !r.empty && view.hasFocus ? { from: r.from, to: r.to } : null, view)
+  }
   const flush = () => { timer = undefined; if (latest) cfg.onDoc(latest.doc.toString()) }
 
   const extensions: Extension[] = [
@@ -130,12 +145,30 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
       },
     }),
     EditorView.domEventHandlers({
-      blur(_e, view) {
+      blur(e, view) {
         cfg.onActivity?.({ kind: 'blur', line: view.state.doc.lineAt(view.state.selection.main.head).text })
+        // O foco foi para o próprio menu de seleção (teclado nas cores): o menu fica.
+        const to = e.relatedTarget instanceof Element ? e.relatedTarget : null
+        if (!to?.closest(`.${SELECTION_MENU_CLASS}`)) cfg.onSelect?.(null, view)
+        return false
+      },
+      mousedown(_e, view) {
+        if (!cfg.onSelect) return false
+        dragging = true
+        cfg.onSelect(null, view)
+        // Soltou o botão (mesmo fora do editor): a seleção terminou; o menu aparece depois do CodeMirror assentá-la.
+        document.addEventListener('mouseup', () => { dragging = false; setTimeout(() => report(view), 0) }, { once: true })
+        return false
+      },
+      keydown(e, view) {
+        if (e.key === 'Escape') cfg.onSelect?.(null, view)
         return false
       },
     }),
     EditorView.updateListener.of((u) => {
+      // Menu de seleção: só seleções feitas pela pessoa (teclado/mouse) o abrem — a nota nova que já nasce com o
+      // título selecionado não. Edição e seleção vazia sempre passam (para esconder ou reposicionar).
+      if (u.docChanged || (u.selectionSet && (u.state.selection.main.empty || u.transactions.some((t) => t.isUserEvent('select'))))) report(u.view)
       if (cfg.onActivity && (u.docChanged || u.selectionSet)) {
         cfg.onActivity({ kind: u.docChanged ? 'edit' : 'move', line: u.state.doc.lineAt(u.state.selection.main.head).text })
       }

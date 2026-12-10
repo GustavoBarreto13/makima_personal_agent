@@ -8,6 +8,7 @@
 .ds-note-doc {
   width: 100%; font-family: var(--ds-font-sans); font-size: var(--ds-note-size, 17px); line-height: var(--ds-note-leading, 1.7);
   color: var(--ds-ink-1); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  position: relative; /* o menu de seleção se posiciona dentro da folha */
 }
 /* "Letra de livro": Newsreader com tamanho óptico (o desenho da letra se ajusta ao tamanho), maior e mais arejada. */
 .ds-note-doc[data-font="serif"] {
@@ -65,15 +66,15 @@
 /* Cores do texto e do fundo (estilo Notion). O arquivo guarda um hex da paleta; aqui cada cor vira um token do DS
    (claro/escuro, contraste AA conferido no audit:design). O fundo quebra junto com a linha (box-decoration-break). */
 .ds-note-editor .nb-bgc { padding: 0 0.12em; border-radius: var(--ds-r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-gray { color: var(--ds-editor-ink-gray); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-brown { color: var(--ds-editor-ink-brown); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-orange { color: var(--ds-editor-ink-orange); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-yellow { color: var(--ds-editor-ink-yellow); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-green { color: var(--ds-editor-ink-green); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-blue { color: var(--ds-editor-ink-blue); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-purple { color: var(--ds-editor-ink-purple); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-pink { color: var(--ds-editor-ink-pink); }
-:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-red { color: var(--ds-editor-ink-red); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-gray { color: var(--ds-editor-ink-gray); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-brown { color: var(--ds-editor-ink-brown); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-orange { color: var(--ds-editor-ink-orange); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-yellow { color: var(--ds-editor-ink-yellow); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-green { color: var(--ds-editor-ink-green); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-blue { color: var(--ds-editor-ink-blue); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-purple { color: var(--ds-editor-ink-purple); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-pink { color: var(--ds-editor-ink-pink); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule, .ds-note-selmenu) .nb-ink-red { color: var(--ds-editor-ink-red); }
 :is(.ds-note-editor, .ds-note-colors) .nb-bgc-gray { background: var(--ds-editor-bg-gray); }
 :is(.ds-note-editor, .ds-note-colors) .nb-bgc-brown { background: var(--ds-editor-bg-brown); }
 :is(.ds-note-editor, .ds-note-colors) .nb-bgc-orange { background: var(--ds-editor-bg-orange); }
@@ -251,3 +252,24 @@
 .ds-note-color:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 .ds-note-color:active { transform: scale(0.9); }
 @media (pointer: coarse) { .ds-note-colors-swatches { grid-template-columns: repeat(5, 40px); } .ds-note-color { width: 40px; height: 40px; } }
+
+/* ── menu ao selecionar texto ──────────────────────────────────────────────────────────────────────────────
+   Acima da seleção (ou abaixo, perto do topo da janela). Entra com ds-fadescale rápido e acompanha a seleção
+   deslizando (left/top em dur-micro) em vez de pular. Some ao digitar, com Esc ou quando a seleção some. */
+.ds-note-selmenu {
+  position: absolute; z-index: var(--ds-z-popover); translate: -50% calc(-100% - 8px);
+  display: flex; flex-direction: column; align-items: center;
+  transition: left var(--ds-dur-micro) var(--ds-ease-out), top var(--ds-dur-micro) var(--ds-ease-out);
+  animation: ds-fadescale var(--ds-dur-quick) var(--ds-ease-out) both;
+}
+.ds-note-selmenu[data-below="true"] { translate: -50% 8px; flex-direction: column-reverse; }
+.ds-note-selmenu-bar {
+  display: flex; align-items: center; gap: 1px; padding: 4px;
+  border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-pill); background: var(--ds-glass-bg);
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+  box-shadow: var(--ds-glass-shadow);
+}
+.ds-note-selmenu .ds-note-cap-btn { width: 32px; height: 32px; }
+/* cores: o menu abre do lado de fora da seleção (em cima quando a barra está em cima) */
+.ds-note-selcolors { position: absolute; bottom: calc(100% + 6px); }
+.ds-note-selmenu[data-below="true"] .ds-note-selcolors { bottom: auto; top: calc(100% + 6px); }

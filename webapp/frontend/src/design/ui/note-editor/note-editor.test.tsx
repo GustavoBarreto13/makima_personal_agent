@@ -6,7 +6,7 @@ import { createRef } from 'react'
 import { undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../test-utils'
 import { FormatBar, NoteEditor, type NoteEditorHandle, type NoteEditorProps } from './index'
@@ -150,6 +150,45 @@ describe('cores do texto e do fundo', () => {
     expect(painted?.textContent).toBe('aviso')
     expect(container.querySelector('.cm-content')?.textContent).not.toContain('<span')
     expect(container.querySelector('.nb-tag')).toBeNull()
+  })
+})
+
+describe('menu ao selecionar texto', () => {
+  const select = (view: EditorView, anchor: number, head: number) => {
+    view.focus()
+    act(() => { view.dispatch({ selection: { anchor, head }, userEvent: 'select' }) })
+  }
+
+  it('selecionar texto (teclado/mouse) abre o menu; os botões agem na seleção', () => {
+    const ref = createRef<NoteEditorHandle>()
+    const { container } = render(<NoteEditor ref={ref} {...props({ initialText: 'um aviso aqui' })} />)
+    const view = viewOf(container)
+    expect(screen.queryByRole('toolbar', { name: 'Formatar a seleção' })).toBeNull()
+    select(view, 3, 8)
+    const menu = screen.getByRole('toolbar', { name: 'Formatar a seleção' })
+    act(() => { within(menu).getByRole('button', { name: /Negrito/ }).click() })
+    expect(ref.current?.getText()).toBe('um **aviso** aqui')
+  })
+
+  it('Esc e seleção vazia escondem o menu', () => {
+    const { container } = render(<NoteEditor {...props({ initialText: 'um aviso aqui' })} />)
+    const view = viewOf(container)
+    select(view, 3, 8)
+    act(() => { view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(screen.queryByRole('toolbar', { name: 'Formatar a seleção' })).toBeNull()
+    select(view, 3, 8)
+    expect(screen.getByRole('toolbar', { name: 'Formatar a seleção' })).toBeTruthy()
+    act(() => { view.dispatch({ selection: { anchor: 4 }, userEvent: 'select' }) })
+    expect(screen.queryByRole('toolbar', { name: 'Formatar a seleção' })).toBeNull()
+  })
+
+  it('nota nova com o título já selecionado não abre o menu; selectionMenu={false} desliga', () => {
+    render(<NoteEditor {...props({ initialText: '# Sem título', autoFocus: 'title' })} />)
+    expect(screen.queryByRole('toolbar', { name: 'Formatar a seleção' })).toBeNull()
+    cleanup()
+    const { container } = render(<NoteEditor {...props({ initialText: 'um aviso', selectionMenu: false })} />)
+    select(viewOf(container), 0, 2)
+    expect(screen.queryByRole('toolbar', { name: 'Formatar a seleção' })).toBeNull()
   })
 })
 

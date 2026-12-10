@@ -14,7 +14,7 @@ import { NOTE_COLORS, NOTE_COLOR_LABEL, type ColorKind, type NoteColor } from '.
 import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
-import { createNoteState, type EditorActivity } from './editor'
+import { createNoteState, SELECTION_MENU_CLASS, type EditorActivity } from './editor'
 import type { CardKey } from '../../core/noteBlocks'
 import type { LivePreviewOptions } from './livePreview'
 import './note-editor.css'
@@ -73,6 +73,8 @@ export interface NoteEditorProps {
    * linha (nota recém-criada com "Sem título": é só começar a digitar que o título é trocado).
    */
   autoFocus?: boolean | 'title'
+  /** Menu que aparece ao selecionar texto (só com mouse). Padrão: ligado. */
+  selectionMenu?: boolean
   className?: string
 }
 
@@ -112,6 +114,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   const initialRef = useRef(initialText)
   initialRef.current = initialText
 
+  // Menu ao selecionar texto: posição (relativa à folha .ds-note-doc) ou null. Só com mouse (ponteiro fino): no
+  // celular fica a cápsula, para não brigar com o menu nativo de seleção do sistema.
+  const docRef = useRef<HTMLDivElement>(null)
+  const [selMenu, setSelMenu] = useState<SelMenuPos | null>(null)
+  const showSel = useRef((range: { from: number; to: number } | null, view: EditorView) => {
+    if (!range || live.current.selectionMenu === false || isCoarsePointer()) { setSelMenu(null); return }
+    setSelMenu(menuPosition(view, range, docRef.current))
+  })
+
   const stateFor = useCallback((id: string, text: string): EditorState => {
     // Estado guardado só vale se o texto ainda é o da nota (a nota pode ter mudado em outro lugar desde a última vez).
     const cached = states.current.get(id)
@@ -122,6 +133,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       cards: live.current.cards ? { onEdit: (k, i) => live.current.cards?.onEdit(k, i) } : undefined,
       onType: () => live.current.onType?.(),
       onActivity: (e) => live.current.onActivity?.(e),
+      onSelect: (r, v) => showSel.current(r, v),
       onDoc: (t) => live.current.onChange(id, t),
       onAttach: live.current.onAttach ? (f) => live.current.onAttach?.(f) ?? Promise.resolve(null) : undefined,
       data: {
@@ -163,6 +175,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     const view = viewRef.current
     if (!view || currentId.current === noteId) return
     states.current.set(currentId.current, view.state)
+    setSelMenu(null)
     currentId.current = noteId
     view.setState(stateFor(noteId, initialRef.current))
     if (live.current.autoFocus) placeCursor(view, live.current.autoFocus)
@@ -194,8 +207,99 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     replaceCard: (key, content) => { const v = viewRef.current; return v ? replaceCardContent(v, key, content) : false },
   }), [stateFor])
 
-  return <div className={`ds-note-doc ${className ?? ''}`.trim()} data-font={font}><div ref={hostRef} className="ds-note-editor" /></div>
+  // Comandos do menu de seleção: agem no editor e deixam o menu onde está (a seleção continua).
+  const run = (fn: (v: EditorView) => void) => { const v = viewRef.current; if (v) fn(v) }
+
+  return (
+    <div ref={docRef} className={`ds-note-doc ${className ?? ''}`.trim()} data-font={font}>
+      <div ref={hostRef} className="ds-note-editor" />
+      {selMenu && (
+        <SelectionMenu pos={selMenu}
+          onFormat={(cmd) => run((v) => COMMANDS[cmd](v))}
+          onColor={(kind, c) => run((v) => setColor(v, kind, c))}
+          onClose={() => { setSelMenu(null); viewRef.current?.focus() }} />
+      )}
+    </div>
+  )
 })
+
+// ── menu ao selecionar texto ─────────────────────────────────────────────────────────────────────────────────
+
+/** Onde o menu de seleção fica, em px relativos à folha (`.ds-note-doc`). `below` = não coube acima da seleção. */
+interface SelMenuPos { left: number; top: number; below: boolean }
+
+/** Toque (celular/tablet)? Aí o menu de seleção não aparece. Sem `matchMedia` (testes), conta como mouse. */
+function isCoarsePointer(): boolean {
+  try { return window.matchMedia('(pointer: coarse)').matches } catch { return false }
+}
+
+/** Posição do menu: centrado acima da seleção (numa linha só) ou no começo dela; embaixo se não couber em cima. */
+function menuPosition(view: EditorView, range: { from: number; to: number }, doc: HTMLElement | null): SelMenuPos {
+  // Medir pode falhar (texto ainda não desenhado, ambiente sem layout): o menu aparece no canto da folha em vez de sumir.
+  let a: ReturnType<EditorView['coordsAtPos']> = null
+  let b: ReturnType<EditorView['coordsAtPos']> = null
+  try { a = view.coordsAtPos(range.from, 1); b = view.coordsAtPos(range.to, -1) } catch { /* fica no canto */ }
+  if (!doc || !a) return { left: 0, top: 0, below: false }
+  const box = doc.getBoundingClientRect()
+  const sameLine = !!b && Math.abs(b.top - a.top) < 4
+  const x = sameLine && b ? (a.left + b.right) / 2 : a.left
+  // ~56px acima da seleção é o espaço do menu; perto do topo da janela ele desce para baixo da seleção.
+  const below = a.top < 64
+  const half = Math.min(150, box.width / 2)
+  return {
+    left: Math.min(Math.max(x - box.left, half), box.width - half),
+    top: below ? (b ?? a).bottom - box.top : a.top - box.top,
+    below,
+  }
+}
+
+const SEL_BUTTONS: Array<{ cmd: FormatCommand; icon: IconName; label: string }> = [
+  { cmd: 'bold', icon: 'bold', label: 'Negrito (Ctrl+B)' },
+  { cmd: 'italic', icon: 'italic', label: 'Itálico (Ctrl+I)' },
+  { cmd: 'highlight', icon: 'highlight', label: 'Marca-texto (Ctrl+Shift+H)' },
+  { cmd: 'code', icon: 'code', label: 'Código (Ctrl+E)' },
+  { cmd: 'link', icon: 'link', label: 'Link (Ctrl+Shift+K)' },
+]
+
+/**
+ * Barrinha que aparece sobre o texto selecionado (como no Notion/Medium): negrito, itálico, marca-texto, código, link e
+ * cores. Usa os mesmos comandos da cápsula. Os botões não tiram o foco do texto ao clicar (`mousedown` cancelado).
+ */
+function SelectionMenu({ pos, onFormat, onColor, onClose }: {
+  pos: SelMenuPos
+  onFormat: (cmd: FormatCommand) => void
+  onColor: (kind: ColorKind, color: NoteColor | null) => void
+  onClose: () => void
+}) {
+  const [colors, setColors] = useState(false)
+  const [, redraw] = useState(0)
+  const last = lastColor()
+  const lastLabel = `Repetir a cor (${last.kind === 'text' ? 'texto' : 'fundo'} ${NOTE_COLOR_LABEL[last.color].toLowerCase()}) · Ctrl+Shift+L`
+  const paint = (kind: ColorKind, c: NoteColor | null) => { onColor(kind, c); redraw((n) => n + 1) }
+  const keep = (e: { preventDefault: () => void }) => e.preventDefault()
+  return (
+    <div className={SELECTION_MENU_CLASS} data-below={pos.below ? 'true' : 'false'} style={{ left: pos.left, top: pos.top }}
+      role="toolbar" aria-label="Formatar a seleção"
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); if (colors) setColors(false); else onClose() } }}>
+      <div className="ds-note-selmenu-bar">
+        {SEL_BUTTONS.map((b) => (
+          <button key={b.cmd} type="button" className="ds-note-cap-btn" aria-label={b.label} title={b.label} onMouseDown={keep} onClick={() => onFormat(b.cmd)}>
+            <Icon name={b.icon} size={16} />
+          </button>
+        ))}
+        <span className="ds-note-cap-sep" aria-hidden="true" />
+        <button type="button" className="ds-note-cap-btn" aria-label={lastLabel} title={lastLabel} onMouseDown={keep} onClick={() => paint(last.kind, last.color)}>
+          <span className={`ds-note-color-a ${colorClass(last.kind, last.color)}`}>A</span>
+        </button>
+        <button type="button" className="ds-note-cap-btn" aria-label="Cores do texto e do fundo" title="Cores do texto e do fundo" aria-haspopup="menu" aria-expanded={colors}
+          onMouseDown={keep} onClick={() => setColors((v) => !v)}>
+          <Icon name="palette" size={16} />
+        </button>
+      </div>
+      {colors && <ColorMenu className="ds-note-selcolors" onClose={() => setColors(false)} onPick={(kind, c) => { setColors(false); paint(kind, c) }} />}
+    </div>
+  )
+}
 
 // ── cápsula de formatação (BIU), para a tela posicionar onde quiser ───────────────────────────────────────────
 
