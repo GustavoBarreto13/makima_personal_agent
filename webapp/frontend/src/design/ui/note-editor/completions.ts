@@ -8,8 +8,13 @@ import {
 } from '@codemirror/autocomplete'
 import type { Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
+import { createElement } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { fmtDateLong, todayISO } from '../../core/format'
 import { splitSlashQuery } from '../../core/markdown'
+import { Icon } from '../Icon'
+import type { IconName } from '../icons'
 
 export type Maybe<T> = T | Promise<T>
 
@@ -88,25 +93,112 @@ const replaceAndContinue = (insert: string) => (view: EditorView, _c: Completion
   startCompletion(view)
 }
 
-interface Command { key: string; label: string; hint: string; insert: () => string; back?: number }
+/**
+ * Um comando do `/`. O `kind` diz o que acontece com a linha onde a barra foi digitada:
+ * - `prefix`: o bloco é um começo de linha (título, lista, citação) — a linha inteira VIRA esse bloco, mantendo o texto
+ *   que já estava nela (o marcador antigo, como `- ` ou `## `, é trocado);
+ * - `block`: o bloco tem várias linhas (tabela, código, callout, divisor) — linha vazia vira o bloco; linha com texto
+ *   ganha o bloco numa linha nova logo abaixo;
+ * - `inline`: insere no lugar da barra, no meio do texto (data, marca-texto).
+ */
+interface Command {
+  key: string; label: string; hint: string; icon: IconName; kind: 'prefix' | 'block' | 'inline'
+  insert: () => string
+  /** Quantos caracteres antes do fim do que foi inserido o cursor fica (ex.: dentro do bloco de código). */
+  back?: number
+}
 
-const TABLE = '| Coluna 1 | Coluna 2 | Coluna 3 |\n|---|---|---|\n|  |  |  |'
+const TABLE = '| Coluna 1 | Coluna 2 |\n|---|---|\n|  |  |\n|  |  |'
 
-const COMMANDS: Command[] = [
-  { key: 'titulo1', label: 'Título 1', hint: 'Seção principal', insert: () => '# ' },
-  { key: 'titulo2', label: 'Título 2', hint: 'Subseção', insert: () => '## ' },
-  { key: 'titulo3', label: 'Título 3', hint: 'Tópico', insert: () => '### ' },
-  { key: 'tarefas', label: 'Lista de tarefas', hint: 'Itens com checkbox', insert: () => '- [ ] ' },
-  { key: 'lista', label: 'Lista', hint: 'Marcadores', insert: () => '- ' },
-  { key: 'numerada', label: 'Lista numerada', hint: '1. 2. 3.', insert: () => '1. ' },
-  { key: 'tabela', label: 'Tabela', hint: '3 colunas', insert: () => TABLE },
-  { key: 'callout', label: 'Callout', hint: 'Caixa de destaque', insert: () => '> [!NOTE] Título\n> ' },
-  { key: 'citacao', label: 'Citação', hint: 'Bloco citado', insert: () => '> ' },
-  { key: 'codigo', label: 'Bloco de código', hint: 'Texto em mono', insert: () => '```\n\n```', back: 4 },
-  { key: 'separador', label: 'Separador', hint: 'Linha horizontal', insert: () => '---\n' },
-  { key: 'destaque', label: 'Marca-texto', hint: '==trecho==', insert: () => '====', back: 2 },
-  { key: 'hoje', label: 'Data de hoje', hint: 'Insere a data', insert: () => fmtDateLong(todayISO()) },
+/** Blocos (o grupo de cima do `/`, na ordem do menu). Os nomes com e sem acento casam pelo que se digita (`/tab`). */
+const BLOCKS: Command[] = [
+  { key: 'titulo1', label: 'Título 1', hint: 'Seção principal', icon: 'heading', kind: 'prefix', insert: () => '# ' },
+  { key: 'titulo2', label: 'Título 2', hint: 'Subseção', icon: 'heading', kind: 'prefix', insert: () => '## ' },
+  { key: 'titulo3', label: 'Título 3', hint: 'Tópico', icon: 'heading', kind: 'prefix', insert: () => '### ' },
+  { key: 'lista', label: 'Lista', hint: 'Marcadores', icon: 'list', kind: 'prefix', insert: () => '- ' },
+  { key: 'numerada', label: 'Lista numerada', hint: '1. 2. 3.', icon: 'list-ordered', kind: 'prefix', insert: () => '1. ' },
+  { key: 'tarefas', label: 'Tarefa', hint: 'Item com caixinha', icon: 'checklist', kind: 'prefix', insert: () => '- [ ] ' },
+  { key: 'citacao', label: 'Citação', hint: 'Bloco citado', icon: 'quote', kind: 'prefix', insert: () => '> ' },
+  { key: 'callout', label: 'Destaque', hint: 'Caixa de aviso (callout)', icon: 'idea', kind: 'block', insert: () => '> [!NOTE] Título\n> ' },
+  { key: 'tabela', label: 'Tabela', hint: '2 × 2', icon: 'table', kind: 'block', insert: () => TABLE, back: TABLE.length - '| Coluna 1'.length },
+  { key: 'separador', label: 'Divisor', hint: 'Linha horizontal', icon: 'minus', kind: 'block', insert: () => '---\n' },
+  { key: 'codigo', label: 'Bloco de código', hint: 'Texto em mono', icon: 'code', kind: 'block', insert: () => '```\n\n```', back: 4 },
 ]
+
+/** Coisas que entram no meio do texto (grupo "Inserir"). */
+const INLINE: Command[] = [
+  { key: 'destaque', label: 'Marca-texto', hint: '==trecho==', icon: 'highlight', kind: 'inline', insert: () => '====', back: 2 },
+  { key: 'hoje', label: 'Data de hoje', hint: 'Insere a data', icon: 'calendar', kind: 'inline', insert: () => fmtDateLong(todayISO()) },
+]
+
+// Grupos do menu do `/`, na ordem (o CodeMirror desenha um cabeçalho quando o grupo muda).
+const SEC_BLOCKS = { name: 'Blocos', rank: 0 }
+const SEC_INSERT = { name: 'Inserir', rank: 1 }
+const SEC_AGENTS = { name: 'Itens dos agentes', rank: 2 }
+
+// Marcador de começo de linha que um bloco `prefix` troca: título, tarefa, lista, numerada ou citação.
+const LINE_PREFIX = /^\s*(?:#{1,6}\s+|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/
+
+/**
+ * Aplica um comando do `/` (exportado para teste). `from..to` é o trecho `/palavra` digitado, que some. Ver `Command`
+ * para o que cada tipo faz com a linha. Tudo num único `dispatch` (um Ctrl+Z desfaz).
+ */
+export function applyCommand(view: EditorView, cmd: Command, from: number, to: number): void {
+  const insert = cmd.insert()
+  if (cmd.kind === 'inline') {
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length - (cmd.back ?? 0) }, userEvent: 'input.complete' })
+    return
+  }
+  const line = view.state.doc.lineAt(from)
+  // O texto da linha sem o `/palavra` (e sem o espaço que separava a barra do texto).
+  const rest = (line.text.slice(0, from - line.from).replace(/\s+$/, '') + ' ' + line.text.slice(to - line.from).replace(/^\s+/, '')).trim()
+  if (cmd.kind === 'prefix' || !rest) {
+    const body = cmd.kind === 'prefix' ? rest.replace(LINE_PREFIX, '') : ''
+    const text = insert + body
+    // Sem texto: o cursor fica onde se escreve (respeitando `back`); com texto: no fim da linha transformada.
+    const anchor = line.from + (body ? text.length : insert.length - (cmd.back ?? 0))
+    view.dispatch({ changes: { from: line.from, to: line.to, insert: text }, selection: { anchor }, userEvent: 'input.complete' })
+    return
+  }
+  // Bloco de várias linhas numa linha com texto: a linha fica (sem a barra) e o bloco entra na linha de baixo.
+  const text = `${rest}\n${insert}`
+  view.dispatch({
+    changes: { from: line.from, to: line.to, insert: text },
+    selection: { anchor: line.from + text.length - (cmd.back ?? 0) },
+    userEvent: 'input.complete',
+  })
+}
+
+// Ícones do menu: o desenho vem do registro único de ícones (o mesmo `<Icon>` do app), feito uma vez por nome e
+// copiado para cada opção — o menu do CodeMirror é DOM puro, fora do React.
+const iconCache = new Map<IconName, string>()
+function iconMarkup(name: IconName): string {
+  const hit = iconCache.get(name)
+  if (hit !== undefined) return hit
+  const box = document.createElement('div')
+  const root = createRoot(box)
+  try { flushSync(() => root.render(createElement(Icon, { name, size: 16 }))) } catch { /* sem DOM completo: sem ícone */ }
+  const markup = box.innerHTML
+  root.unmount()
+  iconCache.set(name, markup)
+  return markup
+}
+
+/** Opção do menu → ícone (só nas que têm `icon`, os comandos do `/`). */
+function renderIcon(c: Completion): Node | null {
+  const name = (c as Completion & { icon?: IconName }).icon
+  if (!name) return null
+  const span = document.createElement('span')
+  span.className = 'nb-complete-ic'
+  span.setAttribute('aria-hidden', 'true')
+  span.innerHTML = iconMarkup(name)
+  return span
+}
+
+const commandOption = (c: Command, section: typeof SEC_BLOCKS): Completion & { icon: IconName } => ({
+  label: `/${c.key}`, displayLabel: c.label, detail: c.hint, type: 'function', section, icon: c.icon,
+  apply: (view, _c, from, to) => applyCommand(view, c, from, to),
+})
 
 const TYPE_NAME: Record<string, string> = { task: 'tarefa', habit: 'hábito', goal: 'meta', movie: 'filme', book: 'livro', anime: 'anime', series: 'série', trip: 'viagem' }
 const MODEL_KEY = 'modelo'
@@ -194,18 +286,23 @@ function slashSource(data: CompletionData): CompletionSource {
     const query = m[2] === undefined ? m[1] : `${m[1]} ${m[2]}`
     const { agent: word, term, choosing } = splitSlashQuery(query)
 
-    // Nível 1: só a barra (ou a primeira palavra) — comandos, o modelo e a lista de agentes.
+    // Nível 1: só a barra (ou a primeira palavra) — blocos, o que se insere no texto, o modelo e os agentes.
     if (choosing) {
-      const options: Completion[] = pick(COMMANDS, word, (c) => `${c.key} ${c.label}`, 6).map((c) => ({
-        label: `/${c.key}`, displayLabel: c.label, detail: c.hint, type: 'function', apply: replaceWith(c.insert(), c.back ?? 0),
-      }))
+      const text = (c: Command) => `${c.key} ${c.label} ${c.hint}`
+      const options: Completion[] = [
+        ...pick(BLOCKS, word, text, BLOCKS.length).map((c) => commandOption(c, SEC_BLOCKS)),
+        ...pick(INLINE, word, text, INLINE.length).map((c) => commandOption(c, SEC_INSERT)),
+      ]
       if (data.templates && rank(word, `${MODEL_KEY} modelo template`) !== null) {
-        options.push({ label: `/${MODEL_KEY}`, displayLabel: 'Modelo…', detail: 'Inserir um modelo de nota', type: 'function', apply: replaceAndContinue(`/${MODEL_KEY} `) })
+        options.push({
+          label: `/${MODEL_KEY}`, displayLabel: 'Modelo…', detail: 'Inserir um modelo de nota', type: 'function', section: SEC_INSERT,
+          icon: 'page', apply: replaceAndContinue(`/${MODEL_KEY} `),
+        } as Completion)
       }
       const agents = await settle(ctx, 0, () => data.agents())
       for (const a of pick(agents ?? [], word, (x) => `${x.key} ${x.label} ${x.aliases.join(' ')}`, 4)) {
         options.push({
-          label: `/${a.key}`, displayLabel: `/${a.key}`, detail: `${a.label} · ${a.hint}`, type: 'class', apply: replaceAndContinue(`/${a.key} `),
+          label: `/${a.key}`, displayLabel: `/${a.key}`, detail: `${a.label} · ${a.hint}`, type: 'class', section: SEC_AGENTS, apply: replaceAndContinue(`/${a.key} `),
         })
       }
       return options.length ? { from: slash, options, filter: false } : null
@@ -249,7 +346,9 @@ export function notebookCompletions(data: CompletionData): Extension {
   return autocompletion({
     override: completionSources(data),
     icons: false,
-    maxRenderedOptions: 8,
+    // Com os grupos do `/` o menu passa de 8 itens; ele rola (altura fixa no CSS).
+    maxRenderedOptions: 24,
+    addToOptions: [{ render: renderIcon, position: 20 }],
     tooltipClass: () => 'nb-complete',
   })
 }

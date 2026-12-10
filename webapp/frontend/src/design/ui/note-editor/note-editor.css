@@ -202,11 +202,19 @@
   min-width: 240px; overflow: hidden; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-card);
   box-shadow: var(--ds-shadow-lg); font-family: var(--ds-font-sans); font-size: var(--ds-text-sm); z-index: 3;
 }
-.cm-tooltip.nb-complete > ul { max-height: 17em; font-family: inherit; }
+.cm-tooltip.nb-complete > ul { max-height: 20em; font-family: inherit; }
 .cm-tooltip.nb-complete > ul > li { display: flex; align-items: baseline; gap: 14px; padding: 7px 12px; color: var(--ds-ink-1); }
 .cm-tooltip.nb-complete > ul > li[aria-selected] { background: var(--ds-accent); color: var(--ds-on-accent); }
 .cm-tooltip.nb-complete .cm-completionDetail { margin-left: auto; font-size: 0.85em; font-style: normal; opacity: 0.7; }
 .cm-tooltip.nb-complete .cm-completionIcon { display: none; }
+/* `/`: ícone do bloco à esquerda e o nome do grupo (Blocos · Inserir · Itens dos agentes) como cabeçalho discreto */
+.cm-tooltip.nb-complete > ul > li { align-items: center; }
+.cm-tooltip.nb-complete .nb-complete-ic { display: inline-flex; flex: none; color: var(--ds-ink-3); margin-right: -4px; }
+.cm-tooltip.nb-complete > ul > li[aria-selected] .nb-complete-ic { color: inherit; }
+.cm-tooltip.nb-complete completion-section {
+  display: block; padding: 8px 12px 4px; border: 0; font-size: var(--ds-text-xs); font-weight: 600;
+  letter-spacing: 0.04em; text-transform: uppercase; color: var(--ds-ink-3); opacity: 1;
+}
 .cm-tooltip.nb-complete .cm-completionMatchedText { text-decoration: none; font-weight: 700; }
 
 /* cápsula de formatação (BIU): flutua com o material de vidro do padrão; a tela decide onde ela fica */

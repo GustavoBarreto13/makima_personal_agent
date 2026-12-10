@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { EditorState } from '@codemirror/state'
-import { describe, expect, it } from 'vitest'
+import { EditorView } from '@codemirror/view'
+import { afterEach, describe, expect, it } from 'vitest'
 import { completionSources, type CompletionData } from './completions'
 
 const DATA: CompletionData = {
@@ -90,5 +92,61 @@ describe('/ em dois níveis', () => {
   it('URL e data não disparam o menu', async () => {
     expect(await complete('https://site.com/akane')).toBeNull()
     expect(await complete('em 12/10')).toBeNull()
+  })
+})
+
+describe('/ blocos', () => {
+  const sectionOf = (r: CompletionResult | null, label: string) => {
+    const o = r?.options.find((x) => (x.displayLabel ?? x.label) === label)
+    const sec = o?.section
+    return typeof sec === 'string' ? sec : sec?.name
+  }
+
+  it('a barra mostra o grupo Blocos primeiro, depois Inserir e os agentes', async () => {
+    const r = await complete('/')
+    const l = labels(r)
+    expect(l.slice(0, 3)).toEqual(['Título 1', 'Título 2', 'Título 3'])
+    for (const b of ['Lista', 'Lista numerada', 'Tarefa', 'Citação', 'Destaque', 'Tabela', 'Divisor', 'Bloco de código']) expect(l).toContain(b)
+    expect(sectionOf(r, 'Tabela')).toBe('Blocos')
+    expect(sectionOf(r, 'Data de hoje')).toBe('Inserir')
+    expect(sectionOf(r, '/akane')).toBe('Itens dos agentes')
+  })
+
+  it('filtra pelo que se digita, sem acento (/tab → Tabela, /cit → Citação)', async () => {
+    expect(labels(await complete('/tab'))[0]).toBe('Tabela')
+    expect(labels(await complete('/cit'))[0]).toBe('Citação')
+  })
+
+  let view: EditorView | null = null
+  afterEach(() => { view?.destroy(); view = null })
+  /** Escolhe o bloco `label` com o texto `doc` (o cursor no fim) e devolve o texto e o cursor. */
+  async function choose(doc: string, label: string) {
+    const r = await complete(doc)
+    const opt = r?.options.find((x) => (x.displayLabel ?? x.label) === label)
+    if (!r || !opt || typeof opt.apply !== 'function') throw new Error(`sem ${label}`)
+    view = new EditorView({ state: EditorState.create({ doc, selection: { anchor: doc.length } }), parent: document.body })
+    opt.apply(view, opt, r.from, doc.length)
+    return { text: view.state.doc.toString(), cursor: view.state.selection.main.head }
+  }
+
+  it('linha vazia vira o bloco, com o cursor onde se escreve', async () => {
+    expect(await choose('/titulo2', 'Título 2')).toEqual({ text: '## ', cursor: 3 })
+    const code = await choose('/codigo', 'Bloco de código')
+    expect(code.text).toBe('```\n\n```')
+    expect(code.cursor).toBe(4)
+  })
+
+  it('linha com texto: título/lista/citação transformam a linha (trocando o marcador antigo)', async () => {
+    expect((await choose('Meu plano /titulo1', 'Título 1')).text).toBe('# Meu plano')
+    expect((await choose('- comprar pão /tarefas', 'Tarefa')).text).toBe('- [ ] comprar pão')
+    expect((await choose('## ideia solta /cit', 'Citação')).text).toBe('> ideia solta')
+  })
+
+  it('linha com texto: tabela e divisor entram na linha de baixo; a data entra no lugar da barra', async () => {
+    const t = await choose('Resumo /tabela', 'Tabela')
+    expect(t.text.startsWith('Resumo\n| Coluna 1 | Coluna 2 |')).toBe(true)
+    expect(t.text.slice(t.cursor - 'Coluna 1'.length, t.cursor)).toBe('Coluna 1')
+    expect((await choose('Fim /separador', 'Divisor')).text).toBe('Fim\n---\n')
+    expect((await choose('hoje é /hoje', 'Data de hoje')).text.startsWith('hoje é ')).toBe(true)
   })
 })
