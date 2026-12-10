@@ -251,7 +251,9 @@
   .kr-blank { min-height: 100%; margin-top: 0; }
   .kr-actions { padding-inline: 8px; }
   /* o botão flutuante do shell fica à direita: a cápsula cede o canto e rola na horizontal se faltar espaço */
-  .kr-capsule { left: 10px; right: 76px; bottom: 12px; transform: none; max-width: none; overflow-x: auto; scrollbar-width: none; }
+  .kr-capsule { left: 10px; right: 76px; bottom: 12px; transform: none; max-width: none; align-items: flex-start; }
+  /* a rolagem horizontal fica na cápsula de dentro: no invólucro ela cortaria o menu de cores */
+  .kr-capsule > .ds-note-capsule { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .kr-crumbs { display: none; }
   .kr-versions { grid-template-columns: minmax(0, 1fr); }
 }

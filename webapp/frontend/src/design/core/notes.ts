@@ -2,6 +2,8 @@
 // título, prévia e contagem de palavras. Roda sobre o Markdown cru, que é a única fonte da verdade da nota.
 // Espelho em TypeScript de agents/kurisu/notes/mdparse.py (paridade testada com specs/080-kurisu-caderno/fixtures).
 
+import { stripColors } from './noteColors'
+
 export interface TagNode {
   name: string
   path: string
@@ -38,7 +40,8 @@ export function stripCode(md: string): string {
 
 /** Tags da nota, minúsculas e sem repetição, na ordem em que aparecem. */
 export function extractTags(md: string): string[] {
-  const text = stripCode(stripFrontmatter(md)).replace(WIKILINK_RE, ' ')
+  // As etiquetas de cor saem antes: o `#D44C47` de dentro do estilo não é uma #tag.
+  const text = stripCode(stripColors(stripFrontmatter(md))).replace(WIKILINK_RE, ' ')
   const seen = new Set<string>()
   for (const m of text.matchAll(TAG_RE)) seen.add(m[1].toLowerCase())
   return [...seen]
@@ -121,7 +124,7 @@ export function extractOutline(md: string): OutlineItem[] {
     if (fence) inFence = inFence === null ? fence[1] : inFence === fence[1] ? null : inFence
     else if (inFence === null) {
       const m = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line)
-      if (m) out.push({ level: m[1].length as 1 | 2 | 3, text: m[2], from: offset })
+      if (m) out.push({ level: m[1].length as 1 | 2 | 3, text: stripColors(m[2]), from: offset })
     }
     offset += line.length + 1
   }
@@ -130,7 +133,7 @@ export function extractOutline(md: string): OutlineItem[] {
 
 /** Texto "de ler": sem sintaxe de link, wikilink, token de agente nem marcadores. */
 export function plainText(md: string): string {
-  return stripCode(md)
+  return stripCode(stripColors(md))
     .replace(/!\[\[[^\]\n]*\]\]/g, ' ')
     .replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]/g, '$1')
     .replace(/@?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
@@ -150,7 +153,7 @@ export function readingMinutes(words: number): number {
 
 /** Título da nota: o primeiro `# Título`; senão a primeira linha com texto; senão "Sem título". */
 export function titleOf(source: string): string {
-  const md = stripFrontmatter(source)
+  const md = stripColors(stripFrontmatter(source))
   const h1 = /^#\s+(.+?)\s*#*\s*$/m.exec(md)
   if (h1) return h1[1]
   const first = md.split('\n').map((l) => l.trim()).find((l) => l.length > 0)
@@ -159,7 +162,7 @@ export function titleOf(source: string): string {
 
 /** Prévia curta para a lista: primeira linha de texto depois do título. */
 export function previewOf(source: string, max = 110): string {
-  const lines = stripCode(stripFrontmatter(source)).split('\n').map((l) => l.trim())
+  const lines = stripCode(stripColors(stripFrontmatter(source))).split('\n').map((l) => l.trim())
   const i = lines.findIndex((l) => /^#\s+/.test(l))
   const rest = lines.slice(i + 1).filter((l) => l.length > 0 && !/^#{1,6}\s/.test(l) && !/^[|:-]+$/.test(l))
   // linha a linha (como no Python): o `^` da limpeza de callouts vale por linha, não pelo texto todo

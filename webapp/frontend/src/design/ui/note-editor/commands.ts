@@ -1,8 +1,9 @@
 // Comandos de formatação do Caderno (cápsula BIU, atalhos e menu "/"). Todos operam sobre o Markdown cru do
 // CodeMirror: nada de modelo próprio de "negrito". Cada função devolve true quando tratou a tecla.
 
-import { EditorSelection, type ChangeSpec } from '@codemirror/state'
+import { EditorSelection, type ChangeSpec, type SelectionRange } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
+import { closeTag, findColorSpans, openTag, type ColorKind, type ColorSpan, type NoteColor } from '../../core/noteColors'
 
 const done = (view: EditorView) => { view.focus(); return true }
 
@@ -123,4 +124,79 @@ export function pasteUrlAsLink(view: EditorView, clipboard: string): boolean {
   if (!/^https?:\/\/\S+$/.test(url)) return false
   if (view.state.selection.ranges.every((r) => r.empty)) return false
   return insertLink(view, url)
+}
+
+// ── cor do texto e do fundo (estilo Notion) ─────────────────────────────────────────────────────────────────────
+
+/** Última cor aplicada (para "repetir a cor" com um clique ou Ctrl+Shift+L). Vale para a sessão do navegador. */
+let last: { kind: ColorKind; color: NoteColor } = { kind: 'text', color: 'red' }
+export const lastColor = () => last
+
+/**
+ * Pinta a seleção com uma cor da paleta (`kind` = letras ou fundo), troca a cor de um trecho já pintado ou tira a cor
+ * (`color = null`). Grava no formato que o Obsidian entende (`<span style="color:#…">` / `<mark style="background:#…">`).
+ *
+ * - Cursor ou seleção dentro de um trecho já pintado (do mesmo tipo): troca a cor do trecho inteiro (ou tira).
+ * - Seleção que pega trechos pintados: junta tudo num trecho só, com a cor nova (ou sem cor).
+ * - Cursor fora de qualquer trecho, sem seleção: não faz nada.
+ * Seleção em várias linhas vira um trecho por linha (a etiqueta não atravessa a quebra de linha).
+ */
+export function setColor(view: EditorView, kind: ColorKind, color: NoteColor | null): boolean {
+  const { state } = view
+  const changes: ChangeSpec[] = []
+  // pedaços do texto original que devem ficar selecionados no fim (o texto pintado)
+  const keep: Array<[number, number]> = []
+
+  for (const range of state.selection.ranges) {
+    for (let n = state.doc.lineAt(range.from).number; n <= state.doc.lineAt(range.to).number; n++) {
+      const line = state.doc.line(n)
+      const segFrom = Math.max(range.from, line.from) - line.from
+      const segTo = Math.min(range.to, line.to) - line.from
+      const all = findColorSpans(line.text)
+      const same = all.filter((sp) => sp.kind === kind)
+
+      // 1) dentro do texto de UM trecho desse tipo: troca a etiqueta de abertura (ou tira as duas)
+      const host = same.find((sp) => segFrom >= sp.innerFrom && segTo <= sp.innerTo)
+      if (host) {
+        if (color) changes.push({ from: line.from + host.from, to: line.from + host.innerFrom, insert: openTag(kind, color) })
+        else changes.push({ from: line.from + host.from, to: line.from + host.innerFrom }, { from: line.from + host.innerTo, to: line.from + host.to })
+        keep.push([line.from + host.innerFrom, line.from + host.innerTo])
+        continue
+      }
+      if (segTo <= segFrom) continue
+
+      // 2) trecho escolhido: a seleção, aumentada para não cortar nenhum trecho pintado ao meio (de qualquer tipo,
+      //    senão as etiquetas ficariam cruzadas e o arquivo deixaria de ser HTML válido)
+      let a = segFrom
+      let b = segTo
+      for (let grew = true; grew;) {
+        grew = false
+        for (const sp of all) {
+          if (sp.from < b && sp.to > a && (sp.from < a || sp.to > b)) { a = Math.min(a, sp.from); b = Math.max(b, sp.to); grew = true }
+        }
+      }
+      // as etiquetas do mesmo tipo que estão dentro saem (o trecho todo fica com uma cor só)
+      const inside: ColorSpan[] = same.filter((sp) => sp.from >= a && sp.to <= b)
+      if (!color && inside.length === 0) continue
+      if (color) changes.push({ from: line.from + a, insert: openTag(kind, color) })
+      for (const sp of inside) {
+        changes.push({ from: line.from + sp.from, to: line.from + sp.innerFrom }, { from: line.from + sp.innerTo, to: line.from + sp.to })
+      }
+      if (color) changes.push({ from: line.from + b, insert: closeTag(kind) })
+      keep.push([line.from + a, line.from + b])
+    }
+  }
+
+  if (color) last = { kind, color }
+  if (!changes.length) return done(view)
+  const set = state.changes(changes)
+  // o texto pintado fica selecionado (dá para trocar de cor de novo sem selecionar outra vez)
+  const ranges: SelectionRange[] = keep.map(([f, t]) => EditorSelection.range(set.mapPos(f, 1), set.mapPos(t, -1)))
+  view.dispatch({ changes: set, selection: ranges.length ? EditorSelection.create(ranges) : undefined, scrollIntoView: true, userEvent: 'input.format' })
+  return done(view)
+}
+
+/** Repete a última cor usada na seleção atual (Ctrl+Shift+L e o botão "última cor" da cápsula). */
+export function repeatLastColor(view: EditorView): boolean {
+  return setColor(view, last.kind, last.color)
 }

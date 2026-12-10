@@ -100,7 +100,76 @@ describe('NoteEditor', () => {
   })
 })
 
+describe('cores do texto e do fundo', () => {
+  const RED = '<span style="color:#D44C47">'
+  const setup = (text: string) => {
+    const ref = createRef<NoteEditorHandle>()
+    const { container } = render(<NoteEditor ref={ref} {...props({ initialText: text })} />)
+    return { ref, view: viewOf(container), container }
+  }
+
+  it('pinta a seleção no formato do Obsidian e deixa o texto pintado selecionado', () => {
+    const { ref, view } = setup('um aviso aqui')
+    view.dispatch({ selection: { anchor: 3, head: 8 } })
+    act(() => ref.current?.setColor('text', 'red'))
+    expect(ref.current?.getText()).toBe(`um ${RED}aviso</span> aqui`)
+    const sel = view.state.selection.main
+    expect(view.state.sliceDoc(sel.from, sel.to)).toBe('aviso')
+  })
+
+  it('com o cursor dentro de um trecho pintado: troca a cor do trecho todo; "Padrão" tira', () => {
+    const { ref, view } = setup(`um ${RED}aviso</span> aqui`)
+    const inner = `um ${RED}`.length + 2
+    view.dispatch({ selection: { anchor: inner } })
+    act(() => ref.current?.setColor('text', 'blue'))
+    expect(ref.current?.getText()).toBe('um <span style="color:#337EA9">aviso</span> aqui')
+    act(() => ref.current?.setColor('text', null))
+    expect(ref.current?.getText()).toBe('um aviso aqui')
+  })
+
+  it('seleção que pega um trecho pintado junta tudo numa cor só (sem etiquetas cruzadas)', () => {
+    const { ref, view } = setup(`ab ${RED}cd</span> ef`)
+    view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })
+    act(() => ref.current?.setColor('text', 'green'))
+    expect(ref.current?.getText()).toBe('<span style="color:#448361">ab cd ef</span>')
+  })
+
+  it('cor do fundo usa <mark>, convive com a cor do texto e o desfazer volta de uma vez', () => {
+    const { ref, view } = setup(`x ${RED}oi</span> y`)
+    view.dispatch({ selection: { anchor: 2, head: 2 + `${RED}oi</span>`.length } })
+    act(() => ref.current?.setColor('bg', 'yellow'))
+    expect(ref.current?.getText()).toBe(`x <mark style="background:#FBF3DB">${RED}oi</span></mark> y`)
+    undo(view)
+    expect(ref.current?.getText()).toBe(`x ${RED}oi</span> y`)
+  })
+
+  it('na tela: o texto ganha a classe da cor, as etiquetas somem e o #hex não vira tag', () => {
+    const { container, view } = setup(`linha\n\num ${RED}aviso</span> aqui`)
+    view.dispatch({ selection: { anchor: 0 } })
+    const painted = container.querySelector('.nb-ink-red')
+    expect(painted?.textContent).toBe('aviso')
+    expect(container.querySelector('.cm-content')?.textContent).not.toContain('<span')
+    expect(container.querySelector('.nb-tag')).toBeNull()
+  })
+})
+
 describe('FormatBar', () => {
+  it('com onColor: a paleta abre o menu e escolher uma cor chama onColor; o "A" repete a última cor', async () => {
+    vi.useRealTimers()
+    const onColor = vi.fn()
+    render(<FormatBar open onToggle={vi.fn()} onFormat={vi.fn()} onColor={onColor} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Cores do texto e do fundo' }))
+    const menu = screen.getByRole('menu', { name: 'Cores' })
+    expect(menu).toBeTruthy()
+    await user.click(screen.getByRole('menuitem', { name: 'Cor do fundo: Verde' }))
+    expect(onColor).toHaveBeenCalledWith('bg', 'green')
+    expect(screen.queryByRole('menu', { name: 'Cores' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /Repetir a cor/ }))
+    expect(onColor).toHaveBeenCalledTimes(2)
+  })
+
+
   it('recolhida só tem o botão de abrir; aberta mostra os comandos e Esc recolhe', async () => {
     vi.useRealTimers()
     const onFormat = vi.fn(); const onToggle = vi.fn()

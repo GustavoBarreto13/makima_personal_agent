@@ -177,7 +177,8 @@ def _derive(body: str) -> dict:
         "title_norm": paths.normalize(title),
         "preview": mdparse.preview(body),
         "frontmatter": mdparse.parse_frontmatter(body),
-        "search_text": paths.normalize(f"{title}\n{mdparse.strip_frontmatter(body)}"),
+        # A busca procura o texto, não o HTML das cores (senão "span"/"d44c47" achariam a nota).
+        "search_text": paths.normalize(f"{title}\n{mdparse.strip_colors(mdparse.strip_frontmatter(body))}"),
         "words": mdparse.word_count(body),
         "tags": mdparse.extract_tags(body),
     }

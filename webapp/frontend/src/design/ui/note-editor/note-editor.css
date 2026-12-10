@@ -62,6 +62,27 @@
 .ds-note-editor .nb-del { text-decoration: line-through; color: var(--ds-ink-3); }
 .ds-note-editor .nb-code { padding: 0.1em 0.38em; border-radius: var(--ds-r-xs); background: var(--ds-mist); font-family: var(--ds-font-mono); font-size: 0.88em; }
 .ds-note-editor .nb-hl { padding: 0 0.15em; border-radius: var(--ds-r-xs); background: var(--ds-editor-hl); }
+/* Cores do texto e do fundo (estilo Notion). O arquivo guarda um hex da paleta; aqui cada cor vira um token do DS
+   (claro/escuro, contraste AA conferido no audit:design). O fundo quebra junto com a linha (box-decoration-break). */
+.ds-note-editor .nb-bgc { padding: 0 0.12em; border-radius: var(--ds-r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-gray { color: var(--ds-editor-ink-gray); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-brown { color: var(--ds-editor-ink-brown); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-orange { color: var(--ds-editor-ink-orange); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-yellow { color: var(--ds-editor-ink-yellow); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-green { color: var(--ds-editor-ink-green); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-blue { color: var(--ds-editor-ink-blue); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-purple { color: var(--ds-editor-ink-purple); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-pink { color: var(--ds-editor-ink-pink); }
+:is(.ds-note-editor, .ds-note-colors, .ds-note-capsule) .nb-ink-red { color: var(--ds-editor-ink-red); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-gray { background: var(--ds-editor-bg-gray); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-brown { background: var(--ds-editor-bg-brown); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-orange { background: var(--ds-editor-bg-orange); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-yellow { background: var(--ds-editor-bg-yellow); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-green { background: var(--ds-editor-bg-green); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-blue { background: var(--ds-editor-bg-blue); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-purple { background: var(--ds-editor-bg-purple); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-pink { background: var(--ds-editor-bg-pink); }
+:is(.ds-note-editor, .ds-note-colors) .nb-bgc-red { background: var(--ds-editor-bg-red); }
 .ds-note-editor .nb-link { color: var(--ds-accent-deep); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .ds-note-editor .nb-wiki { color: var(--ds-accent-deep); border-bottom: 1px solid var(--ds-accent-tint-2); }
 .ds-note-editor .nb-wiki.is-missing { border-bottom-style: dashed; opacity: 0.8; }
@@ -203,3 +224,30 @@
 .ds-note-cap-btn:active { transform: scale(0.9); }
 .ds-note-cap-toggle[aria-expanded="true"] { color: var(--ds-accent-deep); }
 .ds-note-cap-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--ds-line); }
+
+/* invólucro da cápsula: guarda o menu de cores fora da rolagem horizontal da cápsula */
+.ds-note-capwrap { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
+.ds-note-capcolors { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; }
+/* "A" de amostra (cor do texto) e quadradinho (cor do fundo) */
+.ds-note-color-a { font-family: var(--ds-font-serif); font-size: 17px; font-weight: 600; line-height: 1; }
+.ds-note-color-sq { display: block; width: 18px; height: 18px; border-radius: var(--ds-r-xs); box-shadow: inset 0 0 0 1px var(--ds-line); }
+.ds-note-color-sq.is-none { background: var(--ds-card); }
+
+/* menu de cores: vidro do padrão, duas linhas de amostras */
+.ds-note-colors {
+  z-index: var(--ds-z-popover); display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; width: max-content;
+  border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-md); background: var(--ds-glass-bg);
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+  box-shadow: var(--ds-glass-shadow); animation: ds-fadescale var(--ds-dur-quick) var(--ds-ease-out) both;
+}
+.ds-note-colors-row { display: flex; flex-direction: column; gap: 6px; }
+.ds-note-colors-title { font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); }
+.ds-note-colors-swatches { display: grid; grid-template-columns: repeat(10, 30px); gap: 2px; }
+.ds-note-color {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--ds-r-sm); color: var(--ds-ink-1);
+  transition: background-color var(--ds-dur-quick) var(--ds-ease-out), transform var(--ds-dur-fast) var(--ds-ease-spring);
+}
+.ds-note-color:hover { background: var(--ds-mist); }
+.ds-note-color:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+.ds-note-color:active { transform: scale(0.9); }
+@media (pointer: coarse) { .ds-note-colors-swatches { grid-template-columns: repeat(5, 40px); } .ds-note-color { width: 40px; height: 40px; } }

@@ -5,10 +5,13 @@
 
 import { EditorView } from '@codemirror/view'
 import type { EditorState } from '@codemirror/state'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type KeyboardEvent } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react'
+import { useDismissable } from '../../headless/overlay'
 import { Icon } from '../Icon'
 import type { IconName } from '../icons'
-import { insertLink, setHeading, setListKind, toggleWrap } from './commands'
+import { insertLink, lastColor, setColor, setHeading, setListKind, toggleWrap } from './commands'
+import { NOTE_COLORS, NOTE_COLOR_LABEL, type ColorKind, type NoteColor } from '../../core/noteColors'
+import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
 import { createNoteState, type EditorActivity } from './editor'
@@ -30,6 +33,8 @@ export interface NoteEditorHandle {
   replaceText: (text: string) => void
   /** Aplica um comando de formatação à seleção (cápsula). */
   format: (cmd: FormatCommand) => void
+  /** Pinta a seleção (cor das letras ou do fundo) com uma cor da paleta; `null` tira a cor. */
+  setColor: (kind: ColorKind, color: NoteColor | null) => void
   /** Troca o conteúdo de um cartão dos agentes (o modal salvou). `false` se o cartão não está mais na nota. */
   replaceCard: (key: CardKey, content: string) => boolean
 }
@@ -185,6 +190,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       v.setState(stateFor(currentId.current, text))
     },
     format: (cmd) => { const v = viewRef.current; if (v) COMMANDS[cmd](v) },
+    setColor: (kind, color) => { const v = viewRef.current; if (v) setColor(v, kind, color) },
     replaceCard: (key, content) => { const v = viewRef.current; return v ? replaceCardContent(v, key, content) : false },
   }), [stateFor])
 
@@ -206,18 +212,92 @@ const BUTTONS: Array<{ cmd: FormatCommand; icon: IconName; label: string } | 'se
   { cmd: 'link', icon: 'link', label: 'Link (Ctrl+Shift+K)' },
 ]
 
+// ── seletor de cores (cor das letras e do fundo, estilo Notion) ──────────────────────────────────────────────────
+
+export interface ColorMenuProps {
+  /** Escolheu uma cor (ou `null` = "Padrão", tira a cor daquele tipo). */
+  onPick: (kind: ColorKind, color: NoteColor | null) => void
+  onClose: () => void
+  className?: string
+}
+
+/**
+ * Duas linhas de cores — "Cor do texto" (um "A" pintado) e "Cor do fundo" (um quadradinho pintado) — mais "Padrão"
+ * em cada linha. As amostras usam as mesmas classes do editor, então mostram exatamente o tom que vai aparecer no texto
+ * (claro ou escuro). Setas andam entre as opções; Esc fecha. Os botões não roubam o foco do texto ao clicar.
+ */
+export function ColorMenu({ onPick, onClose, className }: ColorMenuProps) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  // Abriu: o foco vai para a primeira opção (teclado já sai navegando).
+  useEffect(() => { boxRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }) }, [])
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return }
+    const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: NOTE_COLORS.length + 1, ArrowUp: -(NOTE_COLORS.length + 1) }
+    if (!(e.key in keys)) return
+    e.preventDefault()
+    const items = [...(boxRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    const i = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = items[Math.min(items.length - 1, Math.max(0, i + keys[e.key]))]
+    next?.focus()
+  }
+  const row = (kind: ColorKind, title: string) => (
+    <div className="ds-note-colors-row" role="group" aria-label={title}>
+      <span className="ds-note-colors-title">{title}</span>
+      <div className="ds-note-colors-swatches">
+        <button type="button" role="menuitem" className="ds-note-color" aria-label={`${title}: padrão`} title="Padrão"
+          onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(kind, null)}>
+          {kind === 'text' ? <span className="ds-note-color-a">A</span> : <span className="ds-note-color-sq is-none" />}
+        </button>
+        {NOTE_COLORS.map((c) => (
+          <button key={c} type="button" role="menuitem" className="ds-note-color" aria-label={`${title}: ${NOTE_COLOR_LABEL[c]}`} title={NOTE_COLOR_LABEL[c]}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(kind, c)}>
+            {kind === 'text'
+              ? <span className={`ds-note-color-a ${colorClass('text', c)}`}>A</span>
+              : <span className={`ds-note-color-sq ${colorClass('bg', c)}`} />}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+  return (
+    <div ref={boxRef} className={`ds-note-colors ${className ?? ''}`.trim()} role="menu" aria-label="Cores" onKeyDown={onKeyDown}>
+      {row('text', 'Cor do texto')}
+      {row('bg', 'Cor do fundo')}
+    </div>
+  )
+}
+
 export interface FormatBarProps {
   onFormat: (cmd: FormatCommand) => void
+  /** Cores do texto/fundo. Sem isto a cápsula não mostra os botões de cor. */
+  onColor?: (kind: ColorKind, color: NoteColor | null) => void
   /** Cápsula aberta (botões visíveis) ou recolhida (só o botão de abrir). */
   open: boolean
   onToggle: () => void
   className?: string
 }
 
-export function FormatBar({ onFormat, open, onToggle, className }: FormatBarProps) {
-  const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape' && open) onToggle() }
+export function FormatBar({ onFormat, onColor, open, onToggle, className }: FormatBarProps) {
+  const [colors, setColors] = useState(false)
+  // A "última cor" mora fora do React (commands.ts); este contador só força a cápsula a redesenhar o "A" depois de pintar.
+  const [, redraw] = useState(0)
+  const paint = (kind: ColorKind, c: NoteColor | null) => { onColor?.(kind, c); redraw((n) => n + 1) }
+  const wrapRef = useRef<HTMLDivElement>(null)
+  // Menu de cores aberto: clicar fora ou Esc fecha (o Esc não chega a recolher a cápsula).
+  useDismissable(wrapRef, () => setColors(false), colors)
+  // A cápsula recolheu: o menu de cores vai junto.
+  useEffect(() => { if (!open) setColors(false) }, [open])
+  const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && !colors) onToggle() }
+  const last = lastColor()
+  const lastLabel = `Repetir a cor (${last.kind === 'text' ? 'texto' : 'fundo'} ${NOTE_COLOR_LABEL[last.color].toLowerCase()}) · Ctrl+Shift+L`
+  // A cápsula rola na horizontal quando falta espaço, o que cortaria um menu dentro dela: por isso o menu de cores
+  // fica num invólucro de fora (posicionado acima da cápsula), e a classe da tela vai para esse invólucro.
   return (
-    <div className={`ds-note-capsule ${className ?? ''}`.trim()} role="toolbar" aria-label="Formatação do texto" onKeyDown={onKeyDown}>
+    <div ref={wrapRef} className={`ds-note-capwrap ${className ?? ''}`.trim()}>
+      {colors && onColor && (
+        <ColorMenu className="ds-note-capcolors" onClose={() => setColors(false)} onPick={(kind, c) => { setColors(false); paint(kind, c) }} />
+      )}
+    <div className="ds-note-capsule" role="toolbar" aria-label="Formatação do texto" onKeyDown={onKeyDown}>
       {open && (
         <div className="ds-note-cap-group">
           {BUTTONS.map((b, i) => b === 'sep'
@@ -229,11 +309,26 @@ export function FormatBar({ onFormat, open, onToggle, className }: FormatBarProp
                 <Icon name={b.icon} size={16} />
               </button>
             ))}
+          {onColor && (
+            <>
+              <span className="ds-note-cap-sep" aria-hidden="true" />
+              {/* "A" na última cor usada: um clique repete a cor na seleção */}
+              <button type="button" className="ds-note-cap-btn" aria-label={lastLabel} title={lastLabel}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => paint(last.kind, last.color)}>
+                <span className={`ds-note-color-a ${colorClass(last.kind, last.color)}`}>A</span>
+              </button>
+              <button type="button" className="ds-note-cap-btn" aria-label="Cores do texto e do fundo" title="Cores do texto e do fundo" aria-haspopup="menu" aria-expanded={colors}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => setColors((v) => !v)}>
+                <Icon name="palette" size={16} />
+              </button>
+            </>
+          )}
         </div>
       )}
       <button type="button" className="ds-note-cap-btn ds-note-cap-toggle" aria-expanded={open} aria-label={open ? 'Recolher formatação' : 'Mostrar formatação'} onClick={onToggle}>
         <Icon name="font" size={16} />
       </button>
+    </div>
     </div>
   )
 }

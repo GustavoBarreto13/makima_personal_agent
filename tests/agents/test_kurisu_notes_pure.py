@@ -312,3 +312,27 @@ def test_modelos_de_exemplo_renderizam_sem_variavel_sobrando():
 
 def test_caminho_da_nota_do_dia():
     assert templates.daily_path("2026-12-04") == "Notas do dia/2026-12-04.md"
+
+
+# ── cores do texto/fundo (estilo Notion): as etiquetas HTML não viram tag, título, prévia nem palavra ───────────
+
+_COR = '# Plano <span style="color:#D44C47">urgente</span>\n\nHoje <mark style="background:#FDEBEC"><span style="color:#D44C47">nada</span></mark> mais #real'
+
+
+def test_strip_colors_tira_as_etiquetas_e_mantem_o_texto():
+    assert mdparse.strip_colors('a <span style="color:#448361">b</span> c') == "a b c"
+    # mark com span dentro (fundo + texto no mesmo trecho)
+    assert mdparse.strip_colors('<mark style="background:#FDEBEC"><span style="color:#D44C47">x</span></mark>') == "x"
+    # fora do formato (sem hex de 6 dígitos) fica como está
+    assert mdparse.strip_colors('<span style="color:red">x</span>') == '<span style="color:red">x</span>'
+
+
+def test_hex_da_cor_nao_vira_tag():
+    assert mdparse.extract_tags(_COR) == ["real"]
+
+
+def test_titulo_previa_palavras_e_sumario_sem_html_de_cor():
+    assert mdparse.extract_title(_COR) == "Plano urgente"
+    assert mdparse.preview(_COR) == "Hoje nada mais"
+    assert mdparse.word_count(_COR) == 6  # Plano urgente Hoje nada mais real
+    assert mdparse.outline(_COR)[0]["text"] == "Plano urgente"

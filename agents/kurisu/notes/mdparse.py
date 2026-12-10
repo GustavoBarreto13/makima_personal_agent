@@ -33,6 +33,10 @@ _LINK_RE = re.compile(r"(!?)\[\[([^\]\n|#]*)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]
 _MD_LINK_RE = re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)")
 _TASK_RE = re.compile(r"^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$", re.M)
 _BLANK_RE = re.compile(r"[^\n]")
+# Cor do texto/fundo (estilo Notion), no formato HTML que o Obsidian pinta sozinho:
+# <span style="color:#D44C47">texto</span> e <mark style="background:#FDEBEC">texto</mark>.
+# Uma linha só, sem aninhar o mesmo tipo. Espelho de COLOR_SPAN_RE em design/core/noteColors.ts.
+_COLOR_RE = re.compile(r'<(span|mark) style="(?:color|background(?:-color)?):\s*#[0-9a-fA-F]{6};?">([^<\n]*?)</\1>')
 
 
 def split_frontmatter(md: str) -> tuple[str | None, str]:
@@ -85,6 +89,22 @@ def parse_frontmatter(md: str) -> dict:
     return out
 
 
+def strip_colors(md: str) -> str:
+    """Tirar as etiquetas de cor (``<span style="color:#…">``/``<mark style="background:#…">``), mantendo o texto.
+
+    Sem isto o ``#D44C47`` de dentro do estilo viraria uma #tag, e a prévia/busca mostrariam o HTML.
+
+    Example:
+        >>> strip_colors('um <span style="color:#D44C47">aviso</span> aqui')
+        'um aviso aqui'
+    """
+    prev = None
+    # Repete até estabilizar: um <mark> pode conter um <span> (cor do texto + cor do fundo no mesmo trecho).
+    while prev != md:
+        prev, md = md, _COLOR_RE.sub(r"\2", md)
+    return md
+
+
 def strip_code(md: str) -> str:
     """Tirar blocos e trechos de código, que nunca contam como texto da nota."""
     return _INLINE_CODE_RE.sub("", _FENCE_RE.sub("", md))
@@ -92,7 +112,7 @@ def strip_code(md: str) -> str:
 
 def extract_tags(md: str) -> list[str]:
     """Tags da nota (minúsculas, sem repetição, na ordem em que aparecem), fora de código e do frontmatter."""
-    text = _WIKILINK_RE.sub(" ", strip_code(strip_frontmatter(md)))
+    text = _WIKILINK_RE.sub(" ", strip_code(strip_colors(strip_frontmatter(md))))
     seen: dict[str, None] = {}
     for m in _TAG_RE.finditer(text):
         seen.setdefault(m.group(1).lower(), None)
@@ -101,7 +121,7 @@ def extract_tags(md: str) -> list[str]:
 
 def plain_text(md: str) -> str:
     """Texto "de ler": sem sintaxe de link, wikilink, token de agente nem marcadores."""
-    t = strip_code(md)
+    t = strip_code(strip_colors(md))
     t = re.sub(r"!\[\[[^\]\n]*\]\]", " ", t)
     t = re.sub(r"\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]", r"\1", t)
     t = re.sub(r"@?\[([^\]\n]*)\]\([^)\n]*\)", r"\1", t)
@@ -121,7 +141,7 @@ def reading_minutes(words: int) -> int:
 
 def extract_title(md: str) -> str:
     """Título: o primeiro ``# Título``; senão a primeira linha com texto; senão "Sem título"."""
-    body = strip_frontmatter(md)
+    body = strip_colors(strip_frontmatter(md))
     h1 = re.search(r"^#\s+(.+?)\s*#*\s*$", body, flags=re.M)
     if h1:
         return h1.group(1)
@@ -135,7 +155,7 @@ def extract_title(md: str) -> str:
 
 def preview(md: str, max_len: int = 110) -> str:
     """Prévia curta para a lista: o texto depois do título, limpo linha a linha (sem tags nem sintaxe de Markdown)."""
-    lines = [l.strip() for l in strip_code(strip_frontmatter(md)).split("\n")]
+    lines = [l.strip() for l in strip_code(strip_colors(strip_frontmatter(md))).split("\n")]
     idx = next((i for i, l in enumerate(lines) if re.match(r"^#\s+", l)), -1)
     parts: list[str] = []
     for line in lines[idx + 1:]:
@@ -165,7 +185,7 @@ def outline(md: str) -> list[dict]:
         elif in_fence is None:
             m = re.match(r"^(#{1,3})\s+(.+?)\s*#*\s*$", line)
             if m:
-                out.append({"level": len(m.group(1)), "text": m.group(2), "from": offset})
+                out.append({"level": len(m.group(1)), "text": strip_colors(m.group(2)), "from": offset})
         offset += len(line) + 1
     return out
 

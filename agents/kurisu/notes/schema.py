@@ -33,7 +33,7 @@ _ADVISORY_KEY = 780_001
 # 7 = `kurisu_merges` (mesclas por IA do espelho, com as duas versões originais), só tabela nova.
 # 8 = a prévia da lista passou a ser limpa linha a linha (sem `- [x]`, tabela nem callout): a subida recalcula a coluna.
 # 9 = fatia 7a: `kurisu_folder_prefs` (ordem + espaço Trabalho/Pessoal por pasta) e `kurisu_tag_prefs` (ordem das tags), só tabelas novas.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0
@@ -104,6 +104,29 @@ def _migrate(conn, cur) -> None:
                 cur.execute("UPDATE kurisu_notes SET preview = %s WHERE id = %s", (new, note_id))
                 changed += 1
         logger.info("Caderno: schema → 8, %s prévia(s) recalculada(s).", changed)
+    if version < 10:
+        # Cores do texto/fundo (<span style="color:#…">/<mark style="background:#…">): o título, a prévia, as palavras,
+        # a busca e as tags passaram a ignorar essas etiquetas (antes o "#D44C47" do estilo virava #tag). Só as notas
+        # que têm a etiqueta são recalculadas; não é edição do usuário (updated_at e last_source ficam).
+        import json  # noqa: PLC0415
+
+        from agents.kurisu.notes import tools  # noqa: PLC0415 — evita ciclo: tools importa este módulo
+
+        cur.execute("SELECT id, body_md FROM kurisu_notes WHERE body_md ~ '<(span|mark) style='")
+        rows = cur.fetchall()
+        for note_id, body in rows:
+            d = tools._derive(body or "")
+            cur.execute(
+                """UPDATE kurisu_notes SET title = %s, title_norm = %s, preview = %s, frontmatter = %s::jsonb,
+                          search_text = %s, search_vec = to_tsvector('portuguese', %s), word_count = %s
+                    WHERE id = %s""",
+                (d["title"], d["title_norm"], d["preview"], json.dumps(d["frontmatter"]), d["search_text"],
+                 d["search_text"], d["words"], note_id),
+            )
+            cur.execute("DELETE FROM kurisu_note_tags WHERE note_id = %s", (note_id,))
+            for tag in d["tags"]:
+                cur.execute("INSERT INTO kurisu_note_tags (note_id, tag) VALUES (%s, %s) ON CONFLICT DO NOTHING", (note_id, tag))
+        logger.info("Caderno: schema → 10, %s nota(s) com cor reindexada(s).", len(rows))
     cur.execute(
         "INSERT INTO kurisu_meta (key, value) VALUES ('schema_version', %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
         (str(SCHEMA_VERSION),),

@@ -43,7 +43,7 @@ def _mundo():
 
 
 def test_schema_v9_cria_as_duas_tabelas(banco):
-    assert schema.SCHEMA_VERSION == 9
+    assert schema.SCHEMA_VERSION >= 9  # a v10 (cores) não mexe nestas tabelas
     _nota("x")
     T.set_tree_order("tag", "", ["a"])
     with T._cursor() as cur:

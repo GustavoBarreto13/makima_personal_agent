@@ -5,7 +5,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { EditorState, Prec, StateField, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
-import { insertLink, nestList, pasteUrlAsLink, setHeading, toggleWrap } from './commands'
+import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
 import { notebookCompletions, type CompletionData } from './completions'
 import { livePreview, toggleTaskAt, type LivePreviewOptions } from './livePreview'
@@ -44,6 +44,8 @@ const formatKeymap = keymap.of([
   { key: 'Mod-Shift-h', run: (v) => toggleWrap(v, '==') },
   // Ctrl+K é a paleta de comandos do app; o link do editor fica em Ctrl+Shift+K.
   { key: 'Mod-Shift-k', run: (v) => insertLink(v) },
+  // Repete a última cor usada (texto ou fundo). Ctrl+Shift+C seria o natural, mas o Chrome usa para o inspetor.
+  { key: 'Mod-Shift-l', run: (v) => repeatLastColor(v) },
   { key: 'Mod-Alt-1', run: (v) => setHeading(v, 1) },
   { key: 'Mod-Alt-2', run: (v) => setHeading(v, 2) },
   { key: 'Mod-Alt-3', run: (v) => setHeading(v, 3) },

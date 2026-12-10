@@ -271,6 +271,14 @@ export function runContrast() {
     add('star-deep sobre card (nota)', col('star-deep'), card, 4.5)
     add('star sobre card (estrelas)', col('star'), card, 1.8)
     add('card sobre ink-1 (toast)', card, col('ink-1'), 4.5)
+    // cores do texto/fundo das notas (Caderno, estilo Notion): letra colorida sobre a folha, texto normal sobre o
+    // fundo colorido e letra colorida sobre o fundo da mesma cor
+    for (const c of ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red']) {
+      const bg = over(col(`editor-bg-${c}`), card)
+      add(`editor-ink-${c} sobre card (cor do texto na nota)`, col(`editor-ink-${c}`), card, 4.5)
+      add(`ink-1 sobre editor-bg-${c} (cor do fundo na nota)`, col('ink-1'), bg, 4.5)
+      add(`editor-ink-${c} sobre editor-bg-${c}`, col(`editor-ink-${c}`), bg, 4.5)
+    }
     t.chart[theme].forEach((c, i) => add(`gráfico categórico ${i + 1} sobre card`, parseColor(c), card, 3))
     add('gráfico positivo sobre card', parseColor(t.chart.positive[theme]), card, 3)
     add('gráfico negativo sobre card', parseColor(t.chart.negative[theme]), card, 3)

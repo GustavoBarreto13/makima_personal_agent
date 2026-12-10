@@ -7,6 +7,7 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { EditorState, StateField, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { findColorSpans } from '../../core/noteColors'
 import { TAG_RE } from '../../core/notes'
 
 /** Para onde aponta um `[[link]]`: o nome (ou caminho) escrito e, se houver, o `#título` da seção. */
@@ -215,11 +216,23 @@ class RuleWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
-// Inline mínimo dentro da célula da tabela: **negrito**, _itálico_, `código`, ==marca-texto==. Só nós de texto: sem innerHTML.
+/** Classes que pintam um trecho colorido (cor do texto ou do fundo) com os tokens do DS — nunca com o hex do arquivo. */
+export function colorClass(kind: 'text' | 'bg', color: string): string {
+  return kind === 'text' ? `nb-ink nb-ink-${color}` : `nb-bgc nb-bgc-${color}`
+}
+
+// Inline mínimo dentro da célula da tabela: **negrito**, _itálico_, `código`, ==marca-texto== e as cores
+// (<span style="color:#…">/<mark style="background:#…">). Só nós de texto: sem innerHTML.
 function inlineInto(parent: HTMLElement, text: string) {
-  for (const part of text.split(/(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`|==[^=]+==)/g)) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`|==[^=]+==|<(?:span|mark) style="[^"\n]*">[^<\n]*<\/(?:span|mark)>)/g)) {
     if (!part) continue
     const wrap = (tag: string, cls: string, inner: string) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = inner; parent.append(el) }
+    const color = part.startsWith('<') ? findColorSpans(part)[0] : undefined
+    if (color) {
+      // cor da paleta: pinta com o token; hex desconhecido: mostra só o texto de dentro, sem cor
+      wrap('span', color.color ? colorClass(color.kind, color.color) : '', part.slice(color.innerFrom, color.innerTo))
+      continue
+    }
     if (/^\*\*.+\*\*$/.test(part)) wrap('strong', '', part.slice(2, -2))
     else if (/^_.+_$/.test(part)) wrap('em', '', part.slice(1, -1))
     else if (/^`.+`$/.test(part)) wrap('code', 'nb-code', part.slice(1, -1))
@@ -415,7 +428,30 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
     },
   })
 
-  // Passe de tokens (fora de código e fora de tabela renderizada).
+  // Passe das cores (estilo Notion): <span style="color:#…">texto</span> e <mark style="background:#…">texto</mark>.
+  // O texto de dentro ganha a cor da paleta (tokens do DS, claro/escuro); as etiquetas somem. Como são longas, elas
+  // só aparecem (em cor de sintaxe) quando a seleção pega a própria etiqueta, não quando o cursor está no texto.
+  // Hex fora da paleta: nada é pintado nem escondido (fica o HTML cru, para a pessoa ver o que está no arquivo).
+  const colorTags: Array<[number, number]> = []
+  for (let n = 1; n <= doc.lines; n++) {
+    const line = doc.line(n)
+    if (!line.text.includes('<')) continue
+    for (const s of findColorSpans(line.text)) {
+      const from = line.from + s.from
+      const innerFrom = line.from + s.innerFrom
+      const innerTo = line.from + s.innerTo
+      const to = line.from + s.to
+      if (inCode(from) || renderedTables.some(([a, b]) => from >= a && to <= b)) continue
+      // As etiquetas guardam um "#hex" que não pode virar #tag no passe seguinte.
+      colorTags.push([from, innerFrom], [innerTo, to])
+      if (!s.color) continue
+      if (innerTo > innerFrom) deco.push(mark(colorClass(s.kind, s.color)).range(innerFrom, innerTo))
+      const onTag = sel.some((r) => (r.from < innerFrom && r.to > from) || (r.from < to && r.to > innerTo))
+      if (onTag) { syntax(from, innerFrom); syntax(innerTo, to) } else { hide(from, innerFrom); hide(innerTo, to) }
+    }
+  }
+
+  // Passe de tokens (fora de código, de tabela renderizada e das etiquetas de cor).
   for (let n = 1; n <= doc.lines; n++) {
     const line = doc.line(n)
     if (!/[#=\[@]/.test(line.text)) continue
@@ -424,6 +460,7 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
       const from = line.from + (m.index ?? 0)
       const to = from + m[0].length
       if (inCode(from) || renderedTables.some(([a, b]) => from >= a && to <= b)) continue
+      if (colorTags.some(([a, b]) => from >= a && from < b)) continue
       const active = touches(from, to)
       if (g.embed) {
         if (active) { deco.push(mark('nb-syntax nb-embed-raw').range(from, to)) } else { const r = Decoration.replace({ widget: new EmbedWidget(g.embedTarget.trim(), opts.embedInfo, opts.attachment) }).range(from, to); deco.push(r); hidden.push(r) }

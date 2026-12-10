@@ -111,3 +111,25 @@ def test_schema_sql_tem_sintaxe_valida():
 
     sql = (Path(T.__file__).with_name("schema_pg.sql")).read_text(encoding="utf-8")
     assert len(pglast.parse_sql(sql)) >= 10
+
+
+def test_migracao_v10_das_cores_tem_sql_valido():
+    """Schema 9 → 10: reindexa só as notas com etiqueta de cor; todo SQL emitido passa no parser do Postgres."""
+    from agents.kurisu.notes import schema
+
+    log: list[str] = []
+
+    class _CurMigra:
+        def execute(self, sql, params=None):
+            log.append(sql)
+
+        def fetchone(self):
+            return ("9",)  # a versão gravada no banco
+
+        def fetchall(self):
+            return [("n1", '# Plano <span style="color:#D44C47">x</span> #real')]
+
+    schema._migrate(None, _CurMigra())  # noqa: SLF001
+    assert any("kurisu_note_tags" in s for s in log)
+    for sql in log:
+        pglast.parse_sql(re.sub(r"%s", "$1", sql))
