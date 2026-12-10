@@ -89,6 +89,13 @@ export interface KurisuCtx {
   syncEnabled: boolean
   /** Abre o diálogo de sincronização com o Obsidian. */
   openSync: () => void
+  /**
+   * Modo zen: some a lista de notas e também o menu, o topo e a barra de baixo do app, ficando só a folha.
+   * Mora no shell (e não na tela de notas) porque quem esconde o menu e o topo é o AppShell.
+   */
+  zen: boolean
+  /** Liga, desliga ou alterna o modo zen (aceita valor ou função, como um `setState`). */
+  setZen: (v: boolean | ((cur: boolean) => boolean)) => void
 }
 
 export const KurisuContext = createContext<KurisuCtx | null>(null)

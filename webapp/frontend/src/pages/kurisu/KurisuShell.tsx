@@ -170,6 +170,12 @@ function KurisuApp() {
   }, [goto, reload])
   const newFromTemplate = useCallback(() => setTemplatePicker(true), [])
 
+  // Modo zen (Ctrl+\ na nota). Só vale com uma nota aberta: sem nota, não há folha para ficar sozinha na tela.
+  const [zen, setZen] = useState(false)
+  const immersive = zen && route.view === 'notes' && !!route.noteId
+  // Saiu da nota (voltou à lista, foi ao Início…)? O zen desliga, para a lista não voltar escondida depois.
+  useEffect(() => { if (!(route.view === 'notes' && route.noteId)) setZen(false) }, [route.view, route.noteId])
+
   const openQuick = useCallback(() => setQuick(true), [])
   const newFolder = useCallback((initial = '') => setFolderDialog({ initial }), [])
   useHotkeys([{ keys: 'mod+o', global: true, handler: (e) => { e.preventDefault(); setQuick(true) } }])
@@ -177,7 +183,8 @@ function KurisuApp() {
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
     justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync])
+    zen: immersive, setZen,
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 
   const nav: NavGroup[] = [{
     label: 'Caderno',
@@ -206,6 +213,7 @@ function KurisuApp() {
         active={route.view}
         onNavigate={onNavigate}
         mobileTabs={['home', 'notes', 'trash']}
+        immersive={immersive}
         primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
         title={TITLES[route.view]}
         topbarExtra={

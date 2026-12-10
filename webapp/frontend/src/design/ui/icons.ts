@@ -14,7 +14,7 @@ import {
   Ban, Building2, MonitorPlay, RadioTower,
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
   GripVertical, Heading2, Hourglass, Italic, Lightbulb, ListOrdered, ListTodo, ListTree, Lock, LockOpen, Notebook, PanelRight, Pin, Quote, Sunset,
-  Table, TreePine, AlarmClock, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, type LucideIcon,
+  Table, TreePine, AlarmClock, Maximize2, Minimize2, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, type LucideIcon,
 } from 'lucide-react'
 
 export const ICONS = {
@@ -51,6 +51,8 @@ export const ICONS = {
   archive: Archive, restore: ArchiveRestore, work: Briefcase, personal: House, blocked: Lock, unblocked: LockOpen,
   waiting: Hourglass, defer: CalendarClock, 'follow-up': AlarmClock, dependency: GitBranch, template: Files, history: History,
   subtasks: ListTree, drag: GripVertical, checklist: ListTodo, 'detail-panel': PanelRight, logbook: Notebook, pin: Pin,
+  // modo imersivo/zen: entrar (abrir a tela toda) e sair (voltar ao menu)
+  zen: Maximize2, 'zen-exit': Minimize2,
   insight: Lightbulb, lunch: Coffee, sleep: BedDouble, evening: Sunset,
   // editor de Markdown (notas das tarefas): barra de formatação
   bold: Bold, italic: Italic, code: Code, quote: Quote, table: Table, heading: Heading2, 'list-ordered': ListOrdered,

@@ -1,7 +1,7 @@
 // A nota aberta: editor em live preview com gravação automática, estado de gravação, sumário, versões,
 // mover/renomear, fixar e apagar (com Desfazer). O texto vive dentro do editor; o React só vê o texto com debounce.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, ErrorState, Icon, IconButton, LoadingState, Menu, type MenuItem } from '../../../design'
 import { readingMinutes, extractOutline, type OutlineItem } from '../../../design/core/notes'
@@ -416,6 +416,19 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   const isLinked = typeof note?.frontmatter?.agente === 'string'
 
+  // Trocar de nota: a folha nova sobe de leve (ds-rise). Reinicia a animação tirando e pondo a classe, em vez de
+  // recriar o editor (recriar perderia o cursor e o histórico de desfazer). Depende só do id da nota mostrada,
+  // então salvar ou editar não dispara nada.
+  const docRef = useRef<HTMLDivElement>(null)
+  const shownId = note?.id
+  useLayoutEffect(() => {
+    const el = docRef.current
+    if (!el || !shownId) return
+    el.classList.remove('kr-enter')
+    void el.offsetWidth // força o navegador a "esquecer" a animação anterior antes de começar a nova
+    el.classList.add('kr-enter')
+  }, [shownId])
+
   const menuItems: MenuItem[] = [
     { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void openAi('summary') },
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
@@ -449,7 +462,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
         <IconButton icon="pin" label={note.pinned ? 'Soltar a nota' : 'Fixar a nota'} aria-pressed={note.pinned} onClick={() => void togglePin()} />
         <IconButton icon="info" label="Informações e sumário" aria-expanded={info} onClick={toggleInfo} />
-        <IconButton icon="detail-panel" className="kr-focusbtn" label={focus ? 'Mostrar colunas (Ctrl+\\)' : 'Modo foco (Ctrl+\\)'} aria-pressed={focus} onClick={onFocus} />
+        {/* Modo zen: no zen o botão vira "Sair" (é o caminho visível de volta, já que o menu do app some junto). */}
+        <IconButton icon={focus ? 'zen-exit' : 'zen'} className="kr-focusbtn" label={focus ? 'Sair do modo zen (Esc)' : 'Modo zen (Ctrl+\\)'} aria-pressed={focus} onClick={onFocus} />
         <span className="kr-menu">
           <IconButton icon="more" label="Mais ações da nota" aria-expanded={menu} onClick={() => setMenu((v) => !v)} />
           {menu && <Menu label="Ações da nota" items={menuItems} onClose={() => setMenu(false)} />}
@@ -467,7 +481,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
       {/* A mesa (fundo) com a folha da nota por cima; as conexões ficam embaixo da folha, como notas de rodapé. */}
       <div className="kr-canvas" aria-label="Editor">
-        <div className="kr-doc">
+        <div ref={docRef} className="kr-doc">
           <article className="kr-page">
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             <NoteEditor

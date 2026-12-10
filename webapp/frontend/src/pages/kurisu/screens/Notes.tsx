@@ -1,5 +1,6 @@
 // Notas: lista | editor (as pastas e tags moram na barra lateral do shell). No celular é uma coluna por vez (lista → nota).
-// Ctrl+\ recolhe a lista (modo foco) e deixa só o texto.
+// Ctrl+\ liga o modo zen: some a lista e também o menu e o topo do app, ficando só a folha. Esc sai.
+// O estado do zen mora no shell (`k.zen`), porque quem esconde o menu e o topo é o AppShell.
 
 import { useState, type KeyboardEvent } from 'react'
 import { Button, IconButton, Kbd, Menu, Page, type MenuItem } from '../../../design'
@@ -22,7 +23,8 @@ const flat = (nodes: TreeNode[]): TreeNode[] => nodes.flatMap((n) => [n, ...flat
 export function Notes() {
   const k = useKurisu()
   const { filter, noteId } = k.route
-  const [focus, setFocus] = useState(false)
+  // "focus" aqui é o modo zen do shell (só fica ligado com uma nota aberta).
+  const focus = k.zen
   const [dialog, setDialog] = useState<Dialog>(null)
   const [folderMenu, setFolderMenu] = useState(false)
   const [whereMenu, setWhereMenu] = useState(false)
@@ -32,7 +34,11 @@ export function Notes() {
 
   const pick = (f: NoteFilter) => k.goto({ view: 'notes', filter: f })
   const onKeyDown = (e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); setFocus((f) => !f) }
+    if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); k.setZen((f) => !f); return }
+    // Esc sai do zen, mas só se ninguém usou a tecla antes (menu de sugestões do editor, popover, diálogo…).
+    // Menus e popovers fecham com Esc pelo documento (depois deste handler): dentro deles, o Esc é só deles.
+    const inOverlay = e.target instanceof Element && e.target.closest('[role="menu"], [role="dialog"], [role="listbox"], .kr-pop')
+    if (e.key === 'Escape' && focus && !e.defaultPrevented && !inOverlay) { e.preventDefault(); k.setZen(false) }
   }
 
   const currentFolder = filter.kind === 'folder' ? filter.path : ''
@@ -101,7 +107,7 @@ export function Notes() {
 
         <main className="kr-col-note">
           {noteId
-            ? <NoteWorkspace noteId={noteId} onBack={() => k.goto({ view: 'notes', filter })} focus={focus} onFocus={() => setFocus((f) => !f)} tooltipParent={root} />
+            ? <NoteWorkspace noteId={noteId} onBack={() => k.goto({ view: 'notes', filter })} focus={focus} onFocus={() => k.setZen((f) => !f)} tooltipParent={root} />
             : <BlankSheet onNew={() => void k.newNote({ folder: currentFolder })} onDaily={() => void k.openDaily()} />}
         </main>
       </div>

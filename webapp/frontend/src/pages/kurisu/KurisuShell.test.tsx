@@ -171,3 +171,28 @@ describe('Espaço Trabalho/Pessoal', () => {
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'personal'))
   })
 })
+
+describe('Modo zen', () => {
+  it('Ctrl+\\ numa nota esconde o menu e o topo do app; Esc volta', async () => {
+    const user = open('#nota/n1')
+    // Sem editor neste teste (a leitura falha): o "tentar de novo" serve de ponto de foco dentro da tela de notas.
+    const retry = await screen.findByRole('button', { name: /tentar de novo/i })
+    retry.focus()
+    const app = document.querySelector('.ds-app') as HTMLElement
+    expect(app.hasAttribute('data-ds-immersive')).toBe(false)
+    await user.keyboard('{Control>}\\{/Control}')
+    expect(app.getAttribute('data-ds-immersive')).toBe('true')
+    expect(document.querySelector('.kr-notes')!.getAttribute('data-focus')).toBe('true')
+    await user.keyboard('{Escape}')
+    expect(app.hasAttribute('data-ds-immersive')).toBe(false)
+    expect(document.querySelector('.kr-notes')!.getAttribute('data-focus')).toBe('false')
+  })
+
+  it('sem nota aberta o zen não liga (não há folha para ficar sozinha)', async () => {
+    const user = open('#notas')
+    await screen.findByRole('button', { name: 'Começar uma nota' })
+    screen.getByRole('button', { name: 'Começar uma nota' }).focus()
+    await user.keyboard('{Control>}\\{/Control}')
+    expect(document.querySelector('.ds-app')!.hasAttribute('data-ds-immersive')).toBe(false)
+  })
+})

@@ -45,6 +45,8 @@ export function DesignShell() {
   const [query, setQuery] = useState<{ q: string; nonce: number } | null>(null)
   const [art, setArt] = useState('default')
   const [phone, setPhone] = useState(false)
+  // Modo imersivo do AppShell (o "zen" do Caderno): o interruptor fica aqui fora da moldura, porque o menu some.
+  const [immersive, setImmersive] = useState(false)
   const [prefs, setPrefs] = usePrefs('hayate', { pr: true, kcal: false })
 
   const go = useCallback((v: string) => { setView(v as View); setDetailId(null) }, [])
@@ -108,6 +110,9 @@ export function DesignShell() {
       <div className="dp-bar">
         <div className="dp-title"><b>Padrão Makima</b><span>Referência viva, com um agente fictício (Hayate, treinos). Tudo é clicável.</span></div>
         <div className="dp-bar-right">
+          {/* O Toggle do DS só tem rótulo para leitor de tela; o texto ao lado diz o que ele liga. */}
+          <span className="dp-lbl" aria-hidden="true">Imersivo</span>
+          <Toggle label="Modo imersivo" checked={immersive} onChange={setImmersive} />
           <SegmentedControl label="Tamanho da tela" value={phone ? 'phone' : 'desk'} onChange={(v) => setPhone(v === 'phone')} options={[{ value: 'desk', label: 'Computador', icon: 'desktop' }, { value: 'phone', label: 'Celular', icon: 'phone' }]} />
           <button type="button" className="ds-btn ds-ghost ds-sm" onClick={() => navigate('/')}>Sair</button>
         </div>
@@ -116,6 +121,7 @@ export function DesignShell() {
         <div className={`dp-frame${phone ? ' dp-phone' : ''}`}>
           <AppShell
             embedded
+            immersive={immersive}
             agent={{ id: 'hayate', name: 'Hayate', subtitle: 'Treinos · Corpo', hue: 300, chroma: 0.17, portrait: null }}
             extraAgents={[{ id: 'hayate', name: 'Hayate', domain: 'Treinos (exemplo)', hue: 300, route: '/design' }]}
             nav={NAV}

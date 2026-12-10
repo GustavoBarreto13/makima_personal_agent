@@ -45,6 +45,8 @@
   align-items: center;
   gap: 8px;
 }
+/* rótulo visível do interruptor "Modo imersivo" (o Toggle do DS só tem rótulo para leitor de tela) */
+.dp-lbl { font-size: var(--ds-text-sm); color: var(--ds-ink-3); }
 
 .dp-stage {
   flex: 1;

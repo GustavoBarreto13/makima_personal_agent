@@ -401,13 +401,14 @@ describe('StatsPage', () => {
 
 // ── AppShell ─────────────────────────────────────────────────────────────────
 
-function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}, art, navSlot }: { onGoAgent?: (r: string, a?: { id: string; name: string }) => void; onNavigate?: (id: string) => void; primary?: () => void; art?: string; navSlot?: React.ReactNode }) {
+function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}, art, navSlot, immersive }: { onGoAgent?: (r: string, a?: { id: string; name: string }) => void; onNavigate?: (id: string) => void; primary?: () => void; art?: string; navSlot?: React.ReactNode; immersive?: boolean }) {
   return (
     <AppShell
       embedded
       agent={{ id: 'nami', name: 'Nami', subtitle: 'Finanças' }}
       nav={[{ label: 'Seções', items: [{ id: 'home', label: 'Início', icon: 'home', key: 'h' }, { id: 'list', label: 'Lista', icon: 'list', key: 't' }] }]}
       navSlot={navSlot}
+      immersive={immersive}
       active="home"
       onNavigate={onNavigate}
       primary={{ label: 'Novo item', icon: 'add', key: 'n', onClick: primary }}
@@ -424,6 +425,21 @@ function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}
 }
 
 describe('AppShell', () => {
+  it('modo imersivo: marca a .ds-app e tira do alcance o menu, o topo, a barra de baixo e o botão +', () => {
+    setMockWidth(390)
+    const { container, rerender } = render(<Shell />)
+    const app = container.querySelector('.ds-app') as HTMLElement
+    expect(app.hasAttribute('data-ds-immersive')).toBe(false)
+    expect(container.querySelector('.ds-topbar')!.hasAttribute('inert')).toBe(false)
+    rerender(<Shell immersive />)
+    expect(app.getAttribute('data-ds-immersive')).toBe('true')
+    for (const sel of ['aside.ds-side', '.ds-topbar', '.ds-bottomnav', '.ds-fab']) expect(container.querySelector(sel)!.hasAttribute('inert')).toBe(true)
+    // o conteúdo da página continua lá
+    expect(screen.getByText('conteúdo da página')).toBeTruthy()
+    rerender(<Shell />)
+    expect(app.hasAttribute('data-ds-immersive')).toBe(false)
+    expect(container.querySelector('.ds-topbar')!.hasAttribute('inert')).toBe(false)
+  })
   it('anatomia fixa: marca, CTA, navegação, voltar à Makima e seletor de agentes', () => {
     render(<Shell />)
     expect(screen.getByRole('link', { name: /Voltar à Makima/ })).toBeTruthy()

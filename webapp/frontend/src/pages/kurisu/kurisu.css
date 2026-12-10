@@ -16,8 +16,12 @@
   flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: var(--kr-list) minmax(0, 1fr);
   background: var(--ds-card); color: var(--ds-ink-1);
 }
-.kr-notes[data-focus="true"] { grid-template-columns: 0 minmax(0, 1fr); }
-.kr-notes[data-focus="true"] .kr-col-list { visibility: hidden; overflow: hidden; border: 0; }
+/* Modo zen: a coluna da lista encolhe junto com o menu do app (mesmo ritmo do AppShell imersivo:
+   entrar devagar, sair rápido). A lista some primeiro e só reaparece com a coluna já aberta. */
+.kr-notes { transition: grid-template-columns var(--ds-dur-fast) var(--ds-ease-out); }
+.kr-col-list { transition: opacity var(--ds-dur-quick) var(--ds-ease-out) var(--ds-dur-quick); }
+.kr-notes[data-focus="true"] { grid-template-columns: 0 minmax(0, 1fr); transition-duration: var(--ds-dur-medium); }
+.kr-notes[data-focus="true"] .kr-col-list { visibility: hidden; overflow: hidden; border: 0; opacity: 0; transition: opacity var(--ds-dur-quick) var(--ds-ease-out), visibility 0s var(--ds-ease-linear) var(--ds-dur-quick); }
 
 /* ── barra lateral: pastas e tags (complementos do .ds-nav-item do shell, como a Kaguya) ───────────────────── */
 .kr-sn-sec { display: flex; flex-direction: column; gap: 2px; }
@@ -238,7 +242,6 @@
   .kr-notes[data-focus="true"] .kr-col-list { visibility: visible; }
   .kr-col-list { border-right: 0; }
   .kr-back { display: inline-flex; }
-    .kr-focusbtn { display: none; }
   /* no celular a folha vira a tela toda: sem mesa, raio nem sombra; a barra de largura não se aplica */
   .kr-doc { padding: 0; }
   .kr-page { max-width: none; min-height: 100%; padding: 1.4rem 1.2rem 8rem; border-radius: 0; box-shadow: none; }
@@ -367,3 +370,16 @@
 .kr-graph-pick-text span, .kr-graph-hint { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
 /* celular: o seletor de espaço entra no topo sem espremer o título (só ícones, mais justo) */
 @media (max-width: 640px) { .ds-tb-right { gap: 4px; } .ds-tb-right .ds-seg-compact button { padding-inline: 7px; } }
+
+/* ── movimento (catálogo do motion.css; "Reduzir animações" zera tudo pelos tokens) ─────────────────────────
+   Trocar de nota: a folha sobe de leve. Só `backwards` (sem `both`): ao terminar, a folha fica sem transform,
+   senão ela viraria referência de posição para os menus do editor. */
+.kr-doc.kr-enter { animation: ds-rise var(--ds-dur-fast) var(--ds-ease-out) backwards; }
+/* Lista e cartões do Início entram em sequência na primeira vez: 40 ms entre os 6 primeiros (< 300 ms no total);
+   os demais entram junto com o sexto. Itens que já estavam na tela não animam de novo (o React os mantém). */
+.kr-list-items > .kr-note, .kr-grid > .kr-card { animation: ds-rise var(--ds-dur-fast) var(--ds-ease-out) backwards; }
+.kr-list-items > .kr-note:nth-child(2), .kr-grid > .kr-card:nth-child(2) { animation-delay: var(--ds-dur-stagger); }
+.kr-list-items > .kr-note:nth-child(3), .kr-grid > .kr-card:nth-child(3) { animation-delay: calc(var(--ds-dur-stagger) * 2); }
+.kr-list-items > .kr-note:nth-child(4), .kr-grid > .kr-card:nth-child(4) { animation-delay: calc(var(--ds-dur-stagger) * 3); }
+.kr-list-items > .kr-note:nth-child(5), .kr-grid > .kr-card:nth-child(5) { animation-delay: calc(var(--ds-dur-stagger) * 4); }
+.kr-list-items > .kr-note:nth-child(n + 6), .kr-grid > .kr-card:nth-child(n + 6) { animation-delay: calc(var(--ds-dur-stagger) * 5); }

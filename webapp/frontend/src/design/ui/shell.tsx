@@ -298,12 +298,18 @@ export interface AppShellProps {
   topbarExtra?: ReactNode
   /** Substitui a lista de navegação da barra lateral (o `nav` segue valendo para paleta, atalhos e abas do celular). */
   navSlot?: ReactNode
+  /**
+   * Modo imersivo ("zen"): esconde a barra lateral, o topo, a barra de baixo e o botão flutuante do celular,
+   * deixando só o conteúdo. Quem liga e desliga é a tela (ex.: Ctrl+\ no Caderno); a tela também oferece um
+   * jeito visível de sair, porque o menu some junto.
+   */
+  immersive?: boolean
   children: ReactNode
 }
 
 export function AppShell({
   agent, nav, active, onNavigate, primary, title, subtitle, search, onGoAgent, preferences, commands = [], art, artValue,
-  embedded, extraAgents, mobileTabs, topbarExtra, navSlot, children,
+  embedded, extraAgents, mobileTabs, topbarExtra, navSlot, immersive = false, children,
 }: AppShellProps) {
   const globalExtra = useContext(ShellExtrasContext)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -354,10 +360,13 @@ export function AppShell({
   // Gaveta aberta no celular: o foco fica preso dentro dela (como nos modais) e volta ao botão ao fechar.
   const sideRef = useRef<HTMLElement>(null)
   useFocusTrap(sideRef, isPhone && drawer)
+  // Entrar no modo imersivo fecha a gaveta do celular (senão ela ficaria aberta por cima do texto, sem menu para fechar).
+  useEffect(() => { if (immersive) setDrawer(false) }, [immersive])
 
   const tabs = (mobileTabs ?? entries.slice(0, 3).map((e) => e.id)).map((id) => entries.find((e) => e.id === id)).filter((e): e is NavEntry => !!e)
   const accentStyle = { ...(agent.hue !== undefined ? { '--ds-accent-h': agent.hue } : {}), ...(agent.chroma !== undefined ? { '--ds-accent-c': agent.chroma } : {}) } as CSSProperties
-  const sideHidden = isPhone && !drawer
+  // A barra lateral fica fora do alcance (leitor de tela e Tab) quando está fechada no celular ou no modo imersivo.
+  const sideHidden = (isPhone && !drawer) || immersive
   // "Mais" fica marcada quando a seção atual não está em nenhuma das abas de baixo (só na gaveta).
   const moreActive = !tabs.some((t) => t.id === active)
 
@@ -369,6 +378,8 @@ export function AppShell({
           className={cx('ds-app', drawer && 'ds-drawer-open')}
           data-ds-art={artValue && artValue !== 'default' ? artValue : undefined}
           data-ds-motion={appearance.reduceMotion ? 'off' : undefined}
+          // Modo imersivo: o CSS (components.css) esconde as barras com uma transição suave.
+          data-ds-immersive={immersive ? 'true' : undefined}
         >
           <OverlayRootContext.Provider value={appEl}>
             <a className="ds-skip" href="#ds-content">Pular para o conteúdo</a>
@@ -423,7 +434,8 @@ export function AppShell({
             {isPhone && drawer && <div className="ds-scrim-d" onClick={() => setDrawer(false)} />}
 
             <div className="ds-main">
-              <header className="ds-topbar">
+              {/* No modo imersivo o topo some da tela; `inert` tira os botões dele do Tab enquanto isso. */}
+              <header className="ds-topbar" inert={immersive}>
                 <IconButton className="ds-menu-btn" icon="menu" label="Abrir menu" size={20} aria-expanded={drawer} aria-controls="ds-side" onClick={() => setDrawer(true)} />
                 <div className="ds-tt">
                   <h1>{title}</h1>
@@ -455,7 +467,7 @@ export function AppShell({
                 </div>
               </header>
               <main className="ds-content" id="ds-content" tabIndex={-1}>{children}</main>
-              <nav className="ds-bottomnav" aria-label="Navegação principal">
+              <nav className="ds-bottomnav" aria-label="Navegação principal" inert={immersive}>
                 {tabs.map((n) => (
                   <button key={n.id} type="button" aria-current={n.id === active ? 'page' : undefined} onClick={() => go(n.id)}>
                     <span className="ds-bn-ic"><Icon name={n.icon} size={22} />{typeof n.count === 'number' && <Badge count={n.count} className="ds-bn-badge" />}</span>{n.label}
@@ -463,7 +475,7 @@ export function AppShell({
                 ))}
                 <button type="button" aria-expanded={drawer} aria-controls="ds-side" aria-current={moreActive ? 'page' : undefined} onClick={() => setDrawer(true)}><Icon name="menu" size={22} />Mais</button>
               </nav>
-              <button type="button" className="ds-fab" aria-label={primary.label} onClick={primary.onClick}><Icon name={primary.icon ?? 'add'} size={26} /></button>
+              <button type="button" className="ds-fab" aria-label={primary.label} onClick={primary.onClick} inert={immersive}><Icon name={primary.icon ?? 'add'} size={26} /></button>
             </div>
 
             {prefsOpen && (

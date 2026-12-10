@@ -454,3 +454,7 @@ nos vazios, nunca em rótulos funcionais.
   rolagem interna, ex.: o calendário).
 - `AppShell` aceita `navSlot`: substitui a lista de navegação da barra lateral (ex.: grupos que recolhem e itens arrastáveis). O `nav`
   continua obrigatório — alimenta a paleta, os atalhos `g`+letra e as abas do celular.
+- `AppShell` aceita `immersive` (modo imersivo, o "zen" do Caderno): a `.ds-app` ganha `data-ds-immersive`, a barra lateral encolhe até
+  sumir, o topo recolhe e, no celular, a barra de baixo e o botão `+` descem para fora da tela (todos ficam `inert`). Entra em
+  `--ds-dur-medium` e sai em `--ds-dur-fast`. A tela liga e desliga (ex.: Ctrl+\\ no Caderno, Esc para sair) e **precisa** oferecer um
+  botão visível de saída, porque o menu some junto. Exemplo: interruptor "Modo imersivo" no topo do `/design`.

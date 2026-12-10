@@ -313,7 +313,7 @@
 .ds-collapse[data-open="true"]{grid-template-rows:1fr;transition-duration:var(--ds-dur-fast)}
 .ds-collapse>.ds-collapse-in{overflow:hidden;min-height:0;opacity:0;transition:opacity var(--ds-dur-quick) var(--ds-ease-out)}
 .ds-collapse[data-open="true"]>.ds-collapse-in{opacity:1;transition-duration:var(--ds-dur-fast)}
-.ds-collapse:not([data-open="true"])>.ds-collapse-in{visibility:hidden;transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s linear var(--ds-dur-quick)}
+.ds-collapse:not([data-open="true"])>.ds-collapse-in{visibility:hidden;transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s var(--ds-ease-linear) var(--ds-dur-quick)}
 
 /* Campo com erro: o controle treme uma vez e a mensagem sobe. */
 .ds-field.ds-err :is(.ds-input,.ds-select,.ds-textarea){animation:ds-shake var(--ds-dur-medium) var(--ds-ease-out)}
@@ -496,3 +496,25 @@
 .ds-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--ds-accent), 0 0 0 4px var(--ds-accent-tint-2); }
 .ds-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 1px var(--ds-accent), 0 0 0 4px var(--ds-accent-tint-2); }
 @media (pointer: coarse) { .ds-range { height: 44px; } }
+
+/* ── Modo imersivo ("zen") do AppShell ─────────────────────────────────────────────────────────────
+   Com data-ds-immersive na .ds-app, a barra lateral encolhe até sumir, o topo recolhe para cima e a barra
+   de baixo/botão flutuante do celular descem para fora da tela. Entrar leva --ds-dur-medium (calmo); sair
+   leva --ds-dur-fast (o menu volta logo, quem quer sair tem pressa). "Reduzir animações" zera as durações
+   pelos próprios tokens (motion.css). */
+.ds-app{transition:grid-template-columns var(--ds-dur-fast) var(--ds-ease-out)}
+/* A barra lateral volta já com a coluna aberta (o atraso evita ver o menu "espremido" enquanto a coluna cresce).
+   O transform é o da gaveta do celular, repetido aqui para esta regra não apagá-lo. */
+.ds-side{transition:transform var(--ds-dur-3) var(--ds-ease),opacity var(--ds-dur-quick) var(--ds-ease-out) var(--ds-dur-quick),visibility 0s}
+.ds-topbar{max-height:12rem;transition:max-height var(--ds-dur-fast) var(--ds-ease-out),opacity var(--ds-dur-fast) var(--ds-ease-out),padding var(--ds-dur-fast) var(--ds-ease-out)}
+.ds-app[data-ds-immersive]{grid-template-columns:0 1fr;transition-duration:var(--ds-dur-medium)}
+.ds-app[data-ds-immersive] .ds-side{opacity:0;visibility:hidden;overflow:hidden;transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s var(--ds-ease-linear) var(--ds-dur-quick)}
+.ds-app[data-ds-immersive] .ds-topbar{max-height:0;opacity:0;padding-block:0;border-bottom-width:0;overflow:hidden;transition-duration:var(--ds-dur-medium)}
+@container ds-frame (max-width:639px){
+  /* No celular a barra lateral já é gaveta (fora do grid): a coluna única continua; somem a barra de baixo e o botão "+". */
+  .ds-app[data-ds-immersive]{grid-template-columns:1fr}
+  .ds-bottomnav,.ds-fab{transition:transform var(--ds-dur-fast) var(--ds-ease-out),opacity var(--ds-dur-fast) var(--ds-ease-out)}
+  .ds-app[data-ds-immersive] .ds-bottomnav{transform:translateY(100%);opacity:0;pointer-events:none;transition-duration:var(--ds-dur-medium)}
+  .ds-app[data-ds-immersive] .ds-fab{transform:translateY(24px);opacity:0;pointer-events:none;transition-duration:var(--ds-dur-medium)}
+  .ds-app[data-ds-immersive] .ds-content:has(.ds-page.ds-fill){padding-bottom:var(--ds-safe-bottom)}
+}
