@@ -32,6 +32,14 @@ describe('NoteSaver', () => {
     expect(calls).toEqual([{ text: 'b', base: 'h0' }, { text: 'c', base: 'h1' }])
   })
 
+  it('o total de palavras de hoje que vem com a gravação segue no resultado', async () => {
+    const r = ok('b', 'h1')
+    if (!r.queued) r.data = { ...r.data, status: 'ok', today_words: 412 } as SaveResult
+    const { saver, outcomes } = setup([r])
+    await saver.submit('n1', 'b')
+    expect(outcomes[0]).toMatchObject({ kind: 'saved', today: 412 })
+  })
+
   it('texto igual ao que o servidor já tem não envia nada', async () => {
     const { saver, calls } = setup([])
     await saver.submit('n1', 'a')

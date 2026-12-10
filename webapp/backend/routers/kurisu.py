@@ -270,6 +270,12 @@ def home(space: Space = _SPACE_Q):
     return _check_result(notes.home(space=space))
 
 
+@router.get("/today")
+def today():
+    """Palavras escritas hoje (dia local), para o contador e a meta do dia."""
+    return _check_result(notes.today_words())
+
+
 @router.get("/stats")
 def get_stats(year: int = Query(0, ge=0, le=2200), month: Optional[int] = Query(None, ge=1, le=12), space: Space = _SPACE_Q):
     """Estatísticas do ano (ou de um mês) no contrato `StatsPayload` do Design System."""

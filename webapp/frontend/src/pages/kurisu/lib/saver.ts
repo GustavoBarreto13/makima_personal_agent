@@ -12,7 +12,7 @@ import type { WriteResult } from '../../../lib/offlineWrites'
 import type { Note, NoteSummary, SaveResult } from '../types'
 
 export type Outcome =
-  | { kind: 'saved'; note: Note }
+  | { kind: 'saved'; note: Note; /** Palavras escritas hoje, quando o servidor contou esta gravação. */ today?: number }
   | { kind: 'queued' }
   | { kind: 'conflict'; copy: NoteSummary; note: Note; message?: string }
   | { kind: 'error'; message: string }
@@ -87,7 +87,7 @@ export class NoteSaver {
       } else {
         e.text = res.data.note.body_md
         e.hash = res.data.note.content_hash
-        this.deps.onOutcome(id, { kind: 'saved', note: res.data.note })
+        this.deps.onOutcome(id, { kind: 'saved', note: res.data.note, today: res.data.today_words })
       }
     } catch (err) {
       this.deps.onOutcome(id, { kind: 'error', message: err instanceof Error ? err.message : 'Não foi possível salvar.' })

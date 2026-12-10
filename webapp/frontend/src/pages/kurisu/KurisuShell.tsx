@@ -6,7 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, Button, LoadingState, Page, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, Button, LoadingState, Page, SegmentedControl, SettingRow, Slider, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { toast } from '../../design/headless/toast'
@@ -253,6 +253,10 @@ function KurisuApp() {
           <>
             <SettingRow title="Aparência do texto" help="Fonte, tamanho, espaço entre linhas e largura. Também dá para ajustar pela barra de cada nota, vendo o texto mudar.">
               <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
+            </SettingRow>
+            <SettingRow title="Meta do dia" help="Quantas palavras você quer escrever por dia. Um anel no canto da nota enche até ela; o que vem do Obsidian não conta.">
+              <Slider label="Palavras por dia" value={prefs.dailyGoal} min={0} max={2000} step={50} className="kr-goal"
+                format={(v) => (v ? `${v.toLocaleString('pt-BR')} palavras` : 'Sem meta')} ends={['Sem meta', '2.000']} onChange={(dailyGoal) => setPrefs({ dailyGoal })} />
             </SettingRow>
             <SettingRow title="Lista de notas" help="Só títulos mostra uma linha por nota, como no Obsidian. A busca sempre mostra o trecho encontrado.">
               <SegmentedControl label="Lista de notas" value={prefs.listView} onChange={(listView) => setPrefs({ listView })}

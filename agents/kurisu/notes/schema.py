@@ -33,7 +33,9 @@ _ADVISORY_KEY = 780_001
 # 7 = `kurisu_merges` (mesclas por IA do espelho, com as duas versões originais), só tabela nova.
 # 8 = a prévia da lista passou a ser limpa linha a linha (sem `- [x]`, tabela nem callout): a subida recalcula a coluna.
 # 9 = fatia 7a: `kurisu_folder_prefs` (ordem + espaço Trabalho/Pessoal por pasta) e `kurisu_tag_prefs` (ordem das tags), só tabelas novas.
-SCHEMA_VERSION = 10
+# 10 = cores do texto/fundo: título, prévia, palavras, busca e tags recalculados nas notas com etiqueta de cor.
+# 11 = `kurisu_word_log` (palavras escritas por dia, para o contador e a meta do dia), só tabela nova.
+SCHEMA_VERSION = 11
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0

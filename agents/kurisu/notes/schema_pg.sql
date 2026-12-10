@@ -185,3 +185,17 @@ CREATE TABLE IF NOT EXISTS kurisu_tag_prefs (
     tag       TEXT PRIMARY KEY,
     position  INTEGER NOT NULL
 );
+
+-- Palavras escritas por dia (contador e meta do dia do Caderno, schema v11). Uma linha por nota × dia local
+-- (America/Sao_Paulo): `start_words` é a contagem antes da PRIMEIRA gravação do dia e `end_words` a da última.
+-- "Hoje" = soma de max(0, end_words - start_words). Só gravações da pessoa (web, Hermes, IA aceita); o espelho Git
+-- e as pontes dos agentes não contam, como nas estatísticas.
+CREATE TABLE IF NOT EXISTS kurisu_word_log (
+    note_id      TEXT        NOT NULL REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    day          DATE        NOT NULL,
+    start_words  INTEGER     NOT NULL,
+    end_words    INTEGER     NOT NULL,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (note_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_kurisu_word_log_day ON kurisu_word_log (day);

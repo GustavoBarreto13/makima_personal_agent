@@ -35,6 +35,8 @@ export function filterParams(f: NoteFilter): Record<string, string | boolean> {
 const sp = (space?: SpaceChoice): string | undefined => (space && space !== 'all' ? space : undefined)
 
 export const kurisuApi = {
+  /** Palavras escritas hoje (dia local), para o contador e a meta do dia. */
+  today: () => api.get<{ status: 'ok'; day: string; words: number }>(`${BASE}/today`),
   home: (space?: SpaceChoice) => api.get<HomePayload>(`${BASE}/home${q({ space: sp(space) })}`),
   tree: (space?: SpaceChoice) => api.get<Tree>(`${BASE}/tree${q({ space: sp(space) })}`),
   list: (filter: NoteFilter, limit = 300, space?: SpaceChoice) =>

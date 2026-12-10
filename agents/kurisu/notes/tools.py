@@ -411,10 +411,14 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             return {"status": "conflict", "copy": copy, "note": _full(row, _tags_by_note(cur, [note_id]).get(note_id, [])),
                     "message": "A nota mudou em outro lugar. Guardei o que você escreveu numa cópia de conflito."}
 
+        today_words = None
         if body_md is not None and _hash(body_md) != row["content_hash"]:
             _snapshot(cur, row, source, now)
             _index(cur, note_id, body_md, source, now)
             _sync_entity(cur, note_id, body_md)
+            if source in WORD_LOG_SOURCES:
+                _log_words(cur, note_id, int(row.get("word_count") or 0), mdparse.word_count(body_md), now)
+                today_words = _today_words(cur, now)
         if pinned is not None:
             cur.execute("UPDATE kurisu_notes SET pinned = %s WHERE id = %s", (bool(pinned), note_id))
         stats = {"rewritten_links": 0, "rewritten_notes": 0}
@@ -423,7 +427,53 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             if res["status"] != "ok":
                 return res
             stats = {k: res[k] for k in stats}
-        return {"status": "ok", "note": _full_by_id(cur, note_id), **stats}
+        out = {"status": "ok", "note": _full_by_id(cur, note_id), **stats}
+        if today_words is not None:
+            out["today_words"] = today_words  # o contador da tela acompanha a gravação, sem outra consulta
+        return out
+
+
+# ── palavras escritas por dia (contador e meta do dia) ───────────────────────────────────────────────────────
+
+# Quem conta como "escrever": a pessoa na web, pelo Hermes ou aceitando uma proposta da IA. O espelho Git (importar o
+# vault) e as pontes dos agentes não contam, como nas estatísticas.
+WORD_LOG_SOURCES = {"web", "hermes", "ai"}
+
+
+def _local_day(now: datetime):
+    """Dia local (America/Sao_Paulo) de um instante: o servidor roda em UTC e "hoje" é o dia de quem escreve."""
+    return now.astimezone(rules.SP).date()
+
+
+def _log_words(cur, note_id: str, before: int, after: int, now: datetime) -> None:
+    """Registrar a gravação no diário de palavras: a primeira do dia guarda a contagem anterior; as outras, só o fim."""
+    cur.execute(
+        """INSERT INTO kurisu_word_log (note_id, day, start_words, end_words, updated_at)
+           VALUES (%s, %s, %s, %s, %s)
+           ON CONFLICT (note_id, day) DO UPDATE SET end_words = EXCLUDED.end_words, updated_at = EXCLUDED.updated_at""",
+        (note_id, _local_day(now), before, after, now),
+    )
+
+
+def _today_words(cur, now: datetime) -> int:
+    """Palavras acrescentadas hoje, somando as notas (apagar texto numa nota não desconta o que se escreveu em outra)."""
+    cur.execute(
+        "SELECT COALESCE(SUM(GREATEST(0, end_words - start_words)), 0) AS words FROM kurisu_word_log WHERE day = %s",
+        (_local_day(now),),
+    )
+    row = cur.fetchone()
+    return int((row["words"] if isinstance(row, dict) else row[0]) or 0)
+
+
+def today_words() -> dict:
+    """Contar as palavras escritas hoje (dia local), para o contador e a meta do dia do Caderno.
+
+    Returns:
+        ``{"status": "ok", "day": "AAAA-MM-DD", "words": N}``.
+    """
+    now = rules.now_utc()
+    with _cursor() as cur:
+        return {"status": "ok", "day": _local_day(now).isoformat(), "words": _today_words(cur, now)}
 
 
 def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follow: bool | None = None) -> dict:

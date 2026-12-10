@@ -24,7 +24,7 @@ _ROW = dict(id="n1", path="A/B.md", folder="A", title="B", title_norm="b", previ
             p="a/b.md", last=None, tag="x", note_id="n1", n=1, rank=0.1, source="web", notes=1, trash=0, last_source="web",
             link_key="b", has_people=False, follow_title=True, heading="", context="", target_text="B", kind="wikilink",
             source_id="n1", target_id="n1", value="1",
-            agent="frieren", entity_type="book", entity_id="b1", direction="note_to_agent", ok=True, message="", position=1, space="work")
+            agent="frieren", entity_type="book", entity_id="b1", direction="note_to_agent", ok=True, message="", position=1, space="work", words=0)
 
 
 class _Cur:
@@ -85,7 +85,7 @@ def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
         # fatia 7a: ordem de pastas/tags e espaço Trabalho/Pessoal
         lambda: T.get_tree("work"), lambda: T.list_notes("A", "t", "calc", False, False, 10, 0, "personal"),
         lambda: T.search_notes("cálculo", 5, "work"), lambda: T.quick_find("li", 5, "work"), lambda: T.quick_find("", 5, "personal"),
-        lambda: T.home("work"), lambda: T.set_tree_order("folder", "A", ["A/b", "A/c"]), lambda: T.set_tree_order("tag", "", ["x", "y"]),
+        lambda: T.home("work"), lambda: T.today_words(), lambda: T.set_tree_order("folder", "A", ["A/b", "A/c"]), lambda: T.set_tree_order("tag", "", ["x", "y"]),
         lambda: T.set_folder_space("A", "work"), lambda: T.set_folder_space("A", None), lambda: T.rename_folder("A", "Z/A"),
         # fatia 2
         lambda: T.sync_name("n1"), lambda: TL.backlinks("n1"), lambda: TL.unlinked_mentions("n1"),
@@ -133,3 +133,20 @@ def test_migracao_v10_das_cores_tem_sql_valido():
     assert any("kurisu_note_tags" in s for s in log)
     for sql in log:
         pglast.parse_sql(re.sub(r"%s", "$1", sql))
+
+
+def test_gravar_texto_pela_web_registra_as_palavras_do_dia(sql_log):
+    """Texto salvo pela web entra no diário de palavras e a resposta já traz o total de hoje; pelo Git, não."""
+    r = T.update_note("n1", "# novo texto aqui", "h0")
+    assert r["status"] == "ok" and r["today_words"] == 0
+    assert any("kurisu_word_log" in s and "INSERT" in s for s in sql_log)
+    sql_log.clear()
+    r = T.update_note("n1", "# outro texto", "h0", source="git")
+    assert "today_words" not in r
+    assert not any("kurisu_word_log" in s for s in sql_log)
+
+
+def test_dia_das_palavras_e_o_dia_local():
+    """Às 01:30 UTC ainda é o dia anterior em São Paulo (UTC-3): a palavra escrita às 22:30 conta para "ontem"."""
+    assert T._local_day(dt.datetime(2026, 12, 4, 1, 30, tzinfo=dt.timezone.utc)).isoformat() == "2026-12-03"  # noqa: SLF001
+    assert T._local_day(dt.datetime(2026, 12, 4, 3, 30, tzinfo=dt.timezone.utc)).isoformat() == "2026-12-04"  # noqa: SLF001

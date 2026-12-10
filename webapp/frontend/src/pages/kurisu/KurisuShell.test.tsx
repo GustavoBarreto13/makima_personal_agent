@@ -13,7 +13,7 @@ import type { HomePayload, NoteSummary, Tree } from './types'
 
 const api = vi.hoisted(() => ({
   home: vi.fn(), tree: vi.fn(), list: vi.fn(), create: vi.fn(), get: vi.fn(), syncStatus: vi.fn(), search: vi.fn(),
-  daily: vi.fn(), createFolder: vi.fn(), templates: vi.fn(),
+  daily: vi.fn(), createFolder: vi.fn(), templates: vi.fn(), today: vi.fn(),
 }))
 vi.mock('./kurisuApi', async () => {
   const real = await vi.importActual<typeof import('./kurisuApi')>('./kurisuApi')
@@ -51,6 +51,7 @@ beforeEach(() => {
   api.list.mockResolvedValue({ items: NOTES, has_more: false })
   api.search.mockResolvedValue({ items: [] })
   api.templates.mockResolvedValue({ items: [] })
+  api.today.mockResolvedValue({ status: 'ok', day: '2026-12-10', words: 0 })
   api.syncStatus.mockResolvedValue({ configured: false, enabled: false })
   api.create.mockResolvedValue({ status: 'ok', note: note({ id: 'novo', title: 'Sem título' }) })
   api.get.mockRejectedValue(new Error('sem editor neste teste'))

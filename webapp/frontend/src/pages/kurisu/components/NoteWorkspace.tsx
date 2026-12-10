@@ -26,6 +26,7 @@ import { EntityBar } from './EntityBar'
 import { LinkEntityDialog } from './LinkEntityDialog'
 import { MoveDialog, VersionsDialog } from './Dialogs'
 import { OutlineRail } from './OutlineRail'
+import { WordCount } from './WordCount'
 
 type Status = 'saved' | 'dirty' | 'queued' | 'error'
 
@@ -80,6 +81,13 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const [railShown, setRailShown] = useState(false)
   const canvasRef = useRef<HTMLDivElement>(null)
   const [words, setWords] = useState(0)
+  // Palavras escritas hoje em todas as notas (servidor). Começa com uma leitura e depois vem junto de cada gravação.
+  const [today, setToday] = useState<number | null>(null)
+  useEffect(() => {
+    let live = true
+    kurisuApi.today().then((r) => { if (live) setToday(r.words) }).catch(() => undefined)
+    return () => { live = false }
+  }, [])
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | null>(null)
   const [ai, setAi] = useState<AiAction | null>(null)
@@ -176,6 +184,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   // ── resultado das gravações ──────────────────────────────────────────────────────────────────────────────────
   useEffect(() => k.onOutcome((id: string, o: Outcome) => {
+    // O total de hoje vale para qualquer nota que acabou de ser gravada (inclusive a anterior, gravada ao trocar).
+    if (o.kind === 'saved' && typeof o.today === 'number') setToday(o.today)
     if (id !== loadedId.current) return
     if (o.kind === 'saved') {
       setStatus('saved')
@@ -520,6 +530,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
           </div>
         </div>
       </div>
+
+      <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />
 
       <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />
 

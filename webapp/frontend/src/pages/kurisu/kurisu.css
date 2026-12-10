@@ -154,6 +154,19 @@
 .kr-below { width: 100%; max-width: 46rem; padding: 2.5rem 0 8rem; }
 /* ao digitar, a barra e a cápsula somem de vez (voltam ao mexer o mouse) — some devagar, volta rápido */
 .kr-workspace[data-typing="true"] :is(.kr-actions, .kr-capsule) { opacity: 0; pointer-events: none; transition-duration: var(--ds-dur-medium); }
+/* ── contador e meta do dia (WordCount): no canto da mesa, fora da folha; some no zen e esmaece ao digitar ── */
+.kr-count { position: absolute; left: 22px; bottom: 22px; z-index: 2; display: inline-flex; align-items: center; gap: 8px; margin: 0;
+  font-size: var(--ds-text-xs); color: var(--ds-ink-3); font-variant-numeric: tabular-nums; pointer-events: none;
+  transition: opacity var(--ds-dur-fast) var(--ds-ease-out); }
+.kr-count[data-done="true"] { color: var(--ds-accent-deep); }
+.kr-ring { flex: none; }
+.kr-ring circle { fill: none; stroke-width: 2.5; }
+.kr-ring-bg { stroke: var(--ds-line); }
+.kr-ring-fg { stroke: var(--ds-accent); stroke-linecap: round; transition: stroke-dashoffset var(--ds-dur-slow) var(--ds-ease-out); }
+/* a comemoração: o anel dá um pulinho, uma vez */
+.kr-ring.is-cheer { animation: ds-checkpop var(--ds-dur-medium) var(--ds-ease-out); transform-origin: center; }
+.kr-workspace[data-typing="true"] .kr-count { opacity: 0.4; transition-duration: var(--ds-dur-medium); }
+.kr-workspace[data-focus="true"] .kr-count { opacity: 0; }
 /* ── sumário na margem (OutlineRail): tracinhos à direita; o do trecho na tela fica no acento; o hover abre os nomes ── */
 .kr-rail { position: absolute; top: 112px; right: 26px; z-index: 2; max-height: calc(100% - 200px); display: flex; transition: opacity var(--ds-dur-fast) var(--ds-ease-out); }
 .kr-rail ol { list-style: none; margin: 0; padding: 8px 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; overflow: auto; scrollbar-width: none;
@@ -192,7 +205,7 @@
 .kr-appear-toggle > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kr-appear-toggle b { font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-ink-1); }
 .kr-appear-toggle small { font-size: var(--ds-text-xs); color: var(--ds-ink-3); line-height: 1.4; }
-.ds-setrow .kr-appear { width: min(320px, 100%); }
+.ds-setrow .kr-appear, .ds-setrow .kr-goal { width: min(320px, 100%); }
 .kr-pop {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--ds-z-popover); width: min(320px, calc(100vw - 32px)); padding: 16px; transform-origin: top right;
   border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-md); background: var(--ds-glass-bg);
@@ -316,6 +329,7 @@
   /* a rolagem horizontal fica na cápsula de dentro: no invólucro ela cortaria o menu de cores */
   .kr-capsule > .ds-note-capsule { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .kr-crumbs { display: none; }
+  .kr-count { display: none; } /* o canto é da cápsula; as palavras seguem no painel de informações */
   .kr-versions { grid-template-columns: minmax(0, 1fr); }
 }
 

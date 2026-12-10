@@ -25,7 +25,7 @@ def tools(monkeypatch):
 
     for nome in ("update_note", "create_note", "get_note", "move_note", "delete_note", "list_notes",
                  "delete_folder", "restore_version", "search_notes", "sync_name", "get_tree", "home", "quick_find",
-                 "set_tree_order", "set_folder_space"):
+                 "set_tree_order", "set_folder_space", "today_words"):
         monkeypatch.setattr(router_mod.notes, nome, falsa(nome))
     for nome in ("backlinks", "unlinked_mentions", "link_mention", "suggest_notes", "resolve_link", "daily_note",
                  "list_templates", "save_as_template", "render_template"):
@@ -455,3 +455,11 @@ def test_listar_notas_repassa_filtro_root(client_logado, tools):
     assert client_logado.get("/api/kurisu/notes?root=true").status_code == 200
     assert _kw(tools[0], "list_notes")["root"] is True
     assert client_logado.get("/api/kurisu/notes?root=talvez").status_code == 422
+
+
+def test_today_devolve_as_palavras_do_dia(client_logado, tools):
+    _, respostas = tools
+    respostas["today_words"] = {"status": "ok", "day": "2026-12-10", "words": 412}
+    r = client_logado.get("/api/kurisu/today")
+    assert r.status_code == 200
+    assert r.json()["words"] == 412
