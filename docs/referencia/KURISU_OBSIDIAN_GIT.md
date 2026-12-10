@@ -111,7 +111,9 @@ Sugestão, conferindo a **Prévia** a cada etapa antes de salvar a lista nova e 
 4. `…,raw` com `NOTES_GIT_READONLY=raw` (fontes imutáveis só descem).
 
 Notas já espelhadas cuja pasta saiu da lista ficam **quietas** (nunca vão para a lixeira nem apagam o arquivo). Arquivos
-`*.excalidraw.md` (desenhos do plugin Excalidraw) são **ignorados**: editar o JSON comprimido como texto corromperia o desenho.
+`*.excalidraw.md` (desenhos criados no plugin Excalidraw, em geral comprimidos) são **ignorados**: editar o JSON comprimido como texto corromperia o desenho.
+
+**Notas de desenho do Caderno** (`tipo: desenho`, criadas por "Novo desenho") são notas `.md` comuns e **sincronizam**. O formato é o do plugin, sem compressão, com o JSON em **uma linha só**, para o merge de 3 vias por linha tratar o desenho como bloco. Se o mesmo desenho mudar nos dois lados, a linha do JSON entra em conflito (vira nota `(conflito …)`): não tente mesclar à mão, escolha uma das versões. Imagens coladas no desenho não são guardadas. Não foi testado se o plugin do Obsidian abre essas notas (o arquivo se chama `Nome.md`, não `Nome.excalidraw.md`).
 Antes de ligar: dê commit/push no que estiver pendente no vault; clone fora do Google Drive se puder.
 
 ## Erros e alertas

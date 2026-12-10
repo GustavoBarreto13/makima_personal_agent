@@ -664,3 +664,23 @@ npm run preview
 
 A saída do build vai para `webapp/frontend/dist/` e é servida pelo FastAPI em produção.
 O `dist/` não é commitado no git (veja `.gitignore`).
+
+## Caderno técnico — bloco de código, diagramas, fórmulas e desenho (`/kurisu`)
+
+Camada `design/ui/note-editor/` (reaproveitada por qualquer tela com `NoteEditor`) e `pages/kurisu/`:
+
+| Arquivo | O que faz |
+|---|---|
+| `codeFence.ts` | motor puro: lê/escreve a info-string do bloco (`sql title="x.sql" {2,4-6} fold`), apelidos de linguagem, detecta código colado |
+| `codeBlock.ts` | moldura do bloco no live preview: cabeçalho (linguagem com busca, título, Copiar, Recolher, Abrir como editor), número/destaque de linha, recolhido, Tab/Enter/Shift-Tab/Ctrl+/ só dentro do bloco, colar código vira bloco |
+| `codeTheme.ts` / `codeHighlight.ts` | gramáticas por linguagem (carregadas sob demanda) e classes `nb-tok-*`; cores nos tokens `--ds-code-*` |
+| `CodeEditor.tsx` | editor de código (números, dobrar, busca, fechar colchetes): diálogo "Abrir como editor" e `CodeEditorDialog` |
+| `richRender.ts`, `mathDeco.ts` | Mermaid e KaTeX sob demanda; `$…$`/`$$…$$` no editor ("R$5" não é fórmula) |
+| `markdown.tsx` | modo leitura com o mesmo bloco, Mermaid e KaTeX |
+| `pages/kurisu/lib/excalidrawMd.ts` | formato da nota de desenho (puro, testado) |
+| `pages/kurisu/components/DrawingEditor.tsx` | canvas Excalidraw (carregado sob demanda), salva com atraso de 800 ms pelo mesmo `saver` |
+| `pages/kurisu/lib/newNotes.ts` | corpos de "Novo desenho" e "Nova nota de código" (Home e `Ctrl+K`) |
+
+Comandos de barra: `/codigo`, `/sql`, `/python`, `/ts`, `/bash`, `/json`, `/yaml`, `/diagrama`, `/formula`. O `NoteWorkspace` abre o canvas
+quando o frontmatter tem `tipo: desenho`, e mostra "Abrir o código no editor" quando tem `tipo: codigo`.
+PWA: `vite.config.ts` sobe o teto do precache para 4 MiB e deixa Mermaid/Excalidraw/KaTeX fora do precache.
