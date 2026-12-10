@@ -247,7 +247,7 @@
   z-index: var(--ds-z-popover); display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; width: max-content;
   border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-md); background: var(--ds-glass-bg);
   -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
-  box-shadow: var(--ds-glass-shadow); animation: ds-fadescale var(--ds-dur-quick) var(--ds-ease-out) both;
+  box-shadow: var(--ds-glass-shadow); animation: ds-fadescale var(--ds-dur-fast) var(--ds-ease-out) both;
 }
 .ds-note-colors-row { display: flex; flex-direction: column; gap: 6px; }
 .ds-note-colors-title { font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); }

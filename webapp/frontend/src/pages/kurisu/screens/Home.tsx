@@ -43,13 +43,14 @@ export function Home() {
         </>}
       />
       {asking && <AskDialog space={k.prefs.space} onClose={() => setAsking(false)} onOpenNote={(id) => k.openNote(id)} />}
+      {/* o convite a seguir escrevendo vem primeiro: as fixadas não podem empurrá-lo para fora da tela */}
+      {recent[0] && <ContinueCard note={recent[0]} />}
       {pinned.length > 0 && (
         <section aria-label="Fixadas">
           <SectionHeader title="Fixadas" />
           <NoteGrid notes={pinned} />
         </section>
       )}
-      {recent[0] && <ContinueCard note={recent[0]} />}
       {recent.length > 1 && (
         <section aria-label="Recentes">
           <SectionHeader title="Recentes" action={<Button size="sm" variant="ghost" onClick={() => k.goto('notes')}>Ver todas</Button>} />

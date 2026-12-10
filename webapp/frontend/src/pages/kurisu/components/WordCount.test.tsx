@@ -21,6 +21,14 @@ describe('WordCount', () => {
     expect(screen.getByText(/meta do dia batida/)).toBeTruthy()
     // passou de baixo para cima da meta durante a escrita: comemora
     expect(container.querySelector('.kr-ring.is-cheer')).toBeTruthy()
+    // o leitor de tela ouve só a meta batida (a contagem em si não é anunciada a cada gravação)
+    expect(container.querySelector('[aria-live]')?.textContent).toBe('Meta do dia batida')
+  })
+
+  it('a contagem não é anunciada ao leitor de tela enquanto se escreve', () => {
+    const { container } = render(<WordCount words={10} today={120} goal={300} />)
+    expect(container.querySelector('.kr-count')?.getAttribute('aria-live')).toBeNull()
+    expect(container.querySelector('[aria-live]')?.textContent).toBe('')
   })
 
   it('abrir a tela com a meta já batida não comemora de novo', () => {

@@ -32,7 +32,7 @@ export function WordCount({ words, today, goal }: Props) {
   const todayText = today === null ? '' : ` · hoje +${fmtNumber(today)}`
   const goalText = goal > 0 && today !== null ? (done ? ' · meta do dia batida' : ` de ${fmtNumber(goal)}`) : ''
   return (
-    <p className="kr-count" aria-live="polite" data-done={done ? 'true' : 'false'}>
+    <p className="kr-count" data-done={done ? 'true' : 'false'}>
       {goal > 0 && today !== null && (
         <svg className={`kr-ring${cheer ? ' is-cheer' : ''}`} width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" onAnimationEnd={() => setCheer(false)}>
           {/* girado -90° para o anel começar a encher do topo (no SVG, para a animação de escala não desfazer o giro) */}
@@ -43,6 +43,8 @@ export function WordCount({ words, today, goal }: Props) {
         </svg>
       )}
       <span>{fmtNumber(words)} {words === 1 ? 'palavra' : 'palavras'}{todayText}{goalText}</span>
+      {/* leitor de tela: avisa só quando a meta é batida agora (a contagem muda a cada gravação e viraria falatório) */}
+      <span className="ds-sr-only" aria-live="polite">{cheer ? 'Meta do dia batida' : ''}</span>
     </p>
   )
 }
