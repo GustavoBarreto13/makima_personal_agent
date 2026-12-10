@@ -222,11 +222,31 @@
 
 /* ── Início e Lixeira ───────────────────────────────────────────────────────────────────────────────────────── */
 .kr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+/* cartões são folhas soltas sobre a mesa: sem borda, sombra leve; o hover levanta a folha (a sombra da folha aberta) */
 .kr-card {
-  display: flex; flex-direction: column; gap: 6px; padding: 16px; text-align: left; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md);
-  background: var(--ds-card); transition: transform var(--ds-dur-fast) var(--ds-ease-out), box-shadow var(--ds-dur-fast) var(--ds-ease-out);
+  display: flex; flex-direction: column; gap: 6px; padding: 18px; text-align: left; border: 0; border-radius: var(--ds-r-md);
+  background: var(--ds-card); box-shadow: var(--ds-shadow-md);
+  transition: transform var(--ds-dur-fast) var(--ds-ease-out), box-shadow var(--ds-dur-fast) var(--ds-ease-out);
 }
-.kr-card:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md); }
+.kr-card:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-sheet); }
+.kr-card:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.kr-card .kr-note-meta { margin-top: auto; }
+:is(.kr-grid, .kr-continue)[data-font="serif"] .kr-card-prev,
+.kr-grid[data-font="serif"] .kr-card b, .kr-continue[data-font="serif"] b { font-family: var(--ds-font-serif); }
+.kr-grid[data-font="serif"] .kr-card b { font-size: 1.08rem; font-weight: 600; letter-spacing: -0.005em; }
+:is(.kr-grid, .kr-continue)[data-font="serif"] .kr-card-prev { font-size: 0.95rem; }
+/* "Continuar de onde parou": a nota mais recente, larga, com um trecho maior e o convite a seguir escrevendo */
+.kr-continue-wrap { margin-bottom: 4px; }
+.kr-continue { width: 100%; gap: 8px; padding: 22px 24px; }
+.kr-continue b { font-size: var(--ds-text-xl); font-weight: 650; letter-spacing: -0.015em; }
+.kr-continue[data-font="serif"] b { font-weight: 600; letter-spacing: -0.01em; }
+.kr-continue .kr-card-prev { -webkit-line-clamp: 4; font-size: var(--ds-text-md); line-height: 1.6; color: var(--ds-ink-2); max-width: 70ch; }
+.kr-continue-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-accent-deep); }
+.kr-continue-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.kr-continue-go { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent-deep); }
+.kr-continue-go svg { transition: transform var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-continue:hover .kr-continue-go svg { transform: translateX(3px); }
+.kr-continue-wrap .kr-continue { animation: ds-rise var(--ds-dur-fast) var(--ds-ease-out) backwards; }
 .kr-card b { display: flex; align-items: center; gap: 5px; font-size: var(--ds-text-md); font-weight: 650; letter-spacing: -0.01em; }
 .kr-card-prev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--ds-text-sm); line-height: 1.5; color: var(--ds-ink-3); }
 .kr-trash { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); overflow: hidden; background: var(--ds-card); }

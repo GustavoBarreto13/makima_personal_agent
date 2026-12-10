@@ -123,7 +123,12 @@ function KurisuApp() {
     if (route.view === 'notes' && !route.noteId && (f.kind === 'folder' || f.kind === 'tag' || (f.kind === 'root' && space === 'work'))) goto({ view: 'notes', filter: ALL })
   }, [setPrefs, route, goto])
 
-  const openNote = useCallback((id: string) => goto({ view: 'notes', filter: lastFilter.current, noteId: id }), [goto])
+  // Quem pede para continuar escrevendo marca a nota: a tela dela põe o cursor no fim ao abrir.
+  const focusEnd = useRef<string | null>(null)
+  const openNote = useCallback((id: string, opts?: { atEnd?: boolean }) => {
+    focusEnd.current = opts?.atEnd ? id : null
+    goto({ view: 'notes', filter: lastFilter.current, noteId: id })
+  }, [goto])
 
   // ── gravação automática ──────────────────────────────────────────────────────────────────────────────────────
   const listeners = useRef(new Set<Listener>())
@@ -182,7 +187,7 @@ function KurisuApp() {
 
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
-    justCreated, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
+    justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
     zen: immersive, setZen,
   }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 

@@ -141,6 +141,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       if (kRef.current.justCreated.current === n.id) {
         kRef.current.justCreated.current = null
         setAutoFocus(/^#\s+Sem título\s*$/m.test(n.body_md.split('\n', 1)[0]) ? 'title' : true)
+      } else if (kRef.current.focusEnd.current === n.id) {
+        // Veio do "Continuar de onde parou": cursor no fim, pronto para seguir escrevendo.
+        kRef.current.focusEnd.current = null
+        setAutoFocus(true)
       }
     }).catch((e: unknown) => {
       if (!live) return

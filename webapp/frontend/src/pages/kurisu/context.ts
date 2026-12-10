@@ -74,7 +74,8 @@ export interface KurisuCtx {
   today: string
   route: Route
   goto: (to: Route | ViewId) => void
-  openNote: (id: string) => void
+  /** Abre a nota. `atEnd`: já com o cursor no fim do texto (o "Continuar de onde parou" do Início). */
+  openNote: (id: string, opts?: { atEnd?: boolean }) => void
   tree: Tree | null
   treeState: Loaded<Tree>['status']
   retryTree: () => void
@@ -88,6 +89,8 @@ export interface KurisuCtx {
   saver: NoteSaver
   /** Id da nota recém-criada: a tela da nota põe o cursor no fim assim que abrir. */
   justCreated: { current: string | null }
+  /** Id da nota aberta para continuar escrevendo: a tela da nota põe o cursor no fim do texto. */
+  focusEnd: { current: string | null }
   /** Escuta o resultado de cada gravação. Devolve a função que para de escutar. */
   onOutcome: (fn: (id: string, outcome: Outcome) => void) => () => void
   prefs: KurisuPrefs

@@ -82,6 +82,15 @@ describe('Início — os 4 estados', () => {
     expect(screen.getAllByText('Ideias de viagem').length).toBeGreaterThan(0)
   })
 
+  it('a nota mais recente vira "Continuar de onde parou" e abre a nota; as outras ficam em Recentes', async () => {
+    const user = open()
+    const cont = await screen.findByRole('region', { name: 'Continuar de onde parou' })
+    expect(cont.textContent).toContain('Cálculo — limites')
+    expect(screen.getByRole('region', { name: 'Recentes' }).textContent).not.toContain('Cálculo — limites')
+    await user.click(screen.getByRole('button', { name: /Continuar escrevendo/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#nota/n1'))
+  })
+
   it('vazio: convida a escrever a primeira nota e cria ao clicar', async () => {
     api.home.mockResolvedValue({ recent: [], pinned: [], counts: { notes: 0, trash: 0 } })
     const user = open()

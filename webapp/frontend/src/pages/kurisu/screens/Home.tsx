@@ -49,23 +49,47 @@ export function Home() {
           <NoteGrid notes={pinned} />
         </section>
       )}
-      <section aria-label="Recentes">
-        <SectionHeader title="Recentes" action={<Button size="sm" variant="ghost" onClick={() => k.goto('notes')}>Ver todas</Button>} />
-        <NoteGrid notes={recent} />
-      </section>
+      {recent[0] && <ContinueCard note={recent[0]} />}
+      {recent.length > 1 && (
+        <section aria-label="Recentes">
+          <SectionHeader title="Recentes" action={<Button size="sm" variant="ghost" onClick={() => k.goto('notes')}>Ver todas</Button>} />
+          <NoteGrid notes={recent.slice(1)} />
+        </section>
+      )}
     </Page>
+  )
+}
+
+/**
+ * A nota mexida por último, em destaque: título e um trecho maior, e um clique leva direto ao fim do texto, com o
+ * cursor pronto. É o convite a seguir de onde se parou, em vez de procurar a nota na lista.
+ */
+function ContinueCard({ note: n }: { note: NoteSummary }) {
+  const k = useKurisu()
+  return (
+    <section aria-label="Continuar de onde parou" className="kr-continue-wrap">
+      <button type="button" className="kr-card kr-continue" data-font={k.prefs.font} onClick={() => k.openNote(n.id, { atEnd: true })}>
+        <span className="kr-continue-eyebrow"><Icon name="review" size={14} />Continuar de onde parou</span>
+        <b>{n.pinned && <Icon name="pin" size={12} />}{n.title}</b>
+        <span className="kr-card-prev">{n.preview || 'Sem texto ainda. É só começar.'}</span>
+        <span className="kr-continue-foot">
+          <span className="kr-note-meta">{fmtRelative(localDay(n.updated_at), k.today)}{n.folder ? ` · ${n.folder.split('/').pop()}` : ''} · {fmtNumber(n.words)} palavras</span>
+          <span className="kr-continue-go">Continuar escrevendo<Icon name="forward" size={14} /></span>
+        </span>
+      </button>
+    </section>
   )
 }
 
 function NoteGrid({ notes }: { notes: NoteSummary[] }) {
   const k = useKurisu()
   return (
-    <div className="kr-grid">
+    <div className="kr-grid" data-font={k.prefs.font}>
       {notes.map((n) => (
         <button key={n.id} type="button" className="kr-card" onClick={() => k.openNote(n.id)}>
           <b>{n.pinned && <Icon name="pin" size={12} />}{n.title}</b>
           <span className="kr-card-prev">{n.preview || 'Sem texto'}</span>
-          <span className="ds-mono kr-note-meta">{fmtRelative(localDay(n.updated_at), k.today)}{n.folder ? ` · ${n.folder.split('/').pop()}` : ''} · {n.words} palavras</span>
+          <span className="kr-note-meta">{fmtRelative(localDay(n.updated_at), k.today)}{n.folder ? ` · ${n.folder.split('/').pop()}` : ''} · {fmtNumber(n.words)} palavras</span>
         </button>
       ))}
     </div>
