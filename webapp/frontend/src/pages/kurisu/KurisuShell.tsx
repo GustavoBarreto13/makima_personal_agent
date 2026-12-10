@@ -20,7 +20,8 @@ import { FolderPickerDialog, newNoteTargets } from './components/FolderActions'
 import { SyncChip } from './components/SyncChip'
 import { SyncDialog } from './components/SyncDialog'
 import { SideNav } from './components/SideNav'
-import { DEFAULT_PREFS, KurisuContext, type KurisuCtx, type KurisuPrefs } from './context'
+import { AppearanceControls } from './components/Appearance'
+import { DEFAULT_PREFS, KurisuContext, migratePrefs, type KurisuCtx, type KurisuPrefs } from './context'
 import { kurisuApi } from './kurisuApi'
 import { sha256Hex } from './lib/hash'
 import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
@@ -64,6 +65,8 @@ function KurisuApp() {
   const navigate = useNavigate()
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KurisuPrefs>('kurisu', useMemo(() => ({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
+  // Preferências gravadas numa versão antiga recebem os padrões novos uma única vez (ex.: a letra de livro).
+  useEffect(() => { const patch = migratePrefs(prefs); if (patch) setPrefs(patch) }, [prefs, setPrefs])
   const [rev, setRev] = useState(0)
   const [listRev, setListRev] = useState(0)
   const [quick, setQuick] = useState(false)
@@ -231,8 +234,8 @@ function KurisuApp() {
         ]}
         preferences={
           <>
-            <SettingRow title="Fonte do texto" help="Vale para o corpo das notas.">
-              <SegmentedControl label="Fonte do texto" value={prefs.font} options={[{ value: 'sans', label: 'Sem serifa' }, { value: 'serif', label: 'Com serifa' }]} onChange={(font) => setPrefs({ font })} />
+            <SettingRow title="Aparência do texto" help="Fonte, tamanho, espaço entre linhas e largura. Também dá para ajustar pela barra de cada nota, vendo o texto mudar.">
+              <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
             </SettingRow>
             <SettingRow title="Obsidian (Git)" help="Espelha as notas num repositório, nos dois sentidos.">
               <Button onClick={() => setSyncOpen(true)}>Sincronização…</Button>

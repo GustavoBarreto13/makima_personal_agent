@@ -1,0 +1,80 @@
+// "Aparência" do texto do Caderno: fonte (letra de livro ou lisa), tamanho, entrelinha e largura da coluna de texto.
+// Os mesmos controles aparecem em dois lugares: nas preferências do Caderno e num popover na barra da nota, para
+// ajustar vendo o texto mudar ao vivo. Tudo vira variáveis CSS (`appearanceStyle`) lidas pelo editor e pela folha.
+
+import { useRef, useState, type CSSProperties } from 'react'
+import { Button, IconButton, SegmentedControl, Slider } from '../../../design'
+import { useDismissable } from '../../../design/headless/overlay'
+import { usePresence } from '../../../design/headless/motion'
+import { DEFAULT_PREFS, FONT_DEFAULTS, LEADING, MEASURE, TEXT_SIZE, type KurisuPrefs } from '../context'
+
+/** Opções da fonte com nomes que dizem o que são (em vez de "serifa"/"sem serifa"). */
+const FONT_OPTIONS = [{ value: 'serif' as const, label: 'Letra de livro' }, { value: 'sans' as const, label: 'Letra lisa' }]
+
+/** Tamanho e entrelinha efetivos: o valor escolhido, ou o padrão da fonte quando a pessoa nunca mexeu. */
+export function effectiveAppearance(p: KurisuPrefs): { size: number; leading: number; measure: number } {
+  const base = FONT_DEFAULTS[p.font]
+  return { size: p.textSize ?? base.size, leading: p.leading ?? base.leading, measure: p.measure }
+}
+
+/**
+ * Variáveis CSS para pôr no contêiner do Caderno. Tamanho e entrelinha só entram quando a pessoa escolheu um valor:
+ * sem eles o editor usa o padrão de cada fonte (e o ajuste de celular do próprio editor continua valendo).
+ */
+export function appearanceStyle(p: KurisuPrefs): CSSProperties {
+  return {
+    ...(p.textSize != null ? { '--ds-note-size': `${p.textSize}px` } : {}),
+    ...(p.leading != null ? { '--ds-note-leading': String(p.leading) } : {}),
+    '--kr-measure': String(p.measure),
+  } as CSSProperties
+}
+
+interface ControlsProps {
+  prefs: KurisuPrefs
+  setPrefs: (patch: Partial<KurisuPrefs>) => void
+}
+
+/** Os quatro controles, sem moldura: a tela decide onde ficam (preferências ou popover). */
+export function AppearanceControls({ prefs, setPrefs }: ControlsProps) {
+  const eff = effectiveAppearance(prefs)
+  // Algo diferente do padrão? Só então aparece "Voltar ao padrão".
+  const custom = prefs.textSize != null || prefs.leading != null || prefs.measure !== DEFAULT_PREFS.measure || prefs.font !== DEFAULT_PREFS.font
+  return (
+    <div className="kr-appear">
+      <SegmentedControl label="Fonte do texto" value={prefs.font} options={FONT_OPTIONS} onChange={(font) => setPrefs({ font })} />
+      <Slider label="Tamanho da letra" value={eff.size} min={TEXT_SIZE.min} max={TEXT_SIZE.max} step={0.5}
+        format={(v) => `${String(v).replace('.', ',')} px`} ends={['Menor', 'Maior']} onChange={(v) => setPrefs({ textSize: v })} />
+      <Slider label="Espaço entre linhas" value={eff.leading} min={LEADING.min} max={LEADING.max} step={0.05}
+        format={(v) => v.toFixed(2).replace('.', ',')} ends={['Junto', 'Arejado']} onChange={(v) => setPrefs({ leading: Math.round(v * 100) / 100 })} />
+      <Slider label="Largura do texto" value={eff.measure} min={MEASURE.min} max={MEASURE.max} step={1}
+        format={(v) => `${v} letras por linha`} ends={['Mais margem', 'Mais largo']} onChange={(v) => setPrefs({ measure: v })} />
+      {custom && (
+        <Button size="sm" variant="ghost" icon="refresh"
+          onClick={() => setPrefs({ font: DEFAULT_PREFS.font, textSize: null, leading: null, measure: DEFAULT_PREFS.measure })}>
+          Voltar ao padrão
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** Botão "Aparência" da barra da nota, com o popover de vidro dos controles. Fecha com Esc ou clique fora. */
+export function AppearanceButton({ prefs, setPrefs }: ControlsProps) {
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLSpanElement>(null)
+  // `usePresence` mantém o popover na tela durante a animação de saída (fechar é mais rápido que abrir).
+  const { show, closing } = usePresence(open, boxRef)
+  useDismissable(boxRef, () => setOpen(false), open, btnRef)
+  return (
+    <span className="kr-menu kr-appear-wrap" ref={btnRef}>
+      <IconButton icon="font" label="Aparência do texto" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
+      {show && (
+        <div ref={boxRef} className="kr-pop" data-closing={closing ? 'true' : undefined} role="dialog" aria-label="Aparência do texto">
+          <p className="kr-pop-title">Aparência do texto</p>
+          <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
+        </div>
+      )}
+    </span>
+  )
+}

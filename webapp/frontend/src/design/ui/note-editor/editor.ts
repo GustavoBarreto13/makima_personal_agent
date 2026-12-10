@@ -4,7 +4,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { EditorState, Prec, StateField, type Extension } from '@codemirror/state'
-import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
+import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
 import { notebookCompletions, type CompletionData } from './completions'
@@ -86,6 +86,9 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
 
   const extensions: Extension[] = [
     history(),
+    // O editor desenha o próprio cursor e a seleção (em vez dos do navegador): é o que deixa o cursor deslizar suave
+    // entre as posições (CSS em note-editor.css). 1,1 s por piscada: um pouco mais calmo que o padrão do CodeMirror.
+    drawSelection({ cursorBlinkRate: 1100 }),
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage }),
     livePreview(cfg.preview),

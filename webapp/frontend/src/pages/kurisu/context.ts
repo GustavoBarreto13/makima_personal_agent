@@ -8,17 +8,51 @@ import type { NoteSummary, SpaceChoice, Tree } from './types'
 
 export interface KurisuPrefs {
   art: string
-  /** Fonte do corpo do texto. */
+  /** Fonte do corpo do texto: `serif` = "letra de livro" (Newsreader), `sans` = letra lisa do app. */
   font: 'sans' | 'serif'
+  /** Tamanho da letra do texto em px. `null` = o padrão da fonte escolhida (19 na de livro, 17 na lisa). */
+  textSize: number | null
+  /** Espaço entre as linhas (1,5 = apertado … 2,1 = bem arejado). `null` = o padrão da fonte. */
+  leading: number | null
+  /** Largura do texto em letras por linha (mais estreita = margens maiores, texto mais centralizado). */
+  measure: number
   /** Cápsula de formatação aberta. */
   capsule: boolean
   /** Espaço ativo: o Caderno mostra só as notas das pastas Pessoal ou Trabalho (`all` = tudo). */
   space: SpaceChoice
   /** Pastas e tags recolhidas na barra lateral (`folder:<caminho>` / `tag:<caminho>`). */
   collapsed: string[]
+  /**
+   * Versão das preferências gravadas. O navegador guarda o objeto inteiro, então um padrão novo (ex.: a letra de livro)
+   * nunca chegaria a quem já usava o Caderno. Na versão 2 os padrões novos são aplicados uma vez (ver `migratePrefs`).
+   */
+  v: number
 }
 
-export const DEFAULT_PREFS: KurisuPrefs = { art: 'default', font: 'sans', capsule: true, space: 'all', collapsed: [] }
+/** Limites das barras de "Aparência" (as mesmas nas preferências e no popover da nota). */
+export const TEXT_SIZE = { min: 15, max: 24 }
+export const LEADING = { min: 1.4, max: 2.1 }
+export const MEASURE = { min: 45, max: 110, initial: 68 }
+/** O que vale quando `textSize`/`leading` estão em "padrão" (`null`): depende da fonte. */
+export const FONT_DEFAULTS = { serif: { size: 19, leading: 1.75 }, sans: { size: 17, leading: 1.7 } } as const
+
+export const PREFS_VERSION = 2
+
+export const DEFAULT_PREFS: KurisuPrefs = {
+  art: 'default', font: 'serif', textSize: null, leading: null, measure: MEASURE.initial, capsule: true, space: 'all', collapsed: [],
+  // 0 de propósito: o objeto gravado é misturado com este padrão, então quem tem preferências antigas (sem `v`) fica
+  // com 0 e passa pela migração; quem chega agora também passa, sem efeito nenhum (já nasce com os padrões novos).
+  v: 0,
+}
+
+/**
+ * Aplica, uma única vez, os padrões novos a preferências gravadas numa versão anterior: letra de livro no texto.
+ * Devolve só o que precisa mudar (`null` = já está em dia).
+ */
+export function migratePrefs(p: KurisuPrefs): Partial<KurisuPrefs> | null {
+  if ((p.v ?? 0) >= PREFS_VERSION) return null
+  return { font: 'serif', v: PREFS_VERSION }
+}
 
 export interface KurisuCtx {
   /** Sobe a cada gravação que muda a estrutura (criar, mover, apagar): as telas recarregam. */

@@ -462,3 +462,37 @@
   .ds-frame { --ds-glass-bg: var(--ds-card); --ds-glass-pop: var(--ds-card); }
   .ds-side, .ds-topbar, .ds-bottomnav { background: var(--ds-card); }
 }
+
+/* ── Slider (barra deslizante): input range nativo com a cara do padrão ─────────────────────────────────────── */
+.ds-slider { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ds-slider-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ds-slider-head label { font-size: 12px; font-weight: 600; color: var(--ds-ink-2); }
+.ds-slider-val { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ds-ink-3); }
+.ds-slider-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--ds-ink-4); }
+.ds-range {
+  --ds-range-pct: 50%;
+  width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none;
+}
+.ds-range:focus { outline: none; }
+/* trilho: a parte já percorrida na cor do agente, o resto na linha */
+.ds-range::-webkit-slider-runnable-track {
+  height: 4px; border-radius: var(--ds-r-pill);
+  background: linear-gradient(to right, var(--ds-accent) 0 var(--ds-range-pct), var(--ds-line) var(--ds-range-pct) 100%);
+}
+.ds-range::-moz-range-track { height: 4px; border-radius: var(--ds-r-pill); background: var(--ds-line); }
+.ds-range::-moz-range-progress { height: 4px; border-radius: var(--ds-r-pill); background: var(--ds-accent); }
+/* botão: disco claro com sombra, cresce de leve ao pegar */
+.ds-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -7px; border: 0; border-radius: 50%;
+  background: var(--ds-white); box-shadow: 0 0 0 1px var(--ds-line), var(--ds-shadow-lg);
+  transition: transform var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out);
+}
+.ds-range::-moz-range-thumb {
+  width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--ds-white); box-shadow: 0 0 0 1px var(--ds-line), var(--ds-shadow-lg);
+  transition: transform var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out);
+}
+.ds-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.ds-range:active::-moz-range-thumb { transform: scale(1.12); }
+.ds-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--ds-accent), 0 0 0 4px var(--ds-accent-tint-2); }
+.ds-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 1px var(--ds-accent), 0 0 0 4px var(--ds-accent-tint-2); }
+@media (pointer: coarse) { .ds-range { height: 44px; } }

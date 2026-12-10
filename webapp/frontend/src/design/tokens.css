@@ -50,6 +50,7 @@
   --ds-shadow-sm: none;
   --ds-shadow-md: 0 1px 2px oklch(0.2 0.01 260 / 0.05);
   --ds-shadow-lg: 0 14px 38px oklch(0.2 0.01 260 / 0.14);
+  --ds-shadow-sheet: 0 1px 2px oklch(0.2 0.01 260 / 0.05), 0 10px 34px oklch(0.2 0.01 260 / 0.08);
   --ds-on-danger: #ffffff;
   --ds-white: #ffffff;
   --ds-editor-nav-bg: oklch(0.24 0.008 260);
@@ -190,6 +191,7 @@
     --ds-shadow-sm: none;
     --ds-shadow-md: 0 1px 2px oklch(0 0 0 / 0.4);
     --ds-shadow-lg: 0 20px 50px oklch(0 0 0 / 0.55);
+    --ds-shadow-sheet: 0 1px 2px oklch(0 0 0 / 0.35), 0 14px 40px oklch(0 0 0 / 0.42);
     --ds-on-danger: oklch(0.18 0.01 320);
     --ds-white: #ffffff;
     --ds-editor-nav-bg: oklch(0.1 0.004 260);
@@ -251,6 +253,7 @@
   --ds-shadow-sm: none;
   --ds-shadow-md: 0 1px 2px oklch(0 0 0 / 0.4);
   --ds-shadow-lg: 0 20px 50px oklch(0 0 0 / 0.55);
+  --ds-shadow-sheet: 0 1px 2px oklch(0 0 0 / 0.35), 0 14px 40px oklch(0 0 0 / 0.42);
   --ds-on-danger: oklch(0.18 0.01 320);
   --ds-white: #ffffff;
   --ds-editor-nav-bg: oklch(0.1 0.004 260);

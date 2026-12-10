@@ -63,8 +63,24 @@ export interface NoteEditorProps {
   debounceMs?: number
   /** `serif` usa a fonte editorial do Design System no corpo do texto. */
   font?: 'sans' | 'serif'
-  autoFocus?: boolean
+  /**
+   * Põe o cursor no editor ao abrir: `true` = no fim do texto; `'title'` = seleciona o texto do `# Título` da primeira
+   * linha (nota recém-criada com "Sem título": é só começar a digitar que o título é trocado).
+   */
+  autoFocus?: boolean | 'title'
   className?: string
+}
+
+/**
+ * Coloca o cursor onde a pessoa vai escrever. Com `'title'` e a primeira linha sendo `# Algo`, seleciona "Algo" (o que
+ * vier depois do `# `); em qualquer outro caso, cursor no fim do texto.
+ */
+function placeCursor(view: EditorView, mode: true | 'title') {
+  const first = view.state.doc.line(1)
+  const m = mode === 'title' ? /^(#\s+)(.*\S)\s*$/.exec(first.text) : null
+  if (m) view.dispatch({ selection: { anchor: first.from + m[1].length, head: first.from + m[1].length + m[2].length } })
+  else view.dispatch({ selection: { anchor: view.state.doc.length } })
+  view.focus()
 }
 
 const COMMANDS: Record<FormatCommand, (v: EditorView) => void> = {
@@ -131,7 +147,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     if (!parent) return
     const view = new EditorView({ parent, state: stateFor(currentId.current, initialRef.current) })
     viewRef.current = view
-    if (autoFocus) { view.dispatch({ selection: { anchor: view.state.doc.length } }); view.focus() }
+    if (autoFocus) placeCursor(view, autoFocus)
     const map = states.current
     return () => { map.set(currentId.current, view.state); view.destroy(); viewRef.current = null }
     // O editor monta uma vez; a troca de nota é o efeito abaixo.
@@ -144,7 +160,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     states.current.set(currentId.current, view.state)
     currentId.current = noteId
     view.setState(stateFor(noteId, initialRef.current))
-    if (live.current.autoFocus) { view.dispatch({ selection: { anchor: view.state.doc.length } }); view.focus() }
+    if (live.current.autoFocus) placeCursor(view, live.current.autoFocus)
   }, [noteId, stateFor])
 
   useImperativeHandle(ref, () => ({

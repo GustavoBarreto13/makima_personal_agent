@@ -93,17 +93,22 @@
 .kr-back { display: none; align-items: center; gap: 4px; height: 32px; padding: 0 10px 0 0; border-radius: var(--ds-r-pill); font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent-deep); }
 
 /* ── a nota aberta ──────────────────────────────────────────────────────────────────────────────────────────── */
-.kr-col-note { position: relative; min-width: 0; min-height: 0; display: flex; }
-.kr-col-note > .ds-empty { margin: auto; }
-.kr-workspace { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; isolation: isolate; }
+.kr-col-note { position: relative; min-width: 0; min-height: 0; display: flex; background: var(--ds-paper); }
+.kr-workspace { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; isolation: isolate; background: var(--ds-paper); }
 .kr-workspace[data-loading="true"] .kr-canvas { opacity: 0.55; }
+/* barra de ações: transparente sobre a mesa, sem borda; os ícones ficam apagados e ganham cor ao passar o mouse */
 .kr-actions {
-  position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--ds-line-2);
-  background: var(--ds-card); transition: opacity var(--ds-dur-medium) var(--ds-ease-out);
+  position: relative; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 8px 14px 4px; background: transparent;
+  transition: opacity var(--ds-dur-fast) var(--ds-ease-out);
 }
-.kr-crumbs { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-ink-3); }
-.kr-status { padding: 0 8px; font-size: 11px; letter-spacing: 0.04em; color: var(--ds-ink-4); }
-.kr-status[data-status="dirty"] { color: var(--ds-ink-3); }
+.kr-actions > .ds-iconbtn, .kr-actions > .kr-menu > .ds-iconbtn { color: var(--ds-ink-4); }
+.kr-actions .ds-iconbtn:hover, .kr-actions .ds-iconbtn[aria-expanded="true"], .kr-actions .ds-iconbtn[aria-pressed="true"] { color: var(--ds-ink-1); }
+.kr-crumbs { margin: 0; padding-inline-start: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-text-sm); color: var(--ds-ink-4); }
+/* "Salvo" aparece logo depois de gravar e some; os outros estados ficam visíveis enquanto valem */
+.kr-status { padding: 0 10px; font-size: var(--ds-text-xs); color: var(--ds-ink-4); transition: opacity var(--ds-dur-slow) var(--ds-ease-out); }
+.kr-status[data-status="saved"][data-flash="false"] { opacity: 0; }
+.kr-status[data-status="saved"][data-flash="true"] { animation: ds-swap var(--ds-dur-quick) var(--ds-ease-out) both; }
+.kr-status[data-status="dirty"] { color: var(--ds-ink-4); }
 .kr-status[data-status="queued"] { color: var(--ds-warn); }
 .kr-status[data-status="error"] { color: var(--ds-danger); }
 .kr-banner {
@@ -112,18 +117,53 @@
 }
 .kr-banner svg { flex: none; color: var(--ds-warn); }
 .kr-banner p { flex: 1; margin: 0; }
-.kr-canvas { flex: 1; min-height: 0; overflow: auto; background: var(--ds-card); scrollbar-width: thin; transition: opacity var(--ds-dur-fast) var(--ds-ease-out); }
-.kr-doc { display: flex; justify-content: center; min-height: 100%; }
-.kr-page { width: 100%; max-width: calc(68ch + 7rem); padding: 3rem 3.5rem 9rem; }
-.kr-workspace[data-typing="true"] :is(.kr-actions, .kr-capsule) { opacity: 0.35; }
-.kr-capsule { position: absolute; left: 50%; bottom: 18px; z-index: 2; transform: translateX(-50%); transition: opacity var(--ds-dur-medium) var(--ds-ease-out); max-width: calc(100% - 20px); }
+/* ── a mesa e a folha ──────────────────────────────────────────────────────────────────────────────────────────
+   A mesa é o fundo (--ds-paper); a folha é um cartão com sombra suave, centrado. A largura do TEXTO dentro da folha vem
+   da barra "Largura do texto" (--kr-measure, em letras por linha: a unidade `ch` acompanha a fonte e o tamanho); a margem
+   lateral da folha é o que sobra, então mexer na barra deixa o texto mais centralizado ou mais largo. */
+.kr-canvas { flex: 1; min-height: 0; overflow: auto; background: var(--ds-paper); scrollbar-width: thin; scrollbar-color: var(--ds-line) transparent; transition: opacity var(--ds-dur-fast) var(--ds-ease-out); }
+.kr-doc { display: flex; flex-direction: column; align-items: center; min-height: 100%; padding: 12px 32px 0; }
+.kr-page {
+  width: 100%; max-width: 72rem; min-height: min(78vh, 900px); padding: 4.25rem 3rem 7rem;
+  background: var(--ds-card); border-radius: var(--ds-r-lg); box-shadow: var(--ds-shadow-sheet);
+}
+.kr-page .ds-note-doc { max-width: calc(var(--kr-measure, 68) * 1ch); margin-inline: auto; }
+.kr-page > .kr-entity { max-width: calc(var(--kr-measure, 68) * 1ch + 1.5rem); margin: -2.25rem auto 2rem; }
+/* embaixo da folha, na mesa: as conexões, como notas de rodapé */
+.kr-below { width: 100%; max-width: 46rem; padding: 2.5rem 0 8rem; }
+/* ao digitar, a barra e a cápsula somem de vez (voltam ao mexer o mouse) — some devagar, volta rápido */
+.kr-workspace[data-typing="true"] :is(.kr-actions, .kr-capsule) { opacity: 0; pointer-events: none; transition-duration: var(--ds-dur-medium); }
+.kr-capsule { position: absolute; left: 50%; bottom: 18px; z-index: 2; transform: translateX(-50%); transition: opacity var(--ds-dur-fast) var(--ds-ease-out); max-width: calc(100% - 20px); }
+
+/* sem nota aberta: a folha em branco */
+.kr-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; max-width: 46rem; min-height: min(62vh, 620px); margin-top: 3vh; }
+.kr-blank-title { margin: 0; font-family: var(--ds-font-serif); font-size: 30px; font-weight: 500; font-style: italic; letter-spacing: -0.01em; color: var(--ds-ink-1); }
+.kr-notes[data-font="sans"] .kr-blank-title { font-family: var(--ds-font-display); font-style: normal; font-weight: 700; }
+.kr-blank-hint { margin: 0; max-width: 34ch; color: var(--ds-ink-3); line-height: 1.55; }
+.kr-blank-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+.kr-blank-keys { margin: 8px 0 0; font-size: var(--ds-text-xs); color: var(--ds-ink-4); }
+
+/* popover "Aparência do texto" (vidro do padrão, como o de informações) */
+.kr-appear { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.kr-appear .ds-seg { align-self: flex-start; }
+.kr-appear > .ds-btn { align-self: flex-start; }
+.ds-setrow .kr-appear { width: min(320px, 100%); }
+.kr-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--ds-z-popover); width: min(320px, calc(100vw - 32px)); padding: 16px; transform-origin: top right;
+  border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-md); background: var(--ds-glass-bg);
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
+  box-shadow: var(--ds-glass-shadow); animation: ds-fadescale var(--ds-dur-quick) var(--ds-ease-out) both;
+}
+.kr-pop[data-closing] { animation: ds-fadescale-out var(--ds-dur-micro) var(--ds-ease-in) both; }
+.kr-pop-title { margin: 0 0 12px; font-size: var(--ds-text-sm); font-weight: 650; color: var(--ds-ink-1); }
 
 /* conexões: backlinks, menções sem link, pessoas e itens citados (fim do texto) */
-.kr-conn { margin-top: 3.5rem; padding-top: 1.4rem; border-top: 1px solid var(--ds-line-2); display: flex; flex-direction: column; gap: 18px; }
+.kr-conn { display: flex; flex-direction: column; gap: 22px; }
 .kr-conn-title { margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-ink-4); }
 .kr-conn-block h3 { margin: 0 0 8px; font-size: var(--ds-text-sm); font-weight: 650; color: var(--ds-ink-2); }
-.kr-conn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.kr-conn-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-paper-2); }
+.kr-conn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.kr-conn-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 12px; border-bottom: 1px solid var(--ds-line-2); }
+.kr-conn-item:last-child { border-bottom: 0; }
 .kr-conn-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .kr-conn-head .kr-muted { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kr-conn-note { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; color: var(--ds-accent-deep); text-align: left; }
@@ -187,7 +227,8 @@
 /* ── adaptação: o container do próprio caderno ─────────────────────────────────────────────────────────────── */
 @container kr-notes (max-width: 1099px) {
   .kr-notes { --kr-list: 260px; }
-  .kr-page { padding-inline: 2.4rem; }
+  .kr-doc { padding-inline: 18px; }
+  .kr-page { padding-inline: 2rem; }
 }
 /* estreito (celular): uma coluna por vez — lista → nota (as pastas ficam na gaveta do shell) */
 @container kr-notes (max-width: 899px) {
@@ -198,7 +239,13 @@
   .kr-col-list { border-right: 0; }
   .kr-back { display: inline-flex; }
     .kr-focusbtn { display: none; }
-  .kr-page { padding: 1.6rem 1.2rem 8rem; font-size: 16px; }
+  /* no celular a folha vira a tela toda: sem mesa, raio nem sombra; a barra de largura não se aplica */
+  .kr-doc { padding: 0; }
+  .kr-page { max-width: none; min-height: 100%; padding: 1.4rem 1.2rem 8rem; border-radius: 0; box-shadow: none; }
+  .kr-page .ds-note-doc { max-width: none; }
+  .kr-page > .kr-entity { max-width: none; margin: 0 0 1.2rem; }
+  .kr-below { padding: 1.5rem 1.2rem 8rem; background: var(--ds-card); }
+  .kr-blank { min-height: 100%; margin-top: 0; }
   .kr-actions { padding-inline: 8px; }
   /* o botão flutuante do shell fica à direita: a cápsula cede o canto e rola na horizontal se faltar espaço */
   .kr-capsule { left: 10px; right: 76px; bottom: 12px; transform: none; max-width: none; overflow-x: auto; scrollbar-width: none; }
@@ -212,8 +259,8 @@
 
 /* faixa do item: a nota pertence a um livro, filme, anime, série ou pessoa (fatia 3) */
 .kr-entity {
-  display: flex; align-items: center; gap: 10px; margin: 10px 14px 0; padding: 8px 12px; border-radius: var(--ds-r-md);
-  background: var(--ds-accent-tint); color: var(--ds-accent-deep); font-size: var(--ds-text-sm); line-height: 1.4;
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: var(--ds-r-md);
+  background: var(--ds-accent-tint); color: var(--ds-accent-deep); font-family: var(--ds-font-sans); font-size: var(--ds-text-sm); line-height: 1.4;
 }
 .kr-entity svg { flex: none; }
 .kr-entity-text { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }

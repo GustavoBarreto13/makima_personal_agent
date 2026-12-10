@@ -2,38 +2,61 @@
    na margem, pílulas de #tag, chips de pessoa/referência, checkbox tátil, callouts, tabela e menu de autocomplete.
    Só tokens --ds-*; movimento só em transform/opacity (mais o traço do checkbox). A tipografia vem de .ds-note-doc. */
 
+/* Tamanho e entrelinha vêm de duas variáveis que a tela pode ajustar (--ds-note-size / --ds-note-leading); sem elas,
+   vale o padrão de cada fonte. Assim o Caderno ganha as barras de "Aparência" e as outras telas que usam o editor
+   continuam iguais. */
 .ds-note-doc {
-  width: 100%; font-family: var(--ds-font-sans); font-size: 16.5px; line-height: 1.7; color: var(--ds-ink-1); caret-color: var(--ds-accent);
-  -webkit-font-smoothing: antialiased;
+  width: 100%; font-family: var(--ds-font-sans); font-size: var(--ds-note-size, 17px); line-height: var(--ds-note-leading, 1.7);
+  color: var(--ds-ink-1); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
-.ds-note-doc[data-font="serif"] { font-family: var(--ds-font-serif); font-size: 17.5px; }
+/* "Letra de livro": Newsreader com tamanho óptico (o desenho da letra se ajusta ao tamanho), maior e mais arejada. */
+.ds-note-doc[data-font="serif"] {
+  font-family: var(--ds-font-serif); font-size: var(--ds-note-size, 19px); line-height: var(--ds-note-leading, 1.75);
+  font-optical-sizing: auto; font-kerning: normal;
+}
+@media (max-width: 639px) {
+  .ds-note-doc[data-font="serif"] { font-size: var(--ds-note-size, 18px); }
+}
 
-/* ── CodeMirror: o texto herda a tipografia do .nb-page ─────────────────────────────────────────────────────── */
+/* ── CodeMirror: o texto herda a tipografia do .ds-note-doc ─────────────────────────────────────────────────── */
 .ds-note-editor .cm-editor { background: transparent; color: inherit; font: inherit; }
 .ds-note-editor .cm-editor.cm-focused, .ds-note-editor .cm-content:focus-visible { outline: none; }
 .ds-note-editor .cm-scroller { overflow: visible; font: inherit; line-height: inherit; }
-.ds-note-editor .cm-content { padding: 0; caret-color: var(--ds-accent); }
+.ds-note-editor .cm-content { padding: 0; }
 .ds-note-editor .cm-line { padding: 0; }
-.ds-note-editor .cm-placeholder { color: var(--ds-ink-4); }
-.ds-note-editor ::selection { background: var(--ds-accent-tint-2); }
+.ds-note-editor .cm-placeholder { color: var(--ds-ink-4); font-style: italic; }
 
-/* títulos com o marcador pendurado na margem esquerda (H1–H3) */
-.ds-note-editor .nb-h { position: relative; font-weight: 700; letter-spacing: -0.02em; }
-.ds-note-editor .nb-h1 { padding-top: 0.5em; font-size: 1.85em; line-height: 1.25; }
-.ds-note-editor .nb-h2 { padding-top: 0.45em; font-size: 1.4em; line-height: 1.3; }
-.ds-note-editor .nb-h3 { padding-top: 0.3em; font-size: 1.15em; line-height: 1.4; }
-.ds-note-editor .nb-h4 { font-size: 1em; }
-.ds-note-editor :is(.nb-h1, .nb-h2, .nb-h3)::before {
-  position: absolute; left: -2.2rem; top: 0.55em; font-family: var(--ds-font-sans); font-size: 0.7rem; font-weight: 600; letter-spacing: 0;
-  color: var(--ds-editor-syntax); opacity: 0.75; user-select: none;
-  transition: color var(--ds-dur-fast) var(--ds-ease-out), opacity var(--ds-dur-fast) var(--ds-ease-out);
+/* Cursor desenhado pelo editor (drawSelection): 2px na cor do agente e deslizando entre as posições, em vez de pular.
+   "Reduzir animações" zera as durações no motion.css, então ele volta a pular sozinho. */
+.ds-note-editor .cm-editor .cm-cursor {
+  border-left: 2px solid var(--ds-accent); margin-left: -1px;
+  transition: left var(--ds-dur-micro) var(--ds-ease-out), top var(--ds-dur-micro) var(--ds-ease-out), height var(--ds-dur-micro) var(--ds-ease-out);
 }
-.ds-note-editor .nb-h1::before { content: "H1"; top: 1.15em; }
-.ds-note-editor .nb-h2::before { content: "H2"; top: 1em; }
-.ds-note-editor .nb-h3::before { content: "H3"; top: 0.85em; }
-.ds-note-editor :is(.nb-h1, .nb-h2, .nb-h3):hover::before { color: var(--ds-accent); opacity: 1; }
+/* Piscar suave: o CodeMirror pisca em "corte seco"; trocar só a curva faz o cursor "respirar". O reinício ao digitar
+   (cursor fica aceso enquanto se escreve) continua sendo do próprio CodeMirror. */
+.ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-timing-function: var(--ds-ease-in-out); }
+.ds-app[data-ds-motion="off"] .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-timing-function: steps(1); }
+@media (prefers-reduced-motion: reduce) {
+  .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-timing-function: steps(1); }
+}
+/* Seleção desenhada (o editor esconde a nativa): tom do agente, igual com ou sem foco para não "piscar" ao clicar fora. */
+.ds-note-editor .cm-editor .cm-selectionLayer .cm-selectionBackground,
+.ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--ds-accent-tint-2); }
 
-.ds-note-editor .nb-syntax { color: var(--ds-editor-syntax); font-weight: 400; font-style: normal; }
+/* Títulos: mais espaço acima do que abaixo (o título "puxa" o texto que vem depois). Sem rótulos na margem. */
+.ds-note-editor .nb-h { font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
+.ds-note-editor .nb-h1 { padding-top: 0.5em; font-size: 1.85em; line-height: 1.2; }
+.ds-note-editor .nb-h2 { padding-top: 0.75em; font-size: 1.4em; line-height: 1.3; }
+.ds-note-editor .nb-h3 { padding-top: 0.55em; font-size: 1.15em; line-height: 1.4; }
+.ds-note-editor .nb-h4 { padding-top: 0.4em; font-size: 1em; }
+/* Na letra de livro, os títulos ficam no peso 600 e um pouco maiores (a serifa precisa de menos negrito). */
+.ds-note-doc[data-font="serif"] .ds-note-editor .nb-h { font-weight: 600; letter-spacing: -0.015em; }
+.ds-note-doc[data-font="serif"] .ds-note-editor .nb-h1 { font-size: 2.05em; }
+.ds-note-doc[data-font="serif"] .ds-note-editor .nb-h2 { font-size: 1.45em; }
+.ds-note-doc[data-font="serif"] .ds-note-editor .nb-h3 { font-size: 1.18em; font-style: italic; font-weight: 500; }
+
+/* Sintaxe do Markdown (#, **, ==…) quando o cursor encosta: bem apagada e em sans, para não competir com o texto. */
+.ds-note-editor .nb-syntax { color: var(--ds-editor-syntax); font-weight: 400; font-style: normal; font-family: var(--ds-font-sans); font-size: 0.85em; }
 .ds-note-editor .nb-strong { font-weight: 700; }
 .ds-note-editor .nb-em { font-style: italic; }
 .ds-note-editor .nb-del { text-decoration: line-through; color: var(--ds-ink-3); }

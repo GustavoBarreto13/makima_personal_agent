@@ -1,9 +1,9 @@
-// Formulários do padrão: Field, Input, Textarea, Select, NumberInput, MoneyInput, TagInput,
+// Formulários do padrão: Field, Input, Textarea, Select, NumberInput, Slider, MoneyInput, TagInput,
 // DatePicker (+ MiniCalendar), TimePicker e PersonPicker.
 // Regras: nunca <input type="date|time"> (o popup do sistema ignora os tokens); validação inline
 // embaixo do campo, nunca em alert; toda mensagem de erro diz o que fazer.
 
-import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { TimepickerUI } from 'timepicker-ui'
 import 'timepicker-ui/main.css'
 import { fmtDate, fmtNumber, isoDate, MONTHS_LONG, parseISODate, todayISO, WEEKDAYS_SHORT } from '../core/format'
@@ -60,6 +60,46 @@ export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectEl
 
 export function NumberInput({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
   return <input type="number" inputMode="decimal" className={cx('ds-input ds-num', className)} {...rest} />
+}
+
+// ── Slider (barra deslizante) ────────────────────────────────────────────────
+
+export interface SliderProps {
+  /** Nome do ajuste, mostrado em cima da barra e lido pelo leitor de tela. */
+  label: string
+  value: number
+  min: number
+  max: number
+  /** De quanto em quanto o valor anda (setas do teclado e arraste). Padrão 1. */
+  step?: number
+  onChange: (value: number) => void
+  /** Como mostrar o valor ao lado do rótulo (ex.: `19 px`). Sem isto, mostra o número. */
+  format?: (value: number) => string
+  /** Palavras nas pontas da barra (ex.: `['Estreita', 'Larga']`), para dizer o que cada lado faz. */
+  ends?: [string, string]
+  className?: string
+}
+
+/**
+ * Barra deslizante do padrão: um `<input type="range">` nativo (teclado, toque e leitor de tela de graça) com a cara do
+ * Design System. O trecho já percorrido fica na cor do agente via `--ds-range-pct`.
+ */
+export function Slider({ label, value, min, max, step = 1, onChange, format, ends, className }: SliderProps) {
+  const id = useFieldId('sl')
+  // Quanto da barra já foi percorrido (0–100%): pinta o trilho até o botão.
+  const pct = max > min ? ((Math.min(max, Math.max(min, value)) - min) / (max - min)) * 100 : 0
+  const shown = format ? format(value) : String(value)
+  return (
+    <div className={cx('ds-slider', className)}>
+      <div className="ds-slider-head">
+        <label htmlFor={id}>{label}</label>
+        <output htmlFor={id} className="ds-slider-val">{shown}</output>
+      </div>
+      <input id={id} type="range" className="ds-range" min={min} max={max} step={step} value={value} aria-valuetext={shown}
+        style={{ '--ds-range-pct': `${pct}%` } as CSSProperties} onChange={(e) => onChange(Number(e.target.value))} />
+      {ends && <div className="ds-slider-ends" aria-hidden="true"><span>{ends[0]}</span><span>{ends[1]}</span></div>}
+    </div>
+  )
 }
 
 // ── MoneyInput (R$) ──────────────────────────────────────────────────────────

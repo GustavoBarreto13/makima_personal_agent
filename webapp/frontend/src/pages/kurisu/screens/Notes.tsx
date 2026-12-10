@@ -2,9 +2,10 @@
 // Ctrl+\ recolhe a lista (modo foco) e deixa só o texto.
 
 import { useState, type KeyboardEvent } from 'react'
-import { EmptyState, Icon, IconButton, Menu, Page, type MenuItem } from '../../../design'
+import { Button, IconButton, Kbd, Menu, Page, type MenuItem } from '../../../design'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
+import { appearanceStyle } from '../components/Appearance'
 import { NameDialog } from '../components/Dialogs'
 import { MoveFolderDialog, treeMenuItems } from '../components/FolderActions'
 import { NoteList } from '../components/NoteList'
@@ -93,7 +94,7 @@ export function Notes() {
 
   return (
     <Page full fill>
-      <div ref={setRoot} className="kr-notes" data-pane={active} data-focus={focus ? 'true' : 'false'} onKeyDown={onKeyDown}>
+      <div ref={setRoot} className="kr-notes" data-pane={active} data-focus={focus ? 'true' : 'false'} data-font={k.prefs.font} style={appearanceStyle(k.prefs)} onKeyDown={onKeyDown}>
         <div className="kr-col-list" inert={focus}>
           <NoteList filter={filter} selectedId={noteId} onOpen={(id) => k.openNote(id)} head={head} />
         </div>
@@ -101,8 +102,7 @@ export function Notes() {
         <main className="kr-col-note">
           {noteId
             ? <NoteWorkspace noteId={noteId} onBack={() => k.goto({ view: 'notes', filter })} focus={focus} onFocus={() => setFocus((f) => !f)} tooltipParent={root} />
-            : <EmptyState icon="journal" title="Escolha uma nota" hint="Ou comece uma nova: ela nasce na pasta que você está olhando."
-                action={<button type="button" className="ds-btn ds-primary" onClick={() => void k.newNote({ folder: currentFolder })}><Icon name="add" size={16} /> Nova nota</button>} />}
+            : <BlankSheet onNew={() => void k.newNote({ folder: currentFolder })} onDaily={() => void k.openDaily()} />}
         </main>
       </div>
 
@@ -118,5 +118,24 @@ export function Notes() {
           }} />
       )}
     </Page>
+  )
+}
+
+/** Sem nota aberta: em vez de um aviso vazio, uma folha em branco na mesa, convidando a começar. */
+function BlankSheet({ onNew, onDaily }: { onNew: () => void; onDaily: () => void }) {
+  return (
+    <div className="kr-canvas">
+      <div className="kr-doc">
+        <section className="kr-page kr-blank" aria-label="Nenhuma nota aberta">
+          <h2 className="kr-blank-title">Uma página em branco</h2>
+          <p className="kr-blank-hint">Escolha uma nota na lista ou comece uma nova. Ela nasce na pasta que você está olhando.</p>
+          <div className="kr-blank-actions">
+            <Button variant="primary" icon="add" onClick={onNew}>Começar uma nota</Button>
+            <Button variant="ghost" icon="calendar" onClick={onDaily}>Nota de hoje</Button>
+          </div>
+          <p className="kr-blank-keys"><Kbd>N</Kbd> nova nota <span aria-hidden="true">·</span> <Kbd>Ctrl</Kbd> + <Kbd>O</Kbd> abrir uma nota</p>
+        </section>
+      </div>
+    </div>
   )
 }

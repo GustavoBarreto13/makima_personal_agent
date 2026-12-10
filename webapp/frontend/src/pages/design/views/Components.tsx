@@ -5,7 +5,7 @@ import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import {
   Avatar, Button, Chip, Collapse, DataTable, DatePicker, EmptyState, ErrorState, Field, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
-  ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, Select, SettingRow, Sheet, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
+  ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, Select, SettingRow, Sheet, Slider, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
   type IconName, type PersonOption,
 } from '../../../design'
 import { TYPE_META, type Workout } from '../demoData'
@@ -36,6 +36,7 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
   const [people, setPeople] = useState<PersonOption[]>([])
   const [listId, setListId] = useState<string | null>('inbox')
   const [toggle, setToggle] = useState(true)
+  const [slide, setSlide] = useState(68)
   const [seg, setSeg] = useState<'week' | 'month' | 'year'>('week')
   const [modal, setModal] = useState(false)
   const [sheet, setSheet] = useState(false)
@@ -85,6 +86,12 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
           <Toggle label="Exemplo de interruptor" checked={toggle} onChange={setToggle} />
           <ProgressBar value={65} label="Meta" /><ProgressRing value={0.65} />
           <Avatar name="Hayate Yuki" /><Avatar name="Ana Souza" /><Avatar name="Lia Cardoso" />
+        </div>
+      </Block>
+
+      <Block title="Barra deslizante (Slider)">
+        <div className="dp-row" style={{ maxWidth: 340 }}>
+          <Slider label="Largura do texto" value={slide} min={45} max={110} onChange={setSlide} format={(v) => `${v} letras por linha`} ends={['Mais margem', 'Mais largo']} />
         </div>
       </Block>
 

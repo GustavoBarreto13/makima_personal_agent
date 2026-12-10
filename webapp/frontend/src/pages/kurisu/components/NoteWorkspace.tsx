@@ -19,6 +19,7 @@ import { useTitleFollow } from '../lib/useTitleFollow'
 import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../types'
 import type { CardKey } from '../../../design/core/noteBlocks'
 import { AiDialog } from './AiDialog'
+import { AppearanceButton } from './Appearance'
 import { CardDialog } from './CardDialog'
 import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
@@ -58,6 +59,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const [note, setNote] = useState<Note | null>(null)
   const [load, setLoad] = useState<'loading' | 'ok' | 'error' | 'missing'>('loading')
   const [status, setStatus] = useState<Status>('saved')
+  // "Salvo" só aparece logo depois de gravar e some sozinho (~2 s): avisa sem ficar pedindo atenção o tempo todo.
+  // "Salvando…", "Salvo no aparelho" e "Não salvou" continuam visíveis enquanto valerem.
+  const [savedFlash, setSavedFlash] = useState(false)
+  const prevStatus = useRef<Status>('saved')
+  useEffect(() => {
+    const before = prevStatus.current
+    prevStatus.current = status
+    if (status !== 'saved' || before === 'saved') return
+    setSavedFlash(true)
+    const t = setTimeout(() => setSavedFlash(false), 2000)
+    return () => clearTimeout(t)
+  }, [status])
   const [conflict, setConflict] = useState<{ copy: NoteSummary } | null>(null)
   const [info, setInfo] = useState(false)
   const [outline, setOutline] = useState<OutlineItem[]>([])
@@ -108,8 +121,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   }, [])
   const onActivity = useTitleFollow(noteId, syncTitle)
 
-  // Nota recém-criada: o editor já nasce com o cursor nela, no fim do texto, pronto para escrever.
-  const [autoFocus, setAutoFocus] = useState(false)
+  // Nota recém-criada: o editor já nasce com o cursor nela. Se ela nasceu com o título padrão ("# Sem título"), o
+  // título vem selecionado: é só digitar o nome de verdade. Nota de modelo (já tem texto) fica com o cursor no fim.
+  const [autoFocus, setAutoFocus] = useState<boolean | 'title'>(false)
 
   useEffect(() => {
     let live = true
@@ -126,7 +140,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       setLoad('ok')
       if (kRef.current.justCreated.current === n.id) {
         kRef.current.justCreated.current = null
-        setAutoFocus(true)
+        setAutoFocus(/^#\s+Sem título\s*$/m.test(n.body_md.split('\n', 1)[0]) ? 'title' : true)
       }
     }).catch((e: unknown) => {
       if (!live) return
@@ -428,10 +442,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       onMouseMove={() => { const el = rootRef.current; if (el && el.dataset.typing === 'true') { el.dataset.typing = 'false'; clearTimeout(typingTimer.current) } }}>
       <div className="kr-actions">
         {onBack && <button type="button" className="kr-back" onClick={onBack}><Icon name="left" size={14} /> Notas</button>}
-        <p className="kr-crumbs ds-mono" aria-label="Local da nota">{crumbs.length ? crumbs.join(' / ') : 'Raiz'}</p>
+        <p className="kr-crumbs" aria-label="Local da nota">{crumbs.length ? crumbs.join(' / ') : 'Raiz'}</p>
         <span className="kr-grow" />
-        <span className="kr-status ds-mono" data-status={status} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
+        <span className="kr-status" data-status={status} data-flash={savedFlash ? 'true' : 'false'} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
         {status === 'error' && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
+        <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
         <IconButton icon="pin" label={note.pinned ? 'Soltar a nota' : 'Fixar a nota'} aria-pressed={note.pinned} onClick={() => void togglePin()} />
         <IconButton icon="info" label="Informações e sumário" aria-expanded={info} onClick={toggleInfo} />
         <IconButton icon="detail-panel" className="kr-focusbtn" label={focus ? 'Mostrar colunas (Ctrl+\\)' : 'Modo foco (Ctrl+\\)'} aria-pressed={focus} onClick={onFocus} />
@@ -440,8 +455,6 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
           {menu && <Menu label="Ações da nota" items={menuItems} onClose={() => setMenu(false)} />}
         </span>
       </div>
-
-      <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
 
       {conflict && (
         <div className="kr-banner" role="alert">
@@ -452,9 +465,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         </div>
       )}
 
+      {/* A mesa (fundo) com a folha da nota por cima; as conexões ficam embaixo da folha, como notas de rodapé. */}
       <div className="kr-canvas" aria-label="Editor">
         <div className="kr-doc">
-          <div className="kr-page">
+          <article className="kr-page">
+            <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             <NoteEditor
               ref={editorRef}
               noteId={note.id}
@@ -471,6 +486,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               font={k.prefs.font}
               autoFocus={autoFocus}
             />
+          </article>
+          <div className="kr-below">
             <Connections note={note} reloadKey={connKey} onOpenNote={(id) => k.openNote(id)} onOpenHref={openHref} />
           </div>
         </div>
