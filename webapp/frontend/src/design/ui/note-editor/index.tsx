@@ -29,6 +29,11 @@ export interface NoteEditorHandle {
   focus: (atEnd?: boolean) => void
   /** Rola e põe o cursor na posição (sumário). */
   jumpTo: (pos: number) => void
+  /**
+   * Onde a linha da posição começa na tela (px, coordenada da janela) — para o sumário da margem saber qual título está
+   * visível. Vale também para linhas fora da área desenhada (altura estimada). `null` se o editor não está montado.
+   */
+  lineTop: (pos: number) => number | null
   /** Troca o texto por fora (restaurar versão, conflito resolvido). Não dispara `onChange`. */
   replaceText: (text: string) => void
   /** Aplica um comando de formatação à seleção (cápsula). */
@@ -198,6 +203,12 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       const at = Math.max(0, Math.min(pos, v.state.doc.length))
       v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 48 }) })
       v.focus()
+    },
+    lineTop: (pos) => {
+      const v = viewRef.current
+      if (!v) return null
+      const at = Math.max(0, Math.min(pos, v.state.doc.length))
+      try { return v.lineBlockAt(at).top + v.documentTop } catch { return null }
     },
     replaceText: (text) => {
       const v = viewRef.current

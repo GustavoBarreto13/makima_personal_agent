@@ -25,6 +25,7 @@ import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
 import { LinkEntityDialog } from './LinkEntityDialog'
 import { MoveDialog, VersionsDialog } from './Dialogs'
+import { OutlineRail } from './OutlineRail'
 
 type Status = 'saved' | 'dirty' | 'queued' | 'error'
 
@@ -73,7 +74,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   }, [status])
   const [conflict, setConflict] = useState<{ copy: NoteSummary } | null>(null)
   const [info, setInfo] = useState(false)
+  // Títulos da nota (sumário da margem e do painel de informações). Acompanha o texto pelo debounce do editor.
   const [outline, setOutline] = useState<OutlineItem[]>([])
+  // O trilho da margem está visível? Então o painel de informações não repete o sumário.
+  const [railShown, setRailShown] = useState(false)
+  const canvasRef = useRef<HTMLDivElement>(null)
   const [words, setWords] = useState(0)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | null>(null)
@@ -135,6 +140,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       kRef.current.saver.open(n.id, n.body_md, n.content_hash)
       loadedId.current = n.id
       setNote(n)
+      setOutline(extractOutline(n.body_md))
       setWords(n.words)
       setStatus('saved')
       setLoad('ok')
@@ -307,7 +313,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   }, [])
   useEffect(() => () => clearTimeout(typingTimer.current), [])
 
-  const onChange = useCallback((id: string, text: string) => { void kRef.current.saver.submit(id, text) }, [])
+  const onChange = useCallback((id: string, text: string) => {
+    void kRef.current.saver.submit(id, text)
+    if (id === loadedId.current) setOutline(extractOutline(text))
+  }, [])
 
   const toggleInfo = () => {
     if (!info) {
@@ -484,7 +493,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       )}
 
       {/* A mesa (fundo) com a folha da nota por cima; as conexões ficam embaixo da folha, como notas de rodapé. */}
-      <div className="kr-canvas" aria-label="Editor">
+      <div ref={canvasRef} className="kr-canvas" aria-label="Editor">
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
@@ -512,6 +521,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         </div>
       </div>
 
+      <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />
+
       {info && (
         <div className="kr-info" role="dialog" aria-label="Informações da nota">
           <div className="kr-info-stats">
@@ -519,8 +530,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
             <div><b>{readingMinutes(words)} min</b><span>de leitura</span></div>
             <div><b>{note.tags.length}</b><span>{note.tags.length === 1 ? 'tag' : 'tags'}</span></div>
           </div>
-          <p className="ds-mono kr-info-title">Sumário</p>
-          {outline.length ? (
+          {!railShown && <p className="ds-mono kr-info-title">Sumário</p>}
+          {railShown ? null : outline.length ? (
             <ol className="kr-outline">
               {outline.map((o) => (
                 <li key={o.from} style={{ '--lvl': o.level - 1 } as CSSProperties}>

@@ -154,6 +154,25 @@
 .kr-below { width: 100%; max-width: 46rem; padding: 2.5rem 0 8rem; }
 /* ao digitar, a barra e a cápsula somem de vez (voltam ao mexer o mouse) — some devagar, volta rápido */
 .kr-workspace[data-typing="true"] :is(.kr-actions, .kr-capsule) { opacity: 0; pointer-events: none; transition-duration: var(--ds-dur-medium); }
+/* ── sumário na margem (OutlineRail): tracinhos à direita; o do trecho na tela fica no acento; o hover abre os nomes ── */
+.kr-rail { position: absolute; top: 112px; right: 26px; z-index: 2; max-height: calc(100% - 200px); display: flex; transition: opacity var(--ds-dur-fast) var(--ds-ease-out); }
+.kr-rail ol { list-style: none; margin: 0; padding: 8px 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; overflow: auto; scrollbar-width: none;
+  border-radius: var(--ds-r-md); border: 1px solid transparent; transition: background-color var(--ds-dur-quick) var(--ds-ease-out), border-color var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-rail li { display: flex; justify-content: flex-end; width: 100%; }
+.kr-rail button { display: flex; align-items: center; justify-content: flex-end; gap: 10px; width: 100%; min-height: 16px; padding: 3px 4px; border-radius: var(--ds-r-xs); color: var(--ds-ink-3); text-align: right; }
+/* comprimento do tracinho pelo nível: # 18px, ## 13px, ### 8px */
+.kr-rail-tick { flex: none; width: calc(18px - var(--lvl, 0) * 5px); height: 2px; border-radius: var(--ds-r-pill); background: var(--ds-line); transition: background-color var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-rail button[aria-current="location"] .kr-rail-tick { background: var(--ds-accent); }
+/* o nome fica escondido (mas lido pelo leitor de tela) até o hover/foco abrir o sumário */
+.kr-rail-label { max-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0; font-size: var(--ds-text-sm);
+  padding-right: calc(var(--lvl, 0) * 10px); transition: opacity var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-rail:is(:hover, :focus-within) ol { background: var(--ds-glass-bg); border-color: var(--ds-glass-border); box-shadow: var(--ds-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8); }
+.kr-rail:is(:hover, :focus-within) .kr-rail-label { max-width: 15rem; opacity: 1; transition-delay: var(--ds-dur-micro); }
+.kr-rail button:hover { color: var(--ds-ink-1); background: var(--ds-accent-tint); }
+.kr-rail button[aria-current="location"] { color: var(--ds-accent-deep); font-weight: 600; }
+.kr-rail button:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+.kr-workspace[data-typing="true"] .kr-rail:not(:hover) { opacity: 0.35; transition-duration: var(--ds-dur-medium); }
 .kr-capsule { position: absolute; left: 50%; bottom: 18px; z-index: 2; transform: translateX(-50%); transition: opacity var(--ds-dur-fast) var(--ds-ease-out); max-width: calc(100% - 20px); }
 
 /* sem nota aberta: a folha em branco */
