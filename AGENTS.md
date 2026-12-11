@@ -404,6 +404,9 @@ makima_personal_agent/
 │   │   ├── violet-diario/SKILL.md
 │   │   └── yato-viagens/SKILL.md
 │   └── AGENTS.md          # como ativar com segurança (app Dokploy separada, cutover do Telegram)
+├── claude_ai/             # skills para subir na conta Claude (claude.ai / Claude Duet) — usam o conector personalizado do makima-mcp
+│   ├── skills/kaguya-tarefas/SKILL.md  # adaptada da skill do Hermes (sem Calendar/Nami no mesmo servidor)
+│   └── AGENTS.md          # como zipar e subir; regra de revisar quando a skill do Hermes mudar
 ├── notifications/       # Central de Avisos (spec 078): tudo que os agentes enviam, gravado para ler
 │   ├── schema_pg.sql / schema.py   # notifications, notification_prefs, newsletter_senders (+ ensure_schema sob demanda)
 │   ├── kinds.py         # catálogo dos tipos de aviso (agente, rótulo, longo/curto, canais padrão)

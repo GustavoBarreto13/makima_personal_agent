@@ -11,8 +11,8 @@ os.environ.setdefault("MAKIMA_MCP_TOKEN", "test-token")
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
-from starlette.responses import PlainTextResponse
-from starlette.routing import Route
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
 
 from mcp_servers.makima.auth import BearerAuthMiddleware
@@ -195,3 +195,39 @@ def test_domain_apps_disable_dns_rebinding_protection():
             },
         )
     assert resp.status_code == 200, resp.text
+
+
+def test_domain_path_without_trailing_slash_is_served_without_redirect():
+    """``/mcp/<domínio>`` sem barra deve chegar no domínio direto, sem ``307``.
+
+    Regressão: o conector personalizado do claude.ai/Claude Duet tira a barra da URL
+    cadastrada e não segue o redirecionamento do ``Mount``, então a conexão falhava com
+    "Couldn't reach … MCP" mesmo com o token certo.
+
+    Usa um app falso com o mesmo ``Mount`` e os mesmos middlewares do ``app.py``: o app
+    real só pode ter o lifespan do FastMCP iniciado uma vez por processo, e outro teste
+    deste arquivo já faz isso.
+    """
+    import mcp_servers.makima.app as app_module
+
+    # Sub-app falso que só responde 200 na raiz, como o FastMCP com streamable_http_path="/".
+    async def _root(_request):
+        return JSONResponse({"ok": True})
+
+    sub_app = Starlette(routes=[Route("/", _root, methods=["POST"])])
+    fake = Starlette(
+        routes=[Mount("/mcp/kaguya", app=sub_app)],
+        middleware=[
+            Middleware(app_module._TrailingSlashMiddleware),
+            Middleware(BearerAuthMiddleware),
+        ],
+    )
+    client = TestClient(fake)
+    headers = {"Authorization": "Bearer test-token"}
+    for path in ("/mcp/kaguya", "/mcp/kaguya/", "/mcp/kaguya?x=1"):
+        resp = client.post(path, headers=headers, follow_redirects=False)
+        # Sem barra e com barra respondem igual: 200, nunca 307.
+        assert resp.status_code == 200, (path, resp.status_code)
+
+    # Sem token continua 401 também no caminho sem barra (a auth vê o mesmo caminho).
+    assert client.post("/mcp/kaguya", follow_redirects=False).status_code == 401
