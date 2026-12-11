@@ -32,6 +32,16 @@ RUN pip install --no-cache-dir -r requirements.txt
 # NÃO entram na imagem — vêm por variável de ambiente em runtime.
 COPY . .
 
+# ─── Usuário sem privilégios (não-root) ──────────────────────────────────────
+# Por segurança, o programa NÃO roda como "root" (administrador total). Se alguém
+# explorasse uma falha, só teria as permissões de um usuário comum dentro do container.
+# O uid 10000 é o mesmo dono dos arquivos do volume hermes_data (necessário para o
+# backup ler o volume). PYTHONDONTWRITEBYTECODE evita gravar .pyc na pasta do código.
+ENV PYTHONDONTWRITEBYTECODE=1
+RUN groupadd --gid 10000 appuser \
+    && useradd --uid 10000 --gid 10000 --create-home --shell /usr/sbin/nologin appuser
+USER appuser
+
 # Comando padrão: sobe o agendador em modo normal (fica ligado agendando os jobs).
 # Para rodar um job à mão: docker exec makima-scheduler python -m scheduler.main --run <job>.
 CMD ["python", "-m", "scheduler.main"]

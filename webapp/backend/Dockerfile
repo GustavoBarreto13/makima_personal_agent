@@ -45,6 +45,20 @@ COPY . .
 # O caminho webapp/frontend/dist/ é o que main.py usa para servir os arquivos estáticos.
 COPY --from=frontend-builder /app/frontend/dist webapp/frontend/dist
 
+# ─── Usuário sem privilégios (não-root) ──────────────────────────────────────
+# Por segurança, o programa NÃO roda como "root" (administrador total). Se alguém
+# explorasse uma falha, só teria as permissões de um usuário comum dentro do container.
+# O uid 10000 é o mesmo dono dos arquivos do volume hermes_data (necessário para o
+# backup ler o volume). PYTHONDONTWRITEBYTECODE evita gravar .pyc na pasta do código.
+ENV PYTHONDONTWRITEBYTECODE=1
+RUN groupadd --gid 10000 appuser \
+    && useradd --uid 10000 --gid 10000 --create-home --shell /usr/sbin/nologin appuser
+# Pastas onde a API grava uploads (ícones/avatares) em tempo de execução: precisam
+# pertencer ao appuser, senão o envio de imagem falharia por falta de permissão.
+RUN mkdir -p webapp/backend/uploads/icons webapp/uploads \
+    && chown -R appuser:appuser webapp/backend/uploads webapp/uploads
+USER appuser
+
 # Informa ao Docker que o container vai escutar na porta 8080.
 # Isso é apenas documentação — a porta real é mapeada no docker-compose.
 EXPOSE 8080
