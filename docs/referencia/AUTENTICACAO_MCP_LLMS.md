@@ -401,9 +401,11 @@ fora; os endpoints por domínio (`/mcp/nami`…) continuam iguais.
 
 1. Dokploy → **Environment**: `MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,makima`. Os tokens são os mesmos de
    `MAKIMA_MCP_EXTERNAL_TOKENS`.
-2. Dokploy → serviço `mcp` → **Domains**: acrescente o path `/mcp/makima` (porta `8090`) ao host
-   `mcp.gusstavo42-vps.cloud`. **Redeploy** do `mcp`.
-3. Teste: o `curl` da Fase 1 trocando o path para `/mcp/makima/` deve responder 200; `tools/list` traz
+2. Dokploy → serviço `mcp` → **Domains**: se o domínio `mcp.gusstavo42-vps.cloud` tem o **Path vazio** (ou `/`, ou
+   `/mcp`), ele já encaminha `/mcp/makima` e não há o que mudar. Se o Path for `/mcp/kaguya`, acrescente
+   `/mcp/makima` (porta `8090`). Depois, **Redeploy** do `mcp` (a env só é lida na inicialização).
+3. Teste: o `curl` da Fase 1 trocando o path para `/mcp/makima/` deve responder 200 (`404` = o Traefik
+   barrou, falta o path no Domains; `403` = falta `makima` na env); `tools/list` traz
    as tools prefixadas.
 4. No claude.ai, **remova o conector "kaguya"** (duplicaria as tools da Kaguya) e adicione um novo:
    URL `https://mcp.gusstavo42-vps.cloud/mcp/makima/`, **API key**, **Authorization: Bearer** (igual ao
