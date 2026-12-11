@@ -47,9 +47,10 @@ Separar **1 token por cliente** permite revogar ou rotacionar um único cliente 
 | **Gemini CLI** | ✅ Nativo | Streamable HTTP (`httpUrl` + `headers`) | `~/.gemini/settings.json` |
 | **OpenAI Codex CLI** | ✅ Nativo | HTTP (`bearer_token_env_var` em TOML) | `~/.codex/config.toml` |
 | **Claude Desktop** | ⚠️ Via bridge | `npx mcp-remote` (stdio → HTTP) | `claude_desktop_config.json` |
-| **claude.ai (web/app)** e **ChatGPT** | ❌ Não suportado | Exigem OAuth 2.1 (DCR + PKCE) | — |
+| **claude.ai (web/app) e Claude Duet** | ✅ Conector personalizado | MCP remoto + **Request headers** (sem OAuth) | Conta Claude → Customize → Connectors |
+| **ChatGPT** | ❌ Não suportado | Exige OAuth 2.1 (DCR + PKCE) | — |
 
-> **Por que `claude.ai` e ChatGPT não conectam aqui?** Esses dois clientes exigem fluxo OAuth 2.1 completo (Dynamic Client Registration + PKCE) e não aceitam Bearer token estático. Suportá-los exigiria implementar um servidor de autorização OAuth no `makima-mcp`.
+> **Por que o ChatGPT não conecta aqui?** Ele exige fluxo OAuth 2.1 completo (Dynamic Client Registration + PKCE) e não aceita Bearer token estático. Suportá-lo exigiria implementar um servidor de autorização OAuth no `makima-mcp`. O claude.ai deixou de ter esse problema: o conector personalizado aceita cabeçalhos fixos (ver [claude.ai e Claude Duet](#claudeai-e-claude-duet)).
 
 ---
 
@@ -357,6 +358,40 @@ O Claude Desktop não aceita headers customizados em HTTP remoto diretamente na 
 ```
 
 *(Repare no formato sem espaço depois de `:` em `"Authorization:Bearer ..."`, exigido pelo `mcp-remote` para evitar quebra de argumento.)*
+
+---
+
+### claude.ai e Claude Duet
+
+O conector fica salvo na **conta Claude**, não na máquina. Por isso, configurado uma vez no
+claude.ai, ele aparece também no app do celular, no Desktop e no **Claude Duet**. O Duet usa os
+conectores e as skills da conta.
+
+1. Gere um token só para a conta Claude (`<TOKEN_CLAUDE_AI>`), acrescente-o a
+   `MAKIMA_MCP_EXTERNAL_TOKENS` no Dokploy e faça **Redeploy** do serviço `mcp` (Fase 1).
+2. No claude.ai: **Customize → Connectors → Add**, passe o mouse em **Custom** e escolha **Web**.
+3. Preencha:
+   - **URL:** `https://mcp.gusstavo42-vps.cloud/mcp/kaguya/`
+   - **Sign-in method:** **API key** (o claude.ai costuma detectar sozinho)
+   - **API key:** só o token, sem escrever `Bearer`
+   - **Send as:** **Authorization: Bearer**
+
+   O claude.ai tira a barra final da URL e não segue redirecionamento. O `makima-mcp` serve
+   `/mcp/kaguya` sem barra direto (`_TrailingSlashMiddleware` em `mcp_servers/makima/app.py`).
+   Sem isso, aparecia "Couldn't reach … MCP" mesmo com o token certo.
+4. Salve e abra uma conversa nova. As tools da Kaguya aparecem no menu de ferramentas.
+
+A conexão parte da **nuvem da Anthropic**, não do seu aparelho: a URL precisa ser pública. O
+túnel SSH do fallback não serve aqui.
+
+**Ensinar as convenções (skill):** o conector só entrega as tools e as descrições delas. Para que o
+Claude siga as regras da casa (eventos não se cobram, Trabalho × Pessoal, data × prazo,
+pagamento atômico…), suba a skill de `claude_ai/skills/kaguya-tarefas/` em **Customize → Skills**.
+O passo a passo está em `claude_ai/AGENTS.md`.
+
+> **Não confirmado:** a ajuda do Duet fala em "os conectores configurados no Claude", sem citar
+> conectores personalizados de forma explícita. Se a Kaguya não aparecer no Duet, teste primeiro no
+> claude.ai para separar problema de conector de limitação do Duet.
 
 ---
 

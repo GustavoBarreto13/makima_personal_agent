@@ -105,6 +105,7 @@ makima_personal_agent/
 ├── agents/          # um pacote por especialista (nami … yato), cada um com AGENTS.md próprio
 ├── mcp_servers/     # makima/ (host MCP multi-domínio) e calendar/ (Google Calendar)
 ├── hermes/          # persona, config e skills do Hermes Agent — runbook em hermes/AGENTS.md
+├── claude_ai/       # skills para a conta Claude (claude.ai / Claude Duet), com o conector do makima-mcp
 ├── notifications/   # Central de Avisos (store, catálogo, preferências, sanitização, newsletters)
 ├── scheduler/       # jobs agendados (APScheduler) e envio multicanal de notificações
 ├── webapp/          # backend FastAPI + frontend React/Capacitor — ver webapp/AGENTS.md e webapp/docs/

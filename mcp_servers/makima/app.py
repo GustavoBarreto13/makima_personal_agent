@@ -199,11 +199,45 @@ async def _lifespan(_app: Starlette):
         yield
 
 
+class _TrailingSlashMiddleware:
+    """Trata ``/mcp/<domínio>`` (sem barra) como ``/mcp/<domínio>/``, sem redirecionar.
+
+    Sem isso, o ``Mount`` do Starlette responde ``307`` para a versão com barra. Vários
+    clientes não seguem esse redirecionamento, ou seguem sem o header ``Authorization``. O
+    conector personalizado do claude.ai/Claude Duet, por exemplo, tira a barra da URL
+    cadastrada e desiste no 307. Reescrever o caminho aqui, antes do roteamento, faz as
+    duas formas chegarem no mesmo servidor MCP.
+
+    É ASGI puro (não ``BaseHTTPMiddleware``) para não interferir no streaming das
+    respostas do MCP.
+    """
+
+    def __init__(self, app) -> None:
+        # ``app`` é o próximo elemento da pilha (o middleware de auth e depois o roteador).
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        # Só mexe em requisições HTTP cujo caminho é exatamente um domínio montado.
+        if scope["type"] == "http" and scope["path"] in _MOUNT_PATHS:
+            # Copia o scope (é um dict compartilhado) e acrescenta a barra final no
+            # caminho decodificado e no cru, que o Starlette também usa para rotear.
+            scope = dict(scope, path=scope["path"] + "/")
+            if scope.get("raw_path"):
+                scope["raw_path"] = scope["raw_path"].split(b"?")[0] + b"/"
+        await self.app(scope, receive, send)
+
+
+# Caminhos exatos dos domínios montados (ex.: "/mcp/kaguya"), consultados a cada requisição.
+_MOUNT_PATHS = frozenset(f"/mcp/{name}" for name in _domain_apps)
+
+
 app = Starlette(
     routes=[
         Route("/healthz", _healthz),
         *(Mount(f"/mcp/{name}", app=sub_app) for name, sub_app in _domain_apps.items()),
     ],
-    middleware=[Middleware(BearerAuthMiddleware)],
+    # A ordem importa: o primeiro da lista é o mais externo. A barra é acrescentada antes
+    # da autenticação, que então vê o mesmo caminho que o roteador.
+    middleware=[Middleware(_TrailingSlashMiddleware), Middleware(BearerAuthMiddleware)],
     lifespan=_lifespan,
 )

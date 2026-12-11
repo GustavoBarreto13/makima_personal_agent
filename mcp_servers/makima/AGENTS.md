@@ -259,10 +259,11 @@ direto, sem túnel:
 Cliente MCP ─► https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ ─► Traefik ─► makima-mcp ─► PostgreSQL
 ```
 
-**Importante**: isto só cobre clientes que aceitam um bearer fixo. **claude.ai** (web/app)
-e **ChatGPT** (conectores/GPTs) só aceitam servidores MCP com OAuth 2.1 (DCR + PKCE) — não
-conectam aqui. Dar suporte a eles exigiria implementar um servidor de autorização OAuth
-no `makima-mcp`, fora do escopo desta exposição.
+**Importante**: isto só cobre clientes que aceitam um bearer fixo. O **claude.ai** (web/app,
+e com ele o **Claude Duet**) aceita: o conector personalizado tem "API key → Send as
+Authorization: Bearer". Mas ele **tira a barra final** da URL e não segue o `307` do `Mount`,
+por isso `app.py::_TrailingSlashMiddleware` serve `/mcp/<domínio>` sem redirecionar (dez/2026).
+O **ChatGPT** só aceita OAuth 2.1 (DCR + PKCE) e continua sem conectar.
 
 O guia completo passo a passo — geração de tokens, configuração no Dokploy, snippets prontos para cada cliente (Claude Code, Antigravity, GitHub Copilot VS Code/CLI, Cursor, Gemini CLI, Codex CLI, Claude Desktop) e expansão para liberar outros ou todos os 12 domínios — vive em [`docs/referencia/AUTENTICACAO_MCP_LLMS.md`](../../docs/referencia/AUTENTICACAO_MCP_LLMS.md).
 

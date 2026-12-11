@@ -47,6 +47,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Skills dos agentes no volume do Hermes:** as 12 skills passam a viver em `/opt/data/skills` para o Hermes poder atualizá-las sozinho (aprendizado/curadoria); `hermes/skills/` no git é só a semente.
 
 ### Fixed
+- **Kaguya no claude.ai e no Claude Duet:** o `makima-mcp` passa a responder em `/mcp/<domínio>` sem a barra final, em vez de redirecionar. O conector personalizado do claude.ai tira a barra e não segue redirecionamento, então mostrava "Couldn't reach … MCP" mesmo com o token certo. Novo `claude_ai/` com a skill `kaguya-tarefas` para subir na conta Claude, e passo a passo do conector em `docs/referencia/AUTENTICACAO_MCP_LLMS.md`.
 - **Servidor das ferramentas (makima-mcp):** uma ferramenta lenta (ex.: Conselho do Dia) travava todas as outras; agora cada uma roda separada, com tempo máximo e aviso claro quando passa dele. Consultas ao banco também ganharam tempo máximo.
 - **Komi e Violet pelo chat:** editar pessoa, completar registro emocional e editar carta não funcionavam pelo Hermes.
 - **Avisos:** um canal que falha (ex.: WhatsApp deslogado) tenta de novo e, se continuar fora, gera um alerta no Telegram; antes falhava em silêncio quando outro canal entregava. O alerta de falha de job não some mais quando o erro tem crase ou `_`.
