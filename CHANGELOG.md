@@ -11,24 +11,74 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-11
+
+### Added
+- **Claude Duet / claude.ai:** skill `kaguya-tarefas` para a conta Claude (`claude_ai/`) e passo a passo do conector personalizado (API key, `Authorization: Bearer`) na doc de autenticação MCP.
+
+### Changed
+- **Banco de dados com pool de conexões:** as conexões ao PostgreSQL passam a ser reaproveitadas (`DB_POOL_ENABLED`, `DB_POOL_MAX`), com descarte de conexão morta e limite de tempo para conectar e para cada comando.
+- **Containers sem root:** `makima-mcp`, `makima-scheduler` e o webapp passam a rodar como usuário comum (uid 10000), reduzindo o estrago possível se alguma falha for explorada.
+
+### Fixed
+- **Kaguya no claude.ai e no Claude Duet:** o `makima-mcp` passa a responder em `/mcp/<domínio>` sem a barra final, em vez de redirecionar. O conector personalizado do claude.ai tira a barra e não segue redirecionamento, então mostrava "Couldn't reach … MCP" mesmo com o token certo. Novo `claude_ai/` com a skill `kaguya-tarefas` para subir na conta Claude, e passo a passo do conector em `docs/referencia/AUTENTICACAO_MCP_LLMS.md`.
+
+
+## [0.70.0] - 2026-12-10
+
 ### Added
 - **Caderno técnico — bloco de código "tipo editor":** os blocos ```` ```linguagem ```` ganham cor de sintaxe (SQL, Python, TypeScript, JSON, YAML, Bash e mais, carregadas sob demanda), cabeçalho com linguagem, título e Copiar/Recolher/Abrir como editor, número de linha e destaque de linhas (`{2,4-6}`), `title="arquivo.sql"` e `fold` na info-string (continua Markdown válido no Obsidian e legível pela IA). Dentro do bloco, Tab indenta, Enter mantém o recuo e Ctrl+/ comenta. "Abrir como editor" abre o código numa janela com busca (Ctrl+F), dobrar e fechar colchetes. `/codigo`, `/sql`, `/python`, `/ts`, `/bash`, `/json` e `/yaml` inserem o bloco; colar código fora de um bloco já o transforma em bloco (com Desfazer). A leitura (`MarkdownEditor`) usa o mesmo visual. Tokens novos `--ds-code-*` (claro/escuro, contraste AA conferido).
 - **Caderno — diagramas, fórmulas e desenhos:** ```` ```mermaid ```` vira o diagrama desenhado (fluxo, sequência, ER; com erro, mostra o motivo e o código), `$…$` e `$$…$$` viram fórmulas (KaTeX; "R$5" não vira fórmula), ambos no editor e na leitura, e `/diagrama` e `/formula` inserem exemplos. **Nota de desenho** (Excalidraw): canvas na folha inteira, salvo no formato do plugin Excalidraw do Obsidian (JSON sem compressão, numa linha só; textos do desenho em texto puro para busca e IA; imagens coladas não são guardadas). Notas de código ganham "Abrir o código no editor" no menu.
 - **Caderno — Novo desenho e Nota de código:** botões na Home do Caderno e comandos no `Ctrl+K` criam uma nota de desenho (Excalidraw) ou uma nota de código já prontas, sem passar pelos modelos.
 - **Caderno — modelos técnicos:** Desenho, Nota de código, Decisão (ADR), Runbook, Snippet, Aprendi hoje (TIL), Doc de tabela SQL e Post-mortem, semeados uma única vez em `Modelos/` (inclusive para quem já tinha a pasta).
+
+
+## [0.69.0] - 2026-12-10
+
+### Added
 - **Caderno da Kurisu mais gostoso de escrever:** letra de livro (serifa) por padrão, nota como folha sobre a mesa, cursor que desliza, Aparência ajustável (tamanho, entrelinha e largura do texto por barra deslizante), nota nova com o título selecionado, modo zen de verdade (some menu e topo; Esc sai) e animações suaves.
 - **Caderno — formatar e navegar:** cor do texto e do fundo como no Notion (compatível com o Obsidian), menu ao selecionar texto, tipografia esperta (aspas curvas, —, …, →), grupo Blocos no "/", lista com modo "Só títulos", Início com "Continuar de onde parou", sumário na margem e contador de palavras com meta do dia (`GET /api/kurisu/today`, tabela `kurisu_word_log`).
+
+
+## [0.68.0] - 2026-12-09
+
+### Added
 - **Webhooks agênticos (spec 082, Fase 6):** proxy público `POST /api/hooks/{rota}` (token por rota, falha fechada, limite de tamanho e taxa), rotas `infra-alerta`, `banco` e `leitura` no `scripts/hermes_webhooks.sh`, skills `alertas-infra`, `compra-detectada` e `leitura-artigo`, filtro `banco_filtro.py`.
 - **Digest da Kaguya e revisão da Violet pelo Hermes (spec 082, Fase 5, sem duplicar):** tools `preparar_/salvar_digest_dia` e `preparar_/salvar_revisao_semanal`, crons `digest-dia` e `revisao-violet`, chaves `MOTOR_KAGUYA_DIGEST` e `MOTOR_VIOLET_WEEKLY_REVIEW`; `gravar_revisao` extraída de `gerar_revisao_semanal`.
 - **Migração em modo sombra (spec 082, Fase 4):** crons `nami-orcamento` e `fechamento-mes` (Hermes); `send_budget_alert`, `send_monthly_report` e `send_weekly_review_reminder` respeitam `MOTOR_<JOB>`; `auditoria-domingo` absorve o lembrete da revisão semanal.
 - **Digest de e-mail pelo Hermes (spec 082, Fase 5, sem deploy):** tool `preparar_digest_lucy` (lê `lucy_emails`), skill `digest-lucy`, cron `digest-lucy` (8h15) no `scripts/hermes_crons.sh` e a chave `MOTOR_LUCY_DIGEST` no `send_lucy_digest.py` (em `hermes` o script só não envia). Fase 3: crons `fechamento-sexta` e `auditoria-domingo` + skill `rotinas-makima`; `caca-pendencias` cancelado (o digest é o único aviso de e-mail).
-
 - **Spec 082 · Hermes pensante, Fase 1 (base comum)**. Domínio MCP `avisos` com a tool `enviar_aviso` (única saída dos
   crons/webhooks do Hermes para a Central de Avisos); cinco tipos novos de aviso (`makima_semana`, `makima_pendencia`,
   `infra_alerta`, `nami_compra_detectada`, `kurisu_leitura`); chave de motor por job (`agents/motor.py`, `MOTOR_<JOB>` =
   `python`/`shadow`/`hermes`); `hermes/scripts/memoria_leitura.py` (memória só para leitura nos crons); **"Conversar sobre
   isso"** (botão no aviso → conversa dedicada, fork da sessão do Hermes que o escreveu; `thread_id` no chat do app; aviso
   anexável ao chat do dia pelo backend); `scripts/hermes_crons.sh` e `scripts/hermes_webhooks.sh`.
+
+
+## [0.67.0] - 2026-12-09
+
+### Added
+- **Infra:** backup diário do volume do Hermes (`hermes_data`) para o GCS com ping de monitor; purge de históricos antigos; nova tentativa na leitura IMAP da Lucy; guia de autenticação Bearer para LLMs externos no `makima-mcp`.
+
+### Changed
+- **Makima no chat (Hermes) — bot afinado:** as skills de cada agente voltam a chegar ao bot (ficavam presas numa versão apagada do disco) e ganharam descrição de quando usar; respostas em Markdown que aparecem formatadas em todo canal (fim do `<b>` literal no Telegram); sem bolhas de "ferramenta rodando"; data/hora em cada mensagem (fim do "hoje" errado); busca na web, memória de longo prazo com fatos, aprendizado automático, voz em português (áudio recebido → resposta em áudio) e modelo reserva quando o principal falha.
+- **Chat do app:** uma conversa nova por dia e outra depois de "limpar histórico"; pergunta que ficou sem resposta (Hermes fora do ar) sai do histórico.
+- **Alerta de orçamento (Nami):** só avisa de novo quando a situação do mês muda (categoria nova acima de 90% ou uma que estourou), não mais todo dia.
+- **Skills dos agentes no volume do Hermes:** as 12 skills passam a viver em `/opt/data/skills` para o Hermes poder atualizá-las sozinho (aprendizado/curadoria); `hermes/skills/` no git é só a semente.
+- **Segurança:** porta 8080 fechada ao público e ferramentas de shell do Hermes desligadas.
+
+### Fixed
+- **Servidor das ferramentas (makima-mcp):** uma ferramenta lenta (ex.: Conselho do Dia) travava todas as outras; agora cada uma roda separada, com tempo máximo e aviso claro quando passa dele. Consultas ao banco também ganharam tempo máximo.
+- **Komi e Violet pelo chat:** editar pessoa, completar registro emocional e editar carta não funcionavam pelo Hermes.
+- **Avisos:** um canal que falha (ex.: WhatsApp deslogado) tenta de novo e, se continuar fora, gera um alerta no Telegram; antes falhava em silêncio quando outro canal entregava. O alerta de falha de job não some mais quando o erro tem crase ou `_`.
+- **Digest da Kaguya:** gravado antes de enviar (a resposta "só a 1 e 3" sempre encontra a sugestão) e um por dia, mesmo rodando o job de novo.
+- **Kaguya — calendário:** bloco de horário das ocorrências virtuais deslocado e pílulas do calendário corrigidos.
+- **Caderno:** notas soltas na raiz do vault aparecem e filtram na barra lateral.
+
+
+## [0.66.0] - 2026-12-07
+
+### Added
 - **Kaguya — Data fim (prazo):** a tarefa ganha `deadline`, separado da Data (quando pretendo fazer). Aparece no modal, na lista com selo "prazo em N dias", no filtro e conta para "atrasada" no Meu Dia. "Adiar até" pode passar da data, mas não do prazo.
 - **Kaguya — A série termina:** séries recorrentes podem acabar numa data fixa ou depois de N vezes (antes só dava para repetir para sempre).
 - **Kaguya — Promover subtarefa:** botão na lista de subtarefas e na faixa "Subtarefa de…" do modal, com Desfazer.
@@ -40,21 +90,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
   - Painel **Citado em** (`GET /api/kurisu/items/{agent}/{type}/{id}/mentions`) nas páginas de livro, filme, anime e série, listando as notas do Caderno que mencionam o item (via `/ref` ou `[[link]]`).
   - Cartões gerados **Cofre** (Akane) e **Estantes** (Frieren) na nota do item (somente ida, atualizados automaticamente ao adicionar/remover itens no Cofre ou mudar estantes).
 
-### Changed
-- **Makima no chat (Hermes) — bot afinado:** as skills de cada agente voltam a chegar ao bot (ficavam presas numa versão apagada do disco) e ganharam descrição de quando usar; respostas em Markdown que aparecem formatadas em todo canal (fim do `<b>` literal no Telegram); sem bolhas de "ferramenta rodando"; data/hora em cada mensagem (fim do "hoje" errado); busca na web, memória de longo prazo com fatos, aprendizado automático, voz em português (áudio recebido → resposta em áudio) e modelo reserva quando o principal falha.
-- **Chat do app:** uma conversa nova por dia e outra depois de "limpar histórico"; pergunta que ficou sem resposta (Hermes fora do ar) sai do histórico.
-- **Alerta de orçamento (Nami):** só avisa de novo quando a situação do mês muda (categoria nova acima de 90% ou uma que estourou), não mais todo dia.
-- **Skills dos agentes no volume do Hermes:** as 12 skills passam a viver em `/opt/data/skills` para o Hermes poder atualizá-las sozinho (aprendizado/curadoria); `hermes/skills/` no git é só a semente.
-
-### Fixed
-- **Kaguya no claude.ai e no Claude Duet:** o `makima-mcp` passa a responder em `/mcp/<domínio>` sem a barra final, em vez de redirecionar. O conector personalizado do claude.ai tira a barra e não segue redirecionamento, então mostrava "Couldn't reach … MCP" mesmo com o token certo. Novo `claude_ai/` com a skill `kaguya-tarefas` para subir na conta Claude, e passo a passo do conector em `docs/referencia/AUTENTICACAO_MCP_LLMS.md`.
-- **Servidor das ferramentas (makima-mcp):** uma ferramenta lenta (ex.: Conselho do Dia) travava todas as outras; agora cada uma roda separada, com tempo máximo e aviso claro quando passa dele. Consultas ao banco também ganharam tempo máximo.
-- **Komi e Violet pelo chat:** editar pessoa, completar registro emocional e editar carta não funcionavam pelo Hermes.
-- **Avisos:** um canal que falha (ex.: WhatsApp deslogado) tenta de novo e, se continuar fora, gera um alerta no Telegram; antes falhava em silêncio quando outro canal entregava. O alerta de falha de job não some mais quando o erro tem crase ou `_`.
-- **Digest da Kaguya:** gravado antes de enviar (a resposta "só a 1 e 3" sempre encontra a sugestão) e um por dia, mesmo rodando o job de novo.
-
 ### Removed
 - **Kaguya — Checkpoints de experimento:** sai o vínculo de várias tarefas e hábitos a um experimento (e o "Vincular checkpoint"); agora é uma tarefa por experimento. Migração: `scripts/migrate_kaguya_experiment_series.py`.
+
 
 ## [0.65.0] - 2026-12-06
 
@@ -805,7 +843,13 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.65.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.70.0...v0.71.0
+[0.70.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.69.0...v0.70.0
+[0.69.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.68.0...v0.69.0
+[0.68.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.67.0...v0.68.0
+[0.67.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.66.0...v0.67.0
+[0.66.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.62.0...v0.63.0
