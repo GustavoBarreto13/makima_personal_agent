@@ -5,12 +5,14 @@ _run_select/_run_dml usado por Nami e Frieren.
 """
 
 import os
+import threading
 from contextlib import contextmanager
 from decimal import Decimal
 from typing import Generator
 
 import psycopg2
 import psycopg2.extras
+from psycopg2.pool import PoolError, ThreadedConnectionPool
 
 
 def _get_dsn() -> str:
@@ -26,24 +28,137 @@ def _get_dsn() -> str:
     return url
 
 
+def _connect_kwargs() -> dict:
+    """Montar os limites de tempo de toda conexão nova (pool ou avulsa).
+
+    Sem limite, um banco travado ou uma consulta presa seguravam a tool (e a thread do
+    makima-mcp) para sempre.
+
+    - ``DB_CONNECT_TIMEOUT`` (padrão 5): segundos para conseguir conectar.
+    - ``DB_STATEMENT_TIMEOUT_MS`` (padrão 0 = sem limite): tempo máximo de cada comando
+      SQL. Ligado só onde faz sentido (o makima-mcp usa 15000 no docker-compose.yml);
+      scripts de migração e jobs pesados continuam sem limite.
+
+    Returns:
+        Dicionário de argumentos extras para ``psycopg2.connect``.
+
+    Example:
+        >>> sorted(_connect_kwargs())  # doctest: +SKIP
+        ['connect_timeout']
+    """
+    kwargs: dict = {"connect_timeout": int(os.environ.get("DB_CONNECT_TIMEOUT", "5"))}
+    limite_ms = int(os.environ.get("DB_STATEMENT_TIMEOUT_MS", "0"))
+    if limite_ms > 0:
+        # "options" manda um SET para o servidor logo ao conectar: vale para a conexão inteira.
+        kwargs["options"] = f"-c statement_timeout={limite_ms}"
+    return kwargs
+
+
+def _connect() -> psycopg2.extensions.connection:
+    """Abrir uma conexão avulsa já com os limites de tempo (ver `_connect_kwargs`)."""
+    return psycopg2.connect(_get_dsn(), **_connect_kwargs())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# POOL DE CONEXÕES
+# ─────────────────────────────────────────────────────────────────────────────
+# Abrir uma conexão nova no PostgreSQL a CADA consulta é lento (autenticação + rede) e
+# gasta "vagas" do servidor. O pool mantém conexões abertas e as EMPRESTA: quem precisa
+# pega uma, usa e devolve. Há um pool por processo (web, mcp, scheduler...).
+#
+#   DB_POOL_ENABLED  "false" desliga o pool (volta ao comportamento antigo: 1 conexão por uso)
+#   DB_POOL_MAX      máximo de conexões abertas POR PROCESSO (padrão 10)
+_pool: ThreadedConnectionPool | None = None
+_pool_pid: int | None = None          # pid do processo que criou o pool (fork-safety)
+_pool_lock = threading.Lock()         # evita criar dois pools ao mesmo tempo
+
+
+def _pool_enabled() -> bool:
+    """Diz se o pool está ligado (env DB_POOL_ENABLED, padrão ligado)."""
+    return os.environ.get("DB_POOL_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _get_pool() -> ThreadedConnectionPool:
+    """Devolve o pool deste processo, criando-o na primeira vez.
+
+    Conexões de um processo "pai" não podem ser usadas por um "filho" criado com fork,
+    por isso guardamos o pid: se mudou, descartamos o pool herdado e criamos outro.
+
+    Returns:
+        O ThreadedConnectionPool (seguro para várias threads).
+    """
+    global _pool, _pool_pid
+    with _pool_lock:
+        if _pool is None or _pool_pid != os.getpid():
+            maximo = max(1, int(os.environ.get("DB_POOL_MAX", "10")))
+            _pool = ThreadedConnectionPool(1, maximo, _get_dsn(), **_connect_kwargs())
+            _pool_pid = os.getpid()
+        return _pool
+
+
+def _checkout() -> tuple[psycopg2.extensions.connection, bool]:
+    """Pega uma conexão saudável: do pool se possível, avulsa se o pool estiver cheio/desligado.
+
+    Returns:
+        (conexão, do_pool) — `do_pool` diz se a conexão deve ser DEVOLVIDA ao pool depois.
+    """
+    if not _pool_enabled():
+        return _connect(), False
+    pool = _get_pool()
+    for _ in range(3):
+        try:
+            conn = pool.getconn()
+        except PoolError:
+            # Todas as conexões do pool estão em uso: abre uma avulsa em vez de travar quem chamou.
+            return _connect(), False
+        try:
+            if conn.closed:
+                raise psycopg2.InterfaceError("conexão fechada")
+            # "Ping" barato: detecta conexão morta (ex.: banco reiniciou) ANTES de o código usá-la.
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+            conn.rollback()  # encerra a transação aberta pelo ping
+            return conn, True
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            pool.putconn(conn, close=True)  # joga fora a conexão morta e tenta outra
+    return _connect(), False
+
+
 @contextmanager
 def get_conn() -> Generator[psycopg2.extensions.connection, None, None]:
-    """Abre uma conexão PostgreSQL com commit automático ao sair.
+    """Empresta uma conexão PostgreSQL com commit automático ao sair.
 
-    Em caso de exceção, faz rollback e propaga o erro.
+    Usa um pool de conexões (ver bloco acima). Em caso de exceção, faz rollback e
+    propaga o erro. A conexão é sempre devolvida/fechada no final.
 
     Yields:
         Conexão psycopg2 pronta para uso.
     """
-    conn = psycopg2.connect(_get_dsn())
+    conn, do_pool = _checkout()
+    descartar = False
     try:
         yield conn
         conn.commit()
-    except Exception:
-        conn.rollback()
+    except Exception as exc:
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001 — se nem o rollback funciona, a conexão está morta
+            descartar = True
+        # Erro de conexão (não de SQL): a conexão não serve mais, não volta ao pool.
+        if isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError)):
+            descartar = True
         raise
     finally:
-        conn.close()
+        if do_pool:
+            try:
+                # Garante estado limpo para o próximo usuário.
+                if not descartar and not conn.closed:
+                    conn.autocommit = False
+            except Exception:  # noqa: BLE001
+                descartar = True
+            _get_pool().putconn(conn, close=descartar or bool(conn.closed))
+        else:
+            conn.close()
 
 
 def _normalize_row(row: dict) -> dict:
