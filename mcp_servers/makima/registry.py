@@ -50,3 +50,93 @@ DOMAINS: dict[str, list[Callable]] = {
     "yato": _YATO_TOOLS,
     "avisos": _AVISOS_TOOLS,
 }
+
+
+# ---------------------------------------------------------------------------
+# Endpoint agregado /mcp/makima (claude.ai / Claude Duet)
+# ---------------------------------------------------------------------------
+# O claude.ai aceita uma URL por conector. Para não cadastrar 11, o host expõe também um
+# servidor único com as tools de todos os agentes. Como alguns nomes se repetem entre
+# agentes (akane, marin e mai têm `log_watch`, `get_stats`...), cada tool ganha o prefixo
+# do agente: `nami_create_transaction`, `violet_upsert_bullet`.
+
+import re
+
+from mcp.types import ToolAnnotations
+
+# Chave do domínio em DOMAINS -> (prefixo da tool, rótulo mostrado na descrição).
+# O pacote do diário se chama `journal`, mas a personalidade é a Violet.
+AGGREGATE_PREFIX: dict[str, tuple[str, str]] = {
+    "nami": ("nami", "Nami"),
+    "kaguya": ("kaguya", "Kaguya"),
+    "frieren": ("frieren", "Frieren"),
+    "akane": ("akane", "Akane"),
+    "komi": ("komi", "Komi"),
+    "marin": ("marin", "Marin"),
+    "mai": ("mai", "Mai"),
+    "lucy": ("lucy", "Lucy"),
+    "kurisu": ("kurisu", "Kurisu"),
+    "journal": ("violet", "Violet"),
+    "yato": ("yato", "Yato"),
+}
+
+# Domínios que NÃO entram no agregado: `avisos` é a saída interna do Hermes (crons e
+# webhooks), não faz sentido numa conversa do claude.ai.
+AGGREGATE_EXCLUDED: frozenset[str] = frozenset({"avisos"})
+
+# Começos de nome que indicam tool que só lê / tool que apaga ou desfaz.
+_READ_ONLY_RE = re.compile(
+    r"^(list|get|search|find|resolve|buscar|ler|listar|ver|show|preparar|eisenhower|habit_status|my_day)_?"
+)
+_DESTRUCTIVE_RE = re.compile(
+    r"^(delete|remove|archive|clear|merge|mesclar|unlink|detach|cancel|excluir|apagar|undo)_?"
+)
+
+# Exceções que o padrão acima erra (nome parece leitura, mas grava, ou o contrário).
+# Chave = nome ORIGINAL da tool; valor = "read" | "write" | "destructive".
+ANNOTATION_OVERRIDES: dict[str, str] = {
+    # `preparar_digest_*` só lê e monta o rascunho, mas `salvar_*` grava: ficam no padrão.
+    "get_pending_kaguya_digest": "read",
+}
+# Tools que o prefixo do nome não revela como leitura (consultam, calculam ou simulam sem gravar).
+for _nome in (
+    "plan_my_day", "check_category_budget", "compare_payoff_priority", "query_expenses",
+    "simulate_accelerated_payment", "simulate_amortization", "simulate_debt_payoff",
+    "simulate_early_payoff", "preview_merge", "upcoming_birthdays", "sugerir_pessoas",
+    "recommend_comfort_class", "suggest_mobility_apps", "forca_da_escrita", "padroes_emocionais",
+    "refletir", "resumo_dos_valores", "revisao_da_semana", "compromissos_de_valores",
+    "fetch_recent_emails",
+):
+    ANNOTATION_OVERRIDES[_nome] = "read"
+
+
+def tool_annotations(name: str) -> ToolAnnotations:
+    """Montar as dicas de segurança da tool, a partir do nome original dela.
+
+    O claude.ai usa essas dicas para decidir quando pedir confirmação ao usuário.
+
+    Args:
+        name: Nome da função da tool, sem prefixo (ex.: ``delete_task``).
+
+    Returns:
+        ``readOnlyHint`` para leituras, ``destructiveHint`` para o que apaga ou desfaz
+        e, para o resto (gravações comuns), só ``readOnlyHint=False``.
+
+    Example:
+        >>> tool_annotations("delete_task").destructiveHint
+        True
+        >>> tool_annotations("list_accounts").readOnlyHint
+        True
+    """
+    # Primeiro olha a lista de exceções, depois o padrão do nome.
+    tipo = ANNOTATION_OVERRIDES.get(name)
+    if tipo is None:
+        if _DESTRUCTIVE_RE.match(name):
+            tipo = "destructive"
+        elif _READ_ONLY_RE.match(name):
+            tipo = "read"
+        else:
+            tipo = "write"
+    if tipo == "read":
+        return ToolAnnotations(readOnlyHint=True)
+    return ToolAnnotations(readOnlyHint=False, destructiveHint=(tipo == "destructive"))

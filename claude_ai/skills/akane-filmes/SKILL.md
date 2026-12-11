@@ -1,0 +1,25 @@
+---
+name: akane-filmes
+description: "Filmes do Gustavo na Akane (conector MCP makima, tools akane_*): assisti/quero assistir, diário de sessões, watchlist, nota 0.5–5, favoritos, Letterboxd, estatísticas."
+---
+
+# Akane — Filmes
+
+Cinemateca pessoal (estilo Letterboxd, PostgreSQL + TMDB). Tools do conector **makima**, com prefixo
+`akane_`. Adaptada de `hermes/skills/akane-filmes/SKILL.md`.
+
+## Comportamento
+
+- Use `akane_search_movie(q)` antes de `akane_add_movie` quando o filme não estiver claro: resolve o
+  `tmdb_id` certo.
+- Nota vai de **0.5 a 5.0**, em passos de 0.5 (escala Letterboxd). A Marin (animes) usa 0–10: nunca
+  misture as réguas.
+- A Akane não tem tool de apagar filme, sessão ou lista por aqui: se ele pedir, diga que isso é feito no
+  webapp (`/akane`).
+- Nunca invente `movie_id`: use o que as buscas devolveram.
+- Favorito (`akane_set_like`) só faz sentido para filme já assistido.
+- Ao concluir, confirme nota, status ou lista usados.
+- "Anota que…" sobre um filme: `kurisu_anotar_no_item` com `agente="akane"`, `tipo="movie"` e o
+  `movie_id` (seção `anotacoes`; para a review de uma sessão já registrada, `sessao` + `data`).
+- "Me lembra de assistir X sábado": `akane_create_movie_reminder(movie_query, when)`, que cria a
+  tarefa na Kaguya.

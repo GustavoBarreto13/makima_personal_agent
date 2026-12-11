@@ -231,3 +231,134 @@ def test_domain_path_without_trailing_slash_is_served_without_redirect():
 
     # Sem token continua 401 também no caminho sem barra (a auth vê o mesmo caminho).
     assert client.post("/mcp/kaguya", follow_redirects=False).status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Endpoint agregado /mcp/makima (claude.ai / Claude Duet)
+# ---------------------------------------------------------------------------
+import json
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from mcp_servers.makima.registry import (
+    AGGREGATE_EXCLUDED,
+    AGGREGATE_PREFIX,
+    tool_annotations,
+)
+
+# Cabeçalhos que o transporte MCP exige em toda chamada.
+_MCP_HEADERS = {
+    "Authorization": "Bearer test-token",
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+}
+
+
+_CACHE_TOOLS: list[dict] = []
+
+
+def _listar_tools_agregado(caminho: str = "/mcp/makima") -> list[dict]:
+    """Chamar `tools/list` num agregado novo e devolver as tools.
+
+    Monta um app só com `_build_aggregate_app()` (o `app` global já é iniciado por outros
+    testes e o gerenciador de sessão do MCP só inicia uma vez por instância). Passa pelo
+    `_TrailingSlashMiddleware`, então `/mcp/makima` sem barra também é testado.
+    """
+    from mcp_servers.makima import app as host
+
+    if not _CACHE_TOOLS:
+        sub = host._build_aggregate_app()
+
+        # Sem o lifespan do sub-app o MCP responde "Task group is not initialized".
+        @asynccontextmanager
+        async def _lifespan(_a):
+            async with sub.router.lifespan_context(sub):
+                yield
+
+        mini = Starlette(
+            routes=[Mount("/mcp/makima", app=sub)],
+            middleware=[Middleware(host._TrailingSlashMiddleware)],
+            lifespan=_lifespan,
+        )
+        with TestClient(mini) as client:
+            for c in ("/mcp/makima", "/mcp/makima/"):
+                resp = client.post(
+                    c, headers=_MCP_HEADERS,
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                )
+                assert resp.status_code == 200, c
+                # A resposta vem como evento SSE: "event: message\ndata: {json}".
+                _CACHE_TOOLS.append(json.loads(resp.text.split("data: ", 1)[1])["result"]["tools"])
+    return _CACHE_TOOLS[0]
+
+
+def test_agregado_lista_todas_as_tools_dos_agentes_sem_repetir():
+    tools = _listar_tools_agregado()
+    esperado = sum(len(t) for d, t in DOMAINS.items() if d not in AGGREGATE_EXCLUDED)
+    nomes = [t["name"] for t in tools]
+    assert len(nomes) == esperado
+    assert len(set(nomes)) == len(nomes), "nome de tool repetido no agregado"
+    # Limite de nome de tool do Claude: 64 caracteres, só [a-z0-9_].
+    assert all(len(n) <= 64 and re.fullmatch(r"[a-z0-9_]+", n) for n in nomes)
+
+
+def test_agregado_funciona_sem_barra_final():
+    # Regressão do commit 764bc70: o claude.ai tira a barra e não segue o 307.
+    assert _listar_tools_agregado("/mcp/makima")
+
+
+def test_agregado_nao_expoe_o_dominio_avisos():
+    nomes = {t["name"] for t in _listar_tools_agregado()}
+    assert "avisos_enviar_aviso" not in nomes and "enviar_aviso" not in nomes
+
+
+def test_agregado_prefixa_cada_tool_com_o_agente():
+    nomes = {t["name"] for t in _listar_tools_agregado()}
+    assert "nami_create_transaction" in nomes
+    assert "violet_upsert_bullet" in nomes  # journal vira "violet"
+    assert {"akane_log_watch", "marin_log_watch", "mai_log_watch"} <= nomes
+
+
+def test_anotacoes_de_leitura_e_destrutiva():
+    assert tool_annotations("list_accounts").readOnlyHint is True
+    assert tool_annotations("delete_task").destructiveHint is True
+    assert tool_annotations("create_task").readOnlyHint is False
+    assert tool_annotations("plan_my_day").readOnlyHint is True  # override
+
+
+def test_token_externo_escopado_ao_dominio_makima(monkeypatch):
+    monkeypatch.setenv("MAKIMA_MCP_EXTERNAL_TOKENS", "ext")
+    monkeypatch.setenv("MAKIMA_MCP_EXTERNAL_DOMAINS", "makima")
+
+    async def _ok(request):
+        return PlainTextResponse("ok")
+
+    app = Starlette(
+        routes=[Route("/mcp/makima/ping", _ok), Route("/mcp/nami/ping", _ok)],
+        middleware=[Middleware(BearerAuthMiddleware)],
+    )
+    c = TestClient(app)
+    h = {"Authorization": "Bearer ext"}
+    assert c.get("/mcp/makima/ping", headers=h).status_code == 200
+    assert c.get("/mcp/nami/ping", headers=h).status_code == 403
+
+
+def test_todo_prefixo_do_registry_cobre_os_dominios_expostos():
+    assert set(DOMAINS) - AGGREGATE_EXCLUDED <= set(AGGREGATE_PREFIX)
+
+
+def test_skills_do_claude_ai_citam_so_tools_que_existem():
+    # Impede a skill de ensinar uma tool que o servidor não tem (ou que foi renomeada).
+    nomes = {t["name"] for t in _listar_tools_agregado()}
+    prefixos = {p for p, _ in AGGREGATE_PREFIX.values()}
+    raiz = Path(__file__).resolve().parent.parent / "claude_ai" / "skills"
+    erros = []
+    for skill in raiz.glob("*/SKILL.md"):
+        for citado in re.findall(r"`([a-z0-9_]+)(?:\(|`)", skill.read_text(encoding="utf-8")):
+            # `marin_` sozinho (prefixo citado em tabela) não é nome de tool.
+            if citado.endswith("_"):
+                continue
+            if citado.split("_", 1)[0] in prefixos and citado not in nomes:
+                erros.append(f"{skill.parent.name}: {citado}")
+    assert not erros, erros

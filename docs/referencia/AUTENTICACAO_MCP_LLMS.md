@@ -389,6 +389,33 @@ Claude siga as regras da casa (eventos não se cobram, Trabalho × Pessoal, data
 pagamento atômico…), suba a skill de `claude_ai/skills/kaguya-tarefas/` em **Customize → Skills**.
 O passo a passo está em `claude_ai/AGENTS.md`.
 
+#### Conector único com todos os agentes (`/mcp/makima`)
+
+Para ter **todos os 11 agentes** no claude.ai com uma só URL, o `makima-mcp` expõe também
+`/mcp/makima`: um servidor que junta as tools de Nami, Kaguya, Frieren, Akane, Komi, Marin, Mai, Lucy,
+Kurisu, Violet (diário) e Yato — cerca de 379 tools. Cada tool leva o **prefixo do agente**
+(`nami_create_transaction`, `violet_upsert_bullet`), porque nomes como `log_watch` se repetem entre
+Akane, Marin e Mai. A descrição começa com `[Agente]` e cada tool tem anotação de somente leitura ou
+destrutiva, para o claude.ai saber quando confirmar. `avisos` (interno do Hermes) e `calendar` ficam de
+fora; os endpoints por domínio (`/mcp/nami`…) continuam iguais.
+
+1. Dokploy → **Environment**: `MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,makima`. Os tokens são os mesmos de
+   `MAKIMA_MCP_EXTERNAL_TOKENS`.
+2. Dokploy → serviço `mcp` → **Domains**: acrescente o path `/mcp/makima` (porta `8090`) ao host
+   `mcp.gusstavo42-vps.cloud`. **Redeploy** do `mcp`.
+3. Teste: o `curl` da Fase 1 trocando o path para `/mcp/makima/` deve responder 200; `tools/list` traz
+   as tools prefixadas.
+4. No claude.ai, **remova o conector "kaguya"** (duplicaria as tools da Kaguya) e adicione um novo:
+   URL `https://mcp.gusstavo42-vps.cloud/mcp/makima/`, **API key**, **Authorization: Bearer** (igual ao
+   passo 3 acima).
+5. Suba as 13 skills de `claude_ai/dist/` (`python claude_ai/build_skills.py`). Ver `claude_ai/AGENTS.md`.
+
+> **Atenção — escopo.** `MAKIMA_MCP_EXTERNAL_DOMAINS` é uma lista única para **todos** os tokens
+> externos. Com `makima` nela, Claude Code, Copilot e Antigravity também alcançam os 11 agentes (não só
+> o claude.ai). E o diário (Violet), o e-mail (Lucy) e as finanças (Nami) passam a ser lidos pela nuvem da
+> Anthropic nas conversas. Se quiser tokens com escopo diferente, o caminho é um escopo por token no
+> `auth.py` (não implementado).
+
 > **Não confirmado:** a ajuda do Duet fala em "os conectores configurados no Claude", sem citar
 > conectores personalizados de forma explícita. Se a Kaguya não aparecer no Duet, teste primeiro no
 > claude.ai para separar problema de conector de limitação do Duet.

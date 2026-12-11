@@ -42,11 +42,23 @@ montado como sub-app Starlette sob `/mcp/<domínio>`:
 | `/mcp/kurisu` | `agents/kurisu/toolset.py` + `item_note_tools.py` + `caderno_tools.py` | E6 (`buscar_na_base`) + spec 080 (`anotar_no_item` e, na fatia 6, `buscar_notas`/`ler_nota`/`criar_nota`/`anexar_na_nota`/`anexar_na_nota_do_dia` do Caderno, só neste host, só acrescentam; o `kurisu_agent` ADK continua somente leitura) |
 | `/mcp/journal` | `agents/journal/toolset.py` (`violet_agent` — pacote continua `journal`, personalidade Violet) | Ativação da Violet, fora da E6 |
 | `/mcp/calendar` | `mcp_servers/calendar/server.py` (reaproveitado — só muda transporte, stdio→HTTP) | E1 |
+| `/mcp/makima` | **Agregado** (claude.ai/Duet): as tools de todos os domínios de agente, exceto `avisos`, com prefixo do agente (`nami_…`, `violet_…` para `journal`) e anotações de leitura/destrutiva (`registry.py::AGGREGATE_PREFIX`, `AGGREGATE_EXCLUDED`, `tool_annotations`, `ANNOTATION_OVERRIDES`) | dez/2026 |
 | ~~`/mcp/legacy`~~ | `legacy.py` — não montado desde dez/2026; arquivo some na E7 | E2 |
 
 `registry.py` é o ponto único de verdade sobre quais domínios têm `toolset.py` próprio
 — `app.py` itera `DOMAINS` para montá-los; `calendar` é o caso especial, montado à parte
 (não vem de um `toolset.py` de agente).
+
+### Endpoint agregado `/mcp/makima` (dez/2026)
+
+`app.py::_build_aggregate_app()` registra num único `FastMCP("makima")` as tools de `DOMAINS` (menos
+`AGGREGATE_EXCLUDED`), com nome `<prefixo>_<tool>`, descrição `[Agente] …` e `annotations` calculadas por
+`registry.tool_annotations(nome_original)`. Passam pelo mesmo `_run_in_thread`. **Domínio novo em `DOMAINS`
+entra no agregado sozinho**, desde que ganhe uma linha em `AGGREGATE_PREFIX` (ou vá para
+`AGGREGATE_EXCLUDED`; o teste `test_todo_prefixo_do_registry_cobre_os_dominios_expostos` cobra isso).
+Tool nova que lê mas não começa com `list_/get_/search_…` entra em `ANNOTATION_OVERRIDES`. Auth: basta
+`makima` em `MAKIMA_MCP_EXTERNAL_DOMAINS`. Skills em `claude_ai/skills/`, conferidas por
+`test_skills_do_claude_ai_citam_so_tools_que_existem`.
 
 ### Tools em thread, com timeout (dez/2026)
 

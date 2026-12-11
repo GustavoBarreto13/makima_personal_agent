@@ -11,6 +11,13 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- Conector único `/mcp/makima` no `makima-mcp`: as tools dos 11 agentes numa só URL para o claude.ai/Claude Duet, com prefixo por agente e anotações de leitura/destrutiva.
+- 12 skills novas em `claude_ai/skills/` (Nami, Frieren, Akane, Marin, Mai, Komi, Lucy, Kurisu ×2, Violet, Yato e a visão geral `makima`) e `claude_ai/build_skills.py` para gerar os zips.
+
+### Changed
+- A skill `kaguya-tarefas` do claude.ai usa os nomes prefixados e o pagamento com a Nami passa a funcionar na mesma conversa.
+
 ## [0.71.0] - 2026-12-11
 
 ### Added

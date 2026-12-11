@@ -23,7 +23,12 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from mcp_servers.makima.auth import BearerAuthMiddleware
-from mcp_servers.makima.registry import DOMAINS
+from mcp_servers.makima.registry import (
+    AGGREGATE_EXCLUDED,
+    AGGREGATE_PREFIX,
+    DOMAINS,
+    tool_annotations,
+)
 
 # O FastMCP do SDK liga por padrão uma proteção anti-DNS-rebinding que só aceita o
 # header Host como 127.0.0.1/localhost — rejeita com 421 qualquer outro hostname,
@@ -156,6 +161,36 @@ def _build_domain_app(name: str, tools: list):
     return server.streamable_http_app()
 
 
+def _build_aggregate_app():
+    """Criar o servidor único ``/mcp/makima`` com as tools de TODOS os agentes.
+
+    Feito para o claude.ai/Claude Duet, que aceita uma URL por conector. Cada tool vai com
+    o prefixo do agente (``nami_create_transaction``) porque nomes como ``log_watch`` se
+    repetem entre Akane, Marin e Mai. A descrição ganha o rótulo ``[Agente]`` e as
+    anotações (somente leitura / destrutiva) para o cliente saber quando confirmar.
+    Os endpoints por domínio continuam existindo, intactos.
+    """
+    server = FastMCP(
+        "makima",
+        streamable_http_path="/",
+        transport_security=_INSECURE_TRANSPORT,
+        stateless_http=True,
+    )
+    for dominio, tools in DOMAINS.items():
+        # Domínios internos (avisos) ficam de fora.
+        if dominio in AGGREGATE_EXCLUDED:
+            continue
+        prefixo, rotulo = AGGREGATE_PREFIX[dominio]
+        for tool in tools:
+            doc = inspect.getdoc(tool) or ""
+            server.tool(
+                name=f"{prefixo}_{tool.__name__}",
+                description=f"[{rotulo}] {doc}",
+                annotations=tool_annotations(tool.__name__),
+            )(_run_in_thread(tool))
+    return server.streamable_http_app()
+
+
 def _build_calendar_app():
     """Reaproveita o FastMCP já existente do Calendar (mcp_servers/calendar/server.py).
 
@@ -181,6 +216,8 @@ def _build_domain_apps() -> dict:
     """
     apps = {name: _build_domain_app(name, tools) for name, tools in DOMAINS.items()}
     apps["calendar"] = _build_calendar_app()
+    # Endpoint único para o claude.ai (tools com prefixo de agente).
+    apps["makima"] = _build_aggregate_app()
     return apps
 
 

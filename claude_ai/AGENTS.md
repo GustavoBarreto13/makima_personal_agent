@@ -8,25 +8,40 @@ Elas ensinam ao Claude as convenções de um agente da Makima. As tools vêm do 
 personalizado que aponta para o `makima-mcp`. Como conectar:
 `docs/referencia/AUTENTICACAO_MCP_LLMS.md`, seção "claude.ai e Claude Duet".
 
-| Skill | Conector que ela usa | Adaptada de |
+Todas usam o conector único **makima** (`/mcp/makima/`), cujas tools têm o prefixo do agente.
+
+| Skill | Prefixo | Adaptada de |
 |---|---|---|
-| `skills/kaguya-tarefas/` | `kaguya` (`/mcp/kaguya/`) | `hermes/skills/kaguya-tarefas/SKILL.md` |
+| `makima` (visão geral, regras globais, fluxos cruzados) | todos | `hermes/SOUL.md` + skills de fluxo (`despejo-do-dia`, `tempo-livre`, `briefing-encontro`) |
+| `nami-financas` | `nami_` | `hermes/skills/nami-financas` |
+| `kaguya-tarefas` | `kaguya_` | `hermes/skills/kaguya-tarefas` |
+| `frieren-livros`, `akane-filmes`, `marin-animes`, `mai-series` | `frieren_`, `akane_`, `marin_`, `mai_` | homônimas |
+| `komi-pessoas` | `komi_` | `hermes/skills/komi-pessoas` (+ `briefing-encontro`) |
+| `lucy-email` | `lucy_` | `hermes/skills/lucy-email` |
+| `kurisu-conhecimento`, `kurisu-caderno` | `kurisu_` | homônimas |
+| `violet-diario` | `violet_` | `hermes/skills/violet-diario` |
+| `yato-viagens` | `yato_` | `hermes/skills/yato-viagens` |
+
+Não vêm: `rotinas-makima`, `alertas-infra`, `compra-detectada`, `digest-lucy`, `leitura-artigo` (dependem
+de cron ou webhook do Hermes).
 
 ## Por que não é um symlink para a skill do Hermes
 
-O contexto é outro. No claude.ai só o domínio liberado em `MAKIMA_MCP_EXTERNAL_DOMAINS` está
-conectado: sem o Google Calendar do `makima-mcp` e sem a Nami. Além disso, o resumo matinal não
-chega na conversa. A skill tira essas partes e mantém as regras de tarefas.
+O contexto é outro: os nomes das tools têm prefixo de agente, não há Google Calendar do `makima-mcp`
+(o claude.ai tem o dele), e resumos agendados, alertas e webhooks não chegam na conversa. As skills tiram
+essas partes e mantêm as regras de cada agente.
 
 **Regra:** ao mudar uma skill em `hermes/skills/`, revisar a correspondente aqui.
 
-## Como subir (ou atualizar) uma skill
+## Como subir (ou atualizar)
 
 ```bash
-cd claude_ai/skills && zip -r kaguya-tarefas.zip kaguya-tarefas
-# sem o comando zip (ex.: VPS): mesmo resultado com Python
-cd claude_ai/skills && python3 -c "import shutil; shutil.make_archive('kaguya-tarefas','zip','.','kaguya-tarefas')"
+python claude_ai/build_skills.py              # gera claude_ai/dist/<skill>.zip de todas
+python claude_ai/build_skills.py nami-financas  # só uma
 ```
 
-Depois, no claude.ai: Customize → Skills → enviar o `.zip`. Para atualizar, envie de novo: a
-cópia da conta **não** sincroniza com o repo. O `.zip` é gerado e fica fora do Git.
+Depois, no claude.ai: Customize → Skills → enviar o `.zip`. Para atualizar, envie de novo: a cópia da conta
+**não** sincroniza com o repo. `dist/` e os `.zip` ficam fora do Git.
+
+**Teste:** `tests/test_mcp_makima.py::test_skills_do_claude_ai_citam_so_tools_que_existem` falha se uma skill
+citar uma tool `prefixo_nome` que o servidor não tem. Rode `pytest tests/test_mcp_makima.py` ao editar.
