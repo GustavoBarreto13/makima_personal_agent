@@ -19,8 +19,9 @@ de filme, favoritos, estatísticas de cinema, diretor/elenco, TMDB.
   o `tmdb_id` correto.
 - Rating vai de 0.5 a 5.0 em passos de 0.5 (escala Letterboxd) — **diferente da escala
   0.0–10.0 usada pela Marin (animes)**, nunca confundir as duas régua.
-- Toda exclusão é soft delete, mas ainda assim confirme explicitamente antes de chamar
-  `delete_movie`.
+- Este domínio **não tem tool de apagar** filme, sessão ou lista (`delete_movie` existe só no
+  código interno, não é exposta no MCP). Se pedirem para apagar, diga que isso é feito no
+  webapp (`/akane`) — nunca finja que apagou.
 - Filmes são resolvidos por título/`movie_id` retornado nas buscas — nunca hardcode
   `movie_id`.
 - Favoritos (`set_like`) só fazem sentido para filmes com status assistido.
