@@ -5,7 +5,7 @@ Fonte da verdade do andamento: tarefa **#922** na Kaguya (lista **"VPS & Projeto
 - [ ] **Fase 1 (#923)** — Infraestrutura (o `vault_layout.py` já está na `master`):
   - spike do modelo em container limitado: `multilingual-e5-base` via `add_custom_model`, fp32 × int8 × plano B `paraphrase-multilingual-mpnet-base-v2`, medindo RAM, latência e Recall@5 nas 20 perguntas-ouro (`tests/fixtures/rag_golden.yaml`);
   - envs de escopo/blindagem (`KURISU_RAG_FOLDERS` ainda com `wiki`, `KURISU_CADERNO_EXTRA_EXCLUDED`, `NOTES_GIT_READONLY`, `KURISU_FOLDER_*` se houve rename, `wiki_work` com `space='work'`);
-  - backup manual → `makima-db` para `pgvector/pgvector:pg15` (pgvector ≥ 0.8) → `scripts/migrate_local_rag.py` (`rag_chunks` com `space`/`embed_model`/`search_vec` preenchido pelo indexador + `rag_sync_runs` + HNSW/GIN);
+  - backup manual → `makima-db` para `pgvector/pgvector:pg15` (pgvector ≥ 0.8) → `scripts/migrate_local_rag.py` (`rag_chunks` com `space`/`embed_model`/`search_vec` preenchido pelo indexador + `rag_sync_runs` + `rag_query_log` + `rag_query_daily` + `rag_eval_runs` + HNSW/GIN);
   - serviço interno `makima-embed` (`healthcheck`, `mem_limit`, sem `ports:`).
 - [ ] **Fase 2 (#924)** — Parser & Indexação Postgres→Postgres:
   - `agents/kurisu/rag_local/{parser,chunker,embeddings,indexer}.py`: UTF-8 sem BOM, frontmatter PT-BR, corte por `##` (subdivide acima de ~350 palavras), cabeçalho `Título › Seção | tema | caminho`, descarte de `## Minhas notas` vazia;
@@ -18,11 +18,13 @@ Fonte da verdade do andamento: tarefa **#922** na Kaguya (lista **"VPS & Projeto
   - no `makima-mcp`: domínio read-only `/mcp/rag/` (4 tools, `readOnlyHint`, `RAG_EXTERNAL_CORPORA`) e `POST /api/rag/search` (com `_domain_from_path` → `rag`);
   - no webapp: `GET /api/rag/healthz` e `/api/kurisu/rag/{status,sync,inspect}`; CLI `scripts/qmd.py`;
   - `pytest` em container `--memory=3g --cpus=2`: puros, banco, contrato (`test_kurisu_rag_contract.py` cobrindo Conselho, memória, Perguntar e Digest), auth/privacidade e "zero GCP";
+  - observabilidade: `rag_local/querylog.py` (fila + lote, só hash da pergunta, em todos os modos), tabelas `rag_query_log`/`rag_query_daily`/`rag_eval_runs`, `scripts/eval_local_rag.py`, jobs `rag_daily_metrics` (agregado + purge 90 dias + aviso `kurisu_rag_desempenho`) e `rag_weekly_eval` (domingo 06:00, aviso `kurisu_rag_qualidade`), rotas `/api/kurisu/rag/{performance,eval}`;
+  - linha de base: avaliar as perguntas-ouro com o Vertex e com o motor local;
   - ligar `shadow` em produção.
-- [ ] **Fase 4 (#926)** — Frontend em `/kurisu`: `RagDialog.tsx` pelo fluxo `impeccable` + Design System (abas *Saúde & Cobertura*, *Testar Busca / Raio-X* e *Atividade*), chip no `KurisuShell.tsx`, testes Vitest, `audit:design` e `conformance.json`.
+- [ ] **Fase 4 (#926)** — Frontend em `/kurisu`: `RagDialog.tsx` pelo fluxo `impeccable` + Design System (abas *Saúde & Cobertura*, *Testar Busca / Raio-X*, *Atividade* e *Desempenho*), chip no `KurisuShell.tsx` (em alerta com aviso `kurisu_rag_*` não lido), testes Vitest, `audit:design` e `conformance.json`.
 - [ ] **Fase 5 (#927)** — Uptime Kuma, Cutover & Limpeza:
   - Kuma na `dokploy-network` + os 4 monitores (`makima-embed`, `/api/rag/healthz`, Push `UPTIME_PUSH_RAG_SYNC`, HTTPS `/mcp/rag/`);
-  - calibrar o piso e virar `RAG_BACKEND=local` pelo critério (Jaccard ≥ 0,6, p95 < 150 ms, 7 dias, perguntas-ouro);
+  - calibrar o piso pela distribuição de scores da aba Desempenho e virar `RAG_BACKEND=local` pelo critério (Jaccard ≥ 0,6, p95 < 150 ms, 7 dias, perguntas-ouro);
   - acrescentar `rag` em `MAKIMA_MCP_EXTERNAL_DOMAINS` + paths `/mcp/rag` e `/api/rag` no Dokploy, e validar clientes externos e a privacidade;
   - arquivar a `wiki/` legada em `90 Sistema/Arquivo/` pelo Caderno e só então tirá-la de `KURISU_RAG_FOLDERS`;
   - 14 dias após o cutover: desligar o sync do Vertex e marcar os scripts antigos como legados.

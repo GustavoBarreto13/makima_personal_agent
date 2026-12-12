@@ -115,7 +115,23 @@ Criado por `scripts/migrate_local_rag.py` (dry-run por padrão, `--apply` grava,
   - `id BIGSERIAL PRIMARY KEY`, `started_at TIMESTAMPTZ`, `finished_at TIMESTAMPTZ`, `trigger_source TEXT` (`'scheduler' | 'manual' | 'cli'`), `status TEXT` (`'ok' | 'partial' | 'error'`), `docs_scanned INT`, `docs_inserted INT`, `docs_updated INT`, `docs_deleted INT`, `chunks_total INT`, `duration_ms INT`, `details JSONB` (avisos por nota: BOM, YAML inválido, seção cortada, trava acionada), `error_message TEXT`.
   - Retenção: manter os últimos 500 ciclos (purge no próprio job).
 - **Concorrência:** o sync usa `pg_try_advisory_lock` (um ciclo por vez — scheduler e botão "Sincronizar agora" não se atropelam). Upserts em lote de 64 pedaços por chamada ao `makima-embed`.
-- Atualizar `docs/referencia/POSTGRES.md` com as duas tabelas (coluna a coluna).
+- **`rag_query_log`** (uma linha por busca; retenção 90 dias):
+  - `id BIGSERIAL PRIMARY KEY`, `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+  - `consumer TEXT NOT NULL` (`'hermes' | 'conselho' | 'digest' | 'perguntar' | 'mcp_rag' | 'api_rag' | 'qmd' | 'raio_x' | 'outro'`) — passado como argumento opcional `origem=` às funções de busca; sem ele, `'outro'`
+  - `backend TEXT NOT NULL` (`RAG_BACKEND` ativo), `motor TEXT` (`'hibrido' | 'fts' | 'vertex'`), `fn TEXT` (`'base' | 'wiki' | 'biblioteca'`)
+  - `query_hash TEXT NOT NULL` (SHA-256 com sal local `RAG_QUERY_SALT`; **nunca o texto da pergunta** — permite contar repetidas sem guardar conteúdo pessoal), `query_len INT`
+  - `filters JSONB` (`tema`, `tag`, `domain`, `top_n` — sem texto livre)
+  - `latency_ms INT`, `embed_ms INT`, `db_ms INT`
+  - `n_trechos INT`, `top_score REAL`, `status TEXT` (`'ok' | 'vazio' | 'indisponivel' | 'erro'`)
+  - `shadow JSONB` (só no modo `shadow`: `{jaccard_top5, local_ms, vertex_ms, local_status}`)
+  - Índices: `(created_at)`, `(consumer, created_at)`.
+  - Gravação **fora do caminho da resposta**: fila em memória (`queue.Queue`, máx. 1.000) + thread que grava em lote a cada 5 s ou 50 linhas. Fila cheia ou banco fora → descarta e incrementa um contador no log (nunca atrasa nem derruba a busca).
+- **`rag_query_daily`** (agregado permanente, recalculado pelo job diário para o dia anterior em UTC-3, idempotente):
+  - `dia DATE`, `consumer TEXT`, `PRIMARY KEY (dia, consumer)`, `n INT`, `p50_ms INT`, `p95_ms INT`, `pct_vazio REAL`, `pct_fts REAL`, `pct_erro REAL`, `top_score_p50 REAL`, `jaccard_medio REAL` (só shadow).
+- **`rag_eval_runs`** (avaliação das perguntas-ouro):
+  - `id BIGSERIAL PRIMARY KEY`, `ran_at TIMESTAMPTZ`, `backend TEXT`, `embed_model TEXT`, `n_perguntas INT`, `recall_at5 REAL`, `mrr REAL`, `p95_ms INT`, `misses JSONB` (pergunta-ouro → esperado × o que veio), `trigger_source TEXT` (`'scheduler' | 'manual' | 'cli'`).
+  - As perguntas-ouro ficam em `tests/fixtures/rag_golden.yaml` (escritas pelo Gustavo, versionadas no Git). Elas **são** texto, mas é o próprio Gustavo quem decide o que entra ali.
+- Atualizar `docs/referencia/POSTGRES.md` com as cinco tabelas (coluna a coluna).
 
 ---
 
@@ -137,6 +153,7 @@ Criado por `scripts/migrate_local_rag.py` (dry-run por padrão, `--apply` grava,
 
 - `notes/ai.py::_rag_ids` passa a checar `RAG_BACKEND` (não `VERTEX_RAG_CORPUS`) e usa `note_id` quando presente, caindo para `rag_note_id(fonte)` no modo `vertex`.
 - **Modo `shadow`:** a chamada local roda em `ThreadPoolExecutor` com timeout de 2 s, depois de devolver a resposta do Vertex; loga `rag_shadow` com Jaccard do top-5 (`note_id`/`source_ref`) e latências. O `makima-mcp` já isola domínios lentos (comentário em `mcp_servers/makima/app.py`) — o shadow não pode bloquear o event loop.
+- **Registro de cada busca:** `buscar_na_base`/`buscar_na_wiki`/tools de `/mcp/rag/`/REST/`qmd`/Raio-X passam por `agents/kurisu/rag_local/querylog.py::registrar(...)` (fila + gravação em lote, ver §4), em **todos** os modos — inclusive `vertex`, para ter linha de base antes do cutover. O shadow grava Jaccard e latências no campo `shadow` da mesma linha (o log de container `rag_shadow` fica só como reserva).
 - **Teste de contrato:** `tests/agents/test_kurisu_rag_contract.py` roda os cenários de `test_kurisu_counsel.py`, `test_kurisu_memoria.py` e `test_kurisu_ai.py` com um fake do motor local, além de um caso "modo local" para o Digest da Kaguya.
 
 ### 5.2 Hermes & Makima Interna (`/mcp/kurisu/`, Caderno, Violet, Kaguya)
@@ -161,18 +178,24 @@ Tudo em `https://mcp.gusstavo42-vps.cloud`, atrás do mesmo `BearerAuthMiddlewar
 ### 5.4 Internas do webapp (`makima-web`)
 
 - `GET /api/rag/healthz` — sem auth, só para a rede interna (Kuma): `{status, pgvector, total_chunks, embed, last_sync_age_s}`. Nada de texto de nota.
-- `/api/kurisu/rag/{status,sync,inspect}` — JWT do webapp (mesmo `deps.py` do resto), alimenta o painel. `inspect` devolve os scores brutos.
+- `/api/kurisu/rag/{status,sync,inspect,performance,eval}` — JWT do webapp (mesmo `deps.py` do resto), alimenta o painel. `inspect` devolve os scores brutos; `performance?dias=7|30` lê `rag_query_daily` (+ o dia corrente de `rag_query_log`); `eval` lista `rag_eval_runs` e dispara uma avaliação manual.
 - Atualizar `webapp/docs/API.md`.
 
 ---
 
 ## 6. Frontend de Acompanhamento em `/kurisu` e Uptime Kuma
 
-### Painel "Memória RAG" em `/kurisu` (`RagDialog.tsx`)
+### Painel "Memória RAG" em `/kurisu` (`RagDialog.tsx`, 4 abas)
 Segue o fluxo **`impeccable` + `makima-design-system`** (obrigatório no repo): `impeccable context --target webapp/frontend/src/pages/kurisu`, comando `shape`/`craft` para a superfície nova, verificação com `impeccable detect`, `npm run audit:design`, `npm test`, claro/escuro e celular < 640 px, e fechamento em `src/design/conformance.json`. Componentes do Design System (`Modal`, `Tabs`, `Button`, `Field`), espelhando `components/SyncDialog.tsx` + `SyncChip.tsx`:
 1. **Aba Saúde & Cobertura:** status do `makima-embed` + modo ativo (`shadow`/`local`), último sync, botões *"Sincronizar agora"* e *"Reindexar tudo"* (com confirmação), placar de documentos × pedaços (`##`) por origem e lista clicável de avisos/pendências (BOM, YAML inválido, seção cortada).
 2. **Aba Testar Busca (Raio-X):** busca híbrida pura (alvo < 60 ms, sem LLM) com filtros de `Corpus`, `Tema` e `Domínio`, mostrando pedaços `##`, scores Semântico / BM25 / RRF, latência em `ms` e links para abrir a nota no Caderno ou o vídeo no YouTube/Drive.
 3. **Aba Atividade:** histórico dos últimos ciclos de `rag_sync_runs`.
+4. **Aba Desempenho:** período 7/30 dias; gráficos por dia de p50/p95 (linha), volume por consumidor (barras empilhadas), taxa de `vazio` e de queda para `fts`, distribuição do melhor score (ajuda a recalibrar o piso), histórico do Recall@5 semanal com as perguntas que erraram na última avaliação e botão *"Avaliar agora"*. No modo `shadow`, mostra também o Jaccard médio diário e a latência Vertex × local (o critério de cutover fica visível). Gráficos com o `StatsPage`/componentes de gráfico do Design System.
+
+### Avisos na Central de Avisos (spec 078)
+Dois tipos novos em `notifications/kinds.py` (agente `kurisu`, curtos, canal padrão só a Central), gravados com `notifications.store.record`:
+- **`kurisu_rag_qualidade`** — pelo job semanal: Recall@5 < 0,8 ou queda > 0,1 contra a avaliação anterior. Corpo: o número, as perguntas que erraram e o link para a aba Desempenho.
+- **`kurisu_rag_desempenho`** — pelo job diário: p95 do dia > 300 ms, `fts` > 5% (embed fora do ar) ou `erro` > 1%. No máximo um aviso por tipo por dia.
 
 ### 4 Monitores no Uptime Kuma (`infra-kuma-uptime-ctpuhq` / `https://kuma.gusstavo42-vps.cloud`)
 > Os monitores 1 e 2 usam nomes internos do Docker: o container do Kuma **precisa estar na `dokploy-network`** (conferir antes; se não estiver, ligar a rede no Dokploy e registrar em `07-monitoramento/`).
@@ -196,19 +219,21 @@ Segue o fluxo **`impeccable` + `makima-design-system`** (obrigatório no repo): 
 - Implementar `agents/kurisu/rag_local/` (`parser.py` e `chunker.py` **puros** com doctest; `embeddings.py` cliente HTTP do `makima-embed`; `indexer.py` com advisory lock, diff por `content_hash`, trava ≤ 50% reaproveitando a lógica de `memory/sync.py::_PRUNE_LIMITE`).
 - Exporters: reaproveitar `export_diario` e `export_tarefas`; `export_caderno` ganha filtro de espaço e de vínculo em `kurisu_note_entities`; novos `financas` e unificados `filmes`, `livros`, `series`, `animes`, `pessoas`.
 - Registrar job `sync_local_rag` (a cada 30 min) no `scheduler/registry.py`, com `ping_monitor("UPTIME_PUSH_RAG_SYNC")`, e rodar o backfill inicial (alvo < 30 min).
+- Rodar `scripts/eval_local_rag.py` logo após o backfill (primeiro Recall@5 do motor local) e uma vez com `RAG_BACKEND=vertex` (linha de base do Vertex).
 
 ### Fase 3 (#925) — Motor Híbrido RRF, Modo `shadow` e Portas Universais (`/mcp/rag/` + REST + `qmd`)
 - Implementar `agents/kurisu/rag_local/search.py` obedecendo o contrato da §5.1 e plugar em `tools.py` + `notes/ai.py` com `RAG_BACKEND`.
 - Montar `/mcp/rag/` em `mcp_servers/makima/registry.py`, `POST /api/rag/search` no `makima-mcp` (+ `_domain_from_path`), `GET /api/rag/healthz` e `/api/kurisu/rag/*` no webapp, e CLI `scripts/qmd.py`.
-- Testes `pytest` sempre em container com `--memory=3g --cpus=2`: puros (parser/chunker/RRF), banco (`pgvec-test`), contrato (`test_kurisu_rag_contract.py`), auth (`/mcp/rag/`, `/api/rag/search`, corpus operacional bloqueado) e "zero GCP" no modo `local`.
+- Observabilidade: `rag_local/querylog.py` (fila + lote), `rag_local/metrics.py` (agregação diária e avaliação, puros onde der), `scripts/eval_local_rag.py`, jobs `rag_daily_metrics` (todo dia 00:15, agrega + purge de 90 dias + aviso de desempenho) e `rag_weekly_eval` (`weekly_at("sun", 6, 0)`, avaliação + aviso de qualidade) e os 2 tipos em `notifications/kinds.py`.
+- Testes `pytest` sempre em container com `--memory=3g --cpus=2`: puros (parser/chunker/RRF/agregação/Recall@5), banco (`pgvec-test`), contrato (`test_kurisu_rag_contract.py`), auth (`/mcp/rag/`, `/api/rag/search`, corpus operacional bloqueado), "zero GCP" no modo `local`, e querylog (sem texto da pergunta na tabela; fila cheia/banco fora não afetam a busca; overhead < 2 ms).
 - Ligar `RAG_BACKEND=shadow` em produção.
 
 ### Fase 4 (#926) — Painel Visual "Memória RAG" em `/kurisu`
-- Implementar `RagDialog.tsx` + chip no `KurisuShell.tsx` pelo fluxo Impeccable/Design System e testes Vitest (em container limitado).
+- Implementar `RagDialog.tsx` (4 abas, incluindo *Desempenho*) + chip no `KurisuShell.tsx` pelo fluxo Impeccable/Design System e testes Vitest (em container limitado). O chip fica em alerta quando há aviso `kurisu_rag_*` não lido.
 
 ### Fase 5 (#927) — Uptime Kuma, Cutover `RAG_BACKEND=local`, Conexão Externa e Limpeza do Cofre
 - Criar os 4 monitores no Uptime Kuma + `UPTIME_PUSH_RAG_SYNC` (Kuma na `dokploy-network`).
-- Calibrar `KURISU_RELEVANCE_THRESHOLD` com os logs do shadow. Virar `RAG_BACKEND=local` quando bater o critério (Jaccard ≥ 0,6, p95 < 150 ms em 7 dias, perguntas-ouro aprovadas).
+- Calibrar `KURISU_RELEVANCE_THRESHOLD` com a distribuição do melhor score em `rag_query_log` (aba Desempenho) e conferir o Recall@5 local ≥ o do Vertex. Virar `RAG_BACKEND=local` quando bater o critério (Jaccard ≥ 0,6, p95 < 150 ms em 7 dias, perguntas-ouro aprovadas).
 - Acrescentar `rag` em `MAKIMA_MCP_EXTERNAL_DOMAINS` + path `/mcp/rag` e `/api/rag` no Dokploy/Traefik, e validar clientes externos (incluindo o teste de que o operacional não aparece).
 - Arquivar `wiki/` legado em `90 Sistema/Arquivo/` pelo Caderno; só então tirar `wiki` de `KURISU_RAG_FOLDERS`.
 - **14 dias após o cutover** sem rollback: desligar `sync_kurisu` (Vertex) no `scheduler/registry.py`, marcar `scripts/sync_kurisu_{wiki,memory}.py` e `setup_kurisu_rag.py` como legados (não apagar ainda) e remover `VERTEX_RAG_CORPUS*` do Dokploy. Daí em diante, rollback = voltar ao `shadow` desligado + reindex local.

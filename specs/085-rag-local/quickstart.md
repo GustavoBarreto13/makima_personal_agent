@@ -30,6 +30,9 @@ MAKIMA_MCP_EXTERNAL_DOMAINS=<valor-atual>,rag
 # O que as portas externas (/mcp/rag/ e /api/rag/search) enxergam. Padrão: só a biblioteca curada.
 RAG_EXTERNAL_CORPORA=biblioteca
 
+# Sal do hash das perguntas em rag_query_log (o texto da pergunta nunca é gravado)
+RAG_QUERY_SALT=<segredo-aleatório>
+
 # Push Monitor (Dead Man's Switch) no Uptime Kuma
 UPTIME_PUSH_RAG_SYNC=<url-push-do-kuma>
 ```
@@ -62,7 +65,14 @@ docker exec makima-web curl -s http://127.0.0.1:8080/api/rag/healthz
 # 3) Busca via CLI qmd na VPS
 docker exec makima-web python -m scripts.qmd "algoritmo caixa d'água hábitos"
 
-# 4) Logs do modo shadow (Jaccard do top-5 + latência)
+# 4) Desempenho dos últimos 7 dias por consumidor (o mesmo da aba Desempenho do painel)
+docker exec makima-scheduler sh -c 'psql "$DATABASE_URL" -c "SELECT dia, consumer, n, p50_ms, p95_ms, pct_vazio, pct_fts, jaccard_medio FROM rag_query_daily WHERE dia >= (NOW() AT TIME ZONE '\''America/Sao_Paulo'\'')::date - 7 ORDER BY dia DESC, consumer;"'
+
+# 5) Avaliar as perguntas-ouro agora (Recall@5, MRR, latência) e ver as últimas avaliações
+docker exec makima-scheduler python -m scripts.eval_local_rag
+docker exec makima-scheduler sh -c 'psql "$DATABASE_URL" -c "SELECT ran_at, backend, recall_at5, mrr, p95_ms FROM rag_eval_runs ORDER BY ran_at DESC LIMIT 5;"'
+
+# 6) Reserva: log de container do modo shadow
 docker logs makima-mcp 2>&1 | grep rag_shadow | tail -20
 ```
 
@@ -115,6 +125,7 @@ docker stop pgvec-test
 - **Conferir a privacidade:** `rag_search(query, domain="diario")` com token externo deve voltar vazio enquanto `RAG_EXTERNAL_CORPORA=biblioteca`.
 
 ## 6. Cortar da sombra ou reverter
+- **Linha de base antes de virar:** `docker exec makima-scheduler sh -c 'RAG_BACKEND=vertex python -m scripts.eval_local_rag'` grava o Recall@5 do Vertex em `rag_eval_runs`, para comparar.
 - **Ativar de vez** (Jaccard ≥ 0,6 e p95 < 150 ms em 7 dias + perguntas-ouro aprovadas): alterar `RAG_BACKEND=local` no Dokploy e fazer Redeploy (`web`, `mcp`, `scheduler`).
 - **Rollback imediato** (até 14 dias após o cutover, enquanto o sync do Vertex segue ligado): alterar `RAG_BACKEND=vertex` e fazer Redeploy.
 - **Depois dos 14 dias** o sync do Vertex é desligado e o corpus dele congela. A partir daí não há rollback para o Vertex: corrigir no motor local (reindex: botão "Reindexar tudo" no painel ou `python -m scripts.sync_local_rag --full`).
