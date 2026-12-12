@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 
+from agents.kurisu.notes import vault_layout
 from agents.kurisu.notes.sections import ParsedItemNote
 from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, snapshot_sessions
 
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 AGENT = "marin"
 TYPE = "anime"
-FOLDER = "Animes"
+FOLDER = vault_layout.folder("animes")   # KURISU_FOLDER_ANIMES (padrão "Animes")
 
 def _labels(cur, ids: list) -> dict:
     """Rótulo de cada sessão: os episódios (``ep. 11–12``). O título da sessão na nota vira ``### data · ep. 11–12``."""

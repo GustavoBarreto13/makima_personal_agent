@@ -20,8 +20,10 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-TEMPLATES_FOLDER = "Modelos"
-DAILY_FOLDER = "Notas do dia"
+from agents.kurisu.notes import vault_layout
+
+TEMPLATES_FOLDER = vault_layout.folder("modelos")   # KURISU_FOLDER_MODELOS (padrão "Modelos")
+DAILY_FOLDER = vault_layout.folder("diario")   # KURISU_FOLDER_DIARIO (padrão "Notas do dia")
 DAILY_TEMPLATE = "Nota do dia"
 
 _VAR_RE = re.compile(r"\{\{\s*(title|date|time)(?::([^{}\n]+?))?\s*\}\}")

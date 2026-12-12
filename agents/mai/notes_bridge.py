@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 
+from agents.kurisu.notes import vault_layout
 from agents.kurisu.notes.sections import ParsedItemNote
 from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, snapshot_sessions
 
@@ -28,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 AGENT = "mai"
 TYPE = "series"
-FOLDER = "Séries"
+FOLDER = vault_layout.folder("series")   # KURISU_FOLDER_SERIES (padrão "Séries")
 
 def _session_ctx(season: int | None, ep_start: int | None, ep_end: int | None, count: int | None) -> str:
     parts = []

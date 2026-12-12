@@ -28,6 +28,7 @@ import logging
 import re
 import uuid
 
+from agents.kurisu.notes import vault_layout
 from agents.kurisu.notes.sections import DEFAULT_COLOR, ParsedItemNote, Quote
 from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, format_range, snapshot_sessions
 
@@ -35,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 AGENT = "frieren"
 TYPE = "book"
-FOLDER = "Livros"
+FOLDER = vault_layout.folder("livros")   # KURISU_FOLDER_LIVROS (padrão "Livros")
 GENERATED_CARDS = {"estantes": "shelves"}   # cartão só de IDA: estantes do livro na Frieren
 
 _UNIT_PREFIX = {"pages": ("pág.", "págs."), "chapters": ("cap.", "caps."), "volumes": ("vol.", "vols.")}
