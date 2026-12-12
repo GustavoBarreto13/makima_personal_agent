@@ -1116,6 +1116,18 @@ Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`
 | `POST` | `/api/notifications/newsletters/{id}/hide` e `/unhide` | Para/volta a mostrar as edições do remetente (só na Makima). 404 se não existe. |
 | `POST` | `/api/notifications/newsletters/{id}/unsubscribe` | Descadastra: `{action: "done" \| "open" \| "none", url?, message}`. `done` = POST one-click (RFC 8058; só https público, sem redirect) já feito; `open` = o front abre `url` (https ou `mailto:`). Em todos os casos o remetente fica oculto. |
 
+## RAG local (`/api/rag/*` e `/api/kurisu/rag/*`) — spec 085
+
+| Método | Rota | Notas |
+|---|---|---|
+| `POST` | `/api/rag/search` | Bearer `RAG_API_TOKENS` (sem token configurado = 404). Corpo `{query, tema?, tag?, top_k}`. Só o recorte de `RAG_EXTERNAL_CORPORA` (padrão: biblioteca); 60 buscas/min por token |
+| `GET` | `/api/rag/healthz` | Pública: `{status: "ok" \| "degradado"}` (banco com pedaços + `makima-embed` de pé) |
+| `GET` | `/api/kurisu/rag/status` | Sessão. Backend, modelo, saúde do embed, totais por domínio, últimos ciclos |
+| `POST` | `/api/kurisu/rag/sync?full=` | Sessão. Dispara um ciclo em segundo plano (202) |
+| `POST` | `/api/kurisu/rag/inspect` | Sessão. Raio‑X: busca sem piso, com `scores{cosseno,bm25,rrf}` |
+| `GET` | `/api/kurisu/rag/performance?dias=` | Sessão. Série diária por consumidor + avaliações das perguntas‑ouro |
+| `POST` | `/api/kurisu/rag/eval` | Sessão. Roda as perguntas‑ouro em segundo plano (202) |
+
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
 Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7a):** `notes`, `tree`, `home`, `stats`, `graph`, `search`, `quick` e `ask` aceitam `?space=all\|personal\|work` (padrão `all`; 422 fora disso). O espaço da nota é o da sua pasta (herdado até a raiz = Pessoal); `tree` devolve em cada pasta `space` (explícito ou `null`) e `effective_space`, e com `space` filtra contagens, pastas e tags. No `graph` a nota central sempre entra, e arestas só ligam notas do espaço. Tools devolvem `status`: `error` vira HTTP 400 (mensagem em português);

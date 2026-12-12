@@ -167,7 +167,9 @@ def _query_kurisu_context(weekday: int, candidate_tasks: list[dict]) -> list[dic
     temas = ", ".join(t["title"] for t in candidate_tasks[:8] if t.get("title"))
     query = f"rotina e preferências de produtividade às {weekday_names[weekday]}s; temas de hoje: {temas}"
     try:
-        result = buscar_na_base(query)
+        from agents.kurisu.rag_local import querylog  # noqa: PLC0415 — spec 085: marca "digest" no log de buscas
+        with querylog.consumidor("digest"):
+            result = buscar_na_base(query)
     except Exception as exc:  # noqa: BLE001 — melhor esforço, não derruba o digest
         logger.warning("Falha ao consultar o RAG da Kurisu: %s", exc)
         return []

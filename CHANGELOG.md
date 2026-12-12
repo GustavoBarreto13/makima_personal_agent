@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- RAG local da Kurisu (spec 085, fases 1–3 em código): índice próprio no Postgres (pgvector) com busca híbrida vetor + texto, motor `makima-embed` (FastEmbed), chave `RAG_BACKEND=vertex|shadow|local`, porta externa `/mcp/rag/` e `/api/rag/search`, CLI `scripts/qmd.py`, log de qualidade/desempenho e avisos `kurisu_rag_*`. Nada muda em produção até `RAG_BACKEND` sair de `vertex`.
 - Conector único `/mcp/makima` no `makima-mcp`: as tools dos 11 agentes numa só URL para o claude.ai/Claude Duet, com prefixo por agente e anotações de leitura/destrutiva.
 - 12 skills novas em `claude_ai/skills/` (Nami, Frieren, Akane, Marin, Mai, Komi, Lucy, Kurisu ×2, Violet, Yato e a visão geral `makima`) e `claude_ai/build_skills.py` para gerar os zips.
 

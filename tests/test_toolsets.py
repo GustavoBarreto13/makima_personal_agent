@@ -54,7 +54,8 @@ def test_toda_tool_tem_assinatura_inspecionavel(agente):
 
 def test_registro_mcp_cobre_todos_os_dominios():
     # `avisos` (spec 082) é um domínio de infraestrutura do Hermes (enviar_aviso), não um agente com personalidade.
-    assert set(DOMAINS) - {"avisos"} == set(AGENTES)
+    # `rag` (spec 085) é a porta externa do RAG local (rag_search/rag_read_note/rag_status), também sem personalidade.
+    assert set(DOMAINS) - {"avisos", "rag"} == set(AGENTES)
 
 
 @pytest.mark.parametrize("agente", AGENTES)

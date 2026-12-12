@@ -81,6 +81,16 @@ KINDS: dict[str, dict] = {
         "label": "Leitura salva na Kurisu",
         "description": "Artigo ou texto enviado para a Makima: resumo e onde foi guardado no Caderno.",
     },
+    "kurisu_rag_qualidade": {
+        "agent": "kurisu", "long": False, "channels": (),
+        "label": "Qualidade da busca da Kurisu",
+        "description": "Aviso semanal quando o acerto nas perguntas-ouro do RAG fica abaixo de 80% ou cai mais de 10 pontos.",
+    },
+    "kurisu_rag_desempenho": {
+        "agent": "kurisu", "long": False, "channels": (),
+        "label": "Desempenho da busca da Kurisu",
+        "description": "Aviso diário quando a busca fica lenta, cai para só texto (embeddings fora do ar) ou dá erro.",
+    },
     "system": {
         "agent": "makima", "long": False,
         "label": "Outros avisos",

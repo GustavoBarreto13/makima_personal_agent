@@ -36,6 +36,9 @@ from agents.kurisu.item_note_tools import ITEM_NOTE_TOOLS as _ITEM_NOTE_TOOLS
 # Spec 080, fatia 6 — criar/buscar/ler/acrescentar notas do Caderno (e à nota do dia). Mesma regra: só no host MCP.
 from agents.kurisu.caderno_tools import CADERNO_TOOLS as _CADERNO_TOOLS
 
+# Spec 085 — porta externa do RAG local (só a biblioteca curada por padrão; ver agents/kurisu/rag_local/external_tools.py).
+from agents.kurisu.rag_local.external_tools import RAG_TOOLS as _RAG_TOOLS
+
 DOMAINS: dict[str, list[Callable]] = {
     "nami": _NAMI_TOOLS,
     "kaguya": _KAGUYA_TOOLS,
@@ -49,6 +52,7 @@ DOMAINS: dict[str, list[Callable]] = {
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
     "avisos": _AVISOS_TOOLS,
+    "rag": _RAG_TOOLS,
 }
 
 
@@ -81,8 +85,8 @@ AGGREGATE_PREFIX: dict[str, tuple[str, str]] = {
 }
 
 # Domínios que NÃO entram no agregado: `avisos` é a saída interna do Hermes (crons e
-# webhooks), não faz sentido numa conversa do claude.ai.
-AGGREGATE_EXCLUDED: frozenset[str] = frozenset({"avisos"})
+# webhooks), não faz sentido numa conversa do claude.ai; `rag` é a porta externa do RAG (já coberta por `kurisu_buscar_na_base`).
+AGGREGATE_EXCLUDED: frozenset[str] = frozenset({"avisos", "rag"})
 
 # Começos de nome que indicam tool que só lê / tool que apaga ou desfaz.
 _READ_ONLY_RE = re.compile(

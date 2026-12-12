@@ -166,12 +166,15 @@ def recuperar_amplo(queries: list[str], citadas_recentes: set[str] | None = None
     se a wiki render pouco. Notas citadas recentemente vão para o fim."""
     from agents.kurisu.tools import buscar_na_base, buscar_na_wiki  # noqa: PLC0415
 
+    from agents.kurisu.rag_local import querylog  # noqa: PLC0415 — spec 085: marca "conselho" no log de buscas
+
     queries = [q for q in queries if q and q.strip()][:8]
-    wiki = merge_trechos(consultar(lambda q: buscar_na_wiki(q, top_n=TOP_N_POR_QUERY, top_k=TOP_K_POR_QUERY), queries))
-    trechos = wiki
-    if len(wiki) < MIN_TRECHOS_WIKI:
-        extra = merge_trechos(consultar(buscar_na_base, queries[:3]))
-        trechos = merge_trechos([wiki, extra])
+    with querylog.consumidor("conselho"):
+        wiki = merge_trechos(consultar(lambda q: buscar_na_wiki(q, top_n=TOP_N_POR_QUERY, top_k=TOP_K_POR_QUERY), queries))
+        trechos = wiki
+        if len(wiki) < MIN_TRECHOS_WIKI:
+            extra = merge_trechos(consultar(buscar_na_base, queries[:3]))
+            trechos = merge_trechos([wiki, extra])
     return penalizar_repetidas(trechos, citadas_recentes or set())[:MAX_TRECHOS]
 
 

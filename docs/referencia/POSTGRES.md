@@ -60,6 +60,7 @@ diferentes.
 | **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_guides`, `journal_tutor_skills` |
 | **Conselho do Dia, revisão semanal e leitura emocional** (IA da Violet) | Agente Kurisu | `journal_counsel`, `journal_counsel_messages`, `journal_weekly_reviews`, `journal_emotion_analyses` |
 | **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`, `kurisu_merges`, `kurisu_folder_prefs`, `kurisu_tag_prefs`, `kurisu_word_log` |
+| **RAG local da Kurisu** (índice pgvector, spec 085; exige extensão `vector` ≥ 0.8) | `agents/kurisu/rag_local` | `rag_chunks`, `rag_sync_runs`, `rag_query_log`, `rag_query_daily`, `rag_eval_runs` (schema em `agents/kurisu/rag_local/schema_pg.sql`; só hash da pergunta no log, retenção de 90 dias) |
 | **Email** | Agente Lucy | `lucy_emails` |
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |

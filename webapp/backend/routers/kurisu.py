@@ -16,6 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Qu
 from pydantic import BaseModel, Field
 
 from agents.kurisu.notes import ai, attachments, entities, git_sync
+from agents.kurisu.rag_local import indexer as rag_indexer, metrics as rag_metrics, search as rag_search
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
 from agents.kurisu.notes import tools_stats as stats
@@ -521,3 +522,48 @@ def sync_run(background: BackgroundTasks):
 def quick(q: str = Query("", max_length=200), limit: int = Query(20, ge=1, le=50), space: Space = _SPACE_Q):
     """Seletor rápido (Ctrl+O): notas por título."""
     return _check_result(notes.quick_find(q, limit=limit, space=space))
+
+
+# ── RAG local (spec 085): painel do índice, desempenho e Raio-X ────────────────────────────────────────────
+
+class RagInspectBody(BaseModel):
+    query: str = Field(..., min_length=2, max_length=1000)
+    corpus: Optional[Literal["biblioteca", "operacional"]] = None
+    tema: Optional[str] = Field(None, max_length=80)
+    limite: int = Field(10, ge=1, le=30)
+
+
+@router.get("/rag/status")
+def rag_status() -> dict:
+    """Estado do índice: backend, modelo, saúde do makima-embed, totais por domínio e últimos ciclos."""
+    return rag_metrics.painel_status()
+
+
+@router.post("/rag/sync", status_code=202)
+def rag_sync(background: BackgroundTasks, full: bool = False) -> dict:
+    """Disparar um ciclo de sincronização em segundo plano (o advisory lock impede dois ao mesmo tempo)."""
+    background.add_task(rag_indexer.sync, trigger="manual", full=full)
+    return {"status": "iniciado", "full": full}
+
+
+@router.post("/rag/inspect")
+def rag_inspect(body: RagInspectBody) -> dict:
+    """Raio-X: a busca crua (sem piso de relevância) com os scores de cada ramo, para entender por que algo apareceu."""
+    corpora = (body.corpus,) if body.corpus else ("biblioteca", "operacional")
+    r = rag_search.buscar(body.query, corpora=corpora, tema=body.tema, limite=body.limite, aplicar_piso=False)
+    return {"status": r["status"], "motor": r.get("motor"), "embed_ms": r.get("embed_ms"), "db_ms": r.get("db_ms"),
+            "trechos": [{k: t[k] for k in ("fonte", "uri", "header", "section", "domain", "subdomain", "corpus", "score", "scores", "tema", "tags")}
+                        | {"texto": t["texto"][:600]} for t in r["trechos"]]}
+
+
+@router.get("/rag/performance")
+def rag_performance(dias: int = Query(14, ge=1, le=90)) -> dict:
+    """Série diária de latência/qualidade por consumidor + as últimas avaliações das perguntas-ouro."""
+    return rag_metrics.painel_desempenho(dias)
+
+
+@router.post("/rag/eval", status_code=202)
+def rag_eval(background: BackgroundTasks) -> dict:
+    """Rodar as perguntas-ouro em segundo plano e gravar o resultado em `rag_eval_runs`."""
+    background.add_task(rag_metrics.executar_avaliacao, trigger="manual")
+    return {"status": "iniciado"}

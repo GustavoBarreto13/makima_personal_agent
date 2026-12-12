@@ -177,6 +177,22 @@ Testes: `tests/agents/test_kurisu_counsel.py` (peças puras do conselho), `tests
 
 ---
 
+## RAG local (spec 085) — `rag_local/`
+
+Índice próprio no Postgres (pgvector) que substitui o Vertex AI RAG. **Ligado por `RAG_BACKEND`**: `vertex` (padrão, nada muda) · `shadow` (Vertex responde; o local roda em segundo plano e grava Jaccard do top‑5 e latências em `rag_query_log.shadow`) · `local` (sem nenhuma chamada à GCP). `tools.py::buscar_na_base`/`buscar_na_wiki` mantêm assinatura e contrato `{status, trechos, mensagem}`; só o motor muda (`rag_local/facade.py`).
+
+| Módulo | Papel |
+|---|---|
+| `config.py` | envs e constantes (`RAG_BACKEND`, `MAKIMA_EMBED_URL`, `RAG_EXTERNAL_CORPORA`, `KURISU_RELEVANCE_THRESHOLD`) |
+| `parser.py` / `chunker.py` | nota → pedaços (corte por `##`, ≤ ~350 palavras, cabeçalho `Título › Seção \| tema \| caminho`) |
+| `embeddings.py` | cliente do `makima-embed` (serviço interno em `services/makima_embed/`) |
+| `exporters.py` / `indexer.py` | Postgres → `rag_chunks`, incremental por hash, advisory lock 85085, trava anti‑catástrofe ≤ 50% por domínio; ficam de fora `journal_unsaid`, espaço `work`, `00 Inbox`, `90 Sistema`, modelos |
+| `search.py` | HNSW (cosseno) + FTS `portuguese`/`simple` fundidos por RRF (k=60); `score` ∈ [0,1] = cosseno; `domain=None` na biblioteca; sem embeddings cai para só texto (`motor="fts"`) |
+| `querylog.py` / `metrics.py` | log de buscas (só hash da pergunta), agregado diário, perguntas‑ouro (`tests/fixtures/rag_golden.yaml`), avisos `kurisu_rag_qualidade`/`kurisu_rag_desempenho` |
+| `external_tools.py` | `/mcp/rag/` (`rag_search`, `rag_read_note`, `rag_status`): só a biblioteca por padrão |
+
+Rotas: `POST /api/rag/search` (Bearer `RAG_API_TOKENS`), `GET /api/rag/healthz` (pública), `/api/kurisu/rag/{status,sync,inspect,performance,eval}` (sessão). CLI: `python -m scripts.qmd "pergunta"`, `scripts.sync_local_rag`, `scripts.eval_local_rag`. Jobs: `sync_local_rag` (30 min), `rag_daily_metrics` (00:15), `rag_weekly_eval` (domingo 06:00).
+
 ## Arquitetura
 
 ```

@@ -121,6 +121,37 @@ def run_kurisu_sync() -> None:
         print(f"[kurisu-sync] {resumo}")
 
 
+def run_local_rag_sync() -> None:
+    """Sincroniza o índice do RAG local da Kurisu (spec 085): ``kurisu_notes`` + agentes → ``rag_chunks``.
+
+    Incremental: só vetoriza o que mudou. Roda em processo (a cada 30 min um subprocesso seria desperdício).
+
+    Raises:
+        RuntimeError: Se o ciclo terminou com erro (vira alerta no Telegram). ``skipped`` (outro ciclo rodando) não é erro.
+    """
+    from agents.kurisu.rag_local import indexer
+
+    resumo = indexer.sync(trigger="scheduler")
+    print(f"[rag-sync] {resumo}")
+    if resumo["status"] == "error":
+        raise RuntimeError(f"sync do RAG local falhou: {resumo.get('avisos')}")
+    ping_monitor("UPTIME_PUSH_RAG_SYNC")
+
+
+def run_rag_daily_metrics() -> None:
+    """Agrega ontem em ``rag_query_daily``, avisa se o desempenho piorou e apaga o log com mais de 90 dias (spec 085)."""
+    from agents.kurisu.rag_local import metrics
+
+    print(f"[rag-metrics] {metrics.rotina_diaria()}")
+
+
+def run_rag_weekly_eval() -> None:
+    """Roda as perguntas-ouro do RAG (Recall@5/MRR), grava e avisa se a qualidade caiu (spec 085). Sem perguntas = no-op."""
+    from agents.kurisu.rag_local import metrics
+
+    print(f"[rag-eval] {metrics.executar_avaliacao(trigger='scheduler')}")
+
+
 def run_letterboxd() -> None:
     """Executa o sync do diário do Letterboxd (RSS → catálogo da Akane).
 

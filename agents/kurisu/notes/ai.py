@@ -202,18 +202,25 @@ def _search_ids(queries: list[str], per_query: int = 6, space: str | None = None
 
 
 def _rag_ids(question: str) -> list[str]:
-    """Notas que a busca semântica achou (best-effort: sem corpus, sem Vertex ou com erro, devolve vazio)."""
-    if not os.environ.get("VERTEX_RAG_CORPUS"):
+    """Notas que a busca semântica achou (best-effort: sem base, ou com erro, devolve vazio).
+
+    Roda se o motor local está ativo (``RAG_BACKEND=local``) ou se há corpus do Vertex configurado. O motor local
+    já devolve o ``note_id`` em cada trecho; no Vertex o id sai do nome do arquivo (``rag_note_id``).
+    """
+    from agents.kurisu.rag_local import config as rag_config, querylog  # noqa: PLC0415
+
+    if rag_config.backend() != "local" and not os.environ.get("VERTEX_RAG_CORPUS"):
         return []
     try:
         from agents.kurisu.tools import buscar_na_base  # noqa: PLC0415
-        r = buscar_na_base(question)
+        with querylog.consumidor("perguntar"):
+            r = buscar_na_base(question)
     except Exception as exc:  # noqa: BLE001 — a pergunta segue só com a busca por texto
         logger.warning("ai.ask: RAG indisponível: %s", exc)
         return []
     ids: list[str] = []
     for t in (r or {}).get("trechos", []):
-        nid = rag_note_id(t.get("fonte") or t.get("uri") or "")
+        nid = t.get("note_id") or rag_note_id(t.get("fonte") or t.get("uri") or "")
         if nid and nid not in ids:
             ids.append(nid)
     return ids

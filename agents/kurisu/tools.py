@@ -244,7 +244,7 @@ def _consultar_corpus(corpus_name: str, query: str, top_k: int | None = None) ->
     return trechos
 
 
-def buscar_na_wiki(query: str, top_n: int | None = None, top_k: int | None = None) -> dict:
+def _buscar_na_wiki_vertex(query: str, top_n: int | None = None, top_k: int | None = None) -> dict:
     """Busca trechos SOMENTE na wiki curada (027) — sem mesclar com a memória operacional.
 
     Existe porque `buscar_na_base` mescla wiki + memória operacional (028) e a
@@ -307,7 +307,7 @@ def buscar_na_wiki(query: str, top_n: int | None = None, top_k: int | None = Non
     return {"status": "ok", "trechos": ordenados, "mensagem": None}
 
 
-def buscar_na_base(query: str) -> dict:
+def _buscar_na_base_vertex(query: str) -> dict:
     """Busca trechos na wiki (027) E na memória operacional (028), mescla e reordena.
 
     Implementa a **busca unânime** da 028 (FR-009): consulta os dois corpora — wiki e
@@ -396,3 +396,50 @@ def buscar_na_base(query: str) -> dict:
         "trechos": trechos,
         "mensagem": None,
     }
+
+
+# ─── Escolha do motor (spec 085) ────────────────────────────────────────────────────────────────────────────
+# As duas funções públicas abaixo mantêm a assinatura e o contrato `{status, trechos, mensagem}` de sempre; só o
+# motor por trás muda, conforme RAG_BACKEND (vertex | shadow | local — ver agents/kurisu/rag_local/facade.py).
+# As versões `_..._vertex` acima são a implementação antiga, intacta.
+
+def buscar_na_wiki(query: str, top_n: int | None = None, top_k: int | None = None) -> dict:
+    """Busca trechos SOMENTE na wiki/biblioteca curada — sem mesclar com a memória operacional.
+
+    Usada quando o chamador precisa garantir que o resultado vem da curadoria pessoal do usuário, não de uma
+    reflexão do próprio diário (o Conselho do Dia da Violet, spec 061/076). O motor (Vertex AI RAG ou o índice
+    local da spec 085) é escolhido por `RAG_BACKEND`; a resposta tem sempre o mesmo formato.
+
+    Args:
+        query: A pergunta do usuário em linguagem natural (PT/EN/JA).
+        top_n: Quantos trechos devolver (default `KURISU_TOP_N_NARROW`).
+        top_k: Candidatos da busca densa antes do rerank — só vale no motor Vertex.
+
+    Returns:
+        `{status, trechos, mensagem}` — igual ao de `buscar_na_base`.
+    """
+    from agents.kurisu.rag_local import facade  # noqa: PLC0415 — lazy: não carrega o motor local sem precisar
+
+    return facade.buscar(query, "wiki", lambda: _buscar_na_wiki_vertex(query, top_n=top_n, top_k=top_k), top_n=top_n)
+
+
+def buscar_na_base(query: str) -> dict:
+    """Busca trechos na base de conhecimento (wiki/biblioteca) E na memória operacional, mescla e reordena.
+
+    Consulta a curadoria (livros, aulas, artigos) e a memória dos agentes (diário, tarefas, filmes, finanças…);
+    em empate de relevância o conteúdo mais recente vem primeiro, e a wiki sempre tem um slot garantido no
+    resultado. O motor (Vertex AI RAG ou o índice local da spec 085) é escolhido por `RAG_BACKEND`.
+
+    Args:
+        query: A pergunta do usuário em linguagem natural (PT/EN/JA).
+
+    Returns:
+        Um dict com:
+        - "status": "ok" (há trechos), "vazio" (nada relevante), "indisponivel" (base fora do ar).
+        - "trechos": lista de dicts com "texto", "fonte", "uri", "score", "domain" (None p/ wiki) e "doc_date"
+          (None p/ wiki). Vazia se status != "ok".
+        - "mensagem": explicação quando status != "ok", ou None quando "ok".
+    """
+    from agents.kurisu.rag_local import facade  # noqa: PLC0415
+
+    return facade.buscar(query, "base", lambda: _buscar_na_base_vertex(query))

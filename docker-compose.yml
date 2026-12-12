@@ -54,6 +54,8 @@ services:
       # Hermes não segura uma thread para sempre (agents/db.py → _connect_kwargs).
       # Jobs e migrações (scheduler, web) seguem sem limite.
       DB_STATEMENT_TIMEOUT_MS: "15000"
+      # Spec 085: as buscas que chegam por este host vêm do Hermes (marca o consumidor no rag_query_log).
+      RAG_DEFAULT_CONSUMER: hermes
       # Spec 082: quem escreve o digest de e-mail (python | shadow | hermes). Em `shadow` os dois saem
       # (o do Hermes com "(beta)"). Precisa ter o MESMO valor no scheduler. Sobrescreva no .env se quiser.
       MOTOR_LUCY_DIGEST: ${MOTOR_LUCY_DIGEST:-shadow}
@@ -90,6 +92,34 @@ services:
       # Rede padrão do compose (isolamento do serviço)
       - default
       # Rede compartilhada do Dokploy (acesso ao banco e outros serviços)
+      - dokploy-network
+
+  # Motor de embeddings local do RAG da Kurisu (spec 085): FastEmbed/ONNX na CPU, sem chamada externa.
+  # Interno: SEM `ports:` (nada em 0.0.0.0, nem em 127.0.0.1) — só alcançável pela dokploy-network em
+  # http://makima-embed:8095. O modelo fica num volume (não rebaixa a cada deploy).
+  embed:
+    build:
+      context: .
+      dockerfile: services/makima_embed/Dockerfile
+    container_name: makima-embed
+    restart: unless-stopped
+    environment:
+      EMBED_MODEL: ${EMBED_MODEL:-intfloat/multilingual-e5-base}
+      EMBED_DIM: ${EMBED_DIM:-768}
+      EMBED_THREADS: ${EMBED_THREADS:-2}
+    # Teto de memória (alvo em regime ≤ 700 MB; folga para o carregamento do modelo).
+    mem_limit: 1g
+    cpus: 2
+    volumes:
+      - embed_models:/models
+    healthcheck:
+      # start_period longo: na 1ª subida o modelo é baixado antes de responder.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8095/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    networks:
       - dokploy-network
 
   # Interface web leve para inspecionar e editar o PostgreSQL via navegador.
@@ -147,6 +177,7 @@ services:
 # = não criar aqui, só usar o que já existe. O nome inclui o id do app no Dokploy; se o app do
 # Hermes for recriado, este nome muda e precisa ser atualizado (ver docs/referencia/BACKUP_POSTGRES.md).
 volumes:
+  embed_models:
   hermes_data:
     external: true
     name: personal-agent-hermes-agent-uw57ni_hermes_data

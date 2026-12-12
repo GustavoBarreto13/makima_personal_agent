@@ -1,0 +1,5 @@
+# Dependências do serviço makima-embed (spec 085). Imagem separada: não arrasta o resto do monorepo.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2
+fastembed>=0.5.1   # add_custom_model + ONNX; confirmar a versão no spike da Fase 1

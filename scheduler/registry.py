@@ -28,7 +28,7 @@ from scheduler.jobs import (
     run_backup, run_backup_hermes_data, run_kurisu_sync, run_letterboxd, run_lucy_digest, run_kaguya_digest,
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
-    run_frieren_mal_sync, run_gcal_mirror, run_violet_weekly_review, run_app_reminders,
+    run_frieren_mal_sync, run_gcal_mirror, run_local_rag_sync, run_rag_daily_metrics, run_rag_weekly_eval, run_violet_weekly_review, run_app_reminders,
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
     run_experiment_missed,
 )
@@ -141,6 +141,25 @@ JOBS: list[ScheduledJob] = [
         func=run_kurisu_sync,
         trigger=daily_at(4, 0),
         description="Sync da memória da Kurisu (Postgres → Vertex RAG)",
+    ),
+    # RAG local (spec 085): índice próprio (pgvector) das notas e dos agentes. Incremental — só o que mudou.
+    ScheduledJob(
+        name="sync_local_rag",
+        func=run_local_rag_sync,
+        trigger=every(minutes=30),
+        description="Sync do RAG local da Kurisu (Postgres → pgvector)",
+    ),
+    ScheduledJob(
+        name="rag_daily_metrics",
+        func=run_rag_daily_metrics,
+        trigger=daily_at(0, 15),
+        description="Agrega o log de buscas do RAG do dia anterior e avisa se piorou",
+    ),
+    ScheduledJob(
+        name="rag_weekly_eval",
+        func=run_rag_weekly_eval,
+        trigger=weekly_at("sun", 6, 0),
+        description="Avalia o RAG com as perguntas-ouro (Recall@5/MRR)",
     ),
     # Sync do diário do Letterboxd (RSS → catálogo de filmes da Akane).
     # Exemplo de gatilho por INTERVALO: roda a cada 6 horas.
