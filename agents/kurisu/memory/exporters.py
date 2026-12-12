@@ -17,6 +17,7 @@ from collections import defaultdict
 from datetime import datetime
 
 from agents.kurisu.memory.render import MemoryDoc
+from agents.kurisu.notes import vault_layout
 
 
 def export_diario(cur, since: "datetime | None") -> list:
@@ -121,7 +122,7 @@ def export_tarefas(cur, since: "datetime | None") -> list:
 
 
 #: Pastas do Caderno que não entram na memória: a wiki (e o `index.md`) já têm corpus próprio e os modelos são esqueleto.
-CADERNO_EXCLUIDAS = ("wiki/", "Modelos/")
+CADERNO_EXCLUIDAS = vault_layout.caderno_excluded()
 CADERNO_MAX_CHARS = 8000
 
 

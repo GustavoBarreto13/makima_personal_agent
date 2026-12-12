@@ -155,6 +155,7 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 | `tools_stats.py` | fechamento: `get_stats_payload`, `get_graph` + peças puras `build_stats_payload`, `build_graph` |
 | `ai.py` | fatia 6: `ask`, `propose`, `accept` + peças puras (`excerpt`, `sanitize_tags/tasks`, `append_block`, `rag_note_id`, prompts) |
 | `git_scope.py` | motor PURO (fatia 5b): escopo do espelho (`parse`, `in_scope`, `is_readonly`, `local_items`, `note_sync`) |
+| `vault_layout.py` | motor PURO: nome das pastas que a Kurisu escreve (`Filmes`, `Livros`, `Séries`, `Animes`, `Pessoas`, `Modelos`, `Notas do dia`) e das pastas do RAG, por ambiente (`KURISU_FOLDER_<CHAVE>`, `KURISU_RAG_FOLDERS`, `KURISU_CADERNO_EXTRA_EXCLUDED`). **O padrão é o nome atual**: sem variável, nada muda. Para mover uma pasta: renomear **pelo Caderno** (`rename_folder`, nunca `git mv` no vault) e só então definir a variável e reiniciar `makima-web`/`makima-mcp`/`makima-scheduler`. Não cobre `anexos/` (pasta virtual, `paths.ATTACH_PREFIX`) |
 | `entities.py` | camada de lógica (fatia 3): vínculo nota ↔ item, `push`, `sync_note_to_agent`, `write_section`, `read_item_text`, `ensure_item_note`, `append_to_item`, `drop_quote`; tabelas `kurisu_note_entities` e `kurisu_entity_sync_log` (schema v3) |
 | `../komi_provider.py` | provedor da Komi (`kurisu_note`): as notas que citam a pessoa entram na Memória dela |
 

@@ -39,13 +39,14 @@ import logging
 import re
 
 from agents.komi import naming
+from agents.kurisu.notes import vault_layout
 from agents.kurisu.notes.sections import ParsedItemNote
 
 logger = logging.getLogger(__name__)
 
 AGENT = "komi"
 TYPE = "person"
-FOLDER = "Pessoas"
+FOLDER = vault_layout.folder("pessoas")   # KURISU_FOLDER_PESSOAS (padrão "Pessoas")
 WITH_REVIEW_SECTION = False     # uma pessoa não tem "resenha"
 WITH_NOTES_SECTION = True       # a nota nasce com o cartão de anotações
 GENERATED_CARDS = {"interacoes": "interactions"}   # cartão só de IDA: a Komi escreve (contatos), a nota mostra; nunca é lido de volta

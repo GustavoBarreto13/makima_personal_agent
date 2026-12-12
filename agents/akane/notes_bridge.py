@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 
+from agents.kurisu.notes import vault_layout
 from agents.kurisu.notes.sections import ParsedItemNote
 from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, snapshot_sessions
 
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 AGENT = "akane"
 TYPE = "movie"
-FOLDER = "Filmes"
+FOLDER = vault_layout.folder("filmes")   # KURISU_FOLDER_FILMES (padrão "Filmes")
 WITH_REVIEW_SECTION = False   # a review é da sessão, não do filme
 WITH_NOTES_SECTION = True     # as anotações soltas do filme
 GENERATED_CARDS = {"cofre": "vault"}   # cartão só de IDA: itens do Cofre na Akane
