@@ -107,8 +107,8 @@ services:
       EMBED_MODEL: ${EMBED_MODEL:-intfloat/multilingual-e5-base}
       EMBED_DIM: ${EMBED_DIM:-768}
       EMBED_THREADS: ${EMBED_THREADS:-2}
-    # Teto de memória (alvo em regime ≤ 700 MB; folga para o carregamento do modelo).
-    mem_limit: 1g
+    # Teto de memória: medido na VPS, o modelo sozinho usa ~1 GB (1g estourava no backfill).
+    mem_limit: 2g
     cpus: 2
     volumes:
       - embed_models:/models
