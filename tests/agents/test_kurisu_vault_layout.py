@@ -91,3 +91,13 @@ def test_valor_invalido_levanta_em_vez_de_cair_no_padrao(monkeypatch, ruim):
 def test_valor_valido_e_normalizado(monkeypatch, bom, esperado):
     monkeypatch.setenv("KURISU_FOLDER_FILMES", bom)
     assert vl.folder("filmes") == esperado
+
+
+def test_plano_de_renomeacao_so_inclui_pastas_com_destino_diferente(monkeypatch):
+    from scripts import rename_kurisu_folders as rk
+
+    assert rk.plano() == []                                    # sem variável, nada a mover
+    monkeypatch.setenv("KURISU_FOLDER_FILMES", "50 Mídia/Filmes")
+    monkeypatch.setenv("KURISU_FOLDER_DIARIO", "10 Diário")
+    monkeypatch.setenv("KURISU_FOLDER_LIVROS", "Livros")      # igual ao atual: não entra
+    assert rk.plano() == [("filmes", "Filmes", "50 Mídia/Filmes"), ("diario", "Notas do dia", "10 Diário")]
