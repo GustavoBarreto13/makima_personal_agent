@@ -136,7 +136,10 @@ Em todos, o Python valida o que o Hermes devolve (campos, tamanhos, ids que exis
    que não é compra. A skill `compra-detectada` → `enviar_aviso(nami_compra_detectada)` com a proposta, **sem gravar**.
    A confirmação vem pelo "Conversar sobre isso" (fork da sessão do webhook, que já tem o texto da notificação).
 4. **`leitura`**: `{titulo, url, texto}` → resumo no Caderno da Kurisu + aviso `kurisu_leitura`. Origem nesta entrega: `curl`/script no PC.
-5. **`github`** (opcional): falha no Actions → mesma skill de infra.
+5. **`github`**: falha de `workflow_run` na `master` → mesma skill de infra (aviso `infra_alerta` "CI · <workflow> falhou", uma por workflow por dia).
+   Proxy `POST /api/hooks/github` autenticado pela assinatura `X-Hub-Signature-256` (HMAC com `HOOK_SECRET_GITHUB`), corpo até 256 KB;
+   `github_filtro.py` descarta sucesso/cancelamento/outra branch/`ping`. `infra-alerta` ganhou `infra_filtro.py` (status numérico do Kuma → CAIU/VOLTOU/TESTE).
+   Monitores do Kuma (web, mcp, hermes, Postgres, embed) e reserva por Telegram para Hermes e Postgres: ver `hermes/AGENTS.md`.
 Contratos JSON e exemplos de `curl` vão no `hermes/AGENTS.md` § "Webhooks agênticos" para a entrega mobile.
 
 ## Ordem e corte

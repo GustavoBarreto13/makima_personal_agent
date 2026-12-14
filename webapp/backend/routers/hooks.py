@@ -8,6 +8,8 @@ Por que um proxy: o Hermes (porta 8644) só vive na rede interna do Docker e nun
 
 Segurança (falha FECHADA — sem configuração, nada passa):
   * allowlist fixa de rotas (`ROTAS_PUBLICAS`), nunca qualquer nome;
+  * a rota `github` não usa `X-Hook-Token` (o GitHub não deixa criar cabeçalho próprio): a credencial é a assinatura
+    `X-Hub-Signature-256` (HMAC-SHA256 do corpo com `HOOK_SECRET_GITHUB`), conferida aqui e de novo pelo Hermes;
   * `HOOK_TOKENS` = ``rota=token,rota2=token2``; rota sem token configurado responde 404 (finge que não existe);
   * comparação em tempo constante (`hmac.compare_digest`);
   * corpo limitado a 32 KB e taxa limitada por rota (janela de 1 minuto);
@@ -19,6 +21,7 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
@@ -34,9 +37,13 @@ router = APIRouter()
 
 # Só estas rotas existem para fora. `infra-alerta` fica de fora de propósito: o Uptime Kuma fala direto com o
 # Hermes pela rede interna.
-ROTAS_PUBLICAS: tuple[str, ...] = ("banco", "leitura")
+ROTAS_PUBLICAS: tuple[str, ...] = ("banco", "leitura", "github")
 
 _MAX_BYTES = 32 * 1024
+# O evento `workflow_run` do GitHub passa fácil de 32 KB (repositório, commit, autor, links), por isso o limite é maior.
+_MAX_BYTES_POR_ROTA: dict[str, int] = {"github": 256 * 1024}
+# Cabeçalhos do GitHub que o Hermes precisa receber intactos (assinatura, tipo do evento e id da entrega).
+_CABECALHOS_GITHUB = ("x-hub-signature-256", "x-github-event", "x-github-delivery")
 _LIMITE_POR_MINUTO = 30
 _acessos: dict[str, deque[float]] = defaultdict(deque)
 
@@ -84,44 +91,87 @@ def _segredo_da_rota(rota: str) -> str:
     return os.environ.get(f"HOOK_SECRET_{rota.upper().replace('-', '_')}", "")
 
 
+def _assinatura_github_valida(corpo: bytes, enviada: str, segredo: str) -> bool:
+    """Conferir a assinatura `X-Hub-Signature-256` do GitHub em tempo constante.
+
+    Args:
+        corpo: Corpo cru da requisição (a assinatura vale para os bytes exatos, não para o JSON reescrito).
+        enviada: Valor do cabeçalho, no formato ``sha256=<hex>``.
+        segredo: Segredo configurado no webhook do repositório (`HOOK_SECRET_GITHUB`).
+
+    Returns:
+        True só se o segredo existe e a assinatura bate.
+
+    Example:
+        >>> import hashlib, hmac as _h
+        >>> sig = "sha256=" + _h.new(b"s", b"{}", hashlib.sha256).hexdigest()
+        >>> _assinatura_github_valida(b"{}", sig, "s")
+        True
+        >>> _assinatura_github_valida(b"{}", sig, "outro")
+        False
+        >>> _assinatura_github_valida(b"{}", "", "s")
+        False
+        >>> _assinatura_github_valida(b"{}", sig, "")
+        False
+    """
+    if not segredo:
+        return False  # sem segredo configurado nada passa (falha fechada)
+    esperada = "sha256=" + hmac.new(segredo.encode(), corpo, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(enviada.encode(), esperada.encode())
+
+
 @router.post("/{rota}", status_code=202)
 async def receber(rota: str, request: Request) -> dict:
     """Validar o token e repassar o corpo ao webhook do Hermes.
 
     Args:
-        rota: Uma das `ROTAS_PUBLICAS`.
+        rota: Uma das `ROTAS_PUBLICAS` (`github` autentica por assinatura HMAC, as outras por `X-Hook-Token`).
         request: Requisição (o token vem no cabeçalho `X-Hook-Token`; o corpo é JSON).
 
     Returns:
         ``{"status": "accepted"}`` — o Hermes processa depois; o resultado vira um aviso na Central.
 
     Raises:
-        HTTPException: 404 rota/token não configurados; 401 token errado; 413 corpo grande; 400 JSON inválido;
+        HTTPException: 404 rota/token não configurados; 401 token ou assinatura errados; 413 corpo grande; 400 JSON inválido;
             429 limite; 502 Hermes fora do ar.
     """
-    esperado = _tokens().get(rota)
-    if esperado is None:
-        raise HTTPException(404, "Not found")  # não revela se a rota existe
-    enviado = request.headers.get("x-hook-token", "")
-    if not hmac.compare_digest(enviado.encode(), esperado.encode()):
-        raise HTTPException(401, "Token inválido")
+    eh_github = rota == "github"
+    if eh_github:
+        # GitHub: a credencial é a assinatura do corpo, não um token. Sem `HOOK_SECRET_GITHUB` a rota "não existe".
+        if rota not in ROTAS_PUBLICAS or not _segredo_da_rota(rota):
+            raise HTTPException(404, "Not found")
+    else:
+        esperado = _tokens().get(rota)
+        if esperado is None:
+            raise HTTPException(404, "Not found")  # não revela se a rota existe
+        enviado = request.headers.get("x-hook-token", "")
+        if not hmac.compare_digest(enviado.encode(), esperado.encode()):
+            raise HTTPException(401, "Token inválido")
     if not _dentro_do_limite(rota):
         raise HTTPException(429, "Muitas chamadas; tente em um minuto")
 
     corpo = await request.body()
-    if len(corpo) > _MAX_BYTES:
+    if len(corpo) > _MAX_BYTES_POR_ROTA.get(rota, _MAX_BYTES):
         raise HTTPException(413, "Corpo grande demais")
+    if eh_github and not _assinatura_github_valida(
+            corpo, request.headers.get("x-hub-signature-256", ""), _segredo_da_rota(rota)):
+        raise HTTPException(401, "Assinatura inválida")
     try:
         json.loads(corpo)
     except ValueError:
         raise HTTPException(400, "O corpo precisa ser JSON")
 
     url = os.environ.get("HERMES_WEBHOOK_URL", "http://makima-hermes:8644").rstrip("/") + f"/webhooks/{rota}"
+    # Para o GitHub repassamos os cabeçalhos dele (o Hermes confere a assinatura de novo e filtra pelo tipo do
+    # evento); para as outras rotas usamos o `X-Gitlab-Token`, a forma simples de autenticação que o Hermes aceita.
+    if eh_github:
+        cabecalhos = {nome: request.headers[nome] for nome in _CABECALHOS_GITHUB if nome in request.headers}
+    else:
+        cabecalhos = {"X-Gitlab-Token": _segredo_da_rota(rota)}
+    cabecalhos["Content-Type"] = "application/json"
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            # `X-Gitlab-Token` é a forma de autenticação simples que o Hermes aceita (config do plano da spec 082).
-            r = await client.post(url, content=corpo, headers={
-                "Content-Type": "application/json", "X-Gitlab-Token": _segredo_da_rota(rota)})
+            r = await client.post(url, content=corpo, headers=cabecalhos)
     except httpx.HTTPError as exc:
         logger.warning("hooks: Hermes inacessível para %s: %s", rota, exc)
         raise HTTPException(502, "Hermes indisponível")

@@ -1242,3 +1242,22 @@ OpenAI, `stream: true`); ver `hermes/CLAUDE.md` § "Chat do app". Conversa **pr�
 | `GET` | `/api/chat/history?limit=` | Histórico (mais antigas primeiro): `{messages:[{id, role, content, actions, created_at}]}`. |
 | `DELETE` | `/api/chat/history` | Limpa o histórico do app (não apaga a memória do Hermes). |
 | `POST` | `/api/chat/stream` | `{message}` → **SSE**: `event: delta {text}`, `event: action {agent, tool, label}` (cartão de ferramenta de escrita), `event: error {message}`, `event: done {id}`. 503 se o chat estiver desligado; Hermes fora do ar vira `event: error`, nunca stack trace. |
+
+
+## Webhooks agênticos (`/api/hooks/*`) — spec 082, Fase 6
+
+Entrada pública (SEM login do app) para o celular, scripts e o GitHub falarem com o Hermes. O `makima-web` só valida e repassa
+pela rede interna; o Hermes (porta 8644) nunca fica exposto. Resposta é sempre `202 {"status":"accepted"}`: o resultado vira um
+aviso na Central de Avisos. Falha fechada: rota sem credencial configurada no `.env` responde 404 (finge que não existe).
+Código: `webapp/backend/routers/hooks.py`; contratos e `curl` em `hermes/AGENTS.md` § "Webhooks agênticos".
+
+| Método | Rota | Credencial | Corpo | Limite |
+|---|---|---|---|---|
+| `POST` | `/api/hooks/banco` | cabeçalho `X-Hook-Token` (`HOOK_TOKENS`) | `{app, titulo, texto}` | 32 KB |
+| `POST` | `/api/hooks/leitura` | cabeçalho `X-Hook-Token` (`HOOK_TOKENS`) | `{titulo, url, texto}` | 32 KB |
+| `POST` | `/api/hooks/github` | assinatura `X-Hub-Signature-256` (HMAC-SHA256 do corpo com `HOOK_SECRET_GITHUB`) | evento `workflow_run` do GitHub | 256 KB |
+
+Erros: 401 token/assinatura errados · 404 rota ou segredo não configurado · 400 corpo não é JSON · 413 corpo grande ·
+429 mais de 30 chamadas/min na rota · 502 Hermes fora do ar. A rota `infra-alerta` (Uptime Kuma) **não** passa por aqui:
+o Kuma fala direto com o Hermes na rede interna.
+

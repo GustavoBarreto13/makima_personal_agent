@@ -116,7 +116,7 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 
 **Jobs do `hermes cron` hoje** (todos criados por `scripts/hermes_crons.sh`, `--deliver local`): `fechamento-sexta` (sex 18h), `auditoria-domingo` (dom 19h),
 `digest-lucy` (8h15), `nami-orcamento` (9h), `fechamento-mes` (dia 1, 8h20), `digest-dia` (7h15), `revisao-violet` (dom 20h45). Fuso: `America/Sao_Paulo` (confirmado).
-**Rotas de webhook com agente** (criadas por `scripts/hermes_webhooks.sh`): `infra-alerta`, `banco`, `leitura`; testadas por dentro da rede com `infra-alerta` e `banco`.
+**Rotas de webhook com agente** (criadas por `scripts/hermes_webhooks.sh`): `infra-alerta`, `banco`, `leitura` e `github` (esta última ainda não criada no Hermes; ver "Pendências da ativação").
 **Atenção:** um push que mexe em `hermes/` faz o Dokploy reimplantar o container do Hermes (reinicia na hora; jobs e rotas ficam no volume).
 **Segredos:** `HOOK_SECRET_<ROTA>` (Hermes e `makima-web`) e `HOOK_TOKENS` (só `makima-web`) vivem no `.env` do Dokploy, nunca no git; o segredo do Uptime Kuma é o da rota `infra-alerta`.
 
@@ -177,21 +177,45 @@ Entrada de conteúdo de FORA que o Hermes interpreta e devolve como aviso na Cen
 
 | rota | quem chama | skill | saída |
 |---|---|---|---|
-| `infra-alerta` | Uptime Kuma, direto na rede interna (`http://makima-hermes:8644/webhooks/infra-alerta`, cabeçalho `X-Gitlab-Token`) | `alertas-infra` | aviso `infra_alerta` (ruído é ignorado) |
+| `infra-alerta` | Uptime Kuma, direto na rede interna (`http://makima-hermes:8644/webhooks/infra-alerta`, cabeçalho `X-Gitlab-Token`) | `alertas-infra` (+ `--script infra_filtro.py`) | aviso `infra_alerta` (ruído é ignorado) |
 | `banco` | celular/script, via proxy `POST /api/hooks/banco` | `compra-detectada` (+ `--script banco_filtro.py`) | aviso `nami_compra_detectada` com a PROPOSTA; **não grava**; confirma em "Conversar sobre isso" |
 | `leitura` | PC/script, via proxy `POST /api/hooks/leitura` | `leitura-artigo` | nota no Caderno (`criar_nota`, pasta Leituras) + aviso `kurisu_leitura` |
+| `github` | GitHub (webhook do repositório, evento `workflow_run`), via proxy `POST /api/hooks/github` | `alertas-infra` (+ `--events workflow_run --script github_filtro.py`) | aviso `infra_alerta` "CI · <workflow> falhou" (uma por workflow por dia) |
+
+**Filtros (rodam antes do agente, sem custo de IA; só biblioteca padrão; com doctest e `tests/test_hermes_filtros_webhook.py`):**
+- `infra_filtro.py` traduz o payload do Uptime Kuma 1.23 (`heartbeat.status` é NÚMERO: 0 caiu, 1 voltou, 2 pendente, 3 manutenção) em
+  `{monitor, estado: CAIU|VOLTOU|TESTE, mensagem, horario, url, tipo}`; pendente e manutenção são descartados; o botão "Test" do Kuma
+  (sem `monitor`/`heartbeat`) vira `TESTE`.
+- `github_filtro.py` deixa passar só `workflow_run` com `action=completed`, `conclusion` em `failure`/`timed_out` e `head_branch=master`.
+- `banco_filtro.py` (já existia) descarta o que não é banco com valor em reais.
+
+**Monitores do Uptime Kuma (configuração pela tela do Kuma; não fica no git):** notificação "Hermes infra-alerta" (Webhook,
+`http://makima-hermes:8644/webhooks/infra-alerta`, JSON, Additional Headers `{"X-Gitlab-Token": "<HOOK_SECRET_INFRA_ALERTA>"}`) e
+os monitores `makima-web` (HTTP `https://makima.gusstavo42-vps.cloud/api/healthz`), `makima-mcp` (HTTP `http://makima-mcp:8090/healthz`),
+`makima-hermes` (HTTP `http://makima-hermes:8642/health`), Postgres (TCP `personal-agent-makimadb-k3bxg9:5432`) e `makima-embed`
+(HTTP `http://makima-embed:8095/healthz`), todos com 2 tentativas antes de avisar. Hermes e Postgres também notificam pelo Telegram do
+Kuma, porque se o Hermes cair ele não consegue avisar que caiu. Os 2 monitores push dos backups (`scheduler/jobs.py::ping_monitor`) continuam como estão.
 
 **Proxy público** (`webapp/backend/routers/hooks.py`): falha fechada. Variável `HOOK_TOKENS=banco=<token>,leitura=<token>` no `.env` do `makima-web`
 (sem ela tudo dá 404); cabeçalho `X-Hook-Token`; compara em tempo constante; corpo ≤ 32 KB; 30 chamadas/min por rota; o Hermes só é alcançado na rede
 interna com `HOOK_SECRET_<ROTA>` (o mesmo valor do `scripts/hermes_webhooks.sh`).
+A rota `github` é a exceção: o GitHub não deixa criar cabeçalho próprio, então a credencial é a assinatura `X-Hub-Signature-256` (HMAC-SHA256 do
+corpo cru com `HOOK_SECRET_GITHUB`, conferida no proxy e de novo pelo Hermes; sem esse segredo no `.env` a rota dá 404), corpo até 256 KB, e os
+cabeçalhos `X-Hub-Signature-256`, `X-GitHub-Event` e `X-GitHub-Delivery` são repassados intactos. Criar o webhook no repositório:
+`gh api repos/<dono>/<repo>/hooks -f name=web -F active=true -f 'events[]=workflow_run' -f config[url]=https://<app>/api/hooks/github -f config[content_type]=json -f config[secret]=$HOOK_SECRET_GITHUB`.
 Exemplo: `curl -X POST https://<app>/api/hooks/leitura -H "X-Hook-Token: <token>" -H "Content-Type: application/json" -d '{"titulo":"…","url":"…","texto":"…"}'`.
 Corpo do `banco`: `{"app":"com.nu.production","titulo":"…","texto":"Compra de R$ 40,00 em IFOOD"}`.
-Criar as rotas: `HOOK_SECRET_INFRA_ALERTA=… HOOK_SECRET_BANCO=… HOOK_SECRET_LEITURA=… bash scripts/hermes_webhooks.sh`.
+Criar as rotas: `HOOK_SECRET_INFRA_ALERTA=… HOOK_SECRET_BANCO=… HOOK_SECRET_LEITURA=… HOOK_SECRET_GITHUB=… bash scripts/hermes_webhooks.sh` (copia os 3 filtros para o volume).
 O app do celular que dispara o `banco` fica para a entrega mobile. **Não testado de ponta a ponta**; o `--script` do `banco` assume que a saída padrão vira o payload.
 
-Pendências da ativação (atualizado em 09/12/2026): as da Fase 1 (redeploy, restart, `--so-scripts`, `mcp test avisos`) já foram feitas. Faltam: (1) colar
-`HOOK_TOKENS`, `HOOK_SECRET_BANCO` e `HOOK_SECRET_LEITURA` no `.env` do `makima-web` (sem isso `/api/hooks/*` dá 404, de propósito); (2) configurar o
-Uptime Kuma (tarefa #764); (3) testar `leitura`; (4) o celular/MacroDroid (tarefa #729); (5) cortar a sombra (#727); (6) reparear o WhatsApp.
+Pendências da ativação (atualizado em 14/12/2026). **Já feito:** Fase 1, `HOOK_TOKENS`/`HOOK_SECRET_BANCO`/`HOOK_SECRET_LEITURA` no `.env` do `makima-web`, rotas
+`infra-alerta`, `banco` e `leitura` testadas (por dentro da rede e, `banco`, pelo proxy público). **Escrito e testado só com testes automáticos (pytest/doctest), AINDA NÃO
+no ar:** a rota `github` (proxy com assinatura + `github_filtro.py` + rota no Hermes), o `infra_filtro.py` e a skill `alertas-infra` nova. Para ativar: (1) push na `master`;
+(2) gerar `HOOK_SECRET_GITHUB` (`openssl rand -hex 24`) e colar no `.env` do `makima-web` no Dokploy; (3) **gerar um `HOOK_SECRET_INFRA_ALERTA` novo** (o antigo ficou exposto
+numa descrição de tarefa) e rodar `bash scripts/hermes_webhooks.sh` com os 4 segredos (os de `banco`/`leitura` iguais aos do `.env`); (4) criar o webhook no repositório do GitHub
+(comando acima) e a notificação + os monitores no Uptime Kuma (tarefa #764); (5) copiar a skill `alertas-infra` e a `digest-lucy` para o volume (`docker cp`, ver "Skills vivem no volume");
+(6) testar: botão Test do Kuma, queda e volta de um monitor, "Redeliver" de um `workflow_run` com falha. **Não testado de ponta a ponta:** o Kuma real, o `github` real, o `leitura`
+só com URL (sem texto) e o dedup do mesmo link. Fora da Fase 6: o celular/MacroDroid (#729 e spec 086), cortar a sombra (#727) e reparear o WhatsApp.
 
 ## Desvio do plan.md original: sem `hermes/Dockerfile`
 

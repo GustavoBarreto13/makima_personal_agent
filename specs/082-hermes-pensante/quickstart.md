@@ -4,16 +4,17 @@ Como ligar, conferir, testar e desligar. O detalhe do código está em `hermes/A
 
 ## Ligar (nesta ordem)
 1. **Deploy** (push na `master`; o Dokploy reimplanta `mcp`, `web`, `scheduler` e, se `hermes/` mudou, o Hermes, que reinicia na hora).
-2. **Ambiente do `makima-web`** (Dokploy, só os nomes aqui): `HOOK_TOKENS=banco=<token>,leitura=<token>`, `HOOK_SECRET_BANCO`, `HOOK_SECRET_LEITURA`. Sem isso `/api/hooks/*` dá 404 (de propósito).
+2. **Ambiente do `makima-web`** (Dokploy, só os nomes aqui): `HOOK_TOKENS=banco=<token>,leitura=<token>`, `HOOK_SECRET_BANCO`, `HOOK_SECRET_LEITURA`, `HOOK_SECRET_GITHUB` (a `github` autentica pela assinatura do GitHub, não por token). Sem isso `/api/hooks/*` dá 404 (de propósito).
 3. **Crons:** `bash scripts/hermes_crons.sh` (copia skills e scripts para o volume e recria os 7 jobs; idempotente).
-4. **Rotas de webhook:** `HOOK_SECRET_INFRA_ALERTA=… HOOK_SECRET_BANCO=… HOOK_SECRET_LEITURA=… bash scripts/hermes_webhooks.sh` (os dois últimos precisam ser iguais aos do passo 2).
+4. **Rotas de webhook:** `HOOK_SECRET_INFRA_ALERTA=… HOOK_SECRET_BANCO=… HOOK_SECRET_LEITURA=… HOOK_SECRET_GITHUB=… bash scripts/hermes_webhooks.sh` (os três últimos precisam ser iguais aos do passo 2).
 5. **Chaves de motor:** já vêm `shadow` no `docker-compose.yml` (mcp e scheduler).
-6. **Uptime Kuma:** notificação Webhook para `http://makima-hermes:8644/webhooks/infra-alerta` com o cabeçalho `X-Gitlab-Token` (tarefa #764).
+6. **Uptime Kuma:** notificação Webhook para `http://makima-hermes:8644/webhooks/infra-alerta` com o cabeçalho `X-Gitlab-Token` (tarefa #764) e os 5 monitores de `hermes/AGENTS.md`; botão Test deve gerar o aviso "teste do Kuma".
+7. **GitHub:** webhook do repositório (evento `workflow_run`) para `https://<app>/api/hooks/github` com o segredo `HOOK_SECRET_GITHUB` (comando em `hermes/AGENTS.md`).
 
 ## Conferências rápidas
 ```bash
 docker exec makima-hermes hermes cron list --all       # 7 jobs
-docker exec makima-hermes hermes webhook list          # notify-* + infra-alerta, banco, leitura
+docker exec makima-hermes hermes webhook list          # notify-* + infra-alerta, banco, leitura, github
 docker exec makima-hermes hermes mcp test avisos       # tool enviar_aviso
 docker exec makima-hermes python3 /opt/data/scripts/memoria_leitura.py   # memória só leitura
 docker exec makima-web printenv | grep -c '^HOOK_'     # 3 = proxy aberto; 0 = fechado
