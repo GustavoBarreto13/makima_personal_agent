@@ -456,6 +456,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   const isCodeNote = note?.frontmatter?.tipo === 'codigo'
   const isDrawing = !!note && isDrawingNote(note.body_md)
+  // Tela cheia do desenho (cobre a área do app, sem a tela cheia do sistema). Cada nota abre fora dela.
+  const [drawFull, setDrawFull] = useState(false)
+  useEffect(() => { setDrawFull(false) }, [shownId])
 
   const menuItems: MenuItem[] = [
     ...(isCodeNote ? [{ id: 'open-code', label: 'Abrir o código no editor', onSelect: () => { editorRef.current?.openCode() } }] : []),
@@ -480,7 +483,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   const crumbs = note.folder ? note.folder.split('/') : []
   return (
-    <div ref={rootRef} className="kr-workspace" data-focus={focus ? 'true' : 'false'} data-loading={load === 'loading' ? 'true' : 'false'}
+    <div ref={rootRef} className="kr-workspace" data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'} data-loading={load === 'loading' ? 'true' : 'false'}
       onMouseMove={() => { const el = rootRef.current; if (el && el.dataset.typing === 'true') { el.dataset.typing = 'false'; clearTimeout(typingTimer.current) } }}>
       <div className="kr-actions">
         {onBack && <button type="button" className="kr-back" onClick={onBack}><Icon name="left" size={14} /> Notas</button>}
@@ -488,7 +491,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         <span className="kr-grow" />
         <span className="kr-status" data-status={status} data-flash={savedFlash ? 'true' : 'false'} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
         {status === 'error' && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
-        <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
+        {isDrawing
+          ? <IconButton icon={drawFull ? 'zen-exit' : 'zen'} label={drawFull ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawFull} onClick={() => setDrawFull((v) => !v)} />
+          : <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />}
         <IconButton icon="pin" label={note.pinned ? 'Soltar a nota' : 'Fixar a nota'} aria-pressed={note.pinned} onClick={() => void togglePin()} />
         <IconButton icon="info" label="Informações e sumário" aria-expanded={info} onClick={toggleInfo} />
         {/* Modo zen: no zen o botão vira "Sair" (é o caminho visível de volta, já que o menu do app some junto). */}
@@ -514,7 +519,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
           <article className="kr-page">
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             {isDrawing ? (
-              <DrawingEditor noteId={note.id} md={note.body_md} onChange={onChange} />
+              <DrawingEditor noteId={note.id} md={note.body_md} onChange={onChange} full={drawFull} onFullChange={setDrawFull} />
             ) : (
             <NoteEditor
               ref={editorRef}
@@ -535,15 +540,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
             />
             )}
           </article>
-          <div className="kr-below">
-            <Connections note={note} reloadKey={connKey} onOpenNote={(id) => k.openNote(id)} onOpenHref={openHref} />
-          </div>
+          {/* desenho: sem notas de rodapé (as conexões continuam no painel de Informações) */}
+          {!isDrawing && (
+            <div className="kr-below">
+              <Connections note={note} reloadKey={connKey} onOpenNote={(id) => k.openNote(id)} onOpenHref={openHref} />
+            </div>
+          )}
         </div>
       </div>
 
-      <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />
+      {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
 
-      <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />
+      {!isDrawing && <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />}
 
       {info && (
         <div className="kr-info" role="dialog" aria-label="Informações da nota">

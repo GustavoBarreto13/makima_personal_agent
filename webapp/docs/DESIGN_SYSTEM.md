@@ -123,7 +123,7 @@ halo; toda tela "Início" abre com ele, mostrando o contexto mais relevante do a
 | Avaliação | `Stars` (exibição) e `RateInput` (edição) — **0 a 5, com meia estrela**; `snapHalf` é a única fonte do arredondamento; escalas de origem (MAL 1–10) convertem nas bordas com `toFiveScale/fromFiveScale` |
 | Formulário | `Field`, `Input`, `Textarea`, `Select`, `NumberInput`, `MoneyInput`, `TagInput`, `DatePicker` + `MiniCalendar`, `TimePicker` (relógio 24 h da `timepicker-ui`, pintado com os tokens `--ds-*` em `extras.css`), `PersonPicker` (smart-match da Komi: 0 → cadastrar, 1 → confirmar, 2+ → escolher), `ListPicker` (escolhe uma lista/pasta: busca, grupos, ícone, cor e teclado), `Slider` (barra deslizante com rótulo, valor formatado e pontas: `<input type=range>` pintado com tokens, teclado e toque ≥ 44 px) |
 | Texto de IA | `RichText` (`ui/prose.tsx`) + `parseRichText` (`core/richtext.ts`, puro e testado): negrito, itálico, código, listas e links http(s) em **elementos React**, nunca `dangerouslySetInnerHTML`; o que não for marcação conhecida (`<script>`, `javascript:`) fica como texto escapado. Use para resposta de chat/IA; texto do usuário continua texto puro |
-| Camadas | `Modal` (vira bottom sheet no celular; `dirty` pede confirmação; `size` sm/md/lg/**xl**; `headerExtra` para abas e ações no cabeçalho), `Sheet`, `Menu`, `ConfirmHost` + `confirm()` (substitui `window.confirm`; perigo foca "Cancelar") |
+| Camadas | `Modal` (vira bottom sheet no celular; `dirty` pede confirmação; `size` sm/md/lg/**xl**; `headerExtra` para abas e ações no cabeçalho), `Sheet` (`modal={false}` = painel que não trava a página, sem véu nem prender o foco; as Preferências usam em tela larga), `Menu`, `ConfirmHost` + `confirm()` (substitui `window.confirm`; perigo foca "Cancelar") |
 | Feedback | `ToastHost` + `toast()` (com **Desfazer**), `Skeleton`, `LoadingState`, `EmptyState`, `ErrorState` |
 | Itens | `Img`, `MediaCard`, `ListRow`, `InfoRow`, `Timeline`, `Tabs`, `DetailPage`, `DataTable` (vira cartões no celular) |
 | Coleção | `CollectionToolbar`, `CollectionMeta`, `CollectionBody`, `FilterSheet` (e o miolo `FilterFacets`, para modais de filtro próprios) |
@@ -300,6 +300,14 @@ no lugar) · `reveal` (skeleton → conteúdo, vazio/erro) · `word` (`TextRevea
 nunca bounce ao fechar; stagger de 40 ms com total abaixo de 300 ms (`MediaCard` e `TextReveal` param em 7 passos);
 atraso de intenção só em tooltip; deslocamento acima de 40 px ou escala abaixo de .9 são proibidos. Só `transform`,
 `opacity` e `filter` (desfoque) animam; o detect do Impeccable acusa transição de `width`/`height`.
+
+**Camadas no celular (`headless/overlay.ts`):** `Modal` e `Sheet` se deixam mexer. `useSwipeDismiss` arrasta a folha para fechar
+(pelo tracinho `.ds-grab` ou pelo cabeçalho; no `Sheet`, para a direita): fecha ao passar de 25% do tamanho ou num puxão rápido,
+senão volta; com alterações pendentes passa pelo "Descartar alterações?"; só com toque, e sem seguir o dedo em "Reduzir animações".
+`useFocusTrap` no toque foca o próprio diálogo (um `data-autofocus` explícito ainda manda), para o teclado não abrir sozinho;
+`useKeyboardInset` vira `--ds-kb` no `.ds-ov` e a folha sobe acima do teclado; `.ds-m-b` rola sozinho (`overscroll-behavior: contain`).
+`NoteEditor` no toque nasce só para ler ("toque para escrever"): rolar nunca abre o teclado, um toque liga a edição e sair do
+campo volta a ler. `Menu`, `DatePicker` e o menu de cores têm altura máxima com rolagem e abrem para cima quando falta espaço.
 
 **Como os componentes usam:** `Modal` e `Sheet` animam a saída pelo `useExit` (`headless/motion.ts`), que liga
 `.ds-closing` e só desmonta depois do token; sem movimento, fecham na hora. `Tabs` e `SegmentedControl` têm indicador
