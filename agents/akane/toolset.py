@@ -23,6 +23,15 @@ from agents.akane.tools import (
     get_rewind,
     create_movie_reminder,
 )
+from agents.akane.tools_showtimes import (
+    buscar_sessoes,
+    em_cartaz_da_watchlist,
+    agendar_sessao,
+    listar_cinemas_favoritos,
+    descobrir_cinemas,
+    adicionar_cinema_favorito,
+    remover_cinema_favorito,
+)
 
 TOOLS = [
     search_movie,
@@ -41,4 +50,12 @@ TOOLS = [
     get_home,
     get_rewind,
     create_movie_reminder,
+    # Sessões de cinema (spec 086)
+    buscar_sessoes,
+    em_cartaz_da_watchlist,
+    agendar_sessao,
+    listar_cinemas_favoritos,
+    descobrir_cinemas,
+    adicionar_cinema_favorito,
+    remover_cinema_favorito,
 ]

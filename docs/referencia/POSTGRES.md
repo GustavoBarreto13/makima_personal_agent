@@ -52,7 +52,7 @@ diferentes.
 | **Finanças** | Agente Nami | `transactions`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
 | **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
 | **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
-| **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites` |
+| **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
 | **Animes** | Agente Marin | `anime`, `watch_logs`, `episodes`, `mal_sync_state`, `anime_lists`, `anime_list_items`, `anime_favorites` |
 | **Séries de TV** | Agente Mai | `series`, `seasons`, `series_episodes`, `series_watch_logs` |
 | **Pessoas** | Agente Komi | `people`, `person_aliases`, `person_dates`, `person_links`, `person_categories`, `person_notes`, `person_interactions`, `person_memory_summaries`, `person_relation_kinds`, `person_relations`, `person_groups`, `person_group_members`, `komi_migrations` |
@@ -1168,6 +1168,33 @@ Locais reutilizáveis de sessão. O nome normalizado elimina duplicatas por caix
 | `kind` | TEXT | NÃO | — | `cinema` ou `streaming` (CHECK). |
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Última atualização. |
+
+### `akane_cinemas`
+
+Cinemas favoritos onde a Akane procura sessões (spec 086). `UNIQUE (source, external_id)`.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | SERIAL | PK | — | Id interno. |
+| `source` | TEXT | NÃO | `'ingresso'` | Fonte de programação (`showtimes/sources.py`). |
+| `external_id` | TEXT | NÃO | — | Id do cinema na fonte (ex.: `409`). |
+| `city_id` | TEXT | NÃO | `'1'` | Cidade na fonte (1 = São Paulo na Ingresso.com). |
+| `name` | TEXT | NÃO | — | Nome oficial. |
+| `alias` | TEXT | SIM | — | Apelido curto para filtrar ("eldorado"). |
+| `chain` | TEXT | SIM | — | Rede ("Cinemark"). |
+| `active` | BOOLEAN | NÃO | `TRUE` | FALSE = não consultar. |
+| `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+
+### `akane_showtime_alerts`
+
+Controle do aviso "entrou em cartaz" (job `akane_em_cartaz`): um filme por linha.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `movie_id` | TEXT | PK | — | FK `movies(id)` com `ON DELETE CASCADE`. |
+| `first_seen_on` | DATE | NÃO | — | Primeira vez avisado/visto em cartaz. |
+| `last_seen_on` | DATE | NÃO | — | Última vez visto em cartaz (>30 dias fora → pode avisar de novo). |
+| `notified_at` | TIMESTAMPTZ | SIM | — | Quando o aviso foi enviado. |
 
 ### `movie_lists`
 

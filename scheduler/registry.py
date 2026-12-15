@@ -30,7 +30,7 @@ from scheduler.jobs import (
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_local_rag_sync, run_rag_daily_metrics, run_rag_weekly_eval, run_violet_weekly_review, run_app_reminders,
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
-    run_experiment_missed,
+    run_experiment_missed, run_akane_em_cartaz,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -176,6 +176,14 @@ JOBS: list[ScheduledJob] = [
         func=run_lucy_digest,
         trigger=daily_at(8, 0),
         description="Digest diário de emails (Lucy) → Telegram",
+    ),
+    # Aviso "entrou em cartaz" (Akane, spec 086): filmes da watchlist com sessões nos cinemas favoritos.
+    # 10:00 (America/Sao_Paulo); silencioso quando não há filme novo.
+    ScheduledJob(
+        name="akane_em_cartaz",
+        func=run_akane_em_cartaz,
+        trigger=daily_at(10, 0),
+        description="Aviso de filmes da watchlist em cartaz (Akane) → Central de Avisos",
     ),
     # Digest matinal de tarefas/agenda (Kaguya) → WhatsApp + histórico em kaguya_digests.
     # Roda antes do digest da Lucy — 07:00 (America/Sao_Paulo).

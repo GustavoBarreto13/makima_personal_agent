@@ -293,6 +293,40 @@ def list_movies_endpoint(
     return {"status": "ok", "movies": movies}
 
 
+@router.get("/sessoes")
+def get_sessoes_endpoint(
+    filme: str = "",
+    data: str = "",
+    hora_minima: str = "",
+    cinemas: str = "",
+    perto_de: str = "",
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
+    raio_km: float = 3.0,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Sessões de cinema nos cinemas favoritos (spec 086) ou perto de um lugar.
+
+    Query: `filme` (parcial, sem acento), `data` (AAAA-MM-DD, padrão hoje), `hora_minima` (HH:MM),
+    `cinemas` (apelidos/nomes separados por vírgula; vazio = todos os favoritos).
+    Proximidade: `perto_de` (texto, ex.: "região da Paulista") ou `lat`+`lng`, com `raio_km` (padrão 3).
+    Declarada antes de `/{movie_id}` para "sessoes" não ser lido como id de filme.
+
+    Raises:
+        HTTPException: 422 quando data/hora/cinema são inválidos; 200 com `avisos` se algum cinema falhou.
+    """
+    from agents.akane.showtimes.service import buscar_sessoes
+
+    lista = [c.strip() for c in cinemas.split(",") if c.strip()]
+    resultado = buscar_sessoes(
+        filme or None, data or None, hora_minima or None, lista or None,
+        perto_de=perto_de or None, latitude=lat, longitude=lng, raio_km=raio_km,
+    )
+    if not resultado.get("ok"):
+        raise HTTPException(status_code=422, detail=f"{resultado['erro']} {resultado.get('hint', '')}".strip())
+    return resultado
+
+
 @router.get("/watchlist")
 def get_watchlist_endpoint(user: dict = Depends(require_user)) -> dict:
     """Retornar filmes na watchlist (status='watchlist').

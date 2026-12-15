@@ -26,6 +26,11 @@ KINDS: dict[str, dict] = {
         "label": "Lembretes do app",
         "description": "Tarefas e eventos com hora, hábitos, aniversários e reuniões do Google.",
     },
+    "akane_em_cartaz": {
+        "agent": "akane", "long": False,
+        "label": "Filme em cartaz",
+        "description": "Filme da sua watchlist ganhou sessões nos seus cinemas favoritos.",
+    },
     "lucy_digest": {
         "agent": "lucy", "long": True,
         "label": "Digest da Lucy",

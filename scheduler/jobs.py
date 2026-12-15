@@ -512,6 +512,32 @@ def run_lucy_digest() -> None:
         )
 
 
+def run_akane_em_cartaz() -> None:
+    """Executa o aviso "entrou em cartaz" da Akane (spec 086).
+
+    Roda `scripts/send_akane_em_cartaz.py` num subprocesso (mesmo padrão dos outros avisos:
+    o script devolve código de saída e o runner transforma falha em alerta). Não ter filme
+    novo é sucesso, não falha.
+
+    Raises:
+        RuntimeError: Se o script falhar (código de saída ≠ 0).
+    """
+    resultado = subprocess.run(
+        [sys.executable, "-m", "scripts.send_akane_em_cartaz"],
+        capture_output=True,
+        text=True,
+    )
+
+    if resultado.stdout:
+        print(resultado.stdout, end="")
+
+    if resultado.returncode != 0:
+        raise RuntimeError(
+            f"send_akane_em_cartaz saiu com código {resultado.returncode}.\n"
+            f"stderr:\n{resultado.stderr}"
+        )
+
+
 def run_kaguya_digest() -> None:
     """Executa o digest diário de tarefas/agenda (Kaguya) → WhatsApp + histórico.
 

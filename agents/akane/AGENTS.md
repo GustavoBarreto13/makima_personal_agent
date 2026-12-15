@@ -328,6 +328,48 @@ TMDB (≈0,25 s por filme; filme que o TMDB não devolve fica sem idioma e é te
 dentro do `makima-web` (ver `AGENTS.md` raiz). Testes: `tests/agents/test_akane_stats.py` (puros + 8 de integração,
 que dão `DROP TABLE` — só em banco de teste).
 
+### Sessões de cinema — `showtimes/` + `tools_showtimes.py` (spec 086)
+
+"Quais sessões do filme X?" nos **cinemas favoritos** (tabela `akane_cinemas`), com fonte pública da Ingresso.com.
+Tudo dentro da Makima: tools MCP, `GET /api/movies/sessoes` e o CLI `scripts/akane_sessoes.py` (sem n8n, sem container novo).
+
+| Tool | O que faz |
+|---|---|
+| `buscar_sessoes(filme, data, hora_minima, cinemas_filtro)` | Sessões filtradas: `{ok, data, total, sessoes[], na_watchlist[], avisos[]}`. Cada sessão: cinema, filme, data, horario, sala, idioma_formato, link_compra, disponivel, preco, `sessao_ref` |
+| `em_cartaz_da_watchlist(dias, a_partir_de)` | Cruza a watchlist ("Quero ver") com a programação dos favoritos |
+| `agendar_sessao(sessao_ref, avisar_minutos_antes)` | Cria evento na Kaguya (`type=event`, horário real, link na descrição). O `sessao_ref` vale ~30 min (cache) |
+| `listar_cinemas_favoritos` · `descobrir_cinemas(busca)` · `adicionar_cinema_favorito(external_id, apelido)` · `remover_cinema_favorito(referencia)` | Gerenciar favoritos (adicionar também cria o local de sessão do diário em `movie_watch_locations`) |
+
+**Por localização** ("estou na região da Paulista"): `buscar_sessoes(perto_de=…)` ou `latitude`/`longitude` + `raio_km`
+(1–15, padrão 3). Troca os favoritos pelos cinemas da cidade dentro do raio (até 8, do mais perto), sem serviço externo de
+mapas: o texto é casado com nome/endereço dos cinemas (`geo.centro_por_texto`; "Paulista" → Av. Paulista, não "Jardim
+Paulista") e, se nada casar, com bairro/rede; coordenadas explícitas (ex.: localização do WhatsApp) valem direto. A resposta
+traz `perto` (centro, raio, cinemas com distância) e `distancia_km` em cada sessão. As coordenadas da Ingresso.com vêm com
+erros (longitude sem sinal, latitude de outra cidade) — `geo.sanear_coordenadas` corrige/descarta. Limite: só sessões; não
+sabe trânsito, lotação do cinema nem rota.
+
+Módulos (`agents/akane/showtimes/`): `geo` (PURO: distância, texto→ponto, saneamento) · `text` (normalizar) · `models` (`Sessao`, `sessao_ref`) · `filters` (PURO) · `ingresso`
+(HTTP + parser tolerante) · `sources` (interface `ShowtimeSource`, stub SerpApi desligado) · `cache` (memória, TTL 30 min) ·
+`cinemas` (CRUD) · `service` (orquestra, cinemas em paralelo, falha isolada por cinema) · `alerts` (aviso "entrou em cartaz").
+
+**Como descobrir `city_id` e `theater_id`** (sem DevTools):
+```bash
+curl -s https://api-content.ingresso.com/v0/states | python -m json.tool | less   # cidades → "id" (São Paulo = 1)
+docker exec makima-web sh -c "cd /app && python -m scripts.akane_sessoes --descobrir cinemark"   # cinemas → external_id
+docker exec makima-web sh -c "cd /app && python -m scripts.akane_sessoes --adicionar 409 --alias eldorado"
+```
+Pelo DevTools do navegador: abrir o cinema no ingresso.com → aba Network → filtrar por `api-content.ingresso.com` → a URL
+`/v0/sessions/city/{city_id}/theater/{theater_id}` traz os dois ids. `AKANE_CITY_ID` (padrão `1`) muda a cidade padrão.
+
+Pegadinhas da API (confirmadas em 15/12/2026): sempre enviar `date=` (sem ele vêm ~23 dias, 1 MB); sessão de madrugada vem
+listada no dia anterior, mas o horário **real** está em `realDate` (o parser usa ele, então "00:01 do dia 16" aparece com
+`data=2026-12-16`); `enabled=false` = lotada (vira `disponivel=false`, não some). O catálogo guarda o título em inglês
+(TMDB), então o cruzamento com a watchlist compara com `filme` **e** `originalTitle` e tolera 1 ano de diferença.
+
+**Job `akane_em_cartaz`** (scheduler, 10:00 SP, `scripts/send_akane_em_cartaz.py`): olha 7 dias, cruza com a watchlist e avisa
+(kind `akane_em_cartaz` na Central de Avisos) só os filmes novos; `akane_showtime_alerts` evita repetir (reavisa se sumiu
+>30 dias). Só marca "avisado" depois que o envio deu certo.
+
 ### Cross-agent
 
 | Tool | Descrição |

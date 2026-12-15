@@ -321,6 +321,8 @@ makima_personal_agent/
 │   │   ├── __init__.py
 │   │   ├── tools.py     # PostgreSQL + TMDB + sync Letterboxd (RSS/CSV)
 │   │   ├── tools_stats.py # estatísticas no contrato StatsPayload do DS — filmes distintos, 8 métricas (spec 072)
+│   │   ├── showtimes/    # sessões de cinema (spec 086): models/text/filters (PUROS), ingresso (HTTP), sources, cache, cinemas, service, alerts
+│   │   ├── tools_showtimes.py # tools MCP das sessões: buscar_sessoes, em_cartaz_da_watchlist, agendar_sessao, gestão de cinemas favoritos
 │   │   ├── notes_bridge.py # ponte com o Caderno: `movies.notes` ↔ `## Anotações`, review da sessão ↔ `### data` em `Filmes/<Título>.md` (spec 080 fatia 3b)
 │   │   ├── calendar_provider.py # fonte "akane" do Calendar Hub — sessões + filmes vistos (spec 069)
 │   │   ├── agent.py     # akane_agent — singleton

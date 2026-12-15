@@ -1,0 +1,633 @@
+[
+ {
+  "date": "2026-12-15",
+  "isToday": true,
+  "movies": [
+   {
+    "id": "25347",
+    "title": "Vingadores: Doutor Destino",
+    "originalTitle": "Avengers: Doomsday",
+    "releaseYear": 2025,
+    "duration": "165",
+    "siteURL": "https://www.ingresso.com/filme/vingadores-doutor-destino?city=sao-paulo&partnership=home",
+    "siteURLByTheater": "https://www.ingresso.com/filme/vingadores-doutor-destino?city=sao-paulo&partnership=home#cinema=cinemark-eldorado",
+    "urlKey": "vingadores-doutor-destino",
+    "inPreSale": true,
+    "rooms": [
+     {
+      "name": "Sala 01",
+      "sessions": [
+       {
+        "id": "87168509",
+        "price": 145.91,
+        "room": "Sala 01",
+        "type": [
+         "3D",
+         "XD",
+         "D-Box",
+         "Infinity Vision",
+         "Legendado"
+        ],
+        "time": "00:01",
+        "date": {
+         "localDate": "2026-12-15T00:01:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:01:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87168509&partnership=home",
+        "enabled": false,
+        "blockMessage": "Sessão lotada.",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 02",
+      "sessions": [
+       {
+        "id": "87241241",
+        "price": 68.39,
+        "room": "Sala 02",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "00:10",
+        "date": {
+         "localDate": "2026-12-15T00:10:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:10:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87241241&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 03",
+      "sessions": [
+       {
+        "id": "87237092",
+        "price": 80.93,
+        "room": "Sala 03",
+        "type": [
+         "3D",
+         "Legendado"
+        ],
+        "time": "00:01",
+        "date": {
+         "localDate": "2026-12-15T00:01:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:01:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87237092&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 04",
+      "sessions": [
+       {
+        "id": "87237091",
+        "price": 68.39,
+        "room": "Sala 04",
+        "type": [
+         "Normal",
+         "Dublado"
+        ],
+        "time": "00:10",
+        "date": {
+         "localDate": "2026-12-15T00:10:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:10:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87237091&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 05",
+      "sessions": [
+       {
+        "id": "87244685",
+        "price": 80.93,
+        "room": "Sala 05",
+        "type": [
+         "3D",
+         "Dublado"
+        ],
+        "time": "00:10",
+        "date": {
+         "localDate": "2026-12-15T00:10:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:10:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87244685&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 06",
+      "sessions": [
+       {
+        "id": "87241358",
+        "price": 68.39,
+        "room": "Sala 06",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "00:01",
+        "date": {
+         "localDate": "2026-12-15T00:01:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:01:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87241358&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 07",
+      "sessions": [
+       {
+        "id": "87241154",
+        "price": 68.39,
+        "room": "Sala 07",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "00:10",
+        "date": {
+         "localDate": "2026-12-15T00:10:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:10:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:10",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87241154&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 08",
+      "sessions": [
+       {
+        "id": "87167127",
+        "price": 140.21,
+        "room": "Sala 08",
+        "type": [
+         "3D",
+         "D-Box",
+         "Infinity Vision",
+         "Dublado"
+        ],
+        "time": "00:01",
+        "date": {
+         "localDate": "2026-12-15T00:01:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:01:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87167127&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     },
+     {
+      "name": "Sala 09",
+      "sessions": [
+       {
+        "id": "87166775",
+        "price": 93.47,
+        "room": "Sala 09",
+        "type": [
+         "3D",
+         "Infinity Vision",
+         "Legendado"
+        ],
+        "time": "00:01",
+        "date": {
+         "localDate": "2026-12-15T00:01:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-16T00:01:00-03:00",
+         "isToday": false,
+         "dayOfWeek": "quarta-feira",
+         "dayAndMonth": "16/12",
+         "hour": "00:01",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87166775&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": "Essa sessão ocorrerá na madrugada de 15/12/2026 para 16/12/2026. Deseja continuar?"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "29919",
+    "title": "Jogos Vorazes: Amanhecer Na Colheita",
+    "originalTitle": "The Hunger Games - Sunrise On The Reaping",
+    "releaseYear": 2026,
+    "duration": "159",
+    "siteURL": "https://www.ingresso.com/filme/jogos-vorazes-amanhecer-na-colheita?city=sao-paulo&partnership=home",
+    "siteURLByTheater": "https://www.ingresso.com/filme/jogos-vorazes-amanhecer-na-colheita?city=sao-paulo&partnership=home#cinema=cinemark-eldorado",
+    "urlKey": "jogos-vorazes-amanhecer-na-colheita",
+    "inPreSale": false,
+    "rooms": [
+     {
+      "name": "Sala 05",
+      "sessions": [
+       {
+        "id": "87932848",
+        "price": 52.44,
+        "room": "Sala 05",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "16:20",
+        "date": {
+         "localDate": "2026-12-15T16:20:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "16:20",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T16:20:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "16:20",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932848&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "31537",
+    "title": "Duna - Parte 3",
+    "originalTitle": "Dune: Part Three",
+    "releaseYear": 2026,
+    "duration": "167",
+    "siteURL": "https://www.ingresso.com/filme/duna-parte-3?city=sao-paulo&partnership=home",
+    "siteURLByTheater": "https://www.ingresso.com/filme/duna-parte-3?city=sao-paulo&partnership=home#cinema=cinemark-eldorado",
+    "urlKey": "duna-parte-3",
+    "inPreSale": false,
+    "rooms": [
+     {
+      "name": "Sala 04",
+      "sessions": [
+       {
+        "id": "87932815",
+        "price": 69.53,
+        "room": "Sala 04",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "15:40",
+        "date": {
+         "localDate": "2026-12-15T15:40:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "15:40",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T15:40:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "15:40",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932815&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       },
+       {
+        "id": "87932832",
+        "price": 69.53,
+        "room": "Sala 04",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "19:20",
+        "date": {
+         "localDate": "2026-12-15T19:20:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "19:20",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T19:20:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "19:20",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932832&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       }
+      ]
+     },
+     {
+      "name": "Sala 05",
+      "sessions": [
+       {
+        "id": "87932814",
+        "price": 69.53,
+        "room": "Sala 05",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "19:40",
+        "date": {
+         "localDate": "2026-12-15T19:40:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "19:40",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T19:40:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "19:40",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932814&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       }
+      ]
+     },
+     {
+      "name": "Sala 06",
+      "sessions": [
+       {
+        "id": "87932847",
+        "price": 69.53,
+        "room": "Sala 06",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "15:00",
+        "date": {
+         "localDate": "2026-12-15T15:00:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "15:00",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T15:00:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "15:00",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932847&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       },
+       {
+        "id": "87932817",
+        "price": 69.53,
+        "room": "Sala 06",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "18:40",
+        "date": {
+         "localDate": "2026-12-15T18:40:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "18:40",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T18:40:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "18:40",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932817&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       }
+      ]
+     },
+     {
+      "name": "Sala 07",
+      "sessions": [
+       {
+        "id": "87932878",
+        "price": 69.53,
+        "room": "Sala 07",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "16:20",
+        "date": {
+         "localDate": "2026-12-15T16:20:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "16:20",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T16:20:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "16:20",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932878&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       },
+       {
+        "id": "87932781",
+        "price": 69.53,
+        "room": "Sala 07",
+        "type": [
+         "Normal",
+         "Legendado"
+        ],
+        "time": "20:00",
+        "date": {
+         "localDate": "2026-12-15T20:00:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "20:00",
+         "year": "2026"
+        },
+        "realDate": {
+         "localDate": "2026-12-15T20:00:00-03:00",
+         "isToday": true,
+         "dayOfWeek": "terça-feira",
+         "dayAndMonth": "15/12",
+         "hour": "20:00",
+         "year": "2026"
+        },
+        "siteURL": "https://checkout.ingresso.com/?sessionId=87932781&partnership=home",
+        "enabled": true,
+        "blockMessage": "",
+        "midnightMessage": null
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+]

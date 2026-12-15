@@ -17,6 +17,8 @@ venv/
 # GCP
 *.json
 .gcp-sa.json
+# Fixtures de teste são JSON legítimos (respostas reais de APIs), não credenciais
+!tests/**/fixtures/*.json
 
 # Node (frontend)
 webapp/frontend/node_modules/

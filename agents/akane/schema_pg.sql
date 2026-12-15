@@ -187,3 +187,29 @@ CREATE TABLE IF NOT EXISTS movie_favorites (
     movie_id   TEXT        PRIMARY KEY REFERENCES movies(id) ON DELETE CASCADE,
     position   INTEGER     NOT NULL                    -- Ordem na vitrine (0–3)
 );
+
+
+-- ── Sessões de cinema (spec 086) ──────────────────────────────────────────────
+-- Cinemas favoritos do usuário: só nesses a Akane procura sessões.
+-- `source` + `external_id` identificam o cinema na fonte (ex.: 'ingresso' + '409' = Cinemark Eldorado).
+CREATE TABLE IF NOT EXISTS akane_cinemas (
+    id          SERIAL      PRIMARY KEY,
+    source      TEXT        NOT NULL DEFAULT 'ingresso',   -- Qual fonte de programação (ver showtimes/sources.py)
+    external_id TEXT        NOT NULL,                      -- Id do cinema na fonte
+    city_id     TEXT        NOT NULL DEFAULT '1',          -- Id da cidade na fonte (1 = São Paulo na Ingresso.com)
+    name        TEXT        NOT NULL,                      -- Nome oficial ("Cinemark Eldorado")
+    alias       TEXT,                                      -- Apelido curto para falar/filtrar ("eldorado")
+    chain       TEXT,                                      -- Rede ("Cinemark")
+    active      BOOLEAN     NOT NULL DEFAULT TRUE,         -- FALSE = não consultar, sem apagar
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (source, external_id)
+);
+
+-- Controle do aviso "entrou em cartaz" (job akane_em_cartaz): um filme só é avisado uma vez,
+-- e de novo apenas se ficou mais de 30 dias fora de cartaz e voltou.
+CREATE TABLE IF NOT EXISTS akane_showtime_alerts (
+    movie_id      TEXT        PRIMARY KEY REFERENCES movies(id) ON DELETE CASCADE,
+    first_seen_on DATE        NOT NULL,                    -- Primeira vez que apareceu em cartaz
+    last_seen_on  DATE        NOT NULL,                    -- Última vez que foi visto em cartaz
+    notified_at   TIMESTAMPTZ                              -- Quando o aviso foi enviado
+);

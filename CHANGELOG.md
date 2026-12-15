@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- Akane — sessões de cinema (spec 086): pergunte "quais sessões de Duna hoje depois das 18h?" e receba cinema, horário, sala, formato e link de compra dos seus cinemas favoritos de São Paulo (fonte: Ingresso.com). Também funciona pela API do app (`/api/movies/sessoes`) e pelo terminal (`scripts/akane_sessoes.py`); dá para favoritar cinemas pelo chat, ver o que da watchlist está em cartaz, agendar a sessão na Kaguya e receber um aviso diário (10h) quando um filme da watchlist entra em cartaz.
 - Webhooks agênticos (spec 082, Fase 6): rota `github` (falha de CI na `master` vira aviso "CI · <workflow> falhou" na Central, autenticada pela assinatura HMAC do GitHub em `POST /api/hooks/github`) e filtros sem custo de IA para o Uptime Kuma (`infra_filtro.py`) e o GitHub (`github_filtro.py`). Ainda não ativados em produção.
 - RAG local da Kurisu (spec 085, fases 1–3 em código): índice próprio no Postgres (pgvector) com busca híbrida vetor + texto, motor `makima-embed` (FastEmbed), chave `RAG_BACKEND=vertex|shadow|local`, porta externa `/mcp/rag/` e `/api/rag/search`, CLI `scripts/qmd.py`, log de qualidade/desempenho e avisos `kurisu_rag_*`. Nada muda em produção até `RAG_BACKEND` sair de `vertex`.
 - Conector único `/mcp/makima` no `makima-mcp`: as tools dos 11 agentes numa só URL para o claude.ai/Claude Duet, com prefixo por agente e anotações de leitura/destrutiva.
