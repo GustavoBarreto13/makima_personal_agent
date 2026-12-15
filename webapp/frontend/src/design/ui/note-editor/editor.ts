@@ -3,7 +3,7 @@
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { EditorState, Prec, StateField, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, StateField, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
@@ -13,6 +13,12 @@ import { codeTheme, findCodeLanguage } from './codeTheme'
 import { notebookCompletions, type CompletionData } from './completions'
 import { livePreview, toggleTaskAt, type LivePreviewOptions } from './livePreview'
 import { smartTypography } from './smartTypography'
+
+/**
+ * Liga e desliga a edição do texto por fora. Existe para o "toque para escrever" do celular: com o editor sem edição,
+ * rolar a nota nunca coloca o cursor nem abre o teclado. Um só `Compartment` serve a todos os estados (um por nota).
+ */
+export const editableSlot = new Compartment()
 
 export interface EditorActivity { kind: 'edit' | 'move' | 'blur'; line: string }
 
@@ -48,6 +54,8 @@ export interface NoteStateConfig {
   onSelect?: (range: { from: number; to: number } | null, view: EditorView) => void
   /** Tipografia esperta ligada? (aspas curvas, —, …, →, ←). Lida a cada tecla. Ausente = ligada. */
   smartTypography?: () => boolean
+  /** "Toque para escrever": o editor nasce sem edição (só leitura) e a tela liga a edição quando a pessoa toca. */
+  tapToWrite?: boolean
 }
 
 /** Classe do menu de seleção: perder o foco para dentro dele não esconde o menu (ex.: abrir as cores pelo teclado). */
@@ -115,6 +123,8 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     // entre as posições (CSS em note-editor.css). 1,1 s por piscada: um pouco mais calmo que o padrão do CodeMirror.
     drawSelection({ cursorBlinkRate: 1100 }),
     EditorView.lineWrapping,
+    // Com "toque para escrever" o texto nasce só para ler; `setEditable` (index.tsx) liga a edição no toque.
+    editableSlot.of(EditorView.editable.of(!cfg.tapToWrite)),
     // `codeLanguages`: cada bloco ```linguagem ganha a gramática certa, carregada só quando aparece (não pesa no início).
     markdown({ base: markdownLanguage, codeLanguages: (info) => findCodeLanguage(info) }),
     codeTheme,

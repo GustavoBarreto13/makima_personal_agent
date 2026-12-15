@@ -6,7 +6,7 @@ import { createRef } from 'react'
 import { undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../test-utils'
 import { FormatBar, NoteEditor, type NoteEditorHandle, type NoteEditorProps } from './index'
@@ -221,5 +221,53 @@ describe('FormatBar', () => {
     await user.keyboard('{Escape}')
     screen.getByRole('toolbar').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(onToggle).toHaveBeenCalled()
+  })
+})
+
+describe('toque para escrever (celular)', () => {
+  const coarse = (on: boolean) => Object.defineProperty(window, 'matchMedia', {
+    writable: true, configurable: true,
+    value: (q: string) => ({ matches: on && q.includes('pointer: coarse'), media: q, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }),
+  })
+  afterEach(() => coarse(false))
+
+  it('no toque o texto nasce só para ler: rolar a nota não abre o teclado', () => {
+    coarse(true)
+    const { container } = render(<NoteEditor {...props()} />)
+    expect(viewOf(container).state.facet(EditorView.editable)).toBe(false)
+    expect(container.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false')
+  })
+
+  it('um toque liga a edição e o foco; sair do campo volta a só leitura', () => {
+    coarse(true)
+    const { container } = render(<NoteEditor {...props()} />)
+    const view = viewOf(container)
+    fireEvent.click(container.querySelector('.ds-note-editor') as HTMLElement)
+    expect(view.state.facet(EditorView.editable)).toBe(true)
+    // perdeu o foco (teclado fechado): a edição desliga de novo no próximo ciclo
+    view.contentDOM.blur()
+    act(() => { vi.runAllTimers() })
+    expect(view.state.facet(EditorView.editable)).toBe(false)
+  })
+
+  it('o toque num link do texto não liga a edição', () => {
+    coarse(true)
+    const { container } = render(<NoteEditor {...props()} />)
+    const view = viewOf(container)
+    const a = document.createElement('a')
+    container.querySelector('.ds-note-editor')?.appendChild(a)
+    fireEvent.click(a)
+    expect(view.state.facet(EditorView.editable)).toBe(false)
+  })
+
+  it('com autoFocus (nota nova) a edição já nasce ligada, de propósito', () => {
+    coarse(true)
+    const { container } = render(<NoteEditor {...props({ autoFocus: true })} />)
+    expect(viewOf(container).state.facet(EditorView.editable)).toBe(true)
+  })
+
+  it('no mouse o editor é sempre editável', () => {
+    const { container } = render(<NoteEditor {...props()} />)
+    expect(viewOf(container).state.facet(EditorView.editable)).toBe(true)
   })
 })

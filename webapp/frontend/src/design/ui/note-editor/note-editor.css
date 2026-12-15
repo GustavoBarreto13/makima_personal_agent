@@ -287,6 +287,7 @@
 /* menu de cores: vidro do padrão, duas linhas de amostras */
 .ds-note-colors {
   z-index: var(--ds-z-popover); display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; width: max-content;
+  max-width: calc(100vw - 16px); max-height: min(60dvh, 22rem); overflow: auto; overscroll-behavior: contain;
   border: 1px solid var(--ds-glass-border); border-radius: var(--ds-r-md); background: var(--ds-glass-bg);
   -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(1.8); backdrop-filter: blur(var(--ds-blur)) saturate(1.8);
   box-shadow: var(--ds-glass-shadow); animation: ds-fadescale var(--ds-dur-fast) var(--ds-ease-out) both;

@@ -14,7 +14,7 @@ import { NOTE_COLORS, NOTE_COLOR_LABEL, type ColorKind, type NoteColor } from '.
 import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
-import { createNoteState, SELECTION_MENU_CLASS, type EditorActivity } from './editor'
+import { createNoteState, editableSlot, SELECTION_MENU_CLASS, type EditorActivity } from './editor'
 import { fenceAt, fenceCode, replaceFenceCode, type CodeEditorRequest } from './codeBlock'
 import { CodeEditorDialog } from './CodeEditor'
 import type { CardKey } from '../../core/noteBlocks'
@@ -95,11 +95,18 @@ export interface NoteEditorProps {
  * vier depois do `# `); em qualquer outro caso, cursor no fim do texto.
  */
 function placeCursor(view: EditorView, mode: true | 'title') {
+  setEditable(view, true) // nota nova com autoFocus: aqui o teclado abre de propósito
   const first = view.state.doc.line(1)
   const m = mode === 'title' ? /^(#\s+)(.*\S)\s*$/.exec(first.text) : null
   if (m) view.dispatch({ selection: { anchor: first.from + m[1].length, head: first.from + m[1].length + m[2].length } })
   else view.dispatch({ selection: { anchor: view.state.doc.length } })
   view.focus()
+}
+
+/** Liga ou desliga a edição do texto (só muda algo no celular, onde o editor nasce "toque para escrever"). */
+function setEditable(view: EditorView, on: boolean) {
+  if (view.state.facet(EditorView.editable) === on) return
+  view.dispatch({ effects: editableSlot.reconfigure(EditorView.editable.of(on)) })
 }
 
 const COMMANDS: Record<FormatCommand, (v: EditorView) => void> = {
@@ -150,6 +157,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       onActivity: (e) => live.current.onActivity?.(e),
       onSelect: (r, v) => showSel.current(r, v),
       smartTypography: () => live.current.smartTypography !== false,
+      tapToWrite: isCoarsePointer(),
       onDoc: (t) => live.current.onChange(id, t),
       onAttach: live.current.onAttach ? (f) => live.current.onAttach?.(f) ?? Promise.resolve(null) : undefined,
       data: {
@@ -181,8 +189,30 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     const view = new EditorView({ parent, state: stateFor(currentId.current, initialRef.current) })
     viewRef.current = view
     if (autoFocus) placeCursor(view, autoFocus)
+
+    // "Toque para escrever" (celular): o texto nasce só para ler, então rolar a nota nunca abre o teclado. Rolagem não
+    // gera `click`; um toque de verdade gera: aí liga a edição, põe o cursor onde o dedo tocou e abre o teclado.
+    // Ao perder o foco (teclado fechado), volta a ser só leitura. No mouse, nada disso existe.
+    const onTap = (e: MouseEvent) => {
+      if (!isCoarsePointer() || view.state.facet(EditorView.editable)) return
+      // Links, caixas de tarefa e cartões respondem ao próprio toque; só o texto comum liga a edição.
+      if ((e.target as HTMLElement).closest('a,button,input,select,textarea,label,[role="button"],.nb-card')) return
+      setEditable(view, true)
+      let pos: number | null = null
+      try { pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) } catch { /* sem layout: cursor fica onde estava */ }
+      if (pos != null) view.dispatch({ selection: { anchor: pos } })
+      view.focus()
+    }
+    const onLeave = () => { setTimeout(() => { if (isCoarsePointer() && !view.hasFocus) setEditable(view, false) }, 0) }
+    parent.addEventListener('click', onTap)
+    view.dom.addEventListener('focusout', onLeave)
+
     const map = states.current
-    return () => { map.set(currentId.current, view.state); view.destroy(); viewRef.current = null }
+    return () => {
+      parent.removeEventListener('click', onTap)
+      view.dom.removeEventListener('focusout', onLeave)
+      map.set(currentId.current, view.state); view.destroy(); viewRef.current = null
+    }
     // O editor monta uma vez; a troca de nota é o efeito abaixo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stateFor])
@@ -194,6 +224,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     setSelMenu(null)
     currentId.current = noteId
     view.setState(stateFor(noteId, initialRef.current))
+    // O estado guardado pode ter ficado "editável" (a nota estava com foco quando se saiu dela): no toque, volta a ler.
+    if (isCoarsePointer()) setEditable(view, false)
     if (live.current.autoFocus) placeCursor(view, live.current.autoFocus)
   }, [noteId, stateFor])
 
@@ -202,6 +234,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     focus: (atEnd) => {
       const v = viewRef.current
       if (!v) return
+      setEditable(v, true) // quem chama `focus` quer escrever: aqui o teclado pode abrir
       if (atEnd) v.dispatch({ selection: { anchor: v.state.doc.length } })
       v.focus()
     },

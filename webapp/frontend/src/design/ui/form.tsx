@@ -3,7 +3,7 @@
 // Regras: nunca <input type="date|time"> (o popup do sistema ignora os tokens); validação inline
 // embaixo do campo, nunca em alert; toda mensagem de erro diz o que fazer.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { TimepickerUI } from 'timepicker-ui'
 import 'timepicker-ui/main.css'
 import { fmtDate, fmtNumber, isoDate, MONTHS_LONG, parseISODate, todayISO, WEEKDAYS_SHORT } from '../core/format'
@@ -224,6 +224,13 @@ export function DatePicker({ value, onChange, ...a11y }: DatePickerProps) {
   const ref = useRef<HTMLDivElement>(null)
   useDismissable(ref, () => setOpen(false), open)
   const pres = usePresence(open, ref)
+  // Sem espaço embaixo do campo (fim da tela, teclado aberto): o calendário abre para cima.
+  const [up, setUp] = useState(false)
+  const dpRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const r = dpRef.current?.getBoundingClientRect()
+    if (open && r) setUp(r.bottom > window.innerHeight - 8 && r.top > window.innerHeight - r.bottom)
+  }, [open])
   return (
     <div className="ds-anchor" ref={ref}>
       <button type="button" className="ds-input ds-datebtn" {...a11y} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -231,7 +238,7 @@ export function DatePicker({ value, onChange, ...a11y }: DatePickerProps) {
         <Icon name="calendar" size={16} />
       </button>
       {pres.show && (
-        <div className={cx('ds-dp', pres.closing && 'ds-closing')}>
+        <div ref={dpRef} className={cx('ds-dp', up && 'ds-pop-up', pres.closing && 'ds-closing')}>
           <MiniCalendar value={value} onPick={(iso) => { onChange(iso); setOpen(false) }} />
         </div>
       )}

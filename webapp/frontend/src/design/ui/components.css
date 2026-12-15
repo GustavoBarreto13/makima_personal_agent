@@ -196,13 +196,23 @@
 .ds-ov.ds-closing .ds-ov-s{animation:ds-fade-out var(--ds-dur-quick) var(--ds-ease-in) both}
 .ds-ov.ds-closing .ds-modal{animation:ds-zoomout var(--ds-dur-quick) var(--ds-ease-in) both}
 .ds-ov.ds-closing .ds-sheet{animation:ds-slideside-out var(--ds-dur-medium) var(--ds-ease-in) both}
-.ds-ov{position:absolute;inset:0;z-index:var(--ds-z-modal);display:flex;align-items:center;justify-content:center;padding:20px}
+/* --ds-kb = altura do teclado do celular (Modal/Sheet escrevem): a folha sobe acima dele em vez de ficar escondida. */
+.ds-ov{position:absolute;inset:0;z-index:var(--ds-z-modal);display:flex;align-items:center;justify-content:center;padding:20px 20px calc(20px + var(--ds-kb,0px))}
 .ds-ov-s{position:absolute;inset:0;background:var(--ds-scrim);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:ds-fade var(--ds-dur-2) both}
 .ds-modal{position:relative;width:100%;max-width:540px;max-height:100%;display:flex;flex-direction:column;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-lg);box-shadow:var(--ds-shadow-lg);animation:ds-zoomin var(--ds-dur-fast) var(--ds-ease-out)}
 .ds-m-h{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--ds-line-2)}.ds-m-h h2{font-family:var(--ds-font-display);font-weight:800;font-size:18px;letter-spacing:-.02em}
-.ds-m-b{padding:18px 20px;overflow:auto;display:flex;flex-direction:column;gap:16px}.ds-m-f{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px calc(14px + var(--ds-safe-bottom));border-top:1px solid var(--ds-line-2)}
-.ds-grab{display:none;width:38px;height:4px;border-radius:9px;background:var(--ds-line);margin:8px auto 0}
-.ds-ov.ds-right{justify-content:flex-end;padding:0}.ds-sheet{position:relative;width:400px;max-width:100%;height:100%;display:flex;flex-direction:column;background:var(--ds-paper);border-left:1px solid var(--ds-line);box-shadow:var(--ds-shadow-lg);animation:ds-slideside var(--ds-dur-slow) var(--ds-ease-out)}
+/* min-height:0 deixa o corpo encolher e rolar (cabeçalho e rodapé ficam fixos); overscroll contain: a rolagem não vaza para a página atrás. */
+.ds-m-b{padding:18px 20px;overflow:auto;min-height:0;overscroll-behavior:contain;display:flex;flex-direction:column;gap:16px}.ds-m-f{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px calc(14px + var(--ds-safe-bottom));border-top:1px solid var(--ds-line-2)}
+/* Tracinho de puxar: a área de toque é bem maior que o desenho (22px de altura), para o dedo acertar. */
+.ds-grab{display:none;position:relative;width:100%;height:22px;flex-shrink:0;touch-action:pan-x}
+.ds-grab::after{content:'';position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:9px;background:var(--ds-line)}
+/* Arrastar para fechar: o gesto vertical é do hook (useSwipeDismiss), o horizontal continua do navegador. */
+.ds-modal .ds-m-h{touch-action:pan-x}.ds-sheet .ds-m-h{touch-action:pan-y}
+/* Fechou por arrasto: a folha já saiu da tela, então a animação de saída padrão não toca de novo (pularia de volta). */
+.ds-ov.ds-closing .ds-modal[data-swiped],.ds-ov.ds-closing .ds-sheet[data-swiped]{animation:none}
+/* Painel que não trava a página (Sheet modal={false}): o fundo continua clicável; só o painel recebe o toque. */
+.ds-ov[data-modeless]{pointer-events:none}.ds-ov[data-modeless] .ds-sheet{pointer-events:auto}
+.ds-ov.ds-right{justify-content:flex-end;padding:0 0 var(--ds-kb,0px)}.ds-sheet{position:relative;width:400px;max-width:100%;height:100%;display:flex;flex-direction:column;background:var(--ds-paper);border-left:1px solid var(--ds-line);box-shadow:var(--ds-shadow-lg);animation:ds-slideside var(--ds-dur-slow) var(--ds-ease-out)}
 .ds-sheet .ds-m-b{flex:1}.ds-fgrp{display:flex;flex-direction:column;gap:8px}.ds-fgrp>.ds-lbl-f{display:flex;justify-content:space-between}.ds-chips{display:flex;gap:6px;flex-wrap:wrap}
 .ds-setrow{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 0}.ds-setrow-t{flex:1 1 150px;min-width:0}.ds-setrow-c{flex:0 1 auto;max-width:100%;display:flex;justify-content:flex-end}.ds-setrow-c:has(.ds-nav-prefs,.kn-navprefs){flex-basis:100%;justify-content:flex-start}.ds-setrow p{font-size:12px;color:var(--ds-ink-3)}
 .ds-ov.ds-pal{z-index:var(--ds-z-palette);align-items:flex-start;padding-top:12%}.ds-pal-box{position:relative;width:100%;max-width:560px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-lg);box-shadow:var(--ds-shadow-lg);overflow:hidden;animation:ds-fadescale var(--ds-dur-2) var(--ds-ease)}
@@ -240,7 +250,7 @@
   .ds-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ds-cover{height:84px}.ds-cover-poster{height:auto}.ds-grid-poster{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}.ds-mc-b{padding:10px 12px 12px}.ds-mc-b h3{font-size:14px}
   .ds-kpis{grid-template-columns:repeat(2,1fr)}.ds-kpi .ds-v{font-size:26px}.ds-dhead{flex-direction:column}.ds-dcover{width:100%;aspect-ratio:16/8}.ds-bars{gap:4px}.ds-bcol .ds-bv{display:none}
   .ds-toolbar .ds-search{display:flex;width:100%;order:-1}.ds-btn,.ds-chip,.ds-iconbtn,.ds-seg button,.ds-input,.ds-select{min-height:44px}.ds-iconbtn{width:44px;height:44px}.ds-btn.ds-sm{height:44px}.ds-chip{padding:0 14px}.ds-drow{grid-template-columns:62px 1fr 28px}
-  .ds-ov{align-items:flex-end;padding:0}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-medium) var(--ds-ease-out);max-height:92%}
+  .ds-ov{align-items:flex-end;padding:0 0 var(--ds-kb,0px)}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-medium) var(--ds-ease-out);max-height:92%}
   .ds-ov.ds-closing .ds-modal{animation:ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both}.ds-grab{display:block}
   .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(84px + var(--ds-safe-bottom));align-items:stretch}.ds-dp{left:auto;right:0}
 }
@@ -264,6 +274,10 @@
 
 /* Menu que não cabe à direita abre alinhado pela borda direita do botão (ver Menu em overlay.tsx). */
 .ds-menu.ds-menu-r{left:auto;right:0}
+/* Popovers (menu, calendário) nunca passam da tela: altura máxima com rolagem própria e, se não cabem embaixo do botão,
+   abrem para cima (classe ds-pop-up, posta por Menu e DatePicker ao medir). */
+.ds-menu,.ds-dp{max-height:min(70dvh,26rem);overflow-y:auto;overscroll-behavior:contain}
+.ds-menu.ds-pop-up,.ds-dp.ds-pop-up{top:auto;bottom:calc(100% + 6px);transform-origin:bottom}
 .ds-qc-actions{display:none}
 
 @container ds-frame (max-width:639px){

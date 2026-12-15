@@ -11,7 +11,7 @@ import { ACTIVE_AGENTS, SOON_AGENTS, type AgentId } from '../core/agents'
 import { SHORTCUTS } from '../core/hotkeys'
 import { useCommandProvider, type Command } from '../headless/commands'
 import { undoLast } from '../headless/toast'
-import { useContainerBreakpoint } from '../headless/useBreakpoint'
+import { useBreakpoint, useContainerBreakpoint } from '../headless/useBreakpoint'
 import { useHotkeys } from '../headless/useHotkeys'
 import { useDismissable, useFocusTrap } from '../headless/overlay'
 import { usePrefs } from '../headless/usePrefs'
@@ -210,8 +210,11 @@ export interface PreferencesPanelProps {
 
 export function PreferencesPanel({ onClose, appearance, onAppearance, agentName, agentSection, art }: PreferencesPanelProps) {
   const { preference, setPreference } = useTheme()
+  // Em tela larga o painel não trava a página: dá para mudar tema, densidade e largura vendo o resultado no fundo.
+  // No celular e no tablet ele ocupa a tela e continua modal.
+  const bp = useBreakpoint()
   return (
-    <Sheet title="Preferências" onClose={onClose}>
+    <Sheet title="Preferências" onClose={onClose} modal={bp === 'sm' || bp === 'md'}>
       <div className="ds-fgrp">
         <span className="ds-mono">Aparência</span>
         <SettingRow title="Tema">

@@ -3,7 +3,8 @@
 // ajustar vendo o texto mudar ao vivo. Tudo vira variáveis CSS (`appearanceStyle`) lidas pelo editor e pela folha.
 
 import { useRef, useState, type CSSProperties } from 'react'
-import { Button, IconButton, SegmentedControl, Slider, Toggle } from '../../../design'
+import { createPortal } from 'react-dom'
+import { Button, IconButton, SegmentedControl, Slider, Toggle, useBreakpoint, usePortalRoot } from '../../../design'
 import { useDismissable } from '../../../design/headless/overlay'
 import { usePresence } from '../../../design/headless/motion'
 import { DEFAULT_PREFS, FONT_DEFAULTS, LEADING, MEASURE, TEXT_SIZE, type KurisuPrefs } from '../context'
@@ -65,23 +66,33 @@ export function AppearanceControls({ prefs, setPrefs }: ControlsProps) {
   )
 }
 
-/** Botão "Aparência" da barra da nota, com o popover de vidro dos controles. Fecha com Esc ou clique fora. */
+/**
+ * Botão "Aparência" da barra da nota, com os controles num painel de vidro. Fecha com Esc ou clique fora.
+ * No computador o painel abre embaixo do botão. No celular ele vira uma folha de baixo (sem véu, de propósito): o texto
+ * continua à vista e muda ao vivo enquanto se arrasta a barra; um popover preso ao botão ficaria cortado numa tela estreita.
+ */
 export function AppearanceButton({ prefs, setPrefs }: ControlsProps) {
   const [open, setOpen] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
   const btnRef = useRef<HTMLSpanElement>(null)
-  // `usePresence` mantém o popover na tela durante a animação de saída (fechar é mais rápido que abrir).
+  const root = usePortalRoot()
+  const sheet = useBreakpoint() === 'sm'
+  // `usePresence` mantém o painel na tela durante a animação de saída (fechar é mais rápido que abrir).
   const { show, closing } = usePresence(open, boxRef)
   useDismissable(boxRef, () => setOpen(false), open, btnRef)
+  const panel = (
+    <div ref={boxRef} className="kr-pop" data-sheet={sheet ? 'true' : undefined} data-closing={closing ? 'true' : undefined} role="dialog" aria-label="Aparência do texto">
+      <div className="kr-pop-head">
+        <p className="kr-pop-title">Aparência do texto</p>
+        {sheet && <IconButton icon="close" label="Fechar" onClick={() => setOpen(false)} />}
+      </div>
+      <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
+    </div>
+  )
   return (
     <span className="kr-menu kr-appear-wrap" ref={btnRef}>
       <IconButton icon="font" label="Aparência do texto" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
-      {show && (
-        <div ref={boxRef} className="kr-pop" data-closing={closing ? 'true' : undefined} role="dialog" aria-label="Aparência do texto">
-          <p className="kr-pop-title">Aparência do texto</p>
-          <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
-        </div>
-      )}
+      {show && (sheet && root ? createPortal(panel, root) : panel)}
     </span>
   )
 }
