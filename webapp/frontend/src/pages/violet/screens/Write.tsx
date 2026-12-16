@@ -36,15 +36,19 @@ import { takePendingNewMoment } from '../lib/newMoment'
 import { violetApi } from '../violetApi'
 import type { Bullet, BulletKind, EmotionLog, Font, Letter, Unsaid, Page as DayPage, TutorAnalysis } from '../types'
 
+// O momento em edição agora: posição (ordem no dia), tipo, texto, id no banco (null = ainda não salvo) e o texto original (para Desfazer).
 interface Editing { position: number; kind: BulletKind; text: string; id: number | null; original: string }
 
+// Primeira letra maiúscula.
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+// Hora local (HH:MM) de um instante ISO; vazio se não houver.
 const hhmm = (iso: string | null) => {
   if (!iso) return ''
   const d = new Date(iso)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+// Tela Escrever: o dia da Violet — momentos com autosave, sonho, emoções, cartas e não ditos. Pensada para o celular.
 export function Write({ date }: { date: string }) {
   const v = useViolet()
   const bp = useBreakpoint()
@@ -71,6 +75,7 @@ export function Write({ date }: { date: string }) {
   const [analyzing, setAnalyzing] = useState<number | null>(null)
   const [modal, setModal] = useState<TutorAnalysis | null>(null)
 
+  // Refs guardam valores que NÃO devem causar re-render: o editor, a criação da página em andamento, o último texto salvo por posição, a edição atual e se o autosave já falhou.
   const editorRef = useRef<SmartTextareaHandle>(null)
   const ensuring = useRef<Promise<number> | null>(null)
   const saved = useRef<Map<number, string>>(new Map())
@@ -78,6 +83,7 @@ export function Write({ date }: { date: string }) {
   const failing = useRef(false)
   editingRef.current = editing
 
+  // Fonte do dia: a escolhida para esta página, ou a preferência geral.
   const font: Font = page?.font ?? v.prefs.font
   const isToday = date === v.today
 
@@ -108,6 +114,7 @@ export function Write({ date }: { date: string }) {
   }, [page, date])
 
   // ── salvar um momento (autosave) ──
+  // Grava o momento (cria ou atualiza). Não grava se nada mudou; texto vazio apaga o momento. Mantém a lista da tela em sincronia.
   const persist = useCallback(async (e: Editing): Promise<Bullet | null> => {
     // Espaço no fim (deixado pela sugestão de @ e /) não vai para o banco.
     const content = e.text.replace(/\s+$/, '')
@@ -158,6 +165,7 @@ export function Write({ date }: { date: string }) {
   // ── edição ──
   const ordered = useMemo(() => [...bullets].sort((a, b) => a.position - b.position), [bullets])
 
+  // Posição de um momento novo: no fim (+1000) ou no meio de dois (média), deixando folga para inserir depois sem renumerar.
   function newPosition(after?: number): number {
     if (after === undefined) return (ordered[ordered.length - 1]?.position ?? 0) + 1000
     const next = ordered.find((b) => b.position > after)
@@ -196,6 +204,7 @@ export function Write({ date }: { date: string }) {
     } catch { toast('Não consegui salvar — confira a conexão.', { tone: 'error' }) }
   }, [persist])
 
+  // Teclas do editor: Enter salva e abre o próximo momento (vazio, só salva); Backspace num campo vazio volta ao momento anterior; Esc salva e fecha. Shift+Enter quebra linha.
   const onKeyDown = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
     const e = editingRef.current
     if (!e) return
@@ -331,6 +340,7 @@ export function Write({ date }: { date: string }) {
   if (state === 'error') return <Page><ErrorState onRetry={() => setTries((n) => n + 1)} /></Page>
   if (state === 'offline') return <Page><OfflineNote date={date} onSent={reloadDay} /></Page>
 
+  // Contagem de palavras do dia (momentos + sonho) e se existe algum conteúdo (decide se o Conselho do Dia pode ser pedido).
   const words = ordered.reduce((s, b) => s + wordCount(b.content), 0) + wordCount(dream)
   const hasContent = ordered.length > 0 || !!dream.trim() || emotions.length > 0 || letters.length > 0 || unsaid.length > 0
 

@@ -20,11 +20,14 @@ export function localDay(iso: string | null | undefined): string {
 /** Só a parte da data (YYYY-MM-DD) de um campo DATE; vazio vira null. DATE já é o dia local, então cortar é seguro. */
 const day = (v: string | null | undefined): string | null => (v ? v.slice(0, 10) : null)
 
+// Garante um array: lista nula/ausente do servidor vira [] (as telas nunca precisam checar null).
 const list = <T>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v : [])
 
+// Valores aceitos de tipo de mídia e de situação de exibição; qualquer outro vira null (dado desconhecido não quebra a tela).
 const MEDIA: MediaType[] = ['tv', 'movie', 'ova', 'special', 'ona']
 const AIRING: AiringStatus[] = ['no_ar', 'finalizado', 'nao_lancado']
 
+// Anime do servidor -> anime da tela: status/textos seguros, nota em estrelas, progresso (0–1) e datas só com o dia.
 export function normalizeAnime(a: ApiAnime): Anime {
   const status: AnimeStatus = isAnimeStatus(a.status) ? a.status : 'quero_assistir'
   const total = a.episodes_total && a.episodes_total > 0 ? a.episodes_total : null
@@ -68,6 +71,7 @@ export function normalizeAnime(a: ApiAnime): Anime {
   }
 }
 
+// Sessão de episódios assistidos. Se o servidor não mandou a contagem, calcula por fim - início + 1.
 export function normalizeSession(l: ApiLog): Session {
   const count = l.episodes_count ?? (l.ep_start != null && l.ep_end != null ? l.ep_end - l.ep_start + 1 : 0)
   return {
@@ -87,6 +91,7 @@ export function normalizeSession(l: ApiLog): Session {
   }
 }
 
+// Episódio: título genérico ("Episódio 3") vira vazio, porque o número já aparece ao lado.
 export function normalizeEpisode(e: ApiEpisode): Episode {
   return {
     id: e.id,
@@ -100,6 +105,7 @@ export function normalizeEpisode(e: ApiEpisode): Episode {
   }
 }
 
+// Item da agenda de lançamentos (próximos episódios).
 export function normalizeSchedule(s: ApiScheduleItem): ScheduleItem {
   return {
     animeId: s.anime_id,
@@ -120,10 +126,12 @@ function accentHue(accent: string | null): number | null {
   return Number.isFinite(h) && h >= 0 && h <= 360 ? h : null
 }
 
+// Lista personalizada de animes; o matiz vem do campo `accent` quando legível.
 export function normalizeList(l: ApiList): AnimeList {
   return { id: l.id, name: l.name || 'Lista', description: l.description ?? '', ranked: !!l.ranked, count: l.count ?? 0, hue: accentHue(l.accent) }
 }
 
+// Item de uma lista: cartãozinho com pôster, status, nota e posição (listas ranqueadas).
 export function normalizeListItem(i: ApiListItem): AnimeListItem {
   return {
     id: i.id,
@@ -135,6 +143,7 @@ export function normalizeListItem(i: ApiListItem): AnimeListItem {
   }
 }
 
+// Tudo da Início: última sessão, assistindo, recentes, lançamentos, fila, favoritos e contagem por status (zeros preenchidos).
 export function normalizeHome(h: ApiHome): HomeData {
   const counts = Object.fromEntries(STATUS_ORDER.map((s) => [s, h.counts?.[s] ?? 0])) as Record<AnimeStatus, number>
   return {
@@ -156,6 +165,7 @@ export function normalizeHome(h: ApiHome): HomeData {
   }
 }
 
+// Resultado da busca no MyAnimeList; `inCatalog`/`localId` dizem se o anime já está no catálogo.
 export function normalizeSearch(r: ApiSearchResult): SearchResult {
   return {
     malId: r.mal_id,
