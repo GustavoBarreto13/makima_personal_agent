@@ -16,7 +16,9 @@ import { makeDiarySchema } from '../lib/schemas'
 import { useLoad } from '../lib/useLoad'
 import type { DiaryEntry } from '../types'
 
+// Lista vazia de referência ESTÁVEL (um `[]` novo a cada render refaria os cálculos da coleção).
 const NONE: DiaryEntry[] = []
+// Abreviações pt-BR indexadas por Date.getDay() (0 = domingo).
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
 
 /** "outubro de 2026" → mês grande + ano pequeno. Outros agrupamentos (por local) caem no título simples. */
@@ -31,6 +33,7 @@ function GroupHeader({ name, count }: { name: string; count: number }) {
   )
 }
 
+// Tela do Diário: lista agrupada, com busca/filtros pelo padrão de coleção do Design System.
 export function Diary() {
   const akane = useAkane()
   const { state, retry } = useLoad(() => akaneApi.diary().then((r) => r.entries), [akane.rev])
@@ -56,6 +59,7 @@ export function Diary() {
     } catch { toast('Não foi possível mudar a ordem.', { tone: 'error' }) }
   }
 
+  // Sessões da mesma data; define se mostra os botões de subir/descer e qual posição cada uma ocupa.
   const sameDay = (e: DiaryEntry) => entries.filter((x) => x.watched_date === e.watched_date)
 
   return (

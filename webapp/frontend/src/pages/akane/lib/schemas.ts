@@ -13,14 +13,20 @@ export function localDay(iso: string | null | undefined): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : isoDate(new Date(iso))
 }
 
+// 1994 → "1990s"; sem ano devolve vazio (que some das opções de filtro).
 export const decadeOf = (year: number | null): string => (year ? `${Math.floor(year / 10) * 10}s` : '')
 
+// Valores únicos, sem vazios, em ordem alfabética pt-BR; `options` os transforma nas opções de um filtro.
 const uniqueSorted = (values: string[]): string[] => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'))
 const options = (values: string[]) => uniqueSorted(values).map((value) => ({ value }))
+// "2026-10-05" → "outubro de 2026" (rótulo do grupo do Diário); sem data vira "Sem data".
 const monthLabel = (iso: string) => (iso ? `${MONTHS_LONG[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}` : 'Sem data')
 
+// Campos onde a busca de texto procura um filme.
 const movieSearch = (m: Movie): string[] => [m.title, ...m.director, ...m.genres, ...m.tags, m.year ? String(m.year) : '']
 
+// Catálogo todo: filtros (situação, gênero, década, etiquetas, nota, curtidos, visto em), agrupamentos e ordenações.
+// Recebe os filmes para montar as opções de gênero/década só com o que existe de fato.
 export function makeFilmsSchema(movies: Movie[]): CollectionSchema<Movie> {
   return defineCollection<Movie>({
     scope: 'akane:filmes',
@@ -49,6 +55,7 @@ export function makeFilmsSchema(movies: Movie[]): CollectionSchema<Movie> {
   })
 }
 
+// Só o "Quero ver": filtra por gênero, década e quando foi adicionado; ordena também por duração.
 export function makeWatchlistSchema(movies: Movie[]): CollectionSchema<Movie> {
   return defineCollection<Movie>({
     scope: 'akane:watchlist',
@@ -72,6 +79,7 @@ export function makeWatchlistSchema(movies: Movie[]): CollectionSchema<Movie> {
   })
 }
 
+// Listas de filmes: filtro de rankings e de data de criação; sem agrupamento.
 export function makeListsSchema(): CollectionSchema<MovieList> {
   return defineCollection<MovieList>({
     scope: 'akane:listas',
@@ -90,8 +98,10 @@ export function makeListsSchema(): CollectionSchema<MovieList> {
   })
 }
 
+// Tipo do local da sessão (cinema/streaming) ou 'none' quando não foi informado.
 export const placeKind =(e: DiaryEntry): string => e.watch_location?.kind ?? 'none'
 
+// Sessões do diário; por padrão agrupadas por mês, da mais nova para a mais antiga.
 export function makeDiarySchema(): CollectionSchema<DiaryEntry> {
   return defineCollection<DiaryEntry>({
     scope: 'akane:diario',

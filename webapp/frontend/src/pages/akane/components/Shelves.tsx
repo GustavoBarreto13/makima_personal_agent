@@ -6,6 +6,7 @@ import { useAkane } from '../context'
 import type { DiaryEntry, FavoriteFilm, HomeData } from '../types'
 import { Poster } from './Poster'
 
+/** Até 4 pôsteres favoritos; sem nenhum, mostra um botão para escolher. */
 export function FavoriteShelf({ favorites, onPick }: { favorites: FavoriteFilm[]; onPick: () => void }) {
   const akane = useAkane()
   return (

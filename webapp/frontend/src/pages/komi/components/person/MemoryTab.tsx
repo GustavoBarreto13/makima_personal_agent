@@ -21,6 +21,7 @@ export function safeIcon(name: string, fallback: IconName = 'link'): IconName {
   return (name || fallback) as IconName
 }
 
+/** Uma linha da linha do tempo: ícone, título, trecho, origem/data e (se permitido) o botão de desvincular. */
 export function MemoryRow({ item, onUnlink, onOpen }: { item: MemoryItem; onUnlink?: () => void; onOpen: () => void }) {
   return (
     <li className="km-mem">
@@ -35,6 +36,7 @@ export function MemoryRow({ item, onUnlink, onOpen }: { item: MemoryItem; onUnli
   )
 }
 
+// Faixa de itens (uma por espaço quando a pessoa é "ambos"). Itens da própria Komi não podem ser desvinculados: são dela.
 function Lane({ title, items, onUnlink, onOpen }: { title?: string; items: MemoryItem[]; onUnlink: (i: MemoryItem) => void; onOpen: (i: MemoryItem) => void }) {
   return (
     <section className="km-lane">
@@ -46,6 +48,7 @@ function Lane({ title, items, onUnlink, onOpen }: { title?: string; items: Memor
   )
 }
 
+// Aba Memória do perfil: busca os backlinks de todos os agentes, filtra por agente e permite desvincular com Desfazer.
 export function MemoryTab({ person }: { person: PersonRow }) {
   const komi = useKomi()
   const navigate = useNavigate()
@@ -53,6 +56,7 @@ export function MemoryTab({ person }: { person: PersonRow }) {
   const [agent, setAgent] = useState<string>('all')
 
   const items = useMemo(() => (state.status === 'ok' ? state.data.items : []), [state])
+  // Contagem por agente para os chips de filtro (só aparecem se há mais de um agente).
   const agents = useMemo(() => {
     const seen = new Map<string, { label: string; n: number }>()
     for (const i of items) seen.set(i.agent, { label: i.label, n: (seen.get(i.agent)?.n ?? 0) + 1 })
@@ -60,12 +64,14 @@ export function MemoryTab({ person }: { person: PersonRow }) {
   }, [items])
   const shown = agent === 'all' ? items : items.filter((i) => i.agent === agent)
 
+  // Link externo abre em outra aba (sem dar acesso à janela atual); caminho interno navega dentro do app.
   const open = (i: MemoryItem) => {
     if (!i.deep_link) return
     if (/^https?:/.test(i.deep_link)) window.open(i.deep_link, '_blank', 'noopener,noreferrer')
     else navigate(i.deep_link)
   }
 
+  // Pede confirmação e desvincula; o Desfazer só aparece quando o servidor diz que dá para refazer o vínculo.
   const unlink = async (i: MemoryItem) => {
     const ok = await confirm({
       title: `Tirar ${person.name} de “${i.title}”?`,
@@ -89,6 +95,7 @@ export function MemoryTab({ person }: { person: PersonRow }) {
   if (state.status === 'loading') return <LoadingState variant="row" count={4} />
   if (state.status === 'error') return <ErrorState onRetry={retry} />
   const mem = state.data
+  // Duas faixas fixas (Pessoal e Trabalho) para quem é "ambos", sem misturar os espaços.
   const lanes: { space: RecordSpace; items: MemoryItem[] }[] = (['personal', 'work'] as const).map((space) => ({ space, items: shown.filter((i) => i.context === space) }))
 
   return (

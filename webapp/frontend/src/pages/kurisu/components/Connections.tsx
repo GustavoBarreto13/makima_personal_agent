@@ -20,6 +20,7 @@ interface Props {
   onOpenHref: (href: string) => void
 }
 
+// "1 nota" / "2 notas": escolhe singular ou plural pelo número.
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Linha de contexto de um backlink com o `[[link]]` em destaque (sem os colchetes). */
@@ -47,8 +48,11 @@ function MentionContext({ text, mention }: { text: string; mention: string }) {
   return <>{text.slice(0, at)}<mark className="kr-conn-hit">{text.slice(at, at + mention.length)}</mark>{text.slice(at + mention.length)}</>
 }
 
+// Bloco de conexões no fim da nota: backlinks, menções sem link e os chips de pessoas e itens citados.
 export function Connections({ note, reloadKey, onOpenNote, onOpenHref }: Props) {
+  // `focusTick` sobe quando a janela volta a ter foco: outra nota pode ter passado a citar esta, então recarrega.
   const [focusTick, setFocusTick] = useState(0)
+  // Chave da menção sendo linkada agora (trava os botões para não linkar duas vezes ao mesmo tempo).
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(() => {
     const onFocus = () => setFocusTick((n) => n + 1)
@@ -61,6 +65,7 @@ export function Connections({ note, reloadKey, onOpenNote, onOpenHref }: Props) 
     [note.id, reloadKey, focusTick],
   )
 
+  // Transforma uma menção (ou todas as do grupo) em [[link]]; `base_hash` evita sobrescrever a nota se ela mudou no meio.
   const link = async (group: UnlinkedGroup, mention?: UnlinkedMention) => {
     const key = `${group.note.id}:${mention?.start ?? 'all'}`
     setBusy(key)
@@ -76,6 +81,7 @@ export function Connections({ note, reloadKey, onOpenNote, onOpenHref }: Props) 
     }
   }
 
+  // "Estáticas" = pessoas e itens já citados na própria nota (não dependem da busca de conexões).
   const hasStatic = note.people.length > 0 || note.refs.length > 0
 
   return (
@@ -150,6 +156,7 @@ export function Connections({ note, reloadKey, onOpenNote, onOpenHref }: Props) 
   )
 }
 
+// Lista de notas que citam esta, com o trecho de cada citação; marca se é embutida e o título da seção citada.
 function Backlinks({ groups, onOpenNote }: { groups: BacklinkGroup[]; onOpenNote: (id: string) => void }) {
   return (
     <div className="kr-conn-block">
