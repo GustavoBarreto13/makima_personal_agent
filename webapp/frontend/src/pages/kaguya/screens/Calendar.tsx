@@ -19,21 +19,27 @@ import { useLoad } from '../lib/useLoad'
 import { useTaskFilter } from '../lib/useTaskFilter'
 import type { CalEvent, Calendar, Task } from '../types'
 
+// Chave do localStorage que lembra se o usuário prefere Dia, Semana ou Mês.
 const VIEW_KEY = 'kaguya-next:calendar-view'
+// Lista vazia com referência fixa: evita recalcular os memos a cada render enquanto carrega.
 const NO_TASKS: Task[] = []
+// Mensagem de erro amigável: esconde o genérico "HTTP 400" e usa o texto de reserva.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+// Lê a visão salva; sem valor válido (ou sem armazenamento) começa na Semana.
 function readView(): CalView {
   try { const v = localStorage.getItem(VIEW_KEY); if (v === 'day' || v === 'week' || v === 'month') return v } catch { /* sem armazenamento */ }
   return 'week'
 }
 
+// Título do cabeçalho: "seg, 5 de dezembro" no Dia; "dezembro de 2026" na Semana/Mês.
 export function title(view: CalView, ref: string): string {
   const d = parseISODate(ref)
   if (view === 'day') return `${WEEKDAYS_SHORT[d.getDay()]}, ${d.getDate()} de ${MONTHS_LONG[d.getMonth()].toLowerCase()}`
   return `${MONTHS_LONG[d.getMonth()].toLowerCase()} de ${d.getFullYear()}`
 }
 
+// Tela do Calendário: busca tarefas, itens do hub e eventos do Google da janela visível e monta a grade (Dia/Semana) ou o Mês.
 export function Calendar() {
   const k = useKaguya()
   const [view, setViewState] = useState<CalView>(readView)
@@ -54,6 +60,7 @@ export function Calendar() {
   const overrides = useLoad(() => kaguyaApi.schedule.overrides().catch(() => []), [k.rev])
   const undatedAll = useLoad(() => kaguyaApi.viewTasks('all', k.space).catch(() => [] as Task[]), [k.rev, k.space])
 
+  // `cals` = fontes de calendário; `localCals` guarda a edição otimista até o servidor confirmar.
   const cals: Calendar[] = localCals ?? (sources.state.status === 'ok' ? sources.state.data : [])
   const taskList: Task[] = useMemo(() => (tasks.state.status === 'ok' ? tasks.state.data : NO_TASKS), [tasks.state])
   // O mesmo modal de Filtros do resto da Kaguya. Vale só para o que é da Kaguya (tarefas, eventos e aniversários dela):
@@ -70,25 +77,32 @@ export function Calendar() {
     return [...own, ...hubEv, ...google].filter((e) => visibleInSpace(e, k.space, cals))
   }, [filteredTasks, hub.state, gcal.state, cals, k.space])
 
+  // Faixa de expediente (com almoço e exceções) de cada dia visível, desenhada atrás dos eventos.
   const bands = useMemo(() => {
     const prefs = sched.state.status === 'ok' ? sched.state.data : null
     const ov = overrides.state.status === 'ok' ? overrides.state.data : []
     return Object.fromEntries(win.days.map((d) => [d, workBand(d, prefs, ov)]))
   }, [win.days, sched.state, overrides.state])
 
+  // Bandeja: tarefas com data na janela mas sem horário, para arrastar para a grade.
   const unscheduled = useMemo(() => filteredTasks.filter((t) => !t.is_virtual && t.due_date && win.days.includes(t.due_date) && !t.start_at && !t.due_time && !t.completed_at), [filteredTasks, win.days])
+  // Bandeja: até 8 tarefas abertas sem data nenhuma (subtarefas ficam de fora).
   const undated = useMemo(() => (undatedAll.state.status === 'ok' ? f.apply(undatedAll.state.data.filter((t) => !t.due_date && !t.completed_at && !t.parent_id)).slice(0, 8) : []), [undatedAll.state, f.apply]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Troca a visão e lembra a escolha; falha de armazenamento só significa "não lembra".
   const setView = (v: CalView) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* só não lembra */ } }
+  // Fecha popovers/menus e recarrega tudo (incrementar `keyed` refaz as consultas locais; `k.reload` avisa o resto da Kaguya).
   const refresh = useCallback(() => { setPopover(null); setMenu(null); setKeyed((n) => n + 1); k.reload() }, [k])
   const taskById = useCallback((id: number) => taskList.find((t) => t.id === id), [taskList])
 
   // ── Gravações (com Desfazer) ────────────────────────────────────────────────
 
+  // Move a tarefa para o dia e grava o bloco de horário (início e fim).
   const saveBlock = async (taskId: number, day: string, startMin: number, endMin: number) => {
     await kaguyaApi.updateTask(taskId, { due_date: day })
     await kaguyaApi.setTimeBlock(taskId, { start_at: localISO(day, startMin), end_at: localISO(day, endMin) })
   }
+  // Desfazer: devolve vencimento e bloco de tempo ao que eram (ou limpa o bloco se não havia).
   const restoreTask = async (t: Task | undefined, taskId: number) => {
     if (!t) return
     await kaguyaApi.updateTask(taskId, { due_date: t.due_date ?? null })
@@ -96,6 +110,7 @@ export function Calendar() {
     else await kaguyaApi.clearTimeBlock(taskId)
   }
 
+  // Arrastar um evento: tarefa vira novo bloco; evento do Google é atualizado lá. Ambos com Desfazer.
   const onMove = async (ev: CalEvent, to: Placement, from: Placement) => {
     try {
       if (ev.taskId) {
@@ -110,6 +125,7 @@ export function Calendar() {
     } catch (e) { toast(reason(e, 'Não foi possível mover.'), { tone: 'error' }); refresh() }
   }
 
+  // Esticar/encurtar um evento: muda só o horário final (ou início).
   const onResize = async (ev: CalEvent, to: Placement) => {
     try {
       if (ev.taskId) await kaguyaApi.setTimeBlock(ev.taskId, { start_at: localISO(to.day, to.startMin), end_at: localISO(to.day, to.endMin) })
@@ -140,6 +156,7 @@ export function Calendar() {
     } catch (e) { toast(reason(e, 'Não foi possível mudar o dia.'), { tone: 'error' }) }
   }
 
+  // Arrastar num horário vazio abre "Nova tarefa" já com dia, hora e duração em minutos.
   const onCreate = (day: string, startISO: string, endISO: string) => {
     const s = new Date(startISO)
     const e = new Date(endISO)
@@ -155,6 +172,7 @@ export function Calendar() {
     try { await kaguyaApi.setCalendarPref(cal.id, body); setKeyed((n) => n + 1) } catch (e) { setLocalCals(prev); toast(reason(e, 'Não foi possível salvar.'), { tone: 'error' }) }
   }
 
+  // Só mostra o carregando de tela cheia na primeira carga; eventos e expediente chegam depois sem travar.
   const loading = tasks.state.status === 'loading' || sources.state.status === 'loading'
   const goDay = (iso: string) => { setRef(iso); setView('day') }
 
