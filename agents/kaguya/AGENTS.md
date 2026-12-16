@@ -761,6 +761,7 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
 - **Data fim / prazo** (`deadline`): `due_date` = quando pretendo fazer; `deadline` = até quando posso terminar (`create_task`/`update_task`, DSL `deadline`).
   Validação: prazo ≥ data. "Atrasada" (Meu Dia, `overdue` do DSL) usa `OVERDUE_DATE_SQL = COALESCE(deadline, due_date)`. `start_date` (adiar) pode passar
   da data, mas não do prazo. `tools_experiments.get_task_experiment(task_id)` alimenta a seção "Experimento" do painel da tarefa.
+- **Tabelas desta camada** (colunas em `docs/referencia/POSTGRES.md`): `kaguya_schedule_prefs` (agenda padrão, 1 linha), `kaguya_schedule_overrides` (exceção por dia), `task_project_groups` (grupos de listas, com `context`), `task_templates` (templates de tarefa/lista) e `tiny_experiment_logs` (check-ins dos experimentos).
 - **Agenda** (`tools_schedule.py` + `capacity.compute_free_time`): expediente, almoço (`lunch_is_free` decide se conta como livre), acordar/dormir
   (dormir antes de acordar = depois da meia-noite) e exceções por dia. O Meu Dia devolve `free_time = {works, work, general, total}` — o
   tempo livre **do trabalho** e o **geral** (dois buckets). O digest só fala de trabalho em dia de trabalho (regra + exceção do dia).
