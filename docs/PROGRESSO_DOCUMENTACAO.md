@@ -86,3 +86,13 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/yato/AGENTS.md`: tabela de tools corrigida (`update_checklist_item` é só do webapp, não está no `toolset.py`); arquitetura, banco, mapa de categorias Nami, webapp/frontend, personalidade conferidos contra o código.
 - `agents/frieren/AGENTS.md`: fluxo de `log_reading` (rodadas/`cycle`, validações), `finish_book` (nota 0.5–5.0), `get_reading_stats` conferidos.
 - Estado: todas as seções dos `AGENTS.md` e `docs/` foram conferidas contra o código (nomes, constantes, regras). Não houve releitura exaustiva linha a linha de todos os parágrafos.
+
+## Fase de 16/dez/2026 (continuação)
+- Lucy: diagrama do digest (Central de Avisos, não Telegram direto) e escopo da limpeza em massa corrigidos.
+- Mai: marcação cumulativa usa data de São Paulo; `start_rewatch`/`cancel_rewatch` na tabela de tools.
+- Frieren: variáveis de ambiente (sem GCP_*), botões `fm_delete*`, exemplo do coordinator.
+- Hermes: imagem/versão, decisão de modelo superada (`gemini-4-hydrogen` + reserva), contagem de skills.
+- MCP: docstring do `registry.py` e `AGENTS.md` (13 domínios, sem `_build_legacy_app`); notifications: 18 tipos.
+- Nami: `tools_rag.py` é stub não registrado; menções obsoletas a BigQuery trocadas por PostgreSQL em docstrings/comentários.
+- Scheduler (24 jobs) e variáveis de ambiente (varredura código → docs) conferidos; `RAG_DEFAULT_CONSUMER` documentada no Kurisu.
+- Pendente: releitura frase a frase de Akane, Kurisu, Nami, Marin; comentários internos do código só por varredura de docstrings.
