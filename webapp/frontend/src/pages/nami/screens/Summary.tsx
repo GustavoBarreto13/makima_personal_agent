@@ -9,10 +9,13 @@ import { useNami } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 
+// Qual série o gráfico mensal mostra: despesas ou entradas.
 type Metric = 'expense' | 'income'
 
+// Tela Resumo: busca a retrospectiva do ano e delega o desenho ao StatsPage do Design System.
 export function Summary() {
   const nami = useNami()
+  // "Hoje" pelo fuso local do navegador; `maxYear` limita o seletor de ano (até 5 anos para trás).
   const today = useMemo(() => todayISO(), [])
   const maxYear = Number(today.slice(0, 4))
   const [year, setYear] = useState(maxYear)
@@ -25,6 +28,7 @@ export function Summary() {
   const stats = state.data
   // A série mensal do StatsPage é uma só: despesas por padrão, receitas na outra métrica (já vêm juntas do servidor).
   const payload: StatsPayload = metric === 'income' ? { ...stats, monthly: stats.monthly_income } : stats
+  // Valores dos indicadores usados na frase do topo; ausentes viram 0.
   const income = stats.kpis.find((k) => k.key === 'income')?.value ?? 0
   const expense = stats.kpis.find((k) => k.key === 'expense')?.value ?? 0
   const rate = stats.kpis.find((k) => k.key === 'savings_rate')?.value ?? 0
@@ -47,6 +51,7 @@ export function Summary() {
       maxYear={maxYear}
       onYear={setYear}
       today={today}
+      // Faixas de R$ por dia que mudam a cor do mapa de calor (mais gasto = mais escuro).
       heatThresholds={[1, 50, 150, 400]}
       formatDaily={(v) => fmtMoney(v, { mask: nami.hide })}
       heatmapTitle="Dias com gasto"

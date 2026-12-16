@@ -200,3 +200,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 21 (frontend): kaguya/{nav.ts,GoalModals,HabitModal,EventPopover}, akane/Home
 - lote 22 (frontend): akane/{Diary,Shelves,schemas}, komi/MemoryTab, kurisu/Connections
 - lote 23 (frontend): violet/{Letters,LetterComposer}, makima/Today, marin/Home (Unsaid já estava documentado)
+- lote 24 (frontend): nami/{Accounts,Summary}, frieren/{DiaryPanel,Shelves}, kaguya/FocusSession, violet/Reflect (MovieDetail já documentado)

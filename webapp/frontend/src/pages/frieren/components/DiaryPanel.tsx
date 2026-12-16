@@ -6,9 +6,11 @@ import { MONTHS_SHORT } from '../../../design/core/format'
 import { useFrieren } from '../context'
 import type { Session } from '../types'
 
+// Máximo de sessões listadas no painel; as chaves de nota vão de meia a cinco estrelas (formato do servidor).
 const MAX_ROWS = 9
 const KEYS = ['0.5', '1.0', '1.5', '2.0', '2.5', '3.0', '3.5', '4.0', '4.5', '5.0']
 
+// Sessões de um mesmo mês, com o mês (0–11) e o ano já separados para desenhar o selo do mês.
 interface MonthGroup { key: string; month: number; year: string; items: Session[] }
 
 /** Agrupa por mês na ordem recebida (a mais recente primeiro) e corta em `max` linhas no total. */
@@ -26,9 +28,11 @@ export function groupRecent(sessions: Session[], max = MAX_ROWS): MonthGroup[] {
   return groups
 }
 
+// Painel lateral: últimas sessões por mês + histograma das notas dos livros terminados no ano.
 export function DiaryPanel({ sessions, histogram }: { sessions: Session[]; histogram: Record<string, number> }) {
   const frieren = useFrieren()
   const groups = groupRecent(sessions)
+  // Quantidade por nota, na ordem das chaves; `maxD` (mínimo 1, evita dividir por zero) escala a altura das barras.
   const dist = KEYS.map((k) => histogram[k] ?? 0)
   const maxD = Math.max(...dist, 1)
   const rated = dist.reduce((a, n) => a + n, 0)

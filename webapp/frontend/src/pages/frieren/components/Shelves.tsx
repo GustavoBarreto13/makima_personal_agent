@@ -5,6 +5,7 @@ import { useFrieren } from '../context'
 import type { FavoriteBook, HomeData } from '../types'
 import { BookCover } from './BookCover'
 
+/** Vitrine de até 4 livros favoritos; sem nenhum, mostra um botão para escolher. */
 export function FavoriteShelf({ favorites, onPick }: { favorites: FavoriteBook[]; onPick: () => void }) {
   const frieren = useFrieren()
   return (

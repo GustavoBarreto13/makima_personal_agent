@@ -8,15 +8,20 @@ import { kaguyaApi } from '../api'
 import type { FocusSession, Habit, Task } from '../types'
 import { FocusTree } from './FocusTree'
 
+// Mensagem de erro legível; o genérico "HTTP 500" cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
+// Segundos → "MM:SS" (ex.: 90 → "01:30").
 const clock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 
+// Widget flutuante: mostra fase (foco/pausa), contagem regressiva e a árvore crescendo; botões concluir e desistir.
 export function FocusWidget({ session, onFinish, onCancel }: { session: FocusSession; onFinish: () => void; onCancel: () => void }) {
   const [now, setNow] = useState(() => Date.now())
+  // Atualiza "agora" a cada segundo; o tempo é recalculado a partir de `started_at`, nunca acumulado.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id) }, [])
   const elapsed = (now - new Date(session.started_at).getTime()) / 1000
   const focusSec = session.duration_planned_min * 60
   const breakSec = session.break_planned_min * 60
+  // Passou da duração do foco = está na pausa; o restante é contado até o fim da fase atual. `growth` (0–1) é o quanto a árvore já cresceu.
   const phase: 'foco' | 'pausa' = elapsed < focusSec ? 'foco' : 'pausa'
   const remaining = Math.max(0, phase === 'foco' ? focusSec - elapsed : focusSec + breakSec - elapsed)
   const growth = focusSec ? Math.max(0, Math.min(1, elapsed / focusSec)) : 1
@@ -34,9 +39,12 @@ export function FocusWidget({ session, onFinish, onCancel }: { session: FocusSes
   )
 }
 
+// Combinações prontas de foco/pausa em minutos.
 const PRESETS = [{ label: '25 / 5', focus: 25, brk: 5 }, { label: '50 / 10', focus: 50, brk: 10 }]
+// A que o foco se liga: uma tarefa, um hábito ou nada (avulso).
 type Target = 'task' | 'habit' | 'none'
 
+// Modal de iniciar: escolhe o alvo (se não veio de uma tarefa) e a duração (preset ou personalizada).
 export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: Task | null; habitId?: number | null; onClose: () => void; onStarted: () => void }) {
   const [focusMin, setFocusMin] = useState(25)
   const [breakMin, setBreakMin] = useState(5)
@@ -56,6 +64,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
   // A lista de hábitos só importa quando o alvo não está travado numa tarefa.
   useEffect(() => { if (!task) kaguyaApi.listHabits().then(setHabits).catch(() => setHabits([])) }, [task])
 
+  // Inicia a sessão; se o servidor avisar que já existe uma ativa, pergunta e reenvia com `force` para encerrar a anterior.
   const start = async (force = false): Promise<void> => {
     setStarting(true)
     try {
@@ -122,6 +131,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
   )
 }
 
+// Modal de desistência: motivo opcional ("o que te tirou do foco?"), que alimenta as estatísticas de onde se falha.
 export function FocusCancelModal({ sessionId, elapsedMin, onClose, onCancelled }: { sessionId: number; elapsedMin: number; onClose: () => void; onCancelled: () => void }) {
   const [why, setWhy] = useState('')
   const [busy, setBusy] = useState(false)

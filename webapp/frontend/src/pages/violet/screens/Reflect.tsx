@@ -44,6 +44,8 @@ function ReflectStream() {
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
   const r = state.data
 
+  // A resposta vira um momento de hoje ("pergunta" — resposta), colocado depois do último (posição +1000, espaçada
+  // para caber inserções no meio sem renumerar tudo). Cria a página do dia se ainda não existir.
   async function saveAnswer() {
     const text = answer.trim()
     if (!text) return
@@ -59,6 +61,7 @@ function ReflectStream() {
     setAnswering(false)
   }
 
+  // A revisão semanal só aparece no topo até 2 dias depois do fim da semana (depois disso fica só em "Revisões semanais").
   const weekly = r.weekly_review
   const showWeekly = show('weekly') && weekly && (Date.parse(`${v.today}T12:00:00`) - Date.parse(`${weekly.week_end}T12:00:00`)) / 86400000 <= 2
 
