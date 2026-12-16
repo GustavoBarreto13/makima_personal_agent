@@ -12,8 +12,10 @@ import { parseISODate, WEEKDAYS_SHORT } from '../../../design/core/format'
 import { assignLanes, FULL_DAY, isEditable, localISO, minToLabel, resolveColor, snapTo15, type TimeRange, type WorkBand } from '../lib/calendar'
 import type { CalEvent, Calendar } from '../types'
 
+// Onde um evento ficou: dia (YYYY-MM-DD) e minutos desde 00:00 do início e do fim.
 export interface Placement { day: string; startMin: number; endMin: number }
 
+// Propriedades da grade: dados de entrada e os avisos do que o usuário fez (a grade em si não grava nada).
 interface Props {
   days: string[]
   today: string
@@ -30,10 +32,13 @@ interface Props {
   range?: TimeRange
 }
 
+// Tipo de gesto em andamento: mover um evento, esticar o fim dele ou criar um novo arrastando área vazia.
 type Mode = 'move' | 'resize' | 'create'
+// Estado de um arraste: onde começou (tela e minutos), a coluna de referência e se já passou do limiar (`dragging`).
 interface Drag { mode: Mode; ev?: CalEvent; startX: number; startY: number; originMin: number; originEnd: number; originDay: string; colEl: HTMLElement; offsetMin: number; dragging: boolean }
 
 
+// A grade em si. `days` são as colunas (1 no Dia, 7 na Semana); `range` limita as horas visíveis.
 export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onMove, onResize, onCreate, onDropTask, range = FULL_DAY }: Props) {
   const span = range.end - range.start
   /** Posição vertical (%) de um minuto dentro do intervalo visível; fora dele fica no limite. */
@@ -60,6 +65,7 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     if (col && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, col.offsetLeft - gutter - col.offsetWidth)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Descobre em qual coluna (dia) está um X da tela, medindo cada coluna; null se o ponteiro saiu da grade.
   const colFromX = useCallback((x: number) => {
     const cols = gridRef.current?.querySelectorAll<HTMLElement>('.cg-col')
     if (!cols) return null
@@ -70,17 +76,20 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     return null
   }, [days])
 
+  // Converte um Y da tela em minutos do dia, compensando zoom/escala da página (`scale`).
   const yToMin = useCallback((y: number, col: HTMLElement) => {
     const r = col.getBoundingClientRect()
     const scale = r.height / (col.offsetHeight || r.height || 1)
     return range.start + (((y - r.top) / scale) / (col.offsetHeight || r.height || 1)) * span
   }, [range.start, span])
 
+  // Mostra o "fantasma": o retângulo de onde o evento ficaria se soltasse agora.
   const ghostAt = (day: string, startMin: number, endMin: number) => {
     const i = Math.max(0, days.indexOf(day))
     setGhost({ day, startMin, endMin, left: `calc(var(--gutter) + ${(i / ncols) * 100}%)`, width: `${100 / ncols}%` })
   }
 
+  // Começa mover/esticar um evento. Só eventos editáveis (ex.: calendário Google com escrita). Ao soltar, avisa `onMove`/`onResize`; antes de 4 px é só um clique.
   const startEventDrag = (e: ReactPointerEvent<HTMLElement>, ev: CalEvent, mode: 'move' | 'resize', startMin: number, endMin: number, day: string) => {
     if (!isEditable(ev, cals)) return
     e.preventDefault()
@@ -117,6 +126,7 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     window.addEventListener('pointerup', onUp)
   }
 
+  // Criar arrastando: o gesto nasce numa área vazia da coluna (clique em evento é ignorado), em passos de 15 min e mínimo de 30.
   const colDown = (e: ReactPointerEvent<HTMLDivElement>, day: string) => {
     if ((e.target as HTMLElement).closest('.cg-event')) return
     e.preventDefault()
@@ -140,6 +150,7 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     onCreate(day, localISO(day, d.originMin), localISO(day, end))
   }
 
+  // Agrupa os eventos por dia para desenhar cada coluna.
   const byDay: Record<string, CalEvent[]> = {}
   for (const ev of events) if (ev.day) (byDay[ev.day] ??= []).push(ev)
 

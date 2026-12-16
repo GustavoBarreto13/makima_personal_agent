@@ -25,14 +25,19 @@ import { TaskFormLayout } from './TaskFormLayout'
 import { usePeople } from './TaskPanelExtras'
 
 // Aniversário NÃO é mais tarefa (spec 077): é um campo da pessoa na Komi, que o põe no calendário com lembrete.
+// Tipos que o modal cria: tarefa comum ou evento (com horário e duração).
 const TYPES: { value: TaskType; label: string }[] = [{ value: 'task', label: 'Tarefa' }, { value: 'event', label: 'Evento' }]
+// Classificações GTD; valor vazio = sem classificação.
 const GTD: { value: GtdStatus | ''; label: string }[] = [
   { value: '', label: 'Sem classificação' }, { value: 'next_action', label: 'Próxima ação' }, { value: 'waiting', label: 'Aguardando' }, { value: 'someday', label: 'Algum dia' },
 ]
+// Texto de erro amigável (esconde o genérico "HTTP 400").
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
+// A última coluna escolhida em cada lista é lembrada no navegador (chave por lista).
 const colKey = (projectId: number) => `kaguya-next:newtask:col:${projectId}`
 const readCol = (projectId: number): number | null => { try { const v = localStorage.getItem(colKey(projectId)); return v ? Number(v) : null } catch { return null } }
 
+// Modal "Nova tarefa": título com linguagem natural (@lista, amanhã, !alta…) + campos completos. O que está nos campos vence o que foi digitado no título.
 export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults; onClose: () => void }) {
   const k = useKaguya()
   const targets = defaults?.targets
@@ -64,6 +69,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const [subs, setSubs] = useState<string[]>([])
   const [subDraft, setSubDraft] = useState('')
   const [notes, setNotes] = useState('')
+  // `saving` trava o botão Criar durante a gravação.
   const [saving, setSaving] = useState(false)
 
   const project = k.projects.find((p) => p.id === projectId)
@@ -80,14 +86,17 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
     setColumnId(projectId ? readCol(projectId) : null)
   }, [projectId, targetCol]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // O título é interpretado a cada digitação; `chips` mostra ao usuário o que foi entendido (data, lista, etiquetas…).
   const parsed = useMemo(() => taskParser(title), [title])
   const chips = useMemo(() => captureChips(parsed, k.today), [parsed, k.today])
 
+  // Opções do seletor de lista: só os destinos do quadro de grupo, quando existem; senão todas as listas agrupadas.
   const options = useMemo(() => {
     if (targets) return targets.map((t) => ({ id: String(t.projectId), label: t.listName }))
     return listOptions(k.projects, k.groups)
   }, [targets, k.projects, k.groups])
 
+  // Algo foi preenchido? Se sim, fechar o modal pede confirmação.
   const dirty = !!(title.trim() || notes.trim() || subs.length || tags.length || assignees.length || due !== (defaults?.due ?? ''))
   const f = parsed.fields
   const effDue = due || f.dueDate || ''
@@ -112,6 +121,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
     setEnd(minToLabel(Math.min(timeToMin(start) + dur, DAY_END)))
     setDuration(dur)
   }
+  // Primeiro clique em "marcar horário": começa às 09:00 com a duração atual (ou 30 min).
   const startBlock = () => {
     const dur = duration || 30
     setStart('09:00')
@@ -119,6 +129,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
     setDuration(dur)
   }
 
+  // Valida, resolve conflitos entre título e campos, cria a tarefa (e subtarefas) e fecha o modal.
   const create = async () => {
     const cleanTitle = f.title.trim()
     if (!cleanTitle) { toast('Escreva o título da tarefa.', { tone: 'error' }); return }
@@ -182,7 +193,9 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
     } finally { setSaving(false) }
   }
 
+  // Adiciona o rascunho à lista de subtarefas (vazio é ignorado).
   const addSub = () => { const t = subDraft.trim(); if (t) { setSubs((s) => [...s, t]); setSubDraft('') } }
+  // Ctrl/Cmd+Enter cria sem sair do teclado.
   const onKey = (e: React.KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void create() } }
 
   return (

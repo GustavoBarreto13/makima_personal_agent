@@ -29,8 +29,11 @@ import { applyKanbanFilters, KANBAN_DEFAULTS, type KanbanFilters } from '../lib/
 import { fmtMinutes } from '../lib/taskView'
 import type { Column, GroupBoard, GroupBoardColumn, KanbanView, Task } from '../types'
 
+// Texto de erro amigável (esconde o genérico "HTTP 400").
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
+// Colunas na ordem do quadro (por `position`), sem alterar a lista original.
 const sortCols = (cols: Column[]) => [...cols].sort((a, b) => a.position - b.position)
+// Chave do navegador que lembra qual view do quadro estava ativa em cada lista.
 const viewKey = (projectId: number) => `kaguya:kanban:active-view:${projectId}`
 
 /** Concluir ao soltar na coluna de concluídas. Com subtarefas abertas o servidor pede confirmação da cascata. */
@@ -43,6 +46,7 @@ async function completeOnDrop(taskId: number): Promise<boolean> {
   return true
 }
 
+// Dados e ações de uma coluna do quadro; `sort` só existe no quadro de uma lista (coluna arrastável).
 interface ColumnProps {
   id: string
   name: string
@@ -62,6 +66,7 @@ interface ColumnProps {
   sort?: { setNodeRef: (el: HTMLElement | null) => void; style: CSSProperties; grip: ReactNode }
 }
 
+// Uma coluna do quadro: cabeçalho (nome, contagem, medidor de capacidade), cartões e o botão de adicionar.
 function KanbanColumn({ id, name, count, sub, done, isOver, capacity, cards, activeId, cardProps, onOpen, onAdd, onEdit, sort }: ColumnProps) {
   // O corpo é um alvo de soltura: pega colunas vazias e o espaço abaixo dos cards.
   const { setNodeRef } = useDroppable({ id })
@@ -126,6 +131,7 @@ function Overlay({ task, projectName }: { task: Task | undefined; projectName?: 
 
 // ── Kanban de uma lista ───────────────────────────────────────────────────────
 
+// Quadro Kanban de UMA lista: colunas editáveis, views salvas, filtros e arrastar cartões e colunas.
 export function KanbanScreen({ projectId }: { projectId: number }) {
   const k = useKaguya()
   const project = k.projects.find((p) => p.id === projectId)
@@ -141,6 +147,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   const [managerOpen, setManagerOpen] = useState(false)
   const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS)
   const [activeId, setActiveId] = useState<number | null>(null)
+  // `activeId` = cartão sendo arrastado; `overCol` = coluna sob ele (destaca onde vai cair).
   const [overCol, setOverCol] = useState<number | null>(null)
   const [copySource, setCopySource] = useState('')
   const [copying, setCopying] = useState(false)
@@ -197,6 +204,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
 
   const colIds = useMemo(() => new Set(columns.map((c) => c.id)), [columns])
 
+  // Descobre a coluna de um alvo de soltura: a própria coluna (id "col:N") ou a coluna do cartão sobre o qual soltou (sem coluna válida = a primeira).
   const colOf = (overId: string | number): number | null => {
     if (typeof overId === 'string') return overId.startsWith('col:') ? Number(overId.slice(4)) : null
     const t = tasks.find((x) => x.id === overId)
@@ -225,6 +233,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
     }
   }
 
+  // Soltar: reordena coluna, ou move/reordena o cartão (otimista; volta atrás se o servidor recusar). Soltar na coluna de concluídas conclui a tarefa.
   const onDragEnd = async (e: DragEndEvent) => {
     const { active, over } = e
     setActiveId(null); setOverCol(null)
@@ -268,6 +277,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
     }
   }
 
+  // Copia nomes e ordem das colunas de outra lista para este quadro vazio.
   const copyFrom = async () => {
     setCopying(true)
     try {
@@ -390,10 +400,12 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   )
 }
 
+// Lista vazia estável (evita recalcular memos enquanto o quadro carrega).
 const NO_TASKS: Task[] = []
 
 // ── Quadro de um grupo (colunas unificadas por nome) ──────────────────────────
 
+// Quadro de um GRUPO: as colunas das listas são unificadas pelo nome; mover um cartão muda a coluna dentro da própria lista dele.
 export function GroupBoardScreen({ groupId }: { groupId: number }) {
   const k = useKaguya()
   const [board, setBoard] = useState<GroupBoard | null>(null)
@@ -418,6 +430,7 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
   useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const listName = useCallback((pid: number) => board?.lists.find((l) => l.id === pid)?.name ?? '', [board])
+  // Chave da coluna unificada a que uma coluna real pertence (null se não pertence a nenhuma).
   const keyOfColumn = (columnId: number | null): string | null => (columnId == null || !board ? null : board.columns.find((c) => c.members.some((m) => m.column_id === columnId))?.key ?? null)
   const keyOf = (overId: string | number): string | null => {
     if (typeof overId === 'string') return overId.startsWith('gcol:') ? overId.slice(5) : null
@@ -450,6 +463,7 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
   if (board.lists.length === 0) return <Page full><EmptyState icon="folder" title="Grupo vazio" hint="Adicione listas a este grupo pela barra lateral para ver o quadro." /></Page>
   if (board.columns.length === 0) return <Page full><EmptyState icon="kanban" title="Nenhuma lista tem quadro Kanban" hint="Crie colunas em pelo menos uma lista do grupo para ativar este quadro." /></Page>
 
+  // `known` = todas as colunas reais conhecidas; cartões fora delas caem no balde "Sem coluna" (somente leitura).
   const known = new Set(board.columns.flatMap((c) => c.members.map((m) => m.column_id)))
   const shown = (t: Task) => shownIds.has(t.id)
   const without = applyKanbanFilters(board.tasks.filter((t) => shown(t) && t.parent_id == null && (t.column_id == null || !known.has(t.column_id))), filters)
