@@ -228,3 +228,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 47 (frontend): marin/screens/Lists.tsx, marin/lib/schemas.ts, akane/types.ts (tsc ok; marin+akane 23 arq/245 testes)
 - lote 48 (frontend): violet/screens/Reflect.tsx (violet 9 arq/39 testes)
 - lote 49 (frontend): avisos/screens/Inbox.tsx (BookDetail e Goals já documentados) (tsc ok; avisos testes verdes)
+- lote 50 (frontend): makima/screens/Chat.tsx, kaguya/screens/Records.tsx (tsc ok; makima+kaguya 37 arq/389 testes)

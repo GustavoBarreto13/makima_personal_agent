@@ -24,6 +24,7 @@ export function Logbook() {
   const k = useKaguya()
   const [q, setQ] = useState('')
   const { state, retry } = useLoad(() => kaguyaApi.completed({ space: k.space, q: q.trim() || undefined, limit: 300 }), [k.rev, k.space, q])
+  // Agrupa as tarefas por dia de conclusão (usa o dia local que o servidor já calculou; senão corta o texto da data).
   const byDay = useMemo(() => {
     if (state.status !== 'ok') return []
     const m = new Map<string, Task[]>()
@@ -85,6 +86,7 @@ export function Trash() {
     }
   }
 
+  // Listas de apoio (vazias enquanto carrega) para os blocos abaixo não precisarem checar o estado toda hora.
   const data = items.state.status === 'ok' ? items.state.data : []
   const deletedLists = lists.state.status === 'ok' ? lists.state.data : []
 

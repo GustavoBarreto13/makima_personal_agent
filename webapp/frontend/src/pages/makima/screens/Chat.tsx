@@ -11,6 +11,7 @@ import { makimaApi } from '../makimaApi'
 import { actionText, formatClock, prefersTouchKeyboard, useLoad } from '../lib'
 import type { ChatAction, ChatMessage } from '../types'
 
+// Sugestões mostradas no chat do dia vazio: um toque e a pergunta já é enviada.
 const SUGGESTIONS = ['O que eu tenho hoje?', 'Quanto posso gastar este mês?', 'Resumo da minha semana']
 // Conversa dedicada a um aviso (spec 082): perguntas que fazem sentido sobre o que a Makima acabou de escrever.
 const THREAD_SUGGESTIONS = ['Por que você sugeriu isso?', 'Resume em duas linhas', 'Cria uma tarefa com isso']
@@ -23,6 +24,7 @@ let cache: { enabled: boolean; messages: ChatMessage[] } | null = null
 export const __resetChatCache = () => { cache = null }
 
 /** `threadId` (ex.: `aviso-41`) abre a conversa dedicada a um aviso; sem ele, é o chat do dia. */
+// (abaixo: carrega status do chat, histórico e, se for conversa de aviso, abre a sessão dedicada)
 export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: string }) {
   const { state, retry } = useLoad(async () => {
     // Na conversa de um aviso, abrir a sessão (fork do cron) é parte do carregamento; é idempotente.
@@ -34,18 +36,22 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     ])
     return { enabled: status.enabled, messages: hist.messages, title: thread?.title }
   })
+  // messages: o que aparece na tela (histórico + o que está sendo escrito agora); começa pelo cache para reabrir sem piscar.
   const [messages, setMessages] = useState<ChatMessage[]>(() => (threadId ? [] : cache?.messages ?? []))
-  const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
+  const [text, setText] = useState('')  // conteúdo da caixa de mensagem
+  const [sending, setSending] = useState(false)  // true enquanto a resposta está chegando (troca Enviar por Parar)
+  // Última mensagem que falhou (guardamos o texto para o botão "Tentar de novo").
   const [failed, setFailed] = useState<{ text: string; message: string } | null>(null)
-  const [unseen, setUnseen] = useState(0)
+  const [unseen, setUnseen] = useState(0)  // mensagens novas chegadas enquanto o usuário lia lá em cima
+  // Referências a elementos da tela e a valores que não devem causar novo desenho:
   const log = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
-  const nearBottom = useRef(true)
-  const abort = useRef<AbortController | null>(null)
-  const voice = useVoiceProvider()
-  const inset = useKeyboardInset()
+  const nearBottom = useRef(true)  // o usuário está perto do fim? (se sim, a tela acompanha a resposta)
+  const abort = useRef<AbortController | null>(null)  // permite cancelar a resposta em andamento (botão Parar)
+  const voice = useVoiceProvider()  // ditado por voz, quando o aparelho oferece
+  const inset = useKeyboardInset()  // altura do teclado do celular, para a barra de envio não ficar escondida
 
+  // enabled: o servidor do chat está ligado? (undefined = ainda não sabemos)
   const enabled = state.status === 'ok' ? state.data.enabled : threadId ? undefined : cache?.enabled
   const threadTitle = state.status === 'ok' ? state.data.title : undefined
   // O histórico do servidor entra UMA vez por carga, e nunca por cima de uma conversa em andamento
@@ -63,6 +69,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
   useEffect(() => { if (!threadId && enabled !== undefined) cache = { enabled, messages } }, [enabled, messages, threadId])
   useEffect(() => () => abort.current?.abort(), [])
 
+  // Rola até a última mensagem e zera o aviso de "mensagens novas".
   const toBottom = useCallback((smooth = false) => {
     const el = log.current
     if (!el) return
@@ -88,6 +95,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     el.style.height = `${el.scrollHeight}px`
   }, [text])
 
+  // Ao rolar, recalcula se o usuário ainda está perto do fim (limite NEAR_BOTTOM).
   const onScroll = () => {
     const el = log.current
     if (!el) return
@@ -95,6 +103,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     if (nearBottom.current) setUnseen(0)
   }
 
+  // Envia a mensagem: mostra já a bolha do usuário e uma bolha vazia da Makima que vai sendo preenchida pelo streaming.
   const send = useCallback(async (raw: string) => {
     const msg = raw.trim()
     if (!msg || sending) return
@@ -106,6 +115,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     const iso = new Date(stamp).toISOString()
     const botId = `a${stamp}`
     setMessages((m) => [...m, { id: `u${stamp}`, role: 'user', content: msg, actions: [], created_at: iso }, { id: botId, role: 'assistant', content: '', actions: [], created_at: iso }])
+    // patchBot altera só a bolha da Makima em andamento; dropEmptyBot a remove se nada chegou (erro ou parada).
     const patchBot = (fn: (m: ChatMessage) => ChatMessage) => setMessages((all) => all.map((m) => (m.id === botId ? fn(m) : m)))
     const dropEmptyBot = () => setMessages((all) => all.filter((m) => m.id !== botId || m.content))
     abort.current = new AbortController()
@@ -130,8 +140,10 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     }
   }, [sending, threadId])
 
+  // Botão Parar: cancela a requisição; o catch acima trata o AbortError como parada normal, não como falha.
   const stop = () => abort.current?.abort()
 
+  // Apaga o histórico do chat do dia (só o do app; a memória da Makima continua), com confirmação.
   const clear = async () => {
     const ok = await confirm({ title: 'Limpar a conversa do app?', body: 'O histórico daqui será apagado. O que a Makima sabe sobre você continua com ela.', confirmLabel: 'Limpar', danger: true })
     if (!ok) return
@@ -144,6 +156,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     }
   }
 
+  // Ditado: o texto falado é acrescentado ao que já estava digitado.
   const speak = async () => {
     if (!voice) return
     try { const said = (await voice()).trim(); if (said) setText((t) => (t ? `${t} ${said}` : said)) } catch { /* o provedor já avisa */ }
@@ -219,6 +232,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
   )
 }
 
+/** Uma mensagem do chat: três pontinhos enquanto a Makima ainda não escreveu, texto formatado e cartões das ações dos agentes. */
 function Bubble({ m, go }: { m: ChatMessage; go: (href: string) => void }) {
   const thinking = m.role === 'assistant' && !m.content
   return (
@@ -233,6 +247,7 @@ function Bubble({ m, go }: { m: ChatMessage; go: (href: string) => void }) {
   )
 }
 
+/** Cartão em português do que um agente fez durante a resposta; o toque abre a tela do agente. */
 function ActionCard({ action, go }: { action: ChatAction; go: (href: string) => void }) {
   const agent = action.agent ? getAgent(action.agent as AgentId) : null
   return (
