@@ -159,6 +159,7 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 | `get_episodes_for_season` | Lista episódios de uma temporada específica |
 | `set_episode_watched` | Marca/desmarca episódio **cumulativo** (≤ N ao marcar, ≥ N ao desmarcar) |
 | `set_season_watched` | Toggle de temporada inteira (marcar todos lançados / desmarcar todos) |
+| `start_rewatch` / `cancel_rewatch` | Abre / cancela uma rodada de reassistida (ver "Rewatching" abaixo) |
 
 ---
 
