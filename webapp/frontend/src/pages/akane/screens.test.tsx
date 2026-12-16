@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('./akaneApi', () => ({ akaneApi: api }))
 // As anotações moram na nota do filme no Caderno (spec 080, fatia 3b): a página lê e grava pela API da Kurisu.
-const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn() }))
+const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn(), itemMentions: vi.fn() }))
 vi.mock('../kurisu/kurisuApi', () => ({ kurisuApi: kurisu }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 
@@ -66,6 +66,8 @@ beforeEach(() => {
   kurisu.itemText.mockResolvedValue({ status: 'ok', note_id: 'n1', text: 'Rever com calma', hash: 'h1' })
   kurisu.putSection.mockResolvedValue({ status: 'ok', note_id: 'n1', text: '', hash: 'h2', warnings: [] })
   kurisu.openItemNote.mockResolvedValue({ status: 'ok', note: { id: 'n1' } })
+  // "Mencionado em" (ItemMentions) consulta a Kurisu ao abrir o detalhe; sem menções o bloco some.
+  kurisu.itemMentions.mockResolvedValue({ items: [] })
   api.watchLocations.mockResolvedValue({ status: 'ok', locations: [] })
   api.detail.mockResolvedValue(DETAIL)
   api.like.mockResolvedValue({ status: 'ok' })

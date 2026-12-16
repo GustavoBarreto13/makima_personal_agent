@@ -17,7 +17,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('./marinApi', () => ({ marinApi: api }))
 // As anotações moram na nota do anime no Caderno (spec 080, fatia 3b): a página lê e grava pela API da Kurisu.
-const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn() }))
+const kurisu = vi.hoisted(() => ({ itemText: vi.fn(), putSection: vi.fn(), openItemNote: vi.fn(), itemMentions: vi.fn() }))
 vi.mock('../kurisu/kurisuApi', () => ({ kurisuApi: kurisu }))
 
 import { MarinShell } from './MarinShell'
@@ -45,6 +45,8 @@ beforeEach(() => {
   kurisu.itemText.mockResolvedValue({ status: 'ok', note_id: 'n1', text: 'ótimo', hash: 'h1' })
   kurisu.putSection.mockResolvedValue({ status: 'ok', note_id: 'n1', text: '', hash: 'h2', warnings: [] })
   kurisu.openItemNote.mockResolvedValue({ status: 'ok', note: { id: 'n1' } })
+  // "Mencionado em" (ItemMentions) consulta a Kurisu ao abrir o detalhe; sem menções o bloco some.
+  kurisu.itemMentions.mockResolvedValue({ items: [] })
   api.list.mockResolvedValue([ANIME()])
   api.favorites.mockResolvedValue([])
   api.detail.mockImplementation(async () => detail())
