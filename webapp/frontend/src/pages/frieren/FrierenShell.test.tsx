@@ -253,7 +253,9 @@ describe('Diário', () => {
     await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('b1', 'l2'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
     await waitFor(() => expect(api.restoreSession).toHaveBeenCalledWith('b1', {
+      // O Desfazer também devolve o ciclo e a marca de releitura (campos que a sessão passou a ter).
       id: 'l2', date: '2026-10-06', page_start: 80, page_end: 100, pages_read: 20, session_notes: 'Fremen!',
+      cycle: 1, is_reread: false,
     }))
   })
 })
