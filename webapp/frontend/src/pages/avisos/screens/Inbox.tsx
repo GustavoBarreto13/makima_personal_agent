@@ -15,6 +15,7 @@ import { avisosApi, notifyChanged } from '../notificationsApi'
 import { makimaApi } from '../../makima/makimaApi'
 import type { ListView, Notice, ReadFilter } from '../types'
 
+// Texto do estado vazio (ícone, título e dica) de cada aba/filtro.
 type EmptyCopy = { icon: 'inbox' | 'mail' | 'archive'; title: string; hint: string }
 
 const EMPTY: Record<ListView, Record<ReadFilter, EmptyCopy>> = {
@@ -32,6 +33,7 @@ const EMPTY: Record<ListView, Record<ReadFilter, EmptyCopy>> = {
   },
 }
 
+// Opções do seletor Não lidas · Lidas.
 const READ_OPTIONS = [{ value: 'unread' as const, label: 'Não lidas' }, { value: 'read' as const, label: 'Lidas' }]
 
 export interface InboxProps {
@@ -50,6 +52,7 @@ export interface InboxProps {
 export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: InboxProps) {
   const navigate = useNavigate()
   const [items, setItems] = useState<Notice[]>([])
+  // Paginação por cursor: `cursor` é o id a partir do qual buscar mais (null = acabou); `more` = carregando mais.
   const [cursor, setCursor] = useState<number | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [more, setMore] = useState(false)
@@ -60,6 +63,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   // Em Arquivadas não há filtro de leitura; nas outras abas o par Não lidas · Lidas manda para o servidor.
   const readOpts = useMemo(() => (hasReadFilter(view) ? { read: filter === 'read' } : {}), [view, filter])
 
+  // Carrega a primeira página. Se já havia lista na tela, não volta para "carregando" (evita piscar ao recarregar).
   const load = useCallback(async () => {
     setState((s) => (s === 'ready' ? s : 'loading'))
     try {
@@ -72,9 +76,11 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }, [view, readOpts])
 
+  // Trocar de aba ou de Não lidas/Lidas limpa o filtro por agente.
   useEffect(() => { setAgentFilter(null) }, [view, filter])
   useEffect(() => { void load() }, [load, rev])
 
+  // Próxima página; ignora ids repetidos (um aviso novo pode ter deslocado a paginação).
   const loadMore = async () => {
     if (!cursor) return
     setMore(true)
@@ -89,6 +95,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }
 
+  // Atualização otimista: muda o aviso na lista e no painel de leitura sem esperar o servidor.
   const patchLocal = useCallback((id: number, patch: Partial<Notice>) => {
     setItems((cur) => cur.map((n) => (n.id === id ? { ...n, ...patch } : n)))
     setDetail((d) => (d && d.id === id ? { ...d, ...patch } : d))
@@ -112,6 +119,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     return () => { alive = false }
   }, [selectedId, patchLocal, view, goto])
 
+  // Alterna lido/não lido: aplica na hora e (mais abaixo, no catch) desfaz se o servidor recusar.
   const toggleRead = useCallback(async (n: Notice) => {
     const read = !n.read
     patchLocal(n.id, { read, read_at: read ? new Date().toISOString() : null })

@@ -21,9 +21,12 @@ import { fmtMinutes } from '../lib/taskView'
 import { safe, useLoad } from '../lib/useLoad'
 import type { Calendar, ExperimentDue, FocusDayStats, MyDayResponse, Task, TimeBucket } from '../types'
 
+// Saudação pela hora local do navegador.
 const greeting = (hour: number): string => (hour < 6 ? 'Boa madrugada' : hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite')
+// Texto de erro amigável: usa a mensagem da API; ignora o genérico "HTTP 500" e cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+/** Uma barra de tempo livre (Trabalho ou Livre): quanto sobra, em % do período, com aviso quando estoura. */
 function Bucket({ label, icon, bucket }: { label: string; icon: 'work' | 'personal'; bucket: TimeBucket }) {
   const v = bucketView(bucket)
   return (
@@ -53,6 +56,7 @@ export const streakOf = (days: FocusDayStats[]): number => {
   return n
 }
 
+/** Carrega o Meu Dia e mostra carregando/erro; o conteúdo real fica em `TodayBody`. */
 export function Today() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.myDay(), [k.rev])
@@ -99,6 +103,7 @@ function TodayBody({ data }: { data: MyDayResponse }) {
 
   const move = (t: Task, when: 'today' | 'tomorrow' | 'later') =>
     kaguyaApi.reschedule(t.id, when).then(k.reload).catch(() => toast('Não foi possível mover a tarefa.', { tone: 'error' }))
+  // Check-in do experimento de hoje, com "Desfazer" no aviso (remove o registro do dia).
   const checkin = async (e: ExperimentDue) => {
     try {
       await kaguyaApi.experiments.log(e.id, { period_date: k.today, done: true })
@@ -134,6 +139,8 @@ function TodayBody({ data }: { data: MyDayResponse }) {
       k.reload()
     }).catch(() => toast('Não foi possível liberar o horário.', { tone: 'error' }))
 
+  // Monta a lista de tarefas de uma seção. `pending` = botões Hoje/Amanhã/Depois; `suggestion` = botão Puxar;
+  // `plan` = linha arrastável até a linha do dia.
   const rows = (tasks: Task[], opts: { pending?: boolean; suggestion?: boolean; plan?: boolean } = {}) => (
     <ul className="kn-rows">
       {tasks.map((t) => {

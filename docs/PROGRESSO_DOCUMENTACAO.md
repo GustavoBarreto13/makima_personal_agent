@@ -166,3 +166,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - frontend: CatalogScreen (mai), CounselThread (violet), BriefingCard (komi) comentados
 - frontend mai: corrigido toISOString().slice(0,10) (UTC) → todayISO()/isoDate() em 5 arquivos (regra UTC-3 do CLAUDE.md); UpcomingScreen comentada; StatsScreen já documentada
 - frontend mai: AddSeriesModal, TweaksModal comentados
+- frontend: Today.tsx (kaguya) e Inbox.tsx (avisos) comentados
