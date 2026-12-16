@@ -27,6 +27,7 @@ interface Props {
   reorderable?: boolean
 }
 
+// Uma linha já "achatada" da árvore: a tarefa e o quanto ela é recuada (0 = tarefa-pai, 1 = subtarefa…).
 interface Visible { task: Task; depth: number }
 
 /** Linhas visíveis de um grupo, respeitando o que está expandido. */
@@ -50,26 +51,33 @@ function DndRow({ row, index, zone, dragging, children }: { row: Visible; index:
   return <>{children({ rowRef, grip, dropZone: zone, dragging })}</>
 }
 
+/** Lista de tarefas com seleção, teclado e arrastar para reordenar/aninhar. */
 export function TaskList({ groups, showProject, completed = [], reorderable }: Props) {
   const k = useKaguya()
   const deps = useMemo(() => ({ reload: k.reload }), [k.reload])
+  // Estados da tela: quais tarefas estão expandidas, quais selecionadas, a linha do cursor do teclado,
+  // quais grupos estão recolhidos e se a seção de concluídas está aberta.
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [cursor, setCursor] = useState<number>(-1)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
   const [showDone, setShowDone] = useState(false)
+  // Última linha clicada: âncora do Shift+clique (seleção em intervalo).
   const lastClicked = useRef<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   // ── Arrastar para reordenar/aninhar ──────────────────────────────────────────
   const sensors = useDndSensors()
+  // Posição vertical do ponteiro durante o arraste: decide se soltar vira "antes", "depois" ou "subtarefa".
   const pointerY = useRef(0)
   const [dragId, setDragId] = useState<number | null>(null)
   const [drop, setDrop] = useState<{ id: number; zone: DropZone } | null>(null)
+  // Todas as tarefas em ordem, usadas para calcular o corpo do movimento e o Desfazer.
   const tree = useMemo(() => groups.flatMap((g) => g.items), [groups])
   const trackPointer = useCallback((e: PointerEvent) => { pointerY.current = e.clientY }, [])
   useEffect(() => () => window.removeEventListener('pointermove', trackPointer), [trackPointer])
 
+  // Envia o movimento ao servidor e mostra um aviso com Desfazer (que devolve a tarefa à posição anterior).
   const applyMove = useCallback(async (id: number, body: MoveBody | null, label: string) => {
     if (!body) return
     const undo = restoreBody(tree, id)
@@ -80,6 +88,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     } catch (e) { toast(e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível mover a tarefa.', { tone: 'error' }) }
   }, [tree, k])
 
+  // Em qual terço da linha-alvo o ponteiro está (acima/meio/abaixo). Sem a linha no DOM, assume "depois".
   const zoneFor = (targetId: number): DropZone => {
     const el = document.querySelector(`[data-task-id="${targetId}"]`)
     if (!el) return 'after'
@@ -90,6 +99,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
   const onDragOver = (e: DragOverEvent) => {
     const over = e.over ? Number(e.over.id) : null
     const from = Number(e.active.id)
+    // Não dá para soltar em si mesma nem dentro de uma própria subtarefa (criaria um ciclo na árvore).
     if (over == null || over === from || isDescendant(tree, from, over)) { setDrop(null); return }
     const zone = zoneFor(over)
     setDrop((p) => (p && p.id === over && p.zone === zone ? p : { id: over, zone }))
@@ -101,6 +111,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     endDrag()
   }
 
+  // Grupos → linhas visíveis (respeita expandido/recolhido); `total` mantém a contagem mesmo recolhido.
   const sections = useMemo(
     () => groups.map((g) => ({ key: g.key, rows: collapsedGroups.has(g.key) ? [] : flatten(g.items, expanded), total: g.items.length })),
     [groups, expanded, collapsedGroups],
