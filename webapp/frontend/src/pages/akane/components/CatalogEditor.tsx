@@ -8,11 +8,13 @@ import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import type { Movie } from '../types'
 
+// Converte o texto do campo em número; campo vazio vira null (= "não informado"), não 0.
 const num = (s: string): number | null => (s.trim() === '' ? null : Number(s))
 
 export function CatalogEditor({ movie, onClose }: { movie: Movie; onClose: () => void }) {
   const akane = useAkane()
   const [title, setTitle] = useState(movie.title)
+  // Ano e duração ficam como texto enquanto se digita (campo numérico aceita vazio); só viram número ao salvar.
   const [year, setYear] = useState(movie.year ? String(movie.year) : '')
   const [runtime, setRuntime] = useState(movie.runtime ? String(movie.runtime) : '')
   const [director, setDirector] = useState(movie.director)
@@ -21,10 +23,13 @@ export function CatalogEditor({ movie, onClose }: { movie: Movie; onClose: () =>
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
+  // Aceita até 5 anos à frente: filmes anunciados ainda sem estreia.
   const maxYear = Number(akane.today.slice(0, 4)) + 5
+  // Alguma coisa mudou? (listas são comparadas pelo conteúdo, não pela referência).
   const dirty = title !== movie.title || year !== (movie.year ? String(movie.year) : '') || runtime !== (movie.runtime ? String(movie.runtime) : '')
     || JSON.stringify(director) !== JSON.stringify(movie.director) || JSON.stringify(genres) !== JSON.stringify(movie.genres) || overview !== (movie.overview ?? '')
 
+  // Valida tudo antes de enviar e junta os erros por campo; 1888 é o primeiro filme da história, 1500 min é o teto de duração aceito.
   const save = async () => {
     const e: Record<string, string> = {}
     const y = num(year)

@@ -20,8 +20,10 @@ export function ListForm({ list, onClose, onSaved }: {
   const [error, setError] = useState<{ field: 'name' | 'form'; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Mudou algo em relação à lista original (ou ao vazio, se for nova)?
   const dirty = name !== (list?.name ?? '') || description !== (list?.description ?? '') || ranked !== (list?.ranked ?? false)
 
+  // Cria ou edita. Na criação, o id novo é devolvido a quem chamou (onSaved) para poder abrir a lista; sem id do servidor, é falha.
   const save = async () => {
     const n = name.trim()
     if (!n) { setError({ field: 'name', message: 'Dê um nome à lista.' }); return }

@@ -8,18 +8,21 @@ import { avisosApi } from '../notificationsApi'
 import type { Channel, KindPref, PrefsPayload } from '../types'
 import { AgentMark } from '../components/AgentMark'
 
+// Nome mostrado de cada canal extra (a Central é sempre ligada e fica à parte).
 const CHANNEL_LABEL: Record<Channel, string> = { push: 'Push no app', whatsapp: 'WhatsApp', discord: 'Discord', telegram: 'Telegram' }
 
 export function Channels() {
   const [data, setData] = useState<PrefsPayload | null>(null)
   const [error, setError] = useState(false)
 
+  // Busca as preferências; em falha mostra o estado de erro com "Tentar de novo".
   const load = useCallback(() => {
     setError(false)
     avisosApi.prefs().then(setData).catch(() => setError(true))
   }, [])
   useEffect(load, [load])
 
+  // Atualização otimista: a chave muda na hora; se o servidor recusar, volta ao valor anterior (pref) e avisa.
   const change = async (pref: KindPref, channel: Channel, on: boolean) => {
     const next = on ? [...pref.channels, channel] : pref.channels.filter((c) => c !== channel)
     setData((cur) => cur && { ...cur, kinds: cur.kinds.map((k) => (k.kind === pref.kind ? { ...k, channels: next, customized: true } : k)) })

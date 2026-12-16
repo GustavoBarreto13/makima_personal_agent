@@ -8,21 +8,26 @@ import { norm } from '../lib/log'
 import { marinApi } from '../marinApi'
 import type { Anime } from '../types'
 
+// A vitrine do Início comporta no máximo 4 favoritos.
 const MAX = 4
 
 export function FavoritesPicker({ current, onClose }: { current: Anime[]; onClose: () => void }) {
   const marin = useMarin()
+  // 'picked' guarda os ids marcados; começa com os favoritos atuais.
   const [picked, setPicked] = useState<string[]>(current.map((a) => a.id))
   const [q, setQ] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // Busca ignorando acento e maiúsculas (norm) sobre o catálogo que o app já carregou.
   const shown = useMemo(() => {
     const n = norm(q)
     return marin.animes.filter((a) => !n || norm(a.title).includes(n))
   }, [marin.animes, q])
 
+  // Marca/desmarca; no limite de 4, novas marcações são ignoradas (desmarcar libera vaga).
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= MAX ? cur : [...cur, id]))
 
+  // Grava a lista completa de favoritos de uma vez e recarrega o app para a vitrine refletir.
   const save = async () => {
     setSaving(true)
     try {
@@ -40,6 +45,7 @@ export function FavoritesPicker({ current, onClose }: { current: Anime[]; onClos
     <Modal
       title="Escolher favoritos"
       onClose={onClose}
+      // Mudou algo em relação aos favoritos atuais? Então o Modal pede confirmação antes de descartar.
       dirty={JSON.stringify(picked) !== JSON.stringify(current.map((a) => a.id))}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
     >
