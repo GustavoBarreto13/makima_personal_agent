@@ -9,11 +9,13 @@ import {
   CARD_TITLES, cardSummary, findCards, nearestDropLine, planMove, renderCard, stepDropLine, type CardKey, type CardSpan,
 } from '../../core/noteBlocks'
 
+// Opções da extensão: por ora só o aviso de "o usuário quer editar este cartão".
 export interface BlockCardsOptions {
   /** Abre o editor do cartão (o modal da tela). `inner` é o conteúdo sem o `> ` externo. */
   onEdit: (key: CardKey, inner: string) => void
 }
 
+// Namespace do SVG: elementos SVG criados via DOM precisam dele (senão o navegador os trata como HTML comum).
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 /** Ícones inline (traços Lucide, o mesmo conjunto do DS): o CodeMirror não monta React dentro de widgets. */
@@ -31,6 +33,7 @@ const PATHS: Record<string, string[]> = {
   estantes: ['M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20'],
 }
 
+// Monta um <svg> com os traços do ícone `name`; o grip (alça) usa traço mais grosso para ficar visível.
 function icon(name: string, size = 16): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
@@ -50,6 +53,7 @@ function icon(name: string, size = 16): SVGSVGElement {
   return svg
 }
 
+// Botão pequeno do cartão: `label` serve de nome para leitor de tela e de dica ao passar o mouse.
 function button(cls: string, name: string, label: string): HTMLButtonElement {
   const b = document.createElement('button')
   b.type = 'button'
@@ -60,6 +64,7 @@ function button(cls: string, name: string, label: string): HTMLButtonElement {
   return b
 }
 
+// Procura o cartão no texto ATUAL (posições mudam a cada edição, então nunca guardamos o achado antigo).
 function liveCard(view: EditorView, key: CardKey): CardSpan | undefined {
   return findCards(view.state.doc.toString()).find((c) => c.key === key)
 }
@@ -94,10 +99,12 @@ function slotTop(view: EditorView, line: number): number {
   return view.documentTop + view.lineBlockAt(doc.line(line + 1).from).top - edge
 }
 
+// Depois de mover, devolve o foco à alça do cartão (ele foi recriado), para continuar com o teclado.
 function refocusGrip(view: EditorView, key: CardKey) {
   requestAnimationFrame(() => view.dom.querySelector<HTMLElement>(`.nb-card[data-key="${key}"] .nb-card-grip`)?.focus())
 }
 
+// O cartão desenhado no lugar do bloco Markdown. É um widget do CodeMirror (DOM puro, sem React).
 class CardWidget extends WidgetType {
   constructor(
     readonly key: CardKey,
@@ -107,10 +114,12 @@ class CardWidget extends WidgetType {
     readonly onEdit: BlockCardsOptions['onEdit'],
   ) { super() }
 
+  // Se nada visível mudou, o CodeMirror reaproveita o DOM em vez de recriar (evita piscar e perder o foco).
   eq(o: CardWidget) {
     return o.key === this.key && o.src === this.src && o.canUp === this.canUp && o.canDown === this.canDown
   }
 
+  // Constrói o cartão: cabeçalho (alça, ícone, título, contagem, ações) + até 3 itens de prévia e os eventos.
   toDOM(view: EditorView) {
     const key = this.key
     const inner = this.src.split('\n').slice(1).map((l) => l.replace(/^>[ \t]?/, '')).join('\n').replace(/^\s*\n/, '').replace(/\s+$/, '')
@@ -170,6 +179,7 @@ class CardWidget extends WidgetType {
       wrap.append(empty)
     }
 
+    // Move o cartão um bloco para cima/baixo (um único dispatch = um único desfazer).
     const step = (dir: -1 | 1) => {
       const md = view.state.doc.toString()
       const card = findCards(md).find((c) => c.key === key)
@@ -238,11 +248,14 @@ class CardWidget extends WidgetType {
     return wrap
   }
 
+  // true = o editor ignora eventos dentro do cartão; quem trata são os nossos listeners.
   ignoreEvent() { return true }
 }
 
+// Resultado de `build`: `deco` desenha tudo; `atomic` marca só os cartões fechados para o cursor pular por cima.
 interface Built { deco: DecorationSet; atomic: DecorationSet }
 
+// Percorre os cartões da nota: com o cursor dentro mostra o Markdown cru (moldurado); fora, troca por um widget de bloco.
 function build(state: EditorState, opts: BlockCardsOptions): Built {
   const md = state.doc.toString()
   const cards = findCards(md)
@@ -271,6 +284,7 @@ function build(state: EditorState, opts: BlockCardsOptions): Built {
   return { deco: Decoration.set(deco, true), atomic: Decoration.set(atomic, true) }
 }
 
+// Extensão do CodeMirror que ativa os cartões. Recalcula só quando o texto ou a seleção mudam.
 export function blockCards(opts: BlockCardsOptions): Extension {
   const field = StateField.define<Built>({
     create: (state) => build(state, opts),
