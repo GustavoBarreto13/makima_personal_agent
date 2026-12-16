@@ -96,3 +96,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Nami: `tools_rag.py` é stub não registrado; menções obsoletas a BigQuery trocadas por PostgreSQL em docstrings/comentários.
 - Scheduler (24 jobs) e variáveis de ambiente (varredura código → docs) conferidos; `RAG_DEFAULT_CONSUMER` documentada no Kurisu.
 - Pendente: releitura frase a frase de Akane, Kurisu, Nami, Marin; comentários internos do código só por varredura de docstrings.
+- Akane, Nami, Marin e Kurisu (`AGENTS.md`) relidos inteiros e conferidos contra o código (tabelas, tools, constantes, jobs). Correções: `AKANE_CITY_ID`, tabelas de compras/empréstimos pessoais da Nami, BigQuery no RAG da Kurisu. Pendente: Komi, Journal, README/ROADMAP/CHANGELOG, comentários internos do código.
