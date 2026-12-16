@@ -17,6 +17,7 @@ import type { Task } from '../types'
 import { BulkBar } from './BulkBar'
 import { TaskRow } from './TaskRow'
 
+// Propriedades da lista: os grupos já ordenados/filtrados vêm da tela.
 interface Props {
   groups: Group<Task>[]
   /** Mostra o nome da lista em cada linha (visões que cruzam listas). */
@@ -42,7 +43,9 @@ function flatten(tasks: Task[], expanded: Set<number>, depth = 0): Visible[] {
 function DndRow({ row, index, zone, dragging, children }: { row: Visible; index: number; zone: DropZone | null; dragging: boolean; children: (p: { rowRef: (n: HTMLLIElement | null) => void; grip: React.ReactNode; dropZone: DropZone | null; dragging: boolean }) => React.ReactNode }) {
   const drag = useDraggable({ id: row.task.id })
   const drop = useDroppable({ id: row.task.id })
+  // Junta as duas refs (arrastável + alvo de soltura) no mesmo elemento <li>.
   const rowRef = (n: HTMLLIElement | null) => { drag.setNodeRef(n); drop.setNodeRef(n) }
+  // Alça de arrastar (também acessível por teclado com Alt + setas).
   const grip = (
     <button type="button" className="kn-grip" aria-label={`Arrastar “${row.task.title}” (ou use Alt + setas)`} {...drag.attributes} {...drag.listeners} data-index={index}>
       <Icon name="drag" size={14} />
@@ -54,27 +57,31 @@ function DndRow({ row, index, zone, dragging, children }: { row: Visible; index:
 /** Lista de tarefas com seleção, teclado e arrastar para reordenar/aninhar. */
 export function TaskList({ groups, showProject, completed = [], reorderable }: Props) {
   const k = useKaguya()
+  // Dependências das ações em lib/actions: só precisam de `reload` para atualizar a tela.
   const deps = useMemo(() => ({ reload: k.reload }), [k.reload])
   // Estados da tela: quais tarefas estão expandidas, quais selecionadas, a linha do cursor do teclado,
   // quais grupos estão recolhidos e se a seção de concluídas está aberta.
-  const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
-  const [selected, setSelected] = useState<Set<number>>(() => new Set())
-  const [cursor, setCursor] = useState<number>(-1)
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
-  const [showDone, setShowDone] = useState(false)
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set()) // ids com subtarefas abertas
+  const [selected, setSelected] = useState<Set<number>>(() => new Set()) // ids selecionados
+  const [cursor, setCursor] = useState<number>(-1) // índice da linha do teclado (-1 = nenhuma)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set()) // chaves dos grupos recolhidos
+  const [showDone, setShowDone] = useState(false) // seção de concluídas aberta?
   // Última linha clicada: âncora do Shift+clique (seleção em intervalo).
   const lastClicked = useRef<number | null>(null)
+  // Raiz da lista (alvo do teclado).
   const listRef = useRef<HTMLDivElement>(null)
 
   // ── Arrastar para reordenar/aninhar ──────────────────────────────────────────
   const sensors = useDndSensors()
   // Posição vertical do ponteiro durante o arraste: decide se soltar vira "antes", "depois" ou "subtarefa".
   const pointerY = useRef(0)
-  const [dragId, setDragId] = useState<number | null>(null)
-  const [drop, setDrop] = useState<{ id: number; zone: DropZone } | null>(null)
+  const [dragId, setDragId] = useState<number | null>(null) // tarefa em arrasto
+  const [drop, setDrop] = useState<{ id: number; zone: DropZone } | null>(null) // alvo atual da soltura e a zona (antes/depois/filha)
   // Todas as tarefas em ordem, usadas para calcular o corpo do movimento e o Desfazer.
   const tree = useMemo(() => groups.flatMap((g) => g.items), [groups])
+  // Guarda a altura do ponteiro enquanto arrasta.
   const trackPointer = useCallback((e: PointerEvent) => { pointerY.current = e.clientY }, [])
+  // Ao desmontar, garante que o ouvinte do ponteiro não fique solto.
   useEffect(() => () => window.removeEventListener('pointermove', trackPointer), [trackPointer])
 
   // Envia o movimento ao servidor e mostra um aviso com Desfazer (que devolve a tarefa à posição anterior).
@@ -95,7 +102,9 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     const r = el.getBoundingClientRect()
     return zoneAt((pointerY.current - r.top) / (r.height || 1))
   }
+  // Começou a arrastar: guarda a tarefa e passa a seguir o ponteiro.
   const onDragStart = (e: DragStartEvent) => { setDragId(Number(e.active.id)); setDrop(null); window.addEventListener('pointermove', trackPointer) }
+  // Passando sobre outra linha: calcula a zona de soltura.
   const onDragOver = (e: DragOverEvent) => {
     const over = e.over ? Number(e.over.id) : null
     const from = Number(e.active.id)
@@ -104,7 +113,9 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     const zone = zoneFor(over)
     setDrop((p) => (p && p.id === over && p.zone === zone ? p : { id: over, zone }))
   }
+  // Encerra o arraste e limpa o estado.
   const endDrag = () => { window.removeEventListener('pointermove', trackPointer); setDragId(null); setDrop(null) }
+  // Soltou: se há alvo válido, envia o movimento ao servidor.
   const onDragEnd = (e: DragEndEvent) => {
     const from = Number(e.active.id)
     if (drop) void applyMove(from, moveBody(tree, from, drop.id, drop.zone), drop.zone === 'child' ? 'Virou subtarefa.' : 'Tarefa movida.')
@@ -116,7 +127,9 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     () => groups.map((g) => ({ key: g.key, rows: collapsedGroups.has(g.key) ? [] : flatten(g.items, expanded), total: g.items.length })),
     [groups, expanded, collapsedGroups],
   )
+  // Todas as linhas visíveis, em ordem (índice = posição do cursor do teclado).
   const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections])
+  // Busca rápida de tarefa por id entre as linhas visíveis.
   const byId = useMemo(() => new Map(rows.map((r) => [r.task.id, r.task])), [rows])
 
   // Se a tela recarrega e a tarefa selecionada sumiu, tira da seleção.
@@ -127,6 +140,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     })
   }, [byId])
 
+  // Abre/fecha as subtarefas de uma tarefa.
   const toggleExpand = useCallback((id: number) => setExpanded((cur) => {
     const next = new Set(cur)
     if (next.has(id)) next.delete(id)
@@ -134,6 +148,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     return next
   }), [])
 
+  // Seleciona/desmarca; com Shift seleciona o intervalo desde o último clique.
   const select = useCallback((id: number, e?: MouseEvent) => {
     setSelected((cur) => {
       const next = new Set(cur)
@@ -148,6 +163,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     lastClicked.current = id
   }, [rows])
 
+  // Menu de contexto da linha (mover/aninhar só na ordem manual).
   const menuFor = useCallback((t: Task) => [
     { id: 'open', label: 'Abrir', onSelect: () => k.openTask(t.id) },
     ...(reorderable ? [
@@ -165,6 +181,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     { id: 'del', label: 'Excluir', onSelect: () => void act.deleteTasks(deps, [t]) },
   ], [k, deps, reorderable, tree, applyMove])
 
+  // Atalhos de teclado da lista (ignorados enquanto se digita num campo).
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement
     if (target.closest('input, textarea, select, [contenteditable="true"]')) return
@@ -176,6 +193,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
       void applyMove(cur.id, body, e.key === 'ArrowRight' ? 'Virou subtarefa.' : 'Tarefa movida.')
       return
     }
+    // Move o cursor uma linha (d = ±1), sem sair dos limites.
     const move = (d: number) => { e.preventDefault(); setCursor(Math.min(rows.length - 1, Math.max(0, (cursor < 0 ? (d > 0 ? -1 : rows.length) : cursor) + d))) }
     switch (e.key) {
       case 'ArrowDown': return move(1)
@@ -204,14 +222,17 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     }
   }
 
+  // Objetos das tarefas selecionadas (alimentam a barra de ação em massa).
   const selectedTasks = [...selected].map((id) => byId.get(id)).filter((t): t is Task => !!t)
 
+  // Com ordem manual, a linha ganha alça de arrastar; senão, linha simples.
   const renderRow = (r: Visible, i: number) => (reorderable ? (
     <DndRow key={r.task.id} row={r} index={i} zone={drop?.id === r.task.id ? drop.zone : null} dragging={dragId === r.task.id}>
       {(p) => rowFor(r, i, p)}
     </DndRow>
   ) : rowFor(r, i))
 
+  // Desenha uma linha de tarefa, com as opções de arrasto quando houver.
   const rowFor = (r: Visible, i: number, dnd?: { rowRef: (n: HTMLLIElement | null) => void; grip: React.ReactNode; dropZone: DropZone | null; dragging: boolean }) => (
     <TaskRow
       key={r.task.id}
@@ -236,8 +257,11 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
     />
   )
 
+  // `offset` converte o índice dentro do grupo no índice global das linhas.
   let offset = 0
+  // Tarefa em arrasto (para o fantasma que segue o cursor).
   const dragged = dragId != null ? findTask(tree, dragId) : undefined
+  // Corpo da lista: barra de seleção, grupos e linhas.
   const body = (
     <div className="kn-list" ref={listRef} role="tree" aria-label="Tarefas" tabIndex={0} onKeyDown={onKeyDown}>
       {selectedTasks.length > 0 && (
