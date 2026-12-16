@@ -129,7 +129,7 @@ Valores fora do enum (vindos do Gemini) são normalizados: `category` → `Other
 `classify_emails(emails)` chama `genai.Client(api_key=GEMINI_API_KEY).models.generate_content`
 com `response_mime_type="application/json"` e `response_schema` (array de
 `{uid, category, priority, summary, action}`). Modelo: `GEMINI_MODEL` (default
-`gemini-2.5-flash`; o script base do n8n usava `gemini-2.0-flash`).
+`gemini-4-hydrogen`, o mesmo dos agentes).
 
 - System prompt + as 10 diretrizes de categorização são **cópia verbatim** do base
   (`n8n-python-scripts/lucy_email_agent/main.py`).
