@@ -55,14 +55,17 @@ def run(dry_run: bool = False) -> dict:
          ORDER BY t.due_date, t.id
         """
     )
+    # Contadores devolvidos ao chamador (e usados nos testes); `errors` guarda os ids que falharam para investigar.
     resultado = {"found": len(eventos), "closed": 0, "errors": []}
     log.info("%d evento(s) de dias passados abertos%s", len(eventos), " (dry-run)" if dry_run else "")
 
+    # Um evento por vez, cada um na própria transação: uma falha não desfaz nem impede os demais.
     for ev in eventos:
         if dry_run:
             log.info("  [dry-run] #%s %s — %s", ev["id"], ev["due_date"], ev["title"])
             continue
         try:
+            # cascade=True fecha também subtarefas abertas; evento não tem "pergunta de confirmação" porque ninguém vai concluí-lo à mão.
             r = complete_task(ev["id"], cascade=True)
             if r.get("status") == "ok":
                 resultado["closed"] += 1
@@ -82,6 +85,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Fecha eventos da Kaguya de dias passados.")
     parser.add_argument("--dry-run", action="store_true", help="só lista, não grava")
     args = parser.parse_args()
+    # Código 1 faz o runner do scheduler registrar erro e alertar; eventos que falharam ficam abertos e entram de novo amanhã.
     return 1 if run(dry_run=args.dry_run)["errors"] else 0
 
 

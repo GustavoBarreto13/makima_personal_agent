@@ -38,6 +38,7 @@ def _como_texto(valor: object) -> str | None:
     """
     if isinstance(valor, (date, datetime)):
         return valor.isoformat()
+    # Qualquer outro tipo passa direto; o isinstance acima cobre date e datetime (datetime é subclasse de date).
     return valor  # type: ignore[return-value]
 
 
@@ -56,6 +57,7 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
         Newsletters não entram em ``emails`` (ficam na Central de Avisos); só são contadas.
         Em falha: ``{"status": "error", "message": ...}``.
     """
+    # Sem dia informado, "ontem" no fuso de São Paulo (o digest da manhã resume o dia anterior).
     dia = dia or yesterday_local_date()
     try:
         with get_conn() as conn:
@@ -66,6 +68,7 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
                            action, summary, subcategory
                     FROM lucy_emails
                     WHERE received_date = %s
+                    -- Urgentes primeiro (alta, média, depois o resto); empate pela hora em que foram classificados
                     ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
                              classified_at
                     """,
@@ -75,17 +78,21 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
     except Exception as exc:  # noqa: BLE001 — a tool nunca levanta: devolve o erro para o agente
         return {"status": "error", "message": f"Não consegui ler lucy_emails: {exc}"}
 
+    # Contagens e lista são montadas na mesma passada: newsletter só é contada, o resto é detalhado (até o teto).
     emails: list[dict] = []
     newsletters = 0
     por_categoria: dict[str, int] = {}
     for (uid, nome, addr, assunto, cat, prio, acao, resumo, sub) in linhas:
+        # Newsletter já vai inteira para a Central de Avisos; repeti-la no digest só gastaria contexto do modelo.
         if sub == "Newsletter":
             newsletters += 1
             continue
+        # A contagem por categoria considera TODOS os e-mails; só o detalhe é limitado ao teto abaixo.
         por_categoria[cat] = por_categoria.get(cat, 0) + 1
         if len(emails) < _MAX_EMAILS:
             emails.append({
                 "uid": uid,
+                # Prefere o nome de exibição; sem ele, cai no endereço de e-mail.
                 "de": nome or addr,
                 "assunto": assunto,
                 "categoria": cat,
@@ -96,6 +103,7 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
     return {
         "status": "success",
         "dia": _como_texto(dia),
+        # `total` conta tudo (inclusive newsletters e e-mails cortados pelo teto), para o texto poder dizer "e mais N".
         "total": len(linhas),
         "newsletters": newsletters,
         "por_categoria": por_categoria,

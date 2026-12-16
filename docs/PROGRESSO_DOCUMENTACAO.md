@@ -190,3 +190,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 11: smoke de rotas (rag/hooks públicas), tools_dependencies. Suítes completas re-rodadas: front 1810 ok; back 3766 passed, 19 failed/23 errors só de Postgres.
 - lote 12: komi/briefing, universal_capture (+ doctest ok). Restam ~180 arquivos <5%.
 - lote 13: rag_local/embeddings, mcp_servers/makima/auth, kaguya/birthdays.
+- lote 14: lucy/digest_hermes, kurisu/item_note_tools, scripts/close_past_events.

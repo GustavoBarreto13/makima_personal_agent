@@ -21,11 +21,13 @@ _SECTIONS = {
     ("akane", "movie"): ("anotacoes", "sessao"),
     ("komi", "person"): ("anotacoes",),
 }
+# Rótulo legível devolvido ao usuário (o nome interno da seção é minúsculo e sem acento).
 _LABEL = {"resenha": "Resenha", "anotacoes": "Anotações", "sessao": "Sessões"}
 
 
 def _as_list_items(texto: str) -> str:
     """Cada linha não vazia vira item de lista (`- texto`), sem duplicar marcador que já existe."""
+    # A Komi só lê itens de lista da seção; aqui cada linha vira um item sem duplicar o marcador `- ` já escrito.
     out = []
     for line in (texto or "").strip().splitlines():
         s = line.strip()
@@ -62,6 +64,7 @@ def anotar_no_item(agente: str, tipo: str, item_id: str, texto: str, secao: str 
     """
     from agents.kurisu.notes import entities  # noqa: PLC0415 — evita custo no import do módulo
 
+    # Normaliza antes de validar: o modelo pode mandar maiúsculas ou espaços sobrando.
     agente, tipo = (agente or "").strip().lower(), (tipo or "").strip().lower()
     allowed = _SECTIONS.get((agente, tipo))
     if not allowed:
@@ -72,6 +75,7 @@ def anotar_no_item(agente: str, tipo: str, item_id: str, texto: str, secao: str 
     if not (texto or "").strip():
         return {"status": "error", "message": "Faltou o texto a anotar."}
 
+    # Seção vazia = a principal do tipo (a 1ª da lista permitida).
     secao = (secao or "").strip().lower() or allowed[0]
     if secao not in allowed:
         opcoes = ", ".join(allowed)
@@ -85,11 +89,14 @@ def anotar_no_item(agente: str, tipo: str, item_id: str, texto: str, secao: str 
 
     if agente == "komi":
         texto = _as_list_items(texto)   # a Komi só lê itens de lista (`- …`) da seção; parágrafo ficaria só na nota
+    # A regra de verdade (achar a nota, escolher a seção, espelhar no campo do agente) vive em entities; aqui só validamos e repassamos.
     r = entities.append_to_item(agente, tipo, str(item_id).strip(), secao, texto, date=data or None, source="hermes")
+    # Em sucesso devolvemos só o que o modelo precisa dizer ao usuário; erro de entities passa como veio.
     if r.get("status") == "ok":
         return {"status": "ok", "note_id": r.get("note_id"), "section": _LABEL[secao], "text": r.get("text", ""),
                 "warnings": r.get("warnings", [])}
     return r
 
 
+# Lista que o registry do MCP junta ao domínio `kurisu`.
 ITEM_NOTE_TOOLS = [anotar_no_item]
