@@ -51,3 +51,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Komi AGENTS.md lido: tools (34) e tabelas (13) batem com código/schema; faltava o provedor da Kurisu (kurisu_note) na tabela de integrações — adicionado.
 - Yato AGENTS.md lido: tools, 7 checks, limite 60 dias, snapshot na confirmação, 14 apps e árvore do front batem; corrigida menção ao Layout.tsx (removido na 071).
 - Journal AGENTS.md lido: módulos, 26 tools (+CHAT_TOOLS), 13 tabelas (journal_*), deep links e funções citadas batem com o código; sem correções.
+- Marin AGENTS.md lido: constantes (JIKAN_DELAY, blacklist, 23 min), schema/ALTERs, rewatch, job de 6h, MAL env e funções citadas batem; sem correções. Faltam: kurisu, nami, frieren, akane, kaguya.
