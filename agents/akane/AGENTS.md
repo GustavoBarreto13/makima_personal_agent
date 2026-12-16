@@ -509,13 +509,15 @@ Emojis: 🎬 (filmes), 📽️ (sessão), ❤️ (favorito), ⭐ (nota), 🔁 (r
 # coordinator/agent.py
 from agents.akane.agent import akane_agent
 
-sub_agents=[nami_agent, kaguya_agent, kurisu_agent, frieren_agent, akane_agent]
+# create_makima(sub_agents=None) usa por padrão todos os especialistas (nami, kaguya, kurisu, frieren,
+# akane, marin, mai, komi, lucy, violet, yato); a Akane é só um deles.
 ```
 
 ```python
 # coordinator/main.py — _classify_domain()
 if any(w in t for w in ["filme", "assistir", "assisti", "cinema", "diretor",
-                          "letterboxd", "watchlist", "tmdb", "akane"]):
+                          "letterboxd", "watchlist", "tmdb", "akane", "animação",
+                          "vi ontem", "revi", "rewatch", "sessão de cinema"]):
     return "filmes"
 ```
 
