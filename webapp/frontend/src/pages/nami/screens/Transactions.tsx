@@ -11,17 +11,22 @@ import { makeTxSchema, windowFor } from '../lib/txSchema'
 import { namiApi } from '../namiApi'
 import type { Transaction } from '../types'
 
+// Quantos lançamentos a consulta traz por vez; se chegar nesse teto, a tela avisa que a lista foi cortada (`truncated`).
 const PAGE = 500
 
+/** Tela Lançamentos: busca no servidor + filtros do padrão; transferência abre o par (origem/destino). */
 export function Transactions() {
   const nami = useNami()
   const today = useMemo(() => todayISO(), [])
+  // O esquema depende das categorias e origens carregadas; recria só quando elas mudam.
   const schema = useMemo(() => makeTxSchema(nami.categories, nami.sources, today), [nami.categories, nami.sources, today])
   const [items, setItems] = useState<Transaction[]>([])
   const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading')
+  // True quando o servidor devolveu o teto (`PAGE`): pode haver mais lançamentos do que os mostrados.
   const [truncated, setTruncated] = useState(false)
   const [tries, setTries] = useState(0)
   const [filters, setFilters] = useState(false)
+  // Transferência aberta no modal de detalhe (ela tem duas pontas, então não abre o formulário comum).
   const [transfer, setTransfer] = useState<Transaction | null>(null)
   const c = useCollection(schema, items, { today })
 
@@ -83,8 +88,10 @@ export function Transactions() {
 /** Uma transferência é sempre um par: mostra de onde veio, para onde foi e apaga as duas pontas juntas. */
 function TransferInfo({ tx, siblings, onClose }: { tx: Transaction; siblings: Transaction[]; onClose: () => void }) {
   const nami = useNami()
+  // Convenção da Nami: a ponta de origem tem valor negativo e a de destino, positivo.
   const from = siblings.find((s) => s.valor < 0)
   const to = siblings.find((s) => s.valor > 0)
+  // Destino é um cartão = pagamento de fatura (abate a dívida do cartão, não é gasto nem receita).
   const paying = !!to?.card_id
   return (
     <Modal

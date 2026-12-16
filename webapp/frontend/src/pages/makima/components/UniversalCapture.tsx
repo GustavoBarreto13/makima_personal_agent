@@ -9,15 +9,19 @@ import { ApiError } from '../../../lib/api'
 import { makimaApi } from '../makimaApi'
 import type { CaptureKind, CapturePreview } from '../types'
 
+// Evento que o botão "Registrar" (FAB/sidebar) dispara na janela para levar o foco ao campo da captura.
 export const FOCUS_CAPTURE_EVENT = 'makima:capture-focus'
+// Frases de exemplo mostradas como dica de uso (uma de cada tipo).
 const EXAMPLES = ['gastei 32 no ifood', 'recebi 500 de freela', 'ligar pro contador amanhã', 'comprar presente @Bia dia 20']
 
+// Tipos que a captura entende; o usuário pode corrigir o tipo na prévia.
 const KIND_OPTIONS: { value: CaptureKind; label: string; icon: 'task' | 'expense' | 'income' }[] = [
   { value: 'task', label: 'Tarefa', icon: 'task' },
   { value: 'expense', label: 'Gasto', icon: 'expense' },
   { value: 'income', label: 'Receita', icon: 'income' },
 ]
 
+// Rascunho editável da prévia: o que o servidor entendeu, já no formato dos campos do formulário.
 interface Draft {
   kind: CaptureKind
   title: string
@@ -26,10 +30,13 @@ interface Draft {
   data: string
 }
 
+// Erros por campo, mostrados junto do campo (nunca um alerta genérico).
 type Errors = Partial<Record<'title' | 'valor', string>>
 
+// Gasto e receita compartilham os campos de dinheiro (valor, categoria); tarefa não tem.
 const isMoney = (k: CaptureKind) => k === 'expense' || k === 'income'
 
+/** Converte a prévia do servidor em rascunho; "vazio" vira tarefa para o campo nunca ficar sem tipo. */
 function draftFrom(p: CapturePreview): Draft {
   const f = p.fields
   return {
@@ -52,6 +59,7 @@ export function fieldsFrom(d: Draft): Record<string, unknown> {
   return { title: d.title.trim(), ...(d.data ? { due_date: d.data } : {}) }
 }
 
+/** Regras mínimas antes de salvar: texto obrigatório e, para dinheiro, um valor maior que zero. */
 export function validate(d: Draft): Errors {
   const e: Errors = {}
   if (!d.title.trim()) e.title = d.kind === 'task' ? 'Escreva o que precisa ser feito.' : 'Escreva uma descrição.'
@@ -59,6 +67,7 @@ export function validate(d: Draft): Errors {
   return e
 }
 
+/** Captura universal do Hub: uma frase vira tarefa, gasto ou receita, com prévia editável e Desfazer. */
 export function UniversalCapture({ onSaved }: { onSaved: () => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -87,16 +96,19 @@ export function UniversalCapture({ onSaved }: { onSaved: () => void }) {
     if (preview) previewBox.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus()
   }, [preview])
 
+  // Volta ao estado inicial e devolve o foco ao campo para registrar a próxima frase em seguida.
   const reset = () => {
     setText(''); setPreview(null); setDraft(null); setErrors({}); setError(null); setOffline(false)
     input.current?.focus()
   }
 
+  // Qualquer edição na prévia limpa os erros antigos (o usuário está corrigindo).
   const patch = (p: Partial<Draft>) => {
     setDraft((d) => (d ? { ...d, ...p } : d))
     setErrors({})
   }
 
+  // Sem resposta do servidor (offline) é diferente de resposta de erro: só no primeiro caso oferecemos guardar a frase como tarefa na fila.
   const understand = async () => {
     if (!text.trim() || busy) return
     setBusy(true); setError(null); setOffline(false)
@@ -132,6 +144,7 @@ export function UniversalCapture({ onSaved }: { onSaved: () => void }) {
     }
   }
 
+  // Salvar valida primeiro; as pessoas citadas (@) já confirmadas na prévia seguem junto para o vínculo com a Komi.
   const save = (e: FormEvent) => {
     e.preventDefault()
     if (!draft || busy) return
@@ -141,11 +154,13 @@ export function UniversalCapture({ onSaved }: { onSaved: () => void }) {
     void commit(draft, preview?.people.map((p) => p.id) ?? [])
   }
 
+  // Plano B sem rede: guarda a frase crua como tarefa no Inbox; a prévia/IA fica para quando houver conexão.
   const saveOffline = () => {
     const title = text.trim()
     if (title) void commit({ kind: 'task', title, valor: null, categoria: 'Inbox', data: '' }, [])
   }
 
+  // Ditado por voz (quando o app oferece um provedor): o texto falado é acrescentado ao que já estava escrito.
   const speak = async () => {
     if (!voice) return
     try {
@@ -155,6 +170,7 @@ export function UniversalCapture({ onSaved }: { onSaved: () => void }) {
   }
 
   const categories = preview?.options?.categories ?? []
+  // Tarefa entendida com pouca certeza: a prévia avisa para o usuário conferir a data/descrição.
   const lowConfidence = preview?.confidence === 'low' && draft?.kind === 'task'
 
   return (

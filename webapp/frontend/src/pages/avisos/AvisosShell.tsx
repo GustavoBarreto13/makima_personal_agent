@@ -19,15 +19,18 @@ import type { ListView, View } from './types'
 import { useUnreadCount } from './useUnreadCount'
 import './avisos.css'
 
+// A Central de Avisos pertence à Makima (não a um agente especialista): usa o retrato e as cores dela.
 const AGENT = getAgent('makima')
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'papel', label: 'Papel de carta' }]
 
+// Preferências salvas no aparelho: arte de fundo e o jeito de ler (fonte, tamanho) das newsletters.
 interface AvisosPrefs {
   art: string
   reader: ReaderPrefs
 }
 const DEFAULT_PREFS: AvisosPrefs = { art: 'papel', reader: DEFAULT_READER_PREFS }
 
+// Título e subtítulo da barra superior de cada tela.
 const TITLES: Record<View, [string, string]> = {
   notifications: ['Notificações', 'Digests, lembretes e alertas dos agentes'],
   newsletters: ['Newsletters', 'Para ler com calma'],
@@ -36,16 +39,20 @@ const TITLES: Record<View, [string, string]> = {
   senders: ['Remetentes', 'Quem manda newsletter'],
 }
 
+// Telas de lista (com abas lidas/não lidas e leitura) × telas de configuração (canais, remetentes).
 const isList = (v: View): v is ListView => v === 'notifications' || v === 'newsletters' || v === 'archived'
 
+/** Shell da Central de Avisos: a rota vive no hash (`#notificacoes`, `#newsletters/lidas/ler/<id>`…). */
 export function AvisosShell() {
   useDocumentTitle('Avisos · Makima', AGENT_TABS.makima.icon)
   const navigate = useNavigate()
   const [prefs, setPrefs] = usePrefs<AvisosPrefs>('avisos', DEFAULT_PREFS)
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
   const [rev, setRev] = useState(0)
+  // Contadores do sino e da aba Newsletters (atualizam quando algo muda, via `notifyChanged`).
   const { total, newsletters } = useUnreadCount()
 
+  // Voltar/avançar do navegador e links com # trocam a tela sem recarregar a página.
   useEffect(() => {
     const on = () => setRoute(routeFromHash(window.location.hash))
     window.addEventListener('hashchange', on)
@@ -53,6 +60,7 @@ export function AvisosShell() {
     return () => { window.removeEventListener('hashchange', on); window.removeEventListener('popstate', on) }
   }, [])
 
+  // `replace` troca a entrada do histórico (usado ao abrir/fechar a leitura, para o voltar não passar por estados intermediários).
   const goto = useCallback((to: Route, replace = false) => {
     setRoute(to)
     const hash = `#${hashFor(to)}`
@@ -64,6 +72,7 @@ export function AvisosShell() {
     window.scrollTo?.({ top: 0 })
   }, [])
 
+  // Mescla só o que mudou nas preferências de leitura, mantendo o resto.
   const onReader = useCallback((patch: Partial<ReaderPrefs>) => setPrefs({ reader: { ...prefs.reader, ...patch } }), [prefs.reader, setPrefs])
 
   // Ação principal: marcar tudo como lido (na visão atual), com Desfazer.

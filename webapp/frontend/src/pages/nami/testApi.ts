@@ -3,10 +3,12 @@
 
 import { vi } from 'vitest'
 
+// Fábrica de fatura de exemplo: `restante` é calculado (total − pago) para os testes nunca divergirem.
 const inv = (id: string, status: string, total: number, pago: number, items: object[]) => ({
   id, start: '2026-09-07', closing: '2026-10-06', due: '2026-10-13', total, pago, restante: +(total - pago).toFixed(2), status, items,
 })
 
+// Dados de exemplo compartilhados pelos testes (contas, cartões, faturas, plano…); valores fixos para as asserções.
 export const DATA = {
   accounts: [
     { id: 'a1', name: 'Itaú', type: 'corrente', balance_inicial: 2500, status: 'ativo' },
@@ -69,9 +71,11 @@ export const DATA = {
   },
 }
 
+// Tipo de um mock do vitest; `TestApi` mapeia o nome de cada chamada da `namiApi` para o seu mock.
 type Fn = ReturnType<typeof vi.fn>
 export type TestApi = Record<string, Fn>
 
+/** Cria a API simulada: um `vi.fn()` por chamada da `namiApi` (a lista de nomes precisa acompanhar a API real). */
 export function makeApi(): TestApi {
   const names = [
     'getAccounts', 'getCards', 'getCategories', 'getPlan', 'listTransactions', 'suggestEntry', 'getCardInvoices', 'getRecurringStatus', 'getStats',
@@ -82,6 +86,7 @@ export function makeApi(): TestApi {
     'createTransaction', 'createTransfer', 'updateTransaction', 'deleteTransaction', 'deleteTransfer', 'paySubscription', 'payCardBill', 'skipSubscriptionCycle',
     'createSubscription', 'updateSubscription', 'deleteSubscription', 'createAccount', 'updateAccount', 'deleteAccount', 'createCard', 'updateCard', 'deleteCard',
   ]
+  // Gera um mock vazio por nome; `resetApi` dá a resposta padrão de cada um.
   const api: TestApi = Object.fromEntries(names.map((n) => [n, vi.fn()]))
   api.exportTransactionsUrl = vi.fn(() => '/api/finances/transactions/export')
   return api

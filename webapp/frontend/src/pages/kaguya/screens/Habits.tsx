@@ -15,8 +15,10 @@ import type { Habit, HabitHeatDay, HabitSchedule, HabitTrend } from '../types'
 const TREND: Record<HabitTrend, { icon: 'trend-up' | 'trend-down' | 'forward'; label: string }> = {
   up: { icon: 'trend-up', label: 'subindo' }, down: { icon: 'trend-down', label: 'caindo' }, flat: { icon: 'forward', label: 'estável' },
 }
+// Mensagem útil do servidor, ou o texto padrão quando ela é só "HTTP 4xx".
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+/** Frequência em palavras: `fn` vezes a cada `fd` dias ("Todo dia", "3× por semana", "1× a cada 3 dias"). */
 export function freqText(fn: number, fd: number): string {
   if (fd === 1 && fn === 1) return 'Todo dia'
   if (fd === 7) return `${fn}× por semana`
@@ -24,6 +26,7 @@ export function freqText(fn: number, fd: number): string {
   return `${fn}× a cada ${fd} dias`
 }
 
+// Códigos de dia da semana do RRULE (iCalendar) → rótulo curto em português; `DAY_ORDER` mantém segunda a domingo.
 const DAY_LABEL: Record<string, string> = { MO: 'seg', TU: 'ter', WE: 'qua', TH: 'qui', FR: 'sex', SA: 'sáb', SU: 'dom' }
 const DAY_ORDER = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 
@@ -45,6 +48,7 @@ export function heatPoints(days: HabitHeatDay[], target: number | null) {
   })
 }
 
+/** Mapa de calor do ano do hábito (carrega o histórico sob demanda, ao abrir o cartão). */
 function History({ habit, year, today }: { habit: Habit; year: number; today: string }) {
   const { state } = useLoad(() => kaguyaApi.habitHistory(habit.id, year), [habit.id, year])
   if (state.status === 'loading') return <p className="ds-hint">Carregando histórico…</p>
@@ -52,12 +56,14 @@ function History({ habit, year, today }: { habit: Habit; year: number; today: st
   return <Heatmap year={year} daily={heatPoints(state.data, habit.target_value)} today={today} thresholds={[1, 34, 67, 100]} formatValue={(v) => `${v}% da meta`} label={`Check-ins de ${habit.name} em ${year}`} />
 }
 
+/** Cartão de um hábito: consistência, tendência, check-in do dia e histórico; hábitos com meta pedem o valor. */
 function HabitCard({ habit: h, onEdit, year, today, reload }: { habit: Habit; onEdit: (h: Habit) => void; year: number; today: string; reload: () => void }) {
   const k = useKaguya()
   const [value, setValue] = useState('')
   const [open, setOpen] = useState(false)
   const trend = TREND[h.trend]
 
+  // Executa a ação, limpa o campo e recarrega; erro vira toast (sem perder o que foi digitado).
   const run = async (fn: () => Promise<unknown>, fallback: string) => {
     try { await fn(); setValue(''); reload() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) }
   }
@@ -110,6 +116,7 @@ function HabitCard({ habit: h, onEdit, year, today, reload }: { habit: Habit; on
   )
 }
 
+/** Tela Hábitos: ativos e arquivados, com criar/editar; a consistência perdoa uma falha isolada (sem ofensiva). */
 export function Habits() {
   const k = useKaguya()
   const [tab, setTab] = useState<'ativos' | 'arquivados'>('ativos')
@@ -119,6 +126,7 @@ export function Habits() {
   const archived = useLoad(() => kaguyaApi.listArchivedHabits(), [k.rev])
   const done = useCallback(() => k.reload(), [k])
 
+  // Arquivar é reversível: restaurar devolve o hábito (com o histórico) à lista de ativos.
   const restore = async (id: number, name: string) => {
     try { await kaguyaApi.restoreHabit(id); k.reload(); toast(`“${name}” voltou aos hábitos.`, { tone: 'success' }) }
     catch (e) { toast(reason(e, 'Não foi possível restaurar o hábito.'), { tone: 'error' }) }

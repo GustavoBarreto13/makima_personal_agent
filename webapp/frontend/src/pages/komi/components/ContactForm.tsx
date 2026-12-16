@@ -9,8 +9,10 @@ import { INTERACTION, INTERACTION_ORDER } from '../lib/kinds'
 import { namesOf, norm, nameDetail } from '../lib/people'
 import type { InteractionKind, PersonRow, RecordSpace } from '../types'
 
+// Converte uma pessoa da lista no formato do seletor (nome, detalhe dos outros nomes e foto).
 const asOption = (p: PersonRow): PersonOption => ({ id: p.id, name: p.name, hint: nameDetail(p) || undefined, avatar: p.avatar_url })
 
+/** Modal de registrar um contato com uma pessoa (a mesma tela serve a linha rápida e o botão do perfil). */
 export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClose: () => void }) {
   const komi = useKomi()
   const [d, setD] = useState<ContactDraft>(initial)
@@ -20,6 +22,7 @@ export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClo
   const person = komi.people.find((p) => p.id === d.personId) ?? null
   const set = (patch: Partial<ContactDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
   const err = (field: string) => (error?.field === field ? error.message : null)
+  // Compara com o rascunho inicial: se nada mudou, fechar não pede confirmação.
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
 
   // Busca local (as pessoas já estão carregadas): por qualquer um dos nomes, só dentro do espaço escolhido no topo.
@@ -32,6 +35,7 @@ export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClo
       .map(asOption)
   }, [komi.people])
 
+  // Pessoa dos dois espaços herda o espaço escolhido no topo (padrão pessoal); as demais, o espaço delas.
   const submit = async () => {
     if (!person) { setError({ field: 'person', message: 'Escolha com quem foi o contato.' }); return }
     if (d.date > komi.today) { setError({ field: 'date', message: 'O contato precisa ser de hoje ou de antes.' }); return }

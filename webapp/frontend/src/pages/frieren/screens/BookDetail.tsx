@@ -25,6 +25,7 @@ import { STATUS, STATUS_ORDER } from '../lib/status'
 import { useLoad } from '../lib/useLoad'
 import type { ApiHistoryLog, Book, BookStatus, Session } from '../types'
 
+// A vitrine de favoritos do Início tem 4 vagas; para entrar outro livro, é preciso tirar um.
 const MAX_FAVORITES = 4
 
 /** Sessões do histórico no formato do Diário (para reaproveitar o editor e o excluir com "Desfazer"). */
@@ -34,6 +35,7 @@ export function toSessions(logs: ApiHistoryLog[], book: Book): Session[] {
     const cycle = Math.max(1, l.cycle ?? 1)
     const isReread = !!(l.is_reread || cycle > 1)
     const d = l.date.slice(0, 10)
+    // Marca "terminou" só no dia da conclusão (do ciclo atual ou da releitura); página inicial ≤ 1 = "começou"; o resto é progresso.
     const finishedDay = isReread ? book.rereadDates.includes(d) : (book.finished === d)
     const kind: Session['kind'] = finishedDay ? 'finished' : (l.page_start ?? 0) <= 1 ? 'started' : 'progress'
     return { id: l.id, date: d, bookId: book.id, title: book.title, author: book.author, pages: l.pages_read ?? 0, page, unit: book.unit, note: l.session_notes ?? '', cycle, isReread, kind }
@@ -45,6 +47,7 @@ function Review({ book }: { book: Book }) {
   return <ItemNoteField agent="frieren" type="book" id={book.id} section="resenha" label="Resenha" placeholder="O que esse livro deixou em você?" />
 }
 
+/** Detalhe do livro (`DetailPage`): situação, curtir, favoritar, releitura, resenha, sessões e marcações. */
 export function BookDetail({ id }: { id: string }) {
   const frieren = useFrieren()
   const { state, retry } = useLoad(async () => {
@@ -80,6 +83,7 @@ export function BookDetail({ id }: { id: string }) {
   const isFav = favIds.includes(book.id)
   const meta = STATUS[book.status]
 
+  // Trocar a situação é reversível: o toast oferece Desfazer, que volta ao status anterior.
   const changeStatus = async (next: BookStatus) => {
     if (next === book.status) return
     const prev = book.status
@@ -102,6 +106,7 @@ export function BookDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível curtir agora.', { tone: 'error' }) }
   }
 
+  // Favoritar mexe na lista inteira da vitrine (limite de `MAX_FAVORITES`); o Desfazer regrava a lista anterior.
   const toggleFavorite = async () => {
     if (!favorites) return
     if (!isFav && favIds.length >= MAX_FAVORITES) { toast(`A vitrine já tem ${MAX_FAVORITES} livros. Tire um no Início para abrir espaço.`); return }
@@ -113,6 +118,7 @@ export function BookDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível mudar a vitrine.', { tone: 'error' }) }
   }
 
+  // Excluir é um soft delete (some das telas, mas dá para restaurar), por isso o Desfazer funciona.
   const remove = async () => {
     const ok = await confirm({
       title: `Excluir “${book.title}”?`,
@@ -129,6 +135,7 @@ export function BookDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível excluir o livro.', { tone: 'error' }) }
   }
 
+  // Releitura abre um novo ciclo de leitura, sem apagar as sessões do ciclo anterior.
   const beginReread = async () => {
     try {
       await frierenApi.startReread(book.id)
@@ -137,6 +144,7 @@ export function BookDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível iniciar a releitura.', { tone: 'error' }) }
   }
 
+  // Cancelar a releitura volta o livro a "lido"; as sessões registradas no ciclo continuam no diário.
   const stopReread = async () => {
     const ok = await confirm({
       title: `Cancelar releitura de “${book.title}”?`,

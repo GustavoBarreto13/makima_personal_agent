@@ -40,6 +40,7 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
   const frieren = useFrieren()
   const [name, setName] = useState(shelf?.name ?? '')
   const [description, setDescription] = useState(shelf?.description ?? '')
+  // (a cor é guardada como matiz em texto; "neutral" é o cinza, sem matiz)
   // Estante antiga com cor no formato velho: mostra a cor equivalente selecionada.
   const initialColor = (() => {
     if (!shelf) return '195'
@@ -50,6 +51,7 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // Só o nome é obrigatório; a mesma tela cria (sem `shelf`) ou edita (com `shelf`).
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à estante.'); return }
     setSaving(true)
@@ -133,6 +135,7 @@ async function removeShelf(shelf: Shelf, books: Book[], reload: () => void, afte
   } catch { toast('Não foi possível excluir a estante.', { tone: 'error' }) }
 }
 
+/** Cartão de uma estante na grade: nome, contagem e as primeiras capas. */
 function ShelfCard({ shelf, books, onEdit }: { shelf: Shelf; books: Book[]; onEdit: () => void }) {
   const frieren = useFrieren()
   const [menu, setMenu] = useState(false)
@@ -164,6 +167,7 @@ function ShelfCard({ shelf, books, onEdit }: { shelf: Shelf; books: Book[]; onEd
   )
 }
 
+/** Grade de estantes (coleções manuais de livros), com criar/editar. */
 export function Shelves() {
   const frieren = useFrieren()
   const [form, setForm] = useState<{ shelf: Shelf | null } | null>(null)
@@ -192,6 +196,7 @@ function AddBooks({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
   const frieren = useFrieren()
   const [q, setQ] = useState('')
   const [added, setAdded] = useState<string[]>([])
+  // Candidatos: livros que ainda não estão na estante (nem foram adicionados agora), filtrados pela busca.
   const outside = useMemo(() => {
     const n = norm(q)
     return frieren.books
@@ -199,6 +204,7 @@ function AddBooks({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
       .filter((b) => !n || norm(b.title).includes(n) || norm(b.author).includes(n))
   }, [frieren.books, shelf.id, added, q])
 
+  // `added` guarda os ids adicionados nesta sessão: o livro some da lista na hora, sem esperar o recarregamento.
   const add = async (b: Book) => {
     try {
       await frierenApi.addToShelf(shelf.id, b.id)
@@ -225,6 +231,7 @@ function AddBooks({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
   )
 }
 
+/** Uma estante aberta: seus livros, adicionar e tirar (tirar pede confirmação e oferece Desfazer). */
 export function ShelfView({ id }: { id: string }) {
   const frieren = useFrieren()
   const [adding, setAdding] = useState(false)

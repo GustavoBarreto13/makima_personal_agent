@@ -7,14 +7,17 @@ import { Button, Chip, EmptyState, Icon, ProgressBar, SegmentedControl, Stars, S
 import { fmtDateLong, fmtDuration, fmtRelative, todayISO } from '../../../design/core/format'
 import { createWorkouts, fmtWorkoutMeta, TYPE_META, type Workout } from '../demoData'
 
+// Filtro da lista: todos, só os feitos ou só os planejados.
 type Filter = 'todos' | 'feitos' | 'planejados'
 
+/** Protótipo lista + detalhe lado a lado (dados fictícios de treinos). */
 export function LabSplit() {
   const today = useMemo(() => todayISO(), [])
   const all = useMemo(() => createWorkouts(today).slice(0, 40), [today])
   const [filter, setFilter] = useState<Filter>('todos')
   const [q, setQ] = useState('')
   const [id, setId] = useState<number | null>(null)
+  // No celular são duas telas: `open` decide se mostra o detalhe (true) ou a lista (false). No desktop as duas aparecem juntas.
   const [open, setOpen] = useState(false)
 
   const list = useMemo(() => all
@@ -22,6 +25,7 @@ export function LabSplit() {
     .filter((w) => `${w.title} ${w.place} ${w.type}`.toLowerCase().includes(q.trim().toLowerCase())), [all, filter, q])
   const sel = list.find((w) => w.id === id) ?? null
 
+  // Escolher um item guarda o id e, no celular, abre o detalhe.
   const pick = (w: Workout) => { setId(w.id); setOpen(true) }
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -66,6 +70,7 @@ export function LabSplit() {
   )
 }
 
+/** Painel de detalhe de um treino (com "Voltar" para a lista no celular). */
 function Detail({ w, today, onBack }: { w: Workout; today: string; onBack: () => void }) {
   const meta = TYPE_META[w.type]
   return (

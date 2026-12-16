@@ -10,32 +10,39 @@ import type { FilterRules, KanbanView, KanbanViewDisplay, SummaryMetric } from '
 import { FilterBuilder, SMARTLIST_FIELDS, useFilterLookups } from './FilterBuilder'
 import { DEFAULT_SLOTS } from './KanbanSummary'
 
+// Os 4 adornos que cada view liga/desliga no quadro (chave = nome gravado em `display.adornos`).
 const ADORNOS: { key: keyof KanbanViewDisplay['adornos']; label: string }[] = [
   { key: 'capacity_meter', label: 'Medidor de capacidade' }, { key: 'subtask_ring', label: 'Anel de subtarefas' },
   { key: 'summary_footer', label: 'Rodapé-resumo' }, { key: 'card_chips', label: 'Chips no card' },
 ]
+// Métricas possíveis no rodapé-resumo; a view guarda exatamente 3 (os "slots").
 const METRICS: { value: SummaryMetric; label: string }[] = [
   { value: 'abertas', label: 'Tarefas abertas' }, { value: 'tempo_estimado', label: 'Tempo estimado' }, { value: 'concluidas', label: 'Concluídas' },
   { value: 'concluidas_hoje', label: 'Concluídas hoje' }, { value: 'em_andamento', label: 'Em andamento' },
 ]
+// Visual da view de sistema "Completa": tudo ligado e as métricas padrão. Também é o ponto de partida de uma view nova.
 export const DEFAULT_DISPLAY: KanbanViewDisplay = {
   adornos: { capacity_meter: true, subtask_ring: true, summary_footer: true, card_chips: true },
   slots: DEFAULT_SLOTS,
 }
 
+// Mensagem útil do servidor, ou o texto padrão quando ela é só "HTTP 4xx".
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+/** Modal de criar/editar/excluir uma view do Kanban (adornos, 3 métricas e filtro opcional). */
 export function KanbanViewModal({ view, onClose, onSaved }: { view?: KanbanView; onClose: () => void; onSaved: () => void }) {
   const k = useKaguya()
   const lookups = useFilterLookups()
   const [name, setName] = useState(view?.name ?? '')
   const [adornos, setAdornos] = useState(view?.display.adornos ?? DEFAULT_DISPLAY.adornos)
   const [slots, setSlots] = useState<SummaryMetric[]>(view?.display.slots?.length === 3 ? view.display.slots : DEFAULT_DISPLAY.slots)
+  // O filtro é opcional: desligado, a view mostra todos os cards do quadro.
   const [hasFilter, setHasFilter] = useState(view?.filter != null)
   const [rules, setRules] = useState<FilterRules>(view?.filter?.conditions?.length ? view.filter : { combinator: 'and', conditions: [{ field: 'priority', op: 'gte', value: 2 }] })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  // Valida antes de enviar: nome obrigatório e, com filtro ligado, ao menos uma condição.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à view.'); return }
     if (hasFilter && rules.conditions.length === 0) { setError('Adicione ao menos uma condição ao filtro.'); return }
@@ -55,6 +62,7 @@ export function KanbanViewModal({ view, onClose, onSaved }: { view?: KanbanView;
     }
   }
 
+  // A view de sistema "Completa" não chega aqui (o botão Excluir nem aparece para ela).
   const remove = async () => {
     if (!view) return
     const ok = await confirm({ title: `Excluir a view “${view.name}”?`, body: 'Os quadros que usavam esta view voltam para a “Completa”.', confirmLabel: 'Excluir view', danger: true })
