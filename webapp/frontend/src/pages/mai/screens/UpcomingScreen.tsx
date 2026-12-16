@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import type { UpcomingEpisode } from '../types'
 import { maiApi } from '../maiApi'
+import { todayISO } from '../../../design/core/format'
 
 interface Props {
   onNav: (view: string, param?: string) => void
@@ -10,7 +11,9 @@ interface Props {
 
 /** Agrupa episódios por data. */
 function groupByDate(eps: UpcomingEpisode[]): { date: string; label: string; eps: UpcomingEpisode[] }[] {
-  const today = new Date().toISOString().slice(0, 10)
+  // "Hoje" no fuso local (UTC-3), não em UTC: após as 21h o dia UTC já seria o seguinte.
+  // "Hoje" no fuso local (UTC-3), não em UTC: após as 21h o dia UTC já seria o seguinte.
+  const today = todayISO()
   const groups: Record<string, UpcomingEpisode[]> = {}
   for (const ep of eps) {
     if (!groups[ep.air_date]) groups[ep.air_date] = []
@@ -32,6 +35,7 @@ export function UpcomingScreen({ onNav }: Props) {
   const [upcoming, setUpcoming] = useState<UpcomingEpisode[]>([])
   const [loading,  setLoading]  = useState(true)
 
+  // Busca os próximos episódios uma vez ao abrir a tela.
   useEffect(() => {
     maiApi.upcoming()
       .then(res => setUpcoming((res as any).upcoming ?? []))
@@ -52,7 +56,7 @@ export function UpcomingScreen({ onNav }: Props) {
       )}
 
       {groups.map(({ date, label, eps }) => {
-        const isToday = date === new Date().toISOString().slice(0, 10)
+        const isToday = date === todayISO()
         return (
           <div key={date} className="sched-day">
             <div className="sched-day-label">

@@ -15,6 +15,7 @@ import type { Season, Episode } from '../types'
 import { maiApi } from '../maiApi'
 import { IconChevR, IconCheck } from './MaiIcons'
 import { EpisodeLine } from './EpisodeLine'
+import { todayISO } from '../../../design/core/format'
 
 interface Props {
   seriesId: string
@@ -120,7 +121,7 @@ export function SeasonAccordion({ seriesId, seasons, onProgressChange }: Props) 
               ...ep,
               watched: true,
               // Preserva watched_date original; define hoje se ainda estava vazio
-              watched_date: ep.watched_date ?? new Date().toISOString().slice(0, 10),
+              watched_date: ep.watched_date ?? todayISO(),
             }
           }
         } else {
@@ -182,7 +183,7 @@ export function SeasonAccordion({ seriesId, seasons, onProgressChange }: Props) 
               return {
                 ...ep,
                 watched: true,
-                watched_date: ep.watched_date ?? new Date().toISOString().slice(0, 10),
+                watched_date: ep.watched_date ?? todayISO(),
               }
             }
           } else {

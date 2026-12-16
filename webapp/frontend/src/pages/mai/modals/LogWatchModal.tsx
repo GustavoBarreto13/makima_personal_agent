@@ -15,6 +15,7 @@ import { maiApi, type TMDBSearchResult } from '../maiApi'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { RateInput } from '../components/Stars'
 import { IconX, IconTv, IconSearch } from '../components/MaiIcons'
+import { todayISO } from '../../../design/core/format'
 
 // ── Tipos locais ───────────────────────────────────────────────────────────
 
@@ -45,7 +46,7 @@ export function LogWatchModal({ prefilledSeriesId, prefilledTitle, onClose, onSu
   // Cada campo tem seu próprio estado para controle independente
   const [seriesId,    setSeriesId]    = useState(prefilledSeriesId ?? '')  // ID interno do catálogo
   const [seriesTitle, setSeriesTitle] = useState(prefilledTitle ?? '')     // Título exibido no chip
-  const [date,        setDate]        = useState(new Date().toISOString().slice(0, 10)) // Data de hoje
+  const [date,        setDate]        = useState(todayISO()) // Data de hoje
   const [season,      setSeason]      = useState<string>('')               // Número da temporada
   const [epStart,     setEpStart]     = useState<string>('')               // Episódio inicial
   const [epEnd,       setEpEnd]       = useState<string>('')               // Episódio final
@@ -370,7 +371,7 @@ export function LogWatchModal({ prefilledSeriesId, prefilledTitle, onClose, onSu
               type="date"
               className="date-input"
               value={date}
-              max={new Date().toISOString().slice(0, 10)}
+              max={todayISO()}
               onChange={e => setDate(e.target.value)}
               required
             />

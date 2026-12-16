@@ -3,6 +3,7 @@
 
 import type { UpcomingEpisode } from '../types'
 import { IconCalendar, IconTv } from './MaiIcons'
+import { todayISO } from '../../../design/core/format'
 
 interface Props {
   /** Próximo episódio da série que o usuário está vendo na tela de detalhe. */
@@ -13,7 +14,7 @@ interface Props {
 
 /** Formata data pt-BR curta: "13 jun" ou "hoje" */
 function fmtDate(dateStr: string): string {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISO()
   if (dateStr === today) return 'hoje'
   const d = new Date(dateStr + 'T00:00:00')
   return d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '')
@@ -33,7 +34,7 @@ export function NextBar({ next, onClick }: Props) {
     )
   }
 
-  const isToday = next.air_date === new Date().toISOString().slice(0, 10)
+  const isToday = next.air_date === todayISO()
   const dateLabel = fmtDate(next.air_date)
 
   return (

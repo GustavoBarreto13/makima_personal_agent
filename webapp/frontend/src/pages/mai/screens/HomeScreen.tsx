@@ -28,6 +28,7 @@ import { Stars } from '../components/Stars'
 import { Spark } from '../components/Spark'
 import { ListStats } from '../components/ListStats'
 import { FavoriteSeries } from '../components/FavoriteSeries'
+import { todayISO, isoDate } from '../../../design/core/format'
 
 // ── Helpers de data pt-BR ────────────────────────────────────────────────────
 
@@ -39,7 +40,7 @@ const MESES_CURTO = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out'
  * Usado na linha "Última sessão" do hero e na atividade recente.
  */
 function relDate(iso: string): string {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISO()
   if (iso === today) return 'hoje'
   const diff = Math.round(
     (new Date(today + 'T00:00:00').getTime() - new Date(iso + 'T00:00:00').getTime()) / 86400000
@@ -162,7 +163,7 @@ export function HomeScreen({ onNav, onOpenLog }: Props) {
     for (let i = 20; i >= 0; i--) {
       const d = new Date(today)
       d.setDate(today.getDate() - i)
-      const iso = d.toISOString().slice(0, 10)
+      const iso = isoDate(d)
 
       // Soma episodes_count de todos os logs desta data
       const total = diary
