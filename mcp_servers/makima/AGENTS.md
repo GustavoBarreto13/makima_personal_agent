@@ -65,8 +65,8 @@ Tool nova que lê mas não começa com `list_/get_/search_…` entra em `ANNOTAT
 ### Tools em thread, com timeout (dez/2026)
 
 As tools são funções **síncronas** (psycopg2, requests, Gemini) e o FastMCP chama função síncrona
-direto no event loop; com um processo uvicorn só, uma `gerar_conselho_do_dia` (~90s) travava os 12
-domínios e o `/healthz`. `app.py::_run_in_thread` embrulha cada tool (inclusive as do Calendar, que
+direto no event loop; com um processo uvicorn só, uma `gerar_conselho_do_dia` (~90s) travava todos os
+domínios (13 entre agentes, `avisos` e `rag`, mais o Calendar) e o `/healthz`. `app.py::_run_in_thread` embrulha cada tool (inclusive as do Calendar, que
 são remontadas num FastMCP novo com as mesmas funções) numa função async que:
 
 - roda a tool numa thread (`anyio.to_thread.run_sync`), no máximo **8 ao mesmo tempo**
@@ -117,7 +117,7 @@ seu próprio container, `makima-bot` vs. `makima-mcp`), mas a construção lazy 
 risco em qualquer cenário que importe os dois módulos juntos (testes, scripts de debug).
 
 `_LEGACY_DOMAIN_AGENTS` está vazia desde a Etapa E6 — `create_makima(sub_agents=[])`
-monta uma Makima sem nenhum sub-agente (o fallback dos 9 domínios completos só entra
+monta uma Makima sem nenhum sub-agente (o fallback dos 11 domínios de agente só entra
 quando `sub_agents` é `None`, não quando é lista vazia). `perguntar_makima_legado`
 continua registrada e responde, mas não tem mais domínio pra rotear — o módulo inteiro
 só é removido na Etapa E7.
@@ -207,7 +207,7 @@ ataque que essa proteção previne (CSRF via DNS rebinding contra um servidor qu
 origem) não se aplica aqui.
 
 Se algum domínio novo for montado com seu próprio `FastMCP(...)` fora de
-`_build_domain_app`/`_build_calendar_app`/`_build_legacy_app`, lembrar de passar
+`_build_domain_app`/`_build_aggregate_app`/`_build_calendar_app` (a `_build_legacy_app` saiu com a desmontagem da ponte), lembrar de passar
 `transport_security=_INSECURE_TRANSPORT` também — senão o `421` volta.
 
 ---
@@ -287,7 +287,7 @@ Authorization: Bearer". Mas ele **tira a barra final** da URL e não segue o `30
 por isso `app.py::_TrailingSlashMiddleware` serve `/mcp/<domínio>` sem redirecionar (dez/2026).
 O **ChatGPT** só aceita OAuth 2.1 (DCR + PKCE) e continua sem conectar.
 
-O guia completo passo a passo — geração de tokens, configuração no Dokploy, snippets prontos para cada cliente (Claude Code, Antigravity, GitHub Copilot VS Code/CLI, Cursor, Gemini CLI, Codex CLI, Claude Desktop) e expansão para liberar outros ou todos os 12 domínios — vive em [`docs/referencia/AUTENTICACAO_MCP_LLMS.md`](../../docs/referencia/AUTENTICACAO_MCP_LLMS.md).
+O guia completo passo a passo — geração de tokens, configuração no Dokploy, snippets prontos para cada cliente (Claude Code, Antigravity, GitHub Copilot VS Code/CLI, Cursor, Gemini CLI, Codex CLI, Claude Desktop) e expansão para liberar outros ou todos os domínios — vive em [`docs/referencia/AUTENTICACAO_MCP_LLMS.md`](../../docs/referencia/AUTENTICACAO_MCP_LLMS.md).
 
 ### Fallback: túnel SSH (loopback do VPS)
 
