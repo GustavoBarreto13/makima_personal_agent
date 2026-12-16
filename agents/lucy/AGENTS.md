@@ -173,6 +173,7 @@ Layout herdado do base, HTML (`parse_mode=HTML` no Telegram):
 ```
 
 Caso sem emails (FR-011): mensagem de "caixa limpa", sem seções, sem tratar como erro.
+Caso **só newsletters** (nada classificado fora delas, `newsletter_count > 0`): mensagem curta "Só newsletters na rede ontem — nada urgente" com a contagem e o aviso de que estão na Central de Avisos. Sem nada e sem newsletter: "A rede estava quieta ontem".
 
 ---
 
