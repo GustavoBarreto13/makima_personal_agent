@@ -72,3 +72,9 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - AGENTS.md conferidos contra o código: todos os de agentes, scheduler, notifications, mcp_servers/makima, coordinator, claude_ai, webapp, pages, hermes (tabela de arquivos, crons, webhooks, config), webapp/docs (ARCHITECTURE, DESIGN_SYSTEM débitos). Por amostra apenas: hermes (seções de ativação/WhatsApp/Discord), webapp/docs API/FRONTEND/DEPLOY, Kaguya (regras de comportamento e formatação).
 - API.md: rotas de livros que faltavam (home, favorites, like, restore, logs) documentadas; demais rotas conferidas por script (formato compacto cobre).
 - DEPLOY.md (embed, HOOK_TOKENS, RAG_API_TOKENS), FRONTEND.md (arquivos citados existem), hermes (fuso/session_reset/notificações vs config.yaml) conferidos. Auditoria concluída; só leitura narrativa histórica do hermes (WhatsApp/Discord, relatos de incidente) não foi reverificada linha a linha.
+
+## Lote final (16/dez/2026)
+- `hermes/AGENTS.md`: variáveis `WEBHOOK_*`, `HERMES_DASHBOARD_*`, `GATEWAY_ALLOW_ALL_USERS`, `*_ALLOWED_USERS` são do Hermes/Dokploy (descritas em contexto); sem mudança.
+- Contagens corrigidas: tools da Kaguya (113), rotas de `tasks.py` (~180), `/mcp/kaguya` (113).
+- `webapp/docs/DEPLOY.md`: todos os serviços do compose citados; todas as variáveis citadas existem no código.
+- Pendente (opcional): leitura frase a frase de `API.md`/`FRONTEND.md` e das seções de personalidade da Kaguya.
