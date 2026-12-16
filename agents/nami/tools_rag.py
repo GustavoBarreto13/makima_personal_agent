@@ -3,12 +3,15 @@
 Esta tool fará cross-agent call para o kurisu_agent, usando o mesmo padrão
 que a Kaguya usa para chamar a Nami (ver agents/kaguya/tools.py).
 
-BLOQUEADA: depende do setup do Vertex AI corpus (Fase 3 do projeto).
-Quando o corpus estiver pronto, substituir a implementação stub pelo
-cross-agent call real ao kurisu_agent.
+ESTADO ATUAL: continua stub e NÃO está registrada em nenhum agente nem no
+``toolset.py`` (só o teste ``tests/agents/test_kaguya_nami_komi_complementar.py``
+a importa). O corpus da Kurisu já está ativo, mas quem consulta a base de
+conhecimento é a própria Kurisu (``buscar_na_base``); o Hermes encadeia as duas
+skills, então ligar um cross-agent aqui duplicaria o caminho. Se um dia a Nami
+precisar consultar a base sozinha, trocar o stub pelo cross-agent call real.
 
 Usage:
-    Importado pelo nami_agent após o corpus da Kurisu estar configurado.
+    Não é importada em produção; fica como ponto de extensão documentado.
 """
 
 

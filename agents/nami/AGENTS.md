@@ -33,7 +33,7 @@ nami_agent (Agent ADK — singleton)
     ├── tools_shopping.py     → lista de compras (spec 045) — listas, itens, finalizar
     ├── tools_plan.py         → plano do mês: "livre pra gastar" + a pagar (spec 071)
     ├── tools_stats.py        → retrospectiva no contrato StatsPayload do Design System (spec 071, só webapp)
-    └── tools_rag.py          → consult_financial_knowledge() — stub de integração com a Kurisu (RAG)
+    └── tools_rag.py          → consult_financial_knowledge() — stub NÃO registrado (ponto de extensão; ver "Tools públicas")
         ↓ (todos)
     PostgreSQL (banco compartilhado — helpers em agents/db.py: run_select/run_dml)
 ```
@@ -132,7 +132,8 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 > As tabelas abaixo listam as principais. Além delas, cada módulo tem o CRUD complementar
 > (`update_*` / `delete_*` de contas, cartões, empréstimos, parcelamentos, orçamentos e
 > assinaturas) e existe `consult_financial_knowledge(query)` em `tools_rag.py` — hoje um
-> **stub** que responde "pendente"; será substituído por um cross-agent call à Kurisu.
+> **stub** que responde "pendente" e **não está registrado** no agente nem no `toolset.py` (só um teste a importa). A consulta à
+> base de conhecimento é feita pela Kurisu (`buscar_na_base`); o stub fica como ponto de extensão, sem uso em produção.
 
 ### Contas — `tools_accounts.py`
 
