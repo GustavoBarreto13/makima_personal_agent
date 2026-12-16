@@ -13,12 +13,14 @@ import { PlacePicker } from './PlacePicker'
 // Modal de edição. Cada campo tem seu estado local; só grava quando o usuário clica em Salvar.
 export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: () => void }) {
   const akane = useAkane()
+  // Cada campo começa com o valor atual da sessão; só vai ao servidor no Salvar.
   const [date, setDate] = useState(entry.watched_date)
   const [rating, setRating] = useState<number | null>(entry.rating)
   const [review, setReview] = useState(entry.review ?? '')
   const [tags, setTags] = useState(entry.tags)
   const [place, setPlace] = useState<string | null>(entry.watch_location?.id ?? null)
   const [people, setPeople] = useState<PersonOption[]>(entry.companions)
+  // `error` mostra a mensagem junto do campo certo (data) ou no rodapé; `saving` trava o botão durante a gravação.
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -52,6 +54,7 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
       onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
     >
+      {/* Campos do formulário, empilhados; data e nota lado a lado. */}
       <div className="ds-stack">
         <div className="ds-cols2">
           <Field label="Data" error={error?.includes('data') ? error : null}>{(a) => <DatePicker {...a} value={date} onChange={(v) => { setDate(v); setError(null) }} />}</Field>
@@ -66,6 +69,7 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
               id={a.id}
               value={people}
               onChange={setPeople}
+              // Busca pessoas na Komi; `onCreate` cadastra uma nova na hora se o nome não existir.
               search={async (q) => (await komiApi.search(q)).matches.map((m) => ({ id: m.id, name: m.name, hint: m.relationship }))}
               onCreate={async (name) => ({ id: (await komiApi.create({ name })).id, name })}
             />

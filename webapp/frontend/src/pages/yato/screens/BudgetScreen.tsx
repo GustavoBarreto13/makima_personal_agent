@@ -12,6 +12,7 @@ import { fmtRange, fmtBR, money } from '../dateUtils'
 import { BudgetBar, CAT_LABEL } from '../components/BudgetBar'
 import { Icon } from '../components/Icon'
 
+// `reloadKey` muda quando algo gravou fora desta tela (ex.: novo gasto); `onChanged` avisa o resto do app.
 interface BudgetScreenProps {
   trip: Trip
   onLogExpense: () => void
@@ -19,16 +20,19 @@ interface BudgetScreenProps {
   onChanged: () => void
 }
 
+// Tela de orçamento da viagem: três totais, barras por categoria e a tabela de gastos espelhados na Nami.
 export function BudgetScreen({ trip, onLogExpense, reloadKey, onChanged }: BudgetScreenProps) {
   const [budget, setBudget] = useState<BudgetResponse | null>(null)
   const [expenses, setExpenses] = useState<TripExpense[]>([])
 
+  // Busca orçamento e gastos em paralelo; erro vira estado vazio (a tela não quebra).
   const load = () => {
     yatoApi.getBudget(trip.id).then(setBudget).catch(() => setBudget(null))
     yatoApi.listExpenses(trip.id).then(res => setExpenses(res.expenses)).catch(() => setExpenses([]))
   }
   useEffect(load, [trip.id, reloadKey])
 
+  // Remover o gasto aqui também remove a transação da Nami (o lançamento é atômico nos dois sentidos), por isso confirma antes.
   const handleDelete = async (e: TripExpense) => {
     if (!window.confirm(`Remover o gasto "${e.description}" (${money(e.amount)})? A transação correspondente na Nami também será removida.`)) return
     await yatoApi.deleteExpense(trip.id, e.nami_transaction_id)
@@ -38,6 +42,7 @@ export function BudgetScreen({ trip, onLogExpense, reloadKey, onChanged }: Budge
 
   if (!budget) return <div className="page"><p className="dim">Carregando orçamento…</p></div>
 
+  // Saldo negativo = estourou o orçamento; muda a cor e a frase do cartão.
   const neg = budget.total_balance < 0
 
   return (

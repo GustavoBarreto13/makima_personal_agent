@@ -10,10 +10,13 @@ import { norm } from '../lib/log'
 import { STATUS } from '../lib/status'
 import type { FavoriteBook } from '../types'
 
+// Máximo de livros na vitrine de favoritos da Início.
 const MAX = 4
 
+// Modal para escolher os favoritos; `current` são os já escolhidos (a ordem de marcação é a ordem da vitrine).
 export function FavoritesPicker({ current, onClose }: { current: FavoriteBook[]; onClose: () => void }) {
   const frieren = useFrieren()
+  // `picked` guarda só os ids, na ordem em que foram marcados.
   const [picked, setPicked] = useState<string[]>(current.map((f) => f.id))
   const [q, setQ] = useState('')
   const [saving, setSaving] = useState(false)
@@ -29,6 +32,7 @@ export function FavoritesPicker({ current, onClose }: { current: FavoriteBook[];
   // Marcar além de 4 não faz nada (o contador avisa o limite).
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= MAX ? cur : [...cur, id]))
 
+  // Grava a lista inteira de uma vez (substitui os favoritos anteriores) e recarrega a biblioteca.
   const save = async () => {
     setSaving(true)
     try {
@@ -57,6 +61,7 @@ export function FavoritesPicker({ current, onClose }: { current: FavoriteBook[];
           : (
             <div className="ds-list">
               {shown.map((b) => {
+                // Posição na vitrine (0 = primeiro); -1 = não escolhido. O número aparece no lugar do ícone.
                 const pos = picked.indexOf(b.id)
                 return (
                   <button key={b.id} type="button" className="ds-lrow" aria-pressed={pos >= 0} onClick={() => toggle(b.id)}>

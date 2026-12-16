@@ -211,3 +211,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 32 (frontend): frieren/AddBookForm, design/views/Workouts
 - lote 33 (frontend): design/demoData, design/views/LabSplit (LabNotebook já documentado)
 - lote 34 (frontend): design/ui/note-editor/blockCards (demoNotes já documentado)
+- lote 35 (frontend): akane/SessionEditor, frieren/FavoritesPicker, yato/BudgetScreen
