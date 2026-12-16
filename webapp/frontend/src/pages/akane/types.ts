@@ -1,7 +1,9 @@
 // Interfaces TypeScript do domínio Filmes (Akane). Espelham os shapes da /api/movies/*
 // (contrato detalhado em specs/015-akane-filmes/contracts/movies-api.md).
 
+// Estado do filme no catálogo: na lista de "quero ver" ou já assistido.
 export type MovieStatus = 'watchlist' | 'watched'
+// De onde veio a nota: dada por você (`own`), importada do Letterboxd ou ausente (null).
 export type RatingSource = 'own' | 'letterboxd' | null
 
 /** Filme no catálogo. */
@@ -58,12 +60,14 @@ export interface DiaryEntry {
   liked?: boolean
 }
 
+// Pessoa ligada ao filme (diretor, elenco…); `role` diz o papel quando se sabe.
 export interface MoviePerson {
   id: string
   name: string
   role: string | null
 }
 
+// Cofre: material de apoio guardado junto do filme (vídeo, artigo, ensaio ou crítica).
 export type VaultType = 'video' | 'article' | 'essay' | 'review'
 
 export interface VaultItem {
@@ -74,6 +78,7 @@ export interface VaultItem {
   source: string | null
 }
 
+// Resposta do detalhe do filme: o filme, as pessoas, o cofre e todas as sessões do diário.
 export interface MovieDetail {
   movie: Movie
   people: MoviePerson[]
@@ -81,6 +86,7 @@ export interface MovieDetail {
   diary: DiaryEntry[]
 }
 
+// Lista temática de filmes; `ranked` = ranking (a posição importa) e `count` é a quantidade de filmes.
 export interface MovieList {
   id: string
   name: string
@@ -91,17 +97,20 @@ export interface MovieList {
   created_at?: string
 }
 
+// Lista aberta: seus dados (sem o count) e os filmes com `position` (preenchida só nos rankings).
 export interface MovieListDetail {
   list: Omit<MovieList, 'count'>
   films: (Pick<Movie, 'id' | 'title' | 'year' | 'poster_url' | 'poster_palette' | 'rating' | 'liked'> & { position: number | null })[]
 }
 
+// Etiqueta de filme; `person` indica que é uma pessoa (ex.: acompanhante) e não um tema.
 export interface Tag {
   name: string
   count: number
   person: boolean
 }
 
+// Filme da vitrine de favoritos do Início, na ordem escolhida (`position`).
 export interface FavoriteFilm {
   id: string
   title: string
@@ -110,6 +119,7 @@ export interface FavoriteFilm {
   position: number
 }
 
+// Um dia do mapa de calor anual: data AAAA-MM-DD e quantas sessões houve.
 export interface HeatmapDay {
   date: string
   count: number
@@ -131,6 +141,7 @@ export interface HomeData {
 /** GET /api/movies/stats: o contrato do DS mais o ano da primeira sessão (limite do seletor de ano). */
 export type StatsResponse = import('../../design/core/stats').StatsPayload & { status: 'ok'; first_year: number }
 
+// Resumo da sincronização com o Letterboxd: quantos filmes foram criados, atualizados, ignorados ou deram erro.
 export interface SyncResult {
   status: 'ok'
   created: number

@@ -20,6 +20,7 @@ const NONE: AnimeList[] = []
 // "1 anime" / "3 animes".
 const plural = (n: number) => `${n} ${n === 1 ? 'anime' : 'animes'}`
 
+/** Tela de Listas da Marin: coleções com busca, filtro de rankings e criação de novas. */
 export function Lists() {
   const marin = useMarin()
   const { state, retry } = useLoad(() => marinApi.lists(), [marin.rev])
@@ -48,6 +49,7 @@ export function Lists() {
       <CollectionBody
         c={c}
         view={layout}
+        // Cartão da grade: usa a cor da lista (hue) ou, se não houver, uma cor derivada do nome.
         renderCard={(l, i) => <MediaCard key={l.id} title={l.name} subtitle={l.description || undefined} icon="list" hue={l.hue ?? hueFromName(l.name)} index={i} badge={l.ranked ? <Icon name="trophy" size={14} label="Ranking" /> : undefined} meta={<span className="ds-mono">{plural(l.count)}</span>} onOpen={() => open(l)} />}
         renderRow={(l) => (
           <button key={l.id} type="button" className="ds-lrow" onClick={() => open(l)}>
@@ -80,6 +82,7 @@ export function ListDetail({ id }: { id: string }) {
     return <Page><ErrorState title="Não foi possível abrir a lista" hint="Ela pode ter sido excluída, ou a conexão falhou." onRetry={retry} /><Button icon="left" onClick={back}>Voltar para Listas</Button></Page>
   }
 
+  // list: dados da lista; items: animes dela já na ordem certa (com `position` nos rankings).
   const { list, items } = state.data
 
   // Tirar um anime da lista, com Desfazer que o recoloca na mesma posição.

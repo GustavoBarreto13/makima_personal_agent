@@ -11,10 +11,14 @@ import { STATUS, STATUS_ORDER } from './status'
 
 export type AnimeSort = 'updated' | 'added' | 'rating' | 'title' | 'progress'
 
+// Rótulos legíveis do formato (o Jikan devolve em minúsculas).
 const FORMAT_LABEL: Record<string, string> = { tv: 'TV', movie: 'Filme', ova: 'OVA', special: 'Especial', ona: 'ONA' }
 
+// Valores sem repetição nem vazios, em ordem alfabética pt-BR (usado nas opções dos filtros).
 const uniqueSorted = (values: string[]): string[] => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+// Transforma a lista de valores no formato de opções que o filtro espera.
 const options = (values: string[]) => uniqueSorted(values).map((value) => ({ value }))
+// "2026-07-15" -> "julho de 2026" (rótulo dos grupos por mês); data vazia vira "Sem data".
 const monthLabel = (iso: string) => (iso ? `${MONTHS_LONG[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}` : 'Sem data')
 
 /** Temporadas ordenadas da mais recente para a mais antiga ("Outono 2025" antes de "Verão 2024"). */
@@ -26,12 +30,15 @@ export function seasonKey(season: string): number {
   return Number(ano) * 10 + (ESTACAO_ORDEM[estacao] ?? 0)
 }
 
+/** Opções de temporada, da mais recente para a mais antiga. */
 export function seasonsDesc(values: string[]): { value: string }[] {
   return [...new Set(values.filter(Boolean))].sort((a, b) => seasonKey(b) - seasonKey(a)).map((value) => ({ value }))
 }
 
+// Campos onde a busca de texto procura: títulos nos 3 idiomas, estúdio, gêneros e etiquetas.
 const animeSearch = (a: Anime): string[] => [a.title, a.titleEnglish, a.titleJapanese, a.studio, ...a.genres, ...a.tags]
 
+// Formato legível do anime ("TV", "Filme"…) ou vazio quando desconhecido.
 const formatOf = (a: Anime): string => (a.mediaType ? FORMAT_LABEL[a.mediaType] : '')
 
 /** Ordenações do catálogo: os cinco critérios do shell antigo (atualizado, adicionado, nota, título, progresso) + temporada. */
@@ -44,6 +51,7 @@ const ANIME_SORTS = [
   { id: 'season', label: 'Temporada de estreia', value: (a: Anime) => seasonKey(a.season) },
 ]
 
+/** Esquema do catálogo todo: busca, 11 filtros (situação, gênero, formato, nota…), 4 agrupamentos e as ordenações. */
 export function makeAnimesSchema(animes: Anime[], sortBy: AnimeSort = 'updated'): CollectionSchema<Anime> {
   return defineCollection<Anime>({
     scope: 'marin:animes',
@@ -72,6 +80,7 @@ export function makeAnimesSchema(animes: Anime[], sortBy: AnimeSort = 'updated')
   })
 }
 
+/** Esquema da fila "Quero assistir": menos filtros, ordenada por padrão pelo que foi adicionado há menos tempo. */
 export function makeQueueSchema(animes: Anime[]): CollectionSchema<Anime> {
   return defineCollection<Anime>({
     scope: 'marin:querover',
@@ -96,6 +105,7 @@ export function makeQueueSchema(animes: Anime[]): CollectionSchema<Anime> {
   })
 }
 
+/** Esquema do diário de sessões: filtros por rewatch, nota e período; agrupado por mês. */
 export function makeDiarySchema(): CollectionSchema<Session> {
   return defineCollection<Session>({
     scope: 'marin:diario',
@@ -119,6 +129,7 @@ export function makeDiarySchema(): CollectionSchema<Session> {
   })
 }
 
+/** Esquema das listas: busca por nome/descrição, só rankings, ordem por nome ou quantidade. */
 export function makeListsSchema(): CollectionSchema<AnimeList> {
   return defineCollection<AnimeList>({
     scope: 'marin:listas',
