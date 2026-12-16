@@ -567,6 +567,7 @@ def register_card_payment(card_id: str, valor: float, data: str = "", from_accou
             return {"status": "error", "message": f"Cartão não encontrado: {card_id}"}
         card = cards[0]
 
+        # Origem do dinheiro: a conta informada, senão a conta vinculada ao cartão
         if from_account:
             origin = _resolve_account(from_account)
             if origin is None:
@@ -574,6 +575,8 @@ def register_card_payment(card_id: str, valor: float, data: str = "", from_accou
         else:
             origin = {"id": card["account_id"], "name": card["conta"]}
 
+        # As duas pontas da transferência (saída da conta, entrada no cartão) são
+        # gravadas na mesma transação: ou as duas existem ou nenhuma.
         with get_conn() as conn:
             with conn.cursor() as cur:
                 transfer_id = _insert_transfer_pair(
@@ -610,6 +613,7 @@ def simulate_debt_payoff(monthly_payment: float) -> dict:
     if not cards:
         return {"status": "ok", "message": "Nenhuma dívida ativa nos cartões", "meses": 0, "juros_total": 0.0}
 
+    # Avalanche: o cartão de juros mais altos recebe o dinheiro primeiro
     cards_sorted = sorted(cards, key=lambda c: c["taxa_juros_mensal"], reverse=True)
 
     balances = {c["id"]: c["divida_atual"] for c in cards_sorted}
@@ -617,16 +621,20 @@ def simulate_debt_payoff(monthly_payment: float) -> dict:
     juros_total = 0.0
     meses = 0
 
+    # Simula mês a mês até zerar tudo; o teto de 360 meses (30 anos) evita laço
+    # infinito quando o pagamento mensal nem cobre os juros.
     while sum(balances.values()) > 0.01 and meses < 360:
         meses += 1
         payment_left = monthly_payment
 
+        # 1) Juros do mês incidem sobre o saldo de cada cartão
         for cid in balances:
             if balances[cid] > 0:
                 juros = balances[cid] * rates[cid]
                 balances[cid] += juros
                 juros_total += juros
 
+        # 2) O pagamento do mês vai enchendo cartão a cartão, na ordem da avalanche
         for card in cards_sorted:
             if payment_left <= 0:
                 break
@@ -682,6 +690,7 @@ def get_minimum_payment_cost(card_id: str) -> dict:
                     "custo_total": 0.0, "meses_para_quitar": 0, "juros_total": 0.0, "divida_atual": 0.0}
 
         i = card["taxa_juros_mensal"]
+        # Regra do "mínimo" usada na simulação: 15% do saldo, nunca menos que R$ 50
         MIN_RATE = 0.15
         MIN_FLOOR = 50.0
 
@@ -694,6 +703,7 @@ def get_minimum_payment_cost(card_id: str) -> dict:
             juros = balance * i
             balance += juros
             juros_total += juros
+            # max(): o piso garante que a dívida acaba mesmo quando 15% fica minúsculo
             payment = max(balance * MIN_RATE, MIN_FLOOR)
             balance = max(0.0, balance - payment)
 
