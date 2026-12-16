@@ -7,6 +7,7 @@ import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import type { MovieList } from '../types'
 
+// Formulário em modal; sem `list` cria uma nova, com `list` edita a existente.
 export function ListForm({ list, onClose, onSaved }: {
   list?: Pick<MovieList, 'id' | 'name' | 'description' | 'ranked'>
   onClose: () => void
@@ -17,6 +18,7 @@ export function ListForm({ list, onClose, onSaved }: {
   const [name, setName] = useState(list?.name ?? '')
   const [description, setDescription] = useState(list?.description ?? '')
   const [ranked, setRanked] = useState(list?.ranked ?? false)
+  // O erro sabe de qual campo veio: "name" aparece junto do nome; "form" aparece no rodapé.
   const [error, setError] = useState<{ field: 'name' | 'form'; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
 

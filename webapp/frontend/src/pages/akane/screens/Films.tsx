@@ -13,10 +13,12 @@ import type { Movie } from '../types'
 const NONE: Movie[] = []   // referência estável enquanto carrega (o esquema e a coleção dependem dela)
 
 // Duas telas, um só componente: muda a fonte dos dados e o esquema de filtros/ordenação.
+// Rota "Filmes": o catálogo inteiro.
 export function Films() {
   return <MovieCollection mode="films" />
 }
 
+// Rota "Quero ver": só os filmes guardados para assistir depois.
 export function Watchlist() {
   return <MovieCollection mode="watchlist" />
 }
@@ -33,6 +35,7 @@ function MovieCollection({ mode }: { mode: 'films' | 'watchlist' }) {
   const schema = useMemo(() => (mode === 'films' ? makeFilmsSchema(movies) : makeWatchlistSchema(movies)), [mode, movies])
   const c = useCollection(schema, movies, { today: akane.today })
   const [filters, setFilters] = useState(false)
+  // Singular e plural para os contadores ("1 filme", "3 filmes").
   const noun: [string, string] = ['filme', 'filmes']
   const layout = akane.prefs.layout
 

@@ -9,6 +9,7 @@ import { DEFAULT_PREFS, useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
 import { useLoad } from '../lib/useLoad'
 
+// Tela de estatísticas: ano em leitura, com a meta anual como primeiro número.
 export function Stats() {
   const frieren = useFrieren()
   const maxYear = Number(frieren.today.slice(0, 4))
@@ -19,6 +20,7 @@ export function Stats() {
   if (state.status === 'error') return <Page wide><ErrorState onRetry={retry} /></Page>
 
   const p = state.data
+  // Valor de um indicador pelo nome (0 se o servidor não mandou).
   const kpi = (key: string) => p.kpis.find((k) => k.key === key)?.value ?? 0
   const finished = kpi('books_finished')
   const goal = frieren.prefs.yearlyGoal > 0 ? frieren.prefs.yearlyGoal : DEFAULT_PREFS.yearlyGoal
@@ -26,6 +28,7 @@ export function Stats() {
   const goalKpi: StatsKpi = { key: 'yearly_goal', label: 'Meta do ano', value: finished, unit: ` /${goal}`, decimals: 0, prev: null }
   const payload = { ...p, kpis: [goalKpi, ...p.kpis] }
 
+  // Frase-resumo do cabeçalho: livros lidos, páginas, quanto falta para a meta e nota média.
   const summary = (
     <>
       <span>{fmtNumber(finished)} {finished === 1 ? 'livro lido' : 'livros lidos'}</span>

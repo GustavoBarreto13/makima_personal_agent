@@ -215,3 +215,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 36 (frontend): marin/Catalog, komi/LinksCard, kurisu/SideNav
 - lote 37 (frontend): violet/{Unsaid,CounselCard}, akane/MovieDetail
 - lote 38 (frontend): violet/Write, marin/lib/normalize
+- lote 39 (frontend): AddToListModal (akane/marin), akane/Films+ListForm, kurisu/AskDialog, frieren/Stats

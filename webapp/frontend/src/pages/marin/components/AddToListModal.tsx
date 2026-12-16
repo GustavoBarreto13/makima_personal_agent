@@ -7,11 +7,13 @@ import { useMarin } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 
+// Modal "Adicionar à lista": mostra as listas existentes (um toque adiciona) e permite criar uma nova já com o anime.
 export function AddToListModal({ animeId, title, onClose }: { animeId: string; title: string; onClose: () => void }) {
   const marin = useMarin()
   const { state, retry } = useLoad(() => marinApi.lists(), [])
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
+  // `busy` trava os botões enquanto uma gravação está em andamento (evita adicionar duas vezes).
   const [busy, setBusy] = useState(false)
 
   // Fecha o fluxo com sucesso: recarrega o app (contagens das listas), avisa e fecha o modal.
