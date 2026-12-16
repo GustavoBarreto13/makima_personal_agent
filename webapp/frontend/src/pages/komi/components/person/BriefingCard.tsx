@@ -13,19 +13,24 @@ import type { NoteKind } from '../../types'
 
 export function BriefingCard({ personId, onTab }: { personId: string; onTab: (tab: 'notes' | 'interactions' | 'dates') => void }) {
   const komi = useKomi()
+  // Recarrega o briefing ao trocar de pessoa ou quando algo muda na Komi (`komi.rev`).
   const { state, retry } = useLoad(() => komiApi.briefing(personId), [personId, komi.rev])
 
   if (state.status === 'loading') return <div className="ds-card km-brief"><LoadingState variant="row" count={2} /></div>
   if (state.status === 'error') return <div className="ds-card km-brief"><ErrorState title="Não foi possível montar o briefing" onRetry={retry} /></div>
 
+  // A partir daqui os dados chegaram. Cada bloco abaixo é opcional: some se não houver conteúdo.
   const b = state.data
   const gifts = b.notes.presente ?? []
   const likes = b.notes.gosta ?? []
   const dislikes = b.notes.nao_gosta ?? []
   const nextDate = b.dates[0]
+  // Há pendência se existe saldo (dívida) na Nami, tarefa aberta ou item aguardando a pessoa.
   const hasPending = b.pending.balance !== 0 || b.pending.open_tasks > 0 || b.pending.waiting.length > 0
+  // Nada para mostrar em nenhum bloco → exibe a dica de como preencher.
   const empty = !b.birthday && !nextDate && !gifts.length && !likes.length && !dislikes.length && !hasPending && !b.contact.last && !b.ai
 
+  // Renderiza um bloco de anotações de um tipo (presentes/gosta/não gosta), no máximo 4 itens.
   const list = (kind: NoteKind, items: { id: number; text: string }[]) => items.length > 0 && (
     <div className="km-brief-block">
       <span className="km-label"><Icon name={NOTE[kind].icon} size={13} /> {NOTE[kind].plural}</span>
@@ -38,6 +43,7 @@ export function BriefingCard({ personId, onTab }: { personId: string; onTab: (ta
       <header className="km-brief-head"><Icon name="sparkles" size={14} /> <b>Antes de falar com {b.perfil.nickname || b.perfil.name}</b></header>
       {empty && <p className="ds-hint">Ainda não há o que resumir. Registre um contato, anote do que ela gosta ou cadastre o aniversário — o briefing se monta sozinho.</p>}
 
+      {/* Resumo da IA; "desatualizado" quando a memória mudou depois de gerado. */}
       {b.ai && <p className="km-brief-ai">{b.ai.resumo}{b.ai.stale ? <> <Tag>desatualizado</Tag></> : null}</p>}
 
       <div className="km-brief-grid">

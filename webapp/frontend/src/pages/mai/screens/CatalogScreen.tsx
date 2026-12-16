@@ -7,6 +7,7 @@ import { PosterCard } from '../components/PosterCard'
 import { STATUS_LABELS } from '../components/StatusChip'
 import { Stars } from '../components/Stars'
 
+// Chips de filtro. 'rewatching' não é um status do banco (é a flag is_rewatching), por isso é filtrado no cliente.
 const STATUS_CHIPS: { id: MaiStatus | 'all' | 'rewatching'; label: string }[] = [
   { id: 'all',           label: 'Todas' },
   { id: 'assistindo',    label: 'Assistindo' },
@@ -25,12 +26,15 @@ interface Props {
 
 /** CatalogScreen — grid filtrado com pôsteres 2:3. */
 export function CatalogScreen({ initialStatus, onNav }: Props) {
+  // Filtro ativo; começa no status vindo da Home, se houver.
   const [statusFilter, setStatusFilter] = useState<MaiStatus | 'all' | 'rewatching'>(initialStatus ?? 'all')
   const [series, setSeries]             = useState<Series[]>([])
   const [loading, setLoading]           = useState(true)
 
+  // Refaz a busca sempre que o filtro muda.
   useEffect(() => {
     setLoading(true)
+    // 'Todas' e 'Reassistindo' não enviam status à API (traz tudo); o segundo filtra depois, aqui.
     const apiStatus = statusFilter === 'all' || statusFilter === 'rewatching' ? undefined : statusFilter
     maiApi.list(apiStatus)
       .then(res => {
@@ -85,6 +89,7 @@ export function CatalogScreen({ initialStatus, onNav }: Props) {
                       {s.rating.toFixed(1)}
                     </span>
                   )}
+                  {/* Em reassistida mostra a rodada atual; fora dela, só quantas vezes já foi reassistida. */}
                   {s.is_rewatching && <span title="Reassistindo">↻ {s.current_cycle ?? 2}ª</span>}
                   {!s.is_rewatching && (s.rewatch_count ?? 0) > 0 && <span title={`Reassistida ${s.rewatch_count}×`}>↻ {s.rewatch_count}×</span>}
                   {s.first_air_date && (

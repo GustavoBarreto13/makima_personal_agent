@@ -8,6 +8,7 @@ import { violetApi } from '../violetApi'
 import type { CounselMessage } from '../types'
 import { Essay } from './Essay'
 
+// Hora local (São Paulo) no formato HH:mm — usada na divisória de "conselho regerado".
 const fmtTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : ''
 
@@ -16,10 +17,12 @@ export function CounselThread({ date, messages, onChange }: {
   messages: CounselMessage[]
   onChange: (messages: CounselMessage[]) => void
 }) {
+  // `draft` = texto sendo digitado; `pending` = mensagem já enviada aguardando a resposta da Violet.
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement | null>(null)
 
+  // Faz a caixa de texto crescer conforme o conteúdo (zera a altura antes para também poder encolher).
   useEffect(() => {
     const el = area.current
     if (!el) return
@@ -30,19 +33,21 @@ export function CounselThread({ date, messages, onChange }: {
   async function send(e?: FormEvent) {
     e?.preventDefault()
     const text = draft.trim()
+    // Ignora texto vazio e envio duplo enquanto aguarda resposta.
     if (!text || pending) return
     setPending(text); setDraft('')
     try {
       const r = await violetApi.replyCounsel(date, text)
       onChange([...messages, ...r.messages])
     } catch (err) {
-      setDraft(text)
+      setDraft(text) // devolve o texto ao campo para o usuário não perder o que escreveu
       toast(err instanceof Error && err.message ? err.message : 'A Violet não conseguiu responder agora.', { tone: 'error' })
     } finally {
       setPending(null)
     }
   }
 
+  // Ctrl/Cmd+Enter envia; Enter sozinho quebra linha.
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send() }
   }
@@ -52,6 +57,7 @@ export function CounselThread({ date, messages, onChange }: {
       <h4>{messages.length || pending ? 'Conversa' : 'Quer responder?'}</h4>
       {(messages.length > 0 || pending) && (
         <ol className="vl-thread-list">
+          {/* Três tipos de item: divisória (conselho regerado), mensagem do usuário e resposta da Violet. */}
           {messages.map((m) => m.role === 'marker' ? (
             <li key={m.id} className="vl-msg-marker"><span>Conselho regerado{m.created_at ? ` · ${fmtTime(m.created_at)}` : ''}</span></li>
           ) : m.role === 'user' ? (
