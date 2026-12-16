@@ -33,12 +33,14 @@ def register_token(fcm_token: str, device_name: str, mobile_device_id: str | Non
             """
             INSERT INTO push_devices (id, fcm_token, device_name, mobile_device_id)
             VALUES (%s, %s, %s, %s)
+            -- Mesmo token de novo = mesmo aparelho: atualiza em vez de duplicar (o app registra a cada abertura)
             ON CONFLICT (fcm_token) DO UPDATE
                 SET device_name = EXCLUDED.device_name,
                     mobile_device_id = EXCLUDED.mobile_device_id,
                     last_used_at = NOW()
             RETURNING id
             """,
+            # Corta o nome em 80 caracteres e cai em "Android" se vier vazio, para a lista de aparelhos nunca ficar sem rótulo.
             (uuid.uuid4().hex, fcm_token, device_name[:80] or "Android", mobile_device_id),
         )
         return cur.fetchone()[0]
@@ -48,6 +50,7 @@ def remove_push_device(push_id: str) -> bool:
     """Apagar um registro de push pelo id. Retorna True se existia."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM push_devices WHERE id = %s", (push_id,))
+        # rowcount 0 = o id não existia (o router transforma isso em 404).
         return cur.rowcount > 0
 
 
@@ -60,6 +63,7 @@ def list_push_tokens() -> list[dict]:
 
 def remove_tokens(fcm_tokens: list[str]) -> int:
     """Apagar tokens que o FCM recusou (aparelho desinstalou o app). Retorna quantos saíram."""
+    # Lista vazia: nem abre conexão. `= ANY(%s)` apaga todos de uma vez, sem um DELETE por token.
     if not fcm_tokens:
         return 0
     with get_conn() as conn, conn.cursor() as cur:

@@ -17,6 +17,7 @@ class FonteIndisponivel(Exception):
     """A fonte não respondeu direito (rede, timeout, erro do servidor ou formato inesperado)."""
 
 
+# Protocol = contrato por "forma": qualquer classe com `nome` e `buscar` serve como fonte, sem herdar de nada.
 class ShowtimeSource(Protocol):
     """O que toda fonte de programação precisa oferecer."""
 
@@ -42,6 +43,7 @@ class SerpApiSource:
     `SERPAPI_KEY` e implementar `buscar`.
     """
 
+    # Marcador de lugar: está no registro para o nome ser reconhecido, mas qualquer uso falha de forma clara.
     nome = "serpapi"
 
     def buscar(self, cinema: dict, data: str) -> list[Sessao]:
@@ -51,6 +53,7 @@ class SerpApiSource:
 
 def _registro() -> dict[str, ShowtimeSource]:
     """Montar o registro de fontes (import tardio evita ciclo com `ingresso`)."""
+    # Import aqui dentro porque `ingresso` importa este módulo (FonteIndisponivel); no topo daria import circular.
     from agents.akane.showtimes.ingresso import IngressoSource
 
     return {"ingresso": IngressoSource(), "serpapi": SerpApiSource()}
@@ -62,6 +65,7 @@ def get_source(nome: str) -> ShowtimeSource:
     Raises:
         FonteIndisponivel: Se o nome não for uma fonte conhecida.
     """
+    # Monta o registro a cada chamada: é barato (objetos sem estado) e evita estado global.
     fontes = _registro()
     if nome not in fontes:
         raise FonteIndisponivel(f"Fonte desconhecida: {nome}")

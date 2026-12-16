@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 from agents.kaguya.tools_tasks import list_tasks_due_for_reminder, mark_due_reminder_sent
 from scheduler.notify_channels import send_notification
 
+# "Hoje" tem de ser o do usuário (UTC-3); a data do servidor viraria o dia errado depois das 21h.
 _SP_TZ = ZoneInfo("America/Sao_Paulo")
 
 log = logging.getLogger("kaguya-due-reminders")
@@ -34,6 +35,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(me
 
 def _format_task(task: dict, today_iso: str) -> str:
     """Formatar uma tarefa para o lembrete (atrasada ou vence agora, com hora se houver)"""
+    # Datas ISO (AAAA-MM-DD) comparam certo como texto, então não precisa converter para date.
     atrasada = task["due_date"] < today_iso
     tag = "⚠️ Atrasada" if atrasada else "📅 Vence agora"
     hora = f" às {task['due_time']}" if task.get("due_time") else ""
@@ -43,6 +45,7 @@ def _format_task(task: dict, today_iso: str) -> str:
 def _build_message(tasks: list[dict]) -> str:
     """Montar a mensagem do lembrete com todas as tarefas"""
     today_iso = datetime.now(_SP_TZ).date().isoformat()
+    # HTML porque o envio multicanal converte para o formato de cada canal (Telegram/WhatsApp/push).
     lines = ["📋 <b>Kaguya:</b>", ""]
     lines.extend(_format_task(t, today_iso) for t in tasks)
     return "\n".join(lines)
@@ -56,10 +59,12 @@ def main() -> int:
         log.error("Falha ao listar tarefas com vencimento: %s", exc)
         return 1
 
+    # Nada venceu desde a última rodada: sucesso silencioso (roda a cada 5 min, não pode spammar).
     if not tasks:
         print("[kaguya-due-reminders] nada venceu desde a última rodada — nada a enviar")
         return 0
 
+    # Só marcamos como notificada DEPOIS do envio dar certo; se falhar, a tarefa continua elegível no próximo ciclo.
     if not send_notification(_build_message(tasks), title="Kaguya · Vence hoje", link="makima://kaguya", agent="kaguya"):
         log.error("Falha ao enviar lembrete: nenhum canal recebeu — tenta de novo no próximo ciclo")
         return 1

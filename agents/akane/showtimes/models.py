@@ -4,7 +4,7 @@ import hashlib                     # Gera o id curto e estável da sessão
 from dataclasses import dataclass  # Classe simples só para guardar dados
 
 
-@dataclass(frozen=True)
+# frozen=True: depois de criada a sessão não muda, o que a deixa segura para guardar em cache e comparar.
 class Sessao:
     """Uma sessão de cinema (um filme, num cinema, num dia e horário).
 
@@ -34,6 +34,7 @@ class Sessao:
     sala: str
     idioma_formato: str
     link_compra: str
+    # Campos com valor padrão vêm por último (regra do dataclass): só os obrigatórios ficam antes.
     disponivel: bool = True
     preco: float | None = None
     fonte: str = "ingresso"
@@ -47,7 +48,9 @@ class Sessao:
             >>> len(s.sessao_ref)
             12
         """
+        # O id é calculado só com o que identifica a sessão (fonte, cinema, dia, hora, sala), não com o preço nem a lotação: assim ele não muda entre buscas.
         bruto = "|".join([self.fonte, self.cinema_id, self.data, self.horario, self.sala])
+        # sha1 aqui é só para gerar um identificador curto (não é segurança); 12 caracteres bastam contra colisão neste volume.
         return hashlib.sha1(bruto.encode("utf-8")).hexdigest()[:12]
 
     def para_dict(self) -> dict:

@@ -28,6 +28,7 @@ import sys
 
 from agents.kaguya import gcal_mirror
 
+# Log no stdout com hora e nível: o runner do scheduler guarda essa saída no histórico do job.
 log = logging.getLogger("gcal-mirror")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
 
@@ -39,10 +40,12 @@ def run() -> dict:
         Dict `{results: [...], errors: [source_id, ...]}` — `errors` lista as
         fontes cujo resultado veio com a chave `error`.
     """
+    # Janela cheia (±365 dias), diferente da estreita do gatilho: é isso que torna o job a rede de segurança.
     start, end = gcal_mirror.full_window()
     log.info("gcal_mirror: reconciliando %s .. %s", start, end)
     results = gcal_mirror.reconcile_all(start, end)
 
+    # reconcile_all nunca levanta; falhas por fonte vêm na chave `error` de cada resultado, e aqui as juntamos.
     errors = [r["source"] for r in results if r.get("error")]
     for r in results:
         if r.get("error"):
@@ -51,6 +54,7 @@ def run() -> dict:
             log.info(
                 "  %-8s +%d ~%d -%d%s",
                 r["source"], r["inserted"], r["updated"], r["deleted"],
+                # "truncado" = a fonte bateu o teto de eventos e parte ficou de fora; vale olhar.
                 " (truncado)" if r.get("truncated") else "",
             )
     return {"results": results, "errors": errors}
@@ -59,6 +63,7 @@ def run() -> dict:
 def main() -> int:
     """0 se todas as fontes reconciliaram; 1 se ao menos uma falhou."""
     outcome = run()
+    # Código 1 faz o runner do scheduler registrar 'error' e disparar o alerta; 0 = tudo reconciliado.
     if outcome["errors"]:
         log.error("gcal_mirror: %d fonte(s) com erro: %s",
                   len(outcome["errors"]), ", ".join(outcome["errors"]))
