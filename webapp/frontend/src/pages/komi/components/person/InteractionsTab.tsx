@@ -12,12 +12,15 @@ import { INTERACTION, INTERACTION_ORDER, RECORD_SPACE } from '../../lib/kinds'
 import { useLoad } from '../../lib/useLoad'
 import type { Interaction, InteractionKind, PersonRow, RecordSpace } from '../../types'
 
+/** Modal de editar um contato (tipo, dia, espaço e nota); avisa antes de descartar se algo mudou. */
 function InteractionEditor({ item, person, onClose }: { item: Interaction; person: PersonRow; onClose: () => void }) {
   const komi = useKomi()
+  // Valores iniciais guardados à parte: comparando com eles o modal sabe se há alteração não salva (`dirty`).
   const start = { kind: item.kind, date: item.date, note: item.note ?? '', context: item.context }
   const [d, setD] = useState(start)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Contato futuro não faz sentido (é um registro do que já aconteceu): bloqueia antes de chamar a API.
   const submit = async () => {
     if (d.date > komi.today) { setError('O contato precisa ser de hoje ou de antes.'); return }
     setSaving(true)
@@ -35,6 +38,7 @@ function InteractionEditor({ item, person, onClose }: { item: Interaction; perso
           {() => <SegmentedControl<InteractionKind> label="Tipo de contato" value={d.kind} options={INTERACTION_ORDER.map((k) => ({ value: k, label: INTERACTION[k].label, icon: INTERACTION[k].icon }))} onChange={(kind) => setD({ ...d, kind })} />}
         </Field>
         <Field label="Quando?" error={error}>{(a) => <DatePicker {...a} value={d.date} onChange={(date) => { setD({ ...d, date }); setError(null) }} />}</Field>
+        {/* Só pergunta o espaço quando a pessoa é dos dois; senão o contato herda o espaço dela. */}
         {person.context === 'both' && (
           <Field label="Foi de…">
             {() => <SegmentedControl<RecordSpace> label="Espaço do contato" value={d.context} options={[{ value: 'personal', label: 'Pessoal', icon: 'personal' }, { value: 'work', label: 'Trabalho', icon: 'work' }]} onChange={(context) => setD({ ...d, context })} />}
@@ -46,11 +50,13 @@ function InteractionEditor({ item, person, onClose }: { item: Interaction; perso
   )
 }
 
+/** Aba Interações do perfil: contatos agrupados por mês (mais recente primeiro), com editar e apagar com Desfazer. */
 export function InteractionsTab({ person }: { person: PersonRow }) {
   const komi = useKomi()
   const { state, retry } = useLoad(() => komiApi.interactions(person.id, 200), [person.id, komi.rev])
   const [editing, setEditing] = useState<Interaction | null>(null)
 
+  // Agrupa por "AAAA-MM" (os 7 primeiros caracteres da data) e ordena os meses do mais novo ao mais antigo.
   const groups = useMemo(() => {
     if (state.status !== 'ok') return []
     const by = new Map<string, Interaction[]>()
@@ -58,6 +64,7 @@ export function InteractionsTab({ person }: { person: PersonRow }) {
     return [...by.entries()].sort((a, b) => b[0].localeCompare(a[0]))
   }, [state])
 
+  // Apagar é reversível: o toast traz Desfazer, que restaura o contato.
   const remove = async (i: Interaction) => {
     try {
       await komiApi.removeInteraction(i.id)
@@ -69,6 +76,7 @@ export function InteractionsTab({ person }: { person: PersonRow }) {
   if (state.status === 'loading') return <LoadingState variant="row" count={4} />
   if (state.status === 'error') return <ErrorState onRetry={retry} />
 
+  // Abre o mesmo formulário da linha rápida do Início, já com a pessoa preenchida.
   const register = () => komi.openContact({ personId: person.id, typedName: '', kind: 'encontro', date: komi.today, note: '', context: null })
 
   return (

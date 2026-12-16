@@ -32,9 +32,11 @@ function rowOf(d: PersonDetail): PersonRow {
   }
 }
 
+/** Primeiro passo de mesclar: escolher a outra pessoa (a prévia do que muda vem depois, no `MergeDialog`). */
 function MergePicker({ person, onClose, onPick }: { person: PersonRow; onClose: () => void; onPick: (otherId: string) => void }) {
   const komi = useKomi()
   const [other, setOther] = useState<PersonOption | null>(null)
+  // Busca nas pessoas já carregadas (sem ir à API), por qualquer um dos nomes; exclui a própria pessoa.
   const search = (q: string): PersonOption[] => {
     const n = norm(q)
     return komi.people.filter((p) => p.id !== person.id && namesOf(p).some((x) => norm(x).includes(n))).slice(0, 8).map((p) => ({ id: p.id, name: p.name, hint: nameDetail(p) || undefined, avatar: p.avatar_url }))
@@ -52,7 +54,9 @@ function MergePicker({ person, onClose, onPick }: { person: PersonRow; onClose: 
   )
 }
 
+/** Telefone, e-mail, Instagram e Telegram viram links clicáveis; sem nenhum contato nem cidade, não mostra nada. */
 function ContactLinks({ p }: { p: PersonDetail['perfil'] }) {
+  // Tira o @ do começo: o usuário pode ter digitado com ou sem ele.
   const handle = (s: string) => s.replace(/^@/, '').trim()
   const links = [
     p.phone && { href: `tel:${p.phone.replace(/\s+/g, '')}`, label: p.phone },
@@ -69,9 +73,12 @@ function ContactLinks({ p }: { p: PersonDetail['perfil'] }) {
   )
 }
 
+/** Perfil da pessoa em `DetailPage`; a aba atual vem da rota (padrão: Memória). */
 export function PersonDetailScreen({ id, tab }: { id: string; tab?: PersonTab }) {
   const komi = useKomi()
+  // Recarrega quando muda a pessoa ou quando algo no contexto da Komi muda (`rev`), ex.: depois de editar.
   const { state, retry } = useLoad(() => komiApi.get(id), [id, komi.rev])
+  // Fluxo de mesclar: 'pick' = escolhendo a outra pessoa; um id = mostrando a prévia com ela; null = fechado.
   const [merging, setMerging] = useState<'pick' | string | null>(null)
 
   const back = () => komi.goto('people')
@@ -87,6 +94,7 @@ export function PersonDetailScreen({ id, tab }: { id: string; tab?: PersonTab })
   const current: PersonTab = tab ?? 'memory'
   const setTab = (t: string) => komi.goto({ view: 'people', personId: id, tab: t as PersonTab })
 
+  // Apagar vai para a lixeira (reversível): o toast oferece Desfazer, que restaura a pessoa.
   const remove = async () => {
     const ok = await confirm({
       title: `Apagar ${p.name}?`,

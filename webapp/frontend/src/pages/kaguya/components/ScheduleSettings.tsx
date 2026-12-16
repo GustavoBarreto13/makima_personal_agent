@@ -10,16 +10,20 @@ import { useKaguya } from '../context'
 import { useLoad } from '../lib/useLoad'
 import type { SchedulePrefs } from '../types'
 
+// Dias da semana no padrão ISO (1 = segunda … 7 = domingo), como o backend guarda `work_days`.
 const DAYS: { iso: number; label: string }[] = [
   { iso: 1, label: 'Seg' }, { iso: 2, label: 'Ter' }, { iso: 3, label: 'Qua' }, { iso: 4, label: 'Qui' }, { iso: 5, label: 'Sex' }, { iso: 6, label: 'Sáb' }, { iso: 7, label: 'Dom' },
 ]
 
+// Mostra a mensagem do servidor quando ela explica algo; mensagens genéricas ("HTTP 400") viram o texto padrão.
 const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar.')
 
+/** Formulário da agenda de trabalho; cada campo grava na hora (`patch`) e recarrega o contexto. */
 export function ScheduleSettings() {
   const k = useKaguya()
   const prefs = useLoad(() => kaguyaApi.schedule.get(), [k.rev])
   const overrides = useLoad(() => kaguyaApi.schedule.overrides(), [k.rev])
+  // Rascunho da nova exceção por dia (só é enviado em "Adicionar exceção").
   const [day, setDay] = useState('')
   const [works, setWorks] = useState(true)
   const [from, setFrom] = useState('')
@@ -29,13 +33,16 @@ export function ScheduleSettings() {
   if (prefs.state.status !== 'ok') return <p className="ds-hint">{prefs.state.status === 'loading' ? 'Carregando a agenda…' : 'Não foi possível ler a agenda.'}</p>
   const p = prefs.state.data
 
+  // Envia só o que mudou; `clear_lunch` remove o almoço (enviar null não distinguiria de "não mexer").
   const patch = async (body: Partial<SchedulePrefs> & { clear_lunch?: boolean }) => {
     try { await kaguyaApi.schedule.update(body); k.reload() } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
+  // Liga/desliga um dia de trabalho, mantendo a lista ordenada.
   const toggleDay = (iso: number) => {
     const next = p.work_days.includes(iso) ? p.work_days.filter((d) => d !== iso) : [...p.work_days, iso].sort()
     void patch({ work_days: next })
   }
+  // Exceção = um dia que foge da regra (sábado trabalhado ou folga); horário só vale se o dia for de trabalho.
   const addOverride = async () => {
     if (!day) { toast('Escolha o dia da exceção.', { tone: 'error' }); return }
     try {
