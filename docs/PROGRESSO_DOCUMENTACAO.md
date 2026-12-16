@@ -107,3 +107,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/journal/tools_stats.py`: comentários inline (16/dez)
 - `agents/nami/tools_plan.py`: comentários inline (16/dez)
 - `scripts/clean_inbox_once.py`: comentários inline (16/dez)
+- `agents/kurisu/counsel_chat.py`: comentários inline (16/dez)
