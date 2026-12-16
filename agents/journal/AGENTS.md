@@ -47,7 +47,7 @@ Tabelas da Kurisu sobre o diário: `journal_counsel` (+ `essay_md`, `sources_jso
 
 **"Dia com conteúdo"** = bullet não vazio, sonho não vazio, registro emocional ou carta (`_HAS_CONTENT_SQL`). Só esses dias entram no Arquivo e no número do dia (#N), que é estável (não muda com a busca).
 
-**Registros emocionais e cartas são ortogonais aos bullets** — não contam palavras nem a força. Carta lacrada é imutável. `person_links` não tem FK para bullets/cartas: apagar remove os vínculos explicitamente.
+**Registros emocionais e cartas são ortogonais aos bullets** — não contam palavras nem a força. Carta lacrada é imutável (não se edita), mas pode ser apagada ("rasgar a carta"). `person_links` não tem FK para bullets/cartas: apagar remove os vínculos explicitamente.
 
 ---
 

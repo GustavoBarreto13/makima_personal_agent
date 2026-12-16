@@ -783,7 +783,7 @@ def seal_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> 
 
 @router.delete("/letters/{letter_id}")
 def delete_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
-    """Apaga uma carta (carta lacrada não pode ser apagada)."""
+    """Apaga uma carta e os vínculos dela; vale mesmo lacrada (lacrada só é imutável para edição: dá para "rasgar")."""
     result = delete_letter(letter_id=letter_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result.get("message", "carta não encontrada"))
