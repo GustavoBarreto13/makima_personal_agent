@@ -32,7 +32,8 @@ O `docker-compose.yml` na raiz define os serviços principais (com o `makima` le
 | `web` | `makima-web` | `8080:8080` | webapp (FastAPI + React) |
 | `mcp` | `makima-mcp` | `127.0.0.1:8090` | host MCP HTTP multi-domínio |
 | `scheduler` | `makima-scheduler` | — | agendador APScheduler (inclui backup diário, digests, syncs e espelhos) |
-| `adminer` | — | `127.0.0.1:8082` | UI de banco (acesso local) |
+| `embed` | `makima-embed` | interna (`8095`, sem `ports:`) | serviço de embeddings do RAG local (spec 085); modelo num volume, limite de 2 GB / 2 CPUs |
+| `adminer` | `makima-adminer` | `127.0.0.1:8082` | UI de banco (acesso local) |
 | `makima` *(comentado)* | `makima-bot` | — | bot Telegram legado (coordinator ADK) |
 
 O Hermes Agent roda em app separada no Dokploy via [`docker-compose.hermes.yml`](../../docker-compose.hermes.yml) (`makima-hermes`).
@@ -57,6 +58,8 @@ do Dokploy (ou em `.env` para desenvolvimento local).
 | `HERMES_API_URL` / `HERMES_API_KEY` / `HERMES_API_MODEL` | — | `""` / `hermes-agent` | Gateway OpenAI-compatible do Hermes para a aba Conversar (`POST /api/chat/stream`). Vazio desliga o chat (503). |
 | `KURISU_ATTACHMENTS_BUCKET` | — | `""` | Bucket GCS privado para anexos do Caderno da Kurisu (não usar o bucket de backup). |
 | `NOTES_GIT_REPO` / `NOTES_GIT_TOKEN` | — | `""` | Repositório e token fine-grained para o espelho Git do Caderno ↔ Obsidian. |
+| `HOOK_TOKENS` / `HOOK_SECRET_<ROTA>` | — | `""` | Webhooks públicos `/api/hooks/*` (spec 082): token por rota (`banco=…,leitura=…`) e segredo HMAC repassado ao Hermes. Vazio = a rota responde 404 (falha fechada). Ver `hermes/AGENTS.md`. |
+| `RAG_API_TOKENS` | — | `""` | Bearer aceitos por `POST /api/rag/search` (spec 085). Vazio = 404. |
 | `FIREBASE_CREDENTIALS_JSON` | — | `""` | JSON da conta de serviço Firebase (push FCM); usado no scheduler/push. |
 
 > **GCP_PROJECT_ID, GCP_CREDENTIALS_JSON, TMDB_API_KEY, LETTERBOXD_USERNAME** são lidas diretamente pelas tools dos agentes
