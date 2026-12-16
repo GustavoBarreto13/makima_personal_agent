@@ -13,22 +13,29 @@ import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { RecurringStatusItem } from '../types'
 
+// Situação do ciclo → selo visual do Design System.
 const CHIP: Record<RecurringStatusItem['cycle_status'], Status> = { paga: 'done', pendente: 'planned', atrasada: 'dropped', agendada: 'paused' }
 
 export function Recurring() {
   const nami = useNami()
+  // "Hoje" calculado uma vez (fuso local) para não mudar entre renders.
   const today = useMemo(() => todayISO(), [])
   const schema = useMemo(() => makeRecurringSchema(today), [today])
+  // Recarrega quando `nami.rev` muda (algo foi pago/criado em outro ponto da Nami).
   const { state, retry } = useLoad(() => namiApi.getRecurringStatus(), [nami.rev])
   const items = state.status === 'ok' ? state.data.items : []
+  // Busca, filtros e ordenação ficam no hook genérico de coleções do DS.
   const c = useCollection(schema, items, { today })
   const [filters, setFilters] = useState(false)
   const [form, setForm] = useState<{ item: RecurringStatusItem | null } | null>(null)
+  // Totais dos quatro cartões do topo.
   const sum = useMemo(() => summarize(items), [items])
 
   const row = (it: RecurringStatusItem) => {
     const kind = kindOf(it)
+    // Só quem ainda não foi pago/recebido ganha o botão de ação.
     const waiting = it.cycle_status === 'pendente' || it.cycle_status === 'atrasada'
+    // "Recebida" para renda, "Paga" para o resto; demais situações só capitalizam o texto.
     const label = it.cycle_status === 'paga' ? (kind === 'renda' ? 'Recebida' : 'Paga') : it.cycle_status[0].toUpperCase() + it.cycle_status.slice(1)
     return (
       <div key={it.id} className="ds-lrow nm-act" style={{ cursor: 'default', '--ds-ch': kind === 'renda' ? 150 : kind === 'assinatura' ? 300 : 25 } as CSSProperties}>
@@ -38,6 +45,7 @@ export function Recurring() {
           <span>{KIND_ONE[kind]} · dia {dueDay(it)}{it.conta ? ` · ${it.conta}` : ''}{it.ciclo === 'anual' ? ' · anual' : ''}</span>
         </span>
         <StatusChip status={CHIP[it.cycle_status]} label={label} />
+        {/* atrasada ganha cor de alerta; renda ganha cor de entrada */}
         <span className={cx('nm-amt', kind === 'renda' && 'nm-in', it.cycle_status === 'atrasada' && 'nm-late')}>{nami.money(it.valor)}</span>
         {waiting && <Button size="sm" variant="primary" onClick={() => nami.openPay({ kind: kind === 'conta_fixa' ? 'conta' : kind, id: it.id, name: it.name, valor: it.valor })}>{kind === 'renda' ? 'Recebi' : 'Paguei'}</Button>}
         <IconButton icon="edit" label={`Editar ${it.name}`} onClick={() => setForm({ item: it })} />
