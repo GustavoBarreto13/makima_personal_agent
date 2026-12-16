@@ -146,3 +146,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - `agents/kaguya/tools_logbook.py`: comentários (16/dez)
 - agents/journal/tools_unsaid.py: comentários (filtros opcionais, transação com Komi, SAVEPOINT)
 - agents/komi/toolset.py: comentários (ordem invertida em relate_person, wrappers)
+- agents/nami/tools_shopping.py: comentários (resolução de lista, transação atômica do finish_shopping)

@@ -85,6 +85,7 @@ def _resolve_active_list(list_id: str = "", list_name: str = "") -> tuple[dict |
 
     lists = _get_active_lists()
 
+    # Nome informado: casa por igualdade ou prefixo, sem caixa e sem acento
     if list_name:
         norm = _norm(list_name)
         matches = [l for l in lists if _norm(l["name"]) == norm or _norm(l["name"]).startswith(norm)]
@@ -114,8 +115,10 @@ def _get_or_create_active_list(list_id: str = "", list_name: str = "") -> tuple[
     automaticamente (FR-001, Acceptance Scenario 3 da US1).
     """
     lst, err = _resolve_active_list(list_id, list_name)
+    # Achou a lista ou deu erro (ex.: ambiguidade): devolve como está, sem criar nada
     if lst or err:
         return lst, err
+    # (None, None) = ainda não existe lista ativa: cria a padrão (ou a pedida pelo nome)
     name = list_name or "Mercado"
     new_id = str(uuid.uuid4())
     run_dml(
@@ -199,9 +202,12 @@ def update_shopping_list(list_id: str, name: str = "", status: str = "") -> dict
 
     if status and status not in ("ativa", "arquivada"):
         return {"status": "error", "message": "Status inválido — use 'ativa' ou 'arquivada'"}
+    # transaction_id preenchido = compra já finalizada: é histórico, não reabre
     if status == "ativa" and lst["transaction_id"]:
         return {"status": "error", "message": "Lista já finalizada não pode ser reaberta"}
 
+    # UPDATE montado só com os campos enviados; os nomes de coluna são fixos
+    # no código (nunca vêm do usuário) e os valores vão por parâmetro.
     sets = []
     params: dict = {"id": list_id}
     if name and name.strip():
@@ -241,6 +247,7 @@ def delete_shopping_list(list_id: str) -> dict:
     if lst["transaction_id"]:
         return {"status": "error", "message": "Lista já finalizada não pode ser excluída — é histórico de uma compra"}
 
+    # Apaga os itens antes da lista para não deixar itens órfãos
     run_dml("DELETE FROM shopping_list_items WHERE list_id = %(id)s", {"id": list_id})
     run_dml("DELETE FROM shopping_lists WHERE id = %(id)s", {"id": list_id})
     return {"status": "ok", "message": f"Lista '{lst['name']}' removida"}
@@ -274,16 +281,19 @@ def add_shopping_items(items: str, list_id: str = "", list_name: str = "") -> di
         "SELECT name FROM shopping_list_items WHERE list_id = %(lid)s AND checked = FALSE",
         {"lid": lst["id"]},
     )
+    # Nomes já pendentes, normalizados: evita duplicar "Arroz" quando já há "arroz"
     existing_norm = {_norm(r["name"]) for r in existing}
 
     max_row = run_select(
         "SELECT COALESCE(MAX(ordem), 0) AS max_ordem FROM shopping_list_items WHERE list_id = %(lid)s",
         {"lid": lst["id"]},
     )
+    # Novos itens entram no fim da lista (maior ordem + 1)
     next_ordem = int(max_row[0]["max_ordem"]) + 1 if max_row else 1
 
     created: list[dict] = []
     skipped: list[str] = []
+    # A frase vem separada por vírgula; cada pedaço vira um item
     for raw in items.split(","):
         raw = raw.strip()
         if not raw:
@@ -334,6 +344,7 @@ def show_shopping_list(list_id: str = "", list_name: str = "") -> dict:
         {"lid": lst["id"]},
     )
     pendentes = [i for i in items if not i["checked"]]
+    # Só conta o preço dos itens já no carrinho (o que de fato será comprado)
     total_estimado = sum(
         i["preco_estimado"] for i in items if i["checked"] and i.get("preco_estimado") is not None
     )
@@ -442,6 +453,7 @@ def get_frequent_items(limit: int = 10) -> dict:
     """
     rows = run_select(
         """
+        -- Agrupa por nome em minúsculas; MIN(name) escolhe uma grafia para exibir
         SELECT MIN(sli.name) AS name, COUNT(*) AS count
           FROM shopping_list_items sli
           JOIN shopping_lists sl ON sl.id = sli.list_id
@@ -490,6 +502,8 @@ def finish_shopping(
     if not lst:
         return {"status": "error", "message": "Nenhuma lista ativa para finalizar"}
 
+    # Tudo dentro de UMA transação: se qualquer passo falhar, nada é gravado
+    # (nem despesa sem arquivar a lista, nem o contrário).
     try:
         with get_conn() as conn:
             with conn.cursor() as cur:
@@ -503,6 +517,7 @@ def finish_shopping(
                     card_id=card_id,
                     source="webapp",
                 )
+                # Levantar exceção faz o rollback automático da transação
                 if tx.get("status") != "ok":
                     raise ValueError(tx.get("message", "Erro ao lançar despesa"))
 
@@ -526,6 +541,7 @@ def finish_shopping(
                     {"new_id": new_list_id, "old_id": lst["id"]},
                 )
         # Espelho Calendar Hub → Google Calendar (spec 069) — reconcilia "Nami — Finanças"
+        # Best-effort: falha do espelho não pode desfazer uma compra já gravada
         try:
             from agents.nami.tools import _touch_calendar as _tc
             _tc()
