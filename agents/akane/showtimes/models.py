@@ -5,6 +5,7 @@ from dataclasses import dataclass  # Classe simples só para guardar dados
 
 
 # frozen=True: depois de criada a sessão não muda, o que a deixa segura para guardar em cache e comparar.
+@dataclass(frozen=True)
 class Sessao:
     """Uma sessão de cinema (um filme, num cinema, num dia e horário).
 
