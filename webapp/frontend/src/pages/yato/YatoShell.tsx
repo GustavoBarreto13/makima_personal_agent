@@ -33,17 +33,22 @@ import { AGENT_TABS } from '../../lib/agentTabs'
 
 import './yato.css'
 
+// Chave do localStorage onde as preferências visuais (tema, acento…) ficam guardadas entre visitas.
 const TWEAKS_KEY = 'yato-tweaks'
 
+// Preferências iniciais, usadas quando o usuário ainda não mexeu em nada.
 const DEFAULT_TWEAKS: Tweaks = {
   tema: 'Escuro', acento: 'Azul-cachecol', densidade: 'Médio', textura: true, ordenacao: 'Data de ida',
 }
 
+// Nome do acento (como aparece no painel) -> valor do atributo data-accent do CSS; undefined = acento padrão.
 const ACCENT_MAP: Record<Tweaks['acento'], string | undefined> = {
   'Azul-cachecol': undefined, 'Ouro': 'ouro', 'Carmim': 'carmim', 'Musgo': 'musgo',
 }
+// Nome da densidade (pt-BR) -> valor do atributo data-density usado pelo CSS.
 const DENSITY_MAP: Record<Tweaks['densidade'], string> = { 'Grande': 'large', 'Médio': 'medium', 'Compacto': 'compact' }
 
+// Lê as preferências salvas; se não houver ou o JSON estiver corrompido, volta ao padrão (o try/catch evita quebrar a tela).
 function loadTweaks(): Tweaks {
   try {
     const raw = localStorage.getItem(TWEAKS_KEY)
@@ -52,6 +57,7 @@ function loadTweaks(): Tweaks {
   return DEFAULT_TWEAKS
 }
 
+// Item do menu lateral: qual tela abre, o texto e o nome do ícone.
 interface NavItem { id: NavState['view']; label: string; icon: string }
 const NAV: NavItem[] = [
   { id: 'home', label: 'Início', icon: 'inicio' },
@@ -61,11 +67,13 @@ const NAV: NavItem[] = [
   { id: 'budget', label: 'Orçamento', icon: 'cifrao' },
   { id: 'checklist', label: 'Checklist', icon: 'lista' },
 ]
+// Título mostrado na barra do topo para cada tela.
 const TITLES: Record<NavState['view'], string> = {
   home: 'Início', trips: 'Viagens', trip: 'Roteiro', mobility: 'Dossiê de mobilidade',
   budget: 'Orçamento', checklist: 'Checklist',
 }
 
+/** Casca do Yato: guarda a viagem ativa, as preferências e os modais, e escolhe qual tela mostrar. */
 export function YatoShell() {
   useDocumentTitle(AGENT_TABS.yato.title, AGENT_TABS.yato.icon)
 
@@ -75,9 +83,11 @@ export function YatoShell() {
   const [activeTripId, setActiveTripId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [toast, setToast] = useState<string | null>(null)
+  // reloadKey: contador que as telas filhas observam; incrementar (bump) manda todo mundo recarregar os dados.
   const [reloadKey, setReloadKey] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  // Resumos da viagem ativa usados na barra lateral, no topo e no rodapé (dossiê, checklist, roteiro, gastos).
   const [activeDossierChecks, setActiveDossierChecks] = useState<MobilityCheck[] | null>(null)
   const [nextPendingLabel, setNextPendingLabel] = useState<string | null>(null)
   const [checklistOpenCount, setChecklistOpenCount] = useState(0)
@@ -91,22 +101,26 @@ export function YatoShell() {
   const [wizard, setWizard] = useState<{ uf: string; city: string; key: CheckKey } | null>(null)
   const [wizardDossier, setWizardDossier] = useState<DossierResponse | null>(null)
 
+  // Ao abrir o assistente de protocolo, busca o dossiê da cidade; ao fechar, limpa.
   useEffect(() => {
     if (!wizard) { setWizardDossier(null); return }
     yatoApi.getDossier(wizard.uf, wizard.city).then(setWizardDossier).catch(() => setWizardDossier(null))
   }, [wizard?.uf, wizard?.city])
 
+  // Pede para todas as telas recarregarem (incrementa a chave de recarga).
   const bump = useCallback(() => setReloadKey(k => k + 1), [])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
   }, [])
+  // O aviso some sozinho após 2,8 s; o cleanup cancela o timer se outro aviso chegar antes.
   useEffect(() => {
     if (!toast) return
     const id = setTimeout(() => setToast(null), 2800)
     return () => clearTimeout(id)
   }, [toast])
 
+  // Navegação do roteador do site (para sair do shell e voltar à Makima); o `navigate` abaixo é a interna do shell.
   const routerNavigate = useRouterNavigate()
   const navigate = useCallback((view: string, param?: string) => {
     setNav({ view: view as NavState['view'], param: param ?? null })
@@ -135,6 +149,7 @@ export function YatoShell() {
     }).catch(() => setTrips([]))
   }, [reloadKey])
 
+  // Objeto completo da viagem ativa (ou null enquanto não há nenhuma).
   const activeTrip = trips.find(t => t.id === activeTripId) || null
 
   // ── Dados agregados p/ sidebar/topbar/footbar (dossiê, checklist, roteiro) ─
@@ -150,6 +165,7 @@ export function YatoShell() {
     yatoApi.getBudget(activeTrip.id).then(res => setExpensesTotal(res.total_actual)).catch(() => setExpensesTotal(0))
   }, [activeTrip?.id, reloadKey])
 
+  // As funções saveX abaixo gravam na API, fecham o modal, avisam o usuário e mandam recarregar (bump).
   // ── Mutações ───────────────────────────────────────────────────────────────
   const saveTrip = async (f: NewTripForm) => {
     const trip = await yatoApi.createTrip({
@@ -188,6 +204,7 @@ export function YatoShell() {
     showToast('Passo carimbado: ' + verdict + '.')
     bump()
   }
+  // Pular um passo do protocolo não grava nada: o passo continua "pendente" (não errado).
   const skipCheck = () => {
     showToast('Pulado — fica pendente, não fica errado.')
   }
@@ -201,8 +218,10 @@ export function YatoShell() {
   const accent = ACCENT_MAP[tweaks.acento]
   if (accent) shellProps['data-accent'] = accent
 
+  // Dias que faltam para a viagem (negativo = já começou/passou); alimenta o texto "faltam N dias".
   const cd = activeTrip ? daysBetween(todayLocalISO(), activeTrip.start_date) : null
 
+  // Escolhe a tela conforme nav.view; telas que dependem de viagem mostram um aviso se não houver viagem ativa.
   const renderScreen = () => {
     switch (nav.view) {
       case 'trips':

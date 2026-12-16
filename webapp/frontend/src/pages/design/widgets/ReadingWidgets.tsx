@@ -6,8 +6,10 @@ import { Icon } from '../../../design'
 import { Cover, Frame, Header, ProgressLine, Stale, hue, stateBody, type CommonProps } from './shared'
 import { BOOKS, READING, UNIT_ABBR, type WBook } from './widgetData'
 
+// Último passo registrado (livro e quanto avançou): é o que o botão "Desfazer" desfaz.
 export interface Last { id: string; delta: number }
 
+// Props dos widgets de leitura: as comuns + posição atual de cada livro, último passo e as ações de avançar/desfazer.
 interface ReadProps extends CommonProps {
   pos: Readonly<Record<string, number>>
   last: Last | null
@@ -15,10 +17,14 @@ interface ReadProps extends CommonProps {
   undo: () => void
 }
 
+// Texto de posição, ex.: "pág 120 de 300".
 const where = (b: WBook, pos: number) => `${UNIT_ABBR[b.unit]} ${pos} de ${b.total}`
+// Porcentagem lida, arredondada para inteiro.
 const pct = (b: WBook, pos: number) => Math.round((pos / b.total) * 100)
+// Rótulo do botão de passo: páginas só mostram "+10"; capítulos/volumes acrescentam a unidade ("+1 cap").
 const stepLabel = (b: WBook, n: number) => `+${n}${b.unit === 'pages' ? '' : ` ${UNIT_ABBR[b.unit]}`}`
 
+// Botões de passo rápido do livro (+10, +20…); cada toque chama step(id, quantidade). `big` aumenta os botões.
 function Steps({ b, step, big }: { b: WBook; step: ReadProps['step']; big?: boolean }) {
   return (
     <span className="wg-steps" data-big={big}>
@@ -27,6 +33,7 @@ function Steps({ b, step, big }: { b: WBook; step: ReadProps['step']; big?: bool
   )
 }
 
+// Linha "+N registrado · Desfazer" mostrada logo após avançar; some se o livro não existir mais.
 function UndoLine({ last, undo }: { last: Last | null; undo: () => void }) {
   if (!last) return null
   const b = BOOKS.find((x) => x.id === last.id)

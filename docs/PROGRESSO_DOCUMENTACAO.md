@@ -219,3 +219,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 40 (frontend): violet/Values, design/widgets/ExtraWidgets
 - lote 41 (frontend): kaguya/{NewTaskModal,TimeGrid,Kanban}
 - correção: restaurado @dataclass(frozen=True) de showtimes/models.py, apagado por engano em lote anterior (backend voltou a 3769 aprovados / 16 falhas só de Postgres)
+- lote 42 (frontend): design/widgets/{shared,ReadingWidgets}.tsx, yato/YatoShell.tsx (tsc ok; yato+design 31 arq/474 testes)

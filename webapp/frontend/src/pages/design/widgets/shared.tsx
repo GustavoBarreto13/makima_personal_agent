@@ -5,11 +5,15 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Icon, type IconName } from '../../../design'
 import type { WidgetState } from './widgetData'
 
+// Tamanho de uma célula da grade de widgets do Android, em dp (pixels independentes de densidade).
 const CELL_W = 80
 const CELL_H = 96
+// Converte colunas×linhas da grade no tamanho real em dp; o -16 desconta a margem que o Android deixa em volta.
 export const dim = (cols: number, rows: number) => ({ w: cols * CELL_W - 16, h: rows * CELL_H - 16 })
+// Define a variável CSS --h (matiz de cor) para o elemento; o cast é necessário porque o TypeScript não conhece variáveis CSS.
 export const hue = (h: number): CSSProperties => ({ '--h': h } as CSSProperties)
 
+// Props que todo widget recebe: estado atual, modo discreto (esconde valores sensíveis) e hora da última atualização.
 export interface CommonProps { state: WidgetState; discreet: boolean; time: string }
 
 interface FrameProps { cols: number; rows: number; name: string; children: ReactNode; agent?: string }
@@ -49,15 +53,18 @@ export function stateBody(state: WidgetState, empty: { icon: IconName; text: str
   return null
 }
 
+// Faixa de aviso mostrada só quando os dados estão desatualizados (sem conexão).
 export function Stale({ state, time }: { state: WidgetState; time: string }) {
   if (state !== 'stale') return null
   return <div className="wg-stale"><Icon name="warning" size={13} />Sem conexão · atualizado às {time}</div>
 }
 
+// Rodapé "atualizado às HH:MM"; some nos estados de carregando e desatualizado (que têm aviso próprio).
 export function Foot({ state, time }: { state: WidgetState; time: string }) {
   return state === 'stale' || state === 'loading' ? null : <footer className="wg-foot">atualizado às {time}</footer>
 }
 
+// Cabeçalho do widget: ícone opcional, título, contador opcional e botão "+" (que no app abre a captura rápida).
 export function Header({ title, count, add = true, addLabel = 'Nova tarefa', icon }: { title: string; count?: ReactNode; add?: boolean; addLabel?: string; icon?: IconName }) {
   return (
     <header className="wg-h">
@@ -70,6 +77,7 @@ export function Header({ title, count, add = true, addLabel = 'Nova tarefa', ico
   )
 }
 
+// Caixinha de marcar tarefa; a bolinha mostra "!" quando a prioridade é 3 (alta) e ainda não está marcada.
 export function Check({ on, prio, label, onToggle }: { on: boolean; prio?: number; label: string; onToggle: () => void }) {
   return (
     <button type="button" className="wg-chk" data-prio={prio ?? 0} aria-pressed={on} aria-label={label} onClick={onToggle}>
@@ -78,6 +86,7 @@ export function Check({ on, prio, label, onToggle }: { on: boolean; prio?: numbe
   )
 }
 
+// Barra de progresso fininha; Math.max(1, total) evita divisão por zero e Math.min(100, …) trava a barra em 100%.
 export function ProgressLine({ done, total, color }: { done: number; total: number; color?: boolean }) {
   return <div className={`wg-bar${color ? ' wg-hue' : ''}`} role="img" aria-label={`${done} de ${total}`}><i style={{ width: `${Math.min(100, (done / Math.max(1, total)) * 100)}%` }} /></div>
 }
