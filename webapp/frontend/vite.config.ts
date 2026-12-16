@@ -81,6 +81,9 @@ export default defineConfig({
   },
   // Vitest: lógica pura roda em node; testes de componente declaram `// @vitest-environment jsdom`.
   test: {
+    // Fixa o fuso do usuário (UTC-3): vários testes de agenda/horário leem a hora LOCAL e davam
+    // resultado diferente em CI/containers que rodam em UTC. Os workers herdam este env.
+    env: { TZ: 'America/Sao_Paulo' },
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
   },
