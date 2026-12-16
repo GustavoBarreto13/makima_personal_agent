@@ -12,6 +12,7 @@ import type { Font, Letter } from '../types'
 import { FontChoice } from './FontPicker'
 import { SmartTextarea } from './SmartTextarea'
 
+/** Editor de carta (nova ou existente): destinatário, título, corpo, fonte e pessoas vinculadas da Komi. */
 export function LetterComposer({ date, letter, defaultFont, onClose, onSaved }: {
   date: string
   letter?: Letter | null
@@ -26,6 +27,7 @@ export function LetterComposer({ date, letter, defaultFont, onClose, onSaved }: 
   const [people, setPeople] = useState<PersonOption[]>(letter?.people.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar_url })) ?? [])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // "Sujo" = algo difere do original; usado para pedir confirmação antes de descartar.
   const dirty = recipient !== (letter?.recipient ?? '') || body !== (letter?.body ?? '') || title !== (letter?.title ?? '') || font !== (letter?.font ?? defaultFont)
 
   async function save(seal = false): Promise<Letter | null> {

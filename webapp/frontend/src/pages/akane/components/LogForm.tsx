@@ -14,6 +14,7 @@ import { validateDraft, type CaptureIssues, type LogDraft } from '../lib/log'
 import type { TmdbResult } from '../types'
 import { PlacePicker } from './PlacePicker'
 
+/** Formulário completo de logar um filme (busca no TMDB, data, nota, local); abre com os dados da linha rápida. */
 export function LogForm({ initial, initialResults, issues, onClose }: {
   initial: LogDraft
   initialResults: TmdbResult[]
@@ -28,7 +29,9 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
   const [searchFailed, setSearchFailed] = useState(false)
   const [error, setError] = useState<{ field: string; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
+  // Evita refazer a busca quando a linha rápida já trouxe os resultados.
   const skipSearch = useRef(initialResults.length > 0 || !!initial.film)
+  // Atualiza campos do rascunho e limpa o erro anterior.
   const set = (patch: Partial<LogDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
 
   // Busca no TMDB enquanto digita (com pausa); a 1ª busca é pulada quando a linha rápida já trouxe os resultados.
@@ -47,9 +50,12 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
     return () => { live = false; clearTimeout(t) }
   }, [query])
 
+  // Mudou algo em relação ao inicial? Usado para confirmar antes de descartar.
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
+  // Mensagem de erro só do campo indicado.
   const err = (field: string) => (error?.field === field ? error.message : null)
 
+  // Valida (data não pode ser futura etc.) e salva; em erro mantém o formulário aberto.
   const submit = async () => {
     const draft = d
     const bad = validateDraft(draft, akane.today)
@@ -64,6 +70,7 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
     }
   }
 
+  // Escolher um resultado do TMDB fixa o filme e fecha a lista de sugestões.
   const choose = (r: TmdbResult) => { set({ film: r }); setQuery(r.title); setResults([]) }
 
   return (

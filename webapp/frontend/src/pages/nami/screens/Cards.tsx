@@ -12,6 +12,7 @@ import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { Card, Invoice, InvoiceStatus } from '../types'
 
+// Traduz o status da fatura para o selo do Design System (cor + rótulo em português).
 const STATUS: Record<InvoiceStatus, { status: Status; label: string }> = {
   paga: { status: 'done', label: 'Paga' },
   aberta: { status: 'planned', label: 'Aberta' },
@@ -20,11 +21,13 @@ const STATUS: Record<InvoiceStatus, { status: Status; label: string }> = {
   futura: { status: 'planned', label: 'Futura' },
 }
 
+// Rótulo da aba da fatura ("Out/26"); a fatura aberta ganha " · atual".
 const tabLabel = (inv: Invoice) => {
   const month = MONTHS_SHORT[Number(inv.id.slice(5, 7)) - 1]
   return `${month[0].toUpperCase()}${month.slice(1)}/${inv.id.slice(2, 4)}${inv.status === 'aberta' ? ' · atual' : ''}`
 }
 
+/** Tela de Cartões: grade de cartões e, ao abrir um, o detalhe por fatura. */
 export function Cards() {
   const nami = useNami()
   const [openId, setOpenId] = useState<string | null>(null)
@@ -59,6 +62,7 @@ export function Cards() {
   )
 }
 
+/** Cartão resumido na grade (dívida atual e uso do limite). */
 function CardTile({ card, onOpen }: { card: Card; onOpen: () => void }) {
   const { money } = useNami()
   const debt = card.divida_atual ?? 0
@@ -73,6 +77,7 @@ function CardTile({ card, onOpen }: { card: Card; onOpen: () => void }) {
   )
 }
 
+/** Detalhe de um cartão: abas por fatura, pagamento e encerramento. */
 function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; onEdit: () => void }) {
   const nami = useNami()
   const { state, retry } = useLoad(() => namiApi.getCardInvoices(card.id, 3), [card.id, nami.rev])
@@ -87,7 +92,9 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
 
   const { card: info } = state.data
+  // Abre o pagamento da fatura mais antiga em dívida (ou da dívida total se não houver fatura).
   const pay = () => nami.openPay({ kind: 'fatura', cardId: card.id, name: card.name, valor: toPay?.restante ?? info.divida_atual, invoice: toPay?.id })
+  // Encerrar esconde o cartão, mas mantém os lançamentos antigos; por isso confirma antes.
   const remove = async () => {
     const ok = await confirm({ title: `Encerrar o cartão ${card.name}?`, body: 'Ele deixa de aparecer, mas os lançamentos antigos continuam nas contas e nos resumos.', confirmLabel: 'Encerrar', danger: true })
     if (!ok) return
@@ -121,6 +128,7 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
   )
 }
 
+/** Conteúdo de uma fatura: total, pago, restante e lançamentos. */
 function InvoiceView({ invoice }: { invoice: Invoice }) {
   const { money } = useNami()
   const st = STATUS[invoice.status]
