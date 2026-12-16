@@ -51,15 +51,20 @@ def compute_plan(
         livre (pode ser negativo), livre_por_dia (None fora do mês corrente), `estourou` e os
         três segmentos da barra (gasto / a_sair / livre) já somando a renda total.
     """
+    # Renda total do mês = o que já entrou + o que ainda vai entrar.
     renda_total = renda_recebida + renda_pendente
+    # "A sair" = o que já tem data marcada (parcelas) + contas fixas ainda não pagas.
     a_sair = agendado + pendente
     livre = renda_total - gasto - a_sair
+    # `round(..., 2)` evita centavos quebrados de float (ex.: 0.1 + 0.2).
     return {
         "renda_total": round(renda_total, 2),
         "a_sair": round(a_sair, 2),
         "livre": round(livre, 2),
+        # Fora do mês corrente não há "dias restantes"; saldo negativo não gera orçamento diário.
         "livre_por_dia": round(max(livre, 0.0) / dias_restantes, 2) if dias_restantes > 0 else None,
         "estourou": livre < 0,
+        # Os 3 segmentos da barra da tela; "livre" nunca é negativo (a barra não tem tamanho negativo).
         "barra": {
             "gasto": round(gasto, 2),
             "a_sair": round(a_sair, 2),
@@ -76,10 +81,12 @@ def _expected_recurring(items: list[dict], year: int, month: int) -> tuple[float
     """
     despesas = rendas = 0.0
     for it in items:
+        # Anual só pesa no mês da próxima cobrança; mensal entra em todos os meses.
         if it["ciclo"] == "anual":
             nb = it.get("next_billing")
             if not nb or date.fromisoformat(nb).month != month:
                 continue
+        # Renda (salário) soma nas entradas; o resto (conta fixa, assinatura) nas saídas.
         if it.get("kind") == "renda":
             rendas += float(it["valor"])
         else:
@@ -89,13 +96,16 @@ def _expected_recurring(items: list[dict], year: int, month: int) -> tuple[float
 
 def _a_pagar(recurring_items: list[dict], today: date) -> list[dict]:
     """Contas fixas, assinaturas e faturas de cartão a pagar nos próximos dias."""
+    # Limite da janela: só entra o que vence até essa data (atrasados entram sempre).
     horizonte = today + timedelta(days=A_PAGAR_DIAS)
     out: list[dict] = []
 
+    # 1) Contas fixas e assinaturas: ignora renda e o que já está pago/agendado.
     for it in recurring_items:
         if it.get("kind") == "renda" or it.get("cycle_status") not in ("pendente", "atrasada"):
             continue
         due = _cycle_due_date(it, today)
+        # Sem data de vencimento, ou ainda longe e não atrasada: fora da lista.
         if due is None or (it["cycle_status"] != "atrasada" and due > horizonte):
             continue
         out.append({
@@ -104,14 +114,17 @@ def _a_pagar(recurring_items: list[dict], today: date) -> list[dict]:
             "due": due.isoformat(), "status": it["cycle_status"],
         })
 
-    # Faturas já fechadas e não pagas (a fatura aberta ainda não tem valor final)
+    # 2) Faturas já fechadas e não pagas (a fatura aberta ainda não tem valor final)
+    # Import dentro da função evita ciclo entre os módulos da Nami.
     from agents.nami.tools_credit_cards import get_card_invoices
 
     for card in run_select("SELECT id, name FROM credit_cards WHERE status = 'ativo' ORDER BY name"):
         res = get_card_invoices(card["id"], months=0)
+        # Falha em um cartão não derruba a lista dos outros.
         if res.get("status") != "ok":
             continue
         for inv in res["invoices"]:
+            # Só fatura fechada/atrasada e com saldo a pagar.
             if inv["status"] not in ("fechada", "atrasada") or inv["restante"] <= 0:
                 continue
             due = date.fromisoformat(inv["due"])
@@ -124,6 +137,7 @@ def _a_pagar(recurring_items: list[dict], today: date) -> list[dict]:
                 "invoice": inv["id"],
             })
 
+    # Mais urgente primeiro (a data ISO ordena como texto); nome desempata.
     return sorted(out, key=lambda x: (x["due"], x["name"]))
 
 
@@ -140,7 +154,9 @@ def get_month_plan(month: str = "") -> dict:
         saldo_contas, a_pagar: [...], top_categorias: [{categoria, total, pct}]}.
         `a_pagar` e `livre_por_dia` só existem para o mês corrente.
     """
+    # "Hoje" no fuso de São Paulo (helper da Nami), nunca date.today() do servidor.
     today = _today_date()
+    # Mês informado como "AAAA-MM": valida o formato antes de qualquer consulta.
     if month:
         try:
             year, m = int(month[:4]), int(month[5:7])
@@ -150,12 +166,16 @@ def get_month_plan(month: str = "") -> dict:
     else:
         year, m = today.year, today.month
         start = date(year, m, 1)
+    # Último dia do mês (monthrange já considera meses de 28/29/30/31 dias).
     end = date(year, m, monthrange(year, m)[1])
     cur_key = (today.year, today.month)
     is_current = (year, m) == cur_key
     is_future = (year, m) > cur_key
 
     try:
+        # Uma única consulta com 4 somas condicionais: renda/despesa já realizada (data <= hoje)
+        # e agendada (data futura). Renda só conta em conta (card_id nulo): em cartão é estorno.
+        # Transferências ficam de fora porque o tipo filtrado é só Receita/Despesa.
         tot = run_select(
             """
             SELECT
@@ -175,6 +195,7 @@ def get_month_plan(month: str = "") -> dict:
 
         pendente = 0.0
         a_pagar: list[dict] = []
+        # Mês corrente: usa o status REAL (pago/pendente/atrasado) de cada recorrência.
         if is_current:
             status = get_recurring_status(status="ativa")
             if status.get("status") != "ok":
@@ -184,6 +205,7 @@ def get_month_plan(month: str = "") -> dict:
                     pendente += float(it["valor"])
             renda_pendente += float(status.get("renda_pendente", 0))
             a_pagar = _a_pagar(status["items"], today)
+        # Mês futuro: ainda não há status; estima pelas recorrências ativas.
         elif is_future:
             subs = list_subscriptions(status="ativa")
             if subs.get("status") != "ok":
@@ -191,9 +213,11 @@ def get_month_plan(month: str = "") -> dict:
             desp, rend = _expected_recurring(subs["subscriptions"], year, m)
             pendente, renda_pendente = pendente + desp, renda_pendente + rend
 
+        # Conta o dia de hoje (+1); só faz sentido no mês corrente.
         dias_restantes = (end - today).days + 1 if is_current else 0
         plan = compute_plan(renda_recebida, renda_pendente, gasto, agendado, pendente, dias_restantes)
 
+        # Top 5 categorias de gasto já realizado, com a participação de cada uma (%).
         cats = run_select(
             """
             SELECT categoria, SUM(valor) AS total
@@ -210,6 +234,7 @@ def get_month_plan(month: str = "") -> dict:
             for c in cats
         ]
 
+        # Saldo das contas é informação extra: se falhar, o plano segue sem ele.
         saldo_contas = None
         try:
             from agents.nami.tools_accounts import get_accounts_overview
@@ -234,4 +259,5 @@ def get_month_plan(month: str = "") -> dict:
             "top_categorias": top,
         }
     except Exception as e:
+        # Padrão das tools: erro vira resposta {"status": "error"} em vez de exceção.
         return {"status": "error", "message": str(e)}

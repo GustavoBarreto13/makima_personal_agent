@@ -105,3 +105,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/journal/values_diagnosis.py`: comentários inline (16/dez)
 - `agents/kaguya/komi_provider.py`: comentários inline (16/dez)
 - `agents/journal/tools_stats.py`: comentários inline (16/dez)
+- `agents/nami/tools_plan.py`: comentários inline (16/dez)
