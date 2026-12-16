@@ -80,14 +80,19 @@ def aggregate_by_day(sessions: list[dict]) -> dict[str, DayStats]:
         >>> aggregate_by_day([{"date_local": "2026-07-27", "duration_focused_min": 25, "outcome": "completed"}])
         {'2026-07-27': {'total_min': 25, 'sessoes': 1}}
     """
+    # Dicionário esparso: só cria a chave do dia quando há sessão produtiva nele.
     result: dict[str, DayStats] = {}
     for s in sessions:
+        # Cancelada/abandonada não soma minutos: pula para a próxima sessão.
         if not _is_productive(s):
             continue
         day = s["date_local"]
+        # `or 0` protege contra o campo ausente ou None (sessão ativa ainda sem duração).
         minutes = s.get("duration_focused_min") or 0
+        # Primeira sessão do dia: inicia os acumuladores zerados.
         if day not in result:
             result[day] = {"total_min": 0, "sessoes": 0}
+        # Soma os minutos e conta mais uma sessão naquele dia.
         result[day]["total_min"] += minutes
         result[day]["sessoes"] += 1
     return result
@@ -113,13 +118,17 @@ def aggregate_by_hour(sessions: list[dict]) -> dict[int, HourStats]:
     """
     result: dict[int, HourStats] = {}
     for s in sessions:
+        # Diferente do dia, aqui a hora entra mesmo se a sessão falhou:
+        # o objetivo é ver "quando eu largo", não só "quando eu foco".
         hour = s["hour_local"]
         if hour not in result:
             result[hour] = {"completed_min": 0, "completed_n": 0, "failed_n": 0}
         if _is_productive(s):
+            # Concluída (ou ativa): soma minutos e conta como sucesso.
             result[hour]["completed_min"] += s.get("duration_focused_min") or 0
             result[hour]["completed_n"] += 1
         elif s.get("outcome") in ("cancelled", "abandoned"):
+            # Falha não soma minutos, só incrementa o contador de falhas.
             result[hour]["failed_n"] += 1
     return result
 
@@ -148,9 +157,11 @@ def outcome_stats(sessions: list[dict]) -> OutcomeStats:
         {'completed': 1, 'cancelled': 1, 'abandoned': 1, 'completion_pct': 33, 'avg_min_before_quit': 12.5}
     """
     completed = cancelled = abandoned = 0
+    # Minutos focados antes de desistir (só de canceladas/abandonadas): base da "fuga média".
     quit_minutes: list[int] = []
     for s in sessions:
         outcome = s.get("outcome")
+        # outcome None (sessão ativa) não cai em nenhum ramo: ainda não tem desfecho.
         if outcome == "completed":
             completed += 1
         elif outcome == "cancelled":
@@ -160,6 +171,7 @@ def outcome_stats(sessions: list[dict]) -> OutcomeStats:
             abandoned += 1
             quit_minutes.append(s.get("duration_focused_min") or 0)
 
+    # Evita divisão por zero: sem sessão encerrada, a taxa é 0 e a fuga média é None.
     total_finished = completed + cancelled + abandoned
     completion_pct = round(100 * completed / total_finished) if total_finished else 0
     avg_min_before_quit = round(sum(quit_minutes) / len(quit_minutes), 1) if quit_minutes else None
@@ -198,11 +210,14 @@ def current_streak(day_totals: dict[str, DayStats], today: date) -> int:
         >>> current_streak({}, date(2026, 7, 29))
         0
     """
+    # `cursor` é o dia que está sendo verificado, andando de trás pra frente.
     cursor = today
+    # Hoje ainda sem sessão não quebra a sequência: começa a contar de ontem.
     if cursor.isoformat() not in day_totals:
         cursor -= timedelta(days=1)
 
     streak = 0
+    # Enquanto o dia do cursor tem sessão, soma 1 e recua um dia; o primeiro buraco encerra.
     while cursor.isoformat() in day_totals:
         streak += 1
         cursor -= timedelta(days=1)
@@ -227,13 +242,17 @@ def longest_streak(day_totals: dict[str, DayStats]) -> int:
     if not day_totals:
         return 0
 
+    # Ordena as datas para comparar cada dia com o anterior.
     days = sorted(date.fromisoformat(d) for d in day_totals)
+    # `best` = recorde; `current` = tamanho da sequência em andamento (começa em 1 dia).
     best = current = 1
     for prev, curr in zip(days, days[1:]):
         if (curr - prev).days == 1:
+            # Dia seguinte ao anterior: a sequência continua e pode bater o recorde.
             current += 1
             best = max(best, current)
         else:
+            # Houve buraco: a sequência recomeça do dia atual.
             current = 1
     return best
 
@@ -263,10 +282,13 @@ def top_by(sessions: list[dict], key: str) -> list[dict]:
         ... ], "task_id")
         [{'task_id': 2, 'label': 'Revisar', 'total_min': 50, 'sessoes': 1}, {'task_id': 1, 'label': 'Escrever', 'total_min': 35, 'sessoes': 2}]
     """
+    # Descobre de qual campo vem o rótulo (task_id -> task_title); sem "_id", usa o próprio valor.
     label_field = f"{key.removesuffix('_id')}_title" if key.endswith("_id") else key
+    # Um grupo por valor distinto da dimensão (um por tarefa, lista, hábito...).
     grouped: dict = {}
     for s in sessions:
         value = s.get(key)
+        # Sem valor (sessão avulsa) ou sem minutos produtivos: fora do ranking.
         if value is None or not _is_productive(s):
             continue
         if value not in grouped:
@@ -278,4 +300,5 @@ def top_by(sessions: list[dict], key: str) -> list[dict]:
             }
         grouped[value]["total_min"] += s.get("duration_focused_min") or 0
         grouped[value]["sessoes"] += 1
+    # Maior tempo focado primeiro.
     return sorted(grouped.values(), key=lambda g: g["total_min"], reverse=True)
