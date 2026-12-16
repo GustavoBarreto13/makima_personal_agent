@@ -18,14 +18,19 @@ import { greeting } from '../lib/greeting'
 import { useLoad } from '../lib/useLoad'
 import type { DiaryEntry, HeatmapDay } from '../types'
 
+// Texto fixo do Hero (identidade da Akane); não vem do servidor.
 const QUOTE = '“Para interpretar alguém, primeiro é preciso assistir o mundo inteiro com atenção. O cinema é onde eu treino o olhar.”'
 const DEFAULT_GOAL = 60
+// Quantos dias o mini-gráfico mostra.
 const SPARK_DAYS = 21
 
+// Tela inicial da Akane; mostra estado de carregando/erro/vazio antes do conteúdo normal.
 export function Home() {
   const akane = useAkane()
+  // Ano local (dos 4 primeiros dígitos de "hoje"), para não depender do fuso do servidor.
   const year = Number(akane.today.slice(0, 4))
   const [picking, setPicking] = useState(false)
+  // `.catch` nos opcionais (heatmap, diário, estatísticas) devolve valor vazio: só o `home` é essencial para a tela.
   const { state, retry } = useLoad(async () => {
     const [home, heat, diary, stats] = await Promise.all([
       akaneApi.home(),
@@ -40,6 +45,7 @@ export function Home() {
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={4} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
 
+  // Conta nova (nada logado nem guardado) vê o convite para começar, em vez de uma tela cheia de zeros.
   const { home, days, diary, filmsYear } = state.data
   if (home.counts.films_watched === 0 && home.counts.diary === 0 && home.counts.watchlist === 0) {
     return (

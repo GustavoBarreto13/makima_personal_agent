@@ -7,10 +7,13 @@ import type { NavGroup, NavEntry } from '../../../design'
 import type { DateViewCounts, Filter, Group, Project } from '../types'
 import type { Route, ViewId } from './routes'
 
+// Espaço escolhido no topo: tudo, só Trabalho ou só Pessoal.
 export type SpaceChoice = 'all' | 'work' | 'personal'
 
+// Item fixo do menu (não depende de dados do servidor); `key` é a letra do atalho "g + letra".
 export interface Fixed { id: string; label: string; icon: IconName; key?: string }
 
+// Os grupos abaixo (PLAN, DATE_VIEWS, GTD, LIFE, RECORD) são as seções fixas do menu, na ordem em que aparecem.
 export const PLAN: Fixed[] = [
   { id: 'today', label: 'Meu Dia', icon: 'sun', key: 'h' },
   { id: 'calendar', label: 'Calendário', icon: 'calendar', key: 'c' },
@@ -55,6 +58,7 @@ export const FIXED_NAV: { section: string; items: Fixed[] }[] = [
 /** Itens do celular quando o usuário não escolheu (até 3). */
 export const DEFAULT_MOBILE_TABS = ['today', 'date:inbox', 'calendar']
 
+// Tudo que `buildNav` precisa: dados do servidor + preferências (ocultos/fixados) + espaço.
 export interface NavInput {
   projects: Project[]
   groups: Group[]
@@ -65,8 +69,11 @@ export interface NavInput {
   pinned: string[]
 }
 
+// Pertence ao espaço? "Tudo" aceita qualquer um; lista sem contexto conta como Pessoal (padrão do servidor).
 export const inSpace = (space: SpaceChoice, ctx: string | undefined): boolean => space === 'all' || (ctx ?? 'personal') === space
 
+// Monta os grupos do menu: Planejar, Visões (datas+GTD+smart-lists), um grupo por pasta com listas, listas soltas, Vida e
+// Registro. Seções vazias somem e, se há itens fixados, vêm numa seção "Fixadas" no topo.
 export function buildNav({ projects, groups, filters, counts, space, hidden, pinned }: NavInput): NavGroup[] {
   const hide = new Set(hidden)
   const fixed = (items: Fixed[]): NavEntry[] => items.map((f) => ({
@@ -83,6 +90,7 @@ export function buildNav({ projects, groups, filters, counts, space, hidden, pin
     else byGroup.set(p.group_id, [...(byGroup.get(p.group_id) ?? []), p])
   }
 
+  // A Inbox fica de fora das listas porque já tem entrada própria em Visões; grupo sem listas no espaço atual também some.
   const sections: NavGroup[] = [
     { label: 'Planejar', items: fixed(PLAN) },
     {
@@ -112,6 +120,7 @@ export function buildNav({ projects, groups, filters, counts, space, hidden, pin
   return pins.length ? [{ label: 'Fixadas', items: pins }, ...visible] : visible
 }
 
+// Id do menu → rota (ex.: `list:12` → lista 12). Id desconhecido cai em "Meu Dia" em vez de quebrar.
 export function navIdToRoute(id: string): Route {
   const [kind, arg] = id.split(':')
   if (arg === undefined) return { view: kind as ViewId }
@@ -124,6 +133,7 @@ export function navIdToRoute(id: string): Route {
   return { view: 'today' }
 }
 
+// Caminho inverso: qual item do menu fica destacado para a rota atual (Kanban/matriz de uma lista destacam a própria lista).
 export function routeToNavId(r: Route): string {
   switch (r.view) {
     case 'date': return `date:${r.key ?? 'all'}`

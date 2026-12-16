@@ -15,9 +15,12 @@ import { DURATIONS, snapDuration } from '../lib/durations'
 import { mapsLinkFor } from '../lib/maps'
 import type { CalEvent, Calendar } from '../types'
 
+// Limita `v` ao intervalo [lo, hi] (usado para o popover não sair da tela).
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+// Mensagem de erro legível; o genérico "HTTP 500" cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+// Props comuns ao popover e ao menu: o evento, os calendários conhecidos e os callbacks de fechar/recarregar.
 interface Common { ev: CalEvent; cals: Calendar[]; onClose: () => void; onRefresh: () => void }
 
 /** Conclui/reabre a tarefa do evento. Busca a tarefa de verdade: com subtarefas abertas, a ação pede confirmação. */
@@ -36,6 +39,7 @@ async function duplicate(ev: CalEvent, k: ReturnType<typeof useKaguya>): Promise
   }
 }
 
+// Exclui após confirmar: tarefa vai para a lixeira (restaurável); evento do Google é apagado de vez. Devolve se excluiu.
 async function remove(ev: CalEvent): Promise<boolean> {
   const ok = await confirm({ title: `Excluir “${ev.title}”?`, body: ev.cal === 'kaguya' ? 'A tarefa vai para a lixeira — dá para restaurar de lá.' : 'O evento será apagado do Google Calendar.', confirmLabel: 'Excluir', danger: true })
   if (!ok) return false
@@ -45,13 +49,16 @@ async function remove(ev: CalEvent): Promise<boolean> {
   return true
 }
 
+// Popover de detalhe ancorado na posição do clique; só edita o que é editável (tarefas e calendários do Google com escrita).
 export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { pos: { x: number; y: number } }) {
   const k = useKaguya()
   const cal = cals.find((c) => c.id === ev.cal)
+  // Itens de outros agentes (Nami, Frieren…) são só leitura: o calendário só os exibe.
   const editable = isEditable(ev, cals)
   const [title, setTitle] = useState(ev.title)
   const [busy, setBusy] = useState(false)
   const [colors, setColors] = useState(false)
+  // Duração atual arredondada para uma das opções do seletor (`snapDuration`).
   const initial = ev.start && ev.end ? snapDuration(timeToMin(ev.end) - timeToMin(ev.start)) : 0
   const [duration, setDuration] = useState(initial)
   const ref = useRef<HTMLDivElement>(null)
@@ -143,6 +150,7 @@ export function EventMenu({ ev, cals, pos, onClose, onRefresh, onOpen }: Common 
   const k = useKaguya()
   const editable = isEditable(ev, cals)
   const cal = cals.find((c) => c.id === ev.cal)
+  // Envolve uma ação: roda, recarrega o calendário e mostra o erro como aviso (nunca deixa a promessa solta).
   const guard = (fn: () => Promise<unknown>, fallback: string) => () => { void fn().then(onRefresh).catch((e) => toast(reason(e, fallback), { tone: 'error' })) }
   const items: MenuItem[] = [{ id: 'open', label: 'Ver detalhes', onSelect: onOpen }]
   if (ev.taskId) {

@@ -8,6 +8,7 @@ import { Button, Chip, Field, Input, Modal, NumberInput, Select, Toggle, confirm
 import { kaguyaApi } from '../api'
 import type { Habit, HabitSourceProvider } from '../types'
 
+// Atalhos de frequência: `fn` vezes a cada `fd` dias (ex.: 3x/semana = 3 a cada 7).
 const FREQ_PRESETS = [
   { label: 'Todo dia', fn: 1, fd: 1 }, { label: '5x / semana', fn: 5, fd: 7 }, { label: '3x / semana', fn: 3, fd: 7 }, { label: 'Dia sim, dia não', fn: 1, fd: 2 },
 ]
@@ -16,9 +17,12 @@ const WEEKDAYS: { code: string; label: string }[] = [
   { code: 'MO', label: 'Seg' }, { code: 'TU', label: 'Ter' }, { code: 'WE', label: 'Qua' }, { code: 'TH', label: 'Qui' },
   { code: 'FR', label: 'Sex' }, { code: 'SA', label: 'Sáb' }, { code: 'SU', label: 'Dom' },
 ]
+// Horários de 15 em 15 min (00:00 … 23:45) para o seletor dos alertas.
 const SLOTS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
+// Mensagem de erro legível; o genérico "HTTP 500" cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+// Modal de hábito: cria (sem `habit`) ou edita (com `habit`).
 export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(habit?.name ?? '')
   const [freqNum, setFreqNum] = useState(habit?.freq_num ?? 1)
@@ -37,12 +41,14 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
 
   useEffect(() => { kaguyaApi.listHabitSourceProviders().then(setProviders).catch(() => setProviders([])) }, [])
 
+  // Liga/desliga o alerta de um dia da semana (a presença da chave no objeto = dia ativo).
   const toggleDay = (code: string) => setSchedules((prev) => {
     const next = { ...prev }
     if (code in next) delete next[code]; else next[code] = ''
     return next
   })
 
+  // Valida (nome, frequência coerente, metas e duração > 0) antes de enviar; dia sem horário vira null (evento de dia inteiro).
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome ao hábito.'); return }
     if (!(freqNum >= 1 && freqDen >= 1 && freqNum <= freqDen)) { setError('Frequência inválida: “vezes” não pode passar de “a cada N dias”.'); return }
@@ -74,6 +80,7 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
     } catch (e) { setError(reason(e, 'Não foi possível salvar o hábito.')) } finally { setSaving(false) }
   }
 
+  // Arquivar (não excluir): o histórico de check-ins fica e o hábito pode ser restaurado depois.
   const archive = async () => {
     if (!habit) return
     if (!(await confirm({ title: `Arquivar “${habit.name}”?`, body: 'O histórico é preservado e você pode restaurar o hábito depois.', confirmLabel: 'Arquivar', danger: true }))) return

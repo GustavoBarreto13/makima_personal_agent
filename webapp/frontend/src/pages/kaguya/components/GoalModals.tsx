@@ -16,8 +16,10 @@ export function checkinCount(cadence: ExperimentCadence, start: string, end: str
   return cadence === 'weekly' ? Math.floor(days / 7) + 1 : days + 1
 }
 
+// Mensagem de erro legível; o genérico "HTTP 500" não ajuda, então cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+// Modal de meta: serve para criar (sem `goal`) e editar (com `goal`); só o excluir exige `goal`.
 export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; onClose: () => void; onSaved: () => void; onDeleted?: () => void }) {
   const k = useKaguya()
   const [title, setTitle] = useState(goal?.title ?? '')
@@ -33,6 +35,7 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  // Valida antes de enviar (título, prazo, métrica > 0); campos opcionais vazios viram null para limpar no servidor.
   const save = async () => {
     if (!title.trim()) { setError('Dê um título à meta.'); return }
     if (!deadline) { setError('Informe o prazo.'); return }
@@ -52,6 +55,7 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
     } catch (e) { setError(reason(e, 'Não foi possível salvar a meta.')) } finally { setSaving(false) }
   }
 
+  // Excluir pede confirmação, mas os itens vinculados só são desvinculados, nunca apagados.
   const remove = async () => {
     if (!goal) return
     const ok = await confirm({ title: `Excluir a meta “${goal.title}”?`, body: 'Os itens vinculados são desvinculados, nunca apagados.', confirmLabel: 'Excluir meta', danger: true })
@@ -93,8 +97,10 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
   )
 }
 
+// Opções de cadência (de quanto em quanto tempo há check-in).
 const CADENCES: { value: ExperimentCadence; label: string }[] = [{ value: 'daily', label: 'Diária' }, { value: 'weekly', label: 'Semanal' }]
 
+// Texto de prévia da tarefa de check-in ("Meditar · todo dia · 15 vezes (…)"), para a pessoa ver o que será criado.
 function previewText(title: string, cadence: ExperimentCadence, start: string, end: string): string {
   const n = checkinCount(cadence, start, end)
   if (!n) return 'Escolha o início e o fim para ver as ocorrências.'
@@ -102,6 +108,7 @@ function previewText(title: string, cadence: ExperimentCadence, start: string, e
   return `${title.trim() || 'Tarefa'} · ${freq} · ${n} ${n === 1 ? 'vez' : 'vezes'} (${fmtDate(start)} → ${fmtDate(end)})`
 }
 
+// Modal de experimento (criar/editar), com vínculo opcional a uma meta e, ao criar, a tarefa recorrente do check-in.
 export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDeleted }: { experiment?: Experiment; goalId?: number; onClose: () => void; onSaved: () => void; onDeleted?: () => void }) {
   const k = useKaguya()
   const [title, setTitle] = useState(experiment?.title ?? '')
@@ -121,6 +128,7 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
 
   useEffect(() => { kaguyaApi.goals.list(false).then(setGoals).catch(() => setGoals([])) }, [])
 
+  // Cria/edita e depois acerta o vínculo com a meta; falha só no vínculo avisa mas não desfaz o experimento já salvo.
   const save = async () => {
     if (!title.trim()) { setError('Escreva a fórmula do experimento.'); return }
     if (!start || !end) { setError('Informe o início e o fim.'); return }
@@ -150,6 +158,7 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
     } catch (e) { setError(reason(e, 'Não foi possível salvar o experimento.')) } finally { setSaving(false) }
   }
 
+  // Exclui o experimento; os check-ins vão junto e não há desfazer (a confirmação avisa).
   const remove = async () => {
     if (!experiment) return
     const ok = await confirm({ title: `Excluir “${experiment.title}”?`, body: 'Os check-ins são apagados junto e não dá para desfazer.', confirmLabel: 'Excluir experimento', danger: true })
