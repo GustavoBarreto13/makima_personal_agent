@@ -895,7 +895,7 @@ validação), nem uma delegada ou "algum dia". Antes disso o digest, o Conselho 
 | `list_completed` / `list_trash_detailed` | logbook de concluídas e lixeira por árvore (origem, data, nº de descendentes) — spec 075 |
 | `list_archived_habits` | hábitos arquivados, para restaurar com `unarchive_habit` |
 | `start_focus_session` / `get_active_focus_session` / `finish_focus_session` / `cancel_focus_session` | ciclo do foco (spec 037/062); cancelar aceita motivo opcional |
-| `preparar_digest_dia` / `salvar_digest_dia` | digest da spec 082: o Hermes lê o contexto do dia, escreve o texto e a tool valida, grava o digest pendente e avisa (respeita `MOTOR_<JOB>`) |
+| `preparar_digest_dia` / `salvar_digest_dia` (`digest_hermes.py`) | digest da spec 082: o Hermes lê o contexto do dia, escreve o texto e a tool valida, grava o digest pendente e avisa (respeita `MOTOR_<JOB>`) |
 | `eisenhower_status()` | relato textual dos 4 quadrantes da matriz de Eisenhower — fatia 017 |
 | `process_inbox_item(task_id, decision, ...)` | aplica uma das 6 decisões do processamento guiado do inbox — spec 034 |
 | `resolve_view_by_name(name)` | resolve "todas"/"hoje"/"amanhã"/"próximos 7 dias"/"inbox" (paridade FR-014) — spec 034 |

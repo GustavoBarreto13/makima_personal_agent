@@ -168,6 +168,17 @@ diz · Para esta semana; `tone` = `tapa_na_cara` | `guia` pela evidência. Uma l
 - `analisar_emocoes(since, until)`: a "leitura da Violet" (camada 2) sobre os achados determinísticos da
   camada 1 + registros + valores + RAG (TCC). Cache por período em `journal_emotion_analyses`.
 
+### Peças feitas para o Hermes (spec 077 / 082)
+
+- `person_summary.py` — resumo por IA da Memória de uma pessoa (Komi): resumo, pontos, pendências e sugestões de
+  anotação, sempre com fonte numerada; item sem fonte válida é descartado. Cache em `person_memory_summaries` com a
+  impressão digital da Memória: se ela mudar, a tela mostra "desatualizado" em vez de regerar sozinha.
+- `komi_tools.py` — expõe `summarize_person_memory` como tool do domínio `komi` (a Komi não depende da Kurisu; o
+  registry do MCP junta as duas).
+- `revisao_hermes.py` — `preparar_revisao_semanal` / `salvar_revisao_semanal`: o Hermes escreve a revisão e a tool
+  grava (via `weekly_review.gravar_revisao`). Respeita a chave `MOTOR_VIOLET_WEEKLY_REVIEW` (`agents/motor.py`):
+  `python` = o Hermes não faz nada; `shadow` = só o aviso "(beta)", sem gravar; `hermes` = grava e envia o oficial.
+
 ### Endpoints (`webapp/backend/routers/journal.py`)
 
 `POST/GET /counsel`, `POST /counsel/messages`, `GET /counsel/history`, `PATCH /counsel/actions`, `GET/POST /weekly-review`,

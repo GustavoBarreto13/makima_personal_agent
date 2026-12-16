@@ -258,6 +258,7 @@ makima_personal_agent/
 │   │   ├── tools_focus.py      # sessões de foco (start/finish/cancel/stats/heatmap/achievements) — spec 037 + 062
 │   │   ├── focus_stats.py      # motor PURO de estatísticas de foco (dia/hora/desfecho/streak/ranking) — spec 037 + 062
 │   │   ├── focus_achievements.py # motor PURO: catálogo fixo de conquistas de foco — spec 062
+│   │   ├── digest_hermes.py    # digest matinal escrito pelo Hermes: `preparar_digest_dia`/`salvar_digest_dia`, respeita `MOTOR_KAGUYA_DIGEST` — spec 082
 │   │   ├── focus_habit_provider.py # fonte automática "Foco (Kaguya)" p/ habit_source_providers — spec 062
 │   │   ├── birthdays.py        # ponte: create_task(type=birthday) grava o aniversário na Komi, NÃO cria tarefa — spec 077
 │   │   ├── gcal.py             # cliente Google Calendar (read all / write main) — fatia 019
@@ -280,6 +281,9 @@ makima_personal_agent/
 │   │   ├── emotion_analysis.py # leitura emocional da Violet + distorções cognitivas (spec 076)
 │   │   ├── violet_ai.py       # Gemini, RAG amplo, citações honestas e o tom da Violet (spec 076)
 │   │   ├── violet_context.py  # contexto lido antes de aconselhar: diário, conselhos, Kaguya, sinais, valores (spec 076)
+│   │   ├── person_summary.py  # resumo por IA da Memória de uma pessoa (Komi), com fontes numeradas e cache — spec 077
+│   │   ├── komi_tools.py      # `summarize_person_memory` como tool do domínio komi (só no host MCP) — spec 077
+│   │   ├── revisao_hermes.py  # revisão semanal escrita pelo Hermes (`preparar_`/`salvar_revisao_semanal`, chave `MOTOR_VIOLET_WEEKLY_REVIEW`) — spec 082
 │   │   ├── violet_tools.py    # tools da Violet que dependem da Kurisu, para o Hermes (spec 076)
 │   │   ├── item_note_tools.py # `anotar_no_item`: o Hermes acrescenta texto à nota do Caderno de um livro/filme/anime/série/pessoa (spec 080) — só no host MCP
 │   │   ├── caderno_tools.py   # tools do Caderno para o Hermes: `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` (spec 080 fatia 6) — só no host MCP, só acrescentam
@@ -458,6 +462,11 @@ makima_personal_agent/
 │   ├── lucy_newsletter_backfill.py # piloto: reclassifica emails em Knowledge para a sub-tag Newsletter (spec 078)
 │   ├── rename_kurisu_folders.py # move as pastas do Caderno para o layout novo do vault (`vault_layout`, spec 080)
 │   ├── qmd.py / sync_local_rag.py / eval_local_rag.py # CLI do RAG local: buscar, reindexar e avaliar (spec 085)
+│   ├── akane_sessoes.py       # CLI das sessões de cinema da Akane (descobrir/favoritar cinemas, buscar sessões) para testar no terminal — spec 086
+│   ├── clean_inbox_once.py    # limpeza one-time do backlog do Gmail da Lucy ("inbox zero"): classifica em lotes, aplica label e arquiva TUDO (o digest diário não arquiva)
+│   ├── fix_letterboxd_fake_diary_sessions.py # migração one-time (spec 050): remove sessões de diário fabricadas por um bug do importador do Letterboxd
+│   ├── sync_kurisu_wiki.py    # sync incremental do corpus Vertex da wiki da Kurisu (evita recriar o corpus inteiro com `--recreate`)
+│   ├── migrate_local_rag.py   # cria as tabelas do RAG local (rag_chunks, rag_sync_runs…); idempotente; exige pgvector ≥ 0.8 — spec 085
 │   ├── migrate_komi_ds.py     # espaço, apelido, aniversário (tarefas birthday → lixeira) e notas das pessoas — spec 077 (dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez)
 │   ├── migrate_frieren_units.py # formato e unidade de progresso dos livros (mangá/audiobook em capítulos/volumes) — dry-run por padrão, --apply grava; já aplicada no VPS em 29/out
 │   ├── migrate_frieren_mal.py # colunas de vínculo com o MyAnimeList (mal_manga_id, mal_updated_at, local_updated_at, reading_logs.source) + frieren_mal_state — dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez
