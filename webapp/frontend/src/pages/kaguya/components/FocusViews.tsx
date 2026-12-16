@@ -9,9 +9,12 @@ import { fmtMinutes } from '../lib/taskView'
 import type { FocusAchievement, FocusHourStats, FocusStatSession, FocusTopEntry } from '../types'
 import { FocusTree } from './FocusTree'
 
+// "Seg, 12/10" a partir de uma data ISO (usa as partes locais, sem deslocar o dia).
 const dayLabel = (iso: string) => `${WEEKDAYS_SHORT[parseISODate(iso).getDay()]}, ${fmtDate(iso)}`
 
+/** Floresta: uma linha por dia, uma árvore por sessão (murcha quando cancelada/abandonada). */
 export function FocusForest({ sessions, onDay }: { sessions: FocusStatSession[]; onDay?: (day: string) => void }) {
+  // Agrupa as sessões por dia local e ordena do dia mais recente para o mais antigo.
   const byDay = useMemo(() => {
     const map = new Map<string, FocusStatSession[]>()
     for (const s of sessions) map.set(s.date_local, [...(map.get(s.date_local) ?? []), s])
@@ -23,6 +26,7 @@ export function FocusForest({ sessions, onDay }: { sessions: FocusStatSession[];
     <ul className="kn-forest" aria-label="Floresta do período">
       {byDay.map(([day, list]) => {
         const ordered = [...list].sort((a, b) => a.started_at.localeCompare(b.started_at))
+        // Soma só o foco que valeu: sessões concluídas (ou sem desfecho, dados antigos).
         const total = list.reduce((sum, s) => sum + (s.outcome === 'completed' || s.outcome == null ? s.duration_focused_min : 0), 0)
         return (
           <li key={day}>
@@ -50,6 +54,7 @@ export function FocusForest({ sessions, onDay }: { sessions: FocusStatSession[];
 
 /** 24 colunas (hora local de início): barra para cima = minutos concluídos; para baixo = sessões que falharam. */
 export function HourBars({ data }: { data: FocusHourStats[] }) {
+  // Escalas independentes para cima (minutos) e para baixo (nº de falhas); mínimo 1 evita divisão por zero.
   const maxUp = Math.max(1, ...data.map((h) => h.completed_min))
   const maxDown = Math.max(1, ...data.map((h) => h.failed_n))
   return (

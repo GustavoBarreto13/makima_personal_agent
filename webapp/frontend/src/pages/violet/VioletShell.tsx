@@ -34,9 +34,12 @@ import { Values } from './screens/Values'
 import { Write } from './screens/Write'
 import './violet.css'
 
+// Dados fixos do agente (cor, arte padrão) vindos do catálogo do Design System.
 const AGENT = getAgent('violet')
+// Estilos de arte que o usuário pode escolher nas preferências.
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'papel', label: 'Papel de carta' }]
 
+// Título e subtítulo do topo de cada tela.
 const TITLES: Record<ViewId, [string, string]> = {
   write: ['Escrever', 'O dia de hoje'],
   archive: ['Arquivo', 'Todos os dias escritos'],
@@ -58,9 +61,13 @@ const COLLECTION_TITLES: Record<CollectionKind, string> = {
 export function VioletShell() {
   useDocumentTitle(AGENT_TABS.violet.title, AGENT_TABS.violet.icon)
   const navigate = useNavigate()
+  // "Hoje" no fuso local, calculado uma vez (nunca toISOString: UTC erra o dia após as 21h).
   const today = useMemo(() => todayISO(), [])
+  // Preferências salvas no navegador; `legacyPrefs` converte as chaves do shell antigo na primeira abertura.
   const [prefs, setPrefs] = usePrefs<VioletPrefs>('violet', useMemo(() => legacyPrefs({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
+  // A rota vive no hash da URL (#dia/2026-10-12…), assim o botão Voltar e links diretos funcionam.
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash, window.location.search))
+  // `rev` sobe a cada mudança; as telas o usam como dependência para recarregar seus dados.
   const [rev, setRev] = useState(0)
   const [emotionFor, setEmotionFor] = useState<string | null>(null)
 

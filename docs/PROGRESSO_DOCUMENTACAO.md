@@ -171,3 +171,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - frontend: MonthGrid (kaguya), PayModal (nami) comentados
 - testes frontend rodados em container node:22 (docker run ... vitest): nami+mai 126/126 ok; kaguya/komi/violet = 3 arquivos falham IGUAL no baseline 2a316c1 (pré-existentes, não causados pelas edições)
 - frontend: yato HomeScreen, kaguya CalendarSide comentados
+- frontend: VioletShell, FocusViews comentados; GoalModals, TaskWidgets, AkaneShell, DesignShell conferidos (cabeçalho + comentários suficientes)
