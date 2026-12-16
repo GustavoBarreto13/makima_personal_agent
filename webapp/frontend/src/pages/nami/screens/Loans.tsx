@@ -87,6 +87,8 @@ function PeopleLoans() {
   if (state.status === 'error') return <ErrorState onRetry={retry} />
   const loans = state.data.loans
 
+  // Saldo que falta: valor da parcela (total ÷ nº de parcelas; `|| 1` evita dividir por zero) × parcelas ainda não pagas.
+  // `lent` = emprestei (me devem); `borrowed` = peguei emprestado (eu devo).
   const remaining = (l: PersonalLoan) => (l.total_amount / (l.installments || 1)) * Math.max(0, l.installments - l.paid_installments)
   const owedToMe = loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + remaining(l), 0)
   const iOwe = loans.filter((l) => l.direction === 'borrowed').reduce((s, l) => s + remaining(l), 0)

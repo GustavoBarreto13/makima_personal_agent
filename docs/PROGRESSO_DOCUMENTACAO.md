@@ -15,6 +15,6 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Pré-existente: `webapp/backend/routers/hub.py:850` tem `SyntaxWarning` de escape inválido (`"\%"`); usar string crua.
 
 ## Comentários inline (andamento)
-- Feitos: `agents/kurisu/notes/paths.py`, `rules.py`, `pages/kurisu/components/LinkEntityDialog.tsx`.
-- Próximos (menor densidade): `pages/design/widgets/HabitWidgets.tsx`, `pages/marin|akane/screens/Lists.tsx`, `pages/design/views/Components.tsx`, `pages/violet/screens/Tutor.tsx`, `pages/nami/screens/{Budgets,Loans,Installments,Home,Shopping}.tsx`.
+- Feitos: `agents/kurisu/notes/paths.py`, `rules.py`; frontend: `kurisu/components/LinkEntityDialog`, `marin|akane/screens/Lists`, `design/widgets/HabitWidgets`, `design/views/Components`, `violet/screens/Tutor`, `nami/screens/{Budgets,Loans}`.
+- Próximos (menor densidade): `nami/screens/{Installments,Home,Shopping}`, `komi/components/{CategoryEditor,person/LinksCard,person/DatesTab}`, `nami/components/RecurringForm`, `akane/screens/MovieDetail`, `kurisu/components/{SyncDialog,AiDialog}`, `kaguya/screens/Goals`, `marin/screens/AnimeDetail`, `violet/screens/{Reflect,Letters}`, `violet/components/LetterComposer`, `kaguya/components/TaskDetailPanel`.
 - `tsc` não está instalado neste ambiente (sem `node_modules`): edições no frontend são só comentários e não foram compiladas.
