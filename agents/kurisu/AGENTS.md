@@ -198,7 +198,7 @@ Testes: `tests/agents/test_kurisu_counsel.py` (peças puras do conselho), `tests
 
 | Módulo | Papel |
 |---|---|
-| `querylog.py` | log de buscas do RAG: guarda só o hash SHA-256 da pergunta com sal `RAG_QUERY_SALT` (padrão `makima-rag`), para contar repetidas sem armazenar o texto; `RAG_QUERYLOG=off` desliga o log |
+| `querylog.py` | log de buscas do RAG: guarda só o hash SHA-256 da pergunta com sal `RAG_QUERY_SALT` (padrão `makima-rag`), para contar repetidas sem armazenar o texto; `RAG_QUERYLOG=off` desliga o log; o consumidor da busca (hermes, webapp…) vem do contexto da chamada ou de `RAG_DEFAULT_CONSUMER` (padrão `outro`; o `makima-mcp` define `hermes` no `docker-compose.yml`) |
 | `config.py` | envs e constantes (`RAG_BACKEND`, `MAKIMA_EMBED_URL`, `RAG_EXTERNAL_CORPORA`, `KURISU_RELEVANCE_THRESHOLD`) |
 | `parser.py` / `chunker.py` | nota → pedaços (corte por `##`, ≤ ~350 palavras, cabeçalho `Título › Seção \| tema \| caminho`) |
 | `embeddings.py` | cliente do `makima-embed` (serviço interno em `services/makima_embed/`) |
