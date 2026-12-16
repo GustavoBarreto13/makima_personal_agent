@@ -42,6 +42,7 @@ from agents.kurisu.models import VIOLET_MODEL
 
 logger = logging.getLogger("kurisu.counsel")
 
+# Modelo gravado junto de cada conselho (histórico/custo); vem do módulo único de modelos.
 _MODEL_NAME = VIOLET_MODEL
 
 # Consultas à base por conselho (o mapa de ideias precisa de material para cruzar).
@@ -81,7 +82,9 @@ def _ensure_counsel_tables() -> None:
                 )
             """)
             cur.execute("CREATE INDEX IF NOT EXISTS idx_counsel_created ON journal_counsel (created_at DESC)")
+            # Coluna antiga removida: o conselho deixou de ser uma resposta a uma "pergunta" fixa.
             cur.execute("ALTER TABLE journal_counsel DROP COLUMN IF EXISTS question")
+            # `ADD COLUMN IF NOT EXISTS` torna a migração idempotente: roda em banco novo e antigo sem erro.
             # Spec 076 — o conselho em texto, as fontes citadas e o resumo estruturado do dia.
             cur.execute("ALTER TABLE journal_counsel ADD COLUMN IF NOT EXISTS essay_md TEXT")
             cur.execute("ALTER TABLE journal_counsel ADD COLUMN IF NOT EXISTS sources_json JSONB NOT NULL DEFAULT '[]'")
@@ -91,6 +94,7 @@ def _ensure_counsel_tables() -> None:
                 CREATE TABLE IF NOT EXISTS journal_counsel_messages (
                     id            SERIAL PRIMARY KEY,
                     counsel_id    INT NOT NULL REFERENCES journal_counsel(id) ON DELETE CASCADE,
+                    -- "marker" = divisória (ex.: "Conselho regerado"), não é fala de ninguém.
                     role          TEXT NOT NULL CHECK (role IN ('user', 'violet', 'marker')),
                     content_md    TEXT NOT NULL,
                     sources_json  JSONB NOT NULL DEFAULT '[]',
@@ -113,10 +117,12 @@ class _CounselError(Exception):
 # ─── Peças puras (cobertas por tests/agents/test_kurisu_counsel.py) ─────────────
 
 def _dia_esta_vazio(dia: dict) -> bool:
+    """Diz se o dia não tem nada para analisar (atalho testável de `CTX.dia_vazio`)."""
     return CTX.dia_vazio(dia)
 
 
 def _selecionar_queries(temas: dict) -> list:
+    """Pega as buscas sugeridas pela IA, no máximo `_MAX_RAG_QUERIES` (custo e tempo controlados)."""
     return (temas.get("queries") or [])[:_MAX_RAG_QUERIES]
 
 
@@ -136,10 +142,12 @@ def _merge_dedup_trechos(varias_listas: list) -> list:
 
 
 def _consultar_varios(fn, queries: list) -> list:
+    """Roda a mesma busca para várias consultas (delegado a `AI.consultar`)."""
     return AI.consultar(fn, queries)
 
 
 def _precisa_busca_web(rag_trechos: list) -> bool:
+    """A web só entra como reforço quando a base pessoal devolveu menos de 2 trechos."""
     return len(rag_trechos) < 2
 
 
@@ -157,6 +165,7 @@ def _normalize_toolkit(raw_items: list, rag_trechos: list) -> list:
     return normalizado
 
 
+# Apelidos mantidos porque outros módulos/testes importam estes nomes daqui.
 _novo_usage_acc = AI.novo_usage
 _acumular_usage = AI.acumular_usage
 
@@ -285,7 +294,9 @@ Responda SOMENTE no JSON pedido."""
 def _contexto(date: str, dia: dict) -> dict:
     """Reúne o contexto do conselho: dias anteriores, conselhos recentes, Kaguya, sinais e valores."""
     ref = _date.fromisoformat(date)
+    # Os 7 dias ANTERIORES (o dia de hoje já vem separado em `dia`).
     semana = [d for d in CTX.dias(ref - timedelta(days=7), ref - timedelta(days=1))]
+    # Busca o dobro de dias e fica só com os últimos N: dias sem conselho não "comem" o histórico.
     historico = CTX.conselhos(ref - timedelta(days=_HISTORY_DAYS * 2), ref - timedelta(days=1))[-_HISTORY_DAYS:]
     return {
         "semana": semana,
@@ -293,6 +304,7 @@ def _contexto(date: str, dia: dict) -> dict:
         "kaguya": CTX.kaguya(),
         "sinais": CTX.sinais(ref),
         "valores": CTX.valores(),
+        # 14 dias de padrões emocionais calculados (sem IA).
         "emocional": CTX.padroes_emocionais(ref - timedelta(days=13), ref),
         "revisao": CTX.compromissos_da_ultima_revisao(ref),
     }
@@ -410,6 +422,7 @@ def gerar_conselho(date: str, type_id: int = 1) -> dict:
     Returns:
         ``{"status": "ok", "counsel": {...}}`` ou ``{"status": "error", "message"}``.
     """
+    # `get_page` só LÊ (não cria página): dia nunca escrito não ganha página vazia por causa do conselho.
     page = get_page(date=date, type_id=type_id).get("page") or {}
     if not page.get("id"):
         return {"status": "error", "message": "Ainda não há nada escrito neste dia para analisar."}
@@ -420,15 +433,20 @@ def gerar_conselho(date: str, type_id: int = 1) -> dict:
     if _dia_esta_vazio(dia):
         return {"status": "error", "message": "Ainda não há nada escrito neste dia para analisar."}
 
+    # `usage` soma os tokens de todas as chamadas de IA deste conselho.
     usage = AI.novo_usage()
     texto_dia = CTX.resumir_dia(dia)
     ctx = _contexto(date, dia)
     contexto = _bloco_contexto(ctx)
 
+    # Pipeline de 3 passos de IA: temas → mapa de ideias → texto. TUDO antes de gravar,
+    # então qualquer falha aborta sem deixar conselho pela metade.
     try:
         temas = _extrair_temas(texto_dia, contexto, usage)
+        # Notas já citadas nos últimos dias vão para o fim da fila (evita repetir sempre as mesmas fontes).
         citadas = {u for c in ctx["historico"] for u in (c.get("fontes") or []) if u}
         trechos = AI.recuperar_amplo(_selecionar_queries(temas), citadas)
+        # Web é plano B: só quando a base pessoal quase não respondeu.
         web = None
         if _precisa_busca_web(trechos):
             web = AI.gemini_web(
@@ -441,10 +459,14 @@ def gerar_conselho(date: str, type_id: int = 1) -> dict:
     except AI.VioletAIError as exc:
         return {"status": "error", "message": str(exc)}
 
+    # Quem decide a fonte de cada [N] é o servidor (não o modelo): citação inventada some do texto.
     essay, sources = AI.normalizar_citacoes(escrito.get("essay_md") or "", trechos)
+    # Honestidade: sem nenhum trecho da base, o texto avisa em vez de fingir que consultou algo.
     if not trechos:
         essay = "_Não encontrei nada equivalente na sua base de conhecimento para o que você escreveu hoje._\n\n" + essay
+    # "Espelho" é o resumo curto exibido no card; se faltar, usa o começo do texto.
     mirror = (mapa.get("espelho") or "").strip() or essay[:300]
+    # Digest = resumo estruturado do dia; os conselhos dos próximos dias o leem para dar continuidade.
     digest = {
         "humor": mapa.get("humor"),
         "observacoes": mapa.get("observacoes") or [],
@@ -454,6 +476,7 @@ def gerar_conselho(date: str, type_id: int = 1) -> dict:
         "fontes_citadas": [s["uri"] or s["fonte"] for s in sources],
         "recomendacoes": [a.get("texto", "") for a in escrito.get("actions") or []],
     }
+    # Sinais = números de diagnóstico de como o conselho foi gerado (ficam guardados para auditoria).
     signals = {
         "bullets": len(dia.get("bullets", [])), "emotion_logs": len(dia.get("emotion_logs", [])),
         "letters": len(dia.get("letters", [])), "dias_semana": len(ctx["semana"]),
@@ -465,11 +488,14 @@ def gerar_conselho(date: str, type_id: int = 1) -> dict:
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             # Regerar preserva as tarefas já criadas (casa a ação pelo texto).
+            # Regerar não pode perder a ligação "ação → tarefa da Kaguya", então reaproveita o task_id
+            # das ações com o mesmo texto.
             cur.execute("SELECT actions_json FROM journal_counsel WHERE page_id = %s", (page_id,))
             prev = cur.fetchone()
             prev_task = {a["texto"]: a.get("task_id") for a in _json(prev["actions_json"], []) if a.get("task_id")} if prev else {}
             actions = [{"texto": a.get("texto", ""), "motivo": a.get("motivo", ""), "task_id": prev_task.get(a.get("texto", ""))}
                        for a in escrito.get("actions") or []]
+            # Upsert por página: um conselho por dia; regerar atualiza a mesma linha.
             cur.execute("""
                 INSERT INTO journal_counsel
                     (page_id, mirror, toolkit_json, actions_json, signals_json, used_web, model,
@@ -494,6 +520,7 @@ def gerar_conselho(date: str, type_id: int = 1) -> dict:
                 """, (row["id"], row["id"]))
             messages = list_messages(cur, row["id"])
         conn.commit()
+    # Qualquer erro de gravação desfaz tudo e propaga (nada parcial no banco).
     except Exception:
         conn.rollback()
         raise
