@@ -184,7 +184,7 @@ Vitrine de até 4 favoritos do Início: `anime_id` (PK, FK `ON DELETE CASCADE`) 
 - **Base URL**: `https://api.jikan.moe/v4` — sem chave de API
 - **Rate limit**: `metadata.py` usa `JIKAN_DELAY = 1.2` segundos de espera entre chamadas
 - **Endpoints usados**: `/anime`, `/anime/{id}`, `/anime/{id}/episodes`
-- **Blacklist de episódios**: `MAL_EPISODE_BLACKLIST = frozenset({21})` — One Piece com 1000+ eps não popula a tabela `episodes`
+- **Blacklist de episódios**: `MAL_EPISODE_BLACKLIST = frozenset({21})` — One Piece (1100+ eps; evitaria ~11 chamadas paginadas) não popula a tabela `episodes`
 
 ### AniList + ARM
 - **AniList**: GraphQL `https://graphql.anilist.co` — sinopse PT-BR, anilist_id
