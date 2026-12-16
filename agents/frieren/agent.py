@@ -144,7 +144,7 @@ _FRIEREN_INSTRUCTION = """
 # Definição do agente Frieren — singleton (não usa MCP, como Nami).
 # Este agent é responsável por rastrear toda a atividade de leitura pessoal do usuário.
 # Integrações:
-#   - BigQuery: persistência de livros, logs de leitura, estatísticas
+#   - PostgreSQL: persistência de livros, logs de leitura, estatísticas
 #   - Google Books API: metadados (título, autor, ISBN, páginas)
 frieren_agent = Agent(
     name="frieren_agent",

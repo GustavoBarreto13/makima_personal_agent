@@ -655,7 +655,7 @@ def delete_transaction_endpoint(
 ) -> dict:
     """Soft delete de uma transação (marca deleted=TRUE, não apaga do banco).
 
-    Os dados são preservados no BigQuery para auditoria — só o campo `deleted`
+    Os dados são preservados no PostgreSQL para auditoria — só o campo `deleted`
     é marcado como TRUE, o que a exclui de todas as consultas normais.
 
     Args:
@@ -836,7 +836,7 @@ def create_account_endpoint(
         HTTPException: 401 se o usuário não estiver autenticado.
     """
     # Cadastra a conta com os dados do body.
-    # data_inicio é obrigatório no BigQuery (campo DATE) — usa hoje como fallback
+    # data_inicio é obrigatório no banco (coluna DATE) — usa hoje como fallback
     # para evitar 500 quando o campo não é enviado pelo cliente.
     result = create_account(
         name=body.name,

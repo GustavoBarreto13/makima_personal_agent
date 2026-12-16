@@ -1,1 +1,1 @@
-"""Frieren — agente especialista em livros (BigQuery)."""
+"""Frieren — agente especialista em livros (PostgreSQL)."""

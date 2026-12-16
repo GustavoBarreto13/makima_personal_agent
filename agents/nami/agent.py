@@ -1,6 +1,6 @@
 """Definição do agente Nami — especialista em finanças pessoais.
 
-Nami é um agente singleton (sem McpToolset) que acessa o BigQuery diretamente
+Nami é um agente singleton (sem McpToolset) que acessa o PostgreSQL diretamente
 via tools definidas em agents/nami/tools.py.
 
 Usage:
