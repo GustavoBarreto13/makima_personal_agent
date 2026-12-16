@@ -5,10 +5,12 @@ import { Icon } from '../../../design'
 import { Frame, Stale, stateBody, type CommonProps } from './shared'
 import { CHAT } from './widgetData'
 
+// Bolinha com a inicial da Makima (decorativa; o leitor de tela lê o nome no cabeçalho).
 function Avatar() {
   return <span className="wg-av" aria-hidden="true">M</span>
 }
 
+// Campo falso de conversa (é um botão: no widget real, tocar abre o app). Sem login, pede para entrar.
 function Input({ locked }: { locked: boolean }) {
   return (
     <button type="button" className="wg-cap-in" aria-label="Falar com a Makima">
@@ -18,11 +20,14 @@ function Input({ locked }: { locked: boolean }) {
   )
 }
 
+// Widget de chat em 3 tamanhos: 1 linha (só o campo), estreito (resposta + botão Falar) e largo (conversa + atalhos).
 export function ChatWidget({ cols, rows, state, discreet, time }: CommonProps & { cols: number; rows: number }) {
+  // `login` = usuário deslogado; `body` = tela de estado (carregando/erro/…) que substitui o conteúdo normal.
   const locked = state === 'login'
   const body = state === 'normal' || state === 'stale' || state === 'empty' ? null : stateBody(state, { icon: 'journal', text: 'Sem conversas' }, rows === 1)
   const reply = state === 'empty' ? 'Oi! Me conte o que você precisa: tarefa, gasto, leitura…' : discreet ? 'Nova resposta da Makima.' : CHAT.reply
 
+  // Escolhe o layout pelo espaço disponível (linhas e colunas da grade da tela inicial do Android).
   let content
   if (body) content = body
   else if (rows === 1) {

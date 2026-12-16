@@ -23,6 +23,7 @@ import { WorkoutForm, type WorkoutDraft } from './views/WorkoutForm'
 import { WorkoutsView } from './views/Workouts'
 import './design-page.css'
 
+// Telas da referência: três do agente fictício (Hayate) e quatro da biblioteca do padrão.
 type View = 'home' | 'workouts' | 'stats' | 'comp' | 'lab' | 'notebook' | 'widgets'
 
 const NAV: NavGroup[] = [
@@ -32,8 +33,10 @@ const NAV: NavGroup[] = [
 
 const TITLES: Record<View, string> = { home: 'Início', workouts: 'Treinos', stats: 'Estatísticas', comp: 'Componentes', lab: 'Laboratório', notebook: 'Caderno', widgets: 'Widgets' }
 
+// Estilos de arte disponíveis no seletor (um por agente real, para ver cada um aplicado).
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'caderno', label: 'Caderno' }, { value: 'nautica', label: 'Carta náutica' }, { value: 'noir', label: 'Cinema noir' }, { value: 'elfica', label: 'Biblioteca élfica' }, { value: 'neon', label: 'Neon kawaii' }, { value: 'shuchiin', label: 'Shuchiin aristocrático' }, { value: 'papel', label: 'Papel de carta' }]
 
+// Página /design: mostra o padrão funcionando com dados FICTÍCIOS (nada vem do servidor). Serve de referência viva e de teste.
 export function DesignShell() {
   const today = useMemo(() => todayISO(), [])
   const navigate = useNavigate()
@@ -46,12 +49,14 @@ export function DesignShell() {
   const [art, setArt] = useState('default')
   const [phone, setPhone] = useState(false)
   // Modo imersivo do AppShell (o "zen" do Caderno): o interruptor fica aqui fora da moldura, porque o menu some.
+  // Modo imersivo (esconde o menu, como o zen do Caderno); o interruptor fica fora da moldura porque o menu some.
   const [immersive, setImmersive] = useState(false)
   const [prefs, setPrefs] = usePrefs('hayate', { pr: true, kcal: false })
 
   const go = useCallback((v: string) => { setView(v as View); setDetailId(null) }, [])
   const open = useCallback((id: number) => { setView('workouts'); setDetailId(id); setTab('overview') }, [])
 
+  // Inclui o treino mantendo a lista em ordem (data, depois id, do mais novo ao mais velho) e oferece Desfazer.
   const add = useCallback((w: Workout) => {
     setWorkouts((cur) => [w, ...cur].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id))
     toast(`Treino registrado: ${w.title}`, { undo: () => setWorkouts((cur) => cur.filter((x) => x.id !== w.id)) })
@@ -60,6 +65,7 @@ export function DesignShell() {
   const capture = useCallback((r: CaptureResult): boolean => { add(workoutFromCapture(r, today)); return true }, [add, today])
   const expand = useCallback((r: CaptureResult) => setForm({ id: null, prefill: r }), [])
 
+  // Salva o formulário: com `form.id` edita (status vira "planejado" se a data é futura); sem id cria a partir de um rascunho.
   const save = (d: WorkoutDraft) => {
     if (form?.id) {
       setWorkouts((cur) => cur.map((w) => (w.id === form.id ? { ...w, title: d.title, type: d.type, date: d.date, mins: d.mins, place: d.place, rating: d.rating, tags: d.tags, status: d.date > today ? 'planned' : 'done' } : w)))
@@ -71,6 +77,7 @@ export function DesignShell() {
     setForm(null)
   }
 
+  // Exclui com confirmação e Desfazer; guarda a posição original para reinserir o treino no mesmo lugar.
   const remove = async (w: Workout) => {
     if (!(await confirm({ title: 'Excluir este treino?', body: 'Ele sai do histórico e das estatísticas. Você poderá desfazer logo depois.', confirmLabel: 'Excluir', danger: true }))) return
     const index = workouts.indexOf(w)
@@ -87,6 +94,7 @@ export function DesignShell() {
   }), [workouts, today, open])
   useCommandProvider(provider)
 
+  // Troca de tela: "workouts" é tratada abaixo (precisa de muitas props); as demais saem desta cadeia.
   const content = view === 'home'
     ? <HomeView workouts={workouts} today={today} onOpen={open} onGoStats={() => go('stats')} onGoList={() => go('workouts')} onCapture={capture} onExpand={expand} />
     : view === 'stats'

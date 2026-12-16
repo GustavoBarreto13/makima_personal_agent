@@ -1,8 +1,10 @@
 // Tipos da Violet · Diário — espelham o que a API /api/journal/* devolve (spec 076).
 
+// Tipos de momento do diário e as fontes de escrita (normal, roteiro e cursiva).
 export type BulletKind = 'bullet' | 'highlight' | 'dream' | 'idea' | 'wisdom' | 'note'
 export type Font = 'normal' | 'roteiro' | 'cursiva'
 
+/** Resumo da análise do Tutor de Idiomas ligada a um momento (para o botão/aviso no próprio texto). */
 export interface BulletTutorMeta {
   analysis_id: number
   has_correction: boolean
@@ -11,6 +13,7 @@ export interface BulletTutorMeta {
   stale?: boolean
 }
 
+/** Um momento (linha) do diário; `position` ordena dentro do dia. */
 export interface Bullet {
   id: number
   page_id: number
@@ -34,8 +37,10 @@ export interface Page {
   updated_at: string | null
 }
 
+/** Resposta de abrir um dia: a página e seus momentos. */
 export interface PageResponse { page: Page; bullets: Bullet[] }
 
+/** Linha do Arquivo (um dia escrito) com contagens e indicadores para a lista, sem trazer o texto todo. */
 export interface EntryListItem {
   date: string
   num: number
@@ -52,6 +57,7 @@ export interface EntryListItem {
   has_counsel: boolean
 }
 
+/** Momento solto numa coleção (favoritos, ideias, sabedoria…), já com a data e a fonte do dia de origem. */
 export interface CollectionItem {
   id: number
   kind: BulletKind
@@ -63,8 +69,10 @@ export interface CollectionItem {
   entry_num: number | null
 }
 
+/** Sonho registrado num dia. */
 export interface DreamItem { page_id: number; date: string; font: Font | null; entry_num: number; dream: string }
 
+/** Quantas vezes uma tag ou pessoa foi citada e quando foi a última vez (`person_id` só para pessoas da Komi). */
 export interface MentionCount { value: string; person_id: string | null; count: number; last_date: string }
 
 /** Bullets agrupados por dia (filtro por pessoa/tag/referência e busca). */
@@ -72,8 +80,10 @@ export interface DayBullets { date: string; bullets: { id: number; content: stri
 
 // ── Pessoas e referências ───────────────────────────────────────────────────
 
+/** Pessoa sugerida pelo `@` (vem da Komi); `alias` é o apelido que casou com o que foi digitado, se for o caso. */
 export interface PersonSuggestion { id: string; name: string; relationship: string | null; avatar_url: string | null; alias: string | null }
 
+/** Fonte do `/` (Kaguya, Akane…): `aliases` são as palavras que ativam essa fonte. */
 export interface RefProvider { key: string; aliases: string[]; label: string; hint: string }
 
 export interface RefResult {

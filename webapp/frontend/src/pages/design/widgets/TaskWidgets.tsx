@@ -6,6 +6,7 @@ import { Icon } from '../../../design'
 import { Check, Foot, Frame, Header, ProgressLine, Stale, hue, stateBody, type CommonProps } from './shared'
 import { DOW_SHORT, KIND_LABEL, agendaDays, dueLabel, sourceById, tasksOf, type AgendaDay, type AgendaItem, type AgendaKind, type WTask } from './widgetData'
 
+// Ícone de cada tipo de item da agenda.
 const KIND_ICON: Record<AgendaItem['kind'], 'calendar' | 'task' | 'cake' | 'invoice' | 'cinema'> = { event: 'calendar', task: 'task', birthday: 'cake', bill: 'invoice', session: 'cinema' }
 
 // ── Lista ───────────────────────────────────────────────────────────────────────────────────────────
@@ -23,8 +24,10 @@ function metaOf(t: WTask, grouped: boolean): { text: string | null; late: boolea
   return { text: d ? (t.time ? `${d} ${t.time}` : d) : t.time, late: false }
 }
 
+// Widget de lista de tarefas. Três modos: "discreto" (só o número), 2×2 (a próxima tarefa em destaque) e lista completa.
 export function ListWidget({ cols, rows, cfg, state, discreet, time, done, toggle }: ListProps) {
   const source = sourceById(cfg.sourceId)
+  // `done` guarda as concluídas só nesta demonstração (nada é gravado). `late` conta as atrasadas (due < 0 = dias no passado).
   const all = useMemo(() => tasksOf(source), [source])
   const open = all.filter((t) => !done.has(t.id))
   const late = open.filter((t) => t.due !== null && t.due < 0).length
@@ -56,6 +59,7 @@ export function ListWidget({ cols, rows, cfg, state, discreet, time, done, toggl
       </div>
     ) : <div className="wg-msg"><Icon name="success" size={22} /><b>Tudo em dia</b></div>
   } else {
+    // `last` lembra o grupo da linha anterior: só imprime o cabeçalho (Atrasadas/Hoje/…) quando o grupo muda.
     let last = ''
     content = (
       <ul className="wg-list" data-narrow={narrow} aria-label={`Tarefas: ${source.label}`}>
@@ -98,6 +102,7 @@ export interface AgendaCfg { days: number; kinds: ReadonlySet<AgendaKind> }
 
 interface AgendaProps extends CommonProps { cols: number; rows: number; cfg: AgendaCfg }
 
+// Item da agenda: tarefa aparece com caixinha; os demais tipos com ícone próprio. A cor vem do `hue` do item.
 function Pill({ item }: { item: AgendaItem }) {
   if (item.kind === 'task') {
     return (
@@ -113,6 +118,7 @@ function Pill({ item }: { item: AgendaItem }) {
   )
 }
 
+// Widget de agenda: no 2×2 mostra só o próximo compromisso; em tamanhos maiores, os dias do período.
 export function AgendaWidget({ cols, rows, cfg, state, discreet, time }: AgendaProps) {
   const days = useMemo(() => agendaDays(cfg.days, cfg.kinds), [cfg.days, cfg.kinds])
   const flat = days.flatMap((d) => d.items.map((i) => ({ d, i })))
@@ -124,6 +130,7 @@ export function AgendaWidget({ cols, rows, cfg, state, discreet, time }: AgendaP
   if (body) content = body
   else if (narrow) {
     // 2×2: o PRÓXIMO compromisso, grande, e o que vem depois.
+    // Prefere compromissos a tarefas para o destaque; se só houver tarefas, usa a primeira delas.
     const first = flat.find((x) => x.i.kind !== 'task') ?? flat[0]
     const second = flat.find((x) => x !== first && x.i.kind !== 'task') ?? flat.find((x) => x !== first)
     content = first ? (
