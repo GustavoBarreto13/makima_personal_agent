@@ -57,12 +57,15 @@ agents/kaguya/
 ├── people_space.py       # pessoas por espaço Trabalho/Pessoal: reexporta o contrato da Komi (people.context) — spec 075/077
 ├── birthdays.py          # ponte: create_task(type=birthday) grava o aniversário na Komi (NÃO cria tarefa) — spec 077
 ├── digest.py             # digest matinal (tarefas/agenda) → WhatsApp: contexto + sugestão Gemini + tools de resposta pendente
+├── digest_hermes.py      # digest escrito pelo Hermes: `preparar_digest_dia`/`salvar_digest_dia`, respeita `MOTOR_KAGUYA_DIGEST` — spec 082
+├── komi_provider.py      # provedor da Memória da Komi: backlinks `task` (vinculadas) e `task_waiting` (aguardando a pessoa) — spec 077
 ├── gcal.py               # cliente Google Calendar compartilhado (read all / write main) — fatia 019 + MIRRORED_SOURCES/ensure_mirror_calendar/list_raw_events (spec 069)
 ├── gcal_sync.py          # espelho best-effort: push/remove tarefas no GCal "Kaguya — Tarefas" — fatia 019
 ├── gcal_mirror.py        # espelho best-effort: Calendar Hub → 7 calendários Google dedicados (id de evento determinístico, diff) — spec 069
 ├── calendar_prefs.py     # CRUD da tabela calendar_prefs (visibilidade + cor + contexto Trabalho/Pessoal) — fatia 019 / spec 038
 ├── calendar_hub.py       # agregador: register/list_sources/aggregate fan-out best-effort — fatia 019
 ├── tools.py              # FACHADA: re-exporta a lógica + wrappers + cross-agent (Nami + Calendar Hub)
+├── toolset.py            # TOOLS: list[Callable] — as tools públicas, reaproveitadas pelo host MCP (`mcp_servers/makima`) e pelo agent.py — spec 064
 ├── agent.py              # create_kaguya_agent() — factory (só o McpToolset do Calendar)
 └── AGENTS.md             # este arquivo
 
