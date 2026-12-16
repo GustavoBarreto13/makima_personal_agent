@@ -34,6 +34,7 @@ import { Stats } from './screens/Stats'
 import type { Category, PersonRow, RecordSpace, SpaceFilter } from './types'
 import './komi.css'
 
+// Dados fixos da Komi (nome, retrato, arte padrão) vindos do catálogo central de agentes.
 const AGENT = getAgent('komi')
 
 const TITLES: Record<ViewId, string> = { home: 'Início', people: 'Pessoas', dates: 'Datas', stats: 'Estatísticas' }
@@ -53,6 +54,7 @@ const SPACE_OPTIONS: { value: SpaceFilter; label: string; icon: 'apps' | 'person
   { value: 'all', label: 'Tudo', icon: 'apps' }, { value: 'personal', label: 'Pessoal', icon: 'personal' }, { value: 'work', label: 'Trabalho', icon: 'work' },
 ]
 
+// Shell da Komi: carrega pessoas/relacionamentos uma vez, controla rota por hash e diálogos, e distribui tudo às telas via KomiContext.
 export function KomiShell() {
   useDocumentTitle(AGENT_TABS.komi.title, AGENT_TABS.komi.icon)
   const navigate = useNavigate()
@@ -63,6 +65,7 @@ export function KomiShell() {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [topQuery, setTopQuery] = useState('')
 
+  // Aumentar `rev` faz as listas recarregarem; é o jeito de dizer "algo foi gravado".
   const reload = useCallback(() => setRev((n) => n + 1), [])
 
   // Pessoas e relacionamentos recarregam a cada gravação (rev). Os relacionamentos falharem não trava nada.
@@ -73,6 +76,7 @@ export function KomiShell() {
   const categories = categoriesState.status === 'ok' ? categoriesState.data : NO_CATEGORIES
   const reloadCategories = useCallback(() => setCatRev((n) => n + 1), [])
 
+  // `visible` = só as pessoas do espaço escolhido (Tudo/Pessoal/Trabalho); telas e contagens usam essa lista.
   const space = prefs.space
   const visible = useMemo(() => people.filter((p) => inSpace(p, space)), [people, space])
 
@@ -96,6 +100,7 @@ export function KomiShell() {
     window.scrollTo?.({ top: 0 })
   }, [])
 
+  // Grava um contato. Pessoa de espaço "ambos" usa o espaço escolhido no rascunho; senão herda o da pessoa. Oferece Desfazer.
   const saveContact = useCallback(async (draft: ContactDraft) => {
     const person = people.find((p) => p.id === draft.personId)
     if (!person) throw new Error('Escolha com quem foi o contato.')
@@ -113,6 +118,7 @@ export function KomiShell() {
   const openPerson = useCallback((open: PersonFormOpen = { mode: 'create' }) => setDialog({ kind: 'person', open }), [])
   const openContact = useCallback((draft?: ContactDraft) => setDialog({ kind: 'contact', draft: draft ?? emptyContact(today, null, defaultContext) }), [today, defaultContext])
 
+  // Linha rápida ("+Bia café ontem"): salva direto se o rascunho está completo; senão abre o formulário para conferir.
   const quickContact = useCallback((r: CaptureResult, forceForm = false): boolean => {
     const draft = draftFromCapture(r, { today, people: visible.length ? visible : people, defaultContext })
     if (forceForm || !canSaveQuickly(draft, today)) {
@@ -167,6 +173,7 @@ export function KomiShell() {
       : []),
   ]
 
+  // Tela de cada item do menu; criada só quando escolhida (função), para não montar as outras.
   const SCREENS: Record<ViewId, () => ReactElement> = { home: () => <Home />, people: () => <People />, dates: () => <Dates />, stats: () => <Stats /> }
   // Pessoa aberta (#pessoa/<id>) fica na URL; senão vale a tela do menu.
   const body = route.personId ? <PersonDetailScreen id={route.personId} tab={route.tab} /> : SCREENS[route.view]()

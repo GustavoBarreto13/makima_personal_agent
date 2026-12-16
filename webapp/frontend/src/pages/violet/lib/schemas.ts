@@ -12,12 +12,15 @@ import { FONTS } from './kinds'
 import { plainText } from './markup'
 import { REASONS, STATUSES, unsaidTo } from './unsaid'
 
+// Rótulo do grupo "Mês": 2026-12-05 vira "dezembro de 2026"; sem data cai em "Sem data".
 const monthLabel = (iso?: string | null) => (iso ? `${MONTHS_LONG[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}` : 'Sem data')
+// Opções do filtro "Fonte" (Normal/Roteiro/Cursiva), reaproveitadas por todas as coleções.
 const fontOptions = FONTS.map((f) => ({ value: f.value, label: f.label }))
 
 /** Um dia do Arquivo; `hit` marca os que a busca no texto inteiro (servidor) encontrou. */
 export type ArchiveItem = EntryListItem & { hit?: string }
 
+// Arquivo: um item por dia escrito. A busca olha o trecho do dia e o `hit` (achado do servidor no texto inteiro).
 export function makeArchiveSchema(): CollectionSchema<ArchiveItem> {
   return defineCollection<ArchiveItem>({
     scope: 'violet:arquivo',
@@ -42,6 +45,7 @@ export function makeArchiveSchema(): CollectionSchema<ArchiveItem> {
   })
 }
 
+// Cartas: recebe a lista para montar o filtro "Para" só com destinatários que existem (sem repetir, em ordem alfabética).
 export function makeLettersSchema(letters: Letter[]): CollectionSchema<Letter> {
   const recipients = [...new Set(letters.map((l) => l.recipient))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((value) => ({ value }))
   return defineCollection<Letter>({
@@ -68,6 +72,7 @@ export function makeLettersSchema(letters: Letter[]): CollectionSchema<Letter> {
   })
 }
 
+// Não ditos: o que ficou por dizer a alguém (motivo + situação). Não depende de dados carregados para montar as opções.
 export function makeUnsaidSchema(): CollectionSchema<Unsaid> {
   return defineCollection<Unsaid>({
     scope: 'violet:naoditos',
@@ -92,6 +97,7 @@ export function makeUnsaidSchema(): CollectionSchema<Unsaid> {
   })
 }
 
+// Registros emocionais. "Alívio" = intensidade inicial menos a reavaliada; sem reavaliação vale -99 para ir ao fim da ordenação.
 export function makeEmotionsSchema(logs: EmotionLog[]): CollectionSchema<EmotionLog> {
   const names = [...new Set(logs.map((l) => l.emotion_name))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((value) => ({ value }))
   return defineCollection<EmotionLog>({
@@ -118,6 +124,7 @@ export function makeEmotionsSchema(logs: EmotionLog[]): CollectionSchema<Emotion
   })
 }
 
+// Coleções do diário (destaques, ideias, sabedoria, notas, sonhos): busca no texto, favoritos, período e fonte.
 export function makeBulletsSchema(): CollectionSchema<CollectionItem> {
   return defineCollection<CollectionItem>({
     scope: 'violet:colecao',
