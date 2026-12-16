@@ -21,6 +21,8 @@ from agents.komi import naming
 from agents.komi.rows import valor
 from agents.komi.tools import get_conn, run_select
 
+# Formato aceito para o nome de ícone (minúsculas e hífen). O backend NÃO sabe quais ícones existem:
+# quem garante isso é a tela, então aqui só se barra texto estranho.
 _ICON_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 
@@ -40,6 +42,7 @@ def slug_from_label(label: str) -> str:
         >>> slug_from_label("!!!")
         ''
     """
+    # `naming.norm` tira acento e caixa; qualquer sequência fora de a-z/0-9 vira um único "_"; limite de 30 caracteres.
     return re.sub(r"[^a-z0-9]+", "_", naming.norm(label)).strip("_")[:30]
 
 
@@ -57,6 +60,7 @@ def _nome_ja_existe(cur, label: str, ignorar_slug: str | None = None) -> bool:
         ``True`` se o nome já está em uso.
     """
     cur.execute("SELECT slug, label FROM person_categories WHERE archived = FALSE")
+    # Compara pelo slug (já sem acento/caixa/pontuação), assim "Família" e "familia!" colidem.
     alvo = slug_from_label(label)
     return any(slug_from_label(valor(r, 1, "label")) == alvo and valor(r, 0, "slug") != ignorar_slug for r in cur.fetchall())
 
@@ -70,6 +74,7 @@ def list_categories(include_archived: bool = False) -> dict:
     Returns:
         ``{"status": "ok", "categories": [{slug, label, icon, position, archived, people_count}, ...]}``.
     """
+    # Arquivados só aparecem quando pedidos (tela de gestão); o seletor de pessoas usa só os ativos.
     filtro = "" if include_archived else "WHERE c.archived = FALSE"
     try:
         linhas = run_select(
@@ -78,6 +83,7 @@ def list_categories(include_archived: bool = False) -> dict:
                    COUNT(p.id) FILTER (WHERE p.deleted = FALSE) AS people_count
             FROM person_categories c LEFT JOIN people p ON p.category = c.slug
             {filtro}
+            -- LEFT JOIN: relacionamento sem ninguém continua na lista com people_count = 0.
             GROUP BY c.id ORDER BY c.position, c.id
             """
         )
@@ -97,6 +103,7 @@ def create_category(label: str, icon: str = "person", slug: str | None = None) -
     Returns:
         ``{"status": "ok", "slug": ..., "message": ...}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Validações baratas primeiro (sem tocar no banco).
     nome = naming.clean(label)
     if not nome:
         return {"status": "error", "message": "O relacionamento precisa de um nome."}
@@ -117,6 +124,7 @@ def create_category(label: str, icon: str = "person", slug: str | None = None) -
                     break
                 n += 1
                 escolhido = f"{base[:26]}_{n}"
+            # Novo relacionamento entra no fim da lista (maior posição + 1).
             cur.execute("SELECT COALESCE(MAX(position), -1) + 1 AS proxima FROM person_categories")
             posicao = valor(cur.fetchone(), 0, "proxima")
             cur.execute(
@@ -139,6 +147,7 @@ def update_category(slug: str, label: str | None = None, icon: str | None = None
     Returns:
         ``{"status": "ok", "message": "..."}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Monta o UPDATE só com os campos enviados (PATCH parcial); os valores vão por parâmetro, nunca no texto do SQL.
     sets: list[str] = []
     valores: list = []
     if label is not None:
@@ -178,9 +187,11 @@ def reorder_categories(slugs: list[str]) -> dict:
         with get_conn() as conn, conn.cursor() as cur:
             cur.execute("SELECT slug FROM person_categories ORDER BY position, id")
             todos = [valor(r, 0, "slug") for r in cur.fetchall()]
+            # Recusa a lista inteira se houver slug inexistente: melhor falhar do que reordenar pela metade.
             desconhecidos = [s for s in slugs if s not in todos]
             if desconhecidos:
                 return {"status": "error", "message": f"Relacionamento inexistente: {', '.join(desconhecidos)}."}
+            # dict.fromkeys tira repetidos mantendo a ordem; os não citados vão ao fim na ordem em que estavam.
             ordem = list(dict.fromkeys(slugs)) + [s for s in todos if s not in slugs]
             for posicao, slug in enumerate(ordem):
                 cur.execute("UPDATE person_categories SET position = %s WHERE slug = %s", (posicao, slug))
@@ -211,11 +222,13 @@ def archive_category(slug: str, move_to: str | None = None) -> dict:
                 return {"status": "error", "message": "Relacionamento não encontrado."}
             if valor(atual, 0, "archived"):
                 return {"status": "error", "message": "Esse relacionamento já está arquivado."}
+            # Regra de produto: sempre sobra ao menos um relacionamento ativo (senão a pessoa ficaria sem onde morar).
             cur.execute("SELECT COUNT(*) AS n FROM person_categories WHERE archived = FALSE AND slug <> %s", (slug,))
             if valor(cur.fetchone(), 0, "n") == 0:
                 return {"status": "error", "message": "É preciso manter pelo menos um relacionamento ativo."}
             cur.execute("SELECT COUNT(*) AS n FROM people WHERE category = %s", (slug,))
             quantas = valor(cur.fetchone(), 0, "n")
+            # Pessoas a mover e destino não informado: devolve `needs_move_to` para a tela perguntar (não é falha técnica).
             if quantas and not move_to:
                 return {"status": "error", "needs_move_to": True, "people_count": quantas,
                         "message": f"{quantas} pessoa(s) usam esse relacionamento. Para onde movê-las?"}
