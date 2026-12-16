@@ -24,7 +24,7 @@ Pacote compartilhado da **Central de Avisos** (spec 078): persiste e roteia tudo
 
 O schema detalhado (colunas, tipos, índices) fica em [`docs/referencia/POSTGRES.md`](../docs/referencia/POSTGRES.md).
 
-- **Política de limpeza (`store.py::purge`):** executada diariamente às 03:30 pelo job `notifications_purge` (`scheduler/`). Arquiva avisos **lidos** há mais de 7 dias e apaga **arquivados** há mais de 180 dias.
+- **Política de limpeza (`store.py::purge`):** executada diariamente às 03:30 pelo job `notifications_purge` (`scheduler/`). Arquiva só **lembretes** (`reminder`, `kaguya_review_reminder`) **lidos** há mais de 7 dias e apaga **arquivados** há mais de 180 dias; digests e newsletters ficam até o usuário arquivar.
 
 ---
 
