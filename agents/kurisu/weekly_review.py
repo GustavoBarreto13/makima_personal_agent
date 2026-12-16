@@ -38,6 +38,7 @@ logger = logging.getLogger("kurisu.weekly_review")
 
 def _get_conn():
     """Abrir conexão com o PostgreSQL usando DATABASE_URL"""
+    # Falha cedo e com mensagem clara se a configuração do banco faltar.
     if not _DATABASE_URL:
         raise RuntimeError("DATABASE_URL não configurada")
     return psycopg2.connect(_DATABASE_URL)
@@ -46,8 +47,11 @@ def _get_conn():
 def _ensure_tables() -> None:
     """Cria as tabelas da revisão semanal se ainda não existirem."""
     conn = _get_conn()
+    # try/finally garante fechar a conexão mesmo se a consulta falhar (evita vazar conexões).
     try:
         with conn.cursor() as cur:
+            # `week_start UNIQUE` = uma revisão por semana (a segunda-feira); regerar atualiza a mesma linha.
+            # Os campos *_json guardam listas/objetos; `sent_at` marca o envio ao Hermes (idempotência do job).
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS journal_weekly_reviews (
                     id           SERIAL PRIMARY KEY,
@@ -76,6 +80,7 @@ def _ensure_tables() -> None:
 
 def week_bounds(any_day: date) -> tuple[date, date]:
     """Segunda e domingo da semana de ``any_day``."""
+    # weekday(): segunda = 0 … domingo = 6; subtrair isso cai na segunda-feira.
     start = any_day - timedelta(days=any_day.weekday())
     return start, start + timedelta(days=6)
 
@@ -83,14 +88,17 @@ def week_bounds(any_day: date) -> tuple[date, date]:
 def last_closed_week(today: date) -> tuple[date, date]:
     """A semana a revisar: a corrente se hoje é domingo (a revisão sai domingo à noite);
     senão, a última semana já fechada."""
+    # Domingo: a revisão sai à noite, então a semana ainda "em curso" já é a revisada.
     if today.weekday() == 6:
         return week_bounds(today)
+    # Outros dias: volta ao domingo anterior (weekday()+1 dias atrás) e usa a semana dele.
     return week_bounds(today - timedelta(days=today.weekday() + 1))
 
 
 def resumo_chat(review: dict, link: str | None) -> str:
     """Versão condensada para o chat, em HTML simples (padrão de ``scheduler/notify_channels``):
     veredito, o que foi bem/piorou em uma linha cada, compromissos e o link da versão completa."""
+    # Import local: só este caminho precisa de `escape`. Escapar o HTML impede que texto da IA quebre a mensagem.
     from html import escape  # noqa: PLC0415
 
     ws = review["week_start"]
@@ -111,6 +119,7 @@ def resumo_chat(review: dict, link: str | None) -> str:
 
 def _json(v, default):
     """Ler uma coluna JSON que pode vir como texto ou já como lista/dict"""
+    # psycopg2 já converte JSONB em lista/dict, mas colunas antigas podem vir como texto.
     if v is None:
         return default
     return v if isinstance(v, (list, dict)) else json.loads(v)
@@ -120,6 +129,7 @@ def _serialize(row: dict) -> dict:
     """Converte a linha da revisão em dict serializável."""
     return {
         "id": row["id"], "week_start": row["week_start"].isoformat(),
+        # `week_end` não existe no banco: é derivado (segunda + 6 dias = domingo).
         "week_end": (row["week_start"] + timedelta(days=6)).isoformat(),
         "verdict": row.get("verdict"), "tone": row.get("tone"), "essay_md": row["essay_md"],
         "digest": _json(row.get("digest_json"), {}), "sources": _json(row.get("sources_json"), []),
@@ -132,13 +142,16 @@ def _serialize(row: dict) -> dict:
 
 # ─── IA ────────────────────────────────────────────────────────────────────────
 
+# Esquema JSON do 1º passo da IA: só uma lista de buscas curtas para o RAG.
 _TEMAS_SCHEMA = {"type": "OBJECT", "properties": {"queries": {"type": "ARRAY", "items": {"type": "STRING"}}},
                  "required": ["queries"]}
 
+# Esquema JSON do 2º passo: o texto inteiro + os campos estruturados que alimentam o chat e as métricas.
 _REVISAO_SCHEMA = {
     "type": "OBJECT",
     "properties": {
         "verdict": {"type": "STRING"},
+        # `enum` obriga a IA a escolher um dos dois tons; nada de valores inventados.
         "tone": {"type": "STRING", "enum": ["tapa_na_cara", "guia"]},
         "essay_md": {"type": "STRING"},
         "foi_bem": {"type": "ARRAY", "items": {"type": "STRING"}},
@@ -159,8 +172,10 @@ def _contexto(a: date, b: date) -> tuple[str, dict]:
     dias = CTX.dias(a, b)
     conselhos = CTX.conselhos(a, b)
     sinais = CTX.sinais(b)
+    # A revisão da semana anterior entra no contexto para a Violet COBRAR o que ela mesma exigiu.
     anterior = get_revisao_semanal((a - timedelta(days=1)).isoformat())
     if anterior:
+        # Desfecho de cada compromisso: virou tarefa? foi concluída? Sem task_id = nunca virou tarefa.
         prev_acts = CTX.desfecho_tarefas([x["task_id"] for x in anterior["actions"] if x.get("task_id")])
         bloco_anterior = (
             f"Veredito: {anterior.get('verdict')}\nCompromissos exigidos:\n" + "\n".join(
@@ -193,6 +208,7 @@ VALORES DECLARADOS:
 
 PADRÕES EMOCIONAIS DA SEMANA (calculados):
 {CTX.padroes_emocionais(a, b)}"""
+    # URIs já citadas nos conselhos da semana: o RAG as empurra para o fim da fila (evita repetição).
     citadas = {u for c in conselhos for u in (c.get("fontes") or []) if u}
     return texto, {"dias": len(dias), "conselhos": len(conselhos), "sinais": sinais, "citadas": citadas}
 
@@ -204,6 +220,7 @@ def _metricas(meta: dict) -> dict:
     gravarem exatamente as mesmas métricas.
     """
     s = meta["sinais"]
+    # `or {}` em cada nível: sinal ausente vira None em vez de quebrar com AttributeError.
     return {
         "forca": (s.get("forca") or {}).get("agora"), "forca_antes": (s.get("forca") or {}).get("semana_passada"),
         "dias_escritos": (s.get("forca") or {}).get("dias_escritos"),
@@ -235,11 +252,14 @@ def gravar_revisao(a: date, escrito: dict, essay: str, digest: dict, sources: li
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Regerar uma semana não pode perder a ligação "compromisso → tarefa da Kaguya":
+            # lê as ações antigas e reaproveita o task_id dos compromissos com o mesmo texto.
             cur.execute("SELECT actions_json FROM journal_weekly_reviews WHERE week_start = %s", (a,))
             prev = cur.fetchone()
             prev_task = {x["texto"]: x.get("task_id") for x in _json(prev["actions_json"], []) if x.get("task_id")} if prev else {}
             actions = [{"texto": x.get("texto", ""), "motivo": x.get("motivo", ""), "task_id": prev_task.get(x.get("texto", ""))}
                        for x in escrito.get("actions") or []]
+            # Upsert: a 1ª geração insere; as seguintes atualizam a mesma semana (RETURNING * devolve a linha final).
             cur.execute("""
                 INSERT INTO journal_weekly_reviews
                     (week_start, verdict, tone, essay_md, digest_json, sources_json, actions_json, metrics_json,
@@ -267,15 +287,19 @@ def gerar_revisao_semanal(week: Optional[str] = None) -> dict:
     Returns:
         ``{"status": "ok", "review": {...}}`` ou ``{"status": "error", "message"}``.
     """
+    # Import local para evitar import circular entre a Kurisu e o diário.
     from agents.journal.tools import _today_sp  # noqa: PLC0415
 
     a, b = week_bounds(date.fromisoformat(week)) if week else last_closed_week(_today_sp())
+    # `usage` soma tokens das duas chamadas de IA, para gravar o custo da revisão.
     usage = AI.novo_usage()
     contexto, meta = _contexto(a, b)
     if meta["dias"] == 0 and meta["conselhos"] == 0:
         # Semana sem escrita também merece revisão — mas sem inventar: ela fala do silêncio.
         logger.info("weekly_review: semana %s sem escrita", a)
 
+    # Dois passos: (1) a IA lê a semana e propõe buscas; (2) com os trechos achados, escreve a revisão.
+    # Tudo antes de gravar: se algo falhar, nada fica pela metade.
     try:
         temas = AI.gemini_json(
             f"""Leia a semana abaixo e devolva de 6 a 8 buscas curtas (conceitos, em português) para uma base de
@@ -318,7 +342,9 @@ Responda SOMENTE no JSON pedido.""", _REVISAO_SCHEMA, usage)
     except AI.VioletAIError as exc:
         return {"status": "error", "message": str(exc)}
 
+    # Valida os [N] do texto contra os trechos realmente recuperados (citação inventada some).
     essay, sources = AI.normalizar_citacoes(escrito.get("essay_md") or "", trechos)
+    # Digest = resumo curto que alimenta a versão do chat e as revisões seguintes.
     digest = {k: escrito.get(k) or [] for k in ("foi_bem", "piorou", "padroes")}
     digest["fontes_citadas"] = [s["uri"] or s["fonte"] for s in sources]
     row = gravar_revisao(a, escrito, essay, digest, sources, _metricas(meta), VIOLET_MODEL, usage["in"], usage["out"])
@@ -332,6 +358,7 @@ def get_revisao_semanal(week: Optional[str] = None) -> Optional[dict]:
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Com data: normaliza para a segunda-feira (qualquer dia da semana serve). Sem data: a mais recente.
             if week:
                 cur.execute("SELECT * FROM journal_weekly_reviews WHERE week_start = %s",
                             (week_bounds(date.fromisoformat(week))[0],))
@@ -378,6 +405,7 @@ def marcar_acao_como_tarefa(week_start: str, action_index: int, task_id: int) ->
             if not row:
                 return {"status": "error", "message": "revisão não encontrada"}
             acts = _json(row["actions_json"], [])
+            # Índice vem do front: valida o intervalo antes de mexer na lista.
             if not (0 <= action_index < len(acts)):
                 return {"status": "error", "message": "compromisso fora do intervalo"}
             acts[action_index]["task_id"] = task_id
@@ -390,6 +418,8 @@ def marcar_acao_como_tarefa(week_start: str, action_index: int, task_id: int) ->
         conn.close()
 
 
+# Cria a tabela ao importar o módulo (mesmo padrão de agents/journal/tools.py); sem banco só avisa no log,
+# para o import não derrubar quem usa apenas as funções puras.
 try:
     _ensure_tables()
 except Exception as exc:  # noqa: BLE001
