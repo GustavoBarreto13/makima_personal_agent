@@ -46,6 +46,7 @@ from agents.kaguya.tz import now_sp as _tz_now_sp, today_sp as _tz_today_sp
 # Fuso do usuário (UTC-3) — toda derivação de "hoje" passa por aqui.
 _SP_TZ = ZoneInfo("America/Sao_Paulo")
 
+# Preferência de duração (tabela de 1 linha, id fixo = 1): lembra o último foco/pausa escolhido.
 _PREFS_SELECT = "SELECT focus_min, break_min FROM focus_prefs WHERE id = 1"
 
 # Join completo usado por toda leitura de sessão: tarefa (título), hábito (nome) e,
@@ -100,11 +101,13 @@ def _derive_phase(row: dict) -> dict:
     Nunca lê um cronômetro salvo — o tempo restante é sempre
     ``duração_planejada (+ pausa) - decorrido_real``, recalculado a cada chamada (R1).
     """
+    # `now` usa o MESMO fuso do started_at, senão subtrair datas com e sem fuso daria erro.
     now = datetime.now(row["started_at"].tzinfo)
     elapsed_sec = (now - row["started_at"]).total_seconds()
     focus_sec = row["duration_planned_min"] * 60
     break_sec = row["break_planned_min"] * 60
 
+    # Antes de acabar o tempo de foco estamos em "foco"; depois, na pausa até foco+pausa.
     if elapsed_sec < focus_sec:
         phase = "foco"
         remaining_sec = focus_sec - elapsed_sec
@@ -114,6 +117,7 @@ def _derive_phase(row: dict) -> dict:
 
     session = _serialize_session(row)
     session["phase"] = phase
+    # max(0, ...) impede tempo restante negativo quando a sessão já passou do fim.
     session["remaining_sec"] = max(0, int(remaining_sec))
     # Progresso 0..1 da copa da árvore (widget) — cresce durante o foco, congela na pausa.
     session["growth"] = max(0.0, min(1.0, elapsed_sec / focus_sec)) if focus_sec else 1.0
@@ -122,6 +126,7 @@ def _derive_phase(row: dict) -> dict:
 
 def _duration_focused_min(row: dict, ended_at: datetime) -> int:
     """Tempo efetivamente focado, nunca maior que o planejado (SC-004)."""
+    # Decorrido real em minutos; o crédito é limitado ao planejado (SC-004) e nunca negativo.
     elapsed_min = (ended_at - row["started_at"]).total_seconds() / 60
     return int(min(row["duration_planned_min"], max(0, elapsed_min)))
 
@@ -145,12 +150,14 @@ def _close_if_abandoned(cur, row: dict) -> Optional[dict]:
         chamou (mesmo comportamento de antes, só o outcome gravado mudou).
     """
     now = datetime.now(row["started_at"].tzinfo)
+    # Prazo = foco + pausa planejados; antes dele a sessão ainda está legitimamente aberta.
     deadline = row["started_at"] + timedelta(
         minutes=row["duration_planned_min"] + row["break_planned_min"]
     )
     if now < deadline:
         return None
 
+    # Encerra "no fim do foco" (não agora): é o que limita o crédito ao foco planejado.
     ended_at = row["started_at"] + timedelta(minutes=row["duration_planned_min"])
     cur.execute(
         "UPDATE focus_sessions SET ended_at = %s, outcome = 'abandoned' WHERE id = %s",
@@ -162,6 +169,7 @@ def _close_if_abandoned(cur, row: dict) -> Optional[dict]:
 def get_focus_prefs() -> dict:
     """Devolve a preferência atual de duração (foco/pausa), lembrada entre sessões."""
     rows = run_select(_PREFS_SELECT)
+    # Banco sem a linha de preferência: cai no clássico pomodoro 25/5.
     if not rows:
         return {"focus_min": 25, "break_min": 5}
     return rows[0]
@@ -180,6 +188,7 @@ def get_active_session() -> Optional[dict]:
         if row is None:
             return None
         row = dict(row)
+        # Antes de responder, fecha a sessão se já estourou o prazo (não há job para isso).
         _close_if_abandoned(cur, row)
         # Confere se ainda está aberta após a checagem de abandono.
         cur.execute("SELECT ended_at FROM focus_sessions WHERE id = %s", (row["id"],))
@@ -221,6 +230,7 @@ def start_session(
     """
     with get_conn() as conn:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        # Só pode haver UMA sessão aberta por vez (índice único parcial no banco também garante).
         cur.execute("SELECT id FROM focus_sessions WHERE ended_at IS NULL")
         active = cur.fetchone()
         if active is not None:
@@ -232,6 +242,7 @@ def start_session(
                 (active["id"],),
             )
 
+        # A duração escolhida vira o novo padrão para a próxima sessão.
         cur.execute(
             "UPDATE focus_prefs SET focus_min = %s, break_min = %s WHERE id = 1",
             (focus_min, break_min),
@@ -270,6 +281,7 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
         if row is None:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
 
+        # Momento da conclusão, no mesmo fuso do início.
         ended_at = datetime.now(row["started_at"].tzinfo)
         row = dict(row)
         duration_focused_min = _duration_focused_min(row, ended_at)
@@ -284,6 +296,7 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
             # padrão do link_person_on_cursor da Komi).
             from agents.kaguya.tools_habits import _check_in_on_cursor
 
+            # Dia do check-in = dia LOCAL (SP) do fim da sessão; após as 21h o UTC já seria "amanhã".
             dia_local = ended_at.astimezone(_SP_TZ).date().isoformat()
             habit_checked_in = _check_in_on_cursor(cur, row["habit_id"], dia_local)
 
@@ -313,6 +326,7 @@ def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
             "WHERE id = %s AND ended_at IS NULL",
             (reason, session_id),
         )
+        # rowcount 0 = nenhuma sessão aberta com esse id (já encerrada ou id errado).
         if cur.rowcount == 0:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
         return {"status": "ok"}
@@ -342,6 +356,7 @@ def _query_sessions(
         Lista de dicts no contrato esperado por `focus_stats.py`/`focus_achievements.py`
         (`date_local`, `hour_local`, `duration_focused_min`, `outcome`, ...).
     """
+    # Monta o WHERE só com os filtros pedidos; valores sempre como parâmetros (nunca no texto do SQL).
     where = []
     params: dict = {}
     if start_date and end_date:
@@ -370,6 +385,7 @@ def _query_sessions(
     )
     result = []
     for row in rows:
+        # Sessão ainda ativa não tem ended_at: usa "agora" para contar o foco parcial.
         ended_at = row["ended_at"] or datetime.now(row["started_at"].tzinfo)
         result.append({
             "id": row["id"],
@@ -494,6 +510,7 @@ def get_focus_stats(start_date: str, end_date: str) -> dict:
     # Zero-fill dia a dia — a "floresta"/gráfico do período não pode ter buracos.
     by_day = []
     d, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    # Percorre dia a dia (inclusive o último) inserindo zeros onde não houve sessão.
     while d <= end:
         iso = d.isoformat()
         stats = day_totals.get(iso, {"total_min": 0, "sessoes": 0})
@@ -507,6 +524,7 @@ def get_focus_stats(start_date: str, end_date: str) -> dict:
         for h in range(24)
     ]
 
+    # Últimos 10 motivos de desistência/abandono, do mais recente ao mais antigo (só os que têm texto).
     recent_reasons = [
         {"date": s["date_local"], "reason": s["cancel_reason"], "outcome": s["outcome"]}
         for s in sorted(sessions, key=lambda s: s["started_at"], reverse=True)
@@ -542,6 +560,7 @@ def get_focus_heatmap(year: int) -> list[dict]:
         Lista esparsa ``[{date, total_min, sessoes}]`` — só dias com sessão
         produtiva aparecem (o frontend densifica, mesmo padrão de `HabitHeatmap`).
     """
+    # Ano cheio: do 1º de janeiro ao 31 de dezembro.
     start, end = f"{year}-01-01", f"{year}-12-31"
     sessions = _query_sessions(start, end)
     day_totals = FS.aggregate_by_day(sessions)
@@ -566,8 +585,10 @@ def get_task_focus_summary(task_id: int) -> dict:
         houve nenhuma.
     """
     sessions = _query_sessions(task_id=task_id)
+    # Só sessões concluídas contam como tempo focado (cancelada/abandonada não soma).
     completed = [s for s in sessions if s.get("outcome") == "completed"]
     total_min = sum(s.get("duration_focused_min") or 0 for s in completed)
+    # Datas ISO se ordenam como texto, então `max` acha a mais recente; default None se não há sessão.
     last_session_at = max((s["started_at"] for s in completed), default=None)
     return {
         "total_min": total_min,
