@@ -27,6 +27,7 @@ from agents.journal import markup
 
 logger = logging.getLogger(__name__)
 
+# Banco fixo de perguntas reflexivas; a do dia é escolhida por sorteio com semente (ver `_rng`).
 PROMPTS: tuple[str, ...] = (
     "O que ficou de mais valioso no seu dia de hoje?",
     "Qual foi o momento em que você se sentiu mais vivo?",
@@ -54,15 +55,19 @@ PROMPTS: tuple[str, ...] = (
     "O que te surpreendeu hoje?",
 )
 
+# Nomes das seções que o front pode ligar/desligar nas preferências.
 SECTIONS = ("prompt", "gem", "idea", "focus", "yesterday", "week", "pins", "year_ago", "memory_lane")
 
 
 def _rng(day: date, section: str, reroll: int = 0) -> random.Random:
+    """Gerador aleatório com semente fixa (dia + seção + rolagem): igual ao recarregar, muda a cada dia."""
+    # A semente em texto faz o sorteio ser estável: o mesmo dia mostra a mesma pergunta/gema/ideia.
     return random.Random(f"{day.isoformat()}:{section}:{reroll}")
 
 
 def pick_prompt(day: date, reroll: int = 0) -> dict:
     """Pergunta do dia — determinística por data (e ``reroll``)."""
+    # `reroll` soma na semente: o botão "outra pergunta" muda o resultado sem quebrar a estabilidade do dia.
     idx = _rng(day, "prompt", reroll).randrange(len(PROMPTS))
     return {"index": idx, "text": PROMPTS[idx]}
 
@@ -73,6 +78,7 @@ def _bullet_rows(kind: str) -> list[dict]:
         """
         SELECT b.id, b.content, p.date::text AS date, p.font
         FROM journal_bullets b JOIN journal_pages p ON p.id = b.page_id
+        -- btrim <> '' descarta bullets vazios; ORDER BY id mantém a ordem estável (senão o sorteio mudaria sozinho).
         WHERE b.kind = %(k)s AND btrim(b.content) <> ''
         ORDER BY b.id
         """,
@@ -82,6 +88,7 @@ def _bullet_rows(kind: str) -> list[dict]:
 
 def _pick(rows: list, day: date, section: str, reroll: int):
     """Sortear um item de `rows` de forma estável para o dia/seção/rolagem (None se vazio)"""
+    # Sem itens do tipo pedido (diário novo): a seção simplesmente não aparece.
     if not rows:
         return None
     return rows[_rng(day, section, reroll).randrange(len(rows))]
@@ -95,6 +102,7 @@ def _day_entry(d: date) -> dict | None:
     )
     if not pages:
         return None
+    # Dia sem página nunca foi escrito: "ler não cria" (regra do diário), então devolve None.
     page = pages[0]
     bullets = run_select(
         """SELECT id, kind, content, favorite FROM journal_bullets
@@ -107,10 +115,12 @@ def _day_entry(d: date) -> dict | None:
         {"p": page["id"]},
     )
     letters = run_select("SELECT COUNT(*) AS n FROM journal_letters WHERE page_id = %(p)s", {"p": page["id"]})
+    # Página existe mas está vazia (sem texto, sonho, emoção nem carta): não conta como dia escrito.
     if not bullets and not page["dream"] and not emotions and not letters[0]["n"]:
         return None
     return {
         "date": page["date"], "font": page["font"], "dream": page["dream"],
+        # Só os 8 primeiros bullets vão no card; `bullet_count` informa o total real.
         "bullets": bullets[:8], "bullet_count": len(bullets),
         "words": sum(markup.word_count(b["content"]) for b in bullets) + markup.word_count(page["dream"] or ""),
         "emotions": emotions, "letter_count": int(letters[0]["n"]),
@@ -133,23 +143,27 @@ def _content_days() -> list[date]:
 
 def _focus() -> list[dict]:
     """Seção "foco": metas e prioridades ativas da Kaguya (vazio se a Kaguya falhar)."""
+    # Import local + try/except: o diário não depende da Kaguya; se ela falhar, a seção vem vazia.
     try:
         from agents.kaguya.tools_goals import list_goals  # noqa: PLC0415
         goals = list_goals()
     except Exception as exc:  # noqa: BLE001 — a Kaguya fora do ar não derruba o Refletir
         logger.warning("reflect: metas indisponíveis: %s", exc)
         return []
+    # Metas com prazo mais próximo primeiro; as sem prazo (None) vão para o fim.
     goals.sort(key=lambda g: (g.get("days_remaining") is None, g.get("days_remaining") or 0))
     return [
         {"id": g["id"], "title": g["title"], "why": g.get("why"), "life_area": g.get("life_area"),
          "progress_pct": g.get("progress_pct"), "days_remaining": g.get("days_remaining"),
          "is_overdue": g.get("is_overdue"), "deep_link": f"/tasks#metas/{g['id']}"}
+        # Máximo de 5 metas para a seção não ficar enorme.
         for g in goals[:5]
     ]
 
 
 def _week(today: date) -> dict:
     """Seção "semana": resumo dos últimos 7 dias escritos."""
+    # Janela de 7 dias incluindo hoje (hoje − 6 … hoje).
     start = today - timedelta(days=6)
     params = {"a": start, "b": today}
     bullets = run_select(
@@ -157,6 +171,7 @@ def _week(today: date) -> dict:
         SELECT b.id, b.kind, b.content, p.date::text AS date
         FROM journal_bullets b JOIN journal_pages p ON p.id = b.page_id
         WHERE p.date BETWEEN %(a)s AND %(b)s AND btrim(b.content) <> ''
+          -- Só o que merece destaque: destaques, sabedoria, ideias ou bullets favoritados.
           AND (b.kind IN ('highlight', 'wisdom', 'idea') OR b.favorite)
         ORDER BY p.date DESC, b.position
         """,
@@ -165,6 +180,8 @@ def _week(today: date) -> dict:
     # Pessoas e tags NOVAS: citadas na semana e nunca antes dela.
     new_mentions = run_select(
         """
+        -- "Novo" = primeira menção de todos os tempos caiu dentro da semana. Pessoa agrupa pelo id da Komi;
+        -- tag, pelo texto em minúsculas (assim "Viagem" e "viagem" são a mesma).
         WITH firsts AS (
             SELECT m.kind, COALESCE(m.person_id, lower(m.value)) AS k,
                    MODE() WITHIN GROUP (ORDER BY m.value) AS value, MAX(m.person_id) AS person_id,
@@ -192,6 +209,7 @@ def _week(today: date) -> dict:
         """,
         params,
     )
+    # Atalho para filtrar os bullets da semana por tipo.
     by_kind = lambda k: [b for b in bullets if b["kind"] == k]  # noqa: E731
     return {
         "since": start.isoformat(), "until": today.isoformat(),
@@ -209,10 +227,12 @@ def pin_timeline(pin: str, today: date, days: int = 30) -> dict | None:
     Returns:
         ``{"pin", "kind", "label", "days": [{"date", "count"}], "total"}`` ou None se inválido.
     """
+    # "tag:viagem" → ("tag", "viagem"); formato inválido devolve None em vez de quebrar.
     kind, _, value = (pin or "").partition(":")
     if kind not in ("tag", "person") or not value:
         return None
     start = today - timedelta(days=days - 1)
+    # Condição e rótulo mudam por tipo: tag casa por texto (sem caixa), pessoa por id da Komi.
     if kind == "tag":
         cond, label_sql = "m.kind = 'tag' AND lower(m.value) = lower(%(v)s)", "%(v)s"
     else:
@@ -227,8 +247,10 @@ def pin_timeline(pin: str, today: date, days: int = 30) -> dict | None:
         """,
         {"v": value, "a": start, "b": today},
     )
+    # Dias sem menção não vêm do banco: preenchidos com 0 mais abaixo (série sem buracos).
     counts = {r["date"]: int(r["n"]) for r in rows}
     label = rows[0]["label"] if rows else value
+    # Pessoa sem menção no período: busca o nome na Komi só para mostrar um rótulo bonito.
     if kind == "person" and not rows:
         try:
             name = run_select("SELECT name FROM people WHERE id = %(v)s", {"v": value})
@@ -253,6 +275,7 @@ def get_reflect(today: date, pins: list[str] | None = None, reroll: dict | None 
         ``{"date", "prompt", "gem", "idea", "focus", "yesterday", "week", "pins",
         "year_ago", "memory_lane", "stats": {"days_written", "first_date"}}``.
     """
+    # `rr` guarda quantas vezes o usuário pediu "outra" em cada seção.
     rr = reroll or {}
     out: dict = {"date": today.isoformat()}
 
@@ -271,17 +294,21 @@ def get_reflect(today: date, pins: list[str] | None = None, reroll: dict | None 
     yesterday = today - timedelta(days=1)
     out["yesterday"] = {"date": yesterday.isoformat(), "entry": safe("yesterday", lambda: _day_entry(yesterday))}
     out["week"] = safe("week", lambda: _week(today))
+    # Máximo de 6 fixados; fixados inválidos viram None e são descartados.
     out["pins"] = [t for t in (safe("pins", lambda p=p: pin_timeline(p, today)) for p in (pins or [])[:6]) if t]
 
     days = safe("days", _content_days, []) or []
     out["stats"] = {"days_written": len(days), "first_date": days[0].isoformat() if days else None}
 
+    # "Um ano atrás": o dia 29/fev cai em 28 para não gerar data inexistente em anos não bissextos.
     year_ago = date(today.year - 1, today.month, min(today.day, 28 if today.month == 2 else today.day))
     out["year_ago"] = (
         {"date": year_ago.isoformat(), "entry": safe("year_ago", lambda: _day_entry(year_ago))}
+        # Só aparece se o diário já tem mais de um ano de histórico.
         if days and (today - days[0]).days > 365 else None
     )
 
+    # Memory lane precisa de pelo menos 10 dias escritos e de algum dia passado para sortear.
     past = [d for d in days if d < today]
     if len(days) >= 10 and past:
         pick = _rng(today, "memory_lane", int(rr.get("memory_lane", 0))).choice(past)

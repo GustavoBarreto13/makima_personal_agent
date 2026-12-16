@@ -126,3 +126,4 @@ Próximos: kaguya/tools_focus, lucy/gmail_imap, kaguya/agent, kaguya/tools_bulk,
 - `agents/kaguya/tools_focus.py`: comentários inline (16/dez)
 - `agents/lucy/gmail_imap.py`: comentários inline (16/dez)
 - `agents/kaguya/tools_bulk.py`: comentários inline (16/dez); `agents/kaguya/agent.py` conferido (prompt já documentado)
+- `agents/journal/reflect.py`: comentários inline (16/dez)
