@@ -34,9 +34,9 @@ const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/
 export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: number; onClose: () => void; mode?: 'side' | 'center' }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.getTask(taskId), [taskId, k.rev])
-  const [tab, setTab] = useState<'detalhes' | 'historico'>('detalhes')
-  const [menu, setMenu] = useState(false)
-  const [templateName, setTemplateName] = useState<string | null>(null)
+  const [tab, setTab] = useState<'detalhes' | 'historico'>('detalhes') // aba aberta
+  const [menu, setMenu] = useState(false) // menu “mais ações” aberto?
+  const [templateName, setTemplateName] = useState<string | null>(null) // nome do modelo ao salvar como template (null = diálogo fechado)
 
   // Voltar para "Detalhes" ao trocar de tarefa.
   useEffect(() => setTab('detalhes'), [taskId])
@@ -152,9 +152,9 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
 /** Aba Detalhes: cada campo grava assim que muda (sem botão salvar). */
 function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof kaguyaApi.updateTask>[1], ok?: string) => Promise<void>; wide?: boolean }) {
   const k = useKaguya()
-  const [title, setTitle] = useState(task.title)
-  const [notes, setNotes] = useState(task.description ?? '')
-  const [newSub, setNewSub] = useState('')
+  const [title, setTitle] = useState(task.title) // rascunho do título (grava ao sair do campo)
+  const [notes, setNotes] = useState(task.description ?? '') // rascunho das notas
+  const [newSub, setNewSub] = useState('') // título da nova subtarefa
   // `wait` é o rascunho do campo "Aguardando": só grava no servidor ao sair do campo (onBlur).
   const [wait, setWait] = useState(task.waiting_note ?? '')
   // Rascunhos locais ressincronizam quando a tarefa troca ou muda no servidor.
@@ -162,6 +162,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
   useEffect(() => setNotes(task.description ?? ''), [task.id, task.description])
   useEffect(() => setWait(task.waiting_note ?? ''), [task.id, task.waiting_note])
 
+  // Opções do seletor de lista, agrupadas por grupo.
   const listOpts = useMemo(() => listOptions(k.projects, k.groups), [k.projects, k.groups])
   const people = usePeople(k.projects.find((p) => p.id === task.project_id)?.context)
   const x = useTaskExtras(task, save)
@@ -390,8 +391,8 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
 function Dependencies({ task }: { task: Task }) {
   const k = useKaguya()
   const { state } = useLoad(() => kaguyaApi.dependencies(task.id), [task.id, k.rev])
-  const [q, setQ] = useState('')
-  const [found, setFound] = useState<Task[]>([])
+  const [q, setQ] = useState('') // texto da busca de tarefa
+  const [found, setFound] = useState<Task[]>([]) // resultados da busca
 
   // Busca com debounce de 250ms e ignora respostas atrasadas (`live`); exclui a própria tarefa.
   useEffect(() => {
@@ -404,7 +405,9 @@ function Dependencies({ task }: { task: Task }) {
     return () => { live = false; window.clearTimeout(t) }
   }, [q, task.id])
 
+  // Dependências já carregadas (null enquanto carrega).
   const deps = state.status === 'ok' ? state.data : null
+  // Cria a dependência (o servidor recusa ciclos) e recarrega.
   const add = (id: number) => kaguyaApi.addDependency(task.id, id).then(() => { setQ(''); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
 
   return (
@@ -437,14 +440,16 @@ function Dependencies({ task }: { task: Task }) {
 function TaskExperiments({ task }: { task: Task }) {
   const k = useKaguya()
   const { state } = useLoad(() => kaguyaApi.experiments.forTask(task.id), [task.id, k.rev])
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState('') // texto do filtro de experimentos
   const info = state.status === 'ok' ? state.data : null
   const exp = info?.experiment ?? null
   const needle = q.trim().toLowerCase()
+  // Até 5 experimentos disponíveis que casam com o texto digitado.
   const options = (info?.available ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle)).slice(0, 5)
   // Executa vínculo/desvínculo, limpa a busca e avisa o resultado.
   // (ver acima) a função abaixo evita repetir o mesmo then/catch em vincular e desvincular.
   const run = (fn: () => Promise<unknown>, ok: string) => fn().then(() => { setQ(''); toast(ok, { tone: 'success' }); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
+  // Desvincula o experimento, após confirmar.
   const detach = async (id: number) => {
     const ok = await confirm({ title: 'Desvincular do experimento?', body: 'A tarefa continua com a repetição dela; o check-in do experimento volta a ser manual.', confirmLabel: 'Desvincular' })
     if (ok) void run(() => kaguyaApi.experiments.detachTask(id), 'Tarefa desvinculada do experimento.')

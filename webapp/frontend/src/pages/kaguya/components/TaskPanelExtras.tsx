@@ -16,14 +16,18 @@ import { RecurrenceEndField } from './RecurrenceEnd'
 import { safe, useLoad } from '../lib/useLoad'
 import type { Column, Person, Task, TaskContext, TaskType, WorkContext } from '../types'
 
+// Função que grava um pedaço da tarefa e (opcionalmente) avisa com uma mensagem de sucesso.
 type Save = (p: Parameters<typeof kaguyaApi.updateTask>[1], ok?: string) => Promise<void>
 
 // Aniversário NÃO é mais tarefa (spec 077): é um campo da pessoa na Komi, que o põe no calendário com lembrete.
 const TYPES: { value: TaskType; label: string }[] = [{ value: 'task', label: 'Tarefa' }, { value: 'event', label: 'Evento' }]
 /** Uma tarefa antiga do tipo aniversário (de antes da mudança) ainda mostra o tipo certo no seletor. */
 const typesFor = (current: TaskType) => (current === 'birthday' ? [...TYPES, { value: 'birthday' as TaskType, label: 'Aniversário' }] : TYPES)
+// Minúsculas e sem acento, para buscar nomes sem se importar com isso.
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+// Texto de erro amigável (esconde o genérico “HTTP 400”).
 const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar.')
+// Converte uma pessoa da Komi no formato do seletor de pessoas.
 const opt = (p: Person): PersonOption => ({ id: p.id, name: p.name, avatar: p.avatar_url })
 
 /**
@@ -35,8 +39,10 @@ const opt = (p: Person): PersonOption => ({ id: p.id, name: p.name, avatar: p.av
  */
 export function usePeople(space?: WorkContext) {
   const { state } = useLoad<Person[]>(() => safe(() => kaguyaApi.listPeople(), []), [])
-  const [added, setAdded] = useState<Person[]>([])
+  const [added, setAdded] = useState<Person[]>([]) // pessoas criadas agora, ainda fora do catálogo carregado
+  // Catálogo completo (carregado + recém-criadas).
   const all = useMemo(() => [...(state.status === 'ok' ? state.data : []), ...added], [state, added])
+  // Busca pessoas pelo nome (máx. 8), respeitando o espaço.
   const search = useCallback(
     (q: string) =>
       all
@@ -46,6 +52,7 @@ export function usePeople(space?: WorkContext) {
         .map(opt),
     [all, space],
   )
+  // Cadastra uma pessoa nova na Komi e a inclui na lista local.
   const create = useCallback(async (name: string) => {
     const p = await kaguyaApi.createPerson(name)
     setAdded((cur) => [...cur, p])
@@ -68,7 +75,7 @@ export function useTaskExtras(task: Task, save: Save) {
   const startMin = task.start_at ? timeToMin(task.start_at) : null
   const endMin = task.end_at ? timeToMin(task.end_at) : null
   const endDay = task.end_at ? localDayOf(task.end_at) : day
-  const [endDate, setEndDate] = useState(endDay ?? '')
+  const [endDate, setEndDate] = useState(endDay ?? '') // data de fim do bloco de tempo
   useEffect(() => setEndDate(endDay ?? ''), [task.id, task.end_at, task.due_date]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Salva o bloco de tempo mantendo a duração coerente: o fim é a verdade, a duração é a diferença (e vice-versa).
@@ -109,12 +116,14 @@ export function useTaskExtras(task: Task, save: Save) {
   const waitingValue: PersonOption[] = task.waiting_person_id ? [waitingPerson ? opt(waitingPerson) : { id: task.waiting_person_id, name: 'Pessoa da Komi' }] : []
   const ctxs = contexts.state.status === 'ok' ? contexts.state.data : []
 
+  // Campo: tipo (tarefa/evento).
   const type = (
     <Field label="Tipo">{() => (
       <SegmentedControl<TaskType> label="Tipo" value={task.type} options={typesFor(task.type)} onChange={(v) => void save({ type: v })} />
     )}</Field>
   )
 
+  // Campo: horário e duração (vira bloco no calendário).
   const time = (
     <Field label="Horário" hint={day ? (startMin === null ? 'Sem horário: aparece como dia inteiro no calendário.' : 'Vira um bloco no calendário e entra na conta do tempo livre.') : 'Defina a data de vencimento para marcar um horário.'}>{() => (
       <div className="kn-quick">
@@ -150,6 +159,7 @@ export function useTaskExtras(task: Task, save: Save) {
     )}</Field>
   ) : null
 
+  // Campo: local (@) onde a tarefa pode ser feita.
   const where = (
     <Field label="Onde (@)" hint="Onde a tarefa pode ser feita.">{(c) => (
       <Select {...c} value={task.context_id ?? ''} onChange={(e) => void save({ context_id: e.target.value ? Number(e.target.value) : null })}>
@@ -168,6 +178,7 @@ export function useTaskExtras(task: Task, save: Save) {
     />
   ) : null
 
+  // Campo: pessoas vinculadas (Komi).
   const peopleField = (
     <Field label="Pessoas" hint="Quem participa ou responde por esta tarefa (cadastro da Komi).">{(c) => (
       <PersonPicker id={c.id} value={assignees} search={people.search} onCreate={people.create} onChange={(list) => void save({ person_ids: list.map((p) => p.id) })} />
@@ -182,6 +193,7 @@ export function useTaskExtras(task: Task, save: Save) {
 
   // Duração do painel: com bloco no calendário ela move o fim; sem bloco é só a estimativa.
   const hasBlock = startMin !== null
+  // Muda a duração: com bloco de tempo ajusta o fim; sem bloco guarda só a estimativa.
   const setDuration = (minutes: number) => (hasBlock ? block({ duration: minutes }) : save({ duration_min: minutes || null }))
 
   return { type, time, remind, column, where, recurrenceEnd, people: peopleField, waiting, setDuration }
