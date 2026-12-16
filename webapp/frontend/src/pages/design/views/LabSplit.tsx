@@ -20,6 +20,7 @@ export function LabSplit() {
   // No celular são duas telas: `open` decide se mostra o detalhe (true) ou a lista (false). No desktop as duas aparecem juntas.
   const [open, setOpen] = useState(false)
 
+  // Lista final: aplica o filtro de situação e depois a busca (título, local e tipo, sem diferenciar maiúsculas).
   const list = useMemo(() => all
     .filter((w) => (filter === 'todos' ? true : filter === 'feitos' ? w.status === 'done' : w.status === 'planned'))
     .filter((w) => `${w.title} ${w.place} ${w.type}`.toLowerCase().includes(q.trim().toLowerCase())), [all, filter, q])
@@ -27,6 +28,7 @@ export function LabSplit() {
 
   // Escolher um item guarda o id e, no celular, abre o detalhe.
   const pick = (w: Workout) => { setId(w.id); setOpen(true) }
+  // Setas ↑ ↓ andam pela lista sem tirar o foco dela (o detalhe acompanha).
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()

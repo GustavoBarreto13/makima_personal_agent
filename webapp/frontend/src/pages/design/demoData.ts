@@ -9,6 +9,7 @@ import { computeStreaks, cutoffFor, mondayOf, ratingDistribution, topN, type Sta
 import { toast } from '../../design/headless/toast'
 import type { IconName } from '../../design/ui/icons'
 
+// Tipos de treino da demonstração; cada um tem ícone e cor próprios em TYPE_META.
 export type WorkoutType = 'Força' | 'Corrida' | 'HIIT' | 'Mobilidade'
 
 export interface Workout {
@@ -30,6 +31,7 @@ export interface Workout {
   kcal: number
 }
 
+// Ícone e matiz (hue, 0–360) de cada tipo de treino, usados em cartões, linhas e detalhe.
 export const TYPE_META: Record<WorkoutType, { icon: IconName; hue: number }> = {
   Força: { icon: 'workout', hue: 300 },
   Corrida: { icon: 'run', hue: 215 },
@@ -37,14 +39,17 @@ export const TYPE_META: Record<WorkoutType, { icon: IconName; hue: number }> = {
   Mobilidade: { icon: 'mobility', hue: 160 },
 }
 
+// Locais possíveis dos treinos fictícios (também alimentam o filtro "Local").
 export const PLACES = ['Smart Fit Paulista', 'Parque Ibirapuera', 'Em casa', 'Studio Ritmo', 'Rua'] as const
 
+// Modelos de treino por tipo: [título, etiquetas]. O gerador sorteia entre eles.
 const TPL: Record<WorkoutType, [string, string[]][]> = {
   Força: [['Peito e tríceps', ['peito', 'braços']], ['Costas e bíceps', ['costas', 'braços']], ['Pernas pesadas', ['pernas']], ['Ombros e core', ['ombros', 'core']], ['Full body', ['full body']]],
   Corrida: [['Rodagem leve', ['cardio']], ['Tiros de 400 m', ['cardio', 'tiros']], ['Longão de sábado', ['cardio', 'longo']], ['Progressivo', ['cardio']]],
   HIIT: [['Circuito de 20 min', ['cardio']], ['EMOM de core', ['core']], ['Tabata sem equipamento', ['cardio']]],
   Mobilidade: [['Quadril e coluna', ['recuperação']], ['Yoga flow', ['recuperação']]],
 }
+// Locais prováveis por tipo (repetir um local o torna mais provável).
 const PLACE_BY_TYPE: Record<WorkoutType, string[]> = {
   Força: ['Smart Fit Paulista', 'Smart Fit Paulista', 'Em casa'],
   Corrida: ['Parque Ibirapuera', 'Rua', 'Parque Ibirapuera'],
@@ -52,6 +57,7 @@ const PLACE_BY_TYPE: Record<WorkoutType, string[]> = {
   Mobilidade: ['Em casa', 'Studio Ritmo'],
 }
 
+// Gerador de números pseudoaleatórios com semente fixa (mulberry32): mesma semente, mesmos treinos, sempre.
 function rng(seed: number): () => number {
   let a = seed
   return () => {
@@ -63,6 +69,7 @@ function rng(seed: number): () => number {
   }
 }
 
+// Cria o histórico fictício de treinos ao redor de "hoje" (alguns no futuro, como planejados), do mais recente ao mais antigo.
 export function createWorkouts(today: string = todayISO()): Workout[] {
   const R = rng(20260)
   const pick = <T,>(a: T[]): T => a[Math.floor(R() * a.length)]
@@ -105,6 +112,7 @@ export function createWorkouts(today: string = todayISO()): Workout[] {
 
 // ── esquema da coleção de treinos ────────────────────────────────────────────
 
+// Esquema da coleção: o que a busca olha, quais filtros existem e a ordenação padrão (mais recentes primeiro).
 export const workoutSchema: CollectionSchema<Workout> = defineCollection<Workout>({
   scope: 'design:workouts',
   search: (w) => [w.title, w.place, w.type, ...w.tags],
@@ -132,12 +140,14 @@ export const workoutSchema: CollectionSchema<Workout> = defineCollection<Workout
 
 // ── captura rápida ───────────────────────────────────────────────────────────
 
+// Regras da linha rápida ("Supino 4x8 80kg ontem"): quais pedaços do texto viram campos; datas olham para o passado.
 export const workoutParser = createCaptureParser({
   rules: ['place', 'tag', 'rating', 'sets', 'load', 'distance', 'duration', 'date'],
   dateDirection: 'past',
   orphanTime: true,
 })
 
+// Adivinha o tipo do treino pelas palavras digitadas (corrida, HIIT, mobilidade); sem pista, é Força.
 export function guessType(r: CaptureResult): WorkoutType {
   const t = `${r.fields.title} ${r.fields.distance ? 'km' : ''}`.toLowerCase()
   if (/corr|km|rodagem|longão|longao|tiro/.test(t)) return 'Corrida'
@@ -146,7 +156,9 @@ export function guessType(r: CaptureResult): WorkoutType {
   return 'Força'
 }
 
+// Ids de treinos criados na tela começam alto para nunca colidir com os fictícios.
 let nextId = 100000
+// Transforma o resultado da linha rápida em um treino completo, com padrões razoáveis para o que faltou.
 export function workoutFromCapture(r: CaptureResult, today: string = todayISO()): Workout {
   const f = r.fields
   const type = guessType(r)
@@ -161,6 +173,7 @@ export function workoutFromCapture(r: CaptureResult, today: string = todayISO())
 
 // ── detalhe ──────────────────────────────────────────────────────────────────
 
+// Exercícios de exemplo dos treinos de força: [nome, séries×repetições, carga].
 const EX: Record<string, [string, string, string][]> = {
   'Peito e tríceps': [['Supino reto', '4×8', '80 kg'], ['Supino inclinado', '3×10', '28 kg'], ['Crucifixo', '3×12', '18 kg'], ['Tríceps testa', '3×12', '30 kg']],
   'Costas e bíceps': [['Barra fixa', '4×6', 'peso do corpo'], ['Remada curvada', '4×8', '60 kg'], ['Puxada alta', '3×10', '55 kg'], ['Rosca direta', '3×10', '25 kg']],
@@ -186,8 +199,10 @@ export function workoutBlocks(w: Workout): [string, string, string][] {
 
 // ── estatísticas (o que o backend devolveria) ────────────────────────────────
 
+// Métricas que o gráfico de estatísticas sabe mostrar: quantidade, horas ou volume levantado.
 export type StatsMetric = 'count' | 'hours' | 'vol'
 
+// Soma um conjunto de treinos nos totais usados pelos cartões de estatística.
 function aggregate(items: Workout[]) {
   const rated = items.filter((w) => w.rating)
   return {
@@ -250,12 +265,14 @@ export function buildStatsPayload(all: Workout[], year: number, today: string, m
   }
 }
 
+// Resumo da semana atual (segunda até hoje): quantos treinos feitos e a meta fixa de 4.
 export function weekSummary(all: Workout[], today: string) {
   const mon = mondayOf(today)
   const done = all.filter((w) => w.status === 'done' && w.date >= mon && w.date <= today)
   return { count: done.length, goal: 4 }
 }
 
+// Texto curto de um treino: duração, mais volume (t) e/ou distância (km) quando existirem.
 export function fmtWorkoutMeta(w: Workout): string {
   return `${fmtDuration(w.mins)}${w.vol ? ` · ${fmtNumber(w.vol / 1000, 1)} t` : ''}${w.dist ? ` · ${fmtNumber(w.dist, 1)} km` : ''}`
 }
