@@ -39,21 +39,27 @@ import './kurisu.css'
 // O grafo (desenho + disposição das forças) só carrega quando alguém abre a tela.
 const Graph = lazy(() => import('./screens/Graph'))
 
+// Cadastro da Kurisu no Design System (nome, retrato, arte padrão).
 const AGENT = getAgent('kurisu')
 
+// Título e subtítulo de cada tela, mostrados na barra do topo.
 const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira', stats: 'Estatísticas', graph: 'Grafo' }
 const SUBTITLES: Record<ViewId, string> = {
   home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Quem aponta para quem',
 }
+// Artes disponíveis para a página (por enquanto só a padrão).
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }]
+// Opções do seletor de espaço (Tudo · Pessoal · Trabalho) que filtra pastas e notas.
 const SPACE_OPTIONS: { value: SpaceChoice; label: string; icon: 'apps' | 'work' | 'personal' }[] = [
   { value: 'all', label: 'Tudo', icon: 'apps' }, { value: 'personal', label: 'Pessoal', icon: 'personal' }, { value: 'work', label: 'Trabalho', icon: 'work' },
 ]
+// Referências fixas: evitam criar array/objeto novo a cada render (o que dispararia efeitos à toa).
 const NO_INDEX: NoteSummary[] = []
 const ALL: NoteFilter = { kind: 'all' }
 /** A lista só recarrega a cada tanto durante a digitação: título, prévia e tags mudam, mas sem uma consulta por gravação. */
 const LIST_REFRESH_MS = 4000
 
+// Ouvinte dos resultados de gravação (salvou, conflito…): a nota aberta se inscreve para atualizar a própria tela.
 type Listener = (id: string, outcome: Outcome) => void
 
 /** O estado da sincronização fica acima de tudo: o indicador do topo, o diálogo e a lista leem do mesmo lugar. */
@@ -61,6 +67,7 @@ export function KurisuShell() {
   return <SyncProvider><KurisuApp /></SyncProvider>
 }
 
+/** O shell de verdade: rota, dados, gravação automática, ações e a moldura (AppShell) com as telas. */
 function KurisuApp() {
   useDocumentTitle(AGENT_TABS.kurisu.title, AGENT_TABS.kurisu.icon)
   const navigate = useNavigate()
@@ -68,8 +75,10 @@ function KurisuApp() {
   const [prefs, setPrefs] = usePrefs<KurisuPrefs>('kurisu', useMemo(() => ({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
   // Preferências gravadas numa versão antiga recebem os padrões novos uma única vez (ex.: a letra de livro).
   useEffect(() => { const patch = migratePrefs(prefs); if (patch) setPrefs(patch) }, [prefs, setPrefs])
+  // rev: recarrega tudo (árvore, índice, telas) · listRev: recarrega só a lista (depois de gravar, no máximo a cada 4 s).
   const [rev, setRev] = useState(0)
   const [listRev, setListRev] = useState(0)
+  // Estados dos diálogos abertos pelo shell: seletor rápido, modelos, nova pasta, sincronização.
   const [quick, setQuick] = useState(false)
   const [templatePicker, setTemplatePicker] = useState(false)
   const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null)
@@ -84,6 +93,7 @@ function KurisuApp() {
     if (!r.noteId) lastFilter.current = r.filter
     return r
   }, [])
+  // Rota atual, lida do hash da URL (#nota/<id>, #notas/pasta/…); o estado espelha o hash para a tela reagir.
   const [route, setRoute] = useState<Route>(() => adopt(routeFromHash(window.location.hash)))
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
@@ -94,6 +104,7 @@ function KurisuApp() {
   const syncEnabled = !!sync.st?.enabled
   const openSync = useCallback(() => setSyncOpen(true), [])
 
+  // Árvore de pastas/tags (da barra lateral) e índice de até 500 notas (para [[links]] e o seletor Ctrl+O).
   const { state: treeState, retry: retryTree } = useLoad(() => kurisuApi.tree(prefs.space), [rev, listRev, prefs.space])
   const { state: indexState } = useLoad(() => kurisuApi.list(ALL, 500).then((r) => r.items), [rev, listRev])
   const tree = treeState.status === 'ok' ? treeState.data : null
@@ -109,6 +120,7 @@ function KurisuApp() {
   // Escritas que saíram da fila offline mudaram o servidor: recarrega.
   useEffect(() => onOfflineSynced(reload), [reload])
 
+  // Navega: atualiza a rota e empurra o hash no histórico do navegador (voltar/avançar funcionam).
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = adopt(typeof to === 'string' ? { view: to, filter: to === 'notes' ? lastFilter.current : ALL } : to)
     setRoute(next)
@@ -148,6 +160,7 @@ function KurisuApp() {
   const onOutcome = useCallback((fn: Listener) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } }, [])
 
   // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Guarda o id da nota recém-criada para a tela dela focar o título.
   const justCreated = useRef<string | null>(null)
   const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string; body?: string }): Promise<string | null> => {
     const filter = lastFilter.current
@@ -186,12 +199,14 @@ function KurisuApp() {
   const newFolder = useCallback((initial = '') => setFolderDialog({ initial }), [])
   useHotkeys([{ keys: 'mod+o', global: true, handler: (e) => { e.preventDefault(); setQuick(true) } }])
 
+  // Contexto compartilhado com todas as telas do Caderno; useMemo evita recriá-lo (e re-renderizar tudo) sem necessidade.
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
     justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
     zen: immersive, setZen,
   }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 
+  // Menu lateral: cada item tem atalho de teclado (key) e contadores vindos da árvore.
   const nav: NavGroup[] = [{
     label: 'Caderno',
     items: [
@@ -204,10 +219,12 @@ function KurisuApp() {
     ],
   }]
 
+  // Mapa rota -> tela. O Grafo é lazy: só baixa o código quando alguém abre a tela.
   const SCREENS: Record<ViewId, () => React.ReactElement> = {
     home: () => <Home />, notes: () => <Notes />, trash: () => <Trash />, stats: () => <Stats />,
     graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
   }
+  // "Hoje" não é uma tela: abre (ou cria) a nota do dia; os outros itens trocam de tela.
   const onNavigate = (id: string) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }
 
   return (
@@ -232,6 +249,7 @@ function KurisuApp() {
         onGoAgent={(to) => navigate(to)}
         art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
         artValue={prefs.art}
+        // Comandos da paleta (Ctrl+K): ações do Caderno com palavras-chave para a busca achar sem acento/sinônimos.
         commands={[
           { id: 'kurisu.new', label: 'Nova nota', icon: 'add', keywords: 'criar escrever anotar caderno', run: () => void newNote() },
           { id: 'kurisu.drawing', label: 'Novo desenho', icon: 'edit', keywords: 'excalidraw desenhar diagrama esquema quadro', run: () => void newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') }) },

@@ -37,8 +37,10 @@ import { Tags } from './screens/Tags'
 import type { Anime } from './types'
 import './marin.css'
 
+// Cadastro da Marin no Design System (nome, retrato e arte padrão).
 const AGENT = getAgent('marin')
 
+// Título e subtítulo de cada tela, mostrados no topo.
 const TITLES: Record<ViewId, string> = {
   home: 'Início', catalog: 'Catálogo', queue: 'Quero assistir', diary: 'Diário', schedule: 'Lançamentos', lists: 'Listas', tags: 'Etiquetas', stats: 'Estatísticas',
 }
@@ -47,23 +49,27 @@ const SUBTITLES: Record<ViewId, string> = {
   lists: 'Coleções', tags: 'Etiquetas', stats: 'Seu ano em animes',
 }
 
+// Artes da página: a padrão do DS e a "Neon kawaii" própria da Marin.
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'neon', label: 'Neon kawaii' }]
 
 // Referência estável enquanto carrega (as telas e coleções dependem dela).
 const NO_ANIMES: Anime[] = []
 
+// Diálogo aberto agora: logar episódio (com o rascunho), adicionar anime (com o título digitado) ou nenhum.
 type Dialog = { kind: 'log'; draft: LogDraft } | { kind: 'add'; title: string } | null
 
+/** Casca da Marin: rota por hash, catálogo carregado, diálogos e ações comuns (logar, adicionar, sincronizar). */
 export function MarinShell() {
   useDocumentTitle(AGENT_TABS.marin.title, AGENT_TABS.marin.icon)
   const navigate = useNavigate()
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<MarinPrefs>('marin', useMemo(() => legacyPrefs({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  // rev: contador de recarga; subir o número refaz as buscas que dependem dele (o catálogo, por exemplo).
   const [rev, setRev] = useState(0)
   const [dialog, setDialog] = useState<Dialog>(null)
-  const [topQuery, setTopQuery] = useState('')
-  const [syncing, setSyncing] = useState(false)
+  const [topQuery, setTopQuery] = useState('')    // texto da busca do topo da página
+  const [syncing, setSyncing] = useState(false)  // true enquanto o sync com o MyAnimeList roda (trava o botão)
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
 
@@ -108,6 +114,7 @@ export function MarinShell() {
     window.scrollTo?.({ top: 0 })
   }, [])
 
+  // Grava a sessão pelo submitLog (que decide criar/atualizar o anime) e avisa com Desfazer.
   const saveLog = useCallback(async (draft: LogDraft) => {
     const anime = animes.find((a) => a.id === draft.animeId)
     if (!anime) throw new Error('Escolha o anime.')
@@ -119,6 +126,7 @@ export function MarinShell() {
     })
   }, [animes, reload])
 
+  // Abre o formulário de logar: com rascunho pronto (linha rápida) ou em branco, sugerindo o anime e o próximo episódio.
   const openLog = useCallback((open: OpenLog = {}) => {
     if (open.draft) { setDialog({ kind: 'log', draft: open.draft }); return }
     // Sem anime escolhido: sugere o único que está sendo assistido.
