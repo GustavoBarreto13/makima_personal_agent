@@ -96,6 +96,7 @@ Hermes Agent  (hermes/ — config.yaml, SOUL.md, skills/)
 mcp_servers/makima/  (host Starlette — um FastMCP por domínio, ver mcp_servers/makima/AGENTS.md)
     ├── /mcp/nami, /mcp/kaguya, /mcp/kurisu, /mcp/frieren, /mcp/akane,
     │   /mcp/marin, /mcp/mai, /mcp/komi, /mcp/lucy, /mcp/journal, /mcp/yato   → TOOLS de agents/<domínio>/toolset.py
+    │   /mcp/avisos (enviar_aviso, spec 082) e /mcp/rag (porta externa do RAG local, spec 085)
     └── /mcp/calendar                                              → mcp_servers/calendar (Google Calendar)
 
 scheduler/  (makima-scheduler — jobs agendados)
@@ -389,7 +390,7 @@ makima_personal_agent/
 │   │   ├── __init__.py
 │   │   └── server.py    # servidor MCP FastMCP — Google Calendar (leitura todos, escrita só principal)
 │   └── makima/           # host MCP HTTP multi-domínio (makima-mcp) — spec 064 E1/E2 ✅ em produção
-│       ├── registry.py   # DOMAINS: dict[str, list[Callable]] — 11 domínios (nami…yato)
+│       ├── registry.py   # DOMAINS: dict[str, list[Callable]] — 11 domínios de agente (nami…yato) + `avisos` + `rag`
 │       ├── app.py        # host Starlette: um FastMCP por domínio sob /mcp/<domínio> + /mcp/calendar
 │       ├── auth.py       # middleware bearer token (MAKIMA_MCP_TOKEN)
 │       ├── legacy.py     # tool perguntar_makima_legado() — roda o Runner ADK p/ domínios não migrados

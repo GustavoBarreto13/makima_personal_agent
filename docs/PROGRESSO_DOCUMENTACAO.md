@@ -62,3 +62,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Kaguya: seções Foco/Experimentos/Metas corrigidas (toolset expõe ao Hermes desde 075; caminho do FocusTree). Próximo: Meu Dia/férias, gcal*, tools_projects tabelas, notes/AGENTS.md, AGENTS não-agentes.
 - scheduler/AGENTS.md conferido (horários, jobs, chaves MOTOR): corrigidos digest da Kaguya (aniversários, não hábitos) e texto da migração MOTOR. Próximo: hermes, notifications, mcp_servers/makima, coordinator, claude_ai, webapp/docs, pages/AGENTS.
 - notifications/AGENTS.md corrigido (16 kinds, nomes do store). Próximo: hermes, mcp_servers/makima, coordinator, claude_ai, pages, webapp/docs.
+- mcp_servers/makima/AGENTS.md + raiz: domínios avisos e rag documentados. Próximo: hermes, coordinator, claude_ai, pages, webapp/docs.

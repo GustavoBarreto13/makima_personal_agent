@@ -4,7 +4,7 @@
 
 **`makima-mcp`** — host HTTP único que expõe as tools dos 11 domínios de agente
 (Nami, Kaguya, Frieren, Akane, Komi, Marin, Mai, Lucy, Kurisu, Journal/Violet, Yato) mais
-Calendar pelo protocolo MCP, para qualquer cliente MCP consumir — o cliente real em
+Calendar — e, à parte, os domínios `avisos` (spec 082) e `rag` (spec 085) — pelo protocolo MCP, para qualquer cliente MCP consumir — o cliente real em
 produção é o Hermes Agent (`hermes/config.yaml::mcp_servers`).
 
 Status: **Etapas E1, E2 e E6 entregues**, mais a ativação da Violet — os 11 domínios de agente
@@ -18,7 +18,7 @@ carregava o ADK inteiro na memória); o arquivo `legacy.py` só é apagado na Et
 
 ```
 mcp_servers/makima/
-├── registry.py   # DOMAINS: dict[str, list[Callable]] — os 11 domínios de agente
+├── registry.py   # DOMAINS: dict[str, list[Callable]] — 11 domínios de agente + `avisos` + `rag` (13 no total)
 ├── app.py        # host Starlette: monta um FastMCP por domínio sob /mcp/<domínio>
 ├── auth.py       # middleware bearer token (MAKIMA_MCP_TOKEN)
 ├── legacy.py     # tool perguntar_makima_legado() — Etapa E2, _LEGACY_DOMAIN_AGENTS
@@ -41,8 +41,10 @@ montado como sub-app Starlette sob `/mcp/<domínio>`:
 | `/mcp/lucy` | `agents/lucy/toolset.py` | E6 |
 | `/mcp/kurisu` | `agents/kurisu/toolset.py` + `item_note_tools.py` + `caderno_tools.py` | E6 (`buscar_na_base`) + spec 080 (`anotar_no_item` e, na fatia 6, `buscar_notas`/`ler_nota`/`criar_nota`/`anexar_na_nota`/`anexar_na_nota_do_dia` do Caderno, só neste host, só acrescentam; o `kurisu_agent` ADK continua somente leitura) |
 | `/mcp/journal` | `agents/journal/toolset.py` (`violet_agent` — pacote continua `journal`, personalidade Violet) | Ativação da Violet, fora da E6 |
+| `/mcp/avisos` | `agents/avisos/toolset.py` (`enviar_aviso`) — ver seção abaixo | spec 082 |
+| `/mcp/rag` | `agents/kurisu/rag_local/external_tools.py` (`rag_search`, `rag_read_note`, `rag_status`) — porta externa do RAG local; ver seção abaixo | spec 085 |
 | `/mcp/calendar` | `mcp_servers/calendar/server.py` (reaproveitado — só muda transporte, stdio→HTTP) | E1 |
-| `/mcp/makima` | **Agregado** (claude.ai/Duet): as tools de todos os domínios de agente, exceto `avisos`, com prefixo do agente (`nami_…`, `violet_…` para `journal`) e anotações de leitura/destrutiva (`registry.py::AGGREGATE_PREFIX`, `AGGREGATE_EXCLUDED`, `tool_annotations`, `ANNOTATION_OVERRIDES`) | dez/2026 |
+| `/mcp/makima` | **Agregado** (claude.ai/Duet): as tools de todos os domínios de agente, exceto `avisos` e `rag` (`AGGREGATE_EXCLUDED`), com prefixo do agente (`nami_…`, `violet_…` para `journal`) e anotações de leitura/destrutiva (`registry.py::AGGREGATE_PREFIX`, `AGGREGATE_EXCLUDED`, `tool_annotations`, `ANNOTATION_OVERRIDES`) | dez/2026 |
 | ~~`/mcp/legacy`~~ | `legacy.py` — não montado desde dez/2026; arquivo some na E7 | E2 |
 
 `registry.py` é o ponto único de verdade sobre quais domínios têm `toolset.py` próprio
@@ -121,6 +123,14 @@ continua registrada e responde, mas não tem mais domínio pra rotear — o mód
 só é removido na Etapa E7.
 
 ---
+
+## Domínio `rag` (spec 085)
+
+`agents/kurisu/rag_local/external_tools.py` → `DOMAINS["rag"]` (`/mcp/rag`): `rag_search` (busca semântica + texto), `rag_read_note`
+e `rag_status`. É a **porta externa** (Claude Code, Cursor, scripts), por isso a privacidade é fechada por padrão: `rag_search` só
+enxerga os corpora de `RAG_EXTERNAL_CORPORA` (padrão: só `biblioteca`; diário, finanças, pessoas e tarefas ficam fora), `rag_read_note`
+só lê notas de `KURISU_RAG_FOLDERS`, fora da lixeira e de espaço pessoal, e cada trecho é cortado em `MAX_CHARS_EXTERNO`. Ficou fora do
+agregado `/mcp/makima` porque `kurisu_buscar_na_base` já cobre o caso no claude.ai. Detalhes: `agents/kurisu/AGENTS.md`.
 
 ## Domínio `avisos` (spec 082)
 
