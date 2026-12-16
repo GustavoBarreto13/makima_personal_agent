@@ -92,6 +92,11 @@ from agents.nami.tools_shopping import (
     finish_shopping,
 )
 
+# Lista única de tools que o agente ADK e o host MCP (Hermes) enxergam. Cada função vira uma tool:
+# o NOME e a DOCSTRING dela são o que o modelo lê para decidir quando chamar, então docstring é contrato.
+# Ficam de fora, de propósito, as funções "só webapp" (ex.: get_installment_detail, get_card_installments,
+# suggest_entry, get_month_plan usa o mesmo módulo mas é exposta aqui) e as variantes *_on_cursor.
+# A ordem abaixo só agrupa por assunto; não tem significado funcional.
 TOOLS = [
     # Contas financeiras
     create_account,
