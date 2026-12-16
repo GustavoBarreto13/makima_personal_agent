@@ -16,6 +16,7 @@ import { ItineraryItemRow } from '../components/ItineraryItem'
 import { Icon } from '../components/Icon'
 import { STRATEGY_LABEL } from '../steps'
 
+// Props: a viagem em destaque (a próxima), as demais, e callbacks de navegação/criação (o shell decide a rota).
 interface HomeScreenProps {
   activeTrip: Trip | null
   otherTrips: Trip[]
@@ -24,6 +25,7 @@ interface HomeScreenProps {
 }
 
 export function HomeScreen({ activeTrip, otherTrips, onNav, onNewTrip }: HomeScreenProps) {
+  // Cada painel da tela carrega o próprio dado: se um falhar, só ele fica vazio (os outros continuam).
   const [dossier, setDossier] = useState<DossierResponse | null>(null)
   const [strategy, setStrategy] = useState<MobilityStrategyResponse | null>(null)
   const [budget, setBudget] = useState<BudgetResponse | null>(null)
@@ -32,19 +34,23 @@ export function HomeScreen({ activeTrip, otherTrips, onNav, onNewTrip }: HomeScr
   const [checklistDone, setChecklistDone] = useState(0)
   const [day1, setDay1] = useState<ItineraryDay | null>(null)
 
+  // Recarrega tudo ao trocar de viagem. As 5 consultas rodam em paralelo e cada uma tem fallback silencioso.
   useEffect(() => {
     if (!activeTrip) { setDossier(null); setStrategy(null); setBudget(null); setPendingItems([]); setDay1(null); return }
     yatoApi.getDossier(activeTrip.state_uf, activeTrip.city).then(setDossier).catch(() => setDossier(null))
     yatoApi.getStrategy(activeTrip.state_uf, activeTrip.city).then(setStrategy).catch(() => setStrategy(null))
     yatoApi.getBudget(activeTrip.id).then(setBudget).catch(() => setBudget(null))
+    // Checklist: guarda totais (barra de progresso) e só as 5 primeiras pendências (painel "Pendências").
     yatoApi.listChecklist(activeTrip.id).then(res => {
       setChecklistTotal(res.items.length)
       setChecklistDone(res.items.filter(i => i.done).length)
       setPendingItems(res.items.filter(i => !i.done).slice(0, 5))
     }).catch(() => { setChecklistTotal(0); setChecklistDone(0); setPendingItems([]) })
+    // Só o dia 1 aparece na Home; o roteiro completo fica na tela da viagem.
     yatoApi.listItinerary(activeTrip.id).then(res => setDay1(res.days[0] || null)).catch(() => setDay1(null))
   }, [activeTrip])
 
+  // Sem viagem nenhuma: estado vazio convidando a criar a primeira.
   if (!activeTrip) {
     return (
       <div className="page">
@@ -57,13 +63,16 @@ export function HomeScreen({ activeTrip, otherTrips, onNav, onNewTrip }: HomeScr
     )
   }
 
+  // `cd` = dias até a viagem (contagem regressiva), calculado com a data LOCAL (UTC-3).
   const cd = daysBetween(todayLocalISO(), activeTrip.start_date)
   const strat = (strategy?.strategy && STRATEGY_LABEL[strategy.strategy]) || { txt: 'a definir', emoji: '•' }
+  // Vereditos dos 7 passos do protocolo de mobilidade (alimentam o medidor de prontidão).
   const checks = dossier?.checks
   const pctChk = checklistTotal ? Math.round((checklistDone / checklistTotal) * 100) : 0
   const totEst = budget?.total_estimated ?? 0
   const totAct = budget?.total_actual ?? 0
   const saldo = budget?.total_balance ?? 0
+  // Primeira categoria do orçamento que estourou, para destacar o alerta.
   const overCategory = budget?.items.find(i => i.over_budget)
 
   return (

@@ -10,20 +10,26 @@ import { isGcalId } from '../lib/calendar'
 import { CAL_SWATCHES } from '../lib/calSwatches'
 import type { Calendar, Task } from '../types'
 
+// Estado da conexão com o Google Calendar: `reason` explica por que está desconectado (mostrado no aviso).
 export interface GcalStatus { connected: boolean; reason: string | null }
 
+// Iniciais dos dias da semana começando no domingo (a ordem do Date.getDay()).
 const WEEKDAY_1 = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
 
+// Soma dias a uma data sem alterar a original (Date é mutável).
 const addDays = (d: Date, n: number): Date => { const r = new Date(d); r.setDate(r.getDate() + n); return r }
 
 /** Mini-mês: navega por conta própria; a semana da data selecionada ganha a faixa arredondada. */
 function MiniMonth({ refDate, today, onPick }: { refDate: string; today: string; onPick: (iso: string) => void }) {
   const sel = parseISODate(refDate)
+  // Mês exibido no mini-calendário; navega sozinho, sem mudar a data selecionada da tela.
   const [anchor, setAnchor] = useState(() => new Date(sel.getFullYear(), sel.getMonth(), 1))
   const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1)
+  // A grade começa no domingo da semana do dia 1 e tem sempre 42 células (6 semanas).
   const start = addDays(first, -first.getDay())
   const days = Array.from({ length: 42 }, (_, i) => addDays(start, i))
   const sun = addDays(sel, -sel.getDay())
+  // Os 7 dias da semana da data selecionada ganham a faixa de destaque (domingo→sábado).
   const week = new Set(Array.from({ length: 7 }, (_, i) => isoDate(addDays(sun, i))))
   const sunISO = isoDate(sun)
   const satISO = isoDate(addDays(sun, 6))
