@@ -18,6 +18,8 @@ webapp/backend/main.py          ← FastAPI (uvicorn, porta 8080 em produção)
     ├── /api/people|travel|journal/*      ← Komi, Yato, Violet (Journal + IA da Kurisu)
     ├── /api/notifications/*    ← notifications.py (Central de Avisos)
     ├── /api/devices|push|widgets/*       ← app Android (devices.py, push_actions.py, widgets.py)
+    ├── /api/rag/*              ← rag.py    — busca do RAG local para clientes externos (Bearer `RAG_API_TOKENS`) e `/healthz`
+    ├── /api/hooks/*            ← hooks.py  — webhooks públicos (banco, leitura, github) que o proxy repassa ao Hermes
     ├── /assets/*               ← StaticFiles (JS/CSS do Vite)
     ├── /uploads/*              ← StaticFiles (ícones enviados pelo usuário)
     └── /{any}                  ← SPA catch-all → index.html
