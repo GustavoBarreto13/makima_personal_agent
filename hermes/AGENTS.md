@@ -350,7 +350,7 @@ manual por SSH (ou repetir o comando acima manualmente).
 
 | Arquivo | Papel | Estático/dinâmico |
 |---|---|---|
-| `config.yaml` | mcp_servers (11 domínios + calendar), modelo + reserva (Gemini via endpoint OpenAI-compatible), memória, voz, web, canais (telegram/whatsapp/discord/webhook/api_server) | Estático — versionado |
+| `config.yaml` | mcp_servers (11 domínios de agente + `avisos` + calendar), modelo + reserva (Gemini via endpoint OpenAI-compatible), memória, voz, web, canais (telegram/whatsapp/discord/webhook/api_server) | Estático — versionado |
 | `SOUL.md` | Persona da Makima, portada de `coordinator/agent.py::_MAKIMA_INSTRUCTION` | Estático — versionado |
 | `skills/nami-financas/SKILL.md` | Regras de comportamento do domínio Nami | Estático — versionado |
 | `skills/kaguya-tarefas/SKILL.md` | Regras de comportamento do domínio Kaguya | Estático — versionado |
@@ -363,6 +363,11 @@ manual por SSH (ou repetir o comando acima manualmente).
 | `skills/lucy-email/SKILL.md` | Regras de comportamento do domínio Lucy (email) | Estático — versionado |
 | `skills/kurisu-conhecimento/SKILL.md` | Regras de comportamento do domínio Kurisu (conhecimento) | Estático — versionado |
 | `skills/kurisu-caderno/SKILL.md` | Caderno de notas da Kurisu (spec 080): `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` — só acrescenta, nunca substitui nem apaga | Estático — versionado |
+| `skills/yato-viagens/SKILL.md` | Regras de comportamento do domínio Yato (viagens) | Semente — vive no volume |
+| `skills/rotinas-makima/SKILL.md` | Regras comuns dos crons "pensantes" (só leem e propõem; terminam com `enviar_aviso`) — spec 082 | Semente — vive no volume |
+| `skills/despejo-do-dia/`, `briefing-encontro/`, `tempo-livre/` | Meta-skills cross-domínio (Fase 2 da spec 082) | Semente — vive no volume |
+| `skills/digest-lucy/`, `compra-detectada/`, `leitura-artigo/`, `alertas-infra/` | Skills dos crons e das rotas de webhook com agente (spec 082) | Semente — vive no volume |
+| `scripts/*.py` (`memoria_leitura`, `banco_filtro`, `github_filtro`, `infra_filtro`) | Scripts que o Hermes roda antes do agente (memória em leitura para os crons; filtros dos webhooks); precisam ser copiados para `/opt/data/scripts/` (`scripts/hermes_crons.sh --so-scripts`) | Estático — versionado |
 | `MEMORY.md`, `USER.md`, `sessions.db`, `platforms/whatsapp/session/` | Memória de longo prazo, sessões, pareamento WhatsApp | **Não existem aqui** — vivem só no volume `hermes_data`, nunca versionados |
 
 ## Changelog de ajustes de persona (`SOUL.md`, 14/ago/2026)
