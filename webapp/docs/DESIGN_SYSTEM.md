@@ -228,14 +228,14 @@ Encontrados na auditoria que originou o padrão:
 - ~~**Marin**~~ (**corrigido**, spec 074): episódios são reais (soma de `episodes_count`, não sessões); completos e
   dropados são do período (`date_finished`/`date_abandoned`); o heatmap e as datas dos episódios não usam mais UTC;
   Stats e Rewind viraram uma tela só (`GET /api/animes/stats` no `StatsPayload`).
-- **Mai**: `date.today()` (`tools.py:776,893`); séries apagadas entram na conta (`:779-886`);
-  sem Rewind.
+- **Mai**: séries apagadas entram na conta (`get_stats`, consultas sobre `series_watch_logs`); sem Rewind.
+  (O `date.today()` da `tools.py` já foi trocado por `_today_sp()` e o de `metadata.py` por `today_sp()`.)
 - ~~**Akane**: gêneros, diretores e décadas contam sessões; Stats é subconjunto do Rewind~~ — **corrigido na spec 072**
   (rankings por filme distinto; Stats e Rewind viraram uma tela só, `GET /api/movies/stats` no `StatsPayload`).
 - ~~**Nami**: "Patrimônio" soma `balance_inicial`; sem visão anual~~ — **corrigido na spec 071** (patrimônio real, retrospectiva
   anual no `StatsPage`).
-- **Hub**: livros contados por `updated_at` e `CURRENT_DATE` (`hub.py:237`); "episódios" são
-  sessões (`:392`); `date.today()` em `:159,:299`.
+- **Hub**: livros "este ano" são contados por `updated_at` (não por data de conclusão); "episódios" são
+  sessões. O uso de `CURRENT_DATE`/`date.today()` já foi trocado por `today_sp()` / `AT TIME ZONE 'America/Sao_Paulo'`.
 - **Sem tela de stats:** Yato, tarefas da Kaguya (só foco). *(A Komi ganhou a sua na spec 077.)*
 
 ### Editor de notas — `NoteEditor` (spec 080)
