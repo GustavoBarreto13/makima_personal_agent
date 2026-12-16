@@ -15,17 +15,21 @@ import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 import type { AnimeList } from '../types'
 
+// Lista vazia estável: evita criar um array novo a cada render (o que refaria o `useCollection` à toa).
 const NONE: AnimeList[] = []
+// "1 anime" / "3 animes".
 const plural = (n: number) => `${n} ${n === 1 ? 'anime' : 'animes'}`
 
 export function Lists() {
   const marin = useMarin()
   const { state, retry } = useLoad(() => marinApi.lists(), [marin.rev])
   const lists = state.status === 'ok' ? state.data : NONE
+  // O esquema (campos de busca, filtro e ordem) não muda: calculado uma vez.
   const schema = useMemo(() => makeListsSchema(), [])
   const c = useCollection(schema, lists, { today: marin.today })
   const [filters, setFilters] = useState(false)
   const [creating, setCreating] = useState(false)
+  // Cards ou linhas: preferência salva do usuário, compartilhada com as outras telas do Marin.
   const layout = marin.prefs.layout
   const open = (l: AnimeList) => marin.goto({ view: 'lists', listId: l.id })
 
@@ -64,6 +68,7 @@ export function Lists() {
   )
 }
 
+// Tela de uma lista aberta: mostra os animes dela (com posição quando é um ranking) e permite editar, tirar itens e excluir.
 export function ListDetail({ id }: { id: string }) {
   const marin = useMarin()
   const { state, retry } = useLoad(() => marinApi.listDetail(id), [id, marin.rev])
@@ -77,6 +82,7 @@ export function ListDetail({ id }: { id: string }) {
 
   const { list, items } = state.data
 
+  // Tirar um anime da lista, com Desfazer que o recoloca na mesma posição.
   const removeItem = async (a: (typeof items)[number]) => {
     try {
       await marinApi.removeFromList(list.id, a.id)
@@ -85,6 +91,7 @@ export function ListDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível tirar o anime da lista.', { tone: 'error' }) }
   }
 
+  // Excluir a lista pede confirmação; o Desfazer recria a lista e devolve os animes (na ordem, se for ranking).
   const removeList = async () => {
     const ok = await confirm({ title: `Excluir a lista “${list.name}”?`, body: 'Só a lista é apagada; os animes continuam no catálogo. Você poderá desfazer logo depois.', confirmLabel: 'Excluir', danger: true })
     if (!ok) return
@@ -96,6 +103,7 @@ export function ListDetail({ id }: { id: string }) {
         undo: () => {
           void (async () => {
             const made = await marinApi.createList({ name: list.name, description: list.description, ranked: list.ranked })
+            // Ranking guarda a posição (1, 2, 3…); lista comum não tem posição.
             if (made.id) for (const [i, a] of items.entries()) await marinApi.addToList(made.id, a.id, list.ranked ? i + 1 : undefined)
             marin.reload()
           })().catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))

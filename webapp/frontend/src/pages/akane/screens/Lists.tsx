@@ -15,17 +15,21 @@ import { makeListsSchema } from '../lib/schemas'
 import { useLoad } from '../lib/useLoad'
 import type { MovieList } from '../types'
 
+// Lista vazia estável: evita criar um array novo a cada render (o que refaria o `useCollection` à toa).
 const NONE: MovieList[] = []
+// "1 filme" / "3 filmes".
 const plural = (n: number) => `${n} ${n === 1 ? 'filme' : 'filmes'}`
 
 export function Lists() {
   const akane = useAkane()
   const { state, retry } = useLoad(() => akaneApi.lists().then((r) => r.lists), [akane.rev])
   const lists = state.status === 'ok' ? state.data : NONE
+  // O esquema (campos de busca, filtro e ordem) não muda: calculado uma vez.
   const schema = useMemo(() => makeListsSchema(), [])
   const c = useCollection(schema, lists, { today: akane.today })
   const [filters, setFilters] = useState(false)
   const [creating, setCreating] = useState(false)
+  // Cards ou linhas: preferência salva do usuário, compartilhada com as outras telas da Akane.
   const layout = akane.prefs.layout
   const open = (l: MovieList) => akane.goto({ view: 'lists', listId: l.id })
 
@@ -64,6 +68,7 @@ export function Lists() {
   )
 }
 
+// Tela de uma lista aberta: os filmes dela (com posição quando é um ranking); permite editar, tirar filmes e excluir.
 export function ListDetail({ id }: { id: string }) {
   const akane = useAkane()
   const { state, retry } = useLoad(() => akaneApi.listDetail(id), [id, akane.rev])
@@ -77,6 +82,7 @@ export function ListDetail({ id }: { id: string }) {
 
   const { list, films } = state.data
 
+  // Tirar um filme da lista, com Desfazer que o recoloca na mesma posição.
   const removeFilm = async (f: (typeof films)[number]) => {
     try {
       await akaneApi.removeFromList(list.id, f.id)
@@ -85,6 +91,7 @@ export function ListDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível tirar o filme da lista.', { tone: 'error' }) }
   }
 
+  // Excluir a lista pede confirmação; o Desfazer recria a lista e devolve os filmes (na ordem, se for ranking).
   const removeList = async () => {
     const ok = await confirm({ title: `Excluir a lista “${list.name}”?`, body: 'Só a lista é apagada; os filmes continuam no catálogo. Você poderá desfazer logo depois.', confirmLabel: 'Excluir', danger: true })
     if (!ok) return
@@ -96,6 +103,7 @@ export function ListDetail({ id }: { id: string }) {
         undo: () => {
           void (async () => {
             const made = await akaneApi.createList({ name: list.name, description: list.description, ranked: list.ranked })
+            // Ranking guarda a posição (1, 2, 3…); lista comum não tem posição.
             if (made.id) for (const [i, f] of films.entries()) await akaneApi.addToList(made.id, f.id, list.ranked ? i + 1 : undefined)
             akane.reload()
           })().catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))

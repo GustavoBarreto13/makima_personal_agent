@@ -5,13 +5,17 @@ import { Icon } from '../../../design'
 import { Foot, Frame, Stale, hue, stateBody, type CommonProps } from './shared'
 import { DOW_LETTER, HABITS, weekCells, type CellState, type WHabit } from './widgetData'
 
+// `checked` = ids de hábitos marcados hoje; `toggle` alterna um deles. É estado só da vitrine (dados de exemplo), não grava nada.
 interface HabitProps extends CommonProps { checked: ReadonlySet<string>; toggle: (id: string) => void }
 interface OneHabitProps extends HabitProps { habitId?: string }
 
+// Acha o hábito pelo id; se não existir (ou não vier id), usa o de posição `fallback` para o widget nunca ficar vazio.
 const habitById = (id: string | undefined, fallback: number) => HABITS.find((h) => h.id === id) ?? HABITS[fallback]
 
+// Dia da semana de hoje (0 = domingo … 6 = sábado), igual ao `Date.getDay()`; as colunas das grades seguem essa ordem.
 const todayDow = () => new Date().getDay()
 
+// Uma bolinha da semana. Só vira botão quando dá para marcar (hoje pendente, ou feito e desmarcável); nos outros dias é só imagem com legenda.
 function Cell({ s, on, label, onToggle, letter }: { s: CellState; on?: boolean; label: string; onToggle?: () => void; letter?: string }) {
   const inner = s === 'done' ? <Icon name="check" size={13} strokeWidth={3} /> : letter ? <em>{letter}</em> : null
   if (s === 'pending' || (s === 'done' && onToggle)) {
@@ -20,11 +24,13 @@ function Cell({ s, on, label, onToggle, letter }: { s: CellState; on?: boolean; 
   return <span className="wg-cell" data-s={s} role="img" aria-label={label}>{inner}</span>
 }
 
+// Texto para leitor de tela: "Academia, S: feito" — a cor sozinha não pode ser a única informação.
 function cellLabel(h: WHabit, i: number, s: CellState) {
   const word = s === 'done' ? 'feito' : s === 'miss' ? 'não feito' : s === 'off' ? 'fora da agenda' : s === 'pending' ? 'aberto' : 'ainda não chegou'
   return `${h.name}, ${DOW_LETTER[i]}: ${word}`
 }
 
+// Grade da semana: uma linha por hábito (3 ou 5, conforme a altura) e as 7 bolinhas; só a de hoje é clicável.
 export function HabitGridWidget({ rows, state, discreet, checked, toggle, time }: HabitProps & { rows: number }) {
   const body = stateBody(state, { icon: 'habit', text: 'Nenhum hábito para hoje' })
   const t = todayDow()
@@ -55,6 +61,7 @@ export function HabitGridWidget({ rows, state, discreet, checked, toggle, time }
   )
 }
 
+// Anel de progresso em SVG. Círculo de raio 34: `strokeDasharray` = parte preenchida + resto, e o `rotate(-90)` faz começar no topo.
 function Ring({ value, children }: { value: number; children: ReactNode }) {
   const r = 34
   const c = 2 * Math.PI * r
@@ -69,6 +76,7 @@ function Ring({ value, children }: { value: number; children: ReactNode }) {
   )
 }
 
+// Anel de um hábito: o toque marca hoje; mostra consistência (%) e quantos dias foram feitos nas últimas semanas.
 export function HabitRingWidget({ state, discreet, checked, toggle, time, habitId }: OneHabitProps) {
   const h = habitById(habitId, 4)
   const body = stateBody(state, { icon: 'habit', text: 'Sem hábito' })
@@ -89,6 +97,7 @@ export function HabitRingWidget({ state, discreet, checked, toggle, time, habitI
   )
 }
 
+// Semana de um hábito em uma linha de bolinhas com a inicial do dia; só a de hoje é clicável.
 export function HabitWeekWidget({ state, discreet, checked, toggle, time, habitId }: OneHabitProps) {
   const h = habitById(habitId, 0)
   const body = stateBody(state, { icon: 'habit', text: 'Sem hábito' }, true)

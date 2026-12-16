@@ -10,21 +10,26 @@ import {
 } from '../../../design'
 import { TYPE_META, type Workout } from '../demoData'
 
+// Amostras de cor da vitrine: [nome mostrado, sufixo do token]; o token real é `--ds-<sufixo>` (definido em `tokens.json`).
 const SWATCHES: [string, string][] = [
   ['Papel', 'paper'], ['Cartão', 'card'], ['Névoa', 'mist'], ['Linha', 'line'], ['Tinta', 'ink-1'], ['Acento', 'accent'], ['Acento suave', 'accent-tint'],
   ['Sucesso', 'success'], ['Alerta', 'warn'], ['Perigo', 'danger'], ['Info', 'info'], ['Estrela', 'star'],
 ]
 
+// Pessoas de exemplo para demonstrar o `PersonPicker` (nomes parecidos de propósito, para mostrar a desambiguação).
 const PEOPLE: PersonOption[] = [
   { id: '1', name: 'Ana Souza', hint: 'Amiga' }, { id: '2', name: 'Ana Beatriz Lima', hint: 'Trabalho' }, { id: '3', name: 'Carlos Mendes', hint: 'Família' }, { id: '4', name: 'Lia Cardoso' },
 ]
 
+// Cartão com título que agrupa uma seção da vitrine.
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return <section className="ds-panel ds-card"><h3>{title}</h3>{children}</section>
 }
 
+// Os quatro estados que toda lista deve tratar: carregando, vazia, com erro e com dados.
 type DemoState = 'load' | 'empty' | 'error' | 'data'
 
+// Vitrine de componentes: cada seção mostra um componente real do Design System com estado local de demonstração (nada é salvo).
 export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew: () => void }) {
   const [state, setState] = useState<DemoState>('data')
   const [rate, setRate] = useState(3.5)
@@ -44,8 +49,10 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
   const [open, setOpen] = useState(false)
   const [count, setCount] = useState(12)
   const [reveal, setReveal] = useState(0)
+  // Validação de exemplo do `Field`: só acusa erro depois que a pessoa começou a digitar (nada de erro em campo virgem).
   const bad = title.length > 0 && title.trim().length < 3
 
+  // Corpo da demo de estados; no erro, "Tentar de novo" simula uma recarga de ~1 s.
   const stateBody = state === 'load' ? <LoadingState count={3} />
     : state === 'empty' ? <EmptyState icon="workout" title="Nenhum treino ainda" hint="Registre o primeiro pela captura rápida ou pelo botão abaixo." action={<Button variant="primary" icon="add" onClick={onNew}>Registrar treino</Button>} />
     : state === 'error' ? <ErrorState onRetry={() => { setState('load'); setTimeout(() => setState('data'), 900) }} />
