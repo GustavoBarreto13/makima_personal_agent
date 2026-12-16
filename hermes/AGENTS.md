@@ -116,6 +116,8 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 
 **Jobs do `hermes cron` hoje** (todos criados por `scripts/hermes_crons.sh`, `--deliver local`): `fechamento-sexta` (sex 18h), `auditoria-domingo` (dom 19h),
 `digest-lucy` (8h15), `nami-orcamento` (9h), `fechamento-mes` (dia 1, 8h20), `digest-dia` (7h15), `revisao-violet` (dom 20h45). Fuso: `America/Sao_Paulo` (confirmado).
+**Skill dos crons — `rotinas-makima`**: regras comuns de todo cron "pensante" (`fechamento-sexta`, `auditoria-domingo`, `nami-orcamento`, `fechamento-mes`, `digest-dia`, `revisao-violet`): rodam sem o usuário na conversa, só **leem e propõem** (nunca gravam nos domínios), terminam com `enviar_aviso` (a única saída: Central de Avisos) e **ficam em silêncio** quando não há nada relevante. Um bloco "memória do usuário" pode vir no prompt, só leitura.
+**Skill `yato-viagens`**: domínio de viagens (roteiro, mobilidade, checklist, orçamento), tools `/mcp/yato`; mesmo modelo das demais skills de domínio.
 **Rotas de webhook com agente** (criadas por `scripts/hermes_webhooks.sh`): `infra-alerta`, `banco`, `leitura` e `github` (esta última ainda não criada no Hermes; ver "Pendências da ativação").
 **Atenção:** um push que mexe em `hermes/` faz o Dokploy reimplantar o container do Hermes (reinicia na hora; jobs e rotas ficam no volume).
 **Segredos:** `HOOK_SECRET_<ROTA>` (Hermes e `makima-web`) e `HOOK_TOKENS` (só `makima-web`) vivem no `.env` do Dokploy, nunca no git; o segredo do Uptime Kuma é o da rota `infra-alerta`.
