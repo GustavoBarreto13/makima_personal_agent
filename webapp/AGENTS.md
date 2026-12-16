@@ -25,6 +25,8 @@ webapp/
 │   ├── mobile_auth.py  # login do app: ID token Google → access token curto + refresh rotativo + aparelhos (docs/planos/app_android)
 │   ├── widget_auth.py  # token dos widgets do Android (salt makima-widget, 120 dias, atrelado ao aparelho; vale só em /api/widgets/*) — spec 079
 │   ├── push_store.py   # tabela push_devices (tokens FCM) — usada pelo router e pelo scheduler
+│   ├── universal_capture.py # motor PURO da captura universal da home: uma linha vira gasto/receita/tarefa com prévia (`/api/hub/capture/*`)
+│   ├── idempotency.py  # middleware do cabeçalho `Idempotency-Key`: reenvio da fila offline do app nunca grava duas vezes
 │   ├── schema_pg.sql   # mobile_devices, push_devices, idempotency_keys, app_chat_messages
 │   └── routers/
 │       ├── auth.py     # /auth/login → /auth/callback → cookie ; /auth/logout ; /auth/me ; /auth/mobile* (app Android)
@@ -43,7 +45,8 @@ webapp/
 │       ├── kurisu.py   # /api/kurisu/* → Caderno de notas da Kurisu (spec 080; lógica em agents/kurisu/notes/)
 │       ├── notifications.py # /api/notifications/* → Central de Avisos (spec 078; lógica em notifications/)
 │       ├── widgets.py   # /api/widgets/* → widgets da tela inicial do Android (spec 079); token próprio em widget_auth.py, NÃO usa require_user (exceto POST /token)
-│       └── hub.py      # /api/hub/* → resumo agregado dos domínios + busca global (só leitura)
+│       ├── rag.py      # /api/rag/* → porta REST do RAG local (spec 085): `POST /search` (Bearer `RAG_API_TOKENS`, falha fechada) e `GET /healthz`
+│       └── hub.py      # /api/hub/* → resumo agregado dos domínios + busca global + captura universal
 └── frontend/
     └── src/
         ├── lib/api.ts  # fetch tipado, envia cookie ou bearer automaticamente
