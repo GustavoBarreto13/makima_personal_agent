@@ -413,12 +413,16 @@ def exportar_pessoas(cur) -> list[Documento]:
 
 
 def exportar_financas(cur) -> list[Documento]:
-    """Resumo mensal de despesas e receitas por categoria da Nami (sem descrição de lançamento, conta ou cartão)."""
+    """Resumo mensal de despesas e receitas por categoria da Nami (sem descrição de lançamento, conta ou cartão).
+
+    O código da Nami grava ``tipo`` com inicial maiúscula (``Despesa``/``Receita``); o ``LOWER`` abaixo
+    é necessário porque a comparação do Postgres diferencia maiúsculas — sem ele o resumo saía vazio.
+    """
     cur.execute(
         """
-        SELECT date_trunc('month', data)::date AS mes, tipo, categoria, SUM(valor), COUNT(*)
+        SELECT date_trunc('month', data)::date AS mes, LOWER(tipo), categoria, SUM(valor), COUNT(*)
         FROM transactions
-        WHERE COALESCE(deleted, FALSE) = FALSE AND tipo IN ('despesa', 'receita')
+        WHERE COALESCE(deleted, FALSE) = FALSE AND LOWER(tipo) IN ('despesa', 'receita')
         GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
         """
     )

@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     id           TEXT PRIMARY KEY,
     name         TEXT        NOT NULL,
     valor        NUMERIC     NOT NULL,
-    tipo         TEXT        NOT NULL,   -- 'receita' | 'despesa' | 'transferencia'
+    tipo         TEXT        NOT NULL,   -- 'Receita' | 'Despesa' | 'Transferencia' (inicial maiúscula, como o código grava)
     categoria    TEXT        NOT NULL,
     conta        TEXT        NOT NULL,
     account_id   TEXT,
