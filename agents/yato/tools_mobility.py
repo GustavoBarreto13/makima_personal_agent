@@ -73,6 +73,7 @@ def _list_checks(dossier_id: str) -> list[dict]:
     )
     by_key = {r["check_key"]: r for r in rows}
 
+    # Percorre na ordem canônica; passo ainda sem linha no banco aparece como "pendente"
     out = []
     for key in CHECK_KEYS:
         r = by_key.get(key)
@@ -96,6 +97,7 @@ def _is_stale(last_checked_at) -> bool:
     """True quando last_checked_at existe e tem mais de 180 dias (FR-013)."""
     if not last_checked_at:
         return False
+    # Compara em UTC com o instante absoluto guardado (TIMESTAMPTZ): sem erro de fuso
     now = datetime.now(timezone.utc)
     return (now - last_checked_at).days > _STALE_DAYS
 
@@ -129,6 +131,7 @@ def get_or_create_mobility_dossier(city: str, state_uf: str) -> dict:
     if len(uf) != 2:
         return _err(f"UF deve ter 2 letras (ex.: MG, RJ). Recebido: '{state_uf}'")
 
+    # A chave do dossiê é cidade + UF (cidades homônimas existem em estados diferentes)
     rows = run_select(
         "SELECT * FROM mobility_dossiers WHERE city = %s AND state_uf = %s",
         (city, uf),
@@ -217,6 +220,8 @@ def record_mobility_check(
         return created
     dossier_id = created["dossier"]["id"]
 
+    # Atualiza só ESTE passo e carimba o dossiê como revisado agora
+    # (isso zera o aviso de "desatualizado" de 180 dias)
     run_dml(
         """
         UPDATE mobility_checks
@@ -259,6 +264,7 @@ def get_mobility_strategy(city: str, state_uf: str) -> dict:
     checks = {c["check_key"]: c for c in result["checks"]}
     pending = [key for key, c in checks.items() if c["verdict"] == "pendente"]
 
+    # Cascata de decisão: a primeira condição verdadeira vence (ordem da docstring)
     if dossier["pedestrian_scale"]:
         strategy = "caminhavel"
         rationale = (
@@ -315,6 +321,7 @@ def suggest_mobility_apps(
     for r in rows:
         scope = r["coverage_scope"]
         values = r.get("coverage_values") or []
+        # Cada escopo casa de um jeito: país todo, UF, macro-região ou lista de cidades
         match = False
         if scope == "nacional":
             match = True
