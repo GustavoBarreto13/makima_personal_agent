@@ -19,8 +19,10 @@ import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 import type { Anime, AnimeStatus, Episode } from '../types'
 
+// Rótulos em português dos formatos que o Jikan/AniList devolvem.
 const FORMAT_LABEL: Record<string, string> = { tv: 'TV', movie: 'Filme', ova: 'OVA', special: 'Especial', ona: 'ONA' }
 
+/** Tela de detalhe do anime: estado, nota, etiquetas, rewatch, episódios e sessões. */
 export function AnimeDetail({ id }: { id: string }) {
   const marin = useMarin()
   const { state, retry } = useLoad(() => marinApi.detail(id), [id, marin.rev])
@@ -28,6 +30,7 @@ export function AnimeDetail({ id }: { id: string }) {
   const [menu, setMenu] = useState(false)
   const [listDialog, setListDialog] = useState(false)
 
+  // Volta ao Catálogo (erro ou depois de remover).
   const back = () => marin.goto('catalog')
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
   if (state.status === 'error') {
@@ -35,14 +38,17 @@ export function AnimeDetail({ id }: { id: string }) {
   }
 
   const { anime, next, logs } = state.data
+  // Próximo episódio a assistir, calculado a partir do progresso.
   const upNext = nextEpisode(anime)
 
   // Executa uma mudança, recarrega e avisa; qualquer falha vira um aviso amigável.
   const act = async (run: () => Promise<unknown>, done: string) => {
     try { await run(); marin.reload(); toast(done, { tone: 'success' }) } catch { toast('Não foi possível concluir. Tente de novo.', { tone: 'error' }) }
   }
+  // Curtir/descurtir enviando o valor oposto ao atual.
   const toggleLike = () => act(() => marinApi.like(anime.id, !anime.liked), anime.liked ? 'Curtida removida' : 'Curtido')
 
+  // Muda o estado (assistindo, completo…); o Desfazer volta ao estado anterior guardado em `before`.
   const changeStatus = async (status: AnimeStatus) => {
     if (status === anime.status) return
     const before = anime.status
@@ -53,6 +59,7 @@ export function AnimeDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível mudar o estado.', { tone: 'error' }) }
   }
 
+  // Nota 0–5 em meias estrelas (1 ponto do MAL = meia estrela); 0 remove a nota. Desfazer restaura a anterior.
   const rate = async (stars: number) => {
     const before = anime.rating
     try {
@@ -62,6 +69,7 @@ export function AnimeDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível salvar a nota.', { tone: 'error' }) }
   }
 
+  // Remoção é reversível (restoreAnime), por isso confirma e depois oferece Desfazer.
   const remove = async () => {
     const ok = await confirm({
       title: `Remover “${anime.title}”?`,
@@ -89,6 +97,7 @@ export function AnimeDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível salvar as etiquetas.', { tone: 'error' }) }
   }
 
+  // Inicia um novo ciclo de rewatch; as sessões antigas ficam intactas.
   const beginRewatch = async () => {
     try {
       await marinApi.startRewatch(anime.id)
@@ -97,6 +106,7 @@ export function AnimeDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível iniciar o rewatch.', { tone: 'error' }) }
   }
 
+  // Cancelar o rewatch devolve o anime ao estado completo, sem apagar o diário.
   const stopRewatch = async () => {
     const ok = await confirm({
       title: `Cancelar rewatch de “${anime.title}”?`,
@@ -250,6 +260,7 @@ function EpisodeList({ anime, firstPage, total }: { anime: Anime; firstPage: Epi
   // Episódios vistos depois do carregamento (o servidor devolve a 1ª página sempre atualizada).
   const shown = [...firstPage, ...extra]
 
+  // Busca a próxima página de episódios e anexa às já carregadas.
   const more = async () => {
     setLoading(true)
     try {
