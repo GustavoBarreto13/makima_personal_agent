@@ -2,7 +2,7 @@
 
 Busca os emails de ontem (America/Sao_Paulo, cap 50), classifica cada um via Gemini,
 aplica a label da categoria no Gmail (sem arquivar — decisão do usuário, 2026-08-15),
-envia o digest ao Telegram (parse_mode=HTML) e persiste o histórico em `lucy_emails`.
+envia o digest pelos canais configurados (`send_notification`, que também grava na Central de Avisos) e persiste o histórico em `lucy_emails`.
 
 Falha por item (label) é logada e não interrompe o lote (FR-015). Falha
 estrutural (IMAP/Gemini/envio/DB) aborta com `sys.exit(1)` — o wrapper do scheduler

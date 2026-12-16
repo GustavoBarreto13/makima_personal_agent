@@ -38,7 +38,7 @@ scripts/send_lucy_digest.py
     ├── tools.classify_emails()        → Gemini one-shot (google-genai)
     ├── gmail_imap.apply_label()        → só labels, não arquiva
     ├── tools.build_telegram_digest()  → HTML do digest
-    ├── POST Telegram (parse_mode=HTML)
+    ├── notify_channels.send_notification()  → Central de Avisos + canais (kind=lucy_digest)
     └── tools.persist_classified()     → upsert em lucy_emails
 ```
 
@@ -251,5 +251,5 @@ Newsletter **não é uma categoria nova**: é uma sub-tag de `Knowledge`. O e-ma
 
 - Não envia, responde, arquiva, deleta ou marca emails pelo agente interativo.
 - Não usa OAuth/Gmail API — IMAP + senha de app, decisão do usuário.
-- Não porta o `clean_inbox.py` do n8n (limpeza em massa) — fora de escopo.
+- Não porta o `clean_inbox.py` do n8n como rotina: a limpeza em massa é só o script manual `scripts/clean_inbox_once.py` (uso pontual, fora do digest).
 - Não tem tela no webapp para `lucy_emails` — schema pronto, UI é fase futura.
