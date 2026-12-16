@@ -251,10 +251,10 @@ docker run --rm --network dokploy-network curlimages/curl \
 
 Confirmado (ago/2026, Etapa E1/E2): `tools/list` retorna 60 tools em `/mcp/nami`, 46 em
 `/mcp/kaguya`, 8 em `/mcp/calendar`, 1 em `/mcp/legacy`; 401 sem token/com token errado.
-`/mcp/kaguya` cresceu desde então — 53 tools no código atual: `set_time_block`/
+`/mcp/kaguya` cresceu desde então — 113 tools no código atual (53 na época desta nota; entre elas: `set_time_block`/
 `clear_time_block` (time-blocking, para o Hermes agendar compromissos na Kaguya em vez de
 escrever no Google Calendar) e `get_current_datetime` (data/hora atual em
-America/Sao_Paulo — o Hermes congela a data na criação da sessão, ver `hermes/AGENTS.md`).
+America/Sao_Paulo — o Hermes congela a data na criação da sessão, ver `hermes/AGENTS.md`; a lista completa está em `agents/kaguya/toolset.py`).
 
 **Etapa E6 (validado localmente, ainda não repetido contra a VPS)**: subindo
 `uvicorn mcp_servers.makima.app:app` localmente, o handshake `initialize` responde 200

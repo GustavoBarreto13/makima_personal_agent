@@ -458,7 +458,7 @@ Spec 076 (Violet no Design System) reescreveu o router.
 
 Todos os endpoints exigem autenticação. Chamam a camada de lógica da Kaguya
 (`agents/kaguya/tools_tasks.py`, `tools_projects.py`, `calendar_hub.py`, `gcal.py`, etc.).
-É o maior router do webapp (~96 rotas), então as tabelas abaixo são compactas
+É o maior router do webapp (~180 rotas), então as tabelas abaixo são compactas
 (método | rota | o que faz) e organizadas por sub-recurso. Payloads campo a campo
 estão nos contratos das specs: `specs/011-tasks-mvp/contracts/`,
 `specs/012-tasks-recurrence/contracts/`, `specs/016-tasks-meudia/contracts/`,

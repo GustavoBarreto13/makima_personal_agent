@@ -36,7 +36,7 @@ webapp/
 │       ├── finances.py # /api/finances/* → wraps tools da Nami (PostgreSQL)
 │       ├── books.py    # /api/books/*   → wraps tools da Frieren (PostgreSQL)
 │       ├── journal.py  # /api/journal/* → wraps tools do Journal (PostgreSQL)
-│       ├── tasks.py    # /api/tasks/*   → wraps camada de lógica da Kaguya (~96 rotas)
+│       ├── tasks.py    # /api/tasks/*   → wraps camada de lógica da Kaguya (~180 decoradores de rota)
 │       ├── movies.py   # /api/movies/*  → wraps tools da Akane (TMDB + Letterboxd)
 │       ├── animes.py   # /api/animes/*  → wraps tools da Marin (Jikan/AniList + MAL)
 │       ├── series.py   # /api/series/*  → wraps tools da Mai (TMDB API v3, api_key)
