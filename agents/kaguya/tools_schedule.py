@@ -202,9 +202,9 @@ def set_schedule_override(
     # Dia de folga ignora qualquer horário enviado.
     if not works:
         ini = fim = None   # folga não tem horário
+    # Upsert: definir de novo o mesmo dia troca a exceção em vez de dar erro de duplicidade.
     run_dml(
         """
-        -- Upsert: definir de novo o mesmo dia troca a exceção em vez de dar erro de duplicidade.
         INSERT INTO kaguya_schedule_overrides (day, works, work_start, work_end, note)
         VALUES (%(d)s, %(w)s, %(i)s, %(f)s, %(n)s)
         ON CONFLICT (day) DO UPDATE
