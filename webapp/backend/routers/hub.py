@@ -847,8 +847,8 @@ _SEARCH_SOURCES: list[tuple[str, str, str, str, str, str]] = [
 
 
 def _like(q: str) -> str:
-    """Termo seguro para ILIKE: escapa % _ \ digitados pelo usuário."""
-    esc = q.replace("\\", "\\\\").replace("%", "\%").replace("_", "\_")
+    """Termo seguro para ILIKE: escapa barra invertida, ``%`` e ``_`` digitados pelo usuário."""
+    esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{esc}%"
 
 
