@@ -976,7 +976,7 @@ spec 067) — mesmo padrão de `classify_emails` (retry com backoff, `Suggestion
 estrutural). Itens inválidos (tipo fora do enum, sem id inteiro, sem label) são descartados na
 normalização; os válidos ganham numeração 1-based (`n`) — é esse número que o usuário usa pra
 responder. `usage_metadata` da resposta + o modelo usado (`GEMINI_MODEL`, default
-`gemini-2.5-flash`) alimentam o rodapé do digest (modelo, tokens in/out, custo estimado —
+`gemini-4-hydrogen`) alimentam o rodapé do digest (modelo, tokens in/out, custo estimado —
 mesmo cálculo de `agents/lucy/tools.py::build_telegram_digest`).
 
 ### Resposta do usuário — sem parser Python, delegado ao Hermes
@@ -1039,7 +1039,7 @@ Cada item retornado por um provedor deve seguir o TypedDict `CalendarItem`:
 
 | Campo | Tipo | Descrição |
 |---|---|---|
-| `cal` | str | ID da fonte: `"nami"`, `"frieren"`, `"violet"`, `"akane"`, `"gcal"` |
+| `cal` | str | ID da fonte: `"nami"`, `"frieren"`, `"violet"`, `"akane"`, `"marin"`, `"mai"`, `"komi"`, `"gcal"` |
 | `date` | str | `"YYYY-MM-DD"` — dia canônico do item |
 | `start` | str \| None | ISO 8601 com hora — `None` se dia inteiro |
 | `end` | str \| None | ISO 8601 de término — `None` se dia inteiro |
@@ -1060,6 +1060,9 @@ Cada item retornado por um provedor deve seguir o TypedDict `CalendarItem`:
 | `frieren` | Livros | `agents/frieren/calendar_provider.py` | verde-azulado |
 | `violet` | Diário | `agents/journal/calendar_provider.py` | roxo-magenta |
 | `akane` | Filmes | `agents/akane/calendar_provider.py` — sessões do diário + filmes vistos (spec 069; era stub) | vermelho |
+| `marin` | Animes | `agents/marin/calendar_provider.py` — episódios agendados e sessões | rosa |
+| `mai` | Séries | `agents/mai/calendar_provider.py` — episódios agendados e sessões | azul-violeta |
+| `komi` | Pessoas | `agents/komi/calendar_provider.py` — aniversários e datas importantes, com lembrete (spec 077) | verde |
 
 ### gcal.py — cliente Google Calendar compartilhado
 
