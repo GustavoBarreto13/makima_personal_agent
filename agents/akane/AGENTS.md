@@ -142,7 +142,7 @@ Cada `diary_entries` pode ter `watch_location_id` opcional para `movie_watch_loc
   (sem migração em massa).
 - **Endpoints usados**: `/search/movie`, `/movie/{id}`, `/movie/{id}/credits`
 - **Imagens**: `https://image.tmdb.org/t/p/w500` (pôster) e `/w1280` (backdrop)
-- **Retry**: 3 tentativas com backoff exponencial (2s, 4s, 8s)
+- **Retry**: 3 tentativas (`_tmdb_get`), com espera exponencial entre elas (`2 ** tentativa`: 1s, 2s; a 3ª falha devolve `None`)
 - **Fallback gracioso (SC-005)**: API fora → filme criado sem `poster_url`, sem exceção
 
 ---
