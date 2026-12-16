@@ -321,7 +321,7 @@ Rota registrada em `App.tsx` ANTES do catch-all `/*`:
 ```
 
 Token global em `index.css`: `--c-mai: #8b8cdb`, `--c-mai-dim: #221f40`.
-Entry em `Layout.tsx` DOMAINS: personagem "Mai", label "Séries", path `/series`.
+Agente registrado em `design/core/agents.ts` (personagem "Mai", label "Séries", rota `/series`); o `Layout.tsx` antigo foi removido na spec 071.
 ### Texto da série na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3b)
 
 O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são o **espelho** que o agente/Hermes/webapp continuam lendo. Quem sincroniza é `agents/kurisu/notes/entities.py`; a regra de sessões é o helper `agents/kurisu/notes/session_sync.py` (data só atualiza se já existe; mais de um registro com texto no mesmo dia → a nota não mexe e avisa; texto vazio só limpa em pedido explícito; nunca apaga).
