@@ -26,6 +26,7 @@ from agents.db import get_conn, run_select
 
 
 def _linked_table_exists() -> bool:
+    """Dizer se a tabela de vínculos nota↔item já existe (em dry-run num banco novo ela pode não existir)."""
     return bool(run_select("SELECT to_regclass('public.kurisu_note_entities') IS NOT NULL AS ok")[0]["ok"])
 
 
@@ -40,8 +41,10 @@ def main(apply: bool = False) -> dict:
     """
     from agents.kurisu.notes import entities  # noqa: PLC0415
 
+    # Em dry-run não criamos tabela: se ela não existe, nenhum item tem nota ainda.
     has_table = _linked_table_exists()
     report: dict = {"apply": apply}
+    # Cada ponte (agente + tipo de item) sabe listar seus candidatos; aqui só orquestramos.
     for (agent, entity_type), module in entities.BRIDGES.items():
         bridge = importlib.import_module(module)
         with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -50,6 +53,7 @@ def main(apply: bool = False) -> dict:
             if has_table:
                 cur.execute("SELECT entity_id FROM kurisu_note_entities WHERE agent = %s AND entity_type = %s", (agent, entity_type))
                 linked = {r["entity_id"] for r in cur.fetchall()}
+        # Idempotência: só entram os itens que ainda não têm nota (ids como texto, pois entity_id é TEXT no banco).
         todo = [i for i in ids if str(i) not in linked]
         entry = {"candidatos": len(ids), "ja_tem_nota": len(ids) - len(todo), "erros": []}
         if not apply:
@@ -57,6 +61,7 @@ def main(apply: bool = False) -> dict:
         else:
             created = 0
             for item_id in todo:
+                # push() monta a nota a partir dos campos do agente; um erro num item não interrompe os demais.
                 res = entities.push(agent, entity_type, str(item_id), source="agent")
                 if res.get("created"):
                     created += 1
