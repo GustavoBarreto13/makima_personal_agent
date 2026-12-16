@@ -32,6 +32,7 @@ def _parse_csv_env(name: str, default: str = "") -> list[str]:
 
 def _extract_bearer_token(auth_header: str) -> str | None:
     """Extrair o token de um cabeçalho "Bearer <token>" (None se o formato não bater)"""
+    # partition divide só no 1º espaço: o que vem depois é o token inteiro, mesmo que contenha outros espaços.
     scheme, _, token = auth_header.partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None
@@ -40,6 +41,7 @@ def _extract_bearer_token(auth_header: str) -> str | None:
 
 def _client_ip(request: Request) -> str:
     """IP do cliente, preferindo o primeiro de X-Forwarded-For (atrás do proxy)"""
+    # Atrás do Traefik o IP real do cliente vem nesse cabeçalho (o `client.host` seria o do proxy); só é usado para LOG.
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
@@ -66,15 +68,18 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         """Libera ``/healthz`` e exige o bearer token nas demais rotas; sem token válido responde 401."""
+        # healthz fica aberto de propósito: o Docker/monitor precisa checar a saúde sem credencial.
         if request.url.path == "/healthz":
             return await call_next(request)
 
+        # Lê as envs a cada requisição (não no import): trocar um token não exige reiniciar o processo de testes e evita estado velho.
         internal_token = os.environ.get("MAKIMA_MCP_TOKEN", "")
         external_tokens = _parse_csv_env("MAKIMA_MCP_EXTERNAL_TOKENS")
         external_domains = set(_parse_csv_env("MAKIMA_MCP_EXTERNAL_DOMAINS", "kaguya"))
 
         token = _extract_bearer_token(request.headers.get("authorization", ""))
 
+        # Sem token nenhum: 401. Registramos o IP para detectar varredura, mas nunca o conteúdo do cabeçalho.
         if not token:
             logger.warning(
                 "makima-mcp: 401 sem token (ip=%s path=%s)",
@@ -82,14 +87,17 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
             )
             return JSONResponse({"error": "unauthorized"}, status_code=401)
 
+        # compare_digest = comparação em tempo constante (não vaza, pelo tempo, quantos caracteres batem). `internal_token and` evita aceitar token vazio.
         if internal_token and hmac.compare_digest(token, internal_token):
             return await call_next(request)
 
+        # Percorre todos os tokens externos (sem parar no primeiro que casa por texto) para manter o tempo estável.
         matched_external = any(
             hmac.compare_digest(token, candidate) for candidate in external_tokens
         )
         if matched_external:
             domain = _domain_from_path(request.url.path)
+            # Token válido, mas só para os domínios liberados: 403 (autenticado, sem permissão) é diferente de 401.
             if domain in external_domains:
                 return await call_next(request)
             logger.warning(

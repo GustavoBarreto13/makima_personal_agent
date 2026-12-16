@@ -189,3 +189,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 10: qmd, sync_gcal_mirror, send_kaguya_due_reminders, push_store, akane/showtimes/{models,sources}, migrate_central_avisos (7 dos de densidade 0%). Faltam ~187 arquivos <5% (a maioria já com docstrings; medida só conta linhas #//).
 - lote 11: smoke de rotas (rag/hooks públicas), tools_dependencies. Suítes completas re-rodadas: front 1810 ok; back 3766 passed, 19 failed/23 errors só de Postgres.
 - lote 12: komi/briefing, universal_capture (+ doctest ok). Restam ~180 arquivos <5%.
+- lote 13: rag_local/embeddings, mcp_servers/makima/auth, kaguya/birthdays.

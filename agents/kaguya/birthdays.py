@@ -59,6 +59,7 @@ def register_birthday(title: str, due_date: str | None, person_ids: list[str] | 
         ``{"status": "ok", "id": None, "person_id": ..., "message": ...}`` ou
         ``{"status": "error", "message": ...}``. ``id`` é sempre ``None``: nenhuma tarefa nasce.
     """
+    # Valida a data antes de qualquer consulta: erro de entrada não deve custar uma ida à Komi.
     if not due_date:
         return {"status": "error", "message": "Informe o dia do aniversário (AAAA-MM-DD) — o ano é ignorado."}
     try:
@@ -66,9 +67,11 @@ def register_birthday(title: str, due_date: str | None, person_ids: list[str] | 
     except ValueError:
         return {"status": "error", "message": f"Data inválida: '{due_date}'. Use AAAA-MM-DD."}
 
+    # Imports tardios: a Komi importa a Kaguya em outros pontos, e no topo isso daria import circular.
     from agents.komi import integration  # noqa: PLC0415 — Komi é opcional para a Kaguya
     from agents.komi import tools as komi  # noqa: PLC0415
 
+    # Normaliza para texto e descarta vazios. `nome_pessoa` só é preenchido quando resolvemos pelo título (para a mensagem final).
     ids = [str(p) for p in (person_ids or []) if p]
     nome_pessoa = None
     if ids:
@@ -79,6 +82,7 @@ def register_birthday(title: str, due_date: str | None, person_ids: list[str] | 
         nome = person_name_from_title(title)
         if not nome:
             return {"status": "error", "message": "Diga de quem é o aniversário (ex.: 'Aniversário da Bia')."}
+        # Regra 0/1/2+ da Komi: nenhum, um ou vários resultados — nunca chutamos entre duas pessoas.
         achado = integration.resolve_person(nome)
         if achado.get("status") != "ok":
             return achado
@@ -90,12 +94,14 @@ def register_birthday(title: str, due_date: str | None, person_ids: list[str] | 
         pessoa_id = achado["person"]["id"]
         nome_pessoa = achado["person"]["name"]
 
+    # Grava só dia e mês: o ano da due_date é o da PRÓXIMA comemoração, não o de nascimento (que fica como estava).
     resultado = komi.update_person(pessoa_id, birth_day=dia.day, birth_month=dia.month)
     if resultado.get("status") != "ok":
         return resultado
     quem = nome_pessoa or "a pessoa"
     return {
         "status": "ok",
+        # id None de propósito: quem chamou create_task espera um id, mas aqui nenhuma tarefa nasce.
         "id": None,
         "person_id": pessoa_id,
         "message": (

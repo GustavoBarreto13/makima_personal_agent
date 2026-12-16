@@ -41,6 +41,7 @@ def vetor_para_sql(vetor: list[float]) -> str:
         >>> vetor_para_sql([0.5, -1.0])
         '[0.5,-1.0]'
     """
+    # repr(float) mantém a precisão total do número (str poderia arredondar e mudar o vetor ao ser gravado).
     return "[" + ",".join(repr(float(x)) for x in vetor) + "]"
 
 
@@ -57,6 +58,7 @@ def embed(textos: list[str], kind: str = "passage") -> list[list[float]]:
     Raises:
         EmbedIndisponivel: Se o serviço não responde, responde erro ou devolve vetor de tamanho errado.
     """
+    # Manda em lotes de config.LOTE_EMBED: um documento grande tem dezenas de pedaços e um POST único estouraria o serviço.
     saida: list[list[float]] = []
     for i in range(0, len(textos), config.LOTE_EMBED):
         lote = textos[i:i + config.LOTE_EMBED]
@@ -64,12 +66,15 @@ def embed(textos: list[str], kind: str = "passage") -> list[list[float]]:
             r = requests.post(
                 f"{config.embed_url()}/embed",
                 json={"texts": lote, "kind": kind},
+                # Pergunta tem timeout curto (o usuário está esperando); indexação aceita esperar o modelo na CPU.
                 timeout=TIMEOUT_QUERY if kind == "query" else TIMEOUT_PASSAGE,
             )
             r.raise_for_status()
             vetores = r.json()["vectors"]
+        # Rede, status de erro, JSON quebrado ou campo ausente: tudo vira a mesma exceção, para o chamador tratar num lugar só.
         except (requests.RequestException, KeyError, ValueError) as exc:
             raise EmbedIndisponivel(f"makima-embed indisponível: {exc}") from exc
+        # Conferência de sanidade: vetor com dimensão errada corromperia o índice (o pgvector exige tamanho fixo).
         if len(vetores) != len(lote) or any(len(v) != config.DIM for v in vetores):
             raise EmbedIndisponivel(f"makima-embed devolveu vetores inesperados (esperava {config.DIM} dimensões)")
         saida.extend(vetores)
@@ -98,6 +103,7 @@ def saude() -> dict:
         ``{"ok": bool, "model": str | None, "erro": str | None}`` — nunca levanta exceção.
     """
     try:
+        # Timeout de 3s: o monitor não pode ficar pendurado esperando um serviço travado.
         r = requests.get(f"{config.embed_url()}/healthz", timeout=3)
         r.raise_for_status()
         return {"ok": True, "model": r.json().get("model"), "erro": None}
