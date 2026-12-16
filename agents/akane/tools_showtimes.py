@@ -40,6 +40,7 @@ def buscar_sessoes(
         disponivel, sessao_ref), na_watchlist, avisos e, na busca por proximidade, `perto` (centro, raio e
         cinemas próximos com distância). Use sessao_ref em agendar_sessao.
     """
+    # O modelo de IA manda string vazia quando o usuário não disse o campo; a lógica espera None para "sem filtro".
     return service.buscar_sessoes(
         filme or None, data or None, hora_minima or None, cinemas_filtro or None,
         perto_de=perto_de or None, latitude=latitude, longitude=longitude, raio_km=raio_km,
@@ -56,6 +57,7 @@ def em_cartaz_da_watchlist(dias: int = 3, a_partir_de: str = "") -> dict:
     Returns:
         ok e filmes (movie_id, titulo, total_sessoes, sessoes de amostra).
     """
+    # Cruza a watchlist ("Quero ver") com as sessões dos cinemas favoritos.
     return service.filmes_da_watchlist_em_cartaz(dias, a_partir_de or None)
 
 
@@ -69,6 +71,7 @@ def agendar_sessao(sessao_ref: str, avisar_minutos_antes: int = 60) -> dict:
     Returns:
         ok, tarefa_id e quando.
     """
+    # A sessão é achada pelo sessao_ref guardado em cache pela busca (~30 min); o evento nasce na Kaguya com aviso no app.
     return service.agendar_sessao(sessao_ref, avisar_minutos_antes)
 
 
@@ -80,6 +83,7 @@ def listar_cinemas_favoritos() -> dict:
     """
     try:
         favoritos = cinemas.listar()
+    # Tool nunca levanta exceção: o erro volta como dado para o modelo explicar ao usuário.
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "erro": f"Não consegui ler os favoritos ({type(exc).__name__}).", "hint": "Tente de novo."}
     return {"ok": True, "cinemas": [{k: c[k] for k in ("id", "external_id", "name", "alias", "chain")} for c in favoritos]}
@@ -98,6 +102,7 @@ def descobrir_cinemas(busca: str = "") -> dict:
         achados = cinemas.descobrir(busca)
     except FonteIndisponivel as exc:
         return {"ok": False, "erro": str(exc), "hint": "Tente de novo em alguns minutos."}
+    # Limita a 40 para a resposta caber no contexto do modelo; `total` diz quantos existem.
     return {"ok": True, "total": len(achados), "cinemas": achados[:40]}
 
 

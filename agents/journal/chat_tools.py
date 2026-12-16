@@ -22,6 +22,7 @@ from agents.journal.strength import get_writing_strength as _strength
 def _find_exact_person(name: str) -> list[dict]:
     """Buscar pessoas da Komi pelo nome exato; sem Komi disponível devolve lista vazia"""
     try:
+        # Import dentro da função e com try: a Komi é opcional aqui — sem ela, o texto simplesmente não ganha vínculo.
         from agents.komi.tools import find_people_exact  # noqa: PLC0415
         return find_people_exact(name)
     except Exception:  # noqa: BLE001
@@ -48,12 +49,15 @@ def escrever_no_diario(texto: str, date: Optional[str] = None, kind: str = "bull
     """
     if not (texto or "").strip():
         return {"status": "error", "message": "texto vazio"}
+    # "Hoje" no fuso de São Paulo (nunca date.today(): o servidor roda em UTC).
     day = date or T._today_sp().isoformat()
     page = T.ensure_page(day)
     if page.get("error"):
         return {"status": "error", "message": page["error"]}
+    # Só vira vínculo o que é inequívoco; o que tiver 2+ candidatos volta em `ambiguous` para o agente perguntar.
     resolved = references.resolve_free_text(texto.strip(), _find_exact_person)
     positions = [b["position"] for b in page["bullets"]]
+    # O novo bullet vai para o fim do dia (maior posição + 1000, o mesmo passo esparso dos demais).
     position = (max(positions) + 1000) if positions else 0
     result = T.upsert_bullet(page["page"]["id"], position, resolved["content"], kind)
     if result.get("status") != "ok":
@@ -88,6 +92,7 @@ def definir_fonte_do_dia(fonte: str, date: Optional[str] = None) -> dict:
 def forca_da_escrita(meta_semanal: int = 5) -> dict:
     """Força da escrita (mesmo motor dos hábitos da Kaguya): consistência 0–100, tendência e
     dias escritos nas últimas 2 semanas. ``meta_semanal`` = dias por semana (1–7)."""
+    # Janela de 14 dias; a série dia a dia sai da resposta porque o chat só precisa do resumo.
     r = _strength(meta_semanal, days=14)
     r.pop("series", None)
     return r
@@ -141,6 +146,7 @@ def compromissos_de_valores() -> dict:
     return {"status": "ok", "commitments": cur.get("commitments") or []}
 
 
+# Lista exposta ao Hermes pelo domínio MCP `journal` (junto das tools de agents/journal/tools.py).
 CHAT_TOOLS = [
     escrever_no_diario,
     buscar_referencias,

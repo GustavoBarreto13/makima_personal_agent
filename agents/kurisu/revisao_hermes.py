@@ -20,6 +20,7 @@ from datetime import date, timedelta
 
 from agents.motor import motor
 
+# Limites de validação do que o Hermes devolve (o modelo pode errar o formato; tudo é checado antes de gravar).
 _TONS = ("tapa_na_cara", "guia")
 _MIN_ACOES, _MAX_ACOES = 3, 5
 _MAX_ESSAY = 12000
@@ -29,6 +30,7 @@ _MAX_LINHA = 300
 
 def _semana(week: str | None) -> tuple[date, date]:
     """Resolver a semana pedida (qualquer data dela) ou a que a revisão de domingo deve cobrir."""
+    # Imports tardios: weekly_review é pesado e importa a Violet; no topo criaria ciclo e atrasaria o carregamento do host MCP.
     from agents.journal.tools import _today_sp
     from agents.kurisu import weekly_review as W
 
@@ -50,6 +52,7 @@ def preparar_revisao_semanal(week: str | None = None) -> dict:
         from agents.kurisu import violet_ai as AI
         from agents.kurisu import weekly_review as W
 
+        # `a`..`b` = segunda a domingo da semana; `_contexto` junta diário, conselhos, sinais, Kaguya e valores.
         a, b = _semana(week)
         contexto, _meta = W._contexto(a, b)
     except Exception as exc:  # noqa: BLE001 — a tool nunca levanta: devolve o erro ao agente
@@ -99,6 +102,7 @@ def salvar_revisao_semanal(week_start: str, verdict: str, tone: str, essay_md: s
         ``{"status": "success", "modo", "gravado": bool}``, ``{"status": "ignored"}`` com motor python, ou
         ``{"status": "error", "message", "hint"}``.
     """
+    # Chave de motor decide o papel do Hermes: python (nada), shadow (só aviso beta) ou hermes (grava e envia).
     modo = motor("violet_weekly_review")
     if modo == "python":
         return {"status": "ignored", "message": "MOTOR_VIOLET_WEEKLY_REVIEW=python: o script do scheduler segue sozinho."}
@@ -106,11 +110,13 @@ def salvar_revisao_semanal(week_start: str, verdict: str, tone: str, essay_md: s
         a = date.fromisoformat(week_start)
     except (TypeError, ValueError):
         return {"status": "error", "message": f"week_start inválido: {week_start!r}.", "hint": "Use o week_start da tool de preparo."}
+    # Higieniza a entrada do modelo: corta tamanhos, descarta ações sem texto e ignora o que não for lista de dicionários.
     verdict, essay_md = (verdict or "").strip()[:_MAX_VERDICT], (essay_md or "").strip()
     acoes = [
         {"texto": str(x.get("texto", "")).strip()[:_MAX_LINHA], "motivo": str(x.get("motivo", "")).strip()[:_MAX_LINHA]}
         for x in (actions if isinstance(actions, list) else []) if isinstance(x, dict) and str(x.get("texto", "")).strip()
     ]
+    # Recusa revisão incompleta (tom inválido, sem veredito, texto curto demais ou fora de 3–5 ações): melhor devolver erro do que gravar lixo.
     if tone not in _TONS or not verdict or len(essay_md) < 200 or not (_MIN_ACOES <= len(acoes) <= _MAX_ACOES):
         return {"status": "error", "message": "Revisão inválida.",
                 "hint": f"tone em {_TONS}, verdict, essay_md com texto e {_MIN_ACOES} a {_MAX_ACOES} actions."}
@@ -119,6 +125,7 @@ def salvar_revisao_semanal(week_start: str, verdict: str, tone: str, essay_md: s
     from agents.avisos.toolset import enviar_aviso  # import tardio: evita ciclo no registro das tools
     from agents.kurisu import weekly_review as W
 
+    # Em `shadow` nada é gravado: só o aviso sai. Em `hermes` grava antes de avisar, para o link do aviso já abrir a revisão.
     gravado = False
     if modo == "hermes":
         _texto, meta = W._contexto(a, a + timedelta(days=6))  # mesmas métricas do fluxo antigo
@@ -127,6 +134,7 @@ def salvar_revisao_semanal(week_start: str, verdict: str, tone: str, essay_md: s
                          W._metricas(meta), "hermes", 0, 0)
         gravado = True
 
+    # chave_dedup por semana: reenviar a mesma revisão não duplica o aviso na Central.
     r = enviar_aviso(
         tipo="violet_weekly_review", titulo="Violet · Revisão da semana", texto=_texto_aviso(verdict, foi_bem, piorou, acoes),
         resumo=verdict[:240], chave_dedup=f"violet_weekly_review:{a.isoformat()}", origem="revisao-violet", job="violet_weekly_review",

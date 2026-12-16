@@ -40,6 +40,7 @@ from agents.marin.tools import (
     set_favorites,
 )
 
+# Mesma ordem do Agent(tools=[...]) original; o host MCP expõe cada função como uma tool "marin_<nome>".
 TOOLS = [
     search_anime,
     add_anime,
