@@ -17,6 +17,7 @@ import uuid
 
 from agents.db import run_select, run_dml
 
+# Direções aceitas: "lent" = eu emprestei a alguém; "borrowed" = alguém me emprestou
 DIRECTIONS_VALIDAS = {"lent", "borrowed"}
 
 
@@ -30,20 +31,22 @@ def list_personal_loans(direction: str = "") -> dict:
     Returns:
         {"status": "ok", "loans": [...]}.
     """
+    # Filtro vazio é permitido (traz os dois); só rejeitamos valor preenchido e desconhecido
     if direction and direction not in DIRECTIONS_VALIDAS:
         return {"status": "error", "message": "direction deve ser 'lent' ou 'borrowed'"}
 
+    # deleted = FALSE: empréstimos removidos (soft delete) ficam escondidos, mas continuam no banco
     sql = """
         SELECT id, direction, person_name, total_amount, installments,
                paid_installments, next_due_day, note, created_at::text AS created_at
           FROM personal_loans
          WHERE deleted = FALSE
     """
-    params = {}
+    params = {}  # parâmetros nomeados do SQL (evita montar texto com valores e, com isso, SQL injection)
     if direction:
         sql += " AND direction = %(direction)s"
         params["direction"] = direction
-    sql += " ORDER BY created_at DESC"
+    sql += " ORDER BY created_at DESC"  # mais recentes primeiro
 
     rows = run_select(sql, params)
     return {"status": "ok", "loans": rows}
@@ -72,12 +75,13 @@ def create_personal_loan(
     Returns:
         {"status": "ok", "id": ...} ou {"status": "error", "message": ...}.
     """
+    # Validações antes de gravar: direção conhecida e valor positivo
     if direction not in DIRECTIONS_VALIDAS:
         return {"status": "error", "message": "direction deve ser 'lent' ou 'borrowed'"}
     if total_amount <= 0:
         return {"status": "error", "message": "total_amount deve ser positivo"}
 
-    loan_id = str(uuid.uuid4())
+    loan_id = str(uuid.uuid4())  # id único gerado aqui (a tabela usa texto, não serial)
     run_dml(
         """
         INSERT INTO personal_loans
@@ -91,7 +95,7 @@ def create_personal_loan(
             "id": loan_id, "direction": direction, "person_name": person_name,
             "total_amount": float(total_amount), "installments": int(installments),
             "paid_installments": int(paid_installments), "next_due_day": next_due_day,
-            "note": note or None,
+            "note": note or None,  # texto vazio vira NULL no banco
         },
     )
     return {"status": "ok", "id": loan_id, "message": f"Empréstimo com {person_name} registrado"}
@@ -120,9 +124,11 @@ def update_personal_loan(
     Returns:
         {"status": "ok", "message": ...} ou {"status": "error", "message": ...}.
     """
+    # Montamos o UPDATE aos poucos: só entram no SQL os campos que o chamador informou
     sets: list[str] = []
     params: dict = {"id": id}
 
+    # Texto: vazio significa "não mexer"; números: None significa "não mexer" (0 é valor válido)
     if person_name:
         sets.append("person_name = %(person_name)s")
         params["person_name"] = person_name
@@ -142,9 +148,12 @@ def update_personal_loan(
         sets.append("note = %(note)s")
         params["note"] = note
 
+    # Nada informado = nada a fazer; avisa em vez de rodar um UPDATE vazio (erro de sintaxe)
     if not sets:
         return {"status": "error", "message": "Nenhum campo para atualizar"}
 
+    # Os nomes das colunas vêm só das linhas fixas acima (nunca do usuário), por isso o f-string é seguro;
+    # os VALORES vão por parâmetros. affected = quantas linhas mudaram (0 = id inexistente ou já removido)
     affected = run_dml(
         f"UPDATE personal_loans SET {', '.join(sets)} WHERE id = %(id)s AND deleted = FALSE",
         params,
@@ -176,10 +185,11 @@ def register_personal_loan_payment(id: str) -> dict:
         return {"status": "error", "message": f"Empréstimo não encontrado: {id}"}
 
     loan = rows[0]
+    # Não deixa passar do total: 3/3 já é quitado
     if loan["paid_installments"] >= loan["installments"]:
         return {"status": "error", "message": f"Empréstimo com {loan['person_name']} já está quitado"}
 
-    novo = loan["paid_installments"] + 1
+    novo = loan["paid_installments"] + 1  # próximo valor do contador (sem lançar despesa: é informal)
     run_dml(
         "UPDATE personal_loans SET paid_installments = %(novo)s WHERE id = %(id)s",
         {"novo": novo, "id": id},
@@ -199,6 +209,7 @@ def delete_personal_loan(id: str) -> dict:
     Returns:
         {"status": "ok", "message": ...} ou {"status": "error", "message": ...}.
     """
+    # Soft delete: só marca como removido, preservando o histórico (nunca apagamos de verdade)
     affected = run_dml(
         "UPDATE personal_loans SET deleted = TRUE WHERE id = %(id)s AND deleted = FALSE",
         {"id": id},
