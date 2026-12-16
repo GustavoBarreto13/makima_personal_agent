@@ -22,18 +22,18 @@ const reason = (e: unknown, fallback: string) => (e instanceof Error && e.messag
 // Modal de meta: serve para criar (sem `goal`) e editar (com `goal`); só o excluir exige `goal`.
 export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; onClose: () => void; onSaved: () => void; onDeleted?: () => void }) {
   const k = useKaguya()
-  const [title, setTitle] = useState(goal?.title ?? '')
-  const [why, setWhy] = useState(goal?.why ?? '')
-  const [area, setArea] = useState(goal?.life_area ?? '')
-  const [hasMetric, setHasMetric] = useState(goal?.metric_target != null)
-  const [target, setTarget] = useState(goal?.metric_target != null ? String(goal.metric_target) : '')
-  const [unit, setUnit] = useState(goal?.metric_unit ?? '')
+  const [title, setTitle] = useState(goal?.title ?? '') // título da meta
+  const [why, setWhy] = useState(goal?.why ?? '') // por que a meta importa
+  const [area, setArea] = useState(goal?.life_area ?? '') // área da vida (vazio = sem área)
+  const [hasMetric, setHasMetric] = useState(goal?.metric_target != null) // a meta tem métrica numérica?
+  const [target, setTarget] = useState(goal?.metric_target != null ? String(goal.metric_target) : '') // valor-alvo da métrica (texto do campo)
+  const [unit, setUnit] = useState(goal?.metric_unit ?? '') // unidade da métrica (ex.: kg, livros)
   // Prazo padrão: daqui a 90 dias (um trimestre), contado do dia local.
   const [deadline, setDeadline] = useState(goal?.deadline ?? addDaysISO(k.today, 90))
-  const [anti, setAnti] = useState(goal?.anti_goals ?? '')
-  const [account, setAccount] = useState(goal?.accountability ?? '')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [anti, setAnti] = useState(goal?.anti_goals ?? '') // anti-metas: o que NÃO fazer
+  const [account, setAccount] = useState(goal?.accountability ?? '') // quem/como cobra a meta
+  const [saving, setSaving] = useState(false) // salvando (trava o botão)
+  const [error, setError] = useState('') // mensagem de erro do formulário
 
   // Valida antes de enviar (título, prazo, métrica > 0); campos opcionais vazios viram null para limpar no servidor.
   const save = async () => {
@@ -111,21 +111,22 @@ function previewText(title: string, cadence: ExperimentCadence, start: string, e
 // Modal de experimento (criar/editar), com vínculo opcional a uma meta e, ao criar, a tarefa recorrente do check-in.
 export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDeleted }: { experiment?: Experiment; goalId?: number; onClose: () => void; onSaved: () => void; onDeleted?: () => void }) {
   const k = useKaguya()
-  const [title, setTitle] = useState(experiment?.title ?? '')
-  const [why, setWhy] = useState(experiment?.why ?? '')
-  const [hypothesis, setHypothesis] = useState(experiment?.hypothesis ?? '')
-  const [cadence, setCadence] = useState<ExperimentCadence>(experiment?.cadence ?? 'daily')
+  const [title, setTitle] = useState(experiment?.title ?? '') // título do experimento
+  const [why, setWhy] = useState(experiment?.why ?? '') // motivação
+  const [hypothesis, setHypothesis] = useState(experiment?.hypothesis ?? '') // hipótese a testar
+  const [cadence, setCadence] = useState<ExperimentCadence>(experiment?.cadence ?? 'daily') // frequência dos check-ins
   // Prazo padrão: do dia local até daqui a 14 dias.
   const [start, setStart] = useState(experiment?.start_date ?? k.today)
-  const [end, setEnd] = useState(experiment?.end_date ?? addDaysISO(k.today, 14))
-  const [goals, setGoals] = useState<Goal[]>([])
-  const [goal, setGoal] = useState<number | null>(goalId ?? experiment?.goal_id ?? null)
+  const [end, setEnd] = useState(experiment?.end_date ?? addDaysISO(k.today, 14)) // data de fim
+  const [goals, setGoals] = useState<Goal[]>([]) // metas disponíveis para vincular
+  const [goal, setGoal] = useState<number | null>(goalId ?? experiment?.goal_id ?? null) // meta vinculada (null = nenhuma)
   // Só na criação: a tarefa recorrente cujas ocorrências são os check-ins (ligada por padrão).
   const [withTask, setWithTask] = useState(true)
-  const [dueTime, setDueTime] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [dueTime, setDueTime] = useState('') // horário do check-in (opcional)
+  const [saving, setSaving] = useState(false) // salvando (trava o botão)
+  const [error, setError] = useState('') // mensagem de erro do formulário
 
+  // Carrega as metas ativas para o seletor de vínculo (falha = lista vazia).
   useEffect(() => { kaguyaApi.goals.list(false).then(setGoals).catch(() => setGoals([])) }, [])
 
   // Cria/edita e depois acerta o vínculo com a meta; falha só no vínculo avisa mas não desfaz o experimento já salvo.
