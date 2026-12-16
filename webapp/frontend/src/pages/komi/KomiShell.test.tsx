@@ -76,6 +76,10 @@ const NOTES: PersonNote[] = [
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 
 beforeEach(() => {
+  // Os dados simulados têm datas de outubro/2026 (aniversário dia 20, último contato dia 10): congela só o `Date`
+  // em 18/10/2026 para o resultado não depender do dia em que a suíte roda.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 9, 18, 12, 0))
   Object.values(api).forEach((m) => m.mockReset())
   api.overview.mockResolvedValue(PEOPLE)
   api.categories.mockResolvedValue(CATEGORIES)
@@ -108,7 +112,7 @@ beforeEach(() => {
   })
   window.location.hash = ''
 })
-afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
+afterEach(() => { vi.useRealTimers(); cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
 
 const open = async (hash = '') => {
   window.location.hash = hash

@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { canSaveQuickly, contactParser, draftFromCapture, kindFromText } from './capture'
 import type { PersonRow } from '../types'
 
 const TODAY = '2026-10-18' // domingo
+// O parser de datas ("ontem", "sexta") lê o relógio do sistema, então o teste congela o relógio em TODAY.
+// Sem isso o resultado mudava com o dia em que a suíte rodava (as datas esperadas eram fixas).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 9, 18, 12, 0))
+})
+afterEach(() => vi.useRealTimers())
 const person = (id: string, name: string, over: Partial<PersonRow> = {}): PersonRow => ({
   id, name, nickname: null, full_name: null, relationship: null, category: 'amigos', context: 'personal', city: null, avatar_url: null,
   birth_day: null, birth_month: null, birth_year: null, birthday_remind_days: 1, aliases: [], groups: [], link_count: 0, dates: [], finance_net: 0, last_interaction: null, ...over,

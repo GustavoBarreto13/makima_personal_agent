@@ -10,11 +10,12 @@ import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
 import { todayISO } from '../../design/core/format'
+import { ApiError } from '../../lib/api'
 
 const api = vi.hoisted(() => ({
   page: vi.fn(), ensurePage: vi.fn(), setFont: vi.fn(), setDream: vi.fn(), upsertBullet: vi.fn(), deleteBullet: vi.fn(), setFavorite: vi.fn(),
   entries: vi.fn(), emotionLogs: vi.fn(), letters: vi.fn(), allLetters: vi.fn(), getCounsel: vi.fn(), refProviders: vi.fn(), refSearch: vi.fn(),
-  suggestPeople: vi.fn(), listEmotions: vi.fn(),
+  suggestPeople: vi.fn(), listEmotions: vi.fn(), unsaidOfDay: vi.fn(),
 }))
 vi.mock('./violetApi', () => ({ violetApi: api, qs: () => '' }))
 vi.mock('../kaguya/api', () => ({ kaguyaApi: { createTask: vi.fn() } }))
@@ -37,6 +38,8 @@ beforeEach(() => {
   api.getCounsel.mockResolvedValue({ counsel: null })
   api.emotionLogs.mockResolvedValue([])
   api.letters.mockResolvedValue([])
+  // "Não ditos" do dia: a tela de Escrever chama junto com emoções e cartas (sem este mock o carregamento falhava).
+  api.unsaidOfDay.mockResolvedValue([])
   api.allLetters.mockResolvedValue([])
   api.entries.mockResolvedValue([])
   api.listEmotions.mockResolvedValue([])
@@ -136,7 +139,8 @@ describe('Escrever', () => {
   })
 
   it('erro ao carregar o dia mostra tentar de novo', async () => {
-    api.page.mockRejectedValueOnce(new Error('rede'))
+    // Erro HTTP (ApiError) mostra "tentar de novo"; erro sem status (rede) mostra a nota de offline — outro teste cobre isso.
+    api.page.mockRejectedValueOnce(new ApiError('falhou', 500))
     await open()
     expect(await screen.findByText('Não foi possível carregar')).toBeTruthy()
   })
