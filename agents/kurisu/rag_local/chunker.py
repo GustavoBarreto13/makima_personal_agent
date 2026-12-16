@@ -21,12 +21,16 @@ from dataclasses import dataclass
 
 from agents.kurisu.rag_local.config import MAX_PALAVRAS
 
+# Nomes de seção (minúsculos) que podem ficar vazios sem valer um pedaço: é onde o usuário escreve à mão.
 #: Seções cujo conteúdo vazio/placeholder é descartado.
 SECOES_OPCIONAIS = {"minhas notas"}
 #: Menor pedaço que vale indexar (caracteres).
 MIN_CHARS = 20
+# Abertura/fechamento de bloco de código (``` ou ~~~): dentro dele "##" é código, não título.
 _FENCE = re.compile(r"^\s*(```|~~~)")
+# Cabeçalho Markdown: grupo 1 = os "#" (nível), grupo 2 = o texto; "#" finais são ignorados.
 _H = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+# Comentário HTML (<!-- -->), multilinha (re.S); placeholders de modelo vêm assim.
 _COMENTARIO_HTML = re.compile(r"<!--.*?-->", re.S)
 
 
@@ -89,13 +93,16 @@ def _secoes(corpo: str, nivel: int) -> tuple[str, list[tuple[str, str]]]:
         >>> _secoes("intro\\n## A\\num\\n## B\\ndois", 2)
         ('intro', [('A', 'um'), ('B', 'dois')])
     """
+    # `intro` guarda o que vem antes do primeiro cabeçalho do nível pedido.
     intro: list[str] = []
     secoes: list[tuple[str, list[str]]] = []
+    # Liga/desliga a cada cerca de código, para ignorar "##" dentro dela.
     dentro_de_codigo = False
     for linha in corpo.split("\n"):
         if _FENCE.match(linha):
             dentro_de_codigo = not dentro_de_codigo
         m = None if dentro_de_codigo else _H.match(linha)
+        # Só o nível exato abre seção nova; níveis mais fundos continuam sendo texto da seção atual.
         if m and len(m.group(1)) == nivel:
             secoes.append((m.group(2).strip(), []))
         elif secoes:
@@ -117,6 +124,7 @@ def _dividir_paragrafos(texto: str, limite: int) -> list[str]:
     n_atual = 0
     for par in (p.strip() for p in re.split(r"\n\s*\n", texto) if p.strip()):
         n = contar_palavras(par)
+        # Parágrafo maior que o limite sozinho: fecha o bloco aberto e corta o parágrafo por palavras.
         if n > limite:
             if atual:
                 blocos.append("\n\n".join(atual))
@@ -124,6 +132,7 @@ def _dividir_paragrafos(texto: str, limite: int) -> list[str]:
             palavras = par.split()
             blocos.extend(" ".join(palavras[i:i + limite]) for i in range(0, len(palavras), limite))
             continue
+        # Acrescentar estouraria o limite: fecha o bloco e começa outro.
         if n_atual + n > limite and atual:
             blocos.append("\n\n".join(atual))
             atual, n_atual = [], 0
@@ -142,6 +151,7 @@ def _extrair_resumo(corpo: str) -> tuple[str, str]:
         ('Ponto um.\\nPonto dois.', '\\n## A\\nx')
     """
     linhas = corpo.split("\n")
+    # Procura a linha "> [!resumo]"; o callout continua enquanto as linhas começarem com ">".
     for i, linha in enumerate(linhas):
         if re.match(r"^>\s*\[!resumo\]", linha, re.I):
             fim = i + 1
@@ -170,11 +180,13 @@ def cortar_nota(corpo: str, titulo: str, caminho: str, tema: str | None = None, 
         >>> [p.section for p in cortar_nota(corpo, "T", "a.md")]
         ['Resumo', 'Parte um']
     """
+    # O resumo vira pedaço próprio, então sai do corpo para não ser indexado duas vezes.
     resumo, resto = _extrair_resumo(corpo)
     # O "# Título" do topo é o próprio título: não precisa ir no texto de nenhum pedaço.
     resto = re.sub(r"^\s*#\s+.*\n?", "", resto, count=1)
     intro, secoes = _secoes(resto, 2)
 
+    # Lista (nome da seção, texto) na ordem em que aparecem; depois é subdividida se for longa.
     candidatos: list[tuple[str, str]] = []
     if _limpo(resumo):
         candidatos.append(("Resumo", resumo))
@@ -188,12 +200,15 @@ def cortar_nota(corpo: str, titulo: str, caminho: str, tema: str | None = None, 
     pedacos: list[Pedaco] = []
     for nome, texto in candidatos:
         partes: list[tuple[str, str]] = [(nome, texto)]
+        # Seção longa: tenta subdividir por "###" (o modelo de embedding lê no máximo 512 tokens).
         if contar_palavras(texto) > max_palavras:
             intro3, subs = _secoes(texto, 3)
             partes = ([(nome, intro3)] if _limpo(intro3) else []) + [(f"{nome} › {t}", x) for t, x in subs] if subs else [(nome, texto)]
         for sub_nome, sub_texto in partes:
+            # Ainda longo (sem ### ou ### gigante): quebra por parágrafo.
             for bloco in (_dividir_paragrafos(sub_texto, max_palavras) if contar_palavras(sub_texto) > max_palavras else [sub_texto]):
                 limpo = _limpo(bloco)
+                # Pedaço minúsculo (ou só comentário) não ajuda a busca: descarta.
                 if len(limpo) < MIN_CHARS:
                     continue
                 pedacos.append(Pedaco(
@@ -221,6 +236,7 @@ def pedacos_simples(texto: str, header: str, section: str = "", max_palavras: in
         >>> [p.texto for p in pedacos_simples("aaaaaaaaaa bbbbbbbbbb\\ncccccccccc dddddddddd\\neeeeeeeeee ffffffffff", "H", max_palavras=4)]
         ['aaaaaaaaaa bbbbbbbbbb\\ncccccccccc dddddddddd', 'eeeeeeeeee ffffffffff']
     """
+    # Mesmo agrupamento de _dividir_paragrafos, mas a unidade é a linha (diário e tarefas não têm parágrafos).
     blocos: list[str] = []
     atual: list[str] = []
     n_atual = 0
