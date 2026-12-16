@@ -58,6 +58,7 @@ class GitError(Exception):
     """Falha ao falar com o GitHub (mensagem já em português e sem o token)."""
 
     def __init__(self, message: str, status: int | None = None):
+        """Guarda o status HTTP do GitHub (ex.: 422 = a branch avançou no meio do ciclo)."""
         super().__init__(message)
         self.status = status
 
@@ -132,6 +133,7 @@ class GitHubClient:
     """Só o que o espelho precisa da API Git Data do GitHub."""
 
     def __init__(self, cfg: Config, session: requests.Session | None = None):
+        """Cliente da API Git Data; ``session`` injetável para os testes não baterem na rede."""
         self.cfg = cfg
         self._s = session or requests.Session()
         self._s.headers.update({
@@ -208,6 +210,7 @@ def _ignored(rel: str) -> bool:
 
 
 def _is_note(rel: str) -> bool:
+    """Só arquivos ``.md`` que não estão em pasta ignorada (``.obsidian``, ocultas) viram nota."""
     return rel.lower().endswith(".md") and not _ignored(rel)
 
 
@@ -232,6 +235,7 @@ def _state(cur) -> dict:
 
 
 def _iso(v: datetime | None) -> str | None:
+    """Data em ISO para o JSON; reaproveita o formatador do módulo de notas para manter um só formato."""
     return T._iso(v)  # noqa: SLF001
 
 
@@ -427,6 +431,7 @@ class _Cycle:
     """Estado de UM ciclo: o que enviar, o que apagar e o que gravar no banco depois que o commit der certo."""
 
     def __init__(self, client: GitHubClient, cfg: Config, remote: dict[str, str], remote_att: dict[str, str]):
+        """Estado de UM ciclo: o que enviar (``push``), o que apagar (``delete``) e as estatísticas devolvidas no fim."""
         self.client, self.cfg = client, cfg
         self.remote, self.remote_att = remote, remote_att        # caminho no vault → sha
         self.push: dict[str, tuple[str, str]] = {}              # caminho → (texto, id da nota)

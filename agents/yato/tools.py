@@ -48,10 +48,12 @@ def _today() -> str:
 # ─── Helpers de resposta ─────────────────────────────────────────────────────
 
 def _ok(**kwargs) -> dict:
+    """Resposta de sucesso padrão: ``{"status": "ok", ...}``."""
     return {"status": "ok", **kwargs}
 
 
 def _err(message: str) -> dict:
+    """Resposta de erro padrão: ``{"status": "error", "message": ...}`` (mensagem em português)."""
     return {"status": "error", "message": message}
 
 

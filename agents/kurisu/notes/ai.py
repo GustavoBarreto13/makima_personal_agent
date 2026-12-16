@@ -53,6 +53,7 @@ TASKS_SCHEMA = {"type": "object", "properties": {"tasks": {"type": "array", "ite
 
 
 def _err(message: str) -> dict:
+    """Resposta de erro padrão: ``{"status": "error", "message": ...}`` (mensagem em português)."""
     return {"status": "error", "message": message}
 
 

@@ -139,3 +139,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - `agents/kurisu/notes/templates.py`: comentários (16/dez)
 - `agents/kurisu/notes/tools_links.py`: comentários (16/dez)
 - `agents/kurisu/notes/tools.py`: comentários (16/dez)
+- docstrings faltantes em marin/tools_stats, notes/git_sync, notes/ai, yato/tools, yato/tools_mobility; `routers/journal.py` conferido (100% docstring, sem edição) (16/dez)

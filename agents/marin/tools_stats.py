@@ -70,6 +70,7 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
     vira 28/fev.
     """
     def _last(y: int, m: int) -> date:
+        """Último dia do mês ``m`` de ``y`` (``monthrange`` já sabe de bissextos)."""
         return date(y, m, monthrange(y, m)[1])
 
     if month:
@@ -113,6 +114,7 @@ def compute_streaks(dates: list[str], today: date) -> dict:
 
 
 def _fmt_dm(iso: str) -> str:
+    """Converte ``AAAA-MM-DD`` em ``DD/MM`` (rótulo curto de gráfico)."""
     return f"{iso[8:]}/{iso[5:7]}"
 
 
@@ -150,6 +152,7 @@ def build_stats_payload(
     prev_label = f"{MESES[month - 1]} de {year - 1}" if month else str(year - 1)
 
     def _kpi(key: str, label_: str, value, prev, **extra) -> dict:
+        """Monta um KPI do ``StatsPayload``; sem período anterior comparável, ``prev`` vai como ``None``."""
         return {"key": key, "label": label_, "value": value, "prev": prev if has_prev else None, **extra}
 
     # Nota do MAL (0–10) vira estrelas (0–5) dividindo por 2
