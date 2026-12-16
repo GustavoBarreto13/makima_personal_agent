@@ -70,3 +70,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Kaguya: documentadas merge_tags, list_tags_with_counts, get_open_review, filter_*, with_space. Resta: Kaguya tools_projects tabela, comentários em código.
 - Varredura AST (Python): 2240 funções públicas, 0 sem docstring, 0 módulos sem docstring. Frontend: 538 arquivos .ts/.tsx, todos com comentários.
 - AGENTS.md conferidos contra o código: todos os de agentes, scheduler, notifications, mcp_servers/makima, coordinator, claude_ai, webapp, pages, hermes (tabela de arquivos, crons, webhooks, config), webapp/docs (ARCHITECTURE, DESIGN_SYSTEM débitos). Por amostra apenas: hermes (seções de ativação/WhatsApp/Discord), webapp/docs API/FRONTEND/DEPLOY, Kaguya (regras de comportamento e formatação).
+- API.md: rotas de livros que faltavam (home, favorites, like, restore, logs) documentadas; demais rotas conferidas por script (formato compacto cobre).

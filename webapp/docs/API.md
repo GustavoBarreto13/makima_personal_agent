@@ -302,6 +302,13 @@ Todos os endpoints exigem autenticação. Chamam as tools da Frieren (`agents/fr
 | `PATCH` | `/api/books/{book_id}/pages` | Atualiza o total do livro, na unidade dele (páginas, capítulos ou volumes). | Body: `UpdatePagesBody` |
 | `DELETE` | `/api/books/{book_id}` | Soft-delete do livro. | — |
 | `DELETE` | `/api/books/{book_id}/logs/{log_id}` | Remove uma sessão de leitura. | — |
+| `PATCH` | `/api/books/{book_id}/logs/{log_id}` | Edita uma sessão de leitura (só os campos enviados: página, anotação, data); com `current_page` recalcula `pages_read = current_page − page_start`. | Body: `UpdateLogBody` |
+| `POST` | `/api/books/{book_id}/logs/restore` | Desfaz a exclusão de uma sessão, regravando-a com os mesmos valores (201). | Body: `RestoreLogBody` |
+| `POST` | `/api/books/{book_id}/restore` | Desfaz a exclusão (soft delete) de um livro. | — |
+| `PATCH` | `/api/books/{book_id}/like` | Marca/desmarca o coração ("Curti") do livro. | Body: `{liked: bool}` |
+| `GET` | `/api/books/home` | Blocos da tela Início: favoritos, lendo agora, ritmo, sequência, histograma (spec 073). | — |
+| `GET` | `/api/books/favorites` | Vitrine de favoritos (até 4 livros, na ordem escolhida). | — |
+| `PUT` | `/api/books/favorites` | Substitui a vitrine inteira (máx. 4; lista vazia esvazia). | Body: `FavoritesBody` |
 
 ### Estantes
 
