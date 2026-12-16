@@ -363,6 +363,7 @@ def set_active_guide(language: str, description: str, target_concepts: Optional[
     if not clean_description:
         return {"status": "error", "message": "descrição do guia não pode ser vazia"}
 
+    # "outros" não pode ser alvo de estudo: é o balde de erros sem conceito definido
     targets = target_concepts or []
     invalid = [slug for slug in targets if slug not in _VALID_SLUGS or slug == _OUTROS_SLUG]
     if invalid:
@@ -471,8 +472,12 @@ def analisar_escrita(bullet_id: int, language: str = "en") -> dict:
             })
         concepts_ok = [_normalize_slug(s) for s in concepts_ok_raw]
 
+        # A nota vem do modelo: força o intervalo 0–100 mesmo se ele escapar
         score = int(data.get("score", 0))
         score = max(0, min(100, score))
+
+        # A partir daqui tudo é escrita; o commit único no fim garante que a análise,
+        # os eventos e as skills nascem juntos (ou nada é gravado — o except dá rollback).
 
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
@@ -524,6 +529,7 @@ def analisar_escrita(bullet_id: int, language: str = "en") -> dict:
                     WHERE language = %s AND concept_slug = %s
                 """, (language, slug))
                 prev_row = cur.fetchone()
+                # Guarda a maestria anterior para a tela mostrar a variação (subiu/caiu)
                 prev_mastery = prev_row["mastery"] if prev_row else 0.0
 
                 cur.execute("""
@@ -555,6 +561,7 @@ def analisar_escrita(bullet_id: int, language: str = "en") -> dict:
 
         return {"status": "ok", "analysis": analysis, "skills_touched": sorted(set(touched_slugs))}
     except Exception:
+        # Desfaz qualquer gravação parcial e deixa o erro subir para quem chamou
         conn.rollback()
         raise
     finally:

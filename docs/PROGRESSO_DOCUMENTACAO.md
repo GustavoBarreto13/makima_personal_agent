@@ -156,3 +156,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/marin/tools_stats.py: conferido contra AGENTS.md da Marin (docstring de módulo, funções puras, comentários) — sem edição
 - agents/yato/tools_mobility.py: comentários (ordem canônica, chave cidade+UF, cascata da estratégia, escopos de cobertura)
 - agents/yato/tools.py: comentários (órfãos de datas, snapshot só na transição, prontidão, estorno atômico)
+- agents/kurisu/tutor.py: comentários (transação única, intervalo da nota, maestria anterior); mai/tools.py e coordinator/main.py: 0 funções sem docstring (conferido)
