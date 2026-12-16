@@ -23,6 +23,7 @@ def _pasta_permitida(path: str) -> bool:
         >>> _pasta_permitida("40 Biblioteca/A.md"), _pasta_permitida("10 Diário/2026.md"), _pasta_permitida("wiki2/x.md")
         (True, False, False)
     """
+    # Comparação sem caixa; o `/` no fim evita que `wiki2/x` passe por ser prefixo de `wiki`.
     p = path.lower()
     return any(p == f.lower() or p.startswith(f.lower().rstrip("/") + "/") for f in vault_layout.rag_folders())
 
@@ -41,10 +42,13 @@ def rag_search(query: str, tema: str | None = None, tag: str | None = None, top_
         ``{"status": "ok"|"vazio"|"indisponivel", "trechos": [{texto, fonte, uri, score, note_id, section, url, tema, tags}],
         "mensagem": str|None}``.
     """
+    # Trava o tamanho do pedido (1–20): cliente externo não escolhe quanto custo gera.
     top_k = max(1, min(int(top_k or 5), 20))
+    # Só os corpora liberados para fora (padrão: biblioteca); diário e finanças nunca saem por aqui.
     corpora = config.external_corpora()
     with querylog.consumidor(consumidor):
         r = search.buscar(query, corpora=corpora, tema=tema, tag=tag, limite=top_k)
+    # Registra no log com os filtros usados (sem o texto da pergunta, só o hash), para as métricas de uso.
     querylog.registrar(fn="biblioteca", motor=r.get("motor"), query=query, status=r["status"],
                        latency_ms=(r.get("embed_ms") or 0) + (r.get("db_ms") or 0), embed_ms=r.get("embed_ms"),
                        db_ms=r.get("db_ms"), n_trechos=len(r["trechos"]),
@@ -53,6 +57,7 @@ def rag_search(query: str, tema: str | None = None, tag: str | None = None, top_
     trechos = []
     for t in r["trechos"]:
         trechos.append({
+            # Corta o trecho: limita o quanto de conteúdo sai de uma vez para o cliente externo.
             "texto": t["texto"][:config.MAX_CHARS_EXTERNO], "fonte": t["fonte"], "uri": t["uri"], "score": round(t["score"], 4),
             "note_id": t["note_id"], "section": t["section"], "url": t["url"], "tema": t["tema"], "tags": t["tags"],
         })
@@ -68,16 +73,20 @@ def rag_read_note(path: str) -> dict:
     Returns:
         ``{"status": "ok", "path", "title", "body_md"}`` ou ``{"status": "negado"|"nao_encontrada", "mensagem": str}``.
     """
+    # Aceita o `uri` do trecho como veio (`kurisu://caminho#pedaço`) e normaliza para um caminho limpo.
     path = (path or "").strip().removeprefix("kurisu://").split("#", 1)[0].strip("/")
+    # Barra caminho vazio, `..` (tentativa de sair da pasta) e qualquer pasta fora das de conhecimento.
     if not path or ".." in path.split("/") or not _pasta_permitida(path):
         return {"status": "negado", "mensagem": "Esta nota está fora da base de conhecimento acessível."}
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
+            # Junta a preferência da pasta para saber o espaço; deleted_at IS NULL exclui a lixeira.
             "SELECT n.path, n.title, n.body_md, COALESCE(p.space, 'personal') FROM kurisu_notes n "
             "LEFT JOIN kurisu_folder_prefs p ON p.path = n.folder WHERE lower(n.path) = lower(%s) AND n.deleted_at IS NULL",
             (path,),
         )
         linha = cur.fetchone()
+    # Espaço de trabalho nunca sai por aqui; a resposta é igual à de "não existe" para não revelar que a nota existe.
     if not linha or linha[3] == "work":
         return {"status": "nao_encontrada", "mensagem": "Nota não encontrada."}
     return {"status": "ok", "path": linha[0], "title": linha[1], "body_md": linha[2]}
@@ -90,6 +99,7 @@ def rag_status() -> dict:
         ``{"backend", "modelo", "chunks", "documentos", "ultimo_sync": {...}|None}`` — números agregados, sem conteúdo.
     """
     with get_conn() as conn, conn.cursor() as cur:
+        # Só números agregados dos corpora externos; nada de conteúdo.
         cur.execute("SELECT COUNT(*), COUNT(DISTINCT source_ref) FROM rag_chunks WHERE corpus = ANY(%s)", (list(config.external_corpora()),))
         chunks, docs = cur.fetchone()
         cur.execute("SELECT status, started_at, finished_at FROM rag_sync_runs ORDER BY started_at DESC LIMIT 1")
@@ -111,5 +121,6 @@ def _rag_search_mcp(query: str, tema: str | None = None, tag: str | None = None,
     return rag_search(query, tema=tema, tag=tag, top_k=top_k, consumidor="mcp_rag")
 
 
+# O FastMCP expõe a função pelo __name__: renomeamos para o cliente ver `rag_search`, sem o parâmetro interno `consumidor`.
 _rag_search_mcp.__name__ = "rag_search"
 RAG_TOOLS = [_rag_search_mcp, rag_read_note, rag_status]

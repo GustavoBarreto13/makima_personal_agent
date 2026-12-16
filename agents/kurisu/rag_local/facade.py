@@ -24,7 +24,9 @@ from agents.kurisu.recency import aplicar_recencia, garantir_slot_wiki
 
 logger = logging.getLogger("kurisu.rag_local.facade")
 
+# Só 2 workers: o shadow é observação, não pode competir com as buscas reais por CPU/conexões.
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rag-shadow")
+# Contador de comparações shadow em andamento; a trava protege o contador, que várias threads mexem ao mesmo tempo.
 _pendentes = 0
 _trava = threading.Lock()
 #: Acima disto o shadow é pulado (não deixa fila crescer se o motor local estiver lento).
@@ -42,17 +44,21 @@ def _resultado_local(query: str, fn: str, top_n: int) -> tuple[dict, dict]:
     Returns:
         ``(resposta_no_contrato, bruto_da_busca)`` — o bruto traz ``motor`` e os tempos para o log.
     """
+    # `wiki` só olha a biblioteca; `base` mistura biblioteca + memória operacional (diário, tarefas…).
     corpora = ("biblioteca",) if fn == "wiki" else config.CORPORA
+    # Busca larga (mín. 15) e corta depois: a recência reordena, então precisa de candidatos além do top_n final.
     bruto = search.buscar(query, corpora=corpora, limite=max(15, top_n * 3))
     if bruto["status"] != "ok":
         return {"status": bruto["status"], "trechos": [], "mensagem": bruto["mensagem"]}, bruto
     ordenados = aplicar_recencia(bruto["trechos"])
+    # Na busca combinada reserva um lugar para a wiki: a memória operacional é sempre recente e expulsaria a wiki do corte.
     trechos = garantir_slot_wiki(ordenados, top_n) if fn == "base" else ordenados[:top_n]
     return {"status": "ok", "trechos": trechos, "mensagem": None}, bruto
 
 
 def _log(query: str, fn: str, resposta: dict, motor: str, ms: int, bruto: dict | None = None, shadow: dict | None = None) -> None:
     """Registrar a busca em ``rag_query_log`` (sem bloquear)."""
+    # `or []` porque respostas de erro podem vir sem a chave de trechos.
     trechos = resposta.get("trechos") or []
     querylog.registrar(
         fn=fn, motor=motor, query=query, status=resposta.get("status", "erro"), latency_ms=ms,
@@ -63,6 +69,7 @@ def _log(query: str, fn: str, resposta: dict, motor: str, ms: int, bruto: dict |
 
 def _comparar(query: str, fn: str, top_n: int, resposta_vertex: dict, vertex_ms: int) -> None:
     """Tarefa em segundo plano do modo shadow: busca local + Jaccard + uma linha de log. Nunca levanta exceção."""
+    # `global` porque decrementamos o contador do módulo no `finally`.
     global _pendentes
     sombra: dict = {"vertex_ms": vertex_ms}
     try:
@@ -76,6 +83,7 @@ def _comparar(query: str, fn: str, top_n: int, resposta_vertex: dict, vertex_ms:
         sombra["erro"] = f"{type(exc).__name__}: {exc}"[:200]
         logger.warning("rag_shadow falhou: %s", exc)
     finally:
+        # Roda mesmo com erro: a linha do log da busca real nunca pode se perder, e o contador tem de voltar a descer.
         _log(query, fn, resposta_vertex, "vertex", vertex_ms, shadow=sombra)
         with _trava:
             _pendentes -= 1
@@ -94,10 +102,12 @@ def buscar(query: str, fn: str, via_vertex: Callable[[], dict], top_n: int | Non
     Returns:
         ``{status, trechos, mensagem}`` — igual ao que o Vertex devolvia.
     """
+    # `global` porque reservamos uma vaga no contador de shadows pendentes.
     global _pendentes
     modo = config.backend()
     n = top_n or _top_n()
 
+    # Modo local: responde só pelo índice próprio, sem tocar na GCP.
     if modo == "local":
         t0 = time.monotonic()
         resposta, bruto = _resultado_local(query, fn, n)
@@ -105,14 +115,17 @@ def buscar(query: str, fn: str, via_vertex: Callable[[], dict], top_n: int | Non
         return resposta
 
     t0 = time.monotonic()
+    # Vertex e shadow respondem sempre pelo Vertex; o shadow só observa o local em paralelo.
     resposta = via_vertex()
     ms = int((time.monotonic() - t0) * 1000)
     if modo == "shadow":
         with _trava:
+            # Fila cheia = motor local lento: pula o shadow desta busca em vez de acumular trabalho.
             pular = _pendentes >= MAX_PENDENTES_SHADOW
             if not pular:
                 _pendentes += 1
         if not pular:
+            # O log desta busca é gravado dentro de _comparar (com os dados do shadow), por isso retornamos já.
             _pool.submit(_comparar, query, fn, n, resposta, ms)
             return resposta
     _log(query, fn, resposta, "vertex", ms)
