@@ -472,9 +472,10 @@ Por isso, `_today()` extrai a data de `datetime.now(_TZ)`.
 ## Variáveis de ambiente necessárias
 
 ```env
-GCP_PROJECT_ID=            # ID do projeto GCP (ex.: projetos-448301)
-GCP_CREDENTIALS_JSON=      # conteúdo JSON do service account (string completa)
+DATABASE_URL=              # PostgreSQL compartilhado (obrigatória; agents/db.py)
 GOOGLE_BOOKS_API_KEY=      # (opcional) aumenta cota da Google Books API
+# O token do MyAnimeList (sync de mangás) é o mesmo da Marin — ver agents/marin/AGENTS.md.
+# GCP_* não são mais usadas aqui: eram do BigQuery, aposentado em jun/2026.
 ```
 
 ---
@@ -505,16 +506,16 @@ mal formadas).
 # coordinator/agent.py
 from agents.frieren.agent import frieren_agent
 
-# frieren_agent é adicionado à lista sub_agents da Makima
-sub_agents=[nami_agent, kaguya_agent, kurisu_agent, frieren_agent]
+# frieren_agent entra na lista de sub_agents da Makima, ao lado dos outros 10
+# domínios (a lista completa está em coordinator/agent.py::create_makima)
 ```
 
 ```python
 # coordinator/main.py
-from agents.frieren.tools import get_book_by_id, update_book_by_id
+from agents.frieren.tools import get_book_by_id, update_book_by_id, delete_book
 ```
 
-`get_book_by_id` e `update_book_by_id` são importados diretamente no main.py
+`get_book_by_id`, `update_book_by_id` e `delete_book` são importados diretamente no main.py
 para processar callbacks de botões inline sem passar pelo agente.
 
 ---
