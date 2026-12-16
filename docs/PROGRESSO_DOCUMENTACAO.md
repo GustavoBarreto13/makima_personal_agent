@@ -82,3 +82,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `webapp/docs/API.md`: nota sobre onde estão os campos dos corpos (modelos Pydantic, `/openapi.json`).
 - Pendente: leitura de comportamento das seções de Marin, Mai, Yato, Akane, Makima e Avisos do `FRONTEND.md`.
 - `FRONTEND.md`: seções de Marin (removida tabela antiga duplicada com `mr-tweaks`), Mai (TMDB v3 `api_key`, não v4 Bearer), Yato, Akane, Makima (`useAutoRefresh` agora é do DS) e Avisos conferidas contra o código. Todas as seções de shell do `FRONTEND.md` foram conferidas.
+- `agents/kaguya/AGENTS.md`: seções de foco (spec 037/062), conquistas (8 eixos), janelas do digest (20 h) e da fonte automática de hábito (70 dias), estados que não cobram e funções citadas conferidas contra o código; sem divergência.
