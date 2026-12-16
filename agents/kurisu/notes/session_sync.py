@@ -97,6 +97,7 @@ def snapshot_sessions(cur, spec: SessionTable, item_id: str) -> list[tuple]:
 def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explicit: set[str], *, noun: str = "sessão",
                    page: str = "do item") -> list[str]:
     """Gravar no agente o texto das sessões da nota. Devolve os avisos do que foi pulado."""
+    # Para cada sessão (### data) da nota: acha o registro do agente naquele dia e só grava se houver exatamente um alvo claro.
     warnings: list[str] = []
     for s in sessions:
         cur.execute(
@@ -105,6 +106,7 @@ def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explic
             (item_id, s.date),
         )
         rows = cur.fetchall()
+        # Sem registro naquele dia a nota nunca cria sessão no agente (FR-022): o texto fica só na nota, com aviso.
         if not rows:
             if s.text:
                 warnings.append(f"Não há {noun} registrada em {s.date}: o texto fica só na nota.")
@@ -117,8 +119,10 @@ def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explic
         if len(with_text) > 1:
             warnings.append(f"Há mais de uma {noun} com texto em {s.date}: edite pela página {page}.")
             continue
+        # Escolhe o registro a atualizar: o único com texto; se nenhum tem, o primeiro (a ordem vem de `prefer`).
         target = with_text[0] if with_text else rows[0]
         old = (target["text"] or "").strip()
+        # Nada mudou, ou a nota está vazia numa edição geral (não é pedido explícito de limpar): não mexe no agente.
         if s.text == old or (not s.text and "sessao" not in explicit):
             continue
         if spec.on_write:

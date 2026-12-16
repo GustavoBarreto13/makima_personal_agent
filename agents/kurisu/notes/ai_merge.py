@@ -20,8 +20,10 @@ logger = logging.getLogger(__name__)
 
 MAX_CHARS = 60_000          # nota maior que isso nem vai à IA: vira cópia de conflito
 MAX_PER_CYCLE = 8           # mesclas por ciclo (custo e tempo); o resto cai na cópia de conflito
+# Marcadores que o git deixa em arquivo conflitado; se a IA os devolver sem que existissem nas versões, a mescla é recusada.
 _MARKERS = ("<<<<<<<", "=======", ">>>>>>>")
 
+# Formato JSON que o Gemini é obrigado a devolver: só o texto da nota inteira (nada de explicação junto).
 SCHEMA = {
     "type": "object",
     "properties": {"text": {"type": "string", "description": "A nota inteira, já mesclada."}},
@@ -38,6 +40,7 @@ def enabled() -> bool:
     return os.environ.get("NOTES_AI_MERGE", "on").strip().lower() not in {"off", "0", "false", "no", "nao", "não"}
 
 
+# (função auxiliar) Conjunto das linhas não vazias, sem espaços nas pontas: base da trava "linhas em comum não somem".
 def _lines(text: str) -> set[str]:
     return {ln.strip() for ln in text.splitlines() if ln.strip()}
 
@@ -50,16 +53,19 @@ def validate(base: str | None, ours: str, theirs: str, merged: str) -> str | Non
     """
     if not merged or not merged.strip():
         return "a IA devolveu um texto vazio"
+    # Marcador só é erro se a IA o INVENTOU: se já estava numa das versões (ex.: nota sobre git), é conteúdo legítimo.
     for marker in _MARKERS:
         if any(ln.startswith(marker) for ln in merged.splitlines()) and not any(
                 ln.startswith(marker) for src in (ours, theirs) for ln in src.splitlines()):
             return "a IA deixou marcadores de conflito no texto"
     if (ours.startswith("---\n") or theirs.startswith("---\n")) and not merged.startswith("---\n"):
         return "a IA perdeu o bloco de propriedades (frontmatter)"
+    # Tamanho plausível: nem menos da metade da menor versão (perdeu conteúdo), nem mais que as duas somadas (inventou).
     if len(merged) < 0.5 * min(len(ours), len(theirs)):
         return "o texto mesclado ficou curto demais"
     if len(merged) > len(ours) + len(theirs) + 200:
         return "o texto mesclado ficou maior que as duas versões somadas"
+    # Trava principal: toda linha em que Caderno e Obsidian concordam TEM de continuar; a IA só pode mexer no que divergia.
     agreed = _lines(ours) & _lines(theirs)
     missing = agreed - _lines(merged)
     if missing:
@@ -95,11 +101,13 @@ def resolve(path: str, base: str | None, ours: str, theirs: str) -> str:
         raise MergeUnavailable("mescla por IA desligada")
     if max(len(ours), len(theirs), len(base or "")) > MAX_CHARS:
         raise MergeUnavailable("a nota é grande demais para a IA")
+    # Import tardio: o espelho Git precisa funcionar mesmo sem a IA configurada (aí cai na cópia de conflito).
     from agents.kurisu import violet_ai  # noqa: PLC0415 — lazy: o espelho funciona sem a IA configurada
     try:
         data = violet_ai.gemini_json(build_prompt(path, base, ours, theirs), SCHEMA, temperature=0.1)
     except violet_ai.VioletAIError as exc:
         raise MergeUnavailable(str(exc)) from exc
+    # Normaliza fim de linha do Windows e preserva a quebra final quando as duas versões a tinham (evita diff falso).
     merged = str(data.get("text") or "").replace("\r\n", "\n")
     if merged and ours.endswith("\n") and theirs.endswith("\n") and not merged.endswith("\n"):
         merged += "\n"

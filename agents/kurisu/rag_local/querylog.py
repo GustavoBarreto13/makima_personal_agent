@@ -30,9 +30,12 @@ from agents.kurisu.rag_local import config
 
 logger = logging.getLogger("kurisu.rag_local.querylog")
 
+# Quem pode aparecer no log (valor fora da lista vira "outro", para o painel não ganhar categorias soltas).
 CONSUMIDORES = ("hermes", "conselho", "digest", "perguntar", "mcp_rag", "api_rag", "qmd", "raio_x", "outro")
 _CONSUMER: contextvars.ContextVar[str | None] = contextvars.ContextVar("rag_consumer", default=None)
+# Fila em memória (até 1.000): a busca só deposita a linha e segue; outra thread grava no banco.
 _FILA: queue.Queue = queue.Queue(maxsize=1000)
+# Grava em lote: a cada 50 linhas ou a cada 5 s, o que vier primeiro (poucas idas ao banco).
 _LOTE = 50
 _INTERVALO_S = 5.0
 _thread: threading.Thread | None = None
@@ -69,6 +72,7 @@ def hash_pergunta(pergunta: str) -> str:
         >>> len(hash_pergunta("x"))
         64
     """
+    # Minúsculas e espaços normalizados: "Oi  Mundo" e "oi mundo" contam como a mesma pergunta; o sal impede reverter o hash.
     normal = " ".join((pergunta or "").lower().split())
     sal = os.environ.get("RAG_QUERY_SALT", "makima-rag")
     return hashlib.sha256(f"{sal}\x1f{normal}".encode("utf-8")).hexdigest()
@@ -101,6 +105,7 @@ def registrar(*, fn: str, motor: str | None, query: str, status: str, latency_ms
         "shadow": json.dumps(shadow) if shadow else None,
     }
     try:
+        # put_nowait: com a fila cheia descarta (e conta) em vez de travar a resposta da busca.
         _FILA.put_nowait(linha)
         _garantir_thread()
     except queue.Full:

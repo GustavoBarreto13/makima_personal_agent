@@ -22,6 +22,7 @@ import psycopg2.extras
 from agents.kurisu.notes import mdparse, paths
 
 
+# (auxiliar) Normaliza acentos para a forma NFC e põe em minúsculas, para "Café" digitado de dois jeitos ser o mesmo.
 def _nfc_lower(text: str) -> str:
     return unicodedata.normalize("NFC", text or "").lower()
 
@@ -33,6 +34,7 @@ def key_of_path(path: str) -> str:
 
 def resolve_target(cur, target: str, source_folder: str = "") -> str | None:
     """Id da nota ativa a que ``[[target]]`` se refere, ou ``None`` se não existe."""
+    # 1) acha as candidatas pelo nome do arquivo (link_key); 2) se o link traz pasta, exige o caminho; 3) senão prefere a nota da mesma pasta.
     key = mdparse.link_key(target)
     if not key:
         return None
@@ -60,6 +62,7 @@ def is_ambiguous(cur, key: str, note_id: str) -> bool:
 
 def write_links(cur, note_id: str, body: str, folder: str) -> int:
     """Regravar os links da nota a partir do texto (apaga e insere). Devolve quantos links distintos ficaram."""
+    # Estratégia "apaga e regrava": mais simples que diffar e sempre reflete o texto atual da nota (tudo na transação do salvamento).
     cur.execute("DELETE FROM kurisu_note_links WHERE source_id = %s", (note_id,))
     rows: list[tuple] = []
     seen: set[tuple] = set()
@@ -72,6 +75,7 @@ def write_links(cur, note_id: str, body: str, folder: str) -> int:
             continue  # ![[anexos/x.png]] é um arquivo, não uma nota: não vira link pendente nem entra nos backlinks
         kind = "embed" if link["embed"] else "wikilink"
         heading = link["heading"] or ""
+        # O mesmo alvo repetido no texto conta uma vez só (por tipo e cabeçalho), senão os backlinks viram lista duplicada.
         ident = (target, kind, heading)
         if ident in seen:
             continue
