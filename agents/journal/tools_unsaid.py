@@ -117,6 +117,9 @@ def list_all_unsaid(
                 "AND pl.entity_id = u.id::text AND pl.person_id = %(pid)s)"
                 if person_id else ""
             )
+            # Filtros opcionais no padrão "(:x IS NULL OR coluna = :x)": quando o
+            # parâmetro vem vazio, a condição vira sempre verdadeira e é ignorada.
+            # Assim uma única query atende todas as combinações de filtro.
             cur.execute(f"""
                 SELECT {_columns(cur)} {_FROM}
                 WHERE (%(status)s::text IS NULL OR u.status = %(status)s)
@@ -127,10 +130,13 @@ def list_all_unsaid(
                 ORDER BY p.date DESC, u.created_at DESC
                 LIMIT %(limit)s
             """, {
+                # Valores fora da lista permitida viram None (= sem filtro), em vez de erro
                 "status": status if status in STATUSES else None,
                 "reason": reason if reason in REASONS else None,
                 "before": before, "q": q or None, "qlike": f"%{q}%" if q else None,
-                "pid": person_id, "limit": max(1, min(int(limit), 200)),
+                "pid": person_id,
+                # Limite preso entre 1 e 200 para ninguém pedir a tabela inteira
+                "limit": max(1, min(int(limit), 200)),
             })
             return [_serialize(r) for r in cur.fetchall()]
     finally:
@@ -180,6 +186,7 @@ def create_unsaid(
     Returns:
         ``{"status": "ok", "unsaid": {...}}`` ou ``{"status": "error", "message": str}``.
     """
+    # Validação antes de abrir conexão: falha barata e sem tocar no banco
     if reason not in REASONS:
         return {"status": "error", "message": f"motivo deve ser um de {', '.join(REASONS)}"}
     if not recipient.strip() or not body.strip():
@@ -193,6 +200,7 @@ def create_unsaid(
                 VALUES (%s, %s, %s, %s, %s) RETURNING id
             """, (page_id, recipient.strip(), body, reason, (why or "").strip() or None))
             new_id = cur.fetchone()["id"]
+            # Vínculo com a Komi na MESMA transação do INSERT: ou grava tudo ou nada
             if person_ids:
                 # Import lazy: evita ciclo agents.journal → agents.komi → agents.journal
                 from agents.komi.integration import link_people  # noqa: PLC0415
@@ -201,6 +209,7 @@ def create_unsaid(
         conn.commit()
         return {"status": "ok", "unsaid": item}
     except psycopg2.errors.ForeignKeyViolation:
+        # A página (dia) informada não existe: desfaz e devolve erro legível
         conn.rollback()
         return {"status": "error", "message": "page_id não encontrado"}
     finally:
@@ -218,6 +227,7 @@ def update_unsaid(unsaid_id: int, person_ids: list[str] | None = None, **fields)
     Returns:
         ``{"status": "ok", "unsaid": {...}}`` ou ``{"status": "error", "message": str}``.
     """
+    # Só campos da lista fixa passam; qualquer outro é ignorado em silêncio
     updates = {k: v for k, v in fields.items() if k in _UPDATABLE}
     if "reason" in updates and updates["reason"] not in REASONS:
         return {"status": "error", "message": f"motivo deve ser um de {', '.join(REASONS)}"}
@@ -225,11 +235,13 @@ def update_unsaid(unsaid_id: int, person_ids: list[str] | None = None, **fields)
         if obrigatorio in updates and not str(updates[obrigatorio] or "").strip():
             return {"status": "error", "message": f"{obrigatorio} não pode ficar vazio"}
     if "why" in updates:
+        # "why" é opcional: texto vazio vira NULL no banco
         updates["why"] = (updates["why"] or "").strip() or None
 
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # FOR UPDATE trava a linha até o commit, evitando edições simultâneas
             cur.execute("SELECT 1 FROM journal_unsaid WHERE id = %s FOR UPDATE", (unsaid_id,))
             if cur.fetchone() is None:
                 return {"status": "error", "message": "registro não encontrado"}
@@ -240,6 +252,7 @@ def update_unsaid(unsaid_id: int, person_ids: list[str] | None = None, **fields)
                     f"UPDATE journal_unsaid SET {sets}, updated_at = NOW() WHERE id = %s",
                     [*updates.values(), unsaid_id],
                 )
+            # None = "não mexa nas pessoas"; lista (mesmo vazia) = substitui o conjunto
             if person_ids is not None:
                 from agents.komi.integration import sync_people  # noqa: PLC0415
                 sync_people(cur, "journal_unsaid", unsaid_id, person_ids)
@@ -266,6 +279,7 @@ def resolve_unsaid(unsaid_id: int, status: str, outcome_note: str | None = None)
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # "kept" reabre: apaga a nota de desfecho e a data de resolução
             reaberto = status == "kept"
             cur.execute("""
                 UPDATE journal_unsaid
@@ -299,6 +313,8 @@ def delete_unsaid(unsaid_id: int) -> dict:
             cur.execute("DELETE FROM journal_unsaid WHERE id = %s RETURNING id", (unsaid_id,))
             if cur.fetchone() is None:
                 return {"status": "error", "message": "registro não encontrado"}
+            # SAVEPOINT: se person_links não existir (Komi não instalada), o erro
+            # desfaz só este trecho e o DELETE principal continua valendo.
             try:
                 cur.execute("SAVEPOINT limpa_vinculos")
                 cur.execute(
