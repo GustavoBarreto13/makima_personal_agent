@@ -113,3 +113,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `webapp/backend/chat_threads.py`: comentários inline (16/dez)
 - `scripts/migrate_financings_to_loans.py`: comentários inline (16/dez)
 - `agents/nami/tools_stats.py`: comentários inline (16/dez)
+- `agents/akane/showtimes/cinemas.py`: comentários inline (16/dez)
