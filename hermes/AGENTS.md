@@ -1,7 +1,7 @@
 # AGENTS.md — hermes/
 
 Arquivos versionados do Hermes Agent (spec 064), **em produção**: o Hermes atende
-Telegram, WhatsApp, Discord e o chat do app (`hermes:v0.20.0`, container `makima-hermes`,
+Telegram, WhatsApp, Discord e o chat do app (imagem `nousresearch/hermes-agent:latest` — o `config.yaml` foi conferido contra a v0.20.0 —, container `makima-hermes`,
 app própria no Dokploy via `docker-compose.hermes.yml`). Estes arquivos **são lidos** pelo
 bot, por bind mount somente leitura:
 
@@ -102,7 +102,7 @@ agentes, elas passaram a morar no volume `hermes_data` (coberto pelo backup diá
 4. Validar o tool-calling do `gemini-4-hydrogen` com o roteiro de "Validação de tool-calling em
    produção" (se falhar, trocar `model.model` para `gemini-3.6-flash`).
 
-Conferências pós-deploy: `docker exec makima-hermes ls /opt/data/skills` (12 pastas);
+Conferências pós-deploy: `docker exec makima-hermes ls /opt/data/skills` (as 12 de domínio + as meta-skills/crons/webhooks já copiadas; a semente no git tem 20 pastas);
 `hermes prompt-size` (índice de skills > 0, listagem com descrição); `hermes mcp list` sem `legacy`;
 `hermes config get display --json`. Nunca rodar `hermes config get mcp_servers…` (imprime o token).
 
@@ -536,7 +536,7 @@ nome da conta ("Itaú") via `list_accounts()` primeiro**, exatamente o comportam
 documentado em `skills/nami-financas/SKILL.md` ("use list_accounts() para resolver
 nomes"). Resultado real do banco (`saldo_atual: 0.0`) confirmado via trace, não chute.
 
-**Decisão**: `hermes/config.yaml` usa `model.model: gemini-3.6-flash`, não
+**Decisão (09/ago; superada depois — hoje `model.model` é `gemini-4-hydrogen` e o `gemini-3.6-flash` virou `fallback_model`, ver "Reforma de dez/2026")**: `hermes/config.yaml` usava `model.model: gemini-3.6-flash`, não
 `gemini-2.5-flash` — mais confiável nos testes acima, e evita de quebra a migração
 forçada do 2.5-flash, que **desliga em 16/out/2026** (achado à parte da pesquisa —
 afeta o projeto inteiro, não só o Hermes; migrar os agentes ADK do `coordinator/` é uma
