@@ -432,6 +432,8 @@ Acionado quando o usuário quer gerenciar/ver detalhes de um livro.
 | 📝 Nota | `fm_note:<id>` | Remove teclado, pede input de texto livre |
 | ✅ Marcar como lido | `fm_finish:<id>` | Marca como lido com data de hoje |
 | ⬅️ Voltar | `fm_back:<id>` | Recarrega e exibe menu principal |
+| 🗑️ Apagar livro | `fm_delete:<id>` | Pede confirmação (botões Confirmar/Cancelar) antes de apagar |
+| ✅ Confirmar | `fm_delete_confirm:<id>` | Soft delete do livro (`delete_book`) e remove o teclado |
 | ❌ Fechar | `fm_cancel` | Remove teclado inline |
 
 **Estado pendente (nota):** quando o usuário clica em "📝 Nota", o coordinator armazena
