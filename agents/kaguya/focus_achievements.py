@@ -48,10 +48,12 @@ class Achievement(TypedDict):
 # ---------------------------------------------------------------------------
 # Catálogo fixo — eixo -> lista de (id, name, description, icon, threshold)
 # ---------------------------------------------------------------------------
+# Cada lista abaixo é um "degrau" de conquista: bater o número desbloqueia o badge daquele degrau.
 _SESSION_MILESTONES = [1, 10, 50, 100, 250, 500]
 _HOUR_MILESTONES = [10, 50, 100]  # em horas
 _STREAK_MILESTONES = [3, 7, 30, 100]  # em dias
 _LONG_SESSION_MILESTONES = [60, 90]  # minutos numa única sessão
+# "Dia intenso" tem dois critérios independentes: quantidade de sessões e minutos somados no dia.
 _INTENSE_DAY_SESSIONS = 4
 _INTENSE_DAY_MINUTES = 4 * 60
 _FIDELITY_MINUTES = 10 * 60  # 10h numa mesma lista
@@ -75,6 +77,7 @@ def _mk(id_, name, description, icon, axis, unlocked, unlocked_at, progress, tar
         "axis": axis,
         "unlocked": unlocked,
         "unlocked_at": unlocked_at,
+        # O progresso é limitado ao alvo para a barra da tela nunca passar de 100%.
         "progress": min(progress, target),
         "target": target,
     }
@@ -86,6 +89,7 @@ def _session_count_badges(completed: list[dict]) -> list[Achievement]:
     out = []
     for threshold in _SESSION_MILESTONES:
         unlocked = total >= threshold
+        # A conquista nasceu no dia da N-ésima sessão (a lista já vem em ordem cronológica).
         unlocked_at = completed[threshold - 1]["date_local"] if unlocked else None
         out.append(_mk(
             f"sessions_{threshold}", f"{threshold} sessões",
@@ -104,6 +108,7 @@ def _hour_badges(completed: list[dict]) -> list[Achievement]:
         unlocked = total_min >= target_min
         unlocked_at = None
         if unlocked:
+            # Soma corrida até cruzar o alvo: a data é a da sessão que fez o total passar do limite.
             running = 0
             for s in completed:
                 running += s.get("duration_focused_min") or 0
@@ -130,12 +135,13 @@ def _streak_badges(day_totals: dict[str, FS.DayStats]) -> list[Achievement]:
         unlocked = best >= threshold
         unlocked_at = None
         if unlocked:
+            # Varre os dias em ordem; dia consecutivo (diferença de 1) continua a sequência, senão uma nova começa.
             run_start = None
             prev_day = None
             for d_str in days_sorted:
                 d = date.fromisoformat(d_str)
                 if prev_day is not None and (d - prev_day).days == 1:
-                    pass
+                    pass  # continua a mesma sequência (run_start não muda)
                 else:
                     run_start = d
                 if (d - run_start).days + 1 >= threshold:
@@ -158,6 +164,7 @@ def _long_session_badges(completed: list[dict]) -> list[Achievement]:
         unlocked = best >= threshold
         unlocked_at = None
         if unlocked:
+            # `next` pega a primeira sessão que atingiu a duração (existe, pois `unlocked` é True).
             unlocked_at = next(
                 s["date_local"] for s in completed if (s.get("duration_focused_min") or 0) >= threshold
             )
@@ -199,6 +206,7 @@ def _intense_day_badges(day_totals: dict[str, FS.DayStats]) -> list[Achievement]
 
 def _hour_of_day_badges(completed: list[dict]) -> list[Achievement]:
     """Concluir uma sessão bem cedo (<6h) ou bem tarde (>=23h)."""
+    # `hour_local` ausente cai em 12 (meio-dia) de propósito: sem hora conhecida, não conta como madrugada nem coruja.
     early = next((s for s in completed if s.get("hour_local", 12) < 6), None)
     late = next((s for s in completed if s.get("hour_local", 12) >= 23), None)
     return [
@@ -219,6 +227,7 @@ def _resilience_badge(sessions: list[dict]) -> Achievement:
     """Concluir uma sessão no MESMO DIA em que uma outra foi cancelada/abandonada —
     reconhece voltar ao foco depois de falhar, não só nunca falhar.
     """
+    # Marca, por dia, se houve sessão concluída e se houve falha (cancelada/abandonada).
     by_day: dict[str, dict] = {}
     for s in sessions:
         day = s["date_local"]
@@ -240,6 +249,7 @@ def _resilience_badge(sessions: list[dict]) -> Achievement:
 
 def _fidelity_badge(completed: list[dict]) -> Achievement:
     """10h acumuladas numa MESMA lista (`project_id`) — fidelidade a um projeto."""
+    # Minutos acumulados por lista; sessões avulsas (sem projeto) não contam para fidelidade.
     running: dict = {}
     unlocked_at = None
     best_total = 0
@@ -272,6 +282,7 @@ def evaluate(sessions: list[dict], today: date) -> list[Achievement]:
     Returns:
         Lista de `Achievement`, na ordem do catálogo (não ordenada por desbloqueio).
     """
+    # Concluídas servem à maioria dos eixos; `sessions` inteiro só à resiliência (precisa ver as falhas).
     completed = _completed(sessions)
     day_totals = FS.aggregate_by_day(sessions)
 
