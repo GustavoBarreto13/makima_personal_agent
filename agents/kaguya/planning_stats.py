@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Iterable, Optional, Sequence
 
+# Nomes na ordem de `date.weekday()` (0 = segunda ... 6 = domingo).
 WEEKDAY_NAMES = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 
 
@@ -23,14 +24,18 @@ def period_bounds(year: int, month: Optional[int] = None) -> tuple[date, date]:
     """Primeiro e último dia (inclusive) do ano ou do mês pedido."""
     if month:
         start = date(year, month, 1)
+        # Último dia = primeiro dia do mês seguinte menos 1 dia. `(month == 12)` soma 1 ao ano
+        # em dezembro e `(month % 12) + 1` faz 12 virar 1 (janeiro).
         end = (date(year + (month == 12), (month % 12) + 1, 1)) - timedelta(days=1)
         return start, end
+    # Sem mês: o ano inteiro.
     return date(year, 1, 1), date(year, 12, 31)
 
 
 def daterange(start: date, end: date) -> Iterable[date]:
     """Gera cada dia do intervalo, do início ao fim (inclusive)."""
     d = start
+    # `yield` entrega um dia por vez (gerador): não monta a lista toda na memória.
     while d <= end:
         yield d
         d += timedelta(days=1)
@@ -50,12 +55,14 @@ def on_time_split(completions: Sequence[dict]) -> dict:
     """
     on_time = late = no_due = 0
     for c in completions:
+        # Sem prazo não entra na conta de pontualidade (só é contada à parte).
         if c.get("due_date") is None:
             no_due += 1
         elif c["completed_day"] <= c["due_date"]:
             on_time += 1
         else:
             late += 1
+    # Só tarefas com prazo entram no percentual; sem nenhuma, devolve None (não 0%).
     with_due = on_time + late
     return {
         "on_time": on_time, "late": late, "no_due": no_due,
@@ -76,13 +83,18 @@ def monthly_counts(completions: Sequence[dict], year: int) -> list[dict]:
 
 def best_streak(days: Iterable[date], today: date) -> tuple[int, int]:
     """(maior sequência, sequência atual) de dias corridos com atividade; a atual vale até ontem."""
+    # `set` remove dias repetidos (várias conclusões no mesmo dia contam como um dia).
     ordered = sorted(set(days))
+    # `run` = tamanho da sequência em andamento; `best` = recorde.
     best = run = 0
     prev = None
     for d in ordered:
+        # Dia seguinte ao anterior continua a sequência; senão ela recomeça em 1.
         run = run + 1 if prev is not None and (d - prev).days == 1 else 1
         best = max(best, run)
         prev = d
+    # Sequência ATUAL: anda de trás pra frente a partir de hoje. Se hoje ainda não tem
+    # conclusão, começa de ontem (a sequência só "quebra" quando o dia termina sem nada).
     have = set(ordered)
     cursor = today if today in have else today - timedelta(days=1)
     current = 0
@@ -94,12 +106,15 @@ def best_streak(days: Iterable[date], today: date) -> tuple[int, int]:
 
 def ranking(items: Iterable[Optional[str]], top: int = 8) -> list[dict]:
     """Top-N por frequência: ``[{"label", "count"}]`` (ignora vazios; desempate alfabético)."""
+    # `if i` descarta vazios/None. Ordena por contagem decrescente e, no empate, por nome (sem
+    # diferenciar maiúsculas) para o resultado ser sempre o mesmo.
     c = Counter(i for i in items if i)
     return [{"label": k, "count": n} for k, n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:top]]
 
 
 def weekday_distribution(days: Iterable[date]) -> list[dict]:
     """Conclusões por dia da semana (segunda…domingo), zero-fill."""
+    # "Zero-fill": dias sem conclusão aparecem com 0 para o gráfico ter sempre 7 barras.
     c = Counter(d.weekday() for d in days)
     return [{"bucket": WEEKDAY_NAMES[i], "count": c.get(i, 0)} for i in range(7)]
 
@@ -112,6 +127,7 @@ def hour_distribution(hours: Iterable[int]) -> list[dict]:
 
 def lead_time_days(completions: Sequence[dict]) -> Optional[float]:
     """Mediana de dias entre criar e concluir (``created_day`` → ``completed_day``)."""
+    # Mediana (não média): poucas tarefas muito antigas não distorcem o resultado.
     gaps = [(c["completed_day"] - c["created_day"]).days for c in completions if c.get("created_day")]
     return float(median(gaps)) if gaps else None
 
@@ -129,8 +145,10 @@ def plan_vs_done(plans: Sequence[dict], completed_on: dict[int, date]) -> dict:
         ``{"planned", "done", "rate", "by_weekday": [{"bucket","planned","done","rate"}], "by_day": {...}}``
         — ``done`` conta o que foi concluído **no dia planejado** (ou antes dele).
     """
+    # `seen` evita contar duas vezes o mesmo par (tarefa, dia) caso o evento tenha sido repetido.
     seen = set()
     planned = done = 0
+    # Acumuladores [planejadas, feitas] por dia da semana e por data.
     by_wd: dict[int, list[int]] = defaultdict(lambda: [0, 0])
     by_day: dict[date, list[int]] = defaultdict(lambda: [0, 0])
     for p in plans:
@@ -138,6 +156,7 @@ def plan_vs_done(plans: Sequence[dict], completed_on: dict[int, date]) -> dict:
         if key in seen:
             continue
         seen.add(key)
+        # "Feita" = concluída no dia planejado ou ANTES dele (adiantar também é cumprir o plano).
         ok = p["task_id"] in completed_on and completed_on[p["task_id"]] <= p["day"]
         planned += 1
         done += ok
@@ -173,10 +192,13 @@ def pushed_tasks(events: Sequence[dict], titles: dict[int, str], top: int = 8) -
     """
     c: Counter = Counter()
     for e in events:
+        # `from_value` preenchido = já havia uma data anterior, ou seja, a tarefa foi MOVIDA
+        # (a primeira colocação no Meu Dia / primeira data não é "empurrar").
         if e["kind"] == "rescheduled" and e.get("from_value"):
             c[e["task_id"]] += 1
         elif e["kind"] == "my_day_in" and e.get("from_value"):
             c[e["task_id"]] += 1
+    # Mais empurradas primeiro; o id desempata para a ordem ser estável.
     ordered = sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
     return {
         "top": [{"task_id": tid, "title": titles.get(tid, f"#{tid}"), "count": n} for tid, n in ordered],
@@ -195,12 +217,14 @@ def estimate_accuracy(rows: Sequence[dict]) -> dict:
         ``{"n", "estimated_min", "focused_min", "ratio", "bias_pct"}`` — ``ratio`` = real ÷ estimado
         (``1.4`` = leva 40% mais do que se estima); ``bias_pct`` é esse desvio em porcentagem.
     """
+    # Só entram tarefas com estimativa E tempo de foco positivos (sem os dois não há comparação).
     pairs = [(r["estimated_min"], r["focused_min"]) for r in rows
              if (r.get("estimated_min") or 0) > 0 and (r.get("focused_min") or 0) > 0]
     if not pairs:
         return {"n": 0, "estimated_min": 0, "focused_min": 0, "ratio": None, "bias_pct": None}
     est = sum(p[0] for p in pairs)
     real = sum(p[1] for p in pairs)
+    # ratio > 1: leva mais tempo que o estimado; < 1: termina antes.
     ratio = real / est
     return {"n": len(pairs), "estimated_min": est, "focused_min": real,
             "ratio": round(ratio, 2), "bias_pct": round((ratio - 1) * 100)}
@@ -218,19 +242,23 @@ def overload_days(planned_min: dict[date, int], free_min: dict[date, int]) -> di
     """
     over = []
     for d, planned in planned_min.items():
+        # Sem informação de tempo livre do dia, não dá para afirmar sobrecarga: ignora.
         free = free_min.get(d)
         if free is not None and planned > free:
             over.append({"day": d, "planned_min": planned, "free_min": free, "over_min": planned - free})
+    # Piores dias primeiro; devolve só os 5 mais críticos.
     over.sort(key=lambda x: -x["over_min"])
     return {"days_planned": len(planned_min), "days_over": len(over), "worst": over[:5]}
 
 
 def age_buckets(open_tasks: Sequence[dict], today: date) -> list[dict]:
     """Idade das pendências abertas (dias desde a criação): 0–7, 8–30, 31–90, 90+."""
+    # Faixas (limite superior em dias, rótulo); o último limite enorme funciona como "sem teto".
     edges = [(7, "até 1 semana"), (30, "1 semana a 1 mês"), (90, "1 a 3 meses"), (10**9, "mais de 3 meses")]
     counts = [0] * len(edges)
     for t in open_tasks:
         age = (today - t["created_day"]).days
+        # Cai na primeira faixa cujo limite comporta a idade e para (`break`).
         for i, (limit, _) in enumerate(edges):
             if age <= limit:
                 counts[i] += 1
@@ -258,6 +286,8 @@ def build_insights(planning: dict) -> list[dict]:
         """Acrescenta um achado de planejamento (chave, gravidade, texto e ação sugerida) à lista."""
         out.append({"key": key, "severity": severity, "text": text, "action": action})
 
+    # Cada bloco abaixo exige uma amostra mínima (10 planejadas, 5 estimativas...) para não
+    # tirar conclusão de pouquíssimos dados.
     plan = planning.get("plan") or {}
     if plan.get("planned", 0) >= 10 and plan.get("rate") is not None:
         if plan["rate"] < 50:
@@ -311,6 +341,7 @@ def build_insights(planning: dict) -> list[dict]:
         add("waiting", "info", f"{planning['waiting_no_followup']} tarefa(s) aguardando sem data de cobrança.",
             "Defina um follow-up para cada uma.")
 
+    # Mais grave primeiro (a ordenação do Python é estável: dentro da mesma gravidade mantém a ordem).
     order = {"alert": 0, "warn": 1, "info": 2}
     out.sort(key=lambda i: order[i["severity"]])
     return out
