@@ -33,15 +33,17 @@ function ReflectStream() {
   // Contadores de "sortear de novo" por seção; mudar o número refaz só aquela busca.
   const [reroll, setReroll] = useState({ prompt: 0, gem: 0, idea: 0, memory: 0 })
   const { state, retry } = useLoad(() => violetApi.reflect(v.today, v.prefs.pins, reroll), [v.today, v.prefs.pins.join(','), reroll, v.rev])
-  const [settings, setSettings] = useState(false)
-  const [answer, setAnswer] = useState('')
+  const [settings, setSettings] = useState(false)  // abre a folha de seções (liga/desliga e fixa tags/pessoas)
+  const [answer, setAnswer] = useState('')          // texto digitado na resposta da pergunta do dia
   const [answering, setAnswering] = useState(false)
   // Seções ocultas nas configurações não são desenhadas.
   const show = (s: ReflectSection) => !v.prefs.hiddenSections.includes(s)
+  // Sorteia de novo só a seção pedida: somar 1 muda a chave da busca e o servidor devolve outra escolha.
   const bump = (k: keyof typeof reroll) => setReroll((r) => ({ ...r, [k]: r[k] + 1 }))
 
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={4} label="Separando o que reler…" /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
+  // r: tudo que o servidor montou para hoje (pergunta, gema, ideia, foco, ontem, semana, fixados, ano atrás, memory lane).
   const r = state.data
 
   // A resposta vira um momento de hoje ("pergunta" — resposta), colocado depois do último (posição +1000, espaçada
@@ -76,6 +78,7 @@ function ReflectStream() {
         actions={<Button variant="ghost" icon="prefs" onClick={() => setSettings(true)}>Seções</Button>}
       />
 
+      {/* Revisão semanal em destaque no topo (só até 2 dias depois do fim da semana). */}
       {showWeekly && weekly && (
         <section className={`vl-card vl-weekly vl-tone-${weekly.tone ?? 'guia'}`}>
           <header className="vl-card-head"><Icon name="weekly-review" size={16} /><h3>Revisão da semana</h3><span className="vl-muted ds-mono">{fmtRange(weekly.week_start, weekly.week_end)}</span>{weekly.tone === 'tapa_na_cara' && <span className="vl-pill vl-pill-warn">tapa na cara</span>}</header>
@@ -84,6 +87,7 @@ function ReflectStream() {
         </section>
       )}
 
+      {/* Pergunta do dia: a resposta vira um momento no diário de hoje. */}
       {show('prompt') && (
         <section className="vl-card vl-prompt">
           <header className="vl-card-head"><Icon name="quote" size={16} /><h3>Pergunta do dia</h3><span className="vl-spacer" />
@@ -94,6 +98,7 @@ function ReflectStream() {
         </section>
       )}
 
+      {/* Gema e ideia do dia lado a lado: trechos antigos sorteados (marcados como Sabedoria / Ideia). */}
       {(show('gem') || show('idea')) && (
         <div className="vl-twocol">
           {show('gem') && <Pick title="Gema do dia" icon="wisdom" item={r.gem} empty="Marque um momento como Sabedoria e ele pode aparecer aqui." onRoll={() => bump('gem')} />}
@@ -101,6 +106,7 @@ function ReflectStream() {
         </div>
       )}
 
+      {/* Foco: metas da Kaguya, com progresso e prazo; o clique abre a meta no app da Kaguya. */}
       {show('focus') && r.focus.length > 0 && (
         <section className="vl-card">
           <header className="vl-card-head"><Icon name="goal" size={16} /><h3>Foco</h3><span className="vl-muted">metas da Kaguya</span></header>
@@ -114,6 +120,7 @@ function ReflectStream() {
         </section>
       )}
 
+      {/* Ontem: prévia do que foi escrito ou convite para escrever. */}
       {show('yesterday') && (
         <section className="vl-card">
           <header className="vl-card-head"><Icon name="days" size={16} /><h3>Ontem</h3><span className="vl-muted ds-mono">{fmtDate(r.yesterday.date)}</span></header>
@@ -125,6 +132,7 @@ function ReflectStream() {
 
       {show('week') && r.week && <WeekCard week={r.week} />}
 
+      {/* Fixados: frequência de tags/pessoas escolhidas nos últimos 30 dias (uma barrinha por dia). */}
       {show('pins') && (
         <section className="vl-card">
           <header className="vl-card-head"><Icon name="pin" size={16} /><h3>Fixados · 30 dias</h3><span className="vl-spacer" /><Button size="sm" variant="ghost" icon="add" onClick={() => setSettings(true)}>Fixar</Button></header>
@@ -143,6 +151,7 @@ function ReflectStream() {
         </section>
       )}
 
+      {/* Um ano atrás: o mesmo dia de 12 meses antes, se houver texto. */}
       {show('yearAgo') && r.year_ago && (
         <section className="vl-card">
           <header className="vl-card-head"><Icon name="history" size={16} /><h3>Um ano atrás</h3><span className="vl-muted ds-mono">{fmtDateLong(r.year_ago.date)}</span></header>
@@ -150,6 +159,7 @@ function ReflectStream() {
         </section>
       )}
 
+      {/* Memory lane: um dia qualquer do passado, sorteado (o dado sorteia outro). */}
       {show('memory') && (
         <section className="vl-card">
           <header className="vl-card-head"><Icon name="dice" size={16} /><h3>Memory lane</h3><span className="vl-spacer" />
@@ -208,6 +218,7 @@ export function DayPreview({ entry }: { entry: DayEntry }) {
 /** Resumo da semana: destaques, sabedorias, ideias e gratidões agrupados. */
 function WeekCard({ week }: { week: NonNullable<ReflectPayload['week']> }) {
   const v = useViolet()
+  // Monta um bloco (ex.: "Destaques") com até 5 linhas clicáveis; devolve false (nada na tela) se não houver itens.
   const list = (title: string, items: { id: number; content: string; date: string }[], icon: 'highlight' | 'wisdom' | 'idea' | 'heart') => items.length > 0 && (
     <div className="vl-weekgroup">
       <h4><Icon name={icon} size={13} />{title}</h4>
@@ -218,6 +229,7 @@ function WeekCard({ week }: { week: NonNullable<ReflectPayload['week']> }) {
       ))}
     </div>
   )
+  // Semana sem nenhuma marcação: mostra a mensagem de "nada ainda" em vez de blocos vazios.
   const empty = !week.highlights.length && !week.wisdom.length && !week.ideas.length && !week.favorites.length && !week.new_people.length && !week.new_tags.length && !week.refs.length
   return (
     <section className="vl-card">
@@ -258,7 +270,7 @@ function ReflectSettings({ onClose }: { onClose: () => void }) {
   const v = useViolet()
   const tags = useLoad(() => violetApi.mentions('tag'), [])
   const people = useLoad(() => violetApi.mentions('person'), [])
-  const [pick, setPick] = useState('')
+  const [pick, setPick] = useState('')  // opção escolhida no seletor de fixar ("tag:treino" ou "person:<id>")
   // Opções de fixar: etiquetas e pessoas ainda não fixadas (até 30 de cada para a lista não crescer demais).
   const options = useMemo(() => {
     const t = tags.state.status === 'ok' ? tags.state.data : []
@@ -304,18 +316,21 @@ function ReflectSettings({ onClose }: { onClose: () => void }) {
 function WeeklyReviewView({ week }: { week: string }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.weeklyReview(week), [week])
+  // undefined = ainda vale a revisão carregada do servidor; depois de gerar/atualizar, guardamos a nova aqui.
   const [review, setReview] = useState<WeeklyReview | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
   const r = review !== undefined ? review : state.data.review
 
+  // Pede ao servidor para escrever a revisão agora (a IA lê a semana inteira, por isso demora).
   async function generate() {
     setBusy(true)
     try { setReview((await violetApi.generateWeeklyReview(week)).review) }
     catch (e) { toast(e instanceof Error ? e.message : 'Não consegui gerar a revisão.', { tone: 'error' }) }
     setBusy(false)
   }
+  // Transforma o compromisso de índice i em tarefa na Kaguya e grava o vínculo (task_id) na revisão.
   async function toTask(i: number) {
     if (!r) return
     try {
@@ -336,6 +351,7 @@ function WeeklyReviewView({ week }: { week: string }) {
       ) : (
         <article className={`vl-card vl-weekly vl-tone-${r.tone ?? 'guia'}`}>
           <header className="vl-card-head"><Icon name="weekly-review" size={16} /><h3>Revisão da semana</h3><span className="vl-muted ds-mono">{fmtRange(r.week_start, r.week_end)}</span>{r.tone === 'tapa_na_cara' && <span className="vl-pill vl-pill-warn">tapa na cara</span>}</header>
+          {/* Números da semana; cada um só aparece se o servidor calculou. */}
           <div className="vl-kpis">
             {r.metrics.forca != null && <div className="vl-kpi"><b>{r.metrics.forca}%</b><span>força {r.metrics.forca_antes != null && `(antes ${r.metrics.forca_antes}%)`}</span></div>}
             {r.metrics.dias_escritos != null && <div className="vl-kpi"><b>{r.metrics.dias_escritos}</b><span>dias escritos</span></div>}

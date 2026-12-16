@@ -226,3 +226,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 45 (frontend): marin/components/Shelves.tsx, akane/screens/Lists.tsx (frieren/screens/Shelves.tsx já estava documentado) (tsc ok; marin+akane testes verdes)
 - lote 46 (frontend): marin/components/LogForm.tsx, komi/components/PersonForm.tsx (tsc ok; marin+komi 18 arq/198 testes)
 - lote 47 (frontend): marin/screens/Lists.tsx, marin/lib/schemas.ts, akane/types.ts (tsc ok; marin+akane 23 arq/245 testes)
+- lote 48 (frontend): violet/screens/Reflect.tsx (violet 9 arq/39 testes)
