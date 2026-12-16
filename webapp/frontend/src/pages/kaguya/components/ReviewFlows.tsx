@@ -30,20 +30,21 @@ const DECISIONS: { key: string; decision: InboxDecision; label: string; icon: 't
 /** Processa o Inbox um item por vez: renomear, escolher a lista e decidir (ver cabeçalho do arquivo). */
 export function InboxWizard({ onClose }: { onClose: () => void }) {
   const k = useKaguya()
-  const [items, setItems] = useState<Task[] | null>(null)
-  const [done, setDone] = useState(0)
+  const [items, setItems] = useState<Task[] | null>(null) // fila do Inbox (null = carregando)
+  const [done, setDone] = useState(0) // quantos itens já foram processados nesta sessão
   // Itens pulados saem só da fila desta sessão (continuam no Inbox para a próxima vez).
   const [skipped, setSkipped] = useState<number[]>([])
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false) // aplicando uma decisão (trava os botões)
   // 'menu' = escolhendo a decisão; 'waiting'/'schedule' pedem um dado extra (de quem espera / qual dia) antes de aplicar.
   const [step, setStep] = useState<'menu' | 'waiting' | 'schedule'>('menu')
-  const [title, setTitle] = useState('')
-  const [projectId, setProjectId] = useState('')
-  const [contextId, setContextId] = useState('')
-  const [contexts, setContexts] = useState<TaskContext[]>([])
-  const [note, setNote] = useState('')
-  const [when, setWhen] = useState(k.today)
+  const [title, setTitle] = useState('') // título (editável) do item atual
+  const [projectId, setProjectId] = useState('') // lista de destino escolhida (texto do select)
+  const [contextId, setContextId] = useState('') // local/contexto, só para “próxima ação”
+  const [contexts, setContexts] = useState<TaskContext[]>([]) // locais disponíveis
+  const [note, setNote] = useState('') // de quem se espera (decisão “aguardando”)
+  const [when, setWhen] = useState(k.today) // dia escolhido (decisão “agendar”)
 
+  // Busca a fila do Inbox no servidor.
   const load = useCallback(async () => { setItems((await kaguyaApi.inboxQueue()).items) }, [])
   useEffect(() => { void load().catch(() => toast('Não foi possível carregar o Inbox.', { tone: 'error' })) }, [load])
   useEffect(() => { kaguyaApi.listContexts().then(setContexts).catch(() => setContexts([])) }, [])
@@ -55,6 +56,7 @@ export function InboxWizard({ onClose }: { onClose: () => void }) {
   // A cada item novo, limpa o formulário (título, lista, local, nota, data) para não herdar o que foi digitado no anterior.
   useEffect(() => { setTitle(current?.title ?? ''); setStep('menu'); setNote(''); setWhen(k.today); setProjectId(''); setContextId('') }, [current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Aplica a decisão ao item atual (grava o título editado antes) e recarrega a fila.
   const apply = useCallback(async (decision: InboxDecision, extra: Record<string, unknown> = {}) => {
     if (!current) return
     setBusy(true)
@@ -83,6 +85,7 @@ export function InboxWizard({ onClose }: { onClose: () => void }) {
 
   // Teclas 1–6 escolhem a decisão (a menos que o foco esteja num campo de texto).
   useEffect(() => {
+    // Atalho de teclado: ignora se ocupado, sem item, fora do menu ou com modificadores.
     const onKey = (e: KeyboardEvent) => {
       if (busy || !current || step !== 'menu' || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement
@@ -165,20 +168,20 @@ function Rows<T>({ items, empty, render }: { items: T[] | null; empty: string; r
 /** Revisão semanal guiada em 6 passos; retoma de onde parou e só conclui depois de ver todos. */
 export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
   const k = useKaguya()
-  const [review, setReview] = useState<WeeklyReview | null>(null)
-  const [step, setStep] = useState<ReviewStep>('inbox')
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [review, setReview] = useState<WeeklyReview | null>(null) // revisão em andamento (null = iniciando)
+  const [step, setStep] = useState<ReviewStep>('inbox') // passo aberto
+  const [note, setNote] = useState('') // nota final da revisão
+  const [busy, setBusy] = useState(false) // executando uma ação (trava os botões)
   // Passos ainda não vistos, devolvidos pelo servidor quando o usuário tenta concluir cedo demais.
   const [missing, setMissing] = useState<ReviewStep[] | null>(null)
   // Dados de cada passo: `null` = ainda não carregou (carrega só quando o passo é aberto).
-  const [inbox, setInbox] = useState<Task[] | null>(null)
-  const [next, setNext] = useState<Task[] | null>(null)
-  const [waiting, setWaiting] = useState<WaitingReviewItem[] | null>(null)
-  const [lists, setLists] = useState<{ project: Project; due?: DueReviewProject }[] | null>(null)
+  const [inbox, setInbox] = useState<Task[] | null>(null) // passo Inbox
+  const [next, setNext] = useState<Task[] | null>(null) // passo Próximas ações
+  const [waiting, setWaiting] = useState<WaitingReviewItem[] | null>(null) // passo Aguardando
+  const [lists, setLists] = useState<{ project: Project; due?: DueReviewProject }[] | null>(null) // passo Listas (com a cadência vencida)
   const [cal, setCal] = useState<{ past: { tasks: Task[]; agg: AggregateResponse }; ahead: { tasks: Task[]; agg: AggregateResponse } } | null>(null)
-  const [someday, setSomeday] = useState<Task[] | null>(null)
-  const [editing, setEditing] = useState<{ id: number; note: string } | null>(null)
+  const [someday, setSomeday] = useState<Task[] | null>(null) // passo Algum dia
+  const [editing, setEditing] = useState<{ id: number; note: string } | null>(null) // item de “aguardando” com a nota em edição
 
   // Começa uma revisão nova ou retoma a aberta; cai no primeiro passo ainda não visto.
   useEffect(() => {
@@ -242,8 +245,10 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
       onClose()
     } catch (e) { toast(reason(e, 'Não foi possível concluir a revisão.'), { tone: 'error' }) } finally { setBusy(false) }
   }
+  // Posição do passo atual na lista de passos (para a barra de progresso).
   const idx = useMemo(() => REVIEW_STEPS.findIndex((s) => s.key === step), [step])
 
+  // Linha de tarefa clicável (abre o detalhe) com ações à direita.
   const taskRow = (t: Task, actions: React.ReactNode) => (
     <li key={t.id}><button type="button" className="kn-main" onClick={() => k.openTask(t.id)}><span className="kn-title">{t.title}</span></button>{actions}</li>
   )

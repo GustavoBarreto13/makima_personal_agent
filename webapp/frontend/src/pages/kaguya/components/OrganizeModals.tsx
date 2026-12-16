@@ -19,15 +19,15 @@ const SPACES: { value: WorkContext; label: string }[] = [{ value: 'personal', la
 export function ProjectModal({ project, groupId, onClose, onSaved }: { project?: Project; groupId?: number; onClose: () => void; onSaved?: (id?: number) => void }) {
   const k = useKaguya()
   const inbox = project?.is_inbox === true
-  const [name, setName] = useState(project?.name ?? '')
-  const [group, setGroup] = useState<number | null>(project?.group_id ?? groupId ?? null)
+  const [name, setName] = useState(project?.name ?? '') // nome da lista
+  const [group, setGroup] = useState<number | null>(project?.group_id ?? groupId ?? null) // grupo escolhido (null = sem grupo)
   // O espaço de uma lista nova segue o do grupo escolhido (a menos que o usuário troque).
   const [context, setContext] = useState<WorkContext>(project?.context ?? k.groups.find((g) => g.id === (groupId ?? -1))?.context ?? 'personal')
-  const [review, setReview] = useState(project?.review_interval_days != null ? String(project.review_interval_days) : '')
-  const [sequential, setSequential] = useState(project?.sequential === true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [deleting, setDeleting] = useState(false)
+  const [review, setReview] = useState(project?.review_interval_days != null ? String(project.review_interval_days) : '') // cadência de revisão em dias (texto; vazio = sem cadência)
+  const [sequential, setSequential] = useState(project?.sequential === true) // lista sequencial: só a próxima tarefa fica disponível
+  const [saving, setSaving] = useState(false) // salvando (trava o botão)
+  const [error, setError] = useState('') // mensagem de erro do formulário
+  const [deleting, setDeleting] = useState(false) // excluindo a lista
 
   // Lista nova herda o espaço do grupo escolhido; lista existente mantém o seu.
   const pickGroup = (id: number | null) => {
@@ -135,12 +135,14 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
 /** Modal de criar/editar um grupo de listas, com o espaço padrão e a opção de aplicá-lo às listas existentes. */
 export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose: () => void; onSaved?: (id?: number) => void }) {
   const k = useKaguya()
-  const [name, setName] = useState(group?.name ?? '')
-  const [context, setContext] = useState<WorkContext>(group?.context ?? 'personal')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [name, setName] = useState(group?.name ?? '') // nome do grupo
+  const [context, setContext] = useState<WorkContext>(group?.context ?? 'personal') // espaço: Pessoal ou Trabalho
+  const [saving, setSaving] = useState(false) // salvando (trava o botão)
+  const [error, setError] = useState('') // mensagem de erro do formulário
+  // Quantas listas o grupo tem (usado no aviso ao excluir).
   const lists = group ? k.projects.filter((p) => p.group_id === group.id).length : 0
 
+  // Cria ou atualiza o grupo; nome é obrigatório.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome ao grupo.'); return }
     setSaving(true)
@@ -170,6 +172,7 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
     } catch (e) { toast(reason(e, 'Não foi possível atualizar as listas do grupo.'), { tone: 'error' }) }
   }
 
+  // Exclui o grupo (as listas voltam para “Sem grupo”), após confirmar.
   const remove = async () => {
     if (!group) return
     const ok = await confirm({ title: `Excluir o grupo “${group.name}”?`, body: lists ? `As ${lists} listas dele voltam para “Sem grupo” (não são apagadas).` : 'O grupo está vazio.', confirmLabel: 'Excluir grupo', danger: true })
@@ -212,10 +215,11 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
 export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; onClose: () => void; onSaved?: (id?: number) => void }) {
   const k = useKaguya()
   const lookups = useFilterLookups()
-  const [name, setName] = useState(filter?.name ?? '')
+  const [name, setName] = useState(filter?.name ?? '') // nome da smart-list
+  // Regras do filtro; uma smart-list nova começa com “prioridade ≥ 2”.
   const [rules, setRules] = useState<FilterRules>(filter?.rules?.conditions?.length ? filter.rules : { combinator: 'and', conditions: [{ field: 'priority', op: 'gte', value: 2 }] })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false) // salvando (trava o botão)
+  const [error, setError] = useState('') // mensagem de erro do formulário
 
   // Exige nome e ao menos uma condição, senão o filtro casaria tudo.
   const save = async () => {
@@ -238,6 +242,7 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
     } catch (e) { setError(reason(e, 'Não foi possível salvar a smart-list.')) } finally { setSaving(false) }
   }
 
+  // Exclui o filtro salvo (nenhuma tarefa é apagada), após confirmar.
   const remove = async () => {
     if (!filter) return
     const ok = await confirm({ title: `Excluir a smart-list “${filter.name}”?`, body: 'Só o filtro salvo some; nenhuma tarefa é apagada.', confirmLabel: 'Excluir smart-list', danger: true })
@@ -276,15 +281,16 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
 /** Os locais de execução do GTD (“Onde (@)”): criar, renomear, reordenar e excluir. */
 export function ContextsModal({ onClose }: { onClose: () => void }) {
   const k = useKaguya()
-  const [items, setItems] = useState<TaskContext[]>([])
-  const [loading, setLoading] = useState(true)
-  const [name, setName] = useState('')
-  const [editing, setEditing] = useState<{ id: number; name: string } | null>(null)
+  const [items, setItems] = useState<TaskContext[]>([]) // locais existentes, em ordem
+  const [loading, setLoading] = useState(true) // primeira carga
+  const [name, setName] = useState('') // nome do local novo
+  const [editing, setEditing] = useState<{ id: number; name: string } | null>(null) // local sendo renomeado
 
   // Carrega os locais ordenados pela posição.
   const load = async () => {
     try { setItems((await kaguyaApi.listContexts()).sort((a, b) => a.position - b.position)) } catch { toast('Não foi possível carregar os locais.', { tone: 'error' }) } finally { setLoading(false) }
   }
+  // Carrega os locais ao abrir o modal.
   useEffect(() => { void load() }, [])
 
   // Executa uma ação; trata tanto exceção quanto `status: error` do backend e recarrega a lista. Devolve se deu certo.
@@ -295,13 +301,16 @@ export function ContextsModal({ onClose }: { onClose: () => void }) {
       await load(); k.reload(); return true
     } catch (e) { toast(reason(e, fallback), { tone: 'error' }); return false }
   }
+  // Cria o local digitado e limpa o campo.
   const add = async () => { if (name.trim() && (await run(() => kaguyaApi.createContext({ name: name.trim() }), 'Não foi possível criar o local.'))) setName('') }
+  // Grava o novo nome do local em edição.
   const rename = async () => { if (editing?.name.trim() && (await run(() => kaguyaApi.updateContext(editing.id, { name: editing.name.trim() }), 'Não foi possível renomear.'))) setEditing(null) }
   // Excluir um local só desassocia das tarefas; elas não são apagadas.
   const remove = async (c: TaskContext) => {
     if (!(await confirm({ title: `Excluir “${c.name}”?`, body: 'As tarefas que usam este local ficam sem local (não são apagadas).', confirmLabel: 'Excluir', danger: true }))) return
     await run(() => kaguyaApi.deleteContext(c.id), 'Não foi possível excluir.')
   }
+  // Sobe/desce um local trocando a posição com o vizinho.
   const move = async (i: number, dir: -1 | 1) => {
     const a = items[i]
     const b = items[i + dir]
