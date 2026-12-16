@@ -22,6 +22,7 @@ from agents.komi.tools import get_conn, run_select
 # Tipos de interação aceitos (o banco impõe a mesma lista).
 KINDS = ("mensagem", "ligacao", "encontro", "video", "outro")
 
+# Fuso do usuário (UTC-3): o servidor roda em UTC, mas "ontem" e "hoje" são sempre do ponto de vista de quem escreve.
 _SP = ZoneInfo("America/Sao_Paulo")
 
 
@@ -44,6 +45,7 @@ def _parse_quando(valor: str | datetime | date | None) -> datetime:
         >>> _parse_quando("2026-10-05").isoformat()
         '2026-10-05T12:00:00-03:00'
     """
+    # Referência de "agora" já no fuso de SP (nunca date.today(), que seria UTC no container).
     agora = datetime.now(_SP)
     if valor is None or valor == "":
         return agora
@@ -52,11 +54,13 @@ def _parse_quando(valor: str | datetime | date | None) -> datetime:
     elif isinstance(valor, date):
         quando = datetime.combine(valor, time(12, 0))
     else:
+        # 10 caracteres = só a data (AAAA-MM-DD): assume meio-dia para o dia local nunca "escorregar" por causa do fuso.
         texto = str(valor).strip()
         try:
             quando = datetime.combine(date.fromisoformat(texto), time(12, 0)) if len(texto) == 10 else datetime.fromisoformat(texto)
         except ValueError:
             raise ValueError(f"Data/hora inválida: '{valor}'. Use AAAA-MM-DD ou AAAA-MM-DDTHH:MM.") from None
+    # Sem fuso informado, vale o de São Paulo (e não UTC).
     if quando.tzinfo is None:
         quando = quando.replace(tzinfo=_SP)
     # Tolerância de 5 min para relógios levemente adiantados; interação é algo que JÁ aconteceu.
@@ -87,6 +91,7 @@ def _serializar(r: dict) -> dict:
     Returns:
         O dicionário com ``happened_at`` em ISO (São Paulo) e ``date`` (dia local).
     """
+    # O banco devolve o instante em UTC; converte para SP antes de extrair o dia.
     quando = r["happened_at"].astimezone(_SP)
     return {
         "id": r["id"], "person_id": r["person_id"], "kind": r["kind"], "context": r["context"],
@@ -103,11 +108,13 @@ def _refletir_na_nota(person_id: str | None) -> None:
 
         notes_bridge.push_person(str(person_id))
     except Exception:  # noqa: BLE001
+        # Silêncio proposital: o espelho no Caderno é um extra; registrar o contato é o que importa.
         pass
 
 
 def _pessoa_da_interacao(cur, interaction_id: int) -> str | None:
     """Devolver o id da pessoa de uma interação (None se não existir)"""
+    # Lido ANTES do commit/refletir para saber qual nota da pessoa atualizar.
     cur.execute("SELECT person_id FROM person_interactions WHERE id = %s", (interaction_id,))
     row = cur.fetchone()
     return str(row[0]) if row else None
@@ -132,6 +139,7 @@ def log_interaction(
     Returns:
         ``{"status": "ok", "id": int, "message": "..."}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Valida tudo antes de abrir conexão: erro de digitação não gasta ida ao banco.
     if kind not in KINDS:
         return {"status": "error", "message": f"Tipo inválido. Use: {', '.join(KINDS)}."}
     try:
@@ -140,6 +148,7 @@ def log_interaction(
         return {"status": "error", "message": str(e)}
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # O espaço padrão da interação vem da pessoa; pessoa apagada (lixeira) não recebe contato novo.
             cur.execute("SELECT context FROM people WHERE id = %s AND deleted = FALSE", (person_id,))
             pessoa = cur.fetchone()
             if not pessoa:
@@ -153,6 +162,7 @@ def log_interaction(
                 (person_id, kind, espaco, quando, naming.clean(note)),
             )
             novo_id = cur.fetchone()[0]
+        # Depois do commit (saiu do `with`): só então empurra o cartão "Interações" para a nota.
         _refletir_na_nota(person_id)
         return {"status": "ok", "id": novo_id, "message": "Interação registrada."}
     except Exception as e:  # noqa: BLE001
@@ -174,6 +184,7 @@ def list_interactions(person_id: str, limit: int = 50, context: str | None = Non
         alvo = naming.valid_space(context)
     except ValueError as e:
         return {"status": "error", "message": str(e)}
+    # Filtro por espaço é opcional; sem ele traz tudo (o parâmetro ctx fica None e não é usado).
     filtro = "AND context = %(ctx)s" if alvo else ""
     try:
         linhas = run_select(
@@ -182,6 +193,7 @@ def list_interactions(person_id: str, limit: int = 50, context: str | None = Non
             FROM person_interactions WHERE person_id = %(p)s AND deleted = FALSE {filtro}
             ORDER BY happened_at DESC LIMIT %(n)s
             """,
+            # Teto de 500 para uma pessoa muito antiga não devolver milhares de linhas.
             {"p": person_id, "ctx": alvo, "n": max(1, min(int(limit), 500))},
         )
         return {"status": "ok", "interactions": [_serializar(r) for r in linhas]}
@@ -208,6 +220,7 @@ def update_interaction(
     Returns:
         ``{"status": "ok", "message": "..."}`` ou ``{"status": "error", "message": ...}``.
     """
+    # PATCH parcial: só entram no UPDATE os campos realmente enviados (None = "não mexer").
     sets: list[str] = []
     valores: list = []
     if kind is not None:
@@ -230,6 +243,7 @@ def update_interaction(
     valores.append(interaction_id)
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Só edita interação viva; uma apagada precisa ser restaurada antes.
             cur.execute(f"UPDATE person_interactions SET {', '.join(sets)} WHERE id = %s AND deleted = FALSE", valores)
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Interação não encontrada."}
@@ -278,6 +292,7 @@ def _marcar_apagada(interaction_id: int, apagada: bool) -> dict:
         with get_conn() as conn, conn.cursor() as cur:
             cur.execute(
                 "UPDATE person_interactions SET deleted = %s WHERE id = %s AND deleted = %s",
+                # Condição `deleted = not apagada` evita apagar duas vezes / restaurar uma que não está apagada.
                 (apagada, interaction_id, not apagada),
             )
             if cur.rowcount == 0:
