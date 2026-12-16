@@ -777,7 +777,7 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
 - **Excluir lista ≠ arquivar** (`deleted_at`); `list_deleted_projects`/`restore_deleted_project`; `list_projects_due_review` (cadência).
 - **Estatísticas** (`tools_stats.get_stats_payload`, `get_planning_insights`): `StatsPayload` + achados com ação sugerida
   ("você conclui só 30% do que coloca no Meu Dia"). O motor puro (`planning_stats.py`) é testado sem banco.
-- **Toolset do Hermes**: 111 tools (antes 53) — agenda, dependências, templates, logbook, planejamento, metas, experimentos, foco
+- **Toolset do Hermes**: 113 tools hoje (eram 111 ao fechar a 075, 53 antes; as extras são as do digest da spec 082) — agenda, dependências, templates, logbook, planejamento, metas, experimentos, foco
   (`start_focus_session`…), grupos, fila do Inbox, modo férias, edição em massa, hábitos arquivados. `tests/test_kaguya_toolset_075.py` garante
   nomes únicos, docstring em todas e schema montável pelo FastMCP.
 - **Migração**: `scripts/migrate_kaguya_ds.py` (dry-run por padrão, `--apply` grava) — rodar no VPS **antes** do deploy do backend.
