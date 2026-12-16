@@ -12,9 +12,11 @@ export function ShelfPicker({ book, onClose }: { book: Book; onClose: () => void
   const frieren = useFrieren()
   // Cópia local para a marcação responder na hora (o catálogo recarrega por trás).
   const [inShelf, setInShelf] = useState<string[]>(book.shelves)
+  // Guarda qual estante está sendo gravada, para desabilitar só aquele botão e evitar clique duplo.
   const [busy, setBusy] = useState<string | null>(null)
 
   const toggle = async (shelfId: string, name: string) => {
+    // `on` = o livro já está nesta estante; clicar então significa tirar.
     const on = inShelf.includes(shelfId)
     setBusy(shelfId)
     try {
@@ -22,6 +24,7 @@ export function ShelfPicker({ book, onClose }: { book: Book; onClose: () => void
       else await frierenApi.addToShelf(shelfId, book.id)
       setInShelf((cur) => (on ? cur.filter((x) => x !== shelfId) : [...cur, shelfId]))
       frieren.reload()
+      // A ação inversa, usada pelo botão Desfazer do aviso.
       const back = () => (on ? frierenApi.addToShelf(shelfId, book.id) : frierenApi.removeFromShelf(shelfId, book.id))
       toast(on ? `Saiu de ${name}` : `Entrou em ${name}`, {
         undo: () => {
@@ -30,6 +33,7 @@ export function ShelfPicker({ book, onClose }: { book: Book; onClose: () => void
         },
       })
     } catch { toast('Não foi possível mudar a estante.', { tone: 'error' }) }
+    // Libera o botão com sucesso ou erro.
     setBusy(null)
   }
 
@@ -41,6 +45,7 @@ export function ShelfPicker({ book, onClose }: { book: Book; onClose: () => void
             icon="shelf"
             title="Nenhuma estante ainda"
             hint="Estantes agrupam livros por tema (clássicos, releituras, presentes…)."
+            // Fecha o modal antes de navegar, senão ele ficaria aberto por cima da tela de estantes.
             action={<Button icon="add" onClick={() => { onClose(); frieren.goto('shelves') }}>Criar estante</Button>}
           />
         )

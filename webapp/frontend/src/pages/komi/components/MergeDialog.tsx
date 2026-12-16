@@ -10,7 +10,9 @@ import { komiApi } from '../komiApi'
 import { useLoad } from '../lib/useLoad'
 import type { MergePreview } from '../types'
 
+// Transforma as contagens da prévia em frases ("2 contatos"), omitindo o que é zero e acertando singular/plural.
 function movesText(m: MergePreview['moves']): string[] {
+  // `links` vem agrupado por agente; somamos tudo num número só.
   const links = Object.values(m.links).reduce((a, n) => a + n, 0)
   const out: string[] = []
   if (links) out.push(`${links} ${links === 1 ? 'vínculo com outros agentes' : 'vínculos com outros agentes'}`)
@@ -26,7 +28,9 @@ export function MergeDialog({ firstId, secondId, onClose }: { firstId: string; s
   const komi = useKomi()
   // Quem fica: começa pela primeira, mas dá para trocar.
   const [keepId, setKeepId] = useState(firstId)
+  // Quem sai é sempre o outro; trocar `keepId` inverte os papéis e a prévia é recarregada abaixo.
   const dropId = keepId === firstId ? secondId : firstId
+  // A prévia é buscada de novo sempre que o par muda, e é só leitura (não grava nada).
   const { state, retry } = useLoad(() => komiApi.mergePreview(keepId, dropId), [keepId, dropId])
   const [saving, setSaving] = useState(false)
 
@@ -34,12 +38,14 @@ export function MergeDialog({ firstId, secondId, onClose }: { firstId: string; s
     setSaving(true)
     try {
       const r = await komiApi.merge(keepId, dropId)
+      // Recarrega a lista (a pessoa absorvida foi para a lixeira) e leva o usuário ao perfil de quem ficou.
       komi.reload()
       toast(r.message || 'Pessoas mescladas', { tone: 'success' })
       onClose()
       komi.goto({ view: 'people', personId: keepId })
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Não foi possível mesclar.', { tone: 'error' })
+      // Só destrava o botão em erro: no sucesso o diálogo fecha, e um segundo clique poderia mesclar de novo.
       setSaving(false)
     }
   }
@@ -52,6 +58,7 @@ export function MergeDialog({ firstId, secondId, onClose }: { firstId: string; s
       footer={
         <>
           <Button onClick={onClose}>Cancelar</Button>
+          {/* Só habilita com a prévia carregada: ninguém mescla sem ver o que vai mudar */}
           <Button variant="danger" icon="merge" disabled={saving || state.status !== 'ok'} onClick={() => void confirm()}>Mesclar</Button>
         </>
       }

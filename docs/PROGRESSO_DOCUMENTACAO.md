@@ -192,3 +192,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 13: rag_local/embeddings, mcp_servers/makima/auth, kaguya/birthdays.
 - lote 14: lucy/digest_hermes, kurisu/item_note_tools, scripts/close_past_events.
 - lote 15 (frontend): akane/DiaryPanel, komi/Dates, frieren/Reviews (tsc ok, 287 testes das pastas ok). Nova medida (docstrings contadas): 654 arquivos >=60 linhas, 260 abaixo de 12%; Python já bem coberto, o grosso restante é TSX.
+- lote 16 (frontend): akane/MatchPicker, frieren/ShelfPicker, komi/MergeDialog (tsc ok, 287 testes ok).

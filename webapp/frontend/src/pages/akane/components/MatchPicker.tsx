@@ -11,22 +11,28 @@ import type { Movie, TmdbResult } from '../types'
 
 export function MatchPicker({ movie, onClose }: { movie: Movie; onClose: () => void }) {
   const akane = useAkane()
+  // Começa pesquisando o título atual: na maioria das vezes o candidato certo está logo ali na lista.
   const [query, setQuery] = useState(movie.title)
   const [results, setResults] = useState<TmdbResult[]>([])
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
 
   useEffect(() => {
+    // Menos de 2 letras não busca (evita resposta enorme e chamadas inúteis à API do TMDB).
     const q = query.trim()
     if (q.length < 2) { setResults([]); setState('ok'); return }
+    // `live` descarta respostas atrasadas: se o usuário digitou de novo, a resposta da busca antiga é ignorada.
     let live = true
     setState('loading')
+    // Debounce de 300 ms: só busca quando a pessoa para de digitar, em vez de uma chamada por tecla.
     const t = setTimeout(() => {
       akaneApi.tmdbSearch(q).then((r) => { if (live) { setResults(r.results); setState('ok') } }).catch(() => { if (live) setState('error') })
     }, 300)
+    // Limpeza do efeito: cancela o timer e invalida a busca em andamento ao digitar de novo ou fechar o modal.
     return () => { live = false; clearTimeout(t) }
   }, [query])
 
   const apply = async (r: TmdbResult) => {
+    // Trocar reescreve os dados de catálogo, então pede confirmação dizendo o que muda e o que fica.
     const ok = await confirm({
       title: `Trocar para “${r.title}”?`,
       body: 'Título, ano, direção, gêneros, duração, sinopse e pôster passam a vir deste filme. Sua nota, sessões e etiquetas não mudam.',
@@ -35,6 +41,7 @@ export function MatchPicker({ movie, onClose }: { movie: Movie; onClose: () => v
     if (!ok) return
     try {
       await akaneApi.refreshMetadata(movie.id, r.tmdb_id)
+      // Recarrega o catálogo para a tela refletir o filme novo (título, pôster, sinopse).
       akane.reload()
       toast('Filme atualizado com os dados do TMDB', { tone: 'success' })
       onClose()
