@@ -16,7 +16,9 @@ from zoneinfo import ZoneInfo
 
 from agents.kurisu.notes.paths import fold_preserving, normalize
 
+# O usuário está em UTC-3: datas mostradas ao usuário (ex.: título de conflito) usam este fuso, nunca UTC.
 SP = ZoneInfo("America/Sao_Paulo")
+# Salvar a cada tecla geraria milhares de versões; 10 min agrupa uma sessão de escrita numa só versão.
 SNAPSHOT_EVERY = timedelta(minutes=10)
 VALID_SOURCES = {"web", "git", "ai", "hermes", "agent", "restore"}
 USER_SOURCES = {"web", "ai", "hermes", "agent"}  # origens que a API aceita do cliente
@@ -31,6 +33,7 @@ def should_snapshot(last_snapshot_at: datetime | None, last_source: str | None, 
     """Guardar o texto ANTERIOR como versão? Sim se nunca guardou, se passaram >= 10 min ou se a origem mudou."""
     if last_snapshot_at is None:
         return True
+    # Troca de origem (ex.: web → git) sempre guarda: é o ponto onde o texto "mudou de mãos" e dá para voltar.
     if last_source and last_source != new_source:
         return True
     return (now - last_snapshot_at) >= SNAPSHOT_EVERY
@@ -60,6 +63,7 @@ def effective_space(folder: str, explicit: dict[str, str] | None) -> str:
     """
     explicit = explicit or {}
     path = folder
+    # Sobe pela cadeia de pastas-mãe até achar um espaço escolhido (herança, como no Obsidian com pastas).
     while path:
         if explicit.get(path) in SPACES:
             return explicit[path]
@@ -76,6 +80,7 @@ def folders_in_space(space: str, folders: Iterable[str], explicit: dict[str, str
 def _sort_nodes(nodes: list[dict], rank: dict[str, int] | None = None) -> None:
     """Ordem manual primeiro (posição menor antes); quem não tem posição vem depois, em ordem alfabética."""
     rank = rank or {}
+    # Chave em tupla: grupo 0 = tem posição manual; grupo 1 = sem posição, ordenado por nome sem acento.
     nodes.sort(key=lambda n: (0, rank[n["path"]], "") if n["path"] in rank else (1, 0, normalize(n["name"])))
     for n in nodes:
         _sort_nodes(n["children"], rank)
@@ -117,6 +122,7 @@ def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] 
     for folder in note_folders:
         if not folder:
             continue
+        # Cada nota conta na pasta dela e em todas as pastas-mãe ("A/B" soma em "A" e em "A/B").
         parts = folder.split("/")
         for n in range(1, len(parts) + 1):
             ensure("/".join(parts[:n]))["count"] += 1
@@ -148,6 +154,7 @@ def build_tag_tree(tag_lists: Iterable[Iterable[str]], rank: dict[str, int] | No
         return node
 
     for tags in tag_lists:
+        # Conjunto de prefixos: uma nota com #a/b/c e #a/b não pode contar duas vezes no nó "a/b".
         prefixes: set[str] = set()
         for tag in tags:
             parts = tag.split("/")
@@ -165,6 +172,7 @@ def snippet(body: str, query: str, radius: int = 60) -> str:
     text = " ".join(body.split())
     if not q:
         return text[: radius * 2]
+    # Comparar sem acento/caixa mas manter o comprimento, para o índice achado valer no texto original.
     folded = fold_preserving(text)
     i = folded.find(q.split()[0]) if q.split() else -1
     if i < 0:

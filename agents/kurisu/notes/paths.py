@@ -15,20 +15,25 @@ from __future__ import annotations
 import re
 import unicodedata
 
+# Limites pensados para o Windows/Obsidian (caminho total e nome do arquivo) — o vault é espelhado no Git.
 MAX_PATH = 240
 MAX_FILENAME = 120
+# Caracteres que o Windows não aceita em nome de arquivo (e controles); viram "-" ou invalidam o nome.
 _FORBIDDEN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+# Nomes reservados do Windows (CON, NUL, COM1…): um arquivo com esse nome quebra o vault no Obsidian.
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
 def normalize(text: str) -> str:
     """Minúsculo e sem acento (chave de busca e de comparação por título)."""
+    # NFD separa a letra do acento; descartar as marcas combinantes deixa só a letra base.
     decomposed = unicodedata.normalize("NFD", text or "")
     return "".join(c for c in decomposed if not unicodedata.combining(c)).lower().strip()
 
 
 def fold_preserving(text: str) -> str:
     """Como ``normalize``, mas com o MESMO comprimento do texto (para achar a posição do trecho)."""
+    # Letra a letra para manter o comprimento: ``normalize`` pode encurtar o texto e deslocar as posições.
     out = []
     for c in text:
         base = unicodedata.normalize("NFD", c)[:1]
@@ -38,11 +43,13 @@ def fold_preserving(text: str) -> str:
 
 def safe_filename(title: str, max_len: int = MAX_FILENAME) -> str:
     """Nome de arquivo (sem ``.md``) a partir do título: caracteres proibidos viram ``-``."""
+    # Ponto e espaço no fim também não valem no Windows, por isso o ``strip(" .")``.
     name = _FORBIDDEN.sub("-", title or "")
     name = re.sub(r"\s+", " ", name).strip(" .")
     name = name[:max_len].strip(" .")
     if not name:
         return "Sem título"
+    # Reservado ganha "_" no fim em vez de ser recusado: o título continua legível.
     if name.lower() in _RESERVED:
         name = f"{name}_"
     return name
@@ -94,10 +101,12 @@ def validate_folder(folder: str) -> str | None:
     """Mensagem de erro (pt-BR) se a pasta for inválida; ``None`` se estiver ok. ``''`` (raiz) é válido."""
     if folder is None:
         return None
+    # Barra invertida e controles são recusados (a barra normal é o separador de pastas).
     if "\\" in folder or any(ord(c) < 32 for c in folder):
         return "O nome da pasta tem caracteres que não são permitidos."
     if folder.startswith("/") or folder.endswith("/") or "//" in folder:
         return "O caminho da pasta é inválido."
+    # Cada pedaço é checado: ``..`` e pasta oculta (começa com ponto) fugiriam do vault ou seriam ignoradas pelo espelho Git.
     for part in split_path(folder):
         if part in {".", ".."} or part != part.strip() or part.startswith("."):
             return "O nome da pasta é inválido."
@@ -118,6 +127,7 @@ def validate_path(path: str) -> str | None:
     if err:
         return err
     name = filename_of(path)
+    # ``<= 3`` = só ".md" (nome vazio); nome que começa com ponto é oculto e o espelho Git o ignoraria.
     if len(name) <= 3 or _FORBIDDEN.search(name) or name != name.strip() or name.startswith("."):
         return "O nome da nota é inválido."
     return None
@@ -134,6 +144,7 @@ def unique_path(taken: set[str], wanted: str) -> str:
         return wanted
     folder, name = folder_of(wanted), filename_of(wanted)
     stem = name[:-3] if name.lower().endswith(".md") else name
+    # Conta a partir de 2 ("Nota (2).md"), igual ao que o Obsidian faz com nomes repetidos.
     n = 2
     while True:
         candidate = join_path(folder, f"{stem} ({n}).md")
