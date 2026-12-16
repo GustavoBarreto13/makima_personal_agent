@@ -134,7 +134,7 @@ realocando a regra (`task_recurrences`, 1:1 com a tarefa viva). Semântica e os 
 
 Relação **N:N** tarefa↔tag (`task_tag_links`); nome único ignorando caixa (`uq_task_tags_name`).
 `list_tags`, `create_tag`, `update_tag`, `delete_tag` (cascade nos vínculos), `list_tasks_by_tag`,
-e o incremental `add_task_tag`/`remove_task_tag`. Helpers transacionais reusados por
+e o incremental `add_task_tag`/`remove_task_tag`; `list_tags_with_counts` (tags com nº de tarefas abertas/total, para a tela de gestão) e `merge_tags(source_id, target_id)` (move os vínculos sem duplicar e exclui a tag de origem, numa transação). Helpers transacionais reusados por
 `tools_tasks` (mesma transação): `_resolve_or_create_tag` (reuso case-insensitive — SC-002),
 `_set_task_tags` (semântica *set*), `_attach_tags` (anexa as tags às listagens, 1 query).
 
@@ -148,7 +148,7 @@ Campos: `priority`, `due_date` (com atalhos `today`/`Nd`/`overdue`/`none`/`withi
 órfã (tag/lista excluída) **não casa nada e não quebra**, e volta em `orphans` (SC-006).
 Funções: `list_filters`, `create_filter` (rejeita regra vazia), `update_filter`, `delete_filter`,
 `list_tasks_by_filter` (webapp, por id), `list_tasks_by_filter_name` (Telegram, por nome) e a
-built-in `list_today_overdue` ("Hoje + Vencidas", **não** persistida).
+built-in `list_today_overdue` ("Hoje + Vencidas", **não** persistida). `with_space(rules, space)` embrulha qualquer regra num grupo aninhado + condição de espaço (`work`/`personal`) sem alterar o combinador do usuário.
 
 **Built-ins GTD** (`BUILTIN_FILTERS`, também fixos no código — *Getting Things Done*): além de
 "Hoje + Vencidas", o `list_builtin_filters` expõe **Próximas Ações** (`next-actions`), **Aguardando**
@@ -218,7 +218,7 @@ Cada passo reusa integralmente uma função já existente — nenhuma lógica de
 | 5. Calendário | `calendar_hub.aggregate()` + `list_tasks_in_range()`, chamados 2× (semana passada/semana que vem) — leitura pura |
 | 6. Algum dia/talvez | `BUILTIN_FILTERS["someday"]` (spec 034) |
 
-`get_last_completed_review()`/`list_review_history()` alimentam o indicador "última revisão há
+`get_open_review()` (leitura pura da revisão aberta, `None` se não houver), `get_last_completed_review()`/`list_review_history()` alimentam o indicador "última revisão há
 N dias" do painel (US4) — o "há N dias" é calculado no FRONTEND a partir do `completed_at` ISO,
 nunca no backend com `CURRENT_DATE` puro (regra global do fuso). `get_reminder_summary()` é
 usado só pelo job agendado `weekly_review_reminder` (`scripts/send_weekly_review_reminder.py` →
@@ -238,7 +238,7 @@ view guarda `display` (adornos visíveis + 3 métricas do rodapé) e um `filter`
 e o motor `_build_where_from_rules(default_open=False)` por **interseção de ids** — sem
 reimplementar a semântica do filtro. `list_board_for_view(view_id, project_id)` resolve o
 filtro salvo da view e delega a `list_board_tasks` (é o que o endpoint `/{id}/board` chama).
-A view ativa por lista é estado de UI (localStorage do
+Filtros **avulsos** (não salvos numa view) usam `filter_board(project_id, rules)` (board de uma lista), `filter_group_board_ids(group_id, rules)` (ids do quadro do grupo; o cliente filtra por eles, `POST /groups/{id}/board-filter`) e `filter_task_ids(rules, space)` (ids de qualquer lista, usado pela Matriz de Eisenhower). A view ativa por lista é estado de UI (localStorage do
 webapp), não vive no banco. Router: `/api/tasks/kanban-views/*` + `/{id}/board`.
 
 ### `tools_calendar.py` — calendário / consulta por intervalo — fatia 013 / P3
