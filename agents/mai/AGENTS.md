@@ -78,7 +78,7 @@ Catálogo principal de séries.
 | `source` | TEXT | telegram / webapp |
 | `deleted` | BOOLEAN | Soft delete — não remove o registro |
 | `created_at` | TIMESTAMPTZ | Timestamp de criação |
-| `updated_at` | TIMESTAMPTZ | Atualizado pelo trigger `set_updated_at` |
+| `updated_at` | TIMESTAMPTZ | Atualizada pelo código (`updated_at = NOW()` nos UPDATEs de `tools.py`); não há trigger no schema |
 
 ### Tabela `seasons`
 
