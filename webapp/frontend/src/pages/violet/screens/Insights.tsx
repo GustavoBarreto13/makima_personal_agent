@@ -11,13 +11,16 @@ import { plainText } from '../lib/markup'
 import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 
+// Rótulo e ícone da tendência da força (últimas 2 semanas contra as anteriores).
 const TREND = { up: { label: 'subindo', icon: 'trend-up' }, down: { label: 'caindo', icon: 'trend-down' }, flat: { label: 'estável', icon: 'minus' } } as const
 
+/** Aba Insights: a força da escrita + horários e emoções, e embaixo o `StatsPage` padrão do ano. */
 export function Insights() {
   const v = useViolet()
   const maxYear = Number(v.today.slice(0, 4))
   const [year, setYear] = useState(maxYear)
   const { state, retry } = useLoad(() => violetApi.stats(year, v.prefs.weeklyTarget), [year, v.rev, v.prefs.weeklyTarget])
+  // Anos com algum registro: o seletor de ano do StatsPage não deixa ir antes do primeiro.
   const years = useLoad(() => violetApi.years(), [])
 
   if (state.status === 'loading') return <Page wide><LoadingState variant="stat" count={4} /></Page>
@@ -25,10 +28,13 @@ export function Insights() {
   const p = state.data
   const s = p.strength
   const minYear = years.state.status === 'ok' ? Math.min(...years.state.data) : maxYear
+  // Valor de um indicador do payload pela chave (0 se o servidor não mandou).
   const kpi = (key: string) => p.kpis.find((k) => k.key === key)?.value ?? 0
+  // Maior coluna do gráfico de horários (mínimo 1 para não dividir por zero); as barras são proporcionais a ela.
   const maxHour = Math.max(1, ...p.distribution.map((d) => d.count))
   const trend = TREND[s.trend]
 
+  // Bloco que o `StatsPage` desenha logo abaixo do hero (`afterHero`): força, horários e emoções específicos da Violet.
   const insightsTop = (
     <>
       <section className="vl-card vl-strength" aria-labelledby="vl-strength-t">

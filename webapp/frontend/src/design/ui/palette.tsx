@@ -10,6 +10,7 @@ import { Icon } from './Icon'
 import type { IconName } from './icons'
 import { usePortalRoot } from './overlay'
 
+// Uma linha da paleta, seja comando (de um provedor) ou resultado de busca (item do domínio).
 interface Row {
   id: string
   group: string
@@ -19,12 +20,15 @@ interface Row {
   run: () => void
 }
 
+// Provedores informam o ícone como texto; aqui vira o tipo do catálogo (padrão: ícone de comando).
 const asIcon = (n?: string): IconName => (n as IconName | undefined) ?? 'command'
 
+/** Paleta Ctrl+K: junta comandos e buscas de todos os provedores registrados (cada shell registra os seus). */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const providers = useProviders()
   const root = usePortalRoot()
   const [q, setQ] = useState('')
+  // Índice da linha selecionada (o foco fica no campo de busca; a seleção é só visual + `aria-activedescendant`).
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -33,6 +37,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   rootRef.current = root
   const pres = usePresence(open, rootRef)
 
+  // Ao abrir: limpa a busca e foca o campo (o `setTimeout` espera o elemento existir no DOM).
   useEffect(() => {
     if (open) { setQ(''); setActive(0); setTimeout(() => inputRef.current?.focus(), 0) }
   }, [open])
@@ -48,11 +53,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     return [...found, ...cmds].sort((a, b) => order(a.group) - order(b.group))
   }, [providers, q])
 
+  // Se a lista encolher (digitou mais), a seleção não pode ficar além do fim.
   useEffect(() => { setActive((a) => Math.min(a, Math.max(0, rows.length - 1))) }, [rows.length])
+  // Mantém a linha selecionada visível ao navegar com as setas numa lista longa.
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }) }, [active])
 
+  // Só some do DOM depois da animação de saída (`pres.show`); sem raiz de portal não há onde desenhar.
   if (!pres.show || !root) return null
 
+  // Fecha antes de executar: o comando pode abrir outro modal e não deve competir com a paleta.
   const run = (r?: Row) => { if (!r) return; onClose(); r.run() }
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(rows.length - 1, a + 1)) }
@@ -61,6 +70,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
   }
 
+  // Mostra o título do grupo só na primeira linha de cada grupo.
   let lastGroup = ''
   return createPortal(
     <div className={`ds-ov ds-pal${pres.closing ? ' ds-closing' : ''}`} onKeyDown={onKey}>

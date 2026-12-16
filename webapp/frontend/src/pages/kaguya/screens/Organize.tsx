@@ -7,9 +7,12 @@ import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import type { Filter, Group, Project } from '../types'
 
+// Ordena pela posição gravada (a mesma ordem da barra lateral).
 const byPos = <T extends { position: number }>(a: T, b: T) => a.position - b.position
+// Mensagem útil do servidor, ou o texto padrão quando ela é só "HTTP 4xx".
 const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível reordenar.')
 
+/** Par de botões subir/descer; desabilita nas pontas da lista. Funcionam no teclado e no celular (sem arrastar). */
 function Arrows({ i, n, label, onMove }: { i: number; n: number; label: string; onMove: (dir: -1 | 1) => void }) {
   return (
     <span className="kn-quick-i">
@@ -19,9 +22,11 @@ function Arrows({ i, n, label, onMove }: { i: number; n: number; label: string; 
   )
 }
 
+/** Tela Organizar: listas, grupos, smart-lists e locais num lugar só, na ordem da barra lateral. */
 export function Organize() {
   const k = useKaguya()
   const { manage } = k
+  // O Inbox é fixo (não reordena nem edita); as demais listas se dividem em soltas e dentro de grupos.
   const inbox = k.projects.find((p) => p.is_inbox)
   const loose = k.projects.filter((p) => !p.is_inbox && p.group_id == null).sort(byPos)
   const groups = [...k.groups].sort(byPos)
@@ -34,10 +39,12 @@ export function Organize() {
     if (!b) return
     try { await write(a.id, b.position); await write(b.id, a.position); k.reload() } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
+  // Os três tipos de item usam o mesmo `swap`; muda só qual chamada de API grava a posição.
   const moveProject = (list: Project[], i: number, dir: -1 | 1) => swap(list, i, dir, (id, position) => kaguyaApi.updateProject(id, { position }))
   const moveGroup = (i: number, dir: -1 | 1) => swap(groups, i, dir, (id, position) => kaguyaApi.updateGroup(id, { position }))
   const moveFilter = (i: number, dir: -1 | 1) => swap(filters, i, dir, (id, position) => kaguyaApi.updateFilter(id, { position }))
 
+  // Linha de uma lista: setas, nome (abre a lista), selos de espaço/sequencial, contagem e editar.
   const row = (p: Project, list: Project[], i: number) => (
     <li key={p.id}>
       <Arrows i={i} n={list.length} label={p.name} onMove={(d) => void moveProject(list, i, d)} />
@@ -49,6 +56,7 @@ export function Organize() {
     </li>
   )
 
+  // Estado vazio só quando não existe nada (o Inbox sempre existe, por isso não conta).
   const empty = k.projects.length === 0 && k.groups.length === 0 && k.filters.length === 0
   return (
     <Page wide className="kn-page">

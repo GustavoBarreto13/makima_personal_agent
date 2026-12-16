@@ -11,6 +11,7 @@ import { violetApi } from '../violetApi'
 import type { Unsaid, UnsaidReason, UnsaidStatus } from '../types'
 import { SmartTextarea } from './SmartTextarea'
 
+/** Modal de registrar ou editar um "não dito"; ao editar, mostra também o desfecho (guardado / falei / deixei ir). */
 export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: {
   date: string
   item?: Unsaid | null
@@ -20,6 +21,7 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
   /** `null` quando ficou só na fila do aparelho (sem internet). */
   onSaved: (item: Unsaid | null) => void
 }) {
+  // Destinatário: pessoa da Komi (vincula e aparece na Memória dela) ou só um nome digitado (`recipient`).
   const [people, setPeople] = useState<PersonOption[]>(
     item?.people.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar_url })) ?? (initialPerson ? [initialPerson] : []),
   )
@@ -27,13 +29,16 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
   const [body, setBody] = useState(item?.body ?? '')
   const [reason, setReason] = useState<UnsaidReason | null>(item?.reason ?? null)
   const [why, setWhy] = useState(item?.why ?? '')
+  // "O que te impede" é opcional: já abre só se o registro antigo tinha texto.
   const [showWhy, setShowWhy] = useState(!!item?.why)
   const [status, setStatus] = useState<UnsaidStatus>(item?.status ?? 'kept')
   const [note, setNote] = useState(item?.outcome_note ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Qualquer campo preenchido conta como alteração (o modal pergunta antes de descartar).
   const dirty = !!body || !!recipient || people.length > 0 || !!reason
 
+  // Os três campos centrais (quem, o quê, por quê) são obrigatórios; o resto é opcional.
   async function save() {
     const to = people[0]?.name ?? recipient.trim()
     if (!to) { setError('Para quem você queria dizer?'); return }
@@ -45,11 +50,13 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
       let saved: Unsaid | null = null
       if (item) {
         saved = (await violetApi.updateUnsaid(item.id, fields)).unsaid
+        // O desfecho tem rota própria no servidor: só chama quando mudou o status ou a nota do desfecho.
         if (status !== item.status || (status !== 'kept' && note !== (item.outcome_note ?? ''))) {
           saved = (await violetApi.resolveUnsaid(item.id, status, note)).unsaid
         }
       } else {
         const w = await violetApi.createUnsaid({ date, ...fields })
+        // Sem internet a escrita fica numa fila do aparelho (`queued`) e `saved` fica null: o pai é avisado, mas sem toast de sucesso.
         saved = w.queued ? null : w.data.unsaid
       }
       onSaved(saved ? { ...saved, date } : null)
@@ -86,6 +93,7 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
             {(c) => (<Input {...c} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="Quem é?" />)}
           </Field>
         )}
+        {/* O texto em si é privado: nem a Komi nem a IA citam o conteúdo literal (só que o registro existe). */}
         <div className="vl-letter-paper vl-unsaid-paper">
           <span className="vl-letter-salute">{(people[0]?.name ?? recipient.trim()) ? `Pra ${people[0]?.name ?? recipient.trim()},` : 'Pra …,'}</span>
           <SmartTextarea
