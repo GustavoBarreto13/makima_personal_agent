@@ -24,6 +24,7 @@ import unicodedata
 from datetime import date, timedelta
 
 # Categorias válidas da Nami (agents/nami/tools.py::CATEGORIES) — "Inbox" é o balde de triagem.
+# A ORDEM importa: a primeira categoria cujas palavras aparecem no texto vence (ex.: "bar" cai em Comer Fora antes de Lazer).
 _CATEGORY_HINTS: list[tuple[str, tuple[str, ...]]] = [
     ("Comer Fora", ("ifood", "restaurante", "lanche", "almoco", "jantar", "pizza", "hamburguer", "padaria", "cafe", "bar", "sorvete")),
     ("Supermercado", ("mercado", "supermercado", "feira", "atacadao", "hortifruti")),
@@ -35,11 +36,15 @@ _CATEGORY_HINTS: list[tuple[str, tuple[str, ...]]] = [
     ("Moradia", ("aluguel", "condominio", "luz", "agua", "internet", "gas")),
 ]
 
+# Valor em pt-BR: "1.234,50" (milhar com ponto, centavos com vírgula) ou simples "32", "32,5", "32.50"; "R$" opcional.
 _AMOUNT = r"(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
+# `rest` guarda o que vem depois do valor (estabelecimento, data); o verbo no início decide o tipo.
 _EXPENSE_RE = re.compile(rf"^\s*(?:gastei|paguei|comprei|gasto|despesa)\s+{_AMOUNT}\s*(?:reais|real|conto|contos)?\b\s*(?P<rest>.*)$", re.I)
 _INCOME_RE = re.compile(rf"^\s*(?:recebi|ganhei|entrou|receita)\s+{_AMOUNT}\s*(?:reais|real|conto|contos)?\b\s*(?P<rest>.*)$", re.I)
+# @Nome (aceita acentos) — só extrai o texto; resolver a pessoa de verdade é trabalho do router/Komi.
 _MENTION_RE = re.compile(r"@([\wÀ-ÿ]+)")
 _DAY_RE = re.compile(r"\bdia\s+(\d{1,2})\b", re.I)
+# Palavras de ligação no começo do título ("no ifood" → "ifood"), para o título ficar limpo.
 _FILLER_RE = re.compile(r"^(?:no|na|nos|nas|em|de|do|da|com|pra|para|num|numa|o|a)\s+", re.I)
 
 
@@ -51,8 +56,10 @@ def _norm(s: str) -> str:
 def _to_float(raw: str) -> float:
     """'1.234,50' → 1234.5 ; '32,5' → 32.5 ; '32' → 32.0."""
     s = raw.strip()
+    # Vírgula = decimal em pt-BR; então os pontos antes dela são separadores de milhar e saem.
     if "," in s:
         s = s.replace(".", "").replace(",", ".")
+    # Sem vírgula, "1.234" (grupos de 3 dígitos) é milhar, não decimal; "32.50" segue como decimal normal.
     elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", s):
         s = s.replace(".", "")
     return float(s)
@@ -60,6 +67,7 @@ def _to_float(raw: str) -> float:
 
 def _extract_date(text: str, today: date) -> tuple[str, date | None]:
     """Tira da frase a palavra de data e devolve (frase sem ela, data ou None)."""
+    # Dias relativos como deslocamento a partir de hoje. "depois de amanhã" vem ANTES de "amanhã" para não ser engolido por ele.
     patterns: list[tuple[str, int]] = [
         (r"\bdepois\s+de\s+amanh[ãa]\b", 2), (r"\bamanh[ãa]\b", 1), (r"\banteontem\b", -2), (r"\bontem\b", -1), (r"\bhoje\b", 0),
     ]
@@ -71,13 +79,13 @@ def _extract_date(text: str, today: date) -> tuple[str, date | None]:
     if m:
         dia = int(m.group(1))
         if 1 <= dia <= 31:
-            # Próximo "dia N" a partir de hoje (este mês se ainda não passou, senão o mês seguinte).
+            # Tenta até 3 meses à frente: cobre meses curtos (dia 31 em fevereiro) sem laço infinito. (este mês se ainda não passou, senão o mês seguinte).
             ano, mes = today.year, today.month
             for _ in range(3):
                 try:
                     cand = date(ano, mes, dia)
                 except ValueError:
-                    cand = None
+                    cand = None  # dia inexistente naquele mês (ex.: 31/04): tenta o mês seguinte
                 if cand and cand >= today:
                     return (text[: m.start()] + " " + text[m.end():]).strip(), cand
                 mes += 1
@@ -88,6 +96,7 @@ def _extract_date(text: str, today: date) -> tuple[str, date | None]:
 
 def _clean_title(text: str) -> str:
     """Limpar o título: espaços, pontuação das pontas e palavras de enchimento"""
+    # Junta espaços repetidos e tira pontuação solta das pontas antes de capitalizar.
     t = re.sub(r"\s+", " ", text).strip(" ,.;-")
     t = _FILLER_RE.sub("", t).strip()
     return t[:1].upper() + t[1:] if t else ""
@@ -95,6 +104,7 @@ def _clean_title(text: str) -> str:
 
 def _category_for(text: str) -> str:
     """Escolher a categoria financeira pelas palavras-chave do texto (Inbox se nenhuma bater)"""
+    # Compara palavra inteira (não pedaço): "bar" não pode casar dentro de "barato".
     words = set(re.findall(r"[a-z0-9]+", _norm(text)))
     for cat, hints in _CATEGORY_HINTS:
         if any(h in words for h in hints):
@@ -103,6 +113,8 @@ def _category_for(text: str) -> str:
 
 
 def _brl(v: float) -> str:
+    """Formatar em reais (R$ 1.234,50), sem os centavos quando são ",00"."""
+    # Troca temporária por X: inverte os separadores do formato en-US para o pt-BR sem um sobrescrever o outro.
     return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".").removesuffix(",00")
 
 
@@ -132,6 +144,7 @@ def parse_line(text: str, today: date) -> dict:
     if not raw:
         return {"kind": "empty", "agent": None, "confidence": "low", "title": "", "summary": "", "fields": {}, "mentions": []}
 
+    # Guarda as menções e as tira do texto, para o @Nome não virar parte do título nem do estabelecimento.
     mentions = [m.group(1) for m in _MENTION_RE.finditer(raw)]
     clean = _MENTION_RE.sub("", raw)
 
@@ -140,6 +153,7 @@ def parse_line(text: str, today: date) -> dict:
         if m:
             valor = _to_float(m.group(1))
             rest, d = _extract_date(m.group("rest"), today)
+            # Sem data na frase, assume hoje (o caso comum de "gastei 32 no ifood").
             d = d or today
             title = _clean_title(rest) or ("Gasto" if kind == "expense" else "Receita")
             cat = _category_for(rest) if kind == "expense" else "Receita"
@@ -152,6 +166,7 @@ def parse_line(text: str, today: date) -> dict:
             }
 
     rest, d = _extract_date(clean, today)
+    # Confiança baixa = não começa com verbo/palavra de tarefa conhecida; a prévia avisa e o usuário confirma o tipo.
     low = not re.match(r"^\s*(?:tarefa|lembrar|lembrete|ligar|comprar|enviar|marcar|pagar|fazer)\b", rest, re.I)
     title = _clean_title(re.sub(r"^\s*(?:tarefa|lembrete)\s*[:\-]?\s*", "", rest, flags=re.I))
     fields: dict = {"title": title}
