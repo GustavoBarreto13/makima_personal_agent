@@ -61,6 +61,7 @@ export function Shopping() {
     )
   }
 
+  // Exclui a lista inteira, mas só depois de o usuário confirmar (apaga os itens junto).
   const removeList = async (l: ShoppingList) => {
     const ok = await confirm({ title: `Excluir a lista ${l.name}?`, body: 'Os itens dela somem junto.', confirmLabel: 'Excluir', danger: true })
     if (!ok) return
@@ -68,6 +69,7 @@ export function Shopping() {
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível excluir.', { tone: 'error' }) }
   }
 
+  // Sem nenhuma lista: mostra o convite para criar a primeira.
   if (all.length === 0) {
     return (
       <Page>
@@ -77,6 +79,7 @@ export function Shopping() {
     )
   }
 
+  // Divide os itens: o que ainda falta comprar x o que já está no carrinho.
   const pending = d?.items.filter((i) => !i.checked) ?? []
   const inCart = d?.items.filter((i) => i.checked) ?? []
 
@@ -130,6 +133,7 @@ export function Shopping() {
   )
 }
 
+// Uma linha da lista: botão de carrinho, nome/quantidade/preço (toque abre a edição) e botão de remover.
 function ItemRow({ item, onToggle, onRemove, onEdit }: { item: ShoppingItem; onToggle: (i: ShoppingItem) => void; onRemove: (i: ShoppingItem) => void; onEdit: (i: ShoppingItem) => void }) {
   const { money } = useNami()
   return (
@@ -144,6 +148,7 @@ function ItemRow({ item, onToggle, onRemove, onEdit }: { item: ShoppingItem; onT
   )
 }
 
+// Modal de criar (list=null) ou renomear uma lista; devolve o id da lista salva em `onDone`.
 function ListModal({ list, onClose, onDone }: { list: ShoppingList | null; onClose: () => void; onDone: (id: string) => void }) {
   const [name, setName] = useState(list?.name ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -163,6 +168,7 @@ function ListModal({ list, onClose, onDone }: { list: ShoppingList | null; onClo
   )
 }
 
+// Modal de edição de um item: nome, quantidade em texto livre ("2kg") e preço estimado.
 function ItemModal({ item, onClose, onDone }: { item: ShoppingItem; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(item.name)
   const [qty, setQty] = useState(item.quantidade ?? '')
@@ -183,16 +189,19 @@ function ItemModal({ item, onClose, onDone }: { item: ShoppingItem; onClose: () 
   )
 }
 
+// Modal de finalizar a compra: pede o valor real e com o que pagou; o servidor lança UM gasto e abre a próxima lista com o que sobrou.
 function FinishModal({ list, estimated, onClose, onDone }: { list: ShoppingList; estimated: number; onClose: () => void; onDone: () => void }) {
   const nami = useNami()
   const [valor, setValor] = useState<number | null>(estimated > 0 ? estimated : null)
   const [source, setSource] = useState(nami.defaultSource ? `${nami.defaultSource.kind}:${nami.defaultSource.id}` : '')
   const [error, setError] = useState<string | null>(null)
   const save = async () => {
+    // Valor obrigatório e positivo; o estimado só serve de sugestão inicial.
     if (valor === null || !(valor > 0)) { setError('Informe quanto deu a compra.'); return }
     const s = nami.sources.find((x) => `${x.kind}:${x.id}` === source)
     if (!s) { setError('Escolha com o que pagou.'); return }
     try {
+      // Cartão vai por id; conta vai pelo nome (é o que a API da Nami espera).
       await namiApi.finishShopping(list.id, { valor_total: valor, ...(s.kind === 'card' ? { card_id: s.id } : { conta: s.name }) })
       toast(`Compra de ${nami.money(valor)} lançada em Supermercado`, { tone: 'success' })
       onDone()

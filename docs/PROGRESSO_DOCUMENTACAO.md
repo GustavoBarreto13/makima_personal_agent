@@ -203,3 +203,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 24 (frontend): nami/{Accounts,Summary}, frieren/{DiaryPanel,Shelves}, kaguya/FocusSession, violet/Reflect (MovieDetail já documentado)
 - lote 25 (frontend): design/{DesignShell,widgets/ChatWidget,widgets/TaskWidgets}, violet/types.ts
 - lote 26 (frontend): violet/lib/schemas, komi/KomiShell
+- lote 27 (frontend): nami/screens/Shopping
