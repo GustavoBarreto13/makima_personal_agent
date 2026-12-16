@@ -65,6 +65,7 @@ def _programacao(favoritos: list[dict], datas: list[date], usar_cache: bool) -> 
     tarefas = [(c, d) for c in favoritos for d in datas]
 
     def _uma(par: tuple[dict, date]):
+        """Busca a programação de UM cinema em UM dia (usa o cache antes de ir à fonte)."""
         cinema, dia = par
         chave = (cinema["source"], cinema["external_id"], dia.isoformat())
         if usar_cache:

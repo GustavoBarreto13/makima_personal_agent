@@ -40,6 +40,7 @@ DISTORTIONS = {
 
 
 def _hour_bucket(h: int) -> str:
+    """Nome do período do dia (manhã, tarde, noite, madrugada) para a hora dada."""
     if 5 <= h < 12:
         return "manhã"
     if 12 <= h < 18:
@@ -50,6 +51,7 @@ def _hour_bucket(h: int) -> str:
 
 
 def _local_hour(created_at) -> int | None:
+    """Hora local (America/Sao_Paulo) de um timestamp; ``None`` se vazio."""
     if not created_at:
         return None
     dt = datetime.fromisoformat(created_at) if isinstance(created_at, str) else created_at
@@ -297,6 +299,7 @@ def analyze(
 # ─── Banco ───────────────────────────────────────────────────────────────────
 
 def _day_context(since: date, until: date) -> dict[date, dict]:
+    """Junta, por dia, o contexto (escrita, tarefas, foco) usado para cruzar com as emoções."""
     from agents.db import run_select  # noqa: PLC0415
 
     ctx: dict[date, dict] = defaultdict(lambda: {"people": set(), "tags": set(), "refs": set(), "words": 0,

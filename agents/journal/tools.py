@@ -434,6 +434,7 @@ def _today_sp():
 # ─── Funções públicas ─────────────────────────────────────────────────────────
 
 def _serialize_page(row: dict) -> dict:
+    """Converte a linha da página em dict serializável (datas viram texto ISO)."""
     page = dict(row)
     for f in ("created_at", "updated_at"):
         if page.get(f):
@@ -461,6 +462,7 @@ def _load_page(cur, date: str, type_id: int) -> dict | None:
 
 
 def _load_bullets(cur, page_id: int) -> list:
+    """Carrega os bullets da página, em ordem de posição."""
     cur.execute("""
         SELECT id, page_id, kind, content, position, created_at, favorite
         FROM journal_bullets
@@ -959,6 +961,7 @@ def _unlink_bullet_on_cursor(cur, bullet_id: int) -> None:
 
 
 def _mark_violet_dirty() -> None:
+    """Avisa o espelho do Calendar Hub que o diário mudou (best-effort)."""
     # Espelho Calendar Hub → Google Calendar (spec 069) — reconcilia "Violet — Diário"
     try:
         from agents.kaguya import gcal_mirror as _gm  # noqa: PLC0415

@@ -39,6 +39,7 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def _row(r: dict, with_body: bool = False) -> dict:
+    """Converte a linha do aviso em dict (com o corpo só quando pedido)."""
     out = {
         "id": r["id"],
         "kind": r["kind"],

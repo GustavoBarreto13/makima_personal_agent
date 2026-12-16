@@ -229,6 +229,7 @@ def create_project_template(project_id: int, name: str) -> dict:
 
 
 def _save_template(kind: str, name: str, space: str, payload: dict) -> dict:
+    """Grava um template (tarefa ou lista) como JSON, com nome e espaço."""
     from psycopg2.extras import Json
     rows = run_select(
         "SELECT 1 FROM task_templates WHERE kind = %(k)s AND LOWER(name) = LOWER(%(n)s)", {"k": kind, "n": name}
@@ -284,6 +285,7 @@ def delete_template(template_id: int) -> dict:
 
 
 def _apply_task(node: dict, *, project_id: int, parent_id: Optional[int], base: date, column_id: Optional[int]) -> int:
+    """Cria uma tarefa (e suas subtarefas) a partir de um nó do template, com datas relativas à data-base."""
     due = base + timedelta(days=node["due_offset_days"]) if node.get("due_offset_days") is not None else None
     created = T.create_task(
         title=node["title"], project_id=project_id, parent_id=parent_id, priority=node.get("priority") or 0,

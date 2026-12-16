@@ -64,6 +64,7 @@ def _note_year(row: dict) -> int:
 
 
 def _log(cur, note_id: str, agent: str, entity_id: str, direction: str, ok: bool, message: str = "") -> None:
+    """Grava uma linha no log de sincronização nota ↔ agente (direção e sucesso)."""
     cur.execute(
         "INSERT INTO kurisu_entity_sync_log (note_id, agent, entity_id, direction, ok, message) VALUES (%s, %s, %s, %s, %s, %s)",
         (note_id, agent, entity_id, direction, ok, message[:500]),
@@ -116,6 +117,7 @@ def _render(bridge, entity_id: str, snap: dict) -> str:
 
 
 def _render_base(bridge, entity_id: str, snap: dict) -> str:
+    """Renderiza o texto inicial de uma nota de item a partir do snapshot do agente."""
     return sections.render_new_note(
         snap["title"], bridge.AGENT, bridge.TYPE, str(entity_id), review=snap.get("review") or "", quotes=snap.get("quotes") or None,
         sessions=snap.get("sessions") or None, notes=snap.get("notes"),
@@ -176,6 +178,7 @@ def get_item_note(agent: str, entity_type: str, entity_id: str) -> dict:
 
 
 def _entity_payload(cur, note_id: str) -> dict | None:
+    """Monta o que o agente precisa da nota: vínculo, texto e título."""
     link = _link_of_note(cur, note_id)
     if not link:
         return None

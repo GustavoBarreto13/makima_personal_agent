@@ -544,6 +544,7 @@ def generate_suggestion(context: dict) -> dict:
 # ─── Digest (montagem da mensagem WhatsApp) ─────────────────────────────────────
 
 def _fmt_event_time(e: dict) -> str:
+    """Texto do horário de um evento (``14:00``) ou "dia inteiro"."""
     start = e.get("start") or ""
     if "T" in start:
         try:

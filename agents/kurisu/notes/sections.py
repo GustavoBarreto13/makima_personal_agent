@@ -157,6 +157,7 @@ def _split(md: str) -> tuple[list[str], list[str]]:
 
 
 def _h2(masked: list[str]) -> list[tuple[int, str]]:
+    """Posições e títulos das linhas ``## …`` (ignorando código e frontmatter já mascarados)."""
     out = []
     for i, line in enumerate(masked):
         m = _HEAD_RE.match(line)
@@ -182,6 +183,7 @@ def find_section(md: str, key: str) -> tuple[int, int] | None:
 
 
 def _trim(lines: list[str]) -> str:
+    """Junta linhas tirando as vazias do começo e do fim."""
     start, end = 0, len(lines)
     while start < end and not lines[start].strip():
         start += 1

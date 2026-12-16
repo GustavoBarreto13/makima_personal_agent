@@ -42,6 +42,7 @@ def _get_conn():
 
 
 def _ensure_tables() -> None:
+    """Cria a tabela de cache das leituras emocionais se não existir."""
     conn = _get_conn()
     try:
         with conn.cursor() as cur:
@@ -74,6 +75,7 @@ def _json(v, default):
 
 
 def _serialize(row: dict) -> dict:
+    """Converte a linha do cache em dict serializável."""
     return {
         "since": row["since"].isoformat(), "until": row["until"].isoformat(), "essay_md": row["essay_md"],
         "experiments": _json(row["experiments_json"], []), "sources": _json(row["sources_json"], []),

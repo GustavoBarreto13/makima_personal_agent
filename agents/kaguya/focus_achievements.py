@@ -66,6 +66,7 @@ def _completed(sessions: list[dict]) -> list[dict]:
 
 
 def _mk(id_, name, description, icon, axis, unlocked, unlocked_at, progress, target) -> Achievement:
+    """Monta o dicionário de uma conquista (id, nome, eixo, progresso e se foi desbloqueada)."""
     return {
         "id": id_,
         "name": name,

@@ -2988,6 +2988,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
     # run_select já devolveu dicts — _serialize_task e r["project_name"] funcionam normalmente.
     # parent_title (novo) é injetado diretamente na tarefa serializada para o frontend.
     def _prepare(rows: list) -> list:
+        """Converte as linhas do banco em itens serializáveis."""
         items = []
         for r in rows:
             item = _serialize_task(r)

@@ -346,6 +346,7 @@ class ValuesCheckinBody(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 
 def _with_tutor(result: dict) -> dict:
+    """Anexa o campo ``tutor`` (análise de escrita) a cada bullet da página."""
     # Tutor de Idiomas (spec 031): compõe o campo `tutor` de cada bullet AQUI no router.
     bullets = result.get("bullets") or []
     if bullets:

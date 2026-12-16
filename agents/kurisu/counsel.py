@@ -261,6 +261,7 @@ _CONSELHO_SCHEMA = {
 
 
 def _extrair_temas(texto_dia: str, contexto: str, usage: dict) -> dict:
+    """Passo 1: pede ao modelo as buscas e os temas a partir do dia e do contexto."""
     prompt = f"""Leia o dia de diário e o contexto abaixo e devolva:
 1. queries: de 6 a 8 buscas curtas (em português, sobre CONCEITOS — nunca frases literais do diário)
    para uma base de conhecimento pessoal (psicologia, TCC, hábitos, produtividade, filosofia,
@@ -280,6 +281,7 @@ Responda SOMENTE no JSON pedido."""
 
 
 def _contexto(date: str, dia: dict) -> dict:
+    """Reúne o contexto do conselho: dias anteriores, conselhos recentes, Kaguya, sinais e valores."""
     ref = _date.fromisoformat(date)
     semana = [d for d in CTX.dias(ref - timedelta(days=7), ref - timedelta(days=1))]
     historico = CTX.conselhos(ref - timedelta(days=_HISTORY_DAYS * 2), ref - timedelta(days=1))[-_HISTORY_DAYS:]
@@ -295,6 +297,7 @@ def _contexto(date: str, dia: dict) -> dict:
 
 
 def _bloco_contexto(ctx: dict) -> str:
+    """Formata o contexto reunido como texto para o prompt."""
     semana = "\n".join(f"- {d['date']}: {CTX.resumir_dia(d, 200)[:600]}" for d in ctx["semana"]) or "(sem registros)"
     return f"""ÚLTIMOS 7 DIAS (diário):
 {semana}
@@ -319,6 +322,7 @@ PADRÕES EMOCIONAIS (últimas 2 semanas, calculados):
 
 
 def _mapear(texto_dia: str, contexto: str, trechos: list, web: Optional[str], usage: dict) -> dict:
+    """Passo 2: monta o mapa de ideias (espelho, observações, cobranças, princípios × trechos)."""
     prompt = f"""{AI.TOM_VIOLET}
 
 Antes de escrever o conselho, organize o pensamento. Leia o dia, o contexto e os trechos da base
@@ -350,6 +354,7 @@ Responda SOMENTE no JSON pedido."""
 
 
 def _escrever(texto_dia: str, contexto: str, mapa: dict, trechos: list, usage: dict) -> dict:
+    """Passo 3: escreve o conselho em Markdown a partir do mapa e dos trechos citáveis."""
     principios = "\n".join(
         f"- {p['titulo']}: {p['ideia']} (trechos {', '.join(str(n) for n in p.get('trechos') or [])}; {p.get('relacao', '')})"
         + (" [retomado para cobrar]" if p.get("retomado") else "")

@@ -43,6 +43,7 @@ def _get_conn():
 
 
 def _ensure_tables() -> None:
+    """Cria as tabelas da revisão semanal se ainda não existirem."""
     conn = _get_conn()
     try:
         with conn.cursor() as cur:
@@ -114,6 +115,7 @@ def _json(v, default):
 
 
 def _serialize(row: dict) -> dict:
+    """Converte a linha da revisão em dict serializável."""
     return {
         "id": row["id"], "week_start": row["week_start"].isoformat(),
         "week_end": (row["week_start"] + timedelta(days=6)).isoformat(),
@@ -151,6 +153,7 @@ _REVISAO_SCHEMA = {
 
 
 def _contexto(a: date, b: date) -> tuple[str, dict]:
+    """Reúne o contexto da semana (diário, conselhos, sinais, Kaguya, valores) e o texto para o prompt."""
     dias = CTX.dias(a, b)
     conselhos = CTX.conselhos(a, b)
     sinais = CTX.sinais(b)

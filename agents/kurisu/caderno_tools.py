@@ -30,6 +30,7 @@ def _find(nota: str) -> dict:
 
 
 def _append(note: dict, texto: str) -> dict:
+    """Acrescenta o texto ao fim da nota (origem ``hermes``), sem substituir nada."""
     from agents.kurisu.notes import tools  # noqa: PLC0415
     novo = note["body_md"].rstrip("\n") + "\n\n" + texto.strip("\n") + "\n"
     r = tools.update_note(note["id"], body_md=novo, base_hash=note["content_hash"], source="hermes")

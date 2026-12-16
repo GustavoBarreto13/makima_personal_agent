@@ -144,6 +144,7 @@ def build_stats_payload(
 
 
 def _period_totals(start: date, end: date) -> dict:
+    """Totais do período (receita, despesa, saldo) para os KPIs."""
     row = run_select(
         """
         SELECT COALESCE(SUM(CASE WHEN tipo = 'Receita' AND card_id IS NULL THEN valor ELSE 0 END), 0) AS income,
@@ -213,6 +214,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
         )
 
         def _biggest(tipo: str) -> dict | None:
+            """Maior lançamento do tipo no período (receita em cartão é estorno e fica de fora)."""
             only_account = "AND card_id IS NULL" if tipo == "Receita" else ""   # Receita em cartão é estorno
             rows = run_select(
                 f"""

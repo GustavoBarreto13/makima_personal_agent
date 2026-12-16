@@ -32,6 +32,7 @@ TYPE = "series"
 FOLDER = vault_layout.folder("series")   # KURISU_FOLDER_SERIES (padrão "Séries")
 
 def _session_ctx(season: int | None, ep_start: int | None, ep_end: int | None, count: int | None) -> str:
+    """Rótulo da sessão a partir de temporada e episódios (``T2 · ep. 3–5``)."""
     parts = []
     if season is not None:
         parts.append(f"T{season}")

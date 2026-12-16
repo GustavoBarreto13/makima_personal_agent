@@ -157,6 +157,7 @@ def suggest_notes(q: str = "", limit: int = 8) -> dict:
 
 
 def _rank(query: str, text: str) -> float | None:
+    """Pontua o quanto o texto combina com a busca (0 = vazio; ``None`` = não combina)."""
     if not query:
         return 0.0
     i = text.find(query)

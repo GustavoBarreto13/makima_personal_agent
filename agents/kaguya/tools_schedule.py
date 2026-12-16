@@ -126,6 +126,7 @@ def set_schedule_prefs(
 # ── Exceções por dia ─────────────────────────────────────────────────────────
 
 def _serialize_override(row: dict) -> dict:
+    """Serializa uma exceção de agenda de um dia para JSON."""
     return {
         "day": row["day"].isoformat(),
         "works": bool(row["works"]),

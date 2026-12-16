@@ -67,6 +67,7 @@ def _blank_tokens(text: str) -> str:
 
 
 def _dedup(items):
+    """Remove repetidos preservando a ordem de chegada."""
     seen = set()
     out = []
     for it in items:

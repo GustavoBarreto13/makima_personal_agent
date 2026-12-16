@@ -457,6 +457,7 @@ def upload_attachment(file: UploadFile = File(...)):
 
 
 def _serve(result: dict) -> Response:
+    """Transforma o resultado de um anexo em resposta HTTP (404 se não achou, 503 se o armazenamento falhou)."""
     if result.get("status") == "error":
         raise HTTPException(status_code=404 if "não encontrado" in result.get("message", "") else 503, detail=result["message"])
     meta = result["attachment"]

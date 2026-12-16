@@ -31,6 +31,7 @@ def _conn():
 
 
 def _ensure_values_tables() -> None:
+    """Cria as tabelas da Avaliação dos Valores se ainda não existirem (idempotente)."""
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -97,6 +98,7 @@ def _serialize_assessment(row: dict) -> dict:
 
 
 def _load(cur, assessment_id: int) -> dict | None:
+    """Carrega uma avaliação com áreas, compromissos e check-ins; ``None`` se não existir."""
     cur.execute("SELECT * FROM journal_values_assessments WHERE id = %s", (assessment_id,))
     row = cur.fetchone()
     if row is None:
@@ -385,6 +387,7 @@ def list_checkins(weeks: int = 8) -> list[dict]:
 
 
 def _task_status(task_ids: list[int]) -> dict[int, str]:
+    """Status (aberta/concluída) das tarefas da Kaguya ligadas aos compromissos."""
     if not task_ids:
         return {}
     try:

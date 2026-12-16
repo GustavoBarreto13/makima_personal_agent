@@ -242,6 +242,7 @@ _FROM_SESSIONS = """
 
 
 def _period_totals(start: date, end: date) -> dict:
+    """Totais do período (filmes distintos, sessões, horas…) para os KPIs."""
     row = run_select(
         f"""
         SELECT COUNT(DISTINCT d.movie_id) AS films,
@@ -264,6 +265,7 @@ def _period_totals(start: date, end: date) -> dict:
 
 
 def _period_watchlist(start: date, end: date) -> dict:
+    """Quantos filmes entraram e saíram da watchlist no período."""
     added = run_select(
         """
         SELECT COUNT(*) AS n FROM movies
@@ -300,6 +302,7 @@ def _rank_unnest(column: str, start: date, end: date, limit: int = 8) -> list[di
 
 
 def _rankings(start: date, end: date) -> dict[str, list[dict]]:
+    """Rankings do período (décadas, gêneros, diretores…)."""
     params = {"start": start, "end": end}
     decades = run_select(
         f"""

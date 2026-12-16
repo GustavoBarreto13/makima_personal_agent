@@ -29,6 +29,7 @@ _PAUSE_SECONDS = 0.25   # folga para o limite de requisições do TMDB
 
 
 def _missing_columns() -> list[str]:
+    """Colunas da migração que ainda não existem na tabela de filmes."""
     rows = run_select(
         """
         SELECT column_name FROM information_schema.columns

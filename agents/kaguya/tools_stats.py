@@ -76,6 +76,7 @@ def _completions(start: date, end: date, space: Optional[str]) -> list[dict]:
 
 
 def _count_completed(start: date, end: date, space: Optional[str]) -> int:
+    """Quantas tarefas foram concluídas no período (no espaço pedido)."""
     params: dict = {"a": start, "b": end}
     clause = _space_clause(space, params)
     return int(run_select(
@@ -86,6 +87,7 @@ def _count_completed(start: date, end: date, space: Optional[str]) -> int:
 
 
 def _activity(start: date, end: date, kinds: tuple[str, ...], space: Optional[str]) -> list[dict]:
+    """Atividades registradas no período, filtradas por tipo e espaço."""
     params: dict = {"a": start, "b": end, "kinds": list(kinds)}
     clause = _space_clause(space, params)
     rows = run_select(

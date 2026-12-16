@@ -140,6 +140,7 @@ class GitHubClient:
         })
 
     def _req(self, method: str, path: str, **kw: Any) -> Any:
+        """Chamada HTTP à API do GitHub com timeout; erros viram ``GitError`` com o status."""
         try:
             res = self._s.request(method, f"{API}/repos/{self.cfg.repo}{path}", timeout=30, **kw)
         except requests.RequestException as exc:
@@ -354,6 +355,7 @@ def _summary_of(stats: dict) -> dict:
 
 
 def _finish(commit_sha: str | None, stats: dict) -> None:
+    """Fecha o ciclo: grava o último commit visto, as estatísticas e libera a trava mole."""
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute(
             """UPDATE kurisu_git_state SET last_commit_sha = %s, synced_at = NOW(), last_error = NULL, last_error_at = NULL,
@@ -508,6 +510,7 @@ class _Cycle:
             self._pull(row, remote_sha)
 
     def _pull(self, row: dict, remote_sha: str) -> None:
+        """Baixa a versão do arquivo e grava na nota (origem ``git``), respeitando o limite do ciclo."""
         if self.budget <= 0:
             self.leftover = True
             return
@@ -524,6 +527,7 @@ class _Cycle:
             _set_state(cur, row["id"], remote_sha, T._hash(text), row["path"])  # noqa: SLF001 — o que aplicamos, não o que a nota virou depois
 
     def _merge(self, row: dict, remote_sha: str, base_sha: str | None) -> None:
+        """Mescla (3 vias) a nota com o arquivo que mudaram dos dois lados; conflito vira IA ou cópia."""
         if self.budget <= 0:
             self.leftover = True
             return
@@ -586,6 +590,7 @@ class _Cycle:
         self.stats["ai_merged"].append({"id": row["id"], "merge_id": merge_id, "title": paths.title_from_path(row["path"])})
 
     def _conflict_copy(self, row: dict, theirs: str) -> None:
+        """Guarda a versão do repositório como cópia ``Título (conflito …)`` para nada se perder."""
         now = rules.now_utc()
         title = rules.conflict_title(paths.title_from_path(row["path"]), now)
         wanted = paths.join_path(row["folder"], paths.with_md(paths.safe_filename(title)))
@@ -651,6 +656,7 @@ _ROW_COLS = "id, path, folder, title, content_hash, deleted_at, git_blob_sha, gi
 
 
 def _cycle(client: GitHubClient, cfg: Config) -> dict:
+    """Um ciclo completo: lê o repositório, classifica cada nota e arquivo, aplica envios/importações e faz o commit."""
     head_sha, tree_sha, remote, remote_att = _remote_view(client, cfg)
 
     with T._cursor() as cur:  # noqa: SLF001
@@ -734,6 +740,7 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
 
 
 def _move_local(c: _Cycle, row: dict, new_rel: str) -> None:
+    """Aplica no Caderno um renome/mover feito no repositório (pasta e título novos)."""
     folder = "/".join(paths.split_path(new_rel)[:-1])
     res = T.move_note(row["id"], folder=folder, title=paths.title_from_path(new_rel))
     if res["status"] != "ok":
@@ -753,6 +760,7 @@ def _local_attachments() -> list[dict]:
 
 
 def _attachments_in_sync(cfg: Config, remote_att: dict[str, str]) -> bool:
+    """Os anexos locais já estão todos no repositório (ou o espelho de anexos está desligado)?"""
     if not cfg.attach_enabled:
         return True
     low = {p.lower() for p in remote_att}

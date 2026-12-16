@@ -224,6 +224,7 @@ def link_key(target: str) -> str:
 
 
 def _line_context(md: str, start: int, end: int, width: int = 240) -> str:
+    """Trecho de até ``width`` caracteres em volta de uma posição, só da linha (contexto de um link)."""
     a = md.rfind("\n", 0, start) + 1
     b = md.find("\n", end)
     b = len(md) if b < 0 else b

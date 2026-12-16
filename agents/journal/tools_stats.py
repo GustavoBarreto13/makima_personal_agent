@@ -43,6 +43,7 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
 
 
 def _words_by_day(a: date, b: date) -> dict[date, int]:
+    """Palavras escritas por dia no intervalo."""
     rows = run_select(
         """
         SELECT p.date, b.content, NULL AS dream FROM journal_bullets b JOIN journal_pages p ON p.id = b.page_id
@@ -81,6 +82,7 @@ def build_daily(words: dict[date, int], favorite_days: set[date]) -> list[dict]:
 
 
 def _kpis_for(a: date, b: date) -> dict:
+    """KPIs do período (dias escritos, palavras, emoções…) para o ``StatsPayload``."""
     words = _words_by_day(a, b)
     hl = run_select(
         """SELECT COUNT(DISTINCT p.date) AS n FROM journal_bullets b JOIN journal_pages p ON p.id = b.page_id

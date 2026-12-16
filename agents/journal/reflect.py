@@ -68,6 +68,7 @@ def pick_prompt(day: date, reroll: int = 0) -> dict:
 
 
 def _bullet_rows(kind: str) -> list[dict]:
+    """Bullets de um tipo (ideia, gema, pergunta…) usados como semente das seções."""
     return run_select(
         """
         SELECT b.id, b.content, p.date::text AS date, p.font
@@ -116,6 +117,7 @@ def _day_entry(d: date) -> dict | None:
 
 
 def _content_days() -> list[date]:
+    """Datas que têm conteúdo no diário, para sortear "um ano atrás" e memory lane."""
     rows = run_select(
         """
         SELECT p.date FROM journal_pages p
@@ -129,6 +131,7 @@ def _content_days() -> list[date]:
 
 
 def _focus() -> list[dict]:
+    """Seção "foco": metas e prioridades ativas da Kaguya (vazio se a Kaguya falhar)."""
     try:
         from agents.kaguya.tools_goals import list_goals  # noqa: PLC0415
         goals = list_goals()
@@ -145,6 +148,7 @@ def _focus() -> list[dict]:
 
 
 def _week(today: date) -> dict:
+    """Seção "semana": resumo dos últimos 7 dias escritos."""
     start = today - timedelta(days=6)
     params = {"a": start, "b": today}
     bullets = run_select(

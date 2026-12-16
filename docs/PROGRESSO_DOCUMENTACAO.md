@@ -7,7 +7,8 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Arquivos sem menção em nenhum AGENTS.md: só migrações one-time (cobertas pelo curinga `migrate_*.py`) e scripts do RAG local, agora listados em `AGENTS.md` raiz. `agents/akane/showtimes/*` já está descrito em `agents/akane/AGENTS.md`.
 
 ## Ainda não coberto (próxima sessão)
-- Funções **privadas** (`_nome`) sem docstring e densidade de comentários inline (ex.: `agents/kurisu/notes/paths.py`, `rules.py` têm 0 comentários em ~100 linhas).
+- ~~Funções privadas com 6+ linhas sem docstring~~ (feito: 86 → 0; as menores seguem sem).
+- Densidade de comentários inline (ex.: `agents/kurisu/notes/paths.py`, `rules.py` têm 0 comentários em ~100 linhas).
 - Frontend TypeScript (`webapp/frontend/src`) — não auditado.
 - `scheduler/`, `hermes/`, `services/` — só conferidos para docstrings, não o conteúdo dos AGENTS.md contra o código.
 - Conferir `docs/referencia/POSTGRES.md` × `schema_pg.sql` e `webapp/docs/API.md` × rotas.

@@ -112,6 +112,7 @@ def _run_in_thread(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn)
     async def _wrapper(**kwargs: Any) -> Any:
+        """Roda a tool numa thread, com limite de concorrência e timeout; erro/timeout vira ``{status: error}``."""
         try:
             with anyio.fail_after(timeout):
                 # abandon_on_cancel: se estourar o tempo, a resposta volta já e a
@@ -226,6 +227,7 @@ _domain_apps = _build_domain_apps()
 
 @asynccontextmanager
 async def _lifespan(_app: Starlette):
+    """Compõe o lifespan de todos os sub-apps MCP (o Starlette não propaga lifespan de apps montados)."""
     # Cada FastMCP.streamable_http_app() carrega seu próprio session manager via
     # lifespan — Starlette não propaga lifespan de apps montados (Mount) automaticamente,
     # então compomos todos manualmente num único AsyncExitStack (padrão documentado do

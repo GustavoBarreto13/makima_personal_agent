@@ -175,6 +175,7 @@ def split_refresh_token(refresh_token: str) -> str:
 # ─── Banco de dados (funções finas, fáceis de simular nos testes) ─────────────
 
 def _db_insert_device(device_id: str, email: str, name: str, refresh_hash: str) -> None:
+    """Grava um aparelho novo com o hash do refresh token."""
     from agents.db import get_conn
 
     with get_conn() as conn, conn.cursor() as cur:
@@ -185,6 +186,7 @@ def _db_insert_device(device_id: str, email: str, name: str, refresh_hash: str) 
 
 
 def _db_get_device(device_id: str) -> dict | None:
+    """Lê um aparelho pelo id, com ``revoked_at`` (``None`` se não existir); quem chama decide o que fazer com os revogados."""
     import psycopg2.extras
 
     from agents.db import get_conn
@@ -200,6 +202,7 @@ def _db_get_device(device_id: str) -> dict | None:
 
 
 def _db_update_refresh(device_id: str, refresh_hash: str) -> None:
+    """Troca o hash do refresh token do aparelho (rotação a cada uso)."""
     from agents.db import get_conn
 
     with get_conn() as conn, conn.cursor() as cur:
@@ -210,6 +213,7 @@ def _db_update_refresh(device_id: str, refresh_hash: str) -> None:
 
 
 def _db_revoke(device_id: str) -> None:
+    """Revoga o aparelho (o refresh token deixa de valer)."""
     from agents.db import get_conn
 
     with get_conn() as conn, conn.cursor() as cur:
@@ -220,6 +224,7 @@ def _db_revoke(device_id: str) -> None:
 
 
 def _db_list_devices(email: str) -> list[dict]:
+    """Lista os aparelhos ativos do usuário."""
     import psycopg2.extras
 
     from agents.db import get_conn

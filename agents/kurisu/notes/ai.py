@@ -309,6 +309,7 @@ def _today() -> str:
 
 
 def _known_tags() -> list[str]:
+    """Todas as tags já usadas no Caderno (para a IA preferi-las)."""
     tree = T.get_tree()
     out: list[str] = []
 
@@ -393,6 +394,7 @@ def propose(note_id: str, action: str) -> dict:
 # ─── Aceitar ────────────────────────────────────────────────────────────────────
 
 def _write(note_id: str, block: str, base_hash: str) -> dict:
+    """Acrescenta um bloco ao fim da nota com origem ``ai``; hash velho devolve conflito sem gravar."""
     r = T.get_note(note_id)
     if r.get("status") != "ok":
         return r
@@ -461,6 +463,7 @@ def _link_text(target: dict, from_id: str) -> str:
 
 
 def _accept_tasks(note: dict, items: list[Any] | str) -> dict:
+    """Valida as tarefas aceitas e as cria na Kaguya, apontando para a nota."""
     tasks = sanitize_tasks(items if isinstance(items, list) else [], _today())
     if not tasks:
         return _err("Nenhuma tarefa para criar.")

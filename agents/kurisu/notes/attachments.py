@@ -165,6 +165,7 @@ def store(data: bytes, filename: str | None = None) -> dict:
 
 
 def _find(attachment_id: str | None = None, path: str | None = None) -> dict | None:
+    """Acha um anexo pelo id ou pelo caminho (``None`` se não existir)."""
     with T._cursor() as cur:  # noqa: SLF001
         if attachment_id is not None:
             cur.execute("SELECT * FROM kurisu_attachments WHERE id = %s", (attachment_id,))

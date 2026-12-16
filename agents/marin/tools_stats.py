@@ -245,6 +245,7 @@ _FROM_LOGS = """
 
 
 def _period_totals(start: date, end: date) -> dict:
+    """Totais do período (episódios, completos, dropados…) para os KPIs."""
     params = {"start": start, "end": end}
     row = run_select(
         f"""

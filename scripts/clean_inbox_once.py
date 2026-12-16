@@ -77,6 +77,7 @@ _last_http_error: Optional[str] = None
 
 
 def _http_request(method: str, url: str, *, params=None, json_body=None, timeout: int = 45) -> Optional[dict]:
+    """Requisição HTTP com novas tentativas; devolve o JSON ou ``None`` se esgotar."""
     global _last_http_error
     for attempt in range(1, MAX_RETRIES + 1):
         try:
@@ -103,6 +104,7 @@ def _http_request(method: str, url: str, *, params=None, json_body=None, timeout
 
 
 def _classify_batch(api_key: str, emails_data: list[dict]) -> list[dict]:
+    """Pede ao Gemini a categoria de um lote de emails."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     prompt = f"Categorize os seguintes e-mails:\n\n{json.dumps(emails_data, ensure_ascii=False, indent=2)}"
     body = {
@@ -130,6 +132,7 @@ def _classify_batch(api_key: str, emails_data: list[dict]) -> list[dict]:
 
 
 def _extract_email_data(mail, uid: bytes) -> Optional[dict]:
+    """Lê um email pelo UID e extrai remetente, assunto e trecho do corpo."""
     status, data = mail.uid("FETCH", uid, "(RFC822)")
     if status != "OK" or not data or not data[0]:
         return None

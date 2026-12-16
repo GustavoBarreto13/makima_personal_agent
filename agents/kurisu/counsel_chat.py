@@ -147,6 +147,7 @@ _RESPOSTA_SCHEMA = {
 
 
 def _extrair_queries(mensagem: str, conselho: str, usage: dict) -> list:
+    """Pede ao modelo 1–3 buscas curtas a partir da resposta do usuário."""
     prompt = f"""Ele respondeu a um conselho do diário. Devolva de 1 a {_MAX_QUERIES} buscas curtas (em português,
 sobre CONCEITOS — nunca frases literais) para a base de conhecimento pessoal dele (psicologia, TCC, hábitos,
 produtividade, filosofia, relacionamentos) que ajudem a responder ao que ele disse agora.
@@ -182,6 +183,7 @@ def _carregar(date: str, type_id: int) -> tuple[dict | None, int | None]:
 
 
 def _gravar(counsel_id: int, mensagem: str, reply: str, sources: list, usage: dict) -> list:
+    """Grava, numa transação, a mensagem do usuário e a resposta da Violet; devolve a conversa."""
     conn = C._get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

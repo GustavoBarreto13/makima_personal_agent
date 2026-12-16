@@ -106,6 +106,7 @@ def space_folders(space: str | None) -> set[str] | None:
 
 
 def _tags_by_note(cur, ids: list[str]) -> dict[str, list[str]]:
+    """Tags de várias notas numa consulta só (evita N+1)."""
     if not ids:
         return {}
     cur.execute("SELECT note_id, tag FROM kurisu_note_tags WHERE note_id = ANY(%s) ORDER BY tag", (ids,))
@@ -116,6 +117,7 @@ def _tags_by_note(cur, ids: list[str]) -> dict[str, list[str]]:
 
 
 def _summary(row: dict, tags: list[str]) -> dict:
+    """Versão curta da nota (sem o texto inteiro) para listas."""
     return {
         "id": row["id"],
         "path": row["path"],
@@ -132,6 +134,7 @@ def _summary(row: dict, tags: list[str]) -> dict:
 
 
 def _full(row: dict, tags: list[str]) -> dict:
+    """Versão completa da nota: resumo + texto, hash e índices."""
     note = _summary(row, tags)
     note.update(
         body_md=row["body_md"],
@@ -171,6 +174,7 @@ def _taken(cur, wanted: str, exclude_id: str | None = None) -> set[str]:
 
 
 def _derive(body: str) -> dict:
+    """Deriva do texto cru tudo que é persistido à parte: título, prévia, tags, palavras e busca."""
     title = mdparse.extract_title(body)
     return {
         "title": title,
@@ -241,6 +245,7 @@ def _snapshot(cur, note: dict, new_source: str, now: datetime, force: bool = Fal
 
 
 def _insert_note(cur, path: str, body: str, source: str, now: datetime, follow_title: bool = True) -> str:
+    """Insere uma nota nova (e seus derivados) e devolve o id."""
     note_id = str(uuid.uuid4())
     key = links.key_of_path(path)
     cur.execute(
@@ -319,6 +324,7 @@ def get_note(note_id: str) -> dict:
 
 def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: bool, pinned: bool,
                  in_folders: list[str] | None = None, root: bool = False) -> tuple[str, list]:
+    """Monta o ``WHERE`` e os parâmetros das listagens (pasta, tag, busca, fixadas, sem tag, raiz)."""
     where = ["n.deleted_at IS NULL"]
     params: list[Any] = []
     if in_folders is not None:

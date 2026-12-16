@@ -97,6 +97,7 @@ def _validate_date_range(start_date: str, end_date: str) -> Optional[str]:
 
 
 def _serialize_trip(row: dict) -> dict:
+    """Serializa uma viagem (datas viram texto ISO)."""
     out = dict(row)
     for f in ("start_date", "end_date"):
         if out.get(f) is not None:
@@ -108,6 +109,7 @@ def _serialize_trip(row: dict) -> dict:
 
 
 def _serialize_item(row: dict) -> dict:
+    """Serializa um item do roteiro (datas e horas viram texto)."""
     out = dict(row)
     if out.get("day_date") is not None:
         out["day_date"] = str(out["day_date"])
