@@ -21,6 +21,7 @@ import httpx
 
 from webapp.backend import config
 
+# Logger do módulo: mensagens aparecem com o prefixo "webapp.chat_threads".
 log = logging.getLogger("webapp.chat_threads")
 
 # Fontes de sessão do Hermes que podem ter originado um aviso (cron = `hermes cron`, webhook = rotas).
@@ -65,6 +66,7 @@ def notification_id_from_thread(thread_id: str) -> int | None:
         True
     """
     prefixo = "aviso-"
+    # O valor vem do cliente (não confiável): só aceita "aviso-" seguido de dígitos.
     if not thread_id.startswith(prefixo) or not thread_id[len(prefixo):].isdigit():
         return None
     return int(thread_id[len(prefixo):])
@@ -79,6 +81,7 @@ def contexto_do_aviso(aviso: dict) -> str:
     Returns:
         Texto `[Sobre o aviso #id «título»: corpo]` seguido de linha em branco.
     """
+    # Usa o corpo do aviso (ou o resumo, se não houver corpo) e corta no limite para não pesar no prompt.
     corpo = (aviso.get("body") or aviso.get("summary") or "").strip()[:_MAX_CONTEXTO]
     return f"[Sobre o aviso #{aviso['id']} «{aviso.get('title', '')}»: {corpo}]\n\n"
 
@@ -86,6 +89,7 @@ def contexto_do_aviso(aviso: dict) -> str:
 def _headers() -> dict[str, str]:
     """Cabeçalhos das chamadas ao Hermes (a chave só entra se configurada)."""
     headers = {"Content-Type": "application/json"}
+    # A chave só é enviada se estiver configurada (a API do Hermes pode ser aberta em dev).
     if config.HERMES_API_KEY:
         headers["Authorization"] = f"Bearer {config.HERMES_API_KEY}"
     return headers
@@ -100,8 +104,10 @@ def _epoch(valor: object) -> float | None:
         >>> _epoch("2026-12-09T10:00:00+00:00") > 0
         True
     """
+    # Já é número (epoch): só converte para float.
     if isinstance(valor, (int, float)):
         return float(valor)
+    # Texto ISO ("2026-12-09T10:00:00+00:00"): converte; formato inválido devolve None.
     if isinstance(valor, str):
         try:
             return datetime.fromisoformat(valor).timestamp()
@@ -135,14 +141,17 @@ def escolher_sessao_de_origem(sessoes: list[dict], origem: str, criado_em: float
         >>> escolher_sessao_de_origem(ss, "outro", 250) is None
         True
     """
+    # O Hermes titula a sessão do cron como "<job> · <data>", então basta casar o começo do título.
     prefixo = f"{origem} ·"
     candidatas = [s for s in sessoes if str(s.get("title") or "").startswith(prefixo)]
     if not candidatas:
         return None
+    # Prefere sessões que começaram ANTES do aviso (o aviso é gravado no fim da execução).
     if criado_em is not None:
         antes = [s for s in candidatas if (_epoch(s.get("started_at")) or 0) <= criado_em]
         if antes:
             candidatas = antes
+    # A lista vem com as mais recentes primeiro, então a primeira é a melhor candidata.
     return str(candidatas[0]["id"])
 
 
@@ -156,15 +165,19 @@ def find_origin_session(origem: str | None, criado_em_iso: str | None) -> str | 
     Returns:
         O id da sessão do Hermes, ou `None`.
     """
+    # Sem nome de origem não há como achar a sessão.
     if not origem:
         return None
     criado_em = _epoch(criado_em_iso)
+    # Falha de rede/JSON não pode quebrar a conversa: vira log e a conversa abre sem fork.
     try:
+        # Procura primeiro entre as sessões de cron e depois entre as de webhook.
         for fonte in _ORIGIN_SOURCES:
             resp = httpx.get(
                 f"{config.HERMES_API_URL}/api/sessions", params={"source": fonte, "limit": 100},
                 headers=_headers(), timeout=10.0,
             )
+            # Resposta de erro nesta fonte: tenta a próxima.
             if resp.status_code != 200:
                 continue
             achou = escolher_sessao_de_origem(resp.json().get("data", []), origem, criado_em)
@@ -191,12 +204,16 @@ def open_thread(aviso: dict) -> dict:
         RuntimeError: Se o Hermes recusar a criação (o router vira 502).
     """
     nid = int(aviso["id"])
+    # O id da sessão é determinístico: o mesmo aviso sempre cai na mesma conversa (idempotência).
     sid = session_id_for(nid)
     base = {"thread_id": thread_id_for(nid), "session_id": sid}
+    # Título curto (80 caracteres) para aparecer na lista de sessões do Hermes.
     titulo = f"Aviso #{nid}: {aviso.get('title', '')}"[:80]
     try:
+        # 1) A sessão já existe? Então só reabre.
         if httpx.get(f"{config.HERMES_API_URL}/api/sessions/{sid}", headers=_headers(), timeout=10.0).status_code == 200:
             return {**base, "mode": "existing"}
+        # 2) Há sessão de origem? Faz fork (cópia do histórico); o original não recebe mensagens.
         origem = find_origin_session(aviso.get("source_ref"), aviso.get("created_at"))
         if origem:
             resp = httpx.post(
@@ -204,6 +221,7 @@ def open_thread(aviso: dict) -> dict:
                 headers=_headers(), timeout=20.0,
             )
             modo = "fork"
+        # 3) Sem origem: cria sessão vazia (o corpo do aviso vai como contexto na 1ª mensagem).
         else:
             resp = httpx.post(
                 f"{config.HERMES_API_URL}/api/sessions", json={"id": sid, "title": titulo},
@@ -211,6 +229,7 @@ def open_thread(aviso: dict) -> dict:
             )
             modo = "empty"
     except httpx.HTTPError as exc:
+        # Hermes inacessível: o router converte este erro em HTTP 502.
         raise RuntimeError(f"Hermes fora do ar: {exc}") from exc
     # 409 = alguém criou no meio tempo (dois cliques seguidos): a sessão existe, o que basta.
     if resp.status_code == 409:
