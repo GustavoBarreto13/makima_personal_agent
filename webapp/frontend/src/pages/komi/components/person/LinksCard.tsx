@@ -55,7 +55,9 @@ export function LinksCard({ person }: { person: PersonRow }) {
   const komi = useKomi()
   const [relating, setRelating] = useState(false)
   const [newGroup, setNewGroup] = useState('')
+  // `pick` = opção do seletor de grupos (id do grupo, "new" para criar um, ou vazio); `newGroup` = nome digitado para o novo.
   const [pick, setPick] = useState('')
+  // Quatro cargas independentes (ligações, grupos da pessoa, todos os grupos, tipos de relação); falha vira lista vazia.
   const rel = useLoad(() => komiApi.relations(person.id).catch(() => []), [person.id, komi.rev])
   const mine = useLoad(() => komiApi.personGroups(person.id).catch(() => []), [person.id, komi.rev])
   const all = useLoad(() => komiApi.groups().catch(() => []), [komi.rev])
@@ -64,10 +66,13 @@ export function LinksCard({ person }: { person: PersonRow }) {
   const relations = rel.state.status === 'ok' ? rel.state.data : []
   const myGroups = mine.state.status === 'ok' ? mine.state.data : []
   const groups = all.state.status === 'ok' ? all.state.data : []
+  // Grupos em que a pessoa ainda NÃO está: só esses aparecem para adicionar.
   const free = groups.filter((g) => !myGroups.some((m) => m.id === g.id))
 
+  // Erro padrão em toast, usado pelas ações abaixo.
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'Não foi possível salvar.', { tone: 'error' })
 
+  // Remove a ligação (com Desfazer, que religa) — o servidor apaga os dois lados.
   const unrelate = async (otherId: string, kind: string, label: string) => {
     try {
       await komiApi.unrelate(person.id, otherId, kind)
@@ -76,6 +81,7 @@ export function LinksCard({ person }: { person: PersonRow }) {
     } catch (e) { fail(e) }
   }
 
+  // Adiciona a pessoa ao grupo escolhido; se for "+ Novo grupo", cria o grupo primeiro com o nome digitado.
   const addToGroup = async () => {
     try {
       let id = Number(pick)

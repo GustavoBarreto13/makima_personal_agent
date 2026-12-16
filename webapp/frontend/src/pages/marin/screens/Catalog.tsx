@@ -13,14 +13,17 @@ import { makeAnimesSchema, makeQueueSchema } from '../lib/schemas'
 import { STATUS } from '../lib/status'
 import type { Anime } from '../types'
 
+// Substantivo (singular, plural) usado nos contadores e no filtro: "12 animes".
 const NOUN: [string, string] = ['anime', 'animes']
 
 /** Classe da densidade da grade (tamanho dos pôsteres), vinda das Preferências. */
 const densityClass = (d: string) => `mr-dens-${d}`
 
+// Tela Catálogo: todos os animes, com busca, filtros, agrupar e ordenar (esquema vindo de `lib/schemas`).
 export function Catalog() {
   const marin = useMarin()
   const animes = marin.animes
+  // O esquema depende dos animes (para montar opções de filtro) e da ordenação preferida; useMemo evita recriar a cada render.
   const schema = useMemo(() => makeAnimesSchema(animes, marin.prefs.sort), [animes, marin.prefs.sort])
   const c = useCollection(schema, animes, { today: marin.today })
   const [filters, setFilters] = useState(false)
@@ -94,8 +97,10 @@ function QueueRow({ anime }: { anime: Anime }) {
   )
 }
 
+// Tela "Quero assistir": mesmo catálogo, mas só os animes na fila, com o atalho Começar em cada linha.
 export function Queue() {
   const marin = useMarin()
+  // Fila = animes com status "quero_assistir".
   const animes = useMemo(() => marin.animes.filter((a) => a.status === 'quero_assistir'), [marin.animes])
   const schema = useMemo(() => makeQueueSchema(animes), [animes])
   const c = useCollection(schema, animes, { today: marin.today })

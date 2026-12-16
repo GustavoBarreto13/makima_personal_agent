@@ -20,8 +20,10 @@ import { runDrop } from '../lib/treeOps'
 import type { NoteFilter, Tree, TreeNode } from '../types'
 import { MoveFolderDialog, treeMenuItems } from './FolderActions'
 
+// Uma linha simples do menu: id, rótulo, ícone (ou "#" para tag) e contador opcional.
 interface Entry { id: string; label: string; icon?: IconName; hash?: boolean; count?: number }
 
+// Linha do menu: alça de arrastar, seta de recolher, botão principal e área à direita (espaço, menu "…"). `drop` mostra onde o item cairia.
 function Item({ entry, current, onGo, depth = 0, caret, handle, right, drop }: {
   entry: Entry; current: boolean; onGo: () => void; depth?: number
   caret?: { open: boolean; label: string; onToggle: () => void } | 'none'
@@ -46,7 +48,9 @@ function Item({ entry, current, onGo, depth = 0, caret, handle, right, drop }: {
   )
 }
 
+// Os ids do arraste são "tipo:caminho" (ex.: "folder:Projetos/App"); isto separa as duas partes.
 const split = (id: string): [TreeKind, string] => { const i = id.indexOf(':'); return [id.slice(0, i) as TreeKind, id.slice(i + 1)] }
+// Limita a posição relativa do ponteiro à linha-alvo (um pouco além de 0..1 ainda conta como topo/fundo).
 const clamp01 = (n: number) => Math.min(1.2, Math.max(-0.2, n))
 
 /** Um alvo de soltar só vale para o mesmo tipo (pasta com pasta, tag com tag) e nunca para si mesma nem para o que está dentro. */
@@ -58,6 +62,7 @@ const collide: CollisionDetection = (args) => {
   })
 }
 
+// Estado e ações compartilhados com cada ramo da árvore (evita passar dezenas de props uma a uma).
 interface Ctl {
   collapsed: Set<string>
   toggle: (key: string) => void
@@ -70,11 +75,13 @@ interface Ctl {
   pick: (f: NoteFilter) => void
 }
 
+// Um nó da árvore (pasta ou tag) e, recursivamente, seus filhos. Cada linha é arrastável e também alvo de soltar.
 function TreeBranch({ kind, node, depth, ctl }: { kind: TreeKind; node: TreeNode; depth: number; ctl: Ctl }) {
   const k = useKurisu()
   const id = `${kind}:${node.path}`
   const { attributes, listeners, setNodeRef: dragRef, setActivatorNodeRef, transform, isDragging } = useDraggable({ id })
   const { setNodeRef: dropRef } = useDroppable({ id })
+  // A mesma linha é arrastável E alvo; este callback entrega o elemento aos dois hooks.
   const setRef = useCallback((el: HTMLElement | null) => { dragRef(el); dropRef(el) }, [dragRef, dropRef])
   const hasKids = node.children.length > 0
   const open = !ctl.collapsed.has(id)
@@ -120,6 +127,7 @@ function TreeBranch({ kind, node, depth, ctl }: { kind: TreeKind; node: TreeNode
   )
 }
 
+// Barra lateral do Caderno: seções fixas, pastas e tags (arrastáveis). `nav` e `onNavigate` vêm do AppShell.
 export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id: string) => void }) {
   const k = useKurisu()
   const { view, filter } = k.route
@@ -127,6 +135,7 @@ export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id:
   const [override, setOverride] = useState<Tree | null>(null)
   useEffect(() => setOverride(null), [k.tree])
   const tree = override ?? k.tree
+  // Recolhidos ficam nas preferências (lembrados entre visitas). A chave é o id do nó ou "section:tags".
   const collapsed = useMemo(() => new Set(k.prefs.collapsed), [k.prefs.collapsed])
   const tagsOpen = !collapsed.has('section:tags')
   const toggle = useCallback((key: string) => k.setPrefs({ collapsed: collapsed.has(key) ? k.prefs.collapsed.filter((x) => x !== key) : [...k.prefs.collapsed, key] }), [k, collapsed])
@@ -155,11 +164,13 @@ export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id:
     return res ? { id: String(e.over.id), zone, res } : null
   }
 
+  // Aplica a nova ordem na tela já, antes do servidor responder (reverte se der erro).
   const optimistic = (kind: TreeKind) => (parent: string, ordered: string[]) => {
     if (!tree) return
     setOverride(kind === 'folder' ? { ...tree, folders: applyOrder(tree.folders, parent, ordered) } : { ...tree, tags: applyOrder(tree.tags, parent, ordered) })
   }
 
+  // Ao soltar: se o destino é válido, grava; senão não faz nada.
   const onDragEnd = (e: DragEndEvent) => {
     const hit = evaluate(e)
     setHover(null)
