@@ -115,3 +115,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/nami/tools_stats.py`: comentários inline (16/dez)
 - `agents/akane/showtimes/cinemas.py`: comentários inline (16/dez)
 - `agents/kurisu/rag_local/chunker.py`: comentários inline (16/dez)
+- `agents/kaguya/tools_schedule.py`: comentários inline (16/dez)
