@@ -9,6 +9,7 @@ import { useKomi } from '../context'
 import { inLabel, remindText, upcomingDates, type UpcomingDate } from '../lib/dates'
 import { makeDatesSchema } from '../lib/people'
 
+// Singular/plural usados pelo contador ("3 datas") e pelos textos de filtro da coleção.
 const NOUN: [string, string] = ['data', 'datas']
 
 export function DateRow({ d, onOpen }: { d: UpcomingDate; onOpen: () => void }) {
@@ -30,9 +31,12 @@ export function DateRow({ d, onOpen }: { d: UpcomingDate; onOpen: () => void }) 
 
 export function Dates() {
   const komi = useKomi()
+  // Janela de 366 dias: um ano inteiro à frente, para o aniversário de hoje também aparecer na próxima volta.
+  // `komi.visible` já respeita o espaço escolhido (Tudo/Pessoal/Trabalho) e `komi.today` vem do fuso de São Paulo.
   const items = useMemo(() => upcomingDates(komi.visible, komi.today, 366), [komi.visible, komi.today])
   const schema = useMemo(() => makeDatesSchema(), [])
   const c = useCollection(schema, items, { today: komi.today })
+  // Controla a folha de filtros (no celular ela abre por cima da lista).
   const [filters, setFilters] = useState(false)
 
   return (
@@ -42,6 +46,7 @@ export function Dates() {
       <CollectionBody
         c={c}
         view="list"
+        // Esta coleção só tem a visão de lista; o cartão nunca é usado.
         renderCard={() => null}
         renderRow={(d) => <DateRow key={d.key} d={d} onOpen={() => komi.goto({ view: 'people', personId: d.personId, tab: 'dates' })} />}
         loading={komi.peopleState.status === 'loading'}

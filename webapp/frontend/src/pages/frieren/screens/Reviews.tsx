@@ -11,10 +11,12 @@ import { useFrieren } from '../context'
 import { makeReviewsSchema } from '../lib/schemas'
 import type { Book } from '../types'
 
+// Singular/plural dos textos da coleção ("2 resenhas").
 const NOUN: [string, string] = ['resenha', 'resenhas']
 
 function ReviewRow({ book }: { book: Book }) {
   const frieren = useFrieren()
+  // Capa e título levam para a página do livro (aba do catálogo); um só handler evita duas rotas diferentes.
   const open = () => frieren.goto({ view: 'catalog', bookId: book.id })
   return (
     <article className="fr-rev">
@@ -34,7 +36,9 @@ function ReviewRow({ book }: { book: Book }) {
 
 export function Reviews() {
   const frieren = useFrieren()
+  // Só entra quem tem resenha de verdade (texto só de espaços não conta).
   const books = useMemo(() => frieren.books.filter((b) => b.review.trim()), [frieren.books])
+  // O esquema depende dos livros porque as opções de filtro (autor, tema…) saem dos próprios dados.
   const schema = useMemo(() => makeReviewsSchema(books), [books])
   const c = useCollection(schema, books, { today: frieren.today })
   const [filters, setFilters] = useState(false)
@@ -46,6 +50,7 @@ export function Reviews() {
       <CollectionBody
         c={c}
         view="list"
+        // Só há a visão de lista; o cartão nunca é usado.
         renderCard={() => null}
         renderRow={(b) => <ReviewRow key={b.id} book={b} />}
         loading={frieren.booksState.status === 'loading'}
