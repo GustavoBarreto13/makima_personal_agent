@@ -127,7 +127,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 
 ---
 
-## Tools públicas (67 no total)
+## Tools públicas (67 no agente/MCP)
 
 > As tabelas abaixo listam as principais. Além delas, cada módulo tem o CRUD complementar
 > (`update_*` / `delete_*` de contas, cartões, empréstimos, parcelamentos, orçamentos e
@@ -175,9 +175,9 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 |---|---|
 | `create_installment` | Cria grupo + N transações com datas mensais consecutivas, **numa transação só** e sem perder centavos (o resto vai na 1ª parcela — spec 071). Origem é conta OU cartão (`card_id` opcional, spec 041) |
 | `list_installments` | Lista grupos com contagem de parcelas pagas/pendentes (inclui `account_id`/`card_id`) |
-| `get_installment_detail` | Detalhe de um grupo — cabeçalho + linha do tempo das parcelas (número, data, valor, pago/pendente) — spec 041 |
+| `get_installment_detail` | Detalhe de um grupo — cabeçalho + linha do tempo das parcelas (número, data, valor, pago/pendente) — spec 041 (**só webapp**: não está no `toolset.py`) |
 | `get_future_commitments` | Soma parcelas + assinaturas de um mês futuro (formato `"YYYY-MM"`) |
-| `get_card_installments` | Parcelamentos ativos de um cartão + comprometimento mensal da fatura + mês final (spec 041) |
+| `get_card_installments` | Parcelamentos ativos de um cartão + comprometimento mensal da fatura + mês final (spec 041) (**só webapp**: não está no `toolset.py`) |
 | `cancel_installment_group` | Soft delete nas parcelas futuras do grupo |
 | `delete_installment_group_full` | Remove o grupo inteiro (passadas + futuras) — diferente do cancelamento |
 | `update_installment_group` | Atualiza nome/notas (valores financeiros são imutáveis) |
@@ -345,7 +345,7 @@ agente, só scripts standalone que reusam as tools já existentes:
 
 ## O que NÃO fazer
 
-- **Não hardcode nomes de conta** — a lista é dinâmica. Sempre `_resolve_account(name)` para resolver. Nunca recriar uma lista `ACCOUNTS`.
+- **Não hardcode nomes de conta** — a lista é dinâmica. Sempre `_resolve_account(name)` para resolver. Nunca recriar uma lista `ACCOUNTS` (a constante que ainda existe em `tools.py` é legado só para testes antigos; o código de produção não a usa).
 - **Não criar conta do tipo `cartao_credito`** — esse tipo foi removido. Cartões de crédito são entidades separadas em `credit_cards`, não em `accounts`. Use `create_account` apenas para corrente, poupança, dinheiro ou investimento.
 - **Não popular `account_id` em transações de cartão** — use `card_id`. Os dois são mutuamente exclusivos. Transação de conta bancária → `account_id` preenchido, `card_id` NULL. Transação de cartão → `card_id` preenchido, `account_id` NULL.
 - **Não usar `conta_key`** — foi removido (commit anterior). O campo legado não existe mais.
