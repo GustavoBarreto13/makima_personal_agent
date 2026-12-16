@@ -10,6 +10,7 @@ import { localISO, minToLabel, snapTo15, timeToMin } from '../lib/calendar'
 import { mapsLinkFor } from '../lib/maps'
 import type { Calendar, Task, TimelineEvent } from '../types'
 
+// A linha do dia vai das 07h às 23h; o resto da vida (madrugada) não cabe no planejamento.
 const START = 7
 const END = 23
 const HOURS = Array.from({ length: END - START }, (_, i) => START + i)
@@ -18,9 +19,11 @@ const HOUR_PX = 56
 /** Abaixo disto (min) o bloco vira uma linha só: título e horário lado a lado. */
 const TINY_MIN = 40
 
+// Posição e altura em % do total (não em px): a linha escala com o contêiner. Mínimo de 0,5% para o bloco nunca sumir.
 const top = (min: number) => `${Math.max(0, ((min - START * 60) / TOTAL) * 100)}%`
 const height = (dur: number) => `${Math.max(0.5, (dur / TOTAL) * 100)}%`
 
+/** Uma faixa de hora; é alvo de soltura `hour:H` do DndContext da tela (soltar uma tarefa reserva o horário). */
 function Hour({ h }: { h: number }) {
   const { setNodeRef, isOver } = useDroppable({ id: `hour:${h}` })
   return (
@@ -30,6 +33,7 @@ function Hour({ h }: { h: number }) {
   )
 }
 
+// `plano` = tarefas do plano do dia; `eventos` = eventos do Google (só leitura); `sources` = calendários que dá para ligar/desligar.
 interface Props {
   today: string
   plano: Task[]
@@ -41,15 +45,19 @@ interface Props {
   onClearBlock: (task: Task) => void
 }
 
+/** Linha do dia: eventos do Google à esquerda, blocos de tempo das tarefas à direita (ver cabeçalho do arquivo). */
 export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, onOpen, onResize, onClearBlock }: Props) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
   const [pop, setPop] = useState(false)
+  // Redimensionamento em curso (só visual até soltar): o servidor só é chamado no `onPointerUp`.
   const [resize, setResize] = useState<{ id: number; start: number; end: number } | null>(null)
+  // Tarefas com horário reservado; sem horário elas ficam só na lista do plano.
   const blocked = plano.filter((t) => t.start_at)
   const timed = eventos.filter((e) => !e.all_day && e.start)
   const allDay = eventos.filter((e) => e.all_day)
 
+  // Popover de calendários: fecha ao clicar fora ou com Esc (padrão dos popovers do app); só escuta enquanto aberto.
   useEffect(() => {
     if (!pop) return
     const onDown = (e: MouseEvent) => { if (popRef.current && !popRef.current.contains(e.target as Node)) setPop(false) }
@@ -59,6 +67,7 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
   }, [pop])
 
+  // Converte a posição do ponteiro (px) em minutos do dia, limitada ao intervalo da linha e arredondada a 15 min.
   const yToMin = useCallback((clientY: number) => {
     const el = bodyRef.current
     if (!el) return START * 60
@@ -66,6 +75,7 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
     return snapTo15(START * 60 + Math.max(0, Math.min(1, (clientY - r.top) / (r.height || 1))) * TOTAL)
   }, [])
 
+  // `setPointerCapture` faz o arraste continuar mesmo se o ponteiro sair da alça; `stopPropagation` evita iniciar o DnD da tarefa.
   const startResize = (e: ReactPointerEvent<HTMLDivElement>, task: Task, start: number, end: number) => {
     e.stopPropagation()
     e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -76,6 +86,7 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
   }
   const endResize = (e: ReactPointerEvent<HTMLDivElement>, task: Task, start: number) => {
     if (!resize) return
+    // Duração mínima de 15 min; ao soltar, avisa o pai (que grava) e limpa o estado temporário.
     const end = Math.max(start + 15, yToMin(e.clientY))
     setResize(null)
     if (task.start_at) onResize(task, localISO(today, end))
@@ -122,6 +133,7 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
         {timed.map((e) => {
           if (!e.start) return null
           const s = timeToMin(e.start)
+          // Evento sem fim vira 30 min; nada fica menor que 15 min (senão não aparece).
           const dur = Math.max((e.end ? timeToMin(e.end) : s + 30) - s, 15)
           return (
             <div key={e.id} className={`kn-tl-slot kn-tl-event${blocked.length > 0 ? ' kn-tl-half' : ''}${dur < TINY_MIN ? ' kn-tl-tiny' : ''}`} style={{ top: top(s), height: height(dur), '--kn-cc': e.color || 'var(--ds-ink-4)' } as CSSProperties} title={`${e.title} · ${minToLabel(s)}${e.end ? `–${minToLabel(timeToMin(e.end))}` : ''} · ${e.calendar_name}${e.location ? ` · ${e.location}` : ''}`}>
@@ -136,6 +148,7 @@ export function DayTimeline({ today, plano, eventos, sources, onToggleCalendar, 
 
         {blocked.map((t) => {
           const s = timeToMin(t.start_at)
+          // Durante o arraste usa o fim provisório; senão o fim gravado, ou início + estimativa (padrão 30 min).
           const live = resize?.id === t.id ? resize.end : null
           const end = live ?? (t.end_at ? timeToMin(t.end_at) : s + (t.duration_min || 30))
           return (

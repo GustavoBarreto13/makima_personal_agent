@@ -18,16 +18,19 @@ import { STATUS, TO_READ } from '../lib/status'
 import { unitCount } from '../lib/units'
 import type { Book } from '../types'
 
+// Singular e plural usados nos contadores ("12 livros"); as três telas compartilham.
 const NOUN: [string, string] = ['livro', 'livros']
 
 /** Classe da densidade da grade (tamanho das capas), vinda das Preferências. */
 const densityClass = (d: string) => `fr-dens-${d}`
 
+/** Biblioteca: o catálogo todo, com os 7 status, filtros, agrupar e ordenar. */
 export function Library() {
   const frieren = useFrieren()
   const books = frieren.books
   const schema = useMemo(() => makeLibrarySchema(books), [books])
   const raw = useCollection(schema, books, { today: frieren.today })
+  // Acrescenta a ordenação por status (na ordem do ciclo de leitura, não alfabética).
   const c = withStatusOrder(raw)
   const [filters, setFilters] = useState(false)
   const layout = frieren.prefs.layout
@@ -94,8 +97,10 @@ function ToReadRow({ book }: { book: Book }) {
   )
 }
 
+/** Pilha "Quero ler": livros na estante, a ler ou pausados, prontos para começar. */
 export function ToRead() {
   const frieren = useFrieren()
+  // Recorte do catálogo: só os status da pilha (`TO_READ`).
   const books = useMemo(() => frieren.books.filter((b) => TO_READ.includes(b.status)), [frieren.books])
   const schema = useMemo(() => makeToReadSchema(books), [books])
   const c = withStatusOrder(useCollection(schema, books, { today: frieren.today }))
@@ -137,6 +142,7 @@ function StoreLink({ book }: { book: Book }) {
   const [draft, setDraft] = useState(book.storeUrl ?? '')
   const [saving, setSaving] = useState(false)
 
+  // Salva o link normalizado (acrescenta https:// se faltar); campo vazio apaga o link de fato.
   const save = async () => {
     const url = draft.trim()
     setSaving(true)
@@ -152,6 +158,7 @@ function StoreLink({ book }: { book: Book }) {
     setSaving(false)
   }
 
+  // Três estados da mesma linha: editando (campo), com link (atalho para a loja) ou sem link (botão para adicionar).
   if (editing) {
     return (
       <div className="ds-inline fr-linkedit">
@@ -184,6 +191,7 @@ function StoreLink({ book }: { book: Book }) {
   return <Button size="sm" variant="ghost" icon="link" onClick={() => { setDraft(''); setEditing(true) }}>Link da loja</Button>
 }
 
+/** Linha da wishlist: capa, título, preço, link da loja e o atalho de começar a ler. */
 function WishlistRow({ book }: { book: Book }) {
   const frieren = useFrieren()
   return (
@@ -200,6 +208,7 @@ function WishlistRow({ book }: { book: Book }) {
   )
 }
 
+/** Wishlist: livros para comprar (só lista; não há grade de capas aqui). */
 export function Wishlist() {
   const frieren = useFrieren()
   const books = useMemo(() => frieren.books.filter((b) => b.status === 'wishlist'), [frieren.books])

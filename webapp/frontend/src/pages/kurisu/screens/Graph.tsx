@@ -9,18 +9,22 @@ import { kurisuApi } from '../kurisuApi'
 import { folderPalette, layoutGraph, nodeRadius, topFolder, type Placed } from '../lib/graphLayout'
 import { useLoad } from '../lib/useLoad'
 
+// Quantos "saltos" (ligações seguidas) a partir da nota central entram no grafo em volta de uma nota.
 const DEPTHS = [{ value: '1', label: '1 salto' }, { value: '2', label: '2 saltos' }, { value: '3', label: '3 saltos' }]
 /** Acima disso só os nós mais ligados (ou o selecionado) mostram o nome, para o desenho continuar legível. */
 const LABEL_ALL_UP_TO = 40
 
 /** Largura disponível do contêiner; arredondada para não recalcular a disposição a cada pixel do redimensionamento. */
+// (o ref é uma função de callback, não um objeto: assim o efeito reage quando o elemento aparece ou troca)
 function useWidth(): [(el: HTMLDivElement | null) => void, number] {
   const [el, setEl] = useState<HTMLDivElement | null>(null)
+  // 720 é só o valor inicial, até o primeiro `clientWidth` real ser lido.
   const [width, setWidth] = useState(720)
   useEffect(() => {
     if (!el) return undefined
     const read = () => setWidth(Math.max(280, Math.round(el.clientWidth / 40) * 40))
     read()
+    // Ambientes sem ResizeObserver (testes/jsdom) ficam com a largura lida uma vez.
     if (typeof ResizeObserver === 'undefined') return undefined
     const ro = new ResizeObserver(read)
     ro.observe(el)
@@ -29,31 +33,40 @@ function useWidth(): [(el: HTMLDivElement | null) => void, number] {
   return [setEl, width]
 }
 
+/** Tela do grafo (export default porque o shell a importa com `lazy`). `graphFrom` na rota = nota central. */
 export default function Graph() {
   const k = useKurisu()
   const from = k.route.graphFrom
   const [depth, setDepth] = useState(1)
+  // Nota tocada: realça as ligações dela e esmaece o resto.
   const [picked, setPicked] = useState<string | null>(null)
   const [ref, width] = useWidth()
   const { state, retry } = useLoad(() => kurisuApi.graph(from, depth, k.prefs.space), [from, depth, k.rev, k.prefs.space])
 
+  // Altura proporcional à largura, com limites para não ficar achatado no celular nem gigante no desktop.
   const height = Math.round(Math.min(620, Math.max(340, width * 0.66)))
   const data = state.status === 'ok' ? state.data : null
+  // A disposição (forças) só roda quando os dados ou o tamanho mudam, não a cada toque.
   const placed = useMemo<Placed[]>(() => (data ? layoutGraph(data.nodes, data.edges, { width, height }) : []), [data, width, height])
   const byId = useMemo(() => new Map(placed.map((p) => [p.id, p])), [placed])
+  // Cada pasta de topo ganha uma cor; a legenda embaixo usa a mesma paleta.
   const palette = useMemo(() => folderPalette(placed), [placed])
   const colorOf = (p: Placed) => palette.get(topFolder(p.folder))
+  // Vizinhas diretas da nota tocada (as ligações valem nos dois sentidos).
   const neighbours = useMemo(() => {
     const set = new Set<string>()
     if (picked && data) for (const e of data.edges) { if (e.source === picked) set.add(e.target); if (e.target === picked) set.add(e.source) }
     return set
   }, [picked, data])
 
+  // Voltar ao grafo global = rota sem `graphFrom`.
   const goGlobal = () => { setPicked(null); k.goto({ view: 'graph', filter: { kind: 'all' } }) }
   const goAround = (id: string) => { setPicked(null); k.goto({ view: 'graph', filter: { kind: 'all' }, graphFrom: id }) }
+  // Rótulos: com poucos nós mostra todos; com muitos, só os mais ligados, o central, o tocado e os vizinhos.
   const showAll = (p: Placed) => (placed.length <= LABEL_ALL_UP_TO || p.degree >= 3 || p.center || p.id === picked || neighbours.has(p.id))
   const sel = picked ? byId.get(picked) : undefined
 
+  // O corpo muda por estado: carregando → erro → vazio (sem nenhuma ligação) → grafo.
   let body: React.ReactNode
   if (state.status === 'loading') body = <LoadingState variant="stat" count={2} />
   else if (state.status === 'error') body = <ErrorState onRetry={retry} />

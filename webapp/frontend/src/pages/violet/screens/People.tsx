@@ -12,25 +12,30 @@ import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 import type { MentionCount } from '../types'
 
+// Busca sem acento e sem diferença de maiúsculas ("jose" encontra "José").
 const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
+/** Aba Pessoas: índice das pessoas citadas, ou a página de uma delas quando a rota traz `person`. */
 export function People() {
   const v = useViolet()
   if (v.route.person) return <PersonView personKey={v.route.person} />
   return <MentionIndex kind="person" />
 }
 
+/** Aba Tags: índice das #tags, ou a página de uma delas quando a rota traz `tag`. */
 export function Tags() {
   const v = useViolet()
   if (v.route.tag) return <TagView tag={v.route.tag} />
   return <MentionIndex kind="tag" />
 }
 
+/** Lista de menções (pessoas ou tags) com busca; clicar abre a página da pessoa/tag. */
 function MentionIndex({ kind }: { kind: 'person' | 'tag' }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.mentions(kind), [kind, v.rev])
   const [q, setQ] = useState('')
   const items = useMemo(() => (state.status === 'ok' ? state.data.filter((m) => !q || norm(m.value).includes(norm(q))) : []), [state, q])
+  // Pessoa vinculada abre pelo id da Komi; menção antiga (sem vínculo) abre pelo nome, com o prefixo `nome:`.
   const open = (m: MentionCount) => v.goto(kind === 'person' ? { view: 'people', person: m.person_id ?? `nome:${m.value}` } : { view: 'tags', tag: m.value })
 
   return (
@@ -58,14 +63,17 @@ function MentionIndex({ kind }: { kind: 'person' | 'tag' }) {
   )
 }
 
+/** Página de uma pessoa: todos os momentos do diário em que ela aparece + atalhos (Komi, cartas, não ditos). */
 function PersonView({ personKey }: { personKey: string }) {
   const v = useViolet()
+  // `nome:Fulano` = menção antiga sem vínculo na Komi; qualquer outra chave é o id da pessoa na Komi.
   const isName = personKey.startsWith('nome:')
   const value = isName ? personKey.slice(5) : ''
   const { state, retry } = useLoad(
     () => violetApi.filter('person', isName ? { value } : { person_id: personKey }),
     [personKey, v.rev],
   )
+  // O nome de quem é só id vem da lista de menções (a rota guarda apenas o id).
   const mentions = useLoad(() => violetApi.mentions('person'), [])
   const name = isName ? value : (mentions.state.status === 'ok' ? mentions.state.data.find((m) => m.person_id === personKey)?.value : undefined) ?? 'Pessoa'
   const count = state.status === 'ok' ? state.data.reduce((s, d) => s + d.bullets.length, 0) : 0
@@ -93,6 +101,7 @@ function PersonView({ personKey }: { personKey: string }) {
   )
 }
 
+/** Página de uma tag: os momentos com ela, e o botão de fixar no Refletir (no máximo 6 fixadas). */
 function TagView({ tag }: { tag: string }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.filter('tag', { value: tag }), [tag, v.rev])
