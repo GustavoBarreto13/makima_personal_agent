@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 # Nossas tools são funções SÍNCRONAS (psycopg2, requests, Gemini). O FastMCP chama função
 # síncrona direto no event loop, e o uvicorn tem um processo só: uma tool lenta (o
-# Conselho do Dia leva ~90s) travava os 12 domínios e o /healthz juntos. Por isso cada
+# Conselho do Dia leva ~90s) travava todos os domínios (13 hoje) e o /healthz juntos. Por isso cada
 # tool roda numa thread separada (`_run_in_thread`), com teto de threads e de tempo.
 
 # Quantas tools rodam ao mesmo tempo. Cada uma pega uma conexão do pool do Postgres

@@ -215,7 +215,7 @@ Se algum domínio novo for montado com seu próprio `FastMCP(...)` fora de
 ## Testes (`tests/test_mcp_makima.py`, `tests/test_mcp_makima_legacy.py`)
 
 Cobrem: `registry.DOMAINS` — desde a Etapa E6, `test_registry_has_all_migrated_domains_with_callables`
-itera genericamente `DOMAINS.items()` conferindo que os 9 domínios existem, com pelo
+itera genericamente `DOMAINS.items()` conferindo que os 9 domínios da E6 existem (o teste checa um subconjunto; hoje `DOMAINS` tem 13), com pelo
 menos uma tool cada, todas callables (exclui `*_on_cursor`); `auth.py` (401 sem token /
 token errado / 200 com token certo); montagem de rotas (`app.py`); a proteção
 DNS-rebinding desligada (regressão do gotcha #2, via `TestClient` como context manager);

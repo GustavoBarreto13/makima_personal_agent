@@ -12,7 +12,7 @@ bot, por bind mount somente leitura:
 | `skills/` | *(não é montada)* | só **semente**: as skills vivem no volume, em `/opt/data/skills` (ver "Skills vivem no volume") |
 
 Mudança em qualquer um só vale depois de **recriar** o container (ver "Deploy" abaixo).
-O backend (`makima-mcp`, 11 domínios + `calendar`) está em `mcp_servers/makima/AGENTS.md`.
+O backend (`makima-mcp`, 11 domínios de agente + `avisos` + `rag` + `calendar`) está em `mcp_servers/makima/AGENTS.md`.
 
 > As seções mais abaixo guardam o histórico das etapas E3/E4 (cutover, allowlists, WhatsApp,
 > webhooks). O estado atual da configuração está em **"Reforma de dez/2026"**, logo a seguir.
