@@ -7,10 +7,12 @@ import { ScheduleSettings } from '../components/ScheduleSettings'
 import { useKaguya, type KaguyaPrefs } from '../context'
 import { DEFAULT_MOBILE_TABS, FIXED_NAV } from '../lib/nav'
 
+// Opções do filtro de espaço, reaproveitadas por outras telas; `as const` fixa os valores para o TypeScript checar o tipo.
 export const SPACE_CHOICES = [{ value: 'all', label: 'Tudo' }, { value: 'work', label: 'Trabalho' }, { value: 'personal', label: 'Pessoal' }] as const
 
 /** As linhas de exibição, usadas na página de Ajustes e (as rápidas) na gaveta de Preferências. */
 export function DisplaySettings({ compact }: { compact?: boolean }) {
+  // As preferências ficam no navegador (localStorage, via contexto): mudar aqui vale na hora, sem salvar no servidor.
   const { prefs, setPrefs } = useKaguya()
   return (
     <>
@@ -25,6 +27,7 @@ export function DisplaySettings({ compact }: { compact?: boolean }) {
       </SettingRow>
       <SettingRow title="Concluídas no fim da lista"><Toggle checked={prefs.showCompleted} onChange={(v) => setPrefs({ showCompleted: v })} label="Mostrar concluídas" /></SettingRow>
       <SettingRow title="Detalhes na linha" help="Notas e etiquetas ao lado do título."><Toggle checked={prefs.showDetails} onChange={(v) => setPrefs({ showDetails: v })} label="Mostrar detalhes" /></SettingRow>
+      {/* Na gaveta de Preferências (modo compacto) só entra o rápido; estilo e lateral do calendário ficam só nesta página */}
       {!compact && (
         <>
           <SettingRow title="Estilo dos eventos no calendário" help="Suave (padrão), bloco sólido ou cartão editorial.">
@@ -42,15 +45,19 @@ export function DisplaySettings({ compact }: { compact?: boolean }) {
   )
 }
 
+// Liga/desliga um id numa lista sem mutar a original (o React só atualiza se o array for novo).
 const list = (cur: string[], id: string) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id])
 
 export function Settings() {
   const { prefs, setPrefs } = useKaguya()
+  // Lista vazia = usuário nunca escolheu: usa as abas padrão.
   const tabs = prefs.mobileTabs.length ? prefs.mobileTabs : DEFAULT_MOBILE_TABS
+  // Todos os itens do menu, menos o próprio Ajustes (ele já tem lugar fixo e não faz sentido como aba).
   const all = FIXED_NAV.flatMap((s) => s.items).filter((i) => i.id !== 'settings')
 
   const toggleTab = (id: string) => {
     if (tabs.includes(id)) { setPrefs({ mobileTabs: tabs.filter((t) => t !== id) }); return }
+    // A barra de baixo do celular comporta no máximo 3 atalhos (o resto vai para "Mais").
     if (tabs.length >= 3) { toast('A barra do celular tem até 3 abas. Tire uma para escolher outra.'); return }
     setPrefs({ mobileTabs: [...tabs, id] as KaguyaPrefs['mobileTabs'] })
   }
@@ -72,6 +79,7 @@ export function Settings() {
       <section className="kn-card" aria-labelledby="st-menu">
         <SectionHeader id="st-menu" title="Menu lateral" />
         <p className="ds-hint">Esconda o que não usa e fixe no topo o que usa sempre. Vale para o desktop e para o celular. Para reordenar, arraste na própria barra lateral.</p>
+        {/* Uma seção por grupo do menu; cada item pode ser fixado no topo e/ou escondido */}
         {FIXED_NAV.map((s) => (
           <div key={s.section} className="kn-set-group" role="group" aria-label={s.section}>
             <h3 className="kn-h3">{s.section}</h3>

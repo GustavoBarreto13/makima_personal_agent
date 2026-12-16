@@ -17,10 +17,12 @@ import { violetApi } from '../violetApi'
 import type { BulletKind, CollectionItem } from '../types'
 import { MonthHeader } from './Archive'
 
+// Lista vazia ESTÁVEL (mesma referência a cada render): evita que o `useCollection` recalcule tudo enquanto carrega.
 const NONE: CollectionItem[] = []
 
 export function Collection() {
   const v = useViolet()
+  // A rota decide a tela: com `ref` abre a página de uma referência (filme, livro…); sem ela, a coleção de um tipo de momento.
   if (v.route.ref) return <RefView {...v.route.ref} />
   return <KindCollection kind={v.route.kind ?? 'highlight'} />
 }
@@ -30,12 +32,15 @@ function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
   // "Sonhos" junta o campo sonho dos dias com os momentos marcados como Sonho.
   const { state, retry } = useLoad<CollectionItem[]>(async () => {
     if (kind !== 'dreams') return violetApi.collection(kind)
+    // Os dois lados são buscados juntos e depois unidos numa lista só.
     const [pages, bullets] = await Promise.all([violetApi.dreams(), violetApi.collection('dream')])
     return [
+      // `id` negativo marca "veio do campo sonho da página": evita colidir com ids de momentos (que são positivos).
       ...pages.map((d) => ({ id: -d.page_id, kind: 'dream' as const, content: d.dream, favorite: false, created_at: null, date: d.date, font: d.font, entry_num: d.entry_num })),
       ...bullets,
     ]
   }, [kind, v.rev])
+  // Enquanto carrega (ou em erro) usa a lista vazia estável; o `loading`/`error` abaixo cuidam da mensagem.
   const items = state.status === 'ok' ? state.data : NONE
   const schema = useMemo(() => makeBulletsSchema(), [])
   const c = useCollection(schema, items, { today: v.today })
@@ -50,6 +55,7 @@ function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
         c={c}
         view="grid"
         gridClass="vl-quotes"
+        // Agrupado por mês: o cabeçalho mostra o mês e quantos itens ele tem.
         renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['item', 'itens']} />}
         renderCard={(b) => (
           <figure key={b.id} className={`vl-quote ${fontClass(b.font)}`} data-kind={b.kind}>
@@ -62,6 +68,7 @@ function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
             </figcaption>
           </figure>
         )}
+        // Esta coleção só tem a visão em cartões; a linha nunca é usada.
         renderRow={() => null}
         loading={state.status === 'loading'}
         error={state.status === 'error'}
@@ -78,7 +85,9 @@ function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
 function RefView({ agent, entityType, entityId }: { agent: string; entityType: string; entityId: string }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.filterRef(agent, entityType, entityId), [agent, entityType, entityId, v.rev])
+  // Busca a lista de itens do agente só para descobrir o NOME do item citado (o id sozinho não diz nada ao usuário).
   const refs = useLoad(() => violetApi.refs({ agent }), [agent])
+  // Enquanto o nome não chega (ou se o item sumiu), a página usa o título genérico "Item citado".
   const label = refs.state.status === 'ok' ? refs.state.data.find((r) => r.entity_type === entityType && r.entity_id === entityId)?.label : undefined
   const meta = AGENT_META[agent]
   return (
