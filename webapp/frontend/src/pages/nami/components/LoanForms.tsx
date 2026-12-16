@@ -10,13 +10,16 @@ import { useNami } from '../context'
 import { namiApi } from '../namiApi'
 import type { BankLoan, PersonalLoan } from '../types'
 
+// Tipos de empréstimo bancário (chave do backend → rótulo na tela).
 export const LOAN_TYPES: Record<string, string> = { veiculo: 'Veículo', consignado: 'Consignado', pessoal: 'Pessoal', imobiliario: 'Imobiliário', outro: 'Outro' }
 
 // ── empréstimo bancário ──────────────────────────────────────────────────────
 
+// Rascunho do formulário; `taxa` fica em % ao mês para o usuário, o backend guarda fração.
 interface LoanDraft { nome: string; tipo: string; sistema: 'PRICE' | 'SAC'; original: number | null; parcela: number | null; prazo: number; pagas: number; taxa: number; conta: string }
 type LoanErrors = Partial<Record<keyof LoanDraft, string>>
 
+/** Formulário de empréstimo bancário (PRICE ou SAC): cria um novo ou edita só o nome e as parcelas pagas de um existente. */
 export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: () => void }) {
   const nami = useNami()
   const accounts = nami.sources.filter((s) => s.kind === 'account')
@@ -28,8 +31,10 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
   const [errors, setErrors] = useState<LoanErrors>({})
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+  // Atualiza o rascunho, marca como alterado e limpa os erros antigos.
   const set = (patch: Partial<LoanDraft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
 
+  // Ao criar, todos os valores financeiros são exigidos; ao editar só nome e parcelas pagas contam (o resto do contrato é imutável).
   const save = async () => {
     const e: LoanErrors = {}
     if (!d.nome.trim()) e.nome = 'Dê um nome (ex.: Carro Onix).'
@@ -110,6 +115,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
 
 // ── simulador ────────────────────────────────────────────────────────────────
 
+/** Simuladores do empréstimo: quitação antecipada, amortização extra e parcela acelerada. */
 export function SimulatorModal({ loan, onClose }: { loan: BankLoan; onClose: () => void }) {
   const nami = useNami()
   const [tab, setTab] = useState('payoff')
@@ -117,6 +123,7 @@ export function SimulatorModal({ loan, onClose }: { loan: BankLoan; onClose: () 
   const [result, setResult] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Chama o simulador da aba ativa; só amortização e parcela acelerada usam o valor extra.
   const run = async () => {
     setBusy(true)
     try {
@@ -143,6 +150,7 @@ export function SimulatorModal({ loan, onClose }: { loan: BankLoan; onClose: () 
 
 // ── empréstimo entre pessoas ─────────────────────────────────────────────────
 
+/** Formulário de empréstimo pessoa-a-pessoa (sem juros): emprestei ou peguei, valor, parcelas e dia do vencimento. */
 export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null; onClose: () => void }) {
   const nami = useNami()
   const [direction, setDirection] = useState<'lent' | 'borrowed'>(loan?.direction ?? 'lent')

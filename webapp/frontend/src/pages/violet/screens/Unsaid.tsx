@@ -20,8 +20,10 @@ import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 import type { Unsaid as UnsaidItem } from '../types'
 
+// Lista vazia estável: evita recriar o array a cada render enquanto os dados carregam.
 const NONE: UnsaidItem[] = []
 
+/** Aba "Não ditos": o que a pessoa queria dizer a alguém e não disse, com busca/filtros e criação. */
 export function Unsaid() {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.allUnsaid({ limit: 200 }), [v.rev])
@@ -43,6 +45,7 @@ export function Unsaid() {
 
   if (v.route.unsaidId) return <UnsaidReader id={v.route.unsaidId} />
 
+  // Fecha o editor e limpa a pessoa pré-preenchida; se veio de um atalho na rota, volta à lista.
   const close = () => { setEditing(null); setPreset(null); if (v.route.newUnsaid) v.goto('unsaid') }
 
   return (
@@ -78,6 +81,7 @@ export function Unsaid() {
   )
 }
 
+/** Leitura de um "não dito" (o texto fica oculto até o usuário escolher mostrar), com editar e resolver. */
 function UnsaidReader({ id }: { id: number }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.unsaid(id), [id, v.rev])

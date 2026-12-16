@@ -13,8 +13,10 @@ import type { Counsel, CounselHistoryItem } from '../types'
 import { CounselThread } from './CounselThread'
 import { Essay } from './Essay'
 
+// Mensagens mostradas em sequência enquanto a IA trabalha (a geração leva ~1 min; avança a cada 9 s).
 const STEPS = ['Lendo o seu dia…', 'Relendo os últimos conselhos…', 'Procurando na sua base…', 'Cruzando as notas…', 'Escrevendo o conselho…']
 
+/** Cartão do Conselho do Dia: mostra o conselho salvo, gera um novo e abre o histórico. */
 export function CounselCard({ date, hasContent }: { date: string; hasContent: boolean }) {
   const { goto } = useViolet()
   const [counsel, setCounsel] = useState<Counsel | null>(null)
@@ -24,6 +26,7 @@ export function CounselCard({ date, hasContent }: { date: string; hasContent: bo
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [history, setHistory] = useState<CounselHistoryItem[] | null>(null)
+  // Guarda o intervalo da animação de passos para poder limpar ao terminar ou desmontar.
   const timer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -33,8 +36,10 @@ export function CounselCard({ date, hasContent }: { date: string; hasContent: bo
     return () => { live = false }
   }, [date])
 
+  // Ao desmontar, para o intervalo para não atualizar estado de um componente que já saiu.
   useEffect(() => () => { if (timer.current) window.clearInterval(timer.current) }, [])
 
+  // Gera o conselho do dia; a animação de passos é só visual (a chamada é uma só).
   async function generate() {
     setBusy(true); setStep(0)
     timer.current = window.setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 9000)

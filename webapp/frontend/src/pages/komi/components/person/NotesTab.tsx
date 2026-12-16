@@ -14,10 +14,12 @@ import { NOTE, NOTE_ORDER, RECORD_SPACE } from '../../lib/kinds'
 import { useLoad } from '../../lib/useLoad'
 import type { NoteKind, PersonNote, PersonRow, RecordSpace } from '../../types'
 
+/** Modal de criar/editar/aceitar uma anotação sobre a pessoa (texto, tipo e espaço Pessoal/Trabalho). */
 function NoteEditor({ note, person, onClose, onSave, title }: { note: { text: string; kind: NoteKind; context: RecordSpace }; person: PersonRow; onClose: () => void; onSave: (n: { text: string; kind: NoteKind; context: RecordSpace }) => Promise<void>; title: string }) {
   const [d, setD] = useState(note)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Texto vazio é recusado; em erro o modal continua aberto para não perder o que foi digitado.
   const submit = async () => {
     if (!d.text.trim()) { setError('Escreva a anotação.'); return }
     setSaving(true)
@@ -48,6 +50,7 @@ function NoteEditor({ note, person, onClose, onSave, title }: { note: { text: st
   )
 }
 
+/** Bloco de anotações de um mesmo tipo, com editar e apagar em cada uma. */
 function Group({ kind, notes, onEdit, onRemove }: { kind: NoteKind; notes: PersonNote[]; onEdit: (n: PersonNote) => void; onRemove: (n: PersonNote) => void }) {
   if (!notes.length) return null
   return (
@@ -66,17 +69,21 @@ function Group({ kind, notes, onEdit, onRemove }: { kind: NoteKind; notes: Perso
   )
 }
 
+/** Aba Anotações da pessoa: as ativas por tipo e as sugeridas pela IA (aceitar ou descartar). */
 export function NotesTab({ person }: { person: PersonRow }) {
   const komi = useKomi()
   const navigate = useNavigate()
   const { state, retry } = useLoad(() => komiApi.notes(person.id), [person.id, komi.rev])
   const [editing, setEditing] = useState<{ kind: 'new' } | { kind: 'edit'; note: PersonNote } | { kind: 'accept'; note: PersonNote } | null>(null)
 
+  // Anotações "ativas" são as do usuário; "sugeridas" vêm da IA e só viram ativas se ele aceitar.
   const all = useMemo(() => (state.status === 'ok' ? state.data : []), [state])
   const active = all.filter((n) => n.status === 'ativa')
   const suggested = all.filter((n) => n.status === 'sugerida')
+  // Pessoa dos dois espaços herda o espaço que o usuário está olhando; senão usa o da própria pessoa.
   const defaultSpace: RecordSpace = person.context === 'both' ? (komi.prefs.space === 'work' ? 'work' : 'personal') : person.context
 
+  // Apagar é reversível: o toast oferece Desfazer (restoreNote).
   const remove = async (n: PersonNote) => {
     try {
       await komiApi.removeNote(n.id)
@@ -84,6 +91,7 @@ export function NotesTab({ person }: { person: PersonRow }) {
       toast('Anotação apagada', { tone: 'success', undo: () => { komiApi.restoreNote(n.id).then(komi.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } })
     } catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível apagar.', { tone: 'error' }) }
   }
+  // Descartar uma sugestão a marca para a IA não sugerir de novo.
   const dismiss = async (n: PersonNote) => {
     try { await komiApi.dismissNote(n.id); komi.reload(); toast('Sugestão descartada — não volta a ser sugerida') } catch { toast('Não foi possível descartar.', { tone: 'error' }) }
   }
