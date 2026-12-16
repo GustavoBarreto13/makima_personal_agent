@@ -234,3 +234,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 53 (frontend): violet/screens/Write.tsx, design/ui/form.tsx (tsc ok; design+violet 37 arq/482 testes)
 - lote 54 (frontend): kaguya/screens/Kanban.tsx (estados, cargas e arrasto dos quadros de lista e de grupo)
 - lote 55 (frontend): kaguya/components/{ReviewFlows,OrganizeModals}.tsx (Inbox, revisão semanal, modais de lista/grupo/smart-list/locais)
+- lote 56 (frontend): kaguya/components/NewTaskModal.tsx (cada estado do formulário explicado)

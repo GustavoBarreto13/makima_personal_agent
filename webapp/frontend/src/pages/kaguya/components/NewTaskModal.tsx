@@ -35,6 +35,7 @@ const GTD: { value: GtdStatus | ''; label: string }[] = [
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 // A última coluna escolhida em cada lista é lembrada no navegador (chave por lista).
 const colKey = (projectId: number) => `kaguya-next:newtask:col:${projectId}`
+// Lê a coluna lembrada da lista (null se não houver ou se o armazenamento estiver bloqueado).
 const readCol = (projectId: number): number | null => { try { const v = localStorage.getItem(colKey(projectId)); return v ? Number(v) : null } catch { return null } }
 
 // Modal "Nova tarefa": título com linguagem natural (@lista, amanhã, !alta…) + campos completos. O que está nos campos vence o que foi digitado no título.
@@ -42,33 +43,33 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const k = useKaguya()
   const targets = defaults?.targets
 
-  const [title, setTitle] = useState(defaults?.title ?? '')
+  const [title, setTitle] = useState(defaults?.title ?? '') // título digitado (aceita linguagem natural)
   const [projectId, setProjectId] = useState<number | undefined>(targets?.[0]?.projectId ?? defaults?.projectId ?? k.inboxId)
   // A busca de pessoas segue o espaço (trabalho/pessoal) da lista escolhida (spec 077).
   const people = usePeople(k.projects.find((p) => p.id === projectId)?.context)
-  const [projectTouched, setProjectTouched] = useState(false)
-  const [columnId, setColumnId] = useState<number | null>(defaults?.columnId ?? null)
-  const [type, setType] = useState<TaskType>('task')
-  const [priority, setPriority] = useState(0)
-  const [due, setDue] = useState(defaults?.due ?? '')
-  const [start, setStart] = useState(defaults?.time ?? '')
-  const [end, setEnd] = useState('')
+  const [projectTouched, setProjectTouched] = useState(false) // true quando o usuário escolheu a lista à mão (vence o @lista do título)
+  const [columnId, setColumnId] = useState<number | null>(defaults?.columnId ?? null) // coluna do quadro (null = padrão da lista)
+  const [type, setType] = useState<TaskType>('task') // tarefa ou evento
+  const [priority, setPriority] = useState(0) // prioridade 0–3
+  const [due, setDue] = useState(defaults?.due ?? '') // data de vencimento (AAAA-MM-DD, vazio = sem)
+  const [start, setStart] = useState(defaults?.time ?? '') // hora de início (HH:MM)
+  const [end, setEnd] = useState('') // hora de fim (HH:MM)
   const [lead, setLead] = useState(DEFAULT_LEAD_VALUE) // antecedência do aviso por push (só com horário)
-  const [duration, setDuration] = useState(defaults?.duration ?? 0)
-  const [tags, setTags] = useState<string[]>([])
-  const [assignees, setAssignees] = useState<PersonOption[]>([])
-  const [repeat, setRepeat] = useState<RecurrencePreset>(defaults?.repeat ?? 'none')
+  const [duration, setDuration] = useState(defaults?.duration ?? 0) // duração em minutos (0 = sem estimativa)
+  const [tags, setTags] = useState<string[]>([]) // etiquetas
+  const [assignees, setAssignees] = useState<PersonOption[]>([]) // pessoas vinculadas (Komi)
+  const [repeat, setRepeat] = useState<RecurrencePreset>(defaults?.repeat ?? 'none') // recorrência escolhida
   // Toda série criada pelo app conta pela data da regra ("Data fixa"); o modo "após concluir" saiu da tela.
   const mode: RecurrenceMode = 'fixed'
-  const [seriesEnd, setSeriesEnd] = useState<RecurrenceEnd>({ kind: 'never' })
-  const [deadline, setDeadline] = useState('')
-  const [gtd, setGtd] = useState<GtdStatus | ''>('')
-  const [waitNote, setWaitNote] = useState('')
-  const [contextId, setContextId] = useState<number | ''>('')
-  const [myDay, setMyDay] = useState(!!defaults?.myDay)
-  const [subs, setSubs] = useState<string[]>([])
-  const [subDraft, setSubDraft] = useState('')
-  const [notes, setNotes] = useState('')
+  const [seriesEnd, setSeriesEnd] = useState<RecurrenceEnd>({ kind: 'never' }) // quando a série termina
+  const [deadline, setDeadline] = useState('') // prazo final (separado da data de execução)
+  const [gtd, setGtd] = useState<GtdStatus | ''>('') // classificação GTD
+  const [waitNote, setWaitNote] = useState('') // de quem se espera (quando “aguardando”)
+  const [contextId, setContextId] = useState<number | ''>('') // local (@) da tarefa
+  const [myDay, setMyDay] = useState(!!defaults?.myDay) // já entra no Meu Dia?
+  const [subs, setSubs] = useState<string[]>([]) // títulos das subtarefas a criar
+  const [subDraft, setSubDraft] = useState('') // subtarefa em digitação
+  const [notes, setNotes] = useState('') // notas em Markdown
   // `saving` trava o botão Criar durante a gravação.
   const [saving, setSaving] = useState(false)
 
