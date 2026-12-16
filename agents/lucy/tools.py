@@ -103,6 +103,7 @@ def fetch_recent_emails(limit: int = 10, unread_only: bool = False) -> dict:
         ou {"status":"error","message": str}.
     """
     try:
+        # UNSEEN = só não lidos (vocabulário do protocolo IMAP); ALL = tudo
         criteria = "(UNSEEN)" if unread_only else "ALL"
         emails = gmail_imap.fetch_emails(criteria, limit=limit)
         return {
@@ -135,6 +136,8 @@ def search_emails(query: str, limit: int = 10) -> dict:
         ou {"status":"error","message": str}.
     """
     try:
+        # Tira aspas da busca: elas fechariam a string do critério IMAP e
+        # permitiriam "injetar" outros critérios na consulta.
         safe_query = (query or "").replace('"', "")
         criteria = f'(OR (FROM "{safe_query}") (SUBJECT "{safe_query}"))'
         emails = gmail_imap.fetch_emails(criteria, limit=limit)
@@ -214,6 +217,8 @@ _CLASSIFY_SCHEMA = {
     },
 }
 
+# Política de retentativa da chamada ao Gemini: até 3 tentativas, esperando
+# 15 s, depois 30 s (dobra a cada falha) — rede e cota oscilam, não vale desistir de cara.
 _MAX_RETRIES = 3
 _RETRY_BACKOFF = 15.0
 
@@ -224,6 +229,8 @@ class ClassificationError(Exception):
 
 def _normalize_classification(item: dict) -> dict:
     """Normalizar um item classificado para os valores válidos (fallback seguro)."""
+    # O modelo pode devolver valor fora da lista mesmo com schema; o digest e o
+    # banco só aceitam os valores fixos, então cai em um padrão seguro.
     category = item.get("category")
     if category not in _VALID_CATEGORIES:
         category = "Other"
@@ -420,6 +427,7 @@ def classify_newsletters(emails: list[dict]) -> dict:
     )
     parsed, usage = _gemini_json(prompt, _NEWSLETTER_SYSTEM_PROMPT, _NEWSLETTER_SCHEMA)
 
+    # Descarta uids que o modelo inventou: só vale o que realmente enviamos
     known = {e["imap_uid"] for e in emails}
     classified = []
     for item in parsed:
@@ -430,6 +438,7 @@ def classify_newsletters(emails: list[dict]) -> dict:
         classified.append({
             "uid": uid,
             "is_newsletter": is_nl,
+            # Resumo só para newsletter; para os demais fica vazio de propósito
             "summary": (item.get("summary") or "").strip() if is_nl else "",
         })
     return {"classified": classified, "usage": usage}
@@ -488,6 +497,8 @@ def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count:
         classified: cada item já mesclado com dados do email (from_name, subject etc.)
             e da classificação (category, priority, summary, action).
         usage: {"prompt_tokens": int, "candidates_tokens": int}.
+        newsletter_count: quantas newsletters foram para a Central de Avisos (só entram
+            como uma linha de contagem; o conteúdo delas não vai no digest).
 
     Returns:
         Texto HTML pronto para `parse_mode=HTML` do Telegram.
@@ -513,6 +524,7 @@ def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count:
         lines.append(f"🕗 {hora_atual}")
         return "\n".join(lines)
 
+    # Agrupa por categoria, escondendo Junk (lixo só ganha label, não aparece)
     grouped: dict[str, list[dict]] = {}
     for item in classified:
         cat = item.get("category", "Other")
@@ -520,6 +532,7 @@ def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count:
             continue
         grouped.setdefault(cat, []).append(item)
 
+    # A frase de abertura é montada por regra (sem IA): só conta o que não é Junk
     non_junk_count = sum(len(v) for v in grouped.values())
     overview = (
         f"{non_junk_count} sinal(is) relevante(s) na rede ontem. O resto foi ruído — já limpei."
@@ -538,6 +551,7 @@ def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count:
         lines.append(" ".join(item.get("summary", "") for item in knowledge_items if item.get("summary")))
         lines.append("")
 
+    # "Ação imediata" = segurança (códigos, logins) OU prioridade alta que pede ação
     action_items = [
         item for item in classified
         if item.get("category") != "Junk"
@@ -557,12 +571,14 @@ def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count:
         lines.append(f"{emoji} <b>{cat}</b> ({len(items)})")
         for item in items:
             color = PRIORITY_COLORS.get(item.get("priority", "low"), "🟢")
+            # Escapa < e > do resumo: o Telegram interpreta HTML e um "<" solto quebraria a mensagem
             summary = (item.get("summary") or "").replace("<", "&lt;").replace(">", "&gt;")
             lines.append(f"  {color} {summary}")
         lines.append("")
 
     lines.append("━━━━━━━━━━━━━━━━━━")
 
+    # Rodapé de transparência: tokens gastos e custo estimado da classificação
     in_tokens = usage.get("prompt_tokens", 0)
     out_tokens = usage.get("candidates_tokens", 0)
     # gemini-4-hydrogen: US$ 1,50 / 1M entrada e US$ 7,50 / 1M saída (saída inclui os tokens de raciocínio). Confira o preço em ai.google.dev/pricing.
@@ -636,7 +652,9 @@ def yesterday_local_date() -> str:
 
 # Ao importar o módulo, tenta criar a tabela. Se o banco não estiver disponível
 # ainda (ordem de inicialização dos containers, DATABASE_URL ausente em CI), apenas
-# registra um aviso — a criação será tentada de novo na primeira chamada real.
+# registra um aviso. ATENÇÃO: não há nova tentativa automática — as funções de
+# persistência não recriam a tabela; ela passa a existir na próxima importação
+# do módulo com o banco disponível (ou via scripts/setup_schemas.py).
 try:
     _ensure_tables()
 except Exception as exc:  # noqa: BLE001

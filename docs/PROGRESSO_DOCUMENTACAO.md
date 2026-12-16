@@ -152,3 +152,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/kurisu/rag_local/exporters.py: conferido; CORRIGIDO exportar_financas (tipo vem com inicial maiúscula, filtro minúsculo retornava vazio) + comentário stale em nami/schema_pg.sql
 - agents/kurisu/notes/ai.py: comentários (limites, anti-injection, intercalação, candidatas numeradas)
 - agents/kurisu/notes/git_sync.py: conferido (docstring de módulo cobre ciclo, config e regras; AGENTS.md do Caderno idem) — sem edição
+- agents/lucy/tools.py: comentários (anti-injeção IMAP, retry, validação de saída do Gemini, digest); corrigido comentário que prometia nova tentativa de criar tabela (não existe)
