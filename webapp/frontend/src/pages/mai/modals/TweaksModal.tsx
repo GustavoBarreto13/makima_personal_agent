@@ -31,6 +31,7 @@ const DENSITIES: { value: Density; label: string; icon: string; desc: string }[]
 
 /** TweaksModal — personalização visual do shell Mai. */
 export function TweaksModal({ tweaks, onChange, onClose }: Props) {
+  // Troca UMA preferência mantendo as demais; quem persiste (localStorage) é o shell que recebe `onChange`.
   function set<K extends keyof Tweaks>(key: K, value: Tweaks[K]) {
     onChange({ ...tweaks, [key]: value })
   }

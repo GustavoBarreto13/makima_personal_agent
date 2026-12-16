@@ -6,6 +6,7 @@ import type { MaiStatus } from '../types'
 import { maiApi } from '../maiApi'
 import { IconX, IconSearch, IconTv, IconPlus } from '../components/MaiIcons'
 
+// Um resultado da busca no TMDB (ainda não está no catálogo).
 interface TmdbResult {
   tmdb_id: number
   title: string
@@ -23,6 +24,7 @@ interface Props {
   onSuccess: (msg: string) => void
 }
 
+// Status que o usuário pode escolher ao adicionar (os mesmos do catálogo, na ordem de uso mais comum).
 const STATUS_OPTIONS: { value: MaiStatus; label: string }[] = [
   { value: 'quero_assistir', label: 'Quero assistir' },
   { value: 'assistindo',     label: 'Assistindo agora' },
@@ -33,6 +35,7 @@ const STATUS_OPTIONS: { value: MaiStatus; label: string }[] = [
 
 /** AddSeriesModal — busca série no TMDB e adiciona ao catálogo. */
 export function AddSeriesModal({ initialQuery = '', onClose, onSuccess }: Props) {
+  // query = texto buscado; results = resposta do TMDB; selected = série escolhida (muda a tela para a etapa de status).
   const [query,    setQuery]    = useState(initialQuery)
   const [results,  setResults]  = useState<TmdbResult[]>([])
   const [searching,setSearching]= useState(false)
@@ -40,10 +43,12 @@ export function AddSeriesModal({ initialQuery = '', onClose, onSuccess }: Props)
   const [status,   setStatus]   = useState<MaiStatus>('quero_assistir')
   const [saving,   setSaving]   = useState(false)
   const [error,    setError]    = useState<string | null>(null)
+  // Guarda o timer do debounce para poder cancelar a busca anterior.
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Busca TMDB com debounce de 500ms para não disparar uma req a cada tecla
   useEffect(() => {
+    // Com menos de 2 letras não busca (evita respostas enormes e sem sentido).
     if (query.trim().length < 2) {
       setResults([])
       return
@@ -59,6 +64,7 @@ export function AddSeriesModal({ initialQuery = '', onClose, onSuccess }: Props)
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [query])
 
+  // Grava a série no catálogo (o servidor busca os metadados completos pelo tmdb_id).
   async function handleAdd() {
     if (!selected) return
     setSaving(true)
@@ -79,6 +85,7 @@ export function AddSeriesModal({ initialQuery = '', onClose, onSuccess }: Props)
   }
 
   return (
+    // Clicar no fundo escuro (e não no conteúdo) fecha o modal.
     <div className="modal-scrim" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal fs-modal">
         <div className="modal-head">
@@ -94,6 +101,7 @@ export function AddSeriesModal({ initialQuery = '', onClose, onSuccess }: Props)
               <input
                 placeholder="Buscar série no TMDB…"
                 value={query}
+                // Digitar de novo descarta a seleção anterior e volta para a lista de resultados.
                 onChange={e => { setQuery(e.target.value); setSelected(null) }}
                 autoFocus
               />
