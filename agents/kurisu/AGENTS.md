@@ -221,7 +221,7 @@ Usuário → Makima → kurisu_agent
 ```
 
 - **Backend de recuperação:** Vertex AI RAG Engine (Google Cloud) em **Serverless mode**.
-  Reusa a service account e o projeto GCP já usados pelo resto do projeto (BigQuery/backup).
+  Reusa a service account e o projeto GCP já usados pelo resto do projeto (backup no GCS, Vertex).
 - **Modo do RAG Engine:** **Serverless** (não Spanner). Projetos novos do GCP estão bloqueados
   do Spanner mode em `us-central1` por capacidade; o ingester troca o engine para Serverless
   automaticamente. Em Serverless o vector DB é o `RagManagedVertexVectorSearch` gerenciado.
