@@ -223,7 +223,8 @@ Acesso à TMDB API com retry exponencial.
 # Auth: api_key v3 via query param — ?api_key={TMDB_API_KEY}
 params = {"api_key": TMDB_API_KEY, "language": "pt-BR", ...}
 
-# Retry: 3x, delays [2, 4, 8] segundos
+# Retry: 3 tentativas, delays [2, 4, 8] s — na prática só dorme 2 s e 4 s entre elas
+# (depois da 3ª falha não espera: levanta RuntimeError). Timeout de 15 s por chamada.
 # 404 → None imediatamente (não retenta)
 # 429/5xx → retenta com backoff
 ```
