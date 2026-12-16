@@ -120,3 +120,6 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/kurisu/rag_local/search.py`: comentários inline (16/dez)
 - `agents/kurisu/person_summary.py`: comentários inline (16/dez)
 - `agents/kurisu/weekly_review.py`: comentários inline (16/dez)
+
+## Fila atualizada (16/dez, varredura de densidade)
+Próximos: kaguya/tools_focus, lucy/gmail_imap, kaguya/agent, kaguya/tools_bulk, journal/reflect, komi/tools_stats, journal/values, nami/tools_shopping, kaguya/tools_logbook, nami/tools_credit_cards, nami/agent, kurisu/rag_local/exporters, journal/tools_unsaid, marin/tools_stats, kaguya/focus_achievements, komi/toolset, kurisu/notes/tools, yato/tools, kurisu/counsel.
