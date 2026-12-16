@@ -124,3 +124,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 ## Fila atualizada (16/dez, varredura de densidade)
 Próximos: kaguya/tools_focus, lucy/gmail_imap, kaguya/agent, kaguya/tools_bulk, journal/reflect, komi/tools_stats, journal/values, nami/tools_shopping, kaguya/tools_logbook, nami/tools_credit_cards, nami/agent, kurisu/rag_local/exporters, journal/tools_unsaid, marin/tools_stats, kaguya/focus_achievements, komi/toolset, kurisu/notes/tools, yato/tools, kurisu/counsel.
 - `agents/kaguya/tools_focus.py`: comentários inline (16/dez)
+- `agents/lucy/gmail_imap.py`: comentários inline (16/dez)

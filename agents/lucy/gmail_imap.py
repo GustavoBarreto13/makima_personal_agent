@@ -22,8 +22,10 @@ from email.header import decode_header
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+# Fuso do usuário: "ontem" do digest é o dia local (SP), não o dia UTC do servidor.
 _TZ = ZoneInfo("America/Sao_Paulo")
 
+# Tamanho máximo do resumo do corpo guardado/enviado à IA (poupa tokens e armazenamento).
 _SNIPPET_MAX_CHARS = 500
 
 
@@ -34,13 +36,16 @@ def _connect() -> imaplib.IMAP4_SSL:
         RuntimeError: se GMAIL_USERNAME/GMAIL_APP_PASSWORD não estiverem configuradas.
         imaplib.IMAP4.error: falha de login/conexão.
     """
+    # Credenciais vêm do ambiente (nunca do código): é uma "senha de app" do Google, não a senha da conta.
     username = os.environ.get("GMAIL_USERNAME")
     password = os.environ.get("GMAIL_APP_PASSWORD")
     if not username or not password:
         raise RuntimeError("GMAIL_USERNAME/GMAIL_APP_PASSWORD não configuradas")
 
+    # IMAP4_SSL = conexão criptografada; timeout de 30 s evita travar para sempre se o Gmail não responder.
     mail = imaplib.IMAP4_SSL("imap.gmail.com", timeout=30)
     mail.login(username, password)
+    # Seleciona a caixa de entrada: é nela que as buscas e os arquivamentos acontecem.
     mail.select("inbox")
     return mail
 
@@ -56,12 +61,14 @@ def _decode(header_value: str) -> str:
     """
     if not header_value:
         return ""
+    # Um header pode misturar pedaços em encodings diferentes; decodifica um a um e junta.
     parts = []
     for part, encoding in decode_header(header_value):
         if isinstance(part, bytes):
             enc = encoding or "utf-8"
             try:
                 parts.append(part.decode(enc, errors="ignore"))
+            # LookupError = encoding desconhecido: cai para utf-8 em vez de perder o assunto.
             except LookupError:
                 parts.append(part.decode("utf-8", errors="ignore"))
         else:
@@ -76,12 +83,15 @@ def _extract_body(msg: email.message.Message) -> str:
     parte texto puro. Ignora anexos.
     """
     body = ""
+    # Email com várias partes (texto, HTML, anexos): percorre todas procurando o texto.
     if msg.is_multipart():
         for part in msg.walk():
             content_type = part.get_content_type()
             content_disposition = str(part.get("Content-Disposition"))
+            # Anexos nunca viram "corpo".
             if "attachment" in content_disposition:
                 continue
+            # Texto puro vence: para assim que achar.
             if content_type == "text/plain":
                 payload = part.get_payload(decode=True)
                 if payload:
@@ -91,6 +101,7 @@ def _extract_body(msg: email.message.Message) -> str:
                 payload = part.get_payload(decode=True)
                 if payload:
                     html_content = payload.decode(part.get_content_charset() or "utf-8", errors="ignore")
+                    # Sem texto puro, usa o HTML tirando as tags (aproximação simples, suficiente para resumo).
                     body = re.sub(r"<[^>]+>", " ", html_content)
     else:
         payload = msg.get_payload(decode=True)
@@ -109,6 +120,7 @@ def _extract_html(msg: email.message.Message) -> str:
     """
     html_body = ""
     plain_body = ""
+    # Email simples (sem partes) é tratado como uma lista de uma parte só.
     parts = msg.walk() if msg.is_multipart() else [msg]
     for part in parts:
         if "attachment" in str(part.get("Content-Disposition")):
@@ -127,6 +139,7 @@ def _extract_html(msg: email.message.Message) -> str:
     if html_body:
         return html_body
     if plain_body:
+        # Só há texto puro: escapa os caracteres especiais e vira parágrafos HTML (evita HTML injetado).
         paragrafos = [p.strip() for p in re.split(r"\n\s*\n", plain_body) if p.strip()]
         escapados = [
             "<p>" + p.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>") + "</p>"
@@ -138,6 +151,7 @@ def _extract_html(msg: email.message.Message) -> str:
 
 def _extract_snippet(msg: email.message.Message) -> str:
     """Extrair um snippet de texto puro do corpo do email (~500 chars)."""
+    # split()+join colapsa quebras de linha e espaços repetidos num texto contínuo.
     full_text = " ".join(_extract_body(msg).split())
     return full_text[:_SNIPPET_MAX_CHARS]
 
@@ -151,6 +165,7 @@ def _extract_gmail_msgid(fetch_data) -> str:
     Returns:
         O valor do X-GM-MSGID como string, ou "" se não encontrado.
     """
+    # A resposta do FETCH mistura tuplas (cabeçalho, corpo) e bytes soltos; procura o id nos dois.
     for item in fetch_data:
         if isinstance(item, tuple):
             header_bytes = item[0]
@@ -158,6 +173,7 @@ def _extract_gmail_msgid(fetch_data) -> str:
             header_bytes = item
         if not isinstance(header_bytes, (bytes, bytearray)):
             continue
+        # X-GM-MSGID é o id permanente do Gmail (o UID do IMAP pode mudar de pasta).
         match = re.search(rb"X-GM-MSGID (\d+)", header_bytes)
         if match:
             return match.group(1).decode("ascii")
@@ -172,6 +188,7 @@ def _parse_message(uid: bytes, fetch_data) -> Optional[dict]:
         ou None se o RFC822 não puder ser extraído.
     """
     raw_email = None
+    # O email bruto vem no 2º item da tupla (o 1º é o envelope do FETCH).
     for item in fetch_data:
         if isinstance(item, tuple) and len(item) == 2:
             raw_email = item[1]
@@ -186,6 +203,7 @@ def _parse_message(uid: bytes, fetch_data) -> Optional[dict]:
     from_name, from_addr = _split_from(from_header)
     date_header = msg.get("Date", "")
 
+    # Cabeçalhos de lista (List-Id/List-Unsubscribe) indicam newsletter e permitem descadastrar.
     list_unsubscribe = _decode(msg.get("List-Unsubscribe", "")).strip()
     list_id = _decode(msg.get("List-Id", "")).strip()
     list_unsubscribe_post = _decode(msg.get("List-Unsubscribe-Post", "")).strip()
@@ -212,6 +230,7 @@ def _split_from(from_header: str) -> tuple[str, str]:
 
     Se não houver `<...>`, trata o header inteiro como endereço (nome vazio).
     """
+    # Padrão "Nome <endereço>": captura o que vem antes e dentro dos sinais < >.
     match = re.match(r"^\s*(.*?)\s*<(.+?)>\s*$", from_header)
     if match:
         return match.group(1).strip().strip('"'), match.group(2).strip()
@@ -244,6 +263,7 @@ def _with_retry(func, *args, **kwargs):
     Raises:
         OSError | imaplib.IMAP4.error: o último erro, se todas as tentativas falharem.
     """
+    # O `None` no fim marca a última tentativa (sem espera depois): 3 tentativas no total.
     for attempt, delay in enumerate((*_RETRY_DELAYS, None), start=1):
         try:
             return func(*args, **kwargs)
@@ -282,17 +302,20 @@ def _fetch_emails_once(criteria: str, limit: int = 50) -> list[dict]:
         Lista de dicts `{imap_uid, gmail_msgid, from_name, from_addr, subject, date, snippet}`.
     """
     mail = _connect()
+    # try/finally: sempre faz logout, senão conexões IMAP ficariam abertas e o Gmail passa a recusar.
     try:
         status, messages = mail.uid("SEARCH", None, criteria)
         if status != "OK" or not messages[0]:
             return []
 
         uids = messages[0].split()
+        # Mais resultados que o limite: fica com os últimos (UIDs maiores = mais recentes).
         if len(uids) > limit:
             uids = uids[-limit:]
 
         emails = []
         for uid in uids:
+            # Um email por vez; falha em um não derruba o lote inteiro.
             status, data = mail.uid("FETCH", uid, "(X-GM-MSGID RFC822)")
             if status != "OK":
                 continue
@@ -315,6 +338,7 @@ def get_email_full(uid: str) -> Optional[dict]:
     """
     mail = _connect()
     try:
+        # Aqui traz o email COMPLETO (RFC822), diferente do digest que só usa um resumo.
         status, data = mail.uid("FETCH", uid.encode("utf-8"), "(RFC822)")
         if status != "OK" or not data or not data[0]:
             return None
@@ -345,6 +369,7 @@ def get_email_full(uid: str) -> Optional[dict]:
 
 # ── Operações de escrita (usadas só pelo digest — NÃO expostas como tool) ──────
 
+# Categorias fixas → nome da label no Gmail (entre aspas por causa de espaços e "/"). Só nomes listados aqui são aplicados.
 _LABEL_MAP = {
     "Art / Hobbies": '"Art / Hobbies"',
     "Finance": '"Finance"',
@@ -367,10 +392,12 @@ def ensure_label(mail: imaplib.IMAP4_SSL, label: str) -> None:
     Para labels aninhadas (`Knowledge/Newsletter`) o Gmail cria o pai se faltar.
     """
     imap_label = _LABEL_MAP.get(label)
+    # Categoria desconhecida: ignora (proteção contra criar labels com nomes inventados pela IA).
     if not imap_label:
         return
     try:
         mail.create(imap_label)
+    # "Já existe" volta como erro do IMAP; é o caso normal, então é ignorado.
     except imaplib.IMAP4.error:
         pass
 
@@ -386,6 +413,7 @@ def apply_label(mail: imaplib.IMAP4_SSL, uid: str, label: str) -> None:
     imap_label = _LABEL_MAP.get(label)
     if not imap_label:
         return
+    # "+X-GM-LABELS" é extensão do Gmail: ADICIONA a label sem tirar as que já existem.
     mail.uid("STORE", uid.encode("utf-8"), "+X-GM-LABELS", imap_label)
 
 
@@ -405,6 +433,7 @@ def archive(mail: imaplib.IMAP4_SSL, uid: str) -> None:
         mail: conexão IMAP já autenticada.
         uid: IMAP UID do email.
     """
+    # Marca como "deletado" e dá EXPUNGE: no Gmail isso só tira da inbox, não apaga (ver docstring).
     mail.uid("STORE", uid.encode("utf-8"), "+FLAGS", r"(\Deleted)")
     mail.expunge()
 
@@ -422,6 +451,7 @@ def knowledge_last_days_criteria(days: int = 7) -> str:
 
     Passado inteiro como um único argumento de SEARCH — `fetch_emails(criteria)` o repassa como está.
     """
+    # Piso de 1 dia: evita critério inválido com 0 ou negativo.
     days = max(1, int(days))
     return f'X-GM-RAW "label:knowledge newer_than:{days}d"'
 
@@ -437,10 +467,12 @@ def yesterday_search_criteria(now: Optional[datetime] = None) -> str:
         Critério IMAP no formato `(SINCE "DD-Mon-YYYY" BEFORE "DD-Mon-YYYY")`.
     """
     reference = now or datetime.now(_TZ)
+    # Data sem fuso é assumida como horário de SP (ajuda testes que passam datas "ingênuas").
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=_TZ)
     today_local = reference.astimezone(_TZ).date()
     yesterday_local = today_local - timedelta(days=1)
+    # Formato exigido pelo IMAP: dia-mês(abreviado em inglês)-ano; BEFORE é exclusivo, então cobre só "ontem".
     since_str = yesterday_local.strftime("%d-%b-%Y")
     before_str = today_local.strftime("%d-%b-%Y")
     return f'(SINCE "{since_str}" BEFORE "{before_str}")'
