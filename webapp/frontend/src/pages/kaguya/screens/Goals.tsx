@@ -14,12 +14,19 @@ import { useKaguya } from '../context'
 import { useLoad } from '../lib/useLoad'
 import type { Goal, GoalOutcome, LinkableItem, MovementType } from '../types'
 
+// Cor de destaque do agente Kaguya (vem do cadastro de agentes do Design System).
 const HUE = getAgent('kaguya').hue
+// Desfechos possíveis ao encerrar uma meta (valores que o backend aceita).
 const OUTCOMES: { value: GoalOutcome; label: string }[] = [{ value: 'achieved', label: 'Atingida' }, { value: 'missed', label: 'Não atingida' }, { value: 'revise', label: 'Revisar' }]
 const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.map((o) => [o.value, o.label])) as Record<GoalOutcome, string>
+// Tipos de "movimento": itens que podem ser vinculados a uma meta para fazê-la andar.
 const MOVEMENTS: { value: MovementType; label: string }[] = [{ value: 'experiment', label: 'Experimento' }, { value: 'task', label: 'Tarefa' }, { value: 'habit', label: 'Hábito' }]
+// Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500" atrás do texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+/** Texto curto do prazo da meta (atrasada, vence hoje, faltam N dias).
+ *
+ * `is_overdue` vem antes de tudo porque dias negativos também significam atraso. */
 export function deadlineText(g: Pick<Goal, 'is_overdue' | 'days_remaining'>): string {
   if (g.is_overdue) return `atrasada ${Math.abs(g.days_remaining)}d`
   if (g.days_remaining === 0) return 'vence hoje'
@@ -27,6 +34,7 @@ export function deadlineText(g: Pick<Goal, 'is_overdue' | 'days_remaining'>): st
   return `faltam ${g.days_remaining}d`
 }
 
+/** Resume o progresso numérico: métrica (atual/alvo + unidade) e marcos concluídos, separados por " · ". */
 export function metricSummary(g: Pick<Goal, 'metric_target' | 'metric_current' | 'metric_unit' | 'milestones_total' | 'milestones_done'>): string {
   const parts: string[] = []
   if (g.metric_target != null) parts.push(`${g.metric_current ?? 0}/${g.metric_target}${g.metric_unit ? ` ${g.metric_unit}` : ''}`)
@@ -34,6 +42,7 @@ export function metricSummary(g: Pick<Goal, 'metric_target' | 'metric_current' |
   return parts.join(' · ')
 }
 
+/** Cartão de uma meta na lista: título (abre o detalhe), motivo, métrica, prazo e barra de progresso. */
 function GoalCard({ goal, onOpen }: { goal: Goal; onOpen: (id: number) => void }) {
   const closed = goal.status === 'closed'
   return (
@@ -50,6 +59,7 @@ function GoalCard({ goal, onOpen }: { goal: Goal; onOpen: (id: number) => void }
   )
 }
 
+/** Tela de Metas: lista as ativas (e as encerradas) e abre o modal de criação. */
 export function Goals() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.goals.list(true), [k.rev])
@@ -97,6 +107,7 @@ export function Goals() {
   )
 }
 
+/** Detalhe de uma meta: progresso/métrica/marcos, movimentos vinculados e revisão que a encerra. */
 export function GoalDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.goals.get(id), [id, k.rev])
@@ -113,10 +124,13 @@ export function GoalDetail({ id }: { id: number }) {
   const [extQuery, setExtQuery] = useState('')
   const [extResults, setExtResults] = useState<{ id: string; label: string; sublabel?: string | null }[]>([])
   const [reviewing, setReviewing] = useState(false)
+  // Itens que podem ser vinculados (do tipo escolhido) e provedores externos de vínculo.
   const linkables = useLoad<LinkableItem[]>(() => kaguyaApi.goals.linkable(linkType), [linkType, k.rev])
   const providers = useLoad(() => kaguyaApi.goals.linkProviders(), [])
 
+  // Volta para a lista de metas.
   const back = useCallback(() => k.goto({ view: 'goals' }), [k])
+  // Executa uma ação, avisa o resultado e recarrega; em erro mostra o motivo no toast.
   const run = async (fn: () => Promise<unknown>, fallback: string, ok?: string) => {
     try { await fn(); if (ok) toast(ok, { tone: 'success' }); k.reload() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) }
   }
@@ -131,11 +145,13 @@ export function GoalDetail({ id }: { id: number }) {
   const metricValue = metric ?? (goal.metric_current != null ? String(goal.metric_current) : '')
   const providerId = extProvider || (providers.state.status === 'ok' ? providers.state.data[0]?.id ?? '' : '')
 
+  // Salva o valor atual da métrica; campo vazio vale 0 e texto não numérico é recusado.
   const saveMetric = () => {
     const v = metricValue.trim() === '' ? 0 : Number(metricValue)
     if (Number.isNaN(v)) { toast('Valor inválido.', { tone: 'error' }); return }
     void run(() => kaguyaApi.goals.update(id, { metric_current: v }), 'Não foi possível atualizar a métrica.', 'Métrica atualizada.').then(() => setMetric(null))
   }
+  // Encerrar a meta exige desfecho e aprendizado escritos (é a revisão final).
   const submitReview = async () => {
     if (!outcome) { toast('Escolha um desfecho.', { tone: 'error' }); return }
     if (!review.trim()) { toast('Escreva o aprendizado.', { tone: 'error' }); return }
@@ -195,6 +211,7 @@ export function GoalDetail({ id }: { id: number }) {
     </>
   )
 
+  // Botão de desvincular um item; o item continua existindo, só deixa de contar para a meta.
   const unlink = (type: MovementType, itemId: number, label: string) =>
     <IconButton icon="close" label={`Desvincular ${label}`} size={14} onClick={() => void run(() => kaguyaApi.goals.unlink(id, type, itemId), 'Não foi possível desvincular.', 'Item desvinculado.')} />
 
