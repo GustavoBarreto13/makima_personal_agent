@@ -121,12 +121,14 @@ export function AnimeDetail({ id }: { id: string }) {
     } catch { toast('Não foi possível cancelar o rewatch.', { tone: 'error' }) }
   }
 
+  // Itens do menu "⋯": cancelar rewatch (só se estiver reassistindo), atualizar metadados (precisa de vínculo com o MAL) e remover.
   const items: MenuItem[] = [
     ...(anime.isRewatching ? [{ id: 'cancel-rewatch', label: 'Cancelar rewatch', onSelect: () => { void stopRewatch() } }] : []),
     { id: 'refresh', label: anime.malId ? 'Atualizar dados (MyAnimeList)' : 'Atualizar dados (precisa de um anime do MyAnimeList)', disabled: !anime.malId, onSelect: () => { void act(() => marinApi.refreshMetadata(anime.id), 'Dados atualizados') } },
     { id: 'delete', label: 'Remover do catálogo', onSelect: () => { void remove() } },
   ]
 
+  // Fichas "título → valor" da visão geral; campos ausentes viram null e são filtrados fora logo abaixo.
   const facts = [
     anime.studio ? { title: 'Estúdio', value: anime.studio } : null,
     anime.season ? { title: 'Temporada', value: anime.season } : null,
@@ -138,8 +140,10 @@ export function AnimeDetail({ id }: { id: string }) {
     anime.started ? { title: 'Começou em', value: fmtDate(anime.started) } : null,
     anime.finished ? { title: 'Terminou em', value: fmtDate(anime.finished) } : null,
     anime.abandoned ? { title: 'Abandonado em', value: fmtDate(anime.abandoned) } : null,
+  // O filtro com type guard descarta os null e diz ao TypeScript que o resultado só tem itens completos.
   ].filter((x): x is { title: string; value: string } => !!x)
 
+  // Tom visual do estado (ex.: verde para completo); alguns estados não têm tom e usam uma Tag simples.
   const tone = STATUS[anime.status].tone
 
   return (
@@ -162,6 +166,7 @@ export function AnimeDetail({ id }: { id: string }) {
         hue={hueFromName(anime.title)}
         tab={tab}
         onTab={setTab}
+        // Ações do cabeçalho: principais (logar, reassistir, curtir, lista, menu) e secundárias (estado e nota).
         actions={
           <>
             <span className="mr-actions-main">
@@ -187,6 +192,7 @@ export function AnimeDetail({ id }: { id: string }) {
             </span>
           </>
         }
+        // Duas abas: visão geral (sinopse, sessões, caderno, ficha, etiquetas) e a lista de episódios.
         tabs={[
           {
             id: 'geral', label: 'Visão geral',
@@ -203,6 +209,7 @@ export function AnimeDetail({ id }: { id: string }) {
                   )}
                   {next && (anime.status !== 'completo' || anime.isRewatching) && <p className="mr-next ds-hint">Próximo: <b>Ep {next.number}{next.title ? ` · ${next.title}` : ''}</b>{next.aired ? ` · ${fmtDate(next.aired)}` : ''}</p>}
                 </section>
+                {/* Duas colunas: sessões do diário à esquerda e o caderno de anotações à direita. */}
                 <div className="mr-split">
                   <section aria-labelledby="mr-sessoes">
                     <SectionHeader title="Sessões" id="mr-sessoes" mono={logs.length ? String(logs.length) : undefined} />
@@ -252,6 +259,7 @@ export function AnimeDetail({ id }: { id: string }) {
 }
 
 /** Lista de episódios, 12 por vez ("Carregar mais"); cada episódio não visto tem o atalho de logar. */
+// (o componente abaixo mostra os episódios em páginas; `firstPage` vem do detalhe e `extra` guarda as páginas pedidas depois)
 function EpisodeList({ anime, firstPage, total }: { anime: Anime; firstPage: Episode[]; total: number }) {
   const marin = useMarin()
   const [extra, setExtra] = useState<Episode[]>([])

@@ -21,7 +21,8 @@ type LoanErrors = Partial<Record<keyof LoanDraft, string>>
 
 /** Formulário de empréstimo bancário (PRICE ou SAC): cria um novo ou edita só o nome e as parcelas pagas de um existente. */
 export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: () => void }) {
-  const nami = useNami()
+  const nami = useNami()  // contexto da Nami: contas, formatação de dinheiro e reload dos dados
+  // Só contas correntes podem pagar parcela (cartões ficam de fora da lista).
   const accounts = nami.sources.filter((s) => s.kind === 'account')
   const [d, setD] = useState<LoanDraft>(() => ({
     nome: loan?.name ?? '', tipo: loan?.tipo ?? 'pessoal', sistema: loan?.sistema_amortizacao ?? 'PRICE', original: loan?.valor_original ?? null,
@@ -30,6 +31,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
   }))
   const [errors, setErrors] = useState<LoanErrors>({})
   const [saving, setSaving] = useState(false)
+  // dirty: o usuário mexeu em algo? O Modal usa isso para avisar antes de descartar alterações.
   const [dirty, setDirty] = useState(false)
   // Atualiza o rascunho, marca como alterado e limpa os erros antigos.
   const set = (patch: Partial<LoanDraft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
@@ -63,6 +65,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
     finally { setSaving(false) }
   }
 
+  // Apagar pede confirmação (ação destrutiva); só funciona ao editar um contrato existente.
   const remove = async () => {
     if (!loan) return
     const ok = await confirm({ title: `Apagar ${loan.name}?`, body: 'O contrato sai da lista. Lançamentos de parcelas já pagas continuam nas contas.', confirmLabel: 'Apagar', danger: true })
@@ -70,6 +73,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
     try { await namiApi.deleteLoan(loan.id); toast(`${loan.name} apagado`); nami.reload(); setDirty(false); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível apagar.', { tone: 'error' }) }
   }
+  // Ctrl/Cmd+Enter salva sem precisar do mouse; preventDefault evita que o navegador trate a tecla.
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
 
   return (
@@ -118,10 +122,10 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
 /** Simuladores do empréstimo: quitação antecipada, amortização extra e parcela acelerada. */
 export function SimulatorModal({ loan, onClose }: { loan: BankLoan; onClose: () => void }) {
   const nami = useNami()
-  const [tab, setTab] = useState('payoff')
+  const [tab, setTab] = useState('payoff')  // payoff = quitar agora · amort = pagar a mais uma vez · accel = parcela maior
   const [extra, setExtra] = useState<number | null>(null)
   const [result, setResult] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false)  // true enquanto o cálculo está em andamento (trava o botão)
 
   // Chama o simulador da aba ativa; só amortização e parcela acelerada usam o valor extra.
   const run = async () => {
@@ -163,6 +167,7 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Valida na ordem: pessoa, valor, parcelas pagas; só então grava (cria ou atualiza).
   const save = async () => {
     if (!person.trim()) { setError('Quem é a pessoa?'); return }
     if (total === null || !(total > 0)) { setError('Informe o valor total.'); return }
@@ -178,6 +183,7 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
     finally { setSaving(false) }
   }
 
+  // Remover também pede confirmação antes de apagar o acordo.
   const remove = async () => {
     if (!loan) return
     const ok = await confirm({ title: `Remover o empréstimo com ${loan.person_name}?`, confirmLabel: 'Remover', danger: true })
