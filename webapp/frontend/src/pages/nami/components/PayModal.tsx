@@ -9,8 +9,10 @@ import { Button, DatePicker, Field, Modal, MoneyInput, Select } from '../../../d
 import { useNami, type PayRequest } from '../context'
 import { namiApi } from '../namiApi'
 
+/** Modal único para pagar fatura, confirmar conta fixa/assinatura ou receber uma renda. */
 export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => void }) {
   const nami = useNami()
+  // Só contas podem pagar (ou receber).
   const accounts = nami.sources.filter((s) => s.kind === 'account')
   const isInvoice = req.kind === 'fatura'
   const isIncome = req.kind === 'renda'
@@ -22,12 +24,14 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
     return accounts.find((a) => a.id === card?.account_id)?.name ?? ''
   }, [req, nami.cards, accounts])
 
+  // O valor vem preenchido com o esperado, mas o usuário pode corrigir para o real (ex.: conta de luz).
   const [valor, setValor] = useState<number | null>(req.valor)
   const [date, setDate] = useState(todayISO())
   const [from, setFrom] = useState(linked)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Roda a ação com "ocupado" ligado; no sucesso recarrega a Nami e fecha, na falha mostra o erro no campo de valor.
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
     try { await action(); nami.reload(); onClose() }
@@ -35,6 +39,7 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
     finally { setBusy(false) }
   }
 
+  // Fatura = transferência da conta para o cartão (com Desfazer); demais = lança a conta fixa/assinatura/renda.
   const confirmPay = () => {
     if (valor === null || !(valor > 0)) { setError('Informe o valor pago.'); return }
     void run(async () => {
@@ -47,6 +52,7 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
       }
     })
   }
+  // "Pular este mês" avança o vencimento sem lançar nada; não existe para fatura.
   const skip = () => {
     if (req.kind === 'fatura') return
     void run(async () => { await namiApi.skipSubscriptionCycle(req.id); toast(`${req.name}: este mês foi pulado`) })

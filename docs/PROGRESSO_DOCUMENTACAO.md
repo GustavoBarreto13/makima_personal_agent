@@ -168,3 +168,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - frontend mai: AddSeriesModal, TweaksModal comentados
 - frontend: Today.tsx (kaguya) e Inbox.tsx (avisos) comentados
 - frontend kaguya: TaskList.tsx comentado
+- frontend: MonthGrid (kaguya), PayModal (nami) comentados

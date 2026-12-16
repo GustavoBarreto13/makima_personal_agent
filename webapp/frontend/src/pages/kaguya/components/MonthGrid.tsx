@@ -7,7 +7,9 @@ import { MONTHS_SHORT, parseISODate, WEEKDAYS_SHORT } from '../../../design/core
 import { resolveColor } from '../lib/calendar'
 import type { CalEvent, Calendar } from '../types'
 
+// Máximo de pílulas por dia; o resto vira "+N mais".
 const MAX = 4
+// Extrai "HH:mm" de um horário ISO (com ou sem a data na frente).
 const hhmm = (t: string | null) => (t ? (t.includes('T') ? t.split('T')[1] : t).slice(0, 5) : '')
 
 interface Props {
@@ -23,10 +25,14 @@ interface Props {
   onDropTask: (taskId: number, day: string) => void
 }
 
+/** Grade do mês: dias fora do mês aparecem esmaecidos; hoje é destacado. */
 export function MonthGrid({ days, refDate, today, events, cals, onDay, onOpen, onMenu, onDropTask }: Props) {
+  // Mês de referência: os dias de outros meses (início/fim da grade) ficam com classe `dim`.
   const month = parseISODate(refDate).getMonth()
+  // Agrupa os eventos por dia para desenhar cada célula sem filtrar a lista inteira a cada vez.
   const byDay: Record<string, CalEvent[]> = {}
   for (const ev of events) if (ev.day) (byDay[ev.day] ??= []).push(ev)
+  // Sempre 6 semanas de 7 dias, para a grade não mudar de altura de um mês para outro.
   const weeks = Array.from({ length: 6 }, (_, w) => days.slice(w * 7, w * 7 + 7))
 
   return (
@@ -48,6 +54,7 @@ export function MonthGrid({ days, refDate, today, events, cals, onDay, onOpen, o
                   aria-label={`${d.getDate()} de ${MONTHS_SHORT[d.getMonth()]}${list.length ? `, ${list.length} item(ns)` : ''}`}
                   onClick={() => onDay(iso)}
                   onKeyDown={(e) => { if (e.key === 'Enter') onDay(iso) }}
+                  // Só aceita soltar o que veio de uma tarefa (o tipo 'text/task-id' é definido no onDragStart da pílula).
                   onDragOver={(e) => { if (e.dataTransfer.types.includes('text/task-id')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
                   onDrop={(e) => { e.preventDefault(); const id = Number(e.dataTransfer.getData('text/task-id')); if (id) onDropTask(id, iso) }}
                 >
@@ -60,6 +67,7 @@ export function MonthGrid({ days, refDate, today, events, cals, onDay, onOpen, o
                         role="button"
                         tabIndex={0}
                         title={ev.title}
+                        // Só tarefas arrastam: eventos do Google/Komi são somente leitura aqui.
                         draggable={ev.kind === 'task' && !!ev.taskId}
                         onDragStart={(e) => { if (ev.taskId) { e.dataTransfer.setData('text/task-id', String(ev.taskId)); e.dataTransfer.effectAllowed = 'move' } }}
                         onClick={(e) => { e.stopPropagation(); onOpen(ev, { x: e.clientX, y: e.clientY }) }}
