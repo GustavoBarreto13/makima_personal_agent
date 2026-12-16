@@ -19,6 +19,7 @@ import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 import type { ScoreKey, ValuesArea, ValuesAssessment, ValuesGuide } from '../types'
 
+/** Roteador da aba Valores: histórico, assistente (rascunho/refazer) ou resumo da avaliação atual, conforme a rota. */
 export function Values() {
   const v = useViolet()
   const guide = useLoad(() => violetApi.valuesGuide(), [])
@@ -26,8 +27,10 @@ export function Values() {
   if (guide.state.status === 'loading' || current.state.status === 'loading') return <Page><LoadingState count={4} /></Page>
   if (guide.state.status === 'error' || current.state.status === 'error') return <Page><ErrorState onRetry={() => { guide.retry(); current.retry() }} /></Page>
   const g = guide.state.data
+  // Avaliação atual (concluída ou rascunho); null = nunca avaliou.
   const a = current.state.data.assessment
   if (v.route.valuesHistory) return <ValuesHistory guide={g} />
+  // Só retoma o rascunho se existir um; avaliação concluída + "refazer" começa uma nova versão (o histórico guarda a anterior).
   if (v.route.valuesEdit) return <Wizard guide={g} initial={a?.status === 'draft' ? a : null} />
   return <ValuesSummary guide={g} assessment={a} />
 }
@@ -209,6 +212,7 @@ function ScorePicker({ value, onChange, label, caption }: { value: number | null
 
 // ── Wizard ──────────────────────────────────────────────────────────────────
 
+// Cada passo do assistente é uma tela; a lista de passos é montada a partir do roteiro (`guide`) e das áreas não puladas.
 type Step =
   | { t: 'intro'; i: number }
   | { t: 'describe'; key: string }
@@ -218,10 +222,12 @@ type Step =
   | { t: 'commit' }
   | { t: 'done' }
 
+/** Assistente de uma pergunta por tela (bom no celular): salva cada resposta sozinho e retoma de onde parou. */
 function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessment | null }) {
   const v = useViolet()
   const [a, setA] = useState<ValuesAssessment | null>(initial)
   const [stepIdx, setStepIdx] = useState(0)
+  // Um temporizador de salvamento por área: digitar de novo cancela o anterior (debounce), então não há uma chamada por tecla.
   const pending = useRef<Record<string, number>>({})
 
   // Sem rascunho (link direto): começa um.
@@ -230,6 +236,7 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
     violetApi.valuesStart().then((r) => setA(r.assessment)).catch(() => toast('Não consegui abrir a avaliação.', { tone: 'error' }))
   }, [a])
 
+  // Áreas puladas não ganham tela de notas (pular é permitido, sem culpa).
   const steps: Step[] = useMemo(() => {
     if (!a) return []
     const active = a.areas.filter((x) => !x.skipped).map((x) => x.domain_key)
@@ -251,6 +258,7 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
 
   if (!a || !steps.length) return <Page><LoadingState count={3} /></Page>
   const step = steps[Math.min(stepIdx, steps.length - 1)]
+  // Atalhos para achar o domínio do roteiro e a área da avaliação pela chave.
   const domain = (key: string) => guide.domains.find((d) => d.key === key)!
   const area = (key: string) => a.areas.find((x) => x.domain_key === key)!
 
@@ -265,6 +273,7 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
     }, delay)
   }
 
+  // Avança sem passar do fim e volta ao topo (cada passo é uma tela nova).
   const next = () => { setStepIdx((i) => Math.min(i + 1, steps.length - 1)); window.scrollTo?.({ top: 0 }) }
   const back = () => setStepIdx((i) => Math.max(i - 1, 0))
   const phase = step.t === 'intro' ? 'Antes de começar' : step.t === 'describe' ? 'Fase I · As 12 áreas' : step.t === 'score' ? 'Fase II · As notas' : step.t === 'diagnosis' ? 'Diagnóstico' : 'Fase III · Consolidação'
@@ -371,8 +380,10 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
   )
 }
 
+/** Passo final: escolher até 3 áreas críticas e escrever ações concretas (viram compromissos acompanhados no check-in semanal). */
 function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; assessment: ValuesAssessment; onChange: (c: ValuesAssessment['commitments']) => void }) {
   const ranked = a.diagnosis.ranked
+  // Sugestão inicial: as áreas de alerta do diagnóstico; sem alerta, as 2 com maior distância entre importância e ação.
   const [chosen, setChosen] = useState<string[]>(() => (a.diagnosis.alerts.length ? a.diagnosis.alerts : ranked.slice(0, 2).map((r) => r.domain_key)).slice(0, 3))
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const label = (k: string) => guide.domains.find((d) => d.key === k)?.label ?? k
@@ -418,6 +429,7 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
   )
 }
 
+/** Histórico: as versões da avaliação e a evolução das notas por área ao longo do tempo. */
 function ValuesHistory({ guide }: { guide: ValuesGuide }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.valuesHistory(), [v.rev])

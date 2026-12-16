@@ -12,10 +12,12 @@ import { REVIEW_STEPS } from '../types'
 import type { AggregateResponse, DueReviewProject, InboxDecision, Project, ReviewStep, Task, TaskContext, WaitingReviewItem, WeeklyReview } from '../types'
 import { ProjectOptions } from './ProjectOptions'
 
+// Mostra a mensagem do servidor quando explica algo; "HTTP 400" e similares viram o texto padrão do contexto.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
 // ── Processar o Inbox ──────────────────────────────────────────────────────────
 
+// As 6 decisões do GTD para cada item do Inbox; a tecla (1–6) é o atalho. "Feito agora" é a regra dos 2 minutos.
 const DECISIONS: { key: string; decision: InboxDecision; label: string; icon: 'task' | 'waiting' | 'watchlist' | 'calendar' | 'check' | 'delete'; hint: string }[] = [
   { key: '1', decision: 'next_action', label: 'Próxima ação', icon: 'task', hint: 'Dá para fazer assim que possível' },
   { key: '2', decision: 'waiting', label: 'Aguardando', icon: 'waiting', hint: 'Depende de outra pessoa ou coisa' },
@@ -25,12 +27,15 @@ const DECISIONS: { key: string; decision: InboxDecision; label: string; icon: 't
   { key: '6', decision: 'trash', label: 'Lixo', icon: 'delete', hint: 'Não precisa mais' },
 ]
 
+/** Processa o Inbox um item por vez: renomear, escolher a lista e decidir (ver cabeçalho do arquivo). */
 export function InboxWizard({ onClose }: { onClose: () => void }) {
   const k = useKaguya()
   const [items, setItems] = useState<Task[] | null>(null)
   const [done, setDone] = useState(0)
+  // Itens pulados saem só da fila desta sessão (continuam no Inbox para a próxima vez).
   const [skipped, setSkipped] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
+  // 'menu' = escolhendo a decisão; 'waiting'/'schedule' pedem um dado extra (de quem espera / qual dia) antes de aplicar.
   const [step, setStep] = useState<'menu' | 'waiting' | 'schedule'>('menu')
   const [title, setTitle] = useState('')
   const [projectId, setProjectId] = useState('')
@@ -43,9 +48,11 @@ export function InboxWizard({ onClose }: { onClose: () => void }) {
   useEffect(() => { void load().catch(() => toast('Não foi possível carregar o Inbox.', { tone: 'error' })) }, [load])
   useEffect(() => { kaguyaApi.listContexts().then(setContexts).catch(() => setContexts([])) }, [])
 
+  // Fila viva: o item atual é sempre o primeiro que não foi pulado; `total` cresce só se chegar item novo.
   const queue = (items ?? []).filter((t) => !skipped.includes(t.id))
   const current = queue[0] ?? null
   const total = done + queue.length
+  // A cada item novo, limpa o formulário (título, lista, local, nota, data) para não herdar o que foi digitado no anterior.
   useEffect(() => { setTitle(current?.title ?? ''); setStep('menu'); setNote(''); setWhen(k.today); setProjectId(''); setContextId('') }, [current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const apply = useCallback(async (decision: InboxDecision, extra: Record<string, unknown> = {}) => {
@@ -67,6 +74,7 @@ export function InboxWizard({ onClose }: { onClose: () => void }) {
     } catch (e) { toast(reason(e, 'Não foi possível processar o item.'), { tone: 'error' }) } finally { setBusy(false) }
   }, [current, title, projectId, contextId, k, load])
 
+  // Waiting e schedule precisam de mais um dado (pessoa/dia); as outras decisões aplicam direto.
   const choose = (decision: InboxDecision) => {
     if (decision === 'waiting') setStep('waiting')
     else if (decision === 'schedule') setStep('schedule')
@@ -142,23 +150,28 @@ export function InboxWizard({ onClose }: { onClose: () => void }) {
 
 // ── Revisão semanal ────────────────────────────────────────────────────────────
 
+// Ícone de cada um dos 6 passos da revisão semanal.
 const STEP_ICON: Record<ReviewStep, 'inbox' | 'task' | 'waiting' | 'folder' | 'calendar' | 'watchlist'> = {
   inbox: 'inbox', next_actions: 'task', waiting: 'waiting', lists: 'folder', calendar: 'calendar', someday: 'watchlist',
 }
 
+/** Lista com os três estados comuns: carregando (null), vazia (mensagem de sucesso) e itens. */
 function Rows<T>({ items, empty, render }: { items: T[] | null; empty: string; render: (item: T) => React.ReactNode }) {
   if (items === null) return <p className="ds-hint">Carregando…</p>
   if (items.length === 0) return <EmptyState icon="success" title={empty} />
   return <ul className="kn-sublist">{items.map(render)}</ul>
 }
 
+/** Revisão semanal guiada em 6 passos; retoma de onde parou e só conclui depois de ver todos. */
 export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
   const k = useKaguya()
   const [review, setReview] = useState<WeeklyReview | null>(null)
   const [step, setStep] = useState<ReviewStep>('inbox')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  // Passos ainda não vistos, devolvidos pelo servidor quando o usuário tenta concluir cedo demais.
   const [missing, setMissing] = useState<ReviewStep[] | null>(null)
+  // Dados de cada passo: `null` = ainda não carregou (carrega só quando o passo é aberto).
   const [inbox, setInbox] = useState<Task[] | null>(null)
   const [next, setNext] = useState<Task[] | null>(null)
   const [waiting, setWaiting] = useState<WaitingReviewItem[] | null>(null)
@@ -167,6 +180,7 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
   const [someday, setSomeday] = useState<Task[] | null>(null)
   const [editing, setEditing] = useState<{ id: number; note: string } | null>(null)
 
+  // Começa uma revisão nova ou retoma a aberta; cai no primeiro passo ainda não visto.
   useEffect(() => {
     void kaguyaApi.reviewStart().then((r) => {
       setReview(r)
@@ -175,6 +189,7 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
     }).catch((e) => toast(reason(e, 'Não foi possível iniciar a revisão.'), { tone: 'error' }))
   }, [])
 
+  // Carrega só os dados do passo aberto (6 passos × várias chamadas pesariam se fossem todas de uma vez).
   const loadStep = useCallback(async (s: ReviewStep) => {
     try {
       if (s === 'inbox') setInbox((await kaguyaApi.inboxQueue()).items)
@@ -197,12 +212,14 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
     } catch { toast('Não foi possível carregar os dados do passo.', { tone: 'error' }) }
   }, [k.today, k.space])
 
+  // Abrir um passo o marca como visto no servidor (é o que libera o botão de concluir) e carrega seus dados.
   useEffect(() => {
     if (!review) return
     void kaguyaApi.reviewMarkStep(review.id, step).then((r) => { if (r.steps_seen) setReview((p) => p && { ...p, steps_seen: r.steps_seen! }) }).catch(() => undefined)
     void loadStep(step)
   }, [step, review?.id, loadStep]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Executa uma ação de um item (concluir, adiar…), recarrega o passo e a tela; erro vira toast.
   const act = async (fn: () => Promise<{ status?: string; message?: string } | unknown>, fallback: string) => {
     setBusy(true)
     try {
@@ -212,6 +229,7 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
       k.reload()
     } catch (e) { toast(reason(e, fallback), { tone: 'error' }) } finally { setBusy(false) }
   }
+  // O servidor recusa concluir com passos não vistos (`steps_pending`); mostramos quais faltam em vez de um erro genérico.
   const complete = async () => {
     if (!review) return
     setBusy(true)
@@ -229,6 +247,7 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
   const taskRow = (t: Task, actions: React.ReactNode) => (
     <li key={t.id}><button type="button" className="kn-main" onClick={() => k.openTask(t.id)}><span className="kn-title">{t.title}</span></button>{actions}</li>
   )
+  // Uma janela de 7 dias do calendário: tarefas do app + eventos agregados de outras fontes.
   const week = (w: { tasks: Task[]; agg: AggregateResponse }) => (w.tasks.length + w.agg.items.length === 0
     ? <p className="ds-hint">Nada nessa janela.</p>
     : (
