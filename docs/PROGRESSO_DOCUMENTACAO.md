@@ -23,3 +23,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Funções privadas com 3+ linhas sem docstring: 75 → 0 (docstring de uma linha em cada).
 - Verificação: `npm ci` + `tsc -b --noEmit` (exit 0) e `npm run audit:design` (passou) rodaram com sucesso após os comentários do frontend. Vitest não roda no host (Node 18; precisa de container node:22). `pytest` não rodou (sem dependências de backend).
 - Vitest (container node:22, 62 arquivos de akane/kaguya/nami/violet/marin/komi): 628 passam, 44 falham — todas pré-existentes (o diff do frontend desta auditoria só tem comentários; ex.: `komi/lib/capture.test.ts` fixa `TODAY='2026-10-18'`). Skills do Hermes: todas citadas em `hermes/AGENTS.md`.
+- Densidade de comentários no frontend (205 arquivos com 120+ linhas): o piso agora é ~1,9% (`komi/components/person/NotesTab`, `nami/components/LoanForms`, `violet/components/CounselCard`, `violet/screens/Unsaid`…). Se for continuar, comece por esses.
