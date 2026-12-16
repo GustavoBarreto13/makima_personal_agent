@@ -526,7 +526,11 @@ describe('AppShell', () => {
     const dialog = screen.getByRole('dialog', { name: 'Paleta de comandos' })
     expect(dialog).toBeTruthy()
     await userEvent.type(within(dialog).getByRole('combobox'), 'kag')
-    expect(within(dialog).getByRole('option', { name: /Ir para Kaguya/ })).toBeTruthy()
+    const opt = within(dialog).getByRole('option', { name: /Ir para Kaguya/ })
+    expect(opt).toBeTruthy()
+    // Passa o mouse na opção: a paleta seleciona por hover (onMouseMove), e o ponteiro deixado por testes
+    // anteriores podia selecionar outra linha — então fixamos a seleção antes do Enter.
+    await userEvent.hover(opt)
     await userEvent.keyboard('{Enter}')
     expect(onGo).toHaveBeenCalledWith('/tasks', expect.objectContaining({ id: 'kaguya' }))
     expect(screen.queryByRole('dialog', { name: 'Paleta de comandos' })).toBeNull()
