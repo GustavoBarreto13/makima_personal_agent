@@ -172,3 +172,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - testes frontend rodados em container node:22 (docker run ... vitest): nami+mai 126/126 ok; kaguya/komi/violet = 3 arquivos falham IGUAL no baseline 2a316c1 (pré-existentes, não causados pelas edições)
 - frontend: yato HomeScreen, kaguya CalendarSide comentados
 - frontend: VioletShell, FocusViews comentados; GoalModals, TaskWidgets, AkaneShell, DesignShell conferidos (cabeçalho + comentários suficientes)
+- AGENTS.md × código: symlinks CLAUDE/GEMINI íntegros em todas as pastas; toolsets de akane/marin/mai/nami/yato/frieren/journal/lucy/komi/kaguya conferidos por AST — toda tool de TOOLS é citada no AGENTS.md do agente (journal usa a forma abreviada create/update/delete_emotion_log); contagens kaguya 113 e komi 34 batem
