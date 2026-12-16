@@ -19,6 +19,7 @@ import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 import type { DayEntry, MentionCount, ReflectPayload, WeeklyReview } from '../types'
 
+/** Aba Refletir: escolhe entre o fluxo de releitura, a lista de revisões semanais ou uma revisão específica (pela rota). */
 export function Reflect() {
   const v = useViolet()
   if (v.route.week) return <WeeklyReviewView week={v.route.week} />
@@ -26,13 +27,16 @@ export function Reflect() {
   return <ReflectStream />
 }
 
+/** Fluxo "Refletir" (modelo do Journalistic): pergunta do dia, pérolas, ideias, memória e resumo da semana. */
 function ReflectStream() {
   const v = useViolet()
+  // Contadores de "sortear de novo" por seção; mudar o número refaz só aquela busca.
   const [reroll, setReroll] = useState({ prompt: 0, gem: 0, idea: 0, memory: 0 })
   const { state, retry } = useLoad(() => violetApi.reflect(v.today, v.prefs.pins, reroll), [v.today, v.prefs.pins.join(','), reroll, v.rev])
   const [settings, setSettings] = useState(false)
   const [answer, setAnswer] = useState('')
   const [answering, setAnswering] = useState(false)
+  // Seções ocultas nas configurações não são desenhadas.
   const show = (s: ReflectSection) => !v.prefs.hiddenSections.includes(s)
   const bump = (k: keyof typeof reroll) => setReroll((r) => ({ ...r, [k]: r[k] + 1 }))
 
@@ -160,6 +164,7 @@ function ReflectStream() {
   )
 }
 
+/** Cartão que sorteia um trecho antigo do diário (sabedoria ou ideia) com botão para sortear outro. */
 function Pick({ title, icon, item, empty, onRoll }: { title: string; icon: 'wisdom' | 'idea'; item: { id: number; content: string; date: string; font: DayEntry['font'] } | null; empty: string; onRoll: () => void }) {
   const v = useViolet()
   return (
@@ -176,6 +181,7 @@ function Pick({ title, icon, item, empty, onRoll }: { title: string; icon: 'wisd
   )
 }
 
+/** Prévia de um dia do diário, na fonte escolhida para aquele dia. */
 export function DayPreview({ entry }: { entry: DayEntry }) {
   const v = useViolet()
   return (
@@ -196,6 +202,7 @@ export function DayPreview({ entry }: { entry: DayEntry }) {
   )
 }
 
+/** Resumo da semana: destaques, sabedorias, ideias e gratidões agrupados. */
 function WeekCard({ week }: { week: NonNullable<ReflectPayload['week']> }) {
   const v = useViolet()
   const list = (title: string, items: { id: number; content: string; date: string }[], icon: 'highlight' | 'wisdom' | 'idea' | 'heart') => items.length > 0 && (
@@ -243,17 +250,20 @@ function WeekCard({ week }: { week: NonNullable<ReflectPayload['week']> }) {
   )
 }
 
+/** Configurações do Refletir: seções visíveis e etiquetas/pessoas fixadas (pins) para sempre reaparecerem. */
 function ReflectSettings({ onClose }: { onClose: () => void }) {
   const v = useViolet()
   const tags = useLoad(() => violetApi.mentions('tag'), [])
   const people = useLoad(() => violetApi.mentions('person'), [])
   const [pick, setPick] = useState('')
+  // Opções de fixar: etiquetas e pessoas ainda não fixadas (até 30 de cada para a lista não crescer demais).
   const options = useMemo(() => {
     const t = tags.state.status === 'ok' ? tags.state.data : []
     const p = people.state.status === 'ok' ? people.state.data.filter((x: MentionCount) => x.person_id) : []
     return [...t.slice(0, 30).map((x) => ({ value: `tag:${x.value}`, label: `#${x.value}` })), ...p.slice(0, 30).map((x) => ({ value: `person:${x.person_id}`, label: `@${x.value}` }))]
       .filter((o) => !v.prefs.pins.includes(o.value))
   }, [tags.state, people.state, v.prefs.pins])
+  // Converte o pin salvo ("tag:x" / "person:id") em rótulo legível (#x / @Nome).
   const label = (pin: string) => {
     const [k, val] = [pin.slice(0, pin.indexOf(':')), pin.slice(pin.indexOf(':') + 1)]
     if (k === 'tag') return `#${val}`
@@ -287,6 +297,7 @@ function ReflectSettings({ onClose }: { onClose: () => void }) {
 
 // ── Revisão semanal ─────────────────────────────────────────────────────────
 
+/** Uma revisão semanal gerada pela Violet; pode ser gerada na hora quando ainda não existe. */
 function WeeklyReviewView({ week }: { week: string }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.weeklyReview(week), [week])
@@ -348,6 +359,7 @@ function WeeklyReviewView({ week }: { week: string }) {
   )
 }
 
+/** Lista das últimas 26 revisões semanais. */
 function WeeklyReviewList() {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.weeklyReviews(26), [v.rev])

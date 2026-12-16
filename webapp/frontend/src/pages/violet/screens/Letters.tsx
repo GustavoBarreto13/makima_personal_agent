@@ -19,8 +19,10 @@ import { violetApi } from '../violetApi'
 import type { Letter } from '../types'
 import { MonthHeader } from './Archive'
 
+// Lista vazia estável: evita recriar o array (e refazer o schema) a cada render enquanto carrega.
 const NONE: Letter[] = []
 
+/** Aba Cartas: coleção com busca/filtros, criação e leitura de cartas seladas ou abertas. */
 export function Letters() {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.allLetters({ limit: 200 }), [v.rev])
@@ -32,6 +34,7 @@ export function Letters() {
 
   if (v.route.letterId) return <LetterReader id={v.route.letterId} />
 
+  // Fecha o editor; se veio de um atalho "nova carta" na rota, limpa a rota também.
   const close = () => { setEditing(null); if (v.route.newLetter) v.goto('letters') }
 
   return (
@@ -69,6 +72,7 @@ export function Letters() {
   )
 }
 
+/** Leitura de uma carta (com opção de editar). */
 function LetterReader({ id }: { id: number }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.letter(id), [id, v.rev])
