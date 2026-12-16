@@ -45,3 +45,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - AGENTS.md de kaguya/nami/yato: caminhos de frontend desatualizados corrigidos (Today.tsx, Calendar.tsx, ReviewFlows.tsx, EntryForm.tsx, makima/lib.ts). Varredura: todo `arquivo.ext` citado nos AGENTS.md de agents/* existe, exceto os removidos citados como histórico.
 - webapp/AGENTS.md: aviso de que a tabela de fatias é histórica (arquivos citados da Nami antiga foram removidos na 071).
 - Varredura de identificadores snake_case citados nos AGENTS.md de agents/* contra o código: único erro real = mai/AGENTS.md (trigger set_updated_at inexistente) — corrigido. akane theater_id (API externa), yato delete_transaction_on_cursor (negação) são legítimos.
+- Varredura colunas documentadas (tabelas | `col` | TIPO) × schema_pg.sql/DDL em código: tudo existe (Kaguya digest vive em digest.py, DDL no código). Sem erros novos.
