@@ -373,9 +373,9 @@ def _ensure_tables() -> None:
 def _parse_mentions(content: str) -> list[tuple[str, str]]:
     """Extrair @pessoas e #tags do texto de um bullet.
 
-    Usa expressões regulares para encontrar palavras precedidas de @ ou #.
-    O símbolo @ indica uma pessoa; # indica uma tag temática.
-    Os símbolos são removidos do valor retornado — só a palavra fica.
+    Delega a `markup.parse` (spec 076), que entende os tokens `@[Nome](komi:id)`,
+    o `@Nome` legado e `#tags` (inclusive com hífen). `@` indica uma pessoa;
+    `#` indica uma tag temática. Os símbolos saem do valor retornado.
 
     Args:
         content: Texto do bullet (ex.: "Conversei com @Ana sobre #python").

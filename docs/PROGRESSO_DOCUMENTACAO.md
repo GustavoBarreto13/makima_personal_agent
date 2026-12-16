@@ -29,3 +29,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Lote seguinte: comentários em EmotionForm, Emotions (Violet), PersonForm, Home (Komi) e Dialogs (Kurisu); tsc ok. Restam: design/views/Workouts, LabNotebook, demoNotes e comparar descrições dos AGENTS.md (webapp, scheduler, hermes).
 - Lote: comentários em design/views Workouts, LabNotebook e notebook/demoNotes; tsc ok. Restam: comparar AGENTS.md de scheduler e hermes com o código; revisar por amostragem as docstrings em lote.
 - Conferência scheduler (24 jobs × horários) e hermes (13 servidores MCP + 5 plataformas × AGENTS.md): sem lacunas. Resta apenas a revisão por amostragem das docstrings escritas em lote.
+- Amostragem de 12 docstrings em lote: 11 corretas; 1 desatualizada (journal/tools.py::_parse_mentions) corrigida. Observação: webapp/backend/routers/hub.py::_nami usa date.today() (UTC do servidor) — bug de fuso conhecido, fora do escopo de documentação.
