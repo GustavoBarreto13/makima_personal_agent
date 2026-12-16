@@ -146,8 +146,9 @@ describe('visibleRange (do acordar ao dormir)', () => {
     expect(visibleRange({ ...prefs, sleep_time: '01:00' }, [], true)).toEqual({ start: 420, end: 1440 })
   })
   it('um evento fora do intervalo alarga a grade — nunca some', () => {
-    expect(visibleRange(prefs, [timed('2026-06-10T05:30:00-03:00', '2026-06-10T06:30:00-03:00')], true)).toEqual({ start: 300, end: 1380 })
-    expect(visibleRange(prefs, [timed('2026-06-10T23:30:00-03:00', '2026-06-10T23:50:00-03:00')], true).end).toBe(1440)
+    // Sem offset de propósito: timeToMin lê o fuso LOCAL, então com "-03:00" o resultado mudaria conforme o TZ da máquina (CI em UTC).
+    expect(visibleRange(prefs, [timed('2026-06-10T05:30:00', '2026-06-10T06:30:00')], true)).toEqual({ start: 300, end: 1380 })
+    expect(visibleRange(prefs, [timed('2026-06-10T23:30:00', '2026-06-10T23:50:00')], true).end).toBe(1440)
   })
   it('itens de dia inteiro não contam', () => {
     expect(visibleRange(prefs, [ev({ allDay: true })], true)).toEqual({ start: 420, end: 1380 })
