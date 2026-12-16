@@ -295,6 +295,8 @@ Todos os endpoints exigem autenticação. Chamam as tools da Frieren (`agents/fr
 | `POST` | `/api/books/{book_id}/log` | Registra sessão de leitura (devolve 201). | Body: `LogReadingBody` |
 | `POST` | `/api/books/{book_id}/finish` | Marca livro como lido. | Body: `FinishBookBody` |
 | `PATCH` | `/api/books/{book_id}/status` | Atualiza status do livro. | Body: `UpdateStatusBody` |
+| `POST` | `/api/books/{book_id}/reread` | Inicia uma releitura de um livro lido (`is_rereading`, nova rodada `current_cycle`). | — |
+| `DELETE` | `/api/books/{book_id}/reread` | Cancela a releitura em andamento sem apagar as sessões. | — |
 | `POST` | `/api/books/sync-mal` | Sincroniza os mangás com a lista do MyAnimeList (pull; o push sai sozinho das tools). Devolve o resumo (`created`/`updated`/`skipped`/`errors`); **502** se o MAL não responder. | Body: `{full: bool}` |
 | `PATCH` | `/api/books/{book_id}/metadata` | Atualiza metadados (título, autor, capa, nota, datas, resenha, preço, `format`, `progress_unit`, `first_unit` (capítulo/volume inicial)…). Trocar `progress_unit` de um livro que já tem sessões devolve **400** ("já tem sessões") a menos que o body traga `allow_unit_change: true` (o modal Editar livro envia). | Body: `UpdateBookMetadataBody` |
 | `PATCH` | `/api/books/{book_id}/pages` | Atualiza o total do livro, na unidade dele (páginas, capítulos ou volumes). | Body: `UpdatePagesBody` |
@@ -575,6 +577,8 @@ Campo dedicado (não tag) — no máximo um contexto por tarefa.
 | `DELETE` | `/api/tasks/kanban-views/{view_id}` | Exclui uma view customizada (a built-in não pode). |
 | `GET` | `/api/tasks/kanban-views/{view_id}/board` | Tarefas do board de uma lista com o filtro da view aplicado (`?project_id=`). |
 | `GET` | `/api/tasks/groups/{group_id}/board` | Board agregado do grupo: colunas de mesmo nome mescladas entre as listas. |
+| `POST` | `/api/tasks/kanban-board` | Tarefas do board de uma lista filtradas por regras avulsas (mesmo DSL das smart-lists; inclui concluídas). Body: `KanbanBoardBody`. |
+| `POST` | `/api/tasks/groups/{group_id}/board-filter` | Ids das tarefas do grupo que cumprem as regras (`ids: null` = sem filtro). Body: `GroupBoardFilterBody`. |
 
 ### Calendário e Calendar Hub (fatia 019)
 
@@ -728,6 +732,8 @@ ganham `source_provider_id`/`done_today_source` no hábito e `source` em cada di
 |---|---|---|
 | `GET` | `/api/tasks/my-day` | Ritual do Meu Dia: plano, pendências de ontem, sugestões e capacity (`?date=`; vazio = hoje). Inclui também `plano_work`/`plano_personal`, `pendencias_ontem_work`/`_personal`, `sugestoes_work`/`_personal` e `capacity_work`/`capacity_personal` (spec 038) — os campos sem sufixo continuam sendo a união (visão única). Os eventos em `eventos`/`eventos_work`/`eventos_personal` trazem `location` (spec 039, pode ser `""`). Ganhou `habitos` (spec 067) — hábitos selecionados via `POST /api/tasks/habits/{id}/my-day`; sua duração já está somada em `capacity`/`capacity_personal`. |
 | `POST` | `/api/tasks/{task_id}/my-day` | Marca a tarefa no Meu Dia de uma data (body opcional; ausente = hoje). |
+| `GET` | `/api/tasks/my-day/prefs` | Preferência do modo férias (`hide_work`, spec 065). |
+| `PATCH` | `/api/tasks/my-day/prefs` | Liga/desliga o modo férias: esconde o contexto Trabalho no Meu Dia e no digest. Body: `{hide_work}`. |
 | `DELETE` | `/api/tasks/{task_id}/my-day` | Tira a tarefa do Meu Dia (não a apaga). |
 | `POST` | `/api/tasks/{task_id}/reschedule` | Atalho do ritual de pendências: hoje, amanhã ou fora do Meu Dia. |
 | `POST` | `/api/tasks/{task_id}/time-block` | Grava o bloco de tempo (`end_at` é derivado se ausente). |
@@ -922,6 +928,8 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 | `POST` | `/api/animes/logs/restore` | Desfazer a exclusão de uma sessão: regrava-a com o mesmo ID e recalcula o progresso (spec 074; devolve 201). | Body: `RestoreLogBody` |
 | `PATCH` | `/api/animes/{anime_id}/like` | Marca/desmarca o coração (spec 074). | Body: `{liked: bool}` |
 | `POST` | `/api/animes/{anime_id}/restore` | Desfazer a exclusão de um anime (volta do soft delete; spec 074). | — |
+| `POST` | `/api/animes/{anime_id}/rewatch` | Inicia uma nova rodada de rewatch de um anime concluído (o status segue `completed`). | — |
+| `DELETE` | `/api/animes/{anime_id}/rewatch` | Cancela o rewatch em andamento sem apagar as sessões do diário. | — |
 
 ---
 
@@ -949,6 +957,8 @@ metadados do TMDB (API v4 Bearer). Contrato detalhado: `specs/022-mai-series/con
 | `GET` | `/api/series/{series_id}` | Detalhe completo: metadados + temporadas + próximo episódio + sessões. | — |
 | `POST` | `/api/series/{series_id}/log` | Registra uma sessão de episódios assistidos (devolve 201). | Body: `LogWatchBody` |
 | `PATCH` | `/api/series/{series_id}/status` | Altera o status da série. | Body: `UpdateStatusBody` |
+| `POST` | `/api/series/{series_id}/rewatch` | Inicia uma nova rodada de rewatch de uma série concluída (marcações vão para `series_episode_watches`, sem tocar na 1ª assistida). | — |
+| `DELETE` | `/api/series/{series_id}/rewatch` | Cancela o rewatch em andamento sem apagar sessões do diário. | — |
 | `PATCH` | `/api/series/{series_id}/rating` | Define ou remove a nota da série. | Body: `RateSeriesBody` |
 | `PATCH` | `/api/series/{series_id}/notes` | Salva anotações livres. | Body: `SetNotesBody` |
 | `POST` | `/api/series/{series_id}/sync-metadata` | Re-sincroniza metadados TMDB (upsert incremental; devolve 202). | — |
@@ -1242,6 +1252,8 @@ OpenAI, `stream: true`); ver `hermes/CLAUDE.md` § "Chat do app". Conversa **pr�
 | `GET` | `/api/chat/status` | `{enabled}` — `false` quando `HERMES_API_URL` está vazia (a aba mostra "chat ainda não está ligado"). |
 | `GET` | `/api/chat/history?limit=` | Histórico (mais antigas primeiro): `{messages:[{id, role, content, actions, created_at}]}`. |
 | `DELETE` | `/api/chat/history` | Limpa o histórico do app (não apaga a memória do Hermes). |
+| `GET` | `/api/chat/threads/{notification_id}` | `{thread_id, exists}` — já existe conversa sobre o aviso? (a tela do aviso mostra "Continuar conversa"; spec 082). |
+| `POST` | `/api/chat/threads` | `{notification_id}` → abre (ou reabre, idempotente) a conversa sobre um aviso, fazendo fork da sessão do Hermes que o escreveu. |
 | `POST` | `/api/chat/stream` | `{message}` → **SSE**: `event: delta {text}`, `event: action {agent, tool, label}` (cartão de ferramenta de escrita), `event: error {message}`, `event: done {id}`. 503 se o chat estiver desligado; Hermes fora do ar vira `event: error`, nunca stack trace. |
 
 

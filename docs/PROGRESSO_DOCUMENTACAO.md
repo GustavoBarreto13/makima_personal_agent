@@ -9,7 +9,7 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 ## Ainda não coberto (próxima sessão)
 - ~~Funções privadas com 6+ linhas sem docstring~~ (feito: 86 → 0; as menores seguem sem).
 - Densidade de comentários inline (ex.: `agents/kurisu/notes/paths.py`, `rules.py` têm 0 comentários em ~100 linhas).
-- Frontend TypeScript (`webapp/frontend/src`) — não auditado.
+- Frontend TypeScript: os 540 arquivos têm comentário de cabeçalho, mas ~25 telas/componentes grandes têm <2% de linhas comentadas (ex.: `pages/nami/screens/Home.tsx`, `kaguya/screens/Goals.tsx`, `violet/screens/Reflect.tsx`, `marin/screens/AnimeDetail.tsx`).
 - `scheduler/`, `hermes/`, `services/` — só conferidos para docstrings, não o conteúdo dos AGENTS.md contra o código.
-- Conferir `docs/referencia/POSTGRES.md` × `schema_pg.sql` e `webapp/docs/API.md` × rotas.
+- ~~POSTGRES.md × schemas e API.md × rotas~~: feito em 16/12 (tabela `series_episode_watches`, 15 colunas e 15 rotas que faltavam). Conferido só por nome de tabela/coluna/rota, não por tipo/descrição.
 - Pré-existente: `webapp/backend/routers/hub.py:850` tem `SyntaxWarning` de escape inválido (`"\%"`); usar string crua.
