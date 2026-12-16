@@ -33,8 +33,10 @@ import { Transactions } from './screens/Transactions'
 import type { Account, Card, Category, Transaction } from './types'
 import './nami.css'
 
+// Dados fixos do agente (nome, retrato, arte padrão) vindos do registro único do Design System.
 const AGENT = getAgent('nami')
 
+// Menu lateral: o dia a dia em "Dinheiro" e o resto em "Mais"; `key` é o atalho de teclado da tela.
 const NAV: NavGroup[] = [
   {
     label: 'Dinheiro',
@@ -58,23 +60,30 @@ const NAV: NavGroup[] = [
   },
 ]
 
+// Título da barra superior de cada tela.
 const TITLES: Record<ViewId, string> = {
   home: 'Início', transactions: 'Lançamentos', cards: 'Cartões', recurring: 'Recorrentes', summary: 'Resumo',
   accounts: 'Contas', installments: 'Parcelamentos', loans: 'Empréstimos', budgets: 'Orçamentos', shopping: 'Lista de compras',
 }
 
+// Artes de fundo escolhíveis nas Preferências (o padrão do agente é a carta náutica).
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'nautica', label: 'Carta náutica' }]
+// Chave única de conta/cartão (os ids podem repetir entre os dois tipos); guardada em `prefs.lastSource`.
 const keyOf = (s: Source | null) => (s ? `${s.kind}:${s.id}` : '')
 
+/** Raiz da Nami: carrega contas/cartões/categorias, guarda as ações comuns no contexto e escolhe a tela pelo hash. */
 export function NamiShell() {
   const navigate = useNavigate()
   const today = useMemo(() => todayISO(), [])
+  // Preferências salvas no aparelho: ocultar valores, última origem usada e arte de fundo.
   const [prefs, setPrefs] = usePrefs('nami', { hide: false, lastSource: '', art: AGENT.art ?? 'nautica' })
 
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<Card[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  // Estado do carregamento inicial; depois de `ok`, uma falha de recarga não derruba a tela (mantém os dados).
   const [boot, setBoot] = useState<'loading' | 'ok' | 'error'>('loading')
+  // `tries` força nova tentativa do carregamento inicial (botão "Tentar de novo"); `rev` recarrega depois de cada gravação.
   const [tries, setTries] = useState(0)
   const [rev, setRev] = useState(0)
   const [view, setView] = useState<ViewId>(() => viewFromHash(window.location.hash))
@@ -94,24 +103,30 @@ export function NamiShell() {
     return () => { live = false }
   }, [rev, tries])
 
+  // Botão voltar/avançar do navegador (e links com #) trocam a tela sem recarregar a página.
   useEffect(() => {
     const onHash = () => setView(viewFromHash(window.location.hash))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
+  // Origens possíveis de um lançamento (contas + cartões) numa lista só.
   const sources = useMemo(() => toSources(accounts, cards), [accounts, cards])
+  // Origem padrão: a última usada em gasto; se não houver, a primeira conta.
   const defaultSource = useMemo<Source | null>(
     () => sources.find((s) => keyOf(s) === prefs.lastSource) ?? sources.find((s) => s.kind === 'account') ?? null,
     [sources, prefs.lastSource],
   )
+  // Formata dinheiro respeitando "ocultar valores"; todas as telas usam esta, nunca `fmtMoney` direto.
   const money = useCallback((v: number) => fmtMoney(v, { mask: prefs.hide }), [prefs.hide])
 
+  // `replaceState` (não `pushState`): trocar de aba não enche o histórico do navegador.
   const goto = useCallback((v: ViewId) => {
     setView(v)
     window.history.replaceState(window.history.state, '', `${window.location.pathname}#${VIEW_HASH[v]}`)
   }, [])
 
+  // Abre o formulário: editando um lançamento, ou novo (gasto usa a origem padrão; entrada/transferência exigem conta).
   const openEntry = useCallback((open: OpenEntry = {}) => {
     if (open.edit) { setEntry({ initial: txToDraft(open.edit, sources), editing: open.edit }); return }
     const kind = open.kind ?? 'gasto'
@@ -133,6 +148,7 @@ export function NamiShell() {
     return () => window.removeEventListener('hashchange', run)
   }, [boot, openEntry])
 
+  // Grava (cria ou edita) e mostra um toast com Desfazer; lembra a origem usada em gastos para a próxima vez.
   const save = useCallback(async (draft: EntryDraft, editing?: Transaction | null) => {
     const result = editing ? await updateEntry(editing, draft, namiApi, money) : await submitEntry(draft, namiApi, money)
     if (draft.kind === 'gasto' && draft.source) setPrefs({ lastSource: keyOf(draft.source) })
@@ -143,6 +159,7 @@ export function NamiShell() {
     })
   }, [money, reload, setPrefs])
 
+  // Captura rápida: salva direto quando está completa; senão abre o formulário preenchido (sempre abre com Shift+Enter).
   const quickCapture = useCallback((r: CaptureResult, forceForm = false): boolean => {
     const { draft, issues } = draftFromCapture(r, { sources, categories, defaultSource, today })
     if (forceForm || !canSaveQuickly(draft, issues)) {
@@ -158,6 +175,7 @@ export function NamiShell() {
     return true
   }, [sources, categories, defaultSource, today, save])
 
+  // Excluir com confirmação e Desfazer. Transferência tem duas pontas: apaga as duas e o Desfazer recria o par.
   const remove = useCallback(async (tx: Transaction, siblings: Transaction[] = []): Promise<boolean> => {
     const isTransfer = tx.tipo === 'Transferencia'
     const ok = await confirm({
@@ -189,6 +207,7 @@ export function NamiShell() {
     }
   }, [reload])
 
+  // Contexto entregue às telas; `useMemo` evita re-renderizar todas a cada render do shell.
   const ctx = useMemo<NamiCtx>(() => ({
     accounts, cards, categories, sources, defaultSource, rev, reload, hide: prefs.hide, money, goto, openEntry,
     openPay: setPay, quickCapture, save, remove,
@@ -201,6 +220,7 @@ export function NamiShell() {
   }
   const subtitle = SUBTITLE[view] ?? 'Finanças'
 
+  // Cada tela só é criada quando é a atual (funções, não elementos prontos).
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, transactions: () => <Transactions />, cards: () => <Cards />, recurring: () => <Recurring />, summary: () => <Summary />,
     accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, budgets: () => <Budgets />, shopping: () => <Shopping />,

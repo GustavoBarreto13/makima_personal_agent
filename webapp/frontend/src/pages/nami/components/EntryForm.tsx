@@ -13,6 +13,7 @@ import { applySuggestion, installmentPreview, MAX_INSTALLMENTS, validateDraftFie
 import { namiApi } from '../namiApi'
 import type { EntrySuggestion, Transaction } from '../types'
 
+/** Rascunho inicial (vem pronto da captura rápida ou vazio) e, na edição, o lançamento original. */
 export interface EntryFormProps {
   initial: EntryDraft
   /** Lançamento sendo editado (null = novo). */
@@ -20,32 +21,39 @@ export interface EntryFormProps {
   onClose: () => void
 }
 
+// Os três tipos de lançamento do seletor; o ícone é o mesmo da lista de lançamentos.
 const KIND_OPTIONS: { value: EntryKind; label: string; icon: 'expense' | 'income' | 'transfer' }[] = [
   { value: 'gasto', label: 'Gasto', icon: 'expense' },
   { value: 'entrada', label: 'Entrada', icon: 'income' },
   { value: 'transferencia', label: 'Transferência', icon: 'transfer' },
 ]
 
+// Chave única de uma origem (conta e cartão podem ter o mesmo id numérico): `account:3`, `card:3`.
 const keyOf = (s: Source | null) => (s ? `${s.kind}:${s.id}` : '')
 
+/** Modal de lançamento: cria ou edita gasto, entrada ou transferência (Ctrl/Cmd+Enter salva). */
 export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
   const nami = useNami()
   const [d, setD] = useState<EntryDraft>(initial)
   const [people, setPeople] = useState<PersonOption[]>(() => (editing?.people ?? []).map((p) => ({ id: p.id, name: p.name })))
+  // "Mais detalhes" já abre quando há observação ou pessoa vinculada (senão o usuário não veria o que já está preenchido).
   const [more, setMore] = useState(() => !!initial.notes || (editing?.people?.length ?? 0) > 0)
   const [error, setError] = useState<DraftError | null>(null)
   const [saving, setSaving] = useState(false)
+  // `dirty` faz o modal pedir confirmação antes de descartar o que foi digitado.
   const [dirty, setDirty] = useState(false)
   const [suggestions, setSuggestions] = useState<EntrySuggestion[]>([])
   // O campo de parcelas guarda o TEXTO: apagar tudo para digitar "10" não pode virar "1" no meio do caminho.
   const [installmentsText, setInstallmentsText] = useState(() => String(initial.installments))
 
   const today = useMemo(() => todayISO(), [])
+  // Todo campo muda por aqui: marca o formulário como alterado e limpa o erro anterior.
   const set = (patch: Partial<EntryDraft>) => { setD((cur) => ({ ...cur, ...patch })); setDirty(true); setError(null) }
 
   // Autocompletar: lançamentos parecidos que já existem (categoria e cartão da última vez).
   useEffect(() => {
     if (editing || d.kind === 'transferencia' || d.name.trim().length < 2) { setSuggestions([]); return }
+    // `live` descarta resposta atrasada de uma digitação antiga; o atraso de 250 ms evita uma chamada por tecla.
     let live = true
     const t = setTimeout(() => {
       namiApi.suggestEntry(d.name.trim()).then((r) => { if (live) setSuggestions(r.suggestions.slice(0, 3)) }).catch(() => { if (live) setSuggestions([]) })
@@ -53,18 +61,23 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
     return () => { live = false; clearTimeout(t) }
   }, [d.name, d.kind, editing])
 
+  // Origens se dividem em contas e cartões; só gasto pode sair de cartão, e só transferência paga fatura.
   const accounts = nami.sources.filter((s) => s.kind === 'account')
   const cards = nami.sources.filter((s) => s.kind === 'card')
   const pick = (value: string): Source | null => nami.sources.find((s) => keyOf(s) === value) ?? null
+  // Entrada usa categorias de receita; gasto, as de despesa.
   const categories = nami.categories.filter((c) => (d.kind === 'entrada' ? c.kind === 'in' : c.kind === 'out'))
+  // Prévia das parcelas: o resto da divisão vai na 1ª parcela, para a soma fechar no centavo.
   const preview = d.valor && d.installments > 1 ? installmentPreview(d.valor, d.installments) : null
 
+  // Trocar o tipo zera o que não vale mais (categoria, parcelas, destino); transferência e entrada só aceitam conta como origem.
   const changeKind = (kind: EntryKind) => {
     const keepsSource = kind === 'gasto' || d.source?.kind === 'account'
     setInstallmentsText('1')
     set({ kind, categoria: '', installments: 1, destination: null, source: keepsSource ? d.source : nami.defaultSource?.kind === 'account' ? nami.defaultSource : null })
   }
 
+  // Valida antes de enviar; erro do servidor aparece no campo do valor (o de cima do formulário).
   const save = async () => {
     const draft: EntryDraft = { ...d, personIds: people.map((p) => p.id) }
     const err = validateDraftField(draft)
