@@ -264,6 +264,8 @@ def update_trip(
     if status is not None and status not in _VALID_STATUSES:
         return _err(f"Status inválido: '{status}'. Use: {', '.join(sorted(_VALID_STATUSES))}")
 
+    # Mudança de datas: completa o lado não informado com o valor atual, valida
+    # o intervalo e procura itens do roteiro que ficariam fora dele ("órfãos").
     if start_date is not None or end_date is not None:
         new_start = start_date or str(trip["start_date"])
         new_end = end_date or str(trip["end_date"])
@@ -275,6 +277,7 @@ def update_trip(
             "SELECT id FROM trip_items WHERE trip_id = %s AND (day_date < %s OR day_date > %s)",
             (trip_id, new_start, new_end),
         )
+        # Com órfãos NADA é aplicado: o usuário decide antes (mover ou remover)
         if orphans:
             orphan_ids = [o["id"] for o in orphans]
             return {
@@ -287,6 +290,8 @@ def update_trip(
                 ),
             }
 
+    # UPDATE dinâmico: só entram as colunas realmente enviadas (None = não mexe).
+    # Os nomes das colunas são fixos no código; os valores vão por parâmetro.
     fields = []
     params: list = []
     for col, val in (
@@ -302,6 +307,7 @@ def update_trip(
 
     fields.append("updated_at = NOW()")
     set_clause = ", ".join(fields)
+    # Só a TRANSIÇÃO para confirmada congela o dossiê (repetir o status não duplica o snapshot)
     entering_confirmada = status == "confirmada" and trip["status"] != "confirmada"
 
     if entering_confirmada:
@@ -987,8 +993,10 @@ def delete_trip_expense(trip_id: str, nami_transaction_id: str) -> dict:
     )
     if not tx_rows:
         return _err("Transação já havia sido removida na Nami.")
+    # Lê o valor da transação para saber quanto devolver ao "realizado" da categoria
     amount = float(tx_rows[0]["valor"])
 
+    # Mesma transação nos dois lados (Nami e orçamento): ou os dois mudam ou nenhum
     try:
         with get_conn() as conn:
             with conn.cursor() as cur:
@@ -1039,9 +1047,12 @@ def get_trip_readiness(trip_id: str) -> dict:
     )
     budget_defined = int(budget_rows[0]["n"]) > 0
 
+    # Prontidão = média de 3 dimensões (0 a 1): checklist, dossiê e orçamento.
+    # Sem itens no checklist a dimensão é ignorada (não pune quem ainda não criou).
     dims = []
     if checklist_total > 0:
         dims.append(checklist_done / checklist_total)
+    # 7 = número de passos do protocolo de mobilidade
     dims.append(1.0 if dossier_pending == 0 else max(0.0, 1 - dossier_pending / 7))
     dims.append(1.0 if budget_defined else 0.0)
     readiness_pct = round(sum(dims) / len(dims) * 100) if dims else 0
