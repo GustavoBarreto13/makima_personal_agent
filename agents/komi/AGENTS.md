@@ -176,7 +176,12 @@ Rotas completas em [`webapp/docs/API.md`](../../webapp/docs/API.md#pessoas-apipe
 
 - `calendar_provider.py` entrega ao Calendar Hub da Kaguya o aniversário (campo da pessoa, com idade quando há
   ano) e as outras datas; o espelho Google "Komi — Pessoas" (`agents/kaguya/gcal_mirror.py`) leva o **lembrete**
-  como `popup` `dias × 1440 − 540` minutos antes (evento de dia inteiro, avisa às 9h).
+  como `popup` `dias × 1440 − 540` minutos antes (evento de dia inteiro, avisa às 9h do dia de aviso). A conta é de
+  `calendar_provider.reminder_minutes`. **Exceção**: "no próprio dia" (`0` dias) dá `0` min, ou seja, 00:00 — o Google não
+  aceita minuto negativo, então esse é o mais tarde possível. O aviso de 09:00 no dia vem do push do app (`app_reminders`,
+  ver `agents/kaguya/AGENTS.md` § "Lembretes nativos"), não do popup do Google. **Atenção:** o popup só é gravado quando
+  `GCAL_ALERTS_ENABLED=true` (`gcal.alerts_enabled()`; padrão `false`, `_lembretes_do_item` devolve lista vazia) — por padrão quem
+  avisa é só o push do app, para não tocar em dobro.
 - O digest matinal da Kaguya traz "Aniversários hoje e nos próximos 7 dias" com as ideias de presente
   (`upcoming_birthdays`).
 - O sync antigo Komi↔Kaguya (spec 026: `birthday_sync_links`, `komi_sync.py`) foi **removido**; a migração
