@@ -28,8 +28,10 @@ import { Tags } from './screens/Tags'
 import type { TmdbResult, WatchLocation } from './types'
 import './akane.css'
 
+// Dados fixos do agente (nome, retrato, arte padrão) do cadastro único do Design System.
 const AGENT = getAgent('akane')
 
+// Menu lateral: grupos e itens; `key` é a letra do atalho "g + letra".
 const NAV: NavGroup[] = [
   {
     label: 'Cinemateca',
@@ -50,6 +52,7 @@ const NAV: NavGroup[] = [
   },
 ]
 
+// Título e subtítulo do topo para cada tela.
 const TITLES: Record<ViewId, string> = {
   home: 'Início', diary: 'Diário', films: 'Filmes', watchlist: 'Quero ver', lists: 'Listas', tags: 'Etiquetas', stats: 'Estatísticas',
 }
@@ -59,13 +62,17 @@ const SUBTITLES: Record<ViewId, string> = {
 
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'noir', label: 'Cinema noir' }]
 
+// Estado do formulário de logar filme: rascunho inicial, resultados do TMDB já buscados e pendências a mostrar.
 interface LogState { initial: LogDraft; results: TmdbResult[]; issues?: CaptureIssues }
 
+// Raiz da Akane: guarda a rota por hash, os locais de assistir e as ações de logar, e entrega tudo às telas pelo contexto.
 export function AkaneShell() {
   const navigate = useNavigate()
+  // "Hoje" pelo fuso local do navegador (toISOString erraria o dia após as 21h em UTC-3).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<AkanePrefs>('akane', { art: AGENT.art ?? 'noir', layout: 'grid', yearlyGoal: 60 })
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  // `rev` sobe a cada gravação; as buscas das telas dependem dele, então incrementar recarrega os dados.
   const [rev, setRev] = useState(0)
   const [locations, setLocations] = useState<WatchLocation[]>([])
   const [log, setLog] = useState<LogState | null>(null)
@@ -87,12 +94,14 @@ export function AkaneShell() {
     return () => { live = false }
   }, [rev])
 
+  // Navega trocando o hash sem empilhar histórico (replaceState); aceita só o id da tela ou uma rota completa.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
     setRoute(next)
     window.history.replaceState(window.history.state, '', `${window.location.pathname}#${hashFor(next)}`)
   }, [])
 
+  // Grava a sessão e mostra aviso com Desfazer; o erro sobe para quem chamou tratar.
   const save = useCallback(async (draft: LogDraft) => {
     const result = await submitLog(draft, akaneApi)
     reload()
@@ -102,6 +111,7 @@ export function AkaneShell() {
     })
   }, [reload])
 
+  // Abre o formulário; com um filme dado, já vem preenchido com ele.
   const openLog = useCallback((open: OpenLog = {}) => {
     const base = open.draft ?? emptyDraft(today)
     setLog({ initial: open.film ? { ...base, film: open.film, title: open.film.title } : base, results: [] })
@@ -126,6 +136,8 @@ export function AkaneShell() {
     return () => window.removeEventListener('hashchange', run)
   }, [today])
 
+  // Linha rápida: monta o rascunho, procura o filme no TMDB e só salva direto se tiver certeza do filme e nada faltar;
+  // do contrário abre o formulário para a pessoa conferir (evita gravar o filme errado). Devolve false se não há título.
   const quickLog = useCallback((r: CaptureResult, forceForm = false): boolean => {
     const { draft, issues } = draftFromCapture(r, { today, locations })
     if (!draft.title) { toast('Escreva o título do filme.'); return false }
@@ -144,6 +156,7 @@ export function AkaneShell() {
     return true
   }, [today, locations, save])
 
+  // Puxa as sessões novas do Letterboxd (o servidor também faz isso sozinho todo dia).
   const sync = useCallback(async () => {
     setSyncing(true)
     try {
@@ -159,6 +172,7 @@ export function AkaneShell() {
     [rev, reload, today, route, goto, locations, prefs, setPrefs, openLog, save, quickLog],
   )
 
+  // Tela de cada item do menu; funções (não elementos) para só criar a que for usada.
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, diary: () => <Diary />, films: () => <Films />, watchlist: () => <Watchlist />,
     lists: () => <Lists />, tags: () => <Tags />, stats: () => <Stats />,

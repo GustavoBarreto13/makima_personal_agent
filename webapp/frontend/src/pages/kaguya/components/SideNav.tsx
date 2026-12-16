@@ -15,8 +15,10 @@ import { DATE_VIEWS, GTD, LIFE, PLAN, RECORD, inSpace, routeToNavId, type Fixed 
 import { orderViews, resolveSideDrop } from '../lib/sideDnd'
 import type { DateViewCounts, Project } from '../types'
 
+// Uma linha do menu: `icon` (ícone do DS) ou `glyph` (emoji da lista), e `count` opcional (badge de tarefas abertas).
 interface Entry { id: string; label: string; icon?: IconName; glyph?: string; count?: number; color?: string | null }
 
+// Uma linha clicável do menu; `handle` (alça de arrastar) e `right` (botões extras) são opcionais.
 function Item({ entry, active, onGo, handle, right }: { entry: Entry; active: boolean; onGo: (id: string) => void; handle?: ReactNode; right?: ReactNode }) {
   return (
     <div className="kn-sn-row">
@@ -31,6 +33,7 @@ function Item({ entry, active, onGo, handle, right }: { entry: Entry; active: bo
   )
 }
 
+// Botão-alça que inicia o arrastar; só ele recebe os listeners, para clicar no nome não arrastar sem querer.
 function Grip({ label, setActivatorNodeRef, attributes, listeners }: { label: string; setActivatorNodeRef: (el: HTMLElement | null) => void; attributes: object; listeners: object | undefined }) {
   return (
     <button type="button" ref={setActivatorNodeRef} className="kn-sn-grip kn-sn-ctl" aria-label={label} {...attributes} {...listeners}>
@@ -50,14 +53,18 @@ function Sortable({ id, children }: { id: string; children: (grip: ReactNode, dr
   )
 }
 
+// Menu lateral completo; recebe os contadores das visões de data e avisa o shell ao navegar.
 export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null; onNavigate: (id: string) => void }) {
   const k = useKaguya()
   const { prefs, projects, groups, filters } = k
   const active = routeToNavId(k.route)
+  // Sets para checar "está oculto/recolhido?" em tempo constante.
   const hidden = new Set(prefs.hiddenNav)
   const collapsed = new Set(prefs.collapsedGroups)
+  // Arrastar só começa após 5px (clique comum não arrasta); teclado também move itens (acessibilidade).
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
 
+  // Converte itens fixos do menu em entradas, escondendo os ocultos e pondo o contador nas visões de data.
   const fixed = (items: Fixed[]): Entry[] => items.filter((f) => !hidden.has(f.id)).map((f) => ({
     id: f.id, label: f.label, icon: f.icon,
     count: f.id.startsWith('date:') && counts ? counts[f.id.slice(5) as keyof DateViewCounts] || undefined : undefined,
@@ -77,15 +84,18 @@ export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null;
   const filterIds = useMemo(() => Object.fromEntries(filters.map((f) => [`filter:${f.id}`, f.id])), [filters])
   const filterPos = useMemo(() => Object.fromEntries(filters.map((f) => [f.id, f.position])), [filters])
 
+  // Lista visível = não é a Inbox (tem entrada própria) e pertence ao espaço escolhido (Trabalho/Pessoal/Tudo).
   const visible = (p: Project) => !p.is_inbox && inSpace(prefs.space, p.context)
   const loose = projects.filter((p) => visible(p) && p.group_id == null).sort((a, b) => a.position - b.position)
   const orderedGroups = [...groups].sort((a, b) => a.position - b.position)
   const shownGroups = orderedGroups.filter((g) => inSpace(prefs.space, g.context) || projects.some((p) => visible(p) && p.group_id === g.id))
   const allCollapsed = shownGroups.length > 0 && shownGroups.every((g) => collapsed.has(g.id))
 
+  // Recolhe/expande um grupo e guarda na preferência, para lembrar na próxima vez.
   const toggleGroup = (id: number) => k.setPrefs({ collapsedGroups: collapsed.has(id) ? prefs.collapsedGroups.filter((x) => x !== id) : [...prefs.collapsedGroups, id] })
   const toggleAll = () => k.setPrefs({ collapsedGroups: allCollapsed ? [] : shownGroups.map((g) => g.id) })
 
+  // Ao soltar: `resolveSideDrop` (lógica pura) diz o que mudou; aqui só gravamos no servidor (ordem das visões fica nas preferências).
   const onDragEnd = async (e: DragEndEvent) => {
     if (!e.over) return
     const drop = resolveSideDrop(String(e.active.id), String(e.over.id), groups, projects, viewEntries.map((v) => v.id), filterIds, filterPos)
@@ -102,10 +112,12 @@ export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null;
   }
 
   const listEntry = (p: Project): Entry => ({ id: `list:${p.id}`, label: p.name, icon: 'folder', glyph: p.icon ?? undefined, count: p.open_count || undefined })
+  // Fixadas: procura cada id fixado em todos os itens conhecidos e ignora os que não existem mais.
   const pinned = prefs.pinnedNav
     .map((id) => [...fixed([...PLAN, ...DATE_VIEWS, ...GTD, ...LIFE, ...RECORD]), ...viewEntries].find((e) => e.id === id))
     .filter((e): e is Entry => !!e)
 
+  // Seção com título; some se não tem itens (evita título solto).
   const section = (label: string, entries: Entry[]) => entries.length > 0 && (
     <div className="kn-sn-sec" key={label}>
       <span className="ds-nav-label ds-mono">{label}</span>
@@ -123,6 +135,7 @@ export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null;
       )}
     </Sortable>
   )
+  // Arquiva a lista e oferece Desfazer (restaura), em vez de confirmar antes.
   const archive = async (p: Project) => {
     try { await kaguyaApi.archiveProject(p.id); k.reload(); toast(`“${p.name}” arquivada.`, { undo: async () => { await kaguyaApi.restoreProject(p.id); k.reload() } }) } catch { toast('Não foi possível arquivar.', { tone: 'error' }) }
   }

@@ -44,14 +44,17 @@ import type { Filter, FocusSession, Group, Project, Sidebar, Task } from './type
 import './kaguya.css'
 import './legacy.css'
 
+// Dados fixos do agente (nome, retrato, arte padrão) vindos do cadastro único do Design System.
 const AGENT = getAgent('kaguya')
 
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'shuchiin', label: 'Shuchiin aristocrático' }]
+// Listas vazias com referência ESTÁVEL: usar `[]` novo a cada render faria useMemo/useEffect rodarem à toa.
 const NO_PROJECTS: Project[] = []
 const NO_GROUPS: Group[] = []
 const NO_FILTERS: Filter[] = []
 const NO_TASKS: Task[] = []
 
+// Qual diálogo está aberto (só um por vez); `null` = nenhum. Cada variante carrega os dados que o modal precisa.
 type Dialog =
   | { kind: 'new'; defaults?: NewTaskDefaults } | { kind: 'search'; q: string }
   | { kind: 'project'; project?: Project; groupId?: number } | { kind: 'group'; group?: Group } | { kind: 'filter'; filter?: Filter } | { kind: 'contexts' } | { kind: 'inbox-wizard' } | { kind: 'weekly-review' }
@@ -61,17 +64,21 @@ const SPACE_OPTIONS: { value: SpaceChoice; label: string; icon: 'apps' | 'work' 
   { value: 'all', label: 'Tudo', icon: 'apps' }, { value: 'personal', label: 'Pessoal', icon: 'personal' }, { value: 'work', label: 'Trabalho', icon: 'work' },
 ]
 
+// Raiz da Kaguya: carrega os dados comuns uma vez, controla a rota por hash e entrega tudo às telas pelo contexto.
 export function KaguyaShell() {
   useDocumentTitle(AGENT_TABS.kaguya.title, AGENT_TABS.kaguya.icon)
   const navigate = useNavigate()
+  // "Hoje" no fuso local do navegador (nunca toISOString, que vira o dia errado depois das 21h em UTC-3).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KaguyaPrefs>('kaguya', { ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art })
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  // `rev` sobe a cada mudança; todas as buscas dependem dele, então incrementar recarrega a tela.
   const [rev, setRev] = useState(0)
   const [dialog, setDialog] = useState<Dialog>(null)
   const reload = useCallback(() => setRev((n) => n + 1), [])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
+  // Espaço global: 'all' vira undefined (sem filtro) para a API.
   const space: Space | undefined = prefs.space === 'all' ? undefined : prefs.space
 
   const { state: sidebarState, retry: retrySidebar } = useLoad(() => kaguyaApi.sidebar(), [rev])
@@ -115,6 +122,7 @@ export function KaguyaShell() {
     const id = setInterval(() => { void loadActiveFocus() }, 30000)
     return () => clearInterval(id)
   }, [activeFocus, loadActiveFocus])
+  // Abridores de modais de organização, entregues às telas pelo contexto (ficam estáveis, por isso useMemo sem dependências).
   const manage = useMemo<ManageActions>(() => ({
     project: (project, groupId) => setDialog({ kind: 'project', project, groupId }),
     group: (group) => setDialog({ kind: 'group', group }),
@@ -124,6 +132,7 @@ export function KaguyaShell() {
     review: () => setDialog({ kind: 'weekly-review' }),
   }), [])
   const startFocus = useCallback((target: { task?: Task; habitId?: number }) => setDialog({ kind: 'focus', ...target }), [])
+  // Conclui a sessão ativa no servidor e avisa se também registrou o check-in do hábito ligado a ela.
   const finishFocus = async () => {
     if (!activeFocus) return
     try {
@@ -154,6 +163,7 @@ export function KaguyaShell() {
     return () => window.removeEventListener('hashchange', run)
   }, [newTask, startFocus])
 
+  // Contexto único: as telas leem daqui em vez de receber dezenas de props.
   const ctx = useMemo<KaguyaCtx>(() => ({
     rev, reload, today, route, goto, openTask, prefs, setPrefs, space, projects, groups, filters, sidebarState, retrySidebar,
     projectNames, inboxId, newTask, manage, startFocus, toggleComplete,
@@ -173,11 +183,13 @@ export function KaguyaShell() {
   }), [index, openTask])
   useCommandProvider(provider)
 
+  // Menu plano do DS: alimenta a paleta, os atalhos "g + letra" e as abas do celular (a barra lateral usa o SideNav).
   const nav: NavGroup[] = useMemo(() => buildNav({
     projects, groups, filters, counts: countsState.status === 'ok' ? countsState.data : null,
     space: prefs.space, hidden: prefs.hiddenNav, pinned: prefs.pinnedNav,
   }), [projects, groups, filters, countsState, prefs.space, prefs.hiddenNav, prefs.pinnedNav])
 
+  // Escolhe a tela pela rota; rota sem id válido ou desconhecida cai no Meu Dia (nunca tela em branco).
   const screen = ((): ReactElement => {
     switch (route.view) {
       case 'today': return <Today />

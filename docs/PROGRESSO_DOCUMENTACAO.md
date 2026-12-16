@@ -196,3 +196,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 17 (frontend): kaguya/Focus, komi/SummaryCard, frieren/SessionEditor (tsc ok, 517 testes ok).
 - lote 18 (frontend): kaguya/Settings, violet/Collection, kaguya/ColumnModal (tsc ok, 389 testes ok).
 - lote 19 (frontend): kaguya/ColumnsManagerModal, frieren/BookMarks, kurisu/FullNoteEditor (tsc ok, 602 testes ok)
+- lote 20 (frontend): kaguya/KaguyaShell, kaguya/SideNav, akane/AkaneShell
