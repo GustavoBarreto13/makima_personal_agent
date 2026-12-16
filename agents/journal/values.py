@@ -22,6 +22,7 @@ from agents.journal import values_diagnosis as VD
 
 logger = logging.getLogger(__name__)
 
+# Campos de uma área que podem ser gravados (lista branca: evita montar SQL com nome de coluna vindo de fora).
 _AREA_FIELDS = ("description", "narrative", "skipped", *VD.SCORE_FIELDS)
 
 
@@ -45,11 +46,13 @@ def _ensure_values_tables() -> None:
                     summary_md   TEXT
                 )
             """)
+            # Índice único parcial sobre uma constante `(true)`: só pode existir UMA linha com status draft.
             # No máximo um rascunho por vez.
             cur.execute("""
                 CREATE UNIQUE INDEX IF NOT EXISTS uq_values_assessment_draft
                 ON journal_values_assessments ((true)) WHERE status = 'draft'
             """)
+            # As 6 colunas de nota são geradas de VD.SCORE_FIELDS, para schema e roteiro nunca divergirem.
             score_cols = ",\n".join(
                 f"{f} SMALLINT CHECK ({f} BETWEEN 1 AND 10)" for f in VD.SCORE_FIELDS
             )
@@ -82,6 +85,7 @@ def _ensure_values_tables() -> None:
                     action       SMALLINT CHECK (action BETWEEN 1 AND 10),
                     satisfaction SMALLINT CHECK (satisfaction BETWEEN 1 AND 10),
                     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    -- Um check-in por semana+área: refazer atualiza, não duplica.
                     UNIQUE (week_start, domain_key)
                 )
             """)
@@ -109,9 +113,11 @@ def _load(cur, assessment_id: int) -> dict | None:
     cur.execute("SELECT * FROM journal_values_areas WHERE assessment_id = %s", (assessment_id,))
     by_key = {r["domain_key"]: dict(r) for r in cur.fetchall()}
     areas = []
+    # Percorre as 12 áreas na ordem do roteiro; área ainda não preenchida vira um esqueleto vazio.
     for d in VD.DOMAINS:
         r = by_key.get(d["key"]) or {"domain_key": d["key"], "skipped": False}
         r.pop("assessment_id", None)
+        # Dicas calculadas na leitura (nunca gravadas) a partir do texto escrito.
         r["hints"] = VD.text_hints(d["key"], r.get("description") or "")
         areas.append(r)
     a["areas"] = areas
@@ -120,6 +126,7 @@ def _load(cur, assessment_id: int) -> dict | None:
         (assessment_id,),
     )
     a["commitments"] = [{**dict(r), "created_at": r["created_at"].isoformat()} for r in cur.fetchall()]
+    # Diagnóstico (ranking, alertas) também é derivado na leitura — não existe coluna para ele.
     a["diagnosis"] = VD.diagnose(areas)
     return a
 
@@ -161,6 +168,7 @@ def start_assessment() -> dict:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("SELECT id FROM journal_values_assessments WHERE status = 'draft'")
             draft = cur.fetchone()
+            # Retomar: já existe rascunho, devolve ele em vez de criar outro (o índice único proibiria).
             if draft:
                 return {"status": "ok", "assessment": _load(cur, draft["id"])}
             cur.execute("INSERT INTO journal_values_assessments DEFAULT VALUES RETURNING id")
@@ -170,6 +178,7 @@ def start_assessment() -> dict:
                 WHERE status = 'complete' ORDER BY completed_at DESC LIMIT 1
             """)
             prev = cur.fetchone()
+            # "Refazer" parte da última avaliação concluída, copiando as áreas (os compromissos NÃO são copiados).
             if prev:
                 cols = ", ".join(_AREA_FIELDS)
                 cur.execute(f"""
@@ -206,6 +215,8 @@ def update_area(assessment_id: int, domain_key: str, **fields) -> dict:
                 return {"status": "error", "message": "avaliação não encontrada"}
             if row["status"] != "draft":
                 return {"status": "error", "message": "avaliação concluída — refaça para editar"}
+            # Upsert dinâmico: só as colunas enviadas entram, então salvar um campo não apaga os outros.
+            # Os nomes vêm da lista branca `_AREA_FIELDS`; os valores vão por parâmetro (%s).
             cols = list(updates)
             cur.execute(f"""
                 INSERT INTO journal_values_areas (assessment_id, domain_key, {", ".join(cols)})
@@ -248,6 +259,7 @@ def complete_assessment(assessment_id: int) -> dict:
             a = _load(cur, assessment_id)
             if a is None:
                 return {"status": "error", "message": "avaliação não encontrada"}
+            # Idempotente: concluir de novo uma avaliação já concluída não regrava o resumo.
             if a["status"] != "draft":
                 return {"status": "ok", "assessment": a}
             cur.execute("""
@@ -344,6 +356,7 @@ def delete_commitment(commitment_id: int) -> dict:
 
 
 def _week_start(d: date) -> date:
+    """Devolve a segunda-feira da semana de ``d`` (``weekday()`` é 0 na segunda)."""
     return d - timedelta(days=d.weekday())
 
 
@@ -366,6 +379,7 @@ def checkin(domain_key: str, action: int | None = None, satisfaction: int | None
                 INSERT INTO journal_values_checkins (week_start, domain_key, action, satisfaction)
                 VALUES (%s, %s, %s, %s)
                 ON CONFLICT (week_start, domain_key) DO UPDATE SET
+                    -- COALESCE: enviar só uma das notas não apaga a outra já gravada.
                     action = COALESCE(EXCLUDED.action, journal_values_checkins.action),
                     satisfaction = COALESCE(EXCLUDED.satisfaction, journal_values_checkins.satisfaction)
             """, (ws, domain_key, action, satisfaction))
@@ -404,6 +418,7 @@ def _task_status(task_ids: list[int]) -> dict[int, str]:
         )
         return {r["id"]: r["st"] for r in rows}
     except Exception:  # noqa: BLE001
+        # Status é enfeite do contexto da IA: se a Kaguya falhar, segue sem ele.
         return {}
 
 
