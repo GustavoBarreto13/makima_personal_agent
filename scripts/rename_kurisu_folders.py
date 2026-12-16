@@ -50,34 +50,40 @@ def main(apply: bool = False) -> dict:
     Returns:
         ``{"apply", "pastas": [{"chave", "de", "para", "notas", "resultado"}], "erros"}``.
     """
+    # Relatório devolvido (e testável): o que faria/fez em cada pasta e quantos erros houve.
     saida: dict = {"apply": apply, "pastas": [], "erros": 0}
     pastas = plano()
     if not pastas:                                  # sem nada a mover, nem abre o banco
         print("Nada a fazer: nenhuma variável KURISU_FOLDER_* difere do nome atual da pasta.")
         return saida
+    # Imports só aqui, depois do `return` acima: o dry-run vazio não precisa nem de banco configurado.
     from agents.kurisu.notes import schema  # noqa: PLC0415
     from agents.kurisu.notes import tools as T  # noqa: PLC0415
 
+    # Garante as tabelas do Caderno antes de contar/mover notas (idempotente).
     schema.ensure_schema()
     for chave, origem, destino in pastas:
         with T._cursor() as cur:  # noqa: SLF001 — leitura, como nos outros scripts de migração
             n_origem = len(T._notes_in_folder(cur, origem))  # noqa: SLF001
             n_destino = len(T._notes_in_folder(cur, destino))  # noqa: SLF001
+        # Mostra o tamanho do destino: se já tem notas, pode haver choque de nome ao mover.
         item = {"chave": chave, "de": origem, "para": destino, "notas": n_origem, "resultado": "dry-run"}
         print(f"{origem!r} -> {destino!r}: {n_origem} nota(s)" + (f" (o destino já tem {n_destino})" if n_destino else ""))
         if apply:
+            # rename_folder move tudo numa transação e reescreve os [[links]]; nunca troque por `git mv` no vault.
             res = T.rename_folder(origem, destino)
             item["resultado"] = res
             if res.get("status") != "ok":
                 saida["erros"] += 1
                 saida["pastas"].append(item)
                 print(f"  ERRO: {res.get('message') or res}")
-                break
+                break  # para no primeiro erro: continuar poderia deixar o vault meio migrado e mais confuso
             print(f"  ok: {res.get('moved', 0)} movida(s), {res.get('rewritten_links', 0)} link(s) reescrito(s)")
         saida["pastas"].append(item)
     return saida
 
 
+# Sem --apply é só simulação (dry-run). Sai com 1 se alguma pasta falhou.
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--apply", action="store_true", help="grava (sem isto, só simula)")

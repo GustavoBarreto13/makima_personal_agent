@@ -24,6 +24,7 @@ from notifications import newsletter, prefs, store
 from notifications.kinds import VALID_CHANNELS
 from webapp.backend.deps import require_user
 
+# Todas as rotas daqui exigem login (Depends(require_user)); o prefixo /api/notifications é posto no main.py.
 router = APIRouter()
 
 
@@ -67,12 +68,14 @@ def list_notifications(
     user: dict = Depends(require_user),
 ) -> dict:
     """Lista os avisos (sem o corpo), do mais novo para o mais antigo."""
+    # Só repassa os filtros: a regra de cada visão (lidas, arquivadas, newsletters) vive em notifications/store.py.
     return store.list_(view, agent=agent, kind=kind, read=read, limit=limit, cursor=cursor)
 
 
 @router.get("/unread-count")
 def unread_count(user: dict = Depends(require_user)) -> dict:
     """Contador do sino. Nunca derruba a página: sem banco, devolve zero."""
+    # Sem banco o sino mostra zero em vez de dar erro, porque ele é chamado em TODAS as páginas.
     try:
         return store.unread_count()
     except Exception:  # noqa: BLE001 — o sino aparece em todas as páginas
@@ -91,6 +94,7 @@ def put_prefs(kind: str, body: PrefsBody, user: dict = Depends(require_user)) ->
     try:
         return {"kind": kind, "channels": prefs.set_channels(kind, body.channels)}
     except ValueError as exc:
+        # Canal inválido é erro do cliente (400), não do servidor.
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
@@ -120,6 +124,7 @@ def unhide_newsletter(sender_id: int, user: dict = Depends(require_user)) -> dic
 def unsubscribe_newsletter(sender_id: int, user: dict = Depends(require_user)) -> dict:
     """Descadastra (one-click quando o remetente permite; senão devolve o link para abrir) e oculta."""
     resultado = newsletter.unsubscribe(sender_id)
+    # `missing` = remetente inexistente; os outros desfechos (one-click feito / link a abrir) voltam como estão.
     if resultado["action"] == "missing":
         raise HTTPException(status_code=404, detail=resultado["message"])
     return resultado
@@ -128,6 +133,7 @@ def unsubscribe_newsletter(sender_id: int, user: dict = Depends(require_user)) -
 @router.post("/bulk")
 def bulk_update(body: BulkBody, user: dict = Depends(require_user)) -> dict:
     """Ação em lote; devolve os ids que mudaram (o app usa para o Desfazer)."""
+    # Devolve os ids de fato alterados para o app montar o "Desfazer" só sobre eles.
     ids = store.bulk(body.action, ids=body.ids, view=body.view, agent=body.agent)
     return {"ids": ids, "count": len(ids)}
 

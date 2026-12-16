@@ -10,6 +10,7 @@ import json
 
 from agents.db import get_conn, run_select
 
+# Evita rodar o DDL a cada chamada: depois da 1ª vez no processo, ensure_table vira no-op.
 _READY = False
 _DDL = """
 CREATE TABLE IF NOT EXISTS app_chat_messages (
@@ -30,6 +31,7 @@ CREATE INDEX IF NOT EXISTS idx_app_chat_messages_thread ON app_chat_messages (em
 
 def ensure_table() -> None:
     """Cria a tabela uma vez por processo (idempotente)."""
+    # `global` porque a flag é do módulo e precisa sobreviver entre chamadas.
     global _READY
     if _READY:
         return
@@ -55,6 +57,7 @@ def add_message(
         cur.execute(
             "INSERT INTO app_chat_messages (email, role, content, actions, thread_id) "
             "VALUES (%s, %s, %s, %s::jsonb, %s) RETURNING id",
+            # ensure_ascii=False guarda acentos legíveis no JSONB em vez de \uXXXX.
             (email, role, content, json.dumps(actions or [], ensure_ascii=False), thread_id),
         )
         return cur.fetchone()[0]
@@ -72,6 +75,7 @@ def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> 
     rows = run_select(
         """
         SELECT id, role, content, actions, created_at FROM app_chat_messages
+         -- IS NOT DISTINCT FROM trata NULL = NULL como igual (chat do dia), o que `=` não faz
          WHERE email = %(e)s AND thread_id IS NOT DISTINCT FROM %(t)s ORDER BY id DESC LIMIT %(n)s
         """,
         {"e": email, "n": max(1, min(limit, 200)), "t": thread_id},
@@ -80,6 +84,7 @@ def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> 
         {"id": r["id"], "role": r["role"], "content": r["content"], "actions": r["actions"] or [], "created_at": r["created_at"].isoformat()}
         for r in rows
     ]
+    # A query traz as mais novas primeiro (para o LIMIT pegar as últimas); invertemos para a tela ler de cima para baixo.
     return list(reversed(out))
 
 

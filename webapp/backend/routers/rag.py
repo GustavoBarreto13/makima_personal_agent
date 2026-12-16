@@ -25,7 +25,9 @@ from agents.kurisu.rag_local import embeddings, external_tools
 logger = logging.getLogger("rag_api")
 router = APIRouter()
 
+# Teto de buscas por token por minuto: protege o embedding/banco de um cliente em loop.
 _LIMITE_POR_MINUTO = 60
+# Janela deslizante em memória: token -> instantes (monotônicos) das últimas buscas. Zera no restart, o que é aceitável aqui.
 _acessos: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -50,16 +52,21 @@ def _autenticar(request: Request) -> str:
         HTTPException: 404 sem tokens configurados; 401 token ausente/errado; 429 excedeu o limite.
     """
     tokens = _tokens()
+    # Falha FECHADA: sem token configurado a rota finge não existir (404), em vez de ficar aberta.
     if not tokens:
         raise HTTPException(status_code=404, detail="Not Found")
     cabecalho = request.headers.get("authorization", "")
+    # Aceita só o formato `Bearer <token>`; qualquer outra coisa vira vazio e cai no 401.
     enviado = cabecalho[7:].strip() if cabecalho.lower().startswith("bearer ") else ""
+    # compare_digest compara em tempo constante: não vaza, pelo tempo de resposta, quantos caracteres batem.
     aceito = next((t for t in tokens if enviado and hmac.compare_digest(enviado, t)), None)
     if aceito is None:
         logger.warning("rag_api: 401 (path=%s)", request.url.path)
         raise HTTPException(status_code=401, detail="Não autorizado")
+    # monotonic não pula quando o relógio do servidor é ajustado, ao contrário de time.time().
     agora = time.monotonic()
     janela = _acessos[aceito]
+    # Descarta acessos com mais de 60s: sobram só os do último minuto.
     while janela and agora - janela[0] > 60:
         janela.popleft()
     if len(janela) >= _LIMITE_POR_MINUTO:
@@ -71,6 +78,7 @@ def _autenticar(request: Request) -> str:
 @router.post("/search")
 def buscar(body: BuscaBody, request: Request) -> dict:
     """Buscar trechos na biblioteca de conhecimento (contrato igual ao ``rag_search`` do MCP)."""
+    # Autentica ANTES de tocar no índice; `consumidor` marca no log de buscas que veio da API externa.
     _autenticar(request)
     return external_tools.rag_search(body.query, tema=body.tema, tag=body.tag, top_k=body.top_k, consumidor="api_rag")
 
@@ -78,6 +86,7 @@ def buscar(body: BuscaBody, request: Request) -> dict:
 @router.get("/healthz")
 def saude() -> dict:
     """Saúde do RAG para o monitor: ``ok`` só se o banco responde, o índice tem pedaços e o makima-embed está de pé."""
+    # Começa pessimista: só vira ok se as duas checagens passarem. A rota é pública, por isso devolve só ok/degradado.
     banco = embed = False
     try:
         banco = external_tools.rag_status()["chunks"] > 0
