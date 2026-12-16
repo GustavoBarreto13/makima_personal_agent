@@ -132,7 +132,8 @@ Implementadas em `agents/yato/tools.py` (+ `tools_mobility.py`). Todas retornam
 | `record_mobility_check` | Grava UM passo do protocolo por vez |
 | `get_mobility_strategy` | Estratégia consolidada + passos pendentes |
 | `suggest_mobility_apps` | Apps regionais candidatos — sempre "cobertura declarada" |
-| `list_checklist` / `add_checklist_item` / `set_checklist_item_done` / `update_checklist_item` | Checklist |
+| `list_checklist` / `add_checklist_item` / `set_checklist_item_done` | Checklist (no `toolset.py`, ou seja, também para o Hermes/MCP) |
+| `update_checklist_item` | Edita rótulo/categoria de um item. **Só no webapp** (`routers/travel.py`): não está no `toolset.py`, o Hermes não a enxerga |
 | `delete_checklist_item` | Remove um item do checklist (hard delete) |
 | `regenerate_checklist_from_dossier` | Gera itens a partir dos vereditos (sem duplicar, sem contradizer) |
 | `recommend_comfort_class` | Fachada sobre `comfort_matrix.recommend()` |
