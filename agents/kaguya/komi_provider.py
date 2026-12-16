@@ -38,6 +38,7 @@ def _ids_inteiros(ids: list[str]) -> list[int]:
     Returns:
         Os IDs numéricos.
     """
+    # `entity_id` é texto em `person_links`; tarefas têm id inteiro. Valor não numérico é descartado.
     return [int(i) for i in ids if str(i).isdigit()]
 
 
@@ -50,6 +51,7 @@ def _resolve(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória com o link para abrir a tarefa.
     """
+    # JOIN com a lista para herdar o espaço (trabalho/pessoal); tarefa na lixeira fica de fora.
     linhas = run_select(
         f"""
         SELECT t.id, t.title, t.due_date::text AS due, t.completed_at IS NOT NULL AS concluida,
@@ -61,6 +63,7 @@ def _resolve(ids: list[str]) -> list[dict]:
     )
     itens = []
     for r in linhas:
+        # Texto curto que resume a situação da tarefa na Memória.
         if r["concluida"]:
             situacao = "Concluída"
         elif r["due"]:
@@ -83,6 +86,7 @@ def _waiting(person_id: str) -> list[dict]:
     Returns:
         Itens da Memória; a data é a de cobrança (``follow_up_date``), se houver.
     """
+    # Só tarefas abertas e vivas; as com cobrança mais próxima vêm primeiro (sem data vão pro fim).
     linhas = run_select(
         f"""
         SELECT t.id, t.title, t.follow_up_date::text AS cobrar, p.context, {_DIA_SQL} AS dia
@@ -95,6 +99,7 @@ def _waiting(person_id: str) -> list[dict]:
     return [
         {
             "entity_id": r["id"], "title": r["title"],
+            # Sem data de cobrança, mostra um texto genérico.
             "snippet": f"Cobrar em {r['cobrar']}" if r["cobrar"] else "Aguardando retorno",
             "date": r["cobrar"] or r["dia"], "deep_link": f"/tasks#tarefa/{r['id']}",
             "context": r["context"],
@@ -112,6 +117,7 @@ def _summary_tasks(person_id: str) -> dict:
     Returns:
         ``{"abertas": [...], "concluidas": [...]}`` (até 5 concluídas).
     """
+    # Tarefas abertas ligadas à pessoa, as mais urgentes primeiro.
     abertas = run_select(
         """
         SELECT t.id, t.title, t.due_date::text, t.priority
@@ -122,6 +128,7 @@ def _summary_tasks(person_id: str) -> dict:
         """,
         {"pid": person_id},
     )
+    # Só as 5 concluídas mais recentes, para o resumo não ficar enorme.
     concluidas = run_select(
         """
         SELECT t.id, t.title, t.completed_at::text
@@ -144,6 +151,7 @@ def _summary_waiting(person_id: str) -> dict:
     Returns:
         ``{"itens": [{id, title, follow_up_date}, ...]}``.
     """
+    # Reaproveita `_waiting` e só renomeia os campos para o formato do resumo.
     itens = [
         {"id": i["entity_id"], "title": i["title"], "follow_up_date": i["date"], "deep_link": i["deep_link"]}
         for i in _waiting(person_id)
@@ -160,6 +168,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     Returns:
         ``[{person_id, date, text}]`` — uma linha por pessoa com tarefa concluída.
     """
+    # DISTINCT ON + ORDER BY decrescente = fica só a conclusão mais recente de cada pessoa.
     return run_select(
         """
         SELECT DISTINCT ON (pl.person_id) pl.person_id,
@@ -185,6 +194,8 @@ def _on_unlink_waiting(person_id: str, task_id: str) -> bool:
     if not str(task_id).isdigit():
         return False
     with get_conn() as conn, conn.cursor() as cur:
+        # O `AND waiting_person_id = %s` garante que só libera se a tarefa aguardava ESSA pessoa
+        # (não mexe em tarefa que passou a aguardar outra). `rowcount` diz se algo mudou.
         cur.execute(
             "UPDATE tasks SET waiting_person_id = NULL, follow_up_date = NULL, updated_at = now() "
             "WHERE id = %s AND waiting_person_id = %s",
@@ -204,10 +215,14 @@ def _on_merge(drop_id: str, keep_id: str, keep_name: str) -> int:
     Returns:
         Quantas tarefas foram atualizadas.
     """
+    # Conjunto (sem repetição): uma tarefa alterada pelos dois passos conta uma vez só.
     tarefas: set[int] = set()
+    # Transação única: reaponta tudo ou nada.
     with get_conn() as conn, conn.cursor() as cur:
+        # 1) tarefas que aguardavam a pessoa absorvida passam a aguardar a que ficou.
         cur.execute("UPDATE tasks SET waiting_person_id = %s WHERE waiting_person_id = %s RETURNING id", (keep_id, drop_id))
         tarefas.update(r[0] for r in cur.fetchall())
+        # 2) menções "@[Nome](komi:id)" nas descrições passam a apontar para a pessoa que ficou.
         cur.execute("SELECT id, description FROM tasks WHERE description LIKE %s", (f"%(komi:{drop_id})%",))
         for tid, texto in cur.fetchall():
             cur.execute("UPDATE tasks SET description = %s WHERE id = %s", (replace_mention_id(texto, drop_id, keep_id, keep_name), tid))
@@ -215,6 +230,8 @@ def _on_merge(drop_id: str, keep_id: str, keep_name: str) -> int:
     return len(tarefas)
 
 
+# Registro lido pela Komi (descoberta automática). `task` usa `resolve` (ids de person_links);
+# `task_waiting` usa `by_person` porque esse vínculo não está em person_links.
 LINK_TYPES = [
     {
         "entity_type": "task", "agent": "kaguya", "label": "Tarefas", "icon": "task",
