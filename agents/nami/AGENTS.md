@@ -325,7 +325,8 @@ agente, só scripts standalone que reusam as tools já existentes:
   — e pede confirmação das contas fixas manuais no vencimento. Idempotente: o
   lançamento rola `next_billing` (auto-idempotente); os avisos usam a trava
   `subscriptions.last_notice_date` (1 aviso por dia por recorrência).
-- **`budget_alert`** (09:00): `get_budget_status` do mês corrente, alerta categorias ≥90%.
+- **`budget_alert`** (09:00): `get_budget_status` do mês corrente, alerta categorias ≥90% (`_ALERT_THRESHOLD_PCT`) e distingue "quase lá" de "estourou".
+  **Não repete**: usa `kind="nami_budget_alert"` + `dedup_key` do mês e das categorias em alerta com `skip_if_sent=True`, então só avisa de novo quando entra categoria nova ou uma "quase lá" estoura. Com `MOTOR_BUDGET_ALERT=hermes` o script não envia (o cron `nami-orcamento` assume).
 - **`monthly_report`** (dia 1º 08:00): fecha o mês anterior com
   `get_spending_summary`/`get_financial_health_score` — zero cálculo novo.
 
