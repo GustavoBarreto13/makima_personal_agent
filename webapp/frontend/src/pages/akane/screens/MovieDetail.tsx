@@ -20,8 +20,10 @@ import { deleteSession } from '../lib/sessions'
 import { useLoad } from '../lib/useLoad'
 import type { DiaryEntry, Movie, TmdbResult, VaultItem, VaultType } from '../types'
 
+// Qual modal está aberto: adicionar à lista, editar dados, ligar ao TMDB, ou adicionar item ao Cofre.
 type Dialog = null | 'list' | 'edit' | 'match' | 'vault'
 
+// Tipos de conteúdo do Cofre (material extra sobre o filme), com rótulo e ícone.
 const VAULT_TYPES: { value: VaultType; label: string; icon: 'play' | 'link' | 'knowledge' | 'journal' }[] = [
   { value: 'video', label: 'Vídeo', icon: 'play' },
   { value: 'article', label: 'Artigo', icon: 'link' },
@@ -189,6 +191,7 @@ export function MovieDetail({ id }: { id: string }) {
 }
 
 /** Uma linha do Cofre (vídeo/artigo/ensaio/crítica) com botão de remover. */
+// Linha de um item do Cofre (link, vídeo, ensaio…) com abrir e remover.
 function VaultRow({ item, movieId }: { item: VaultItem; movieId: string }) {
   const akane = useAkane()
   const kind = VAULT_TYPES.find((t) => t.value === item.type)
@@ -215,6 +218,7 @@ function VaultRow({ item, movieId }: { item: VaultItem; movieId: string }) {
 }
 
 /** Modal para guardar um conteúdo novo no Cofre do filme. */
+// Modal de adicionar um item ao Cofre do filme.
 function VaultModal({ movieId, onClose }: { movieId: string; onClose: () => void }) {
   const akane = useAkane()
   const [type, setType] = useState<VaultType>('video')

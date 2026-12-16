@@ -20,15 +20,18 @@ const STEPS = ['Lendo o seu dia…', 'Relendo os últimos conselhos…', 'Procur
 export function CounselCard({ date, hasContent }: { date: string; hasContent: boolean }) {
   const { goto } = useViolet()
   const [counsel, setCounsel] = useState<Counsel | null>(null)
+  // `loading`: buscando o conselho salvo do dia; `busy`: gerando um novo (leva ~1 min); `step`: qual mensagem de progresso mostrar.
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(0)
+  // `open`: texto completo aberto; `collapsed`: cartão recolhido; `history`: lista da Trajetória (null = fechada).
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [history, setHistory] = useState<CounselHistoryItem[] | null>(null)
   // Guarda o intervalo da animação de passos para poder limpar ao terminar ou desmontar.
   const timer = useRef<number | null>(null)
 
+  // Ao trocar de dia, busca o conselho salvo dele; `live` descarta resposta de um dia que já não está na tela.
   useEffect(() => {
     let live = true
     setLoading(true); setCounsel(null); setOpen(false)
@@ -54,6 +57,7 @@ export function CounselCard({ date, hasContent }: { date: string; hasContent: bo
     }
   }
 
+  // Transforma uma ação sugerida em tarefa da Kaguya e marca no conselho que já virou tarefa.
   async function toTask(i: number) {
     if (!counsel) return
     const a = counsel.actions[i]
@@ -95,6 +99,7 @@ export function CounselCard({ date, hasContent }: { date: string; hasContent: bo
     )
   }
 
+  // Conselhos novos têm texto longo (essay_md); os antigos só têm a caixa de ferramentas (toolkit), mostrada no formato antigo.
   const isNew = !!counsel.essay_md
   return (
     <section className="vl-card vl-counsel">

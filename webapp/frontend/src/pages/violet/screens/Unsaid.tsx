@@ -31,7 +31,9 @@ export function Unsaid() {
   const schema = useMemo(() => makeUnsaidSchema(), [])
   const c = useCollection(schema, items, { today: v.today })
   const [filters, setFilters] = useState(false)
+  // `editing`: 'new' = compor um novo, um item = editar, null = fechado. Já abre em 'new' se a rota pediu (#naodito/novo).
   const [editing, setEditing] = useState<UnsaidItem | 'new' | null>(v.route.newUnsaid ? 'new' : null)
+  // Pessoa pré-escolhida no compositor (vem do link da página da pessoa na Komi).
   const [preset, setPreset] = useState<PersonOption | null>(null)
 
   // Link vindo da página da pessoa (#naodito/novo/<id>): descobre o nome só para pré-preencher.
@@ -43,6 +45,7 @@ export function Unsaid() {
     return () => { live = false }
   }, [presetId])
 
+  // Rota com id = leitura de um registro; sem id = lista.
   if (v.route.unsaidId) return <UnsaidReader id={v.route.unsaidId} />
 
   // Fecha o editor e limpa a pessoa pré-preenchida; se veio de um atalho na rota, volta à lista.
@@ -86,12 +89,14 @@ function UnsaidReader({ id }: { id: number }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.unsaid(id), [id, v.rev])
   const [editing, setEditing] = useState(false)
+  // `shown`: o texto fica borrado até o usuário tocar (privacidade em lugar público).
   const [shown, setShown] = useState(false)
 
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={1} /></Page>
   if (state.status === 'error') return <Page><ErrorState title="Não encontrei esse registro" onRetry={retry} /></Page>
   const u = state.data.unsaid
 
+  // Muda o desfecho: falei (said), deixei ir (let_go) ou voltar a guardar (kept).
   async function settle(status: 'said' | 'let_go' | 'kept') {
     try {
       await violetApi.resolveUnsaid(u.id, status)
@@ -100,6 +105,7 @@ function UnsaidReader({ id }: { id: number }) {
     } catch { toast('Não consegui atualizar.', { tone: 'error' }) }
   }
 
+  // Apagar some também do vínculo na Komi, por isso pede confirmação.
   async function remove() {
     const ok = await confirm({ title: 'Apagar o registro?', body: 'Ele sai do diário e da página da pessoa na Komi.', confirmLabel: 'Apagar', danger: true })
     if (!ok) return
