@@ -187,3 +187,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 8: komi/tools_notes, kurisu/caderno_tools. 17 dos 22 feitos; faltam scripts x3 e webapp/backend (chat_store, routers/notifications, routers/rag).
 - lote 9: webapp/backend (chat_store, routers/notifications, routers/rag), scripts (akane_sessoes, lucy_newsletter_backfill, rename_kurisu_folders). 22 dos 22 .py sem nenhum # agora têm comentários.
 - lote 10: qmd, sync_gcal_mirror, send_kaguya_due_reminders, push_store, akane/showtimes/{models,sources}, migrate_central_avisos (7 dos de densidade 0%). Faltam ~187 arquivos <5% (a maioria já com docstrings; medida só conta linhas #//).
+- lote 11: smoke de rotas (rag/hooks públicas), tools_dependencies. Suítes completas re-rodadas: front 1810 ok; back 3766 passed, 19 failed/23 errors só de Postgres.

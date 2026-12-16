@@ -21,17 +21,20 @@ def _would_cycle(cur, task_id: int, blocked_by_id: int) -> bool:
     Há ciclo quando ``task_id`` já é (direta ou indiretamente) bloqueadora de ``blocked_by_id``:
     caminha pelos bloqueadores de ``blocked_by_id`` procurando ``task_id``.
     """
+    # `seen` evita revisitar o mesmo nó (grafos com losango) e garante que a busca termina; `frontier` é a "onda" atual (busca em largura).
     seen: set[int] = set()
     frontier = [blocked_by_id]
     for _ in range(_MAX_DEPTH):
         if not frontier:
             return False
+        # Achamos a própria tarefa entre os bloqueadores a montante: a nova aresta fecharia um ciclo.
         if task_id in frontier:
             return True
         seen.update(frontier)
         cur.execute(
             "SELECT blocked_by_id FROM task_dependencies WHERE task_id = ANY(%s)", (frontier,)
         )
+        # Próxima onda: os bloqueadores dos bloqueadores, descartando os já vistos.
         frontier = [r[0] for r in cur.fetchall() if r[0] not in seen]
     return True   # profundidade absurda: trata como ciclo, por segurança
 
@@ -46,6 +49,7 @@ def add_dependency(task_id: int, blocked_by_id: int) -> dict:
     Returns:
         ``{"status": "ok"}`` ou erro (tarefa inexistente/excluída, mesma tarefa, ciclo).
     """
+    # Caso trivial primeiro: dependência de si mesma é ciclo de tamanho 1 e nem precisa ir ao banco.
     if task_id == blocked_by_id:
         return {"status": "error", "message": "Uma tarefa não pode depender dela mesma."}
     with get_conn() as conn:
@@ -54,10 +58,12 @@ def add_dependency(task_id: int, blocked_by_id: int) -> dict:
                 "SELECT COUNT(*) FROM tasks WHERE id = ANY(%s) AND deleted_at IS NULL",
                 ([task_id, blocked_by_id],),
             )
+            # Esperamos EXATAMENTE 2 linhas vivas (as duas tarefas); menos que isso = alguma não existe ou está na lixeira.
             if cur.fetchone()[0] != 2:
                 return {"status": "error", "message": "Tarefa não encontrada."}
             if _would_cycle(cur, task_id, blocked_by_id):
                 return {"status": "error", "message": "Isso criaria uma dependência circular."}
+            # ON CONFLICT DO NOTHING: criar a mesma dependência duas vezes é inofensivo (idempotente).
             cur.execute(
                 "INSERT INTO task_dependencies (task_id, blocked_by_id) VALUES (%s, %s) "
                 "ON CONFLICT DO NOTHING",
@@ -96,6 +102,7 @@ def list_dependencies(task_id: int) -> dict:
         ``id``, ``title`` e ``completed`` (a tarefa já terminou?). ``is_blocked`` considera só
         os bloqueadores ainda abertos. **Listagem**.
     """
+    # Duas consultas espelhadas: de quem EU dependo e quem depende de MIM. Tarefas na lixeira não contam.
     blocked_by = run_select(
         """
         SELECT b.id, b.title, (b.completed_at IS NOT NULL) AS completed
@@ -117,6 +124,7 @@ def list_dependencies(task_id: int) -> dict:
     return {
         "blocked_by": blocked_by,
         "blocking": blocking,
+        # Bloqueada só se sobrar algum bloqueador ainda aberto: concluir o bloqueador libera sozinho, sem flag a manter.
         "is_blocked": any(not b["completed"] for b in blocked_by),
     }
 
@@ -130,6 +138,7 @@ def blocked_task_ids(task_ids: list[int]) -> set[int]:
     Returns:
         Ids com pelo menos um bloqueador aberto e vivo.
     """
+    # Lista vazia: evita uma consulta inútil (`ANY('{}')`).
     if not task_ids:
         return set()
     rows = run_select(

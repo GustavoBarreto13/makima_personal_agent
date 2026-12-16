@@ -30,6 +30,8 @@ ROTAS_PUBLICAS: frozenset[str] = frozenset({
     # RAG local (spec 085): a saúde é pública para o monitor; a busca tem a própria credencial (Bearer RAG_API_TOKENS, falha fechada).
     "GET /api/rag/healthz",
     "POST /api/rag/search",
+    # Webhooks agênticos (spec 082): sem sessão; a credencial é o token da rota (X-Hook-Token), falha fechada.
+    "POST /api/hooks/{rota}",
 })
 
 # Métodos que o navegador/Starlette adicionam sozinhos e que não são endpoints de verdade.
