@@ -21,3 +21,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Conferência AGENTS.md × `toolset.py` (todas as tools de cada domínio citadas): feita; lacunas fechadas em Kaguya, Violet, Lucy e Nami; `agents/avisos/AGENTS.md` criado. Falta comparar descrições/tipos (não só nomes) e os `AGENTS.md` de `webapp`, `scheduler`, `hermes`.
 - Variáveis de ambiente do código × docs: 17 sem registro, todas documentadas (marin, akane, scheduler, kurisu, webapp, `services/makima_embed/AGENTS.md` novo). Jobs do scheduler × tabela: completos.
 - Funções privadas com 3+ linhas sem docstring: 75 → 0 (docstring de uma linha em cada).
+- Verificação: `npm ci` + `tsc -b --noEmit` (exit 0) e `npm run audit:design` (passou) rodaram com sucesso após os comentários do frontend. Vitest não roda no host (Node 18; precisa de container node:22). `pytest` não rodou (sem dependências de backend).
