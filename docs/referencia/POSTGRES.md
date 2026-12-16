@@ -54,7 +54,7 @@ diferentes.
 | **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
 | **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
 | **Animes** | Agente Marin | `anime`, `watch_logs`, `episodes`, `mal_sync_state`, `anime_lists`, `anime_list_items`, `anime_favorites` |
-| **Séries de TV** | Agente Mai | `series`, `seasons`, `series_episodes`, `series_watch_logs` |
+| **Séries de TV** | Agente Mai | `series`, `seasons`, `series_episodes`, `series_episode_watches`, `series_watch_logs` |
 | **Pessoas** | Agente Komi | `people`, `person_aliases`, `person_dates`, `person_links`, `person_categories`, `person_notes`, `person_interactions`, `person_memory_summaries`, `person_relation_kinds`, `person_relations`, `person_groups`, `person_group_members`, `komi_migrations` |
 | **Diário + Valores** (Violet) | `agents/journal` | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions`, `journal_refs`, `journal_emotions`, `journal_emotion_logs`, `journal_letters`, `journal_unsaid`, `journal_values_assessments`, `journal_values_areas`, `journal_values_commitments`, `journal_values_checkins` |
 | **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_guides`, `journal_tutor_skills` |
@@ -243,6 +243,7 @@ Assinaturas recorrentes (Netflix, Spotify, etc.).
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Atualização. |
 | `deleted` | BOOLEAN | SIM | `FALSE` | *Soft delete*. |
+| `last_notice_date` | DATE | SIM | — | Último dia em que o aviso de vencimento saiu; evita aviso duplicado se o job rodar de novo no mesmo dia (spec 044). |
 
 **Índices:** `idx_subscriptions_status` (status).
 
@@ -438,6 +439,10 @@ Catálogo pessoal de livros com estado de leitura.
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Atualização. |
 | `deleted` | BOOLEAN | SIM | `FALSE` | *Soft delete*. |
+| `is_rereading` | BOOLEAN | NÃO | `FALSE` | Está relendo (o status segue `lido`). |
+| `reread_count` | INTEGER | NÃO | `0` | Quantas releituras já concluiu. |
+| `current_cycle` | INTEGER | NÃO | `1` | Rodada ativa; `current_page` deriva dos logs dessa rodada. |
+| `reread_dates` | DATE[] | NÃO | `'{}'` | Datas em que terminou cada releitura. |
 
 **Índices:** `idx_books_status` (status), `idx_books_deleted` (deleted), `idx_books_created_at` (created_at).
 
@@ -458,6 +463,8 @@ naquele dia".
 | `session_notes` | TEXT | SIM | — | Anotações da sessão. |
 | `source` | TEXT | NÃO | `'manual'` | Origem: `manual` (registrada por você) ou `mal_sync` (sessão de ajuste criada pelo pull do MyAnimeList). |
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Quando o log foi inserido. |
+| `cycle` | INTEGER | NÃO | `1` | Rodada de leitura a que a sessão pertence. |
+| `is_reread` | BOOLEAN | NÃO | `FALSE` | A sessão é de releitura. |
 
 **Índices:** `idx_reading_logs_date` (date), `idx_reading_logs_book_id` (book_id).
 **FKs:** `book_id → books(id)`.
@@ -579,6 +586,7 @@ As "Listas" (contextos GTD). Inclui o **Inbox** indelével.
 | `review_interval_days` | INT | SIM | — | *(spec 075)* A cada quantos dias a lista precisa de revisão (`> 0`; NULL = sem cadência). Alimenta "precisa revisar" na revisão semanal. |
 | `sequential` | BOOLEAN | NÃO | `FALSE` | *(spec 075)* Projeto sequencial: só a próxima ação (primeira aberta por posição) aparece nas visões. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+| `last_reviewed_at` | TIMESTAMPTZ | SIM | — | Última revisão da lista (passo 4 da revisão semanal, spec 035); propriedade da lista, não da revisão. |
 
 **Índices:** `uq_task_projects_inbox` — índice **único parcial** em `(is_inbox) WHERE is_inbox`, ou
 seja, só pode existir **um** Inbox no sistema inteiro. `uq_task_projects_birthdays` — mesmo padrão
@@ -635,6 +643,10 @@ O núcleo do sistema. Uma linha vira tarefa, subtarefa, evento ou aniversário.
 | `reminder_lead_min` | SMALLINT | SIM | — | *(lembretes do app)* Antecedência do **aviso por push**, em minutos antes do horário (`due_time` ou bloco `start_at`). `NULL` = padrão do motor (10 min) · `0` = na hora · `-1` = sem aviso · até 10080 (7 dias). Tarefa só com data não tem aviso próprio (entra no resumo das 07:30). |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
+| `gtd_status` | TEXT | SIM | — | Status GTD (`waiting`/`someday`…; `NULL` = sem status). Tira a tarefa das cobranças (ver `task_state.py`). |
+| `waiting_note` | TEXT | SIM | — | Nota do "aguardando" (de quem/o quê). Preservada ao sair de `waiting`. |
+| `waiting_since` | TIMESTAMPTZ | SIM | — | Desde quando está aguardando; zera ao entrar em `waiting` e é limpa ao sair. |
+| `due_reminder_sent_at` | TIMESTAMPTZ | SIM | — | Quando o alarme "venceu" foi enviado (evita repetir). Cada ocorrência recorrente nasce em linha nova, sem reset. |
 
 **CHECKs:**
 - `type IN ('task','event','birthday')`.
@@ -746,6 +758,7 @@ Hábitos. Um hábito NÃO é tarefa — não tem `due_date`, vira check-in diár
 | `my_day_date` | DATE | SIM | — | Selecionado para o Meu Dia desta data (spec 067) — mesma semântica de `tasks.my_day_date`. |
 | `archived_at` | TIMESTAMPTZ | SIM | — | *Soft delete* (arquivamento). |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+| `source_provider_id` | TEXT | SIM | — | Fonte automática de check-in (registry da spec 036, ex.: `violet_diary`); nunca gravada em `habit_checkins`. |
 
 **CHECKs:** `freq_num >= 1 AND freq_den >= 1 AND freq_num <= freq_den`.
 **Índices:** `idx_habits_goal` — `(goal_id) WHERE goal_id IS NOT NULL`; `idx_habits_my_day` —
@@ -940,6 +953,7 @@ persistido. Encerra com uma revisão (desfecho + aprendizado).
 | `review` | TEXT | SIM | — | Aprendizado registrado na revisão. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
+| `metric_mode` | TEXT | NÃO | `'manual'` | `manual` (editável) ou `auto` (valor calculado na leitura a partir dos vínculos externos, spec 036). |
 
 **CHECKs:** `status IN ('active','closed')` · `outcome IN ('achieved','missed','revise')`.
 **Índices:** `idx_goals_active` — parcial em `(status) WHERE status = 'active'`.
@@ -1510,6 +1524,28 @@ Fonte de verdade para `series.episodes_watched` (recomputado via `COUNT`, nunca 
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 
 **Índices:** `idx_wlogs_series` em `(series_id)` · `idx_wlogs_date` em `(watched_date)`.
+
+**Colunas de rewatch (reassistida):** `cycle` INTEGER NOT NULL DEFAULT 1 (rodada em que a sessão foi feita) e
+`is_rewatch` BOOLEAN NOT NULL DEFAULT FALSE. Índice `idx_wlogs_series_cycle` em `(series_id, cycle)`.
+
+**Colunas de rewatch em `series`:** `is_rewatching` BOOLEAN NOT NULL DEFAULT FALSE (a série segue `concluida`
+enquanto reassiste), `rewatch_count` INTEGER NOT NULL DEFAULT 0, `current_cycle` INTEGER NOT NULL DEFAULT 1
+(`episodes_watched` guarda o progresso só da rodada ativa) e `rewatch_dates` DATE[] NOT NULL DEFAULT `'{}'`.
+
+### `series_episode_watches`
+
+Caixas marcadas de episódios **nas rodadas de rewatch** (`cycle > 1`). Existe para a reassistida não mexer em
+`series_episodes.watched`, que continua guardando a 1ª assistida. Fonte: `agents/mai/schema_pg.sql`.
+
+| Coluna | Tipo | Nulo? | Padrão | Descrição |
+|---|---|---|---|---|
+| `series_id` | TEXT | NÃO | — | **PK (1/4)** · **FK** → `series(id)` `ON DELETE CASCADE`. |
+| `cycle` | INTEGER | NÃO | — | **PK (2/4)** · rodada de rewatch. |
+| `season_number` | INTEGER | NÃO | — | **PK (3/4)** · temporada. |
+| `episode_number` | INTEGER | NÃO | — | **PK (4/4)** · episódio. |
+| `watched_date` | DATE | SIM | — | Dia em que foi marcado nessa rodada. |
+
+**Índices:** `idx_ep_watches_cycle` em `(series_id, cycle, season_number)`.
 
 ---
 
@@ -2499,6 +2535,7 @@ Histórico da aba **Conversar** (conversa própria do app com o Hermes, separada
 | `content` | TEXT | NÃO | — | Texto da mensagem. |
 | `actions` | JSONB | NÃO | `'[]'` | Cartões do que os agentes fizeram nesta resposta: `[{agent, tool, label}]`. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+| `thread_id` | TEXT | SIM | — | `NULL` = chat do dia; `aviso-<id>` = conversa "Conversar sobre isso" de um aviso (spec 082). Índice `idx_app_chat_messages_thread (email, thread_id, id DESC)`. |
 
 **Índice:** `idx_app_chat_messages_email (email, id DESC)`.
 
