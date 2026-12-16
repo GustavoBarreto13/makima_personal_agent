@@ -40,36 +40,35 @@ Catálogo de livros e estado de leitura.
 
 | Campo | Tipo | Descrição |
 |---|---|---|
-| `id` | STRING | UUID único da entrada (gerado internamente) |
-| `google_books_id` | STRING | ID da Google Books API — para buscar capa e detalhes |
-| `title` | STRING | Título do livro |
-| `author` | STRING | Autor(es) separados por vírgula |
-| `total_pages` | INT64 | **Total na unidade do livro** (`progress_unit`): páginas, capítulos ou volumes. Nome histórico, não renomeado |
+| `id` | TEXT | UUID único da entrada (gerado internamente) |
+| `google_books_id` | TEXT | ID da Google Books API — para buscar capa e detalhes |
+| `title` | TEXT | Título do livro |
+| `author` | TEXT | Autor(es) separados por vírgula |
+| `total_pages` | INTEGER | **Total na unidade do livro** (`progress_unit`): páginas, capítulos ou volumes. Nome histórico, não renomeado |
 | `format` | TEXT | `fisico` (padrão) \| `ebook` \| `audiobook` \| `quadrinho` (mangá/HQ) — ver "Formatos e unidades" |
 | `progress_unit` | TEXT | `pages` (padrão) \| `chapters` \| `volumes` — unidade dos números das sessões |
 | `mal_manga_id` | INTEGER | Id da série no MyAnimeList (livro sincronizado) — ver "Sincronização com o MyAnimeList" |
 | `first_unit` | INTEGER | Capítulo/volume inicial (padrão 1) — mangá de numeração contínua: Vol. 2 do cap. 24 ao 36 = `first_unit` 24 + `total_pages` 36 |
-| `isbn` | STRING | ISBN-13 (preferido) ou ISBN-10 como fallback |
-| `cover_url` | STRING | URL da capa (Google Books API) |
-| `description` | STRING | Sinopse (truncada em 500 caracteres) |
-| `genre` | STRING | Gênero/categorias separados por vírgula |
-| `language` | STRING | Código do idioma (ex.: "pt", "en") |
-| `published_year` | INT64 | Ano de publicação |
-| `status` | STRING | Estado da leitura (ver abaixo) |
+| `isbn` | TEXT | ISBN-13 (preferido) ou ISBN-10 como fallback |
+| `cover_url` | TEXT | URL da capa (Google Books API) |
+| `description` | TEXT | Sinopse (truncada em 500 caracteres) |
+| `genre` | TEXT | Gênero/categorias separados por vírgula |
+| `language` | TEXT | Código do idioma (ex.: "pt", "en") |
+| `published_year` | INTEGER | Ano de publicação |
+| `status` | TEXT | Estado da leitura (ver abaixo) |
 | `date_started` | DATE | Data de início da leitura |
 | `date_finished` | DATE | Data de conclusão |
 | `rating` | NUMERIC | Avaliação pessoal de 0.5 a 5.0, em passos de 0.5 (spec 073; antes 1.0–5.0) |
-| `notes` | STRING | Anotações pessoais / resenha |
+| `notes` | TEXT | Anotações pessoais / resenha |
 | `store_url` / `price` | TEXT / NUMERIC | Link e preço na loja (wishlist) |
 | `liked` | BOOLEAN | Coração "Curti" (spec 073) |
 | `date_abandoned` | DATE | Dia em que foi para `abandonado` (spec 073); apagada ao sair desse status |
-| `source` | STRING | Origem da entrada (sempre "telegram") |
-| `created_at` | TIMESTAMP | Criação do registro |
-| `updated_at` | TIMESTAMP | Última atualização |
-| `deleted` | BOOL | Soft delete — nunca deletamos fisicamente |
+| `source` | TEXT | Origem da entrada (sempre "telegram") |
+| `created_at` | TIMESTAMPTZ | Criação do registro |
+| `updated_at` | TIMESTAMPTZ | Última atualização |
+| `deleted` | BOOLEAN | Soft delete — nunca deletamos fisicamente |
 
-**Particionamento**: `DATE(created_at)`
-**Clustering**: `status, author`
+> Sem particionamento nem clustering: eram recursos do BigQuery e não existem no PostgreSQL (os tipos abaixo já são os do Postgres).
 
 #### Status válidos
 
@@ -95,15 +94,15 @@ Registro imutável de sessões de leitura. Cada linha é uma sessão: quanto foi
 
 | Campo | Tipo | Descrição |
 |---|---|---|
-| `id` | STRING | UUID único do log |
-| `book_id` | STRING | FK para `books.id` |
-| `book_title` | STRING | Desnormalizado — facilita consultas sem JOIN |
+| `id` | TEXT | UUID único do log |
+| `book_id` | TEXT | FK para `books.id` |
+| `book_title` | TEXT | Desnormalizado — facilita consultas sem JOIN |
 | `date` | DATE | Data da sessão de leitura |
-| `page_start` | INT64 | Posição ANTES da sessão (na unidade do livro) |
-| `page_end` | INT64 | Posição APÓS a sessão (na unidade do livro) |
-| `pages_read` | INT64 | Avanço: `page_end - page_start` (na unidade do livro) |
-| `session_notes` | STRING | Anotações opcionais da sessão |
-| `created_at` | TIMESTAMP | Quando o log foi inserido |
+| `page_start` | INTEGER | Posição ANTES da sessão (na unidade do livro) |
+| `page_end` | INTEGER | Posição APÓS a sessão (na unidade do livro) |
+| `pages_read` | INTEGER | Avanço: `page_end - page_start` (na unidade do livro) |
+| `session_notes` | TEXT | Anotações opcionais da sessão |
+| `created_at` | TIMESTAMPTZ | Quando o log foi inserido |
 
 **Por que desnormalizar `book_title`?**
 Herança do design original em BigQuery. Duplicar o título nos logs permite consultas históricas sem JOIN — mantido após a migração para PostgreSQL.
