@@ -14,10 +14,12 @@ import * as act from '../lib/actions'
 import { useLoad } from '../lib/useLoad'
 import type { Task } from '../types'
 
+// Usa a mensagem do erro quando é útil; senão um texto padrão.
 const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível concluir a ação.')
 
 // ── Concluídas ────────────────────────────────────────────────────────────────
 
+/** Concluídas (logbook): tarefas feitas, da mais recente para a mais antiga, com busca e filtro de espaço. */
 export function Logbook() {
   const k = useKaguya()
   const [q, setQ] = useState('')
@@ -60,19 +62,23 @@ export function Logbook() {
 
 // ── Lixeira ───────────────────────────────────────────────────────────────────
 
+/** Lixeira: tarefas e listas excluídas, com restaurar e excluir de vez. */
 export function Trash() {
   const k = useKaguya()
   const items = useLoad(() => kaguyaApi.trashDetailed({ space: k.space }), [k.rev, k.space])
   const lists = useLoad(() => kaguyaApi.deletedProjects(), [k.rev])
 
+  // Executa a ação, recarrega e avisa o resultado (ou o motivo do erro).
   const run = async (p: Promise<unknown>, ok: string) => {
     try { await p; k.reload(); toast(ok, { tone: 'success' }) } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
+  // Exclusão definitiva é irreversível: pede confirmação.
   const purge = async (t: Task) => {
     if (await confirm({ title: `Excluir “${t.title}” de vez?`, body: 'Isso não pode ser desfeito.', confirmLabel: 'Excluir de vez', danger: true })) {
       await run(kaguyaApi.trashPurge([t.id]), 'Excluída de vez.')
     }
   }
+  // Esvaziar apaga tudo da lixeira de vez: confirmação obrigatória.
   const empty = async () => {
     if (await confirm({ title: 'Esvaziar a lixeira?', body: 'Todas as tarefas da lixeira serão excluídas de vez. Isso não pode ser desfeito.', confirmLabel: 'Esvaziar', danger: true })) {
       await run(kaguyaApi.trashEmpty(), 'Lixeira esvaziada.')
@@ -130,6 +136,7 @@ export function Trash() {
 
 // ── Arquivadas ────────────────────────────────────────────────────────────────
 
+/** Listas arquivadas, para restaurar. */
 export function Archived() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.listArchivedProjects(), [k.rev])
@@ -157,11 +164,13 @@ export function Archived() {
 
 // ── Templates ─────────────────────────────────────────────────────────────────
 
+/** Templates de tarefa e de lista: aplicar (a tarefa vai para a lista escolhida) ou excluir. */
 export function Templates() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.templates(undefined, k.space), [k.rev, k.space])
   const [target, setTarget] = useState<Record<number, number>>({})
 
+  // Aplica o template e abre o resultado (a lista nova ou a tarefa criada). Tarefa sem lista escolhida cai no Inbox.
   const apply = async (id: number, kind: 'task' | 'project') => {
     try {
       const r = await kaguyaApi.applyTemplate(id, kind === 'task' ? { project_id: target[id] ?? k.inboxId } : {})
@@ -207,11 +216,13 @@ export function Templates() {
 
 // ── Etiquetas ─────────────────────────────────────────────────────────────────
 
+/** Etiquetas: contagem de uso, renomear, trocar cor, mesclar e excluir. */
 export function Tags() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.tagCounts(), [k.rev])
   const [editing, setEditing] = useState<{ id: number; name: string } | null>(null)
   const [picking, setPicking] = useState<number | null>(null)
+  // Cor vazia remove a cor da etiqueta.
   const recolor = async (id: number, color: string | null) => {
     setPicking(null)
     try { await kaguyaApi.updateTag(id, { color: color ?? '' }); k.reload() } catch (e) { toast(reason(e), { tone: 'error' }) }
@@ -226,6 +237,7 @@ export function Tags() {
       await kaguyaApi.deleteTag(id).then(() => { k.reload(); toast(`#${name} excluída.`, { tone: 'success' }) }).catch((e) => toast(reason(e), { tone: 'error' }))
     }
   }
+  // Mescla: as tarefas da etiqueta de origem passam para a de destino.
   const merge = async (id: number, name: string, targetId: number) => {
     if (!targetId) return
     await kaguyaApi.mergeTags(id, targetId).then(() => { k.reload(); toast(`#${name} mesclada.`, { tone: 'success' }) }).catch((e) => toast(reason(e), { tone: 'error' }))

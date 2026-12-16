@@ -10,9 +10,12 @@ import { useKaguya } from '../context'
 import type { FilterRules, Filter, Group, Project, TaskContext, WorkContext } from '../types'
 import { FilterBuilder, SMARTLIST_FIELDS, useFilterLookups } from './FilterBuilder'
 
+// Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500" atrás do texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
+// Espaços de uso das listas e grupos.
 const SPACES: { value: WorkContext; label: string }[] = [{ value: 'personal', label: 'Pessoal' }, { value: 'work', label: 'Trabalho' }]
 
+/** Modal de criar/editar uma lista (nome, grupo, espaço, cadência de revisão), com arquivar e excluir. */
 export function ProjectModal({ project, groupId, onClose, onSaved }: { project?: Project; groupId?: number; onClose: () => void; onSaved?: (id?: number) => void }) {
   const k = useKaguya()
   const inbox = project?.is_inbox === true
@@ -26,12 +29,14 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(false)
 
+  // Lista nova herda o espaço do grupo escolhido; lista existente mantém o seu.
   const pickGroup = (id: number | null) => {
     setGroup(id)
     const inherited = k.groups.find((g) => g.id === id)?.context
     if (!project && inherited) setContext(inherited)
   }
 
+  // Valida nome e cadência de revisão (dias > 0 ou vazio) antes de salvar.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à lista.'); return }
     const days = review.trim() ? Number(review) : null
@@ -56,12 +61,15 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
     } catch (e) { setError(reason(e, 'Não foi possível salvar a lista.')) } finally { setSaving(false) }
   }
 
+  // Se a lista aberta some (arquivada/excluída), volta para o Meu Dia.
   const leave = () => { if (k.route.view === 'list' || k.route.view === 'kanban') k.goto({ view: 'today' }) }
+  // Arquivar não mexe nas tarefas e é reversível (Desfazer restaura).
   const archive = async () => {
     if (!project) return
     try { await kaguyaApi.archiveProject(project.id); toast('Lista arquivada.', { tone: 'success', undo: () => { void kaguyaApi.restoreProject(project.id).then(k.reload) } }); k.reload(); leave(); onClose() }
     catch (e) { toast(reason(e, 'Não foi possível arquivar a lista.'), { tone: 'error' }) }
   }
+  // Excluir manda a lista para a Lixeira; `mode` decide se as tarefas vão para o Inbox ou também são excluídas.
   const remove = async (mode: 'move_to_inbox' | 'delete_tasks') => {
     if (!project) return
     try {
@@ -124,6 +132,7 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
   )
 }
 
+/** Modal de criar/editar um grupo de listas, com o espaço padrão e a opção de aplicá-lo às listas existentes. */
 export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose: () => void; onSaved?: (id?: number) => void }) {
   const k = useKaguya()
   const [name, setName] = useState(group?.name ?? '')
@@ -151,6 +160,7 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
     } catch (e) { setError(reason(e, 'Não foi possível salvar o grupo.')) } finally { setSaving(false) }
   }
 
+  // Marca todas as listas do grupo com o espaço escolhido (ação em massa no backend).
   const applyToLists = async () => {
     if (!group) return
     try {
@@ -198,6 +208,7 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
   )
 }
 
+/** Modal de criar/editar uma smart-list (filtro salvo por regras). */
 export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; onClose: () => void; onSaved?: (id?: number) => void }) {
   const k = useKaguya()
   const lookups = useFilterLookups()
@@ -206,6 +217,7 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  // Exige nome e ao menos uma condição, senão o filtro casaria tudo.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à smart-list.'); return }
     if (rules.conditions.length === 0) { setError('Adicione ao menos uma condição.'); return }
@@ -269,11 +281,13 @@ export function ContextsModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<{ id: number; name: string } | null>(null)
 
+  // Carrega os locais ordenados pela posição.
   const load = async () => {
     try { setItems((await kaguyaApi.listContexts()).sort((a, b) => a.position - b.position)) } catch { toast('Não foi possível carregar os locais.', { tone: 'error' }) } finally { setLoading(false) }
   }
   useEffect(() => { void load() }, [])
 
+  // Executa uma ação; trata tanto exceção quanto `status: error` do backend e recarrega a lista. Devolve se deu certo.
   const run = async (fn: () => Promise<{ status?: string; message?: string } | unknown>, fallback: string) => {
     try {
       const r = (await fn()) as { status?: string; message?: string }
@@ -283,6 +297,7 @@ export function ContextsModal({ onClose }: { onClose: () => void }) {
   }
   const add = async () => { if (name.trim() && (await run(() => kaguyaApi.createContext({ name: name.trim() }), 'Não foi possível criar o local.'))) setName('') }
   const rename = async () => { if (editing?.name.trim() && (await run(() => kaguyaApi.updateContext(editing.id, { name: editing.name.trim() }), 'Não foi possível renomear.'))) setEditing(null) }
+  // Excluir um local só desassocia das tarefas; elas não são apagadas.
   const remove = async (c: TaskContext) => {
     if (!(await confirm({ title: `Excluir “${c.name}”?`, body: 'As tarefas que usam este local ficam sem local (não são apagadas).', confirmLabel: 'Excluir', danger: true }))) return
     await run(() => kaguyaApi.deleteContext(c.id), 'Não foi possível excluir.')

@@ -15,12 +15,16 @@ import { useKaguya } from '../context'
 import { useLoad } from '../lib/useLoad'
 import type { Experiment, ExperimentPeriod, ExperimentPeriodState, ExperimentTask, ExperimentVerdict, Task } from '../types'
 
+// Cor de destaque do agente Kaguya.
 const HUE = getAgent('kaguya').hue
+// Veredictos possíveis ao encerrar um experimento.
 const VERDICTS: { value: ExperimentVerdict; label: string }[] = [{ value: 'persist', label: 'Persistir' }, { value: 'pause', label: 'Pausar' }, { value: 'pivot', label: 'Pivotar' }]
 const VERDICT_LABEL = Object.fromEntries(VERDICTS.map((v) => [v.value, v.label])) as Record<ExperimentVerdict, string>
+// Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500".
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
 const cadenceLabel = (c: string) => (c === 'weekly' ? 'Semanal' : 'Diária')
+/** Texto curto do prazo do experimento (atrasado, termina hoje, faltam N dias). */
 export function expDeadline(e: Pick<Experiment, 'is_overdue' | 'days_remaining'>): string {
   if (e.is_overdue) return `atrasado ${Math.abs(e.days_remaining)}d`
   if (e.days_remaining === 0) return 'termina hoje'
@@ -28,6 +32,7 @@ export function expDeadline(e: Pick<Experiment, 'is_overdue' | 'days_remaining'>
   return `faltam ${e.days_remaining}d`
 }
 
+// Rótulo e ícone de cada estado de um período do experimento (feito, perdido, hoje, futuro, pausado…).
 const STATE: Record<ExperimentPeriodState, { label: string; icon: IconName }> = {
   done: { label: 'Fiz', icon: 'check' },
   missed: { label: 'Não fiz', icon: 'close' },
@@ -48,6 +53,7 @@ async function doneToday(exp: Experiment, today: string): Promise<void> {
   await kaguyaApi.experiments.log(exp.id, { period_date: today, done: true })
 }
 
+/** Cartão de um experimento na lista: aderência, prazo e check-in rápido de hoje. */
 function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number) => void; onCheckin: (e: Experiment) => void }) {
   const done = exp.status === 'completed'
   return (
@@ -75,11 +81,13 @@ function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number
   )
 }
 
+/** Tela de Experimentos: lista ativos e concluídos e abre o modal de criação. */
 export function Experiments() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.experiments.list(true), [k.rev])
   const [modal, setModal] = useState(false)
   const open = (id: number) => k.goto({ view: 'experiments', id })
+  // Check-in rápido de hoje direto do cartão.
   const checkin = async (e: Experiment) => {
     try { await doneToday(e, k.today); toast('Check-in de hoje registrado.', { tone: 'success' }); k.reload() }
     catch (err) { toast(reason(err, 'Não foi possível registrar o check-in.'), { tone: 'error' }) }
@@ -113,6 +121,7 @@ export function Experiments() {
 }
 
 /** Faixa da tarefa do check-in: a tarefa, ou como ligar uma (criar agora / usar uma existente). */
+/** Faixa da tarefa recorrente que faz o check-in do experimento: criar, vincular ou desvincular. */
 function TaskStrip({ exp, task, onChanged }: { exp: Experiment; task: ExperimentTask | null; onChanged: () => void }) {
   const k = useKaguya()
   const [picking, setPicking] = useState(false)
@@ -123,16 +132,19 @@ function TaskStrip({ exp, task, onChanged }: { exp: Experiment; task: Experiment
   const run = async (fn: () => Promise<unknown>, fallback: string, ok: string) => {
     try { await fn(); toast(ok, { tone: 'success' }); onChanged() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) }
   }
+  // Busca tarefas abertas (só raízes, não subtarefas) para vincular; menos de 2 letras limpa a lista.
   const search = async (q: string) => {
     setQuery(q)
     if (q.trim().length < 2) { setFound([]); return }
     try { setFound((await kaguyaApi.search(q.trim())).filter((t) => !t.parent_id && !t.completed_at).slice(0, 8)) } catch { setFound([]) }
   }
+  // Cria a tarefa do check-in já vinculada, começando hoje ou na data de início (a que for mais tarde).
   const createNow = () => run(async () => {
     const res = await kaguyaApi.createTask({ title: exp.title, due_date: exp.start_date > k.today ? exp.start_date : k.today })
     if (res.id == null) throw new Error('Não foi possível criar a tarefa.')
     await kaguyaApi.experiments.attachTask(exp.id, res.id)
   }, 'Não foi possível criar a tarefa do check-in.', 'Tarefa do check-in criada.')
+  // Desvincular mantém a tarefa e a repetição; só o check-in volta a ser manual.
   const detach = async () => {
     const ok = await confirm({ title: 'Desvincular a tarefa?', body: 'A tarefa continua na lista com a repetição dela; daqui em diante o check-in do experimento é manual.', confirmLabel: 'Desvincular' })
     if (ok) await run(() => kaguyaApi.experiments.detachTask(exp.id), 'Não foi possível desvincular.', 'Tarefa desvinculada.')
@@ -183,6 +195,7 @@ function TaskStrip({ exp, task, onChanged }: { exp: Experiment; task: Experiment
 }
 
 /** Uma linha da linha do tempo; clicar abre a edição (fiz/não fiz, sensação, nota). */
+/** Linha de um período (dia ou semana) da linha do tempo, editável quando já passou ou é hoje. */
 function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: ExperimentPeriod; open: boolean; onToggle: () => void; onSaved: () => void }) {
   const [done, setDone] = useState(p.done ?? true)
   const [feeling, setFeeling] = useState<number | null>(p.feeling ?? null)
@@ -194,6 +207,7 @@ function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: Ex
   const day = p.period_date < exp.start_date ? exp.start_date : p.period_date
   const label = exp.cadence === 'weekly' ? `semana de ${fmtDate(p.period_date)}` : fmtDate(p.period_date)
 
+  // Grava o check-in do período (feito/não feito, sensação e nota).
   const save = async () => {
     setSaving(true)
     try { await kaguyaApi.experiments.log(exp.id, { period_date: day, done, feeling, note: note.trim() || null }); toast('Check-in salvo.', { tone: 'success' }); onSaved() }
@@ -233,6 +247,7 @@ function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: Ex
   )
 }
 
+/** Detalhe do experimento: check-ins por período, tarefa vinculada e revisão que o encerra. */
 export function ExperimentDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.experiments.get(id), [id, k.rev])
@@ -244,6 +259,7 @@ export function ExperimentDetail({ id }: { id: number }) {
   const [concluding, setConcluding] = useState(false)
   const back = useCallback(() => k.goto({ view: 'experiments' }), [k])
 
+  // Executa uma ação e recarrega; devolve se deu certo, para o chamador decidir o que fazer depois.
   const run = async (fn: () => Promise<unknown>, fallback: string, ok?: string) => {
     try { await fn(); if (ok) toast(ok, { tone: 'success' }); k.reload(); return true } catch (e) { toast(reason(e, fallback), { tone: 'error' }); return false }
   }
@@ -256,6 +272,7 @@ export function ExperimentDetail({ id }: { id: number }) {
   const task = exp.task && 'title' in exp.task ? exp.task : null
   const counts = periods.reduce((acc, p) => ({ ...acc, [p.state]: (acc[p.state] ?? 0) + 1 }), {} as Partial<Record<ExperimentPeriodState, number>>)
 
+  // Encerrar exige veredicto e aprendizado escritos (a revisão final).
   const conclude = async () => {
     if (!verdict) { toast('Escolha um veredicto.', { tone: 'error' }); return }
     if (!review.trim()) { toast('Escreva o aprendizado.', { tone: 'error' }); return }
