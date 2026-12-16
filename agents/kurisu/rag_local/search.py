@@ -23,8 +23,10 @@ from agents.db import get_conn
 from agents.kurisu.rag_local import config, embeddings
 from agents.kurisu.rag_local.embeddings import EmbedIndisponivel, vetor_para_sql
 
+# Logger próprio do módulo: facilita filtrar só as mensagens da busca local nos logs.
 logger = logging.getLogger("kurisu.rag_local.search")
 
+# Colunas lidas de `rag_chunks` (sem o vetor, que é pesado e inútil para o consumidor).
 _COLUNAS = ("id, corpus, domain, source_ref, chunk_idx, note_id, path, title, section, header, tema, tipo, autor, url, "
             "serie, ordem, cobertura, tags, doc_date, texto")
 
@@ -37,9 +39,11 @@ def tokens_da_pergunta(pergunta: str, maximo: int = 12) -> list[str]:
         ['como', 'algoritmo', 'caixa', 'água', 'ajuda', 'nos', 'hábitos']
     """
     vistos: list[str] = []
+    # `[^\W_]+` = letras/números (com acento) sem sublinhado: separa palavras ignorando pontuação.
     for t in re.findall(r"[^\W_]+", (pergunta or "").lower()):
         if len(t) >= 3 and t not in vistos:
             vistos.append(t)
+    # Limita para a consulta de texto não ficar enorme com perguntas longas.
     return vistos[:maximo]
 
 
@@ -55,8 +59,10 @@ def montar_fonte(r: dict) -> str:
         >>> montar_fonte({"corpus": "operacional", "title": "x", "note_id": None, "doc_date": datetime.date(2026, 5, 4), "source_ref": "bullet:9"})
         '2026-05-04__bullet-9.md'
     """
+    # Biblioteca: o nome da nota; "/" vira espaço para não parecer um caminho de pasta.
     if r["corpus"] == "biblioteca":
         return f"{(r.get('title') or r['source_ref']).replace('/', ' ')}.md"
+    # Operacional: data + referência, que é o formato que a recência e as citações sabem ler.
     dia = r["doc_date"].isoformat() if r.get("doc_date") else "0000-00-00"
     ref = f"note-{r['note_id']}" if r.get("note_id") else re.sub(r"[^A-Za-z0-9._-]", "-", r["source_ref"])
     return f"{dia}__{ref}.md"
@@ -64,13 +70,16 @@ def montar_fonte(r: dict) -> str:
 
 def montar_trecho(r: dict, cos: float | None, bm25: float | None, rrf: float, motor: str) -> dict:
     """Linha de ``rag_chunks`` → trecho no contrato de ``buscar_na_base`` (ver docstring do módulo)."""
+    # Biblioteca não tem data nem `domain` próprio (ver docstring do módulo).
     biblioteca = r["corpus"] == "biblioteca"
+    # O score vem do cosseno, travado em [0,1] contra ruído numérico.
     if cos is not None:
         score = max(0.0, min(1.0, float(cos)))
     else:   # só texto (sem vetor): normaliza o ts_rank para [0,1)
         b = float(bm25 or 0.0)
         score = b / (b + 1.0)
     return {
+        # O cabeçalho vai junto do texto para o LLM saber de que nota/seção o trecho veio.
         "texto": f"{r['header']}\n{r['texto']}" if r.get("header") else r["texto"],
         "fonte": montar_fonte(r),
         "uri": f"kurisu://{r.get('path') or r['source_ref']}#{r['chunk_idx']}",
@@ -88,12 +97,16 @@ def montar_trecho(r: dict, cos: float | None, bm25: float | None, rrf: float, mo
 def _filtros_sql(corpora, domain, tema, tag, tipo, modelo, alias: str = "") -> tuple[str, dict]:
     """Montar o ``WHERE`` comum aos dois ramos e seus parâmetros (``alias`` = prefixo da tabela, ex.: ``"c."``)."""
     a = alias
+    # Sempre filtra pelo modelo de embedding (vetores de modelos diferentes não se comparam) e pelos corpora.
     partes = [f"{a}embed_model = %(modelo)s", f"{a}corpus = ANY(%(corpora)s)"]
     p: dict = {"modelo": modelo, "corpora": list(corpora)}
+    # Filtros opcionais: só entram no WHERE quando informados. Os nomes das colunas são fixos
+    # no código; os valores vão como parâmetros (seguro contra injeção de SQL).
     for coluna, valor in (("domain", domain), ("tema", tema), ("tipo", tipo)):
         if valor:
             partes.append(f"{a}{coluna} = %({coluna})s")
             p[coluna] = valor
+    # `tags` é um array: o valor precisa estar em algum elemento dele.
     if tag:
         partes.append(f"%(tag)s = ANY({a}tags)")
         p["tag"] = tag
@@ -105,15 +118,20 @@ def _consulta_hibrida(filtros_vec: str, filtros_fts: str, com_vetor: bool) -> st
 
     ``filtros_vec`` vale para ``rag_chunks`` sem alias; ``filtros_fts`` para ``rag_chunks c``.
     """
+    # Ramo vetorial: ordena pela distância de cosseno (<=>); `1 - distância` = similaridade.
+    # Sem vetor (serviço de embeddings fora), o ramo existe vazio para o resto da consulta não mudar.
     if com_vetor:
         ramo_vec = f"""vec AS (SELECT id, 1 - (embedding <=> %(q)s::vector) AS cos,
                        row_number() OVER (ORDER BY embedding <=> %(q)s::vector) AS r
                 FROM rag_chunks WHERE {filtros_vec} ORDER BY embedding <=> %(q)s::vector LIMIT %(cand)s)"""
     else:
         ramo_vec = "vec AS (SELECT NULL::bigint AS id, NULL::float8 AS cos, NULL::bigint AS r WHERE FALSE)"
+    # Prefixa as colunas com "c." para não haver ambiguidade nos JOINs.
     colunas = ", ".join("c." + col.strip() for col in _COLUNAS.split(","))
     return f"""
         WITH {ramo_vec},
+        -- Pergunta vazia vira consulta nula (sem ramo de texto); senão une o dicionário português
+        -- (radicais: "hábitos" acha "hábito") com o simples (termos exatos, nomes próprios).
         tsq AS (SELECT CASE WHEN %(tsq)s = '' THEN NULL
                             ELSE to_tsquery('portuguese', %(tsq)s) || to_tsquery('simple', %(tsq)s) END AS q),
         fts AS (SELECT c.id, ts_rank_cd(c.search_vec, tsq.q) AS bm,
@@ -122,6 +140,7 @@ def _consulta_hibrida(filtros_vec: str, filtros_fts: str, com_vetor: bool) -> st
                 WHERE tsq.q IS NOT NULL AND c.search_vec @@ tsq.q AND {filtros_fts}
                 ORDER BY bm DESC LIMIT %(cand)s)
         SELECT {colunas}, v.cos, f.bm,
+               -- RRF: cada ramo contribui 1/(k+posição); quem aparece bem nos dois sobe. Ramo ausente soma 0.
                COALESCE(1.0 / (%(k)s + v.r), 0) + COALESCE(1.0 / (%(k)s + f.r), 0) AS rrf
         FROM rag_chunks c
         LEFT JOIN vec v ON v.id = c.id
@@ -145,6 +164,7 @@ def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str
         ``{"status": "ok"|"vazio"|"indisponivel", "trechos": [...], "mensagem": str|None, "motor": "hibrido"|"fts",
         "embed_ms": int, "db_ms": int}``. Os trechos seguem o contrato descrito no topo do módulo.
     """
+    # Só compara com vetores gerados pelo MESMO modelo de embedding.
     modelo = config.EMBED_MODEL_ID
     embed_ms = 0
     vetor = None
@@ -152,11 +172,13 @@ def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str
     t0 = time.monotonic()
     try:
         vetor = embeddings.embed_query(query)
+    # Degradação graciosa: sem o serviço de embeddings, a busca continua só por texto.
     except EmbedIndisponivel as exc:
         motor = "fts"
         logger.warning("rag_local: busca só por texto (embeddings fora do ar): %s", exc)
     embed_ms = int((time.monotonic() - t0) * 1000)
 
+    # Mesmos filtros em duas versões (sem alias para o ramo vetorial, com "c." para o de texto).
     filtros_vec, params = _filtros_sql(corpora, domain, tema, tag, tipo, modelo)
     filtros_fts, _ = _filtros_sql(corpora, domain, tema, tag, tipo, modelo, alias="c.")
     params.update({"q": vetor_para_sql(vetor) if vetor else None, "tsq": " | ".join(tokens_da_pergunta(query)),
@@ -164,6 +186,7 @@ def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str
     t1 = time.monotonic()
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Sem esta opção o índice HNSW, ao filtrar, pode devolver menos resultados que o pedido.
             if vetor:
                 try:   # pgvector ≥ 0.8: filtros não "somem" resultados do HNSW
                     cur.execute("SAVEPOINT iter")
@@ -172,6 +195,7 @@ def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str
                 except Exception:  # noqa: BLE001 — pgvector antigo: segue sem a opção
                     cur.execute("ROLLBACK TO SAVEPOINT iter")
             cur.execute(_consulta_hibrida(filtros_vec, filtros_fts, vetor is not None), params)
+            # Transforma cada linha (tupla) em dicionário usando os nomes das colunas.
             nomes = [d[0] for d in cur.description]
             linhas = [dict(zip(nomes, r)) for r in cur.fetchall()]
     except Exception as exc:  # noqa: BLE001 — a busca nunca derruba o chamador
@@ -180,8 +204,10 @@ def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str
                 "motor": motor, "embed_ms": embed_ms, "db_ms": int((time.monotonic() - t1) * 1000)}
     db_ms = int((time.monotonic() - t1) * 1000)
 
+    # Converte as linhas do banco no contrato de trecho que os consumidores esperam.
     trechos = [montar_trecho(l, l.get("cos"), l.get("bm"), l["rrf"], motor) for l in linhas]
     piso = config.relevance_threshold()
+    # Piso de relevância só vale com cosseno (no modo só texto não há como medir semelhança).
     if aplicar_piso and vetor is not None and piso > 0:
         trechos = [t for t in trechos if t["scores"]["cosseno"] is None or t["scores"]["cosseno"] >= piso]
     if not trechos:
@@ -210,6 +236,8 @@ def jaccard_top(a: list[dict], b: list[dict], n: int = 5) -> float:
         """Identificadores (nota, fonte ou uri) dos ``n`` primeiros resultados, para comparar duas listas."""
         return {str(t.get("note_id") or t.get("fonte") or t.get("uri")) for t in ts[:n]}
     ca, cb = chaves(a), chaves(b)
+    # Duas buscas vazias são "idênticas" (evita divisão por zero).
     if not ca and not cb:
         return 1.0
+    # Jaccard = tamanho da interseção ÷ tamanho da união.
     return len(ca & cb) / len(ca | cb)
