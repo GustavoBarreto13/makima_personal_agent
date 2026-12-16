@@ -136,21 +136,21 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   const k = useKaguya()
   const project = k.projects.find((p) => p.id === projectId)
   const projectName = project?.name ?? 'Quadro'
-  const [columns, setColumns] = useState<Column[]>([])
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading')
-  const [views, setViews] = useState<KanbanView[]>([])
-  const [viewsError, setViewsError] = useState(false)
-  const [activeViewId, setActiveViewId] = useState<number | null>(null)
-  const [viewModal, setViewModal] = useState<{ view?: KanbanView } | null>(null)
-  const [columnModal, setColumnModal] = useState<{ column?: Column } | null>(null)
-  const [managerOpen, setManagerOpen] = useState(false)
-  const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS)
+  const [columns, setColumns] = useState<Column[]>([]) // colunas do quadro, já ordenadas
+  const [tasks, setTasks] = useState<Task[]>([]) // cartões (tarefas) da lista
+  const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading') // estado da carga inicial
+  const [views, setViews] = useState<KanbanView[]>([]) // views salvas do Kanban
+  const [viewsError, setViewsError] = useState(false) // true se a lista de views falhou (o quadro segue sem elas)
+  const [activeViewId, setActiveViewId] = useState<number | null>(null) // view escolhida no momento
+  const [viewModal, setViewModal] = useState<{ view?: KanbanView } | null>(null) // modal de criar/editar view (null = fechado)
+  const [columnModal, setColumnModal] = useState<{ column?: Column } | null>(null) // modal de criar/editar coluna
+  const [managerOpen, setManagerOpen] = useState(false) // gerenciador de colunas aberto?
+  const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS) // filtros de exibição do quadro
   const [activeId, setActiveId] = useState<number | null>(null)
   // `activeId` = cartão sendo arrastado; `overCol` = coluna sob ele (destaca onde vai cair).
   const [overCol, setOverCol] = useState<number | null>(null)
-  const [copySource, setCopySource] = useState('')
-  const [copying, setCopying] = useState(false)
+  const [copySource, setCopySource] = useState('') // id (texto) da lista de onde copiar as colunas
+  const [copying, setCopying] = useState(false) // copiando colunas? (trava o botão)
   const sensors = useDndSensors()
   const activeView = views.find((v) => v.id === activeViewId) ?? null
   const display = activeView?.display ?? DEFAULT_DISPLAY
@@ -169,6 +169,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
     } catch { setViews([]); setActiveViewId(null); setViewsError(true) }
   }, [projectId])
 
+  // Carrega colunas + tarefas. `silent` não mostra “Carregando…” (recarga em segundo plano).
   const load = useCallback(async (silent: boolean, view: KanbanView | null) => {
     if (!silent) setStatus('loading')
     loadedKey.current = keyRef.current(view)
@@ -185,6 +186,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   viewRef.current = activeView
   // O que a última carga usou (view + filtro + revisão): evita recarregar à toa e pega a view que chegou depois dos dados.
   const loadedKey = useRef('')
+  // Chave que resume “o que foi carregado”: view + filtro da view + revisão global (k.rev).
   const keyFor = (v: KanbanView | null) => `${v?.id ?? ''}|${JSON.stringify(v?.filter ?? null)}|${k.rev}`
   const keyRef = useRef(keyFor)
   keyRef.current = keyFor
@@ -195,13 +197,16 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
 
   // O mesmo modal de Filtros da Lista, da Matriz e do Calendário (num quadro de uma lista não há filtro de Lista nem de Grupo).
   const f = useTaskFilter({ scope: `kanban:list:${projectId}`, tasks, onViewSaved: () => { void loadViews() } })
+  // Ids dos cartões que passam pelos filtros; os demais ficam escondidos.
   const shownIds = useMemo(() => new Set(f.c.result.items.map((t) => t.id)), [f.c.result.items])
 
+  // Escolhe uma view e a lembra (por lista) no navegador.
   const selectView = (id: number) => {
     setActiveViewId(id)
     try { localStorage.setItem(viewKey(projectId), String(id)) } catch { /* a escolha só não é lembrada */ }
   }
 
+  // Ids das colunas existentes, para saber se a coluna de um cartão ainda vale.
   const colIds = useMemo(() => new Set(columns.map((c) => c.id)), [columns])
 
   // Descobre a coluna de um alvo de soltura: a própria coluna (id "col:N") ou a coluna do cartão sobre o qual soltou (sem coluna válida = a primeira).
@@ -211,6 +216,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
     return t ? (t.column_id != null && colIds.has(t.column_id) ? t.column_id : columns[0]?.id ?? null) : null
   }
 
+  // Enquanto arrasta, guarda a coluna sob o cursor para destacá-la.
   const onDragOver = (e: DragOverEvent) => setOverCol(e.over ? colOf(e.over.id) : null)
 
   // Reordenar colunas: otimista (a coluna muda de lugar na hora); em erro volta a ordem anterior.
@@ -291,7 +297,9 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   if (status === 'loading') return <Page full><LoadingState variant="card" count={3} /></Page>
   if (status === 'error') return <Page full><ErrorState onRetry={() => void load(false, activeView)} /></Page>
 
+  // Listas que têm quadro e podem servir de modelo de colunas.
   const copyable = k.projects.filter((p) => p.has_board && p.id !== projectId)
+  // Todos os modais do quadro, reaproveitados no estado vazio e no quadro cheio.
   const modals = (
     <>
       {viewModal && <KanbanViewModal view={viewModal.view} onClose={() => setViewModal(null)} onSaved={() => { void loadViews() }} />}
@@ -328,8 +336,11 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
     )
   }
 
+  // A primeira coluna acolhe cartões órfãos.
   const firstId = columns[0].id
+  // Cartão em arrasto (alimenta o Overlay que segue o cursor).
   const activeTask = tasks.find((t) => t.id === activeId)
+  // Opções visuais dos cartões, conforme os adornos ligados na view.
   const cardProps = () => ({ projectName, showChips: display.adornos.card_chips, showRing: display.adornos.subtask_ring })
 
   return (
@@ -408,16 +419,17 @@ const NO_TASKS: Task[] = []
 // Quadro de um GRUPO: as colunas das listas são unificadas pelo nome; mover um cartão muda a coluna dentro da própria lista dele.
 export function GroupBoardScreen({ groupId }: { groupId: number }) {
   const k = useKaguya()
-  const [board, setBoard] = useState<GroupBoard | null>(null)
-  const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading')
-  const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS)
-  const [activeId, setActiveId] = useState<number | null>(null)
-  const [overKey, setOverKey] = useState<string | null>(null)
+  const [board, setBoard] = useState<GroupBoard | null>(null) // colunas unificadas + tarefas do grupo
+  const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading') // estado da carga
+  const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS) // filtros de exibição
+  const [activeId, setActiveId] = useState<number | null>(null) // cartão em arrasto
+  const [overKey, setOverKey] = useState<string | null>(null) // chave da coluna sob o cursor
   const sensors = useDndSensors()
 
   const loadedRev = useRef(-1)
   const revRef = useRef(k.rev)
   revRef.current = k.rev
+  // Carrega o quadro do grupo; `silent` evita o “Carregando…” em recargas.
   const load = useCallback(async (silent: boolean) => {
     if (!silent) setStatus('loading')
     loadedRev.current = revRef.current
@@ -426,17 +438,21 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
   useEffect(() => { setFilters(KANBAN_DEFAULTS); void load(false) }, [groupId]) // eslint-disable-line react-hooks/exhaustive-deps
   // O mesmo modal de Filtros dos demais quadros e telas; num quadro de grupo há o filtro de Lista, e não o de Grupo.
   const f = useTaskFilter({ scope: `kanban:group:${groupId}`, tasks: board?.tasks ?? NO_TASKS, showProject: true })
+  // Ids dos cartões que passam pelos filtros.
   const shownIds = useMemo(() => new Set(f.c.result.items.map((t) => t.id)), [f.c.result.items])
   useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Nome da lista (projeto) de um id, para chips e mensagens.
   const listName = useCallback((pid: number) => board?.lists.find((l) => l.id === pid)?.name ?? '', [board])
   // Chave da coluna unificada a que uma coluna real pertence (null se não pertence a nenhuma).
   const keyOfColumn = (columnId: number | null): string | null => (columnId == null || !board ? null : board.columns.find((c) => c.members.some((m) => m.column_id === columnId))?.key ?? null)
+  // Chave da coluna unificada de um alvo de soltura (coluna ou cartão).
   const keyOf = (overId: string | number): string | null => {
     if (typeof overId === 'string') return overId.startsWith('gcol:') ? overId.slice(5) : null
     return keyOfColumn(board?.tasks.find((t) => t.id === overId)?.column_id ?? null)
   }
 
+  // Soltar: move o cartão para a coluna da própria lista dele (otimista; desfaz se o servidor recusar).
   const onDragEnd = async (e: DragEndEvent) => {
     const { active, over } = e
     setActiveId(null); setOverKey(null)
@@ -465,11 +481,15 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
 
   // `known` = todas as colunas reais conhecidas; cartões fora delas caem no balde "Sem coluna" (somente leitura).
   const known = new Set(board.columns.flatMap((c) => c.members.map((m) => m.column_id)))
+  // O cartão passa pelos filtros?
   const shown = (t: Task) => shownIds.has(t.id)
   const without = applyKanbanFilters(board.tasks.filter((t) => shown(t) && t.parent_id == null && (t.column_id == null || !known.has(t.column_id))), filters)
+  // Título e cartão em arrasto.
   const groupTitle = k.groups.find((g) => g.id === groupId)?.name ?? 'Grupo'
   const activeTask = board.tasks.find((t) => t.id === activeId)
+  // Opções dos cartões: chip com o nome da lista de origem.
   const cardProps = (t: Task) => ({ projectName: listName(t.project_id), showChips: true, showRing: true })
+  // Abre “nova tarefa” com um destino por lista que tem essa coluna.
   const addTo = (col: GroupBoardColumn) => k.newTask({ targets: col.members.map((m) => ({ projectId: m.project_id, columnId: m.column_id, listName: listName(m.project_id) })) })
 
   return (
