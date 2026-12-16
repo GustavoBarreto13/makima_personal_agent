@@ -37,6 +37,7 @@ def _safe(fn, default):
 
 def dias(since: date, until: date) -> list[dict]:
     """Dias com conteúdo entre ``since`` e ``until`` (inclusive), em ordem cronológica."""
+    # type_id = 1 é o diário principal; as consultas abaixo buscam tudo em lote (1 query por tabela, sem N+1).
     params = {"a": since, "b": until}
     pages = run_select(
         "SELECT id, date, NULLIF(btrim(dream), '') AS dream FROM journal_pages WHERE type_id = 1 AND date BETWEEN %(a)s AND %(b)s ORDER BY date",
@@ -64,16 +65,19 @@ def dias(since: date, until: date) -> list[dict]:
         "SELECT page_id, recipient, body, reason, status FROM journal_unsaid WHERE page_id = ANY(%(ids)s) ORDER BY created_at",
         {"ids": ids},
     )
+    # Monta o dia juntando, em memória, as linhas de cada tabela pelo page_id.
     out = []
     for p in pages:
         d = {
             "page_id": p["id"], "date": p["date"].isoformat(), "dream": p["dream"],
+            # `plain_text` tira a sintaxe @[Nome](komi:id), para a IA ler só o texto humano.
             "bullets": [{"kind": b["kind"], "content": markup.plain_text(b["content"]), "favorite": b["favorite"]}
                         for b in bullets if b["page_id"] == p["id"]],
             "emotion_logs": [dict(e) for e in emotions if e["page_id"] == p["id"]],
             "letters": [dict(l) for l in letters if l["page_id"] == p["id"]],
             "unsaid": [dict(u) for u in unsaid if u["page_id"] == p["id"]],
         }
+        # Dia sem nada escrito não entra (o Arquivo também só lista dias com conteúdo).
         if d["bullets"] or d["dream"] or d["emotion_logs"] or d["letters"] or d["unsaid"]:
             out.append(d)
     return out
@@ -106,6 +110,7 @@ def resumir_dia(dia: dict, max_letter: int = 600) -> str:
     for l in dia.get("letters", []):
         partes.append(f"Carta para {l['recipient']}: {(l.get('body') or '')[:max_letter]}")
     for u in dia.get("unsaid", []):
+        # Não dito é privado: o texto entra só como contexto; o TOM_VIOLET proíbe citá-lo literalmente.
         motivo = {"nao_posso": "não pode", "nao_quero": "não quer", "nao_consigo": "não consegue"}.get(u["reason"], "não disse")
         desfecho = {"said": "acabou falando", "let_go": "deixou ir"}.get(u["status"], "ainda guardado")
         partes.append(f"Não dito para {u['recipient']} ({motivo}; {desfecho}): {(u.get('body') or '')[:300]}")
@@ -138,6 +143,7 @@ def conselhos(since: date, until: date) -> list[dict]:
     def run():
         """Busca no banco os conselhos recentes; roda dentro de ``_safe`` para falha não derrubar o contexto."""
         rows = run_select(
+            # `to_jsonb(c) ? 'coluna'` tolera bancos onde as colunas da spec 076 ainda não existem.
             """SELECT p.date, c.mirror, c.actions_json,
                       CASE WHEN to_jsonb(c) ? 'digest_json' THEN to_jsonb(c)->'digest_json' END AS digest_json,
                       CASE WHEN to_jsonb(c) ? 'sources_json' THEN to_jsonb(c)->'sources_json' END AS sources_json
@@ -145,6 +151,7 @@ def conselhos(since: date, until: date) -> list[dict]:
                WHERE p.date BETWEEN %(a)s AND %(b)s ORDER BY p.date""",
             {"a": since, "b": until},
         )
+        # Um único SELECT de status para todas as tarefas citadas nas ações.
         ids = [a["task_id"] for r in rows for a in _json(r["actions_json"], []) if a.get("task_id")]
         st = desfecho_tarefas(ids)
         out = []
@@ -246,11 +253,13 @@ def sinais(ref: date) -> dict:
     """Números da semana que termina em ``ref`` contra a semana anterior."""
     from agents.journal import strength as S  # noqa: PLC0415
 
+    # Semana atual = 7 dias terminando em `ref`; anterior = os 7 dias imediatamente antes.
     a, b = ref - timedelta(days=6), ref
     pa, pb = ref - timedelta(days=13), ref - timedelta(days=7)
 
     def forca():
         """Consistência da escrita agora versus a semana passada, usando o motor dos hábitos."""
+        # 80 dias de histórico bastam para a EMA estabilizar (janela do motor é 60).
         feitas = S.written_dates(ref - timedelta(days=80), ref)
         agora = S.summarize(feitas, S.DEFAULT_WEEKLY_TARGET, ref, days=1)
         antes = S.summarize(feitas, S.DEFAULT_WEEKLY_TARGET, pb, days=1)
