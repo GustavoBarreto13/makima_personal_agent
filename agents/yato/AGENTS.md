@@ -251,7 +251,7 @@ tool para isso no schema real (066 não inclui essa entidade), então `MobilityS
 renderiza — nada de inventar dado que a tool não devolve.
 
 Rota `<Route path="/travel/*" element={<YatoShell />} />` em `App.tsx`, antes do catch-all `/*`.
-Entrada no roster da Makima em `pages/makima/data.ts` (`AGENTS`) e no menu do `Layout.tsx`
+Entrada no roster da Makima em `pages/makima/lib.ts` (mapa de captura por agente) e `design/core/agents.ts` e no menu do `Layout.tsx`
 (`--c-yato` / `--c-yato-dim` em `index.css`).
 
 ---

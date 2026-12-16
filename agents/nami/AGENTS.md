@@ -333,7 +333,7 @@ agente, só scripts standalone que reusam as tools já existentes:
 
 - **Pessoas (Komi)**: `create_transaction`/`create_transaction_on_cursor` já aceitavam
   `person_ids` (spec 014); o webapp ganhou a porta de entrada visual — seletor de pessoas
-  no `AddModal` (`PersonPicker.tsx`, busca via `komiApi.search`) e chips na listagem.
+  no formulário de lançamento (campo "Pessoa" de `components/EntryForm.tsx`, busca via `komiApi.search`) e chips na listagem.
 - **Calendário (Kaguya)**: já funcionava desde a fatia 019 — `agents/nami/calendar_provider.py`
   é a fonte "nami" do Calendar Hub, renderizada como somente-leitura no calendário web.
 - **Hub (Makima)**: o card da Nami na home mostra o score de saúde financeira

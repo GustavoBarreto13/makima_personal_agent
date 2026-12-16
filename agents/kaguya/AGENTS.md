@@ -194,7 +194,7 @@ Fecha o bloco GTD aberto pela spec 034 com um ritual de **6 passos fixos**
 mostrando dados **ao vivo** (nenhum passo tem snapshot — o dado exibido é sempre a consulta
 atual, mesmo numa revisão retomada semanas depois). **Webapp-only**: nenhuma função aqui é
 registrada como tool no agente ADK — pelo Telegram só o lembrete de domingo chega (abaixo), o
-wizard em si é `webapp/frontend/src/pages/kaguya/modals/WeeklyReviewModal.tsx`.
+wizard em si é `WeeklyReviewModal` em `webapp/frontend/src/pages/kaguya/components/ReviewFlows.tsx`.
 
 Tabela `task_weekly_reviews` (`id`, `started_at`, `completed_at`, `steps_seen TEXT[]`, `note`):
 `start_or_resume_review()` retoma a aberta (`completed_at IS NULL`) ou cria uma nova — o índice
@@ -634,7 +634,7 @@ do UPDATE para devolver 400 amigável em vez do erro cru do Postgres.
 `UPDATE ... WHERE group_id = ... AND NOT is_inbox`, não um loop por lista.
 
 **Toggle visão única/dividida** (FR-008, US3): preferência de **UI pura** em `localStorage`
-(chave `kg:myday:view`, frontend `TodayScreen.tsx`) — mesmo padrão já usado em
+(chave `kg:myday:view`, frontend `screens/Today.tsx`) — mesmo padrão já usado em
 `KaguyaShell.tsx` para lembrar Lista×Kanban por lista/grupo. Nenhuma tabela nova para isso
 (diferente da decisão R4 da spec 037, onde a preferência alimentava um valor que precisa ser
 consistente entre abas — aqui é puramente de exibição).
@@ -678,7 +678,7 @@ Calendar). Isso exigiu expor `context` (herdado da lista, spec 038) nos retornos
 modo férias.
 
 **Webapp**: `GET`/`PATCH /api/tasks/my-day/prefs` (`get_myday_prefs`/`set_myday_prefs`).
-`TodayScreen.tsx` carrega o pref no mount e mostra "✈️ Férias" como uma terceira opção no
+`screens/Today.tsx` carrega o pref no mount e mostra "✈️ Férias" como uma terceira opção no
 **mesmo** segmented control do toggle Dividido/Único (spec 038) — deliberadamente discreto,
 sem estilo de botão próprio, para não competir visualmente com o resto da tela.
 
@@ -1115,7 +1115,7 @@ Funções principais:
   para a seção "Makima" (`account:"makima"`, `kind:"base"`, `name:"Kaguya · Hábitos"`, logo
   após a fonte `kaguya`), mas o `id` **continua** `gcal:<id>` — os alertas de hábito são
   eventos recorrentes reais do Google, servidos por `/calendar/events` e ligados/desligados
-  client-side (`CalendarScreen.tsx`) casando `gcal:<calendar_id>`. Só a apresentação muda; o
+  client-side (`screens/Calendar.tsx`) casando `gcal:<calendar_id>`. Só a apresentação muda; o
   pipeline de eventos, não.
 - `ensure_mirror_calendar(source_id)` — wrapper de `_ensure_calendar` para um calendário-espelho.
 - `list_raw_events(calendar_id, from, to)` — listagem crua (`id`/`summary`/`start`/`end`), **sem
