@@ -1,12 +1,14 @@
 """Registro de domínios expostos via MCP HTTP (mcp_servers/makima/app.py).
 
 Ponto único de verdade sobre quais domínios estão expostos no momento. Cresceu de Nami +
-Kaguya (Etapa E1) para os 9 domínios de agente (Etapa E6) e depois para os 10, com a
-ativação da Violet (agents/journal — chave "journal", personalidade "Violet").
+Kaguya (Etapa E1) para os 11 domínios de agente (nami, kaguya, frieren, akane, komi, marin,
+mai, lucy, kurisu, journal — a Violet — e yato), mais ``avisos`` (spec 082: saída dos crons
+do Hermes) e ``rag`` (spec 085: porta externa do RAG local).
 
-Os domínios ``calendar`` (mcp_servers/calendar/server.py, um FastMCP já existente) e
-``legacy`` (mcp_servers/makima/legacy.py, Etapa E2) não entram aqui — não vêm de um
-``toolset.py`` de agente, são montados à parte por app.py.
+O domínio ``calendar`` (mcp_servers/calendar/server.py, um FastMCP já existente) não entra
+aqui — não vem de um ``toolset.py`` de agente, é montado à parte por app.py. A ponte
+``legacy`` (mcp_servers/makima/legacy.py, Etapa E2) deixou de ser montada em dez/2026 e o
+módulo só é apagado na Etapa E7.
 """
 
 from typing import Callable
