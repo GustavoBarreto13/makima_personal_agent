@@ -12,8 +12,9 @@ Duas metades independentes (spec 032):
 2. **Script agendado `scripts/send_lucy_digest.py`** — roda diário às 08:00
    (America/Sao_Paulo) via `scheduler/`: busca os emails de ontem (cap 50), classifica
    cada um com o Gemini, aplica labels no Gmail (não arquiva — decisão do usuário,
-   2026-08-15), envia o digest no Telegram, e persiste o histórico na tabela
-   `lucy_emails`.
+   2026-08-15), envia o digest por `scheduler/notify_channels.send_notification` (grava na Central de
+   Avisos e entrega nos canais configurados — ver "Digest" e "Sub-tag Newsletter"), e persiste o
+   histórico na tabela `lucy_emails`.
 
 Aposenta o script externo `n8n-python-scripts/lucy_email_agent/main.py`.
 
@@ -201,7 +202,10 @@ python -m scripts.send_lucy_digest
 2. Classifica com `classify_emails` (falha estrutural → `sys.exit(1)`).
 3. Para cada email: aplica label (não arquiva), em `try/except` por item — falha
    individual é logada e não derruba o lote (FR-015).
-4. Monta e envia o digest ao Telegram (`TELEGRAM_BOT_TOKEN`/`TELEGRAM_ALERT_CHAT_ID`).
+4. Monta o digest e o envia com `send_notification` (`kind='lucy_digest'`, `dedup_key=lucy_digest:<dia>`): fica gravado na
+   Central de Avisos e vai aos canais da tela de Canais. Se **nenhum** canal recebeu, o job sai com erro (`return 1`) e
+   **não** persiste o histórico. Com `MOTOR_LUCY_DIGEST=hermes` (spec 082) o envio é pulado: o Hermes escreve o aviso
+   (cron `digest-lucy`, 8h15) a partir de `preparar_digest_lucy`; em `shadow` os dois saem para comparar.
 5. Persiste o histórico via `persist_classified`.
 
 Registrado no scheduler (`scheduler/registry.py`, job `lucy_digest`, `daily_at(8, 0)`) —
@@ -236,7 +240,8 @@ Newsletter **não é uma categoria nova**: é uma sub-tag de `Knowledge`. O e-ma
 | `GMAIL_APP_PASSWORD` | sim | Senha de app do Gmail (não a senha normal — IMAP + 2FA) |
 | `GEMINI_API_KEY` | sim | Chave do Gemini (classificação) |
 | `GEMINI_MODEL` | não (default `gemini-4-hydrogen`) | Modelo usado na classificação |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALERT_CHAT_ID` | sim (digest) | Envio do digest (reusa o par do scheduler) |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALERT_CHAT_ID` | não (canal Telegram) | Um dos canais do `send_notification` (reusa o par do scheduler); os canais efetivos vêm da tela de Canais / `NOTIFY_*` |
+| `MOTOR_LUCY_DIGEST` | não (`python`) | `python` / `shadow` / `hermes`: quem escreve o aviso do digest (spec 082); precisa estar no scheduler e no `makima-mcp` |
 | `DATABASE_URL` | sim | PostgreSQL compartilhado — `lucy_emails` |
 
 ---

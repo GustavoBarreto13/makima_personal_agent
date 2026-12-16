@@ -46,3 +46,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - webapp/AGENTS.md: aviso de que a tabela de fatias é histórica (arquivos citados da Nami antiga foram removidos na 071).
 - Varredura de identificadores snake_case citados nos AGENTS.md de agents/* contra o código: único erro real = mai/AGENTS.md (trigger set_updated_at inexistente) — corrigido. akane theater_id (API externa), yato delete_transaction_on_cursor (negação) são legítimos.
 - Varredura colunas documentadas (tabelas | `col` | TIPO) × schema_pg.sql/DDL em código: tudo existe (Kaguya digest vive em digest.py, DDL no código). Sem erros novos.
+- Leitura frase a frase de agents/lucy/AGENTS.md: digest sai por send_notification (não só Telegram), MOTOR_LUCY_DIGEST e regra de falha/persistência documentados; scheduler/AGENTS.md dizia 'labels/arquivo' (não arquiva).
