@@ -22,11 +22,13 @@ from __future__ import annotations
 import os
 from typing import Iterable
 
+# Marcador de "arquivos soltos na raiz do vault" (não há pasta com esse nome).
 ROOT = "."   # "arquivos soltos na raiz do vault"
 
 
 def parse(raw: str) -> tuple[str, ...]:
     """``"dev, wiki_work/notes,."`` → ``("dev", "wiki_work/notes", ".")`` (sem repetição, sem barras nas pontas)."""
+    # `dict.fromkeys` remove repetidos mantendo a ordem em que o usuário escreveu.
     out: list[str] = []
     for part in (raw or "").split(","):
         item = part.strip()
@@ -46,6 +48,7 @@ def env_scope() -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 def matches(rel: str, prefixes: Iterable[str]) -> bool:
     """O caminho cai dentro de alguma das pastas? ``.`` (ROOT) vale para arquivos soltos na raiz."""
+    # Comparação sem diferenciar maiúsculas (Windows/Obsidian); casa a pasta inteira ou um arquivo dentro dela.
     low = (rel or "").lower()
     for p in prefixes:
         if p == ROOT:
@@ -69,6 +72,7 @@ def is_readonly(rel: str, readonly: tuple[str, ...]) -> bool:
 def row_in_scope(row: dict, include: tuple[str, ...]) -> bool:
     """A nota entra no espelho? Vale o caminho rastreado (``git_path``) e, se a nota foi movida, também o caminho atual:
     nota movida para fora das pastas espelhadas fica quieta (o arquivo no repositório não é tocado)."""
+    # `git_path` é onde a nota está no repositório; `path`, onde está agora no Caderno. As duas precisam estar no escopo.
     gp = row.get("git_path")
     return in_scope(gp or row["path"], include) and in_scope(row["path"], include)
 

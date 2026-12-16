@@ -11,6 +11,7 @@ from typing import Optional
 
 from agents.db import get_conn, run_select, run_dml
 
+# Passo entre posições: deixa folga para encaixar um contexto entre dois sem renumerar todos.
 _POSITION_STEP = 1000
 
 
@@ -33,6 +34,7 @@ def create_context(name: str, icon: Optional[str] = None) -> dict:
     Returns:
         ``{"status": "ok", "id": <int>}`` ou erro se o nome já existir.
     """
+    # Nome em branco não vale; e a checagem de duplicata ignora maiúsculas ("@Casa" = "@casa").
     if not name or not name.strip():
         return {"status": "error", "message": "O nome do contexto não pode ser vazio."}
     exists = run_select(
@@ -40,6 +42,7 @@ def create_context(name: str, icon: Optional[str] = None) -> dict:
     )
     if exists:
         return {"status": "error", "message": f"Já existe um contexto chamado '{name.strip()}'."}
+    # Posição e INSERT na mesma transação: o novo contexto vai para o fim da lista da sidebar.
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT COALESCE(MAX(position), 0) + %s FROM task_contexts", (_POSITION_STEP,))
@@ -69,10 +72,12 @@ def update_context(
     Returns:
         Dicionário de status.
     """
+    # PATCH parcial: monta o UPDATE só com os campos enviados (nada enviado = erro, para não gravar à toa).
     sets, params = [], {"id": context_id}
     if name is not None:
         if not name.strip():
             return {"status": "error", "message": "O nome do contexto não pode ser vazio."}
+        # Ao renomear, o próprio contexto não conta como duplicata (id <> atual).
         dup = run_select(
             "SELECT 1 FROM task_contexts WHERE LOWER(name) = LOWER(%(n)s) AND id <> %(id)s",
             {"n": name.strip(), "id": context_id},
@@ -90,6 +95,7 @@ def update_context(
     if not sets:
         return {"status": "error", "message": "Nada para atualizar."}
 
+    # Os nomes das colunas em `sets` vêm do código (nunca do usuário); os valores vão como parâmetros.
     affected = run_dml(f"UPDATE task_contexts SET {', '.join(sets)} WHERE id = %(id)s", params)
     if affected == 0:
         return {"status": "error", "message": "Contexto não encontrado."}

@@ -28,6 +28,7 @@ def _brl(valor) -> str:
         >>> _brl(1234.5)
         'R$ 1.234,50'
     """
+    # Formata no padrão americano e troca os separadores (via "§" para os dois não se confundirem no meio da troca).
     americano = f"{float(valor):,.2f}"  # 1,234.50
     return "R$ " + americano.replace(",", "§").replace(".", ",").replace("§", ".")
 
@@ -41,6 +42,7 @@ def _resolve(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória; transações apagadas simplesmente não aparecem.
     """
+    # Transação apagada (soft delete) não aparece na Memória.
     linhas = run_select(
         """
         SELECT t.id, t.name, t.valor, t.tipo, t.categoria, t.data::text AS dia
@@ -72,6 +74,7 @@ def _summary(person_id: str) -> dict:
     Returns:
         ``{"saldo": float, "transacoes": [...]}`` (até 10 transações, mais recentes primeiro).
     """
+    # As 10 transações mais recentes ligadas à pessoa (amostra para a tela).
     transacoes = run_select(
         """
         SELECT t.id, t.name, t.valor, t.tipo, t.categoria, t.data::text
@@ -82,6 +85,7 @@ def _summary(person_id: str) -> dict:
         """,
         {"pid": person_id},
     )
+    # Saldo considera TODAS as transações ligadas (não só as 10 acima): receita soma, despesa subtrai.
     saldo = run_select(
         """
         SELECT COALESCE(SUM(CASE WHEN t.tipo = 'Receita' THEN t.valor ELSE -t.valor END), 0) AS saldo
@@ -103,6 +107,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     Returns:
         ``[{person_id, date, text}]`` — uma linha por pessoa com transação.
     """
+    # Uma transação por pessoa: a mais recente.
     return run_select(
         """
         SELECT DISTINCT ON (pl.person_id) pl.person_id, t.data::text AS date, t.name AS text
@@ -114,6 +119,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     )
 
 
+# Contrato da Komi: liga as transações da Nami à Memória da pessoa (quem pagou/devia).
 LINK_TYPES = [
     {
         "entity_type": "transaction",

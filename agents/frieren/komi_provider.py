@@ -23,6 +23,7 @@ def _resolve(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória. A data é a de término, senão a de início, senão a de cadastro.
     """
+    # COALESCE escolhe a melhor data disponível: terminou > começou > cadastrou (livro nunca fica sem data na linha do tempo).
     linhas = run_select(
         """
         SELECT bk.id, bk.title, bk.author, bk.status,
@@ -53,6 +54,7 @@ def _summary(person_id: str) -> dict:
     Returns:
         ``{"livros": [{id, title, author, status, rating}, ...]}`` em ordem alfabética.
     """
+    # Livro apagado (soft delete) sai do resumo; a ordem alfabética deixa o bloco previsível.
     livros = run_select(
         """
         SELECT bk.id, bk.title, bk.author, bk.status, bk.rating
@@ -75,6 +77,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     Returns:
         ``[{person_id, date, text}]`` — uma linha por pessoa com livro vinculado.
     """
+    # Um livro por pessoa: o de data mais recente (o ORDER BY repete o COALESCE porque DISTINCT ON exige a mesma ordem).
     return run_select(
         """
         SELECT DISTINCT ON (pl.person_id) pl.person_id, bk.title AS text,
@@ -87,6 +90,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     )
 
 
+# Contrato da Komi: liga os livros da Frieren à Memória da pessoa (presente, empréstimo, leitura em conjunto).
 LINK_TYPES = [
     {
         "entity_type": "book",

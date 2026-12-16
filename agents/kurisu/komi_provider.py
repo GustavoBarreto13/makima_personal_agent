@@ -26,6 +26,7 @@ def _resolve(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória com o link para abrir a nota no Caderno. A data é a da última edição, no dia local.
     """
+    # `deleted_at IS NULL` deixa a lixeira de fora; os ids viram texto porque person_links guarda entity_id como string.
     linhas = run_select(
         "SELECT id, title, path, folder, preview, updated_at FROM kurisu_notes WHERE id = ANY(%(ids)s) AND deleted_at IS NULL",
         {"ids": [str(i) for i in ids]},
@@ -34,6 +35,7 @@ def _resolve(ids: list[str]) -> list[dict]:
         {
             "entity_id": r["id"],
             "title": r["title"] or "Sem título",
+            # Prévia da nota; sem prévia, mostra a pasta onde ela está.
             "snippet": (r["preview"] or r["folder"] or None),
             "date": r["updated_at"].astimezone(rules.SP).date().isoformat(),
             "deep_link": f"/kurisu#nota/{r['id']}",
@@ -52,6 +54,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     Returns:
         ``[{person_id, date, text}]`` — uma linha por pessoa citada.
     """
+    # DISTINCT ON + ORDER BY ... DESC pega só a nota editada mais recentemente por pessoa.
     linhas = run_select(
         """
         SELECT DISTINCT ON (pl.person_id) pl.person_id, n.updated_at, n.title
@@ -74,6 +77,7 @@ def _on_unlink(person_id: str, note_id: str) -> bool:
     Returns:
         ``True`` se o texto mudou.
     """
+    # Import dentro da função: tools_links também importa a Komi, e no topo isso formaria um ciclo.
     from agents.kurisu.notes.tools_links import strip_person_mention  # noqa: PLC0415 — evita ciclo no import
 
     return strip_person_mention(person_id, note_id)
@@ -95,6 +99,7 @@ def _on_merge(drop_id: str, keep_id: str, keep_name: str) -> int:
     return rewrite_person_mentions(drop_id, keep_id, keep_name)
 
 
+# Contrato da Komi: publicar este dicionário basta para o Caderno aparecer na Memória das pessoas citadas.
 LINK_TYPES = [
     {
         "entity_type": "kurisu_note", "agent": "kurisu", "label": "Caderno", "icon": "journal",

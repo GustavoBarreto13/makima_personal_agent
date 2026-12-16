@@ -23,6 +23,7 @@ def _resolve(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória, com o link para a página do filme.
     """
+    # Uma sessão do diário é o item da Memória; a nota ★ vira o resumo curto da linha.
     linhas = run_select(
         """
         SELECT d.id, d.movie_id, d.movie_title, d.watched_date::text AS dia, d.rating
@@ -52,6 +53,7 @@ def _summary(person_id: str) -> dict:
     Returns:
         ``{"filmes": [{id, movie_id, title, watched_date, rating, deep_link}, ...]}``.
     """
+    # Só as 10 sessões mais recentes: o resumo é uma amostra, não o histórico inteiro.
     sessoes = run_select(
         """
         SELECT d.id, d.movie_id, d.movie_title AS title, d.watched_date::text AS watched_date, d.rating
@@ -74,6 +76,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     Returns:
         ``[{person_id, date, text}]`` — uma linha por pessoa que foi acompanhante.
     """
+    # Uma linha por pessoa: a data da última sessão em que ela foi acompanhante ("há quanto tempo vimos filme juntos").
     return run_select(
         """
         SELECT DISTINCT ON (pl.person_id) pl.person_id, d.watched_date::text AS date, d.movie_title AS text
@@ -85,6 +88,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     )
 
 
+# Contrato da Komi: este dicionário liga as sessões de filme à Memória da pessoa (filtro por agente, resumo e "há quanto tempo").
 LINK_TYPES = [
     {
         "entity_type": "movie_diary_entry",
