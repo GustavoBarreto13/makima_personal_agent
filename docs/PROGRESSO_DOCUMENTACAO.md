@@ -100,3 +100,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Comentários internos (varredura de densidade, módulos ≥150 linhas): feitos `notifications/newsletter.py`, `agents/nami/tools_personal_loans.py`. Fila (menor densidade primeiro): kaguya/focus_stats.py, kaguya/tools_stats.py, notifications/store.py, journal/komi_provider.py, kaguya/tools_templates.py, journal/values_diagnosis.py, kaguya/komi_provider.py, journal/tools_stats.py, nami/tools_plan.py, scripts/clean_inbox_once.py, kurisu/counsel_chat.py… (reexecutar a varredura para a lista atual).
 - `agents/kaguya/focus_stats.py`: comentários inline (16/dez)
 - `agents/kaguya/tools_stats.py`: comentários inline (16/dez)
+- `agents/journal/komi_provider.py`: comentários inline (16/dez)

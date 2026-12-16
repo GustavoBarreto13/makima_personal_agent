@@ -31,6 +31,8 @@ def _ids_inteiros(ids: list[str]) -> list[int]:
     Returns:
         Os IDs numéricos.
     """
+    # `person_links.entity_id` é texto; o banco do diário usa inteiros. Valor não numérico é descartado
+    # (evita erro de conversão na query).
     return [int(i) for i in ids if str(i).isdigit()]
 
 
@@ -43,6 +45,7 @@ def _resolve_bullets(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória com o link para o dia do diário.
     """
+    # JOIN com a página para saber o dia do diário (usado na data e no link).
     linhas = run_select(
         """
         SELECT b.id, b.content, jp.date::text AS dia
@@ -53,8 +56,10 @@ def _resolve_bullets(ids: list[str]) -> list[dict]:
     )
     itens = []
     for r in linhas:
+        # `plain_text` tira a sintaxe dos tokens (@[Nome](komi:id)) para exibir só o texto legível.
         texto = plain_text(r["content"]).strip()
         itens.append({
+            # Título curto (80 caracteres); o trecho maior (240) vai em `snippet`.
             "entity_id": r["id"], "title": (texto[:80] + "…") if len(texto) > 80 else (texto or "Diário"),
             "snippet": texto[:240] or None, "date": r["dia"], "deep_link": f"/journal#dia/{r['dia']}",
             "context": "personal",
@@ -71,6 +76,7 @@ def _resolve_letters(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória com o link para a carta.
     """
+    # LEFT(body, 240) já corta no banco: não traz a carta inteira só para mostrar um trecho.
     linhas = run_select(
         """
         SELECT l.id, l.recipient, l.title, jp.date::text AS dia, LEFT(l.body, 240) AS trecho
@@ -89,6 +95,7 @@ def _resolve_letters(ids: list[str]) -> list[dict]:
     ]
 
 
+# Sufixo do título conforme o desfecho do não dito (guardado / acabou falando / deixou ir).
 _DESFECHO_NAO_DITO = {"kept": "", "said": " · acabei falando", "let_go": " · deixei ir"}
 
 
@@ -103,6 +110,7 @@ def _resolve_unsaid(ids: list[str]) -> list[dict]:
     Returns:
         Itens da Memória sem ``snippet``, com link para o não dito.
     """
+    # Privacidade: a query NEM LÊ o texto do não dito (só id, status e dia), então ele não vaza.
     linhas = run_select(
         """
         SELECT u.id, u.status, jp.date::text AS dia
@@ -132,6 +140,7 @@ def _summary_diary(person_id: str) -> dict:
     Returns:
         ``{"contagem": int, "trechos": [{id, bullet_id, content, texto, date, deep_link}, ...]}``.
     """
+    # Os 10 trechos mais recentes (dia decrescente, depois ordem dentro do dia).
     bullets = run_select(
         """
         SELECT b.id, b.content, jp.date::text AS date
@@ -143,6 +152,7 @@ def _summary_diary(person_id: str) -> dict:
         """,
         {"pid": person_id},
     )
+    # Total real de menções (o LIMIT 10 acima esconderia o número verdadeiro).
     total = run_select(
         "SELECT COUNT(*) AS n FROM person_links WHERE person_id = %(pid)s AND entity_type = 'journal_bullet'",
         {"pid": person_id},
@@ -151,6 +161,7 @@ def _summary_diary(person_id: str) -> dict:
         {**r, "bullet_id": r["id"], "texto": plain_text(r["content"]), "deep_link": f"/journal#dia/{r['date']}"}
         for r in bullets
     ]
+    # Sem resultado de contagem, cai para o tamanho da lista como valor de segurança.
     return {"contagem": int(total[0]["n"]) if total else len(trechos), "trechos": trechos}
 
 
@@ -186,6 +197,7 @@ def _last_activity(person_ids: list[str]) -> list[dict]:
     Returns:
         ``[{person_id, date, text}]`` — uma linha por pessoa citada.
     """
+    # DISTINCT ON + ORDER BY data decrescente = fica só a menção mais recente de cada pessoa.
     linhas = run_select(
         """
         SELECT DISTINCT ON (pl.person_id) pl.person_id, jp.date::text AS date, b.content AS text
@@ -214,13 +226,16 @@ def _on_unlink_bullet(person_id: str, bullet_id: str) -> bool:
         ``True`` se o texto mudou; ``False`` se a pessoa estava vinculada só por seleção explícita
         (sem menção no texto) — nesse caso o vínculo em ``person_links`` é o único a remover.
     """
+    # ID inválido ou bullet inexistente: nada a reescrever.
     if not str(bullet_id).isdigit():
         return False
     linhas = run_select("SELECT page_id, position, content, kind FROM journal_bullets WHERE id = %(id)s", {"id": int(bullet_id)})
     if not linhas:
         return False
     b = linhas[0]
+    # Troca o token "@[Bia](komi:<id>)" só pelo nome ("Bia"); `re.escape` protege o id dentro da regex.
     novo = re.sub(r"@\[([^\]\n]{1,80})\]\(komi:%s\)" % re.escape(person_id), r"\1", b["content"] or "")
+    # Texto igual = a pessoa estava vinculada sem menção no texto (seleção explícita).
     if novo == b["content"]:
         return False
     from agents.journal.tools import upsert_bullet  # noqa: PLC0415 — evita ciclo no import
@@ -238,8 +253,10 @@ def _on_merge(drop_id: str, keep_id: str, keep_name: str) -> int:
     Returns:
         Quantos textos (bullets + cartas) foram reescritos.
     """
+    # Padrão LIKE que acha qualquer token que aponte para a pessoa absorvida.
     padrao = f"%(komi:{drop_id})%"
     mudou = 0
+    # Uma única transação: ou reaponta tudo (bullets, cartas e menções) ou nada.
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("SELECT id, content FROM journal_bullets WHERE content LIKE %s", (padrao,))
         for bid, texto in cur.fetchall():
@@ -253,6 +270,7 @@ def _on_merge(drop_id: str, keep_id: str, keep_name: str) -> int:
     return mudou
 
 
+# Registro lido pela Komi (descoberta automática): descreve cada tipo de item do diário na Memória.
 LINK_TYPES = [
     {
         "entity_type": "journal_bullet", "agent": "violet", "label": "Diário", "icon": "journal",
