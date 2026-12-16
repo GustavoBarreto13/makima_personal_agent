@@ -209,7 +209,7 @@ def validate_birth(
 
     if ano is not None:
         ano = int(ano)
-        if ano < 1900 or ano > date.today().year:
+        if ano < 1900 or ano > today_sp().year:  # ano atual no fuso de SP, não o do servidor (UTC)
             raise ValueError(f"O ano {ano} é inválido para um nascimento.")
         # 29/02 só existe em ano bissexto — "29/02/1999" é uma data que nunca existiu.
         if (dia, mes) == (29, 2) and not calendar.isleap(ano):
