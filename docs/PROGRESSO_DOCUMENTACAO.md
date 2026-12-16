@@ -13,3 +13,8 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `scheduler/`, `hermes/`, `services/` — só conferidos para docstrings, não o conteúdo dos AGENTS.md contra o código.
 - ~~POSTGRES.md × schemas e API.md × rotas~~: feito em 16/12 (tabela `series_episode_watches`, 15 colunas e 15 rotas que faltavam). Conferido só por nome de tabela/coluna/rota, não por tipo/descrição.
 - Pré-existente: `webapp/backend/routers/hub.py:850` tem `SyntaxWarning` de escape inválido (`"\%"`); usar string crua.
+
+## Comentários inline (andamento)
+- Feitos: `agents/kurisu/notes/paths.py`, `rules.py`, `pages/kurisu/components/LinkEntityDialog.tsx`.
+- Próximos (menor densidade): `pages/design/widgets/HabitWidgets.tsx`, `pages/marin|akane/screens/Lists.tsx`, `pages/design/views/Components.tsx`, `pages/violet/screens/Tutor.tsx`, `pages/nami/screens/{Budgets,Loans,Installments,Home,Shopping}.tsx`.
+- `tsc` não está instalado neste ambiente (sem `node_modules`): edições no frontend são só comentários e não foram compiladas.
