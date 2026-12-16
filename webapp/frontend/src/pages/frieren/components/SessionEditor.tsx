@@ -12,6 +12,7 @@ import type { Session } from '../types'
 
 export function SessionEditor({ session, onClose }: { session: Session; onClose: () => void }) {
   const frieren = useFrieren()
+  // Estado local do formulário, começando pelos valores atuais da sessão; `page` é null enquanto o campo está vazio.
   const [page, setPage] = useState<number | null>(session.page)
   const [date, setDate] = useState(session.date)
   const [note, setNote] = useState(session.note)
@@ -21,15 +22,19 @@ export function SessionEditor({ session, onClose }: { session: Session; onClose:
   // Posição em que a sessão começou: page_end − avanço da sessão.
   const onde = stoppedLabel(session.unit)
   const start = session.page - session.pages
+  // `dirty` faz o modal pedir confirmação antes de fechar se houver alteração não salva.
   const dirty = page !== session.page || date !== session.date || note !== session.note
 
   const submit = async () => {
+    // Validações na ordem em que o usuário preenche; a primeira que falha mostra o erro no campo certo e para.
     if (page === null || !Number.isInteger(page)) { setError({ field: 'page', message: 'Informe onde você parou.' }); return }
     if (page < start) { setError({ field: 'page', message: `A sessão começou ${onde} ${start}.` }); return }
     if (!date) { setError({ field: 'date', message: 'Escolha o dia.' }); return }
+    // Datas ISO comparam como texto; `frieren.today` é o dia local (São Paulo), então "futuro" não erra depois das 21h.
     if (date > frieren.today) { setError({ field: 'date', message: 'A data não pode ser no futuro.' }); return }
     setSaving(true)
     try {
+      // Só mandamos a posição; o servidor recalcula quantas páginas a sessão avançou (por isso `start` serve de piso).
       await frierenApi.updateSession(session.bookId, session.id, { current_page: page, session_notes: note.trim(), log_date: date })
       frieren.reload()
       toast('Sessão atualizada', { tone: 'success' })
@@ -47,6 +52,7 @@ export function SessionEditor({ session, onClose }: { session: Session; onClose:
       onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}
     >
+      {/* Ctrl/Cmd + Enter salva de qualquer campo do formulário */}
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
         <div className="ds-cols2">
           <Field label={`Parou ${onde}`} error={error?.field === 'page' ? error.message : null} hint={`Começou ${onde} ${start}.`}>

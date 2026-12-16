@@ -13,9 +13,11 @@ import { komiApi } from '../../komiApi'
 import { useLoad } from '../../lib/useLoad'
 import type { PersonRow, SummaryPoint } from '../../types'
 
+// Espaço que o resumo cobre: tudo, só pessoal ou só trabalho (só faz sentido escolher para quem é "ambos").
 type Scope = 'all' | 'personal' | 'work'
 
 function Points({ title, points, open }: { title: string; points: SummaryPoint[]; open: (link: string) => void }) {
+  // Sem pontos, o bloco inteiro some (título incluído), em vez de mostrar uma seção vazia.
   if (!points.length) return null
   return (
     <div className="km-sum-block">
@@ -24,6 +26,7 @@ function Points({ title, points, open }: { title: string; points: SummaryPoint[]
         {points.map((p, i) => (
           <li key={i}>
             {p.texto}{' '}
+            {/* Cada fonte vira um número clicável [1], [2]… que leva ao item de onde a IA tirou a informação */}
             {p.fontes.map((f, n) => (
               <button key={n} type="button" className="km-cite" title={f.title} aria-label={`Fonte: ${f.title}`} onClick={() => open(f.deep_link)}>{n + 1}</button>
             ))}
@@ -38,10 +41,13 @@ export function SummaryCard({ person }: { person: PersonRow }) {
   const komi = useKomi()
   const navigate = useNavigate()
   const [scope, setScope] = useState<Scope>('all')
+  // `busy` trava o botão enquanto a IA lê a memória (chamada demorada); `failure` guarda o erro para mostrar na tela.
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // Lê só o resumo JÁ guardado (não chama a IA); `komi.rev` faz recarregar quando a memória da pessoa muda.
   const { state, retry } = useLoad(() => komiApi.summary(person.id, scope), [person.id, scope, komi.rev])
 
+  // Link vazio (fonte sem destino) não navega; o resto usa o roteador interno do app.
   const open = (link: string) => { if (link) navigate(link) }
 
   const generate = async (force: boolean) => {
@@ -49,6 +55,7 @@ export function SummaryCard({ person }: { person: PersonRow }) {
     setFailure(null)
     try {
       const r = await komiApi.generateSummary(person.id, scope, force)
+      // Memória vazia: nada a resumir. Se a IA sugeriu anotações, avisa que elas esperam aceite na aba Anotações.
       if (r.empty) toast(r.message ?? 'Ainda não há nada na memória para resumir.')
       else if (r.suggestions_created) toast(`${r.suggestions_created} ${r.suggestions_created === 1 ? 'sugestão de anotação' : 'sugestões de anotação'} na aba Anotações`, { tone: 'success' })
       komi.reload()
@@ -58,6 +65,7 @@ export function SummaryCard({ person }: { person: PersonRow }) {
     setBusy(false)
   }
 
+  // O erro de leitura substitui o cartão; o de GERAÇÃO (failure) aparece dentro dele, sem perder o resumo antigo.
   if (state.status === 'error') return <div className="ds-card km-sum"><ErrorState title="Não foi possível ler o resumo" onRetry={retry} /></div>
   const s = state.status === 'ok' ? state.data : null
   const summary = s?.summary ?? null
@@ -74,6 +82,7 @@ export function SummaryCard({ person }: { person: PersonRow }) {
             onChange={setScope}
           />
         )}
+        {/* `force` só quando já há resumo e ele está em dia: o usuário pediu para refazer à força algo que não está desatualizado */}
         <Button size="sm" icon={summary ? 'refresh' : 'sparkles'} disabled={busy} onClick={() => void generate(!!summary && s?.stale === false)}>
           {busy ? 'Lendo a memória…' : summary ? 'Atualizar' : 'Gerar resumo'}
         </Button>

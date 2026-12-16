@@ -11,6 +11,7 @@ import { useKaguya } from '../context'
 import { fmtMinutes } from '../lib/taskView'
 import { useLoad } from '../lib/useLoad'
 
+// Períodos oferecidos no seletor; o valor é só um rótulo interno, o intervalo real é calculado em `periodStart`.
 type Period = 'week' | 'month' | 'year' | 'all'
 const PERIODS: { value: Period; label: string }[] = [
   { value: 'week', label: '7 dias' }, { value: 'month', label: '30 dias' }, { value: 'year', label: 'Este ano' }, { value: 'all', label: 'Tudo' },
@@ -18,6 +19,7 @@ const PERIODS: { value: Period; label: string }[] = [
 
 /** Início do período a partir do dia local de hoje (nunca do relógio do servidor). */
 export function periodStart(period: Period, today: string): string {
+  // `-6` e `-29` porque o dia de hoje já conta: "7 dias" = hoje + os 6 anteriores.
   if (period === 'week') return addDaysISO(today, -6)
   if (period === 'month') return addDaysISO(today, -29)
   if (period === 'year') return `${today.slice(0, 4)}-01-01`
@@ -27,7 +29,10 @@ export function periodStart(period: Period, today: string): string {
 export function Focus() {
   const k = useKaguya()
   const [period, setPeriod] = useState<Period>('month')
+  // O mapa de calor é sempre do ano corrente, independente do período escolhido nos números.
   const year = Number(k.today.slice(0, 4))
+  // Três chamadas em paralelo (estatísticas, mapa do ano, conquistas): a tela demora o tempo da mais lenta, não a soma.
+  // Recarrega ao mudar o período, o dia ou `k.rev` (sobe quando uma sessão de foco termina em outro lugar do app).
   const { state, retry } = useLoad(async () => {
     const [stats, heat, ach] = await Promise.all([
       kaguyaApi.focus.stats(periodStart(period, k.today), k.today),
@@ -47,6 +52,7 @@ export function Focus() {
 
       {state.status === 'loading' && <LoadingState variant="stat" count={4} />}
       {state.status === 'error' && <ErrorState onRetry={retry} />}
+      {/* Função anônima chamada na hora: permite declarar variáveis locais (stats, o) antes de devolver o JSX */}
       {state.status === 'ok' && (() => {
         const { stats, heat, ach } = state.data
         const o = stats.outcome
@@ -63,6 +69,7 @@ export function Focus() {
 
             <section aria-labelledby="kn-f-year">
               <SectionHeader id="kn-f-year" title={`O ano em minutos — ${year}`} />
+              {/* Limiares em minutos: 1 (qualquer foco), 25 (um pomodoro), 60 e 120 definem as 4 cores de intensidade */}
               <Heatmap year={year} daily={heat.map((d) => ({ date: d.date, value: d.total_min }))} today={k.today} thresholds={[1, 25, 60, 120]} formatValue={(v) => fmtMinutes(v)} label={`Minutos de foco por dia em ${year}`} />
             </section>
 
@@ -80,6 +87,7 @@ export function Focus() {
                 <div><dd className="ds-num">{o.abandoned}</dd><dt>abandonadas</dt></div>
                 <div><dd className="ds-num">{o.avg_min_before_quit != null ? `${o.avg_min_before_quit}min` : '—'}</dd><dt>tempo médio antes de largar</dt></div>
               </dl>
+              {/* Motivos escritos ao desistir de uma sessão; só aparece se houve algum */}
               {stats.recent_reasons.length > 0 && (
                 <ul className="kn-sublist" aria-label="Motivos recentes">
                   {stats.recent_reasons.map((r, i) => <li key={i}><span className="ds-mono">{fmtDate(r.date)}</span><span>“{r.reason}”</span></li>)}
