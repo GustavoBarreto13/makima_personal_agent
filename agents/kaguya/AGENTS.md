@@ -382,7 +382,7 @@ de hábito agora é o evento no Google Calendar, com os dias/horário certos.
 Um **experimento** é uma prática testável COM PRAZO ("Vou [ação] por [duração]"), com check-ins
 periódicos (fez? / sensação 1–5 / nota) cuja **aderência perdoa falhas**. Difere do hábito
 (contínuo, sem fim): tem início/fim, pode ser **pausado/retomado** e encerra com uma **revisão**
-(veredicto `persist`/`pause`/`pivot` + aprendizado). **Webapp-first**: nesta fatia NENHUMA função
+(veredicto `persist`/`pause`/`pivot` + aprendizado). **Webapp-first** na época da spec 029 (desde a spec 075 o `toolset.py` também expõe estas tools ao Hermes — ver 'Toolset do Hermes'): nesta fatia NENHUMA função
 é registrada no agente ADK (research D6) — `tools.py` só re-exporta, marcando o ponto de extensão.
 
 Motor **puro** (`experiment_adherence.py`, sem banco): `summary(start_date, end_date, cadence,
@@ -428,7 +428,7 @@ escrito; `scripts/migrate_kaguya_experiment_series.py` converte os vínculos de 
 Uma **meta** é a camada de **direção** com prazo à qual os experimentos/tarefas/hábitos (os
 "movimentos") se vinculam. O progresso combina uma **métrica-alvo** (atual/alvo) e **marcos**
 (concluídos/total), encerra com uma **revisão** (desfecho `achieved`/`missed`/`revise` +
-aprendizado). **Webapp-first**: sem tool no ADK nesta fatia (D8) — `tools.py` só re-exporta.
+aprendizado). **Webapp-first** na época (D8; desde a spec 075 o `toolset.py` expõe `create_goal`…`review_goal` ao Hermes, mas o agente ADK legado segue sem elas) — `tools.py` só re-exporta.
 
 Motor **puro** (`goal_progress.py`, sem banco): `progress(metric_target, metric_current,
 milestones_done, milestones_total)` devolve `metric_pct`/`milestones_pct`/`progress_pct` (média das
@@ -513,7 +513,7 @@ Persistência: 1 tabela nova (`goal_external_links`) + 2 colunas (`goals.metric_
 Ciclo pomodoro: o usuário inicia uma **sessão de foco** (ligada a uma tarefa, a um hábito, ou
 avulsa), escolhe a duração (presets 25/5, 50/10 ou custom — lembrada em `focus_prefs`, tabela
 de 1 linha), e a sessão fica ativa até ser concluída, cancelada, ou fechada automaticamente por
-**abandono**. **Webapp-only**: sem tool ADK (mesma decisão de 024/029/030/035/036).
+**abandono**. **Webapp-only** no agente ADK (mesma decisão de 024/029/030/035/036); desde a spec 075 o `toolset.py` expõe ao Hermes `start/finish/cancel_focus_session`, `get_active_focus_session`, `get_focus_today` e `get_focus_stats`.
 
 **Nada persistido derivado** (mesmo princípio de `goal_progress`/`habit_strength`/
 `experiment_adherence`): o único dado gravado é o registro bruto (`focus_sessions` —
@@ -566,7 +566,7 @@ produto da spec 062 para manter o princípio "nada persistido derivado" intacto)
 
 - **Árvore por sessão** — a espécie é **derivada** da duração (nunca escolhida): `<20min`
   broto, `20–40` pequena, `40–70` média, `70+` grande; `cancelled`/`abandoned` vira árvore
-  **murcha**. Lógica no frontend (`ui/FocusTree.tsx::treeSpecies`), puramente visual — nenhum
+  **murcha**. Lógica no frontend (`components/FocusTree.tsx::treeSpecies`), puramente visual — nenhum
   campo "species" existe no backend.
 - **Streak** — `focus_stats.current_streak(day_totals, today)`: dias consecutivos com pelo
   menos uma sessão concluída. Se hoje ainda não tem sessão, conta a partir de ontem (não quebra
@@ -917,6 +917,8 @@ pede a data em texto livre (Telegram não tem seletor nativo).
 > Metas (spec 030) e Foco/Pomodoro (spec 037) não registram nenhuma função no ADK nesta fatia —
 > existem só na camada de lógica + router REST. `tools.py` re-exporta os nomes marcando o ponto
 > de extensão futuro.
+>
+> **Atualização (spec 075):** o `toolset.py` (Hermes/MCP) hoje expõe experimentos, metas e foco; só as views de Kanban (024) e a revisão semanal (035) continuam sem tool.
 
 ### Cross-agent: pagamento atômico
 
