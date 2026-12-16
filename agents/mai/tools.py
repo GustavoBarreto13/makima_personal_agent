@@ -457,6 +457,8 @@ def start_rewatch(series_id: str) -> dict:
         return _err(f"Só é possível iniciar rewatch de séries concluídas ('{s['title']}' está como '{s.get('status')}')")
 
     current_cycle = int(s.get("current_cycle") or 1)
+    # O novo ciclo precisa ser maior que qualquer um já usado (diário ou checkboxes),
+    # senão o histórico de uma rodada antiga se misturaria com a nova.
     max_rows = run_select(
         """
         SELECT GREATEST(
@@ -469,6 +471,7 @@ def start_rewatch(series_id: str) -> dict:
     max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
     new_cycle = max(current_cycle, max_logged) + 1
 
+    # Zera só o contador da rodada; series_episodes.watched (1ª vez) fica intacto.
     run_dml(
         """
         UPDATE series
@@ -853,13 +856,17 @@ def get_currently_watching() -> dict:
         (),
     )
 
+    # Para cada série calculamos o "próximo episódio" (usado pela barra do app).
     result = []
     for r in rows:
         s = dict(r)
         if s.get("date_started"):
             s["date_started"] = str(s["date_started"])
 
+        # Datas viram texto porque o JSON não serializa objetos date.
         if s.get("is_rewatching"):
+            # Reassistida: próximo = primeiro episódio SEM linha em series_episode_watches
+            # no ciclo atual (LEFT JOIN + IS NULL), pois o `watched` da tabela é da 1ª vez.
             ne_rows = run_select(
                 """
                 SELECT e.season_number, e.episode_number, e.title, e.air_date, e.still_url, e.airing_status
@@ -876,6 +883,7 @@ def get_currently_watching() -> dict:
                 (int(s.get("current_cycle") or 1), s["id"]),
             )
         else:
+            # 1ª assistida: primeiro episódio ainda não marcado.
             ne_rows = run_select(
                 """
                 SELECT season_number, episode_number, title, air_date, still_url, airing_status

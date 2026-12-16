@@ -160,3 +160,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/komi/AGENTS.md: relido contra o código — 34 tools do TOOLS = 34 documentadas (sem sobra nem falta); módulos listados existem (komi_sync removido citado como histórico; komi_testing vive em tests/agents)
 - webapp/frontend/src/pages/kaguya/components/NewTaskModal.tsx: comentários na criação em etapas (precedência campo × título, PATCH posterior); Today.tsx conferido (cabeçalho cobre)
 - agents/mai/tools.py: comentários em set_episode_watched e set_season_watched (rewatch por ciclo, COUNT, fuso, cumulativo)
+- agents/mai/tools.py: comentários em get_currently_watching e start_rewatch; list_series e search_series conferidas (já comentadas)
