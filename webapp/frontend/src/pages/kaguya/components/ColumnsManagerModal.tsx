@@ -11,16 +11,21 @@ import { kaguyaApi } from '../api'
 import { KIND_OPTIONS, initialKindChoice, kindHint, type KindChoice } from '../lib/columnKinds'
 import type { Column } from '../types'
 
+// Extrai uma mensagem legível do erro; ignora o genérico "HTTP 500" (não ajuda quem usa) e cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
 /** Uma linha editável: `id` é o da coluna no servidor (`null` = ainda não criada); `key` é estável para a lista. */
 interface Row { key: string; id: number | null; name: string; isDone: boolean; kind: KindChoice; orig?: { name: string; isDone: boolean; kind: KindChoice } }
 
+// Converte a coluna vinda do servidor em linha editável, guardando o estado original (`orig`)
+// para depois saber o que mudou e só enviar o necessário.
 const fromColumn = (c: Column): Row => {
   const kind = initialKindChoice(c.kind)
   return { key: `c${c.id}`, id: c.id, name: c.name, isDone: c.is_done_column, kind, orig: { name: c.name, isDone: c.is_done_column, kind } }
 }
 
+// Uma linha arrastável (dnd-kit): alça, nome, subir/descer, excluir, toggle "Concluídas" e tipo.
+// O seletor de tipo só aparece se a coluna NÃO é a de concluídas (essa tem tipo fixo).
 function SortableRow({ row, index, total, onChange, onMove, onRemove }: {
   row: Row; index: number; total: number
   onChange: (patch: Partial<Row>) => void; onMove: (to: number) => void; onRemove: () => void
@@ -49,16 +54,19 @@ function SortableRow({ row, index, total, onChange, onMove, onRemove }: {
   )
 }
 
+// Modal principal: mantém tudo em memória (`rows`, `removed`) e só fala com o servidor ao clicar em Salvar.
 export function ColumnsManagerModal({ columns, projectId, onClose, onSaved }: { columns: Column[]; projectId: number; onClose: () => void; onSaved: () => void }) {
   const [rows, setRows] = useState<Row[]>(() => columns.map(fromColumn))
   const [removed, setRemoved] = useState<Row[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  // O arrasto com mouse só começa após 5px (evita arrastar sem querer ao clicar); o teclado também funciona (acessibilidade).
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  // "Sujo" = há algo a salvar (exclusão, coluna nova, ordem diferente ou campo editado); controla o aviso ao fechar e o botão Salvar.
   const original = columns.map((c) => c.id).join(',')
   const dirty = removed.length > 0 || rows.map((r) => r.id ?? 'novo').join(',') !== original
     || rows.some((r) => r.id == null || (r.orig && (r.name !== r.orig.name || r.isDone !== r.orig.isDone || r.kind !== r.orig.kind)))
@@ -68,14 +76,18 @@ export function ColumnsManagerModal({ columns, projectId, onClose, onSaved }: { 
     // Só existe uma coluna de concluídas por lista: ligar aqui desliga as outras na tela.
     return { ...r, ...p }
   }).map((r) => (p.isDone && r.key !== key ? { ...r, isDone: false } : r)))
+  // Reordena a lista local (usado pelos botões subir/descer e pelo arrastar).
   const move = (from: number, to: number) => setRows((rs) => arrayMove(rs, from, to))
+  // Ao soltar a linha: descobre origem/destino pelas chaves e move.
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return
     const from = rows.findIndex((r) => r.key === e.active.id)
     const to = rows.findIndex((r) => r.key === e.over!.id)
     if (from >= 0 && to >= 0) move(from, to)
   }
+  // Linha nova sem `id` (ainda não existe no servidor); a chave usa Date.now para ser única na lista.
   const add = () => setRows((rs) => [...rs, { key: `n${Date.now()}${rs.length}`, id: null, name: '', isDone: false, kind: 'auto' }])
+  // Pede confirmação e só marca a exclusão em memória; coluna nunca salva (sem id) nem precisa ir ao servidor.
   const remove = async (row: Row) => {
     const ok = await confirm({ title: `Excluir a coluna “${row.name || 'sem nome'}”?`, body: 'As tarefas dela não são apagadas: voltam para a primeira coluna do quadro. A exclusão vale ao salvar.', confirmLabel: 'Excluir coluna', danger: true })
     if (!ok) return
@@ -83,11 +95,13 @@ export function ColumnsManagerModal({ columns, projectId, onClose, onSaved }: { 
     if (row.id != null) setRemoved((rm) => [...rm, row])
   }
 
+  // Salva em ordem segura: excluir → editar → criar → reordenar. Em falha recarrega o quadro, pois parte pode já ter sido gravada.
   const save = async () => {
     if (rows.some((r) => !r.name.trim())) { setError('Toda coluna precisa de um nome.'); return }
     setSaving(true)
     setError('')
     try {
+      // O servidor responde {status:'error'} em vez de lançar; viramos isso em exceção para cair no catch.
       const check = (r: { status?: string; message?: string }) => { if (r.status === 'error') throw new Error(r.message ?? 'Não foi possível salvar as colunas.') }
       for (const r of removed) check(await kaguyaApi.deleteColumn(r.id as number))
       const changed = rows.filter((r) => r.id != null && r.orig && (r.name !== r.orig.name || r.isDone !== r.orig.isDone || r.kind !== r.orig.kind))

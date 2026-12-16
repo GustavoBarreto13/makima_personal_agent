@@ -10,6 +10,7 @@ import { frierenApi } from '../frierenApi'
 import { useLoad } from '../lib/useLoad'
 import type { Bullet, BulletColor } from '../types'
 
+// As 5 cores possíveis de uma marcação; `value` é o que o servidor guarda e `label` o que a pessoa lê.
 export const BULLET_COLORS: { value: BulletColor; label: string }[] = [
   { value: 'rosa', label: 'Rosa' },
   { value: 'amarelo', label: 'Amarelo' },
@@ -41,6 +42,7 @@ function ColorPick({ value, onChange }: { value: BulletColor; onChange: (c: Bull
 /** Página como texto do campo → número ou null (vazio = sem página). */
 const toPage = (s: string): number | null => (s.trim() ? Math.max(1, Math.round(Number(s))) : null)
 
+// Uma marcação na lista: modo leitura por padrão; "editando" troca por formulário (Ctrl+Enter salva, Esc cancela).
 function MarkRow({ mark, onChanged }: { mark: Bullet; onChanged: () => void }) {
   const [editing, setEditing] = useState(false)
   const [content, setContent] = useState(mark.content)
@@ -56,6 +58,7 @@ function MarkRow({ mark, onChanged }: { mark: Bullet; onChanged: () => void }) {
     } catch { toast('Não foi possível salvar a marcação.', { tone: 'error' }) }
   }
 
+  // Exclui já e oferece Desfazer, em vez de pedir confirmação antes (mais rápido e reversível).
   const remove = async () => {
     try {
       await frierenApi.deleteBullet(mark.id)
@@ -99,7 +102,9 @@ function MarkRow({ mark, onChanged }: { mark: Bullet; onChanged: () => void }) {
   )
 }
 
+// Aba de marcações do livro: formulário de nova marcação no topo e a lista abaixo.
 export function BookMarks({ bookId }: { bookId: string }) {
+  // `tick` é só um contador: mudar o valor força a lista a ser buscada de novo no servidor.
   const [tick, setTick] = useState(0)
   const { state, retry } = useLoad(() => frierenApi.bullets(bookId), [bookId, tick])
   const [content, setContent] = useState('')

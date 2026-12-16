@@ -16,10 +16,13 @@ import { CardDialog } from './CardDialog'
 import { useNoteCompletion } from './useNoteCompletion'
 import './sectionEditor.css'
 
+// Estado do salvamento mostrado ao lado do editor: salvo, salvando (há texto pendente) ou erro.
 type Status = 'saved' | 'dirty' | 'error'
 const LABEL: Record<Status, string> = { saved: 'Salvo no Caderno', dirty: 'Salvando…', error: 'Não salvou' }
+// Identifica ESTE editor nos avisos entre editores da mesma nota, para ele não reagir ao próprio salvamento.
 const ME = 'full'
 
+// Abre (ou cria) a nota do item e a edita inteira; grava sozinho com atraso (debounce) pelo NoteSaver.
 export function FullNoteEditor({ agent, type, id }: { agent: string; type: string; id: string }) {
   const editorRef = useRef<NoteEditorHandle>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -28,11 +31,13 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
   const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
   const [tries, setTries] = useState(0)
   const { data, preview } = useNoteCompletion()
+  // Cartões (callouts) abrem num diálogo próprio; useMemo mantém a mesma referência para o editor não recriar.
   const cards = useMemo(() => ({ onEdit: (key: CardKey, inner: string) => setCard({ key, inner }) }), [])
 
   const saver = useMemo(() => new NoteSaver({
     save: (nid, text, base) => kurisuApi.saveText(nid, text, base),
     hash: async () => null,
+    // Resultado de cada tentativa de salvar: ok/fila → "salvo"; conflito → mostra a versão do servidor; senão erro.
     onOutcome: (nid, o) => {
       if (o.kind === 'saved' || o.kind === 'queued') {
         setStatus('saved')
@@ -63,7 +68,7 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
     return () => { alive = false }
   }, [agent, type, id, saver, tries])
 
-  // O campo de seção gravou: traz o texto novo para cá (se não há nada digitado aqui ainda).
+  // (efeito) O campo de seção gravou: traz o texto novo para cá (se não há nada digitado aqui ainda).
   useEffect(() => onItemNoteChanged(agent, type, id, ME, () => {
     const current = note
     if (!current) return
@@ -75,7 +80,9 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
     }).catch(() => undefined)
   }), [agent, type, id, note, saver])
 
+  // Chamado pelo editor a cada pausa na digitação (debounce); entrega o texto ao saver.
   const onChange = useCallback((nid: string, text: string) => { void saver.submit(nid, text) }, [saver])
+  // Ao digitar, marca "Salvando…" na hora, antes do debounce terminar.
   const onType = useCallback(() => setStatus((s) => (s === 'dirty' ? s : 'dirty')), [])
 
   if (load === 'loading') return <LoadingState />
