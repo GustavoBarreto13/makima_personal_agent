@@ -22,6 +22,10 @@ import time             # sleep() para o backoff exponencial do retry
 import uuid             # Gera IDs únicos para linhas no banco
 import logging          # Registra avisos e erros sem travar o programa
 from datetime import date
+
+# "Hoje" no fuso de São Paulo: o dia do servidor (UTC) já é o seguinte após as 21h locais
+# e marcaria episódios como lançados cedo demais.
+from agents.kaguya.tz import today_sp
 from typing import Optional
 
 # psycopg2 para executar queries SQL no PostgreSQL
@@ -298,7 +302,7 @@ def get_season(tmdb_id: int, season_number: int) -> Optional[dict]:
         if air_date:
             try:
                 ep_date = date.fromisoformat(air_date)
-                airing_status = "lancado" if ep_date <= date.today() else "agendado"
+                airing_status = "lancado" if ep_date <= today_sp() else "agendado"
             except ValueError:
                 # Data malformada — mantém airing_status como None
                 airing_status = None
@@ -353,7 +357,7 @@ def sync_seasons(
     Returns:
         Dict com contadores: seasons_synced, episodes_upserted, episodes_skipped.
     """
-    today = date.today()
+    today = today_sp()
     stats = {"seasons_synced": 0, "episodes_upserted": 0, "episodes_skipped": 0}
 
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
