@@ -157,3 +157,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/yato/tools_mobility.py: comentários (ordem canônica, chave cidade+UF, cascata da estratégia, escopos de cobertura)
 - agents/yato/tools.py: comentários (órfãos de datas, snapshot só na transição, prontidão, estorno atômico)
 - agents/kurisu/tutor.py: comentários (transação única, intervalo da nota, maestria anterior); mai/tools.py e coordinator/main.py: 0 funções sem docstring (conferido)
+- agents/komi/AGENTS.md: relido contra o código — 34 tools do TOOLS = 34 documentadas (sem sobra nem falta); módulos listados existem (komi_sync removido citado como histórico; komi_testing vive em tests/agents)
