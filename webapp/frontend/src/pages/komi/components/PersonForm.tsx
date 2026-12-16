@@ -22,15 +22,20 @@ import type { PersonDetail, Space } from '../types'
 export function PersonForm({ open, onClose }: { open: PersonFormOpen; onClose: () => void }) {
   const komi = useKomi()
   // Edição carrega o perfil completo (apelidos com id); o cadastro começa em branco.
+  // `detail`: perfil carregado (só na edição); o `[open.id]` recarrega se abrir outra pessoa.
   const detail = useLoad(async (): Promise<PersonDetail | null> => (open.mode === 'edit' ? komiApi.get(open.id) : null), [open.mode === 'edit' ? open.id : ''])
 
   if (open.mode === 'edit' && detail.state.status === 'loading') return <Modal title="Editar pessoa" onClose={onClose}><LoadingState variant="row" count={4} /></Modal>
   if (detail.state.status === 'error') return <Modal title="Editar pessoa" onClose={onClose}><ErrorState onRetry={detail.retry} /></Modal>
 
   const loaded = detail.state.status === 'ok' ? detail.state.data : null
+  // Relacionamento inicial: "outros" se existir; senão o primeiro da lista configurável.
   const defaultCategory = komi.categories.find((c) => c.slug === 'outros')?.slug ?? komi.categories[0]?.slug ?? 'outros'
+  // Quem cadastra de dentro do espaço Trabalho começa com a pessoa em Trabalho; nos demais, Pessoal.
   const startContext: Space = komi.prefs.space === 'work' ? 'work' : 'personal'
+  // Rascunho inicial: do perfil carregado (edição) ou em branco, com o nome já digitado na busca (cadastro).
   const initial = loaded ? draftFromDetail(loaded) : emptyPerson(open.mode === 'create' ? open.name ?? '' : '', startContext, defaultCategory)
+  // `key` força recriar o formulário (zerando o estado) ao trocar de pessoa; `aliasIds` mapeia apelido → id para poder remover.
   return <Form key={loaded?.perfil.id ?? 'new'} initial={initial} editingId={loaded?.perfil.id ?? null} aliasIds={loaded ? Object.fromEntries(loaded.aliases.map((a) => [a.alias.trim().toLowerCase(), a.id])) : {}} onClose={onClose} />
 }
 
@@ -40,16 +45,20 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
   const [d, setD] = useState<PersonDraft>(initial)
   const [error, setError] = useState<FormError | null>(null)
   const [saving, setSaving] = useState(false)
-  const [uploading, setUploading] = useState(false)
+  const [uploading, setUploading]  // true enquanto a foto está sendo enviada (trava o salvar)
+ = useState(false)
   // "Mais detalhes" já abre se a pessoa tem algum contato, cidade ou apelido preenchido.
   const [more, setMore] = useState(() => !!(initial.phone || initial.email || initial.instagram || initial.telegram || initial.city || initial.aliases.length))
+  // Referência ao <input type=file> escondido, aberto pelo botão "Adicionar foto".
   const fileRef = useRef<HTMLInputElement>(null)
 
   // Atualiza o rascunho e limpa o erro anterior.
   const set = (patch: Partial<PersonDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
   // Mensagem de erro só do campo indicado.
   const err = (field: FormError['field']) => (error?.field === field ? error.message : null)
+  // Houve alteração em relação ao rascunho inicial? (o Modal pergunta antes de descartar)
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
+  // Ano atual no fuso local (komi.today já é a data de São Paulo): é o limite máximo do ano de nascimento.
   const thisYear = Number(komi.today.slice(0, 4))
 
   // Envia a foto escolhida e guarda a URL no rascunho; zera o input para permitir escolher o mesmo arquivo de novo.
@@ -72,6 +81,8 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
     if (bad) { setError(bad); return }
     setSaving(true)
     try {
+      // Na edição: grava só o que mudou e ajusta apelidos (remove os que saíram, adiciona os novos).
+      // No cadastro: cria a pessoa e depois apelidos e datas; falha nesses extras é ignorada para não perder o cadastro.
       let id = editingId
       if (id) {
         const patch = toPatch(initial, d)

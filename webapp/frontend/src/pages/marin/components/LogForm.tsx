@@ -11,16 +11,20 @@ import { malLabel } from '../lib/score'
 import { STATUS } from '../lib/status'
 import { Poster } from './Poster'
 
+/** Modal "Logar episódio": escolhe o anime, o intervalo de episódios, o dia, a nota e uma linha sobre a sessão. */
 export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () => void }) {
   const marin = useMarin()
-  const [d, setD] = useState<LogDraft>(initial)
+  const [d, setD] = useState<LogDraft>(initial)  // rascunho da sessão; `initial` vem da linha rápida
   // A busca começa com o que foi digitado na linha rápida quando o anime não foi reconhecido.
   const [query, setQuery] = useState(initial.animeId ? '' : initial.title)
   const [error, setError] = useState<{ field: string; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
+  // Referência ao carrossel de pôsteres (precisamos dela para ligar a roda do mouse).
   const stripRef = useRef<HTMLDivElement>(null)
 
+  // Anime escolhido (null enquanto nenhum foi selecionado).
   const anime = marin.animes.find((a) => a.id === d.animeId) ?? null
+  // Atualiza campos do rascunho e apaga o erro anterior (o usuário já está corrigindo).
   const set = (patch: Partial<LogDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
 
   // Carrossel: resultados da busca (ou os candidatos), com o anime escolhido sempre visível no começo.
@@ -50,14 +54,21 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     set({ animeId: id, epStart: ep, epEnd: ep })
   }
 
+  // Logar um anime já completo inicia um rewatch (novo ciclo de assistir); o formulário avisa isso na dica.
   const willStartRewatch = !!anime && anime.status === 'completo' && !anime.isRewatching
+  // Próximo episódio sugerido pelo botão; em rewatch recomeça do 1.
   const nextEp = anime ? (nextEpisode(anime) ?? (willStartRewatch ? 1 : null)) : null
 
+  // Quantos episódios a sessão cobre (fim - início + 1); null se o intervalo está vazio ou invertido.
   const count = d.epStart !== null && d.epEnd !== null && d.epEnd >= d.epStart ? d.epEnd - d.epStart + 1 : null
+  // Comparar como JSON é o jeito simples de saber se algo mudou em relação ao rascunho inicial.
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
+  // Devolve a mensagem de erro só se ela for do campo pedido (cada Field mostra o seu).
   const err = (field: string) => (error?.field === field ? error.message : null)
+  // Converte o texto do campo em inteiro; vazio vira null (= sem número de episódio).
   const int = (v: string): number | null => (v === '' ? null : Math.round(Number(v)))
 
+  // Valida o rascunho (anime, episódios, data, nota) e só então salva; erro do servidor aparece no rodapé.
   const submit = async () => {
     const bad = validateDraft(d, anime, marin.today)
     if (bad) { setError(bad); return }
