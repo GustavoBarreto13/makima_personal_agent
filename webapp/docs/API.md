@@ -9,6 +9,11 @@ válido (obtido via `/auth/login`) — sem ele a resposta é **HTTP 401**.
 - `422` — validação Pydantic falhou (corpo com erros por campo)
 - `404` — recurso não encontrado
 
+**Campos dos corpos (POST/PATCH/PUT):** este documento lista rota, método e regra de negócio, **não** cada campo do
+corpo. A fonte única dos campos, tipos e valores padrão são os modelos Pydantic (`class ...Body(BaseModel)`) no topo de
+cada `webapp/backend/routers/<domínio>.py`; com o servidor no ar, o esquema completo sai em `/openapi.json`. Assim a
+doc não fica defasada a cada campo novo.
+
 ---
 
 ## Autenticação (`/auth/*`)
