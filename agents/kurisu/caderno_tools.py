@@ -11,6 +11,7 @@ continua somente leitura e não as recebe. Para o texto de livros, filmes, anime
 
 from __future__ import annotations
 
+# Teto de caracteres devolvidos por `ler_nota`: nota gigante não pode estourar o contexto do modelo.
 MAX_READ = 20000
 
 
@@ -20,9 +21,11 @@ def _find(nota: str) -> dict:
     ref = (nota or "").strip()
     if not ref:
         return {"status": "error", "message": "Faltou dizer qual nota. Use buscar_notas para achar o id."}
+    # 1ª tentativa: o texto pode ser um id ou caminho exato.
     got = tools.get_note(ref)
     if got.get("status") == "ok":
         return got
+    # 2ª tentativa: resolve como um [[link]] (título/nome de arquivo), o jeito natural de falar de uma nota.
     found = tools_links.resolve_link(ref).get("note")
     if found:
         return tools.get_note(found["id"])
@@ -32,7 +35,9 @@ def _find(nota: str) -> dict:
 def _append(note: dict, texto: str) -> dict:
     """Acrescenta o texto ao fim da nota (origem ``hermes``), sem substituir nada."""
     from agents.kurisu.notes import tools  # noqa: PLC0415
+    # rstrip + uma linha em branco: o texto novo vira um parágrafo próprio, sem colar no anterior.
     novo = note["body_md"].rstrip("\n") + "\n\n" + texto.strip("\n") + "\n"
+    # base_hash é a trava otimista: se alguém editou a nota nesse meio-tempo, não sobrescrevemos (conflito).
     r = tools.update_note(note["id"], body_md=novo, base_hash=note["content_hash"], source="hermes")
     if r.get("status") == "conflict":
         return {"status": "error", "message": "A nota mudou enquanto eu escrevia. Tente de novo."}
@@ -55,6 +60,7 @@ def buscar_notas(consulta: str, limite: int = 8) -> dict:
     from agents.kurisu.notes import tools  # noqa: PLC0415
     if not (consulta or "").strip():
         return {"status": "error", "message": "Faltou o que procurar."}
+    # Limita o limite a 1–20 para o modelo não pedir centenas de notas de uma vez.
     r = tools.search_notes(consulta, limit=max(1, min(int(limite or 8), 20)))
     if r.get("status") != "ok":
         return r
@@ -98,6 +104,7 @@ def criar_nota(titulo: str, texto: str = "", pasta: str = "") -> dict:
     if not (titulo or "").strip():
         return {"status": "error", "message": "Faltou o título da nota."}
     corpo = (texto or "").strip()
+    # Com texto, já abre a nota com o `# Título`; sem texto, `None` deixa o módulo de notas aplicar o modelo padrão.
     body = f"# {titulo.strip()}\n\n{corpo}\n" if corpo else None
     r = tools.create_note(title=titulo.strip(), folder=pasta or "", body=body, source="hermes")
     if r.get("status") != "ok":
@@ -143,6 +150,7 @@ def anexar_na_nota_do_dia(texto: str, data: str = "") -> dict:
     from agents.kurisu.notes import tools_links  # noqa: PLC0415
     if not (texto or "").strip():
         return {"status": "error", "message": "Faltou o texto a acrescentar."}
+    # `None` = hoje no fuso de São Paulo; daily_note cria a nota do dia se ela ainda não existir.
     d = tools_links.daily_note((data or "").strip() or None)
     if d.get("status") != "ok":
         return d
@@ -153,4 +161,5 @@ def anexar_na_nota_do_dia(texto: str, data: str = "") -> dict:
     return {"status": "ok", "id": n["id"], "title": n["title"], "path": n["path"]}
 
 
+# Lista que o registry do MCP junta ao domínio `kurisu`; só funções que acrescentam, nenhuma apaga.
 CADERNO_TOOLS = [buscar_notas, ler_nota, criar_nota, anexar_na_nota, anexar_na_nota_do_dia]

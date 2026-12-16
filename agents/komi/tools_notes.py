@@ -99,17 +99,20 @@ def add_person_note(person_id: str, text: str, kind: str = "nota", context: str 
     Returns:
         ``{"status": "ok", "id": int, "message": "..."}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Limpa espaços extras antes de validar: texto só de espaços conta como vazio.
     texto = naming.clean(text)
     if not texto:
         return {"status": "error", "message": "A anotação não pode ser vazia."}
     if kind not in KINDS:
         return {"status": "error", "message": f"Tipo inválido. Use: {', '.join(KINDS)}."}
     try:
+        # `with` fecha a transação sozinho: tudo-ou-nada se algo falhar no meio.
         with get_conn() as conn, conn.cursor() as cur:
             cur.execute("SELECT context FROM people WHERE id = %s AND deleted = FALSE", (person_id,))
             pessoa = cur.fetchone()
             if not pessoa:
                 return {"status": "error", "message": "Pessoa não encontrada."}
+            # Sem espaço informado, herda o da pessoa ("ambos" cai em pessoal).
             espaco = context or _contexto_padrao(valor(pessoa, 0, "context"))
             if espaco not in naming.SPACES:
                 return {"status": "error", "message": "Espaço inválido. Use 'personal' ou 'work'."}
@@ -119,6 +122,7 @@ def add_person_note(person_id: str, text: str, kind: str = "nota", context: str 
                 (person_id, naming.norm(texto)),
             )
             existente = cur.fetchone()
+            # Comparação por text_norm (sem caixa/acento) evita duplicar "Orquídeas" e "orquideas".
             if existente:
                 nota_id, situacao = valor(existente, 0, "id"), valor(existente, 1, "status")
                 if situacao == "ativa":
@@ -156,6 +160,7 @@ def list_person_notes(person_id: str, context: str | None = None, status: str | 
         return {"status": "error", "message": str(e)}
     if status is not None and status not in STATUSES:
         return {"status": "error", "message": f"Status inválido. Use: {', '.join(STATUSES)}."}
+    # Os filtros entram como trechos fixos de SQL; os VALORES vão sempre por parâmetro (sem injeção).
     filtro_ctx = "AND context = %(ctx)s" if alvo else ""
     filtro_status = "AND status = %(st)s" if status else "AND status IN ('ativa', 'sugerida')"
     try:
@@ -184,6 +189,7 @@ def update_person_note(note_id: int, text: str | None = None, kind: str | None =
     Returns:
         ``{"status": "ok", "message": "..."}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Monta o UPDATE só com os campos enviados (PATCH parcial): omitir um campo não o altera.
     sets: list[str] = []
     valores: list = []
     if text is not None:
@@ -204,6 +210,7 @@ def update_person_note(note_id: int, text: str | None = None, kind: str | None =
     valores.append(note_id)
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Guarda o texto antigo: a nota do Caderno precisa trocar a linha velha pela nova.
             antes = _anotacao(cur, note_id)
             cur.execute(f"UPDATE person_notes SET {', '.join(sets)}, updated_at = NOW() WHERE id = %s AND deleted = FALSE", valores)
             if cur.rowcount == 0:
@@ -252,12 +259,14 @@ def _marcar_apagada(note_id: int, apagada: bool) -> dict:
     """
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Lê ANTES de alterar, e sem filtrar `deleted`, porque o restaurar precisa achar a linha apagada.
             cur.execute("SELECT person_id, text, status FROM person_notes WHERE id = %s", (note_id,))
             r = cur.fetchone()
             cur.execute("UPDATE person_notes SET deleted = %s, updated_at = NOW() WHERE id = %s AND deleted = %s",
                         (apagada, note_id, not apagada))
             if cur.rowcount == 0:
                 return {"status": "error", "message": "Anotação não encontrada."}
+        # Só anotação ATIVA aparece na nota do Caderno; sugerida/descartada nunca foi escrita lá.
         if r and valor(r, 2, "status") == "ativa":
             if apagada:
                 _esquecer(valor(r, 0, "person_id"), valor(r, 1, "text"))
@@ -280,6 +289,7 @@ def accept_person_note(note_id: int, text: str | None = None, kind: str | None =
         ``{"status": "ok", "message": "..."}`` ou ``{"status": "error", "message": ...}`` se a
         anotação não existir ou não estiver mais como sugerida.
     """
+    # Editar e aceitar são dois passos: se a edição falhar, a sugestão continua sugerida.
     if text is not None or kind is not None:
         editado = update_person_note(note_id, text=text, kind=kind)
         if editado["status"] != "ok":
@@ -313,6 +323,7 @@ def _mudar_status(note_id: int, de: str, para: str, mensagem: str) -> dict:
     """
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # `AND status = de` garante a transição certa (aceitar só vale para sugerida) e evita corrida entre cliques.
             cur.execute(
                 "UPDATE person_notes SET status = %s, updated_at = NOW() WHERE id = %s AND status = %s AND deleted = FALSE",
                 (para, note_id, de),
@@ -350,9 +361,11 @@ def save_suggestions(person_id: str, suggestions: list[dict], context: str | Non
                 return {"status": "error", "message": "Pessoa não encontrada."}
             espaco = context if context in naming.SPACES else _contexto_padrao(valor(pessoa, 0, "context"))
             cur.execute("SELECT text_norm FROM person_notes WHERE person_id = %s AND deleted = FALSE", (person_id,))
+            # Inclui descartadas: o texto delas fica guardado justamente para a IA não repetir a ideia.
             conhecidas = {valor(r, 0, "text_norm") for r in cur.fetchall()}
             for s in suggestions:
                 texto = naming.clean(s.get("text"))
+                # Tipo desconhecido vindo da IA vira "nota" em vez de derrubar o lote inteiro.
                 tipo = s.get("kind") if s.get("kind") in KINDS else "nota"
                 if not texto or naming.norm(texto) in conhecidas:
                     puladas += 1
@@ -364,6 +377,7 @@ def save_suggestions(person_id: str, suggestions: list[dict], context: str | Non
                 )
                 conhecidas.add(naming.norm(texto))
                 criadas += 1
+        # Sugestão ainda não vai à nota do Caderno: só ao ser aceita (ver _mudar_status).
         return {"status": "ok", "created": criadas, "skipped": puladas}
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e)}
