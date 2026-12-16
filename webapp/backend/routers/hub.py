@@ -28,8 +28,9 @@ from pydantic import BaseModel, Field
 # calendar.monthrange calcula o último dia real do mês (evita 31 em meses de 30 dias).
 import calendar
 
-# date.today() é a base de todos os cálculos de período (mês corrente, ano corrente).
-from datetime import date
+# A base dos cálculos de período (mês/ano corrente) é a data de São Paulo (`today_sp`), nunca `date.today()`:
+# o servidor roda em UTC e, depois das 21h locais, `date.today()` já apontaria para o dia seguinte.
+from agents.kaguya.tz import today_sp
 
 # require_user valida o cookie de sessão e bloqueia rotas não autenticadas (401).
 from webapp.backend.deps import require_user
@@ -160,7 +161,7 @@ def _nami() -> dict:
           (saldo), mesmo princípio de isolamento do Hub, só que por stat.
     """
     # Limites do mês corrente: primeiro dia (day=1) e último dia real do mês.
-    hoje = date.today()
+    hoje = today_sp()
     mes_ini = hoje.replace(day=1).isoformat()
     # monthrange(ano, mes)[1] devolve o número de dias do mês (ex.: 30 em junho).
     ultimo_dia = calendar.monthrange(hoje.year, hoje.month)[1]
@@ -241,7 +242,7 @@ def _frieren() -> dict:
         FROM books
         WHERE status = 'lido'
           AND deleted = FALSE
-          AND EXTRACT(YEAR FROM updated_at) = EXTRACT(YEAR FROM CURRENT_DATE)
+          AND EXTRACT(YEAR FROM updated_at) = EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)
         """
     )
     n = int(rows2[0]["n"]) if rows2 else 0
@@ -278,7 +279,7 @@ def _komi() -> dict:
         JOIN people p ON p.id = pd.person_id
         WHERE p.deleted = FALSE
           AND lower(pd.label) LIKE '%aniver%'
-          AND EXTRACT(MONTH FROM pd.date) = EXTRACT(MONTH FROM CURRENT_DATE)
+          AND EXTRACT(MONTH FROM pd.date) = EXTRACT(MONTH FROM (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)
         """
     )
     n2 = int(rows2[0]["n"]) if rows2 else 0
@@ -303,7 +304,7 @@ def _violet() -> dict:
     from agents.journal.tools import get_stats as _journal_stats
 
     # get_stats devolve um dict com days_written e freq_per_week para o ano dado.
-    s = _journal_stats(year=date.today().year)
+    s = _journal_stats(year=today_sp().year)
     stat = _stat(str(s["days_written"]), "dias escritos")
     # Formata a frequência semanal com 1 casa decimal (ex.: "4.2/sem").
     stat2 = _stat(f'{s["freq_per_week"]:.1f}/sem', "por semana")
@@ -397,7 +398,7 @@ def _marin() -> dict:
         """
         SELECT COUNT(*) AS n
         FROM watch_logs
-        WHERE watched_date >= CURRENT_DATE - 7
+        WHERE watched_date >= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date - 7
         """
     )
     n2 = int(rows2[0]["n"]) if rows2 else 0
