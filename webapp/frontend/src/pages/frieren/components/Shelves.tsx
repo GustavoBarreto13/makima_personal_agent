@@ -57,6 +57,7 @@ export function ReadingStrip({ reading }: { reading: HomeData['reading'] }) {
       <SectionHeader title="Lendo agora" id="fr-now" action={<Button variant="ghost" size="sm" iconRight="right" onClick={() => frieren.goto('catalog')}>Biblioteca</Button>} />
       <div className="fr-strip">
         {reading.map((b) => {
+          // Fração lida (0–1) para a faixa na capa; sem total de páginas (ex.: audiolivro/mangá em capítulos) não há faixa (null).
           const progress = b.total_pages ? Math.min(1, b.current_page / b.total_pages) : null
           return (
             <div key={b.id} className="fr-now">

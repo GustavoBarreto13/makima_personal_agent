@@ -13,10 +13,12 @@ import { useKaguya } from '../context'
 import { fmtMinutes } from '../lib/taskView'
 import { useLoad } from '../lib/useLoad'
 
+// Ícone de cada gravidade de achado (alerta e aviso usam o mesmo desenho; a cor vem da classe kn-sev-*).
 const SEVERITY_ICON = { alert: 'warning', warn: 'warning', info: 'insight' } as const
 
 /** Barras horizontais simples (rótulo, barra, número) para distribuições curtas. */
 function Bars({ rows, label }: { rows: { bucket: string; count: number }[]; label: string }) {
+  // A barra mais cheia vale 100%; o `, 1` evita dividir por zero quando todas as contagens são 0.
   const max = Math.max(...rows.map((r) => r.count), 1)
   return (
     <ul className="kn-bars" aria-label={label}>
@@ -33,6 +35,7 @@ function Bars({ rows, label }: { rows: { bucket: string; count: number }[]; labe
 
 function Planning({ p }: { p: PlanningStats }) {
   const k = useKaguya()
+  // Taxa de conclusão do plano (0–100); null quando nada foi planejado — aí a tela mostra o aviso em vez de 0%.
   const rate = p.plan.rate
   return (
     <Page wide className="kn-page">
@@ -116,9 +119,11 @@ function Planning({ p }: { p: PlanningStats }) {
 
 export function Stats() {
   const k = useKaguya()
+  // O ano atual limita o seletor do StatsPage (pode voltar até 4 anos).
   const thisYear = Number(k.today.slice(0, 4))
   const [year, setYear] = useState(thisYear)
   const [tab, setTab] = useState<'geral' | 'planejamento'>('geral')
+  // Recarrega ao trocar ano ou espaço (Trabalho/Pessoal), ou quando o app sinaliza mudança (`rev`).
   const { state, retry } = useLoad(() => kaguyaApi.stats({ year, space: k.space }), [year, k.space, k.rev])
 
   // O StatsPage mostra a distribuição como estrelas (notas); a nossa é por prioridade e fica na aba Planejamento.

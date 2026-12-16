@@ -15,6 +15,7 @@ import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 import type { Session } from '../types'
 
+// Referência estável enquanto carrega: evita que a coleção reprocesse a cada render.
 const NONE: Session[] = []
 
 /** "outubro de 2026" → mês grande + ano pequeno. Outros agrupamentos (por anime) caem no título simples. */
@@ -32,7 +33,9 @@ function GroupHeader({ name, count }: { name: string; count: number }) {
 export function Diary() {
   const marin = useMarin()
   const { state, retry } = useLoad(() => marinApi.diary(), [marin.rev])
+  // Enquanto não carregou, usa a lista vazia estável (NONE) para os hooks abaixo não mudarem de ordem.
   const sessions = state.status === 'ok' ? state.data : NONE
+  // Esquema fixo (não depende dos dados): colunas de busca, filtros e agrupamento por mês.
   const schema = useMemo(() => makeDiarySchema(), [])
   const c = useCollection(schema, sessions, { today: marin.today })
   const [filters, setFilters] = useState(false)

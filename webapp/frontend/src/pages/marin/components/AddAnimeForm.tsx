@@ -8,6 +8,7 @@ import { useMarin } from '../context'
 import { marinApi } from '../marinApi'
 import type { SearchResult } from '../types'
 
+// Tipo do anime → rótulo em português; aceita maiúsculas (Jikan) e minúsculas (AniList).
 const TYPE_LABEL: Record<string, string> = { TV: 'TV', Movie: 'Filme', OVA: 'OVA', Special: 'Especial', ONA: 'ONA', tv: 'TV', movie: 'Filme', ova: 'OVA', special: 'Especial', ona: 'ONA' }
 
 export function AddAnimeForm({ initialTitle = '', onClose }: { initialTitle?: string; onClose: () => void }) {
@@ -16,6 +17,7 @@ export function AddAnimeForm({ initialTitle = '', onClose }: { initialTitle?: st
   const [results, setResults] = useState<SearchResult[]>([])
   const [searching, setSearching] = useState(false)
   const [failed, setFailed] = useState(false)
+  // Guarda o id do MAL que está sendo cadastrado: desabilita os outros botões e troca o ícone por "carregando".
   const [adding, setAdding] = useState<number | null>(null)
 
   // Busca no Jikan com pausa de meio segundo depois da última tecla (o Jikan tem limite de pedidos por segundo).
@@ -33,8 +35,10 @@ export function AddAnimeForm({ initialTitle = '', onClose }: { initialTitle?: st
     return () => { live = false; clearTimeout(t) }
   }, [query])
 
+  // Abre a página do anime no catálogo e fecha o modal.
   const open = (id: string) => { marin.goto({ view: 'catalog', animeId: id }); onClose() }
 
+  // Anime já cadastrado só abre a página; um novo é cadastrado (metadados, episódios e pôster) e depois aberto.
   const add = async (r: SearchResult) => {
     if (r.inCatalog && r.localId) { open(r.localId); return }
     setAdding(r.malId)

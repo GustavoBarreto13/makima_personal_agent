@@ -30,6 +30,7 @@ def search_items(query: str) -> list[dict]:
     Returns:
         Lista ``[{"id", "label", "sublabel", "cover_url"}, ...]``, até 10 resultados.
     """
+    # Termo vazio devolve lista vazia: não faz sentido listar a biblioteca inteira na busca de vínculo.
     termo = (query or "").strip()
     if not termo:
         return []
@@ -42,6 +43,7 @@ def search_items(query: str) -> list[dict]:
         ORDER BY title
         LIMIT 10
         """,
+        # O `%` em volta do termo faz o ILIKE achar o trecho em qualquer lugar do título/autor.
         {"q": f"%{termo}%"},
     )
     return [
@@ -63,6 +65,7 @@ def resolve_items(ids: list[str]) -> list[dict]:
     Returns:
         Lista ``[{"id", "label", "sublabel", "cover_url", "done", "deep_link"}, ...]``.
     """
+    # Sem ids não há o que consultar (e `ANY` com lista vazia seria uma ida ao banco à toa).
     if not ids:
         return []
     rows = run_select(
@@ -79,6 +82,7 @@ def resolve_items(ids: list[str]) -> list[dict]:
             "label": r["title"],
             "sublabel": r.get("author"),
             "cover_url": r.get("cover_url"),
+            # 'lido' é o único status que conta como meta cumprida no progresso automático.
             "done": r["status"] == "lido",
             "deep_link": f"/books/{r['id']}",
         }
