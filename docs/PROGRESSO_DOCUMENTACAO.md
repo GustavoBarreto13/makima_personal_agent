@@ -81,3 +81,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `webapp/docs/FRONTEND.md`: seções de Nami, Violet, Komi, Kaguya (hash, prefs, componentes) e Kurisu conferidas contra o código; 6 arquivos do Caderno acrescentados; nota "Como ler as seções" explica que o papel de cada arquivo está no cabeçalho dele (0 arquivos de `pages/` sem cabeçalho).
 - `webapp/docs/API.md`: nota sobre onde estão os campos dos corpos (modelos Pydantic, `/openapi.json`).
 - Pendente: leitura de comportamento das seções de Marin, Mai, Yato, Akane, Makima e Avisos do `FRONTEND.md`.
+- `FRONTEND.md`: seções de Marin (removida tabela antiga duplicada com `mr-tweaks`), Mai (TMDB v3 `api_key`, não v4 Bearer), Yato, Akane, Makima (`useAutoRefresh` agora é do DS) e Avisos conferidas contra o código. Todas as seções de shell do `FRONTEND.md` foram conferidas.

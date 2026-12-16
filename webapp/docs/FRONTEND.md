@@ -471,7 +471,7 @@ subtítulo a data de hoje; nada disso se repete na página. `Ctrl+K` abre qualqu
 não se perde quando o painel termina de carregar) + **Agora** (foco ativo com contagem que anda de 1 em 1 s e próximo
 compromisso), **Precisa de você** (selo com a contagem; ícone por tipo — tarefa/conta/aniversário; ação "Ver"/"Abrir",
 nunca "Pagar") e **Seus números** (widgets ocultáveis/reordenáveis pelo botão **Editar** da própria tela ou em
-Preferências; `usePrefs('makima')`). Os dados se renovam **sozinhos** (`hooks.ts::useAutoRefresh`: ao voltar ao app/aba e
+Preferências; `usePrefs('makima')`). Os dados se renovam **sozinhos** (`useAutoRefresh`, hoje do DS em `design/headless/useAutoRefresh.ts` e reexportado por `makima/hooks.ts`, para o sino de avisos usar o mesmo: ao voltar ao app/aba e
 a cada 60 s só com a tela visível); uma recarga que falha **não troca** o que está na tela por erro.
 
 **Captura** (`components/UniversalCapture.tsx`): Enter entende a frase → prévia **editável** (tipo Tarefa/Gasto/Receita,
