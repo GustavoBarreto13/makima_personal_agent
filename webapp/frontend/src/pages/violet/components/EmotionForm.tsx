@@ -18,8 +18,10 @@ interface Draft {
   reappraised_intensity: number | null
 }
 
+// Etapas do registro de pensamentos (modelo da TCC): emoção → situação → pensamento automático → resposta adaptativa.
 const STEPS = ['Emoção', 'Situação', 'Pensamento', 'Resposta']
 
+/** Seletor de intensidade de 0 a 10 (botões de rádio; a cor cresce com o valor). */
 export function IntensityPicker({ value, onChange, label }: { value: number | null; onChange: (v: number) => void; label: string }) {
   return (
     <div className="vl-intensity" role="radiogroup" aria-label={label}>
@@ -31,6 +33,7 @@ export function IntensityPicker({ value, onChange, label }: { value: number | nu
   )
 }
 
+/** Formulário em etapas do registro emocional (novo ou edição) de um dia. */
 export function EmotionForm({ date, log, onClose, onSaved }: {
   date: string
   log?: EmotionLog | null
@@ -52,8 +55,10 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
   }))
   const dirty = !log ? d.emotion_id !== null || !!d.situation : true
 
+  // Carrega o catálogo de emoções; falha silenciosa (o formulário ainda abre, só sem a lista).
   useEffect(() => { violetApi.listEmotions().then(setEmotions).catch(() => {}) }, [])
 
+  // Cria uma emoção própria e já a seleciona; recarrega a lista para ela aparecer.
   async function addCustom() {
     const name = custom.trim()
     if (!name) return
@@ -64,6 +69,7 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
     setCustom('')
   }
 
+  // A emoção é obrigatória. A intensidade reavaliada só vale se houve resposta adaptativa. Em registro novo, garante a página do dia antes.
   async function save() {
     if (d.emotion_id === null) { setError('Escolha a emoção.'); setStep(0); return }
     setSaving(true)

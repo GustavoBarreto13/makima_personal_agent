@@ -9,10 +9,12 @@ import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
 import type { Note, QuickHit, TemplateItem, TreeNode, VersionFull, VersionRow } from '../types'
 
+// Mensagem do erro quando existe; senão o texto padrão.
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
 // ── nome simples (nova pasta, renomear pasta) ────────────────────────────────────────────────────────────────
 
+/** Diálogo de um nome só (nova pasta, renomear pasta). */
 export function NameDialog({ title, label, hint, initial, confirmLabel, onSubmit, onClose }: {
   title: string; label: string; hint?: string; initial?: string; confirmLabel: string
   onSubmit: (value: string) => Promise<void>; onClose: () => void
@@ -37,8 +39,10 @@ export function NameDialog({ title, label, hint, initial, confirmLabel, onSubmit
 
 // ── mover / renomear nota ────────────────────────────────────────────────────────────────────────────────────
 
+// Achata a árvore de pastas numa lista de caminhos (para o seletor de destino).
 const flat = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => [n.path, ...flat(n.children)])
 
+/** Diálogo de mover/renomear nota: o servidor reescreve os links que apontavam para ela. */
 export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: () => void; onMoved: (note: Note) => void }) {
   const k = useKurisu()
   const fileName = note.path.split('/').pop()!.replace(/\.md$/i, '')
@@ -80,8 +84,10 @@ export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: ()
 
 // ── versões ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+// De onde veio cada versão da nota (rótulo mostrado na lista de versões).
 const SOURCE: Record<string, string> = { web: 'Editor', git: 'Obsidian', ai: 'IA', hermes: 'Hermes', agent: 'Agente', restore: 'Restauração' }
 
+/** Diálogo de versões da nota: lista, pré-visualiza e restaura uma versão antiga. */
 export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string; onClose: () => void; onRestore: (versionId: string) => Promise<void> }) {
   const k = useKurisu()
   const [rows, setRows] = useState<VersionRow[] | null>(null)
@@ -98,6 +104,7 @@ export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string;
   const open = async (id: string) => {
     try { setPicked((await kurisuApi.version(noteId, id)).version) } catch { toast('Não foi possível abrir esta versão.', { tone: 'error' }) }
   }
+  // Restaurar é feito pelo pai (`onRestore`); em erro o diálogo fica aberto.
   const restore = async () => {
     if (!picked) return
     setBusy(true)
@@ -131,12 +138,14 @@ export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string;
 
 // ── seletor rápido (Ctrl+O) ──────────────────────────────────────────────────────────────────────────────────
 
+/** Busca rápida de notas (Ctrl+K): digite, use ↑/↓ e Enter para abrir. */
 export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
   const k = useKurisu()
   const space = k.prefs.space
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<QuickHit[]>([])
   const [cursor, setCursor] = useState(0)
+  // Número da última busca: respostas de buscas antigas (que chegam atrasadas) são ignoradas.
   const seq = useRef(0)
 
   useEffect(() => {
@@ -148,6 +157,7 @@ export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick
   }, [query, space])
 
   const choose = (h?: QuickHit) => { if (h) { onPick(h.id); onClose() } }
+  // Navegação por teclado na lista de resultados.
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((c) => Math.min(c + 1, hits.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)) }
@@ -177,6 +187,7 @@ export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick
 
 // ── nova nota a partir de um modelo ──────────────────────────────────────────────────────────────────────────
 
+/** Escolha de modelo para criar uma nota nova. */
 export function TemplatePicker({ onClose, onPick }: { onClose: () => void; onPick: (template: TemplateItem) => void }) {
   const [items, setItems] = useState<TemplateItem[] | null>(null)
   const [failed, setFailed] = useState(false)

@@ -18,6 +18,7 @@ import { useLoad } from '../lib/useLoad'
 import { DateRow } from './Dates'
 import type { DuplicatePair } from '../types'
 
+// Exemplos mostrados na linha rápida de contato (+Pessoa o-que quando).
 const EXAMPLES = ['+Bia café ontem', 'Caio ligação', 'Ana mensagem #trabalho', 'Marcos vídeo sexta']
 const LEGEND: CaptureLegendItem[] = [
   { kind: 'person', sample: '+Bia (ou só o nome)' },
@@ -25,20 +26,25 @@ const LEGEND: CaptureLegendItem[] = [
   { kind: 'tag', sample: '#trabalho · #pessoal' },
 ]
 
+// Lista vazia estável para o estado "sem duplicatas" (evita recriar o array a cada render).
 const NO_PAIRS: DuplicatePair[] = []
 
+/** Início da Komi: aniversários, quem reconectar, saldos com pessoas, contatos recentes e possíveis duplicatas. */
 export function Home() {
   const komi = useKomi()
   const [merging, setMerging] = useState<DuplicatePair | null>(null)
+  // Duplicatas são um extra: falha vira "nenhuma" em vez de quebrar a tela.
   const dup = useLoad(() => komiApi.duplicates().catch(() => NO_PAIRS), [komi.rev])
 
   const dates = useMemo(() => upcomingDates(komi.visible, komi.today, 60), [komi.visible, komi.today])
   const birthdays = dates.filter((d) => d.isBirthday)
   const reconnect = useMemo(() => reconnectCandidates(komi.visible, komi.today, komi.prefs.reconnectDays, false), [komi.visible, komi.today, komi.prefs.reconnectDays])
+  // Até 5 pessoas com saldo financeiro em aberto (a favor ou contra), do maior valor para o menor.
   const owing = useMemo(
     () => komi.visible.filter((p) => Math.abs(p.finance_net) >= 0.005).sort((a, b) => Math.abs(b.finance_net) - Math.abs(a.finance_net)).slice(0, 5),
     [komi.visible],
   )
+  // Quantas pessoas tiveram contato nos últimos 30 dias.
   const recentContacts = komi.visible.filter((p) => {
     const d = daysSince(p.last_interaction?.date, komi.today)
     return d !== null && d <= 30
@@ -65,6 +71,7 @@ export function Home() {
   const next = birthdays[0] ?? null
   const mostStale = reconnect[0] ?? null
   const pairs = dup.state.status === 'ok' ? dup.state.data : NO_PAIRS
+  // Junta nomes com " e " para as frases de aniversário.
   const names = (list: { personName: string }[]) => list.map((d) => d.personName).join(' e ')
 
   return (

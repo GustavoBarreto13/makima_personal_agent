@@ -25,17 +25,22 @@ import { violetApi } from '../violetApi'
 import type { EmotionAnalysis, EmotionFinding, EmotionLog } from '../types'
 import { MonthHeader } from './Archive'
 
+// Lista vazia estável: evita recriar o array a cada render enquanto os dados carregam.
 const NONE: EmotionLog[] = []
 type Period = '30' | '90' | '365'
+// Rótulo amigável da severidade de cada achado da análise (em vez de "alta/média/baixa").
 const SEVERITY: Record<EmotionFinding['severity'], string> = { alta: 'Atenção', media: 'Vale olhar', baixa: 'Bom sinal' }
 
+/** Aba Registro emocional: lista, padrões do período e a leitura emocional gerada pela Violet. */
 export function Emotions() {
   const v = useViolet()
   const [period, setPeriod] = useState<Period>('30')
+  // Início do período escolhido (o período inclui hoje, por isso N-1 dias para trás).
   const since = addDaysISO(v.today, -(Number(period) - 1))
   const logsQ = useLoad(() => violetApi.allEmotionLogs({ limit: 1000 }), [v.rev])
   const patternsQ = useLoad(() => violetApi.emotionPatterns(since, v.today), [v.rev, since])
   const analysisQ = useLoad(() => violetApi.emotionAnalysis(since, v.today), [since])
+  // `undefined` = ainda não gerou nesta sessão (usa a análise salva); `null` = não existe análise.
   const [analysis, setAnalysis] = useState<EmotionAnalysis | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [evidence, setEvidence] = useState<{ title: string; logs: EmotionLog[] | null } | null>(null)
@@ -48,6 +53,7 @@ export function Emotions() {
 
   const shownAnalysis = analysis !== undefined ? analysis : analysisQ.state.status === 'ok' ? analysisQ.state.data.analysis : null
 
+  // Gera a leitura emocional do período (chamada de IA, pode demorar).
   async function generate() {
     setBusy(true)
     try { setAnalysis((await violetApi.generateEmotionAnalysis(since, v.today)).analysis) }
@@ -55,11 +61,13 @@ export function Emotions() {
     setBusy(false)
   }
 
+  // Abre os registros que sustentam um achado (carrega por id).
   function openEvidence(f: EmotionFinding) {
     setEvidence({ title: f.title, logs: null })
     violetApi.allEmotionLogs({ ids: f.evidence }).then((r) => setEvidence({ title: f.title, logs: r })).catch(() => setEvidence(null))
   }
 
+  // Transforma um experimento sugerido pela análise em tarefa na Kaguya.
   async function experimentToTask(e: { titulo: string; como: string; porque: string }) {
     try {
       await kaguyaApi.createTask({ title: `Experimento: ${e.titulo}`, description: `${e.como}\n\nPor quê: ${e.porque}` })
@@ -188,6 +196,7 @@ export function Emotions() {
   )
 }
 
+/** Detalhe de um registro emocional (as quatro etapas e o alívio), com editar e apagar. */
 function EmotionDetail({ id }: { id: number }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.emotionLog(id), [id, v.rev])
@@ -196,12 +205,14 @@ function EmotionDetail({ id }: { id: number }) {
   if (state.status === 'error') return <Page><ErrorState title="Não encontrei esse registro" onRetry={retry} /></Page>
   const l = state.data.log
 
+  // Apagar tira o registro do diário e das análises: pede confirmação.
   async function remove() {
     if (!await confirm({ title: 'Apagar este registro?', body: 'Ele sai do diário e das análises.', confirmLabel: 'Apagar', danger: true })) return
     try { await violetApi.deleteEmotionLog(l.id); toast('Registro apagado.'); v.reload(); v.goto('emotions') }
     catch { toast('Não consegui apagar.', { tone: 'error' }) }
   }
 
+  // Alívio = intensidade inicial menos a reavaliada (só existe se houve reavaliação).
   const relief = l.reappraised_intensity != null ? l.intensity - l.reappraised_intensity : null
   const step = (title: string, text: string | null, hint: string) => (
     <div className="vl-tcc-step">

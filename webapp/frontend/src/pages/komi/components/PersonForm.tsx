@@ -18,6 +18,7 @@ import { SPACE } from '../lib/kinds'
 import { useLoad } from '../lib/useLoad'
 import type { PersonDetail, Space } from '../types'
 
+/** Modal de cadastro/edição de pessoa; na edição carrega o perfil completo antes de abrir o formulário. */
 export function PersonForm({ open, onClose }: { open: PersonFormOpen; onClose: () => void }) {
   const komi = useKomi()
   // Edição carrega o perfil completo (apelidos com id); o cadastro começa em branco.
@@ -33,20 +34,25 @@ export function PersonForm({ open, onClose }: { open: PersonFormOpen; onClose: (
   return <Form key={loaded?.perfil.id ?? 'new'} initial={initial} editingId={loaded?.perfil.id ?? null} aliasIds={loaded ? Object.fromEntries(loaded.aliases.map((a) => [a.alias.trim().toLowerCase(), a.id])) : {}} onClose={onClose} />
 }
 
+/** Formulário de pessoa: três nomes, espaço, contatos, aniversário/datas e foto. */
 function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft; editingId: string | null; aliasIds: Record<string, number>; onClose: () => void }) {
   const komi = useKomi()
   const [d, setD] = useState<PersonDraft>(initial)
   const [error, setError] = useState<FormError | null>(null)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
+  // "Mais detalhes" já abre se a pessoa tem algum contato, cidade ou apelido preenchido.
   const [more, setMore] = useState(() => !!(initial.phone || initial.email || initial.instagram || initial.telegram || initial.city || initial.aliases.length))
   const fileRef = useRef<HTMLInputElement>(null)
 
+  // Atualiza o rascunho e limpa o erro anterior.
   const set = (patch: Partial<PersonDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
+  // Mensagem de erro só do campo indicado.
   const err = (field: FormError['field']) => (error?.field === field ? error.message : null)
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
   const thisYear = Number(komi.today.slice(0, 4))
 
+  // Envia a foto escolhida e guarda a URL no rascunho; zera o input para permitir escolher o mesmo arquivo de novo.
   const pickPhoto = async (file: File | undefined) => {
     if (!file) return
     setUploading(true)
@@ -60,6 +66,7 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
     if (fileRef.current) fileRef.current.value = ''
   }
 
+  // Valida e salva; na edição envia só o que mudou (`toPatch`) em vez do cadastro inteiro.
   const submit = async () => {
     const bad = validatePerson(d, thisYear)
     if (bad) { setError(bad); return }
@@ -91,6 +98,7 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
     }
   }
 
+  // Edita a data importante de índice `i` sem mexer nas outras.
   const setDate = (i: number, patch: Partial<DateDraft>) => set({ dates: d.dates.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
 
   return (
