@@ -54,12 +54,15 @@ def _parse_interest_rate(text: str | None) -> float | None:
         >>> _parse_interest_rate("taxa boa")
         None
     """
+    # Texto vazio ou None: não há o que interpretar.
     if not text:
         return None
+    # Regex: um número (com vírgula ou ponto decimal) seguido de "%". Ex.: "1,2% a.m." -> "1,2".
     match = re.search(r"(\d+(?:[.,]\d+)?)\s*%", text)
     if not match:
         return None
     try:
+        # Troca vírgula por ponto (formato brasileiro -> Python) e converte percentual em fração.
         return round(float(match.group(1).replace(",", ".")) / 100, 6)
     except ValueError:
         return None
@@ -81,10 +84,13 @@ def _approximate_first_due(next_due_day: int | None, paid_installments: int, cre
     Returns:
         Data aproximada da 1ª parcela.
     """
+    # Sem dia de vencimento, usa o dia em que o registro foi criado.
     day = next_due_day or created_at.day
     day = min(day, 28)  # evita estourar meses curtos (fevereiro)
 
     # Subtrai paid_installments meses de created_at, mantendo o dia aproximado.
+    # Contamos meses desde o ano 0 (janeiro = 0). `//` e `%` do Python funcionam também com
+    # números negativos, então voltar além de janeiro muda o ano certo (ex.: -1 -> dezembro do ano anterior).
     month_index = created_at.month - 1 - paid_installments
     year = created_at.year + month_index // 12
     month = month_index % 12 + 1
@@ -93,16 +99,19 @@ def _approximate_first_due(next_due_day: int | None, paid_installments: int, cre
 
 def run() -> None:
     """Executa a migração idempotente de `financings` para `loans`."""
+    # A conexão vem do ambiente (nunca fica escrita no código).
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         print("ERRO: variável DATABASE_URL não encontrada no ambiente.", file=sys.stderr)
         sys.exit(1)
 
     conn = psycopg2.connect(database_url)
+    # Sem autocommit: tudo vira UMA transação; se algo falhar, nada é gravado (rollback no `except`).
     conn.autocommit = False
 
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Lê só financiamentos não apagados (soft delete). A tabela de origem nunca é alterada.
             cur.execute("""
                 SELECT id, description, lender, total_amount, installments,
                        paid_installments, next_due_day, interest_rate, note,
@@ -116,27 +125,34 @@ def run() -> None:
             cur.execute("SELECT financing_source_id FROM loans WHERE financing_source_id IS NOT NULL")
             already_migrated = {r["financing_source_id"] for r in cur.fetchall()}
 
+            # Contadores para o resumo final.
             migrated = 0
             skipped = 0
             flagged_for_review = 0
 
             for fin in financings:
+                # Idempotência: o que já foi migrado em outra execução é pulado.
                 if fin["id"] in already_migrated:
                     skipped += 1
                     continue
 
                 taxa = _parse_interest_rate(fin["interest_rate"])
+                # Taxa ilegível não derruba a migração: grava 0 e deixa uma nota pedindo revisão.
                 needs_review = taxa is None
                 taxa = taxa or 0.0
 
+                # `or 1` evita divisão por zero em registro sem número de parcelas.
                 installments = fin["installments"] or 1
                 total_amount = float(fin["total_amount"] or 0)
+                # Parcela fixa = total / parcelas (é o que PRICE com taxa 0 daria).
                 valor_parcela = total_amount / installments if installments else total_amount
 
+                # Nome final: descrição + credor entre parênteses, quando houver.
                 name = fin["description"] or "Financiamento migrado"
                 if fin["lender"]:
                     name = f"{name} ({fin['lender']})"
 
+                # A nota junta a observação original com avisos do que a migração não soube preencher.
                 notes_parts = []
                 if fin["note"]:
                     notes_parts.append(fin["note"])
@@ -150,8 +166,11 @@ def run() -> None:
                     fin["next_due_day"], fin["paid_installments"] or 0, fin["created_at"],
                 )
 
+                # Se todas as parcelas já estavam pagas, o empréstimo nasce quitado.
                 status = "quitado" if (fin["paid_installments"] or 0) >= installments else "ativo"
 
+                # Cada linha ganha um UUID novo; `financing_source_id` guarda o id de origem (chave do dedupe).
+                # Conta/pagador ficam NULL de propósito: a origem nunca guardou isso e inventar mascararia o dado.
                 cur.execute("""
                     INSERT INTO loans
                       (id, name, tipo, sistema_amortizacao, valor_original, taxa_juros_mensal,
@@ -180,6 +199,7 @@ def run() -> None:
                 if needs_review:
                     flagged_for_review += 1
 
+        # Só aqui as inserções viram definitivas.
         conn.commit()
         print(
             f"Migração concluída: {migrated} financiamento(s) migrado(s), "
@@ -188,12 +208,14 @@ def run() -> None:
         )
 
     except Exception as exc:
+        # Qualquer erro desfaz tudo e sai com código 1 (útil para quem automatiza a execução).
         conn.rollback()
         print(f"\nERRO durante a migração: {exc}", file=sys.stderr)
         print("Rollback realizado — nenhuma alteração foi persistida.", file=sys.stderr)
         sys.exit(1)
 
     finally:
+        # Fecha a conexão sempre, com sucesso ou erro.
         conn.close()
 
 

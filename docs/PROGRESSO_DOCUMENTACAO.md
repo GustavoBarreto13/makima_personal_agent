@@ -111,3 +111,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/kaguya/planning_stats.py`: comentários inline (16/dez)
 - `agents/kurisu/notes/tools_stats.py`: comentários inline (16/dez)
 - `webapp/backend/chat_threads.py`: comentários inline (16/dez)
+- `scripts/migrate_financings_to_loans.py`: comentários inline (16/dez)
