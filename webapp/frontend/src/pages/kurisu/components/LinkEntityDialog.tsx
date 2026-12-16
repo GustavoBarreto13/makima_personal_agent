@@ -6,6 +6,7 @@ import { toast } from '../../../design/headless/toast'
 import { kurisuApi } from '../kurisuApi'
 import type { EntityInfo, Note } from '../types'
 
+// Um tipo de item que a nota pode representar: qual agente é dono dele e como aparece na tela.
 interface TargetDef {
   agent: EntityInfo['agent']
   type: EntityInfo['type']
@@ -14,6 +15,7 @@ interface TargetDef {
   placeholder: string
 }
 
+// Os cinco tipos que têm nota própria no Caderno (as pontes de escrita do backend: `entities.BRIDGES`).
 const TARGETS: TargetDef[] = [
   { agent: 'frieren', type: 'book', label: 'Livro', icon: 'book', placeholder: 'Buscar livro na Frieren…' },
   { agent: 'akane', type: 'movie', label: 'Filme', icon: 'movie', placeholder: 'Buscar filme na Akane…' },
@@ -22,6 +24,7 @@ const TARGETS: TargetDef[] = [
   { agent: 'komi', type: 'person', label: 'Pessoa', icon: 'person', placeholder: 'Buscar pessoa na Komi…' },
 ]
 
+// Um resultado da busca, já num formato único (livro, filme ou pessoa) para a lista não precisar distinguir.
 interface Candidate {
   agent: EntityInfo['agent']
   type: EntityInfo['type']
@@ -30,6 +33,7 @@ interface Candidate {
   hint: string
 }
 
+// Mensagem de erro legível: usa a do servidor quando existe, senão a padrão.
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
 export function LinkEntityDialog({ note, onLinked, onClose }: {
@@ -43,13 +47,16 @@ export function LinkEntityDialog({ note, onLinked, onClose }: {
   const [loading, setLoading] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Contador de buscas: só a resposta da busca MAIS RECENTE pode mexer na tela (respostas que chegam fora de ordem são descartadas).
   const seq = useRef(0)
 
   useEffect(() => {
     const mine = ++seq.current
     setLoading(true)
     setError(null)
+    // Espera 150 ms parado antes de buscar (debounce) para não chamar a API a cada tecla.
     const t = setTimeout(() => {
+      // A Komi tem busca de pessoas própria; os demais agentes usam a busca genérica de referências (a mesma do "/").
       const run = target.agent === 'komi'
         ? kurisuApi.people(query).then((r) =>
           r.people.map((p): Candidate => ({ agent: 'komi', type: 'person', id: p.id, label: p.name, hint: p.relationship ?? '' })))
@@ -64,6 +71,7 @@ export function LinkEntityDialog({ note, onLinked, onClose }: {
     return () => clearTimeout(t)
   }, [target, query])
 
+  // Liga a nota ao item escolhido; o texto que já estava na nota é preservado pelo servidor.
   const pick = async (c: Candidate) => {
     setBusyId(c.id)
     setError(null)
@@ -93,6 +101,7 @@ export function LinkEntityDialog({ note, onLinked, onClose }: {
           <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={target.placeholder} aria-label={target.placeholder} />
         </label>
         {error && <p className="kr-link-err" role="alert">{error}</p>}
+        {/* Enquanto busca mostra esqueleto; botões ficam travados (busyId) durante a ligação para evitar duplo clique. */}
         {loading ? (
           <LoadingState variant="row" count={3} />
         ) : (
