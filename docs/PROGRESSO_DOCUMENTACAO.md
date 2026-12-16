@@ -118,3 +118,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `agents/kaguya/tools_schedule.py`: comentários inline (16/dez)
 - `agents/akane/tools_stats.py`: comentários inline e docstrings (16/dez)
 - `agents/kurisu/rag_local/search.py`: comentários inline (16/dez)
+- `agents/kurisu/person_summary.py`: comentários inline (16/dez)

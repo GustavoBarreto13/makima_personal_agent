@@ -40,9 +40,12 @@ LIMITES = {"pontos": 8, "pendencias": 6, "sugestoes": 8}
 # Quanto de cada trecho entra no prompt (o modelo não precisa do texto inteiro).
 _MAX_TRECHO = 220
 
+# Tipos de anotação que a IA pode sugerir; qualquer outro valor vira "nota" na normalização.
 _TIPOS_NOTA = ["presente", "gosta", "nao_gosta", "nota"]
 
+# Lista de números inteiros: os índices [1], [2]… dos registros que sustentam cada afirmação.
 _ITEM_FONTE = {"type": "ARRAY", "items": {"type": "INTEGER"}}
+# Formato JSON que o Gemini é obrigado a devolver (saída estruturada); `required` impede campos faltando.
 SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -58,6 +61,7 @@ SCHEMA = {
     "required": ["resumo", "pontos", "pendencias", "sugestoes"],
 }
 
+# Como o espaço aparece escrito no prompt (a IA entende melhor texto do que o código "work").
 _ROTULO_CONTEXTO = {"all": "tudo (pessoal e trabalho)", "personal": "só a vida pessoal", "work": "só o trabalho"}
 
 
@@ -74,12 +78,16 @@ def montar_prompt(pessoa: dict, itens: list[dict], notas: list[dict], hoje: date
     Returns:
         O texto do prompt.
     """
+    # Partes opcionais do prompt: só entram se a pessoa tem apelido/relação cadastrados.
     apelido = f" (apelido: {pessoa['nickname']})" if pessoa.get("nickname") else ""
     relacao = f"Relação: {pessoa['relationship']}.\n" if pessoa.get("relationship") else ""
     linhas = []
+    # Cada registro vira uma linha numerada; o número é o que a IA cita nas fontes.
     for n, i in enumerate(itens, start=1):
+        # Corta o trecho: o modelo não precisa do texto inteiro e isso poupa tokens.
         trecho = f" — {i['snippet'][:_MAX_TRECHO]}" if i.get("snippet") else ""
         linhas.append(f"[{n}] {i['label']} · {i.get('date') or 's/d'} · {'trabalho' if i['context'] == 'work' else 'pessoal'} — {i['title']}{trecho}")
+    # Anotações já ativas vão no prompt para a IA não "descobrir" o que o dono já sabe.
     ja_sabe = "\n".join(f"- ({n['kind']}) {n['text']}" for n in notas) or "(nenhuma)"
     return (
         "Você ajuda o dono de um sistema pessoal a lembrar o que sabe sobre uma pessoa, a partir de registros "
@@ -113,9 +121,12 @@ def _fontes(indices, itens: list[dict]) -> list[dict]:
     saida: list[dict] = []
     vistos: set[int] = set()
     for n in indices or []:
+        # `bool` é subclasse de `int` em Python (True == 1), por isso é barrado de forma explícita.
+        # Também descarta número fora de 1..N (a IA pode alucinar índices) e repetidos.
         if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(itens) or n in vistos:
             continue
         vistos.add(n)
+        # Os números do prompt começam em 1, a lista em 0.
         i = itens[n - 1]
         saida.append({k: i.get(k) for k in ("entity_type", "entity_id", "agent", "title", "date", "deep_link", "context")})
     return saida
@@ -136,16 +147,19 @@ def normalizar(resposta: dict, itens: list[dict]) -> dict:
     """
     def limpar(lista: list, limite: int, com_tipo: bool = False) -> list[dict]:
         """Limpa a lista do modelo: tira textos vazios e repetidos e corta no limite."""
+        # `vistos` guarda o texto normalizado (sem acento/caixa) para pegar repetidos disfarçados.
         vistos: set[str] = set()
         saida: list[dict] = []
         for bruto in lista or []:
             texto = naming.clean(bruto.get("texto")) if isinstance(bruto, dict) else None
             fontes = _fontes(bruto.get("fontes"), itens) if isinstance(bruto, dict) else []
+            # Regra central de honestidade: sem texto ou sem NENHUMA fonte válida, o item é descartado.
             if not texto or not fontes or naming.norm(texto) in vistos:
                 continue
             vistos.add(naming.norm(texto))
             item = {"texto": texto, "fontes": fontes}
             if com_tipo:
+                # Tipo desconhecido vira "nota" genérica em vez de gravar lixo no banco.
                 item["tipo"] = bruto.get("tipo") if bruto.get("tipo") in _TIPOS_NOTA else "nota"
             saida.append(item)
             if len(saida) >= limite:
@@ -169,6 +183,7 @@ def _contexto_da_sugestao(fontes: list[dict]) -> str:
     Returns:
         ``work`` se a maioria das fontes é de trabalho; senão ``personal``.
     """
+    # Maioria estrita: empate cai em "personal" (o espaço mais seguro, que não vaza para o trabalho).
     trabalho = sum(1 for f in fontes if f.get("context") == "work")
     return "work" if trabalho * 2 > len(fontes) else "personal"
 
@@ -192,8 +207,10 @@ def gerar_resumo(
         "suggestions_created": n}``; ``{"status": "ok", "empty": True, ...}`` se não há o que resumir;
         ou ``{"status": "error", "message": ...}`` (nada é gravado se a IA falhar).
     """
+    # Valida o espaço antes de qualquer consulta.
     if context not in summaries.CONTEXTOS:
         return {"status": "error", "message": "Espaço inválido. Use 'all', 'personal' ou 'work'."}
+    # `deleted = FALSE`: pessoa na lixeira não deve ser resumida.
     pessoa = run_select(
         "SELECT id, name, nickname, relationship, birth_day, birth_month FROM people WHERE id = %(id)s AND deleted = FALSE",
         {"id": person_id},
@@ -205,22 +222,28 @@ def gerar_resumo(
     if memoria.get("status") != "ok":
         return memoria
     itens = memoria["items"]
+    # "all" = sem filtro de espaço nas anotações.
     espaco_notas = None if context == "all" else context
     notas = tools_notes.list_person_notes(person_id, context=espaco_notas, status="ativa").get("notes", [])
+    # Nada a resumir: responde sem gastar uma chamada de IA.
     if not itens and not notas:
         return {"status": "ok", "empty": True, "message": "Ainda não há nada na memória dessa pessoa para resumir."}
 
+    # Impressão digital da Memória: se for igual à do resumo guardado, nada mudou e o cache vale.
     impressao = integration.memory_fingerprint(itens)
     guardado = summaries.get_cached_summary(person_id, context, check_stale=False)
     if guardado and not force and guardado["source_hash"] == impressao:
         return {"status": "ok", "summary": guardado["summary"], "stale": False, "cached": True,
                 "generated_at": guardado["generated_at"], "suggestions_created": 0}
 
+    # `usage` acumula tokens gastos, devolvido ao chamador para controle de custo.
     usage = violet_ai.novo_usage()
     prompt = montar_prompt(pessoa[0], itens, notas, naming.today_sp(), context)
     try:
+        # `llm` permite os testes injetarem uma IA falsa; temperatura baixa = respostas mais fiéis.
         resposta = (llm or violet_ai.gemini_json)(prompt, SCHEMA, usage=usage, temperature=0.3, model=KOMI_MODEL)
     except violet_ai.VioletAIError as e:
+        # Falhou a IA: retorna erro ANTES de gravar qualquer coisa (nada pela metade).
         return {"status": "error", "message": str(e)}
 
     resumo = normalizar(resposta, itens)
@@ -229,13 +252,16 @@ def gerar_resumo(
     # Sugestões de anotação: entram como "sugerida" (nunca ativa) e com as fontes de origem
     criadas = 0
     por_espaco: dict[str, list[dict]] = {}
+    # Agrupa as sugestões por espaço (pessoal/trabalho) para gravar em lote em cada um.
     for s in resumo["sugestoes"]:
         refs = [{k: f.get(k) for k in ("entity_type", "entity_id", "agent", "title", "deep_link")} for f in s["fontes"]]
         por_espaco.setdefault(_contexto_da_sugestao(s["fontes"]), []).append({"kind": s["tipo"], "text": s["texto"], "refs": refs})
     for espaco, lista in por_espaco.items():
         r = tools_notes.save_suggestions(person_id, lista, context=espaco)
+        # Só conta como criada o que o banco confirmou.
         criadas += r.get("created", 0) if r.get("status") == "ok" else 0
 
+    # Relê o registro gravado para devolver o horário real de geração.
     gravado = summaries.get_cached_summary(person_id, context, check_stale=False)
     return {"status": "ok", "summary": resumo, "stale": False, "cached": False,
             "generated_at": gravado["generated_at"] if gravado else None,
@@ -255,6 +281,7 @@ def resumo_da_pessoa(person_id: str, context: str = "all") -> dict:
     if context not in summaries.CONTEXTOS:
         return {"status": "error", "message": "Espaço inválido. Use 'all', 'personal' ou 'work'."}
     try:
+        # Aqui `check_stale` fica ligado: compara com a Memória atual e diz se o resumo envelheceu.
         guardado = summaries.get_cached_summary(person_id, context)
     except Exception as e:  # noqa: BLE001
         logger.warning("person_summary: falha ao ler o resumo guardado: %s", e)
