@@ -13,6 +13,7 @@ from typing import Optional
 from agents.db import get_conn, run_select
 from agents.kaguya import tools_tasks as T
 
+# Dia da conclusão no fuso do usuário. Sem o AT TIME ZONE, uma tarefa feita às 22h cairia no dia seguinte (UTC).
 _DAY_LOCAL = "(t.completed_at AT TIME ZONE 'America/Sao_Paulo')::date"
 
 
@@ -57,6 +58,7 @@ def list_completed(
     if query and query.strip():
         where.append("(t.title ILIKE %(q)s OR t.description ILIKE %(q)s)")
         params["q"] = f"%{query.strip()}%"
+    # Os filtros viram condições combinadas com AND; os valores vão em `params` (nunca colados no SQL).
     where_sql = " AND ".join(where)
 
     total = run_select(
@@ -67,6 +69,7 @@ def list_completed(
         f"WHERE {where_sql} AND NOT t.skipped GROUP BY 1 ORDER BY 1 DESC",  # "não fiz" não conta como feita
         params,
     )
+    # Página de resultados: LEFT JOIN traz o título da tarefa-mãe (subtarefa mostra "↳ mãe"); limit é limitado a 500.
     rows = run_select(
         f"""
         SELECT {T._qualified("t")}, p.name AS project_name, p.context, mae.title AS parent_title,
@@ -80,6 +83,7 @@ def list_completed(
         """,
         {**params, "limit": max(1, min(int(limit), 500)), "offset": max(0, int(offset))},
     )
+    # Reaproveita o serializador oficial de tarefa e só acrescenta os campos próprios do logbook.
     items = []
     for r in rows:
         item = T._serialize_task(r)
@@ -115,6 +119,8 @@ def get_task_activity(task_id: int, limit: int = 100) -> list[dict]:
 
 # ── Lixeira ────────────────────────────────────────────────────────────────
 
+# "Raiz" da lixeira: tarefa excluída cuja mãe NÃO foi excluída junto (mesmo `deleted_at`).
+# Assim uma árvore apagada de uma vez aparece como UM item, e não como N linhas soltas.
 _TRASH_ROOTS = """
     t.deleted_at IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM tasks par WHERE par.id = t.parent_id AND par.deleted_at = t.deleted_at)
@@ -143,6 +149,7 @@ def list_trash_detailed(space: Optional[str] = None, project_id: Optional[int] =
     rows = run_select(
         f"""
         SELECT {T._qualified("t")}, p.name AS project_name, p.context,
+               -- Conta os descendentes que saíram junto com a raiz (CTE recursiva, mesmo deleted_at).
                (WITH RECURSIVE d AS (
                     SELECT c.id FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at = t.deleted_at
                     UNION ALL
@@ -173,6 +180,7 @@ def restore_many(task_ids: list[int]) -> dict:
     Returns:
         ``{"status": "ok", "restored": n}``.
     """
+    # Uma árvore por vez: se uma falhar (ex.: mãe concluída), as outras ainda são restauradas.
     restored = 0
     for tid in task_ids:
         if T.restore_task(int(tid)).get("status") == "ok":
@@ -191,12 +199,14 @@ def purge_tasks(task_ids: list[int]) -> dict:
     Returns:
         ``{"status": "ok", "purged": n}``.
     """
+    # `set` tira repetidos; `sorted` dá ordem fixa para duas limpezas simultâneas não se travarem.
     ids = sorted({int(i) for i in task_ids})
     if not ids:
         return {"status": "error", "message": "Nenhuma tarefa informada."}
     with get_conn() as conn:
         with conn.cursor() as cur:
             # FK parent_id é ON DELETE CASCADE: apagar a raiz leva os descendentes (e tags/atividade).
+            # A condição `deleted_at IS NOT NULL` é a trava de segurança: tarefa viva nunca é apagada por aqui.
             cur.execute("DELETE FROM tasks WHERE id = ANY(%s) AND deleted_at IS NOT NULL", (ids,))
             purged = cur.rowcount
     return {"status": "ok", "purged": purged, "message": f"{purged} tarefa(s) excluída(s) de vez."}
@@ -211,6 +221,7 @@ def empty_trash(older_than_days: Optional[int] = None) -> dict:
     Returns:
         ``{"status": "ok", "purged": n}``.
     """
+    # Só lixeira (deleted_at preenchido); o filtro de idade é opcional e acrescentado só quando pedido.
     sql = "DELETE FROM tasks WHERE deleted_at IS NOT NULL"
     params: list = []
     if older_than_days is not None:
