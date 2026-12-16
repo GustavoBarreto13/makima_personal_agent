@@ -8,6 +8,7 @@ import { DIARY, DOW_LETTER, FOCUS, PEOPLE, PLAN, WATCH, brl } from './widgetData
 
 // ── Foco (Kaguya · spec 037/062) ─────────────────────────────────────────────────────────────────
 
+// Widget de Foco: cronômetro da sessão (simulado ao tocar) e o total do dia.
 export function FocusWidget({ cols, state, discreet, time }: CommonProps & { cols: number }) {
   const [on, setOn] = useState(false)
   const body = stateBody(state, { icon: 'focus', text: 'Sem foco hoje' }, cols > 2)
@@ -37,6 +38,7 @@ export function FocusWidget({ cols, state, discreet, time }: CommonProps & { col
 
 // ── Livre pra gastar (Nami · spec 071) ───────────────────────────────────────────────────────────
 
+// Widget "Livre pra gastar" da Nami; no modo discreto os valores viram bolinhas.
 export function PlanWidget({ cols, state, discreet, time }: CommonProps & { cols: number }) {
   const body = stateBody(state, { icon: 'money', text: 'Sem plano do mês' })
   const v = (n: number) => (discreet ? 'R$ ••••' : brl(n))
@@ -62,6 +64,7 @@ export function PlanWidget({ cols, state, discreet, time }: CommonProps & { cols
 
 // ── Assistindo (Marin + Mai) ─────────────────────────────────────────────────────────────────────
 
+// Widget "Assistindo" (Marin/Mai): o que está em andamento e o próximo episódio.
 export function WatchWidget({ state, discreet, time }: CommonProps) {
   const [pos, setPos] = useState<Record<string, number>>(() => Object.fromEntries(WATCH.map((w) => [w.id, w.pos])))
   const body = stateBody(state, { icon: 'anime', text: 'Nada em andamento' })
@@ -85,6 +88,7 @@ export function WatchWidget({ state, discreet, time }: CommonProps) {
 
 // ── Diário (Violet · spec 076) ───────────────────────────────────────────────────────────────────
 
+// Widget do Diário da Violet: semana em bolinhas (dias escritos), a frase do Conselho do dia e o botão "Escrever agora".
 export function DiaryWidget({ state, discreet, time }: CommonProps) {
   const body = stateBody(state, { icon: 'journal', text: 'Sem diário hoje' })
   const t = new Date().getDay()
@@ -107,6 +111,7 @@ export function DiaryWidget({ state, discreet, time }: CommonProps) {
 
 // ── Pessoas (Komi · spec 077) ────────────────────────────────────────────────────────────────────
 
+// Widget de Pessoas da Komi: próximo aniversário e quem está sem contato.
 export function PeopleWidget({ state, discreet, time }: CommonProps) {
   const body = stateBody(state, { icon: 'people', text: 'Ninguém por perto' })
   const b = PEOPLE.birthday

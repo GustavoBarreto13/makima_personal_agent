@@ -37,10 +37,13 @@ export function Values() {
 
 // ── Resumo ──────────────────────────────────────────────────────────────────
 
+// Resumo da avaliação atual: ranking de lacunas, alertas, compromissos e check-in semanal (ou o convite para começar).
 function ValuesSummary({ guide, assessment: a }: { guide: ValuesGuide; assessment: ValuesAssessment | null }) {
   const v = useViolet()
+  // Mapa chave -> rótulo das 12 áreas, para mostrar nomes em vez de códigos.
   const labels = Object.fromEntries(guide.domains.map((d) => [d.key, d.label]))
 
+  // Abre (ou retoma) um rascunho no servidor e vai para o assistente.
   async function start() {
     try { await violetApi.valuesStart(); v.goto({ view: 'values', valuesEdit: true }) }
     catch { toast('Não consegui começar agora.', { tone: 'error' }) }
@@ -116,6 +119,7 @@ function ValuesSummary({ guide, assessment: a }: { guide: ValuesGuide; assessmen
   )
 }
 
+// Lista das áreas ordenadas pela distância entre importância e satisfação (as maiores lacunas primeiro).
 function Gaps({ ranked }: { ranked: ValuesAssessment['diagnosis']['ranked'] }) {
   return (
     <div className="vl-card vl-gaps" role="table" aria-label="Importância e satisfação por área">
@@ -134,6 +138,7 @@ function Gaps({ ranked }: { ranked: ValuesAssessment['diagnosis']['ranked'] }) {
   )
 }
 
+// Compromissos assumidos na avaliação; cada um pode virar tarefa na Kaguya.
 function Commitments({ assessment: a, labels }: { assessment: ValuesAssessment; labels: Record<string, string> }) {
   const v = useViolet()
   const [items, setItems] = useState(a.commitments)
@@ -160,6 +165,7 @@ function Commitments({ assessment: a, labels }: { assessment: ValuesAssessment; 
   )
 }
 
+// Check-in semanal: só das áreas que o usuário marcou como importantes (nota ≥ 7).
 function WeeklyCheckin({ guide, assessment }: { guide: ValuesGuide; assessment: ValuesAssessment }) {
   const active = assessment.diagnosis.ranked.filter((r) => (r.importance ?? 0) >= 7)
   const [open, setOpen] = useState(false)
@@ -196,6 +202,7 @@ function WeeklyCheckin({ guide, assessment }: { guide: ValuesGuide; assessment: 
   )
 }
 
+// Seletor de nota de 1 a 10 como grupo de botões de rádio (acessível por teclado e leitor de tela).
 function ScorePicker({ value, onChange, label, caption }: { value: number | null; onChange: (n: number) => void; label: string; caption?: string }) {
   return (
     <div className="vl-score">
@@ -381,6 +388,7 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
 }
 
 /** Passo final: escolher até 3 áreas críticas e escrever ações concretas (viram compromissos acompanhados no check-in semanal). */
+// Passo de compromissos do assistente: adicionar/remover até concluir; `onChange` devolve a lista atualizada ao assistente.
 function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; assessment: ValuesAssessment; onChange: (c: ValuesAssessment['commitments']) => void }) {
   const ranked = a.diagnosis.ranked
   // Sugestão inicial: as áreas de alerta do diagnóstico; sem alerta, as 2 com maior distância entre importância e ação.
