@@ -8,19 +8,24 @@ import { useViolet } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 
+// Tendência da maestria de um conceito → ícone do Design System.
 const TREND = { up: 'trend-up', down: 'trend-down', flat: 'minus' } as const
 
+// Tela do Tutor: carrega progresso, análises e vocabulário de conceitos de uma vez e mostra o estado certo (carregando, erro, vazio ou dados).
 export function Tutor() {
   const v = useViolet()
   const { state, retry } = useLoad(() => Promise.all([violetApi.tutorProgress(), violetApi.tutorAnalyses(), violetApi.tutorConcepts()]), [v.rev])
+  // `editing` = rascunho do guia de estudo aberto no formulário (null = fechado).
   const [editing, setEditing] = useState<{ description: string; targets: string[] } | null>(null)
   const [saving, setSaving] = useState(false)
 
   if (state.status === 'loading') return <Page><LoadingState count={4} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
   const [progress, analyses, concepts] = state.data
+  // Slug do conceito (`past-simple`) → rótulo em português; se o servidor não conhecer, mostra o próprio slug.
   const label = (slug: string) => concepts.find((c) => c.slug === slug)?.label ?? slug
 
+  // Salva o guia (descrição + conceitos-alvo). O servidor desativa o guia anterior; só análises futuras são afetadas.
   async function saveGuide() {
     if (!editing?.description.trim()) return
     setSaving(true)
@@ -29,12 +34,14 @@ export function Tutor() {
     setSaving(false)
   }
 
+  // Remove o guia depois de confirmar; as análises já feitas não mudam.
   async function removeGuide() {
     if (!await confirm({ title: 'Remover o guia de estudo?', body: 'Isso não afeta as análises já feitas.', confirmLabel: 'Remover', danger: true })) return
     await violetApi.deleteTutorGuide().catch(() => toast('Não consegui remover.', { tone: 'error' }))
     retry()
   }
 
+  // Sem nenhuma análise ainda: convida a escrever em vez de mostrar telas vazias de progresso.
   if (!progress.skills.length && !analyses.length) {
     return (
       <Page>

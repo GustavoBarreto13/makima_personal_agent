@@ -13,19 +13,26 @@ import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { BudgetEnvelope } from '../types'
 
+// "2026-12" → "dezembro de 2026".
 const monthLabel = (ym: string) => `${MONTHS_LONG[Number(ym.slice(5, 7)) - 1]} de ${ym.slice(0, 4)}`
+// Soma `d` meses a um "AAAA-MM" (aceita negativo). Conta em meses corridos (ano×12 + mês) para virar o ano sem ifs.
 const shift = (ym: string, d: number) => { const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + d; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}` }
 
+// Tela de Orçamentos: navegação por mês, KPIs de total e uma linha por categoria com limite, gasto e alertas.
 export function Budgets() {
   const nami = useNami()
+  // Começa no mês de hoje no fuso local (`todayISO` usa as partes locais, nunca UTC — regra do repositório para UTC-3).
   const [month, setMonth] = useState(todayISO().slice(0, 7))
   const { state, retry } = useLoad(() => namiApi.getBudgets(month), [month, nami.rev])
   const [form, setForm] = useState<{ envelope: BudgetEnvelope | null } | null>(null)
+  // id da categoria → nome (cai no próprio id se a categoria não existir mais).
   const name = (id: string) => nami.categories.find((c) => c.id === id)?.name ?? id
 
   const envelopes = state.status === 'ok' ? state.data.envelopes : []
+  // Somas do mês para os KPIs; recalculadas só quando os envelopes mudam.
   const totals = useMemo(() => ({ limite: envelopes.reduce((s, e) => s + e.limite, 0), gasto: envelopes.reduce((s, e) => s + e.gasto, 0) }), [envelopes])
 
+  // Remove só o limite (os gastos ficam); o Desfazer recria o mesmo limite no mesmo mês.
   const remove = async (e: BudgetEnvelope) => {
     const ok = await confirm({ title: `Remover o orçamento de ${name(e.categoria)}?`, body: 'Só o limite some; os gastos continuam. Você poderá desfazer logo depois.', confirmLabel: 'Remover', danger: true })
     if (!ok) return
@@ -50,6 +57,7 @@ export function Budgets() {
     />
   )
 
+  // O modal é montado também nos estados de carregando/erro para o botão "Novo limite" funcionar sempre.
   const modal = form && <BudgetForm month={month} envelope={form.envelope} taken={envelopes.map((e) => e.categoria)} onClose={() => setForm(null)} />
   if (state.status === 'loading') return <Page>{header}<LoadingState variant="row" count={4} />{modal}</Page>
   if (state.status === 'error') return <Page>{header}<ErrorState onRetry={retry} />{modal}</Page>

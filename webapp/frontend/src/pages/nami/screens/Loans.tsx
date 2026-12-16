@@ -11,6 +11,7 @@ import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { BankLoan, PersonalLoan } from '../types'
 
+// Casca da tela: só alterna entre as duas abas; cada aba carrega os próprios dados.
 export function Loans() {
   const [tab, setTab] = useState('bank')
   return (
@@ -21,8 +22,10 @@ export function Loans() {
   )
 }
 
+// Contratos com o banco: lista, parcela paga com um toque, simulador de quitação e ordem de ataque (avalanche).
 function BankLoans() {
   const nami = useNami()
+  // Duas leituras juntas: os contratos ativos e a prioridade de quitação (que inclui cartões, pela maior taxa de juros).
   const { state, retry } = useLoad(async () => ({ loans: (await namiApi.getLoans('ativo')).loans, priority: await namiApi.getPayoffPriority() }), [nami.rev])
   const [form, setForm] = useState<{ loan: BankLoan | null } | null>(null)
   const [sim, setSim] = useState<BankLoan | null>(null)
@@ -31,6 +34,7 @@ function BankLoans() {
   if (state.status === 'error') return <ErrorState onRetry={retry} />
   const { loans, priority } = state.data
 
+  // Registra a próxima parcela; o servidor lança a despesa e atualiza o saldo devedor, então basta recarregar.
   const payInstallment = async (l: BankLoan) => {
     try { const r = await namiApi.payLoanInstallment(l.id); toast(r.message, { tone: 'success' }); nami.reload() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível registrar a parcela.', { tone: 'error' }) }
@@ -73,6 +77,7 @@ function BankLoans() {
   )
 }
 
+// Empréstimos entre pessoas (quem me deve / a quem devo), com registro de pagamento.
 function PeopleLoans() {
   const nami = useNami()
   const { state, retry } = useLoad(() => namiApi.getPersonalLoans(), [nami.rev])
@@ -86,6 +91,7 @@ function PeopleLoans() {
   const owedToMe = loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + remaining(l), 0)
   const iOwe = loans.filter((l) => l.direction === 'borrowed').reduce((s, l) => s + remaining(l), 0)
 
+  // Registra um pagamento do empréstimo entre pessoas.
   const pay = async (l: PersonalLoan) => {
     try { await namiApi.payPersonalLoanInstallment(l.id); toast(`Parcela de ${l.person_name} registrada`, { tone: 'success' }); nami.reload() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível registrar.', { tone: 'error' }) }
