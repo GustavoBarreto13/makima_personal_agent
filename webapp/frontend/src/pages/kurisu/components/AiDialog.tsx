@@ -8,6 +8,7 @@ import { kurisuApi } from '../kurisuApi'
 import { AI_LABEL } from '../lib/ask'
 import type { AiAction, AiProposal, Note } from '../types'
 
+// Mensagem de erro amigável: usa a do servidor quando existe, senão um texto padrão.
 const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message : 'A IA não respondeu agora. Tente de novo.')
 
 type Props = {
@@ -18,16 +19,20 @@ type Props = {
   onApplied: (note: Note) => void
 }
 
+/** Diálogo da IA do Caderno: a IA propõe (resumo, links, tags ou tarefas) e o dono escolhe o que aceitar. Nada é gravado antes do aceite. */
 export function AiDialog({ noteId, action, onClose, onApplied }: Props) {
   const [proposal, setProposal] = useState<AiProposal | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Contador que, ao subir, refaz a consulta à IA (botão "Tentar de novo").
   const [tries, setTries] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [summary, setSummary] = useState('')
+  // Índices das sugestões marcadas; começam todas marcadas para aceitar com um clique.
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const label = AI_LABEL[action]
 
+  // Pede a proposta ao abrir; `alive` evita gravar estado se o diálogo fechou antes da resposta.
   useEffect(() => {
     let alive = true
     setProposal(null); setError(null)
@@ -41,8 +46,10 @@ export function AiDialog({ noteId, action, onClose, onApplied }: Props) {
     return () => { alive = false }
   }, [noteId, action, tries])
 
+  // Marca/desmarca uma sugestão (copia o Set para o React perceber a mudança).
   const toggle = (i: number) => setPicked((cur) => { const s = new Set(cur); if (s.has(i)) s.delete(i); else s.add(i); return s })
 
+  // Envia só o que foi marcado. `base_hash` detecta se a nota mudou desde a proposta (conflito vira aviso). Tarefas vão para a Kaguya; o resto altera a nota.
   const accept = async () => {
     if (!proposal) return
     setBusy(true); setNotice(null)
@@ -66,6 +73,7 @@ export function AiDialog({ noteId, action, onClose, onApplied }: Props) {
     } catch (e) { setNotice(errorText(e)) } finally { setBusy(false) }
   }
 
+  // Aceitar só habilita com proposta não vazia e ao menos um item (ou resumo preenchido).
   const count = proposal && proposal.action !== 'summary' ? picked.size : 0
   const canAccept = !!proposal && !proposal.empty && !busy && (proposal.action === 'summary' ? summary.trim().length > 0 : count > 0)
 
