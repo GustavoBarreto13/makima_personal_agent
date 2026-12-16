@@ -67,3 +67,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - webapp/AGENTS.md: rag.py, universal_capture.py, idempotency.py na árvore. claude_ai OK. Próximo: hermes/AGENTS.md, pages/AGENTS, webapp/docs, resto da Kaguya.
 - hermes/AGENTS.md: tabela 'O que está aqui' completada (20 skills + scripts). Seções de ativação/WhatsApp/Discord/fuso/webhook ainda só por amostra.
 - hermes/AGENTS (webhooks, crons, config) conferido; pages/AGENTS OK; DESIGN_SYSTEM débitos Mai/Hub atualizados. Falta: ARCHITECTURE/DEPLOY/FRONTEND/API por amostra, resto Kaguya, comentários no código.
+- Kaguya: documentadas merge_tags, list_tags_with_counts, get_open_review, filter_*, with_space. Resta: Kaguya tools_projects tabela, comentários em código.
