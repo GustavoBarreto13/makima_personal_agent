@@ -49,3 +49,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Leitura frase a frase de agents/lucy/AGENTS.md: digest sai por send_notification (não só Telegram), MOTOR_LUCY_DIGEST e regra de falha/persistência documentados; scheduler/AGENTS.md dizia 'labels/arquivo' (não arquiva).
 - Leitura frase a frase: agents/avisos/AGENTS.md confere com toolset.py (limites 120/240/6000, modos de motor, dedupe, AGGREGATE_EXCLUDED). Já lidos frase a frase: mai, lucy, avisos. Próximos: komi, journal, yato, kurisu, marin, nami, frieren, akane, kaguya.
 - Komi AGENTS.md lido: tools (34) e tabelas (13) batem com código/schema; faltava o provedor da Kurisu (kurisu_note) na tabela de integrações — adicionado.
+- Yato AGENTS.md lido: tools, 7 checks, limite 60 dias, snapshot na confirmação, 14 apps e árvore do front batem; corrigida menção ao Layout.tsx (removido na 071).
