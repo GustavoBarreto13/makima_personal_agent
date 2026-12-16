@@ -172,7 +172,7 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 **`set_episode_watched(series_id, season_number, episode_number, watched)`**
 - **Marcar ep N (`watched=True`):** marca todos os eps `episode_number <= N` da mesma temporada
   que já foram lançados (`airing_status IS DISTINCT FROM 'agendado'`).
-  Usa `COALESCE(watched_date, CURRENT_DATE)` — preserva datas de eps já marcados.
+  Usa `COALESCE(watched_date, <hoje em São Paulo>::date)` (a data vem de `_today_sp()`, nunca de `CURRENT_DATE`, que seria UTC) — preserva datas de eps já marcados.
 - **Desmarcar ep N (`watched=False`):** desmarca todos os eps `episode_number >= N` da mesma
   temporada ("parei aqui, os posteriores também não foram vistos").
 - Retorna `changed=True` se ao menos um episódio mudou de estado.
