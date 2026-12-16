@@ -11,14 +11,19 @@ import { dueDay, KIND_ONE, kindOf, nextBillingDate } from '../lib/recurring'
 import { namiApi } from '../namiApi'
 import type { RecurringKind, RecurringStatusItem } from '../types'
 
+// Rascunho do formulário (tudo que a pessoa pode editar). `valor` é null enquanto o campo está vazio; `auto` = lançar a despesa sozinho no vencimento.
 interface Draft { name: string; kind: RecurringKind; valor: number | null; day: number; ciclo: 'mensal' | 'anual'; conta: string; categoria: string; auto: boolean }
+// Mensagem de erro por campo (campo ausente = sem erro).
 type Errors = Partial<Record<'name' | 'valor' | 'day' | 'conta', string>>
 
+// Categoria sugerida ao trocar o tipo (só vale para recorrente novo; editar mantém a categoria gravada).
 const DEFAULT_CATEGORY: Record<RecurringKind, string> = { assinatura: 'Assinaturas', conta_fixa: 'Moradia', renda: 'Receita' }
 
+// `item = null` cria um recorrente novo; com item, edita (e libera "Remover").
 export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | null; onClose: () => void }) {
   const nami = useNami()
   const today = todayISO()
+  // Valores iniciais calculados uma vez: no novo, dia = hoje e assinatura nasce com lançamento automático ligado.
   const [d, setD] = useState<Draft>(() => {
     const kind = item ? kindOf(item) : 'conta_fixa'
     return {
@@ -30,14 +35,19 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
   const [errors, setErrors] = useState<Errors>({})
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+  // Todo ajuste passa por aqui: aplica, marca o formulário como alterado (pergunta antes de fechar) e limpa erros antigos.
   const set = (patch: Partial<Draft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
 
   // Entrada cai numa conta; despesa pode sair de conta ou cartão.
   const options = nami.sources.filter((s) => d.kind !== 'renda' || s.kind === 'account')
   const categories = nami.categories.filter((c) => (d.kind === 'renda' ? c.kind === 'in' : c.kind === 'out'))
 
+  // Trocar o tipo reaplica categoria e lançamento automático padrão; se virou "Entrada" e a conta escolhida era cartão, limpa
+  // a conta (entrada só cai em conta, nunca em cartão).
   const changeKind = (kind: RecurringKind) => set({ kind, categoria: DEFAULT_CATEGORY[kind], auto: kind === 'assinatura', conta: kind === 'renda' && nami.sources.find((s) => s.name === d.conta)?.kind === 'card' ? '' : d.conta })
 
+  // Valida tudo de uma vez (mostra todos os erros juntos) e grava. Na edição, só manda a data do próximo vencimento
+  // se o dia mudou, para não reiniciar o ciclo à toa.
   const save = async () => {
     const e: Errors = {}
     if (!d.name.trim()) e.name = 'Dê um nome (ex.: Luz, Netflix, Salário).'
@@ -64,6 +74,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
     }
   }
 
+  // Remove com confirmação; o Desfazer recria o recorrente com os mesmos dados.
   const remove = async () => {
     if (!item) return
     const ok = await confirm({ title: `Remover ${item.name}?`, body: 'Ele sai da lista e do plano do mês. Você poderá desfazer logo depois.', confirmLabel: 'Remover', danger: true })
@@ -85,6 +96,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
       toast(err instanceof Error ? err.message : 'Não foi possível remover.', { tone: 'error' })
     }
   }
+  // Ctrl/Cmd+Enter salva de qualquer campo.
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
 
   return (

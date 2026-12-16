@@ -32,6 +32,7 @@ const VAULT_TYPES: { value: VaultType; label: string; icon: 'play' | 'link' | 'k
 /** O filme já está no catálogo: o formulário de logar só precisa do que identifica. */
 const asResult = (m: Movie): TmdbResult => ({ tmdb_id: m.tmdb_id ?? 0, title: m.title, year: m.year, poster_url: m.poster_url, director: m.director, local_id: m.id, in_catalog: true })
 
+/** Tela de detalhe de um filme: abas, ações (curtir, status, excluir) e Cofre de conteúdos. */
 export function MovieDetail({ id }: { id: string }) {
   const akane = useAkane()
   const { state, retry } = useLoad(() => akaneApi.detail(id), [id, akane.rev])
@@ -40,6 +41,7 @@ export function MovieDetail({ id }: { id: string }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [editing, setEditing] = useState<DiaryEntry | null>(null)
 
+  // Volta para a lista de filmes (usado no erro e depois de excluir).
   const back = () => akane.goto('films')
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
   if (state.status === 'error') {
@@ -51,10 +53,13 @@ export function MovieDetail({ id }: { id: string }) {
   const diary: DiaryEntry[] = state.data.diary.map((e) => ({ ...e, movie_id: movie.id, movie_title: movie.title, poster_url: movie.poster_url, poster_palette: movie.poster_palette }))
   const watched = movie.status === 'watched'
 
+  // Executa uma ação de escrita: recarrega a tela no sucesso e avisa com toast; no erro, mostra mensagem genérica.
   const act = async (run: () => Promise<unknown>, done: string) => {
     try { await run(); akane.reload(); toast(done, { tone: 'success' }) } catch { toast('Não foi possível concluir. Tente de novo.', { tone: 'error' }) }
   }
+  // Curtir/descurtir: manda o valor invertido do atual.
   const toggleLike = () => act(() => akaneApi.like(movie.id, !movie.liked), movie.liked ? 'Curtida removida' : 'Curtido')
+  // Alterna entre 'visto' e 'quero ver'; o toast oferece Desfazer devolvendo o status anterior.
   const toggleStatus = async () => {
     const next = watched ? 'watchlist' : 'watched'
     try {
@@ -63,6 +68,7 @@ export function MovieDetail({ id }: { id: string }) {
       toast(next === 'watchlist' ? 'Voltou para o Quero ver' : 'Marcado como visto', { tone: 'success', undo: () => { void akaneApi.updateStatus(movie.id, movie.status).then(akane.reload) } })
     } catch { toast('Não foi possível mudar a situação.', { tone: 'error' }) }
   }
+  // Exclusão é destrutiva: sempre pede confirmação antes e volta para a lista no fim.
   const remove = async () => {
     const ok = await confirm({
       title: `Excluir “${movie.title}”?`,
@@ -182,9 +188,11 @@ export function MovieDetail({ id }: { id: string }) {
   )
 }
 
+/** Uma linha do Cofre (vídeo/artigo/ensaio/crítica) com botão de remover. */
 function VaultRow({ item, movieId }: { item: VaultItem; movieId: string }) {
   const akane = useAkane()
   const kind = VAULT_TYPES.find((t) => t.value === item.type)
+  // Remove com confirmação; o Desfazer do toast recria o item com os mesmos dados.
   const remove = async () => {
     const ok = await confirm({ title: 'Remover do Cofre?', body: `“${item.title}” sai do Cofre deste filme. Você poderá desfazer logo depois.`, confirmLabel: 'Remover', danger: true })
     if (!ok) return
@@ -206,6 +214,7 @@ function VaultRow({ item, movieId }: { item: VaultItem; movieId: string }) {
   )
 }
 
+/** Modal para guardar um conteúdo novo no Cofre do filme. */
 function VaultModal({ movieId, onClose }: { movieId: string; onClose: () => void }) {
   const akane = useAkane()
   const [type, setType] = useState<VaultType>('video')
@@ -214,6 +223,7 @@ function VaultModal({ movieId, onClose }: { movieId: string; onClose: () => void
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
+  // Valida título (obrigatório) e link (opcional, só http/https); deduz a fonte pelo domínio do link.
   const save = async () => {
     const e: Record<string, string> = {}
     if (!title.trim()) e.title = 'Dê um título ao conteúdo.'
