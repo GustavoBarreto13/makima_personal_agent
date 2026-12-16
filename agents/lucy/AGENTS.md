@@ -185,6 +185,10 @@ Caso sem emails (FR-011): mensagem de "caixa limpa", sem seções, sem tratar co
 
 Todas retornam `{"status":"error","message": str}` em falha — **nunca** levantam exceção.
 
+No host MCP há ainda `preparar_digest_lucy(dia?)` (`digest_hermes.py`, spec 082): lê os e-mails já classificados de um dia
+(padrão: ontem em São Paulo) para o Hermes escrever o digest. Somente leitura — não aplica label nem arquiva; newsletters
+só são contadas (ficam na Central de Avisos). Retorna `{status, dia, total, newsletters, por_categoria, emails[]}`.
+
 ---
 
 ## Job agendado — `scripts/send_lucy_digest.py`

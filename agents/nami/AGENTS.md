@@ -142,6 +142,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `list_accounts` | `status="ativo"` — ou `"encerrado"`, `"todos"` |
 | `get_account_balance` | `account_id` — saldo = balance_inicial + receitas − despesas + transferências (com sinal), só até hoje (spec 071) |
 | `get_accounts_overview` | saldo real de todas as contas ativas de uma vez + total (spec 071) |
+| `delete_account` | encerra a conta (soft: `status='encerrado'`), não apaga lançamentos |
 | `update_account` | `account_id` + campos opcionais (name/institution/notes/balance_inicial) — exposto via `PATCH /api/finances/accounts/{id}` desde a spec 043 (a tool já existia, só faltava o endpoint) |
 
 **Setup inicial obrigatório:** contas devem ser criadas antes de qualquer transação, cartão ou empréstimo.
@@ -161,6 +162,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `get_spending_trend` | Evolução mensal + projeção do mês atual |
 | `create_subscription` | Cadastra recorrência (mensal ou anual) — `kind`: `assinatura`, `conta_fixa` ou `renda` (salário/entrada recorrente, spec 071); `auto_lancar` (padrão: só assinatura) indica lançamento automático futuro (spec 048) |
 | `list_subscriptions` | Lista recorrências ativas com próxima cobrança; filtro opcional `kind` |
+| `delete_subscription` | remove a recorrência (soft delete) |
 | `update_subscription` | Pausa, cancela, atualiza valor ou reclassifica (`kind`/`auto_lancar`) |
 | `get_recurring_status` | Enriquece cada recorrência com `cycle_status` (paga/pendente/atrasada/agendada) + custo fixo mensal + pendências de despesa + `renda_pendente` (renda fica fora do custo e das pendências — spec 044/071) |
 | `get_month_plan` | **"Livre pra gastar"** do mês: renda − gasto − parcelas agendadas − pendentes, `livre_por_dia`, `a_pagar` (contas + faturas fechadas), top categorias (spec 071) |
@@ -185,6 +187,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | Tool | Descrição |
 |---|---|
 | `register_credit_card` | Cadastra cartão vinculado a uma conta **corrente ou poupança** (`account_name`). Dívida inicial → transação com `card_id` |
+| `delete_credit_card` | encerra o cartão (soft: `status='encerrado'`); lançamentos antigos continuam nos resumos |
 | `update_credit_card` | `card_id` + campos opcionais (name/limite/taxa/closing_day/due_day) — exposto via `PATCH /api/finances/cards/{id}` desde a spec 043 (a tool já existia, só faltava o endpoint) |
 | `get_card_debt_summary` | Dívida atual (acumulada até hoje) de todos os cartões. Filtra `transactions` por `card_id = credit_cards.id` |
 | `register_card_payment` | Paga a fatura: **transferência** da conta vinculada (ou `from_account`) para o cartão — debita a conta e abate a dívida, sem virar receita/despesa (spec 071) |
@@ -231,6 +234,7 @@ SQL direto).
 |---|---|
 | `set_budget` | Define limite mensal para uma categoria |
 | `get_budget_status` | Resumo de todas as categorias com orçamento no mês |
+| `delete_budget` | remove o envelope de uma categoria num mês específico |
 | `check_category_budget` | Verifica se uma categoria está dentro do limite (retorna % usado) |
 
 ### Score de saúde — `tools_health.py`

@@ -887,6 +887,15 @@ validação), nem uma delegada ou "algum dia". Antes disso o digest, o Conselho 
 | `set_estimate_by_name(task, minutes)` | grava estimativa de duração por id ou nome — fatia 016 |
 | `set_time_block(task_id, start_at, end_at?, duration_min?)` | dá a um compromisso início/fim reais (time-blocking); usar após `create_task(type="event", ...)` quando há hora de término — o espelho no Google respeita a duração. Exposto no MCP p/ o Hermes agendar compromissos sem tocar no Google Calendar |
 | `clear_time_block(task_id)` | remove o bloco de tempo (a tarefa fica no Meu Dia, sai da timeline) |
+| `get_schedule_prefs` / `set_schedule_prefs` | agenda padrão (expediente, almoço, acordar/dormir); o set é PATCH parcial — spec 075 |
+| `list_schedule_overrides` / `set_schedule_override` / `clear_schedule_override` | exceções de agenda por dia (trabalhar num dia livre ou folgar num dia útil) — spec 075 |
+| `add_dependency` / `remove_dependency` / `list_dependencies` | "só começa depois de…" entre tarefas; ciclo é recusado — spec 075 |
+| `duplicate_task` / `duplicate_project` | duplica tarefa (com subtarefas) ou lista (`include_tasks` leva só as abertas) — spec 075 |
+| `create_task_template` / `create_project_template` / `list_templates` / `apply_template` / `delete_template` | templates reaplicáveis de tarefa e de lista — spec 075 |
+| `list_completed` / `list_trash_detailed` | logbook de concluídas e lixeira por árvore (origem, data, nº de descendentes) — spec 075 |
+| `list_archived_habits` | hábitos arquivados, para restaurar com `unarchive_habit` |
+| `start_focus_session` / `get_active_focus_session` / `finish_focus_session` / `cancel_focus_session` | ciclo do foco (spec 037/062); cancelar aceita motivo opcional |
+| `preparar_digest_dia` / `salvar_digest_dia` | digest da spec 082: o Hermes lê o contexto do dia, escreve o texto e a tool valida, grava o digest pendente e avisa (respeita `MOTOR_<JOB>`) |
 | `eisenhower_status()` | relato textual dos 4 quadrantes da matriz de Eisenhower — fatia 017 |
 | `process_inbox_item(task_id, decision, ...)` | aplica uma das 6 decisões do processamento guiado do inbox — spec 034 |
 | `resolve_view_by_name(name)` | resolve "todas"/"hoje"/"amanhã"/"próximos 7 dias"/"inbox" (paridade FR-014) — spec 034 |
