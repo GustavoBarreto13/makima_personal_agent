@@ -49,15 +49,18 @@ export interface InboxProps {
   onPrefs: (patch: Partial<ReaderPrefs>) => void
 }
 
+/** Tela principal da Central de Avisos: lista (com filtros e paginação) e painel de leitura do aviso aberto. */
 export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: InboxProps) {
-  const navigate = useNavigate()
+  const navigate = useNavigate()  // navegação do roteador (abrir o agente ou a conversa)
+  // items: avisos já carregados na lista (cresce ao paginar).
   const [items, setItems] = useState<Notice[]>([])
   // Paginação por cursor: `cursor` é o id a partir do qual buscar mais (null = acabou); `more` = carregando mais.
   const [cursor, setCursor] = useState<number | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [more, setMore] = useState(false)
-  const [agentFilter, setAgentFilter] = useState<string | null>(null)
-  const [detail, setDetail] = useState<Notice | null>(null)
+  const [agentFilter, setAgentFilter] = useState<string | null>(null)  // agente escolhido nos chips (null = todos)
+  const [detail, setDetail] = useState<Notice | null>(null)             // aviso aberto, com o texto inteiro
+  // "Hoje" calculado uma vez; vem do helper do DS, que usa o fuso local (UTC-3) e não toISOString().
   const today = useMemo(() => todayISO(), [])
 
   // Em Arquivadas não há filtro de leitura; nas outras abas o par Não lidas · Lidas manda para o servidor.
@@ -132,6 +135,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }, [patchLocal])
 
+  // Arquivar/desarquivar: tira da lista na hora, avisa com Desfazer e recarrega se o servidor recusar.
   const toggleArchive = useCallback(async (n: Notice) => {
     const archived = !n.archived
     // Sai da lista atual (Arquivadas ↔ as demais) e, se estava aberto, volta para a lista.
@@ -149,6 +153,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }, [filter, goto, load, selectedId, view])
 
+  // Arquiva em lote todos os avisos já lidos desta aba; o Desfazer devolve exatamente os ids arquivados.
   const archiveRead = async () => {
     try {
       const { ids, count } = await avisosApi.bulk({ action: 'archive_read', view })
@@ -163,6 +168,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }
 
+  // Oculta a newsletter do remetente (continua inscrito no e-mail). Só vale para avisos que têm remetente.
   const hideSender = async (n: Notice) => {
     if (n.sender_id === null) return
     const senderId = n.sender_id
@@ -183,6 +189,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }
 
+  // Pede o descadastro ao remetente; se ele exigir um passo manual, abre o link (mailto ou página) para o usuário concluir.
   const unsubscribe = async (n: Notice) => {
     if (n.sender_id === null) return
     const senderId = n.sender_id
@@ -208,10 +215,12 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }
 
+  // visible: lista após o filtro por agente · agents: agentes presentes (viram chips) · groups: visíveis agrupados por dia.
   const visible = useMemo(() => (agentFilter ? items.filter((n) => n.agent === agentFilter) : items), [items, agentFilter])
   const agents = useMemo(() => [...new Set(items.map((n) => n.agent))], [items])
   const groups = useMemo(() => groupByDay(visible, today), [visible, today])
 
+  // Atalhos j/k: vai ao aviso seguinte/anterior sem passar das pontas; sem seleção começa no primeiro (ou último).
   const move = useCallback((step: 1 | -1) => {
     if (!visible.length) return
     const i = visible.findIndex((n) => n.id === selectedId)
@@ -219,6 +228,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     goto({ view, filter, id: visible[target].id })
   }, [filter, goto, selectedId, view, visible])
 
+  // Aviso "atual" para os atalhos: o detalhe já carregado ou, enquanto carrega, o da lista.
   const current = detail ?? visible.find((n) => n.id === selectedId) ?? null
   useHotkeys([
     { keys: 'j', handler: () => move(1) },
@@ -240,6 +250,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   }, [detailId])
   const openChat = (n: Notice) => (n.kind === 'newsletter' ? null : () => navigate(`/#conversar/aviso-${n.id}`))
 
+  // Devolve a ação "abrir no agente" (só se o aviso tem link interno válido) ou null para esconder o botão.
   const openAgent = (n: Notice) => {
     const path = n.link ? parseDeepLink(n.link) : null
     return path ? () => navigate(path) : null
