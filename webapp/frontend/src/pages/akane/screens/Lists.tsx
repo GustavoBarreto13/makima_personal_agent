@@ -20,6 +20,7 @@ const NONE: MovieList[] = []
 // "1 filme" / "3 filmes".
 const plural = (n: number) => `${n} ${n === 1 ? 'filme' : 'filmes'}`
 
+/** Tela de Listas: coleções com busca, filtros e criação de novas. */
 export function Lists() {
   const akane = useAkane()
   const { state, retry } = useLoad(() => akaneApi.lists().then((r) => r.lists), [akane.rev])
@@ -31,6 +32,7 @@ export function Lists() {
   const [creating, setCreating] = useState(false)
   // Cards ou linhas: preferência salva do usuário, compartilhada com as outras telas da Akane.
   const layout = akane.prefs.layout
+  // Abre uma lista (a rota interna guarda o id para o ListDetail desenhar).
   const open = (l: MovieList) => akane.goto({ view: 'lists', listId: l.id })
 
   return (
@@ -48,7 +50,9 @@ export function Lists() {
       <CollectionBody
         c={c}
         view={layout}
+        // Cartão do modo grade: ícone de troféu quando a lista é um ranking.
         renderCard={(l, i) => <MediaCard key={l.id} title={l.name} subtitle={l.description || undefined} icon="list" hue={hueFromName(l.name)} index={i} badge={l.ranked ? <Icon name="trophy" size={14} label="Ranking" /> : undefined} meta={<span className="ds-mono">{plural(l.count)}</span>} onOpen={() => open(l)} />}
+        // Linha do modo lista, com a mesma informação em formato compacto.
         renderRow={(l) => (
           <button key={l.id} type="button" className="ds-lrow" onClick={() => open(l)}>
             <span className="ds-lead"><Icon name={l.ranked ? 'trophy' : 'list'} size={18} /></span>
@@ -72,7 +76,7 @@ export function Lists() {
 export function ListDetail({ id }: { id: string }) {
   const akane = useAkane()
   const { state, retry } = useLoad(() => akaneApi.listDetail(id), [id, akane.rev])
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(false)  // mostra o formulário de edição da lista
   const back = () => akane.goto('lists')
 
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
@@ -80,6 +84,7 @@ export function ListDetail({ id }: { id: string }) {
     return <Page><ErrorState title="Não foi possível abrir a lista" hint="Ela pode ter sido excluída, ou a conexão falhou." onRetry={retry} /><Button icon="left" onClick={back}>Voltar para Listas</Button></Page>
   }
 
+  // list: dados da lista (nome, ranking…); films: filmes dela, já na ordem (com posição quando é ranking).
   const { list, films } = state.data
 
   // Tirar um filme da lista, com Desfazer que o recoloca na mesma posição.
@@ -131,6 +136,7 @@ export function ListDetail({ id }: { id: string }) {
             ? <EmptyState icon="movie" title="Lista vazia" hint="Abra um filme e use “Adicionar à lista” para colocá-lo aqui." action={<Button icon="movie" onClick={() => akane.goto('films')}>Ver filmes</Button>} />
             : (
               <div className="ds-list">
+                {/* i + 1 vira a posição mostrada no ranking; em listas comuns o número nem aparece. */}
                 {films.map((f, i) => (
                   <div key={f.id} className="ds-lrow ax-session">
                     {list.ranked && <span className="ds-num ax-pos">{i + 1}</span>}
