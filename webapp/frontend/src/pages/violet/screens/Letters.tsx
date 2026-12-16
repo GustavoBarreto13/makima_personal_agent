@@ -30,6 +30,7 @@ export function Letters() {
   const schema = useMemo(() => makeLettersSchema(letters), [letters])
   const c = useCollection(schema, letters, { today: v.today })
   const [filters, setFilters] = useState(false)
+  // `editing`: null = fechado; 'new' = carta nova; uma Letter = continuar aquele rascunho. Já abre em 'new' se a rota pediu.
   const [editing, setEditing] = useState<Letter | 'new' | null>(v.route.newLetter ? 'new' : null)
 
   if (v.route.letterId) return <LetterReader id={v.route.letterId} />
@@ -47,6 +48,7 @@ export function Letters() {
         view="grid"
         gridClass="vl-letters-grid"
         renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['carta', 'cartas']} />}
+        // Rascunho abre direto no editor (para continuar); carta lacrada abre na leitura em tela cheia.
         renderCard={(l) => (
           <LetterCard key={l.id} letter={l} today={v.today} onOpen={() => (l.status === 'draft' ? setEditing(l) : v.goto({ view: 'letters', letterId: l.id }))} />
         )}
@@ -82,6 +84,7 @@ function LetterReader({ id }: { id: number }) {
   if (state.status === 'error') return <Page><ErrorState title="Não encontrei essa carta" onRetry={retry} /></Page>
   const l = state.data.letter
 
+  // Apagar de vez: pede confirmação com o texto "Rasgar" (combina com o tema de carta) e volta para a lista.
   async function remove() {
     const ok = await confirm({ title: 'Rasgar a carta?', body: 'Ela sai do diário para sempre.', confirmLabel: 'Rasgar', danger: true })
     if (!ok) return
@@ -99,6 +102,7 @@ function LetterReader({ id }: { id: number }) {
         backLabel="Cartas"
         onBack={() => v.goto('letters')}
         title={l.title || `Para ${l.recipient}`}
+        // Conta palavras separando por espaços e descartando vazios (texto em branco = 0).
         subtitle={`${l.date ? fmtDateLong(l.date) : ''} · fonte ${fontLabel(l.font)} · ${pluralize(l.body.split(/\s+/).filter(Boolean).length, 'palavra', 'palavras')}`}
         chips={l.status === 'sealed' ? <span className="vl-pill"><Icon name="seal" size={11} />lacrada</span> : <span className="vl-pill vl-pill-warn">rascunho</span>}
         icon="mail"

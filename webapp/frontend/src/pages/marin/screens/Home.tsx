@@ -17,6 +17,7 @@ import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 import type { Session } from '../types'
 
+// Quantos dias o mini-gráfico de episódios mostra.
 const SPARK_DAYS = 21
 
 /** Episódios por dia nos últimos `days` dias (a partir das sessões do diário). */
@@ -26,10 +27,13 @@ function episodesPerDay(sessions: Session[], today: string, days: number): numbe
   return Array.from({ length: days }, (_, i) => byDay.get(addDaysISO(today, i - (days - 1))) ?? 0)
 }
 
+// Tela inicial da Marin; carregando/erro/catálogo vazio têm tela própria antes do conteúdo normal.
 export function Home() {
   const marin = useMarin()
+  // Ano local tirado de "hoje" (já no fuso do navegador), sem depender do servidor.
   const year = Number(marin.today.slice(0, 4))
   const [picking, setPicking] = useState(false)
+  // `.catch` nos opcionais (diário e estatísticas) devolve vazio: só o `home` é essencial para a tela existir.
   const { state, retry } = useLoad(async () => {
     const [home, diary, stats] = await Promise.all([
       marinApi.home(),
@@ -45,6 +49,7 @@ export function Home() {
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
 
   const { home, diary, avg, eps } = state.data
+  // Catálogo sem nada (nem contagens nem atividade recente) → convite para adicionar o primeiro anime.
   const total = Object.values(home.counts).reduce((n, c) => n + c, 0)
   if (total === 0 && home.recent.length === 0) {
     return (
@@ -59,8 +64,10 @@ export function Home() {
     )
   }
 
+  // `last` = último anime com sessão; `next` = o próximo episódio dele (guia o botão "Logar ep N" do Hero).
   const last = home.last
   const next = last?.next
+  // "Acompanhados" = o que está assistindo + o que já completou.
   const followed = home.counts.assistindo + home.counts.completo
   const spark = episodesPerDay(diary, marin.today, SPARK_DAYS)
 

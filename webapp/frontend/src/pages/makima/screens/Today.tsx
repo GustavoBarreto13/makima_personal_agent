@@ -13,11 +13,14 @@ import { makimaApi } from '../makimaApi'
 import { remaining, useLoad, visibleWidgets, type HomePrefs } from '../lib'
 import type { AttentionItem, FocusNow, TodayPayload } from '../types'
 
+// Ícone de cada tipo de item de atenção; se o servidor não mandar tipo, usa o ícone do tom (perigo/aviso/info).
 const ITEM_ICON: Record<NonNullable<AttentionItem['icon']>, IconName> = { task: 'task', money: 'money', cake: 'cake' }
 const TONE_FALLBACK: Record<AttentionItem['tone'], IconName> = { danger: 'warning', warn: 'clock', info: 'info' }
 
+// Tela Hoje: a captura fica fixa e o painel (carregando/erro/dados) aparece abaixo.
 export function Today({ prefs, setPrefs, go }: { prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void }) {
   const { state, retry, refresh } = useLoad(() => makimaApi.today())
+  // Recarrega em silêncio ao voltar ao app e a cada minuto, para o painel não ficar velho.
   useAutoRefresh(refresh)
 
   // A captura fica sempre no MESMO lugar da árvore (nunca remonta quando o painel termina de carregar):
@@ -34,12 +37,15 @@ export function Today({ prefs, setPrefs, go }: { prefs: HomePrefs; setPrefs: (p:
   )
 }
 
+// Corpo do painel: Agora, Precisa de você e Seus números; cada bloco vazio simplesmente não aparece.
 function TodayBody({ data, loadedAt, prefs, setPrefs, go, refresh }: {
   data: TodayPayload; loadedAt: number; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void; refresh: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const { now: agora, attention, numbers } = data
+  // Só mostra números que o usuário não ocultou E que o servidor conseguiu calcular (bloco que falhou vem vazio).
   const widgets = visibleWidgets(prefs).filter((w) => numbers[w.id])
+  // Dia totalmente livre: nada de foco, compromisso, atenção nem números → mostra o estado vazio amigável.
   const nothing = !agora.focus && !agora.next && attention.length === 0 && widgets.length === 0
 
   return (
@@ -103,6 +109,7 @@ function TodayBody({ data, loadedAt, prefs, setPrefs, go, refresh }: {
   )
 }
 
+// Linha do foco em andamento; a contagem regressiva anda localmente (sem pedir ao servidor) e recarrega ao chegar a zero.
 function FocusRow({ focus, loadedAt, go, onZero }: { focus: FocusNow; loadedAt: number; go: (href: string) => void; onZero: () => void }) {
   const left = useFocusCountdown(focus.remaining_sec, loadedAt, onZero)
   const what = focus.phase === 'pausa' ? 'Pausa' : 'Foco'
@@ -119,6 +126,7 @@ function FocusRow({ focus, loadedAt, go, onZero }: { focus: FocusNow; loadedAt: 
   )
 }
 
+// Linha de algo que pede ação; clicar leva direto ao lugar do problema (`href`).
 function AttentionRow({ item, go }: { item: AttentionItem; go: (href: string) => void }) {
   return (
     <button type="button" className="mk-row" onClick={() => go(item.href)}>

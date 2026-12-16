@@ -30,7 +30,10 @@ export function LetterComposer({ date, letter, defaultFont, onClose, onSaved }: 
   // "Sujo" = algo difere do original; usado para pedir confirmação antes de descartar.
   const dirty = recipient !== (letter?.recipient ?? '') || body !== (letter?.body ?? '') || title !== (letter?.title ?? '') || font !== (letter?.font ?? defaultFont)
 
+  // Salva (cria ou atualiza); com `seal` lacra em seguida. Devolve a carta salva ou null se faltou algo/ocorreu erro.
+  // Para criar, garante antes que a página do dia exista (a carta pertence a uma página do diário).
   async function save(seal = false): Promise<Letter | null> {
+    // Sem destinatário digitado, usa o nome da primeira pessoa da Komi escolhida.
     const to = recipient.trim() || people[0]?.name || ''
     if (!to) { setError('Para quem é a carta?'); return null }
     if (!body.trim()) { setError('A carta está vazia.'); return null }
@@ -56,6 +59,7 @@ export function LetterComposer({ date, letter, defaultFont, onClose, onSaved }: 
     }
   }
 
+  // Lacrar é definitivo, por isso confirma antes; só fecha o modal se a gravação deu certo.
   async function seal() {
     const ok = await confirm({
       title: 'Lacrar a carta?',
