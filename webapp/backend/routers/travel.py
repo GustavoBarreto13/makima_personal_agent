@@ -48,6 +48,8 @@ def _check_result(result: dict) -> dict:
     return result
 
 
+# O prefixo /api/travel é aplicado em main.py (include_router), por isso os paths daqui não o repetem.
+# A autenticação (`require_user`) é exigida em CADA rota, conforme a regra do webapp.
 router = APIRouter()
 
 
@@ -78,6 +80,7 @@ class UpdateTripBody(BaseModel):
 
 class ResolveOrphansBody(BaseModel):
     """Corpo para resolver itens órfãos do roteiro (mover para outro dia ou remover)."""
+    # "move" leva os itens para `new_day_date`; "remove" apaga os itens órfãos.
     action: str  # "move" | "remove"
     item_ids: list[str]
     new_day_date: Optional[str] = None
@@ -110,6 +113,7 @@ class UpdateItineraryItemBody(BaseModel):
 
 class UpsertCheckBody(BaseModel):
     """Corpo para registrar a checagem de um passo do protocolo de mobilidade (veredito + fonte)."""
+    # Os 3 vereditos possíveis de um passo; "inconclusivo" nunca vira certeza (o dossiê não "adivinha").
     verdict: str  # confirmado | ausente | inconclusivo
     source: str
     evidence: Optional[str] = None
@@ -257,11 +261,13 @@ def update_trip_endpoint(
     user: dict = Depends(require_user),
 ) -> dict:
     """Atualiza campos de uma viagem — pode devolver o estado 'orphans_pending' (FR-005)."""
+    # update_trip pode devolver "orphans_pending": mudar as datas deixaria itens do roteiro fora do intervalo.
     result = update_trip(
         trip_id=trip_id, title=body.title, start_date=body.start_date, end_date=body.end_date,
         profile=body.profile, status=body.status, notes=body.notes,
     )
     if result.get("status") == "orphans_pending":
+        # Por que 200 e não 400: a UI precisa do payload (lista de órfãos) para perguntar ao usuário o que fazer.
         # Estado intermediário, não é erro — devolve 200 com o payload cru,
         # a UI decide o próximo passo (POST .../resolve-orphans).
         return result
