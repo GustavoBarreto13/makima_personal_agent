@@ -14,18 +14,21 @@ export function AddToListModal({ animeId, title, onClose }: { animeId: string; t
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Fecha o fluxo com sucesso: recarrega o app (contagens das listas), avisa e fecha o modal.
   const finish = (listName: string) => {
     marin.reload()
     toast(`${title} entrou em “${listName}”`, { tone: 'success' })
     onClose()
   }
 
+  // Adiciona o anime a uma lista que já existe; em erro mantém o modal aberto mostrando a causa.
   const add = async (listId: string, listName: string) => {
     setBusy(true)
     try { await marinApi.addToList(listId, animeId); finish(listName) }
     catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível adicionar à lista.'); setBusy(false) }
   }
 
+  // Cria a lista e já coloca o anime nela. Se o servidor não devolver o id, trata como falha para não deixar lista vazia sem aviso.
   const create = async () => {
     const n = name.trim()
     if (!n) { setError('Dê um nome à lista.'); return }

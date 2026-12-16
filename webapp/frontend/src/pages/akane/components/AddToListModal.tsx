@@ -14,18 +14,21 @@ export function AddToListModal({ movieId, title, onClose }: { movieId: string; t
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Fecha o fluxo com sucesso: recarrega o app (contagens das listas), avisa e fecha o modal.
   const finish = (listName: string) => {
     akane.reload()
     toast(`${title} entrou em “${listName}”`, { tone: 'success' })
     onClose()
   }
 
+  // Adiciona o movie a uma lista que já existe; em erro mantém o modal aberto mostrando a causa.
   const add = async (listId: string, listName: string) => {
     setBusy(true)
     try { await akaneApi.addToList(listId, movieId); finish(listName) }
     catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível adicionar à lista.'); setBusy(false) }
   }
 
+  // Cria a lista e já coloca o movie nela. Se o servidor não devolver o id, trata como falha para não deixar lista vazia sem aviso.
   const create = async () => {
     const n = name.trim()
     if (!n) { setError('Dê um nome à lista.'); return }

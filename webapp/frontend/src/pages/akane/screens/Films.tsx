@@ -12,6 +12,7 @@ import type { Movie } from '../types'
 
 const NONE: Movie[] = []   // referência estável enquanto carrega (o esquema e a coleção dependem dela)
 
+// Duas telas, um só componente: muda a fonte dos dados e o esquema de filtros/ordenação.
 export function Films() {
   return <MovieCollection mode="films" />
 }
@@ -20,6 +21,7 @@ export function Watchlist() {
   return <MovieCollection mode="watchlist" />
 }
 
+// Carrega do servidor (recarrega quando o app sinaliza mudança, `rev`, ou a tela troca de modo); `useCollection` aplica busca, filtros, agrupamento e ordem.
 function MovieCollection({ mode }: { mode: 'films' | 'watchlist' }) {
   const akane = useAkane()
   const { state, retry } = useLoad(
@@ -27,6 +29,7 @@ function MovieCollection({ mode }: { mode: 'films' | 'watchlist' }) {
     [akane.rev, mode],
   )
   const movies = state.status === 'ok' ? state.data : NONE
+  // O esquema é recalculado só quando os dados mudam: ele monta as opções de filtro a partir dos filmes.
   const schema = useMemo(() => (mode === 'films' ? makeFilmsSchema(movies) : makeWatchlistSchema(movies)), [mode, movies])
   const c = useCollection(schema, movies, { today: akane.today })
   const [filters, setFilters] = useState(false)
