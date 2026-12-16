@@ -5,18 +5,21 @@ import { Button, confirm, EmptyState, ErrorState, LoadingState, toast } from '..
 import { avisosApi, notifyChanged } from '../notificationsApi'
 import type { Sender } from '../types'
 
+// Texto mostrado para cada estado do remetente.
 const STATE_LABEL: Record<Sender['state'], string> = { active: 'Ativa', hidden: 'Oculta', unsubscribed: 'Descadastrada' }
 
 export function Senders() {
   const [senders, setSenders] = useState<Sender[] | null>(null)
   const [error, setError] = useState(false)
 
+  // Busca os remetentes; em falha mostra o estado de erro com "Tentar de novo".
   const load = useCallback(() => {
     setError(false)
     avisosApi.senders().then((r) => setSenders(r.senders)).catch(() => setError(true))
   }, [])
   useEffect(load, [load])
 
+  // Executa uma ação simples (ocultar/mostrar), avisa o resultado, atualiza o sino de avisos e recarrega a lista.
   const run = async (action: () => Promise<unknown>, done: string) => {
     try {
       await action()
@@ -28,6 +31,7 @@ export function Senders() {
     }
   }
 
+  // Descadastrar pede confirmação (é uma ação que o remetente pode não desfazer).
   const unsubscribe = async (s: Sender) => {
     const ok = await confirm({
       title: `Descadastrar de ${s.from_name}?`,
@@ -40,6 +44,7 @@ export function Senders() {
       const res = await avisosApi.unsubscribe(s.id)
       toast(res.message)
       if (res.action === 'open' && res.url) {
+        // 'mailto:' abre o app de e-mail; link web abre em outra aba sem dar acesso à nossa página (noopener).
         if (res.url.startsWith('mailto:')) window.location.href = res.url
         else window.open(res.url, '_blank', 'noopener,noreferrer')
       }

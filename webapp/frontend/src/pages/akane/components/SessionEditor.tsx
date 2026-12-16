@@ -10,6 +10,7 @@ import { useAkane } from '../context'
 import type { DiaryEntry } from '../types'
 import { PlacePicker } from './PlacePicker'
 
+// Modal de edição. Cada campo tem seu estado local; só grava quando o usuário clica em Salvar.
 export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: () => void }) {
   const akane = useAkane()
   const [date, setDate] = useState(entry.watched_date)
@@ -21,10 +22,12 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // 'dirty' = algo mudou em relação à sessão original; o Modal usa isso para avisar antes de descartar.
   const dirty = date !== entry.watched_date || rating !== entry.rating || review !== (entry.review ?? '')
     || JSON.stringify(tags) !== JSON.stringify(entry.tags) || place !== (entry.watch_location?.id ?? null)
     || JSON.stringify(people.map((p) => p.id)) !== JSON.stringify(entry.companions.map((p) => p.id))
 
+  // Valida a data (obrigatória e nunca no futuro), grava e recarrega o diário; em erro, mostra a mensagem e deixa tentar de novo.
   const save = async () => {
     if (!date) { setError('Escolha a data.'); return }
     if (date > akane.today) { setError('A data não pode ser no futuro.'); return }

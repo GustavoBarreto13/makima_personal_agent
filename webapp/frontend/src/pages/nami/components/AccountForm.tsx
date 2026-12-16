@@ -9,6 +9,7 @@ import { useNami } from '../context'
 import { namiApi } from '../namiApi'
 import type { Account } from '../types'
 
+// Tipos de conta aceitos: chave gravada no banco → rótulo mostrado.
 export const ACCOUNT_TYPES: Record<string, string> = { corrente: 'Conta corrente', poupanca: 'Poupança', dinheiro: 'Dinheiro', investimento: 'Investimento' }
 
 export function AccountForm({ account, onClose }: { account: Account | null; onClose: () => void }) {
@@ -20,6 +21,7 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
 
+  // Cria ou atualiza a conta. O tipo só é enviado ao criar (depois de criada, não muda).
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à conta (ex.: Itaú, Carteira).'); return }
     setSaving(true)
@@ -37,6 +39,7 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
     }
   }
 
+  // "Encerrar" (apagar) pede confirmação; os lançamentos antigos continuam nos resumos.
   const close = async () => {
     if (!account) return
     const ok = await confirm({ title: `Encerrar a conta ${account.name}?`, body: 'Ela deixa de aparecer nas escolhas, mas os lançamentos antigos continuam nos resumos.', confirmLabel: 'Encerrar', danger: true })
@@ -44,6 +47,7 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
     try { await namiApi.deleteAccount(account.id); toast(`Conta ${account.name} encerrada`); nami.reload(); setDirty(false); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível encerrar.', { tone: 'error' }) }
   }
+  // Ctrl/Cmd+Enter salva de qualquer lugar do formulário.
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
 
   return (
