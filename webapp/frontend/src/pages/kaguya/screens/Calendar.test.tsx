@@ -20,6 +20,15 @@ const api = vi.hoisted(() => ({
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), kaguyaApi: api }))
+// Concluir passa pela fila offline (writeOrQueue → authFetch), que não usa o kaguyaApi simulado.
+// Aqui "há internet": a escrita cai no `api.bulk` simulado, e o teste continua olhando para ele.
+vi.mock('../../../lib/offlineWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/offlineWrites')>()),
+  writeOrQueue: async (_method: string, path: string, body: Record<string, unknown>) => {
+    if (path === '/api/tasks/bulk') return { queued: false, data: await api.bulk(body.task_ids, body.action, body.value) }
+    throw new Error(`escrita não simulada: ${path}`)
+  },
+}))
 
 import { KaguyaShell } from '../KaguyaShell'
 import type { Calendar as Cal, Task } from '../types'

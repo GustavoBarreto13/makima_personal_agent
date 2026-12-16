@@ -125,7 +125,7 @@ describe('Kanban da lista', () => {
     await user.click(screen.getByRole('button', { name: 'Coluna' }))
     await user.type(await screen.findByLabelText('Nome'), 'Revisão')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
-    await waitFor(() => expect(api.createColumn).toHaveBeenCalledWith({ project_id: 1, name: 'Revisão', is_done_column: false }))
+    await waitFor(() => expect(api.createColumn).toHaveBeenCalledWith({ project_id: 1, name: 'Revisão', is_done_column: false, kind: 'auto' }))
     await user.click(screen.getByRole('button', { name: 'Editar a coluna Fazendo' }))
     await user.click(await screen.findByRole('button', { name: 'Excluir coluna' }))
     expect(api.deleteColumn).not.toHaveBeenCalled()
