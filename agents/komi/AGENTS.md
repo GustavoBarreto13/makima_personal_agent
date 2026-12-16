@@ -141,6 +141,7 @@ Outros usos do contrato: `people_for_space(space)` (pessoas de trabalho × pesso
 | Frieren | `book` | `agents/frieren/komi_provider.py` |
 | Violet | `journal_bullet`, `journal_letter`, `journal_unsaid` (sem texto) | `agents/journal/komi_provider.py` |
 | Akane | `movie_diary_entry` | `agents/akane/komi_provider.py` |
+| Kurisu | `kurisu_note` (notas do Caderno que citam `@[Nome](komi:id)`, spec 080) | `agents/kurisu/komi_provider.py` |
 | Komi | `interaction` (e datas) | embutido na própria Komi |
 
 ---
