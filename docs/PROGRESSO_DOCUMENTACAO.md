@@ -231,3 +231,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 50 (frontend): makima/screens/Chat.tsx, kaguya/screens/Records.tsx (tsc ok; makima+kaguya 37 arq/389 testes)
 - lote 51 (frontend): kurisu/KurisuShell.tsx, marin/MarinShell.tsx (tsc ok; marin+kurisu 34 arq/283 testes)
 - lote 52 (frontend): kurisu/components/NoteWorkspace.tsx — passei a medir por 'declarações sem comentário na linha de cima' (2220 itens em 155 arquivos) em vez de densidade (tsc ok; kurisu 23 arq/158 testes)
+- lote 53 (frontend): violet/screens/Write.tsx, design/ui/form.tsx (tsc ok; design+violet 37 arq/482 testes)

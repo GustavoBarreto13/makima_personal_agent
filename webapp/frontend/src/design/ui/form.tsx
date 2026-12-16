@@ -14,12 +14,15 @@ import { Icon } from './Icon'
 
 // ── Field ────────────────────────────────────────────────────────────────────
 
+// O que o Field entrega ao controle filho: o id (liga o <label> ao campo) e os atributos de acessibilidade
+// (aria-describedby aponta para a dica/erro; aria-invalid avisa o leitor de tela que há erro).
 export interface FieldControlProps {
   id: string
   'aria-describedby'?: string
   'aria-invalid'?: boolean
 }
 
+// Propriedades do Field: rótulo, dica opcional, erro opcional e o filho como função que recebe FieldControlProps.
 export interface FieldProps {
   label: string
   hint?: ReactNode
@@ -29,8 +32,10 @@ export interface FieldProps {
   children: (control: FieldControlProps) => ReactNode
 }
 
+/** Campo de formulário: rótulo + controle + dica ou erro, já ligados por id para leitores de tela. */
 export function Field({ label, hint, error, className, children }: FieldProps) {
   const id = useFieldId()
+  // id da linha de dica/erro; o erro tem prioridade sobre a dica (só um dos dois aparece).
   const descId = `${id}-d`
   const control: FieldControlProps = { id, 'aria-describedby': error || hint ? descId : undefined, 'aria-invalid': error ? true : undefined }
   return (
@@ -46,18 +51,22 @@ export function Field({ label, hint, error, className, children }: FieldProps) {
   )
 }
 
+/** Campo de texto de uma linha com o estilo do Design System (aceita todas as props de <input>). */
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cx('ds-input', className)} {...rest} />
 }
 
+/** Caixa de texto de várias linhas com o estilo do Design System. */
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
   return <textarea className={cx('ds-textarea', className)} {...rest} />
 }
 
+/** Lista suspensa (<select>) com o estilo do Design System. */
 export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select className={cx('ds-select', className)} {...rest} />
 }
 
+/** Campo numérico; `inputMode="decimal"` abre o teclado numérico no celular. */
 export function NumberInput({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
   return <input type="number" inputMode="decimal" className={cx('ds-input ds-num', className)} {...rest} />
 }
@@ -104,6 +113,7 @@ export function Slider({ label, value, min, max, step = 1, onChange, format, end
 
 // ── MoneyInput (R$) ──────────────────────────────────────────────────────────
 
+// Propriedades do campo de dinheiro: o valor é número (ou null quando vazio), nunca texto.
 export interface MoneyInputProps {
   value: number | null
   onChange: (v: number | null) => void
@@ -113,6 +123,8 @@ export interface MoneyInputProps {
   placeholder?: string
 }
 
+// Converte o texto digitado ("1.234,56") em número (1234.56): tira tudo que não é dígito/vírgula/ponto, remove o ponto
+// de milhar e troca a vírgula decimal por ponto. Devolve null se não houver número válido.
 function parseMoney(text: string): number | null {
   const clean = text.replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')
   if (!clean || clean === '-' || clean === '.') return null
@@ -120,9 +132,12 @@ function parseMoney(text: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** Campo de dinheiro em reais: mostra "1.234,56" formatado ao sair do campo e entrega número ao pai. */
 export function MoneyInput({ value, onChange, placeholder = '0,00', ...a11y }: MoneyInputProps) {
+  // Texto exibido: enquanto o usuário digita guardamos o texto cru; fora do foco ele é reformatado a partir do valor.
   const [text, setText] = useState(value === null ? '' : fmtNumber(value, 2))
-  const focused = useRef(false)
+  const focused = useRef(false)  // true enquanto o campo está com foco (evita reformatar no meio da digitação)
+  // Se o valor mudar por fora (ex.: limpar o formulário), atualiza o texto, mas só quando o campo não está sendo digitado.
   useEffect(() => {
     if (!focused.current) setText(value === null ? '' : fmtNumber(value, 2))
   }, [value])
@@ -144,6 +159,7 @@ export function MoneyInput({ value, onChange, placeholder = '0,00', ...a11y }: M
 
 // ── TagInput ─────────────────────────────────────────────────────────────────
 
+// Propriedades do campo de tags: lista de tags (sem o #) e callback com a lista nova.
 export interface TagInputProps {
   value: string[]
   onChange: (tags: string[]) => void
@@ -151,13 +167,16 @@ export interface TagInputProps {
   placeholder?: string
 }
 
+/** Campo de etiquetas: Enter ou vírgula adiciona, Backspace no campo vazio remove a última, e o X remove uma específica. */
 export function TagInput({ value, onChange, id, placeholder = 'Enter para adicionar' }: TagInputProps) {
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState('')  // texto da tag que está sendo digitada
+  // Adiciona o rascunho: tira o # inicial, passa para minúsculas e ignora vazio ou repetido.
   const add = () => {
     const t = draft.trim().replace(/^#/, '').toLowerCase()
     if (t && !value.includes(t)) onChange([...value, t])
     setDraft('')
   }
+  // Teclas do campo: Enter/vírgula confirmam a tag; Backspace com o campo vazio apaga a última tag.
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add() }
     else if (e.key === 'Backspace' && !draft && value.length) onChange(value.slice(0, -1))
@@ -177,11 +196,14 @@ export function TagInput({ value, onChange, id, placeholder = 'Enter para adicio
 
 // ── MiniCalendar + DatePicker ────────────────────────────────────────────────
 
+/** Calendário de um mês: setas trocam o mês; destaca o dia escolhido (`value`) e hoje. Datas em AAAA-MM-DD, pelas partes locais. */
 export function MiniCalendar({ value, onPick, today = todayISO() }: { value: string; onPick: (iso: string) => void; today?: string }) {
+  // Mês inicialmente exibido: o da data escolhida ou, sem escolha, o de hoje.
   const base = parseISODate(value || today)
   const [view, setView] = useState({ y: base.getFullYear(), m: base.getMonth() })
-  const first = new Date(view.y, view.m, 1).getDay()
-  const days = new Date(view.y, view.m + 1, 0).getDate()
+  const first = new Date(view.y, view.m, 1).getDay()  // dia da semana do dia 1 (0 = domingo): quantas células vazias antes do 1
+  const days = new Date(view.y, view.m + 1, 0).getDate()  // dia 0 do mês seguinte = último dia deste mês
+  // Anda `d` meses (±1); virar de dezembro para janeiro (e o contrário) ajusta o ano.
   const move = (d: number) => setView(({ y, m }) => {
     const n = m + d
     return n < 0 ? { y: y - 1, m: 11 } : n > 11 ? { y: y + 1, m: 0 } : { y, m: n }
@@ -211,6 +233,7 @@ export function MiniCalendar({ value, onPick, today = todayISO() }: { value: str
   )
 }
 
+// Propriedades do seletor de data: valor AAAA-MM-DD (vazio = nada escolhido) e os atributos de acessibilidade do Field.
 export interface DatePickerProps {
   value: string
   onChange: (iso: string) => void
@@ -219,14 +242,17 @@ export interface DatePickerProps {
   'aria-invalid'?: boolean
 }
 
+/** Seletor de data: botão que abre um calendário (nunca o <input type=date> nativo, que ignora os tokens do DS). */
 export function DatePicker({ value, onChange, ...a11y }: DatePickerProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false)  // calendário aberto?
   const ref = useRef<HTMLDivElement>(null)
+  // Fecha ao clicar fora ou apertar Esc; `usePresence` mantém o calendário na tela durante a animação de saída.
   useDismissable(ref, () => setOpen(false), open)
   const pres = usePresence(open, ref)
   // Sem espaço embaixo do campo (fim da tela, teclado aberto): o calendário abre para cima.
   const [up, setUp] = useState(false)
   const dpRef = useRef<HTMLDivElement>(null)
+  // Mede o calendário assim que ele abre; se passaria do fim da tela e houver mais espaço em cima, abre para cima.
   useLayoutEffect(() => {
     const r = dpRef.current?.getBoundingClientRect()
     if (open && r) setUp(r.bottom > window.innerHeight - 8 && r.top > window.innerHeight - r.bottom)
@@ -294,6 +320,7 @@ export function TimePicker({ value, onChange, id }: { value: string; onChange: (
 
 // ── PersonPicker (smart-match da Komi: 0 → cadastrar; 1 → confirmar; 2+ → escolher) ─────
 
+// Uma pessoa (da Komi) como o seletor a enxerga: id, nome, dica opcional (ex.: relacionamento) e foto.
 export interface PersonOption {
   id: string
   name: string
@@ -301,6 +328,7 @@ export interface PersonOption {
   avatar?: string | null
 }
 
+// Propriedades do seletor de pessoas: escolhidas, callback de mudança, função de busca e (opcional) cadastro de pessoa nova.
 export interface PersonPickerProps {
   value: PersonOption[]
   onChange: (people: PersonOption[]) => void
@@ -311,12 +339,15 @@ export interface PersonPickerProps {
   id?: string
 }
 
+/** Seletor de pessoas com busca: digita, escolhe nos resultados e as escolhidas viram chips; sem resultado, oferece cadastrar. */
 export function PersonPicker({ value, onChange, search, onCreate, id }: PersonPickerProps) {
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState('')  // texto digitado na busca
+  // Resultados da busca; null = lista fechada (nada buscado ou clicou fora).
   const [results, setResults] = useState<PersonOption[] | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   useDismissable(ref, () => setResults(null), results !== null)
 
+  // Busca a cada mudança do texto; `live` descarta respostas antigas que cheguem fora de ordem e as pessoas já escolhidas saem da lista.
   useEffect(() => {
     let live = true
     if (!q.trim()) { setResults(null); return }
@@ -324,8 +355,11 @@ export function PersonPicker({ value, onChange, search, onCreate, id }: PersonPi
     return () => { live = false }
   }, [q, search, value])
 
+  // Escolhe uma pessoa: acrescenta aos chips e limpa a busca.
   const pick = (p: PersonOption) => { onChange([...value, p]); setQ(''); setResults(null) }
+  // Cadastra a pessoa digitada (a Komi é a dona da identidade) e já a escolhe.
   const create = async () => { if (onCreate) pick(await onCreate(q.trim())) }
+  // Frase lida pelo leitor de tela (aria-live) dizendo quantas pessoas apareceram.
   const message = useMemo(() => {
     if (results === null) return ''
     if (results.length === 0) return 'Nenhuma pessoa encontrada.'
@@ -367,6 +401,7 @@ export function PersonPicker({ value, onChange, search, onCreate, id }: PersonPi
 
 // ── ListPicker (escolha de uma lista/pasta: busca, grupos, ícone e cor) ──────
 
+// Uma opção do seletor de listas: id, nome, grupo (seção), glifo/emoji, cor e dica à direita.
 export interface ListPickerOption {
   id: string
   label: string
@@ -380,6 +415,7 @@ export interface ListPickerOption {
   hint?: string
 }
 
+// Propriedades do seletor de listas: escolhida (id), opções, callback e textos do botão.
 export interface ListPickerProps {
   value: string | null
   options: ListPickerOption[]
@@ -389,22 +425,28 @@ export interface ListPickerProps {
   label?: string
 }
 
+/** Seletor de uma lista/pasta: botão que abre uma caixa com busca, grupos, cor e navegação por setas/Enter/Esc. */
 export function ListPicker({ value, options, onChange, id, placeholder = 'Escolher…', label = 'Lista' }: ListPickerProps) {
-  const [open, setOpen] = useState(false)
-  const [q, setQ] = useState('')
-  const [idx, setIdx] = useState(0)
+  const [open, setOpen] = useState(false)  // caixa aberta?
+  const [q, setQ] = useState('')            // texto do filtro dentro da caixa
+  const [idx, setIdx] = useState(0)         // índice da opção realçada pelo teclado
   const ref = useRef<HTMLDivElement>(null)
+  // Fecha e limpa o filtro (para a próxima abertura começar do zero).
   const close = () => { setOpen(false); setQ('') }
   useDismissable(ref, close, open)
 
   const current = options.find((o) => o.id === value)
+  // Opções filtradas pelo texto (no nome ou no grupo, sem diferenciar maiúsculas).
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return needle ? options.filter((o) => o.label.toLowerCase().includes(needle) || o.group?.toLowerCase().includes(needle)) : options
   }, [options, q])
+  // Ao mudar o filtro ou reabrir, volta o realce para a primeira opção.
   useEffect(() => { setIdx(0) }, [q, open])
 
+  // Escolhe a opção, avisa o pai e fecha.
   const pick = (o: ListPickerOption) => { onChange(o.id); close() }
+  // Teclado: ↓/↑ movem o realce (sem passar das pontas), Enter escolhe, Esc fecha sem fechar o modal em volta.
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(i + 1, shown.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)) }
@@ -412,6 +454,7 @@ export function ListPicker({ value, options, onChange, id, placeholder = 'Escolh
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
   }
 
+  // Guarda o grupo da opção anterior: o cabeçalho do grupo só é desenhado quando ele muda.
   let lastGroup: string | undefined | null = null
   return (
     <div className="ds-combo ds-lp" ref={ref}>

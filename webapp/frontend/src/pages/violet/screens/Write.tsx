@@ -55,21 +55,26 @@ export function Write({ date }: { date: string }) {
   const phone = bp === 'sm'
   const kb = useKeyboardInset()
 
+  // Estado do carregamento do dia: carregando, erro, sem rede (mostra o bloco offline) ou pronto.
   const [state, setState] = useState<'loading' | 'error' | 'offline' | 'ok'>('loading')
-  const [tries, setTries] = useState(0)
-  const [page, setPage] = useState<DayPage | null>(null)
-  const [bullets, setBullets] = useState<Bullet[]>([])
-  const [dream, setDream] = useState('')
+  const [tries, setTries] = useState(0)  // sobe para recarregar o dia (tentar de novo, depois de enviar da fila offline)
+  const [page, setPage] = useState<DayPage | null>(null)  // a página do dia (id, fonte, sonho); null enquanto o dia ainda está vazio no servidor
+  const [bullets, setBullets] = useState<Bullet[]>([])  // os momentos do dia
+  const [dream, setDream] = useState('')  // texto do campo "sonho" do dia
+  // O momento sendo editado agora (ou o rascunho novo): posição, tipo, texto atual e o texto original (para saber se mudou).
   const [editing, setEditing] = useState<Editing | null>(null)
-  const [menuFor, setMenuFor] = useState<number | null>(null)
-  const [tailKind, setTailKind] = useState<BulletKind>('bullet')
+  const [menuFor, setMenuFor] = useState<number | null>(null)  // id do momento cujo menu "⋯" está aberto
+  const [tailKind, setTailKind] = useState<BulletKind>('bullet')  // tipo escolhido para o próximo momento (campo vazio no fim da lista)
+  // Indicador do autosave: parado, salvando, salvo ou com erro.
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  // Itens do dia que não são momentos: registros emocionais, cartas e "não ditos"; cada *Form guarda qual está no formulário ('new' = criar).
   const [emotions, setEmotions] = useState<EmotionLog[]>([])
   const [letters, setLetters] = useState<Letter[]>([])
   const [emotionForm, setEmotionForm] = useState<EmotionLog | 'new' | null>(null)
   const [letterForm, setLetterForm] = useState<Letter | 'new' | null>(null)
   const [unsaid, setUnsaid] = useState<Unsaid[]>([])
   const [unsaidForm, setUnsaidForm] = useState<Unsaid | 'new' | null>(null)
+  // Tutor de idiomas: análises já baixadas (por id do momento), quais momentos mostram o texto corrigido, qual está sendo analisado e a análise aberta no modal.
   const [analysis, setAnalysis] = useState<Record<number, TutorAnalysis>>({})
   const [corrected, setCorrected] = useState<Set<number>>(new Set())
   const [analyzing, setAnalyzing] = useState<number | null>(null)
@@ -174,6 +179,7 @@ export function Write({ date }: { date: string }) {
     return mid > after ? mid : (ordered[ordered.length - 1]?.position ?? 0) + 1000
   }
 
+  // Abre um momento novo (no fim ou logo depois de `after`); flushSync garante o campo na tela antes de focar.
   const startNew = (kind: BulletKind = editing?.kind ?? 'bullet', after?: number) => {
     setMenuFor(null)
     flushSync(() => setEditing({ position: newPosition(after), kind, text: '', id: null, original: '' }))
@@ -234,6 +240,7 @@ export function Write({ date }: { date: string }) {
     }
   }
 
+  // Troca o tipo do momento (anotação, tarefa, evento…) mantendo posição e texto; o resumo do Tutor é preservado.
   async function setKind(b: Bullet, kind: BulletKind) {
     const id = await pageId()
     const r = await violetApi.upsertBullet({ page_id: id, position: b.position, content: b.content, kind }).catch(() => null)
@@ -241,6 +248,7 @@ export function Write({ date }: { date: string }) {
     else toast('Não consegui trocar o tipo.', { tone: 'error' })
   }
 
+  // Apaga o momento e oferece Desfazer (recria na mesma posição e reaplica o favorito).
   async function remove(b: Bullet) {
     try {
       await violetApi.deleteBullet(b.id)
@@ -253,6 +261,7 @@ export function Write({ date }: { date: string }) {
     } catch { toast('Não consegui apagar.', { tone: 'error' }) }
   }
 
+  // Pede à Kurisu a análise de inglês do momento e abre o modal com os erros e a correção.
   async function analyze(b: Bullet) {
     setAnalyzing(b.id)
     try {
@@ -264,6 +273,7 @@ export function Write({ date }: { date: string }) {
     setAnalyzing(null)
   }
 
+  // Busca a análise já feita (usa a guardada em memória se houver); devolve null se não existe.
   async function loadAnalysis(b: Bullet): Promise<TutorAnalysis | null> {
     if (analysis[b.id]) return analysis[b.id]
     const r = await violetApi.bulletAnalysis(b.id).catch(() => null)
@@ -271,6 +281,7 @@ export function Write({ date }: { date: string }) {
     return null
   }
 
+  // Alterna entre o texto original e o texto corrigido do momento (só se existir análise).
   async function toggleCorrected(b: Bullet) {
     if (corrected.has(b.id)) { setCorrected((s) => { const n = new Set(s); n.delete(b.id); return n }); return }
     if (await loadAnalysis(b)) setCorrected((s) => new Set(s).add(b.id))
@@ -307,6 +318,7 @@ export function Write({ date }: { date: string }) {
     } catch { toast('Não consegui salvar o sonho.', { tone: 'error' }) }
   }
 
+  // Troca a fonte do dia na hora (otimista) e volta atrás se o servidor recusar.
   async function changeFont(f: Font) {
     const before = page?.font ?? null
     setPage((p) => (p ? { ...p, font: f } : p))
@@ -321,7 +333,9 @@ export function Write({ date }: { date: string }) {
 
   // ── deslizar para trocar de dia (celular) ──
   const touch = useRef<{ x: number; y: number } | null>(null)
+  // Gesto de deslizar: guarda onde o dedo encostou (não vale enquanto edita, para não atrapalhar a seleção de texto).
   const onTouchStart = (e: TouchEvent) => { if (!editing) touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }
+  // Ao soltar: arrasto horizontal > 80 px e quase reto (< 50 px vertical) troca de dia; nunca vai para o futuro.
   const onTouchEnd = (e: TouchEvent) => {
     const t = touch.current
     touch.current = null
@@ -333,7 +347,9 @@ export function Write({ date }: { date: string }) {
     }
   }
 
+  // Recarrega o dia inteiro (usado depois de enviar da fila offline).
   const reloadDay = useCallback(() => setTries((n) => n + 1), [])
+  // Vai para um dia; hoje usa a rota sem data para o endereço ficar limpo.
   const go = (d: string) => v.goto({ view: 'write', date: d === v.today ? undefined : d })
 
   if (state === 'loading') return <Page><LoadingState variant="row" count={5} label="Abrindo o dia…" /></Page>
@@ -358,11 +374,14 @@ export function Write({ date }: { date: string }) {
   const lastRow = rows[rows.length - 1]
   const tailPos = (lastRow ? rowPos(lastRow) : 0) + 1000
   const showTail = !(editing && lastRow && rowPos(lastRow) === editing.position)
+  // Começa a escrever no campo vazio do fim da lista.
   const startTail = (kind: BulletKind = tailKind, text = '') => {
     setMenuFor(null)
     setEditing({ position: tailPos, kind, text, id: null, original: '' })
   }
+  // Tipo realçado na barra de tipos: o do momento editado ou, sem edição, o escolhido para o próximo.
   const activeKind = editing?.kind ?? tailKind
+  // Escolher o tipo: muda o do momento em edição ou, sem edição, abre um campo novo já nesse tipo.
   const pickKind = (k: BulletKind) => {
     if (editing) { setEditing({ ...editing, kind: k }); return }
     setTailKind(k)
@@ -370,6 +389,7 @@ export function Write({ date }: { date: string }) {
     editorRef.current?.focus()
   }
 
+  // O campo de texto compartilhado (SmartTextarea): sai da edição ao perder o foco, exceto ao clicar nas sugestões ou na barra de tipos.
   const editor = (
     <SmartTextarea
       ref={editorRef}
@@ -387,6 +407,7 @@ export function Write({ date }: { date: string }) {
     />
   )
 
+  // Menu de cada momento: favoritar, trocar o tipo, ver/pedir análise do Tutor e apagar.
   const bulletMenu = (b: Bullet): MenuItem[] => [
     { id: 'fav', label: b.favorite ? 'Tirar dos favoritos' : 'Favoritar', onSelect: () => void toggleFavorite(b) },
     ...KINDS.map((k) => ({ id: `k-${k.kind}`, label: `Tipo: ${k.label}`, checked: b.kind === k.kind, onSelect: () => void setKind(b, k.kind) })),
