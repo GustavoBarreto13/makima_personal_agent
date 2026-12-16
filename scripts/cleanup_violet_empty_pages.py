@@ -21,6 +21,7 @@ from agents.db import get_conn
 
 
 def _exists(cur, table: str) -> bool:
+    """Dizer se a tabela existe no banco"""
     cur.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))
     return bool(cur.fetchone()[0])
 

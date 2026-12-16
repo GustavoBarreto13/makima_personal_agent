@@ -125,6 +125,7 @@ def _check_result(result: dict) -> dict:
 
 
 def _check_date(value: Optional[str], name: str = "date") -> None:
+    """Recusar com 400 uma data fora do formato YYYY-MM-DD"""
     if value is not None and not _DATE_RE.match(value):
         raise HTTPException(status_code=400, detail=f"Formato de {name} inválido. Use YYYY-MM-DD.")
 

@@ -75,6 +75,7 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
         datetime.date(2026, 3, 10)
     """
     def _last(y: int, m: int) -> date:
+        """Devolver o último dia do mês (y, m)"""
         # monthrange devolve (dia da semana do dia 1, quantidade de dias do mês)
         return date(y, m, monthrange(y, m)[1])
 
@@ -195,6 +196,7 @@ def build_stats_payload(
         return {"key": key, "label": label_, "value": value, "prev": prev if has_prev else None, **extra}
 
     def _num(v) -> float:
+        """Arredondar uma média para 1 casa, tratando ausência de dado (None) como 0"""
         # Médias vêm None quando não há dado (ex.: nenhum livro terminado); viram 0 no KPI.
         return round(float(v), 1) if v is not None else 0.0
 
@@ -583,6 +585,7 @@ def build_home_rhythm(daily: list[dict], today: date) -> dict:
     by_day = {d["date"]: int(d["value"]) for d in daily}
 
     def _sum(first: date, last: date) -> int:
+        """Somar o valor diário (páginas/capítulos) de `first` até `last`, inclusive"""
         total, cursor = 0, first
         while cursor <= last:
             total += by_day.get(cursor.isoformat(), 0)
@@ -691,6 +694,7 @@ def get_books_home() -> dict:
         )}
 
         def _iso(rows: list[dict]) -> list[dict]:
+            """Converter datas das linhas em texto ISO, para o JSON serializar"""
             # Datas viram texto ISO para o JSON (o FastAPI não serializa `date` dentro de dict cru).
             return [{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()} for r in rows]
 

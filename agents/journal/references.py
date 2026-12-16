@@ -46,6 +46,7 @@ def _lazy(module: str, fn: str, entity_type: str):
 
 
 def _search_frieren(q: str, limit: int) -> list[dict]:
+    """Buscar livros da Frieren para o "/" do diário, já com o link para o webapp"""
     from agents.frieren.goal_provider import search_items  # noqa: PLC0415
     return [
         {**r, "entity_type": "book", "deep_link": f"/books#livro/{r['id']}"}
@@ -109,6 +110,7 @@ assert {p.key for p in PROVIDERS} == set(markup.REF_AGENTS)
 
 
 def _norm(s: str) -> str:
+    """Normalizar texto: minúsculas, sem espaços nas pontas e sem acentos"""
     nfd = unicodedata.normalize("NFD", (s or "").strip().lower())
     return "".join(c for c in nfd if unicodedata.category(c) != "Mn")
 

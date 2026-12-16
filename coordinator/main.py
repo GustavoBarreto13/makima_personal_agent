@@ -88,6 +88,7 @@ def _sanitize_telegram_html(text: str) -> str:
 
     # 3. Remove qualquer outra tag fora da whitelist (mantém o conteúdo interno).
     def _keep_or_strip(match: "re.Match[str]") -> str:
+        """Manter a tag HTML se o Telegram a aceita; senão removê-la"""
         nome_tag = match.group(1).lower()
         return match.group(0) if nome_tag in _TELEGRAM_OK_TAGS else ""
 

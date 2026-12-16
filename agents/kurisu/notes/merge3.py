@@ -30,6 +30,7 @@ class _Change:
 
 
 def _changes(base: list[str], other: list[str]) -> list[_Change]:
+    """Calcular as mudanças de `other` em relação a `base` (trechos que não são iguais)"""
     sm = difflib.SequenceMatcher(None, base, other, autojunk=False)
     return [_Change(i1, i2, tuple(other[j1:j2])) for tag, i1, i2, j1, j2 in sm.get_opcodes() if tag != "equal"]
 

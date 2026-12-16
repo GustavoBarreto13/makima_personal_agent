@@ -25,11 +25,13 @@ logger = logging.getLogger(__name__)
 
 
 def _parse_csv_env(name: str, default: str = "") -> list[str]:
+    """Ler uma variável de ambiente com itens separados por vírgula, sem espaços nem vazios"""
     raw = os.environ.get(name, default)
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
 def _extract_bearer_token(auth_header: str) -> str | None:
+    """Extrair o token de um cabeçalho "Bearer <token>" (None se o formato não bater)"""
     scheme, _, token = auth_header.partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None
@@ -37,6 +39,7 @@ def _extract_bearer_token(auth_header: str) -> str | None:
 
 
 def _client_ip(request: Request) -> str:
+    """IP do cliente, preferindo o primeiro de X-Forwarded-For (atrás do proxy)"""
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
@@ -44,6 +47,7 @@ def _client_ip(request: Request) -> str:
 
 
 def _domain_from_path(path: str) -> str | None:
+    """Extrair o domínio de um caminho /mcp/<domínio>[/...] (None se não for MCP)"""
     # Paths montados como /mcp/<domínio> ou /mcp/<domínio>/... (ex.: /mcp/kaguya/).
     parts = [p for p in path.split("/") if p]
     if len(parts) >= 2 and parts[0] == "mcp":

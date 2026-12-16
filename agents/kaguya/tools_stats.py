@@ -29,6 +29,7 @@ def _label(year: int, month: Optional[int]) -> str:
 
 
 def _space_clause(space: Optional[str], params: dict) -> str:
+    """Montar o filtro SQL do espaço Trabalho/Pessoal e registrar o parâmetro"""
     if space in ("work", "personal"):
         params["space"] = space
         return " AND p.context = %(space)s"
@@ -125,6 +126,7 @@ def _habits_pct(start: date, end: date) -> Optional[float]:
 
 
 def _focus_block(start: date, end: date) -> dict:
+    """Resumir o foco do período (minutos, sessões, por dia, desfechos) para as estatísticas"""
     from agents.kaguya.tools_focus import get_focus_stats
     s = get_focus_stats(start.isoformat(), end.isoformat())
     return {"minutes": s["totals"]["total_min"], "sessions": s["totals"]["sessoes"], "by_day": s["by_day"],

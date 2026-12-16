@@ -45,6 +45,7 @@ def _local_date(date_header: str) -> str | None:
 
 
 def _short(text: str, n: int) -> str:
+    """Encurtar o texto numa linha de `n` caracteres, terminando em reticências"""
     text = (text or "").replace("\n", " ").strip()
     return text if len(text) <= n else text[: n - 1] + "…"
 

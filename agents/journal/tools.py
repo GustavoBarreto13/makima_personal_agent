@@ -2143,6 +2143,7 @@ _LETTER_PEOPLE_COLUMN = """,
 
 
 def _people_tables_exist(cur) -> bool:
+    """Dizer se as tabelas da Komi (`people` e `person_links`) já existem"""
     cur.execute("SELECT to_regclass('person_links') IS NOT NULL AND to_regclass('people') IS NOT NULL AS ok")
     return bool(cur.fetchone()["ok"])
 

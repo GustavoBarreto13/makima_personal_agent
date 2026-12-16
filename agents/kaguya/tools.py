@@ -697,6 +697,7 @@ def eisenhower_status() -> str:
     tarefas = list_eisenhower_tasks()
 
     def _urgente(t: dict) -> bool:
+        """Dizer se a tarefa vence em até 2 dias (ou já venceu)"""
         if not t.get("due_date"):
             return False
         # Calcula dias restantes (negativo = vencida → também urgente)

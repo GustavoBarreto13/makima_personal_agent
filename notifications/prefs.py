@@ -16,11 +16,13 @@ from notifications.schema import ensure_schema
 
 
 def _env_channels(long: bool) -> list[str]:
+    """Canais padrão vindos do ambiente: NOTIFY_LONG_CHANNELS (textos longos) ou NOTIFY_DEFAULT_CHANNELS (avisos curtos)"""
     var, padrao = ("NOTIFY_LONG_CHANNELS", "discord") if long else ("NOTIFY_DEFAULT_CHANNELS", "push")
     return [c.strip() for c in os.environ.get(var, padrao).split(",") if c.strip()]
 
 
 def _saved() -> dict[str, list[str]]:
+    """Ler os canais salvos na tabela `notification_prefs`, por tipo de aviso"""
     ensure_schema()
     return {r["kind"]: list(r["channels"] or []) for r in run_select("SELECT kind, channels FROM notification_prefs")}
 

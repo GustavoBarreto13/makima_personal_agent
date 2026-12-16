@@ -50,6 +50,7 @@ _KEEP_LOG = 10
 
 
 def _bridge(agent: str, entity_type: str):
+    """Carregar o módulo da ponte do agente/tipo (None se não houver ponte)"""
     name = BRIDGES.get((agent, entity_type))
     return importlib.import_module(name) if name else None
 
@@ -59,6 +60,7 @@ def _sha(text: str) -> str:
 
 
 def _note_year(row: dict) -> int:
+    """Ano da nota (fuso de São Paulo), usado para ler as datas das sessões"""
     created = row.get("created_at")
     return created.astimezone(rules.SP).year if isinstance(created, datetime) else rules.now_utc().astimezone(rules.SP).year
 
@@ -77,11 +79,13 @@ def _log(cur, note_id: str, agent: str, entity_id: str, direction: str, ok: bool
 
 
 def _link_of_note(cur, note_id: str) -> dict | None:
+    """Buscar o vínculo de uma nota com um item de agente"""
     cur.execute("SELECT * FROM kurisu_note_entities WHERE note_id = %s", (note_id,))
     return cur.fetchone()
 
 
 def _link_of_item(cur, agent: str, entity_type: str, entity_id: str) -> dict | None:
+    """Buscar o vínculo de um item de agente com a sua nota"""
     cur.execute("SELECT * FROM kurisu_note_entities WHERE agent = %s AND entity_type = %s AND entity_id = %s",
                 (agent, entity_type, str(entity_id)))
     return cur.fetchone()
@@ -329,6 +333,7 @@ def _agent_section_text(agent: str, entity_type: str, entity_id: str, key: str, 
 
 
 def _read_section(body: str, key: str, date: str | None, year: int) -> str:
+    """Ler o texto de uma seção da nota; para sessões, só a da data pedida"""
     if key == "sessoes":
         parsed = sections.parse_item_note(body, year)
         return "\n\n".join(s.text for s in parsed.sessions if s.date == date and s.text)

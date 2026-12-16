@@ -20,3 +20,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - `tsc` não está instalado neste ambiente (sem `node_modules`): edições no frontend são só comentários e não foram compiladas.
 - Conferência AGENTS.md × `toolset.py` (todas as tools de cada domínio citadas): feita; lacunas fechadas em Kaguya, Violet, Lucy e Nami; `agents/avisos/AGENTS.md` criado. Falta comparar descrições/tipos (não só nomes) e os `AGENTS.md` de `webapp`, `scheduler`, `hermes`.
 - Variáveis de ambiente do código × docs: 17 sem registro, todas documentadas (marin, akane, scheduler, kurisu, webapp, `services/makima_embed/AGENTS.md` novo). Jobs do scheduler × tabela: completos.
+- Funções privadas com 3+ linhas sem docstring: 75 → 0 (docstring de uma linha em cada).

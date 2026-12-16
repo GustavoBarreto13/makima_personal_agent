@@ -53,6 +53,7 @@ def strip_frontmatter(md: str) -> str:
 
 
 def _unquote(v: str) -> str:
+    """Tirar aspas simples ou duplas que envolvem o valor"""
     v = v.strip()
     if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
         return v[1:-1]

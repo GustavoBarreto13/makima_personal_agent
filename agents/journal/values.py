@@ -26,6 +26,7 @@ _AREA_FIELDS = ("description", "narrative", "skipped", *VD.SCORE_FIELDS)
 
 
 def _conn():
+    """Abrir conexão reaproveitando a do módulo de ferramentas do diário"""
     from agents.journal.tools import _get_conn  # noqa: PLC0415
     return _get_conn()
 
@@ -90,6 +91,7 @@ def _ensure_values_tables() -> None:
 
 
 def _serialize_assessment(row: dict) -> dict:
+    """Converter as datas da avaliação em texto ISO para o JSON"""
     a = dict(row)
     for f in ("started_at", "completed_at"):
         if a.get(f):

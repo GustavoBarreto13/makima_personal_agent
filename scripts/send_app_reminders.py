@@ -78,6 +78,7 @@ def _release(key: str) -> None:
 
 
 def _cleanup() -> None:
+    """Apagar do log de lembretes o que passou do prazo de retenção"""
     run_dml(
         "DELETE FROM app_reminder_log WHERE sent_at < %(limite)s",
         {"limite": datetime.now().astimezone() - timedelta(days=_RETENTION_DAYS)},

@@ -116,6 +116,7 @@ def _key(sha: str, mime: str) -> str:
 # ── persistência ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _public(row: dict) -> dict:
+    """Montar a versão pública do anexo, sem os campos internos do banco"""
     return {"id": row["id"], "path": row["path"], "mime": row["mime"], "size": row["size"],
             "sha256": row["sha256"], "created_at": T._iso(row["created_at"])}  # noqa: SLF001
 

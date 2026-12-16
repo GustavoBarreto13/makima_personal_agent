@@ -57,6 +57,7 @@ def _err(message: str) -> dict:
 
 
 def _model() -> str:
+    """Nome do modelo de IA do Caderno (importado na hora para evitar ciclo)"""
     from agents.kurisu.models import KURISU_MODEL  # noqa: PLC0415
     return KURISU_MODEL
 
@@ -304,6 +305,7 @@ def ask(question: str, space: str | None = None) -> dict:
 # ─── Propor ─────────────────────────────────────────────────────────────────────
 
 def _today() -> str:
+    """Data de hoje (YYYY-MM-DD) no fuso de São Paulo"""
     from zoneinfo import ZoneInfo  # noqa: PLC0415
     return datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d")
 

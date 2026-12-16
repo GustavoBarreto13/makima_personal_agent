@@ -33,6 +33,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(me
 
 
 def _format_task(task: dict, today_iso: str) -> str:
+    """Formatar uma tarefa para o lembrete (atrasada ou vence agora, com hora se houver)"""
     atrasada = task["due_date"] < today_iso
     tag = "⚠️ Atrasada" if atrasada else "📅 Vence agora"
     hora = f" às {task['due_time']}" if task.get("due_time") else ""
@@ -40,6 +41,7 @@ def _format_task(task: dict, today_iso: str) -> str:
 
 
 def _build_message(tasks: list[dict]) -> str:
+    """Montar a mensagem do lembrete com todas as tarefas"""
     today_iso = datetime.now(_SP_TZ).date().isoformat()
     lines = ["📋 <b>Kaguya:</b>", ""]
     lines.extend(_format_task(t, today_iso) for t in tasks)

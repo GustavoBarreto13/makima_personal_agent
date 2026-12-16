@@ -81,6 +81,7 @@ def _bullet_rows(kind: str) -> list[dict]:
 
 
 def _pick(rows: list, day: date, section: str, reroll: int):
+    """Sortear um item de `rows` de forma estável para o dia/seção/rolagem (None se vazio)"""
     if not rows:
         return None
     return rows[_rng(day, section, reroll).randrange(len(rows))]

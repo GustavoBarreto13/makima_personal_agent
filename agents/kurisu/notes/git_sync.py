@@ -212,6 +212,7 @@ def _is_note(rel: str) -> bool:
 
 
 def _is_attachment(rel: str) -> bool:
+    """Dizer se o caminho é um anexo sincronizável (imagem/PDF direto na pasta de anexos)"""
     low = rel.lower()
     return low.startswith(ATTACH_DIR) and "/" not in rel[len(ATTACH_DIR):] and not _ignored(rel) and \
         low.rsplit(".", 1)[-1] in {"png", "jpg", "jpeg", "gif", "webp", "avif", "pdf"}
@@ -225,6 +226,7 @@ def _text(data: bytes) -> str:
 # ── estado ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _state(cur) -> dict:
+    """Ler a linha única de estado da sincronização Git"""
     cur.execute("SELECT * FROM kurisu_git_state WHERE id = 1")
     return cur.fetchone()
 
@@ -318,6 +320,7 @@ def connect(enabled: bool = True, client: GitHubClient | None = None) -> dict:
 
 
 def _acquire() -> bool:
+    """Tentar assumir o ciclo de sincronização; falha se outro rodou há menos de BUSY_MINUTES"""
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute(
             """UPDATE kurisu_git_state SET running_since = NOW()
@@ -326,6 +329,7 @@ def _acquire() -> bool:
 
 
 def _release() -> None:
+    """Liberar a trava do ciclo de sincronização"""
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("UPDATE kurisu_git_state SET running_since = NULL WHERE id = 1")
 
@@ -365,6 +369,7 @@ def _finish(commit_sha: str | None, stats: dict) -> None:
 
 
 def _fail(message: str) -> None:
+    """Registrar a falha do ciclo (último erro e histórico), cortando a mensagem"""
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("UPDATE kurisu_git_state SET last_error = %s, last_error_at = NOW() WHERE id = 1", (message[:500],))
         _history_add(cur, {"at": rules.now_utc().isoformat(), "status": "error", "message": message[:300]})
@@ -405,6 +410,7 @@ def run(client: GitHubClient | None = None) -> dict:
 
 
 def _set_state(cur, note_id: str, sha: str | None, synced_hash: str | None, git_path: str | None) -> None:
+    """Gravar na nota o estado do espelho Git (sha do blob, hash sincronizado e caminho)"""
     cur.execute("UPDATE kurisu_notes SET git_blob_sha = %s, git_synced_hash = %s, git_path = %s WHERE id = %s",
                 (sha, synced_hash, git_path, note_id))
 
@@ -754,6 +760,7 @@ def _move_local(c: _Cycle, row: dict, new_rel: str) -> None:
 # ── anexos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _local_attachments() -> list[dict]:
+    """Listar os anexos locais (caminho e tamanho)"""
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("SELECT path, size FROM kurisu_attachments")
         return cur.fetchall()

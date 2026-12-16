@@ -65,11 +65,13 @@ def _d(x) -> date:
 
 
 def _avg(xs) -> float:
+    """Média arredondada ignorando valores None (0.0 se não sobrar nenhum)"""
     xs = [x for x in xs if x is not None]
     return round(mean(xs), 1) if xs else 0.0
 
 
 def _relief(log: dict) -> float | None:
+    """Alívio do registro: intensidade inicial menos a reavaliada (None se não reavaliou)"""
     if log.get("reappraised_intensity") is None:
         return None
     return float(log["intensity"]) - float(log["reappraised_intensity"])

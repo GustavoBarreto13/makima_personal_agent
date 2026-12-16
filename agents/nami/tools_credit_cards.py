@@ -99,6 +99,7 @@ def _clamp_day(year: int, month: int, day: int) -> date:
 
 
 def _add_months(year: int, month: int, k: int) -> tuple[int, int]:
+    """Somar `k` meses a (ano, mês), virando o ano quando preciso"""
     idx = year * 12 + (month - 1) + k
     return idx // 12, idx % 12 + 1
 

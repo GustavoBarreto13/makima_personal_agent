@@ -696,6 +696,7 @@ def list_tasks(project_id: int, include_completed: bool = False, include_deferre
     # Achata raízes + subtarefas em um único array flat para o batch de assignees (Komi).
     flat: list[dict] = []
     def _collect(nodes: list[dict]) -> None:
+        """Achatar a árvore de tarefas (pais e subtarefas) na lista `flat`"""
         for n in nodes:
             flat.append(n)
             if n.get("subtasks"):
@@ -3010,6 +3011,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
 
     # Partição por contexto (spec 038, US2) — pura filtragem em memória, sem query extra.
     def _split(items: list) -> tuple[list, list]:
+        """Separar os itens em (trabalho, pessoal); tudo que não é trabalho conta como pessoal"""
         work = [t for t in items if t["context"] == "work"]
         personal = [t for t in items if t["context"] != "work"]
         return work, personal

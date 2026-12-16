@@ -80,6 +80,7 @@ def _folder_prefs(cur) -> tuple[dict[str, int], dict[str, str]]:
 
 
 def _tag_rank(cur) -> dict[str, int]:
+    """Mapear cada tag para a posição escolhida pelo usuário"""
     cur.execute("SELECT tag, position FROM kurisu_tag_prefs")
     return {r["tag"]: r["position"] for r in cur.fetchall()}
 
@@ -149,12 +150,14 @@ def _full(row: dict, tags: list[str]) -> dict:
 
 
 def _fetch(cur, note_id: str, *, trashed: bool = False, lock: bool = False) -> dict | None:
+    """Buscar uma nota viva (ou da lixeira), opcionalmente travando a linha para edição"""
     cond = "deleted_at IS NOT NULL" if trashed else "deleted_at IS NULL"
     cur.execute(f"SELECT * FROM kurisu_notes WHERE id = %s AND {cond}{' FOR UPDATE' if lock else ''}", (note_id,))
     return cur.fetchone()
 
 
 def _full_by_id(cur, note_id: str) -> dict:
+    """Devolver a nota completa (com tags) pelo id"""
     cur.execute("SELECT * FROM kurisu_notes WHERE id = %s", (note_id,))
     row = cur.fetchone()
     return _full(row, _tags_by_note(cur, [note_id]).get(note_id, []))
@@ -740,6 +743,7 @@ def create_folder(path: str) -> dict:
 
 
 def _notes_in_folder(cur, path: str) -> list[dict]:
+    """Listar (travando) as notas vivas da pasta e de suas subpastas"""
     cur.execute("SELECT id, path, folder FROM kurisu_notes WHERE deleted_at IS NULL AND (folder = %s OR left(folder, %s) = %s) FOR UPDATE",
                 (path, len(path) + 1, path + "/"))
     return cur.fetchall()
@@ -849,6 +853,7 @@ def set_tree_order(kind: str, parent: str, ordered: list[str]) -> dict:
 
 
 def _folder_exists(cur, path: str) -> bool:
+    """Dizer se a pasta existe, por ter notas ou por estar cadastrada vazia"""
     cur.execute("""SELECT 1 FROM kurisu_notes WHERE deleted_at IS NULL AND (folder = %s OR left(folder, %s) = %s)
                    UNION ALL SELECT 1 FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s LIMIT 1""",
                 (path, len(path) + 1, path + "/", path, len(path) + 1, path + "/"))

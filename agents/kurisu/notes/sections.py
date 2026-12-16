@@ -167,6 +167,7 @@ def _h2(masked: list[str]) -> list[tuple[int, str]]:
 
 
 def _key_of(name: str) -> str:
+    """Mapear o nome da seção (singular/plural) para a chave canônica; "" se desconhecido"""
     return {"resenha": "resenha", "sessoes": "sessoes", "sessao": "sessoes", "marcacoes": "marcacoes", "marcacao": "marcacoes",
             "anotacoes": "anotacoes", "anotacao": "anotacoes"}.get(name, "")
 
@@ -271,6 +272,7 @@ def _h3_blocks(lines: list[str], masked: list[str], start: int, end: int) -> lis
 
 
 def _split_heading(title: str) -> tuple[str, str]:
+    """Separar o título "data · local" em (data, local)"""
     date_part, _, place = title.partition("·")
     return date_part.strip(), place.strip()
 
@@ -591,6 +593,7 @@ def set_entity_frontmatter(md: str, agent: str, entity_type: str, entity_id: str
 
 
 def _unpack_session(entry: tuple) -> tuple[str, str, str | None]:
+    """Padronizar a sessão para (data, texto, local ou None)"""
     if len(entry) >= 3:
         return entry[0], entry[1], (entry[2] or None)
     return entry[0], entry[1], None

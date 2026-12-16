@@ -36,6 +36,7 @@ logger = logging.getLogger("kurisu.emotion_analysis")
 
 
 def _get_conn():
+    """Abrir conexão com o PostgreSQL usando DATABASE_URL"""
     if not _DATABASE_URL:
         raise RuntimeError("DATABASE_URL não configurada")
     return psycopg2.connect(_DATABASE_URL)
@@ -69,6 +70,7 @@ def _ensure_tables() -> None:
 
 
 def _json(v, default):
+    """Ler uma coluna JSON que pode vir como texto ou já como lista/dict"""
     if v is None:
         return default
     return v if isinstance(v, (list, dict)) else json.loads(v)
@@ -86,6 +88,7 @@ def _serialize(row: dict) -> dict:
 
 
 def _bounds(since: Optional[str], until: Optional[str]) -> tuple[date, date]:
+    """Resolver o período da análise; sem datas, usa os últimos 30 dias até hoje (fuso de São Paulo)"""
     from agents.journal.tools import _today_sp  # noqa: PLC0415
     b = date.fromisoformat(until) if until else _today_sp()
     a = date.fromisoformat(since) if since else b - timedelta(days=29)

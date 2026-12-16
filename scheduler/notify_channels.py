@@ -67,6 +67,7 @@ _PRIVATE_CHANNELS = frozenset({"nami", "violet", "lucy"})
 
 
 def _webhook_url(channel: str) -> str | None:
+    """Montar a URL do webhook do Hermes para o canal (None se a base não estiver configurada)"""
     base = os.environ.get("HERMES_WEBHOOK_BASE_URL")
     if not base:
         return None
@@ -344,6 +345,7 @@ def _inbox_enabled() -> bool:
 
 
 def _kind_is_long(kind: str) -> bool:
+    """Dizer se o tipo de aviso é de texto longo (digest, relatório)"""
     from notifications.kinds import get_kind
 
     return bool(get_kind(kind)["long"])

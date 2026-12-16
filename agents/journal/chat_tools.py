@@ -20,6 +20,7 @@ from agents.journal.strength import get_writing_strength as _strength
 
 
 def _find_exact_person(name: str) -> list[dict]:
+    """Buscar pessoas da Komi pelo nome exato; sem Komi disponível devolve lista vazia"""
     try:
         from agents.komi.tools import find_people_exact  # noqa: PLC0415
         return find_people_exact(name)

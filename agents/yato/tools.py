@@ -124,6 +124,7 @@ def _serialize_item(row: dict) -> dict:
 
 
 def _serialize_checklist_item(row: dict) -> dict:
+    """Converter a data de criação do item do checklist em texto ISO"""
     out = dict(row)
     if out.get("created_at") is not None:
         out["created_at"] = out["created_at"].isoformat()

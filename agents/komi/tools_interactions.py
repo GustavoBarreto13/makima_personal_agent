@@ -107,6 +107,7 @@ def _refletir_na_nota(person_id: str | None) -> None:
 
 
 def _pessoa_da_interacao(cur, interaction_id: int) -> str | None:
+    """Devolver o id da pessoa de uma interação (None se não existir)"""
     cur.execute("SELECT person_id FROM person_interactions WHERE id = %s", (interaction_id,))
     row = cur.fetchone()
     return str(row[0]) if row else None

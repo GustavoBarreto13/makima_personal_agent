@@ -25,6 +25,7 @@ logger = logging.getLogger("kurisu.violet_context")
 
 
 def _safe(fn, default):
+    """Executar `fn`; se falhar, registrar aviso e devolver `default` (uma fonte ruim não derruba o contexto)"""
     try:
         return fn()
     except Exception as exc:  # noqa: BLE001
@@ -114,6 +115,7 @@ def resumir_dia(dia: dict, max_letter: int = 600) -> str:
 # ─── Conselhos anteriores (com digest e desfecho) ─────────────────────────────
 
 def _json(v, default):
+    """Ler uma coluna JSON que pode vir como texto ou já como lista/dict"""
     if v is None:
         return default
     return v if isinstance(v, (list, dict)) else json.loads(v)

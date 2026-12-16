@@ -37,6 +37,7 @@ logger = logging.getLogger("kurisu.weekly_review")
 
 
 def _get_conn():
+    """Abrir conexão com o PostgreSQL usando DATABASE_URL"""
     if not _DATABASE_URL:
         raise RuntimeError("DATABASE_URL não configurada")
     return psycopg2.connect(_DATABASE_URL)
@@ -109,6 +110,7 @@ def resumo_chat(review: dict, link: str | None) -> str:
 
 
 def _json(v, default):
+    """Ler uma coluna JSON que pode vir como texto ou já como lista/dict"""
     if v is None:
         return default
     return v if isinstance(v, (list, dict)) else json.loads(v)

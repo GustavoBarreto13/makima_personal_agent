@@ -42,6 +42,7 @@ def _missing_columns() -> list[str]:
 
 
 def _create_columns() -> None:
+    """Criar as colunas novas de `movies` (idioma, países, data na watchlist), de forma idempotente"""
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE movies ADD COLUMN IF NOT EXISTS original_language TEXT")

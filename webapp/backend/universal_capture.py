@@ -87,12 +87,14 @@ def _extract_date(text: str, today: date) -> tuple[str, date | None]:
 
 
 def _clean_title(text: str) -> str:
+    """Limpar o título: espaços, pontuação das pontas e palavras de enchimento"""
     t = re.sub(r"\s+", " ", text).strip(" ,.;-")
     t = _FILLER_RE.sub("", t).strip()
     return t[:1].upper() + t[1:] if t else ""
 
 
 def _category_for(text: str) -> str:
+    """Escolher a categoria financeira pelas palavras-chave do texto (Inbox se nenhuma bater)"""
     words = set(re.findall(r"[a-z0-9]+", _norm(text)))
     for cat, hints in _CATEGORY_HINTS:
         if any(h in words for h in hints):
@@ -105,6 +107,7 @@ def _brl(v: float) -> str:
 
 
 def _when(d: date, today: date) -> str:
+    """Escrever a data em linguagem natural (hoje, amanhã…) ou DD/MM"""
     delta = (d - today).days
     return {0: "hoje", 1: "amanhã", -1: "ontem", -2: "anteontem", 2: "depois de amanhã"}.get(delta, f"{d.day:02d}/{d.month:02d}")
 

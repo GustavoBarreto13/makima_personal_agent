@@ -109,6 +109,7 @@ def _clock(value: datetime) -> str:
 
 
 def _short(text: str, limit: int = 90) -> str:
+    """Encurtar o texto para `limit` caracteres, terminando em reticências"""
     text = (text or "").strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
