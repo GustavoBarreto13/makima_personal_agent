@@ -61,6 +61,7 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
     }
   }
 
+  // Controles do cabeçalho (concluir, abas, menu "mais", alternar lateral/centro); no modo centro vão para o cabeçalho do modal.
   const controls = (
     <>
       <button
@@ -103,6 +104,7 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
     </>
   )
 
+  // Modal de "Salvar como template"; `templateName === null` significa fechado (por isso o `!== null`).
   const templateModal = templateName !== null && (
     <Modal
       title="Salvar como template"
@@ -124,6 +126,7 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
     </Modal>
   )
 
+  // Conteúdo da aba escolhida (igual nos dois modos de moldura).
   const body = tab === 'historico' ? <History taskId={task.id} /> : <Details task={task} save={save} wide={center} />
 
   if (center) {
@@ -152,6 +155,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
   const [title, setTitle] = useState(task.title)
   const [notes, setNotes] = useState(task.description ?? '')
   const [newSub, setNewSub] = useState('')
+  // `wait` é o rascunho do campo "Aguardando": só grava no servidor ao sair do campo (onBlur).
   const [wait, setWait] = useState(task.waiting_note ?? '')
   // Rascunhos locais ressincronizam quando a tarefa troca ou muda no servidor.
   useEffect(() => setTitle(task.title), [task.id, task.title])
@@ -170,6 +174,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
       format: (i) => `[[${i.id}|${i.label}]] `,
     },
   ], [people.search, task.id])
+  // Valores derivados para exibir: texto do vencimento, preset de repetição, se está no Meu Dia de hoje e o rótulo do prazo.
   const due = dueInfo(task, k.today)
   const preset = presetOf(task.recurrence?.active ? task.recurrence.rrule : null, task.due_date)
   const myDay = task.my_day_date === k.today
@@ -328,6 +333,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
     </>
   )
 
+  // Coluna lateral (ou parte de baixo no celular): notas, subtarefas, dependências e experimento.
   const side = (
     <>
       <Field label="Notas">{() => (
@@ -390,6 +396,7 @@ function Dependencies({ task }: { task: Task }) {
   // Busca com debounce de 250ms e ignora respostas atrasadas (`live`); exclui a própria tarefa.
   useEffect(() => {
     if (q.trim().length < 2) { setFound([]); return }
+    // `live` vira false se a busca mudar antes da resposta chegar, para não mostrar resultado velho.
     let live = true
     const t = window.setTimeout(() => {
       kaguyaApi.search(q.trim()).then((r) => { if (live) setFound(r.filter((x) => x.id !== task.id).slice(0, 5)) }).catch(() => {})
@@ -436,11 +443,13 @@ function TaskExperiments({ task }: { task: Task }) {
   const needle = q.trim().toLowerCase()
   const options = (info?.available ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle)).slice(0, 5)
   // Executa vínculo/desvínculo, limpa a busca e avisa o resultado.
+  // (ver acima) a função abaixo evita repetir o mesmo then/catch em vincular e desvincular.
   const run = (fn: () => Promise<unknown>, ok: string) => fn().then(() => { setQ(''); toast(ok, { tone: 'success' }); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
   const detach = async (id: number) => {
     const ok = await confirm({ title: 'Desvincular do experimento?', body: 'A tarefa continua com a repetição dela; o check-in do experimento volta a ser manual.', confirmLabel: 'Desvincular' })
     if (ok) void run(() => kaguyaApi.experiments.detachTask(id), 'Tarefa desvinculada do experimento.')
   }
+  // Hooks já rodaram acima (regra do React); só agora escondemos a seção nas subtarefas.
   if (task.parent_id) return null
 
   return (
