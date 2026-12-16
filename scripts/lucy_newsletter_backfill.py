@@ -50,6 +50,7 @@ def _short(text: str, n: int) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--days", type=int, default=7, help="janela em dias (default 7)")
     parser.add_argument("--limit", type=int, default=200, help="máximo de e-mails (default 200)")

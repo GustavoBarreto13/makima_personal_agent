@@ -150,6 +150,7 @@ def _extract_email_data(mail, uid: bytes) -> Optional[dict]:
 
 
 def main() -> int:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description="Categoriza e arquiva TODA a inbox (inbox zero).")
     parser.add_argument("--batch-size", type=int, default=50, help="E-mails por lote")
     parser.add_argument("--limit", type=int, default=0, help="Limite total (0 = todos)")

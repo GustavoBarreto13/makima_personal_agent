@@ -436,6 +436,7 @@ def my_day_status() -> str:
     cap_personal = r["capacity_personal"]
 
     def fmtmin(m: int) -> str:
+        """Formata minutos como ``45min``, ``2h`` ou ``1h 30min``."""
         h, mins = divmod(abs(m), 60)
         if h == 0: return f"{mins}min"
         return f"{h}h" if mins == 0 else f"{h}h {mins}min"

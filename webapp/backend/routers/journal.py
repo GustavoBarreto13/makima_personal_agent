@@ -258,10 +258,12 @@ class ResolveUnsaidBody(BaseModel):
 
 
 class AnalyzeTutorBody(BaseModel):
+    """Corpo do pedido de análise de escrita (idioma, padrão inglês)."""
     language: str = 'en'
 
 
 class SaveTutorGuideBody(BaseModel):
+    """Corpo para salvar o guia de estudo do Tutor: idioma, descrição e conceitos-alvo."""
     language: str = 'en'
     description: str
     target_concepts: Optional[list[str]] = None
@@ -281,6 +283,7 @@ class CounselReplyBody(BaseModel):
 
 
 class MarkCounselActionBody(BaseModel):
+    """Corpo para ligar uma ação do Conselho do Dia a uma tarefa criada na Kaguya."""
     page_id: int
     action_index: int
     task_id: int
@@ -292,12 +295,14 @@ class WeeklyReviewBody(BaseModel):
 
 
 class MarkWeeklyActionBody(BaseModel):
+    """Corpo para ligar uma ação da revisão semanal a uma tarefa criada na Kaguya."""
     week_start: str
     action_index: int
     task_id: int
 
 
 class EmotionAnalysisBody(BaseModel):
+    """Corpo da leitura emocional: período opcional (``since``/``until``)."""
     since: Optional[str] = None
     until: Optional[str] = None
 
@@ -316,17 +321,20 @@ class ValuesAreaBody(BaseModel):
 
 
 class ValuesCommitmentBody(BaseModel):
+    """Corpo para criar um compromisso numa área da Avaliação dos Valores."""
     domain_key: str
     text: str
     task_id: Optional[int] = None
 
 
 class ValuesCommitmentUpdateBody(BaseModel):
+    """Corpo para editar um compromisso (texto e/ou tarefa ligada)."""
     text: Optional[str] = None
     task_id: Optional[int] = None
 
 
 class ValuesCheckinBody(BaseModel):
+    """Corpo do check-in semanal dos valores: área, ação (1–10) e satisfação."""
     domain_key: str
     action: Optional[int] = Field(default=None, ge=1, le=10)
     satisfaction: Optional[int] = Field(default=None, ge=1, le=10)
@@ -637,6 +645,7 @@ def list_all_emotion_logs_endpoint(
 
 @router.get("/emotion-logs/{log_id}")
 def get_emotion_log_endpoint(log_id: int, user: dict = Depends(require_user)) -> dict:
+    """Devolve um registro emocional ou 404 se não existir."""
     result = get_emotion_log(log_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result["message"])
@@ -671,6 +680,7 @@ def update_emotion_log_endpoint(
 
 @router.delete("/emotion-logs/{log_id}")
 def delete_emotion_log_endpoint(log_id: int, user: dict = Depends(require_user)) -> dict:
+    """Apaga um registro emocional."""
     result = delete_emotion_log(log_id=log_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result.get("message", "registro não encontrado"))
@@ -742,6 +752,7 @@ def list_all_letters_endpoint(
 
 @router.get("/letters/{letter_id}")
 def get_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
+    """Devolve uma carta ou 404 se não existir."""
     result = get_letter(letter_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result["message"])
@@ -770,6 +781,7 @@ def seal_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> 
 
 @router.delete("/letters/{letter_id}")
 def delete_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
+    """Apaga uma carta (carta lacrada não pode ser apagada)."""
     result = delete_letter(letter_id=letter_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result.get("message", "carta não encontrada"))
@@ -803,6 +815,7 @@ def list_all_unsaid_endpoint(
 
 @router.get("/unsaid/{unsaid_id}")
 def get_unsaid_endpoint(unsaid_id: int, user: dict = Depends(require_user)) -> dict:
+    """Devolve um "não dito" ou 404 se não existir."""
     result = get_unsaid(unsaid_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result["message"])
@@ -838,6 +851,7 @@ def resolve_unsaid_endpoint(unsaid_id: int, body: ResolveUnsaidBody, user: dict 
 
 @router.delete("/unsaid/{unsaid_id}")
 def delete_unsaid_endpoint(unsaid_id: int, user: dict = Depends(require_user)) -> dict:
+    """Apaga um "não dito" e seus vínculos com a Komi."""
     result = delete_unsaid(unsaid_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result.get("message", "registro não encontrado"))
@@ -868,6 +882,7 @@ def values_start_endpoint(user: dict = Depends(require_user)) -> dict:
 
 @router.delete("/values/draft")
 def values_discard_endpoint(user: dict = Depends(require_user)) -> dict:
+    """Descarta o rascunho da Avaliação dos Valores."""
     return journal_values.discard_draft()
 
 
@@ -881,6 +896,7 @@ def values_area_endpoint(
 
 @router.post("/values/{assessment_id}/complete")
 def values_complete_endpoint(assessment_id: int, user: dict = Depends(require_user)) -> dict:
+    """Conclui a avaliação dos valores e gera o diagnóstico."""
     return _check_result(journal_values.complete_assessment(assessment_id))
 
 
@@ -894,6 +910,7 @@ def values_history_endpoint(user: dict = Depends(require_user)) -> dict:
 def values_add_commitment_endpoint(
     assessment_id: int, body: ValuesCommitmentBody, user: dict = Depends(require_user),
 ) -> dict:
+    """Cria um compromisso na avaliação."""
     return _check_result(journal_values.add_commitment(assessment_id, body.domain_key, body.text, body.task_id))
 
 
@@ -901,11 +918,13 @@ def values_add_commitment_endpoint(
 def values_update_commitment_endpoint(
     commitment_id: int, body: ValuesCommitmentUpdateBody, user: dict = Depends(require_user),
 ) -> dict:
+    """Edita um compromisso da avaliação."""
     return _check_result(journal_values.update_commitment(commitment_id, body.text, body.task_id))
 
 
 @router.delete("/values/commitments/{commitment_id}")
 def values_delete_commitment_endpoint(commitment_id: int, user: dict = Depends(require_user)) -> dict:
+    """Apaga um compromisso da avaliação."""
     return journal_values.delete_commitment(commitment_id)
 
 
@@ -918,6 +937,7 @@ def values_checkin_endpoint(body: ValuesCheckinBody, user: dict = Depends(requir
 
 @router.get("/values/checkins")
 def values_checkins_endpoint(weeks: int = Query(default=8, ge=1, le=52), user: dict = Depends(require_user)) -> list:
+    """Lista os check-ins semanais das últimas ``weeks`` semanas."""
     return journal_values.list_checkins(weeks)
 
 
@@ -939,26 +959,31 @@ def bullet_tutor_analysis_endpoint(bullet_id: int, user: dict = Depends(require_
 
 @router.get("/tutor/progress")
 def tutor_progress_endpoint(language: str = 'en', user: dict = Depends(require_user)) -> dict:
+    """Progresso do Tutor: maestria por conceito, nível estimado e próximo foco."""
     return get_progress(language=language)
 
 
 @router.get("/tutor/analyses")
 def tutor_analyses_endpoint(language: str = 'en', limit: int = 20, user: dict = Depends(require_user)) -> list:
+    """Histórico das análises de escrita mais recentes."""
     return list_analyses(language=language, limit=limit)
 
 
 @router.get("/tutor/concepts")
 def tutor_concepts_endpoint(user: dict = Depends(require_user)) -> list:
+    """Vocabulário de conceitos gramaticais do Tutor."""
     return list_concepts()
 
 
 @router.get("/tutor/guide")
 def get_tutor_guide_endpoint(language: str = 'en', user: dict = Depends(require_user)) -> dict:
+    """Guia de estudo ativo do idioma (ou ``null``)."""
     return {"guide": get_active_guide(language=language)}
 
 
 @router.put("/tutor/guide")
 def save_tutor_guide_endpoint(body: SaveTutorGuideBody, user: dict = Depends(require_user)) -> dict:
+    """Define o guia de estudo ativo (desativa o anterior do mesmo idioma)."""
     return _check_result(set_active_guide(
         language=body.language, description=body.description, target_concepts=body.target_concepts,
     ))
@@ -966,6 +991,7 @@ def save_tutor_guide_endpoint(body: SaveTutorGuideBody, user: dict = Depends(req
 
 @router.delete("/tutor/guide")
 def delete_tutor_guide_endpoint(language: str = 'en', user: dict = Depends(require_user)) -> dict:
+    """Desativa o guia de estudo do idioma."""
     return _check_result(deactivate_guide(language=language))
 
 
@@ -1025,6 +1051,7 @@ def generate_weekly_review_endpoint(body: WeeklyReviewBody, user: dict = Depends
 
 @router.get("/weekly-review/history")
 def weekly_review_history_endpoint(limit: int = 12, user: dict = Depends(require_user)) -> dict:
+    """Lista as revisões semanais anteriores."""
     return {"items": list_revisoes(limit=limit)}
 
 

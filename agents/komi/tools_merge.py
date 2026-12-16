@@ -170,6 +170,7 @@ def preview_merge(keep_id: str, drop_id: str) -> dict:
             vinculos = {valor(r, 0, "entity_type"): valor(r, 1, "n") for r in cur.fetchall()}
 
             def contar(tabela: str, extra: str = "") -> int:
+                """Conta as linhas da pessoa que será mesclada numa tabela (prévia do que será movido)."""
                 cur.execute(f"SELECT COUNT(*) AS n FROM {tabela} WHERE person_id = %s {extra}", (drop_id,))
                 return valor(cur.fetchone(), 0, "n")
 

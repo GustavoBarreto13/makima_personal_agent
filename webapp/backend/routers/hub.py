@@ -694,6 +694,7 @@ def hub_today(user: dict = Depends(require_user)) -> dict:
     from agents.kaguya.tz import today_sp
 
     def seguro(fn, vazio):
+        """Roda um bloco do hub; se falhar, devolve o valor vazio em vez de derrubar a resposta."""
         try:
             return fn()
         except Exception:
@@ -715,16 +716,19 @@ def hub_today(user: dict = Depends(require_user)) -> dict:
 # Pessoa ambígua ou desconhecida nunca é vinculada sem confirmação: vira aviso na prévia.
 
 class CaptureParseBody(BaseModel):
+    """Corpo para interpretar a captura rápida (texto livre até 500 caracteres)."""
     text: str = Field(default="", max_length=500)
 
 
 class CaptureCommitBody(BaseModel):
+    """Corpo para confirmar a captura: tipo (despesa, receita ou tarefa), campos e pessoas."""
     kind: str = Field(pattern="^(expense|income|task)$")
     fields: dict
     person_ids: list[str] = Field(default_factory=list)
 
 
 class CaptureUndoBody(BaseModel):
+    """Corpo para desfazer uma captura já gravada (tipo + id)."""
     kind: str = Field(pattern="^(expense|income|task)$")
     id: str
 

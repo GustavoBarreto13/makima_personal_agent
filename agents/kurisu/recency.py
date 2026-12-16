@@ -134,6 +134,7 @@ def aplicar_recencia(trechos: list, granularidade: float = 0.02) -> list:
         ['relevante_antigo', 'fraco_novo']
     """
     def chave(t: dict) -> tuple:
+        """Chave de ordenação: primeiro o bucket do score, depois a data mais recente."""
         # Bucket de score: divide pela granularidade e arredonda — scores próximos
         # caem no mesmo bucket e passam a desempatar por data.
         bucket = round(float(t.get("score", 0.0)) / granularidade)

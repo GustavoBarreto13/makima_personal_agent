@@ -46,6 +46,7 @@ _READ_ONLY = {"check_category_budget"}
 
 
 class ChatBody(BaseModel):
+    """Corpo do POST do chat: mensagem (até 4000 caracteres) e, opcionalmente, a conversa de um aviso."""
     message: str = Field(min_length=1, max_length=4000)
     # Spec 082: conversa dedicada a um aviso (`aviso-<id>`); vazio = chat do dia.
     thread_id: str | None = Field(default=None, max_length=40)
@@ -54,6 +55,7 @@ class ChatBody(BaseModel):
 
 
 class ThreadBody(BaseModel):
+    """Corpo para abrir/continuar a conversa dedicada a um aviso da Central."""
     notification_id: int = Field(ge=1)
 
 

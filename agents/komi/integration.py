@@ -465,6 +465,7 @@ def replace_mention_id(texto: str | None, de_id: str, para_id: str, para_nome: s
         'com @[Beatriz](komi:b)'
     """
     def troca(m: re.Match) -> str:
+        """Troca o nome do token de menção só quando o id bate com a pessoa que está sendo renomeada."""
         if m.group(2) != de_id:
             return m.group(0)
         return render_mention(para_nome or m.group(1), para_id)
@@ -810,6 +811,7 @@ def last_activity_map(person_ids: list[str]) -> dict[str, dict]:
     melhor: dict[str, dict] = {}
 
     def candidato(pid: str, data, tipo: str, texto: str | None) -> None:
+        """Guarda, por pessoa, só o contato mais recente visto até agora."""
         dia = _texto_data(data)
         if dia and (pid not in melhor or dia > melhor[pid]["date"]):
             melhor[pid] = {"date": dia, "kind": tipo, "text": texto or ""}

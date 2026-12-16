@@ -80,16 +80,19 @@ def excerpt(body: str, limit: int = NOTE_CHARS) -> str:
 
 
 def clean_question(question: str | None) -> str:
+    """Limpa a pergunta: junta espaços repetidos e corta no tamanho máximo."""
     return re.sub(r"\s+", " ", question or "").strip()[:MAX_QUESTION]
 
 
 def build_queries_prompt(question: str) -> str:
+    """Prompt que pede ao modelo 1 a 4 consultas curtas de busca a partir da pergunta."""
     return ("Você ajuda a buscar nas notas pessoais de alguém. Dada a pergunta, escreva de 1 a 4 consultas CURTAS "
             "(1 a 3 palavras-chave, sem verbos de pergunta) que achariam as notas relevantes — inclua sinônimos úteis. "
             f"Responda em JSON.\n\nPergunta: {question}")
 
 
 def build_ask_prompt(question: str, notes: list[dict]) -> str:
+    """Prompt da resposta: pergunta + notas numeradas, exigindo citações ``[N]`` e "não encontrei" quando faltar base."""
     blocos = "\n\n".join(f"[{i + 1}] Nota: {n['title']} ({n['path']})\n{n['text']}" for i, n in enumerate(notes))
     return (
         "Você é a Kurisu, assistente de conhecimento do usuário: direta, rigorosa, em português do Brasil.\n"
@@ -101,11 +104,13 @@ def build_ask_prompt(question: str, notes: list[dict]) -> str:
 
 
 def build_summary_prompt(title: str, text: str) -> str:
+    """Prompt do resumo da nota (só com o que está no texto)."""
     return (f"Resuma a nota \"{title}\" em português do Brasil: 2 a 5 frases ou até 5 tópicos curtos, só com o que está no "
             f"texto, sem opinião e sem repetir o título. Responda em JSON.\n{_DATA_RULE}\n\nNOTA:\n{text}")
 
 
 def build_links_prompt(title: str, text: str, candidates: list[dict]) -> str:
+    """Prompt para escolher, entre candidatas numeradas, as notas que valem um link."""
     lista = "\n".join(f"[{i + 1}] {c['title']} — {c['preview'][:140]}" for i, c in enumerate(candidates))
     return (f"Escolha, entre as CANDIDATAS numeradas, até {MAX_ITEMS // 2 + 1} notas que valem um [[link]] a partir da nota "
             f"\"{title}\" (assunto realmente relacionado; ignore as que só dividem uma palavra comum). Devolva o número `n` "
@@ -114,6 +119,7 @@ def build_links_prompt(title: str, text: str, candidates: list[dict]) -> str:
 
 
 def build_tags_prompt(title: str, text: str, known: list[str]) -> str:
+    """Prompt de sugestão de tags, preferindo as que o usuário já usa."""
     uso = ", ".join(known[:60]) or "(nenhuma ainda)"
     return (f"Sugira de 1 a 5 tags para a nota \"{title}\". Prefira as tags que o usuário JÁ usa: {uso}. "
             "Crie uma nova só se nenhuma existente servir. Minúsculas, sem acento nem espaços, sem o `#` (use `-` e `/` "
@@ -121,6 +127,7 @@ def build_tags_prompt(title: str, text: str, known: list[str]) -> str:
 
 
 def build_tasks_prompt(title: str, text: str, today: str) -> str:
+    """Prompt para extrair tarefas que o texto pede para fazer (sem inventar)."""
     return (f"Extraia da nota \"{title}\" as tarefas que o texto pede para FAZER (verbo no imperativo, título curto). "
             "Só o que está no texto — não invente. Se houver prazo claro, devolva `due` como AAAA-MM-DD "
             f"(hoje é {today}); senão deixe `due` vazio. Lista vazia se não há tarefas. Responda em JSON.\n"
@@ -144,6 +151,7 @@ def sanitize_tags(raw: list[Any], present: list[str]) -> list[str]:
 
 
 def sanitize_tasks(raw: list[Any], today: str) -> list[dict]:
+    """Valida as tarefas devolvidas pelo modelo: título não vazio e ``due`` só em AAAA-MM-DD válido."""
     out: list[dict] = []
     for item in raw or []:
         if not isinstance(item, dict):
@@ -168,14 +176,17 @@ def append_block(body: str, block: str) -> str:
 
 
 def summary_block(text: str) -> str:
+    """Bloco ``## Resumo`` que é acrescentado ao fim da nota quando a proposta é aceita."""
     return "## Resumo\n\n" + text.strip()
 
 
 def links_block(titles: list[str]) -> str:
+    """Bloco ``## Relacionadas`` com um ``[[link]]`` por título."""
     return "## Relacionadas\n\n" + "\n".join(f"- [[{t}]]" for t in titles)
 
 
 def tags_block(tags: list[str]) -> str:
+    """Linha de ``#tags`` separadas por espaço."""
     return " ".join(f"#{t}" for t in tags)
 
 
@@ -302,6 +313,7 @@ def _known_tags() -> list[str]:
     out: list[str] = []
 
     def walk(nodes: list[dict]) -> None:
+        """Percorre a árvore de tags e junta o caminho de cada uma (recursivo)."""
         for n in nodes:
             out.append(n["path"])
             walk(n.get("children", []))

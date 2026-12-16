@@ -135,6 +135,7 @@ def normalizar(resposta: dict, itens: list[dict]) -> dict:
         ``{"resumo": str, "pontos": [{texto, fontes}], "pendencias": [...], "sugestoes": [{tipo, texto, fontes}]}``.
     """
     def limpar(lista: list, limite: int, com_tipo: bool = False) -> list[dict]:
+        """Limpa a lista do modelo: tira textos vazios e repetidos e corta no limite."""
         vistos: set[str] = set()
         saida: list[dict] = []
         for bruto in lista or []:

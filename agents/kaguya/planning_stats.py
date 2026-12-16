@@ -29,6 +29,7 @@ def period_bounds(year: int, month: Optional[int] = None) -> tuple[date, date]:
 
 
 def daterange(start: date, end: date) -> Iterable[date]:
+    """Gera cada dia do intervalo, do início ao fim (inclusive)."""
     d = start
     while d <= end:
         yield d
@@ -63,6 +64,7 @@ def on_time_split(completions: Sequence[dict]) -> dict:
 
 
 def daily_counts(completions: Sequence[dict]) -> dict[date, int]:
+    """Conta quantas tarefas foram concluídas em cada dia."""
     return dict(Counter(c["completed_day"] for c in completions))
 
 
@@ -145,6 +147,7 @@ def plan_vs_done(plans: Sequence[dict], completed_on: dict[int, date]) -> dict:
         by_day[p["day"]][1] += ok
 
     def rate(a: int, b: int) -> Optional[float]:
+        """Percentual ``b/a`` com uma casa decimal; ``None`` se ``a`` for zero (evita divisão por zero)."""
         return round(100 * b / a, 1) if a else None
 
     return {
@@ -252,6 +255,7 @@ def build_insights(planning: dict) -> list[dict]:
     out: list[dict] = []
 
     def add(key, severity, text, action):
+        """Acrescenta um achado de planejamento (chave, gravidade, texto e ação sugerida) à lista."""
         out.append({"key": key, "severity": severity, "text": text, "action": action})
 
     plan = planning.get("plan") or {}

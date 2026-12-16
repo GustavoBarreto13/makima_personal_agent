@@ -91,6 +91,7 @@ def run(apply: bool = False) -> dict:
 
 
 def main() -> None:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="grava (sem isto, só mostra o que faria)")
     args = parser.parse_args()

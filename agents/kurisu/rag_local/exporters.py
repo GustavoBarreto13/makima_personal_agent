@@ -204,6 +204,7 @@ def texto_financas(mes: date, linhas: list[tuple[str, str, float, int]]) -> str:
         • Salário: R$ 5000,00 (1 lançamentos)
     """
     def brl(v: float) -> str:
+        """Formata um valor em reais no padrão brasileiro (``R$ 12,50``)."""
         return f"R$ {v:.2f}".replace(".", ",")
 
     saida = [f"Finanças de {mes:%Y-%m}:"]

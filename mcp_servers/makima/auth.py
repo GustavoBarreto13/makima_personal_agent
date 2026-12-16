@@ -61,6 +61,7 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
+        """Libera ``/healthz`` e exige o bearer token nas demais rotas; sem token válido responde 401."""
         if request.url.path == "/healthz":
             return await call_next(request)
 

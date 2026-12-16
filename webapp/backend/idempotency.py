@@ -139,6 +139,7 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             log.exception("Falha ao atualizar a chave de idempotência.")
 
     async def dispatch(self, request, call_next):
+        """Repete a resposta guardada quando a mesma ``Idempotency-Key`` chega de novo; senão executa e guarda."""
         key = request.headers.get(HEADER)
         if not key or len(key) > _MAX_KEY_LEN or not is_eligible(request.method, request.url.path):
             return await call_next(request)

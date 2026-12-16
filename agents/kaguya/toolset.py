@@ -81,6 +81,7 @@ def _named(fn, name: str):
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
+        """Repassa a chamada para a função original (o ``wraps`` mantém docstring e assinatura)."""
         return fn(*args, **kwargs)
 
     wrapper.__name__ = wrapper.__qualname__ = name

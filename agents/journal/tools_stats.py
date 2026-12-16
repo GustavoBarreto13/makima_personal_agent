@@ -32,6 +32,7 @@ _AGENT_LABEL = {"kaguya": "Kaguya", "akane": "Akane", "frieren": "Frieren", "mar
 def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date, date, date]:
     """Período pedido e o mesmo trecho do ano anterior (mesma regra da Frieren/Akane)."""
     def last(y: int, m: int) -> date:
+        """Último dia do mês."""
         return date(y, m, monthrange(y, m)[1])
     if month:
         return date(year, month, 1), last(year, month), date(year - 1, month, 1), last(year - 1, month)
@@ -122,6 +123,7 @@ def get_stats_payload(year: int, month: int | None = None, weekly_target: float 
     )
 
     def kpi(key, label, value, prev_value=None, unit=None, decimals=None, absolute=False):
+        """Monta um KPI no formato do ``StatsPayload`` (valor, comparação com o período anterior quando existe)."""
         k = {"key": key, "label": label, "value": value, "prev": prev_value if has_prev else None}
         if unit:
             k["unit"] = unit

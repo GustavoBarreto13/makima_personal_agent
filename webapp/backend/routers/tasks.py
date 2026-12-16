@@ -1874,6 +1874,7 @@ def clear_time_block_route(task_id: int, user: dict = Depends(require_user)) -> 
 # /{task_id} sozinho.
 
 class StartFocusBody(BaseModel):
+    """Corpo para iniciar sessão de foco: tarefa ou hábito (opcionais), duração e pausa planejadas."""
     task_id: Optional[int] = None
     habit_id: Optional[int] = None  # spec 062 — "focar NO hábito X"
     focus_min: int
@@ -1882,10 +1883,12 @@ class StartFocusBody(BaseModel):
 
 
 class FinishFocusBody(BaseModel):
+    """Corpo para concluir a sessão de foco (nota opcional)."""
     note: Optional[str] = None
 
 
 class CancelFocusBody(BaseModel):
+    """Corpo para cancelar a sessão de foco (motivo opcional)."""
     reason: Optional[str] = None  # spec 062 — "o que te tirou do foco?" (pulável)
 
 
@@ -2149,6 +2152,7 @@ def delete_schedule_override_route(day: str, user: dict = Depends(require_user))
 # ── Dependências ───────────────────────────────────────────────────────────────
 
 class DependencyBody(BaseModel):
+    """Corpo para criar dependência: a tarefa só começa depois de ``blocked_by_id``."""
     blocked_by_id: int
 
 
@@ -2173,12 +2177,14 @@ def remove_dependency_route(task_id: int, blocked_by_id: int, user: dict = Depen
 # ── Edição em massa ────────────────────────────────────────────────────────────
 
 class BulkBody(BaseModel):
+    """Corpo da edição em massa: tarefas, ação e valor."""
     task_ids: list[int]
     action: str
     value: Any = None
 
 
 class BulkUndoBody(BaseModel):
+    """Corpo para desfazer uma edição em massa (snapshot devolvido por ela)."""
     undo: dict
 
 
@@ -2214,10 +2220,12 @@ def task_activity_route(task_id: int, limit: int = 100, user: dict = Depends(req
 
 
 class TaskIdsBody(BaseModel):
+    """Corpo com a lista de ids de tarefas."""
     task_ids: list[int]
 
 
 class EmptyTrashBody(BaseModel):
+    """Corpo para esvaziar a lixeira (opcionalmente só o que tem mais de N dias)."""
     older_than_days: Optional[int] = None
 
 
@@ -2249,11 +2257,13 @@ def trash_empty_route(body: EmptyTrashBody, user: dict = Depends(require_user)) 
 # ── Duplicar e templates ───────────────────────────────────────────────────────
 
 class TemplateNameBody(BaseModel):
+    """Corpo com o nome (e espaço) do template a criar."""
     name: str
     space: Optional[str] = None
 
 
 class ApplyTemplateBody(BaseModel):
+    """Corpo para aplicar um template: lista de destino, nome e data-base."""
     project_id: Optional[int] = None
     name: Optional[str] = None
     base_date: Optional[str] = None
@@ -2316,6 +2326,7 @@ def stats_route(
 # ── Tags (gerenciador) e revisão de listas ────────────────────────────────────
 
 class MergeTagsBody(BaseModel):
+    """Corpo para mesclar etiquetas: as tarefas passam para a etiqueta ``target_id``."""
     target_id: int
 
 

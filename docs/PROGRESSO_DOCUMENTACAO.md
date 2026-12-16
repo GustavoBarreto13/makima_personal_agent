@@ -1,15 +1,14 @@
 # Progresso da auditoria de documentação
 
-Auditoria: módulo sem docstring, função/classe pública sem docstring, AGENTS.md defasado.
-Rodar de novo: `python3 /tmp/.../audit.py` (AST; lista arquivos com lacunas).
+Critérios: módulo `.py` com docstring; toda função/classe pública (inclusive aninhada) com docstring; arquivos citados nos AGENTS.md.
 
-## Concluído
-- agents/kurisu/notes: paths, rules, git_scope, ai_merge, merge3, templates
-- agents/journal/markup.py, agents/komi/briefing.py
+## Estado (2026-12-16)
+- Auditoria por AST: 352 arquivos Python, **0 funções/classes públicas sem docstring**, **0 módulos sem docstring** (eram 192 e 10).
+- Arquivos sem menção em nenhum AGENTS.md: só migrações one-time (cobertas pelo curinga `migrate_*.py`) e scripts do RAG local, agora listados em `AGENTS.md` raiz. `agents/akane/showtimes/*` já está descrito em `agents/akane/AGENTS.md`.
 
-## Pendente (ordem do maior para o menor nº de lacunas)
-webapp/backend/routers/{journal,kurisu,tasks,travel,hub,chat,widgets}.py · agents/kurisu/{violet_context,violet_ai,weekly_review,counsel_chat,person_summary,recency}.py ·
-agents/kurisu/notes/{ai,git_sync,sections,tools,mdparse,tools_stats}.py · agents/journal/{references,values,tools_stats,reflect,values_diagnosis}.py ·
-agents/kaguya/{planning_stats,tools,toolset}.py · agents/komi/{integration,tools_stats,tools_merge}.py · agents/kurisu/rag_local/{exporters,search}.py ·
-mcp_servers/makima/auth.py · notifications/sanitize.py · webapp/backend/idempotency.py · scripts/* (7) · __init__.py sem docstring (7)
-Depois: conferir AGENTS.md × código (árvore de arquivos, tools novas).
+## Ainda não coberto (próxima sessão)
+- Funções **privadas** (`_nome`) sem docstring e densidade de comentários inline (ex.: `agents/kurisu/notes/paths.py`, `rules.py` têm 0 comentários em ~100 linhas).
+- Frontend TypeScript (`webapp/frontend/src`) — não auditado.
+- `scheduler/`, `hermes/`, `services/` — só conferidos para docstrings, não o conteúdo dos AGENTS.md contra o código.
+- Conferir `docs/referencia/POSTGRES.md` × `schema_pg.sql` e `webapp/docs/API.md` × rotas.
+- Pré-existente: `webapp/backend/routers/hub.py:850` tem `SyntaxWarning` de escape inválido (`"\%"`); usar string crua.

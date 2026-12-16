@@ -78,6 +78,7 @@ def build_stats_payload(
     label_ant = f"{MESES[month - 1]} de {year - 1}" if month else str(year - 1)
 
     def kpi(chave: str, rotulo: str, valor, anterior, **extra) -> dict:
+        """Monta um KPI no formato do ``StatsPayload`` (valor, anterior quando existe, extras)."""
         return {"key": chave, "label": rotulo, "value": valor, "prev": anterior if tem_anterior else None, "decimals": 0, **extra}
 
     kpis = [

@@ -48,6 +48,7 @@ def split_frontmatter(md: str) -> tuple[str | None, str]:
 
 
 def strip_frontmatter(md: str) -> str:
+    """Devolve o texto sem o bloco de frontmatter ``---``."""
     return split_frontmatter(md)[1]
 
 
@@ -132,10 +133,12 @@ def plain_text(md: str) -> str:
 
 
 def word_count(md: str) -> int:
+    """Conta as palavras do texto visível (sem frontmatter nem marcação)."""
     return len(_WORD_RE.findall(plain_text(strip_frontmatter(md))))
 
 
 def reading_minutes(words: int) -> int:
+    """Tempo de leitura em minutos (200 palavras/min, no mínimo 1)."""
     return max(1, round(words / 200))
 
 

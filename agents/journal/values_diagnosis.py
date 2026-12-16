@@ -122,6 +122,7 @@ def text_hints(domain_key: str, text: str) -> list[str]:
 
 
 def importance(area: dict) -> int | None:
+    """Importância da área: a maior entre "agora" e "em geral" (``None`` se nenhuma foi respondida)."""
     vals = [area.get("importance_now"), area.get("importance_general")]
     vals = [v for v in vals if v is not None]
     return max(vals) if vals else None

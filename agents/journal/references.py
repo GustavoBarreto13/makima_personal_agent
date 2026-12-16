@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Provider:
+    """Um provedor do ``/``: de qual agente vêm os itens, como se chama e a função que busca."""
     key: str                 # agente (vai no token)
     aliases: tuple[str, ...]  # o que pode vir depois da "/"
     label: str               # nome exibido
@@ -38,6 +39,7 @@ class Provider:
 def _lazy(module: str, fn: str, entity_type: str):
     """Busca de um agente importada só na hora (evita ciclos e custo de import)."""
     def run(q: str, limit: int) -> list[dict]:
+        """Executa a busca do agente importado sob demanda e marca cada item com o ``entity_type``."""
         func = getattr(importlib.import_module(module), fn)
         return [{**r, "entity_type": entity_type} for r in func(q, limit)]
     return run
@@ -188,6 +190,7 @@ def resolve_free_text(content: str, find_exact_person: Callable[[str], list[dict
     ambiguous: list[dict] = []
 
     def ref_sub(m: re.Match) -> str:
+        """Troca um ``/agente texto`` no texto livre pelo token de referência quando a busca é inequívoca."""
         p = provider_for(m.group(1))
         if p is None:
             return m.group(0)
@@ -205,6 +208,7 @@ def resolve_free_text(content: str, find_exact_person: Callable[[str], list[dict
 
     if find_exact_person is not None:
         def person_sub(m: re.Match) -> str:
+            """Troca ``@Nome`` (com ou sem sobrenome) pelo token da Komi só quando há exatamente uma pessoa."""
             first, second = m.group(1), m.group(2).strip()
             for name, consumed in ((f"{first} {second}", True), (first, False)) if second else ((first, False),):
                 matches = find_exact_person(name)

@@ -110,6 +110,7 @@ def color_hex(value: Optional[str]) -> Optional[str]:
     )
 
     def gamma(x: float) -> int:
+        """Converte um canal de cor linear (0–1) para sRGB (0–255)."""
         x = min(1.0, max(0.0, x))
         return round((12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055) * 255)
 

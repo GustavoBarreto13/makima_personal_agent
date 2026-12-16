@@ -54,6 +54,7 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
         datetime.date(2026, 10, 18)
     """
     def ultimo(y: int, m: int) -> date:
+        """Último dia do mês."""
         return date(y, m, monthrange(y, m)[1])
 
     if month:
@@ -172,6 +173,7 @@ def build_stats_payload(
     label_ant = f"{MESES[month - 1]} de {year - 1}" if month else str(year - 1)
 
     def kpi(chave: str, rotulo: str, valor, anterior, **extra) -> dict:
+        """Monta um KPI no formato do ``StatsPayload`` (com o período anterior quando existe)."""
         return {"key": chave, "label": rotulo, "value": valor, "prev": anterior if tem_anterior else None, "decimals": 0, **extra}
 
     kpis = [

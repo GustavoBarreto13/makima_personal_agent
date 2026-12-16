@@ -450,6 +450,11 @@ makima_personal_agent/
 │   ├── migrate_kurisu_notes.py # leva os textos atuais dos agentes (Frieren/Akane/Marin/Mai/Komi) para notas do Caderno — dry-run por padrão, --apply grava, idempotente
 │   ├── migrate_kurisu_blocks.py # converte `## Marcações`/`## Sessões`/`## Anotações` das notas em cartões (callouts `[!marcacoes]`…) — dry-run por padrão, --apply grava, idempotente; já aplicada no VPS em 06/dez (spec 080 fatia 7)
 │   ├── migrate_*.py           # migrações one-time já executadas (BQ→PG, shelves, aniversários, timezone…)
+│   ├── backfill_violet_person_links.py # vincula retroativamente @menções antigas do diário às pessoas da Komi (one-time)
+│   ├── enrich_marin.py        # enriquece em lote os animes importados via MAL sync (metadados Jikan/AniList)
+│   ├── lucy_newsletter_backfill.py # piloto: reclassifica emails em Knowledge para a sub-tag Newsletter (spec 078)
+│   ├── rename_kurisu_folders.py # move as pastas do Caderno para o layout novo do vault (`vault_layout`, spec 080)
+│   ├── qmd.py / sync_local_rag.py / eval_local_rag.py # CLI do RAG local: buscar, reindexar e avaliar (spec 085)
 │   ├── migrate_komi_ds.py     # espaço, apelido, aniversário (tarefas birthday → lixeira) e notas das pessoas — spec 077 (dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez)
 │   ├── migrate_frieren_units.py # formato e unidade de progresso dos livros (mangá/audiobook em capítulos/volumes) — dry-run por padrão, --apply grava; já aplicada no VPS em 29/out
 │   ├── migrate_frieren_mal.py # colunas de vínculo com o MyAnimeList (mal_manga_id, mal_updated_at, local_updated_at, reading_logs.source) + frieren_mal_state — dry-run por padrão, --apply grava; já aplicada no VPS em 07/dez

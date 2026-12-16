@@ -252,6 +252,7 @@ def get_reflect(today: date, pins: list[str] | None = None, reroll: dict | None 
     out: dict = {"date": today.isoformat()}
 
     def safe(name, fn, default=None):
+        """Roda uma seção do Refletir; se ela quebrar devolve o padrão, para o resto da tela carregar."""
         try:
             return fn()
         except Exception as exc:  # noqa: BLE001 — uma seção quebrada não derruba o stream

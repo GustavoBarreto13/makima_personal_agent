@@ -588,6 +588,7 @@ def delete_note(note_id: str) -> dict:
 
 
 def list_trash() -> dict:
+    """Lista as notas na lixeira (mais recentes primeiro, até 500)."""
     with _cursor() as cur:
         cur.execute(f"SELECT {_LIST_COLS}, n.deleted_at FROM kurisu_notes n WHERE n.deleted_at IS NOT NULL ORDER BY n.deleted_at DESC LIMIT 500")
         rows = cur.fetchall()
@@ -631,6 +632,7 @@ def purge_note(note_id: str) -> dict:
 
 
 def list_versions(note_id: str, limit: int = 100) -> dict:
+    """Lista o histórico de versões de uma nota."""
     with _cursor() as cur:
         if not _fetch(cur, note_id):
             return _err("Nota não encontrada.")
@@ -642,6 +644,7 @@ def list_versions(note_id: str, limit: int = 100) -> dict:
 
 
 def get_version(note_id: str, version_id: str) -> dict:
+    """Devolve o texto de uma versão antiga da nota."""
     with _cursor() as cur:
         cur.execute("SELECT id, source, created_at, body_md FROM kurisu_note_versions WHERE id = %s AND note_id = %s", (version_id, note_id))
         r = cur.fetchone()
@@ -718,6 +721,7 @@ def get_tree(space: str | None = None) -> dict:
 
 
 def create_folder(path: str) -> dict:
+    """Cria uma pasta vazia (registrada em ``kurisu_folders``) com o caminho validado."""
     path = "/".join(paths.split_path(path or ""))
     if not path:
         return _err("Dê um nome para a pasta.")

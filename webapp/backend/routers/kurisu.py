@@ -43,6 +43,7 @@ _SPACE_Q = Query("all", description="all | personal | work — a nota herda o es
 # ── Modelos ───────────────────────────────────────────────────────────────────
 
 class CreateNoteBody(BaseModel):
+    """Corpo para criar nota: título, pasta, texto e modelo opcionais."""
     title: Optional[str] = Field(None, max_length=200)
     folder: str = Field("", max_length=400)
     body: Optional[str] = Field(None, max_length=MAX_BODY)
@@ -50,6 +51,7 @@ class CreateNoteBody(BaseModel):
 
 
 class UpdateNoteBody(BaseModel):
+    """Corpo para editar nota; ``base_hash`` protege contra sobrescrever edição mais nova."""
     body_md: Optional[str] = Field(None, max_length=MAX_BODY)
     base_hash: Optional[str] = Field(None, max_length=128)
     title: Optional[str] = Field(None, max_length=200)
@@ -59,11 +61,13 @@ class UpdateNoteBody(BaseModel):
 
 
 class MoveNoteBody(BaseModel):
+    """Corpo para mover/renomear nota (pasta e/ou título)."""
     folder: Optional[str] = Field(None, max_length=400)
     title: Optional[str] = Field(None, max_length=200)
 
 
 class LinkMentionBody(BaseModel):
+    """Corpo para transformar uma menção sem link em ``[[link]]`` (confere o hash do texto)."""
     source_id: str = Field(..., max_length=64)
     base_hash: str = Field(..., max_length=128)
     start: Optional[int] = Field(None, ge=0)
@@ -72,6 +76,7 @@ class LinkMentionBody(BaseModel):
 
 
 class SaveTemplateBody(BaseModel):
+    """Corpo para salvar uma nota como modelo."""
     note_id: str = Field(..., max_length=64)
     name: Optional[str] = Field(None, max_length=120)
 
@@ -94,14 +99,17 @@ class LinkEntityBody(BaseModel):
 
 
 class RestoreVersionBody(BaseModel):
+    """Corpo para restaurar uma versão antiga (confere o hash atual)."""
     base_hash: str = Field(..., max_length=128)
 
 
 class FolderBody(BaseModel):
+    """Corpo com o caminho de uma pasta."""
     path: str = Field(..., min_length=1, max_length=400)
 
 
 class RenameFolderBody(BaseModel):
+    """Corpo para renomear/mover uma pasta."""
     path: str = Field(..., min_length=1, max_length=400)
     new_path: str = Field(..., min_length=1, max_length=400)
 
@@ -115,11 +123,13 @@ class TreeOrderBody(BaseModel):
 
 
 class FolderSpaceBody(BaseModel):
+    """Corpo para escolher o espaço (pessoal/trabalho) de uma pasta; ``null`` herda da mãe."""
     path: str = Field(..., min_length=1, max_length=400)
     space: Optional[Literal["personal", "work"]] = Field(None, description="null = herdar da pasta-mãe")
 
 
 class DeleteFolderBody(BaseModel):
+    """Corpo para excluir pasta; exige ``confirm`` quando ela tem notas."""
     path: str = Field(..., min_length=1, max_length=400)
     confirm: bool = False
 
@@ -358,6 +368,7 @@ def search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query
 # ── IA da Kurisu (fatia 6) ──────────────────────────────────────────────────────────────────────────────────
 
 class AskBody(BaseModel):
+    """Corpo da pergunta às notas (3 a 600 caracteres)."""
     question: str = Field(..., min_length=3, max_length=600)
 
 
@@ -467,12 +478,14 @@ def attachment_by_path(path: str = Query(..., min_length=1, max_length=400)):
 
 @router.get("/attachments/{attachment_id}")
 def attachment_by_id(attachment_id: str):
+    """Serve um anexo pelo id (só com sessão)."""
     return _serve(attachments.read(attachment_id=attachment_id))
 
 
 # ── Espelho Git (fatia 5): as notas como arquivos .md num repositório GitHub, nos dois sentidos ────────────────
 
 class SyncConnectBody(BaseModel):
+    """Corpo para ligar ou desligar o espelho Git."""
     enabled: bool = True
 
 
@@ -489,6 +502,7 @@ def sync_preview():
 
 
 class MergeRestoreBody(BaseModel):
+    """Corpo para escolher qual versão de uma mescla da IA voltar: Caderno (``ours``) ou Obsidian (``theirs``)."""
     side: Literal["ours", "theirs"]   # ours = versão do Caderno, theirs = versão do Obsidian
 
 
@@ -527,6 +541,7 @@ def quick(q: str = Query("", max_length=200), limit: int = Query(20, ge=1, le=50
 # ── RAG local (spec 085): painel do índice, desempenho e Raio-X ────────────────────────────────────────────
 
 class RagInspectBody(BaseModel):
+    """Corpo para inspecionar a busca do RAG com uma pergunta (e filtros opcionais)."""
     query: str = Field(..., min_length=2, max_length=1000)
     corpus: Optional[Literal["biblioteca", "operacional"]] = None
     tema: Optional[str] = Field(None, max_length=80)

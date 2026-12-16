@@ -37,6 +37,7 @@ def _harden_images(cleaned: str) -> str:
     """Troca `src` por `data-src` e remove pixels de rastreio (largura/altura 0 ou 1)."""
 
     def fix(match: re.Match) -> str:
+        """Remove imagens de rastreio (1×1) e deixa passar as demais tags."""
         tag = match.group(0)
         if _TINY_RE.search(tag):
             return ""

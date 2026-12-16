@@ -56,6 +56,7 @@ router = APIRouter()
 # ════════════════════════════════════════════════════════════════════════════
 
 class CreateTripBody(BaseModel):
+    """Corpo para criar viagem (cidade, UF e datas)."""
     title: Optional[str] = None
     city: str
     state_uf: str
@@ -66,6 +67,7 @@ class CreateTripBody(BaseModel):
 
 
 class UpdateTripBody(BaseModel):
+    """Corpo para editar viagem; campos omitidos não mudam."""
     title: Optional[str] = None
     start_date: Optional[str] = None
     end_date: Optional[str] = None
@@ -75,12 +77,14 @@ class UpdateTripBody(BaseModel):
 
 
 class ResolveOrphansBody(BaseModel):
+    """Corpo para resolver itens órfãos do roteiro (mover para outro dia ou remover)."""
     action: str  # "move" | "remove"
     item_ids: list[str]
     new_day_date: Optional[str] = None
 
 
 class AddItineraryItemBody(BaseModel):
+    """Corpo para adicionar item ao roteiro (dia, período, horário, título…)."""
     day_date: str
     period: str
     start_time: Optional[str] = None
@@ -92,6 +96,7 @@ class AddItineraryItemBody(BaseModel):
 
 
 class UpdateItineraryItemBody(BaseModel):
+    """Corpo para editar item do roteiro; campos omitidos não mudam."""
     day_date: Optional[str] = None
     period: Optional[str] = None
     start_time: Optional[str] = None
@@ -104,31 +109,37 @@ class UpdateItineraryItemBody(BaseModel):
 
 
 class UpsertCheckBody(BaseModel):
+    """Corpo para registrar a checagem de um passo do protocolo de mobilidade (veredito + fonte)."""
     verdict: str  # confirmado | ausente | inconclusivo
     source: str
     evidence: Optional[str] = None
 
 
 class AddChecklistItemBody(BaseModel):
+    """Corpo para adicionar item ao checklist pré-viagem."""
     label: str
     category: Optional[str] = None
 
 
 class UpdateChecklistItemBody(BaseModel):
+    """Corpo para marcar/editar item do checklist."""
     done: Optional[bool] = None
     label: Optional[str] = None
 
 
 class BudgetEstimateItem(BaseModel):
+    """Uma linha do orçamento: categoria e valor estimado."""
     category: str
     estimated: float
 
 
 class SetBudgetBody(BaseModel):
+    """Corpo para definir o orçamento estimado da viagem."""
     items: list[BudgetEstimateItem]
 
 
 class LogExpenseBody(BaseModel):
+    """Corpo para lançar um gasto da viagem (também vira despesa na Nami, de forma atômica)."""
     category: str
     amount: float
     description: str

@@ -92,6 +92,7 @@ def fontes_da_conversa(counsel: dict, mensagens: list) -> set:
 
 def montar_prompt_resposta(texto_dia: str, contexto: str, conselho: str, historico: str, mensagem: str,
                            trechos: list) -> str:
+    """Monta o prompt da resposta da Violet: o dia, o conselho, o histórico da conversa, a mensagem nova e os trechos da base."""
     regra_base = (
         "Se nenhum trecho abaixo sustenta o que você vai dizer, diga explicitamente que não encontrou isso na "
         "base dele antes de usar conhecimento geral — e não cite nada."

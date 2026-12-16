@@ -283,6 +283,7 @@ def list_history() -> dict:
 
 
 def add_commitment(assessment_id: int, domain_key: str, text: str, task_id: int | None = None) -> dict:
+    """Cria um compromisso da Avaliação dos Valores numa área válida (pode apontar para uma tarefa da Kaguya)."""
     if domain_key not in VD.DOMAIN_KEYS or not (text or "").strip():
         return {"status": "error", "message": "área ou texto inválido"}
     conn = _conn()
@@ -304,6 +305,7 @@ def add_commitment(assessment_id: int, domain_key: str, text: str, task_id: int 
 
 
 def update_commitment(commitment_id: int, text: str | None = None, task_id: int | None = None) -> dict:
+    """Edita o texto e/ou a tarefa ligada de um compromisso."""
     sets, vals = [], []
     if text is not None:
         sets.append("text = %s")
@@ -326,6 +328,7 @@ def update_commitment(commitment_id: int, text: str | None = None, task_id: int 
 
 
 def delete_commitment(commitment_id: int) -> dict:
+    """Apaga um compromisso da avaliação."""
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -369,6 +372,7 @@ def checkin(domain_key: str, action: int | None = None, satisfaction: int | None
 
 
 def list_checkins(weeks: int = 8) -> list[dict]:
+    """Lista os check-ins semanais das últimas ``weeks`` semanas (área, ação e satisfação)."""
     from agents.db import run_select  # noqa: PLC0415
     rows = run_select(
         """SELECT week_start::text AS week_start, domain_key, action, satisfaction

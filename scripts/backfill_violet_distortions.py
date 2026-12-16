@@ -17,6 +17,7 @@ from agents.db import run_select
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description="Classifica distorções dos registros emocionais antigos.")
     parser.add_argument("--apply", action="store_true", help="Classifica de verdade (chama o Gemini)")
     parser.add_argument("--limit", type=int, default=500, help="Máximo de registros nesta rodada")

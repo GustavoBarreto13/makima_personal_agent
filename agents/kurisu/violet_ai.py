@@ -41,10 +41,12 @@ class VioletAIError(Exception):
 # ─── Tokens ────────────────────────────────────────────────────────────────────
 
 def novo_usage() -> dict:
+    """Contador zerado de tokens (entrada e saída) para somar várias chamadas ao modelo."""
     return {"in": 0, "out": 0}
 
 
 def acumular_usage(acc: Optional[dict], resp) -> None:
+    """Soma os tokens de uma resposta do Gemini no acumulador (não faz nada se ``acc`` for ``None``)."""
     if acc is None:
         return
     usage = getattr(resp, "usage_metadata", None)
@@ -144,11 +146,13 @@ def penalizar_repetidas(trechos: list[dict], citadas_recentes: set[str]) -> list
     ou nomes de nota (comparação pela nota, sem caixa)."""
     rec = {c.strip().lower() for c in citadas_recentes if c}
     def repetida(t):
+        """O trecho vem de uma nota já citada nos últimos dias?"""
         return (t.get("uri") or "").strip().lower() in rec or _pagina(t) in rec
     return [t for t in trechos if not repetida(t)] + [t for t in trechos if repetida(t)]
 
 
 def consultar(fn: Callable[[str], dict], queries: list[str]) -> list[list[dict]]:
+    """Roda cada consulta de busca, ignorando as que falham, e devolve uma lista de trechos por consulta."""
     listas = []
     for q in queries:
         try:
@@ -214,6 +218,7 @@ def normalizar_citacoes(texto: str, trechos: list[dict]) -> tuple[str, list[dict
     por_nota: dict[str, int] = {}
 
     def ref_de(idx: int) -> int | None:
+        """Converte o índice do trecho no número da nota (um por nota); índice fora do intervalo vira ``None``."""
         if not (1 <= idx <= len(trechos)):
             return None
         t = trechos[idx - 1]
@@ -225,6 +230,7 @@ def normalizar_citacoes(texto: str, trechos: list[dict]) -> tuple[str, list[dict
         return por_nota[chave]
 
     def sub(m: re.Match) -> str:
+        """Reescreve um grupo ``[1, 2]`` com os números das notas, sem repetir; sem nenhum válido o grupo some."""
         refs = []
         for parte in m.group(1).split(","):
             r = ref_de(int(parte.strip()))

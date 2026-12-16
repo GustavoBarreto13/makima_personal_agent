@@ -26,6 +26,7 @@ def _exists(cur, table: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description="Remove páginas vazias do diário (spec 076).")
     parser.add_argument("--apply", action="store_true", help="Aplica (sem isto, só mostra)")
     args = parser.parse_args(argv)

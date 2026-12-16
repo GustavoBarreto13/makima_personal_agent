@@ -79,6 +79,7 @@ def dias(since: date, until: date) -> list[dict]:
 
 
 def dia_vazio(dia: dict) -> bool:
+    """O dia não tem nada escrito (nem bullet, emoção, carta, não dito ou sonho)?"""
     return not (dia.get("bullets") or dia.get("emotion_logs") or dia.get("letters") or dia.get("unsaid") or dia.get("dream"))
 
 
@@ -133,6 +134,7 @@ def desfecho_tarefas(task_ids: list[int]) -> dict[int, str]:
 def conselhos(since: date, until: date) -> list[dict]:
     """Conselhos do período (cronológico), com digest e desfecho das ações."""
     def run():
+        """Busca no banco os conselhos recentes; roda dentro de ``_safe`` para falha não derrubar o contexto."""
         rows = run_select(
             """SELECT p.date, c.mirror, c.actions_json,
                       CASE WHEN to_jsonb(c) ? 'digest_json' THEN to_jsonb(c)->'digest_json' END AS digest_json,
@@ -159,6 +161,7 @@ def conselhos(since: date, until: date) -> list[dict]:
 
 
 def bloco_conselhos(items: list[dict]) -> str:
+    """Formata os conselhos dos últimos dias em texto para o prompt (ou avisa que não há nenhum)."""
     if not items:
         return "(nenhum conselho nos últimos dias)"
     linhas = []
@@ -185,6 +188,7 @@ def bloco_conselhos(items: list[dict]) -> str:
 def kaguya() -> dict:
     """Tarefas de hoje/atrasadas, hábitos e metas ativas (leitura, best-effort)."""
     def tasks():
+        """Tarefas de hoje e atrasadas que realmente cobram (ver regra de ``only_chargeable``)."""
         from agents.kaguya.tools_tasks import list_tasks_awaiting, list_tasks_today  # noqa: PLC0415
         # Só o que é pendência real: Homolog/Blocked/Backlog e GTD aguardando/algum dia não cobram.
         hoje = list_tasks_today(only_chargeable=True)
@@ -195,10 +199,12 @@ def kaguya() -> dict:
         return {"hoje": hoje.get("today") or [], "atrasadas": hoje.get("overdue") or [], "aguardando": aguardando}
 
     def habits():
+        """Lista os hábitos da Kaguya (import lazy para evitar dependência circular)."""
         from agents.kaguya.tools_habits import list_habits  # noqa: PLC0415
         return list_habits()
 
     def goals():
+        """Lista as metas da Kaguya (import lazy para evitar dependência circular)."""
         from agents.kaguya.tools_goals import list_goals  # noqa: PLC0415
         return list_goals()
 
@@ -206,6 +212,7 @@ def kaguya() -> dict:
 
 
 def bloco_kaguya(k: dict) -> str:
+    """Formata tarefas, hábitos e metas da Kaguya em texto para o prompt."""
     linhas = []
     t = k.get("tasks") or {}
     if t.get("atrasadas"):
@@ -241,6 +248,7 @@ def sinais(ref: date) -> dict:
     pa, pb = ref - timedelta(days=13), ref - timedelta(days=7)
 
     def forca():
+        """Consistência da escrita agora versus a semana passada, usando o motor dos hábitos."""
         feitas = S.written_dates(ref - timedelta(days=80), ref)
         agora = S.summarize(feitas, S.DEFAULT_WEEKLY_TARGET, ref, days=1)
         antes = S.summarize(feitas, S.DEFAULT_WEEKLY_TARGET, pb, days=1)
@@ -249,12 +257,14 @@ def sinais(ref: date) -> dict:
                 "dias_escritos_antes": sum(1 for d in feitas if pa <= d <= pb)}
 
     def emocao(x, y):
+        """Intensidade média e quantidade de registros emocionais entre as datas x e y."""
         r = run_select(
             """SELECT ROUND(AVG(l.intensity)::numeric, 1) AS avg, COUNT(*) AS n FROM journal_emotion_logs l
                JOIN journal_pages p ON p.id = l.page_id WHERE p.date BETWEEN %(a)s AND %(b)s""", {"a": x, "b": y})[0]
         return {"media": float(r["avg"]) if r["avg"] is not None else None, "registros": int(r["n"])}
 
     def foco(x, y):
+        """Minutos de foco concluídos entre as datas x e y (fuso America/Sao_Paulo)."""
         r = run_select(
             """SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (ended_at - started_at)) / 60), 0) AS m FROM focus_sessions
                WHERE outcome = 'completed' AND (started_at AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN %(a)s AND %(b)s""",
@@ -269,6 +279,7 @@ def sinais(ref: date) -> dict:
 
 
 def bloco_sinais(s: dict) -> str:
+    """Formata os sinais da semana (força, emoção, foco) comparando com a anterior."""
     f = s.get("forca") or {}
     e = s.get("emocao") or {}
     fo = s.get("foco_min") or {}
@@ -285,6 +296,7 @@ def bloco_sinais(s: dict) -> str:
 
 
 def valores() -> str:
+    """Texto da Avaliação dos Valores para o prompt; avisa quando a pessoa ainda não fez."""
     from agents.journal.values import values_context_for_counsel  # noqa: PLC0415
     return _safe(values_context_for_counsel, "") or "(a pessoa ainda não fez a Avaliação dos Valores)"
 
@@ -292,6 +304,7 @@ def valores() -> str:
 def padroes_emocionais(since: date, until: date) -> str:
     """Achados da camada 1 da análise emocional, em texto."""
     def run():
+        """Lê os achados determinísticos de padrões emocionais do período."""
         from agents.journal.emotion_patterns import get_emotion_patterns  # noqa: PLC0415
         r = get_emotion_patterns(since.isoformat(), until.isoformat())
         return "\n".join(f"- {f['title']}: {f['detail']}" for f in r.get("findings", [])[:8])
@@ -301,6 +314,7 @@ def padroes_emocionais(since: date, until: date) -> str:
 def compromissos_da_ultima_revisao(ref: date) -> str:
     """Compromissos que a última Revisão semanal exigiu (o conselho diário cobra o andamento)."""
     def run():
+        """Busca as ações combinadas na revisão semanal mais recente, para a Violet cobrá-las."""
         rows = run_select(
             """SELECT week_start, actions_json FROM journal_weekly_reviews
                WHERE week_start <= %(r)s ORDER BY week_start DESC LIMIT 1""", {"r": ref})

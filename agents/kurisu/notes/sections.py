@@ -123,6 +123,7 @@ def format_session_date(iso: str) -> str:
 
 @dataclass
 class Session:
+    """Uma sessão (leitura/exibição) da nota: data, local, texto e o título original."""
     date: str            # AAAA-MM-DD
     place: str           # o que vem depois de "·" no título ('' se não houver)
     text: str
@@ -131,6 +132,7 @@ class Session:
 
 @dataclass
 class Quote:
+    """Uma marcação/citação do livro: cor, página, texto e id opcional."""
     color: str
     page: int | None
     text: str
@@ -139,6 +141,7 @@ class Quote:
 
 @dataclass
 class ParsedItemNote:
+    """Nota de item já lida: resenha, sessões, citações, anotações e o que não coube em nenhum lugar (``loose``)."""
     review: str | None = None                       # None = seção ausente
     sessions: list[Session] = field(default_factory=list)
     loose: list[tuple[str, str]] = field(default_factory=list)   # (título, texto) de ### sem data válida
@@ -212,6 +215,7 @@ def find_cards(md: str) -> list[tuple[str, int, int]]:
 
 
 def find_card(md: str, key: str) -> tuple[int, int] | None:
+    """Posição (início, fim) do primeiro cartão com a chave dada, ou ``None``."""
     return next(((s, e) for k, s, e in find_cards(md) if k == key), None)
 
 
@@ -275,6 +279,7 @@ def parse_quotes(text: str) -> list[Quote]:
     current: dict | None = None
 
     def close() -> None:
+        """Fecha a citação em montagem e a guarda na lista."""
         nonlocal current
         if current is not None:
             body = "\n".join(current["lines"]).strip()
@@ -551,12 +556,14 @@ def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
 
 
 def render_quote(q: Quote) -> str:
+    """Escreve uma citação no formato de callout do Obsidian."""
     head = f"> [!QUOTE|{q.color}]" + (f" Pág. {q.page}" if q.page else "") + (f" <!--q:{q.id}-->" if q.id else "")
     body = [("> " + ln) if ln.strip() else ">" for ln in q.text.strip().split("\n")]
     return "\n".join([head] + body)
 
 
 def render_quotes(quotes: list[Quote]) -> str:
+    """Escreve várias citações separadas por linha em branco."""
     return "\n\n".join(render_quote(q) for q in quotes)
 
 

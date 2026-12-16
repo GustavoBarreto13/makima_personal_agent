@@ -168,6 +168,7 @@ def _brl(v: float) -> str:
 
 
 def run(apply: bool) -> None:
+    """Executa a migração; sem ``apply`` só mostra o que mudaria (dry-run)."""
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         print("ERRO: variável DATABASE_URL não encontrada no ambiente.", file=sys.stderr)

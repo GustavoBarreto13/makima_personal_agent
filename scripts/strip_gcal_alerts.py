@@ -73,6 +73,7 @@ def _strip(calendar_id: str, event_ids: list[str], apply: bool) -> tuple[int, in
 
 
 def main() -> int:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apply", action="store_true", help="grava no Google (sem isso é só simulação)")
     args = parser.parse_args()

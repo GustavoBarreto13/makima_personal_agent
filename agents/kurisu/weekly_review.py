@@ -339,6 +339,7 @@ def get_revisao_semanal(week: Optional[str] = None) -> Optional[dict]:
 
 
 def list_revisoes(limit: int = 12) -> list:
+    """Lista as revisões semanais mais recentes (mais nova primeiro), só o resumo, sem o texto completo."""
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -352,6 +353,7 @@ def list_revisoes(limit: int = 12) -> list:
 
 
 def marcar_enviada(week_start: str) -> None:
+    """Carimba a revisão da semana como enviada ao Hermes, para o job não reenviar."""
     conn = _get_conn()
     try:
         with conn.cursor() as cur:

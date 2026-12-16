@@ -163,6 +163,7 @@ def apply_removal(fake_sessions: list[dict], backup_path: Path) -> None:
 
 
 def main() -> None:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(
         description="Remove sessões de diário fabricadas pelo bug do fallback de ratings.csv (spec 050)",
     )

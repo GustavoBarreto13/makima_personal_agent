@@ -66,6 +66,7 @@ class GitError(Exception):
 
 @dataclass(frozen=True)
 class Config:
+    """Configuração do espelho Git, lida só do ambiente (repositório, token, branch, escopo de pastas)."""
     repo: str
     token: str
     branch: str
@@ -75,9 +76,11 @@ class Config:
     readonly: tuple[str, ...] = ()   # pastas que só descem — NOTES_GIT_READONLY
 
     def in_scope(self, rel: str) -> bool:
+        """A nota entra no espelho (está nas pastas incluídas)?"""
         return git_scope.in_scope(rel, self.include)
 
     def is_readonly(self, rel: str) -> bool:
+        """A pasta é só de descida (nunca recebe o que foi editado no Caderno)?"""
         return git_scope.is_readonly(rel, self.readonly)
 
     @property
@@ -86,6 +89,7 @@ class Config:
         return self.in_scope(ATTACH_DIR + "x")
 
     def remote(self, rel: str) -> str:
+        """Caminho da nota dentro do repositório (com a subpasta ``root``, se houver)."""
         return f"{self.root}/{rel}" if self.root else rel
 
     def relative(self, remote_path: str) -> str | None:
@@ -169,10 +173,12 @@ class GitHubClient:
         return {e["path"]: e["sha"] for e in data["tree"] if e["type"] == "blob"}
 
     def blob(self, sha: str) -> bytes:
+        """Baixa o conteúdo de um blob do GitHub e devolve os bytes."""
         data = self._req("GET", f"/git/blobs/{sha}")
         return base64.b64decode(data["content"]) if data.get("encoding") == "base64" else data["content"].encode("utf-8")
 
     def create_blob(self, data: bytes) -> str:
+        """Cria um blob no GitHub (conteúdo em base64) e devolve o sha."""
         return self._req("POST", "/git/blobs", json={"content": base64.b64encode(data).decode("ascii"), "encoding": "base64"})["sha"]
 
     def commit(self, parent_sha: str, base_tree: str, entries: list[dict], message: str) -> str:
@@ -425,6 +431,7 @@ class _Cycle:
         self.leftover = False
 
     def skip(self, rel: str, why: str) -> None:
+        """Registra um arquivo ignorado no ciclo, com o motivo (aparece na prévia)."""
         self.stats["skipped"].append(f"{rel}: {why}")
 
     def text_of(self, sha: str | None) -> str:
@@ -440,6 +447,7 @@ class _Cycle:
 
     # ── nota que o repositório conhece → compara os três pontos ──
     def reconcile(self, row: dict, remote_sha: str | None) -> None:
+        """Nota que o repositório já conhece: compara os três pontos (texto, arquivo, caminho) e decide enviar, baixar, mesclar ou mover."""
         nid, rel = row["id"], row["path"]
         trashed = row["deleted_at"] is not None
         gp = row["git_path"]
@@ -589,6 +597,7 @@ class _Cycle:
 
     # ── nota que o repositório ainda não conhece ──
     def link_or_push(self, row: dict, remote_path: str | None, remote_sha: str | None) -> None:
+        """Nota que o repositório ainda não conhece: envia se não há arquivo; se há um com o mesmo caminho, mescla com base vazia."""
         rel = row["path"]
         if remote_sha is None:
             body, _ = _body_of(row["id"])
@@ -599,6 +608,7 @@ class _Cycle:
 
     # ── arquivo novo no repositório ──
     def import_file(self, rel: str, sha: str) -> None:
+        """Arquivo novo no repositório: importa como nota, respeitando o limite de importações por ciclo."""
         if self.budget <= 0:
             self.leftover = True
             return

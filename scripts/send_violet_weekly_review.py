@@ -33,6 +33,7 @@ def _public_url() -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada: lê os argumentos da linha de comando, executa o script e devolve o código de saída."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--week", help="Qualquer data (YYYY-MM-DD) da semana a revisar")
     parser.add_argument("--dry-run", action="store_true", help="Gera e imprime, não envia")
