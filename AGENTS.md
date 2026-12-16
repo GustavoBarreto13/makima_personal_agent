@@ -369,6 +369,7 @@ makima_personal_agent/
 │   │   ├── chat_tools.py # tools para o chat (escrever_no_diario resolve @ e /) — spec 076
 │   │   ├── agent.py     # violet_agent — singleton, personalidade Auto Memory Doll
 │   │   └── AGENTS.md    # tools, schema, personalidade, integração com o webapp
+│   ├── avisos/          # domínio MCP `avisos` (spec 082): tool `enviar_aviso`, saída dos crons/webhooks do Hermes para a Central de Avisos — AGENTS.md próprio
 │   └── yato/            # agente de viagens — spec 066 ✅ backend + webapp
 │       ├── __init__.py
 │       ├── tools.py            # fachada: trips, roteiro, checklist, orçamento + cross-agent Nami
