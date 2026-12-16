@@ -45,7 +45,7 @@ journal_values_assessments / _areas / _commitments / _checkins — Avaliação d
 
 Tabelas da Kurisu sobre o diário: `journal_counsel` (+ `essay_md`, `sources_json`, `digest_json`), `journal_weekly_reviews`, `journal_emotion_analyses`, `journal_tutor_*`.
 
-**"Dia com conteúdo"** = bullet não vazio, sonho não vazio, registro emocional ou carta (`_HAS_CONTENT_SQL`). Só esses dias entram no Arquivo e no número do dia (#N), que é estável (não muda com a busca).
+**"Dia com conteúdo"** = bullet não vazio, sonho não vazio, registro emocional, carta ou **não dito** (`journal_unsaid` com `page_id`) (`_HAS_CONTENT_SQL`). Só esses dias entram no Arquivo e no número do dia (#N), que é estável (não muda com a busca).
 
 **Registros emocionais e cartas são ortogonais aos bullets** — não contam palavras nem a força. Carta lacrada é imutável (não se edita), mas pode ser apagada ("rasgar a carta"). `person_links` não tem FK para bullets/cartas: apagar remove os vínculos explicitamente.
 
