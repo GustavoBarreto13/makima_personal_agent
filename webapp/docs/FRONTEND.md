@@ -369,19 +369,6 @@ antigo uma vez) e os botões do MyAnimeList (sync delta e **completo**). Atalho 
 **API:** `marinApi.ts` — todos os `/api/animes/*` (estatísticas via `statsPayload`). Testes: `MarinShell.test.tsx`,
 `screens.test.tsx`, `nullSafety.test.tsx` (payloads cheios de `null`) e `lib/*.test.ts`.
 
----|---|---|
-| `home` | HomeScreen | Blocos agregados: última sessão, assistindo agora, próximos episódios, watchlist |
-| `catalogo` | CatalogScreen | Catálogo de animes com filtros e ordenação |
-| `diario` | DiaryScreen | Histórico de sessões de episódios |
-| `watchlist` | WatchlistScreen | Fila "quero assistir" |
-| `lancamentos` | ScheduleScreen | Schedule de episódios futuros dos animes em progresso |
-| `stats` | StatsScreen | Estatísticas do ano |
-| `detalhe` | AnimeDetail.tsx | Detalhe do anime: episódios paginados, log de sessão, nota (escala MAL 0–10) |
-
-**Particularidades:** sync com o MyAnimeList (`POST /api/animes/sync`, delta ou full); metadados
-via Jikan/AniList; preferências em `localStorage` (`mr-tweaks`) com `data-theme` claro/escuro.
-API: `marinApi.ts` — todos os `/api/animes/*`.
-
 ---
 
 ### MaiShell — Séries de TV (`src/pages/mai/`)
@@ -401,7 +388,7 @@ API: `marinApi.ts` — todos os `/api/animes/*`.
 | `detail` | DetailScreen | Detalhe da série: temporadas em acordeão (`SeasonAccordion`) com toggle de episódio/temporada |
 | `search` | — (AddSeriesModal) | Busca no TMDB para adicionar série |
 
-**Particularidades:** metadados via TMDB API v4 (Bearer); re-sync de metadados por série
+**Particularidades:** metadados via TMDB API **v3** (`api_key` na query, `TMDB_API_KEY`; ver `agents/mai/AGENTS.md`); re-sync de metadados por série
 (`POST /api/series/{id}/sync-metadata`); preferências em `localStorage` (`mai-tweaks`, com
 densidade `compact|medium|cozy`). API: `maiApi.ts` — todos os `/api/series/*`.
 
