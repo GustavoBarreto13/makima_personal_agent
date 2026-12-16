@@ -62,6 +62,8 @@ Banco compartilhado do projeto (schema completo em `agents/nami/schema_pg.sql`; 
 | `loans` | Empréstimos e financiamentos |
 | `budgets` | Orçamento mensal por categoria |
 | `accounts` | Contas financeiras (fonte canônica) |
+| `shopping_lists` / `shopping_list_items` | Lista de compras e seus itens (spec 045); no `schema_pg.sql` |
+| `personal_loans` | Empréstimos pessoa-a-pessoa (spec 046); criada por `scripts/migrate_nami_webapp.py`, não está no `schema_pg.sql` |
 
 ### Conexão
 
