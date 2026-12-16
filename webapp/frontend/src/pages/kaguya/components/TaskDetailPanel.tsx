@@ -21,6 +21,7 @@ import type { GtdStatus, Task } from '../types'
 import { TaskFormLayout } from './TaskFormLayout'
 import { useTaskExtras, usePeople } from './TaskPanelExtras'
 
+// Opções do seletor GTD; valor vazio = tarefa ainda sem classificação.
 const GTD_OPTIONS: { value: GtdStatus | ''; label: string }[] = [
   { value: '', label: 'Sem classificação' }, { value: 'next_action', label: 'Próxima ação' },
   { value: 'waiting', label: 'Aguardando' }, { value: 'someday', label: 'Algum dia' },
@@ -29,6 +30,7 @@ const GTD_OPTIONS: { value: GtdStatus | ''; label: string }[] = [
 /** Edita o texto da mensagem de erro do servidor sem expor "HTTP 400". */
 const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar.')
 
+/** Painel de detalhe da tarefa: lateral (`side`) ou em modal (`center`), com abas Detalhes e Histórico. */
 export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: number; onClose: () => void; mode?: 'side' | 'center' }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.getTask(taskId), [taskId, k.rev])
@@ -40,6 +42,7 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
   useEffect(() => setTab('detalhes'), [taskId])
 
   const center = mode === 'center'
+  // Moldura conforme o modo: modal no centro ou painel colado na lateral.
   const frame = (children: ReactNode) => center
     ? <Modal title="Tarefa" size="xl" onClose={onClose}>{children}</Modal>
     : <aside className="kn-panel">{children}</aside>
@@ -47,6 +50,7 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
   if (state.status === 'error') return frame(<ErrorState onRetry={retry} />)
   const task = state.data
 
+  // Grava só os campos alterados (PATCH); recarrega a tela e avisa o erro por toast, sem derrubar o painel.
   const save = async (patch: Parameters<typeof kaguyaApi.updateTask>[1], okMsg?: string) => {
     try {
       await kaguyaApi.updateTask(task.id, patch)
@@ -142,12 +146,14 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
   )
 }
 
+/** Aba Detalhes: cada campo grava assim que muda (sem botão salvar). */
 function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof kaguyaApi.updateTask>[1], ok?: string) => Promise<void>; wide?: boolean }) {
   const k = useKaguya()
   const [title, setTitle] = useState(task.title)
   const [notes, setNotes] = useState(task.description ?? '')
   const [newSub, setNewSub] = useState('')
   const [wait, setWait] = useState(task.waiting_note ?? '')
+  // Rascunhos locais ressincronizam quando a tarefa troca ou muda no servidor.
   useEffect(() => setTitle(task.title), [task.id, task.title])
   useEffect(() => setNotes(task.description ?? ''), [task.id, task.description])
   useEffect(() => setWait(task.waiting_note ?? ''), [task.id, task.waiting_note])
@@ -169,6 +175,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
   const myDay = task.my_day_date === k.today
   const deadlineLabel = deadlineInfo(task.deadline, k.today)
 
+  // Repetição depende do vencimento (a regra nasce a partir dele); "custom" é tratado em outro controle.
   const setRecurrence = async (value: RecurrencePreset) => {
     if (value === 'none') return save({ clear_recurrence: true })
     if (value === 'custom') return
@@ -188,6 +195,7 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
     } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
 
+  // Cria subtarefa na mesma lista; texto vazio é ignorado.
   const addSub = async () => {
     const t = newSub.trim()
     if (!t) return
@@ -372,12 +380,14 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
 }
 
 /** "Depende de…": lista os bloqueadores e permite adicionar (busca por título) ou remover. */
+/** Seção "só começa depois de…": lista dependências e busca tarefas para adicionar (o backend barra ciclos). */
 function Dependencies({ task }: { task: Task }) {
   const k = useKaguya()
   const { state } = useLoad(() => kaguyaApi.dependencies(task.id), [task.id, k.rev])
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Task[]>([])
 
+  // Busca com debounce de 250ms e ignora respostas atrasadas (`live`); exclui a própria tarefa.
   useEffect(() => {
     if (q.trim().length < 2) { setFound([]); return }
     let live = true
@@ -416,6 +426,7 @@ function Dependencies({ task }: { task: Task }) {
 }
 
 /** Experimento de que esta tarefa é o check-in (cada ocorrência = um período), ou usá-la como check-in de um. */
+/** Vínculo da tarefa recorrente com um Tiny Experiment (check-in automático). Subtarefas não mostram. */
 function TaskExperiments({ task }: { task: Task }) {
   const k = useKaguya()
   const { state } = useLoad(() => kaguyaApi.experiments.forTask(task.id), [task.id, k.rev])
@@ -424,6 +435,7 @@ function TaskExperiments({ task }: { task: Task }) {
   const exp = info?.experiment ?? null
   const needle = q.trim().toLowerCase()
   const options = (info?.available ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle)).slice(0, 5)
+  // Executa vínculo/desvínculo, limpa a busca e avisa o resultado.
   const run = (fn: () => Promise<unknown>, ok: string) => fn().then(() => { setQ(''); toast(ok, { tone: 'success' }); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
   const detach = async (id: number) => {
     const ok = await confirm({ title: 'Desvincular do experimento?', body: 'A tarefa continua com a repetição dela; o check-in do experimento volta a ser manual.', confirmLabel: 'Desvincular' })
@@ -467,6 +479,7 @@ function TaskExperiments({ task }: { task: Task }) {
   )
 }
 
+/** Aba Histórico: linha do tempo de tudo que aconteceu com a tarefa. */
 function History({ taskId }: { taskId: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.activity(taskId), [taskId, k.rev])
