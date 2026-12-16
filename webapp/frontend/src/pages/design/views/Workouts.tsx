@@ -11,8 +11,11 @@ import {
 } from '../../../design'
 import { fmtWorkoutMeta, TYPE_META, workoutBlocks, workoutSchema, type Workout } from '../demoData'
 
+// Guarda no módulo (não no componente) se o esqueleto de carregamento já foi mostrado:
+// voltar do detalhe para a lista não repete a animação de "carregando".
 let seenOnce = false
 
+/** Propriedades da lista de treinos; o estado (detalhe aberto, aba, edição) vive no shell do Laboratório. */
 export interface WorkoutsViewProps {
   workouts: Workout[]
   today: string
@@ -31,10 +34,12 @@ export interface WorkoutsViewProps {
   externalQuery: { q: string; nonce: number } | null
 }
 
+/** Lista de treinos (cartões ou linhas) com filtros e busca; se `detailId` existe, mostra o detalhe. */
 export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, onBack, onNew, onEdit, onDelete, onStart, showPR, showKcal, externalQuery }: WorkoutsViewProps) {
   const c = useCollection(workoutSchema, workouts, { today })
   const [ui, setUi] = usePrefs<{ view: CollectionView }>('hayate-ui', { view: 'grid' })
   const [filters, setFilters] = useState(false)
+  // Só simula carregamento na primeira visita (protótipo: os dados são fictícios).
   const [loading, setLoading] = useState(!seenOnce)
   const [failed, setFailed] = useState(false)
 
@@ -43,11 +48,13 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
     const t = setTimeout(() => { seenOnce = true; setLoading(false) }, 650)
     return () => clearTimeout(t)
   }, [loading])
+  // A busca da barra superior chega como objeto com `nonce`: o nonce muda a cada envio, mesmo repetindo o texto.
   useEffect(() => { if (externalQuery) c.setQ(externalQuery.q) }, [externalQuery?.nonce]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const detail = detailId !== null ? workouts.find((w) => w.id === detailId) : undefined
   if (detail) return <Page><WorkoutDetail w={detail} today={today} tab={tab} onTab={onTab} onBack={onBack} onEdit={onEdit} onDelete={onDelete} onStart={onStart} /></Page>
 
+  // Visual em cartão (grade).
   const card = (w: Workout, i: number) => (
     <MediaCard
       key={w.id}
@@ -64,6 +71,7 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
       onOpen={() => onOpen(w.id)}
     />
   )
+  // Visual em linha (lista compacta).
   const row = (w: Workout) => (
     <ListRow key={w.id} title={w.title} meta={`${w.place} · ${fmtRelative(w.date, today)} · ${fmtDuration(w.mins)}`} icon={TYPE_META[w.type].icon} hue={TYPE_META[w.type].hue} rating={w.rating} trailing={w.pr && showPR ? <Tag pr>PR</Tag> : undefined} onOpen={() => onOpen(w.id)} />
   )
@@ -90,6 +98,7 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
   )
 }
 
+/** Detalhe de um treino; o rótulo dos blocos muda conforme o tipo (parciais, exercícios ou blocos). */
 function WorkoutDetail({ w, today, tab, onTab, onBack, onEdit, onDelete, onStart }: { w: Workout; today: string; tab: string; onTab: (t: string) => void; onBack: () => void; onEdit: (w: Workout) => void; onDelete: (w: Workout) => void; onStart: (w: Workout) => void }) {
   const t = TYPE_META[w.type]
   const blocks = workoutBlocks(w)

@@ -18,18 +18,25 @@ import { buildFolderTree, buildTagTree, extractOutline, extractTags, folderOf, m
 import '../../../design/ui/note-editor/note-editor.css'
 import './notebook/notebook.css'
 
+// O que a lista de notas está mostrando: tudo, só sem tag, uma tag (e suas filhas) ou uma pasta.
 type Filter = { kind: 'all' } | { kind: 'untagged' } | { kind: 'tag'; path: string } | { kind: 'folder'; path: string }
+// Painel visível no celular (no desktop os três aparecem juntos): tags → lista → nota.
 type Pane = 'tags' | 'list' | 'note'
+// Cor de destaque do protótipo: a da Kurisu ou a da Makima.
 type Accent = 'kurisu' | 'makima'
 
+// Nota + dados derivados do texto (título, tags, prévia), recalculados quando o texto muda.
 interface NoteView extends DemoNote { title: string; tags: string[]; preview: string }
 
+// Normaliza para busca: sem acento e em minúsculas ("Ação" casa com "acao").
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
+/** Texto do cabeçalho da lista para o filtro atual. */
 function filterLabel(f: Filter): string {
   return f.kind === 'all' ? 'Todas as notas' : f.kind === 'untagged' ? 'Sem tag' : f.kind === 'tag' ? `#${f.path}` : f.path
 }
 
+/** Diz se a nota entra no filtro (tag aninhada conta as filhas; pasta casa pelo prefixo do caminho). */
 function matches(n: NoteView, f: Filter): boolean {
   if (f.kind === 'all') return true
   if (f.kind === 'untagged') return n.tags.length === 0
@@ -37,6 +44,7 @@ function matches(n: NoteView, f: Filter): boolean {
   return n.path.startsWith(`${f.path}/`)
 }
 
+/** Protótipo do Caderno da Kurisu (3 colunas + editor CodeMirror), tudo em memória; base de `pages/kurisu/`. */
 export function LabNotebook() {
   const today = useMemo(() => todayISO(), [])
   const [notes, setNotes] = useState<DemoNote[]>(() => createDemoNotes(todayISO()))
@@ -52,9 +60,11 @@ export function LabNotebook() {
   const [accent, setAccent] = useState<Accent>('kurisu')
   const [font, setFont] = useState<'sans' | 'serif'>('sans')
 
+  // Refs (não estado): o editor CodeMirror vive fora do ciclo do React e precisa sempre do valor mais novo sem re-renderizar.
   const rootRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  // Cache de EditorState por nota: trocar de nota e voltar preserva cursor e histórico de desfazer.
   const statesRef = useRef(new Map<string, EditorState>())
   const currentId = useRef(selectedId)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -66,6 +76,7 @@ export function LabNotebook() {
   const untaggedCount = useMemo(() => meta.filter((n) => n.tags.length === 0).length, [meta])
   const folders = useMemo(() => buildFolderTree(meta), [meta])
 
+  // Notas da lista: filtradas e ordenadas (fixadas primeiro, depois as mais recentes).
   const visible = useMemo(() => {
     const q = norm(query.trim())
     return meta
@@ -80,6 +91,7 @@ export function LabNotebook() {
     setNotes((cur) => cur.map((n) => (n.id === id && n.body !== text ? { ...n, body: text, updated: today } : n)))
   }, [today])
 
+  // Marca "digitando" por 1,6 s: o CSS esconde a interface ao redor para dar foco ao texto.
   const markTyping = useCallback(() => {
     const el = rootRef.current
     if (!el) return
@@ -88,6 +100,7 @@ export function LabNotebook() {
     typingTimer.current = setTimeout(() => { el.dataset.typing = 'false' }, 1600)
   }, [])
 
+  // Cria a nota (na pasta/tag do filtro atual, ou em Inbox), seleciona e põe o cursor no fim.
   const createNote = useCallback((title: string, where?: { tag?: string; folder?: string }) => {
     const id = `n${Date.now()}`
     const body = `# ${title}\n\n${where?.tag ? `#${where.tag}\n\n` : ''}`
@@ -97,11 +110,13 @@ export function LabNotebook() {
     setTimeout(() => { const v = viewRef.current; if (v) { v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus() } }, 0)
   }, [today])
 
+  // Funções entregues ao editor via ref: o EditorState vive muito tempo e, sem isso, guardaria versões velhas delas.
   const api = useRef({ createNote, commit })
   api.current = { createNote, commit }
   const uiRef = useRef({ filter, setFilter, setPane })
   uiRef.current = { filter, setFilter, setPane }
 
+  // Devolve (ou cria) o estado do editor da nota, com os provedores de dados do autocomplete (`[[`, `#`, `@`, `/`).
   const stateFor = useCallback((id: string): EditorState => {
     const cached = statesRef.current.get(id)
     if (cached) return cached
@@ -314,12 +329,14 @@ export function LabNotebook() {
   )
 }
 
+/** Botão da cápsula de formatação; `onMouseDown` com preventDefault evita tirar o foco do editor. */
 function CapButton({ icon, label, run }: { icon: IconName; label: string; run: () => void }) {
   return (
     <button type="button" className="nb-cap-btn" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={run}><Icon name={icon} size={16} /></button>
   )
 }
 
+/** Linha fixa da barra lateral ("Todas as notas", "Sem tag") com contador. */
 function TagRow({ label, count, icon, current, onClick }: { label: string; count: number; icon: IconName; current: boolean; onClick: () => void }) {
   return (
     <div className="nb-tagrow" data-current={current ? 'true' : 'false'}>
@@ -331,6 +348,7 @@ function TagRow({ label, count, icon, current, onClick }: { label: string; count
   )
 }
 
+/** Ramo recursivo da árvore de tags ou pastas, com recolher/expandir por chave `tipo:caminho`. */
 function TagBranch({ kind, node, depth, filter, collapsed, onToggle, onPick }: {
   kind: 'tag' | 'folder'; node: TagNode; depth: number; filter: Filter; collapsed: Set<string>; onToggle: (path: string) => void; onPick: (path: string) => void
 }) {

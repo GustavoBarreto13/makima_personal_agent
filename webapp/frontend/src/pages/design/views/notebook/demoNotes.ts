@@ -27,9 +27,12 @@ export interface DemoNote {
   entity?: DemoEntity
 }
 
+/** Pessoa fictícia para o autocomplete de `@`. */
 export interface DemoPerson { id: string; name: string }
+/** Item fictício de outro agente para o autocomplete de `/`. */
 export interface DemoRef { agent: 'kaguya' | 'akane' | 'frieren' | 'marin' | 'mai' | 'yato'; type: string; id: string; label: string }
 
+/** Pessoas de exemplo (na versão real vêm da Komi). */
 export const DEMO_PEOPLE: DemoPerson[] = [
   { id: '1', name: 'Ana Souza' },
   { id: '2', name: 'Bia Almeida' },
@@ -37,6 +40,7 @@ export const DEMO_PEOPLE: DemoPerson[] = [
   { id: '4', name: 'Duda Prado' },
 ]
 
+/** Agentes citáveis com `/` (`aliases`: atalhos digitados, ex.: `/k` = Kaguya). */
 export const DEMO_AGENTS = [
   { key: 'kaguya', aliases: ['k'], label: 'Kaguya', hint: 'tarefas, hábitos e metas' },
   { key: 'akane', aliases: [], label: 'Akane', hint: 'filmes' },
@@ -45,6 +49,7 @@ export const DEMO_AGENTS = [
   { key: 'yato', aliases: [], label: 'Yato', hint: 'viagens' },
 ]
 
+/** Itens de exemplo citáveis (na versão real vêm dos provedores de referências). */
 export const DEMO_REFS: DemoRef[] = [
   { agent: 'kaguya', type: 'task', id: '12', label: 'Revisar os tokens do Design System' },
   { agent: 'kaguya', type: 'task', id: '31', label: 'Reservar o hotel em Lisboa' },
@@ -54,6 +59,7 @@ export const DEMO_REFS: DemoRef[] = [
   { agent: 'yato', type: 'trip', id: '3', label: 'Lisboa em março' },
 ]
 
+/** Gera as notas de exemplo com datas relativas a `today` (sempre parecem recentes). */
 export function createDemoNotes(today: string): DemoNote[] {
   const d = (n: number) => addDaysISO(today, -n)
   return [
