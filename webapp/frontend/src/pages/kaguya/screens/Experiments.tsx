@@ -23,6 +23,7 @@ const VERDICT_LABEL = Object.fromEntries(VERDICTS.map((v) => [v.value, v.label])
 // Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500".
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+// Rótulo da cadência para a tela.
 const cadenceLabel = (c: string) => (c === 'weekly' ? 'Semanal' : 'Diária')
 /** Texto curto do prazo do experimento (atrasado, termina hoje, faltam N dias). */
 export function expDeadline(e: Pick<Experiment, 'is_overdue' | 'days_remaining'>): string {
@@ -85,7 +86,8 @@ function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number
 export function Experiments() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.experiments.list(true), [k.rev])
-  const [modal, setModal] = useState(false)
+  const [modal, setModal] = useState(false) // modal de novo experimento aberto?
+  // Abre o detalhe de um experimento.
   const open = (id: number) => k.goto({ view: 'experiments', id })
   // Check-in rápido de hoje direto do cartão.
   const checkin = async (e: Experiment) => {
@@ -124,11 +126,12 @@ export function Experiments() {
 /** Faixa da tarefa recorrente que faz o check-in do experimento: criar, vincular ou desvincular. */
 function TaskStrip({ exp, task, onChanged }: { exp: Experiment; task: ExperimentTask | null; onChanged: () => void }) {
   const k = useKaguya()
-  const [picking, setPicking] = useState(false)
-  const [query, setQuery] = useState('')
-  const [found, setFound] = useState<Task[]>([])
+  const [picking, setPicking] = useState(false) // buscando tarefa para vincular?
+  const [query, setQuery] = useState('') // texto da busca
+  const [found, setFound] = useState<Task[]>([]) // resultados da busca
   const completed = exp.status === 'completed'
 
+  // Executa a ação (vincular/desvincular…), avisa o resultado e pede recarga ao pai.
   const run = async (fn: () => Promise<unknown>, fallback: string, ok: string) => {
     try { await fn(); toast(ok, { tone: 'success' }); onChanged() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) }
   }
@@ -197,10 +200,10 @@ function TaskStrip({ exp, task, onChanged }: { exp: Experiment; task: Experiment
 /** Uma linha da linha do tempo; clicar abre a edição (fiz/não fiz, sensação, nota). */
 /** Linha de um período (dia ou semana) da linha do tempo, editável quando já passou ou é hoje. */
 function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: ExperimentPeriod; open: boolean; onToggle: () => void; onSaved: () => void }) {
-  const [done, setDone] = useState(p.done ?? true)
-  const [feeling, setFeeling] = useState<number | null>(p.feeling ?? null)
-  const [note, setNote] = useState(p.note ?? '')
-  const [saving, setSaving] = useState(false)
+  const [done, setDone] = useState(p.done ?? true) // fez ou não fez
+  const [feeling, setFeeling] = useState<number | null>(p.feeling ?? null) // sensação (null = sem resposta)
+  const [note, setNote] = useState(p.note ?? '') // nota do período
+  const [saving, setSaving] = useState(false) // salvando
   const st = STATE[p.state]
   const editable = exp.status !== 'completed' && p.state !== 'future'
   // Na semanal o período é a segunda-feira, que pode ser antes do início: o backend recusa datas fora do intervalo.
@@ -213,6 +216,7 @@ function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: Ex
     try { await kaguyaApi.experiments.log(exp.id, { period_date: day, done, feeling, note: note.trim() || null }); toast('Check-in salvo.', { tone: 'success' }); onSaved() }
     catch (e) { toast(reason(e, 'Não foi possível salvar o check-in.'), { tone: 'error' }) } finally { setSaving(false) }
   }
+  // Apaga o registro do período.
   const remove = async () => {
     try { await kaguyaApi.experiments.removeLog(exp.id, day); toast('Registro removido.', { tone: 'success' }); onSaved() }
     catch (e) { toast(reason(e, 'Não foi possível remover o registro.'), { tone: 'error' }) }
@@ -251,12 +255,13 @@ function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: Ex
 export function ExperimentDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.experiments.get(id), [id, k.rev])
-  const [tab, setTab] = useState('checkins')
-  const [editing, setEditing] = useState(false)
-  const [openPeriod, setOpenPeriod] = useState<string | null>(null)
-  const [verdict, setVerdict] = useState<ExperimentVerdict | null>(null)
-  const [review, setReview] = useState('')
-  const [concluding, setConcluding] = useState(false)
+  const [tab, setTab] = useState('checkins') // aba aberta
+  const [editing, setEditing] = useState(false) // modal de edição aberto?
+  const [openPeriod, setOpenPeriod] = useState<string | null>(null) // período expandido na linha do tempo
+  const [verdict, setVerdict] = useState<ExperimentVerdict | null>(null) // veredito escolhido ao concluir (null = revisão fechada)
+  const [review, setReview] = useState('') // texto da revisão final
+  const [concluding, setConcluding] = useState(false) // concluindo (trava o botão)
+  // Volta para a lista de experimentos.
   const back = useCallback(() => k.goto({ view: 'experiments' }), [k])
 
   // Executa uma ação e recarrega; devolve se deu certo, para o chamador decidir o que fazer depois.
@@ -281,6 +286,7 @@ export function ExperimentDetail({ id }: { id: number }) {
     setConcluding(false)
   }
 
+  // Conteúdo da aba Check-ins: aderência e linha do tempo.
   const checkins = (
     <>
       <ProgressBar value={exp.adherence_pct} label={`Aderência: ${exp.adherence_pct}%`} />

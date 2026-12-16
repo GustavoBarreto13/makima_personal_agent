@@ -63,7 +63,8 @@ function GoalCard({ goal, onOpen }: { goal: Goal; onOpen: (id: number) => void }
 export function Goals() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.goals.list(true), [k.rev])
-  const [modal, setModal] = useState(false)
+  const [modal, setModal] = useState(false) // modal de nova meta aberto?
+  // Abre o detalhe de uma meta.
   const open = (id: number) => k.goto({ view: 'goals', id })
 
   return (
@@ -111,19 +112,19 @@ export function Goals() {
 export function GoalDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.goals.get(id), [id, k.rev])
-  const [tab, setTab] = useState('progresso')
-  const [editing, setEditing] = useState(false)
-  const [newExp, setNewExp] = useState(false)
-  const [metric, setMetric] = useState<string | null>(null)
-  const [milestone, setMilestone] = useState('')
-  const [linkType, setLinkType] = useState<MovementType>('experiment')
-  const [linkItem, setLinkItem] = useState('')
-  const [outcome, setOutcome] = useState<GoalOutcome | null>(null)
-  const [review, setReview] = useState('')
-  const [extProvider, setExtProvider] = useState('')
-  const [extQuery, setExtQuery] = useState('')
-  const [extResults, setExtResults] = useState<{ id: string; label: string; sublabel?: string | null }[]>([])
-  const [reviewing, setReviewing] = useState(false)
+  const [tab, setTab] = useState('progresso') // aba aberta
+  const [editing, setEditing] = useState(false) // modal de edição aberto?
+  const [newExp, setNewExp] = useState(false) // modal de novo experimento (já vinculado à meta)
+  const [metric, setMetric] = useState<string | null>(null) // valor digitado da métrica (null = usa o valor salvo)
+  const [milestone, setMilestone] = useState('') // título do novo marco
+  const [linkType, setLinkType] = useState<MovementType>('experiment') // tipo de movimento a vincular
+  const [linkItem, setLinkItem] = useState('') // id do item escolhido para vincular (texto do select)
+  const [outcome, setOutcome] = useState<GoalOutcome | null>(null) // desfecho escolhido ao encerrar
+  const [review, setReview] = useState('') // texto da revisão ao encerrar
+  const [extProvider, setExtProvider] = useState('') // provedor externo escolhido (vazio = o primeiro)
+  const [extQuery, setExtQuery] = useState('') // texto da busca no provedor externo
+  const [extResults, setExtResults] = useState<{ id: string; label: string; sublabel?: string | null }[]>([]) // resultados da busca externa
+  const [reviewing, setReviewing] = useState(false) // revisão de encerramento aberta?
   // Itens que podem ser vinculados (do tipo escolhido) e provedores externos de vínculo.
   const linkables = useLoad<LinkableItem[]>(() => kaguyaApi.goals.linkable(linkType), [linkType, k.rev])
   const providers = useLoad(() => kaguyaApi.goals.linkProviders(), [])
@@ -160,6 +161,7 @@ export function GoalDetail({ id }: { id: number }) {
     setReviewing(false)
   }
 
+  // Conteúdo da aba Progresso: métrica e marcos.
   const progresso = (
     <>
       <ProgressBar value={goal.progress_pct ?? 0} label={goal.progress_pct == null ? 'Meta sem progresso medido' : `Progresso: ${goal.progress_pct}%`} />
@@ -215,6 +217,7 @@ export function GoalDetail({ id }: { id: number }) {
   const unlink = (type: MovementType, itemId: number, label: string) =>
     <IconButton icon="close" label={`Desvincular ${label}`} size={14} onClick={() => void run(() => kaguyaApi.goals.unlink(id, type, itemId), 'Não foi possível desvincular.', 'Item desvinculado.')} />
 
+  // Conteúdo da aba Movimentos: experimentos, tarefas e hábitos vinculados.
   const movimentos = (
     <>
       {mv.experiments.length > 0 && (
