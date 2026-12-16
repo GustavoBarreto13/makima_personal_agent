@@ -107,6 +107,7 @@ makima_personal_agent/
 ├── hermes/          # persona, config e skills do Hermes Agent — runbook em hermes/AGENTS.md
 ├── claude_ai/       # skills para a conta Claude (claude.ai / Claude Duet), com o conector do makima-mcp
 ├── notifications/   # Central de Avisos (store, catálogo, preferências, sanitização, newsletters)
+├── services/        # makima_embed/: serviço interno de embeddings do RAG local (spec 085)
 ├── scheduler/       # jobs agendados (APScheduler) e envio multicanal de notificações
 ├── webapp/          # backend FastAPI + frontend React/Capacitor — ver webapp/AGENTS.md e webapp/docs/
 ├── coordinator/     # bot Telegram original (Google ADK) — legado, só dev local/rollback
@@ -183,6 +184,7 @@ MAL_CLIENT_SECRET=              # tokens ficam no PostgreSQL, nunca aqui
 
 # Kurisu e Violet
 VERTEX_RAG_CORPUS=              # projects/<id>/locations/us-central1/ragCorpora/<id>
+RAG_BACKEND=                    # opcional: vertex (padrão) | shadow | local — RAG próprio em pgvector (spec 085; ver agents/kurisu/AGENTS.md)
 VIOLET_WEEKLY_REVIEW_HOUR=      # opcional: hora da revisão semanal (padrão: domingo 20:30)
 KURISU_ATTACHMENTS_BUCKET=      # bucket GCS privado para anexos do Caderno (não o de backup)
 NOTES_GIT_REPO=                 # <dono>/<repo> do espelho Git com o Obsidian
@@ -243,7 +245,7 @@ cd webapp/frontend && npm run audit:design   # conformidade com o Design System
 
 VPS Hostinger com Dokploy; o deploy é automático por push na `master`.
 
-- `docker-compose.yml`: `web` (FastAPI + React), `mcp` (host `makima-mcp`), `scheduler` e `adminer`. O serviço `makima` (bot Telegram legado) está comentado.
+- `docker-compose.yml`: `web` (FastAPI + React), `mcp` (host `makima-mcp`), `embed` (`makima-embed`, embeddings do RAG local — `services/makima_embed/`), `scheduler` e `adminer`. O serviço `makima` (bot Telegram legado) está comentado.
 - `docker-compose.hermes.yml`: o Hermes Agent em app separada no mesmo projeto Dokploy (Telegram, WhatsApp, Discord e dashboard em `hermes.<domínio>`).
 - Scripts de migração rodam **dentro** do container (`docker exec makima-web sh -c "cd /app && python -m scripts.<nome>"`), porque o hostname do PostgreSQL só existe na rede interna.
 - Detalhes: [`webapp/docs/DEPLOY.md`](webapp/docs/DEPLOY.md), [`scheduler/AGENTS.md`](scheduler/AGENTS.md), [`hermes/AGENTS.md`](hermes/AGENTS.md).
