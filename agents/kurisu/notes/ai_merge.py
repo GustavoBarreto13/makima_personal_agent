@@ -68,6 +68,7 @@ def validate(base: str | None, ours: str, theirs: str, merged: str) -> str | Non
 
 
 def build_prompt(path: str, base: str | None, ours: str, theirs: str) -> str:
+    """Monta o pedido ao modelo: versão original (se houver), a do Caderno e a do Obsidian, com as regras da junção."""
     base_block = (f"VERSÃO ORIGINAL (de onde as duas partiram):\n<<<\n{base}\n>>>\n\n" if base is not None else
                   "(Não há versão original: as duas notas nasceram separadas com o mesmo nome.)\n\n")
     return (

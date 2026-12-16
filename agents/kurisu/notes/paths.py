@@ -57,6 +57,7 @@ def is_attachment_target(target: str) -> bool:
 
 
 def split_path(path: str) -> list[str]:
+    """Quebra o caminho em pedaços pela barra, ignorando barras vazias (``a//b`` → ``[a, b]``)."""
     return [p for p in (path or "").split("/") if p != ""]
 
 
@@ -67,21 +68,25 @@ def folder_of(path: str) -> str:
 
 
 def filename_of(path: str) -> str:
+    """Devolve só o nome do arquivo (o que vem depois da última barra)."""
     i = (path or "").rfind("/")
     return path if i < 0 else path[i + 1:]
 
 
 def title_from_path(path: str) -> str:
+    """Deduz o título da nota a partir do nome do arquivo, sem o ``.md``."""
     name = filename_of(path)
     return name[:-3] if name.lower().endswith(".md") else name
 
 
 def join_path(folder: str, filename: str) -> str:
+    """Junta pasta e arquivo num caminho; pasta vazia (raiz) devolve só o arquivo."""
     folder = "/".join(split_path(folder))
     return f"{folder}/{filename}" if folder else filename
 
 
 def with_md(stem: str) -> str:
+    """Garante a extensão ``.md`` no nome (sem duplicar se já existir)."""
     return stem if stem.lower().endswith(".md") else f"{stem}.md"
 
 

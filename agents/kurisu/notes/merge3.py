@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 
 class MergeResult(NamedTuple):
+    """Saída do merge: o texto resultante e se sobrou conflito (mesmas linhas mudadas nos dois lados)."""
     text: str
     conflict: bool
 

@@ -23,6 +23,7 @@ USER_SOURCES = {"web", "ai", "hermes", "agent"}  # origens que a API aceita do c
 
 
 def now_utc() -> datetime:
+    """Instante atual em UTC; isolado numa função para os testes poderem trocar o relógio."""
     return datetime.now(timezone.utc)
 
 
@@ -96,6 +97,7 @@ def build_folder_tree(note_folders: Iterable[str], empty_folders: Iterable[str] 
     roots: list[dict] = []
 
     def ensure(path: str) -> dict:
+        """Devolve o nó do caminho, criando-o (e as pastas-mãe que faltarem) na árvore."""
         node = by_path.get(path)
         if node:
             return node
@@ -132,6 +134,7 @@ def build_tag_tree(tag_lists: Iterable[Iterable[str]], rank: dict[str, int] | No
     roots: list[dict] = []
 
     def ensure(path: str) -> dict:
+        """Devolve o nó do caminho, criando-o (e as pastas-mãe que faltarem) na árvore."""
         node = by_path.get(path)
         if node:
             return node

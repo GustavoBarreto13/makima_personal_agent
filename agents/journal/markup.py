@@ -35,12 +35,14 @@ _TAG = re.compile(r"(?<![\w#&])#([0-9A-Za-zÀ-ÖØ-öø-ÿ_][0-9A-Za-zÀ-ÖØ-ö
 
 @dataclass(frozen=True)
 class PersonMention:
+    """Menção a uma pessoa: o nome mostrado e o id da Komi (``None`` quando é ``@legado``)."""
     name: str
     person_id: str | None  # None = menção legada, sem ID
 
 
 @dataclass(frozen=True)
 class Reference:
+    """Referência a um item de outro agente (rótulo + agente + tipo + id)."""
     label: str
     agent: str
     entity_type: str
@@ -49,6 +51,7 @@ class Reference:
 
 @dataclass(frozen=True)
 class Parsed:
+    """Resultado de ler um texto: pessoas citadas, referências e hashtags encontradas."""
     people: tuple[PersonMention, ...]
     refs: tuple[Reference, ...]
     tags: tuple[str, ...]
@@ -58,6 +61,7 @@ def _blank_tokens(text: str) -> str:
     """Trocar os tokens estruturados por espaços (mesmo tamanho), para que a busca
     legada de ``@`` e ``#`` não ache nada dentro deles."""
     def blank(m: re.Match) -> str:
+        """Troca o trecho achado por espaços do mesmo tamanho, para as posições não mudarem."""
         return " " * len(m.group(0))
     return _REF_TOKEN.sub(blank, _PERSON_TOKEN.sub(blank, text))
 

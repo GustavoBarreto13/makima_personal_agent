@@ -44,6 +44,7 @@ def format_datetime(fmt: str, when: datetime) -> str:
 def render(body: str, title: str, now_local: datetime) -> str:
     """Trocar ``{{title}}``, ``{{date}}`` e ``{{time}}`` pelo valor de agora."""
     def swap(m: re.Match) -> str:
+        """Calcula o valor de uma variável ``{{…}}`` achada no modelo."""
         kind, fmt = m.group(1), m.group(2)
         if kind == "title":
             return title

@@ -45,6 +45,7 @@ def env_scope() -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def matches(rel: str, prefixes: Iterable[str]) -> bool:
+    """O caminho cai dentro de alguma das pastas? ``.`` (ROOT) vale para arquivos soltos na raiz."""
     low = (rel or "").lower()
     for p in prefixes:
         if p == ROOT:
@@ -61,6 +62,7 @@ def in_scope(rel: str, include: tuple[str, ...]) -> bool:
 
 
 def is_readonly(rel: str, readonly: tuple[str, ...]) -> bool:
+    """O caminho está numa pasta só de descida (o que o Caderno edita ali nunca sobe ao repositório)?"""
     return bool(readonly) and matches(rel, readonly)
 
 

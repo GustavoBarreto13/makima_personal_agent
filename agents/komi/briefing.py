@@ -101,6 +101,7 @@ def get_person_briefing(person_id: str, check_stale: bool = True) -> dict:
             return padrao
 
     def datas_proximas() -> list[dict]:
+        """Datas importantes que acontecem nos próximos dias, da mais perto para a mais longe."""
         proximas = []
         for d in run_select("SELECT label, date, recurring, remind_days_before FROM person_dates WHERE person_id = %(p)s", {"p": person_id}):
             guardada = d["date"] if isinstance(d["date"], date) else date.fromisoformat(str(d["date"]))
@@ -111,6 +112,7 @@ def get_person_briefing(person_id: str, check_stale: bool = True) -> dict:
         return sorted(proximas, key=lambda x: x["in_days"])
 
     def anotacoes() -> tuple[dict, int]:
+        """Anotações ativas agrupadas por tipo e a quantidade de sugestões da IA ainda sem resposta."""
         todas = tools_notes.list_person_notes(person_id)["notes"]
         agrupadas: dict[str, list[dict]] = {}
         for n in todas:
@@ -119,6 +121,7 @@ def get_person_briefing(person_id: str, check_stale: bool = True) -> dict:
         return agrupadas, sum(1 for n in todas if n["status"] == "sugerida")
 
     def pendencias() -> dict:
+        """Saldo financeiro, tarefas abertas e itens em que se espera algo dessa pessoa."""
         blocos = integration.summary_blocks(person_id)
         return {
             "balance": (blocos.get("financas") or {}).get("saldo", 0.0),
@@ -127,6 +130,7 @@ def get_person_briefing(person_id: str, check_stale: bool = True) -> dict:
         }
 
     def contato() -> dict:
+        """Última atividade com a pessoa e os contatos recentes (para saber há quanto tempo não se fala)."""
         ultima = integration.last_activity_map([person_id]).get(person_id)
         recentes = [
             {"kind": r["kind"], "date": r["date"], "note": r["note"], "context": r["context"]}
