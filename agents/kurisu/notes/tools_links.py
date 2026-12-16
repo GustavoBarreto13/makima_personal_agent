@@ -19,10 +19,12 @@ from agents.kurisu.notes.tools import (
     _cursor, _err, _fetch, _find_template, _full_by_id, _index, _insert_note, _iso, _snapshot, _summary, _sync_people, _taken, _tags_by_note,
 )
 
+# Formato AAAA-MM-DD; a validação real da data (ex.: 30/02) é feita depois com strptime.
 _ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _brief(row: dict) -> dict:
+    """Resumo mínimo de uma nota (id, título, caminho, pasta, data) usado nas listas deste módulo."""
     return {"id": row["id"], "title": row["title"], "path": row["path"], "folder": row["folder"], "updated_at": _iso(row["updated_at"])}
 
 
@@ -37,10 +39,12 @@ def backlinks(note_id: str) -> dict:
         cur.execute(
             """SELECT n.id, n.title, n.path, n.folder, n.updated_at, l.kind, l.heading, l.context
                  FROM kurisu_note_links l JOIN kurisu_notes n ON n.id = l.source_id
+                -- Fora da lixeira e sem contar a nota linkando a si mesma.
                 WHERE l.target_id = %s AND n.deleted_at IS NULL AND l.source_id <> %s
                 ORDER BY n.updated_at DESC, n.id, l.heading, l.target_text""", (note_id, note_id))
         grouped: dict[str, dict] = {}
         for r in cur.fetchall():
+            # Uma entrada por nota de origem, mesmo que ela linke várias vezes (cada link vira um item em `links`).
             item = grouped.setdefault(r["id"], {"note": _brief(r), "links": []})
             item["links"].append({"kind": r["kind"], "heading": r["heading"] or None, "context": r["context"]})
         return {"status": "ok", "items": list(grouped.values())}
@@ -54,6 +58,7 @@ def _name_phrases(row: dict) -> list[str]:
     """Frases que contam como "citar esta nota": o título e o nome do arquivo (menos o título-padrão)."""
     out: list[str] = []
     for p in (row["title"], paths.title_from_path(row["path"])):
+        # Título-padrão ("Sem título") não é um nome real: achar isso no texto seria falso positivo.
         if p and paths.normalize(p).strip() in _PLACEHOLDER_NAMES:
             continue
         if p and len(p.strip()) >= 3 and p.strip().lower() not in {o.lower() for o in out}:
@@ -70,6 +75,7 @@ def unlinked_mentions(note_id: str, limit: int = 50) -> dict:
         phrases = _name_phrases(row)
         if not phrases:
             return {"status": "ok", "items": []}
+        # Pré-filtro barato no banco (strpos em `search_text` normalizado); a conferência exata é feita em Python.
         wanted = [paths.normalize(p) for p in phrases]
         cur.execute(
             """SELECT id, title, path, folder, updated_at, body_md, content_hash FROM kurisu_notes
@@ -105,6 +111,7 @@ def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None
         src = _fetch(cur, source_id, lock=True)
         if not src:
             return _err("A nota onde está a menção não foi encontrada.")
+        # Trava otimista: se o texto mudou desde que o painel foi aberto, as posições start/end já não valem.
         if base_hash != src["content_hash"]:
             return _err("A nota mudou desde que você abriu o painel. Recarregue e tente de novo.")
         found = mdparse.find_mentions(src["body_md"], _name_phrases(target))
@@ -113,8 +120,10 @@ def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None
             return _err("Não achei mais essa menção no texto.")
         text_for_link = links.link_text_for(cur, "", note_id, target["path"])
         body = src["body_md"]
+        # De trás para frente: trocar o trecho final primeiro não desloca as posições dos anteriores.
         for m in reversed(chosen):
             body = mdparse.wrap_mention(body, m["start"], m["end"], text_for_link)
+        # Guarda a versão anterior (histórico) e reindexa links/tags na mesma transação.
         _snapshot(cur, src, "web", now)
         _index(cur, source_id, body, "web", now)
         cur.execute("SELECT * FROM kurisu_notes WHERE id = %s", (source_id,))
@@ -131,6 +140,7 @@ def suggest_notes(q: str = "", limit: int = 8) -> dict:
     duas notas com o mesmo nome.
     """
     nq = paths.normalize(q or "")
+    # Teto de 30 resultados: o autocomplete precisa ser rápido e curto.
     limit = max(1, min(int(limit), 30))
     with _cursor() as cur:
         cur.execute("SELECT id, title, path, folder, link_key, updated_at FROM kurisu_notes WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1000")
@@ -142,6 +152,7 @@ def suggest_notes(q: str = "", limit: int = 8) -> dict:
                 ranked.append((min(scores), r))
         ranked.sort(key=lambda x: x[0])  # estável: a ordem por recência dentro de cada faixa se mantém
         top = [r for _, r in ranked[:limit]]
+        # Nomes repetidos: nesses casos o autocomplete insere o caminho completo para o link não ficar ambíguo.
         dupes: set[str] = set()
         if top:
             cur.execute("SELECT link_key FROM kurisu_notes WHERE deleted_at IS NULL AND link_key = ANY(%s) GROUP BY link_key HAVING count(*) > 1",
@@ -184,6 +195,7 @@ def resolve_link(target: str, from_id: str | None = None) -> dict:
 
 
 def _today_sp() -> str:
+    """Data de hoje em America/Sao_Paulo (AAAA-MM-DD), nunca a do servidor em UTC."""
     return datetime.now(rules.SP).strftime("%Y-%m-%d")
 
 
@@ -203,10 +215,12 @@ def daily_note(day: str | None = None) -> dict:
     now = rules.now_utc()
     with _cursor() as cur:
         cur.execute("SELECT id FROM kurisu_notes WHERE deleted_at IS NULL AND lower(path) = %s", (path.lower(),))
+        # Idempotente: se a nota do dia já existe devolve a mesma, em vez de criar outra.
         hit = cur.fetchone()
         if hit:
             return {"status": "ok", "created": False, "note": _full_by_id(cur, hit["id"])}
         model = _find_template(cur, templates.DAILY_TEMPLATE)
+        # Usa o modelo do usuário (editável na pasta Modelos); sem ele, cai no modelo embutido.
         raw = model["body_md"] if model else templates.SEED[templates.DAILY_TEMPLATE]
         local = now.astimezone(rules.SP)
         body = templates.render(raw, day, when.replace(hour=local.hour, minute=local.minute))
@@ -216,12 +230,14 @@ def daily_note(day: str | None = None) -> dict:
 
 def _seed_group(cur, now: datetime, meta_key: str, models: dict[str, str]) -> None:
     """Cria um grupo de modelos de exemplo uma única vez (a chave em ``kurisu_meta`` marca que já foi feito)."""
+    # Truque do "só uma vez": o INSERT só devolve a chave na primeira execução; nas seguintes retorna nada.
     cur.execute("INSERT INTO kurisu_meta (key, value) VALUES (%s, 'true') ON CONFLICT (key) DO NOTHING RETURNING key", (meta_key,))
     if not cur.fetchone():
         return
     for name, body in models.items():
         wanted = paths.join_path(templates.TEMPLATES_FOLDER, paths.with_md(paths.safe_filename(name)))
         cur.execute("SELECT 1 FROM kurisu_notes WHERE deleted_at IS NULL AND lower(path) = %s", (wanted.lower(),))
+        # Se já existe uma nota com esse caminho, respeita a do usuário e não sobrescreve.
         if cur.fetchone():
             continue
         _insert_note(cur, wanted, body, "web", now, follow_title=False)
@@ -260,6 +276,7 @@ def save_as_template(note_id: str, name: str | None = None) -> dict:
         if not row:
             return _err("Nota não encontrada.")
         stem = paths.safe_filename((name or "").strip() or paths.title_from_path(row["path"]))
+        # O primeiro título vira {{title}} para o modelo servir a qualquer nota nova.
         body = re.sub(r"^#\s+.+$", "# {{title}}", row["body_md"], count=1, flags=re.M)
         wanted = paths.join_path(templates.TEMPLATES_FOLDER, paths.with_md(stem))
         path = paths.unique_path(_taken(cur, wanted), wanted)
@@ -272,6 +289,7 @@ def save_as_template(note_id: str, name: str | None = None) -> dict:
 
 def strip_person_mention(person_id: str, note_id: str) -> bool:
     """Tirar a pessoa do TEXTO da nota (``@[Bia](komi:id)`` → ``Bia``). ``True`` se o texto mudou."""
+    # Troca "@[Bia](komi:ID)" por só "Bia": a pessoa sai do vínculo, mas o texto continua legível.
     pattern = re.compile(r"@\[([^\]\n]{1,80})\]\(komi:%s\)" % re.escape(str(person_id)))
     now = rules.now_utc()
     with _cursor() as cur:
@@ -295,6 +313,7 @@ def rewrite_person_mentions(drop_id: str, keep_id: str, keep_name: str) -> int:
     with _cursor() as cur:
         cur.execute("SELECT id FROM kurisu_notes WHERE has_people AND body_md LIKE %s ORDER BY id", (f"%(komi:{drop_id})%",))
         for r in cur.fetchall():
+            # Inclui notas na lixeira: se forem restauradas depois, a menção não pode apontar para a pessoa apagada.
             row = _fetch(cur, r["id"], lock=True) or _fetch(cur, r["id"], trashed=True, lock=True)
             if not row:
                 continue

@@ -137,3 +137,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - `agents/kurisu/emotion_analysis.py`: comentários (16/dez)
 - `webapp/backend/routers/travel.py`: comentários (16/dez)
 - `agents/kurisu/notes/templates.py`: comentários (16/dez)
+- `agents/kurisu/notes/tools_links.py`: comentários (16/dez)
