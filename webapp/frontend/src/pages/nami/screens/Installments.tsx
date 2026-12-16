@@ -11,15 +11,19 @@ import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { Installment, InstallmentDetail } from '../types'
 
+// Os próximos `n` meses (sem contar o atual) como "AAAA-MM", contando meses corridos para virar o ano sem ifs.
 const nextMonths = (today: string, n: number): string[] => {
   const base = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1
   return Array.from({ length: n }, (_, i) => { const idx = base + i + 1; return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}` })
 }
 
+// Tela de Parcelamentos: quanto está comprometido nos próximos 3 meses e a lista das compras parceladas ativas.
 export function Installments() {
   const nami = useNami()
   const today = useMemo(() => todayISO(), [])
+  // Meses mostrados nos cartões de "Comprometido em …".
   const months = useMemo(() => nextMonths(today, 3), [today])
+  // Duas leituras juntas: as compras ativas e o comprometimento de cada um dos próximos meses.
   const { state, retry } = useLoad(
     async () => ({ list: (await namiApi.getInstallments('ativo')).installments, commitments: await Promise.all(months.map((m) => namiApi.getFutureCommitments(m))) }),
     [nami.rev, months],
@@ -64,16 +68,20 @@ export function Installments() {
   )
 }
 
+// Detalhe de uma compra parcelada (linha do tempo das parcelas) com as duas ações destrutivas: cancelar o que falta ou apagar tudo.
 function InstallmentModal({ group, onClose }: { group: Installment; onClose: () => void }) {
   const nami = useNami()
   const { state, retry } = useLoad<InstallmentDetail>(() => namiApi.getInstallmentDetail(group.id), [group.id, nami.rev])
 
+  // Cancelar mantém as parcelas já pagas e remove só as futuras (deixam de pesar nos meses seguintes).
   const cancel = async () => {
     const ok = await confirm({ title: 'Cancelar as parcelas que faltam?', body: 'As parcelas já pagas ficam. As futuras somem e deixam de pesar nos próximos meses.', confirmLabel: 'Cancelar parcelas', danger: true })
     if (!ok) return
     try { await namiApi.cancelInstallment(group.id); toast(`${group.name}: parcelas futuras canceladas`); nami.reload(); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível cancelar.', { tone: 'error' }) }
   }
+  // Apagar remove a compra inteira (para lançamento por engano). O Desfazer recria a compra a partir dos dados guardados,
+  // na conta ou no cartão de origem.
   const remove = async () => {
     const ok = await confirm({ title: 'Apagar a compra inteira?', body: 'Apaga as parcelas pagas e as futuras (use só se foi lançada por engano). Você poderá desfazer logo depois.', confirmLabel: 'Apagar tudo', danger: true })
     if (!ok) return

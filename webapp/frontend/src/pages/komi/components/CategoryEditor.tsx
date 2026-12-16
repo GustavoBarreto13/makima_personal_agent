@@ -9,15 +9,20 @@ import { CATEGORY_ICONS } from '../lib/kinds'
 import { useLoad } from '../lib/useLoad'
 import type { Category } from '../types'
 
+// `categories` vem do pai (só as ativas); `onChanged` avisa o pai para recarregar quando algo muda aqui.
 export function CategoryEditor({ categories, onChanged }: { categories: Category[]; onChanged: () => void }) {
+  // Contador que força recarregar a lista (inclusive arquivados, que o pai não mostra).
   const [rev, setRev] = useState(0)
   const { state, retry } = useLoad(() => komiApi.categories(true), [rev, categories.length])
   const [label, setLabel] = useState('')
   const [icon, setIcon] = useState<IconName>('person')
+  // Relacionamento que está sendo arquivado (abre o modal "para onde vão as pessoas?").
   const [archiving, setArchiving] = useState<Category | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Depois de qualquer alteração: recarrega aqui e avisa o pai.
   const changed = () => { setRev((n) => n + 1); onChanged() }
+  // Executa uma alteração com `busy` ligado (trava os botões) e mostra o erro do servidor se falhar.
   const run = async (job: () => Promise<unknown>, ok?: string) => {
     setBusy(true)
     try { await job(); if (ok) toast(ok, { tone: 'success' }); changed() } catch (e) {
@@ -33,6 +38,7 @@ export function CategoryEditor({ categories, onChanged }: { categories: Category
   const active = all.filter((c) => !c.archived)
   const archived = all.filter((c) => c.archived)
 
+  // Troca o item de posição com o vizinho e grava a ordem inteira (`reorderCategories` recebe a lista de slugs).
   const move = (i: number, to: number) => {
     if (to < 0 || to >= active.length) return
     const order = active.map((c) => c.slug)

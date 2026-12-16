@@ -14,31 +14,40 @@ import { kaguyaApi } from '../../kaguya/api'
 import { namiApi } from '../namiApi'
 import type { Plan, PlanPayable, Transaction } from '../types'
 
+// Estado de carga da tela como união: `plan`/`recent` só existem quando `status` é 'ok'.
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ok'; plan: Plan; recent: Transaction[] }
 
+// "2026-12" → "dezembro de 2026".
 const monthLabel = (ym: string) => `${MONTHS_LONG[Number(ym.slice(5, 7)) - 1]} de ${ym.slice(0, 4)}`
 
+// Soma `delta` meses a "AAAA-MM" contando meses corridos (ano×12 + mês), o que resolve a virada de ano.
 function shiftMonth(ym: string, delta: number): string {
   const idx = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + delta
   return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`
 }
 
+// Tela inicial da Nami: o plano do mês ("livre pra gastar"), captura rápida, contas a pagar e últimos lançamentos.
 export function Home() {
   const nami = useNami()
+  // "Hoje" calculado uma vez (partes locais, não UTC) para o efeito de carga não disparar a cada render.
   const today = useMemo(() => todayISO(), [])
   const [month, setMonth] = useState(today.slice(0, 7))
+  // Contador de tentativas: incrementar força o `useEffect` a recarregar (botão "Tentar de novo").
   const [tries, setTries] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading' })
 
   useEffect(() => {
+    // `live` evita atualizar o estado se o mês mudou (ou a tela saiu) antes da resposta chegar.
     let live = true
     setState({ status: 'loading' })
+    // Plano do mês + últimos 5 lançamentos dos últimos 60 dias, em paralelo.
     Promise.all([namiApi.getPlan(month), namiApi.listTransactions({ start: addDaysISO(today, -60), end: today, limit: 5 })])
       .then(([plan, tx]) => { if (live) setState({ status: 'ok', plan, recent: tx.transactions }) })
       .catch(() => { if (live) setState({ status: 'error' }) })
     return () => { live = false }
   }, [month, nami.rev, tries, today])
 
+  // Primeiro uso: sem conta nem cartão não há o que calcular, então a tela só convida a cadastrar uma conta.
   if (nami.accounts.length === 0 && nami.cards.length === 0) {
     return (
       <Page>
@@ -59,13 +68,16 @@ export function Home() {
   const shown = nami.money
   const name = (id: string) => nami.categories.find((c) => c.id === id)?.name ?? id
 
+  // Frase abaixo do número do hero: estourou → quanto passou; mês atual → média por dia; mês passado/futuro → só o nome do mês.
   const meta = plan.estourou
     ? <span>Já passou {shown(-plan.livre)} do que entra neste mês.</span>
     : isCurrent && plan.livre_por_dia !== null
       ? <span>≈ {shown(plan.livre_por_dia)} por dia nos próximos {plan.dias_restantes} dias</span>
       : <span>{isCurrent ? 'Fim do mês.' : monthLabel(plan.month)}</span>
 
+  // Base da barra: a maior entre a renda e (gasto + a sair), para a barra nunca passar de 100% quando o mês estoura.
   const base = Math.max(plan.renda_total, plan.barra.gasto + plan.barra.a_sair)
+  // Três fatias da barra do mês, na ordem em que aparecem; fatia zerada é escondida no desenho.
   const segs = [
     { key: 'gasto', label: 'Já gastou', value: plan.barra.gasto, cls: 'nm-seg-gasto' },
     { key: 'asair', label: 'Ainda vai sair', value: plan.barra.a_sair, cls: 'nm-seg-asair' },

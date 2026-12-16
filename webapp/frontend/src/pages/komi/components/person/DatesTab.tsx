@@ -12,14 +12,18 @@ import { dayMonth, inLabel, nextOccurrence, remindOrNull, remindText, turningAge
 import { REMIND_OPTIONS } from '../../lib/personForm'
 import type { OtherDate, PersonDetail } from '../../types'
 
+// Uma data já gravada (todos os campos presentes, inclusive o id).
 type Saved = Required<OtherDate>
 
+// Modal de criar/editar uma data importante. `item = null` cria; com item, edita.
 function DateEditor({ personId, item, onClose }: { personId: string; item: Saved | null; onClose: () => void }) {
   const komi = useKomi()
+  // Valores iniciais; também servem de referência para o modal saber se há alteração não salva (`dirty`).
   const start = { label: item?.label ?? '', date: item?.date ?? komi.today, recurring: item?.recurring ?? true, remind: item?.remind_days_before ?? 1 }
   const [d, setD] = useState(start)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Valida (nome obrigatório; aniversário não entra aqui porque é campo da pessoa) e grava.
   const submit = async () => {
     if (!d.label.trim()) { setError('Diga o que é a data.'); return }
     if (/anivers/i.test(d.label)) { setError('O aniversário é um campo da pessoa: edite no topo desta aba.'); return }
@@ -34,6 +38,7 @@ function DateEditor({ personId, item, onClose }: { personId: string; item: Saved
   return (
     <Modal title={item ? 'Editar data' : 'Nova data importante'} size="sm" dirty={JSON.stringify(d) !== JSON.stringify(start)} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}>
+      {/* Ctrl/Cmd+Enter salva sem tirar a mão do teclado. */}
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
         <Field label="O que é?" error={error}>{(a) => <Input {...a} autoFocus value={d.label} placeholder="Casamento, formatura…" onChange={(e) => { setD({ ...d, label: e.target.value }); setError(null) }} />}</Field>
         <Field label="Quando?">{(a) => <DatePicker {...a} value={d.date} onChange={(date) => setD({ ...d, date })} />}</Field>

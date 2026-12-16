@@ -12,15 +12,20 @@ import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { ShoppingItem, ShoppingList, ShoppingListDetail } from '../types'
 
+// Tela da Lista de compras: várias listas ativas (Mercado, Farmácia…), itens com carrinho, frequentes e "Finalizar compra".
 export function Shopping() {
   const nami = useNami()
   const lists = useLoad(() => namiApi.getShoppingLists('ativa'), [nami.rev])
+  // `picked` = lista escolhida pelo usuário; sem escolha (ou escolha que sumiu) usa a primeira.
   const [picked, setPicked] = useState<string | null>(null)
+  // Qual modal está aberto: nova lista, renomear, finalizar compra, ou editar um item específico.
   const [modal, setModal] = useState<'new' | 'rename' | 'finish' | { item: ShoppingItem } | null>(null)
 
   const all = lists.state.status === 'ok' ? lists.state.data.lists : []
   const current = all.find((l) => l.id === picked) ?? all[0] ?? null
+  // Itens da lista atual (depende só do id: trocar de lista recarrega, editar item não).
   const detail = useLoad<ShoppingListDetail | null>(() => (current ? namiApi.getShoppingList(current.id) : Promise.resolve(null)), [current?.id])
+  // Itens mais recorrentes nas listas já arquivadas, para re-adicionar com um toque.
   const frequent = useLoad(() => namiApi.getFrequentItems(8), [current?.id, nami.rev])
   const [text, setText] = useState('')
 
@@ -29,12 +34,14 @@ export function Shopping() {
 
   const d = detail.state.status === 'ok' ? detail.state.data : null
 
+  // Aceita uma frase com vários itens ("arroz, feijão 2kg"); o servidor separa e interpreta quantidade/unidade.
   const add = async (value: string) => {
     if (!current || !value.trim()) return
     try { await namiApi.addShoppingItems(current.id, value.trim()); setText(''); detail.refresh(); frequent.refresh() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível adicionar.', { tone: 'error' }) }
   }
 
+  // Marca/desmarca no carrinho.
   const toggle = (it: ShoppingItem) => {
     if (!d) return
     // atualização otimista: o item vira "no carrinho" na hora; se o servidor recusar, volta
@@ -44,6 +51,7 @@ export function Shopping() {
     namiApi.updateShoppingItem(it.id, { checked: !it.checked }).catch(() => { toast('Não foi possível marcar o item.', { tone: 'error' }); detail.refresh() })
   }
 
+  // Remove o item da tela na hora (otimista) e confirma no servidor.
   const removeItem = (it: ShoppingItem) => {
     if (!d) return
     detail.set({ ...d, items: d.items.filter((x) => x.id !== it.id) })

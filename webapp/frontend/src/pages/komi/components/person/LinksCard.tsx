@@ -10,6 +10,7 @@ import { namesOf, norm } from '../../lib/people'
 import { useLoad } from '../../lib/useLoad'
 import type { PersonRow, RelationKind } from '../../types'
 
+// Modal para ligar a pessoa a outra ("é irmã de…"). O servidor grava os dois lados: o tipo inverso (pai↔filho) vem sozinho.
 function RelateDialog({ person, kinds, onClose }: { person: PersonRow; kinds: RelationKind[]; onClose: () => void }) {
   const komi = useKomi()
   const [other, setOther] = useState<PersonOption | null>(null)
@@ -17,10 +18,12 @@ function RelateDialog({ person, kinds, onClose }: { person: PersonRow; kinds: Re
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Busca local entre as pessoas já carregadas: ignora a própria pessoa e casa nome, apelido e nome completo sem acento.
   const search = (q: string): PersonOption[] => {
     const n = norm(q)
     return komi.people.filter((p) => p.id !== person.id && namesOf(p).some((x) => norm(x).includes(n))).slice(0, 8).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar_url }))
   }
+  // Valida que há uma pessoa escolhida antes de gravar a ligação.
   const submit = async () => {
     if (!other) { setError('Escolha a outra pessoa.'); return }
     setSaving(true)
@@ -30,6 +33,7 @@ function RelateDialog({ person, kinds, onClose }: { person: PersonRow; kinds: Re
       onClose()
     } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível ligar.'); setSaving(false) }
   }
+  // Tipo do outro lado da relação, só para mostrar a dica ("Do outro lado aparece…").
   const inverse = kinds.find((k) => k.slug === kind)
   return (
     <Modal title={`Ligar ${person.name} a outra pessoa`} size="sm" onClose={onClose}
@@ -46,6 +50,7 @@ function RelateDialog({ person, kinds, onClose }: { person: PersonRow; kinds: Re
   )
 }
 
+// Cartão da aba Memória: pessoas ligadas a esta e os grupos livres em que ela está.
 export function LinksCard({ person }: { person: PersonRow }) {
   const komi = useKomi()
   const [relating, setRelating] = useState(false)
