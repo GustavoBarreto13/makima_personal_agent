@@ -78,3 +78,6 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Contagens corrigidas: tools da Kaguya (113), rotas de `tasks.py` (~180), `/mcp/kaguya` (113).
 - `webapp/docs/DEPLOY.md`: todos os serviços do compose citados; todas as variáveis citadas existem no código.
 - Pendente (opcional): leitura frase a frase de `API.md`/`FRONTEND.md` e das seções de personalidade da Kaguya.
+- `webapp/docs/FRONTEND.md`: seções de Nami, Violet, Komi, Kaguya (hash, prefs, componentes) e Kurisu conferidas contra o código; 6 arquivos do Caderno acrescentados; nota "Como ler as seções" explica que o papel de cada arquivo está no cabeçalho dele (0 arquivos de `pages/` sem cabeçalho).
+- `webapp/docs/API.md`: nota sobre onde estão os campos dos corpos (modelos Pydantic, `/openapi.json`).
+- Pendente: leitura de comportamento das seções de Marin, Mai, Yato, Akane, Makima e Avisos do `FRONTEND.md`.

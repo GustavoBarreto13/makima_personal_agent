@@ -113,6 +113,11 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 
 ## Os shells
 
+> **Como ler as seções abaixo:** cada seção descreve telas, rotas por hash, comportamento e decisões do shell, e cita só os
+> arquivos que carregam uma regra importante. Não há lista de todos os arquivos (ficaria defasada a cada commit). O papel de
+> **cada arquivo** de `src/pages/` está no comentário de cabeçalho dele (conferido: nenhum `.ts`/`.tsx` fora de teste está sem).
+> Para achar um arquivo, procure pelo nome da tela na seção do shell e abra o arquivo.
+
 Cada domínio implementado tem um "shell": um componente raiz que cuida da navegação interna,
 carregamento de dados, theming e modais. Eles **não usam React Router internamente** — o roteamento
 dentro de cada shell é por estado interno ou hash de URL. Os detalhes dos shells já migrados ou nativos do
