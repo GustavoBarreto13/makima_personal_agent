@@ -132,3 +132,4 @@ Próximos: kaguya/tools_focus, lucy/gmail_imap, kaguya/agent, kaguya/tools_bulk,
 Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset, kurisu/counsel, journal/values, journal/emotion_patterns, kurisu/violet_context, kurisu/emotion_analysis, webapp/backend/routers/travel, kurisu/notes/templates, kurisu/notes/tools, kurisu/notes/tools_links, webapp/backend/routers/journal, mai/tools, kurisu/notes/ai, marin/tools_stats, kurisu/tutor, kurisu/notes/git_sync, coordinator/main, lucy/tools. Já conferidos sem lacuna: kaguya/agent, komi/tools_stats.
 - `agents/kurisu/counsel.py` e `agents/nami/toolset.py`: comentários (16/dez)
 - `agents/journal/values.py`: comentários (16/dez)
+- `agents/journal/emotion_patterns.py`: comentários (16/dez)

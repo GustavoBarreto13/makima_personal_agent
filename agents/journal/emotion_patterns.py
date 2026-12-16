@@ -19,10 +19,12 @@ from datetime import date, datetime, timedelta
 from statistics import mean, median
 from zoneinfo import ZoneInfo
 
+# Fuso do usuário: a hora do registro é sempre convertida para ele (o banco guarda em UTC).
 _TZ = ZoneInfo("America/Sao_Paulo")
 MIN_N = 2          # mínimo de registros para um gatilho/padrão virar achado
 MIN_DELTA = 1.0    # diferença mínima de intensidade média (0–10) para ser relevante
 WEEKDAYS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+# Catálogo fixo de distorções cognitivas (TCC): chave estável gravada no banco -> rótulo em português.
 DISTORTIONS = {
     "catastrofizacao": "Catastrofização",
     "leitura_mental": "Leitura mental",
@@ -61,6 +63,7 @@ def _local_hour(created_at) -> int | None:
 
 
 def _d(x) -> date:
+    """Converte texto ISO (ou datetime) em ``date``, aceitando só os 10 primeiros caracteres."""
     return x if isinstance(x, date) else date.fromisoformat(str(x)[:10])
 
 
@@ -79,10 +82,12 @@ def _relief(log: dict) -> float | None:
 
 def summarize(logs: list[dict], until: date, days: int = 30) -> dict:
     """Números do topo da aba: total, média, alívio, emoções, série diária e horários."""
+    # Agrupa as intensidades por dia para montar a série do gráfico.
     by_day: dict[date, list[int]] = defaultdict(list)
     for log in logs:
         by_day[_d(log["date"])].append(int(log["intensity"]))
     start = until - timedelta(days=days - 1)
+    # Série sem buracos: dia sem registro entra com value=None (o gráfico mostra o vazio).
     series = []
     for i in range(days):
         d = start + timedelta(days=i)
@@ -125,6 +130,7 @@ def analyze(
         ``[{"id", "kind", "title", "detail", "severity": "alta"|"media"|"baixa", "evidence": [ids],
         "metric"?}]`` — os mais relevantes primeiro.
     """
+    # Sem registros não há o que dizer: devolve vazio em vez de inventar achado.
     if not logs:
         return []
     ctx = day_context or {}
@@ -141,6 +147,7 @@ def analyze(
             groups[(kind, label)].append(log)
     triggers = []
     for (kind, label), ls in groups.items():
+        # Ignora amostra pequena e fator presente em TODOS os registros (não distingue nada).
         if len(ls) < MIN_N or len(ls) == len(logs):
             continue
         avg = mean(int(l["intensity"]) for l in ls)
@@ -173,6 +180,7 @@ def analyze(
                 continue
             avg = mean(int(l["intensity"]) for l in ls)
             share = len(ls) / len(logs)
+            # Pontuação = quão mais pesado que a média + quão acima da fatia "justa" do bucket.
             score = (avg - overall) + (share - 1 / max(len(buckets), 1)) * 4
             if (avg - overall >= MIN_DELTA or share >= 0.45) and (best is None or score > best[0]):
                 best = (score, k, ls, avg, share)
@@ -188,6 +196,7 @@ def analyze(
             })
 
     # ── 3. Tendência por emoção: últimos 14 dias vs. antes ──
+    # Janela de 14 dias terminando no último registro (não em "hoje"), para períodos passados também funcionarem.
     last = max(_d(l["date"]) for l in logs)
     cut = last - timedelta(days=13)
     for emotion in {l["emotion_name"] for l in logs}:
@@ -226,6 +235,7 @@ def analyze(
             "detail": detail, "severity": "baixa" if relief >= 1.5 else "media",
             "evidence": [l["id"] for l in with_resp], "metric": {"avg_relief": round(relief, 1)},
         })
+    # Registro pesado (7+) sem resposta adaptativa é onde a técnica mais ajudaria.
     heavy_without = [l for l in without if int(l["intensity"]) >= 7]
     if len(heavy_without) >= MIN_N:
         findings.append({
@@ -294,6 +304,7 @@ def analyze(
                 "metric": {"before": round(prev_avg, 1), "after": round(overall, 1)},
             })
 
+    # Ordena por gravidade: alta primeiro. `sorted` é estável, então a ordem de criação desempata.
     rank = {"alta": 0, "media": 1, "baixa": 2}
     return sorted(findings, key=lambda f: rank[f["severity"]])
 
@@ -304,6 +315,7 @@ def _day_context(since: date, until: date) -> dict[date, dict]:
     """Junta, por dia, o contexto (escrita, tarefas, foco) usado para cruzar com as emoções."""
     from agents.db import run_select  # noqa: PLC0415
 
+    # defaultdict: cada dia nasce com o esqueleto zerado, sem checar se a chave existe.
     ctx: dict[date, dict] = defaultdict(lambda: {"people": set(), "tags": set(), "refs": set(), "words": 0,
                                                  "habits_done": 0, "focus_min": 0})
     params = {"a": since, "b": until}
@@ -322,6 +334,7 @@ def _day_context(since: date, until: date) -> dict[date, dict]:
            WHERE p.date BETWEEN %(a)s AND %(b)s AND btrim(b.content) <> ''""", params):
         from agents.journal.markup import word_count  # noqa: PLC0415
         ctx[r["date"]]["words"] += word_count(r["content"])
+    # Kaguya é opcional aqui: se as tabelas faltarem, as emoções ainda são analisadas sem esse cruzamento.
     # Kaguya (best-effort): hábitos feitos e minutos de foco no dia.
     try:
         for r in run_select(
@@ -354,6 +367,7 @@ def get_emotion_patterns(since: str | None = None, until: str | None = None) -> 
 
     b = date.fromisoformat(until) if until else _today_sp()
     a = date.fromisoformat(since) if since else b - timedelta(days=29)
+    # Período anterior com o mesmo tamanho, logo antes de `a`, para a comparação "Mudanças".
     span = (b - a).days + 1
     logs = list_all_emotion_logs(since=a.isoformat(), until=b.isoformat(), limit=1000)
     prev = list_all_emotion_logs(since=(a - timedelta(days=span)).isoformat(),
