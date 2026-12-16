@@ -1390,8 +1390,11 @@ def set_episode_watched(
         return _err(f"Série '{series_id}' não encontrada")
 
     series_data = series_rows[0]
+    # Durante uma reassistida (rewatch) o progresso vive em outra tabela
+    # (series_episode_watches), para não apagar o que foi marcado na 1ª vez.
     is_rw = bool(series_data.get("is_rewatching") or False)
     cycle = int(series_data.get("current_cycle") or 1)
+    # "Hoje" em São Paulo (UTC-3): date.today() no container seria UTC e viraria o dia às 21h.
     hoje_sp = _today_sp().isoformat()
 
     # Valida que o episódio clicado existe no cache local (garante que o sync já foi feito)
@@ -1408,11 +1411,14 @@ def set_episode_watched(
             "— execute sync_metadata primeiro"
         )
 
+    # Guarda o contador antigo só para informar se algo mudou (campo `changed`).
     old_count = int(series_data["episodes_watched"] or 0)
     rewatch_completed = False
 
     if is_rw:
+        # Rodada de reassistida: grava/apaga linhas em series_episode_watches (por ciclo).
         if watched:
+            # Marcar N: insere N e todos os anteriores já lançados; DO NOTHING mantém a data de quem já estava marcado.
             run_dml(
                 """
                 INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
@@ -1427,6 +1433,7 @@ def set_episode_watched(
                 (series_id, cycle, hoje_sp, series_id, season_number, episode_number),
             )
         else:
+            # Desmarcar N: apaga N e todos os posteriores ("parei aqui") só no ciclo atual.
             run_dml(
                 """
                 DELETE FROM series_episode_watches
@@ -1437,11 +1444,15 @@ def set_episode_watched(
                 """,
                 (series_id, cycle, season_number, episode_number),
             )
+        # Contador recalculado por COUNT (nunca +1/-1) para não acumular erro em lote.
         new_count = _recompute_rewatch_watched(series_id, cycle)
         if watched:
+            # Se a rodada chegou ao total de episódios, encerra o rewatch sozinho.
             rewatch_completed = _maybe_complete_rewatch(series_id, new_count, series_data.get("episodes_count"), hoje_sp)
     else:
+        # 1ª assistida: o estado fica direto em series_episodes.
         if watched:
+            # COALESCE preserva a data de episódios que já estavam marcados.
             run_dml(
                 """
                 UPDATE series_episodes
@@ -1455,6 +1466,7 @@ def set_episode_watched(
                 (hoje_sp, series_id, season_number, episode_number),
             )
         else:
+            # Desmarcar zera também os posteriores e a data de assistido.
             run_dml(
                 """
                 UPDATE series_episodes
@@ -1469,6 +1481,7 @@ def set_episode_watched(
 
         new_count = _recompute_episodes_watched(series_id)
 
+        # Primeiro episódio marcado numa série da fila = começou a assistir.
         if watched and series_data["status"] == "quero_assistir":
             run_dml(
                 "UPDATE series SET status = 'assistindo', date_started = %s::date, updated_at = NOW() WHERE id = %s",
@@ -1519,13 +1532,16 @@ def set_season_watched(
         return _err(f"Série '{series_id}' não encontrada")
 
     series_data = series_rows[0]
+    # Em reassistida o progresso fica em series_episode_watches (por ciclo), sem tocar na 1ª assistida.
     is_rw = bool(series_data.get("is_rewatching") or False)
     cycle = int(series_data.get("current_cycle") or 1)
+    # "Hoje" em São Paulo (UTC-3), nunca a data UTC do container.
     hoje_sp = _today_sp().isoformat()
     rewatch_completed = False
 
     if is_rw:
         if watched:
+            # Marca só os lançados; futuros (agendado) ficam de fora. DO NOTHING mantém datas já gravadas.
             run_dml(
                 """
                 INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
@@ -1539,6 +1555,7 @@ def set_season_watched(
                 (series_id, cycle, hoje_sp, series_id, season_number),
             )
         else:
+            # Desmarcar apaga a temporada inteira, só no ciclo atual.
             run_dml(
                 """
                 DELETE FROM series_episode_watches
@@ -1546,11 +1563,15 @@ def set_season_watched(
                 """,
                 (series_id, cycle, season_number),
             )
+        # Contador por COUNT (nunca +1/-1): operação em lote geraria drift.
         new_count = _recompute_rewatch_watched(series_id, cycle)
         if watched:
+            # Rodada completa encerra o rewatch automaticamente.
             rewatch_completed = _maybe_complete_rewatch(series_id, new_count, series_data.get("episodes_count"), hoje_sp)
     else:
+        # 1ª assistida: estado direto em series_episodes.
         if watched:
+            # COALESCE preserva a data de quem já estava marcado.
             run_dml(
                 """
                 UPDATE series_episodes
@@ -1563,6 +1584,7 @@ def set_season_watched(
                 (hoje_sp, series_id, season_number),
             )
         else:
+            # Desmarcar zera todos, inclusive futuros marcados à mão, e limpa a data.
             run_dml(
                 """
                 UPDATE series_episodes
@@ -1576,6 +1598,7 @@ def set_season_watched(
 
         new_count = _recompute_episodes_watched(series_id)
 
+        # Marcar algo numa série da fila significa que começou a assistir.
         if watched and series_data["status"] == "quero_assistir":
             run_dml(
                 "UPDATE series SET status = 'assistindo', date_started = %s::date, updated_at = NOW() WHERE id = %s",
