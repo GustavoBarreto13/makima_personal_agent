@@ -127,3 +127,6 @@ Próximos: kaguya/tools_focus, lucy/gmail_imap, kaguya/agent, kaguya/tools_bulk,
 - `agents/lucy/gmail_imap.py`: comentários inline (16/dez)
 - `agents/kaguya/tools_bulk.py`: comentários inline (16/dez); `agents/kaguya/agent.py` conferido (prompt já documentado)
 - `agents/journal/reflect.py`: comentários inline (16/dez)
+
+## Fila revisada (16/dez, critério docstring+comentário)
+Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset, kurisu/counsel, journal/values, journal/emotion_patterns, kurisu/violet_context, kurisu/emotion_analysis, webapp/backend/routers/travel, kurisu/notes/templates, kurisu/notes/tools, kurisu/notes/tools_links, webapp/backend/routers/journal, mai/tools, kurisu/notes/ai, marin/tools_stats, kurisu/tutor, kurisu/notes/git_sync, coordinator/main, lucy/tools. Já conferidos sem lacuna: kaguya/agent, komi/tools_stats.
