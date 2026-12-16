@@ -27,12 +27,15 @@ from agents.komi.tools_stats import MESES, compute_streaks, period_bounds
 
 # Quantas notas/arestas o grafo devolve no máximo (o desenho fica ilegível e pesado acima disso).
 GRAPH_MAX_NODES = 400
+# Máximo de "saltos" a partir da nota central no grafo local (mais que isso vira o grafo inteiro).
 GRAPH_MAX_DEPTH = 3
+# Quantos itens cada ranking (mais linkadas, tags, pastas...) mostra.
 RANK_SIZE = 8
 
 
 def today_sp() -> date:
     """Hoje no fuso America/Sao_Paulo."""
+    # `rules.SP` é o fuso de São Paulo; nunca date.today(), que seria UTC no container.
     return datetime.now(rules.SP).date()
 
 
@@ -73,6 +76,7 @@ def build_stats_payload(
         >>> [k["key"] for k in p["kpis"]]
         ['notes_created', 'words', 'notes_total', 'orphans']
     """
+    # Sem nada escrito no período anterior não há comparação: a tela esconde a variação.
     tem_anterior = (prev_totals["notes"] + prev_totals["words"]) > 0
     label = f"{MESES[month - 1]} de {year}" if month else str(year)
     label_ant = f"{MESES[month - 1]} de {year - 1}" if month else str(year - 1)
@@ -88,15 +92,18 @@ def build_stats_payload(
         {"key": "orphans", "label": "Notas órfãs", "value": snapshot["orphans"], "prev": None, "decimals": 0},
     ]
 
+    # Soma a atividade diária por mês; `d["date"][5:7]` é o "MM" do texto "AAAA-MM-DD".
     por_mes = [0] * 12
     for d in daily:
         por_mes[int(d["date"][5:7]) - 1] += int(d["value"])
     monthly = [{"month": m + 1, "value": por_mes[m]} for m in range(12)]
 
+    # Recordes valem só para o período pedido (a série `daily` cobre o ano todo).
     inicio, fim, _, _ = period_bounds(year, month, today)
     no_periodo = [d for d in daily if inicio.isoformat() <= d["date"] <= fim.isoformat()]
     recordes: list[dict] = []
     if no_periodo:
+        # Dia com mais atividade; a data desempata para o resultado ser sempre o mesmo.
         dia_top = max(no_periodo, key=lambda d: (d["value"], d["date"]))
         if dia_top["value"] > 1:
             recordes.append({"label": "Dia mais produtivo", "value": f"{dia_top['value']} notas",
@@ -104,6 +111,7 @@ def build_stats_payload(
         seq = compute_streaks([d["date"] for d in no_periodo], today)
         if seq["best"] > 1:
             recordes.append({"label": "Maior sequência escrevendo", "value": f"{seq['best']} dias"})
+        # Sequência atual só faz sentido quando o período vai até hoje.
         if seq["current"] > 1 and fim == today:
             recordes.append({"label": "Sequência atual", "value": f"{seq['current']} dias"})
     if longest:
@@ -119,6 +127,7 @@ def build_stats_payload(
         "monthly": monthly,
         "monthlyUnit": "notas",
         "distribution": [],
+        # Rankings sem itens são omitidos (a tela não desenha cartão vazio).
         "rankings": {k: {"title": v["title"], "items": [{**i, "count": int(i["count"])} for i in v["items"]]}
                      for k, v in rankings.items() if v["items"]},
         "records": recordes,
@@ -128,12 +137,15 @@ def build_stats_payload(
 
 
 # Notas escritas por gente: tudo o que não veio do espelho Git (a importação do vault não é "escrever").
+# (`last_source` diz de onde veio a última gravação: "git" = importação do espelho do Obsidian.)
 _ESCRITA = "n.deleted_at IS NULL AND n.last_source <> 'git'"
+# Converte um instante para o DIA LOCAL de São Paulo; `%s` é trocado pelo nome da coluna (ex.: _DIA % 'n.created_at').
 _DIA = "(%s AT TIME ZONE 'America/Sao_Paulo')::date"
 
 
 def _in(alias: str, folders: list[str] | None) -> str:
     """Trecho SQL do filtro de espaço (``folders`` = pastas do espaço; ``None`` = sem filtro). Parâmetro ``%(sp)s``."""
+    # Sem pastas (None) = sem filtro de espaço; com pastas, restringe às notas dessas pastas.
     return "" if folders is None else f" AND {alias}.folder = ANY(%(sp)s)"
 
 
@@ -159,11 +171,13 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
     Returns:
         ``{"status": "ok", **StatsPayload}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Hoje e ano padrão sempre no fuso de São Paulo.
     hoje = today_sp()
     year = year or hoje.year
     if month is not None and not 1 <= month <= 12:
         return _err("month deve estar entre 1 e 12")
     inicio, fim, ini_ant, fim_ant = period_bounds(year, month, hoje)
+    # A pasta das notas do dia fica fora da conta de órfãs (elas raramente têm ligação).
     daily_folder = templates.DAILY_FOLDER
     with _cursor() as cur:
         fl = _space_folders(cur, space)
@@ -196,6 +210,8 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
             sp,
         )
         ligacoes = int(cur.fetchone()["n"])
+        # Trecho SQL reaproveitado para contar e listar as órfãs: nota viva, fora da pasta do dia,
+        # sem ligação entrando nem saindo (ligação para si mesma não conta).
         orfas_sql = f"""
             FROM kurisu_notes n
             WHERE n.deleted_at IS NULL AND n.folder NOT LIKE %(daily)s{_in('n', fl)}
@@ -210,6 +226,7 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
             f"SELECT n.title, {_DIA % 'NOW()'} - {_DIA % 'n.updated_at'} AS dias {orfas_sql} ORDER BY n.updated_at, n.title LIMIT %(k)s",
             {"daily": daily_folder + "%", "k": RANK_SIZE, **sp},
         )
+        # "Parada há N dias" = hoje − dia da última edição, ambos no dia local.
         mais_paradas = [{"label": r["title"], "count": int(r["dias"])} for r in cur.fetchall()]
 
         cur.execute(
@@ -244,9 +261,11 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
 
         cur.execute(f"SELECT n.title, n.word_count FROM kurisu_notes n WHERE n.deleted_at IS NULL{_in('n', fl)} ORDER BY n.word_count DESC, n.title LIMIT 1", sp)
         r = cur.fetchone()
+        # Nota sem palavras não vira "mais longa".
         longest = {"title": r["title"], "words": int(r["word_count"])} if r and r["word_count"] else None
 
         cur.execute(f"SELECT MIN(EXTRACT(YEAR FROM {_DIA % 'created_at'}))::int AS ano FROM kurisu_notes n WHERE {_ESCRITA}{_in('n', fl)}", sp)
+        # Ano da primeira nota escrita: limite inferior do seletor de ano da tela.
         primeiro = cur.fetchone()["ano"]
 
     payload = build_stats_payload(
@@ -288,14 +307,17 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
         >>> len(g["edges"]), g["nodes"][0]["degree"]
         (1, 1)
     """
+    # Índice por id para achar a nota de cada ponta da aresta rapidamente.
     por_id = {n["id"]: n for n in notes}
     vistas: set[tuple[str, str]] = set()
     arestas: list[tuple[str, str]] = []
+    # Limpa as arestas: ignora autoligação, ponta desconhecida e par repetido.
     for a, b in edges:
         if a == b or a not in por_id or b not in por_id or (a, b) in vistas:
             continue
         vistas.add((a, b))
         arestas.append((a, b))
+    # Grau = quantas ligações a nota tem (nos dois sentidos); `vizinhos` serve ao grafo local.
     grau: dict[str, int] = {}
     vizinhos: dict[str, set[str]] = {}
     for a, b in arestas:
@@ -304,18 +326,22 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
         vizinhos.setdefault(a, set()).add(b)
         vizinhos.setdefault(b, set()).add(a)
 
+    # Grafo local: expande a partir da nota central, um "salto" por volta (entre 1 e o máximo).
     if center is not None:
         escolhidos = {center}
         fronteira = {center}
         for _ in range(max(1, min(depth, GRAPH_MAX_DEPTH))):
             fronteira = {v for n in fronteira for v in vizinhos.get(n, ())} - escolhidos
             escolhidos |= fronteira
+    # Grafo global: só notas com pelo menos uma ligação (isoladas só poluiriam o desenho).
     else:
         escolhidos = {i for i, g in grau.items() if g > 0}
 
+    # Centro primeiro, depois mais ligadas; o corte (`limit`) mantém as mais importantes.
     ordem = sorted(escolhidos, key=lambda i: (i != center, -grau.get(i, 0), por_id[i]["title"].lower(), i))
     truncado = len(ordem) > limit
     ordem = ordem[:limit]
+    # Só ficam arestas cujas duas pontas sobreviveram ao corte.
     manter = set(ordem)
     return {
         "nodes": [{"id": i, "title": por_id[i]["title"], "folder": por_id[i]["folder"], "degree": grau.get(i, 0),
@@ -341,6 +367,7 @@ def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = No
         fl = _space_folders(cur, space)
         cur.execute("SELECT id, title, folder FROM kurisu_notes WHERE deleted_at IS NULL")
         notas = [dict(r) for r in cur.fetchall()]
+        # Filtro de espaço: a nota central entra sempre, mesmo de outro espaço.
         if fl is not None:
             keep = set(fl)
             notas = [n for n in notas if n["folder"] in keep or n["id"] == note_id]
@@ -354,6 +381,7 @@ def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = No
             """
         )
         arestas = [(r["source_id"], r["target_id"]) for r in cur.fetchall()]
+    # Com filtro de espaço, descarta ligações que apontam para fora do conjunto desenhado.
     if fl is not None:
         ids = {n["id"] for n in notas}
         arestas = [(a, b) for a, b in arestas if a in ids and b in ids]
