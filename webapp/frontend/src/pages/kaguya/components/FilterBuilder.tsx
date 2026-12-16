@@ -8,6 +8,7 @@ import { safe, useLoad } from '../lib/useLoad'
 import type { FilterCombinator, FilterCondition, FilterField, FilterRules, Group, Project, TaskContext } from '../types'
 import { TYPE_OPTIONS } from '../lib/schemas'
 
+// Um campo filtrável: o nome técnico (igual ao do backend) e o rótulo mostrado ao usuário.
 interface FieldDef { field: FilterField; label: string }
 
 /** Os campos que a view do Kanban oferece. */
@@ -26,12 +27,16 @@ export const SMARTLIST_FIELDS: FieldDef[] = [
   { field: 'has_children', label: 'Tem subtarefas' }, { field: 'has_description', label: 'Tem notas' },
   { field: 'assignee', label: 'Responsável' }, { field: 'waiting_person', label: 'Aguardando resposta de' },
 ]
+// Apelido antigo de KANBAN_FIELDS, mantido para quem ainda importa com esse nome.
 export const FILTER_FIELDS = KANBAN_FIELDS
 
+// Campos sim/não só têm o operador "é"; o valor (Sim/Não) é escolhido ao lado.
 const BOOL_OPS = [{ op: 'eq', label: 'é' }]
+// Operadores comuns a campos de data (prazo, cobrar em).
 const DATE_OPS = [
   { op: 'within', label: 'dentro de' }, { op: 'before', label: 'antes de' }, { op: 'after', label: 'depois de' }, { op: 'eq', label: 'na data' }, { op: 'none', label: 'sem data' },
 ]
+// Operadores permitidos para cada campo; o primeiro de cada lista é o padrão ao trocar de campo. Precisa bater com `_FIELD_OPS` do backend.
 const OPS: Record<FilterField, { op: string; label: string }[]> = {
   priority: [{ op: 'gte', label: '≥' }, { op: 'eq', label: '=' }, { op: 'lte', label: '≤' }],
   due_date: [{ op: 'within', label: 'dentro de' }, { op: 'overdue', label: 'vencidas' }, { op: 'before', label: 'antes de' }, { op: 'after', label: 'depois de' }, { op: 'eq', label: 'na data' }, { op: 'none', label: 'sem data' }],
@@ -56,8 +61,11 @@ const OPS: Record<FilterField, { op: string; label: string }[]> = {
 
 /** Campos cujo valor é uma lista (escolhida por chips, abaixo do campo e do operador). */
 const MULTI_FIELDS: FilterField[] = ['project_id', 'group_id', 'type']
+// Campos sim/não: o valor da condição é true/false.
 const BOOLEAN_FIELDS: FilterField[] = ['my_day', 'recurring', 'blocked', 'has_children', 'has_description']
+// Operadores que não precisam de valor ("vencidas", "sem data"…): a caixa de valor some.
 const NO_VALUE_OPS = new Set(['overdue', 'none', 'deferred'])
+// Opções do campo Status GTD (v = valor gravado, l = rótulo).
 const GTD = [{ v: 'next_action', l: 'Próxima ação' }, { v: 'waiting', l: 'Aguardando' }, { v: 'someday', l: 'Algum dia' }]
 
 /** Valor inicial coerente para um par (campo, operador). */
@@ -89,6 +97,7 @@ function MultiPick({ label, value, options, onChange }: { label: string; value: 
   )
 }
 
+// Propriedades do construtor: as regras atuais, quem avisa mudanças, "hoje" local e as listas para os seletores de valor.
 interface Props {
   value: FilterRules
   onChange: (next: FilterRules) => void
@@ -101,12 +110,15 @@ interface Props {
   people?: { id: string; name: string }[]
 }
 
+// Editor visual das regras: linhas de condição (campo · operador · valor) combinadas por E/OU. É controlado: não guarda estado, só chama `onChange`.
 export function FilterBuilder({ value, onChange, today, fields = KANBAN_FIELDS, projects = [], groups = [], contexts = [], people = [] }: Props) {
+  // `set` troca a lista de condições; `patch` altera uma só; ao trocar campo/operador, o valor volta ao padrão coerente (senão sobraria valor de outro tipo).
   const set = (conditions: FilterCondition[]) => onChange({ ...value, conditions })
   const patch = (i: number, p: Partial<FilterCondition>) => set(value.conditions.map((c, idx) => (idx === i ? { ...c, ...p } : c)))
   const changeField = (i: number, field: FilterField) => patch(i, { field, op: OPS[field][0].op, value: defaultValue(field, OPS[field][0].op, today) })
   const changeOp = (i: number, op: string) => patch(i, { op, value: defaultValue(value.conditions[i].field, op, today) })
 
+  // Escolhe o controle certo para o valor conforme campo e operador (select, data, chips, texto…).
   const valueInput = (c: FilterCondition, i: number) => {
     const label = `Valor da condição ${i + 1}`
     if (NO_VALUE_OPS.has(c.op)) return <span className="ds-hint">—</span>
