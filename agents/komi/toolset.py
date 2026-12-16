@@ -52,6 +52,8 @@ def create_people_group(name: str) -> dict:
     Returns:
         ``{"status": "ok", "id": int, "message": ...}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Wrapper fino: só renomeia a tool para o Hermes não confundir com os
+    # grupos de listas da Kaguya (que tem um `create_group` próprio).
     return create_group(name)
 
 
@@ -104,6 +106,9 @@ def relate_person(person_id: str, other_id: str, kind: str) -> dict:
     Returns:
         ``{"status": "ok", "created": bool}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Atenção à ordem: `relate_people(a, b, kind)` lê "a É kind de b". Aqui a frase
+    # do usuário é "other_id é kind de person_id", então os argumentos vão invertidos
+    # de propósito em relação à assinatura desta função.
     return relate_people(other_id, person_id, kind)
 
 
@@ -170,6 +175,8 @@ def update_person(
     return _update_person(person_id, **campos)
 
 
+# Lista final (34 tools) lida pelo host MCP e pelo agente ADK. A ordem só
+# agrupa por assunto; não tem efeito funcional. Teste: tests/test_komi_toolset.py.
 TOOLS = [
     # cadastro e busca
     create_person,
