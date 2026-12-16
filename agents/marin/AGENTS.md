@@ -277,6 +277,7 @@ Quando `poster_url = NULL`, o frontend usa uma paleta OKLCH determinística por 
 | `MAL_CLIENT_ID` | sim | Client ID do app MAL (criar em myanimelist.net/apiconfig) |
 | `MAL_CLIENT_SECRET` | sim | Client Secret do app MAL |
 | `TMDB_API_KEY` | não (fallback gracioso) | API key v3 — banner/backdrop |
+| `MAL_ACCESS_TOKEN` / `MAL_REFRESH_TOKEN` / `MAL_TOKEN_EXPIRY` | só no 1º uso | **Semente** dos tokens OAuth: `mal_auth.py` só lê da env quando o banco ainda não tem tokens; depois disso o refresh automático grava no banco e a env não é mais usada. `MAL_TOKEN_EXPIRY` inválido é tratado como "expirado" (renova) |
 
 ---
 

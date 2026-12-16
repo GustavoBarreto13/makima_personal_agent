@@ -467,6 +467,7 @@ docker exec makima-web sh -c "cd /app && python -m scripts.import_letterboxd_csv
 | `DATABASE_URL` | sim | PostgreSQL compartilhado — todas as tools |
 | `TMDB_API_KEY` | sim | API key v3 do TMDB (obtida em themoviedb.org/settings/api) |
 | `LETTERBOXD_USERNAME` | sim (sync RSS) | Username público do Letterboxd |
+| `INGRESSO_API_BASE` | não | Base da API pública do Ingresso.com usada nas sessões de cinema (spec 086). Padrão `https://api-content.ingresso.com/v0`; só muda para apontar a um espelho/teste |
 
 ### Texto do filme na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3b)
 

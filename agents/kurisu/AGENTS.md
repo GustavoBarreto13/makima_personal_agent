@@ -28,7 +28,7 @@ responde, nunca cria nem edita notas.
 
 ## Caderno de notas (spec 080)
 
-A Kurisu também é dona do **Caderno**: notas em Markdown no Postgres, com pastas, tags, versões, lixeira e busca, editadas na página `/kurisu`. Lógica, regras e testes em [`notes/AGENTS.md`](notes/AGENTS.md). Além de pastas/tags/versões/lixeira/busca, o Caderno tem `[[links]]` e backlinks, notas ligadas aos itens dos outros agentes, anexos no GCS, espelho Git com o vault do Obsidian, IA nas notas (perguntar, resumir, sugerir links/tags, extrair tarefas — sempre como proposta), **Estatísticas** (`tools_stats.get_stats_payload`, `GET /api/kurisu/stats`) e **Grafo** de notas (`tools_stats.get_graph`, `GET /api/kurisu/graph`). Continua valendo que a persona RAG (`buscar_na_base`) é somente leitura; o Caderno é a parte que escreve. No Hermes, `anotar_no_item` (`item_note_tools.py`, registrada só no domínio `kurisu` do host MCP, não no `kurisu_agent`) acrescenta texto à nota de um livro/filme/anime/série/pessoa — só acrescenta, nunca substitui nem apaga.
+A Kurisu também é dona do **Caderno**: notas em Markdown no Postgres, com pastas, tags, versões, lixeira e busca, editadas na página `/kurisu`. Lógica, regras e testes em [`notes/AGENTS.md`](notes/AGENTS.md). Os nomes das pastas do vault (modelos, nota do dia, filmes…) são configuráveis por `KURISU_FOLDER_<CHAVE>` (`notes/vault_layout.py`; ex.: `KURISU_FOLDER_FILMES="50 Mídia/Filmes"`) — trocar exige reiniciar `makima-web`, `makima-mcp` e `makima-scheduler`; `scripts/rename_kurisu_folders.py` move as notas existentes. Além de pastas/tags/versões/lixeira/busca, o Caderno tem `[[links]]` e backlinks, notas ligadas aos itens dos outros agentes, anexos no GCS, espelho Git com o vault do Obsidian, IA nas notas (perguntar, resumir, sugerir links/tags, extrair tarefas — sempre como proposta), **Estatísticas** (`tools_stats.get_stats_payload`, `GET /api/kurisu/stats`) e **Grafo** de notas (`tools_stats.get_graph`, `GET /api/kurisu/graph`). Continua valendo que a persona RAG (`buscar_na_base`) é somente leitura; o Caderno é a parte que escreve. No Hermes, `anotar_no_item` (`item_note_tools.py`, registrada só no domínio `kurisu` do host MCP, não no `kurisu_agent`) acrescenta texto à nota de um livro/filme/anime/série/pessoa — só acrescenta, nunca substitui nem apaga.
 
 ---
 
@@ -134,6 +134,7 @@ li no seu dia", "O que está acontecendo", "Como você evoluiu", "O que a sua ba
 aplicar amanhã" + ações) → citações validadas. O contexto inclui os conselhos dos **últimos 7 dias**
 (`VIOLET_COUNSEL_HISTORY_DAYS`), os compromissos da última revisão semanal e os valores. Persistência em
 `journal_counsel` (`essay_md`, `sources_json`, `digest_json`; o digest alimenta os conselhos seguintes).
+`VIOLET_COUNSEL_WEB_ENABLED` (padrão `true`; `false` proíbe a busca na web quando a base vem quase vazia — o conselho então usa só a base).
 Linhas antigas (só `toolkit_json`) continuam sendo exibidas no formato antigo.
 
 ### Conversa sobre o conselho — `counsel_chat.py`
@@ -183,6 +184,7 @@ Testes: `tests/agents/test_kurisu_counsel.py` (peças puras do conselho), `tests
 
 | Módulo | Papel |
 |---|---|
+| `querylog.py` | log de buscas do RAG: guarda só o hash SHA-256 da pergunta com sal `RAG_QUERY_SALT` (padrão `makima-rag`), para contar repetidas sem armazenar o texto; `RAG_QUERYLOG=off` desliga o log |
 | `config.py` | envs e constantes (`RAG_BACKEND`, `MAKIMA_EMBED_URL`, `RAG_EXTERNAL_CORPORA`, `KURISU_RELEVANCE_THRESHOLD`) |
 | `parser.py` / `chunker.py` | nota → pedaços (corte por `##`, ≤ ~350 palavras, cabeçalho `Título › Seção \| tema \| caminho`) |
 | `embeddings.py` | cliente do `makima-embed` (serviço interno em `services/makima_embed/`) |
@@ -278,6 +280,7 @@ o Telegram do projeto renderiza HTML (ver `coordinator/AGENTS.md`). Sempre em po
 ## Ingestão da base: `scripts/setup_kurisu_rag.py`
 
 Sobe a camada `wiki/` (≈386 páginas sintetizadas) + `index.md` para o corpus do Vertex.
+O bucket do GCS vem de `KURISU_RAG_BUCKET` (também aceito como `--bucket` no `sync_kurisu_wiki.py`); sem ele usa `"{projeto}-kurisu-rag"`.
 O `raw/` (fontes brutas) **não** é indexado — cada página já guarda `source_path: raw/...`
 no frontmatter, então o raw é citável sem ser embeddado (FR-011).
 

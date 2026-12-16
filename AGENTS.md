@@ -391,6 +391,8 @@ makima_personal_agent/
 │       ├── legacy.py     # tool perguntar_makima_legado() — roda o Runner ADK p/ domínios não migrados
 │       ├── Dockerfile
 │       └── AGENTS.md    # arquitetura, auth, gotchas de produção (pin do mcp, DNS-rebinding)
+├── services/
+│   └── makima_embed/     # `makima-embed` (spec 085): serviço interno de embeddings (FastEmbed/ONNX, 768 dim) do RAG local — AGENTS.md próprio
 ├── hermes/                # Hermes Agent em produção (spec 064)
 │   ├── SOUL.md            # persona da Makima, portada de coordinator/agent.py
 │   ├── config.yaml        # template: mcp_servers, model provider, canais

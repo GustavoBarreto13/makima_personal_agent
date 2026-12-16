@@ -104,6 +104,8 @@ Além das que cada job já usa (`DATABASE_URL`, `GCP_*`, `GCS_BACKUP_BUCKET`,
 | `WEBHOOK_SECRET` | Mesmo segredo HMAC cadastrado no Hermes (`hermes/config.yaml` → `platforms.webhook.extra.secret`) — assina os POSTs de notificação |
 | `NOTIFY_DEFAULT_CHANNELS` | Canais dos **avisos curtos** (lembretes, alertas) quando o job não passa `channels=[...]`. Padrão `"push"` (app Android) |
 | `NOTIFY_LONG_CHANNELS` | Canais dos **textos longos** (digests, relatórios, revisões — jobs que chamam `send_notification(..., long=True)`). Padrão `"discord"`. Texto grande sai em blocos de até 1900 caracteres (limite do Discord é 2000) |
+| `HERMES_DATA_DIR` | Pasta do volume do Hermes que o job `backup_hermes_data` empacota (padrão `/hermes_data`, montada `:ro` no scheduler) |
+| `VIOLET_WEEKLY_REVIEW_HOUR` / `VIOLET_WEEKLY_REVIEW_MINUTE` | Hora/minuto (America/Sao_Paulo) do job `violet_weekly_review`; padrão 20 e 30, domingo |
 | `GCAL_ALERTS_ENABLED` | `true` volta a gravar alertas do Google nos eventos espelhados (tarefas, hábitos, Komi). Padrão `false`: o app avisa por push (`app_reminders`) e o Google tocaria em dobro |
 | `FIREBASE_CREDENTIALS_JSON` | **Só para o canal `"push"` (app Android).** Conteúdo (JSON) da chave da conta de serviço do Firebase. Sem ela o canal `push` é pulado com aviso — nada quebra. Ligar o push = criar o projeto Firebase, colar esta env no container do scheduler e acrescentar `push` em `NOTIFY_DEFAULT_CHANNELS` |
 

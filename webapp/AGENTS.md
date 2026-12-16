@@ -316,5 +316,5 @@ Telas, rotas por hash e componentes: [`docs/FRONTEND.md`](docs/FRONTEND.md#viole
 
 ## Webhooks públicos (`/api/hooks`, spec 082)
 `routers/hooks.py`: `POST /api/hooks/{rota}` (rotas `banco` e `leitura`), SEM sessão: a credencial é o token da rota (`X-Hook-Token`, de `HOOK_TOKENS`).
-Falha fechada (sem token configurado = 404), corpo ≤ 32 KB, 30/min por rota; repassa ao Hermes (`http://makima-hermes:8644/webhooks/<rota>`) com `HOOK_SECRET_<ROTA>`.
+Falha fechada (sem token configurado = 404), corpo ≤ 32 KB, 30/min por rota; repassa ao Hermes (`$HERMES_WEBHOOK_URL`, padrão `http://makima-hermes:8644`, + `/webhooks/<rota>`) com `HOOK_SECRET_<ROTA>`.
 Responde 202; o resultado vira aviso na Central. Testes: `tests/test_hooks_proxy.py`. Detalhes e contratos: `hermes/AGENTS.md` § "Webhooks agênticos".
