@@ -42,13 +42,14 @@ export function title(view: CalView, ref: string): string {
 // Tela do Calendário: busca tarefas, itens do hub e eventos do Google da janela visível e monta a grade (Dia/Semana) ou o Mês.
 export function Calendar() {
   const k = useKaguya()
-  const [view, setViewState] = useState<CalView>(readView)
-  const [ref, setRef] = useState(k.today)
+  const [view, setViewState] = useState<CalView>(readView) // visão atual (dia/semana/mês), lembrada no navegador
+  const [ref, setRef] = useState(k.today) // dia de referência da janela visível
   const [keyed, setKeyed] = useState(0) // sobe quando algo muda no calendário (cor, visibilidade, mover…)
-  const [popover, setPopover] = useState<{ ev: CalEvent; pos: { x: number; y: number } } | null>(null)
-  const [menu, setMenu] = useState<{ ev: CalEvent; pos: { x: number; y: number } } | null>(null)
+  const [popover, setPopover] = useState<{ ev: CalEvent; pos: { x: number; y: number } } | null>(null) // pré-visualização do evento clicado
+  const [menu, setMenu] = useState<{ ev: CalEvent; pos: { x: number; y: number } } | null>(null) // menu de contexto do evento
   const [localCals, setLocalCals] = useState<Calendar[] | null>(null) // atualização otimista de cor/visibilidade/contexto
 
+  // Janela de datas (início, fim e dias) da visão atual.
   const win = useMemo(() => windowFor(view, ref), [view, ref])
   const deps = [win.start, win.end, k.rev, keyed, k.space]
   const tasks = useLoad(() => kaguyaApi.calendar(win.start, win.end, undefined, k.space), deps)
@@ -68,6 +69,7 @@ export function Calendar() {
   const f = useTaskFilter({ scope: 'calendar', tasks: taskList, showProject: true, showGroup: true })
   const filteredTasks = useMemo(() => f.apply(taskList), [f.apply, taskList]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Junta tarefas, itens do hub e eventos do Google num formato único e aplica o espaço (Trabalho/Pessoal).
   const events = useMemo(() => {
     const own = filteredTasks.flatMap((t) => { const e = taskToEvent(t); return e ? [e] : [] })
     const hubEv = (hub.state.status === 'ok' ? hub.state.data : []).map(hubToEvent)
@@ -93,6 +95,7 @@ export function Calendar() {
   const setView = (v: CalView) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* só não lembra */ } }
   // Fecha popovers/menus e recarrega tudo (incrementar `keyed` refaz as consultas locais; `k.reload` avisa o resto da Kaguya).
   const refresh = useCallback(() => { setPopover(null); setMenu(null); setKeyed((n) => n + 1); k.reload() }, [k])
+  // Acha uma tarefa carregada pelo id.
   const taskById = useCallback((id: number) => taskList.find((t) => t.id === id), [taskList])
 
   // ── Gravações (com Desfazer) ────────────────────────────────────────────────
@@ -160,12 +163,14 @@ export function Calendar() {
   const onCreate = (day: string, startISO: string, endISO: string) => {
     const s = new Date(startISO)
     const e = new Date(endISO)
+    // Dois dígitos (09:05).
     const pad = (n: number) => String(n).padStart(2, '0')
     k.newTask({ due: day, time: `${pad(s.getHours())}:${pad(s.getMinutes())}`, duration: (e.getTime() - s.getTime()) / 60000 })
   }
 
   // ── Fontes (otimista: reverte se a gravação falhar) ──────────────────────────
 
+  // Muda cor/visibilidade/espaço de uma fonte de calendário: aplica já na tela e reverte se o servidor falhar.
   const patchSource = async (cal: Calendar, patch: Partial<Calendar>, body: { visible?: boolean; color?: string; context?: 'personal' | 'work' }) => {
     const prev = cals
     setLocalCals(cals.map((c) => (c.id === cal.id ? { ...c, ...patch } : c)))
@@ -174,9 +179,11 @@ export function Calendar() {
 
   // Só mostra o carregando de tela cheia na primeira carga; eventos e expediente chegam depois sem travar.
   const loading = tasks.state.status === 'loading' || sources.state.status === 'loading'
+  // Vai para a visão de um dia específico.
   const goDay = (iso: string) => { setRef(iso); setView('day') }
 
   const hint = useHint()
+  // Faixa de horas exibida na grade (esconde a madrugada sem eventos, se a preferência estiver ligada).
   const range = useMemo(() => visibleRange(sched.state.status === 'ok' ? sched.state.data : null, events, k.prefs.calHideSleep), [sched.state, events, k.prefs.calHideSleep])
   return (
     <Page full fill className="kn-cal kn-legacy">
@@ -247,7 +254,8 @@ export function Calendar() {
 
 /** A dica de uso aparece ao entrar na tela e some depois de 4,2 s (como no calendário antigo). */
 function useHint(): boolean {
-  const [on, setOn] = useState(true)
+  const [on, setOn] = useState(true) // dica visível?
+  // Some sozinha depois de 4,2 s.
   useEffect(() => { const t = window.setTimeout(() => setOn(false), 4200); return () => window.clearTimeout(t) }, [])
   return on
 }

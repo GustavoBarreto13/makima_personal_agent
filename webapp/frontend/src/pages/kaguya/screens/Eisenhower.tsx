@@ -15,9 +15,12 @@ import { useTaskFilter } from '../lib/useTaskFilter'
 import { dueInfo } from '../lib/taskView'
 import type { Task } from '../types'
 
+// Classe de cor por prioridade (índice = prioridade 0–3).
 const PRIO_CLASS = ['', 'kn-p1', 'kn-p2', 'kn-p3']
+// Texto de erro amigável (esconde o genérico “HTTP 400”).
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
+/** Cartão de tarefa da matriz (título, lista de origem e vencimento). */
 function Card({ task, projectName, dragging, onOpen, onToggle }: { task: Task; projectName: string; dragging?: boolean; onOpen: (t: Task) => void; onToggle: (t: Task) => void }) {
   const k = useKaguya()
   const due = task.due_date ? dueInfo(task, k.today) : null
@@ -43,11 +46,13 @@ function Card({ task, projectName, dragging, onOpen, onToggle }: { task: Task; p
   )
 }
 
+/** Cartão que pode ser arrastado entre quadrantes. */
 function Draggable({ task, activeId, ...rest }: { task: Task; activeId: number | null; projectName: string; onOpen: (t: Task) => void; onToggle: (t: Task) => void }) {
   const { attributes, listeners, setNodeRef } = useDraggable({ id: task.id })
   return <div ref={setNodeRef} {...attributes} {...listeners}><Card task={task} dragging={activeId === task.id} {...rest} /></div>
 }
 
+/** Um dos quatro quadrantes: alvo de soltura com os cartões dentro. */
 function Quadrant({ quad, items, activeId, projectName, onOpen, onToggle }: { quad: Quad; items: Task[]; activeId: number | null; projectName: (t: Task) => string; onOpen: (t: Task) => void; onToggle: (t: Task) => void }) {
   // O quadrante inteiro é o alvo: `isOver` realça enquanto um card passa por cima.
   const { setNodeRef, isOver } = useDroppable({ id: `quad:${quad.id}` })
@@ -68,6 +73,7 @@ function Quadrant({ quad, items, activeId, projectName, onOpen, onToggle }: { qu
   )
 }
 
+// Propriedades: escopo opcional por lista/grupo.
 interface Props {
   /** Só as tarefas destas listas (uma lista ou as de um grupo). Ausente = todas as listas. */
   projectIds?: number[]
@@ -79,21 +85,24 @@ interface Props {
   viewSwitch?: ReactNode
 }
 
+/** Matriz de Eisenhower (prioridade × urgência) com arrastar para reclassificar. */
 export function Eisenhower({ projectIds, scope = 'all', showProject = !projectIds, viewSwitch }: Props = {}) {
   const k = useKaguya()
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading')
-  const [activeId, setActiveId] = useState<number | null>(null)
+  const [tasks, setTasks] = useState<Task[]>([]) // tarefas abertas da matriz
+  const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading') // estado da carga
+  const [activeId, setActiveId] = useState<number | null>(null) // cartão em arrasto
   const sensors = useDndSensors()
   const loadedRev = useRef(-1)
   const revRef = useRef(k.rev)
   revRef.current = k.rev
 
+  // Carrega a matriz; `silent` evita o “Carregando…” (recargas depois de arrastar).
   const load = useCallback(async (silent: boolean) => {
     if (!silent) setStatus('loading')
     loadedRev.current = revRef.current
     try { setTasks(await kaguyaApi.eisenhower(k.space)); setStatus('ok') } catch { if (!silent) setStatus('error') }
   }, [k.space])
+  // Primeira carga (e quando o espaço muda).
   useEffect(() => { void load(false) }, [load])
   useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -102,11 +111,14 @@ export function Eisenhower({ projectIds, scope = 'all', showProject = !projectId
   // O mesmo modal de Filtros da Lista, do Quadro e do Calendário. Os quadrantes já agrupam, então a barra não oferece “Agrupar”.
   const f = useTaskFilter({ scope: `matrix:${scope}`, tasks: inScope, showProject, showGroup: !projectIds, sortBy: 'priority' })
   const { c, schema } = f
+  // Barra de filtros sem “Agrupar” (os quadrantes já agrupam).
   const barSchema = useMemo(() => ({ ...schema, groups: [] }), [schema])
+  // Nome da lista de origem do cartão (vazio quando a tela já é de uma lista).
   const projectName = (t: Task) => (showProject ? k.projectNames[t.project_id] ?? '' : '')
   const activeTask = tasks.find((t) => t.id === activeId)
   const bar = viewSwitch ? <div className="kn-viewbar">{viewSwitch}</div> : null
 
+  // Soltar num quadrante reclassifica a tarefa no servidor (muda prioridade e/ou data de vencimento) e desfaz se falhar.
   const onDragEnd = async (e: DragEndEvent) => {
     const { active, over } = e
     setActiveId(null)

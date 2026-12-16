@@ -238,3 +238,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 57 (frontend): kaguya/components/TaskList.tsx (seleção, teclado e arrastar)
 - lote 58 (frontend): kaguya/components/GoalModals.tsx (campos de meta e experimento)
 - lote 59 (frontend): kaguya/screens/{Experiments,Goals}.tsx
+- lote 60 (frontend): kaguya/screens/{Calendar,Eisenhower}.tsx
