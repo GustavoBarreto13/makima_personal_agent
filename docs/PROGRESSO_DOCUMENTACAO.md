@@ -147,3 +147,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/journal/tools_unsaid.py: comentários (filtros opcionais, transação com Komi, SAVEPOINT)
 - agents/komi/toolset.py: comentários (ordem invertida em relate_person, wrappers)
 - agents/nami/tools_shopping.py: comentários (resolução de lista, transação atômica do finish_shopping)
+- agents/nami/tools_credit_cards.py (1ª metade): comentários + docstring de get_card_debt_summary corrigida (dívida é acumulada, não do ciclo)

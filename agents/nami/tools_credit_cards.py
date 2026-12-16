@@ -51,12 +51,15 @@ def _billing_cycle(closing_day: int) -> tuple:
     from agents.nami.tools import _today_date
     today = _today_date()
 
+    # Antes (ou no) dia de fechamento: o ciclo começou no mês passado
     if today.day <= closing_day:
         prev_month = today.month - 1 if today.month > 1 else 12
         prev_year = today.year if today.month > 1 else today.year - 1
         last_day_prev = monthrange(prev_year, prev_month)[1]
+        # min(): se o fechamento é dia 31 e o mês tem 30 dias, não estoura o calendário
         start_day = min(closing_day + 1, last_day_prev)
         start = date(prev_year, prev_month, start_day)
+    # Depois do fechamento: já estamos no ciclo seguinte, que começou neste mês
     else:
         last_day_cur = monthrange(today.year, today.month)[1]
         start_day = min(closing_day + 1, last_day_cur)
@@ -75,6 +78,8 @@ def _card_debt(card_id: str) -> float:
       − Receita                       → estorno/crédito (e pagamentos legados, pré-spec 071)
       − Transferencia (valor positivo) → pagamento de fatura vindo de uma conta
     """
+    # O sinal vem do CASE: despesa soma, receita (estorno) e transferência recebida
+    # (pagamento de fatura) subtraem. Datas futuras (parcelas) ficam de fora.
     rows = run_select(
         """
         SELECT COALESCE(SUM(CASE WHEN tipo = 'Despesa'       THEN  valor
@@ -88,6 +93,7 @@ def _card_debt(card_id: str) -> float:
         """,
         {"card_id": card_id, "today": _today()},
     )
+    # max(0): pagar a mais não vira "dívida negativa" na tela
     return max(0.0, float(rows[0]["saldo"]) if rows else 0.0)
 
 
@@ -148,13 +154,17 @@ def build_invoices(
     id ("AAAA-MM" do fechamento), start/closing/due (ISO), total, pago, restante, status
     (paga | aberta | fechada | atrasada | futura) e `items` (as compras).
     """
+    # 1) Agrupa as compras por fatura (chave = ano/mês do fechamento)
     by_key: dict[tuple[int, int], list[dict]] = {}
     for p in purchases:
         by_key.setdefault(_invoice_key(p["data"], closing_day), []).append(p)
 
+    # A fatura atual sempre aparece, mesmo sem nenhuma compra ainda
     current = _invoice_key(today, closing_day)
     keys = sorted(set(by_key) | {current})
 
+    # 2) Pagamentos abatem da fatura MAIS ANTIGA para a mais nova; `remaining`
+    # é o que ainda sobra de dinheiro pago para distribuir.
     remaining = max(0.0, float(payments_total))
     out = []
     for key in keys:
@@ -165,6 +175,7 @@ def build_invoices(
         restante = round(total - pago, 2)
         start, closing, due = _invoice_dates(key, closing_day, due_day)
 
+        # 3) Status pelo calendário; 0.005 evita erro de arredondamento de centavos
         if total > 0 and restante < 0.005:
             status = "paga"
         elif start > today:
@@ -187,6 +198,8 @@ def build_invoices(
             ],
         })
 
+    # 4) Janela exibida: 2 faturas antes e `months_ahead` depois da atual; fechadas
+    # ou atrasadas aparecem sempre, mesmo fora da janela, para ninguém esquecer de pagar.
     lo = _add_months(*current, -2)
     hi = _add_months(*current, months_ahead)
     return [
@@ -233,6 +246,7 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
             """,
             {"id": card_id},
         )
+        # Garante `date` de verdade (alguns drivers devolvem texto)
         for r in rows:
             if isinstance(r["data"], str):
                 r["data"] = date.fromisoformat(r["data"])
@@ -378,6 +392,7 @@ def update_credit_card(
     Returns:
         Dicionário com "status": "ok" ou "status": "error".
     """
+    # Começa só com updated_at; se nada mais entrar, não há o que atualizar
     sets = ["updated_at = NOW()"]
     params = {"id": card_id}
 
@@ -408,6 +423,7 @@ def update_credit_card(
     if len(sets) == 1:
         return {"status": "error", "message": "Nenhum campo para atualizar"}
 
+    # Colunas fixas no código; valores por parâmetro. Cartão encerrado não edita.
     sql = f"UPDATE credit_cards SET {', '.join(sets)} WHERE id = %(id)s AND status = 'ativo'"
     try:
         affected = run_dml(sql, params)
@@ -468,8 +484,9 @@ def delete_credit_card(card_id: str) -> dict:
 def get_card_debt_summary() -> dict:
     """Retorna dívida atual de cada cartão ativo e total consolidado.
 
-    O saldo de cada cartão é calculado somando as Despesas menos as Receitas
-    em transactions filtradas por card_id, no ciclo de faturamento atual.
+    A dívida de cada cartão é ACUMULADA até hoje (`_card_debt`): despesas menos
+    estornos e pagamentos de fatura, filtrando `transactions` por card_id. Não é
+    só o ciclo corrente — fatura fechada e não paga continua devida (spec 071).
 
     Returns:
         Dicionário com lista de cartões, dívida e utilização de cada um, e totais.
@@ -493,6 +510,7 @@ def get_card_debt_summary() -> dict:
         for card in cards:
             divida = _card_debt(card["id"])
 
+            # Evita divisão por zero em cartão sem limite cadastrado
             utilizacao = divida / card["limite"] * 100 if card["limite"] > 0 else 0.0
             result.append({
                 **card,
