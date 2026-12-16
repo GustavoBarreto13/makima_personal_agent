@@ -330,7 +330,7 @@ makima_personal_agent/
 │   │   ├── notes_bridge.py # ponte com o Caderno: `movies.notes` ↔ `## Anotações`, review da sessão ↔ `### data` em `Filmes/<Título>.md` (spec 080 fatia 3b)
 │   │   ├── calendar_provider.py # fonte "akane" do Calendar Hub — sessões + filmes vistos (spec 069)
 │   │   ├── agent.py     # akane_agent — singleton
-│   │   ├── schema_pg.sql # schema das 7 tabelas PostgreSQL
+│   │   ├── schema_pg.sql # schema das 10 tabelas PostgreSQL
 │   │   └── AGENTS.md    # tools, schema, TMDB/Letterboxd, personalidade
 │   ├── marin/           # agente de animes — Fase 021 ✅ + 074 (DS)
 │   │   ├── __init__.py
@@ -341,7 +341,7 @@ makima_personal_agent/
 │   │   ├── mal_auth.py  # OAuth2 PKCE do MyAnimeList (refresh automático)
 │   │   ├── mal_sync.py  # pull delta/full do MAL para o PostgreSQL
 │   │   ├── agent.py     # marin_agent — singleton
-│   │   ├── schema_pg.sql # schema das 4 tabelas PostgreSQL
+│   │   ├── schema_pg.sql # schema das 7 tabelas PostgreSQL
 │   │   └── AGENTS.md    # tools, schema, MAL OAuth, personalidade
 │   ├── lucy/            # agente de email (Gmail) — Fase 4 / 032 ✅
 │   │   ├── __init__.py
@@ -356,8 +356,8 @@ makima_personal_agent/
 │   │   ├── notes_bridge.py # ponte com o Caderno: `series.notes` ↔ `## Resenha`, `series_watch_logs.review` ↔ `### data` em `Séries/<Título>.md` (spec 080 fatia 3b)
 │   │   ├── metadata.py  # TMDB API v3 (api_key) + retry + skip-logic incremental
 │   │   ├── agent.py     # mai_agent — singleton
-│   │   ├── schema_pg.sql # schema das 4 tabelas PostgreSQL
-│   │   └── AGENTS.md    # tools, schema, TMDB Bearer, personalidade
+│   │   ├── schema_pg.sql # schema das 5 tabelas PostgreSQL
+│   │   └── AGENTS.md    # tools, schema, TMDB api_key v3, personalidade
 │   ├── journal/         # diário (Violet) — sub-agente ADK completo + webapp — specs 064/076 ✅
 │   │   ├── __init__.py
 │   │   ├── tools.py     # PostgreSQL (pages, bullets, mentions, emoções, cartas) — cria tabelas sob demanda

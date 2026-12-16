@@ -128,6 +128,8 @@ Cada `diary_entries` pode ter `watch_location_id` opcional para `movie_watch_loc
 | `movie_vault_items` | Cofre de conteúdos ligados a um filme (vídeos, artigos, essays) |
 | `movie_people` | Pessoas associadas a um filme (diretor, ator, etc.) |
 | `movie_favorites` | Vitrine de até 4 filmes favoritos (com position) |
+| `movie_watch_locations` | Locais de sessão reutilizáveis (cinema/streaming), ver "Contexto da sessão" |
+| `akane_cinemas` / `akane_showtime_alerts` | Cinemas favoritos e controle de avisos "entrou em cartaz" (spec 086), ver "Sessões de cinema" |
 
 ---
 
