@@ -48,10 +48,13 @@ _PAISES = {
 
 
 def _lang_label(code: str) -> str:
+    """Código de idioma (ISO 639-1) → nome em português; código desconhecido vira maiúsculas."""
+    # `.lower()` porque o TMDB devolve minúsculas, mas a tabela pode ter caixa mista.
     return _IDIOMAS.get(code.lower(), code.upper())
 
 
 def _country_label(code: str) -> str:
+    """Código de país (ISO 3166-1) → nome em português; código desconhecido vira maiúsculas."""
     return _PAISES.get(code.upper(), code.upper())
 
 
@@ -62,14 +65,19 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
     dia/mês); ano passado: o ano todo. Se hoje é 29/fev e o ano anterior não é bissexto, o corte
     vira 28/fev.
     """
+    # Último dia do mês; `monthrange` já conhece anos bissextos.
     def _last(y: int, m: int) -> date:
         return date(y, m, monthrange(y, m)[1])
 
+    # Mês escolhido: compara mês inteiro com o mesmo mês do ano anterior.
     if month:
         return date(year, month, 1), _last(year, month), date(year - 1, month, 1), _last(year - 1, month)
 
+    # Ano em andamento: vai só até hoje, e o ano anterior é cortado no mesmo dia/mês
+    # (comparar com o ano fechado faria o ano atual sempre parecer pior).
     if year == today.year:
         end = today
+        # `min` trata 29/fev quando o ano anterior não é bissexto.
         prev_end = date(year - 1, today.month, min(today.day, monthrange(year - 1, today.month)[1]))
     else:
         end, prev_end = date(year, 12, 31), date(year - 1, 12, 31)
@@ -89,14 +97,17 @@ def compute_streaks(dates: list[str], today: date) -> dict:
     Returns:
         {"best": int, "current": int}
     """
+    # Conjunto tira datas repetidas (várias sessões no mesmo dia contam um dia só).
     days = sorted({date.fromisoformat(d) for d in dates})
     best = run = 0
     prev: date | None = None
     for d in days:
+        # Dia seguinte ao anterior continua a sequência; qualquer buraco reinicia em 1.
         run = run + 1 if prev is not None and (d - prev).days == 1 else 1
         best = max(best, run)
         prev = d
     present = set(days)
+    # Sequência atual: conta para trás a partir de hoje (se já houve sessão) ou de ontem.
     cursor = today if today in present else today - timedelta(days=1)
     current = 0
     while cursor in present:
@@ -111,6 +122,7 @@ def _share(part: int, whole: int) -> float:
 
 
 def _fmt_dm(iso: str) -> str:
+    """"AAAA-MM-DD" → "DD/MM" (fatiando o texto, sem converter para data)."""
     return f"{iso[8:]}/{iso[5:7]}"
 
 
@@ -145,14 +157,17 @@ def build_stats_payload(
         liked: [{id, title, year, poster_url, rating}] de filmes com coração vistos no período.
         first_year: Ano da primeira sessão registrada (limite do seletor de ano); None = o próprio ano.
     """
+    # Sem nada no período anterior, delta seria "infinito": melhor não mostrar comparação.
     has_prev = (prev_totals["sessions"] + prev_watchlist["added"]) > 0   # sem histórico → sem delta
 
     label = f"{MESES[month - 1]} de {year}" if month else str(year)
     prev_label = f"{MESES[month - 1]} de {year - 1}" if month else str(year - 1)
 
+    # Monta um KPI; `prev=None` esconde o delta no front.
     def _kpi(key: str, label_: str, value, prev, **extra) -> dict:
         return {"key": key, "label": label_, "value": value, "prev": prev if has_prev else None, **extra}
 
+    # `or 0.0`: período sem nenhuma nota dá média None, que não pode ir para round().
     avg = totals["avg_rating"] or 0.0
     prev_avg = prev_totals["avg_rating"] or 0.0
     kpis = [
@@ -170,6 +185,7 @@ def build_stats_payload(
              decimals=0),
     ]
 
+    # Soma as sessões diárias em 12 baldes (um por mês) para o gráfico mensal.
     monthly_counts = [0] * 12
     for d in daily:
         monthly_counts[int(d["date"][5:7]) - 1] += int(d["value"])
@@ -178,6 +194,7 @@ def build_stats_payload(
     # Notas de 5 a 0.5, sem perder nenhum degrau (o StatsPage lê `bucket` como número).
     buckets = {v / 2: 0 for v in range(10, 0, -1)}
     for r in ratings:
+        # Arredonda para o degrau de 0,5 mais próximo e trava entre 0,5 e 5 (dado sujo não quebra).
         key = max(0.5, min(5.0, round(float(r) * 2) / 2))
         buckets[key] += 1
     distribution = [{"bucket": str(k), "count": c} for k, c in buckets.items()]
@@ -189,13 +206,16 @@ def build_stats_payload(
 
     records: list[dict] = []
     if in_period:
+        # Empate de contagem: vale o dia mais recente (a data entra como desempate).
         top_day = max(in_period, key=lambda d: (d["value"], d["date"]))
+        # Recorde só aparece se for de fato notável (mais de um filme / mais de um dia).
         if top_day["value"] > 1:
             records.append({"label": "Maior maratona", "value": f"{top_day['value']} filmes",
                             "detail": f"{_fmt_dm(top_day['date'])}/{top_day['date'][:4]}"})
         streaks = compute_streaks([d["date"] for d in in_period], today)
         if streaks["best"] > 1:
             records.append({"label": "Maior sequência", "value": f"{streaks['best']} dias"})
+        # Sequência atual só faz sentido no período que termina hoje.
         if streaks["current"] > 1 and end_iso == today.isoformat():
             records.append({"label": "Sequência atual", "value": f"{streaks['current']} dias"})
     if most_rewatched:
@@ -206,6 +226,7 @@ def build_stats_payload(
         "genres": "Gêneros", "directors": "Diretores", "decades": "Décadas",
         "countries": "Países", "languages": "Idiomas", "companions": "Com quem assisti",
     }
+    # Ranking vazio é omitido (a tela não desenha bloco sem itens).
     ranking_out = {
         key: {"title": titles[key], "items": [{"label": i["label"], "count": int(i["count"])} for i in items]}
         for key, items in rankings.items() if items
@@ -233,6 +254,8 @@ def build_stats_payload(
 
 # ─── consultas ────────────────────────────────────────────────────────────────
 
+# Trecho comum de FROM/WHERE: sessões de filmes não apagados no período. O LEFT JOIN do local
+# mantém sessões sem local cadastrado (elas só não entram no cálculo de "% no cinema").
 _FROM_SESSIONS = """
     FROM diary_entries d
     JOIN movies m ON m.id = d.movie_id
@@ -250,6 +273,7 @@ def _period_totals(start: date, end: date) -> dict:
                COUNT(*) FILTER (WHERE d.rewatch) AS rewatches,
                COALESCE(SUM(m.runtime), 0) AS minutes,
                AVG(d.rating) AS avg_rating,
+               -- `located` = sessões com local; é a base do % de cinema (sem local não conta nem a favor nem contra).
                COUNT(*) FILTER (WHERE l.kind = 'cinema') AS cinema,
                COUNT(*) FILTER (WHERE l.kind IS NOT NULL) AS located
         {_FROM_SESSIONS}
@@ -266,6 +290,7 @@ def _period_totals(start: date, end: date) -> dict:
 
 def _period_watchlist(start: date, end: date) -> dict:
     """Quantos filmes entraram e saíram da watchlist no período."""
+    # Entradas: convertidas para o fuso de SP ANTES de virar data (senão após 21h cai no dia seguinte).
     added = run_select(
         """
         SELECT COUNT(*) AS n FROM movies
@@ -274,6 +299,7 @@ def _period_watchlist(start: date, end: date) -> dict:
         """,
         {"start": start, "end": end},
     )[0]["n"]
+    # Saídas: filmes que passaram pelo Quero ver e foram vistos pela 1ª vez dentro do período.
     watched = run_select(
         """
         SELECT COUNT(*) AS n FROM (
@@ -293,6 +319,7 @@ def _rank_unnest(column: str, start: date, end: date, limit: int = 8) -> list[di
     return run_select(
         f"""
         SELECT x AS label, COUNT(DISTINCT movie_id) AS count
+          -- UNNEST abre o array (um gênero por linha); DISTINCT movie_id evita rewatch inflar o ranking.
           FROM (SELECT UNNEST(m.{column}) AS x, d.movie_id {_FROM_SESSIONS}) t
          WHERE x IS NOT NULL AND x <> ''
          GROUP BY x ORDER BY count DESC, x LIMIT %(limit)s
@@ -304,6 +331,7 @@ def _rank_unnest(column: str, start: date, end: date, limit: int = 8) -> list[di
 def _rankings(start: date, end: date) -> dict[str, list[dict]]:
     """Rankings do período (décadas, gêneros, diretores…)."""
     params = {"start": start, "end": end}
+    # Década: ano dividido por 10, arredondado para baixo, vezes 10 (1994 → 1990).
     decades = run_select(
         f"""
         SELECT (FLOOR(m.year / 10) * 10)::int AS decade, COUNT(DISTINCT d.movie_id) AS count
@@ -355,6 +383,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
     Returns:
         {"status": "ok", **StatsPayload} ou {"status": "error", "message": ...}.
     """
+    # "Hoje" em America/Sao_Paulo (helper da própria Akane), nunca a data do servidor.
     today = _today()
     year = year or today.year
     if month is not None and not 1 <= month <= 12:
@@ -363,6 +392,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
     try:
         start, end, prev_start, prev_end = period_bounds(year, month, today)
 
+        # `daily` cobre o ANO inteiro (alimenta o heatmap); o resto usa só o período escolhido.
         daily = [
             {"date": r["day"], "value": int(r["sessions"])}
             for r in run_select(
@@ -375,6 +405,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
                 {"start": date(year, 1, 1), "end": date(year, 12, 31)},
             )
         ]
+        # Uma nota por filme distinto: DISTINCT ON pega a sessão mais recente de cada filme.
         ratings = [
             float(r["rating"])
             for r in run_select(
@@ -399,6 +430,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
             """,
             {"start": start, "end": end},
         )
+        # Filmes com coração vistos no período, do mais recente ao mais antigo (viram os "momentos").
         liked = run_select(
             """
             SELECT id, title, year, poster_url, rating FROM (
@@ -413,6 +445,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
             {"start": start, "end": end},
         )
 
+        # Primeiro ano com sessão: limita o seletor de ano no front.
         first = run_select(
             """
             SELECT MIN(EXTRACT(YEAR FROM d.watched_date))::int AS y
@@ -432,4 +465,5 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
         )
         return {"status": "ok", **payload}
     except Exception as e:
+        # Padrão das tools: erro vira {"status": "error"} em vez de derrubar a tela com 500.
         return {"status": "error", "message": str(e)}
