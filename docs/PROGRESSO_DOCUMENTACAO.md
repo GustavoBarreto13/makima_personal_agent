@@ -162,3 +162,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/mai/tools.py: comentários em set_episode_watched e set_season_watched (rewatch por ciclo, COUNT, fuso, cumulativo)
 - agents/mai/tools.py: comentários em get_currently_watching e start_rewatch; list_series e search_series conferidas (já comentadas)
 - frontend nami: CardForm.tsx e Recurring.tsx comentados
+- frontend: BulkBar.tsx (kaguya) e WatchlistScreen.tsx (mai) comentados

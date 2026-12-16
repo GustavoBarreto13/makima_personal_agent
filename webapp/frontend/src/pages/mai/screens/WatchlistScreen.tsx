@@ -13,9 +13,11 @@ interface Props {
 
 /** WatchlistScreen — séries marcadas como "quero assistir". */
 export function WatchlistScreen({ onNav, onOpenAdd }: Props) {
+  // Séries com status 'quero_assistir' e o estado de carregamento da primeira busca.
   const [series,  setSeries]  = useState<Series[]>([])
   const [loading, setLoading] = useState(true)
 
+  // Busca a watchlist uma vez ao abrir a tela; em erro mostra lista vazia em vez de quebrar.
   useEffect(() => {
     maiApi.watchlist()
       .then(res => setSeries((res as any).series ?? []))
@@ -23,6 +25,7 @@ export function WatchlistScreen({ onNav, onOpenAdd }: Props) {
       .finally(() => setLoading(false))
   }, [])
 
+  // Muda o status para 'assistindo' e tira a série da lista na hora (sem recarregar do servidor).
   async function startWatching(s: Series) {
     await maiApi.updateStatus(s.id, { status: 'assistindo' })
     setSeries(prev => prev.filter(x => x.id !== s.id))
@@ -50,6 +53,7 @@ export function WatchlistScreen({ onNav, onOpenAdd }: Props) {
       {!loading && (
         <div className="wl-list">
           {series.map(s => {
+            // T00:00:00 evita que o fuso desloque a data para o dia anterior ao extrair o ano.
             const year = s.first_air_date
               ? new Date(s.first_air_date + 'T00:00:00').getFullYear()
               : null

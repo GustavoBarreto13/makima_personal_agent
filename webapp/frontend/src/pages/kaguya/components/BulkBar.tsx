@@ -8,6 +8,8 @@ import * as act from '../lib/actions'
 import { PRIORITY_LABEL, PRIORITY_ORDER } from '../lib/taskView'
 import type { Project, Task } from '../types'
 
+// Props: as tarefas selecionadas, o "hoje" (para atalhos de data), as listas (para mover),
+// `reload` (recarrega a tela após a ação) e `onClear` (limpa a seleção).
 interface Props {
   tasks: Task[]
   today: string
@@ -17,10 +19,14 @@ interface Props {
 }
 
 export function BulkBar({ tasks, today, projects, reload, onClear }: Props) {
+  // Qual menu suspenso está aberto (só um por vez; null = nenhum).
   const [menu, setMenu] = useState<'prio' | 'due' | 'tag' | null>(null)
+  // Texto digitado no campo de etiqueta.
   const [tag, setTag] = useState('')
+  // Dependências repassadas às ações em `lib/actions` (cada uma é uma única chamada de massa no servidor).
   const deps = { reload }
   const ids = tasks.map((t) => t.id)
+  // Executa a ação e, se deu certo, limpa a seleção (se falhou, mantém para tentar de novo).
   const run = async (p: Promise<boolean | unknown>) => { if (await p) onClear() }
 
   return (
@@ -52,6 +58,7 @@ export function BulkBar({ tasks, today, projects, reload, onClear }: Props) {
         aria-label="Mover para a lista"
         value=""
         onChange={(e) => {
+          // O <select> devolve texto; converte para número para achar a lista. O valor volta a "" para poder mover de novo.
           const p = projects.find((x) => x.id === Number(e.target.value))
           if (p) void run(act.moveToProject(deps, ids, p.id, p.name))
         }}
@@ -65,6 +72,7 @@ export function BulkBar({ tasks, today, projects, reload, onClear }: Props) {
         {menu === 'tag' && (
           <form
             className="kn-popform"
+            // Remove o "#" inicial que o usuário costuma digitar: a etiqueta é gravada sem ele.
             onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { void run(act.addTag(deps, ids, tag.trim().replace(/^#/, ''))); setTag(''); setMenu(null) } }}
           >
             <input className="ds-input" aria-label="Nome da etiqueta" placeholder="#etiqueta" value={tag} onChange={(e) => setTag(e.target.value)} autoFocus />
