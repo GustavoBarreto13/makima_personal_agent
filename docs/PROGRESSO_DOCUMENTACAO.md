@@ -150,3 +150,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - agents/nami/tools_credit_cards.py (1ª metade): comentários + docstring de get_card_debt_summary corrigida (dívida é acumulada, não do ciclo)
 - agents/nami/tools_credit_cards.py (2ª metade): comentários em pagamento de fatura, avalanche e custo do mínimo
 - agents/kurisu/rag_local/exporters.py: conferido; CORRIGIDO exportar_financas (tipo vem com inicial maiúscula, filtro minúsculo retornava vazio) + comentário stale em nami/schema_pg.sql
+- agents/kurisu/notes/ai.py: comentários (limites, anti-injection, intercalação, candidatas numeradas)
