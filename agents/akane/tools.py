@@ -301,7 +301,7 @@ def _tmdb_get(path: str, params: dict | None = None, retries: int = 3) -> dict |
         except requests.RequestException:
             # Em caso de erro de rede, aguarda antes de tentar de novo
             if attempt < retries - 1:
-                time.sleep(2 ** attempt)  # 1s, 2s, 4s
+                time.sleep(2 ** attempt)  # espera 1s, 2s, 4s… (com os 3 padrão, só 1s e 2s: não dorme depois da última)
     return None
 
 
