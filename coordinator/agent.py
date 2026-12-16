@@ -142,7 +142,7 @@ def create_makima(sub_agents: list[Agent] | None = None) -> Agent:
     """Cria o coordinator Makima.
 
     Args:
-        sub_agents: lista de especialistas ativos. Default (None) = todos os 10 domínios
+        sub_agents: lista de especialistas ativos. Default (None) = todos os 11 domínios
             (comportamento do bot Telegram em coordinator/main.py, inalterado). A ponte
             legada MCP (mcp_servers/makima/legacy.py, spec 064 Etapa E2) passa uma lista
             reduzida — só os domínios ainda não migrados para MCP nativo

@@ -24,14 +24,8 @@ Inspirada na Makima de Chainsaw Man — calma, autoritária, cordial mas levemen
 ```
 TELEGRAM_BOT_TOKEN              # token do bot da Makima
 GEMINI_API_KEY                  # chave do Google AI Studio (modelo Gemini dos agentes)
-NOTION_TOKEN                    # token da integração Notion (uso futuro — media/books)
-GCP_CREDENTIALS_JSON            # conteúdo JSON do service account GCP como string (BigQuery + Vertex AI)
-GCP_PROJECT_ID                  # projeto GCP (mesmo do BigQuery)
-TICKTICK_ACCESS_TOKEN           # token OAuth do TickTick
-TICKTICK_CLIENT_ID              # client ID do app TickTick
-TICKTICK_CLIENT_SECRET          # client secret do app TickTick
-TICKTICK_REFRESH_TOKEN          # refresh token OAuth
-TICKTICK_EXPIRES_AT             # ISO 8601 — data de expiração do access token
+GCP_CREDENTIALS_JSON            # conteúdo JSON do service account GCP como string (Vertex AI RAG + backup no GCS; BigQuery não é mais usado)
+GCP_PROJECT_ID                  # projeto GCP
 GOOGLE_CALENDAR_CLIENT_ID       # client ID do app OAuth do Google Calendar
 GOOGLE_CALENDAR_CLIENT_SECRET   # client secret do app OAuth
 GOOGLE_CALENDAR_ACCESS_TOKEN    # access token OAuth
@@ -51,16 +45,16 @@ DATABASE_URL                    # connection string do PostgreSQL separado no Do
 
 ---
 
-## Autenticação BigQuery (padrão para todos os agentes)
+## Autenticação GCP (Vertex AI / GCS) — padrão para todos os agentes
 
-Todo agente que usa BigQuery deve seguir o padrão da Nami — **sem arquivo de service account montado no container**:
+> O BigQuery foi aposentado na migração para PostgreSQL (jun/2026, `docs/arquivo/MIGRACAO_POSTGRES.md`); nenhum agente o usa mais. O padrão de credencial abaixo continua valendo para Vertex AI RAG (`agents/kurisu/tools.py`) e backups no GCS (`scripts/backup_postgres.py`) — **sem arquivo de service account montado no container**:
 
 - **Env var**: `GCP_CREDENTIALS_JSON` — conteúdo completo do JSON do service account como string (copiar do GCP Console → IAM → Service Accounts → Chaves → Criar chave JSON → copiar o conteúdo)
-- **No código** (`_client()` em `tools.py`): usar `service_account.Credentials.from_service_account_info(json.loads(creds_json))` — nunca `from_service_account_file`
+- **No código** (ex.: o cliente do Vertex em `agents/kurisu/tools.py`): usar `service_account.Credentials.from_service_account_info(json.loads(creds_json))` — nunca `from_service_account_file`
 - **Motivo**: `GOOGLE_APPLICATION_CREDENTIALS` aponta para um arquivo que não existe dentro do container Docker/Dokploy. Passar o JSON como string na env var elimina a necessidade de montar volumes ou copiar arquivos.
-- **Singleton**: cachear o cliente em `_bq_client: bigquery.Client | None = None` (global) para reutilizar a conexão entre chamadas de tool.
+- **Singleton**: cachear o cliente em uma variável global para reutilizar a conexão entre chamadas de tool.
 
-Exemplo canônico: `agents/nami/tools.py` função `_client()`.
+Exemplo canônico: `agents/kurisu/tools.py` (lê `GCP_CREDENTIALS_JSON` e `GCP_PROJECT_ID`).
 
 ---
 
@@ -85,7 +79,8 @@ Para evitar que o histórico de todas as conversas se acumule em uma única sess
 | `<chat_id>_filmes` | Conversas com a Akane (filmes, cinemateca) |
 | `<chat_id>_animes` | Conversas com a Marin (animes, episódios, MAL sync) |
 | `<chat_id>_series` | Conversas com a Mai (séries de TV, episódios, TMDB) |
-| `<chat_id>_geral` | Tudo que não se encaixa nos domínios acima |
+| `<chat_id>_pessoas` | Conversas com a Komi (pessoas e contatos) |
+| `<chat_id>_geral` | Tudo que não se encaixa nos domínios acima (inclui Lucy, Violet e Yato, que não têm palavras-chave em `_classify_domain`) |
 
 A função `_classify_domain(text)` em `coordinator/main.py` faz a classificação por palavras-chave, sem custo de LLM. O `user_id` continua sendo o `chat_id` puro — o domínio só altera o `session_id`.
 
@@ -172,7 +167,7 @@ Agentes que usam `McpToolset` precisam de uma factory function (`create_X_agent(
 ### `create_makima(sub_agents=...)` e `runner_utils.py` (spec 064)
 
 `create_makima()` aceita uma lista opcional de `sub_agents` — `None` (default) preserva
-o comportamento de sempre (todos os 9 domínios, usado pelo bot Telegram). A ponte legada
+o comportamento de sempre (todos os 11 domínios, usado pelo bot Telegram). A ponte legada
 MCP (`mcp_servers/makima/legacy.py`, Etapa E2) passa uma lista **reduzida** — só os
 domínios que ainda não têm servidor MCP nativo — para não duplicar o roteamento de um
 domínio já migrado por dois caminhos diferentes.

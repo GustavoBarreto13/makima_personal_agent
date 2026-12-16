@@ -63,3 +63,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - scheduler/AGENTS.md conferido (horários, jobs, chaves MOTOR): corrigidos digest da Kaguya (aniversários, não hábitos) e texto da migração MOTOR. Próximo: hermes, notifications, mcp_servers/makima, coordinator, claude_ai, webapp/docs, pages/AGENTS.
 - notifications/AGENTS.md corrigido (16 kinds, nomes do store). Próximo: hermes, mcp_servers/makima, coordinator, claude_ai, pages, webapp/docs.
 - mcp_servers/makima/AGENTS.md + raiz: domínios avisos e rag documentados. Próximo: hermes, coordinator, claude_ai, pages, webapp/docs.
+- coordinator/AGENTS.md corrigido (sem TickTick/Notion/BigQuery, sessão pessoas, 11 domínios); coordinator/agent.py docstring; raiz: skills de rotina do Hermes. Próximo: hermes/AGENTS.md (1016 linhas), claude_ai, pages/AGENTS, webapp/docs, resto da Kaguya.

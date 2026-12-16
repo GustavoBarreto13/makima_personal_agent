@@ -413,6 +413,8 @@ makima_personal_agent/
 │   │   ├── nami-financas/SKILL.md
 │   │   ├── violet-diario/SKILL.md
 │   │   └── yato-viagens/SKILL.md
+│   │   # + skills de rotina/crons do Hermes (spec 082): alertas-infra, briefing-encontro, compra-detectada, despejo-do-dia,
+│   │   #   digest-lucy, leitura-artigo, rotinas-makima, tempo-livre — ver hermes/AGENTS.md
 │   └── AGENTS.md          # como ativar com segurança (app Dokploy separada, cutover do Telegram)
 ├── claude_ai/             # 13 skills (uma por agente + `makima`) para a conta Claude (claude.ai / Claude Duet) + build_skills.py — usam o conector único /mcp/makima do makima-mcp
 │   ├── skills/<agente>/SKILL.md  # makima (visão geral) + nami/kaguya/frieren/akane/marin/mai/komi/lucy/kurisu(×2)/violet/yato, com tools prefixadas
