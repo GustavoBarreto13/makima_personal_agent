@@ -14,8 +14,10 @@ from __future__ import annotations
 
 from statistics import mean
 
+# Nomes das 6 notas (1 a 10) dadas a cada área; a ordem é a do formulário.
 SCORE_FIELDS = ("possibility", "importance_now", "importance_general", "action", "satisfaction", "concern")
 
+# Roteiro das 6 notas: rótulo e texto de ajuda mostrados na tela (fonte única para front e Hermes).
 SCORES: tuple[dict, ...] = (
     {"key": "possibility", "label": "Possibilidade",
      "help": "O quanto você acredita que é possível algo muito significativo acontecer nessa área."},
@@ -31,6 +33,7 @@ SCORES: tuple[dict, ...] = (
      "help": "O quanto você se preocupa com a possibilidade de essa área não progredir como gostaria."},
 )
 
+# As 12 áreas da vida avaliadas: `about` explica a área e `questions` guiam a descrição da Fase I.
 DOMAINS: tuple[dict, ...] = (
     {"key": "familia", "label": "Relações familiares",
      "about": "O tipo de irmão, filho ou pai/mãe que você quer ser com a família — exceto cônjuge e filhos, que têm áreas próprias.",
@@ -84,8 +87,10 @@ DOMAINS: tuple[dict, ...] = (
      "questions": ("Que lugar a arte e a beleza têm na sua vida?",
                    "Você quer criar, apreciar, ou os dois?")},
 )
+# Só as chaves, para validar entradas ("familia", "saude"...).
 DOMAIN_KEYS = tuple(d["key"] for d in DOMAINS)
 
+# Textos de abertura que explicam como responder (não é teste; valor ≠ objetivo; mundo ideal).
 INTRO: tuple[dict, ...] = (
     {"title": "Não existe certo ou errado",
      "body": "Isto não é um teste moral nem psicológico. É o seu mapa de vida. Responda como se ninguém jamais fosse ler."},
@@ -100,6 +105,7 @@ INTRO: tuple[dict, ...] = (
               "tem valor para você, pule sem culpa.")},
 )
 
+# Pergunta final da avaliação, usada para extrair ações concretas nas áreas críticas.
 KEY_QUESTION = "O que você pode fazer de concreto ao longo da próxima semana para começar a agir alinhado a este valor e aumentar sua satisfação?"
 
 # Palavras que sugerem objetivo (com fim) em vez de valor (direção) — dica, nunca bloqueio.
@@ -112,10 +118,12 @@ _FAMILY_SPLIT_HINTS = ("esposa", "esposo", "marido", "mulher", "namorad", "noiv"
 
 def text_hints(domain_key: str, text: str) -> list[str]:
     """Dicas inline do roteiro (sem IA) para o texto da Fase I de uma área."""
+    # Minúsculas para comparar sem se importar com maiúsculas; None vira texto vazio.
     t = (text or "").lower()
     hints = []
     if domain_key == "familia" and any(h in t for h in _FAMILY_SPLIT_HINTS):
         hints.append("Cônjuge e filhos têm áreas próprias (relações íntimas e parentalidade) — aqui é o resto da família.")
+    # O espaço antes da palavra evita falso positivo no meio de outra (ex.: "ter um" dentro de "outer um").
     if any(f" {h}" in f" {t}" for h in _GOAL_HINTS):
         hints.append("Isso parece um objetivo, com linha de chegada. Qual é o jeito de ser por trás disso?")
     return hints
@@ -124,6 +132,7 @@ def text_hints(domain_key: str, text: str) -> list[str]:
 def importance(area: dict) -> int | None:
     """Importância da área: a maior entre "agora" e "em geral" (``None`` se nenhuma foi respondida)."""
     vals = [area.get("importance_now"), area.get("importance_general")]
+    # Descarta notas não respondidas; 0 é nota válida, por isso compara com None (não "if v").
     vals = [v for v in vals if v is not None]
     return max(vals) if vals else None
 
@@ -131,6 +140,7 @@ def importance(area: dict) -> int | None:
 def is_alert(area: dict) -> bool:
     """Área de alerta: importância (atual ou geral) 8–10, satisfação com a ação 1–4 e preocupação alta (7+)."""
     imp, sat, worry = importance(area), area.get("satisfaction"), area.get("concern")
+    # Área pulada ou com nota faltando nunca é alerta; os limiares (8 / 4 / 7) vêm do roteiro da avaliação.
     return (not area.get("skipped") and imp is not None and sat is not None and worry is not None
             and imp >= 8 and sat <= 4 and worry >= 7)
 
@@ -154,6 +164,7 @@ def diagnose(areas: list[dict]) -> dict:
         "avg_satisfaction", "avg_action"}``.
     """
     labels = {d["key"]: d["label"] for d in DOMAINS}
+    # Áreas puladas ("não tem valor para mim") ficam fora de todas as contas.
     active = [a for a in areas if not a.get("skipped")]
     ranked = []
     for a in active:
@@ -163,7 +174,9 @@ def diagnose(areas: list[dict]) -> dict:
             "importance": importance(a), "satisfaction": a.get("satisfaction"), "action": a.get("action"),
             "concern": a.get("concern"), "gap": g, "alert": is_alert(a),
         })
+    # Ordem: alertas primeiro, depois maior lacuna (gap sem valor vai pro fim), desempata pela preocupação.
     ranked.sort(key=lambda r: (not r["alert"], -(r["gap"] if r["gap"] is not None else -99), -(r["concern"] or 0)))
+    # "Completa" = há áreas ativas e todas têm as 6 notas respondidas.
     complete = bool(active) and all(all(a.get(f) is not None for f in SCORE_FIELDS) for a in active)
     sats = [a["satisfaction"] for a in active if a.get("satisfaction") is not None]
     acts = [a["action"] for a in active if a.get("action") is not None]
@@ -185,6 +198,7 @@ def evolution(versions: list[dict]) -> dict:
     Returns:
         ``{domain_key: [{"at", "gap", "satisfaction", "action"}]}``.
     """
+    # Uma série (lista no tempo) por área, para o gráfico de evolução.
     out: dict[str, list] = {}
     for v in versions:
         for a in v.get("areas", []):
@@ -205,17 +219,20 @@ def checkin_trend(checkins: list[dict]) -> dict:
     Returns:
         ``{domain_key: {"last": {...}, "prev_avg_satisfaction": float|None, "trend": "up"|"down"|"flat"}}``.
     """
+    # Agrupa por área, já em ordem cronológica (a data vem em texto ISO, que ordena certo).
     by: dict[str, list] = {}
     for c in sorted(checkins, key=lambda c: str(c["week_start"])):
         by.setdefault(c["domain_key"], []).append(c)
     out = {}
     for k, cs in by.items():
+        # `last` = semana mais recente; `prev` = satisfação das semanas anteriores (para a média).
         last = cs[-1]
         prev = [c["satisfaction"] for c in cs[:-1] if c.get("satisfaction") is not None]
         prev_avg = round(mean(prev), 1) if prev else None
         trend = "flat"
         if prev_avg is not None and last.get("satisfaction") is not None:
             d = last["satisfaction"] - prev_avg
+            # Variação de pelo menos 1 ponto conta como mudança; menos que isso é "estável".
             trend = "up" if d >= 1 else "down" if d <= -1 else "flat"
         out[k] = {"last": last, "prev_avg_satisfaction": prev_avg, "trend": trend}
     return out
