@@ -61,6 +61,7 @@ def _ensure_tables() -> None:
                     tokens_in     INT,
                     tokens_out    INT,
                     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    -- Chave do cache: um período (since+until) tem no máximo uma leitura; regerar sobrescreve.
                     UNIQUE (since, until)
                 )
             """)
@@ -97,6 +98,7 @@ def _bounds(since: Optional[str], until: Optional[str]) -> tuple[date, date]:
 
 # ─── Distorções por registro ───────────────────────────────────────────────────
 
+# Schema que obriga o Gemini a responder JSON com a lista de chaves de distorção.
 _DIST_SCHEMA = {"type": "OBJECT", "properties": {"distortions": {"type": "ARRAY", "items": {"type": "STRING"}}},
                 "required": ["distortions"]}
 
@@ -105,6 +107,7 @@ def normalizar_distorcoes(labels: list[str]) -> list[str]:
     """Só rótulos conhecidos, sem repetição, no máximo 3 (o modelo não inventa categoria)."""
     out = []
     for l in labels or []:
+        # Aceita variações ("Tudo-ou-nada", "tudo ou nada") normalizando para a chave do catálogo.
         k = (l or "").strip().lower().replace("-", "_").replace(" ", "_")
         if k in DISTORTIONS and k not in out:
             out.append(k)
@@ -117,6 +120,7 @@ def classificar_distorcoes(log_id: int) -> dict:
     try:
         log = get_emotion_log(log_id).get("log")
         thought = ((log or {}).get("automatic_thought") or "").strip()
+        # Sem pensamento automático não há o que classificar: não gasta chamada de IA.
         if not thought:
             return {"status": "ok", "distortions": []}
         catalogo = "\n".join(f"- {k}: {v}" for k, v in DISTORTIONS.items())
@@ -131,7 +135,7 @@ Situação: {log.get('situation') or '(não informada)'}
 Emoção: {log.get('emotion_name')} ({log.get('intensity')}/10)
 Pensamento automático: "{thought}"
 
-Responda SOMENTE no JSON pedido.""", _DIST_SCHEMA, temperature=0)
+Responda SOMENTE no JSON pedido.""", _DIST_SCHEMA, temperature=0)  # temperatura 0: classificação deve ser repetível, não criativa
         labels = normalizar_distorcoes(r.get("distortions") or [])
         set_emotion_distortions(log_id, labels)
         return {"status": "ok", "distortions": labels}
@@ -142,6 +146,7 @@ Responda SOMENTE no JSON pedido.""", _DIST_SCHEMA, temperature=0)
 
 # ─── Leitura do período ────────────────────────────────────────────────────────
 
+# Passo 1 da leitura: a IA só sugere as buscas para o RAG.
 _LEITURA_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -150,6 +155,7 @@ _LEITURA_SCHEMA = {
     "required": ["queries"],
 }
 
+# Passo 2: o texto (Markdown) e os experimentos estruturados (viram Tiny Experiment/tarefa na Kaguya).
 _ANALISE_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -176,6 +182,7 @@ def analisar_emocoes(since: Optional[str] = None, until: Optional[str] = None) -
 
     a, b = _bounds(since, until)
     logs = list_all_emotion_logs(since=a.isoformat(), until=b.isoformat(), limit=300)
+    # Com menos de 2 registros qualquer "padrão" seria invenção (mesma regra de honestidade da camada 1).
     if len(logs) < 2:
         return {"status": "error", "message": "Poucos registros neste período para uma leitura (mínimo 2)."}
     padroes = get_emotion_patterns(a.isoformat(), b.isoformat())
@@ -187,7 +194,7 @@ def analisar_emocoes(since: Optional[str] = None, until: Optional[str] = None) -
         + (f" | pensamento: {l['automatic_thought']}" if l.get("automatic_thought") else "")
         + (f" | resposta: {l['adaptive_response']}" if l.get("adaptive_response") else "")
         + (f" | distorções: {', '.join(l['distortions'])}" if l.get("distortions") else "")
-        for l in reversed(logs)
+        for l in reversed(logs)  # a consulta vem do mais novo; invertemos para ler em ordem cronológica
     )
     usage = AI.novo_usage()
     try:
@@ -202,6 +209,7 @@ REGISTROS:
 {registros[:8000]}
 
 Responda SOMENTE no JSON pedido.""", _LEITURA_SCHEMA, usage)
+        # Sempre inclui uma busca fixa sobre TCC, mesmo que a IA não a sugira.
         trechos = AI.recuperar_amplo(["terapia cognitivo-comportamental distorções cognitivas", *(temas.get("queries") or [])])
         escrito = AI.gemini_json(f"""{AI.TOM_VIOLET}
 
@@ -234,9 +242,11 @@ TRECHOS DA BASE (numerados):
 {AI.bloco_trechos(trechos, max_chars=800)}
 
 Responda SOMENTE no JSON pedido.""", _ANALISE_SCHEMA, usage)
+    # Tudo (IA e RAG) roda antes de gravar: se falhar, o cache anterior continua intacto.
     except AI.VioletAIError as exc:
         return {"status": "error", "message": str(exc)}
 
+    # Valida os [N] contra os trechos realmente recuperados; citação inventada some.
     essay, sources = AI.normalizar_citacoes(escrito.get("essay_md") or "", trechos)
     conn = _get_conn()
     try:
