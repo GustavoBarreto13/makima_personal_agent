@@ -680,6 +680,12 @@ Camada `design/ui/note-editor/` (reaproveitada por qualquer tela com `NoteEditor
 | `pages/kurisu/lib/excalidrawMd.ts` | formato da nota de desenho (puro, testado) |
 | `pages/kurisu/components/DrawingEditor.tsx` | canvas Excalidraw (carregado sob demanda), salva com atraso de 800 ms pelo mesmo `saver` |
 | `pages/kurisu/lib/newNotes.ts` | corpos de "Novo desenho" e "Nova nota de código" (Home e `Ctrl+K`) |
+| `pages/kurisu/components/ExcalidrawCanvas.tsx` | o canvas do Excalidraw com o menu enxuto da Makima; arquivo à parte porque o pacote é grande (~1 MB): o `DrawingEditor` só o baixa (import dinâmico) quando abre o primeiro desenho |
+| `pages/kurisu/components/NoteList.tsx` | coluna de notas: busca por título e texto (ignora acento; com texto vira resultado da busca no servidor, com trecho) e a lista da pasta/tag escolhida |
+| `pages/kurisu/components/Dialogs.tsx` | diálogos do Caderno: nome (pasta nova/renomear), mover/renomear nota, versões e o seletor rápido (`Ctrl+O`) |
+| `pages/kurisu/components/LinkEntityDialog.tsx` | liga uma nota criada à mão a um item de agente (livro, filme, anime, série ou pessoa) sem duplicar a nota (FR-043) |
+| `pages/kurisu/components/ItemMentions.tsx` | painel "Citado em" na página de um item de agente: as notas que o mencionam (via `/ref` ou `[[link]]`), fora a nota do próprio item; oculto sem citações (fatia 7c) |
+| `pages/kurisu/lib/useLoad.ts` | carrega dados de uma tela nos estados do padrão (carregando, erro com "tentar de novo", dados); refaz a consulta quando `deps` muda |
 
 Comandos de barra: `/codigo`, `/sql`, `/python`, `/ts`, `/bash`, `/json`, `/yaml`, `/diagrama`, `/formula`. O `NoteWorkspace` abre o canvas
 quando o frontmatter tem `tipo: desenho`, e mostra "Abrir o código no editor" quando tem `tipo: codigo`.
