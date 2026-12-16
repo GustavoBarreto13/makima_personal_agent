@@ -20,8 +20,11 @@ import { BOOKS, HABITS, KIND_LABEL, SOURCES, nowHM, type AgendaKind, type Source
 import '../widgets/widgets.css'
 import '../widgets/widgets-more.css'
 
+// Papel de parede simulado atrás dos widgets (liso claro, colorido ou foto) — para ver o contraste nos três casos.
 type Wall = 'soft' | 'color' | 'photo'
+// Tipos de widget configuráveis na tela de configuração.
 type Kind = 'list' | 'agenda' | 'habit'
+// Formato do widget de hábito: anel de progresso ou semana em bolinhas.
 type HabitShape = 'ring' | 'week'
 
 // O modo discreto é de cada widget (no Android, fica na configuração dele). Aqui agrupamos por tipo para a galeria.
@@ -35,9 +38,12 @@ const DISCREET_GROUPS = [
 ] as const
 type DiscreetId = (typeof DISCREET_GROUPS)[number]['id']
 
+// Ordem dos grupos de fontes no seletor (visões prontas, listas, filtros salvos e tags).
 const GROUPS: SourceGroup[] = ['Visões', 'Listas', 'Filtros salvos', 'Tags']
+// Liga/desliga um item num conjunto sem alterar o original (o React precisa de um conjunto novo para re-renderizar).
 const flip = <T,>(set: ReadonlySet<T>, id: T) => { const n = new Set(set); if (n.has(id)) n.delete(id); else n.add(id); return n }
 
+// Ideias de widgets futuros, só listadas na galeria; ainda não existem.
 const IDEAS = [
   'Viagem (Yato): contagem para a próxima viagem e prontidão do dossiê.',
   'Metas (Kaguya): anel de progresso de uma meta, com o próximo marco.',
@@ -46,6 +52,7 @@ const IDEAS = [
   'Lucy: e-mails importantes do digest da manhã.',
 ]
 
+// Galeria de mockups dos widgets do Android, com controles de fundo/estado e a tela de configuração.
 export function WidgetsView() {
   const [wall, setWall] = useState<Wall>('photo')
   const [state, setState] = useState<WidgetState>('normal')
@@ -55,6 +62,7 @@ export function WidgetsView() {
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set())
   const [pos, setPos] = useState<Record<string, number>>(() => Object.fromEntries(BOOKS.map((b) => [b.id, b.pos])))
   const [last, setLast] = useState<Last | null>(null)
+  // Hora fixa durante a visita, para os widgets não "andarem" a cada re-render.
   const time = useMemo(() => nowHM(), [])
 
   const step = (id: string, delta: number) => {
@@ -161,8 +169,10 @@ export function WidgetsView() {
 
 // ── Tela de configuração (a que o Android abre ao soltar o widget na tela inicial) ──────────────────
 
+// O que a tela de configuração recebe da galeria: fundo, estado simulado e os conjuntos de tarefas/hábitos marcados.
 interface ConfigProps { wall: Wall; state: WidgetState; time: string; done: ReadonlySet<string>; toggle: (id: string) => void; checked: ReadonlySet<string>; toggleHabit: (id: string) => void }
 
+// Réplica da tela que o Android abre ao soltar o widget: escolher tipo, fonte, opções e ver a prévia ao vivo.
 function ConfigPanel({ wall, state, time, done, toggle, checked, toggleHabit }: ConfigProps) {
   const [kind, setKind] = useState<Kind>('list')
   const [sourceId, setSourceId] = useState('f-alta')

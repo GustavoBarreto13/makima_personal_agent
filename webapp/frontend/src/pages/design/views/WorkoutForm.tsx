@@ -8,6 +8,7 @@ import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput, SegmentedControl, Select, TagInput, Textarea } from '../../../design'
 import { guessType, PLACES, type Workout, type WorkoutType } from '../demoData'
 
+// Rascunho do formulário: todos os campos que o usuário edita antes de salvar (nada vai ao servidor — é demonstração).
 interface Draft {
   title: string
   type: WorkoutType
@@ -19,6 +20,7 @@ interface Draft {
   notes: string
 }
 
+// Valores iniciais: de um treino existente (editar), da captura rápida (Shift+Enter) ou padrões para um treino novo.
 function initial(w: Workout | null, prefill: CaptureResult | null): Draft {
   if (w) return { title: w.title, type: w.type, date: w.date, mins: w.mins, place: w.place, rating: w.rating, tags: [...w.tags], notes: '' }
   const f = prefill?.fields
@@ -28,12 +30,16 @@ function initial(w: Workout | null, prefill: CaptureResult | null): Draft {
   }
 }
 
+// Modal de registrar/editar treino. `workout` preenche a edição; `prefill` vem da captura rápida; `onSave` recebe o rascunho validado.
 export function WorkoutForm({ workout, prefill, onClose, onSave }: { workout: Workout | null; prefill: CaptureResult | null; onClose: () => void; onSave: (d: Draft) => void }) {
   const [d, setD] = useState<Draft>(() => initial(workout, prefill))
+  // `dirty` = o usuário mexeu em algo; o Modal usa isso para pedir confirmação antes de descartar.
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Atualiza um campo só, marca como alterado e limpa o erro do título assim que ele é corrigido.
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => { setD((cur) => ({ ...cur, [k]: v })); setDirty(true); if (k === 'title') setError(null) }
 
+  // Valida o título (mín. 3 letras) antes de entregar o rascunho a quem abriu o formulário.
   const save = () => {
     if (d.title.trim().length < 3) { setError('Informe um título com pelo menos 3 letras.'); return }
     setDirty(false)
