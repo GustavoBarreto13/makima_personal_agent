@@ -43,3 +43,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - komi/naming.py: validação do ano usa today_sp; mai/AGENTS.md: nota de log_watch corrigida (já usava _today_sp); finances.py só cita date.today() em comentários.
 - Testes de komi/mai rodados em container: 121 passed, 78 skipped (sem Postgres), 0 falhas.
 - AGENTS.md de kaguya/nami/yato: caminhos de frontend desatualizados corrigidos (Today.tsx, Calendar.tsx, ReviewFlows.tsx, EntryForm.tsx, makima/lib.ts). Varredura: todo `arquivo.ext` citado nos AGENTS.md de agents/* existe, exceto os removidos citados como histórico.
+- webapp/AGENTS.md: aviso de que a tabela de fatias é histórica (arquivos citados da Nami antiga foram removidos na 071).

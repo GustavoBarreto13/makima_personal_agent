@@ -247,6 +247,8 @@ Telas, rotas por hash e componentes: [`docs/FRONTEND.md`](docs/FRONTEND.md#viole
 
 ### Fatias de implementação
 
+> **Histórico:** a tabela abaixo registra o que cada fatia entregou **na época**. Arquivos como `AddModal.tsx`, `Financings.tsx`, `Subscriptions.tsx`, `TransferModal.tsx`, `PersonPicker.tsx` e `ui.tsx` (Nami) foram removidos ou reescritos na spec 071 (Nami no Design System), e `CalendarsAside.tsx` mudou de lugar; para o estado atual, ver `webapp/docs/FRONTEND.md` e o `AGENTS.md` de cada agente.
+
 | Fatia | Descrição | Status |
 |---|---|---|
 | 0 | Esqueleto (main.py, Dockerfile, healthz) | ✅ |
