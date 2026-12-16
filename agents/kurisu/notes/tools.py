@@ -35,7 +35,9 @@ from agents.kurisu.notes.schema import ensure_schema
 
 logger = logging.getLogger(__name__)
 
+# Teto de caracteres por nota (protege banco e editor de colar arquivos gigantes).
 MAX_BODY = 1_000_000
+# Colunas das listagens: tudo menos o texto inteiro (`body_md`), para a lista ser leve.
 _LIST_COLS = ("n.id, n.path, n.folder, n.title, n.preview, n.pinned, n.word_count, n.created_at, n.updated_at, "
               "n.content_hash, n.git_path, n.git_synced_hash")
 
@@ -46,6 +48,7 @@ _LIST_COLS = ("n.id, n.path, n.folder, n.title, n.preview, n.pinned, n.word_coun
 @contextmanager
 def _cursor() -> Iterator[Any]:
     """Cursor de dicionário numa transação (commit ao sair, rollback na exceção)."""
+    # Cria/migra as tabelas na primeira chamada (idempotente, sob lock) antes de qualquer consulta.
     ensure_schema()
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -53,14 +56,17 @@ def _cursor() -> Iterator[Any]:
 
 
 def _err(message: str) -> dict:
+    """Resposta de erro padrão do módulo (mensagem em português, pronta para o usuário)."""
     return {"status": "error", "message": message}
 
 
 def _hash(body: str) -> str:
+    """SHA-256 do texto em UTF-8: a "impressão digital" usada para detectar edição concorrente."""
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def _iso(value: datetime | None) -> str | None:
+    """Data em texto ISO para o JSON (``None`` se vazia)."""
     return value.isoformat() if value else None
 
 
@@ -202,6 +208,7 @@ def _index(cur, note_id: str, body: str, source: str, now: datetime) -> None:
         (body, d["title"], d["title_norm"], d["preview"], json.dumps(d["frontmatter"]), _hash(body),
          d["search_text"], d["search_text"], d["words"], source, now, note_id),
     )
+    # Tags são sempre recalculadas do texto: apaga e reinsere (derivado, nunca editado à mão).
     cur.execute("DELETE FROM kurisu_note_tags WHERE note_id = %s", (note_id,))
     if d["tags"]:
         psycopg2.extras.execute_values(cur, "INSERT INTO kurisu_note_tags (note_id, tag) VALUES %s", [(note_id, t) for t in d["tags"]])
@@ -216,6 +223,7 @@ def _sync_people(cur, note_id: str, person_ids: list[str], had_people: bool) -> 
     """Ligar a nota às pessoas citadas com ``@[Nome](komi:id)`` (Memória da Komi). Falha da Komi não derruba o salvamento."""
     if not person_ids and not had_people:
         return
+    # SAVEPOINT: se a Komi falhar, desfaz só esta parte e a nota ainda é gravada (a transação principal segue viva).
     ok = True
     cur.execute("SAVEPOINT kurisu_people")
     try:
@@ -226,6 +234,7 @@ def _sync_people(cur, note_id: str, person_ids: list[str], had_people: bool) -> 
         ok = False
         cur.execute("ROLLBACK TO SAVEPOINT kurisu_people")
         logger.warning("Caderno: não consegui sincronizar as pessoas da nota %s com a Komi.", note_id, exc_info=True)
+    # `has_people` lembra que há vínculos a limpar mesmo se a sincronização falhou (tenta de novo na próxima edição).
     cur.execute("UPDATE kurisu_notes SET has_people = %s WHERE id = %s", (bool(person_ids) or (had_people and not ok), note_id))
 
 
@@ -238,6 +247,7 @@ def _sync_entity(cur, note_id: str, body: str) -> None:
 
 def _snapshot(cur, note: dict, new_source: str, now: datetime, force: bool = False) -> None:
     """Guardar o texto ATUAL (que vai ser substituído) como versão, se a regra pedir."""
+    # Quando guardar versão é decisão do motor puro `rules.should_snapshot` (tempo, troca de origem…).
     cur.execute("SELECT max(created_at) AS last FROM kurisu_note_versions WHERE note_id = %s", (note["id"],))
     last = cur.fetchone()["last"]
     if force or rules.should_snapshot(last, note.get("last_source"), new_source, now):
@@ -262,6 +272,7 @@ def _insert_note(cur, path: str, body: str, source: str, now: datetime, follow_t
 
 
 def _clean_source(source: str | None) -> str:
+    """Aceita só as origens conhecidas (web, hermes, agent, ai, git…); qualquer outra vira ``web``."""
     return source if source in rules.VALID_SOURCES else "web"
 
 
@@ -296,11 +307,13 @@ def create_note(title: str | None = None, folder: str = "", body: str | None = N
         return _err(err)
     now = rules.now_utc()
     with _cursor() as cur:
+        # Modelo só vale quando não veio texto: texto explícito do chamador sempre vence.
         if template and body is None:
             model = _find_template(cur, template)
             if not model:
                 return _err("Modelo não encontrado.")
             text = templates.render(model["body_md"], heading, now.astimezone(rules.SP))
+        # Nome repetido não é erro: vira "Nome (2).md".
         path = paths.unique_path(_taken(cur, wanted), wanted)
         note_id = _insert_note(cur, path, text, _clean_source(source), now)
         return {"status": "ok", "note": _full_by_id(cur, note_id)}
@@ -340,6 +353,7 @@ def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: b
         # Só as notas que estão DIRETO na pasta: as das subpastas aparecem ao abrir a subpasta.
         where.append("n.folder = %s")
         params.append(folder)
+    # Tag aninhada: filtrar "estudo" também traz "estudo/prova" (casa o nome exato OU o prefixo "estudo/").
     if tag:
         where.append("EXISTS (SELECT 1 FROM kurisu_note_tags t WHERE t.note_id = n.id AND (t.tag = %s OR left(t.tag, %s) = %s))")
         params += [tag, len(tag) + 1, tag + "/"]
@@ -348,6 +362,7 @@ def _where_notes(folder: str | None, tag: str | None, q: str | None, untagged: b
     if pinned:
         where.append("n.pinned")
     if q and q.strip():
+        # Busca em dois níveis: full-text do Postgres (palavras/prefixos) OU trecho literal normalizado (sem acento/caixa).
         tsq = rules.tsquery_prefix(q)
         nq = paths.normalize(q)
         if tsq:
@@ -375,6 +390,7 @@ def list_notes(folder: str | None = None, tag: str | None = None, q: str | None 
             f"SELECT {_LIST_COLS} FROM kurisu_notes n WHERE {where} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT %s OFFSET %s",
             [*params, limit + 1, offset],
         )
+        # Pede limit+1 linhas só para saber se há próxima página, sem um COUNT extra.
         rows = cur.fetchall()
         has_more = len(rows) > limit
         rows = rows[:limit]
@@ -406,10 +422,13 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             return _err("O texto da nota é grande demais.")
     now = rules.now_utc()
     with _cursor() as cur:
+        # lock=True (SELECT … FOR UPDATE): duas edições simultâneas da mesma nota esperam uma pela outra.
         row = _fetch(cur, note_id, lock=True)
         if not row:
             return _err("Nota não encontrada (ou está na lixeira).")
 
+        # Conflito = o cliente editou uma versão velha E o texto enviado não é igual ao atual.
+        # Se for igual ao atual é só um reenvio (fila offline), tratado como sucesso abaixo.
         if body_md is not None and base_hash != row["content_hash"] and _hash(body_md) != row["content_hash"]:
             copy_title = rules.conflict_title(paths.title_from_path(row["path"]), now)
             wanted = paths.join_path(row["folder"], paths.with_md(paths.safe_filename(copy_title)))
@@ -420,6 +439,7 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             return {"status": "conflict", "copy": copy, "note": _full(row, _tags_by_note(cur, [note_id]).get(note_id, [])),
                     "message": "A nota mudou em outro lugar. Guardei o que você escreveu numa cópia de conflito."}
 
+        # Só grava de fato se o texto mudou (reenvio idêntico não cria versão nem mexe em updated_at).
         today_words = None
         if body_md is not None and _hash(body_md) != row["content_hash"]:
             _snapshot(cur, row, source, now)
@@ -430,6 +450,7 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
                 today_words = _today_words(cur, now)
         if pinned is not None:
             cur.execute("UPDATE kurisu_notes SET pinned = %s WHERE id = %s", (bool(pinned), note_id))
+        # Renomear o arquivo pode reescrever links em outras notas; os números voltam para a UI avisar.
         stats = {"rewritten_links": 0, "rewritten_notes": 0}
         if title is not None and title.strip():
             res = _rename(cur, row, row["folder"], title, now)
@@ -496,6 +517,7 @@ def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follo
     err = paths.validate_path(wanted)
     if err:
         return _err(err)
+    # Mudar só a caixa ("limites" -> "Limites") não pode virar "Limites (2)" por colidir consigo mesma.
     if wanted.lower() == row["path"].lower():
         new_path = wanted  # só mudou a caixa das letras (ou nada)
     else:
@@ -527,6 +549,7 @@ def _rewrite_inbound(cur, note_id: str, new_path: str, now: datetime) -> tuple[i
     """
     inbound = links.inbound_targets(cur, note_id)
     n_links = n_notes = 0
+    # Percorre quem aponta para a nota renomeada.
     for source_id in sorted(inbound):  # ordem fixa: duas renomeações ao mesmo tempo não se travam
         row = _fetch(cur, source_id, lock=True)
         if not row:
@@ -554,6 +577,7 @@ def sync_name(note_id: str) -> dict:
         if not row:
             return _err("Nota não encontrada.")
         stem = paths.safe_filename(row["title"])
+        # Não renomeia se a nota não segue o título, se ainda é "Sem título" ou se o nome já bate (evita escrita à toa).
         if not row["follow_title"] or row["title"] in ("", "Sem título") or stem == paths.title_from_path(row["path"]):
             return {"status": "ok", "renamed": False, "note": _full_by_id(cur, note_id), "rewritten_links": 0, "rewritten_notes": 0}
         res = _rename(cur, row, row["folder"], row["title"], now, follow=True)
@@ -592,6 +616,7 @@ def delete_note(note_id: str) -> dict:
         cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = %s AND deleted_at IS NULL", (rules.now_utc(), note_id))
         if cur.rowcount == 0:
             return _err("Nota não encontrada.")
+        # Quem apontava para a nota na lixeira volta a ser link pendente (resolve de novo se ela for restaurada).
         links.release_links_to(cur, note_id)
     return {"status": "ok"}
 
@@ -675,6 +700,7 @@ def restore_version(note_id: str, version_id: str, base_hash: str) -> dict:
         v = cur.fetchone()
         if not v:
             return _err("Versão não encontrada.")
+        # force=True: o texto atual SEMPRE vira versão antes de voltar ao antigo — restaurar nunca perde nada.
         _snapshot(cur, row, "restore", now, force=True)
         _index(cur, note_id, v["body_md"], "restore", now)
         _sync_entity(cur, note_id, v["body_md"])
@@ -707,6 +733,7 @@ def get_tree(space: str | None = None) -> dict:
         wanted = rules.clean_space(space)
         cur.execute("SELECT id, folder FROM kurisu_notes WHERE deleted_at IS NULL")
         notes = [(r["id"], r["folder"]) for r in cur.fetchall()]
+        # Filtro de espaço Trabalho/Pessoal: a nota herda o espaço da pasta (ver rules.effective_space).
         if wanted:
             notes = [(i, f) for i, f in notes if rules.effective_space(f, spaces) == wanted]
         ids = {i for i, _ in notes}
@@ -722,6 +749,7 @@ def get_tree(space: str | None = None) -> dict:
                 by_note.setdefault(r["note_id"], []).append(r["tag"])
         cur.execute("SELECT count(*) AS n FROM kurisu_notes WHERE deleted_at IS NOT NULL")
         trash = cur.fetchone()["n"]
+        # "Sem tag" = total menos as notas que aparecem em by_note (têm ao menos uma tag).
         total = len(note_folders)
         root = sum(1 for f in note_folders if not f)
         return {"status": "ok", "folders": rules.build_folder_tree(note_folders, empty, rank, spaces),
@@ -761,6 +789,7 @@ def rename_folder(path: str, new_path: str) -> dict:
             return _err(err)
     if new_path == path:
         return {"status": "ok", "moved": 0}
+    # Mover para dentro de si mesma criaria um ciclo (A -> A/B), por isso é recusado.
     if new_path.startswith(path + "/"):
         return _err("Não dá para mover uma pasta para dentro dela mesma.")
     with _cursor() as cur:
@@ -770,6 +799,7 @@ def rename_folder(path: str, new_path: str) -> dict:
         if plan:
             cur.execute("SELECT lower(path) AS p FROM kurisu_notes WHERE deleted_at IS NULL AND lower(path) = ANY(%s) AND NOT (id = ANY(%s))",
                         ([p.lower() for _, p in plan], ids))
+            # Tudo-ou-nada: se QUALQUER nota colidir com uma existente no destino, nada é movido.
             clash = cur.fetchone()
             if clash:
                 return _err("Já existe uma nota com o mesmo nome na pasta de destino.")
@@ -789,6 +819,7 @@ def rename_folder(path: str, new_path: str) -> dict:
         for r in cur.fetchall():
             cur.execute("DELETE FROM kurisu_folders WHERE path = %s", (r["path"],))
             cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path + r["path"][len(path):],))
+        # Pasta vazia (sem notas) também precisa existir no destino, senão sumiria ao renomear.
         if not plan:
             cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path,))
         _move_folder_prefs(cur, path, new_path)
@@ -841,6 +872,7 @@ def set_tree_order(kind: str, parent: str, ordered: list[str]) -> dict:
             err = paths.validate_folder(it)
             if err:
                 return _err(err)
+    # Regrava a lista inteira (posições 0..n-1) em vez de "inserir no meio": simples e sem buracos.
     with _cursor() as cur:
         for pos, it in enumerate(items):
             if kind == "folder":
@@ -876,6 +908,7 @@ def set_folder_space(path: str, space: str | None) -> dict:
     with _cursor() as cur:
         if not _folder_exists(cur, path):
             return _err("Pasta não encontrada.")
+        # None = voltar a herdar: limpa o espaço e, se a linha ficou sem nenhuma preferência, apaga a linha.
         if space is None:
             cur.execute("UPDATE kurisu_folder_prefs SET space = NULL WHERE path = %s", (path,))
             cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = %s AND position IS NULL AND space IS NULL", (path,))
@@ -895,6 +928,7 @@ def delete_folder(path: str, confirm: bool = False) -> dict:
         notes = _notes_in_folder(cur, path)
         if notes and not confirm:
             return _err(f"A pasta tem {len(notes)} nota(s). Confirme para mandá-las para a lixeira.")
+        # Apagar pasta nunca destrói notas: vão para a lixeira e podem ser restauradas.
         if notes:
             cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = ANY(%s)", (rules.now_utc(), [n["id"] for n in notes]))
             for n in notes:
@@ -909,6 +943,7 @@ def delete_folder(path: str, confirm: bool = False) -> dict:
 
 def search_notes(q: str, limit: int = 20, space: str | None = None) -> dict:
     """Busca por texto no título e no corpo (sem diferenciar acento nem maiúsculas), com trecho em volta."""
+    # Sem termo pesquisável (vazio/só símbolos) devolve lista vazia em vez de varrer o banco inteiro.
     tsq = rules.tsquery_prefix(q or "")
     if not tsq:
         return {"status": "ok", "items": []}
@@ -921,6 +956,7 @@ def search_notes(q: str, limit: int = 20, space: str | None = None) -> dict:
                   FROM kurisu_notes n
                  WHERE n.deleted_at IS NULL AND (n.search_vec @@ to_tsquery('portuguese', %s) OR strpos(n.search_text, %s) > 0)
                    {"" if in_folders is None else "AND n.folder = ANY(%s)"}
+                 -- Mais relevante primeiro; empate resolvido pela nota editada mais recentemente.
                  ORDER BY rank DESC, n.updated_at DESC LIMIT %s""",
             (tsq, tsq, nq, *([] if in_folders is None else [in_folders]), max(1, min(limit, 100))))
         rows = cur.fetchall()
@@ -936,6 +972,7 @@ def quick_find(q: str = "", limit: int = 20, space: str | None = None) -> dict:
         in_folders = _space_folders(cur, space)
         extra = "" if in_folders is None else " AND folder = ANY(%s)"
         tail = [] if in_folders is None else [in_folders]
+        # Com texto: títulos que COMEÇAM com ele vêm antes dos que apenas o contêm.
         if nq:
             cur.execute(f"""SELECT id, title, path FROM kurisu_notes WHERE deleted_at IS NULL AND strpos(title_norm, %s) > 0{extra}
                            ORDER BY (strpos(title_norm, %s) = 1) DESC, updated_at DESC LIMIT %s""", (nq, *tail, nq, limit))
