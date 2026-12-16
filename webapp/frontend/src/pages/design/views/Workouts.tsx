@@ -36,6 +36,7 @@ export interface WorkoutsViewProps {
 
 /** Lista de treinos (cartões ou linhas) com filtros e busca; se `detailId` existe, mostra o detalhe. */
 export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, onBack, onNew, onEdit, onDelete, onStart, showPR, showKcal, externalQuery }: WorkoutsViewProps) {
+  // `c` guarda busca, filtros, agrupamento e ordenação; mexer no detalhe não zera nada disso (o componente continua montado).
   const c = useCollection(workoutSchema, workouts, { today })
   const [ui, setUi] = usePrefs<{ view: CollectionView }>('hayate-ui', { view: 'grid' })
   const [filters, setFilters] = useState(false)
@@ -51,6 +52,7 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
   // A busca da barra superior chega como objeto com `nonce`: o nonce muda a cada envio, mesmo repetindo o texto.
   useEffect(() => { if (externalQuery) c.setQ(externalQuery.q) }, [externalQuery?.nonce]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Com um treino aberto, mostra o detalhe no lugar da lista.
   const detail = detailId !== null ? workouts.find((w) => w.id === detailId) : undefined
   if (detail) return <Page><WorkoutDetail w={detail} today={today} tab={tab} onTab={onTab} onBack={onBack} onEdit={onEdit} onDelete={onDelete} onStart={onStart} /></Page>
 
@@ -99,6 +101,7 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
 }
 
 /** Detalhe de um treino; o rótulo dos blocos muda conforme o tipo (parciais, exercícios ou blocos). */
+// Detalhe do treino com abas (visão geral, atividade e notas). Os dados são fictícios e derivados do treino.
 function WorkoutDetail({ w, today, tab, onTab, onBack, onEdit, onDelete, onStart }: { w: Workout; today: string; tab: string; onTab: (t: string) => void; onBack: () => void; onEdit: (w: Workout) => void; onDelete: (w: Workout) => void; onStart: (w: Workout) => void }) {
   const t = TYPE_META[w.type]
   const blocks = workoutBlocks(w)

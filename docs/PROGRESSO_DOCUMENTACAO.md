@@ -208,3 +208,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 29 (frontend): design/views/{WorkoutForm,Widgets}
 - lote 30 (frontend): kaguya/FilterBuilder (design/views/Components já documentado)
 - lote 31 (frontend): kaguya/screens/Calendar
+- lote 32 (frontend): frieren/AddBookForm, design/views/Workouts

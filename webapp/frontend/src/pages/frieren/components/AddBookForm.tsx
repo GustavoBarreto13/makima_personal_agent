@@ -14,12 +14,15 @@ import type { BookStatus, GoogleBook } from '../types'
 // Os mesmos status iniciais do shell antigo, mais "Na estante" (tenho o livro, ainda não comecei).
 const INITIAL: BookStatus[] = ['quero_ler', 'lendo', 'estante', 'wishlist', 'lido']
 
+// Modal de adicionar livro; `initialTitle` pré-preenche a busca (vem da linha rápida). Ao salvar, recarrega a biblioteca e fecha.
 export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: string; onClose: () => void }) {
   const frieren = useFrieren()
   const [query, setQuery] = useState(initialTitle)
   const [results, setResults] = useState<GoogleBook[]>([])
   const [searching, setSearching] = useState(false)
+  // `searched` = já buscou ao menos uma vez (para só mostrar "nada encontrado" depois de uma busca de verdade).
   const [searched, setSearched] = useState(false)
+  // Edição escolhida na lista do Google; null = adicionar só pelo título digitado.
   const [selected, setSelected] = useState<GoogleBook | null>(null)
   const [status, setStatus] = useState<BookStatus>('quero_ler')
   // Formato (físico, e-book, audiobook, mangá/HQ) e a unidade em que o progresso será contado.
@@ -31,6 +34,7 @@ export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: str
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  // Busca no Google Books; falha de rede não bloqueia: o usuário ainda pode adicionar pelo título.
   const search = async () => {
     const q = query.trim()
     if (!q || searching) return
@@ -45,6 +49,7 @@ export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: str
     }
   }
 
+  // Valida e grava o livro. Só manda os metadados do Google se uma edição foi escolhida.
   const add = async () => {
     const title = (selected?.title ?? query).trim()
     if (!title) { setError('Digite o título do livro.'); return }
@@ -77,11 +82,13 @@ export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: str
       onClose()
     } catch (e) {
       // A mensagem do servidor já diz o motivo (ex.: "já está no catálogo").
+      // `replace` tira tags HTML que algum erro do servidor possa trazer, para o texto aparecer limpo.
       setError(e instanceof Error ? e.message.replace(/<[^>]+>/g, '') : 'Não foi possível adicionar. Tente de novo.')
       setSaving(false)
     }
   }
 
+  // `dirty` avisa o Modal para confirmar antes de fechar se já houve digitação ou escolha.
   return (
     <Modal
       title="Adicionar livro"
