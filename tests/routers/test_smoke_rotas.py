@@ -29,7 +29,7 @@ from starlette.routing import Match
 
 from webapp.backend.main import app
 
-from tests.routers._rotas import CASOS, METODOS_COM_CORPO, achatar_rotas
+from tests.routers._rotas import CASOS, METODOS_COM_CORPO, ROTAS_FALHA_FECHADA, achatar_rotas
 from tests.routers.conftest import agentes_falsos, valor_falso_para
 
 # Erros que significam apenas "o dublê devolveu um dado de mentira que o handler não esperava"
@@ -107,6 +107,8 @@ def test_rota_exige_login(caso, client_anonimo):
     corpo = {} if caso.metodo in METODOS_COM_CORPO else None
     resposta = client_anonimo.request(caso.metodo, caso.concreto, json=corpo)
     if caso.publica:
-        assert resposta.status_code not in (404, 405), f"{caso.id} (pública) não existe"
+        # Falha fechada: sem token configurado a rota devolve 404 de propósito; só o 405 (método errado) denuncia rota ausente.
+        proibidos = (405,) if caso.id in ROTAS_FALHA_FECHADA else (404, 405)
+        assert resposta.status_code not in proibidos, f"{caso.id} (pública) não existe"
     else:
         assert resposta.status_code == 401, f"{caso.id} respondeu {resposta.status_code} sem login"
