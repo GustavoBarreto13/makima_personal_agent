@@ -13,8 +13,10 @@ import type { PendingItem, SyncMerge, SyncPreview, SyncStatus } from '../types'
 
 type TabId = 'pending' | 'preview' | 'activity'
 
+// Extrai a mensagem de um erro desconhecido; usa o texto padrão quando não há mensagem útil.
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
+/** Resume em uma frase quais pastas do vault são espelhadas e quais são somente leitura. */
 function scopeText(st: SyncStatus): string {
   const inc = st.include.length ? `Pastas espelhadas: ${st.include.join(', ')}` : 'Todo o vault'
   return st.readonly.length ? `${inc} · somente leitura: ${st.readonly.join(', ')}` : inc
@@ -53,6 +55,7 @@ function PreviewBlock({ data, onOpenNote }: { data: SyncPreview; onOpenNote: (id
   )
 }
 
+/** Diálogo da sincronização Git com o Obsidian: pendências, prévia da 1ª sincronização e atividade. */
 export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpenNote: (id: string) => void }) {
   const { st, error, reload, setWatching } = useSync()
   const [busy, setBusy] = useState(false)
@@ -62,10 +65,12 @@ export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpe
   const [preview, setPreview] = useState<SyncPreview | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  // Garante que a prévia automática rode só uma vez por abertura do diálogo.
   const autoPreview = useRef(false)
 
   useEffect(() => { void reload(); setWatching(true); return () => setWatching(false) }, [reload, setWatching])
 
+  // Consulta o repositório sem gravar nada, para mostrar o que a sincronização faria.
   const loadPreview = useCallback(async () => {
     setPreviewBusy(true); setPreviewError(null)
     try { setPreview(await kurisuApi.syncPreview()) } catch (e) { setPreviewError(errorText(e, 'Não consegui consultar o repositório.')) } finally { setPreviewBusy(false) }
@@ -77,17 +82,21 @@ export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpe
     if (needsPreview && !autoPreview.current) { autoPreview.current = true; void loadPreview() }
   }, [needsPreview, loadPreview])
 
+  // Fecha o diálogo antes de abrir a nota, para não ficar por cima dela.
   const open = (id: string) => { onClose(); onOpenNote(id) }
 
+  // Liga a sincronização; a mensagem devolvida pelo servidor aparece como aviso.
   const connect = async () => {
     setBusy(true); setNote(null); setConnectError(null)
     try { const r = await kurisuApi.syncConnect(true); setNote(r.message); await reload() } catch (e) { setConnectError(errorText(e, 'Não foi possível conectar.')) } finally { setBusy(false) }
   }
+  // Desligar pede confirmação, mas não apaga notas nem arquivos.
   const disconnect = async () => {
     if (!(await confirm({ title: 'Desligar a sincronização?', body: 'Nada mais é enviado nem importado. As notas e os arquivos continuam onde estão.', confirmLabel: 'Desligar' }))) return
     setBusy(true)
     try { await kurisuApi.syncConnect(false); setNote(null); autoPreview.current = false; await reload() } catch (e) { toast(errorText(e, 'Não foi possível desligar.'), { tone: 'error' }) } finally { setBusy(false) }
   }
+  // Dispara um ciclo manual; se já houver um em andamento, só avisa. Zera a prévia, que ficou velha.
   const runNow = async () => {
     setBusy(true)
     try {
@@ -98,6 +107,7 @@ export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpe
     } catch (e) { toast(errorText(e, 'Não foi possível sincronizar agora.'), { tone: 'error' }) } finally { setBusy(false) }
   }
 
+  // Em conflito de mesclagem, escolhe qual lado vence: o Caderno (ours) ou o Obsidian (theirs).
   const restoreMerge = async (m: SyncMerge, side: 'ours' | 'theirs') => {
     try {
       await kurisuApi.syncRestoreMerge(m.id, side)
@@ -106,6 +116,7 @@ export function SyncDialog({ onClose, onOpenNote }: { onClose: () => void; onOpe
     } catch (e) { toast(errorText(e, 'Não foi possível voltar a essa versão.'), { tone: 'error' }) }
   }
 
+  // Escolhe o conteúdo conforme o estado: erro, carregando, não configurado, desligado ou ativo.
   const body = () => {
     if (error && !st) return <ErrorState hint={error} onRetry={() => void reload()} />
     if (!st) return <LoadingState label="Lendo o estado…" />
