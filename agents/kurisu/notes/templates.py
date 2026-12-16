@@ -24,9 +24,12 @@ from agents.kurisu.notes import vault_layout
 
 TEMPLATES_FOLDER = vault_layout.folder("modelos")   # KURISU_FOLDER_MODELOS (padrão "Modelos")
 DAILY_FOLDER = vault_layout.folder("diario")   # KURISU_FOLDER_DIARIO (padrão "Notas do dia")
+# Nome do modelo usado ao criar a nota do dia (precisa existir em `SEED`).
 DAILY_TEMPLATE = "Nota do dia"
 
+# Casa {{title}}, {{date}} e {{time}}, com formato opcional depois dos dois-pontos ({{date:DD/MM/YYYY}}).
 _VAR_RE = re.compile(r"\{\{\s*(title|date|time)(?::([^{}\n]+?))?\s*\}\}")
+# Os únicos tokens de formato aceitos; qualquer outro texto do formato fica como está (ex.: "/" e "-").
 _FMT_RE = re.compile(r"YYYY|MM|DD|HH|mm")
 
 _DEFAULT_FORMAT = {"date": "YYYY-MM-DD", "time": "HH:mm"}
@@ -34,6 +37,7 @@ _DEFAULT_FORMAT = {"date": "YYYY-MM-DD", "time": "HH:mm"}
 
 def format_datetime(fmt: str, when: datetime) -> str:
     """Aplicar um formato simples (``YYYY MM DD HH mm``) a uma data/hora."""
+    # Valores já formatados com zeros à esquerda; a regex troca cada token de uma vez (evita que "MM" e "mm" se confundam).
     parts = {
         "YYYY": f"{when.year:04d}", "MM": f"{when.month:02d}", "DD": f"{when.day:02d}",
         "HH": f"{when.hour:02d}", "mm": f"{when.minute:02d}",
@@ -46,9 +50,11 @@ def render(body: str, title: str, now_local: datetime) -> str:
     def swap(m: re.Match) -> str:
         """Calcula o valor de uma variável ``{{…}}`` achada no modelo."""
         kind, fmt = m.group(1), m.group(2)
+        # Título não tem formato; data/hora usam o formato pedido ou o padrão.
         if kind == "title":
             return title
         return format_datetime((fmt or _DEFAULT_FORMAT[kind]).strip(), now_local)
+    # `body or ""` protege modelo vazio (None) sem quebrar.
     return _VAR_RE.sub(swap, body or "")
 
 
