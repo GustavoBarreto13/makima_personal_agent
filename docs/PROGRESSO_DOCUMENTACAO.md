@@ -53,3 +53,4 @@ Critérios: módulo `.py` com docstring; toda função/classe pública (inclusiv
 - Journal AGENTS.md lido: módulos, 26 tools (+CHAT_TOOLS), 13 tabelas (journal_*), deep links e funções citadas batem com o código; sem correções.
 - Marin AGENTS.md lido: constantes (JIKAN_DELAY, blacklist, 23 min), schema/ALTERs, rewatch, job de 6h, MAL env e funções citadas batem; sem correções. Faltam: kurisu, nami, frieren, akane, kaguya.
 - Nami AGENTS.md lido: 67 tools do toolset batem; get_installment_detail/get_card_installments marcadas como só-webapp; ACCOUNTS legado explicado; jobs (08:30/09:00/dia 1 08:00), categorias e mapa de tipos de empréstimo conferem. Faltam: kurisu, frieren, akane, kaguya.
+- Frieren AGENTS.md lido: 17 tools, status, funções/jobs/rotas/scripts citados batem; corrigidos tipos/particionamento herdados do BigQuery e apontada a releitura no fluxo de log_reading. Faltam: kurisu, akane, kaguya.

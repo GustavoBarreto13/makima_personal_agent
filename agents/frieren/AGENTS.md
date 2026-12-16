@@ -260,6 +260,8 @@ volume — o nome do parâmetro é histórico); as mensagens falam a unidade ("c
 6. Insere em `reading_logs`
 7. Atualiza `status → "lendo"` se o livro estava em outro status — preserva `date_started` original via `COALESCE`
 
+> Em livro já `lido` (ou com posição menor que a última), a sessão pode abrir uma **releitura** (nova rodada, `cycle`): os passos 3–5 passam a olhar só os logs da rodada ativa. Ver "Releitura" abaixo.
+
 ---
 
 ### `get_current_reading()`
