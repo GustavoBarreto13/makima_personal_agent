@@ -122,16 +122,21 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const create = async () => {
     const cleanTitle = f.title.trim()
     if (!cleanTitle) { toast('Escreva o título da tarefa.', { tone: 'error' }); return }
+    // Regra geral abaixo: o que o usuário preencheu nos campos vence; o que foi digitado
+    // no título (`@lista`, `amanhã`, `!alta`…) só preenche o que ficou vazio.
     const tokenProject = resolveProject(f.place, k.projects)
     const finalProject = projectTouched ? projectId : (tokenProject ?? projectId)
     const finalDue = effDue
     const finalStart = start || (due ? '' : f.dueTime ?? '')
     const finalDuration = duration || (f.duration && f.duration > 0 ? Math.round(f.duration) : 0)
     const finalTags = [...new Set([...tags, ...f.tags])]
+    // Recorrência: o seletor tem prioridade; senão vale a regra falada no título ("toda sexta")
     const recurrence = repeat !== 'none' && repeat !== 'custom' && finalDue ? { rrule: withEnd(ruleFor(repeat, finalDue), seriesEnd), mode } : f.recur ? { rrule: f.recur.rule, mode: f.recur.mode } : undefined
     if (repeat !== 'none' && !finalDue) { toast('Defina uma data de vencimento antes de repetir.', { tone: 'error' }); return }
     if (f.place && tokenProject === undefined && !projectTouched) toast(`Não achei a lista “${f.place}”. A tarefa foi para a lista escolhida.`)
 
+    // A criação acontece em etapas porque a API de criação não aceita todos os campos:
+    // 1) cria a tarefa; 2) PATCH com duração/GTD/contexto; 3) bloco de horário; 4) subtarefas e Meu Dia.
     setSaving(true)
     try {
       const body: Parameters<typeof kaguyaApi.createTask>[0] = { title: cleanTitle, type }
@@ -162,8 +167,10 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
         const e = end ? Math.max(timeToMin(end), s + 15) : s + (finalDuration || 30)
         await kaguyaApi.setTimeBlock(id, { start_at: localISO(finalDue, s), end_at: localISO(finalDue, e) })
       }
+      // Subtarefas são tarefas filhas criadas uma a uma, na mesma lista da mãe
       for (const s of subs) await kaguyaApi.createTask({ title: s, parent_id: id, project_id: finalProject })
       if (myDay) await kaguyaApi.addToMyDay(id)
+      // Lembra a última coluna escolhida naquela lista para a próxima tarefa
       if (finalProject && columnId !== null && !targets) { try { localStorage.setItem(colKey(finalProject), String(columnId)) } catch { /* sem armazenamento */ } }
 
       k.reload()
