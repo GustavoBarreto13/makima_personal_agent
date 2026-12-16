@@ -9,6 +9,7 @@ import { fmtDateLong } from '../../../design/core/format'
 import { violetApi } from '../violetApi'
 import type { Emotion, EmotionLog } from '../types'
 
+// Rascunho do registro enquanto o formulário está aberto; números e textos vazios viram null só na hora de salvar.
 interface Draft {
   emotion_id: number | null
   intensity: number
@@ -40,11 +41,12 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
   onClose: () => void
   onSaved: (log: EmotionLog) => void
 }) {
-  const [emotions, setEmotions] = useState<Emotion[]>([])
-  const [step, setStep] = useState(0)
-  const [custom, setCustom] = useState('')
+  const [emotions, setEmotions] = useState<Emotion[]>([])  // catálogo de emoções (as padrão + as criadas pelo usuário)
+  const [step, setStep] = useState(0)                      // índice da etapa atual (0 a 3)
+  const [custom, setCustom] = useState('')  // texto digitado em "Outra emoção…"
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Estado inicial: valores do registro editado ou, se for novo, intensidade 5 (meio da escala) e o resto vazio.
   const [d, setD] = useState<Draft>(() => ({
     emotion_id: log?.emotion_id ?? null,
     intensity: log?.intensity ?? 5,
@@ -53,6 +55,7 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
     adaptive_response: log?.adaptive_response ?? '',
     reappraised_intensity: log?.reappraised_intensity ?? null,
   }))
+  // "Sujo" = há algo a perder ao fechar. Em registro novo, só depois de escolher emoção ou escrever a situação; ao editar, sempre pergunta.
   const dirty = !log ? d.emotion_id !== null || !!d.situation : true
 
   // Carrega o catálogo de emoções; falha silenciosa (o formulário ainda abre, só sem a lista).
@@ -99,6 +102,7 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
     }
   }
 
+  // Na última etapa o botão principal salva; nas outras, avança.
   const last = step === STEPS.length - 1
   return (
     <Modal
@@ -123,6 +127,7 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
       <div className="vl-stepbar" aria-hidden="true">{STEPS.map((s, i) => <span key={s} className={i <= step ? 'vl-on' : undefined} />)}</div>
       {error && <p className="vl-error" role="alert">{error}</p>}
 
+      {/* Uma etapa por vez: 0 emoção+intensidade · 1 situação · 2 pensamento automático · 3 resposta adaptativa. */}
       {step === 0 && (
         <>
           <Field label="Emoção">

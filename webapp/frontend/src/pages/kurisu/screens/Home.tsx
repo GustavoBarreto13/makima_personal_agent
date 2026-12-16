@@ -11,15 +11,18 @@ import { useLoad } from '../lib/useLoad'
 import { AskDialog } from '../components/AskDialog'
 import type { NoteSummary } from '../types'
 
+/** Tela inicial do Caderno: convite para continuar, notas fixadas e recentes. */
 export function Home() {
   const k = useKurisu()
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState(false)  // controla o diálogo "Perguntar às notas"
   const { state, retry } = useLoad(() => kurisuApi.home(k.prefs.space), [k.rev, k.listRev, k.prefs.space])
 
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
+  // recent/pinned: resumos das notas; counts: totais para decidir o estado vazio e o texto do cabeçalho.
   const { recent, pinned, counts } = state.data
 
+  // Caderno vazio: mostra só o convite para criar a primeira nota.
   if (counts.notes === 0) {
     return (
       <Page>
@@ -85,6 +88,7 @@ function ContinueCard({ note: n }: { note: NoteSummary }) {
   )
 }
 
+/** Grade de cartões de notas (título, trecho e metadados); um clique abre a nota. */
 function NoteGrid({ notes }: { notes: NoteSummary[] }) {
   const k = useKurisu()
   return (

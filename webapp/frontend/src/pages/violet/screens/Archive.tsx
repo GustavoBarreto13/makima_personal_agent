@@ -14,9 +14,12 @@ import { makeArchiveSchema, type ArchiveItem } from '../lib/schemas'
 import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
 
+// Lista vazia fixa: usar sempre a mesma referência evita recriar o array (e re-renderizar) a cada render.
 const NONE: ArchiveItem[] = []
 
+/** Cabeçalho de um mês na lista: o nome ("julho de 2026") é separado em mês em maiúscula + ano, com a contagem ao lado. */
 export function MonthHeader({ name, count, noun }: { name: string; count: number; noun: [string, string] }) {
+  // Separa "mês de ano" em dois grupos; se o texto não tiver esse formato, mostra o nome como veio.
   const m = /^(.+) de (\d{4})$/.exec(name)
   return (
     <div className="vl-monthhead">
@@ -27,16 +30,18 @@ export function MonthHeader({ name, count, noun }: { name: string; count: number
   )
 }
 
+/** Tela do Arquivo: lista dos dias escritos, com busca no texto inteiro e filtros da coleção. */
 export function Archive() {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.entries(), [v.rev])
+  // O esquema da coleção (campos, filtros, agrupamento por mês) é montado uma vez só.
   const schema = useMemo(() => makeArchiveSchema(), [])
+  // hits: resultado da busca no servidor (null = sem busca ativa, usa a lista normal).
   const [hits, setHits] = useState<ArchiveItem[] | null>(null)
   const all = state.status === 'ok' ? state.data : NONE
   const c = useCollection(schema, hits ?? all, { today: v.today })
   const [filters, setFilters] = useState(false)
 
-  // Busca no texto inteiro: o servidor devolve os dias que batem; marcamos `hit` para a busca local deixá-los passar.
   // Busca vinda do topo da página (AppShell).
   useEffect(() => {
     const on = (e: Event) => c.setQ(String((e as CustomEvent).detail ?? ''))
@@ -44,6 +49,8 @@ export function Archive() {
     return () => window.removeEventListener('violet:search', on)
   }, [c])
 
+  // Busca no texto inteiro: o servidor devolve os dias que batem; marcamos `hit` para a busca local deixá-los passar.
+  // Só dispara com 2+ letras e espera 250 ms parado (debounce); `live` descarta resposta de uma busca já substituída.
   const q = c.state.q.trim()
   useEffect(() => {
     if (q.length < 2) { setHits(null); return }
@@ -64,7 +71,9 @@ export function Archive() {
         renderCard={() => null}
         renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['dia', 'dias']} />}
         renderRow={(e) => {
+          // Data local do dia (parseISODate evita o deslocamento de fuso que new Date("AAAA-MM-DD") causaria).
           const d = parseISODate(e.date)
+          // Abre o dia na tela de escrever; o card inteiro é clicável e também responde a Enter (acessibilidade).
           const open = () => v.goto({ view: 'write', date: e.date })
           return (
             <div key={e.date} className="vl-day" role="link" tabIndex={0} onClick={open} onKeyDown={(k) => { if (k.key === 'Enter') open() }}>

@@ -222,3 +222,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 42 (frontend): design/widgets/{shared,ReadingWidgets}.tsx, yato/YatoShell.tsx (tsc ok; yato+design 31 arq/474 testes)
 - verificação backend: base 2a316c1 = 19 falhas/12 erros/366 pulados; atual = 16/23/355. Diferença (11 testes de resumo da Komi e chat: pulado→erro) vem de um .env no repo-pai carregado por load_dotenv (coordinator/main.py), não do código; todas as falhas restantes são conexão com Postgres
 - lote 43 (frontend): nami/components/LoanForms.tsx, marin/screens/AnimeDetail.tsx (tsc ok; nami+marin 18 arq/235 testes)
+- lote 44 (frontend): violet/screens/Archive.tsx (comentário de busca recolocado), violet/components/EmotionForm.tsx, kurisu/screens/Home.tsx (tsc ok; violet+kurisu 32 arq/197 testes)
