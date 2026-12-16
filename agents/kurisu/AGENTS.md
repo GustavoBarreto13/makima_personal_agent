@@ -7,8 +7,11 @@ Ela consulta a base de conhecimento curada do usuário — a wiki pessoal **"Kno
 Karpathy"** (mantida via skill `obsidian-wiki`) — e responde perguntas ancoradas nela.
 
 Persona **única** no v1: direta, rigorosa, levemente sarcástica, mas dedicada ao
-crescimento intelectual do usuário. Opera em **modo somente leitura** — recupera e
-responde, nunca cria nem edita notas.
+crescimento intelectual do usuário. Sobre a **wiki** opera em **modo somente leitura** — recupera e
+responde, nunca cria nem edita as páginas dela. (O **Caderno** é outra coisa: no host MCP o domínio `kurisu` também
+expõe `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` — `agents/kurisu/caderno_tools.py` — e
+`anotar_no_item` — `item_note_tools.py`; todas só **acrescentam**, nunca apagam. O `kurisu_agent` ADK do coordinator segue só com
+`buscar_na_base`.)
 
 > A spec completa é a **027** (`specs/027-kurisu-knowledge-base/spec.md`). A **028**
 > (`specs/028-kurisu-unified-memory/`) estende a memória da Kurisu para os dados do
@@ -201,7 +204,8 @@ Testes: `tests/agents/test_kurisu_counsel.py` (peças puras do conselho), `tests
 | `embeddings.py` | cliente do `makima-embed` (serviço interno em `services/makima_embed/`) |
 | `exporters.py` / `indexer.py` | Postgres → `rag_chunks`, incremental por hash, advisory lock 85085, trava anti‑catástrofe ≤ 50% por domínio; ficam de fora `journal_unsaid`, espaço `work`, `00 Inbox`, `90 Sistema`, modelos |
 | `search.py` | HNSW (cosseno) + FTS `portuguese`/`simple` fundidos por RRF (k=60); `score` ∈ [0,1] = cosseno; `domain=None` na biblioteca; sem embeddings cai para só texto (`motor="fts"`) |
-| `querylog.py` / `metrics.py` | log de buscas (só hash da pergunta), agregado diário, perguntas‑ouro (`tests/fixtures/rag_golden.yaml`), avisos `kurisu_rag_qualidade`/`kurisu_rag_desempenho` |
+| `metrics.py` | agregado diário das buscas (lê o log do `querylog.py`), perguntas‑ouro (`tests/fixtures/rag_golden.yaml`), avisos `kurisu_rag_qualidade`/`kurisu_rag_desempenho` |
+| `facade.py` | escolhe o motor por `RAG_BACKEND` (`vertex`/`shadow`/`local`); `tools.py` chama só ela |
 | `external_tools.py` | `/mcp/rag/` (`rag_search`, `rag_read_note`, `rag_status`): só a biblioteca por padrão |
 
 Rotas: `POST /api/rag/search` (Bearer `RAG_API_TOKENS`), `GET /api/rag/healthz` (pública), `/api/kurisu/rag/{status,sync,inspect,performance,eval}` (sessão). CLI: `python -m scripts.qmd "pergunta"`, `scripts.sync_local_rag`, `scripts.eval_local_rag`. Jobs: `sync_local_rag` (30 min), `rag_daily_metrics` (00:15), `rag_weekly_eval` (domingo 06:00).
@@ -381,7 +385,7 @@ memória das notas** ("o que eu sei/anotei sobre X?"). Perguntas fora desse dom�
 ## Escopo v1 (o que **não** faz)
 
 - Sem os modos Tutora/Amiga (cortados — persona única no v1).
-- Sem escrita de qualquer tipo (somente leitura).
+- O `kurisu_agent` (ADK) não escreve em nada; escrita só pelas tools do Caderno no host MCP (ver o topo), que apenas acrescentam.
 - Sem indexar o vault Obsidian geral nem a camada `raw/` — só a `wiki/` curada.
-- Sem os dados do Postgres (diário/finanças/mídia) — isso é a **spec 028**.
+- Os dados do Postgres (diário/finanças/mídia) entram pela memória operacional (**spec 028**, parcial) e pelo RAG local (spec 085); a `buscar_na_base` descrita aqui é a do Vertex/wiki.
 - Cross-agent com a Kaguya (sugerir tarefa de estudo ao detectar gap) — gancho futuro.
