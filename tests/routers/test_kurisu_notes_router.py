@@ -380,7 +380,7 @@ def test_aceite_com_nota_mudada_passa_como_200_conflict(client_logado, monkeypat
 def test_stats_e_grafo_repassam_parametros_e_validam(client_logado, monkeypatch):
     visto = []
     monkeypatch.setattr(router_mod.stats, "get_stats_payload", lambda y, m, space="all": visto.append(("stats", y, m, space)) or {"status": "ok"})
-    monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d, space="all": visto.append(("graph", n, d, space)) or {"status": "ok"})
+    monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d, space="all", **kwargs: visto.append(("graph", n, d, space)) or {"status": "ok"})
     assert client_logado.get("/api/kurisu/stats?year=2026&month=3").status_code == 200
     assert client_logado.get("/api/kurisu/stats").status_code == 200
     assert client_logado.get("/api/kurisu/graph?note_id=n1&depth=2").status_code == 200
@@ -390,6 +390,10 @@ def test_stats_e_grafo_repassam_parametros_e_validam(client_logado, monkeypatch)
     assert client_logado.get("/api/kurisu/graph?space=personal").status_code == 200
     assert visto[-2:] == [("stats", 0, None, "work"), ("graph", None, 1, "personal")]
     assert client_logado.get("/api/kurisu/stats?month=13").status_code == 422
+    assert client_logado.get("/api/kurisu/graph?mode=invalid").status_code == 422
+    monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d, **kw: {"status": "ok", **kw})
+    res = client_logado.get("/api/kurisu/graph?mode=tags&tag=estudo%2Fia")
+    assert res.json() == {"status": "ok", "mode": "tags", "tag": "estudo/ia", "space": "all"}
     assert client_logado.get("/api/kurisu/graph?depth=9").status_code == 422
 
 

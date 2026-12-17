@@ -27,6 +27,7 @@ from agents.komi.tools_stats import MESES, compute_streaks, period_bounds
 
 # Quantas notas/arestas o grafo devolve no máximo (o desenho fica ilegível e pesado acima disso).
 GRAPH_MAX_NODES = 400
+GRAPH_MAX_TAGS = 150
 # Máximo de "saltos" a partir da nota central no grafo local (mais que isso vira o grafo inteiro).
 GRAPH_MAX_DEPTH = 3
 # Quantos itens cada ranking (mais linkadas, tags, pastas...) mostra.
@@ -286,7 +287,8 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
 
 
 def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str | None = None, depth: int = 1,
-                limit: int = GRAPH_MAX_NODES) -> dict:
+                limit: int = GRAPH_MAX_NODES, mode: str = "notes",
+                tags: tuple[tuple[str, str], ...] = (), tag: str | None = None) -> dict:
     """Montar o grafo (função pura): nós com grau, arestas únicas e o recorte pedido.
 
     Sem ``center``: as ``limit`` notas mais ligadas (empate: título). Com ``center``: a nota e os vizinhos até
@@ -297,7 +299,10 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
         edges: ``[(origem, destino)]``; pares repetidos, autoligações e pontas desconhecidas são ignorados.
         center: Id da nota central (grafo local).
         depth: Saltos a partir do centro (1 a ``GRAPH_MAX_DEPTH``).
-        limit: Máximo de nós.
+        limit: Máximo de notas. Tags têm orçamento próprio.
+        mode: notes (citações), tags (associações) ou all (ambas).
+        tags: Pares (nota, tag sem cerquilha).
+        tag: Tag central, alternativa a center.
 
     Returns:
         ``{nodes: [{id, title, folder, degree, center}], edges: [{source, target}], truncated}``.
@@ -312,7 +317,7 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
     vistas: set[tuple[str, str]] = set()
     arestas: list[tuple[str, str]] = []
     # Limpa as arestas: ignora autoligação, ponta desconhecida e par repetido.
-    for a, b in edges:
+    for a, b in (edges if mode != "tags" else ()):
         if a == b or a not in por_id or b not in por_id or (a, b) in vistas:
             continue
         vistas.add((a, b))
@@ -326,36 +331,58 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
         vizinhos.setdefault(a, set()).add(b)
         vizinhos.setdefault(b, set()).add(a)
 
-    # Grafo local: expande a partir da nota central, um "salto" por volta (entre 1 e o máximo).
-    if center is not None:
-        escolhidos = {center}
-        fronteira = {center}
-        for _ in range(max(1, min(depth, GRAPH_MAX_DEPTH))):
-            fronteira = {v for n in fronteira for v in vizinhos.get(n, ())} - escolhidos
-            escolhidos |= fronteira
-    # Grafo global: só notas com pelo menos uma ligação (isoladas só poluiriam o desenho).
+    # Índice bipartido. Uma tag popular não precisa gerar N² pares de notas.
+    membros: dict[str, set[str]] = {}
+    assuntos: dict[str, set[str]] = {}
+    if mode != "notes":
+        for nid, nome in tags:
+            if nid in por_id:
+                membros.setdefault(nome, set()).add(nid)
+                assuntos.setdefault(nid, set()).add(nome)
+        for nid, nomes in assuntos.items():
+            grau[nid] = grau.get(nid, 0) + len(nomes)
+
+    # Uma tag compartilhada equivale a um salto entre notas. Expandir cada tag uma vez.
+    dist = {}
+    if center is not None or tag is not None:
+        fronteira = {center} if center is not None else membros.get(tag, set())
+        inicio = 0 if center is not None else 1
+        expandidas = set()
+        for nivel in range(inicio, max(1, min(depth, GRAPH_MAX_DEPTH)) + 1):
+            dist.update(dict.fromkeys(fronteira, nivel))
+            seguintes = {v for n in fronteira for v in vizinhos.get(n, ())}
+            novas = {t for n in fronteira for t in assuntos.get(n, ())} - expandidas
+            for t in novas:
+                seguintes.update(membros[t])
+            expandidas.update(novas)
+            fronteira = seguintes - dist.keys()
+        escolhidos = set(dist)
     else:
-        escolhidos = {i for i, g in grau.items() if g > 0}
+        escolhidos = set(grau)
 
-    # Centro primeiro, depois mais ligadas; o corte (`limit`) mantém as mais importantes.
-    ordem = sorted(escolhidos, key=lambda i: (i != center, -grau.get(i, 0), por_id[i]["title"].lower(), i))
-    truncado = len(ordem) > limit
-    ordem = ordem[:limit]
-    # Só ficam arestas cujas duas pontas sobreviveram ao corte.
-    manter = set(ordem)
-    return {
-        "nodes": [{"id": i, "title": por_id[i]["title"], "folder": por_id[i]["folder"], "degree": grau.get(i, 0),
-                   "center": i == center} for i in ordem],
-        "edges": [{"source": a, "target": b} for a, b in arestas if a in manter and b in manter],
-        "truncated": truncado,
-    }
+    ordem = sorted(escolhidos, key=lambda i: (dist.get(i, 0), -grau.get(i, 0), por_id[i]["title"].lower(), i))
+    manter = set(ordem[:limit])
+    nomes = {t for n in manter for t in assuntos.get(n, ())}
+    ranking = sorted(nomes, key=lambda t: (t != tag, center not in membros[t], -len(membros[t] & manter), t))
+    visiveis = ranking[:GRAPH_MAX_TAGS]
+    nodes = [{"id": i, "title": por_id[i]["title"], "folder": por_id[i]["folder"], "degree": grau.get(i, 0),
+              "center": i == center, "kind": "note"} for i in ordem[:limit]]
+    links = [{"source": a, "target": b, "kind": "link"} for a, b in arestas if a in manter and b in manter]
+    for t in visiveis:
+        nodes.append({"id": "tag:" + t, "title": "#" + t, "folder": "", "degree": len(membros[t]),
+                      "center": t == tag, "kind": "tag"})
+        links.extend({"source": n, "target": "tag:" + t, "kind": "tag"} for n in sorted(membros[t] & manter))
+    return {"nodes": nodes, "edges": links, "truncated": len(ordem) > limit or len(ranking) > GRAPH_MAX_TAGS}
 
 
-def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = None) -> dict:
+def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = None,
+              mode: str = "notes", tag: str | None = None) -> dict:
     """Grafo de notas: global (as mais ligadas) ou local (em volta de ``note_id``).
 
     Args:
-        note_id: Nota central; ``None`` = grafo global.
+        note_id: Nota central opcional.
+        mode: notes, tags ou all.
+        tag: Nome da tag central sem cerquilha.
         depth: Saltos a partir da nota central (1 a 3).
         space: ``'personal'``/``'work'`` desenha só as notas (e ligações entre elas) daquele espaço. A nota central
             entra sempre, mesmo de outro espaço.
@@ -364,6 +391,8 @@ def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = No
         ``{"status": "ok", nodes, edges, truncated, scope}`` ou erro se a nota não existe.
     """
     with _cursor() as cur:
+        if tag is not None and (note_id is not None or mode == "notes"):
+            return _err("Escolha uma tag sem nota central no modo Tudo ou Tags.")
         fl = _space_folders(cur, space)
         cur.execute("SELECT id, title, folder FROM kurisu_notes WHERE deleted_at IS NULL")
         notas = [dict(r) for r in cur.fetchall()]
@@ -373,17 +402,14 @@ def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = No
             notas = [n for n in notas if n["folder"] in keep or n["id"] == note_id]
         if note_id is not None and not any(n["id"] == note_id for n in notas):
             return _err("Nota não encontrada.")
-        cur.execute(
-            """
-            SELECT DISTINCT l.source_id, l.target_id FROM kurisu_note_links l
-            JOIN kurisu_notes s ON s.id = l.source_id AND s.deleted_at IS NULL
-            JOIN kurisu_notes t ON t.id = l.target_id AND t.deleted_at IS NULL
-            """
-        )
-        arestas = [(r["source_id"], r["target_id"]) for r in cur.fetchall()]
-    # Com filtro de espaço, descarta ligações que apontam para fora do conjunto desenhado.
-    if fl is not None:
-        ids = {n["id"] for n in notas}
-        arestas = [(a, b) for a, b in arestas if a in ids and b in ids]
-    grafo = build_graph(notas, arestas, center=note_id, depth=depth)
-    return {"status": "ok", "scope": "local" if note_id else "global", **grafo}
+        arestas = []
+        if mode != "tags":
+            # build_graph descarta pontas fora das notas ativas do espaço.
+            cur.execute("SELECT DISTINCT source_id, target_id FROM kurisu_note_links WHERE target_id IS NOT NULL")
+            arestas = [(r["source_id"], r["target_id"]) for r in cur.fetchall()]
+        tags = ()
+        if mode != "notes":
+            cur.execute("SELECT note_id, tag FROM kurisu_note_tags WHERE note_id = ANY(%s)", ([n["id"] for n in notas],))
+            tags = tuple((r["note_id"], r["tag"]) for r in cur.fetchall())
+    grafo = build_graph(notas, arestas, center=note_id, depth=depth, mode=mode, tags=tags, tag=tag)
+    return {"status": "ok", "scope": "local" if note_id or tag else "global", **grafo}

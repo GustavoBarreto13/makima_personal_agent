@@ -14,6 +14,7 @@ export interface Route {
   noteId?: string
   /** Grafo local: nota central (#grafo/<id>). Sem ela, o grafo é o global. */
   graphFrom?: string
+  graphTag?: string
 }
 
 export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo' }
@@ -29,6 +30,7 @@ export function routeFromHash(hash: string): Route {
   if (head === 'nota' && a) return { view: 'notes', filter: ALL, noteId: a }
   if (head === 'lixeira') return { view: 'trash', filter: ALL }
   if (head === 'estatisticas') return { view: 'stats', filter: ALL }
+  if (head === 'grafo' && a === 'tag' && rest.length) return { view: 'graph', filter: ALL, graphTag: rest.join('/') }
   if (head === 'grafo') return a ? { view: 'graph', filter: ALL, graphFrom: a } : { view: 'graph', filter: ALL }
   if (head === 'notas') {
     const value = rest.join('/')
@@ -47,6 +49,7 @@ export function hashFor(route: Route): string {
   if (route.noteId) return `nota/${encodeURIComponent(route.noteId)}`
   if (route.view === 'trash') return VIEW_HASH.trash
   if (route.view === 'stats') return VIEW_HASH.stats
+  if (route.view === 'graph' && route.graphTag) return `grafo/tag/${encodeURIComponent(route.graphTag)}`
   if (route.view === 'graph') return route.graphFrom ? `${VIEW_HASH.graph}/${encodeURIComponent(route.graphFrom)}` : VIEW_HASH.graph
   if (route.view === 'home') return VIEW_HASH.home
   const f = route.filter

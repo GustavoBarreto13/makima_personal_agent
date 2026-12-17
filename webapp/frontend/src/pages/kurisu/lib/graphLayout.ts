@@ -2,8 +2,8 @@
 // Repulsão entre todos os pares, mola nas arestas e gravidade leve para o centro. Roda em passos fixos antes de
 // desenhar (não anima): o resultado é sempre o mesmo para o mesmo grafo, então a tela não "pula" a cada visita.
 
-export interface GraphNode { id: string; title: string; folder: string; degree: number; center: boolean }
-export interface GraphEdge { source: string; target: string }
+export interface GraphNode { kind?: 'note' | 'tag'; id: string; title: string; folder: string; degree: number; center: boolean }
+export interface GraphEdge { kind?: 'link' | 'tag'; source: string; target: string }
 export interface Placed extends GraphNode { x: number; y: number }
 
 export interface LayoutOptions { width: number; height: number; steps?: number }
@@ -64,7 +64,8 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
       const dx = px[b] - px[a]
       const dy = py[b] - py[a]
       const d = Math.sqrt(dx * dx + dy * dy) || 0.01
-      const f = (d - rest) * 0.14
+      const hub = nodes[b].kind === 'tag' ? Math.sqrt(nodes[b].degree) : 0
+      const f = (d - rest * (1 + hub * 0.08)) * 0.14 / (1 + hub * 0.3)
       fx[a] += (dx / d) * f; fy[a] += (dy / d) * f
       fx[b] -= (dx / d) * f; fy[b] -= (dy / d) * f
     }
@@ -81,7 +82,7 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
 
   const pad = 24
   // Ocupa o espaço: um grafo pequeno não fica boiando no meio de um quadro grande. Escala uniforme (mantém as proporções)
-  // em torno do nó central (grafo local) ou do centro do desenho (global); nunca encolhe, e o teto evita esticar demais.
+  // em torno do nó central (grafo local) ou do centro do desenho (global); encolhe para evitar empilhar nós nas bordas.
   const centerIdx = nodes.findIndex((node) => node.center)
   let ax = cx
   let ay = cy
@@ -93,7 +94,7 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
   let reachY = 0
   for (let i = 0; i < n; i++) { reachX = Math.max(reachX, Math.abs(px[i] - ax)); reachY = Math.max(reachY, Math.abs(py[i] - ay)) }
   const grow = Math.min(MAX_GROW, reachX > 0 ? (cx - pad) / reachX : MAX_GROW, reachY > 0 ? (cy - pad) / reachY : MAX_GROW)
-  const k = Math.max(1, grow)
+  const k = grow
   return nodes.map((node, i) => {
     if (node.center) return { ...node, x: cx, y: cy }
     const x = cx + (px[i] - ax) * k

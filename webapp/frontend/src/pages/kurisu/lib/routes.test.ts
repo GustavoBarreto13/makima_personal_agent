@@ -39,6 +39,7 @@ describe('rotas do Caderno', () => {
       { view: 'stats', filter: { kind: 'all' } },
       { view: 'graph', filter: { kind: 'all' } },
       { view: 'graph', filter: { kind: 'all' }, graphFrom: 'abc-123' },
+      { view: 'graph', filter: { kind: 'all' }, graphTag: 'estudo/IA' },
     ] as Route[]) expect(roundTrip(r)).toEqual(r)
     expect(hashFor({ view: 'graph', filter: { kind: 'all' }, graphFrom: 'a/b' })).toBe('grafo/a%2Fb')
   })

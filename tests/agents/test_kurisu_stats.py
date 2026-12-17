@@ -148,3 +148,25 @@ def test_grafo_do_banco_global_e_local(banco):
     T.delete_note(b["id"])
     assert S.get_graph()["nodes"] == []                 # sem B, ninguém mais está ligado
     assert c["id"]
+
+
+def test_graph_tag_hops_and_modes():
+    args = (_notas("a", "b", "c", "d"), [("b", "c")])
+    tags = (("a", "x/y"), ("b", "x/y"), ("b", "x/y"), ("d", "solo"), ("deleted", "z"))
+    g = S.build_graph(*args, tags=tags, mode="all", center="a")
+    assert {n["id"] for n in g["nodes"]} == {"a", "b", "tag:x/y"}
+    assert len(g["edges"]) == 2
+    g = S.build_graph(*args, tags=tags, mode="all", tag="x/y", depth=2)
+    assert {n["id"] for n in g["nodes"]} == {"a", "b", "c", "tag:x/y"}
+    assert [n["title"] for n in g["nodes"] if n["center"]] == ["#x/y"]
+    g = S.build_graph(*args, tags=tags, mode="tags")
+    assert {n["id"] for n in g["nodes"]} == {"a", "b", "d", "tag:x/y", "tag:solo"}
+    assert all(e["kind"] == "tag" for e in g["edges"])
+    assert S.build_graph(*args, tags=tags) == S.build_graph(*args)
+
+
+def test_graph_tag_limit_preserves_center():
+    tags = tuple(("a", str(i)) for i in range(200))
+    g = S.build_graph(_notas("a"), [], mode="tags", tags=tags, tag="99")
+    assert g["truncated"] and len(g["edges"]) == 150
+    assert any(n["center"] and n["id"] == "tag:99" for n in g["nodes"])

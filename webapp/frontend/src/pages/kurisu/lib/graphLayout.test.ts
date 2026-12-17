@@ -80,3 +80,12 @@ describe('folderPalette', () => {
     expect(folderPalette(nodes).size).toBe(8)
   })
 })
+
+it('distribui 400 notas e 150 tags sem perder o centro nem gerar coordenadas inválidas', () => {
+  const notes = Array.from({ length: 400 }, (_, i) => node(String(i)))
+  const tags = Array.from({ length: 150 }, (_, i) => ({ ...node('tag:' + i, i ? 3 : 400, !i), kind: 'tag' as const }))
+  const edges = notes.flatMap(n => [tags[0], tags[1 + Number(n.id) % 149]].map(t => ({ source: n.id, target: t.id, kind: 'tag' as const })))
+  const result = layoutGraph([...notes, ...tags], edges, { width: 360, height: 380 })
+  expect(result[400]).toMatchObject({ x: 180, y: 190 })
+  expect(result.every(p => p.x >= 24 && p.x <= 336 && p.y >= 24 && p.y <= 356)).toBe(true)
+})

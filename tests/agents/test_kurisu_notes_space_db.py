@@ -238,3 +238,15 @@ def test_perguntar_so_com_as_notas_do_espaco(banco, monkeypatch):
     assert r["status"] == "ok" and r["found"] is True
     assert [x["title"] for x in r["sources"]] == ["Reunião"]
     assert "plano da casa" not in prompts[-1] and "plano do projeto" in prompts[-1]
+
+
+def test_grafo_de_tags_respeita_espaco_e_lixeira(banco):
+    reuniao, _, _, _ = _mundo()
+    _nota("Particular", "Vida", "# Particular\n\n#projeto/x")
+    apagada = _nota("Apagada", "Trabalho", "# Apagada\n\n#projeto/x")
+    T.delete_note(apagada["id"])
+    g = S.get_graph(mode="tags", tag="projeto/x", space="work")
+    assert g["scope"] == "local"
+    assert {n["id"] for n in g["nodes"]} == {reuniao["id"], "tag:projeto/x"}
+    assert g["edges"] == [{"source": reuniao["id"], "target": "tag:projeto/x", "kind": "tag"}]
+    assert len(S.get_graph(mode="all", tag="projeto/x")["edges"]) == 2

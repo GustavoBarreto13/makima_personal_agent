@@ -46,8 +46,28 @@ describe('Grafo', () => {
     api.graph.mockResolvedValue({ status: 'ok', scope: 'local', nodes: [node('a', 1, true), node('b')], edges: [{ source: 'a', target: 'b' }], truncated: true })
     wrap(ctx({ route: { view: 'graph', filter: { kind: 'all' }, graphFrom: 'a' } }), <Graph />)
     expect(await screen.findByText(/Mostrando só as 2 notas mais ligadas/)).toBeTruthy()
-    expect(api.graph).toHaveBeenCalledWith('a', 1, 'all')
+    expect(api.graph).toHaveBeenCalledWith('a', 1, 'all', 'all', undefined)
     expect(screen.getByText('Em volta de “A”')).toBeTruthy()
+  })
+
+  it('explora uma tag, encontra notas relacionadas e alterna os modos', async () => {
+    const topic = { ...node('tag:ia', 2), title: '#ia', kind: 'tag', folder: '' }
+    api.graph.mockResolvedValue({ status: 'ok', scope: 'global', nodes: [node('a'), node('b'), topic],
+      edges: ['a', 'b'].map(source => ({ source, target: topic.id, kind: 'tag' })), truncated: false })
+    const c = ctx()
+    const user = userEvent.setup()
+    wrap(c, <Graph />)
+    await user.click(await screen.findByRole('button', { name: /^A, 1 ligação/ }))
+    expect(screen.getByText('Notas com tags em comum')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /^#ia, 2 ligações/ }))
+    await user.click(screen.getByRole('button', { name: 'Explorar constelação' }))
+    expect(c.goto).toHaveBeenCalledWith({ view: 'graph', filter: { kind: 'all' }, graphTag: 'ia' })
+    await user.click(screen.getByRole('button', { name: 'Ver notas da tag' }))
+    expect(c.goto).toHaveBeenCalledWith({ view: 'notes', filter: { kind: 'tag', path: 'ia' } })
+    await user.type(screen.getByLabelText('Buscar no mapa'), 'B{Enter}')
+    expect(screen.getByRole('button', { name: /^B, 1 ligação/ }).getAttribute('aria-pressed')).toBe('true')
+    await user.click(screen.getByRole('button', { name: 'Notas' }))
+    expect(api.graph).toHaveBeenLastCalledWith(undefined, 1, 'all', 'notes', undefined)
   })
 
   it('erro de rede mostra "tentar de novo"', async () => {

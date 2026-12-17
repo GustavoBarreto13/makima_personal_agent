@@ -6,7 +6,7 @@ import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type { StatsPayload } from '../../design/core/stats'
 import type {
-  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphPayload, HomePayload, ItemMention, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphMode, GraphPayload, HomePayload, ItemMention, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
   NoteSpace, RenameResult, SaveResult, SearchHit, SectionResult, SpaceChoice, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
@@ -157,6 +157,6 @@ export const kurisuApi = {
   // ── estatísticas e grafo ─────────────────────────────────────────────────────────────────────────────────────
   stats: (year: number, space?: SpaceChoice) => api.get<StatsPayload & { first_year: number }>(`${BASE}/stats${q({ year, space: sp(space) })}`),
   /** Sem `noteId`, o grafo global (as notas mais ligadas); com ele, a nota e os vizinhos até `depth` saltos. */
-  graph: (noteId?: string, depth = 1, space?: SpaceChoice) =>
-    api.get<GraphPayload>(`${BASE}/graph${q({ note_id: noteId, depth: noteId ? depth : undefined, space: sp(space) })}`),
+  graph: (noteId?: string, depth = 1, space?: SpaceChoice, mode: GraphMode = 'all', tag?: string) =>
+    api.get<GraphPayload>(`${BASE}/graph${q({ mode, tag, note_id: noteId, depth: noteId || tag ? depth : undefined, space: sp(space) })}`),
 }

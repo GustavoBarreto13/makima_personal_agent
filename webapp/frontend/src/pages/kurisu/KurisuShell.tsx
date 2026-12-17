@@ -45,7 +45,7 @@ const AGENT = getAgent('kurisu')
 // Título e subtítulo de cada tela, mostrados na barra do topo.
 const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira', stats: 'Estatísticas', graph: 'Grafo' }
 const SUBTITLES: Record<ViewId, string> = {
-  home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Quem aponta para quem',
+  home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Constelação de notas e tags',
 }
 // Artes disponíveis para a página (por enquanto só a padrão).
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }]

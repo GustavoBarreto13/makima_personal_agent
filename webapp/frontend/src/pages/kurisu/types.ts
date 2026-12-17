@@ -92,11 +92,12 @@ export interface HomePayload {
 }
 
 /** Grafo de notas (`GET /graph`): nós com o número de ligações e arestas únicas. */
+export type GraphMode = 'all' | 'notes' | 'tags'
 export interface GraphPayload {
   status: 'ok'
   scope: 'global' | 'local'
-  nodes: { id: string; title: string; folder: string; degree: number; center: boolean }[]
-  edges: { source: string; target: string }[]
+  nodes: import('./lib/graphLayout').GraphNode[]
+  edges: import('./lib/graphLayout').GraphEdge[]
   /** O recorte passou do limite de nós: só os mais ligados vieram. */
   truncated: boolean
 }
