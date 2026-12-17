@@ -9,8 +9,10 @@ import { dayNumber, todayISO } from './format'
 
 // ── facetas ──────────────────────────────────────────────────────────────────
 
+// Faixas de data de um filtro (últimos 7/30/90 dias, este ano ou todas).
 export type DateBucket = 'last7' | 'last30' | 'last90' | 'thisYear' | 'all'
 
+// Campos comuns a todo tipo de faceta (filtro): identificador e rótulo.
 interface FacetBase {
   id: string
   label: string
@@ -62,20 +64,24 @@ export interface PeopleFacet<T> extends FacetBase {
   get: (item: T) => string[]
 }
 
+// Uma faceta é um dos seis tipos de filtro (união discriminada por `kind`).
 export type Facet<T> = EnumFacet<T> | TagsFacet<T> | RangeFacet<T> | DateFacet<T> | FlagFacet<T> | PeopleFacet<T>
 
+// Forma de agrupar a lista (ex.: por status): cada grupo recebe uma chave e um título.
 export interface GroupDef<T> {
   id: string
   label: string
   key: (item: T) => string
 }
 
+// Forma de ordenar a lista: como extrair o valor de cada item.
 export interface SortDef<T> {
   id: string
   label: string
   value: (item: T) => number | string
 }
 
+// Declaração completa de uma coleção: filtros, agrupamentos, ordenações e escopo de persistência.
 export interface CollectionSchema<T> {
   /** Escopo de persistência, ex.: "frieren:library". */
   scope: string
@@ -89,6 +95,7 @@ export interface CollectionSchema<T> {
 
 // ── estado ───────────────────────────────────────────────────────────────────
 
+// Valor escolhido pelo usuário em uma faceta (o que vale depende do tipo dela).
 export interface FacetValue {
   /** enum / tags / people: valores marcados. */
   values?: Record<string, boolean>
@@ -102,6 +109,7 @@ export interface FacetValue {
   flag?: boolean
 }
 
+// Estado da coleção: busca, valores dos filtros, ordenação e agrupamento escolhidos.
 export interface CollectionState {
   q: string
   facets: Record<string, FacetValue>
@@ -110,11 +118,13 @@ export interface CollectionState {
   dir: 'asc' | 'desc'
 }
 
+/** Valida e devolve o schema (exige ao menos uma ordenação). */
 export function defineCollection<T>(schema: CollectionSchema<T>): CollectionSchema<T> {
   if (!schema.sorts.length) throw new Error(`Coleção ${schema.scope}: declare ao menos 1 ordenação`)
   return schema
 }
 
+/** Estado inicial: sem busca, sem filtros ativos e com a primeira ordenação. */
 export function defaultState<T>(schema: CollectionSchema<T>): CollectionState {
   const facets: Record<string, FacetValue> = {}
   for (const f of schema.facets) {
@@ -151,12 +161,15 @@ export function normalizeState<T>(schema: CollectionSchema<T>, saved: Partial<Co
 
 // ── filtragem ────────────────────────────────────────────────────────────────
 
+// Chaves marcadas (valor true) de um mapa de seleção.
 const selected = (v?: Record<string, boolean>): string[] => Object.keys(v ?? {}).filter((k) => v?.[k])
 
+// Quantos dias atrás cada faixa de data aceita (null = sem limite).
 function bucketMaxAge(b: DateBucket): number | null {
   return b === 'last7' ? 7 : b === 'last30' ? 30 : b === 'last90' ? 90 : null
 }
 
+// Diz se o item passa pelo filtro de uma faceta (sem valor escolhido, passa).
 function passesFacet<T>(f: Facet<T>, v: FacetValue | undefined, item: T, today: string): boolean {
   if (!v) return true
   switch (f.kind) {
@@ -194,6 +207,7 @@ function passesFacet<T>(f: Facet<T>, v: FacetValue | undefined, item: T, today: 
   }
 }
 
+/** Aplica a busca e todas as facetas; o item precisa passar por todas. */
 export function filterItems<T>(schema: CollectionSchema<T>, state: CollectionState, items: T[], today: string = todayISO()): T[] {
   const q = state.q.trim().toLowerCase()
   return items.filter((item) => {
@@ -203,6 +217,7 @@ export function filterItems<T>(schema: CollectionSchema<T>, state: CollectionSta
   })
 }
 
+/** Ordena sem alterar a lista original (cópia). */
 export function sortItems<T>(schema: CollectionSchema<T>, state: CollectionState, items: T[]): T[] {
   const def = schema.sorts.find((s) => s.id === state.sortBy) ?? schema.sorts[0]
   const sign = state.dir === 'asc' ? 1 : -1
@@ -214,6 +229,7 @@ export function sortItems<T>(schema: CollectionSchema<T>, state: CollectionState
   })
 }
 
+// Um grupo de itens com chave e título para exibir.
 export interface Group<T> {
   key: string
   items: T[]
@@ -233,6 +249,7 @@ export function groupItems<T>(schema: CollectionSchema<T>, state: CollectionStat
   return [...map.entries()].map(([key, arr]) => ({ key, items: arr }))
 }
 
+// Resultado de rodar a coleção: itens filtrados/ordenados e seus grupos.
 export interface CollectionResult<T> {
   /** Itens filtrados e ordenados. */
   items: T[]
@@ -243,6 +260,7 @@ export interface CollectionResult<T> {
   total: number
 }
 
+/** Filtra, ordena e agrupa de uma vez. */
 export function runCollection<T>(schema: CollectionSchema<T>, state: CollectionState, all: T[], today: string = todayISO()): CollectionResult<T> {
   const filtered = filterItems(schema, state, all, today)
   const items = sortItems(schema, state, filtered)
@@ -251,6 +269,7 @@ export function runCollection<T>(schema: CollectionSchema<T>, state: CollectionS
 
 // ── chips de filtros ativos ──────────────────────────────────────────────────
 
+// Um chip de filtro ativo (o que aparece sob a barra, com botão de remover).
 export interface ActiveChip {
   /** Faceta de origem ('q' para a busca). */
   facetId: string
@@ -259,6 +278,7 @@ export interface ActiveChip {
   label: string
 }
 
+/** Lista os filtros ativos como chips legíveis. */
 export function activeChips<T>(schema: CollectionSchema<T>, state: CollectionState): ActiveChip[] {
   const out: ActiveChip[] = []
   if (state.q.trim()) out.push({ facetId: 'q', label: `“${state.q.trim()}”` })
@@ -315,12 +335,14 @@ export function clearFilters<T>(schema: CollectionSchema<T>, state: CollectionSt
   return { ...d, groupBy: state.groupBy, sortBy: state.sortBy, dir: state.dir }
 }
 
+/** Há algum filtro ou busca ativo? */
 export function hasActiveFilters<T>(schema: CollectionSchema<T>, state: CollectionState): boolean {
   return activeChips(schema, state).length > 0
 }
 
 // ── URL: filtros e ordenação em query string (compartilhável, e vira deep link no app) ─────
 
+/** Converte o estado em query string, gravando só o que difere do padrão. */
 export function stateToQuery<T>(schema: CollectionSchema<T>, state: CollectionState): string {
   const p = new URLSearchParams()
   const d = defaultState(schema)
@@ -342,6 +364,7 @@ export function stateToQuery<T>(schema: CollectionSchema<T>, state: CollectionSt
   return p.toString()
 }
 
+/** Lê a query string e reconstrói o estado (valores ausentes ficam no padrão). */
 export function queryToState<T>(schema: CollectionSchema<T>, query: string): CollectionState {
   const p = new URLSearchParams(query)
   const s = defaultState(schema)
