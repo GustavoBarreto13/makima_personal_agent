@@ -2,14 +2,16 @@
 // cartões em português do que os agentes fizeram, Parar, tentar de novo e rolagem que não puxa quem subiu para ler.
 // A memória de longo prazo do Hermes é a mesma do WhatsApp; só o histórico mostrado aqui é do app.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, RichText, confirm, toast } from '../../../design'
-import { getAgent, type AgentId } from '../../../design/core/agents'
+import { haptic } from '../../../native/haptics'
+import { AgentPortrait } from '../../../design/ui/AgentPortrait'
+import { AGENTS } from '../../../design/core/agents'
 import { useKeyboardInset } from '../../../design/headless/useKeyboardInset'
 import { useVoiceProvider } from '../../../design/headless/voice'
 import { makimaApi } from '../makimaApi'
 import { actionText, formatClock, prefersTouchKeyboard, useLoad } from '../lib'
-import type { ChatAction, ChatMessage } from '../types'
+import type { ChatAction, ChatMessage, ChatSession } from '../types'
 
 // Sugestões mostradas no chat do dia vazio: um toque e a pergunta já é enviada.
 const SUGGESTIONS = ['O que eu tenho hoje?', 'Quanto posso gastar este mês?', 'Resumo da minha semana']
@@ -25,16 +27,25 @@ export const __resetChatCache = () => { cache = null }
 
 /** `threadId` (ex.: `aviso-41`) abre a conversa dedicada a um aviso; sem ele, é o chat do dia. */
 // (abaixo: carrega status do chat, histórico e, se for conversa de aviso, abre a sessão dedicada)
-export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: string }) {
+export function Chat({ go, threadId, active, session, context, clearContext, onMenu, branch }: {
+  go: (href: string) => void; threadId?: string; active: boolean; session?: ChatSession
+  context: string; clearContext: () => void; onMenu: () => void; branch: (id: number) => void
+}) {
+  const aviso = threadId?.startsWith('aviso-')
+  const [older, setOlder] = useState(false)
+  const [quote, setQuote] = useState('')
+  useEffect(() => {
+    if (context && active) { setQuote(context); setFailed(null); clearContext() }
+  }, [context, active, clearContext])
   const { state, retry } = useLoad(async () => {
     // Na conversa de um aviso, abrir a sessão (fork do cron) é parte do carregamento; é idempotente.
-    const avisoId = threadId ? Number(threadId.replace('aviso-', '')) : null
+    const avisoId = aviso && threadId ? Number(threadId.replace('aviso-', '')) : null
     const [status, hist, thread] = await Promise.all([
       makimaApi.chatStatus(),
       makimaApi.chatHistory(threadId),
-      avisoId ? makimaApi.chatThreadOpen(avisoId) : Promise.resolve(null),
+      avisoId ? makimaApi.chatThreadOpen(avisoId).catch(() => null) : Promise.resolve(null),
     ])
-    return { enabled: status.enabled, messages: hist.messages, title: thread?.title }
+    return { enabled: status.enabled, messages: hist.messages, title: thread?.title, session: hist.session }
   })
   // messages: o que aparece na tela (histórico + o que está sendo escrito agora); começa pelo cache para reabrir sem piscar.
   const [messages, setMessages] = useState<ChatMessage[]>(() => (threadId ? [] : cache?.messages ?? []))
@@ -63,6 +74,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     if (state.status === 'ok' && state.at !== appliedAt.current && !sendingRef.current) {
       appliedAt.current = state.at
       setMessages(state.data.messages)
+      setOlder(state.data.messages.length === 60)
     }
   }, [state])
   // O cache de reabertura é só do chat do dia: a conversa de um aviso sempre recarrega do servidor.
@@ -80,12 +92,18 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
 
   // Novas mensagens: segue o fim só se o usuário já estava perto dele; senão avisa com um botão.
   const lastLen = useRef(0)
+  const priorHeight = useRef(0)
   useLayoutEffect(() => {
     const grew = messages.length > lastLen.current
     lastLen.current = messages.length
-    if (nearBottom.current) toBottom()
+    if (priorHeight.current && log.current) {
+      log.current.scrollTop += log.current.scrollHeight - priorHeight.current
+      priorHeight.current = 0
+      return
+    }
+    if (active && nearBottom.current) toBottom()
     else if (grew) setUnseen((n) => n + 1)
-  }, [messages, toBottom])
+  }, [messages, toBottom, active])
 
   // Caixa de texto que cresce com o que se escreve (até o limite do CSS).
   useLayoutEffect(() => {
@@ -93,7 +111,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [text])
+  }, [text, active])
 
   // Ao rolar, recalcula se o usuário ainda está perto do fim (limite NEAR_BOTTOM).
   const onScroll = () => {
@@ -105,25 +123,32 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
 
   // Envia a mensagem: mostra já a bolha do usuário e uma bolha vazia da Makima que vai sendo preenchida pelo streaming.
   const send = useCallback(async (raw: string) => {
-    const msg = raw.trim()
-    if (!msg || sending) return
+    const msg = (quote ? '> ' + quote.slice(0, 800).replaceAll('\n', '\n> ') + '\n\n' : '') + raw.trim()
+    if (msg.length > 4000) { toast('A mensagem com citação ultrapassa 4000 caracteres.'); return }
+    if (!raw.trim() || sending) return
+    setQuote('')
     setFailed(null)
     setSending(true)
     setText('')
     nearBottom.current = true // quem manda uma mensagem quer ver a resposta
+    void haptic('light')
     const stamp = Date.now()
     const iso = new Date(stamp).toISOString()
     const botId = `a${stamp}`
     setMessages((m) => [...m, { id: `u${stamp}`, role: 'user', content: msg, actions: [], created_at: iso }, { id: botId, role: 'assistant', content: '', actions: [], created_at: iso }])
     // patchBot altera só a bolha da Makima em andamento; dropEmptyBot a remove se nada chegou (erro ou parada).
     const patchBot = (fn: (m: ChatMessage) => ChatMessage) => setMessages((all) => all.map((m) => (m.id === botId ? fn(m) : m)))
-    const dropEmptyBot = () => setMessages((all) => all.filter((m) => m.id !== botId || m.content))
+    const dropEmptyBot = () => setMessages(all => all.filter(m => m.id !== botId || m.content || m.actions.some(a => a.state)))
     abort.current = new AbortController()
     try {
       await makimaApi.chatStream(msg, {
         onDelta: (t) => patchBot((m) => ({ ...m, content: m.content + t })),
-        onAction: (a) => patchBot((m) => ({ ...m, actions: [...m.actions, a] })),
-        onDone: () => undefined,
+        onAction: (a) => patchBot((m) => ({ ...m, actions: [...m.actions.filter(old => !a.call_id || old.call_id !== a.call_id), a] })),
+        onDone: (id, userId) => setMessages(all => all.map(m => {
+          if (m.id === botId && id) return { ...m, id }
+          if (m.id === `u${stamp}` && userId) return { ...m, id: userId }
+          return m
+        })),
         onError: (message) => { setFailed({ text: msg, message }); dropEmptyBot() },
       }, abort.current.signal, { threadId })
     } catch (e) {
@@ -138,7 +163,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
       setSending(false)
       abort.current = null
     }
-  }, [sending, threadId])
+  }, [sending, threadId, quote])
 
   // Botão Parar: cancela a requisição; o catch acima trata o AbortError como parada normal, não como falha.
   const stop = () => abort.current?.abort()
@@ -149,7 +174,7 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
     if (!ok) return
     try {
       await makimaApi.chatClear()
-      setMessages([]); setFailed(null)
+      setMessages([]); setFailed(null); setOlder(false); setQuote('')
       toast('Conversa limpa', { tone: 'success' })
     } catch {
       toast('Não foi possível limpar agora. Tente de novo.', { tone: 'error' })
@@ -169,52 +194,80 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
   const submit = (e: FormEvent) => { e.preventDefault(); void send(text) }
 
   if (enabled === undefined) {
-    if (state.status === 'error') return <Page fill><div className="mk-chat"><ErrorState onRetry={retry} /></div></Page>
-    return <Page fill><div className="mk-chat"><LoadingState variant="row" count={4} label="Abrindo a conversa…" /></div></Page>
+    if (state.status === 'error') return <Page fill={active}><div className="mk-chat"><ErrorState onRetry={retry} /></div></Page>
+    return <Page fill={active}><div className="mk-chat"><LoadingState variant="row" count={4} label="Abrindo a conversa…" /></div></Page>
   }
-  if (!enabled) {
-    return <Page fill><div className="mk-chat"><EmptyState icon="journal" title="O chat ainda não está ligado" hint="Falta ligar o servidor do chat com a Makima. Enquanto isso, ela continua no Telegram, WhatsApp e Discord." /></div></Page>
+  const metadata = state.status === 'ok' ? state.data.session : undefined
+  const current = session ?? metadata
+  const loadEarlier = async () => {
+    const first = messages[0]?.id
+    if (typeof first !== 'number') return
+    try {
+      const result = await makimaApi.chatHistory(threadId, first)
+      nearBottom.current = false
+      priorHeight.current = log.current?.scrollHeight ?? 0
+      setOlder(result.messages.length === 60)
+      setMessages(all => [...result.messages.filter(m => !all.some(old => old.id === m.id)), ...all])
+    } catch { toast('Não foi possível carregar o histórico.') }
   }
 
   return (
-    <Page fill>
+    <Page fill={active}>
       <div className="mk-chat" style={inset ? { paddingBottom: inset } : undefined}>
-        {threadId && (
+        <div className="mk-tools mk-conversation">
+          <Button className="mk-mobile-menu" size="sm" onClick={onMenu}>Conversas</Button>
+          <strong>{current?.title ?? 'Hermes'}</strong>
+          {messages.length > 0 && !threadId && <Button variant="ghost" size="sm" icon="delete"
+            aria-label="Limpar conversa" title="Limpar conversa" onClick={() => void clear()} disabled={sending} />}
+          {current?.archived && <span>Arquivada</span>}
+        </div>
+        {aviso && (
           <div className="mk-chat-top">
             <Button variant="ghost" size="sm" icon="left" onClick={() => { window.location.hash = '#conversar' }}>Chat do dia</Button>
             <strong>{threadTitle ? `Sobre: ${threadTitle}` : 'Sobre o aviso'}</strong>
           </div>
         )}
-        {messages.length > 0 && !threadId && (
-          <div className="mk-chat-top">
-            <Button variant="ghost" size="sm" icon="delete" onClick={() => void clear()} disabled={sending}>Limpar conversa</Button>
-          </div>
-        )}
-
         <div className="mk-chat-main">
-          <div className="mk-chat-log" ref={log} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversa com a Makima">
-            {messages.length === 0 && (
+          <div className="mk-chat-log" ref={log} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversa com Hermes">
+            {older && <Button onClick={loadEarlier}>Mensagens anteriores</Button>}
+            {!enabled && <p>O chat ainda não está ligado</p>}
+            {metadata?.seed && !older && <blockquote>{metadata.seed}</blockquote>}
+            {enabled && messages.length === 0 && !current?.archived && (
               <div className="mk-chat-empty">
-                <EmptyState portrait={getAgent('makima').portrait ?? undefined} title={threadId ? 'Converse sobre este aviso' : 'Fale com a Makima'} hint={threadId ? 'Ela lembra do que leu para escrever o aviso. Pergunte o porquê ou peça para agir.' : 'Peça, pergunte ou registre. Ela usa os mesmos dados do app.'} />
-                <div className="mk-cap-ex">{(threadId ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
+                <AgentPortrait agent="makima" frame="hero" className="mk-welcome" />
+                <EmptyState title={aviso ? 'Converse sobre este aviso' : 'Converse com Hermes'} hint={aviso ? 'Ela lembra do que leu para escrever o aviso. Pergunte o porquê ou peça para agir.' : 'Peça, pergunte ou registre. Ela usa os mesmos dados do app.'} />
+                <div className="mk-cap-ex">{(aviso ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
               </div>
             )}
-            {messages.map((m) => <Bubble key={m.id} m={m} go={go} />)}
+            {messages.map((m, i) => {
+              const day = messageDay(m)
+              const newDay = day && day !== messageDay(messages[i - 1])
+              return <Fragment key={m.id}>
+                {newDay && <small className="mk-date">{day}</small>}
+                <Bubble m={m} go={go} branch={branch} busy={sending && i === messages.length - 1}
+                  grouped={!newDay && messages[i - 1]?.role === m.role}
+                  reply={() => { setQuote(m.content); area.current?.focus() }} />
+              </Fragment>
+            })}
             {failed && (
               <div className="mk-msg" data-role="error" role="alert">
                 <p>{failed.message}</p>
-                <Button size="sm" onClick={() => void send(failed.text)}>Tentar de novo</Button>
+                <p>Confira o histórico antes de repetir uma operação.</p>
+                <Button size="sm" onClick={retry}>Consultar histórico</Button>
+                <Button size="sm" onClick={() => { setText(failed.text); setQuote(''); setFailed(null); area.current?.focus() }}>Revisar e reenviar</Button>
               </div>
             )}
           </div>
           {unseen > 0 && <button type="button" className="mk-chat-new" onClick={() => toBottom(true)}><Icon name="down" size={14} /> Ir para o fim</button>}
         </div>
 
-        <form className="mk-chat-bar" onSubmit={submit}>
+        {quote && <div className="mk-tools"><span>{quote.slice(0, 120)}</span>
+          <Button size="sm" onClick={() => setQuote('')}>Remover citação</Button></div>}
+        {enabled && !current?.archived && <form className="mk-chat-bar" onSubmit={submit}>
           <textarea
             ref={area}
             className="mk-chat-in"
-            aria-label="Mensagem para a Makima"
+            aria-label="Mensagem para Hermes" maxLength={4000}
             placeholder="Mensagem…"
             rows={1}
             enterKeyHint="enter"
@@ -226,34 +279,66 @@ export function Chat({ go, threadId }: { go: (href: string) => void; threadId?: 
           {sending
             ? <Button type="button" icon="close" onClick={stop}>Parar</Button>
             : <Button type="submit" variant="primary" icon="send" aria-label="Enviar" disabled={!text.trim()} />}
-        </form>
+        </form>}
       </div>
     </Page>
   )
 }
 
-/** Uma mensagem do chat: três pontinhos enquanto a Makima ainda não escreveu, texto formatado e cartões das ações dos agentes. */
-function Bubble({ m, go }: { m: ChatMessage; go: (href: string) => void }) {
-  const thinking = m.role === 'assistant' && !m.content
-  return (
-    <div className="mk-msg" data-role={m.role}>
-      {thinking
-        ? <p className="mk-dots" role="status" aria-label="A Makima está respondendo"><i /><i /><i /></p>
-        : m.role === 'assistant' ? <RichText text={m.content} /> : <p>{m.content}</p>}
-      {m.actions.length > 0 && <div className="mk-list">{m.actions.map((a, i) => <ActionCard key={`${a.tool}-${i}`} action={a} go={go} />)}</div>}
-      {m.stopped && <p className="mk-msg-note">Resposta interrompida.</p>}
-      {!thinking && m.created_at && <time className="mk-msg-time" dateTime={m.created_at}>{formatClock(m.created_at)}</time>}
-    </div>
-  )
+const dates = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'long' })
+function messageDay(m?: ChatMessage) {
+  return m?.created_at ? dates.format(new Date(m.created_at)) : ''
 }
 
-/** Cartão em português do que um agente fez durante a resposta; o toque abre a tela do agente. */
-function ActionCard({ action, go }: { action: ChatAction; go: (href: string) => void }) {
-  const agent = action.agent ? getAgent(action.agent as AgentId) : null
-  return (
-    <button type="button" className="mk-row" data-agent={agent?.id} onClick={() => go(agent?.route ?? '/')}>
-      <span className="mk-ic" data-tone="focus"><Icon name="check" size={16} /></span>
-      <span className="mk-row-t"><strong>{actionText(action, agent?.domain)}</strong><span>{agent ? `Abrir ${agent.name}` : 'Makima'}</span></span>
-    </button>
-  )
+function Bubble({ m, go, reply, branch, busy, grouped }: {
+  m: ChatMessage; go: (href: string) => void; reply: () => void
+  branch: (id: number) => void; busy: boolean; grouped: boolean
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const touch = useRef([0, 0])
+  const thinking = busy && !m.content
+  return <div className="mk-msg" data-role={m.role} data-grouped={grouped}
+    onTouchStart={e => { touch.current = [e.touches[0].clientX, e.touches[0].clientY] }}
+    onTouchEnd={e => {
+      const finger = e.changedTouches[0]
+      if (m.content && finger.clientX - touch.current[0] > 64 && Math.abs(finger.clientY - touch.current[1]) < 32) reply()
+    }}>
+    {!grouped && m.role === 'assistant' && <strong className="mk-author">Hermes</strong>}
+    {thinking ? <p className="mk-dots" role="status" aria-label="Hermes está respondendo"><i /><i /><i /></p>
+      : m.role === 'assistant' ? <RichText text={m.content} /> : <p>{m.content}</p>}
+    {m.actions.map((a, i) => <ActionCard key={a.call_id ?? i} action={a} go={go} busy={busy} />)}
+    {m.stopped && <p className="mk-msg-note">Resposta interrompida.</p>}
+    {!busy && <div className="mk-tools">
+      <Button variant="ghost" size="sm" onClick={() => setExpanded(!expanded)} aria-label="Opções da mensagem">•••</Button>
+      {m.created_at && <time className="mk-msg-time" dateTime={m.created_at}>{formatClock(m.created_at)}</time>}
+    </div>}
+    {expanded && <div className="mk-tools">
+      <Button size="sm" onClick={reply}>Responder</Button>
+      <Button size="sm" onClick={async () => {
+        try { await navigator.clipboard.writeText(m.content); toast('Copiado') }
+        catch { toast('Não foi possível copiar.') }
+      }}>Copiar</Button>
+      {typeof m.id === 'number' && <Button size="sm" onClick={() => branch(Number(m.id))}>Continuar em nova sessão</Button>}
+    </div>}
+  </div>
+}
+
+// Cartão de resultado de uma operação (spec 087, história 3). Só existe comprovante quando o backend
+// recebeu um resultado estruturado de sucesso (`state: 'confirmed'`); falha vira alerta; sem resultado
+// conhecido, nada é mostrado depois da resposta (o texto do Hermes fica sem selo).
+// Pagamento conjunto (Kaguya + Nami): UM cartão com os dois retratos e os dois resultados.
+function ActionCard({ action, busy, go }: { action: ChatAction; busy: boolean; go: (href: string) => void }) {
+  const agent = AGENTS.find(a => a.id === action.agent)
+  if (action.state === 'failed') return <p role="alert">Falha na operação · {agent?.name ?? 'Hermes'}</p>
+  if (action.state !== 'confirmed') return busy ? <small>Consultando {agent?.name ?? 'especialista'}…</small> : null
+  const payment = action.tool === 'complete_payment_task'
+  const agents = payment ? AGENTS.filter(a => a.id === 'nami' || a.id === 'kaguya') : agent ? [agent] : []
+  return <div className="mk-receipt">
+    {agents.map(a => <button key={a.id} className="mk-row" data-agent={a.id} onClick={() => go(a.route)}>
+      <AgentPortrait className="mk-avatar" agent={a.id} />
+      <span className="mk-row-t"><strong>{payment ? (a.id === 'nami' ? 'Despesa registrada' : 'Tarefa concluída') : actionText(action, a.domain)}</strong>
+        <span>Abrir {a.name}</span></span><Icon name="check" size={16} />
+    </button>)}
+    {action.label && !/^[A-Za-z_ ]+$/.test(action.label) && <small>{action.label}</small>}
+  </div>
 }

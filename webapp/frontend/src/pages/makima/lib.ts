@@ -20,6 +20,9 @@ export const WIDGETS: WidgetDef[] = [
 ]
 
 export interface HomePrefs {
+  favorites?: string[]
+  discreet?: boolean
+  dismissed?: { day: string; ids: string[] }
   /** Ids dos widgets na ordem escolhida. */
   order: string[]
   /** Ids dos widgets ocultos. */
@@ -47,7 +50,7 @@ export function moveWidget(prefs: HomePrefs, id: string, dir: -1 | 1): string[] 
 
 /** Ação rápida (+) de cada agente na grade da home: `label` curto no botão, `long` para leitores de tela. */
 export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: string; href: string }>> = {
-  nami: { label: 'Gasto', long: 'Novo gasto', href: '/nami' },
+  nami: { label: 'Gasto', long: 'Novo gasto', href: '/nami#novo-gasto' },
   kaguya: { label: 'Tarefa', long: 'Nova tarefa', href: '/tasks#nova' },
   violet: { label: 'Escrever', long: 'Escrever no diário', href: '/journal' },
   frieren: { label: 'Leitura', long: 'Registrar leitura', href: '/books' },
@@ -68,7 +71,7 @@ export function greeting(hour: number): string {
 
 /** Data longa em pt-BR a partir das partes locais (evita `new Date('YYYY-MM-DD')`, que vira UTC). */
 export function longDate(d: Date): string {
-  const s = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(d)
+  const s = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: 'numeric', month: 'long' }).format(d)
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
@@ -158,7 +161,7 @@ export function actionText(a: { agent: string | null; tool: string }, domain = '
 export function formatClock(d: Date | string | number): string {
   const x = d instanceof Date ? d : new Date(d)
   if (Number.isNaN(x.getTime())) return ''
-  return `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(x)
 }
 
 /** Teclado virtual como entrada principal (celular/tablet): Enter quebra a linha e o botão envia. */
@@ -181,5 +184,5 @@ export function remainingNow(totalSec: number | null, loadedAtMs: number, nowMs:
  * Qualquer outro formato (inclusive `aviso-x` ou texto extra) vale como chat do dia (`undefined`).
  */
 export function threadFromHash(hash: string): string | undefined {
-  return /^#conversar\/(aviso-\d+)$/.exec(hash)?.[1]
+  return /^#conversar\/(aviso-\d+|s-[a-f0-9]{32})$/.exec(hash)?.[1]
 }

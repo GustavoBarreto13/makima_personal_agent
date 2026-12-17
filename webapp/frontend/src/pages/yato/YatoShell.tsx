@@ -1,3 +1,4 @@
+import { AgentPortrait } from '../../design/ui/AgentPortrait'
 /**
  * YatoShell.tsx — Yato · Viagens (fatia 066)
  *
@@ -281,7 +282,7 @@ export function YatoShell() {
       {/* ── Sidebar ── */}
       <aside className="yato-side">
         <div className="side-brand">
-          <div className="brand-mark"><img src="/yato.png" alt="Yato" /></div>
+          <div className="brand-mark"><AgentPortrait agent="yato" frame="avatar" alt="Yato" /></div>
           <div className="brand-text">
             <div className="brand-name">🎒 Yato</div>
             <div className="brand-role">viagens</div>

@@ -71,7 +71,7 @@ export function Home() {
         title={`${greeting(new Date().getHours())}.`}
         compact={layout === 'editorial'}
         // "Galeria": a capa do livro atual no lugar do retrato (sem capa, fica o retrato da Frieren).
-        portrait={layout === 'gallery' && current?.cover_url ? current.cover_url : '/frieren.png'}
+        portrait={layout === 'gallery' && current?.cover_url ? current.cover_url : undefined}
         meta={
           <div className="fr-herometa">
             {current

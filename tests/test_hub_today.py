@@ -63,3 +63,19 @@ def test_attention_block_icones_por_tipo():
         itens = {i["id"]: i for i in _attention_block()}
     assert itens["overdue"]["icon"] == "task" and itens["bday-p1"]["icon"] == "cake"
     assert itens["bday-p1"]["label"] == "Aniversário de Bia · amanhã"
+
+
+def test_semana_filtra_datas_duplicatas_e_dados_privados():
+    from datetime import datetime
+    from webapp.backend import hub_week
+
+    event = {"cal": "mai", "title": "T2 E3", "date": "2027-01-04", "kind": "series-episode", "ref_id": 4}
+    calendar = {"sources": [{"id": "mai"}], "errors": ["komi"],
+                "items": [event, event, dict(event, date="2027-01-05"), dict(event, cal="violet", title="privado")]}
+    with patch.object(hub_week, "now_sp", return_value=datetime(2026, 12, 29)), \
+         patch("agents.kaguya.calendar_hub.aggregate", return_value=calendar) as aggregate, \
+         patch.object(hub_week, "run_select", return_value=[]):
+        data = hub_week.week()
+    aggregate.assert_called_once_with("2026-12-29", "2027-01-04")
+    assert [e["title"] for e in data["events"]] == ["T2 E3"]
+    assert data["errors"] == ["komi"]

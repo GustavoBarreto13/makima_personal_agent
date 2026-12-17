@@ -75,7 +75,6 @@ export function Home() {
         eyebrow="Cinemateca de Akane"
         eyebrowIcon="movie"
         title={`${greeting(new Date().getHours())}.`}
-        portrait="/akane-hero.png"
         meta={
           <div className="ax-herometa">
             {last

@@ -7,6 +7,7 @@ rodar o setup de schemas; a mesma definição está em `webapp/backend/schema_pg
 """
 
 import json
+from uuid import uuid4
 
 from agents.db import get_conn, run_select
 
@@ -26,6 +27,16 @@ CREATE INDEX IF NOT EXISTS idx_app_chat_messages_email ON app_chat_messages (ema
 -- 'aviso-<id>' = conversa dedicada a um aviso da Central. Idempotente: roda a cada boot sem custo.
 ALTER TABLE app_chat_messages ADD COLUMN IF NOT EXISTS thread_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_app_chat_messages_thread ON app_chat_messages (email, thread_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS app_chat_sessions (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    title TEXT NOT NULL,
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+    seed TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS app_chat_sessions_owner ON app_chat_sessions (email, created_at DESC);
 """
 
 
@@ -50,10 +61,22 @@ def add_message(
         role: `user` ou `assistant`.
         content: Texto da mensagem.
         actions: Cartões "o que foi feito" (só nas respostas).
-        thread_id: Conversa dedicada (ex.: `aviso-41`); `None` = chat do dia.
+        thread_id: Conversa dedicada (ex.: `aviso-41` ou sessão `s-<hex>`); `None` = chat do dia.
+
+    Returns:
+        O id da mensagem gravada.
+
+    Raises:
+        LookupError: A sessão pessoal foi excluída (ou é de outra pessoa) antes da gravação.
     """
     ensure_table()
     with get_conn() as conn, conn.cursor() as cur:
+        if thread_id and thread_id.startswith("s-"):
+            # Confere (e trava até o commit) que a sessão ainda existe e é do usuário: assim uma resposta
+            # que chega depois de "Excluir" não ressuscita mensagens numa sessão apagada.
+            cur.execute("SELECT id FROM app_chat_sessions WHERE email=%s AND id=%s FOR SHARE", (email, thread_id))
+            if not cur.fetchone():
+                raise LookupError("Sessão excluída")
         cur.execute(
             "INSERT INTO app_chat_messages (email, role, content, actions, thread_id) "
             "VALUES (%s, %s, %s, %s::jsonb, %s) RETURNING id",
@@ -63,13 +86,14 @@ def add_message(
         return cur.fetchone()[0]
 
 
-def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> list[dict]:
+def list_messages(email: str, limit: int = 60, thread_id: str | None = None, before: int | None = None) -> list[dict]:
     """Últimas `limit` mensagens, da mais antiga para a mais nova.
 
     Args:
         email: Usuário logado.
         limit: Quantas mensagens (1 a 200).
         thread_id: Conversa dedicada; `None` = só o chat do dia (as conversas de aviso não aparecem nele).
+        before: Paginação para trás: só mensagens com id menor que este ("Mensagens anteriores").
     """
     ensure_table()
     # Garante limite seguro entre 1 e 200 mensagens para evitar cargas excessivas no front.
@@ -77,9 +101,9 @@ def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> 
         """
         SELECT id, role, content, actions, created_at FROM app_chat_messages
          -- IS NOT DISTINCT FROM trata NULL = NULL como igual (chat do dia), o que `=` não faz
-         WHERE email = %(e)s AND thread_id IS NOT DISTINCT FROM %(t)s ORDER BY id DESC LIMIT %(n)s
+         WHERE email = %(e)s AND thread_id IS NOT DISTINCT FROM %(t)s AND (%(before)s::bigint IS NULL OR id < %(before)s) ORDER BY id DESC LIMIT %(n)s
         """,
-        {"e": email, "n": max(1, min(limit, 200)), "t": thread_id},
+        {"before": before, "e": email, "n": max(1, min(limit, 200)), "t": thread_id},
     )
     out = [
         {"id": r["id"], "role": r["role"], "content": r["content"], "actions": r["actions"] or [], "created_at": r["created_at"].isoformat()}
@@ -157,3 +181,83 @@ def thread_has_messages(email: str, thread_id: str) -> bool:
         {"e": email, "t": thread_id},
     )
     return bool(rows)
+
+
+def sessions(email: str, thread_id: str | None = None) -> list[dict]:
+    """Listar as sessões pessoais do usuário (spec 087), das mais novas às mais antigas.
+
+    O filtro por `email` garante que ninguém lê a sessão de outra pessoa: uma sessão
+    alheia simplesmente não aparece (e o router responde 404).
+
+    Args:
+        email: Dono das sessões.
+        thread_id: Se informado (`s-<hex>`), devolve só essa sessão, já com o `seed`
+            (mensagem citada como contexto inicial). Na listagem o `seed` vem nulo para
+            não trafegar textos longos à toa.
+
+    Returns:
+        Lista de dicts com `id`, `title`, `archived` e `seed`.
+    """
+    ensure_table()
+    return run_select("""
+        SELECT id, title, archived, CASE WHEN %(id)s IS NOT NULL THEN seed END AS seed
+        FROM app_chat_sessions WHERE email=%(email)s AND (%(id)s::text IS NULL OR id=%(id)s)
+        ORDER BY created_at DESC
+    """, {"id": thread_id, "email": email})
+
+
+def create_session(email: str, title: str, message_id: int | None) -> str | None:
+    """Criar uma sessão pessoal, vazia ou partindo de uma mensagem ("Continuar em nova sessão").
+
+    Args:
+        email: Dono da sessão.
+        title: Título já validado (1–100 caracteres).
+        message_id: Mensagem do próprio usuário usada como contexto inicial, ou None
+            para começar vazia.
+
+    Returns:
+        O id da nova sessão (`s-` + 32 hex), ou None se a mensagem não existe ou é de outra pessoa.
+    """
+    ensure_table()
+    # id aleatório e impossível de adivinhar; o prefixo "s-" separa das conversas de aviso ("aviso-<id>").
+    thread_id = "s-" + uuid4().hex
+    with get_conn() as conn, conn.cursor() as cur:
+        seed = None
+        if message_id is not None:
+            # FOR SHARE: trava a mensagem até o fim da transação para ela não sumir no meio da cópia.
+            cur.execute("SELECT content FROM app_chat_messages WHERE email=%s AND id=%s FOR SHARE",
+                        (email, message_id))
+            row = cur.fetchone()
+            if not row:
+                return None
+            seed = row[0][:4000]
+        cur.execute("INSERT INTO app_chat_sessions (id,email,title,seed) VALUES (%s,%s,%s,%s)",
+                    (thread_id, email, title, seed))
+    return thread_id
+
+
+def change_session(email: str, thread_id: str, *, title: str | None = None,
+                   archived: bool | None = None, delete: bool = False) -> bool:
+    """Renomear, arquivar/restaurar ou excluir uma sessão pessoal do usuário.
+
+    Args:
+        email: Dono da sessão (sessões de outra pessoa nunca são afetadas).
+        thread_id: Id da sessão (`s-<hex>`).
+        title: Novo título, ou None para manter.
+        archived: True arquiva, False restaura, None mantém.
+        delete: True exclui a sessão e só as mensagens dela, na mesma transação.
+
+    Returns:
+        True se a sessão existia e foi alterada; False se não foi encontrada.
+    """
+    ensure_table()
+    with get_conn() as conn, conn.cursor() as cur:
+        if delete:
+            cur.execute("DELETE FROM app_chat_sessions WHERE email=%s AND id=%s", (email, thread_id))
+            if not cur.rowcount:
+                return False
+            cur.execute("DELETE FROM app_chat_messages WHERE email=%s AND thread_id=%s", (email, thread_id))
+            return True
+        cur.execute("""UPDATE app_chat_sessions SET title=COALESCE(%s,title), archived=COALESCE(%s,archived)
+                       WHERE email=%s AND id=%s""", (title, archived, email, thread_id))
+        return bool(cur.rowcount)

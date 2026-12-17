@@ -1,3 +1,4 @@
+import { AgentPortrait } from '../../design/ui/AgentPortrait'
 // MaiShell — shell principal do módulo Mai Sakurajima (séries de TV).
 // Controla: navegação interna, modais globais, tweaks visuais e NextBar.
 
@@ -198,7 +199,7 @@ export function MaiShell() {
         {/* Brand — clicável para ir ao Início */}
         <div className="side-brand" onClick={() => go('home')} style={{ cursor: 'pointer' }}>
           <div className="brand-mark">
-            <img src="/mai.png" alt="Mai" />
+            <AgentPortrait agent="mai" frame="avatar" alt="Mai" />
           </div>
           <div className="brand-text">
             <div className="brand-name">Mai <span className="bunny">🐰</span></div>

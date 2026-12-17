@@ -498,7 +498,7 @@ describe('AppShell', () => {
     // foco inicial no primeiro agente que não é o atual; setas navegam
     expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: /Kaguya/ }))
     await userEvent.keyboard('{ArrowDown}')
-    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: /Frieren/ }))
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: /Nami/ }))
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).toBeNull()
     expect(document.activeElement).toBe(btn)

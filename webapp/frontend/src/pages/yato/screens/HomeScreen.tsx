@@ -1,3 +1,4 @@
+import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 /**
  * HomeScreen.tsx — Yato · Viagens (fatia 066)
  *
@@ -114,7 +115,7 @@ export function HomeScreen({ activeTrip, otherTrips, onNav, onNewTrip }: HomeScr
             </div>
             <div className="hero-portrait">
               <div className="halo" />
-              <img src="/yato.png" alt="Yato" />
+              <AgentPortrait agent="yato" frame="hero" alt="Yato" />
             </div>
           </div>
         </div>

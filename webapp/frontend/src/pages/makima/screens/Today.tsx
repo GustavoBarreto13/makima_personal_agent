@@ -1,10 +1,15 @@
+import { AgendaRow } from '../components/Agenda'
+import { Favorites } from './Agents'
+import { AgentPortrait } from '../../../design/ui/AgentPortrait'
+import { readJSON } from '../../../design/core/ports'
+import { webStorage } from '../../../design/headless/web'
 // Tela "Hoje": o que está acontecendo agora, o que pede ação e os números escolhidos.
 // Cada bloco vem isolado do backend; um bloco vazio some, nunca derruba a tela. Os dados se renovam sozinhos
 // (ao voltar ao app e a cada minuto) e a contagem do foco anda sem recarregar.
 // O título ("Boa noite") e a data ficam na barra do topo (AppShell), não repetidos aqui.
 
 import { useState } from 'react'
-import { Button, EmptyState, ErrorState, Icon, LoadingState, Modal, Page, SectionHeader, type IconName } from '../../../design'
+import { Button, ErrorState, Icon, LoadingState, Modal, Page, SectionHeader, type IconName } from '../../../design'
 import { getAgent, type AgentId } from '../../../design/core/agents'
 import { UniversalCapture } from '../components/UniversalCapture'
 import { WidgetRows } from '../components/WidgetRows'
@@ -18,7 +23,7 @@ const ITEM_ICON: Record<NonNullable<AttentionItem['icon']>, IconName> = { task: 
 const TONE_FALLBACK: Record<AttentionItem['tone'], IconName> = { danger: 'warning', warn: 'clock', info: 'info' }
 
 // Tela Hoje: a captura fica fixa e o painel (carregando/erro/dados) aparece abaixo.
-export function Today({ prefs, setPrefs, go }: { prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void }) {
+export function Today({ prefs, setPrefs, go, talk }: { talk: (context: string) => void; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void }) {
   const { state, retry, refresh } = useLoad(() => makimaApi.today())
   // Recarrega em silêncio ao voltar ao app e a cada minuto, para o painel não ficar velho.
   useAutoRefresh(refresh)
@@ -28,58 +33,78 @@ export function Today({ prefs, setPrefs, go }: { prefs: HomePrefs; setPrefs: (p:
   return (
     <Page>
       <div className="mk-stack">
+        <Favorites prefs={prefs} go={go} />
         <UniversalCapture onSaved={refresh} />
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}
         {state.status === 'error' && <ErrorState onRetry={retry} />}
-        {state.status === 'ok' && <TodayBody data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}
+        {state.status === 'ok' && <TodayBody talk={talk} data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}
       </div>
     </Page>
   )
 }
 
 // Corpo do painel: Agora, Precisa de você e Seus números; cada bloco vazio simplesmente não aparece.
-function TodayBody({ data, loadedAt, prefs, setPrefs, go, refresh }: {
-  data: TodayPayload; loadedAt: number; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void; refresh: () => void
+function TodayBody({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: {
+  talk: (context: string) => void; data: TodayPayload; loadedAt: number; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void; refresh: () => void
 }) {
   const [editing, setEditing] = useState(false)
-  const { now: agora, attention, numbers } = data
-  // Só mostra números que o usuário não ocultou E que o servidor conseguiu calcular (bloco que falhou vem vazio).
-  const widgets = visibleWidgets(prefs).filter((w) => numbers[w.id])
-  // Dia totalmente livre: nada de foco, compromisso, atenção nem números → mostra o estado vazio amigável.
-  const nothing = !agora.focus && !agora.next && attention.length === 0 && widgets.length === 0
-
+  const hideMoney = readJSON(webStorage, 'ds:prefs:nami', { hide: false }).hide
+  const safe = (agent: string, title: string) => prefs.discreet ? 'Detalhes ocultos'
+    : agent === 'nami' && hideMoney ? 'Vencimento · valor oculto' : title
+  const { now, numbers, date } = data
+  const events = (data.events ?? []).map(e => ({ ...e, title: safe(e.agent, e.title) }))
+  const attention = data.attention.map(a => ({ ...a, label: safe(a.agent, a.label) }))
+  const widgets = visibleWidgets(prefs).filter(w => numbers[w.id])
+  const next = now.next
+  const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date())
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+  const urgent = attention.find(a => a.tone === 'danger')
+  const until = next ? minutes(next.time) - minutes(clock) : Infinity
+  const priority = next && until >= 0 && until <= 60 ? next :
+    events.find(e => e.overdue) ?? urgent ?? next ?? attention[0] ?? events[0]
+  const selected = now.focus ? undefined : priority
+  const leadEvent = events.find(event => event.id === selected?.id)
+  const remainingEvents = events.filter(e => e.id !== selected?.id)
+  const remainingAttention = attention.filter(a => a.id !== selected?.id)
+  const dismissed = prefs.dismissed?.day === date ? prefs.dismissed.ids : []
+  const groups = [
+    { title: 'Hoje', rows: remainingEvents.filter(e => e.day === date || e.overdue) },
+    { title: 'Próximos dias', rows: remainingEvents.filter(e => e.day > date) },
+    { title: 'Continue de onde parou', rows: (data.resume ?? []).filter(e => !dismissed.includes(e.id)), resume: true },
+  ]
   return (
     <>
-      {nothing && <EmptyState icon="sun" title="Seu dia está livre" hint="Quando houver foco, compromissos, contas ou aniversários, eles aparecem aqui. Para começar, registre algo no campo acima." />}
-
-      {(agora.focus || agora.next || attention.length > 0) && (
-        <div className="mk-two">
-          <section aria-labelledby="mk-agora">
-            <p className="mk-label" id="mk-agora">Agora</p>
-            <div className="mk-list">
-              {agora.focus && <FocusRow focus={agora.focus} loadedAt={loadedAt} go={go} onZero={refresh} />}
-              {agora.next && (
-                <button type="button" className="mk-row" onClick={() => go(agora.next!.href)}>
-                  <span className="mk-ic"><Icon name="calendar" size={18} /></span>
-                  <span className="mk-row-t"><strong>{agora.next.title}</strong><span>Próximo compromisso · {agora.next.time}</span></span>
-                </button>
-              )}
-              {!agora.focus && !agora.next && <p className="mk-agent-k">Sem foco ativo nem compromissos pela frente hoje.</p>}
-            </div>
-          </section>
-
-          <section aria-labelledby="mk-precisa">
-            <p className="mk-label" id="mk-precisa">
-              Precisa de você
-              {attention.length > 0 && <span className="mk-badge" aria-label={`${attention.length} ${attention.length === 1 ? 'item' : 'itens'}`}>{attention.length}</span>}
-            </p>
-            {attention.length === 0
-              ? <p className="mk-agent-k">Tudo em dia por aqui.</p>
-              : <div className="mk-list">{attention.map((a) => <AttentionRow key={a.id} item={a} go={go} />)}</div>}
-          </section>
+      <section className="mk-lead" aria-label="Agora">
+        <AgentPortrait agent="makima" frame="hero" />
+        <div>
+          <Button size="sm" variant="ghost" onClick={() => setPrefs({ discreet: !prefs.discreet })}>
+            {prefs.discreet ? 'Revelar detalhes' : 'Modo discreto'}
+          </Button>
+          {now.focus ? <FocusRow focus={{ ...now.focus, title: safe('kaguya', now.focus.title) }} loadedAt={loadedAt} go={go} onZero={refresh} />
+            : selected ? <button className="mk-headline" onClick={() => go(selected.href)}>
+              <span>{'label' in selected || ('overdue' in selected && selected.overdue) ? 'Precisa de atenção' :
+                [('day' in selected && selected.day !== date) ? selected.day.slice(5).split('-').reverse().join('/') : 'Hoje', selected.time].filter(Boolean).join(' · ')}</span>
+              <strong>{'label' in selected ? selected.label : safe('kaguya', selected.title)}</strong>
+            </button> : <><h2>{data.errors?.length ? 'Resumo parcial' : 'Seu dia está livre'}</h2><span>Se quiser, registre algo no campo abaixo.</span></>}
         </div>
-      )}
-
+      </section>
+      {leadEvent && <AgendaRow item={leadEvent} controlsOnly date={date} go={go} refresh={refresh} talk={talk} />}
+      {selected && 'label' in selected && <Button size="sm" onClick={() => talk(selected.label)}>Conversar sobre o destaque</Button>}
+      {data.errors?.length ? <small>Fontes indisponíveis · {data.errors.join(', ')}</small> : null}
+      {remainingAttention.length > 0 && <section>
+        <p className="mk-label">Precisa de você <span className="mk-badge" aria-label={remainingAttention.length + ' itens'}>{remainingAttention.length}</span></p>
+        <div className="mk-list">{remainingAttention.map(a => <div key={a.id} className="mk-entry">
+          <AttentionRow item={a} go={go} />
+          <Button size="sm" variant="ghost" onClick={() => talk(a.label)}>Chat</Button>
+        </div>)}</div>
+      </section>}
+      {now.focus && next && !next.id && <button className="mk-row" onClick={() => go(next.href)}>{safe('kaguya', next.title)}</button>}
+      {groups.map(group => group.rows.length > 0 && <section key={group.title}>
+        <SectionHeader title={group.title} />
+        <div className="mk-list">{group.rows.map(row => <AgendaRow key={row.id} date={date}
+          item={{ ...row, title: safe(row.agent, row.title) }} go={go} refresh={refresh} talk={talk}
+          dismiss={group.resume ? () => setPrefs({ dismissed: { day: date, ids: [...dismissed, row.id] } }) : undefined} />)}</div>
+      </section>)}
       {widgets.length > 0 && (
         <section aria-labelledby="mk-nums">
           <SectionHeader title="Seus números" id="mk-nums" action={<Button variant="ghost" size="sm" icon="prefs" onClick={() => setEditing(true)}>Editar</Button>} />
@@ -90,7 +115,7 @@ function TodayBody({ data, loadedAt, prefs, setPrefs, go, refresh }: {
               return (
                 <button key={w.id} type="button" className="mk-num" data-agent={agent.id} onClick={() => go(s.href ?? agent.route)}>
                   <span className="mk-label" style={{ margin: 0 }}>{agent.name}</span>
-                  <b>{s.v}</b>
+                  <b>{prefs.discreet || (hideMoney && w.agent === 'nami') ? '••••' : s.v}</b>
                   <span>{s.k}</span>
                 </button>
               )

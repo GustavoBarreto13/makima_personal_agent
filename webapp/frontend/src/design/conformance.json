@@ -120,6 +120,7 @@
     },
     "makima": {
       "status": "migrating",
+      "surfaces": ["hoje", "conversar", "agentes"],
       "dir": "src/pages/makima",
       "shell": "src/pages/makima/MakimaShell.tsx",
       "art": "default",

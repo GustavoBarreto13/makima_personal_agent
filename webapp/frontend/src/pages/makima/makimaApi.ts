@@ -3,7 +3,7 @@
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import { parseSse } from './sse'
-import type { CaptureKind, CapturePreview, CaptureUndo, ChatAction, ChatMessage, HubSummary, SearchHit, TodayPayload } from './types'
+import type { CaptureKind, CapturePreview, CaptureUndo, ChatAction, ChatMessage, ChatSession, HubSummary, SearchHit, TodayPayload } from './types'
 
 export interface CommitResult {
   status: string
@@ -14,7 +14,7 @@ export interface CommitResult {
 export interface ChatStreamHandlers {
   onDelta: (text: string) => void
   onAction: (action: ChatAction) => void
-  onDone: () => void
+  onDone: (id?: number, userId?: number) => void
   onError: (message: string) => void
 }
 
@@ -45,8 +45,12 @@ export const makimaApi = {
 
   chatStatus: () => api.get<{ enabled: boolean }>('/api/chat/status'),
   /** Histórico do chat do dia; com `threadId` (ex.: `aviso-41`), o da conversa sobre um aviso. */
-  chatHistory: (threadId?: string) =>
-    api.get<{ messages: ChatMessage[] }>(`/api/chat/history?limit=60${threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''}`),
+  sessions: () => api.get<{ sessions: ChatSession[] }>('/api/chat/sessions'),
+  createSession: (title: string, message_id?: number) => api.post<{id: string}>('/api/chat/sessions', { title, message_id }),
+  updateSession: (id: string, data: Partial<Pick<ChatSession, 'archived' | 'title'>>) => api.patch('/api/chat/sessions/' + id, data),
+  deleteSession: (id: string) => api.del('/api/chat/sessions/' + id),
+  chatHistory: (threadId?: string, before?: number) =>
+    api.get<{ messages: ChatMessage[]; session?: ChatSession }>(`/api/chat/history?limit=60${threadId ? '&thread_id=' + encodeURIComponent(threadId) : ''}${before ? '&before=' + before : ''}`),
   /** Abre (ou reabre) a conversa sobre um aviso da Central — faz fork da sessão do Hermes que o escreveu. */
   chatThreadOpen: (notificationId: number) =>
     api.post<{ thread_id: string; title: string; kind: string; mode: string }>('/api/chat/threads', { notification_id: notificationId }),
@@ -79,9 +83,9 @@ export const makimaApi = {
         if (ev.event === 'delta') h.onDelta(String(d.text ?? ''))
         else if (ev.event === 'action') h.onAction(d as unknown as ChatAction)
         else if (ev.event === 'error') { finished = true; h.onError(String(d.message ?? 'Não foi possível responder.')) }
-        else if (ev.event === 'done') { finished = true; h.onDone() }
+        else if (ev.event === 'done') { finished = true; h.onDone(Number(d.id) || undefined, Number(d.user_id) || undefined) }
       }
     }
-    if (!finished) h.onDone()
+    if (!finished) h.onError('Conexão interrompida antes da confirmação.')
   },
 }

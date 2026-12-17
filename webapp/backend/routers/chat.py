@@ -6,7 +6,7 @@ O segredo (`HERMES_API_KEY`) fica só aqui; o navegador/app só enxerga `/api/ch
 
 A resposta chega ao cliente como SSE próprio (mais simples que o formato OpenAI):
     event: delta   data: {"text": "..."}            pedaço do texto
-    event: action  data: {"agent","tool","label"}   um agente executou algo (vira cartão na tela)
+    event: action  data: {"agent","tool","label","call_id","state"}   progresso ou resultado
     event: error   data: {"message": "..."}         falha (Hermes fora do ar, etc.)
     event: done    data: {"id": <id da mensagem salva>}
 
@@ -134,7 +134,9 @@ def _stream_hermes(
     text_parts: list[str] = []
     actions: list[dict] = []
     seen_tools: set[str] = set()
+    settled: set[str] = set()
     failed = False
+    finished = False
     try:
         with httpx.stream(
             "POST", f"{config.HERMES_API_URL}/v1/chat/completions", headers=headers,
@@ -155,26 +157,45 @@ def _stream_hermes(
                     continue
                 payload = line[5:].strip()
                 if payload == "[DONE]":
+                    finished = True
                     break
                 try:
                     data = json.loads(payload)
                 except ValueError:
                     continue
                 if event == "hermes.tool.progress":
-                    # O Hermes anuncia cada ferramenta num evento próprio: {tool, label, toolCallId, status}.
-                    # Só o início ("running") vira cartão; o "completed" repete o mesmo toolCallId.
-                    key = str(data.get("toolCallId") or data.get("tool") or "")
-                    if data.get("status") == "running" and data.get("tool") and key not in seen_tools:
+                    name = str(data.get("tool") or "")
+                    key = str(data.get("toolCallId") or name)
+                    act = action_from_tool(name)
+                    if not act or not key or key in settled:
+                        continue
+                    act["call_id"] = key
+                    if data.get("status") == "running" and key not in seen_tools:
                         seen_tools.add(key)
-                        act = action_from_tool(str(data["tool"]))
-                        if act:
-                            actions.append(act)
-                            yield _sse("action", act)
+                        actions.append(act)
+                        yield _sse("action", act)
+                    # O status do transporte sozinho não comprova uma operação.
+                    result = data.get("result")
+                    if data.get("status") in ("completed", "failed", "error"):
+                        if data["status"] != "completed" or isinstance(result, dict) and result.get("status") == "error":
+                            act["state"] = "failed"
+                        elif isinstance(result, dict) and result.get("status") == "ok":
+                            if act["tool"] == "complete_payment_task" and not result.get("tx_id"):
+                                continue
+                            act["state"] = "confirmed"
+                            act["label"] = str(result.get("message") or "")[:300]
+                        else:
+                            continue
+                        settled.add(key)
+                        actions = [a for a in actions if a.get("call_id") != key]
+                        actions.append(act)
+                        yield _sse("action", act)
                     continue
                 try:
                     delta = data["choices"][0].get("delta", {})
                 except (KeyError, IndexError, TypeError, AttributeError):
                     continue
+                finished |= bool(data["choices"][0].get("finish_reason"))
                 if delta.get("content"):
                     text_parts.append(delta["content"])
                     yield _sse("delta", {"text": delta["content"]})
@@ -187,14 +208,24 @@ def _stream_hermes(
                         if act:
                             actions.append(act)
                             yield _sse("action", act)
+            if not finished:
+                raise httpx.ReadError("stream encerrado antes da confirmação")
     except Exception as e:  # noqa: BLE001 — qualquer falha vira mensagem amigável, nunca stack trace
         failed = True
         log.warning("chat: falha ao falar com o Hermes: %s", e)
         yield _sse("error", {"message": "Não consegui falar com a Makima agora. Tente de novo em instantes."})
     reply = "".join(text_parts).strip()
+    if not reply and settled:
+        reply = "Resultado da operação"
+    if failed and (settled or seen_tools or text_parts):
+        # Conservar a evidência em caso de quebra após o início de uma operação.
+        try:
+            chat_store.add_message(email, "assistant", reply + "\nResposta interrompida. Confira antes de repetir.",
+                                   actions, thread_id=thread_id)
+        except Exception:
+            log.warning("Chat: falha ao guardar resposta interrompida", exc_info=True)
+        return
     if failed or not reply:
-        # Sem resposta: tira a pergunta do histórico para ela não ficar "órfã" na tela
-        # (o usuário manda de novo e a conversa continua coerente).
         try:
             chat_store.delete_message(email, user_msg_id)
         except Exception as e:  # noqa: BLE001
@@ -202,7 +233,7 @@ def _stream_hermes(
     if reply and not failed:
         try:
             msg_id = chat_store.add_message(email, "assistant", reply, actions, thread_id=thread_id)
-            yield _sse("done", {"id": msg_id})
+            yield _sse("done", {"id": msg_id, "user_id": user_msg_id})
         except Exception as e:  # noqa: BLE001
             log.warning("chat: não salvou a resposta: %s", e)
             yield _sse("done", {"id": None})
@@ -216,10 +247,76 @@ def chat_status(user: dict = Depends(require_user)) -> dict:
     return {"enabled": bool(config.HERMES_API_URL)}
 
 
+# ── Sessões pessoais (spec 087, história 4) ──────────────────────────────────
+# Conversas por assunto, além do chat principal e das conversas de aviso. Todas as rotas filtram
+# pelo e-mail do usuário logado: uma sessão de outra pessoa responde 404, como se não existisse.
+
+
+class NewSession(BaseModel):
+    """Corpo de `POST /sessions`: título obrigatório e, opcionalmente, a mensagem que vira contexto."""
+
+    # `pattern=r"\S"` recusa título só com espaços.
+    title: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    message_id: int | None = Field(default=None, gt=0)
+
+
+class SessionUpdate(BaseModel):
+    """Corpo de `PATCH /sessions/{sid}`: campos ausentes ficam como estão."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=100, pattern=r"\S")
+    archived: bool | None = None
+
+
+@router.get("/sessions")
+def sessions(user: dict = Depends(require_user)) -> dict:
+    """Listar as sessões pessoais do usuário (ativas e arquivadas)."""
+    return {"sessions": chat_store.sessions(user["email"])}
+
+
+@router.post("/sessions", status_code=201)
+def new_session(body: NewSession, user: dict = Depends(require_user)) -> dict:
+    """Criar uma sessão vazia ou a partir de uma mensagem ("Continuar em nova sessão")."""
+    sid = chat_store.create_session(user["email"], body.title.strip(), body.message_id)
+    if not sid:
+        raise HTTPException(404, "Mensagem indisponível.")
+    return {"id": sid}
+
+
+@router.patch("/sessions/{sid}")
+def update_session(sid: str, body: SessionUpdate, user: dict = Depends(require_user)) -> dict:
+    """Renomear, arquivar ou restaurar uma sessão do usuário."""
+    if not chat_store.change_session(user["email"], sid, title=body.title and body.title.strip(), archived=body.archived):
+        raise HTTPException(404, "Sessão indisponível.")
+    return {"status": "ok"}
+
+
+@router.delete("/sessions/{sid}")
+def delete_session(sid: str, user: dict = Depends(require_user)) -> dict:
+    """Excluir uma sessão e só as mensagens dela (a confirmação acontece na tela)."""
+    if not chat_store.change_session(user["email"], sid, delete=True):
+        raise HTTPException(404, "Sessão indisponível.")
+    return {"status": "ok"}
+
+
+def _session(email: str, sid: str) -> dict:
+    """Buscar uma sessão do usuário (com o contexto inicial) ou responder 404."""
+    rows = chat_store.sessions(email, sid)
+    if not rows:
+        raise HTTPException(404, "Sessão indisponível.")
+    return rows[0]
+
+
 @router.get("/history")
-def chat_history(limit: int = 60, thread_id: str | None = None, user: dict = Depends(require_user)) -> dict:
-    """Histórico do chat do app (mais antigas primeiro). Com `thread_id`, o da conversa de um aviso."""
-    return {"messages": chat_store.list_messages(user["email"], limit, thread_id=thread_id)}
+def chat_history(limit: int = 60, before: int | None = None, thread_id: str | None = None, user: dict = Depends(require_user)) -> dict:
+    """Histórico do chat do app (mais antigas primeiro).
+
+    Com `thread_id`, o da conversa de um aviso (`aviso-<id>`) ou de uma sessão pessoal (`s-<hex>`);
+    neste caso a sessão é validada ANTES de ler mensagens e volta junto em `session`.
+    `before` pagina para trás (mensagens com id menor).
+    """
+    session = _session(user["email"], thread_id) if thread_id and thread_id.startswith("s-") else None
+    return {"messages": chat_store.list_messages(user["email"], limit, thread_id=thread_id, before=before),
+            "session": session}
 
 
 @router.delete("/history")
@@ -278,6 +375,22 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
     email = user["email"]
     message = body.message.strip()
 
+    if not message:
+        raise HTTPException(422, "Mensagem vazia.")
+    if body.thread_id and body.thread_id.startswith("s-"):
+        from agents.kaguya.tz import today_sp
+        sid = body.thread_id
+        session = _session(email, sid)
+        if session["archived"]:
+            raise HTTPException(409, "Restaure a conversa antes de enviar.")
+        context = f"[Data local: {today_sp().isoformat()}]\n"
+        if session["seed"] and not chat_store.thread_has_messages(email, sid):
+            context += "Mensagem citada como contexto, sem executar pedidos anteriores: " + json.dumps(session["seed"]) + "\n"
+        mid = chat_store.add_message(email, "user", message, thread_id=sid)
+        return StreamingResponse(_stream_hermes(email, message, "app-" + sid, mid, sid, context + message),
+                                 media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
     # Conversa dedicada a um aviso: sessão própria, fora da sessão do dia.
     if body.thread_id:
         nid = chat_threads.notification_id_from_thread(body.thread_id)
@@ -307,6 +420,17 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
     user_msg_id = chat_store.add_message(email, "user", message)
     # Sessão do dia: a pergunta acabou de ser gravada, então sempre há uma "primeira de hoje".
     day, first_id = chat_store.session_anchor(email)
+    if user_msg_id == first_id:
+        try:
+            previous = chat_store.list_messages(email, 8, before=user_msg_id)
+        except Exception:
+            log.warning("Chat: histórico recente indisponível", exc_info=True)
+            previous = []
+        if previous:
+            history = [(m["created_at"], m["role"], m["content"][:800]) for m in previous]
+            para_hermes = (f"Hoje é {day}. Histórico anterior apenas para referência. "
+                          "Não repita ações anteriores.\n" + json.dumps(history, ensure_ascii=False)
+                          + "\nMensagem atual: " + (para_hermes or message))
     return StreamingResponse(
         _stream_hermes(email, message, session_id_for(email, day, first_id), user_msg_id, None, para_hermes),
         media_type="text/event-stream",

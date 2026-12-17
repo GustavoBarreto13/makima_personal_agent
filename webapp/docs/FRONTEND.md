@@ -487,8 +487,32 @@ fizeram (`lib.ts::actionText`), horário por mensagem, indicador de 3 pontos, bo
 fim se o usuário já estava lá ("Ir para o fim" com aviso). "Limpar conversa" fica no topo (com confirmação), longe do
 Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 
-**Agentes** (`screens/Agents.tsx`): grade compacta (retrato, 1 número se existir, ação curta "+ Gasto/Tarefa…"); sem campo
-de busca. API: `makimaApi.ts` (`today`, `summary`, `capture*`, `search`, `chat*`). Detalhes de rotas: `webapp/docs/API.md`.
+**Spec 087 (Hub pessoal).** Abas **Hoje · Chat · Agentes** (barra inferior no celular; no desktop a lateral também lista
+todos os especialistas com o retrato do dia).
+- **Hoje:** favoritos (até 4, `usePrefs('makima').favorites`, padrão Kaguya/Nami/Violet/Kurisu) acima da captura; destaque
+  **Agora** com a Makima dividindo o espaço (foco ativo → compromisso nos próximos 60 min → vencido/urgente → próximo
+  evento), botão **Modo discreto** (guardado no aparelho; esconde títulos, nomes e valores, mantém horários e contagens;
+  o "ocultar valores" da Nami também vale aqui), seções **Precisa de você**, **Hoje**, **Próximos dias** (hoje + 6 dias),
+  **Continue de onde parou** (Dispensar hoje) e **Seus números**. Linhas da agenda (`components/Agenda.tsx`): Concluir
+  (confirma subtarefas), Amanhã, Registrar hábito (pede o valor se for quantitativo) e **Chat** (abre o chat principal
+  com o item citado, para revisar antes de enviar). Pagamentos só abrem a Nami.
+- **Chat** (`screens/Messenger.tsx` + `screens/Chat.tsx`): chat principal, **sessões pessoais** (criar, renomear,
+  arquivar/restaurar, excluir com confirmação; lateral no desktop, botão "Conversas" no celular; hash
+  `#conversar/s-<hex>`) e conversas de aviso. Cada conversa aberta continua montada: histórico, rascunho e resposta em
+  andamento sobrevivem à troca de conversa/aba. Cartões de resultado só com comprovante (`state: confirmed`); pagamento
+  conjunto = um cartão com Kaguya e Nami. Conexão caída mostra "Consultar histórico" e "Revisar e reenviar" (nunca
+  reenvia sozinho). Mensagens anteriores paginadas, separador de dia, responder (gesto ou menu), copiar e "Continuar em
+  nova sessão".
+- **Agentes** (`screens/Agents.tsx`): favoritos + galeria de todos os ativos (2 colunas no celular), busca por nome ou
+  domínio ("agenda" acha Kaguya), números opcionais (a galeria funciona sem o resumo) e **Opções** (pressão prolongada,
+  clique direito ou botão): ação rápida, adicionar/remover/reordenar favoritos. A ordem também vale no seletor de agentes
+  das páginas internas (`storedFavorites`).
+- **Arte do dia** (`design/ui/AgentPortrait.tsx`): artes extras em `src/design/portraits/<agentId>/` (ver o
+  `AGENTS.md` da pasta), sorteio por personagem + catálogo + data de São Paulo, troca à meia-noite e ao voltar do
+  segundo plano, enquadramento opcional por `framing.json`, reserva no retrato original e depois na silhueta. Usado no
+  Hub, no `AppShell`/`Hero` do DS e nas páginas legadas da Mai e do Yato.
+
+API: `makimaApi.ts` (`today`, `summary`, `capture*`, `search`, `chat*`). Detalhes de rotas: `webapp/docs/API.md`.
 
 ### AvisosShell — Central de Avisos (`src/pages/avisos/`) — no Design System (spec 078)
 

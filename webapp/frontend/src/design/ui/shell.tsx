@@ -1,3 +1,5 @@
+// Retrato com a arte do dia, silhueta padrão e favoritos do Hub (spec 087).
+import { AgentPortrait, PortraitArt, storedFavorites } from './AgentPortrait'
 // Esqueleto de página do padrão: AppShell = Sidebar + Topbar + conteúdo + (celular) barra inferior e FAB.
 // A anatomia é FIXA em todos os agentes (o estilo de arte nunca a muda):
 //   Sidebar: marca (retrato + nome + subtítulo) → UM CTA primário → navegação → rodapé
@@ -53,22 +55,8 @@ export function ShellExtrasProvider({ extra, children }: { extra: ReactNode; chi
   return <ShellExtrasContext.Provider value={extra}>{children}</ShellExtrasContext.Provider>
 }
 
-/** Silhueta usada quando o agente ainda não tem retrato. */
-export function PortraitArt({ size = 34 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 120 140" width={size} height={Math.round(size * 1.17)} aria-hidden="true">
-      <defs>
-        <linearGradient id="ds-pg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" className="ds-pa-s1" />
-          <stop offset="1" className="ds-pa-s2" />
-        </linearGradient>
-      </defs>
-      <path d="M6 140c0-36 22-54 54-54s54 18 54 54z" fill="url(#ds-pg)" />
-      <circle cx="60" cy="47" r="25" fill="url(#ds-pg)" />
-      <path d="M33 44c3-24 51-28 56 0-13-9-42-9-56 0z" className="ds-pa-hair" />
-    </svg>
-  )
-}
+// A silhueta mora em AgentPortrait (que a usa como reserva); reexportada aqui para quem já importava do shell.
+export { PortraitArt }
 
 /** Aplica a cor de identidade de um agente a uma árvore: <AgentScope agent="nami">. */
 export function AgentScope({ agent, hue, chroma, className, children }: { agent?: AgentId; hue?: number; chroma?: number; className?: string; children: ReactNode }) {
@@ -139,7 +127,8 @@ export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProp
   }, [open])
 
   // Linhas do menu: agentes extras primeiro, depois os ativos de agents.json.
-  const rows: SwitcherRow[] = useMemo(() => [...extra, ...ACTIVE_AGENTS], [extra])
+  const favorites = storedFavorites()
+  const rows: SwitcherRow[] = [...extra, ...favorites, ...ACTIVE_AGENTS.filter(a => !favorites.includes(a))]
   // Setas ↑/↓ percorrem os agentes do menu.
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -178,7 +167,7 @@ export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProp
                 style={{ '--ds-ah': a.hue } as CSSProperties}
                 onClick={() => { setOpen(false); onGo(a.route ?? `/${a.id}`, a) }}
               >
-                <span className="ds-av" aria-hidden="true">{a.name[0]}</span>
+                <span className="ds-av" aria-hidden="true"><AgentPortrait agent={a.id} style={{ width: "100%", height: "100%", objectFit: "cover" }} /></span>
                 <span className="ds-tx"><b>{a.name}</b><small>{a.domain}</small></span>
                 {a.id === currentId && <span className="ds-here">Aqui</span>}
               </button>
@@ -420,7 +409,7 @@ export function AppShell({
               )}
               <div className="ds-brand">
                 <div className="ds-portrait">
-                  {agent.portrait ? <img src={agent.portrait} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <PortraitArt />}
+                  {agent.portrait ? <AgentPortrait agent={agent.id} src={agent.portrait} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <PortraitArt />}
                 </div>
                 <div className="ds-txt"><b>{agent.name}</b><span className="ds-mono">{agent.subtitle}</span></div>
               </div>
@@ -570,7 +559,7 @@ export function Hero({ eyebrow, eyebrowIcon = 'sparkles', title, meta, actions, 
       {showPortrait && (
         <div className={cx('ds-hero-p', compact && 'ds-hero-p-compact')}>
           <div className="ds-halo" />
-          {src ? <img src={src} alt="" className="ds-hero-img" /> : <PortraitArt size={230} />}
+          {src && agent && portrait === undefined ? <AgentPortrait agent={agent.id} frame="hero" src={src} className="ds-hero-img" /> : src ? <img src={src} alt="" className="ds-hero-img" /> : <PortraitArt size={230} />}
         </div>
       )}
     </section>

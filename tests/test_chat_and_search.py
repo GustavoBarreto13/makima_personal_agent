@@ -107,6 +107,7 @@ def test_stream_ok_encaminha_texto_cartao_e_salva(monkeypatch):
     monkeypatch.setattr(chat_router.config, "HERMES_API_KEY", "segredo")
     with patch.object(chat_router.httpx, "stream", fake_stream), \
          patch.object(chat_router.chat_store, "add_message", side_effect=lambda *a, **k: saved.append(a) or len(saved)), \
+         patch.object(chat_router.chat_store, "list_messages", return_value=[]), \
          patch.object(chat_router.chat_store, "session_anchor", return_value=("2026-12-08", 1)):
         r = client.post("/api/chat/stream", json={"message": "lança 32 no ifood"})
     assert real_stream is not None
@@ -133,6 +134,7 @@ def test_stream_hermes_fora_do_ar_vira_evento_de_erro_sem_salvar_resposta(monkey
 
     with patch.object(chat_router.httpx, "stream", boom), \
          patch.object(chat_router.chat_store, "add_message", side_effect=lambda *a, **k: saved.append(a) or 7), \
+         patch.object(chat_router.chat_store, "list_messages", return_value=[]), \
          patch.object(chat_router.chat_store, "session_anchor", return_value=("2026-12-08", 7)), \
          patch.object(chat_router.chat_store, "delete_message", side_effect=lambda e, i: apagadas.append(i)):
         r = client.post("/api/chat/stream", json={"message": "oi"})
@@ -182,3 +184,26 @@ def test_busca_escapa_curingas():
     with patch(f"{R}.run_select", return_value=[]) as m:
         client.get("/api/hub/search?q=50%25_x")
     assert m.call_args_list[0].args[1]["q"] == "%50\\%\\_x%"
+
+
+def test_pagamento_conjunto_exige_resultado_estruturado():
+    tool = {"tool": "mcp_kaguya_complete_payment_task", "toolCallId": "a"}
+    for result, expected in [(None, None), ({"status": "error"}, "failed"),
+                             ({"status": "ok"}, None), ({"status": "ok", "tx_id": 45}, "confirmed")]:
+        frames = _frame(dict(tool, status="running"), "hermes.tool.progress")
+        frames += _frame(dict(tool, status="completed", result=result), "hermes.tool.progress")
+        frames += _frame({"choices": [{"delta": {"content": "Resposta"}}]}) + "data: [DONE]\n\n"
+        with patch.object(chat_router.httpx, "stream") as stream, patch.object(chat_router.chat_store, "add_message", return_value=2) as add:
+            stream.return_value.__enter__.return_value = httpx.Response(200, content=frames.encode())
+            events = _events("".join(chat_router._stream_hermes("owner", "oi", "sid", 1)))
+            assert events[-1][0] == "done"
+            actions = add.call_args.args[3]
+            assert len(actions) == 1 and actions[0].get("state") == expected
+
+
+def test_sessao_indisponivel_nao_consulta_mensagens():
+    with patch.object(chat_router.chat_store, "sessions", return_value=[]), \
+         patch.object(chat_router.chat_store, "list_messages") as messages:
+        response = client.get("/api/chat/history?thread_id=s-" + "a" * 32)
+        assert response.status_code == 404
+        messages.assert_not_called()

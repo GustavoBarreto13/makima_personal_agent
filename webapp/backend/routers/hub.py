@@ -552,12 +552,8 @@ def _brl(v: float) -> str:
 
 
 def _now_block() -> dict:
-    """Foco ativo + próximo compromisso do dia."""
-    from datetime import datetime
-
-    from agents.kaguya import calendar_hub
+    """Foco ativo. O próximo compromisso é preenchido por `hub_today` a partir da agenda semanal."""
     from agents.kaguya.tools_focus import get_active_session
-    from agents.kaguya.tz import now_sp
 
     focus = None
     s = get_active_session()
@@ -570,31 +566,7 @@ def _now_block() -> dict:
             "href": "/tasks#foco",
         }
 
-    nxt = None
-    agora = now_sp()
-    dia = agora.date().isoformat()
-    try:
-        itens = calendar_hub.aggregate(dia, dia).get("items", [])
-    except Exception:
-        itens = []
-    com_hora = []
-    for it in itens:
-        ini = it.get("start")
-        if not ini or it.get("all_day"):
-            continue
-        try:
-            dt = datetime.fromisoformat(ini)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=agora.tzinfo)
-            dt = dt.astimezone(agora.tzinfo)
-        except ValueError:
-            continue
-        if dt >= agora:
-            com_hora.append((dt, it))
-    if com_hora:
-        dt, it = min(com_hora, key=lambda x: x[0])
-        nxt = {"title": it.get("title", ""), "time": dt.strftime("%H:%M"), "href": it.get("deep_link") or "/tasks"}
-    return {"focus": focus, "next": nxt}
+    return {"focus": focus, "next": None}
 
 
 def _attention_block() -> list[dict]:
@@ -618,10 +590,10 @@ def _attention_block() -> list[dict]:
 
         plano = get_month_plan("")
         if plano.get("status") == "ok":
-            for c in (plano.get("a_pagar") or [])[:3]:
+            for c in plano.get("a_pagar") or []:
                 atrasada = c.get("status") == "atrasada"
                 items.append({"id": f"pay-{c['kind']}-{c['id']}", "agent": "nami",
-                              "tone": "danger" if atrasada else "warn",
+                              "tone": "danger" if atrasada else "warn", "day": c["due"],
                               "label": f"{c['name']} · {_brl(float(c['valor']))} · {c['due'][8:10]}/{c['due'][5:7]}",
                               "icon": "money", "action": "Ver", "href": "/nami#recorrentes"})
     except Exception:
@@ -630,9 +602,11 @@ def _attention_block() -> list[dict]:
     try:
         from agents.komi.tools import upcoming_birthdays
 
-        r = upcoming_birthdays(days=7)
+        r = upcoming_birthdays(days=6)
         if r.get("status") == "ok":
-            for b in r["birthdays"][:2]:
+            for b in r["birthdays"]:
+                if b["in_days"] > 6:
+                    continue
                 quando = "hoje" if b["in_days"] == 0 else "amanhã" if b["in_days"] == 1 else f"em {b['in_days']} dias"
                 items.append({"id": f"bday-{b['person_id']}", "agent": "komi", "tone": "info",
                               "label": f"Aniversário de {b['name']} · {quando}",
@@ -701,12 +675,30 @@ def hub_today(user: dict = Depends(require_user)) -> dict:
         except Exception:
             return vazio
 
-    return {
-        "date": today_sp().isoformat(),
-        "now": seguro(_now_block, {"focus": None, "next": None}),
-        "attention": seguro(_attention_block, []),
-        "numbers": seguro(_numbers_block, {}),
-    }
+    from datetime import timedelta
+    from agents.kaguya.tz import now_sp
+    from webapp.backend.hub_week import week
+
+    today = today_sp()
+    # Agenda de hoje + 6 dias e "Continue de onde parou" (spec 087); se tudo falhar, a tela mostra "agenda" indisponível.
+    details = seguro(week, {"events": [], "resume": [], "errors": ["agenda"]})
+    visible = details.pop("visible", None)
+    # "Precisa de atenção": só agentes visíveis no Calendar Hub, só dentro dos 7 dias locais, e sem repetir o
+    # aviso genérico de "tarefas vencidas" quando a agenda já lista cada vencida com seus botões.
+    attention = [item for item in seguro(_attention_block, [])
+                 if (visible is None or item["agent"] in visible)
+                 and item.get("day", "") <= (today + timedelta(days=6)).isoformat()
+                 and not (item["id"] == "overdue" and any(e.get("overdue") for e in details["events"]))]
+    # Vencidos primeiro (tom "danger"), depois pelo vencimento mais próximo (FR-002).
+    attention.sort(key=lambda a: (a["tone"] != "danger", a.get("day", "9999")))
+    now = seguro(_now_block, {"focus": None, "next": None})
+    # Próximo compromisso de hoje que ainda não passou (a agenda já vem ordenada por dia e hora).
+    for event in details["events"]:
+        if event["time"] and event["day"] == today.isoformat() and event["time"] >= now_sp().strftime("%H:%M"):
+            now["next"] = dict(title=event["title"], time=event["time"], href=event["href"], id=event["id"])
+            break
+    return {"date": today.isoformat(), "now": now, "attention": attention,
+            "numbers": seguro(_numbers_block, {}), **details}
 
 
 # ═════════════════════════════════════════════════════════════════════════════

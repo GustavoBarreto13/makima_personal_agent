@@ -21,6 +21,7 @@ export interface FocusNow {
 
 // Próximo compromisso agendado exibido no bloco "Agora".
 export interface NextEvent {
+  id?: string
   title: string
   time: string
   href: string
@@ -43,6 +44,9 @@ export interface AttentionItem {
 
 // Payload completo da tela "Hoje" (GET /api/hub/today).
 export interface TodayPayload {
+  events?: HubEvent[]
+  errors?: string[]
+  resume?: HubEvent[]
   date: string
   now: { focus: FocusNow | null; next: NextEvent | null }
   attention: AttentionItem[]
@@ -90,6 +94,8 @@ export interface SearchHit {
 
 // Ação executada por uma ferramenta de agente durante uma resposta do chat.
 export interface ChatAction {
+  state?: "confirmed" | "failed"
+  call_id?: string
   agent: string | null
   tool: string
   label: string
@@ -104,4 +110,25 @@ export interface ChatMessage {
   created_at?: string
   /** O usuário apertou Parar: a resposta ficou pela metade. */
   stopped?: boolean
+}
+
+export interface HubEvent {
+  id: string
+  agent: string
+  title: string
+  href: string
+  day: string
+  time?: string
+  task?: number
+  habit?: number
+  target?: number
+  unit?: string
+  overdue?: boolean
+}
+
+export interface ChatSession {
+  id: string
+  title: string
+  archived: boolean
+  seed?: string
 }

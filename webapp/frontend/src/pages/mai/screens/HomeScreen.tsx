@@ -1,3 +1,4 @@
+import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 /**
  * HomeScreen — tela Início da Mai (versão com paridade ao design handoff).
  *
@@ -208,7 +209,7 @@ export function HomeScreen({ onNav, onOpenLog }: Props) {
         <div className="hero">
           <div className="hero-bg" style={{ background: 'linear-gradient(135deg, var(--paper-2), var(--paper))' }} />
           <div className="hero-warmlight" />
-          <div className="hero-portrait"><div className="halo" /><img src="/mai.png" alt="Mai Sakurajima" /></div>
+          <div className="hero-portrait"><div className="halo" /><AgentPortrait agent="mai" frame="hero" alt="Mai Sakurajima" /></div>
           <div className="hero-inner">
             <div className="hero-eyebrow">🐰 Mai Sakurajima</div>
             <h1 className="hero-title">Sua cinemateca<br />de séries</h1>
@@ -239,7 +240,7 @@ export function HomeScreen({ onNav, onOpenLog }: Props) {
         {/* Retrato da Mai */}
         <div className="hero-portrait">
           <div className="halo" />
-          <img src="/mai.png" alt="Mai Sakurajima" />
+          <AgentPortrait agent="mai" frame="hero" alt="Mai Sakurajima" />
         </div>
 
         {/* Conteúdo do hero */}

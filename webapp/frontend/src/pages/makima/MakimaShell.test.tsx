@@ -53,7 +53,7 @@ describe('Makima · Hoje', () => {
 
   it('um título só: a saudação e a data ficam na barra do topo, sem repetir na página', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(2026, 10, 15, 21, 30))
+    vi.setSystemTime(new Date('2026-11-15T21:30:00-03:00'))
     open()
     await screen.findByText('2 tarefas vencidas')
     expect(screen.getAllByText('Boa noite')).toHaveLength(1)
@@ -72,7 +72,7 @@ describe('Makima · Hoje', () => {
     api.today.mockResolvedValue({ date: '2026-11-15', now: { focus: null, next: null }, attention: [], numbers: {} })
     open()
     expect(await screen.findByText('Seu dia está livre')).toBeTruthy()
-    expect(screen.getByText(/registre algo no campo acima/i)).toBeTruthy()
+    expect(screen.getByText(/registre algo no campo abaixo/i)).toBeTruthy()
   })
 
   it('erro mostra tentar de novo e recarrega', async () => {
@@ -128,13 +128,13 @@ describe('Seus números', () => {
 
 describe('aba Agentes', () => {
   it('lista os agentes, mostra o número só quando existe e tem ação rápida curta', async () => {
-    open('#agentes')
+    const user = open('#agentes')
     expect(await screen.findByText('+R$ 2.480')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Abrir Nami' })).toBeTruthy()
     expect(screen.queryByText('sem número agora')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Novo gasto: Nami' })).toBeTruthy()
-    // sem campo de busca: a busca de verdade é o ícone do topo / Ctrl+K
-    expect(screen.queryByLabelText('Buscar agente ou ação')).toBeNull()
+    expect(screen.getByLabelText('Buscar por nome ou domínio')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Opções de Nami' }))
+    expect(await screen.findByRole('button', { name: 'Novo gasto' })).toBeTruthy()
   })
 
   it('resumo com erro não esconde os agentes', async () => {
@@ -143,4 +143,23 @@ describe('aba Agentes', () => {
     expect(await screen.findByText('Não foi possível carregar os números')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Abrir Kaguya' })).toBeTruthy()
   })
+})
+
+it('abre todos os atalhos antes do retorno das estatísticas e busca por domínio', async () => {
+  api.summary.mockImplementation(() => new Promise(() => {}))
+  const user = open('#agentes')
+  expect(screen.getByRole('button', {name: 'Abrir Nami'})).toBeTruthy()
+  await user.type(screen.getByLabelText('Buscar por nome ou domínio'), 'agenda')
+  expect(screen.getByRole('button', {name: 'Abrir Kaguya'})).toBeTruthy()
+  expect(screen.queryByRole('button', {name: 'Abrir Nami'})).toBeNull()
+})
+
+it('oculta os valores da Nami e permite esconder os títulos na mesma tela', async () => {
+  localStorage.setItem('ds:prefs:nami', JSON.stringify({hide: true}))
+  const user = open()
+  await screen.findByText('Jantar com Ana')
+  expect(screen.queryByText(/R\$/)).toBeNull()
+  await user.click(screen.getByRole('button', {name: 'Modo discreto'}))
+  expect(screen.queryByText('Jantar com Ana')).toBeNull()
+  expect(screen.queryByText('Relatório Q4')).toBeNull()
 })

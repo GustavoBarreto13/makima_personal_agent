@@ -1,3 +1,4 @@
+import { AgentPortrait } from '../../design/ui/AgentPortrait'
 // Makima · Hoje — home do app, sobre o AppShell do Design System.
 // Três abas (#hoje, #conversar, #agentes): o painel do dia, o chat com a Makima (Hermes) e a grade de agentes.
 // Rota `/` (sidebar do DS no desktop, barra inferior no celular). Os números vêm de /api/hub/today e
@@ -6,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, type NavGroup } from '../../design'
+import { AppShell, Icon, type NavGroup } from '../../design'
 import { ACTIVE_AGENTS, getAgent } from '../../design/core/agents'
 import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -16,7 +17,7 @@ import { WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
 import { DEFAULT_PREFS, greeting, longDate, threadFromHash, type HomePrefs } from './lib'
 import { Agents } from './screens/Agents'
-import { Chat } from './screens/Chat'
+import { Messenger } from './screens/Messenger'
 import { Today } from './screens/Today'
 import { useGlobalSearch } from './useGlobalSearch'
 import './makima.css'
@@ -30,7 +31,7 @@ const AGENT = getAgent('makima')
 const HASH: Record<View, string> = { today: 'hoje', chat: 'conversar', agents: 'agentes' }
 // Títulos e subtítulos fixos das abas que não dependem da hora atual.
 const STATIC_TITLES: Record<Exclude<View, 'today'>, { title: string; subtitle: string }> = {
-  chat: { title: 'Conversar', subtitle: 'Fale com a Makima' },
+  chat: { title: 'Chat', subtitle: 'Hermes e especialistas' },
   agents: { title: 'Agentes', subtitle: 'Quem cuida de quê' },
 }
 
@@ -48,6 +49,9 @@ export function MakimaShell() {
   const now = useNow()
   const [view, setView] = useState<View>(() => viewFromHash(window.location.hash))
   const [thread, setThread] = useState<string | undefined>(() => threadFromHash(window.location.hash))
+  const [context, setContext] = useState('')
+  const [opened, setOpened] = useState(false)
+  useEffect(() => { if (view === 'chat') setOpened(true) }, [view])
   const [prefs, setPrefs] = usePrefs<HomePrefs>('makima', DEFAULT_PREFS)
 
   // Voltar/avançar do navegador e links com #… trocam de aba.
@@ -79,7 +83,7 @@ export function MakimaShell() {
     label: 'Makima',
     items: [
       { id: 'today', label: 'Hoje', icon: 'sun', key: 'h' },
-      { id: 'chat', label: 'Conversar', icon: 'journal', key: 'c' },
+      { id: 'chat', label: 'Chat', icon: 'journal', key: 'c' },
       { id: 'agents', label: 'Agentes', icon: 'apps', key: 'a' },
     ],
   }]
@@ -98,12 +102,22 @@ export function MakimaShell() {
     setTimeout(() => window.dispatchEvent(new Event(FOCUS_CAPTURE_EVENT)), 60)
   }, [goView])
 
-  const heading = view === 'today' ? { title: greeting(now.getHours()), subtitle: longDate(now) } : STATIC_TITLES[view]
+  const heading = view === 'today' ? { title: greeting(Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(now))), subtitle: longDate(now) } : STATIC_TITLES[view]
 
   return (
     <AppShell
       agent={{ id: 'makima', name: AGENT.name, subtitle: 'Centro de controle', portrait: AGENT.portrait }}
       nav={nav}
+      navSlot={<>
+        {nav[0].items.map(item => <button key={item.id} className="ds-nav-item" title={item.label}
+          aria-current={item.id === view ? 'page' : undefined} onClick={() => goView(item.id as View)}>
+          <Icon name={item.icon} size={18} /><span className="ds-lbl">{item.label}</span>
+        </button>)}
+        <span className="ds-nav-label ds-mono">Especialistas</span>
+        {ACTIVE_AGENTS.map(a => <button className="ds-nav-item" key={a.id} title={a.name} onClick={() => go(a.route)}>
+          <AgentPortrait agent={a.id} className="mk-avatar" /><span className="ds-lbl">{a.name}</span>
+        </button>)}
+      </>}
       active={view}
       onNavigate={(id) => goView(id as View)}
       mobileTabs={['today', 'chat', 'agents']}
@@ -114,7 +128,10 @@ export function MakimaShell() {
       commands={commands}
       preferences={<WidgetRows prefs={prefs} setPrefs={setPrefs} />}
     >
-      {view === 'today' ? <Today prefs={prefs} setPrefs={setPrefs} go={go} /> : view === 'chat' ? <Chat key={thread ?? 'dia'} threadId={thread} go={go} /> : <Agents go={go} />}
+      {view === 'today' && <Today talk={value => { setContext(value); goView('chat') }} prefs={prefs} setPrefs={setPrefs} go={go} />}
+      {view === 'agents' && <Agents go={go} prefs={prefs} setPrefs={setPrefs} />}
+      {(view === 'chat' || opened) && <Messenger active={view === 'chat'} threadId={thread} go={go}
+        context={context} clearContext={() => setContext('')} />}
     </AppShell>
   )
 }

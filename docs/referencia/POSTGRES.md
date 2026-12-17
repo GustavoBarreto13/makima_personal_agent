@@ -65,7 +65,7 @@ diferentes.
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `push_devices`, `idempotency_keys`, `app_chat_messages` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `push_devices`, `idempotency_keys`, `app_chat_messages`, `app_chat_sessions` |
 
 ---
 
@@ -2533,11 +2533,27 @@ Histórico da aba **Conversar** (conversa própria do app com o Hermes, separada
 | `email` | TEXT | NÃO | — | Dono da conversa (e-mail da sessão). |
 | `role` | TEXT | NÃO | — | `user` \| `assistant`. |
 | `content` | TEXT | NÃO | — | Texto da mensagem. |
-| `actions` | JSONB | NÃO | `'[]'` | Cartões do que os agentes fizeram nesta resposta: `[{agent, tool, label}]`. |
+| `actions` | JSONB | NÃO | `'[]'` | Cartões do que os agentes fizeram nesta resposta: `[{agent, tool, label, call_id?, state?}]`. `state` = `confirmed` (resultado estruturado de sucesso; no pagamento conjunto exige `tx_id`) ou `failed`; ausente = sem comprovante (spec 087). |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
-| `thread_id` | TEXT | SIM | — | `NULL` = chat do dia; `aviso-<id>` = conversa "Conversar sobre isso" de um aviso (spec 082). Índice `idx_app_chat_messages_thread (email, thread_id, id DESC)`. |
+| `thread_id` | TEXT | SIM | — | `NULL` = chat principal; `aviso-<id>` = conversa "Conversar sobre isso" de um aviso (spec 082); `s-<32 hex>` = sessão pessoal (`app_chat_sessions`, spec 087). Índice `idx_app_chat_messages_thread (email, thread_id, id DESC)`. |
 
 **Índice:** `idx_app_chat_messages_email (email, id DESC)`.
+
+#### `app_chat_sessions`
+
+Sessões pessoais do chat do Hub (spec 087, história 4): conversas por assunto, além do chat principal e das conversas de aviso.
+Criada sob demanda por `webapp/backend/chat_store.py::ensure_table()` (mesma definição em `webapp/backend/schema_pg.sql`); nada a migrar à mão.
+
+| Coluna | Tipo | Nulo | Padrão | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | `s-` + 32 hex (uuid4); é o `thread_id` das mensagens da sessão. |
+| `email` | TEXT | NÃO | — | Dono. Toda leitura/alteração filtra por ele (sessão alheia = 404). |
+| `title` | TEXT | NÃO | — | Título (1–100 caracteres). |
+| `archived` | BOOLEAN | NÃO | `FALSE` | Arquivada: lê, mas não envia até restaurar. |
+| `seed` | TEXT | SIM | — | Mensagem citada como contexto inicial ("Continuar em nova sessão"), até 4000 caracteres; vai ao Hermes só na 1ª mensagem. |
+| `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+
+**Índice:** `app_chat_sessions_owner (email, created_at DESC)`. Excluir a sessão apaga só as mensagens dela, na mesma transação.
 
 ---
 

@@ -12,7 +12,7 @@ import type { CapturePreview, ChatMessage, TodayPayload } from './types'
 
 const api = vi.hoisted(() => ({
   today: vi.fn(), summary: vi.fn(), captureParse: vi.fn(), captureCommit: vi.fn(), captureUndo: vi.fn(), search: vi.fn(),
-  chatStatus: vi.fn(), chatHistory: vi.fn(), chatClear: vi.fn(), chatStream: vi.fn(), chatThreadOpen: vi.fn(),
+  sessions: vi.fn(), chatStatus: vi.fn(), chatHistory: vi.fn(), chatClear: vi.fn(), chatStream: vi.fn(), chatThreadOpen: vi.fn(),
 }))
 vi.mock('./makimaApi', () => ({ makimaApi: api }))
 
@@ -44,6 +44,7 @@ beforeEach(() => {
   api.captureParse.mockResolvedValue(EXPENSE)
   api.captureCommit.mockResolvedValue(committed)
   api.captureUndo.mockResolvedValue({ status: 'ok' })
+  api.sessions.mockResolvedValue({ sessions: [] })
   api.chatStatus.mockResolvedValue({ enabled: true })
   api.chatHistory.mockResolvedValue({ messages: [] })
 })
@@ -156,7 +157,7 @@ describe('captura universal', () => {
 })
 
 describe('chat com a Makima', () => {
-  const typeIn = async (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(await screen.findByLabelText('Mensagem para a Makima'), text)
+  const typeIn = async (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(await screen.findByLabelText('Mensagem para Hermes'), text)
 
   it('desligado mostra estado vazio explicando', async () => {
     api.chatStatus.mockResolvedValue({ enabled: false })
@@ -183,7 +184,7 @@ describe('chat com a Makima', () => {
     api.chatHistory.mockResolvedValue({ messages: [{ id: 1, role: 'assistant', content: 'Oi! Como posso ajudar?', actions: [] }] })
     api.chatStream.mockImplementation(async (_msg: string, h: any) => {
       h.onDelta('Lancei ')
-      h.onAction({ agent: 'nami', tool: 'create_transaction', label: 'Create transaction' })
+      h.onAction({ state: 'confirmed', agent: 'nami', tool: 'create_transaction', label: 'Create transaction' })
       h.onDelta('R$ 32.')
       h.onDone()
     })
@@ -209,7 +210,7 @@ describe('chat com a Makima', () => {
 
     cleanup(); api.chatStream.mockClear(); __resetChatCache(); setCoarse(true)
     const user2 = open('#conversar')
-    const area = (await screen.findByLabelText('Mensagem para a Makima')) as HTMLTextAreaElement
+    const area = (await screen.findByLabelText('Mensagem para Hermes')) as HTMLTextAreaElement
     await user2.type(area, 'oi{Enter}tudo bem')
     expect(area.value).toBe('oi\ntudo bem')
     expect(api.chatStream).not.toHaveBeenCalled()
@@ -240,7 +241,9 @@ describe('chat com a Makima', () => {
     await typeIn(user, 'oi')
     await user.click(screen.getByRole('button', { name: 'Enviar' }))
     expect(await screen.findByText(/Não consegui falar com a Makima/)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await user.click(screen.getByRole('button', { name: 'Revisar e reenviar' }))
+    expect(api.chatStream).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'Enviar' }))
     expect(await screen.findByText('Pronto.')).toBeTruthy()
     expect(api.chatStream.mock.calls.map((c) => c[0])).toEqual(['oi', 'oi'])
   })
@@ -296,9 +299,21 @@ describe('chat com a Makima', () => {
 
     it('o chat do dia não abre sessão de aviso nem pede histórico de conversa', async () => {
       open('#conversar')
-      await screen.findByLabelText('Mensagem para a Makima')
+      await screen.findByLabelText('Mensagem para Hermes')
       expect(api.chatThreadOpen).not.toHaveBeenCalled()
       expect(api.chatHistory).toHaveBeenCalledWith(undefined)
     })
   })
+})
+
+it('só exibe o cartão conjunto com confirmação e ignora ações antigas sem resultado', async () => {
+  const action = {agent: 'kaguya', tool: 'complete_payment_task', label: ''}
+  api.chatHistory.mockResolvedValue({messages: [
+    {id: 1, role: 'assistant', content: 'Histórico', actions: [action]},
+    {id: 2, role: 'assistant', content: 'Feito', actions: [{...action, state: 'confirmed'}]},
+  ]})
+  open('#conversar')
+  await screen.findByText('Histórico')
+  expect(screen.getAllByText('Despesa registrada')).toHaveLength(1)
+  expect(screen.getAllByText('Tarefa concluída')).toHaveLength(1)
 })
