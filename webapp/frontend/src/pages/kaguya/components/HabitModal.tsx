@@ -24,21 +24,22 @@ const reason = (e: unknown, fallback: string) => (e instanceof Error && e.messag
 
 // Modal de hábito: cria (sem `habit`) ou edita (com `habit`).
 export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(habit?.name ?? '')
-  const [freqNum, setFreqNum] = useState(habit?.freq_num ?? 1)
-  const [freqDen, setFreqDen] = useState(habit?.freq_den ?? 1)
-  const [measurable, setMeasurable] = useState(habit?.target_value != null)
-  const [target, setTarget] = useState(habit?.target_value != null ? String(habit.target_value) : '')
-  const [unit, setUnit] = useState(habit?.unit ?? '')
-  const [providers, setProviders] = useState<HabitSourceProvider[]>([])
-  const [providerId, setProviderId] = useState(habit?.source_provider_id ?? '')
+  const [name, setName] = useState(habit?.name ?? '') // nome do hábito
+  const [freqNum, setFreqNum] = useState(habit?.freq_num ?? 1) // meta: quantas vezes…
+  const [freqDen, setFreqDen] = useState(habit?.freq_den ?? 1) // …a cada quantos dias
+  const [measurable, setMeasurable] = useState(habit?.target_value != null) // hábito mensurável (com valor-alvo)?
+  const [target, setTarget] = useState(habit?.target_value != null ? String(habit.target_value) : '') // valor-alvo (texto do campo)
+  const [unit, setUnit] = useState(habit?.unit ?? '') // unidade do alvo
+  const [providers, setProviders] = useState<HabitSourceProvider[]>([]) // fontes automáticas de check-in
+  const [providerId, setProviderId] = useState(habit?.source_provider_id ?? '') // fonte escolhida (vazio = check-in manual)
   // weekday → "HH:MM" ("" = dia inteiro). A PRESENÇA da chave marca o dia como ativo.
   const [schedules, setSchedules] = useState<Record<string, string>>(() => Object.fromEntries((habit?.schedules ?? []).map((s) => [s.weekday, s.time ?? ''])))
-  const [duration, setDuration] = useState(habit?.duration_min != null ? String(habit.duration_min) : '')
-  const [lead, setLead] = useState(habit?.reminder_lead_min ?? 0)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [duration, setDuration] = useState(habit?.duration_min != null ? String(habit.duration_min) : '') // duração em minutos (texto)
+  const [lead, setLead] = useState(habit?.reminder_lead_min ?? 0) // antecedência do lembrete em minutos
+  const [saving, setSaving] = useState(false) // salvando (trava o botão)
+  const [error, setError] = useState('') // erro do formulário
 
+  // Carrega as fontes automáticas disponíveis (falha = nenhuma).
   useEffect(() => { kaguyaApi.listHabitSourceProviders().then(setProviders).catch(() => setProviders([])) }, [])
 
   // Liga/desliga o alerta de um dia da semana (a presença da chave no objeto = dia ativo).

@@ -71,10 +71,11 @@ export function KaguyaShell() {
   // "Hoje" no fuso local do navegador (nunca toISOString, que vira o dia errado depois das 21h em UTC-3).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KaguyaPrefs>('kaguya', { ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art })
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash)) // tela atual, derivada do hash da URL
   // `rev` sobe a cada mudança; todas as buscas dependem dele, então incrementar recarrega a tela.
   const [rev, setRev] = useState(0)
-  const [dialog, setDialog] = useState<Dialog>(null)
+  const [dialog, setDialog] = useState<Dialog>(null) // modal aberto no momento (null = nenhum)
+  // Pede recarga geral: incrementa `rev`, de que dependem as buscas.
   const reload = useCallback(() => setRev((n) => n + 1), [])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
@@ -91,11 +92,13 @@ export function KaguyaShell() {
   const { state: indexState } = useLoad(() => kaguyaApi.viewTasks('all', space), [rev, space])
   const index = indexState.status === 'ok' ? indexState.data : NO_TASKS
 
+  // Mapa id da lista → nome (para chips e títulos).
   const projectNames = useMemo(() => Object.fromEntries(projects.map((p) => [p.id, p.name])), [projects])
   const inboxId = projects.find((p) => p.is_inbox)?.id
 
   // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
   useEffect(() => {
+    // Relê o hash da URL e troca de tela.
     const onHash = () => setRoute(routeFromHash(window.location.hash))
     window.addEventListener('hashchange', onHash)
     window.addEventListener('popstate', onHash)
@@ -108,14 +111,17 @@ export function KaguyaShell() {
     const h = `#${hashFor(to)}`
     if (window.location.hash !== h) window.history.pushState(window.history.state, '', `${window.location.pathname}${h}`)
   }, [])
+  // Abre o painel de uma tarefa (ou fecha, com undefined) mantendo a tela atual.
   const openTask = useCallback((id: number | undefined) => goto(withTask(route, id)), [goto, route])
 
   // Foco (Pomodoro): a sessão ativa vive no servidor; aqui só se lê (ao montar, ao iniciar e a cada 30s, para pegar
   // a que o servidor fechou por abandono). O relógio do widget deriva de `started_at`, nunca do zero.
   const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null)
+  // Lê a sessão de foco ativa no servidor.
   const loadActiveFocus = useCallback(async () => {
     try { setActiveFocus(await kaguyaApi.focus.active()) } catch { /* o widget só some */ }
   }, [])
+  // Leitura inicial da sessão de foco.
   useEffect(() => { void loadActiveFocus() }, [loadActiveFocus])
   useEffect(() => {
     if (!activeFocus) return
@@ -131,6 +137,7 @@ export function KaguyaShell() {
     inbox: () => setDialog({ kind: 'inbox-wizard' }),
     review: () => setDialog({ kind: 'weekly-review' }),
   }), [])
+  // Abre o diálogo para iniciar foco numa tarefa ou hábito.
   const startFocus = useCallback((target: { task?: Task; habitId?: number }) => setDialog({ kind: 'focus', ...target }), [])
   // Conclui a sessão ativa no servidor e avisa se também registrou o check-in do hábito ligado a ela.
   const finishFocus = async () => {
@@ -143,12 +150,15 @@ export function KaguyaShell() {
     } catch (e) { toast(e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível concluir a sessão.', { tone: 'error' }) }
   }
 
+  // Conclui/reabre uma tarefa e recarrega.
   const toggleComplete = useCallback((t: Task) => act.toggleComplete({ reload }, t), [reload])
+  // Abre o modal de nova tarefa, com valores iniciais opcionais.
   const newTask = useCallback((defaults?: NewTaskDefaults) => setDialog({ kind: 'new', defaults }), [])
 
   // Atalhos do ícone do app (makima://kaguya/nova → #nova · makima://kaguya/foco/iniciar → #foco/iniciar):
   // abrem o formulário já pronto e limpam o hash, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
+    // Se o hash é um atalho do app, abre o formulário correspondente.
     const run = () => {
       const h = window.location.hash.replace(/^#/, '')
       if (h !== 'nova' && h !== 'foco/iniciar') return
