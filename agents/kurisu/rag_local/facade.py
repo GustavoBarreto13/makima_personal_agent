@@ -56,18 +56,19 @@ def _resultado_local(query: str, fn: str, top_n: int) -> tuple[dict, dict]:
     return {"status": "ok", "trechos": trechos, "mensagem": None}, bruto
 
 
-def _log(query: str, fn: str, resposta: dict, motor: str, ms: int, bruto: dict | None = None, shadow: dict | None = None) -> None:
+def _log(query: str, fn: str, resposta: dict, motor: str, ms: int, bruto: dict | None = None,
+         shadow: dict | None = None, consumer: str | None = None) -> None:
     """Registrar a busca em ``rag_query_log`` (sem bloquear)."""
     # `or []` porque respostas de erro podem vir sem a chave de trechos.
     trechos = resposta.get("trechos") or []
     querylog.registrar(
         fn=fn, motor=motor, query=query, status=resposta.get("status", "erro"), latency_ms=ms,
         embed_ms=(bruto or {}).get("embed_ms"), db_ms=(bruto or {}).get("db_ms"), n_trechos=len(trechos),
-        top_score=max((t.get("score") or 0.0 for t in trechos), default=None), shadow=shadow,
+        top_score=max((t.get("score") or 0.0 for t in trechos), default=None), shadow=shadow, consumer=consumer,
     )
 
 
-def _comparar(query: str, fn: str, top_n: int, resposta_vertex: dict, vertex_ms: int) -> None:
+def _comparar(query: str, fn: str, top_n: int, resposta_vertex: dict, vertex_ms: int, consumer: str | None = None) -> None:
     """Tarefa em segundo plano do modo shadow: busca local + Jaccard + uma linha de log. Nunca levanta exceção."""
     # `global` porque decrementamos o contador do módulo no `finally`.
     global _pendentes
@@ -84,7 +85,7 @@ def _comparar(query: str, fn: str, top_n: int, resposta_vertex: dict, vertex_ms:
         logger.warning("rag_shadow falhou: %s", exc)
     finally:
         # Roda mesmo com erro: a linha do log da busca real nunca pode se perder, e o contador tem de voltar a descer.
-        _log(query, fn, resposta_vertex, "vertex", vertex_ms, shadow=sombra)
+        _log(query, fn, resposta_vertex, "vertex", vertex_ms, shadow=sombra, consumer=consumer)
         with _trava:
             _pendentes -= 1
         logger.info("rag_shadow fn=%s %s", fn, sombra)
@@ -126,7 +127,7 @@ def buscar(query: str, fn: str, via_vertex: Callable[[], dict], top_n: int | Non
                 _pendentes += 1
         if not pular:
             # O log desta busca é gravado dentro de _comparar (com os dados do shadow), por isso retornamos já.
-            _pool.submit(_comparar, query, fn, n, resposta, ms)
+            _pool.submit(_comparar, query, fn, n, resposta, ms, querylog.consumidor_atual())
             return resposta
     _log(query, fn, resposta, "vertex", ms)
     return resposta

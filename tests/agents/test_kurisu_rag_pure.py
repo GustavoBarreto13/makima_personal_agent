@@ -154,6 +154,8 @@ def test_decidir_mudancas_considera_hash_e_modelo():
 def test_tokens_da_pergunta_e_jaccard():
     assert search.tokens_da_pergunta("O que é a caixa d'água?") == ["que", "caixa", "água"]
     assert search.jaccard_top([{"fonte": "A"}, {"fonte": "B"}], [{"fonte": "B"}, {"note_id": "C"}]) == pytest.approx(1 / 3)
+    # Vertex não retorna note_id; deve casar pela fonte com o trecho local que traz note_id.
+    assert search.jaccard_top([{"fonte": "Caixa.md"}], [{"fonte": "caixa.md", "note_id": "n1"}]) == 1.0
 
 
 def test_vetor_falso_parecido_para_textos_parecidos():

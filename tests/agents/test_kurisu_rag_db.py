@@ -318,15 +318,16 @@ def test_shadow_responde_pelo_vertex_e_grava_o_jaccard(banco, monkeypatch):
     monkeypatch.setenv("RAG_BACKEND", "shadow")
     monkeypatch.setenv("RAG_QUERYLOG", "on")
     vertex = {"status": "ok", "trechos": [{"fonte": "Algoritmo da caixa d'água.md", "uri": "x"}], "mensagem": None}
-    assert facade.buscar("caixa d'água hábitos", "base", lambda: vertex) is vertex
+    with querylog.consumidor("conselho"):
+        assert facade.buscar("caixa d'água hábitos", "base", lambda: vertex) is vertex
     facade._pool.shutdown(wait=True)                                       # espera a comparação em segundo plano
     querylog.drenar()
     for _ in range(50):
-        linhas = _sql(banco, "SELECT motor, shadow->>'jaccard_top5' FROM rag_query_log")
+        linhas = _sql(banco, "SELECT motor, shadow->>'jaccard_top5', consumer FROM rag_query_log")
         if linhas:
             break
         time.sleep(0.1)
-    assert linhas[0][0] == "vertex" and linhas[0][1] is not None
+    assert linhas[0][0] == "vertex" and linhas[0][1] is not None and linhas[0][2] == "conselho"
 
 
 def test_metricas_agregam_o_dia_e_avisam_desempenho(banco, monkeypatch):
@@ -344,6 +345,22 @@ def test_metricas_agregam_o_dia_e_avisam_desempenho(banco, monkeypatch):
     assert _sql(banco, "SELECT count(*) FROM notifications WHERE kind = 'kurisu_rag_desempenho'")[0][0] == 1
     metrics.rotina_diaria()                                        # idempotente: o aviso do dia não duplica
     assert _sql(banco, "SELECT count(*) FROM notifications WHERE kind = 'kurisu_rag_desempenho'")[0][0] == 1
+
+
+def test_desempenho_usa_os_resultados_locais_no_modo_shadow(banco, monkeypatch):
+    from agents.kaguya.tz import today_sp
+    from agents.kurisu.rag_local import metrics
+    from notifications import store
+
+    avisos = []
+    monkeypatch.setattr(store, "record", lambda *args, **kwargs: avisos.append(args))
+    dia = today_sp()
+    _sql(banco, "INSERT INTO rag_query_log (consumer, backend, motor, fn, query_hash, query_len, latency_ms, n_trechos, status, shadow) "
+                "VALUES ('hermes','shadow','vertex','base','h',10,10,1,'ok',%s::jsonb)",
+         ('{"local_ms": 500, "motor_local": "fts", "local_status": "ok"}',))
+    motivos = metrics.avisar_desempenho(dia)
+    assert len(motivos) == 2  # latência local alta e busca apenas por texto
+    assert len(avisos) == 1
 
 
 def test_avaliacao_grava_recall_e_avisa_quando_baixo(banco, monkeypatch):

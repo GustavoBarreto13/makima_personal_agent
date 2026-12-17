@@ -53,7 +53,7 @@ def rag_search(query: str, tema: str | None = None, tag: str | None = None, top_
                        latency_ms=(r.get("embed_ms") or 0) + (r.get("db_ms") or 0), embed_ms=r.get("embed_ms"),
                        db_ms=r.get("db_ms"), n_trechos=len(r["trechos"]),
                        top_score=max((t["score"] for t in r["trechos"]), default=None),
-                       filtros={k: v for k, v in (("tema", tema), ("tag", tag)) if v})
+                       filtros={k: v for k, v in (("tema", tema), ("tag", tag)) if v}, consumer=consumidor)
     trechos = []
     for t in r["trechos"]:
         trechos.append({

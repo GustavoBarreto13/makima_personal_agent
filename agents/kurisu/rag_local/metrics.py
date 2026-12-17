@@ -260,9 +260,14 @@ def avisar_desempenho(dia: date) -> list[str]:
         Os motivos do aviso (vazio = tudo bem).
     """
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)::int, "
-                    "COALESCE(AVG((motor = 'fts')::int), 0), COALESCE(AVG((status IN ('erro','indisponivel'))::int), 0) "
-                    "FROM rag_query_log WHERE (created_at AT TIME ZONE 'America/Sao_Paulo')::date = %s AND backend <> 'vertex'", (dia,))
+        cur.execute(
+            "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY CASE WHEN backend = 'shadow' THEN (shadow->>'local_ms')::int ELSE latency_ms END)::int, "
+            "COALESCE(AVG((CASE WHEN backend = 'shadow' THEN (shadow->>'motor_local') = 'fts' ELSE motor = 'fts' END)::int), 0), "
+            "COALESCE(AVG((CASE WHEN backend = 'shadow' THEN COALESCE(shadow->>'local_status', 'erro') IN ('erro','indisponivel') ELSE status IN ('erro','indisponivel') END)::int), 0) "
+            "FROM rag_query_log WHERE (created_at AT TIME ZONE 'America/Sao_Paulo')::date = %s "
+            "AND (backend = 'local' OR (backend = 'shadow' AND shadow IS NOT NULL))",
+            (dia,),
+        )
         p95, fts, erro = cur.fetchone()
     motivos = precisa_avisar_desempenho(p95, float(fts), float(erro))
     if motivos:

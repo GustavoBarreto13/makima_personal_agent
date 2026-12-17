@@ -233,8 +233,8 @@ def jaccard_top(a: list[dict], b: list[dict], n: int = 5) -> float:
         1.0
     """
     def chaves(ts: list[dict]) -> set[str]:
-        """Identificadores (nota, fonte ou uri) dos ``n`` primeiros resultados, para comparar duas listas."""
-        return {str(t.get("note_id") or t.get("fonte") or t.get("uri")) for t in ts[:n]}
+        """Identificadores (fonte, nota ou uri) dos ``n`` primeiros resultados, para comparar duas listas."""
+        return {str(t.get("fonte") or t.get("note_id") or t.get("uri")).strip().lower() for t in ts[:n]}
     ca, cb = chaves(a), chaves(b)
     # Duas buscas vazias são "idênticas" (evita divisão por zero).
     if not ca and not cb:
