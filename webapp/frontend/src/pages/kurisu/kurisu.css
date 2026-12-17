@@ -432,7 +432,7 @@
   position:relative; min-width:0; border:1px solid var(--ds-line); border-radius:var(--ds-r-md); overflow:hidden;
   background:radial-gradient(ellipse at 42% 40%,color-mix(in oklch,var(--ds-chart-3) 8%,var(--ds-paper)),var(--ds-paper-2));
 }
-.kr-graph svg { display:block; margin-top:52px; touch-action:none; user-select:none; cursor:grab; }
+.kr-graph svg { display:block; height:clamp(380px,65dvh,680px); margin-top:52px; touch-action:none; user-select:none; cursor:grab; }
 .kr-graph svg:active { cursor:grabbing; }
 .kr-graph-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:10px; }
 .kr-graph-tools .ds-select { width:auto; max-width:100%; }
@@ -445,13 +445,14 @@
 .kr-graph-details section strong { display:block; margin-bottom:6px; }
 .kr-graph-details section button, .kr-graph-results button { width:100%; white-space:normal; height:auto; text-align:left; justify-content:flex-start; }
 .kr-graph-zoom { display:flex; position:absolute; left:10px; top:10px; gap:4px; }
-.kr-graph-edge { stroke:var(--ds-ink-3); stroke-opacity:.48; stroke-width:1.15; }
+.kr-graph-edge { stroke:var(--ds-ink-3); stroke-width:.85; }
 .kr-graph-edge.is-lit { stroke:var(--ds-accent); stroke-opacity:1; stroke-width:1.8; }
 .kr-graph-node, .kr-graph-edge { transition:opacity var(--ds-dur-quick); }
 .kr-graph-node { cursor:pointer; color:var(--ds-ink-2); outline:none; }
 .kr-graph-node.is-tag { color:var(--ds-accent); }
 .kr-graph-node:focus-visible circle:first-of-type { stroke:var(--ds-ink-1); stroke-width:2; }
-.kr-graph .is-dim { opacity:.17; }
+.kr-graph .is-dim { opacity:.11; }
+.kr-graph .kr-graph-edge.is-dim { opacity:.06; }
 .kr-graph-node text { fill:var(--ds-ink-2); font-size:var(--ds-text-sm); paint-order:stroke; stroke:var(--ds-paper); stroke-width:3; stroke-linejoin:round; pointer-events:none; }
 .kr-graph-node.is-tag text, .kr-graph-node[aria-pressed=true] text { font-weight:600; fill:var(--ds-ink-1); }
 .kr-graph-legend { display:flex; list-style:none; margin:0; padding:12px 16px; border-top:1px solid var(--ds-line); gap:10px 18px; flex-wrap:wrap; }
@@ -506,3 +507,30 @@
 .kr-drawing-host[data-full="true"] { z-index: calc(var(--ds-z-modal) - 1); padding: var(--ds-safe-top) 0 var(--ds-safe-bottom); animation: ds-fadescale var(--ds-dur-fast) var(--ds-ease-out) both; }
 /* botão de sair: no canto de baixo à direita, acima do botão de ajuda do Excalidraw */
 .kr-drawing-exit { position: absolute; right: 12px; bottom: calc(60px + var(--ds-safe-bottom)); z-index: 2; background: var(--ds-card); box-shadow: var(--ds-shadow-md); }
+
+/* Exploração e preferências do mapa */
+.kr-graph-expand { margin-inline-start:auto; }
+.kr-graph-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.kr-graph-workspace.has-settings { grid-template-columns:250px minmax(0,1fr); }
+#kr-graph-settings {
+  display:flex; flex-direction:column; gap:12px; padding:16px; overflow:auto; min-width:0;
+  border:1px solid var(--ds-line); border-radius:var(--ds-r-md); background:var(--ds-paper);
+  font-size:var(--ds-text-md); max-height:760px;
+}
+#kr-graph-settings strong:not(:first-child) { padding-top:12px; border-top:1px solid var(--ds-line); }
+.kr-graph-page.is-full {
+  position:fixed; inset:0; z-index:var(--ds-z-modal); max-width:none; padding:16px;
+  background:var(--ds-paper); overflow:auto; overscroll-behavior:contain;
+}
+.kr-graph-page.is-full .kr-graph-workspace { flex:1; min-height:440px; grid-template-rows:minmax(0,1fr); }
+.kr-graph-page.is-full .kr-graph-frame, .kr-graph-page.is-full .kr-graph { height:100%; min-height:0; }
+.kr-graph-page.is-full .kr-graph { display:flex; flex-direction:column; }
+.kr-graph-page.is-full .kr-graph svg { flex:1; height:0; min-height:200px; }
+.kr-graph-zoom { align-items:center; font-size:var(--ds-text-sm); color:var(--ds-ink-2); }
+.kr-graph-zoom span { min-width:46px; text-align:center; font-variant-numeric:tabular-nums; }
+@media (max-width:800px) {
+  .kr-graph-workspace.has-settings { grid-template-columns:minmax(0,1fr); }
+  #kr-graph-settings { max-height:36dvh; }
+  .kr-graph-page.is-full .kr-graph-workspace.has-settings { grid-template-rows:auto minmax(380px,1fr); min-height:auto; }
+  .kr-graph-page.is-full .kr-graph-frame { grid-template-rows:minmax(380px,1fr) auto; }
+}

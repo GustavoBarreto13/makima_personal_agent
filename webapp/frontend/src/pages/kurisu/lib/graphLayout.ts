@@ -6,7 +6,7 @@ export interface GraphNode { kind?: 'note' | 'tag'; id: string; title: string; f
 export interface GraphEdge { kind?: 'link' | 'tag'; source: string; target: string }
 export interface Placed extends GraphNode { x: number; y: number }
 
-export interface LayoutOptions { width: number; height: number; steps?: number }
+export interface LayoutOptions { width: number; height: number; steps?: number; spacing?: number; repulsion?: number }
 
 /** Número pseudo-aleatório estável a partir de um texto (posição inicial reprodutível). */
 function hash01(text: string, salt: number): number {
@@ -19,7 +19,7 @@ function hash01(text: string, salt: number): number {
  * Posiciona os nós dentro de `width × height`. O nó central (grafo local) fica no meio. Para grafos grandes
  * (centenas de nós) os passos caem sozinhos para o custo continuar abaixo de ~20 ms por passo.
  */
-export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, height, steps = 220 }: LayoutOptions): Placed[] {
+export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, height, steps = 220, spacing = 110, repulsion = 150 }: LayoutOptions): Placed[] {
   const n = nodes.length
   if (n === 0) return []
   const cx = width / 2
@@ -39,7 +39,7 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
 
   // Distância "de repouso" da mola cresce com a área disponível e encolhe com o número de nós.
   const rest = Math.min(130, Math.max(28, Math.sqrt((width * height) / n) * 0.7))
-  const repel = rest * rest * 0.08
+  const repel = rest * rest * 0.08 * repulsion / 100
   const total = n > 250 ? Math.min(steps, 120) : steps
   const fx = new Float64Array(n)
   const fy = new Float64Array(n)
@@ -65,7 +65,7 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
       const dy = py[b] - py[a]
       const d = Math.sqrt(dx * dx + dy * dy) || 0.01
       const hub = nodes[b].kind === 'tag' ? Math.sqrt(nodes[b].degree) : 0
-      const f = (d - rest * (1 + hub * 0.08)) * 0.14 / (1 + hub * 0.3)
+      const f = (d - rest * spacing / 100 * (1 + hub * 0.08)) * 0.14 / (1 + hub * 0.3)
       fx[a] += (dx / d) * f; fy[a] += (dy / d) * f
       fx[b] -= (dx / d) * f; fy[b] -= (dy / d) * f
     }
@@ -81,8 +81,8 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
   }
 
   const pad = 24
-  // Ocupa o espaço: um grafo pequeno não fica boiando no meio de um quadro grande. Escala uniforme (mantém as proporções)
-  // em torno do nó central (grafo local) ou do centro do desenho (global); encolhe para evitar empilhar nós nas bordas.
+  // Ocupa o espaço: um grafo pequeno não fica boiando no meio de um quadro grande. Escala em torno
+  // do nó central (grafo local) ou do centro do desenho (global); encolhe para evitar empilhar nós nas bordas.
   const centerIdx = nodes.findIndex((node) => node.center)
   let ax = cx
   let ay = cy
@@ -94,13 +94,43 @@ export function layoutGraph(nodes: GraphNode[], edges: GraphEdge[], { width, hei
   let reachY = 0
   for (let i = 0; i < n; i++) { reachX = Math.max(reachX, Math.abs(px[i] - ax)); reachY = Math.max(reachY, Math.abs(py[i] - ay)) }
   const grow = Math.min(MAX_GROW, reachX > 0 ? (cx - pad) / reachX : MAX_GROW, reachY > 0 ? (cy - pad) / reachY : MAX_GROW)
-  const k = grow
-  return nodes.map((node, i) => {
+  // Em redes densas, aproveita também o eixo que sobrou no enquadramento.
+  const kx = n < 30 || !reachX ? grow : Math.min(grow * 2, (cx - pad) / reachX)
+  const ky = n < 30 || !reachY ? grow : Math.min(grow * 2, (cy - pad) / reachY)
+  const placed = nodes.map((node, i) => {
     if (node.center) return { ...node, x: cx, y: cy }
-    const x = cx + (px[i] - ax) * k
-    const y = cy + (py[i] - ay) * k
+    const x = cx + (px[i] - ax) * kx
+    const y = cy + (py[i] - ay) * ky
     return { ...node, x: Math.min(width - pad, Math.max(pad, x)), y: Math.min(height - pad, Math.max(pad, y)) }
   })
+
+  // Resolve colisões após o enquadramento. A escala final pode comprimir até grupos
+  // bem separados na simulação, sobretudo em telas estreitas. Mantém o centro fixo.
+  const gap = Math.min(34, Math.sqrt((width - 2 * pad) * (height - 2 * pad) / n) * .68) * Math.min(1.19, spacing / 110)
+  for (let pass = 0; pass < 48; pass++) {
+    let moved = false
+    for (let i = 0; i < n; i++) {
+      const a = placed[i]
+      for (let j = i + 1; j < n; j++) {
+        const b = placed[j]
+        const dx = a.x - b.x, dy = a.y - b.y
+        if (Math.abs(dx) >= gap || Math.abs(dy) >= gap) continue
+        const d = Math.hypot(dx, dy)
+        if (d >= gap - .05) continue
+        const shift = (gap - d) / (a.center || b.center ? 1 : 2)
+        const sx = d ? dx / d * shift : shift, sy = d ? dy / d * shift : 0
+        if (!a.center) { a.x += sx; a.y += sy }
+        if (!b.center) { b.x -= sx; b.y -= sy }
+        moved = true
+      }
+    }
+    if (!moved) break
+    for (const p of placed) {
+      p.x = Math.max(pad, Math.min(width - pad, p.x))
+      p.y = Math.max(pad, Math.min(height - pad, p.y))
+    }
+  }
+  return placed
 }
 
 /** Teto da ampliação automática do desenho (grafos minúsculos não viram linhas de 700 px). */

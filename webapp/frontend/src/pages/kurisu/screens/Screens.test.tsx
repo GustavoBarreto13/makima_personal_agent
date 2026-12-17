@@ -2,7 +2,7 @@
 // Estatísticas e grafo do Caderno (spec 080, fechamento): estados da tela e o que o clique em uma nota faz.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import { DEFAULT_PREFS, KurisuContext, type KurisuCtx } from '../context'
@@ -68,6 +68,30 @@ describe('Grafo', () => {
     expect(screen.getByRole('button', { name: /^B, 1 ligação/ }).getAttribute('aria-pressed')).toBe('true')
     await user.click(screen.getByRole('button', { name: 'Notas' }))
     expect(api.graph).toHaveBeenLastCalledWith(undefined, 1, 'all', 'notes', undefined)
+  })
+
+  it('salva os ajustes, filtra por tag e sai da tela cheia com Escape', async () => {
+    const topic = { ...node('tag:ia', 1), title: '#ia', kind: 'tag', folder: '' }
+    api.graph.mockResolvedValue({ nodes: [node('a'), node('b'), topic], edges: [
+      { source: 'a', target: topic.id, kind: 'tag' }, { source: 'a', target: 'b', kind: 'link' },
+    ] })
+    const user = userEvent.setup()
+    wrap(ctx(), <Graph />)
+    await user.click(await screen.findByText('Personalizar'))
+    expect(screen.getAllByRole('slider')).toHaveLength(6)
+    fireEvent.change(screen.getByRole('slider', { name: 'Brilho' }), { target: { value: '55' } })
+    await user.selectOptions(screen.getByLabelText('Tag'), topic.id)
+    expect(screen.queryByRole('button', { name: /^B, 1 ligação/ })).toBeNull()
+    cleanup()
+    wrap(ctx(), <Graph />)
+    await user.click(await screen.findByText('Personalizar'))
+    expect((screen.getByLabelText('Tag') as HTMLSelectElement).value).toBe(topic.id)
+    expect((screen.getByRole('slider', { name: 'Brilho' }) as HTMLInputElement).value).toBe('55')
+    await user.click(screen.getByText('Restaurar padrão'))
+    expect(await screen.findByRole('button', { name: /^B, 1 ligação/ })).toBeTruthy()
+    await user.click(screen.getByText('Tela cheia'))
+    await user.keyboard('{Escape}')
+    expect(screen.getByText('Tela cheia')).toBeTruthy()
   })
 
   it('erro de rede mostra "tentar de novo"', async () => {

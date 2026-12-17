@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
-import { Button, EmptyState, ErrorState, Input, LoadingState, Page, SectionHeader, SegmentedControl, Select } from '../../../design'
+import { useEffect, useMemo, useState } from 'react'
+import { Button, EmptyState, ErrorState, Input, LoadingState, Page, SectionHeader, SegmentedControl, Select, Slider } from '../../../design'
 import { useKurisu } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { kurisuApi } from '../kurisuApi'
 import type { GraphMode, GraphPayload } from '../types'
 import type { GraphNode } from '../lib/graphLayout'
+import { webStorage } from '../../../design/headless/web'
+import { controls, defaults, readPrefs } from '../lib/graphPrefs'
 import { StarMap } from './StarMap'
 
 const modes = [{ value: 'all', label: 'Tudo' }, { value: 'notes', label: 'Notas' }, { value: 'tags', label: 'Tags' }]
@@ -19,7 +21,14 @@ export default function Graph() {
   const [choice, setChoice] = useState<GraphMode>('all')
   const [depth, setDepth] = useState(1)
   const mode = graphTag && choice === 'notes' ? 'all' : choice
-  return <Page className="kr-graph-page">
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    if (!full) return
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false) }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [full])
+  return <Page className={'kr-graph-page' + (full ? ' is-full' : '')}>
     <div className="kr-graph-tools">
       <SegmentedControl label="Ligações" options={modes} value={mode} onChange={v => {
         if (graphTag && v === 'notes') k.goto({ view: 'graph', filter: all })
@@ -29,6 +38,9 @@ export default function Graph() {
         <SegmentedControl label="Saltos" options={depths} value={String(depth)} onChange={v => setDepth(Number(v))} />
         <Button size="sm" variant="ghost" onClick={() => k.goto({ view: 'graph', filter: all })}>Ver tudo</Button>
       </>}
+      <Button className="kr-graph-expand" size="sm" aria-pressed={full} onClick={() => setFull(!full)}>
+        {full ? 'Sair da tela cheia' : 'Tela cheia'}
+      </Button>
     </div>
     <GraphQuery key={JSON.stringify([graphFrom, graphTag, mode, depth, k.prefs.space])} mode={mode} depth={depth} />
   </Page>
@@ -46,21 +58,29 @@ function GraphQuery({ mode, depth }: { mode: GraphMode; depth: number }) {
 }
 
 function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
-  const [folder, setFolder] = useState('')
-  const [single, setSingle] = useState(true)
+  const k = useKurisu()
+  const key = 'kurisu.graph.v2.' + k.prefs.space
+  const [prefs, setPrefs] = useState(() => readPrefs(key))
+  const [settings, setSettings] = useState(false)
+  useEffect(() => { webStorage.set(key, JSON.stringify(prefs)) }, [key, prefs])
+  const { single } = prefs
   const [query, setQuery] = useState('')
   const [picked, pick] = useState<string>()
   const center = data.nodes.find(n => n.center)
   const folders = [...new Set(data.nodes.filter(n => !isTag(n)).map(n => n.folder))].sort()
+  const topics = data.nodes.filter(isTag).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
+  const tag = topics.some(t => t.id === prefs.tag) ? prefs.tag : ''
+  const folder = folders.some(f => '/' + f === prefs.folder) ? prefs.folder : ''
   const graph = useMemo(() => {
-    const notes = new Set(data.nodes.filter(n => !isTag(n) && (!folder || '/' + n.folder === folder || n.center)).map(n => n.id))
+    const members = new Set(data.edges.filter(e => e.target === tag).map(e => e.source))
+    const notes = new Set(data.nodes.filter(n => !isTag(n) && (n.center || ((!tag || members.has(n.id)) && (!folder || '/' + n.folder === folder)))).map(n => n.id))
     const attached = new Set(data.edges.filter(e => notes.has(e.source)).map(e => e.target))
-    const ids = new Set(data.nodes.filter(n => isTag(n) && (n.center || (attached.has(n.id) && (single || n.degree > 1)))).map(n => n.id))
+    const ids = new Set(data.nodes.filter(n => isTag(n) && (n.center || (attached.has(n.id) && (single || n.degree > 1 || n.id === tag)))).map(n => n.id))
     const edges = data.edges.filter(e => notes.has(e.source) && (notes.has(e.target) || ids.has(e.target)))
     const linked = new Set(edges.flatMap(e => [e.source, e.target]))
-    const nodes = data.nodes.filter(n => ids.has(n.id) || (notes.has(n.id) && (n.center || linked.has(n.id) || single && data.truncated)))
+    const nodes = data.nodes.filter(n => ids.has(n.id) || (notes.has(n.id) && (n.center || linked.has(n.id) || folder || single && data.truncated)))
     return { ...data, nodes, edges }
-  }, [data, folder, single])
+  }, [data, folder, single, tag])
   const matches = query.trim() ? graph.nodes.filter(n => normalize(n.title).includes(normalize(query.trim()))) : []
   const sel = graph.nodes.find(n => n.id === picked)
   const choose = (id?: string) => { pick(id); setQuery('') }
@@ -78,18 +98,38 @@ function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
           {matches.length ? matches.map(n => <Button key={n.id} variant="ghost" onClick={() => choose(n.id)}>{n.title} {n.folder && ' · ' + n.folder}</Button>) : 'Nenhum resultado neste mapa'}
         </div>}
       </div>
-      <Select aria-label="Pasta" value={folder} onChange={e => { setFolder(e.target.value); choose() }}>
-        <option value="">Todas as pastas</option>
-        {folders.map(f => <option key={f} value={'/' + f}>{f || 'Raiz'}</option>)}
-      </Select>
-      {mode !== 'notes' && <Button size="sm" aria-pressed={!single} onClick={() => { setSingle(!single); choose() }}>
-        {single ? 'Ocultar tags únicas' : 'Mostrar tags únicas'}
-      </Button>}
+      <Button size="sm" aria-expanded={settings} aria-controls="kr-graph-settings" onClick={() => setSettings(!settings)}>
+        {settings ? 'Fechar ajustes' : 'Personalizar'}
+      </Button>
+      {(folder || tag || (!single && mode !== 'notes')) && <Button size="sm" variant="ghost"
+        onClick={() => { setPrefs({ ...prefs, folder: '', tag: '', single: true }); choose() }}>Limpar filtros</Button>}
     </div>
-    <div className="kr-graph-frame">
-      {graph.nodes.length ? <StarMap graph={graph} picked={sel?.id} choose={choose} /> :
-        <EmptyState icon="graph" title="Nenhuma ligação com estes filtros" hint="Experimente outra pasta ou mostre as tags únicas." />}
-      {sel && <Details node={sel} graph={graph} choose={choose} />}
+    <div className={'kr-graph-workspace' + (settings ? ' has-settings' : '')}>
+      {settings && <aside id="kr-graph-settings" aria-label="Personalizar mapa">
+        <strong>Filtros</strong>
+        <Select aria-label="Pasta" value={folder} onChange={e => { setPrefs({ ...prefs, folder: e.target.value }); choose() }}>
+          <option value="">Todas as pastas</option>
+          {folders.map(f => <option key={f} value={'/' + f}>{f || 'Raiz'}</option>)}
+        </Select>
+        {mode !== 'notes' && <>
+          <Select aria-label="Tag" value={tag} onChange={e => { setPrefs({ ...prefs, tag: e.target.value }); choose() }}>
+            <option value="">Todas as tags</option>
+            {topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </Select>
+          <Button size="sm" aria-pressed={!single} onClick={() => { setPrefs({ ...prefs, single: !single }); choose() }}>
+            {single ? 'Ocultar tags únicas' : 'Mostrar tags únicas'}
+          </Button>
+        </>}
+        <strong>Aparência e distribuição</strong>
+        {controls.map(([name, label, min, max]) => <Slider key={name} label={label} min={min} max={max}
+          step={5} value={prefs[name]} format={n => n + '%'} onChange={n => setPrefs({ ...prefs, [name]: n })} />)}
+        <Button size="sm" onClick={() => { setPrefs(defaults); choose() }}>Restaurar padrão</Button>
+      </aside>}
+      <div className="kr-graph-frame">
+        {graph.nodes.length ? <StarMap prefs={prefs} graph={graph} picked={sel?.id} choose={choose} /> :
+          <EmptyState icon="graph" title="Nenhuma ligação com estes filtros" hint="Limpe os filtros ou selecione outra pasta ou tag." />}
+        {sel && <Details node={sel} graph={graph} choose={choose} />}
+      </div>
     </div>
     <p className="kr-graph-note">{graph.nodes.length - tags} {graph.nodes.length - tags === 1 ? 'nota' : 'notas'} · {tags} {tags === 1 ? 'tag' : 'tags'} · {graph.edges.length} {graph.edges.length === 1 ? 'ligação visível' : 'ligações visíveis'}</p>
     {data.truncated && <p className="kr-graph-note">Mostrando só as {data.nodes.filter(n => !isTag(n)).length} notas mais ligadas do recorte. Algumas notas ou tags ficaram de fora.</p>}

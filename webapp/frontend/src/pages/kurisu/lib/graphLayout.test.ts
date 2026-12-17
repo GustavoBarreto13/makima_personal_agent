@@ -89,3 +89,11 @@ it('distribui 400 notas e 150 tags sem perder o centro nem gerar coordenadas inv
   expect(result[400]).toMatchObject({ x: 180, y: 190 })
   expect(result.every(p => p.x >= 24 && p.x <= 336 && p.y >= 24 && p.y <= 356)).toBe(true)
 })
+
+it('separa os pontos mesmo quando centenas de notas citam os mesmos centros', () => {
+  const notes = Array.from({ length: 400 }, (_, i) => node(String(i)))
+  const links = notes.slice(3).map((n, i) => ({ source: n.id, target: String(i % 3) }))
+  const points = layoutGraph(notes, links, { width: 1100, height: 620 })
+  const crowded = points.filter(a => points.some(b => a !== b && Math.hypot(a.x - b.x, a.y - b.y) < 10))
+  expect(crowded.length).toBeLessThan(20)
+})

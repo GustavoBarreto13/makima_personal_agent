@@ -388,7 +388,7 @@
       "status": "migrating",
       "dir": "src/pages/kurisu",
       "shell": "src/pages/kurisu/KurisuShell.tsx",
-      "graph": { "modes": ["all", "notes", "tags"], "keyboard": true, "touch": true },
+      "graph": { "modes": ["all", "notes", "tags"], "keyboard": true, "touch": true, "fullscreen": true, "settings": true },
       "art": "default",
       "appShell": true,
       "hero": true,
