@@ -27,7 +27,7 @@ jobs:
       # Postgres descartável. O usuário "postgres" é superusuário, necessário porque os testes criam
       # e apagam bancos temporários (CREATE DATABASE / DROP DATABASE).
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: makima_test
@@ -40,6 +40,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:test@localhost:5432/makima_test
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/makima_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,13 +63,6 @@ jobs:
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$arquivo"
           done
       - name: pytest (com cobertura)
-        # NÃO BLOQUEANTE por enquanto (14/12/2026): ~86 testes falham e ~27 dão erro por falta de isolamento do banco
-        # compartilhado do CI (dado de um teste vaza para o outro — pessoa "Bia" duplicada, ids de nota a mais,
-        # "rag_local_pytest is being accessed by other users"), quase todos de Kurisu/Caderno. Não é código quebrado,
-        # mas deixava TODO push na master vermelho e o GitHub mandava um e-mail de "Run failed" a cada um.
-        # As falhas continuam rodando e aparecendo no log. Remover o continue-on-error quando a tarefa de isolar os
-        # testes (Kaguya, spec 082) zerar a contagem; é só apagar a linha abaixo.
-        continue-on-error: true
         # --cov mede quais linhas dos pacotes de produção os testes percorrem; o relatório fica no log.
         run: >
           pytest tests -q -W ignore

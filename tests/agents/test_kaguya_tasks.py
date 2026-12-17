@@ -26,6 +26,7 @@ if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL não definida — testes de integração da Kaguya pulados.", allow_module_level=True)
 
 from agents.db import get_conn  # noqa: E402
+from agents.kaguya.tz import today_sp  # noqa: E402
 from agents.kaguya import tools_projects as P  # noqa: E402
 from agents.kaguya import tools_tasks as T  # noqa: E402
 
@@ -309,9 +310,9 @@ def test_soft_delete_and_restore(inbox_id):
 
 def test_today_lists_overdue_and_today_only(inbox_id):
     """A tela Hoje traz hoje + vencidas; nunca as futuras."""
-    T.create_task("hoje", project_id=inbox_id, due_date=date.today().isoformat())
-    T.create_task("ontem", project_id=inbox_id, due_date=(date.today() - timedelta(days=1)).isoformat())
-    T.create_task("amanhã", project_id=inbox_id, due_date=(date.today() + timedelta(days=1)).isoformat())
+    T.create_task("hoje", project_id=inbox_id, due_date=today_sp().isoformat())
+    T.create_task("ontem", project_id=inbox_id, due_date=(today_sp() - timedelta(days=1)).isoformat())
+    T.create_task("amanhã", project_id=inbox_id, due_date=(today_sp() + timedelta(days=1)).isoformat())
     today = T.list_tasks_today()
     assert any(t["title"] == "hoje" for t in today["today"])
     assert any(t["title"] == "ontem" for t in today["overdue"])
@@ -503,7 +504,7 @@ def test_historico_registra_criar_reagendar_concluir(inbox_id):
 
 
 def test_adiar_esconde_da_lista_ate_o_dia(inbox_id):
-    amanha = (date.today() + timedelta(days=2)).isoformat()
+    amanha = (today_sp() + timedelta(days=2)).isoformat()
     tid = T.create_task("depois", project_id=inbox_id)["id"]
     assert T.update_task(tid, start_date=amanha)["status"] == "ok"
     assert tid not in [t["id"] for t in T.list_tasks(inbox_id)]

@@ -20,6 +20,7 @@ if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL não definida — testes de integração da Kaguya pulados.", allow_module_level=True)
 
 from agents.db import get_conn  # noqa: E402
+from agents.kaguya.tz import today_sp  # noqa: E402
 from agents.kaguya import tools_contexts as C  # noqa: E402
 from agents.kaguya import tools_focus as F  # noqa: E402
 from agents.kaguya import tools_projects as P  # noqa: E402
@@ -92,14 +93,14 @@ def test_foco_ligado_a_uma_tarefa_aparece_no_resumo_dela():
 
 def test_consultas_de_foco_respondem_com_historico_pequeno():
     F.finish_session(F.start_session()["id"])
-    hoje = date.today().isoformat()
-    amanha = (date.today() + timedelta(days=1)).isoformat()
+    hoje = today_sp().isoformat()
+    amanha = (today_sp() + timedelta(days=1)).isoformat()
     assert isinstance(F.get_focus_today(), dict)
     assert isinstance(F.get_focus_week(), dict)
     assert isinstance(F.get_focus_history(), list)
     assert isinstance(F.list_sessions_for_range(hoje, amanha), list)
     assert isinstance(F.get_focus_stats(hoje, amanha), dict)
-    assert isinstance(F.get_focus_heatmap(date.today().year), list)
+    assert isinstance(F.get_focus_heatmap(today_sp().year), list)
     assert isinstance(F.get_focus_achievements(), list)
 
 
@@ -148,8 +149,8 @@ def test_contextos_criar_editar_apagar_e_nao_repetir_nome():
 # ─── views fixas ──────────────────────────────────────────────────────────────
 
 def test_views_contam_hoje_amanha_e_inbox():
-    hoje = date.today().isoformat()
-    amanha = (date.today() + timedelta(days=1)).isoformat()
+    hoje = today_sp().isoformat()
+    amanha = (today_sp() + timedelta(days=1)).isoformat()
     T.create_task("hoje", due_date=hoje)
     T.create_task("amanhã", due_date=amanha)
     T.create_task("sem data")

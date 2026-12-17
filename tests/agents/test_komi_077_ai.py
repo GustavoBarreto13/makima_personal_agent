@@ -16,6 +16,7 @@ import pytest
 
 from agents.komi import integration as I
 from agents.komi import tools_stats as S
+from agents.komi.naming import today_sp
 from agents.kurisu import person_summary as P
 
 
@@ -259,7 +260,7 @@ def test_resumo_so_do_trabalho_manda_so_itens_e_anotacoes_de_trabalho(banco):
 @pytestmark_db
 def test_briefing_junta_tudo_e_isola_blocos_que_falham(banco):
     from agents.komi import briefing as B, tools as K, tools_interactions as TI, tools_notes as TN, tools_relations as R
-    hoje = date.today()
+    hoje = today_sp()
     amanha = hoje + timedelta(days=1)
     pid = _pessoa("Beatriz", nickname="Bia", category="amigos", birth_day=amanha.day, birth_month=amanha.month, birth_year=1990)
     outro = _pessoa("João")
@@ -311,7 +312,7 @@ def test_briefing_traz_o_resumo_de_ia_e_diz_se_esta_velho(banco):
 @pytestmark_db
 def test_estatisticas_do_ano_com_comparacao_rankings_e_quem_esta_sem_contato(banco):
     from agents.komi import tools_interactions as TI
-    hoje = date.today()
+    hoje = today_sp()
     ana, bia, carlos = _pessoa("Ana"), _pessoa("Bia"), _pessoa("Carlos")
     proximo = hoje + timedelta(days=5)
     _pessoa("Duda", birth_day=proximo.day, birth_month=proximo.month, birth_year=2000)

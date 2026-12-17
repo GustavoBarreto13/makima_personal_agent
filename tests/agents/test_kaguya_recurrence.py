@@ -388,7 +388,8 @@ def test_int_after_completion_mode(inbox_id):
     tid = T.create_task("trocar filtro", project_id=inbox_id, due_date="2026-01-01",
                         recurrence={"rrule": rule, "mode": "after_completion"})["id"]
     res = T.complete_task(tid)
-    esperado = (date.today() + timedelta(days=3)).isoformat()
+    from agents.kaguya.tz import today_sp
+    esperado = (today_sp() + timedelta(days=3)).isoformat()
     assert res["next_due_date"] == esperado
 
 

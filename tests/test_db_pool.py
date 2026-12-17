@@ -1,7 +1,7 @@
 """Testes do pool de conexões (agents/db.py) contra um PostgreSQL REAL e descartável.
 
 Rode com:  TEST_DATABASE_URL=postgresql://user:senha@host:5432/db pytest tests/test_db_pool.py
-Sem a variável, os testes são pulados (não exigem banco no CI comum).
+Sem a variável, os testes são pulados. O CI fornece um banco descartável.
 """
 
 import os

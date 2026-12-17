@@ -16,7 +16,6 @@ Sem ``DATABASE_URL`` o módulo inteiro é pulado.
 """
 
 import os
-from datetime import date
 
 import pytest
 
@@ -26,11 +25,12 @@ if not os.environ.get("DATABASE_URL"):
 from fastapi.testclient import TestClient  # noqa: E402
 
 from agents.db import run_dml  # noqa: E402
+from agents.kaguya.tz import today_sp  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
 from webapp.backend.deps import require_user  # noqa: E402
 from webapp.backend.main import app  # noqa: E402
 
-HOJE = date.today().isoformat()
+HOJE = today_sp().isoformat()
 
 
 @pytest.fixture(scope="module", autouse=True)

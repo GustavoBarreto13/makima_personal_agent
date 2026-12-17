@@ -102,9 +102,21 @@ def test_rota_responde(caso, client_logado):
 
 
 @pytest.mark.parametrize("caso", CASOS, ids=_id)
-def test_rota_exige_login(caso, client_anonimo):
+def test_rota_exige_login(caso, client_anonimo, monkeypatch):
     """Sem sessão, toda rota privada responde 401; as públicas só precisam existir (não 404/405)."""
     corpo = {} if caso.metodo in METODOS_COM_CORPO else None
+    # Estas portas têm autenticação própria, independente da sessão do app.
+    if caso.id == "GET /api/rag/healthz":
+        assert client_anonimo.get(caso.concreto).status_code == 200
+        return
+    if caso.id == "POST /api/rag/search":
+        monkeypatch.setenv("RAG_API_TOKENS", "token-de-teste")
+        assert client_anonimo.post(caso.concreto, json={"query": "teste"}).status_code == 401
+        return
+    if caso.id == "POST /api/hooks/{rota}":
+        monkeypatch.setenv("HOOK_TOKENS", "banco=token-de-teste")
+        assert client_anonimo.post("/api/hooks/banco", json={}).status_code == 401
+        return
     resposta = client_anonimo.request(caso.metodo, caso.concreto, json=corpo)
     if caso.publica:
         # Falha fechada: sem token configurado a rota devolve 404 de propósito; só o 405 (método errado) denuncia rota ausente.

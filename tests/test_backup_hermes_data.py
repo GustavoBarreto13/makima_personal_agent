@@ -1,19 +1,11 @@
 """Testes do backup do volume hermes_data (sem tocar no GCS)."""
 
 import os
-import sys
 import tarfile
-import types
 
 import pytest
 
-# O script importa o cliente do GCS (google.cloud) só para o upload; nos testes
-# trocamos por um módulo falso para não depender de credenciais nem da biblioteca.
-fake = types.ModuleType("scripts.backup_postgres")
-fake._gcs_client = lambda: None
-sys.modules.setdefault("scripts.backup_postgres", fake)
-
-from scripts.backup_hermes_data import build_archive, should_exclude  # noqa: E402
+from scripts.backup_hermes_data import build_archive, should_exclude
 
 
 def test_exclui_pastas_de_cache():

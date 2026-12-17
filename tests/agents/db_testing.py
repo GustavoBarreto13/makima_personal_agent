@@ -46,11 +46,13 @@ def banco_temporario(nome: str, schemas: list[str]) -> Iterator[str]:
     os.environ["DATABASE_URL"] = novo
     try:
         conn = psycopg2.connect(novo)
-        conn.autocommit = True
-        with conn.cursor() as cur:
-            for arquivo in schemas:
-                cur.execute((_RAIZ / arquivo).read_text(encoding="utf-8"))
-        conn.close()
+        try:
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                for arquivo in schemas:
+                    cur.execute((_RAIZ / arquivo).read_text(encoding="utf-8"))
+        finally:
+            conn.close()
         yield novo
     finally:
         # Restaura o ambiente e apaga o banco, mesmo se o teste falhar.

@@ -23,6 +23,7 @@ if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL não definida — testes de integração da Kaguya pulados.", allow_module_level=True)
 
 from agents.db import get_conn  # noqa: E402
+from agents.kaguya.tz import today_sp  # noqa: E402
 from agents.kaguya import tools_habits as H  # noqa: E402
 
 # Caminho absoluto do schema (a partir deste arquivo: tests/agents/ → raiz do repo).
@@ -100,10 +101,10 @@ def test_archive_some_da_listagem_mas_preserva(clean_db):
 def test_um_checkin_por_dia_upsert(clean_db):
     """Refazer o check-in do mesmo dia ATUALIZA o valor (não estoura a constraint UNIQUE)."""
     hid = H.create_habit("Ler", target_value=20, unit="páginas")["id"]
-    hoje = date.today().isoformat()
+    hoje = today_sp().isoformat()
     H.check_in(hid, date_iso=hoje, value=10)
     H.check_in(hid, date_iso=hoje, value=30)          # corrige o valor do mesmo dia
-    hist = H.get_habit_history(hid, date.today().year)
+    hist = H.get_habit_history(hid, today_sp().year)
     assert len(hist) == 1                              # ainda um único check-in no dia
     assert hist[0]["value"] == 30                      # com o valor atualizado
     assert hist[0]["done"] is True                     # 30 >= meta 20 → cumprido
@@ -113,7 +114,7 @@ def test_checkin_mensuravel_abaixo_da_meta_nao_conta(clean_db):
     """AC2 ao contrário: valor abaixo da meta registra o check-in mas não conta como cumprido."""
     hid = H.create_habit("Ler", target_value=20, unit="páginas")["id"]
     H.check_in(hid, value=15)                          # leu 15, meta 20
-    hist = H.get_habit_history(hid, date.today().year)
+    hist = H.get_habit_history(hid, today_sp().year)
     assert hist[0]["done"] is False
     # done_today deve ser False porque a meta não foi alcançada.
     assert H.get_habit(hid)["done_today"] is False
@@ -150,7 +151,7 @@ def test_consistencia_sobe_com_checkins_recentes(clean_db):
     hid = H.create_habit("Meditar", freq_num=1, freq_den=1)["id"]
     # 10 dias seguidos até hoje.
     for i in range(10):
-        H.check_in(hid, date_iso=(date.today() - timedelta(days=i)).isoformat())
+        H.check_in(hid, date_iso=(today_sp() - timedelta(days=i)).isoformat())
     assert H.get_habit(hid)["consistency"] > 0
 
 
@@ -287,7 +288,7 @@ def test_consistency_nao_muda_com_schedules_ou_duration(clean_db):
     """
     hid = H.create_habit("Meditar", freq_num=3, freq_den=7)["id"]
     for i in range(6):
-        H.check_in(hid, date_iso=(date.today() - timedelta(days=i * 2)).isoformat())
+        H.check_in(hid, date_iso=(today_sp() - timedelta(days=i * 2)).isoformat())
     antes = H.get_habit(hid)["consistency"]
 
     H.set_habit_schedule(hid, [{"weekday": "MO", "time": "07:00"}, {"weekday": "SA", "time": None}])
@@ -313,7 +314,7 @@ def test_add_habit_to_my_day_marca_in_my_day(clean_db):
 def test_add_habit_to_my_day_data_futura_nao_marca_hoje(clean_db):
     """Selecionar para uma data que NÃO é hoje não marca in_my_day (que é sempre 'hoje')."""
     hid = H.create_habit("Academia")["id"]
-    futuro = (date.today() + timedelta(days=5)).isoformat()
+    futuro = (today_sp() + timedelta(days=5)).isoformat()
     H.add_habit_to_my_day(hid, date_str=futuro)
     assert H.get_habit(hid)["in_my_day"] is False
 

@@ -117,7 +117,7 @@ def test_restaurar_sessao_com_os_mesmos_valores(mock_restore):
     assert client.post("/api/books/b1/logs/restore", json=body).status_code == 201
     mock_restore.assert_called_once_with(
         book_id="b1", log_id="log-1", log_date="2026-10-01", page_start=100, page_end=120,
-        pages_read=20, session_notes="bom capítulo")
+        pages_read=20, session_notes="bom capítulo", cycle=1, is_reread=False)
 
 
 # ─── formato e unidade de progresso (capítulos, volumes) ──────────────────────
