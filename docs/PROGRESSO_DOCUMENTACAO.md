@@ -241,3 +241,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 60 (frontend): kaguya/screens/{Calendar,Eisenhower}.tsx
 - lote 61 (frontend): kaguya/components/{TaskDetailPanel,TaskPanelExtras}.tsx
 - lote 62 (frontend): kaguya/components/HabitModal.tsx, kaguya/KaguyaShell.tsx
+- lote 63 (frontend): design/ui/{shell,markdown}.tsx. Decisão do usuário ('prioriza'): primeiro os ~85 arquivos com 8+ lacunas, depois Python de baixa densidade e AGENTS.md; lacunas pequenas ficam por último

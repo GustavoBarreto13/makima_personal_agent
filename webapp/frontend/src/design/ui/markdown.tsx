@@ -31,6 +31,7 @@ export interface MentionSource {
   format: (item: MentionItem) => string
 }
 
+// Propriedades do editor de Markdown (texto, callbacks e fontes de menção).
 export interface MarkdownEditorProps {
   value: string
   /** Chamado a cada edição (digitar ou marcar uma checklist). */
@@ -63,6 +64,7 @@ const TOOLS: { id: string; icon: IconName; label: string; run: (t: string, s: nu
 // `> [!NOTE] texto` vira `> **Nota** texto` antes de renderizar; o blockquote reconhece o rótulo e ganha a cara de aviso.
 const CALLOUT_LABEL: Record<string, string> = { NOTE: 'Nota', TIP: 'Dica', WARN: 'Atenção', WARNING: 'Atenção', IMPORTANT: 'Importante' }
 const CALLOUT_KIND: Record<string, string> = { Nota: 'note', Dica: 'tip', 'Atenção': 'warn', Importante: 'important' }
+// Converte os marcadores de aviso (> [!NOTE]) em texto em negrito que o blockquote reconhece.
 const withCallouts = (md: string): string =>
   md.replace(/^(\s*>\s*)\[!(NOTE|TIP|WARN|WARNING|IMPORTANT)\]\s*/gim, (_m, pre: string, k: string) => `${pre}**${CALLOUT_LABEL[k.toUpperCase()]}** `)
 
@@ -78,15 +80,21 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
+/** Campo de Markdown: lê formatado e, ao clicar, vira editor com atalhos, listas, menções e colagem de link. */
 export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escreva em Markdown…', renderLink, label = 'Notas', startEditing, mentions }: MarkdownEditorProps) {
-  const [editing, setEditing] = useState(!!startEditing)
+  const [editing, setEditing] = useState(!!startEditing) // true = editando; false = lendo o texto formatado
+  // Área de texto do modo edição.
   const area = useRef<HTMLTextAreaElement>(null)
+  // Seleção a restaurar depois de uma edição programática.
   const pendingSel = useRef<[number, number] | null>(null)
+  // Contagem de itens marcados da checklist (mostrada no topo).
   const stats = checklistStats(value)
 
   // Menções: ao digitar @ ou [[, busca (com um respiro, por causa da rede) e mostra a lista sob o texto.
   const [mention, setMention] = useState<{ match: MentionMatch; source: MentionSource; items: MentionItem[]; index: number } | null>(null)
+  // Número da busca de menção mais recente: respostas atrasadas são ignoradas.
   const searchSeq = useRef(0)
+  // Vê se o cursor está logo depois de um gatilho (@ ou [[) e busca sugestões.
   const detectMention = useCallback((text: string, caret: number) => {
     if (!mentions?.length) return
     const match = findMention(text, caret, mentions.map((m) => m.trigger))
@@ -97,6 +105,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
     if (source.trigger === '[[') window.setTimeout(() => { if (seq === searchSeq.current) void run() }, 220)
     else void run()
   }, [mentions])
+  // Insere a menção escolhida no lugar do gatilho digitado.
   const pickMention = useCallback((item: MentionItem) => {
     if (!mention || !area.current) return
     const edit = applyMention(value, mention.match, area.current.selectionStart, mention.source.format(item))
@@ -112,15 +121,19 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
       pendingSel.current = null
     }
   })
+  // Ao entrar no modo edição, foca a área de texto.
   useEffect(() => { if (editing) area.current?.focus() }, [editing])
 
+  // Aplica uma edição (novo texto + seleção) vinda dos atalhos.
   const apply = useCallback((edit: Edit) => {
     pendingSel.current = [edit.start, edit.end]
     onChange(edit.text)
   }, [onChange])
 
+  // Sai do modo edição e avisa quem usa o componente.
   const commit = useCallback(() => { setEditing(false); onCommit?.(value) }, [onCommit, value])
 
+  // Atalhos do editor: negrito, itálico, link, listas, Tab e Enter dentro de lista.
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget
     const { selectionStart: s, selectionEnd: en } = el
@@ -150,6 +163,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
     }
   }
 
+  // Colar uma URL sobre texto selecionado vira link Markdown.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget
     const next = pasteUrlOverSelection(value, el.selectionStart, el.selectionEnd, e.clipboardData.getData('text'))
@@ -251,6 +265,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
 /** O pedaço da árvore do react-markdown que interessa ao bloco de código. */
 interface HastNode { type: string; value?: string; tagName?: string; properties?: { className?: string[] }; data?: { meta?: string }; children?: HastNode[] }
 
+// Junta o texto de um nó da árvore do react-markdown (e de seus filhos).
 const hastText = (n: HastNode): string => (n.type === 'text' ? n.value ?? '' : (n.children ?? []).map(hastText).join(''))
 
 /**
@@ -263,9 +278,9 @@ function CodeBlock({ node, children }: { node?: HastNode; children: ReactNode })
   const info = parseFenceInfo(`${langClass ? langClass.slice(9) : ''} ${codeEl?.data?.meta ?? ''}`)
   // Sem o nó (uso fora do react-markdown) cai no texto dos filhos.
   const code = (codeEl ? hastText(codeEl) : textOf(children)).replace(/\n$/, '')
-  const [copied, setCopied] = useState(false)
-  const [collapsed, setCollapsed] = useState(info.fold)
-  const [segments, setSegments] = useState<CodeSegment[] | null>(null)
+  const [copied, setCopied] = useState(false) // mostra “Copiado” por 1,5 s
+  const [collapsed, setCollapsed] = useState(info.fold) // bloco recolhido?
+  const [segments, setSegments] = useState<CodeSegment[] | null>(null) // trechos coloridos (null até a gramática carregar)
   useEffect(() => {
     let alive = true
     setSegments(null)
@@ -277,6 +292,7 @@ function CodeBlock({ node, children }: { node?: HastNode; children: ReactNode })
 
   const framed = !!(info.lang || info.title)
   const lines = segmentsToLines(segments ?? [{ text: code, cls: '' }])
+  // Copia o código para a área de transferência.
   const copy = () => { void navigator.clipboard?.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }
 
   if (!framed) {
@@ -320,7 +336,7 @@ function CodeBlock({ node, children }: { node?: HastNode; children: ReactNode })
 
 /** Diagrama Mermaid na leitura. Erro de sintaxe mostra o motivo e o código, em vez de sumir. */
 function MermaidView({ code }: { code: string }) {
-  const [res, setRes] = useState<{ svg?: string; error?: string } | null>(null)
+  const [res, setRes] = useState<{ svg?: string; error?: string } | null>(null) // resultado do desenho (null = ainda desenhando)
   useEffect(() => {
     let alive = true
     void renderMermaid(code).then((r) => { if (alive) setRes(r) })

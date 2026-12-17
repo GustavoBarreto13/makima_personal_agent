@@ -28,6 +28,7 @@ import { createPortal } from 'react-dom'
 
 // ── agente atual (cor, retrato) ──────────────────────────────────────────────
 
+// Identidade do agente da página: nome, retrato e (opcional) cor do acento.
 export interface AgentIdentity {
   id: string
   name: string
@@ -39,12 +40,15 @@ export interface AgentIdentity {
   chroma?: number
 }
 
+// Contexto que entrega a identidade do agente a Hero e outros componentes filhos.
 const AgentContext = createContext<AgentIdentity | null>(null)
+// Lê o agente atual (null fora de um AppShell).
 export const useAgent = (): AgentIdentity | null => useContext(AgentContext)
 
 // Itens globais da topbar (ex.: o sino de avisos): declarados UMA vez na raiz do app e aparecem em todo AppShell,
 // sem cada shell precisar conhecê-los. O design/ não sabe o que são — só os desenha.
 const ShellExtrasContext = createContext<ReactNode>(null)
+// Registra os itens extras da topbar para todos os AppShell abaixo.
 export function ShellExtrasProvider({ extra, children }: { extra: ReactNode; children: ReactNode }) {
   return <ShellExtrasContext.Provider value={extra}>{children}</ShellExtrasContext.Provider>
 }
@@ -74,6 +78,7 @@ export function AgentScope({ agent, hue, chroma, className, children }: { agent?
 
 // ── tema (botão) ─────────────────────────────────────────────────────────────
 
+// Botão que alterna entre tema claro e escuro.
 export function ThemeToggle() {
   const { resolved, toggle } = useTheme()
   return <IconButton icon={resolved === 'dark' ? 'moon' : 'sun'} label="Alternar tema claro e escuro" onClick={toggle} />
@@ -81,6 +86,7 @@ export function ThemeToggle() {
 
 // ── Voltar à Makima + seletor de agentes ─────────────────────────────────────
 
+// Link “Voltar à Makima”; no app (SPA) usa `onGo` para não recarregar a página.
 export function BackToMakima({ onGo, href = '/' }: { onGo?: (route: string) => void; href?: string }) {
   return (
     <a
@@ -96,6 +102,7 @@ export function BackToMakima({ onGo, href = '/' }: { onGo?: (route: string) => v
   )
 }
 
+// Propriedades do seletor de agentes.
 export interface AgentSwitcherProps {
   /** Agente atual: aparece marcado "Aqui". */
   currentId: string
@@ -113,13 +120,16 @@ export interface SwitcherAgent {
   route?: string
 }
 
+// Cada linha do seletor é um agente.
 type SwitcherRow = SwitcherAgent
 
+/** Menu para trocar de agente (abre em popover, navegável por setas). */
 export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProps) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
   const root = usePortalRoot()
+  // Fecha o menu e devolve o foco ao botão que o abriu.
   const close = useCallback(() => { setOpen(false); btn.current?.focus() }, [])
   useDismissable(pop, close, open, btn)
   const pres = usePresence(open, btn)
@@ -128,7 +138,9 @@ export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProp
     if (open) pop.current?.querySelector<HTMLButtonElement>('button.ds-ag:not([aria-current]):not([disabled])')?.focus()
   }, [open])
 
+  // Linhas do menu: agentes extras primeiro, depois os ativos de agents.json.
   const rows: SwitcherRow[] = useMemo(() => [...extra, ...ACTIVE_AGENTS], [extra])
+  // Setas ↑/↓ percorrem os agentes do menu.
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
@@ -189,6 +201,7 @@ export function AgentSwitcher({ currentId, extra = [], onGo }: AgentSwitcherProp
 
 // ── Preferências ─────────────────────────────────────────────────────────────
 
+// Preferências de aparência guardadas no navegador.
 export interface Appearance {
   density: 'comfy' | 'compact'
   /** true = sem animações (além do que o sistema já pede). */
@@ -197,6 +210,7 @@ export interface Appearance {
   width?: 'centered' | 'full'
 }
 
+// Propriedades do painel de Preferências.
 export interface PreferencesPanelProps {
   onClose: () => void
   appearance: Appearance
@@ -208,6 +222,7 @@ export interface PreferencesPanelProps {
   art?: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }
 }
 
+/** Painel lateral de Preferências: tema, densidade, largura, arte e a seção do agente. */
 export function PreferencesPanel({ onClose, appearance, onAppearance, agentName, agentSection, art }: PreferencesPanelProps) {
   const { preference, setPreference } = useTheme()
   // Em tela larga o painel não trava a página: dá para mudar tema, densidade e largura vendo o resultado no fundo.
@@ -257,6 +272,7 @@ export function PreferencesPanel({ onClose, appearance, onAppearance, agentName,
 
 // ── AppShell ─────────────────────────────────────────────────────────────────
 
+// Um item do menu de navegação.
 export interface NavEntry {
   id: string
   label: string
@@ -266,11 +282,13 @@ export interface NavEntry {
   key?: string
 }
 
+// Um grupo de itens do menu (com título opcional).
 export interface NavGroup {
   label?: string
   items: NavEntry[]
 }
 
+// Propriedades do AppShell (a moldura de toda página).
 export interface AppShellProps {
   agent: AgentIdentity
   nav: NavGroup[]
@@ -310,23 +328,27 @@ export interface AppShellProps {
   children: ReactNode
 }
 
+/** Moldura padrão das páginas: barra lateral, topo, paleta Ctrl+K, atalhos, preferências e gaveta no celular. */
 export function AppShell({
   agent, nav, active, onNavigate, primary, title, subtitle, search, onGoAgent, preferences, commands = [], art, artValue,
   embedded, extraAgents, mobileTabs, topbarExtra, navSlot, immersive = false, children,
 }: AppShellProps) {
   const globalExtra = useContext(ShellExtrasContext)
   const frameRef = useRef<HTMLDivElement>(null)
+  // Raiz do app, usada como ponto de montagem dos popovers (portal).
   const [appEl, setAppEl] = useState<HTMLDivElement | null>(null)
   const bp = useContainerBreakpoint(frameRef)
   const isPhone = bp === 'sm'
-  const [drawer, setDrawer] = useState(false)
-  const [prefsOpen, setPrefsOpen] = useState(false)
-  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [drawer, setDrawer] = useState(false) // gaveta do menu no celular aberta?
+  const [prefsOpen, setPrefsOpen] = useState(false) // painel de preferências aberto?
+  const [paletteOpen, setPaletteOpen] = useState(false) // paleta Ctrl+K aberta?
   const [appearance, setAppearance] = usePrefs<Appearance>('appearance', { density: 'comfy', reduceMotion: false })
   const searchRef = useRef<HTMLInputElement>(null)
   const { toggle: toggleTheme } = useTheme()
 
+  // Todos os itens do menu numa lista só (atalhos, paleta e abas do celular).
   const entries = useMemo(() => nav.flatMap((g) => g.items), [nav])
+  // Navega e fecha a gaveta.
   const go = useCallback((id: string) => { setDrawer(false); onNavigate(id) }, [onNavigate])
 
   // Atalhos: Ctrl+K, N (ação primária), / (busca), ? (preferências), g + letra (navegar). Esc fecha a gaveta.
@@ -366,6 +388,7 @@ export function AppShell({
   // Entrar no modo imersivo fecha a gaveta do celular (senão ela ficaria aberta por cima do texto, sem menu para fechar).
   useEffect(() => { if (immersive) setDrawer(false) }, [immersive])
 
+  // Itens da barra inferior do celular (até 3).
   const tabs = (mobileTabs ?? entries.slice(0, 3).map((e) => e.id)).map((id) => entries.find((e) => e.id === id)).filter((e): e is NavEntry => !!e)
   const accentStyle = { ...(agent.hue !== undefined ? { '--ds-accent-h': agent.hue } : {}), ...(agent.chroma !== undefined ? { '--ds-accent-c': agent.chroma } : {}) } as CSSProperties
   // A barra lateral fica fora do alcance (leitor de tela e Tab) quando está fechada no celular ou no modo imersivo.
@@ -501,6 +524,7 @@ export function Page({ wide, full, fill, children, className }: { wide?: boolean
   return <div className={cx('ds-page', wide && 'ds-wide', full && 'ds-full', fill && 'ds-fill', className)}>{children}</div>
 }
 
+// Cabeçalho de seção: título + ação ou rótulo mono à direita.
 export function SectionHeader({ title, id, action, mono }: { title: string; id?: string; action?: ReactNode; mono?: ReactNode }) {
   return (
     <div className="ds-sec-h">
@@ -512,6 +536,7 @@ export function SectionHeader({ title, id, action, mono }: { title: string; id?:
 
 // ── Hero (padrão da Marin) ───────────────────────────────────────────────────
 
+// Propriedades do Hero (faixa de destaque do topo da página).
 export interface HeroProps {
   eyebrow: string
   eyebrowIcon?: IconName
@@ -527,6 +552,7 @@ export interface HeroProps {
   compact?: boolean
 }
 
+/** Faixa de destaque da página: título, metadados, ações e retrato do agente. */
 export function Hero({ eyebrow, eyebrowIcon = 'sparkles', title, meta, actions, tone, portrait, texture = 'sparkle', compact }: HeroProps) {
   const agent = useAgent()
   const src = portrait === undefined ? agent?.portrait ?? null : portrait
