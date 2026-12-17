@@ -99,6 +99,8 @@ export interface ChatAction {
   agent: string | null
   tool: string
   label: string
+  /** Só uma consulta (leitura): não vira cartão, apenas mostra o retrato do agente na resposta. */
+  read?: boolean
 }
 
 // Mensagem do histórico do chat com o Hermes.

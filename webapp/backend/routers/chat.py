@@ -6,7 +6,7 @@ O segredo (`HERMES_API_KEY`) fica só aqui; o navegador/app só enxerga `/api/ch
 
 A resposta chega ao cliente como SSE próprio (mais simples que o formato OpenAI):
     event: delta   data: {"text": "..."}            pedaço do texto
-    event: action  data: {"agent","tool","label","call_id","state"}   progresso ou resultado
+    event: action  data: {"agent","tool","label","call_id","state","read"}   progresso, resultado ou consulta (read)
     event: error   data: {"message": "..."}         falha (Hermes fora do ar, etc.)
     event: done    data: {"id": <id da mensagem salva>}
 
@@ -85,6 +85,33 @@ def action_from_tool(name: str) -> dict | None:
     return {"agent": _AGENT_ALIAS.get(agent, agent) if agent else None, "tool": tool, "label": tool.replace("_", " ").capitalize()}
 
 
+def consult_from_tool(name: str) -> dict | None:
+    """Reconhece uma ferramenta de LEITURA de um agente (ex.: ``mcp_kaguya_list_tasks_today``).
+
+    Não vira cartão: só diz ao app qual especialista a Makima consultou, para mostrar o retrato
+    dele ao lado da resposta ("Makima · com Kaguya").
+
+    Args:
+        name: Nome da ferramenta como o Hermes manda.
+
+    Returns:
+        ``{"agent", "tool", "label", "read": True}``; ``None`` para escrita (já é ``action_from_tool``)
+        ou quando o nome não traz um agente conhecido.
+
+    Example:
+        >>> consult_from_tool("mcp_kaguya_list_tasks_today")["agent"]
+        'kaguya'
+    """
+    if action_from_tool(name):
+        return None
+    parts = [p for p in re.split(r"[_\-.:/]+", name.lower()) if p and p != "mcp"]
+    agent = next((p for p in parts if p in _AGENTS), None)
+    if not agent:
+        return None
+    tool = "_".join(p for p in parts if p != agent)
+    return {"agent": _AGENT_ALIAS.get(agent, agent), "tool": tool, "label": "", "read": True}
+
+
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -134,6 +161,7 @@ def _stream_hermes(
     text_parts: list[str] = []
     actions: list[dict] = []
     seen_tools: set[str] = set()
+    consulted: set[str] = set()  # leituras já anunciadas (só retrato, sem cartão)
     settled: set[str] = set()
     failed = False
     finished = False
@@ -167,7 +195,16 @@ def _stream_hermes(
                     name = str(data.get("tool") or "")
                     key = str(data.get("toolCallId") or name)
                     act = action_from_tool(name)
-                    if not act or not key or key in settled:
+                    if not act:
+                        # Leitura: avisa uma vez qual agente foi consultado (retrato na resposta), sem cartão.
+                        read = consult_from_tool(name)
+                        if read and key and key not in consulted:
+                            consulted.add(key)  # não entra em seen_tools: leitura não é operação a conferir
+                            read["call_id"] = key
+                            actions.append(read)
+                            yield _sse("action", read)
+                        continue
+                    if not key or key in settled:
                         continue
                     act["call_id"] = key
                     if data.get("status") == "running" and key not in seen_tools:
@@ -202,9 +239,13 @@ def _stream_hermes(
                 # Reserva: servidores OpenAI "puros" mandam as ferramentas em delta.tool_calls.
                 for tc in delta.get("tool_calls") or []:
                     name = (tc.get("function") or {}).get("name")
-                    if name and name not in seen_tools:
-                        seen_tools.add(name)
+                    if name and name not in seen_tools and name not in consulted:
                         act = action_from_tool(name)
+                        if act:
+                            seen_tools.add(name)
+                        else:
+                            act = consult_from_tool(name)
+                            consulted.add(name)
                         if act:
                             actions.append(act)
                             yield _sse("action", act)

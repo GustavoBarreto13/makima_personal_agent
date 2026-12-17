@@ -20,6 +20,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - 12 skills novas em `claude_ai/skills/` (Nami, Frieren, Akane, Marin, Mai, Komi, Lucy, Kurisu ×2, Violet, Yato e a visão geral `makima`) e `claude_ai/build_skills.py` para gerar os zips.
 
 ### Changed
+- Chat do app: quem responde agora aparece como **Makima** (não mais "Hermes"), com a foto dela e a dos especialistas consultados ao lado ("Makima · com Kaguya"), também em perguntas que só consultam dados.
 - **Modais do app se deixam mexer (Design System):** no celular a folha de baixo e o painel lateral fecham arrastando; a folha sobe acima do teclado e o corpo rola sem vazar para a página; abrir um modal não abre mais o teclado sozinho; o texto das notas só abre o teclado com um toque (rolar não abre); as Preferências em tela larga não travam a página; menu, calendário e cores nunca passam da tela. A Aparência do texto do Caderno vira uma folha de baixo no celular.
 - **Desenho do Caderno (Excalidraw):** o canvas ocupa a nota inteira, sem folha nem rolagem da mesa; ganhou "Tela cheia" que cobre a área do app (sem a tela cheia do sistema), menu enxuto e tema que acompanha o app ao vivo.
 - O passo do pytest do backend no CI ficou não bloqueante (`continue-on-error`) até os ~110 testes sem isolamento de banco serem consertados; o workflow `Testes` deixa de ficar vermelho e o GitHub para de mandar e-mail de "Run failed" a cada push.

@@ -49,6 +49,18 @@ def test_alias_de_dominio():
     assert chat_router.action_from_tool("mcp_journal_create_letter")["agent"] == "violet"
 
 
+def test_consulta_identifica_o_agente_sem_virar_cartao():
+    c = chat_router.consult_from_tool("mcp_kaguya_list_tasks_today")
+    assert c == {"agent": "kaguya", "tool": "list_tasks_today", "label": "", "read": True}
+    assert chat_router.consult_from_tool("mcp__nami__check_category_budget")["agent"] == "nami"
+    assert chat_router.consult_from_tool("mcp_calendar_list_events")["agent"] == "kaguya"  # alias
+    # escrita continua sendo de action_from_tool; nomes sem agente e internos do Hermes não contam
+    assert chat_router.consult_from_tool("mcp_nami_create_transaction") is None
+    assert chat_router.consult_from_tool("list_tasks_today") is None
+    assert chat_router.consult_from_tool("skill_view") is None
+    assert chat_router.consult_from_tool("") is None
+
+
 # ─── endpoints ────────────────────────────────────────────────────────────────
 
 def test_stream_desligado_responde_503(monkeypatch):
@@ -113,8 +125,10 @@ def test_stream_ok_encaminha_texto_cartao_e_salva(monkeypatch):
     assert real_stream is not None
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     ev = _events(r.text)
-    assert [e for e, _ in ev] == ["delta", "action", "delta", "done"]
+    assert [e for e, _ in ev] == ["delta", "action", "action", "delta", "done"]
     assert ev[1][1]["agent"] == "nami"
+    # a leitura vira só "consultou a Nami" (retrato na resposta), sem estado de cartão
+    assert ev[2][1] == {"agent": "nami", "tool": "get_month_plan", "label": "", "read": True, "call_id": "c2"}
     assert seen["url"] == "http://hermes.test/v1/chat/completions" and seen["auth"] == "Bearer segredo"
     # Sessão do dia (data + 1ª mensagem de hoje) e só a mensagem nova no corpo.
     assert seen["session"] == "app:test@example.com:2026-12-08:1" and seen["body"]["stream"] is True

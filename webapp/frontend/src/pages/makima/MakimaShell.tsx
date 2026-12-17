@@ -31,7 +31,7 @@ const AGENT = getAgent('makima')
 const HASH: Record<View, string> = { today: 'hoje', chat: 'conversar', agents: 'agentes' }
 // Títulos e subtítulos fixos das abas que não dependem da hora atual.
 const STATIC_TITLES: Record<Exclude<View, 'today'>, { title: string; subtitle: string }> = {
-  chat: { title: 'Chat', subtitle: 'Hermes e especialistas' },
+  chat: { title: 'Chat', subtitle: 'Makima e especialistas' },
   agents: { title: 'Agentes', subtitle: 'Quem cuida de quê' },
 }
 

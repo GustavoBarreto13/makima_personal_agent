@@ -216,7 +216,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
       <div className="mk-chat" style={inset ? { paddingBottom: inset } : undefined}>
         <div className="mk-tools mk-conversation">
           <Button className="mk-mobile-menu" size="sm" onClick={onMenu}>Conversas</Button>
-          <strong>{current?.title ?? 'Hermes'}</strong>
+          <strong>{current?.title ?? 'Makima'}</strong>
           {messages.length > 0 && !threadId && <Button variant="ghost" size="sm" icon="delete"
             aria-label="Limpar conversa" title="Limpar conversa" onClick={() => void clear()} disabled={sending} />}
           {current?.archived && <span>Arquivada</span>}
@@ -228,14 +228,14 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
           </div>
         )}
         <div className="mk-chat-main">
-          <div className="mk-chat-log" ref={log} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversa com Hermes">
+          <div className="mk-chat-log" ref={log} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversa com a Makima">
             {older && <Button onClick={loadEarlier}>Mensagens anteriores</Button>}
             {!enabled && <p>O chat ainda não está ligado</p>}
             {metadata?.seed && !older && <blockquote>{metadata.seed}</blockquote>}
             {enabled && messages.length === 0 && !current?.archived && (
               <div className="mk-chat-empty">
                 <AgentPortrait agent="makima" frame="hero" className="mk-welcome" />
-                <EmptyState title={aviso ? 'Converse sobre este aviso' : 'Converse com Hermes'} hint={aviso ? 'Ela lembra do que leu para escrever o aviso. Pergunte o porquê ou peça para agir.' : 'Peça, pergunte ou registre. Ela usa os mesmos dados do app.'} />
+                <EmptyState title={aviso ? 'Converse sobre este aviso' : 'Converse com a Makima'} hint={aviso ? 'Ela lembra do que leu para escrever o aviso. Pergunte o porquê ou peça para agir.' : 'Peça, pergunte ou registre. Ela usa os mesmos dados do app.'} />
                 <div className="mk-cap-ex">{(aviso ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
               </div>
             )}
@@ -267,7 +267,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
           <textarea
             ref={area}
             className="mk-chat-in"
-            aria-label="Mensagem para Hermes" maxLength={4000}
+            aria-label="Mensagem para a Makima" maxLength={4000}
             placeholder="Mensagem…"
             rows={1}
             enterKeyHint="enter"
@@ -297,16 +297,24 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
   const [expanded, setExpanded] = useState(false)
   const touch = useRef([0, 0])
   const thinking = busy && !m.content
-  return <div className="mk-msg" data-role={m.role} data-grouped={grouped}
+  const consulted = m.role === 'assistant' ? consultedAgents(m.actions) : []
+  // Cabeçalho na 1ª resposta de uma sequência, ou sempre que a resposta consultou alguém.
+  const header = m.role === 'assistant' && (!grouped || consulted.length > 0)
+  return <div className="mk-msg" data-role={m.role} data-grouped={grouped && !header}
     onTouchStart={e => { touch.current = [e.touches[0].clientX, e.touches[0].clientY] }}
     onTouchEnd={e => {
       const finger = e.changedTouches[0]
       if (m.content && finger.clientX - touch.current[0] > 64 && Math.abs(finger.clientY - touch.current[1]) < 32) reply()
     }}>
-    {!grouped && m.role === 'assistant' && <strong className="mk-author">Hermes</strong>}
-    {thinking ? <p className="mk-dots" role="status" aria-label="Hermes está respondendo"><i /><i /><i /></p>
+    {header && <div className="mk-author-row">
+      <span className="mk-faces" aria-hidden="true">
+        {['makima', ...consulted.map(a => a.id)].map(id => <AgentPortrait key={id} agent={id} className="mk-face" />)}
+      </span>
+      <strong className="mk-author">{authorLabel(consulted.map(a => a.name), thinking)}</strong>
+    </div>}
+    {thinking ? <p className="mk-dots" role="status" aria-label="A Makima está respondendo"><i /><i /><i /></p>
       : m.role === 'assistant' ? <RichText text={m.content} /> : <p>{m.content}</p>}
-    {m.actions.map((a, i) => <ActionCard key={a.call_id ?? i} action={a} go={go} busy={busy} />)}
+    {m.actions.filter(a => !a.read).map((a, i) => <ActionCard key={a.call_id ?? i} action={a} go={go} busy={busy} />)}
     {m.stopped && <p className="mk-msg-note">Resposta interrompida.</p>}
     {!busy && <div className="mk-tools">
       <Button variant="ghost" size="sm" onClick={() => setExpanded(!expanded)} aria-label="Opções da mensagem">•••</Button>
@@ -323,13 +331,29 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
   </div>
 }
 
+type Agent = (typeof AGENTS)[number]
+
+/** Quais especialistas a Makima chamou nesta resposta (consultas e operações), na ordem e sem repetir. */
+export function consultedAgents(actions: ChatAction[]): Agent[] {
+  // Ordem da primeira chamada; ids nulos/desconhecidos ficam de fora; no máximo 3 retratos (cabe no celular).
+  const ids = [...new Set(actions.map(a => a.agent).filter((id): id is string => !!id && id !== 'makima'))]
+  return ids.map(id => AGENTS.find(a => a.id === id)).filter((a): a is Agent => !!a).slice(0, 3)
+}
+
+/** "Makima", "Makima · com Kaguya", "Makima · com Kaguya e Nami"; enquanto responde, "consultando". */
+export function authorLabel(names: string[], thinking: boolean): string {
+  if (!names.length) return 'Makima'
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`
+  return `Makima · ${thinking ? 'consultando' : 'com'} ${list}`
+}
+
 // Cartão de resultado de uma operação (spec 087, história 3). Só existe comprovante quando o backend
 // recebeu um resultado estruturado de sucesso (`state: 'confirmed'`); falha vira alerta; sem resultado
 // conhecido, nada é mostrado depois da resposta (o texto do Hermes fica sem selo).
 // Pagamento conjunto (Kaguya + Nami): UM cartão com os dois retratos e os dois resultados.
 function ActionCard({ action, busy, go }: { action: ChatAction; busy: boolean; go: (href: string) => void }) {
   const agent = AGENTS.find(a => a.id === action.agent)
-  if (action.state === 'failed') return <p role="alert">Falha na operação · {agent?.name ?? 'Hermes'}</p>
+  if (action.state === 'failed') return <p role="alert">Falha na operação · {agent?.name ?? 'Makima'}</p>
   if (action.state !== 'confirmed') return busy ? <small>Consultando {agent?.name ?? 'especialista'}…</small> : null
   const payment = action.tool === 'complete_payment_task'
   const agents = payment ? AGENTS.filter(a => a.id === 'nami' || a.id === 'kaguya') : agent ? [agent] : []

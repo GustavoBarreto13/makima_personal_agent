@@ -157,7 +157,7 @@ describe('captura universal', () => {
 })
 
 describe('chat com a Makima', () => {
-  const typeIn = async (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(await screen.findByLabelText('Mensagem para Hermes'), text)
+  const typeIn = async (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(await screen.findByLabelText('Mensagem para a Makima'), text)
 
   it('desligado mostra estado vazio explicando', async () => {
     api.chatStatus.mockResolvedValue({ enabled: false })
@@ -210,7 +210,7 @@ describe('chat com a Makima', () => {
 
     cleanup(); api.chatStream.mockClear(); __resetChatCache(); setCoarse(true)
     const user2 = open('#conversar')
-    const area = (await screen.findByLabelText('Mensagem para Hermes')) as HTMLTextAreaElement
+    const area = (await screen.findByLabelText('Mensagem para a Makima')) as HTMLTextAreaElement
     await user2.type(area, 'oi{Enter}tudo bem')
     expect(area.value).toBe('oi\ntudo bem')
     expect(api.chatStream).not.toHaveBeenCalled()
@@ -299,7 +299,7 @@ describe('chat com a Makima', () => {
 
     it('o chat do dia não abre sessão de aviso nem pede histórico de conversa', async () => {
       open('#conversar')
-      await screen.findByLabelText('Mensagem para Hermes')
+      await screen.findByLabelText('Mensagem para a Makima')
       expect(api.chatThreadOpen).not.toHaveBeenCalled()
       expect(api.chatHistory).toHaveBeenCalledWith(undefined)
     })

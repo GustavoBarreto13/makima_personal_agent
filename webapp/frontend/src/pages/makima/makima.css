@@ -214,6 +214,15 @@
   animation: ds-rise var(--ds-dur-2) var(--ds-ease) both;
 }
 .mk-msg > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Quem respondeu: retrato da Makima + dos especialistas consultados, sobrepostos como num grupo. */
+.mk-author-row { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
+.mk-faces { display: flex; flex: none; }
+.mk-face {
+  width: 26px; height: 26px; object-fit: cover; flex: none;
+  border-radius: var(--ds-r-pill); border: 2px solid var(--ds-card); background: var(--ds-accent-tint);
+}
+.mk-face + .mk-face { margin-left: -8px; }
+.mk-author-row .mk-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-msg[data-role='user'] { align-self: flex-end; background: var(--ds-accent-tint); border-color: transparent; }
 .mk-msg[data-role='error'] { align-items: flex-start; gap: var(--ds-space-2); border-color: var(--ds-danger); }
 .mk-msg .mk-list { margin-top: var(--ds-space-2); }
