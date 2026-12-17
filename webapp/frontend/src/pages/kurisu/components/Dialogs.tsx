@@ -19,9 +19,10 @@ export function NameDialog({ title, label, hint, initial, confirmLabel, onSubmit
   title: string; label: string; hint?: string; initial?: string; confirmLabel: string
   onSubmit: (value: string) => Promise<void>; onClose: () => void
 }) {
-  const [value, setValue] = useState(initial ?? '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [value, setValue] = useState(initial ?? '') // nome digitado
+  const [busy, setBusy] = useState(false) // gravando (trava o botão)
+  const [error, setError] = useState<string | null>(null) // erro mostrado no campo
+  // Valida o nome, envia ao pai e fecha; em erro o diálogo fica aberto.
   const submit = async () => {
     if (!value.trim()) { setError('Escreva um nome.'); return }
     setBusy(true); setError(null)
@@ -46,13 +47,16 @@ const flat = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => [n.path, ...f
 export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: () => void; onMoved: (note: Note) => void }) {
   const k = useKurisu()
   const fileName = note.path.split('/').pop()!.replace(/\.md$/i, '')
-  const [folder, setFolder] = useState(note.folder)
-  const [name, setName] = useState(fileName)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [folder, setFolder] = useState(note.folder) // pasta de destino
+  const [name, setName] = useState(fileName) // novo nome da nota
+  const [busy, setBusy] = useState(false) // gravando
+  const [error, setError] = useState<string | null>(null) // erro do formulário
+  // Pastas existentes, para sugerir no campo.
   const folders = useMemo(() => flat(k.tree?.folders ?? []), [k.tree])
+  // Houve mudança? (fechar pede confirmação)
   const dirty = folder !== note.folder || name !== fileName
 
+  // Move/renomeia no servidor (que reescreve os links) e avisa o pai.
   const submit = async () => {
     if (!name.trim()) { setError('A nota precisa de um nome.'); return }
     setBusy(true); setError(null)
@@ -90,17 +94,19 @@ const SOURCE: Record<string, string> = { web: 'Editor', git: 'Obsidian', ai: 'IA
 /** Diálogo de versões da nota: lista, pré-visualiza e restaura uma versão antiga. */
 export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string; onClose: () => void; onRestore: (versionId: string) => Promise<void> }) {
   const k = useKurisu()
-  const [rows, setRows] = useState<VersionRow[] | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [picked, setPicked] = useState<VersionFull | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [rows, setRows] = useState<VersionRow[] | null>(null) // versões (null = carregando)
+  const [failed, setFailed] = useState(false) // a lista falhou?
+  const [picked, setPicked] = useState<VersionFull | null>(null) // versão aberta para pré-visualizar
+  const [busy, setBusy] = useState(false) // restaurando
 
+  // Carrega as versões; `live` evita gravar estado depois de fechar o diálogo.
   useEffect(() => {
     let live = true
     kurisuApi.versions(noteId).then((r) => { if (live) setRows(r.items) }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
   }, [noteId])
 
+  // Abre uma versão para ver o conteúdo completo.
   const open = async (id: string) => {
     try { setPicked((await kurisuApi.version(noteId, id)).version) } catch { toast('Não foi possível abrir esta versão.', { tone: 'error' }) }
   }
@@ -138,16 +144,17 @@ export function VersionsDialog({ noteId, onClose, onRestore }: { noteId: string;
 
 // ── seletor rápido (Ctrl+O) ──────────────────────────────────────────────────────────────────────────────────
 
-/** Busca rápida de notas (Ctrl+K): digite, use ↑/↓ e Enter para abrir. */
+/** Busca rápida de notas (Ctrl+O): digite, use ↑/↓ e Enter para abrir. */
 export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
   const k = useKurisu()
   const space = k.prefs.space
-  const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<QuickHit[]>([])
-  const [cursor, setCursor] = useState(0)
+  const [query, setQuery] = useState('') // texto digitado
+  const [hits, setHits] = useState<QuickHit[]>([]) // resultados
+  const [cursor, setCursor] = useState(0) // resultado destacado (↑/↓)
   // Número da última busca: respostas de buscas antigas (que chegam atrasadas) são ignoradas.
   const seq = useRef(0)
 
+  // Busca com pequena espera (120 ms) enquanto digita; a busca vazia é imediata.
   useEffect(() => {
     const mine = ++seq.current
     const t = setTimeout(() => {
@@ -156,6 +163,7 @@ export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick
     return () => clearTimeout(t)
   }, [query, space])
 
+  // Abre a nota escolhida e fecha o seletor.
   const choose = (h?: QuickHit) => { if (h) { onPick(h.id); onClose() } }
   // Navegação por teclado na lista de resultados.
   const onKey = (e: React.KeyboardEvent) => {
@@ -189,10 +197,11 @@ export function QuickSwitcher({ onClose, onPick }: { onClose: () => void; onPick
 
 /** Escolha de modelo para criar uma nota nova. */
 export function TemplatePicker({ onClose, onPick }: { onClose: () => void; onPick: (template: TemplateItem) => void }) {
-  const [items, setItems] = useState<TemplateItem[] | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [tries, setTries] = useState(0)
+  const [items, setItems] = useState<TemplateItem[] | null>(null) // modelos (null = carregando)
+  const [failed, setFailed] = useState(false) // a lista falhou?
+  const [tries, setTries] = useState(0) // sobe ao tentar de novo e refaz a busca
 
+  // Carrega os modelos; `live` evita gravar estado depois de fechar.
   useEffect(() => {
     let live = true
     setFailed(false)

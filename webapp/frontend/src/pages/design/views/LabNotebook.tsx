@@ -46,19 +46,20 @@ function matches(n: NoteView, f: Filter): boolean {
 
 /** Protótipo do Caderno da Kurisu (3 colunas + editor CodeMirror), tudo em memória; base de `pages/kurisu/`. */
 export function LabNotebook() {
+  // “Hoje” no fuso local.
   const today = useMemo(() => todayISO(), [])
-  const [notes, setNotes] = useState<DemoNote[]>(() => createDemoNotes(todayISO()))
-  const [selectedId, setSelectedId] = useState('n1')
-  const [filter, setFilter] = useState<Filter>({ kind: 'all' })
-  const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
-  const [tagsOpen, setTagsOpen] = useState(true)
-  const [focus, setFocus] = useState(false)
-  const [capsule, setCapsule] = useState(true)
-  const [info, setInfo] = useState(false)
-  const [pane, setPane] = useState<Pane>('list')
-  const [accent, setAccent] = useState<Accent>('kurisu')
-  const [font, setFont] = useState<'sans' | 'serif'>('sans')
+  const [notes, setNotes] = useState<DemoNote[]>(() => createDemoNotes(todayISO())) // notas de demonstração, só em memória
+  const [selectedId, setSelectedId] = useState('n1') // nota aberta
+  const [filter, setFilter] = useState<Filter>({ kind: 'all' }) // filtro da lista (tudo, pasta, tag…)
+  const [query, setQuery] = useState('') // busca da lista
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set()) // pastas recolhidas na barra lateral
+  const [tagsOpen, setTagsOpen] = useState(true) // seção de tags aberta?
+  const [focus, setFocus] = useState(false) // modo foco (só o editor)
+  const [capsule, setCapsule] = useState(true) // cápsula de ferramentas visível?
+  const [info, setInfo] = useState(false) // painel de informações da nota aberto?
+  const [pane, setPane] = useState<Pane>('list') // painel visível no celular (lista ou nota)
+  const [accent, setAccent] = useState<Accent>('kurisu') // cor de acento do laboratório
+  const [font, setFont] = useState<'sans' | 'serif'>('sans') // fonte do editor
 
   // Refs (não estado): o editor CodeMirror vive fora do ciclo do React e precisa sempre do valor mais novo sem re-renderizar.
   const rootRef = useRef<HTMLDivElement>(null)
@@ -71,7 +72,9 @@ export function LabNotebook() {
   const notesRef = useRef(notes)
   notesRef.current = notes
 
+  // Notas com título, tags e prévia calculados do texto.
   const meta = useMemo<NoteView[]>(() => notes.map((n) => ({ ...n, title: titleOf(n.body), tags: extractTags(n.body), preview: previewOf(n.body) })), [notes])
+  // Árvore de tags, contagem de notas sem tag e árvore de pastas.
   const tree = useMemo(() => buildTagTree(meta), [meta])
   const untaggedCount = useMemo(() => meta.filter((n) => n.tags.length === 0).length, [meta])
   const folders = useMemo(() => buildFolderTree(meta), [meta])
@@ -129,6 +132,7 @@ export function LabNotebook() {
         notes: (q) => notesRef.current.map((n) => ({ id: n.id, title: titleOf(n.body), path: n.path })).filter((n) => !q || norm(n.title).includes(norm(q))),
         tags: () => {
           const out: Array<{ path: string; count: number }> = []
+          // Achata a árvore de tags numa lista de caminhos com contagem.
           const walk = (list: TagNode[]) => list.forEach((t) => { out.push({ path: t.path, count: t.count }); walk(t.children) })
           walk(buildTagTree(notesRef.current.map((n) => ({ tags: extractTags(n.body) }))))
           return out
@@ -149,6 +153,7 @@ export function LabNotebook() {
     })
   }, [markTyping])
 
+  // Monta o editor CodeMirror uma vez e o destrói ao sair (guardando o estado da nota aberta).
   useEffect(() => {
     const parent = hostRef.current
     if (!parent) return
@@ -158,6 +163,7 @@ export function LabNotebook() {
     return () => { states.set(currentId.current, view.state); view.destroy(); viewRef.current = null; clearTimeout(typingTimer.current) }
   }, [stateFor])
 
+  // Trocou de nota: guarda o estado da anterior (cursor, desfazer) e carrega o da nova.
   useEffect(() => {
     const view = viewRef.current
     if (!view || currentId.current === selectedId) return
@@ -167,16 +173,21 @@ export function LabNotebook() {
   }, [selectedId, stateFor])
 
   // ── ações ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Cria um manipulador que roda `fn` no editor, se ele existir.
   const withView = (fn: (v: EditorView) => void) => () => { const v = viewRef.current; if (v) fn(v) }
+  // Escolhe um filtro e mostra a lista (no celular).
   const pick = (f: Filter) => { setFilter(f); setPane('list') }
+  // Abre uma nota e mostra o editor.
   const open = (id: string) => { setSelectedId(id); setPane('note'); setInfo(false) }
 
+  // Abre/fecha o painel de informações (salvando o texto antes de abrir).
   const toggleInfo = () => {
     const v = viewRef.current
     if (!info && v) commit(currentId.current, v.state.doc.toString())
     setInfo((x) => !x)
   }
 
+  // Leva o cursor a uma posição do texto (clique no sumário).
   const jump = (from: number) => {
     const v = viewRef.current
     if (!v) return
@@ -185,13 +196,17 @@ export function LabNotebook() {
     setInfo(false)
   }
 
+  // Ctrl+\ liga/desliga o modo foco; Esc fecha o painel de informações.
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); setFocus((f) => !f) }
     else if (e.key === 'Escape' && info) setInfo(false)
   }
 
+  // Contagem de palavras da nota aberta.
   const words = selected ? wordCount(selected.body) : 0
+  // Sumário (títulos) da nota aberta.
   const outline = useMemo(() => (selected ? extractOutline(selected.body) : []), [selected])
+  // Recolhe/expande uma pasta.
   const toggleFolder = (path: string) => setCollapsed((cur) => { const n = new Set(cur); if (n.has(path)) n.delete(path); else n.add(path); return n })
 
   return (
