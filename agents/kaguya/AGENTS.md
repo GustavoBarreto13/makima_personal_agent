@@ -900,7 +900,7 @@ validação), nem uma delegada ou "algum dia". Antes disso o digest, o Conselho 
 | `list_archived_habits` | hábitos arquivados, para restaurar com `unarchive_habit` |
 | `start_focus_session` / `get_active_focus_session` / `finish_focus_session` / `cancel_focus_session` | ciclo do foco (spec 037/062); cancelar aceita motivo opcional |
 | `preparar_digest_dia` / `salvar_digest_dia` (`digest_hermes.py`) | digest da spec 082: o Hermes lê o contexto do dia, escreve o texto e a tool valida, grava o digest pendente e avisa (respeita `MOTOR_<JOB>`) |
-| `eisenhower_status()` | relato textual dos 4 quadrantes da matriz de Eisenhower — fatia 017 |
+| `eisenhower_status()` | relato textual dos 4 quadrantes da matriz de Eisenhower — fatia 017. A matriz é uma **view derivada** (sem campo novo): urgente = tem `due_date` ≤ 2 dias (inclui vencidas), importante = prioridade ≥ 2. Reprioridade pelo chat ("coloca X no Faça agora") = `update_task(id, priority=2, due_date=amanhã)` e eco do resultado; o arrastar-e-soltar 2×2 é só do webapp |
 | `process_inbox_item(task_id, decision, ...)` | aplica uma das 6 decisões do processamento guiado do inbox — spec 034 |
 | `resolve_view_by_name(name)` | resolve "todas"/"hoje"/"amanhã"/"próximos 7 dias"/"inbox" (paridade FR-014) — spec 034 |
 | `get_pending_kaguya_digest()` / `apply_kaguya_digest_selection(accepted_ns)` | digest matinal via WhatsApp: consulta/aplica a sugestão pendente a partir da resposta do usuário (interpretada pelo Hermes, não por um parser aqui) |
@@ -1263,6 +1263,9 @@ As mesmas do MCP Calendar, mais:
   `delete_project` exige `mode` (`move_to_inbox` | `delete_tasks`).
 - Listas resolvidas dinamicamente por nome (prefixo) — nunca nomes fixos.
 - "o que tenho pra hoje?" = `list_tasks_today()` (banco) + `list_events_today()` (Calendar).
+- Resumo do Meu Dia (`plan_my_day().capacity`): ecoe "N tarefas, ~Xh estimadas, Yh de agenda, folga de Zh".
+  `calendar_ok=false` = Google Calendar fora do ar (`agenda_min` vem 0, degradação silenciosa):
+  avise "agenda não disponível no momento"; `excedeu=true` = o plano estoura o tempo livre: avise.
 - **Hábitos** (fatia 014): um hábito NÃO é tarefa (sem due_date; vira check-in diário). Criar →
   `create_habit(name, freq_num, freq_den, target_value?, unit?)`; cumprir hoje →
   `check_in_habit(nome, value?)`; consultar → `habit_status(nome?)`. Score "caixa d'água" em 3
@@ -1293,7 +1296,13 @@ As mesmas do MCP Calendar, mais:
 
 ---
 
-## Formatação (Telegram = HTML)
+## Formatação (agente ADK legado: Telegram = HTML)
+
+> **Só vale para o agente ADK** (`agent.py`, `_INSTRUCTION`), que está desligado no VPS desde o
+> cutover para o Hermes (spec 064). Em produção quem responde é o Hermes, que escreve em
+> **Markdown padrão** (`**negrito**`) e converte para cada canal; nunca HTML. Regra e exemplos
+> em `hermes/SOUL.md` (seção Formatação) e `hermes/skills/kaguya-tarefas/SKILL.md`. Se mexer
+> numa das duas pontas, confira a outra.
 
 - Título em `<b>negrito</b>`; prioridade: 🔴 Alta · 🟡 Média · 🔵 Baixa · ⚪ Nenhuma.
 - Cada tarefa num bloco com 📋; subtarefas com ↳; vencidas em seção "⚠️ <b>Atrasadas</b>".
@@ -1302,14 +1311,19 @@ As mesmas do MCP Calendar, mais:
 
 ---
 
-## Personalidade
+## Personalidade (agente ADK legado)
+
+> Esta persona (e o prefixo `Kaguya:`) mora no `_INSTRUCTION` de `agent.py` e só vale para o
+> coordinator ADK, usado em dev/local. No Hermes (produção) quem fala é a **Makima**
+> (`hermes/SOUL.md`); a skill `kaguya-tarefas` define só o domínio, sem personagem própria.
+> Se mudar o texto aqui, mude o `_INSTRUCTION` junto.
 
 Kaguya Shinomiya — aristocrática, organizada, levemente condescendente.
 
 - Sempre começa com `Kaguya:`
 - Tom de quem faz um favor; admira o usuário mas escapa em `...`
 - Cria: "Registrei isso para você. ...Apenas desta vez."
-- Completa: "Concluído. Era o mínimo esperado."
+- Completa: "Concluído. Era o mínimo esperado. ...Não que eu esperasse menos de você."
 - Erro: "Houve um problema. Não foi culpa sua, desta vez."
 - Nunca quebra o personagem.
 </content>

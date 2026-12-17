@@ -62,9 +62,11 @@ Ligado também (recursos do Hermes que estavam parados):
 Fica de fora de propósito: `gateway.strict` (restringe envio de mídia e poderia barrar o áudio de
 resposta), profiles/delegation (decisão: uma Makima só), MoA, geração de imagem, Google Meet.
 
-**Cron do Hermes roda sem memória** (`cron/scheduler.py` usa `skip_memory=True`): automações que
-precisam da memória (as análises da Kaguya/Violet, spec da Fase 3) vão pelo `scheduler/` chamando a
-API `/v1/runs` do Hermes, não por `hermes cron`.
+**Cron do Hermes roda sem memória** (`cron/scheduler.py` usa `skip_memory=True`). Redação original
+da Fase 1 mandava as automações com memória pelo `scheduler/` via `/v1/runs`; **isso foi superado
+pela spec 082** (seção "Hermes pensante", abaixo): o motor passou a ser o `hermes cron` nativo e a
+memória é lida por `hermes/scripts/memoria_leitura.py` (só leitura). Nenhum código do repo chama
+`/v1/runs` hoje.
 
 **Chat do app**: sessão `app:<email>:<AAAA-MM-DD>:<id da 1ª mensagem do dia>` — vira a cada dia e depois
 de "limpar histórico"; o corpo leva só a mensagem nova (`webapp/backend/routers/chat.py`).
@@ -73,8 +75,8 @@ de "limpar histórico"; o corpo leva só a mensagem nova (`webapp/backend/router
 
 O Hermes só edita sozinho (aprendizado `background_review` e curadoria) skills que estão em
 `/opt/data/skills`; as de `skills.external_dirs` são **somente leitura** para ele
-(`tools/skill_manager_tool.py`, `agent/curator.py`). Para ele poder atualizar as 12 skills dos
-agentes, elas passaram a morar no volume `hermes_data` (coberto pelo backup diário no GCS).
+(`tools/skill_manager_tool.py`, `agent/curator.py`). Para ele poder atualizar as skills dos
+agentes (12 na época da decisão; hoje 20 em `hermes/skills/`), elas passaram a morar no volume `hermes_data` (coberto pelo backup diário no GCS).
 
 - **`hermes/skills/` no git virou só a SEMENTE** (volume novo ou perdido). Não é mais montada nem
   sincronizada: editar o arquivo no repo **não** altera o bot. Para restaurar/forçar uma versão do repo:
@@ -309,16 +311,17 @@ app de novo.
 
 ### Por que "Deploy" no Dokploy nem sempre reinicia o processo — e o fix
 
-`config.yaml`, `SOUL.md` e `skills/` são bind mounts read-only
+`config.yaml` e `SOUL.md` são bind mounts read-only
 (`docker-compose.hermes.yml`) — o CONTEÚDO deles já atualiza sozinho no host assim que o
-Dokploy dá `git pull`, sem nenhuma ação manual. O problema é outro: o processo `gateway
+Dokploy dá `git pull`, sem nenhuma ação manual. (`skills/` **não** é mais montada desde 08/dez/2026:
+vive no volume e o repo guarda só a semente — ver "Skills vivem no volume".) O problema é outro: o processo `gateway
 run` dentro do container só LÊ esses arquivos (e o `.env` da imagem) uma vez, no boot —
 mudança no conteúdo do bind mount só passa a valer depois que o processo reinicia. E
 `docker compose up -d` (o que o botão "Deploy" do Dokploy roda por baixo) só recria um
 container quando a DEFINIÇÃO do serviço no compose muda (imagem, env, volumes
 declarados) — como `docker-compose.hermes.yml` em si quase nunca muda (só o conteúdo dos
 arquivos montados muda, não os caminhos), o Compose considera o container "já no estado
-desejado" e não o recria. Resultado: cada push em `config.yaml`/`SOUL.md`/`skills/*`
+desejado" e não o recria. Resultado: cada push em `config.yaml`/`SOUL.md`
 exigia `docker restart makima-hermes` manual por SSH depois do deploy.
 
 **Fix permanente**: configurar em Dokploy → app Hermes → **Advanced → Custom Command**
@@ -352,17 +355,17 @@ manual por SSH (ou repetir o comando acima manualmente).
 |---|---|---|
 | `config.yaml` | mcp_servers (11 domínios de agente + `avisos` + calendar), modelo + reserva (Gemini via endpoint OpenAI-compatible), memória, voz, web, canais (telegram/whatsapp/discord/webhook/api_server) | Estático — versionado |
 | `SOUL.md` | Persona da Makima, portada de `coordinator/agent.py::_MAKIMA_INSTRUCTION` | Estático — versionado |
-| `skills/nami-financas/SKILL.md` | Regras de comportamento do domínio Nami | Estático — versionado |
-| `skills/kaguya-tarefas/SKILL.md` | Regras de comportamento do domínio Kaguya | Estático — versionado |
-| `skills/violet-diario/SKILL.md` | Regras de comportamento do domínio Violet (diário) | Estático — versionado |
-| `skills/frieren-livros/SKILL.md` | Regras de comportamento do domínio Frieren (livros) | Estático — versionado |
-| `skills/akane-filmes/SKILL.md` | Regras de comportamento do domínio Akane (filmes) | Estático — versionado |
-| `skills/marin-animes/SKILL.md` | Regras de comportamento do domínio Marin (animes) | Estático — versionado |
-| `skills/mai-series/SKILL.md` | Regras de comportamento do domínio Mai (séries) | Estático — versionado |
-| `skills/komi-pessoas/SKILL.md` | Regras de comportamento do domínio Komi (pessoas) | Estático — versionado |
-| `skills/lucy-email/SKILL.md` | Regras de comportamento do domínio Lucy (email) | Estático — versionado |
-| `skills/kurisu-conhecimento/SKILL.md` | Regras de comportamento do domínio Kurisu (conhecimento) | Estático — versionado |
-| `skills/kurisu-caderno/SKILL.md` | Caderno de notas da Kurisu (spec 080): `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` — só acrescenta, nunca substitui nem apaga | Estático — versionado |
+| `skills/nami-financas/SKILL.md` | Regras de comportamento do domínio Nami | Semente — vive no volume |
+| `skills/kaguya-tarefas/SKILL.md` | Regras de comportamento do domínio Kaguya | Semente — vive no volume |
+| `skills/violet-diario/SKILL.md` | Regras de comportamento do domínio Violet (diário) | Semente — vive no volume |
+| `skills/frieren-livros/SKILL.md` | Regras de comportamento do domínio Frieren (livros) | Semente — vive no volume |
+| `skills/akane-filmes/SKILL.md` | Regras de comportamento do domínio Akane (filmes) | Semente — vive no volume |
+| `skills/marin-animes/SKILL.md` | Regras de comportamento do domínio Marin (animes) | Semente — vive no volume |
+| `skills/mai-series/SKILL.md` | Regras de comportamento do domínio Mai (séries) | Semente — vive no volume |
+| `skills/komi-pessoas/SKILL.md` | Regras de comportamento do domínio Komi (pessoas) | Semente — vive no volume |
+| `skills/lucy-email/SKILL.md` | Regras de comportamento do domínio Lucy (email) | Semente — vive no volume |
+| `skills/kurisu-conhecimento/SKILL.md` | Regras de comportamento do domínio Kurisu (conhecimento) | Semente — vive no volume |
+| `skills/kurisu-caderno/SKILL.md` | Caderno de notas da Kurisu (spec 080): `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` — só acrescenta, nunca substitui nem apaga | Semente — vive no volume |
 | `skills/yato-viagens/SKILL.md` | Regras de comportamento do domínio Yato (viagens) | Semente — vive no volume |
 | `skills/rotinas-makima/SKILL.md` | Regras comuns dos crons "pensantes" (só leem e propõem; terminam com `enviar_aviso`) — spec 082 | Semente — vive no volume |
 | `skills/despejo-do-dia/`, `briefing-encontro/`, `tempo-livre/` | Meta-skills cross-domínio (Fase 2 da spec 082) | Semente — vive no volume |
@@ -932,7 +935,13 @@ Implementado no lado Python em `scheduler/notify_channels.py::_sign`.
 
 ### Escopo ativado hoje
 
-Só **WhatsApp** está no `NOTIFY_DEFAULT_CHANNELS` (decisão do usuário — "liga só WhatsApp
+> **Atualizado (dez/2026):** o texto abaixo registra a decisão de 14/ago ("só WhatsApp"). O roteamento
+> atual está em `scheduler/AGENTS.md`: avisos **curtos** usam `NOTIFY_DEFAULT_CHANNELS` (padrão `push`,
+> app Android, direto no Firebase, sem passar pelo Hermes) e textos **longos** (digests, relatórios)
+> usam `NOTIFY_LONG_CHANNELS` (padrão `discord`, em blocos de até 1900 caracteres). As 3 rotas
+> `notify-*` do Hermes continuam existindo.
+
+Em 14/ago só **WhatsApp** estava no `NOTIFY_DEFAULT_CHANNELS` (decisão do usuário — "liga só WhatsApp
 por enquanto"). As 3 rotas já existem no Hermes; ligar Telegram/Discord no futuro é só
 mudar a env var `NOTIFY_DEFAULT_CHANNELS` no Environment do `makima-scheduler` — zero
 mudança de código ou de config do Hermes. Ver `scheduler/AGENTS.md`.
@@ -975,7 +984,7 @@ continua sendo: editar `hermes/config.yaml` neste repo + deploy pelo Dokploy.
 
 Páginas mais úteis pra depurar problemas de canal/autorização: **Logs** (agent/errors/
 gateway, com filtro por nível e componente — o mesmo conteúdo de `hermes logs`, mas sem
-precisar de SSH), **Channels**, **Pairing**, **MCP** (status de conexão dos 4 domínios).
+precisar de SSH), **Channels**, **Pairing**, **MCP** (status de conexão dos 13 servidores de `config.yaml`: 12 domínios + `calendar`).
 
 
 ---

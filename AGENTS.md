@@ -96,3 +96,10 @@ Ao lançar release (sempre a partir da `master` limpa):
   ```
 - **Checklist ao entregar fase nova:** atualizar `ROADMAP.md`, `docs/referencia/POSTGRES.md` (se mudou schema), `agents/<nome>/AGENTS.md` (se mudou tools), `webapp/docs/{API,FRONTEND}.md` (se mudou rotas/telas) e `README.md` (se visível ao usuário).
 - **Obsidian:** refletir alterações significativas no vault usando a skill `obsidian-vault`.
+
+
+<!-- SPECKIT START -->
+For additional context about technologies to be used, project structure,
+shell commands, and other important information, read the current plan
+at specs/083-futaba-games/plan.md
+<!-- SPECKIT END -->

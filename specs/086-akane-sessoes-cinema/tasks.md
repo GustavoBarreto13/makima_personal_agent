@@ -44,5 +44,5 @@ Espelhado na Kaguya: tarefa **#960**, subtarefas **#961–#968**. `[P]` = pode r
 
 ## F6 — Docs e deploy (#968)
 - [x] T022 `agents/akane/AGENTS.md`, `POSTGRES.md`, `API.md`, `ROADMAP.md` (linha 086), `AGENTS.md` raiz, `CHANGELOG.md`
-- [ ] T023 Deploy `makima-mcp`/`makima-web`; cadastrar favoritos no VPS
-- [ ] T024 Verificação ponta a ponta (ver `plan.md`)
+- [x] T023 Deploy de `makima-mcp`, `makima-web` e scheduler com três favoritos no VPS (#968, 15/12/2026)
+- [ ] T024 Verificação ponta a ponta (ver `plan.md`). CLI e duas execuções do job registradas na #968. A busca via MCP retornou 12 sessões em 16/12. Falta conferir a rota HTTP, o claude.ai, o Hermes e o envio real de alerta (#960).
