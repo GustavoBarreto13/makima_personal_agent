@@ -67,6 +67,12 @@ def test_minhas_notas_com_conteudo_e_mantida():
     assert "Minhas notas" in [p.section for p in chunker.cortar_nota(corpo, "T", "a.md")]
 
 
+def test_secao_source_e_sempre_ignorada():
+    corpo = "## Source\nhttps://youtu.be/abc — Aula gravada em 2025 com link completo.\n\n## Key Takeaways\n" + "ponto importante " * 5
+    secoes = [p.section for p in chunker.cortar_nota(corpo, "T", "a.md")]
+    assert secoes == ["Key Takeaways"]
+
+
 def test_cabecalho_dentro_de_bloco_de_codigo_nao_corta():
     corpo = "## Código\nveja:\n```\n## isto nao e secao\nprint(1)\n```\ndepois do código segue o texto.\n"
     pedacos = chunker.cortar_nota(corpo, "T", "a.md")

@@ -1,0 +1,49 @@
+# Perguntas-ouro para avaliar o RAG da Kurisu (spec 085, scripts/eval_local_rag.py).
+# Cada item tem `pergunta` e `esperado` (trechos que devem aparecer na fonte/uri/header/url no top-5).
+# Os padrões em `esperado` cobrem tanto os slugs antigos da wiki (Vertex) quanto os títulos do Caderno (Local).
+
+perguntas:
+  - pergunta: "como melhorar a qualidade do sono"
+    esperado: ["dormir bem", "sono"]
+
+  - pergunta: "o que é jejum de dopamina"
+    esperado: ["jejum de dopamina", "jejum-de-dopamina"]
+
+  - pergunta: "o que a pornografia faz no cérebro segundo a ciência"
+    esperado: ["pornografia"]
+
+  - pergunta: "qual a melhor forma de estudar"
+    esperado: ["estudar", "estudo"]
+
+  - pergunta: "como falar melhor em público"
+    esperado: ["falar em público", "falar-em-publico", "oratoria"]
+
+  - pergunta: "o que é comportamento de soma zero"
+    esperado: ["soma zero", "soma-zero"]
+
+  - pergunta: "qual a neurociência da meditação e como fazer"
+    esperado: ["meditação", "meditacao"]
+
+  - pergunta: "como furar a bolha homeostática"
+    esperado: ["bolha homeostática", "bolha-homeostatica", "homeost"]
+
+  - pergunta: "como organizar minha agenda na teoria e na prática"
+    esperado: ["organizo minha agenda", "organizo-agenda", "agenda"]
+
+  - pergunta: "como ter motivação para treinar usando o sistema nervoso autônomo"
+    esperado: ["motivação para treinar", "motivacao", "treinar"]
+
+  - pergunta: "como funciona a neurociência dos vícios e como manejar"
+    esperado: ["vícios", "vicios"]
+
+  - pergunta: "como ser mais racional usando o córtex pré-frontal"
+    esperado: ["mais racional", "racionalidade", "pré-frontal"]
+
+  - pergunta: "relação entre estresse, incompatibilidade evolutiva, obesidade e depressão"
+    esperado: ["incompatibilidade evolutiva", "estresse", "depressão", "depressao"]
+
+  - pergunta: "como recompensar o processo em vez do resultado"
+    esperado: ["recompensar o processo", "recompensar-o-processo"]
+
+  - pergunta: "como modular o microambiente para melhorar hábitos"
+    esperado: ["microambiente", "livre-arbítrio", "livre-arbitrio"]

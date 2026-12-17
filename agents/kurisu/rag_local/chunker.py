@@ -24,6 +24,8 @@ from agents.kurisu.rag_local.config import MAX_PALAVRAS
 # Nomes de seção (minúsculos) que podem ficar vazios sem valer um pedaço: é onde o usuário escreve à mão.
 #: Seções cujo conteúdo vazio/placeholder é descartado.
 SECOES_OPCIONAIS = {"minhas notas"}
+#: Seções puramente de metadado/referência (URL já vai nos metadados da nota) — nunca viram pedaço.
+SECOES_IGNORADAS = {"source"}
 #: Menor pedaço que vale indexar (caracteres).
 MIN_CHARS = 20
 # Abertura/fechamento de bloco de código (``` ou ~~~): dentro dele "##" é código, não título.
@@ -193,7 +195,10 @@ def cortar_nota(corpo: str, titulo: str, caminho: str, tema: str | None = None, 
     if _limpo(intro) and len(_limpo(intro)) >= MIN_CHARS:
         candidatos.append(("Início", intro))
     for nome, texto in secoes:
-        if nome.strip().lower() in SECOES_OPCIONAIS and not _limpo(texto):
+        chave = nome.strip().lower()
+        if chave in SECOES_IGNORADAS:
+            continue   # "## Source" só tem link/metadado e rouba vaga do conteúdo real
+        if chave in SECOES_OPCIONAIS and not _limpo(texto):
             continue   # "## Minhas notas" vazia
         candidatos.append((nome, texto))
 
