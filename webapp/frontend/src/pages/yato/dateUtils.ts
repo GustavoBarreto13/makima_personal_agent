@@ -3,6 +3,7 @@
 // Ver webapp/frontend/src/pages/violet/dateUtils.ts para a versão original/comentada.
 
 /** Retorna a data de HOJE no fuso LOCAL do navegador como "YYYY-MM-DD". Nunca usar toISOString(). */
+// Retorna a data atual no fuso local em formato ISO (YYYY-MM-DD).
 export function todayLocalISO(): string {
   const d = new Date()
   const y = d.getFullYear()
@@ -12,6 +13,7 @@ export function todayLocalISO(): string {
 }
 
 /** Parseia uma data "YYYY-MM-DD" como meia-noite LOCAL (evita o shift de fuso do `new Date(iso)`). */
+// Converte uma string YYYY-MM-DD para Date na meia-noite local.
 export function parseLocalDate(iso: string): Date {
   return new Date(iso + 'T00:00:00')
 }
@@ -22,18 +24,21 @@ const MESES_ABR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set'
 export const DOW = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
 /** Formata "YYYY-MM-DD" como "DD/MM". */
+// Formata uma data ISO no padrão brasileiro curto (DD/MM).
 export function fmtBR(iso: string): string {
   const d = parseLocalDate(iso)
   return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0')
 }
 
 /** Formata "YYYY-MM-DD" como "DD/MM/AAAA". */
+// Formata uma data ISO no padrão brasileiro completo (DD/MM/AAAA).
 export function fmtBRfull(iso: string): string {
   const d = parseLocalDate(iso)
   return fmtBR(iso) + '/' + d.getFullYear()
 }
 
 /** Formata um intervalo [a,b] como "12–15 set 2026" (ou "28 ago – 3 set 2026" se cruzar mês). */
+// Formata um intervalo entre duas datas ISO de forma legível.
 export function fmtRange(a: string, b: string): string {
   const da = parseLocalDate(a)
   const db = parseLocalDate(b)
@@ -44,11 +49,13 @@ export function fmtRange(a: string, b: string): string {
 }
 
 /** Número de dias entre duas datas ISO (b - a), pode ser negativo. */
+// Calcula a diferença em dias inteiros entre duas datas ISO.
 export function daysBetween(a: string, b: string): number {
   return Math.round((parseLocalDate(b).getTime() - parseLocalDate(a).getTime()) / 86400000)
 }
 
 /** Lista de datas ISO entre start e end (inclusive). */
+// Gera todas as datas ISO consecutivas entre start e end.
 export function dayList(start: string, end: string): string[] {
   const out: string[] = []
   const n = daysBetween(start, end) + 1
@@ -63,6 +70,7 @@ export function dayList(start: string, end: string): string[] {
 }
 
 /** Formata um valor numérico como "R$ 1.234". */
+// Formata um valor numérico em reais sem casas decimais.
 export function money(v: number | null | undefined): string {
   return 'R$ ' + Number(v || 0).toLocaleString('pt-BR')
 }
@@ -75,6 +83,7 @@ export function money(v: number | null | undefined): string {
  * em UTC-3 (mesma classe de bug documentada em pages/violet/dateUtils.ts).
  * `new Date(iso)` + getFullYear/getMonth/getDate lêem o fuso LOCAL do navegador.
  */
+// Extrai a data local (YYYY-MM-DD) de um timestamp ISO completo.
 export function isoDateOnly(iso: string): string {
   const d = new Date(iso)
   const y = d.getFullYear()

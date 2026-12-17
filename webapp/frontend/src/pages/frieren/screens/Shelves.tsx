@@ -18,6 +18,7 @@ import { shelfTone } from '../lib/normalize'
 import type { Book, Shelf } from '../types'
 
 /** As 8 cores do shell antigo, agora guardadas como matiz (ou "neutral" para o cinza). */
+// Paleta de cores disponíveis para personalizar estantes.
 export const SHELF_COLORS: { value: string; label: string }[] = [
   { value: '195', label: 'Verde-água' },
   { value: '80', label: 'Dourado' },
@@ -30,15 +31,20 @@ export const SHELF_COLORS: { value: string; label: string }[] = [
 ]
 
 /** Estilo de cor de uma estante: o matiz vai na variável --fr-sh (frieren.css monta a cor com o acento do DS). */
+// Converte o acento salvo da estante em estilo CSS e flag de tom neutro.
 function toneStyle(accent: string): { style: CSSProperties; neutral: boolean } {
   const t = shelfTone(accent, 195)
   return { style: { '--fr-sh': t.hue } as CSSProperties, neutral: t.neutral }
 }
 
 /** Criar ou editar uma estante: nome (obrigatório), descrição e cor. */
+// Modal de criação e edição de estante.
 function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => void }) {
+  // Contexto da biblioteca Frieren.
   const frieren = useFrieren()
+  // Nome digitado para a estante.
   const [name, setName] = useState(shelf?.name ?? '')
+  // Descrição opcional da estante.
   const [description, setDescription] = useState(shelf?.description ?? '')
   // (a cor é guardada como matiz em texto; "neutral" é o cinza, sem matiz)
   // Estante antiga com cor no formato velho: mostra a cor equivalente selecionada.
@@ -47,8 +53,11 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
     const t = shelfTone(shelf.accent, 195)
     return t.neutral ? 'neutral' : SHELF_COLORS.find((c) => c.value === String(Math.round(t.hue)))?.value ?? String(Math.round(t.hue))
   })()
+  // Cor selecionada na paleta da estante.
   const [color, setColor] = useState(initialColor)
+  // Mensagem de erro de validação ou salvamento.
   const [error, setError] = useState('')
+  // Indica se a requisição de salvamento está em andamento.
   const [saving, setSaving] = useState(false)
 
   // Só o nome é obrigatório; a mesma tela cria (sem `shelf`) ou edita (com `shelf`).
@@ -110,6 +119,7 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
 }
 
 /** Excluir estante: os livros continuam na biblioteca. "Desfazer" recria a estante com os mesmos livros. */
+// Remove a estante após confirmação e oferece desfazer pelo toast.
 async function removeShelf(shelf: Shelf, books: Book[], reload: () => void, after?: () => void) {
   const ok = await confirm({
     title: `Excluir a estante “${shelf.name}”?`,
@@ -136,8 +146,11 @@ async function removeShelf(shelf: Shelf, books: Book[], reload: () => void, afte
 }
 
 /** Cartão de uma estante na grade: nome, contagem e as primeiras capas. */
+// Exibe o cartão resumido de uma estante na grade principal.
 function ShelfCard({ shelf, books, onEdit }: { shelf: Shelf; books: Book[]; onEdit: () => void }) {
+  // Contexto da biblioteca Frieren.
   const frieren = useFrieren()
+  // Controla a abertura do menu de ações do cartão.
   const [menu, setMenu] = useState(false)
   const inside = books.filter((b) => b.shelves.includes(shelf.id))
   const t = toneStyle(shelf.accent)
@@ -168,8 +181,11 @@ function ShelfCard({ shelf, books, onEdit }: { shelf: Shelf; books: Book[]; onEd
 }
 
 /** Grade de estantes (coleções manuais de livros), com criar/editar. */
+// Tela principal que lista todas as estantes do usuário.
 export function Shelves() {
+  // Contexto da biblioteca Frieren.
   const frieren = useFrieren()
+  // Estado do modal de criação/edição de estante.
   const [form, setForm] = useState<{ shelf: Shelf | null } | null>(null)
   const shelves = frieren.shelves
 
@@ -192,9 +208,13 @@ export function Shelves() {
 }
 
 /** Escolher livros para pôr na estante (um toque adiciona; a lista some com quem já entrou). */
+// Modal para buscar e adicionar livros existentes a uma estante.
 function AddBooks({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
+  // Contexto da biblioteca Frieren.
   const frieren = useFrieren()
+  // Termo de busca digitado pelo usuário.
   const [q, setQ] = useState('')
+  // IDs dos livros já adicionados durante esta abertura do modal.
   const [added, setAdded] = useState<string[]>([])
   // Candidatos: livros que ainda não estão na estante (nem foram adicionados agora), filtrados pela busca.
   const outside = useMemo(() => {
@@ -232,9 +252,13 @@ function AddBooks({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
 }
 
 /** Uma estante aberta: seus livros, adicionar e tirar (tirar pede confirmação e oferece Desfazer). */
+// Tela de detalhe de uma estante com seus livros e ações.
 export function ShelfView({ id }: { id: string }) {
+  // Contexto da biblioteca Frieren.
   const frieren = useFrieren()
+  // Controla o modal de adicionar livros à estante.
   const [adding, setAdding] = useState(false)
+  // Controla o modal de edição dos dados da estante.
   const [editing, setEditing] = useState(false)
   const shelf = frieren.shelves.find((s) => s.id === id)
 

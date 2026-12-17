@@ -65,6 +65,7 @@ class GitError(Exception):
 
 # ── configuração ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+# Representação imutável da configuração do espelho Git carregada do ambiente.
 @dataclass(frozen=True)
 class Config:
     """Configuração do espelho Git, lida só do ambiente (repositório, token, branch, escopo de pastas)."""
@@ -108,6 +109,7 @@ def load_config() -> tuple[Config | None, list[str]]:
     missing = [n for n, v in (("NOTES_GIT_REPO", repo), ("NOTES_GIT_TOKEN", token)) if not v]
     if missing:
         return None, missing
+    # Valida formato "dono/nome" e aplica fallback seguro para o limite de anexo.
     if repo.count("/") != 1:
         return None, ["NOTES_GIT_REPO (use o formato dono/nome)"]
     try:
@@ -310,6 +312,7 @@ def connect(enabled: bool = True, client: GitHubClient | None = None) -> dict:
     cfg, missing = load_config()
     if not cfg:
         return T._err(f"Falta configurar o servidor: {', '.join(missing)}.")  # noqa: SLF001
+    # Verifica existência do repositório e conta notas remotas no escopo antes de ativar.
     client = client or GitHubClient(cfg)
     try:
         client.check()
@@ -401,6 +404,7 @@ def run(client: GitHubClient | None = None) -> dict:
         return T._err(msg)  # noqa: SLF001
     if not _acquire():
         return {"status": "busy", "message": "Já existe uma sincronização em andamento."}
+    # Executa o ciclo sob trava mole, registrando falhas esperadas e inesperadas no banco.
     try:
         client = client or GitHubClient(cfg)
         result = _cycle(client, cfg)
@@ -525,6 +529,7 @@ class _Cycle:
         else:
             self._pull(row, remote_sha)
 
+    # Só baixa se houver cota disponível no ciclo para evitar estourar timeout/rate limit.
     def _pull(self, row: dict, remote_sha: str) -> None:
         """Baixa a versão do arquivo e grava na nota (origem ``git``), respeitando o limite do ciclo."""
         if self.budget <= 0:
@@ -659,6 +664,7 @@ def _remote_view(client: GitHubClient, cfg: Config) -> tuple[str, str, dict[str,
     head_sha, tree_sha = client.head()
     remote: dict[str, str] = {}
     remote_att: dict[str, str] = {}
+    # Percorre a árvore recursiva do GitHub filtrando apenas notas e anexos no escopo.
     for full, sha in client.tree(tree_sha).items():
         rel = cfg.relative(full)
         if rel is None or not cfg.in_scope(rel):
@@ -797,6 +803,7 @@ def _attachment_work(c: _Cycle) -> tuple[list[dict], int]:
         return entries, 0
     have = {p.lower() for p in c.remote_att}
     n = 0
+    # Envia anexos locais faltantes respeitando limite de tamanho e cota por ciclo.
     for a in _local_attachments():
         if a["path"].lower() in have or a["size"] > c.cfg.attach_max or n >= MAX_ATTACH_PER_CYCLE:
             continue

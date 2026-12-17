@@ -32,6 +32,7 @@ interface Props {
 interface Visible { task: Task; depth: number }
 
 /** Linhas visíveis de um grupo, respeitando o que está expandido. */
+// Achata a árvore de tarefas em linhas visíveis conforme o conjunto expandido.
 function flatten(tasks: Task[], expanded: Set<number>, depth = 0): Visible[] {
   return tasks.flatMap((t) => [
     { task: t, depth },
@@ -40,6 +41,7 @@ function flatten(tasks: Task[], expanded: Set<number>, depth = 0): Visible[] {
 }
 
 /** A linha que se arrasta (pela alça) e recebe soltura: um só hook por linha, ref combinada. */
+// Wrapper de linha com suporte a arrastar e soltar via dnd-kit.
 function DndRow({ row, index, zone, dragging, children }: { row: Visible; index: number; zone: DropZone | null; dragging: boolean; children: (p: { rowRef: (n: HTMLLIElement | null) => void; grip: React.ReactNode; dropZone: DropZone | null; dragging: boolean }) => React.ReactNode }) {
   const drag = useDraggable({ id: row.task.id })
   const drop = useDroppable({ id: row.task.id })
@@ -55,16 +57,22 @@ function DndRow({ row, index, zone, dragging, children }: { row: Visible; index:
 }
 
 /** Lista de tarefas com seleção, teclado e arrastar para reordenar/aninhar. */
+// Componente principal de lista de tarefas agrupadas com atalhos e drag-and-drop.
 export function TaskList({ groups, showProject, completed = [], reorderable }: Props) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
   // Dependências das ações em lib/actions: só precisam de `reload` para atualizar a tela.
   const deps = useMemo(() => ({ reload: k.reload }), [k.reload])
   // Estados da tela: quais tarefas estão expandidas, quais selecionadas, a linha do cursor do teclado,
   // quais grupos estão recolhidos e se a seção de concluídas está aberta.
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set()) // ids com subtarefas abertas
+  // Conjunto de IDs de tarefas atualmente selecionadas para ações em massa.
   const [selected, setSelected] = useState<Set<number>>(() => new Set()) // ids selecionados
+  // Índice da linha atualmente focada pela navegação via teclado.
   const [cursor, setCursor] = useState<number>(-1) // índice da linha do teclado (-1 = nenhuma)
+  // Chaves dos grupos recolhidos pelo usuário.
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set()) // chaves dos grupos recolhidos
+  // Controla a exibição da seção de tarefas concluídas.
   const [showDone, setShowDone] = useState(false) // seção de concluídas aberta?
   // Última linha clicada: âncora do Shift+clique (seleção em intervalo).
   const lastClicked = useRef<number | null>(null)
@@ -76,7 +84,9 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
   const sensors = useDndSensors()
   // Posição vertical do ponteiro durante o arraste: decide se soltar vira "antes", "depois" ou "subtarefa".
   const pointerY = useRef(0)
+  // ID da tarefa atualmente sendo arrastada.
   const [dragId, setDragId] = useState<number | null>(null) // tarefa em arrasto
+  // Alvo atual de soltura e zona correspondente (antes, depois ou filha).
   const [drop, setDrop] = useState<{ id: number; zone: DropZone } | null>(null) // alvo atual da soltura e a zona (antes/depois/filha)
   // Todas as tarefas em ordem, usadas para calcular o corpo do movimento e o Desfazer.
   const tree = useMemo(() => groups.flatMap((g) => g.items), [groups])

@@ -20,6 +20,7 @@ import { violetApi } from '../violetApi'
 import type { DayEntry, MentionCount, ReflectPayload, WeeklyReview } from '../types'
 
 /** Aba Refletir: escolhe entre o fluxo de releitura, a lista de revisões semanais ou uma revisão específica (pela rota). */
+// Roteador interno da aba Refletir entre fluxo diário, lista e revisão semanal.
 export function Reflect() {
   const v = useViolet()
   if (v.route.week) return <WeeklyReviewView week={v.route.week} />
@@ -28,13 +29,17 @@ export function Reflect() {
 }
 
 /** Fluxo "Refletir" (modelo do Journalistic): pergunta do dia, pérolas, ideias, memória e resumo da semana. */
+// Fluxo principal de releitura diária com seções configuráveis.
 function ReflectStream() {
   const v = useViolet()
   // Contadores de "sortear de novo" por seção; mudar o número refaz só aquela busca.
   const [reroll, setReroll] = useState({ prompt: 0, gem: 0, idea: 0, memory: 0 })
   const { state, retry } = useLoad(() => violetApi.reflect(v.today, v.prefs.pins, reroll), [v.today, v.prefs.pins.join(','), reroll, v.rev])
+  // Controla a abertura da folha de configurações de seções e fixados.
   const [settings, setSettings] = useState(false)  // abre a folha de seções (liga/desliga e fixa tags/pessoas)
+  // Texto digitado como resposta à pergunta do dia.
   const [answer, setAnswer] = useState('')          // texto digitado na resposta da pergunta do dia
+  // Indica se a resposta está sendo salva no diário de hoje.
   const [answering, setAnswering] = useState(false)
   // Seções ocultas nas configurações não são desenhadas.
   const show = (s: ReflectSection) => !v.prefs.hiddenSections.includes(s)
@@ -178,6 +183,7 @@ function ReflectStream() {
 }
 
 /** Cartão que sorteia um trecho antigo do diário (sabedoria ou ideia) com botão para sortear outro. */
+// Cartão de destaque sorteado (gema ou ideia do dia) com botão de novo sorteio.
 function Pick({ title, icon, item, empty, onRoll }: { title: string; icon: 'wisdom' | 'idea'; item: { id: number; content: string; date: string; font: DayEntry['font'] } | null; empty: string; onRoll: () => void }) {
   const v = useViolet()
   return (
@@ -195,6 +201,7 @@ function Pick({ title, icon, item, empty, onRoll }: { title: string; icon: 'wisd
 }
 
 /** Prévia de um dia do diário, na fonte escolhida para aquele dia. */
+// Exibe resumo de momentos, sonho e emoções de uma entrada diária.
 export function DayPreview({ entry }: { entry: DayEntry }) {
   const v = useViolet()
   return (
@@ -216,6 +223,7 @@ export function DayPreview({ entry }: { entry: DayEntry }) {
 }
 
 /** Resumo da semana: destaques, sabedorias, ideias e gratidões agrupados. */
+// Cartão que agrupa destaques, favoritos, sabedoria, ideias e menções da semana.
 function WeekCard({ week }: { week: NonNullable<ReflectPayload['week']> }) {
   const v = useViolet()
   // Monta um bloco (ex.: "Destaques") com até 5 linhas clicáveis; devolve false (nada na tela) se não houver itens.
@@ -266,10 +274,14 @@ function WeekCard({ week }: { week: NonNullable<ReflectPayload['week']> }) {
 }
 
 /** Configurações do Refletir: seções visíveis e etiquetas/pessoas fixadas (pins) para sempre reaparecerem. */
+// Folha de preferências para ativar/ocultar seções e gerenciar fixados do Refletir.
 function ReflectSettings({ onClose }: { onClose: () => void }) {
   const v = useViolet()
+  // Lista de tags mencionadas no diário disponíveis para fixar.
   const tags = useLoad(() => violetApi.mentions('tag'), [])
+  // Lista de pessoas mencionadas no diário disponíveis para fixar.
   const people = useLoad(() => violetApi.mentions('person'), [])
+  // Valor selecionado no seletor de nova tag ou pessoa para fixar.
   const [pick, setPick] = useState('')  // opção escolhida no seletor de fixar ("tag:treino" ou "person:<id>")
   // Opções de fixar: etiquetas e pessoas ainda não fixadas (até 30 de cada para a lista não crescer demais).
   const options = useMemo(() => {
@@ -313,11 +325,13 @@ function ReflectSettings({ onClose }: { onClose: () => void }) {
 // ── Revisão semanal ─────────────────────────────────────────────────────────
 
 /** Uma revisão semanal gerada pela Violet; pode ser gerada na hora quando ainda não existe. */
+// Visualização detalhada de uma revisão semanal com opção de gerar ou regerar.
 function WeeklyReviewView({ week }: { week: string }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.weeklyReview(week), [week])
   // undefined = ainda vale a revisão carregada do servidor; depois de gerar/atualizar, guardamos a nova aqui.
   const [review, setReview] = useState<WeeklyReview | null | undefined>(undefined)
+  // Indica se a geração da revisão semanal pela IA está em andamento.
   const [busy, setBusy] = useState(false)
   if (state.status === 'loading') return <Page><LoadingState variant="card" count={2} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
@@ -379,6 +393,7 @@ function WeeklyReviewView({ week }: { week: string }) {
 }
 
 /** Lista das últimas 26 revisões semanais. */
+// Tela de histórico com as últimas revisões semanais geradas.
 function WeeklyReviewList() {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.weeklyReviews(26), [v.rev])

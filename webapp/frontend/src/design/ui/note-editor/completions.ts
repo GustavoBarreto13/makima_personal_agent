@@ -21,17 +21,22 @@ import type { IconName } from '../icons'
 export type Maybe<T> = T | Promise<T>
 
 /** Pessoa sugerida pelo `@` (vem da Komi). */
+// Estrutura de uma pessoa retornada no autocomplete de menções.
 export interface MentionPerson { id: string; name: string; hint?: string }
 /** Item de agente sugerido pelo `/` (`[Rótulo](agente:tipo:id)`). */
+// Referência a um item de outro agente sugerida pelo comando `/`.
 export interface MentionRef { agent: string; type: string; id: string; label: string; hint?: string }
 /** Nota sugerida pelo `[[`. `insert` é o que vai entre os colchetes (o caminho completo quando o nome é repetido). */
+// Resultado de busca de nota para autocomplete de wikilinks.
 export interface NoteHit { id: string; title: string; path: string; insert?: string }
 /** Agente que dá para citar com `/`. */
+// Metadados de um agente disponível para comandos `/`.
 export interface AgentInfo { key: string; aliases: string[]; label: string; hint: string }
 // Modelo de nota sugerido pelo comando `/modelo`.
 export interface TemplateHit { id: string; title: string }
 
 /** Dados do autocomplete. Funções, para o estado (de vida longa) sempre ler a lista mais nova. */
+// Contrato de fontes de dados consumidas pelo autocomplete do editor.
 export interface CompletionData {
   /** Notas que casam com `q` (vazio = as mais recentes). */
   notes: (q: string) => Maybe<NoteHit[]>
@@ -52,6 +57,7 @@ export interface CompletionData {
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 /** Prefixo vale mais que trecho; sem acento. Devolve null se não casa. */
+// Calcula a pontuação de relevância entre consulta e texto candidato.
 function rank(query: string, text: string): number | null {
   const q = norm(query)
   const t = norm(text)
@@ -75,6 +81,7 @@ function pick<T>(items: T[], query: string, text: (item: T) => string, limit = 8
  * Espera um instante (para não buscar a cada tecla) e resolve a fonte. Devolve `null` se a digitação seguiu em frente
  * (`ctx.aborted`) ou se a busca falhou: erro de rede nunca derruba o editor, só deixa o menu vazio.
  */
+// Aguarda debounce e resolve a fonte de dados respeitando cancelamentos.
 async function settle<T>(ctx: CompletionContext, ms: number, load: () => Maybe<T>): Promise<T | null> {
   if (ms) {
     await new Promise<void>((r) => setTimeout(r, ms))
@@ -94,6 +101,7 @@ const replaceWith = (insert: string, cursorBack = 0) => (view: EditorView, _c: C
 }
 
 /** Insere e já reabre o menu (escolher o agente em `/akane ` abre a busca dele). */
+// Substitui o trecho selecionado e reabre imediatamente o menu de autocomplete.
 const replaceAndContinue = (insert: string) => (view: EditorView, _c: Completion, from: number, to: number) => {
   view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.complete' })
   startCompletion(view)
@@ -107,6 +115,7 @@ const replaceAndContinue = (insert: string) => (view: EditorView, _c: Completion
  *   ganha o bloco numa linha nova logo abaixo;
  * - `inline`: insere no lugar da barra, no meio do texto (data, marca-texto).
  */
+// Definição de um comando disponível no menu `/`.
 interface Command {
   key: string; label: string; hint: string; icon: IconName; kind: 'prefix' | 'block' | 'inline'
   insert: () => string
@@ -118,6 +127,7 @@ interface Command {
 const TABLE = '| Coluna 1 | Coluna 2 |\n|---|---|\n|  |  |\n|  |  |'
 
 /** Blocos (o grupo de cima do `/`, na ordem do menu). Os nomes com e sem acento casam pelo que se digita (`/tab`). */
+// Lista de comandos de bloco disponíveis no menu `/`.
 const BLOCKS: Command[] = [
   { key: 'titulo1', label: 'Título 1', hint: 'Seção principal', icon: 'heading', kind: 'prefix', insert: () => '# ' },
   { key: 'titulo2', label: 'Título 2', hint: 'Subseção', icon: 'heading', kind: 'prefix', insert: () => '## ' },
@@ -145,6 +155,7 @@ const BLOCKS: Command[] = [
 ]
 
 /** Coisas que entram no meio do texto (grupo "Inserir"). */
+// Lista de comandos inline disponíveis no menu `/`.
 const INLINE: Command[] = [
   { key: 'destaque', label: 'Marca-texto', hint: '==trecho==', icon: 'highlight', kind: 'inline', insert: () => '====', back: 2 },
   { key: 'hoje', label: 'Data de hoje', hint: 'Insere a data', icon: 'calendar', kind: 'inline', insert: () => fmtDateLong(todayISO()) },
@@ -162,6 +173,7 @@ const LINE_PREFIX = /^\s*(?:#{1,6}\s+|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+|>
  * Aplica um comando do `/` (exportado para teste). `from..to` é o trecho `/palavra` digitado, que some. Ver `Command`
  * para o que cada tipo faz com a linha. Tudo num único `dispatch` (um Ctrl+Z desfaz).
  */
+// Aplica um comando do menu `/` no editor dentro de uma única transação.
 export function applyCommand(view: EditorView, cmd: Command, from: number, to: number): void {
   const insert = cmd.insert()
   if (cmd.kind === 'inline') {
@@ -205,6 +217,7 @@ function iconMarkup(name: IconName): string {
 }
 
 /** Opção do menu → ícone (só nas que têm `icon`, os comandos do `/`). */
+// Cria o elemento DOM do ícone para opções do menu de autocomplete.
 function renderIcon(c: Completion): Node | null {
   const name = (c as Completion & { icon?: IconName }).icon
   if (!name) return null
@@ -368,6 +381,7 @@ function slashSource(data: CompletionData): CompletionSource {
 }
 
 /** As fontes do autocomplete, na ordem em que o CodeMirror as consulta (exportadas para teste). */
+// Retorna todas as fontes de autocomplete do Caderno na ordem de prioridade.
 export const completionSources = (data: CompletionData): CompletionSource[] => [wikiSource(data), personSource(data), tagSource(data), slashSource(data)]
 
 // Monta a extensão de autocompletar do CodeMirror com todas as fontes do Caderno.

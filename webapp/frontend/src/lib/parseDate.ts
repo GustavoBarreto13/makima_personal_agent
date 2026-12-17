@@ -101,10 +101,15 @@ function parseDMY(tok: string): string | null {
  * @param tokens Lista ordenada de tokens não-espaço já tokenizados pelo parseTask.
  * @returns Data/hora encontradas + os índices dos tokens consumidos.
  */
+// Extrai data, hora e índices de tokens consumidos de uma lista de tokens do quick-add.
 export function parseDate(tokens: string[]): DateParseResult {
+  // Data encontrada no formato YYYY-MM-DD (ou null se ausente).
   let dueDate: string | null = null
+  // Hora encontrada no formato HH:MM (ou null se ausente).
   let dueTime: string | null = null
+  // Índice do token de hora para devolvê-lo ao título caso não haja data.
   let timeIdx: number | null = null
+  // Conjunto de índices de tokens já consumidos pelo parser.
   const consumed = new Set<number>()
 
   for (let i = 0; i < tokens.length; i++) {

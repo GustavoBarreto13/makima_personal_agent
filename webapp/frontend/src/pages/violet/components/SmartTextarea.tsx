@@ -63,9 +63,13 @@ async function providers(): Promise<RefProvider[]> {
 export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function SmartTextarea(
   { value, onChange, onKeyDown, triggers = ['@', '/'], className, ...rest }, ref,
 ) {
+  // Referência ao elemento textarea subjacente.
   const area = useRef<HTMLTextAreaElement>(null)
+  // Posição de cursor pendente a ser restaurada após a próxima renderização.
   const pendingSel = useRef<number | null>(null)
+  // Estado do menu suspenso de sugestões atualmente aberto.
   const [open, setOpen] = useState<Open | null>(null)
+  // Sequencial monotônico para descartar respostas assíncronas antigas.
   const seq = useRef(0)
 
   // Texto de exibição derivado do guardado; só é refeito quando o `value` vem de fora (não do que emitimos).
@@ -99,6 +103,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
     const match = findMention(text, caret, triggers)
     const my = ++seq.current
     if (!match) { setOpen(null); return }
+    // Atualiza o menu de sugestões apenas se esta requisição ainda for a mais recente.
     const show = (o: Omit<Open, 'match' | 'index'> | null) => { if (my === seq.current) setOpen(o && { ...o, match, index: 0 }) }
 
     if (match.trigger === '@') {
@@ -284,6 +289,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
 })
 
 /** O espelho: o mesmo texto, com os trechos de token marcados (só o fundo aparece). */
+// Renderiza o texto espelhado com marcas visuais por baixo dos chips de menção.
 function mirror(d: Display) {
   const out: ReactNode[] = []
   let at = 0

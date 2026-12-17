@@ -24,11 +24,13 @@ const reason = (e: unknown, fallback: string) => (e instanceof Error && e.messag
 interface Common { ev: CalEvent; cals: Calendar[]; onClose: () => void; onRefresh: () => void }
 
 /** Conclui/reabre a tarefa do evento. Busca a tarefa de verdade: com subtarefas abertas, a ação pede confirmação. */
+// Alterna o estado de conclusão da tarefa associada ao evento.
 async function toggleTaskOf(ev: CalEvent, k: ReturnType<typeof useKaguya>): Promise<void> {
   if (ev.taskId) await act.toggleComplete({ reload: k.reload }, await kaguyaApi.getTask(ev.taskId))
 }
 
 /** Duplicar: tarefa (com subtarefas, pelo servidor) ou evento do Google no mesmo horário. */
+// Duplica a tarefa ou o evento do Google Calendar no mesmo horário.
 async function duplicate(ev: CalEvent, k: ReturnType<typeof useKaguya>): Promise<void> {
   if (ev.cal === 'kaguya' && ev.taskId) {
     const id = await act.duplicate({ reload: k.reload }, await kaguyaApi.getTask(ev.taskId))
@@ -51,16 +53,23 @@ async function remove(ev: CalEvent): Promise<boolean> {
 
 // Popover de detalhe ancorado na posição do clique; só edita o que é editável (tarefas e calendários do Google com escrita).
 export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { pos: { x: number; y: number } }) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
+  // Calendário ao qual este evento pertence.
   const cal = cals.find((c) => c.id === ev.cal)
   // Itens de outros agentes (Nami, Frieren…) são só leitura: o calendário só os exibe.
   const editable = isEditable(ev, cals)
+  // Rascunho do título editável do evento.
   const [title, setTitle] = useState(ev.title)
+  // Indica se há uma mutação em andamento no popover.
   const [busy, setBusy] = useState(false)
+  // Controla a exibição do seletor de cores do evento.
   const [colors, setColors] = useState(false)
   // Duração atual arredondada para uma das opções do seletor (`snapDuration`).
   const initial = ev.start && ev.end ? snapDuration(timeToMin(ev.end) - timeToMin(ev.start)) : 0
+  // Duração selecionada em minutos.
   const [duration, setDuration] = useState(initial)
+  // Referência do contêiner do popover para gerenciamento de foco.
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -150,6 +159,7 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
 }
 
 /** Menu do clique direito: as ações mais usadas sem abrir o detalhe. */
+// Menu de contexto rápido exibido ao clicar com o botão direito em um evento.
 export function EventMenu({ ev, cals, pos, onClose, onRefresh, onOpen }: Common & { pos: { x: number; y: number }; onOpen: () => void }) {
   const k = useKaguya()
   const editable = isEditable(ev, cals)

@@ -22,16 +22,20 @@ import type { Book } from '../types'
 const NOUN: [string, string] = ['livro', 'livros']
 
 /** Classe da densidade da grade (tamanho das capas), vinda das Preferências. */
+// Monta a classe CSS correspondente à densidade escolhida para a grade de capas.
 const densityClass = (d: string) => `fr-dens-${d}`
 
 /** Biblioteca: o catálogo todo, com os 7 status, filtros, agrupar e ordenar. */
+// Tela principal da biblioteca com catálogo completo, busca, filtros e ordenação.
 export function Library() {
   const frieren = useFrieren()
   const books = frieren.books
+  // Esquema de filtros, agrupamento e ordenação da biblioteca completa.
   const schema = useMemo(() => makeLibrarySchema(books), [books])
   const raw = useCollection(schema, books, { today: frieren.today })
   // Acrescenta a ordenação por status (na ordem do ciclo de leitura, não alfabética).
   const c = withStatusOrder(raw)
+  // Controla a abertura da gaveta lateral de filtros.
   const [filters, setFilters] = useState(false)
   const layout = frieren.prefs.layout
 
@@ -79,6 +83,7 @@ export function Library() {
 }
 
 /** Linha da pilha "Quero ler": capa, título, status e o atalho de começar (abre o registro com o livro escolhido). */
+// Renderiza um livro na visualização em lista da pilha Quero ler.
 function ToReadRow({ book }: { book: Book }) {
   const frieren = useFrieren()
   const tone = STATUS[book.status].tone
@@ -98,12 +103,15 @@ function ToReadRow({ book }: { book: Book }) {
 }
 
 /** Pilha "Quero ler": livros na estante, a ler ou pausados, prontos para começar. */
+// Tela da pilha de livros prontos para iniciar ou retomar a leitura.
 export function ToRead() {
   const frieren = useFrieren()
   // Recorte do catálogo: só os status da pilha (`TO_READ`).
   const books = useMemo(() => frieren.books.filter((b) => TO_READ.includes(b.status)), [frieren.books])
+  // Esquema de coleção específico para a pilha Quero ler.
   const schema = useMemo(() => makeToReadSchema(books), [books])
   const c = withStatusOrder(useCollection(schema, books, { today: frieren.today }))
+  // Controla a abertura da gaveta de filtros da pilha.
   const [filters, setFilters] = useState(false)
   const layout = frieren.prefs.layout
 
@@ -136,10 +144,14 @@ export function ToRead() {
 }
 
 /** Link da loja de um livro da wishlist: adicionar, abrir, editar e apagar, na própria linha. */
+// Controle inline para exibir, adicionar ou editar o link de compra de um livro.
 function StoreLink({ book }: { book: Book }) {
   const frieren = useFrieren()
+  // Indica se o campo inline de edição do link está aberto.
   const [editing, setEditing] = useState(false)
+  // Rascunho atual da URL digitada pelo usuário.
   const [draft, setDraft] = useState(book.storeUrl ?? '')
+  // Trava o botão salvar enquanto a requisição está em andamento.
   const [saving, setSaving] = useState(false)
 
   // Salva o link normalizado (acrescenta https:// se faltar); campo vazio apaga o link de fato.
@@ -192,6 +204,7 @@ function StoreLink({ book }: { book: Book }) {
 }
 
 /** Linha da wishlist: capa, título, preço, link da loja e o atalho de começar a ler. */
+// Renderiza um livro na visualização em lista da wishlist.
 function WishlistRow({ book }: { book: Book }) {
   const frieren = useFrieren()
   return (
@@ -209,12 +222,15 @@ function WishlistRow({ book }: { book: Book }) {
 }
 
 /** Wishlist: livros para comprar (só lista; não há grade de capas aqui). */
+// Tela de wishlist exibindo os livros desejados com preço e link da loja.
 export function Wishlist() {
   const frieren = useFrieren()
   // Recorte do catálogo contendo apenas os livros com status wishlist.
   const books = useMemo(() => frieren.books.filter((b) => b.status === 'wishlist'), [frieren.books])
+  // Esquema de coleção específico para a wishlist.
   const schema = useMemo(() => makeWishlistSchema(books), [books])
   const c = useCollection(schema, books, { today: frieren.today })
+  // Controla a abertura da gaveta de filtros da wishlist.
   const [filters, setFilters] = useState(false)
 
   return (

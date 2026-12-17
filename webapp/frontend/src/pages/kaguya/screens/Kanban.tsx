@@ -37,6 +37,7 @@ const sortCols = (cols: Column[]) => [...cols].sort((a, b) => a.position - b.pos
 const viewKey = (projectId: number) => `kaguya:kanban:active-view:${projectId}`
 
 /** Concluir ao soltar na coluna de concluídas. Com subtarefas abertas o servidor pede confirmação da cascata. */
+// Conclui a tarefa ao soltá-la na coluna final, pedindo confirmação em caso de subtarefas abertas.
 async function completeOnDrop(taskId: number): Promise<boolean> {
   const r = await kaguyaApi.complete(taskId)
   if (!r.needs_cascade) return true
@@ -102,6 +103,7 @@ function KanbanColumn({ id, name, count, sub, done, isOver, capacity, cards, act
 }
 
 /** Prefixo de id usado para diferenciar colunas arrastáveis de cartões no @dnd-kit. */
+// Prefixo que distingue ids de colunas dos ids numéricos de tarefas no DnD.
 export const COL_SORT = 'colsort:'
 // Coluna do quadro de uma lista com alça arrastável para reordenação horizontal.
 function SortableKanbanColumn(props: Omit<ColumnProps, 'sort'> & { colId: number }) {
@@ -115,6 +117,7 @@ function SortableKanbanColumn(props: Omit<ColumnProps, 'sort'> & { colId: number
 }
 
 /** Arrastar uma coluna só “enxerga” outras colunas; arrastar um card nunca mira nas alças das colunas. */
+// Estratégia de colisão que isola alvos de colunas dos alvos de cartões.
 const collision: CollisionDetection = (args) => {
   const dragsColumn = String(args.active.id).startsWith(COL_SORT)
   const containers = args.droppableContainers.filter((c) => String(c.id).startsWith(COL_SORT) === dragsColumn)
@@ -122,6 +125,7 @@ const collision: CollisionDetection = (args) => {
 }
 
 /** O que cada board entrega ao “levantar” o card que segue o cursor. */
+// Camada flutuante que renderiza o cartão atualmente arrastado.
 function Overlay({ task, projectName }: { task: Task | undefined; projectName?: string }) {
   return (
     <DragOverlay dropAnimation={null}>
@@ -137,21 +141,35 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   const k = useKaguya()
   const project = k.projects.find((p) => p.id === projectId)
   const projectName = project?.name ?? 'Quadro'
+  // Estado das colunas do quadro, já ordenadas.
   const [columns, setColumns] = useState<Column[]>([]) // colunas do quadro, já ordenadas
+  // Estado dos cartões (tarefas) da lista.
   const [tasks, setTasks] = useState<Task[]>([]) // cartões (tarefas) da lista
+  // Estado da carga inicial do quadro.
   const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading') // estado da carga inicial
+  // Lista de views salvas do Kanban.
   const [views, setViews] = useState<KanbanView[]>([]) // views salvas do Kanban
+  // Indica falha ao carregar as views do Kanban.
   const [viewsError, setViewsError] = useState(false) // true se a lista de views falhou (o quadro segue sem elas)
+  // Id da view selecionada no momento.
   const [activeViewId, setActiveViewId] = useState<number | null>(null) // view escolhida no momento
+  // Estado do modal de criação/edição de view.
   const [viewModal, setViewModal] = useState<{ view?: KanbanView } | null>(null) // modal de criar/editar view (null = fechado)
+  // Estado do modal de criação/edição de coluna.
   const [columnModal, setColumnModal] = useState<{ column?: Column } | null>(null) // modal de criar/editar coluna
+  // Controla a abertura do gerenciador de colunas.
   const [managerOpen, setManagerOpen] = useState(false) // gerenciador de colunas aberto?
+  // Filtros rápidos de exibição do quadro.
   const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS) // filtros de exibição do quadro
+  // Id do cartão atualmente em arrasto.
   const [activeId, setActiveId] = useState<number | null>(null)
   // `activeId` = cartão sendo arrastado; `overCol` = coluna sob ele (destaca onde vai cair).
   const [overCol, setOverCol] = useState<number | null>(null)
+  // Id (texto) da lista de onde copiar as colunas.
   const [copySource, setCopySource] = useState('') // id (texto) da lista de onde copiar as colunas
+  // Indica se a cópia de colunas está em andamento.
   const [copying, setCopying] = useState(false) // copiando colunas? (trava o botão)
+  // Sensores de ponteiro e teclado para o arrastar e soltar.
   const sensors = useDndSensors()
   const activeView = views.find((v) => v.id === activeViewId) ?? null
   const display = activeView?.display ?? DEFAULT_DISPLAY
@@ -183,12 +201,14 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   }, [projectId, fetchTasks])
 
   useEffect(() => { setFilters(KANBAN_DEFAULTS); void loadViews() }, [loadViews])
+  // Referência sempre atualizada para a view ativa.
   const viewRef = useRef<KanbanView | null>(null)
   viewRef.current = activeView
   // O que a última carga usou (view + filtro + revisão): evita recarregar à toa e pega a view que chegou depois dos dados.
   const loadedKey = useRef('')
   // Chave que resume “o que foi carregado”: view + filtro da view + revisão global (k.rev).
   const keyFor = (v: KanbanView | null) => `${v?.id ?? ''}|${JSON.stringify(v?.filter ?? null)}|${k.rev}`
+  // Referência estável para a função de chave de carga.
   const keyRef = useRef(keyFor)
   keyRef.current = keyFor
   // Troca de lista: carga com “Carregando…”. Troca de view ou gravação (rev): silenciosa.
@@ -420,14 +440,22 @@ const NO_TASKS: Task[] = []
 // Quadro de um GRUPO: as colunas das listas são unificadas pelo nome; mover um cartão muda a coluna dentro da própria lista dele.
 export function GroupBoardScreen({ groupId }: { groupId: number }) {
   const k = useKaguya()
+  // Dados do quadro unificado do grupo.
   const [board, setBoard] = useState<GroupBoard | null>(null) // colunas unificadas + tarefas do grupo
+  // Estado da carga do quadro do grupo.
   const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading') // estado da carga
+  // Filtros de exibição aplicados ao quadro do grupo.
   const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS) // filtros de exibição
+  // Id do cartão atualmente em arrasto.
   const [activeId, setActiveId] = useState<number | null>(null) // cartão em arrasto
+  // Chave da coluna unificada sob o cursor durante o arrasto.
   const [overKey, setOverKey] = useState<string | null>(null) // chave da coluna sob o cursor
+  // Sensores de ponteiro e teclado para o arrastar e soltar.
   const sensors = useDndSensors()
 
+  // Última revisão carregada para evitar recargas redundantes.
   const loadedRev = useRef(-1)
+  // Referência sempre atualizada para a revisão global do Kaguya.
   const revRef = useRef(k.rev)
   revRef.current = k.rev
   // Carrega o quadro do grupo; `silent` evita o “Carregando…” em recargas.

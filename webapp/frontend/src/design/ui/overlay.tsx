@@ -17,6 +17,7 @@ import { Button, cx, IconButton } from './primitives'
 export const OverlayRootContext = createContext<HTMLElement | null>(null)
 
 /** Elemento onde modais e menus são desenhados (o do AppShell, ou o body como plano B). */
+// Retorna o elemento DOM raiz onde os portais de overlay devem ser montados.
 export function usePortalRoot(): HTMLElement | null {
   const ctx = useContext(OverlayRootContext)
   if (ctx) return ctx
@@ -48,9 +49,13 @@ export interface ModalProps {
 const MODAL_WIDTH = { sm: 420, md: 540, lg: 720, xl: 920 } as const
 
 /** Janela modal (folha de baixo no celular): Esc, clique fora e arrastar fecham; `dirty` pede confirmação. */
+// Componente Modal acessível com animação de saída, foco preso e suporte a descarte.
 export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra, children }: ModalProps) {
+  // Referência do contêiner do diálogo para foco e gestos.
   const ref = useRef<HTMLDivElement>(null)
+  // ID único do título para aria-labelledby.
   const titleId = useRef(`m-${Math.random().toString(36).slice(2, 8)}`).current
+  // Controla a animação de fechamento antes de desmontar o modal.
   const { closing, close } = useExit(ref, onClose)
   // Teclado do celular aberto: a folha sobe acima dele (--ds-kb) e o campo focado rola para a vista.
   const kb = useKeyboardInset()
@@ -119,11 +124,15 @@ export interface SheetProps {
 }
 
 /** Painel lateral de vidro; com `modal=false` não trava a página. */
+// Componente Sheet lateral com modo modal opcional e fechamento por gesto ou Esc.
 export function Sheet({ title, onClose, footer, modal = true, children }: SheetProps) {
+  // Referência do painel lateral.
   const ref = useRef<HTMLElement>(null)
+  // ID único do título para aria-labelledby.
   const titleId = useRef(`s-${Math.random().toString(36).slice(2, 8)}`).current
   // Painel: fecha em --ds-dur-medium (350 ms), abre em --ds-dur-slow (400 ms).
   const { closing, close } = useExit(ref, onClose, 'dur-medium')
+  // Altura ocupada pelo teclado virtual no celular.
   const kb = useKeyboardInset()
   useFocusTrap(ref, modal)
   useScrollFocusIntoView(ref, true)
@@ -168,8 +177,11 @@ export interface MenuItem {
 }
 
 /** Menu de ações em popover; abre para o lado/cima que couber na tela. */
+// Componente Menu popover com reposicionamento automático nas bordas da viewport.
 export function Menu({ items, onClose, label, className }: { items: MenuItem[]; onClose: () => void; label: string; className?: string }) {
+  // Referência do menu para medição e dismiss externo.
   const ref = useRef<HTMLDivElement>(null)
+  // Controla a animação de saída do menu.
   const { closing, close } = useExit(ref, onClose)
   useDismissable(ref, close)
   // Menu perto da borda direita (ex.: "…" no fim da linha) abria para fora da tela; se não couber, alinha pela direita.
@@ -206,8 +218,11 @@ export function Menu({ items, onClose, label, className }: { items: MenuItem[]; 
 // ── Confirmação (substitui window.confirm) ───────────────────────────────────
 
 /** Desenha a confirmação pendente (substitui window.confirm); uma por app. */
+// Host global que renderiza diálogos de confirmação disparados via confirm().
 export function ConfirmHost() {
+  // Requisição de confirmação atualmente pendente (ou null).
   const req = usePendingConfirm()
+  // Referência do diálogo de confirmação para o focus trap.
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(ref, !!req)
   // Esc responde “não” enquanto houver confirmação aberta.

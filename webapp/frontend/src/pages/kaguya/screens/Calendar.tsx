@@ -42,23 +42,37 @@ export function title(view: CalView, ref: string): string {
 // Tela do Calendário: busca tarefas, itens do hub e eventos do Google da janela visível e monta a grade (Dia/Semana) ou o Mês.
 export function Calendar() {
   const k = useKaguya()
+  // Modo de visualização atual do calendário (dia, semana ou mês).
   const [view, setViewState] = useState<CalView>(readView) // visão atual (dia/semana/mês), lembrada no navegador
+  // Data de referência usada para calcular a janela visível.
   const [ref, setRef] = useState(k.today) // dia de referência da janela visível
+  // Contador local incrementado para forçar recarga das fontes do calendário.
   const [keyed, setKeyed] = useState(0) // sobe quando algo muda no calendário (cor, visibilidade, mover…)
+  // Estado do popover de pré-visualização do evento clicado.
   const [popover, setPopover] = useState<{ ev: CalEvent; pos: { x: number; y: number } } | null>(null) // pré-visualização do evento clicado
+  // Estado do menu de contexto aberto sobre um evento.
   const [menu, setMenu] = useState<{ ev: CalEvent; pos: { x: number; y: number } } | null>(null) // menu de contexto do evento
+  // Cópia otimista das fontes de calendário durante edições locais.
   const [localCals, setLocalCals] = useState<Calendar[] | null>(null) // atualização otimista de cor/visibilidade/contexto
 
   // Janela de datas (início, fim e dias) da visão atual.
   const win = useMemo(() => windowFor(view, ref), [view, ref])
   const deps = [win.start, win.end, k.rev, keyed, k.space]
+  // Tarefas da Kaguya dentro da janela de datas atual.
   const tasks = useLoad(() => kaguyaApi.calendar(win.start, win.end, undefined, k.space), deps)
+  // Itens agregados de outros agentes (hub) para a janela atual.
   const hub = useLoad(() => kaguyaApi.calendarAggregate(win.start, win.end).then((r) => r.items).catch(() => []), deps)
+  // Eventos do Google Calendar para a janela atual.
   const gcal = useLoad<GcalRaw[]>(() => kaguyaApi.calendarEvents(win.start, win.end).catch(() => []), deps)
+  // Lista de fontes de calendário configuradas pelo usuário.
   const sources = useLoad(() => kaguyaApi.calendarSources().catch(() => [] as Calendar[]), [keyed])
+  // Status de conexão com o Google Calendar.
   const status = useLoad<GcalStatus>(() => kaguyaApi.gcalStatus().catch(() => ({ connected: false, reason: 'Erro ao verificar a autenticação' })), [])
+  // Preferências de horário de expediente e sono.
   const sched = useLoad(() => kaguyaApi.schedule.get().catch(() => null), [k.rev])
+  // Exceções pontuais de expediente por data.
   const overrides = useLoad(() => kaguyaApi.schedule.overrides().catch(() => []), [k.rev])
+  // Todas as tarefas abertas usadas para montar a bandeja de itens sem data.
   const undatedAll = useLoad(() => kaguyaApi.viewTasks('all', k.space).catch(() => [] as Task[]), [k.rev, k.space])
 
   // `cals` = fontes de calendário; `localCals` guarda a edição otimista até o servidor confirmar.
@@ -255,7 +269,9 @@ export function Calendar() {
 }
 
 /** A dica de uso aparece ao entrar na tela e some depois de 4,2 s (como no calendário antigo). */
+// Hook que controla a exibição temporária da dica de uso do calendário.
 function useHint(): boolean {
+  // Indica se a barra de dica ainda está visível.
   const [on, setOn] = useState(true) // dica visível?
   // Some sozinha depois de 4,2 s.
   useEffect(() => { const t = window.setTimeout(() => setOn(false), 4200); return () => window.clearTimeout(t) }, [])

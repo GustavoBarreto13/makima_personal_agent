@@ -16,6 +16,7 @@ export const isGcalId = (cal: string): boolean => cal.startsWith('gcal')
 export interface CalWindow { start: string; end: string; days: string[] }
 
 /** A janela visível. A semana começa no domingo; o mês mostra 6 semanas completas (42 dias). */
+// Calcula o intervalo de dias visíveis para o modo de visualização informado.
 export function windowFor(view: CalView, ref: string): CalWindow {
   if (view === 'day') return { start: ref, end: ref, days: [ref] }
   const d = parseISODate(ref)
@@ -31,6 +32,7 @@ export function windowFor(view: CalView, ref: string): CalWindow {
 }
 
 /** Anda `delta` períodos (dia, semana ou mês) a partir de `ref`. */
+// Desloca a data de referência em um dia, semana ou mês.
 export function shiftRef(view: CalView, ref: string, delta: 1 | -1): string {
   if (view === 'day') return addDaysISO(ref, delta)
   if (view === 'week') return addDaysISO(ref, delta * 7)
@@ -40,6 +42,7 @@ export function shiftRef(view: CalView, ref: string, delta: 1 | -1): string {
 }
 
 /** Semana ISO 8601 (a quinta-feira da semana visível decide o ano). */
+// Retorna o número da semana ISO 8601 para a data informada.
 export function isoWeek(ref: string): number {
   const d = parseISODate(ref)
   const thursday = parseISODate(addDaysISO(ref, -d.getDay() + 4))
@@ -51,6 +54,7 @@ export function isoWeek(ref: string): number {
 // ── Minutos ↔ horário ──────────────────────────────────────────────────────────
 
 /** Minutos desde a meia-noite, no fuso LOCAL. Aceita datetime ISO (com ou sem offset) e “HH:MM”. */
+// Converte um horário ISO ou "HH:MM" para minutos desde a meia-noite local.
 export function timeToMin(t: string | null | undefined): number {
   if (!t) return 0
   if (t.includes('T')) {
@@ -67,22 +71,26 @@ export const minToLabel = (min: number): string => `${String(Math.floor(min / 60
 export const snapTo15 = (min: number): number => Math.round(min / 15) * 15
 
 /** “AAAA-MM-DDTHH:MM:00±HH:MM” no fuso local daquele dia (o offset vale para a data, não para “agora”). */
+// Formata uma data e minuto do dia como datetime ISO no fuso local.
 export function localISO(day: string, minuteOfDay: number): string {
   const [y, mo, d] = day.split('-').map(Number)
   const h = Math.floor(minuteOfDay / 60)
   const m = minuteOfDay % 60
   const off = -new Date(y, mo - 1, d, h, m).getTimezoneOffset()
   const sign = off >= 0 ? '+' : '-'
+  // Formata número inteiro com dois dígitos preenchidos à esquerda.
   const pad = (n: number) => String(Math.abs(n)).padStart(2, '0')
   return `${day}T${pad(h)}:${pad(m)}:00${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`
 }
 
 /** O dia local (AAAA-MM-DD) de um instante ISO — o backend devolve UTC, e 22h BRT já é o dia seguinte em UTC. */
+// Extrai a data local "AAAA-MM-DD" de um instante ISO.
 export const localDayOf = (instant: string): string => isoDate(new Date(instant))
 
 // ── Eventos do grid ────────────────────────────────────────────────────────────
 
 /** Tarefa → evento: com bloco de tempo; com data e hora (ponto no tempo); só com data (dia inteiro); sem data → nada. */
+// Converte uma tarefa do Kaguya em evento posicionável no grid do calendário.
 export function taskToEvent(t: Task): CalEvent | null {
   const isVirtual = !!t.is_virtual
   const seriesTaskId = t.series_task_id ?? undefined
@@ -106,6 +114,7 @@ export function taskToEvent(t: Task): CalEvent | null {
 }
 
 /** Item do hub (Nami, Frieren, Violet…) → evento somente leitura. */
+// Converte um item proveniente do hub de agentes em evento somente leitura.
 export function hubToEvent(item: CalendarItem): CalEvent {
   return {
     id: item.ref_id ? `${item.cal}-${item.ref_id}` : `hub-${item.cal}-${item.date}-${item.title}`,
@@ -118,6 +127,7 @@ export function hubToEvent(item: CalendarItem): CalEvent {
 export interface GcalRaw { id: string; summary: string; start: string; end: string; location?: string | null; calendar_id: string }
 
 /** Evento do Google → evento do grid (dia inteiro quando o início não tem hora). */
+// Converte um evento bruto do Google Calendar para o formato do grid.
 export function gcalToEvent(ev: GcalRaw): CalEvent {
   const allDay = !ev.start.includes('T')
   return {
@@ -132,6 +142,7 @@ export function resolveColor(ev: CalEvent, cals: Calendar[]): string {
 }
 
 /** Só tarefas e eventos de calendários Google com permissão de escrita podem ser movidos/redimensionados. */
+// Indica se o evento pode ser movido ou redimensionado pelo usuário.
 export function isEditable(ev: CalEvent, cals: Calendar[]): boolean {
   if (ev.virtual) return false
   if (ev.cal === 'kaguya') return true
@@ -142,6 +153,7 @@ export function isEditable(ev: CalEvent, cals: Calendar[]): boolean {
  * Filtra pelo espaço Trabalho/Pessoal. Tarefas já vêm filtradas pelo servidor; aqui entram os demais: o calendário Google
  * decide pelo próprio contexto (padrão Pessoal) e os itens dos outros agentes (finanças, livros, diário…) são pessoais.
  */
+// Verifica se o evento deve ser exibido no espaço (Trabalho/Pessoal) ativo.
 export function visibleInSpace(ev: CalEvent, space: Space | undefined, cals: Calendar[]): boolean {
   if (!space || ev.cal === 'kaguya') return true
   const context: WorkContext = isGcalId(ev.cal) ? cals.find((c) => c.id === ev.cal)?.context ?? 'personal' : 'personal'
@@ -154,6 +166,7 @@ export function visibleInSpace(ev: CalEvent, space: Space | undefined, cals: Cal
 export interface Laned { ev: CalEvent; lane: number; totalLanes: number; startMin: number; endMin: number }
 
 /** Eventos com horário que se sobrepõem dividem a largura da coluna em faixas. Sem fim, assume 30 min. */
+// Distribui eventos simultâneos em faixas paralelas para renderização sem colisão.
 export function assignLanes(events: CalEvent[]): Laned[] {
   const timed = events.filter((e) => e.start && !e.allDay).map((ev) => {
     const startMin = timeToMin(ev.start)
@@ -162,6 +175,7 @@ export function assignLanes(events: CalEvent[]): Laned[] {
 
   const out: Laned[] = []
   let group: typeof timed = []
+  // Fecha o grupo atual de sobreposição atribuindo o total de faixas a cada item.
   const flush = () => { for (const g of group) g.totalLanes = group.length; out.push(...group) }
   for (const item of timed) {
     const groupEnd = group.length ? Math.max(...group.map((g) => g.endMin)) : 0
@@ -178,6 +192,7 @@ export function assignLanes(events: CalEvent[]): Laned[] {
 export interface WorkBand { start: number; end: number; lunch: [number, number] | null }
 
 /** O expediente daquele dia (preferências + exceção do dia), em minutos. `null` = não é dia de trabalho. */
+// Calcula a faixa de expediente e almoço de um dia específico.
 export function workBand(day: string, prefs: SchedulePrefs | null, overrides: ScheduleOverride[]): WorkBand | null {
   if (!prefs) return null
   const o = overrides.find((x) => x.day === day)
@@ -197,12 +212,14 @@ export function workBand(day: string, prefs: SchedulePrefs | null, overrides: Sc
 export interface TimeRange { start: number; end: number }
 // Intervalo padrão que cobre o dia inteiro (00:00 às 24:00).
 export const FULL_DAY: TimeRange = { start: 0, end: 1440 }
+// Duração mínima visível na grade (6 horas em minutos).
 const MIN_SPAN = 360 // a grade nunca fica com menos de 6 h
 
 /**
  * Do que a grade de horas mostra. Com `hide`, vai de acordar a dormir (arredondado à hora); se dorme depois da meia-noite,
  * vai até o fim do dia. Nunca esconde um item: se algum evento com horário cai fora, o intervalo se alarga para cobri-lo.
  */
+// Calcula o intervalo de horas exibido na grade respeitando sono e eventos.
 export function visibleRange(prefs: SchedulePrefs | null, events: CalEvent[], hide: boolean): TimeRange {
   if (!hide || !prefs) return FULL_DAY
   const wake = timeToMin(prefs.wake_time)

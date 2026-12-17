@@ -26,6 +26,7 @@ export const nameOf = (path: string): string => { const i = path.lastIndexOf('/'
 export const joinPath = (parent: string, name: string): string => (parent ? `${parent}/${name}` : name)
 
 /** `path` é o próprio `ancestor` ou está dentro dele? (Não dá para soltar uma pasta dentro de si mesma.) */
+// Verifica se `path` é igual a `ancestor` ou descendente direto/indireto dele.
 export const isSelfOrDescendant = (ancestor: string, path: string): boolean => path === ancestor || path.startsWith(`${ancestor}/`)
 
 // Localiza recursivamente um nó na árvore pelo caminho exato.
@@ -38,11 +39,13 @@ export function findNode(nodes: TreeNode[], path: string): TreeNode | undefined 
 }
 
 /** As irmãs de um caminho (ele inclusive), na ordem em que aparecem; a mãe `''` é a raiz da árvore. */
+// Retorna os nós filhos diretos de `parent` (ou a raiz quando `parent` é vazio).
 export function siblingsOf(tree: TreeNode[], parent: string): TreeNode[] {
   return parent ? findNode(tree, parent)?.children ?? [] : tree
 }
 
 /** A zona sob o ponteiro: 28% de cima = antes, 28% de baixo = depois, o meio = dentro (se puder aninhar). */
+// Determina a zona de soltura a partir da posição vertical relativa do ponteiro.
 export function zoneAt(relativeY: number, canNest = true): DropZone {
   if (relativeY < 0.28) return 'before'
   if (relativeY > 0.72 || !canNest) return 'after'
@@ -58,6 +61,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
  * O que acontece ao soltar `dragPath` na zona `zone` da linha `targetPath`. `null` = movimento inválido ou sem efeito
  * (soltar em si mesma ou em quem está dentro dela, tag fora das irmãs, ficar onde já estava).
  */
+// Resolve a operação de reordenação ou movimentação ao soltar um nó sobre outro.
 export function resolveDrop(kind: TreeKind, tree: TreeNode[], dragPath: string, targetPath: string, zone: DropZone): TreeDrop | null {
   if (isSelfOrDescendant(dragPath, targetPath)) return null
   const dragged = findNode(tree, dragPath)
@@ -89,6 +93,7 @@ export function resolveDrop(kind: TreeKind, tree: TreeNode[], dragPath: string, 
 }
 
 /** Levar a pasta `from` para dentro de `into` (`''` = raiz), sem posição escolhida. `null` = já está lá ou é inválido. */
+// Calcula o movimento de uma pasta para dentro de outra pasta ou raiz.
 export function moveDrop(tree: TreeNode[], from: string, into: string): Extract<TreeDrop, { type: 'move' }> | null {
   const dragged = findNode(tree, from)
   if (!dragged || parentOf(from) === into || isSelfOrDescendant(from, into)) return null
@@ -98,6 +103,7 @@ export function moveDrop(tree: TreeNode[], from: string, into: string): Extract<
 }
 
 /** Subir (`-1`) ou descer (`1`) uma posição entre as irmãs: a alternativa ao arrasto (teclado, celular). `null` = já está no limite. */
+// Move um nó uma posição para cima ou para baixo entre suas irmãs.
 export function shiftDrop(kind: TreeKind, tree: TreeNode[], path: string, dir: -1 | 1): TreeDrop | null {
   const parent = parentOf(path)
   const sibs = siblingsOf(tree, parent).map((n) => n.path)
@@ -110,10 +116,12 @@ export function shiftDrop(kind: TreeKind, tree: TreeNode[], path: string, dir: -
 }
 
 /** Pastas para onde `path` pode ir ("Mover para…"): a raiz e as demais, sem ela mesma nem o que está dentro dela. */
+// Opção de destino exibida no seletor de movimentação de pastas.
 export interface MoveTarget { path: string; label: string; depth: number; disabled: boolean }
 // Lista destinos válidos para mover `path`, respeitando o espaço ativo e evitando ciclos.
 export function moveTargets(tree: TreeNode[], path: string, space?: NoteSpace): MoveTarget[] {
   const out: MoveTarget[] = [{ path: '', label: 'Raiz', depth: 0, disabled: parentOf(path) === '' }]
+  // Percorre a árvore acumulando destinos válidos em pré-ordem.
   const walk = (nodes: TreeNode[], depth: number) => {
     for (const n of nodes) {
       if (isSelfOrDescendant(path, n.path)) continue
@@ -128,10 +136,13 @@ export function moveTargets(tree: TreeNode[], path: string, space?: NoteSpace): 
 }
 
 /** Aplica a ordem nova na árvore que está na tela (atualização otimista, antes de o servidor responder). */
+// Reordena otimisticamente os nós filhos de `parent` conforme a lista `ordered`.
 export function applyOrder(tree: TreeNode[], parent: string, ordered: string[]): TreeNode[] {
   const rank = new Map(ordered.map((p, i) => [p, i]))
+  // Ordena um nível de nós usando o mapa de posições desejadas.
   const sort = (nodes: TreeNode[]): TreeNode[] =>
     [...nodes].sort((a, b) => (rank.get(a.path) ?? Infinity) - (rank.get(b.path) ?? Infinity) || 0)
+  // Percorre a árvore aplicando a nova ordenação apenas no nível alvo.
   const walk = (nodes: TreeNode[], at: string): TreeNode[] => {
     const here = at === parent ? sort(nodes) : nodes
     return here.map((n) => ({ ...n, children: walk(n.children, n.path) }))
@@ -140,6 +151,7 @@ export function applyOrder(tree: TreeNode[], parent: string, ordered: string[]):
 }
 
 /** Caminho depois de `from` virar `to`: o próprio e o que está dentro dele acompanham; o resto fica igual. */
+// Remapeia um caminho afetado pela renomeação ou movimentação de uma pasta ancestral.
 export function remapPath(path: string, from: string, to: string): string {
   if (path === from) return to
   return path.startsWith(`${from}/`) ? to + path.slice(from.length) : path

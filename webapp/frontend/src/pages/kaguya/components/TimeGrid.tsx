@@ -40,17 +40,27 @@ interface Drag { mode: Mode; ev?: CalEvent; startX: number; startY: number; orig
 
 // A grade em si. `days` são as colunas (1 no Dia, 7 na Semana); `range` limita as horas visíveis.
 export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onMove, onResize, onCreate, onDropTask, range = FULL_DAY }: Props) {
+  // Duração total em minutos do intervalo visível na grade.
   const span = range.end - range.start
   /** Posição vertical (%) de um minuto dentro do intervalo visível; fora dele fica no limite. */
+  // Converte um minuto do dia para posição percentual vertical na grade.
   const pct = (min: number) => `${(Math.min(Math.max(min, range.start), range.end) - range.start) / span * 100}%`
   /** Altura (%) do trecho entre dois minutos, recortado ao intervalo visível. */
+  // Calcula a altura percentual de um intervalo de minutos na grade.
   const hpct = (from: number, to: number) => `${(Math.min(Math.max(to, range.start), range.end) - Math.min(Math.max(from, range.start), range.end)) / span * 100}%`
+  // Referência do contêiner com rolagem da grade.
   const scrollRef = useRef<HTMLDivElement>(null)
+  // Referência do elemento da grade de colunas.
   const gridRef = useRef<HTMLDivElement>(null)
+  // Estado mutável do gesto de arraste em andamento.
   const drag = useRef<Drag | null>(null)
+  // Flag temporária para ignorar o click sintético disparado logo após soltar um arraste.
   const justDragged = useRef(false) // impede o click sintético que o navegador dispara logo após o arraste
+  // Retângulo fantasma exibido durante mover, redimensionar ou criar evento.
   const [ghost, setGhost] = useState<(Placement & { left: string; width: string }) | null>(null)
+  // Quantidade de colunas (dias) exibidas na grade.
   const ncols = days.length
+  // Minuto atual do dia para posicionar a linha de "agora".
   const nowMin = (() => { const n = new Date(); return n.getHours() * 60 + n.getMinutes() })()
 
   // Abre mostrando ~07:00 (ou o começo do intervalo, quando ele começa depois).
@@ -98,18 +108,21 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     if (!colEl) return
     const d: Drag = { mode, ev, startX: e.clientX, startY: e.clientY, originMin: startMin, originEnd: endMin, originDay: day, colEl, offsetMin: mode === 'move' ? yToMin(e.clientY, colEl) - startMin : 0, dragging: false }
     drag.current = d
+    // Calcula o novo posicionamento (dia e intervalo) a partir das coordenadas do ponteiro.
     const place = (clientX: number, clientY: number): Placement => {
       const raw = yToMin(clientY, d.colEl)
       const day2 = colFromX(clientX) ?? d.originDay // fora da grade, vale o dia de origem
       if (d.mode === 'move') { const s = snapTo15(raw - d.offsetMin); return { day: day2, startMin: s, endMin: s + (d.originEnd - d.originMin) } }
       return { day: d.originDay, startMin: d.originMin, endMin: Math.max(d.originMin + 15, snapTo15(raw)) }
     }
+    // Atualiza o fantasma enquanto o ponteiro se move durante o arraste.
     const onMoveEv = (me: PointerEvent) => {
       if (!d.dragging && Math.abs(me.clientY - d.startY) + Math.abs(me.clientX - d.startX) < 4) return
       d.dragging = true
       const p = place(me.clientX, me.clientY)
       ghostAt(p.day, p.startMin, p.endMin)
     }
+    // Finaliza o arraste ao soltar o ponteiro e notifica onMove ou onResize.
     const onUp = (ue: PointerEvent) => {
       window.removeEventListener('pointermove', onMoveEv)
       window.removeEventListener('pointerup', onUp)

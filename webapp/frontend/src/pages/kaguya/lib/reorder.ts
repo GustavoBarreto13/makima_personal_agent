@@ -12,6 +12,7 @@ export type DropZone = 'before' | 'after' | 'child'
 export interface MoveBody { new_parent_id: number | null; after_id?: number | null; before_id?: number | null }
 
 /** Acha uma tarefa em qualquer nível da árvore. */
+// Busca recursivamente uma tarefa pelo id em toda a hierarquia.
 export function findTask(tree: Task[], id: number): Task | undefined {
   for (const t of tree) {
     if (t.id === id) return t
@@ -22,18 +23,21 @@ export function findTask(tree: Task[], id: number): Task | undefined {
 }
 
 /** Os irmãos de uma tarefa (ela inclusive), na ordem em que aparecem. */
+// Retorna a lista de tarefas irmãs no mesmo nível hierárquico de `task`.
 export function siblingsOf(tree: Task[], task: Task): Task[] {
   if (task.parent_id == null) return tree
   return findTask(tree, task.parent_id)?.subtasks ?? []
 }
 
 /** `maybe` é descendente de `ancestorId`? (Não dá para soltar uma tarefa dentro de si mesma.) */
+// Verifica se a tarefa `maybe` está contida na subárvore de `ancestorId`.
 export function isDescendant(tree: Task[], ancestorId: number, maybe: number): boolean {
   const a = findTask(tree, ancestorId)
   return !!a && !!findTask(a.subtasks ?? [], maybe)
 }
 
 /** Corpo do `move` ao soltar `dragId` na zona `zone` da linha `targetId`. `null` = movimento inválido ou sem efeito. */
+// Calcula o payload de movimentação ao soltar uma tarefa em uma zona da tarefa alvo.
 export function moveBody(tree: Task[], dragId: number, targetId: number, zone: DropZone): MoveBody | null {
   const target = findTask(tree, targetId)
   if (!target || dragId === targetId || isDescendant(tree, dragId, targetId)) return null
@@ -48,6 +52,7 @@ export function moveBody(tree: Task[], dragId: number, targetId: number, zone: D
 }
 
 /** Para onde a tarefa voltaria (“Desfazer”): o mesmo pai e os mesmos vizinhos de antes. */
+// Calcula o payload necessário para restaurar a tarefa à sua posição original.
 export function restoreBody(tree: Task[], dragId: number): MoveBody | null {
   const t = findTask(tree, dragId)
   if (!t) return null
@@ -57,6 +62,7 @@ export function restoreBody(tree: Task[], dragId: number): MoveBody | null {
 }
 
 /** Subir/descer uma posição entre irmãs. */
+// Calcula o payload para mover a tarefa uma posição acima ou abaixo entre suas irmãs.
 export function shiftBody(tree: Task[], id: number, dir: -1 | 1): MoveBody | null {
   const t = findTask(tree, id)
   if (!t) return null
@@ -67,6 +73,7 @@ export function shiftBody(tree: Task[], id: number, dir: -1 | 1): MoveBody | nul
 }
 
 /** Indentar: vira a última subtarefa da irmã de cima. */
+// Calcula o payload para aninhar a tarefa como última subtarefa da irmã anterior.
 export function indentBody(tree: Task[], id: number): MoveBody | null {
   const t = findTask(tree, id)
   if (!t) return null
@@ -76,6 +83,7 @@ export function indentBody(tree: Task[], id: number): MoveBody | null {
 }
 
 /** Desindentar: sobe um nível, logo depois do antigo pai. */
+// Calcula o payload para promover a tarefa um nível acima, logo após o pai anterior.
 export function outdentBody(tree: Task[], id: number): MoveBody | null {
   const t = findTask(tree, id)
   if (!t || t.parent_id == null) return null
@@ -84,6 +92,7 @@ export function outdentBody(tree: Task[], id: number): MoveBody | null {
 }
 
 /** A zona sob o ponteiro: 28% de cima = antes, 28% de baixo = depois, o meio = dentro. */
+// Determina a zona de soltura a partir da altura relativa do ponteiro sobre a linha.
 export function zoneAt(relativeY: number, canNest = true): DropZone {
   if (relativeY < 0.28) return 'before'
   if (relativeY > 0.72 || !canNest) return 'after'

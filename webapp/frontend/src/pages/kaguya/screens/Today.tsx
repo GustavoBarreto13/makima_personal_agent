@@ -27,6 +27,7 @@ const greeting = (hour: number): string => (hour < 6 ? 'Boa madrugada' : hour < 
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
 /** Uma barra de tempo livre (Trabalho ou Livre): quanto sobra, em % do período, com aviso quando estoura. */
+// Exibe a barra de progresso e o resumo de tempo livre de um bucket do dia.
 function Bucket({ label, icon, bucket }: { label: string; icon: 'work' | 'personal'; bucket: TimeBucket }) {
   const v = bucketView(bucket)
   return (
@@ -39,6 +40,7 @@ function Bucket({ label, icon, bucket }: { label: string; icon: 'work' | 'person
 }
 
 /** Linha do plano que se arrasta até uma hora da linha do dia (a alça é o único ponto de arraste). */
+// Envolve uma tarefa do plano com comportamento arrastável para a linha do tempo.
 function PlanRow({ task, children }: { task: Task; children: (p: { rowRef: (n: HTMLLIElement | null) => void; grip: React.ReactNode; dragging: boolean }) => React.ReactNode }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id })
   const grip = (
@@ -50,6 +52,7 @@ function PlanRow({ task, children }: { task: Task; children: (p: { rowRef: (n: H
 }
 
 /** Dias seguidos com foco, contando de hoje para trás. */
+// Calcula a sequência atual de dias consecutivos com sessões de foco.
 export const streakOf = (days: FocusDayStats[]): number => {
   let n = 0
   for (let i = days.length - 1; i >= 0 && days[i].sessoes > 0; i--) n++
@@ -57,6 +60,7 @@ export const streakOf = (days: FocusDayStats[]): number => {
 }
 
 /** Carrega o Meu Dia e mostra carregando/erro; o conteúdo real fica em `TodayBody`. */
+// Tela principal do Meu Dia responsável por carregar os dados e delegar a renderização.
 export function Today() {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.myDay(), [k.rev])
@@ -69,8 +73,11 @@ export function Today() {
 // Corpo principal da tela Meu Dia com plano, pendências, hábitos, foco e linha do tempo.
 function TodayBody({ data }: { data: MyDayResponse }) {
   const k = useKaguya()
+  // Dependências estáveis passadas às ações de tarefa.
   const deps = useMemo(() => ({ reload: k.reload }), [k.reload])
+  // Sensores de arraste para levar tarefas do plano até a linha do dia.
   const sensors = useDndSensors()
+  // Id da tarefa atualmente sendo arrastada.
   const [dragId, setDragId] = useState<number | null>(null)
   // "Atrasadas" pode ser longa: mostra 5 e abre o resto sob demanda (não empurra o plano pra baixo).
   const [allLate, setAllLate] = useState(false)
@@ -83,8 +90,11 @@ function TodayBody({ data }: { data: MyDayResponse }) {
 
   // Blocos opcionais: se a consulta falhar, a seção só não aparece (o resto do dia continua).
   const due = useLoad<ExperimentDue[]>(() => safe(() => kaguyaApi.experiments.dueToday(), []), [k.rev])
+  // Estatísticas de foco acumuladas no dia atual.
   const focusToday = useLoad(() => safe(() => kaguyaApi.focus.today(), null), [k.rev])
+  // Histórico de foco dos últimos 7 dias para exibir a sequência.
   const focusWeek = useLoad(() => safe(() => kaguyaApi.focus.week(), null), [k.rev])
+  // Fontes de calendário Google disponíveis para alternar na linha do dia.
   const sources = useLoad<Calendar[]>(() => safe(() => kaguyaApi.calendarSources().then((s) => s.filter((x) => x.id.startsWith('gcal:'))), []), [k.rev])
 
   // O que mostrar conforme o espaço escolhido: um bloco por espaço (dividido) ou a união (único).
@@ -150,6 +160,7 @@ function TodayBody({ data }: { data: MyDayResponse }) {
   const rows = (tasks: Task[], opts: { pending?: boolean; suggestion?: boolean; plan?: boolean } = {}) => (
     <ul className="kn-rows">
       {tasks.map((t) => {
+        // Renderiza a linha da tarefa, opcionalmente conectada ao arraste do plano.
         const row = (dnd?: { rowRef: (n: HTMLLIElement | null) => void; grip: React.ReactNode; dragging: boolean }) => (
           <TaskRow
             key={t.id}

@@ -18,6 +18,7 @@ import { renderMermaid } from './richRender'
 // ── opções (a tela liga o que depende dela) ────────────────────────────────────────────────────────────────────
 
 /** O que o bloco entrega à tela para abrir o editor de código em tela cheia. */
+// Dados enviados à tela para abrir o bloco no editor em tela cheia.
 export interface CodeEditorRequest {
   /** Início da linha de abertura do bloco no momento do pedido (para achar o bloco de novo ao salvar). */
   from: number
@@ -43,6 +44,7 @@ const OPEN_RE = /^(\s*)(`{3,}|~{3,})(.*)$/
 const CLOSE_RE = /^\s*(`{3,}|~{3,})\s*$/
 
 /** Um bloco de código cercado, já medido em linhas. */
+// Estrutura que descreve limites, linhas e metadados de um bloco cercado.
 export interface Fence {
   /** Início da linha de abertura. */
   from: number
@@ -61,6 +63,7 @@ export interface Fence {
 }
 
 /** O `FencedCode` que contém `pos` (ou termina nele), medido. `null` se `pos` não está num bloco cercado. */
+// Localiza e mede o bloco cercado que contém a posição informada.
 export function fenceAt(state: EditorState, pos: number): Fence | null {
   const tree = syntaxTree(state)
   for (const p of [pos, pos - 1]) {
@@ -73,6 +76,7 @@ export function fenceAt(state: EditorState, pos: number): Fence | null {
 }
 
 /** Mede um bloco a partir do intervalo do nó `FencedCode`. */
+// Calcula linhas de abertura, corpo e fechamento de um bloco cercado.
 export function measureFence(state: EditorState, from: number, to: number): Fence | null {
   const doc = state.doc
   const first = doc.lineAt(from)
@@ -95,6 +99,7 @@ export function measureFence(state: EditorState, from: number, to: number): Fenc
 }
 
 /** O texto do código de dentro do bloco (sem as cercas). */
+// Extrai apenas o conteúdo de código interno do bloco cercado.
 export function fenceCode(state: EditorState, f: Fence): string {
   const lines: string[] = []
   for (let n = f.openLine + 1; n <= f.bodyLast; n++) lines.push(state.doc.line(n).text)
@@ -102,12 +107,14 @@ export function fenceCode(state: EditorState, f: Fence): string {
 }
 
 /** Escreve de novo só a info-string do bloco (troca de linguagem, título…), sem tocar no código. */
+// Atualiza somente a info-string na linha de abertura do bloco.
 export function setFenceInfo(view: EditorView, f: Fence, next: FenceInfo) {
   const text = formatFenceInfo(next)
   view.dispatch({ changes: { from: f.infoFrom, to: view.state.doc.lineAt(f.from).to, insert: text }, userEvent: 'input.code-info' })
 }
 
 /** Troca o código do bloco por `code` (volta do editor em tela cheia). `false` se o bloco não está mais lá. */
+// Substitui o corpo do bloco cercado pelo novo código fornecido.
 export function replaceFenceCode(view: EditorView, from: number, code: string): boolean {
   const f = fenceAt(view.state, from)
   if (!f || f.from !== from) return false
@@ -127,6 +134,7 @@ export function replaceFenceCode(view: EditorView, from: number, code: string): 
 // ── recolher / expandir ────────────────────────────────────────────────────────────────────────────────────────
 
 /** Liga/desliga o recolhimento do bloco que abre em `pos` (início da linha de abertura). */
+// Efeito de estado para alternar o recolhimento de um bloco de código.
 const setCollapsed = StateEffect.define<{ pos: number; collapsed: boolean }>({
   map: (v, ch) => ({ pos: ch.mapPos(v.pos), collapsed: v.collapsed }),
 })
@@ -135,6 +143,7 @@ const setCollapsed = StateEffect.define<{ pos: number; collapsed: boolean }>({
  * Escolhas de recolhimento feitas na sessão: início do bloco → recolhido?. Sem escolha vale o `fold` da info-string.
  * Fica só na memória do editor (recolher não suja a nota nem entra no desfazer).
  */
+// Campo de estado que guarda quais blocos foram recolhidos na sessão.
 export const codeFoldField = StateField.define<ReadonlyMap<number, boolean>>({
   create: () => new Map(),
   update(value, tr) {
@@ -167,6 +176,7 @@ function iconButton(cls: string, icon: Parameters<typeof domIcon>[0], label: str
 }
 
 /** Cabeçalho do bloco: linguagem (clicável), título e ações. Troca a linha de abertura enquanto o cursor não está nela. */
+// Widget do cabeçalho interativo exibido no lugar da cerca de abertura.
 class CodeHeaderWidget extends WidgetType {
   constructor(
     readonly lang: string,
@@ -248,6 +258,7 @@ class CodeHeaderWidget extends WidgetType {
 }
 
 /** Diagrama Mermaid no lugar do bloco (enquanto o cursor não está nele). Clicar leva o cursor ao bloco para editar. */
+// Widget que renderiza o SVG do diagrama Mermaid no lugar do código.
 class MermaidWidget extends WidgetType {
   constructor(readonly code: string, readonly start: number) { super() }
   eq(o: MermaidWidget) { return o.code === this.code && o.start === this.start }
@@ -281,6 +292,7 @@ class MermaidWidget extends WidgetType {
 }
 
 /** Faixa que fica no lugar do código quando o bloco está recolhido. */
+// Widget da barra resumida exibida quando o bloco está recolhido.
 class CodeFoldedWidget extends WidgetType {
   constructor(readonly lines: number) { super() }
   eq(o: CodeFoldedWidget) { return o.lines === this.lines }
@@ -296,6 +308,7 @@ class CodeFoldedWidget extends WidgetType {
 }
 
 /** Recolhe/expande um bloco. Se o cursor estava dentro do código, ele sai para depois do bloco (senão o código reabriria). */
+// Alterna o estado recolhido/expandido do bloco ajustando a seleção.
 function toggleFold(view: EditorView, f: Fence | null) {
   if (!f) return
   const collapsed = !isCollapsed(view.state, f)
@@ -316,6 +329,7 @@ function isCollapsed(state: EditorState, f: Fence): boolean {
 // ── seletor de linguagem ───────────────────────────────────────────────────────────────────────────────────────
 
 /** Pequeno menu com busca, preso ao cabeçalho. Teclado: setas, Enter escolhe, Esc fecha. */
+// Abre o seletor flutuante de linguagem ancorado ao cabeçalho do bloco.
 function openLanguagePicker(view: EditorView, head: HTMLElement, anchor: HTMLElement, fence: () => Fence | null) {
   head.querySelector('.nb-langpicker')?.remove()
   const box = document.createElement('div')
@@ -334,13 +348,17 @@ function openLanguagePicker(view: EditorView, head: HTMLElement, anchor: HTMLEle
 
   let shown: Array<{ id: string; label: string }> = []
   let active = 0
+  // Fecha o seletor de linguagem e devolve o foco ao editor.
   const close = () => { document.removeEventListener('mousedown', outside, true); box.remove(); view.focus() }
+  // Fecha o seletor ao clicar fora da caixa e do botão âncora.
   const outside = (e: MouseEvent) => { if (!box.contains(e.target as Node) && e.target !== anchor) close() }
+  // Aplica a linguagem escolhida na info-string do bloco.
   const choose = (id: string) => {
     const f = fence()
     if (f) setFenceInfo(view, f, { ...f.info, lang: id === 'text' ? '' : id })
     close()
   }
+  // Filtra e renderiza a lista de linguagens no menu suspenso.
   const render = () => {
     const q = input.value.trim().toLowerCase()
     shown = CODE_LANGUAGES.filter((l) => !q || l.label.toLowerCase().includes(q) || l.id.includes(q) || l.aliases.some((a) => a.includes(q))).map((l) => ({ id: l.id, label: l.label }))
@@ -373,6 +391,7 @@ function openLanguagePicker(view: EditorView, head: HTMLElement, anchor: HTMLEle
 // ── decorações ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Onde o live preview recebe as decorações do bloco. */
+// Coletor de decorações visuais e faixas ocultas geradas para o bloco.
 export interface FenceSink {
   deco: Range<Decoration>[]
   /** Trechos que o cursor deve pular como se fossem um caractere só (substituições). */
@@ -386,6 +405,7 @@ const HIDE = Decoration.replace({})
  * Decora UM bloco cercado: cabeçalho, números de linha, destaque, fim do bloco e recolhimento.
  * `touches(a, b)` diz se a seleção encosta no intervalo (então o texto cru aparece para editar).
  */
+// Gera todas as decorações de um bloco cercado para o live preview.
 export function decorateFence(state: EditorState, from: number, to: number, touches: (a: number, b: number) => boolean, sink: FenceSink) {
   const f = measureFence(state, from, to)
   if (!f) return
@@ -406,6 +426,7 @@ export function decorateFence(state: EditorState, from: number, to: number, touc
     return
   }
 
+  // Adiciona uma decoração de linha ao coletor do bloco.
   const lineDeco = (cls: string, at: number, attrs?: Record<string, string>) => sink.deco.push(Decoration.line({ class: cls, attributes: attrs }).range(at))
 
   // Linha de abertura: cabeçalho de verdade, ou o texto cru (em cor de sintaxe) quando o cursor está nela.
@@ -450,6 +471,7 @@ export function decorateFence(state: EditorState, from: number, to: number, touc
 // ── teclado de editor (só dentro do bloco) ─────────────────────────────────────────────────────────────────────
 
 /** Verdadeiro se o cursor (todas as seleções) está no código de um bloco — não na cerca de abertura nem na de fechamento. */
+// Verifica se todas as seleções atuais estão dentro do corpo de um bloco de código.
 function inCode(state: EditorState): boolean {
   return state.selection.ranges.every((r) => {
     const f = fenceAt(state, r.head)
@@ -460,6 +482,7 @@ function inCode(state: EditorState): boolean {
 }
 
 /** Tab indenta (ou insere recuo); Shift-Tab desfaz o recuo; Enter mantém a indentação; Ctrl+/ comenta. Fora do código: nada. */
+// Atalhos de teclado de editor ativados somente dentro do corpo de um bloco de código.
 const codeKeymap = keymap.of([
   { key: 'Tab', run: (v) => (inCode(v.state) ? (v.state.selection.main.empty ? insertTab(v) : indentMore(v)) : false) },
   { key: 'Shift-Tab', run: (v) => (inCode(v.state) ? indentLess(v) : false) },
@@ -468,6 +491,7 @@ const codeKeymap = keymap.of([
 ])
 
 /** Tudo do bloco de código num pacote: estado do recolhimento + teclado. (As decorações vêm do live preview.) */
+// Monta a extensão completa de bloco de código para o CodeMirror.
 export function codeBlock(opts: CodeBlockOptions = {}) {
   return [codeBlockOptions.of(opts), codeFoldField, Prec.highest(codeKeymap)]
 }
@@ -478,6 +502,7 @@ export function codeBlock(opts: CodeBlockOptions = {}) {
  * Texto colado que parece código (e não está dentro de um bloco) entra já como bloco ```linguagem```.
  * Devolve `true` se tratou a colagem. `notify` recebe o aviso e o "Desfazer", que devolve o texto colado como estava.
  */
+// Detecta código colado fora de blocos e o envolve automaticamente em cercas Markdown.
 export function pasteAsCodeBlock(view: EditorView, text: string, notify?: (message: string, undo: () => void) => void): boolean {
   const sel = view.state.selection.main
   // Colar por cima de uma seleção, ou dentro de um bloco, é colagem normal (quem escolheu sabe o que quer).

@@ -20,9 +20,13 @@ import { violetApi } from '../violetApi'
 import type { ScoreKey, ValuesArea, ValuesAssessment, ValuesGuide } from '../types'
 
 /** Roteador da aba Valores: histórico, assistente (rascunho/refazer) ou resumo da avaliação atual, conforme a rota. */
+// Componente principal da aba Valores que roteia entre resumo, assistente e histórico.
 export function Values() {
+  // Contexto de navegação e estado global da Violet.
   const v = useViolet()
+  // Roteiro estático das 12 áreas e perguntas-guia.
   const guide = useLoad(() => violetApi.valuesGuide(), [])
+  // Avaliação de valores atual (concluída ou rascunho).
   const current = useLoad(() => violetApi.valuesCurrent(), [v.rev])
   if (guide.state.status === 'loading' || current.state.status === 'loading') return <Page><LoadingState count={4} /></Page>
   if (guide.state.status === 'error' || current.state.status === 'error') return <Page><ErrorState onRetry={() => { guide.retry(); current.retry() }} /></Page>
@@ -168,10 +172,13 @@ function Commitments({ assessment: a, labels }: { assessment: ValuesAssessment; 
 
 // Check-in semanal: só das áreas que o usuário marcou como importantes (nota ≥ 7).
 function WeeklyCheckin({ guide, assessment }: { guide: ValuesGuide; assessment: ValuesAssessment }) {
+  // Áreas com importância >= 7 que entram no check-in semanal.
   const active = assessment.diagnosis.ranked.filter((r) => (r.importance ?? 0) >= 7)
   // Estado do check-in: formulário aberto, notas por área (ação e satisfação) e envio em andamento.
   const [open, setOpen] = useState(false)
+  // Notas de ação e satisfação preenchidas por domínio.
   const [vals, setVals] = useState<Record<string, { action: number | null; satisfaction: number | null }>>({})
+  // Indica se o envio do check-in está em andamento.
   const [saving, setSaving] = useState(false)
   if (!active.length) return null
   const labels = Object.fromEntries(guide.domains.map((d) => [d.key, d.label]))
@@ -233,9 +240,13 @@ type Step =
   | { t: 'done' }
 
 /** Assistente de uma pergunta por tela (bom no celular): salva cada resposta sozinho e retoma de onde parou. */
+// Fluxo passo a passo para preencher ou refazer a avaliação de valores.
 function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessment | null }) {
+  // Contexto da Violet para navegação e recarga.
   const v = useViolet()
+  // Avaliação em andamento (null enquanto cria o rascunho no servidor).
   const [a, setA] = useState<ValuesAssessment | null>(initial) // avaliação em andamento (null = ainda criando)
+  // Índice do passo atual no assistente.
   const [stepIdx, setStepIdx] = useState(0) // índice do passo atual do assistente
   // Um temporizador de salvamento por área: digitar de novo cancela o anterior (debounce), então não há uma chamada por tecla.
   const pending = useRef<Record<string, number>>({})
@@ -270,9 +281,11 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
   const step = steps[Math.min(stepIdx, steps.length - 1)]
   // Atalhos para achar o domínio do roteiro e a área da avaliação pela chave.
   const domain = (key: string) => guide.domains.find((d) => d.key === key)!
+  // Busca o registro da área na avaliação atual pela chave do domínio.
   const area = (key: string) => a.areas.find((x) => x.domain_key === key)!
 
   /** Atualiza local na hora e salva no servidor com um respiro (texto) ou já (notas, pular). */
+  // Atualiza a área localmente e agenda o salvamento com debounce no servidor.
   const patch = (key: string, body: Partial<ValuesArea> & Partial<Record<ScoreKey, number | null>>, delay = 600) => {
     setA((cur) => cur && { ...cur, areas: cur.areas.map((x) => (x.domain_key === key ? { ...x, ...body } : x)) })
     window.clearTimeout(pending.current[key])
@@ -447,8 +460,11 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
 }
 
 /** Histórico: as versões da avaliação e a evolução das notas por área ao longo do tempo. */
+// Tela de histórico de avaliações concluídas e evolução da satisfação por área.
 function ValuesHistory({ guide }: { guide: ValuesGuide }) {
+  // Contexto da Violet.
   const v = useViolet()
+  // Carrega as versões anteriores e a série de evolução por área.
   const { state, retry } = useLoad(() => violetApi.valuesHistory(), [v.rev])
   if (state.status === 'loading') return <Page><LoadingState count={3} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>

@@ -14,6 +14,7 @@ Usage:
     kaguya = create_kaguya_agent()
 """
 
+# Importações padrão e do Google ADK / cliente MCP stdio.
 import os
 
 from google.adk.agents import Agent
@@ -304,6 +305,7 @@ def create_kaguya_agent() -> Agent:
     Returns:
         Instância configurada do agente Kaguya.
     """
+    # Resolve o caminho da raiz do repositório subindo três níveis a partir de agents/kaguya/agent.py.
     # Caminho absoluto para o servidor MCP do Google Calendar (raiz do repo + mcp_servers/).
     calendar_server_path = os.path.join(
         os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
@@ -334,8 +336,10 @@ def create_kaguya_agent() -> Agent:
         )
     )
 
+    # Mantém a descrição alinhada ao roteamento do coordenador e às tools expostas.
     # Monta o agente: tools de tarefas (Python) + cross-agent + o McpToolset do Calendar.
     return Agent(
+        # Modelo padrão da Kaguya e instrução de persona/regras de negócio.
         name="kaguya_agent",
         model="gemini-4-hydrogen",
         description=(

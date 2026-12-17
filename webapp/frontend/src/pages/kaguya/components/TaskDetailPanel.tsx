@@ -28,14 +28,21 @@ const GTD_OPTIONS: { value: GtdStatus | ''; label: string }[] = [
 ]
 
 /** Edita o texto da mensagem de erro do servidor sem expor "HTTP 400". */
+// Extrai uma mensagem de erro amigável sem expor códigos HTTP crus.
 const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar.')
 
 /** Painel de detalhe da tarefa: lateral (`side`) ou em modal (`center`), com abas Detalhes e Histórico. */
+// Painel completo de visualização e edição instantânea de uma tarefa.
 export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: number; onClose: () => void; mode?: 'side' | 'center' }) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
+  // Carrega os detalhes completos da tarefa selecionada.
   const { state, retry } = useLoad(() => kaguyaApi.getTask(taskId), [taskId, k.rev])
+  // Aba ativa do painel (detalhes ou histórico).
   const [tab, setTab] = useState<'detalhes' | 'historico'>('detalhes') // aba aberta
+  // Controla a abertura do menu de ações extras da tarefa.
   const [menu, setMenu] = useState(false) // menu “mais ações” aberto?
+  // Nome do template em edição (null quando o modal está fechado).
   const [templateName, setTemplateName] = useState<string | null>(null) // nome do modelo ao salvar como template (null = diálogo fechado)
 
   // Voltar para "Detalhes" ao trocar de tarefa.
@@ -150,10 +157,15 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
 }
 
 /** Aba Detalhes: cada campo grava assim que muda (sem botão salvar). */
+// Formulário de campos editáveis da tarefa na aba Detalhes.
 function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof kaguyaApi.updateTask>[1], ok?: string) => Promise<void>; wide?: boolean }) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
+  // Rascunho local do título da tarefa.
   const [title, setTitle] = useState(task.title) // rascunho do título (grava ao sair do campo)
+  // Rascunho local das notas em Markdown.
   const [notes, setNotes] = useState(task.description ?? '') // rascunho das notas
+  // Texto digitado para criar uma nova subtarefa.
   const [newSub, setNewSub] = useState('') // título da nova subtarefa
   // `wait` é o rascunho do campo "Aguardando": só grava no servidor ao sair do campo (onBlur).
   const [wait, setWait] = useState(task.waiting_note ?? '')
@@ -388,10 +400,15 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
 
 /** "Depende de…": lista os bloqueadores e permite adicionar (busca por título) ou remover. */
 /** Seção "só começa depois de…": lista dependências e busca tarefas para adicionar (o backend barra ciclos). */
+// Seção de gerenciamento de dependências (bloqueadores) da tarefa.
 function Dependencies({ task }: { task: Task }) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
+  // Carrega as dependências atuais da tarefa.
   const { state } = useLoad(() => kaguyaApi.dependencies(task.id), [task.id, k.rev])
+  // Termo de busca para encontrar tarefas bloqueadoras.
   const [q, setQ] = useState('') // texto da busca de tarefa
+  // Resultados da busca de tarefas para vincular como dependência.
   const [found, setFound] = useState<Task[]>([]) // resultados da busca
 
   // Busca com debounce de 250ms e ignora respostas atrasadas (`live`); exclui a própria tarefa.
@@ -437,9 +454,13 @@ function Dependencies({ task }: { task: Task }) {
 
 /** Experimento de que esta tarefa é o check-in (cada ocorrência = um período), ou usá-la como check-in de um. */
 /** Vínculo da tarefa recorrente com um Tiny Experiment (check-in automático). Subtarefas não mostram. */
+// Seção de vínculo da tarefa com um experimento de acompanhamento.
 function TaskExperiments({ task }: { task: Task }) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
+  // Carrega o experimento vinculado e os disponíveis para esta tarefa.
   const { state } = useLoad(() => kaguyaApi.experiments.forTask(task.id), [task.id, k.rev])
+  // Filtro de busca para experimentos disponíveis.
   const [q, setQ] = useState('') // texto do filtro de experimentos
   const info = state.status === 'ok' ? state.data : null
   const exp = info?.experiment ?? null
@@ -494,8 +515,11 @@ function TaskExperiments({ task }: { task: Task }) {
 }
 
 /** Aba Histórico: linha do tempo de tudo que aconteceu com a tarefa. */
+// Lista cronológica de eventos e alterações registradas para a tarefa.
 function History({ taskId }: { taskId: number }) {
+  // Contexto global da Kaguya.
   const k = useKaguya()
+  // Carrega a linha do tempo de atividades da tarefa.
   const { state, retry } = useLoad(() => kaguyaApi.activity(taskId), [taskId, k.rev])
   if (state.status === 'loading') return <div className="kn-panel-b"><LoadingState variant="row" count={3} /></div>
   if (state.status === 'error') return <div className="kn-panel-b"><ErrorState onRetry={retry} /></div>

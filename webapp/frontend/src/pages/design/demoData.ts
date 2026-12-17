@@ -73,6 +73,7 @@ function rng(seed: number): () => number {
 // Cria o histórico fictício de treinos ao redor de "hoje" (alguns no futuro, como planejados), do mais recente ao mais antigo.
 export function createWorkouts(today: string = todayISO()): Workout[] {
   const R = rng(20260)
+  // Seleciona um elemento pseudoaleatório da lista fornecida.
   const pick = <T,>(a: T[]): T => a[Math.floor(R() * a.length)]
   const out: Workout[] = []
   let id = 1
@@ -184,6 +185,7 @@ const EX: Record<string, [string, string, string][]> = {
 }
 
 /** [nome, valor, detalhe] */
+// Gera os blocos detalhados (exercícios, parciais ou rodadas) para a tela de detalhe do treino.
 export function workoutBlocks(w: Workout): [string, string, string][] {
   if (w.type === 'Força') return (EX[w.title] ?? EX['Full body']).map(([n, v, d]) => [n, v, d])
   if (w.type === 'Corrida') {
@@ -219,6 +221,7 @@ function aggregate(items: Workout[]) {
 // Monta o payload completo de estatísticas anuais no formato StatsPayload.
 export function buildStatsPayload(all: Workout[], year: number, today: string, metric: StatsMetric): StatsPayload {
   const cut = cutoffFor(year, today)
+  // Filtra os treinos concluídos de um ano até a data de corte comparável.
   const inYear = (y: number) => all.filter((w) => w.status === 'done' && w.date.slice(0, 4) === String(y) && w.date.slice(5) <= cut)
   const items = inYear(year)
   const prev = inYear(year - 1)
@@ -280,6 +283,7 @@ export function fmtWorkoutMeta(w: Workout): string {
 }
 
 /** Aviso padrão das navegações simuladas da demonstração. */
+// Exibe um toast informando qual rota seria aberta no app real.
 export function demoNavToast(name: string, route: string): void {
   toast(`No app, abriria ${name} (${route}) sem recarregar a página.`)
 }

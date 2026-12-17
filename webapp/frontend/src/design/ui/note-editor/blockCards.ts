@@ -19,6 +19,7 @@ export interface BlockCardsOptions {
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 /** Ícones inline (traços Lucide, o mesmo conjunto do DS): o CodeMirror não monta React dentro de widgets. */
+// Caminhos SVG usados pelos ícones inline dos cartões do editor.
 const PATHS: Record<string, string[]> = {
   grip: ['M9 5h.01', 'M9 12h.01', 'M9 19h.01', 'M15 5h.01', 'M15 12h.01', 'M15 19h.01'],
   up: ['m18 15-6-6-6 6'],
@@ -70,6 +71,7 @@ function liveCard(view: EditorView, key: CardKey): CardSpan | undefined {
 }
 
 /** Move o cartão `key` para antes da linha `line` num único dispatch. Devolve se mexeu. */
+// Desloca o bloco do cartão para a linha de destino em uma única transação.
 function moveCard(view: EditorView, key: CardKey, line: number): boolean {
   const md = view.state.doc.toString()
   const card = findCards(md).find((c) => c.key === key)
@@ -81,6 +83,7 @@ function moveCard(view: EditorView, key: CardKey, line: number): boolean {
 }
 
 /** Linha (0-based) onde soltar para um ponto da tela: a de baixo se o ponteiro está na metade de baixo da linha. */
+// Calcula a linha alvo de soltura a partir das coordenadas do ponteiro.
 function dropLineAt(view: EditorView, x: number, y: number): number | null {
   const doc = view.state.doc
   const pos = view.posAtCoords({ x, y }, false)
@@ -92,6 +95,7 @@ function dropLineAt(view: EditorView, x: number, y: number): number | null {
 }
 
 /** Altura (relativa ao editor) da linha de destino: a borda de cima da linha, ou o fim da nota. */
+// Calcula o deslocamento vertical em pixels para posicionar o indicador de soltura.
 function slotTop(view: EditorView, line: number): number {
   const doc = view.state.doc
   const edge = view.dom.getBoundingClientRect().top
@@ -291,6 +295,7 @@ function build(state: EditorState, opts: BlockCardsOptions): Built {
 
 // Extensão do CodeMirror que ativa os cartões. Recalcula só quando o texto ou a seleção mudam.
 export function blockCards(opts: BlockCardsOptions): Extension {
+  // Campo de estado que mantém as decorações e faixas atômicas dos cartões.
   const field = StateField.define<Built>({
     create: (state) => build(state, opts),
     update(value, tr) {
@@ -307,6 +312,7 @@ export function blockCards(opts: BlockCardsOptions): Extension {
 }
 
 /** Troca o conteúdo do cartão `key` (o modal salvou). Devolve `false` se o cartão não está mais na nota. */
+// Substitui o conteúdo interno do cartão no documento do editor.
 export function replaceCardContent(view: EditorView, key: CardKey, content: string): boolean {
   const card = findCards(view.state.doc.toString()).find((c) => c.key === key)
   if (!card) return false

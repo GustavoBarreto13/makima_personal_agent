@@ -22,9 +22,11 @@ import { highlightToSegments, segmentsToLines, type CodeSegment } from './note-e
 import { isHighlighted, languageLabel, parseFenceInfo } from './note-editor/codeFence'
 
 /** Um item sugerido ao digitar `@` ou `[[`. */
+// Item individual exibido no popover de sugestões de menção.
 export interface MentionItem { id: string; label: string; hint?: string }
 
 /** Uma fonte de menções: o gatilho, a busca e o texto Markdown que entra no lugar do gatilho. */
+// Contrato de uma fonte de menções plugável no MarkdownEditor.
 export interface MentionSource {
   trigger: '@' | '[['
   search: (query: string) => MentionItem[] | Promise<MentionItem[]>
@@ -72,9 +74,11 @@ const withCallouts = (md: string): string =>
 
 /** O react-markdown só deixa passar http/mailto…; links de domínio (`komi:`, `task:`) precisam de esquema próprio.
  *  Bloqueia os perigosos e deixa o resto: quem desenha o link é o `renderLink` (ou o <a> externo padrão). */
+// Filtra esquemas de URL perigosos mantendo links de domínio personalizados.
 const safeUrl = (url: string): string => (/^\s*(javascript|data|vbscript):/i.test(url) ? '' : url)
 
 /** Texto puro dos filhos de um nó React (para detectar o marcador de callout). */
+// Extrai recursivamente o texto puro de um nó React.
 function textOf(node: ReactNode): string {
   if (typeof node === 'string') return node
   if (Array.isArray(node)) return node.map(textOf).join('')
@@ -83,7 +87,9 @@ function textOf(node: ReactNode): string {
 }
 
 /** Campo de Markdown: lê formatado e, ao clicar, vira editor com atalhos, listas, menções e colagem de link. */
+// Editor/leitor de Markdown inline com barra de formatação, checklists e menções.
 export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escreva em Markdown…', renderLink, label = 'Notas', startEditing, mentions }: MarkdownEditorProps) {
+  // Indica se o componente está em modo de edição (textarea) ou leitura.
   const [editing, setEditing] = useState(!!startEditing) // true = editando; false = lendo o texto formatado
   // Área de texto do modo edição.
   const area = useRef<HTMLTextAreaElement>(null)
@@ -266,6 +272,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
 }
 
 /** O pedaço da árvore do react-markdown que interessa ao bloco de código. */
+// Subconjunto mínimo de um nó HAST usado para inspecionar blocos de código.
 interface HastNode { type: string; value?: string; tagName?: string; properties?: { className?: string[] }; data?: { meta?: string }; children?: HastNode[] }
 
 // Junta o texto de um nó da árvore do react-markdown (e de seus filhos).
@@ -275,14 +282,21 @@ const hastText = (n: HastNode): string => (n.type === 'text' ? n.value ?? '' : (
  * Bloco de código da leitura: o mesmo visual do editor (cabeçalho com linguagem e título, número de linha, linhas
  * destacadas, recolher e copiar). A cor chega depois que a gramática da linguagem carrega; até lá o texto aparece simples.
  */
+// Renderiza um bloco de código em modo leitura com destaque, cópia e recolhimento.
 function CodeBlock({ node, children }: { node?: HastNode; children: ReactNode }) {
+  // Nó filho `<code>` dentro do `<pre>` na árvore HAST.
   const codeEl = node?.children?.find((c) => c.tagName === 'code')
+  // Classe CSS `language-*` usada para detectar a linguagem do bloco.
   const langClass = (codeEl?.properties?.className ?? []).find((c) => c.startsWith('language-'))
+  // Metadados parseados da cerca de código (linguagem, título, linhas destacadas, fold).
   const info = parseFenceInfo(`${langClass ? langClass.slice(9) : ''} ${codeEl?.data?.meta ?? ''}`)
   // Sem o nó (uso fora do react-markdown) cai no texto dos filhos.
   const code = (codeEl ? hastText(codeEl) : textOf(children)).replace(/\n$/, '')
+  // Feedback temporário de cópia para a área de transferência.
   const [copied, setCopied] = useState(false) // mostra “Copiado” por 1,5 s
+  // Controla se o bloco de código está recolhido.
   const [collapsed, setCollapsed] = useState(info.fold) // bloco recolhido?
+  // Segmentos de sintaxe destacados carregados assincronamente.
   const [segments, setSegments] = useState<CodeSegment[] | null>(null) // trechos coloridos (null até a gramática carregar)
   useEffect(() => {
     let alive = true
@@ -338,7 +352,9 @@ function CodeBlock({ node, children }: { node?: HastNode; children: ReactNode })
 }
 
 /** Diagrama Mermaid na leitura. Erro de sintaxe mostra o motivo e o código, em vez de sumir. */
+// Renderiza um diagrama Mermaid em SVG no modo leitura do Markdown.
 function MermaidView({ code }: { code: string }) {
+  // Resultado assíncrono da renderização Mermaid (SVG ou erro).
   const [res, setRes] = useState<{ svg?: string; error?: string } | null>(null) // resultado do desenho (null = ainda desenhando)
   useEffect(() => {
     let alive = true
