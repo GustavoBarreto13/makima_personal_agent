@@ -19,7 +19,7 @@ Telegram / WhatsApp / Discord      Painel web (React)      App Android (Capacito
 ```
 
 - **Hermes Agent** (Nous Research) é quem conversa com você: lembra do que foi dito, entende áudio e imagem e atende os três canais com a mesma memória.
-- **makima-mcp** (`mcp_servers/makima/`) expõe as ferramentas de cada agente ao Hermes — um servidor por domínio, de `/mcp/nami` a `/mcp/yato`, mais `/mcp/calendar` (Google Calendar).
+- **makima-mcp** (`mcp_servers/makima/`) expõe as ferramentas de cada agente ao Hermes — um servidor por domínio, de `/mcp/nami` a `/mcp/yato`, além de `/mcp/avisos`, `/mcp/rag` e `/mcp/calendar` (Google Calendar).
 - **Agentes** (`agents/`) concentram **toda** a lógica de negócio: acesso ao banco e às APIs. Nem o Hermes nem o painel web reimplementam nada, só chamam essas funções.
 - **Scheduler** (`scheduler/`) roda os jobs agendados: backup do banco, digests da manhã, sincronizações, alertas.
 - Tudo grava no mesmo **PostgreSQL**: uma transação lançada no WhatsApp aparece na web e no app, e vice-versa.
@@ -61,9 +61,9 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 | **Makima** (Chainsaw Man) | Coordenação | Só roteia; hoje é a persona do Hermes (`hermes/SOUL.md`) | `/` (Hub) |
 | **Nami** (One Piece) | Finanças | Transações, cartões e faturas, parcelas, empréstimos, orçamento, plano do mês, lista de compras | `/nami` |
 | **Kaguya** (Kaguya-sama) | Tarefas e agenda | Tarefas/listas/Kanban, Meu Dia, hábitos, metas, foco, calendário integrado ao Google, espaços Trabalho e Pessoal | `/tasks` |
-| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (Vertex AI), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
+| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (pgvector local + Vertex AI), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
 | **Frieren** (Frieren) | Livros | Catálogo, leitura por página/capítulo/volume, estantes, resenhas, mangás sincronizados com o MyAnimeList | `/books` |
-| **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd | `/movies` |
+| **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd e sessões de cinema em cartaz | `/movies` |
 | **Marin** (My Dress-Up Darling) | Animes | Catálogo e diário de episódios, lançamentos, sync bidirecional com o MyAnimeList | `/animes` |
 | **Mai** (Bunny Girl Senpai) | Séries de TV | Catálogo, temporadas/episódios via TMDB, diário com nota | `/series` |
 | **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/people` |
@@ -124,7 +124,7 @@ makima_personal_agent/
 
 ## Instalação
 
-Pré-requisitos: Python 3.12+, Node 20+ (frontend), PostgreSQL e uma conta Google Cloud (Calendar API, OAuth e Vertex AI). Produção roda em Docker (Dokploy).
+Pré-requisitos: Python 3.12+, Node 22+ (frontend), PostgreSQL e uma conta Google Cloud (Calendar API, OAuth e Vertex AI). Produção roda em Docker (Dokploy).
 
 ```bash
 git clone https://github.com/GustavoBarreto13/makima_personal_agent
@@ -263,7 +263,7 @@ Uma versão única para o repositório, em SemVer `0.x`. Cada versão é uma tag
 | Documento | Para quê |
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | Status de cada fase e pendências (fonte única da verdade) |
-| [AGENTS.md](AGENTS.md) | Guia de desenvolvimento: convenções, árvore de arquivos, integrações entre agentes (`CLAUDE.md`/`GEMINI.md` são symlinks) |
+| [AGENTS.md](AGENTS.md) | Guia de desenvolvimento: convenções, mapa do repositório, integrações entre agentes (`CLAUDE.md`/`GEMINI.md` são symlinks) |
 | [docs/README.md](docs/README.md) | Mapa da documentação (referência · planos · arquivo) |
 | [docs/referencia/POSTGRES.md](docs/referencia/POSTGRES.md) | O banco inteiro, tabela por tabela |
 | [webapp/docs/](webapp/docs/) | API, arquitetura, deploy, Design System e telas do webapp |
