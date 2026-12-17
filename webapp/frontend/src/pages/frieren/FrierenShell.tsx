@@ -52,6 +52,7 @@ const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'elfica', 
 const NO_BOOKS: Book[] = []
 const NO_SHELVES: Shelf[] = []
 
+// Modal aberto no momento: registrar leitura, adicionar livro ou nenhum (null).
 type Dialog = { kind: 'log'; draft: LogDraft } | { kind: 'add'; title: string } | null
 
 /** Preferências do shell antigo ("fr-tweaks" no navegador) viram o ponto de partida das novas, para quem já
@@ -70,21 +71,25 @@ export function legacyPrefs(base: FrierenPrefs, storage: Pick<Storage, 'getItem'
   }
 }
 
+// localStorage sem exceção (bloqueado em modo privado, por exemplo).
 function safeLocalStorage(): Storage | null {
   try { return window.localStorage } catch { return null }
 }
 
+/** Shell da Frieren (livros): rota por hash, dados, modais e a moldura do Design System. */
 export function FrierenShell() {
   useDocumentTitle(AGENT_TABS.frieren.title, AGENT_TABS.frieren.icon)
   const navigate = useNavigate()
+  // “Hoje” no fuso local (nunca toISOString).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<FrierenPrefs>('frieren', useMemo(() => legacyPrefs({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
-  const [rev, setRev] = useState(0)
-  const [dialog, setDialog] = useState<Dialog>(null)
-  const [topQuery, setTopQuery] = useState('')
-  const [syncing, setSyncing] = useState(false)
+  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash)) // tela atual, lida do hash da URL
+  const [rev, setRev] = useState(0) // sobe a cada gravação e recarrega as buscas
+  const [dialog, setDialog] = useState<Dialog>(null) // modal aberto
+  const [topQuery, setTopQuery] = useState('') // busca do topo (filtra a Biblioteca)
+  const [syncing, setSyncing] = useState(false) // sincronizando com o MyAnimeList?
 
+  // Recarrega as telas incrementando `rev`.
   const reload = useCallback(() => setRev((n) => n + 1), [])
 
   // Traz a lista de mangás do MyAnimeList (o envio no sentido contrário é automático a cada leitura registrada).
@@ -107,6 +112,7 @@ export function FrierenShell() {
 
   // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
   useEffect(() => {
+    // Relê o hash da URL e troca de tela.
     const onHash = () => setRoute(routeFromHash(window.location.hash))
     window.addEventListener('hashchange', onHash)
     window.addEventListener('popstate', onHash)
@@ -125,6 +131,7 @@ export function FrierenShell() {
     window.scrollTo?.({ top: 0 })
   }, [])
 
+  // Grava uma leitura e avisa com a opção de Desfazer.
   const saveLog = useCallback(async (draft: LogDraft) => {
     const book = books.find((b) => b.id === draft.bookId)
     if (!book) throw new Error('Escolha o livro.')
@@ -136,6 +143,7 @@ export function FrierenShell() {
     })
   }, [books, reload])
 
+  // Abre o formulário de leitura (com um rascunho pronto ou com o livro em leitura sugerido).
   const openLog = useCallback((open: OpenLog = {}) => {
     if (open.draft) { setDialog({ kind: 'log', draft: open.draft }); return }
     // Sem livro escolhido: sugere o que está sendo lido (o primeiro da lista de candidatos do formulário).
@@ -145,11 +153,13 @@ export function FrierenShell() {
     setDialog({ kind: 'log', draft: emptyDraft(today, id, book ? book.page : null) })
   }, [books, today])
 
+  // Abre o formulário de adicionar livro, já com um título digitado.
   const openAdd = useCallback((title = '') => setDialog({ kind: 'add', title }), [])
 
   // "Compartilhar → Makima" (makima://frieren/compartilhar/<busca> → #compartilhar/<busca>): abre o formulário de adicionar livro já buscando o
   // item compartilhado e limpa o hash, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
+    // Se o hash é um compartilhamento, abre o formulário de adicionar já buscando o item.
     const run = () => {
       const m = window.location.hash.replace(/^#/, '').match(/^compartilhar\/([\w-]+)$/)
       if (!m) return
@@ -162,6 +172,7 @@ export function FrierenShell() {
     return () => window.removeEventListener('hashchange', run)
   }, [openAdd])
 
+  // Linha rápida: grava direto se estiver completa; senão abre o formulário ou oferece adicionar o livro.
   const quickLog = useCallback((r: CaptureResult, forceForm = false): boolean => {
     const draft = draftFromCapture(r, { today, books })
     const book = books.find((b) => b.id === draft.bookId) ?? null
@@ -179,8 +190,10 @@ export function FrierenShell() {
     return true
   }, [today, books, saveLog])
 
+  // Limpa a busca do topo.
   const clearTopQuery = useCallback(() => setTopQuery(''), [])
 
+  // Contexto entregue às telas (dados, ações e preferências).
   const ctx = useMemo<FrierenCtx>(
     () => ({
       rev, reload, today, route, goto, books, booksState, retryBooks, shelves, prefs, setPrefs,

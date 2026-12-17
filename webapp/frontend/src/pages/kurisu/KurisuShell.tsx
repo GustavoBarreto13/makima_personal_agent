@@ -71,23 +71,25 @@ export function KurisuShell() {
 function KurisuApp() {
   useDocumentTitle(AGENT_TABS.kurisu.title, AGENT_TABS.kurisu.icon)
   const navigate = useNavigate()
+  // “Hoje” no fuso local (nunca toISOString, que erra o dia depois das 21h em UTC-3).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KurisuPrefs>('kurisu', useMemo(() => ({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
   // Preferências gravadas numa versão antiga recebem os padrões novos uma única vez (ex.: a letra de livro).
   useEffect(() => { const patch = migratePrefs(prefs); if (patch) setPrefs(patch) }, [prefs, setPrefs])
   // rev: recarrega tudo (árvore, índice, telas) · listRev: recarrega só a lista (depois de gravar, no máximo a cada 4 s).
   const [rev, setRev] = useState(0)
-  const [listRev, setListRev] = useState(0)
+  const [listRev, setListRev] = useState(0) // sobe depois de gravar, para atualizar só a lista
   // Estados dos diálogos abertos pelo shell: seletor rápido, modelos, nova pasta, sincronização.
   const [quick, setQuick] = useState(false)
-  const [templatePicker, setTemplatePicker] = useState(false)
-  const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null)
-  const [syncOpen, setSyncOpen] = useState(false)
+  const [templatePicker, setTemplatePicker] = useState(false) // seletor de modelos aberto?
+  const [folderDialog, setFolderDialog] = useState<{ initial: string } | null>(null) // diálogo de nova pasta (com o caminho inicial)
+  const [syncOpen, setSyncOpen] = useState(false) // painel de sincronização aberto?
   // Com Trabalho ativo, nota nova na raiz cairia em Pessoal (a raiz é sempre Pessoal): pergunta a pasta antes.
   const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string; body?: string } | null>(null)
 
   // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
+  // Devolve ao abrir uma nota o filtro que a lista tinha antes.
   const adopt = useCallback((r: Route): Route => {
     if (r.noteId && r.filter.kind === 'all') return { ...r, filter: lastFilter.current }
     if (!r.noteId) lastFilter.current = r.filter
@@ -96,12 +98,15 @@ function KurisuApp() {
   // Rota atual, lida do hash da URL (#nota/<id>, #notas/pasta/…); o estado espelha o hash para a tela reagir.
   const [route, setRoute] = useState<Route>(() => adopt(routeFromHash(window.location.hash)))
 
+  // Recarrega tudo (árvore, índice e telas).
   const reload = useCallback(() => setRev((n) => n + 1), [])
 
   // Um ciclo de sincronização terminou: notas e pastas podem ter mudado (veio coisa do repositório).
   const sync = useSync()
+  // Cada ciclo de sync concluído recarrega os dados.
   useEffect(() => { if (sync.cycles > 0) reload() }, [sync.cycles, reload])
   const syncEnabled = !!sync.st?.enabled
+  // Abre o painel de sincronização.
   const openSync = useCallback(() => setSyncOpen(true), [])
 
   // Árvore de pastas/tags (da barra lateral) e índice de até 500 notas (para [[links]] e o seletor Ctrl+O).
@@ -111,6 +116,7 @@ function KurisuApp() {
   const index = indexState.status === 'ok' ? indexState.data : NO_INDEX
 
   useEffect(() => {
+    // Relê o hash da URL e troca de tela.
     const onHash = () => setRoute(adopt(routeFromHash(window.location.hash)))
     window.addEventListener('hashchange', onHash)
     window.addEventListener('popstate', onHash)
@@ -138,6 +144,7 @@ function KurisuApp() {
 
   // Quem pede para continuar escrevendo marca a nota: a tela dela põe o cursor no fim ao abrir.
   const focusEnd = useRef<string | null>(null)
+  // Abre uma nota (opcionalmente com o cursor no fim).
   const openNote = useCallback((id: string, opts?: { atEnd?: boolean }) => {
     focusEnd.current = opts?.atEnd ? id : null
     goto({ view: 'notes', filter: lastFilter.current, noteId: id })
@@ -146,6 +153,7 @@ function KurisuApp() {
   // ── gravação automática ──────────────────────────────────────────────────────────────────────────────────────
   const listeners = useRef(new Set<Listener>())
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Gravador automático das notas: avisa os ouvintes e atualiza a lista com espera (LIST_REFRESH_MS).
   const saver = useMemo(() => new NoteSaver({
     save: (id, text, base) => kurisuApi.saveText(id, text, base),
     hash: sha256Hex,
@@ -156,12 +164,15 @@ function KurisuApp() {
       }
     },
   }), [])
+  // Ao desmontar, cancela o timer pendente.
   useEffect(() => () => clearTimeout(refreshTimer.current), [])
+  // Registra um ouvinte do resultado das gravações e devolve a função que o remove.
   const onOutcome = useCallback((fn: Listener) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } }, [])
 
   // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
   // Guarda o id da nota recém-criada para a tela dela focar o título.
   const justCreated = useRef<string | null>(null)
+  // Cria uma nota (pergunta a pasta quando o espaço é Trabalho e não há pasta) e a abre.
   const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string; body?: string }): Promise<string | null> => {
     const filter = lastFilter.current
     const folder = opts?.folder ?? (filter.kind === 'folder' ? filter.path : '')
@@ -178,6 +189,7 @@ function KurisuApp() {
     }
   }, [goto, reload, prefs.space])
 
+  // Abre (criando se preciso) a nota do dia.
   const openDaily = useCallback(async () => {
     try {
       const r = await kurisuApi.daily()
@@ -187,6 +199,7 @@ function KurisuApp() {
       toast(e instanceof Error && e.message ? e.message : 'Não foi possível abrir a nota de hoje. Confira a conexão.', { tone: 'error' })
     }
   }, [goto, reload])
+  // Abre o seletor de modelos.
   const newFromTemplate = useCallback(() => setTemplatePicker(true), [])
 
   // Modo zen (Ctrl+\ na nota). Só vale com uma nota aberta: sem nota, não há folha para ficar sozinha na tela.
@@ -195,7 +208,9 @@ function KurisuApp() {
   // Saiu da nota (voltou à lista, foi ao Início…)? O zen desliga, para a lista não voltar escondida depois.
   useEffect(() => { if (!(route.view === 'notes' && route.noteId)) setZen(false) }, [route.view, route.noteId])
 
+  // Abre o seletor rápido de notas (Ctrl+O).
   const openQuick = useCallback(() => setQuick(true), [])
+  // Abre o diálogo de nova pasta.
   const newFolder = useCallback((initial = '') => setFolderDialog({ initial }), [])
   useHotkeys([{ keys: 'mod+o', global: true, handler: (e) => { e.preventDefault(); setQuick(true) } }])
 

@@ -77,29 +77,29 @@ const TITLES: Record<NavState['view'], string> = {
 export function YatoShell() {
   useDocumentTitle(AGENT_TABS.yato.title, AGENT_TABS.yato.icon)
 
-  const [tweaks, setTweaks] = useState<Tweaks>(loadTweaks)
-  const [nav, setNav] = useState<NavState>({ view: 'home', param: null })
-  const [trips, setTrips] = useState<Trip[]>([])
-  const [activeTripId, setActiveTripId] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const [toast, setToast] = useState<string | null>(null)
+  const [tweaks, setTweaks] = useState<Tweaks>(loadTweaks) // preferências visuais (tema, densidade), lembradas no navegador
+  const [nav, setNav] = useState<NavState>({ view: 'home', param: null }) // tela atual do shell e seu parâmetro (ex.: id da viagem)
+  const [trips, setTrips] = useState<Trip[]>([]) // todas as viagens
+  const [activeTripId, setActiveTripId] = useState<string | null>(null) // viagem ativa (barra lateral, topo e modais)
+  const [query, setQuery] = useState('') // texto da busca do topo (só vale na lista de viagens)
+  const [toast, setToast] = useState<string | null>(null) // aviso temporário na tela
   // reloadKey: contador que as telas filhas observam; incrementar (bump) manda todo mundo recarregar os dados.
   const [reloadKey, setReloadKey] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Resumos da viagem ativa usados na barra lateral, no topo e no rodapé (dossiê, checklist, roteiro, gastos).
   const [activeDossierChecks, setActiveDossierChecks] = useState<MobilityCheck[] | null>(null)
-  const [nextPendingLabel, setNextPendingLabel] = useState<string | null>(null)
-  const [checklistOpenCount, setChecklistOpenCount] = useState(0)
-  const [itineraryCount, setItineraryCount] = useState(0)
-  const [expensesTotal, setExpensesTotal] = useState(0)
+  const [nextPendingLabel, setNextPendingLabel] = useState<string | null>(null) // rótulo do próximo passo pendente do dossiê
+  const [checklistOpenCount, setChecklistOpenCount] = useState(0) // itens do checklist ainda abertos
+  const [itineraryCount, setItineraryCount] = useState(0) // itens no roteiro
+  const [expensesTotal, setExpensesTotal] = useState(0) // total gasto na viagem
 
-  const [showTweaks, setShowTweaks] = useState(false)
-  const [newTripOpen, setNewTripOpen] = useState(false)
-  const [newItem, setNewItem] = useState<{ tripId: string; day: string; period: Period } | null>(null)
-  const [logExpOpen, setLogExpOpen] = useState(false)
-  const [wizard, setWizard] = useState<{ uf: string; city: string; key: CheckKey } | null>(null)
-  const [wizardDossier, setWizardDossier] = useState<DossierResponse | null>(null)
+  const [showTweaks, setShowTweaks] = useState(false) // painel de ajustes aberto?
+  const [newTripOpen, setNewTripOpen] = useState(false) // modal de nova viagem aberto?
+  const [newItem, setNewItem] = useState<{ tripId: string; day: string; period: Period } | null>(null) // modal de novo item do roteiro (viagem, dia e período)
+  const [logExpOpen, setLogExpOpen] = useState(false) // modal de registrar gasto aberto?
+  const [wizard, setWizard] = useState<{ uf: string; city: string; key: CheckKey } | null>(null) // assistente de protocolo aberto (cidade e passo)
+  const [wizardDossier, setWizardDossier] = useState<DossierResponse | null>(null) // dossiê da cidade do assistente
 
   // Ao abrir o assistente de protocolo, busca o dossiê da cidade; ao fechar, limpa.
   useEffect(() => {
@@ -110,6 +110,7 @@ export function YatoShell() {
   // Pede para todas as telas recarregarem (incrementa a chave de recarga).
   const bump = useCallback(() => setReloadKey(k => k + 1), [])
 
+  // Mostra um aviso temporário.
   const showToast = useCallback((msg: string) => {
     setToast(msg)
   }, [])
@@ -122,6 +123,7 @@ export function YatoShell() {
 
   // Navegação do roteador do site (para sair do shell e voltar à Makima); o `navigate` abaixo é a interna do shell.
   const routerNavigate = useRouterNavigate()
+  // Troca de tela dentro do shell: volta ao topo e limpa a busca fora da lista de viagens.
   const navigate = useCallback((view: string, param?: string) => {
     setNav({ view: view as NavState['view'], param: param ?? null })
     if (scrollRef.current) scrollRef.current.scrollTop = 0
@@ -179,6 +181,7 @@ export function YatoShell() {
     showToast('Viagem criada — cinco ienes bem gastos.')
   }
 
+  // Grava um item do roteiro e recarrega as telas.
   const saveItem = async (f: NewItemForm) => {
     if (!newItem) return
     await yatoApi.addItineraryItem(newItem.tripId, {
@@ -191,6 +194,7 @@ export function YatoShell() {
     bump()
   }
 
+  // Registra o gasto (a API também lança na Nami) e recarrega.
   const saveExpense = async (f: LogExpenseForm) => {
     if (!activeTrip) return
     await yatoApi.logExpense(activeTrip.id, { category: f.cat, amount: Number(f.v), description: f.desc, account: f.account, date: f.date })
@@ -199,6 +203,7 @@ export function YatoShell() {
     bump()
   }
 
+  // Carimba um passo do protocolo com o veredito e a evidência.
   const saveCheck = async (uf: string, city: string, key: CheckKey, verdict: 'confirmado' | 'ausente' | 'inconclusivo', evidence: string, source: CheckSource) => {
     await yatoApi.upsertCheck(uf, city, key, { verdict, source, evidence: evidence || null })
     showToast('Passo carimbado: ' + verdict + '.')
