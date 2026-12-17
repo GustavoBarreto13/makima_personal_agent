@@ -288,7 +288,8 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
 
 def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str | None = None, depth: int = 1,
                 limit: int = GRAPH_MAX_NODES, mode: str = "notes",
-                tags: tuple[tuple[str, str], ...] = (), tag: str | None = None) -> dict:
+                tags: tuple[tuple[str, str], ...] = (), tag: str | None = None,
+                include_isolated: bool = False) -> dict:
     """Montar o grafo (função pura): nós com grau, arestas únicas e o recorte pedido.
 
     Sem ``center``: as ``limit`` notas mais ligadas (empate: título). Com ``center``: a nota e os vizinhos até
@@ -299,6 +300,7 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
         edges: ``[(origem, destino)]``; pares repetidos, autoligações e pontas desconhecidas são ignorados.
         center: Id da nota central (grafo local).
         depth: Saltos a partir do centro (1 a ``GRAPH_MAX_DEPTH``).
+        include_isolated: Inclui notas sem ligações no recorte global de uma pasta.
         limit: Máximo de notas. Tags têm orçamento próprio.
         mode: notes (citações), tags (associações) ou all (ambas).
         tags: Pares (nota, tag sem cerquilha).
@@ -358,7 +360,7 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
             fronteira = seguintes - dist.keys()
         escolhidos = set(dist)
     else:
-        escolhidos = set(grau)
+        escolhidos = set(por_id if include_isolated else grau)
 
     ordem = sorted(escolhidos, key=lambda i: (dist.get(i, 0), -grau.get(i, 0), por_id[i]["title"].lower(), i))
     manter = set(ordem[:limit])
@@ -376,10 +378,11 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
 
 
 def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = None,
-              mode: str = "notes", tag: str | None = None) -> dict:
+              mode: str = "notes", tag: str | None = None, folder: str | None = None) -> dict:
     """Grafo de notas: global (as mais ligadas) ou local (em volta de ``note_id``).
 
     Args:
+        folder: Pasta e descendentes. String vazia seleciona só a raiz.
         note_id: Nota central opcional.
         mode: notes, tags ou all.
         tag: Nome da tag central sem cerquilha.
@@ -400,16 +403,25 @@ def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = No
         if fl is not None:
             keep = set(fl)
             notas = [n for n in notas if n["folder"] in keep or n["id"] == note_id]
+        if folder is not None:
+            # Mesma abrangência do contador da árvore, sem confundir "Videos" com "Videos 2".
+            notas = [n for n in notas if n["id"] == note_id or n["folder"] == folder
+                     or (folder and n["folder"].startswith(folder + "/"))]
         if note_id is not None and not any(n["id"] == note_id for n in notas):
             return _err("Nota não encontrada.")
         arestas = []
         if mode != "tags":
             # build_graph descarta pontas fora das notas ativas do espaço.
-            cur.execute("SELECT DISTINCT source_id, target_id FROM kurisu_note_links WHERE target_id IS NOT NULL")
+            if folder is None:
+                cur.execute("SELECT DISTINCT source_id, target_id FROM kurisu_note_links WHERE target_id IS NOT NULL")
+            else:
+                cur.execute("SELECT DISTINCT source_id, target_id FROM kurisu_note_links "
+                            "WHERE source_id = ANY(%s) AND target_id IS NOT NULL", ([n["id"] for n in notas],))
             arestas = [(r["source_id"], r["target_id"]) for r in cur.fetchall()]
         tags = ()
         if mode != "notes":
             cur.execute("SELECT note_id, tag FROM kurisu_note_tags WHERE note_id = ANY(%s)", ([n["id"] for n in notas],))
             tags = tuple((r["note_id"], r["tag"]) for r in cur.fetchall())
-    grafo = build_graph(notas, arestas, center=note_id, depth=depth, mode=mode, tags=tags, tag=tag)
+    grafo = build_graph(notas, arestas, center=note_id, depth=depth, mode=mode, tags=tags, tag=tag,
+                        include_isolated=folder is not None)
     return {"status": "ok", "scope": "local" if note_id or tag else "global", **grafo}

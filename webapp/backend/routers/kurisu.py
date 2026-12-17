@@ -297,9 +297,10 @@ def get_stats(year: int = Query(0, ge=0, le=2200), month: Optional[int] = Query(
 
 @router.get("/graph")
 def get_graph(note_id: Optional[str] = Query(None), depth: int = Query(1, ge=1, le=stats.GRAPH_MAX_DEPTH), space: Space = _SPACE_Q,
-              mode: Literal["all", "notes", "tags"] = "notes", tag: Optional[str] = Query(None, min_length=1)):
+              mode: Literal["all", "notes", "tags"] = "notes", tag: Optional[str] = Query(None, min_length=1),
+              folder: Optional[str] = Query(None)):
     """Grafo global ou local em volta de uma nota ou tag. O modo padrão inclui apenas citações."""
-    return _check_result(stats.get_graph(note_id, depth, space=space, mode=mode, tag=tag))
+    return _check_result(stats.get_graph(note_id, depth, space=space, mode=mode, tag=tag, folder=folder))
 
 
 # ── Pastas ────────────────────────────────────────────────────────────────────

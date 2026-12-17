@@ -157,6 +157,6 @@ export const kurisuApi = {
   // ── estatísticas e grafo ─────────────────────────────────────────────────────────────────────────────────────
   stats: (year: number, space?: SpaceChoice) => api.get<StatsPayload & { first_year: number }>(`${BASE}/stats${q({ year, space: sp(space) })}`),
   /** Sem `noteId`, o grafo global (as notas mais ligadas); com ele, a nota e os vizinhos até `depth` saltos. */
-  graph: (noteId?: string, depth = 1, space?: SpaceChoice, mode: GraphMode = 'all', tag?: string) =>
-    api.get<GraphPayload>(`${BASE}/graph${q({ mode, tag, note_id: noteId, depth: noteId || tag ? depth : undefined, space: sp(space) })}`),
+  graph: (noteId?: string, depth = 1, space?: SpaceChoice, mode: GraphMode = 'all', tag?: string, folder?: string) =>
+    api.get<GraphPayload>(`${BASE}/graph${q({ mode, tag, folder, note_id: noteId, depth: noteId || tag ? depth : undefined, space: sp(space) })}${folder === '' ? '&folder=' : ''}`),
 }

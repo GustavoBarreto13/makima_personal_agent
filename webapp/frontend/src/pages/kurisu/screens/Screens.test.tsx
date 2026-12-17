@@ -46,7 +46,7 @@ describe('Grafo', () => {
     api.graph.mockResolvedValue({ status: 'ok', scope: 'local', nodes: [node('a', 1, true), node('b')], edges: [{ source: 'a', target: 'b' }], truncated: true })
     wrap(ctx({ route: { view: 'graph', filter: { kind: 'all' }, graphFrom: 'a' } }), <Graph />)
     expect(await screen.findByText(/Mostrando só as 2 notas mais ligadas/)).toBeTruthy()
-    expect(api.graph).toHaveBeenCalledWith('a', 1, 'all', 'all', undefined)
+    expect(api.graph).toHaveBeenCalledWith('a', 1, 'all', 'all', undefined, undefined)
     expect(screen.getByText('Em volta de “A”')).toBeTruthy()
   })
 
@@ -67,7 +67,7 @@ describe('Grafo', () => {
     await user.type(screen.getByLabelText('Buscar no mapa'), 'B{Enter}')
     expect(screen.getByRole('button', { name: /^B, 1 ligação/ }).getAttribute('aria-pressed')).toBe('true')
     await user.click(screen.getByRole('button', { name: 'Notas' }))
-    expect(api.graph).toHaveBeenLastCalledWith(undefined, 1, 'all', 'notes', undefined)
+    expect(api.graph).toHaveBeenLastCalledWith(undefined, 1, 'all', 'notes', undefined, undefined)
   })
 
   it('salva os ajustes, filtra por tag e sai da tela cheia com Escape', async () => {
@@ -92,6 +92,21 @@ describe('Grafo', () => {
     await user.click(screen.getByText('Tela cheia'))
     await user.keyboard('{Escape}')
     expect(screen.getByText('Tela cheia')).toBeTruthy()
+  })
+
+  it('consulta a pasta da árvore mesmo ausente do grafo global e desenha notas isoladas', async () => {
+    const tree = { folders: [{ name: '40 Videos', path: '40 Videos', count: 109, children: [] }], tags: [],
+      counts: { root: 0, all: 550, trash: 0, untagged: 0 } }
+    api.graph.mockResolvedValueOnce({ nodes: [], edges: [] }).mockResolvedValue({
+      nodes: [{ ...node('vídeo', 0), folder: '40 Videos/Aulas' }], edges: [],
+    })
+    const user = userEvent.setup()
+    wrap(ctx({ tree }), <Graph />)
+    await user.click(await screen.findByText('Personalizar'))
+    await user.selectOptions(screen.getByLabelText('Pasta'), '/40 Videos')
+    expect(await screen.findByRole('button', { name: /VÍDEO, 0 ligações/ })).toBeTruthy()
+    expect(api.graph).toHaveBeenLastCalledWith(undefined, 1, 'all', 'all', undefined, '40 Videos')
+    await user.click(screen.getByText('Limpar filtros'))
   })
 
   it('erro de rede mostra "tentar de novo"', async () => {

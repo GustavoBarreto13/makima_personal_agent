@@ -250,3 +250,25 @@ def test_grafo_de_tags_respeita_espaco_e_lixeira(banco):
     assert {n["id"] for n in g["nodes"]} == {reuniao["id"], "tag:projeto/x"}
     assert g["edges"] == [{"source": reuniao["id"], "target": "tag:projeto/x", "kind": "tag"}]
     assert len(S.get_graph(mode="all", tag="projeto/x")["edges"]) == 2
+
+
+def test_graph_folder_before_global_limit_includes_isolated_and_descendants(banco):
+    with S._cursor() as cur:
+        cur.execute("""
+            INSERT INTO kurisu_notes (id,path,folder,title,title_norm,content_hash)
+            SELECT i::text, i || '.md',
+                   CASE WHEN i <= 100 THEN '40 Videos' WHEN i <= 109 THEN '40 Videos/Aulas'
+                        ELSE '40 Videos 2' END, i::text, i::text, 'hash'
+            FROM generate_series(1, 610) i
+        """)
+        cur.execute("""
+            INSERT INTO kurisu_note_links (source_id,target_id,target_text,link_key)
+            SELECT i::text, (i+1)::text, (i+1)::text, (i+1)::text
+            FROM generate_series(109, 609) i
+        """)
+    assert len(S.get_graph()["nodes"]) == 400
+    for mode in ("notes", "all", "tags"):
+        graph = S.get_graph(mode=mode, folder="40 Videos")
+        assert {n["id"] for n in graph["nodes"]} == {str(i) for i in range(1, 110)}
+        assert not graph["truncated"] and not graph["edges"]
+    assert not S.get_graph(folder="")["nodes"]

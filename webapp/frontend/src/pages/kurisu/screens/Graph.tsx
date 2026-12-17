@@ -3,7 +3,7 @@ import { Button, EmptyState, ErrorState, Input, LoadingState, Page, SectionHeade
 import { useKurisu } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { kurisuApi } from '../kurisuApi'
-import type { GraphMode, GraphPayload } from '../types'
+import type { GraphMode, GraphPayload, TreeNode } from '../types'
 import type { GraphNode } from '../lib/graphLayout'
 import { webStorage } from '../../../design/headless/web'
 import { controls, defaults, readPrefs } from '../lib/graphPrefs'
@@ -46,19 +46,14 @@ export default function Graph() {
   </Page>
 }
 
+const emptyGraph: GraphPayload = { status: 'ok', scope: 'global', nodes: [], edges: [], truncated: false }
+function folderPaths(nodes: TreeNode[]): string[] {
+  return nodes.flatMap(n => [n.path, ...folderPaths(n.children)])
+}
+
 function GraphQuery({ mode, depth }: { mode: GraphMode; depth: number }) {
   const k = useKurisu()
   const { graphFrom, graphTag } = k.route
-  const { state, retry } = useLoad(() => kurisuApi.graph(graphFrom, depth, k.prefs.space, mode, graphTag), [k.rev])
-  if (state.status === 'loading') return <LoadingState variant="stat" count={2} />
-  if (state.status === 'error') return <ErrorState onRetry={retry} />
-  if (!state.data.nodes.length) return <EmptyState icon="graph" title="Nenhuma nota ligada ainda"
-    hint={mode === 'tags' ? 'Adicione uma #tag ao texto de uma nota.' : mode === 'notes' ? 'Escreva [[Nome de outra nota]] para criar uma ligação.' : 'Use [[Nome de outra nota]] ou uma #tag nas suas notas.'} />
-  return <Explorer data={state.data} mode={mode} />
-}
-
-function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
-  const k = useKurisu()
   const key = 'kurisu.graph.v2.' + k.prefs.space
   const [prefs, setPrefs] = useState(() => readPrefs(key))
   const [settings, setSettings] = useState(false)
@@ -66,14 +61,22 @@ function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
   const { single } = prefs
   const [query, setQuery] = useState('')
   const [picked, pick] = useState<string>()
+  const folder = prefs.folder
+  const { state, retry } = useLoad(async () => {
+    const data = await kurisuApi.graph(graphFrom, depth, k.prefs.space, mode, graphTag, folder ? folder.slice(1) : undefined)
+    return { data, folder }
+  }, [k.rev, folder])
+  const data = state.status === 'ok' && state.data.folder === folder ? state.data.data : emptyGraph
   const center = data.nodes.find(n => n.center)
-  const folders = [...new Set(data.nodes.filter(n => !isTag(n)).map(n => n.folder))].sort()
+  // O grafo global pode omitir pastas inteiras. A árvore já respeita o espaço ativo.
+  const folders = new Set(k.tree ? folderPaths(k.tree.folders) : data.nodes.filter(n => !isTag(n)).map(n => n.folder))
+  if (k.tree?.counts.root) folders.add('')
+  if (folder) folders.add(folder.slice(1))
   const topics = data.nodes.filter(isTag).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
   const tag = topics.some(t => t.id === prefs.tag) ? prefs.tag : ''
-  const folder = folders.some(f => '/' + f === prefs.folder) ? prefs.folder : ''
   const graph = useMemo(() => {
     const members = new Set(data.edges.filter(e => e.target === tag).map(e => e.source))
-    const notes = new Set(data.nodes.filter(n => !isTag(n) && (n.center || ((!tag || members.has(n.id)) && (!folder || '/' + n.folder === folder)))).map(n => n.id))
+    const notes = new Set(data.nodes.filter(n => !isTag(n) && (n.center || !tag || members.has(n.id))).map(n => n.id))
     const attached = new Set(data.edges.filter(e => notes.has(e.source)).map(e => e.target))
     const ids = new Set(data.nodes.filter(n => isTag(n) && (n.center || (attached.has(n.id) && (single || n.degree > 1 || n.id === tag)))).map(n => n.id))
     const edges = data.edges.filter(e => notes.has(e.source) && (notes.has(e.target) || ids.has(e.target)))
@@ -81,6 +84,8 @@ function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
     const nodes = data.nodes.filter(n => ids.has(n.id) || (notes.has(n.id) && (n.center || linked.has(n.id) || folder || single && data.truncated)))
     return { ...data, nodes, edges }
   }, [data, folder, single, tag])
+  if (state.status === 'loading') return <LoadingState variant="stat" count={2} />
+  if (state.status === 'error') return <ErrorState onRetry={retry} />
   const matches = query.trim() ? graph.nodes.filter(n => normalize(n.title).includes(normalize(query.trim()))) : []
   const sel = graph.nodes.find(n => n.id === picked)
   const choose = (id?: string) => { pick(id); setQuery('') }
@@ -107,9 +112,9 @@ function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
     <div className={'kr-graph-workspace' + (settings ? ' has-settings' : '')}>
       {settings && <aside id="kr-graph-settings" aria-label="Personalizar mapa">
         <strong>Filtros</strong>
-        <Select aria-label="Pasta" value={folder} onChange={e => { setPrefs({ ...prefs, folder: e.target.value }); choose() }}>
+        <Select aria-label="Pasta" value={folder} onChange={e => { setPrefs({ ...prefs, folder: e.target.value, tag: '' }); choose() }}>
           <option value="">Todas as pastas</option>
-          {folders.map(f => <option key={f} value={'/' + f}>{f || 'Raiz'}</option>)}
+          {[...folders].sort().map(f => <option key={f} value={'/' + f}>{f || 'Raiz'}</option>)}
         </Select>
         {mode !== 'notes' && <>
           <Select aria-label="Tag" value={tag} onChange={e => { setPrefs({ ...prefs, tag: e.target.value }); choose() }}>
@@ -126,12 +131,15 @@ function Explorer({ data, mode }: { data: GraphPayload; mode: GraphMode }) {
         <Button size="sm" onClick={() => { setPrefs(defaults); choose() }}>Restaurar padrão</Button>
       </aside>}
       <div className="kr-graph-frame">
-        {graph.nodes.length ? <StarMap prefs={prefs} graph={graph} picked={sel?.id} choose={choose} /> :
+        {data === emptyGraph ? <LoadingState variant="stat" count={2} /> :
+          !folder && !data.nodes.length ? <EmptyState icon="graph" title="Nenhuma nota ligada ainda"
+            hint={mode === 'tags' ? 'Adicione uma #tag ao texto de uma nota.' : 'Use [[Nome de outra nota]] para criar uma ligação.'} /> :
+          graph.nodes.length ? <StarMap prefs={prefs} graph={graph} picked={sel?.id} choose={choose} /> :
           <EmptyState icon="graph" title="Nenhuma ligação com estes filtros" hint="Limpe os filtros ou selecione outra pasta ou tag." />}
         {sel && <Details node={sel} graph={graph} choose={choose} />}
       </div>
     </div>
-    <p className="kr-graph-note">{graph.nodes.length - tags} {graph.nodes.length - tags === 1 ? 'nota' : 'notas'} · {tags} {tags === 1 ? 'tag' : 'tags'} · {graph.edges.length} {graph.edges.length === 1 ? 'ligação visível' : 'ligações visíveis'}</p>
+    <p className="kr-graph-note">{folder && (folder.slice(1) || 'Raiz') + ' · '}{graph.nodes.length - tags} {graph.nodes.length - tags === 1 ? 'nota' : 'notas'} · {tags} {tags === 1 ? 'tag' : 'tags'} · {graph.edges.length} {graph.edges.length === 1 ? 'ligação visível' : 'ligações visíveis'}</p>
     {data.truncated && <p className="kr-graph-note">Mostrando só as {data.nodes.filter(n => !isTag(n)).length} notas mais ligadas do recorte. Algumas notas ou tags ficaram de fora.</p>}
   </>
 }

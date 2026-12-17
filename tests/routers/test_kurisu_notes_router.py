@@ -393,7 +393,9 @@ def test_stats_e_grafo_repassam_parametros_e_validam(client_logado, monkeypatch)
     assert client_logado.get("/api/kurisu/graph?mode=invalid").status_code == 422
     monkeypatch.setattr(router_mod.stats, "get_graph", lambda n, d, **kw: {"status": "ok", **kw})
     res = client_logado.get("/api/kurisu/graph?mode=tags&tag=estudo%2Fia")
-    assert res.json() == {"status": "ok", "mode": "tags", "tag": "estudo/ia", "space": "all"}
+    assert res.json() == {"status": "ok", "mode": "tags", "tag": "estudo/ia", "space": "all", "folder": None}
+    assert client_logado.get("/api/kurisu/graph?folder=40%20Videos").json()["folder"] == "40 Videos"
+    assert client_logado.get("/api/kurisu/graph?folder=").json()["folder"] == ""
     assert client_logado.get("/api/kurisu/graph?depth=9").status_code == 422
 
 
