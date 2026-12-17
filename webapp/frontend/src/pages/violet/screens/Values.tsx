@@ -141,7 +141,8 @@ function Gaps({ ranked }: { ranked: ValuesAssessment['diagnosis']['ranked'] }) {
 // Compromissos assumidos na avaliação; cada um pode virar tarefa na Kaguya.
 function Commitments({ assessment: a, labels }: { assessment: ValuesAssessment; labels: Record<string, string> }) {
   const v = useViolet()
-  const [items, setItems] = useState(a.commitments)
+  const [items, setItems] = useState(a.commitments) // compromissos (cópia local para refletir “virou tarefa” sem recarregar)
+  // Cria a tarefa na Kaguya, vincula ao compromisso e marca como “Na Kaguya”.
   async function toTask(i: number) {
     const c = items[i]
     try {
@@ -168,11 +169,13 @@ function Commitments({ assessment: a, labels }: { assessment: ValuesAssessment; 
 // Check-in semanal: só das áreas que o usuário marcou como importantes (nota ≥ 7).
 function WeeklyCheckin({ guide, assessment }: { guide: ValuesGuide; assessment: ValuesAssessment }) {
   const active = assessment.diagnosis.ranked.filter((r) => (r.importance ?? 0) >= 7)
+  // Estado do check-in: formulário aberto, notas por área (ação e satisfação) e envio em andamento.
   const [open, setOpen] = useState(false)
   const [vals, setVals] = useState<Record<string, { action: number | null; satisfaction: number | null }>>({})
   const [saving, setSaving] = useState(false)
   if (!active.length) return null
   const labels = Object.fromEntries(guide.domains.map((d) => [d.key, d.label]))
+  // Envia ao servidor só as áreas com as duas notas preenchidas.
   async function save() {
     setSaving(true)
     try {
@@ -232,8 +235,8 @@ type Step =
 /** Assistente de uma pergunta por tela (bom no celular): salva cada resposta sozinho e retoma de onde parou. */
 function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessment | null }) {
   const v = useViolet()
-  const [a, setA] = useState<ValuesAssessment | null>(initial)
-  const [stepIdx, setStepIdx] = useState(0)
+  const [a, setA] = useState<ValuesAssessment | null>(initial) // avaliação em andamento (null = ainda criando)
+  const [stepIdx, setStepIdx] = useState(0) // índice do passo atual do assistente
   // Um temporizador de salvamento por área: digitar de novo cancela o anterior (debounce), então não há uma chamada por tecla.
   const pending = useRef<Record<string, number>>({})
 
@@ -282,9 +285,11 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
 
   // Avança sem passar do fim e volta ao topo (cada passo é uma tela nova).
   const next = () => { setStepIdx((i) => Math.min(i + 1, steps.length - 1)); window.scrollTo?.({ top: 0 }) }
+  // Volta um passo (sem passar do início).
   const back = () => setStepIdx((i) => Math.max(i - 1, 0))
   const phase = step.t === 'intro' ? 'Antes de começar' : step.t === 'describe' ? 'Fase I · As 12 áreas' : step.t === 'score' ? 'Fase II · As notas' : step.t === 'diagnosis' ? 'Diagnóstico' : 'Fase III · Consolidação'
 
+  // Conclui a avaliação: limpa o passo lembrado e volta à tela de Valores.
   async function finish() {
     try {
       await violetApi.valuesComplete(a!.id)
@@ -393,8 +398,11 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
   const ranked = a.diagnosis.ranked
   // Sugestão inicial: as áreas de alerta do diagnóstico; sem alerta, as 2 com maior distância entre importância e ação.
   const [chosen, setChosen] = useState<string[]>(() => (a.diagnosis.alerts.length ? a.diagnosis.alerts : ranked.slice(0, 2).map((r) => r.domain_key)).slice(0, 3))
+  // Textos digitados por área, ainda não adicionados.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  // Nome legível da área (cai na própria chave se não achar).
   const label = (k: string) => guide.domains.find((d) => d.key === k)?.label ?? k
+  // Salva a ação digitada da área e a junta aos compromissos.
   async function add(k: string) {
     const text = (drafts[k] ?? '').trim()
     if (!text) return
@@ -403,6 +411,7 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
       onChange([...a.commitments, r.commitment]); setDrafts({ ...drafts, [k]: '' })
     } catch { toast('Não consegui salvar a ação.', { tone: 'error' }) }
   }
+  // Apaga o compromisso (mesmo se o servidor falhar, tira da lista local).
   async function remove(id: number) {
     await violetApi.valuesDeleteCommitment(id).catch(() => {})
     onChange(a.commitments.filter((c) => c.id !== id))

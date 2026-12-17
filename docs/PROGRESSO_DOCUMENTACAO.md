@@ -249,3 +249,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 68 (frontend): design/ui/overlay.tsx, design/headless/overlay.ts
 - lote 69 (frontend): design/ui/stats.tsx, design/core/capture.ts
 - lote 70 (frontend): yato/screens/TripDetailScreen.tsx, komi/KomiShell.tsx
+- lote 71 (frontend): violet/screens/Values.tsx
