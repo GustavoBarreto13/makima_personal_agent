@@ -48,6 +48,7 @@ const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'bilhetes'
 const NO_PEOPLE: PersonRow[] = []
 const NO_CATEGORIES: Category[] = []
 
+// Modal aberto: formulário de pessoa, de contato ou nenhum (null).
 type Dialog = { kind: 'person'; open: PersonFormOpen } | { kind: 'contact'; draft: ContactDraft } | null
 
 const SPACE_OPTIONS: { value: SpaceFilter; label: string; icon: 'apps' | 'personal' | 'work' }[] = [
@@ -58,12 +59,13 @@ const SPACE_OPTIONS: { value: SpaceFilter; label: string; icon: 'apps' | 'person
 export function KomiShell() {
   useDocumentTitle(AGENT_TABS.komi.title, AGENT_TABS.komi.icon)
   const navigate = useNavigate()
+  // “Hoje” no fuso local (nunca toISOString).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KomiPrefs>('komi', useMemo(() => ({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
-  const [rev, setRev] = useState(0)
-  const [dialog, setDialog] = useState<Dialog>(null)
-  const [topQuery, setTopQuery] = useState('')
+  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash)) // tela atual, lida do hash da URL
+  const [rev, setRev] = useState(0) // sobe a cada gravação
+  const [dialog, setDialog] = useState<Dialog>(null) // modal aberto
+  const [topQuery, setTopQuery] = useState('') // busca do topo
 
   // Aumentar `rev` faz as listas recarregarem; é o jeito de dizer "algo foi gravado".
   const reload = useCallback(() => setRev((n) => n + 1), [])
@@ -71,9 +73,10 @@ export function KomiShell() {
   // Pessoas e relacionamentos recarregam a cada gravação (rev). Os relacionamentos falharem não trava nada.
   const { state: peopleState, retry: retryPeople } = useLoad(() => komiApi.overview(), [rev])
   const people = peopleState.status === 'ok' ? peopleState.data : NO_PEOPLE
-  const [catRev, setCatRev] = useState(0)
+  const [catRev, setCatRev] = useState(0) // sobe ao mudar as categorias de relacionamento
   const { state: categoriesState } = useLoad(() => komiApi.categories(), [rev, catRev])
   const categories = categoriesState.status === 'ok' ? categoriesState.data : NO_CATEGORIES
+  // Recarrega só as categorias.
   const reloadCategories = useCallback(() => setCatRev((n) => n + 1), [])
 
   // `visible` = só as pessoas do espaço escolhido (Tudo/Pessoal/Trabalho); telas e contagens usam essa lista.
@@ -82,6 +85,7 @@ export function KomiShell() {
 
   // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
   useEffect(() => {
+    // Relê o hash da URL e troca de tela.
     const onHash = () => setRoute(routeFromHash(window.location.hash))
     window.addEventListener('hashchange', onHash)
     window.addEventListener('popstate', onHash)
@@ -113,9 +117,12 @@ export function KomiShell() {
     })
   }, [people, reload])
 
+  // Espaço padrão dos novos contatos: o espaço escolhido (null = Tudo).
   const defaultContext: RecordSpace | null = space === 'all' ? null : space
 
+  // Abre o formulário de pessoa (criar por padrão).
   const openPerson = useCallback((open: PersonFormOpen = { mode: 'create' }) => setDialog({ kind: 'person', open }), [])
+  // Abre o formulário de contato com um rascunho (ou vazio).
   const openContact = useCallback((draft?: ContactDraft) => setDialog({ kind: 'contact', draft: draft ?? emptyContact(today, null, defaultContext) }), [today, defaultContext])
 
   // Linha rápida ("+Bia café ontem"): salva direto se o rascunho está completo; senão abre o formulário para conferir.
@@ -129,8 +136,10 @@ export function KomiShell() {
     return true
   }, [today, visible, people, defaultContext, saveContact])
 
+  // Limpa a busca do topo.
   const clearTopQuery = useCallback(() => setTopQuery(''), [])
 
+  // Contexto entregue a todas as telas (dados, ações e preferências).
   const ctx = useMemo<KomiCtx>(
     () => ({
       rev, reload, today, route, goto, people, peopleState, retryPeople, visible, categories, reloadCategories, prefs, setPrefs,

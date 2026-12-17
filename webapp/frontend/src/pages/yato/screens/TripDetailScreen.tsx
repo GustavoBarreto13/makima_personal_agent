@@ -17,6 +17,7 @@ import { DayColumn } from '../components/DayColumn'
 import { ComfortMatrix } from '../components/ComfortMatrix'
 import { Icon } from '../components/Icon'
 
+// Propriedades da tela: viagem a mostrar e ganchos do shell (navegar, adicionar item, aviso, recarregar).
 interface TripDetailScreenProps {
   tripId: string
   onNav: (view: string, param?: string) => void
@@ -26,30 +27,35 @@ interface TripDetailScreenProps {
   onChanged: () => void
 }
 
+/** Detalhe da viagem: roteiro dia a dia, dossiê de mobilidade, orçamento e conforto do deslocamento. */
 export function TripDetailScreen({ tripId, onNav, onAddItem, onShowToast, reloadKey, onChanged }: TripDetailScreenProps) {
-  const [trip, setTrip] = useState<Trip | null>(null)
-  const [days, setDays] = useState<ItineraryDay[]>([])
-  const [dossier, setDossier] = useState<DossierResponse | null>(null)
-  const [budget, setBudget] = useState<BudgetResponse | null>(null)
-  const [orphans, setOrphans] = useState<{ count: number; ids: string[] } | null>(null)
-  const [pendingDate, setPendingDate] = useState<{ which: 'start_date' | 'end_date'; value: string } | null>(null)
-  const [comfortHours, setComfortHours] = useState(11)
-  const [comfortNight, setComfortNight] = useState(true)
-  const [comfort, setComfort] = useState<ComfortResponse | null>(null)
+  const [trip, setTrip] = useState<Trip | null>(null) // a viagem (null = carregando ou não achada)
+  const [days, setDays] = useState<ItineraryDay[]>([]) // dias do roteiro que já têm itens
+  const [dossier, setDossier] = useState<DossierResponse | null>(null) // dossiê de mobilidade da cidade
+  const [budget, setBudget] = useState<BudgetResponse | null>(null) // orçamento da viagem
+  const [orphans, setOrphans] = useState<{ count: number; ids: string[] } | null>(null) // itens que ficariam fora das novas datas (aguardam decisão)
+  const [pendingDate, setPendingDate] = useState<{ which: 'start_date' | 'end_date'; value: string } | null>(null) // mudança de data parada até resolver os órfãos
+  const [comfortHours, setComfortHours] = useState(11) // horas de viagem usadas na matriz de conforto
+  const [comfortNight, setComfortNight] = useState(true) // o trecho inclui a noite?
+  const [comfort, setComfort] = useState<ComfortResponse | null>(null) // recomendação de conforto calculada pelo servidor
 
+  // Busca viagem, roteiro e orçamento (cada falha só esvazia o próprio pedaço).
   const load = () => {
     yatoApi.getTrip(tripId).then(setTrip).catch(() => setTrip(null))
     yatoApi.listItinerary(tripId).then(res => setDays(res.days)).catch(() => setDays([]))
     yatoApi.getBudget(tripId).then(setBudget).catch(() => setBudget(null))
   }
 
+  // Recarrega ao trocar de viagem ou quando o shell pede (reloadKey).
   useEffect(load, [tripId, reloadKey])
 
+  // Busca o dossiê da cidade da viagem.
   useEffect(() => {
     if (!trip) return
     yatoApi.getDossier(trip.state_uf, trip.city).then(setDossier).catch(() => setDossier(null))
   }, [trip?.state_uf, trip?.city])
 
+  // Recalcula a recomendação de conforto (considera se um app de corrida está confirmado no dossiê).
   useEffect(() => {
     if (!trip) return
     const hasRideApp = dossier?.checks.some(c => ['uber', '99', 'indrive'].includes(c.check_key) && c.verdict === 'confirmado') ?? false
@@ -67,10 +73,12 @@ export function TripDetailScreen({ tripId, onNav, onAddItem, onShowToast, reload
   const itemsByDay = new Map(days.map(d => [d.day_date, d.items]))
   const allDays: ItineraryDay[] = dayList(trip.start_date, trip.end_date)
     .map(day_date => ({ day_date, items: itemsByDay.get(day_date) || [] }))
+  // Totais mostrados no cabeçalho: itens no roteiro e quantos têm horário.
   const itemCount = allDays.reduce((a, d) => a + d.items.length, 0)
   const withTime = allDays.reduce((a, d) => a + d.items.filter(i => i.start_time).length, 0)
   const checks = dossier?.checks
 
+  // Muda início/fim; se sobrarem itens fora do período, guarda a mudança e pede decisão.
   const changeDate = async (which: 'start_date' | 'end_date', value: string) => {
     if (!value) return
     const res = await yatoApi.updateTrip(tripId, { [which]: value } as Record<string, string>)
@@ -85,6 +93,7 @@ export function TripDetailScreen({ tripId, onNav, onAddItem, onShowToast, reload
     }
   }
 
+  // Move os órfãos para o último dia ou os remove, e reaplica a mudança de data pendente.
   const resolveOrphans = async (action: 'move' | 'remove') => {
     if (!orphans) return
     // "Mover" leva os itens para o último dia do intervalo — se a mudança pendente
@@ -106,6 +115,7 @@ export function TripDetailScreen({ tripId, onNav, onAddItem, onShowToast, reload
     }
   }
 
+  // Exclui a viagem após confirmar e volta à lista.
   const handleDeleteTrip = async () => {
     if (!window.confirm(`Excluir a viagem "${trip.title || trip.city + '/' + trip.state_uf}"? O roteiro, checklist e orçamento ficam preservados no histórico, mas a viagem some das suas listagens.`)) return
     await yatoApi.deleteTrip(tripId)
@@ -114,6 +124,7 @@ export function TripDetailScreen({ tripId, onNav, onAddItem, onShowToast, reload
     onNav('trips')
   }
 
+  // Remove um item do roteiro após confirmar.
   const handleDeleteItem = async (itemId: string) => {
     if (!window.confirm('Remover este item do roteiro?')) return
     await yatoApi.deleteItineraryItem(itemId)
