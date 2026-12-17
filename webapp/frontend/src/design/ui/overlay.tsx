@@ -15,12 +15,14 @@ import { Button, cx, IconButton } from './primitives'
 
 export const OverlayRootContext = createContext<HTMLElement | null>(null)
 
+/** Elemento onde modais e menus são desenhados (o do AppShell, ou o body como plano B). */
 export function usePortalRoot(): HTMLElement | null {
   const ctx = useContext(OverlayRootContext)
   if (ctx) return ctx
   return typeof document === 'undefined' ? null : document.body
 }
 
+// Desenha os filhos fora da árvore normal (por cima de tudo), na raiz dos portais.
 function Portal({ children }: { children: ReactNode }) {
   const root = usePortalRoot()
   return root ? createPortal(children, root) : null
@@ -28,6 +30,7 @@ function Portal({ children }: { children: ReactNode }) {
 
 // ── Modal ────────────────────────────────────────────────────────────────────
 
+// Propriedades do modal.
 export interface ModalProps {
   title: string
   onClose: () => void
@@ -42,6 +45,7 @@ export interface ModalProps {
 
 const MODAL_WIDTH = { sm: 420, md: 540, lg: 720, xl: 920 } as const
 
+/** Janela modal (folha de baixo no celular): Esc, clique fora e arrastar fecham; `dirty` pede confirmação. */
 export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra, children }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useRef(`m-${Math.random().toString(36).slice(2, 8)}`).current
@@ -54,6 +58,7 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
     if (!dirty) return true
     return confirm({ title: 'Descartar alterações?', body: 'O que você preencheu será perdido.', confirmLabel: 'Descartar', danger: true })
   }
+  // Fecha só se não houver alterações ou se a pessoa confirmar o descarte.
   const tryClose = async () => { if (await confirmDiscard()) close() }
 
   // Arrastar para fechar: só na folha de baixo do celular (quando o tracinho de puxar está visível).
@@ -64,9 +69,11 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
     onDismiss: close,
   })
 
+  // Prende o foco dentro do modal e rola o campo focado para a vista (teclado do celular).
   useFocusTrap(ref, true)
   useScrollFocusIntoView(ref, true)
   useEffect(() => {
+    // Esc tenta fechar o modal.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); void tryClose() }
     }
@@ -96,6 +103,7 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
 
 // ── Sheet (painel lateral de vidro) ──────────────────────────────────────────
 
+// Propriedades do painel lateral.
 export interface SheetProps {
   title: string
   onClose: () => void
@@ -108,6 +116,7 @@ export interface SheetProps {
   children: ReactNode
 }
 
+/** Painel lateral de vidro; com `modal=false` não trava a página. */
 export function Sheet({ title, onClose, footer, modal = true, children }: SheetProps) {
   const ref = useRef<HTMLElement>(null)
   const titleId = useRef(`s-${Math.random().toString(36).slice(2, 8)}`).current
@@ -118,6 +127,7 @@ export function Sheet({ title, onClose, footer, modal = true, children }: SheetP
   useScrollFocusIntoView(ref, true)
   // Arrastar o painel para a direita fecha (toque). O gesto sai pelo cabeçalho.
   const swipe = useSwipeDismiss(ref, { axis: 'x', onDismiss: close })
+  // Esc fecha o painel (sem travar a página, só com o foco dentro dele).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Painel que não trava a página: o Esc só vale com o foco dentro dele (fora, o Esc é do que a pessoa está fazendo).
@@ -146,6 +156,7 @@ export function Sheet({ title, onClose, footer, modal = true, children }: SheetP
 
 // ── Menu (popover de ações) ──────────────────────────────────────────────────
 
+// Um item de menu: rótulo, ação, desabilitado e marcado.
 export interface MenuItem {
   id: string
   label: string
@@ -154,13 +165,16 @@ export interface MenuItem {
   disabled?: boolean
 }
 
+/** Menu de ações em popover; abre para o lado/cima que couber na tela. */
 export function Menu({ items, onClose, label, className }: { items: MenuItem[]; onClose: () => void; label: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const { closing, close } = useExit(ref, onClose)
   useDismissable(ref, close)
   // Menu perto da borda direita (ex.: "…" no fim da linha) abria para fora da tela; se não couber, alinha pela direita.
   const [flip, setFlip] = useState(false)
+  // Se não houver espaço embaixo, abre para cima.
   const [up, setUp] = useState(false)
+  // Mede o menu antes de pintar e corrige o lado/altura se ele sair da tela.
   useLayoutEffect(() => {
     const r = ref.current?.getBoundingClientRect()
     if (!r) return
@@ -189,10 +203,12 @@ export function Menu({ items, onClose, label, className }: { items: MenuItem[]; 
 
 // ── Confirmação (substitui window.confirm) ───────────────────────────────────
 
+/** Desenha a confirmação pendente (substitui window.confirm); uma por app. */
 export function ConfirmHost() {
   const req = usePendingConfirm()
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(ref, !!req)
+  // Esc responde “não” enquanto houver confirmação aberta.
   useEffect(() => {
     if (!req) return
     const onKey = (e: KeyboardEvent) => {
@@ -201,6 +217,7 @@ export function ConfirmHost() {
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
   }, [req])
+  // Sem confirmação pendente não desenha nada.
   if (!req) return null
   return (
     <Portal>

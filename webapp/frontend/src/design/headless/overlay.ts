@@ -9,12 +9,14 @@ export function useDismissable(ref: RefObject<HTMLElement | null>, onDismiss: ()
   cb.current = onDismiss
   useEffect(() => {
     if (!enabled) return
+    // Esc chama o fechamento.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
         cb.current()
       }
     }
+    // Clique fora do elemento (e fora do `ignore`) chama o fechamento.
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node
       if (ref.current?.contains(t) || ignore?.current?.contains(t)) return
@@ -37,6 +39,7 @@ function isTouchDevice(): boolean {
 }
 
 /** Campo onde se digita (abre o teclado do celular ao receber foco). */
+// Seletor de campos onde se digita (abrem o teclado no celular).
 const TEXT_ENTRY = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]'
 
 /**
@@ -50,7 +53,9 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, enabled = true)
     const root = ref.current
     if (!enabled || !root) return
     const previous = document.activeElement as HTMLElement | null
+    // Só conta elementos realmente visíveis e não bloqueados.
     const visible = (el: HTMLElement) => !el.hidden && el.getAttribute('aria-hidden') !== 'true' && !el.closest('[inert]') && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none'
+    // Elementos focáveis visíveis do diálogo, em ordem.
     const items = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(visible)
     const explicit = root.querySelector<HTMLElement>('[data-autofocus]')
     if (explicit) explicit.focus()
@@ -59,6 +64,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, enabled = true)
       if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1')
       root.focus({ preventScroll: true })
     } else items()[0]?.focus()
+    // Tab no último volta ao primeiro; Shift+Tab no primeiro vai ao último.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return
       const list = items()
@@ -86,6 +92,7 @@ export function useScrollFocusIntoView(ref: RefObject<HTMLElement | null>, enabl
     const root = ref.current
     if (!enabled || !root) return
     let t: ReturnType<typeof setTimeout> | undefined
+    // Ao focar um campo de texto, espera o teclado subir e rola o campo para a vista.
     const onFocus = (e: FocusEvent) => {
       const el = e.target as HTMLElement
       if (!el.matches?.(TEXT_ENTRY)) return
@@ -97,6 +104,7 @@ export function useScrollFocusIntoView(ref: RefObject<HTMLElement | null>, enabl
   }, [ref, enabled])
 }
 
+// Opções do arrastar-para-fechar.
 export interface SwipeDismissOptions {
   /** `y`: a folha desce (modal no celular); `x`: o painel vai para a direita (Sheet). */
   axis: 'y' | 'x'
@@ -126,16 +134,20 @@ export function useSwipeDismiss(ref: RefObject<HTMLElement | null>, opts: SwipeD
   o.current = opts
   const drag = useRef<{ id: number; start: number; at: number; last: number; moving: boolean; follow: boolean } | null>(null)
 
+  // Posição do ponteiro no eixo do gesto.
   const coord = (e: ReactPointerEvent) => (o.current.axis === 'y' ? e.clientY : e.clientX)
+  // Move a folha acompanhando o dedo (com resistência para o lado errado).
   const place = (el: HTMLElement, d: number) => {
     // Para o lado "errado" a folha só cede um pouco (resistência), nunca sai do lugar de verdade.
     const v = d < 0 ? d * 0.12 : d
     el.style.transform = o.current.axis === 'y' ? `translateY(${v}px)` : `translateX(${v}px)`
   }
+  // Anima a folha até a posição final com os tokens de movimento.
   const settle = (el: HTMLElement, to: string, token: string, ease: string) => {
     el.style.transition = `transform var(--ds-${token}) var(--ds-${ease})`
     el.style.transform = to
   }
+  // Devolve a folha ao lugar e limpa os estilos temporários.
   const reset = (el: HTMLElement) => {
     settle(el, 'none', 'dur-fast', 'ease-out')
     const clear = () => { el.style.transition = ''; el.style.transform = ''; el.removeEventListener('transitionend', clear) }
