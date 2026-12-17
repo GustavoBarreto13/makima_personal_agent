@@ -43,6 +43,7 @@ def list_calendar_events(start: str, end: str) -> list[dict]:
         Lista de CalendarItem (cal, date, all_day, title, kind, ref_id,
         deep_link, color, start, end, loc).
     """
+    # Combina sessões datadas do diário e o fallback de filmes vistos sem sessão (mutuamente exclusivos)
     items: list[dict] = []
     items.extend(_watch_history_events(start, end))
     items.extend(_watched_without_session_events(start, end))
@@ -80,6 +81,7 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
             bits.append("rewatch")
         loc = " · ".join(bits) or None
 
+        # Sessões de filme são sempre eventos all-day no calendário (cor herdada da SOURCE)
         items.append({
             "cal": "akane",
             "date": _iso(row["watched_date"]),
@@ -117,7 +119,9 @@ def _watched_without_session_events(start: str, end: str) -> list[dict]:
 
     items = []
     for row in rows:
+        # Prefixo "✓" diferencia visualmente filmes sem sessão datada das sessões do diário ("▶️")
         loc = f"★ {row['rating']:.1f}" if row.get("rating") else None
+        # Sessões de filme são sempre eventos all-day no calendário (cor herdada da SOURCE)
         items.append({
             "cal": "akane",
             "date": _iso(row["last_watched_date"]),

@@ -12,6 +12,7 @@ import os
 import sys
 import uuid
 
+# Garante que o script funcione tanto via `python -m` quanto executado diretamente.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents.db import run_select, run_dml  # noqa: E402
@@ -130,9 +131,11 @@ _APPS = [
 
 def seed() -> None:
     """Insere (ou atualiza) os apps de mobilidade em mobility_apps."""
+    # Upsert manual por nome: mantém o script idempotente sem alterar o UUID de registros já existentes.
     for name, kind, coverage_scope, coverage_values, url, notes, source_updated_at in _APPS:
         existing = run_select("SELECT id FROM mobility_apps WHERE name = %s", (name,))
         if existing:
+            # Atualiza metadados e notas quando o app já está cadastrado (preserva o id original).
             run_dml(
                 """
                 UPDATE mobility_apps SET
@@ -144,6 +147,7 @@ def seed() -> None:
             )
             print(f"  ~ atualizado: {name}")
         else:
+            # Primeiro cadastro: gera UUID novo para a chave primária.
             run_dml(
                 """
                 INSERT INTO mobility_apps (

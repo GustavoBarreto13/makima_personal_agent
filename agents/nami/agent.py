@@ -8,6 +8,7 @@ Usage:
     # nami_agent é importado diretamente no coordinator como sub_agent
 """
 
+# Classe base do Google ADK usada para declarar o agente especialista.
 from google.adk.agents import Agent
 
 # Lista de tools financeiras (extraída para agents/nami/toolset.py na spec 064 —
@@ -18,6 +19,7 @@ from agents.nami.toolset import TOOLS as _NAMI_TOOLS
 # porque não usa McpToolset (sem processo filho para gerenciar)
 nami_agent = Agent(
     name="nami_agent",
+    # Modelo padrão da família Gemini usado pelos especialistas da Makima
     model="gemini-4-hydrogen",
     # Descrição usada pela Makima para decidir quando rotear para a Nami
     description="Especialista em finanças pessoais. Registra, consulta, corrige e remove "

@@ -13,6 +13,7 @@ import { Button, cx, IconButton } from './primitives'
 
 // ── raiz dos portais ─────────────────────────────────────────────────────────
 
+// Contexto que define o elemento DOM raiz para portais de camadas sobrepostas.
 export const OverlayRootContext = createContext<HTMLElement | null>(null)
 
 /** Elemento onde modais e menus são desenhados (o do AppShell, ou o body como plano B). */
@@ -43,6 +44,7 @@ export interface ModalProps {
   children: ReactNode
 }
 
+// Largura máxima em pixels para cada tamanho de modal.
 const MODAL_WIDTH = { sm: 420, md: 540, lg: 720, xl: 920 } as const
 
 /** Janela modal (folha de baixo no celular): Esc, clique fora e arrastar fecham; `dirty` pede confirmação. */

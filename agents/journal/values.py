@@ -200,6 +200,7 @@ def update_area(assessment_id: int, domain_key: str, **fields) -> dict:
     """
     if domain_key not in VD.DOMAIN_KEYS:
         return {"status": "error", "message": "área desconhecida"}
+    # Filtra apenas campos permitidos (`_AREA_FIELDS`) e valida a faixa 1–10 antes de abrir conexão.
     updates = {k: v for k, v in fields.items() if k in _AREA_FIELDS}
     for f in VD.SCORE_FIELDS:
         if updates.get(f) is not None and not (1 <= int(updates[f]) <= 10):
@@ -288,6 +289,7 @@ def discard_draft() -> dict:
 
 def list_history() -> dict:
     """Avaliações concluídas (mais nova primeiro) + evolução por área."""
+    # Ordena cronologicamente para calcular a evolução e inverte na resposta (mais recente primeiro).
     conn = _conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -439,6 +441,7 @@ def values_context_for_counsel() -> str:
         return ""
     labels = {d["key"]: d["label"] for d in VD.DOMAINS}
     lines = [f"(avaliação {'em andamento' if a['status'] == 'draft' else 'concluída em ' + (a.get('completed_at') or '')[:10]})"]
+    # Inclui no contexto da IA apenas áreas com importância >= 7 para manter o prompt focado no essencial.
     for r in a["diagnosis"]["ranked"]:
         if (r["importance"] or 0) < 7:
             continue
@@ -464,6 +467,7 @@ def values_context_for_counsel() -> str:
     return "\n".join(lines)
 
 
+# Garante as tabelas ao importar o módulo; falha de banco no boot não derruba o processo.
 try:
     _ensure_values_tables()
 except Exception as exc:  # noqa: BLE001

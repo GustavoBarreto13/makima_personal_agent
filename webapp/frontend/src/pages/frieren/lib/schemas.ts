@@ -12,8 +12,11 @@ import type { Book, BookStatus, Session } from '../types'
 import { STATUS, STATUS_ORDER, TO_READ } from './status'
 import { FORMATS, formatLabel } from './units'
 
+// Remove duplicatas e valores vazios, ordenando em português.
 const uniqueSorted = (values: string[]): string[] => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+// Converte uma lista de valores em opções de faceta ordenadas.
 const options = (values: string[]) => uniqueSorted(values).map((value) => ({ value }))
+// Formata uma data ISO como rótulo de mês e ano.
 const monthLabel = (iso: string) => (iso ? `${MONTHS_LONG[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}` : 'Sem data')
 
 /** Textos pesquisáveis de um livro: título, autor, gêneros e ano. */
@@ -28,6 +31,7 @@ const statusFacet = (only: BookStatus[]): EnumFacet<Book> => ({
   options: STATUS_ORDER.filter((s) => only.includes(s)).map((s) => ({ value: s, label: STATUS[s].label })),
 })
 
+// Cria a faceta de filtro por gênero a partir dos livros.
 const genreFacet = (books: Book[]): EnumFacet<Book> => ({
   kind: 'enum', id: 'genre', label: 'Gênero', get: (b) => b.genre, options: options(books.map((b) => b.genre)),
 })
@@ -47,6 +51,7 @@ const BOOK_SORTS: CollectionSchema<Book>['sorts'] = [
   { id: 'pages', label: 'Nº de páginas', value: (b) => (b.unit === 'pages' ? b.pages ?? 0 : 0) },
 ]
 
+// Cria o esquema de coleção para a biblioteca completa.
 export function makeLibrarySchema(books: Book[]): CollectionSchema<Book> {
   return defineCollection<Book>({
     scope: 'frieren:livros',
@@ -76,6 +81,7 @@ export function makeLibrarySchema(books: Book[]): CollectionSchema<Book> {
   })
 }
 
+// Cria o esquema de coleção para os livros a ler.
 export function makeToReadSchema(books: Book[]): CollectionSchema<Book> {
   return defineCollection<Book>({
     scope: 'frieren:querler',
@@ -94,6 +100,7 @@ export function makeToReadSchema(books: Book[]): CollectionSchema<Book> {
   })
 }
 
+// Cria o esquema de coleção para a lista de desejos.
 export function makeWishlistSchema(books: Book[]): CollectionSchema<Book> {
   return defineCollection<Book>({
     scope: 'frieren:wishlist',
@@ -113,8 +120,10 @@ export function makeWishlistSchema(books: Book[]): CollectionSchema<Book> {
   })
 }
 
+// Rótulos legíveis para cada tipo de sessão de leitura.
 const KIND_LABEL: Record<Session['kind'], string> = { started: 'Começou', progress: 'Leitura', finished: 'Terminou' }
 
+// Cria o esquema de coleção para o diário de leitura.
 export function makeDiarySchema(): CollectionSchema<Session> {
   return defineCollection<Session>({
     scope: 'frieren:diario',
@@ -141,6 +150,7 @@ export function makeDiarySchema(): CollectionSchema<Session> {
   })
 }
 
+// Cria o esquema de coleção para os livros com resenha.
 export function makeReviewsSchema(books: Book[]): CollectionSchema<Book> {
   return defineCollection<Book>({
     scope: 'frieren:resenhas',

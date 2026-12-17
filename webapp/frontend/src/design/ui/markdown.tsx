@@ -49,6 +49,7 @@ export interface MarkdownEditorProps {
   mentions?: MentionSource[]
 }
 
+// Botões da barra de formatação do editor de Markdown.
 const TOOLS: { id: string; icon: IconName; label: string; run: (t: string, s: number, e: number) => Edit }[] = [
   { id: 'bold', icon: 'bold', label: 'Negrito (Ctrl+B)', run: (t, s, e) => wrapSelection(t, s, e, '**') },
   { id: 'italic', icon: 'italic', label: 'Itálico (Ctrl+I)', run: (t, s, e) => wrapSelection(t, s, e, '*') },
@@ -63,6 +64,7 @@ const TOOLS: { id: string; icon: IconName; label: string; run: (t: string, s: nu
 
 // `> [!NOTE] texto` vira `> **Nota** texto` antes de renderizar; o blockquote reconhece o rótulo e ganha a cara de aviso.
 const CALLOUT_LABEL: Record<string, string> = { NOTE: 'Nota', TIP: 'Dica', WARN: 'Atenção', WARNING: 'Atenção', IMPORTANT: 'Importante' }
+// Mapeia o rótulo em português para a classe CSS do tipo de callout.
 const CALLOUT_KIND: Record<string, string> = { Nota: 'note', Dica: 'tip', 'Atenção': 'warn', Importante: 'important' }
 // Converte os marcadores de aviso (> [!NOTE]) em texto em negrito que o blockquote reconhece.
 const withCallouts = (md: string): string =>
@@ -173,6 +175,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
   // Cada checkbox renderizado conta na ordem; o índice dele é o da checklist no texto.
   let checkIndex = 0
 
+  // Visualização renderizada do Markdown em modo leitura.
   const read = (
     <div className="ds-md" onClick={(e) => { if (!(e.target as HTMLElement).closest('a, input, button, pre')) setEditing(true) }}>
       {value.trim() ? (

@@ -35,6 +35,7 @@ def _prev_month_str(year: int, month: int) -> str:
 
 def _last_closed_month() -> str:
     """Retorna o último mês fechado (o mês anterior a hoje) no formato YYYY-MM."""
+    # Subtrair 1 dia do dia 1º evita lidar manualmente com virada de ano ou meses de 28/30/31 dias.
     today = _today_date()
     first_of_this_month = today.replace(day=1)
     last_day_prev_month = first_of_this_month - timedelta(days=1)
@@ -47,6 +48,7 @@ def build_report() -> str:
     year, m = int(month[:4]), int(month[5:])
     prev_month = _prev_month_str(year, m)
 
+    # Reaproveita as mesmas tools da Nami para manter números e score consistentes com o chat.
     summary = get_spending_summary(period=month, group_by="categoria")
     prev_summary = get_spending_summary(period=prev_month, group_by="categoria")
     health = get_financial_health_score(month)
@@ -54,6 +56,7 @@ def build_report() -> str:
     total = summary.get("total", 0.0) if summary.get("status") == "ok" else 0.0
     prev_total = prev_summary.get("total", 0.0) if prev_summary.get("status") == "ok" else 0.0
 
+    # Evita divisão por zero quando não houve gastos registrados no mês de comparação.
     variacao = total - prev_total
     variacao_pct = (variacao / prev_total * 100) if prev_total > 0 else None
     seta = "📈" if variacao > 0 else "📉" if variacao < 0 else "➡️"
@@ -63,6 +66,7 @@ def build_report() -> str:
         summary.get("summary", {}).items(), key=lambda kv: kv[1], reverse=True,
     )[:5]
 
+    # Monta o corpo em HTML simples compatível com Telegram, Discord e Central de Avisos.
     lines = [
         f"📊 <b>Nami:</b> fechamento de {month}",
         "",
@@ -77,6 +81,7 @@ def build_report() -> str:
     else:
         lines.append(f"{seta} vs. {prev_month}: R${prev_total:.2f}")
 
+    # Só inclui o bloco de saúde financeira quando o cálculo retornou sucesso.
     if health.get("status") == "ok":
         lines.append("")
         lines.append(f"💚 <b>Saúde financeira: {health['score']}/100</b>")

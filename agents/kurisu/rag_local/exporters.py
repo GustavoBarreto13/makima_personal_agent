@@ -113,13 +113,16 @@ def classificar_nota(path: str, space: str, tem_entidade: bool, rag_folders: tup
     excl = caderno_excluidas if caderno_excluidas is not None else vault_layout.caderno_excluded()
     pasta_modelos = modelos if modelos is not None else vault_layout.folder("modelos")
 
+    # 1. Bloqueios de privacidade e ruído (arquivos de sistema na raiz, espaço work e pastas bloqueadas).
     if "/" not in path and path.lower() in ARQUIVOS_RAIZ_BLOQUEADOS:
         return None
     if space == "work" or any(_sob(path, b) for b in (*BLOQUEADAS, pasta_modelos)):
         return None
+    # 2. Pastas configuradas como conhecimento entram no corpus `biblioteca`.
     for pasta in rag:
         if _sob(path, pasta):
             return "biblioteca", DOMINIO_POR_PASTA.get(pasta.strip("/").lower(), "biblioteca")
+    # 3. Notas ligadas a entidades são indexadas junto do item do agente (evita duplicação no caderno).
     if tem_entidade or any(path.lower().startswith(p.lower()) for p in excl):
         return None
     return "operacional", "caderno"
@@ -258,6 +261,7 @@ def exportar_notas(cur) -> list[Documento]:
         """
     )
     docs: list[Documento] = []
+    # Ignora notas curtas demais para formar um pedaço útil e descarta doc_date na biblioteca (atemporal).
     for note_id, path, folder, title, body, dia, tem_ent in cur.fetchall():
         space = rules.effective_space(folder or "", espacos)
         decisao = classificar_nota(path, space, bool(tem_ent))
@@ -397,6 +401,7 @@ def exportar_midia(cur, dominio: str) -> list[Documento]:
 def exportar_pessoas(cur) -> list[Documento]:
     """Pessoas da Komi (só as de espaço Pessoal/Ambos) + a nota ligada → um documento por pessoa."""
     espacos = _espacos_das_pastas(cur)
+    # Tolera bancos antigos sem a coluna `context` em `people` antes de aplicar o filtro de espaço.
     colunas = _colunas(cur, "people")
     filtro_espaco = " AND COALESCE(context, 'personal') <> 'work'" if "context" in colunas else ""
     cur.execute(
@@ -426,6 +431,7 @@ def exportar_financas(cur) -> list[Documento]:
         GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
         """
     )
+    # Agrupa despesas e receitas por mês para gerar um documento resumido por competência.
     por_mes: dict[date, list] = {}
     for mes, tipo, categoria, total, qtd in cur.fetchall():
         por_mes.setdefault(mes, []).append((tipo, categoria, float(total), int(qtd)))

@@ -65,6 +65,7 @@ def format_range(start: int | None, end: int | None, count: int | None, prefix: 
 def group_sessions_by_day(rows: Iterable[tuple]) -> list[tuple]:
     """``[(data, texto[, rótulo])]`` em ordem → um texto por (dia, rótulo) (vários registros iguais, juntos por linha em
     branco). Vazios saem. Sem rótulo a saída é ``(data, texto)``; com rótulo, ``(data, texto, rótulo)``."""
+    # Agrupa mantendo a grafia original do primeiro rótulo visto (`shown`), usando a chave normalizada para colapsar variantes.
     groups: dict[tuple[str, str], list[str]] = {}
     shown: dict[tuple[str, str], str] = {}
     for row in rows:
@@ -90,6 +91,7 @@ def snapshot_sessions(cur, spec: SessionTable, item_id: str) -> list[tuple]:
         (item_id,),
     )
     rows = cur.fetchall()
+    # Só consulta rótulos se a ponte suportar e houver linhas com texto (evita query vazia).
     labels = spec.labels(cur, [r["id"] for r in rows]) if (spec.labels and rows) else {}
     return group_sessions_by_day((r["date"], r["text"], labels.get(r["id"], "")) for r in rows if r.get("date"))
 
@@ -115,6 +117,7 @@ def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explic
         if skip:
             warnings.append(skip)
             continue
+        # Mais de um registro já preenchido no mesmo dia/rótulo gera ambiguidade: não sobrescreve.
         with_text = [r for r in rows if (r["text"] or "").strip()]
         if len(with_text) > 1:
             warnings.append(f"Há mais de uma {noun} com texto em {s.date}: edite pela página {page}.")
@@ -142,6 +145,8 @@ def _rows_of_title(cur, spec: SessionTable, rows: list, place: str, day: str, no
     chosen = [r for r in rows if label_key(labels.get(r["id"], "")) == wanted]
     if chosen:
         return chosen, ""
+    # Se nenhum registro bateu com o rótulo, aceita o dia inteiro quando há no máximo 1 rótulo distinto
+    # (caso em que o usuário apenas editou o subtítulo da sessão na nota).
     relevant = [r for r in rows if (r["text"] or "").strip()] or rows       # registros sem texto não disputam o dia
     if len({label_key(labels.get(r["id"], "")) for r in relevant}) <= 1:
         return rows, ""

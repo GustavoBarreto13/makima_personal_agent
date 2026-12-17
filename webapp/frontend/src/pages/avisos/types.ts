@@ -1,10 +1,13 @@
 // Tipos da Central de Avisos — espelham o que /api/notifications devolve (notifications/store.py).
 
+// Abas de listagem de avisos na Central de Avisos.
 export type ListView = 'notifications' | 'newsletters' | 'archived'
 /** Filtro de leitura das abas Notificações e Newsletters (o padrão é `unread`). */
 export type ReadFilter = 'unread' | 'read'
+// Todas as visões navegáveis da Central de Avisos.
 export type View = ListView | 'channels' | 'senders'
 
+// Registro de um aviso ou newsletter retornado pela API de notificações.
 export interface Notice {
   id: number
   kind: string
@@ -24,11 +27,13 @@ export interface Notice {
   body?: string
 }
 
+// Página de avisos com cursor para paginação incremental.
 export interface NoticePage {
   items: Notice[]
   next_cursor: number | null
 }
 
+// Contadores de avisos não lidos por agente e newsletters.
 export interface UnreadCount {
   /** Notificações não lidas (o que o sino conta — newsletters ficam de fora). */
   total: number
@@ -37,8 +42,10 @@ export interface UnreadCount {
   newsletters: number
 }
 
+// Canais de entrega suportados para envio de notificações.
 export type Channel = 'push' | 'whatsapp' | 'discord' | 'telegram'
 
+// Preferência de canais configurada para um tipo específico de notificação.
 export interface KindPref {
   kind: string
   agent: string
@@ -49,11 +56,13 @@ export interface KindPref {
   customized: boolean
 }
 
+// Resposta do endpoint de preferências com os tipos e canais disponíveis.
 export interface PrefsPayload {
   kinds: KindPref[]
   channels: Channel[]
 }
 
+// Remetente de newsletter rastreado pela Central de Avisos.
 export interface Sender {
   id: number
   from_addr: string
@@ -64,14 +73,17 @@ export interface Sender {
   last_seen_at: string | null
 }
 
+// Resultado da tentativa de descadastro (unsubscribe) de um remetente.
 export interface UnsubscribeResult {
   action: 'done' | 'open' | 'none'
   url?: string
   message: string
 }
 
+// Ações em lote suportadas sobre múltiplos avisos.
 export type BulkAction = 'read' | 'unread' | 'archive' | 'unarchive' | 'archive_read'
 
+// Estado de preferências visuais e de leitura persistido pela Central de Avisos.
 export interface ReaderPrefsState {
   art: string
   reader: import('../../design').ReaderPrefs

@@ -67,6 +67,7 @@ DEFAULT_COLOR = "amarelo"
 _MONTHS = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 _MONTH_ABBR = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."]
 
+# Expressões regulares para cabeçalhos, citações, cartões e formatos de data aceitos em sessões.
 _HEAD_RE = re.compile(r"^(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _QUOTE_RE = re.compile(r"^>[ \t]*\[!QUOTE(?:\|([^\]\s]+))?\][ \t]*(.*)$", re.I)
 _QUOTE_ID_RE = re.compile(r"\s*<!--\s*q:([A-Za-z0-9_-]{1,64})\s*-->\s*")
@@ -85,6 +86,7 @@ def parse_session_date(text: str, default_year: int) -> str | None:
     Aceita ``02/12/2026``, ``02/12``, ``2 de dez.``, ``2 de dezembro de 2026`` e ``2026-12-02``.
     Sem ano usa ``default_year``. Datas impossíveis (31/02) devolvem ``None``.
     """
+    # Tenta os 3 formatos na ordem: ISO (AAAA-MM-DD), barra (DD/MM[/AA]) e extenso ("2 de dez.").
     raw = normalize(text)
     year = month = day = None
     m = _ISO_RE.match(raw)
@@ -106,6 +108,7 @@ def parse_session_date(text: str, default_year: int) -> str | None:
                 year = int(m[3]) if m[3] else default_year
     if year is None:
         return None
+    # Valida no calendário real para rejeitar datas impossíveis (ex.: 31/02).
     try:
         return dt.date(year, month, day).isoformat()
     except (ValueError, TypeError):
@@ -199,6 +202,7 @@ def find_cards(md: str) -> list[tuple[str, int, int]]:
     só o PRIMEIRO de cada chave vale (um segundo vira texto comum)."""
     lines, masked = _split(md)
     out: list[tuple[str, int, int]] = []
+    # Só o primeiro cartão de cada chave é reconhecido; duplicatas permanecem como texto comum.
     seen: set[str] = set()
     i = 0
     while i < len(lines):
@@ -252,6 +256,7 @@ def get_section_text(md: str, key: str) -> str | None:
     if span is None:
         return None
     lines, _ = _split(md)
+    # Recorta cartões arrastados para dentro da seção livre para que não contaminem o texto dela.
     pieces: list[list[str]] = []
     pos = span[0] + 1
     for _, s, e in sorted(_cards_inside(md, span[0] + 1, span[1]), key=lambda c: c[1]):
@@ -297,6 +302,7 @@ def parse_quotes(text: str) -> list[Quote]:
             close()
             color = normalize(m[1] or "")
             rest = m[2] or ""
+            # Extrai o identificador oculto `<!--q:ID-->` antes de procurar o número da página no cabeçalho.
             id_m = _QUOTE_ID_RE.search(rest)
             qid = id_m[1] if id_m else None
             clean_rest = _QUOTE_ID_RE.sub(" ", rest).strip()
@@ -412,6 +418,7 @@ def _replace_in_section(md: str, key: str, content: str) -> str:
     lines, masked = _split(md)
     span = find_section(md, key)
     body = _body_lines(content)
+    # Preserva cartões arrastados dentro da seção livre: substitui apenas o primeiro segmento de texto.
     if span is not None:
         cards = sorted(_cards_inside(md, span[0] + 1, span[1]), key=lambda c: c[1])
         if not cards:
@@ -514,6 +521,7 @@ def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int,
         return _join(lines[:i], [head] + ([""] + _body_lines(text) if has_text else []), lines[b_end:])
     if not has_text:
         return md
+    # Mantém ordem cronológica das subseções `###` inserindo antes da primeira data maior que `iso`.
     after = next((i for i, _, title in blocks if (parse_session_date(_split_heading(title)[0], year) or "9999-99-99") > iso), None)
     at = after if after is not None else end
     return _join(lines[:at], [_session_heading(iso, place), ""] + _body_lines(text), lines[at:])
@@ -633,6 +641,7 @@ def remove_quote(md: str, text: str, quote_id: str | None = None) -> str:
         return md
     quotes = parse_quotes(current)
     wanted = _norm_text(text)
+    # Prioriza remoção por id (<!--q:ID-->) quando presente; sem id, faz fallback pelo texto normalizado.
     if quote_id and any(q.id == quote_id for q in quotes):
         kept = [q for q in quotes if q.id != quote_id]
     else:

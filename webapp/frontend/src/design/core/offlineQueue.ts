@@ -16,6 +16,7 @@
 
 import type { Storage } from './ports'
 
+// Métodos HTTP suportados pela fila de escritas offline.
 export type QueueMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
 /** Uma escrita guardada para enviar depois. */
@@ -34,6 +35,7 @@ export interface QueuedRequest {
 /** Dados que quem enfileira informa; o resto a fila preenche. */
 export type QueueInput = Pick<QueuedRequest, 'method' | 'path' | 'body'> & { id?: string }
 
+// Resumo do resultado retornado ao drenar a fila offline.
 export interface FlushResult {
   /** Itens enviados com sucesso. */
   sent: number
@@ -43,6 +45,7 @@ export interface FlushResult {
   pending: number
 }
 
+// Opções de configuração e dependências injetáveis da fila persistente.
 export interface PersistentQueueOptions {
   storage: Storage
   /** Envia UMA requisição de verdade. Deve lançar erro se falhar. */
@@ -64,12 +67,14 @@ export function defaultIsTransient(err: unknown): boolean {
   return status >= 500 || status === 408 || status === 429
 }
 
+// Gera um identificador único para cada requisição enfileirada.
 function fallbackId(): string {
   // crypto.randomUUID existe em navegadores modernos e no Node 19+; o resto cai no aleatório simples.
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
   return c?.randomUUID ? c.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+// Interface pública da fila persistente de requisições offline.
 export interface PersistentQueue {
   /** Guarda uma escrita para enviar depois. Devolve o item criado. */
   enqueue(input: QueueInput): QueuedRequest
@@ -104,6 +109,7 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
   const isTransient = opts.isTransient ?? defaultIsTransient
   let flushing = false
 
+  // Lê e desserializa uma lista de requisições do storage, retornando vazio em caso de erro.
   const read = (k: string): QueuedRequest[] => {
     try {
       const parsed = JSON.parse(storage.get(k) ?? '[]')
@@ -112,6 +118,7 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
       return [] // JSON corrompido: começa vazio em vez de quebrar o app
     }
   }
+  // Serializa e grava uma lista de requisições no storage, ignorando falhas de quota.
   const write = (k: string, items: QueuedRequest[]): void => {
     try {
       storage.set(k, JSON.stringify(items))

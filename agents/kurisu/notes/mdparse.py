@@ -65,11 +65,13 @@ def parse_frontmatter(md: str) -> dict:
     raw, _ = split_frontmatter(md)
     if raw is None:
         return {}
+    # Parser mínimo de YAML: suporta apenas escalares, listas inline `[a, b]` e listas `- item`.
     out: dict = {}
     current: str | None = None
     for line in raw.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        # Item de lista pertence à última chave lida (`current`).
         item = re.match(r"^\s+-\s+(.*)$", line) or re.match(r"^-\s+(.*)$", line)
         if item and current is not None:
             if not isinstance(out.get(current), list):
@@ -114,6 +116,7 @@ def strip_code(md: str) -> str:
 
 def extract_tags(md: str) -> list[str]:
     """Tags da nota (minúsculas, sem repetição, na ordem em que aparecem), fora de código e do frontmatter."""
+    # Remove wikilinks antes de buscar #tags para que `[[Nota#seção]]` não vire uma tag `#seção`.
     text = _WIKILINK_RE.sub(" ", strip_code(strip_colors(strip_frontmatter(md))))
     seen: dict[str, None] = {}
     for m in _TAG_RE.finditer(text):
@@ -160,6 +163,7 @@ def extract_title(md: str) -> str:
 def preview(md: str, max_len: int = 110) -> str:
     """Prévia curta para a lista: o texto depois do título, limpo linha a linha (sem tags nem sintaxe de Markdown)."""
     lines = [l.strip() for l in strip_code(strip_colors(strip_frontmatter(md))).split("\n")]
+    # Se houver um H1, começa a prévia logo depois dele para não repetir o título na lista.
     idx = next((i for i, l in enumerate(lines) if re.match(r"^#\s+", l)), -1)
     parts: list[str] = []
     for line in lines[idx + 1:]:
@@ -182,6 +186,7 @@ def outline(md: str) -> list[dict]:
     offset = 0
     frontmatter_len = len(md or "") - len(strip_frontmatter(md))
     offset = frontmatter_len
+    # Rastreia cercas de código (``` ou ~~~) linha a linha para não incluir comentários `#` como títulos.
     for line in strip_frontmatter(md).split("\n"):
         fence = re.match(r"^(```|~~~)", line)
         if fence:
@@ -294,6 +299,7 @@ def rewrite_links(md: str, resolve) -> tuple[str, int]:
     """
     out = md or ""
     changed = 0
+    # Substitui de trás para frente para manter válidos os offsets (`start`/`end`) dos links anteriores.
     for link in reversed(extract_links(out)):
         new = resolve(link)
         if new is None or new == link["target"]:
@@ -317,12 +323,15 @@ def find_mentions(md: str, phrases: list[str]) -> list[dict]:
     """
     md = md or ""
     text = _masked(md)
+    # Mascara wikilinks e links Markdown para sugerir apenas menções ainda não linkadas.
     text = _MD_LINK_RE.sub(_blank, _LINK_RE.sub(_blank, text))
     folded = fold_preserving(text)
     cands: list[tuple[int, int, str]] = []
+    # Ignora frases muito curtas (< 3 chars) para evitar falsos positivos em siglas/artigos.
     for phrase in {p.strip() for p in phrases if p and len(p.strip()) >= 3}:
         pattern = re.compile(r"(?<!\w)" + re.escape(fold_preserving(phrase)) + r"(?!\w)")
         cands += [(m.start(), m.end(), phrase) for m in pattern.finditer(folded)]
+    # Ordena por posição inicial e, em empate, pela frase mais longa primeiro (greedy sem sobreposição).
     cands.sort(key=lambda c: (c[0], -(c[1] - c[0])))
     out: list[dict] = []
     last_end = -1

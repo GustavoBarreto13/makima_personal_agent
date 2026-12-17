@@ -39,6 +39,7 @@ TYPE = "book"
 FOLDER = vault_layout.folder("livros")   # KURISU_FOLDER_LIVROS (padrão "Livros")
 GENERATED_CARDS = {"estantes": "shelves"}   # cartão só de IDA: estantes do livro na Frieren
 
+# Prefixos singular/plural usados ao formatar o rótulo de progresso de cada sessão na nota.
 _UNIT_PREFIX = {"pages": ("pág.", "págs."), "chapters": ("cap.", "caps."), "volumes": ("vol.", "vols.")}
 
 
@@ -63,6 +64,7 @@ def _labels(cur, ids: list) -> dict:
     return out
 
 
+# Descritor da tabela de leituras; `on_write=_stamp` marca alteração local para o sync com o MAL.
 _SESSIONS = SessionTable("reading_logs", "book_id", "date", "session_notes", on_write=_stamp, labels=_labels)
 
 
@@ -81,6 +83,7 @@ def snapshot(cur, book_id: str) -> dict | None:
     book = cur.fetchone()
     if not book:
         return None
+    # Reúne sessões, marcações (ordenadas por posição) e estantes para montar o snapshot completo.
     sessions = snapshot_sessions(cur, _SESSIONS, book_id)
     cur.execute("SELECT id, content, color, page_number FROM book_bullets WHERE book_id = %s ORDER BY position, created_at", (book_id,))
     quotes = [Quote(r["color"], r["page_number"], r["content"].strip(), r["id"]) for r in cur.fetchall() if (r["content"] or "").strip()]
@@ -126,6 +129,7 @@ def apply(cur, book_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list
         by_id = {str(b["id"]): b for b in rows}
         existing = {_norm(b["content"]): b for b in rows}
         next_pos = max([b["position"] for b in rows] + [-1]) + 1
+        # `claimed` evita que duas citações da nota atualizem a mesma linha do banco.
         claimed: set[str] = set()
         for q in parsed.quotes:
             text = q.text.strip()
@@ -136,6 +140,7 @@ def apply(cur, book_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list
             if found is None:
                 cand = existing.get(key)
                 found = cand if cand is not None and str(cand["id"]) not in claimed else None
+            # Só executa UPDATE se texto, cor ou página realmente mudaram (evita ruído de updated_at).
             if found:
                 claimed.add(str(found["id"]))
                 new_color = q.color or DEFAULT_COLOR
@@ -144,6 +149,7 @@ def apply(cur, book_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list
                         "UPDATE book_bullets SET content = %s, color = %s, page_number = %s, updated_at = NOW() WHERE id = %s",
                         (text, new_color, q.page, found["id"]),
                     )
+            # Marcação nova na nota: insere ao final da ordenação atual.
             else:
                 new_id = str(uuid.uuid4())
                 cur.execute(

@@ -3,8 +3,10 @@
 
 import { useSyncExternalStore } from 'react'
 
+// Tom visual e semântico de uma notificação toast.
 export type ToastTone = 'info' | 'success' | 'error'
 
+// Estrutura interna de um toast ativo na fila global.
 export interface ToastItem {
   id: number
   message: string
@@ -15,24 +17,31 @@ export interface ToastItem {
   duration: number
 }
 
+// Opções aceitas ao disparar um novo toast.
 export interface ToastOptions {
   tone?: ToastTone
   undo?: () => void
   duration?: number
 }
 
+// Fila global de toasts ativos (máximo de 4 simultâneos).
 let items: ToastItem[] = []
+// Contador incremental para gerar IDs únicos de toast.
 let seq = 0
+// Conjunto de ouvintes inscritos via useSyncExternalStore.
 const listeners = new Set<() => void>()
+// Notifica todos os ouvintes após alteração na fila de toasts.
 const emit = () => listeners.forEach((l) => l())
 
 /** Ouvinte opcional chamado a cada toast (o app Android usa para vibrar). O design/ não conhece o Capacitor. */
 let toneListener: ((tone: ToastTone) => void) | null = null
 
+// Registra ou remove o ouvinte global de tom de toast (ex.: feedback háptico).
 export function setToastToneListener(fn: ((tone: ToastTone) => void) | null): void {
   toneListener = fn
 }
 
+// Adiciona um novo toast à fila global e retorna seu ID.
 export function toast(message: string, opts: ToastOptions = {}): number {
   const id = ++seq
   toneListener?.(opts.tone ?? 'info')
@@ -48,6 +57,7 @@ export function toast(message: string, opts: ToastOptions = {}): number {
   return id
 }
 
+// Remove imediatamente um toast da fila pelo seu ID.
 export function dismissToast(id: number): void {
   items = items.filter((t) => t.id !== id)
   emit()
@@ -62,12 +72,15 @@ export function undoLast(): boolean {
   return true
 }
 
+// Inscreve um ouvinte na store de toasts para o useSyncExternalStore.
 const subscribe = (l: () => void) => {
   listeners.add(l)
   return () => listeners.delete(l)
 }
+// Retorna o snapshot atual da lista de toasts.
 const snapshot = () => items
 
+// Hook reativo que retorna a lista atual de toasts exibidos pelo ToastHost.
 export function useToastItems(): ToastItem[] {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }

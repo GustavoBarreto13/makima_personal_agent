@@ -4,8 +4,10 @@
 import { addDaysISO, diffDays, fmtDate, WEEKDAYS_SHORT, parseISODate } from '../../../design/core/format'
 import type { Task } from '../types'
 
+// Tom visual que indica a urgência do vencimento.
 export type DueTone = 'overdue' | 'today' | 'soon' | 'later' | 'none'
 
+// Informações formatadas de vencimento de uma tarefa.
 export interface DueInfo {
   label: string
   tone: DueTone
@@ -39,6 +41,7 @@ export function deadlineInfo(deadline: string | null | undefined, today: string)
   return { label: `prazo em ${days} dias`, tone: days <= 3 ? 'soon' : 'later' }
 }
 
+// Rótulos legíveis para cada nível de prioridade (0 a 3).
 export const PRIORITY_LABEL: Record<number, string> = { 0: 'Sem prioridade', 1: 'Baixa', 2: 'Média', 3: 'Alta' }
 /** Ordem de exibição (mais urgente primeiro) — usada em agrupamentos. */
 export const PRIORITY_ORDER = [3, 2, 1, 0] as const
@@ -84,11 +87,13 @@ export function fmtMinutes(min: number): string {
 
 /** Faixa de vencimento para facetas/agrupamentos (ordenável pela posição em DUE_BUCKETS). */
 export type DueBucket = 'overdue' | 'past' | 'today' | 'tomorrow' | 'week' | 'later' | 'none'
+// Lista ordenada de faixas de vencimento para filtros e agrupamentos.
 export const DUE_BUCKETS: { value: DueBucket; label: string }[] = [
   { value: 'overdue', label: 'Atrasadas' }, { value: 'past', label: 'Passados' }, { value: 'today', label: 'Hoje' }, { value: 'tomorrow', label: 'Amanhã' },
   { value: 'week', label: 'Próximos 7 dias' }, { value: 'later', label: 'Depois' }, { value: 'none', label: 'Sem data' },
 ]
 
+// Classifica uma tarefa em sua faixa de vencimento relativa a hoje.
 export function dueBucket(task: Pick<Task, 'due_date'> & { type?: Task['type'] }, today: string): DueBucket {
   if (!task.due_date) return 'none'
   const days = diffDays(today, task.due_date)

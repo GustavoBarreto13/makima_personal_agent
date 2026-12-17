@@ -9,9 +9,12 @@
 //
 // O conteúdo de dentro (sem o `> ` externo) é igual ao corpo das seções antigas (`## Marcações`).
 
+// Identificadores válidos dos cartões de agentes suportados dentro de uma nota.
 export type CardKey = 'marcacoes' | 'sessoes' | 'anotacoes' | 'interacoes' | 'cofre' | 'estantes'
 
+// Lista ordenada de todas as chaves de cartão suportadas.
 export const CARD_KEYS: readonly CardKey[] = ['marcacoes', 'sessoes', 'anotacoes', 'interacoes', 'cofre', 'estantes']
+// Títulos padrão exibidos no cabeçalho de cada tipo de cartão.
 export const CARD_TITLES: Record<CardKey, string> = {
   marcacoes: 'Marcações',
   sessoes: 'Sessões',
@@ -21,9 +24,12 @@ export const CARD_TITLES: Record<CardKey, string> = {
   estantes: 'Estantes',
 }
 
+// Expressão que identifica o cabeçalho de um callout de cartão (> [!chave]).
 const CARD_RE = /^>[ \t]*\[!([^\]\s|]+)\][+-]?(?:[ \t].*)?$/
+// Expressão que identifica abertura ou fechamento de bloco de código cercado.
 const FENCE_RE = /^\s{0,3}(```|~~~)/
 
+// Localização de um cartão no Markdown em offsets de caractere e índices de linha.
 export interface CardSpan {
   key: CardKey
   /** Offset do começo da linha do cabeçalho. */
@@ -35,14 +41,17 @@ export interface CardSpan {
   endLine: number
 }
 
+// Remove acentos e converte a chave do callout para minúsculas.
 function normalizeKey(s: string): string {
   return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
+// Type guard que verifica se uma string normalizada é uma chave de cartão válida.
 function isCardKey(s: string): s is CardKey {
   return (CARD_KEYS as readonly string[]).includes(s)
 }
 
+// Mapa auxiliar de linhas, offsets iniciais e linhas mascaradas (frontmatter/código).
 interface Layout { lines: string[]; starts: number[]; masked: boolean[]; firstTextLine: number }
 
 /** Linhas, offsets e quais linhas são código/frontmatter (cartão ali não vale). `firstTextLine`: depois do `# Título`. */
@@ -115,8 +124,10 @@ export function renderCard(key: CardKey, content: string): string {
 
 // ── resumo (o que o cartão mostra fechado) ────────────────────────────────────────────────────────────────────
 
+// Resumo exibido quando um cartão está recolhido (contagem, substantivo e prévias).
 export interface CardSummary { count: number; noun: [string, string]; items: string[] }
 
+// Par singular/plural usado na contagem resumida de cada tipo de cartão.
 const NOUN: Record<CardKey, [string, string]> = {
   marcacoes: ['marcação', 'marcações'],
   sessoes: ['sessão', 'sessões'],
@@ -159,6 +170,7 @@ export function cardSummary(key: CardKey, inner: string): CardSummary {
 
 // ── mover ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Operação atômica de substituição de intervalo no texto usada para mover cartões.
 export interface TextChange { from: number; to: number; insert: string }
 
 /**

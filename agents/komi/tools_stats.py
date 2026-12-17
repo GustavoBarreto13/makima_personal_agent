@@ -59,6 +59,7 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
 
     if month:
         return date(year, month, 1), ultimo(year, month), date(year - 1, month, 1), ultimo(year - 1, month)
+    # Ano em andamento compara YTD contra YTD do ano anterior (tratando 29/02 em ano não bissexto)
     if year == today.year:
         fim = today
         fim_ant = date(year - 1, today.month, min(today.day, monthrange(year - 1, today.month)[1]))
@@ -83,6 +84,7 @@ def compute_streaks(dates: list[str], today: date) -> dict:
         >>> compute_streaks(["2026-10-15", "2026-10-16", "2026-10-17"], date(2026, 10, 18))
         {'best': 3, 'current': 3}
     """
+    # Calcula a maior sequência histórica varrendo as datas únicas em ordem crescente
     dias = sorted({date.fromisoformat(d) for d in dates})
     melhor = corrente = 0
     anterior: date | None = None
@@ -90,6 +92,7 @@ def compute_streaks(dates: list[str], today: date) -> dict:
         corrente = corrente + 1 if anterior is not None and (d - anterior).days == 1 else 1
         melhor = max(melhor, corrente)
         anterior = d
+    # Sequência atual começa em hoje se houve contato hoje, ou ontem (dia em aberto não quebra)
     presentes = set(dias)
     cursor = today if today in presentes else today - timedelta(days=1)
     atual = 0
@@ -119,6 +122,7 @@ def birthdays_in_window(people: list[dict], start: date, end: date) -> list[dict
     """
     achados = []
     for p in people:
+        # Percorre todos os anos cobertos pela janela (necessário quando start/end cruzam virada de ano)
         for ano in range(start.year, end.year + 1):
             dia = 28 if (p["birth_day"], p["birth_month"]) == (29, 2) and monthrange(ano, 2)[1] == 28 else p["birth_day"]
             quando = date(ano, p["birth_month"], dia)
@@ -168,6 +172,7 @@ def build_stats_payload(
     Returns:
         O ``StatsPayload`` (sem a chave ``status``).
     """
+    # Só exibe comparativo de período anterior se houve alguma atividade nele (evita "-100%" falso)
     tem_anterior = (prev_totals["interactions"] + prev_totals["people"]) > 0
     label = f"{MESES[month - 1]} de {year}" if month else str(year)
     label_ant = f"{MESES[month - 1]} de {year - 1}" if month else str(year - 1)
@@ -183,6 +188,7 @@ def build_stats_payload(
         {"key": "no_contact", "label": f"Sem contato há +{DIAS_SEM_CONTATO} dias", "value": stale_count, "prev": None, "decimals": 0},
     ]
 
+    # Agrega o mapa diário do ano em 12 buckets mensais (1..12) para o gráfico de barras
     por_mes = [0] * 12
     for d in daily:
         por_mes[int(d["date"][5:7]) - 1] += int(d["value"])
@@ -200,6 +206,7 @@ def build_stats_payload(
         sequencias = compute_streaks([d["date"] for d in no_periodo], today)
         if sequencias["best"] > 1:
             recordes.append({"label": "Maior sequência de contatos", "value": f"{sequencias['best']} dias"})
+        # Sequência atual só faz sentido quando o período inclui hoje
         if sequencias["current"] > 1 and fim == today:
             recordes.append({"label": "Sequência atual", "value": f"{sequencias['current']} dias"})
     if top_people:
@@ -336,6 +343,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
         ultimas = integration.last_activity_map([p["id"] for p in vivas])
         sem_contato = []
         contagem = 0
+        # `contagem` inclui quem nunca teve interação; o ranking `sem_contato` lista só quem tem data mensurável
         for p in vivas:
             ultima = ultimas.get(p["id"])
             dias = (hoje - date.fromisoformat(ultima["date"])).days if ultima else None
@@ -360,6 +368,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
             kinds=kinds, top_people=top_people, mentions=mentions, stale=sem_contato[:8], stale_count=contagem,
             birthdays=birthdays_in_window(com_aniversario, inicio, fim),
             upcoming=birthdays_in_window(com_aniversario, hoje, hoje + timedelta(days=30))[:8],
+            # Sentinela 9999 indica ausência de registros no banco para o seletor de ano
             first_year=None if primeiro == 9999 else primeiro,
         )
         return {"status": "ok", **payload}

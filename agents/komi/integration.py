@@ -176,6 +176,7 @@ def link_people(cur, entity_type: str, entity_id: str | int, person_ids: Iterabl
         ...         link_people(cur, "task", 42, [bia_id])
         ['<uuid da Bia>']
     """
+    # Normaliza, ignora IDs inexistentes/excluídos e insere de forma idempotente na transação do chamador.
     tipo = validate_entity_type(entity_type)
     ensure_schema()
     ids = _ids_unicos(person_ids)
@@ -219,6 +220,7 @@ def sync_people(cur, entity_type: str, entity_id: str | int, person_ids: Iterabl
     cur.execute("SELECT person_id FROM person_links WHERE entity_type = %s AND entity_id = %s", (tipo, str(entity_id)))
     atuais = {valor(linha, 0, "person_id") for linha in cur.fetchall()}
 
+    # Diff incremental: remove só quem saiu e insere só quem entrou, preservando vínculos mantidos.
     sair = atuais - desejadas
     entrar = desejadas - atuais
     if sair:
@@ -341,6 +343,7 @@ def resolve_person(texto: str, space: str | None = None) -> dict:
     except ValueError as e:
         return {"status": "error", "message": str(e)}
 
+    # Prioridade: match exato (nome/apelido sem acento); só cai para prefixo se não houver exato.
     candidatas = K.find_people_exact(texto)
     if not candidatas:
         achado = K.find_people(texto)
@@ -348,6 +351,7 @@ def resolve_person(texto: str, space: str | None = None) -> dict:
             return achado
         candidatas = achado["matches"]
 
+    # Filtra pelo espaço (trabalho/pessoal) quando solicitado; pessoas "ambos" já entram em `permitidos`.
     if permitidos is not None and candidatas:
         ids = [c["id"] for c in candidatas]
         validas = {r["id"] for r in K.run_select(
@@ -426,6 +430,7 @@ def parse_mentions(texto: str | None) -> list[dict]:
         >>> parse_mentions("almoço com @[Bia](komi:p1) e @[Bia](komi:p1)")
         [{'id': 'p1', 'name': 'Bia'}]
     """
+    # Preserva a primeira ocorrência de cada pessoa (ordem de aparição no texto) sem duplicar IDs.
     vistos: dict[str, dict] = {}
     for nome, pid in _MENTION_RE.findall(texto or ""):
         vistos.setdefault(pid, {"id": pid, "name": nome})
@@ -561,6 +566,7 @@ def providers() -> dict[str, dict]:
     Returns:
         ``{entity_type: spec}``. Os registrados por código vencem os de disco.
     """
+    # Provedores registrados em memória têm precedência sobre os descobertos em disco (útil em testes).
     global _cache_descobertos
     if _cache_descobertos is None:
         _cache_descobertos = _descobrir_em_disco()
@@ -700,6 +706,7 @@ def get_person_memory(person_id: str, context: str | None = None, limit: int = 3
     except Exception:  # noqa: BLE001 — tabela ausente: a Memória segue sem interações
         logger.warning("Komi: não foi possível ler as interações.", exc_info=True)
 
+    # Contagem por contexto é calculada ANTES do filtro de espaço para a UI mostrar os totais das abas.
     por_contexto = {"personal": 0, "work": 0}
     for item in itens:
         por_contexto[item["context"]] += 1
@@ -930,6 +937,7 @@ def unlink_item(person_id: str, entity_type: str, entity_id: str | int) -> dict:
         return {"status": "error", "message": str(e)}
     spec = providers().get(tipo) or {}
     gancho = spec.get("on_unlink")
+    # Executa o gancho do agente antes de apagar de `person_links` para remover menções/referências externas.
     mudou = False
     try:
         if callable(gancho):
@@ -963,6 +971,7 @@ def memory_fingerprint(items: list[dict]) -> str:
         >>> memory_fingerprint([a]) == memory_fingerprint([{**a, "title": "outro"}])
         False
     """
+    # Ordena as linhas antes do hash para que o fingerprint seja determinístico independentemente da ordem de entrada.
     linhas = sorted(
         f"{i['entity_type']}|{i['entity_id']}|{i.get('title') or ''}|{i.get('snippet') or ''}|{i.get('date') or ''}"
         for i in items

@@ -36,6 +36,7 @@ def collect_tasks(now: datetime) -> list[eng.Reminder]:
     aguardando/algum dia não avisam), de lista não arquivada e já "iniciadas" (``start_date``).
     A janela ontem→amanhã cobre avisos com antecedência de até 1 dia e a virada da meia-noite.
     """
+    # Converte para o fuso de São Paulo porque due_date e start_date são datas civis locais.
     hoje = now.astimezone(SP_TZ).date()
     rows = run_select(
         f"""
@@ -68,6 +69,7 @@ def collect_tasks(now: datetime) -> list[eng.Reminder]:
 
 def collect_habits(now: datetime) -> list[eng.Reminder]:
     """Alertas dos hábitos agendados para o dia da semana de hoje e ainda sem check-in hoje."""
+    # Filtra apenas hábitos agendados para o dia da semana atual e já traz se houve check-in hoje.
     hoje = now.astimezone(SP_TZ).date()
     rows = run_select(
         """
@@ -98,6 +100,7 @@ def collect_google(now: datetime) -> list[eng.Reminder]:
     from agents.kaguya import gcal
 
     hoje = now.astimezone(SP_TZ).date()
+    # Exclui os calendários espelhados da própria Makima e o de Hábitos para não duplicar push.
     eventos = gcal.list_events(
         hoje.isoformat(),
         (hoje + timedelta(days=1)).isoformat(),
@@ -113,6 +116,7 @@ def collect_summary(now: datetime) -> list[eng.Reminder]:
     hoje = now.astimezone(SP_TZ).date()
     dados = list_tasks_today(only_chargeable=True)
     do_dia = dados.get("today", [])
+    # Ordena as tarefas do dia com horário para destacar apenas o primeiro compromisso no resumo.
     comhora = sorted(
         (t for t in do_dia if t.get("due_time")), key=lambda t: t["due_time"]
     )

@@ -46,6 +46,7 @@ def render_vault(rows: list[dict]) -> str:
         title = (r.get("title") or "").strip()
         if not title:
             continue
+        # Só transforma em link Markdown quando a URL é http(s) válida (evita links quebrados/javascript:)
         url = (r.get("url") or "").strip()
         label = f"[{title}]({url})" if url and url.startswith(("http://", "https://")) else title
         kind = _VAULT_TYPE_LABEL.get(r.get("type") or "", r.get("type") or "")
@@ -76,6 +77,7 @@ def _labels(cur, ids: list) -> dict:
         )
         for r in cur.fetchall():
             companions.setdefault(str(r["entry"]), []).append(f"@[{r['name']}](komi:{r['pid']})")
+    # Junta local e acompanhantes em uma linha só para diferenciar sessões no mesmo dia
     out = {}
     for i in ids:
         parts = [places.get(i, "")] if places.get(i) else []
@@ -85,6 +87,7 @@ def _labels(cur, ids: list) -> dict:
     return out
 
 
+# Configuração da tabela de sessões compartilhada com o motor genérico session_sync
 _SESSIONS = SessionTable("diary_entries", "movie_id", "watched_date", "review", labels=_labels)
 
 
@@ -101,6 +104,7 @@ def snapshot(cur, movie_id: str) -> dict | None:
     vault = render_vault([dict(r) for r in cur.fetchall()])
     return {
         "title": movie["title"] or "Sem título",
+        # Filme não tem resenha própria nem citações (reviews vivem nas sessões)
         "review": "",
         "sessions": snapshot_sessions(cur, _SESSIONS, movie_id),
         "quotes": None,

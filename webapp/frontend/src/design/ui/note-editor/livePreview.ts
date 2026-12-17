@@ -19,6 +19,7 @@ export interface EmbedInfo { title: string; preview: string }
 /** Um anexo (imagem ou PDF) pronto para mostrar: endereço que o navegador abre sem cabeçalho de autenticação (blob URL). */
 export interface AttachmentView { url: string; mime: string; name: string }
 
+// Opções da pré-visualização ao vivo: como resolver links, abrir itens e mostrar anexos.
 export interface LivePreviewOptions {
   /** A nota existe? (link para nota inexistente aparece tracejado). */
   resolveNote: (t: NoteTarget) => boolean
@@ -35,13 +36,20 @@ export interface LivePreviewOptions {
   attachment?: (path: string) => Promise<AttachmentView | null>
 }
 
+// Resultado da construção: decorações visíveis e as que ocultam texto (atômicas, o cursor pula).
 interface Built { deco: DecorationSet; atomic: DecorationSet }
 
+// Nomes amigáveis dos agentes exibidos nos chips de referência.
 const AGENT_LABEL: Record<string, string> = { kaguya: 'Kaguya', akane: 'Akane', frieren: 'Frieren', marin: 'Marin', mai: 'Mai', yato: 'Yato', kurisu: 'Kurisu' }
+// Rótulos legíveis dos tipos de entidade exibidos nos chips de referência.
 const TYPE_LABEL: Record<string, string> = { task: 'Tarefa', movie: 'Filme', book: 'Livro', anime: 'Anime', series: 'Série', trip: 'Viagem', note: 'Nota' }
+// Rótulos traduzidos para blocos de destaque (callouts) em Markdown.
 const CALLOUT_LABEL: Record<string, string> = { note: 'Nota', tip: 'Dica', info: 'Info', warning: 'Atenção', danger: 'Perigo', important: 'Importante', quote: 'Citação' }
+// Identifica URLs internas de tokens de agentes para não tratá-las como links comuns.
 const TOKEN_URL = /^(komi|kaguya|akane|frieren|marin|mai|yato|kurisu):/
+// Extensões reconhecidas como imagem em embeds `![[...]]`.
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i
+// Prefixo que identifica caminhos de anexos armazenados no cofre.
 const ATTACHMENT = /^anexos\//i
 
 /** Um único passe por linha: embed, wikilink, pessoa, referência de agente, marca-texto e #tag. */
@@ -56,8 +64,10 @@ const TOKEN_RE = new RegExp([
 
 // ── widgets ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Namespace XML usado para criar elementos SVG do checkbox.
 const svgNs = 'http://www.w3.org/2000/svg'
 
+// Widget de checkbox interativo que substitui `[ ]`/`[x]` em listas de tarefas.
 class CheckboxWidget extends WidgetType {
   constructor(readonly checked: boolean) { super() }
   eq(other: CheckboxWidget) { return other.checked === this.checked }
@@ -97,6 +107,7 @@ export function toggleTaskAt(view: EditorView, pos: number): boolean {
   return true
 }
 
+// Widget simples que renderiza um span de texto com classe CSS específica.
 class TextWidget extends WidgetType {
   constructor(readonly cls: string, readonly text: string) { super() }
   eq(other: TextWidget) { return other.cls === this.cls && other.text === this.text }
@@ -104,6 +115,7 @@ class TextWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+// Widget que renderiza chips de menção de pessoa ou referência a outro agente.
 class ChipWidget extends WidgetType {
   constructor(readonly kind: 'person' | 'ref', readonly label: string, readonly agent = '', readonly type = '', readonly id = '') { super() }
   eq(o: ChipWidget) { return o.kind === this.kind && o.label === this.label && o.agent === this.agent && o.type === this.type && o.id === this.id }
@@ -129,6 +141,7 @@ class ChipWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+// Widget que renderiza embeds de notas, imagens ou anexos PDF (`![[...]]`).
 class EmbedWidget extends WidgetType {
   constructor(
     readonly target: string,
@@ -164,6 +177,7 @@ class EmbedWidget extends WidgetType {
     cap.className = 'nb-embed-cap'
     cap.textContent = `${this.target} · carregando…`
     fig.append(art, cap)
+    // Marca o anexo como ausente e mostra o motivo.
     const missing = (text: string) => { fig.classList.add('is-missing'); cap.textContent = text }
     open(this.target).then((a) => {
       if (!a) { missing(`${this.target} · anexo não encontrado`); return }
@@ -212,6 +226,7 @@ class EmbedWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+// Widget que substitui linhas horizontais Markdown por um separador visual.
 class RuleWidget extends WidgetType {
   eq() { return true }
   toDOM() { const s = document.createElement('span'); s.className = 'nb-hr'; return s }
@@ -225,9 +240,11 @@ export function colorClass(kind: 'text' | 'bg', color: string): string {
 
 // Inline mínimo dentro da célula da tabela: **negrito**, _itálico_, `código`, ==marca-texto== e as cores
 // (<span style="color:#…">/<mark style="background:#…">). Só nós de texto: sem innerHTML.
+// Desenha formatação em linha (negrito, itálico, código, destaque, cor) dentro de um elemento.
 function inlineInto(parent: HTMLElement, text: string) {
   for (const part of text.split(/(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`|==[^=]+==|<(?:span|mark) style="[^"\n]*">[^<\n]*<\/(?:span|mark)>)/g)) {
     if (!part) continue
+    // Cria um elemento com texto seguro (textContent, nunca HTML) e o adiciona.
     const wrap = (tag: string, cls: string, inner: string) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = inner; parent.append(el) }
     const color = part.startsWith('<') ? findColorSpans(part)[0] : undefined
     if (color) {
@@ -243,11 +260,13 @@ function inlineInto(parent: HTMLElement, text: string) {
   }
 }
 
+// Quebra uma linha de tabela Markdown em células (respeita `\|` como barra literal).
 function splitRow(row: string): string[] {
   const cells = row.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/)
   return cells.map((c) => c.trim().replace(/\\\|/g, '|'))
 }
 
+// Widget que renderiza tabelas Markdown como HTML interativo fora do cursor.
 class TableWidget extends WidgetType {
   constructor(readonly src: string) { super() }
   eq(o: TableWidget) { return o.src === this.src }
@@ -276,33 +295,44 @@ class TableWidget extends WidgetType {
 
 // ── construção das decorações ──────────────────────────────────────────────────────────────────────────────────
 
+// Decoração que esconde um trecho (marcadores de Markdown fora da linha ativa).
 const HIDE = Decoration.replace({})
+// Marcas internas de identificação (<!--x:id-->) que não devem aparecer.
 const ID_MARK_RE = /[ \t]*<!--[a-z]:[\w-]+-->/g
+// Atalhos para criar decorações de trecho e de linha.
 const mark = (cls: string, attributes?: Record<string, string>) => Decoration.mark({ class: cls, attributes })
+// Cria uma decoração de linha com a classe CSS informada.
 const lineDeco = (cls: string) => Decoration.line({ class: cls })
 
+// Percorre a árvore sintática e monta as decorações: o que o cursor toca fica cru; o resto, renderizado.
 function build(state: EditorState, opts: LivePreviewOptions): Built {
   const doc = state.doc
   const tree = ensureSyntaxTree(state, doc.length, 120) ?? syntaxTree(state)
   const sel = state.selection.ranges
+  // A seleção toca neste intervalo?
   const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from)
+  // A linha deste ponto contém o cursor/seleção?
   const activeLine = (pos: number) => { const l = doc.lineAt(pos); return touches(l.from, l.to) }
 
   const deco: Range<Decoration>[] = []
   const hidden: Range<Decoration>[] = []
+  // Esconde um trecho (e o registra como atômico).
   const hide = (from: number, to: number) => {
     if (to <= from) return
     const r = HIDE.range(from, to)
     deco.push(r)
     hidden.push(r)
   }
+  // Mostra o marcador de sintaxe esmaecido.
   const syntax = (from: number, to: number) => { if (to > from) deco.push(mark('nb-syntax').range(from, to)) }
+  // Aplica uma classe a cada linha do intervalo (com classe extra opcional).
   const lines = (from: number, to: number, cls: string, fn?: (n: number) => string | null) => {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
       const extra = fn?.(n)
       deco.push(lineDeco(extra ? `${cls} ${extra}` : cls).range(doc.line(n).from))
     }
   }
+  // Este ponto está dentro de código? (dentro dele nada é interpretado)
   const inCode = (pos: number) => {
     for (let n: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(pos, 1); n; n = n.parent) {
       if (n.name === 'InlineCode' || n.name === 'FencedCode' || n.name === 'CodeBlock') return true
@@ -514,6 +544,7 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
   return { deco: Decoration.set(deco, true), atomic: Decoration.set(hidden, true) }
 }
 
+/** Extensão do CodeMirror: renderiza o Markdown ao vivo, mostrando o texto cru só onde o cursor está. */
 export function livePreview(opts: LivePreviewOptions): Extension {
   const field = StateField.define<Built>({
     create: (state) => build(state, opts),

@@ -1,5 +1,6 @@
 // Tipos do Caderno da Kurisu — espelham as respostas de /api/kurisu (webapp/backend/routers/kurisu.py).
 
+// Resumo de uma nota para listagens, busca e árvore.
 export interface NoteSummary {
   id: string
   path: string
@@ -16,11 +17,15 @@ export interface NoteSummary {
   sync?: 'synced' | 'pending' | null
 }
 
+// Entrada do sumário (headings H1-H3) com posição no texto.
 export interface OutlineEntry { level: 1 | 2 | 3; text: string; from: number }
 
+// Pessoa da Komi citada na nota.
 export interface NotePerson { id: string; name: string }
+// Referência a entidade de outro agente citada na nota.
 export interface NoteRef { agent: string; entity_type: string; entity_id: string; label: string }
 
+// Nota completa com corpo markdown, hash de controle e metadados.
 export interface Note extends NoteSummary {
   body_md: string
   /** SHA-256 do texto: é o `base_hash` da próxima gravação. */
@@ -34,18 +39,25 @@ export interface Note extends NoteSummary {
   refs: NoteRef[]
 }
 
+// Nota na lixeira com data de exclusão.
 export interface TrashedNote extends NoteSummary { deleted_at: string }
 
 // ── IA da Kurisu (fatia 6) ──
+// Nota citada como fonte em uma resposta da IA.
 export interface AskSource { n: number; note_id: string; title: string; path: string }
+// Resposta de pergunta feita à IA sobre o caderno.
 export interface AskResult { status: 'ok'; found: boolean; answer: string; sources: AskSource[] }
+// Ações de IA disponíveis para operar sobre uma nota.
 export type AiAction = 'summary' | 'links' | 'tags' | 'tasks'
+// Campos comuns a todas as propostas geradas pela IA.
 interface ProposalBase { status: 'ok'; note_id: string; base_hash: string; empty: boolean }
+// Proposta estruturada retornada pela IA conforme a ação solicitada.
 export type AiProposal =
   | (ProposalBase & { action: 'summary'; summary: string })
   | (ProposalBase & { action: 'links'; links: Array<{ note_id: string; title: string; path: string; reason: string }> })
   | (ProposalBase & { action: 'tags'; tags: string[] })
   | (ProposalBase & { action: 'tasks'; tasks: Array<{ title: string; due: string | null }> })
+// Resultado ao aceitar uma proposta da IA (nota atualizada, tarefas criadas ou conflito).
 export type AiAcceptResult =
   | { status: 'ok'; note: Note }
   | { status: 'ok'; created: string[]; failed: string[] }
@@ -65,12 +77,14 @@ export interface TreeNode {
   space?: NoteSpace | null; effective_space?: NoteSpace
 }
 
+// Árvore completa de pastas, tags e contadores da barra lateral.
 export interface Tree {
   folders: TreeNode[]
   tags: TreeNode[]
   counts: { all: number; root: number; untagged: number; trash: number }
 }
 
+// Payload da tela inicial do Caderno (recentes, fixadas e totais).
 export interface HomePayload {
   recent: NoteSummary[]
   pinned: NoteSummary[]
@@ -87,10 +101,14 @@ export interface GraphPayload {
   truncated: boolean
 }
 
+// Resultado de busca textual com trecho destacado.
 export interface SearchHit { note: NoteSummary; snippet: string }
+// Resultado leve para troca rápida de notas (quick switcher).
 export interface QuickHit { id: string; title: string; path: string }
 
+// Metadados de uma versão salva no histórico da nota.
 export interface VersionRow { id: string; source: string; created_at: string; words: number; title: string }
+// Versão completa do histórico incluindo o texto markdown.
 export interface VersionFull { id: string; source: string; created_at: string; body_md: string }
 
 /** Resposta de salvar o texto: gravou, ou a nota mudou em outro lugar e o texto foi para uma cópia. */
@@ -98,6 +116,7 @@ export type SaveResult =
   | { status: 'ok'; note: Note; /** Palavras escritas hoje, já contando esta gravação (só gravações da pessoa). */ today_words?: number }
   | { status: 'conflict'; copy: NoteSummary; note: Note; message?: string }
 
+// Filtro ativo para listagem de notas na barra lateral.
 export type NoteFilter =
   | { kind: 'all' }
   | { kind: 'root' }
@@ -111,24 +130,33 @@ export type NoteFilter =
 /** Nota citada por outra: o que o painel Conexões mostra. */
 export interface NoteBrief { id: string; title: string; path: string; folder: string; updated_at: string }
 
+// Grupo de backlinks vindos de uma mesma nota de origem.
 export interface BacklinkGroup {
   note: NoteBrief
   links: Array<{ kind: 'wikilink' | 'embed'; heading: string | null; context: string }>
 }
 
+// Menção não linkada encontrada no texto de outra nota.
 export interface UnlinkedMention { start: number; end: number; text: string; context: string }
+// Grupo de menções não linkadas agrupadas por nota de origem.
 export interface UnlinkedGroup { note: NoteBrief & { content_hash: string }; mentions: UnlinkedMention[] }
 
 /** Sugestão do `[[`: `insert` é o que vai entre os colchetes (o caminho completo quando o nome é repetido). */
 export interface NoteSuggestion extends NoteBrief { name: string; insert: string; ambiguous: boolean }
 
+// Modelo de nota disponível para criação a partir de template.
 export interface TemplateItem extends NoteBrief { name: string; preview: string }
 
+// Contagem de links e notas reescritos após renomear ou mover uma nota.
 export interface RenameResult { rewritten_links: number; rewritten_notes: number }
+// Resultado de sincronizar o nome do arquivo com o título da nota.
 export interface SyncNameResult extends RenameResult { renamed: boolean; note: Note }
 
+// Pessoa sugerida no autocompletar `@` (vinda da Komi).
 export interface PersonSuggestion { id: string; name: string; relationship: string | null; avatar_url: string | null; alias: string | null }
+// Provedor de referências disponível no autocompletar `/`.
 export interface RefProvider { key: string; aliases: string[]; label: string; hint: string }
+// Item retornado na busca de referências de outros agentes.
 export interface RefResult {
   agent: string; entity_type: string; entity_id: string; label: string
   sublabel: string | null; cover_url: string | null; deep_link: string | null; token: string
@@ -161,7 +189,9 @@ export interface SyncMerge { id: number; note_id: string; title: string; path: s
 /** `new | changed | moved | trashed` sobem; `pull | moved_remote | deleted_remote` descem; `import` é arquivo novo no repositório;
  *  `link` junta nota e arquivo de mesmo nome; `both` mudou nos dois lados; `skipped` não entra. */
 export type SyncState = 'new' | 'changed' | 'moved' | 'trashed' | 'pull' | 'moved_remote' | 'deleted_remote' | 'import' | 'link' | 'both' | 'skipped'
+// Item pendente de sincronização entre o Caderno e o repositório Git.
 export interface PendingItem { note_id: string | null; path: string; title: string; state: SyncState; reason?: string | null }
+// Entrada do histórico de execuções de sincronização Git.
 export interface SyncHistoryEntry {
   at: string; status: 'ok' | 'error'
   summary?: Record<string, number>; message?: string
@@ -174,12 +204,16 @@ export interface SyncPreview {
   remote_notes: number; local_notes: number
   attachments: { push: number; pull: number }
 }
+// Resultado da conexão ou desconexão do espelho Git.
 export interface SyncConnectResult { enabled: boolean; message: string; remote_notes?: number; local_notes?: number }
 
+// Texto e hash de uma seção vinculada a item de outro agente.
 export interface ItemText { status: 'ok'; note_id: string | null; text: string; hash: string }
 
+// Seções suportadas em notas vinculadas a itens de agentes.
 export type ItemSection = 'resenha' | 'sessao' | 'anotacoes'
 
+// Resultado de salvar uma seção vinculada (sucesso ou conflito).
 export type SectionResult =
   | { status: 'ok'; note_id: string; text: string; hash: string; warnings: string[] }
   | { status: 'conflict'; note_id: string; text: string; hash: string; copy: NoteSummary; message: string }

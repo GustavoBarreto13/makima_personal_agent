@@ -17,6 +17,7 @@ import { AGENT_META, matchAgent, refIcon } from '../lib/refs'
 import { violetApi } from '../violetApi'
 import type { RefProvider } from '../types'
 
+// Item exibido na lista suspensa de sugestões (`@` ou `/`).
 interface Item {
   key: string
   label: string
@@ -28,8 +29,10 @@ interface Item {
   insert: () => Promise<string> | string
 }
 
+// Estado do menu de sugestões aberto com o gatilho casado e o índice selecionado.
 interface Open { match: MentionMatch; items: Item[]; index: number; title: string; empty?: string }
 
+// Métodos imperativos expostos via ref pelo SmartTextarea.
 export interface SmartTextareaHandle {
   /** Foca o campo: ``true`` (padrão) põe o cursor no fim; um número põe o cursor nessa posição. */
   focus: (at?: boolean | number) => void
@@ -38,6 +41,7 @@ export interface SmartTextareaHandle {
   el: HTMLTextAreaElement | null
 }
 
+// Props aceitas pelo componente SmartTextarea.
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & {
   value: string
   onChange: (value: string) => void
@@ -47,12 +51,15 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'val
   triggers?: ('@' | '/')[]
 }
 
+// Cache em memória da lista de provedores de referência do gatilho `/`.
 let providersCache: RefProvider[] | null = null
+// Carrega e memoriza os provedores de referência disponíveis na API da Violet.
 async function providers(): Promise<RefProvider[]> {
   if (!providersCache) providersCache = await violetApi.refProviders().catch(() => [])
   return providersCache ?? []
 }
 
+// Textarea autoajustável com suporte a chips visuais e autocompletar de `@` e `/`.
 export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function SmartTextarea(
   { value, onChange, onKeyDown, triggers = ['@', '/'], className, ...rest }, ref,
 ) {
@@ -65,6 +72,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
   const disp = useRef<{ raw: string; d: Display }>({ raw: value, d: toDisplay(value) })
   if (disp.current.raw !== value) disp.current = { raw: value, d: toDisplay(value) }
   const shown = disp.current.d
+  // Converte o texto de exibição de volta para tokens e notifica o pai.
   const emit = useCallback((d: Display) => {
     const raw = fromDisplay(d)
     disp.current = { raw, d }
@@ -86,6 +94,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
     }
   })
 
+  // Detecta gatilhos `@` ou `/` na posição do cursor e popula as sugestões.
   const detect = useCallback((text: string, caret: number) => {
     const match = findMention(text, caret, triggers)
     const my = ++seq.current
@@ -150,6 +159,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
     })
   }, [triggers])
 
+  // Aplica a sugestão selecionada no texto e reposiciona o cursor.
   const pick = useCallback(async (item: Item) => {
     if (!open || !area.current) return
     const caret = area.current.selectionStart
@@ -194,6 +204,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
     },
   }), [emit, detect])
 
+  // Trata navegação no menu de sugestões e remoção inteira de chips via teclado.
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (open && open.items.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

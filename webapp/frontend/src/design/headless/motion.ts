@@ -22,6 +22,7 @@ export function useExit(ref: RefObject<HTMLElement | null>, onDone: () => void, 
   const done = useRef(onDone)
   done.current = onDone
   const pending = useRef(false)
+  // Dispara a animação de saída e executa `onDone` ao término da duração do token.
   const close = useCallback(() => {
     if (pending.current) return
     const ms = motionMs(ref.current, token)
@@ -59,6 +60,7 @@ export function useIndicator(ref: RefObject<HTMLElement | null>, active: unknown
   useLayoutEffect(() => {
     const root = ref.current
     if (!root) return
+    // Mede a posição e largura do item ativo e atualiza as variáveis CSS do indicador.
     const measure = () => {
       const item = root.querySelector<HTMLElement>('[aria-selected="true"],[aria-pressed="true"]')
       if (!item) { root.removeAttribute('data-ds-ind'); return }

@@ -15,6 +15,7 @@ export type AiringStatus = 'no_ar' | 'finalizado' | 'nao_lancado'
 
 // ── o que o servidor devolve ─────────────────────────────────────────────────
 
+// Formato bruto de anime retornado pela API da Marin.
 export interface ApiAnime {
   id: string
   mal_id: number | null
@@ -49,6 +50,7 @@ export interface ApiAnime {
   rewatch_dates?: string[] | null
 }
 
+// Registro bruto de sessão assistida retornado pela API.
 export interface ApiLog {
   id: string
   anime_id: string
@@ -66,6 +68,7 @@ export interface ApiLog {
   poster_url?: string | null
 }
 
+// Episódio bruto de anime retornado pela API.
 export interface ApiEpisode {
   id: string
   number: number
@@ -78,6 +81,7 @@ export interface ApiEpisode {
   watched_date: string | null
 }
 
+// Item bruto da grade de próximos episódios retornado pela API.
 export interface ApiScheduleItem {
   anime_id: string
   anime_title: string
@@ -89,6 +93,7 @@ export interface ApiScheduleItem {
   airing_status?: string | null
 }
 
+// Lista personalizada bruta de animes retornada pela API.
 export interface ApiList {
   id: string
   name: string
@@ -98,6 +103,7 @@ export interface ApiList {
   count: number | null
 }
 
+// Item bruto pertencente a uma lista personalizada de animes.
 export interface ApiListItem {
   id: string
   title: string
@@ -107,6 +113,7 @@ export interface ApiListItem {
   position: number | null
 }
 
+// Payload bruto da tela inicial retornado pela API.
 export interface ApiHome {
   last_session: { anime: ApiAnime; log: { id: string; watched_date: string }; next_episode: ApiEpisode | null } | null
   currently_watching: ApiAnime[] | null
@@ -122,6 +129,7 @@ export interface ApiHome {
 
 // ── o que as telas usam ──────────────────────────────────────────────────────
 
+// Anime normalizado para uso nas telas da Marin.
 export interface Anime {
   id: string
   malId: number | null
@@ -184,6 +192,7 @@ export interface Session {
   poster: string | null
 }
 
+// Episódio normalizado de um anime com status de exibição e visualização.
 export interface Episode {
   id: string
   number: number
@@ -194,6 +203,7 @@ export interface Episode {
   watchedDate: string | null
 }
 
+// Episódio futuro normalizado para a agenda de estreias.
 export interface ScheduleItem {
   animeId: string
   title: string
@@ -206,6 +216,7 @@ export interface ScheduleItem {
   at: string | null
 }
 
+// Lista personalizada normalizada de animes.
 export interface AnimeList {
   id: string
   name: string
@@ -216,6 +227,7 @@ export interface AnimeList {
   hue: number | null
 }
 
+// Item normalizado dentro de uma lista personalizada de animes.
 export interface AnimeListItem {
   id: string
   title: string
@@ -225,6 +237,7 @@ export interface AnimeListItem {
   position: number | null
 }
 
+// Dados completos carregados na tela de detalhe de um anime.
 export interface AnimeDetailData {
   anime: Anime
   next: Episode | null
@@ -233,6 +246,7 @@ export interface AnimeDetailData {
   logs: Session[]
 }
 
+// Dados normalizados da tela inicial da Marin.
 export interface HomeData {
   last: { anime: Anime; date: string; next: Episode | null } | null
   watching: Anime[]
@@ -245,6 +259,7 @@ export interface HomeData {
   episodes7dPrev: number
 }
 
+// Resultado normalizado de busca externa no MyAnimeList/Jikan.
 export interface SearchResult {
   malId: number
   title: string
@@ -259,6 +274,7 @@ export interface SearchResult {
   localId: string | null
 }
 
+// Resultado bruto de busca externa retornado pela API.
 export interface ApiSearchResult {
   mal_id: number
   title: string
@@ -273,11 +289,13 @@ export interface ApiSearchResult {
   local_id?: string
 }
 
+// Tag cadastrada com contagem de animes associados.
 export interface TagEntry {
   name: string
   count: number
 }
 
+// Resultado da sincronização do catálogo com o MyAnimeList.
 export interface SyncResult {
   ok: boolean
   full: boolean

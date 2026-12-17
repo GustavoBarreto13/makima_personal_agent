@@ -5,8 +5,10 @@
 
 import type { Task } from '../types'
 
+// Zona de soltura relativa à linha alvo: antes, depois ou como subtarefa.
 export type DropZone = 'before' | 'after' | 'child'
 
+// Payload enviado ao servidor para mover ou reordenar uma tarefa na árvore.
 export interface MoveBody { new_parent_id: number | null; after_id?: number | null; before_id?: number | null }
 
 /** Acha uma tarefa em qualquer nível da árvore. */

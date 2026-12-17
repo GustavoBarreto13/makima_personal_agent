@@ -5,13 +5,18 @@
 
 import { systemClock, type Clock } from './ports'
 
+// Abreviações dos meses do ano em português.
 export const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'] as const
+// Nomes completos dos meses do ano em português.
 export const MONTHS_LONG = [
   'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
 ] as const
+// Nomes completos dos dias da semana em português.
 export const WEEKDAYS_LONG = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'] as const
+// Abreviações dos dias da semana em português.
 export const WEEKDAYS_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'] as const
 
+// Preenche um número com zero à esquerda até 2 dígitos.
 export const pad2 = (n: number): string => String(n).padStart(2, '0')
 
 // ── datas (partes locais, nunca UTC) ─────────────────────────────────────────
@@ -52,6 +57,7 @@ export function diffDays(a: string, b: string): number {
 
 // ── números ──────────────────────────────────────────────────────────────────
 
+// Formata número no padrão pt-BR com casas decimais fixas.
 export function fmtNumber(n: number, decimals = 0): string {
   return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
 }
@@ -144,6 +150,7 @@ export function fromFiveScale(value: number, sourceMax: number): number {
 
 // ── atalhos: padrão Windows (Ctrl); só em macOS vira ⌘ ───────────────────────
 
+// Plataforma do sistema para exibir atalhos de teclado.
 export type Platform = 'mac' | 'other'
 
 /** 'mod+k' → "Ctrl+K" (Windows/Linux) ou "⌘K" (macOS). Outras teclas viram rótulo legível. */

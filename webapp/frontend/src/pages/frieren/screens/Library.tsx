@@ -211,6 +211,7 @@ function WishlistRow({ book }: { book: Book }) {
 /** Wishlist: livros para comprar (só lista; não há grade de capas aqui). */
 export function Wishlist() {
   const frieren = useFrieren()
+  // Recorte do catálogo contendo apenas os livros com status wishlist.
   const books = useMemo(() => frieren.books.filter((b) => b.status === 'wishlist'), [frieren.books])
   const schema = useMemo(() => makeWishlistSchema(books), [books])
   const c = useCollection(schema, books, { today: frieren.today })

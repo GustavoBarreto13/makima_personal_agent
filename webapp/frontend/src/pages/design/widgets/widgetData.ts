@@ -3,9 +3,12 @@
 
 import type { IconName } from '../../../design'
 
+// Letras iniciais dos dias da semana (domingo a sábado).
 export const DOW_LETTER = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const
+// Abreviações dos dias da semana em português.
 export const DOW_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'] as const
 
+// Estados visuais simulados pelos mockups de widget.
 export type WidgetState = 'normal' | 'empty' | 'loading' | 'login' | 'stale'
 
 /** "HH:MM" local de agora — o rodapé "atualizado às". */
@@ -14,10 +17,12 @@ export function nowHM(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+// Formata um valor numérico em reais (BRL).
 export const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 // ── Tarefas: uma lista mestra e QUALQUER fonte que o usuário escolher ─────────────────────────────────
 
+// Tarefa fictícia usada nos mockups de widget da Kaguya.
 export interface WTask {
   id: string
   title: string
@@ -33,6 +38,7 @@ export interface WTask {
   myDay?: boolean
 }
 
+// Lista mestra de tarefas fictícias para os widgets.
 export const TASKS: WTask[] = [
   { id: 't1', title: 'Pagar o boleto da internet', time: null, prio: 3, due: -1, project: 'Casa', tags: ['contas'], myDay: true },
   { id: 't2', title: 'Responder o e-mail da Bia', time: null, prio: 2, due: -2, project: 'Cliente X', tags: [] },
@@ -50,8 +56,10 @@ export const TASKS: WTask[] = [
   { id: 't14', title: 'Orçamento da reforma (aguardando)', time: null, prio: 1, due: 4, project: 'Casa', tags: [], waiting: true },
 ]
 
+// Categorias de origem de tarefas disponíveis no seletor do widget.
 export type SourceGroup = 'Visões' | 'Listas' | 'Filtros salvos' | 'Tags'
 
+// Definição de uma fonte de tarefas filtrável no widget.
 export interface WSource {
   id: string
   group: SourceGroup
@@ -76,6 +84,7 @@ export const SOURCES: WSource[] = [
   { id: 'g-estudo', group: 'Tags', label: '#estudo', icon: 'tag', route: 'GET /api/tasks/by-tag', match: (t) => t.tags.includes('estudo') },
 ]
 
+// Busca uma fonte pelo identificador, retornando a primeira como fallback.
 export const sourceById = (id: string) => SOURCES.find((s) => s.id === id) ?? SOURCES[0]
 
 /** Rótulo do vencimento: "Ontem", "seg", "Hoje", "Amanhã", "qui"… */
@@ -95,10 +104,13 @@ export function tasksOf(source: WSource): WTask[] {
 
 // ── Agenda (tarefas + Calendar Hub + aniversários da Komi) ────────────────────────────────────────────
 
+// Tipos de item exibidos no widget de agenda.
 export type AgendaKind = 'event' | 'task' | 'birthday' | 'bill' | 'session'
 
+// Rótulos legíveis para cada tipo de item da agenda.
 export const KIND_LABEL: Record<AgendaKind, string> = { task: 'Tarefas', event: 'Eventos', birthday: 'Aniversários', bill: 'Finanças', session: 'Cinema' }
 
+// Item fictício exibido na lista de agenda do widget.
 export interface AgendaItem {
   id: string
   title: string
@@ -111,8 +123,10 @@ export interface AgendaItem {
   day: number
 }
 
+// Matizes OKLCH de referência de cada agente.
 export const HUE = { kaguya: 250, nami: 52, frieren: 184, violet: 300, akane: 15, marin: 350, mai: 285, komi: 150 } as const
 
+// Itens fictícios da agenda distribuídos nos próximos dias.
 export const AGENDA: AgendaItem[] = [
   { id: 'a1', title: 'Revisar a proposta do cliente', kind: 'task', time: '09:00', hue: HUE.kaguya, day: 0 },
   { id: 'a2', title: 'Reunião de alinhamento', kind: 'event', time: '10:30', hue: HUE.kaguya, day: 0 },
@@ -124,6 +138,7 @@ export const AGENDA: AgendaItem[] = [
   { id: 'a8', title: 'Aniversário do Pai', kind: 'birthday', time: null, hue: HUE.komi, day: 6 },
 ]
 
+// Dia da agenda com deslocamento, dia da semana, número do dia e itens filtrados.
 export interface AgendaDay {
   offset: number
   dow: number
@@ -140,6 +155,7 @@ export function agendaDays(count: number, kinds: ReadonlySet<AgendaKind>): Agend
   })
 }
 
+// Nome do mês atual capitalizado em português.
 export function monthLabel(): string {
   const m = new Date().toLocaleDateString('pt-BR', { month: 'long' })
   return m.charAt(0).toUpperCase() + m.slice(1)
@@ -150,6 +166,7 @@ export function monthLabel(): string {
 /** done = feito · miss = não feito · off = fora da agenda · pending = hoje, ainda aberto · future. */
 export type CellState = 'done' | 'miss' | 'off' | 'pending' | 'future'
 
+// Hábito fictício usado nos mockups de widget de hábitos.
 export interface WHabit {
   id: string
   name: string
@@ -165,6 +182,7 @@ export interface WHabit {
   recentTotal: number
 }
 
+// Lista de hábitos fictícios para os widgets.
 export const HABITS: WHabit[] = [
   { id: 'h1', name: 'Meditar', icon: 'sparkles', hue: 290, pattern: 'ddmddmp', consistency: 72, recentDone: 10, recentTotal: 14 },
   { id: 'h2', name: 'Dormir cedo', icon: 'moon', hue: 270, pattern: 'dddmddp', consistency: 64, recentDone: 9, recentTotal: 14 },
@@ -185,6 +203,7 @@ export function weekCells(h: WHabit, todayDow: number, checkedToday: boolean): C
 
 // ── Makima (chat geral, Hermes) ───────────────────────────────────────────────────────────────────────
 
+// Exemplo de conversa e atalhos rápidos do widget da Makima.
 export const CHAT = {
   you: 'gastei 42 no mercado',
   reply: 'Lancei R$ 42,00 em Supermercado (Nubank). Quer que eu finalize a lista de compras?',
@@ -194,8 +213,10 @@ export const CHAT = {
 
 // ── Frieren (leitura) ─────────────────────────────────────────────────────────────────────────────────
 
+// Unidade de progresso de leitura suportada nos widgets da Frieren.
 export type ReadUnit = 'pages' | 'chapters' | 'volumes'
 
+// Livro ou mangá fictício em andamento para o widget de leitura.
 export interface WBook {
   id: string
   title: string
@@ -208,20 +229,25 @@ export interface WBook {
   steps: number[]
 }
 
+// Abreviações das unidades de leitura exibidas nos botões rápidos.
 export const UNIT_ABBR: Record<ReadUnit, string> = { pages: 'pág.', chapters: 'cap.', volumes: 'vol.' }
 
+// Livros fictícios exibidos no widget da Frieren.
 export const BOOKS: WBook[] = [
   { id: 'b1', title: 'Duna', author: 'Frank Herbert', unit: 'pages', pos: 212, total: 680, hue: 70, steps: [10, 25] },
   { id: 'b2', title: 'Vagabond', author: 'Takehiko Inoue', unit: 'chapters', pos: 87, total: 327, hue: 25, steps: [1, 5] },
   { id: 'b3', title: 'Sapiens', author: 'Yuval Noah Harari', unit: 'chapters', pos: 7, total: 20, hue: 150, steps: [1] },
 ]
 
+// Resumo fictício de sequência e meta diária de leitura.
 export const READING = { streak: 12, todayPages: 18, goalPages: 30 }
 
 // ── Sugestões de outros agentes ───────────────────────────────────────────────────────────────────────
 
+// Dados fictícios da sessão de foco ativa e meta diária.
 export const FOCUS = { task: 'Revisar a proposta do cliente', minutes: 25, todayMin: 100, sessions: 4, goalMin: 120 }
 
+// Dados fictícios de saldo livre e próximas contas da Nami.
 export const PLAN = {
   livre: 1248.5,
   perDay: 83.2,
@@ -232,17 +258,20 @@ export const PLAN = {
   ],
 }
 
+// Episódios fictícios em andamento para o widget de animes/séries.
 export const WATCH = [
   { id: 'w1', title: 'Frieren', where: 'Ep. 12 de 28', next: 'próximo sex 12:00', hue: HUE.marin, pos: 12, total: 28 },
   { id: 'w2', title: 'Severance', where: 'T2 · Ep. 5 de 10', next: 'próximo sex', hue: HUE.mai, pos: 5, total: 10 },
 ]
 
+// Padrão semanal e sugestão fictícia para o widget do diário (Violet).
 export const DIARY = {
   /** Últimos 7 dias escritos (domingo → sábado), como a força da escrita da Violet. */
   pattern: 'dmddmdp',
   counsel: 'Você escreveu mais à noite esta semana. Que tal registrar uma coisa boa do dia?',
 }
 
+// Aniversário próximo e contatos pendentes para o widget da Komi.
 export const PEOPLE = {
   birthday: { name: 'Bia', inDays: 1, turns: 30 },
   hello: [
@@ -254,6 +283,7 @@ export const PEOPLE = {
 
 // ── Cinema (Akane): filme de hoje, sorteado da watchlist ──────────────────────────────────────────────────
 
+// Filme fictício da watchlist usado no widget da Akane.
 export interface WMovie { id: string; title: string; year: number; runtime: number; genre: string; hue: number }
 
 /** Filmes com status 'watchlist' (GET /api/movies/watchlist). Dado fictício. */

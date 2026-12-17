@@ -63,6 +63,7 @@ def main(apply: bool = False) -> dict:
     result = {"apply": apply, "colunas_a_criar": missing, "watchlist_datas": 0,
               "tmdb_a_enriquecer": 0, "tmdb_enriquecidos": 0, "tmdb_falhas": 0}
 
+    # Passo 1: garante a existência das colunas novas apenas quando --apply está ativo
     if apply and missing:
         _create_columns()
         missing = []
@@ -77,6 +78,7 @@ def main(apply: bool = False) -> dict:
         )[0]["n"]
         return result
 
+    # Passo 2: backfill de watchlist_added_at usando created_at apenas para filmes ainda no "Quero ver"
     pending_watchlist = run_select(
         """
         SELECT COUNT(*) AS n FROM movies
@@ -92,6 +94,7 @@ def main(apply: bool = False) -> dict:
             """
         )
 
+    # Passo 3: seleciona filmes com tmdb_id cujo idioma ainda não foi consultado (NULL)
     to_enrich = run_select(
         """
         SELECT id, tmdb_id, title FROM movies
@@ -103,6 +106,7 @@ def main(apply: bool = False) -> dict:
     if not apply:
         return result
 
+    # Consulta TMDB sequencialmente com pausa para respeitar o rate limit da API
     for movie in to_enrich:
         details = _tmdb_get(f"/movie/{movie['tmdb_id']}", params={"language": _TMDB_LANG})
         if not details:

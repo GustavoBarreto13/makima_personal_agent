@@ -12,6 +12,7 @@ import { dayNumber, MONTHS_SHORT, parseISODate, pad2, isoDate } from './format'
 
 // ── contrato ─────────────────────────────────────────────────────────────────
 
+// Indicador numérico (KPI) exibido na grade de estatísticas.
 export interface StatsKpi {
   key: string
   label: string
@@ -28,12 +29,18 @@ export interface StatsKpi {
 
 /** ``mark`` destaca o dia no mapa de calor (ex.: Violet — dia com momento favorito). */
 export interface DailyPoint { date: string; value: number; mark?: boolean }
+// Ponto mensal (1..12) usado nos gráficos de barras por mês.
 export interface MonthlyPoint { month: number; value: number }
+// Faixa de contagem usada nos gráficos de distribuição.
 export interface DistributionBucket { bucket: string; count: number }
+// Item de ranking com rótulo, contagem e imagem opcional.
 export interface RankItem { label: string; count: number; image?: string }
+// Recorde ou destaque resumido para exibição em lista de recordes.
 export interface RecordItem { label: string; value: string; detail?: string }
+// Momento marcante do período para exibição em vitrine ou carrossel.
 export interface MomentItem { id: string | number; title: string; subtitle?: string; image?: string; rating?: number }
 
+// Contrato completo de estatísticas/Rewind consumido pelos componentes do Design System.
 export interface StatsPayload {
   period: { year: number; month?: number | null; label: string }
   previous?: { label: string } | null
@@ -50,6 +57,7 @@ export interface StatsPayload {
 
 // ── delta ────────────────────────────────────────────────────────────────────
 
+// Variação calculada entre o período atual e o anterior.
 export interface Delta {
   /** null = sem base de comparação. */
   value: number | null
@@ -57,6 +65,7 @@ export interface Delta {
   kind: 'percent' | 'absolute'
 }
 
+// Calcula a variação percentual ou absoluta e a direção entre dois valores.
 export function computeDelta(current: number, previous: number | null | undefined, absolute = false): Delta {
   const kind = absolute ? 'absolute' : 'percent'
   if (previous === null || previous === undefined || (!absolute && previous === 0)) return { value: null, direction: 'flat', kind }
@@ -68,6 +77,7 @@ export function computeDelta(current: number, previous: number | null | undefine
 
 // ── sequências (dias corridos) ───────────────────────────────────────────────
 
+// Maior sequência histórica e sequência atual de dias consecutivos.
 export interface Streaks { best: number; current: number }
 
 /** Maior sequência e sequência atual. A atual vale até ontem (hoje sem registro ainda não quebra). */
@@ -91,6 +101,7 @@ export function computeStreaks(dates: string[], today: string): Streaks {
 
 // ── mapa de calor: um bloco por mês, como o da Frieren ───────────────────────
 
+// Célula diária do mapa de calor com nível de intensidade e estado futuro.
 export interface HeatCell {
   date: string
   value: number
@@ -100,6 +111,7 @@ export interface HeatCell {
   mark?: boolean
 }
 
+// Bloco mensal do mapa de calor com células alinhadas por dia da semana.
 export interface HeatMonth {
   /** 0 = janeiro. */
   month: number
@@ -111,6 +123,7 @@ export interface HeatMonth {
 /** Limites dos níveis 1..4 (valor mínimo de cada nível). Cada domínio ajusta à sua unidade. */
 export type HeatThresholds = [number, number, number, number]
 
+// Mapeia um valor numérico para um nível de intensidade (0 a 4) conforme os limiares.
 export function heatLevel(value: number, t: HeatThresholds): 0 | 1 | 2 | 3 | 4 {
   if (value <= 0) return 0
   if (value < t[1]) return 1

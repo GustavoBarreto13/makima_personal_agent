@@ -190,6 +190,7 @@ export interface TimeBucket {
   excedeu: boolean
 }
 
+// Tempo livre calculado do dia separado em trabalho, geral e total.
 export interface FreeTime {
   works: boolean
   day_is_work?: boolean
@@ -200,6 +201,7 @@ export interface FreeTime {
   schedule?: { work: [number, number] | null; lunch: [number, number] | null; lunch_is_free: boolean; awake: [number, number] }
 }
 
+// Preferências padrão de expediente, almoço e janela de vigília.
 export interface SchedulePrefs {
   work_days: number[]   // ISO: 1 = segunda … 7 = domingo
   work_start: string    // "HH:MM"
@@ -211,6 +213,7 @@ export interface SchedulePrefs {
   sleep_time: string
 }
 
+// Exceção de expediente para um dia específico.
 export interface ScheduleOverride {
   day: string           // "YYYY-MM-DD"
   works: boolean
@@ -221,9 +224,12 @@ export interface ScheduleOverride {
 
 // ── Dependências, edição em massa, logbook, lixeira, templates (spec 075) ─────
 
+// Referência resumida de uma tarefa em relações de dependência.
 export interface DepRef { id: number; title: string; completed: boolean }
+// Dependências de uma tarefa (quem a bloqueia e quem ela bloqueia).
 export interface Dependencies { blocked_by: DepRef[]; blocking: DepRef[]; is_blocked: boolean }
 
+// Ações suportadas na edição em massa de tarefas.
 export type BulkAction =
   | 'complete' | 'reopen' | 'delete' | 'set_project' | 'set_priority' | 'set_due_date'
   | 'set_start_date' | 'add_tag' | 'remove_tag' | 'add_to_my_day' | 'remove_from_my_day'
@@ -231,12 +237,14 @@ export type BulkAction =
 /** Snapshot devolvido por POST /bulk e aceito por POST /bulk/undo (opaco para a tela). */
 export type BulkUndo = Record<string, unknown>
 
+// Página de tarefas concluídas com total e contagem agrupada por dia.
 export interface CompletedPage {
   items: Task[]
   total: number
   by_day: Record<string, number>
 }
 
+// Evento do histórico de atividades de uma tarefa.
 export interface ActivityEvent {
   kind: 'created' | 'completed' | 'reopened' | 'rescheduled' | 'my_day_in' | 'my_day_out' | 'deferred' | 'moved' | 'deleted' | 'restored'
   from_value: string | null
@@ -244,12 +252,16 @@ export interface ActivityEvent {
   at: string
 }
 
+// Tarefa na lixeira com nome da lista e número de subtarefas descendentes.
 export interface TrashItem extends Task { project_name: string; descendants: number }
 
+// Metadados de um template salvo de tarefa ou lista.
 export interface TemplateInfo { id: number; kind: 'task' | 'project'; name: string; context: WorkContext; created_at: string }
 
+// Contagem de tarefas abertas e totais associadas a uma tag.
 export interface TagCount { id: number; name: string; color: string | null; open_count: number; total_count: number }
 
+// Lista com revisão periódica vencida.
 export interface DueReviewProject {
   id: number
   name: string
@@ -312,6 +324,7 @@ export type FilterField =
   | 'assignee' | 'has_children' | 'recurring' | 'has_description' | 'my_day'
   // spec 075: espaço, grupo, adiar, bloqueio, estimativa, follow-up, pessoa aguardada e conclusão
   | 'type' | 'space' | 'group_id' | 'start_date' | 'deadline' | 'blocked' | 'duration_min' | 'follow_up_date' | 'waiting_person' | 'completed_at'
+// Operador lógico que combina as condições de uma smart-list.
 export type FilterCombinator = 'and' | 'or'
 
 // Uma condição da regra: {campo, operador, valor}. O valor varia por campo (ver DSL).
@@ -351,6 +364,7 @@ export interface GtdBuiltin {
   name: string
   icon: string
 }
+// Lista estática das smart-lists GTD built-in exibidas na sidebar.
 export const GTD_BUILTINS: GtdBuiltin[] = [
   { id: -2, key: 'next-actions', name: 'Próximas Ações', icon: 'zap' },
   { id: -3, key: 'waiting', name: 'Aguardando', icon: 'clock' },
@@ -363,6 +377,7 @@ export const GTD_BUILTINS: GtdBuiltin[] = [
 // As 6 decisões do wizard (FR-003) — mesmo vocabulário do backend (process_inbox_item).
 export type InboxDecision = 'next_action' | 'waiting' | 'someday' | 'schedule' | 'done' | 'trash'
 
+// Resposta da fila de processamento do Inbox.
 export interface InboxQueueResponse {
   items: Task[]
   total: number
@@ -372,6 +387,7 @@ export interface InboxQueueResponse {
 // Os 6 passos fixos do ritual, na ordem de exibição (mesmo vocabulário do backend).
 export type ReviewStep = 'inbox' | 'next_actions' | 'waiting' | 'lists' | 'calendar' | 'someday'
 
+// Metadados ordenados dos 6 passos da revisão semanal.
 export const REVIEW_STEPS: { key: ReviewStep; name: string; icon: string }[] = [
   { key: 'inbox', name: 'Inbox zero', icon: 'inbox' },
   { key: 'next_actions', name: 'Próximas ações', icon: 'zap' },
@@ -422,12 +438,14 @@ export interface CompleteReviewResult {
 // mas ambos acabam importados no mesmo arquivo.
 export type DateViewKey = 'all' | 'today' | 'tomorrow' | 'next7' | 'inbox'
 
+// Metadados de exibição de uma view fixa por data na sidebar.
 export interface DateViewMeta {
   key: DateViewKey
   name: string
   icon: string
 }
 
+// Views fixas por data exibidas no topo da sidebar.
 export const DATE_VIEWS: DateViewMeta[] = [
   { key: 'all', name: 'Todas', icon: 'list' },
   { key: 'today', name: 'Hoje', icon: 'sun' },
@@ -436,6 +454,7 @@ export const DATE_VIEWS: DateViewMeta[] = [
   { key: 'inbox', name: 'Inbox', icon: 'inbox' },
 ]
 
+// Contadores de tarefas abertas para cada view fixa por data.
 export type DateViewCounts = Record<DateViewKey, number>
 
 // Resposta de "abrir uma smart-list": tarefas + referências órfãs (tag/lista excluída).
@@ -575,6 +594,7 @@ export interface ExperimentLog {
 // Estado de um período na linha do tempo do experimento (aba "Check-ins").
 export type ExperimentPeriodState = 'done' | 'missed' | 'today' | 'future' | 'paused' | 'empty'
 
+// Um período da linha do tempo de check-ins de um experimento.
 export interface ExperimentPeriod {
   period_date: string          // "YYYY-MM-DD"
   state: ExperimentPeriodState
@@ -655,6 +675,7 @@ export interface ExperimentDue {
 }
 
 // ── Metas (spec 030) ───────────────────────────────────────────────────────────
+// Estado de uma meta (ativa ou encerrada).
 export type GoalStatus = 'active' | 'closed'
 // Desfecho da revisão (US3): atingida / não atingida / revisar.
 export type GoalOutcome = 'achieved' | 'missed' | 'revise'
@@ -699,6 +720,7 @@ export interface GoalLinkProvider {
   name: string
 }
 
+// Modo de atualização da métrica de progresso de uma meta.
 export type GoalMetricMode = 'manual' | 'auto'
 
 // Uma meta. As métricas de progresso são DERIVADAS (calculadas na leitura no backend). `metric_*`
@@ -987,6 +1009,7 @@ export interface FocusStatSession {
   cancel_reason: string | null
 }
 
+// Distribuição de minutos e sessões de foco por hora do dia.
 export interface FocusHourStats {
   hour: number             // 0..23
   completed_min: number
@@ -994,6 +1017,7 @@ export interface FocusHourStats {
   failed_n: number
 }
 
+// Resumo de desfechos (concluídas, canceladas, abandonadas) das sessões de foco.
 export interface FocusOutcomeStats {
   completed: number
   cancelled: number
@@ -1002,6 +1026,7 @@ export interface FocusOutcomeStats {
   avg_min_before_quit: number | null
 }
 
+// Item de ranking de tempo focado (por tarefa, lista, hábito ou contexto).
 export interface FocusTopEntry {
   label: string
   total_min: number
@@ -1012,6 +1037,7 @@ export interface FocusTopEntry {
   context?: string
 }
 
+// Motivo recente de cancelamento ou abandono de sessão de foco.
 export interface FocusRecentReason {
   date: string
   reason: string

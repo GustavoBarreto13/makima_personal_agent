@@ -12,9 +12,12 @@ import type { ItemSection } from '../types'
 import { useNoteCompletion } from './useNoteCompletion'
 import './sectionEditor.css'
 
+// Estado de persistência da seção sendo editada.
 type Status = 'saved' | 'dirty' | 'error'
+// Rótulos de status exibidos ao usuário no rodapé do editor.
 const LABEL: Record<Status, string> = { saved: 'Salvo no Caderno', dirty: 'Salvando…', error: 'Não salvou' }
 
+// Propriedades do componente SectionEditor.
 export interface SectionEditorProps {
   agent: string
   type: string
@@ -30,6 +33,7 @@ export interface SectionEditorProps {
   onNote?: (noteId: string | null) => void
 }
 
+// Editor de uma seção específica da nota vinculada a um item de agente.
 export function SectionEditor({ agent, type, id, section, date, label, placeholder, onSaved, onNote }: SectionEditorProps) {
   const editorRef = useRef<NoteEditorHandle>(null)
   const [load, setLoad] = useState<'loading' | 'ok' | 'error'>('loading')
@@ -71,6 +75,7 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
     }).catch(() => undefined)
   }), [agent, type, id, section, date])
 
+  // Envia a versão mais recente do texto ao servidor, um pedido por vez.
   const flush = useCallback(async () => {
     if (inflight.current) return
     inflight.current = true
@@ -103,7 +108,9 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
     } finally { inflight.current = false }
   }, [agent, type, id, section, date])
 
+  // Agenda a gravação do texto após debounce do editor.
   const onChange = useCallback((_: string, text: string) => { latest.current = text; setEmpty(!text.trim()); setStatus('dirty'); void flush() }, [flush])
+  // Marca o editor como alterado assim que o usuário começa a digitar.
   const onType = useCallback(() => setStatus((s) => (s === 'dirty' ? s : 'dirty')), [])
 
   const { data, preview } = useNoteCompletion()

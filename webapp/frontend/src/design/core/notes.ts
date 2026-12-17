@@ -4,6 +4,7 @@
 
 import { stripColors } from './noteColors'
 
+// Nó da árvore hierárquica de tags ou pastas com contagem agregada de notas.
 export interface TagNode {
   name: string
   path: string
@@ -12,6 +13,7 @@ export interface TagNode {
   children: TagNode[]
 }
 
+// Item do sumário (H1–H3) com nível, texto limpo e posição no Markdown.
 export interface OutlineItem {
   level: 1 | 2 | 3
   text: string
@@ -19,12 +21,16 @@ export interface OutlineItem {
   from: number
 }
 
+// Expressão para blocos de código cercados por crases ou tis.
 const FENCE_RE = /^(```|~~~)[^\n]*\n[\s\S]*?\n\1[^\n]*$/gm
+// Expressão para trechos de código inline.
 const INLINE_CODE_RE = /`[^`\n]*`/g
+// Expressão para wikilinks e embeds ([[...]] e ![[...]]).
 const WIKILINK_RE = /!?\[\[[^\]\n]*\]\]/g
 /** `#tag` ou `#tag/sub/sub`. Não casa dentro de palavra, de URL (`…/#x`) nem com `# Título` (espaço depois). */
 export const TAG_RE = /(?<![\p{L}\p{N}_/#&])#([\p{L}\p{N}_-]*[\p{L}_-][\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*)/gu
 
+// Expressão para o bloco YAML de frontmatter no início da nota.
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 
 /** Texto sem o bloco `---` do topo (as propriedades da nota). Se não há bloco, devolve o texto como veio. */
@@ -52,6 +58,7 @@ export function matchesTag(tags: readonly string[], path: string): boolean {
   return tags.some((t) => t === path || t.startsWith(`${path}/`))
 }
 
+// Constrói a árvore hierárquica de tags a partir das notas, somando subtags nos nós pais.
 export function buildTagTree(notes: ReadonlyArray<{ tags: readonly string[] }>): TagNode[] {
   const byPath = new Map<string, TagNode>()
   const roots: TagNode[] = []
@@ -142,6 +149,7 @@ export function plainText(md: string): string {
     .replace(/^\s*[-+]\s+(\[[ xX]\]\s+)?/gm, '')
 }
 
+// Conta o número de palavras do texto útil da nota (sem frontmatter, código ou sintaxe).
 export function wordCount(md: string): number {
   return (plainText(stripFrontmatter(md)).match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length
 }
@@ -175,6 +183,7 @@ export function previewOf(source: string, max = 110): string {
 /** `[[Alvo#Título|apelido]]` e `![[embed]]`: alvo sem `|`/`#`, título e apelido opcionais. */
 const LINK_RE = /(!?)\[\[([^\]\n|#]*)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]\]/g
 
+// Representação de um wikilink ou embed extraído do Markdown com seus offsets.
 export interface NoteLink {
   /** Como foi escrito, sem `#título` nem `|apelido` (pode ser `Pasta/Nota`). Vazio em `[[#Título]]`. */
   target: string

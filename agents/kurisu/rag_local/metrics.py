@@ -25,6 +25,7 @@ logger = logging.getLogger("kurisu.rag_local.metrics")
 
 #: Onde ficam as perguntas-ouro (escritas pelo Gustavo, versionadas no Git).
 GOLDEN_PATH = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "rag_golden.yaml"
+# Limites de retenção e gatilhos de alerta de qualidade/desempenho do RAG local
 RETENCAO_DIAS = 90
 RECALL_MINIMO = 0.8
 QUEDA_MAXIMA = 0.1
@@ -46,8 +47,10 @@ def posicao_do_acerto(trechos: list[dict], esperado: list[str], k: int = 5) -> i
         >>> posicao_do_acerto(ts, ["inexistente"]) is None
         True
     """
+    # Normaliza alvos para comparação case-insensitive nos metadados retornados
     alvos = [e.lower() for e in esperado if e]
     for i, t in enumerate(trechos[:k], start=1):
+        # Concatena todos os identificadores possíveis do trecho (fonte, URI, cabeçalho, URL)
         campos = " ".join(str(t.get(c) or "") for c in ("fonte", "uri", "header", "url")).lower()
         if any(a in campos for a in alvos):
             return i
@@ -65,6 +68,7 @@ def recall_mrr(posicoes: list[int | None]) -> tuple[float, float]:
     """
     if not posicoes:
         return 0.0, 0.0
+    # Filtra apenas consultas que acertaram dentro do top-k; erros entram no denominador como 0
     acertos = [p for p in posicoes if p]
     return len(acertos) / len(posicoes), sum(1.0 / p for p in acertos) / len(posicoes)
 
@@ -114,6 +118,7 @@ def _buscar_do_backend(pergunta: str) -> dict:
     from agents.kurisu.rag_local import querylog  # noqa: PLC0415
     from agents.kurisu.tools import buscar_na_base  # noqa: PLC0415
 
+    # Evita poluir métricas de consumidores reais atribuindo a avaliação ao bucket "outro"
     with querylog.consumidor("outro"):
         return buscar_na_base(pergunta)
 
@@ -142,9 +147,11 @@ def avaliar_perguntas(perguntas: list[dict], buscar: Callable[[str], dict] = _bu
         pos = posicao_do_acerto(resposta.get("trechos") or [], list(item["esperado"]), k)
         posicoes.append(pos)
         if pos is None:
+            # Registra o que veio no top-k para facilitar diagnóstico de regressão
             misses.append({"pergunta": item["pergunta"], "esperado": item["esperado"],
                            "veio": [t.get("fonte") for t in (resposta.get("trechos") or [])[:k]]})
     recall, mrr = recall_mrr(posicoes)
+    # p95 empírico sobre os tempos ordenados (com clamp para evitar IndexError em listas curtas)
     tempos.sort()
     p95 = tempos[min(len(tempos) - 1, int(len(tempos) * 0.95))] if tempos else None
     return {"n": len(perguntas), "recall": recall, "mrr": mrr, "p95_ms": p95, "misses": misses}
@@ -168,6 +175,7 @@ def executar_avaliacao(trigger: str = "scheduler", avisar: bool = True, pergunta
     resultado = avaliar_perguntas(perguntas)
     resultado["backend"] = config.backend()
     with get_conn() as conn, conn.cursor() as cur:
+        # Busca a avaliação imediatamente anterior do mesmo backend para detectar queda relativa
         cur.execute("SELECT recall_at5 FROM rag_eval_runs WHERE backend = %s ORDER BY ran_at DESC LIMIT 1", (resultado["backend"],))
         anterior = cur.fetchone()
         resultado["anterior"] = anterior[0] if anterior else None
@@ -177,6 +185,7 @@ def executar_avaliacao(trigger: str = "scheduler", avisar: bool = True, pergunta
             (resultado["backend"], config.EMBED_MODEL_ID, resultado["n"], resultado["recall"], resultado["mrr"],
              resultado["p95_ms"], json.dumps(resultado["misses"]), trigger),
         )
+    # Backend legado 'vertex' não dispara aviso para evitar ruído durante migração
     if avisar and resultado["backend"] != "vertex" and precisa_avisar_qualidade(resultado["recall"], resultado["anterior"]):
         _aviso_qualidade(resultado)
     return resultado
@@ -205,6 +214,7 @@ def agregar_dia(dia: date) -> int:
         Quantas linhas (consumidores) foram gravadas.
     """
     with get_conn() as conn, conn.cursor() as cur:
+        # Apaga e reinsere o dia inteiro na mesma transação para garantir idempotência
         cur.execute("DELETE FROM rag_query_daily WHERE dia = %s", (dia,))
         cur.execute(
             """
@@ -235,6 +245,7 @@ def purgar(dias: int = RETENCAO_DIAS) -> int:
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM rag_query_log WHERE created_at < NOW() - make_interval(days => %s)", (dias,))
         apagadas = cur.rowcount
+        # Mantém apenas os 500 ciclos de sync mais recentes para conter crescimento da tabela
         cur.execute("DELETE FROM rag_sync_runs WHERE id NOT IN (SELECT id FROM rag_sync_runs ORDER BY started_at DESC LIMIT 500)")
     return apagadas
 
@@ -257,6 +268,7 @@ def avisar_desempenho(dia: date) -> list[str]:
     if motivos:
         from notifications import store  # noqa: PLC0415
 
+        # dedup_key por dia garante no máximo um aviso de desempenho por data
         store.record("kurisu_rag_desempenho", "A busca da Kurisu está lenta ou falhando",
                      f"Em {dia:%d/%m}: " + "; ".join(motivos) + ".", link="/kurisu",
                      dedup_key=f"kurisu_rag_desempenho:{dia.isoformat()}")
@@ -308,6 +320,7 @@ def painel_desempenho(dias: int = 14) -> dict:
     Args:
         dias: Janela em dias (1 a 90).
     """
+    # Garante janela válida entre 1 e 90 dias (alinhada à retenção do log bruto)
     dias = max(1, min(int(dias), 90))
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("SELECT dia, consumer, n, p50_ms, p95_ms, pct_vazio, pct_fts, pct_erro, top_score_p50, jaccard_medio "

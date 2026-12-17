@@ -13,10 +13,12 @@ import { Button, Chip, cx, SegmentedControl, SettingRow, Toggle } from './primit
 import { RateInput } from './rating'
 import { Sheet } from './overlay'
 
+// Modo de visualização da coleção: grade de cartões ou lista em linhas.
 export type CollectionView = 'grid' | 'list'
 
 // ── barra ────────────────────────────────────────────────────────────────────
 
+// Propriedades da barra de ferramentas da coleção (busca, agrupar, ordenar, filtros e visualização).
 export interface CollectionToolbarProps<T> {
   schema: CollectionSchema<T>
   c: UseCollection<T>
@@ -28,6 +30,7 @@ export interface CollectionToolbarProps<T> {
   extra?: ReactNode
 }
 
+// Barra superior da coleção com campo de busca, menus de agrupamento/ordenação e botão de filtros.
 export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, searchPlaceholder = 'Buscar…', extra }: CollectionToolbarProps<T>) {
   const [menu, setMenu] = useState<'group' | 'sort' | null>(null)
   const groupLabel = c.state.groupBy === 'none' ? 'Nenhum' : schema.groups.find((g) => g.id === c.state.groupBy)?.label ?? 'Nenhum'
@@ -81,6 +84,7 @@ export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, s
 
 // ── chips ativos + contador ──────────────────────────────────────────────────
 
+// Exibe os chips de filtros ativos com remoção individual e o contador de resultados.
 export function CollectionMeta<T>({ c, noun = ['item', 'itens'] }: { c: UseCollection<T>; noun?: [string, string] }) {
   return (
     <>
@@ -102,6 +106,7 @@ export function CollectionMeta<T>({ c, noun = ['item', 'itens'] }: { c: UseColle
 
 // ── corpo: 4 estados, grupos e paginação ─────────────────────────────────────
 
+// Propriedades do corpo da coleção (estados de carregamento/erro/vazio, grupos e paginação).
 export interface CollectionBodyProps<T> {
   c: UseCollection<T>
   view: CollectionView
@@ -121,6 +126,7 @@ export interface CollectionBodyProps<T> {
   renderGroupHeader?: (key: string, count: number) => ReactNode
 }
 
+// Corpo da coleção que renderiza estados de feedback, grupos em grade/lista e paginação incremental.
 export function CollectionBody<T>({ c, view, renderCard, renderRow, loading, error, onRetry, emptyTitle = 'Nada com esses filtros', firstRun, pageSize = 40, gridClass = 'ds-grid', renderGroupHeader }: CollectionBodyProps<T>) {
   const [limit, setLimit] = useState(pageSize)
   if (loading) return <LoadingState variant={view === 'grid' ? 'card' : 'row'} count={view === 'grid' ? 8 : 5} />
@@ -166,6 +172,7 @@ export function CollectionBody<T>({ c, view, renderCard, renderRow, loading, err
 
 // ── folha de filtros ─────────────────────────────────────────────────────────
 
+// Propriedades da folha lateral de filtros de uma coleção.
 export interface FilterSheetProps<T> {
   schema: CollectionSchema<T>
   c: UseCollection<T>
@@ -177,6 +184,7 @@ export interface FilterSheetProps<T> {
   renderFacet?: (facet: Facet<T>, c: UseCollection<T>) => ReactNode
 }
 
+// Propriedades do conteúdo interno de facetas de filtro reutilizado em folhas e modais.
 export interface FilterFacetsProps<T> {
   schema: CollectionSchema<T>
   c: UseCollection<T>
@@ -194,6 +202,7 @@ export function FilterFacets<T>({ schema, c, items, renderFacet }: FilterFacetsP
     return m
   }, [schema, items])
 
+  // Renderiza o controle adequado para cada tipo de faceta ou delega ao renderizador customizado.
   const facetControl = (f: Facet<T>): ReactNode => {
     const v = c.state.facets[f.id] ?? {}
     const custom = renderFacet?.(f, c)
@@ -238,6 +247,7 @@ export function FilterFacets<T>({ schema, c, items, renderFacet }: FilterFacetsP
   )
 }
 
+// Folha lateral completa de filtros com ações de limpar tudo e aplicar.
 export function FilterSheet<T>({ schema, c, items, onClose, noun = ['item', 'itens'], renderFacet }: FilterSheetProps<T>) {
   return (
     <Sheet

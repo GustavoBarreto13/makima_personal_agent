@@ -303,6 +303,7 @@ export function activeChips<T>(schema: CollectionSchema<T>, state: CollectionSta
   return out
 }
 
+// Rótulos legíveis de cada faixa de data para exibição em chips e seletores.
 export const BUCKET_LABEL: Record<DateBucket, string> = {
   last7: 'Últimos 7 dias',
   last30: 'Últimos 30 dias',

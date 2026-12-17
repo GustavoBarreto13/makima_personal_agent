@@ -9,8 +9,10 @@
 import { useState, type KeyboardEvent } from 'react'
 import { snapHalf } from '../core/format'
 
+// Caminho SVG de uma estrela de cinco pontas.
 const STAR_PATH = 'M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z'
 
+// Renderiza o ícone SVG de uma única estrela.
 function Star() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -19,6 +21,7 @@ function Star() {
   )
 }
 
+// Renderiza uma fileira com cinco estrelas.
 function Row() {
   return (
     <span className="ds-row">
@@ -27,6 +30,7 @@ function Row() {
   )
 }
 
+// Exibe uma nota de 0 a 5 estrelas (com meia estrela) em modo somente leitura.
 export function Stars({ value, lg }: { value: number | null | undefined; lg?: boolean }) {
   const s = snapHalf(value)
   const label = s ? `${s.toFixed(1)} de 5` : 'sem nota'
@@ -40,6 +44,7 @@ export function Stars({ value, lg }: { value: number | null | undefined; lg?: bo
   )
 }
 
+// Propriedades do seletor interativo de avaliação por estrelas.
 export interface RateInputProps {
   value: number
   onChange: (v: number) => void
@@ -48,11 +53,13 @@ export interface RateInputProps {
   showValue?: boolean
 }
 
+// Seletor interativo de nota de 0 a 5 estrelas com suporte a meia estrela e teclado.
 export function RateInput({ value, onChange, label = 'Nota de 0 a 5, com meia estrela', showValue = true }: RateInputProps) {
   const [hover, setHover] = useState(0)
   const v = snapHalf(value)
   const shown = hover || v
 
+  // Permite ajustar a nota via teclado (setas, Home, End e teclas 1 a 5).
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     let n: number | null = null
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') n = Math.min(5, v + 0.5)

@@ -27,6 +27,7 @@ import { MonthHeader } from './Archive'
 
 // Lista vazia estável: evita recriar o array a cada render enquanto os dados carregam.
 const NONE: EmotionLog[] = []
+// Período em dias selecionado para os gráficos e achados emocionais.
 type Period = '30' | '90' | '365'
 // Rótulo amigável da severidade de cada achado da análise (em vez de "alta/média/baixa").
 const SEVERITY: Record<EmotionFinding['severity'], string> = { alta: 'Atenção', media: 'Vale olhar', baixa: 'Bom sinal' }
@@ -214,6 +215,7 @@ function EmotionDetail({ id }: { id: number }) {
 
   // Alívio = intensidade inicial menos a reavaliada (só existe se houve reavaliação).
   const relief = l.reappraised_intensity != null ? l.intensity - l.reappraised_intensity : null
+  // Renderiza uma etapa do registro cognitivo (TCC) ou o texto de dica quando vazia.
   const step = (title: string, text: string | null, hint: string) => (
     <div className="vl-tcc-step">
       <h4>{title}</h4>

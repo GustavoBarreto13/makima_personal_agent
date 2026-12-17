@@ -9,6 +9,7 @@ import { kaguyaApi } from '../api'
 import type { BulkAction, BulkUndo, Task } from '../types'
 import { flattenTree } from './taskView'
 
+// Dependências necessárias para executar ações sobre tarefas.
 export interface ActionDeps {
   /** Recarrega as telas depois de gravar. */
   reload: () => void
@@ -84,21 +85,27 @@ export async function deleteTasks(deps: ActionDeps, tasks: Task[]): Promise<bool
   return runBulk(deps, tasks.map((t) => t.id), 'delete', null, many ? `${tasks.length} tarefas excluídas.` : `“${tasks[0].title}” excluída.`)
 }
 
+// Define a prioridade das tarefas informadas.
 export const setPriority = (deps: ActionDeps, ids: number[], priority: number) =>
   runBulk(deps, ids, 'set_priority', priority, ids.length > 1 ? 'Prioridade alterada.' : 'Prioridade alterada.')
 
+// Define ou remove a data de vencimento das tarefas informadas.
 export const setDueDate = (deps: ActionDeps, ids: number[], due: string | null) =>
   runBulk(deps, ids, 'set_due_date', due, due ? 'Data alterada.' : 'Data removida.')
 
+// Move as tarefas informadas para outro projeto/lista.
 export const moveToProject = (deps: ActionDeps, ids: number[], projectId: number, projectName: string) =>
   runBulk(deps, ids, 'set_project', projectId, ids.length > 1 ? `${ids.length} tarefas movidas para ${projectName}.` : `Movida para ${projectName}.`)
 
+// Adiciona as tarefas informadas ao Meu Dia.
 export const addToMyDay = (deps: ActionDeps, ids: number[], day?: string) =>
   runBulk(deps, ids, 'add_to_my_day', day ?? null, 'Adicionada ao Meu Dia.')
 
+// Remove as tarefas informadas do Meu Dia.
 export const removeFromMyDay = (deps: ActionDeps, ids: number[]) =>
   runBulk(deps, ids, 'remove_from_my_day', null, 'Retirada do Meu Dia.')
 
+// Aplica uma etiqueta às tarefas informadas.
 export const addTag = (deps: ActionDeps, ids: number[], name: string) =>
   runBulk(deps, ids, 'add_tag', name, `Etiqueta #${name} aplicada.`)
 

@@ -25,6 +25,7 @@ export interface ParsedRecur {
   anchor: string           // "YYYY-MM-DD" — âncora inicial para o backend
 }
 
+// Resultado completo do parsing de uma tarefa digitada no quick-add.
 export interface ParsedTask {
   title: string                 // texto limpo (sem os tokens reconhecidos)
   projectToken: string | null   // texto após o @ (nome da lista a resolver)

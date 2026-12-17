@@ -78,6 +78,7 @@ def default_space(person_context: str) -> str:
 
 def render_notes(rows: list[dict], person_context: str = "personal") -> str:
     """Texto de ``## Anotações`` a partir das anotações ativas (``kind``, ``context``, ``text``), um bloco por tipo."""
+    # Só emite o marcador `(trabalho)`/`(pessoal)` quando o espaço da anotação difere do padrão da pessoa.
     base = default_space(person_context)
     blocks: list[str] = []
     for kind in KINDS:
@@ -113,6 +114,7 @@ def parse_notes(text: str | None) -> list[Item]:
     in_code = False
     for raw in (text or "").split("\n"):
         line = raw.rstrip()
+        # Ignora conteúdo dentro de blocos de código cercados por ``` para não interpretar exemplos como itens.
         if line.lstrip().startswith(_FENCE):
             in_code = not in_code
             continue
@@ -148,6 +150,7 @@ def _bullet_text(line: str) -> str | None:
 def merge_notes(current: str, snap: dict) -> str:
     """``## Anotações`` atual + o que a Komi tem a mais. Só acrescenta (item que já está — em qualquer bloco — não
     muda) e preserva o resto do texto. É o ``merge_notes`` que ``entities._merge_snapshot`` chama."""
+    # Coleta textos já presentes na seção (independente do bloco) para só acrescentar o que falta.
     have = {n for line in (current or "").split("\n") if (n := _bullet_text(line))}
     out = current or ""
     for kind, space, text in parse_notes(snap.get("notes")):
@@ -168,6 +171,7 @@ def _add_bullet(section: str, kind: str, bullet: str) -> str:
     if start is None:
         head = f"### {HEADINGS[kind]}"
         return (section.rstrip("\n") + "\n\n" if section.strip() else "") + head + "\n" + bullet
+    # Insere imediatamente após o último conteúdo do bloco, antes das linhas em branco que antecedem o próximo ###.
     end = next((i for i in range(start + 1, len(lines)) if _HEADING_RE.match(lines[i].rstrip())), len(lines))
     at = end
     while at > start + 1 and not lines[at - 1].strip():
@@ -194,6 +198,7 @@ def snapshot(cur, person_id: str) -> dict | None:
     person = cur.fetchone()
     if not person:
         return None
+    # Só busca anotações com status='ativa'; sugestões e descartadas permanecem exclusivas da Komi.
     cur.execute(
         "SELECT kind, context, text FROM person_notes WHERE person_id = %s AND deleted = FALSE AND status = 'ativa' "
         "ORDER BY created_at, id",
@@ -231,6 +236,7 @@ def apply(cur, person_id: str, parsed: ParsedItemNote, explicit: set[str]) -> li
     from agents.komi.tools import _anotar_no_cursor  # noqa: PLC0415 — evita ciclo (tools importa este pacote só sob demanda)
 
     base = default_space(person["context"] or "personal")
+    # Reconcilia por `text_norm`: cria o que não existe e reativa/ajusta tipo ou espaço do que já existe.
     cur.execute("SELECT id, kind, context, status, text_norm FROM person_notes WHERE person_id = %s AND deleted = FALSE", (person_id,))
     known = {r["text_norm"]: r for r in cur.fetchall()}
     for kind, space, text in parse_notes(parsed.notes):

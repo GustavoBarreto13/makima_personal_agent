@@ -47,6 +47,7 @@ _GENERIC_NAME = re.compile(r"^(image|imagem|blob|unnamed|screenshot|captura)?\d*
 
 def sniff(data: bytes) -> str | None:
     """Tipo do arquivo pelos primeiros bytes; ``None`` se não é um dos aceitos."""
+    # Verifica assinaturas binárias (magic bytes) nos primeiros 16 bytes — nunca confia no Content-Type.
     head = data[:16]
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -66,6 +67,7 @@ def sniff(data: bytes) -> str | None:
 def base_name(filename: str | None, mime: str, now: datetime) -> str:
     """Nome do arquivo no vault: o original (limpo), ou ``Imagem AAAA-MM-DD HHMMSS`` para o nome genérico do navegador."""
     ext = TYPES[mime]
+    # Substitui nomes genéricos de clipboard/print por um carimbo local legível no vault.
     stem = os.path.splitext(os.path.basename((filename or "").replace("\\", "/")))[0].strip()
     if not stem or _GENERIC_NAME.match(stem):
         local = now.astimezone(ZoneInfo("America/Sao_Paulo"))
@@ -110,6 +112,7 @@ def _bucket():
 
 
 def _key(sha: str, mime: str) -> str:
+    # Prefixa com os 2 primeiros hex do sha256 (sharding) para evitar diretórios planos enormes no bucket.
     return f"{GCS_PREFIX}{sha[:2]}/{sha}{TYPES[mime]}"
 
 
@@ -126,6 +129,7 @@ def store(data: bytes, filename: str | None = None) -> dict:
 
     Nada é gravado se o arquivo passa do limite, é de um tipo não aceito ou o bucket não está configurado.
     """
+    # 1. Validação rápida em memória (vazio, tamanho, magic bytes) antes de tocar banco ou GCS.
     if not data:
         return T._err("O arquivo está vazio.")  # noqa: SLF001
     if len(data) > MAX_BYTES:
@@ -135,6 +139,7 @@ def store(data: bytes, filename: str | None = None) -> dict:
         return T._err("Tipo de arquivo não aceito. Use imagem (PNG, JPG, GIF, WebP, AVIF) ou PDF.")  # noqa: SLF001
     sha = hashlib.sha256(data).hexdigest()
 
+    # 2. Deduplicação otimista: se o mesmo sha256 já existe, evita re-upload para o GCS.
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("SELECT * FROM kurisu_attachments WHERE sha256 = %s", (sha,))
         row = cur.fetchone()
@@ -151,6 +156,7 @@ def store(data: bytes, filename: str | None = None) -> dict:
 
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("SELECT pg_advisory_xact_lock(780002)")   # dois envios ao mesmo tempo não disputam o mesmo nome
+        # Re-checa o sha256 sob o advisory lock para cobrir corrida entre dois uploads simultâneos.
         cur.execute("SELECT * FROM kurisu_attachments WHERE sha256 = %s", (sha,))
         row = cur.fetchone()
         if row:

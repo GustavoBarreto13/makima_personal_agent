@@ -43,13 +43,16 @@ def resolve_target(cur, target: str, source_folder: str = "") -> str | None:
     rows = cur.fetchall()
     if not rows:
         return None
+    # Normaliza separador de caminho (Windows/Unix) para detectar se o link especifica pasta.
     wanted = (target or "").strip().replace("\\", "/")
     if "/" in wanted:
         want = _nfc_lower(wanted)
         if not want.endswith(".md"):
             want += ".md"
+        # Aceita caminho completo ou sufixo de pasta ("Sub/Nota" casa "Pasta/Sub/Nota.md").
         hit = [r for r in rows if _nfc_lower(r["path"]) == want or _nfc_lower(r["path"]).endswith("/" + want)]
         return hit[0]["id"] if hit else None
+    # Sem pasta explícita: prioriza nota na mesma pasta da origem; senão cai na mais antiga (ORDER BY created_at).
     same = [r for r in rows if r["folder"] == source_folder]
     return (same or rows)[0]["id"]
 
@@ -113,6 +116,7 @@ def resolve_pending(cur, key: str) -> int:
         """SELECT l.source_id, l.target_text, l.kind, l.heading, n.folder
              FROM kurisu_note_links l JOIN kurisu_notes n ON n.id = l.source_id
             WHERE l.target_id IS NULL AND l.link_key = %s AND n.deleted_at IS NULL""", (key,))
+    # Reavalia cada link pendente usando a pasta da nota de origem para respeitar a regra de proximidade.
     done = 0
     for r in cur.fetchall():
         target_id = resolve_target(cur, r["target_text"], r["folder"])
@@ -146,8 +150,10 @@ def link_text_for(cur, old_target: str, note_id: str, new_path: str) -> str:
     Quem escrevia o caminho continua com o caminho completo (sem ``.md``); quem escrevia só o nome continua só com o
     nome, a não ser que ele passe a ser ambíguo — aí vira o caminho completo.
     """
+    # Remove a extensão `.md` do caminho completo para manter o padrão de wikilink.
     stem = paths.title_from_path(new_path)
     full = new_path[:-3] if new_path.lower().endswith(".md") else new_path
     if "/" in (old_target or "").replace("\\", "/"):
         return full
+    # Só qualifica com pasta quando o novo nome colide com outra nota ativa.
     return full if is_ambiguous(cur, mdparse.link_key(stem), note_id) else stem

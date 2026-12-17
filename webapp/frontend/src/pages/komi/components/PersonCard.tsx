@@ -14,12 +14,14 @@ function useRelationLabel(p: PersonRow): string {
   return p.relationship || categories.find((c) => c.slug === p.category)?.label || ''
 }
 
+// Exibe o tempo decorrido desde a última interação registrada com a pessoa.
 function ContactLine({ p }: { p: PersonRow }) {
   const { today } = useKomi()
   const days = daysSince(p.last_interaction?.date, today)
   return <span className="km-contact"><Icon name="history" size={12} /> {days === null ? 'sem contato registrado' : `contato ${sinceLabel(days)}`}</span>
 }
 
+// Cartão visual de uma pessoa para exibição em grade.
 export function PersonCard({ person, onOpen }: { person: PersonRow; onOpen: () => void }) {
   const relation = useRelationLabel(person)
   const detail = nameDetail(person)
@@ -40,6 +42,7 @@ export function PersonCard({ person, onOpen }: { person: PersonRow; onOpen: () =
   )
 }
 
+// Linha compacta de uma pessoa para exibição em lista.
 export function PersonRowItem({ person, onOpen }: { person: PersonRow; onOpen: () => void }) {
   const relation = useRelationLabel(person)
   const detail = nameDetail(person)

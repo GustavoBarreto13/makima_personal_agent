@@ -63,6 +63,7 @@ def prefixar(texts: list[str], kind: str) -> list[str]:
         >>> prefixar(["oi"], "passage")
         ['passage: oi']
     """
+    # Valida tipo antes de aplicar o prefixo obrigatório do e5
     if kind not in PREFIXOS:
         raise ValueError(f"kind inválido: {kind!r} (use 'query' ou 'passage')")
     prefixo = PREFIXOS[kind]
@@ -85,6 +86,7 @@ class Motor:
         self.pronto = False
         self.erro: str | None = None
         self._modelo = None
+        # Trava serializa chamadas ao ONNX Runtime para limitar pico de memória
         self._trava = threading.Lock()
 
     def carregar(self) -> None:
@@ -128,6 +130,7 @@ class Motor:
             return [[float(x) for x in v] for v in self._modelo.embed(textos, batch_size=16)]
 
 
+# Desabilita Swagger/OpenAPI pois o serviço é estritamente interno na rede Docker
 motor = Motor()
 app = FastAPI(title="makima-embed", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -166,6 +169,7 @@ def embed(pedido: EmbedPedido) -> dict:
     Raises:
         HTTPException: 400 para ``kind`` inválido ou textos demais; 503 se o modelo não está pronto.
     """
+    # Rejeita requisições enquanto o modelo carrega ou se o lote exceder o limite de memória
     if not motor.pronto:
         raise HTTPException(status_code=503, detail=motor.erro or "carregando o modelo")
     if len(pedido.texts) > MAX_TEXTOS:

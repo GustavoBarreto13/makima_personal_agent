@@ -50,6 +50,7 @@ def _plan() -> list[dict]:
         Uma entrada por coluna sem `kind`: `{"id", "name", "project", "kind"}` (kind `None` = nome
         não reconhecido, fica como está).
     """
+    # Busca apenas colunas com `kind IS NULL` para preservar classificações manuais ou anteriores.
     rows = run_select(
         """
         SELECT c.id, c.name, c.is_done_column, p.name AS project
@@ -74,6 +75,7 @@ def main(apply: bool = False) -> dict:
     Returns:
         Resumo: `{"ddl_pending": bool, "classified": <int>, "unknown": <int>}`.
     """
+    # 1. Verifica e, em modo --apply, aplica o DDL da coluna `kind` antes de consultar dados.
     pending = not _has_kind_column()
     print("DDL pendente:", "task_columns.kind" if pending else "nenhum (já aplicado)")
     if apply and pending:
@@ -83,10 +85,12 @@ def main(apply: bool = False) -> dict:
         print("DDL aplicado.")
         pending = False
 
+    # Em dry-run sem a coluna no banco, não é possível consultar `WHERE c.kind IS NULL`.
     if pending:
         print("(dry-run) classificação não calculada — aplique o DDL primeiro (--apply).")
         return {"ddl_pending": True, "classified": 0, "unknown": 0}
 
+    # 2. Calcula a inferência por nome e separa colunas reconhecidas das desconhecidas.
     plan = _plan()
     classified = [p for p in plan if p["kind"]]
     unknown = [p for p in plan if not p["kind"]]
@@ -96,6 +100,7 @@ def main(apply: bool = False) -> dict:
         print(f"  {p['project']} / {p['name']!r} → (não reconhecida, fica cobrável)")
     print(f"Colunas a classificar: {len(classified)} · não reconhecidas: {len(unknown)}")
 
+    # 3. Persiste apenas as colunas reconhecidas; nomes desconhecidos permanecem NULL (cobráveis).
     if apply:
         with get_conn() as conn:
             with conn.cursor() as cur:

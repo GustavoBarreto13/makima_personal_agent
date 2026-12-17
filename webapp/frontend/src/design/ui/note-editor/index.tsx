@@ -26,6 +26,7 @@ export type { EditorActivity } from './editor'
 export { CodeEditor, CodeEditorDialog } from './CodeEditor'
 export type { AttachmentView, EmbedInfo, LivePreviewOptions, NoteTarget } from './livePreview'
 
+// Comandos que quem usa o editor pode chamar de fora (ler o texto, focar, formatar…).
 export interface NoteEditorHandle {
   /** Texto atual (inclui o que ainda não passou pelo debounce). `null` se o editor não está montado. */
   getText: () => string | null
@@ -51,8 +52,10 @@ export interface NoteEditorHandle {
 
 export type { CardKey } from '../../core/noteBlocks'
 
+// Comandos de formatação da cápsula e dos atalhos.
 export type FormatCommand = 'bold' | 'italic' | 'highlight' | 'code' | 'heading' | 'bullet' | 'task' | 'quote' | 'link'
 
+// Propriedades do editor de notas (texto, callbacks e menus).
 export interface NoteEditorProps {
   /** Identifica a nota: trocar o id guarda o estado da anterior e abre (ou cria) o da nova. */
   noteId: string
@@ -144,6 +147,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     setSelMenu(menuPosition(view, range, docRef.current))
   })
 
+  // Estado do editor para uma nota: reaproveita o guardado (cursor e desfazer) se o texto não mudou; senão cria um novo.
   const stateFor = useCallback((id: string, text: string): EditorState => {
     // Estado guardado só vale se o texto ainda é o da nota (a nota pode ter mudado em outro lugar desde a última vez).
     const cached = states.current.get(id)
@@ -183,6 +187,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     })
   }, [])
 
+  // Monta o editor CodeMirror uma vez; o cleanup guarda o estado e o destrói.
   useEffect(() => {
     const parent = hostRef.current
     if (!parent) return
@@ -203,6 +208,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       if (pos != null) view.dispatch({ selection: { anchor: pos } })
       view.focus()
     }
+    // No celular, ao sair do foco o editor volta a “só leitura” (o teclado não reabre sozinho).
     const onLeave = () => { setTimeout(() => { if (isCoarsePointer() && !view.hasFocus) setEditable(view, false) }, 0) }
     parent.addEventListener('click', onTap)
     view.dom.addEventListener('focusout', onLeave)
@@ -217,6 +223,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stateFor])
 
+  // Trocou de nota: guarda o estado da anterior e carrega o da nova.
   useEffect(() => {
     const view = viewRef.current
     if (!view || currentId.current === noteId) return
@@ -348,7 +355,9 @@ function SelectionMenu({ pos, onFormat, onColor, onClose }: {
   const [, redraw] = useState(0)
   const last = lastColor()
   const lastLabel = `Repetir a cor (${last.kind === 'text' ? 'texto' : 'fundo'} ${NOTE_COLOR_LABEL[last.color].toLowerCase()}) · Ctrl+Shift+L`
+  // Aplica a cor e força um redesenho (a “última cor” mora fora do React).
   const paint = (kind: ColorKind, c: NoteColor | null) => { onColor(kind, c); redraw((n) => n + 1) }
+  // Impede o botão de roubar o foco (a seleção do texto continua).
   const keep = (e: { preventDefault: () => void }) => e.preventDefault()
   return (
     <div className={SELECTION_MENU_CLASS} data-below={pos.below ? 'true' : 'false'} style={{ left: pos.left, top: pos.top }}
@@ -391,6 +400,7 @@ const BUTTONS: Array<{ cmd: FormatCommand; icon: IconName; label: string } | 'se
 
 // ── seletor de cores (cor das letras e do fundo, estilo Notion) ──────────────────────────────────────────────────
 
+// Propriedades do menu de cores.
 export interface ColorMenuProps {
   /** Escolheu uma cor (ou `null` = "Padrão", tira a cor daquele tipo). */
   onPick: (kind: ColorKind, color: NoteColor | null) => void
@@ -407,6 +417,7 @@ export function ColorMenu({ onPick, onClose, className }: ColorMenuProps) {
   const boxRef = useRef<HTMLDivElement>(null)
   // Abriu: o foco vai para a primeira opção (teclado já sai navegando).
   useEffect(() => { boxRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }) }, [])
+  // Esc fecha; setas andam entre as cores.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return }
     const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: NOTE_COLORS.length + 1, ArrowUp: -(NOTE_COLORS.length + 1) }
@@ -417,6 +428,7 @@ export function ColorMenu({ onPick, onClose, className }: ColorMenuProps) {
     const next = items[Math.min(items.length - 1, Math.max(0, i + keys[e.key]))]
     next?.focus()
   }
+  // Uma linha de cores (texto ou fundo).
   const row = (kind: ColorKind, title: string) => (
     <div className="ds-note-colors-row" role="group" aria-label={title}>
       <span className="ds-note-colors-title">{title}</span>
@@ -444,6 +456,7 @@ export function ColorMenu({ onPick, onClose, className }: ColorMenuProps) {
   )
 }
 
+// Propriedades da cápsula de formatação.
 export interface FormatBarProps {
   onFormat: (cmd: FormatCommand) => void
   /** Cores do texto/fundo. Sem isto a cápsula não mostra os botões de cor. */
@@ -454,16 +467,19 @@ export interface FormatBarProps {
   className?: string
 }
 
+/** Cápsula de formatação (negrito, itálico, listas, cores…) que abre e recolhe. */
 export function FormatBar({ onFormat, onColor, open, onToggle, className }: FormatBarProps) {
   const [colors, setColors] = useState(false)
   // A "última cor" mora fora do React (commands.ts); este contador só força a cápsula a redesenhar o "A" depois de pintar.
   const [, redraw] = useState(0)
+  // Aplica a cor e força um redesenho do “A” da cápsula.
   const paint = (kind: ColorKind, c: NoteColor | null) => { onColor?.(kind, c); redraw((n) => n + 1) }
   const wrapRef = useRef<HTMLDivElement>(null)
   // Menu de cores aberto: clicar fora ou Esc fecha (o Esc não chega a recolher a cápsula).
   useDismissable(wrapRef, () => setColors(false), colors)
   // A cápsula recolheu: o menu de cores vai junto.
   useEffect(() => { if (!open) setColors(false) }, [open])
+  // Esc recolhe a cápsula (se o menu de cores não estiver aberto).
   const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape' && open && !colors) onToggle() }
   const last = lastColor()
   const lastLabel = `Repetir a cor (${last.kind === 'text' ? 'texto' : 'fundo'} ${NOTE_COLOR_LABEL[last.color].toLowerCase()}) · Ctrl+Shift+L`

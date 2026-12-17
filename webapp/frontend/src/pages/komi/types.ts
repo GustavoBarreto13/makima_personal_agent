@@ -9,8 +9,11 @@ export type RecordSpace = 'personal' | 'work'
 /** O filtro do topo: tudo ou um espaço. */
 export type SpaceFilter = 'all' | RecordSpace
 
+// Canal de uma interação registrada com a pessoa.
 export type InteractionKind = 'mensagem' | 'ligacao' | 'encontro' | 'video' | 'outro'
+// Categoria de anotação sobre uma pessoa.
 export type NoteKind = 'presente' | 'gosta' | 'nao_gosta' | 'nota'
+// Estado de moderação de uma anotação (ativa, sugerida pela IA ou descartada).
 export type NoteStatus = 'ativa' | 'sugerida' | 'descartada'
 
 /** Uma pessoa na lista e no resumo do Início (GET /api/people/overview). */
@@ -40,6 +43,7 @@ export interface PersonRow {
   last_interaction: LastContact | null
 }
 
+// Registro do último contato ou menção encontrado para uma pessoa.
 export interface LastContact {
   /** AAAA-MM-DD */
   date: string
@@ -59,6 +63,7 @@ export interface OtherDate {
   remind_days_before: number | null
 }
 
+// Apelido alternativo cadastrado para facilitar a busca por uma pessoa.
 export interface Alias {
   id: number
   alias: string
@@ -87,6 +92,7 @@ export interface PersonProfile {
   deleted: boolean
 }
 
+// Detalhe completo de uma pessoa com perfil, apelidos e datas importantes.
 export interface PersonDetail {
   perfil: PersonProfile
   aliases: Alias[]
@@ -110,6 +116,7 @@ export interface MemoryItem {
   context: RecordSpace
 }
 
+// Memória agregada de uma pessoa com contagens e agentes indisponíveis.
 export interface Memory {
   items: MemoryItem[]
   counts: Record<string, number>
@@ -118,6 +125,7 @@ export interface Memory {
   unavailable: string[]
 }
 
+// Fonte de origem citada em um ponto do resumo gerado pela IA.
 export interface SummarySource {
   entity_type: string
   entity_id: string
@@ -128,11 +136,13 @@ export interface SummarySource {
   context: RecordSpace
 }
 
+// Item individual (ponto ou pendência) do resumo com suas fontes.
 export interface SummaryPoint {
   texto: string
   fontes: SummarySource[]
 }
 
+// Estrutura do resumo gerado pela IA para uma pessoa.
 export interface AiSummary {
   resumo: string
   pontos: SummaryPoint[]
@@ -140,6 +150,7 @@ export interface AiSummary {
   sugestoes: { tipo: NoteKind; texto: string; fontes: SummarySource[] }[]
 }
 
+// Estado persistido do resumo de IA, incluindo indicação de desatualização.
 export interface SummaryState {
   summary: AiSummary | null
   /** true = a Memória mudou depois que o resumo foi gerado. */
@@ -147,6 +158,7 @@ export interface SummaryState {
   generated_at: string | null
 }
 
+// Resposta ao gerar ou atualizar o resumo de IA de uma pessoa.
 export interface GeneratedSummary extends SummaryState {
   empty?: boolean
   message?: string
@@ -154,6 +166,7 @@ export interface GeneratedSummary extends SummaryState {
   suggestions_created?: number
 }
 
+// Anotação manual ou sugerida pela IA associada a uma pessoa.
 export interface PersonNote {
   id: number
   person_id: string
@@ -166,6 +179,7 @@ export interface PersonNote {
   created_at: string
 }
 
+// Interação registrada com uma pessoa em determinada data e canal.
 export interface Interaction {
   id: number
   person_id: string
@@ -178,6 +192,7 @@ export interface Interaction {
   date: string
 }
 
+// Categoria configurável de relacionamento para agrupar pessoas.
 export interface Category {
   slug: string
   label: string
@@ -188,12 +203,14 @@ export interface Category {
   people_count: number
 }
 
+// Tipo de relação bidirecional entre duas pessoas (ex.: irmão, colega).
 export interface RelationKind {
   slug: string
   label: string
   inverse_slug: string
 }
 
+// Vínculo de relacionamento entre a pessoa atual e outra pessoa.
 export interface Relation {
   relation_id: number
   other_id: string
@@ -203,12 +220,14 @@ export interface Relation {
   label: string
 }
 
+// Grupo de pessoas com contagem de membros.
 export interface Group {
   id: number
   name: string
   member_count: number
 }
 
+// Par de pessoas possivelmente duplicadas com motivos e pontuação.
 export interface DuplicatePair {
   a: { id: string; name: string; nickname?: string | null }
   b: { id: string; name: string; nickname?: string | null }
@@ -216,6 +235,7 @@ export interface DuplicatePair {
   score: number
 }
 
+// Prévia do impacto de mesclar dois cadastros de pessoas.
 export interface MergePreview {
   keep: { id: string; name: string; nickname: string | null }
   drop: { id: string; name: string; nickname: string | null }

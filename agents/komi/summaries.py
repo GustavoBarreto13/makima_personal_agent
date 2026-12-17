@@ -22,6 +22,7 @@ from agents.komi.tools import get_conn, run_select
 # precisam usar o MESMO número, senão "desatualizado" seria calculado sobre outro conjunto.
 ITENS_PARA_IA = 80
 
+# Espaços suportados pela tabela `person_memory_summaries` (chave primária composta com person_id).
 CONTEXTOS = ("all", "personal", "work")
 
 
@@ -37,6 +38,7 @@ def memory_for_ai(person_id: str, context: str = "all") -> dict:
     """
     if context not in CONTEXTOS:
         return {"status": "error", "message": "Espaço inválido. Use 'all', 'personal' ou 'work'."}
+    # Converte "all" em None para que `get_person_memory` não filtre por contexto.
     return integration.get_person_memory(person_id, context=None if context == "all" else context, limit=ITENS_PARA_IA)
 
 
@@ -60,8 +62,10 @@ def get_cached_summary(person_id: str, context: str = "all", check_stale: bool =
     if not linhas:
         return None
     r = linhas[0]
+    # Drivers/mocks podem devolver jsonb já desserializado (dict) ou string JSON crua.
     resumo = r["summary"] if isinstance(r["summary"], dict) else json.loads(r["summary"])
     velho = None
+    # Só consulta os provedores de memória se o chamador quiser checar defasagem (evita custo extra).
     if check_stale:
         memoria = memory_for_ai(person_id, context)
         velho = memoria.get("status") == "ok" and integration.memory_fingerprint(memoria["items"]) != r["source_hash"]
@@ -82,6 +86,7 @@ def save_summary(person_id: str, context: str, summary: dict, source_hash: str) 
     """
     if context not in CONTEXTOS:
         raise ValueError("Espaço inválido.")
+    # Upsert idempotente: substitui o resumo anterior do mesmo (person_id, context).
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """

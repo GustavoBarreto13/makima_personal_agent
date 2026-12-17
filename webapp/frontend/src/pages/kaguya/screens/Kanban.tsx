@@ -101,8 +101,9 @@ function KanbanColumn({ id, name, count, sub, done, isOver, capacity, cards, act
   )
 }
 
-/** Coluna do quadro de uma lista: igual à `KanbanColumn`, mais a alça que permite arrastá-la (id `colsort:<id>`). */
+/** Prefixo de id usado para diferenciar colunas arrastáveis de cartões no @dnd-kit. */
 export const COL_SORT = 'colsort:'
+// Coluna do quadro de uma lista com alça arrastável para reordenação horizontal.
 function SortableKanbanColumn(props: Omit<ColumnProps, 'sort'> & { colId: number }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `${COL_SORT}${props.colId}` })
   const grip = (

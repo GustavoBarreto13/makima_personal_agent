@@ -6,10 +6,13 @@ import { addDaysISO, isoDate, parseISODate } from '../../../design/core/format'
 import type { CalEvent, CalendarItem, Calendar, SchedulePrefs, ScheduleOverride, Task, WorkContext } from '../types'
 import type { Space } from '../api'
 
+// Modos de visualização do calendário.
 export type CalView = 'day' | 'week' | 'month'
 
+// Verifica se o identificador pertence a um calendário do Google Calendar.
 export const isGcalId = (cal: string): boolean => cal.startsWith('gcal')
 
+// Intervalo visível do calendário com data inicial, final e lista de dias.
 export interface CalWindow { start: string; end: string; days: string[] }
 
 /** A janela visível. A semana começa no domingo; o mês mostra 6 semanas completas (42 dias). */
@@ -58,7 +61,9 @@ export function timeToMin(t: string | null | undefined): number {
   return (h ?? 0) * 60 + (m ?? 0)
 }
 
+// Converte minutos desde a meia-noite para rótulo "HH:MM".
 export const minToLabel = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+// Arredonda um valor em minutos para o múltiplo de 15 minutos mais próximo.
 export const snapTo15 = (min: number): number => Math.round(min / 15) * 15
 
 /** “AAAA-MM-DDTHH:MM:00±HH:MM” no fuso local daquele dia (o offset vale para a data, não para “agora”). */
@@ -109,6 +114,7 @@ export function hubToEvent(item: CalendarItem): CalEvent {
   }
 }
 
+// Formato bruto de evento retornado pela integração com o Google Calendar.
 export interface GcalRaw { id: string; summary: string; start: string; end: string; location?: string | null; calendar_id: string }
 
 /** Evento do Google → evento do grid (dia inteiro quando o início não tem hora). */
@@ -120,6 +126,7 @@ export function gcalToEvent(ev: GcalRaw): CalEvent {
   }
 }
 
+// Resolve a cor de exibição de um evento (própria, do calendário ou padrão).
 export function resolveColor(ev: CalEvent, cals: Calendar[]): string {
   return ev.color || cals.find((c) => c.id === ev.cal)?.color || 'var(--ds-accent)'
 }
@@ -143,6 +150,7 @@ export function visibleInSpace(ev: CalEvent, space: Space | undefined, cals: Cal
 
 // ── Faixas de sobreposição ─────────────────────────────────────────────────────
 
+// Evento posicionado em faixa de sobreposição com início e fim em minutos.
 export interface Laned { ev: CalEvent; lane: number; totalLanes: number; startMin: number; endMin: number }
 
 /** Eventos com horário que se sobrepõem dividem a largura da coluna em faixas. Sem fim, assume 30 min. */
@@ -166,6 +174,7 @@ export function assignLanes(events: CalEvent[]): Laned[] {
 
 // ── Expediente no grid ─────────────────────────────────────────────────────────
 
+// Faixa de expediente do dia em minutos, incluindo intervalo de almoço opcional.
 export interface WorkBand { start: number; end: number; lunch: [number, number] | null }
 
 /** O expediente daquele dia (preferências + exceção do dia), em minutos. `null` = não é dia de trabalho. */
@@ -184,7 +193,9 @@ export function workBand(day: string, prefs: SchedulePrefs | null, overrides: Sc
 
 // ── Intervalo visível da grade ─────────────────────────────────────────────────
 
+// Intervalo de tempo em minutos dentro de um dia (0 a 1440).
 export interface TimeRange { start: number; end: number }
+// Intervalo padrão que cobre o dia inteiro (00:00 às 24:00).
 export const FULL_DAY: TimeRange = { start: 0, end: 1440 }
 const MIN_SPAN = 360 // a grade nunca fica com menos de 6 h
 

@@ -39,6 +39,7 @@ interface FormState {
   price: string
 }
 
+// Converte os detalhes do livro da API para o estado inicial do formulário.
 const fromDetail = (b: ApiBookDetail): FormState => ({
   title: b.title ?? '',
   author: b.author ?? '',
@@ -63,6 +64,7 @@ const fromDetail = (b: ApiBookDetail): FormState => ({
 
 // Campos de texto livre e como cada um vai para o servidor.
 const TEXT = ['author', 'cover_url', 'genre', 'isbn', 'language', 'description', 'notes'] as const
+// Campos numéricos inteiros enviados no patch de metadados.
 const NUMS = ['published_year', 'total_pages'] as const
 
 /** Monta o patch só com o que mudou. Campo opcional esvaziado entra em `clear`. Pura (testável). */
@@ -127,14 +129,17 @@ export function validateForm(f: FormState, today: string): Record<string, string
   return e
 }
 
+// Modal de edição completa dos metadados e status de um livro.
 export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () => void }) {
   const frieren = useFrieren()
   const initial = fromDetail(book)
   const [f, setF] = useState<FormState>(initial)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  // Atualiza campos do formulário e limpa os erros de validação.
   const set = (patch: Partial<FormState>) => { setF((cur) => ({ ...cur, ...patch })); setErrors({}) }
 
+  // Indica se houve alterações em relação ao estado inicial.
   const dirty = JSON.stringify(f) !== JSON.stringify(initial)
   // Com sessões registradas a unidade fica travada: os números antigos passariam a significar outra coisa.
   // (current_page vem da última sessão; o servidor também recusa a troca.)
@@ -147,6 +152,7 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
     set(!hasSessions && followsSuggestion ? { format, progress_unit: defaultUnitFor(format) } : { format })
   }
 
+  // Valida o formulário e envia apenas as alterações para o servidor.
   const submit = async () => {
     const e = validateForm(f, frieren.today)
     setErrors(e)

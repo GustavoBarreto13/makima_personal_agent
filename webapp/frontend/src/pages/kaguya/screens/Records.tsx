@@ -182,6 +182,7 @@ export function Templates() {
       if (kind === 'task' && r.id) k.openTask(r.id)
     } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
+  // Remove o template selecionado após confirmação do usuário.
   const remove = async (id: number, name: string) => {
     if (await confirm({ title: `Excluir o template “${name}”?`, confirmLabel: 'Excluir', danger: true })) {
       await kaguyaApi.deleteTemplate(id).then(k.reload).catch((e) => toast(reason(e), { tone: 'error' }))
@@ -230,10 +231,12 @@ export function Tags() {
     try { await kaguyaApi.updateTag(id, { color: color ?? '' }); k.reload() } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
 
+  // Salva o novo nome da etiqueta em edição e recarrega a lista.
   const rename = async () => {
     if (!editing) return
     try { await kaguyaApi.updateTag(editing.id, { name: editing.name.trim() }); setEditing(null); k.reload() } catch (e) { toast(reason(e), { tone: 'error' }) }
   }
+  // Exclui a etiqueta após confirmação, preservando as tarefas associadas.
   const remove = async (id: number, name: string) => {
     if (await confirm({ title: `Excluir a etiqueta #${name}?`, body: 'As tarefas continuam; só perdem a etiqueta.', confirmLabel: 'Excluir', danger: true })) {
       await kaguyaApi.deleteTag(id).then(() => { k.reload(); toast(`#${name} excluída.`, { tone: 'success' }) }).catch((e) => toast(reason(e), { tone: 'error' }))

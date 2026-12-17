@@ -28,6 +28,7 @@ import uuid
 
 from agents.db import get_conn, run_select
 
+# Caminho absoluto do schema canônico da Kaguya, de onde o bloco DDL da spec 075 é extraído.
 _SCHEMA_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "agents", "kaguya", "schema_tasks_pg.sql",
@@ -59,6 +60,7 @@ def _ddl_block() -> str:
     Raises:
         RuntimeError: Se os marcadores não forem encontrados.
     """
+    # Extrai o DDL diretamente do schema versionado para manter uma única fonte de verdade.
     with open(_SCHEMA_PATH, encoding="utf-8") as f:
         text = f.read()
     m = re.search(r"-- BEGIN SPEC 075\n(.*?)-- END SPEC 075", text, re.S)
@@ -137,6 +139,7 @@ def main(apply: bool = False) -> dict:
     Returns:
         Resumo: `{"ddl_pending": [...], "series": <int>, "series_past": <int>, "groups": <int>}`.
     """
+    # 1. Verifica e, com --apply, executa o bloco DDL antes de calcular os backfills de dados.
     pending = _pending_ddl()
     print("DDL pendente:", ", ".join(pending) if pending else "nenhum (já aplicado)")
 
@@ -145,13 +148,15 @@ def main(apply: bool = False) -> dict:
             with conn.cursor() as cur:
                 cur.execute(_ddl_block())
         print("DDL aplicado.")
-        pending = _pending_ddl()
+        # 1. Verifica e, com --apply, executa o bloco DDL antes de calcular os backfills de dados.
+    pending = _pending_ddl()
 
     if pending:
         # Dry-run num banco ainda sem as colunas: os backfills dependem delas.
         print("(dry-run) backfills não calculados — aplique o DDL primeiro.")
         return {"ddl_pending": pending, "series": 0, "series_past": 0, "groups": 0}
 
+    # 2. Calcula os planos de backfill (séries recorrentes + herança de contexto em grupos).
     series = _series_plan()
     groups = _group_plan()
     past = sum(int(s["past"]) for s in series)
@@ -161,6 +166,7 @@ def main(apply: bool = False) -> dict:
     if apply:
         with get_conn() as conn:
             with conn.cursor() as cur:
+                # Batiza a tarefa viva e suas ocorrências concluídas anteriores com o mesmo series_id.
                 for s in series:
                     sid = str(uuid.uuid4())
                     cur.execute("UPDATE tasks SET series_id = %s WHERE id = %s", (sid, s["task_id"]))
@@ -171,6 +177,7 @@ def main(apply: bool = False) -> dict:
                         "AND series_id IS NULL AND id < %s",
                         (sid, s["project_id"], s["title"], s["task_id"]),
                     )
+                # Promove grupos compostos exclusivamente por listas de trabalho para `context = 'work'`.
                 for g in groups:
                     cur.execute("UPDATE task_project_groups SET context = 'work' WHERE id = %s", (g["id"],))
         print("Backfills aplicados.")

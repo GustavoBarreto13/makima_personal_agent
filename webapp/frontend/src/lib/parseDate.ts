@@ -6,6 +6,7 @@
 // Opera sobre a lista de tokens não-espaço do quick-add e devolve quais foram
 // consumidos como data/hora (para o parseTask removê-los do título e pintá-los).
 
+// Resultado da extração de data, hora e índices de tokens consumidos.
 export interface DateParseResult {
   dueDate: string | null      // "YYYY-MM-DD" ou null
   dueTime: string | null      // "HH:MM" ou null

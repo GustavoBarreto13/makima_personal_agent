@@ -26,6 +26,7 @@ from agents.kurisu.models import VIOLET_MODEL
 
 logger = logging.getLogger("kurisu.violet_ai")
 
+# Limites de recuperação ampla do RAG e flag de busca web (desligável via env em testes/custos).
 MAX_TRECHOS = 25
 MAX_PER_PAGE = 2
 TOP_N_POR_QUERY = 8
@@ -52,6 +53,7 @@ def acumular_usage(acc: Optional[dict], resp) -> None:
     usage = getattr(resp, "usage_metadata", None)
     if not usage:
         return
+    # Soma defensivamente porque alguns erros ou respostas parciais podem omitir os contadores.
     acc["in"] += getattr(usage, "prompt_token_count", 0) or 0
     acc["out"] += getattr(usage, "candidates_token_count", 0) or 0
 
@@ -119,6 +121,7 @@ def merge_trechos(listas: list[list[dict]], max_total: int = MAX_TRECHOS, max_pe
     vistos: set = set()
     por_pagina: dict[str, int] = {}
     out: list[dict] = []
+    # Round-robin por profundidade: pega o 1º trecho de cada query, depois o 2º, garantindo diversidade.
     profundidade = max((len(l) for l in listas), default=0)
     for i in range(profundidade):
         for lista in listas:
@@ -126,6 +129,7 @@ def merge_trechos(listas: list[list[dict]], max_total: int = MAX_TRECHOS, max_pe
                 continue
             t = lista[i]
             uri = t.get("uri")
+            # Deduplica por URI exata e limita quantos trechos podem vir da mesma nota.
             if uri and uri in vistos:
                 continue
             pg = _pagina(t)
@@ -172,6 +176,7 @@ def recuperar_amplo(queries: list[str], citadas_recentes: set[str] | None = None
 
     from agents.kurisu.rag_local import querylog  # noqa: PLC0415 — spec 085: marca "conselho" no log de buscas
 
+    # Limita a 8 consultas para conter latência e faz fallback para a base completa se a wiki render pouco.
     queries = [q for q in queries if q and q.strip()][:8]
     with querylog.consumidor("conselho"):
         wiki = merge_trechos(consultar(lambda q: buscar_na_wiki(q, top_n=TOP_N_POR_QUERY, top_k=TOP_K_POR_QUERY), queries))
@@ -201,6 +206,7 @@ def titulo_da_fonte(fonte: str) -> str:
     return base[:1].upper() + base[1:] if base else (fonte or "nota")
 
 
+# Captura blocos de citação no formato [1] ou [1, 2, 3] gerados pelo modelo.
 _CIT = re.compile(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]")
 
 
@@ -238,6 +244,7 @@ def normalizar_citacoes(texto: str, trechos: list[dict]) -> tuple[str, list[dict
                 refs.append(r)
         return "[" + ", ".join(str(r) for r in refs) + "]" if refs else ""
 
+    # Limpa espaços sobrando antes de pontuação quando citações inválidas são removidas.
     limpo = _CIT.sub(sub, texto or "")
     limpo = re.sub(r"[ \t]+([.,;:!?])", r"\1", limpo)
     limpo = re.sub(r"[ \t]{2,}", " ", limpo)

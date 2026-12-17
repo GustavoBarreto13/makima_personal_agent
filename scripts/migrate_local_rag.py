@@ -49,6 +49,7 @@ def parse_versao(texto: str | None) -> tuple[int, ...]:
     """
     if not texto:
         return ()
+    # Extrai apenas os dígitos de cada segmento para tolerar sufixos como "0.8.1-rc1".
     partes = []
     for p in texto.split("."):
         digitos = "".join(c for c in p if c.isdigit())
@@ -65,6 +66,7 @@ def conferir_pgvector(cur) -> tuple[bool, str]:
     Returns:
         ``(ok, mensagem)``: ``ok`` é ``False`` quando a extensão não existe na imagem ou é velha demais.
     """
+    # Consulta `pg_available_extensions` para validar a imagem antes mesmo de rodar `CREATE EXTENSION`.
     cur.execute("SELECT default_version FROM pg_available_extensions WHERE name = 'vector'")
     linha = cur.fetchone()
     if not linha:
@@ -95,9 +97,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[migrate_local_rag] {msg}")
             if not ok:
                 return 1
+            # Sem `--apply`, encerra antes de executar o DDL (dry-run seguro por padrão).
             if not args.apply:
                 print(f"[migrate_local_rag] dry-run: criaria/confirmaria {', '.join(TABELAS)} (use --apply)")
                 return 0
+            # O arquivo SQL inteiro é idempotente (`IF NOT EXISTS`) e roda numa única transação.
             cur.execute(SCHEMA.read_text(encoding="utf-8"))
         conn.commit()
     print(f"[migrate_local_rag] schema aplicado: {', '.join(TABELAS)}")

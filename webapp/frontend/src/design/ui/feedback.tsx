@@ -10,6 +10,7 @@ import { usePortalRoot } from './overlay'
 import { shortcutLabel } from '../headless/web'
 import { Button } from './primitives'
 
+// Renderiza um aviso individual com temporizador de fechamento automático.
 function ToastView({ t }: { t: ToastItem }) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const start = (ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => dismissToast(t.id), ms) }
@@ -43,8 +44,10 @@ export function ToastHost() {
 
 // ── Skeleton ─────────────────────────────────────────────────────────────────
 
+// Variantes visuais suportadas pelo componente Skeleton.
 export type SkeletonVariant = 'line' | 'card' | 'poster' | 'stat' | 'row'
 
+// Dimensões padrão em CSS para cada variante de skeleton.
 const SKELETON_STYLE: Record<SkeletonVariant, CSSProperties> = {
   line: { height: 14, borderRadius: 7 },
   row: { height: 60 },
@@ -76,6 +79,7 @@ export function LoadingState({ variant = 'row', count = 3, label = 'Carregando�
 
 // ── Vazio e erro ─────────────────────────────────────────────────────────────
 
+// Propriedades do componente de estado vazio.
 export interface EmptyStateProps {
   icon?: IconName
   title: string
@@ -86,6 +90,7 @@ export interface EmptyStateProps {
   portrait?: string | null
 }
 
+// Exibe um estado vazio com ícone ou retrato, título, dica e ação opcional.
 export function EmptyState({ icon = 'sparkles', title, hint, action, portrait }: EmptyStateProps) {
   return (
     <div className="ds-empty">
@@ -97,6 +102,7 @@ export function EmptyState({ icon = 'sparkles', title, hint, action, portrait }:
   )
 }
 
+// Exibe um estado de erro com mensagem e botão opcional para tentar novamente.
 export function ErrorState({ title = 'Não foi possível carregar', hint = 'A conexão com o servidor falhou. Seus dados estão salvos. Tente de novo.', onRetry }: { title?: string; hint?: ReactNode; onRetry?: () => void }) {
   return (
     <div className="ds-empty" role="alert">

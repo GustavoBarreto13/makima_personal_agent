@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom'
 import { IconButton, LoadingState, usePortalRoot } from '../../../design'
 import { buildDrawing, drawingTitle, emptyDrawing, parseDrawing, type DrawingData, type DrawingElement } from '../lib/excalidrawMd'
 
+// Carregamento sob demanda do canvas Excalidraw para não pesar o bundle inicial.
 const ExcalidrawCanvas = lazy(() => import('./ExcalidrawCanvas'))
 
 /** Tema do app (claro/escuro) para o canvas: o atributo do <html> manda; sem ele vale o do sistema. */
@@ -46,6 +47,7 @@ function isBusy(st: Record<string, unknown>): boolean {
     || (tool?.type && tool.type !== 'selection' && tool.type !== 'hand') || (selected && Object.keys(selected).length))
 }
 
+// Propriedades do editor de desenho Excalidraw integrado à nota.
 interface Props {
   noteId: string
   /** Texto atual da nota (Markdown do desenho). Só vale na abertura: o canvas é o dono do desenho depois. */
@@ -56,6 +58,7 @@ interface Props {
   onFullChange: (full: boolean) => void
 }
 
+// Editor de notas de desenho baseado em Excalidraw com suporte a tela cheia via portal.
 export function DrawingEditor({ noteId, md, onChange, full, onFullChange }: Props) {
   // O desenho inicial é lido uma vez por nota; ler a cada edição reiniciaria o canvas (perde o zoom e a seleção).
   const initial = useMemo(() => parseDrawing(md) ?? emptyDrawing(), [noteId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -76,6 +79,7 @@ export function DrawingEditor({ noteId, md, onChange, full, onFullChange }: Prop
 
   // O Excalidraw avisa a cada mudança; guardamos se ele está ocupado para decidir o que o Esc faz.
   const busy = useRef(false)
+  // Serializa alterações do canvas para Markdown e agenda o salvamento com debounce.
   const handleChange = (elements: readonly unknown[], appState: Record<string, unknown>) => {
     busy.current = isBusy(appState)
     const data: DrawingData = { ...emptyDrawing(), elements: elements as DrawingElement[], appState }

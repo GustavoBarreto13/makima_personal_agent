@@ -62,6 +62,7 @@ def _programacao(favoritos: list[dict], datas: list[date], usar_cache: bool) -> 
     Returns:
         `(sessoes, avisos)`.
     """
+    # Produto cartesiano (cinema × dia) executado em paralelo com limite de concorrência.
     tarefas = [(c, d) for c in favoritos for d in datas]
 
     def _uma(par: tuple[dict, date]):
@@ -111,10 +112,12 @@ def casar_com_watchlist(sessao: Sessao, watchlist: list[dict]) -> dict | None:
     Returns:
         A linha da watchlist, ou None.
     """
+    # Compara tanto o título localizado quanto o original (TMDB geralmente usa o título em inglês).
     nomes = {normalizar(sessao.filme), normalizar(sessao.filme_original)} - {""}
     for filme in watchlist:
         if normalizar(filme["title"]) not in nomes:
             continue
+        # Tolerância de 1 ano cobre filmes lançados em festival/EUA no fim do ano e estreados aqui no seguinte.
         if filme.get("year") and sessao.ano and abs(int(filme["year"]) - int(sessao.ano)) > 1:
             continue
         return filme
@@ -153,6 +156,7 @@ def buscar_sessoes(
         `{"ok", "data", "total", "sessoes": [...], "na_watchlist": [títulos], "avisos": [...]}`
         (com `perto` = centro, raio e cinemas próximos quando a busca é por proximidade) ou `{"ok": False, "erro", "hint"}`.
     """
+    # 1. Valida entrada e decide o conjunto de cinemas (proximidade vs. favoritos cadastrados).
     agora = agora or _agora()
     try:
         dia = _validar_data(data, agora.date())
@@ -187,6 +191,7 @@ def buscar_sessoes(
     # Só aplicamos "esconder as que já passaram" quando a data pedida é hoje.
     resultado = filtrar(sessoes, filme=filme, hora_minima=hora_minima, agora=agora if dia == agora.date() else None)
 
+    # 2. Cruza com a watchlist e limita a saída a LIMITE_SESSOES para não estourar o contexto do chat.
     watchlist = _watchlist()
     na_watchlist = sorted({f["title"] for s in resultado if (f := casar_com_watchlist(s, watchlist))})
     sessoes_json = []
@@ -222,15 +227,18 @@ def filmes_da_watchlist_em_cartaz(dias: int = 1, a_partir_de: str | None = None,
     Returns:
         `{"ok", "filmes": [{"movie_id", "titulo", "sessoes": [...]}], "avisos"}` ou erro.
     """
+    # 1. Valida entrada e decide o conjunto de cinemas (proximidade vs. favoritos cadastrados).
     agora = agora or _agora()
     try:
         inicio = _validar_data(a_partir_de, agora.date())
     except ValueError as exc:
         return _erro(str(exc), "Use AAAA-MM-DD.")
+    # Limita a janela a 1..7 dias para não multiplicar chamadas às fontes externas.
     dias = max(1, min(int(dias), 7))
     favoritos = cinemas_db.resolver(None)
     if not favoritos:
         return _erro("Você ainda não tem cinemas favoritos.", "Use descobrir_cinemas e adicionar_cinema_favorito.")
+    # 2. Cruza com a watchlist e limita a saída a LIMITE_SESSOES para não estourar o contexto do chat.
     watchlist = _watchlist()
     if not watchlist:
         return {"ok": True, "filmes": [], "avisos": ["Sua watchlist está vazia."]}
@@ -264,6 +272,7 @@ def agendar_sessao(sessao_ref: str, avisar_minutos_antes: int = 60) -> dict:
     Returns:
         `{"ok": True, "tarefa_id", "quando"}` ou erro com `hint`.
     """
+    # A sessão precisa estar viva no cache em memória; se expirou, pede uma nova busca ao usuário.
     sessao = CACHE.achar_sessao((sessao_ref or "").strip())
     if not sessao:
         return _erro("Não achei essa sessão (a busca pode ter expirado).", "Busque as sessões de novo e use o sessao_ref novo.")

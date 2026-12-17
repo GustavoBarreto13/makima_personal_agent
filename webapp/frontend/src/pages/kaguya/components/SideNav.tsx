@@ -81,18 +81,25 @@ export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null;
     return order.map((id) => base.find((e) => e.id === id)!)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [counts, filters, prefs.viewOrder, prefs.hiddenNav])
+  // Mapa de ID de navegação do filtro para seu ID numérico.
   const filterIds = useMemo(() => Object.fromEntries(filters.map((f) => [`filter:${f.id}`, f.id])), [filters])
+  // Mapa de ID do filtro para sua posição atual.
   const filterPos = useMemo(() => Object.fromEntries(filters.map((f) => [f.id, f.position])), [filters])
 
   // Lista visível = não é a Inbox (tem entrada própria) e pertence ao espaço escolhido (Trabalho/Pessoal/Tudo).
   const visible = (p: Project) => !p.is_inbox && inSpace(prefs.space, p.context)
+  // Listas soltas (sem grupo), ordenadas por posição.
   const loose = projects.filter((p) => visible(p) && p.group_id == null).sort((a, b) => a.position - b.position)
+  // Grupos ordenados por posição.
   const orderedGroups = [...groups].sort((a, b) => a.position - b.position)
+  // Grupos visíveis no espaço atual ou que contêm listas visíveis.
   const shownGroups = orderedGroups.filter((g) => inSpace(prefs.space, g.context) || projects.some((p) => visible(p) && p.group_id === g.id))
+  // Indica se todos os grupos visíveis estão recolhidos.
   const allCollapsed = shownGroups.length > 0 && shownGroups.every((g) => collapsed.has(g.id))
 
   // Recolhe/expande um grupo e guarda na preferência, para lembrar na próxima vez.
   const toggleGroup = (id: number) => k.setPrefs({ collapsedGroups: collapsed.has(id) ? prefs.collapsedGroups.filter((x) => x !== id) : [...prefs.collapsedGroups, id] })
+  // Recolhe ou expande todos os grupos visíveis de uma vez.
   const toggleAll = () => k.setPrefs({ collapsedGroups: allCollapsed ? [] : shownGroups.map((g) => g.id) })
 
   // Ao soltar: `resolveSideDrop` (lógica pura) diz o que mudou; aqui só gravamos no servidor (ordem das visões fica nas preferências).
@@ -111,6 +118,7 @@ export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null;
     } catch { toast('Não foi possível reordenar.', { tone: 'error' }) }
   }
 
+  // Converte um projeto/lista em uma entrada do menu lateral.
   const listEntry = (p: Project): Entry => ({ id: `list:${p.id}`, label: p.name, icon: 'folder', glyph: p.icon ?? undefined, count: p.open_count || undefined })
   // Fixadas: procura cada id fixado em todos os itens conhecidos e ignora os que não existem mais.
   const pinned = prefs.pinnedNav
@@ -125,6 +133,7 @@ export function SideNav({ counts, onNavigate }: { counts: DateViewCounts | null;
     </div>
   )
 
+  // Renderiza uma lista arrastável com botão de arquivar.
   const renderList = (p: Project) => (
     <Sortable key={p.id} id={`proj:${p.id}`}>
       {(grip) => (

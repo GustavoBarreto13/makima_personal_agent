@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { remainingNow } from './lib'
 
+// Verifica se a aba do navegador está visível (ou se não há DOM).
 const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 
 // `useAutoRefresh` virou do Design System (src/design/headless/useAutoRefresh.ts) para o sino de avisos usar o mesmo.

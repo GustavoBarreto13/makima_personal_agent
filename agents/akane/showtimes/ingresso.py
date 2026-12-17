@@ -76,10 +76,12 @@ def _data_hora_reais(sessao: dict) -> tuple[str, str] | None:
     Returns:
         `("AAAA-MM-DD", "HH:MM")` ou None se não há como saber o horário.
     """
+    # Prioriza `realDate` (instante real de sessões da madrugada) antes de cair em `date` ou `time`.
     for campo in ("realDate", "date"):
         local = (sessao.get(campo) or {}).get("localDate")
         if isinstance(local, str) and len(local) >= 16 and local[10] == "T":
             return local[:10], local[11:16]
+    # Fallback quando a API só devolve o horário curto ("9:30" → "09:30") sem data.
     hora = sessao.get("time")
     if isinstance(hora, str) and len(hora) >= 4:
         return "", hora[:5].zfill(5)
@@ -106,6 +108,7 @@ def parse_sessoes(payload, cinema_id: str, cinema_nome: str, data_pedida: str) -
     if not isinstance(payload, list):
         raise FonteIndisponivel(f"{cinema_nome}: resposta em formato inesperado.")
 
+    # Estrutura aninhada da API: lista de dias → movies → rooms → sessions.
     sessoes: list[Sessao] = []
     for dia in payload:
         if not isinstance(dia, dict):
@@ -117,6 +120,7 @@ def parse_sessoes(payload, cinema_id: str, cinema_nome: str, data_pedida: str) -
                     if not quando:
                         continue
                     data, hora = quando
+                    # A API alterna entre `type` (lista de strings) e `types` (lista de dicts com `name`).
                     tipos = s.get("type") or [t.get("name") for t in (s.get("types") or []) if isinstance(t, dict)]
                     preco = s.get("price")
                     sessoes.append(Sessao(
@@ -163,6 +167,7 @@ class IngressoSource:
         cidade = str(cidade or os.environ.get("AKANE_CITY_ID", "1"))
         # A lista de cinemas quase não muda: guardamos por 1 dia para a busca "perto de" não repetir a chamada.
         guardado = _CINEMAS_CACHE.get(cidade)
+        # Devolve cópias rasas dos dicts para que o chamador não mute o cache compartilhado.
         if guardado and time.monotonic() - guardado[0] < 24 * 3600:
             return [dict(c) for c in guardado[1]]
         payload = _get_json(f"/theaters/city/{cidade}", {"partnership": "home"})

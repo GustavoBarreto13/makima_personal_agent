@@ -70,11 +70,13 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
   }, [onClose])
   useEffect(() => { ref.current?.querySelector<HTMLElement>('input, button')?.focus() }, [])
 
+  // Executa uma mutação assíncrona com estado de ocupado, recarga e tratamento de erro.
   const run = async (fn: () => Promise<unknown>, fallback: string) => {
     setBusy(true)
     try { await fn(); onRefresh() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) } finally { setBusy(false) }
   }
 
+  // Persiste o novo título editado se houver alteração válida.
   const saveTitle = () => {
     if (!editable || title.trim() === ev.title || !title.trim()) { setTitle(ev.title); return }
     void run(async () => {
@@ -83,6 +85,7 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
     }, 'Não foi possível renomear.')
   }
 
+  // Atualiza a duração do evento ou bloco de tempo a partir do seletor.
   const changeDuration = (min: number) => {
     setDuration(min)
     if (!ev.start || !editable || min <= 0) return
@@ -96,6 +99,7 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
     // Se falhar, a lista recarrega com a duração real (onRefresh) — o seletor volta junto.
   }
 
+  // Aplica ou limpa a cor personalizada de um evento do Google Calendar.
   const color = (c: string | null) => {
     setColors(false)
     void run(() => kaguyaApi.updateCalendarEvent(ev.id, { color: c, calendar_id: gcalCalendarId(ev.cal) }), 'Não foi possível mudar a cor.')

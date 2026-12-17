@@ -147,6 +147,7 @@ def _check_result(result: dict) -> dict:
     Raises:
         HTTPException: 400 se ``status == "error"``.
     """
+    # Converte o contrato de erro das tools (`status == "error"`) em HTTP 400 para o FastAPI.
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message", "Erro desconhecido."))
     return result
@@ -502,6 +503,7 @@ def edit_category(slug: str, body: UpdateCategoryBody, user: dict = Depends(requ
     Returns:
         ``{"status": "ok", ...}``.
     """
+    # `exclude_unset=True` garante PATCH parcial: só campos realmente enviados no JSON são atualizados.
     return _check_result(update_category(slug, **body.model_dump(exclude_unset=True)))
 
 
@@ -520,6 +522,7 @@ def archive(slug: str, body: ArchiveCategoryBody, user: dict = Depends(require_u
         HTTPException 409: Há pessoas e ``move_to`` não veio — ``detail`` traz ``people_count``.
         HTTPException 400: Qualquer outro erro.
     """
+    # 409 Conflict sinaliza ao front que precisa abrir o modal para escolher o destino (`move_to`).
     resultado = archive_category(slug, body.move_to)
     if resultado.get("needs_move_to"):
         raise HTTPException(status_code=409, detail={"message": resultado["message"], "people_count": resultado["people_count"]})
@@ -636,6 +639,7 @@ def edit_interaction(interaction_id: int, body: UpdateInteractionBody, user: dic
     Returns:
         ``{"status": "ok", ...}``.
     """
+    # `exclude_unset=True` preserva campos não enviados na requisição de edição parcial.
     return _check_result(update_interaction(interaction_id, **body.model_dump(exclude_unset=True)))
 
 
@@ -710,6 +714,7 @@ def accept_note(note_id: int, body: Optional[AcceptNoteBody] = None, user: dict 
     Returns:
         ``{"status": "ok", ...}``.
     """
+    # Aceita body vazio (aprovação direta) ou parcial (aprovação já editando texto/tipo).
     editado = body.model_dump(exclude_unset=True) if body else {}
     return _check_result(accept_person_note(note_id, **editado))
 

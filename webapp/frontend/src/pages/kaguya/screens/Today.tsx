@@ -66,6 +66,7 @@ export function Today() {
   return <TodayBody data={state.data} />
 }
 
+// Corpo principal da tela Meu Dia com plano, pendências, hábitos, foco e linha do tempo.
 function TodayBody({ data }: { data: MyDayResponse }) {
   const k = useKaguya()
   const deps = useMemo(() => ({ reload: k.reload }), [k.reload])
@@ -101,6 +102,7 @@ function TodayBody({ data }: { data: MyDayResponse }) {
   const fWeek = focusWeek.state.status === 'ok' ? focusWeek.state.data : null
   const hasFocus = !!fToday && (fToday.sessoes > 0 || !!fWeek?.days.some((d) => d.sessoes > 0))
 
+  // Reagenda uma pendência de ontem para hoje, amanhã ou depois.
   const move = (t: Task, when: 'today' | 'tomorrow' | 'later') =>
     kaguyaApi.reschedule(t.id, when).then(k.reload).catch(() => toast('Não foi possível mover a tarefa.', { tone: 'error' }))
   // Check-in do experimento de hoje, com "Desfazer" no aviso (remove o registro do dia).
@@ -111,7 +113,9 @@ function TodayBody({ data }: { data: MyDayResponse }) {
       k.reload()
     } catch (err) { toast(reason(err, 'Não foi possível registrar o experimento.'), { tone: 'error' }) }
   }
+  // Remove um hábito da seleção do Meu Dia.
   const removeHabit = (id: number) => kaguyaApi.removeHabitFromMyDay(id).then(k.reload).catch(() => toast('Não foi possível tirar o hábito do Meu Dia.', { tone: 'error' }))
+  // Alterna a visibilidade de um calendário externo na linha do dia.
   const toggleCalendar = (id: string, visible: boolean) => kaguyaApi.setCalendarPref(id, { visible }).then(k.reload).catch(() => toast('Não foi possível mudar o calendário.', { tone: 'error' }))
 
   // Soltar uma tarefa do plano numa hora reserva o horário (a estimativa vira a duração; sem estimativa, 30 min).
@@ -131,8 +135,10 @@ function TodayBody({ data }: { data: MyDayResponse }) {
       k.reload()
     } catch (err) { toast(reason(err, 'Não foi possível reservar o horário.'), { tone: 'error' }) }
   }
+  // Atualiza o horário final de um bloco de tempo redimensionado na linha do dia.
   const resizeBlock = (t: Task, endISO: string) =>
     kaguyaApi.setTimeBlock(t.id, { start_at: t.start_at!, end_at: endISO }).then(k.reload).catch(() => toast('Não foi possível salvar a duração.', { tone: 'error' }))
+  // Remove o bloco de tempo de uma tarefa com opção de desfazer.
   const clearBlock = (t: Task) =>
     kaguyaApi.clearTimeBlock(t.id).then(() => {
       toast('Horário liberado.', { tone: 'success', undo: () => { void kaguyaApi.setTimeBlock(t.id, { start_at: t.start_at!, end_at: t.end_at ?? undefined }).then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } })

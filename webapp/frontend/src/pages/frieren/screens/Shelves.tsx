@@ -250,6 +250,7 @@ export function ShelfView({ id }: { id: string }) {
   const inside = frieren.books.filter((b) => b.shelves.includes(shelf.id))
   const t = toneStyle(shelf.accent)
 
+  // Remove um livro da estante após confirmação e oferece desfazer pelo toast.
   const takeOut = async (b: Book) => {
     const ok = await confirm({ title: `Tirar “${b.title}” desta estante?`, body: 'O livro continua na biblioteca.', confirmLabel: 'Tirar' })
     if (!ok) return

@@ -46,8 +46,10 @@ def metric_pct(metric_target: Optional[float], metric_current: Optional[float]) 
         >>> metric_pct(None, 5)  # sem métrica
         >>> metric_pct(0, 5)     # alvo zero não é métrica válida
     """
+    # Alvo nulo ou não-positivo indica que a meta não usa métrica numérica.
     if metric_target is None or metric_target <= 0:
         return None
+    # Satura em 100% para que superar o alvo não gere percentuais > 100 na UI.
     atual = metric_current or 0
     return min(100, round(100 * atual / metric_target))
 
@@ -67,6 +69,7 @@ def milestones_pct(done: int, total: int) -> Optional[int]:
         33
         >>> milestones_pct(0, 0)   # sem marcos
     """
+    # Sem marcos cadastrados, esta dimensão fica ausente (None) e não puxa a média para zero.
     if total <= 0:
         return None
     return round(100 * done / total)
@@ -131,6 +134,7 @@ def deadline_status(deadline: date, status: str, today: date) -> dict:
         >>> deadline_status(date(2026, 6, 28), "active", date(2026, 7, 1))
         {'days_remaining': -3, 'is_overdue': True}
     """
+    # Metas encerradas ("closed") nunca são marcadas como atrasadas, mesmo com prazo no passado.
     return {
         "days_remaining": (deadline - today).days,
         "is_overdue": status == "active" and today > deadline,

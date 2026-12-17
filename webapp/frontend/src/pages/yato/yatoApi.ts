@@ -17,6 +17,7 @@ import type {
 
 // ── Bodies de request ────────────────────────────────────────────────────────
 
+// Payload para criar uma nova viagem.
 export interface CreateTripBody {
   title?: string | null
   city: string
@@ -27,6 +28,7 @@ export interface CreateTripBody {
   notes?: string | null
 }
 
+// Payload para atualizar campos de uma viagem existente.
 export interface UpdateTripBody {
   title?: string | null
   start_date?: string
@@ -36,12 +38,14 @@ export interface UpdateTripBody {
   notes?: string | null
 }
 
+// Payload para mover ou remover itens órfãos após encurtar as datas de uma viagem.
 export interface ResolveOrphansBody {
   action: 'move' | 'remove'
   item_ids: string[]
   new_day_date?: string
 }
 
+// Payload para adicionar um item ao roteiro de um dia da viagem.
 export interface AddItineraryItemBody {
   day_date: string
   period: Period
@@ -53,29 +57,35 @@ export interface AddItineraryItemBody {
   notes?: string | null
 }
 
+// Payload parcial para atualizar ou reordenar um item do roteiro.
 export type UpdateItineraryItemBody = Partial<AddItineraryItemBody> & { position?: number }
 
+// Payload para registrar ou atualizar uma verificação no dossiê de mobilidade.
 export interface UpsertCheckBody {
   verdict: Verdict
   source: CheckSource
   evidence?: string | null
 }
 
+// Payload para adicionar um item ao checklist da viagem.
 export interface AddChecklistItemBody {
   label: string
   category?: string | null
 }
 
+// Payload para marcar/desmarcar ou renomear um item do checklist.
 export interface UpdateChecklistItemBody {
   done?: boolean
   label?: string
 }
 
+// Estimativa de orçamento por categoria enviada ao salvar o planejamento.
 export interface BudgetEstimateItem {
   category: BudgetCategory
   estimated: number
 }
 
+// Payload para lançar um gasto real vinculado à viagem e à Nami.
 export interface LogExpenseBody {
   category: BudgetCategory
   amount: number
@@ -84,10 +94,12 @@ export interface LogExpenseBody {
   date?: string
 }
 
+// Resposta genérica de sucesso retornada pelos endpoints de mutação do Yato.
 interface OkResponse { status: string; [key: string]: unknown }
 
 // ── Objeto de API ─────────────────────────────────────────────────────────
 
+// Cliente REST tipado para todos os endpoints de viagens do Yato (/api/travel/*).
 export const yatoApi = {
   // ── Viagens ────────────────────────────────────────────────────────────
   listTrips: (params?: { status?: string; sort?: TripSort; limit?: number }) => {

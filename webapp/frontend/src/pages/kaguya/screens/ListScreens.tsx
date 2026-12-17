@@ -11,6 +11,7 @@ import type { DateViewKey, Task } from '../types'
 import { TaskCollection } from './TaskCollection'
 import { Eisenhower } from './Eisenhower'
 
+// Textos de estado vazio exibidos para cada visão fixa de data.
 const DATE_COPY: Record<DateKey, { title: string; hint: string }> = {
   all: { title: 'Nada em aberto', hint: 'Todas as tarefas abertas de todas as listas aparecem aqui.' },
   today: { title: 'Nada vence hoje', hint: 'O que vence hoje e o que está atrasado aparece aqui.' },

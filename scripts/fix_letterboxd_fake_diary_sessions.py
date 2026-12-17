@@ -57,6 +57,7 @@ def _parse_date(text: str | None) -> date | None:
     if not text or not text.strip():
         return None
     try:
+        # Trunca nos 10 primeiros caracteres para tolerar timestamps ISO completos
         return date.fromisoformat(text.strip()[:10])
     except ValueError:
         return None
@@ -78,9 +79,11 @@ def _legit_session_pairs(pasta: Path) -> set[tuple[str, date]]:
         if not path.exists():
             log.warning(f"Arquivo não encontrado (pulando): {path}")
             continue
+        # utf-8-sig remove eventual BOM gerado pelo export do Letterboxd
         with open(path, encoding="utf-8-sig", newline="") as f:
             for row in csv.DictReader(f):
                 uri = row.get("Letterboxd URI") or ""
+                # Prefere "Watched Date" (data real da sessão); cai em "Date" se ausente
                 watched = _parse_date(row.get("Watched Date") or row.get("Date"))
                 if uri and watched:
                     pairs.add((uri, watched))
@@ -110,6 +113,7 @@ def find_fake_sessions(pasta: Path) -> list[dict]:
         """
     )
 
+    # Qualquer sessão importada do CSV cujo par (uri, data) não esteja no export real foi fabricada
     fake = [r for r in rows if (r["letterboxd_uri"], r["watched_date"]) not in legit]
     return fake
 
@@ -132,17 +136,20 @@ def apply_removal(fake_sessions: list[dict], backup_path: Path) -> None:
             `find_fake_sessions`).
         backup_path: Caminho do arquivo JSON de backup.
     """
+    # Persiste o backup em disco ANTES de abrir a transação de remoção
     backup_path.write_text(
         json.dumps(fake_sessions, default=_json_default, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     log.info(f"Backup gravado em: {backup_path} ({len(fake_sessions)} sessões)")
 
+    # Deduplica movie_ids para recalcular cada filme afetado uma única vez
     movie_ids = {row["movie_id"] for row in fake_sessions}
     ids_to_delete = [row["id"] for row in fake_sessions]
 
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # Remove em lote e recalcula agregados na mesma transação para manter consistência
             cur.execute(
                 "DELETE FROM diary_entries WHERE id = ANY(%(ids)s)",
                 {"ids": ids_to_delete},
@@ -201,6 +208,7 @@ def main() -> None:
             f"(nota={row['rating']}, id={row['id']})"
         )
 
+    # Sem --apply, encerra em modo dry-run sem tocar no banco
     if not args.apply:
         log.info(
             f"\nDRY-RUN — nada foi alterado. Rode com --apply para remover de fato "

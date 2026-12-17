@@ -11,6 +11,7 @@ VALID_CHANNELS = ("push", "whatsapp", "discord", "telegram")
 
 # `channels` (opcional) fixa o padrão do tipo, ignorando as envs: usado quando o tipo nasce só na central.
 KINDS: dict[str, dict] = {
+    # Kaguya (tarefas, agenda e lembretes)
     "kaguya_digest": {
         "agent": "kaguya", "long": True,
         "label": "Digest da Kaguya",
@@ -26,6 +27,7 @@ KINDS: dict[str, dict] = {
         "label": "Lembretes do app",
         "description": "Tarefas e eventos com hora, hábitos, aniversários e reuniões do Google.",
     },
+    # Akane (cinema) e Lucy (e-mail/newsletters)
     "akane_em_cartaz": {
         "agent": "akane", "long": False,
         "label": "Filme em cartaz",
@@ -41,6 +43,7 @@ KINDS: dict[str, dict] = {
         "label": "Newsletters",
         "description": "Cada edição chega na central para ler na íntegra; o digest só conta quantas vieram.",
     },
+    # Violet (diário) e Nami (finanças)
     "violet_weekly_review": {
         "agent": "violet", "long": True,
         "label": "Revisão semanal da Violet",
@@ -61,6 +64,7 @@ KINDS: dict[str, dict] = {
         "label": "Relatório mensal da Nami",
         "description": "Fechamento do mês anterior: categorias, comparação e saúde financeira.",
     },
+    # Makima (orquestração, pendências e infraestrutura)
     "makima_semana": {
         "agent": "makima", "long": True,
         "label": "Planos e auditorias da Makima",
@@ -81,6 +85,7 @@ KINDS: dict[str, dict] = {
         "label": "Compra detectada",
         "description": "Notificação do banco lida pela Makima, com a proposta de lançamento para você confirmar.",
     },
+    # Kurisu (caderno e monitoramento do RAG — nascem só na central por padrão)
     "kurisu_leitura": {
         "agent": "kurisu", "long": False,
         "label": "Leitura salva na Kurisu",
@@ -103,6 +108,7 @@ KINDS: dict[str, dict] = {
     },
 }
 
+# Fallback universal para qualquer `kind` ausente ou ainda não cadastrado.
 DEFAULT_KIND = "system"
 
 

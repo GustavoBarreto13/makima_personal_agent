@@ -44,6 +44,7 @@ const AGENT = getAgent('marin')
 const TITLES: Record<ViewId, string> = {
   home: 'Início', catalog: 'Catálogo', queue: 'Quero assistir', diary: 'Diário', schedule: 'Lançamentos', lists: 'Listas', tags: 'Etiquetas', stats: 'Estatísticas',
 }
+// Subtítulos exibidos abaixo do título principal em cada tela da Marin.
 const SUBTITLES: Record<ViewId, string> = {
   home: 'Seu catálogo', catalog: 'Todos os animes', queue: 'A fila de próximos', diary: 'Cada sessão de episódios', schedule: 'Os próximos 14 dias',
   lists: 'Coleções', tags: 'Etiquetas', stats: 'Seu ano em animes',
@@ -71,6 +72,7 @@ export function MarinShell() {
   const [topQuery, setTopQuery] = useState('')    // texto da busca do topo da página
   const [syncing, setSyncing] = useState(false)  // true enquanto o sync com o MyAnimeList roda (trava o botão)
 
+  // Incrementa o contador de revisão para disparar a recarga das consultas dependentes.
   const reload = useCallback(() => setRev((n) => n + 1), [])
 
   // Catálogo: recarrega a cada gravação (rev).
@@ -136,6 +138,7 @@ export function MarinShell() {
     setDialog({ kind: 'log', draft: emptyDraft(today, id, open.episode ?? (anime ? nextEpisode(anime) : null)) })
   }, [animes, today])
 
+  // Abre o diálogo de adicionar anime com título inicial opcional.
   const openAdd = useCallback((title = '') => setDialog({ kind: 'add', title }), [])
 
   // "Compartilhar → Makima" (makima://marin/compartilhar/<busca> → #compartilhar/<busca>): abre o formulário de adicionar anime já buscando o
@@ -153,6 +156,7 @@ export function MarinShell() {
     return () => window.removeEventListener('hashchange', run)
   }, [openAdd])
 
+  // Processa a linha rápida: salva diretamente quando completo ou abre o formulário/cadastro.
   const quickLog = useCallback((r: CaptureResult, forceForm = false): boolean => {
     const draft = draftFromCapture(r, { today, animes })
     const anime = animes.find((a) => a.id === draft.animeId) ?? null
@@ -170,6 +174,7 @@ export function MarinShell() {
     return true
   }, [today, animes, saveLog])
 
+  // Dispara a sincronização incremental ou completa com o MyAnimeList.
   const syncMal = useCallback(async (full = false) => {
     setSyncing(true)
     try {
@@ -181,8 +186,10 @@ export function MarinShell() {
     setSyncing(false)
   }, [reload])
 
+  // Limpa o texto de busca enviado pela barra do topo após ser consumido.
   const clearTopQuery = useCallback(() => setTopQuery(''), [])
 
+  // Valor memorizado do contexto compartilhado por todas as telas da Marin.
   const ctx = useMemo<MarinCtx>(
     () => ({
       rev, reload, today, route, goto, animes, animesState, retryAnimes, prefs, setPrefs,
@@ -230,6 +237,7 @@ export function MarinShell() {
     },
   ]
 
+  // Mapa de fábricas de tela indexado pelo identificador da visão.
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, catalog: () => <Catalog />, queue: () => <Queue />, diary: () => <Diary />,
     schedule: () => <Schedule />, lists: () => <Lists />, tags: () => <Tags />, stats: () => <Stats />,

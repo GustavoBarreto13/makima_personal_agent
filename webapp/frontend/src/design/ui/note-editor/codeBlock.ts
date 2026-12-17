@@ -26,16 +26,20 @@ export interface CodeEditorRequest {
   title: string
 }
 
+// Opções de integração da extensão de bloco de código com a tela hospedeira.
 export interface CodeBlockOptions {
   /** Abre o editor em tela cheia. Sem isto o botão "Abrir como editor" nem aparece. */
   onFullscreen?: (req: CodeEditorRequest, view: EditorView) => void
 }
 
+// Facet do CodeMirror que armazena as opções do bloco de código.
 export const codeBlockOptions = Facet.define<CodeBlockOptions, CodeBlockOptions>({ combine: (v) => v[0] ?? {} })
 
 // ── achar o bloco ──────────────────────────────────────────────────────────────────────────────────────────────
 
+// Regex que reconhece a linha de abertura de um bloco cercado (``` ou ~~~).
 const OPEN_RE = /^(\s*)(`{3,}|~{3,})(.*)$/
+// Regex que reconhece a linha de fechamento de um bloco cercado.
 const CLOSE_RE = /^\s*(`{3,}|~{3,})\s*$/
 
 /** Um bloco de código cercado, já medido em linhas. */
@@ -151,6 +155,7 @@ export const codeFoldField = StateField.define<ReadonlyMap<number, boolean>>({
 
 // ── widgets ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Cria um botão de ícone acessível para a barra de ações do cabeçalho do bloco.
 function iconButton(cls: string, icon: Parameters<typeof domIcon>[0], label: string): HTMLButtonElement {
   const b = document.createElement('button')
   b.type = 'button'
@@ -303,6 +308,7 @@ function toggleFold(view: EditorView, f: Fence | null) {
   })
 }
 
+// Retorna se o bloco está recolhido conforme o estado da sessão ou a info-string.
 function isCollapsed(state: EditorState, f: Fence): boolean {
   return state.field(codeFoldField, false)?.get(f.from) ?? f.info.fold
 }
@@ -373,6 +379,7 @@ export interface FenceSink {
   hidden: Range<Decoration>[]
 }
 
+// Decoração vazia usada para ocultar a cerca de fechamento fora do cursor.
 const HIDE = Decoration.replace({})
 
 /**

@@ -63,10 +63,12 @@ export function Calendar() {
 
   // `cals` = fontes de calendário; `localCals` guarda a edição otimista até o servidor confirmar.
   const cals: Calendar[] = localCals ?? (sources.state.status === 'ok' ? sources.state.data : [])
+// Lista de tarefas carregadas na janela atual, ou lista vazia estável durante o carregamento.
   const taskList: Task[] = useMemo(() => (tasks.state.status === 'ok' ? tasks.state.data : NO_TASKS), [tasks.state])
   // O mesmo modal de Filtros do resto da Kaguya. Vale só para o que é da Kaguya (tarefas, eventos e aniversários dela):
   // o Google e os itens dos outros agentes seguem como estão.
   const f = useTaskFilter({ scope: 'calendar', tasks: taskList, showProject: true, showGroup: true })
+  // Tarefas da janela após aplicar os filtros ativos da Kaguya.
   const filteredTasks = useMemo(() => f.apply(taskList), [f.apply, taskList]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Junta tarefas, itens do hub e eventos do Google num formato único e aplica o espaço (Trabalho/Pessoal).

@@ -59,6 +59,7 @@ def centro_por_texto(texto: str, cinemas: list[dict]) -> tuple[float, float, lis
         >>> centro_por_texto("lugar nenhum", c) is None
         True
     """
+    # Remove palavras genéricas ("região", "perto", "av") para exigir match apenas nos termos úteis.
     palavras = [p for p in normalizar(texto).split() if p not in _ENFEITES]
     if not palavras:
         return None
@@ -78,6 +79,7 @@ def centro_por_texto(texto: str, cinemas: list[dict]) -> tuple[float, float, lis
     achados = _casam(("name", "endereco")) or _casam(("bairro", "chain"))
     if not achados:
         return None
+    # Centróide simples (média aritmética): suficiente para raios urbanos de poucos km.
     lat = sum(c["lat"] for c in achados) / len(achados)
     lng = sum(c["lng"] for c in achados) / len(achados)
     return lat, lng, [c["name"] for c in achados]
@@ -96,6 +98,7 @@ def proximos(cinemas: list[dict], lat: float, lng: float, raio_km: float = 3.0, 
     Returns:
         Cópias dos cinemas com `distancia_km` (1 casa decimal), ordenadas por distância.
     """
+    # Copia o dict para não mutar a lista original e arredonda para exibição no chat.
     saida = []
     for c in cinemas:
         if c.get("lat") is None or c.get("lng") is None:
@@ -131,10 +134,12 @@ def sanear_coordenadas(cinemas: list[dict], max_km_do_centro: float = 120.0) -> 
         lat, lng = c.get("lat"), c.get("lng")
         if lat is not None and lng is not None and lng > 0:
             lng = -lng  # sinal esquecido (Brasil = hemisfério oeste)
+        # Caixa aproximada do território brasileiro; coordenadas fora disso são lixo da API.
         if lat is None or lng is None or not (-34.0 <= lat <= 6.0 and -74.0 <= lng <= -34.0):
             lat = lng = None
         corrigidos.append({**c, "lat": lat, "lng": lng})
 
+    # Usa a mediana (robusta a outliers) como centro da cidade para descartar cinemas de outra região.
     validos = [c for c in corrigidos if c["lat"] is not None]
     if len(validos) >= 3:
         mediana_lat = sorted(c["lat"] for c in validos)[len(validos) // 2]

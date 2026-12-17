@@ -10,6 +10,7 @@ export interface Stat {
 /** Resumo por agente (GET /api/hub/summary). `null` = o agente falhou naquele cálculo. */
 export type HubSummary = Record<string, { stat: Stat; stat2: Stat } | null>
 
+// Sessão de foco em andamento exibida no bloco "Agora".
 export interface FocusNow {
   id: number
   title: string
@@ -18,14 +19,17 @@ export interface FocusNow {
   href: string
 }
 
+// Próximo compromisso agendado exibido no bloco "Agora".
 export interface NextEvent {
   title: string
   time: string
   href: string
 }
 
+// Nível de urgência visual de um aviso de atenção.
 export type AttentionTone = 'danger' | 'warn' | 'info'
 
+// Item de atenção pendente retornado por um agente para a home.
 export interface AttentionItem {
   id: string
   agent: string
@@ -37,6 +41,7 @@ export interface AttentionItem {
   href: string
 }
 
+// Payload completo da tela "Hoje" (GET /api/hub/today).
 export interface TodayPayload {
   date: string
   now: { focus: FocusNow | null; next: NextEvent | null }
@@ -46,8 +51,10 @@ export interface TodayPayload {
 
 // ── Captura universal ──────────────────────────────────────────────────────
 
+// Tipos de registro suportados pela captura universal.
 export type CaptureKind = 'expense' | 'income' | 'task'
 
+// Prévia interpretada pelo backend antes de confirmar a captura universal.
 export interface CapturePreview {
   kind: CaptureKind | 'empty'
   agent: 'nami' | 'kaguya' | null
@@ -61,6 +68,7 @@ export interface CapturePreview {
   options?: { categories: string[] }
 }
 
+// Referência mínima para desfazer uma captura recém-salva.
 export interface CaptureUndo {
   kind: CaptureKind
   id: string
@@ -68,6 +76,7 @@ export interface CaptureUndo {
 
 // ── Busca global ───────────────────────────────────────────────────────────
 
+// Resultado individual da busca global entre agentes.
 export interface SearchHit {
   id: string
   group: string
@@ -79,12 +88,14 @@ export interface SearchHit {
 
 // ── Chat com o Hermes ──────────────────────────────────────────────────────
 
+// Ação executada por uma ferramenta de agente durante uma resposta do chat.
 export interface ChatAction {
   agent: string | null
   tool: string
   label: string
 }
 
+// Mensagem do histórico do chat com o Hermes.
 export interface ChatMessage {
   id: number | string
   role: 'user' | 'assistant'

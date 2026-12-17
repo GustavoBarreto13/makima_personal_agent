@@ -8,6 +8,7 @@
 import type { MobilityCheck } from '../types'
 import { VERDICT_META } from './VerdictChip'
 
+// Rótulos legíveis de cada passo da checagem de mobilidade da cidade.
 const STEP_NAMES: Record<string, string> = {
   porte_cidade: 'Porte da cidade',
   uber: 'Uber',
@@ -18,6 +19,7 @@ const STEP_NAMES: Record<string, string> = {
   deslocamentos: 'Deslocamentos',
 }
 
+// Ordem fixa das 7 chaves de checagem de mobilidade.
 const ALL_KEYS = ['porte_cidade', 'uber', '99', 'indrive', 'transporte_publico', 'hospedagem_transfer', 'deslocamentos']
 
 /** Garante sempre 7 entradas — cidade sem dossiê vira 7x 'pendente'. */
@@ -30,19 +32,23 @@ export function checksOrDefault(checks: MobilityCheck[] | null | undefined): Mob
   return checks
 }
 
+// Conta quantas checagens já possuem veredito definido (diferente de pendente).
 export function checkedCount(checks: MobilityCheck[] | null | undefined): number {
   return checksOrDefault(checks).filter(c => c.verdict !== 'pendente').length
 }
 
+// Conta quantas checagens ainda estão pendentes.
 export function pendingCount(checks: MobilityCheck[] | null | undefined): number {
   return checksOrDefault(checks).filter(c => c.verdict === 'pendente').length
 }
 
+// Propriedades do componente ReadinessMeter.
 interface ReadinessMeterProps {
   checks: MobilityCheck[] | null | undefined
   size?: '' | 'md' | 'lg'
 }
 
+// Barra visual de 7 segmentos coloridos conforme o veredito de cada checagem.
 export function ReadinessMeter({ checks, size = '' }: ReadinessMeterProps) {
   const cs = checksOrDefault(checks)
   return (
@@ -58,12 +64,14 @@ export function ReadinessMeter({ checks, size = '' }: ReadinessMeterProps) {
   )
 }
 
+// Propriedades do componente ReadinessLine.
 interface ReadinessLineProps {
   checks: MobilityCheck[] | null | undefined
   size?: '' | 'md' | 'lg'
   onClick?: () => void
 }
 
+// Linha compacta com o medidor de prontidão e o contador "n/7 checados".
 export function ReadinessLine({ checks, size, onClick }: ReadinessLineProps) {
   const n = checkedCount(checks)
   const content = (

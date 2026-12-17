@@ -5,6 +5,7 @@ import { EditorSelection, type ChangeSpec, type SelectionRange } from '@codemirr
 import type { EditorView } from '@codemirror/view'
 import { closeTag, findColorSpans, openTag, type ColorKind, type ColorSpan, type NoteColor } from '../../core/noteColors'
 
+// Devolve o foco ao editor e sinaliza que o comando foi tratado.
 const done = (view: EditorView) => { view.focus(); return true }
 
 /** Envolve/desenvolve a seleção com marcadores (`**`, `_`, `==`, `` ` ``). Sem seleção, abre o par e põe o cursor no meio. */
@@ -33,6 +34,7 @@ export function toggleWrap(view: EditorView, open: string, close = open): boolea
   return done(view)
 }
 
+// Aplica uma função geradora de alterações em cada linha única tocada pela seleção.
 const forEachSelectedLine = (view: EditorView, fn: (line: { from: number; text: string; number: number }, index: number) => ChangeSpec | null) => {
   const { state } = view
   const seen = new Set<number>()
@@ -60,8 +62,11 @@ export function setHeading(view: EditorView, level: 1 | 2 | 3): boolean {
   return done(view)
 }
 
+// Tipos de lista ou citação suportados pelos comandos de linha.
 export type ListKind = 'bullet' | 'task' | 'ordered' | 'quote'
+// Expressão que reconhece qualquer marcador de lista ou citação no início da linha.
 const MARKER_RE = /^(\s*)(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/
+// Expressões que identificam cada tipo específico de lista ou citação.
 const KIND_RE: Record<ListKind, RegExp> = {
   bullet: /^\s*[-*+]\s+(?!\[[ xX]\])/,
   task: /^\s*[-*+]\s+\[[ xX]\]\s+/,
@@ -130,6 +135,7 @@ export function pasteUrlAsLink(view: EditorView, clipboard: string): boolean {
 
 /** Última cor aplicada (para "repetir a cor" com um clique ou Ctrl+Shift+L). Vale para a sessão do navegador. */
 let last: { kind: ColorKind; color: NoteColor } = { kind: 'text', color: 'red' }
+// Retorna a última cor de texto ou fundo aplicada na sessão.
 export const lastColor = () => last
 
 /**

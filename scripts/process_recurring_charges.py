@@ -33,6 +33,7 @@ from scheduler.notify_channels import send_notification
 log = logging.getLogger("recurring-charges")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
 
+# Antecedência (em dias) para o aviso preventivo de cobrança (D-3)
 _WARNING_DAYS = 3
 
 
@@ -71,6 +72,7 @@ def process() -> dict:
         if next_billing is None:
             continue
 
+        # Trava diária para avisos (lançamento automático é idempotente via avanço de next_billing)
         already_notified_today = sub["last_notice_date"] == today.isoformat()
         days_until = (next_billing - today).days
 
@@ -85,9 +87,11 @@ def process() -> dict:
                 else:
                     errors.append(f"{sub['name']}: {result.get('message')}")
             elif not already_notified_today:
+                # Conta fixa manual: não lança automaticamente, apenas pede confirmação do valor real
                 pending_confirmation.append(f"⏳ <b>{sub['name']}</b> — confirme o valor real")
                 _mark_notice_sent(sub["id"], today)
         elif days_until == _WARNING_DAYS and not already_notified_today:
+            # Aviso preventivo D-3: marca last_notice_date para não repetir se o job rodar novamente no dia
             data_fmt = next_billing.strftime("%d/%m")
             warned_d3.append(f"📅 <b>{sub['name']}</b> — R${float(sub['valor']):.2f} em {data_fmt}")
             _mark_notice_sent(sub["id"], today)
@@ -131,6 +135,7 @@ def main() -> int:
         f"[recurring-charges] lançadas={summary['launched']}, avisos_d3={summary['warned_d3']}, "
         f"pendentes_confirmacao={summary['pending_confirmation']}, erros={summary['errors']}"
     )
+    # Retorna código 1 se houve erro parcial em algum lançamento, mesmo após enviar o resumo
     if summary["errors"] > 0:
         return 1
     return 0

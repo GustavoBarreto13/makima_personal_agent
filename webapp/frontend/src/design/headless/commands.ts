@@ -3,6 +3,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 
+// Ação executável exibida na paleta de comandos (Ctrl+K).
 export interface Command {
   id: string
   label: string
@@ -15,6 +16,7 @@ export interface Command {
   run: () => void
 }
 
+// Item retornado pela busca de domínio dentro da paleta de comandos.
 export interface SearchResult {
   id: string
   label: string
@@ -23,6 +25,7 @@ export interface SearchResult {
   run: () => void
 }
 
+// Provedor registrado por um shell com seus comandos e busca local.
 export interface CommandProvider {
   id: string
   commands?: Command[]
@@ -30,10 +33,14 @@ export interface CommandProvider {
   search?: (query: string) => SearchResult[]
 }
 
+// Lista global de provedores ativos na paleta de comandos.
 let providers: CommandProvider[] = []
+// Ouvintes inscritos para reagir ao registro ou remoção de provedores.
 const listeners = new Set<() => void>()
+// Notifica todos os ouvintes após mudança na lista de provedores.
 const emit = () => listeners.forEach((l) => l())
 
+// Registra um provedor de comandos (substituindo por ID) e retorna função de limpeza.
 export function registerProvider(p: CommandProvider): () => void {
   providers = [...providers.filter((x) => x.id !== p.id), p]
   emit()
@@ -43,12 +50,15 @@ export function registerProvider(p: CommandProvider): () => void {
   }
 }
 
+// Inscreve um ouvinte na store de provedores para o useSyncExternalStore.
 const subscribe = (l: () => void) => {
   listeners.add(l)
   return () => listeners.delete(l)
 }
+// Retorna o snapshot atual de provedores registrados.
 const snapshot = () => providers
 
+// Hook reativo que expõe todos os provedores de comandos ativos.
 export function useProviders(): CommandProvider[] {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }

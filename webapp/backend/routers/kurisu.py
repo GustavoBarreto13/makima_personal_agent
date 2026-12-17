@@ -176,6 +176,7 @@ def get_note(note_id: str):
 @router.patch("/notes/{note_id}")
 def update_note(note_id: str, body: UpdateNoteBody):
     """Salvar texto, renomear ou fixar. Texto exige `base_hash`; divergente vira cópia de conflito."""
+    # Edição de corpo exige controle de concorrência otimista (`base_hash`) para não sobrescrever mudanças simultâneas.
     if body.body_md is not None and not body.base_hash:
         raise HTTPException(status_code=422, detail="Informe o base_hash do texto que você editou.")
     return _check_result(notes.update_note(
@@ -199,6 +200,7 @@ def unlinked_mentions(note_id: str):
 @router.post("/notes/{note_id}/link-mention")
 def link_mention(note_id: str, body: LinkMentionBody):
     """Transformar uma menção (ou todas as de uma nota) em `[[link]]`."""
+    # Sem `all=true`, exige o intervalo exato (`start`/`end`) da menção a converter.
     if not body.all and (body.start is None or body.end is None):
         raise HTTPException(status_code=422, detail="Informe start e end, ou all=true.")
     return _check_result(connections.link_mention(
@@ -397,6 +399,7 @@ def ai_propose(note_id: str, action: AiAction):
 @router.post("/notes/{note_id}/ai/{action}/accept")
 def ai_accept(note_id: str, action: AiAction, body: AiAcceptBody):
     """Aplicar o que o usuário aceitou: escreve na nota (hash velho = ``status: conflict``) ou cria as tarefas na Kaguya."""
+    # Resumo recebe texto livre; links, tags e tarefas recebem a lista de itens aprovados.
     items = body.text if action == "summary" else body.items
     return _check_result(ai.accept(note_id, action, items or "", base_hash=body.base_hash))
 
@@ -522,6 +525,7 @@ def sync_connect(body: SyncConnectBody):
 @router.post("/sync/run", status_code=202)
 def sync_run(background: BackgroundTasks):
     """"Sincronizar agora": dispara um ciclo em segundo plano (a 1ª vez pode demorar); a tela acompanha por ``GET /sync``."""
+    # Valida pré-condições antes de enfileirar em background; se já houver sync rodando, evita fila duplicada.
     st = git_sync.status()
     if not st["configured"]:
         raise HTTPException(status_code=400, detail=f"Falta configurar o servidor: {', '.join(st['missing'])}.")
@@ -565,6 +569,7 @@ def rag_sync(background: BackgroundTasks, full: bool = False) -> dict:
 @router.post("/rag/inspect")
 def rag_inspect(body: RagInspectBody) -> dict:
     """Raio-X: a busca crua (sem piso de relevância) com os scores de cada ramo, para entender por que algo apareceu."""
+    # Sem corpus especificado, consulta os dois corpora e trunca cada trecho para o payload do Raio-X.
     corpora = (body.corpus,) if body.corpus else ("biblioteca", "operacional")
     r = rag_search.buscar(body.query, corpora=corpora, tema=body.tema, limite=body.limite, aplicar_piso=False)
     return {"status": r["status"], "motor": r.get("motor"), "embed_ms": r.get("embed_ms"), "db_ms": r.get("db_ms"),

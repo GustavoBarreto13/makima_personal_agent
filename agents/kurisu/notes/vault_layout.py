@@ -58,6 +58,7 @@ def _validate(key: str, value: str) -> str:
     if limpo.startswith("/") or limpo.endswith("/"):   # barra nas pontas é só capricho de quem digitou; absoluto de verdade tem drive
         limpo = limpo.strip("/")
     erro = None
+    # Rejeita caminhos Windows/absolutos, caracteres proibidos e traversal (., .., segmentos vazios)
     if "\\" in limpo:
         erro = "barra invertida (use /)"
     elif len(limpo) > 1 and limpo[1] == ":":
@@ -80,6 +81,7 @@ def folder(key: str) -> str:
     raw = os.environ.get(ENV_PREFIX + key.upper(), "")
     if not raw.strip():
         return DEFAULTS[key]
+    # Se após remover barras nas pontas ficar vazio (ex.: "/"), recai no padrão
     return _validate(key, raw) or DEFAULTS[key]
 
 
@@ -90,6 +92,7 @@ def parse_list(raw: str) -> tuple[str, ...]:
         item = part.strip().strip("/")
         if item:
             out.append(item)
+    # dict.fromkeys deduplica preservando a ordem original de declaração
     return tuple(dict.fromkeys(out))
 
 
@@ -102,4 +105,5 @@ def caderno_excluded() -> tuple[str, ...]:
     """Prefixos (com ``/`` no fim) que o exporter ``caderno`` ignora: o que já tem corpus próprio e os modelos."""
     extra = parse_list(os.environ.get("KURISU_CADERNO_EXTRA_EXCLUDED", ""))
     pastas = (*rag_folders(), folder("modelos"), *extra)
+    # Barra final garante match por prefixo de diretório (evita excluir "wiki2/" por engano)
     return tuple(dict.fromkeys(p + "/" for p in pastas))

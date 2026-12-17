@@ -31,6 +31,7 @@ def list_view_all(space=None) -> list:
         Lista de tarefas serializadas (a base "abertas" da DSL, sem nenhuma condição extra).
         **Listagem**.
     """
+    # Sem condições extras: a DSL já aplica o filtro padrão de tarefas abertas
     return _run_filter_rules({"combinator": "and", "conditions": []}, space)["tasks"]
 
 
@@ -51,6 +52,7 @@ def list_view_tomorrow(space=None) -> list:
     Returns:
         Lista de tarefas serializadas. **Listagem**.
     """
+    # Filtra estritamente amanhã via operador "eq" da DSL (exclui vencidas e hoje)
     rules = {"combinator": "and", "conditions": [
         {"field": "due_date", "op": "eq", "value": "tomorrow"},
     ]}
@@ -63,6 +65,7 @@ def list_view_next7(space=None) -> list:
     Returns:
         Lista de tarefas serializadas. **Listagem**.
     """
+    # Operador "within" inclui hoje + próximos 6 dias (7 dias corridos)
     rules = {"combinator": "and", "conditions": [
         {"field": "due_date", "op": "within", "value": "7d"},
     ]}
@@ -75,12 +78,14 @@ def list_view_inbox(space=None) -> list:
     Returns:
         Lista de tarefas serializadas. **Listagem**.
     """
+    # Resolve dinamicamente o project_id do Inbox para reutilizar o mesmo motor da DSL
     rules = {"combinator": "and", "conditions": [
         {"field": "project_id", "op": "in", "value": [_inbox_id()]},
     ]}
     return _run_filter_rules(rules, space)["tasks"]
 
 
+# Mapa canônico usado por get_view_counts para iterar sobre todas as views fixas
 _VIEW_FUNCS = {
     "all": list_view_all,
     "today": list_view_today,

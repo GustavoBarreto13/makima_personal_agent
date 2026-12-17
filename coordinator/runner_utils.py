@@ -28,6 +28,7 @@ async def ensure_session(
     reinício do container o set está vazio, então verificamos no banco antes de tentar
     criar — evita erro caso a sessão já exista no PostgreSQL.
     """
+    # Consulta o banco antes de criar para ser idempotente após reinício do container
     if session_id not in known_sessions:
         existing = await runner.session_service.get_session(
             app_name=app_name,
@@ -68,6 +69,7 @@ async def run_and_collect_text(
     last_final_author: str | None = None
     tokens_used = 0
 
+    # Até 2 tentativas: a segunda cobre apenas SessionNotFoundError (sessão limpa externamente)
     for attempt in range(2):
         try:
             async for event in runner.run_async(
@@ -91,10 +93,12 @@ async def run_and_collect_text(
                         fr = part.function_response
                         logger.info(f"[tool] {fr.name} → {str(fr.response)[:300]}")
 
+                # Guarda todo texto emitido por autor para fallback caso o evento final venha vazio
                 for part in parts:
                     if getattr(part, "text", None) and part.text.strip():
                         all_agent_texts.setdefault(author, []).append(part.text)
 
+                # Soma tokens reportados por cada evento do turno (quando o provedor envia usage_metadata)
                 usage = getattr(event, "usage_metadata", None)
                 if usage:
                     tokens_used += getattr(usage, "total_token_count", 0) or 0
@@ -108,6 +112,7 @@ async def run_and_collect_text(
             break  # loop do runner concluído sem erro — sai do retry
 
         except SessionNotFoundError:
+            # Remove do cache local e recria a sessão uma única vez antes de desistir
             if attempt == 0:
                 logger.warning(f"[session] {session_id} não encontrada, recriando e tentando novamente...")
                 known_sessions.discard(session_id)

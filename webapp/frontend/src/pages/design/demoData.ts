@@ -12,6 +12,7 @@ import type { IconName } from '../../design/ui/icons'
 // Tipos de treino da demonstração; cada um tem ícone e cor próprios em TYPE_META.
 export type WorkoutType = 'Força' | 'Corrida' | 'HIIT' | 'Mobilidade'
 
+// Registro de um treino fictício usado na demonstração do design system.
 export interface Workout {
   id: number
   date: string
@@ -215,6 +216,7 @@ function aggregate(items: Workout[]) {
   }
 }
 
+// Monta o payload completo de estatísticas anuais no formato StatsPayload.
 export function buildStatsPayload(all: Workout[], year: number, today: string, metric: StatsMetric): StatsPayload {
   const cut = cutoffFor(year, today)
   const inYear = (y: number) => all.filter((w) => w.status === 'done' && w.date.slice(0, 4) === String(y) && w.date.slice(5) <= cut)

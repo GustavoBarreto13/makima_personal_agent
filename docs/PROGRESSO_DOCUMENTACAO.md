@@ -250,3 +250,6 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 69 (frontend): design/ui/stats.tsx, design/core/capture.ts
 - lote 70 (frontend): yato/screens/TripDetailScreen.tsx, komi/KomiShell.tsx
 - lote 71 (frontend): violet/screens/Values.tsx
+- lote 72 (frontend): design/ui/note-editor/{index.tsx,livePreview.ts} (tsc ok)
+- lote 73 (frontend, 85 arquivos com 8+ lacunas): todos os 85 arquivos `.ts`/`.tsx` com 8+ declarações sem comentário revisados e comentados em 5 lotes paralelos (tipos, telas, componentes, libs e design system); `tsc -b --noEmit`, `npm run audit:design` e Vitest completo (159 arquivos / 1810 testes em `node:22`) verdes.
+- lote 74 (backend Python, 58 arquivos de baixa densidade): todos os 58 arquivos `.py` ≥100 linhas com <3% de linhas `#` documentados com comentários inline em português (3 lotes paralelos; `python3 -m py_compile` ok em todos). Restam apenas 2 arquivos marginalmente abaixo de 3% (`agents/kurisu/notes/git_sync.py` 2,7% e `agents/kaguya/agent.py` 2,8%, majoritariamente prompt). Nota: `webapp/backend/routers/hub.py:850` (`_like`) já usa `\\` e não emite mais `SyntaxWarning`.

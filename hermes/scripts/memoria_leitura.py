@@ -64,6 +64,7 @@ def _ler_fatos(banco: Path) -> list[str]:
     if not banco.exists():
         return []
     try:
+        # Abre via URI com mode=ro e timeout curto para nunca bloquear escritas concorrentes do Hermes
         conn = sqlite3.connect(f"file:{banco}?mode=ro", uri=True, timeout=2)
         try:
             linhas = conn.execute(
@@ -74,9 +75,11 @@ def _ler_fatos(banco: Path) -> list[str]:
             conn.close()
     except sqlite3.Error:
         return []
+    # Acumula fatos em ordem de confiança até atingir o teto MAX_FATOS de caracteres
     fatos: list[str] = []
     usado = 0
     for (conteudo,) in linhas:
+        # Achata quebras de linha para manter cada fato em um único bullet no prompt
         texto = (conteudo or "").strip().replace("\n", " ")
         if not texto:
             continue
@@ -98,6 +101,7 @@ def montar_bloco(home: Path | None = None) -> str:
     """
     home = home or _home()
     partes: list[str] = []
+    # Reúne arquivos de perfil/instruções e fatos do SQLite; omite seções vazias
     for rotulo, nome in (("Perfil (USER.md)", "USER.md"), ("Como trabalhar com ele (MEMORY.md)", "MEMORY.md")):
         texto = _ler_arquivo(home / "memories" / nome)
         if texto:

@@ -4,11 +4,15 @@
 import { createCaptureParser, type CaptureResult } from '../../../design/core/capture'
 import type { TmdbResult, WatchLocation } from '../types'
 
+// Parser de captura rápida para registros de filmes assistidos.
 export const logParser = createCaptureParser({ rules: ['place', 'person', 'tag', 'rating', 'date'], dateDirection: 'past' })
 
+// Local selecionado por ID ou novo local a ser criado.
 export type PlaceChoice = { id: string } | { name: string; kind: WatchLocation['kind'] }
+// Referência resumida a uma pessoa vinculada ao registro.
 export interface PersonRef { id: string; name: string }
 
+// Rascunho editável de um registro de filme assistido.
 export interface LogDraft {
   /** O que foi digitado como título (usado para buscar no TMDB). */
   title: string
@@ -31,6 +35,7 @@ export interface CaptureIssues {
   people: string[]
 }
 
+// Cria um rascunho vazio com a data padrão de hoje.
 export const emptyDraft = (today: string): LogDraft => ({
   title: '', film: null, date: today, rating: null, liked: false, review: '', tags: [], place: null, people: [],
 })
@@ -58,6 +63,7 @@ export function resolvePlace(name: string, locations: WatchLocation[]): WatchLoc
   return exact.length === 0 && part.length === 1 ? part[0] : null
 }
 
+// Converte o resultado da captura rápida em um rascunho e pendências de confirmação.
 export function draftFromCapture(r: CaptureResult, ctx: { today: string; locations: WatchLocation[] }): { draft: LogDraft; issues: CaptureIssues } {
   const f = r.fields
   const issues: CaptureIssues = { people: [...f.people] }

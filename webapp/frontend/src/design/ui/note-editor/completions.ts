@@ -17,6 +17,7 @@ import { splitSlashQuery } from '../../core/markdown'
 import { Icon } from '../Icon'
 import type { IconName } from '../icons'
 
+// Valor que pode ser síncrono ou resolvido via Promise.
 export type Maybe<T> = T | Promise<T>
 
 /** Pessoa sugerida pelo `@` (vem da Komi). */
@@ -27,6 +28,7 @@ export interface MentionRef { agent: string; type: string; id: string; label: st
 export interface NoteHit { id: string; title: string; path: string; insert?: string }
 /** Agente que dá para citar com `/`. */
 export interface AgentInfo { key: string; aliases: string[]; label: string; hint: string }
+// Modelo de nota sugerido pelo comando `/modelo`.
 export interface TemplateHit { id: string; title: string }
 
 /** Dados do autocomplete. Funções, para o estado (de vida longa) sempre ler a lista mais nova. */
@@ -46,6 +48,7 @@ export interface CompletionData {
   applyTemplate?: (id: string) => Promise<string | null>
 }
 
+// Normaliza texto para comparação (minúsculas e sem diacríticos).
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 /** Prefixo vale mais que trecho; sem acento. Devolve null se não casa. */
@@ -58,6 +61,7 @@ function rank(query: string, text: string): number | null {
   return i < 0 ? null : 1 + i / 100
 }
 
+// Filtra, ordena por relevância (`rank`) e limita uma lista de sugestões.
 function pick<T>(items: T[], query: string, text: (item: T) => string, limit = 8): T[] {
   return items
     .map((item) => ({ item, r: rank(query, text(item)) }))
@@ -84,6 +88,7 @@ async function settle<T>(ctx: CompletionContext, ms: number, load: () => Maybe<T
   }
 }
 
+// Cria callback de aplicação que substitui `from..to` por `insert` e recua o cursor se indicado.
 const replaceWith = (insert: string, cursorBack = 0) => (view: EditorView, _c: Completion, from: number, to: number) => {
   view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length - cursorBack }, userEvent: 'input.complete' })
 }
@@ -109,6 +114,7 @@ interface Command {
   back?: number
 }
 
+// Modelo padrão de tabela 2x2 inserido pelo comando `/tabela`.
 const TABLE = '| Coluna 1 | Coluna 2 |\n|---|---|\n|  |  |\n|  |  |'
 
 /** Blocos (o grupo de cima do `/`, na ordem do menu). Os nomes com e sem acento casam pelo que se digita (`/tab`). */
@@ -185,6 +191,7 @@ export function applyCommand(view: EditorView, cmd: Command, from: number, to: n
 // Ícones do menu: o desenho vem do registro único de ícones (o mesmo `<Icon>` do app), feito uma vez por nome e
 // copiado para cada opção — o menu do CodeMirror é DOM puro, fora do React.
 const iconCache = new Map<IconName, string>()
+// Renderiza o SVG de um ícone do DS em string HTML e guarda no cache.
 function iconMarkup(name: IconName): string {
   const hit = iconCache.get(name)
   if (hit !== undefined) return hit
@@ -208,16 +215,20 @@ function renderIcon(c: Completion): Node | null {
   return span
 }
 
+// Converte um comando de barra em opção de autocomplete do CodeMirror.
 const commandOption = (c: Command, section: typeof SEC_BLOCKS): Completion & { icon: IconName } => ({
   label: `/${c.key}`, displayLabel: c.label, detail: c.hint, type: 'function', section, icon: c.icon,
   apply: (view, _c, from, to) => applyCommand(view, c, from, to),
 })
 
+// Rótulos em português para tipos de entidade retornados pelos agentes.
 const TYPE_NAME: Record<string, string> = { task: 'tarefa', habit: 'hábito', goal: 'meta', movie: 'filme', book: 'livro', anime: 'anime', series: 'série', trip: 'viagem' }
+// Palavra-chave do comando de inserção de modelos de nota.
 const MODEL_KEY = 'modelo'
 
 // ── `[[` notas e `#seção` ───────────────────────────────────────────────────────────────────────────────────────
 
+// Fonte de autocomplete para wikilinks `[[nota]]` e seções `[[nota#seção]]`.
 function wikiSource(data: CompletionData): CompletionSource {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const m = ctx.matchBefore(/\[\[[^\]\n]*$/)
@@ -254,6 +265,7 @@ function wikiSource(data: CompletionData): CompletionSource {
 
 // ── `@` pessoas ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Fonte de autocomplete para menções de pessoas da Komi via `@`.
 function personSource(data: CompletionData): CompletionSource {
   return async (ctx) => {
     const m = ctx.matchBefore(/@[\p{L}\p{N}_-]*$/u)
@@ -272,6 +284,7 @@ function personSource(data: CompletionData): CompletionSource {
 
 // ── `#` tags ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Fonte de autocomplete para tags existentes via `#`.
 function tagSource(data: CompletionData): CompletionSource {
   return (ctx) => {
     const m = ctx.matchBefore(/(?:^|\s)#[\p{L}\p{N}_/-]+$/u)
@@ -287,8 +300,10 @@ function tagSource(data: CompletionData): CompletionSource {
 
 // ── `/` comandos, modelos e itens de outros agentes ─────────────────────────────────────────────────────────────
 
+// Regex que captura o comando `/palavra` e o termo opcional de busca na linha.
 const SLASH_RE = /(?:^|\s)\/([A-Za-zÀ-ÿ0-9-]{0,12})(?:[ \t]([^\n@[\]/]{0,60}))?$/
 
+// Fonte de autocomplete em dois níveis para comandos `/`, modelos e referências de agentes.
 function slashSource(data: CompletionData): CompletionSource {
   return async (ctx) => {
     const line = ctx.state.doc.lineAt(ctx.pos)
@@ -355,6 +370,7 @@ function slashSource(data: CompletionData): CompletionSource {
 /** As fontes do autocomplete, na ordem em que o CodeMirror as consulta (exportadas para teste). */
 export const completionSources = (data: CompletionData): CompletionSource[] => [wikiSource(data), personSource(data), tagSource(data), slashSource(data)]
 
+// Monta a extensão de autocompletar do CodeMirror com todas as fontes do Caderno.
 export function notebookCompletions(data: CompletionData): Extension {
   return autocompletion({
     override: completionSources(data),

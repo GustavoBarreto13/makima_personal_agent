@@ -64,6 +64,7 @@ def _search_kaguya(q: str, limit: int) -> list[dict]:
     if not termo:
         return []
     out: list[dict] = []
+    # Cada fonte da Kaguya roda isolada para que um erro em hábitos/metas não impeça listar tarefas
     try:
         for t in search_tasks(termo, include_completed=True)[:limit]:
             due = t.get("due_date")
@@ -93,6 +94,7 @@ def _search_kaguya(q: str, limit: int) -> list[dict]:
                         "cover_url": None, "deep_link": f"/tasks#metas/{g['id']}"})
     except Exception as exc:  # noqa: BLE001
         logger.warning("refs kaguya/metas: %s", exc)
+    # Prioriza itens cujo título começa com o termo digitado (prefix match) mantendo ordem relativa
     low = _norm(termo)
     out.sort(key=lambda r: (not _norm(r["label"]).startswith(low),))
     return out[:limit]
@@ -106,6 +108,7 @@ PROVIDERS: tuple[Provider, ...] = (
     Provider("mai", ("mai", "serie", "série"), "Mai", "séries", _lazy("agents.mai.tools", "search_local", "series")),
     Provider("yato", ("yato", "viagem"), "Yato", "viagens", _lazy("agents.yato.tools", "search_local", "trip")),
 )
+# Garante em tempo de import que o catálogo de provedores e os agentes aceitos no markup não divergem
 assert {p.key for p in PROVIDERS} == set(markup.REF_AGENTS)
 
 
@@ -139,6 +142,7 @@ def search(agent: str, query: str, limit: int = 8) -> dict:
     p = provider_for(agent)
     if p is None:
         return {"status": "error", "message": f"agente desconhecido: {agent}"}
+    # Clamp de limit entre 1 e 20 evita respostas gigantes no autocomplete
     try:
         raw = p.search((query or "").strip(), max(1, min(int(limit), 20))) if (query or "").strip() else []
     except Exception as exc:  # noqa: BLE001
@@ -165,6 +169,7 @@ _LEGACY_AT = re.compile(r"(?<![\w@\]])@([0-9A-Za-zÀ-ÖØ-öø-ÿ_]+)((?:[ \t]+[
 
 def _exact_ref(p: Provider, words: list[str]) -> tuple[dict, int] | None:
     """O maior prefixo das palavras que casa EXATAMENTE (sem acento/caixa) com um único item."""
+    # Tenta do maior prefixo (até 8 palavras) para o menor; só aceita se houver exatamente 1 match exato
     for n in range(len(words), 0, -1):
         phrase = " ".join(words[:n]).strip(" ,.;:!?")
         if not phrase:
@@ -209,6 +214,7 @@ def resolve_free_text(content: str, find_exact_person: Callable[[str], list[dict
     out = _SLASH.sub(ref_sub, content or "")
 
     if find_exact_person is not None:
+        # Tenta "Nome Sobrenome" primeiro para não quebrar nomes compostos; cai em só "Nome" se não casar
         def person_sub(m: re.Match) -> str:
             """Troca ``@Nome`` (com ou sem sobrenome) pelo token da Komi só quando há exatamente uma pessoa."""
             first, second = m.group(1), m.group(2).strip()

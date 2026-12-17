@@ -12,6 +12,7 @@ import { useKaguya } from '../context'
 import { useLoad } from '../lib/useLoad'
 import type { Habit, HabitHeatDay, HabitSchedule, HabitTrend } from '../types'
 
+// Ícone e rótulo correspondentes a cada tendência de consistência.
 const TREND: Record<HabitTrend, { icon: 'trend-up' | 'trend-down' | 'forward'; label: string }> = {
   up: { icon: 'trend-up', label: 'subindo' }, down: { icon: 'trend-down', label: 'caindo' }, flat: { icon: 'forward', label: 'estável' },
 }
@@ -28,6 +29,7 @@ export function freqText(fn: number, fd: number): string {
 
 // Códigos de dia da semana do RRULE (iCalendar) → rótulo curto em português; `DAY_ORDER` mantém segunda a domingo.
 const DAY_LABEL: Record<string, string> = { MO: 'seg', TU: 'ter', WE: 'qua', TH: 'qui', FR: 'sex', SA: 'sáb', SU: 'dom' }
+// Ordem canônica dos dias da semana de segunda a domingo.
 const DAY_ORDER = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 
 /** Resume os alertas agrupando os dias que dividem o horário (“seg/qua/sex 07:00, sáb dia todo”). */
@@ -67,6 +69,7 @@ function HabitCard({ habit: h, onEdit, year, today, reload }: { habit: Habit; on
   const run = async (fn: () => Promise<unknown>, fallback: string) => {
     try { await fn(); setValue(''); reload() } catch (e) { toast(reason(e, fallback), { tone: 'error' }) }
   }
+  // Valida o valor numérico informado e registra o check-in do hábito.
   const submit = () => {
     const v = Number(value.trim())
     if (!value.trim() || !(v > 0)) { toast('Informe um valor maior que zero.', { tone: 'error' }); return }
@@ -124,6 +127,7 @@ export function Habits() {
   const year = Number(k.today.slice(0, 4))
   const active = useLoad(() => kaguyaApi.listHabits(), [k.rev])
   const archived = useLoad(() => kaguyaApi.listArchivedHabits(), [k.rev])
+  // Recarrega a lista de hábitos após uma alteração.
   const done = useCallback(() => k.reload(), [k])
 
   // Arquivar é reversível: restaurar devolve o hábito (com o histórico) à lista de ativos.

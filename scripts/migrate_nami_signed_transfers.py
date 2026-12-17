@@ -58,6 +58,7 @@ def plan_transfer_fixes(rows: list[dict]) -> tuple[list[str], list[str]]:
         (ids_para_negativar, avisos). Só entram pares com exatamente 2 linhas, mesmo valor
         positivo e uma delas com nome de origem; o resto vira aviso e NÃO é tocado.
     """
+    # Agrupa as pernas de cada transferência pelo `transfer_id` para validar integridade do par.
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         groups[r["transfer_id"]].append(r)
@@ -65,6 +66,7 @@ def plan_transfer_fixes(rows: list[dict]) -> tuple[list[str], list[str]]:
     fix_ids: list[str] = []
     warnings: list[str] = []
     for tid, grp in groups.items():
+        # Só mexe em pares exatos (2 pernas) com exatamente 1 linha de origem identificável pelo prefixo.
         origins = [r for r in grp if (r["name"] or "").startswith(ORIGIN_PREFIX)]
         if len(grp) != 2 or len(origins) != 1:
             warnings.append(f"transferência {tid}: {len(grp)} linha(s), {len(origins)} de origem — ignorada")
@@ -73,6 +75,7 @@ def plan_transfer_fixes(rows: list[dict]) -> tuple[list[str], list[str]]:
         other = next(r for r in grp if r is not origin)
         if float(origin["valor"]) <= 0:
             continue  # já migrada (idempotência)
+        # Tolerância de meio centavo (0.005) para absorver ruído de ponto flutuante.
         if abs(float(origin["valor"]) - float(other["valor"])) > 0.005:
             warnings.append(f"transferência {tid}: valores diferentes ({origin['valor']} x {other['valor']}) — ignorada")
             continue
@@ -90,6 +93,7 @@ def plan_payment_conversions(payments: list[dict]) -> list[dict]:
     Returns:
         Uma entrada por pagamento com `create_origin` (bool) e `reason` quando não cria.
     """
+    # Pagamentos sem conta vinculada ou anteriores à `data_inicio` não geram débito retroativo na conta.
     plan = []
     for p in payments:
         inicio = p.get("data_inicio")
@@ -173,11 +177,13 @@ def run(apply: bool) -> None:
     if not database_url:
         print("ERRO: variável DATABASE_URL não encontrada no ambiente.", file=sys.stderr)
         sys.exit(1)
+    # Remove sufixos de driver SQLAlchemy para conectar diretamente via psycopg2.
     for variant in ("+asyncpg", "+pg8000", "+aiopg"):
         database_url = database_url.replace(variant, "")
 
     today = _today_sp()
     conn = psycopg2.connect(database_url)
+    # Transação única: garante rollback limpo tanto no dry-run quanto se a trava de segurança disparar.
     conn.autocommit = False
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -210,6 +216,7 @@ def run(apply: bool) -> None:
             )
             payments = plan_payment_conversions([dict(r) for r in cur.fetchall()])
             for p in payments:
+                # Gera um novo `transfer_id` compartilhado entre a perna do cartão (destino) e a da conta (origem).
                 tid = str(uuid.uuid4())
                 cur.execute(
                     """

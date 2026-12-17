@@ -27,6 +27,7 @@ from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, forma
 
 logger = logging.getLogger(__name__)
 
+# Metadados usados por `agents/kurisu/notes/entities.py` para rotear esta ponte no Caderno.
 AGENT = "mai"
 TYPE = "series"
 FOLDER = vault_layout.folder("series")   # KURISU_FOLDER_SERIES (padrão "Séries")
@@ -50,15 +51,18 @@ def _labels(cur, ids: list) -> dict:
     return {r["id"]: _session_ctx(r["season_number"], r["ep_start"], r["ep_end"], r["episodes_count"]) for r in cur.fetchall()}
 
 
+# Descritor da tabela de sessões usado pelas rotinas genéricas de snapshot e sync.
 _SESSIONS = SessionTable("series_watch_logs", "series_id", "watched_date", "review", labels=_labels)
 
 
 def snapshot(cur, series_id: str) -> dict | None:
     """O que a Mai guarda da série: título, anotações e o texto de cada sessão (junto por data)."""
+    # Ignora séries marcadas como excluídas (soft-delete) para não recriar notas apagadas.
     cur.execute("SELECT id, title, notes FROM series WHERE id = %s AND deleted = FALSE", (series_id,))
     series = cur.fetchone()
     if not series:
         return None
+    # Campos `quotes` e `notes` ficam None porque séries só sincronizam resenha e sessões.
     return {
         "title": series["title"] or "Sem título",
         "review": (series["notes"] or "").strip(),
@@ -98,6 +102,7 @@ def push_series(series_id: str) -> None:
 
 def candidates(cur) -> list[str]:
     """Séries que já têm texto na Mai (anotação ou sessão com review) — o que a migração leva para o Caderno."""
+    # Filtra no SQL apenas séries com algum texto útil para evitar criar notas vazias na migração.
     cur.execute(
         """SELECT s.id FROM series s
             WHERE s.deleted = FALSE AND (

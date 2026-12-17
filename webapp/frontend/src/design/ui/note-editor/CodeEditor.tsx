@@ -17,6 +17,7 @@ import { languageLabel } from './codeFence'
 /** Linguagens em que 2 espaços é o recuo de costume; nas outras vale 4. */
 const TWO_SPACES = new Set(['json', 'yaml', 'typescript', 'javascript', 'html', 'css', 'toml'])
 
+// Propriedades do componente CodeEditor.
 export interface CodeEditorProps {
   value: string
   /** Linguagem (`sql`, `py`…); vazia = sem cor, só a moldura de editor. */
@@ -31,6 +32,7 @@ export interface CodeEditorProps {
   className?: string
 }
 
+// Editor de código baseado em CodeMirror com realce de sintaxe sob demanda.
 export function CodeEditor({ value, lang, onChange, onSubmit, readOnly, autoFocus, label = 'Editor de código', className }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -103,6 +105,7 @@ export function CodeEditor({ value, lang, onChange, onSubmit, readOnly, autoFocu
   return <div ref={host} className={`ds-code-editor${className ? ` ${className}` : ''}`} />
 }
 
+// Propriedades do diálogo modal de edição de bloco de código.
 export interface CodeEditorDialogProps {
   title?: string
   lang: string
@@ -115,6 +118,7 @@ export interface CodeEditorDialogProps {
 export function CodeEditorDialog({ title, lang, code, onSave, onClose }: CodeEditorDialogProps) {
   const text = useRef(code)
   const dirty = useRef(false)
+  // Persiste o código editado e fecha o diálogo.
   const save = () => { onSave(text.current); onClose() }
   return (
     <Modal

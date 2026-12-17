@@ -8,6 +8,7 @@ import { basePosition, stoppedLabel, unitCount, unitFromCapture, withArticle } f
 /** Página (`p. 240`), nota (`★4.5`) e data no passado (`ontem`, `sexta`, `12/09`). */
 export const logParser = createCaptureParser({ rules: ['progress', 'bookUnits', 'rating', 'date'], dateDirection: 'past' })
 
+// Rascunho de registro de leitura usado pela linha rápida e pelo formulário.
 export interface LogDraft {
   /** Livro escolhido (null = ainda não escolhido). */
   bookId: string | null
@@ -23,6 +24,7 @@ export interface LogDraft {
   rating: number | null
 }
 
+// Cria um rascunho de leitura vazio para a data informada.
 export const emptyDraft = (today: string, bookId: string | null = null, page: number | null = null): LogDraft => ({
   bookId, title: '', page, date: today, note: '', finished: false, rating: null,
 })
@@ -75,6 +77,7 @@ export function searchBooks(q: string, books: Book[]): Book[] {
   return candidates(books).filter((b) => norm(b.title).includes(n) || norm(b.author).includes(n))
 }
 
+// Converte o resultado do parser de captura rápida em um LogDraft.
 export function draftFromCapture(r: CaptureResult, ctx: { today: string; books: Book[] }): LogDraft {
   const f = r.fields
   const { title, finished } = splitFinish(f.title)

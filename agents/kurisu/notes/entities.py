@@ -71,6 +71,7 @@ def _log(cur, note_id: str, agent: str, entity_id: str, direction: str, ok: bool
         "INSERT INTO kurisu_entity_sync_log (note_id, agent, entity_id, direction, ok, message) VALUES (%s, %s, %s, %s, %s, %s)",
         (note_id, agent, entity_id, direction, ok, message[:500]),
     )
+    # Mantém apenas as últimas _KEEP_LOG entradas por nota para não inflar o histórico de sync
     cur.execute(
         "DELETE FROM kurisu_entity_sync_log WHERE note_id = %s AND id NOT IN "
         "(SELECT id FROM kurisu_entity_sync_log WHERE note_id = %s ORDER BY id DESC LIMIT %s)",
@@ -158,6 +159,7 @@ def _note_for(cur, bridge, entity_id: str, *, create: bool, source: str = "agent
         return link["note_id"], snap
     if not create:
         return None, snap
+    # Double-check após o advisory lock: outra transação pode ter criado a nota enquanto esperávamos
     _lock_item(cur, bridge.AGENT, bridge.TYPE, str(entity_id))
     link = _link_of_item(cur, bridge.AGENT, bridge.TYPE, entity_id)
     if link:
@@ -218,6 +220,7 @@ def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str
         row = T._fetch(cur, note_id, lock=True)  # noqa: SLF001
         if not row:
             return T._err("Nota não encontrada.")  # noqa: SLF001
+        # Idempotente: se a nota já estiver ligada a este mesmo item, retorna sucesso sem duplicar
         existing_note = _link_of_note(cur, note_id)
         if existing_note:
             if (existing_note["agent"], existing_note["entity_type"], existing_note["entity_id"]) == (agent, entity_type, entity_id):
@@ -233,6 +236,7 @@ def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str
             "INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES (%s, %s, %s, %s)",
             (note_id, agent, entity_type, entity_id),
         )
+        # Desliga follow_title para o caminho da nota não mudar quando o título do item for editado
         cur.execute("UPDATE kurisu_notes SET follow_title = FALSE WHERE id = %s", (note_id,))
         body = sections.set_entity_frontmatter(row["body_md"], agent, entity_type, entity_id)
         # Se a nota manual já tem resenha/anotações preenchidas, preserva o que o usuário escreveu (não sobrescreve).
@@ -243,6 +247,7 @@ def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str
             snap_for_link["notes"] = None
         body = _merge_snapshot(body, snap_for_link, bridge)
         if body != row["body_md"]:
+            # Atualiza via _snapshot + _index (sem chamar update_note) para não disparar note_to_agent (anti-eco)
             now = rules.now_utc()
             T._snapshot(cur, row, source, now)  # noqa: SLF001
             T._index(cur, note_id, body, source, now)  # noqa: SLF001
@@ -270,6 +275,7 @@ def item_mentions(agent: str, entity_type: str, entity_id: str, limit: int = 50)
                 LIMIT %s""",
             (agent, entity_type, entity_id, own_id, own_id, limit),
         )
+        # Combina menções explícitas (/ref) e wikilinks ([[nota do item]]) deduplicando por note_id
         found: dict[str, dict] = {}
         for r in cur.fetchall():
             found[r["id"]] = {
@@ -367,6 +373,7 @@ def push(agent: str, entity_type: str, entity_id: str, source: str = "agent") ->
             body = _merge_snapshot(row["body_md"], snap, bridge)
             if body == row["body_md"]:
                 return {"status": "ok", "note_id": note_id, "changed": False}
+            # Atualiza via _snapshot + _index (sem chamar update_note) para não disparar note_to_agent (anti-eco)
             now = rules.now_utc()
             T._snapshot(cur, row, source, now)  # noqa: SLF001
             T._index(cur, note_id, body, source, now)  # noqa: SLF001
@@ -442,6 +449,7 @@ def sync_note_to_agent(cur, note_id: str, body: str, explicit: frozenset[str] | 
         return []
     cur.execute("SELECT created_at FROM kurisu_notes WHERE id = %s", (note_id,))
     parsed = sections.parse_item_note(body, _note_year(cur.fetchone() or {}))
+    # SAVEPOINT isola falhas da ponte do agente para que a edição da nota nunca seja perdida
     cur.execute("SAVEPOINT kurisu_entity")
     try:
         messages = bridge.apply(cur, link["entity_id"], parsed, set(explicit))
@@ -504,6 +512,7 @@ def write_section(agent: str, entity_type: str, entity_id: str, section: str, te
             return T._err("A nota desse item está na lixeira. Restaure-a antes de escrever.")  # noqa: SLF001
         year = _note_year(row)
         current = _read_section(row["body_md"], key, date, year)
+        # Detecção otimista de conflito: se o hash da seção mudou desde a leitura, salva cópia sem sobrescrever
         if base_hash is not None and base_hash != _sha(current) and text != current:
             now = rules.now_utc()
             title = paths.title_from_path(row["path"])
@@ -514,12 +523,14 @@ def write_section(agent: str, entity_type: str, entity_id: str, section: str, te
                     "copy": T._full_by_id(cur, copy_id),  # noqa: SLF001
                     "message": "O texto mudou em outro lugar. Guardei o que você escreveu numa cópia de conflito."}
         if key == "sessoes":
+            # Bloqueia escrita ambígua quando há múltiplas sessões na mesma data (só editável na nota completa)
             if sum(1 for s in sections.parse_item_note(row["body_md"], year).sessions if s.date == date) > 1:
                 return T._err("Há mais de uma sessão nesse dia na nota (local ou episódio diferente): edite pela nota.")  # noqa: SLF001
             body = sections.set_session(row["body_md"], date, text, default_year=year)
         else:
             body = sections.replace_section(row["body_md"], key, text, card=_card_flag(bridge, key))
         if body != row["body_md"]:
+            # Atualiza via _snapshot + _index (sem chamar update_note) para não disparar note_to_agent (anti-eco)
             now = rules.now_utc()
             T._snapshot(cur, row, source, now)  # noqa: SLF001
             T._index(cur, note_id, body, source, now)  # noqa: SLF001
@@ -537,6 +548,7 @@ def append_to_item(agent: str, entity_type: str, entity_id: str, section: str, t
     extra = (text or "").strip()
     if not extra:
         return T._err("Faltou o texto a acrescentar.")  # noqa: SLF001
+    # Reaproveita write_section passando o hash lido para manter proteção contra edição concorrente
     joined = f"{current['text']}\n\n{extra}".strip() if current["text"] else extra
     return write_section(agent, entity_type, entity_id, section, joined, base_hash=current["hash"], date=date, source=source)
 

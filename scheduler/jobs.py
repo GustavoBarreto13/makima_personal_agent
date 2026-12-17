@@ -131,6 +131,7 @@ def run_local_rag_sync() -> None:
     """
     from agents.kurisu.rag_local import indexer
 
+    # Status "skipped" (outro sync já segurando o advisory lock) é esperado e não deve disparar alerta.
     resumo = indexer.sync(trigger="scheduler")
     print(f"[rag-sync] {resumo}")
     if resumo["status"] == "error":
@@ -306,6 +307,7 @@ def run_frieren_mal_sync() -> None:
         f"pulados: {resultado['skipped']}, erros: {len(resultado['errors'])}"
     )
 
+    # Propaga tanto falha estrutural (`ok=False`) quanto erros parciais por entrada para o runner alertar.
     if not resultado["ok"] or resultado["errors"]:
         raise RuntimeError(
             f"sync_manga_mal (Frieren) terminou com {len(resultado['errors'])} erro(s) — "
@@ -354,6 +356,7 @@ def run_gcal_mirror() -> None:
     """
     from scripts.sync_gcal_mirror import run
 
+    # Reconciliação é best-effort por fonte; convertemos qualquer fonte com erro em exceção para o runner.
     outcome = run()
     if outcome["errors"]:
         raise RuntimeError(
@@ -389,6 +392,7 @@ def run_close_past_events() -> None:
     """
     from scripts.close_past_events import run
 
+    # Limita a 10 IDs na mensagem de erro para não poluir o alerta no Telegram.
     outcome = run()
     if outcome["errors"]:
         raise RuntimeError(

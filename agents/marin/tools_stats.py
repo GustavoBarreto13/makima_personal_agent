@@ -55,6 +55,7 @@ def season_label(season: str | None) -> str | None:
     """
     if not season:
         return None
+    # Formato esperado: "<estação> <ano>" (ex.: "winter 2024"); textos livres sem ano são ignorados.
     partes = season.strip().split()
     if len(partes) != 2 or not partes[1].isdigit():
         return None
@@ -77,9 +78,12 @@ def period_bounds(year: int, month: int | None, today: date) -> tuple[date, date
         return date(year, month, 1), _last(year, month), date(year - 1, month, 1), _last(year - 1, month)
 
     if year == today.year:
+        # Ano em andamento: compara YTD (1º/jan até hoje) contra o mesmo recorte do ano anterior,
+        # ajustando 29/fev para 28/fev em anos não bissextos.
         end = today
         prev_end = date(year - 1, today.month, min(today.day, monthrange(year - 1, today.month)[1]))
     else:
+        # Anos fechados comparam o calendário inteiro (1º/jan a 31/dez).
         end, prev_end = date(year, 12, 31), date(year - 1, 12, 31)
     return date(year, 1, 1), end, date(year - 1, 1, 1), prev_end
 
@@ -97,6 +101,7 @@ def compute_streaks(dates: list[str], today: date) -> dict:
     Returns:
         {"best": int, "current": int}
     """
+    # Deduplica e ordena datas para varrer sequências consecutivas em O(n log n).
     days = sorted({date.fromisoformat(d) for d in dates})
     best = run = 0
     prev: date | None = None
@@ -104,6 +109,7 @@ def compute_streaks(dates: list[str], today: date) -> dict:
         run = run + 1 if prev is not None and (d - prev).days == 1 else 1
         best = max(best, run)
         prev = d
+    # Sequência atual começa em hoje se já houve sessão, ou em ontem para não quebrar antes do fim do dia.
     present = set(days)
     cursor = today if today in present else today - timedelta(days=1)
     current = 0
@@ -170,6 +176,7 @@ def build_stats_payload(
              unit="/5", decimals=1, absoluteDelta=True),
     ]
 
+    # Agrega episódios por mês (1..12) a partir do vetor diário do ano inteiro.
     monthly_counts = [0] * 12
     for d in daily:
         monthly_counts[int(d["date"][5:7]) - 1] += int(d["value"])
@@ -189,6 +196,7 @@ def build_stats_payload(
 
     records: list[dict] = []
     if in_period:
+        # Desempate por data mais recente quando há dois dias com o mesmo pico de episódios.
         top_day = max(in_period, key=lambda d: (d["value"], d["date"]))
         if top_day["value"] > 1:
             records.append({"label": "Maior maratona", "value": f"{top_day['value']} episódios",
@@ -196,6 +204,7 @@ def build_stats_payload(
         streaks = compute_streaks([d["date"] for d in in_period], today)
         if streaks["best"] > 1:
             records.append({"label": "Maior sequência", "value": f"{streaks['best']} dias"})
+        # Sequência atual só faz sentido quando o período inclui hoje (evita exibir em anos/meses passados).
         if streaks["current"] > 1 and end_iso == today.isoformat():
             records.append({"label": "Sequência atual", "value": f"{streaks['current']} dias"})
     if top_anime and top_anime["episodes"] > 0:
@@ -285,6 +294,7 @@ def _period_totals(start: date, end: date) -> dict:
         """,
         params,
     )[0]["n"]
+    # Completos do período somam a primeira conclusão (`date_finished`) com rewatches finalizados no mesmo intervalo.
     completed = int(completed_first) + int(rewatches)
     dropped = run_select(
         """
@@ -410,6 +420,7 @@ def get_stats_payload(year: int = 0, month: int | None = None) -> dict:
             """,
             {"start": start, "end": end},
         )
+        # Ordena os favoritos pelo dia em que foram vistos mais recentemente (desempate alfabético).
         liked.sort(key=lambda m: (m["seen"], m["title"]), reverse=True)
         first = run_select(
             """

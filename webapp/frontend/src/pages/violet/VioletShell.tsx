@@ -54,10 +54,12 @@ const TITLES: Record<ViewId, [string, string]> = {
   collection: ['Coleção', 'Momentos marcados'],
   tutor: ['Tutor', 'Inglês com a Kurisu'],
 }
+// Títulos exibidos para cada tipo de coleção de momentos marcados.
 const COLLECTION_TITLES: Record<CollectionKind, string> = {
   highlight: 'Destaques', idea: 'Ideias', wisdom: 'Sabedoria', note: 'Notas', dream: 'Sonhos', dreams: 'Sonhos',
 }
 
+// Shell principal do agente Violet (diário, práticas e coleções).
 export function VioletShell() {
   useDocumentTitle(AGENT_TABS.violet.title, AGENT_TABS.violet.icon)
   const navigate = useNavigate()
@@ -71,6 +73,7 @@ export function VioletShell() {
   const [rev, setRev] = useState(0)
   const [emotionFor, setEmotionFor] = useState<string | null>(null)
 
+  // Incrementa a revisão para forçar recarregamento das telas ativas.
   const reload = useCallback(() => setRev((n) => n + 1), [])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
@@ -82,6 +85,7 @@ export function VioletShell() {
     return () => { window.removeEventListener('hashchange', on); window.removeEventListener('popstate', on) }
   }, [])
 
+  // Navega para outra rota da Violet atualizando o hash da URL.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
     setRoute(next)
@@ -90,6 +94,7 @@ export function VioletShell() {
     window.scrollTo?.({ top: 0 })
   }, [])
 
+  // Abre um link interno no app ou externo em nova aba.
   const openLink = useCallback((href: string) => {
     if (isInternal(href)) {
       if (href.startsWith('/journal')) { window.location.hash = href.split('#')[1] ?? ''; return }
@@ -97,6 +102,7 @@ export function VioletShell() {
     } else window.open(href, '_blank', 'noopener')
   }, [navigate])
 
+  // Abre o formulário de registro emocional para a data informada (ou hoje).
   const openEmotion = useCallback((date?: string) => setEmotionFor(date ?? today), [today])
 
   /** Novo momento: vai para hoje e abre o editor (o Escrever escuta o evento). */
@@ -161,6 +167,7 @@ export function VioletShell() {
     },
   ]
 
+  // Converte o item clicado na navegação lateral em rota da Violet.
   const onNavigate = (id: string) => {
     if (id.startsWith('col-')) goto({ view: 'collection', kind: id.slice(4) as CollectionKind })
     else goto(id as ViewId)

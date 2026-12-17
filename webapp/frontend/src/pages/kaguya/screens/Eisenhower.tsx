@@ -106,7 +106,9 @@ export function Eisenhower({ projectIds, scope = 'all', showProject = !projectId
   useEffect(() => { void load(false) }, [load])
   useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Chave estável para memorizar a lista de IDs de projetos do escopo.
   const idsKey = projectIds?.join(',')
+  // Filtra as tarefas para as listas do escopo atual.
   const inScope = useMemo(() => (projectIds ? tasks.filter((t) => projectIds.includes(t.project_id)) : tasks), [tasks, idsKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // O mesmo modal de Filtros da Lista, do Quadro e do Calendário. Os quadrantes já agrupam, então a barra não oferece “Agrupar”.
   const f = useTaskFilter({ scope: `matrix:${scope}`, tasks: inScope, showProject, showGroup: !projectIds, sortBy: 'priority' })
@@ -115,7 +117,9 @@ export function Eisenhower({ projectIds, scope = 'all', showProject = !projectId
   const barSchema = useMemo(() => ({ ...schema, groups: [] }), [schema])
   // Nome da lista de origem do cartão (vazio quando a tela já é de uma lista).
   const projectName = (t: Task) => (showProject ? k.projectNames[t.project_id] ?? '' : '')
+  // Tarefa atualmente sendo arrastada, se houver.
   const activeTask = tasks.find((t) => t.id === activeId)
+  // Barra superior opcional para alternar entre visualizações.
   const bar = viewSwitch ? <div className="kn-viewbar">{viewSwitch}</div> : null
 
   // Soltar num quadrante reclassifica a tarefa no servidor (muda prioridade e/ou data de vencimento) e desfaz se falhar.

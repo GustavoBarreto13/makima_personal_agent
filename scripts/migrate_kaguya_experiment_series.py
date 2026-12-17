@@ -32,17 +32,20 @@ def run(apply: bool = False) -> dict:
     report = {"migrated": [], "multi": [], "habits": []}
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # Sai cedo se a tabela legada já foi removida ou nunca existiu neste ambiente.
             cur.execute("SELECT to_regclass('tiny_experiment_links')")
             if not cur.fetchone()[0]:
                 print("Sem tiny_experiment_links — nada a migrar.")
                 return report
 
+            # Registra vínculos com hábitos apenas para aviso — o modelo novo só suporta tarefas recorrentes.
             cur.execute(
                 "SELECT DISTINCT l.experiment_id, e.title FROM tiny_experiment_links l "
                 "JOIN tiny_experiments e ON e.id = l.experiment_id WHERE l.item_type = 'habit'"
             )
             report["habits"] = cur.fetchall()
 
+            # Agrupa tarefas vinculadas priorizando abertas e mais recentes para eleger a série principal.
             cur.execute(
                 """
                 SELECT e.id, e.title,
@@ -57,10 +60,12 @@ def run(apply: bool = False) -> dict:
                 """
             )
             for exp_id, title, task_ids, series_ids in cur.fetchall():
+                # Tarefa líder define a série do experimento; se não tiver series_id, gera um novo UUID.
                 chosen = task_ids[0]
                 series = series_ids[0] or str(uuid.uuid4())
                 # Irmãs = vinculadas que já são da mesma série (ou sem série nenhuma, se só há uma).
                 siblings = [t for t, s in zip(task_ids, series_ids) if s == series_ids[0]] if series_ids[0] else [chosen]
+                # Tarefas de outras séries ou soltas são ignoradas e reportadas para revisão manual.
                 outros = [t for t in task_ids if t not in siblings]
                 if outros:
                     report["multi"].append((exp_id, title, outros))
@@ -85,6 +90,7 @@ def run(apply: bool = False) -> dict:
                     """,
                     (exp_id, siblings),
                 )
+            # Em dry-run, desfaz a transação por garantia mesmo sem ter executado UPDATEs.
             if not apply:
                 conn.rollback()
     return report

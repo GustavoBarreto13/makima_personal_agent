@@ -41,9 +41,11 @@ def canonical_relation(a: str, b: str, kind: str, inverse: str) -> tuple[str, st
         >>> canonical_relation("p1", "p2", "filho", "pai_mae")
         ('p1', 'p2', 'filho')
     """
+    # Relação simétrica: ordena os IDs para que (A, B) e (B, A) gerem a mesma chave
     if kind == inverse:
         primeiro, segundo = sorted((a, b))
         return primeiro, segundo, kind
+    # Relação assimétrica: escolhe o slug lexicograficamente menor como forma canônica
     if kind <= inverse:
         return a, b, kind
     return b, a, inverse
@@ -75,17 +77,21 @@ def relate_people(person_a: str, person_b: str, kind: str) -> dict:
     Returns:
         ``{"status": "ok", "created": bool, "message": ...}`` ou ``{"status": "error", "message": ...}``.
     """
+    # Impede autorrelacionamento antes mesmo de abrir conexão com o banco
     if person_a == person_b:
         return {"status": "error", "message": "Uma pessoa não pode ter relação com ela mesma."}
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Valida existência do tipo de relação e recupera o inverso para canonização
             cur.execute("SELECT inverse_slug FROM person_relation_kinds WHERE slug = %s", (kind,))
             achado = cur.fetchone()
             if not achado:
                 return {"status": "error", "message": f"Tipo de relação desconhecido: '{kind}'."}
+            # Confirma que ambas as pessoas existem e não estão soft-deleted
             cur.execute("SELECT COUNT(*) AS n FROM people WHERE id = ANY(%s) AND deleted = FALSE", ([person_a, person_b],))
             if valor(cur.fetchone(), 0, "n") != 2:
                 return {"status": "error", "message": "Pessoa não encontrada."}
+            # Converte para a forma canônica e insere de forma idempotente (ON CONFLICT DO NOTHING)
             a, b, tipo = canonical_relation(person_a, person_b, kind, valor(achado, 0, "inverse_slug"))
             cur.execute(
                 "INSERT INTO person_relations (person_a, person_b, kind) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
@@ -111,11 +117,13 @@ def unrelate_people(person_a: str, person_b: str, kind: str | None = None) -> di
     try:
         with get_conn() as conn, conn.cursor() as cur:
             if kind is None:
+                # Sem tipo específico: remove todas as relações entre o par em qualquer direção
                 cur.execute(
                     "DELETE FROM person_relations WHERE (person_a = %s AND person_b = %s) OR (person_a = %s AND person_b = %s)",
                     (person_a, person_b, person_b, person_a),
                 )
             else:
+                # Com tipo específico: canoniza antes do DELETE para localizar a linha exata
                 cur.execute("SELECT inverse_slug FROM person_relation_kinds WHERE slug = %s", (kind,))
                 achado = cur.fetchone()
                 if not achado:
@@ -186,6 +194,7 @@ def create_group(name: str) -> dict:
         return {"status": "error", "message": "O grupo precisa de um nome."}
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Unicidade verificada sobre a forma normalizada (sem acento/caixa)
             cur.execute("SELECT 1 FROM person_groups WHERE normalizado = %s", (naming.norm(nome),))
             if cur.fetchone():
                 return {"status": "error", "message": f"Já existe o grupo '{nome}'."}
@@ -230,6 +239,7 @@ def rename_group(group_id: int, name: str) -> dict:
         return {"status": "error", "message": "O grupo precisa de um nome."}
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Exclui o próprio group_id da checagem para permitir ajustar apenas caixa/acentos do mesmo grupo
             cur.execute("SELECT 1 FROM person_groups WHERE normalizado = %s AND id <> %s", (naming.norm(nome), group_id))
             if cur.fetchone():
                 return {"status": "error", "message": f"Já existe o grupo '{nome}'."}
@@ -272,6 +282,7 @@ def add_to_group(group_id: int, person_id: str) -> dict:
     """
     try:
         with get_conn() as conn, conn.cursor() as cur:
+            # Valida grupo e pessoa ativa antes de inserir o vínculo (idempotente via ON CONFLICT)
             cur.execute("SELECT 1 FROM person_groups WHERE id = %s", (group_id,))
             if not cur.fetchone():
                 return {"status": "error", "message": "Grupo não encontrado."}

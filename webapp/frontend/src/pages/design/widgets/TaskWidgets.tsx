@@ -11,8 +11,10 @@ const KIND_ICON: Record<AgendaItem['kind'], 'calendar' | 'task' | 'cake' | 'invo
 
 // ── Lista ───────────────────────────────────────────────────────────────────────────────────────────
 
+// Configuração do widget de lista de tarefas (fonte, agrupamento por dia e exibição de concluídas).
 export interface ListCfg { sourceId: string; groupByDay: boolean; showDone: boolean }
 
+// Propriedades do widget de lista de tarefas na grade de demonstração.
 interface ListProps extends CommonProps { cols: number; rows: number; cfg: ListCfg; done: ReadonlySet<string>; toggle: (id: string) => void }
 
 /** O que vai à direita da linha: hora (se é hoje), "Ontem" em vermelho (atrasada) ou o dia (+ hora). */
@@ -98,8 +100,10 @@ export function ListWidget({ cols, rows, cfg, state, discreet, time, done, toggl
 
 // ── Agenda ──────────────────────────────────────────────────────────────────────────────────────────
 
+// Configuração do widget de agenda (horizonte em dias e tipos de item exibidos).
 export interface AgendaCfg { days: number; kinds: ReadonlySet<AgendaKind> }
 
+// Propriedades do widget de agenda na grade de demonstração.
 interface AgendaProps extends CommonProps { cols: number; rows: number; cfg: AgendaCfg }
 
 // Item da agenda: tarefa aparece com caixinha; os demais tipos com ícone próprio. A cor vem do `hue` do item.
@@ -187,4 +191,5 @@ export function AgendaWidget({ cols, rows, cfg, state, discreet, time }: AgendaP
   )
 }
 
+// Conjunto padrão com todos os tipos de item suportados pelo widget de agenda.
 export const kindsAll = new Set<AgendaKind>(Object.keys(KIND_LABEL) as AgendaKind[])

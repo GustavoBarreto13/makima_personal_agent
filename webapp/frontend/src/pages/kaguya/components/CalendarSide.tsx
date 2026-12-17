@@ -62,6 +62,7 @@ function MiniMonth({ refDate, today, onPick }: { refDate: string; today: string;
   )
 }
 
+// Propriedades da barra lateral do calendário (mini-mês, fontes e bandejas de tarefas).
 interface Props {
   refDate: string
   today: string
@@ -76,6 +77,7 @@ interface Props {
   onOpenTask: (id: number) => void
 }
 
+// Bandeja de tarefas arrastáveis (sem horário ou sem data) para soltar na grade do calendário.
 function Tray({ title, tasks, onOpenTask }: { title: string; tasks: Task[]; onOpenTask: (id: number) => void }) {
   if (tasks.length === 0) return null
   return (
@@ -98,6 +100,7 @@ function Tray({ title, tasks, onOpenTask }: { title: string; tasks: Task[]; onOp
   )
 }
 
+// Barra lateral do calendário com mini-mês, lista de fontes por conta e bandejas de tarefas.
 export function CalendarSide({ refDate, today, onPick, cals, gcal, onToggle, onContext, onColor, unscheduled, undated, onOpenTask }: Props) {
   const [picker, setPicker] = useState<string | null>(null)
   const byAccount = useMemo(() => {

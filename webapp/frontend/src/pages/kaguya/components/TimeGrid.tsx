@@ -133,6 +133,7 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     e.currentTarget.setPointerCapture?.(e.pointerId)
     drag.current = { mode: 'create', startX: e.clientX, startY: e.clientY, originMin: snapTo15(yToMin(e.clientY, e.currentTarget)), originEnd: 0, originDay: day, colEl: e.currentTarget, offsetMin: 0, dragging: false }
   }
+  // Atualiza o fantasma de criação enquanto o ponteiro se move pela coluna.
   const colMove = (e: ReactPointerEvent<HTMLDivElement>, day: string) => {
     const d = drag.current
     if (!d || d.mode !== 'create') return
@@ -140,6 +141,7 @@ export function TimeGrid({ days, today, events, cals, bands, onOpen, onMenu, onM
     d.dragging = true
     ghostAt(day, d.originMin, Math.max(d.originMin + 30, snapTo15(yToMin(e.clientY, d.colEl))))
   }
+  // Conclui o arraste de criação e dispara onCreate com o intervalo selecionado.
   const colUp = (e: ReactPointerEvent<HTMLDivElement>, day: string) => {
     const d = drag.current
     if (!d || d.mode !== 'create') return

@@ -34,6 +34,7 @@ _RETENTION_DAYS = 7
 
 def _claim(key: str, fire_at: datetime) -> bool:
     """Reserva o lembrete. ``True`` se foi este processo que reservou (e portanto deve enviar)."""
+    # INSERT atômico com ON CONFLICT DO NOTHING funciona como lock distribuído por chave de lembrete
     return (
         run_dml(
             "INSERT INTO app_reminder_log (key, fire_at) VALUES (%(k)s, %(f)s) ON CONFLICT (key) DO NOTHING",
@@ -99,11 +100,13 @@ def run(now: datetime | None = None) -> dict:
             aparelho cadastrado, Firebase fora). O runner transforma isso em alerta (limitado a um a cada
             30 min por ser job `quiet_success`).
     """
+    # Falha total de todas as fontes indica indisponibilidade geral (banco/integrações) e deve gerar alerta
     now = now or now_sp()
     candidatos, fontes_com_erro = reminder_sources.collect_all(now)
     if len(fontes_com_erro) == len(reminder_sources.SOURCES):
         raise RuntimeError(f"Todas as fontes de lembretes falharam: {', '.join(fontes_com_erro)}")
 
+    # Filtra apenas lembretes cuja janela de disparo já abriu e ainda não expirou
     vencidos = eng.select_due(candidatos, now)
     enviados = 0
     falhas_envio = 0
@@ -120,6 +123,7 @@ def run(now: datetime | None = None) -> dict:
             enviados += 1
             log.info("Lembrete enviado: %s", r.key)
         else:
+            # Libera a reserva para permitir retentativa no minuto seguinte dentro da janela de graça
             falhas_envio += 1
             _release(r.key)
             log.warning("Push não entregue (%s); tentará de novo até fechar a janela.", r.key)
@@ -137,8 +141,10 @@ def run(now: datetime | None = None) -> dict:
         "falhas_envio": falhas_envio,
         "fontes_com_erro": fontes_com_erro,
     }
+    # Só registra log quando houve atividade ou erro (job roda a cada minuto)
     if enviados or falhas_envio or fontes_com_erro:
         log.info("Rodada de lembretes: %s", resultado)
+    # Sinaliza erro ao scheduler para disparar alerta de entrega de push
     if falhas_envio:
         raise RuntimeError(f"{falhas_envio} lembrete(s) não puderam ser entregues por push. {resultado}")
     return resultado

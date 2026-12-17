@@ -95,6 +95,7 @@ def registrar(*, fn: str, motor: str | None, query: str, status: str, latency_ms
         consumer: Força o consumidor (senão, o do contexto).
     """
     global descartadas
+    # Permite desligar o log em testes ou manutenção sem alterar os chamadores.
     if os.environ.get("RAG_QUERYLOG", "on").lower() == "off":
         return
     linha = {
@@ -149,6 +150,7 @@ def drenar() -> int:
 
 def _laco() -> None:
     """Thread de gravação: acorda a cada ``_INTERVALO_S`` ou quando chegam ``_LOTE`` linhas."""
+    # Espera até `_INTERVALO_S` pelo primeiro item e agrupa rajadas curtas (0,2 s) até completar `_LOTE`.
     while True:
         linhas: list[dict] = []
         try:
@@ -163,6 +165,7 @@ def _laco() -> None:
 def _garantir_thread() -> None:
     """Subir a thread de gravação na primeira linha registrada."""
     global _thread
+    # Double-checked locking: evita adquirir `_trava` em toda busca depois que a thread já está ativa.
     if _thread is not None and _thread.is_alive():
         return
     with _trava:

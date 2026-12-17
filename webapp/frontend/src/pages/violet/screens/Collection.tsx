@@ -20,6 +20,7 @@ import { MonthHeader } from './Archive'
 // Lista vazia ESTÁVEL (mesma referência a cada render): evita que o `useCollection` recalcule tudo enquanto carrega.
 const NONE: CollectionItem[] = []
 
+// Tela de coleções da Violet: alterna entre coleção por tipo de momento e backlinks de referência.
 export function Collection() {
   const v = useViolet()
   // A rota decide a tela: com `ref` abre a página de uma referência (filme, livro…); sem ela, a coleção de um tipo de momento.
@@ -27,6 +28,7 @@ export function Collection() {
   return <KindCollection kind={v.route.kind ?? 'highlight'} />
 }
 
+// Exibe todos os momentos de um tipo específico (ou sonhos unificados) com busca e filtros.
 function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
   const v = useViolet()
   // "Sonhos" junta o campo sonho dos dias com os momentos marcados como Sonho.
@@ -82,6 +84,7 @@ function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
   )
 }
 
+// Exibe todos os momentos do diário que citam um item de outro agente.
 function RefView({ agent, entityType, entityId }: { agent: string; entityType: string; entityId: string }) {
   const v = useViolet()
   const { state, retry } = useLoad(() => violetApi.filterRef(agent, entityType, entityId), [agent, entityType, entityId, v.rev])

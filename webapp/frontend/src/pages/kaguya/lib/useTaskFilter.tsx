@@ -16,6 +16,7 @@ import { safe, useLoad } from './useLoad'
 /** Tarefa projetada de uma série recorrente não tem id próprio: vale o da série. */
 const defaultIdOf = (t: Task): number | null => t.id ?? t.series_task_id ?? null
 
+// Opções de configuração do hook de filtragem de tarefas.
 export interface TaskFilterOptions {
   /** Identifica a tela (`list:12`, `calendar`…): cada uma guarda os próprios filtros. */
   scope: string
@@ -31,6 +32,7 @@ export interface TaskFilterOptions {
   onViewSaved?: () => void
 }
 
+// Resultado retornado por useTaskFilter com coleção, regras, ações e modal pronto.
 export interface TaskFilter {
   schema: CollectionSchema<Task>
   c: UseCollection<Task>
@@ -47,6 +49,7 @@ export interface TaskFilter {
   modal: ReactNode
 }
 
+// Hook que combina filtros rápidos locais e regras avançadas avaliadas no servidor.
 export function useTaskFilter({ scope, tasks, showProject = false, showGroup = false, sortBy, groupBy, idOf = defaultIdOf, onViewSaved }: TaskFilterOptions): TaskFilter {
   const k = useKaguya()
   const contexts = useLoad<TaskContext[]>(() => safe(() => kaguyaApi.listContexts(), []), [])
@@ -71,7 +74,9 @@ export function useTaskFilter({ scope, tasks, showProject = false, showGroup = f
     return () => { live = false }
   }, [rules, k.space, k.rev])
 
+  // Subconjunto de tarefas já filtrado pelos ids retornados pelas regras avançadas.
   const pool = useMemo(() => (ids ? tasks.filter((t) => { const id = idOf(t); return id != null && ids.has(id) }) : tasks), [tasks, ids]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Esquema da coleção de tarefas com facetas de contexto, projeto e grupo conforme a tela.
   const schema = useMemo(
     () => makeTasksSchema({
       scope: `kaguya:${scope}`, today: k.today, sortBy, groupBy, contextNames,
@@ -81,7 +86,9 @@ export function useTaskFilter({ scope, tasks, showProject = false, showGroup = f
     [scope, k.today, sortBy, groupBy, contextNames, showProject, showGroup, k.projectNames, projectGroups, groupNames],
   )
   const c = useCollection(schema, pool, { today: k.today })
+  // Limpa tanto os filtros rápidos quanto as regras avançadas ativas.
   const clearAll = () => { c.clearAll(); setRules(null) }
+  // Aplica os filtros ativos (rápidos e regras) a uma lista arbitrária de tarefas.
   const apply = useCallback(
     (list: Task[]) => filterItems(schema, { ...c.state, q: '' }, ids ? list.filter((t) => { const id = idOf(t); return id != null && ids.has(id) }) : list, k.today),
     [schema, c.state, ids, k.today], // eslint-disable-line react-hooks/exhaustive-deps

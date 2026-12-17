@@ -7,6 +7,7 @@ import { DOW_LETTER, HABITS, weekCells, type CellState, type WHabit } from './wi
 
 // `checked` = ids de hábitos marcados hoje; `toggle` alterna um deles. É estado só da vitrine (dados de exemplo), não grava nada.
 interface HabitProps extends CommonProps { checked: ReadonlySet<string>; toggle: (id: string) => void }
+// Propriedades dos widgets focados em um único hábito, com identificador opcional.
 interface OneHabitProps extends HabitProps { habitId?: string }
 
 // Acha o hábito pelo id; se não existir (ou não vier id), usa o de posição `fallback` para o widget nunca ficar vazio.

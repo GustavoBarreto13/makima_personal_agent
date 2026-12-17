@@ -16,7 +16,9 @@ export function parseLocalDate(iso: string): Date {
   return new Date(iso + 'T00:00:00')
 }
 
+// Abreviações dos meses em português para formatação de intervalos de datas.
 const MESES_ABR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+// Nomes dos dias da semana em português indexados por Date.getDay().
 export const DOW = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
 /** Formata "YYYY-MM-DD" como "DD/MM". */

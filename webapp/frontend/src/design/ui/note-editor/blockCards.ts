@@ -218,6 +218,7 @@ class CardWidget extends WidgetType {
       view.dom.classList.add('nb-cards-dragging')
       wrap.classList.add('is-dragging')
       let target: number | null = null
+      // Atualiza a linha alvo e a posição do indicador visual durante o arraste.
       const onMove = (ev: PointerEvent) => {
         target = dropLineAt(view, ev.clientX, ev.clientY)
         const md = view.state.doc.toString()
@@ -226,6 +227,7 @@ class CardWidget extends WidgetType {
         indicator.hidden = same
         if (!same && target !== null) indicator.style.top = `${slotTop(view, target)}px`
       }
+      // Encerra o arraste, limpa listeners/classes e aplica o movimento se confirmado.
       const finish = (apply: boolean) => {
         grip.removeEventListener('pointermove', onMove)
         grip.removeEventListener('pointerup', onUp)
@@ -236,8 +238,11 @@ class CardWidget extends WidgetType {
         wrap.classList.remove('is-dragging')
         if (apply && target !== null && moveCard(view, key, target)) refocusGrip(view, key)
       }
+      // Confirma o movimento ao soltar o ponteiro.
       const onUp = () => finish(true)
+      // Cancela o arraste quando o ponteiro é interrompido.
       const onCancel = () => finish(false)
+      // Cancela o arraste ao pressionar Escape.
       const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); finish(false) } }
       grip.addEventListener('pointermove', onMove)
       grip.addEventListener('pointerup', onUp)

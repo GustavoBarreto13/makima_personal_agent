@@ -6,14 +6,18 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { isThemePreference, resolveTheme, THEME_STORAGE_KEY, type ResolvedTheme, type ThemePreference } from '../core/theme'
 import { webStorage } from './web'
 
+// Callback notificado quando a preferência de tema muda.
 type Listener = () => void
+// Conjunto de assinantes ativos da store de tema.
 const listeners = new Set<Listener>()
 
+// Lê a preferência de tema persistida no storage, caindo em 'system' se inválida.
 function readPreference(): ThemePreference {
   const v = webStorage.get(THEME_STORAGE_KEY)
   return isThemePreference(v) ? v : 'system'
 }
 
+// Indica se o sistema operacional está atualmente em modo escuro.
 const systemDark = (): boolean => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
 
 /** Aplica o tema no <html>. `system` remove o atributo e deixa o CSS seguir o sistema. */
@@ -24,12 +28,14 @@ export function applyTheme(pref: ThemePreference): void {
   else el.setAttribute('data-ds-theme', pref)
 }
 
+// Persiste a preferência escolhida, aplica no DOM e notifica os assinantes.
 export function setThemePreference(pref: ThemePreference): void {
   webStorage.set(THEME_STORAGE_KEY, pref)
   applyTheme(pref)
   listeners.forEach((l) => l())
 }
 
+// Inscreve um ouvinte tanto na store local quanto na media query de tema do sistema.
 function subscribe(l: Listener): () => void {
   listeners.add(l)
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -48,6 +54,7 @@ export function initTheme(): void {
   applyTheme(readPreference())
 }
 
+// Retorno do hook useTheme com preferência, tema resolvido e ações de troca.
 export interface UseTheme {
   preference: ThemePreference
   resolved: ResolvedTheme
@@ -56,6 +63,7 @@ export interface UseTheme {
   toggle: () => void
 }
 
+// Hook reativo para ler e alternar o tema global da aplicação.
 export function useTheme(): UseTheme {
   const preference = useSyncExternalStore(subscribe, readPreference, () => 'system' as ThemePreference)
   const dark = useSyncExternalStore(subscribe, systemDark, () => false)

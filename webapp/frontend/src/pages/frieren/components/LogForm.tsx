@@ -15,6 +15,7 @@ import { BookCover } from './BookCover'
 // Atalhos de "+N" de cada unidade: 10 páginas é um bom passo, mas 10 volumes não.
 const STEPS: Record<ProgressUnit, number[]> = { pages: [10, 25, 50], chapters: [1, 3, 5], volumes: [1, 2, 3] }
 
+// Modal de formulário completo para registrar uma sessão de leitura.
 export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () => void }) {
   const frieren = useFrieren()
   const [d, setD] = useState<LogDraft>(initial)
@@ -25,6 +26,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   const stripRef = useRef<HTMLDivElement>(null)
 
   const book = frieren.books.find((b) => b.id === d.bookId) ?? null
+  // Atualiza parcialmente o rascunho e limpa erros de validação.
   const set = (patch: Partial<LogDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
 
   // Carrossel: resultados da busca (ou os candidatos), com o livro escolhido sempre visível no começo.
@@ -60,6 +62,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   // Unidade do livro escolhido (sem livro ainda, mostra páginas).
   const unit: ProgressUnit = book?.unit ?? 'pages'
   const base = book ? basePosition(book.first, unit) : 0
+  // Incrementa a posição atual de leitura em `n` unidades respeitando os limites do livro.
   const bump = (n: number) => set({ page: Math.min(total || Infinity, Math.max(base, (d.page ?? (willStartReread ? base : book?.page) ?? base) + n)) })
   // Porcentagem sobre o que o livro tem de fato (descontando o capítulo/volume inicial).
   const frac = book && total && d.page !== null ? progressFraction(d.page, total, book.first, unit) : null
@@ -67,8 +70,10 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   const faixa = book ? rangeLabel(book.first, total || null, unit) : null
 
   const dirty = JSON.stringify(d) !== JSON.stringify(initial)
+  // Retorna a mensagem de erro associada ao campo informado, se houver.
   const err = (field: string) => (error?.field === field ? error.message : null)
 
+  // Valida o rascunho e envia o registro de leitura ao servidor.
   const submit = async () => {
     const bad = validateDraft(d, book, frieren.today)
     if (bad) { setError(bad); return }

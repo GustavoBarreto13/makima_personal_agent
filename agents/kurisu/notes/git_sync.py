@@ -153,6 +153,7 @@ class GitHubClient:
                 detail = str(res.json().get("message", ""))
             except ValueError:
                 pass
+            # Traduz status HTTP comuns do GitHub em mensagens acionáveis em português
             if res.status_code in (401, 403):
                 raise GitError("O GitHub recusou o token (sem permissão de leitura e escrita neste repositório, ou expirou).", res.status_code)
             if res.status_code == 404:
@@ -188,6 +189,7 @@ class GitHubClient:
         """Cria a árvore e o commit e avança a branch (sem ``force``: se alguém mexeu no meio, falha e tenta no próximo ciclo)."""
         tree = self._req("POST", "/git/trees", json={"base_tree": base_tree, "tree": entries})["sha"]
         commit = self._req("POST", "/git/commits", json={"message": message, "tree": tree, "parents": [parent_sha]})["sha"]
+        # force=False garante fast-forward: se outro commit entrou no meio, GitHub retorna 422
         try:
             self._req("PATCH", f"/git/refs/heads/{self.cfg.branch}", json={"sha": commit, "force": False})
         except GitError as exc:
@@ -267,6 +269,7 @@ def restore_merge(merge_id: int, side: str) -> dict:
         n = cur.fetchone()
     if not n or n["deleted_at"] is not None:
         return T._err("A nota dessa mescla não está mais no Caderno.")  # noqa: SLF001
+    # Reusa T.update_note com base_hash para respeitar versionamento e detecção de conflito do Caderno
     res = T.update_note(m["note_id"], body_md=m[side], base_hash=n["content_hash"])
     if res["status"] != "ok":
         return res
@@ -326,6 +329,7 @@ def connect(enabled: bool = True, client: GitHubClient | None = None) -> dict:
 def _acquire() -> bool:
     """Tentar assumir o ciclo de sincronização; falha se outro rodou há menos de BUSY_MINUTES"""
     with T._cursor() as cur:  # noqa: SLF001
+        # Trava mole: só assume o ciclo se nenhum outro processo iniciou nos últimos BUSY_MINUTES
         cur.execute(
             """UPDATE kurisu_git_state SET running_since = NOW()
                WHERE id = 1 AND (running_since IS NULL OR running_since < NOW() - make_interval(mins => %s))""", (BUSY_MINUTES,))
@@ -466,6 +470,7 @@ class _Cycle:
         gp = row["git_path"]
         if self.cfg.is_readonly(gp):
             return self._reconcile_readonly(row, remote_sha)
+        # Nota na lixeira: só remove no GitHub se o arquivo remoto não mudou desde o último sync
         if trashed:
             if remote_sha is None:
                 with T._cursor() as cur:  # noqa: SLF001
@@ -553,6 +558,7 @@ class _Cycle:
             if rel != gp:
                 self.delete[gp] = None
             return
+        # Mudança nos dois lados: tenta merge 3 vias; em conflito, tenta IA antes de criar cópia de conflito
         result = merge3.merge(base, ours, theirs)
         if result.conflict:
             merged = self._ai_merge(rel, base_sha, base, ours, theirs)
@@ -593,6 +599,7 @@ class _Cycle:
 
     def _log_merge(self, row: dict, ours: str, theirs: str, merged: str) -> None:
         """Guarda as duas versões originais (o dono pode voltar a qualquer uma) e conta a mescla no ciclo."""
+        # Retenção de 60 dias para snapshots de mescla por IA (tempo hábil para restauração)
         with T._cursor() as cur:  # noqa: SLF001
             cur.execute("DELETE FROM kurisu_merges WHERE created_at < NOW() - INTERVAL '60 days'")
             cur.execute("INSERT INTO kurisu_merges (note_id, path, ours, theirs, merged) VALUES (%s, %s, %s, %s, %s) RETURNING id",
@@ -706,6 +713,7 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
                 r["git_path"] = r["path"] = new_rel   # visto como "sem mudança" no laço abaixo
     new_remote = {p: s for p, s in new_remote.items() if p not in matched_new}
 
+    # Reconcilia notas já rastreadas, vincula/envia notas novas e importa arquivos novos do repositório
     for r in synced:
         c.reconcile(r, remote.get(r["git_path"]))
     claimed: set[str] = set()
@@ -720,6 +728,7 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
         if rel not in claimed:
             c.import_file(rel, sha)
 
+    # Monta todas as mudanças (anexos, notas enviadas e remoções) num único commit atômico no GitHub
     entries, attach_state = _attachment_work(c)
     pushed_state: list[tuple[str, str, str, str]] = []   # (id da nota, sha, hash do texto enviado, caminho)
     for rel, (text, note_id) in c.push.items():
@@ -848,6 +857,7 @@ def preview(client: GitHubClient | None = None) -> dict:
     new_remote = {p: s for p, s in remote.items() if p not in known}
     by_sha = {s: p for p, s in new_remote.items()}
     matched: set[str] = set()
+    # Classifica cada nota já sincronizada sem alterar o banco nem o repositório
     for r in rows:
         gp = r["git_path"]
         if gp is None or r["deleted_at"] is not None:

@@ -34,6 +34,7 @@ def normalizar_texto(md: str) -> str:
         >>> normalizar_texto("\\ufeffa\\r\\nb\\rc")
         'a\\nb\\nc'
     """
+    # Remove BOM UTF-8 (comum em notas editadas no Windows) e padroniza quebras de linha para LF
     texto = (md or "").lstrip("﻿")
     return texto.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -67,6 +68,7 @@ def _como_lista(valor: object) -> list[str]:
         >>> _como_lista("neuro, #sono")
         ['neuro', 'sono']
     """
+    # Aceita tanto lista YAML quanto string separada por vírgula; deduplica preservando ordem
     if isinstance(valor, list):
         itens = [str(v) for v in valor]
     elif isinstance(valor, str):
@@ -119,6 +121,7 @@ def ler_nota(md: str) -> tuple[dict, str, list[str]]:
         avisos.append("frontmatter sem fechamento (ignorado)")
     dados = mdparse.parse_frontmatter(texto) if bloco is not None else {}
 
+    # Extrai apenas as chaves conhecidas do frontmatter; valores vazios ou não-string viram None
     meta: dict = {}
     for chave in CHAVES_TEXTO:
         valor = dados.get(chave)

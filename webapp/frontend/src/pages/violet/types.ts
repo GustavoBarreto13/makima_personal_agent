@@ -1,7 +1,8 @@
 // Tipos da Violet · Diário — espelham o que a API /api/journal/* devolve (spec 076).
 
-// Tipos de momento do diário e as fontes de escrita (normal, roteiro e cursiva).
+// Tipos de momento do diário.
 export type BulletKind = 'bullet' | 'highlight' | 'dream' | 'idea' | 'wisdom' | 'note'
+// Fontes de escrita disponíveis no diário (normal, roteiro e cursiva).
 export type Font = 'normal' | 'roteiro' | 'cursiva'
 
 /** Resumo da análise do Tutor de Idiomas ligada a um momento (para o botão/aviso no próprio texto). */
@@ -86,6 +87,7 @@ export interface PersonSuggestion { id: string; name: string; relationship: stri
 /** Fonte do `/` (Kaguya, Akane…): `aliases` são as palavras que ativam essa fonte. */
 export interface RefProvider { key: string; aliases: string[]; label: string; hint: string }
 
+// Resultado de busca de referência em outros agentes para o seletor `/`.
 export interface RefResult {
   agent: string
   entity_type: string
@@ -97,12 +99,15 @@ export interface RefResult {
   token: string
 }
 
+// Contagem de citações de uma referência de agente no diário.
 export interface RefCount { agent: string; entity_type: string; entity_id: string; label: string; count: number; last_date: string }
 
 // ── Emoções ─────────────────────────────────────────────────────────────────
 
+// Emoção cadastrada (predefinida ou criada pelo usuário).
 export interface Emotion { id: number; name: string; is_predefined: boolean }
 
+// Registro emocional de um dia com situação, pensamento automático e reavaliação.
 export interface EmotionLog {
   id: number
   page_id: number
@@ -118,6 +123,7 @@ export interface EmotionLog {
   created_at: string
 }
 
+// Achado/padrão identificado na análise de emoções.
 export interface EmotionFinding {
   id: string
   kind: 'trigger' | 'when' | 'trend' | 'reappraisal' | 'distortion' | 'life' | 'change'
@@ -127,6 +133,7 @@ export interface EmotionFinding {
   evidence: number[]
 }
 
+// Resumo estatístico e padrões emocionais em um período.
 export interface EmotionPatterns {
   since: string
   until: string
@@ -143,8 +150,10 @@ export interface EmotionPatterns {
   findings: EmotionFinding[]
 }
 
+// Fonte bibliográfica ou link citada em análises e conselhos.
 export interface Source { n: number; fonte: string; uri: string; titulo: string }
 
+// Análise emocional em texto com experimentos sugeridos e fontes.
 export interface EmotionAnalysis {
   since: string
   until: string
@@ -157,8 +166,10 @@ export interface EmotionAnalysis {
 
 // ── Cartas ──────────────────────────────────────────────────────────────────
 
+// Pessoa associada a uma carta ou não dito.
 export interface LetterPerson { id: string; name: string; avatar_url?: string | null }
 
+// Carta escrita no diário (rascunho ou selada).
 export interface Letter {
   id: number
   page_id: number
@@ -176,10 +187,12 @@ export interface Letter {
 
 // ── Não ditos ───────────────────────────────────────────────────────────────
 
+// Motivo pelo qual um "não dito" permaneceu guardado.
 export type UnsaidReason = 'nao_posso' | 'nao_quero' | 'nao_consigo'
 /** guardado · acabei falando · deixei ir */
 export type UnsaidStatus = 'kept' | 'said' | 'let_go'
 
+// Registro de algo não dito a uma pessoa, com motivo e desfecho.
 export interface Unsaid {
   id: number
   page_id: number
@@ -198,8 +211,10 @@ export interface Unsaid {
 
 // ── Conselho, revisão semanal ───────────────────────────────────────────────
 
+// Ação sugerida em um conselho ou revisão semanal, com vínculo opcional a tarefa.
 export interface CounselAction { texto: string; motivo: string; task_id: number | null }
 
+// Item de ferramenta prática sugerido no formato legado do conselho.
 export interface CounselToolkitItem {
   titulo: string; porque: string; como: string; exemplo_hoje: string; lembrete: string; fonte: string; uri: string; origem: 'base' | 'web'
 }
@@ -213,6 +228,7 @@ export interface CounselMessage {
   created_at: string | null
 }
 
+// Conselho completo gerado pela Violet para uma página do diário.
 export interface Counsel {
   page_id: number
   date: string
@@ -231,8 +247,10 @@ export interface Counsel {
   messages: CounselMessage[]
 }
 
+// Resumo de um conselho para exibição na lista de histórico.
 export interface CounselHistoryItem { page_id: number; date: string; mirror: string; humor: string | null; principios: string[] }
 
+// Revisão semanal da Violet com veredito, ensaio, métricas e ações.
 export interface WeeklyReview {
   id: number
   week_start: string
@@ -248,10 +266,12 @@ export interface WeeklyReview {
   created_at: string | null
 }
 
+// Item resumido de revisão semanal para listagem.
 export interface WeeklyReviewItem { id: number; week_start: string; verdict: string | null; tone: string | null; sent: boolean }
 
 // ── Força, Refletir, Insights ───────────────────────────────────────────────
 
+// Métricas de consistência e força do hábito de escrita no diário.
 export interface Strength {
   consistency: number
   trend: 'up' | 'down' | 'flat'
@@ -262,6 +282,7 @@ export interface Strength {
   series: { date: string; value: number; done?: boolean }[]
 }
 
+// Resumo estruturado de um dia escrito no diário.
 export interface DayEntry {
   date: string
   font: Font | null
@@ -273,6 +294,7 @@ export interface DayEntry {
   letter_count: number
 }
 
+// Payload da tela Refletir com prompt, memórias, foco, semana e revisão.
 export interface ReflectPayload {
   date: string
   prompt: { index: number; text: string }
@@ -299,10 +321,13 @@ export interface ReflectPayload {
 
 // ── Valores ─────────────────────────────────────────────────────────────────
 
+// Chaves das pontuações avaliadas em cada domínio de valores.
 export type ScoreKey = 'possibility' | 'importance_now' | 'importance_general' | 'action' | 'satisfaction' | 'concern'
 
+// Definição de um domínio de vida no guia de valores.
 export interface ValuesDomain { key: string; label: string; about: string; questions: string[] }
 
+// Guia estático de preenchimento da avaliação de valores.
 export interface ValuesGuide {
   intro: { title: string; body: string }[]
   domains: ValuesDomain[]
@@ -310,6 +335,7 @@ export interface ValuesGuide {
   key_question: string
 }
 
+// Respostas e pontuações de um domínio específico na avaliação de valores.
 export interface ValuesArea extends Partial<Record<ScoreKey, number | null>> {
   domain_key: string
   description?: string | null
@@ -318,11 +344,13 @@ export interface ValuesArea extends Partial<Record<ScoreKey, number | null>> {
   hints: string[]
 }
 
+// Domínio ranqueado no diagnóstico de valores com lacuna e alerta.
 export interface ValuesRanked {
   domain_key: string; label: string; importance: number | null; satisfaction: number | null; action: number | null
   concern: number | null; gap: number | null; alert: boolean
 }
 
+// Avaliação completa de valores com áreas, compromissos e diagnóstico.
 export interface ValuesAssessment {
   id: number
   status: 'draft' | 'complete'
@@ -336,22 +364,29 @@ export interface ValuesAssessment {
 
 // ── Tutor de Idiomas (spec 031) ─────────────────────────────────────────────
 
+// Erro gramatical ou de uso detectado pelo Tutor de Idiomas.
 export interface TutorError {
   concept_slug: string; concept_label: string; wrong: string; right: string; explanation: string; severity: 'low' | 'medium' | 'high'
 }
 
+// Análise completa do Tutor de Idiomas para um momento do diário.
 export interface TutorAnalysis {
   id: number; bullet_id: number; language: string; original_text: string; corrected_text: string; natural_rewrite: string
   errors: TutorError[]; concepts_used_correctly: string[]; summary: string; score: number; created_at: string
 }
 
+// Resumo de uma análise do Tutor de Idiomas para listagem.
 export interface TutorAnalysisSummary { id: number; bullet_id: number; score: number; error_count: number; summary: string; created_at: string }
+// Conceito linguístico identificado pelo Tutor de Idiomas.
 export interface TutorConcept { slug: string; label: string }
+// Nível de domínio e tendência de um conceito no Tutor de Idiomas.
 export interface TutorSkill {
   concept_slug: string; concept_label: string; mastery_pct: number; trend: 'up' | 'down' | 'flat' | null; samples: number
   correct: number; enough_data: boolean; is_target: boolean; last_seen: string | null
 }
+// Guia ativo de estudo com conceitos-alvo no Tutor de Idiomas.
 export interface TutorGuide { id: number; language: string; description: string; target_concepts: string[]; created_at: string; updated_at: string }
+// Progresso geral do usuário em um idioma no Tutor de Idiomas.
 export interface TutorProgress {
   language: string
   level: { level: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2' | null; preliminary: boolean }

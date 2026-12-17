@@ -294,6 +294,7 @@ _INSTRUCTION = """
 """
 
 
+# Nota: factory obrigatória — cada chamada cria um McpToolset novo (processo filho stdio do Calendar).
 def create_kaguya_agent() -> Agent:
     """Cria e retorna o agente Kaguya (tarefas no Postgres + Google Calendar via MCP).
 
@@ -309,6 +310,7 @@ def create_kaguya_agent() -> Agent:
         "mcp_servers", "calendar", "server.py",
     )
 
+    # Propaga explicitamente as credenciais OAuth do Calendar sobre o ambiente padrão mínimo do MCP.
     # Variáveis de ambiente do Google Calendar passadas ao subprocesso (não herda o env do pai).
     calendar_env = {
         **get_default_environment(),

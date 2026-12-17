@@ -21,21 +21,27 @@ import { Today } from './screens/Today'
 import { useGlobalSearch } from './useGlobalSearch'
 import './makima.css'
 
+// Abas principais da home da Makima.
 type View = 'today' | 'chat' | 'agents'
 
+// Metadados do agente Makima no catálogo do Design System.
 const AGENT = getAgent('makima')
+// Segmento de hash correspondente a cada aba da Makima.
 const HASH: Record<View, string> = { today: 'hoje', chat: 'conversar', agents: 'agentes' }
+// Títulos e subtítulos fixos das abas que não dependem da hora atual.
 const STATIC_TITLES: Record<Exclude<View, 'today'>, { title: string; subtitle: string }> = {
   chat: { title: 'Conversar', subtitle: 'Fale com a Makima' },
   agents: { title: 'Agentes', subtitle: 'Quem cuida de quê' },
 }
 
+// Determina a aba ativa a partir do hash atual da URL.
 function viewFromHash(hash: string): View {
   const h = hash.replace('#', '')
   // `#conversar/aviso-41` também é a aba do chat (conversa dedicada a um aviso, spec 082).
   return h === HASH.agents ? 'agents' : h === HASH.chat || h.startsWith(`${HASH.chat}/`) ? 'chat' : 'today'
 }
 
+// Shell principal da home da Makima (Hoje, Conversar e Agentes).
 export function MakimaShell() {
   useDocumentTitle(AGENT_TABS.makima.title, AGENT_TABS.makima.icon)
   const navigate = useNavigate()
@@ -55,6 +61,7 @@ export function MakimaShell() {
     }
   }, [])
 
+  // Troca a aba ativa e atualiza o hash da URL no histórico do navegador.
   const goView = useCallback((v: View) => {
     setView(v)
     const hash = `#${HASH[v]}`

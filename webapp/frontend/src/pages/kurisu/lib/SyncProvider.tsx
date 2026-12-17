@@ -7,6 +7,7 @@ import type { SyncStatus } from '../types'
 const IDLE_MS = 30_000    // com tudo calmo
 const FAST_MS = 3_000     // ciclo rodando ou diálogo aberto
 
+// Contrato do contexto de sincronização compartilhado pela aplicação.
 export interface SyncCtx {
   /** `null` enquanto a primeira leitura não chegou. */
   st: SyncStatus | null
@@ -18,8 +19,10 @@ export interface SyncCtx {
   setWatching: (on: boolean) => void
 }
 
+// Contexto React interno para o estado de sincronização.
 const Ctx = createContext<SyncCtx | null>(null)
 
+// Provedor que faz polling periódico do estado de sincronização.
 export function SyncProvider({ children }: { children: ReactNode }) {
   const [st, setSt] = useState<SyncStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -27,6 +30,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [watching, setWatching] = useState(false)
   const wasRunning = useRef(false)
 
+  // Recarrega o estado atual da sincronização e conta ciclos concluídos.
   const reload = useCallback(async () => {
     try {
       const next = await kurisuApi.syncStatus()
@@ -50,6 +54,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
+// Hook para acessar o contexto de sincronização.
 export function useSync(): SyncCtx {
   const v = useContext(Ctx)
   if (!v) throw new Error('useSync fora do SyncProvider')

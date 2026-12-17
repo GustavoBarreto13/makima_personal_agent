@@ -77,11 +77,13 @@ def decidir_remocoes(existentes: dict[str, str], vivos: set[str], dominios_ok: s
     totais: dict[str, int] = defaultdict(int)
     for ref, dom in existentes.items():
         totais[dom] += 1
+        # Só marca para remoção se o exportador daquele domínio concluiu com sucesso
         if dom in dominios_ok and ref not in vivos:
             por_dominio[dom].append(ref)
     remover: list[str] = []
     avisos: list[str] = []
     for dom, refs in por_dominio.items():
+        # Trava anti-catástrofe: evita apagar em massa quando um bug faz o exportador devolver vazio
         if totais[dom] >= TRAVA_MIN_DOCS and len(refs) / totais[dom] > config.PRUNE_LIMITE:
             avisos.append(f"TRAVA: remover {len(refs)}/{totais[dom]} de '{dom}' (> {int(config.PRUNE_LIMITE * 100)}%) — ignorado")
             continue
@@ -106,6 +108,7 @@ def decidir_mudancas(docs: list, existentes: dict[str, tuple[str, str]], modelo:
         atual = existentes.get(d.source_ref)
         if atual is None:
             novos.append(d)
+        # Reindexa também quando o modelo de embeddings mudou, mesmo com conteúdo idêntico
         elif full or atual[0] != d.content_hash or atual[1] != modelo:
             alterados.append(d)
     return novos, alterados
@@ -164,12 +167,14 @@ def sync(trigger: str = "scheduler", full: bool = False, dry_run: bool = False, 
 
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # Advisory lock não-bloqueante: evita dois ciclos simultâneos (ex.: cron + botão manual)
             cur.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,))
             if not cur.fetchone()[0]:
                 return {**resumo, "status": "ocupado", "avisos": ["outro ciclo já está rodando"]}
             run_id = None
             try:
                 if not dry_run:
+                    # Registra o início do ciclo imediatamente para visibilidade no painel
                     cur.execute("INSERT INTO rag_sync_runs (trigger_source) VALUES (%s) RETURNING id", (trigger,))
                     run_id = cur.fetchone()[0]
                     conn.commit()
@@ -183,6 +188,7 @@ def sync(trigger: str = "scheduler", full: bool = False, dry_run: bool = False, 
                 resumo["avisos"].append(f"{type(exc).__name__}: {exc}")
                 logger.exception("rag_local.sync falhou")
             finally:
+                # Limpa eventual transação abortada antes de gravar o desfecho e soltar o lock
                 conn.rollback()
                 resumo["duracao_ms"] = int((time.monotonic() - inicio) * 1000)
                 if run_id is not None:
@@ -195,6 +201,7 @@ def sync(trigger: str = "scheduler", full: bool = False, dry_run: bool = False, 
                          "; ".join(resumo["avisos"])[:500] if resumo["status"] == "error" else None, run_id),
                     )
                     conn.commit()
+                # Sempre libera o advisory lock ao encerrar o ciclo
                 cur.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
                 conn.commit()
     return resumo
@@ -205,6 +212,7 @@ def _executar(conn, cur, resumo: dict, selecionados: dict, modelo: str, full: bo
     docs: list = []
     dominios_ok: set[str] = set()
     for grupo, (dominios, funcao) in selecionados.items():
+        # Savepoint isola falhas SQL de um exportador para não abortar os demais na mesma conexão
         cur.execute("SAVEPOINT exportador")
         try:
             lidos = funcao(cur)
@@ -220,6 +228,7 @@ def _executar(conn, cur, resumo: dict, selecionados: dict, modelo: str, full: bo
             resumo["avisos"].extend(d.avisos)
     resumo["docs_scanned"] = len(docs)
 
+    # Calcula diff incremental (novos, alterados e remoções protegidas pela trava)
     existentes, dominios_existentes = _ler_existentes(cur)
     novos, alterados = decidir_mudancas(docs, existentes, modelo, full)
     remover, avisos_trava = decidir_remocoes(dominios_existentes, {d.source_ref for d in docs}, dominios_ok)
@@ -229,6 +238,7 @@ def _executar(conn, cur, resumo: dict, selecionados: dict, modelo: str, full: bo
     if dry_run:
         return
 
+    # Vetoriza e grava em lotes com commit periódico para preservar progresso em caso de queda
     feitos = 0
     for doc in novos + alterados:
         vetores = embeddings.embed([p.para_embedding for p in doc.pedacos], kind="passage")

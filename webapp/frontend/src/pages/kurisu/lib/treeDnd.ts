@@ -6,22 +6,29 @@
 
 import type { NoteSpace, TreeNode } from '../types'
 
+// Tipo de nó manipulável na árvore lateral (pasta ou tag).
 export type TreeKind = 'folder' | 'tag'
+// Zona de soltura relativa ao item alvo (antes, depois ou dentro).
 export type DropZone = 'before' | 'after' | 'child'
 
+// Resultado resolvido de um arraste na árvore (reordenação ou movimentação).
 export type TreeDrop =
   /** Mesma pasta-mãe: só a ordem muda. `ordered` = caminhos das irmãs na nova ordem. */
   | { type: 'reorder'; kind: TreeKind; parent: string; ordered: string[] }
   /** Pasta para outra pasta-mãe: renomear `from` → `to`. `ordered` = a ordem das irmãs de destino (`null` = alfabética). */
   | { type: 'move'; from: string; to: string; into: string; ordered: string[] | null; merge: boolean; notes: number }
 
+// Retorna o caminho da pasta-mãe de `path` (ou `''` se estiver na raiz).
 export const parentOf = (path: string): string => { const i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i) }
+// Retorna apenas o segmento final (nome) de um caminho hierárquico.
 export const nameOf = (path: string): string => { const i = path.lastIndexOf('/'); return i < 0 ? path : path.slice(i + 1) }
+// Junta pasta-mãe e nome em um caminho hierárquico normalizado.
 export const joinPath = (parent: string, name: string): string => (parent ? `${parent}/${name}` : name)
 
 /** `path` é o próprio `ancestor` ou está dentro dele? (Não dá para soltar uma pasta dentro de si mesma.) */
 export const isSelfOrDescendant = (ancestor: string, path: string): boolean => path === ancestor || path.startsWith(`${ancestor}/`)
 
+// Localiza recursivamente um nó na árvore pelo caminho exato.
 export function findNode(nodes: TreeNode[], path: string): TreeNode | undefined {
   for (const n of nodes) {
     if (n.path === path) return n
@@ -42,7 +49,9 @@ export function zoneAt(relativeY: number, canNest = true): DropZone {
   return 'child'
 }
 
+// Retorna uma cópia da lista com `item` inserido na posição `index`.
 const insertAt = (list: string[], item: string, index: number): string[] => { const out = [...list]; out.splice(index, 0, item); return out }
+// Compara se duas listas de strings têm os mesmos elementos na mesma ordem.
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
 /**
@@ -102,6 +111,7 @@ export function shiftDrop(kind: TreeKind, tree: TreeNode[], path: string, dir: -
 
 /** Pastas para onde `path` pode ir ("Mover para…"): a raiz e as demais, sem ela mesma nem o que está dentro dela. */
 export interface MoveTarget { path: string; label: string; depth: number; disabled: boolean }
+// Lista destinos válidos para mover `path`, respeitando o espaço ativo e evitando ciclos.
 export function moveTargets(tree: TreeNode[], path: string, space?: NoteSpace): MoveTarget[] {
   const out: MoveTarget[] = [{ path: '', label: 'Raiz', depth: 0, disabled: parentOf(path) === '' }]
   const walk = (nodes: TreeNode[], depth: number) => {

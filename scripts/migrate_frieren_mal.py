@@ -46,6 +46,7 @@ def _missing() -> list[str]:
         )
         if not achou:
             faltando.append(f"{tabela}.{coluna}")
+    # Índice único parcial e tabela de estado são checados nos catálogos nativos do Postgres.
     if not run_select("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_books_mal_manga'"):
         faltando.append("idx_books_mal_manga")
     if not run_select("SELECT 1 FROM information_schema.tables WHERE table_name = 'frieren_mal_state'"):
@@ -57,14 +58,17 @@ def _apply() -> None:
     """Criar tudo numa única transação (tudo ou nada)."""
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # Colunas de vínculo e resolução de conflito (last-write-wins entre MAL e local).
             cur.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS mal_manga_id INTEGER")
             cur.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS mal_updated_at TIMESTAMPTZ")
             cur.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS local_updated_at TIMESTAMPTZ")
+            # Índice parcial garante 1:1 apenas para livros vinculados, permitindo múltiplos NULLs.
             cur.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_books_mal_manga "
                 "ON books(mal_manga_id) WHERE mal_manga_id IS NOT NULL"
             )
             cur.execute("ALTER TABLE reading_logs ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'")
+            # Tabela singleton (id = 1) que guarda o cursor temporal da última sincronização delta.
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS frieren_mal_state (
@@ -87,6 +91,7 @@ def main(apply: bool = False) -> dict:
     """
     faltando = _missing()
     resultado: dict = {"apply": apply, "a_criar": faltando}
+    # Recalcula `_missing()` após aplicar para confirmar que nada ficou pendente.
     if apply and faltando:
         _apply()
         resultado["faltando_depois"] = _missing()

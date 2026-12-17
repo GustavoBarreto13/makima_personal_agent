@@ -72,6 +72,7 @@ export function TaskList({ groups, showProject, completed = [], reorderable }: P
   const listRef = useRef<HTMLDivElement>(null)
 
   // ── Arrastar para reordenar/aninhar ──────────────────────────────────────────
+  // Sensores configurados para arrastar e soltar tarefas.
   const sensors = useDndSensors()
   // Posição vertical do ponteiro durante o arraste: decide se soltar vira "antes", "depois" ou "subtarefa".
   const pointerY = useRef(0)

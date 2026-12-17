@@ -97,6 +97,7 @@ def color_hex(value: Optional[str]) -> Optional[str]:
     m = _OKLCH_RE.match(v)
     if not m:
         return None
+    # Converte OKLCH -> OKLab -> LMS -> linear sRGB -> sRGB gama-corrigido para o Glance do Android.
     lum = float(m.group(1)) / (100 if m.group(2) else 1)
     chroma, hue = float(m.group(3)), math.radians(float(m.group(4)))
     a, b = chroma * math.cos(hue), chroma * math.sin(hue)
@@ -323,6 +324,7 @@ def gcal_hub_items(events: list[dict], start: date, days: int, colors: Optional[
     evento com hora cai no dia de `start` (já em UTC-3, ver `gcal._to_brt`). Cada item leva o calendário de origem
     (`cal = gcal:<id>`), a cor dele (`colors[calendar_id]`), o horário de fim e o local — o que o widget do Google mostra.
     """
+    # Expande eventos de dia inteiro (end exclusivo no padrão iCal) em um item por dia dentro da janela.
     window = {(start + timedelta(days=i)).isoformat() for i in range(days)}
     out: list[dict] = []
     for ev in events:
@@ -433,6 +435,7 @@ def widget_agenda(
     end = start + timedelta(days=days - 1)
     errors: list[str] = []
 
+    # 1. Carrega preferências de visibilidade e cores salvas no Calendário da Kaguya.
     try:
         from agents.kaguya.calendar_prefs import get_calendar_prefs
         from agents.kaguya.calendar_hub import list_sources
@@ -444,6 +447,7 @@ def widget_agenda(
     hidden = hidden_calendars(prefs)
     colors: dict[str, str] = {k: v for k, v in hub_colors.items() if v}
 
+    # 2. Coleta tarefas na janela e atrasadas, isolando falhas para não derrubar as outras fontes.
     tasks: list[dict] = []
     if (wanted is None and "kaguya" not in hidden) or (wanted is not None and _TASKS_SOURCE in wanted):
         try:
@@ -458,6 +462,7 @@ def widget_agenda(
         except Exception:
             errors.append("overdue")
 
+    # 3. Agrega fontes do Calendar Hub (Nami, Komi, Akane, etc.) respeitando o filtro `sources`.
     hub_ids = None if wanted is None else sorted(x for x in wanted if x != _TASKS_SOURCE and not x.startswith("gcal"))
     hub: list[dict] = []
     if hub_ids is None or hub_ids:
@@ -467,6 +472,7 @@ def widget_agenda(
         except Exception:
             errors.append("hub")
 
+    # 4. Acrescenta eventos do Google Calendar (fora do Hub) aplicando cor das prefs ou nativa do Google.
     if wanted is None or any(x == _GCAL_SOURCE or x.startswith("gcal:") for x in wanted):
         try:
             from agents.kaguya import gcal
@@ -507,6 +513,7 @@ def week_cells(today: date, checkin_days: set[str], schedule_days: set[str]) -> 
         7 estados: `done` · `miss` (dia passado sem check-in) · `off` (fora da agenda) · `pending` (hoje, aberto) ·
         `future`. Dia fora da agenda sem check-in é `off`; com check-in continua `done`.
     """
+    # Calcula o domingo da semana atual (weekday(): seg=0..dom=6 → deslocamento (weekday+1)%7).
     sunday = today - timedelta(days=(today.weekday() + 1) % 7)
     cells = []
     for i in range(7):

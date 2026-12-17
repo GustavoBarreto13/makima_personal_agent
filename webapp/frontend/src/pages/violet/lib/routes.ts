@@ -2,11 +2,14 @@
 // o Voltar do navegador, links salvos (o Calendário e a Komi apontam para #dia/<data>) e o recarregar funcionam.
 // O shell antigo guardava tudo só na memória.
 
+// Identificadores de todas as telas principais do agente Violet.
 export type ViewId =
   | 'write' | 'archive' | 'reflect' | 'insights' | 'letters' | 'unsaid' | 'emotions' | 'values' | 'people' | 'tags' | 'collection' | 'tutor'
 
+// Tipos de coleção de momentos aceitos nas rotas.
 export type CollectionKind = 'highlight' | 'idea' | 'wisdom' | 'note' | 'dream' | 'dreams'
 
+// Estado de rota decodificado a partir do hash da URL da Violet.
 export interface Route {
   view: ViewId
   /** Dia aberto no Escrever (YYYY-MM-DD); sem data = hoje. */
@@ -34,6 +37,7 @@ export interface Route {
   valuesHistory?: boolean
 }
 
+// Mapeamento direto de views simples para seus segmentos de hash.
 const PLAIN: Partial<Record<ViewId, string>> = {
   archive: 'arquivo', reflect: 'refletir', insights: 'insights', letters: 'cartas', unsaid: 'naodito', emotions: 'emocoes', values: 'valores',
   people: 'pessoas', tags: 'tags', tutor: 'tutor',
@@ -46,10 +50,14 @@ const ALIASES: Record<string, string> = {
   wisdom: 'colecao/wisdom', notes: 'colecao/note', dreams: 'sonhos',
 }
 
+// Valida datas no formato ISO "YYYY-MM-DD".
 const ISO = /^\d{4}-\d{2}-\d{2}$/
+// Tipos de coleção que vivem sob o prefixo `#colecao/<tipo>`.
 const KINDS: CollectionKind[] = ['highlight', 'idea', 'wisdom', 'note', 'dream']
+// Converte um segmento numérico de URL em número inteiro ou undefined.
 const toId = (s?: string) => (s && /^\d+$/.test(s) ? Number(s) : undefined)
 
+// Converte o hash (e eventual query legada) da URL em um objeto Route.
 export function routeFromHash(hash: string, search = ''): Route {
   // Links antigos do Calendário: /journal?date=2026-10-12
   const legacyDate = new URLSearchParams(search).get('date')
@@ -92,6 +100,7 @@ export function routeFromHash(hash: string, search = ''): Route {
   return { view: 'write' }
 }
 
+// Serializa um objeto Route para o fragmento de hash correspondente (sem `#`).
 export function hashFor(r: Route): string {
   switch (r.view) {
     case 'write': return r.date ? `dia/${r.date}` : 'hoje'

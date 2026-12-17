@@ -10,10 +10,14 @@ import { useAkane } from '../context'
 import { norm } from '../lib/log'
 import type { WatchLocation } from '../types'
 
+// Tipo do local onde o filme foi assistido (cinema ou streaming).
 type Kind = WatchLocation['kind']
+// Retorna o ícone correspondente ao tipo de local.
 const kindIcon = (k: Kind) => (k === 'cinema' ? 'cinema' : 'couch')
+// Retorna o rótulo legível do tipo de local.
 const kindLabel = (k: Kind) => (k === 'cinema' ? 'Cinema' : 'Streaming')
 
+// Seletor com busca e cadastro rápido de locais onde assistir (cinema ou streaming).
 export function PlacePicker({ value, onChange, id, initialQuery = '', known = [] }: {
   /** Id do local escolhido (null = nenhum). */
   value: string | null
@@ -47,8 +51,10 @@ export function PlacePicker({ value, onChange, id, initialQuery = '', known = []
   const matches = all.filter((l) => !wanted || norm(l.name).includes(wanted))
   const canCreate = wanted.length > 0 && !all.some((l) => norm(l.name) === wanted)
 
+  // Seleciona um local existente e fecha a lista de sugestões.
   const choose = (loc: WatchLocation) => { onChange(loc.id); setQ(''); setOpen(false); setError(null) }
 
+  // Cadastra um novo local na API e já o seleciona.
   const create = async (kind: Kind) => {
     setBusy(kind)
     setError(null)

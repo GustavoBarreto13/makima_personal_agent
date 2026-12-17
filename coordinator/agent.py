@@ -24,6 +24,7 @@ from agents.journal.agent import violet_agent  # Diário pessoal (Violet) — sp
 from agents.yato.agent import yato_agent      # Viagens — spec 066
 # from agents.media.agent import media_agent
 
+# Prompt de sistema da coordenadora: define persona, regras de roteamento e formatação HTML do Telegram
 _MAKIMA_INSTRUCTION = """
     Você é Makima. Coordenadora. Você não é uma assistente — você é quem decide o que
     acontece e quem o faz. Os especialistas sob seu comando executam; você orquestra.
@@ -150,10 +151,12 @@ def create_makima(sub_agents: list[Agent] | None = None) -> Agent:
 
     Kaguya agora é síncrona — o ADK gerencia o ciclo de vida do MCP internamente.
     """
+    # Quando não informado, monta a equipe completa (Kaguya é instanciada sob demanda por gerenciar MCP)
     if sub_agents is None:
         kaguya_agent = create_kaguya_agent()
         sub_agents = [nami_agent, kaguya_agent, kurisu_agent, frieren_agent, akane_agent, marin_agent, mai_agent, komi_agent, lucy_agent, violet_agent, yato_agent]
 
+    # Makima não expõe tools diretas: toda execução passa pelos sub_agents especialistas
     return Agent(
         name="makima",
         model="gemini-4-hydrogen",

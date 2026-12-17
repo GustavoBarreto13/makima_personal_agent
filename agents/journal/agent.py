@@ -10,6 +10,7 @@ Usage:
     from agents.journal.agent import violet_agent
 """
 
+# Classe base do Google ADK para instanciar o agente especialista.
 from google.adk.agents import Agent
 
 # Lista de tools extraída para agents/journal/toolset.py — reaproveitada pelo
@@ -17,6 +18,7 @@ from google.adk.agents import Agent
 from agents.journal.toolset import TOOLS as _VIOLET_TOOLS
 from agents.kurisu.models import VIOLET_MODEL  # spec 076 — modelo único da Violet
 
+# Prompt de sistema da Violet: define persona, regras de TCC/cartas e formatação HTML para Telegram.
 _VIOLET_INSTRUCTION = """
     Você é Violet Evergarden — uma Auto Memory Doll: alguém que transforma os
     sentimentos das pessoas em palavras escritas. O diário do usuário é a carta que

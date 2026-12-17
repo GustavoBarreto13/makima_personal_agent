@@ -7,6 +7,7 @@ import { createCaptureParser, type CaptureResult } from '../../../design/core/ca
 import { todayISO } from '../../../design/core/format'
 import type { Account, Card, Category, EntrySuggestion, Transaction } from '../types'
 
+// Tipo de lançamento financeiro no rascunho.
 export type EntryKind = 'gasto' | 'entrada' | 'transferencia'
 
 /** Conta bancária ou cartão — o "de onde saiu" (ou "pra onde foi") de um lançamento. */
@@ -16,6 +17,7 @@ export interface Source {
   name: string
 }
 
+// Rascunho unificado de lançamento usado pela captura rápida e pelo formulário completo.
 export interface EntryDraft {
   kind: EntryKind
   name: string
@@ -41,6 +43,7 @@ export const entryParser = createCaptureParser({
   dateDirection: 'past',
 })
 
+// Número máximo de parcelas permitido em uma compra parcelada.
 export const MAX_INSTALLMENTS = 60
 
 // ── resolução de nomes ───────────────────────────────────────────────────────
@@ -65,6 +68,7 @@ export function resolveByName<T extends { name: string }>(text: string, items: T
   return null
 }
 
+// Converte contas e cartões ativos em uma lista única de origens/destinos selecionáveis.
 export function toSources(accounts: Account[], cards: Card[]): Source[] {
   return [
     ...accounts.filter((a) => a.status === 'ativo' || a.status === 'ativa').map((a): Source => ({ kind: 'account', id: a.id, name: a.name })),
@@ -83,6 +87,7 @@ export function resolveCategory(text: string, categories: Category[]): Category 
 
 // ── captura → rascunho ───────────────────────────────────────────────────────
 
+// Contexto de catálogos usado para resolver nomes e padrões na captura rápida.
 export interface CaptureContext {
   sources: Source[]
   categories: Category[]
@@ -101,6 +106,7 @@ export interface CaptureIssues {
   people: string[]
 }
 
+// Converte o resultado do parser de captura rápida em rascunho e lista de pendências.
 export function draftFromCapture(r: CaptureResult, ctx: CaptureContext): { draft: EntryDraft; issues: CaptureIssues } {
   const f = r.fields
   const issues: CaptureIssues = { people: [...f.people] }
@@ -159,8 +165,10 @@ export function applySuggestion(draft: EntryDraft, suggestions: EntrySuggestion[
 
 // ── validação ────────────────────────────────────────────────────────────────
 
+// Identificador de campo do rascunho sujeito a erro de validação.
 export type DraftField = 'valor' | 'name' | 'source' | 'destination' | 'installments'
 
+// Erro de validação associado a um campo específico do rascunho.
 export interface DraftError {
   /** Campo onde a mensagem aparece. */
   field: DraftField
@@ -206,6 +214,7 @@ export type EntryOp =
   | { op: 'installment'; body: { name: string; valor_total: number; num_parcelas: number; conta?: string; card_id?: string; categoria: string; data_inicio: string } }
   | { op: 'transfer'; body: { from_account: string; to_account?: string; to_card?: string; valor: number; data: string; notes?: string } }
 
+// Valida o rascunho e monta o payload de operação pronto para envio à API.
 export function entryOp(d: EntryDraft): EntryOp {
   const err = validateDraft(d)
   if (err) throw new Error(err)
@@ -237,6 +246,7 @@ export function entryOp(d: EntryDraft): EntryOp {
   }
 }
 
+// Converte uma transação existente em rascunho editável no formulário.
 export function txToDraft(tx: Transaction, sources: Source[]): EntryDraft {
   const source = sources.find((s) => (tx.card_id && s.id === tx.card_id) || (tx.account_id && s.id === tx.account_id)) ?? null
   return {
@@ -246,6 +256,7 @@ export function txToDraft(tx: Transaction, sources: Source[]): EntryDraft {
   }
 }
 
+// Cria um rascunho vazio com valores iniciais para novo lançamento.
 export function emptyDraft(kind: EntryKind = 'gasto', defaultSource: Source | null = null, today: string = todayISO()): EntryDraft {
   return { kind, name: '', valor: null, date: today, categoria: '', source: defaultSource, destination: null, installments: 1, personIds: [], notes: '' }
 }

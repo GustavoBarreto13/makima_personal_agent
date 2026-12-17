@@ -72,6 +72,7 @@ def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> 
         thread_id: Conversa dedicada; `None` = só o chat do dia (as conversas de aviso não aparecem nele).
     """
     ensure_table()
+    # Garante limite seguro entre 1 e 200 mensagens para evitar cargas excessivas no front.
     rows = run_select(
         """
         SELECT id, role, content, actions, created_at FROM app_chat_messages
@@ -91,6 +92,7 @@ def list_messages(email: str, limit: int = 60, thread_id: str | None = None) -> 
 def delete_message(email: str, message_id: int) -> None:
     """Apagar uma mensagem do usuário (usado quando o Hermes falha e a pergunta ficaria sem resposta)."""
     ensure_table()
+    # Filtra por email + id para impedir que um usuário apague mensagem de outro.
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM app_chat_messages WHERE email = %s AND id = %s", (email, message_id))
 
@@ -111,6 +113,7 @@ def session_anchor(email: str) -> tuple[str, int | None]:
         há mensagem hoje.
     """
     ensure_table()
+    # Consulta a data local e a primeira mensagem do dia em uma única ida ao banco para evitar drift de relógio.
     rows = run_select(
         """
         SELECT (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AS hoje,
@@ -131,6 +134,7 @@ def clear_messages(email: str) -> int:
     As conversas dedicadas a avisos (`thread_id` preenchido) ficam: pertencem ao aviso, não ao dia.
     """
     ensure_table()
+    # Mantém apenas conversas de aviso (`thread_id IS NOT NULL`) intactas ao limpar o chat do dia.
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM app_chat_messages WHERE email = %s AND thread_id IS NULL", (email,))
         return cur.rowcount
@@ -147,6 +151,7 @@ def thread_has_messages(email: str, thread_id: str) -> bool:
         `True` se há pelo menos uma mensagem nessa conversa.
     """
     ensure_table()
+    # LIMIT 1 evita varrer o histórico inteiro da thread só para saber se ela já existe.
     rows = run_select(
         "SELECT 1 FROM app_chat_messages WHERE email = %(e)s AND thread_id = %(t)s LIMIT 1",
         {"e": email, "t": thread_id},

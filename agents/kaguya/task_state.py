@@ -79,12 +79,14 @@ def infer_column_kind(name: str, is_done: bool = False) -> Optional[str]:
         >>> infer_column_kind("Pronto", is_done=True)
         'done'
     """
+    # Flag explícita `is_done` tem precedência sobre qualquer heurística de nome da coluna.
     if is_done:
         return "done"
     chave = _norm(name)
     for kind, nomes in _SYNONYMS.items():
         if chave in nomes:
             return kind
+    # Nome não reconhecido retorna None (tratado como cobrável por padrão).
     return None
 
 
@@ -105,6 +107,7 @@ def chargeable_sql(t: str = "t", c: str = "c") -> str:
         >>> "NOT IN ('backlog', 'blocked', 'review')" in chargeable_sql()
         True
     """
+    # Os valores vêm de constantes internas (nunca de input do usuário), então a interpolação é segura.
     kinds = ", ".join(f"'{k}'" for k in NON_CHARGEABLE_KINDS)
     gtd = ", ".join(f"'{g}'" for g in NON_CHARGEABLE_GTD)
     return (
@@ -173,6 +176,7 @@ def flow_state(task: dict) -> str:
         >>> flow_state({})
         'open'
     """
+    # Precedência: coluna não-cobrável > status GTD não-cobrável > coluna ativa > fallback "open".
     kind = task.get("column_kind")
     gtd = task.get("gtd_status")
     if kind in NON_CHARGEABLE_KINDS:
