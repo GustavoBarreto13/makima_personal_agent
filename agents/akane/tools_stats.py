@@ -273,7 +273,7 @@ def _period_totals(start: date, end: date) -> dict:
                COUNT(*) FILTER (WHERE d.rewatch) AS rewatches,
                COALESCE(SUM(m.runtime), 0) AS minutes,
                AVG(d.rating) AS avg_rating,
-               -- `located` = sessões com local; é a base do % de cinema (sem local não conta nem a favor nem contra).
+               -- `located` = sessões com local; é a base do percentual de cinema (sem local não conta nem a favor nem contra).
                COUNT(*) FILTER (WHERE l.kind = 'cinema') AS cinema,
                COUNT(*) FILTER (WHERE l.kind IS NOT NULL) AS located
         {_FROM_SESSIONS}
