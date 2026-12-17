@@ -247,3 +247,4 @@ Os agent.py são quase só prompt (falso positivo). Lacunas reais: nami/toolset,
 - lote 66 (frontend): kurisu/components/Dialogs.tsx, design/views/LabNotebook.tsx
 - lote 67 (frontend): design/ui/{item,primitives}.tsx. Medição após lote 66: 77 arquivos com 8+ lacunas restantes (rank no scratchpad)
 - lote 68 (frontend): design/ui/overlay.tsx, design/headless/overlay.ts
+- lote 69 (frontend): design/ui/stats.tsx, design/core/capture.ts

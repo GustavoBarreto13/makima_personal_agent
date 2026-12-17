@@ -20,6 +20,7 @@ import { parseDate, WEEKDAY } from '../../lib/parseDate'
 import { parseRecur, type ParsedRecur } from '../../lib/parseTask'
 import { addDaysISO, fmtDuration, fmtMoney, fmtNumber, fmtRelative, isoDate, parseISODate, snapHalf } from './format'
 
+// Regras de leitura que cada domínio liga (nem toda regra vale em todo lugar).
 export type CaptureRuleId =
   | 'place' | 'person' | 'tag' | 'priority' | 'date' | 'recur' | 'rating'
   | 'amount' | 'progress' | 'sets' | 'load' | 'distance' | 'duration'
@@ -36,6 +37,7 @@ export type CaptureRuleId =
 /** Categoria visual do token (cor no destaque ao vivo). */
 export type CaptureKind = 'place' | 'person' | 'tag' | 'priority' | 'date' | 'recur' | 'rating' | 'amount' | 'progress' | 'quantity' | 'duration' | 'installments'
 
+// Opções do leitor da linha rápida: regras ligadas, hoje e direção das datas.
 export interface CaptureOptions {
   rules: CaptureRuleId[]
   /**
@@ -50,6 +52,7 @@ export interface CaptureOptions {
   today?: string
 }
 
+// Campos extraídos do texto digitado.
 export interface CaptureFields {
   title: string
   place: string | null
@@ -72,6 +75,7 @@ export interface CaptureFields {
   income: boolean
 }
 
+// Um pedaço do texto reconhecido (posição e categoria), usado no destaque ao vivo.
 export interface CaptureToken {
   index: number
   text: string
@@ -80,11 +84,13 @@ export interface CaptureToken {
   kind: CaptureKind
 }
 
+// Um trecho do texto, reconhecido ou não.
 export interface CaptureSegment {
   text: string
   kind: CaptureKind | null
 }
 
+// Resultado da leitura: campos, tokens e trechos.
 export interface CaptureResult {
   text: string
   fields: CaptureFields
@@ -93,6 +99,7 @@ export interface CaptureResult {
   tokens: CaptureToken[]
 }
 
+// Um chip da prévia, com os tokens que ele representa.
 export interface CaptureChip {
   id: string
   kind: CaptureKind
@@ -105,7 +112,9 @@ export interface CaptureChip {
 
 const PRIO: Record<string, number> = { alta: 3, alto: 3, media: 2, 'média': 2, medio: 2, 'médio': 2, baixa: 1, baixo: 1 }
 
+// Minúsculas e sem pontuação no fim, para comparar palavras.
 const norm = (s: string): string => s.toLowerCase().replace(/[.,;:!?]+$/, '')
+// Converte número com vírgula decimal (“89,9”) em número.
 const num = (s: string): number => parseFloat(s.replace(',', '.'))
 
 /** Número solto que parece dinheiro: "45", "1200", "89,9", "1.299,90", "12.5". */
@@ -120,6 +129,7 @@ function parseMoneyToken(raw: string): number {
 
 const RE_TIME = /^(\d{1,2})h(\d{2})?$|^(\d{1,2}):(\d{2})$/i
 
+// Campos vazios: ponto de partida antes de ler o texto.
 function emptyFields(): CaptureFields {
   return {
     title: '', place: null, people: [], tags: [], priority: null, dueDate: null, dueTime: null, recur: null,
@@ -135,6 +145,7 @@ function previousWeekday(today: string, target: number): string {
   return addDaysISO(today, -back)
 }
 
+/** Cria o leitor de linguagem natural da linha rápida (puro, sem rede): recebe o texto e devolve campos, tokens e trechos. */
 export function createCaptureParser(opts: CaptureOptions): (text: string) => CaptureResult {
   const rules = new Set(opts.rules)
   const past = opts.dateDirection === 'past'
@@ -148,7 +159,9 @@ export function createCaptureParser(opts: CaptureOptions): (text: string) => Cap
     while ((m = re.exec(text))) words.push({ text: m[0], start: m.index, end: m.index + m[0].length })
 
     const kinds: (CaptureKind | null)[] = words.map(() => null)
+    // Marca uma palavra como já usada por uma regra (para outras não a reaproveitarem).
     const claim = (i: number, kind: CaptureKind) => { kinds[i] = kind }
+    // A palavra existe e ainda não foi usada?
     const free = (i: number) => i < words.length && kinds[i] === null
 
     // 1) Recorrência (antes da data: "toda sexta" não pode virar data).
@@ -312,6 +325,7 @@ export function removeTokens(result: CaptureResult, tokenIdx: number[]): string 
 /** Chips de prévia ("o que foi entendido"), legíveis e removíveis. */
 export function captureChips(result: CaptureResult, today: string = isoDate(new Date())): CaptureChip[] {
   const { fields: f, tokens } = result
+  // Índices dos tokens de uma categoria (para o chip poder removê-los).
   const idxOf = (kind: CaptureKind, predicate?: (t: CaptureToken) => boolean) =>
     tokens.map((t, i) => (t.kind === kind && (!predicate || predicate(t)) ? i : -1)).filter((i) => i >= 0)
   const chips: CaptureChip[] = []

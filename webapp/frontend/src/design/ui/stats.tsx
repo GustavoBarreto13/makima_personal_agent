@@ -14,13 +14,17 @@ import { Stars } from './rating'
 
 // ── CountUp ──────────────────────────────────────────────────────────────────
 
+/** Número que “sobe” de zero até o valor em 0,7 s (sem animação se a pessoa pediu menos movimento). */
 export function CountUp({ value, decimals = 0 }: { value: number; decimals?: number }) {
   const reduce = usePrefersReducedMotion()
+  // Valor mostrado agora, a cada quadro da animação.
   const [shown, setShown] = useState(reduce ? value : 0)
+  // Anima de 0 até `value` com desaceleração; o cleanup cancela o quadro pendente.
   useEffect(() => {
     if (reduce) { setShown(value); return }
     const t0 = performance.now()
     let raf = 0
+    // Um passo da animação: progresso k de 0 a 1 em 700 ms.
     const tick = (t: number) => {
       const k = Math.min(1, (t - t0) / 700)
       setShown(value * (1 - Math.pow(1 - k, 3)))
@@ -34,6 +38,7 @@ export function CountUp({ value, decimals = 0 }: { value: number; decimals?: num
 
 // ── KPIs ─────────────────────────────────────────────────────────────────────
 
+/** Selo com a variação em relação ao período anterior (seta e cor conforme subiu ou desceu). */
 export function DeltaBadge({ current, previous, absolute, previousLabel }: { current: number; previous?: number | null; absolute?: boolean; previousLabel: string }) {
   const d = computeDelta(current, previous, absolute)
   if (d.value === null) return <span className="ds-delta ds-flat">sem base de {previousLabel}</span>
@@ -48,6 +53,7 @@ export function DeltaBadge({ current, previous, absolute, previousLabel }: { cur
   )
 }
 
+/** Grade dos números principais da página de estatísticas. */
 export function KpiGrid({ kpis, previousLabel }: { kpis: StatsKpi[]; previousLabel: string }) {
   return (
     <div className="ds-kpis">
@@ -64,6 +70,7 @@ export function KpiGrid({ kpis, previousLabel }: { kpis: StatsKpi[]; previousLab
 
 // ── Mapa de calor: um bloco por mês (modelo da Frieren) ──────────────────────
 
+// Propriedades do mapa de calor anual.
 export interface HeatmapProps {
   year: number
   /** Lista esparsa do backend (só dias com atividade). */
@@ -79,6 +86,7 @@ export interface HeatmapProps {
   markLabel?: string
 }
 
+/** Mapa de calor do ano: um bloco por mês, com a intensidade de cada dia. */
 export function Heatmap({ year, daily, today = todayISO(), thresholds, formatValue = (v) => String(v), label, markLabel }: HeatmapProps) {
   const months = buildHeatmapMonths(year, daily, today, thresholds)
   const hasMark = !!markLabel && daily.some((d) => d.mark)
@@ -112,6 +120,7 @@ export function Heatmap({ year, daily, today = todayISO(), thresholds, formatVal
 
 // ── Ritmo mensal ─────────────────────────────────────────────────────────────
 
+/** Barras mensais do ano (uma por mês). */
 export function BarSeries({ monthly, unit, decimals = 0, label }: { monthly: MonthlyPoint[]; unit: string; decimals?: number; label?: string }) {
   const byMonth = Array.from({ length: 12 }, (_, i) => monthly.find((m) => m.month === i + 1)?.value ?? 0)
   const max = Math.max(...byMonth, 1)
@@ -131,6 +140,7 @@ export function BarSeries({ monthly, unit, decimals = 0, label }: { monthly: Mon
 
 // ── Distribuição de notas (0.5 a 5, sem perder valores) ──────────────────────
 
+/** Distribuição de valores em faixas (histograma simples). */
 export function Distribution({ buckets }: { buckets: { value: number; count: number }[] }) {
   const max = Math.max(...buckets.map((b) => b.count), 1)
   return (
@@ -148,6 +158,7 @@ export function Distribution({ buckets }: { buckets: { value: number; count: num
 
 // ── Rankings e recordes ──────────────────────────────────────────────────────
 
+/** Lista ranqueada (mais frequentes, melhores…) com barra proporcional. */
 export function RankList({ items }: { items: RankItem[] }) {
   const top = Math.max(...items.map((i) => i.count), 1)
   return (
@@ -166,6 +177,7 @@ export function RankList({ items }: { items: RankItem[] }) {
   )
 }
 
+/** Lista de recordes (maior, mais longo…). */
 export function RecordList({ records }: { records: RecordItem[] }) {
   return (
     <div className="ds-recs">
@@ -180,6 +192,7 @@ export function RecordList({ records }: { records: RecordItem[] }) {
   )
 }
 
+/** Setas para navegar entre anos, respeitando o mínimo e o máximo. */
 export function YearNav({ year, min, max, onChange }: { year: number; min: number; max: number; onChange: (y: number) => void }) {
   return (
     <div className="ds-yearnav">
@@ -192,6 +205,7 @@ export function YearNav({ year, min, max, onChange }: { year: number; min: numbe
 
 // ── StatsPage ────────────────────────────────────────────────────────────────
 
+// Propriedades da página de estatísticas padrão.
 export interface StatsPageProps {
   payload: StatsPayload | null
   /** "Seu ano em treino". */
@@ -228,6 +242,7 @@ export interface StatsPageProps {
 /** Unidades da série mensal que são contagens inteiras (as demais mostram uma casa decimal). */
 const INTEGER_UNITS = new Set(['treinos', 'R$', 'sessões', 'filmes', 'interações', 'notas'])
 
+/** Página de estatísticas padrão de todo agente: hero, KPIs, mapa de calor, barras, rankings e recordes. */
 export function StatsPage({ payload, hero, afterHero, heatMarkLabel, minYear, maxYear, onYear, today, heatThresholds, formatDaily, metrics, metric, onMetric, ratings, renderMoment, momentsClass = 'ds-grid', emptyHint, heatmapTitle = 'Dias com registro', monthlyTitle = 'Ritmo por mês' }: StatsPageProps) {
   const year = payload?.period.year ?? maxYear
   const nav = <YearNav year={year} min={minYear} max={maxYear} onChange={onYear} />
