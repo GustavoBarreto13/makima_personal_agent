@@ -26,19 +26,30 @@ session_reset:
   idle_minutes: 720
   notify: true
 
-# Modelo principal: Gemini pelo endpoint compatível com OpenAI.
-# Nov/2026: o dono trocou para gemini-4-hydrogen. O tool-calling dele ainda não teve o
-# roteiro de teste feito com o 3.6-flash (hermes/AGENTS.md); por isso existe o
-# `fallback_model` logo abaixo.
+# Modelo principal: Claude (Anthropic), via login OAuth.
+# Dez/2026: o dono trocou do Gemini para o Claude. O login foi feito uma vez com
+# `docker exec -it makima-hermes hermes auth add anthropic --type oauth --no-browser` e
+# fica guardado em /opt/data/auth.json (volume hermes_data). Por isso aqui NÃO há
+# `base_url` nem `api_key`: o Hermes pega a credencial sozinho a partir do `provider`.
+# Se o login expirar, basta repetir o comando acima.
+# O Gemini continua como reserva no `fallback_model` logo abaixo.
 model:
-  provider: custom
-  model: gemini-4-hydrogen
-  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-  api_key: "${GEMINI_API_KEY}"
+  provider: anthropic
+  model: claude-sonnet-5-5
 
-# Modelo reserva: usado quando o principal falha (erro de API, cota, modelo fora do ar).
-# gemini-3.6-flash é o modelo que passou no teste de tool-calling de ago/2026.
-# `key_env` diz o NOME da variável que guarda a chave (hermes_cli/fallback_config.py).
+# Modelos reserva, em ordem: usados quando o principal falha (erro de API, cota, modelo
+# fora do ar). O Hermes tenta o 1º; se ele também falhar, passa para o próximo.
+# `fallback_providers` é a lista (vem primeiro) e `fallback_model` é entrada única que
+# entra no fim da fila (hermes_cli/fallback_config.py).
+# 1º reserva: Codex da OpenAI, via login OAuth (feito com
+# `docker exec -it makima-hermes hermes auth add openai-codex --type oauth --no-browser`;
+# fica em /opt/data/auth.json). Sem `base_url`/`api_key`, como o principal.
+fallback_providers:
+  - provider: openai-codex
+    model: gpt-5.6-terra
+
+# Última reserva: gemini-3.6-flash, o modelo que passou no teste de tool-calling de
+# ago/2026. `key_env` diz o NOME da variável que guarda a chave.
 fallback_model:
   provider: custom
   model: gemini-3.6-flash
