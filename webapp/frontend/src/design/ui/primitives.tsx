@@ -6,6 +6,7 @@ import { useIndicator } from '../headless/motion'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 
+/** Junta classes CSS ignorando valores vazios (false, null, undefined). */
 export const cx = (...parts: (string | false | null | undefined)[]): string => parts.filter(Boolean).join(' ')
 
 // ── Button ───────────────────────────────────────────────────────────────────
@@ -20,6 +21,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   kbd?: string
 }
 
+/** Botão padrão do Design System (variante, tamanho, ícones e dica de atalho). */
 export function Button({ variant = 'default', size = 'md', block, icon, iconRight, kbd, className, children, type = 'button', ...rest }: ButtonProps) {
   return (
     <button
@@ -43,6 +45,7 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   size?: number
 }
 
+/** Botão só de ícone; `label` é obrigatório para leitores de tela. */
 export function IconButton({ icon, label, primary, size = 18, className, type = 'button', ...rest }: IconButtonProps) {
   return (
     <button type={type} className={cx('ds-iconbtn', primary && 'ds-primary', className)} aria-label={label} title={label} {...rest}>
@@ -58,6 +61,7 @@ export interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: IconName
 }
 
+/** Chip alternável (aria-pressed): usado em filtros e escolhas. */
 export function Chip({ on, icon, className, children, type = 'button', ...rest }: ChipProps) {
   return (
     <button type={type} className={cx('ds-chip', on && 'ds-on', className)} aria-pressed={on} {...rest}>
@@ -69,6 +73,7 @@ export function Chip({ on, icon, className, children, type = 'button', ...rest }
 
 // ── SegmentedControl ─────────────────────────────────────────────────────────
 
+// Uma opção do controle segmentado (texto, ícone ou ambos).
 export interface SegmentOption<V extends string> {
   value: V
   label?: ReactNode
@@ -77,6 +82,7 @@ export interface SegmentOption<V extends string> {
   ariaLabel?: string
 }
 
+// Propriedades do controle segmentado.
 export interface SegmentedControlProps<V extends string> {
   value: V
   options: SegmentOption<V>[]
@@ -85,6 +91,7 @@ export interface SegmentedControlProps<V extends string> {
   className?: string
 }
 
+/** Escolha de uma opção entre poucas, com pílula deslizante. */
 export function SegmentedControl<V extends string>({ value, options, onChange, label, className }: SegmentedControlProps<V>) {
   // Pílula deslizante atrás do segmento ativo (receita "tabs sliding", adaptada a --ds-*).
   const ref = useRef<HTMLDivElement>(null)
@@ -111,19 +118,23 @@ export function SegmentedControl<V extends string>({ value, options, onChange, l
 
 // ── StatusChip: mapa de tons ÚNICO para todos os domínios ────────────────────
 
+// Estados possíveis de um item (um mapa de cores único para todos os domínios).
 export type Status = 'done' | 'planned' | 'paused' | 'dropped'
 const STATUS_LABEL: Record<Status, string> = { done: 'Concluído', planned: 'Planejado', paused: 'Pausado', dropped: 'Abandonado' }
 
+/** Selo colorido do status. */
 export function StatusChip({ status, label }: { status: Status; label?: string }) {
   return <span className={`ds-st ds-${status}`}>{label ?? STATUS_LABEL[status]}</span>
 }
 
+/** Etiqueta pequena (`pr` = destaque na cor do agente). */
 export function Tag({ children, pr }: { children: ReactNode; pr?: boolean }) {
   return <span className={cx('ds-tag', pr && 'ds-pr')}>{children}</span>
 }
 
 // ── Progresso ────────────────────────────────────────────────────────────────
 
+/** Barra de progresso (limita o valor entre 0 e o máximo). */
 export function ProgressBar({ value, max = 100, label }: { value: number; max?: number; label?: string }) {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
   return (
@@ -151,6 +162,7 @@ export function ProgressRing({ value, size = 30, label }: { value: number; size?
 
 // ── Avatar ───────────────────────────────────────────────────────────────────
 
+/** Iniciais do nome para o avatar sem foto. */
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (!parts.length) return '?'
@@ -164,6 +176,7 @@ export function hueFromName(name: string): number {
   return h
 }
 
+/** Foto redonda da pessoa, ou iniciais com cor derivada do nome. */
 export function Avatar({ name, src, size = 34 }: { name: string; src?: string | null; size?: number }) {
   const style = { '--ds-ah': hueFromName(name), width: size, height: size, fontSize: Math.round(size * 0.36) } as React.CSSProperties
   return src ? (
@@ -175,6 +188,7 @@ export function Avatar({ name, src, size = 34 }: { name: string; src?: string | 
 
 // ── Toggle ───────────────────────────────────────────────────────────────────
 
+/** Interruptor liga/desliga acessível (role=switch). */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button type="button" role="switch" className="ds-tgl" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} />
 }
@@ -192,6 +206,7 @@ export function SettingRow({ title, help, children }: { title: ReactNode; help?:
   )
 }
 
+/** Desenha uma tecla de atalho. */
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="ds-kbd">{children}</kbd>
 }

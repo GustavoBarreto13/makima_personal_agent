@@ -11,6 +11,7 @@ import { cx, StatusChip, type Status } from './primitives'
 
 // ── Img ──────────────────────────────────────────────────────────────────────
 
+// Propriedades da imagem com carregamento preguiçoso e plano B.
 export interface ImgProps {
   src?: string | null
   alt?: string
@@ -22,8 +23,11 @@ export interface ImgProps {
   style?: CSSProperties
 }
 
+/** Imagem que mostra o `fallback` quando não há endereço ou o carregamento falha. */
 export function Img({ src, alt = '', ratio, fallback, className, style }: ImgProps) {
+  // Estado do carregamento: a imagem só aparece (fade) depois de `ok`.
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
+  // Sem endereço ou com erro: usa o plano B.
   const showFallback = !src || state === 'error'
   return (
     <div className={cx('ds-img', ratio && `ds-ratio-${ratio}`, className)} style={style}>
@@ -44,6 +48,7 @@ export function Img({ src, alt = '', ratio, fallback, className, style }: ImgPro
 
 // ── MediaCard ────────────────────────────────────────────────────────────────
 
+// Propriedades do cartão de mídia (capa, título, nota e status).
 export interface MediaCardProps {
   title: string
   /** Linha mono pequena (ex.: "Força · Smart Fit"). */
@@ -67,7 +72,9 @@ export interface MediaCardProps {
   onOpen?: () => void
 }
 
+/** Cartão de capa (livro, filme, anime…): clicável e acessível por teclado. */
 export function MediaCard({ title, subtitle, image, icon, hue, rating, status, cover, badge, meta, metaRight, index = 0, onOpen }: MediaCardProps) {
+  // Enter ou Espaço abrem o cartão.
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen?.() } }
   return (
     <article
@@ -98,6 +105,7 @@ export function MediaCard({ title, subtitle, image, icon, hue, rating, status, c
 
 // ── ListRow ──────────────────────────────────────────────────────────────────
 
+// Propriedades da linha de lista compacta.
 export interface ListRowProps {
   title: string
   meta?: string
@@ -108,6 +116,7 @@ export interface ListRowProps {
   onOpen?: () => void
 }
 
+/** Linha compacta de lista (miniatura, título, metadados e algo à direita). */
 export function ListRow({ title, meta, icon, hue, rating, trailing, onOpen }: ListRowProps) {
   return (
     <button type="button" className="ds-lrow" style={{ '--ds-ch': hue } as CSSProperties} onClick={onOpen}>
@@ -132,11 +141,13 @@ export function InfoRow({ title, detail, value }: { title: string; detail?: stri
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
 
+// Um item da linha do tempo: título e detalhe opcional.
 export interface TimelineEntry {
   title: string
   detail?: string
 }
 
+/** Linha do tempo vertical. */
 export function Timeline({ entries }: { entries: TimelineEntry[] }) {
   return (
     <div className="ds-tl" role="list">
@@ -151,16 +162,19 @@ export function Timeline({ entries }: { entries: TimelineEntry[] }) {
 
 // ── Tabs (roving tabindex, setas) ────────────────────────────────────────────
 
+// Definição de uma aba.
 export interface TabDef {
   id: string
   label: string
 }
 
+/** Abas com setas, Home e End (foco que anda entre elas). */
 export function Tabs({ tabs, value, onChange, label }: { tabs: TabDef[]; value: string; onChange: (id: string) => void; label: string }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
   // Sublinhado que desliza até a aba ativa.
   const bar = useRef<HTMLDivElement>(null)
   useIndicator(bar, value)
+  // Setas/Home/End movem a seleção e o foco para outra aba (circular).
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return
     e.preventDefault()
@@ -192,10 +206,12 @@ export function Tabs({ tabs, value, onChange, label }: { tabs: TabDef[]; value: 
 
 // ── DetailPage ───────────────────────────────────────────────────────────────
 
+// Aba da página de detalhe, com o conteúdo dela.
 export interface DetailTab extends TabDef {
   content: ReactNode
 }
 
+// Propriedades da página de detalhe.
 export interface DetailPageProps {
   /** Rótulo do voltar, ex.: "Treinos". Volta preservando os filtros da lista de origem. */
   backLabel: string
@@ -215,9 +231,12 @@ export interface DetailPageProps {
   onTab?: (id: string) => void
 }
 
+/** Página de detalhe: cabeçalho com capa, título e ações, e abas de conteúdo. */
 export function DetailPage({ backLabel, onBack, title, subtitle, chips, rating, image, icon, hue, actions, tabs, tab, onTab }: DetailPageProps) {
+  // Aba interna usada quando o pai não controla a aba (`tab`).
   const [inner, setInner] = useState(tabs[0]?.id ?? '')
   const current = tab ?? inner
+  // Troca de aba e avisa o pai.
   const set = (id: string) => { setInner(id); onTab?.(id) }
   const active = tabs.find((t) => t.id === current) ?? tabs[0]
   return (
@@ -245,4 +264,5 @@ export function DetailPage({ backLabel, onBack, title, subtitle, chips, rating, 
   )
 }
 
+// Arredonda a nota para meia estrela e mostra com uma casa decimal.
 const snapLabel = (v: number): string => (Math.round(v * 2) / 2).toFixed(1)
