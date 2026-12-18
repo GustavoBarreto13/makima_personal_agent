@@ -112,6 +112,38 @@ def _conselho_ontem(hoje: date) -> list[str]:
     return [str(a.get("texto"))[:120] for a in acoes if isinstance(a, dict) and a.get("texto")][:2]
 
 
+def _direcao() -> dict:
+    """Ler a "direção leve" do usuário: no máximo 1 meta ativa, os experimentos em andamento e os valores (spec 088, T032).
+
+    Metas são só direção, nunca cobrança (hoje: 0 metas, 1 experimento). Cada leitura é isolada: se uma falhar, a
+    seção some e o digest segue. Dado de valores é pessoal e fica só dentro da Makima.
+
+    Returns:
+        ``{"meta": {...}|None, "experimentos": [...], "valores": str}`` (vazios quando não há nada).
+    """
+    out: dict = {"meta": None, "experimentos": [], "valores": ""}
+    try:
+        from agents.kaguya import tools_goals  # noqa: PLC0415
+        metas = tools_goals.list_goals() or []
+        if metas:
+            m = metas[0]
+            out["meta"] = {"titulo": m.get("title"), "progresso_pct": m.get("progress_pct")}
+    except Exception as exc:  # noqa: BLE001 — acessório
+        logger.warning("digest: sem metas (%s)", exc)
+    try:
+        from agents.kaguya import tools_experiments  # noqa: PLC0415
+        out["experimentos"] = [{"id": e.get("id"), "titulo": e.get("title") or e.get("action")}
+                               for e in (tools_experiments.list_experiments() or [])][:2]
+    except Exception as exc:  # noqa: BLE001 — acessório
+        logger.warning("digest: sem experimentos (%s)", exc)
+    try:
+        from agents.journal import values  # noqa: PLC0415
+        out["valores"] = (values.values_context_for_counsel() or "")[:300]
+    except Exception as exc:  # noqa: BLE001 — acessório
+        logger.warning("digest: sem valores (%s)", exc)
+    return out
+
+
 def preparar_digest_dia() -> dict:
     """Montar o contexto do dia para o Hermes escrever o digest (só leitura).
 
@@ -121,7 +153,7 @@ def preparar_digest_dia() -> dict:
     Returns:
         ``{"status": "success", "hoje", "dia_da_semana", "fim_de_semana", "vencidas", "hoje_tarefas",
         "proximas_acoes", "rapidas", "aguardando_nao_cobrar", "capacidade", "agenda", "diario_recente",
-        "aniversarios", "plano", "ontem", "conselho_ontem", "historico", "dia_sem_tarefas"}`` ou
+        "aniversarios", "plano", "ontem", "conselho_ontem", "historico", "direcao", "dia_sem_tarefas"}`` ou
         ``{"status": "error", "message": ...}``. O ``plano`` (spec 088) já vem calculado pelo código, com
         as janelas de trabalho e de tempo livre, o plano normal e o de baixa energia; o Hermes só escolhe
         o plano pelo diário de ontem e escreve o aviso.
@@ -166,6 +198,8 @@ def preparar_digest_dia() -> dict:
         "ontem": _ontem(c, hoje),
         "conselho_ontem": _conselho_ontem(hoje),
         "historico": historico,
+        # spec 088 (F4): direção leve — no máximo 1 meta, experimentos e valores; o Hermes cita só se ajudar.
+        "direcao": _direcao(),
         # Sem nenhuma tarefa de ação, o aviso ainda sai com a agenda e os aniversários (nunca fica em silêncio).
         "dia_sem_tarefas": not (plano["normal"]["prioridades"] or plano["normal"]["reagendar_proposta"]),
     }
@@ -301,6 +335,8 @@ def _montar_texto(narrativa: str, itens: list[dict], responder: bool = True, sec
             out.append(f"{emoji} **{nome}**\n{secoes[chave]}")
     if itens and responder:
         out.append('Responda com os números que quer no Meu Dia (ex.: "só a 1").')
+        # Energia 1–5 (spec 088, T031): opcional e com a palavra "energia" para não colidir com os números das tarefas.
+        out.append('_Se quiser, diga "energia" de 1 a 5 e eu ajusto o dia._')
     return "\n\n".join(out)
 
 

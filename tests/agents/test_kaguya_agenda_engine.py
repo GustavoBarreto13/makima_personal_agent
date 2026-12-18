@@ -140,3 +140,14 @@ def test_resultado_estavel_e_sem_texto_de_cobranca():
     texto = str(a).lower()
     for proibido in ("adiou", "atrasou", "você deveria", "streak", "sequência", "cobr"):
         assert proibido not in texto
+
+
+def test_minutos_estimados_por_esforco_e_executor():
+    """T018: duração manda; sem ela o esforço dá o valor de reserva; a IA sozinha não ocupa o usuário."""
+    from agents.kaguya.capacity import estimativa_da_tarefa, minutos_estimados
+    assert minutos_estimados(45, 1) == 45
+    assert [minutos_estimados(None, e) for e in (1, 2, 3)] == [15, 30, 60]
+    assert minutos_estimados(None, None) is None          # não inventa
+    assert minutos_estimados(60, 3, "ai") is None          # IA sozinha
+    assert minutos_estimados(None, 3, "ai_me") == 60       # IA e eu: ainda pede tempo do usuário
+    assert estimativa_da_tarefa({"effort": 2}) == 30

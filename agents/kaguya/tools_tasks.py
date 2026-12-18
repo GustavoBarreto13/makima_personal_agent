@@ -2941,7 +2941,7 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
         ``capacity_personal`` (nunca ``capacity_work`` — hábitos não têm contexto) e não é
         afetada pelo modo férias (``hide_work``).
     """
-    from agents.kaguya.capacity import compute_capacity
+    from agents.kaguya.capacity import compute_capacity, estimativa_da_tarefa
     from agents.kaguya.tools_tags import _attach_tags
 
     hoje = date.fromisoformat(date_str) if date_str else _today_sp()
@@ -3122,18 +3122,18 @@ def list_my_day(date_str: Optional[str] = None) -> dict:
 
     # Hábitos selecionados entram na estimativa total e na de Pessoal (nunca na de
     # Trabalho — spec 067 decisão de produto, hábitos não têm contexto).
-    estimativas = [t.get("duration_min") for t in plano] + habitos_duracoes
+    estimativas = [estimativa_da_tarefa(t) for t in plano] + habitos_duracoes
     cap = compute_capacity(estimativas, eventos_tuplas, calendar_ok=cal_ok)
     cap["no_plano"] = len(plano)   # sobrescreve com a contagem real do plano (tarefas só)
 
     # Capacities por contexto: MESMO motor, MESMA janela padrão, só os insumos mudam
     # (research.md R6 — a soma de estimado_min/agenda_min/no_plano bate com o total;
     # livre_min/folga_min/excedeu são recalculados cada um contra a janela cheia).
-    estimativas_work = [t.get("duration_min") for t in plano_work]
+    estimativas_work = [estimativa_da_tarefa(t) for t in plano_work]
     cap_work = compute_capacity(estimativas_work, eventos_tuplas_work, calendar_ok=cal_ok)
     cap_work["no_plano"] = len(plano_work)
 
-    estimativas_personal = [t.get("duration_min") for t in plano_personal] + habitos_duracoes
+    estimativas_personal = [estimativa_da_tarefa(t) for t in plano_personal] + habitos_duracoes
     cap_personal = compute_capacity(estimativas_personal, eventos_tuplas_personal, calendar_ok=cal_ok)
     cap_personal["no_plano"] = len(plano_personal)
 

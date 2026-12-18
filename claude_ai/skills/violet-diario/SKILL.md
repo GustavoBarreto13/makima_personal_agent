@@ -43,7 +43,7 @@ uma leitura, `violet_leitura_emocional(desde?, ate?)` (texto longo).
 
 ## Conselho do Dia e revisão semanal
 
-- `violet_conselho_do_dia(date?)` lê o gerado; `violet_gerar_conselho_do_dia(date?)` gera (até ~90s).
+- `violet_conselho_do_dia(date?)` lê o gerado; `violet_gerar_conselho_do_dia(date?)` gera pelo Gemini (até ~90s). **Preferível:** `violet_preparar_conselho_do_dia(date?)` → escreva o conselho (até ~450 palavras, tom gentil, sem cobrança, no máximo 2 passos de 5 min) → `violet_salvar_conselho_do_dia(...)`, que valida e grava.
   Resuma o texto (`essay_md`) e ofereça virar tarefa na Kaguya.
 - `violet_revisao_da_semana(semana?)` / `violet_gerar_revisao_da_semana(semana?)` sob pedido. O tom é
   franco: não suavize ao repassar.

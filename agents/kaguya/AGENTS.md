@@ -967,6 +967,10 @@ salvar_digest_dia(itens, texto)        → valida ids, grava `kaguya_digests` + 
                                           lista vazia + texto = dia sem tarefa (só agenda e aniversários)
 ```
 
+**Formato do aviso (seções fixas):** `digest_hermes._secoes_do_dia` monta, só com dados do código, título com o dia, 🗓 Agenda, 🎯 Prioridades (com esforço e janela, ex.: "rápida · fora do expediente"), 🕒 Janelas livres, 🤖 A IA pode adiantar, 🔁 Reorganizar? e 🎂 Aniversários; seção vazia não aparece. O Hermes escreve só a abertura (1–2 frases) e o `reason` de cada item; se o contexto falhar, cai no formato simples (narrativa + lista numerada).
+
+**Direção, energia e capacidade (spec 088, F4):** `preparar_digest_dia` traz `direcao` (≤1 meta ativa, experimentos e um resumo dos valores; o Hermes cita em uma frase só se ajudar). O aviso termina com a linha opcional "diga *energia* de 1 a 5" (a palavra evita colidir com os números das tarefas; só conversa, nada é gravado). A capacidade do Meu Dia usa `capacity.estimativa_da_tarefa`: duração informada manda; sem ela vale o esforço (rápida 15 · média 30 · alta energia 60 min); tarefa `executor='ai'` não ocupa o tempo do usuário.
+
 `digest_memory.py` guarda cada sugestão (`kaguya_digest_itens`), a resposta do usuário e, à noite (job `digest_outcomes`, 03:50), o
 desfecho real da tarefa (concluída, reagendada, no Meu Dia ou sem mudança) lendo `task_activity`. Tarefa sugerida várias vezes sem sair do
 lugar vira `perguntar_o_que_trava` (o Hermes pergunta com leveza e oferece dividir; nunca cita contagem). Campos novos das tarefas usados no plano:
