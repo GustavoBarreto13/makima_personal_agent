@@ -111,6 +111,7 @@ MIRRORED_SOURCES: dict[str, str] = {
     "marin": "Marin — Animes",
     "mai": "Mai — Séries",
     "komi": "Komi — Pessoas",
+    "futaba": "Futaba — Games",
 }
 
 # Descrição aplicada só na criação de cada calendário-espelho (ignorada se já existe).

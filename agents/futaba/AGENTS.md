@@ -1,0 +1,32 @@
+# Futaba — Agente Tracker de Games
+
+Agente especialista do ecossistema Makima para gerenciamento de catálogo de jogos, diário de sessões, múltiplas Runs (NG+), Cofre de builds/guias, cálculo de `R$/h`, Roleta de Backlog, sincronização automática com Steam e Xbox Network, estatísticas (`StatsPayload`) e pontes cross-agent.
+
+## Estrutura do Pacote
+
+- `schema_pg.sql` / `schema.py`: 9 tabelas PostgreSQL idempotentes com `ensure_schema()` sob advisory lock (`830_001`).
+- `models_pure.py`: Motor puro (sem banco/rede) — normalização, `total_minutes` híbrido (`GREATEST(steam + xbox, manual)`), `R$/h`, validação de nota (`0.5–5.0` passo `0.5`), transições de status/`100%`, datas em `America/Sao_Paulo` e roleta do Backlog.
+- `metadata.py`: Cliente IGDB v4 (Twitch OAuth `client_credentials` em memória) + HowLongToBeat best-effort (timeout 5s).
+- `tools.py`: Resolução de identidade multi-loja (`_resolve_game_identity`), CRUD, status/`100%`, sessões, Runs/NG+, Cofre, listas, tags, favoritos (max 4), `get_home`, `pick_backlog_game`, `get_upcoming_releases`, `create_game_reminder`.
+- `tools_stats.py`: `build_stats_payload` (puro) + `get_stats_payload` (`StatsPayload`) + `get_game_stats` (MCP).
+- `steam_sync.py`: Sync delta da Steam Web API + conquistas (`steam_sync_state`).
+- `xbox_auth.py` / `xbox_sync.py`: OAuth2 Microsoft + XBL/XSTS (tokens exclusivamente em `xbox_sync_state`) + TitleHub/UserStats/Achievements.
+- `notes_bridge.py`: Ponte Kurisu Caderno (`Jogos/<Título>.md`).
+- `komi_provider.py`: Vínculos Komi (`game`, `game_play_log`).
+- `calendar_provider.py`: Fonte `"futaba"` no Calendar Hub + espelho `"Futaba — Games"` no Google Calendar.
+- `toolset.py` / `agent.py`: Exposição MCP (`/mcp/futaba`, sem `*args`/`**kwargs`) e agente ADK legado.
+
+## Pontes Cross-Agent
+
+- **Kurisu**: `("futaba", "game")` em `agents/kurisu/notes/entities.py` e `anotar_no_item(agent="futaba")`.
+- **Komi**: `entity_type="game"` (indicações) e `entity_type="game_play_log"` (co-op).
+- **Kaguya**: `calendar_provider` no Calendar Hub/GCal e `create_game_reminder` via import tardio de `agents.kaguya.tools.create_task`.
+
+## Checklist Operacional (Produção / VPS)
+
+1. Variáveis de ambiente no Dokploy:
+   - `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` (IGDB)
+   - `STEAM_API_KEY`, `STEAM_ID64` (Steam)
+   - `XBOX_CLIENT_ID`, `XBOX_CLIENT_SECRET` (Xbox OAuth2 — tokens ficam em `xbox_sync_state`, nunca em `.env`)
+2. Bootstrap one-time do Xbox: rodar `python scripts/authorize_xbox.py` no ambiente com acesso ao Postgres.
+3. Reiniciar `makima-hermes` após atualizar `hermes/config.yaml` e validar smoke test em `/mcp/futaba`.

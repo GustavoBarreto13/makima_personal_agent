@@ -30,6 +30,7 @@ from webapp.backend.routers import pessoas as pessoas_router  # Komi — identid
 from webapp.backend.routers import hub as hub_router  # Makima — hub agregador de stats (spec 023)
 from webapp.backend.routers import chat as chat_router  # Chat da home com o Hermes
 from webapp.backend.routers import travel as travel_router  # Yato — viagens (spec 066)
+from webapp.backend.routers import games as games_router  # Futaba — tracker de games (spec 083)
 from webapp.backend.routers import devices as devices_router  # App Android — aparelhos e push
 from webapp.backend.routers import push_actions as push_actions_router  # Botões da notificação push
 from webapp.backend.routers import notifications as notifications_router  # Central de Avisos (spec 078)
@@ -111,6 +112,9 @@ app.include_router(chat_router.router, prefix="/api/chat", tags=["chat"])
 # Registra todos os endpoints do domínio de viagens sob /api/travel (spec 066)
 # Ex.: GET /api/travel/trips, GET /api/travel/dossiers/{uf}/{city}, GET /api/travel/comfort, etc.
 app.include_router(travel_router.router, prefix="/api/travel", tags=["travel"])
+
+# --- Router de games (Futaba) ---
+app.include_router(games_router.router, prefix="/api/games", tags=["games"])
 
 # --- Router de aparelhos (app Android) ---
 # Aparelhos conectados (revogação) e tokens de push — docs/planos/app_android.

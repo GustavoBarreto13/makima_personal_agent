@@ -290,6 +290,21 @@ register(
     _komi_provider,
 )
 
+# 9. Futaba — Games (spec 083)
+_futaba_provider = _try_import_provider(
+    "agents.futaba.calendar_provider", "list_calendar_events"
+)
+register(
+    {
+        "id": "futaba",
+        "account": "makima",
+        "kind": "base",
+        "name": "Futaba · Games",
+        "color": "oklch(0.68 0.19 142)",
+    },
+    _futaba_provider,
+)
+
 
 # ---------------------------------------------------------------------------
 # Consultas públicas

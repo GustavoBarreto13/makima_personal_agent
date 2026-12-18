@@ -1,5 +1,12 @@
 <!--
 SYNC IMPACT REPORT
+Version change: 2.0.1 → 2.0.2 (PATCH)
+Modified principles: Principle I (Agent Specialization) — registro factual do novo agente
+  futaba (tracker de games, spec 083) e suas pontes cross-agent (Kurisu, Komi, Kaguya).
+Templates updated: nenhum
+Deferred TODOs: nenhum
+
+--- Histórico anterior ---
 Version change: 2.0.0 → 2.0.1 (PATCH)
 Modified principles: Principle I (Agent Specialization) — atualização factual do domínio
   kurisu: "knowledge base (Vertex AI RAG)" → "base de conhecimento (Vertex AI RAG) + Caderno de
@@ -179,4 +186,4 @@ incompatível → MAJOR bump. Clarificações → PATCH bump.
 **Compliance**: todo `plan.md` gerado via `/speckit-plan` MUST incluir um
 "Constitution Check" verificando os cinco princípios antes de prosseguir.
 
-**Version**: 2.0.1 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-05
+**Version**: 2.0.2 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-18

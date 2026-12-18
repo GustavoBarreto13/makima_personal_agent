@@ -24,6 +24,7 @@ from agents.lucy.toolset import TOOLS as _LUCY_TOOLS
 from agents.kurisu.toolset import TOOLS as _KURISU_TOOLS
 from agents.journal.toolset import TOOLS as _JOURNAL_TOOLS
 from agents.yato.toolset import TOOLS as _YATO_TOOLS
+from agents.futaba.toolset import TOOLS as _FUTABA_TOOLS
 # Spec 082 — o Hermes manda avisos para a Central de Avisos (única saída dos crons/webhooks pensantes).
 from agents.avisos.toolset import TOOLS as _AVISOS_TOOLS
 # Spec 076 — Conselho, Revisão semanal e leitura emocional da Violet vivem na Kurisu (dona do
@@ -53,6 +54,7 @@ DOMAINS: dict[str, list[Callable]] = {
     "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS, *_CADERNO_TOOLS],
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
+    "futaba": _FUTABA_TOOLS,
     "avisos": _AVISOS_TOOLS,
     "rag": _RAG_TOOLS,
 }
@@ -84,6 +86,7 @@ AGGREGATE_PREFIX: dict[str, tuple[str, str]] = {
     "kurisu": ("kurisu", "Kurisu"),
     "journal": ("violet", "Violet"),
     "yato": ("yato", "Yato"),
+    "futaba": ("futaba", "Futaba"),
 }
 
 # Domínios que NÃO entram no agregado: `avisos` é a saída interna do Hermes (crons e
@@ -111,7 +114,7 @@ for _nome in (
     "simulate_early_payoff", "preview_merge", "upcoming_birthdays", "sugerir_pessoas",
     "recommend_comfort_class", "suggest_mobility_apps", "forca_da_escrita", "padroes_emocionais",
     "refletir", "resumo_dos_valores", "revisao_da_semana", "compromissos_de_valores",
-    "fetch_recent_emails",
+    "fetch_recent_emails", "pick_backlog_game",
 ):
     ANNOTATION_OVERRIDES[_nome] = "read"
 

@@ -30,7 +30,7 @@ log = logging.getLogger("webapp.idempotency")
 # Escritas que o app enfileira offline (ver webapp/frontend/src/lib/offlineWrites.ts).
 _ROUTES = re.compile(
     r"^/api/(tasks|tasks/bulk|tasks/\d+/complete|tasks/habits/\d+/checkin"
-    r"|finances/transactions|journal/bullets|journal/unsaid|hub/capture/commit|kurisu/notes)$"
+    r"|finances/transactions|journal/bullets|journal/unsaid|hub/capture/commit|kurisu/notes|games/logs)$"
 )
 # Notas do Caderno (spec 080): o PATCH com `base_hash` também precisa ser idempotente — reenviar um
 # salvamento que já foi gravado geraria uma falsa "cópia de conflito" (o hash base já andou).

@@ -579,3 +579,25 @@ def run_app_reminders() -> None:
 
     run()
 
+
+
+def run_futaba_steam_sync() -> None:
+    """Executa sync delta da Steam para a Futaba (spec 083)."""
+    from agents.futaba.steam_sync import get_steam_sync_status, sync_steam
+
+    if not get_steam_sync_status().get("configured"):
+        return
+    res = sync_steam(full=False, include_unplayed=True)
+    if res.get("status") != "ok":
+        raise RuntimeError(f"futaba_steam_sync falhou: {res.get('message')}")
+
+
+def run_futaba_xbox_sync() -> None:
+    """Executa sync da Xbox Network para a Futaba (spec 083)."""
+    from agents.futaba.xbox_sync import get_xbox_sync_status, sync_xbox
+
+    if not get_xbox_sync_status().get("authorized"):
+        return
+    res = sync_xbox(full=False)
+    if res.get("status") != "ok":
+        raise RuntimeError(f"futaba_xbox_sync falhou: {res.get('message')}")

@@ -20,6 +20,7 @@ _SECTIONS = {
     ("mai", "series"): ("resenha", "sessao"),
     ("akane", "movie"): ("anotacoes", "sessao"),
     ("komi", "person"): ("anotacoes",),
+    ("futaba", "game"): ("resenha", "anotacoes", "sessao"),
 }
 # Rótulo legível devolvido ao usuário (o nome interno da seção é minúsculo e sem acento).
 _LABEL = {"resenha": "Resenha", "anotacoes": "Anotações", "sessao": "Sessões"}

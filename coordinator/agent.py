@@ -22,6 +22,7 @@ from agents.komi.agent import komi_agent     # Identidade de pessoas — spec 01
 from agents.lucy.agent import lucy_agent     # Email (Gmail), somente leitura — spec 032
 from agents.journal.agent import violet_agent  # Diário pessoal (Violet) — spec 064, ativação da Violet
 from agents.yato.agent import yato_agent      # Viagens — spec 066
+from agents.futaba.agent import futaba_agent  # Tracker de games — spec 083
 # from agents.media.agent import media_agent
 
 # Prompt de sistema da coordenadora: define persona, regras de roteamento e formatação HTML do Telegram
@@ -51,6 +52,7 @@ _MAKIMA_INSTRUCTION = """
     - Lucy: emails e Gmail — ver não lidos/recentes, buscar por remetente/assunto/palavra, abrir email (somente leitura)
     - Violet: diário pessoal — registrar entradas do dia (bullets), registros emocionais (TCC: emoção, intensidade, pensamento automático), cartas endereçadas, busca por conteúdo, menções (@pessoa/#tag), heatmap de atividade
     - Yato: viagens — criar viagem e roteiro dia a dia, dossiê de mobilidade urbana do destino (protocolo de 7 passos: Uber/99/InDrive/transporte público), matriz economia × conforto de ônibus, checklist pré-viagem, orçamento com lançamento de gastos na Nami
+    - Futaba: tracker de games — catálogo multi-loja (IGDB + HowLongToBeat), sessões, Runs NG+, Cofre de builds/guias, R$/h, Roleta de Backlog, sync Steam/Xbox e estatísticas
     - Media: mangás (ainda não ativada)
 
     ROTEAMENTO DUPLO — fluxos que envolvem Nami E Kaguya:

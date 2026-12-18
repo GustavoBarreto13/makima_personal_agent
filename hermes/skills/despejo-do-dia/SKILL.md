@@ -16,7 +16,7 @@ Pedido curto de UMA coisa ("gastei 40") NÃO é despejo: vai direto ao domínio.
 ## Passo a passo
 1. **Leia o relato inteiro** e separe em itens. Cada item pertence a UM destino:
    - gasto/receita → **nami** · tarefa/compromisso/lembrete → **kaguya** (lista "Dia-Dia" se for cotidiano)
-   - episódio/filme/leitura vistos → **marin / akane / mai / frieren** · algo sobre uma pessoa → **komi**
+   - episódio/filme/leitura/jogo vistos ou jogados → **marin / akane / mai / frieren / futaba** · algo sobre uma pessoa → **komi**
    - como o dia foi, sentimentos, fatos soltos → **journal** (Violet)
 2. **Resolva o que for ambíguo SEM gravar**: pessoa com `resolve_person` (komi), data relativa com `get_current_datetime`
    (kaguya), item de mídia com a busca do domínio (`search_anime`, `search_movie`…). Nunca chute id.
