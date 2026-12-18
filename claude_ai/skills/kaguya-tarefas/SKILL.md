@@ -40,6 +40,14 @@ A Kaguya já espelha isso no Google Calendar (calendário "Kaguya — Tarefas").
 evento de novo pelo conector do Google Calendar, a menos que ele peça explicitamente "no meu
 calendário principal" ou "manda convite".
 
+## Esforço e quem faz (spec 088)
+
+- **Esforço** (`effort` em `kaguya_create_task`/`kaguya_update_task`): 1 Rápida · 2 Média · 3 Alta energia; vazio = ainda não sei. Não use as tags antigas `#5min`/`#alta-energia`.
+- **Quem faz** (`executor`): `me` · `ai_me` (IA e eu) · `ai` (só a IA, não ocupa o tempo do usuário).
+- Não peça minutos para tarefa: pergunte "é rápida, média ou pesada?" só se precisar. Tarefa pesada que trava → proponha um primeiro passo de 5 minutos.
+- Classificar o acúmulo só a pedido: `kaguya_list_tasks_to_classify` → propor por lote → esperar aprovação → `kaguya_classify_tasks` (tem desfazer: `kaguya_undo_bulk_update`).
+- Tarefa que depende de uma pessoa: proponha Aguardando (`gtd_status="waiting"`, `waiting_person_id`, `follow_up_date`); nunca aplique sozinho.
+
 ## O que não se cobra
 
 - **Evento** (`type="event"`) não se conclui e nunca está atrasado. Não liste evento passado como

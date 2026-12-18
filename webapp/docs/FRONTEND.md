@@ -283,10 +283,10 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
   seleção (Ctrl/Shift + clique) com barra de ação em massa e Desfazer, teclado (↑↓ Espaço Enter 0–3 T A Delete, **Alt+setas** para
   reordenar/aninhar), arrastar pela alça (antes/depois/dentro), concluídas recolhidas no fim, ordenar/agrupar/filtrar por tela.
 - **Nova tarefa** (`NewTaskModal`, `Ctrl+N`/`n`): formulário completo (lista com busca/grupos/ícone, coluna, tipo, prioridade, data, horário, duração,
-  repetição, etiquetas, pessoas, GTD, Onde @, Meu Dia, subtarefas e notas), com o título lido ao vivo (`@lista #tag !alta amanhã 17h`).
+  repetição, etiquetas, pessoas, **Esforço** (Rápida · Média · Alta energia) e **Quem faz** (Eu · IA e eu · IA), GTD, Onde @, Meu Dia, subtarefas e notas), com o título lido ao vivo (`@lista #tag !alta amanhã 17h`).
 - **Painel de detalhe** (salva por campo; **ao lado** ou **centralizado** — `prefs.detailMode`, e sempre no centro a partir do Kanban/Calendário): data/hora, prioridade, título, lista, repetição (+ modo), estimativa, adiar, **notas em
   Markdown** (`MarkdownEditor` do DS: clica e edita, barra e atalhos, checklists clicáveis, callouts, `@pessoa` e `[[tarefa`),
-  subtarefas, etiquetas, GTD/aguardando (pessoa da Komi + cobrar em), tipo, horário (bloco), coluna, local (Onde @), pessoas,
+  subtarefas, etiquetas, Esforço e Quem faz (spec 088; `deadline_time` existe na API mas não aparece na tela), GTD/aguardando (pessoa da Komi + cobrar em), tipo, horário (bloco), coluna, local (Onde @), pessoas,
   dependências e aba **Histórico**.
 - **Meu Dia**: dois tempos livres (trabalho e geral), plano (dividido ou único), pendências, sugestões, follow-ups, experimentos,
   hábitos, resumo do foco, modo férias e a **linha do dia** (arrastar a tarefa até uma hora reserva o horário).

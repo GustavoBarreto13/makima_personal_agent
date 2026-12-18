@@ -215,4 +215,4 @@ def test_aviso_estruturado_tem_secoes_fixas():
     assert "1. **Pagar luz** _(rápida · fora do expediente)_ — vence hoje" in texto
     assert "Brunão — em 2 dias (27 anos)" in texto and "Reorganizar?" in texto
     assert "A IA pode adiantar" not in texto  # seção vazia não aparece
-    assert texto.endswith('(ex.: "só a 1").')
+    assert '(ex.: "só a 1").' in texto and texto.endswith('ajusto o dia._')  # energia 1–5 opcional no fim (T031)

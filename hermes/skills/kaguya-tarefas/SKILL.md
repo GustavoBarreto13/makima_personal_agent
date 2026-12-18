@@ -112,16 +112,21 @@ esperando alguém — não cobrar), `someday` (algum dia, incubar — não cobra
 - **Data inicial** = `due_date` (+ `due_time`): quando pretendo FAZER. **Data fim** = `deadline`: até quando posso terminar (prazo). A hora da Data fim é só
   informação: não gera alarme nem muda "atrasada" (conta por data). "Tenho até sexta" vai em `deadline`.
 - **Adiar até** = `start_date`: a tarefa SOME das listas até o dia. É outra coisa: nunca use `start_date` como "data inicial".
-- **Esforço** (3 níveis): **Rápida** (leve) · **Média** · **Alta energia** (pesada); vazio = "ainda não sei". O campo `effort` ainda NÃO existe no banco
-  (tarefa #984 da Kaguya, spec 088). **Até ele existir, use as tags `#5min` (= Rápida) e `#alta-energia` (= Alta energia); Média não tem tag — não invente
-  parâmetro nem tag nova.** Quando a tool aceitar `effort` (1 rápida, 2 média, 3 alta energia), passe a usá-lo no lugar das tags.
+- **Esforço** (3 níveis, campo `effort` em `create_task`/`update_task`): **1 Rápida** (leve) · **2 Média** · **3 Alta energia** (pesada); vazio = "ainda não sei".
+  Não use mais as tags `#5min`/`#alta-energia` (foram migradas para o campo). As listas "Rápidas", "Média" e "Alta energia" leem o campo.
+- **Quem faz** (`executor`): `me` (eu) · `ai_me` (IA e eu) · `ai` (só a IA). A IA só adianta o que está em `ai`/`ai_me`; tarefa `ai` não ocupa o tempo do usuário.
+- **Delegar:** se a tarefa depende de uma pessoa ("pedir pro João", "esperando o Pedro"), **proponha** (não aplique sozinho) colocar em Aguardando:
+  `update_task(id, gtd_status="waiting", waiting_person_id=<pessoa da Komi>, follow_up_date=<quando perguntar>)`. Resolva a pessoa com `resolve_person`
+  (0 → oferecer cadastro, 1 → confirmar, 2+ → desambiguar). Aguardando não cobra.
 - **Duração** só vale para EVENTO (início/fim). Para tarefa não peça nem estime minutos; pergunte, se precisar, "é rápida, média ou pesada?".
 - **Prioridade** 0–3 continua igual; não force o usuário a escolher: vazio é válido.
 
 **Como usar a partir de agora**
 - "O que faço agora?" → no máximo **3** itens de Próximas Ações. Energia baixa ("sem energia", dia ruim) → só **Rápidas**, no máximo 1–2, sem reagendar nada em
   massa. Energia boa → pode incluir uma **Alta energia**, nunca mais de uma por dia.
-- Ao criar tarefa sem esforço, deixe vazio e siga; não interrogue. Se o usuário disser "essa é pesada/chata/tenho medo de fazer", marque Alta energia.
+- Ao criar tarefa sem esforço, deixe vazio e siga; não interrogue (só preencha `effort` quando o usuário der pista, ex.: "rapidinho", "é pesada"). Se o usuário disser "essa é pesada/chata/tenho medo de fazer", marque Alta energia.
+- **Classificar o acúmulo** (só quando o usuário pedir): `list_tasks_to_classify(limit=30)` → proponha esforço/quem faz/status/@ por lote, mostre e **espere aprovação** →
+  `classify_tasks(items)` (tudo-ou-nada; devolve `undo` para `undo_bulk_update`). Nunca classifique sem aprovação.
 - Tarefa de Alta energia que trava: ofereça um **primeiro passo de 5 min** (subtarefa) em vez de cobrar.
 - Vencidas acumuladas: proponha reagendar em lote **pedindo aprovação** (`bulk_update_tasks` devolve `undo`). Nunca diga "você adiou N vezes": pergunte o que trava.
 - Tom leve, sem culpa, ironia, sequências nem comparação com o ideal. Detalhes e fontes: `AGENTS.md` § Acessibilidade cognitiva e `specs/088-digest-organizador/plan.md`.

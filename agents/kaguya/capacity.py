@@ -77,6 +77,42 @@ def _subtract(base: Sequence[Interval], cuts: Sequence[Interval]) -> list[Interv
     return out
 
 
+# Minutos "de reserva" por esforço quando a tarefa não tem estimativa (spec 088, T018). Só 1 de 245 tarefas tinha
+# duração, então a capacidade ficava sempre 0; o esforço (peso, não relógio) dá uma ordem de grandeza honesta.
+MINUTOS_POR_ESFORCO = {1: 15, 2: 30, 3: 60}
+
+
+def minutos_estimados(duration_min: Optional[int], effort: Optional[int], executor: Optional[str] = "me") -> Optional[int]:
+    """Estimar os minutos que uma tarefa pede do usuário, a partir da duração ou do esforço.
+
+    Duração informada manda; sem ela, usa o esforço (rápida 15 · média 30 · alta energia 60). Tarefa que só a IA faz
+    (``executor='ai'``) não pede tempo do usuário (``None``), e sem duração nem esforço não se inventa nada.
+
+    Args:
+        duration_min: Estimativa de duração em minutos (``None``/0 = sem estimativa).
+        effort: Esforço 1–3 (``None`` = ainda não sei).
+        executor: ``me`` · ``ai_me`` · ``ai``.
+
+    Returns:
+        Minutos do usuário ou ``None`` quando não há como estimar (ou a IA faz sozinha).
+
+    Example:
+        >>> minutos_estimados(None, 2), minutos_estimados(45, 1), minutos_estimados(None, 3, "ai"), minutos_estimados(None, None)
+        (30, 45, None, None)
+    """
+    # A IA fazendo sozinha não ocupa o tempo do usuário, mesmo com duração anotada.
+    if executor == "ai":
+        return None
+    if duration_min and duration_min > 0:
+        return duration_min
+    return MINUTOS_POR_ESFORCO.get(effort or 0)
+
+
+def estimativa_da_tarefa(tarefa: dict) -> Optional[int]:
+    """Aplicar ``minutos_estimados`` a uma tarefa já serializada (usa ``duration_min``, ``effort`` e ``executor``)."""
+    return minutos_estimados(tarefa.get("duration_min"), tarefa.get("effort"), tarefa.get("executor") or "me")
+
+
 def compute_capacity(
     estimativas: list[Optional[int]],
     eventos: list[tuple[int, int]],

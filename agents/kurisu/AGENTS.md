@@ -302,3 +302,5 @@ vocabulário de cobrança), confere cada `[N]` contra os mesmos trechos e grava 
 então a tela do Caderno não muda. **Memórias:** até 2 por conselho em `digest_json.memorias` (só dentro da Makima; dado de
 saúde nunca sai) e voltam como contexto por 30 dias. Tools MCP: `preparar_conselho_do_dia`, `salvar_conselho_do_dia`.
 Plano B intacto: `gerar_conselho_do_dia` (Gemini, 3 passos).
+
+**Botão do app:** `POST /api/journal/counsel` usa `webapp/backend/counsel_via_hermes.py::gerar_via_hermes`: manda ao Hermes um pedido curto numa sessão própria (`app-conselho:<data>:<ts>`) e **confere no banco** (`journal_counsel.model='hermes'` e `updated_at` mais novo que antes). Hermes fora do ar, demora (>170 s) ou sem gravação → `counsel.gerar_conselho` (Gemini). A resposta traz `counsel.via`. Não há cron do conselho: só o botão ou o chat.

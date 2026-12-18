@@ -448,7 +448,7 @@ Spec 076 (Violet no Design System) reescreveu o router.
 
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
-| `POST` | `/api/journal/counsel` | Gera/regera o conselho (RAG amplo, 7 dias de histórico, texto com citações); até ~90s. | `{date, type_id?}` |
+| `POST` | `/api/journal/counsel` | Gera/regera o conselho **pedindo ao Hermes** (spec 088; ele grava `model='hermes'`); se não gravar ou estiver fora do ar, cai no Gemini (RAG amplo, 3 passos). Resposta traz `counsel.via` (`hermes`/`gemini`); até ~3 min. | `{date, type_id?}` |
 | `GET` | `/api/journal/counsel` | Conselho já gerado (`essay_md`, `sources`, `digest`, `actions`; ou o formato antigo `toolkit`) + `messages` (a conversa do dia: `[{id, role: user\|violet\|marker, content_md, sources, created_at}]`). `POST /counsel` e `PATCH /counsel/actions` também devolvem `messages`. | `?date=` |
 | `POST` | `/api/journal/counsel/messages` | Responde ao conselho: grava a mensagem e a resposta da Violet (mesmo tom e contexto do conselho, RAG curto, citações validadas). Devolve `{status, messages: [sua, da_violet]}`; falha de IA → 400 sem gravar nada. ~10–20s. | `{date, message (≤4000), type_id?}` |
 | `GET` | `/api/journal/counsel/history` | Trajetória: humor e princípios por dia. | `?limit=` |
@@ -509,7 +509,7 @@ estão nos contratos das specs: `specs/011-tasks-mvp/contracts/`,
 | `GET` | `/api/tasks/search` | Busca tarefas abertas por texto (`?q=`). Única view que também traz tarefas de listas arquivadas — cada item ganha `archived: bool` (spec 039, FR-003). |
 | `GET` | `/api/tasks/trash` | Lista a lixeira (soft delete), opcionalmente por lista. |
 | `GET` | `/api/tasks/{task_id}` | Busca uma tarefa pelo id (com subtarefas, recorrência, tags e responsáveis). |
-| `POST` | `/api/tasks` | Cria uma tarefa ou subtarefa (o webapp permite título vazio para edição inline). |
+| `POST` | `/api/tasks` | Cria uma tarefa ou subtarefa (o webapp permite título vazio para edição inline). Campos da spec 088: `effort` (1 rápida · 2 média · 3 alta energia; `null` = sem), `executor` (`me`/`ai`/`ai_me`) e `deadline_time` (hora do prazo, informativa); o `PATCH /api/tasks/{id}` aceita os mesmos. |
 | `PATCH` | `/api/tasks/{task_id}` | Edita uma tarefa (mover de lista aplica a regra da coluna). Aceita `deadline` (prazo/data fim; `null` limpa; 400 se antes de `due_date`). |
 | `GET` | `/api/tasks/{task_id}/experiment` | `{experiment, available}`: o experimento de que a tarefa é o check-in, ou os experimentos sem tarefa para anexar; alimenta a seção "Experimento" do painel. |
 | `POST` | `/api/tasks/{task_id}/complete` | Completa a tarefa; `needs_cascade` volta como 200 pedindo confirmação (repetir com `cascade=true`). |
