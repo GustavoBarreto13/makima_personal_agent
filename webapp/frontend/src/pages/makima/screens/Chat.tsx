@@ -371,10 +371,11 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
 
 type Agent = (typeof AGENTS)[number]
 
-/** Durante a consulta há um indicador temporário. Só resultados confirmados ficam na autoria. */
+/** Quem a Makima chamou: durante a resposta, o que está em andamento; depois, consultas e resultados
+ * confirmados (falhas ficam só no alerta do cartão, sem crédito na autoria). */
 export function consultedAgents(actions: ChatAction[], pending = false): Agent[] {
   const ids = [...new Set(actions
-    .filter(a => pending ? !a.state : a.state === 'confirmed' && !a.read)
+    .filter(a => pending ? !a.state : a.read || a.state === 'confirmed')
     .flatMap(a => a.tool === 'complete_payment_task' && a.state === 'confirmed'
       ? ['kaguya', 'nami'] : a.agent && a.agent !== 'makima' ? [a.agent] : []))]
   return ids.map(id => AGENTS.find(a => a.id === id)).filter((a): a is Agent => !!a).slice(0, 3)

@@ -10,9 +10,9 @@ describe('consultedAgents', () => {
     const ids = consultedAgents([act('kaguya'), act('nami'), act('kaguya')]).map(a => a.id)
     expect(ids).toEqual(['kaguya', 'nami'])
   })
-  it('não atribui consultas ou falhas após o fim da resposta', () => {
+  it('mantém as consultas após o fim da resposta, mas não credita falhas', () => {
     const actions = [act('nami', { read: true, state: undefined }), act('kaguya', { state: 'failed' })]
-    expect(consultedAgents(actions)).toEqual([])
+    expect(consultedAgents(actions).map(a => a.id)).toEqual(['nami'])
     expect(consultedAgents(actions, true).map(a => a.id)).toEqual(['nami'])
   })
   it('credita as duas especialistas no pagamento confirmado', () => {

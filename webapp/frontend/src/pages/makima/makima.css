@@ -211,6 +211,8 @@
   border: 1px solid var(--ds-line);
   border-radius: var(--ds-r-md);
   background: var(--ds-card);
+  font-size: var(--ds-text-lg);  /* leitura confortável no celular (antes herdava 14px) */
+  line-height: 1.5;
   animation: ds-rise var(--ds-dur-2) var(--ds-ease) both;
 }
 .mk-msg > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -258,6 +260,7 @@
   background: none;
   color: var(--ds-ink-1);
   font: inherit;
+  font-size: var(--ds-text-lg);
   line-height: 1.4;
   resize: none;
   outline: none;
