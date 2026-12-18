@@ -77,7 +77,7 @@ describe('Futaba · registro', () => {
   })
   it('data: hoje por padrão, ontem e dia/mês no passado', () => {
     expect(draftFrom(parse('Hades')).played_date).toBe(today())
-    expect(draftFrom(parse('Hades ontem')).played_date < today()).toBe(true)
+    expect((draftFrom(parse('Hades ontem')).played_date ?? '') < today()).toBe(true)
     expect(draftFrom(parse('Mario 10/01')).played_date).toMatch(/^\d{4}-01-10$/)
   })
   it('linha sem título não vira rascunho utilizável', () => {
