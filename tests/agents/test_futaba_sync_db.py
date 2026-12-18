@@ -4,6 +4,8 @@ As respostas falsas seguem o formato real das APIs (GetRecentlyPlayedGames/GetOw
 Steam; TitleHub e UserStats da Xbox Live). Nada sai para a internet.
 """
 import os
+import time
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -81,9 +83,15 @@ def test_steam_primeira_vez_cria_jogos_sem_inventar_sessoes(steam):
     from agents.db import run_select
 
     api, mod = steam
-    api.games = [{"appid": 1, "name": "Hades", "playtime_forever": 600}, {"appid": 2, "name": "Nunca Joguei", "playtime_forever": 0}]
+    ontem, ha_dois_meses = int(time.time()) - 86400, int(time.time()) - 60 * 86400
+    api.games = [
+        {"appid": 1, "name": "Hades", "playtime_forever": 600, "rtime_last_played": ontem},
+        {"appid": 2, "name": "Nunca Joguei", "playtime_forever": 0},
+        {"appid": 3, "name": "Jogo Antigo", "playtime_forever": 900, "rtime_last_played": ha_dois_meses},
+    ]
     res = mod.sync_steam(full=True)
-    assert res["status"] == "ok" and res["created"] == 2 and res["logs_recorded"] == 0
+    assert res["status"] == "ok" and res["created"] == 3 and res["logs_recorded"] == 0
+    assert _game("Jogo Antigo")["status"] == "biblioteca"   # tem horas, mas não foi jogado nos últimos 14 dias
     assert _game("Hades")["status"] == "jogando" and _game("Hades")["steam_minutes"] == 600
     assert _game("Nunca Joguei")["status"] == "biblioteca"
     assert run_select("SELECT id FROM play_logs") == []
@@ -167,9 +175,11 @@ def test_steam_funde_com_jogo_ja_criado_manualmente(steam):
 
 TITLES = {"titles": [
     {"titleId": "100", "name": "Halo Infinite", "type": "Game", "serviceConfigId": "scid-halo", "devices": ["XboxSeries"],
+     "titleHistory": {"lastTimePlayed": "2026-01-10T12:00:00Z"},
      "achievement": {"currentAchievements": 10, "totalAchievements": 10, "currentGamerscore": 1000, "totalGamerscore": 1000, "progressPercentage": 100}},
     {"titleId": "200", "name": "Netflix", "type": "App", "devices": ["XboxSeries"]},
     {"titleId": "300", "name": "Fable 2", "type": "Game", "serviceConfigId": "scid-x360", "devices": ["Xbox360"],
+     "titleHistory": {"lastTimePlayed": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()},
      "achievement": {"currentAchievements": 1, "totalAchievements": 50, "currentGamerscore": 10, "totalGamerscore": 1000, "progressPercentage": 2}},
 ]}
 
@@ -216,6 +226,8 @@ def test_xbox_ignora_apps_e_aceita_xbox_360_sem_minutos(xbox):
     assert res["status"] == "ok" and res["created"] == 2 and res["skipped_apps"] == 1
     halo, fable = _game("Halo Infinite"), _game("Fable 2")
     assert halo["xbox_minutes"] == 300 and halo["completed_100"] is True and halo["gamerscore_unlocked"] == 1000
+    # Só o jogado nos últimos 14 dias entra como "jogando"; o antigo vai para a biblioteca
+    assert halo["status"] == "biblioteca"
     assert fable["xbox_minutes"] == 0 and fable["achievements_total"] == 50 and fable["status"] == "jogando"
 
 

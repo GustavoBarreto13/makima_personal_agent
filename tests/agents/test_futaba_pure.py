@@ -184,3 +184,22 @@ def test_render_game_markdown_and_csv_row():
     assert parsed["status"] == "zerado"
     assert parsed["rating"] == 4.5
     assert parsed["manual_minutes"] == 2550
+
+
+def test_status_inicial_so_jogando_se_jogou_nos_ultimos_14_dias():
+    """Importação das lojas: só o recente vira 'jogando'; o resto vai para a biblioteca."""
+    from agents.futaba.models_pure import initial_import_status, last_played_date
+
+    hoje = date(2026, 12, 18)
+    # sem horas nem conquistas: sempre biblioteca
+    assert initial_import_status(False, date(2026, 12, 17), hoje) == "biblioteca"
+    # limite da janela: 14 dias entra, 15 não
+    assert initial_import_status(True, date(2026, 12, 4), hoje) == "jogando"
+    assert initial_import_status(True, date(2026, 12, 3), hoje) == "biblioteca"
+    # data desconhecida: biblioteca, a não ser que a consulta já seja "jogados recentemente"
+    assert initial_import_status(True, None, hoje) == "biblioteca"
+    assert initial_import_status(True, None, hoje, assume_recent=True) == "jogando"
+    # Steam (epoch) e Xbox (ISO); 0/vazio/lixo = desconhecido; usa o dia LOCAL (UTC-3)
+    assert last_played_date(0) is None and last_played_date("") is None and last_played_date("lixo") is None
+    assert last_played_date("2026-11-16T01:30:00Z") == date(2026, 11, 15)
+    assert last_played_date(1763168400) == date(2025, 11, 14)  # 01:00 UTC ainda é dia 14 em UTC-3

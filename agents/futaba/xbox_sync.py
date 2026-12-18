@@ -17,7 +17,7 @@ import requests
 
 from agents.db import run_dml, run_select
 from agents.futaba.metadata import enrich_game_metadata
-from agents.futaba.models_pure import _norm, today_local
+from agents.futaba.models_pure import _norm, initial_import_status, last_played_date, today_local
 from agents.futaba.schema import ensure_schema
 from agents.futaba.tools import _resolve_game_identity
 from agents.futaba.xbox_auth import XboxAuth
@@ -207,7 +207,13 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
             gid = str(uuid.uuid4())
             delta = 0
             meta = enrich_game_metadata(title=name) if full else {}
-            status_inicial = "jogando" if (xbox_min > 0 or ach_unlocked > 0) else "biblioteca"
+            # O TitleHub traz a última jogada em ``titleHistory.lastTimePlayed``. Sem essa data
+            # (ou fora de 14 dias) o jogo entra em "biblioteca", para não encher a tela "Jogando".
+            status_inicial = initial_import_status(
+                xbox_min > 0 or ach_unlocked > 0,
+                last_played_date((item.get("titleHistory") or {}).get("lastTimePlayed")),
+                hoje,
+            )
             run_dml(
                 """
                 INSERT INTO games (

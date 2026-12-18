@@ -3,6 +3,7 @@
 Regras principais:
 - Credenciais vêm exclusivamente de ``STEAM_API_KEY`` e ``STEAM_ID64``.
 - Jogos com ``0 min`` jogados são isolados em ``status='biblioteca'`` (nunca poluem o Backlog).
+- Jogos novos só entram como ``jogando`` se foram jogados nos últimos 14 dias; os demais vão para ``biblioteca``.
 - Deltas ``>= 5 min`` geram/acumulam entrada diária única em ``play_logs`` (``source='steam_sync'``).
 - Fusão multi-loja via ``_resolve_game_identity``; jogos com ``deleted = TRUE`` nunca são ressuscitados.
 """
@@ -19,7 +20,7 @@ import requests
 
 from agents.db import run_dml, run_select
 from agents.futaba.metadata import enrich_game_metadata
-from agents.futaba.models_pure import _norm, today_local
+from agents.futaba.models_pure import _norm, initial_import_status, last_played_date, today_local
 from agents.futaba.schema import ensure_schema
 from agents.futaba.tools import _resolve_game_identity
 
@@ -224,7 +225,14 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
             updated += 1
         else:
             gid = str(uuid.uuid4())
-            status_inicial = "biblioteca" if playtime == 0 else "jogando"
+            # Só entra como "jogando" o que foi jogado nos últimos 14 dias. A consulta de deltas
+            # (``not full``) só devolve jogos recentes, então ali a data pode faltar e ainda vale.
+            status_inicial = initial_import_status(
+                playtime > 0,
+                last_played_date(item.get("rtime_last_played")),
+                hoje,
+                assume_recent=not full,
+            )
             meta = enrich_game_metadata(title=name, steam_appid=appid_int) if playtime > 0 else {}
             run_dml(
                 """

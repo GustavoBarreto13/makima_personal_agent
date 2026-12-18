@@ -69,6 +69,75 @@ def today_local() -> date:
     return now_local().date()
 
 
+# Janela (em dias) em que um jogo ainda conta como "jogando agora" na importação das lojas.
+RECENT_WINDOW_DAYS = 14
+
+
+def last_played_date(value: int | float | str | datetime | None) -> date | None:
+    """Converte a "última vez jogado" de uma loja em data local.
+
+    A Steam informa um número (segundos desde 1970, ``rtime_last_played``) e a Xbox um texto ISO
+    (``lastTimePlayed``). Valores vazios, zero ou inválidos viram ``None`` (= "não sei").
+
+    Example:
+        >>> last_played_date(0) is None
+        True
+        >>> last_played_date("2026-11-15T23:30:00Z")
+        datetime.date(2026, 11, 15)
+    """
+    if value in (None, "", 0):
+        return None
+    try:
+        if isinstance(value, datetime):
+            moment = value
+        elif isinstance(value, (int, float)):
+            moment = datetime.fromtimestamp(float(value), tz=ZoneInfo("UTC"))
+        else:
+            moment = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except (ValueError, OverflowError, OSError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=ZoneInfo("UTC"))
+    # Converte para o fuso local antes de pegar o dia (jogou às 23h? ainda é o mesmo dia local).
+    return moment.astimezone(TZ_LOCAL).date()
+
+
+def initial_import_status(
+    has_activity: bool,
+    last_played: date | None,
+    today: date,
+    *,
+    assume_recent: bool = False,
+    window_days: int = RECENT_WINDOW_DAYS,
+) -> str:
+    """Escolhe o status de um jogo recém-importado de uma loja.
+
+    Só vira ``jogando`` o que foi jogado de fato nos últimos ``window_days`` dias; o resto entra
+    em ``biblioteca``. Assim a tela "Jogando" não enche de jogos antigos (poucas escolhas).
+
+    Args:
+        has_activity: O jogo tem horas ou conquistas (senão é só da biblioteca).
+        last_played: Dia da última jogada, ou ``None`` se a loja não informou.
+        today: Data local de hoje.
+        assume_recent: Usar ``True`` quando a própria consulta já é "jogados recentemente".
+        window_days: Tamanho da janela de recência.
+
+    Returns:
+        ``"jogando"`` ou ``"biblioteca"``.
+
+    Example:
+        >>> initial_import_status(True, date(2026, 11, 15), date(2026, 12, 18))
+        'biblioteca'
+        >>> initial_import_status(True, date(2026, 12, 10), date(2026, 12, 18))
+        'jogando'
+    """
+    if not has_activity:
+        return "biblioteca"
+    if last_played is None:
+        return "jogando" if assume_recent else "biblioteca"
+    return "jogando" if (today - last_played).days <= window_days else "biblioteca"
+
+
 def parse_local_date(value: str | date | datetime | None) -> date | None:
     """Converte string ISO ``YYYY-MM-DD`` ou ``date``/``datetime`` para ``date`` local."""
     if value is None:
