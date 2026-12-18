@@ -115,6 +115,8 @@ app.include_router(travel_router.router, prefix="/api/travel", tags=["travel"])
 
 # --- Router de games (Futaba) ---
 app.include_router(games_router.router, prefix="/api/games", tags=["games"])
+# Fotos enviadas dos jogos (capa/fundo): rota pública só de imagem, ver o comentário em routers/games.py.
+app.include_router(games_router.media_router, prefix="/media", tags=["games-media"])
 
 # --- Router de aparelhos (app Android) ---
 # Aparelhos conectados (revogação) e tokens de push — docs/planos/app_android.

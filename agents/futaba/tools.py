@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from agents.db import get_conn, run_dml, run_select
-from agents.futaba.metadata import enrich_game_metadata, search_igdb
+from agents.futaba.metadata import enrich_game_metadata, fetch_igdb_by_id, search_igdb
 from agents.futaba.models_pure import (
     VALID_MILESTONES,
     VALID_VAULT_KINDS,
@@ -811,6 +811,105 @@ def refresh_game_metadata(query: str, igdb_id: int | None = None) -> dict[str, A
     return _ok(game=_serialize_game(_find_game(game["id"])))
 
 
+# Tipos de imagem aceitos no envio e o tamanho máximo (o front já reduz a foto antes de mandar).
+IMAGE_KINDS = ("cover", "backdrop")
+IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
+IMAGE_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _sniff_image_mime(data: bytes) -> str | None:
+    """Descobre o tipo da imagem pelos primeiros bytes (não confia no que o navegador diz)."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def set_game_image(game_id: str, kind: str, data: bytes) -> dict[str, Any]:
+    """Guarda a foto enviada (capa ou fundo) no banco e aponta ``cover_url``/``backdrop_url`` para ela."""
+    ensure_schema()
+    if kind not in IMAGE_KINDS:
+        return _err("Tipo de imagem inválido (use 'cover' ou 'backdrop').")
+    game = _find_game(game_id)
+    if not game:
+        return _err(f"Jogo não encontrado: '{game_id}'.")
+    if not data or len(data) > IMAGE_MAX_BYTES:
+        return _err("A imagem precisa ter até 2 MB.")
+    mime = _sniff_image_mime(data)
+    if mime not in IMAGE_MIMES:
+        return _err("Formato não aceito. Envie JPEG, PNG ou WebP.")
+    run_dml(
+        """
+        INSERT INTO game_images (game_id, kind, mime, data) VALUES (%s, %s, %s, %s)
+        ON CONFLICT (game_id, kind) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, updated_at = NOW()
+        """,
+        (game["id"], kind, mime, data),
+    )
+    # ``?v=`` muda a cada envio para o navegador não mostrar a imagem antiga em cache.
+    url = f"/media/games/{game['id']}/{kind}?v={int(now_local().timestamp())}"
+    column = "cover_url" if kind == "cover" else "backdrop_url"
+    run_dml(f"UPDATE games SET {column} = %s, updated_at = NOW() WHERE id = %s", (url, game["id"]))
+    return _ok(game=_serialize_game(_find_game(game["id"])))
+
+
+def get_game_image(game_id: str, kind: str) -> dict[str, Any] | None:
+    """Lê a imagem enviada (``{"mime", "data"}``) ou ``None`` se não existe."""
+    ensure_schema()
+    if kind not in IMAGE_KINDS:
+        return None
+    rows = run_select("SELECT mime, data FROM game_images WHERE game_id = %s AND kind = %s", (game_id, kind))
+    if not rows:
+        return None
+    return {"mime": rows[0]["mime"], "data": bytes(rows[0]["data"])}
+
+
+def clear_game_image(game_id: str, kind: str) -> dict[str, Any]:
+    """Remove a imagem do jogo (a enviada e o endereço salvo), deixando o jogo sem capa/fundo."""
+    ensure_schema()
+    if kind not in IMAGE_KINDS:
+        return _err("Tipo de imagem inválido (use 'cover' ou 'backdrop').")
+    game = _find_game(game_id)
+    if not game:
+        return _err(f"Jogo não encontrado: '{game_id}'.")
+    run_dml("DELETE FROM game_images WHERE game_id = %s AND kind = %s", (game["id"], kind))
+    column = "cover_url" if kind == "cover" else "backdrop_url"
+    run_dml(f"UPDATE games SET {column} = NULL, updated_at = NOW() WHERE id = %s", (game["id"],))
+    return _ok(game=_serialize_game(_find_game(game["id"])))
+
+
+def match_game_to_igdb(game_id: str, igdb_id: int) -> dict[str, Any]:
+    """Liga o jogo a outro título do IGDB ("Trocar jogo") e reescreve só os dados de catálogo.
+
+    Nota, status, sessões, resenha, anotações e tags não mudam. Se outro jogo do catálogo já usa esse
+    título do IGDB, recusa e diz qual é (o índice único não permite dois).
+    """
+    ensure_schema()
+    game = _find_game(game_id)
+    if not game:
+        return _err(f"Jogo não encontrado: '{game_id}'.")
+    other = run_select(
+        "SELECT id, title FROM games WHERE igdb_id = %s AND id <> %s AND deleted = FALSE LIMIT 1", (int(igdb_id), game["id"])
+    )
+    if other:
+        return _err(
+            f"'{other[0]['title']}' já está no catálogo com esse título do IGDB.",
+            hint="Abra esse jogo, ou exclua o duplicado antes de trocar.",
+        )
+    # Libera o IGDB anterior primeiro: o refresh só preenche o que veio, e o ID novo tem de valer.
+    meta = fetch_igdb_by_id(int(igdb_id))
+    if not meta:
+        return _err("Não foi possível buscar esse título no IGDB agora.")
+    run_dml("UPDATE games SET igdb_id = NULL WHERE id = %s", (game["id"],))
+    result = refresh_game_metadata(game["id"], igdb_id=int(igdb_id))
+    if result.get("status") != "ok":
+        # Falhou no meio: devolve o IGDB anterior para não deixar o jogo "solto".
+        run_dml("UPDATE games SET igdb_id = %s WHERE id = %s", (game.get("igdb_id"), game["id"]))
+    return result
+
+
 def delete_game(query: str, confirm: bool = False) -> dict[str, Any]:
     """Soft delete seguro do jogo (exige ``confirm=True``). Syncs nunca ressuscitam."""
     ensure_schema()
@@ -1051,6 +1150,10 @@ def patch_game(game_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             rd = parse_local_date(payload["release_date"]) if payload["release_date"] else None
             sets["release_date"] = rd
             sets["release_year"] = rd.year if rd else None
+        # Datas de início/fim são editáveis à mão (vazio = limpar). Vêm depois do status, então vencem a transição.
+        for key in ("date_started", "date_finished"):
+            if key in payload:
+                sets[key] = parse_local_date(payload[key]) if payload[key] else None
         for key in ("developers", "publishers", "genres", "hltb_main_hours", "hltb_extra_hours", "hltb_completionist_hours"):
             if payload.get(key) is not None:
                 sets[key] = payload[key]

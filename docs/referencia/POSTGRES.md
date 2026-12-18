@@ -2589,3 +2589,7 @@ docker exec makima-web sh -c "cd /app && python -m scripts.setup_schemas"
 
 (Se o script não estiver na imagem, copie antes com `docker cp scripts/setup_schemas.py
 makima-web:/app/scripts/`.)
+
+### `game_images` (Futaba)
+
+Capa e fundo enviados pelo usuário. PK `(game_id, kind)`; `game_id` → `games` ON DELETE CASCADE; `kind` (CHECK: `cover`/`backdrop`); `mime` (`image/jpeg|png|webp`, detectado pelo conteúdo); `data` BYTEA (≤ 2 MB); `updated_at`. Fica no banco porque o container web não tem volume de uploads. `games.cover_url`/`backdrop_url` apontam para `/media/games/{id}/{kind}?v=<timestamp>`.

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 
 from agents.futaba.steam_sync import get_steam_sync_status, sync_steam
@@ -16,7 +16,9 @@ from agents.futaba.tools import (
     add_game,
     add_to_list,
     add_vault_item,
+    IMAGE_MAX_BYTES,
     cancel_current_run,
+    clear_game_image,
     create_list,
     delete_game,
     delete_list,
@@ -24,6 +26,7 @@ from agents.futaba.tools import (
     delete_vault_item,
     get_favorites,
     get_game_detail,
+    get_game_image,
     get_home,
     get_list,
     get_lists,
@@ -33,6 +36,7 @@ from agents.futaba.tools import (
     list_games,
     list_play_logs,
     log_play,
+    match_game_to_igdb,
     patch_game,
     pick_backlog_game,
     refresh_game_metadata,
@@ -42,6 +46,7 @@ from agents.futaba.tools import (
     restore_play_log,
     search_game,
     set_favorites,
+    set_game_image,
     start_new_run,
     update_list,
     update_play_log,
@@ -52,6 +57,19 @@ from agents.futaba.xbox_sync import get_xbox_sync_status, sync_xbox
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
+
+# Rota PÚBLICA só para exibir as fotos enviadas (a tag <img> do app Android não manda o token).
+# O endereço usa o UUID do jogo, que não dá para adivinhar, e só devolve imagem (nunca dados do jogo).
+media_router = APIRouter()
+
+
+@media_router.get("/games/{game_id}/{kind}")
+def public_game_image(game_id: str, kind: str):
+    """Entrega a capa/fundo enviada, com cache longo (o ``?v=`` do endereço muda a cada envio)."""
+    image = get_game_image(game_id, kind)
+    if not image:
+        raise HTTPException(status_code=404, detail="Imagem não encontrada.")
+    return Response(content=image["data"], media_type=image["mime"], headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 def _check(res: dict[str, Any]) -> dict[str, Any]:
@@ -410,6 +428,31 @@ def api_delete_game(game_id: str):
 @router.post("/{game_id}/restore")
 def api_restore_game(game_id: str):
     return _check(restore_game(game_id))
+
+
+class MatchBody(BaseModel):
+    """Corpo de "Trocar jogo": o título do IGDB escolhido na busca."""
+
+    igdb_id: int
+
+
+@router.post("/{game_id}/match")
+def api_match_game(game_id: str, body: MatchBody):
+    """Liga o jogo a outro título do IGDB e reescreve só os dados de catálogo."""
+    return _check(match_game_to_igdb(game_id, body.igdb_id))
+
+
+@router.post("/{game_id}/image/{kind}")
+async def api_upload_game_image(game_id: str, kind: str, file: UploadFile = File(...)):
+    """Envia a capa (``cover``) ou o fundo (``backdrop``) do jogo (JPEG/PNG/WebP, até 2 MB)."""
+    data = await file.read(IMAGE_MAX_BYTES + 1)
+    return _check(set_game_image(game_id, kind, data))
+
+
+@router.delete("/{game_id}/image/{kind}")
+def api_clear_game_image(game_id: str, kind: str):
+    """Remove a capa ou o fundo do jogo."""
+    return _check(clear_game_image(game_id, kind))
 
 
 @router.post("/{game_id}/refresh-metadata")

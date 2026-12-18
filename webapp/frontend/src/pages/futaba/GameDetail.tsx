@@ -1,9 +1,15 @@
-import { Button, IconButton, Input, Select, Textarea, SectionHeader, Stars, ProgressBar, confirm } from '../../design'
+import { useState } from 'react'
+import { Button, IconButton, Input, Menu, RateInput, Select, Textarea, SectionHeader, ProgressBar, confirm, type MenuItem } from '../../design'
+import { ItemNoteField } from '../kurisu/components/ItemNoteField'
+import { MediaEditor, MatchPicker } from './GameMedia'
 import type { Actions } from './FutabaShell'
 import { Cover, Rows, Data } from './Views'
 import { get, post, remove, patch, statuses, platforms, duration, type Detail } from './games'
 import { choices } from './Forms'
 export function GameDetail(a: Actions & { id: string }) {
+  // Qual editor está aberto: capa e fundo, trocar jogo, ou o menu de ações.
+  const [dialog, setDialog] = useState<null | 'media' | 'match'>(null)
+  const [menu, setMenu] = useState(false)
   const path = '/' + encodeURIComponent(a.id)
   return (
     <Data load={() => get<Detail>(path)}>
@@ -16,17 +22,58 @@ export function GameDetail(a: Actions & { id: string }) {
             <Button icon="edit" onClick={() => a.open({ kind: 'edit', game: g })}>
               Editar
             </Button>
+            <span style={{ position: 'relative' }}>
+              <IconButton icon="more" label="Mais ações do jogo" onClick={() => setMenu((v) => !v)} />
+              {menu && (
+                <Menu
+                  label="Ações do jogo"
+                  onClose={() => setMenu(false)}
+                  items={
+                    [
+                      { id: 'media', label: 'Capa e fundo', onSelect: () => setDialog('media') },
+                      { id: 'match', label: 'Trocar jogo (outro título do IGDB)', onSelect: () => setDialog('match') },
+                      {
+                        id: 'refresh',
+                        label: 'Buscar dados no IGDB',
+                        onSelect: () => a.run(() => post(path + '/refresh-metadata'), 'Dados atualizados'),
+                      },
+                    ] as MenuItem[]
+                  }
+                />
+              )}
+            </span>
           </div>
+          {dialog === 'media' && <MediaEditor game={g} run={a.run} close={() => setDialog(null)} />}
+          {dialog === 'match' && <MatchPicker game={g} run={a.run} close={() => setDialog(null)} />}
           <section className="ft-detail">
             <Cover game={g} />
             <div className="ft-stack">
               <small>{[g.release_year, ...(g.developers ?? [])].filter(Boolean).join(' · ')}</small>
               <h2>{g.title}</h2>
-              <strong>
-                {statuses[g.status]} · {platforms[g.platform_played]}
-                {g.completed_100 ? ' · 100% / 1000G' : ''}
-              </strong>
-              <Stars value={g.rating} />
+              <div className="ft-actions">
+                <Select
+                  aria-label="Status do jogo"
+                  value={g.status}
+                  onChange={(e) =>
+                    a.run(
+                      () => patch(path, { status: e.target.value }),
+                      'Status: ' + statuses[e.target.value as keyof typeof statuses],
+                      undefined,
+                      () => a.run(() => patch(path, { status: g.status }), 'Status desfeito'),
+                    )
+                  }
+                >
+                  {choices(statuses)}
+                </Select>
+                <small>
+                  {platforms[g.platform_played]}
+                  {g.completed_100 ? ' · 100% / 1000G' : ''}
+                </small>
+              </div>
+              <RateInput
+                value={g.rating ?? 0}
+                onChange={(v) => a.run(() => patch(path, { rating: v || null }), v ? 'Nota salva' : 'Nota removida')}
+              />
               <div className="ft-actions">
                 <Button
                   variant="primary"
@@ -80,18 +127,14 @@ export function GameDetail(a: Actions & { id: string }) {
             <p>{g.overview}</p>
             <small>{g.tags?.map((t) => '#' + t).join(' ')}</small>
           </div>
-          {g.review && (
-            <section>
-              <SectionHeader title="Resenha" />
-              <p>{g.review}</p>
-            </section>
-          )}
-          {g.notes && (
-            <section>
-              <SectionHeader title="Anotações" />
-              <p>{g.notes}</p>
-            </section>
-          )}
+          <section>
+            <SectionHeader title="Resenha" />
+            <ItemNoteField agent="futaba" type="game" id={g.id} section="resenha" label="Resenha" placeholder="O que esse jogo deixou em você?" />
+          </section>
+          <section>
+            <SectionHeader title="Anotações" />
+            <ItemNoteField agent="futaba" type="game" id={g.id} section="anotacoes" label="Anotações sobre o jogo" placeholder="Soltas, só suas: dicas, builds, onde parou. A anotação de cada sessão fica em Diário." />
+          </section>
           <details>
             <summary>Runs · Atual {g.current_cycle ?? 1}</summary>
             {game_runs?.map((r) => (

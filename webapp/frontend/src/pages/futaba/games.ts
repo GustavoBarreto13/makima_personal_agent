@@ -37,6 +37,8 @@ export type Game = {
   via_gamepass: boolean
   release_date?: string
   release_year?: number
+  date_started?: string
+  date_finished?: string
   cover_url?: string
   backdrop_url?: string
   total_minutes: number

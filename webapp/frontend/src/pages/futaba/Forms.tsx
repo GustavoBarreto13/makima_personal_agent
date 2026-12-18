@@ -354,6 +354,9 @@ export function Session({
 }
 export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) {
   const [release, setRelease] = useState(g.release_date ?? '')
+  // Datas em que o jogo foi começado/terminado (a troca de status preenche sozinha; aqui dá para corrigir).
+  const [started, setStarted] = useState(g.date_started ?? '')
+  const [finished, setFinished] = useState(g.date_finished ?? '')
   const [rating, rate] = useState(g.rating ?? 0)
   // Quem indicou o jogo (Komi): carregado da ficha; `null` = ainda carregando (não enviar nada).
   const [original, setOriginal] = useState<PersonOption[] | null>(null)
@@ -405,6 +408,8 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
           for (const field of ['liked', 'via_gamepass', 'completed_100'] as const)
             if (data.has(field) !== !!g[field]) changes[field] = data.has(field)
           if (rating !== (g.rating ?? 0)) changes.rating = rating || null
+          if (started !== (g.date_started ?? '')) changes.date_started = started
+          if (finished !== (g.date_finished ?? '')) changes.date_finished = finished
           if (read('price') !== String(g.price_paid ?? ''))
             changes.price_paid = read('price') ? Number(read('price')) : null
           // Só envia as pessoas se a lista original carregou e algo mudou.
@@ -441,6 +446,16 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
           </label>
         </div>
         <RateInput value={rating} onChange={rate} />
+        <div className="ft-pair">
+          <div>
+            Comecei em
+            <DatePicker value={started} onChange={setStarted} />
+          </div>
+          <div>
+            Terminei em
+            <DatePicker value={finished} onChange={setFinished} />
+          </div>
+        </div>
         <div className="ft-actions">
           {(['liked', 'completed_100', 'via_gamepass'] as const).map((key, i) => (
             <label key={key}>

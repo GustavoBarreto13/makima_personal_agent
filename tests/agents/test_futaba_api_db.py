@@ -175,3 +175,65 @@ def test_hub_summary_today_e_busca_global_incluem_a_futaba(api):
     achados = api.get("/api/hub/search", params={"q": "hollow"})
     assert achados.status_code == 200
     assert "Hollow Knight" in achados.text and "/games#jogo/" in achados.text
+
+
+# 1x1 PNG válido (assinatura + dados mínimos) para os testes de envio de imagem.
+_PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082")
+
+
+def test_foto_da_capa_e_do_fundo_ficam_no_banco_e_sao_servidas_sem_login(api):
+    """Envio de capa/fundo: validação por conteúdo, URL versionada, rota pública só de imagem e remoção."""
+    jogo = _novo(api, "Celeste")
+    r = api.post(f"/api/games/{jogo['id']}/image/cover", files={"file": ("c.png", _PNG, "image/png")})
+    assert r.status_code == 200, r.text
+    url = r.json()["game"]["cover_url"]
+    assert url.startswith(f"/media/games/{jogo['id']}/cover?v=")
+    # a rota pública devolve os mesmos bytes, com tipo e cache corretos
+    img = api.get(url)
+    assert img.status_code == 200 and img.content == _PNG and img.headers["content-type"] == "image/png"
+    assert "immutable" in img.headers["cache-control"]
+    # fundo é independente da capa
+    assert api.post(f"/api/games/{jogo['id']}/image/backdrop", files={"file": ("b.png", _PNG, "image/png")}).status_code == 200
+    # o tipo vem do conteúdo: texto disfarçado de .png é recusado; tipo e jogo inválidos também
+    assert api.post(f"/api/games/{jogo['id']}/image/cover", files={"file": ("x.png", b"nao sou imagem", "image/png")}).status_code == 400
+    assert api.post(f"/api/games/{jogo['id']}/image/capa", files={"file": ("c.png", _PNG, "image/png")}).status_code == 400
+    assert api.post("/api/games/nao-existe/image/cover", files={"file": ("c.png", _PNG, "image/png")}).status_code == 404
+    # acima de 2 MB é recusado
+    grande = _PNG + b"\0" * (2 * 1024 * 1024)
+    assert api.post(f"/api/games/{jogo['id']}/image/cover", files={"file": ("g.png", grande, "image/png")}).status_code == 400
+    # remover limpa o endereço e a imagem
+    assert api.delete(f"/api/games/{jogo['id']}/image/cover").json()["game"]["cover_url"] is None
+    assert api.get(url).status_code == 404
+    assert api.get(f"/media/games/{jogo['id']}/cover").status_code == 404
+
+
+def test_trocar_jogo_reescreve_so_o_catalogo_e_recusa_igdb_repetido(api):
+    """"Trocar jogo": mantém nota/sessões/resenha, troca o catálogo; recusa IGDB de outro jogo do catálogo."""
+    from agents.db import run_dml
+    errado, outro = _novo(api, "Hades 2"), _novo(api, "Hades")
+    api.patch(f"/api/games/{errado['id']}", json={"review": "Gostei", "rating": 4.5})
+    run_dml("UPDATE games SET igdb_id = 111 WHERE id = %s", (outro["id"],))
+    # IGDB já usado por 'Hades': recusa e diz qual é
+    r = api.post(f"/api/games/{errado['id']}/match", json={"igdb_id": 111})
+    assert r.status_code == 400 and "Hades" in r.text
+    meta = {"igdb_id": 222, "title": "Hades II", "developers": ["Supergiant"], "genres": ["Roguelike"], "overview": "Nova sinopse", "cover_url": "https://x/c.jpg"}
+    with patch("agents.futaba.tools.fetch_igdb_by_id", return_value=meta), patch("agents.futaba.tools.enrich_game_metadata", return_value=meta):
+        ok = api.post(f"/api/games/{errado['id']}/match", json={"igdb_id": 222})
+    assert ok.status_code == 200, ok.text
+    g = ok.json()["game"]
+    assert g["igdb_id"] == 222 and g["developers"] == ["Supergiant"] and g["overview"] == "Nova sinopse"
+    assert g["review"] == "Gostei" and g["rating"] == 4.5          # o que é seu não muda
+    # IGDB fora do ar: falha e o jogo continua com o IGDB que tinha
+    with patch("agents.futaba.tools.fetch_igdb_by_id", return_value=None):
+        assert api.post(f"/api/games/{errado['id']}/match", json={"igdb_id": 333}).status_code == 400
+    assert api.get(f"/api/games/{errado['id']}").json()["game"]["igdb_id"] == 222
+
+
+def test_datas_de_inicio_e_fim_editaveis_e_limpaveis(api):
+    jogo = _novo(api, "Hollow Knight")
+    r = api.patch(f"/api/games/{jogo['id']}", json={"date_started": "2026-11-01", "date_finished": "2026-12-05"})
+    g = r.json()["game"]
+    assert g["date_started"] == "2026-11-01" and g["date_finished"] == "2026-12-05"
+    g = api.patch(f"/api/games/{jogo['id']}", json={"date_finished": None}).json()["game"]
+    assert g["date_started"] == "2026-11-01" and g["date_finished"] is None
+    assert api.patch(f"/api/games/{jogo['id']}", json={"date_started": "ontem?"}).status_code == 400

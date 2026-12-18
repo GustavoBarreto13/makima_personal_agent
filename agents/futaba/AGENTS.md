@@ -18,6 +18,8 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 
 ## Contratos relevantes (fechamento da 083)
 
+- Edição da ficha: `set_game_image`/`clear_game_image`/`get_game_image` (tabela `game_images`, BYTEA, ≤2 MB, tipo pelo conteúdo) e `match_game_to_igdb` ("Trocar jogo"); `patch_game` aceita `date_started`/`date_finished` (vazio limpa).
+
 - `patch_game` valida tudo em memória e aplica num único `UPDATE` + `sync_people` (uma transação); aceita `recommender_person_ids`/`recommender_person_names` (0 matches → erro com `resolution`, várias → desambiguar).
 - `add_game`/`update_play_log` aceitam `*_person_names`; `list_games(limit, offset)` devolve `total`/`offset`; `reorder_list(list_id, game_ids)` é atômico.
 - `build_stats_payload` segue o `StatsPayload` do DS (sem streaks nem "relíquias" por acessibilidade cognitiva); ano em andamento compara com o mesmo trecho do ano anterior.

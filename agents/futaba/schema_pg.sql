@@ -176,3 +176,14 @@ CREATE TABLE IF NOT EXISTS steam_sync_state (
     last_error TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Imagens enviadas pelo usuário (capa e fundo). Ficam no banco, e não em disco, porque o container
+-- web não tem volume de uploads: arquivos em disco sumiriam a cada redeploy.
+CREATE TABLE IF NOT EXISTS game_images (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('cover', 'backdrop')),
+    mime TEXT NOT NULL,
+    data BYTEA NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (game_id, kind)
+);

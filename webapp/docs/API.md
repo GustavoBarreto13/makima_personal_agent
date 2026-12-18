@@ -1294,3 +1294,5 @@ o Kuma fala direto com o Hermes na rede interna.
 
 Todas as rotas exigem `require_user`. Principais: `GET /api/games?limit&offset` (devolve `total`), `POST /api/games`, `PATCH /api/games/{id}` (transacional; `recommender_person_ids|names`), `POST /api/games/logs` (`person_ids|person_names`), `PATCH|DELETE /api/games/logs/{id}` + `/restore`, runs, cofre, favoritos, listas (`PUT /lists/{id}/order` com `{game_ids}`), `GET /api/games/stats?year&month` (`StatsPayload`; `month` 1–12), `GET /api/games/sync/status` e `POST /api/games/sync/{steam|xbox}` (sincronização manual). Hub: jogos em andamento em `/api/hub/summary`, fonte "Jogos" em `/api/hub/search`.
 
+Edição da ficha: `POST /api/games/{id}/match` (`{igdb_id}` — "Trocar jogo"; 400 se outro jogo já usa esse IGDB), `POST|DELETE /api/games/{id}/image/{cover|backdrop}` (multipart `file`; JPEG/PNG/WebP ≤ 2 MB, tipo validado pelo conteúdo; guarda em `game_images` e aponta `cover_url`/`backdrop_url` para `/media/games/{id}/{kind}?v=…`) e `GET /media/games/{id}/{cover|backdrop}` (**pública**, só imagem, cache imutável — o `<img>` do app não manda token). `PATCH` aceita `date_started`/`date_finished` (vazio limpa).
+
