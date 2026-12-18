@@ -49,6 +49,22 @@ def test_igdb_offline_returns_empty(monkeypatch):
         assert metadata.search_igdb("Hades") == []
 
 
-def test_hltb_timeout_returns_none():
-    with patch("agents.futaba.metadata.requests.post", side_effect=TimeoutError("5s timeout")):
-        assert metadata.fetch_hltb_hours("Hades") is None
+def test_time_to_beat_vem_do_igdb_em_horas(monkeypatch):
+    """Segundos do IGDB viram horas; sem id ou sem dado devolve None, sem lançar."""
+    linha = [{"hastily": 36000, "normally": 72000, "completely": 0}]
+    with patch("agents.futaba.metadata._igdb_post", return_value=linha) as post:
+        res = metadata.fetch_time_to_beat(1942)
+    assert res == {"hltb_main_hours": 10.0, "hltb_extra_hours": 20.0, "hltb_completionist_hours": None}
+    assert "game_id = 1942" in post.call_args.args[1]
+    assert metadata.fetch_time_to_beat(None) is None
+    with patch("agents.futaba.metadata._igdb_post", return_value=[]):
+        assert metadata.fetch_time_to_beat(1942) is None
+
+
+def test_enrich_junta_igdb_e_tempo_para_zerar():
+    with patch("agents.futaba.metadata.fetch_igdb_by_id", return_value={"igdb_id": 7, "title": "Hades"}), patch(
+        "agents.futaba.metadata.fetch_time_to_beat", return_value={"hltb_main_hours": 20.0}
+    ) as ttb:
+        meta = metadata.enrich_game_metadata(title="Hades", igdb_id=7)
+    ttb.assert_called_once_with(7)
+    assert meta["hltb_main_hours"] == 20.0 and meta["title"] == "Hades"

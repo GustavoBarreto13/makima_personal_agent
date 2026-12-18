@@ -6,7 +6,7 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 
 - `schema_pg.sql` / `schema.py`: 9 tabelas PostgreSQL idempotentes com `ensure_schema()` sob advisory lock (`830_001`).
 - `models_pure.py`: Motor puro (sem banco/rede) — normalização, `total_minutes` híbrido (`GREATEST(steam + xbox, manual)`), `R$/h`, validação de nota (`0.5–5.0` passo `0.5`), transições de status/`100%`, datas em `America/Sao_Paulo` e roleta do Backlog.
-- `metadata.py`: Cliente IGDB v4 (Twitch OAuth `client_credentials` em memória) + HowLongToBeat best-effort (timeout 5s).
+- `metadata.py`: Cliente IGDB v4 (Twitch OAuth `client_credentials` em memória) + tempo para zerar via `game_time_to_beats` do próprio IGDB (o HowLongToBeat passou a exigir desafio anti-robô; colunas seguem `hltb_*`: história=`hastily`, extras=`normally`, completo=`completely`) — (timeout 5s).
 - `tools.py`: Resolução de identidade multi-loja (`_resolve_game_identity`), CRUD, status/`100%`, sessões, Runs/NG+, Cofre, listas, tags, favoritos (max 4), `get_home`, `pick_backlog_game`, `get_upcoming_releases`, `create_game_reminder`.
 - `tools_stats.py`: `build_stats_payload` (puro) + `get_stats_payload` (`StatsPayload`) + `get_game_stats` (MCP).
 - `steam_sync.py`: Sync delta da Steam Web API + conquistas (`steam_sync_state`).

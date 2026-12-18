@@ -1,8 +1,8 @@
-"""Cliente de metadados da Futaba: IGDB v4 (Twitch OAuth) + HowLongToBeat (best-effort).
+"""Cliente de metadados da Futaba: IGDB v4 (Twitch OAuth), com o tempo para zerar (``game_time_to_beats``).
 
 - Credenciais IGDB vêm exclusivamente de ``TWITCH_CLIENT_ID`` e ``TWITCH_CLIENT_SECRET``.
 - Token OAuth ``client_credentials`` fica cacheado em memória com renovação automática.
-- HowLongToBeat usa timeout curto (5s) e nunca lança exceção que bloqueie o catálogo.
+- O tempo para zerar também vem do IGDB e nunca lança exceção que bloqueie o catálogo.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 IGDB_BASE_URL = "https://api.igdb.com/v4"
-HLTB_SEARCH_URL = "https://howlongtobeat.com/api/search"
 
 
 # Marcas e sufixos que as lojas (Steam/Xbox) colocam no nome e que o IGDB não conhece.
@@ -253,72 +252,47 @@ def fetch_igdb_by_steam_appid(steam_appid: int) -> dict[str, Any] | None:
     return fetch_igdb_by_id(int(game_id))
 
 
-def fetch_hltb_hours(title: str) -> dict[str, Any] | None:
-    """Busca estimativas de duração no HowLongToBeat (best-effort, timeout 5s).
+def _seconds_to_hours(value: Any) -> float | None:
+    """Converte segundos em horas com 1 casa; vazio, zero, lixo ou tempo absurdo viram ``None``.
 
-    Nunca lança exceção: retorna ``None`` em qualquer erro de rede/parse.
+    O teto de 5000 h protege a coluna (NUMERIC(6,1)): o IGDB tem registros de jogos "infinitos"
+    com milhares de horas enviados por usuários, que só estragariam as estatísticas.
+
+    Example:
+        >>> _seconds_to_hours(3600), _seconds_to_hours(0), _seconds_to_hours(10**9)
+        (1.0, None, None)
     """
-    q = (title or "").strip()
-    if not q:
-        return None
     try:
-        payload = {
-            "searchType": "games",
-            "searchTerms": q.split(),
-            "searchPage": 1,
-            "size": 5,
-            "searchOptions": {
-                "games": {
-                    "userId": 0,
-                    "platform": "",
-                    "sortCategory": "popular",
-                    "rangeCategory": "main",
-                    "rangeTime": {"min": None, "max": None},
-                    "gameplay": {"perspective": "", "flow": "", "genre": ""},
-                    "rangeYear": {"min": "", "max": ""},
-                    "modifier": "",
-                },
-                "users": {"sortCategory": "postcount"},
-                "lists": {"sortCategory": "follows"},
-                "filter": "",
-                "sort": 0,
-                "randomizer": 0,
-            },
-        }
-        headers = {
-            "User-Agent": "Mozilla/5.0 (compatible; MakimaFutaba/1.0)",
-            "Referer": "https://howlongtobeat.com/",
-            "Origin": "https://howlongtobeat.com",
-            "Content-Type": "application/json",
-        }
-        resp = requests.post(HLTB_SEARCH_URL, json=payload, headers=headers, timeout=5)
-        resp.raise_for_status()
-        data = resp.json()
-        items = data.get("data") or []
-        if not items:
-            return None
-
-        alvo = _norm(q)
-        chosen = items[0]
-        for item in items:
-            if _norm(item.get("game_name")) == alvo:
-                chosen = item
-                break
-
-        def _sec_to_hours(val: Any) -> float | None:
-            if not val or float(val) <= 0:
-                return None
-            return round(float(val) / 3600.0, 1)
-
-        return {
-            "hltb_id": int(chosen["game_id"]) if chosen.get("game_id") is not None else None,
-            "hltb_main_hours": _sec_to_hours(chosen.get("comp_main")),
-            "hltb_extra_hours": _sec_to_hours(chosen.get("comp_plus")),
-            "hltb_completionist_hours": _sec_to_hours(chosen.get("comp_100")),
-        }
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Futaba HLTB: falha best-effort para %r: %s", title, exc)
+        hours = float(value) / 3600.0 if value else 0.0
+    except (TypeError, ValueError):
         return None
+    return round(hours, 1) if 0 < hours <= 5000 else None
+
+
+def fetch_time_to_beat(igdb_id: int | None) -> dict[str, Any] | None:
+    """Busca o tempo de jogo no próprio IGDB (``game_time_to_beats``), em horas.
+
+    Substitui o HowLongToBeat, que passou a exigir um desafio de JavaScript anti-robô. As colunas
+    continuam com os nomes ``hltb_*`` por compatibilidade: ``hltb_main_hours`` = só a história
+    (``hastily``), ``hltb_extra_hours`` = jogada normal (``normally``) e ``hltb_completionist_hours``
+    = completar tudo (``completely``). Nunca lança exceção: sem dado, devolve ``None``.
+
+    Example:
+        >>> fetch_time_to_beat(None) is None
+        True
+    """
+    if not igdb_id:
+        return None
+    rows = _igdb_post("game_time_to_beats", f"fields hastily,normally,completely,count; where game_id = {int(igdb_id)}; limit 1;")
+    if not rows:
+        return None
+    row = rows[0]
+    result = {
+        "hltb_main_hours": _seconds_to_hours(row.get("hastily")),
+        "hltb_extra_hours": _seconds_to_hours(row.get("normally")),
+        "hltb_completionist_hours": _seconds_to_hours(row.get("completely")),
+    }
+    return result if any(v is not None for v in result.values()) else None
 
 
 def enrich_game_metadata(
@@ -352,10 +326,9 @@ def enrich_game_metadata(
     if igdb_data:
         meta.update(igdb_data)
 
-    hltb_title = meta.get("title") or title
-    if hltb_title:
-        hltb = fetch_hltb_hours(hltb_title)
-        if hltb:
-            meta.update({k: v for k, v in hltb.items() if v is not None})
+    # Tempo para zerar vem do IGDB, pelo id do jogo (o HowLongToBeat saiu do ar para robôs).
+    tempo = fetch_time_to_beat(meta.get("igdb_id"))
+    if tempo:
+        meta.update({k: v for k, v in tempo.items() if v is not None})
 
     return meta
