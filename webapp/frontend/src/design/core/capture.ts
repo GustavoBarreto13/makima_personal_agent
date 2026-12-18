@@ -48,6 +48,8 @@ export interface CaptureOptions {
   dateDirection?: 'future' | 'past'
   /** Aceita hora sem data ("18h"), assumindo hoje. Padrão false (paridade com a Kaguya). */
   orphanTime?: boolean
+  /** Sessões de jogo aceitam 2h30 como duração, em vez de hora do dia. */
+  hoursAsDuration?: boolean
   /** Data de hoje (testes). Padrão: relógio local. */
   today?: string
 }
@@ -202,6 +204,23 @@ export function createCaptureParser(opts: CaptureOptions): (text: string) => Cap
       if (rules.has('sets') && (x = /^(\d+)x(\d+)$/i.exec(t))) { fields.sets = [Number(x[1]), Number(x[2])]; claim(i, 'quantity'); continue }
       if (rules.has('load') && (x = /^(\d+(?:[.,]\d+)?)kg$/i.exec(t))) { fields.load = num(x[1]); claim(i, 'quantity'); continue }
       if (rules.has('distance') && (x = /^(\d+(?:[.,]\d+)?)km$/i.exec(t))) { fields.distance = num(x[1]); claim(i, 'quantity'); continue }
+      if (opts.hoursAsDuration && rules.has('duration')) {
+        // "2h30", "2h", "1,5h": horas (podem ser fracionadas).
+        if ((x = /^(\d+)h([0-5]?\d)?$/i.exec(t))) {
+          fields.duration = Number(x[1]) * 60 + Number(x[2] || 0)
+          claim(i, 'duration')
+          // "2h 20min": os minutos soltos logo depois somam às horas.
+          const next = free(i + 1) ? /^(\d+)(?:min|')$/i.exec(words[i + 1].text) : null
+          if (next && !x[2]) { fields.duration += Number(next[1]); claim(i + 1, 'duration') }
+          continue
+        }
+        if ((x = /^(\d+[.,]\d+)h$/i.exec(t))) { fields.duration = Math.round(num(x[1]) * 60); claim(i, 'duration'); continue }
+        // "90 min" / "90 minutos": número solto seguido da palavra de unidade.
+        if (/^\d+$/.test(t) && free(i + 1) && /^(?:min|mins|minutos?)$/i.test(words[i + 1].text)) {
+          fields.duration = Number(t); claim(i, 'duration'); claim(i + 1, 'duration')
+          continue
+        }
+      }
       if (rules.has('duration') && (x = /^(\d+)(?:min|')$/i.exec(t))) { fields.duration = Number(x[1]); claim(i, 'duration'); continue }
       if (rules.has('amount')) {
         if ((x = /^R\$(\d+(?:[.,]\d+)?)$/i.exec(t))) { fields.amount = num(x[1]); claim(i, 'amount'); continue }

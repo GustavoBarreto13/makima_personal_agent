@@ -38,6 +38,7 @@ const base = [
   // Spec 076 — fontes de escrita da Violet: roteiro (máquina de escrever) e cursiva (à mão).
   decl('font-script', t.font.script),
   decl('font-hand', t.font.hand),
+  decl('font-phantom', t.font.phantom),
   // Entradas do acento. [data-agent] sobrescreve h, c e ladj.
   decl('accent-h', t.accent.default.h),
   decl('accent-c', t.accent.default.c),

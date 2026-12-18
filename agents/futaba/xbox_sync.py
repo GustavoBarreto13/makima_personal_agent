@@ -161,7 +161,8 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
         if existing:
             gid = existing["id"]
             prev_xbox_min = int(existing.get("xbox_minutes") or 0)
-            delta = xbox_min - prev_xbox_min
+            # Um jogo ligado pela primeira vez pode já ter horas históricas.
+            delta = xbox_min - prev_xbox_min if existing.get("xbox_title_id") else 0
             new_plat = existing.get("platform_played") or plat
             if new_plat == "steam":
                 new_plat = "ambos"
@@ -204,7 +205,7 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
             updated += 1
         else:
             gid = str(uuid.uuid4())
-            delta = xbox_min
+            delta = 0
             meta = enrich_game_metadata(title=name) if full else {}
             status_inicial = "jogando" if (xbox_min > 0 or ach_unlocked > 0) else "biblioteca"
             run_dml(

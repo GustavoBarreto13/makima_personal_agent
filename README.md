@@ -86,6 +86,7 @@ Painel em `makima.gusstavo42-vps.cloud`, com login Google restrito ao e-mail do 
 | `/tasks` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
 | `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo interativo de notas e tags, **blocos de código com cor e editor em tela cheia, diagramas Mermaid, fórmulas e notas de desenho (Excalidraw)** |
 | `/books` · `/movies` · `/animes` · `/series` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
+| `/games` | Futaba · Catálogo de jogos, sessões, backlog, listas, lançamentos e estatísticas |
 | `/people` | Pessoas, Memória, aniversários, anotações e contatos |
 | `/journal` | Diário: escrever, Arquivo, Cartas, Não ditos, Emoções, Refletir, Insights, Conselho do Dia |
 | `/travel` | Viagens: roteiro, mobilidade, checklist, orçamento |

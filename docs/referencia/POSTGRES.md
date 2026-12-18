@@ -2438,10 +2438,10 @@ Colunas novas em `kurisu_notes` (adicionadas por `ALTER … IF NOT EXISTS`; a mi
 `[Rótulo](agente:tipo:id)` extraídos do texto (mesmo padrão de `journal_refs`). PK `(note_id → kurisu_notes ON DELETE CASCADE, agent, entity_type, entity_id)`, `label`; índice por `(agent, entity_type, entity_id)`.
 
 ### `kurisu_meta`
-`(key, value)` — guarda `schema_version` (hoje 5); as subidas de versão rodam uma vez sob lock.
+`(key, value)` — guarda `schema_version` (hoje 12); as subidas de versão rodam uma vez sob lock.
 
 ### `kurisu_note_entities`
-Ligação entre uma nota e o item de agente de que ela é o texto (fatia 3). `note_id` → `kurisu_notes` ON DELETE CASCADE; `agent`, `entity_type`, `entity_id` (TEXT). **Dois únicos:** `(agent, entity_type, entity_id)` (um item tem uma nota) e `note_id` (uma nota serve a um item). `created_at`. Nota na lixeira mantém o vínculo (nada é criado por cima).
+Ligação entre uma nota e o item de agente de que ela é o texto (fatia 3). `note_id` → `kurisu_notes` ON DELETE CASCADE; `agent` (CHECK: `frieren`/`akane`/`marin`/`mai`/`komi`/`futaba`), `entity_type` (CHECK: `book`/`movie`/`anime`/`series`/`person`/`game`), `entity_id` (TEXT). A **migração v12** troca os dois CHECKs para aceitar `futaba`/`game` (spec 083) — idempotente, roda sob o lock do schema. **Dois únicos:** `(agent, entity_type, entity_id)` (um item tem uma nota) e `note_id` (uma nota serve a um item). `created_at`. Nota na lixeira mantém o vínculo (nada é criado por cima).
 
 ### `kurisu_entity_sync_log`
 Últimos resultados do espelhamento nota ↔ agente, para a faixa do item mostrar o último erro. `id`, `note_id` → `kurisu_notes` ON DELETE CASCADE, `agent`, `entity_id`, `direction` (`note_to_agent`/`agent_to_note`), `ok`, `message`, `created_at`; guarda as 10 últimas por nota.

@@ -83,4 +83,18 @@ describe('shareSearchText / shareDeepLink / resolveShare', () => {
     expect(imdb.kind === 'choose' && imdb.options.map((o) => o.label)).toEqual(['Filme', 'Série'])
     expect(resolveShare('https://exemplo.com/x')).toEqual({ kind: 'unknown' })
   })
+
+  it('links da loja Steam vão para a Futaba (jogos) e abrem a busca pelo nome', () => {
+    const l = parseSharedLink('Joga isso: https://store.steampowered.com/app/1245620/ELDEN_RING/')!
+    expect(l).toMatchObject({ agents: ['futaba'], provider: 'steam', kind: 'game', id: '1245620' })
+    expect(shareSearchText(l)).toBe('ELDEN RING')
+    const deep = shareDeepLink(l, 'futaba')
+    expect(deep).toBe('makima://futaba/compartilhar/elden-ring')
+    // O deep link chega no shell da Futaba como #compartilhar/<busca>
+    expect(parseDeepLink(deep)).toBe('/games#compartilhar/elden-ring')
+  })
+
+  it('Steam sem número de app não é reconhecido', () => {
+    expect(parseSharedLink('https://store.steampowered.com/app/abc/Jogo')).toBeNull()
+  })
 })

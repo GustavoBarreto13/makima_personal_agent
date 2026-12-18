@@ -7,7 +7,7 @@
 // Função pura (sem rede): só olha o endereço. Resolver o título/ano do item é trabalho dos
 // agentes, depois, usando o `id` devolvido aqui.
 
-export type ShareAgent = 'akane' | 'mai' | 'marin' | 'frieren'
+export type ShareAgent = 'akane' | 'mai' | 'marin' | 'frieren' | 'futaba'
 
 export interface SharedLink {
   /**
@@ -101,6 +101,11 @@ export function parseSharedLink(text: string): SharedLink | null {
     if (id) return make(['frieren'], 'googlebooks', 'book', id)
   }
 
+  // Steam: store.steampowered.com/app/<id>/<Nome_do_Jogo>/ → Futaba (jogos)
+  if (host === 'store.steampowered.com' && parts[0] === 'app' && /^\d+$/.test(parts[1] ?? '')) {
+    return make(['futaba'], 'steam', 'game', parts[1])
+  }
+
   return null
 }
 
@@ -135,6 +140,8 @@ export function shareSearchText(link: SharedLink): string {
   switch (link.provider) {
     case 'letterboxd': return link.kind === 'film' ? humanize(link.id) : ''
     case 'tmdb': return humanize((parts[1] ?? '').replace(/^\d+-?/, ''))
+    // Steam traz o nome no 3º trecho: /app/<id>/<Nome_do_Jogo>
+    case 'steam': return humanize(parts[2] ?? '')
     case 'mal':
     case 'anilist': return humanize(parts[2] ?? '')
     default: return ''
@@ -160,7 +167,7 @@ export type ShareAction =
   | { kind: 'choose'; options: { agent: ShareAgent; label: string; link: string }[] }
   | { kind: 'unknown' }
 
-const AGENT_LABEL: Record<ShareAgent, string> = { akane: 'Filme', mai: 'Série', marin: 'Anime', frieren: 'Livro' }
+const AGENT_LABEL: Record<ShareAgent, string> = { akane: 'Filme', mai: 'Série', marin: 'Anime', frieren: 'Livro', futaba: 'Jogo' }
 
 /**
  * Decide o destino de um texto compartilhado: abre direto (um único agente possível), pergunta

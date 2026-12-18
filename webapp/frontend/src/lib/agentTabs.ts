@@ -6,6 +6,7 @@ export const AGENT_TABS = {
   nami:    { title: 'Nami',    icon: '/favicon-nami.png' },
   frieren: { title: 'Frieren', icon: '/favicon-frieren.png' },
   marin:   { title: 'Marin',   icon: '/favicon-marin.png' },
+  futaba:  { title: 'Futaba', icon: '/favicon-futaba.png' },
   mai:     { title: 'Mai',     icon: '/favicon-mai.png' },
   komi:    { title: 'Komi',    icon: '/favicon-komi.png' },
   violet:  { title: 'Violet',  icon: '/favicon-violet.png' },

@@ -42,6 +42,7 @@ class SessionTable:
     prefer: str = ""        # trecho de ORDER BY que vem antes de created_at (ex.: "(source = 'mal_sync'),")
     on_write: Callable[[object, str], None] | None = None   # chamado (cur, item_id) antes de gravar
     labels: Callable[[object, list], dict] | None = None    # (cur, ids das linhas) -> {id: rótulo}; sem ele não há rótulo
+    active_filter: str = ""  # SQL fixo da ponte, para tabelas com exclusão lógica
 
 
 def label_key(label: str | None) -> str:
@@ -86,7 +87,7 @@ def snapshot_sessions(cur, spec: SessionTable, item_id: str) -> list[tuple]:
     """Sessões com texto do item, já agrupadas por (dia, rótulo) — o que a ponte põe em ``snapshot["sessions"]``."""
     cur.execute(
         f"SELECT id, {spec.date_col}::text AS date, {spec.text_col} AS text FROM {spec.table} "  # noqa: S608
-        f"WHERE {spec.fk} = %s AND {spec.text_col} IS NOT NULL AND btrim({spec.text_col}) <> '' "
+        f"WHERE {spec.fk} = %s {spec.active_filter} AND {spec.text_col} IS NOT NULL AND btrim({spec.text_col}) <> '' "
         f"ORDER BY {spec.date_col}, created_at, id",
         (item_id,),
     )
@@ -103,7 +104,7 @@ def apply_sessions(cur, spec: SessionTable, item_id: str, sessions: list, explic
     warnings: list[str] = []
     for s in sessions:
         cur.execute(
-            f"SELECT id, {spec.text_col} AS text FROM {spec.table} WHERE {spec.fk} = %s AND {spec.date_col} = %s "  # noqa: S608
+            f"SELECT id, {spec.text_col} AS text FROM {spec.table} WHERE {spec.fk} = %s AND {spec.date_col} = %s {spec.active_filter} "  # noqa: S608
             f"ORDER BY {spec.prefer} created_at, id",
             (item_id, s.date),
         )

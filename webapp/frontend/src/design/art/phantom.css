@@ -1,0 +1,4 @@
+.ds-app[data-ds-art="phantom"] {
+  --ds-font-title: var(--ds-font-phantom);
+  --ds-r-xl: var(--ds-r-md);
+}

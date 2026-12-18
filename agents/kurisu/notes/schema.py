@@ -35,7 +35,7 @@ _ADVISORY_KEY = 780_001
 # 9 = fatia 7a: `kurisu_folder_prefs` (ordem + espaço Trabalho/Pessoal por pasta) e `kurisu_tag_prefs` (ordem das tags), só tabelas novas.
 # 10 = cores do texto/fundo: título, prévia, palavras, busca e tags recalculados nas notas com etiqueta de cor.
 # 11 = `kurisu_word_log` (palavras escritas por dia, para o contador e a meta do dia), só tabela nova.
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0
@@ -129,6 +129,11 @@ def _migrate(conn, cur) -> None:
             for tag in d["tags"]:
                 cur.execute("INSERT INTO kurisu_note_tags (note_id, tag) VALUES (%s, %s) ON CONFLICT DO NOTHING", (note_id, tag))
         logger.info("Caderno: schema → 10, %s nota(s) com cor reindexada(s).", len(rows))
+    if version < 12:
+        cur.execute("ALTER TABLE kurisu_note_entities DROP CONSTRAINT IF EXISTS kurisu_note_entities_agent_check")
+        cur.execute("ALTER TABLE kurisu_note_entities ADD CONSTRAINT kurisu_note_entities_agent_check CHECK (agent IN ('frieren', 'akane', 'marin', 'mai', 'komi', 'futaba'))")
+        cur.execute("ALTER TABLE kurisu_note_entities DROP CONSTRAINT IF EXISTS kurisu_note_entities_entity_type_check")
+        cur.execute("ALTER TABLE kurisu_note_entities ADD CONSTRAINT kurisu_note_entities_entity_type_check CHECK (entity_type IN ('book', 'movie', 'anime', 'series', 'person', 'game'))")
     cur.execute(
         "INSERT INTO kurisu_meta (key, value) VALUES ('schema_version', %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
         (str(SCHEMA_VERSION),),

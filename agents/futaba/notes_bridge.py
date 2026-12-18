@@ -12,10 +12,45 @@ import logging
 import re
 from typing import Any
 
-from agents.db import run_select
-from agents.futaba.schema import ensure_schema
-
 logger = logging.getLogger(__name__)
+
+from agents.kurisu.notes.sections import ParsedItemNote
+from agents.kurisu.notes.session_sync import SessionTable, apply_sessions, snapshot_sessions
+
+AGENT = "futaba"
+TYPE = "game"
+FOLDER = "Jogos"
+WITH_REVIEW_SECTION = True
+WITH_NOTES_SECTION = True
+_SESSIONS = SessionTable("play_logs", "game_id", "played_date", "notes", active_filter="AND deleted = FALSE")
+
+
+def snapshot(cur, game_id: str) -> dict | None:
+    cur.execute("SELECT title, review, notes FROM games WHERE id = %s AND deleted = FALSE", (game_id,))
+    game = cur.fetchone()
+    if not game:
+        return None
+    return {"title": game["title"], "review": game["review"] or "", "notes": game["notes"] or "",
+            "sessions": snapshot_sessions(cur, _SESSIONS, game_id), "quotes": None}
+
+
+def apply(cur, game_id: str, parsed: ParsedItemNote, explicit: set[str]) -> list[str]:
+    cur.execute("SELECT review, notes FROM games WHERE id = %s AND deleted = FALSE", (game_id,))
+    game = cur.fetchone()
+    if not game:
+        return ["O jogo não existe mais na Futaba."]
+    for field, value, section in (("review", parsed.review, "resenha"), ("notes", parsed.notes, "anotacoes")):
+        if value is not None and (value.strip() or section in explicit) and value.strip() != (game[field] or "").strip():
+            cur.execute(f"UPDATE games SET {field} = %s, updated_at = NOW() WHERE id = %s", (value.strip() or None, game_id))
+    return apply_sessions(cur, _SESSIONS, game_id, parsed.sessions, explicit, noun="sessão", page="do jogo")
+
+
+def candidates(cur) -> list[str]:
+    cur.execute("""SELECT id FROM games g WHERE NOT deleted AND
+        (btrim(COALESCE(review, '')) <> '' OR btrim(COALESCE(notes, '')) <> '' OR
+         EXISTS (SELECT 1 FROM play_logs l WHERE l.game_id = g.id AND NOT l.deleted AND btrim(COALESCE(l.notes, '')) <> ''))
+        ORDER BY created_at, id""")
+    return [row["id"] for row in cur.fetchall()]
 
 
 def _safe_filename(title: str) -> str:
@@ -62,36 +97,10 @@ def render_game_markdown(
 
 def push_game_note(game_id: str) -> bool:
     """Sincroniza a nota canônica ``Jogos/<Título>.md`` na Kurisu em best-effort."""
-    ensure_schema()
-    games = run_select("SELECT * FROM games WHERE id = %s AND deleted = FALSE", (game_id,))
-    if not games:
-        return False
-    game = games[0]
-    logs = run_select(
-        """
-        SELECT * FROM play_logs
-        WHERE game_id = %s AND deleted = FALSE AND notes IS NOT NULL AND TRIM(notes) <> ''
-        ORDER BY played_date DESC, created_at DESC
-        """,
-        (game_id,),
-    )
-    if not (game.get("review") or game.get("notes") or logs):
-        return False
-
-    path = f"Jogos/{_safe_filename(game['title'])}.md"
-    content = render_game_markdown(game, logs)
     try:
-        from agents.kurisu.notes import service as notes_service
-
-        if hasattr(notes_service, "upsert_entity_note"):
-            notes_service.upsert_entity_note(
-                agent="futaba",
-                entity_type="game",
-                entity_id=game_id,
-                path=path,
-                content=content,
-            )
-            return True
+        from agents.kurisu.notes import entities
+        result = entities.push(AGENT, TYPE, str(game_id))
+        return result.get("status") == "ok" and not result.get("skipped", False)
     except Exception:  # noqa: BLE001
         logger.debug("Futaba notes_bridge: serviço de notas indisponível", exc_info=True)
     return False

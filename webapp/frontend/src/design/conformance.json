@@ -1,6 +1,7 @@
 {
   "$description": "Manifesto de conformidade por página. Lido pelo audit:design (scripts/lib/design-audit.mjs) e por conformance.ts. Status: legacy | migrating | conformant.",
   "statsRequired": {
+    "futaba": ["games", "hours", "sessions", "beaten", "completed_100", "avg_rating", "cost_per_hour", "ratings"],
     "frieren": [
       "books_started",
       "books_finished",
@@ -114,6 +115,27 @@
         ]
       },
       "detail": true,
+      "prefs": true,
+      "hotkeys": true,
+      "mobile": true
+    },
+    "futaba": {
+      "status": "migrating",
+      "surfaces": ["inicio", "catalogo", "diario", "backlog", "jogo", "listas", "estatisticas", "lancamentos"],
+      "dir": "src/pages/futaba",
+      "shell": "src/pages/futaba/FutabaShell.tsx",
+      "art": "phantom",
+      "appShell": true,
+      "hero": true,
+      "theme": true,
+      "icons": true,
+      "collections": ["futaba:catalog"],
+      "quickCapture": "games",
+      "stats": {
+        "page": true,
+        "metrics": ["games", "hours", "sessions", "beaten", "completed_100", "avg_rating", "cost_per_hour", "ratings", "genres", "studios", "franchises", "partners", "marathon"]
+      },
+      "detail": false,
       "prefs": true,
       "hotkeys": true,
       "mobile": true

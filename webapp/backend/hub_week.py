@@ -27,6 +27,7 @@ _CONTINUE = {
     "frieren": ("/books#livro/", "SELECT id,title,updated_at FROM books WHERE NOT deleted AND status='lendo'"),
     "marin": ("/animes#anime/", "SELECT id,title,updated_at FROM anime WHERE NOT deleted AND status='assistindo'"),
     "mai": ("/series", "SELECT id,title,updated_at FROM series WHERE NOT deleted AND status='assistindo'"),
+    "futaba": ("/games#jogo/", "SELECT id,title,updated_at FROM games WHERE NOT deleted AND status IN ('jogando','continuo')"),
     "kurisu": ("/kurisu#nota/", "SELECT id,title,updated_at FROM kurisu_notes WHERE deleted_at IS NULL"),
 }
 

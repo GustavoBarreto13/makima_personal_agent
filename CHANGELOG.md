@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Futaba — jogos (spec 083), fechamento:** pessoas da Komi na captura (`+Nome` resolve 0/1/várias, com cadastro ou escolha) e nas sessões/indicações; `patch_game` transacional; paginação sem teto de 500; reordenação atômica de listas (`PUT /api/games/lists/{id}/order`); sortear e "Jogar agora" com filtro de plataforma; botão "Sincronizar agora" por loja; Stats/Rewind no contrato `StatsPayload` (notas, estúdios, franquias, parceiros de co-op, maratona, comparação por ano/mês); dry-run do CSV compara com o catálogo; Futaba no Hoje, no "Continue de onde parou", na busca global e nos links compartilhados da Steam; calendário com teto por categoria (sessões não escondem lançamentos/marcos). Testes integrados com PostgreSQL descartável (Komi, Caderno, Steam/Xbox simulados, CSV, API, hub). Xbox real e APK não verificados.
+
 ### Changed
 - **Digest da Kaguya só do Hermes (spec 088):** a geração antiga via Gemini (`generate_suggestion`, `build_whatsapp_digest`), o script `send_kaguya_digest.py` e o job `kaguya_digest` do scheduler foram removidos; `kaguya_digest` é fixo em `hermes` (`MOTOR_KAGUYA_DIGEST` saiu do compose). A skill `digest-dia` foi reescrita para usar o plano já calculado (`agenda_engine`), o diário de ontem, o histórico das sugestões e o dia sem tarefa. Novo job `digest_outcomes` (03:50). Só no repositório: precisa de deploy e de copiar a skill para o Hermes.
 

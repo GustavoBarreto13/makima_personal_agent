@@ -57,6 +57,11 @@
   --ds-accent-c: 0.12;
 }
 
+[data-agent="futaba"] {
+  --ds-accent-h: 148;
+  --ds-accent-c: 0.17;
+}
+
 [data-agent="lucy"] {
   --ds-accent-h: 340;
   --ds-accent-c: 0.15;

@@ -163,8 +163,10 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
         if playtime == 0 and not include_unplayed:
             continue
 
-        prev_min = int(prev_snapshot.get(str(appid_int), 0))
-        delta = playtime - prev_min
+        # A primeira observação estabelece uma base histórica. Não há evidência
+        # de que as horas acumuladas tenham sido jogadas hoje.
+        previous = prev_snapshot.get(str(appid_int))
+        delta = playtime - int(previous) if previous is not None else 0
         new_snapshot[str(appid_int)] = playtime
 
         existing = _resolve_game_identity(

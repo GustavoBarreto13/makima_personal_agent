@@ -1,0 +1,177 @@
+"""API real da Futaba (`/api/games/*`) com PostgreSQL descartável: paginação, edição, listas, runs, cofre e Desfazer."""
+import os
+import uuid
+from unittest.mock import patch
+
+import pytest
+
+pytestmark = pytest.mark.skipif(not os.environ.get("FUTABA_TEST_DATABASE_URL"), reason="Banco descartável não configurado")
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """Cliente HTTP com login simulado, banco limpo e efeitos externos desligados."""
+    monkeypatch.setenv("DATABASE_URL", os.environ["FUTABA_TEST_DATABASE_URL"])
+    monkeypatch.setenv("DB_POOL_ENABLED", "false")
+    from fastapi.testclient import TestClient
+    from agents.db import run_dml
+    from agents.futaba import schema, tools
+    from agents.komi import schema as komi_schema
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    assert schema.ensure_schema(force=True) and komi_schema.ensure_schema(force=True)
+    run_dml("TRUNCATE person_links, play_logs, games, people, game_lists CASCADE")
+    run_dml("DELETE FROM xbox_sync_state")
+    run_dml("DELETE FROM steam_sync_state")
+    app.dependency_overrides[require_user] = lambda: {"email": "t@t"}
+    with patch.object(tools, "_touch_calendar"), patch.object(tools, "_push_note"):
+        yield TestClient(app)
+    app.dependency_overrides.pop(require_user, None)
+
+
+def _novo(api, titulo, **extra):
+    r = api.post("/api/games", json={"title": titulo, "enrich_metadata": False, **extra})
+    assert r.status_code == 200, r.text
+    return r.json()["game"]
+
+
+def test_paginacao_sem_teto_de_500(api):
+    from agents.db import run_dml
+
+    run_dml("INSERT INTO games (id, title, normalizado) SELECT 'g' || i, 'Jogo ' || lpad(i::text, 4, '0'), 'jogo ' || i FROM generate_series(1, 1203) i")
+    vistos, offset = [], 0
+    while True:
+        page = api.get(f"/api/games?limit=500&offset={offset}&sort=title").json()
+        assert page["total"] == 1203
+        vistos += [g["id"] for g in page["games"]]
+        offset += 500
+        if not page["games"] or len(vistos) >= page["total"]:
+            break
+    assert len(vistos) == 1203 and len(set(vistos)) == 1203      # nada repetido nem perdido entre páginas
+
+
+def test_patch_todos_os_campos_e_pessoas_pela_api(api):
+    from agents.db import run_dml
+
+    pid = str(uuid.uuid4())
+    run_dml("INSERT INTO people (id, name, normalizado) VALUES (%s, 'Ana', 'ana')", (pid,))
+    g = _novo(api, "Hades")
+    r = api.patch(f"/api/games/{g['id']}", json={"status": "jogando", "rating": 4.5, "liked": True, "price_paid": 30,
+                                                    "tags": ["roguelike"], "recommender_person_ids": [pid], "review": "bom"})
+    assert r.status_code == 200 and r.json()["game"]["status"] == "jogando"
+    detalhe = api.get(f"/api/games/{g['id']}").json()
+    assert [p["name"] for p in detalhe["recommenders"]] == ["Ana"]
+    # Nome inexistente → 400 com mensagem, nada alterado.
+    ruim = api.patch(f"/api/games/{g['id']}", json={"liked": False, "recommender_person_names": ["Zé"]})
+    assert ruim.status_code == 400 and "Não achei" in ruim.json()["detail"]
+    assert api.get(f"/api/games/{g['id']}").json()["game"]["liked"] is True
+
+
+def test_sessao_com_pessoas_aparece_na_ficha_e_edita(api):
+    from agents.db import run_dml
+
+    pid = str(uuid.uuid4())
+    run_dml("INSERT INTO people (id, name, normalizado) VALUES (%s, 'Bia', 'bia')", (pid,))
+    g = _novo(api, "It Takes Two")
+    log = api.post("/api/games/logs", json={"game_id": g["id"], "duration_minutes": 90, "person_ids": [pid]}).json()["log"]
+    assert api.get(f"/api/games/{g['id']}").json()["play_logs"][0]["people"][0]["name"] == "Bia"
+    api.patch(f"/api/games/logs/{log['id']}", json={"person_ids": []})
+    assert api.get(f"/api/games/{g['id']}").json()["play_logs"][0]["people"] == []
+    # Desfazer: excluir e restaurar a sessão.
+    assert api.delete(f"/api/games/logs/{log['id']}").status_code == 200
+    assert api.get(f"/api/games/{g['id']}").json()["play_logs"] == []
+    assert api.post(f"/api/games/logs/{log['id']}/restore").status_code == 200
+    assert len(api.get(f"/api/games/{g['id']}").json()["play_logs"]) == 1
+
+
+def test_listas_reordenacao_atomica_e_ids_invalidos(api):
+    a, b, c = (_novo(api, t) for t in ("A", "B", "C"))
+    lista = api.post("/api/games/lists", json={"name": "Top", "ranked": True}).json()["list"]
+    for pos, g in enumerate((a, b, c), start=1):
+        assert api.post(f"/api/games/lists/{lista['id']}/items", json={"game_id": g["id"], "position": pos}).status_code == 200
+    r = api.put(f"/api/games/lists/{lista['id']}/order", json={"game_ids": [c["id"], a["id"], b["id"]]})
+    assert r.status_code == 200
+    ordem = [g["title"] for g in api.get(f"/api/games/lists/{lista['id']}").json()["games"]]
+    assert ordem == ["C", "A", "B"]
+    # Metadados da lista.
+    assert api.patch(f"/api/games/lists/{lista['id']}", json={"name": "Melhores", "ranked": False}).json()["list"]["name"] == "Melhores"
+    # IDs inválidos viram 404/400, nunca 500.
+    assert api.get("/api/games/lists/nao-e-uuid").status_code == 404
+    assert api.post(f"/api/games/lists/{lista['id']}/items", json={"game_id": "inexistente", "position": 1}).status_code == 404
+    assert api.put("/api/games/favorites", json={"ids": ["inexistente"]}).status_code == 404
+    assert api.delete(f"/api/games/lists/{lista['id']}").status_code == 200
+
+
+def test_runs_cofre_favoritos_e_exclusao_com_desfazer(api):
+    g = _novo(api, "Elden Ring")
+    gid = g["id"]
+    assert api.post(f"/api/games/{gid}/runs/start", json={"label": "Mago"}).status_code == 200
+    assert api.patch(f"/api/games/{gid}/runs/2", json={"label": "Mago NG+", "build_notes": "int 80"}).status_code == 200
+    detalhe = api.get(f"/api/games/{gid}").json()
+    assert detalhe["game"]["current_cycle"] == 2 and detalhe["game_runs"][-1]["build_notes"] == "int 80"
+    assert api.delete(f"/api/games/{gid}/runs/current").status_code == 200
+    v = api.post(f"/api/games/{gid}/vault", json={"kind": "guia", "title": "Mapa", "url": "https://x.dev"})
+    assert v.status_code == 200
+    vid = v.json()["item"]["id"] if "item" in v.json() else v.json()["vault_item"]["id"]
+    assert len(api.get(f"/api/games/{gid}").json()["vault_items"]) == 1
+    assert api.delete(f"/api/games/vault/{vid}").status_code == 200
+    # Favoritos: até 4.
+    cinco = [_novo(api, f"F{i}")["id"] for i in range(5)]
+    assert api.put("/api/games/favorites", json={"ids": cinco}).status_code == 400
+    assert api.put("/api/games/favorites", json={"ids": cinco[:4]}).status_code == 200
+    # Excluir + Desfazer (restore) em todos os estados.
+    assert api.delete(f"/api/games/{gid}").status_code == 200
+    assert api.get(f"/api/games/{gid}").status_code == 404
+    assert api.post(f"/api/games/{gid}/restore").status_code == 200
+    assert api.get(f"/api/games/{gid}").json()["game"]["title"] == "Elden Ring"
+
+
+def test_status_pela_api_cobre_todos_os_estados(api):
+    g = _novo(api, "Estados")
+    for st in ("jogando", "continuo", "zerado", "pausado", "abandonado", "wishlist", "biblioteca", "backlog"):
+        r = api.patch(f"/api/games/{g['id']}", json={"status": st, "abandon_reason": "sem tempo" if st == "abandonado" else None})
+        assert r.status_code == 200 and r.json()["game"]["status"] == st, (st, r.text)
+    assert api.patch(f"/api/games/{g['id']}", json={"status": "inexistente"}).status_code == 400
+
+
+def test_stats_endpoint_e_serializavel_e_segue_o_contrato(api):
+    g = _novo(api, "Hades", price_paid=50)
+    api.post("/api/games/logs", json={"game_id": g["id"], "duration_minutes": 120, "milestone": "beaten", "rating": 4.5})
+    r = api.get("/api/games/stats?year=0")
+    assert r.status_code == 200
+    p = r.json()
+    for chave in ("period", "kpis", "daily", "monthly", "monthlyUnit", "distribution", "rankings", "records", "moments"):
+        assert chave in p
+    assert {k["key"] for k in p["kpis"]} >= {"games", "hours", "beaten", "avg_rating", "cost_per_hour"}
+    assert api.get("/api/games/stats?year=2020&month=13").status_code == 422     # mês inválido: erro de validação, nunca 500
+    assert api.get("/api/games/stats?year=2020&month=2").status_code == 200
+
+
+def test_sync_status_e_sincronizacao_manual_sem_credenciais(api, monkeypatch):
+    monkeypatch.delenv("STEAM_API_KEY", raising=False)
+    monkeypatch.delenv("STEAM_ID64", raising=False)
+    s = api.get("/api/games/sync/status").json()
+    assert s["steam"]["configured"] is False and s["xbox"]["authorized"] is False
+    r = api.post("/api/games/sync/steam")
+    assert r.status_code == 400 and "STEAM_API_KEY" in r.json()["detail"]
+    assert api.post("/api/games/sync/xbox").status_code == 400
+
+
+def test_hub_summary_today_e_busca_global_incluem_a_futaba(api):
+    """Hub: stats da Futaba no /summary, número em /today e fonte 'Jogos' na busca."""
+    jogo = _novo(api, "Hollow Knight")
+    assert api.patch(f"/api/games/{jogo['id']}", json={"status": "jogando"}).status_code == 200
+    assert api.post("/api/games/logs", json={"game_id": jogo["id"], "duration_minutes": 90}).status_code == 200
+
+    resumo = api.get("/api/hub/summary").json()
+    fut = resumo["agents"]["futaba"] if "agents" in resumo else resumo["futaba"]
+    assert fut["stat"]["v"] == "1" and fut["stat"]["k"] == "em andamento"
+
+    hoje = api.get("/api/hub/today")
+    assert hoje.status_code == 200
+    assert "futaba" in hoje.text.lower()
+
+    achados = api.get("/api/hub/search", params={"q": "hollow"})
+    assert achados.status_code == 200
+    assert "Hollow Knight" in achados.text and "/games#jogo/" in achados.text

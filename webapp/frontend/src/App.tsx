@@ -13,6 +13,7 @@ import { NamiShell }   from './pages/nami/NamiShell'         // Shell completo d
 import { KaguyaShell } from './pages/kaguya/KaguyaShell'      // Shell de tarefas e agenda (Kaguya, no Design System desde a spec 075)
 import { AkaneShell }  from './pages/akane/AkaneShell'         // Shell de filmes (cinemateca pessoal, spec 015; no Design System desde a spec 072)
 import { MarinShell }  from './pages/marin/MarinShell'         // Shell de animes (catálogo Marin, spec 021)
+import { FutabaShell } from './pages/futaba/FutabaShell'
 import { MaiShell }   from './pages/mai/MaiShell'              // Shell de séries de TV (Mai Sakurajima, spec 022)
 import { KomiShell }  from './pages/komi/KomiShell'            // Shell de pessoas e contatos (Komi, spec 014)
 import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viagens (Yato, spec 066)
@@ -170,6 +171,7 @@ function App() {
             Antes do catch-all /* para o shell assumir as sub-rotas de /animes. */}
         <Route path="/animes/*" element={<MarinShell />} />
 
+        <Route path="/games/*" element={<FutabaShell />} />
         {/* Mai · Séries de TV — catálogo com TMDB e diário de episódios (spec 022).
             Antes do catch-all /* para o shell assumir as sub-rotas de /series. */}
         <Route path="/series/*" element={<MaiShell />} />

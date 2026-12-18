@@ -103,6 +103,7 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 /travel/*        → YatoShell      (viagens — roteiro + dossiê de mobilidade)
 /design          → DesignShell    (referência viva do Design System — lazy)
 /avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
+/games/*         → FutabaShell  (Jogos)
 /                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
@@ -459,6 +460,18 @@ API: `komiApi.ts` — todos os `/api/people/*` (normaliza `null` em listas). CSS
 API: `yatoApi.ts` — todos os `/api/travel/*`.
 
 ---
+
+### Futaba · Jogos (`src/pages/futaba/`)
+
+A rota `/games` usa AppShell e oferece os estilos Phantom e Padrão. O hash abre `#catalogo`, `#backlog`,
+`#diario`, `#listas`, `#listas/<id>`, `#jogo/<id>`, `#lancamentos` e `#estatisticas`.
+`#sessao` abre o formulário e `#compartilhar/<busca>` prepara uma busca por título.
+
+No Início, digite `Hades 2h30 ontem @steam` para registrar uma sessão com correspondência local única.
+Shift+Enter abre a revisão. Nomes de parceiros ficam no texto da sessão até a integração com a Komi.
+O catálogo e a paleta local carregam até 500 títulos. O diário filtra a página atual de 100 sessões.
+O Hoje e a busca global consultam também a API de jogos. Steam e Xbox exibem o último estado em Preferências.
+As estatísticas usam os indicadores e rankings disponíveis em `/api/games/stats`.
 
 ### MakimaShell — Home "Hoje" (`src/pages/makima/`, Design System)
 

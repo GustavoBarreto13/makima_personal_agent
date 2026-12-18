@@ -24,7 +24,7 @@ def _livro(titulo, notes=None, bullet=None):
 
 def test_previa_nao_grava_aplicar_cria_e_reaplicar_nao_muda(monkeypatch):
     # As tabelas dos agentes que têm ponte (o script itera todas); sem as do Caderno, que a prévia não pode criar.
-    with banco_temporario("kurisu_migrate_pytest", [f"agents/{a}/schema_pg.sql" for a in ("frieren", "marin", "mai", "akane", "komi")]):
+    with banco_temporario("kurisu_migrate_pytest", [f"agents/{a}/schema_pg.sql" for a in ("frieren", "marin", "mai", "akane", "komi", "futaba")]):
         schema.reset_for_tests()
         a = _livro("Duna", "Ótimo")
         _livro("Com marcação", bullet="trecho")

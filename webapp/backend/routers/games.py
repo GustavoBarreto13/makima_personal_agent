@@ -37,6 +37,7 @@ from agents.futaba.tools import (
     pick_backlog_game,
     refresh_game_metadata,
     remove_from_list,
+    reorder_list,
     restore_game,
     restore_play_log,
     search_game,
@@ -79,6 +80,7 @@ class AddGameBody(BaseModel):
     completed_100: bool = False
     release_date: Optional[str] = None
     recommender_person_ids: Optional[list[str]] = None
+    recommender_person_names: Optional[list[str]] = None
     enrich_metadata: bool = True
 
 
@@ -105,6 +107,7 @@ class LogPlayBody(BaseModel):
     rating: Optional[float] = None
     notes: Optional[str] = None
     person_ids: Optional[list[str]] = None
+    person_names: Optional[list[str]] = None
     cycle: Optional[int] = None
 
 
@@ -116,6 +119,7 @@ class UpdatePlayLogBody(BaseModel):
     rating: Optional[float] = None
     notes: Optional[str] = None
     person_ids: Optional[list[str]] = None
+    person_names: Optional[list[str]] = None
 
 
 class FavoritesBody(BaseModel):
@@ -134,6 +138,10 @@ class UpdateListBody(BaseModel):
     description: Optional[str] = None
     accent: Optional[str] = None
     ranked: Optional[bool] = None
+
+
+class ReorderListBody(BaseModel):
+    game_ids: list[str]
 
 
 class AddListItemBody(BaseModel):
@@ -170,6 +178,7 @@ def api_list_games(
     max_hltb_hours: Optional[float] = None,
     sort: Optional[str] = None,
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ):
     return _check(
         list_games(
@@ -183,6 +192,7 @@ def api_list_games(
             max_hltb_hours=max_hltb_hours,
             sort=sort,
             limit=limit,
+            offset=offset,
         )
     )
 
@@ -203,6 +213,7 @@ def api_add_game(body: AddGameBody):
             completed_100=body.completed_100,
             release_date=body.release_date,
             recommender_person_ids=body.recommender_person_ids,
+            recommender_person_names=body.recommender_person_names,
             enrich_metadata=body.enrich_metadata,
         )
     )
@@ -259,6 +270,7 @@ def api_create_log(body: LogPlayBody):
             rating=body.rating,
             notes=body.notes,
             person_ids=body.person_ids,
+            person_names=body.person_names,
             cycle=body.cycle,
         )
     )
@@ -276,6 +288,7 @@ def api_update_log(log_id: str, body: UpdatePlayLogBody):
             rating=body.rating,
             notes=body.notes,
             person_ids=body.person_ids,
+            person_names=body.person_names,
         )
     )
 
@@ -330,6 +343,11 @@ def api_add_list_item(list_id: str, body: AddListItemBody):
     return _check(add_to_list(list_id, body.game_id, body.position))
 
 
+@router.put("/lists/{list_id}/order")
+def api_reorder_list(list_id: str, body: ReorderListBody):
+    return _check(reorder_list(list_id, body.game_ids))
+
+
 @router.delete("/lists/{list_id}/items/{game_id}")
 def api_remove_list_item(list_id: str, game_id: str):
     return _check(remove_from_list(list_id, game_id))
@@ -346,7 +364,7 @@ def api_delete_vault(vault_id: str):
 
 
 @router.get("/stats")
-def api_games_stats(year: int = 0, month: Optional[int] = None):
+def api_games_stats(year: int = Query(default=0, ge=0, le=2200), month: Optional[int] = Query(default=None, ge=1, le=12)):
     return get_stats_payload(year=year, month=month)
 
 

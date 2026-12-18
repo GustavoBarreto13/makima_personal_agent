@@ -101,8 +101,8 @@ CREATE TABLE IF NOT EXISTS kurisu_meta (
 -- Item apagado no agente: a ligação sai, a nota fica.
 CREATE TABLE IF NOT EXISTS kurisu_note_entities (
     note_id      TEXT        NOT NULL UNIQUE REFERENCES kurisu_notes(id) ON DELETE CASCADE,
-    agent        TEXT        NOT NULL CHECK (agent IN ('frieren', 'akane', 'marin', 'mai', 'komi')),
-    entity_type  TEXT        NOT NULL CHECK (entity_type IN ('book', 'movie', 'anime', 'series', 'person')),
+    agent        TEXT        NOT NULL CHECK (agent IN ('frieren', 'akane', 'marin', 'mai', 'komi', 'futaba')),
+    entity_type  TEXT        NOT NULL CHECK (entity_type IN ('book', 'movie', 'anime', 'series', 'person', 'game')),
     entity_id    TEXT        NOT NULL,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (agent, entity_type, entity_id)

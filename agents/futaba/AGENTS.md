@@ -16,6 +16,14 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 - `calendar_provider.py`: Fonte `"futaba"` no Calendar Hub + espelho `"Futaba — Games"` no Google Calendar.
 - `toolset.py` / `agent.py`: Exposição MCP (`/mcp/futaba`, sem `*args`/`**kwargs`) e agente ADK legado.
 
+## Contratos relevantes (fechamento da 083)
+
+- `patch_game` valida tudo em memória e aplica num único `UPDATE` + `sync_people` (uma transação); aceita `recommender_person_ids`/`recommender_person_names` (0 matches → erro com `resolution`, várias → desambiguar).
+- `add_game`/`update_play_log` aceitam `*_person_names`; `list_games(limit, offset)` devolve `total`/`offset`; `reorder_list(list_id, game_ids)` é atômico.
+- `build_stats_payload` segue o `StatsPayload` do DS (sem streaks nem "relíquias" por acessibilidade cognitiva); ano em andamento compara com o mesmo trecho do ano anterior.
+- `calendar_provider` usa tetos por categoria (300 sessões, 100 lançamentos, 100 marcos).
+- Jobs `futaba_steam_sync`/`futaba_xbox_sync`: a cada 6 h, independentes. Formato real da API Xbox **não verificado** (sem credenciais): conferido só por documentação e respostas simuladas.
+
 ## Pontes Cross-Agent
 
 - **Kurisu**: `("futaba", "game")` em `agents/kurisu/notes/entities.py` e `anotar_no_item(agent="futaba")`.

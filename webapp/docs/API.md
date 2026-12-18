@@ -1290,3 +1290,7 @@ Erros: 401 token/assinatura errados · 404 rota ou segredo não configurado · 4
 429 mais de 30 chamadas/min na rota · 502 Hermes fora do ar. A rota `infra-alerta` (Uptime Kuma) **não** passa por aqui:
 o Kuma fala direto com o Hermes na rede interna.
 
+## Jogos (`/api/games`) — Futaba (spec 083)
+
+Todas as rotas exigem `require_user`. Principais: `GET /api/games?limit&offset` (devolve `total`), `POST /api/games`, `PATCH /api/games/{id}` (transacional; `recommender_person_ids|names`), `POST /api/games/logs` (`person_ids|person_names`), `PATCH|DELETE /api/games/logs/{id}` + `/restore`, runs, cofre, favoritos, listas (`PUT /lists/{id}/order` com `{game_ids}`), `GET /api/games/stats?year&month` (`StatsPayload`; `month` 1–12), `GET /api/games/sync/status` e `POST /api/games/sync/{steam|xbox}` (sincronização manual). Hub: jogos em andamento em `/api/hub/summary`, fonte "Jogos" em `/api/hub/search`.
+

@@ -109,7 +109,30 @@ def _movie_state(mid):
     }
 
 
+def _game_item(titulo="Hades", texto=None):
+    gid = str(uuid.uuid4())
+    _sql("INSERT INTO games (id, title, normalizado, status, review) VALUES (%s, %s, %s, 'jogando', %s)",
+         (gid, titulo, titulo.lower(), texto))
+    return gid
+
+
+def _game_session(gid, dia, texto=None, deleted=False):
+    lid = str(uuid.uuid4())
+    _sql("INSERT INTO play_logs (id, game_id, game_title, played_date, duration_minutes, notes, deleted) "
+         "VALUES (%s, %s, 'x', %s, 30, %s, %s)", (lid, gid, dia, texto, deleted))
+    return lid
+
+
+def _game_state(gid):
+    return {
+        "item": _sql("SELECT review FROM games WHERE id = %s", (gid,))[0][0],
+        "logs": _sql("SELECT played_date::text, notes FROM play_logs WHERE game_id = %s AND NOT deleted ORDER BY played_date, id", (gid,)),
+    }
+
+
 KITS = {
+    "futaba": Kit(("futaba", "game"), "agents/futaba/schema_pg.sql", "Jogos", "resenha", _game_item, _game_session, _game_state,
+                  lambda i, t: _sql("UPDATE games SET review = %s WHERE id = %s", (t, i)), "sessão"),
     "akane": Kit(("akane", "movie"), "agents/akane/schema_pg.sql", "Filmes", "anotacoes", _movie_item, _movie_session, _movie_state,
                  lambda i, t: _sql("UPDATE movies SET notes = %s WHERE id = %s", (t, i)), "sessão"),
     "mai": Kit(("mai", "series"), "agents/mai/schema_pg.sql", "Séries", "resenha", _series_item, _series_session, _series_state,
@@ -455,3 +478,90 @@ def test_akane_local_e_acompanhantes_entram_no_titulo_da_sessao(akane_ctx):
     _salvar(n, corpo)
     textos = dict(_sql("SELECT id, review FROM diary_entries WHERE movie_id = %s", (mid,)))
     assert textos[cinema] == "Chorei." and textos[casa] == "Em casa."
+
+
+# ── só da Futaba ─────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def futaba():
+    with banco_temporario("kurisu_bridges_futaba_extra", ["agents/futaba/schema_pg.sql", "agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield KITS["futaba"]
+
+
+def test_futaba_sessao_excluida_nao_vai_para_a_nota_nem_recebe_texto(futaba):
+    gid = futaba.item("Hades", "ótimo")
+    viva = futaba.session(gid, "2026-12-02", "viva")
+    morta = futaba.session(gid, "2026-12-03", "apagada", deleted=True)
+    E.push(*futaba.key, gid)
+    p = _parsed(_nota(futaba, gid))
+    assert [(s.date, s.text) for s in p.sessions] == [("2026-12-02", "viva")]
+    n = _nota(futaba, gid)
+    _salvar(n, S.set_session(n["body_md"], "2026-12-03", "ressuscitou?"))
+    textos = dict(_sql("SELECT id, notes FROM play_logs WHERE game_id = %s", (gid,)))
+    assert textos[morta] == "apagada" and textos[viva] == "viva"
+
+
+def test_futaba_resenha_e_anotacoes_voltam_para_colunas_separadas(futaba):
+    gid = futaba.item("Hades", "resenha")
+    _sql("UPDATE games SET notes = 'build' WHERE id = %s", (gid,))
+    E.push(*futaba.key, gid)
+    n = _nota(futaba, gid)
+    corpo = S.replace_section(S.replace_section(n["body_md"], "resenha", "resenha 2"), "anotacoes", "build 2")
+    _salvar(n, corpo)
+    assert _sql("SELECT review, notes FROM games WHERE id = %s", (gid,))[0] == ("resenha 2", "build 2")
+
+
+def test_futaba_jogo_apagado_nao_perde_o_texto_da_nota(futaba):
+    gid = futaba.item("Hades", "texto")
+    E.push(*futaba.key, gid)
+    n = _nota(futaba, gid)
+    _sql("UPDATE games SET deleted = TRUE WHERE id = %s", (gid,))
+    r = _salvar(n, S.replace_section(n["body_md"], "resenha", "texto editado"))
+    assert "texto editado" in r["body_md"]
+    assert "não existe mais" in E.get_entity_of_note(n["id"])["entity"]["last_sync"]["message"]
+
+
+def test_futaba_falha_da_ponte_nao_perde_o_texto_da_nota(futaba, monkeypatch):
+    gid = futaba.item("Hades", "texto")
+    E.push(*futaba.key, gid)
+    n = _nota(futaba, gid)
+    from agents.futaba import notes_bridge
+
+    def quebra(*a, **k):
+        raise RuntimeError("banco do jogo caiu")
+
+    monkeypatch.setattr(notes_bridge, "apply", quebra)
+    r = _salvar(n, S.replace_section(n["body_md"], "resenha", "texto novo"))
+    assert "texto novo" in r["body_md"]                          # a nota guardou o que foi escrito
+    assert futaba.state(gid)["item"] == "texto"                  # e o jogo ficou como estava
+    assert "banco do jogo caiu" in E.get_entity_of_note(n["id"])["entity"]["last_sync"]["message"]
+
+
+def test_futaba_varias_sessoes_no_mesmo_dia_sao_empurradas_sem_perder_nenhuma(futaba):
+    gid = futaba.item("Hades", "x")
+    futaba.session(gid, "2026-12-02", "manhã")
+    futaba.session(gid, "2026-12-02", "noite")
+    E.push(*futaba.key, gid)
+    corpo = _nota(futaba, gid)["body_md"]
+    assert "manhã" in corpo and "noite" in corpo
+
+
+def test_futaba_migracao_v12_amplia_os_checks_de_um_banco_antigo():
+    """Banco já na versão 11 (CHECK sem a Futaba) ganha a Futaba ao subir o schema, sem perder vínculos antigos."""
+    with banco_temporario("kurisu_migra_v12", ["agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        assert schema.ensure_schema(force=True)
+        _sql("ALTER TABLE kurisu_note_entities DROP CONSTRAINT kurisu_note_entities_agent_check")
+        _sql("ALTER TABLE kurisu_note_entities ADD CONSTRAINT kurisu_note_entities_agent_check CHECK (agent IN ('frieren','akane','marin','mai','komi'))")
+        _sql("ALTER TABLE kurisu_note_entities DROP CONSTRAINT kurisu_note_entities_entity_type_check")
+        _sql("ALTER TABLE kurisu_note_entities ADD CONSTRAINT kurisu_note_entities_entity_type_check CHECK (entity_type IN ('book','movie','anime','series','person'))")
+        _sql("UPDATE kurisu_meta SET value = '11' WHERE key = 'schema_version'")
+        nota = T.create_note(title="Velha", folder="Livros", body="# Velha\n", source="web")["note"]["id"]
+        _sql("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES (%s, 'frieren', 'book', 'b1')", (nota,))
+        schema.reset_for_tests()
+        assert schema.ensure_schema(force=True)
+        nota2 = T.create_note(title="Jogo", folder="Jogos", body="# Jogo\n", source="web")["note"]["id"]
+        _sql("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES (%s, 'futaba', 'game', 'g1')", (nota2,))
+        assert _sql("SELECT count(*) FROM kurisu_note_entities")[0][0] == 2
+        assert _sql("SELECT value FROM kurisu_meta WHERE key = 'schema_version'")[0][0] == "12"

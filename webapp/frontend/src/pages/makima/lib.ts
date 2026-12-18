@@ -16,6 +16,7 @@ export const WIDGETS: WidgetDef[] = [
   { id: 'nami_livre', label: 'Livre pra gastar', agent: 'nami', icon: 'money' },
   { id: 'kaguya_hoje', label: 'Tarefas de hoje', agent: 'kaguya', icon: 'task' },
   { id: 'habitos', label: 'Hábitos de hoje', agent: 'kaguya', icon: 'habit' },
+  { id: 'futaba_jogando', label: 'Jogos em andamento', agent: 'futaba', icon: 'game' },
   { id: 'violet_dias', label: 'Dias escritos', agent: 'violet', icon: 'journal' },
 ]
 
@@ -57,6 +58,7 @@ export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: strin
   komi: { label: 'Pessoa', long: 'Nova pessoa', href: '/people' },
   marin: { label: 'Episódio', long: 'Registrar episódio', href: '/animes' },
   akane: { label: 'Filme', long: 'Marcar filme', href: '/movies' },
+  futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/games#sessao' },
   mai: { label: 'Episódio', long: 'Registrar episódio', href: '/series' },
   yato: { label: 'Viagem', long: 'Nova viagem', href: '/travel' },
 }

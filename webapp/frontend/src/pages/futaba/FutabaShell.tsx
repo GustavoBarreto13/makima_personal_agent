@@ -1,0 +1,255 @@
+import { useState, useEffect, useRef } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
+import {
+  AppShell,
+  Page,
+  Button,
+  Modal,
+  SettingRow,
+  SegmentedControl,
+  LoadingState,
+  ErrorState,
+  toast,
+  usePrefs,
+  type NavGroup,
+} from '../../design'
+import { getAgent } from '../../design/core/agents'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { AGENT_TABS } from '../../lib/agentTabs'
+import { api } from '../../lib/api'
+import { useLoad } from '../makima/lib'
+import { ScreenBoundary } from '../akane/components/ScreenBoundary'
+import { get, base, today, type Game, type Request, type Draft } from './games'
+import { AddGame, Session, Edit } from './Forms'
+import { Catalog, Home, Diary, Releases, Stats, Lists, Connections } from './Views'
+import { GameDetail } from './GameDetail'
+import './futaba.css'
+
+const nav: NavGroup[] = [
+  {
+    label: 'Jogoteca',
+    items: [
+      { id: 'inicio', label: 'Início', icon: 'home', key: 'h' },
+      { id: 'catalogo', label: 'Catálogo', icon: 'grid', key: 'c' },
+      { id: 'diario', label: 'Diário', icon: 'journal', key: 'd' },
+      { id: 'backlog', label: 'Backlog', icon: 'dice', key: 'b' },
+    ],
+  },
+  {
+    label: 'Coleção',
+    items: [
+      { id: 'lancamentos', label: 'Lançamentos', icon: 'calendar' },
+      { id: 'listas', label: 'Listas', icon: 'list' },
+      { id: 'estatisticas', label: 'Estatísticas', icon: 'stats' },
+    ],
+  },
+]
+const agent = getAgent('futaba')
+const PAGE = 500
+/** Busca o catálogo inteiro em páginas de 500 (sem teto prático). `total` do servidor diz quando parar. */
+async function loadAllGames(): Promise<Game[]> {
+  const all: Game[] = []
+  for (;;) {
+    const page = await get<{ games: Game[]; total?: number }>(`?limit=${PAGE}&offset=${all.length}&sort=title`)
+    const games = page.games ?? []
+    all.push(...games)
+    if (!games.length || all.length >= (page.total ?? all.length) || games.length < PAGE) return all
+  }
+}
+type Dialog = { kind: 'add' | 'log'; draft: Draft } | { kind: 'edit'; game: Game } | { kind: 'favorites' }
+export type Actions = {
+  games: Game[]
+  go: (path: string) => void
+  run: Request
+  open: (dialog: Dialog) => void
+  busy: boolean
+  list: boolean
+}
+export function FutabaShell() {
+  const navigate = useNavigate()
+  const { hash } = useLocation()
+  const [part, id = ''] = hash.slice(1).split('/')
+  const view = part === 'jogo' ? 'catalogo' : nav.flatMap((g) => g.items).some((i) => i.id === part) ? part : 'inicio'
+  const go = (path: string) => navigate('/games#' + path)
+  const [prefs, setPrefs] = usePrefs('futaba', { art: 'phantom', layout: 'grid' })
+  useDocumentTitle('Futaba · Jogos', AGENT_TABS.futaba.icon)
+  const [dialog, open] = useState<Dialog>()
+  const [rev, refresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const lock = useRef(false)
+  const {
+    state,
+    retry,
+    refresh: reload,
+  } = useLoad(loadAllGames)
+  const games = state.status === 'ok' ? state.data : []
+  const close = () => open(undefined)
+  useEffect(() => {
+    if (part === 'sessao' || part === 'compartilhar') {
+      let title = id
+      try {
+        title = decodeURIComponent(id)
+      } catch {
+        /* Texto literal */
+      }
+      open({ kind: part === 'sessao' ? 'log' : 'add', draft: { title } })
+      navigate('/games#inicio', { replace: true })
+    }
+  }, [part, id, navigate])
+  const run: Request = (operation, message = 'Salvo', after = close, undo) => {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    void operation()
+      .then(() => {
+        reload()
+        refresh((r) => r + 1)
+        after()
+        toast(message, { tone: 'success', undo })
+      })
+      .catch((e) => toast(e instanceof Error ? e.message : 'Não foi possível salvar.', { tone: 'error' }))
+      .finally(() => {
+        lock.current = false
+        setBusy(false)
+      })
+  }
+  const actions = { games, go, run, open, busy, list: prefs.layout === 'list' }
+  const form = { run, close, busy }
+  const add = () => open({ kind: 'add', draft: {} })
+  const session = () => open({ kind: 'log', draft: part === 'jogo' ? { game_id: id } : {} })
+  return (
+    <AppShell
+      agent={{ id: agent.id, name: agent.name, subtitle: 'Jogos', portrait: agent.portrait }}
+      nav={nav}
+      active={view}
+      onNavigate={go}
+      mobileTabs={['inicio', 'catalogo', 'diario']}
+      primary={{ label: 'Nova sessão', icon: 'add', key: 'n', onClick: session }}
+      title={part === 'jogo' ? 'Ficha do jogo' : nav.flatMap((g) => g.items).find((i) => i.id === view)!.label}
+      onGoAgent={(to) => navigate(to)}
+      artValue={prefs.art}
+      art={{
+        value: prefs.art,
+        options: [
+          { value: 'phantom', label: 'Phantom' },
+          { value: 'default', label: 'Padrão' },
+        ],
+        onChange: (art) => setPrefs({ art }),
+      }}
+      commands={[
+        { id: 'futaba.add', label: 'Adicionar jogo', icon: 'game', run: add },
+        ...games.map((g) => ({ id: 'futaba.' + g.id, label: g.title, run: () => go('jogo/' + g.id) })),
+      ]}
+      preferences={
+        <>
+          <SettingRow title="Catálogo">
+            <SegmentedControl
+              label="Visualização"
+              value={prefs.layout}
+              options={[
+                { value: 'grid', label: 'Capas' },
+                { value: 'list', label: 'Lista' },
+              ]}
+              onChange={(layout) => setPrefs({ layout })}
+            />
+          </SettingRow>
+          <Connections />
+        </>
+      }
+    >
+      <ScreenBoundary resetKey={hash} onHome={() => go('inicio')}>
+        <Page className="ft-page" key={hash + ':' + rev}>
+          {part === 'jogo' && id ? (
+            <GameDetail {...actions} id={id} />
+          ) : view === 'diario' ? (
+            <Diary {...actions} />
+          ) : view === 'listas' ? (
+            <Lists {...actions} id={id} />
+          ) : view === 'estatisticas' ? (
+            <Stats go={go} />
+          ) : view === 'lancamentos' ? (
+            <Releases {...actions} />
+          ) : view === 'inicio' ? (
+            <Home {...actions} />
+          ) : state.status === 'error' ? (
+            <ErrorState onRetry={retry} />
+          ) : state.status === 'loading' ? (
+            <LoadingState variant="row" />
+          ) : (
+            <Catalog {...actions} backlog={view === 'backlog'} />
+          )}
+        </Page>
+      </ScreenBoundary>
+      {dialog?.kind === 'add' && (
+        <AddGame
+          {...form}
+          title={dialog.draft.title}
+          initial={dialog.draft}
+          added={(game_id) => {
+            // Só abre o formulário de sessão se a captura trouxe algo de sessão (tempo, marco, nota, anotação ou
+            // pessoas); senão vai direto à ficha, e nada do que foi digitado (status, valor, tags) se perde.
+            const d = dialog.draft
+            if (d.back === 'log' || d.duration_minutes || d.milestone || d.rating || d.notes || d.people?.length)
+              open({ kind: 'log', draft: { ...d, game_id } })
+            else {
+              close()
+              go('jogo/' + game_id)
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === 'log' && (
+        <Session
+          {...form}
+          draft={dialog.draft}
+          games={games}
+          add={() =>
+            open({ kind: 'add', draft: { ...dialog.draft, back: 'log', played_date: dialog.draft.played_date || today() } })
+          }
+        />
+      )}
+      {dialog?.kind === 'edit' && <Edit {...form} game={dialog.game} />}
+      {dialog?.kind === 'favorites' && <Favorites {...form} games={games} />}
+    </AppShell>
+  )
+}
+function Favorites({ run, close, games, busy }: Pick<Actions, 'games' | 'run' | 'busy'> & { close: () => void }) {
+  const { state, retry } = useLoad(() => get<{ favorites: Game[] }>('/favorites'))
+  const [picked, set] = useState<string[]>()
+  const ids = picked ?? (state.status === 'ok' ? (state.data.favorites?.map((g) => g.id) ?? []) : [])
+  return (
+    <Modal
+      title="Vitrine · até quatro jogos"
+      onClose={close}
+      footer={
+        <Button
+          variant="primary"
+          disabled={busy || state.status !== 'ok'}
+          onClick={() => run(() => api.put(base + '/favorites', { ids }), 'Vitrine atualizada')}
+        >
+          Salvar
+        </Button>
+      }
+    >
+      {state.status === 'error' ? (
+        <ErrorState onRetry={retry} />
+      ) : state.status === 'loading' ? (
+        <LoadingState variant="row" />
+      ) : (
+        <div className="ft-stack">
+          {games.map((g) => (
+            <Button
+              key={g.id}
+              disabled={ids.length >= 4 && !ids.includes(g.id)}
+              variant={ids.includes(g.id) ? 'primary' : 'default'}
+              onClick={() => set(ids.includes(g.id) ? ids.filter((i) => i !== g.id) : [...ids, g.id])}
+            >
+              {ids.includes(g.id) ? ids.indexOf(g.id) + 1 + ' · ' : ''}
+              {g.title}
+            </Button>
+          ))}
+        </div>
+      )}
+    </Modal>
+  )
+}

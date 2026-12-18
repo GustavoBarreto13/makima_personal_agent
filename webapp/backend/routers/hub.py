@@ -485,6 +485,26 @@ def _akane() -> dict:
     return _agent(stat, stat2)
 
 
+def _futaba() -> dict:
+    """Calcular os 2 stats da Futaba: jogos em andamento + horas jogadas no mês.
+
+    Returns:
+        Dicionário de agente com ``stat`` (jogos em andamento) e ``stat2`` (horas do mês,
+        em ``America/Sao_Paulo``, somando as sessões não apagadas).
+    """
+    rows = run_select("SELECT COUNT(*) AS n FROM games WHERE deleted = FALSE AND status IN ('jogando', 'continuo')")
+    stat = _stat(str(int(rows[0]["n"])), "em andamento")
+    mins = run_select(
+        """
+        SELECT COALESCE(SUM(duration_minutes), 0) AS m FROM play_logs
+        WHERE deleted = FALSE
+          AND date_trunc('month', played_date::timestamp) = date_trunc('month', (NOW() AT TIME ZONE 'America/Sao_Paulo'))
+        """
+    )
+    hours = float(mins[0]["m"]) / 60 if mins else 0.0
+    return _agent(stat, _stat(f"{hours:.1f}".rstrip("0").rstrip(".") + " h" if hours else "0 h", "no mês"))
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # ENDPOINT — GET /api/hub/summary
 # ═════════════════════════════════════════════════════════════════════════════
@@ -523,6 +543,7 @@ def hub_summary(user: dict = Depends(require_user)) -> dict:
         "marin": _marin,
         "akane": _akane,
         "yato": _yato,
+        "futaba": _futaba,
     }
 
     out: dict = {}
@@ -646,6 +667,13 @@ def _numbers_block() -> dict:
         out["habitos"] = {"v": f"{feitos} de {len(hs)}", "k": "hábitos feitos hoje", "href": "/tasks#habitos"} if hs else None
     except Exception:
         out["habitos"] = None
+
+    try:
+        # Jogos em andamento (Futaba): só a contagem; o detalhe fica na ficha do jogo.
+        n = run_select("SELECT COUNT(*) AS n FROM games WHERE deleted = FALSE AND status IN ('jogando', 'continuo')")
+        out["futaba_jogando"] = {"v": str(int(n[0]["n"])), "k": "jogos em andamento", "href": "/games"}
+    except Exception:
+        out["futaba_jogando"] = None
 
     try:
         from agents.journal.tools import get_stats as _journal_stats
@@ -833,6 +861,7 @@ _SEARCH_SOURCES: list[tuple[str, str, str, str, str, str]] = [
     ("Pessoas", "komi", "SELECT id::text AS id, name AS label FROM people WHERE deleted = FALSE AND (name ILIKE %(q)s OR nickname ILIKE %(q)s OR full_name ILIKE %(q)s) ORDER BY name LIMIT 5", "person", "/people#pessoa/{id}", ""),
     ("Livros", "frieren", "SELECT id::text AS id, title AS label FROM books WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "book", "/books#livro/{id}", ""),
     ("Filmes", "akane", "SELECT id::text AS id, title AS label FROM movies WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "movie", "/movies#filme/{id}", ""),
+    ("Jogos", "futaba", "SELECT id::text AS id, title AS label FROM games WHERE deleted = FALSE AND (title ILIKE %(q)s OR normalizado ILIKE %(q)s) ORDER BY title LIMIT 5", "game", "/games#jogo/{id}", ""),
     ("Animes", "marin", "SELECT id::text AS id, title AS label FROM anime WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "anime", "/animes#anime/{id}", ""),
     ("Séries", "mai", "SELECT id::text AS id, title AS label FROM series WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "series", "/series", ""),
     ("Lançamentos", "nami", "SELECT id::text AS id, name || ' · R$ ' || valor::text AS label FROM transactions WHERE deleted = FALSE AND tipo IN ('Despesa','Receita') AND name ILIKE %(q)s ORDER BY data DESC LIMIT 5", "money", "/nami", ""),

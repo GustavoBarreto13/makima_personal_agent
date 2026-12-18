@@ -118,41 +118,76 @@ def _push_note(game_id: str) -> None:
         logger.debug("Futaba: push_game_note indisponível para %s", game_id, exc_info=True)
 
 
-def _sync_komi_people(
-    entity_type: str,
-    entity_id: str,
-    person_ids: list[str] | None = None,
-    person_names: list[str] | None = None,
-) -> None:
-    """Sincroniza vínculos com a Komi em best-effort (lazy import)."""
-    if person_ids is None and not person_names:
-        return
-    try:
-        from agents.komi import links as komi_links
+def _resolve_komi_ids(person_ids: list[str] | None, person_names: list[str] | None = None) -> tuple[list[str], dict | None]:
+    """Resolve nomes antes de gravar. Dúvidas nunca viram vínculos silenciosos."""
+    from agents.komi.integration import resolve_person
+    ids = list(person_ids or [])
+    for name in person_names or []:
+        result = resolve_person(name)
+        match = result.get("match")
+        if result.get("status") != "ok" or match != "one":
+            if match == "none":
+                msg = f"Não achei '{name}' na Komi. Cadastre a pessoa antes de vincular."
+            else:
+                msg = f"Mais de uma pessoa parece '{name}'. Escolha quem é antes de continuar."
+            return ids, {"status": "error", "message": msg, "resolution": result}
+        pid = str(result["person"]["id"])
+        if pid not in ids:
+            ids.append(pid)
+    return ids, None
 
-        ids: list[str] = list(person_ids or [])
-        if person_names:
-            for name in person_names:
-                resolved = komi_links.resolve_person_id(name) if hasattr(komi_links, "resolve_person_id") else None
-                if resolved and resolved not in ids:
-                    ids.append(resolved)
-        if hasattr(komi_links, "sync_people"):
-            komi_links.sync_people(entity_type, entity_id, ids)
-        elif hasattr(komi_links, "link_people") and ids:
-            komi_links.link_people(entity_type, entity_id, ids)
-    except Exception:  # noqa: BLE001
-        logger.debug("Futaba: vínculo Komi indisponível para %s:%s", entity_type, entity_id, exc_info=True)
+
+def _write_with_people(sql: str, params: tuple, entity_type: str, entity_id: str, person_ids: list[str] | None) -> None:
+    """Persiste o item e os vínculos na mesma transação."""
+    if person_ids is None:
+        run_dml(sql, params)
+        return
+    from agents.komi.integration import sync_people
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            sync_people(cur, entity_type, entity_id, person_ids)
+
+
+def _sync_komi_people(entity_type: str, entity_id: str, person_ids: list[str] | None = None) -> None:
+    if person_ids is None:
+        return
+    from agents.komi.integration import sync_people
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            sync_people(cur, entity_type, entity_id, person_ids)
 
 
 def _get_komi_people(entity_type: str, entity_id: str) -> list[dict[str, Any]]:
-    try:
-        from agents.komi import links as komi_links
+    return run_select("""SELECT p.id, p.name FROM person_links l JOIN people p ON p.id = l.person_id
+        WHERE l.entity_type = %s AND l.entity_id = %s AND NOT p.deleted ORDER BY p.name""", (entity_type, str(entity_id)))
 
-        if hasattr(komi_links, "get_linked_people"):
-            return komi_links.get_linked_people(entity_type, entity_id)
+
+def _attach_people(rows: list[dict[str, Any]], entity_type: str) -> list[dict[str, Any]]:
+    """Anexa a cada linha (que tem ``id``) a lista ``people`` vinda da Komi, numa só consulta.
+
+    Se a Komi estiver indisponível, devolve as linhas com ``people`` vazio (nunca quebra a tela).
+    """
+    for row in rows:
+        row["people"] = []
+    ids = [str(r["id"]) for r in rows if r.get("id")]
+    if not ids:
+        return rows
+    try:
+        found = run_select(
+            """SELECT l.entity_id, p.id, p.name FROM person_links l JOIN people p ON p.id = l.person_id
+               WHERE l.entity_type = %s AND l.entity_id = ANY(%s) AND NOT p.deleted ORDER BY p.name""",
+            (entity_type, ids),
+        )
     except Exception:  # noqa: BLE001
-        pass
-    return []
+        logger.warning("Futaba: não foi possível consultar pessoas da Komi", exc_info=True)
+        return rows
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    for f in found:
+        by_id.setdefault(str(f["entity_id"]), []).append({"id": str(f["id"]), "name": f["name"]})
+    for row in rows:
+        row["people"] = by_id.get(str(row["id"]), [])
+    return rows
 
 
 def _resolve_game_identity(
@@ -332,9 +367,18 @@ def add_game(
     xbox_scid: str | None = None,
     recommender_person_ids: list[str] | None = None,
     source: str = "manual",
+    recommender_person_names: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Adiciona um jogo ao catálogo com dedup multi-loja e enriquecimento IGDB + HLTB."""
+    """Adiciona um jogo ao catálogo com dedup multi-loja e enriquecimento IGDB + HLTB.
+
+    ``recommender_person_names`` são resolvidos na Komi; se algum nome tiver 0 ou várias
+    correspondências, nada é gravado e o erro traz a lista para desambiguar.
+    """
     ensure_schema()
+    if recommender_person_names:
+        recommender_person_ids, resolution_error = _resolve_komi_ids(recommender_person_ids, recommender_person_names)
+        if resolution_error:
+            return resolution_error
     try:
         st = validate_status(status)
         plat = validate_platform(platform_played)
@@ -425,7 +469,7 @@ def add_game(
     date_abandoned = hoje if st == "abandonado" else None
     date_completed_100 = hoje if completed_100 else None
 
-    run_dml(
+    _write_with_people(
         """
         INSERT INTO games (
             id, igdb_id, steam_appid, xbox_title_id, xbox_scid, hltb_id,
@@ -484,11 +528,8 @@ def add_game(
             date_finished,
             date_abandoned,
             source,
-        ),
+        ), "game", game_id, recommender_person_ids,
     )
-
-    if recommender_person_ids:
-        _sync_komi_people("game", game_id, person_ids=recommender_person_ids)
 
     _touch_calendar()
     created = _find_game(game_id)
@@ -529,12 +570,16 @@ def get_game_detail(query: str) -> dict[str, Any]:
         """,
         (gid,),
     )
-    recommenders = _get_komi_people("game", gid)
+    try:
+        recommenders = _get_komi_people("game", gid)
+    except Exception:
+        logger.warning("Futaba: não foi possível consultar a Komi", exc_info=True)
+        recommenders = []
 
     return _ok(
         game=_serialize_game(game),
         game_runs=[_serialize_row(r) for r in runs],
-        play_logs=[_serialize_row(l) for l in logs],
+        play_logs=_attach_people([_serialize_row(l) for l in logs], "game_play_log"),
         vault_items=[_serialize_row(v) for v in vault],
         lists=[_serialize_row(li) for li in lists],
         recommenders=recommenders,
@@ -552,8 +597,13 @@ def list_games(
     completed_100: bool | None = None,
     max_hltb_hours: float | None = None,
     sort: str | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    """Lista jogos do catálogo com filtros combináveis."""
+    """Lista jogos do catálogo com filtros combináveis e paginação (``limit``/``offset``).
+
+    Devolve também ``total`` (quantos jogos existem com esses filtros, ignorando a página),
+    para a tela saber se ainda há páginas a buscar.
+    """
     ensure_schema()
     where = ["deleted = FALSE"]
     params: list[Any] = []
@@ -608,16 +658,18 @@ def list_games(
         "release": "release_date ASC NULLS LAST, title ASC",
         "recent": "last_played_date DESC NULLS LAST, updated_at DESC",
     }
-    order_sql = order_map.get((sort or "updated").lower(), "updated_at DESC")
+    # `id` desempata a ordem: sem isso, páginas seguidas podem repetir ou pular jogos com a mesma chave.
+    order_sql = order_map.get((sort or "updated").lower(), "updated_at DESC") + ", id ASC"
     lim = max(1, min(int(limit), 500))
-    params.append(lim)
-
+    off = max(0, int(offset))
+    where_sql = " AND ".join(where)
+    total = run_select(f"SELECT COUNT(*) AS n FROM games WHERE {where_sql}", tuple(params))[0]["n"]
     rows = run_select(
-        f"SELECT * FROM games WHERE {' AND '.join(where)} ORDER BY {order_sql} LIMIT %s",
-        tuple(params),
+        f"SELECT * FROM games WHERE {where_sql} ORDER BY {order_sql} LIMIT %s OFFSET %s",
+        (*params, lim, off),
     )
     items = [_serialize_game(r) for r in rows]
-    return _ok(games=items, count=len(items))
+    return _ok(games=items, count=len(items), total=int(total), offset=off)
 
 
 def update_game_catalog(
@@ -932,72 +984,106 @@ def set_game_review(query: str, review: str) -> dict[str, Any]:
 
 
 def patch_game(game_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Aplica atualização parcial de campos pessoais ou de catálogo (``PATCH /api/games/{id}``)."""
+    """Aplica atualização parcial de um jogo numa ÚNICA transação (``PATCH /api/games/{id}``).
+
+    Primeiro valida tudo na memória (nada é gravado se algum campo for inválido ou se um
+    nome de pessoa for ambíguo). Depois grava todos os campos e os vínculos da Komi juntos:
+    ou tudo entra, ou nada entra.
+
+    Args:
+        game_id: ID ou título do jogo.
+        payload: Campos a mudar. Aceita também ``recommender_person_ids`` e
+            ``recommender_person_names`` (nomes resolvidos na Komi; 0 ou várias
+            correspondências devolvem erro com a lista para desambiguar).
+
+    Returns:
+        ``{"status": "ok", "game": ...}`` ou ``{"status": "error", ...}``.
+    """
     ensure_schema()
     game = _find_game(game_id)
     if not game:
         return _err(f"Jogo não encontrado: '{game_id}'.")
-
     gid = game["id"]
-    if "status" in payload and payload["status"] is not None:
-        res = update_game_status(gid, payload["status"], payload.get("abandon_reason"))
-        if res["status"] != "ok":
-            return res
-    if "completed_100" in payload and payload["completed_100"] is not None:
-        res = set_game_100(gid, bool(payload["completed_100"]), payload.get("date_completed_100"))
-        if res["status"] != "ok":
-            return res
-    if "rating" in payload:
-        res = rate_game(gid, 0 if payload["rating"] is None else payload["rating"])
-        if res["status"] != "ok":
-            return res
-    if "liked" in payload and payload["liked"] is not None:
-        set_game_like(gid, bool(payload["liked"]))
-    if "price_paid" in payload or "via_gamepass" in payload:
-        curr = _find_game(gid)
-        set_game_price(
-            gid,
-            payload["price_paid"] if "price_paid" in payload else curr.get("price_paid"),
-            payload["via_gamepass"] if "via_gamepass" in payload else bool(curr.get("via_gamepass")),
-        )
-    if "platform_played" in payload and payload["platform_played"] is not None:
-        try:
-            plat = validate_platform(payload["platform_played"])
-        except ValueError as exc:
-            return _err(str(exc))
-        run_dml("UPDATE games SET platform_played = %s, updated_at = NOW() WHERE id = %s", (plat, gid))
-    if "manual_minutes" in payload and payload["manual_minutes"] is not None:
-        mm = max(0, int(payload["manual_minutes"]))
-        run_dml("UPDATE games SET manual_minutes = %s, updated_at = NOW() WHERE id = %s", (mm, gid))
-    if "tags" in payload and payload["tags"] is not None:
-        norm_tags = sorted({_norm_tag(t) for t in payload["tags"] if _norm_tag(t)})
-        run_dml("UPDATE games SET tags = %s, updated_at = NOW() WHERE id = %s", (norm_tags, gid))
-    if "review" in payload:
-        set_game_review(gid, payload["review"] or "")
-    if "notes" in payload:
-        set_game_notes(gid, payload["notes"] or "")
-    if "recommender_person_ids" in payload and payload["recommender_person_ids"] is not None:
-        _sync_komi_people("game", gid, person_ids=payload["recommender_person_ids"])
 
-    catalog_keys = (
-        "title",
-        "release_date",
-        "developers",
-        "publishers",
-        "franchise",
-        "genres",
-        "cover_url",
-        "backdrop_url",
-        "overview",
-        "hltb_main_hours",
-        "hltb_extra_hours",
-        "hltb_completionist_hours",
-    )
-    cat_kwargs = {k: payload[k] for k in catalog_keys if k in payload}
-    if cat_kwargs:
-        res = update_game_catalog(gid, **cat_kwargs)
-        if res["status"] != "ok":
-            return res
+    sets: dict[str, Any] = {}  # coluna -> valor novo (montado só em memória)
+    close_run = False  # se a Run em replay deve ser encerrada junto
+    try:
+        # 1) Status (o motor puro devolve as datas/flags que precisam mudar junto).
+        if payload.get("status") is not None:
+            sets.update(compute_status_transition(
+                game, payload["status"], today=today_local(),
+                abandon_reason=payload.get("abandon_reason"), now_ts=now_local()))
+            close_run = payload["status"] == "zerado" and bool(game.get("is_replaying"))
+        # 2) Selo 100%.
+        if payload.get("completed_100") is not None:
+            done = bool(payload["completed_100"])
+            when = parse_local_date(payload.get("date_completed_100")) if payload.get("date_completed_100") else today_local()
+            sets["completed_100"] = done
+            sets["date_completed_100"] = when if done else None
+        # 3) Nota (None ou 0 remove).
+        if "rating" in payload:
+            sets["rating"] = validate_rating(0 if payload["rating"] is None else payload["rating"])
+        if payload.get("liked") is not None:
+            sets["liked"] = bool(payload["liked"])
+        # 4) Valor pago / Game Pass.
+        if "price_paid" in payload:
+            price = payload["price_paid"]
+            if price is not None and float(price) < 0:
+                return _err("O valor pago não pode ser negativo.")
+            sets["price_paid"] = price
+        if "via_gamepass" in payload:
+            sets["via_gamepass"] = bool(payload["via_gamepass"])
+        if payload.get("platform_played") is not None:
+            sets["platform_played"] = validate_platform(payload["platform_played"])
+        if payload.get("manual_minutes") is not None:
+            sets["manual_minutes"] = max(0, int(payload["manual_minutes"]))
+        if payload.get("tags") is not None:
+            sets["tags"] = sorted({_norm_tag(t) for t in payload["tags"] if _norm_tag(t)})
+        if "review" in payload:
+            sets["review"] = (payload["review"] or "").strip() or None
+        if "notes" in payload:
+            sets["notes"] = (payload["notes"] or "").strip() or None
+        # 5) Campos de catálogo.
+        if payload.get("title") is not None and str(payload["title"]).strip():
+            sets["title"] = str(payload["title"]).strip()
+            sets["normalizado"] = _norm(sets["title"])
+        if "release_date" in payload:
+            rd = parse_local_date(payload["release_date"]) if payload["release_date"] else None
+            sets["release_date"] = rd
+            sets["release_year"] = rd.year if rd else None
+        for key in ("developers", "publishers", "genres", "hltb_main_hours", "hltb_extra_hours", "hltb_completionist_hours"):
+            if payload.get(key) is not None:
+                sets[key] = payload[key]
+        for key in ("franchise", "cover_url", "backdrop_url", "overview"):
+            if payload.get(key) is not None:
+                sets[key] = str(payload[key]).strip() or None
+    except (ValueError, TypeError) as exc:
+        return _err(str(exc))
+
+    # 6) Pessoas da Komi (indicação): ids diretos + nomes que precisam de desambiguação.
+    people: list[str] | None = None
+    if payload.get("recommender_person_ids") is not None or payload.get("recommender_person_names"):
+        people, resolution_error = _resolve_komi_ids(
+            payload.get("recommender_person_ids"), payload.get("recommender_person_names"))
+        if resolution_error:
+            return resolution_error
+
+    # 7) Grava tudo junto; qualquer falha desfaz a transação inteira.
+    if sets or people is not None:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                if sets:
+                    cols = [f"{k} = %s" for k in sets] + ["updated_at = NOW()"]
+                    cur.execute(f"UPDATE games SET {', '.join(cols)} WHERE id = %s", (*sets.values(), gid))
+                if close_run:
+                    cur.execute("UPDATE game_runs SET finished_at = %s WHERE game_id = %s AND cycle = %s",
+                                (today_local(), gid, int(game.get("current_cycle") or 1)))
+                if people is not None:
+                    from agents.komi.integration import sync_people
+                    sync_people(cur, "game", gid, people)
+        _touch_calendar()
+        if sets.get("review") or sets.get("notes"):
+            _push_note(gid)
 
     return _ok(game=_serialize_game(_find_game(gid)))
 
@@ -1043,7 +1129,11 @@ def log_play(
     log_id = str(uuid.uuid4())
     txt_notes = (notes or "").strip() or None
 
-    run_dml(
+    resolved_ids, resolution_error = _resolve_komi_ids(person_ids, person_names) if person_names else (person_ids, None)
+    if resolution_error:
+        return resolution_error
+    run_ids = resolved_ids if person_ids is not None or person_names else None
+    _write_with_people(
         """
         INSERT INTO play_logs (
             id, game_id, game_title, played_date, duration_minutes,
@@ -1063,7 +1153,7 @@ def log_play(
             rat,
             txt_notes,
             source,
-        ),
+        ), "game_play_log", log_id, run_ids,
     )
 
     _recalc_game_play_aggregates(gid)
@@ -1082,9 +1172,6 @@ def log_play(
 
     if rat is not None:
         rate_game(gid, rat)
-
-    if person_ids or person_names:
-        _sync_komi_people("game_play_log", log_id, person_ids=person_ids, person_names=person_names)
 
     # Regra: sessões de sync automático sem texto não criam nota na Kurisu
     if txt_notes:
@@ -1125,7 +1212,7 @@ def list_play_logs(
         """,
         tuple(params),
     )
-    return _ok(logs=[_serialize_row(r) for r in rows], count=len(rows))
+    return _ok(logs=_attach_people([_serialize_row(r) for r in rows], "game_play_log"), count=len(rows))
 
 
 def update_play_log(
@@ -1137,9 +1224,14 @@ def update_play_log(
     rating: float | None = None,
     notes: str | None = None,
     person_ids: list[str] | None = None,
+    person_names: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Edita uma sessão e recalcula agregados do jogo."""
+    """Edita uma sessão e recalcula agregados do jogo (co-op via ``person_ids``/``person_names``)."""
     ensure_schema()
+    if person_names:
+        person_ids, resolution_error = _resolve_komi_ids(person_ids, person_names)
+        if resolution_error:
+            return resolution_error
     rows = run_select("SELECT * FROM play_logs WHERE id = %s AND deleted = FALSE", (log_id,))
     if not rows:
         return _err(f"Sessão não encontrada: '{log_id}'.")
@@ -1178,11 +1270,11 @@ def update_play_log(
 
     if fields:
         params.append(log_id)
-        run_dml(f"UPDATE play_logs SET {', '.join(fields)} WHERE id = %s", tuple(params))
+        _write_with_people(f"UPDATE play_logs SET {', '.join(fields)} WHERE id = %s", tuple(params), "game_play_log", log_id, person_ids)
+    elif person_ids is not None:
+        _sync_komi_people("game_play_log", log_id, person_ids=person_ids)
 
     _recalc_game_play_aggregates(current["game_id"])
-    if person_ids is not None:
-        _sync_komi_people("game_play_log", log_id, person_ids=person_ids)
     if notes:
         _push_note(current["game_id"])
     _touch_calendar()
@@ -1388,6 +1480,15 @@ def delete_vault_item(vault_id: str) -> dict[str, Any]:
     return _ok(id=vault_id, deleted=True)
 
 
+def _bad_list_id(list_id: str) -> dict[str, Any] | None:
+    """Devolve um erro amigável quando ``list_id`` não é um UUID (evita 500 do PostgreSQL)."""
+    try:
+        uuid.UUID(str(list_id))
+    except ValueError:
+        return _err(f"Lista não encontrada: '{list_id}'.")
+    return None
+
+
 def get_lists() -> dict[str, Any]:
     """Lista todas as coleções personalizadas com contagem de jogos."""
     ensure_schema()
@@ -1406,6 +1507,8 @@ def get_lists() -> dict[str, Any]:
 def get_list(list_id: str) -> dict[str, Any]:
     """Retorna detalhe de uma coleção com seus jogos ordenados por posição."""
     ensure_schema()
+    if (bad := _bad_list_id(list_id)):
+        return bad
     rows = run_select("SELECT * FROM game_lists WHERE id = %s::uuid", (list_id,))
     if not rows:
         return _err(f"Lista não encontrada: '{list_id}'.")
@@ -1452,6 +1555,8 @@ def update_list(
 ) -> dict[str, Any]:
     """Atualiza metadados de uma coleção."""
     ensure_schema()
+    if (bad := _bad_list_id(list_id)):
+        return bad
     rows = run_select("SELECT * FROM game_lists WHERE id = %s::uuid", (list_id,))
     if not rows:
         return _err(f"Lista não encontrada: '{list_id}'.")
@@ -1482,6 +1587,8 @@ def update_list(
 def delete_list(list_id: str) -> dict[str, Any]:
     """Remove uma coleção personalizada."""
     ensure_schema()
+    if (bad := _bad_list_id(list_id)):
+        return bad
     rows = run_select("SELECT id FROM game_lists WHERE id = %s::uuid", (list_id,))
     if not rows:
         return _err(f"Lista não encontrada: '{list_id}'.")
@@ -1490,23 +1597,62 @@ def delete_list(list_id: str) -> dict[str, Any]:
 
 
 def add_to_list(list_id: str, game_id: str, position: int = 0) -> dict[str, Any]:
-    """Adiciona um jogo a uma coleção."""
+    """Adiciona um jogo a uma coleção (ou muda a posição dele, se já estiver)."""
     ensure_schema()
+    if (bad := _bad_list_id(list_id)):
+        return bad
+    if not run_select("SELECT 1 FROM game_lists WHERE id = %s::uuid", (list_id,)):
+        return _err(f"Lista não encontrada: '{list_id}'.")
+    game = _find_game(game_id)
+    if not game:
+        return _err(f"Jogo não encontrado: '{game_id}'.")
     run_dml(
         """
         INSERT INTO game_list_items (game_id, list_id, position)
         VALUES (%s, %s::uuid, %s)
         ON CONFLICT (game_id, list_id) DO UPDATE SET position = EXCLUDED.position
         """,
-        (game_id, list_id, int(position)),
+        (game["id"], list_id, int(position)),
     )
     run_dml("UPDATE game_lists SET updated_at = NOW() WHERE id = %s::uuid", (list_id,))
-    return _ok(list_id=list_id, game_id=game_id, position=int(position))
+    return _ok(list_id=list_id, game_id=game["id"], position=int(position))
+
+
+def reorder_list(list_id: str, game_ids: list[str]) -> dict[str, Any]:
+    """Reordena a coleção inteira numa só transação (posições 1..N na ordem recebida).
+
+    Os jogos da lista que não vierem em ``game_ids`` vão para o fim, mantendo a ordem atual.
+    IDs que não pertencem à lista são ignorados.
+
+    Args:
+        list_id: UUID da coleção.
+        game_ids: IDs dos jogos na nova ordem.
+
+    Returns:
+        ``{"status": "ok", "order": [ids na ordem final]}`` ou erro.
+    """
+    ensure_schema()
+    if (bad := _bad_list_id(list_id)):
+        return bad
+    if not run_select("SELECT 1 FROM game_lists WHERE id = %s::uuid", (list_id,)):
+        return _err(f"Lista não encontrada: '{list_id}'.")
+    atuais = [r["game_id"] for r in run_select(
+        "SELECT game_id FROM game_list_items WHERE list_id = %s::uuid ORDER BY position ASC, game_id ASC", (list_id,))]
+    pedidos = [g for g in dict.fromkeys(game_ids) if g in atuais]
+    ordem = pedidos + [g for g in atuais if g not in pedidos]
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            for pos, gid in enumerate(ordem, start=1):
+                cur.execute("UPDATE game_list_items SET position = %s WHERE list_id = %s::uuid AND game_id = %s", (pos, list_id, gid))
+            cur.execute("UPDATE game_lists SET updated_at = NOW() WHERE id = %s::uuid", (list_id,))
+    return _ok(list_id=list_id, order=ordem)
 
 
 def remove_from_list(list_id: str, game_id: str) -> dict[str, Any]:
     """Remove um jogo de uma coleção."""
     ensure_schema()
+    if (bad := _bad_list_id(list_id)):
+        return bad
     run_dml(
         "DELETE FROM game_list_items WHERE list_id = %s::uuid AND game_id = %s",
         (list_id, game_id),
@@ -1580,6 +1726,11 @@ def set_favorites(ids: list[str]) -> dict[str, Any]:
             clean_ids.append(gid)
     if len(clean_ids) > 4:
         return _err("A vitrine de favoritos aceita no máximo 4 jogos.")
+    if clean_ids:
+        existentes = {r["id"] for r in run_select("SELECT id FROM games WHERE id = ANY(%s) AND deleted = FALSE", (clean_ids,))}
+        faltando = [g for g in clean_ids if g not in existentes]
+        if faltando:
+            return _err(f"Jogo não encontrado: '{faltando[0]}'.")
 
     with get_conn() as conn:
         with conn.cursor() as cur:
