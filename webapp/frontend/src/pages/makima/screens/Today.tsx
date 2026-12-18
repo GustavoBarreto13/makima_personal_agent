@@ -49,6 +49,8 @@ function TodayBody({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: {
 }) {
   const [editing, setEditing] = useState(false)
   const hideMoney = readJSON(webStorage, 'ds:prefs:nami', { hide: false }).hide
+  const [expanded, setExpanded] = useState(false)
+  const canQuote = (agent: string) => !prefs.discreet && !(hideMoney && agent === 'nami')
   const safe = (agent: string, title: string) => prefs.discreet ? 'Detalhes ocultos'
     : agent === 'nami' && hideMoney ? 'Vencimento · valor oculto' : title
   const { now, numbers, date } = data
@@ -66,6 +68,7 @@ function TodayBody({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: {
   const leadEvent = events.find(event => event.id === selected?.id)
   const remainingEvents = events.filter(e => e.id !== selected?.id)
   const remainingAttention = attention.filter(a => a.id !== selected?.id)
+  const visibleAttention = expanded ? remainingAttention : remainingAttention.slice(0, 3)
   const dismissed = prefs.dismissed?.day === date ? prefs.dismissed.ids : []
   const groups = [
     { title: 'Hoje', rows: remainingEvents.filter(e => e.day === date || e.overdue) },
@@ -88,21 +91,24 @@ function TodayBody({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: {
             </button> : <><h2>{data.errors?.length ? 'Resumo parcial' : 'Seu dia está livre'}</h2><span>Se quiser, registre algo no campo abaixo.</span></>}
         </div>
       </section>
-      {leadEvent && <AgendaRow item={leadEvent} controlsOnly date={date} go={go} refresh={refresh} talk={talk} />}
-      {selected && 'label' in selected && <Button size="sm" onClick={() => talk(selected.label)}>Conversar sobre o destaque</Button>}
+      {leadEvent && <AgendaRow key={leadEvent.id} item={leadEvent} controlsOnly date={date} go={go} refresh={refresh} talk={canQuote(leadEvent.agent) ? talk : undefined} />}
+      {selected && 'label' in selected && canQuote(selected.agent) && <Button size="sm" onClick={() => talk(selected.label)}>Conversar sobre o destaque</Button>}
       {data.errors?.length ? <small>Fontes indisponíveis · {data.errors.join(', ')}</small> : null}
       {remainingAttention.length > 0 && <section>
         <p className="mk-label">Precisa de você <span className="mk-badge" aria-label={remainingAttention.length + ' itens'}>{remainingAttention.length}</span></p>
-        <div className="mk-list">{remainingAttention.map(a => <div key={a.id} className="mk-entry">
+        <div className="mk-list">{visibleAttention.map(a => <div key={a.id} className="mk-entry">
           <AttentionRow item={a} go={go} />
-          <Button size="sm" variant="ghost" onClick={() => talk(a.label)}>Chat</Button>
+          {canQuote(a.agent) && <Button size="sm" variant="ghost" onClick={() => talk(a.label)}>Chat</Button>}
         </div>)}</div>
+        {remainingAttention.length > 3 && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Mostrar menos' : 'Ver mais (' + (remainingAttention.length - 3) + ')'}
+        </Button>}
       </section>}
       {now.focus && next && !next.id && <button className="mk-row" onClick={() => go(next.href)}>{safe('kaguya', next.title)}</button>}
       {groups.map(group => group.rows.length > 0 && <section key={group.title}>
         <SectionHeader title={group.title} />
         <div className="mk-list">{group.rows.map(row => <AgendaRow key={row.id} date={date}
-          item={{ ...row, title: safe(row.agent, row.title) }} go={go} refresh={refresh} talk={talk}
+          item={{ ...row, title: safe(row.agent, row.title) }} go={go} refresh={refresh} talk={canQuote(row.agent) ? talk : undefined}
           dismiss={group.resume ? () => setPrefs({ dismissed: { day: date, ids: [...dismissed, row.id] } }) : undefined} />)}</div>
       </section>)}
       {widgets.length > 0 && (

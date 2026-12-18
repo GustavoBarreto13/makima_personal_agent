@@ -41,6 +41,18 @@ const open = (hash = '') => {
 }
 
 describe('Makima · Hoje', () => {
+  it('recolhe pendências e remove o atalho de citação quando o título está oculto', async () => {
+    api.today.mockResolvedValue({ ...TODAY, attention: Array.from({ length: 4 }, (_, i) =>
+      ({ ...TODAY.attention[0], id: String(i), label: 'Pendência ' + i })) })
+    const user = open()
+    await user.click(await screen.findByText('Ver mais (1)'))
+    expect(screen.getByText('Pendência 3')).toBeTruthy()
+    expect(document.querySelectorAll('.mk-entry > button + button')).toHaveLength(4)
+    await user.click(screen.getByText('Modo discreto'))
+    expect(screen.queryByText('Pendência 3')).toBeNull()
+    expect(document.querySelectorAll('.mk-entry > button + button')).toHaveLength(0)
+  })
+
   it('mostra agora, precisa de você e só os números que existem', async () => {
     open()
     expect(await screen.findByText(/Foco · 18 min restantes/)).toBeTruthy()
@@ -85,6 +97,21 @@ describe('Makima · Hoje', () => {
 })
 
 describe('dados vivos', () => {
+  it('fecha a quantidade em edição se outro hábito assumir o destaque', async () => {
+    const payload = (habit: number) => ({
+      ...TODAY, now: { focus: null, next: null }, attention: [],
+      events: [{ id: 'habit-' + habit, agent: 'kaguya', habit, title: 'Hábito ' + habit, day: TODAY.date, target: 5, href: '/tasks' }],
+    })
+    api.today.mockResolvedValueOnce(payload(1)).mockResolvedValueOnce(payload(2))
+    const user = open()
+    await screen.findByText('Hábito 1')
+    await user.click(within(document.querySelector<HTMLElement>('article.mk-entry')!).getByText('Registrar'))
+    await user.type(await screen.findByRole('spinbutton'), '3')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(await screen.findByText('Hábito 2')).toBeTruthy()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+  })
+
   it('recarrega sozinho ao voltar para o app e não troca dado bom por erro se a recarga falhar', async () => {
     open()
     await screen.findByText('2 tarefas vencidas')

@@ -2,7 +2,7 @@
 // cartões em português do que os agentes fizeram, Parar, tentar de novo e rolagem que não puxa quem subiu para ler.
 // A memória de longo prazo do Hermes é a mesma do WhatsApp; só o histórico mostrado aqui é do app.
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, RichText, confirm, toast } from '../../../design'
 import { haptic } from '../../../native/haptics'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
@@ -105,18 +105,34 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
     else if (grew) setUnseen((n) => n + 1)
   }, [messages, toBottom, active])
 
+  const logHeight = useRef(0)
+  // A abertura do teclado e as quebras de linha mudam a altura do histórico.
+  // Acompanhar o fim só quando o usuário já estava lá.
+  useLayoutEffect(() => {
+    const el = log.current
+    if (!active || !el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      logHeight.current = el.clientHeight
+      if (nearBottom.current && el.clientHeight) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [active, enabled])
+
   // Caixa de texto que cresce com o que se escreve (até o limite do CSS).
   useLayoutEffect(() => {
     const el = area.current
-    if (!el) return
+    if (!active || !el || window.CSS?.supports?.('field-sizing', 'content')) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [text, active])
+  }, [text, active, enabled])
 
   // Ao rolar, recalcula se o usuário ainda está perto do fim (limite NEAR_BOTTOM).
   const onScroll = () => {
     const el = log.current
     if (!el) return
+    // O navegador pode emitir scroll pelo redimensionamento antes do ResizeObserver.
+    if (logHeight.current && logHeight.current !== el.clientHeight) return
     nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
     if (nearBottom.current) setUnseen(0)
   }
@@ -193,6 +209,18 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
   }
   const submit = (e: FormEvent) => { e.preventDefault(); void send(text) }
 
+  // Digitar no compositor não precisa renderizar todo o histórico e o Markdown.
+  const historyRows = useMemo(() => messages.map((m, i) => {
+    const day = messageDay(m)
+    const newDay = day && day !== messageDay(messages[i - 1])
+    return <Fragment key={m.id}>
+      {newDay && <small className="mk-date">{day}</small>}
+      <Bubble m={m} go={go} branch={branch} busy={sending && i === messages.length - 1}
+        grouped={!newDay && messages[i - 1]?.role === m.role}
+        reply={() => { setQuote(m.content); area.current?.focus() }} />
+    </Fragment>
+  }), [messages, sending, branch, go])
+
   if (enabled === undefined) {
     if (state.status === 'error') return <Page fill={active}><div className="mk-chat"><ErrorState onRetry={retry} /></div></Page>
     return <Page fill={active}><div className="mk-chat"><LoadingState variant="row" count={4} label="Abrindo a conversa…" /></div></Page>
@@ -239,16 +267,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
                 <div className="mk-cap-ex">{(aviso ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
               </div>
             )}
-            {messages.map((m, i) => {
-              const day = messageDay(m)
-              const newDay = day && day !== messageDay(messages[i - 1])
-              return <Fragment key={m.id}>
-                {newDay && <small className="mk-date">{day}</small>}
-                <Bubble m={m} go={go} branch={branch} busy={sending && i === messages.length - 1}
-                  grouped={!newDay && messages[i - 1]?.role === m.role}
-                  reply={() => { setQuote(m.content); area.current?.focus() }} />
-              </Fragment>
-            })}
+            {historyRows}
             {failed && (
               <div className="mk-msg" data-role="error" role="alert">
                 <p>{failed.message}</p>
@@ -263,7 +282,12 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
 
         {quote && <div className="mk-tools"><span>{quote.slice(0, 120)}</span>
           <Button size="sm" onClick={() => setQuote('')}>Remover citação</Button></div>}
-        {enabled && !current?.archived && <form className="mk-chat-bar" onSubmit={submit}>
+        {enabled && !current?.archived && <form className="mk-chat-bar" onSubmit={submit}
+          // O blur antes do click recoloca a navegação sob o dedo e desloca o botão.
+          // Preserva o foco existente sem reabrir o teclado se ele já foi fechado.
+          onMouseDown={e => {
+            if (document.activeElement === area.current && (e.target as Element).closest('button')) e.preventDefault()
+          }}>
           <textarea
             ref={area}
             className="mk-chat-in"
@@ -296,13 +320,27 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
 }) {
   const [expanded, setExpanded] = useState(false)
   const touch = useRef([0, 0])
+  const hold = useRef<number | undefined>(undefined)
+  const cancelHold = () => window.clearTimeout(hold.current)
+  useEffect(() => () => window.clearTimeout(hold.current), [])
   const thinking = busy && !m.content
-  const consulted = m.role === 'assistant' ? consultedAgents(m.actions) : []
+  const pending = thinking ? consultedAgents(m.actions, true) : []
+  const confirming = pending.length > 0
+  const consulted = confirming ? pending : consultedAgents(m.actions)
   // Cabeçalho na 1ª resposta de uma sequência, ou sempre que a resposta consultou alguém.
   const header = m.role === 'assistant' && (!grouped || consulted.length > 0)
   return <div className="mk-msg" data-role={m.role} data-grouped={grouped && !header}
-    onTouchStart={e => { touch.current = [e.touches[0].clientX, e.touches[0].clientY] }}
+    onTouchStart={e => {
+      cancelHold()
+      touch.current = [e.touches[0].clientX, e.touches[0].clientY]
+      if (!busy && e.touches.length === 1 && !(e.target as Element).closest('button,a')) {
+        hold.current = window.setTimeout(() => setExpanded(true), 500)
+      }
+    }}
+    onTouchMove={cancelHold} onTouchCancel={cancelHold}
+    onKeyDown={e => { if (e.key === 'Escape') setExpanded(false) }}
     onTouchEnd={e => {
+      cancelHold()
       const finger = e.changedTouches[0]
       if (m.content && finger.clientX - touch.current[0] > 64 && Math.abs(finger.clientY - touch.current[1]) < 32) reply()
     }}>
@@ -310,14 +348,14 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
       <span className="mk-faces" aria-hidden="true">
         {['makima', ...consulted.map(a => a.id)].map(id => <AgentPortrait key={id} agent={id} className="mk-face" />)}
       </span>
-      <strong className="mk-author">{authorLabel(consulted.map(a => a.name), thinking)}</strong>
+      <strong className="mk-author">{authorLabel(consulted.map(a => a.name), confirming)}</strong>
     </div>}
     {thinking ? <p className="mk-dots" role="status" aria-label="A Makima está respondendo"><i /><i /><i /></p>
       : m.role === 'assistant' ? <RichText text={m.content} /> : <p>{m.content}</p>}
-    {m.actions.filter(a => !a.read).map((a, i) => <ActionCard key={a.call_id ?? i} action={a} go={go} busy={busy} />)}
+    {m.actions.filter(a => !a.read && a.state).map((a, i) => <ActionCard key={a.call_id ?? i} action={a} go={go} />)}
     {m.stopped && <p className="mk-msg-note">Resposta interrompida.</p>}
-    {!busy && <div className="mk-tools">
-      <Button variant="ghost" size="sm" onClick={() => setExpanded(!expanded)} aria-label="Opções da mensagem">•••</Button>
+    {!busy && <div className="mk-tools mk-meta">
+      <Button variant="ghost" size="sm" icon="down" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} aria-label="Opções da mensagem" />
       {m.created_at && <time className="mk-msg-time" dateTime={m.created_at}>{formatClock(m.created_at)}</time>}
     </div>}
     {expanded && <div className="mk-tools">
@@ -333,10 +371,12 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
 
 type Agent = (typeof AGENTS)[number]
 
-/** Quais especialistas a Makima chamou nesta resposta (consultas e operações), na ordem e sem repetir. */
-export function consultedAgents(actions: ChatAction[]): Agent[] {
-  // Ordem da primeira chamada; ids nulos/desconhecidos ficam de fora; no máximo 3 retratos (cabe no celular).
-  const ids = [...new Set(actions.map(a => a.agent).filter((id): id is string => !!id && id !== 'makima'))]
+/** Durante a consulta há um indicador temporário. Só resultados confirmados ficam na autoria. */
+export function consultedAgents(actions: ChatAction[], pending = false): Agent[] {
+  const ids = [...new Set(actions
+    .filter(a => pending ? !a.state : a.state === 'confirmed' && !a.read)
+    .flatMap(a => a.tool === 'complete_payment_task' && a.state === 'confirmed'
+      ? ['kaguya', 'nami'] : a.agent && a.agent !== 'makima' ? [a.agent] : []))]
   return ids.map(id => AGENTS.find(a => a.id === id)).filter((a): a is Agent => !!a).slice(0, 3)
 }
 
@@ -351,10 +391,10 @@ export function authorLabel(names: string[], thinking: boolean): string {
 // recebeu um resultado estruturado de sucesso (`state: 'confirmed'`); falha vira alerta; sem resultado
 // conhecido, nada é mostrado depois da resposta (o texto do Hermes fica sem selo).
 // Pagamento conjunto (Kaguya + Nami): UM cartão com os dois retratos e os dois resultados.
-function ActionCard({ action, busy, go }: { action: ChatAction; busy: boolean; go: (href: string) => void }) {
+function ActionCard({ action, go }: { action: ChatAction; go: (href: string) => void }) {
   const agent = AGENTS.find(a => a.id === action.agent)
   if (action.state === 'failed') return <p role="alert">Falha na operação · {agent?.name ?? 'Makima'}</p>
-  if (action.state !== 'confirmed') return busy ? <small>Consultando {agent?.name ?? 'especialista'}…</small> : null
+  if (action.state !== 'confirmed') return null
   const payment = action.tool === 'complete_payment_task'
   const agents = payment ? AGENTS.filter(a => a.id === 'nami' || a.id === 'kaguya') : agent ? [agent] : []
   return <div className="mk-receipt">

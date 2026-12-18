@@ -495,11 +495,14 @@ todos os especialistas com o retrato do dia).
   o "ocultar valores" da Nami também vale aqui), seções **Precisa de você**, **Hoje**, **Próximos dias** (hoje + 6 dias),
   **Continue de onde parou** (Dispensar hoje) e **Seus números**. Linhas da agenda (`components/Agenda.tsx`): Concluir
   (confirma subtarefas), Amanhã, Registrar hábito (pede o valor se for quantitativo) e **Chat** (abre o chat principal
-  com o item citado, para revisar antes de enviar). Pagamentos só abrem a Nami.
+  com o item citado, para revisar antes de enviar). Itens ocultos ficam sem esse atalho. A lista de pendências mostra
+  três por vez com opção de expandir. Pagamentos só abrem a Nami.
 - **Chat** (`screens/Messenger.tsx` + `screens/Chat.tsx`): chat principal, **sessões pessoais** (criar, renomear,
   arquivar/restaurar, excluir com confirmação; lateral no desktop, botão "Conversas" no celular; hash
   `#conversar/s-<hex>`) e conversas de aviso. Cada conversa aberta continua montada: histórico, rascunho e resposta em
-  andamento sobrevivem à troca de conversa/aba. Cartões de resultado só com comprovante (`state: confirmed`); pagamento
+  andamento sobrevivem à troca de conversa/aba. Makima assina as respostas. Consultas aparecem temporariamente e
+  só resultados confirmados mantêm especialistas na assinatura. Abra as opções pela seta ou por pressão prolongada.
+  Cartões de resultado só com comprovante (`state: confirmed`); pagamento
   conjunto = um cartão com Kaguya e Nami. Conexão caída mostra "Consultar histórico" e "Revisar e reenviar" (nunca
   reenvia sozinho). Mensagens anteriores paginadas, separador de dia, responder (gesto ou menu), copiar e "Continuar em
   nova sessão".

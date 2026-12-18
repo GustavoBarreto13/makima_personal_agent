@@ -14,7 +14,7 @@ import type { HubEvent } from '../types'
  * `dismiss` aparece no "Continue de onde parou" e esconde a sugestão até o dia seguinte.
  */
 export function AgendaRow({ item, go, refresh, talk, dismiss, date, controlsOnly }: {
-  item: HubEvent; go: (url: string) => void; refresh: () => void; talk: (context: string) => void
+  item: HubEvent; go: (url: string) => void; refresh: () => void; talk?: (context: string) => void
   controlsOnly?: boolean; dismiss?: () => void; date: string
 }) {
   const [pending, setPending] = useState(false)  // pedido em andamento (desabilita os botões)
@@ -55,12 +55,13 @@ export function AgendaRow({ item, go, refresh, talk, dismiss, date, controlsOnly
     </button>}
     <div className="mk-tools">
       {item.task && <>
-        <Button size="sm" disabled={pending} onClick={() => void mutate('done')}>Concluir</Button>
-        {item.day <= date && <Button size="sm" disabled={pending} onClick={() => void mutate('later')}>Amanhã</Button>}
+        <Button size="sm" disabled={pending || queued} onClick={() => void mutate('done')}>Concluir</Button>
+        {item.day <= date && <Button size="sm" disabled={pending || queued} onClick={() => void mutate('later')}>Amanhã</Button>}
       </>}
       {item.habit && <Button size="sm" disabled={pending || queued} onClick={() => item.target != null ? setQuantity('') : void mutate('check')}>Registrar</Button>}
       {dismiss && <Button size="sm" onClick={dismiss}>Dispensar hoje</Button>}
-      <Button size="sm" variant="ghost" onClick={() => talk([when, item.title].filter(Boolean).join(' · '))}>Chat</Button>
+      {queued && controlsOnly && <small role="status">Aguardando sincronização</small>}
+      {talk && <Button size="sm" variant="ghost" onClick={() => talk([when, item.title].filter(Boolean).join(' · '))}>Chat</Button>}
     </div>
     {quantity !== undefined && <Modal size="sm" title={item.title} onClose={() => setQuantity(undefined)}>
       <label>Meta de {item.target} {item.unit}

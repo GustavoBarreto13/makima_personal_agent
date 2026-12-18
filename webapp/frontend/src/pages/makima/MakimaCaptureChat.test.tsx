@@ -215,7 +215,23 @@ describe('chat com a Makima', () => {
     expect(area.value).toBe('oi\ntudo bem')
     expect(api.chatStream).not.toHaveBeenCalled()
     await user2.click(screen.getByRole('button', { name: 'Enviar' }))
+    expect(document.activeElement).toBe(area)
+    expect(area.value).toBe('')
     await waitFor(() => expect(api.chatStream).toHaveBeenCalledWith('oi\ntudo bem', expect.anything(), expect.anything(), { threadId: undefined }))
+  })
+
+  it('preserva o rascunho ao sair do campo e envia sem reabrir o teclado', async () => {
+    setCoarse(true)
+    api.chatStream.mockImplementation(async (_m: string, h: any) => { h.onDelta('ok'); h.onDone() })
+    const user = open('#conversar')
+    const area = await screen.findByLabelText('Mensagem para a Makima') as HTMLTextAreaElement
+    await user.type(area, 'depois')
+    await user.tab()
+    expect(area.value).toBe('depois')
+    await user.click(screen.getByRole('button', { name: 'Enviar' }))
+    expect(api.chatStream).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).not.toBe(area)
+    expect(area.value).toBe('')
   })
 
   it('Enviar fica desligado sem texto; durante a resposta o botão vira Parar e a resposta fica marcada como interrompida', async () => {

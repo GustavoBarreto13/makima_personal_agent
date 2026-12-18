@@ -146,9 +146,12 @@ describe('leitura', () => {
   it('newsletter começa com as imagens bloqueadas e libera sob demanda', async () => {
     const user = open('#newsletters/ler/2')
     const article = await screen.findByRole('article', { name: 'Edição 42' })
-    expect(article.querySelector('img[src]')).toBeNull()
+    // O cabeçalho pode exibir o retrato local da Lucy mesmo com as imagens do e-mail bloqueadas.
+    const body = within(article).getByText('Texto da newsletter').parentElement!
+    expect(body.querySelector('img[data-src="https://x/a.jpg"]')).toBeTruthy()
+    expect(body.querySelector('img[src]')).toBeNull()
     await user.click(within(article).getByRole('button', { name: /Carregar imagens/ }))
-    expect(article.querySelector('img[src="https://x/a.jpg"]')).not.toBeNull()
+    expect(body.querySelector('img[src="https://x/a.jpg"]')).not.toBeNull()
   })
 
   it('"Abrir no Kaguya" só aparece quando o aviso aponta para o app', async () => {
