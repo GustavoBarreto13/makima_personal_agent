@@ -175,6 +175,14 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
             steam_appid=appid_int,
             include_deleted=True,
         )
+        # Jogo novo para a Steam: enriquece antes e tenta de novo pelo ID do IGDB, para fundir com o
+        # mesmo jogo vindo da Xbox com outro nome (senão o índice único do IGDB recusaria a duplicata).
+        meta: dict[str, Any] = {}
+        if existing is None and playtime > 0:
+            meta = enrich_game_metadata(title=name, steam_appid=appid_int)
+            if meta.get("igdb_id"):
+                existing = _resolve_game_identity(igdb_id=meta["igdb_id"], include_deleted=True)
+
         if existing and existing.get("deleted"):
             skipped_deleted += 1
             continue
@@ -233,7 +241,6 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
                 hoje,
                 assume_recent=not full,
             )
-            meta = enrich_game_metadata(title=name, steam_appid=appid_int) if playtime > 0 else {}
             run_dml(
                 """
                 INSERT INTO games (

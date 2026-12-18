@@ -154,6 +154,15 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
             xbox_title_id=title_id,
             include_deleted=True,
         )
+        # Jogo novo para a Xbox: enriquece antes e tenta de novo pelo ID do IGDB. Sem isso, o mesmo
+        # jogo vindo da Steam com outro nome ("Game" × "Game: Edition") seria criado em duplicata
+        # e o banco recusaria (índice único do IGDB).
+        meta: dict[str, Any] = {}
+        if existing is None and full:
+            meta = enrich_game_metadata(title=name)
+            if meta.get("igdb_id"):
+                existing = _resolve_game_identity(igdb_id=meta["igdb_id"], include_deleted=True)
+
         if existing and existing.get("deleted"):
             skipped_deleted += 1
             continue
@@ -162,7 +171,10 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
             gid = existing["id"]
             prev_xbox_min = int(existing.get("xbox_minutes") or 0)
             # Um jogo ligado pela primeira vez pode já ter horas históricas.
-            delta = xbox_min - prev_xbox_min if existing.get("xbox_title_id") else 0
+            # Só compara horas do MESMO título Xbox. Dois títulos diferentes fundidos no mesmo jogo
+            # (ex.: edição Xbox One e edição PC) têm contadores separados; a diferença entre eles
+            # não é "jogou hoje" e gerava sessões de centenas de horas.
+            delta = xbox_min - prev_xbox_min if str(existing.get("xbox_title_id") or "") == title_id else 0
             new_plat = existing.get("platform_played") or plat
             if new_plat == "steam":
                 new_plat = "ambos"
@@ -206,7 +218,6 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
         else:
             gid = str(uuid.uuid4())
             delta = 0
-            meta = enrich_game_metadata(title=name) if full else {}
             # O TitleHub traz a última jogada em ``titleHistory.lastTimePlayed``. Sem essa data
             # (ou fora de 14 dias) o jogo entra em "biblioteca", para não encher a tela "Jogando".
             status_inicial = initial_import_status(

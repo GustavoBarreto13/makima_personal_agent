@@ -324,3 +324,58 @@ def test_jobs_sem_credenciais_nao_fazem_nada():
         jobs.run_futaba_xbox_sync()
     s.assert_not_called()
     x.assert_not_called()
+
+
+def test_mesmo_jogo_xbox_depois_steam_funde_pelo_igdb(xbox):
+    """Steam e Xbox com títulos diferentes mas o mesmo IGDB viram UM jogo (antes: erro de índice único)."""
+    from agents.db import run_select
+    from agents.futaba import steam_sync
+
+    api, xmod = xbox
+    meta = {"igdb_id": 4242, "title": "Halo Infinite"}
+    # 1) Xbox cria "Halo Infinite"; 2) Steam traz o mesmo jogo com outro nome ("Halo Infinite: Edição Steam")
+    with patch.object(xmod, "enrich_game_metadata", return_value=meta), patch.object(steam_sync, "enrich_game_metadata", return_value=meta):
+        xmod.sync_xbox(full=True)
+        sapi = SteamApi()
+        sapi.games = [{"appid": 77, "name": "Halo Infinite: Edição Steam", "playtime_forever": 120}]
+        with patch.object(steam_sync.requests, "get", sapi.get):
+            res = steam_sync.sync_steam(full=True)
+    assert res["status"] == "ok" and res["created"] == 0 and res["updated"] == 1
+    rows = run_select("SELECT title, steam_appid, xbox_title_id, platform_played FROM games WHERE igdb_id = 4242")
+    assert len(rows) == 1 and rows[0]["steam_appid"] == 77 and rows[0]["xbox_title_id"] == "100"
+    assert rows[0]["platform_played"] == "ambos"
+
+
+def test_mesmo_jogo_steam_depois_xbox_funde_pelo_igdb(xbox):
+    """Ordem inversa (a de produção): a Steam já criou o jogo e a Xbox traz o mesmo com outro nome."""
+    from agents.db import run_select
+    from agents.futaba import steam_sync
+
+    api, xmod = xbox
+    meta = {"igdb_id": 4242, "title": "Halo Infinite"}
+    sapi = SteamApi()
+    sapi.games = [{"appid": 77, "name": "Halo Infinite: Edição Steam", "playtime_forever": 120}]
+    with patch.object(xmod, "enrich_game_metadata", return_value=meta), patch.object(steam_sync, "enrich_game_metadata", return_value=meta):
+        with patch.object(steam_sync.requests, "get", sapi.get):
+            steam_sync.sync_steam(full=True)
+        res = xmod.sync_xbox(full=True)          # antes: UniqueViolation em idx_games_igdb
+    assert res["status"] == "ok"
+    rows = run_select("SELECT steam_appid, xbox_title_id, platform_played FROM games WHERE igdb_id = 4242")
+    assert len(rows) == 1 and rows[0]["steam_appid"] == 77 and rows[0]["xbox_title_id"] == "100"
+    assert rows[0]["platform_played"] == "ambos"
+
+
+def test_xbox_dois_titulos_fundidos_nao_geram_sessao_falsa(xbox):
+    """Edição Xbox One e edição PC do mesmo jogo: horas de um título não viram "jogou hoje" no outro."""
+    from agents.db import run_select
+
+    api, mod = xbox
+    api.titles = {"titles": [
+        {"titleId": "100", "name": "Halo Infinite", "type": "Game", "serviceConfigId": "scid-halo", "devices": ["XboxSeries"]},
+        {"titleId": "101", "name": "Halo Infinite (PC)", "type": "Game", "serviceConfigId": "scid-halo-pc", "devices": ["PC"]},
+    ]}
+    api.minutes = {"scid-halo": 300, "scid-halo-pc": 9000}
+    with patch.object(mod, "enrich_game_metadata", return_value={"igdb_id": 999, "title": "Halo Infinite"}):
+        res = mod.sync_xbox(full=True)
+    assert res["status"] == "ok" and res["created"] == 1 and res["updated"] == 1
+    assert res["logs_recorded"] == 0 and run_select("SELECT id FROM play_logs") == []   # antes: sessão falsa de 8.700 min
