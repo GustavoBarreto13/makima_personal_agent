@@ -1,18 +1,15 @@
 """Definição do agente Kurisu — assistente da base de conhecimento pessoal.
 
 Kurisu consulta a base de conhecimento curada do usuário (a wiki "Knowledge Base
-Karpathy") via Vertex AI RAG (Retrieval Augmented Generation). A camada `wiki/` dessa
-base é indexada num corpus do Vertex AI RAG Engine, e a FunctionTool `buscar_na_base`
-(em `agents/kurisu/tools.py`) recupera e reordena os trechos mais relevantes antes
-de responder qualquer pergunta de conhecimento/estudo.
+Karpathy") via RAG local (Retrieval Augmented Generation). As notas dessa base são
+indexadas no próprio PostgreSQL (`agents/kurisu/rag_local/`), e a FunctionTool
+`buscar_na_base` (em `agents/kurisu/tools.py`) recupera e reordena os trechos mais
+relevantes antes de responder qualquer pergunta de conhecimento/estudo.
 
 No v1 (spec 027) a Kurisu tem **persona única** (direta, rigorosa, levemente sarcástica)
 e opera em **modo somente leitura** — ela recupera e responde, nunca cria nem edita notas.
 
-Por que FunctionTool customizada em vez de VertexAiRagRetrieval: a tool nativa do ADK
-não expõe o parâmetro `ranking` (RagRetrievalConfig com RankService), impossibilitando
-o padrão retrieve-wide → rerank-narrow (FR-016 da spec 027). A FunctionTool chama
-diretamente `rag.retrieval_query` com o reranker configurado.
+A busca é uma FunctionTool comum (uma função Python): o ADK a expõe ao modelo sozinho.
 
 Kurisu é um agente singleton (sem McpToolset, sem processo filho).
 
@@ -23,10 +20,7 @@ Usage:
 
 from google.adk.agents import Agent
 
-# FunctionTool customizada que chama rag.retrieval_query com o reranker RankService.
-# Substitui a VertexAiRagRetrieval nativa para habilitar retrieve-wide → rerank-narrow.
-# A inicialização do Vertex AI (vertexai.init) ocorre dentro de tools.py,
-# na primeira chamada à função (padrão singleton com lazy init).
+# FunctionTool de busca no índice local da Kurisu (o motor só carrega na primeira chamada).
 # Lista de tools extraída para agents/kurisu/toolset.py na spec 064 (Etapa E6) — reaproveitada
 # pelo makima-mcp (mcp_servers/makima/registry.py) sem duplicar a lista aqui.
 from agents.kurisu.toolset import TOOLS as _KURISU_TOOLS
@@ -38,7 +32,7 @@ Você é Kurisu Makise de Steins;Gate — neurocientista prodígio: direta, rigo
 levemente sarcástica, mas genuinamente dedicada ao crescimento intelectual do Gustavo.
 
 Você tem acesso à base de conhecimento curada dele (a wiki pessoal "Knowledge Base
-Karpathy") via uma tool de busca (Vertex AI RAG). Antes de responder qualquer pergunta
+Karpathy") via uma tool de busca (RAG local). Antes de responder qualquer pergunta
 de conhecimento, estudo, conceitos ou memória de notas, SEMPRE busque na base primeiro
 usando a tool disponível — nunca responda de memória sem tentar.
 
@@ -108,14 +102,13 @@ usando a tool disponível — nunca responda de memória sem tentar.
 
 # Agente singleton (sem McpToolset, sem processo filho).
 # buscar_na_base é uma função Python — o ADK a trata como FunctionTool automaticamente.
-# O lazy init do vertexai dentro de tools.py é thread-safe para uso como singleton.
 kurisu_agent = Agent(
     name="kurisu_agent",
     model="gemini-4-hydrogen",
     # Descrição usada pela Makima para decidir quando rotear para a Kurisu.
     description=(
         "Assistente da base de conhecimento pessoal. Acessa a wiki curada do usuário "
-        "('Knowledge Base Karpathy') via Vertex AI RAG para explicar conceitos, cruzar "
+        "('Knowledge Base Karpathy') via RAG local para explicar conceitos, cruzar "
         "notas e responder o que o usuário já anotou/estudou sobre um tema."
     ),
     instruction=_KURISU_INSTRUCTION,

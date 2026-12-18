@@ -81,6 +81,10 @@ export interface Task {
   series_task_id?: number | null
   // GTD real (spec 034): null = não classificada.
   gtd_status?: GtdStatus | null
+  // spec 088: esforço (1 rápida · 2 média · 3 alta energia; null = ainda não sei) e quem faz a tarefa.
+  effort?: 1 | 2 | 3 | null
+  executor?: TaskExecutor
+  deadline_time?: string | null     // "HH:MM" — hora do prazo (informativa)
   waiting_note?: string | null    // por quem/o quê espera (só com gtd_status === 'waiting')
   waiting_since?: string | null   // ISO 8601 — desde quando está aguardando
   context_id?: number | null      // contexto de execução (no máximo um por tarefa)
@@ -369,7 +373,8 @@ export const GTD_BUILTINS: GtdBuiltin[] = [
   { id: -2, key: 'next-actions', name: 'Próximas Ações', icon: 'zap' },
   { id: -3, key: 'waiting', name: 'Aguardando', icon: 'clock' },
   { id: -4, key: 'someday', name: 'Algum dia', icon: 'inbox' },
-  { id: -5, key: 'quick', name: 'Rápidas (5 min)', icon: 'timer' },
+  { id: -5, key: 'quick', name: 'Rápidas', icon: 'timer' },
+  { id: -7, key: 'medium', name: 'Média', icon: 'timer' },
   { id: -6, key: 'energy', name: 'Alta energia', icon: 'flame' },
 ]
 
@@ -1099,3 +1104,6 @@ export interface FinishFocusResult {
     habit_checked_in: boolean
   }
 }
+
+// Quem executa a tarefa (spec 088): eu, a IA, ou a IA começa e eu termino.
+export type TaskExecutor = 'me' | 'ai' | 'ai_me'

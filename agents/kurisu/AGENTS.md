@@ -16,11 +16,10 @@ expõe `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_no
 > A spec completa é a **027** (`specs/027-kurisu-knowledge-base/spec.md`). A **028**
 > (`specs/028-kurisu-unified-memory/`) estende a memória da Kurisu para os dados do
 > Postgres (diário, tarefas, finanças, mídia, pessoas) — **parcialmente implementada**:
-> a fundação vive em `agents/kurisu/memory/` (`exporters.py`, `render.py`, `store.py`,
-> `sync.py` — sync incremental via hash-manifest, rodado por `scripts/sync_kurisu_memory.py`)
-> e o motor puro de recência em `agents/kurisu/recency.py` (`aplicar_recencia` — reordena
-> trechos por `doc_date` após o rerank). 2 dos 8 exporters (diário, tarefas) prontos
-> localmente; deploy no VPS e os 6 exporters restantes pendentes. A **031**
+> a fundação vive em `agents/kurisu/memory/` (`exporters.py` e `render.py`, que o RAG local
+> reaproveita para indexar a memória operacional) e o motor puro de recência em
+> `agents/kurisu/recency.py` (`aplicar_recencia` — reordena trechos por `doc_date`).
+> O antigo sync para o Vertex AI RAG (`store.py`/`sync.py`) foi removido em dez/2026. A **031**
 > (`specs/031-violet-tutor-idiomas/`) adiciona o **Tutor de Idiomas** — ver seção própria
 > abaixo — persona Kurisu aplicada a um domínio novo (correção de escrita na Violet),
 > **✅ implementada**. A **061** (`specs/061-violet-conselho-diario/`) adiciona o
@@ -157,7 +156,7 @@ mensagens numa transação. Sem trecho que sustente, a resposta diz que a base n
 `gerar_revisao_semanal(week)` lê a semana (segunda a domingo, America/Sao_Paulo): diário, conselhos com
 desfecho, sinais, Kaguya, valores, padrões emocionais e a revisão anterior (cobra o que ela exigiu). Texto com
 Veredito · Onde você foi bem · Onde você piorou · Comparado com a semana passada · Padrões · O que a sua base
-diz · Para esta semana; `tone` = `tapa_na_cara` | `guia` pela evidência. Uma linha por semana em
+diz · Para esta semana; `tone` = `tapa_na_cara` (chave antiga = "semana pesada", tom acolhedor desde a spec 088) | `guia` pela evidência. Uma linha por semana em
 `journal_weekly_reviews`. Envio: job `violet_weekly_review` (domingo 20:30, `VIOLET_WEEKLY_REVIEW_HOUR/MINUTE`)
 → `scripts/send_violet_weekly_review.py` (idempotente; `--dry-run`, `--week`, `--force`) → Hermes
 (`scheduler/notify_channels.py`) com a versão curta e o link `WEBAPP_PUBLIC_URL/journal#refletir/semana/<data>`
@@ -194,18 +193,18 @@ Testes: `tests/agents/test_kurisu_counsel.py` (peças puras do conselho), `tests
 
 ## RAG local (spec 085) — `rag_local/`
 
-Índice próprio no Postgres (pgvector) que substitui o Vertex AI RAG. **Ligado por `RAG_BACKEND`**: `vertex` (padrão, nada muda) · `shadow` (Vertex responde; o local roda em segundo plano e grava Jaccard do top‑5 e latências em `rag_query_log.shadow`) · `local` (sem nenhuma chamada à GCP). `tools.py::buscar_na_base`/`buscar_na_wiki` mantêm assinatura e contrato `{status, trechos, mensagem}`; só o motor muda (`rag_local/facade.py`).
+Índice próprio no Postgres (pgvector); substituiu o Vertex AI RAG, que foi removido do código (dez/2026). Não há mais chave de motor: toda busca responde pelo índice local e nada chama a GCP. `tools.py::buscar_na_base`/`buscar_na_wiki` mantêm o contrato `{status, trechos, mensagem}` (`rag_local/facade.py`).
 
 | Módulo | Papel |
 |---|---|
 | `querylog.py` | log de buscas do RAG: guarda só o hash SHA-256 da pergunta com sal `RAG_QUERY_SALT` (padrão `makima-rag`), para contar repetidas sem armazenar o texto; `RAG_QUERYLOG=off` desliga o log; o consumidor da busca (hermes, webapp…) vem do contexto da chamada ou de `RAG_DEFAULT_CONSUMER` (padrão `outro`; o `makima-mcp` define `hermes` no `docker-compose.yml`) |
-| `config.py` | envs e constantes (`RAG_BACKEND`, `MAKIMA_EMBED_URL`, `RAG_EXTERNAL_CORPORA`, `KURISU_RELEVANCE_THRESHOLD`) |
+| `config.py` | envs e constantes (`MAKIMA_EMBED_URL`, `RAG_EXTERNAL_CORPORA`, `KURISU_RELEVANCE_THRESHOLD`) |
 | `parser.py` / `chunker.py` | nota → pedaços (corte por `##`, ≤ ~350 palavras, cabeçalho `Título › Seção \| tema \| caminho`) |
 | `embeddings.py` | cliente do `makima-embed` (serviço interno em `services/makima_embed/`) |
 | `exporters.py` / `indexer.py` | Postgres → `rag_chunks`, incremental por hash, advisory lock 85085, trava anti‑catástrofe (um domínio não perde mais de 50% do que já está indexado numa rodada; só vale para domínios com pelo menos `TRAVA_MIN_DOCS`=4 documentos, porque domínio minúsculo oscila naturalmente); ficam de fora `journal_unsaid`, espaço `work`, `00 Inbox`, `90 Sistema`, modelos |
 | `search.py` | HNSW (cosseno) + FTS `portuguese`/`simple` fundidos por RRF (k=60); `score` ∈ [0,1] = cosseno; `domain=None` na biblioteca; sem embeddings cai para só texto (`motor="fts"`) |
 | `metrics.py` | agregado diário das buscas (lê o log do `querylog.py`), perguntas‑ouro (`tests/fixtures/rag_golden.yaml`, escrito pelo Gustavo; **ainda não existe no repo** — sem o arquivo a avaliação só avisa "nada a avaliar" e não falha), avisos `kurisu_rag_qualidade`/`kurisu_rag_desempenho` |
-| `facade.py` | escolhe o motor por `RAG_BACKEND` (`vertex`/`shadow`/`local`); `tools.py` chama só ela |
+| `facade.py` | monta a resposta (busca + recência + slot da wiki) e grava o log; `tools.py` chama só ela |
 | `external_tools.py` | `/mcp/rag/` (`rag_search`, `rag_read_note`, `rag_status`): só a biblioteca por padrão |
 
 Rotas: `POST /api/rag/search` (Bearer `RAG_API_TOKENS`), `GET /api/rag/healthz` (pública), `/api/kurisu/rag/{status,sync,inspect,performance,eval}` (sessão). CLI: `python -m scripts.qmd "pergunta"`, `scripts.sync_local_rag`, `scripts.eval_local_rag`. Jobs: `sync_local_rag` (30 min), `rag_daily_metrics` (00:15), `rag_weekly_eval` (domingo 06:00).
@@ -215,24 +214,18 @@ Rotas: `POST /api/rag/search` (Bearer `RAG_API_TOKENS`), `GET /api/rag/healthz` 
 ```
 Usuário → Makima → kurisu_agent
                       └── buscar_na_base (FunctionTool — agents/kurisu/tools.py)
-                              └── rag.retrieval_query + reranker (RankService)
-                                      └── Corpus Vertex AI RAG (Serverless mode):
-                                          camada wiki/ da Knowledge Base Karpathy
+                              └── rag_local/facade.py → search.py (HNSW + texto, RRF)
+                                      └── rag_chunks (pgvector no PostgreSQL)
+                                          ↑ indexador incremental (job sync_local_rag, 30 min)
 ```
 
-- **Backend de recuperação:** Vertex AI RAG Engine (Google Cloud) em **Serverless mode**.
-  Reusa a service account e o projeto GCP já usados pelo resto do projeto (backup no GCS, Vertex).
-- **Modo do RAG Engine:** **Serverless** (não Spanner). Projetos novos do GCP estão bloqueados
-  do Spanner mode em `us-central1` por capacidade; o ingester troca o engine para Serverless
-  automaticamente. Em Serverless o vector DB é o `RagManagedVertexVectorSearch` gerenciado.
-- **APIs necessárias (além de aiplatform/storage):** `vectorsearch.googleapis.com` (vector DB
-  do serverless) e `discoveryengine.googleapis.com` (reranker RankService). O ingester habilita
-  a Vector Search API; a Discovery Engine API foi habilitada na ativação.
-- **Embeddings:** modelo multilíngue gerenciado do Vertex (`text-multilingual-embedding-002`),
-  porque a wiki é PT/EN/JA.
+- **Backend de recuperação:** o próprio PostgreSQL (pgvector) + o serviço interno `makima-embed`
+  (embeddings `intfloat/multilingual-e5-base`, PT/EN/JA). Sem GCP, sem custo por busca.
+- **Fontes indexadas:** a biblioteca (notas do Caderno / vault) e a memória operacional (diário,
+  tarefas, finanças, mídia, pessoas), via `memory/exporters.py` + `rag_local/exporters.py`.
 - **LLM:** `gemini-4-hydrogen` (agente da Kurisu); a IA da Violet usa `VIOLET_MODEL` (ver acima).
-- **Singleton:** Kurisu não usa McpToolset (sem processo filho). A tool `buscar_na_base` é uma
-  FunctionTool comum; o `vertexai.init` é lazy-singleton dentro de `tools.py`.
+- **Singleton:** Kurisu não usa McpToolset (sem processo filho). `buscar_na_base` é uma FunctionTool
+  comum e o motor local só carrega na primeira chamada.
 
 ### Por que Kurisu encapsula o RAG (e não a Makima diretamente)
 
@@ -243,35 +236,20 @@ Usuário → Makima → kurisu_agent
 
 ## A tool: `buscar_na_base`
 
-FunctionTool em [tools.py](tools.py) — substitui a `VertexAiRagRetrieval` nativa do ADK
-(que não expõe o reranker). Chama `rag.retrieval_query` direto com `RagRetrievalConfig`.
-Implementa o padrão **retrieve-wide → rerank-narrow** (FR-016).
+FunctionTool em [tools.py](tools.py), fina de propósito: chama `rag_local/facade.buscar`.
 
-- Lê o corpus de `VERTEX_RAG_CORPUS` (vazio ⇒ `status: "indisponivel"`, estado válido — FR-009).
-- `top_k` largo (`KURISU_TOP_K_WIDE`, default 10): candidatos da busca vetorial densa.
-- Reranker `RankService("semantic-ranker-default-004")` reordena por relevância.
 - `top_n` final (`KURISU_TOP_N_NARROW`, default 5): trechos retornados ao agente.
-- Limiar `KURISU_RELEVANCE_THRESHOLD` (default 0.0): trechos abaixo viram `status: "vazio"`.
+- Limiar `KURISU_RELEVANCE_THRESHOLD` (0.83 em produção): trechos abaixo não contam → `status: "vazio"`.
+- Índice sem chunks ou serviço de embeddings fora → cai para busca só por texto (`motor="fts"`) ou `status: "indisponivel"` (estado válido — FR-009).
 
 Retorna `dict` `{status, trechos, mensagem}` — ver [contrato](../../specs/027-kurisu-knowledge-base/contracts/buscar_na_base.md).
-Cada trecho tem `texto`, `fonte`, `uri`, `score`.
+Cada trecho tem `texto`, `fonte`, `uri`, `score`, `domain` e `doc_date`.
 
-> **`buscar_na_wiki(query)`** (spec 061): variante que consulta **só** o corpus da wiki
+> **`buscar_na_wiki(query)`** (spec 061): variante que consulta **só** a biblioteca
 > (sem mesclar com a memória operacional). Mesmo formato de retorno. Existe porque a
 > mescla de `buscar_na_base` reordena por recência e a memória operacional (sempre com
 > `doc_date` recente) expulsa sistematicamente a wiki (`doc_date=None`) do corte — ver
 > "Conselho do Dia" acima e `specs/061-violet-conselho-diario/research.md` R9.
-
-> **Citação (`fonte`):** em Serverless mode o `source_display_name` vem **vazio** no retorno
-> do retrieval. A tool deriva a `fonte` do `source_uri` (basename do arquivo, ex.: `ansiedade.md`)
-> via `_derivar_fonte()` — assim a citação resolve para o arquivo real (SC-009).
-
-### Limitação conhecida — termo exato (spec 027: FR-017/018, SC-008)
-
-A busca é **densa + reranker** (não hybrid). Recall de **termo literal raro** (ex.: "BM25",
-"Present Perfect") pode falhar — a busca semântica retorna páginas tematicamente próximas, não
-a que contém o token exato. É o esperado no v1 (SC-008 alvo ≥80%). **Fase 2** (sob gatilho de
-uso): backend Weaviate para hybrid search real (denso + esparso/BM25) → SC-008 ≥95%.
 
 ---
 
@@ -292,85 +270,11 @@ o Telegram do projeto renderiza HTML (ver `coordinator/AGENTS.md`). Sempre em po
 
 ---
 
-## Ingestão da base: `scripts/setup_kurisu_rag.py`
+## Manter o índice atualizado
 
-Sobe a camada `wiki/` (≈386 páginas sintetizadas) + `index.md` para o corpus do Vertex.
-O bucket do GCS vem de `KURISU_RAG_BUCKET` (também aceito como `--bucket` no `sync_kurisu_wiki.py`); sem ele usa `"{projeto}-kurisu-rag"`.
-O `raw/` (fontes brutas) **não** é indexado — cada página já guarda `source_path: raw/...`
-no frontmatter, então o raw é citável sem ser embeddado (FR-011).
-
-```bash
-# 1ª vez — cria o corpus e importa tudo:
-python -m scripts.setup_kurisu_rag
-
-# Rebuild limpo (recria o corpus — gera NOVO id, atualize VERTEX_RAG_CORPUS):
-python -m scripts.setup_kurisu_rag --recreate
-
-# Só listar o que seria enviado:
-python -m scripts.setup_kurisu_rag --dry-run
-```
-
-> **Refresh:** o Vertex RAG de-duplica por URI da fonte — re-importar um arquivo cujo
-> conteúdo mudou (mesmo nome) **não** atualiza o chunk antigo sozinho. Para refletir edições
-> da wiki (FR-013/SC-007), use `--recreate` (rebuild limpo) ou re-import por arquivo
-> (delete-file + import). O ingester atual usa `--recreate`.
->
-> **Onde roda:** a ingestão lê arquivos locais (Google Drive, `G:\...`) e fala direto com
-> Vertex/GCS pela internet — não depende do Postgres do VPS.
->
-> **Anti-truncamento:** o `import_files` por prefixo **trunca** numa operação grande (a 1ª
-> ingestão pegou só 356/410 — a cauda alfabética de `sources/` ficou de fora). Por isso o
-> ingester faz uma **verificação pós-import**: compara o corpus com a lista esperada e completa
-> os faltantes em **lotes de ≤25 URIs** (`import_files` aceita no máx. 25 URIs por chamada),
-> repetindo até ficar completo. Idempotente — se já está 410/410, não faz nada.
-
----
-
-## Setup (uma vez)
-
-1. Service account com `roles/aiplatform.user` + `roles/storage.admin` +
-   `roles/serviceusage.serviceUsageAdmin` (habilitar APIs do Serverless mode).
-2. APIs habilitadas no projeto: `aiplatform`, `storage`, **`vectorsearch.googleapis.com`**
-   (vector DB do serverless) e **`discoveryengine.googleapis.com`** (reranker). O ingester
-   habilita a Vector Search API e troca o engine para Serverless mode automaticamente; a
-   Discovery Engine API foi habilitada na ativação (reranker).
-3. Rodar `python -m scripts.setup_kurisu_rag` — ao final ele imprime o `corpus resource name`.
-4. Configurar a env var (e redeploy no Dokploy):
-   `VERTEX_RAG_CORPUS=projects/{PROJECT_ID}/locations/us-central1/ragCorpora/{ID}`
-
-Env vars já usadas pelo resto do projeto: `GCP_CREDENTIALS_JSON`, `GCP_PROJECT_ID`.
-
-> **Corpus atual (ativação 2026-06-28):**
-> `projects/191286448915/locations/us-central1/ragCorpora/6199890982331219968`
-> (556/556 páginas importadas — último sync incremental em 2026-08-15).
-
-### Manter o corpus da wiki atualizado
-
-A wiki **não sincroniza sozinha** — cada edição/página nova no vault Obsidian só entra
-no corpus quando alguém roda `python -m scripts.sync_kurisu_wiki` (incremental, por
-hash; não recria o corpus nem muda o ID). Isso é diferente da memória operacional
-(spec 028), que já ressincroniza automaticamente todo dia às 04:00 via o job
-`sync_kurisu` do scheduler — esse job **não toca na wiki**.
-
-Causa raiz confirmada em 2026-08-15: uma pergunta sobre uma nota recém-criada na wiki
-não achou nada via `buscar_na_base` porque 30 páginas novas + 24 editadas nunca tinham
-sido sincronizadas. Rodar o sync manualmente (de dentro do container `makima-web`, que já
-tem `GCP_CREDENTIALS_JSON`/`GCP_PROJECT_ID` no ambiente) resolveu:
-
-```bash
-docker exec -e KURISU_WIKI_DIR=<caminho do vault dentro do container> makima-web \
-  sh -c "cd /app && python -m scripts.sync_kurisu_wiki"
-```
-
-Como o vault (`Obisidan-Knowledge-Base`, repo próprio no GitHub) não está montado no
-VPS, isso exige copiar `wiki/` + `index.md` pro container antes (`docker cp`) — não é
-algo pra rodar toda vez manualmente. Existe um rascunho de automação via GitHub Actions
-(`.github/workflows/sync-kurisu-rag.yml` no repo do vault, dispara a cada push em
-`wiki/**`/`index.md` e roda este mesmo script), mas ainda **não está ativado** —
-faltam os secrets `GCP_CREDENTIALS_JSON`, `GCP_PROJECT_ID` e `MAKIMA_REPO_TOKEN`
-(PAT read-only pro checkout deste repo, que é privado) cadastrados no repo do vault.
-Até isso ser feito, repetir o sync manual periodicamente (ou sob demanda, quando uma
-busca não achar algo que deveria estar na wiki).
+Não há mais ingestão manual: o job `sync_local_rag` (a cada 30 min, no `makima-scheduler`) reindexa só o que mudou, e
+`python -m scripts.sync_local_rag` força uma rodada. O Vertex AI RAG (corpus `6199890982331219968` e a pasta
+`kurisu-memoria/` no bucket do GCS) deixou de ser usado; apagar esses recursos na GCP é manual e opcional.
 
 ---
 
@@ -387,5 +291,14 @@ memória das notas** ("o que eu sei/anotei sobre X?"). Perguntas fora desse dom�
 - Sem os modos Tutora/Amiga (cortados — persona única no v1).
 - O `kurisu_agent` (ADK) não escreve em nada; escrita só pelas tools do Caderno no host MCP (ver o topo), que apenas acrescentam.
 - Sem indexar o vault Obsidian geral nem a camada `raw/` — só a `wiki/` curada.
-- Os dados do Postgres (diário/finanças/mídia) entram pela memória operacional (**spec 028**, parcial) e pelo RAG local (spec 085); a `buscar_na_base` descrita aqui é a do Vertex/wiki.
+- Os dados do Postgres (diário/finanças/mídia) entram pela memória operacional (**spec 028**, parcial) e pelo RAG local (spec 085); a `buscar_na_base` busca nos dois pelo RAG local.
 - Cross-agent com a Kaguya (sugerir tarefa de estudo ao detectar gap) — gancho futuro.
+
+## Conselho do Dia escrito pelo Hermes (spec 088, Fase 5)
+
+`counsel_hermes.py`: `preparar_conselho(date)` entrega ao Hermes o dia, o contexto, trechos numerados da base e as memórias
+recentes (e guarda os trechos em `journal_counsel_draft`); `salvar_conselho(...)` valida (≤480 palavras, ≤2 ações, sem
+vocabulário de cobrança), confere cada `[N]` contra os mesmos trechos e grava em `journal_counsel` (`model = 'hermes'`),
+então a tela do Caderno não muda. **Memórias:** até 2 por conselho em `digest_json.memorias` (só dentro da Makima; dado de
+saúde nunca sai) e voltam como contexto por 30 dias. Tools MCP: `preparar_conselho_do_dia`, `salvar_conselho_do_dia`.
+Plano B intacto: `gerar_conselho_do_dia` (Gemini, 3 passos).

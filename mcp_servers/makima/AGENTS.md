@@ -347,4 +347,4 @@ projeto:
 
 ## Tools novas da spec 082 (Fase 5)
 `lucy`: `preparar_digest_lucy` (lê `lucy_emails`). `kaguya`: `preparar_digest_dia`, `salvar_digest_dia`. `journal`: `preparar_revisao_semanal`, `salvar_revisao_semanal`.
-As `salvar_*` respeitam `MOTOR_<JOB>` (python = ignora; shadow = só aviso beta, não grava; hermes = grava e avisa). Testes: `tests/test_digest_hermes_082.py`, `tests/test_lucy_digest_hermes.py`.
+O `enviar_aviso` e as `salvar_*` respeitam `MOTOR_<JOB>` (exceto `lucy_digest`, fixo em `hermes`) (python = ignora; shadow = só aviso beta, não grava; hermes = grava e avisa). Testes: `tests/test_digest_hermes_082.py`, `tests/test_lucy_digest_hermes.py`.

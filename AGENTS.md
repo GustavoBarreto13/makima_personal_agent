@@ -22,6 +22,17 @@
 - **Fonte única da verdade:** cada informação vive em um só lugar (`ROADMAP.md`, `docs/referencia/POSTGRES.md`, `agents/<nome>/AGENTS.md`, `webapp/docs/{API,FRONTEND,DESIGN_SYSTEM}.md`).
 - **Não tocar:** `specs/` (artefatos imutáveis do Spec Kit) e `docs/arquivo/` (histórico congelado; só banner se mover algo novo).
 
+### 3. Acessibilidade cognitiva — o usuário tem TDAH e depressão
+Requisito de design para **todo** agente, aviso, digest, conselho e tela (decisão do usuário em 2026-12-17):
+- **Poucas escolhas:** no máximo 3 prioridades por dia; o resto fica recolhido por padrão.
+- **Energia, não relógio:** planejar por tipo de energia (urgente, prazo, administrativo, criativo), em blocos de 15 min, começando por algo leve (sem "comer o sapo"). Horário de trabalho e almoço da Kaguya são só fronteiras.
+- **Passos mínimos:** ativação comportamental — propor o primeiro passo pequeno, e ter um modo "dia de baixa energia" (mínimo viável).
+- **Sem cobrança:** nada de sequências (streaks), culpa, ironia ou comparação com o ideal; nunca "você adiou N vezes" — perguntar o que trava e oferecer dividir a tarefa. Mudanças em massa (ex.: reagendar vencidas) só com aprovação.
+- **Fluxos curtos:** registrar em até 2 passos; depois de dias sem registro, retomar com uma frase curta e acolhedora.
+- **Experimentos antes de metas:** meta binária paralisa; preferir "Eu vou X por N dias" (Tiny Experiments), check-in sem julgamento e revisão só no fim. Metas só como direção leve (hoje: 0 metas, 1 experimento).
+- **Dado sensível:** informação de saúde fica só dentro da Makima (nunca em serviços externos).
+- Fontes no RAG da Kurisu: `wiki/concepts/tdah.md`, "7 truques estranhos de TDAH" e aulas do Reservatório de Dopamina sobre depressão. Revisar com isso: digest da Kaguya (spec 088 planejada), conselho da Violet e spec 084 (nutrição).
+
 ---
 
 ## Mapa do repositório
@@ -30,7 +41,7 @@
 |---|---|---|
 | `agents/nami/` | Finanças (PostgreSQL) | `agents/nami/AGENTS.md` |
 | `agents/kaguya/` | Tarefas, agenda, hábitos, foco, metas, experimentos, Calendar Hub | `agents/kaguya/AGENTS.md` |
-| `agents/kurisu/` | Knowledge base (RAG local + Vertex), Tutor, IA da Violet e Caderno (`notes/`) | `agents/kurisu/AGENTS.md` · `agents/kurisu/notes/AGENTS.md` |
+| `agents/kurisu/` | Knowledge base (RAG local no Postgres), Tutor, IA da Violet e Caderno (`notes/`) | `agents/kurisu/AGENTS.md` · `agents/kurisu/notes/AGENTS.md` |
 | `agents/frieren/` | Livros (Google Books + sync mangás MAL) | `agents/frieren/AGENTS.md` |
 | `agents/akane/` | Filmes (TMDB, Letterboxd, sessões de cinema) | `agents/akane/AGENTS.md` |
 | `agents/marin/` | Animes (Jikan/AniList + MAL OAuth) | `agents/marin/AGENTS.md` |

@@ -223,14 +223,10 @@ def _search_ids(queries: list[str], per_query: int = 6, space: str | None = None
 def _rag_ids(question: str) -> list[str]:
     """Notas que a busca semântica achou (best-effort: sem base, ou com erro, devolve vazio).
 
-    Roda se o motor local está ativo (``RAG_BACKEND=local``) ou se há corpus do Vertex configurado. O motor local
-    já devolve o ``note_id`` em cada trecho; no Vertex o id sai do nome do arquivo (``rag_note_id``).
+    O índice local já devolve o ``note_id`` em cada trecho; ``rag_note_id`` é só um reserva (id no nome do arquivo).
     """
-    from agents.kurisu.rag_local import config as rag_config, querylog  # noqa: PLC0415
+    from agents.kurisu.rag_local import querylog  # noqa: PLC0415
 
-    # Sem nenhum motor semântico configurado, nem tenta (a pergunta usa só o texto)
-    if rag_config.backend() != "local" and not os.environ.get("VERTEX_RAG_CORPUS"):
-        return []
     try:
         from agents.kurisu.tools import buscar_na_base  # noqa: PLC0415
         with querylog.consumidor("perguntar"):

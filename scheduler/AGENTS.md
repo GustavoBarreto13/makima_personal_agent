@@ -93,7 +93,7 @@ já que não depende do atributo existir.
 ## Variáveis de ambiente
 
 Além das que cada job já usa (`DATABASE_URL`, `GCP_*`, `GCS_BACKUP_BUCKET`,
-`VERTEX_RAG_CORPUS_OPERACIONAL`, `LETTERBOXD_USERNAME`, `TMDB_API_KEY`,
+`LETTERBOXD_USERNAME`, `TMDB_API_KEY`,
 `GMAIL_USERNAME`, `GMAIL_APP_PASSWORD`, `GEMINI_API_KEY`):
 
 | Variável | Para quê |
@@ -157,10 +157,9 @@ markdown leve nos canais que não são Telegram.
 | Job | Quando | O que faz |
 |---|---|---|
 | `backup_postgres` | Todo dia 03:00 | `pg_dump` → Google Cloud Storage (`scripts/backup_postgres.py`) |
-| `sync_kurisu` | Todo dia 04:00 | Memória unificada da Kurisu: Postgres → Vertex RAG (`agents/kurisu/memory/sync.py`) |
 | `sync_letterboxd` | A cada 6h | Diário do Letterboxd (RSS) → catálogo da Akane (`scripts/sync_letterboxd.py`) |
-| `lucy_digest` | Todo dia 08:00 | Digest matinal de emails (Lucy): classificação Gemini + labels no Gmail (não arquiva) + aviso nos canais/Central de Avisos + histórico (`scripts/send_lucy_digest.py`) |
-| `kaguya_digest` | Todo dia 07:00 | Digest matinal de tarefas/agenda (Kaguya): vencidas, hoje, Próximas Ações, Rápidas, agenda do dia, aniversários dos próximos 7 dias, capacidade, diário recente e RAG da Kurisu → sugestão de plano via Gemini → Discord (`long=True`) + histórico em `kaguya_digests` (`scripts/send_kaguya_digest.py`). A resposta do usuário é interpretada pelo próprio Hermes via `get_pending_kaguya_digest`/`apply_kaguya_digest_selection` — ver `hermes/skills/kaguya-tarefas/SKILL.md` |
+| `lucy_digest` | Todo dia 08:00 | Parte mecânica do digest de e-mail (Lucy): classificação Gemini + labels no Gmail (não arquiva) + newsletters na Central + histórico em `lucy_emails` (`scripts/send_lucy_digest.py`). **Não envia o aviso**: quem escreve e envia é o cron `digest-lucy` do Hermes (8h15) |
+| ~~`kaguya_digest`~~ | **Removido (spec 088)** | O digest da Kaguya deixou de ser job do scheduler: é só o cron `digest-dia` do Hermes (07:15), que usa `preparar_digest_dia`/`salvar_digest_dia`. O script `send_kaguya_digest.py` e a geração via Gemini foram apagados. O job `digest_outcomes` (03:50) avalia à noite o desfecho das sugestões (`agents/kaguya/digest_memory.py`). |
 | `akane_em_cartaz` | Todo dia 10:00 | Aviso "entrou em cartaz" (Akane, spec 086): cruza a watchlist com a programação dos favoritos nos próximos 7 dias e avisa (kind `akane_em_cartaz`) só os filmes novos; `akane_showtime_alerts` evita repetir (`scripts/send_akane_em_cartaz.py`) |
 | `weekly_review_reminder` | Todo domingo 20:00 | Lembrete da revisão semanal do GTD (Kaguya) → Telegram, **somente se** nenhuma revisão foi concluída nos últimos 7 dias (`scripts/send_weekly_review_reminder.py`, spec 035) |
 | `violet_weekly_review` | Todo domingo 20:30 (`VIOLET_WEEKLY_REVIEW_HOUR`/`_MINUTE`) | Revisão semanal do diário (Violet/Kurisu): lê a semana inteira, os conselhos, a Kaguya e os valores, gera um balanço franco com compromissos e manda a versão curta + link pelo Hermes (`scripts/send_violet_weekly_review.py`, idempotente por semana; spec 076) |
@@ -191,10 +190,10 @@ markdown leve nos canais que não são Telegram.
 Jobs que passam a ser escritos pelo Hermes usam `agents/motor.py`: `python` (padrão do código, nada muda) | `shadow` (os dois rodam; o do
 Hermes sai "(beta)" e não grava estado) | `hermes` (o script em `scripts/send_*.py` não envia; o cron do Hermes assume).
 A checagem é feita **dentro do próprio script** (`motor("<job>")`), não no wrapper de `jobs.py`. Já leem a chave: `budget_alert`,
-`monthly_report`, `weekly_review_reminder`, `kaguya_digest`, `violet_weekly_review` e `lucy_digest`. Os outros 18 jobs
+`monthly_report`, `weekly_review_reminder` e `violet_weekly_review`. O `lucy_digest` e o `kaguya_digest` já terminaram a migração (fixo em `hermes`, sem chave). Os outros 18 jobs
 (backups, syncs, `app_reminders`, `recurring_charges`, purges…) continuam só em Python: são determinísticos.
 
 ## Chaves de motor (spec 082)
 Jobs migrando para o Hermes têm `MOTOR_<JOB>` = `python` | `shadow` | `hermes` (`agents/motor.py`; definidas no `docker-compose.yml`, em `mcp` e `scheduler`):
-`MOTOR_LUCY_DIGEST`, `MOTOR_BUDGET_ALERT`, `MOTOR_MONTHLY_REPORT`, `MOTOR_KAGUYA_DIGEST`, `MOTOR_VIOLET_WEEKLY_REVIEW` (padrão `shadow`) e
+`MOTOR_BUDGET_ALERT`, `MOTOR_MONTHLY_REPORT`, `MOTOR_VIOLET_WEEKLY_REVIEW` (padrão `shadow`) e
 `MOTOR_WEEKLY_REVIEW_REMINDER` (padrão `python`). Em `hermes` o script em `scripts/send_*.py` não envia (ou nem roda a IA); o cron do Hermes assume. Ver `hermes/AGENTS.md`.

@@ -100,7 +100,7 @@ _ALLOWED_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 _MAX_SIZE_BYTES = 1 * 1024 * 1024
 
 
-# ─── IA da Kurisu: import lazy (o módulo puxa a Vertex AI e custa caro no import) ───
+# ─── IA da Kurisu: import lazy (o módulo puxa o motor de busca e custa caro no import) ───
 
 def gerar_resumo(person_id: str, context: str = "all", force: bool = False) -> dict:
     """Gerar (ou ler do cache) o resumo de IA da Memória da pessoa.

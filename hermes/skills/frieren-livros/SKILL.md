@@ -41,6 +41,6 @@ de leitura, histórico de um livro.
 
 - Progresso de leitura alimenta metas (`frieren_books`) e hábitos (`frieren_reading`,
   soma de páginas por dia) da Kaguya — não são tools que a Frieren chama, é só contexto
-  pra não estranhar menções cruzadas em relatórios.
+  pra não estranhar menções cruzadas em relatórios. Leitura é lazer: não cobre meta de páginas nem sequência de dias; "leia N páginas" só como convite.
 - `add_book` aceita `person_ids` — use `find_people` da Komi antes de vincular um livro a
   uma pessoa (ex.: indicação de leitura).

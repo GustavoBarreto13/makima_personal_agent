@@ -1,29 +1,7 @@
-"""Testes de agents/kaguya/digest.py — remoção dos hábitos do digest matinal (spec 067).
-
-Cobre só o contrato ESTÁTICO do módulo (o schema de resposta do Gemini e o texto do
-prompt são atributos de módulo, sem custo de mock). `build_digest_context` e
-`generate_suggestion` em si compõem 6+ dependências externas (DB, Google Calendar,
-Gemini, RAG da Kurisu) — fora do escopo de um teste leve; a verificação de ponta a
-ponta é manual (rodar `scripts/send_kaguya_digest.py` e conferir que a mensagem do
-WhatsApp não tem mais a seção "🔁 Hábitos pendentes").
-"""
+"""Testes de `build_digest_context` (agents/kaguya/digest.py): trabalho só em dia útil, tempo livre pela
+agenda real, aniversários da Komi. A escrita do digest é do Hermes (spec 088) e fica em `test_digest_hermes_082.py`."""
 
 from agents.kaguya import digest as D
-
-
-def test_suggestion_schema_nao_aceita_habit():
-    """O enum de `type` em _SUGGESTION_SCHEMA é só "task" — "habit" saiu (spec 067).
-
-    Regressão direta: se alguém reintroduzir "habit" no enum, este teste quebra.
-    """
-    type_schema = D._SUGGESTION_SCHEMA["properties"]["items"]["items"]["properties"]["type"]
-    assert type_schema["enum"] == ["task"]
-
-
-def test_system_prompt_nao_menciona_habitos():
-    """O prompt do Gemini não deve mais pedir para considerar hábitos na sugestão."""
-    assert "hábito" not in D._SYSTEM_PROMPT.lower()
-    assert "habit" not in D._SYSTEM_PROMPT.lower()
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -94,16 +72,14 @@ def test_digest_folga_no_meio_da_semana_omite_trabalho(monkeypatch):
 
 # ─── aniversários da Komi no digest (spec 077) ──────────────────────────────────
 
-def test_digest_inclui_aniversarios_e_o_texto_mostra_ideias_de_presente(monkeypatch):
+def test_digest_inclui_aniversarios_e_formata_ideias_de_presente(monkeypatch):
     from agents.kaguya import digest as D
     aniv = [{"name": "Bia", "in_days": 0, "date": "2026-06-01", "turning": 30, "gift_ideas": ["orquídea", "livro"], "likes": []},
             {"name": "Caio", "in_days": 3, "date": "2026-06-04", "turning": None, "gift_ideas": [], "likes": []}]
     ctx = _build_with_birthdays(monkeypatch, aniv)
     assert ctx["birthdays"] == aniv
-    texto = D.build_whatsapp_digest(ctx, {"narrative": "", "items": [], "usage": {}})
-    assert "🎂 <b>Aniversários</b>" in texto
-    assert "Bia faz 30 anos hoje — ideias: orquídea; livro" in texto
-    assert "Caio em 3 dias (04/06)" in texto
+    assert D._fmt_birthday(aniv[0]) == "Bia faz 30 anos hoje — ideias: orquídea; livro"
+    assert D._fmt_birthday(aniv[1]) == "Caio em 3 dias (04/06)"
 
 
 def _build_with_birthdays(monkeypatch, aniv):
@@ -120,12 +96,6 @@ def _build_with_birthdays(monkeypatch, aniv):
     monkeypatch.setattr(D, "_query_kurisu_context", lambda *a, **k: [])
     monkeypatch.setattr(D, "_upcoming_birthdays", lambda today, hide_work: aniv)
     return D.build_digest_context(date(2026, 6, 1))
-
-
-def test_digest_sem_aniversarios_nao_mostra_a_secao(monkeypatch):
-    from agents.kaguya import digest as D
-    ctx = _build_with_birthdays(monkeypatch, [])
-    assert "Aniversários" not in D.build_whatsapp_digest(ctx, {"narrative": "", "items": [], "usage": {}})
 
 
 def test_aniversarios_do_digest_respeitam_o_espaco_e_nao_derrubam_o_digest(monkeypatch):

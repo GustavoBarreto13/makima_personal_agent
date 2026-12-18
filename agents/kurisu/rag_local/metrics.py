@@ -114,7 +114,7 @@ def carregar_perguntas(caminho: Path = GOLDEN_PATH) -> list[dict]:
 
 
 def _buscar_do_backend(pergunta: str) -> dict:
-    """Busca pelo backend ativo (``RAG_BACKEND``): é o que o usuário realmente recebe."""
+    """Busca pelo índice local: é o que o usuário realmente recebe."""
     from agents.kurisu.rag_local import querylog  # noqa: PLC0415
     from agents.kurisu.tools import buscar_na_base  # noqa: PLC0415
 
@@ -185,8 +185,7 @@ def executar_avaliacao(trigger: str = "scheduler", avisar: bool = True, pergunta
             (resultado["backend"], config.EMBED_MODEL_ID, resultado["n"], resultado["recall"], resultado["mrr"],
              resultado["p95_ms"], json.dumps(resultado["misses"]), trigger),
         )
-    # Backend legado 'vertex' não dispara aviso para evitar ruído durante migração
-    if avisar and resultado["backend"] != "vertex" and precisa_avisar_qualidade(resultado["recall"], resultado["anterior"]):
+    if avisar and precisa_avisar_qualidade(resultado["recall"], resultado["anterior"]):
         _aviso_qualidade(resultado)
     return resultado
 

@@ -30,13 +30,13 @@ requires_db = pytest.mark.skipif(not HAS_DB, reason="DATABASE_URL não definida 
 # ─────────────────────────────────────────────────────────────────────────────
 def test_five_gtd_builtins_present():
     """Os 5 built-ins GTD decididos no P2-CONTEXT estão registrados."""
-    assert set(F.BUILTIN_FILTERS) == {"next-actions", "waiting", "someday", "quick", "energy"}
+    assert set(F.BUILTIN_FILTERS) == {"next-actions", "waiting", "someday", "quick", "medium", "energy"}
 
 
 def test_list_builtin_filters_metadata():
     """list_builtin_filters devolve {key, name, icon} dos 5, na ordem de exibição."""
     listed = F.list_builtin_filters()
-    assert [b["key"] for b in listed] == ["next-actions", "waiting", "someday", "quick", "energy"]
+    assert [b["key"] for b in listed] == ["next-actions", "waiting", "someday", "quick", "medium", "energy"]
     assert all(b["name"] and b["icon"] for b in listed)
 
 
@@ -110,11 +110,14 @@ def test_builtin_translation_is_parametrized(inbox_id):
 
 
 @requires_db
-def test_quick_and_energy(inbox_id):
-    """'Rápidas (5 min)' casa #5min; 'Alta energia' casa #alta-energia."""
-    T.create_task("trocar lâmpada", tags=["5min"])
-    T.create_task("escrever ensaio", tags=["alta-energia"])
+def test_quick_medium_and_energy(inbox_id):
+    """'Rápidas', 'Média' e 'Alta energia' casam o campo de esforço (spec 088), não mais tags."""
+    T.create_task("trocar lâmpada", effort=1)
+    T.create_task("revisar contrato", effort=2)
+    T.create_task("escrever ensaio", effort=3)
+    T.create_task("sem esforço avaliado")
     assert {t["title"] for t in F.list_tasks_by_builtin("quick")} == {"trocar lâmpada"}
+    assert {t["title"] for t in F.list_tasks_by_builtin("medium")} == {"revisar contrato"}
     assert {t["title"] for t in F.list_tasks_by_builtin("energy")} == {"escrever ensaio"}
 
 

@@ -1037,3 +1037,30 @@ ALTER TABLE task_activity DROP CONSTRAINT IF EXISTS task_activity_kind_check;
 ALTER TABLE task_activity ADD CONSTRAINT task_activity_kind_check CHECK (kind IN (
     'created', 'completed', 'reopened', 'rescheduled', 'my_day_in', 'my_day_out', 'deferred',
     'moved', 'deleted', 'restored', 'skipped'));
+
+-- spec 088: esforço (escala do GTD), quem faz e hora informativa da Data fim.
+-- effort: 1 = rápida, 2 = média, 3 = alta energia; NULL = ainda não avaliado (vazio é válido).
+-- executor: 'me' (padrão) | 'ai' (a IA faz e eu aprovo) | 'ai_me' (a IA prepara e eu decido).
+-- deadline_time: só informa; NÃO dispara alarme nem muda o "atrasada" (que continua por data).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS effort SMALLINT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS executor TEXT NOT NULL DEFAULT 'me';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deadline_time TIME;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tasks_effort_check') THEN
+        ALTER TABLE tasks ADD CONSTRAINT tasks_effort_check CHECK (effort IN (1, 2, 3));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tasks_executor_check') THEN
+        ALTER TABLE tasks ADD CONSTRAINT tasks_executor_check CHECK (executor IN ('me', 'ai', 'ai_me'));
+    END IF;
+END $$;
+-- As listas "Rápidas" e "Alta energia" antes eram tags (#5min / #alta-energia): migra o que já estava marcado.
+-- Idempotente: só toca em tarefas ainda sem esforço.
+UPDATE tasks t SET effort = 1
+ WHERE t.effort IS NULL AND EXISTS (
+    SELECT 1 FROM task_tag_links l JOIN task_tags g ON g.id = l.tag_id
+     WHERE l.task_id = t.id AND LOWER(g.name) = '5min');
+UPDATE tasks t SET effort = 3
+ WHERE t.effort IS NULL AND EXISTS (
+    SELECT 1 FROM task_tag_links l JOIN task_tags g ON g.id = l.tag_id
+     WHERE l.task_id = t.id AND LOWER(g.name) = 'alta-energia');

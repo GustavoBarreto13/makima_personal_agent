@@ -69,7 +69,8 @@ from agents.kaguya import tools_focus as _focus
 from agents.kaguya.tools_focus import get_focus_today, get_focus_stats
 from agents.kaguya.tools_projects import create_group, update_group, delete_group, set_group_context
 from agents.kaguya.tools_tasks import list_inbox_queue, set_myday_prefs
-from agents.kaguya.tools_bulk import bulk_update_tasks, undo_bulk_update
+from agents.kaguya.tools_bulk import bulk_update_tasks, undo_bulk_update, list_tasks_to_classify, classify_tasks
+from agents.kaguya.tools_contexts import ensure_default_contexts
 
 
 def _named(fn, name: str):
@@ -161,4 +162,6 @@ TOOLS = [
     list_inbox_queue, set_myday_prefs, bulk_update_tasks, undo_bulk_update,
     # Spec 082: digest da manhã escrito pelo Hermes (preparar = leitura; salvar = grava + avisa, conforme MOTOR_KAGUYA_DIGEST).
     preparar_digest_dia, salvar_digest_dia,
+    # Spec 088: classificar as tarefas abertas em lote (esforço, quem faz, status GTD, @) e criar os contextos @ padrão.
+    list_tasks_to_classify, classify_tasks, ensure_default_contexts,
 ]

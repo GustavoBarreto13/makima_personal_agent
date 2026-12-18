@@ -2,18 +2,18 @@
 
 Spec 076 reescreveu o conselho. Antes: 2–4 cards de "ferramentas", cada um preso a UM trecho —
 na prática, três notas usadas de exemplo. Agora é um **conselho de verdade**: um texto longo e
-denso, na voz franca da Violet, que
+curto e gentil, na voz honesta da Violet (usuário com TDAH e depressão), que
 
     1. lê o dia (bullets, sonho, emoções, cartas) e a semana;
     2. compara com os conselhos dos últimos 7 dias (digest + desfecho das ações) para não repetir
-       e para avaliar a evolução — e cobra os compromissos da última Revisão semanal;
+       e para avaliar a evolução — e retoma com cuidado os compromissos da última Revisão semanal (sem cobrar);
     3. cruza com os valores declarados, as metas e hábitos da Kaguya e os padrões emocionais;
     4. sintetiza os ensinamentos de VÁRIAS notas da base (RAG amplo), citando ``[N]``.
 
 Pipeline (todo antes de abrir a transação de escrita — falha não grava nada):
     temas (6–8 consultas) → RAG amplo (notas recém-citadas no fim da fila) → web só se a base
     vier quase vazia → mapa de ideias (JSON: princípios × trechos + digest do dia) →
-    conselho (Markdown, ~800–1.200 palavras, + ações) → citações validadas no servidor.
+    conselho (Markdown, ~250–450 palavras, + ações) → citações validadas no servidor.
 
 Honestidade: a fonte de cada ``[N]`` é decidida aqui (``violet_ai.normalizar_citacoes``), nunca
 pelo modelo; sem nenhum trecho, uma frase honesta abre o texto.
@@ -347,11 +347,11 @@ de conhecimento PESSOAL do usuário (curadoria que ele mesmo fez) e devolva:
 - observacoes: 2 a 5 observações factuais sobre o dia (o que aconteceu, o que ele fez/deixou de fazer).
 - evolucao: compare com os conselhos anteriores — o que melhorou, o que se repete, quais ações foram
   seguidas (veja o desfecho) e quais foram ignoradas. Só afirme o que os dados mostram.
-- cobrancas: o que ele está fazendo contra as próprias metas/valores/compromissos (vazio se nada).
+- cobrancas (nome do campo mantido por compatibilidade; NÃO é cobrança): onde o que ele fez se afasta do que ele mesmo declarou, descrito sem culpa e com curiosidade (vazio se nada).
 - principios: 3 a 6 princípios/ensinamentos da base que se aplicam AO DIA. Cada um deve juntar
   ideias de VÁRIOS trechos sempre que possível (liste os números em `trechos`) e dizer, em
   `relacao`, como eles se conectam ou se tensionam. NÃO repita princípios já usados nos conselhos
-  dos últimos dias, a menos que esteja retomando de propósito para cobrar (marque `retomado`).
+  dos últimos dias, a menos que esteja retomando de propósito, com carinho (marque `retomado`).
   Só use números de trechos que de fato sustentam a ideia.
 
 DIA DE HOJE:
@@ -371,18 +371,18 @@ def _escrever(texto_dia: str, contexto: str, mapa: dict, trechos: list, usage: d
     """Passo 3: escreve o conselho em Markdown a partir do mapa e dos trechos citáveis."""
     principios = "\n".join(
         f"- {p['titulo']}: {p['ideia']} (trechos {', '.join(str(n) for n in p.get('trechos') or [])}; {p.get('relacao', '')})"
-        + (" [retomado para cobrar]" if p.get("retomado") else "")
+        + (" [retomado]" if p.get("retomado") else "")
         for p in mapa.get("principios") or []
     )
     prompt = f"""{AI.TOM_VIOLET}
 
-Escreva o CONSELHO DO DIA em Markdown, com 800 a 1.200 palavras — longo, mas denso: cada parágrafo
-tem que analisar ou ensinar algo; nada de enchimento. Estrutura (use estes títulos ##):
+Escreva o CONSELHO DO DIA em Markdown, CURTO: 250 a 450 palavras, frases simples. Cada parágrafo tem que
+fazer sentido sozinho; nada de enchimento nem lista longa. Estrutura (use estes títulos ##):
 
 ## O que eu li no seu dia
 (curto: o espelho, sem repetir o diário)
 ## O que está acontecendo
-(a análise: padrões com a semana, hábitos e metas, emoções; aqui entram as cobranças, sem rodeios)
+(a análise: padrões com a semana, hábitos e metas, emoções; descreva sem culpa e sem exigir nada)
 ## Como você evoluiu
 (compare com os conselhos anteriores e a última revisão semanal: o que melhorou, o que se repete,
 o que foi seguido e o que foi ignorado — e por que isso pode estar acontecendo)
@@ -390,9 +390,9 @@ o que foi seguido e o que foi ignorado — e por que isso pode estar acontecendo
 (o centro do texto: desenvolva os princípios do mapa, conectando VÁRIAS notas entre si e com o dia
 real; cite inline com [N] usando os números dos trechos — só cite trechos que sustentam a frase)
 ## Como aplicar amanhã
-(concreto, ligado ao dia; passos pequenos)
+(UM passo mínimo de 5 minutos, ligado ao dia)
 
-Depois, em `actions`, de 1 a 3 próximos passos concretos (podem virar tarefa) com o motivo.
+Depois, em `actions`, de 1 a 2 próximos passos mínimos (de 5 min; podem virar tarefa) com o motivo.
 
 DIA DE HOJE:
 \"\"\"{texto_dia}\"\"\"
@@ -403,7 +403,7 @@ MAPA DE IDEIAS (o seu rascunho):
 Espelho: {mapa.get('espelho', '')}
 Observações: {'; '.join(mapa.get('observacoes') or [])}
 Evolução: {'; '.join(mapa.get('evolucao') or [])}
-Cobranças: {'; '.join(mapa.get('cobrancas') or []) or '(nenhuma)'}
+Pontos de atenção (sem culpa): {'; '.join(mapa.get('cobrancas') or []) or '(nenhuma)'}
 Princípios:
 {principios or '(nenhum)'}
 

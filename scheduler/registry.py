@@ -25,12 +25,12 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 # Importa as funções que fazem o trabalho de cada job.
 from scheduler.jobs import (
-    run_backup, run_backup_hermes_data, run_kurisu_sync, run_letterboxd, run_lucy_digest, run_kaguya_digest,
+    run_backup, run_backup_hermes_data, run_letterboxd, run_lucy_digest,
     run_weekly_review_reminder,
     run_recurring_charges, run_budget_alert, run_monthly_report, run_marin_mal_sync,
     run_frieren_mal_sync, run_gcal_mirror, run_local_rag_sync, run_rag_daily_metrics, run_rag_weekly_eval, run_violet_weekly_review, run_app_reminders,
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
-    run_experiment_missed, run_akane_em_cartaz,
+    run_experiment_missed, run_akane_em_cartaz, run_digest_outcomes,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -134,14 +134,6 @@ JOBS: list[ScheduledJob] = [
         trigger=daily_at(3, 30),
         description="Backup do volume hermes_data → Google Cloud Storage",
     ),
-    # Sync da memória unificada da Kurisu (Postgres → corpus Vertex AI RAG).
-    # Roda 1h depois do backup para não competirem por recursos ao mesmo tempo.
-    ScheduledJob(
-        name="sync_kurisu",
-        func=run_kurisu_sync,
-        trigger=daily_at(4, 0),
-        description="Sync da memória da Kurisu (Postgres → Vertex RAG)",
-    ),
     # RAG local (spec 085): índice próprio (pgvector) das notas e dos agentes. Incremental — só o que mudou.
     ScheduledJob(
         name="sync_local_rag",
@@ -169,13 +161,14 @@ JOBS: list[ScheduledJob] = [
         trigger=every(hours=6),
         description="Sync do Letterboxd (RSS → catálogo da Akane)",
     ),
-    # Digest matinal de emails (Lucy) → Telegram + histórico em lucy_emails.
+    # Parte mecânica do digest de emails (Lucy): classifica, etiqueta e grava em lucy_emails.
+    # O aviso é escrito e enviado pelo cron `digest-lucy` do Hermes, às 8h15 (spec 082).
     # 08:00 (America/Sao_Paulo) — spec 032.
     ScheduledJob(
         name="lucy_digest",
         func=run_lucy_digest,
         trigger=daily_at(8, 0),
-        description="Digest diário de emails (Lucy) → Telegram",
+        description="Classifica e etiqueta os emails de ontem (o aviso é do Hermes, 8h15)",
     ),
     # Aviso "entrou em cartaz" (Akane, spec 086): filmes da watchlist com sessões nos cinemas favoritos.
     # 10:00 (America/Sao_Paulo); silencioso quando não há filme novo.
@@ -185,14 +178,7 @@ JOBS: list[ScheduledJob] = [
         trigger=daily_at(10, 0),
         description="Aviso de filmes da watchlist em cartaz (Akane) → Central de Avisos",
     ),
-    # Digest matinal de tarefas/agenda (Kaguya) → WhatsApp + histórico em kaguya_digests.
-    # Roda antes do digest da Lucy — 07:00 (America/Sao_Paulo).
-    ScheduledJob(
-        name="kaguya_digest",
-        func=run_kaguya_digest,
-        trigger=daily_at(7, 0),
-        description="Digest diário de tarefas/agenda (Kaguya) → WhatsApp, sugestão do dia via Gemini",
-    ),
+    # (O digest matinal da Kaguya não é mais um job do scheduler: é o cron `digest-dia` do Hermes, às 07:15 — spec 088.)
     # Lembrete da revisão semanal do GTD (Kaguya) — só dispara se a semana terminar sem
     # nenhuma revisão concluída (spec 035, US3). Domingo 20:00 (America/Sao_Paulo).
     ScheduledJob(
@@ -312,6 +298,13 @@ JOBS: list[ScheduledJob] = [
         func=run_history_purge,
         trigger=daily_at(3, 45),
         description="Purge de scheduler_runs (90d; erros 365d) e lucy_emails (365d)",
+    ),
+    # Desfecho das sugestões do digest da Kaguya (spec 088): o que aconteceu com cada tarefa sugerida.
+    ScheduledJob(
+        name="digest_outcomes",
+        func=run_digest_outcomes,
+        trigger=daily_at(3, 50),
+        description="Avalia o desfecho das sugestões do digest da Kaguya (concluída, reagendada, sem mudança)",
     ),
     # kaguya_due_reminders (lembrete pontual de tarefas via WhatsApp) — DESATIVADO a
     # pedido do usuário logo depois de testado em produção ("não gostei, deixa só pelo

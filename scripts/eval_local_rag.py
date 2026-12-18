@@ -1,11 +1,10 @@
 """Avaliar o RAG com as perguntas-ouro (spec 085): grava Recall@5 e MRR em ``rag_eval_runs``.
 
-As perguntas ficam em ``tests/fixtures/rag_golden.yaml`` (escritas pelo Gustavo). A avaliação usa o backend ativo
-(``RAG_BACKEND``): rode uma vez com ``RAG_BACKEND=vertex`` para ter a linha de base e outra com ``local`` para comparar.
+As perguntas ficam em ``tests/fixtures/rag_golden.yaml`` (escritas pelo Gustavo). A avaliação roda sobre o índice local.
 
 Usage:
     python -m scripts.eval_local_rag
-    RAG_BACKEND=vertex python -m scripts.eval_local_rag --no-aviso
+    python -m scripts.eval_local_rag --no-aviso
 """
 
 from __future__ import annotations

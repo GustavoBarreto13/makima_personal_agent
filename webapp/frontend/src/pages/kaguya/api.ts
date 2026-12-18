@@ -121,6 +121,8 @@ export const kaguyaApi = {
     tags?: string[]                     // nomes das tags (criadas se não existirem)
     person_ids?: string[]               // responsáveis Komi (fatia 025)
     reminder_lead_min?: number | null   // aviso por push: min antes do horário (omitido = padrão 10)
+    effort?: number | null              // spec 088: 1 rápida · 2 média · 3 alta energia
+    executor?: string                   // spec 088: me | ai | ai_me
   }) => api.post<MutationResult>(BASE, body),
 
   // Busca uma tarefa específica pelo id — usado pelo chip de menção [[task]] no editor de notas.
@@ -141,6 +143,8 @@ export const kaguyaApi = {
     follow_up_date: string | null                             // quando cobrar (aguardando)
     deadline: string | null                                   // prazo final (data fim)
     waiting_person_id: string | null                          // pessoa de quem se espera (Komi)
+    effort: number | null                                     // spec 088: esforço (null = ainda não sei)
+    executor: string                                          // spec 088: me | ai | ai_me
   }>) => api.patch<MutationResult>(`${BASE}/${id}`, body),
 
   // Mover tarefa para novo pai/posição com semântica 3 zonas (fatia 025)

@@ -5,7 +5,7 @@ description: "Base de conhecimento do Gustavo na Kurisu (conector MCP makima, to
 
 # Kurisu — Conhecimento
 
-Consulta à base de conhecimento pessoal (wiki do vault Obsidian, via Vertex AI RAG). Tools do
+Consulta à base de conhecimento pessoal (wiki do vault Obsidian, via RAG local). Tools do
 conector **makima**, com prefixo `kurisu_`: `kurisu_buscar_na_base(query)` e
 `kurisu_anotar_no_item(...)`. Notas soltas do Caderno ficam na skill `kurisu-caderno`. Adaptada de
 `hermes/skills/kurisu-conhecimento/SKILL.md`.

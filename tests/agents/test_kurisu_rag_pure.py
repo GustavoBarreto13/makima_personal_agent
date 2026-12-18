@@ -174,9 +174,10 @@ def test_hash_da_pergunta_nao_expoe_o_texto():
     assert "ansiedade" not in h and len(h) == 64
 
 
-def test_backend_invalido_cai_em_vertex_e_corpora_externos_padrao(monkeypatch):
-    monkeypatch.setenv("RAG_BACKEND", "banana")
-    assert config.backend() == "vertex"
+def test_backend_e_sempre_local_e_corpora_externos_padrao(monkeypatch):
+    # O Vertex foi removido: mesmo com a env antiga, o motor é o local.
+    monkeypatch.setenv("RAG_BACKEND", "vertex")
+    assert config.backend() == "local"
     monkeypatch.delenv("RAG_EXTERNAL_CORPORA", raising=False)
     assert config.external_corpora() == ("biblioteca",)
     monkeypatch.setenv("RAG_EXTERNAL_CORPORA", "biblioteca, operacional, lixo")

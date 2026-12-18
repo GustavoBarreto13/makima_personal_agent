@@ -38,6 +38,14 @@ def test_python_so_para_no_modo_hermes(monkeypatch):
     assert motor_mod.python_deve_rodar("job_x") is False
 
 
+def test_lucy_digest_e_sempre_hermes_mesmo_com_variavel_antiga(monkeypatch):
+    # Job 100% migrado: um MOTOR_LUCY_DIGEST=shadow esquecido no painel não pode reativar o "(beta)" nem o envio antigo.
+    for valor in ("shadow", "python", "hermes"):
+        monkeypatch.setenv("MOTOR_LUCY_DIGEST", valor)
+        assert motor_mod.motor("lucy_digest") == "hermes"
+    assert motor_mod.python_deve_rodar("lucy_digest") is False
+
+
 # ---------- catálogo ----------
 
 def test_todos_os_tipos_permitidos_existem_no_catalogo():

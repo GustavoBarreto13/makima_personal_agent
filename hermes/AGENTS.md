@@ -49,7 +49,7 @@ Ligado também (recursos do Hermes que estavam parados):
   (a limpeza tira o que o venv já tem, para o `PYTHONPATH` não sombrear nada). `web_extract` (ler uma
   página) não existe com ddgs: só busca.
 - **Memória `holographic`** (`memory.provider`): fatos em SQLite no volume (`memory_store.db`), tool
-  `fact_store`; convive com `MEMORY.md`/`USER.md`. Coberta pelo backup diário do `hermes_data`.
+  `fact_store`; convive com `MEMORY.md`/`USER.md`. Coberta pelo backup diário do `hermes_data`. Desde 17/dez/2026 o `USER.md` registra o contexto de TDAH e depressão (regras de tom e de carga); os crons o leem via `memoria_leitura.py`.
 - **Aprendizado automático** (`background_review` + `curator`, roteados para `gemini-3.6-flash` em
   `auxiliary.*`): as skills aprendidas vão para `/opt/data/skills` (gravável). Conferir com
   `hermes learning list` / `hermes curator status`. Para não encher o índice com as ~14 categorias de
@@ -155,10 +155,10 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
   foi cancelado por isso). O script `scripts/send_lucy_digest.py` (scheduler, 8h) continua fazendo a parte mecânica (Gmail,
   classificação Gemini, labels, `lucy_emails`, newsletters). O cron `digest-lucy` (8h15, skill `digest-lucy`) lê o resultado
   com a tool `preparar_digest_lucy` (domínio `lucy`, só banco) e escreve o aviso com a memória e o contexto (Kaguya/Komi/Nami).
-  Chave `MOTOR_LUCY_DIGEST` (precisa estar no ambiente do **scheduler** E do **makima-mcp**): `python` (padrão; o `enviar_aviso`
-  do cron é ignorado e nada muda), `shadow` (os dois saem; o do Hermes com "(beta)") e `hermes` (o script só não envia).
-  Para ligar: rebuild de `makima-scheduler` e `makima-mcp`, `bash scripts/hermes_crons.sh`, depois `MOTOR_LUCY_DIGEST=shadow`.
-  **Não testado em conversa/cron real.** As labels continuam sendo do Gemini (o Hermes não tem tool de escrita no Gmail).
+  **Migração concluída (dez/2026):** após 8 dias em sombra o digest do Hermes virou o oficial. O envio antigo em Python e a chave
+  `MOTOR_LUCY_DIGEST` foram removidos (`agents/motor.py::JOBS_SO_HERMES` fixa o job em `hermes`, ignorando a variável). A
+  classificação e as labels continuam sendo do Gemini (o Hermes não tem tool de escrita no Gmail), então o teto do Gemini
+  ainda pode deixar o digest do dia sem dados (foi o que houve em 14/12). Para voltar atrás é preciso reverter o commit.
 
 - **Migração simples em modo sombra (Fase 4)**: `budget_alert` → cron `nami-orcamento` (9h), `monthly_report` → cron `fechamento-mes`
   (dia 1, 8h20) e `weekly_review_reminder` → absorvido pela `auditoria-domingo`. Chaves `MOTOR_BUDGET_ALERT` e `MOTOR_MONTHLY_REPORT`
@@ -169,7 +169,7 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 - **Digest da Kaguya e revisão da Violet (Fase 5, resto)**: mesma premissa da Lucy — um aviso só, escrito pelo Hermes, reaproveitando o código
   existente. Crons `digest-dia` (7h15) e `revisao-violet` (dom 20h45). Tools: `preparar_digest_dia`/`salvar_digest_dia` (domínio `kaguya`,
   `agents/kaguya/digest_hermes.py`) e `preparar_revisao_semanal`/`salvar_revisao_semanal` (domínio `journal`, `agents/kurisu/revisao_hermes.py`).
-  Chaves `MOTOR_KAGUYA_DIGEST` e `MOTOR_VIOLET_WEEKLY_REVIEW` (`shadow` por padrão no compose). Em `shadow` NADA é gravado (senão haveria dois
+  Chave `MOTOR_VIOLET_WEEKLY_REVIEW` (o digest da Kaguya é fixo em Hermes desde a spec 088) (`shadow` por padrão no compose). Em `shadow` NADA é gravado (senão haveria dois
   digests pendentes / duas revisões); em `hermes` as tools gravam (`persist_digest`, `gravar_revisao`, antes do aviso) e os scripts antigos não fazem nada.
   `gravar_revisao`/`_metricas` foram extraídas de `gerar_revisao_semanal` e são o único caminho de escrita em `journal_weekly_reviews`.
   **Limites:** a revisão do Hermes não numera citações da base (`sources` vazio); só testado com banco falso (o caminho com Postgres real ficou de fora).

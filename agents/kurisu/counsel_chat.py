@@ -121,7 +121,7 @@ Regras desta conversa:
 - Se ele der desculpa para algo que vai contra as metas/valores/compromissos dele, não aceite: nomeie e exija.
   Se ele trouxer um fato novo que muda a leitura, reconheça e ajuste.
 - 80 a 300 palavras, em Markdown simples (parágrafos curtos, listas só se ajudarem). Sem os títulos ## do conselho.
-- Termine, quando fizer sentido, com UMA pergunta ou UMA exigência concreta.
+- Termine, quando fizer sentido, com UMA pergunta ou UM passo mínimo (nunca uma exigência).
 - {regra_base}
 
 DIA DE HOJE:

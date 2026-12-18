@@ -1,6 +1,6 @@
 """Motor PURO de recência pós-recuperação da Kurisu (spec 028).
 
-Por que existe: o Vertex AI RAG **não** aplica decaimento por data nativamente — ele
+Por que existe: a busca por vetor **não** aplica decaimento por data — ela
 ordena só por relevância semântica. Mas a memória unificada (028) precisa que, numa
 pergunta como "o que fiz esta semana?", o conteúdo mais recente apareça primeiro
 (FR-005/SC-006). Esta camada reordena os trechos JÁ recuperados usando o `doc_date`

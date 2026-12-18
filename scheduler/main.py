@@ -10,7 +10,7 @@ Modos de uso:
 
 Variáveis de ambiente necessárias:
     DATABASE_URL           — PostgreSQL (para a tabela scheduler_runs e os jobs).
-    + as variáveis de cada job (GCP_*, VERTEX_RAG_CORPUS_OPERACIONAL,
+    + as variáveis de cada job (GCP_* para backup,
       LETTERBOXD_USERNAME, etc.) e TELEGRAM_ALERT_CHAT_ID para os alertas.
 """
 

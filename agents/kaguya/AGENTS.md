@@ -152,7 +152,7 @@ built-in `list_today_overdue` ("Hoje + Vencidas", **não** persistida). `with_sp
 
 **Built-ins GTD** (`BUILTIN_FILTERS`, também fixos no código — *Getting Things Done*): além de
 "Hoje + Vencidas", o `list_builtin_filters` expõe **Próximas Ações** (`next-actions`), **Aguardando**
-(`waiting`), **Algum dia** (`someday`), **Rápidas (5 min)** (`quick`) e **Alta energia** (`energy`);
+(`waiting`), **Algum dia** (`someday`), **Rápidas** (`quick`, esforço 1), **Média** (`medium`, esforço 2) e **Alta energia** (`energy`, esforço 3) — spec 088: o esforço é a coluna `tasks.effort`, não mais tag; `executor` (`me`/`ai`/`ai_me`) diz quem faz; `deadline_time` é a hora do prazo (informativa);
 `list_tasks_by_builtin(key)` abre cada um. **Spec 034**: as 3 listas de estado consultam o
 **status GTD real** (`tasks.gtd_status`) — as tags reservadas `#aguardando`/`#algum-dia` foram
 migradas e aposentadas (schema roda a conversão idempotente). Mapeamento: Listas = Áreas · Tags =
@@ -938,49 +938,39 @@ tarefa aberta da lista Finanças não cria de novo).
 
 ---
 
-## Digest matinal (tarefas/agenda) → WhatsApp — `digest.py`
+## TDAH e depressão — o que serve e o que não serve (avaliação de 17/dez/2026)
 
-Todo dia às **07:00** (America/Sao_Paulo, antes do digest da Lucy às 08:00),
-`scripts/send_kaguya_digest.py` (agendado via `scheduler/registry.py`, job
-`kaguya_digest`) manda um resumo pelo WhatsApp com o que está aberto e uma **sugestão
-numerada** de plano pro dia — mesmo padrão do digest da Lucy (`agents/lucy/tools.py`),
-adaptado: envio via `scheduler/notify_channels.py::send_notification` (WhatsApp, via
-Hermes) em vez do POST direto ao Telegram, e a resposta do usuário é acionável.
+Requisito global em `AGENTS.md` § Acessibilidade cognitiva. Avaliação das features pelo uso real (60 dias) está em
+`specs/088-digest-organizador/plan.md` § 4. Resumo:
+
+- **Funcionam, proteger:** captura de tarefas (416 criadas), conclusão (217), estados que não cobram, evento nunca atrasa, lembretes push, Tiny Experiments.
+- **Não servem como estão:** Foco/Pomodoro (2 sessões desde jul/2026; **fora de cena por decisão do usuário em 17/dez/2026**: não cobrar nem mencionar, nada apagado), Hábitos ("força" e frequência-alvo viram régua de fracasso; 1 check-in), Metas (0).
+- **Atrapalham:** vencidas acumuladas em vermelho, prazos tratados como promessa (44% no prazo), 1 de 245 tarefas com estimativa (capacidade sempre 0) e excesso de estrutura (15 listas, 52 colunas, 25 tags).
+- **Regra para mudanças futuras:** não criar contador de sequência, cobrança de atraso nem comparação com o ideal; preferir propor com aprovação e desfazer.
+- **Próximo passo planejado:** digest organizador (spec 088), ainda sem código; o digest atual (seção abaixo) continua valendo.
+
+## Digest matinal (tarefas/agenda) — escrito pelo Hermes (spec 088)
+
+Todo dia às **07:15** o cron `digest-dia` do Hermes lê `preparar_digest_dia()` e grava com `salvar_digest_dia(itens, texto)`
+(`digest_hermes.py`). **O script antigo (`send_kaguya_digest.py`), o job do scheduler e a geração via Gemini foram removidos**; a chave
+`kaguya_digest` é fixa em `hermes` (`agents/motor.py`). Quem calcula é o código, quem decide o tom e escreve é o Hermes:
 
 ```
-scripts/send_kaguya_digest.py
-├── digest.build_digest_context()   → tarefas + agenda + capacidade + diário + RAG
-├── digest.generate_suggestion()    → Gemini one-shot (response_schema, mesmo padrão de classify_emails)
-├── digest.build_whatsapp_digest()  → texto HTML (convertido pro markdown do WhatsApp no envio)
-├── send_notification()             → scheduler/notify_channels.py (Hermes, canal whatsapp)
-└── digest.persist_digest()         → kaguya_digests (status inicial 'pending')
+preparar_digest_dia()
+├── digest.build_digest_context()      → tarefas, agenda, diário, aniversários (composição, sem regra própria)
+├── agenda_engine.janelas_do_dia()     → janelas de trabalho × tempo livre (expediente, almoço, agenda, exceções)
+├── agenda_engine.planejar_dia()       → plano normal e de baixa energia: ≤3 prioridades (a mais leve primeiro), vencidas só como
+│                                         proposta em lote, tarefas da IA à parte, "ficou de fora" com o motivo
+├── ontem / conselho_ontem             → diário de ontem (~800 caracteres + emoções) e passos do conselho de ontem
+└── digest_memory.resumo_por_tarefa()  → o que já foi sugerido de cada tarefa e se travou (sem números para o usuário)
+salvar_digest_dia(itens, texto)        → valida ids, grava `kaguya_digests` + `kaguya_digest_itens`, envia o aviso;
+                                          lista vazia + texto = dia sem tarefa (só agenda e aniversários)
 ```
 
-> **Hábitos saíram do digest (spec 067).** O `habits_pending` antigo (`list_habits()` filtrado
-> por `done_today=False`) tratava **todo** hábito como devido **todos os dias** — ignorava
-> `freq_num`/`freq_den`, então um hábito 3x/semana aparecia como pendente nos 7 dias. Removê-lo
-> apagou esse bug latente: o alerta de hábito agora é o evento no Google Calendar dedicado
-> ("Kaguya — Hábitos", ver a seção de Hábitos acima), com o dia/hora certos de cada hábito, em
-> vez de uma linha genérica aqui.
-
-**Composição do contexto** (`build_digest_context`, função pura — só chama camadas de
-lógica já existentes, nenhuma regra nova): `list_tasks_today()` (vencidas/hoje),
-`list_tasks_by_builtin("next-actions"|"quick"|"waiting")` (GTD), `gcal.list_events()`
-(agenda do dia), `compute_capacity()` (janela 19h–23h em dia útil, 9h–22h no fim de semana —
-heurística v1, sem calendário de feriados/expediente real),
-`agents/journal/tools.py::list_heatmap`+`get_or_create_page`+`list_emotion_logs` (só os
-últimos 3 dias que **têm** conteúdo — `list_heatmap` primeiro evita criar página vazia via
-`get_or_create_page`) e `agents/kurisu/tools.py::buscar_na_base` (contexto histórico de
-rotina/preferências, query composta com o dia da semana + títulos das tarefas candidatas).
-
-**Sugestão** (`generate_suggestion`): Gemini one-shot com `response_schema` (`narrative` +
-`items[]`, cada item `{type: "task", id, label, reason}` — `type` é sempre `"task"` desde a
-spec 067) — mesmo padrão de `classify_emails` (retry com backoff, `SuggestionError` em falha
-estrutural). Itens inválidos (tipo fora do enum, sem id inteiro, sem label) são descartados na
-normalização; os válidos ganham numeração 1-based (`n`) — é esse número que o usuário usa pra
-responder. `usage_metadata` da resposta + o modelo usado (`GEMINI_MODEL`, default
-`gemini-4-hydrogen`) alimentam o rodapé do digest (modelo, tokens in/out, custo estimado —
-mesmo cálculo de `agents/lucy/tools.py::build_telegram_digest`).
+`digest_memory.py` guarda cada sugestão (`kaguya_digest_itens`), a resposta do usuário e, à noite (job `digest_outcomes`, 03:50), o
+desfecho real da tarefa (concluída, reagendada, no Meu Dia ou sem mudança) lendo `task_activity`. Tarefa sugerida várias vezes sem sair do
+lugar vira `perguntar_o_que_trava` (o Hermes pergunta com leveza e oferece dividir; nunca cita contagem). Campos novos das tarefas usados no plano:
+`effort` (1 rápida · 2 média · 3 alta energia), `executor` (`me`/`ai`/`ai_me`) e o contexto @.
 
 ### Resposta do usuário — sem parser Python, delegado ao Hermes
 

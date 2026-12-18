@@ -118,3 +118,27 @@ def delete_context(context_id: int) -> dict:
     if affected == 0:
         return {"status": "error", "message": "Contexto não encontrado."}
     return {"status": "ok", "message": "Contexto excluído."}
+
+
+# Contextos @ padrão do GTD (spec 088): onde a tarefa pode ser feita. O digest usa para não sugerir
+# "lavar roupa" no escritório. Só são criados quando o usuário pedir; nada nasce sozinho no banco.
+DEFAULT_CONTEXTS = ("casa", "escritório", "celular")
+
+
+def ensure_default_contexts() -> dict:
+    """Criar os contextos @ padrão (casa, escritório, celular) que ainda não existem (idempotente).
+
+    Returns:
+        ``{"status": "ok", "created": [nomes], "existing": [nomes]}``.
+
+    Example:
+        >>> ensure_default_contexts()  # doctest: +SKIP
+        {'status': 'ok', 'created': ['casa', 'escritório', 'celular'], 'existing': []}
+    """
+    created: list[str] = []
+    existing: list[str] = []
+    for name in DEFAULT_CONTEXTS:
+        r = create_context(name)
+        # create_context recusa o nome repetido (ignorando caixa): isso aqui só quer dizer "já existia".
+        (created if r.get("status") == "ok" else existing).append(name)
+    return {"status": "ok", "created": created, "existing": existing}

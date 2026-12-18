@@ -58,10 +58,8 @@ services:
       RAG_DEFAULT_CONSUMER: hermes
       # Spec 082: quem escreve o digest de e-mail (python | shadow | hermes). Em `shadow` os dois saem
       # (o do Hermes com "(beta)"). Precisa ter o MESMO valor no scheduler. Sobrescreva no .env se quiser.
-      MOTOR_LUCY_DIGEST: ${MOTOR_LUCY_DIGEST:-shadow}
       MOTOR_BUDGET_ALERT: ${MOTOR_BUDGET_ALERT:-shadow}
       MOTOR_MONTHLY_REPORT: ${MOTOR_MONTHLY_REPORT:-shadow}
-      MOTOR_KAGUYA_DIGEST: ${MOTOR_KAGUYA_DIGEST:-shadow}
       MOTOR_VIOLET_WEEKLY_REVIEW: ${MOTOR_VIOLET_WEEKLY_REVIEW:-shadow}
     restart: unless-stopped
     ports:
@@ -149,7 +147,7 @@ services:
   # binário pg_dump, que a imagem do webapp não traz. Ver scheduler/CLAUDE.md.
   #
   # Pré-requisitos no Environment: DATABASE_URL, GCP_* / GCS_BACKUP_BUCKET (backup),
-  # VERTEX_RAG_CORPUS_OPERACIONAL (Kurisu), LETTERBOXD_USERNAME (Akane),
+  # LETTERBOXD_USERNAME (Akane),
   # TELEGRAM_BOT_TOKEN + TELEGRAM_ALERT_CHAT_ID (alertas de falha).
   scheduler:
     build:
@@ -161,10 +159,8 @@ services:
     env_file: .env
     environment:
       # Spec 082: mesma chave do serviço `mcp` (ver lá). O script do digest de e-mail lê daqui.
-      MOTOR_LUCY_DIGEST: ${MOTOR_LUCY_DIGEST:-shadow}
       MOTOR_BUDGET_ALERT: ${MOTOR_BUDGET_ALERT:-shadow}
       MOTOR_MONTHLY_REPORT: ${MOTOR_MONTHLY_REPORT:-shadow}
-      MOTOR_KAGUYA_DIGEST: ${MOTOR_KAGUYA_DIGEST:-shadow}
       MOTOR_VIOLET_WEEKLY_REVIEW: ${MOTOR_VIOLET_WEEKLY_REVIEW:-shadow}
     volumes:
       # Volume de estado do Hermes (WhatsApp, memória, sessões), SOMENTE LEITURA, para o job

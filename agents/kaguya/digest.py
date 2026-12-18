@@ -5,10 +5,8 @@ Contém:
   GTD, agenda do dia (Google Calendar), hábitos pendentes, capacidade do dia, entradas
   recentes do diário (Violet) e trechos do RAG da Kurisu. Função pura de composição
   (chama outras camadas de lógica, não tem regra própria).
-- `generate_suggestion()` — chamada Gemini one-shot que sintetiza um plano sugerido pro
-  dia a partir do contexto, no mesmo padrão de `agents/lucy/tools.py::classify_emails`.
-- `build_whatsapp_digest()` — monta o texto (HTML no padrão Telegram do resto do
-  projeto — `scheduler/notify_channels.py` converte pro markdown do WhatsApp).
+- (Spec 088) O texto e a escolha das tarefas do dia agora são do Hermes (`digest_hermes.py`,
+  cron `digest-dia`); a geração antiga via Gemini e o script do scheduler foram removidos.
 - `persist_digest()` / `_ensure_tables()` — histórico em `kaguya_digests`.
 - `get_pending_kaguya_digest()` / `apply_kaguya_digest_selection()` — expostas via MCP
   (`toolset.py`) para o Hermes chamar quando uma resposta de WhatsApp parecer uma reação
@@ -16,8 +14,7 @@ Contém:
   tool-calling); estas tools só guardam/aplicam a decisão já tomada.
 
 Usage:
-    from agents.kaguya.digest import build_digest_context, generate_suggestion
-    from agents.kaguya.digest import build_whatsapp_digest, persist_digest
+    from agents.kaguya.digest import build_digest_context, persist_digest
     from agents.kaguya.digest import get_pending_kaguya_digest, apply_kaguya_digest_selection
 """
 
@@ -26,7 +23,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -39,16 +35,10 @@ logger = logging.getLogger("kaguya.digest")
 
 _TZ = ZoneInfo("America/Sao_Paulo")
 
-_MAX_RETRIES = 3
-_RETRY_BACKOFF = 15.0
 
 # Janela em que um digest "pending" ainda é considerado esperando resposta — mais
 # velho que isso e a próxima leitura marca `expired` sozinha (não fica pendente pra sempre).
 _PENDING_WINDOW_HOURS = 20
-
-
-class SuggestionError(Exception):
-    """Falha estrutural ao gerar a sugestão do dia (após esgotar as tentativas)."""
 
 
 # ─── Criação de tabelas ─────────────────────────────────────────────────────────
@@ -111,6 +101,12 @@ def _slim_tasks(tasks: list[dict]) -> list[dict]:
             "duration_min": t.get("duration_min"),
             "project_name": t.get("project_name"),
             "estado": t.get("flow_state"),
+            # spec 088: o que o motor de agenda e o Hermes precisam para encaixar o dia.
+            "espaco": t.get("context") or "personal",      # work | personal (herdado da lista)
+            "esforco": t.get("effort"),                    # 1 rápida · 2 média · 3 alta energia · None = ainda não sei
+            "quem_faz": t.get("executor") or "me",         # me | ai | ai_me
+            "prazo": t.get("deadline"),
+            "local": t.get("context_id"),                  # contexto @ (id), quando houver
         }
         for t in tasks
     ]
@@ -155,7 +151,8 @@ def _recent_journal_notes(today: date, days: int = 3) -> list[dict]:
             emotions = [f"{log['emotion_name']} ({log['intensity']})" for log in logs]
         except Exception as exc:  # noqa: BLE001
             logger.warning("Falha ao ler as emoções de %s: %s", d_str, exc)
-        notes.append({"date": d_str, "text": text[:500], "emotions": emotions})
+        # Ontem (i == 1) pesa mais para saber como o usuário está: ganha um corte maior (spec 088).
+        notes.append({"date": d_str, "text": text[: 800 if i == 1 else 500], "emotions": emotions})
     return notes
 
 
@@ -408,243 +405,6 @@ def build_digest_context(today: date | None = None) -> dict:
     }
 
 
-# ─── Sugestão (Gemini one-shot) ─────────────────────────────────────────────────
-
-_SYSTEM_PROMPT = (
-    "Você é a Kaguya — aristocrática, organizada, levemente condescendente, mas eficaz. "
-    "Analise o dia do usuário (tarefas, agenda, capacidade, diário recente e contexto "
-    "histórico) e monte uma sugestão REALISTA de plano para hoje, respeitando a "
-    "capacidade (tempo livre estimado). Priorize nesta ordem: 1) tarefas vencidas, "
-    "2) tarefas de hoje com horário marcado, 3) Próximas Ações do GTD, 4) tarefas rápidas "
-    "se sobrar pouco tempo ou energia. Tarefas em 'aguardando_nao_cobrar' (em homologação, "
-    "bloqueadas, delegadas, em backlog ou 'algum dia') NÃO são pendências do usuário: nunca as "
-    "cobre nem as sugira como item; no máximo cite, em uma frase, que estão aguardando. Use as entradas recentes do diário (se houver) para "
-    "calibrar quanto sugerir — num dia que pareceu cansativo, sugira menos e mais leve. "
-    "Sugira no máximo 6 itens. Cada item DEVE referenciar um id REAL de uma das listas "
-    "fornecidas — nunca invente um id. 'narrative' é um parágrafo curto (2-3 frases) no "
-    "seu tom característico, explicando o raciocínio da sugestão."
-)
-
-_SUGGESTION_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "narrative": {"type": "STRING"},
-        "items": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    # "habit" saiu do enum (spec 067) — alertas de hábito agora são o
-                    # próprio evento no Google Calendar, não mais um item do digest.
-                    "type": {"type": "STRING", "enum": ["task"]},
-                    "id": {"type": "INTEGER"},
-                    "label": {"type": "STRING"},
-                    "reason": {"type": "STRING"},
-                },
-                "required": ["type", "id", "label", "reason"],
-            },
-        },
-    },
-    "required": ["narrative", "items"],
-}
-
-
-def generate_suggestion(context: dict) -> dict:
-    """Gera a sugestão do dia via Gemini one-shot, no padrão de `classify_emails`.
-
-    Args:
-        context: O dict devolvido por `build_digest_context()`.
-
-    Returns:
-        `{"narrative": str, "items": [{n, type, id, label, reason}, ...],
-        "usage": {"model": str, "prompt_tokens": int, "candidates_tokens": int}}` — `n` é
-        a numeração 1-based que o usuário usa pra responder ("só a 1 e 3").
-
-    Raises:
-        SuggestionError: se a chamada ao Gemini falhar após todas as tentativas.
-    """
-    payload = {
-        "hoje": context["today"],
-        "dia_da_semana": context["weekday"],
-        "fim_de_semana": context["is_weekend"],
-        "vencidas": _slim_tasks(context["overdue"]),
-        "hoje_tarefas": _slim_tasks(context["today_tasks"]),
-        "proximas_acoes": _slim_tasks(context["next_actions"]),
-        "rapidas": _slim_tasks(context["quick"]),
-        # Só contexto: esperando terceiros/validação/desbloqueio — NÃO são pendências do usuário.
-        "aguardando_nao_cobrar": _slim_tasks(context["waiting"][:10]),
-        "capacidade": context["capacity"],
-        "agenda": [
-            {"summary": e.get("summary"), "start": e.get("start"), "end": e.get("end")}
-            for e in context["events"]
-        ],
-        "diario_recente": context["journal_notes"],
-        "contexto_historico": [t.get("texto", "") for t in context["rag_excerpts"]],
-    }
-    prompt = (
-        "Monte a sugestão do dia com base neste contexto:\n\n"
-        f"{json.dumps(payload, ensure_ascii=False, indent=2, default=str)}"
-    )
-
-    from google import genai  # import lazy — evita custo de import em quem não roda o digest
-
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise SuggestionError("GEMINI_API_KEY não configurada")
-
-    model = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
-    client = genai.Client(api_key=api_key)
-
-    last_exc: Exception | None = None
-    for attempt in range(1, _MAX_RETRIES + 1):
-        try:
-            resp = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config={
-                    "system_instruction": _SYSTEM_PROMPT,
-                    "response_mime_type": "application/json",
-                    "response_schema": _SUGGESTION_SCHEMA,
-                },
-            )
-            parsed = json.loads(resp.text)
-            raw_items = parsed.get("items", []) or []
-            # "habit" saiu (spec 067) — o enum do schema já bloqueia, mas o filtro em
-            # Python é a segunda linha de defesa (o Gemini pode ignorar o schema).
-            valid_items = [
-                item for item in raw_items
-                if item.get("type") == "task"
-                and isinstance(item.get("id"), int)
-                and item.get("label")
-            ]
-            numbered = [{"n": i + 1, **item} for i, item in enumerate(valid_items)]
-
-            usage = getattr(resp, "usage_metadata", None)
-            prompt_tokens = getattr(usage, "prompt_token_count", 0) or 0
-            candidates_tokens = getattr(usage, "candidates_token_count", 0) or 0
-
-            return {
-                "narrative": parsed.get("narrative", ""),
-                "items": numbered,
-                "usage": {
-                    "model": model,
-                    "prompt_tokens": prompt_tokens,
-                    "candidates_tokens": candidates_tokens,
-                },
-            }
-        except Exception as exc:  # noqa: BLE001 — rede, quota, JSON malformado
-            last_exc = exc
-            logger.warning("generate_suggestion tentativa %d/%d falhou: %s", attempt, _MAX_RETRIES, exc)
-            if attempt < _MAX_RETRIES:
-                time.sleep(_RETRY_BACKOFF * (2 ** (attempt - 1)))
-
-    raise SuggestionError(f"Falha ao gerar a sugestão após {_MAX_RETRIES} tentativas: {last_exc}")
-
-
-# ─── Digest (montagem da mensagem WhatsApp) ─────────────────────────────────────
-
-def _fmt_event_time(e: dict) -> str:
-    """Texto do horário de um evento (``14:00``) ou "dia inteiro"."""
-    start = e.get("start") or ""
-    if "T" in start:
-        try:
-            return datetime.fromisoformat(start).strftime("%H:%M")
-        except ValueError:
-            return start
-    return "dia inteiro"
-
-
-def build_whatsapp_digest(context: dict, suggestion: dict) -> str:
-    """Monta o texto do digest (HTML no padrão Telegram — convertido pro WhatsApp no envio).
-
-    Args:
-        context: O dict de `build_digest_context()`.
-        suggestion: O dict de `generate_suggestion()`.
-
-    Returns:
-        Texto pronto para `scheduler.notify_channels.send_notification()`.
-    """
-    lines: list[str] = []
-    lines.append("📋 <b>KAGUYA — Bom dia</b>")
-    lines.append("━━━━━━━━━━━━━━━━━━")
-
-    if context["overdue"]:
-        lines.append("⚠️ <b>Vencidas</b>")
-        for t in context["overdue"]:
-            lines.append(f"  • {t.get('title')} ({t.get('project_name')})")
-        lines.append("")
-
-    if context["today_tasks"]:
-        lines.append("📅 <b>Hoje</b>")
-        for t in context["today_tasks"]:
-            hora = f" às {t['due_time']}" if t.get("due_time") else ""
-            lines.append(f"  • {t.get('title')}{hora} ({t.get('project_name')})")
-        lines.append("")
-
-    if context["events"]:
-        lines.append("🗓️ <b>Agenda</b>")
-        for e in context["events"]:
-            lines.append(f"  • {e.get('summary')} — {_fmt_event_time(e)}")
-        lines.append("")
-
-    if context.get("birthdays"):
-        lines.append("🎂 <b>Aniversários</b>")
-        for b in context["birthdays"]:
-            lines.append(f"  • {_fmt_birthday(b)}")
-        lines.append("")
-
-    if context["next_actions"]:
-        lines.append(f"🎯 <b>Próximas Ações</b> ({len(context['next_actions'])})")
-        for t in context["next_actions"][:8]:
-            lines.append(f"  • {t.get('title')}")
-        lines.append("")
-
-    if context["quick"]:
-        lines.append(f"⚡ <b>Rápidas</b> ({len(context['quick'])})")
-        for t in context["quick"][:8]:
-            lines.append(f"  • {t.get('title')}")
-        lines.append("")
-
-    # Hábitos saíram do digest (spec 067) — o alerta virou o próprio evento no Google
-    # Calendar "Kaguya — Hábitos", no dia/hora certos, em vez de uma linha genérica aqui.
-
-    cap = context["capacity"]
-    estouro = " — plano estourado" if cap["excedeu"] else ""
-    lines.append(f"⏳ Capacidade: {cap['estimado_min']}min estimados de {cap['livre_min']}min livres{estouro}")
-    lines.append("")
-
-    lines.append("💡 <b>Sugestão de hoje</b>")
-    narrative = suggestion.get("narrative")
-    if narrative:
-        lines.append(f"<i>\"{narrative}\"</i>")
-        lines.append("")
-    items = suggestion.get("items", [])
-    if items:
-        for item in items:
-            lines.append(f"{item['n']}. {item['label']} — {item.get('reason', '')}")
-        lines.append("")
-        lines.append('Responda aceitando, recusando ou ajustando (ex.: "sim", "só a 1 e 3", "não hoje").')
-    else:
-        lines.append("<i>Sem sugestões pra hoje — parece que está tudo sob controle.</i>")
-
-    lines.append("━━━━━━━━━━━━━━━━━━")
-
-    usage = suggestion.get("usage") or {}
-    in_tokens = usage.get("prompt_tokens", 0)
-    out_tokens = usage.get("candidates_tokens", 0)
-    # gemini-4-hydrogen: US$ 1,50 / 1M entrada e US$ 7,50 / 1M saída (saída inclui os tokens de raciocínio). Confira o preço em ai.google.dev/pricing.
-    cost = (in_tokens / 1_000_000) * 1.50 + (out_tokens / 1_000_000) * 7.50
-
-    lines.append(f"🤖 Modelo: {usage.get('model', '?')}")
-    lines.append(f"🧠 Tokens: {in_tokens:,} in | {out_tokens:,} out")
-    lines.append(f"💸 Custo: ~${cost:.5f}")
-
-    hora_atual = datetime.now(_TZ).strftime("%H:%M")
-    lines.append(f"🕗 {hora_atual}")
-
-    return "\n".join(lines)
-
-
 # ─── Persistência (histórico + estado pendente) ─────────────────────────────────
 
 def persist_digest(digest_date: str, suggested_items: list[dict]) -> int:
@@ -660,7 +420,7 @@ def persist_digest(digest_date: str, suggested_items: list[dict]) -> int:
 
     Args:
         digest_date: Data do digest, `"YYYY-MM-DD"`.
-        suggested_items: A lista `items` devolvida por `generate_suggestion()`.
+        suggested_items: A lista `items` devolvida por a lista de itens do Hermes.
 
     Returns:
         O `id` do registro criado ou atualizado.
@@ -778,6 +538,17 @@ def apply_kaguya_digest_selection(accepted_ns: list[int]) -> str:
         "resolution_summary = %(summary)s WHERE id = %(id)s",
         {"summary": summary, "id": pending["id"]},
     )
+    # Memória do digest (spec 088): guarda o que o usuário aceitou e o que deixou passar.
+    # Melhor esforço: falhar aqui nunca desfaz a seleção que já foi aplicada.
+    try:
+        from agents.kaguya import digest_memory  # noqa: PLC0415 — import tardio, evita ciclo
+        digest_memory.registrar_resposta(
+            pending["digest_date"],
+            [i["id"] for i in accepted_items if i.get("type") == "task"],
+            [i["id"] for i in pending["items"] if i.get("type") == "task"],
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("kaguya: não consegui registrar a resposta do digest: %s", exc)
     return summary
 
 

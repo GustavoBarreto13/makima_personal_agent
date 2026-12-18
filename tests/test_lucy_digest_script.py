@@ -1,4 +1,4 @@
-"""Testes do digest matinal da Lucy (scripts/send_lucy_digest.py) e do alerta do scheduler.
+"""Testes da parte mecânica do digest da Lucy (scripts/send_lucy_digest.py) e do alerta do scheduler.
 
 Cobrem o incidente de 29/11/2026: o Gmail IMAP deu timeout na reconexão usada só para
 etiquetar e o digest inteiro foi perdido, mesmo com a classificação já pronta.
@@ -33,20 +33,21 @@ _RESULT = {
 
 
 def _prepara(monkeypatch, *, conexao):
-    """Troca as dependências externas do script por dublês e devolve (envio, persistencia)."""
+    """Troca as dependências externas do script por dublês e devolve (aplica_label, persistencia)."""
     monkeypatch.setattr(digest.gmail_imap, "yesterday_search_criteria", lambda: "CRIT")
     monkeypatch.setattr(digest.gmail_imap, "fetch_emails", lambda criteria, limit: [_EMAIL])
     monkeypatch.setattr(digest, "classify_emails", lambda emails: _RESULT)
     monkeypatch.setattr(digest.gmail_imap, "open_connection", conexao)
-    envio = MagicMock(return_value=True)
     persistencia = MagicMock()
-    monkeypatch.setattr(digest, "send_notification", envio)
     monkeypatch.setattr(digest, "persist_classified", persistencia)
+    # O script não envia mais nada: quem manda o aviso é o Hermes. Este dublê garante que ninguém reintroduza o envio.
+    envio = MagicMock(return_value=True)
+    monkeypatch.setattr(digest, "send_notification", envio, raising=False)
     return envio, persistencia
 
 
-def test_digest_e_enviado_mesmo_se_reconexao_para_etiquetar_falhar(monkeypatch):
-    """Timeout ao reconectar no IMAP não pode impedir o envio nem o histórico."""
+def test_historico_e_gravado_mesmo_se_reconexao_para_etiquetar_falhar(monkeypatch):
+    """Timeout ao reconectar no IMAP não pode impedir o histórico (que o Hermes lê para escrever o digest)."""
 
     def conexao_falha():
         raise TimeoutError("The read operation timed out")
@@ -54,12 +55,12 @@ def test_digest_e_enviado_mesmo_se_reconexao_para_etiquetar_falhar(monkeypatch):
     envio, persistencia = _prepara(monkeypatch, conexao=conexao_falha)
 
     assert digest.main() == 0
-    envio.assert_called_once()
+    envio.assert_not_called()
     persistencia.assert_called_once()
 
 
 def test_digest_continua_com_etiquetas_quando_imap_funciona(monkeypatch):
-    """Caminho feliz: etiqueta o email, envia e persiste."""
+    """Caminho feliz: etiqueta o email e persiste; não envia aviso (isso é do Hermes)."""
     mail = MagicMock()
     envio, persistencia = _prepara(monkeypatch, conexao=lambda: mail)
     aplicadas = []
@@ -68,7 +69,7 @@ def test_digest_continua_com_etiquetas_quando_imap_funciona(monkeypatch):
     assert digest.main() == 0
     assert aplicadas == [("1", "Pessoal")]
     mail.logout.assert_called_once()
-    envio.assert_called_once()
+    envio.assert_not_called()
     persistencia.assert_called_once()
 
 

@@ -55,15 +55,22 @@ busca?)` e `ler_carta(id)`.
 
 ## Conselho do Dia e Revisão semanal
 
-- `conselho_do_dia(date?)` lê o já gerado; `gerar_conselho_do_dia(date?)` gera (até ~90s). Responda com o
-  texto (`essay_md`) resumido para o chat e as ações; ofereça virar tarefa na Kaguya.
+- `conselho_do_dia(date?)` lê o já gerado. Para **escrever** o conselho (spec 088): chame `preparar_conselho_do_dia(date?)`
+  (devolve `dia`, `contexto`, `trechos` numerados, `memorias` recentes e `regras`), escreva você mesmo o texto e grave com
+  `salvar_conselho_do_dia(essay_md, actions, espelho, memorias, date?)`. Regras: até 480 palavras e 1–2 ações de 5 minutos;
+  cite `[N]` só com os números de `trechos` (o servidor confere); tom honesto e gentil, sem cobrança, culpa nem ironia —
+  o servidor recusa texto cobrando e você reescreve. Em `memorias` (até 2, opcional) vão observações curtas e duráveis sobre
+  o que ajuda o usuário; elas ficam **só na Makima** e voltam no preparo dos próximos dias. Se `preparar`/`salvar` derem
+  erro (que não seja "nada escrito no dia"), use o plano B: `gerar_conselho_do_dia(date?)` (até ~90s). Ao responder no chat,
+  resuma o texto e as ações e ofereça virar tarefa na Kaguya.
 - A revisão semanal chega sozinha no domingo à noite (job `violet_weekly_review`). Sob pedido:
   `revisao_da_semana(semana?)` / `gerar_revisao_da_semana(semana?)`.
-- O tom desses textos é franco — não suavize ao repassar.
+- O tom desses textos é **honesto, mas não duro**: o usuário tem TDAH e depressão. Ao repassar, mantenha a evidência e tire culpa, cobrança, exigência, ironia e comparação com o ideal; poucos itens e passos mínimos. Se o texto gerado vier cobrando, suavize ao resumir. A chave `tapa_na_cara` da revisão semanal é nome antigo: significa "semana pesada" e deve ser tratada com acolhimento.
+- Antes de aconselhar sobre desenvolvimento pessoal, pergunte se pode buscar no RAG da Kurisu (`buscar_na_base`) — regra do `SOUL.md`.
 
 ## Força, Refletir e Valores
 
-- `forca_da_escrita(meta_semanal=5)`: consistência 0–100 (mesmo motor dos hábitos da Kaguya), tendência e
+- `forca_da_escrita(meta_semanal=5)`: consistência 0–100 (mesmo motor dos hábitos da Kaguya), tendência e Mostre como retrato, nunca como cobrança: sem sequência, sem "você caiu" e sem comparar com a meta.
   dias escritos nas últimas 2 semanas. Não existe "ofensiva".
 - `refletir(date?)`: pergunta do dia, gema/ideia do dia, metas em foco, ontem, a semana, um ano atrás e uma
   lembrança aleatória — bom para "me dá algo para refletir".

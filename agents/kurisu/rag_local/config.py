@@ -3,8 +3,8 @@
 Tudo aqui é leitura de ambiente (sem rede nem banco), então é seguro importar de qualquer lugar.
 
 Usage:
-    >>> backend() in ("vertex", "shadow", "local")
-    True
+    >>> backend()
+    'local'
 """
 
 from __future__ import annotations
@@ -27,19 +27,18 @@ PRUNE_LIMITE = 0.5
 #: Corte do texto de cada trecho devolvido pelas portas externas.
 MAX_CHARS_EXTERNO = 1500
 
-BACKENDS = ("vertex", "shadow", "local")
 CORPORA = ("biblioteca", "operacional")
 
 
 def backend() -> str:
-    """Motor ativo, por ``RAG_BACKEND`` (``vertex`` | ``shadow`` | ``local``). Valor inválido ou ausente = ``vertex``.
+    """Nome do motor ativo, gravado nos logs e nas avaliações (sempre ``local``: o Vertex foi removido).
 
     Example:
-        >>> import os; os.environ.pop("RAG_BACKEND", None); backend()
-        'vertex'
+        >>> backend()
+        'local'
     """
-    valor = os.environ.get("RAG_BACKEND", "").strip().lower()
-    return valor if valor in BACKENDS else "vertex"
+    # Mantido como função (e não constante) porque o log e a avaliação já a chamam e a coluna `backend` existe no banco.
+    return "local"
 
 
 def embed_url() -> str:

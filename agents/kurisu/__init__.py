@@ -1,1 +1,1 @@
-"""Pacote do agente Kurisu — knowledge base via Vertex AI RAG sobre o vault Obsidian."""
+"""Pacote do agente Kurisu — base de conhecimento (RAG local no PostgreSQL) sobre o vault Obsidian."""

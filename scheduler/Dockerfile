@@ -24,7 +24,7 @@ RUN apt-get update \
 WORKDIR /app
 
 # Instala TODAS as dependências Python do projeto (apscheduler, psycopg2,
-# vertexai, google-cloud-storage, requests, etc.) — os jobs precisam delas.
+# google-cloud-storage, requests, etc.) — os jobs precisam delas.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

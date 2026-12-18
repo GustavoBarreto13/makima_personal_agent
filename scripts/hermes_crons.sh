@@ -65,7 +65,7 @@ recriar_job auditoria-domingo "0 19 * * 0" \
 
 # Fase 5 — digest de e-mail com a inteligência e a memória do Hermes. Roda 15 min depois do script do scheduler
 # (8h), que classifica, etiqueta e grava em lucy_emails; este cron só lê e escreve o aviso. Controlado por
-# MOTOR_LUCY_DIGEST (python | shadow | hermes). Em `python` o enviar_aviso é ignorado (nada muda para o usuário).
+# a chave de motor `lucy_digest` é fixa em `hermes` (agents/motor.py): o envio antigo em Python foi removido.
 docker cp "$RAIZ/hermes/skills/digest-lucy" "$CONTAINER:/opt/data/skills/"
 docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/digest-lucy
 recriar_job digest-lucy "15 8 * * *" \

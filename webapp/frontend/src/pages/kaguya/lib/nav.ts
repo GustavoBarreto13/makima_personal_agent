@@ -29,7 +29,8 @@ export const GTD: Fixed[] = [
   { id: 'gtd:next-actions', label: 'Próximas ações', icon: 'check' },
   { id: 'gtd:waiting', label: 'Aguardando', icon: 'waiting' },
   { id: 'gtd:someday', label: 'Algum dia', icon: 'watchlist' },
-  { id: 'gtd:quick', label: 'Rápidas (5 min)', icon: 'timer' },
+  { id: 'gtd:quick', label: 'Rápidas', icon: 'timer' },
+  { id: 'gtd:medium', label: 'Média', icon: 'timer' },
   { id: 'gtd:energy', label: 'Alta energia', icon: 'energy' },
 ]
 export const LIFE: Fixed[] = [

@@ -78,7 +78,6 @@ db = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL
 def banco(monkeypatch):
     from agents.kurisu.notes import schema
     from tests.agents.db_testing import banco_temporario
-    monkeypatch.delenv("VERTEX_RAG_CORPUS", raising=False)
     with banco_temporario("kurisu_ai_pytest", ["agents/kurisu/notes/schema_pg.sql"]):
         schema.reset_for_tests()
         yield
@@ -146,7 +145,6 @@ def test_ask_ia_fora_do_ar_devolve_erro_sem_inventar(banco, monkeypatch):
 @db
 def test_ask_junta_as_notas_que_o_rag_achou(banco, monkeypatch):
     n = _nota("Meditação", "Sentar em silêncio por dez minutos todos os dias treina a atenção plena.")
-    monkeypatch.setenv("VERTEX_RAG_CORPUS", "projects/x/locations/y/ragCorpora/z")
     import agents.kurisu.tools as KT
     monkeypatch.setattr(KT, "buscar_na_base", lambda q: {"trechos": [{"fonte": f"2026-12-05__note-{n['id']}.md", "uri": ""}]})
     _ia(monkeypatch, [{"queries": ["zzzinexistente"]}, {"found": True, "answer": "Meditar treina a atenção [1]."}])

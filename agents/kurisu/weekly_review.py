@@ -4,7 +4,7 @@ Persona Violet, conhecimento da Kurisu (mesmo desenho do Conselho do Dia). Lê a
 (segunda a domingo, America/Sao_Paulo): o diário, os conselhos da semana com o desfecho das ações,
 os sinais objetivos (força da escrita, emoção, foco), Kaguya (hábitos, metas, tarefas atrasadas),
 os valores declarados, os padrões emocionais e a revisão da semana anterior — e escreve um
-balanço franco: "tapa na cara" ou "guia para continuar", conforme a evidência.
+balanço honesto e gentil: "semana pesada" (chave `tapa_na_cara`, mantida por compatibilidade) ou "guia para continuar", conforme a evidência.
 
 Estrutura do texto (Markdown):
     Veredito · Onde você foi bem · Onde você piorou/se sabotou · Comparado com a semana passada ·
@@ -172,7 +172,7 @@ def _contexto(a: date, b: date) -> tuple[str, dict]:
     dias = CTX.dias(a, b)
     conselhos = CTX.conselhos(a, b)
     sinais = CTX.sinais(b)
-    # A revisão da semana anterior entra no contexto para a Violet COBRAR o que ela mesma exigiu.
+    # A revisão da semana anterior entra no contexto para a Violet RETOMAR com carinho o que o próprio usuário se propôs (sem cobrar).
     anterior = get_revisao_semanal((a - timedelta(days=1)).isoformat())
     if anterior:
         # Desfecho de cada compromisso: virou tarefa? foi concluída? Sem task_id = nunca virou tarefa.
@@ -312,26 +312,27 @@ Responda SOMENTE no JSON pedido.""", _TEMAS_SCHEMA, usage)
         escrito = AI.gemini_json(f"""{AI.TOM_VIOLET}
 
 Escreva a REVISÃO DA SEMANA em Markdown (900 a 1.400 palavras). É lida domingo à noite para começar a
-semana: se a semana foi ruim e a evidência mostra autossabotagem, é um tapa na cara (tone = "tapa_na_cara");
-se foi boa, é um guia firme para continuar (tone = "guia"). Decida pela evidência, não pelo humor.
+semana: se a semana foi pesada, é um acolhimento honesto, sem culpa (tone = "tapa_na_cara" — o nome da chave é
+antigo e NÃO significa dureza; o app mostra "semana pesada"); se foi boa, é um guia para continuar (tone = "guia").
+Decida pela evidência, não pelo humor, e nunca use ironia, comparação com o ideal nem "você adiou N vezes".
 
 Use estes títulos ##:
 ## Veredito
-(uma ou duas frases secas — também vão em `verdict`)
+(uma ou duas frases claras e gentis — também vão em `verdict`)
 ## Onde você foi bem
 (com evidência: dias, números, atitudes)
 ## Onde você piorou
-(o que foi contra as metas, os valores e os compromissos; nomeie, mostre a consequência)
+(onde a semana se afastou do que você declarou; descreva com curiosidade, sem culpa, e pergunte o que atrapalhou)
 ## Comparado com a semana passada
-(números + se cumpriu o que a revisão anterior exigiu)
+(números + o que da revisão anterior andou; o que não andou, sem julgar)
 ## Padrões
 (o que se repetiu no diário e nos conselhos; o que a semana revela)
 ## O que a sua base diz sobre isso
 (junte VÁRIAS notas; cite com [N] os números dos trechos)
 ## Para esta semana
-(3 a 5 compromissos concretos — os mesmos de `actions`)
+(1 a 3 passos mínimos de 5 minutos — os mesmos de `actions`)
 
-Preencha também `foi_bem`, `piorou` e `padroes` (frases curtas) e `actions` (3 a 5, com motivo).
+Preencha também `foi_bem`, `piorou` e `padroes` (frases curtas) e `actions` (1 a 3, de 5 minutos, com motivo).
 
 {contexto}
 

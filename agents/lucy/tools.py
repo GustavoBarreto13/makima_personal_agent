@@ -5,14 +5,13 @@ Contém:
   wrappers sobre `agents.lucy.gmail_imap`, nunca levantam exceção.
 - `classify_emails()` — chamada one-shot ao Gemini (`google-genai`) para categorizar,
   priorizar e resumir uma lista de emails (contrato C do `contracts/interfaces.md`).
-- `build_telegram_digest()` — monta a mensagem HTML enviada ao Telegram (layout do base).
 - `persist_classified()` — upsert idempotente em `lucy_emails` (histórico, spec US3).
 - `_ensure_tables()` — DDL da tabela `lucy_emails`, chamada na importação do módulo
   (padrão `agents/journal/tools.py`).
 
 Usage:
     from agents.lucy.tools import fetch_recent_emails, search_emails, get_email
-    from agents.lucy.tools import classify_emails, build_telegram_digest, persist_classified
+    from agents.lucy.tools import classify_emails, persist_classified
 """
 
 from __future__ import annotations
@@ -486,111 +485,6 @@ def mark_newsletters(records: list[dict]) -> None:
                         "list_unsub": r.get("list_unsubscribe") or None,
                     },
                 )
-
-
-# ─── Digest (montagem da mensagem Telegram) ────────────────────────────────────
-
-def build_telegram_digest(classified: list[dict], usage: dict, newsletter_count: int = 0) -> str:
-    """Montar a mensagem HTML do digest diário (layout do base, FR-010/FR-011).
-
-    Args:
-        classified: cada item já mesclado com dados do email (from_name, subject etc.)
-            e da classificação (category, priority, summary, action).
-        usage: {"prompt_tokens": int, "candidates_tokens": int}.
-        newsletter_count: quantas newsletters foram para a Central de Avisos (só entram
-            como uma linha de contagem; o conteúdo delas não vai no digest).
-
-    Returns:
-        Texto HTML pronto para `parse_mode=HTML` do Telegram.
-    """
-    lines: list[str] = []
-    lines.append("🕸️ <b>LUCY — Net Scan Matinal</b>")
-    lines.append("━━━━━━━━━━━━━━━━━━")
-
-    if not classified and newsletter_count:
-        lines.append("<i>\"Só newsletters na rede ontem — nada urgente.\"</i>")
-        plural = "newsletter nova" if newsletter_count == 1 else "newsletters novas"
-        lines.append(f"📰 {newsletter_count} {plural} na Central de Avisos, prontas para ler.")
-        lines.append("")
-        lines.append("━━━━━━━━━━━━━━━━━━")
-        lines.append(f"🕗 {datetime.now(_TZ).strftime('%H:%M')}")
-        return "\n".join(lines)
-
-    if not classified:
-        lines.append("<i>\"A rede estava quieta ontem. Nada de novo na inbox.\"</i>")
-        lines.append("")
-        lines.append("━━━━━━━━━━━━━━━━━━")
-        hora_atual = datetime.now(_TZ).strftime("%H:%M")
-        lines.append(f"🕗 {hora_atual}")
-        return "\n".join(lines)
-
-    # Agrupa por categoria, escondendo Junk (lixo só ganha label, não aparece)
-    grouped: dict[str, list[dict]] = {}
-    for item in classified:
-        cat = item.get("category", "Other")
-        if cat == "Junk":
-            continue
-        grouped.setdefault(cat, []).append(item)
-
-    # A frase de abertura é montada por regra (sem IA): só conta o que não é Junk
-    non_junk_count = sum(len(v) for v in grouped.values())
-    overview = (
-        f"{non_junk_count} sinal(is) relevante(s) na rede ontem. O resto foi ruído — já limpei."
-        if non_junk_count
-        else "Só ruído na rede ontem. Nada que mereça sua atenção."
-    )
-    lines.append(f"<i>\"{overview}\"</i>")
-    if newsletter_count:
-        plural = "newsletter nova" if newsletter_count == 1 else "newsletters novas"
-        lines.append(f"📰 {newsletter_count} {plural} na Central de Avisos, prontas para ler.")
-    lines.append("")
-
-    knowledge_items = grouped.get("Knowledge", [])
-    if knowledge_items:
-        lines.append("🌐 <b>INTEL BRIEFING:</b>")
-        lines.append(" ".join(item.get("summary", "") for item in knowledge_items if item.get("summary")))
-        lines.append("")
-
-    # "Ação imediata" = segurança (códigos, logins) OU prioridade alta que pede ação
-    action_items = [
-        item for item in classified
-        if item.get("category") != "Junk"
-        and (
-            item.get("category") == "Security"
-            or (item.get("priority") == "high" and item.get("action") in ("agir", "responder"))
-        )
-    ]
-    if action_items:
-        lines.append("🚨 <b>AÇÃO IMEDIATA:</b>")
-        for item in action_items:
-            lines.append(f"• {item.get('summary', '')}")
-        lines.append("")
-
-    for cat, items in grouped.items():
-        emoji = CATEGORY_EMOJIS.get(cat, "🗂️")
-        lines.append(f"{emoji} <b>{cat}</b> ({len(items)})")
-        for item in items:
-            color = PRIORITY_COLORS.get(item.get("priority", "low"), "🟢")
-            # Escapa < e > do resumo: o Telegram interpreta HTML e um "<" solto quebraria a mensagem
-            summary = (item.get("summary") or "").replace("<", "&lt;").replace(">", "&gt;")
-            lines.append(f"  {color} {summary}")
-        lines.append("")
-
-    lines.append("━━━━━━━━━━━━━━━━━━")
-
-    # Rodapé de transparência: tokens gastos e custo estimado da classificação
-    in_tokens = usage.get("prompt_tokens", 0)
-    out_tokens = usage.get("candidates_tokens", 0)
-    # gemini-4-hydrogen: US$ 1,50 / 1M entrada e US$ 7,50 / 1M saída (saída inclui os tokens de raciocínio). Confira o preço em ai.google.dev/pricing.
-    cost = (in_tokens / 1_000_000) * 1.50 + (out_tokens / 1_000_000) * 7.50
-
-    lines.append(f"🧠 Tokens: {in_tokens:,} in | {out_tokens:,} out")
-    lines.append(f"💸 Custo: ~${cost:.5f}")
-
-    hora_atual = datetime.now(_TZ).strftime("%H:%M")
-    lines.append(f"🕗 {hora_atual}")
-
-    return "\n".join(lines)
 
 
 # ─── Persistência (histórico — US3) ────────────────────────────────────────────

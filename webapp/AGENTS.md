@@ -124,8 +124,8 @@ Router: `routers/journal.py` · Lógica: `agents/journal/*` (diário) e `agents/
 | `GOOGLE_OAUTH_CLIENT_ID` | sim | Client ID do app OAuth no GCP |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | sim | Client Secret do app OAuth no GCP |
 | `OAUTH_REDIRECT_URL` | sim | URL de callback (dev: `http://localhost:8080/auth/callback`) |
-| `GCP_PROJECT_ID` | sim | Necessário para o GCS backup (e Vertex AI RAG do Kurisu) |
-| `GCP_CREDENTIALS_JSON` | sim | Credenciais de serviço GCP (GCS backup + Vertex AI) |
+| `GCP_PROJECT_ID` | sim | Necessário para o GCS (backup e anexos do Caderno) |
+| `GCP_CREDENTIALS_JSON` | sim | Credenciais de serviço GCP (GCS: backup e anexos) |
 | `DATABASE_URL` | sim | PostgreSQL compartilhado — usado por todas as tools (finanças, livros, journal) |
 | `GOOGLE_MOBILE_CLIENT_IDS` | não | Client IDs do Google aceitos como `aud` do ID token do app Android (separados por vírgula). Vazio = `POST /auth/mobile` responde 503 e nada muda para o site |
 | `HERMES_API_URL` | não | URL interna da API do Hermes para o chat do app (ex.: `http://makima-hermes:8642`). Vazio = aba Conversar mostra "chat ainda não está ligado". Ver `hermes/AGENTS.md` § "Chat do app" |

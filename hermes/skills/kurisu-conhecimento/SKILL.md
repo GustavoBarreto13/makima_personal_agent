@@ -5,8 +5,8 @@ description: "Base de conhecimento (Kurisu): o que eu sei/estudei sobre X, wiki 
 
 # Skill: Kurisu — Conhecimento
 
-Domínio de consulta à base de conhecimento pessoal (wiki do vault Obsidian, via Vertex AI
-RAG). As tools vêm do servidor MCP `kurisu`: `buscar_na_base(query)` (consulta à wiki) e
+Domínio de consulta à base de conhecimento pessoal (wiki do vault Obsidian, via RAG
+local). As tools vêm do servidor MCP `kurisu`: `buscar_na_base(query)` (consulta à wiki) e
 `anotar_no_item(...)` (acrescenta texto à nota de um item; ver "Anotar no Caderno").
 Notas soltas do Caderno (criar, acrescentar, nota do dia) ficam na skill `kurisu-caderno`.
 
@@ -19,6 +19,7 @@ conhecimento/wiki pessoal.
 
 - Chame `buscar_na_base(query)` sempre que o pedido depender do conteúdo pessoal do
   usuário (notas, wiki) — não responda de memória geral sem antes consultar a base.
+- Temas de desenvolvimento pessoal (TDAH, depressão, produtividade, experimentos, hábitos, emoções): aqui o usuário já está na Kurisu, então busque direto, sem perguntar, e cite a fonte.
 - Quando a base tem material: sintetize e CITE pelo menos 1 título real de página
   retornado pela busca — nunca invente título de nota.
 - Quando a base NÃO tem material relevante: diga explicitamente "não encontrei na base"

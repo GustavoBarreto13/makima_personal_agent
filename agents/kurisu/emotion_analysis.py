@@ -2,12 +2,12 @@
 
 A camada 1 (``agents/journal/emotion_patterns.py``) calcula os achados sem IA. Aqui a Violet
 lê os achados + os registros do período + os valores + a base de conhecimento (TCC e regulação
-emocional, via RAG amplo) e escreve, no mesmo tom franco do Conselho:
+emocional, via RAG amplo) e escreve, no mesmo tom honesto e gentil do Conselho (sem cobrança nem ironia):
 
     - padrões de pensamento (distorções cognitivas, com exemplos dos próprios registros);
     - ciclos gatilho → pensamento → emoção → comportamento;
     - o que funcionou nas respostas adaptativas e o que é racionalização;
-    - o confronto com os valores declarados;
+    - a conversa com os valores declarados (curiosidade, não confronto);
     - 1 a 3 experimentos concretos (podem virar Tiny Experiment/tarefa na Kaguya).
 
 Também classifica, por registro, as distorções do pensamento automático

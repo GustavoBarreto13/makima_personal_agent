@@ -288,52 +288,43 @@ def test_corpus_operacional_so_com_autorizacao_explicita(banco, monkeypatch):
     assert any(t["uri"].startswith("kurisu://Ideias") for t in ext.rag_search("caixa d'água energia manhãs", top_k=10)["trechos"])
 
 
-def test_facade_local_devolve_o_contrato_com_recencia_e_slot_da_wiki(banco, monkeypatch):
+def test_facade_devolve_o_contrato_com_recencia_e_slot_da_wiki(banco):
     from agents.kurisu.rag_local import facade
     _indexar_exemplo(banco)
-    monkeypatch.setenv("RAG_BACKEND", "local")
-    def vertex_nao_pode_ser_chamado():
-        raise AssertionError("modo local não pode chamar o Vertex")
-    r = facade.buscar("caixa d'água hábitos", "base", vertex_nao_pode_ser_chamado)
+    r = facade.buscar("caixa d'água hábitos", "base")
     assert r["status"] == "ok" and r["trechos"]
     assert any(t["domain"] is None for t in r["trechos"])       # o slot garantido da wiki funciona (domain None)
-    w = facade.buscar("caixa d'água hábitos", "wiki", vertex_nao_pode_ser_chamado)
+    w = facade.buscar("caixa d'água hábitos", "wiki")
     assert all(t["domain"] is None for t in w["trechos"])
 
 
-def test_ferramentas_publicas_do_kurisu_usam_o_backend(banco, monkeypatch):
+def test_ferramentas_publicas_do_kurisu_usam_o_indice_local(banco):
     import agents.kurisu.tools as tools
     _indexar_exemplo(banco)
-    monkeypatch.setenv("RAG_BACKEND", "local")
-    monkeypatch.setattr(tools, "_buscar_na_base_vertex", lambda q: (_ for _ in ()).throw(AssertionError("Vertex")))
     assert tools.buscar_na_base("algoritmo caixa d'água")["status"] == "ok"
     from agents.kurisu.notes import ai
     nid = _sql(banco, "SELECT id FROM kurisu_notes WHERE title = 'Caixa'")[0][0]
     assert str(nid) in ai._rag_ids("algoritmo caixa d'água hábitos")      # Perguntar à Kurisu acha a nota pelo note_id
 
 
-def test_shadow_responde_pelo_vertex_e_grava_o_jaccard(banco, monkeypatch):
+def test_busca_grava_uma_linha_no_log_com_o_consumidor(banco, monkeypatch):
     from agents.kurisu.rag_local import facade
     _indexar_exemplo(banco)
-    monkeypatch.setenv("RAG_BACKEND", "shadow")
     monkeypatch.setenv("RAG_QUERYLOG", "on")
-    vertex = {"status": "ok", "trechos": [{"fonte": "Algoritmo da caixa d'água.md", "uri": "x"}], "mensagem": None}
     with querylog.consumidor("conselho"):
-        assert facade.buscar("caixa d'água hábitos", "base", lambda: vertex) is vertex
-    facade._pool.shutdown(wait=True)                                       # espera a comparação em segundo plano
+        assert facade.buscar("caixa d'água hábitos", "base")["status"] == "ok"
     querylog.drenar()
     for _ in range(50):
-        linhas = _sql(banco, "SELECT motor, shadow->>'jaccard_top5', consumer FROM rag_query_log")
+        linhas = _sql(banco, "SELECT motor, consumer FROM rag_query_log")
         if linhas:
             break
         time.sleep(0.1)
-    assert linhas[0][0] == "vertex" and linhas[0][1] is not None and linhas[0][2] == "conselho"
+    assert linhas[0][0] in ("hibrido", "fts") and linhas[0][1] == "conselho"
 
 
 def test_metricas_agregam_o_dia_e_avisam_desempenho(banco, monkeypatch):
     import datetime
     from agents.kurisu.rag_local import metrics
-    monkeypatch.setenv("RAG_BACKEND", "local")
     for i in range(10):
         _sql(banco, "INSERT INTO rag_query_log (consumer, backend, motor, fn, query_hash, query_len, latency_ms, n_trechos, status, created_at) "
                     "VALUES ('hermes','local','fts','base',%s,10,%s,0,'ok', (NOW() AT TIME ZONE 'America/Sao_Paulo')::date - 1 + TIME '12:00')",
@@ -366,7 +357,6 @@ def test_desempenho_usa_os_resultados_locais_no_modo_shadow(banco, monkeypatch):
 def test_avaliacao_grava_recall_e_avisa_quando_baixo(banco, monkeypatch):
     from agents.kurisu.rag_local import metrics
     _indexar_exemplo(banco)
-    monkeypatch.setenv("RAG_BACKEND", "local")
     perguntas = [{"pergunta": "algoritmo caixa d'água hábitos", "esperado": ["Caixa"]},
                  {"pergunta": "orçamento categorias gastar", "esperado": ["Orcamento"]},
                  {"pergunta": "assunto que não existe na base", "esperado": ["Nada.md"]}]

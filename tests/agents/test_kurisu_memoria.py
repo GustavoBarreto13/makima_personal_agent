@@ -1,8 +1,7 @@
 """Testes da memória unificada da Kurisu (spec 028), da recência e da leitura emocional da Violet.
 
-Tudo roda sem banco, sem Google Cloud e sem internet: o cursor do PostgreSQL, o bucket do GCS e o
-Vertex AI RAG são trocados por dublês. O foco é a lógica que decide o que entra, o que sai e a
-trava anti-apagão do sync.
+Tudo roda sem banco, sem Google Cloud e sem internet: o cursor do PostgreSQL é trocado por dublê.
+O foco é a lógica que monta os documentos da memória operacional e a recência da busca.
 
 Como rodar:
     pytest tests/agents/test_kurisu_memoria.py -v
@@ -15,7 +14,7 @@ import pytest
 
 from agents.kurisu import emotion_analysis as EA
 from agents.kurisu import recency
-from agents.kurisu.memory import exporters, sync
+from agents.kurisu.memory import exporters
 from agents.kurisu.memory.render import PREFIXO_OPERACIONAL, MemoryDoc
 
 HOJE = date(2026, 11, 30)
@@ -112,98 +111,9 @@ def test_export_diario_sem_dados_devolve_lista_vazia():
     assert exporters.export_diario(cur, datetime(2026, 1, 1)) == []
 
 
-def test_registro_de_exporters_tem_diario_e_tarefas():
-    assert {"diario", "tarefas"} <= set(sync.EXPORTERS)
-
-
-# ─── sync_domain (GCS + Vertex simulados) ─────────────────────────────────────
-
-def _bucket() -> MagicMock:
-    b = MagicMock()
-    b.name = "bkt"
-    return b
-
-
-def _exportador(docs):
-    return lambda cur, since: docs
-
-
-@pytest.fixture
-def nuvem():
-    """Trocar tudo o que fala com GCS/Vertex por dublês e devolver os que os testes inspecionam."""
-    with patch.object(sync, "_files_por_uri") as arquivos, \
-         patch.object(sync, "_ler_manifesto") as manifesto, \
-         patch.object(sync, "_gravar_manifesto") as grava_manifesto, \
-         patch.object(sync, "_gravar_watermark"), \
-         patch.object(sync, "_import_em_lotes", side_effect=lambda corpus, uris: len(uris)) as importa, \
-         patch.object(sync, "rag") as rag:
-        arquivos.return_value = {}
-        manifesto.return_value = {}
-        yield MagicMock(arquivos=arquivos, manifesto=manifesto, grava_manifesto=grava_manifesto,
-                        importa=importa, rag=rag)
-
-
-def test_sync_dry_run_so_conta_e_nao_escreve_nada(nuvem):
-    resumo = sync.sync_domain(MagicMock(), _bucket(), "corpus", "diario", _exportador([_doc()]), dry_run=True)
-    assert resumo == {"domain": "diario", "origem": 1, "dry_run": True}
-    nuvem.importa.assert_not_called()
-    nuvem.grava_manifesto.assert_not_called()
-
-
-def test_sync_importa_documento_novo(nuvem):
-    resumo = sync.sync_domain(MagicMock(), _bucket(), "corpus", "diario", _exportador([_doc()]))
-    assert resumo["importados"] == 1 and resumo["editados"] == 0 and resumo["removidos"] == 0
-
-
-def test_sync_reimporta_documento_editado_apagando_a_versao_antiga(nuvem):
-    doc = _doc("texto novo")
-    uri = doc.gcs_uri("bkt")
-    nuvem.arquivos.return_value = {uri: "ragfiles/1"}
-    nuvem.manifesto.return_value = {uri: "hash-antigo"}
-    resumo = sync.sync_domain(MagicMock(), _bucket(), "corpus", "diario", _exportador([doc]))
-    assert resumo["editados"] == 1
-    nuvem.rag.delete_file.assert_called_once_with(name="ragfiles/1")
-
-
-def test_sync_nao_faz_nada_com_documento_inalterado(nuvem):
-    doc = _doc()
-    uri = doc.gcs_uri("bkt")
-    nuvem.arquivos.return_value = {uri: "ragfiles/1"}
-    nuvem.manifesto.return_value = {uri: doc.content_hash}
-    resumo = sync.sync_domain(MagicMock(), _bucket(), "corpus", "diario", _exportador([doc]))
-    assert resumo["importados"] == 0 and resumo["editados"] == 0
-    nuvem.rag.delete_file.assert_not_called()
-
-
-def test_sync_remove_o_que_sumiu_da_origem(nuvem):
-    a, b = _doc("a", "bullet:1"), _doc("b", "bullet:2")
-    sumiu = "gs://bkt/kurisu-memoria/diario/2026-01-01__bullet-9.md"
-    # 3 arquivos no corpus, 1 sumiu da origem (33% < 50%): a trava anti-apagão NÃO dispara.
-    nuvem.arquivos.return_value = {a.gcs_uri("bkt"): "r/1", b.gcs_uri("bkt"): "r/2", sumiu: "r/3"}
-    nuvem.manifesto.return_value = {a.gcs_uri("bkt"): a.content_hash, b.gcs_uri("bkt"): b.content_hash}
-    resumo = sync.sync_domain(MagicMock(), _bucket(), "corpus", "diario", _exportador([a, b]))
-    assert resumo["removidos"] == 1 and resumo["trava_acionada"] is False
-    nuvem.rag.delete_file.assert_called_once_with(name="r/3")
-
-
-def test_sync_trava_quando_o_prune_apagaria_mais_da_metade(nuvem):
-    # Origem vazia por defeito de leitura: apagaria 100% do corpus. A trava impede.
-    nuvem.arquivos.return_value = {"gs://bkt/a": "r/1", "gs://bkt/b": "r/2"}
-    resumo = sync.sync_domain(MagicMock(), _bucket(), "corpus", "diario", _exportador([]))
-    assert resumo["trava_acionada"] is True and resumo["removidos"] == 0
-    nuvem.rag.delete_file.assert_not_called()
-
-
-def test_run_sync_isola_a_falha_de_um_dominio_e_pula_dominio_desconhecido():
-    with patch.object(sync.store, "ensure_corpus_operacional", return_value="corpus"), \
-         patch.object(sync.store, "gcs_bucket", return_value=_bucket()), \
-         patch.object(sync.store, "pg_connect_readonly", return_value=MagicMock()), \
-         patch.object(sync, "sync_domain", side_effect=[RuntimeError("banco fora"), {"domain": "tarefas", "origem": 0}]):
-        resumos = sync.run_sync(["diario", "tarefas", "inexistente"])
-    # O 1º domínio falhou mas o 2º rodou; o desconhecido foi pulado.
-    assert resumos[0] == {"domain": "diario", "erro": "banco fora"}
-    assert resumos[1]["domain"] == "tarefas"
-    assert len(resumos) == 2
+def test_exporters_do_diario_e_das_tarefas_existem():
+    # O RAG local reaproveita estes dois exporters; se alguém renomear, o índice deixa de ver diário e tarefas.
+    assert callable(exporters.export_diario) and callable(exporters.export_tarefas)
 
 
 # ─── leitura emocional (partes puras) ─────────────────────────────────────────

@@ -24,7 +24,7 @@ Inspirada na Makima de Chainsaw Man — calma, autoritária, cordial mas levemen
 ```
 TELEGRAM_BOT_TOKEN              # token do bot da Makima
 GEMINI_API_KEY                  # chave do Google AI Studio (modelo Gemini dos agentes)
-GCP_CREDENTIALS_JSON            # conteúdo JSON do service account GCP como string (Vertex AI RAG + backup no GCS; BigQuery não é mais usado)
+GCP_CREDENTIALS_JSON            # conteúdo JSON do service account GCP como string (backup e anexos no GCS; BigQuery e Vertex AI não são mais usados)
 GCP_PROJECT_ID                  # projeto GCP
 GOOGLE_CALENDAR_CLIENT_ID       # client ID do app OAuth do Google Calendar
 GOOGLE_CALENDAR_CLIENT_SECRET   # client secret do app OAuth
@@ -32,7 +32,6 @@ GOOGLE_CALENDAR_ACCESS_TOKEN    # access token OAuth
 GOOGLE_CALENDAR_REFRESH_TOKEN   # refresh token OAuth
 GOOGLE_CALENDAR_TOKEN_EXPIRY    # ISO 8601 — data de expiração do access token
 GOOGLE_CALENDAR_MAIN_CALENDAR_ID # ID do calendário principal (geralmente o email Gmail)
-VERTEX_RAG_CORPUS               # ID do corpus Vertex AI RAG (após ativar Kurisu)
 GOOGLE_BOOKS_API_KEY            # (opcional) chave da Google Books API — aumenta cota de 1000 para 10.000 req/dia
 TMDB_API_KEY                    # API key v3 do TMDB — Akane (filmes), Mai (séries), Marin (thumbnails)
 LETTERBOXD_USERNAME             # username público do Letterboxd — sync RSS automático da Akane
@@ -45,16 +44,16 @@ DATABASE_URL                    # connection string do PostgreSQL separado no Do
 
 ---
 
-## Autenticação GCP (Vertex AI / GCS) — padrão para todos os agentes
+## Autenticação GCP (GCS) — padrão para todos os agentes
 
-> O BigQuery foi aposentado na migração para PostgreSQL (jun/2026, `docs/arquivo/MIGRACAO_POSTGRES.md`); nenhum agente o usa mais. O padrão de credencial abaixo continua valendo para Vertex AI RAG (`agents/kurisu/tools.py`) e backups no GCS (`scripts/backup_postgres.py`) — **sem arquivo de service account montado no container**:
+> O BigQuery foi aposentado na migração para PostgreSQL (jun/2026, `docs/arquivo/MIGRACAO_POSTGRES.md`); nenhum agente o usa mais. O padrão de credencial abaixo continua valendo para backups e anexos no GCS (`scripts/backup_postgres.py`) — **sem arquivo de service account montado no container**:
 
 - **Env var**: `GCP_CREDENTIALS_JSON` — conteúdo completo do JSON do service account como string (copiar do GCP Console → IAM → Service Accounts → Chaves → Criar chave JSON → copiar o conteúdo)
-- **No código** (ex.: o cliente do Vertex em `agents/kurisu/tools.py`): usar `service_account.Credentials.from_service_account_info(json.loads(creds_json))` — nunca `from_service_account_file`
+- **No código** (ex.: o cliente do GCS em `scripts/backup_postgres.py`): usar `service_account.Credentials.from_service_account_info(json.loads(creds_json))` — nunca `from_service_account_file`
 - **Motivo**: `GOOGLE_APPLICATION_CREDENTIALS` aponta para um arquivo que não existe dentro do container Docker/Dokploy. Passar o JSON como string na env var elimina a necessidade de montar volumes ou copiar arquivos.
 - **Singleton**: cachear o cliente em uma variável global para reutilizar a conexão entre chamadas de tool.
 
-Exemplo canônico: `agents/kurisu/tools.py` (lê `GCP_CREDENTIALS_JSON` e `GCP_PROJECT_ID`).
+Exemplo canônico: `scripts/backup_postgres.py` (lê `GCP_CREDENTIALS_JSON` e `GCP_PROJECT_ID`).
 
 ---
 

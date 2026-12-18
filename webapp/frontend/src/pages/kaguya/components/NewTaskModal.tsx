@@ -14,13 +14,14 @@ import { useKaguya, type NewTaskDefaults } from '../context'
 import { localISO, minToLabel, timeToMin } from '../lib/calendar'
 import { DURATIONS, durationBetween, endFromDuration } from '../lib/durations'
 import { listOptions } from '../lib/listOptions'
+import { EFFORT_OPTIONS, EXECUTOR_OPTIONS, effortFromSelect } from '../lib/taskFields'
 import { resolveProject, taskParser } from '../lib/quickAdd'
 import { presetLabels, ruleFor, withEnd, type RecurrenceEnd, type RecurrencePreset } from '../lib/recurrence'
 import { RecurrenceEndField } from './RecurrenceEnd'
 import { DEFAULT_LEAD_VALUE, LEAD_OPTIONS, selectToLead } from '../lib/reminder'
 import { PRIORITY_LABEL } from '../lib/taskView'
 import { safe, useLoad } from '../lib/useLoad'
-import type { Column, GtdStatus, RecurrenceMode, TaskContext, TaskType } from '../types'
+import type { Column, GtdStatus, RecurrenceMode, TaskContext, TaskExecutor, TaskType } from '../types'
 import { TaskFormLayout } from './TaskFormLayout'
 import { usePeople } from './TaskPanelExtras'
 
@@ -65,6 +66,8 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const [deadline, setDeadline] = useState('') // prazo final (separado da data de execução)
   const [gtd, setGtd] = useState<GtdStatus | ''>('') // classificação GTD
   const [waitNote, setWaitNote] = useState('') // de quem se espera (quando “aguardando”)
+  const [effort, setEffort] = useState('') // esforço: '' = ainda não sei, senão '1' | '2' | '3'
+  const [executor, setExecutor] = useState<TaskExecutor>('me') // quem faz (padrão: eu)
   const [contextId, setContextId] = useState<number | ''>('') // local (@) da tarefa
   const [myDay, setMyDay] = useState(!!defaults?.myDay) // já entra no Meu Dia?
   const [subs, setSubs] = useState<string[]>([]) // títulos das subtarefas a criar
@@ -162,6 +165,9 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
       if (finalTags.length) body.tags = finalTags
       if (assignees.length) body.person_ids = assignees.map((p) => p.id)
       if (notes.trim()) body.description = notes
+      // Esforço e "quem faz" a API de criação já aceita (spec 088): só manda o que foge do padrão.
+      if (effort) body.effort = effortFromSelect(effort)
+      if (executor !== 'me') body.executor = executor
       if (recurrence) body.recurrence = recurrence
       if (columnId !== null && finalProject === projectId && (project?.has_board || targets)) body.column_id = columnId
       const r = await kaguyaApi.createTask(body)
@@ -298,6 +304,13 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
           <Field label="Etiquetas">{(c) => <TagInput id={c.id} value={tags} onChange={setTags} />}</Field>
           <Field label="Pessoas" hint="Quem participa ou responde por esta tarefa (cadastro da Komi).">{(c) => (
             <PersonPicker id={c.id} value={assignees} onChange={setAssignees} search={people.search} onCreate={people.create} />
+          )}</Field>
+
+          <Field label="Esforço" hint="Quanta energia pede, não quanto tempo.">{() => (
+            <SegmentedControl label="Esforço" value={effort} options={EFFORT_OPTIONS} onChange={setEffort} />
+          )}</Field>
+          <Field label="Quem faz">{() => (
+            <SegmentedControl<TaskExecutor> label="Quem faz" value={executor} options={EXECUTOR_OPTIONS} onChange={setExecutor} />
           )}</Field>
 
           <div className="kn-props">

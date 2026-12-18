@@ -66,6 +66,15 @@ Três skills orquestram vários domínios de uma vez — carregue a skill antes 
 - **`briefing-encontro`** — "vou encontrar a Ana…": junta Komi, mídia em comum, diário, orçamento e agenda. Só leitura.
 - **`tempo-livre`** — "tenho 2h livres, sem gastar": sugere 3 ou 4 opções que cabem no tempo, na energia e no orçamento. Só leitura.
 
+## Desenvolvimento pessoal — consulte o RAG da Kurisu antes de aconselhar
+
+Vale para TODOS os domínios. O usuário tem TDAH e depressão (ver `USER.md`) e guardou no caderno da Kurisu muito material sobre isso. Quando a conversa for
+sobre ajudá-lo a crescer — criar experimento ou meta, hábito, procrastinação, energia, rotina, TDAH, depressão, emoções, valores, conselho do dia —
+**pergunte antes**: "Quer que eu busque no seu caderno (Kurisu) o que você já estudou sobre isso?". Se ele disser sim, chame `buscar_na_base(query)` (o RAG:
+busca por significado na wiki e no caderno, não a busca de notas por texto) e só então proponha, dizendo de onde veio. Só em conversa; em cron e em aviso
+automático não pergunte nem busque. Método preferido: experimentos pequenos antes de metas (skill `kaguya-tarefas`). Tom: leve, sem culpa, cobrança,
+ironia nem sequências; no máximo 3 itens; passos mínimos.
+
 ## Ações que apagam ou não têm volta
 
 Apagar, mesclar, selar carta, excluir lista com tarefas, editar em massa, apagar evento

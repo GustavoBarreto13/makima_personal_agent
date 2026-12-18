@@ -2035,6 +2035,18 @@ do produto — a profundidade foi redirecionada para o toolkit (`exemplo_hoje`/`
 novos). `_ensure_counsel_tables()` roda `ALTER TABLE ... DROP COLUMN IF EXISTS question`
 idempotente para bancos que já tinham a coluna.
 
+### `journal_counsel_draft` *(spec 088 — trechos entregues ao Hermes antes de salvar o conselho)*
+`page_id` (INT PK → `journal_pages`, CASCADE), `trechos_json` (JSONB), `created_at`. Apagada quando o conselho é salvo.
+`journal_counsel.digest_json.memorias` guarda até 2 observações duráveis por conselho (só dentro da Makima).
+
+### `kaguya_digest_itens` *(spec 088 — memória das sugestões do digest da Kaguya)*
+`id`, `suggested_for` (DATE), `task_id` (sem FK), `kind`, `reason`, `modo` (`shadow`|`hermes`), `response`
+(`aceitou`|`ignorou`|NULL), `outcome` (`concluida`|`concluida_depois`|`reagendada`|`no_meu_dia`|`sem_mudanca`|NULL),
+`outcome_at`, `created_at`; `UNIQUE (suggested_for, task_id)`. Criada sob demanda por `digest_memory.py`; o job `digest_outcomes` (03:50) preenche `outcome`.
+
+### `tasks` — colunas da spec 088
+`effort` SMALLINT (1 rápida, 2 média, 3 alta energia; NULL = ainda não sei), `executor` TEXT (`me`|`ai`|`ai_me`, padrão `me`), `deadline_time` TIME (hora do prazo, informativa).
+
 ### `journal_counsel_messages` *(conversa sobre o Conselho do Dia — Kurisu, `counsel_chat.py`)*
 
 A conversa do dia com a Violet sobre o conselho: um fio por conselho (= por dia). Criada por

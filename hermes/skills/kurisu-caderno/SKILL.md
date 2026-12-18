@@ -7,7 +7,7 @@ description: "Caderno de notas (Kurisu): anota aí, lembra de (sem data), criar 
 
 O Caderno é o lugar das notas em Markdown do usuário (pastas, tags, `[[links]]`, nota do dia). As
 tools vêm do servidor MCP `kurisu` (`/mcp/kurisu`): `buscar_notas`, `ler_nota`, `criar_nota`,
-`anexar_na_nota` e `anexar_na_nota_do_dia`. Para a **wiki/base de conhecimento** (Vertex RAG) use a skill
+`anexar_na_nota` e `anexar_na_nota_do_dia`. Para a **wiki/base de conhecimento** (RAG local) use a skill
 `kurisu-conhecimento` (`buscar_na_base`); para o texto de **livros, filmes, animes, séries e pessoas**
 use `anotar_no_item` (ela também atualiza o campo do agente dono).
 

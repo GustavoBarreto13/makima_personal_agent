@@ -85,7 +85,7 @@ def registrar(*, fn: str, motor: str | None, query: str, status: str, latency_ms
 
     Args:
         fn: ``base`` | ``wiki`` | ``biblioteca``.
-        motor: ``hibrido`` | ``fts`` | ``vertex``.
+        motor: ``hibrido`` | ``fts`` (linhas antigas podem ter ``vertex``).
         query: Texto da pergunta — vira só hash e tamanho.
         status: ``ok`` | ``vazio`` | ``indisponivel`` | ``erro``.
         latency_ms/embed_ms/db_ms: Tempos (total, embedding, banco).

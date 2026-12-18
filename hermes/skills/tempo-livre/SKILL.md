@@ -18,7 +18,7 @@ Fluxo composto, **somente leitura**. Cruza mídia, tarefas e orçamento para dev
    - anime/série: `get_currently_watching` e `get_watchlist` (marin/mai), contando ~25 min por episódio de anime e
      ~45 min de série (diga que é estimativa); `get_upcoming` (mai) se algo estreia hoje;
    - livro: `get_current_reading` (frieren) — "leia N páginas" em vez de "termine o livro".
-4. **Tarefas leves**: `list_tasks_today` / `search_tasks` (kaguya) só as rápidas e de baixa energia, se o usuário topar.
+4. **Tarefas leves**: `list_tasks_today` / `search_tasks` (kaguya) só as rápidas e de baixa energia, se o usuário topar. Com "cansado" ou sem energia, ofereça no máximo 1 tarefa rápida (esforço Rápida) e o resto descanso/lazer, sem cobrar.
 5. **Dinheiro**: se "sem gastar", NÃO sugira nada pago (cinema, lançamentos fora de assinatura). Se for gastar,
    `get_budget_status` (nami) para dizer o que cabe.
 

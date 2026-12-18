@@ -62,7 +62,7 @@ def preparar_revisao_semanal(week: str | None = None) -> dict:
         "contexto": contexto,
         "formato": ("essay_md em Markdown (900 a 1.400 palavras) com os títulos ##: Veredito, Onde você foi bem, "
                     "Onde você piorou, Comparado com a semana passada, Padrões, Para esta semana. "
-                    "tone = tapa_na_cara (semana ruim, evidência de autossabotagem) ou guia (semana boa)."),
+                    "tone = tapa_na_cara (chave antiga = 'semana pesada': acolha, sem culpa nem ironia) ou guia (semana boa)."),
     }
 
 

@@ -75,14 +75,58 @@ tempo livre; um job fecha sozinho os eventos de dias passados. Para "o que está
 - **Em massa**: `bulk_update_tasks(task_ids, action, value)` (concluir, mover, data, prioridade…) devolve um `undo`; se o usuário se
   arrepender, `undo_bulk_update(undo)`.
 - **Revisão**: `list_projects_due_review()` (listas vencidas pela cadência) e `get_planning_insights()` ("onde meu planejamento falha").
-- **Metas, experimentos e foco**: `create_goal`/`add_milestone`/`review_goal`, `create_experiment`/`log_experiment`/`review_experiment`,
-  `start_focus_session`/`finish_focus_session`/`cancel_focus_session` (uma sessão ativa por vez).
+- **Metas e experimentos**: `create_goal`/`add_milestone`/`review_goal`, `create_experiment`/`log_experiment`/`review_experiment`.
+- **Experimentos primeiro, metas só como direção leve** (método Tiny Experiments, Anne-Laure Le Cunff — está no caderno da Kurisu): meta é binária
+  (venceu/fracassou) e isso paralisa quem tem TDAH e depressão; experimento é "Eu vou [ação] por [duração]" e qualquer resultado vira dado.
+  - Quando o usuário quer mudar algo ("quero treinar mais", "preciso estudar"), ofereça PRIMEIRO um experimento: `create_experiment` com ação pequena,
+    duração curta e definida, microcompromisso de 2 min. PACT: proposital, acionável, contínuo, rastreável.
+  - Check-in sem julgamento: `log_experiment` = fez / não fez + "como foi (1–5)". Nada de sequência, culpa ou "você falhou"; não otimize no meio do caminho.
+  - Só no fim: `review_experiment` — o que aprendi? o que surpreendeu? o que funcionou? Depois pergunte se quer continuar ou desenhar o próximo.
+  - **Desenvolvimento pessoal → consulte o RAG da Kurisu, não só esta skill.** Quando a conversa for sobre ajudar o usuário a crescer (criar experimento ou meta,
+    hábito, procrastinação, energia, TDAH, depressão, rotina), PERGUNTE antes: "Quer que eu busque no seu caderno (Kurisu) o que você já estudou sobre isso?".
+    Se ele disser sim, chame `buscar_na_base(query)` (o RAG: busca por significado na wiki e no caderno) com o tema (ex.: "tiny experiments PACT", "TDAH organização
+    do dia") e só então proponha, citando de onde veio. Use o RAG, não a busca de notas por texto (`buscar_notas`). Só em conversa interativa: em cron não há
+    quem responda, então não pergunte nem busque (o digest já recebe o contexto pronto).
+  - Metas (`create_goal`) existem, mas nunca como cobrança nem várias ao mesmo tempo (muitas prioridades viram nenhuma). Hoje há 0 metas e 1 experimento
+    ativo: não assuma que existem metas; só ofereça criar uma quando o usuário falar de um objetivo grande, em passos pequenos.
+- **Foco/Pomodoro: fora de cena** (decisão do usuário, 17/dez/2026) — NÃO sugira, NÃO cobre e NÃO mencione sessões de foco; só use
+  `start_focus_session`/`finish_focus_session`/`cancel_focus_session` se ele pedir explicitamente.
 - **Experimento com tarefa**: o check-in do experimento É a ocorrência de uma tarefa recorrente. "Vou acordar cedo por 5 dias" →
   `create_experiment(..., create_task=True, due_time="06:30")` cria a tarefa que acontece 5 vezes; concluir a ocorrência = "fiz",
   o dia que passa sem concluir vira "não fiz" sozinho. Para usar uma tarefa que já existe: `attach_experiment_task(experiment_id, task_id)`
   (a repetição dela passa a ser a do experimento — avise); `detach_experiment_task` desfaz. Um experimento tem no máximo uma tarefa;
   hábitos não viram check-in.
 - Recorrência rica em `set_task_recurrence`: vários dias, dias úteis, último dia do mês, `count` e `until`.
+
+## GTD, esforço e como organizamos o dia (decisão de 17/dez/2026)
+
+O usuário tem **TDAH e depressão** (ver `USER.md`): o peso de uma tarefa (esforço, carga emocional) decide se ela sai, não os minutos.
+
+**GTD em 5 passos** (Getting Things Done): **capturar** tudo no Inbox sem pensar → **esclarecer** (processar o inbox: é acionável? qual a próxima ação física?)
+→ **organizar** (status, local, prioridade, data) → **refletir** (revisão semanal) → **engajar** (escolher o que fazer agora olhando local, tempo livre,
+energia e prioridade). Na Kaguya o **status GTD** é um campo da tarefa (`gtd_status` via `update_task`): `next_action` (fazer), `waiting` (delegada ou
+esperando alguém — não cobrar), `someday` (algum dia, incubar — não cobrar) ou vazio (não classificada). **Local (@)** é o contexto de execução
+(`context_id`). As listas fixas "Próximas Ações", "Aguardando", "Algum dia", "Rápidas" e "Alta energia" respondem por `list_tasks_by_filter_name`.
+
+**Campos da tarefa e o que cada um significa**
+- **Data inicial** = `due_date` (+ `due_time`): quando pretendo FAZER. **Data fim** = `deadline`: até quando posso terminar (prazo). A hora da Data fim é só
+  informação: não gera alarme nem muda "atrasada" (conta por data). "Tenho até sexta" vai em `deadline`.
+- **Adiar até** = `start_date`: a tarefa SOME das listas até o dia. É outra coisa: nunca use `start_date` como "data inicial".
+- **Esforço** (3 níveis): **Rápida** (leve) · **Média** · **Alta energia** (pesada); vazio = "ainda não sei". O campo `effort` ainda NÃO existe no banco
+  (tarefa #984 da Kaguya, spec 088). **Até ele existir, use as tags `#5min` (= Rápida) e `#alta-energia` (= Alta energia); Média não tem tag — não invente
+  parâmetro nem tag nova.** Quando a tool aceitar `effort` (1 rápida, 2 média, 3 alta energia), passe a usá-lo no lugar das tags.
+- **Duração** só vale para EVENTO (início/fim). Para tarefa não peça nem estime minutos; pergunte, se precisar, "é rápida, média ou pesada?".
+- **Prioridade** 0–3 continua igual; não force o usuário a escolher: vazio é válido.
+
+**Como usar a partir de agora**
+- "O que faço agora?" → no máximo **3** itens de Próximas Ações. Energia baixa ("sem energia", dia ruim) → só **Rápidas**, no máximo 1–2, sem reagendar nada em
+  massa. Energia boa → pode incluir uma **Alta energia**, nunca mais de uma por dia.
+- Ao criar tarefa sem esforço, deixe vazio e siga; não interrogue. Se o usuário disser "essa é pesada/chata/tenho medo de fazer", marque Alta energia.
+- Tarefa de Alta energia que trava: ofereça um **primeiro passo de 5 min** (subtarefa) em vez de cobrar.
+- Vencidas acumuladas: proponha reagendar em lote **pedindo aprovação** (`bulk_update_tasks` devolve `undo`). Nunca diga "você adiou N vezes": pergunte o que trava.
+- Tom leve, sem culpa, ironia, sequências nem comparação com o ideal. Detalhes e fontes: `AGENTS.md` § Acessibilidade cognitiva e `specs/088-digest-organizador/plan.md`.
+- Layout do modal do app (referência): título, lista, coluna, tipo, prioridade, Data inicial, Data fim e, embaixo, o bloco GTD (esforço, status, local); repetir,
+  adiar até, etiquetas, pessoas, avisar, notas e subtarefas ficam recolhidos.
 
 ## Digest matinal (respostas ao resumo do dia)
 

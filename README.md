@@ -15,7 +15,7 @@ Telegram / WhatsApp / Discord      Painel web (React)      App Android (Capacito
             ↓ MCP HTTP (bearer token)       ↓
    makima-mcp: um servidor por domínio      └──→ chama direto as funções dos agentes
             ↓
-   agents/<nome>/  →  PostgreSQL + APIs externas (TMDB, MAL, Google, Gmail, Vertex AI…)
+   agents/<nome>/  →  PostgreSQL + APIs externas (TMDB, MAL, Google, Gmail…)
 ```
 
 - **Hermes Agent** (Nous Research) é quem conversa com você: lembra do que foi dito, entende áudio e imagem e atende os três canais com a mesma memória.
@@ -61,7 +61,7 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 | **Makima** (Chainsaw Man) | Coordenação | Só roteia; hoje é a persona do Hermes (`hermes/SOUL.md`) | `/` (Hub) |
 | **Nami** (One Piece) | Finanças | Transações, cartões e faturas, parcelas, empréstimos, orçamento, plano do mês, lista de compras | `/nami` |
 | **Kaguya** (Kaguya-sama) | Tarefas e agenda | Tarefas/listas/Kanban, Meu Dia, hábitos, metas, foco, calendário integrado ao Google, espaços Trabalho e Pessoal | `/tasks` |
-| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (pgvector local + Vertex AI), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
+| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (pgvector local, sem nuvem), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
 | **Frieren** (Frieren) | Livros | Catálogo, leitura por página/capítulo/volume, estantes, resenhas, mangás sincronizados com o MyAnimeList | `/books` |
 | **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd e sessões de cinema em cartaz | `/movies` |
 | **Marin** (My Dress-Up Darling) | Animes | Catálogo e diário de episódios, lançamentos, sync bidirecional com o MyAnimeList | `/animes` |
@@ -124,7 +124,7 @@ makima_personal_agent/
 
 ## Instalação
 
-Pré-requisitos: Python 3.12+, Node 22+ (frontend), PostgreSQL e uma conta Google Cloud (Calendar API, OAuth e Vertex AI). Produção roda em Docker (Dokploy).
+Pré-requisitos: Python 3.12+, Node 22+ (frontend), PostgreSQL e uma conta Google Cloud (Calendar API, OAuth e Cloud Storage para backups). Produção roda em Docker (Dokploy).
 
 ```bash
 git clone https://github.com/GustavoBarreto13/makima_personal_agent
@@ -183,8 +183,6 @@ MAL_CLIENT_ID=                  # MyAnimeList (Marin e mangás da Frieren)
 MAL_CLIENT_SECRET=              # tokens ficam no PostgreSQL, nunca aqui
 
 # Kurisu e Violet
-VERTEX_RAG_CORPUS=              # projects/<id>/locations/us-central1/ragCorpora/<id>
-RAG_BACKEND=                    # opcional: vertex (padrão) | shadow | local — RAG próprio em pgvector (spec 085; ver agents/kurisu/AGENTS.md)
 VIOLET_WEEKLY_REVIEW_HOUR=      # opcional: hora da revisão semanal (padrão: domingo 20:30)
 KURISU_ATTACHMENTS_BUCKET=      # bucket GCS privado para anexos do Caderno (não o de backup)
 NOTES_GIT_REPO=                 # <dono>/<repo> do espelho Git com o Obsidian
@@ -223,7 +221,7 @@ uvicorn mcp_servers.makima.app:app --port 8090
 python -m coordinator.main
 ```
 
-Os agentes usam Gemini (`GEMINI_API_KEY`; para Vertex AI, `GOOGLE_GENAI_USE_VERTEXAI=1`).
+Os agentes usam Gemini (`GEMINI_API_KEY`).
 
 ### Testes
 

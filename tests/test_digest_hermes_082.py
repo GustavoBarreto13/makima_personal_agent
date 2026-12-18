@@ -20,21 +20,6 @@ def avisos(monkeypatch):
     return enviados
 
 
-def test_kaguya_motor_python_nao_faz_nada(monkeypatch):
-    monkeypatch.setenv("MOTOR_KAGUYA_DIGEST", "python")
-    assert K.salvar_digest_dia([{"id": 1, "label": "x"}], "texto")["status"] == "ignored"
-
-
-def test_kaguya_shadow_envia_mas_nao_grava(monkeypatch, avisos):
-    monkeypatch.setenv("MOTOR_KAGUYA_DIGEST", "shadow")
-    monkeypatch.setattr(K, "_ids_existentes", lambda ids: set(ids))
-    gravou = []
-    monkeypatch.setattr(K.D, "persist_digest", lambda *a, **k: gravou.append(a) or 1)
-    r = K.salvar_digest_dia([{"id": 7, "label": "Pagar luz", "reason": "vence hoje"}], "Dia leve.")
-    assert r["status"] == "success" and r["persistido"] is False and not gravou
-    assert avisos[0]["job"] == "kaguya_digest" and "**1.** Pagar luz" in avisos[0]["texto"]
-
-
 def test_kaguya_hermes_grava_antes_e_descarta_se_o_aviso_falha(monkeypatch):
     monkeypatch.setenv("MOTOR_KAGUYA_DIGEST", "hermes")
     monkeypatch.setattr(K, "_ids_existentes", lambda ids: set(ids))
@@ -47,8 +32,19 @@ def test_kaguya_hermes_grava_antes_e_descarta_se_o_aviso_falha(monkeypatch):
     assert r["status"] == "error" and descartados == [42]
 
 
+def test_kaguya_motor_fixo_em_hermes_e_grava_o_digest(monkeypatch, avisos):
+    """Mesmo com a env antiga em `python`, o digest da Kaguya é sempre do Hermes e grava o pendente."""
+    monkeypatch.setenv("MOTOR_KAGUYA_DIGEST", "python")
+    monkeypatch.setattr(K, "_ids_existentes", lambda ids: set(ids))
+    gravou = []
+    monkeypatch.setattr(K.D, "persist_digest", lambda *a, **k: gravou.append(a) or 1)
+    r = K.salvar_digest_dia([{"id": 7, "label": "Pagar luz", "reason": "vence hoje"}], "Dia leve.")
+    assert r["status"] == "success" and r["persistido"] is True and gravou
+    assert avisos[0]["job"] == "kaguya_digest" and "**1.** Pagar luz" in avisos[0]["texto"]
+
+
 def test_kaguya_ignora_ids_inventados(monkeypatch, avisos):
-    monkeypatch.setenv("MOTOR_KAGUYA_DIGEST", "shadow")
+    monkeypatch.setenv("MOTOR_KAGUYA_DIGEST", "hermes")
     monkeypatch.setattr(K, "_ids_existentes", lambda ids: set())
     assert K.salvar_digest_dia([{"id": 999, "label": "fantasma"}], "t")["status"] == "error"
 

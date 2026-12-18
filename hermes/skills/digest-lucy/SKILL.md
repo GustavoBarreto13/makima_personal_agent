@@ -27,7 +27,7 @@ aplicou as labels no Gmail e gravou em `lucy_emails`. Você NÃO classifica nem 
      NUNCA uma linha por e-mail. Junte tudo numa linha só por repositório, ex.: "⚙️ 7 falhas do Actions em makima_personal_agent
      (Testes) — veja 'CI' na Central de Avisos". Elas não entram em "Ação imediata" (o alerta de CI chega pelo webhook `github`).
 4. `enviar_aviso(tipo="lucy_digest", job="lucy_digest", titulo="Lucy · E-mails", chave_dedup="lucy_digest:<dia>", origem="digest-lucy", ...)`.
-   O `job="lucy_digest"` é obrigatório: é ele que aplica a chave de motor (em modo sombra o título ganha "(beta)").
+   O digest é só do Hermes (o envio antigo em Python foi removido): o título sai sem "(beta)" e `job` é opcional.
 
 ## Regras
 - Não invente: só o que veio de `preparar_digest_lucy` e das tools de leitura. Segurança (🔒) sempre sobe para "Ação imediata".

@@ -86,7 +86,7 @@ function ReflectStream() {
       {/* Revisão semanal em destaque no topo (só até 2 dias depois do fim da semana). */}
       {showWeekly && weekly && (
         <section className={`vl-card vl-weekly vl-tone-${weekly.tone ?? 'guia'}`}>
-          <header className="vl-card-head"><Icon name="weekly-review" size={16} /><h3>Revisão da semana</h3><span className="vl-muted ds-mono">{fmtRange(weekly.week_start, weekly.week_end)}</span>{weekly.tone === 'tapa_na_cara' && <span className="vl-pill vl-pill-warn">tapa na cara</span>}</header>
+          <header className="vl-card-head"><Icon name="weekly-review" size={16} /><h3>Revisão da semana</h3><span className="vl-muted ds-mono">{fmtRange(weekly.week_start, weekly.week_end)}</span>{weekly.tone === 'tapa_na_cara' && <span className="vl-pill vl-pill-warn">semana pesada</span>}</header>
           {weekly.verdict && <p className="vl-verdict">{weekly.verdict}</p>}
           <div className="vl-row"><Button variant="primary" icon="journal" onClick={() => v.goto({ view: 'reflect', week: weekly.week_start })}>Ler a revisão</Button></div>
         </section>
@@ -364,7 +364,7 @@ function WeeklyReviewView({ week }: { week: string }) {
           action={<Button variant="primary" icon="sparkles" disabled={busy} onClick={() => void generate()}>{busy ? 'Escrevendo…' : 'Gerar a revisão'}</Button>} />
       ) : (
         <article className={`vl-card vl-weekly vl-tone-${r.tone ?? 'guia'}`}>
-          <header className="vl-card-head"><Icon name="weekly-review" size={16} /><h3>Revisão da semana</h3><span className="vl-muted ds-mono">{fmtRange(r.week_start, r.week_end)}</span>{r.tone === 'tapa_na_cara' && <span className="vl-pill vl-pill-warn">tapa na cara</span>}</header>
+          <header className="vl-card-head"><Icon name="weekly-review" size={16} /><h3>Revisão da semana</h3><span className="vl-muted ds-mono">{fmtRange(r.week_start, r.week_end)}</span>{r.tone === 'tapa_na_cara' && <span className="vl-pill vl-pill-warn">semana pesada</span>}</header>
           {/* Números da semana; cada um só aparece se o servidor calculou. */}
           <div className="vl-kpis">
             {r.metrics.forca != null && <div className="vl-kpi"><b>{r.metrics.forca}%</b><span>força {r.metrics.forca_antes != null && `(antes ${r.metrics.forca_antes}%)`}</span></div>}
@@ -409,7 +409,7 @@ function WeeklyReviewList() {
       {state.status === 'ok' && state.data.items.map((it) => (
         <button key={it.id} type="button" className="vl-weekitem" onClick={() => v.goto({ view: 'reflect', week: it.week_start })}>
           <span className="ds-mono">{fmtDate(it.week_start)}</span>
-          <span className={`vl-pill${it.tone === 'tapa_na_cara' ? ' vl-pill-warn' : ' vl-pill-ok'}`}>{it.tone === 'tapa_na_cara' ? 'tapa na cara' : 'guia'}</span>
+          <span className={`vl-pill${it.tone === 'tapa_na_cara' ? ' vl-pill-warn' : ' vl-pill-ok'}`}>{it.tone === 'tapa_na_cara' ? 'semana pesada' : 'guia'}</span>
           <span className="vl-weekitem-v">{it.verdict}</span>
           <Icon name="right" size={14} />
         </button>

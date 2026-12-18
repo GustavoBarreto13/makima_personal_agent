@@ -29,7 +29,7 @@ No Dokploy, no **Environment** (o `makima-web` e o `makima-scheduler` leem o mes
 | `NOTES_GIT_BRANCH` | opcional — padrão `main` (o vault "Knowledge Base" usa `master`) |
 | `NOTES_GIT_INCLUDE` | opcional — pastas do vault que entram no espelho, separadas por vírgula; vazio = o vault inteiro. `.` = arquivos soltos na raiz; `anexos` liga imagens/PDFs |
 | `NOTES_GIT_READONLY` | opcional — dentro do escopo, pastas que só **descem** (edição feita no Caderno nunca sobe; ex.: `raw`) |
-| `NOTES_AI_MERGE` | opcional — `off`/`0`/`false`/`no` desliga a mescla por IA (volta às cópias de conflito); padrão ligado. Precisa de `GEMINI_API_KEY` (ou Vertex) no `makima-scheduler`, onde o ciclo agendado roda |
+| `NOTES_AI_MERGE` | opcional — `off`/`0`/`false`/`no` desliga a mescla por IA (volta às cópias de conflito); padrão ligado. Precisa de `GEMINI_API_KEY`  no `makima-scheduler`, onde o ciclo agendado roda |
 | `NOTES_GIT_ROOT` | opcional — subpasta do vault dentro do repositório (ex.: `Caderno`); vazio = a raiz |
 | `NOTES_GIT_ATTACH_MAX_BYTES` | opcional — anexos maiores que isso ficam só no GCS (padrão 5 MB) |
 

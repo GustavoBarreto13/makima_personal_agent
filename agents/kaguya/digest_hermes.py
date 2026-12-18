@@ -4,10 +4,8 @@ O Hermes só PENSA (escolhe e justifica as sugestões do dia); todo o resto é o
 `agents/kaguya/digest.py`: `build_digest_context` (junta tarefas, agenda, capacidade, diário), `persist_digest`
 (grava em `kaguya_digests` para o fluxo "só a 1 e 3" continuar igual) e `discard_digest`.
 
-Chave de motor `MOTOR_KAGUYA_DIGEST` (ver `agents/motor.py`):
-    python  -> o Hermes não faz nada aqui (o script `send_kaguya_digest.py` segue sozinho);
-    shadow  -> o Hermes manda o aviso "(beta)" e NÃO grava o digest (senão haveria dois pendentes);
-    hermes  -> o Hermes grava e envia o aviso oficial (o script antigo sai de cena).
+O digest é só do Hermes (spec 088): o script antigo em Python/Gemini e o job do scheduler foram removidos e a chave
+`kaguya_digest` é fixa em `hermes` (`agents/motor.py::JOBS_SO_HERMES`). O cron `digest-dia` (07:15) chama estas duas tools.
 
 Usage:
     from agents.kaguya.digest_hermes import preparar_digest_dia, salvar_digest_dia
@@ -16,15 +14,101 @@ Usage:
 from __future__ import annotations
 
 import json
+import logging
+from datetime import date, timedelta
 
 from agents.db import run_select
+from agents.kaguya import agenda_engine as E
 from agents.kaguya import digest as D
 from agents.motor import motor
+
+logger = logging.getLogger(__name__)
 
 # Tetos: o modelo às vezes exagera; o digest é para ler em um minuto.
 _MAX_ITENS = 8
 _MAX_LABEL = 160
 _MAX_MOTIVO = 240
+
+
+def _candidatos(c: dict) -> list[dict]:
+    """Juntar, sem repetir, as tarefas que podem entrar no plano do dia (vencidas, de hoje, próximas ações e rápidas).
+
+    Args:
+        c: Contexto de ``build_digest_context``.
+
+    Returns:
+        Lista de tarefas, uma por id, com os campos que o motor de agenda lê.
+    """
+    vistos: dict[int, dict] = {}
+    for grupo in ("overdue", "today_tasks", "next_actions", "quick"):
+        for t in c.get(grupo) or []:
+            vistos.setdefault(t["id"], t)
+    # Evento é compromisso com hora (já está na agenda), não tarefa para escolher.
+    return [{**t, "espaco": t.get("context") or "personal"} for t in vistos.values() if t.get("type") != "event"]
+
+
+def _intervalos_da_agenda(eventos: list[dict]) -> list[tuple[int, int]]:
+    """Converter os compromissos do dia (início e fim ISO) em intervalos de minutos; dia inteiro fica de fora."""
+    out: list[tuple[int, int]] = []
+    for e in eventos:
+        ini, fim = D._parse_minutes(e.get("start")), D._parse_minutes(e.get("end"))
+        if ini is not None and fim is not None and fim > ini:
+            out.append((ini, fim))
+    return out
+
+
+def _montar_plano(c: dict, hoje: date, schedule: dict | None) -> dict:
+    """Rodar o motor de agenda e devolver o plano normal e o de baixa energia (o Hermes escolhe pelo diário).
+
+    Os dois ficam prontos para o Hermes não precisar de outra chamada: ele só decide qual usar conforme
+    o diário de ontem. Sem a agenda do usuário (migração pendente), cai num dia útil comum ou fim de semana.
+
+    Args:
+        c: Contexto de ``build_digest_context``.
+        hoje: Data de hoje (São Paulo).
+        schedule: Agenda do dia (``tools_schedule.get_day_schedule``) ou ``None`` se não deu para ler.
+
+    Returns:
+        ``{"janelas": {...}, "normal": plano, "baixa_energia": plano}``.
+    """
+    if schedule is None:
+        # Reserva: expediente comum só de segunda a sexta (mesma regra antiga do digest).
+        schedule = {
+            "work": None if c.get("is_weekend") else (600, 1140), "lunch": (720, 840) if not c.get("is_weekend") else None,
+            "lunch_is_free": False, "awake": (420, 1380),
+        }
+    janelas = E.janelas_do_dia(schedule, _intervalos_da_agenda(c.get("events") or []))
+    candidatos = _candidatos(c)
+    return {
+        "janelas": E.formatar_janelas(janelas),
+        "normal": E.planejar_dia(candidatos, janelas, hoje, baixa_energia=False),
+        "baixa_energia": E.planejar_dia(candidatos, janelas, hoje, baixa_energia=True),
+    }
+
+
+def _ontem(c: dict, hoje: date) -> dict | None:
+    """Pegar do diário o dia de ontem (texto e emoções), o sinal mais importante de como o usuário está."""
+    ontem = (hoje - timedelta(days=1)).isoformat()
+    for n in c.get("journal_notes") or []:
+        if n.get("date") == ontem:
+            return {"data": ontem, "texto": n.get("text"), "emocoes": n.get("emotions") or []}
+    return None
+
+
+def _conselho_ontem(hoje: date) -> list[str]:
+    """Listar os passos que o Conselho do dia de ontem propôs (só o texto curto; melhor esforço)."""
+    try:
+        linhas = run_select(
+            "SELECT c.actions_json FROM journal_counsel c JOIN journal_pages p ON p.id = c.page_id WHERE p.date = %(d)s",
+            {"d": hoje - timedelta(days=1)},
+        )
+    except Exception as exc:  # noqa: BLE001 — a tabela pode não existir ainda; nunca derruba o digest
+        logger.warning("digest: não consegui ler o conselho de ontem: %s", exc)
+        return []
+    if not linhas:
+        return []
+    acoes = linhas[0]["actions_json"] or []
+    return [str(a.get("texto"))[:120] for a in acoes if isinstance(a, dict) and a.get("texto")][:2]
 
 
 def preparar_digest_dia() -> dict:
@@ -36,12 +120,31 @@ def preparar_digest_dia() -> dict:
     Returns:
         ``{"status": "success", "hoje", "dia_da_semana", "fim_de_semana", "vencidas", "hoje_tarefas",
         "proximas_acoes", "rapidas", "aguardando_nao_cobrar", "capacidade", "agenda", "diario_recente",
-        "aniversarios"}`` ou ``{"status": "error", "message": ...}``.
+        "aniversarios", "plano", "ontem", "conselho_ontem", "historico", "dia_sem_tarefas"}`` ou
+        ``{"status": "error", "message": ...}``. O ``plano`` (spec 088) já vem calculado pelo código, com
+        as janelas de trabalho e de tempo livre, o plano normal e o de baixa energia; o Hermes só escolhe
+        o plano pelo diário de ontem e escreve o aviso.
     """
     try:
         c = D.build_digest_context()
     except Exception as exc:  # noqa: BLE001 — a tool nunca levanta: devolve o erro ao agente
         return {"status": "error", "message": f"Não consegui montar o contexto do dia: {exc}"}
+    hoje = date.fromisoformat(str(c["today"])[:10])
+    try:
+        from agents.kaguya.tools_schedule import get_day_schedule  # noqa: PLC0415
+        schedule = get_day_schedule(hoje)
+    except Exception as exc:  # noqa: BLE001 — sem a agenda do usuário, cai no horário comum
+        logger.warning("digest: não consegui ler a agenda do usuário (%s); usando o horário comum.", exc)
+        schedule = None
+    plano = _montar_plano(c, hoje, schedule)
+    ids_do_plano = [i for p in (plano["normal"], plano["baixa_energia"]) for i in
+                    [x["id"] for x in p["prioridades"] + p["reagendar_proposta"]]]
+    try:
+        from agents.kaguya import digest_memory  # noqa: PLC0415
+        historico = {str(k): v for k, v in digest_memory.resumo_por_tarefa(ids_do_plano).items()}
+    except Exception as exc:  # noqa: BLE001 — sem memória, o digest segue (só não sabe o histórico)
+        logger.warning("digest: não consegui ler a memória das sugestões: %s", exc)
+        historico = {}
     dados = {
         "status": "success",
         "hoje": c["today"],
@@ -57,6 +160,13 @@ def preparar_digest_dia() -> dict:
         "agenda": [{"summary": e.get("summary"), "start": e.get("start"), "end": e.get("end")} for e in c["events"]],
         "diario_recente": c["journal_notes"],
         "aniversarios": c.get("birthdays", []),
+        # spec 088: o que o código já calculou (o Hermes só escolhe o tom e escreve).
+        "plano": plano,
+        "ontem": _ontem(c, hoje),
+        "conselho_ontem": _conselho_ontem(hoje),
+        "historico": historico,
+        # Sem nenhuma tarefa de ação, o aviso ainda sai com a agenda e os aniversários (nunca fica em silêncio).
+        "dia_sem_tarefas": not (plano["normal"]["prioridades"] or plano["normal"]["reagendar_proposta"]),
     }
     # `default=str` + volta ao Python: datas/horas viram texto e o resultado é sempre serializável.
     return json.loads(json.dumps(dados, ensure_ascii=False, default=str))
@@ -87,6 +197,9 @@ def _montar_texto(narrativa: str, itens: list[dict], responder: bool = True) -> 
         'Dia leve.\\n\\n- **1.** Pagar luz — vence hoje\\n\\nResponda com os números que quer no Meu Dia (ex.: "só a 1").'
     """
     linhas = [narrativa.strip(), ""]
+    if not itens:
+        # Dia sem tarefa escolhida: só a agenda/narrativa, sem pedir resposta por número.
+        return narrativa.strip()
     for it in itens:
         motivo = f" — {it['reason']}" if it.get("reason") else ""
         linhas.append(f"- **{it['n']}.** {it['label']}{motivo}")
@@ -106,15 +219,17 @@ def salvar_digest_dia(itens: list[dict], texto: str) -> dict:
         texto: Narrativa curta do dia (o plano em 2 a 4 frases).
 
     Returns:
-        ``{"status": "success", "modo", "persistido": bool, "itens": N}``, ``{"status": "ignored"}`` quando
-        o motor é python, ou ``{"status": "error", "message", "hint"}`` se algo for inválido.
+        ``{"status": "success", "modo", "persistido": bool, "itens": N}`` ou ``{"status": "error", "message", "hint"}``
+        se algo for inválido.
     """
-    modo = motor("kaguya_digest")
-    if modo == "python":
-        return {"status": "ignored", "message": "MOTOR_KAGUYA_DIGEST=python: o script do scheduler segue sozinho."}
+    modo = motor("kaguya_digest")  # sempre "hermes" desde a spec 088
     texto = (texto or "").strip()
     if not texto or not isinstance(itens, list):
         return {"status": "error", "message": "Faltou o texto ou a lista de itens.", "hint": "Passe texto e itens=[{id,label,reason}]."}
+    # Dia sem tarefa (spec 088): lista vazia + texto = aviso só com a agenda e os aniversários. Antes essa
+    # combinação dava erro e o digest ficava calado justo nos dias em que o usuário mais precisa de leveza.
+    if not itens:
+        return _enviar_sem_itens(texto, modo)
 
     # Só tarefas que existem: o modelo não pode inventar um id que depois o "sim" tentaria aplicar.
     pedidos = [i for i in itens if isinstance(i, dict) and isinstance(i.get("id"), int) and i.get("label")]
@@ -132,6 +247,12 @@ def salvar_digest_dia(itens: list[dict], texto: str) -> dict:
     hoje = D._today_sp().isoformat()
     digest_id = None
     persistido = False
+    # Memória (spec 088): guarda o que foi sugerido hoje e o motivo, também em sombra (para medir o beta).
+    try:
+        from agents.kaguya import digest_memory  # noqa: PLC0415
+        digest_memory.registrar_sugestoes(hoje, numerados, modo=modo)
+    except Exception as exc:  # noqa: BLE001 — a memória é acessório: falhar aqui não impede o aviso
+        logger.warning("digest: não consegui gravar a memória das sugestões: %s", exc)
     if modo == "hermes":
         # Grava ANTES de enviar (igual ao script antigo): a resposta do usuário precisa achar o digest.
         digest_id = D.persist_digest(hoje, numerados)
@@ -148,3 +269,25 @@ def salvar_digest_dia(itens: list[dict], texto: str) -> dict:
         D.discard_digest(digest_id)
         return {"status": "error", "message": f"Aviso não enviado: {r.get('message')}"}
     return {"status": "success", "modo": modo, "persistido": persistido, "itens": len(numerados), "aviso": r.get("status")}
+
+
+def _enviar_sem_itens(texto: str, modo: str) -> dict:
+    """Mandar o aviso de um dia sem tarefa (só agenda e aniversários), sem gravar digest pendente.
+
+    Args:
+        texto: Narrativa do dia escrita pelo Hermes.
+        modo: ``shadow`` ou ``hermes`` (``python`` já foi tratado antes).
+
+    Returns:
+        ``{"status": "success", ..., "itens": 0}`` ou o erro do envio.
+    """
+    from agents.avisos.toolset import enviar_aviso  # import tardio: evita ciclo no registro das tools
+
+    hoje = D._today_sp().isoformat()
+    r = enviar_aviso(
+        tipo="kaguya_digest", titulo="Kaguya · Seu dia", texto=_montar_texto(texto, [], responder=False),
+        resumo=texto.split("\n")[0][:240], chave_dedup=f"kaguya_digest:{hoje}", origem="digest-dia", job="kaguya_digest",
+    )
+    if r.get("status") not in ("success", "ok", "duplicate"):
+        return {"status": "error", "message": f"Aviso não enviado: {r.get('message')}"}
+    return {"status": "success", "modo": modo, "persistido": False, "itens": 0, "aviso": r.get("status")}

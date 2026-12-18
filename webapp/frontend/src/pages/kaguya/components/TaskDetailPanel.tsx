@@ -17,7 +17,8 @@ import { listOptions } from '../lib/listOptions'
 import { parseEnd, presetLabels, presetOf, ruleFor, withEnd, type RecurrencePreset } from '../lib/recurrence'
 import { deadlineInfo, dueInfo, PRIORITY_LABEL } from '../lib/taskView'
 import { useLoad } from '../lib/useLoad'
-import type { GtdStatus, Task } from '../types'
+import type { GtdStatus, Task, TaskExecutor } from '../types'
+import { EFFORT_OPTIONS, EXECUTOR_OPTIONS, effortFromSelect } from '../lib/taskFields'
 import { TaskFormLayout } from './TaskFormLayout'
 import { useTaskExtras, usePeople } from './TaskPanelExtras'
 
@@ -314,6 +315,13 @@ function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof
       )}</Field>
 
       {x.people}
+
+      <Field label="Esforço" hint="Quanta energia pede, não quanto tempo.">{() => (
+        <SegmentedControl label="Esforço" value={task.effort ? String(task.effort) : ''} options={EFFORT_OPTIONS} onChange={(v) => void save({ effort: effortFromSelect(v) })} />
+      )}</Field>
+      <Field label="Quem faz">{() => (
+        <SegmentedControl<TaskExecutor> label="Quem faz" value={task.executor ?? 'me'} options={EXECUTOR_OPTIONS} onChange={(v) => void save({ executor: v })} />
+      )}</Field>
 
       <div className="kn-props">
         <Field label="Classificação GTD">{(c) => (

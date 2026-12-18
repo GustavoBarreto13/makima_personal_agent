@@ -66,6 +66,7 @@ _SLOW_TIMEOUT_S = 150.0
 _SLOW_TOOLS = frozenset({
     "summarize_person_memory",
     "leitura_emocional",
+    "preparar_conselho_do_dia",
     "refresh_anime_metadata",
     "sync_metadata",
 })

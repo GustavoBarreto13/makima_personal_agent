@@ -1,6 +1,6 @@
 """Busca híbrida do RAG local (spec 085): vetor (HNSW/cosseno) + texto (Full-Text Search) fundidos por RRF.
 
-O que sai daqui tem EXATAMENTE o formato que ``buscar_na_base``/``buscar_na_wiki`` devolviam com o Vertex — é o
+O que sai daqui tem EXATAMENTE o formato que ``buscar_na_base``/``buscar_na_wiki`` devolviam antes (no motor antigo) — é o
 contrato de que dependem Hermes, Conselho da Violet, Digest da Kaguya e o "Perguntar à Kurisu" (plan.md §5.1):
 
 - ``score``: cosseno do pedaço em [0,1] (o RRF só ORDENA; ``aplicar_recencia`` agrupa scores em faixas de 0,02 e

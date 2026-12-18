@@ -99,28 +99,6 @@ def run_backup_hermes_data() -> None:
     ping_monitor("UPTIME_PUSH_BACKUP_HERMES")
 
 
-def run_kurisu_sync() -> None:
-    """Executa o sync da memória unificada da Kurisu (Postgres → Vertex RAG).
-
-    Chama diretamente a função `run_sync()` do módulo de sync da Kurisu — ela já
-    é importável e levanta exceção se algo der errado, então não precisamos de
-    subprocesso aqui.
-
-    Raises:
-        Exception: Qualquer erro levantado por `run_sync()` (ex.: falha de
-            conexão com o Vertex AI ou com o banco).
-    """
-    # Import feito dentro da função (lazy) para não carregar as dependências
-    # pesadas do Vertex AI quando o scheduler só está listando os jobs.
-    from agents.kurisu.memory.sync import run_sync
-
-    # Sincroniza todos os domínios registrados (domains=None) de verdade
-    # (dry_run=False). run_sync retorna uma lista de resumos que apenas logamos.
-    resumos = run_sync(domains=None, dry_run=False)
-    for resumo in resumos:
-        print(f"[kurisu-sync] {resumo}")
-
-
 def run_local_rag_sync() -> None:
     """Sincroniza o índice do RAG local da Kurisu (spec 085): ``kurisu_notes`` + agentes → ``rag_chunks``.
 
@@ -422,6 +400,26 @@ def run_notifications_purge() -> None:
     purge()
 
 
+def run_digest_outcomes() -> dict:
+    """Avaliar à noite o que aconteceu com as tarefas que o digest da Kaguya sugeriu (spec 088, Fase 2).
+
+    Olha a tarefa (concluída? reagendada? colocada no Meu Dia?) e grava o desfecho em
+    ``kaguya_digest_itens``. É assim que o digest "lembra o que deu certo" sem depender de o usuário
+    responder ao aviso. Idempotente: só avalia o que ainda não tem desfecho.
+
+    Returns:
+        ``{"avaliadas": n, "por_desfecho": {...}}``.
+
+    Example:
+        >>> run_digest_outcomes()  # doctest: +SKIP
+        {'avaliadas': 0, 'por_desfecho': {}}
+    """
+    # Import dentro da função (lazy), igual aos outros jobs: não carrega o banco ao importar o módulo.
+    from agents.kaguya.digest_memory import resolver_desfechos
+
+    return resolver_desfechos()
+
+
 def run_history_purge() -> dict:
     """Limpa históricos que só crescem: `scheduler_runs` e `lucy_emails`.
 
@@ -490,7 +488,7 @@ def run_kaguya_due_reminders() -> None:
 
 
 def run_lucy_digest() -> None:
-    """Executa o digest diário de emails (Lucy) → Telegram + histórico.
+    """Executa a parte mecânica do digest de emails (Lucy): classificar, etiquetar e gravar o histórico.
 
     Roda `scripts/send_lucy_digest.py` num subprocesso separado (mesmo motivo do
     backup: o script usa `sys.exit(1)` em falha estrutural, e rodar como
@@ -538,33 +536,6 @@ def run_akane_em_cartaz() -> None:
     if resultado.returncode != 0:
         raise RuntimeError(
             f"send_akane_em_cartaz saiu com código {resultado.returncode}.\n"
-            f"stderr:\n{resultado.stderr}"
-        )
-
-
-def run_kaguya_digest() -> None:
-    """Executa o digest diário de tarefas/agenda (Kaguya) → WhatsApp + histórico.
-
-    Roda `scripts/send_kaguya_digest.py` num subprocesso separado (mesmo motivo dos
-    demais digests: o script usa `sys.exit(1)` em falha estrutural, e rodar como
-    subprocesso transforma isso num código de retorno que o runner detecta).
-
-    Raises:
-        RuntimeError: Se o digest falhar (código de saída ≠ 0). A mensagem
-            inclui o stderr do processo para facilitar o diagnóstico e o alerta.
-    """
-    resultado = subprocess.run(
-        [sys.executable, "-m", "scripts.send_kaguya_digest"],
-        capture_output=True,
-        text=True,
-    )
-
-    if resultado.stdout:
-        print(resultado.stdout, end="")
-
-    if resultado.returncode != 0:
-        raise RuntimeError(
-            f"send_kaguya_digest saiu com código {resultado.returncode}.\n"
             f"stderr:\n{resultado.stderr}"
         )
 

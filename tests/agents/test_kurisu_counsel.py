@@ -14,11 +14,10 @@ from datetime import datetime
 
 from agents.kurisu import counsel as C
 
-# Nota: `agents.kurisu.tools` importa `vertexai` no nível do módulo — evitamos importá-lo
-# aqui de propósito. `_consultar_rag` (que chama `buscar_na_base`) foi desenhado para
-# delegar toda a lógica testável (seleção de queries + dedup) a duas funções PURAS
-# (`_selecionar_queries`, `_merge_dedup_trechos`) que não tocam em `agents.kurisu.tools` —
-# são elas que testamos abaixo, sem rede, sem mock, sem depender do SDK do Vertex.
+# Nota: `_consultar_rag` (que chama `buscar_na_base`) delega toda a lógica testável
+# (seleção de queries + dedup) a duas funções PURAS (`_selecionar_queries`,
+# `_merge_dedup_trechos`) que não tocam no banco nem na busca — são elas que testamos
+# abaixo, sem rede e sem mock.
 
 
 # ──────────────────────────────────────────────────────────────────────────────

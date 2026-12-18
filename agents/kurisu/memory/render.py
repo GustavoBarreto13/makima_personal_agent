@@ -1,12 +1,9 @@
 """Render de documentos de memória + metadados (spec 028).
 
-Define a estrutura `MemoryDoc` — a unidade que o sync indexa no corpus operacional — com
-o hash de conteúdo (para detectar edição) e o caminho no GCS.
-
-A convenção de path no GCS é **casada** com `_extrair_meta_operacional` em
-`agents/kurisu/tools.py`: os documentos ficam sob `kurisu-memoria/{domain}/{doc_date}__{source_ref}.md`,
-e a busca extrai `domain` e `doc_date` desse path para citar a origem (FR-011) e aplicar
-recência (FR-005). Se mudar a convenção aqui, mude lá também.
+Define a estrutura `MemoryDoc` — a unidade que o RAG local indexa como memória operacional —
+com o hash de conteúdo (para detectar edição) e um caminho lógico (`kurisu-memoria/{domain}/
+{doc_date}__{source_ref}.md`) que identifica o documento e de onde saem `domain` e `doc_date`
+usados na citação da origem e na recência.
 """
 
 import hashlib

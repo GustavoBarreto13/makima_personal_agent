@@ -1,8 +1,11 @@
-"""Digest matinal de emails (Lucy) — job diário agendado (spec 032, US1).
+"""Parte mecânica do digest matinal de emails (Lucy) — job diário agendado (spec 032, US1).
 
 Busca os emails de ontem (America/Sao_Paulo, cap 50), classifica cada um via Gemini,
 aplica a label da categoria no Gmail (sem arquivar — decisão do usuário, 2026-08-15),
-envia o digest pelos canais configurados (`send_notification`, que também grava na Central de Avisos) e persiste o histórico em `lucy_emails`.
+publica as newsletters na Central de Avisos e persiste o histórico em `lucy_emails`.
+
+Este script NÃO envia o digest: quem escreve e envia o aviso é o cron `digest-lucy` do Hermes (8h15),
+que lê o que este script gravou (`agents/lucy/digest_hermes.py`). O envio antigo em Python foi removido.
 
 Falha por item (label) é logada e não interrompe o lote (FR-015). Falha
 estrutural (IMAP/Gemini/envio/DB) aborta com `sys.exit(1)` — o wrapper do scheduler
@@ -16,19 +19,16 @@ import logging
 import sys
 
 from agents.lucy import gmail_imap
-from agents.motor import motor
 from agents.lucy.tools import (
     NEWSLETTER_LABEL,
     NEWSLETTER_SUBCATEGORY,
     ClassificationError,
-    build_telegram_digest,
     classify_emails,
     classify_newsletters,
     mark_newsletters,
     persist_classified,
     yesterday_local_date,
 )
-from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("lucy-digest")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
@@ -96,11 +96,7 @@ def _publish_newsletters(newsletters: list[dict]) -> int:
 
 
 def main() -> int:
-    """Executa o digest diário. Returns 0 em sucesso, 1 em falha estrutural."""
-    # Chave de motor (spec 082): em `hermes` o Hermes escreve o aviso (cron digest-lucy, 8h15) e este
-    # script só faz a parte mecânica (classificar, etiquetar, gravar). Em `python` e `shadow` o digest
-    # de sempre continua saindo daqui; no `shadow` o Hermes manda a versão "(beta)" ao lado, para comparar.
-    enviar_digest_python = motor("lucy_digest") != "hermes"
+    """Classifica, etiqueta e grava os emails de ontem. Returns 0 em sucesso, 1 em falha estrutural."""
     try:
         criteria = gmail_imap.yesterday_search_criteria()
         emails = gmail_imap.fetch_emails(criteria, limit=50)
@@ -110,10 +106,6 @@ def main() -> int:
 
     if not emails:
         log.info("Nenhum email de ontem encontrado.")
-        digest_html = build_telegram_digest([], {"prompt_tokens": 0, "candidates_tokens": 0})
-        if enviar_digest_python and not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
-            log.error("Falha ao enviar digest (sem emails): nenhum canal recebeu")
-            return 1
         print("[lucy-digest] 0 emails, nada a processar")
         return 0
 
@@ -124,7 +116,6 @@ def main() -> int:
         return 1
 
     classified_by_uid = {c["uid"]: c for c in result["classified"]}
-    usage = result["usage"]
 
     # Mescla dados do email (from_name/subject etc.) com a classificação por uid.
     merged = []
@@ -173,18 +164,6 @@ def main() -> int:
 
     novas = _publish_newsletters(newsletters)
     log.info("%d newsletter(s) detectada(s), %d nova(s) na central", len(newsletters), novas)
-
-    # Newsletters saem da lista do digest: ficam na central, e o digest só conta quantas vieram.
-    digest_html = build_telegram_digest(
-        [{"category": item["category"], "priority": item["priority"],
-          "action": item["action"], "summary": item["summary"]}
-         for item in merged if item.get("subcategory") != NEWSLETTER_SUBCATEGORY],
-        usage,
-        newsletter_count=len(newsletters),
-    )
-    if enviar_digest_python and not send_notification(digest_html, title="Lucy · E-mails", link="makima://makima", agent="lucy", long=True, kind="lucy_digest", dedup_key=f"lucy_digest:{yesterday_local_date()}"):
-        log.error("Falha ao enviar digest: nenhum canal recebeu")
-        return 1
 
     received_date = yesterday_local_date()
     records = [

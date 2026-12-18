@@ -51,6 +51,9 @@ _FIELD_OPS = {
     # spec 034: status GTD real (não mais tag heurística) e contexto de execução.
     "gtd_status": {"eq", "none"},
     "context_id": {"eq", "none"},
+    # spec 088: esforço do GTD (1 rápida, 2 média, 3 alta energia; "none" = ainda não avaliado) e quem faz.
+    "effort": {"eq", "none"},
+    "executor": {"eq"},
     # Rodada 2 (redesign da Lista): responsável (Komi) + sinalizadores booleanos.
     "assignee": {"has", "not_has"},
     "has_children": {"eq"},
@@ -287,6 +290,18 @@ def _build_where_from_rules(rules: dict, default_open: bool = True):
                 else:
                     params[key] = value
                     fragments.append(f"t.gtd_status = %({key})s")
+
+            elif field == "effort":
+                # "none" = ainda não avaliado (NULL); "eq" = nível exato (1, 2 ou 3).
+                if op == "none":
+                    fragments.append("t.effort IS NULL")
+                else:
+                    params[key] = int(value)
+                    fragments.append(f"t.effort = %({key})s")
+
+            elif field == "executor":
+                params[key] = str(value)
+                fragments.append(f"t.executor = %({key})s")
 
             elif field == "context_id":
                 if op == "none":
@@ -573,22 +588,33 @@ BUILTIN_FILTERS: dict[str, dict] = {
             {"field": "gtd_status", "op": "eq", "value": "someday"},
         ]},
     },
+    # spec 088: o esforço virou campo de verdade (``tasks.effort``); as tags #5min/#alta-energia
+    # foram migradas para ele no schema. Minutos não decidem: o que decide é o peso da tarefa.
     "quick": {
-        "name": "Rápidas (5 min)",
+        "name": "Rápidas",
         "icon": "timer",
-        # Critério de tempo: aberto e marcado com #5min.
+        # Esforço 1: aberto e de esforço rápido.
         "rules": {"combinator": "and", "conditions": [
             {"field": "state", "op": "eq", "value": "open"},
-            {"field": "tag", "op": "has", "value": "5min"},
+            {"field": "effort", "op": "eq", "value": 1},
+        ]},
+    },
+    "medium": {
+        "name": "Média",
+        "icon": "timer",
+        # Esforço 2: o meio da escala (nível novo da spec 088).
+        "rules": {"combinator": "and", "conditions": [
+            {"field": "state", "op": "eq", "value": "open"},
+            {"field": "effort", "op": "eq", "value": 2},
         ]},
     },
     "energy": {
         "name": "Alta energia",
         "icon": "flame",
-        # Critério de energia: aberto e marcado com #alta-energia.
+        # Esforço 3: aberto e de alta energia.
         "rules": {"combinator": "and", "conditions": [
             {"field": "state", "op": "eq", "value": "open"},
-            {"field": "tag", "op": "has", "value": "alta-energia"},
+            {"field": "effort", "op": "eq", "value": 3},
         ]},
     },
 }

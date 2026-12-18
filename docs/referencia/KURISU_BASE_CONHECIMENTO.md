@@ -1,5 +1,7 @@
 # A Kurisu e a sua Base de Conhecimento — explicado do zero
 
+> **Aviso (dez/2026):** este guia descreve a primeira versão da base da Kurisu, que usava o Vertex AI RAG (biblioteca na nuvem do Google). Esse motor foi **removido**: hoje a busca roda no próprio PostgreSQL (RAG local, spec 085). Para o funcionamento atual, veja `agents/kurisu/AGENTS.md`. O texto abaixo fica como registro histórico; os scripts e variáveis citados (`setup_kurisu_rag`, `VERTEX_RAG_CORPUS`) não existem mais.
+
 Este documento explica, **sem exigir conhecimento técnico**, o que foi construído para
 dar à Kurisu a capacidade de responder perguntas sobre as suas próprias anotações de
 estudo. Se você nunca programou na vida, tudo bem: cada termo difícil é explicado com

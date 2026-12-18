@@ -4,7 +4,8 @@
 anterior que ``undo_bulk_update`` sabe reverter. Tudo-ou-nada: se qualquer id falhar, nada muda.
 
 Ações: ``complete`` · ``reopen`` · ``delete`` · ``set_project`` · ``set_priority`` · ``set_due_date`` ·
-``set_start_date`` · ``add_tag`` · ``remove_tag`` · ``add_to_my_day`` · ``remove_from_my_day``.
+``set_start_date`` · ``add_tag`` · ``remove_tag`` · ``add_to_my_day`` · ``remove_from_my_day`` ·
+``set_effort`` · ``set_executor`` · ``set_gtd_status`` · ``set_context`` (spec 088: classificar em lote).
 """
 
 from __future__ import annotations
@@ -17,12 +18,15 @@ from agents.kaguya import tools_tasks as T
 # Campos escalares que o snapshot sabe guardar e restaurar (allowlist: nunca interpola nome vindo de fora).
 _RESTORABLE = {
     "project_id", "column_id", "priority", "due_date", "due_time", "start_date", "my_day_date",
+    # spec 088: campos do GTD que o Hermes preenche em lote (e que o "Desfazer" precisa devolver).
+    "effort", "executor", "gtd_status", "context_id",
 }
 
 # Ações aceitas; qualquer outra é recusada antes de tocar no banco.
 ACTIONS = (
     "complete", "reopen", "delete", "set_project", "set_priority", "set_due_date",
     "set_start_date", "add_tag", "remove_tag", "add_to_my_day", "remove_from_my_day",
+    "set_effort", "set_executor", "set_gtd_status", "set_context",
 )
 
 
@@ -219,6 +223,42 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
                             from_value=s["my_day_date"], to_value=target)
         return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
 
+    # ── Classificação em lote (spec 088): esforço, quem faz, status GTD e local @ ──
+    if action == "set_effort":
+        if value is not None and value not in T._VALID_EFFORTS:
+            return {"status": "error", "message": "Esforço inválido (use 1 rápida, 2 média, 3 alta energia ou vazio)."}
+        snap = _snapshot(cur, ids, ("effort",))
+        cur.execute("UPDATE tasks SET effort = %s, updated_at = now() WHERE id = ANY(%s)", (value, ids))
+        return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
+    if action == "set_executor":
+        if value not in T._VALID_EXECUTORS:
+            return {"status": "error", "message": "Quem faz inválido (use me, ai ou ai_me)."}
+        snap = _snapshot(cur, ids, ("executor",))
+        cur.execute("UPDATE tasks SET executor = %s, updated_at = now() WHERE id = ANY(%s)", (value, ids))
+        return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
+    if action == "set_gtd_status":
+        # "waiting" fica de fora: ele precisa de waiting_since/pessoa e passa por update_task, tarefa a tarefa.
+        if value not in (None, "next_action", "someday"):
+            return {"status": "error", "message": "Em lote só vale next_action, someday ou vazio (aguardando/delegar é tarefa a tarefa)."}
+        # Tarefa aguardando não é reclassificada em massa: o snapshot não devolveria o waiting_since.
+        cur.execute("SELECT count(*) FROM tasks WHERE id = ANY(%s) AND gtd_status = 'waiting'", (ids,))
+        if cur.fetchone()[0]:
+            return {"status": "error", "message": "Há tarefa aguardando/delegada na seleção; tire-a do lote."}
+        snap = _snapshot(cur, ids, ("gtd_status",))
+        cur.execute("UPDATE tasks SET gtd_status = %s, updated_at = now() WHERE id = ANY(%s)", (value, ids))
+        return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
+    if action == "set_context":
+        if value is not None:
+            cur.execute("SELECT 1 FROM task_contexts WHERE id = %s", (int(value),))
+            if not cur.fetchone():
+                return {"status": "error", "message": "Contexto @ não encontrado."}
+        snap = _snapshot(cur, ids, ("context_id",))
+        cur.execute("UPDATE tasks SET context_id = %s, updated_at = now() WHERE id = ANY(%s)", (value, ids))
+        return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
     return {"status": "error", "message": "Ação não implementada."}
 
 
@@ -304,3 +344,115 @@ def undo_bulk_update(undo: dict) -> dict:
                 return {"status": "error", "message": "Desfazer inválido."}
     _sync_calendar(list(undo.get("ids") or [r["id"] for r in undo.get("rows", [])]), "undo", {})
     return {"status": "ok", "message": "Alteração desfeita."}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Classificação em lote pelo Hermes (spec 088, Fase 0b)
+# ─────────────────────────────────────────────────────────────────────────────
+# Campos que a classificação pode preencher, e o nome do campo no banco.
+_CLASSIFY_FIELDS = {"effort": "effort", "executor": "executor", "gtd_status": "gtd_status", "context_id": "context_id"}
+
+
+def list_tasks_to_classify(limit: int = 30, after_id: int = 0) -> dict:
+    """Listar um lote de tarefas abertas que ainda faltam classificar (só leitura).
+
+    Entram as tarefas-raiz abertas, vivas, de lista não arquivada, sem esforço **ou** sem status GTD,
+    que não estejam aguardando (essas passam por ``update_task``). O Hermes propõe esforço, quem faz,
+    status e local para cada uma, mostra ao usuário e só então chama :func:`classify_tasks`.
+
+    Args:
+        limit: Tamanho do lote (1 a 50; padrão 30).
+        after_id: Só traz ids maiores que este (para paginar o lote seguinte).
+
+    Returns:
+        ``{"status": "ok", "tasks": [...], "next_after_id": int|None, "remaining": int}``; cada tarefa traz
+        ``id``, ``title``, ``project_name``, ``space``, ``priority``, ``due_date``, ``deadline``, ``effort``,
+        ``gtd_status`` e ``people`` (nomes só do vínculo, para sugerir "delegar").
+    """
+    from agents.db import run_select  # noqa: PLC0415 — import tardio, igual às outras tools do módulo
+
+    limit = max(1, min(int(limit or 30), 50))
+    filtro = """
+        t.completed_at IS NULL AND t.deleted_at IS NULL AND t.parent_id IS NULL AND t.type = 'task'
+        AND p.archived_at IS NULL AND COALESCE(t.gtd_status, '') <> 'waiting'
+        AND (t.effort IS NULL OR t.gtd_status IS NULL)
+    """
+    linhas = run_select(
+        f"""
+        SELECT t.id, t.title, p.name AS project_name, p.context AS space, t.priority, t.due_date, t.deadline,
+               t.effort, t.gtd_status, t.context_id
+          FROM tasks t JOIN task_projects p ON p.id = t.project_id
+         WHERE {filtro} AND t.id > %(after)s
+         ORDER BY t.id LIMIT %(lim)s
+        """,
+        {"after": int(after_id or 0), "lim": limit},
+    )
+    restante = run_select(
+        f"SELECT count(*) AS n FROM tasks t JOIN task_projects p ON p.id = t.project_id WHERE {filtro} AND t.id > %(after)s",
+        {"after": int(after_id or 0)},
+    )[0]["n"]
+    tarefas = [T._serialize_task(dict(r)) for r in linhas]
+    return {
+        "status": "ok",
+        "tasks": tarefas,
+        "next_after_id": tarefas[-1]["id"] if tarefas else None,
+        "remaining": int(restante) - len(tarefas),
+    }
+
+
+def classify_tasks(items: list[dict]) -> dict:
+    """Aplicar de uma vez a classificação aprovada pelo usuário, numa transação, com "Desfazer".
+
+    Cada item é ``{"id": int, "effort"?: 1|2|3|None, "executor"?: "me"|"ai"|"ai_me", "gtd_status"?:
+    "next_action"|"someday"|None, "context_id"?: int|None}``; só os campos presentes mudam. É tudo-ou-nada:
+    se um item for inválido, nada é gravado. Tarefas aguardando/delegadas ficam de fora (use ``update_task``).
+    **Só chame depois de o usuário aprovar a proposta.**
+
+    Args:
+        items: Classificações por tarefa (até 50).
+
+    Returns:
+        ``{"status": "ok", "affected": n, "undo": {...}}`` — passe ``undo`` a :func:`undo_bulk_update` para
+        reverter — ou ``{"status": "error", "message": ...}``.
+    """
+    if not items or not isinstance(items, list) or len(items) > 50:
+        return {"status": "error", "message": "Envie de 1 a 50 itens."}
+    ids = []
+    for it in items:
+        if not isinstance(it, dict) or not isinstance(it.get("id"), int):
+            return {"status": "error", "message": "Cada item precisa de um id inteiro."}
+        campos = [c for c in it if c in _CLASSIFY_FIELDS]
+        if not campos:
+            return {"status": "error", "message": f"A tarefa {it['id']} não tem nenhum campo para mudar."}
+        if "effort" in it and it["effort"] is not None and it["effort"] not in T._VALID_EFFORTS:
+            return {"status": "error", "message": f"Esforço inválido na tarefa {it['id']} (use 1, 2, 3 ou vazio)."}
+        if "executor" in it and it["executor"] not in T._VALID_EXECUTORS:
+            return {"status": "error", "message": f"Quem faz inválido na tarefa {it['id']} (use me, ai ou ai_me)."}
+        if "gtd_status" in it and it["gtd_status"] not in (None, "next_action", "someday"):
+            return {"status": "error", "message": "Em lote o status GTD só pode ser next_action, someday ou vazio."}
+        ids.append(it["id"])
+    if len(set(ids)) != len(ids):
+        return {"status": "error", "message": "Há tarefas repetidas no lote."}
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, gtd_status FROM tasks WHERE id = ANY(%s) AND deleted_at IS NULL", (ids,))
+            existentes = {r[0]: r[1] for r in cur.fetchall()}
+            if len(existentes) != len(ids):
+                return {"status": "error", "message": "Alguma tarefa não foi encontrada."}
+            snapshot: list[dict] = []
+            for it in items:
+                campos = [c for c in it if c in _CLASSIFY_FIELDS]
+                if "gtd_status" in campos and existentes[it["id"]] == "waiting":
+                    conn.rollback()
+                    return {"status": "error", "message": f"A tarefa {it['id']} está aguardando/delegada; use update_task."}
+                if it.get("context_id") is not None:
+                    cur.execute("SELECT 1 FROM task_contexts WHERE id = %s", (it["context_id"],))
+                    if not cur.fetchone():
+                        conn.rollback()
+                        return {"status": "error", "message": f"Contexto @ {it['context_id']} não encontrado."}
+                snapshot += _snapshot(cur, [it["id"]], tuple(campos))
+                # Os nomes de coluna vêm da allowlist fixa (_CLASSIFY_FIELDS), nunca do usuário.
+                sets = ", ".join(f"{_CLASSIFY_FIELDS[c]} = %s" for c in campos)
+                cur.execute(f"UPDATE tasks SET {sets}, updated_at = now() WHERE id = %s", [it[c] for c in campos] + [it["id"]])
+    return {"status": "ok", "affected": len(items), "undo": {"kind": "restore_fields", "rows": snapshot}}

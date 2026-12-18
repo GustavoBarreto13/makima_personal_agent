@@ -55,7 +55,7 @@ def test_jobs_registrados_tem_nomes_unicos_e_funcoes_chamaveis():
 
 
 def test_jobs_importantes_estao_agendados():
-    assert {"backup_postgres", "lucy_digest", "kaguya_digest", "app_reminders"} <= {j.name for j in JOBS}
+    assert {"backup_postgres", "lucy_digest", "app_reminders"} <= {j.name for j in JOBS}
 
 
 def test_job_de_alta_frequencia_e_silencioso_no_sucesso():
