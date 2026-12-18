@@ -1003,9 +1003,13 @@ def delete_tutor_guide_endpoint(language: str = 'en', user: dict = Depends(requi
 
 @router.post("/counsel")
 def generate_counsel_endpoint(body: GenerateCounselBody, user: dict = Depends(require_user)) -> dict:
-    """Gerar (ou regerar) o conselho do dia — chamada longa (até ~90s)."""
+    """Gerar (ou regerar) o conselho do dia — chamada longa (até ~3 min).
+
+    O Hermes escreve o conselho (spec 088); se não gravar, cai no caminho antigo (Gemini). `counsel.via` diz quem escreveu.
+    """
     _check_date(body.date)
-    return _check_result(gerar_conselho(date=body.date, type_id=body.type_id))
+    from webapp.backend.counsel_via_hermes import gerar_via_hermes  # noqa: PLC0415 — import tardio (traz o cliente HTTP)
+    return _check_result(gerar_via_hermes(body.date, body.type_id))
 
 
 @router.get("/counsel")

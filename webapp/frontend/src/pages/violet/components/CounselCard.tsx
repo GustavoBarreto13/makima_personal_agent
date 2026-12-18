@@ -77,7 +77,7 @@ export function CounselCard({ date, hasContent }: { date: string; hasContent: bo
       <section className="vl-card vl-counsel" aria-busy="true">
         <header className="vl-card-head"><Icon name="sparkles" size={16} /><h3>Conselho do Dia</h3></header>
         <p className="vl-counsel-step" role="status">{STEPS[step]}</p>
-        <p className="vl-muted">Leva cerca de um minuto — pode continuar escrevendo.</p>
+        <p className="vl-muted">Leva de um a dois minutos — pode continuar escrevendo.</p>
       </section>
     )
   }
