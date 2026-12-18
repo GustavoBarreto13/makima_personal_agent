@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -23,6 +25,38 @@ logger = logging.getLogger(__name__)
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 IGDB_BASE_URL = "https://api.igdb.com/v4"
 HLTB_SEARCH_URL = "https://howlongtobeat.com/api/search"
+
+
+# Marcas e sufixos que as lojas (Steam/Xbox) colocam no nome e que o IGDB não conhece.
+_MARKS = re.compile(r"[®™©℠]")
+_STORE_SUFFIX = re.compile(
+    r"\s*(\((?:xbox|windows|pc|win)[^)]*\)|\s-\s(?:pc edition|beta[\w\s]*|multiplayer)|\bpara\s+xbox[\w\s]*|-\s*windows\s+edition|\bwindows\s+edition)\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_store_title(title: str | None) -> str:
+    """Tira ®, ™ e etiquetas de plataforma do nome vindo da loja, para o IGDB achar o jogo.
+
+    Example:
+        >>> clean_store_title("Mafia: Definitive Edition (Windows PC)")
+        'Mafia: Definitive Edition'
+        >>> clean_store_title("LEGO® Batman™ 2")
+        'LEGO Batman 2'
+    """
+    # aspas curvas viram retas ("Assassin’s" não casa com "Assassin's"); "EA SPORTS FIFA 23" é só "FIFA 23" no IGDB.
+    text = _MARKS.sub("", (title or "").replace("’", "'"))
+    text = re.sub(r"^EA SPORTS\s+", "", text, flags=re.IGNORECASE)
+    # repete: "X (XBOX Series X|S)" e "X para Xbox One" podem vir empilhados.
+    for _ in range(2):
+        text = _STORE_SUFFIX.sub("", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _similar(a: str | None, b: str | None) -> float:
+    """Semelhança de 0 a 1 entre dois títulos já normalizados (evita aceitar um resultado qualquer)."""
+    return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
+
 
 _TOKEN_LOCK = threading.Lock()
 _CACHED_TOKEN: str | None = None
@@ -302,10 +336,18 @@ def enrich_game_metadata(
         igdb_data = fetch_igdb_by_steam_appid(steam_appid)
 
     if igdb_data is None and title:
-        results = search_igdb(title, limit=5)
-        if results:
-            alvo = _norm(title)
-            igdb_data = next((r for r in results if _norm(r.get("title")) == alvo), results[0])
+        # Tenta o nome limpo primeiro (sem ®/™/plataforma) e, se nada servir, o original.
+        for consulta in dict.fromkeys([clean_store_title(title), title]):
+            if not consulta:
+                continue
+            results = search_igdb(consulta, limit=5)
+            alvo = _norm(consulta)
+            exato = next((r for r in results if _norm(r.get("title")) == alvo), None)
+            # Sem título idêntico, só aceita um bem parecido: o 1º resultado "qualquer" já trouxe jogo errado.
+            parecido = max(results, key=lambda r: _similar(r.get("title"), consulta), default=None)
+            if exato or (parecido and _similar(parecido.get("title"), consulta) >= 0.85):
+                igdb_data = exato or parecido
+                break
 
     if igdb_data:
         meta.update(igdb_data)
