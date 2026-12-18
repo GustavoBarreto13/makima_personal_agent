@@ -40,7 +40,7 @@ def test_kaguya_motor_fixo_em_hermes_e_grava_o_digest(monkeypatch, avisos):
     monkeypatch.setattr(K.D, "persist_digest", lambda *a, **k: gravou.append(a) or 1)
     r = K.salvar_digest_dia([{"id": 7, "label": "Pagar luz", "reason": "vence hoje"}], "Dia leve.")
     assert r["status"] == "success" and r["persistido"] is True and gravou
-    assert avisos[0]["job"] == "kaguya_digest" and "**1.** Pagar luz" in avisos[0]["texto"]
+    assert avisos[0]["job"] == "kaguya_digest" and "1. **Pagar luz**" in avisos[0]["texto"]
 
 
 def test_kaguya_ignora_ids_inventados(monkeypatch, avisos):

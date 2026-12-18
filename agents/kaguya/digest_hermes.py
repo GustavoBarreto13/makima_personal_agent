@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import datetime
 from datetime import date, timedelta
 
 from agents.db import run_select
@@ -189,26 +190,128 @@ def _ids_existentes(ids: list[int]) -> set[int]:
     return {int(r["id"]) for r in linhas}
 
 
-def _montar_texto(narrativa: str, itens: list[dict], responder: bool = True) -> str:
-    """Juntar a narrativa e a lista numerada no texto do aviso (o usuário responde pelos números).
+# Nomes dos dias da semana (0 = segunda), para o título do aviso.
+_DIAS_PT = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
+# Rótulos do esforço de uma tarefa (spec 088): 1 rápida, 2 média, 3 alta energia.
+_ESFORCO_PT = {1: "rápida", 2: "média", 3: "alta energia"}
+
+
+def _hora(iso: str | None) -> str:
+    """Extrair ``HH:MM`` de um instante ISO (ou ``""`` se não houver).
 
     Example:
-        >>> _montar_texto("Dia leve.", [{"n": 1, "label": "Pagar luz", "reason": "vence hoje"}])
-        'Dia leve.\\n\\n- **1.** Pagar luz — vence hoje\\n\\nResponda com os números que quer no Meu Dia (ex.: "só a 1").'
+        >>> _hora("2026-12-18T10:00:00-03:00")
+        '10:00'
     """
-    linhas = [narrativa.strip(), ""]
-    if not itens:
-        # Dia sem tarefa escolhida: só a agenda/narrativa, sem pedir resposta por número.
-        return narrativa.strip()
+    return iso[11:16] if iso and len(iso) >= 16 else ""
+
+
+def _secoes_do_dia(ctx: dict, itens: list[dict]) -> dict:
+    """Montar, só com dados do código, as seções fixas do aviso (agenda, prioridades, janelas, IA, aniversários).
+
+    O Hermes escreve só a frase de abertura; o resto vem sempre no mesmo formato para o usuário achar cada
+    coisa no mesmo lugar todo dia (menos esforço para ler, spec 088).
+
+    Args:
+        ctx: Resultado de ``preparar_digest_dia``.
+        itens: Prioridades numeradas escolhidas (``n``, ``id``, ``label``, ``reason``).
+
+    Returns:
+        Dicionário com as chaves ``titulo``, ``agenda``, ``prioridades``, ``janelas``, ``ia``, ``reagendar`` e
+        ``aniversarios`` (texto Markdown ou ``""`` quando a seção não se aplica).
+    """
+    plano = ctx.get("plano") or {}
+    # Usa o plano de baixa energia só se for o que o Hermes seguiu (ele escolhe pelas prioridades que mandou).
+    ids = {i["id"] for i in itens}
+    escolhido = next((plano.get(m) for m in ("baixa_energia", "normal")
+                      if plano.get(m) and ids and ids <= {x["id"] for x in plano[m].get("prioridades", [])}),
+                     plano.get("normal") or {})
+    por_id = {x["id"]: x for x in escolhido.get("prioridades", [])}
+    janelas = plano.get("janelas") or {}
+
+    try:
+        d = datetime.date.fromisoformat(ctx["hoje"])
+        titulo = f"{_DIAS_PT[d.weekday()]}, {d.strftime('%d/%m')}"
+    except (KeyError, ValueError):
+        titulo = ""
+
+    agenda = "\n".join(
+        f"- {_hora(e.get('start'))}\u2013{_hora(e.get('end'))} {e.get('summary', '')}".replace("\u2013 ", " ")
+        for e in (ctx.get("agenda") or []) if e.get("summary")
+    )
+
+    linhas = []
     for it in itens:
-        motivo = f" — {it['reason']}" if it.get("reason") else ""
-        linhas.append(f"- **{it['n']}.** {it['label']}{motivo}")
-    if responder:
-        linhas += ["", 'Responda com os números que quer no Meu Dia (ex.: "só a 1").']
-    else:
-        # Em sombra o digest oficial (com outra numeração) é o do script: responder aqui não aplicaria nada.
-        linhas += ["", "_Versão beta: a resposta por números vale só para o digest oficial._"]
-    return "\n".join(linhas)
+        info = por_id.get(it["id"], {})
+        marcas = [m for m in (_ESFORCO_PT.get(info.get("esforco")),
+                              {"work": "no expediente", "livre": "fora do expediente"}.get(info.get("janela"))) if m]
+        extra = f" _({' · '.join(marcas)})_" if marcas else ""
+        motivo = f" \u2014 {it['reason']}" if it.get("reason") else ""
+        linhas.append(f"{it['n']}. **{it['label']}**{extra}{motivo}")
+
+    partes = []
+    if janelas.get("work") and ctx.get("fim_de_semana") is False:
+        partes.append("trabalho " + ", ".join(janelas["work"]))
+    if janelas.get("livre"):
+        partes.append("livre " + ", ".join(janelas["livre"]))
+
+    ia = "\n".join(f"- {x.get('titulo') or x.get('title')}" for x in escolhido.get("ia_pode_adiantar", []))
+    total = escolhido.get("reagendar_total") or 0
+    reag = (f"Tem {total} tarefa(s) com data passada. Quer que eu proponha reorganizar para esta semana? "
+            "(só mudo se você aprovar)") if total else ""
+    anivs = "\n".join(
+        f"- {a.get('nickname') or a.get('name')} \u2014 "
+        + ("hoje" if a.get("in_days") == 0 else "amanhã" if a.get("in_days") == 1 else f"em {a.get('in_days')} dias")
+        + (f" ({a['turning']} anos)" if a.get("turning") else "")
+        for a in (ctx.get("aniversarios") or [])
+    )
+    return {"titulo": titulo, "agenda": agenda, "prioridades": "\n".join(linhas),
+            "janelas": " \u00b7 ".join(partes), "ia": ia, "reagendar": reag, "aniversarios": anivs}
+
+
+def _montar_texto(narrativa: str, itens: list[dict], responder: bool = True, secoes: dict | None = None) -> str:
+    """Juntar a abertura do Hermes e as seções fixas no texto do aviso (o usuário responde pelos números).
+
+    Sem ``secoes`` (falha ao ler o contexto) cai no formato simples: narrativa + lista numerada.
+
+    Example:
+        >>> _montar_texto("Dia leve.", [{"n": 1, "label": "Pagar luz", "reason": "vence hoje"}], secoes={})
+        'Dia leve.\\n\\n- **1.** Pagar luz \u2014 vence hoje\\n\\nResponda com os números que quer no Meu Dia (ex.: "só a 1").'
+    """
+    if not secoes:
+        linhas = [narrativa.strip(), ""]
+        if not itens:
+            return narrativa.strip()
+        for it in itens:
+            motivo = f" \u2014 {it['reason']}" if it.get("reason") else ""
+            linhas.append(f"- **{it['n']}.** {it['label']}{motivo}")
+        if responder:
+            linhas += ["", 'Responda com os números que quer no Meu Dia (ex.: "só a 1").']
+        return "\n".join(linhas)
+
+    out = []
+    if secoes.get("titulo"):
+        out.append(f"**{secoes['titulo']}**")
+    out.append(narrativa.strip())
+    # Cada seção só aparece se tiver conteúdo: dia vazio não vira lista de "nada".
+    for emoji, nome, chave in (("\U0001F5D3", "Agenda", "agenda"), ("\U0001F3AF", "Prioridades de hoje", "prioridades"),
+                               ("\U0001F552", "Janelas livres", "janelas"), ("\U0001F916", "A IA pode adiantar", "ia"),
+                               ("\U0001F501", "Reorganizar?", "reagendar"), ("\U0001F382", "Aniversários", "aniversarios")):
+        if secoes.get(chave):
+            out.append(f"{emoji} **{nome}**\n{secoes[chave]}")
+    if itens and responder:
+        out.append('Responda com os números que quer no Meu Dia (ex.: "só a 1").')
+    return "\n\n".join(out)
+
+
+def _texto_estruturado(texto: str, itens: list[dict], responder: bool) -> str:
+    """Montar o aviso estruturado; se o contexto falhar, devolve o formato simples (nunca impede o envio)."""
+    try:
+        secoes = _secoes_do_dia(preparar_digest_dia(), itens)
+    except Exception as exc:  # noqa: BLE001 — seções são acessório: o aviso sai de qualquer jeito
+        logger.warning("digest: sem seções estruturadas: %s", exc)
+        secoes = None
+    return _montar_texto(texto, itens, responder=responder, secoes=secoes)
 
 
 def salvar_digest_dia(itens: list[dict], texto: str) -> dict:
@@ -261,7 +364,7 @@ def salvar_digest_dia(itens: list[dict], texto: str) -> dict:
     from agents.avisos.toolset import enviar_aviso  # import tardio: evita ciclo no registro das tools
 
     r = enviar_aviso(
-        tipo="kaguya_digest", titulo="Kaguya · Seu dia", texto=_montar_texto(texto, numerados, responder=persistido),
+        tipo="kaguya_digest", titulo="Kaguya · Seu dia", texto=_texto_estruturado(texto, numerados, persistido),
         resumo=texto.split("\n")[0][:240], chave_dedup=f"kaguya_digest:{hoje}", origem="digest-dia", job="kaguya_digest",
     )
     if r.get("status") not in ("success", "ok", "duplicate") and persistido and digest_id is not None:
@@ -285,7 +388,7 @@ def _enviar_sem_itens(texto: str, modo: str) -> dict:
 
     hoje = D._today_sp().isoformat()
     r = enviar_aviso(
-        tipo="kaguya_digest", titulo="Kaguya · Seu dia", texto=_montar_texto(texto, [], responder=False),
+        tipo="kaguya_digest", titulo="Kaguya · Seu dia", texto=_texto_estruturado(texto, [], False),
         resumo=texto.split("\n")[0][:240], chave_dedup=f"kaguya_digest:{hoje}", origem="digest-dia", job="kaguya_digest",
     )
     if r.get("status") not in ("success", "ok", "duplicate"):

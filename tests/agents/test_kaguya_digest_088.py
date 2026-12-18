@@ -200,3 +200,19 @@ def test_registrar_resposta_marca_aceitou_e_ignorou(banco):
         with conn.cursor() as cur:
             cur.execute("SELECT task_id, response FROM kaguya_digest_itens ORDER BY task_id")
             assert dict(cur.fetchall()) == {a: "aceitou", b: "ignorou"}
+
+
+def test_aviso_estruturado_tem_secoes_fixas():
+    """O aviso sai em seções (agenda, prioridades com esforço, janelas, aniversários) e some o que está vazio."""
+    ctx = {"hoje": "2026-12-18", "fim_de_semana": False,
+           "agenda": [{"summary": "Daily", "start": "2026-12-18T11:30:00-03:00", "end": "2026-12-18T12:00:00-03:00"}],
+           "aniversarios": [{"name": "Bruno", "nickname": "Brunão", "in_days": 2, "turning": 27}],
+           "plano": {"janelas": {"work": ["14:00-16:30"], "livre": ["19:00-23:00"]},
+                     "normal": {"prioridades": [{"id": 1, "esforco": 1, "janela": "livre"}], "ia_pode_adiantar": [], "reagendar_total": 3}}}
+    itens = [{"n": 1, "id": 1, "label": "Pagar luz", "reason": "vence hoje"}]
+    texto = H._montar_texto("Dia leve.", itens, secoes=H._secoes_do_dia(ctx, itens))
+    assert "**Sexta, 18/12**" in texto and "**Agenda**\n- 11:30" in texto and "Daily" in texto
+    assert "1. **Pagar luz** _(rápida · fora do expediente)_ — vence hoje" in texto
+    assert "Brunão — em 2 dias (27 anos)" in texto and "Reorganizar?" in texto
+    assert "A IA pode adiantar" not in texto  # seção vazia não aparece
+    assert texto.endswith('(ex.: "só a 1").')
