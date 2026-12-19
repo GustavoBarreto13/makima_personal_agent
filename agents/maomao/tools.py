@@ -92,6 +92,22 @@ def _one(sql: str, params: tuple | dict = ()) -> dict[str, Any] | None:
         return _row(dict(row)) if row else None
 
 
+def _recipes_mod() -> Any:
+    """Carregar ``tools_recipes`` só quando preciso (os dois módulos se usam; isso evita ciclo)."""
+    from agents.maomao import tools_recipes  # noqa: PLC0415
+
+    return tools_recipes
+
+
+def _existing_recipe_ids(recipe_ids: list[int] | None) -> list[int]:
+    """Manter só IDs de receitas que existem e estão ativas (preserva ordem e repetição)."""
+    ids = M.clean_recipe_ids(recipe_ids)
+    if not ids:
+        return []
+    valid = {r["id"] for r in _fetch("SELECT id FROM maomao_recipes WHERE id = ANY(%s) AND NOT deleted", (ids,))}
+    return [i for i in ids if i in valid]
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # ESTADO DO DIA E VISÃO GERAL (US1, US3)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -236,6 +252,7 @@ def log_meal(
     notes: str = "",
     day: str = "",
     source: str = "hermes",
+    recipe_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Registrar um bloco do dia (qualquer porção conta como cuidado).
 
@@ -248,9 +265,11 @@ def log_meal(
         notes: Nota livre.
         day: Data ``AAAA-MM-DD`` (vazio = hoje).
         source: ``webapp`` ou ``hermes``.
+        recipe_ids: Receitas/porções do freezer usadas (opcional). Se o bloco já nasce como
+            ``consumido`` ou ``resgate``, cada uma dá baixa de 1 porção no freezer.
 
     Returns:
-        ``{"status": "ok", "meal": {...}, "message": "..."}``.
+        ``{"status": "ok", "meal": {...}, "message": "...", "freezer_updates": [...]}``.
     """
     try:
         d = M.parse_day(day)
@@ -261,16 +280,26 @@ def log_meal(
     except M.ValidationError as exc:
         return _err(str(exc))
 
-    meal = _one(
-        """
-        INSERT INTO maomao_meals (day, block, status, title, portion_eaten, source, emotion_chips, notes, eaten_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
-        RETURNING *
-        """,
-        (d, blk, st, title or "", portion, src, M.clean_chips(emotion_chips), notes or ""),
-    )
-    # Mensagem sempre acolhedora: qualquer porção conta.
-    return _ok(meal=meal, message="Anotado. Cada pedacinho conta como cuidado.")
+    ids = _existing_recipe_ids(recipe_ids)
+    # Registro e baixa do freezer na MESMA transação: ou os dois acontecem, ou nenhum.
+    updates: list[dict[str, Any]] = []
+    with _cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO maomao_meals (day, block, status, title, portion_eaten, source, emotion_chips, notes, recipe_ids, eaten_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::int[], NOW())
+            RETURNING *
+            """,
+            (d, blk, st, title or "", portion, src, M.clean_chips(emotion_chips), notes or "", ids),
+        )
+        meal = dict(cur.fetchone())
+        # Só conta como comida de verdade se alguma porção desceu (nao_consegui não dá baixa).
+        if ids and M.is_nourished(st, portion):
+            updates = _recipes_mod().decrement_freezer_for_recipes_on_cursor(cur, ids)
+            cur.execute("UPDATE maomao_meals SET freezer_decremented = TRUE WHERE id = %s RETURNING *", (meal["id"],))
+            meal = dict(cur.fetchone())
+    meal = _row(meal)
+    return _ok(meal=meal, message="Anotado. Cada pedacinho conta como cuidado.", freezer_updates=updates)
 
 
 def analyze_meal_photo(data: bytes, day: str = "", block: str = "", save_meal: bool = False,
@@ -366,6 +395,7 @@ def update_meal(
     digestive_feedback: str = "",
     notes: str = "",
     emotion_chips: list[str] | None = None,
+    recipe_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Atualizar uma refeição (status, proporção, título, retorno digestivo, notas, chips).
 
@@ -380,6 +410,9 @@ def update_meal(
         digestive_feedback: ``caiu_bem``, ``desconforto_leve`` ou ``dor`` (opcional).
         notes: Nova nota (opcional).
         emotion_chips: Novos chips (``None`` mantém os atuais).
+        recipe_ids: Novas receitas usadas (``None`` mantém as atuais). Quando o bloco passa de
+            ``planejado`` para ``consumido``/``resgate``, cada receita dá baixa de 1 porção no
+            freezer — só nessa transição, então nunca baixa duas vezes.
     """
     try:
         sets: dict[str, Any] = {}
@@ -395,20 +428,40 @@ def update_meal(
             sets["notes"] = notes
         if emotion_chips is not None:
             sets["emotion_chips"] = M.clean_chips(emotion_chips)
+        if recipe_ids is not None:
+            sets["recipe_ids"] = _existing_recipe_ids(recipe_ids)
     except M.ValidationError as exc:
         return _err(str(exc))
     if not sets:
         return _err("Nada para atualizar.")
 
     # Os nomes das colunas vêm de chaves fixas acima (nunca do usuário), então é seguro montar o SET.
-    assignments = ", ".join(f"{col} = %s" for col in sets)
-    row = _one(
-        f"UPDATE maomao_meals SET {assignments}, updated_at = NOW() WHERE id = %s AND NOT deleted RETURNING *",
-        (*sets.values(), meal_id),
-    )
-    if not row:
-        return _err("Não encontrei essa refeição.")
-    return _ok(meal=row)
+    assignments = ", ".join(f"{col} = %s::int[]" if col == "recipe_ids" else f"{col} = %s" for col in sets)
+    # O UPDATE trava a linha (FOR UPDATE); a baixa só roda se algo desceu (M.is_nourished)
+    # e a coluna freezer_decremented ainda é falsa, então dois toques nunca baixam duas vezes.
+    updates: list[dict[str, Any]] = []
+    with _cursor() as cur:
+        # A linha fica travada (FOR UPDATE) até o fim: dois toques seguidos não baixam duas vezes.
+        cur.execute(
+            f"""
+            UPDATE maomao_meals m SET {assignments}, updated_at = NOW()
+              FROM (SELECT id FROM maomao_meals WHERE id = %s AND NOT deleted FOR UPDATE) o
+             WHERE m.id = o.id
+            RETURNING m.*
+            """,
+            (*sets.values(), meal_id),
+        )
+        found = cur.fetchone()
+        if not found:
+            return _err("Não encontrei essa refeição.")
+        row = dict(found)
+        # Baixa uma única vez: só quando algo desceu (nao_consegui não conta) e ainda não houve baixa.
+        if row["recipe_ids"] and not row["freezer_decremented"] and M.is_nourished(row["status"], row["portion_eaten"]):
+            updates = _recipes_mod().decrement_freezer_for_recipes_on_cursor(cur, row["recipe_ids"])
+            cur.execute("UPDATE maomao_meals SET freezer_decremented = TRUE WHERE id = %s RETURNING *", (meal_id,))
+            row = dict(cur.fetchone())
+    row = _row(row)
+    return _ok(meal=row, freezer_updates=updates)
 
 
 def set_meal_digestive_feedback(meal_id: int, feedback: str) -> dict[str, Any]:
@@ -862,3 +915,22 @@ def delete_weight(weight_id: int) -> dict[str, Any]:
     """
     row = _one("UPDATE maomao_weight_logs SET deleted = TRUE WHERE id = %s AND NOT deleted RETURNING id", (weight_id,))
     return _ok(deleted=True) if row else _err("Não encontrei esse registro.")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 2: re-exporta tools_recipes, mantendo ``T.*`` como fachada única
+# ─────────────────────────────────────────────────────────────────────────────
+
+_RECIPES_EXPORTS = (
+    "list_recipes", "get_recipe", "create_recipe", "update_recipe", "delete_recipe", "import_recipe",
+    "seed_nutritionist_recipes", "list_freezer", "add_freezer_stock", "update_freezer_stock_by_id",
+    "update_freezer_stock", "decrement_freezer_for_recipes", "suggest_safe_meal", "preview_shopping_list",
+    "send_shopping_to_nami",
+)
+
+
+def __getattr__(name: str) -> Any:
+    """Entregar as funções da Fatia 2 sob demanda (``T.list_recipes`` etc.), sem import circular."""
+    if name in _RECIPES_EXPORTS:
+        return getattr(_recipes_mod(), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

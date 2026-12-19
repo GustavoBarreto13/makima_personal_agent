@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS maomao_meals (
     emotion_chips       TEXT[] NOT NULL DEFAULT '{}',
     digestive_feedback  TEXT CHECK (digestive_feedback IN ('caiu_bem', 'desconforto_leve', 'dor')),
     recipe_ids          INTEGER[] NOT NULL DEFAULT '{}',
+    freezer_decremented BOOLEAN NOT NULL DEFAULT FALSE,
     notes               TEXT DEFAULT '',
     eaten_at            TIMESTAMPTZ DEFAULT NOW(),
     deleted             BOOLEAN NOT NULL DEFAULT FALSE,
@@ -145,3 +146,6 @@ CREATE TABLE IF NOT EXISTS maomao_freezer_stock (
     prepared_at         DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Sao_Paulo')::date),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Baixa do freezer já feita nesta refeição (nunca baixa duas vezes, mesmo voltando para planejado).
+ALTER TABLE maomao_meals ADD COLUMN IF NOT EXISTS freezer_decremented BOOLEAN NOT NULL DEFAULT FALSE;

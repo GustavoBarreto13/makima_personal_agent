@@ -49,6 +49,36 @@ def list_supplements() -> dict[str, Any]:
     return T.list_supplements()
 
 
+def suggest_safe_meal(gut_state: str = "", from_freezer_only: bool = False) -> dict[str, Any]:
+    """Sugerir opções seguras (ou do freezer) para o momento, respeitando a fase do intestino.
+
+    Args:
+        gut_state: ``estavel``, ``sensivel`` ou ``crise`` (vazio = a fase de hoje).
+        from_freezer_only: ``True`` sugere só o que já tem porção no freezer.
+    """
+    return T.suggest_safe_meal(gut_state=gut_state, from_freezer_only=from_freezer_only)
+
+
+def update_freezer_stock(recipe_name: str, delta: int) -> dict[str, Any]:
+    """Somar ou tirar porções congeladas (ex.: "congelei 4 porções de carne de panela").
+
+    Args:
+        recipe_name: Nome ou começo do nome da receita.
+        delta: Quantas porções somar (positivo) ou tirar (negativo).
+    """
+    return T.update_freezer_stock(recipe_name=recipe_name, delta=delta)
+
+
+def send_shopping_to_nami(items: list[str], list_name: str = "Mercado") -> dict[str, Any]:
+    """Enviar itens de compra para a lista da Nami.
+
+    Args:
+        items: Itens em texto (ex.: ["arroz 2kg", "brócolis"]).
+        list_name: Nome da lista na Nami (padrão "Mercado").
+    """
+    return T.send_shopping_to_nami(items=items, list_name=list_name)
+
+
 TOOLS: list[Callable] = [
     T.get_today_summary,
     T.set_daily_state,
@@ -64,4 +94,7 @@ TOOLS: list[Callable] = [
     T.list_bottles,
     T.log_hydration,
     T.log_weight,
+    suggest_safe_meal,
+    update_freezer_stock,
+    send_shopping_to_nami,
 ]

@@ -110,6 +110,8 @@ _DESTRUCTIVE_RE = re.compile(
 ANNOTATION_OVERRIDES: dict[str, str] = {
     # `preparar_digest_*` só lê e monta o rascunho, mas `salvar_*` grava: ficam no padrão.
     "get_pending_kaguya_digest": "read",
+    # Maomao: só sugere opções (consulta o catálogo/freezer), não grava nada.
+    "suggest_safe_meal": "read",
 }
 # Tools que o prefixo do nome não revela como leitura (consultam, calculam ou simulam sem gravar).
 for _nome in (

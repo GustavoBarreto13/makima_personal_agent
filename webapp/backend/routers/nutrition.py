@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agents.maomao import attachments
 from agents.maomao import tools as T
@@ -47,6 +47,7 @@ class MealBody(BaseModel):
     portion_eaten: str = "tudo"
     emotion_chips: Optional[list[str]] = None
     notes: str = ""
+    recipe_ids: Optional[list[int]] = Field(default=None, max_length=10)
 
 
 class MealPatch(BaseModel):
@@ -57,6 +58,7 @@ class MealPatch(BaseModel):
     digestive_feedback: str = ""
     notes: str = ""
     emotion_chips: Optional[list[str]] = None
+    recipe_ids: Optional[list[int]] = Field(default=None, max_length=10)
 
 
 class SymptomBody(BaseModel):
@@ -121,6 +123,90 @@ class WeightBody(BaseModel):
     notes: str = ""
 
 
+class IngredientBody(BaseModel):
+    """Um ingrediente de receita."""
+    name: str = Field(max_length=120)
+    qty: Optional[float] = None
+    unit: str = Field(default="", max_length=30)
+
+
+class RecipeBody(BaseModel):
+    """Corpo de ``POST /recipes``."""
+    name: str = Field(max_length=200)
+    category: str
+    digestibility_tags: list[str] = Field(default_factory=list, max_length=8)
+    prep_energy: str = "rapida"
+    flavor_pref: str = Field(default="", max_length=600)
+    texture_note: str = Field(default="", max_length=600)
+    thaw_acceptance: str = "nao_testado"
+    sensitive_adaptation: str = Field(default="", max_length=1000)
+    is_safe_food: bool = False
+    is_lifesaver_kit: bool = False
+    ingredients: list[IngredientBody] = Field(default_factory=list, max_length=60)
+    steps: list[str] = Field(default_factory=list, max_length=40)
+    servings_base: float = 1.0
+
+
+class RecipePatch(BaseModel):
+    """Corpo de ``PATCH /recipes/{id}`` (só o que vier no corpo muda)."""
+    name: Optional[str] = Field(default=None, max_length=200)
+    category: Optional[str] = None
+    digestibility_tags: Optional[list[str]] = Field(default=None, max_length=8)
+    prep_energy: Optional[str] = None
+    flavor_pref: Optional[str] = Field(default=None, max_length=600)
+    texture_note: Optional[str] = Field(default=None, max_length=600)
+    thaw_acceptance: Optional[str] = None
+    sensitive_adaptation: Optional[str] = Field(default=None, max_length=1000)
+    is_safe_food: Optional[bool] = None
+    is_lifesaver_kit: Optional[bool] = None
+    ingredients: Optional[list[IngredientBody]] = Field(default=None, max_length=60)
+    steps: Optional[list[str]] = Field(default=None, max_length=40)
+    servings_base: Optional[float] = None
+
+
+class RecipeImportBody(BaseModel):
+    """Corpo de ``POST /recipes/import`` (texto colado; links são recusados pela tool)."""
+    text_or_url: str = Field(max_length=30000)
+
+
+class FreezerBody(BaseModel):
+    """Corpo de ``POST /freezer``."""
+    recipe_id: int
+    portions_available: int
+    low_threshold: int = 2
+    prepared_at: str = ""
+
+
+class FreezerPatch(BaseModel):
+    """Corpo de ``PATCH /freezer/{id}`` (``delta`` soma/subtrai; ou quantidade exata)."""
+    delta: Optional[int] = None
+    portions_available: Optional[int] = None
+    low_threshold: Optional[int] = None
+
+
+class ShoppingPreviewBody(BaseModel):
+    """Corpo de ``POST /shopping/preview``."""
+    start_date: str = ""
+    end_date: str = ""
+    include_lifesaver_kit: bool = False
+    recipe_ids: Optional[list[int]] = Field(default=None, max_length=100)
+    have_at_home: Optional[list[str]] = Field(default=None, max_length=300)
+    include_planned: bool = True
+
+
+class ShoppingItemBody(BaseModel):
+    """Um item da lista de compras."""
+    name: str = Field(max_length=120)
+    qty: Optional[float] = None
+    unit: str = Field(default="", max_length=30)
+
+
+class ShoppingSendBody(BaseModel):
+    """Corpo de ``POST /shopping/send-nami``."""
+    items: list[ShoppingItemBody] = Field(max_length=300)
+    list_name: str = Field(default="Mercado", max_length=60)
+
+
 # ── dia, semana, refeições ───────────────────────────────────────────────────
 
 @router.get("/day")
@@ -148,7 +234,8 @@ def post_meal(body: MealBody) -> dict[str, Any]:
     """Registrar um bloco do dia."""
     return _unwrap(T.log_meal(
         block=body.block, title=body.title, portion_eaten=body.portion_eaten, status=body.status,
-        emotion_chips=body.emotion_chips, notes=body.notes, day=body.day, source="webapp"))
+        emotion_chips=body.emotion_chips, notes=body.notes, day=body.day, source="webapp",
+        recipe_ids=body.recipe_ids))
 
 
 @router.post("/meals/analyze-photo")
@@ -280,3 +367,76 @@ def remove_weight(weight_id: int) -> dict[str, Any]:
     """Apagar um registro de peso."""
     _unwrap(T.delete_weight(weight_id))
     return {"ok": True}
+
+
+# ── receitas (Fatia 2) ───────────────────────────────────────────────────────
+
+@router.get("/recipes")
+def get_recipes(category: str = Query(""), digestibility: str = Query(""),
+                safe_only: bool = Query(False), gut_state: str = Query("")) -> dict[str, Any]:
+    """Listar receitas ativas (com porções no freezer) e filtrar por categoria, tag, segurança ou fase."""
+    return _unwrap(T.list_recipes(category=category, digestibility=digestibility,
+                                  safe_only=safe_only, gut_state=gut_state))
+
+
+@router.post("/recipes")
+def post_recipe(body: RecipeBody) -> dict[str, Any]:
+    """Cadastrar uma receita."""
+    return _unwrap(T.create_recipe(**body.model_dump()))
+
+
+@router.post("/recipes/import")
+def post_recipe_import(body: RecipeImportBody) -> dict[str, Any]:
+    """Ler o texto de uma receita e devolver um rascunho para revisão (nada é salvo)."""
+    return _unwrap(T.import_recipe(body.text_or_url))
+
+
+@router.post("/recipes/seed")
+def post_recipe_seed() -> dict[str, Any]:
+    """Carregar a base modular da nutricionista (idempotente)."""
+    return _unwrap(T.seed_nutritionist_recipes())
+
+
+@router.patch("/recipes/{recipe_id}")
+def patch_recipe(recipe_id: int, body: RecipePatch) -> dict[str, Any]:
+    """Editar uma receita (só os campos enviados)."""
+    return _unwrap(T.update_recipe(recipe_id=recipe_id, **body.model_dump(exclude_unset=True)))
+
+
+@router.delete("/recipes/{recipe_id}")
+def remove_recipe(recipe_id: int) -> dict[str, Any]:
+    """Arquivar uma receita (soft delete)."""
+    _unwrap(T.delete_recipe(recipe_id))
+    return {"ok": True}
+
+
+# ── freezer e compras (Fatia 2) ──────────────────────────────────────────────
+
+@router.get("/freezer")
+def get_freezer() -> dict[str, Any]:
+    """Listar lotes do freezer e avisos suaves de Comida Segura acabando."""
+    return _unwrap(T.list_freezer())
+
+
+@router.post("/freezer")
+def post_freezer(body: FreezerBody) -> dict[str, Any]:
+    """Guardar um lote novo no freezer."""
+    return _unwrap(T.add_freezer_stock(**body.model_dump()))
+
+
+@router.patch("/freezer/{stock_id}")
+def patch_freezer(stock_id: int, body: FreezerPatch) -> dict[str, Any]:
+    """Ajustar um lote (-1/+1 ou quantidade exata, nunca abaixo de zero)."""
+    return _unwrap(T.update_freezer_stock_by_id(stock_id=stock_id, **body.model_dump()))
+
+
+@router.post("/shopping/preview")
+def post_shopping_preview(body: ShoppingPreviewBody) -> dict[str, Any]:
+    """Prévia consolidada da lista de compras (sem duplicar ingredientes)."""
+    return _unwrap(T.preview_shopping_list(**body.model_dump()))
+
+
+@router.post("/shopping/send-nami")
+def post_shopping_send(body: ShoppingSendBody) -> dict[str, Any]:
+    """Enviar a lista de compras para a lista da Nami."""
+    return _unwrap(T.send_shopping_to_nami(items=[i.model_dump() for i in body.items], list_name=body.list_name))

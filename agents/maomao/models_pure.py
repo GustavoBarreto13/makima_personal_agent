@@ -347,3 +347,228 @@ def block_for_hour(hour: int) -> str:
     if hour < 18:
         return "cafe_tarde"
     return "janta"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 2: receitas, freezer e lista de compras (regras puras, sem banco)
+# ─────────────────────────────────────────────────────────────────────────────
+
+RECIPE_CATEGORIES = ("carboidrato", "proteina", "legume_complemento", "prato_completo", "resgate")
+PREP_ENERGIES = ("zero_esforco", "rapida", "fim_de_semana")
+THAW_ACCEPTANCE = ("otima", "boa", "melhor_fresco", "nao_testado")
+DIGESTIBILITY_TAGS = ("segura_crise", "macia", "alta_densidade", "dias_estaveis")
+# Modo Cozinha: multiplicadores da spec (meia receita até 4x).
+COOK_SCALES = (0.5, 1.0, 2.0, 4.0)
+
+
+def validate_recipe_category(value: str | None) -> str:
+    """Validar a categoria da receita (as 5 da spec)."""
+    return _check_choice(value, RECIPE_CATEGORIES, "Categoria")
+
+
+def validate_prep_energy(value: str | None) -> str:
+    """Validar o esforço de preparo (planejar por energia, não por relógio)."""
+    return _check_choice(value or "rapida", PREP_ENERGIES, "Esforço de preparo")
+
+
+def validate_thaw(value: str | None) -> str:
+    """Validar a aceitação após descongelar (vazio = ainda não testado)."""
+    return _check_choice(value or "nao_testado", THAW_ACCEPTANCE, "Aceitação pós-descongelamento")
+
+
+def clean_tags(tags: list[str] | None) -> list[str]:
+    """Manter só tags de digestibilidade conhecidas, sem repetir e na ordem recebida."""
+    out: list[str] = []
+    for tag in tags or []:
+        if tag in DIGESTIBILITY_TAGS and tag not in out:
+            out.append(tag)
+    return out
+
+
+def clean_ingredients(items: list[dict] | None) -> list[dict]:
+    """Normalizar ingredientes para ``{"name", "qty", "unit"}`` (nome obrigatório, qty número ou ``None``).
+
+    Example:
+        >>> clean_ingredients([{"name": " Arroz ", "qty": "2", "unit": "xíc"}, {"name": ""}])
+        [{'name': 'Arroz', 'qty': 2.0, 'unit': 'xíc'}]
+    """
+    out: list[dict] = []
+    for raw in items or []:
+        name = str(raw.get("name", "")).replace(",", " ").strip()
+        if not name:
+            continue
+        try:
+            qty = float(raw["qty"]) if raw.get("qty") not in (None, "") else None
+        except (TypeError, ValueError):
+            qty = None
+        if qty is not None and qty <= 0:
+            qty = None
+        out.append({"name": name, "qty": qty, "unit": str(raw.get("unit", "") or "").strip()})
+    return out
+
+
+def clean_recipe_ids(ids: list | None, limit: int = 10) -> list[int]:
+    """Normalizar a lista de receitas de uma refeição (inteiros positivos, no máximo ``limit``).
+
+    Repetir um ID é permitido (duas porções da mesma receita); valores inválidos são ignorados.
+
+    Example:
+        >>> clean_recipe_ids([3, "4", 0, "x", -1, 3])
+        [3, 4, 3]
+    """
+    out: list[int] = []
+    for raw in ids or []:
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if number > 0:
+            out.append(number)
+    return out[:limit]
+
+
+def validate_cook_scale(value: float | None) -> float:
+    """Validar o multiplicador do Modo Cozinha (0,5x a 4x).
+
+    O nome é diferente de ``validate_scale`` (escalas inteiras de sono/dor) para não
+    sobrescrevê-la por engano.
+    """
+    scale = 1.0 if value is None else float(value)
+    if scale not in COOK_SCALES:
+        raise ValidationError("Escolha entre 0,5x, 1x, 2x ou 4x.")
+    return scale
+
+
+def recipe_matches_gut_state(recipe: dict, gut_state: str) -> bool:
+    """Dizer se uma receita combina com a fase do intestino do dia.
+
+    Regras: ``estavel`` aceita tudo; ``sensivel`` aceita resgate, tags suaves
+    (``segura_crise``/``macia``/``alta_densidade``) ou Comida Segura sem ``dias_estaveis``;
+    ``crise`` aceita só resgate ou ``segura_crise``/``macia``.
+
+    Example:
+        >>> recipe_matches_gut_state({"category": "resgate", "digestibility_tags": []}, "crise")
+        True
+        >>> recipe_matches_gut_state({"category": "proteina", "digestibility_tags": ["dias_estaveis"]}, "crise")
+        False
+    """
+    state = validate_gut_state(gut_state or "estavel")
+    if state == "estavel":
+        return True
+    tags = set(recipe.get("digestibility_tags") or [])
+    if recipe.get("category") == "resgate":
+        return True
+    if state == "crise":
+        return bool(tags & {"segura_crise", "macia"})
+    soft = tags & {"segura_crise", "macia", "alta_densidade"}
+    return bool(soft) or (bool(recipe.get("is_safe_food")) and "dias_estaveis" not in tags)
+
+
+def scale_ingredients(ingredients: list[dict], factor: float) -> list[dict]:
+    """Multiplicar as quantidades de uma receita (itens sem quantidade ficam como estão).
+
+    Example:
+        >>> scale_ingredients([{"name": "Arroz", "qty": 2.0, "unit": "xíc"}], 2)
+        [{'name': 'Arroz', 'qty': 4.0, 'unit': 'xíc'}]
+    """
+    return [{**i, "qty": None if i.get("qty") is None else round(i["qty"] * factor, 2)} for i in ingredients]
+
+
+def _norm_name(name: str) -> str:
+    """Chave de comparação de nomes de ingredientes (minúsculas, espaços únicos)."""
+    return " ".join(name.lower().split())
+
+
+def consolidate_shopping(batches: list[tuple[list[dict], float, str]], have_at_home: list[str] | None = None) -> list[dict]:
+    """Somar ingredientes de várias receitas numa lista sem duplicados.
+
+    Args:
+        batches: Lista de ``(ingredientes, multiplicador, nome_da_receita)``.
+        have_at_home: Nomes que a pessoa já tem em casa (ficam de fora).
+
+    Returns:
+        ``[{"name", "qty", "unit", "source_recipes"}]`` ordenado por nome. Mesmo nome e
+        mesma unidade somam; unidades diferentes ficam em linhas separadas.
+
+    Example:
+        >>> r = consolidate_shopping([([{"name": "Arroz", "qty": 1.0, "unit": "xíc"}], 2, "A"),
+        ...                           ([{"name": "arroz", "qty": 1.0, "unit": "xíc"}], 1, "B")])
+        >>> r[0]["qty"], r[0]["source_recipes"]
+        (3.0, ['A', 'B'])
+    """
+    skip = {_norm_name(n) for n in (have_at_home or [])}
+    acc: dict[tuple[str, str], dict] = {}
+    for ingredients, factor, recipe in batches:
+        for item in scale_ingredients(clean_ingredients(ingredients), factor):
+            key = (_norm_name(item["name"]), item["unit"].lower())
+            if key[0] in skip:
+                continue
+            row = acc.setdefault(key, {"name": item["name"], "qty": None, "unit": item["unit"], "source_recipes": []})
+            if item["qty"] is not None:
+                row["qty"] = round((row["qty"] or 0.0) + item["qty"], 2)
+            if recipe not in row["source_recipes"]:
+                row["source_recipes"].append(recipe)
+    return sorted(acc.values(), key=lambda r: _norm_name(r["name"]))
+
+
+def shopping_line(item: dict) -> str:
+    """Texto de um item para a lista da Nami (sem vírgula, que separa os itens lá).
+
+    Example:
+        >>> shopping_line({"name": "Arroz", "qty": 2.0, "unit": "kg"})
+        'Arroz 2kg'
+        >>> shopping_line({"name": "Sal", "qty": None, "unit": ""})
+        'Sal'
+    """
+    name = str(item.get("name", "")).replace(",", " ").strip()
+    qty = item.get("qty")
+    if qty in (None, ""):
+        return name
+    number = f"{float(qty):g}"
+    unit = str(item.get("unit", "") or "").strip()
+    # Unidade curta cola no número ("2kg"); palavra longa fica separada ("2 xícaras").
+    glue = "" if len(unit) <= 2 else " "
+    return f"{name} {number}{glue}{unit}".strip()
+
+
+def low_safe_alerts(stock: list[dict]) -> list[dict]:
+    """Avisar com suavidade quando uma Comida Segura está acabando no freezer.
+
+    Args:
+        stock: Linhas com ``recipe_id``, ``name``, ``is_safe_food``, ``portions_available``
+            e ``low_threshold``. Várias linhas da mesma receita somam.
+
+    Returns:
+        ``[{"recipe_id", "name", "portions", "message"}]`` só das receitas seguras no limite
+        (ou abaixo). A mensagem convida a repor; nunca cobra.
+
+    Example:
+        >>> low_safe_alerts([{"recipe_id": 1, "name": "Caldo", "is_safe_food": True,
+        ...                   "portions_available": 1, "low_threshold": 2}])[0]["portions"]
+        1
+    """
+    totals: dict[int, dict] = {}
+    for row in stock:
+        if not row.get("is_safe_food"):
+            continue
+        cur = totals.setdefault(row["recipe_id"], {"recipe_id": row["recipe_id"], "name": row["name"],
+                                                   "portions": 0, "threshold": row["low_threshold"]})
+        cur["portions"] += int(row["portions_available"])
+        cur["threshold"] = max(cur["threshold"], int(row["low_threshold"]))
+    alerts = []
+    for cur in totals.values():
+        if cur["portions"] <= cur["threshold"]:
+            left = "só uma porção" if cur["portions"] == 1 else ("acabou" if cur["portions"] == 0 else f"{cur['portions']} porções")
+            alerts.append({"recipe_id": cur["recipe_id"], "name": cur["name"], "portions": cur["portions"],
+                           "message": f"{cur['name']}: {left}. Quando der, vale repor."})
+    return sorted(alerts, key=lambda a: a["portions"])
+
+
+def apply_freezer_delta(current: int, delta: int) -> int:
+    """Somar/subtrair porções sem nunca passar de zero (piso 0).
+
+    Example:
+        >>> apply_freezer_delta(1, -3), apply_freezer_delta(2, 4)
+        (0, 6)
+    """
+    return max(0, int(current) + int(delta))
