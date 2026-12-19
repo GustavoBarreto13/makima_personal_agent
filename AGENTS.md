@@ -100,7 +100,7 @@ Ao lançar release (sempre a partir da `master` limpa):
 ## Operação e gotchas
 
 - **Pin crítico:** manter `mcp==1.29.0` em `requirements.txt` (`mcp>=2.0` remove `FastMCP` e quebra o `McpToolset`/host MCP).
-- **Modelo padrão:** agentes usam `gemini-4-hydrogen`.
+- **Modelo padrão:** em produção o **Hermes usa Claude como LLM** (orquestra as tools MCP dos domínios). O Gemini fica só em chamadas pontuais dentro das tools (ex.: Vision de fotos, importação estruturada de receitas) e no `coordinator/` legado (`gemini-4-hydrogen`, só dev local).
 - **Scripts no VPS:** o hostname do Postgres (`personal-agent-makimadb-k3bxg9`) só resolve dentro da rede Docker Swarm. Sempre rodar scripts dentro do container `makima-web`:
   ```bash
   docker exec makima-web sh -c "cd /app && python -m scripts.<nome>"
