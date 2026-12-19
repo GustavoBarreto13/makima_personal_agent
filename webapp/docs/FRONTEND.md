@@ -104,7 +104,7 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 /design          → DesignShell    (referência viva do Design System — lazy)
 /avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
 /games/*         → FutabaShell  (Jogos)
-/maomao/*        → MaomaoShell  (Nutrição — Hoje e Diário)
+/maomao/*        → MaomaoShell  (Nutrição — Hoje, Diário e Receitas)
 /                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
@@ -478,13 +478,21 @@ As estatísticas usam os indicadores e rankings disponíveis em `/api/games/stat
 ### Maomao · Nutrição (`src/pages/maomao/`)
 
 A rota `/maomao` usa AppShell, a cor sálvia (`hue 145`) e os estilos de arte Herbário e Padrão (`design/art/herbario.css`).
-O hash abre `#hoje` e `#diario`. **Hoje:** seletor da fase do intestino no Hero (Dia bom, Intestino sensível, Em crise),
+O hash abre `#hoje`, `#diario` e `#receitas`. **Hoje:** seletor da fase do intestino no Hero (Dia bom, Intestino sensível, Em crise),
 os 4 blocos mais Pequena dose (cada um abre um formulário curto: bloco, quanto desceu, e foto/prato/humor como opcionais),
 suplementos em chips de 1 toque, água por garrafa (uma vez cadastra o tamanho; depois é `+` ou `½` por garrafa, com total
 neutro) e "Mais" com sintoma e peso. **Diário:** linha do tempo de 14 dias com foto do prato (servida só com sessão), leitura
 da IA, proporção, humor, como a refeição caiu e sintomas avulsos. Regras de tom: nenhum texto de meta, sequência, falha ou
-porcentagem, e nenhum `--ds-danger`; o teste `MaomaoShell.test.tsx` confere isso. Receitas, freezer, padrões e relatório
-chegam nas Fatias 2 e 3.
+porcentagem, e nenhum `--ds-danger`; o teste `MaomaoShell.test.tsx` confere isso. As telas recarregam sozinhas depois de
+gravar (`useEffect` sobre `rev` em Hoje, Diário e Receitas). **Fatia 2 — Receitas** (`RecipesFreezerView.tsx` +
+`RecipesModals.tsx`): sub-abas **Freezer** (lotes por categoria, `−1`/`+1` em 1 toque, "Congelar porções", estado vazio com
+"Carregar base da nutri") e **Receitas** (busca, filtro por categoria, "Só seguras", prateleira **Resgate de Apetite Zero**),
+com ações Modo Cozinha (escala 0,5x/1x/2x/4x e caixinhas), + Freezer, Editar, Nova receita (detalhes de sabor, textura,
+pós-descongelamento, Modo Sensível, ingredientes e passos ficam recolhidos), Importar texto (rascunho para revisar) e
+"Lista na Nami" (prévia consolidada, "Já tenho em casa" — o item marcado fica riscado e não vai para a Nami —, "Tentar de novo" em caso de erro e envio à lista Mercado). Em **Hoje**: aviso suave de Comida Segura
+acabando com "Repor na Nami" e o botão **Comi o planejado** (1 toque) nos blocos planejados; no formulário de refeição, o
+montador do freezer (1–2 porções preenchem o prato e `recipe_ids`; botões diretos "Comi agora" e "Planejar bloco" no rodapé; erro mostra "Tentar de novo" sem esconder o registro manual). Padrões e relatório
+chegam na Fatia 3.
 
 ### MakimaShell — Home "Hoje" (`src/pages/makima/`, Design System)
 
