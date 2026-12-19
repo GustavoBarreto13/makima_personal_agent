@@ -144,3 +144,148 @@ def test_vision_normaliza_resposta_do_modelo():
 
 def test_bloco_pelo_horario():
     assert [M.block_for_hour(h) for h in (8, 13, 16, 21)] == ["cafe_manha", "almoco", "cafe_tarde", "janta"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 2: receitas, freezer, compras e importação
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_tags_de_digestibilidade_seguem_a_spec():
+    assert M.DIGESTIBILITY_TAGS == ("segura_crise", "macia", "alta_densidade", "dias_estaveis")
+    # Tags fora da lista (inclusive rótulos punitivos antigos) são descartadas; repetidas somem.
+    assert M.clean_tags(["macia", "gordurosa", "dias_estaveis", "macia", "fibrosa"]) == ["macia", "dias_estaveis"]
+
+
+def test_validate_scale_da_fatia_1_continua_intacta():
+    # Regressão: a escala do Modo Cozinha tem outro nome e não pode sobrescrever esta.
+    assert M.validate_scale(2, 1, 3, "Sono") == 2
+    assert M.validate_cook_scale(None) == 1.0
+    assert M.validate_cook_scale(0.5) == 0.5
+    with pytest.raises(M.ValidationError):
+        M.validate_cook_scale(3)
+
+
+def test_validacoes_de_receita():
+    assert M.validate_recipe_category("resgate") == "resgate"
+    with pytest.raises(M.ValidationError):
+        M.validate_recipe_category("sobremesa")
+    assert M.validate_prep_energy("") == "rapida"
+    assert M.validate_thaw(None) == "nao_testado"
+    with pytest.raises(M.ValidationError):
+        M.validate_prep_energy("heroica")
+
+
+def test_recipe_matches_gut_state():
+    resgate = {"category": "resgate", "digestibility_tags": []}
+    macia = {"category": "proteina", "digestibility_tags": ["macia"]}
+    densa = {"category": "proteina", "digestibility_tags": ["alta_densidade"]}
+    estavel_only = {"category": "legume_complemento", "digestibility_tags": ["dias_estaveis"], "is_safe_food": True}
+    comum = {"category": "prato_completo", "digestibility_tags": []}
+    safe = {"category": "carboidrato", "digestibility_tags": [], "is_safe_food": True}
+    # Estável aceita tudo.
+    assert all(M.recipe_matches_gut_state(r, "estavel") for r in (resgate, macia, densa, estavel_only, comum))
+    # Sensível: resgate, tags suaves ou Comida Segura sem dias_estaveis.
+    assert [M.recipe_matches_gut_state(r, "sensivel") for r in (resgate, macia, densa, estavel_only, comum, safe)] == \
+        [True, True, True, False, False, True]
+    # Crise: só resgate ou segura_crise/macia.
+    assert [M.recipe_matches_gut_state(r, "crise") for r in (resgate, macia, densa, safe)] == [True, True, False, False]
+    with pytest.raises(M.ValidationError):
+        M.recipe_matches_gut_state(macia, "pessimo")
+
+
+def test_ingredientes_e_escala():
+    items = M.clean_ingredients([{"name": " Arroz, branco ", "qty": "2", "unit": "xíc"}, {"name": ""}, {"name": "Sal", "qty": 0}])
+    assert items == [{"name": "Arroz  branco", "qty": 2.0, "unit": "xíc"}, {"name": "Sal", "qty": None, "unit": ""}]
+    assert M.scale_ingredients(items, 2)[0]["qty"] == 4.0
+    assert M.scale_ingredients(items, 0.5)[1]["qty"] is None
+
+
+def test_consolidacao_soma_sem_duplicar_e_respeita_ja_tenho():
+    arroz = [{"name": "Arroz", "qty": 1, "unit": "kg"}, {"name": "Sal", "qty": None, "unit": ""}]
+    batches = [(arroz, 2, "A"), (arroz, 1, "B"), ([{"name": "arroz", "qty": 100, "unit": "g"}], 1, "C")]
+    out = M.consolidate_shopping(batches, have_at_home=["  SAL "])
+    # Mesmo nome e unidade somam; unidade diferente fica em linha própria; "Sal" saiu.
+    assert sorted((i["name"].lower(), i["qty"], i["unit"]) for i in out) == [("arroz", 3.0, "kg"), ("arroz", 100.0, "g")]
+    assert all("sal" not in i["name"].lower() for i in out)
+    assert next(i for i in out if i["unit"] == "kg")["source_recipes"] == ["A", "B"]
+
+
+def test_linha_da_nami_nao_tem_virgula():
+    assert M.shopping_line({"name": "Arroz, integral", "qty": 2, "unit": "kg"}) == "Arroz  integral 2kg"
+    assert M.shopping_line({"name": "Cenoura", "qty": 3, "unit": "unidade"}) == "Cenoura 3 unidade"
+    assert "," not in M.shopping_line({"name": "a,b", "qty": None})
+
+
+def test_alerta_de_comida_segura_soma_lotes_e_tem_tom_gentil():
+    stock = [
+        {"recipe_id": 1, "name": "Caldo", "is_safe_food": True, "portions_available": 1, "low_threshold": 2},
+        {"recipe_id": 1, "name": "Caldo", "is_safe_food": True, "portions_available": 1, "low_threshold": 2},
+        {"recipe_id": 2, "name": "Purê", "is_safe_food": True, "portions_available": 0, "low_threshold": 2},
+        {"recipe_id": 3, "name": "Farofa", "is_safe_food": False, "portions_available": 0, "low_threshold": 2},
+        {"recipe_id": 4, "name": "Arroz", "is_safe_food": True, "portions_available": 9, "low_threshold": 2},
+    ]
+    alerts = M.low_safe_alerts(stock)
+    assert [(a["recipe_id"], a["portions"]) for a in alerts] == [(2, 0), (1, 2)]  # só seguras no limite
+    assert all(not M.has_forbidden_copy(a["message"]) for a in alerts)
+    assert "acabou" in alerts[0]["message"]
+    one = M.low_safe_alerts([{"recipe_id": 5, "name": "X", "is_safe_food": True, "portions_available": 1, "low_threshold": 2}])
+    assert "só uma porção" in one[0]["message"]
+
+
+def test_baixa_do_freezer_tem_piso_zero():
+    assert M.apply_freezer_delta(1, -3) == 0
+    assert M.apply_freezer_delta(2, 4) == 6
+
+
+def test_ids_de_receita_sao_limpos():
+    assert M.clean_recipe_ids([3, "4", 0, "x", -1, 3, None]) == [3, 4, 3]
+    assert M.clean_recipe_ids(None) == []
+    assert len(M.clean_recipe_ids(range(1, 50))) == 10
+
+
+def test_base_da_nutricionista_e_valida_e_cobre_o_resgate():
+    from agents.maomao.seed_data import NUTRITIONIST_BASE_RECIPES as BASE
+
+    names = [r["name"].lower() for r in BASE]
+    assert len(names) == len(set(names))  # sem nome repetido (seed idempotente depende disso)
+    for r in BASE:
+        M.validate_recipe_category(r["category"])
+        M.validate_prep_energy(r["prep_energy"])
+        M.validate_thaw(r["thaw_acceptance"])
+        assert M.clean_tags(r["digestibility_tags"]) == r["digestibility_tags"], r["name"]
+        assert M.clean_ingredients(r["ingredients"]), r["name"]
+        assert not M.has_forbidden_copy(" ".join(r["steps"]) + r["sensitive_adaptation"])
+    rescue = [r for r in BASE if r["category"] == "resgate"]
+    assert 4 <= len(rescue) <= 5
+    assert all(r["prep_energy"] == "zero_esforco" and r["is_safe_food"] and r["is_lifesaver_kit"] for r in rescue)
+    assert {r["category"] for r in BASE} == set(M.RECIPE_CATEGORIES) - {"prato_completo"}
+
+
+def test_importacao_rejeita_links_e_texto_vazio(monkeypatch):
+    from agents.maomao import recipe_import as RI
+
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    for texto in ("", "   ", "https://site.com/receita", "HTTP://x.com"):
+        with pytest.raises(RI.RecipeImportError):
+            RI.import_recipe_text(texto)
+
+
+def test_rascunho_importado_deixa_campos_sensoriais_para_revisao():
+    from agents.maomao import recipe_import as RI
+
+    draft = RI.normalize_draft({
+        "name": " Arroz ", "category": "inventada", "servings_base": -2,
+        "ingredients": [{"name": "Arroz", "qty": 1, "unit": "xíc"}, {"name": ""}],
+        "steps": ["Cozinhar", " "], "flavor_pref": "adoro", "digestibility_tags": ["macia"]})
+    assert draft["name"] == "Arroz" and draft["category"] == "prato_completo" and draft["servings_base"] == 1.0
+    assert draft["steps"] == ["Cozinhar"] and len(draft["ingredients"]) == 1
+    # A IA nunca decide sabor, textura nem digestibilidade.
+    assert draft["flavor_pref"] == "" and draft["digestibility_tags"] == [] and draft["thaw_acceptance"] == "nao_testado"
+
+
+def test_ponte_da_nami_rejeita_lista_vazia():
+    from agents.maomao import bridges
+
+    res = bridges.send_shopping_to_nami([])
+    assert res["status"] == "error" and "itens" in res["message"]

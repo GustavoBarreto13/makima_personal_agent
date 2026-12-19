@@ -227,3 +227,345 @@ def test_rota_da_foto_exige_login():
     from webapp.backend.main import app
 
     assert TestClient(app).get("/api/maomao/photos/00000000-0000-0000-0000-000000000000").status_code in (401, 403)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 2 — receitas, freezer, baixa automática, compras e Nami (T032b, T035b)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _nova_receita(nome, categoria="proteina", segura=False, **extra):
+    """Criar uma receita simples para os testes e devolver o dicionário salvo."""
+    res = T.create_recipe(name=nome, category=categoria, is_safe_food=segura, **extra)
+    assert res["status"] == "ok", res
+    return res["recipe"]
+
+
+def _porcoes(recipe_id):
+    """Somar as porções de uma receita no freezer."""
+    itens = T.list_freezer()["items"]
+    return sum(i["portions_available"] for i in itens if i["recipe_id"] == recipe_id)
+
+
+def test_crud_de_receitas_valida_e_arquiva():
+    r = _nova_receita("Frango teste crud", digestibility_tags=["macia", "gordurosa", "macia"],
+                      ingredients=[{"name": "Frango", "qty": 1, "unit": "kg"}, {"name": ""}], steps=["Cozinhar", " "])
+    assert r["digestibility_tags"] == ["macia"] and len(r["ingredients"]) == 1 and r["steps"] == ["Cozinhar"]
+    assert T.create_recipe(name="x", category="sobremesa")["status"] == "error"
+    assert T.create_recipe(name="  ", category="proteina")["status"] == "error"
+
+    up = T.update_recipe(r["id"], flavor_pref="gosto de ervas", thaw_acceptance="otima")
+    assert up["recipe"]["flavor_pref"] == "gosto de ervas" and up["recipe"]["thaw_acceptance"] == "otima"
+    assert up["recipe"]["name"] == "Frango teste crud"  # o que não veio não muda
+    assert T.update_recipe(r["id"])["status"] == "error"
+    assert T.update_recipe(r["id"], prep_energy="heroica")["status"] == "error"
+
+    assert any(x["id"] == r["id"] for x in T.list_recipes(category="proteina")["recipes"])
+    assert T.delete_recipe(r["id"])["status"] == "ok"
+    assert all(x["id"] != r["id"] for x in T.list_recipes()["recipes"])
+    assert T.delete_recipe(r["id"])["status"] == "error"
+
+
+def test_filtros_da_lista_de_receitas():
+    seg = _nova_receita("Caldo filtro", "resgate", segura=True, digestibility_tags=["segura_crise"])
+    dur = _nova_receita("Feijoada filtro", "prato_completo", digestibility_tags=["dias_estaveis"])
+    ids = lambda **kw: {r["id"] for r in T.list_recipes(**kw)["recipes"]}  # noqa: E731
+    assert seg["id"] in ids(safe_only=True) and dur["id"] not in ids(safe_only=True)
+    assert seg["id"] in ids(digestibility="segura_crise") and dur["id"] not in ids(digestibility="segura_crise")
+    assert seg["id"] in ids(gut_state="crise") and dur["id"] not in ids(gut_state="crise")
+    assert dur["id"] in ids(gut_state="estavel")
+    assert T.list_recipes(category="xyz")["status"] == "error"
+    assert T.list_recipes(digestibility="gordurosa")["status"] == "error"
+
+
+def test_seed_da_nutricionista_e_idempotente():
+    from agents.maomao.seed_data import NUTRITIONIST_BASE_RECIPES as BASE
+
+    antes = len(T.list_recipes()["recipes"])
+    primeira = T.seed_nutritionist_recipes()
+    assert primeira["status"] == "ok" and primeira["inserted"] + primeira["skipped"] == len(BASE)
+    depois = len(T.list_recipes()["recipes"])
+    assert depois - antes == primeira["inserted"]
+    segunda = T.seed_nutritionist_recipes()
+    assert segunda["inserted"] == 0 and len(T.list_recipes()["recipes"]) == depois
+    resgate = [r for r in T.list_recipes(category="resgate")["recipes"] if r["is_lifesaver_kit"]]
+    assert len(resgate) >= 4
+
+
+def test_freezer_cadastro_delta_com_piso_zero_e_alerta_gentil():
+    r = _nova_receita("Caldo freezer", "resgate", segura=True)
+    res = T.add_freezer_stock(r["id"], 3, low_threshold=2)
+    assert res["status"] == "ok" and res["item"]["name"] == "Caldo freezer"
+    stock_id = res["item"]["id"]
+    assert T.list_freezer()["low_safe_alerts"] == [a for a in T.list_freezer()["low_safe_alerts"] if a["recipe_id"] != r["id"]]
+
+    # -1: chega ao limite -> aviso suave (sem cobrança).
+    assert T.update_freezer_stock_by_id(stock_id, delta=-1)["item"]["portions_available"] == 2
+    alerts = [a for a in T.list_freezer()["low_safe_alerts"] if a["recipe_id"] == r["id"]]
+    assert len(alerts) == 1 and not M.has_forbidden_copy(alerts[0]["message"])
+    # Piso 0: nunca fica negativo.
+    assert T.update_freezer_stock_by_id(stock_id, delta=-50)["item"]["portions_available"] == 0
+    assert T.update_freezer_stock_by_id(stock_id, delta=2)["item"]["portions_available"] == 2
+    assert T.update_freezer_stock_by_id(stock_id, portions_available=7, low_threshold=1)["item"]["low_threshold"] == 1
+    assert T.update_freezer_stock_by_id(stock_id)["status"] == "error"
+    assert T.update_freezer_stock_by_id(999999, delta=1)["status"] == "error"
+    assert T.add_freezer_stock(999999, 1)["status"] == "error"
+    assert T.add_freezer_stock(r["id"], -1)["status"] == "error"
+
+
+def test_baixa_automatica_fifo_ao_consumir_e_ao_confirmar_planejado():
+    r = _nova_receita("Arroz baixa", "carboidrato")
+    velho = T.add_freezer_stock(r["id"], 1, prepared_at="2026-11-01")["item"]["id"]
+    novo = T.add_freezer_stock(r["id"], 5, prepared_at="2026-12-01")["item"]["id"]
+
+    # Criou já consumido: baixa 1 porção do lote MAIS ANTIGO.
+    res = T.log_meal("almoco", "Arroz", day="2026-12-20", recipe_ids=[r["id"]])
+    assert res["status"] == "ok" and res["meal"]["recipe_ids"] == [r["id"]]
+    assert res["freezer_updates"][0]["id"] == velho and _porcoes(r["id"]) == 5
+    # O lote antigo zerou; o próximo vem do lote novo.
+    T.log_meal("janta", "Arroz", day="2026-12-20", status="resgate", recipe_ids=[r["id"]])
+    assert [i["portions_available"] for i in T.list_freezer()["items"] if i["id"] == novo] == [4]
+
+    # Planejado não baixa; ao confirmar baixa uma vez só.
+    plan = T.log_meal("cafe_manha", "Arroz", status="planejado", day="2026-12-21", recipe_ids=[r["id"]])
+    assert plan["freezer_updates"] == [] and _porcoes(r["id"]) == 4
+    meal_id = plan["meal"]["id"]
+    ok = T.update_meal(meal_id, status="consumido")
+    assert ok["meal"]["status"] == "consumido" and len(ok["freezer_updates"]) == 1 and _porcoes(r["id"]) == 3
+    # Editar de novo, ou mudar consumido -> resgate, não baixa outra vez.
+    assert T.update_meal(meal_id, status="consumido", portion_eaten="metade")["freezer_updates"] == []
+    assert T.update_meal(meal_id, status="resgate")["freezer_updates"] == [] and _porcoes(r["id"]) == 3
+    # Planejado -> pulado nunca baixa.
+    pulado = T.log_meal("janta", "x", status="planejado", day="2026-12-21", recipe_ids=[r["id"]])["meal"]["id"]
+    assert T.update_meal(pulado, status="pulado")["freezer_updates"] == [] and _porcoes(r["id"]) == 3
+
+
+def test_baixa_sem_estoque_nunca_bloqueia_a_refeicao():
+    r = _nova_receita("Sem estoque", "proteina")
+    res = T.log_meal("almoco", "Prato", day="2026-12-22", recipe_ids=[r["id"], 999999])
+    assert res["status"] == "ok" and res["freezer_updates"] == []
+    assert res["meal"]["recipe_ids"] == [r["id"]]  # receita inexistente é descartada
+    zero = T.add_freezer_stock(r["id"], 0)["item"]["id"]
+    assert T.log_meal("janta", "Prato", day="2026-12-22", recipe_ids=[r["id"]])["status"] == "ok"
+    assert [i["portions_available"] for i in T.list_freezer()["items"] if i["id"] == zero] == [0]
+    assert T.decrement_freezer_for_recipes([r["id"], r["id"]]) == []
+    assert T.decrement_freezer_for_recipes([]) == []
+
+
+def test_update_freezer_stock_pelo_nome_para_o_hermes():
+    r = _nova_receita("Carne de panela hermes", "proteina")
+    res = T.update_freezer_stock("carne panela herm", 4)  # abreviação, sem lote ainda: cria
+    assert res["status"] == "ok" and res["portions"] == 4
+    assert T.update_freezer_stock("carne de panela hermes", -1)["portions"] == 3
+    assert T.update_freezer_stock("carne de panela hermes", -10)["portions"] == 0  # piso 0
+    assert T.update_freezer_stock("inexistente zzz", 1)["status"] == "error"
+    assert T.update_freezer_stock("carne de panela hermes", 0)["status"] == "error"
+    assert _porcoes(r["id"]) == 0
+
+
+def test_sugestao_segura_respeita_a_fase_e_o_freezer():
+    ok_ = _nova_receita("Arroz sug", "carboidrato", segura=True, digestibility_tags=["macia"])
+    nope = _nova_receita("Salada sug", "legume_complemento", digestibility_tags=["dias_estaveis"])
+    resg = _nova_receita("Banana sug", "resgate", segura=True)
+    T.add_freezer_stock(ok_["id"], 2)
+
+    crise = T.suggest_safe_meal("crise")
+    assert crise["status"] == "ok" and crise["gut_state"] == "crise"
+    nomes = {o["name"] for o in crise["options"]} | {r["name"] for r in crise["rescue"]}
+    assert "Arroz sug" in nomes and "Banana sug" in {r["name"] for r in crise["rescue"]} and "Salada sug" not in nomes
+    assert crise["combo"]["carboidrato"]["name"] == "Arroz sug"  # o do freezer vem primeiro
+    assert not M.has_forbidden_copy(crise["message"])
+
+    so_freezer = T.suggest_safe_meal("estavel", from_freezer_only=True)
+    # (outros testes do módulo também deixam porções no freezer; só importa quem está sem porção.)
+    soltos = {o["name"] for o in so_freezer["options"]} | {r["name"] for r in so_freezer["rescue"]}
+    assert "Arroz sug" in soltos and not soltos & {"Salada sug", "Banana sug"}
+    assert all(o["freezer_portions"] > 0 for o in so_freezer["options"])
+    estavel = T.suggest_safe_meal("estavel")
+    assert 0 < len(estavel["options"]) <= 8  # lista curta: poucas escolhas por vez
+    assert T.suggest_safe_meal("pessimo")["status"] == "error"
+    # Sem gut_state usa a fase de hoje (estável por padrão).
+    assert T.suggest_safe_meal()["gut_state"] in M.GUT_STATES
+    assert nope["id"] != resg["id"]
+
+
+def test_importacao_de_receita_com_gemini_simulado(monkeypatch):
+    from agents.maomao import recipe_import as RI
+
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+
+    class _Resp:
+        text = '{"name": "Mingau", "category": "resgate", "servings_base": 2, "ingredients": [{"name": "Aveia", "qty": 3, "unit": "colher"}], "steps": ["Mexer"]}'
+
+    class _Models:
+        def generate_content(self, **kw):
+            assert kw["model"] == "gemini-2.5-flash" and kw["config"]["response_schema"]
+            return _Resp()
+
+    class _Client:
+        def __init__(self, api_key):
+            self.models = _Models()
+
+    import google.genai as genai
+    monkeypatch.setattr(genai, "Client", _Client)
+
+    res = T.import_recipe("Mingau: 3 colheres de aveia...")
+    assert res["status"] == "ok" and res["draft_recipe"]["name"] == "Mingau"
+    assert res["draft_recipe"]["flavor_pref"] == ""  # campos sensoriais ficam para a pessoa
+    assert T.import_recipe("https://site.com/r")["status"] == "error"
+    assert T.import_recipe("")["status"] == "error"
+    assert RI  # módulo carregado
+
+
+def test_compras_consolidadas_kit_ja_tenho_e_ponte_nami(monkeypatch):
+    r1 = _nova_receita("Prato A compras", "prato_completo", servings_base=2,
+                       ingredients=[{"name": "Arroz", "qty": 2, "unit": "xícara"}, {"name": "Sal", "qty": None, "unit": ""}])
+    r2 = _nova_receita("Prato B compras", "prato_completo", servings_base=1,
+                       ingredients=[{"name": "arroz", "qty": 1, "unit": "xícara"}, {"name": "Cenoura", "qty": 2, "unit": "unidade"}])
+    kit = _nova_receita("Kit compras", "resgate", is_lifesaver_kit=True, servings_base=1,
+                        ingredients=[{"name": "Banana", "qty": 3, "unit": "unidade"}])
+    # Duas porções planejadas do A (base 2 -> 1x) e uma do B no período; uma fora do período.
+    T.log_meal("almoco", "A", status="planejado", day="2027-03-02", recipe_ids=[r1["id"], r2["id"]])
+    T.log_meal("janta", "A", status="planejado", day="2027-03-03", recipe_ids=[r1["id"]])
+    T.log_meal("janta", "fora", status="planejado", day="2027-04-20", recipe_ids=[r1["id"]])
+    T.log_meal("janta", "comido", status="consumido", day="2027-03-04", recipe_ids=[r1["id"]])  # não conta
+
+    prev = T.preview_shopping_list("2027-03-01", "2027-03-07")
+    arroz = [i for i in prev["items"] if i["name"].lower() == "arroz"]
+    assert len(arroz) == 1  # sem duplicata
+    assert arroz[0]["qty"] == 3.0 and sorted(arroz[0]["source_recipes"]) == ["Prato A compras", "Prato B compras"]
+    assert arroz[0]["line"] == "Arroz 3 xícara"
+    assert not any(i["name"] == "Banana" for i in prev["items"])  # kit só quando pedido
+
+    com_kit = T.preview_shopping_list("2027-03-01", "2027-03-07", include_lifesaver_kit=True, have_at_home=[" sal "])
+    nomes = {i["name"].lower() for i in com_kit["items"]}
+    assert "banana" in nomes and "sal" not in nomes
+    avulsa = T.preview_shopping_list("2030-01-01", "2030-01-02", recipe_ids=[r2["id"], r2["id"]])
+    assert [i["qty"] for i in avulsa["items"] if i["name"] == "Cenoura"] == [2.0]  # receita inteira uma vez
+    so_avulsa = T.preview_shopping_list("2027-03-01", "2027-03-07", recipe_ids=[r2["id"]], include_planned=False)
+    assert {i["name"] for i in so_avulsa["items"]} == {"arroz", "Cenoura"}  # sem as refeições planejadas
+    assert T.preview_shopping_list("2027-03-07", "2027-03-01")["status"] == "error"
+    assert T.preview_shopping_list("2027-01-01", "2027-06-01")["status"] == "error"
+
+    assert T.send_shopping_to_nami([])["status"] == "error"
+
+
+def _nami_falsa(monkeypatch, listas):
+    """Simula a Nami: devolve as listas ativas dadas e registra o que foi chamado."""
+    from agents.nami import tools_shopping as nami
+
+    chamadas = []
+    monkeypatch.setattr(nami, "list_shopping_lists", lambda status="ativa": {"status": "ok", "lists": listas})
+    monkeypatch.setattr(nami, "create_shopping_list", lambda name: chamadas.append(("criar", name)) or {"status": "ok", "id": "novo"})
+    monkeypatch.setattr(nami, "add_shopping_items", lambda items, list_id="", list_name="": chamadas.append(("add", items, list_id)) or {
+        "status": "ok", "list_name": "Mercado", "items": [{"name": "x"}], "message": "ok"})
+    return chamadas
+
+
+def test_ponte_nami_usa_igualdade_exata_e_une_unidades(monkeypatch):
+    # "Mercado do mês" existe, mas "Mercado" não: não pode cair no prefixo; cria e usa o id novo.
+    chamadas = _nami_falsa(monkeypatch, [{"id": "m2", "name": "Mercado do mês"}])
+    sent = T.send_shopping_to_nami([
+        {"name": "Arroz, integral", "qty": 2, "unit": "xícara"}, {"name": "arroz  integral", "qty": 500, "unit": "g"},
+        "Cenoura", "cenoura", {"name": "Sal"}])
+    assert sent["status"] == "ok"
+    assert chamadas[0] == ("criar", "Mercado")
+    assert chamadas[1] == ("add", "Arroz integral (2 xícara + 500g), Cenoura, Sal", "novo")
+
+    # Com "Mercado" já ativa (acento/caixa ignorados), usa o id dela sem criar nada.
+    chamadas = _nami_falsa(monkeypatch, [{"id": "m2", "name": "Mercado do mês"}, {"id": "m1", "name": "MERCADO"}])
+    T.send_shopping_to_nami(["Leite"])
+    assert chamadas == [("add", "Leite", "m1")]
+
+
+def test_nao_consegui_nao_baixa_e_a_baixa_so_acontece_uma_vez():
+    r = _nova_receita("Arroz atomico", "carboidrato")
+    T.add_freezer_stock(r["id"], 3)
+    # Não desceu nada: registra, mas o freezer fica como estava.
+    nao = T.log_meal("almoco", "x", portion_eaten="nao_consegui", day="2027-05-01", recipe_ids=[r["id"]])
+    assert nao["status"] == "ok" and nao["freezer_updates"] == [] and _porcoes(r["id"]) == 3
+    assert nao["meal"]["freezer_decremented"] is False
+    # Depois comeu um pouco: baixa agora, uma vez.
+    ok = T.update_meal(nao["meal"]["id"], portion_eaten="metade")
+    assert len(ok["freezer_updates"]) == 1 and _porcoes(r["id"]) == 2
+
+    # planejado -> consumido (baixa) -> planejado -> consumido: continua 1 baixa só.
+    plan = T.log_meal("janta", "y", status="planejado", day="2027-05-01", recipe_ids=[r["id"]])["meal"]["id"]
+    assert len(T.update_meal(plan, status="consumido")["freezer_updates"]) == 1 and _porcoes(r["id"]) == 1
+    assert T.update_meal(plan, status="planejado")["meal"]["freezer_decremented"] is True
+    assert T.update_meal(plan, status="consumido")["freezer_updates"] == [] and _porcoes(r["id"]) == 1
+
+
+def test_patch_do_freezer_rejeita_delta_e_quantidade_juntos():
+    r = _nova_receita("Freezer dupla", "proteina")
+    sid = T.add_freezer_stock(r["id"], 2)["item"]["id"]
+    res = T.update_freezer_stock_by_id(sid, delta=1, portions_available=5)
+    assert res["status"] == "error" and _porcoes(r["id"]) == 2
+
+
+def test_mensagem_da_importacao_nao_expoe_variavel_de_ambiente(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    res = T.import_recipe("Receita de arroz")
+    assert res["status"] == "error" and "GEMINI" not in res["message"]
+
+
+def test_api_da_fatia_2_exige_login_e_valida_contratos(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    cliente = TestClient(app)
+    rotas = [("get", "/api/maomao/recipes"), ("post", "/api/maomao/recipes"), ("post", "/api/maomao/recipes/import"),
+             ("post", "/api/maomao/recipes/seed"), ("patch", "/api/maomao/recipes/1"), ("delete", "/api/maomao/recipes/1"),
+             ("get", "/api/maomao/freezer"), ("post", "/api/maomao/freezer"), ("patch", "/api/maomao/freezer/1"),
+             ("post", "/api/maomao/shopping/preview"), ("post", "/api/maomao/shopping/send-nami")]
+    for metodo, caminho in rotas:
+        assert cliente.request(metodo.upper(), caminho, json={}).status_code in (401, 403), (metodo, caminho)
+
+    app.dependency_overrides[require_user] = lambda: {"user": "teste"}
+    try:
+        # Receita: cria, edita só um campo, valida erro e arquiva.
+        criada = cliente.post("/api/maomao/recipes", json={
+            "name": "API receita", "category": "proteina", "ingredients": [{"name": "Frango", "qty": 1, "unit": "kg"}]})
+        assert criada.status_code == 200
+        rid = criada.json()["recipe"]["id"]
+        assert cliente.post("/api/maomao/recipes", json={"name": "x", "category": "nada"}).status_code == 400
+        assert cliente.patch(f"/api/maomao/recipes/{rid}", json={"texture_note": "macia"}).json()["recipe"]["texture_note"] == "macia"
+        assert cliente.get("/api/maomao/recipes?safe_only=true&category=proteina").status_code == 200
+
+        # Importação recusa link; seed responde ok.
+        assert cliente.post("/api/maomao/recipes/import", json={"text_or_url": "https://x.com"}).status_code == 400
+        assert cliente.post("/api/maomao/recipes/seed").json()["status"] == "ok"
+
+        # Freezer: lote, ajuste -1 e lista com alertas.
+        lote = cliente.post("/api/maomao/freezer", json={"recipe_id": rid, "portions_available": 3})
+        assert lote.status_code == 200
+        sid = lote.json()["item"]["id"]
+        assert cliente.patch(f"/api/maomao/freezer/{sid}", json={"delta": -1}).json()["item"]["portions_available"] == 2
+        assert cliente.patch(f"/api/maomao/freezer/{sid}", json={"delta": 1, "portions_available": 9}).status_code == 400
+        assert cliente.patch("/api/maomao/freezer/999999", json={"delta": 1}).status_code == 400
+        frz = cliente.get("/api/maomao/freezer").json()
+        assert "items" in frz and "low_safe_alerts" in frz
+
+        # Refeição com recipe_ids dá baixa pela API.
+        meal = cliente.post("/api/maomao/meals", json={"block": "almoco", "day": "2026-12-23", "recipe_ids": [rid]})
+        assert meal.status_code == 200 and meal.json()["meal"]["recipe_ids"] == [rid]
+        assert _porcoes(rid) == 1
+        plan = cliente.post("/api/maomao/meals", json={"block": "janta", "day": "2026-12-23", "status": "planejado", "recipe_ids": [rid]}).json()["meal"]
+        assert cliente.patch(f"/api/maomao/meals/{plan['id']}", json={"status": "consumido"}).status_code == 200
+        assert _porcoes(rid) == 0
+
+        # Compras: prévia e envio (Nami simulada).
+        assert cliente.post("/api/maomao/shopping/preview", json={"recipe_ids": [rid]}).json()["items"][0]["name"] == "Frango"
+        assert cliente.post("/api/maomao/shopping/preview", json={"start_date": "lixo"}).status_code == 400
+        assert cliente.post("/api/maomao/shopping/send-nami", json={"items": []}).status_code == 400
+        assert cliente.delete(f"/api/maomao/recipes/{rid}").json() == {"ok": True}
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+def test_ponte_nami_une_unidades_tambem_em_texto_solto_do_mcp(monkeypatch):
+    chamadas = _nami_falsa(monkeypatch, [{"id": "m1", "name": "Mercado"}])
+    T.send_shopping_to_nami(["Arroz 2 xícaras", "Arroz 500g", "Leite"])
+    assert chamadas == [("add", "Arroz (2 xícaras + 500g), Leite", "m1")]
