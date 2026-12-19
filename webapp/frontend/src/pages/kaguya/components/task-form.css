@@ -1,0 +1,723 @@
+.kn-tf .ds-field > .ds-seg {
+  display: flex;
+}
+.kn-tf .stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+.kn-tf .pair,
+.kn-tf .dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+.kn-tf .kind {
+  grid-template-columns: 1fr 1.9fr;
+}
+.kn-tf .dates {
+  grid-template-columns: minmax(0, 1fr) 102px;
+  gap: var(--ds-space-1);
+}
+.kn-tf .dates > :only-child {
+  grid-column: span 2;
+}
+.kn-tf .dates .ds-datebtn {
+  padding-inline: var(--ds-space-2);
+}
+.kn-tf .ds-seg button {
+  flex: 1;
+  padding-inline: var(--ds-space-2);
+}
+.kn-tf h3 {
+  margin: 0;
+  font-size: var(--ds-text-lg);
+}
+.kn-tf section h3 {
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-line);
+}
+.kn-tf aside {
+  border-left: 1px solid var(--ds-line);
+  padding-left: var(--ds-space-5);
+  min-width: 0;
+}
+.kn-tf summary,
+.kn-tf .day,
+.kn-tf .sub {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-md);
+}
+.kn-tf summary,
+.kn-tf .day {
+  cursor: pointer;
+  min-height: 48px;
+  list-style: none;
+  font-weight: 500;
+}
+.kn-tf summary svg:last-child,
+.kn-tf .day button {
+  margin-left: auto;
+}
+.kn-tf details {
+  border-bottom: 1px solid var(--ds-line-2);
+}
+.kn-tf details[open] summary {
+  color: var(--ds-accent);
+}
+.kn-tf details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.kn-tf details .stack {
+  padding-bottom: var(--ds-space-4);
+}
+.kn-tf .ds-dp,
+.kn-tf .ds-lp-list {
+  background: var(--ds-card);
+}
+.kn-tf .dest {
+  position: relative;
+}
+.kn-tf .route,
+.kn-tf .route button,
+.kn-tf .entry,
+.kn-tf .cols strong,
+.kn-tf .backList,
+.kn-tf .find {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.kn-tf .route {
+  background: var(--ds-card);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-r-sm);
+  color: var(--ds-ink-4);
+  gap: 0;
+}
+.kn-tf .route button {
+  flex: 1;
+  min-width: 0;
+  color: var(--ds-ink-1);
+  text-align: left;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  font-weight: 600;
+  border-radius: var(--ds-r-sm);
+}
+.kn-tf .route button svg:first-child {
+  color: var(--ds-accent);
+}
+.kn-tf .route button svg:last-child,
+.kn-tf .entry svg:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--ds-ink-3);
+}
+.kn-tf .route span {
+  overflow-wrap: anywhere;
+}
+.kn-tf .dest small {
+  display: block;
+  font-size: var(--ds-text-sm);
+  font-weight: 500;
+  color: var(--ds-ink-3);
+}
+.kn-tf .pick {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: var(--ds-z-popover);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  background: var(--ds-card);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-r-md);
+  box-shadow: var(--ds-shadow-lg);
+  overflow: hidden;
+}
+.kn-tf .lists,
+.kn-tf .cols {
+  padding: var(--ds-space-3);
+  min-width: 0;
+}
+.kn-tf .cols {
+  border-left: 1px solid var(--ds-line);
+  background: var(--ds-paper);
+}
+.kn-tf .find {
+  position: relative;
+  margin-bottom: var(--ds-space-2);
+}
+.kn-tf .find svg {
+  position: absolute;
+  left: 10px;
+  color: var(--ds-ink-3);
+  z-index: 1;
+}
+.kn-tf .find .ds-input {
+  padding-left: 34px;
+  font-size: var(--ds-text-sm);
+  background: var(--ds-paper);
+  box-shadow: none;
+}
+.kn-tf .items {
+  max-height: 270px;
+  overflow: auto;
+}
+.kn-tf .entry,
+.kn-tf .cols strong,
+.kn-tf .backList {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 var(--ds-space-2);
+  border-radius: var(--ds-r-xs);
+  text-align: left;
+}
+.kn-tf .pick small {
+  padding: var(--ds-space-2);
+}
+.kn-tf .cols strong {
+  font-size: var(--ds-text-lg);
+}
+.kn-tf .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--ds-r-pill);
+}
+.kn-tf .entry:hover,
+.kn-tf .route button:hover {
+  background: var(--ds-card-2);
+}
+.kn-tf .entry.sel,
+.kn-tf .entry.sel svg:last-child,
+.kn-tf .route button[aria-expanded='true'] {
+  color: var(--ds-accent);
+}
+.kn-tf .entry.sel {
+  background: var(--ds-accent-tint);
+  font-weight: 600;
+}
+.kn-tf .backList {
+  display: none;
+}
+@container taskform (max-width:520px) {
+  .kn-tf .ds-seg {
+    flex-wrap: nowrap;
+  }
+  .kn-tf .ds-seg button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 2px;
+  }
+  .kn-tf .ds-seg-l {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container taskform (max-width:480px) {
+  .kn-tf .route button {
+    padding: var(--ds-space-2);
+    font-size: var(--ds-text-sm);
+  }
+  .kn-tf .route button svg:first-child {
+    display: none;
+  }
+  .kn-tf .pick {
+    grid-template-columns: 1fr;
+  }
+  .kn-tf .pick.second .lists,
+  .kn-tf .pick:not(.second) .cols {
+    display: none;
+  }
+  .kn-tf .backList {
+    display: flex;
+    color: var(--ds-accent);
+  }
+  .kn-tf .entry {
+    min-height: 44px;
+  }
+  .kn-tf .cols {
+    border: 0;
+    background: var(--ds-card);
+  }
+  .kn-tf .items {
+    max-height: 220px;
+  }
+}
+.kn-tf .dest button {
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+}
+.kn-tf .dest .entry.sel {
+  background: var(--ds-accent-tint);
+}
+.kn-tf .dest .entry:hover,
+.kn-tf .dest .route button:hover {
+  background: var(--ds-card-2);
+}
+.kn-tf .dest button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -2px;
+}
+.kn-tf .dest .items {
+  max-height: 250px;
+}
+.kn-tf .dest .cols .entry {
+  min-height: 42px;
+}
+@container taskform (max-width:480px) {
+  .kn-tf .dest .items {
+    max-height: 220px;
+  }
+  .kn-tf .dest .cols .entry {
+    min-height: 44px;
+  }
+}
+.kn-tf .clearable {
+  position: relative;
+  min-width: 0;
+}
+.kn-tf .clearable > .ds-iconbtn {
+  position: absolute;
+  right: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 28px;
+}
+.kn-tf .clearable:has(.ds-iconbtn) .ds-datebtn {
+  padding-right: 26px;
+}
+.kn-tf .dates {
+  grid-template-columns: minmax(0, 1fr) 110px;
+}
+.kn-tf .rem {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 72px minmax(0, 1fr) 28px;
+  gap: 6px;
+}
+.kn-tf .rem > * {
+  min-width: 0;
+}
+.kn-tf .sub .ds-input {
+  min-width: 0;
+}
+.kn-tf .recognized {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kn-tf .recognized span,
+.kn-tf summary small {
+  color: var(--ds-accent);
+  background: var(--ds-accent-tint);
+  border-radius: var(--ds-r-pill);
+  padding: 2px 7px;
+}
+.kn-tf aside .stack {
+  gap: 8px;
+}
+.kn-tf aside .clearable .ds-dp {
+  left: auto;
+  right: 0;
+}
+.kn-tf aside .ds-field .ds-input,
+.kn-tf aside .ds-select,
+.kn-tf .rem .ds-input {
+  height: 36px;
+}
+.kn-tf aside summary,
+.kn-tf .day {
+  min-height: 42px;
+}
+.kn-tf aside details .stack {
+  padding-bottom: 10px;
+}
+.kn-tf .kid .handle,
+.kn-tf .kid,
+.kn-tf .meta,
+.kn-tf .meta span {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.kn-tf .kid .handle,
+.kn-tf .kid .openKid {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+}
+.kn-tf .kid {
+  position: relative;
+  min-height: 60px;
+  border-bottom: 1px solid var(--ds-line-2);
+  gap: 5px;
+}
+.kn-tf .kid .handle {
+  touch-action: none;
+  cursor: grab;
+  color: var(--ds-ink-4);
+  height: 44px;
+}
+.kn-tf .openKid {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ds-text-md);
+  font-weight: 600;
+  color: var(--ds-ink-1);
+}
+.kn-tf .openKid:hover {
+  color: var(--ds-accent);
+}
+.kn-tf .meta {
+  font-weight: 400;
+  font-size: var(--ds-text-xs);
+  color: var(--ds-ink-3);
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.kn-tf .meta span {
+  gap: 3px;
+}
+.kn-tf .completed .openKid {
+  text-decoration: line-through;
+}
+.kn-tf .moving {
+  background: var(--ds-card);
+  z-index: 3;
+  box-shadow: var(--ds-shadow-md);
+}
+.kn-tf .detailsTitle {
+  margin-top: var(--ds-space-4);
+}
+.kn-tf details[open] .completed:not([open]) summary svg:last-child {
+  transform: none;
+}
+.kn-tf details[open] .completed:not([open]) summary {
+  color: var(--ds-ink-3);
+}
+.kn-tf .meta {
+  gap: 6px;
+}
+.kn-tf .strip button,
+.kn-tf .tick {
+  --tone: var(--ds-ink-4);
+}
+.kn-tf .priority button:nth-child(2),
+.kn-tf .tick[data-p='Baixa'],
+.kn-tf .effort button:nth-child(3),
+.kn-tf [data-effort='2'] {
+  --tone: var(--ds-accent);
+}
+.kn-tf .priority button:nth-child(3),
+.kn-tf .tick[data-p='Média'] {
+  --tone: color-mix(in oklab, var(--ds-star), var(--ds-warn) 32%);
+}
+.kn-tf .priority button:nth-child(4),
+.kn-tf .tick[data-p='Alta'] {
+  --tone: var(--ds-danger);
+}
+.kn-tf .effort button:nth-child(2),
+.kn-tf [data-effort='1'] {
+  --tone: var(--ds-success);
+}
+.kn-tf .effort button:nth-child(4),
+.kn-tf [data-effort='3'] {
+  --tone: var(--ds-editor-ink-purple);
+}
+.kn-tf .strip button {
+  position: relative;
+  padding-block: 7px 10px;
+}
+.kn-tf .strip button::after {
+  position: absolute;
+  content: '';
+  bottom: 4px;
+  inset-inline: 26%;
+  height: 3px;
+  border-radius: var(--ds-r-pill);
+  background: var(--tone);
+  opacity: 0.46;
+  transition:
+    opacity var(--ds-dur-1),
+    inset var(--ds-dur-1);
+}
+.kn-tf .strip button.ds-on::after {
+  opacity: 1;
+  inset-inline: 18%;
+}
+.kn-tf .strip button:hover::after {
+  opacity: 0.9;
+}
+.kn-tf .strip button.ds-on {
+  background: color-mix(in oklab, var(--tone) 6%, transparent);
+}
+.kn-tf .tick {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-width: 30px;
+  min-height: 40px;
+}
+.kn-tf .tick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.kn-tf .tick > span {
+  border: 1.6px solid color-mix(in oklab, var(--tone) 82%, var(--ds-card));
+  background: color-mix(in oklab, var(--tone) 8%, var(--ds-card));
+  height: 20px;
+  width: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ds-r-xs);
+  color: var(--ds-card);
+  transition: background var(--ds-dur-1);
+}
+.kn-tf .tick svg {
+  opacity: 0;
+  stroke-width: 3;
+}
+.kn-tf .tick:hover svg {
+  opacity: 0.5;
+  color: var(--tone);
+}
+.kn-tf .tick input:focus-visible + span {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 3px;
+}
+.kn-tf .tick input:checked + span {
+  background: var(--ds-success);
+  border-color: var(--ds-success);
+}
+.kn-tf .tick input:checked + span svg {
+  opacity: 1;
+  color: var(--ds-card);
+}
+.kn-tf .meta [data-effort]::before {
+  content: '';
+  display: inline-block;
+  background: var(--tone);
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ds-r-pill);
+  margin-inline: 3px 1px;
+}
+.kn-tf .kid .handle {
+  color: var(--ds-ink-4);
+}
+.kn-tf .completed .openKid {
+  color: var(--ds-ink-3);
+  font-weight: 400;
+}
+.kn-tf .completed[open] > summary {
+  color: var(--ds-success);
+}
+@container taskform (max-width:480px) {
+  .kn-tf .tick {
+    min-width: 34px;
+    min-height: 44px;
+  }
+  .kn-tf .tick > span {
+    width: 22px;
+    height: 22px;
+  }
+}
+.kn-tf .locations .ds-seg button:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--ds-accent);
+}
+.kn-tf :is(.locations, .classify) .ds-seg button {
+  padding-inline: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.kn-tf :is(.locations, .classify) .ds-seg-l {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.kn-tf .addPlace {
+  display: flex;
+  gap: var(--ds-space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.kn-tf .addPlace .ds-input {
+  flex: 1;
+  min-width: 160px;
+}
+.kn-tf .locations.many .ds-seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-radius: var(--ds-r-md);
+}
+.kn-tf .locations.many .ds-seg::before {
+  display: none;
+}
+.kn-tf .locations.many .ds-seg button.ds-on {
+  background: var(--ds-card);
+  box-shadow: var(--ds-shadow-md);
+}
+@container taskform (max-width:480px) {
+  .kn-tf :is(.classify, .locations) .ds-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-radius: var(--ds-r-md);
+  }
+  .kn-tf :is(.classify, .locations) .ds-seg::before {
+    display: none;
+  }
+  .kn-tf :is(.classify, .locations) .ds-seg button.ds-on {
+    background: var(--ds-card);
+    box-shadow: var(--ds-shadow-md);
+  }
+  .kn-tf .addPlace .ds-input {
+    flex-basis: 100%;
+  }
+}
+.kn-tf .kn-tf-fields,
+.kn-tf .kn-tf-side {
+  container: taskform / inline-size;
+  min-width: 0;
+}
+.kn-tf .kn-tf-side {
+  display: block;
+}
+.kn-tf .kn-flag-1 {
+  color: var(--ds-accent);
+}
+.kn-tf .kn-flag-2 {
+  color: var(--ds-warn);
+}
+.kn-tf .kn-flag-3 {
+  color: var(--ds-danger);
+}
+.kn-tf .handle {
+  border: 0;
+  background: transparent;
+}
+.kn-tf .kn-tf-side .ds-dp {
+  left: auto;
+  right: 0;
+}
+.kn-tf .cols {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.kn-tf .entry {
+  overflow-wrap: anywhere;
+}
+.kn-tf .kn-quick-i {
+  flex-wrap: wrap;
+}
+.kn-tf .kn-quick-i .ds-seg {
+  width: 100%;
+}
+.kn-tf .dates .ds-anchor {
+  min-width: 0;
+}
+.kn-tf .clearable > .ds-iconbtn {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.kn-tf .ds-field .ds-anchor {
+  width: 100%;
+}
+.kn-tf .day {
+  justify-content: space-between;
+}
+.kn-tf .ds-seg-l {
+  white-space: normal;
+}
+.kn-tf .entry small {
+  padding: 0;
+  margin-left: auto;
+}
+.kn-tf .ds-seg button {
+  min-width: 0;
+}
+.kn-tf .addPlace {
+  margin-top: var(--ds-space-2);
+}
+@container taskform (max-width:510px) {
+  .kn-tf .kind,
+  .kn-tf .datesRow {
+    grid-template-columns: 1fr;
+  }
+  .kn-tf .dates .ds-dp {
+    left: 0;
+    right: auto;
+  }
+  .kn-tf .ds-seg button {
+    padding-inline: 2px;
+  }
+}
+@container ds-frame (max-width:870px) {
+  .kn-tf.kn-tf-wide {
+    display: block;
+  }
+  .kn-tf .kn-tf-side {
+    border: 0;
+    padding: 0;
+    margin-top: var(--ds-space-4);
+  }
+}
+.kn-tf.kn-tf-narrow .kn-tf-side {
+  border: 0;
+  padding: 0;
+}
+@container ds-frame (min-width:871px) {
+  .kn-tf.kn-tf-wide {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  }
+}
+.ds-m-b > .kn-panel-b:has(.kn-tf) {
+  overflow: visible;
+  padding: 0;
+}
+.kn-tf .kn-due {
+  align-self: flex-start;
+}
+@media (max-width: 640px) {
+  .ds-m-h:has(.kn-modal-extra) h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .ds-m-h:has(.kn-modal-extra),
+  .ds-m-h .kn-modal-extra {
+    gap: var(--ds-space-1);
+  }
+  .kn-modal-extra .ds-seg button {
+    padding-inline: var(--ds-space-1);
+  }
+  .ds-m-f .kn-nt-hint {
+    display: none;
+  }
+}
+@container taskform (max-width:360px) {
+  .kn-tf :is(.classify, .locations, .locations.many) .ds-seg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -68,6 +68,7 @@ describe('Painel — propriedades extras', () => {
 
   it('marcar horário cria o bloco no dia do vencimento e tirar libera', async () => {
     const user = await open()
+    await user.click(screen.getByText('Bloco no calendário'))
     await user.click(await screen.findByRole('button', { name: 'Marcar horário' }))
     await waitFor(() => expect(api.setTimeBlock).toHaveBeenCalled())
     const body = api.setTimeBlock.mock.calls[0][1]
@@ -103,14 +104,15 @@ describe('Painel — propriedades extras', () => {
 
   it('coluna do quadro e local gravam; sem quadro a coluna nem aparece', async () => {
     const user = await open()
-    await user.selectOptions(await screen.findByLabelText('Coluna do quadro'), '10')
+    await user.click(await screen.findByRole('button',{name:'Coluna do Kanban'}))
+    await user.click(await screen.findByRole('button',{name:'A fazer'}))
     await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { column_id: 10 }))
-    await user.selectOptions(screen.getByLabelText('Onde (@)'), '3')
+    await user.click(screen.getByRole('button',{name:'casa'}))
     await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { context_id: 3 }))
     cleanup()
     api.sidebar.mockResolvedValue({ groups: [], projects: [{ id: 1, name: 'Casa', group_id: null, color: null, icon: null, is_inbox: false, position: 1, has_board: false, open_count: 1, context: 'personal' }], filters: [] })
     await open()
-    expect(screen.queryByLabelText('Coluna do quadro')).toBeNull()
+    expect(screen.queryByLabelText('Coluna do Kanban')).toBeNull()
   })
 
   it('série recorrente: sem campo de modo; "Termina após N vezes" regrava a regra em data fixa', async () => {
@@ -131,11 +133,12 @@ describe('Painel — pessoas (Komi)', () => {
     await user.click(await screen.findByRole('option', { name: /Ana Souza/ }))
     await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { person_ids: ['p-joao', 'p-ana'] }))
     await user.click(screen.getByRole('button', { name: 'Remover João Lima' }))
-    await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { person_ids: [] }))
+    await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { person_ids: ['p-ana'] }))
   })
 
   it('pessoa nova é cadastrada na Komi e já vinculada', async () => {
     const user = await open()
+    await user.click(screen.getAllByText('Pessoas')[0])
     await user.type(await screen.findByLabelText('Buscar pessoa'), 'Carla')
     await user.click(await screen.findByRole('button', { name: /Cadastrar/ }))
     await waitFor(() => expect(api.createPerson).toHaveBeenCalledWith('Carla'))
@@ -145,7 +148,7 @@ describe('Painel — pessoas (Komi)', () => {
   it('aguardando: escolhe de quem se espera e limpa', async () => {
     api.getTask.mockResolvedValue(base({ gtd_status: 'waiting', waiting_person_id: 'p-ana' }))
     const user = await open()
-    const field = (await screen.findByText('Aguardando resposta de')).closest('.ds-field')!
+    const field = (await screen.findByText('Para quem?')).closest('.ds-field')!
     expect(await within(field as HTMLElement).findByText('Ana Souza')).toBeTruthy()
     await user.click(within(field as HTMLElement).getByRole('button', { name: 'Remover Ana Souza' }))
     await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(7, { waiting_person_id: null }))

@@ -68,7 +68,7 @@ describe('Nova tarefa — formulário completo', () => {
   it('tem tipo, prioridade, data, duração, repetição, etiquetas, pessoas, GTD, local, notas e subtarefas', async () => {
     const user = await shell()
     const dlg = await openNew(user)
-    for (const name of ['Título', 'Tipo', 'Prioridade', 'Data', 'Duração', 'Repete', 'Etiquetas', 'Classificação GTD', 'Onde (@)', 'Notas', 'Nova subtarefa']) {
+    for (const name of ['Título', 'Tipo', 'Prioridade', 'Data inicial', 'Duração', 'Repete', 'Etiquetas', 'Classificação', 'Local (@)', 'Descrição', 'Nova subtarefa']) {
       expect(within(dlg).getAllByLabelText(name).length, name).toBeGreaterThan(0)
     }
     expect(within(dlg).getByRole('button', { name: 'Lista' })).toBeTruthy()
@@ -91,9 +91,10 @@ describe('Nova tarefa — formulário completo', () => {
     await user.click(within(within(dlg).getByRole('group', { name: 'Tipo' })).getByRole('button', { name: 'Evento' }))
     await user.click(within(within(dlg).getByRole('group', { name: 'Prioridade' })).getByRole('button', { name: 'Média' }))
     await user.selectOptions(within(dlg).getByLabelText('Duração'), '45')
-    await user.selectOptions(within(dlg).getByLabelText('Onde (@)'), '3')
-    await user.selectOptions(within(dlg).getByLabelText('Classificação GTD'), 'someday')
+    await user.click(within(dlg).getByRole('button', {name: 'casa'}))
+    await user.click(within(dlg).getByRole('button', {name: 'Algum dia'}))
     await user.click(within(dlg).getByRole('switch', { name: 'Colocar no Meu Dia' }))
+    await user.click(within(dlg).getByText('Subtarefas'))
     await user.type(within(dlg).getByLabelText('Nova subtarefa'), 'Comprar flores{Enter}')
     await user.click(within(dlg).getByRole('button', { name: 'Criar tarefa' }))
     await waitFor(() => expect(api.addToMyDay).toHaveBeenCalledWith(99))
@@ -106,6 +107,7 @@ describe('Nova tarefa — formulário completo', () => {
     const user = await shell()
     const dlg = await openNew(user)
     await user.type(within(dlg).getByLabelText('Título'), 'Dentista hoje')
+    await user.click(within(dlg).getByText('Bloco no calendário'))
     await user.click(within(dlg).getByRole('button', { name: 'Marcar horário' }))
     await user.click(within(dlg).getByRole('button', { name: 'Criar tarefa' }))
     await waitFor(() => expect(api.setTimeBlock).toHaveBeenCalled())
@@ -118,6 +120,7 @@ describe('Nova tarefa — formulário completo', () => {
     const user = await shell()
     const dlg = await openNew(user)
     await user.type(within(dlg).getByLabelText('Título'), 'Dentista hoje')
+    await user.click(within(dlg).getByText('Bloco no calendário'))
     await user.click(within(dlg).getByRole('button', { name: 'Marcar horário' }))
     await user.selectOptions(within(dlg).getByLabelText('Duração'), '120')
     await user.click(within(dlg).getByRole('button', { name: 'Criar tarefa' }))
@@ -170,12 +173,12 @@ describe('Detalhe da tarefa: ao lado ou no centro', () => {
 describe('Nova tarefa e Editar centralizado têm o mesmo layout', () => {
   const labelsOf = (root: HTMLElement) => [...root.querySelectorAll('.kn-tf-fields .ds-field > label, .kn-tf-fields .ds-field > .ds-flabel')].map((l) => l.textContent?.trim() ?? '')
 
-  it('campos à esquerda e notas à direita nos dois, na mesma ordem', async () => {
+  it('descrição logo após título e subtarefas à direita nos dois', async () => {
     const user = await shell()
     const dlg = await openNew(user)
     const novos = labelsOf(dlg)
     expect(dlg.querySelector('.kn-tf-wide > .kn-tf-fields')).toBeTruthy()
-    expect(dlg.querySelector('.kn-tf-wide > .kn-tf-side')?.textContent).toContain('Notas')
+    expect(dlg.querySelector('.kn-tf-wide > .kn-tf-side')?.textContent).toContain('Subtarefas')
     cleanup()
 
     localStorage.setItem('ds:prefs:kaguya', JSON.stringify({ detailMode: 'center' }))
@@ -183,10 +186,41 @@ describe('Nova tarefa e Editar centralizado têm o mesmo layout', () => {
     const edit = await screen.findByRole('dialog', { name: 'Tarefa' })
     await within(edit).findByLabelText('Título')
     const editar = labelsOf(edit)
-    expect(edit.querySelector('.kn-tf-wide > .kn-tf-side')?.textContent).toContain('Notas')
+    expect(edit.querySelector('.kn-tf-wide > .kn-tf-side')?.textContent).toContain('Subtarefas')
 
+    expect(novos.slice(0,2)).toEqual(['Título','Descrição'])
+    expect(editar.slice(0,2)).toEqual(['Título','Descrição'])
     const comuns = novos.filter((l) => editar.includes(l))
     expect(comuns.length).toBeGreaterThan(8)
     expect(editar.filter((l) => novos.includes(l))).toEqual(comuns)
+  })
+})
+
+describe('Fila de criação do formulário compartilhado', () => {
+  it('retoma uma falha parcial sem duplicar a tarefa e inclui a subtarefa pendente', async () => {
+    const { draft, creationPlan } = await import('../lib/taskForm')
+    const root = draft({ title: 'Entrega !alta' })
+    root.fields.context_id = 9
+    root.pending = 'Revisar'
+    api.createTask.mockResolvedValueOnce({ id: 81 }).mockResolvedValueOnce({ id: 82 })
+    api.updateTask.mockRejectedValueOnce(new Error('Sem conexão')).mockResolvedValueOnce({})
+    const plan = creationPlan(root, [], 2)
+    await expect(plan.run()).rejects.toThrow('Sem conexão')
+    expect(plan.partial).toBe(true)
+    await expect(plan.run()).resolves.toBe(81)
+    expect(api.createTask).toHaveBeenCalledTimes(2)
+    expect(api.createTask).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Revisar', parent_id: 81 }))
+  })
+
+  it('respeita o horário apagado e envia lembretes independentes quando há hora', async () => {
+    const { draft, draftValues, creationPlan } = await import('../lib/taskForm')
+    const root = draft({ title: 'Entrega amanhã 17h' })
+    root.fields.due_time = null
+    expect(draftValues(root, []).due_time).toBeNull()
+    root.fields.due_time = '15:00'
+    root.fields.reminder_leads_min = [60, 10, 0]
+    api.createTask.mockResolvedValueOnce({ id: 81 })
+    await creationPlan(root, [], 2).run()
+    expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({ due_time: '15:00', reminder_leads_min: [60, 10, 0] }))
   })
 })

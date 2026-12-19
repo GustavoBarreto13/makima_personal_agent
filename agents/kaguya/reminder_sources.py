@@ -30,41 +30,41 @@ _KOMI_LOOKAHEAD_DAYS = 28
 
 
 def collect_tasks(now: datetime) -> list[eng.Reminder]:
-    """Tarefas e eventos com horário (ou bloco de tempo) que acontecem de ontem a amanhã.
+    """Tarefas e eventos com horário (ou bloco de tempo) que acontecem de ontem aos próximos sete dias.
 
     Só entram pendências reais do usuário (``chargeable_sql``: Homolog/Blocked/Backlog e GTD
     aguardando/algum dia não avisam), de lista não arquivada e já "iniciadas" (``start_date``).
-    A janela ontem→amanhã cobre avisos com antecedência de até 1 dia e a virada da meia-noite.
+    A janela cobre avisos com antecedência de até 7 dias e a virada da meia-noite.
     """
     # Converte para o fuso de São Paulo porque due_date e start_date são datas civis locais.
     hoje = now.astimezone(SP_TZ).date()
     rows = run_select(
         f"""
-        SELECT t.id, t.title, t.type, t.due_date, t.due_time, t.start_at, t.reminder_lead_min,
+        SELECT t.id, t.title, t.type, t.due_date, t.due_time, t.start_at, t.reminder_lead_min, t.reminder_leads_min,
                p.name AS project_name
         FROM tasks t
         JOIN task_projects p ON p.id = t.project_id
         LEFT JOIN task_columns c ON c.id = t.column_id
-        WHERE t.parent_id IS NULL
+        WHERE (t.parent_id IS NULL OR t.reminder_leads_min IS NOT NULL OR t.reminder_lead_min >= 0)
           AND t.deleted_at IS NULL
           AND t.completed_at IS NULL
           AND p.archived_at IS NULL
           AND {chargeable_sql()}
           AND (t.start_date IS NULL OR t.start_date <= %(hoje)s)
           AND (
-                (t.due_date BETWEEN %(ontem)s AND %(amanha)s AND t.due_time IS NOT NULL)
+                (t.due_date BETWEEN %(ontem)s AND %(limite)s AND t.due_time IS NOT NULL)
              OR (t.start_at >= %(ini)s AND t.start_at < %(fim)s)
           )
         """,
         {
             "hoje": hoje,
             "ontem": hoje - timedelta(days=1),
-            "amanha": hoje + timedelta(days=1),
+            "limite": hoje + timedelta(days=7),
             "ini": now - timedelta(days=1),
-            "fim": now + timedelta(days=2),
+            "fim": now + timedelta(days=8),
         },
     )
-    return [r for r in (eng.task_reminder(row) for row in rows) if r is not None]
+    return [r for row in rows for r in eng.task_reminders(row)]
 
 
 def collect_habits(now: datetime) -> list[eng.Reminder]:

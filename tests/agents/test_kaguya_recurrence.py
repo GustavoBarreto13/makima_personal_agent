@@ -488,12 +488,14 @@ def test_int_next_occurrence_clones_subtask_estimate_and_tags(inbox_id):
     """Spec 075: subtarefas clonadas mantêm estimativa e tags."""
     tid = T.create_task("rotina", project_id=inbox_id, due_date="2026-06-05",
                         recurrence={"rrule": R.build_rrule("DAILY"), "mode": "fixed"})["id"]
-    sid = T.create_task("alongar", project_id=inbox_id, parent_id=tid, tags=["corpo"])["id"]
+    sid = T.create_task("alongar", project_id=inbox_id, parent_id=tid, tags=["corpo"],
+                        due_date="2026-06-05", due_time="09:00", effort=2, reminder_leads_min=[15, 0])["id"]
     T.update_task(sid, duration_min=10)
 
     nid = T.complete_task(tid, cascade=True)["generated_task_id"]
     new_parent = next(t for t in T.list_tasks(inbox_id) if t["id"] == nid)
     sub = new_parent["subtasks"][0]
+    assert sub["reminder_leads_min"] == [15, 0] and sub["effort"] == 2
     assert sub["duration_min"] == 10 and [t["name"] for t in sub["tags"]] == ["corpo"]
 
 

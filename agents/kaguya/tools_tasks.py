@@ -69,7 +69,7 @@ _TASK_FIELDS = [
     # spec 088: hora informativa da Data fim, esforço do GTD (1 rápida, 2 média, 3 alta energia) e quem faz.
     "deadline_time", "effort", "executor",
     # Antecedência do aviso por push (minutos; NULL = padrão 10; 0 = na hora; -1 = sem aviso).
-    "reminder_lead_min",
+    "reminder_lead_min", "reminder_leads_min",
     "position", "completed_at", "deleted_at", "created_at", "updated_at",
 ]
 # Lista simples (sem alias) — para queries sem JOIN.
@@ -512,12 +512,12 @@ def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = 
     cur.execute(
         "SELECT project_id, title, description, type, priority, due_date, due_time, "
         "gtd_status, context_id, waiting_note, duration_min, goal_id, column_id, start_at, end_at, "
-        "series_id, reminder_lead_min, effort, executor FROM tasks WHERE id = %s",
+        "series_id, reminder_lead_min, effort, executor, reminder_leads_min FROM tasks WHERE id = %s",
         (task_id,),
     )
     (project_id, title, description, ttype, priority, due_date, due_time,
      gtd_status, context_id, waiting_note, duration_min, goal_id, old_column_id,
-     start_at, end_at, series_id, reminder_lead_min, effort, executor) = cur.fetchone()
+     start_at, end_at, series_id, reminder_lead_min, effort, executor, reminder_leads_min) = cur.fetchone()
     # Identidade da série: a 1ª geração batiza a ocorrência consumida; as seguintes só herdam. É o que
     # permite reconstruir o histórico de uma recorrente (antes cada ocorrência era uma linha solta).
     if series_id is None:
@@ -559,13 +559,13 @@ def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = 
         INSERT INTO tasks
             (project_id, column_id, parent_id, title, description, type, priority, due_date, due_time,
              position, gtd_status, context_id, waiting_note, duration_min, goal_id, start_at, end_at,
-             series_id, reminder_lead_min, effort, executor)
-        VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             series_id, reminder_lead_min, effort, executor, reminder_leads_min)
+        VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id
         """,
         (project_id, new_column, title, description, ttype, priority, nxt, due_time, position,
          gtd_status, context_id, waiting_note, duration_min, goal_id, new_start, new_end, series_id,
-         reminder_lead_min, effort, executor),
+         reminder_lead_min, effort, executor, reminder_leads_min),
     )
     new_id = cur.fetchone()[0]
 
@@ -596,22 +596,23 @@ def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = 
     while queue:
         old_parent, new_parent = queue.pop(0)
         cur.execute(
-            "SELECT id, title, description, type, priority, position, duration_min, due_date, due_time "
-            "FROM tasks WHERE parent_id = %s AND deleted_at IS NULL ORDER BY position, id",
+            "SELECT id, title, description, type, priority, position, duration_min, due_date, due_time, "
+            "reminder_lead_min, reminder_leads_min, effort, executor FROM tasks WHERE parent_id = %s AND deleted_at IS NULL ORDER BY position, id",
             (old_parent,),
         )
-        for old_id, s_title, s_desc, s_type, s_prio, s_pos, s_dur, s_due, s_due_time in cur.fetchall():
+        for (old_id, s_title, s_desc, s_type, s_prio, s_pos, s_dur, s_due, s_due_time,
+             s_lead, s_leads, s_effort, s_executor) in cur.fetchall():
             # Subtarefa com data acompanha o deslocamento da série; estimativa e tags são herdadas.
             s_new_due = s_due + shift if (s_due and shift is not None) else None
             cur.execute(
                 """
                 INSERT INTO tasks (project_id, parent_id, title, description, type, priority, position,
-                                   duration_min, due_date, due_time)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                   duration_min, due_date, due_time, reminder_lead_min, reminder_leads_min, effort, executor)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (project_id, new_parent, s_title, s_desc, s_type, s_prio, s_pos, s_dur, s_new_due,
-                 s_due_time if s_new_due else None),
+                 s_due_time if s_new_due else None, s_lead, s_leads, s_effort, s_executor),
             )
             new_child_id = cur.fetchone()[0]
             cur.execute(
@@ -1158,6 +1159,18 @@ def _check_reminder_lead(value) -> str | None:
     return None
 
 
+def _check_reminder_leads(values) -> str | None:
+    if values is None:
+        return None
+    if not isinstance(values, list) or any(
+        not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 10080 for v in values
+    ):
+        return "Cada lembrete deve estar entre 0 e 10080 minutos antes do horário."
+    if len(set(values)) != len(values):
+        return "Escolha horários diferentes para os lembretes."
+    return None
+
+
 _VALID_EFFORTS = (1, 2, 3)
 _VALID_EXECUTORS = ("me", "ai", "ai_me")
 
@@ -1197,6 +1210,7 @@ def create_task(
     effort: Optional[int] = None,
     executor: str = "me",
     deadline_time: Optional[str] = None,
+    reminder_leads_min: Optional[list[int]] = None,
 ) -> dict:
     """Cria uma tarefa (ou subtarefa) e a posiciona no fim da sua lista/escopo.
 
@@ -1239,6 +1253,7 @@ def create_task(
             ``""``). Usado exclusivamente pelo router do webapp para criação inline na árvore
             de tarefas — o agente Telegram nunca passa ``True`` e continua recebendo erro
             amigável se tentar criar uma tarefa sem título.
+        reminder_leads_min: Antecedências distintas em minutos (0 a 10080). Lista vazia desativa os avisos.
         reminder_lead_min: Quantos minutos ANTES do horário o app avisa por push (``due_time`` ou
             bloco de tempo). Omitido = padrão de 10 min; ``0`` = na hora; ``-1`` = não avisar. Tarefa
             só com data não tem aviso próprio (entra no resumo das 07:30).
@@ -1267,6 +1282,10 @@ def create_task(
         return {"status": "error", "message": "A hora do prazo exige a data fim."}
     if due_time and not due_date:
         return {"status": "error", "message": "Hora de vencimento exige uma data."}
+    if (erro := _check_reminder_leads(reminder_leads_min)) is not None:
+        return {"status": "error", "message": erro}
+    if reminder_leads_min is not None:
+        reminder_lead_min = reminder_leads_min[0] if reminder_leads_min else -1
     if (erro := _check_reminder_lead(reminder_lead_min)) is not None:
         return {"status": "error", "message": erro}
 
@@ -1368,14 +1387,14 @@ def create_task(
                 INSERT INTO tasks
                     (project_id, column_id, parent_id, title, description, type, priority,
                      due_date, due_time, position, reminder_lead_min, deadline,
-                     effort, executor, deadline_time)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     effort, executor, deadline_time, reminder_leads_min)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
                     resolved_project, resolved_column, parent_id, title.strip(),
                     description, type, priority, due_date, due_time, position, reminder_lead_min, deadline,
-                    effort, executor, deadline_time or None,
+                    effort, executor, deadline_time or None, reminder_leads_min,
                 ),
             )
             new_id = cur.fetchone()[0]
@@ -1436,6 +1455,7 @@ def update_task(
     effort: Optional[int] = _UNSET,
     executor: str = _UNSET,
     deadline_time: Optional[str] = _UNSET,
+    reminder_leads_min: Optional[list[int]] = _UNSET,
 ) -> dict:
     """Edita campos de uma tarefa; mover de lista aplica a regra da coluna do destino.
 
@@ -1481,6 +1501,7 @@ def update_task(
         follow_up_date: Quando cobrar uma tarefa "aguardando" (``YYYY-MM-DD``): no dia ela cai no
             Meu Dia. Omitido = não mexe; ``None`` = limpa.
         waiting_person_id: Pessoa (id da Komi) de quem se espera. Omitido = não mexe; ``None`` = limpa.
+        reminder_leads_min: Antecedências distintas em minutos (0 a 10080). Lista vazia desativa os avisos.
         reminder_lead_min: Minutos ANTES do horário em que o app avisa por push. Omitido = não mexe;
             ``None`` = volta ao padrão (10 min); ``0`` = na hora; ``-1`` = não avisar.
         effort: Esforço do GTD (spec 088): 1 rápida, 2 média, 3 alta energia. Omitido = não mexe;
@@ -1497,6 +1518,12 @@ def update_task(
         if (erro := _check_effort_executor(None if effort is _UNSET else effort,
                                            "me" if executor is _UNSET else executor)) is not None:
             return {"status": "error", "message": erro}
+    if reminder_leads_min is not _UNSET:
+        if (erro := _check_reminder_leads(reminder_leads_min)) is not None:
+            return {"status": "error", "message": erro}
+        reminder_lead_min = None if reminder_leads_min is None else (
+            reminder_leads_min[0] if reminder_leads_min else -1
+        )
     if reminder_lead_min is not _UNSET and (erro := _check_reminder_lead(reminder_lead_min)) is not None:
         return {"status": "error", "message": erro}
     # Validações dos campos enumerados.
@@ -1616,6 +1643,9 @@ def update_task(
             if reminder_lead_min is not _UNSET:
                 sets.append("reminder_lead_min = %(reminder_lead_min)s")
                 params["reminder_lead_min"] = reminder_lead_min
+                # Escritas antigas no campo único substituem a configuração múltipla.
+                sets.append("reminder_leads_min = %(reminder_leads_min)s")
+                params["reminder_leads_min"] = None if reminder_leads_min is _UNSET else reminder_leads_min
 
             # Estimativa de duração do Meu Dia (fatia 016).
             if duration_min is not _UNSET:
@@ -1667,7 +1697,7 @@ def update_task(
                 sets.append("deadline = %(deadline)s")
                 params["deadline"] = deadline
                 # Sem data fim, a hora do prazo cai junto (não existe hora sem data).
-                if deadline is None:
+                if deadline is None and deadline_time is _UNSET:
                     sets.append("deadline_time = NULL")
             if deadline_time is not _UNSET:
                 eff_end3 = deadline if deadline is not _UNSET else existing[4]

@@ -2,39 +2,48 @@
 // perde ao fechar. Cabeçalho (concluir, data, prioridade, Meu Dia), título, propriedades (lista, repetição, estimativa,
 // adiar), notas em Markdown editadas no lugar, subtarefas, etiquetas, GTD/aguardando, dependências e histórico.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, DatePicker, EmptyState, ErrorState, Icon, IconButton, Input, ListPicker, LoadingState, Menu, Modal, Select, SegmentedControl, TagInput, Toggle, Field, toast, confirm, MarkdownEditor,
-  type MentionSource,
+  Button,
+  EmptyState,
+  ErrorState,
+  Icon,
+  IconButton,
+  Input,
+  LoadingState,
+  Menu,
+  Modal,
+  Field,
+  toast,
+  confirm,
 } from '../../../design'
 import { fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import * as act from '../lib/actions'
 import { activityTime, describeActivity } from '../lib/activity'
-import { DURATIONS } from '../lib/durations'
-import { listOptions } from '../lib/listOptions'
-import { parseEnd, presetLabels, presetOf, ruleFor, withEnd, type RecurrencePreset } from '../lib/recurrence'
-import { deadlineInfo, dueInfo, PRIORITY_LABEL } from '../lib/taskView'
 import { useLoad } from '../lib/useLoad'
-import type { GtdStatus, Task, TaskExecutor } from '../types'
-import { EFFORT_OPTIONS, EXECUTOR_OPTIONS, effortFromSelect } from '../lib/taskFields'
-import { TaskFormLayout } from './TaskFormLayout'
-import { useTaskExtras, usePeople } from './TaskPanelExtras'
-
-// Opções do seletor GTD; valor vazio = tarefa ainda sem classificação.
-const GTD_OPTIONS: { value: GtdStatus | ''; label: string }[] = [
-  { value: '', label: 'Sem classificação' }, { value: 'next_action', label: 'Próxima ação' },
-  { value: 'waiting', label: 'Aguardando' }, { value: 'someday', label: 'Algum dia' },
-]
+import type { Task } from '../types'
+import { blockDuration, blockTimes, editValues, rememberColumn, type TaskValues } from '../lib/taskForm'
+import { TaskForm } from './TaskForm'
+import { TaskSubtasks } from './TaskSubtasks'
 
 /** Edita o texto da mensagem de erro do servidor sem expor "HTTP 400". */
 // Extrai uma mensagem de erro amigável sem expor códigos HTTP crus.
-const reason = (e: unknown) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar.')
+const reason = (e: unknown) =>
+  e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar.'
 
 /** Painel de detalhe da tarefa: lateral (`side`) ou em modal (`center`), com abas Detalhes e Histórico. */
 // Painel completo de visualização e edição instantânea de uma tarefa.
-export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: number; onClose: () => void; mode?: 'side' | 'center' }) {
+export function TaskDetailPanel({
+  taskId,
+  onClose,
+  mode = 'side',
+}: {
+  taskId: number
+  onClose: () => void
+  mode?: 'side' | 'center'
+}) {
   // Contexto global da Kaguya.
   const k = useKaguya()
   // Carrega os detalhes completos da tarefa selecionada.
@@ -51,23 +60,17 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
 
   const center = mode === 'center'
   // Moldura conforme o modo: modal no centro ou painel colado na lateral.
-  const frame = (children: ReactNode) => center
-    ? <Modal title="Tarefa" size="xl" onClose={onClose}>{children}</Modal>
-    : <aside className="kn-panel">{children}</aside>
+  const frame = (children: ReactNode) =>
+    center ? (
+      <Modal title="Tarefa" size="xl" onClose={onClose}>
+        {children}
+      </Modal>
+    ) : (
+      <aside className="kn-panel">{children}</aside>
+    )
   if (state.status === 'loading') return frame(<LoadingState variant="row" count={4} />)
   if (state.status === 'error') return frame(<ErrorState onRetry={retry} />)
   const task = state.data
-
-  // Grava só os campos alterados (PATCH); recarrega a tela e avisa o erro por toast, sem derrubar o painel.
-  const save = async (patch: Parameters<typeof kaguyaApi.updateTask>[1], okMsg?: string) => {
-    try {
-      await kaguyaApi.updateTask(task.id, patch)
-      k.reload()
-      if (okMsg) toast(okMsg, { tone: 'success' })
-    } catch (e) {
-      toast(reason(e), { tone: 'error' })
-    }
-  }
 
   // Controles do cabeçalho (concluir, abas, menu "mais", alternar lateral/centro); no modo centro vão para o cabeçalho do modal.
   const controls = (
@@ -84,7 +87,14 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
       </button>
       <div className="kn-panel-tabs" role="tablist" aria-label="Seções do detalhe">
         {(['detalhes', 'historico'] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'kn-on' : ''} onClick={() => setTab(t)}>
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={tab === t ? 'kn-on' : ''}
+            onClick={() => setTab(t)}
+          >
             {t === 'detalhes' ? 'Detalhes' : 'Histórico'}
           </button>
         ))}
@@ -97,9 +107,17 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
             onClose={() => setMenu(false)}
             items={[
               { id: 'focus', label: 'Focar nesta tarefa', onSelect: () => k.startFocus({ task }) },
-              { id: 'dup', label: 'Duplicar', onSelect: () => void act.duplicate({ reload: k.reload }, task).then((id) => id && k.openTask(id)) },
+              {
+                id: 'dup',
+                label: 'Duplicar',
+                onSelect: () => void act.duplicate({ reload: k.reload }, task).then((id) => id && k.openTask(id)),
+              },
               { id: 'tpl', label: 'Salvar como template…', onSelect: () => setTemplateName(task.title) },
-              { id: 'del', label: 'Excluir', onSelect: () => void act.deleteTasks({ reload: k.reload }, [task]).then((ok) => ok && onClose()) },
+              {
+                id: 'del',
+                label: 'Excluir',
+                onSelect: () => void act.deleteTasks({ reload: k.reload }, [task]).then((ok) => ok && onClose()),
+              },
             ]}
           />
         )}
@@ -119,28 +137,57 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
       size="sm"
       onClose={() => setTemplateName(null)}
       dirty={templateName !== task.title}
-      footer={<>
-        <Button variant="ghost" onClick={() => setTemplateName(null)}>Cancelar</Button>
-        <Button
-          variant="primary"
-          disabled={!templateName.trim()}
-          onClick={() => kaguyaApi.saveTaskTemplate(task.id, templateName.trim()).then(() => { toast('Template salvo.', { tone: 'success' }); setTemplateName(null) }).catch((e) => toast(reason(e), { tone: 'error' }))}
-        >Salvar</Button>
-      </>}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => setTemplateName(null)}>
+            Cancelar
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!templateName.trim()}
+            onClick={() =>
+              kaguyaApi
+                .saveTaskTemplate(task.id, templateName.trim())
+                .then(() => {
+                  toast('Template salvo.', { tone: 'success' })
+                  setTemplateName(null)
+                })
+                .catch((e) => toast(reason(e), { tone: 'error' }))
+            }
+          >
+            Salvar
+          </Button>
+        </>
+      }
     >
-      <Field label="Nome do template" hint="A tarefa, as subtarefas, as etiquetas e a estimativa entram; as datas viram deslocamentos em dias.">
+      <Field
+        label="Nome do template"
+        hint="A tarefa, as subtarefas, as etiquetas e a estimativa entram; as datas viram deslocamentos em dias."
+      >
         {(c) => <Input {...c} value={templateName} onChange={(e) => setTemplateName(e.target.value)} autoFocus />}
       </Field>
     </Modal>
   )
 
   // Conteúdo da aba escolhida (igual nos dois modos de moldura).
-  const body = tab === 'historico' ? <History taskId={task.id} /> : <Details task={task} save={save} wide={center} />
+  const body = tab === 'historico' ? <History taskId={task.id} /> : <Details key={task.id} task={task} wide={center} />
 
   if (center) {
     return (
       <>
-        <Modal title="Tarefa" size="xl" onClose={onClose} headerExtra={<div className="kn-modal-extra">{controls}</div>}>{body}</Modal>
+        <Modal
+          title="Tarefa"
+          size="xl"
+          onClose={onClose}
+          footer={
+            <Button variant="primary" onClick={onClose}>
+              Fechar
+            </Button>
+          }
+          headerExtra={<div className="kn-modal-extra">{controls}</div>}
+        >
+          {body}
+        </Modal>
         {templateModal}
       </>
     )
@@ -159,251 +206,162 @@ export function TaskDetailPanel({ taskId, onClose, mode = 'side' }: { taskId: nu
 
 /** Aba Detalhes: cada campo grava assim que muda (sem botão salvar). */
 // Formulário de campos editáveis da tarefa na aba Detalhes.
-function Details({ task, save, wide }: { task: Task; save: (p: Parameters<typeof kaguyaApi.updateTask>[1], ok?: string) => Promise<void>; wide?: boolean }) {
-  // Contexto global da Kaguya.
+function Details({ task, wide }: { task: Task; wide: boolean }) {
   const k = useKaguya()
-  // Rascunho local do título da tarefa.
-  const [title, setTitle] = useState(task.title) // rascunho do título (grava ao sair do campo)
-  // Rascunho local das notas em Markdown.
-  const [notes, setNotes] = useState(task.description ?? '') // rascunho das notas
-  // Texto digitado para criar uma nova subtarefa.
-  const [newSub, setNewSub] = useState('') // título da nova subtarefa
-  // `wait` é o rascunho do campo "Aguardando": só grava no servidor ao sair do campo (onBlur).
-  const [wait, setWait] = useState(task.waiting_note ?? '')
-  // Rascunhos locais ressincronizam quando a tarefa troca ou muda no servidor.
-  useEffect(() => setTitle(task.title), [task.id, task.title])
-  useEffect(() => setNotes(task.description ?? ''), [task.id, task.description])
-  useEffect(() => setWait(task.waiting_note ?? ''), [task.id, task.waiting_note])
-
-  // Opções do seletor de lista, agrupadas por grupo.
-  const listOpts = useMemo(() => listOptions(k.projects, k.groups), [k.projects, k.groups])
-  const people = usePeople(k.projects.find((p) => p.id === task.project_id)?.context)
-  const x = useTaskExtras(task, save)
-  // @pessoa (cadastro da Komi) e [[tarefa: o texto guarda `@[Nome](komi:id)` e `[[id|Título]]`, que o leitor desenha como link.
-  const mentions = useMemo<MentionSource[]>(() => [
-    { trigger: '@', search: (q) => people.search(q).map((p) => ({ id: p.id, label: p.name })), format: (i) => `@[${i.label}](komi:${i.id}) ` },
-    {
-      trigger: '[[',
-      search: async (q) => (q.trim().length < 2 ? [] : (await kaguyaApi.search(q.trim())).filter((t) => t.id !== task.id).slice(0, 6).map((t) => ({ id: String(t.id), label: t.title, hint: t.project_name ?? undefined }))),
-      format: (i) => `[[${i.id}|${i.label}]] `,
-    },
-  ], [people.search, task.id])
-  // Valores derivados para exibir: texto do vencimento, preset de repetição, se está no Meu Dia de hoje e o rótulo do prazo.
-  const due = dueInfo(task, k.today)
-  const preset = presetOf(task.recurrence?.active ? task.recurrence.rrule : null, task.due_date)
-  const myDay = task.my_day_date === k.today
-  const deadlineLabel = deadlineInfo(task.deadline, k.today)
-
-  // Repetição depende do vencimento (a regra nasce a partir dele); "custom" é tratado em outro controle.
-  const setRecurrence = async (value: RecurrencePreset) => {
-    if (value === 'none') return save({ clear_recurrence: true })
-    if (value === 'custom') return
-    if (!task.due_date) { toast('Defina uma data de vencimento antes de repetir.', { tone: 'error' }); return }
-    await save({ recurrence: { rrule: withEnd(ruleFor(value, task.due_date), parseEnd(task.recurrence?.rrule)), mode: 'fixed' } })
+  const [pending, write] = useState('')
+  const adding = useRef(false)
+  const [status, setStatus] = useState<'saving' | 'saved' | 'error' | null>(null)
+  const [local, setLocal] = useState<TaskValues>({})
+  const queue = useRef(Promise.resolve())
+  const value = { ...editValues(task, k.today), ...local }
+  if (task.start_at && task.end_at && local.duration_min === undefined) value.duration_min = blockDuration(task)
+  function run(work: () => Promise<unknown>) {
+    return work()
+      .then(() => k.reload())
+      .catch((e) => toast(reason(e), { tone: 'error' }))
   }
-
-  // Promover: a subtarefa vira tarefa da própria lista (new_parent_id = null). Desfazer devolve ao pai de antes.
-  const promote = async (id: number, parentId: number | null, title: string) => {
+  function change(patch: TaskValues) {
+    if (patch.myDay !== undefined) {
+      void (patch.myDay ? act.addToMyDay : act.removeFromMyDay)({ reload: k.reload }, [task.id])
+      return
+    }
+    if (patch.due_date && value.gtd_status === 'someday') patch.gtd_status = null
+    const next = { ...value, ...patch }
+    const day = next.due_date,
+      time = next.due_time
+    const hasBlock = !!task.start_at || !!local.due_time
+    const reschedule =
+      patch.due_time !== undefined ||
+      (patch.due_date !== undefined && hasBlock) ||
+      (patch.duration_min !== undefined && hasBlock)
+    if (patch.due_date === null) patch.due_time = null
+    if (patch.column_id !== undefined) rememberColumn(next.project_id ?? task.project_id, patch.column_id)
+    if (patch.waiting_person_id === null && task.gtd_status === 'waiting' && patch.gtd_status === 'waiting')
+      delete patch.gtd_status
+    if (patch.clear_recurrence) patch.recurrence = undefined
+    setLocal((prev) => ({ ...prev, ...patch }))
+    setStatus('saving')
+    const job = queue.current
+      .then(async () => {
+        const block = reschedule && day && time
+        const data = { ...patch }
+        if (block) delete data.duration_min
+        if (Object.keys(data).length) await kaguyaApi.updateTask(task.id, data)
+        if (block && day && time)
+          await kaguyaApi.setTimeBlock(task.id, {
+            ...blockTimes(day, time, next.duration_min || 30),
+            duration_min: next.duration_min || 30,
+          })
+        else if (reschedule && hasBlock && (!day || !time)) await kaguyaApi.clearTimeBlock(task.id)
+      })
+      .then(() => {
+        if (queue.current === job) {
+          k.reload()
+          setStatus('saved')
+        }
+      })
+      .catch((e) => {
+        setLocal((prev) => {
+          const result = { ...prev }
+          for (const key of Object.keys(patch) as (keyof TaskValues)[]) if (result[key] === patch[key]) delete result[key]
+          return result
+        })
+        setStatus('error')
+        k.reload()
+        toast(reason(e), { tone: 'error' })
+      })
+    queue.current = job
+  }
+  const children = task.subtasks ?? []
+  function find(id: number) {
+    return children.find((t) => t.id === id)!
+  }
+  async function add() {
+    if (!pending.trim() || adding.current) return
+    adding.current = true
     try {
-      await kaguyaApi.moveTask(id, { new_parent_id: null })
-      toast(`“${title}” virou tarefa.`, {
+      await kaguyaApi.createTask({ title: pending.trim(), parent_id: task.id, project_id: task.project_id })
+      write((s) => (s === pending ? '' : s))
+      k.reload()
+    } catch (e) {
+      toast(reason(e), { tone: 'error' })
+    } finally {
+      adding.current = false
+    }
+  }
+  async function promote(t: Task) {
+    try {
+      const siblings = t.id === task.id && t.parent_id ? ((await kaguyaApi.getTask(t.parent_id)).subtasks ?? []) : children
+      const pos = siblings.findIndex((c) => c.id === t.id)
+      const before_id = pos >= 0 ? siblings[pos + 1]?.id : undefined
+      await kaguyaApi.moveTask(t.id, { new_parent_id: null })
+      toast('“' + t.title + '” virou tarefa.', {
         tone: 'success',
-        undo: parentId != null ? () => { void kaguyaApi.moveTask(id, { new_parent_id: parentId }).then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } : undefined,
+        undo: () => {
+          void run(() => kaguyaApi.moveTask(t.id, { new_parent_id: t.parent_id ?? task.id, before_id }))
+        },
       })
       k.reload()
-    } catch (e) { toast(reason(e), { tone: 'error' }) }
+      if (t.id === task.id && t.parent_id) k.openTask(t.parent_id)
+    } catch (e) {
+      toast(reason(e), { tone: 'error' })
+    }
   }
-
-  // Cria subtarefa na mesma lista; texto vazio é ignorado.
-  const addSub = async () => {
-    const t = newSub.trim()
-    if (!t) return
-    try {
-      await kaguyaApi.createTask({ title: t, parent_id: task.id, project_id: task.project_id })
-      setNewSub('')
-      k.reload()
-    } catch (e) { toast(reason(e), { tone: 'error' }) }
-  }
-
-  // Mesma ordem do “Nova tarefa”: título · lista/coluna · tipo · prioridade · data/duração · horário · repete · etiquetas ·
-  // pessoas · GTD/onde · Meu Dia. Aqui cada campo grava na hora.
-  const fields = (
-    <>
-      {task.parent_id != null && (
-        <div className="kn-parent">
-          <Icon name="subtasks" size={14} />
-          <span>Subtarefa de <button type="button" className="kn-link" onClick={() => k.openTask(task.parent_id!)}>{task.parent_title ?? 'tarefa'}</button></span>
-          <Button size="sm" icon="up" onClick={() => void promote(task.id, task.parent_id, task.title)}>Promover a tarefa</Button>
-        </div>
-      )}
-
-      <Field label="Título">{(c) => (
-        <Input
-          {...c}
-          className="kn-title-in"
-          value={title}
-          placeholder="Título da tarefa"
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={() => { const t = title.trim(); if (!t) setTitle(task.title); else if (t !== task.title) void save({ title: t }) }}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-        />
-      )}</Field>
-
-      <div className="kn-props">
-        <Field label="Lista">{(c) => (
-          <ListPicker id={c.id} value={String(task.project_id)} options={listOpts} onChange={(v) => void save({ project_id: Number(v) })} />
-        )}</Field>
-        {x.column}
-      </div>
-
-      {x.type}
-
-      <Field label="Prioridade">{() => (
-        <SegmentedControl
-          label="Prioridade"
-          value={String(task.priority)}
-          options={[0, 1, 2, 3].map((p) => ({ value: String(p), label: PRIORITY_LABEL[p] }))}
-          onChange={(v) => void save({ priority: Number(v) })}
-        />
-      )}</Field>
-
-      <div className="kn-props">
-        <Field label="Data">{(c) => (
-          <span className="kn-quick-i">
-            <DatePicker id={c.id} value={task.due_date ?? ''} onChange={(iso) => void save({ due_date: iso })} />
-            {task.due_date && <IconButton icon="close" label="Remover data" onClick={() => void save({ due_date: null })} />}
-            {due.label && <span className={`kn-due kn-due-${due.tone}`}>{due.label}</span>}
-          </span>
-        )}</Field>
-        <Field label="Data fim" hint="Prazo: até quando preciso terminar.">{(c) => (
-          <span className="kn-quick-i">
-            <DatePicker id={c.id} value={task.deadline ?? ''} onChange={(iso) => void save({ deadline: iso })} />
-            {task.deadline && <IconButton icon="close" label="Remover prazo" onClick={() => void save({ deadline: null })} />}
-            {deadlineLabel && <span className={`kn-due kn-due-${deadlineLabel.tone}`}>{deadlineLabel.label}</span>}
-          </span>
-        )}</Field>
-        <Field label="Duração">{(c) => (
-          <Select {...c} value={task.duration_min ?? 0} onChange={(e) => void x.setDuration(Number(e.target.value))}>
-            {task.duration_min != null && !DURATIONS.some((d) => d.v === task.duration_min) && <option value={task.duration_min}>{task.duration_min} min</option>}
-            {DURATIONS.map((d) => <option key={d.v} value={d.v}>{d.label}</option>)}
-          </Select>
-        )}</Field>
-      </div>
-
-      {x.time}
-      {x.remind}
-
-      <div className="kn-props">
-        <Field label="Repete">{(c) => (
-          <Select {...c} value={preset} onChange={(e) => void setRecurrence(e.target.value as RecurrencePreset)}>
-            {presetLabels(task.due_date).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            {preset === 'custom' && <option value="custom">{task.recurrence_text ?? 'Personalizada'}</option>}
-          </Select>
-        )}</Field>
-        {x.recurrenceEnd}
-      </div>
-
-      <Field label="Adiar até" hint="Some do Meu Dia, das cobranças e das listas até este dia — não muda a data nem o prazo.">{(c) => (
-        <span className="kn-quick-i">
-          <DatePicker id={c.id} value={task.start_date ?? ''} onChange={(iso) => void save({ start_date: iso })} />
-          {task.start_date && <IconButton icon="close" label="Remover adiamento" onClick={() => void save({ start_date: null })} />}
+  return (
+    <div className="kn-panel-b">
+      {status && (
+        <span role="status" className="ds-hint">
+          {status === 'saving' ? 'Salvando…' : status === 'saved' ? 'Salvo' : 'Não foi possível salvar.'}
         </span>
-      )}</Field>
-
-      <Field label="Etiquetas">{(c) => (
-        <TagInput id={c.id} value={(task.tags ?? []).map((t) => t.name)} onChange={(names) => void save({ tags: names })} />
-      )}</Field>
-
-      {x.people}
-
-      <Field label="Esforço" hint="Quanta energia pede, não quanto tempo.">{() => (
-        <SegmentedControl label="Esforço" value={task.effort ? String(task.effort) : ''} options={EFFORT_OPTIONS} onChange={(v) => void save({ effort: effortFromSelect(v) })} />
-      )}</Field>
-      <Field label="Quem faz">{() => (
-        <SegmentedControl<TaskExecutor> label="Quem faz" value={task.executor ?? 'me'} options={EXECUTOR_OPTIONS} onChange={(v) => void save({ executor: v })} />
-      )}</Field>
-
-      <div className="kn-props">
-        <Field label="Classificação GTD">{(c) => (
-          <Select {...c} value={task.gtd_status ?? ''} onChange={(e) => void save({ gtd_status: (e.target.value || null) as GtdStatus | null })}>
-            {GTD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </Select>
-        )}</Field>
-        {x.where}
-      </div>
-      {task.gtd_status === 'waiting' && (
-        <>
-          <Field label="Aguardando quem/o quê">{(c) => (
-            <Input {...c} value={wait} placeholder="Ex.: resposta do cliente" onChange={(e) => setWait(e.target.value)}
-              onBlur={() => { if (wait !== (task.waiting_note ?? '')) void save({ waiting_note: wait.trim() || null }) }} />
-          )}</Field>
-          {x.waiting}
-          <Field label="Cobrar em" hint="No dia, ela volta para o Meu Dia.">{(c) => (
-            <span className="kn-quick-i">
-              <DatePicker id={c.id} value={task.follow_up_date ?? ''} onChange={(iso) => void save({ follow_up_date: iso })} />
-              {task.follow_up_date && <IconButton icon="close" label="Remover cobrança" onClick={() => void save({ follow_up_date: null })} />}
-            </span>
-          )}</Field>
-        </>
       )}
-
-      <div className="kn-nt-myday">
-        <span>Colocar no Meu Dia</span>
-        <Toggle label="Colocar no Meu Dia" checked={myDay} onChange={(v) => void (v ? act.addToMyDay({ reload: k.reload }, [task.id]) : act.removeFromMyDay({ reload: k.reload }, [task.id]))} />
-      </div>
-    </>
+      <TaskForm
+        value={value}
+        task={task}
+        change={change}
+        wide={wide}
+        parent={
+          task.parent_id != null && (
+            <div className="kn-parent">
+              <Button variant="ghost" icon="back" onClick={() => k.openTask(task.parent_id!)}>
+                {task.parent_title ?? 'Tarefa principal'}
+              </Button>
+              <Button size="sm" icon="up" onClick={() => void promote(task)}>
+                Promover a tarefa
+              </Button>
+            </div>
+          )
+        }
+        subtasks={
+          <TaskSubtasks
+            items={children.map((t) => ({ ...t, done: !!t.completed_at }))}
+            pending={pending}
+            write={write}
+            add={() => void add()}
+            commands={{
+              open: k.openTask,
+              toggle: (id) => void act.toggleComplete({ reload: k.reload }, find(id)),
+              promote: (id) => void promote(find(id)),
+              remove: (id) => void act.deleteTasks({ reload: k.reload }, [find(id)]),
+              rename: (id, title) => void run(() => kaguyaApi.updateTask(id, { title })),
+            }}
+            reorder={(a, b) => {
+              const down = children.indexOf(find(a)) < children.indexOf(find(b))
+              void run(() =>
+                kaguyaApi.moveTask(a, { new_parent_id: task.id, ...(down ? { after_id: b } : { before_id: b }) }),
+              )
+            }}
+          />
+        }
+        extras={
+          <>
+            <Dependencies task={task} />
+            <TaskExperiments task={task} />
+            <p className="kn-foot">Criada em {fmtDate(task.created_at.slice(0, 10))}</p>
+          </>
+        }
+      />
+    </div>
   )
-
-  // Coluna lateral (ou parte de baixo no celular): notas, subtarefas, dependências e experimento.
-  const side = (
-    <>
-      <Field label="Notas">{() => (
-        <MarkdownEditor
-          value={notes}
-          onChange={setNotes}
-          onCommit={(v) => { if (v !== (task.description ?? '')) void save({ description: v.trim() ? v : null }) }}
-          label="Notas"
-          mentions={mentions}
-          placeholder="Notas, links e checklists em Markdown…"
-          renderLink={(href, children) => {
-            if (href.startsWith('task:')) {
-              const id = Number(href.slice(5))
-              return <button type="button" className="kn-mention" onClick={() => k.openTask(id)}>{children}</button>
-            }
-            // @[Nome](komi:id) abre direto a pessoa na Komi (spec 077)
-            if (href.startsWith('komi:')) return <a className="kn-mention" href={`/people#pessoa/${href.slice('komi:'.length)}`}>{children}</a>
-            return undefined
-          }}
-        />
-      )}</Field>
-
-      <section aria-label="Subtarefas" className="kn-subs">
-        <h3 className="kn-h3"><Icon name="subtasks" size={14} /> Subtarefas</h3>
-        <ul className="kn-sublist">
-          {(task.subtasks ?? []).map((s) => (
-            <li key={s.id} className={s.completed_at ? 'kn-done' : ''}>
-              <button type="button" className={`kn-check kn-p${s.priority}${s.completed_at ? ' kn-checked' : ''}`} role="checkbox" aria-checked={!!s.completed_at}
-                aria-label={`${s.completed_at ? 'Reabrir' : 'Concluir'} “${s.title}”`} onClick={() => void act.toggleComplete({ reload: k.reload }, s)}>
-                {s.completed_at && <Icon name="check" size={12} strokeWidth={3} />}
-              </button>
-              <button type="button" className="kn-main" onClick={() => k.openTask(s.id)}><span className="kn-title">{s.title}</span></button>
-              <IconButton icon="up" label={`Tornar “${s.title}” uma tarefa`} size={14} onClick={() => void promote(s.id, task.id, s.title)} />
-            </li>
-          ))}
-        </ul>
-        <Input aria-label="Nova subtarefa" placeholder="Adicionar subtarefa e Enter" value={newSub} onChange={(e) => setNewSub(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addSub() } }} />
-      </section>
-
-      <Dependencies task={task} />
-
-      <TaskExperiments task={task} />
-
-      <p className="kn-foot">Criada em {fmtDate(task.created_at.slice(0, 10))}</p>
-    </>
-  )
-
-  return <div className="kn-panel-b"><TaskFormLayout fields={fields} side={side} wide={!!wide} /></div>
 }
 
 /** "Depende de…": lista os bloqueadores e permite adicionar (busca por título) ou remover. */
@@ -421,39 +379,79 @@ function Dependencies({ task }: { task: Task }) {
 
   // Busca com debounce de 250ms e ignora respostas atrasadas (`live`); exclui a própria tarefa.
   useEffect(() => {
-    if (q.trim().length < 2) { setFound([]); return }
+    if (q.trim().length < 2) {
+      setFound([])
+      return
+    }
     // `live` vira false se a busca mudar antes da resposta chegar, para não mostrar resultado velho.
     let live = true
     const t = window.setTimeout(() => {
-      kaguyaApi.search(q.trim()).then((r) => { if (live) setFound(r.filter((x) => x.id !== task.id).slice(0, 5)) }).catch(() => {})
+      kaguyaApi
+        .search(q.trim())
+        .then((r) => {
+          if (live) setFound(r.filter((x) => x.id !== task.id).slice(0, 5))
+        })
+        .catch(() => {})
     }, 250)
-    return () => { live = false; window.clearTimeout(t) }
+    return () => {
+      live = false
+      window.clearTimeout(t)
+    }
   }, [q, task.id])
 
   // Dependências já carregadas (null enquanto carrega).
   const deps = state.status === 'ok' ? state.data : null
   // Cria a dependência (o servidor recusa ciclos) e recarrega.
-  const add = (id: number) => kaguyaApi.addDependency(task.id, id).then(() => { setQ(''); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
+  const add = (id: number) =>
+    kaguyaApi
+      .addDependency(task.id, id)
+      .then(() => {
+        setQ('')
+        k.reload()
+      })
+      .catch((e) => toast(reason(e), { tone: 'error' }))
 
   return (
     <section aria-label="Dependências" className="kn-subs">
-      <h3 className="kn-h3"><Icon name="dependency" size={14} /> Depende de</h3>
+      <h3 className="kn-h3">
+        <Icon name="dependency" size={14} /> Depende de
+      </h3>
       {deps?.blocked_by.length ? (
         <ul className="kn-sublist">
           {deps.blocked_by.map((d) => (
             <li key={d.id} className={d.completed ? 'kn-done' : ''}>
               <Icon name={d.completed ? 'unblocked' : 'blocked'} size={14} />
-              <button type="button" className="kn-main" onClick={() => k.openTask(d.id)}><span className="kn-title">{d.title}</span></button>
-              <IconButton icon="close" label={`Remover dependência de ${d.title}`} onClick={() => void kaguyaApi.removeDependency(task.id, d.id).then(k.reload)} />
+              <button type="button" className="kn-main" onClick={() => k.openTask(d.id)}>
+                <span className="kn-title">{d.title}</span>
+              </button>
+              <IconButton
+                icon="close"
+                label={`Remover dependência de ${d.title}`}
+                onClick={() => void kaguyaApi.removeDependency(task.id, d.id).then(k.reload)}
+              />
             </li>
           ))}
         </ul>
-      ) : <p className="ds-hint">Nenhuma. Use para encadear tarefas: esta só libera quando a outra terminar.</p>}
+      ) : (
+        <p className="ds-hint">Nenhuma. Use para encadear tarefas: esta só libera quando a outra terminar.</p>
+      )}
       {deps?.blocking.length ? <p className="ds-hint">Bloqueia: {deps.blocking.map((b) => b.title).join(', ')}</p> : null}
-      <Input aria-label="Buscar tarefa bloqueadora" placeholder="Buscar tarefa para depender…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input
+        aria-label="Buscar tarefa bloqueadora"
+        placeholder="Buscar tarefa para depender…"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
       {found.length > 0 && (
         <ul className="kn-sublist kn-found">
-          {found.map((f) => <li key={f.id}><button type="button" className="kn-main" onClick={() => void add(f.id)}><span className="kn-title">{f.title}</span><span className="kn-snippet">{f.project_name}</span></button></li>)}
+          {found.map((f) => (
+            <li key={f.id}>
+              <button type="button" className="kn-main" onClick={() => void add(f.id)}>
+                <span className="kn-title">{f.title}</span>
+                <span className="kn-snippet">{f.project_name}</span>
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </section>
@@ -477,10 +475,21 @@ function TaskExperiments({ task }: { task: Task }) {
   const options = (info?.available ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle)).slice(0, 5)
   // Executa vínculo/desvínculo, limpa a busca e avisa o resultado.
   // (ver acima) a função abaixo evita repetir o mesmo then/catch em vincular e desvincular.
-  const run = (fn: () => Promise<unknown>, ok: string) => fn().then(() => { setQ(''); toast(ok, { tone: 'success' }); k.reload() }).catch((e) => toast(reason(e), { tone: 'error' }))
+  const run = (fn: () => Promise<unknown>, ok: string) =>
+    fn()
+      .then(() => {
+        setQ('')
+        toast(ok, { tone: 'success' })
+        k.reload()
+      })
+      .catch((e) => toast(reason(e), { tone: 'error' }))
   // Desvincula o experimento, após confirmar.
   const detach = async (id: number) => {
-    const ok = await confirm({ title: 'Desvincular do experimento?', body: 'A tarefa continua com a repetição dela; o check-in do experimento volta a ser manual.', confirmLabel: 'Desvincular' })
+    const ok = await confirm({
+      title: 'Desvincular do experimento?',
+      body: 'A tarefa continua com a repetição dela; o check-in do experimento volta a ser manual.',
+      confirmLabel: 'Desvincular',
+    })
     if (ok) void run(() => kaguyaApi.experiments.detachTask(id), 'Tarefa desvinculada do experimento.')
   }
   // Hooks já rodaram acima (regra do React); só agora escondemos a seção nas subtarefas.
@@ -488,30 +497,67 @@ function TaskExperiments({ task }: { task: Task }) {
 
   return (
     <section aria-label="Experimento" className="kn-subs">
-      <h3 className="kn-h3"><Icon name="experiment" size={14} /> Experimento</h3>
+      <h3 className="kn-h3">
+        <Icon name="experiment" size={14} /> Experimento
+      </h3>
       {exp ? (
         <ul className="kn-sublist">
           <li>
             <Icon name="experiment" size={14} />
             <button type="button" className="kn-main" onClick={() => k.goto({ view: 'experiments', id: exp.id })}>
               <span className="kn-title">Check-in de “{exp.title}”</span>
-              <span className="kn-snippet">{exp.cadence === 'weekly' ? 'semanal' : 'diário'} · {fmtDate(exp.start_date)} → {fmtDate(exp.end_date)}{exp.status === 'paused' ? ' · pausado' : ''}</span>
+              <span className="kn-snippet">
+                {exp.cadence === 'weekly' ? 'semanal' : 'diário'} · {fmtDate(exp.start_date)} → {fmtDate(exp.end_date)}
+                {exp.status === 'paused' ? ' · pausado' : ''}
+              </span>
             </button>
-            {exp.status !== 'completed' && <IconButton icon="close" label={`Desvincular do experimento ${exp.title}`} onClick={() => void detach(exp.id)} />}
+            {exp.status !== 'completed' && (
+              <IconButton
+                icon="close"
+                label={`Desvincular do experimento ${exp.title}`}
+                onClick={() => void detach(exp.id)}
+              />
+            )}
           </li>
         </ul>
       ) : (
         <>
-          <p className="ds-hint">Usada como check-in de um experimento, cada ocorrência vira um período: concluir marca “fiz”; o dia passar sem ela, “não fiz”.</p>
+          <p className="ds-hint">
+            Usada como check-in de um experimento, cada ocorrência vira um período: concluir marca “fiz”; o dia passar sem
+            ela, “não fiz”.
+          </p>
           {(info?.available?.length ?? 0) > 0 && (
             <>
-              <Input aria-label="Usar como check-in de um experimento" placeholder="Usar como check-in de um experimento…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input
+                aria-label="Usar como check-in de um experimento"
+                placeholder="Usar como check-in de um experimento…"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
               {(needle || options.length > 0) && (
                 <ul className="kn-sublist kn-found">
                   {options.map((e) => (
-                    <li key={e.id}><button type="button" className="kn-main" onClick={() => void run(() => kaguyaApi.experiments.attachTask(e.id, task.id), 'A repetição da tarefa agora é a do experimento.')}><span className="kn-title">{e.title}</span><span className="kn-snippet">a repetição da tarefa vira a do experimento</span></button></li>
+                    <li key={e.id}>
+                      <button
+                        type="button"
+                        className="kn-main"
+                        onClick={() =>
+                          void run(
+                            () => kaguyaApi.experiments.attachTask(e.id, task.id),
+                            'A repetição da tarefa agora é a do experimento.',
+                          )
+                        }
+                      >
+                        <span className="kn-title">{e.title}</span>
+                        <span className="kn-snippet">a repetição da tarefa vira a do experimento</span>
+                      </button>
+                    </li>
                   ))}
-                  {options.length === 0 && <li><span className="ds-hint">Nenhum experimento com esse nome.</span></li>}
+                  {options.length === 0 && (
+                    <li>
+                      <span className="ds-hint">Nenhum experimento com esse nome.</span>
+                    </li>
+                  )}
                 </ul>
               )}
             </>
@@ -529,16 +575,36 @@ function History({ taskId }: { taskId: number }) {
   const k = useKaguya()
   // Carrega a linha do tempo de atividades da tarefa.
   const { state, retry } = useLoad(() => kaguyaApi.activity(taskId), [taskId, k.rev])
-  if (state.status === 'loading') return <div className="kn-panel-b"><LoadingState variant="row" count={3} /></div>
-  if (state.status === 'error') return <div className="kn-panel-b"><ErrorState onRetry={retry} /></div>
+  if (state.status === 'loading')
+    return (
+      <div className="kn-panel-b">
+        <LoadingState variant="row" count={3} />
+      </div>
+    )
+  if (state.status === 'error')
+    return (
+      <div className="kn-panel-b">
+        <ErrorState onRetry={retry} />
+      </div>
+    )
   if (!state.data.length) {
-    return <div className="kn-panel-b"><EmptyState icon="history" title="Sem histórico ainda" hint="O que acontecer com esta tarefa a partir de agora aparece aqui." /></div>
+    return (
+      <div className="kn-panel-b">
+        <EmptyState
+          icon="history"
+          title="Sem histórico ainda"
+          hint="O que acontecer com esta tarefa a partir de agora aparece aqui."
+        />
+      </div>
+    )
   }
   return (
     <ol className="kn-history kn-panel-b" aria-label="Histórico">
       {state.data.map((e, i) => (
         <li key={i}>
-          <span className="ds-mono">{fmtDate(e.at.slice(0, 10))} · {activityTime(e.at)}</span>
+          <span className="ds-mono">
+            {fmtDate(e.at.slice(0, 10))} · {activityTime(e.at)}
+          </span>
           <span>{describeActivity(e, k.projectNames)}</span>
         </li>
       ))}

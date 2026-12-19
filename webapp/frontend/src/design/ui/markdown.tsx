@@ -4,7 +4,7 @@
 // nos blocos de código. Toda a lógica de texto vive em core/markdown (pura e testada); aqui só há o encaixe no DOM.
 // Sem rede: as sugestões de `@pessoa` e `[[tarefa` vêm de `mentions` e os links de domínio entram por `renderLink`.
 
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -35,6 +35,8 @@ export interface MentionSource {
 
 // Propriedades do editor de Markdown (texto, callbacks e fontes de menção).
 export interface MarkdownEditorProps {
+  /** Resumo recolhível, edição por duplo clique e altura automática. */
+  compactDescription?: boolean
   value: string
   /** Chamado a cada edição (digitar ou marcar uma checklist). */
   onChange: (value: string) => void
@@ -88,7 +90,7 @@ function textOf(node: ReactNode): string {
 
 /** Campo de Markdown: lê formatado e, ao clicar, vira editor com atalhos, listas, menções e colagem de link. */
 // Editor/leitor de Markdown inline com barra de formatação, checklists e menções.
-export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escreva em Markdown…', renderLink, label = 'Notas', startEditing, mentions }: MarkdownEditorProps) {
+export function MarkdownEditor({ compactDescription, value, onChange, onCommit, placeholder = 'Escreva em Markdown…', renderLink, label = 'Notas', startEditing, mentions }: MarkdownEditorProps) {
   // Indica se o componente está em modo de edição (textarea) ou leitura.
   const [editing, setEditing] = useState(!!startEditing) // true = editando; false = lendo o texto formatado
   // Área de texto do modo edição.
@@ -129,6 +131,28 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
       pendingSel.current = null
     }
   })
+  const [long, setLong] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const preview = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!compactDescription) return
+    const el = editing ? area.current : preview.current
+    if (!el) return
+    function measure() {
+      if (!el) return
+      if (!editing) setLong(el.scrollHeight > el.clientHeight + 1)
+      else if (!globalThis.CSS?.supports?.('field-sizing', 'content')) {
+        el.style.height = 'auto'
+        el.style.height = (el.scrollHeight + 2) + 'px'
+      }
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [compactDescription, editing, value, expanded])
+
   // Ao entrar no modo edição, foca a área de texto.
   useEffect(() => { if (editing) area.current?.focus() }, [editing])
 
@@ -139,7 +163,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
   }, [onChange])
 
   // Sai do modo edição e avisa quem usa o componente.
-  const commit = useCallback(() => { setEditing(false); onCommit?.(value) }, [onCommit, value])
+  const commit = useCallback(() => { setExpanded(false); setEditing(false); onCommit?.(value) }, [onCommit, value])
 
   // Atalhos do editor: negrito, itálico, link, listas, Tab e Enter dentro de lista.
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -183,7 +207,9 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
 
   // Visualização renderizada do Markdown em modo leitura.
   const read = (
-    <div className="ds-md" onClick={(e) => { if (!(e.target as HTMLElement).closest('a, input, button, pre')) setEditing(true) }}>
+    <div ref={preview} className={cx('ds-md', expanded && 'ds-expanded')}
+      onClick={(e) => { if (!compactDescription && !(e.target as HTMLElement).closest('a, input, button, pre')) setEditing(true) }}
+      onDoubleClick={(e) => { if (compactDescription && !(e.target as HTMLElement).closest('a, input, button, pre')) setEditing(true) }}>
       {value.trim() ? (
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkMath]}
@@ -221,7 +247,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
   )
 
   return (
-    <div className={cx('ds-mde', editing && 'ds-editing')} role="group" aria-label={label}>
+    <div className={cx('ds-mde', compactDescription && 'ds-description', editing && 'ds-editing')} role="group" aria-label={label}>
       <div className="ds-mde-bar">
         {editing ? (
           <div className="ds-mde-tools" role="toolbar" aria-label="Formatação">
@@ -239,7 +265,7 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
               </button>
             ))}
           </div>
-        ) : <span className="ds-mde-hint">Clique no texto para editar</span>}
+        ) : compactDescription ? <button type="button" className="ds-edit-desc" onClick={() => setEditing(true)}><Icon name="edit" size={13} /> Editar</button> : <span className="ds-mde-hint">Clique no texto para editar</span>}
         {stats.total > 0 && <span className="ds-mde-count" title="Checklist">{stats.done}/{stats.total}</span>}
       </div>
       {editing ? (
@@ -257,6 +283,12 @@ export function MarkdownEditor({ value, onChange, onCommit, placeholder = 'Escre
           onBlur={(e) => { setMention(null); if (!e.relatedTarget || !(e.relatedTarget as HTMLElement).closest('.ds-mde-tools')) commit() }}
         />
       ) : read}
+      {compactDescription && !editing && (long || expanded) && (
+        <button type="button" className="ds-read-desc" aria-expanded={expanded} onClick={() => {
+          if (expanded) requestAnimationFrame(() => preview.current?.scrollIntoView?.({ block: 'nearest' }))
+          setExpanded(!expanded)
+        }}>{expanded ? 'Ver menos' : 'Ver mais'}</button>
+      )}
       {editing && mention && (
         <ul className="ds-mde-mentions" role="listbox" aria-label={mention.source.trigger === '@' ? 'Pessoas' : 'Tarefas'}>
           {mention.items.map((it, i) => (

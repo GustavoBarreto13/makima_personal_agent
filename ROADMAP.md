@@ -11,6 +11,7 @@
 | Fase | O que é | Status |
 |---|---|---|
 | 1 | Nami (finanças): tools PostgreSQL + agente | ✅ |
+| Kaguya | Formulário compartilhado de tarefas, subtarefas e múltiplos avisos por horário | ✅ |
 | 2 | Kaguya (tarefas + agenda): motor próprio em PostgreSQL + Calendar via MCP + cross-agent atômico Kaguya+Nami. TickTick aposentado (spec 011) | ✅ |
 | 012 | Kaguya — recorrência via RRULE (motor próprio `recurrence.py`) | ✅ |
 | 013 | Kaguya — tags N:N, smart-lists (DSL) e calendário | ✅ |

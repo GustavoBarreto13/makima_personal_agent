@@ -279,7 +279,7 @@ export function DatePicker({ value, onChange, ...a11y }: DatePickerProps) {
  * A biblioteca precisa de um <input> para ler/escrever; ele fica escondido e o botão abre o relógio.
  * As cores vêm dos tokens `--ds-*` (ver `.ds-tp` em extras.css), então claro/escuro e o acento já valem.
  */
-export function TimePicker({ value, onChange, id }: { value: string; onChange: (hhmm: string) => void; id?: string }) {
+export function TimePicker({ value, onChange, id, label }: { label?: string; value: string; onChange: (hhmm: string) => void; id?: string }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const pickerRef = useRef<TimepickerUI | null>(null)
   // O callback da biblioteca é fixado na criação; a ref garante que ele chame sempre o onChange mais recente.
@@ -289,17 +289,35 @@ export function TimePicker({ value, onChange, id }: { value: string; onChange: (
   useEffect(() => {
     const input = inputRef.current
     if (!input) return
+    let clock: Element | null = null
     const picker = new TimepickerUI(input, {
       clock: { type: '24h', incrementMinutes: 5 },
       ui: { mode: 'clock', animation: true, cssClass: 'ds-tp' },
       labels: { ok: 'OK', cancel: 'Cancelar', time: 'Escolha o horário', mobileTime: 'Escolha o horário' },
       callbacks: {
+        onOpen: () => {
+          const agent = input.closest('[data-agent]')?.getAttribute('data-agent')
+          clock = document.querySelector('.tp-ui-modal')
+          if (agent) clock?.setAttribute('data-agent', agent)
+        },
         onConfirm: (d) => onChangeRef.current(`${String(d.hour).padStart(2, '0')}:${String(d.minutes).padStart(2, '0')}`),
       },
     })
     picker.create()
     pickerRef.current = picker
-    return () => { picker.destroy(); pickerRef.current = null }
+    function dismiss(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || !clock?.isConnected) return
+      event.stopPropagation()
+      const cancel = clock.querySelector<HTMLElement>('.tp-ui-cancel-btn')
+      if (cancel) cancel.click()
+      else picker.close(false)
+    }
+    window.addEventListener('keydown', dismiss, true)
+    return () => {
+      window.removeEventListener('keydown', dismiss, true)
+      picker.destroy()
+      pickerRef.current = null
+    }
   }, [])
 
   // Mantém o relógio na hora que o formulário mostra.
@@ -309,7 +327,7 @@ export function TimePicker({ value, onChange, id }: { value: string; onChange: (
 
   return (
     <div className="ds-anchor">
-      <button type="button" id={id} className="ds-input ds-datebtn" aria-haspopup="dialog" onClick={() => pickerRef.current?.open()}>
+      <button type="button" id={id} aria-label={label} className="ds-input ds-datebtn" aria-haspopup="dialog" onClick={() => pickerRef.current?.open()}>
         <span className="ds-num">{value || '--:--'}</span>
         <Icon name="clock" size={16} />
       </button>

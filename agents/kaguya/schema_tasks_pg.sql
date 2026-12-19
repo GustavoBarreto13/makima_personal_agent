@@ -992,6 +992,9 @@ CREATE INDEX IF NOT EXISTS idx_task_activity_kind_at ON task_activity (kind, at 
 --   NULL = padrão do motor (10 min) · 0 = na hora · -1 = sem aviso · N>0 = N min antes (até 7 dias).
 -- Só vale para tarefas COM horário (due_time) ou com bloco (start_at); tarefa só com data entra no resumo das 7h30.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_lead_min SMALLINT;
+-- NULL conserva a antecedência única. Array vazio desativa todos os avisos.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_leads_min SMALLINT[]
+    CHECK (0 <= ALL(reminder_leads_min) AND 10080 >= ALL(reminder_leads_min));
 
 DO $$
 BEGIN

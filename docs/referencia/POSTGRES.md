@@ -641,6 +641,7 @@ O núcleo do sistema. Uma linha vira tarefa, subtarefa, evento ou aniversário.
 | `series_id` | UUID | SIM | — | *(spec 075)* Identidade da série de uma recorrente: todas as ocorrências (concluídas e a viva) compartilham. Também liga a série ao experimento (`tiny_experiments.series_id`). |
 | `skipped` | BOOLEAN | NÃO | `FALSE` | Ocorrência do check-in de um experimento encerrada **sem fazer** ("não fiz"): tem `completed_at`, mas não conta como concluída — estatísticas, logbook e foco filtram `NOT skipped`; o logbook mostra "Não fiz". |
 | `reminder_lead_min` | SMALLINT | SIM | — | *(lembretes do app)* Antecedência do **aviso por push**, em minutos antes do horário (`due_time` ou bloco `start_at`). `NULL` = padrão do motor (10 min) · `0` = na hora · `-1` = sem aviso · até 10080 (7 dias). Tarefa só com data não tem aviso próprio (entra no resumo das 07:30). |
+| `reminder_leads_min` | SMALLINT[] | SIM | — | Antecedências distintas em minutos (0 a 10080). NULL usa o campo único. Lista vazia desativa avisos. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
 | `gtd_status` | TEXT | SIM | — | Status GTD (`waiting`/`someday`…; `NULL` = sem status). Tira a tarefa das cobranças (ver `task_state.py`). |

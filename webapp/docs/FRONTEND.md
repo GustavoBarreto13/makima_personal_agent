@@ -284,11 +284,12 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
 - **Lista no estilo TickTick**: 3 painéis (menu | lista | detalhe), adicionar no topo com chips ao vivo, subtarefas recolhíveis,
   seleção (Ctrl/Shift + clique) com barra de ação em massa e Desfazer, teclado (↑↓ Espaço Enter 0–3 T A Delete, **Alt+setas** para
   reordenar/aninhar), arrastar pela alça (antes/depois/dentro), concluídas recolhidas no fim, ordenar/agrupar/filtrar por tela.
+- **Formulário compartilhado** (`TaskForm`). Criar e editar usam o mesmo destino com busca de lista e escolha da coluna. A descrição fica logo abaixo do título, expande por inteiro em “Ver mais” e permite edição sem limite de altura por duplo clique ou pelo botão Editar. Datas e horas são removíveis. A repetição aceita quantidade ou data final. Lembretes aceitam minutos, horas e dias. É possível cadastrar um local e abrir, reordenar ou promover subtarefas. Na criação, a fila em memória permite retomar etapas que falharam enquanto o modal continuar aberto.
 - **Nova tarefa** (`NewTaskModal`, `Ctrl+N`/`n`): formulário completo (lista com busca/grupos/ícone, coluna, tipo, prioridade, data, horário, duração,
   repetição, etiquetas, pessoas, **Esforço** (Rápida · Média · Alta energia) e **Quem faz** (Eu · IA e eu · IA), GTD, Onde @, Meu Dia, subtarefas e notas), com o título lido ao vivo (`@lista #tag !alta amanhã 17h`).
 - **Painel de detalhe** (salva por campo; **ao lado** ou **centralizado** — `prefs.detailMode`, e sempre no centro a partir do Kanban/Calendário): data/hora, prioridade, título, lista, repetição (+ modo), estimativa, adiar, **notas em
-  Markdown** (`MarkdownEditor` do DS: clica e edita, barra e atalhos, checklists clicáveis, callouts, `@pessoa` e `[[tarefa`),
-  subtarefas, etiquetas, Esforço e Quem faz (spec 088; `deadline_time` existe na API mas não aparece na tela), GTD/aguardando (pessoa da Komi + cobrar em), tipo, horário (bloco), coluna, local (Onde @), pessoas,
+  Markdown** (`MarkdownEditor` do DS: duplo clique ou Editar, barra e atalhos, checklists clicáveis, callouts, `@pessoa` e `[[tarefa`),
+  subtarefas, etiquetas, Esforço e Quem faz (spec 088), GTD/aguardando (pessoa da Komi + cobrar em), tipo, horário (bloco), coluna, local (Onde @), pessoas,
   dependências e aba **Histórico**.
 - **Meu Dia**: dois tempos livres (trabalho e geral), plano (dividido ou único), pendências, sugestões, follow-ups, experimentos,
   hábitos, resumo do foco, modo férias e a **linha do dia** (arrastar a tarefa até uma hora reserva o horário).

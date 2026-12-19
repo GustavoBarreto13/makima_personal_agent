@@ -16,7 +16,7 @@ Contrato: ``specs/011-tasks-mvp/contracts/api-tasks.md``.
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 from webapp.backend.deps import require_user
 
@@ -238,6 +238,7 @@ class CreateTaskBody(BaseModel):
     person_ids: Optional[list[str]] = None       # responsáveis Komi (fatia 025)
     # Antecedência do aviso por push, em minutos (None/omitido = padrão 10; 0 = na hora; -1 = sem aviso).
     reminder_lead_min: Optional[int] = None
+    reminder_leads_min: Optional[list[StrictInt]] = None
     deadline: Optional[str] = None               # prazo final / data fim (AAAA-MM-DD)
     # spec 088: esforço do GTD (1 rápida, 2 média, 3 alta energia; omitido = ainda não sei), quem faz e hora da data fim.
     effort: Optional[int] = None
@@ -271,6 +272,7 @@ class UpdateTaskBody(BaseModel):
     waiting_person_id: Optional[str] = None
     # Antecedência do aviso por push (minutos). Omitido = não mexe; null = volta ao padrão (10); -1 = sem aviso.
     reminder_lead_min: Optional[int] = None
+    reminder_leads_min: Optional[list[StrictInt]] = None
     # spec 088: esforço (null = volta a "ainda não sei"), quem faz e hora informativa da data fim (null = limpa).
     effort: Optional[int] = None
     executor: Optional[str] = None

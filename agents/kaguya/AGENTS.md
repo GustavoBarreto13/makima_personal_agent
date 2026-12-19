@@ -817,6 +817,7 @@ scheduler (a cada 1 min, quiet_success) → scripts/send_app_reminders.py::run
   "overrides": []}`; `true` volta ao comportamento antigo. Os eventos que já existiam no Google são limpos por
   `scripts/strip_gcal_alerts.py` (dry-run por padrão, `--apply`); os do hub se corrigem sozinhos na reconciliação horária.
 - **Configurável por tarefa:** campo "Avisar" no painel da tarefa e no modal de nova tarefa (`pages/kaguya/lib/reminder.ts`);
+  Para vários avisos, envie `reminder_leads_min` com minutos distintos de 0 a 10080. Cada aviso tem chave própria. A lista vazia desativa os avisos. Subtarefas com lembrete explícito também entram na coleta.
   `create_task`/`update_task` aceitam `reminder_lead_min` (o Hermes/Telegram também: "avisa 30 min antes").
 - **Escopo:** o job só manda push (`channels=["push"]` explícito, independe de `NOTIFY_DEFAULT_CHANNELS`).
 - **Botões na notificação (Concluir · Adiar 1h · Amanhã):** só nos lembretes de **tarefa** (`Reminder.task_id` + `actions`).

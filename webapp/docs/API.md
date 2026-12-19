@@ -698,6 +698,7 @@ em `GET /api/tasks` (por padrão as tarefas adiadas e as de projeto sequencial q
 `PATCH /api/tasks/{id}` aceita `start_date` (adiar), `follow_up_date`, `waiting_person_id`, `duration_min` e `column_id`
 com `null` (limpa). `POST`/`PATCH /api/tasks` aceitam `reminder_lead_min` (minutos antes do horário em que o **app avisa por push**:
 omitido/`null` = padrão de 10 · `0` = na hora · `-1` = sem aviso; só vale para tarefa com horário). `POST /api/tasks/groups` aceita `context`; `PATCH /projects/{id}` aceita `review_interval_days` e `sequential`.
+Para vários avisos por tarefa, envie `reminder_leads_min` no POST ou PATCH, por exemplo `[1440, 30, 0]`. Aceita minutos inteiros distintos de 0 a 10080. A lista vazia desativa os avisos. O primeiro valor também fica em `reminder_lead_min`. Alterar apenas o campo antigo substitui a lista. Omitir ambos no PATCH mantém a configuração.
 
 | Método | Rota | O que faz |
 |---|---|---|

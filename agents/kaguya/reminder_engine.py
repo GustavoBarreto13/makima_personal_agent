@@ -152,6 +152,17 @@ def task_start(task: dict[str, Any]) -> datetime | None:
     return None
 
 
+def task_reminders(task: dict[str, Any]) -> list[Reminder]:
+    """Cada antecedência tem sua própria chave de entrega, inclusive em recorrências."""
+    leads = task.get("reminder_leads_min")
+    if leads is None:
+        leads = [task.get("reminder_lead_min")]
+    return [
+        reminder for lead in dict.fromkeys(leads)
+        if (reminder := task_reminder({**task, "reminder_lead_min": lead})) is not None
+    ]
+
+
 def task_reminder(task: dict[str, Any]) -> Reminder | None:
     """Lembrete de uma tarefa/evento com horário.
 

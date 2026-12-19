@@ -234,6 +234,7 @@
       "status": "conformant",
       "dir": "src/pages/kaguya",
       "shell": "src/pages/kaguya/KaguyaShell.tsx",
+      "taskForm": "src/pages/kaguya/components/TaskForm.tsx",
       "art": "shuchiin",
       "appShell": true,
       "hero": true,

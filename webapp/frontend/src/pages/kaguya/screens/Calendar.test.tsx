@@ -34,6 +34,8 @@ import { KaguyaShell } from '../KaguyaShell'
 import type { Calendar as Cal, Task } from '../types'
 
 const TODAY = todayISO()
+// Mantenha as ocorrências na semana visível mesmo quando a suíte roda no sábado.
+const WEDNESDAY = addDaysISO(TODAY, 3 - new Date(`${TODAY}T12:00:00`).getDay())
 const task = (over: Partial<Task> = {}): Task => ({
   id: 1, project_id: 1, column_id: null, parent_id: null, title: 'Tarefa', description: null, type: 'task', priority: 0, due_date: null, due_time: null, position: 1000,
   completed_at: null, created_at: '2026-06-01T10:00:00-03:00', my_day_date: null, start_at: null, end_at: null, duration_min: null, tags: [], subtasks: [], ...over,
@@ -362,7 +364,7 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
     api.taskFilterIds.mockResolvedValue({ status: 'ok', ids: [12] })
     api.calendar.mockResolvedValue([
       task({ id: 10, title: 'Reunião', due_date: TODAY, due_time: '10:00', start_at: `${TODAY}T10:00:00-03:00`, end_at: `${TODAY}T11:00:00-03:00` }),
-      { ...task({ id: 0, title: 'Ligar toda semana', due_date: addDaysISO(TODAY, 1) }), id: null as unknown as number, is_virtual: true, series_task_id: 12 },
+      { ...task({ id: 0, title: 'Ligar toda semana', due_date: WEDNESDAY }), id: null as unknown as number, is_virtual: true, series_task_id: 12 },
     ])
     const user = await open()
     const dlg = await filters(user)
@@ -376,9 +378,9 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
 
 describe('Calendário — ocorrências virtuais de série/experimento', () => {
   it('posiciona cada virtual na coluna do seu dia, não vaza para Sem horário e abre a série no popover', async () => {
-    const d0 = TODAY
-    const d1 = addDaysISO(TODAY, 1)
-    const d2 = addDaysISO(TODAY, 2)
+    const d0 = WEDNESDAY
+    const d1 = addDaysISO(WEDNESDAY, 1)
+    const d2 = addDaysISO(WEDNESDAY, 2)
     api.calendar.mockResolvedValue([
       task({ id: 50, title: 'Experimento', due_date: d0, start_at: `${d0}T09:00:00-03:00`, end_at: `${d0}T09:30:00-03:00`, series_id: 'exp1' }),
       { ...task({ id: 0, title: 'Experimento', due_date: d1, start_at: `${d1}T09:00:00-03:00`, end_at: `${d1}T09:30:00-03:00`, series_id: 'exp1' }), id: null as unknown as number, is_virtual: true, series_task_id: 50 },

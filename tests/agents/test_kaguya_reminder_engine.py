@@ -193,3 +193,14 @@ def test_resumo_singular_e_dia_vazio():
 def test_lead_label():
     assert [eng.lead_label(m) for m in (0, 10, 60, 90, 1440, 2880)] == [
         "agora", "em 10 min", "em 1 h", "em 1 h 30", "em 1 dia", "em 2 dias"]
+
+
+def test_varios_avisos_independentes_e_compatibilidade():
+    avisos = eng.task_reminders(tarefa(reminder_leads_min=[10080, 30, 0, 30]))
+    assert len({r.key for r in avisos}) == 3
+    assert [r.fire_at for r in avisos] == [
+        sp(2026, 10, 30, 14), sp(2026, 11, 6, 13, 30), sp(2026, 11, 6, 14)
+    ]
+    assert not eng.task_reminders(tarefa(reminder_leads_min=[]))
+    assert not eng.task_reminders(tarefa(due_time=None, reminder_leads_min=[30]))
+    assert eng.task_reminders(tarefa(reminder_leads_min=None)) == [eng.task_reminder(tarefa())]

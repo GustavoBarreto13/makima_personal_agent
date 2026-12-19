@@ -539,3 +539,35 @@ def test_arquivar_continua_separado_de_excluir(inbox_id):
     P.archive_project(pid)
     assert pid in [p["id"] for p in P.list_archived_projects()]
     assert pid not in [p["id"] for p in P.list_deleted_projects()]
+
+
+def test_lembretes_multiplos_e_prazo_com_hora(inbox_id):
+    result = T.create_task("Reunião", due_date="2027-02-01", due_time="09:00",
+                           deadline="2027-02-02", deadline_time="17:30",
+                           reminder_leads_min=[1440, 30, 0])
+    tid = result["id"]
+    assert T.get_task(tid)["reminder_leads_min"] == [1440, 30, 0]
+    assert T.update_task(tid, reminder_leads_min=[30, 30])["status"] == "error"
+    assert T.update_task(tid, reminder_leads_min=[10081])["status"] == "error"
+    assert T.update_task(tid, reminder_leads_min=[], deadline=None, deadline_time=None)["status"] == "ok"
+    row = T.get_task(tid)
+    assert row["reminder_leads_min"] == [] and row["reminder_lead_min"] == -1
+    assert row["deadline_time"] is None
+    assert T.update_task(tid, reminder_lead_min=15)["status"] == "ok"
+    assert T.get_task(tid)["reminder_leads_min"] is None
+
+
+def test_coleta_avisos_da_tarefa_e_subtarefa_na_janela_de_sete_dias(inbox_id):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from agents.kaguya.reminder_sources import collect_tasks
+
+    now = datetime(2027, 2, 1, 9, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    tid = T.create_task("Entrega", due_date="2027-02-08", due_time="09:00",
+                        reminder_leads_min=[10080, 0])["id"]
+    sid = T.create_task("Revisão", parent_id=tid, due_date="2027-02-08", due_time="09:00",
+                        reminder_lead_min=60)["id"]
+    alerts = collect_tasks(now)
+    assert sorted(a.fire_at for a in alerts if a.task_id == tid) == [now, now.replace(day=8)]
+    assert [a.fire_at for a in alerts if a.task_id == sid] == [now.replace(day=8, hour=8)]

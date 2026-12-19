@@ -36,7 +36,7 @@ Mande mensagens como se falasse com uma pessoa. A Makima identifica o domínio s
 | "gastei 35 no almoço, débito Itaú" | Nami 💰 | Registra a despesa |
 | "quanto ainda posso gastar esse mês?" | Nami 💰 | Renda − gastos − parcelas e contas que ainda vão sair |
 | "paguei a Netflix, 55 reais" | Kaguya + Nami | Conclui a tarefa e lança a despesa na mesma transação |
-| "adiciona tarefa: revisar relatório até sexta" | Kaguya 📋 | Cria a tarefa (listas, tags, recorrência, Meu Dia) |
+| "adiciona tarefa: revisar relatório até sexta" | Kaguya 📋 | Cria a tarefa (listas, tags, recorrência, Meu Dia, subtarefas e vários lembretes) |
 | "marca dentista amanhã às 15h" | Kaguya 📋 | Cria o compromisso no calendário |
 | "o que é machine learning?" | Kurisu 🧠 | Busca nas suas notas (Obsidian) via RAG |
 | "li até a página 120" / "ouvi até o capítulo 12" | Frieren 📚 | Registra a leitura na unidade do livro |

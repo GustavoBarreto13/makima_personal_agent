@@ -120,6 +120,8 @@ export const kaguyaApi = {
     recurrence?: RecurrenceInput        // recorrência opcional na criação
     tags?: string[]                     // nomes das tags (criadas se não existirem)
     person_ids?: string[]               // responsáveis Komi (fatia 025)
+    deadline_time?: string | null
+    reminder_leads_min?: number[] | null
     reminder_lead_min?: number | null   // aviso por push: min antes do horário (omitido = padrão 10)
     effort?: number | null              // spec 088: 1 rápida · 2 média · 3 alta energia
     executor?: string                   // spec 088: me | ai | ai_me
@@ -134,6 +136,8 @@ export const kaguyaApi = {
     recurrence: RecurrenceInput; clear_recurrence: boolean   // anexar/editar/remover regra
     tags: string[]                                           // substitui o conjunto de tags
     duration_min: number | null                              // estimativa de duração (Meu Dia)
+    deadline_time: string | null
+    reminder_leads_min: number[] | null
     reminder_lead_min: number | null                         // aviso por push (null = padrão · 0 = na hora · -1 = sem aviso)
     person_ids: string[]                                     // substitui responsáveis (fatia 025)
     gtd_status: GtdStatus | null                              // status GTD real (spec 034)

@@ -82,7 +82,12 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
   useEffect(() => {
     // Esc tenta fechar o modal.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); void tryClose() }
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // Controles flutuantes devem consumir o primeiro Escape, sem descartar o formulário.
+      if (document.querySelector('.tp-ui-modal.show')) return
+      if (ref.current?.querySelector('.ds-dp, .ds-lp-list, [aria-expanded=true][aria-haspopup=dialog], .ds-combo-list')) return
+      e.stopPropagation()
+      void tryClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
