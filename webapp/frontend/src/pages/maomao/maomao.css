@@ -2,7 +2,9 @@
 .mm-page {
   overflow-wrap: anywhere;
 }
-.mm-page section {
+/* Exclui o Hero do Design System: ele também é uma <section> e já tem layout próprio (linha, texto à esquerda e
+   retrato à direita). Sem o :not, esta regra virava o Hero em coluna e empurrava o texto para cima do retrato. */
+.mm-page section:not(.ds-hero) {
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-3);
