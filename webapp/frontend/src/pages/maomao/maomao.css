@@ -69,3 +69,86 @@
   font-weight: 600;
   color: var(--ds-ink-2);
 }
+
+/* Fatia 2: receitas, freezer, compras. Só layout com tokens; sem vermelho de alerta em nenhum estado. */
+.mm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+}
+.mm-row,
+.mm-recipe {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-r-md);
+  background: var(--ds-card);
+}
+.mm-recipe {
+  align-items: flex-start;
+  flex-direction: column;
+}
+.mm-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+.mm-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.mm-count {
+  min-width: 3ch;
+  text-align: center;
+  font-weight: 600;
+  color: var(--ds-ink-1);
+}
+.mm-restock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+}
+.mm-shelf {
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-r-md);
+  background: var(--ds-accent-tint);
+}
+.mm-blockrow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-space-1);
+}
+.mm-ing {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: var(--ds-space-2);
+  align-items: center;
+}
+.mm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-2) 0;
+  color: var(--ds-ink-1);
+  cursor: pointer;
+}
+.mm-check input {
+  inline-size: 20px;
+  block-size: 20px;
+  flex: none;
+  accent-color: var(--ds-accent);
+}
+.mm-check input:checked + span {
+  color: var(--ds-ink-3);
+  text-decoration: line-through;
+}

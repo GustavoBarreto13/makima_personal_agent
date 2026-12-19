@@ -142,7 +142,7 @@
     },
     "maomao": {
       "status": "migrating",
-      "surfaces": ["hoje", "diario"],
+      "surfaces": ["hoje", "diario", "receitas"],
       "dir": "src/pages/maomao",
       "shell": "src/pages/maomao/MaomaoShell.tsx",
       "art": "herbario",

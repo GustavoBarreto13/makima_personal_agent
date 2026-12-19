@@ -50,6 +50,7 @@ export type Meal = {
   digestive_feedback: string | null
   notes: string
   eaten_at: string | null
+  recipe_ids?: number[]
 }
 export type Symptom = {
   id: number
@@ -103,3 +104,99 @@ export async function sendPhoto(file: File, fields: { day: string; block: Block;
 
 /** Texto neutro do total de água do dia (sem meta). */
 export const liters = (ml: number) => (ml < 1000 ? `${ml} ml` : `${(ml / 1000).toFixed(1).replace('.', ',')} L`)
+
+// ── Fatia 2: receitas, freezer e compras ─────────────────────────────────────
+
+export type RecipeCategory = 'carboidrato' | 'proteina' | 'legume_complemento' | 'prato_completo' | 'resgate'
+export type PrepEnergy = 'zero_esforco' | 'rapida' | 'fim_de_semana'
+export type ThawAcceptance = 'otima' | 'boa' | 'melhor_fresco' | 'nao_testado'
+export type DigestibilityTag = 'segura_crise' | 'macia' | 'alta_densidade' | 'dias_estaveis'
+
+export const recipeCategoryLabels: Record<RecipeCategory, string> = {
+  carboidrato: 'Carboidratos',
+  proteina: 'Proteínas',
+  legume_complemento: 'Legumes e complementos',
+  prato_completo: 'Pratos completos',
+  resgate: 'Resgate de Apetite Zero',
+}
+export const prepEnergyLabels: Record<PrepEnergy, string> = {
+  zero_esforco: 'Zero esforço',
+  rapida: 'Rápida',
+  fim_de_semana: 'Fim de semana',
+}
+export const thawLabels: Record<ThawAcceptance, string> = {
+  otima: 'Descongela muito bem',
+  boa: 'Descongela bem',
+  melhor_fresco: 'Melhor fresco',
+  nao_testado: 'Ainda não testei',
+}
+export const digestibilityLabels: Record<DigestibilityTag, string> = {
+  segura_crise: 'Segura em crise',
+  macia: 'Macia',
+  alta_densidade: 'Alta densidade',
+  dias_estaveis: 'Para dias estáveis',
+}
+
+export type RecipeIngredient = { name: string; qty: number | null; unit: string }
+export type Recipe = {
+  id: number
+  name: string
+  category: RecipeCategory
+  digestibility_tags: DigestibilityTag[]
+  prep_energy: PrepEnergy
+  flavor_pref: string
+  texture_note: string
+  thaw_acceptance: ThawAcceptance | null
+  sensitive_adaptation: string
+  is_safe_food: boolean
+  is_lifesaver_kit: boolean
+  ingredients: RecipeIngredient[]
+  steps: string[]
+  servings_base: number
+  freezer_portions?: number
+}
+/** Rascunho vindo da importação por texto: o mesmo formato, sem id e ainda não salvo. */
+export type RecipeDraft = Partial<Omit<Recipe, 'id'>> & { name: string; category: RecipeCategory }
+export type FreezerItem = {
+  id: number
+  recipe_id: number
+  portions_available: number
+  low_threshold: number
+  prepared_at: string
+  name: string
+  category: RecipeCategory
+  is_safe_food: boolean
+  thaw_acceptance: ThawAcceptance | null
+}
+export type LowSafeAlert = { recipe_id: number; name: string; portions: number; message: string }
+/** Contrato mínimo: só `name`, `qty` e `source_recipes` são garantidos; `unit` e `line` podem faltar. */
+export type ShoppingItem = { name: string; qty: number | null; unit?: string; source_recipes: string[]; line?: string }
+
+export const getRecipes = (filters: { category?: string; safe_only?: boolean; gut_state?: string } = {}) => {
+  const q = new URLSearchParams()
+  if (filters.category) q.set('category', filters.category)
+  if (filters.safe_only) q.set('safe_only', 'true')
+  if (filters.gut_state) q.set('gut_state', filters.gut_state)
+  const text = q.toString()
+  return api.get<{ recipes: Recipe[] }>(`${base}/recipes${text ? `?${text}` : ''}`)
+}
+export const getFreezer = () => api.get<{ items: FreezerItem[]; low_safe_alerts: LowSafeAlert[] }>(`${base}/freezer`)
+export const adjustFreezer = (id: number, delta: number) => api.patch(`${base}/freezer/${id}`, { delta })
+export const importRecipeText = (text: string) => api.post<{ draft_recipe: RecipeDraft }>(`${base}/recipes/import`, { text_or_url: text })
+export const seedNutritionistBase = () => api.post<{ inserted: number; message: string }>(`${base}/recipes/seed`, {})
+export const previewShopping = (body: { start_date?: string; end_date?: string; include_lifesaver_kit?: boolean; recipe_ids?: number[]; include_planned?: boolean }) =>
+  api.post<{ items: ShoppingItem[]; start_date: string; end_date: string }>(`${base}/shopping/preview`, body)
+export const sendShoppingToNami = (items: { name: string; qty: number | null; unit: string }[], listName = 'Mercado') =>
+  api.post<{ sent_count: number; list_name: string }>(`${base}/shopping/send-nami`, { items, list_name: listName })
+
+/** Porções somadas de cada receita no freezer (ignora lotes zerados). */
+export function portionsByRecipe(items: FreezerItem[]): Map<number, number> {
+  const totals = new Map<number, number>()
+  for (const i of items) totals.set(i.recipe_id, (totals.get(i.recipe_id) ?? 0) + i.portions_available)
+  return totals
+}
+
+/** Escala as quantidades do Modo Cozinha (itens sem quantidade ficam como estão). */
+export const scaleQty = (qty: number | null, factor: number) => (qty === null ? null : Math.round(qty * factor * 100) / 100)
+/** Número em pt-BR sem zeros à toa (1,5 · 2). */
+export const fmtQty = (n: number) => String(n).replace('.', ',')

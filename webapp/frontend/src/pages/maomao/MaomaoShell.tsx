@@ -1,5 +1,5 @@
 // Shell da Maomao (spec 084): AppShell padrão com "Hoje" e "Diário". Todo registro abre um formulário curto.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AppShell, Page, SegmentedControl, SettingRow, toast, usePrefs, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
@@ -9,7 +9,10 @@ import { ScreenBoundary } from '../akane/components/ScreenBoundary'
 import { BottleForm, MealForm, SupplementForm, SymptomForm, WeightForm } from './Forms'
 import { DiaryView } from './DiaryView'
 import { TodayView } from './TodayView'
-import { today, type Block } from './maomao'
+import { RecipesFreezerView } from './RecipesFreezerView'
+import { askArchive, CookingModeModal, FreezerAddModal, RecipeFormModal, RecipeImportModal, ShoppingPreviewModal } from './RecipesModals'
+import { api } from '../../lib/api'
+import { base, getRecipes, today, type Block, type Recipe, type RecipeDraft } from './maomao'
 import './maomao.css'
 
 const nav: NavGroup[] = [
@@ -18,12 +21,19 @@ const nav: NavGroup[] = [
     items: [
       { id: 'hoje', label: 'Hoje', icon: 'home', key: 'h' },
       { id: 'diario', label: 'Diário', icon: 'camera', key: 'd' },
+      { id: 'receitas', label: 'Receitas', icon: 'food', key: 'r' },
     ],
   },
 ]
 const agent = getAgent('maomao')
 
-type Dialog = { kind: 'meal'; block: Block } | { kind: 'symptom' | 'supplement' | 'bottle' | 'weight' }
+type Dialog =
+  | { kind: 'meal'; block: Block }
+  | { kind: 'symptom' | 'supplement' | 'bottle' | 'weight' | 'import-recipe' }
+  | { kind: 'recipe'; recipe?: Recipe; draft?: RecipeDraft }
+  | { kind: 'cook'; recipe: Recipe }
+  | { kind: 'freezer-add'; recipeId?: number }
+  | { kind: 'shopping'; recipeIds?: number[] }
 export type Actions = {
   open: (dialog: Dialog) => void
   run: (operation: () => Promise<unknown>, message?: string, after?: () => void) => void
@@ -43,6 +53,21 @@ export function MaomaoShell() {
   const lock = useRef(false)
   const day = today()
   const close = () => open(undefined)
+  // Receitas para o seletor do freezer (carregadas só quando o modal de congelar abre).
+  const [recipes, setRecipes] = useState<Recipe[]>([])
+  const wantsRecipes = dialog?.kind === 'freezer-add'
+  const [recipesStatus, setRecipesStatus] = useState<'loading' | 'ok' | 'error'>('loading')
+  const [recipeTries, setRecipeTries] = useState(0)
+  useEffect(() => {
+    if (!wantsRecipes) return
+    setRecipesStatus('loading')
+    getRecipes()
+      .then((r) => {
+        setRecipes(r.recipes)
+        setRecipesStatus('ok')
+      })
+      .catch(() => setRecipesStatus('error'))
+  }, [wantsRecipes, recipeTries])
 
   // Roda uma gravação: trava toque duplo, mostra aviso gentil, recarrega a tela e fecha o formulário.
   const run: Actions['run'] = (operation, message = 'Salvo', after = close) => {
@@ -69,7 +94,7 @@ export function MaomaoShell() {
       nav={nav}
       active={view}
       onNavigate={go}
-      mobileTabs={['hoje', 'diario']}
+      mobileTabs={['hoje', 'diario', 'receitas']}
       primary={{ label: 'Registrar refeição', icon: 'add', key: 'n', onClick: () => open({ kind: 'meal', block: 'almoco' }) }}
       title={nav.flatMap((g) => g.items).find((i) => i.id === view)!.label}
       onGoAgent={(to) => navigate(to)}
@@ -86,6 +111,10 @@ export function MaomaoShell() {
         { id: 'maomao.meal', label: 'Registrar refeição', icon: 'dining', run: () => open({ kind: 'meal', block: 'almoco' }) },
         { id: 'maomao.symptom', label: 'Registrar sintoma', icon: 'pulse', run: () => open({ kind: 'symptom' }) },
         { id: 'maomao.weight', label: 'Anotar peso', icon: 'weight', run: () => open({ kind: 'weight' }) },
+        { id: 'maomao.recipe', label: 'Nova receita', icon: 'food', run: () => open({ kind: 'recipe' }) },
+        { id: 'maomao.import', label: 'Importar receita do texto', icon: 'sparkles', run: () => open({ kind: 'import-recipe' }) },
+        { id: 'maomao.freezer', label: 'Congelar porções', icon: 'archive', run: () => open({ kind: 'freezer-add' }) },
+        { id: 'maomao.shopping', label: 'Lista de compras na Nami', icon: 'cart', run: () => open({ kind: 'shopping' }) },
       ]}
       preferences={
         <SettingRow title="Visual">
@@ -103,7 +132,13 @@ export function MaomaoShell() {
     >
       <ScreenBoundary resetKey={hash} onHome={() => go('hoje')}>
         <Page className="mm-page" key={hash}>
-          {view === 'diario' ? <DiaryView {...actions} rev={rev} /> : <TodayView {...actions} day={day} rev={rev} />}
+          {view === 'diario' ? (
+            <DiaryView {...actions} rev={rev} />
+          ) : view === 'receitas' ? (
+            <RecipesFreezerView {...actions} rev={rev} />
+          ) : (
+            <TodayView {...actions} day={day} rev={rev} />
+          )}
         </Page>
       </ScreenBoundary>
       {dialog?.kind === 'meal' && <MealForm {...form} block={dialog.block} />}
@@ -111,6 +146,25 @@ export function MaomaoShell() {
       {dialog?.kind === 'supplement' && <SupplementForm {...form} />}
       {dialog?.kind === 'bottle' && <BottleForm {...form} />}
       {dialog?.kind === 'weight' && <WeightForm {...form} />}
+      {dialog?.kind === 'recipe' && (
+        <RecipeFormModal
+          {...form}
+          recipe={dialog.recipe}
+          draft={dialog.draft}
+          onArchive={
+            dialog.recipe
+              ? () => {
+                  const target = dialog.recipe!
+                  void askArchive(target.name).then((ok) => ok && run(() => api.del(`${base}/recipes/${target.id}`), 'Receita arquivada'))
+                }
+              : undefined
+          }
+        />
+      )}
+      {dialog?.kind === 'import-recipe' && <RecipeImportModal {...form} onDraft={(draft) => open({ kind: 'recipe', draft })} />}
+      {dialog?.kind === 'cook' && <CookingModeModal recipe={dialog.recipe} close={close} />}
+      {dialog?.kind === 'freezer-add' && <FreezerAddModal {...form} recipes={recipes} recipeId={dialog.recipeId} status={recipesStatus} onRetry={() => setRecipeTries((n) => n + 1)} />}
+      {dialog?.kind === 'shopping' && <ShoppingPreviewModal {...form} recipeIds={dialog.recipeIds} />}
     </AppShell>
   )
 }

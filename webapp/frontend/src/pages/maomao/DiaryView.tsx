@@ -1,6 +1,6 @@
 // Diário Visual da Maomao (spec 084): linha do tempo de pratos (com foto), sintomas avulsos e como cada refeição caiu.
 // Mostra o que aconteceu, sem julgar: nada de "falhou", barra vermelha ou comparação com o ideal.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Chip, EmptyState, ErrorState, Img, LoadingState, SectionHeader } from '../../design'
 import { api } from '../../lib/api'
 import { useLoad } from '../makima/lib'
@@ -78,8 +78,11 @@ function MealCard({ meal, run }: { meal: Meal; run: Actions['run'] }) {
 
 export function DiaryView({ run, rev }: Actions & { rev: number }) {
   const [start] = useState(startOfWindow)
-  const { state, retry } = useLoad(() => Promise.all([getRange(start), getSymptoms(14)]))
-  void rev
+  const { state, retry, refresh } = useLoad(() => Promise.all([getRange(start), getSymptoms(14)]))
+  // Depois de qualquer gravação o shell sobe `rev`: recarrega sem piscar a tela.
+  useEffect(() => {
+    if (rev > 0) refresh()
+  }, [rev, refresh])
   if (state.status === 'error') return <ErrorState onRetry={retry} />
   if (state.status === 'loading') return <LoadingState variant="row" />
   const [{ days }, { symptoms }] = state.data

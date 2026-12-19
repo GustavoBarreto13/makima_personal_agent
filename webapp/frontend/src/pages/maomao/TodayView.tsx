@@ -1,5 +1,7 @@
 // Tela "Hoje" da Maomao (spec 084): fase do intestino, 4 blocos, suplementos e água por garrafa.
 // Regras de tom: nada de meta, barra de progresso, sequência, contagem de falha ou cor de alerta.
+import { useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button, Chip, EmptyState, Hero, Icon, ListRow, SectionHeader, SegmentedControl } from '../../design'
 import { api } from '../../lib/api'
 import {
@@ -7,6 +9,7 @@ import {
   blockLabels,
   getBottles,
   getDay,
+  getFreezer,
   gutLabels,
   liters,
   mainBlocks,
@@ -15,11 +18,13 @@ import {
   type Block,
   type DayData,
   type GutState,
+  type LowSafeAlert,
   type Meal,
 } from './maomao'
 import { useLoad } from '../makima/lib'
 import { ErrorState, LoadingState } from '../../design'
 import type { Actions } from './MaomaoShell'
+import { RestockNote } from './RecipesFreezerView'
 
 /** Saudação curta e acolhedora pelo horário (fuso de São Paulo). */
 function greeting(hour: number): string {
@@ -29,33 +34,57 @@ function greeting(hour: number): string {
   return 'Boa noite'
 }
 
-/** Uma linha por bloco: mostra o que foi registrado ou convida com 1 toque. */
-function BlockRow({ block, meals, open }: { block: Block; meals: Meal[]; open: Actions['open'] }) {
+/** Uma linha por bloco: mostra o que foi registrado ou convida com 1 toque (e confirma o planejado em 1 toque). */
+function BlockRow({ block, meals, open, run }: { block: Block; meals: Meal[]; open: Actions['open']; run: Actions['run'] }) {
   const done = meals.filter((m) => m.status === 'consumido' || m.status === 'resgate')
   const first = done[0]
+  // Refeição planejada (ex.: montada com o freezer) ainda não comida: 1 toque confirma e dá baixa no freezer.
+  const planned = meals.find((m) => m.status === 'planejado')
   const meta = first
     ? [first.title, first.portion_eaten ? portionLabels[first.portion_eaten] : ''].filter(Boolean).join(' · ')
-    : 'Quando puder'
+    : planned
+      ? `Planejado: ${planned.title || 'refeição do dia'}`
+      : 'Quando puder'
   return (
-    <ListRow
-      title={blockLabels[block]}
-      meta={meta}
-      icon={first ? 'check' : 'dining'}
-      hue={145}
-      onOpen={() => open({ kind: 'meal', block })}
-      trailing={first ? <Icon name="success" size={16} label="Registrado" /> : undefined}
-    />
+    <div className="mm-blockrow">
+      <ListRow
+        title={blockLabels[block]}
+        meta={meta}
+        icon={first ? 'check' : 'dining'}
+        hue={145}
+        onOpen={() => open({ kind: 'meal', block })}
+        trailing={first ? <Icon name="success" size={16} label="Registrado" /> : undefined}
+      />
+      {planned && (
+        <Button
+          size="sm"
+          icon="check"
+          onClick={() => run(() => api.patch(`${base}/meals/${planned.id}`, { status: 'consumido' }), 'Anotado. Obrigada por se cuidar.', () => undefined)}
+        >
+          Comi o planejado
+        </Button>
+      )}
+    </div>
   )
 }
 
 export function TodayView({ day, open, run, rev }: Actions & { day: string; rev: number }) {
-  const { state, retry } = useLoad<[DayData, Awaited<ReturnType<typeof getBottles>>]>(
-    () => Promise.all([getDay(day), getBottles()]),
+  const navigate = useNavigate()
+  const { state, retry, refresh } = useLoad<[DayData, Awaited<ReturnType<typeof getBottles>>, LowSafeAlert[]]>(() =>
+    Promise.all([
+      getDay(day),
+      getBottles(),
+      // O aviso de reposição é um extra: se o freezer falhar, a tela de Hoje continua inteira.
+      getFreezer().then((f) => f.low_safe_alerts ?? []).catch(() => [] as LowSafeAlert[]),
+    ]),
   )
-  void rev
+  // Depois de qualquer gravação o shell sobe `rev`: recarrega sem piscar a tela.
+  useEffect(() => {
+    if (rev > 0) refresh()
+  }, [rev, refresh])
   if (state.status === 'error') return <ErrorState onRetry={retry} />
   if (state.status === 'loading') return <LoadingState variant="row" />
-  const [data, { bottles }] = state.data
+  const [data, { bottles }, alerts] = state.data
   const gut = data.daily_state.gut_state
   const hour = Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()))
   const byBlock = (b: Block) => data.meals.filter((m) => m.block === b)
@@ -83,14 +112,18 @@ export function TodayView({ day, open, run, rev }: Actions & { day: string; rev:
 
       {data.suggestions.hide_heavy && (
         <p className="mm-soft mm-note">
-          Hoje vale o leve e o macio: caldo, arroz bem cozido, purê. Poucas garfadas já são cuidado.
+          Hoje vale o leve e o macio: caldo, arroz bem cozido, purê. Poucas garfadas já são cuidado.{' '}
+          <Button size="sm" variant="ghost" icon="food" onClick={() => navigate('/maomao#receitas')}>
+            Ver resgate e freezer
+          </Button>
         </p>
       )}
+      <RestockNote alerts={alerts} open={open} />
 
       <section>
         <SectionHeader title="Os blocos do dia" mono={`${data.blocks_nourished} cuidados hoje`} />
         {mainBlocks.map((b) => (
-          <BlockRow key={b} block={b} meals={byBlock(b)} open={open} />
+          <BlockRow key={b} block={b} meals={byBlock(b)} open={open} run={run} />
         ))}
         <ListRow
           title="Pequena dose"

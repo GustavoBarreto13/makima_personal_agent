@@ -1,5 +1,5 @@
 // Formulários da Maomao (spec 084): sempre curtos, tudo opcional, sem culpa. Todos usam só componentes do design/.
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, Field, Input, Modal, NumberInput, SegmentedControl, Textarea } from '../../design'
 import { api } from '../../lib/api'
 import {
@@ -7,11 +7,16 @@ import {
   blockLabels,
   chipLabels,
   consistencyLabels,
+  getDay,
+  getFreezer,
+  getRecipes,
   levelLabels,
   mainBlocks,
   portionLabels,
+  portionsByRecipe,
   sendPhoto,
   type Block,
+  type FreezerItem,
   type Portion,
 } from './maomao'
 
@@ -29,15 +34,78 @@ function Group({ label, hint, children }: { label: string; hint?: string; childr
 type Run = (operation: () => Promise<unknown>, message?: string) => void
 type FormProps = { run: Run; close: () => void; busy: boolean; day: string }
 
-/** Registrar um bloco do dia: bloco → quanto comeu → (opcional) foto, prato e como estava. */
+/** Uma porção do freezer que dá para escolher no montador (já somada por receita). */
+type Pick = { recipeId: number; name: string; portions: number; category: string }
+
+/** Registrar um bloco do dia: bloco → quanto comeu → (opcional) freezer, foto, prato e como estava. */
 export function MealForm({ run, close, busy, day, block: start }: FormProps & { block: Block }) {
   const [block, setBlock] = useState<Block>(start)
   const [portion, setPortion] = useState<Portion>('tudo')
   const [title, setTitle] = useState('')
   const [chips, setChips] = useState<string[]>([])
   const [more, setMore] = useState(false)
+  // Montador do freezer: 1–2 porções escolhidas preenchem o prato; "Comi agora" ou "Planejar bloco".
+  const [options, setOptions] = useState<Pick[]>([])
+  const [picked, setPicked] = useState<Pick[]>([])
+  const [showAll, setShowAll] = useState(false)
+  const [freezerState, setFreezerState] = useState<'loading' | 'ok' | 'error'>('loading')
+  const [tries, setTries] = useState(0)
+  const [allowed, setAllowed] = useState<Set<number> | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const toggle = (c: string) => setChips((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]))
+
+  // Carrega o freezer (e, em dia sensível/crise, só o que combina com a fase). Se falhar, o formulário segue sem o montador.
+  useEffect(() => {
+    let live = true
+    setFreezerState('loading')
+    Promise.all([getFreezer(), getDay(day).catch(() => undefined)])
+      .then(async ([freezer, today]) => {
+        const items: FreezerItem[] = freezer.items ?? []
+        const totals = portionsByRecipe(items)
+        const names = new Map(items.map((i) => [i.recipe_id, i.name]))
+        const cats = new Map(items.map((i) => [i.recipe_id, i.category as string]))
+        const list = [...totals].filter(([, n]) => n > 0).map(([recipeId, portions]) => ({ recipeId, name: names.get(recipeId) ?? '', portions, category: cats.get(recipeId) ?? '' }))
+        const gut = today?.daily_state?.gut_state
+        const fit = gut && gut !== 'estavel' ? new Set((await getRecipes({ gut_state: gut })).recipes.map((r) => r.id)) : null
+        if (live) {
+          setOptions(list)
+          setAllowed(fit)
+          setFreezerState('ok')
+        }
+      })
+      .catch(() => live && setFreezerState('error'))
+    return () => {
+      live = false
+    }
+  }, [day, tries])
+
+  const visible = options.filter((o) => showAll || !allowed || allowed.has(o.recipeId))
+  const togglePick = (o: Pick) => {
+    const next = picked.some((p) => p.recipeId === o.recipeId) ? picked.filter((p) => p.recipeId !== o.recipeId) : picked.length < 2 ? [...picked, o] : picked
+    setPicked(next)
+    // O prato se preenche sozinho com o que foi escolhido (dá para ajustar em "O que era?").
+    setTitle(next.map((p) => p.name).join(' + '))
+  }
+  // Combinações prontas (carboidrato + proteína/legume): 1 toque salva o bloco já com os dois.
+  const carb = visible.find((o) => o.category === 'carboidrato')
+  const combos = carb ? visible.filter((o) => o.category === 'proteina' || o.category === 'legume_complemento').slice(0, 2).map((o) => [carb, o]) : []
+  const recipeIds = picked.map((p) => p.recipeId)
+  // Salva o bloco: "Comi agora" (dá baixa no freezer) ou "Planejar bloco" (confirma depois com 1 toque).
+  const save = (planning: boolean, only?: Pick[]) =>
+    run(
+      () =>
+        api.post(`${base}/meals`, {
+          day,
+          block,
+          title: only ? only.map((p) => p.name).join(' + ') : title,
+          portion_eaten: portion,
+          emotion_chips: chips,
+          ...((only ? only.map((p) => p.recipeId) : recipeIds).length ? { recipe_ids: only ? only.map((p) => p.recipeId) : recipeIds } : {}),
+          ...(planning ? { status: 'planejado' } : {}),
+        }),
+      planning ? 'Bloco planejado. Confirme com 1 toque quando comer.' : 'Anotado. Cada pedacinho conta.',
+    )
+
   return (
     <Modal
       title="Registrar refeição"
@@ -52,18 +120,20 @@ export function MealForm({ run, close, busy, day, block: start }: FormProps & { 
           >
             Registrar com foto
           </Button>
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() =>
-              run(
-                () => api.post(`${base}/meals`, { day, block, title, portion_eaten: portion, emotion_chips: chips }),
-                'Anotado. Cada pedacinho conta.',
-              )
-            }
-          >
-            Salvar
-          </Button>
+          {picked.length > 0 ? (
+            <>
+              <Button disabled={busy} onClick={() => save(true)}>
+                Planejar bloco
+              </Button>
+              <Button variant="primary" disabled={busy} onClick={() => save(false)}>
+                Comi agora
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" disabled={busy} onClick={() => save(false)}>
+              Salvar
+            </Button>
+          )}
           <input
             ref={file}
             type="file"
@@ -88,6 +158,40 @@ export function MealForm({ run, close, busy, day, block: start }: FormProps & { 
             ))}
           </div>
         </Group>
+        {freezerState === 'error' && (
+          <div className="mm-note mm-restock" role="alert">
+            <span>Não consegui abrir o freezer agora. O registro manual segue normal.</span>
+            <Button size="sm" icon="refresh" onClick={() => setTries((n) => n + 1)}>
+              Tentar de novo
+            </Button>
+          </div>
+        )}
+        {freezerState === 'loading' && <p className="mm-soft">Olhando o freezer…</p>}
+        {combos.length > 0 && (
+          <Group label="Combinação pronta do freezer" hint="1 toque: registra como comido, com os dois e já dá baixa no freezer.">
+            <div className="mm-chips">
+              {combos.map((c) => (
+                <Button key={c.map((p) => p.recipeId).join('-')} icon="food" disabled={busy} onClick={() => save(false, c)}>
+                  {c.map((p) => p.name).join(' + ')}
+                </Button>
+              ))}
+            </div>
+          </Group>
+        )}
+        {options.length > 0 && (
+          <Group label="Montar com o freezer" hint="Escolha 1 ou 2 porções: o prato se preenche e o freezer dá baixa sozinho.">
+            <div className="mm-chips">
+              {visible.map((o) => (
+                <Chip key={o.recipeId} on={picked.some((p) => p.recipeId === o.recipeId)} icon="food" onClick={() => togglePick(o)}>
+                  {o.name} ({o.portions}x)
+                </Chip>
+              ))}
+              {allowed && !showAll && options.length > visible.length && (
+                <Chip onClick={() => setShowAll(true)}>Mostrar tudo</Chip>
+              )}
+            </div>
+          </Group>
+        )}
         <Group label="Quanto desceu?" hint="Qualquer quantidade conta como cuidado.">
           <div className="mm-chips">
             {(Object.keys(portionLabels) as Portion[]).map((p) => (
