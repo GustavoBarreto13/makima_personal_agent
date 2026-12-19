@@ -66,7 +66,7 @@ Quase todos os aplicativos de nutrição assumem restrição/emagrecimento. Para
 - **Alternatives considered:** Criar lista de compras própria na Maomao (duplicação desnecessária — viola Princípio V).
 
 ### D6 — Ponte de Experimentos Semanais com a Kaguya (`agents/kaguya/tools_experiments.py`)
-- **Decision:** Usar `create_experiment`, `list_experiments`, `log_experiment` e `review_experiment` de `agents/kaguya/tools_experiments.py` filtrados por tag/categoria `nutricao` (ou prefixo/campo existente de agrupamento), expondo na Maomao um card discreto de "1 experimento semanal ativo".
+- **Decision:** Usar `create_experiment`, `list_experiments`, `log_experiment` e `review_experiment` de `agents/kaguya/tools_experiments.py` identificados pelo projeto Kaguya "Nutrição" (`project_id`; `create_experiment` da Kaguya não tem campo de tag — T037 confirma o filtro por projeto), expondo na Maomao um card discreto de "1 experimento semanal ativo".
 - **Rationale:** A Kaguya já possui infraestrutura completa de *Tiny Experiments* (spec 029); integrar evita dois motores paralelos e mantém a visão unificada da semana.
 - **Alternatives considered:** Criar tabela `maomao_experiments` isolada (rejeitada pelo usuário no alinhamento `/grill-me`).
 

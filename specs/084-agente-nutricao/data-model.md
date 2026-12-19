@@ -96,6 +96,33 @@ Lista configurável de suplementação + histórico de tomadas (sem streaks).
 
 **Constraint**: `UNIQUE (supplement_id, day)` em `maomao_supplement_logs` para toggle idempotente de 1 toque.
 
+### `maomao_bottles`, `maomao_hydration_logs` & `maomao_weight_logs`
+Garrafas cadastradas pelo usuário e registros avulsos e opcionais, **sem meta** associada.
+
+| Tabela / Coluna | Tipo | Constraints / Default | Descrição |
+|---|---|---|---|
+| `maomao_bottles.id` | `SERIAL` | `PRIMARY KEY` | ID da garrafa |
+| `maomao_bottles.name` | `TEXT` | `NOT NULL DEFAULT ''` | Nome opcional (ex.: "Grande", "Térmica") |
+| `maomao_bottles.volume_ml` | `INTEGER` | `NOT NULL CHECK (volume_ml BETWEEN 50 AND 5000)` | Tamanho (ex.: 1000, 600) |
+| `maomao_bottles.active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Arquivar sem perder histórico |
+| `maomao_hydration_logs.id` | `SERIAL` | `PRIMARY KEY` | ID |
+| `maomao_hydration_logs.bottle_id` | `INTEGER` | `REFERENCES maomao_bottles(id) ON DELETE SET NULL` | Garrafa usada (NULL = volume livre) |
+| `maomao_hydration_logs.quantity` | `NUMERIC(3,2)` | `NOT NULL DEFAULT 1 CHECK (quantity > 0 AND quantity <= 5)` | Nº de garrafas (1, 0.5, 2…) |
+| `maomao_hydration_logs.day` | `DATE` | `NOT NULL` | Data local |
+| `maomao_hydration_logs.volume_ml` | `INTEGER` | `NOT NULL CHECK (volume_ml BETWEEN 1 AND 5000)` | Volume efetivo gravado no registro (`bottle.volume_ml × quantity`, ou o volume livre); fica fixo mesmo se a garrafa for editada depois |
+| `maomao_hydration_logs.kind` | `TEXT` | `NOT NULL DEFAULT 'agua' CHECK (kind IN ('agua', 'caldo', 'shake', 'cha', 'outro'))` | Tipo de líquido (nutritivos contam como hidratação) |
+| `maomao_hydration_logs.source` | `TEXT` | `NOT NULL DEFAULT 'webapp' CHECK (source IN ('webapp', 'hermes'))` | Canal |
+| `maomao_hydration_logs.recorded_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Momento |
+| `maomao_hydration_logs.deleted` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Soft delete (desfazer toque errado) |
+| `maomao_weight_logs.id` | `SERIAL` | `PRIMARY KEY` | ID |
+| `maomao_weight_logs.day` | `DATE` | `NOT NULL` | Data local |
+| `maomao_weight_logs.weight_kg` | `NUMERIC(5,2)` | `NOT NULL CHECK (weight_kg BETWEEN 20 AND 400)` | Peso em kg |
+| `maomao_weight_logs.source` | `TEXT` | `NOT NULL DEFAULT 'webapp' CHECK (source IN ('webapp', 'hermes'))` | Canal |
+| `maomao_weight_logs.notes` | `TEXT` | `DEFAULT ''` | Observação livre |
+| `maomao_weight_logs.deleted` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Soft delete |
+
+**Índices**: `idx_maomao_bottles_active` em `(id) WHERE active`; `idx_maomao_hydration_day` em `(day) WHERE NOT deleted`; `idx_maomao_weight_day` em `(day DESC) WHERE NOT deleted`.
+
 ---
 
 ## 2. Fatia 2 — Marmitas Modulares e Receitas
@@ -130,7 +157,7 @@ Estoque leve de porções/cubos congelados (formas de silicone).
 | `recipe_id` | `INTEGER` | `NOT NULL REFERENCES maomao_recipes(id) ON DELETE CASCADE` | Preparo modular |
 | `portions_available` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (portions_available >= 0)` | Porções/cubos restantes |
 | `low_threshold` | `INTEGER` | `NOT NULL DEFAULT 2` | Limiar para aviso suave |
-| `prepared_at` | `DATE` | `NOT NULL DEFAULT CURRENT_DATE` | Data do preparo |
+| `prepared_at` | `DATE` | `NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Sao_Paulo')::date)` | Data local do preparo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Última movimentação |
 
 ---
@@ -140,4 +167,5 @@ Estoque leve de porções/cubos congelados (formas de silicone).
 - **Proporção consumida**: qualquer registro com `status IN ('consumido', 'resgate')` e `portion_eaten IN ('tudo', 'metade', 'poucas_garfadas')` conta como **bloco nutrido** no Termômetro Gentil.
 - **Baixa automática de freezer**: ao transicionar uma refeição `planejado` → `consumido` vinculada a `recipe_ids` com estoque positivo em `maomao_freezer_stock`, decrementa `portions_available` em 1 (piso 0, nunca bloqueia o registro).
 - **Análise anti-fobia alimentar**: `models_pure.py` nunca classifica um alimento como gatilho se o sintoma ocorreu em dia `crise`/`sensivel`, ou com `estresse = 3`, `sono = 1` ou `cansaco = 3` (seja da Violet ou do fallback local).
-- **Experimentos Semanais**: não há tabela duplicada na Maomao — utiliza `experiments` da Kaguya filtrados por tag/domínio `nutricao`.
+- **Hidratação e peso**: nunca geram meta, percentual, comparação com ideal, cor de alerta ou lembrete diário; o total do dia é só um número neutro. Variação de peso não gera mensagem automática.
+- **Experimentos Semanais**: não há tabela duplicada na Maomao — utiliza `experiments` da Kaguya filtrados pelo projeto Kaguya "Nutrição" (`project_id`).

@@ -6,7 +6,7 @@
 
 ## Summary
 
-Construir o agente de domínio **Maomao** (`agents/maomao/`) voltado para **Doença de Crohn e subalimentação**, entregando um fluxo híbrido de baixíssima fricção (Hermes via WhatsApp/Telegram para fotos e registros rápidos + Webapp Design System v3 para planejamento de 4 blocos, freezer modular, receitas e padrões clínicos). O backend usa PostgreSQL (`psycopg2-binary`), GCS privado para fotos, `gemini-2.5-flash` Vision com `response_schema`, `makima-mcp` para o Hermes e pontes explícitas com **Violet** (sono/estresse/cansaço), **Nami** (lista de compras `"Mercado"`), **Kaguya** (*Tiny Experiments* semanais) e **Scheduler** (lembretes gentis de suplementação).
+Construir o agente de domínio **Maomao** (`agents/maomao/`) voltado para **Doença de Crohn e subalimentação**, entregando um fluxo híbrido de baixíssima fricção (Hermes via WhatsApp/Telegram para fotos e registros rápidos + Webapp Design System v3 para planejamento de 4 blocos, freezer modular, receitas e padrões clínicos). O backend usa PostgreSQL (`psycopg2-binary`), GCS privado para fotos, `gemini-2.5-flash` Vision com `response_schema` (chamada pontual dentro da tool; o LLM do Hermes é o Claude), `makima-mcp` para o Hermes e pontes explícitas com **Violet** (sono/estresse/cansaço), **Nami** (lista de compras `"Mercado"`), **Kaguya** (*Tiny Experiments* semanais) e **Scheduler** (lembretes gentis de suplementação).
 
 ## Technical Context
 
@@ -103,7 +103,7 @@ tests/
 ## Estratégia de Fatiamento Incremental
 
 1. **Fatia 1 — Núcleo Diário (MVP utilizável na próxima semana):**
-   - Schema completo de base (`maomao_daily_state`, `maomao_meals`, `maomao_photos`, `maomao_symptoms`, `maomao_supplements`, `maomao_supplement_logs`) + `scripts/migrate_maomao.py`.
+   - Schema completo de base (`maomao_daily_state`, `maomao_meals`, `maomao_photos`, `maomao_symptoms`, `maomao_supplements`, `maomao_supplement_logs`, `maomao_hydration_logs`, `maomao_weight_logs`) + `scripts/migrate_maomao.py`.
    - `attachments.py` (GCS privado) + `vision.py` (`gemini-2.5-flash` Vision estruturado).
    - `bridges.py` (leitura read-only da Violet para sono/estresse/cansaço).
    - Tools MCP no `makima-mcp` + Router `/api/maomao/*` + Job `maomao_supplement_reminders` no `scheduler/`.
@@ -114,7 +114,7 @@ tests/
    - Receitas com digestibilidade, sabor, textura, aceitação pós-descongelamento, Modo Sensível, importação por IA, *Resgate de Apetite Zero* e Modo Cozinha.
    - Consolidador de lista de compras + *Kit Salva-Vidas* integrado à **Nami** (`tools_shopping.py`).
 3. **Fatia 3 — Experimentos, Psicogastro e Padrões:**
-   - Ponte de *Tiny Experiments* com a **Kaguya** (`tools_experiments.py`, tag/domínio `nutrição`).
+   - Ponte de *Tiny Experiments* com a **Kaguya** (`tools_experiments.py`, projeto Kaguya "Nutrição").
    - Fluxo guiado `Tá difícil comer agora` (respiração 60s, Regra das 3 colheradas, substituição segura, recuperação 24h).
    - `StatsView` (`StatsPage`) com *Top Safe Foods*, Termômetro Gentil, Janela de Apetite, cruzamento multifatorial sem fobia alimentar e exportação do **Relatório de Consulta (30 dias)**.
 

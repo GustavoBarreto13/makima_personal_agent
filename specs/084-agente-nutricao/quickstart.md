@@ -51,6 +51,10 @@ Variáveis de ambiente esperadas (já presentes na stack atual):
 2. Executar o job `maomao_supplement_reminders` em modo dry-run/teste e marcar 1 suplemento como tomado em 1 toque (`POST /api/maomao/supplements/{id}/toggle`).
 3. **Resultado esperado**: lembrete gentil enviado pelo Hermes; nenhum streak ou alerta de falha para o suplemento não marcado.
 
+### Cenário 1.5 — Hidratação e peso sem meta
+1. Cadastrar 2 garrafas (`POST /api/maomao/bottles`: 1000 ml e 600 ml), marcar 1 garrafa grande e ½ pequena (`POST /api/maomao/hydration`), registrar um peso (`POST /api/maomao/weight`) e desfazer um registro de água.
+2. **Resultado esperado**: total neutro ("1,3 L"), sem meta, barra ou cor de alerta; o peso só aparece como linha neutra em `/stats` e no relatório; nenhum lembrete diário de peso é criado.
+
 ---
 
 ## 3. Cenários de Validação — Fatia 2 (Marmitas, Receitas e Nami)
@@ -71,7 +75,7 @@ Variáveis de ambiente esperadas (já presentes na stack atual):
 
 ### Cenário 3.1 — Experimento Semanal na Kaguya
 1. Criar experimento semanal pela Maomao (`POST /api/maomao/experiments`).
-2. **Resultado esperado**: o experimento aparece listado tanto na Maomao quanto na Kaguya (`list_experiments`) com tag `nutricao`.
+2. **Resultado esperado**: o experimento aparece listado tanto na Maomao quanto na Kaguya (`list_experiments`) vinculado ao projeto Kaguya "Nutrição".
 
 ### Cenário 3.2 — Padrões Multifatoriais (Anti-Fobia) e Relatório 30 dias
 1. Abrir a aba `Padrões & Consulta` (`GET /api/maomao/stats?days=30`).

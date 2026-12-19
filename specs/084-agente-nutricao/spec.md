@@ -79,6 +79,21 @@ Quero cadastrar meus suplementos com horário/bloco sugerido, receber um lembret
 3. O Hermes envia lembrete leve no horário configurado (respeitando tom acolhedor) e permite confirmar pelo próprio chat.
 4. Não há streaks, nem mensagens de "você esqueceu N dias".
 
+#### User Story 9 — Registrar hidratação e peso sem meta nem cobrança (Priority: P2)
+
+Quero cadastrar as garrafas que tenho (ex.: 1 L, 600 ml), marcar quantas garrafas bebi (1 toque) e, de vez em quando, meu peso, para levar à consulta e acompanhar a recuperação nutricional, sem metas diárias, barras de progresso ou alertas.
+
+**Why this priority** — Água/líquidos e peso foram as dúvidas levantadas à nutricionista; no Crohn com subalimentação são indicadores clínicos úteis, mas viram fonte de culpa se virarem meta.
+
+**Independent Test** — Cadastrar 2 garrafas (1 L e 600 ml), marcar garrafas no dia pelo Webapp e pelo Hermes, registrar um peso avulso, e ver ambos no relatório de 30 dias sem nenhuma meta, percentual ou cor de alerta.
+
+**Acceptance Scenarios**
+
+1. Hidratação por garrafa: o usuário cadastra suas garrafas (nome opcional + tamanho em ml, ex.: "Garrafa grande" 1000 ml, "Garrafa pequena" 600 ml) uma única vez. No dia, cada garrafa tem um botão `+` de 1 toque (1 garrafa), com opção rápida de `½` e de `bebi só um pouco`/volume livre. O total aparece só como número neutro ("hoje: 1,6 L · 2 garrafas"), **sem meta, sem barra, sem comparação com o ideal**. Sem garrafa cadastrada, existe `Outro volume` em ml. Caldo/shake/Modulen contam como líquido via `Outro volume` (tipo opcional).
+2. Peso: registro **opcional e avulso** (`kg`, data), nunca pedido por lembrete diário. A Maomao só sugere, no máximo 1 vez a cada 2 semanas e só se o usuário ativar, "quer anotar o peso para a consulta?".
+3. O peso aparece como linha simples e neutra (sem verde/vermelho, sem "meta", sem variação em destaque) apenas na tela de Padrões e no Relatório de Consulta.
+4. Ambos funcionam pelo Hermes ("bebi 1 garrafa de 1L", "meia garrafa pequena", "pesei 52,3").
+
 ---
 
 ### Fatia 2 — Marmitas Modulares, Receitas e Nami
@@ -129,11 +144,11 @@ Quero testar estratégias semanais (ex.: "incorporar cenoura na carne de panela"
 
 **Why this priority** — Validado pela nutricionista para evoluir a alimentação com leveza e aprendizado iterativo, reaproveitando o motor já existente da Kaguya sem duplicar código.
 
-**Independent Test** — Criar um experimento semanal pela Maomao, verificar que ele existe na Kaguya com tag/domínio `nutrição`, registrar logs durante a semana e concluir a revisão semanal.
+**Independent Test** — Criar um experimento semanal pela Maomao, verificar que ele existe na Kaguya vinculado ao projeto Kaguya "Nutrição", registrar logs durante a semana e concluir a revisão semanal.
 
 **Acceptance Scenarios**
 
-1. A Maomao permite criar, acompanhar e revisar 1 experimento semanal ativo por vez, persistindo diretamente no sistema de *Tiny Experiments* da **Kaguya** (identificado por tag/domínio `nutrição`).
+1. A Maomao permite criar, acompanhar e revisar 1 experimento semanal ativo por vez, persistindo diretamente no sistema de *Tiny Experiments* da **Kaguya** (identificado pelo projeto Kaguya "Nutrição", pois `experiments` não tem campo de tag).
 2. O card do experimento ativo aparece de forma discreta na Maomao (hipótese, ação mínima do dia e 1 toque de log) e sincroniza com a Kaguya.
 3. A revisão semanal registra o que funcionou ou precisa ser adaptado e alimenta o relatório da nutricionista.
 
@@ -148,11 +163,11 @@ Quero ter um botão "Tá difícil comer agora" para momentos de bloqueio/ansieda
 **Acceptance Scenarios**
 
 1. O fluxo `Tá difícil comer agora` oferece: guia rápido de respiração diafragmática (60s), redução da montanha ("Regra das 3 colheradas") e 2 opções do *Resgate de Apetite Zero*.
-2. Quando o usuário relata "comi algo que me fez mal" ou "não consegui comer", a Maomao oferece acolhimento sem culpa e um plano suave para as próximas 24h (hidratação, caldos, comida macia).
+2. Quando o usuário relata "comi algo que me fez mal" ou "não consegui comer", a Maomao oferece acolhimento sem culpa e um plano suave para as próximas 24h (hidratação, caldos, comida macia), entregue pelo mesmo fluxo `Tá difícil comer agora` (parâmetro `situacao`).
 3. Na tela de Padrões (`StatsPage`):
    - Exibe *Top Safe Foods* (pratos mais bem tolerados), Termômetro Gentil de Nutrição (contando pequenas porções e resgates como sucesso) e Janela de Melhor Apetite.
    - A análise de sintomas **sempre apresenta fatores multifatoriais** (`estresse`, `sono`, `cansaço`, `regularidade alimentar` e `fase do Crohn`) antes de sugerir qualquer hipótese sobre alimento — nunca atribuindo automaticamente um desconforto a um ingrediente isolado.
-4. O **Relatório de Consulta (30 dias)** resume fases do intestino, regularidade alimentar, sintomas independentes, contexto de sono/estresse, *Top Safe Foods*, adesão leve à suplementação e resultados dos experimentos semanais em formato limpo (Markdown/PDF ou cópia direta).
+4. O **Relatório de Consulta (30 dias)** resume fases do intestino, regularidade alimentar, sintomas independentes, contexto de sono/estresse, hidratação média e peso (linha neutra, quando registrados), *Top Safe Foods*, adesão leve à suplementação e resultados dos experimentos semanais em formato limpo (Markdown/PDF ou cópia direta).
 
 ---
 
@@ -176,27 +191,31 @@ Quero ter um botão "Tá difícil comer agora" para momentos de bloqueio/ansieda
 - **FR-003**: Fotos de refeições MUST ser persistidas em storage privado (GCS no padrão de anexos da Makima) e exibidas no Diário Visual do Webapp.
 - **FR-004**: O registro de refeição MUST permitir marcar proporção consumida (`tudo`, `metade`, `poucas_garfadas`, `nao_consegui`) e chips opcionais de apetite/emoção, contando pequenas porções como bloco nutrido.
 - **FR-005**: O sistema MUST suportar registro de sintomas intestinais **independente de refeições** com os campos: `gases`, `distensao`, `dor`, `frequencia` e `consistencia` (além de observação livre opcional), em até 2 passos.
-- **FR-006**: A análise de sintomas MUST incorporar fatores multifatoriais (`estresse`, `sono`, `cansaco`, `regularidade_alimentar` e `estado_dia`), lendo dados da **Violet** quando disponíveis (com fallback opcional na Maomao) e MUST NOT atribuir automaticamente um sintoma a um alimento isolado.
+- **FR-006**: A análise de sintomas MUST incorporar fatores multifatoriais (`estresse`, `sono`, `cansaco`, `regularidade_alimentar` e `estado_dia`; no banco: `stress_level`, `sleep_quality`, `fatigue_level` e `gut_state`), lendo dados da **Violet** quando disponíveis (com fallback opcional na Maomao) e MUST NOT atribuir automaticamente um sintoma a um alimento isolado.
 - **FR-007**: O sistema MUST suportar cadastro configurável de suplementos com horário/bloco sugerido, check em 1 toque e lembrete leve pelo Hermes, sem streaks ou contadores de falha.
 - **FR-008**: O sistema MUST suportar montagem modular de marmitas (`carboidrato`, `proteina`, `legume_complemento`, `prato_completo`) e estoque leve de porções no freezer com baixa automática ao consumir o bloco planejado.
 - **FR-009**: O banco de receitas MUST armazenar tags de digestibilidade, nível de energia de preparo, nota de Modo Sensível, **preferência de sabor**, **textura** e **aceitação pós-descongelamento**, além de prateleira de *Resgate de Apetite Zero* e Modo Cozinha.
 - **FR-010**: O sistema MUST integrar a lista de compras consolidada (+ *Kit Salva-Vidas*) com a lista `"Mercado"` da **Nami** via `agents/nami/tools_shopping.py`, com etapa prévia de "Já tenho em casa".
-- **FR-011**: Os experimentos semanais de nutrição MUST integrar-se à infraestrutura de *Tiny Experiments* da **Kaguya** (filtrados por domínio/tag `nutrição`), sem duplicar o motor de experimentos.
+- **FR-011**: Os experimentos semanais de nutrição MUST integrar-se à infraestrutura de *Tiny Experiments* da **Kaguya** (identificados pelo projeto Kaguya "Nutrição"), sem duplicar o motor de experimentos.
 - **FR-012**: O fluxo `Tá difícil comer agora` MUST oferecer regulação rápida (respiração 60s), "Regra das 3 colheradas" e sugestões imediatas de *Resgate de Apetite Zero*.
 - **FR-013**: A tela de Padrões (`StatsPage`) MUST apresentar *Top Safe Foods*, Termômetro Gentil de Nutrição, Janela de Melhor Apetite, cruzamento multifatorial e exportação de **Relatório de Consulta (30 dias)**.
 - **FR-014**: O sistema MUST NOT exibir streaks, contadores de falha, alertas vermelhos de meta perdida (`--ds-danger`), linguagem de culpa ou rótulos de "alimento proibido".
 - **FR-015**: Dados de saúde (Crohn, sintomas, suplementação, TDAH, depressão) MUST permanecer exclusivamente na infraestrutura privada da Makima (nunca expostos publicamente).
+- **FR-017**: O sistema MUST permitir cadastrar garrafas (tamanho em ml), registrar hidratação em garrafas (inteiras ou frações, com volume livre como alternativa) e registrar peso (`kg`, avulso), ambos opcionais, via Webapp e Hermes, **sem meta, sem barra de progresso, sem alertas, sem lembrete diário de peso** e sem `--ds-danger`.
 - **FR-016**: A interface Webapp MUST seguir o Design System Makima v3 (`AppShell`, tokens `--ds-*`, paleta `hue: 145, chroma: 0.13`, `StatsPage`, divulgação progressiva com poucas escolhas por tela).
 
 ### Key Entities
 
-- **Dia Alimentar (`maomao_daily_state`)**: data, `estado_dia` (`estavel`/`sensivel`/`crise`), fallback opcional de `sono`/`estresse`/`cansaco` (quando ausente na Violet), notas livres.
+- **Dia Alimentar (`maomao_daily_state`)**: data, `gut_state` (`estavel`/`sensivel`/`crise`; no texto, "Estado do Dia"), fallback opcional de `sleep_quality`/`stress_level`/`fatigue_level` em escala 1–3 (quando ausente na Violet), notas livres.
 - **Refeição / Bloco (`maomao_meals`)**: data, bloco (`cafe_manha`/`almoco`/`cafe_tarde`/`janta`/`pequena_dose`), status (`planejado`/`consumido`/`resgate`/`pulado`), proporção consumida, origem (`webapp`/`hermes`), URL/path da foto (GCS), análise estruturada da IA (alimentos, textura/preparo, grupos nutritivos), chips emocionais/apetite, retorno digestivo opcional posterior.
+- **Garrafa (`maomao_bottles`)**: nome opcional e tamanho em ml das garrafas do usuário.
+- **Hidratação (`maomao_hydration_logs`)** e **Peso (`maomao_weight_logs`)**: registros avulsos (garrafa × quantidade → ml; kg), sem meta associada.
+- **Foto de Prato (`maomao_photos`)**: id, `sha256` (dedup), caminho no GCS privado, tipo e tamanho; referenciada por `maomao_meals.photo_id`.
 - **Sintoma Intestinal (`maomao_symptoms`)**: timestamp, `gases`, `distensao`, `dor`, `frequencia`, `consistencia`, observação opcional (desvinculado de `maomao_meals`).
 - **Suplemento & Registro (`maomao_supplements`, `maomao_supplement_logs`)**: nome, dose/nota, horário/bloco sugerido, ativo; logs de tomada por data/hora.
 - **Receita / Preparo (`maomao_recipes`)**: nome, categoria modular (`carboidrato`/`proteina`/`legume_complemento`/`prato_completo`/`resgate`), ingredientes, passos, tags de digestibilidade, energia de preparo, `sabor`, `textura`, `aceitacao_descongelamento`, nota de `modo_sensivel`, flag `comida_segura`.
 - **Estoque de Freezer (`maomao_freezer_stock`)**: referência à receita/preparo modular, quantidade de porções/cubos disponíveis, data de preparo, limiar de aviso suave.
-- **Experimento Semanal**: armazenado na **Kaguya** (`experiments` com tag/domínio `nutrição`) e consumido via integração pela Maomao.
+- **Experimento Semanal**: armazenado na **Kaguya** (`experiments` vinculados ao projeto Kaguya "Nutrição") e consumido via integração pela Maomao.
 
 ---
 
@@ -215,4 +234,6 @@ Quero ter um botão "Tá difícil comer agora" para momentos de bloqueio/ansieda
 - **Fotos das formas de silicone**: a nutricionista enviará uma foto de referência das formas de silicone para ajudar a calibrar o tamanho padrão de porção/cubo no cadastro inicial do freezer (não bloqueia a Fatia 1).
 - **Lista inicial de suplementos**: será configurada pelo próprio usuário diretamente na UI/chat da Maomao na Fatia 1 (sem valores fixos hardcoded).
 - **Retrato e direção de arte da Maomao**: seguir o fluxo da skill `makima-design-system` ao iniciar o frontend da Fatia 1.
+- **Peso e hidratação**: incluídos por decisão do usuário (US9), sempre opcionais e sem meta. A nutricionista ainda não respondeu sobre frequência ideal de pesagem nem volume de referência; por isso não há metas. **Escala de Bristol**: segue fora do escopo; `consistencia` usa a escala simplificada `dura/normal/pastosa/liquida`.
+- **Adesão à suplementação**: no relatório e em `/stats` aparece só como frase descritiva ("tomou em N dos últimos 30 dias"), sem percentual, sem sequência e sem destaque de falha.
 - **Ponte com a Komi (`@Pessoa`)**: vínculo opcional de refeições sociais fica como refinamento posterior na Fatia 3.
