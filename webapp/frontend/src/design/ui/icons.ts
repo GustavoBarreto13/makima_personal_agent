@@ -9,7 +9,7 @@ import {
   Leaf, Library, Link, List, ListChecks, Mail, MapPin, Medal, Menu, MessageSquare, Minus, Monitor, Moon, Palette, PawPrint, Pencil, PiggyBank, Pill, Plane, Play, Plus,
   Receipt, RefreshCw, Repeat, Route, Search, Shirt, ShoppingCart, SlidersHorizontal, Smartphone, Sparkles, Star, Sun, Sunrise, Tag, Target, Timer, Trash2, TrendingDown,
   TrendingUp, Trophy, Tv, Undo2, Upload, User, Users, Utensils, Wallet, X, Zap, BarChart3, ArrowUpDown,
-  Bookmark, Globe, Popcorn, RotateCcw, Sofa, Ticket,
+  Bookmark, Camera, Droplets, Scale, Globe, Popcorn, RotateCcw, Sofa, Ticket,
   BookCheck, BookX, Feather, FileText, Highlighter, LibraryBig, Pause, Store,
   Ban, Building2, MonitorPlay, RadioTower,
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
@@ -64,6 +64,8 @@ export const ICONS = {
   idea: Lightbulb, wisdom: Gem, dream: CloudMoon, font: Type, seal: Stamp, values: Compass, dice: Dices,
   // pessoas (Komi, spec 077): aniversário, chamada de vídeo e mesclar duas pessoas; `gift`, `phone`, `people`, `heart` e `work` já existem acima
   cake: Cake, video: Video, merge: GitMerge,
+  // nutrição (Maomao, spec 084): foto do prato, água/hidratação e peso
+  camera: Camera, water: Droplets, weight: Scale,
 } as const satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof ICONS

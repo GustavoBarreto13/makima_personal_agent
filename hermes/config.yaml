@@ -214,6 +214,10 @@ mcp_servers:
     url: "http://makima-mcp:8090/mcp/futaba"
     headers: *mcp_auth
     tools: *mcp_only_tools
+  maomao:
+    url: "http://makima-mcp:8090/mcp/maomao"
+    headers: *mcp_auth
+    tools: *mcp_only_tools
   calendar:
     url: "http://makima-mcp:8090/mcp/calendar"
     headers: *mcp_auth

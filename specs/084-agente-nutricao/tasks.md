@@ -17,9 +17,9 @@
 
 **Purpose**: Estrutura base do pacote `agents/maomao/`, documentação obrigatória da Constitution e registro de identidade visual.
 
-- [ ] T001 Create package scaffold `agents/maomao/__init__.py` and `agents/maomao/toolset.py`
-- [ ] T002 [P] Create agent documentation in `agents/maomao/AGENTS.md` with symlinks `agents/maomao/CLAUDE.md` and `agents/maomao/GEMINI.md` documenting domain rules and cross-domain bridges
-- [ ] T003 [P] Register Maomao theme palette (`hue: 145, chroma: 0.13`, Verde Sálvia / Matcha) in `webapp/frontend/src/design/agents.json`
+- [X] T001 Create package scaffold `agents/maomao/__init__.py` and `agents/maomao/toolset.py`
+- [X] T002 [P] Create agent documentation in `agents/maomao/AGENTS.md` with symlinks `agents/maomao/CLAUDE.md` and `agents/maomao/GEMINI.md` documenting domain rules and cross-domain bridges
+- [X] T003 [P] Register Maomao theme palette (`hue: 145, chroma: 0.13`, Verde Sálvia / Matcha) in `webapp/frontend/src/design/agents.json`
 
 ---
 
@@ -29,13 +29,13 @@
 
 **⚠️ CRITICAL**: Nenhuma User Story começa antes desta fase estar pronta.
 
-- [ ] T004 Create PostgreSQL schema (`maomao_daily_state`, `maomao_photos`, `maomao_meals`, `maomao_symptoms`, `maomao_supplements`, `maomao_supplement_logs`, `maomao_hydration_logs`, `maomao_weight_logs`, `maomao_recipes`, `maomao_freezer_stock`) in `agents/maomao/schema_pg.sql`
-- [ ] T005 Create idempotent migration script (with optional nutritionist modular meal seed) in `scripts/migrate_maomao.py`
-- [ ] T006 [P] Implement pure normalization, phase-aware suggestion filters, and no-guilt copy guardrails in `agents/maomao/models_pure.py`
-- [ ] T007 [P] Create FastAPI router skeleton (`/api/maomao/*`) in `webapp/backend/routers/nutrition.py` and mount it in `webapp/backend/main.py`
-- [ ] T008 [P] Register `maomao` domain toolset in `mcp_servers/makima/registry.py`
-- [ ] T008b Rodar `impeccable context` e definir a direção de arte da Maomao com a skill `makima-design-system` (retrato, hero) antes de qualquer tela
-- [ ] T009 [P] Create typed frontend API client in `webapp/frontend/src/pages/maomao/api.ts` and `AppShell` route entry in `webapp/frontend/src/pages/maomao/index.tsx` and `webapp/frontend/src/App.tsx`
+- [X] T004 Create PostgreSQL schema (`maomao_daily_state`, `maomao_photos`, `maomao_meals`, `maomao_symptoms`, `maomao_supplements`, `maomao_supplement_logs`, `maomao_hydration_logs`, `maomao_weight_logs`, `maomao_recipes`, `maomao_freezer_stock`) in `agents/maomao/schema_pg.sql`
+- [X] T005 Create idempotent migration script (with optional nutritionist modular meal seed) in `scripts/migrate_maomao.py`
+- [X] T006 [P] Implement pure normalization, phase-aware suggestion filters, and no-guilt copy guardrails in `agents/maomao/models_pure.py`
+- [X] T007 [P] Create FastAPI router skeleton (`/api/maomao/*`) in `webapp/backend/routers/nutrition.py` and mount it in `webapp/backend/main.py`
+- [X] T008 [P] Register `maomao` domain toolset in `mcp_servers/makima/registry.py`
+- [X] T008b Rodar `impeccable context` e definir a direção de arte da Maomao com a skill `makima-design-system` (retrato, hero) antes de qualquer tela
+- [X] T009 [P] Create typed frontend API client in `webapp/frontend/src/pages/maomao/api.ts` and `AppShell` route entry in `webapp/frontend/src/pages/maomao/index.tsx` and `webapp/frontend/src/App.tsx`
 
 **Checkpoint**: Fundação pronta — User Stories da Fatia 1 podem começar.
 
@@ -47,11 +47,11 @@
 
 **Independent Test**: Alternar Estado do Dia entre `Estável`, `Sensível` e `Crise`, registrar refeições nos 4 blocos com `Só umas garfadas` e confirmar contagem positiva no dia sem alertas vermelhos.
 
-- [ ] T010 [US1] Implement daily state (`get_day_overview`, `set_daily_state`) and meal block CRUD (`log_meal`, `update_meal`, `delete_meal`, `get_week_plan`) in `agents/maomao/tools.py`
-- [ ] T011 [US1] Export `maomao_get_today_summary`, `maomao_set_daily_state`, `maomao_log_meal`, and `maomao_set_meal_digestive_feedback` in `agents/maomao/toolset.py`
-- [ ] T012 [US1] Expose `GET /api/maomao/day`, `PUT /api/maomao/day/state`, `GET /api/maomao/week`, `POST /api/maomao/meals`, `PATCH /api/maomao/meals/{id}`, and `DELETE /api/maomao/meals/{id}` in `webapp/backend/routers/nutrition.py`
-- [ ] T013 [P] [US1] Build `TodayView` (Estado do Dia selector, 4 blocks + Pequena Dose, 1-tap `Comi o planejado`, portion selector without `--ds-danger`, weekly grid) in `webapp/frontend/src/pages/maomao/TodayView.tsx`
-- [ ] T014 [P] [US1] Add unit tests for phase filtering, portion counting, and no-guilt text validation in `tests/test_maomao_pure.py`
+- [X] T010 [US1] Implement daily state (`get_day_overview`, `set_daily_state`) and meal block CRUD (`log_meal`, `update_meal`, `delete_meal`, `get_week_plan`) in `agents/maomao/tools.py`
+- [X] T011 [US1] Export `maomao_get_today_summary`, `maomao_set_daily_state`, `maomao_log_meal`, and `maomao_set_meal_digestive_feedback` in `agents/maomao/toolset.py`
+- [X] T012 [US1] Expose `GET /api/maomao/day`, `PUT /api/maomao/day/state`, `GET /api/maomao/week`, `POST /api/maomao/meals`, `PATCH /api/maomao/meals/{id}`, and `DELETE /api/maomao/meals/{id}` in `webapp/backend/routers/nutrition.py`
+- [X] T013 [P] [US1] Build `TodayView` (Estado do Dia selector, 4 blocks + Pequena Dose, 1-tap `Comi o planejado`, portion selector without `--ds-danger`, weekly grid) in `webapp/frontend/src/pages/maomao/TodayView.tsx`
+- [X] T014 [P] [US1] Add unit tests for phase filtering, portion counting, and no-guilt text validation in `tests/test_maomao_pure.py`
 
 **Checkpoint**: US1 funcional e testável isoladamente.
 
@@ -63,12 +63,12 @@
 
 **Independent Test**: Enviar foto via Webapp e via tool MCP do Hermes; validar dedup SHA-256 no GCS privado, `401` sem sessão no `GET /api/maomao/photos/{id}`, saída estruturada do Vision e linha do tempo no Diário Visual.
 
-- [ ] T015 [P] [US2] Implement private GCS photo storage (magic-byte `sniff`, SHA-256 dedup, prefix `maomao/fotos/`, authenticated stream download) in `agents/maomao/attachments.py`
-- [ ] T016 [P] [US2] Implement `gemini-2.5-flash` Vision analyzer with structured `response_schema` (`foods`, `texture_prep`, `nutrient_groups`, `confidence`, `summary`) in `agents/maomao/vision.py`
-- [ ] T017 [US2] Implement `log_meal_from_photo` combining `attachments.py`, `vision.py`, and meal persistence in `agents/maomao/tools.py` and export `maomao_log_meal_from_photo` in `agents/maomao/toolset.py`
-- [ ] T018 [US2] Expose `POST /api/maomao/meals/analyze-photo` (multipart) and authenticated `GET /api/maomao/photos/{photo_id}` in `webapp/backend/routers/nutrition.py`
-- [ ] T019 [P] [US2] Add camera/upload quick capture with editable AI preview and optional emotion/appetite chips to `webapp/frontend/src/pages/maomao/TodayView.tsx`
-- [ ] T020 [P] [US2] Build `DiaryView` timeline displaying meal photos, portion eaten, emotion chips, and optional post-meal digestive feedback in `webapp/frontend/src/pages/maomao/DiaryView.tsx`
+- [X] T015 [P] [US2] Implement private GCS photo storage (magic-byte `sniff`, SHA-256 dedup, prefix `maomao/fotos/`, authenticated stream download) in `agents/maomao/attachments.py`
+- [X] T016 [P] [US2] Implement `gemini-2.5-flash` Vision analyzer with structured `response_schema` (`foods`, `texture_prep`, `nutrient_groups`, `confidence`, `summary`) in `agents/maomao/vision.py`
+- [X] T017 [US2] Implement `log_meal_from_photo` combining `attachments.py`, `vision.py`, and meal persistence in `agents/maomao/tools.py` and export `maomao_log_meal_from_photo` in `agents/maomao/toolset.py`
+- [X] T018 [US2] Expose `POST /api/maomao/meals/analyze-photo` (multipart) and authenticated `GET /api/maomao/photos/{photo_id}` in `webapp/backend/routers/nutrition.py`
+- [X] T019 [P] [US2] Add camera/upload quick capture with editable AI preview and optional emotion/appetite chips to `webapp/frontend/src/pages/maomao/TodayView.tsx`
+- [X] T020 [P] [US2] Build `DiaryView` timeline displaying meal photos, portion eaten, emotion chips, and optional post-meal digestive feedback in `webapp/frontend/src/pages/maomao/DiaryView.tsx`
 
 **Checkpoint**: Fluxo híbrido de foto (Webapp + Hermes) funcionando ponta a ponta.
 
@@ -80,10 +80,10 @@
 
 **Independent Test**: Registrar sintoma avulso pelo Webapp e pelo Hermes; confirmar armazenamento independente em `maomao_symptoms` e presença automática do `violet_context` no payload do dia.
 
-- [ ] T021 [P] [US3] Implement read-only Violet context bridge (`get_violet_day_context` reading daily emotions/energy/sleep) in `agents/maomao/bridges.py`
-- [ ] T022 [US3] Implement independent symptom CRUD (`log_symptom`, `list_symptoms`, `delete_symptom`) and merge `violet_context` into `get_day_overview` in `agents/maomao/tools.py`
-- [ ] T023 [US3] Export `maomao_log_symptom` in `agents/maomao/toolset.py` and expose `POST /api/maomao/symptoms` and `DELETE /api/maomao/symptoms/{id}` in `webapp/backend/routers/nutrition.py`
-- [ ] T024 [P] [US3] Add 2-step `Registrar sintoma` modal/drawer and optional local fallback chips (`sono`, `estresse`, `cansaço`) in `webapp/frontend/src/pages/maomao/TodayView.tsx` and show independent symptom cards in `webapp/frontend/src/pages/maomao/DiaryView.tsx`
+- [X] T021 [P] [US3] Implement read-only Violet context bridge (`get_violet_day_context` reading daily emotions/energy/sleep) in `agents/maomao/bridges.py`
+- [X] T022 [US3] Implement independent symptom CRUD (`log_symptom`, `list_symptoms`, `delete_symptom`) and merge `violet_context` into `get_day_overview` in `agents/maomao/tools.py`
+- [X] T023 [US3] Export `maomao_log_symptom` in `agents/maomao/toolset.py` and expose `POST /api/maomao/symptoms` and `DELETE /api/maomao/symptoms/{id}` in `webapp/backend/routers/nutrition.py`
+- [X] T024 [P] [US3] Add 2-step `Registrar sintoma` modal/drawer and optional local fallback chips (`sono`, `estresse`, `cansaço`) in `webapp/frontend/src/pages/maomao/TodayView.tsx` and show independent symptom cards in `webapp/frontend/src/pages/maomao/DiaryView.tsx`
 
 **Checkpoint**: Sintomas independentes e ponte com a Violet operacionais.
 
@@ -95,16 +95,16 @@
 
 **Independent Test**: Cadastrar 2 suplementos, rodar o job `maomao_supplement_reminders`, confirmar 1 via chat/Webapp e validar ausência de streaks ou alertas vermelhos.
 
-- [ ] T025 [US4] Implement supplement config and idempotent daily toggle (`list_supplements`, `create_supplement`, `update_supplement`, `toggle_supplement`, `log_supplement_by_name`, `unlog_supplement_by_name`) in `agents/maomao/tools.py`
-- [ ] T026 [US4] Export `maomao_list_supplements`, `maomao_log_supplement` and `maomao_unlog_supplement` in `agents/maomao/toolset.py` and expose `/api/maomao/supplements*` endpoints in `webapp/backend/routers/nutrition.py`
-- [ ] T027 [P] [US4] Add `maomao_supplement_reminders` gentle reminder job in `scheduler/jobs.py` and register it in `scheduler/registry.py`
-- [ ] T028 [P] [US4] Add discreet daily supplements block (1-tap check + quick config drawer) in `webapp/frontend/src/pages/maomao/TodayView.tsx`
-- [ ] T029 [US4] Add Fatia 1 contract and integration tests (daily state, photo mocks, independent symptoms, supplements) in `tests/test_maomao_tools.py`
+- [X] T025 [US4] Implement supplement config and idempotent daily toggle (`list_supplements`, `create_supplement`, `update_supplement`, `toggle_supplement`, `log_supplement_by_name`, `unlog_supplement_by_name`) in `agents/maomao/tools.py`
+- [X] T026 [US4] Export `maomao_list_supplements`, `maomao_log_supplement` and `maomao_unlog_supplement` in `agents/maomao/toolset.py` and expose `/api/maomao/supplements*` endpoints in `webapp/backend/routers/nutrition.py`
+- [X] T027 [P] [US4] Add `maomao_supplement_reminders` gentle reminder job in `scheduler/jobs.py` and register it in `scheduler/registry.py`
+- [X] T028 [P] [US4] Add discreet daily supplements block (1-tap check + quick config drawer) in `webapp/frontend/src/pages/maomao/TodayView.tsx`
+- [X] T029 [US4] Add Fatia 1 contract and integration tests (daily state, photo mocks, independent symptoms, supplements) in `tests/test_maomao_tools.py`
 
-- [ ] T029b [US9] Implement bottles CRUD and hydration/weight logging (`list_bottles`, `create_bottle`, `update_bottle`, `log_hydration` resolving bottle × quantity into `volume_ml`, `delete_hydration`, `log_weight`, `delete_weight`, `hydration_total_ml` in `get_day_overview`) in `agents/maomao/tools.py`; export `maomao_log_hydration`, `maomao_set_bottle` and `maomao_log_weight` in `agents/maomao/toolset.py`
-- [ ] T029c [US9] Expose `/api/maomao/bottles*`, `/api/maomao/hydration*` and `/api/maomao/weight*` in `webapp/backend/routers/nutrition.py`
-- [ ] T029d [P] [US9] Add discreet bottle buttons (`+` per registered bottle, `½`, free volume, quick bottle setup drawer, neutral daily total, no goal/bar) and optional weight entry (no reminder, neutral line only in Stats/report) to `webapp/frontend/src/pages/maomao/TodayView.tsx`
-- [ ] T029e [US9] Add tests (no goal/percentage/alert in hydration and weight copy, soft-delete undo, daily total, bottle × quantity math, volume snapshot unchanged after editing a bottle) in `tests/test_maomao_pure.py` and `tests/test_maomao_tools.py`
+- [X] T029b [US9] Implement bottles CRUD and hydration/weight logging (`list_bottles`, `create_bottle`, `update_bottle`, `log_hydration` resolving bottle × quantity into `volume_ml`, `delete_hydration`, `log_weight`, `delete_weight`, `hydration_total_ml` in `get_day_overview`) in `agents/maomao/tools.py`; export `maomao_log_hydration`, `maomao_set_bottle` and `maomao_log_weight` in `agents/maomao/toolset.py`
+- [X] T029c [US9] Expose `/api/maomao/bottles*`, `/api/maomao/hydration*` and `/api/maomao/weight*` in `webapp/backend/routers/nutrition.py`
+- [X] T029d [P] [US9] Add discreet bottle buttons (`+` per registered bottle, `½`, free volume, quick bottle setup drawer, neutral daily total, no goal/bar) and optional weight entry (no reminder, neutral line only in Stats/report) to `webapp/frontend/src/pages/maomao/TodayView.tsx`
+- [X] T029e [US9] Add tests (no goal/percentage/alert in hydration and weight copy, soft-delete undo, daily total, bottle × quantity math, volume snapshot unchanged after editing a bottle) in `tests/test_maomao_pure.py` and `tests/test_maomao_tools.py`
 
 **Checkpoint 🎯 FATIA 1 (MVP) COMPLETA**: Núcleo Diário pronto para uso real em produção (Webapp + Hermes + Scheduler).
 

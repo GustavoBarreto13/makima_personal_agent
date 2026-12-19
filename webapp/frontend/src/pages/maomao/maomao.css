@@ -1,0 +1,69 @@
+/* Maomao (spec 084): só layout leve. Cor, raio, fonte e espaço vêm dos tokens --ds-*. Sem vermelho de alerta em nada daqui. */
+.mm-page {
+  overflow-wrap: anywhere;
+}
+.mm-page section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+.mm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+.mm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.mm-bottle {
+  display: inline-flex;
+  gap: var(--ds-space-1);
+}
+.mm-soft {
+  color: var(--ds-ink-3);
+  font-size: var(--ds-text-sm);
+}
+.mm-note {
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-r-md);
+  background: var(--ds-accent-tint);
+}
+.mm-meal {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-r-md);
+  background: var(--ds-card);
+}
+.mm-meal:not(:has(.mm-photo)) {
+  grid-template-columns: 1fr;
+}
+.mm-photo {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: var(--ds-r-sm);
+}
+.mm-meal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+.mm-symptom {
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-r-sm);
+  background: var(--ds-card-2);
+  color: var(--ds-ink-2);
+}
+.mm-label {
+  font-size: var(--ds-text-sm);
+  font-weight: 600;
+  color: var(--ds-ink-2);
+}

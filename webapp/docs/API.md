@@ -1290,6 +1290,10 @@ Erros: 401 token/assinatura errados · 404 rota ou segredo não configurado · 4
 429 mais de 30 chamadas/min na rota · 502 Hermes fora do ar. A rota `infra-alerta` (Uptime Kuma) **não** passa por aqui:
 o Kuma fala direto com o Hermes na rede interna.
 
+## Nutrição (`/api/maomao`) — Maomao (spec 084, Fatia 1)
+
+Todas as rotas exigem `require_user` (dado de saúde, nada público). Dia e refeições: `GET /day?date=` (estado, contexto da Violet, refeições, sintomas, suplementos e hidratação), `PUT /day/state`, `GET /week?start=`, `POST /meals`, `PATCH|DELETE /meals/{id}`, `POST /meals/analyze-photo` (multipart; guarda no GCS privado, lê com o Gemini Vision e, com `save_meal`, registra) e `GET /photos/{id}` (só com sessão). Sintomas avulsos: `GET /symptoms?days=`, `POST /symptoms`, `DELETE /symptoms/{id}`. Suplementos: `GET|POST /supplements`, `PATCH /supplements/{id}`, `POST /supplements/{id}/toggle` (marca e desmarca, sem contar falha). Água e peso, sem meta: `GET|POST /bottles`, `PATCH /bottles/{id}`, `POST /hydration` (`bottle_id` × `quantity`, ou `volume_ml`), `DELETE /hydration/{id}`, `POST /weight`, `DELETE /weight/{id}`. Erros de validação voltam como 400 com mensagem em português. Contrato completo: `specs/084-agente-nutricao/contracts/api-maomao.md`.
+
 ## Jogos (`/api/games`) — Futaba (spec 083)
 
 Todas as rotas exigem `require_user`. Principais: `GET /api/games?limit&offset` (devolve `total`), `POST /api/games`, `PATCH /api/games/{id}` (transacional; `recommender_person_ids|names`), `POST /api/games/logs` (`person_ids|person_names`), `PATCH|DELETE /api/games/logs/{id}` + `/restore`, runs, cofre, favoritos, listas (`PUT /lists/{id}/order` com `{game_ids}`), `GET /api/games/stats?year&month` (`StatsPayload`; `month` 1–12), `GET /api/games/sync/status` e `POST /api/games/sync/{steam|xbox}` (sincronização manual). Hub: jogos em andamento em `/api/hub/summary`, fonte "Jogos" em `/api/hub/search`.

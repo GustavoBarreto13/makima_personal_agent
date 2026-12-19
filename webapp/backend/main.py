@@ -31,6 +31,7 @@ from webapp.backend.routers import hub as hub_router  # Makima — hub agregador
 from webapp.backend.routers import chat as chat_router  # Chat da home com o Hermes
 from webapp.backend.routers import travel as travel_router  # Yato — viagens (spec 066)
 from webapp.backend.routers import games as games_router  # Futaba — tracker de games (spec 083)
+from webapp.backend.routers import nutrition as nutrition_router  # Maomao — nutrição (spec 084)
 from webapp.backend.routers import devices as devices_router  # App Android — aparelhos e push
 from webapp.backend.routers import push_actions as push_actions_router  # Botões da notificação push
 from webapp.backend.routers import notifications as notifications_router  # Central de Avisos (spec 078)
@@ -117,6 +118,9 @@ app.include_router(travel_router.router, prefix="/api/travel", tags=["travel"])
 app.include_router(games_router.router, prefix="/api/games", tags=["games"])
 # Fotos enviadas dos jogos (capa/fundo): rota pública só de imagem, ver o comentário em routers/games.py.
 app.include_router(games_router.media_router, prefix="/media", tags=["games-media"])
+
+# --- Router de nutrição (Maomao) ---
+app.include_router(nutrition_router.router, prefix="/api/maomao", tags=["maomao"])
 
 # --- Router de aparelhos (app Android) ---
 # Aparelhos conectados (revogação) e tokens de push — docs/planos/app_android.

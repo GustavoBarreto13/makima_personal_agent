@@ -1,0 +1,9 @@
+/* Estilo de arte "Herbário de boticária (Maomao)" (v3): só a VOZ tipográfica do agente. O material (vidro, fundo com cor,
+   cantos, botões) é o do padrão Apple + Liquid Glass em ui/components.css e a cor sálvia vem do próprio agente. Aqui só
+   entram custom properties --ds-* visuais (nada de layout nem cor literal: o lint:design rejeita). */
+
+.ds-app[data-ds-art="herbario"] {
+  --ds-hero-font: var(--ds-font-serif);
+  --ds-hero-weight: 500;
+  --ds-font-title: var(--ds-font-serif);
+}

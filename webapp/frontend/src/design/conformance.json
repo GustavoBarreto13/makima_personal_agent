@@ -140,6 +140,27 @@
       "hotkeys": true,
       "mobile": true
     },
+    "maomao": {
+      "status": "migrating",
+      "surfaces": ["hoje", "diario"],
+      "dir": "src/pages/maomao",
+      "shell": "src/pages/maomao/MaomaoShell.tsx",
+      "art": "herbario",
+      "appShell": true,
+      "hero": true,
+      "theme": true,
+      "icons": true,
+      "collections": [],
+      "quickCapture": null,
+      "stats": {
+        "page": false,
+        "metrics": []
+      },
+      "detail": false,
+      "prefs": true,
+      "hotkeys": true,
+      "mobile": true
+    },
     "makima": {
       "status": "migrating",
       "surfaces": ["hoje", "conversar", "agentes", "conversar/s-<id>"],

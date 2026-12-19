@@ -31,7 +31,7 @@ from scheduler.jobs import (
     run_frieren_mal_sync, run_gcal_mirror, run_local_rag_sync, run_rag_daily_metrics, run_rag_weekly_eval, run_violet_weekly_review, run_app_reminders,
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
     run_experiment_missed, run_akane_em_cartaz, run_digest_outcomes,
-    run_futaba_steam_sync, run_futaba_xbox_sync,
+    run_futaba_steam_sync, run_futaba_xbox_sync, run_maomao_supplement_reminders,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -318,6 +318,13 @@ JOBS: list[ScheduledJob] = [
         func=run_futaba_xbox_sync,
         trigger=every(hours=6),
         description="Futaba: sync de horas, conquistas e Gamerscore da Xbox Network (spec 083)",
+    ),
+    ScheduledJob(
+        name="maomao_supplement_reminders",
+        func=run_maomao_supplement_reminders,
+        trigger=every(minutes=1),
+        description="Maomao: lembrete leve de suplementos no horário configurado, sem cobrança (spec 084)",
+        quiet_success=True,
     ),
     # kaguya_due_reminders (lembrete pontual de tarefas via WhatsApp) — DESATIVADO a
     # pedido do usuário logo depois de testado em produção ("não gostei, deixa só pelo

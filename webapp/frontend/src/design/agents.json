@@ -13,6 +13,7 @@
     { "id": "yato",    "name": "Yato",    "domain": "Viagens",            "hue": 230, "chroma": 0.1,  "route": "/travel",  "portrait": "/yato.png",    "favicon": "/favicon-yato.png",    "status": "active", "art": null },
     { "id": "kurisu",  "name": "Kurisu",  "domain": "Conhecimento",       "hue": 225, "chroma": 0.12, "route": "/kurisu",  "portrait": "/kurisu.png",  "favicon": "/favicon-kurisu.png",  "status": "active", "art": "default" },
     { "id": "futaba", "name": "Futaba", "domain": "Jogos", "hue": 148, "chroma": 0.17, "route": "/games", "portrait": "/futaba.png", "favicon": "/favicon-futaba.png", "status": "active", "art": "phantom" },
+    { "id": "maomao", "name": "Maomao", "domain": "Nutrição", "hue": 145, "chroma": 0.13, "route": "/maomao", "portrait": "/maomao.png", "favicon": "/favicon-maomao.png", "status": "active", "art": "herbario" },
     { "id": "lucy",    "name": "Lucy",    "domain": "E-mail",             "hue": 340, "chroma": 0.15, "route": "/lucy",    "portrait": "/lucy.png",    "favicon": "/favicon-lucy.png",    "status": "soon",   "art": null }
   ]
 }

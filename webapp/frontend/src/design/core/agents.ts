@@ -3,7 +3,7 @@
 import data from '../agents.json'
 
 export type AgentId =
-  | 'makima' | 'nami' | 'kaguya' | 'frieren' | 'akane' | 'marin' | 'mai' | 'komi' | 'violet' | 'yato' | 'kurisu' | 'lucy' | 'futaba'
+  | 'makima' | 'nami' | 'kaguya' | 'frieren' | 'akane' | 'marin' | 'mai' | 'komi' | 'violet' | 'yato' | 'kurisu' | 'lucy' | 'futaba' | 'maomao'
 
 export interface AgentInfo {
   id: AgentId

@@ -592,6 +592,17 @@ def run_futaba_steam_sync() -> None:
         raise RuntimeError(f"futaba_steam_sync falhou: {res.get('message')}")
 
 
+def run_maomao_supplement_reminders() -> None:
+    """Lembrete leve de suplementação da Maomao (spec 084) — roda a cada minuto, em processo.
+
+    Raises:
+        RuntimeError: Se algum push não foi entregue (vira alerta no Telegram).
+    """
+    from agents.maomao.reminders import run
+
+    run()
+
+
 def run_futaba_xbox_sync() -> None:
     """Executa sync da Xbox Network para a Futaba (spec 083)."""
     from agents.futaba.xbox_sync import get_xbox_sync_status, sync_xbox

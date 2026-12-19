@@ -92,7 +92,7 @@ Lista configurável de suplementação + histórico de tomadas (sem streaks).
 | `maomao_supplement_logs.supplement_id` | `INTEGER` | `NOT NULL REFERENCES maomao_supplements(id) ON DELETE CASCADE` | FK suplemento |
 | `maomao_supplement_logs.day` | `DATE` | `NOT NULL` | Data local |
 | `maomao_supplement_logs.taken_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Horário da confirmação |
-| `maomao_supplement_logs.reminded_at` | `TIMESTAMPTZ` | `NULL` | Controle anti-duplicação do scheduler |
+| `maomao_supplement_reminders` | tabela | `PRIMARY KEY (supplement_id, day)` + `sent_at TIMESTAMPTZ` | Controle anti-duplicação do scheduler (separado do log de "tomei": uma linha no log significa que tomou) |
 
 **Constraint**: `UNIQUE (supplement_id, day)` em `maomao_supplement_logs` para toggle idempotente de 1 toque.
 

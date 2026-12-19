@@ -104,6 +104,7 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 /design          → DesignShell    (referência viva do Design System — lazy)
 /avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
 /games/*         → FutabaShell  (Jogos)
+/maomao/*        → MaomaoShell  (Nutrição — Hoje e Diário)
 /                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
@@ -472,6 +473,17 @@ Shift+Enter abre a revisão. Nomes de parceiros ficam no texto da sessão até a
 O catálogo e a paleta local carregam até 500 títulos. O diário filtra a página atual de 100 sessões.
 O Hoje e a busca global consultam também a API de jogos. Steam e Xbox exibem o último estado em Preferências.
 As estatísticas usam os indicadores e rankings disponíveis em `/api/games/stats`.
+
+### Maomao · Nutrição (`src/pages/maomao/`)
+
+A rota `/maomao` usa AppShell, a cor sálvia (`hue 145`) e os estilos de arte Herbário e Padrão (`design/art/herbario.css`).
+O hash abre `#hoje` e `#diario`. **Hoje:** seletor da fase do intestino no Hero (Dia bom, Intestino sensível, Em crise),
+os 4 blocos mais Pequena dose (cada um abre um formulário curto: bloco, quanto desceu, e foto/prato/humor como opcionais),
+suplementos em chips de 1 toque, água por garrafa (uma vez cadastra o tamanho; depois é `+` ou `½` por garrafa, com total
+neutro) e "Mais" com sintoma e peso. **Diário:** linha do tempo de 14 dias com foto do prato (servida só com sessão), leitura
+da IA, proporção, humor, como a refeição caiu e sintomas avulsos. Regras de tom: nenhum texto de meta, sequência, falha ou
+porcentagem, e nenhum `--ds-danger`; o teste `MaomaoShell.test.tsx` confere isso. Receitas, freezer, padrões e relatório
+chegam nas Fatias 2 e 3.
 
 ### MakimaShell — Home "Hoje" (`src/pages/makima/`, Design System)
 

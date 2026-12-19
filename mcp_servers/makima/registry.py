@@ -25,6 +25,8 @@ from agents.kurisu.toolset import TOOLS as _KURISU_TOOLS
 from agents.journal.toolset import TOOLS as _JOURNAL_TOOLS
 from agents.yato.toolset import TOOLS as _YATO_TOOLS
 from agents.futaba.toolset import TOOLS as _FUTABA_TOOLS
+# Spec 084 — Maomao: nutrição e cuidado alimentar (Crohn).
+from agents.maomao.toolset import TOOLS as _MAOMAO_TOOLS
 # Spec 082 — o Hermes manda avisos para a Central de Avisos (única saída dos crons/webhooks pensantes).
 from agents.avisos.toolset import TOOLS as _AVISOS_TOOLS
 # Spec 076 — Conselho, Revisão semanal e leitura emocional da Violet vivem na Kurisu (dona do
@@ -55,6 +57,7 @@ DOMAINS: dict[str, list[Callable]] = {
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
     "futaba": _FUTABA_TOOLS,
+    "maomao": _MAOMAO_TOOLS,
     "avisos": _AVISOS_TOOLS,
     "rag": _RAG_TOOLS,
 }
@@ -87,6 +90,7 @@ AGGREGATE_PREFIX: dict[str, tuple[str, str]] = {
     "journal": ("violet", "Violet"),
     "yato": ("yato", "Yato"),
     "futaba": ("futaba", "Futaba"),
+    "maomao": ("maomao", "Maomao"),
 }
 
 # Domínios que NÃO entram no agregado: `avisos` é a saída interna do Hermes (crons e

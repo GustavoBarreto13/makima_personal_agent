@@ -16,7 +16,7 @@ import pytest
 from mcp_servers.makima.registry import DOMAINS
 
 # Todos os agentes que têm um toolset.py próprio.
-AGENTES = ["nami", "kaguya", "frieren", "akane", "komi", "marin", "mai", "lucy", "kurisu", "journal", "yato", "futaba"]
+AGENTES = ["nami", "kaguya", "frieren", "akane", "komi", "marin", "mai", "lucy", "kurisu", "journal", "yato", "futaba", "maomao"]
 
 
 def _tools(agente: str) -> list:
