@@ -469,6 +469,11 @@ A rota `/games` usa AppShell e oferece os estilos Phantom e Padrão. O hash abre
 `#diario`, `#listas`, `#listas/<id>`, `#jogo/<id>`, `#lancamentos` e `#estatisticas`.
 `#sessao` abre o formulário e `#compartilhar/<busca>` prepara uma busca por título.
 
+O Início (`Home.tsx`) segue o padrão editorial de Marin/Akane/Mai: Hero "Continue <jogo>", 3 StatCards com
+sparkline de 21 dias (Weekly neutro, sem cobrança), Jogos favoritos, Jogando agora, painéis Liquid Glass
+(Atividade recente, Próximos lançamentos, Seu acervo em barra empilhada com `--ds-chart-*`) e a faixa
+"Esperando no backlog", com Sortear sob demanda e Desfazer.
+
 No Início, digite `Hades 2h30 ontem @steam` para registrar uma sessão com correspondência local única.
 Shift+Enter abre a revisão. Nomes de parceiros ficam no texto da sessão até a integração com a Komi.
 O catálogo e a paleta local carregam até 500 títulos. O diário filtra a página atual de 100 sessões.
