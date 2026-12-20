@@ -11,7 +11,12 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Changed
+- **Rotas limpas por nome do agente:** `/nami`, `/kaguya`, `/frieren`, `/akane`, `/marin`, `/mai`, `/komi`, `/violet`, `/yato`, `/kurisu`, `/futaba`, `/maomao` e `/avisos`, sem `#hash`, via `useShellRoute`. Mai e Yato ganharam URLs reais; rotas e `#hash` antigos redirecionam sozinhos e `makima://` vira barra limpa.
+- **Domínio `makima.gusstavo42-labs.com`:** passa a ser o endereço oficial (OAuth, `WEBAPP_PUBLIC_URL`, `.env.android`); o host anterior segue ativo só para APKs já instalados durante a migração.
+
 ### Added
+- **Login preserva o destino:** `GET /auth/login?next=/caminho` volta à tela pedida depois do OAuth; o `next` é sanitizado (só caminhos internos) contra open redirect.
 - **Kaguya** ganhou um formulário compartilhado para criar e editar tarefas, com descrição expansível, destino no Kanban, subtarefas editáveis, locais e vários lembretes. Aplique `agents/kaguya/schema_tasks_pg.sql` antes de atualizar os serviços.
 - **Futaba — metadados:** a busca no IGDB limpa ®, ™, etiquetas de plataforma e "EA SPORTS" do nome da loja e só aceita título idêntico ou muito parecido; `scripts/futaba_backfill_metadata.py` (dry-run por padrão) preencheu os jogos sem IGDB. O tempo para zerar agora vem do IGDB (`game_time_to_beats`), porque o HowLongToBeat passou a exigir um desafio anti-robô; o script também preenche esse tempo.
 - **Futaba — ficha editável (pente fino):** status em 1 toque com Desfazer, nota por estrelas direto na ficha, resenha e anotações editáveis na própria página (Caderno da Kurisu), menu ⋯ com "Capa e fundo" (enviar foto reduzida no navegador, colar endereço ou remover), "Trocar jogo" (religa ao título certo do IGDB sem tocar em nota/sessões/texto) e datas de início/fim editáveis. Fotos ficam no Postgres (`game_images`) e saem por `/media/games/{id}/{cover|backdrop}` (rota pública só de imagem).

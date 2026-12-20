@@ -270,15 +270,15 @@ a VPS depois do deploy do `makima-mcp` com as mudanças desta etapa, como foi fe
 
 ## Conectar um cliente MCP externo (Claude Code, Antigravity, Copilot, Cursor, Claude Desktop…)
 
-Desde a exposição pública da Kaguya (out/2026), a Kaguya tem um domínio HTTPS próprio no
-Dokploy (`https://mcp.gusstavo42-vps.cloud/mcp/kaguya/`, roteado pelo Traefik — só esse
-path, nenhum outro domínio responde por ele) e aceita o token externo
+O host público atual é `https://mcp.gusstavo42-labs.com`; `https://mcp.gusstavo42-vps.cloud`
+continua ativo durante a migração dos clientes. O Traefik encaminha os paths MCP ao host,
+e a allowlist externa atual libera `kaguya,makima`. A Kaguya aceita o token externo
 (`MAKIMA_MCP_EXTERNAL_TOKENS`, escopado por `MAKIMA_MCP_EXTERNAL_DOMAINS` — ver
 "Autenticação" acima). Qualquer cliente MCP com suporte a header customizado conecta
 direto, sem túnel:
 
 ```text
-Cliente MCP ─► https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ ─► Traefik ─► makima-mcp ─► PostgreSQL
+Cliente MCP ─► https://mcp.gusstavo42-labs.com/mcp/kaguya/ ─► Traefik ─► makima-mcp ─► PostgreSQL
 ```
 
 **Importante**: isto só cobre clientes que aceitam um bearer fixo. O **claude.ai** (web/app,

@@ -72,8 +72,10 @@ O deploy é feito automaticamente por push na branch `master`:
 
 1. Dokploy detecta o push via webhook GitHub.
 2. Faz `docker build` usando `webapp/backend/Dockerfile` com contexto na raiz.
-3. Substitui o container `makima-web` rodando (zero-downtime via Traefik).
-4. O reverse proxy Traefik roteia `makima.gusstavo42-vps.cloud` → porta 8080 com TLS automático.
+3. Recria os serviços afetados; pode haver breve indisponibilidade durante a substituição dos containers.
+4. O reverse proxy Traefik roteia `makima.gusstavo42-labs.com` → porta 8080 com TLS automático. O host anterior `makima.gusstavo42-vps.cloud` continua ativo durante a migração dos clientes.
+
+Na produção atual, `OAUTH_REDIRECT_URL=https://makima.gusstavo42-labs.com/auth/callback` e `WEBAPP_PUBLIC_URL=https://makima.gusstavo42-labs.com`. O GET `/auth/login` no host anterior é redirecionado ao novo antes de iniciar o OAuth; APIs e autenticação móvel continuam no host anterior **apenas para APKs já instalados**; o `.env.android` já aponta para o novo host, então builds novos usam `makima.gusstavo42-labs.com`.
 
 ## Migrations de banco
 

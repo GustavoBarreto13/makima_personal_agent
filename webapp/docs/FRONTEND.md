@@ -91,24 +91,28 @@ return <BrowserRouter>...</BrowserRouter>;
 Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 
 ```
-/books/*         → FrierenShell   (livros; /books-next/* redireciona para cá)
-/journal/*       → VioletShell    (diário pessoal)
+/frieren/*       → FrierenShell   (livros; /books, /books-next → /frieren)
+/violet/*       → VioletShell    (diário pessoal)
 /nami/*          → NamiShell      (finanças — canônico)
-/tasks/*         → KaguyaShell    (tarefas + agenda; /tasks-next/* redireciona mantendo o hash)
-/movies/*        → AkaneShell     (filmes; /movies-next/* redireciona para cá)
-/animes/*        → MarinShell     (animes)
-/series/*        → MaiShell       (séries de TV)
-/people/*        → KomiShell      (pessoas e contatos)
+/kaguya/*         → KaguyaShell    (tarefas + agenda; /tasks, /tasks-next → /kaguya, mantendo subcaminho, ?query e #hash)
+/akane/*         → AkaneShell     (filmes; /movies, /movies-next → /akane)
+/marin/*         → MarinShell     (animes)
+/mai/*           → MaiShell       (séries de TV)
+/komi/*          → KomiShell      (pessoas e contatos)
 /kurisu/*        → KurisuShell    (Caderno de notas — lazy)
-/travel/*        → YatoShell      (viagens — roteiro + dossiê de mobilidade)
+/yato/*          → YatoShell      (viagens — roteiro + dossiê de mobilidade)
 /design          → DesignShell    (referência viva do Design System — lazy)
 /avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
-/games/*         → FutabaShell  (Jogos)
+/futaba/*         → FutabaShell  (Jogos)
 /maomao/*        → MaomaoShell  (Nutrição — Hoje, Diário, Receitas e Padrões)
 /                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
 ```
+
+> **Rotas limpas por nome do agente:** `/nami`, `/kaguya`, `/frieren`, `/akane`, `/marin`, `/mai`, `/komi`, `/violet`, `/yato`, `/kurisu`, `/futaba`, `/maomao` e `/avisos`. A tela aberta vive no caminho (`/frieren/livro/12`), nunca no `#hash`; os shells usam `useShellRoute('/<agente>')` (`design/headless/useShellRoute.ts`), que devolve `{ sub, goto }` e deixa o Voltar/Avançar com o React Router. Mai (`/mai/catalogo/<status>`, `/mai/serie/<id>`, `/mai/proximos`) e Yato (`/yato/viagens`, `/yato/viagem/<id>`, `/yato/mobilidade`, `/yato/orcamento`, `/yato/checklist`) saíram do estado interno e agora têm URL real.
+> **Redirects automáticos** (`lib/legacyRoutes.tsx`): `/books`, `/tasks`, `/movies`, `/animes`, `/series`, `/people`, `/journal`, `/travel`, `/games` (e `-next`) levam ao nome novo mantendo subcaminho e `?query`; links antigos com `#hash` (`/frieren#livro/12`) viram caminho limpo sem criar entrada no histórico. Deep links `makima://<agente>/<subcaminho>` viram `/<agente>/<subcaminho>` (`lib/deepLink.ts`). Quando o login é exigido, o destino volta via `GET /auth/login?next=`.
+> Obs.: as seções por shell abaixo ainda citam "hash" para designar o subcaminho (`#livro/12` = `/frieren/livro/12`).
 
 > **Páginas legadas removidas (spec 071):** o `Layout` global e as páginas soltas `Transactions`, `Accounts`, `Cards`, `Loans`,
 > `Budgets`, `Subscriptions` e `Dashboard` foram apagados; as rotas antigas redirecionam. A rota `/` é o Hub (`MakimaShell`).

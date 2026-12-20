@@ -185,16 +185,16 @@ Cada domínio com UI própria é um **Shell**: componente raiz com sidebar/naveg
 
 ```tsx
 // App.tsx — ordem importa: Shells específicos antes do catch-all *
-<Route path="/books/*"   element={<FrierenShell />} />   // src/pages/frieren/ (Design System, spec 073)
-<Route path="/journal/*" element={<VioletShell />} />    // src/pages/violet/ (Design System, spec 076)
+<Route path="/frieren/*"  element={<FrierenShell />} />   // src/pages/frieren/ (Design System, spec 073)
+<Route path="/violet/*"  element={<VioletShell />} />    // src/pages/violet/ (Design System, spec 076)
 <Route path="/nami/*"    element={<NamiShell />} />      // src/pages/nami/ (Design System, spec 071)
-<Route path="/tasks/*"   element={<KaguyaShell />} />    // src/pages/kaguya/ (Design System, spec 075)
-<Route path="/movies/*"  element={<AkaneShell />} />     // src/pages/akane/ (Design System, spec 072)
-<Route path="/animes/*"  element={<MarinShell />} />     // src/pages/marin/ (Design System, spec 074)
-<Route path="/series/*"  element={<MaiShell />} />       // src/pages/mai/
-<Route path="/people/*"  element={<KomiShell />} />      // src/pages/komi/ (Design System, spec 077)
+<Route path="/kaguya/*"  element={<KaguyaShell />} />    // src/pages/kaguya/ (Design System, spec 075)
+<Route path="/akane/*" element={<AkaneShell />} />     // src/pages/akane/ (Design System, spec 072)
+<Route path="/marin/*" element={<MarinShell />} />     // src/pages/marin/ (Design System, spec 074)
+<Route path="/mai/*" element={<MaiShell />} />       // src/pages/mai/
+<Route path="/komi/*" element={<KomiShell />} />      // src/pages/komi/ (Design System, spec 077)
 <Route path="/kurisu/*"  element={<KurisuShell />} />    // src/pages/kurisu/ (lazy, spec 080)
-<Route path="/travel/*"  element={<YatoShell />} />      // src/pages/yato/ (spec 066)
+<Route path="/yato/*" element={<YatoShell />} />      // src/pages/yato/ (spec 066)
 <Route path="/design"    element={<DesignShell />} />    // src/pages/design/ (lazy, referência do DS)
 <Route path="/avisos/*"  element={<AvisosShell />} />    // src/pages/avisos/ (spec 078)
 <Route path="/"          element={<MakimaShell />} />    // src/pages/makima/ — Hub "Hoje"

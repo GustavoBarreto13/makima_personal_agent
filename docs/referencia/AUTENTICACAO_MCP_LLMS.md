@@ -2,6 +2,8 @@
 
 Guia completo para conectar clientes de LLM externos (Claude Code, Antigravity, GitHub Copilot, Cursor, Gemini CLI, Codex CLI e Claude Desktop) aos servidores MCP da Makima usando `Authorization: Bearer` — **começando pela Kaguya** e depois expandindo para **todos os 12 domínios MCP** em produção.
 
+> **Transição de domínio:** o host anterior `mcp.gusstavo42-vps.cloud` continua ativo para clientes ainda não migrados. Ao trocar de host, preserve o path, a barra final e a autenticação. No ambiente atual, `MAKIMA_MCP_EXTERNAL_DOMAINS` permite `kaguya,makima`; os outros domínios abaixo são exemplos e exigem liberação explícita antes do uso externo.
+
 ---
 
 ## Como funciona (defesa em 2 camadas)
@@ -12,7 +14,7 @@ O processo `makima-mcp` (`mcp_servers/makima/app.py`, porta `8090`) hospeda um s
 Cliente MCP (Claude Code, Antigravity, Copilot…)
    │  HTTPS + Authorization: Bearer <token externo>
    ▼
-https://mcp.gusstavo42-vps.cloud/mcp/<domínio>/
+https://mcp.gusstavo42-labs.com/mcp/<domínio>/
    │
    ▼  Camada 1 — Rede (Traefik / Dokploy)
    │  Só encaminha os paths cadastrados em Domains do serviço `mcp`
@@ -58,7 +60,7 @@ Separar **1 token por cliente** permite revogar ou rotacionar um único cliente 
 
 ### 1. Gerar os tokens (1 por cliente)
 
-No terminal, gere um token distinto para cada ferramenta que você vai conectar:
+Se um cliente novo ainda não tiver token, gere um distinto para ele. Para migrar um cliente existente de host, reutilize sua autenticação atual:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
@@ -71,19 +73,14 @@ Exemplo de anotação temporária (guarde no seu gerenciador de senhas, nunca no
 
 ### 2. Cadastrar no Dokploy e fazer Redeploy
 
-No painel do **Dokploy**, abra o **Environment** compartilhado da stack (`makima`/`mcp`/`web`/`scheduler`) e configure:
-
-```env
-MAKIMA_MCP_EXTERNAL_TOKENS=<TOKEN_CLAUDE>,<TOKEN_ANTIGRAVITY>,<TOKEN_COPILOT>
-MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya
-```
+Para um cliente já configurado, trocar somente o host não exige alterar o Environment nem fazer redeploy. Se precisar adicionar um token ou domínio novo, no **Environment** compartilhado preserve os valores existentes e acrescente apenas o necessário; não substitua a lista de tokens nem remova `makima` da allowlist atual (`kaguya,makima`).
 
 Depois, confira no serviço `mcp` → aba **Domains** se o domínio público está ativo:
-- **Host:** `mcp.gusstavo42-vps.cloud` (HTTPS)
-- **Path:** `/mcp/kaguya`
+- **Host:** `mcp.gusstavo42-labs.com` (HTTPS)
+- **Path:** `/` (host inteiro; a allowlist da aplicação controla os domínios externos)
 - **Container Port:** `8090`
 
-Clique em **Redeploy** no serviço `mcp` (variáveis de ambiente só são lidas na inicialização do container).
+Só se o Environment for alterado, aplique-o pelo deploy da stack no Dokploy; variáveis de ambiente são lidas na inicialização do container.
 
 ### 3. Validar com `curl` (teste dos 3 cenários)
 
@@ -91,21 +88,21 @@ Rode a partir da sua máquina para confirmar que as duas camadas estão responde
 
 ```bash
 # 1) Token externo válido na Kaguya -> deve responder 200 com o JSON-RPC initialize
-curl -i -X POST https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ \
+curl -i -X POST https://mcp.gusstavo42-labs.com/mcp/kaguya/ \
   -H "Authorization: Bearer <TOKEN_CLAUDE>" \
   -H "Accept: application/json, text/event-stream" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"curl-check","version":"1.0"}}}'
 
 # 2) Sem token ou com token errado -> deve responder 401 {"error": "unauthorized"}
-curl -i -X POST https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ \
+curl -i -X POST https://mcp.gusstavo42-labs.com/mcp/kaguya/ \
   -H "Authorization: Bearer token-invalido" \
   -H "Accept: application/json, text/event-stream" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"curl-check","version":"1.0"}}}'
 
 # 3) Outro domínio (ex.: nami) com token externo -> 404 (Traefik) ou 403 {"error": "forbidden"} (quando /mcp estiver aberto)
-curl -i -X POST https://mcp.gusstavo42-vps.cloud/mcp/nami/ \
+curl -i -X POST https://mcp.gusstavo42-labs.com/mcp/nami/ \
   -H "Authorization: Bearer <TOKEN_CLAUDE>" \
   -H "Accept: application/json, text/event-stream" \
   -H "Content-Type: application/json" \
@@ -120,8 +117,8 @@ Para revogar um único cliente, basta remover ou substituir apenas o token dele 
 
 ## Conectar cada cliente (começando pela Kaguya)
 
-> **Regra obrigatória da URL:** sempre termine o endereço com barra `/` (`https://mcp.gusstavo42-vps.cloud/mcp/kaguya/`).
-> Os sub-apps montados no `makima-mcp` usam `streamable_http_path="/"`. Sem a barra final, o servidor devolve `307 Temporary Redirect` para `/mcp/kaguya/` e vários clientes HTTP removem o header `Authorization` ao seguir o redirect, causando `401`.
+> **Regra obrigatória da URL:** sempre termine o endereço com barra `/` (`https://mcp.gusstavo42-labs.com/mcp/kaguya/`).
+> A barra final mantém compatibilidade entre clientes. O middleware atual também trata caminhos sem barra, mas alguns clientes podem perder o header `Authorization` em redirects.
 
 ### Claude Code
 
@@ -129,7 +126,7 @@ Registre uma única vez no escopo de usuário:
 
 ```bash
 claude mcp add --scope user --transport http kaguya \
-  https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ \
+  https://mcp.gusstavo42-labs.com/mcp/kaguya/ \
   --header "Authorization: Bearer <TOKEN_CLAUDE>"
 ```
 
@@ -157,7 +154,7 @@ Deve exibir `kaguya` conectado (`✓ Connected`).
 {
   "mcpServers": {
     "kaguya": {
-      "serverUrl": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "serverUrl": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": {
         "Authorization": "Bearer <TOKEN_ANTIGRAVITY>"
       }
@@ -172,7 +169,7 @@ Deve exibir `kaguya` conectado (`✓ Connected`).
 
 ```bash
 agy mcp add --header "Authorization: Bearer <TOKEN_ANTIGRAVITY>" \
-  kaguya https://mcp.gusstavo42-vps.cloud/mcp/kaguya/
+  kaguya https://mcp.gusstavo42-labs.com/mcp/kaguya/
 ```
 
 ---
@@ -199,7 +196,7 @@ O VS Code usa uma estrutura própria com a chave de topo `"servers"` (não `"mcp
   "servers": {
     "kaguya": {
       "type": "http",
-      "url": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "url": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": {
         "Authorization": "Bearer ${input:makima-mcp-token}"
       }
@@ -215,7 +212,7 @@ O VS Code usa uma estrutura própria com a chave de topo `"servers"` (não `"mcp
   "servers": {
     "kaguya": {
       "type": "http",
-      "url": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "url": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": {
         "Authorization": "Bearer ${env:MAKIMA_MCP_TOKEN_COPILOT}"
       }
@@ -241,7 +238,7 @@ O VS Code usa uma estrutura própria com a chave de topo `"servers"` (não `"mcp
   "mcpServers": {
     "kaguya": {
       "type": "http",
-      "url": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "url": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": {
         "Authorization": "Bearer <TOKEN_COPILOT>"
       },
@@ -256,7 +253,7 @@ O VS Code usa uma estrutura própria com a chave de topo `"servers"` (não `"mcp
 ```bash
 copilot mcp add --transport http \
   --header "Authorization: Bearer <TOKEN_COPILOT>" \
-  kaguya https://mcp.gusstavo42-vps.cloud/mcp/kaguya/
+  kaguya https://mcp.gusstavo42-labs.com/mcp/kaguya/
 ```
 
 ---
@@ -269,7 +266,7 @@ Arquivo global `~/.cursor/mcp.json` (ou `.cursor/mcp.json` no workspace):
 {
   "mcpServers": {
     "kaguya": {
-      "url": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "url": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": {
         "Authorization": "Bearer <TOKEN_CURSOR>"
       }
@@ -290,7 +287,7 @@ Arquivo global `~/.gemini/settings.json` (ou `.gemini/settings.json` no projeto)
 {
   "mcpServers": {
     "kaguya": {
-      "httpUrl": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "httpUrl": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": {
         "Authorization": "Bearer $MAKIMA_MCP_TOKEN_GEMINI"
       }
@@ -304,7 +301,7 @@ Ou registre direto pelo comando e confira com `gemini mcp list`:
 ```bash
 gemini mcp add --scope user --transport http \
   --header "Authorization: Bearer <TOKEN_GEMINI>" \
-  kaguya https://mcp.gusstavo42-vps.cloud/mcp/kaguya/
+  kaguya https://mcp.gusstavo42-labs.com/mcp/kaguya/
 
 gemini mcp list
 ```
@@ -317,7 +314,7 @@ Arquivo global `~/.codex/config.toml` (ou `.codex/config.toml` no projeto). O Co
 
 ```toml
 [mcp_servers.kaguya]
-url = "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/"
+url = "https://mcp.gusstavo42-labs.com/mcp/kaguya/"
 bearer_token_env_var = "MAKIMA_MCP_TOKEN_CODEX"
 ```
 
@@ -331,7 +328,7 @@ Alternativa via CLI:
 
 ```bash
 codex mcp add kaguya \
-  --url https://mcp.gusstavo42-vps.cloud/mcp/kaguya/ \
+  --url https://mcp.gusstavo42-labs.com/mcp/kaguya/ \
   --bearer-token-env-var MAKIMA_MCP_TOKEN_CODEX
 ```
 
@@ -348,7 +345,7 @@ O Claude Desktop não aceita headers customizados em HTTP remoto diretamente na 
       "command": "npx",
       "args": [
         "mcp-remote",
-        "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+        "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
         "--header",
         "Authorization:Bearer <TOKEN_CLAUDE_DESKTOP>"
       ]
@@ -371,7 +368,7 @@ conectores e as skills da conta.
    `MAKIMA_MCP_EXTERNAL_TOKENS` no Dokploy e faça **Redeploy** do serviço `mcp` (Fase 1).
 2. No claude.ai: **Customize → Connectors → Add**, passe o mouse em **Custom** e escolha **Web**.
 3. Preencha:
-   - **URL:** `https://mcp.gusstavo42-vps.cloud/mcp/kaguya/`
+   - **URL:** `https://mcp.gusstavo42-labs.com/mcp/kaguya/`
    - **Sign-in method:** **API key** (o claude.ai costuma detectar sozinho)
    - **API key:** só o token, sem escrever `Bearer`
    - **Send as:** **Authorization: Bearer**
@@ -401,14 +398,14 @@ fora; os endpoints por domínio (`/mcp/nami`…) continuam iguais.
 
 1. Dokploy → **Environment**: `MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,makima`. Os tokens são os mesmos de
    `MAKIMA_MCP_EXTERNAL_TOKENS`.
-2. Dokploy → serviço `mcp` → **Domains**: se o domínio `mcp.gusstavo42-vps.cloud` tem o **Path vazio** (ou `/`, ou
+2. Dokploy → serviço `mcp` → **Domains**: se o domínio `mcp.gusstavo42-labs.com` tem o **Path vazio** (ou `/`, ou
    `/mcp`), ele já encaminha `/mcp/makima` e não há o que mudar. Se o Path for `/mcp/kaguya`, acrescente
    `/mcp/makima` (porta `8090`). Depois, **Redeploy** do `mcp` (a env só é lida na inicialização).
 3. Teste: o `curl` da Fase 1 trocando o path para `/mcp/makima/` deve responder 200 (`404` = o Traefik
    barrou, falta o path no Domains; `403` = falta `makima` na env); `tools/list` traz
    as tools prefixadas.
 4. No claude.ai, **remova o conector "kaguya"** (duplicaria as tools da Kaguya) e adicione um novo:
-   URL `https://mcp.gusstavo42-vps.cloud/mcp/makima/`, **API key**, **Authorization: Bearer** (igual ao
+   URL `https://mcp.gusstavo42-labs.com/mcp/makima/`, **API key**, **Authorization: Bearer** (igual ao
    passo 3 acima).
 5. Suba as 13 skills de `claude_ai/dist/` (`python claude_ai/build_skills.py`). Ver `claude_ai/AGENTS.md`.
 
@@ -453,17 +450,17 @@ Não é preciso alterar código Python — `mcp_servers/makima/auth.py` já lê 
 
 1. No **Environment** do Dokploy, acrescente apenas os domínios desejados em `MAKIMA_MCP_EXTERNAL_DOMAINS`:
    ```env
-   MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,kurisu,frieren
+   MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,makima,kurisu,frieren
    ```
 2. No serviço `mcp` → **Domains**, adicione os paths correspondentes (`/mcp/kurisu`, `/mcp/frieren`) apontando para a porta `8090` (ou use `/mcp` diretamente, confiando na allowlist do `auth.py`).
 3. Faça **Redeploy** do serviço `mcp`.
 
 #### Opção B — Liberar todos os 12 domínios de uma vez
 
-1. No serviço `mcp` → **Domains**, altere o **Path** do domínio `mcp.gusstavo42-vps.cloud` de `/mcp/kaguya` para **`/mcp`** (porta `8090`).
+1. Confirme que o host `mcp.gusstavo42-labs.com` encaminha os caminhos MCP para a porta `8090`; o Path atual em **Domains** é `/`.
 2. No **Environment** do Dokploy, defina a lista completa dos 12 domínios de produção (sem `legacy`):
    ```env
-   MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,nami,frieren,akane,komi,marin,mai,lucy,kurisu,journal,yato,calendar
+   MAKIMA_MCP_EXTERNAL_DOMAINS=kaguya,makima,nami,frieren,akane,komi,marin,mai,lucy,kurisu,journal,yato,calendar
    ```
 3. Faça **Redeploy** do serviço `mcp`.
 
@@ -479,19 +476,19 @@ O Bearer token externo é o mesmo do cliente; você só duplica a entrada mudand
 {
   "mcpServers": {
     "kaguya": {
-      "serverUrl": "https://mcp.gusstavo42-vps.cloud/mcp/kaguya/",
+      "serverUrl": "https://mcp.gusstavo42-labs.com/mcp/kaguya/",
       "headers": { "Authorization": "Bearer <SEU_TOKEN>" }
     },
     "kurisu": {
-      "serverUrl": "https://mcp.gusstavo42-vps.cloud/mcp/kurisu/",
+      "serverUrl": "https://mcp.gusstavo42-labs.com/mcp/kurisu/",
       "headers": { "Authorization": "Bearer <SEU_TOKEN>" }
     },
     "nami": {
-      "serverUrl": "https://mcp.gusstavo42-vps.cloud/mcp/nami/",
+      "serverUrl": "https://mcp.gusstavo42-labs.com/mcp/nami/",
       "headers": { "Authorization": "Bearer <SEU_TOKEN>" }
     },
     "calendar": {
-      "serverUrl": "https://mcp.gusstavo42-vps.cloud/mcp/calendar/",
+      "serverUrl": "https://mcp.gusstavo42-labs.com/mcp/calendar/",
       "headers": { "Authorization": "Bearer <SEU_TOKEN>" }
     }
   }
@@ -506,7 +503,7 @@ O Bearer token externo é o mesmo do cliente; você só duplica a entrada mudand
 TOKEN="<TOKEN_CLAUDE>"
 for domain in kaguya nami frieren akane komi marin mai lucy kurisu journal yato calendar; do
   claude mcp add --scope user --transport http "$domain" \
-    "https://mcp.gusstavo42-vps.cloud/mcp/${domain}/" \
+    "https://mcp.gusstavo42-labs.com/mcp/${domain}/" \
     --header "Authorization: Bearer ${TOKEN}"
 done
 ```
@@ -526,13 +523,13 @@ Mesmo liberando os 12 domínios no servidor, **evite deixar todos os 12 servidor
 
 ## Fallback: túnel SSH (loopback do VPS)
 
-O container `makima-mcp` continua publicando `127.0.0.1:8090:8090` no VPS (`docker-compose.yml`). Se o domínio público `mcp.gusstavo42-vps.cloud` estiver fora do ar (ou para testar com `MAKIMA_MCP_TOKEN` sem abrir na internet):
+O container `makima-mcp` continua publicando `127.0.0.1:8090:8090` no VPS (`docker-compose.yml`). Se o domínio público `mcp.gusstavo42-labs.com` estiver fora do ar (ou para testar com `MAKIMA_MCP_TOKEN` sem abrir na internet):
 
 1. Abra o túnel na sua máquina:
    ```bash
    ssh -N makima-tunnel
    ```
-2. Aponte o cliente para `http://localhost:8090/mcp/<domínio>/` em vez de `https://mcp.gusstavo42-vps.cloud/mcp/<domínio>/`.
+2. Aponte o cliente para `http://localhost:8090/mcp/<domínio>/` em vez de `https://mcp.gusstavo42-labs.com/mcp/<domínio>/`.
 
 Os detalhes de configuração dos aliases `makima-vps` / `makima-tunnel` e keepalive no `~/.ssh/config` estão documentados em [`mcp_servers/makima/AGENTS.md`](../../mcp_servers/makima/AGENTS.md#fallback-túnel-ssh-loopback-do-vps).
 

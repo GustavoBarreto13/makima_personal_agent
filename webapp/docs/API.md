@@ -22,8 +22,8 @@ Rotas públicas — não exigem cookie.
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| `GET` | `/auth/login` | Inicia o fluxo Google OIDC. Redireciona para a tela de login do Google. |
-| `GET` | `/auth/callback` | Google redireciona aqui após login. Valida o token, emite o cookie `makima_session` e redireciona para `/`. |
+| `GET` | `/auth/login` | Inicia o fluxo Google OIDC. Redireciona para a tela de login do Google. Aceita `?next=/caminho` (opcional): só caminhos internos começando com `/` são aceitos (`//host` e URLs absolutas viram `/`, contra open redirect); o destino fica na sessão e é consumido em `/auth/callback`. |
+| `GET` | `/auth/callback` | Google redireciona aqui após login. Valida o token, emite o cookie `makima_session` e redireciona para o `next` sanitizado guardado no login (ou `/`). |
 | `GET` | `/auth/logout` | Apaga o cookie e redireciona para `/`. |
 | `GET` | `/auth/me` | Retorna `{"email": "...", "name": "..."}` do usuário logado (cookie **ou** `Authorization: Bearer`), ou `401`. |
 

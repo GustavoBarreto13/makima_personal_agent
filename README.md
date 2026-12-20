@@ -60,17 +60,17 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 |---|---|---|---|
 | **Makima** (Chainsaw Man) | Coordenação | Só roteia; hoje é a persona do Hermes (`hermes/SOUL.md`) | `/` (Hub) |
 | **Nami** (One Piece) | Finanças | Transações, cartões e faturas, parcelas, empréstimos, orçamento, plano do mês, lista de compras | `/nami` |
-| **Kaguya** (Kaguya-sama) | Tarefas e agenda | Tarefas/listas/Kanban, Meu Dia, hábitos, metas, foco, calendário integrado ao Google, espaços Trabalho e Pessoal | `/tasks` |
+| **Kaguya** (Kaguya-sama) | Tarefas e agenda | Tarefas/listas/Kanban, Meu Dia, hábitos, metas, foco, calendário integrado ao Google, espaços Trabalho e Pessoal | `/kaguya` |
 | **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (pgvector local, sem nuvem), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
-| **Frieren** (Frieren) | Livros | Catálogo, leitura por página/capítulo/volume, estantes, resenhas, mangás sincronizados com o MyAnimeList | `/books` |
-| **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd e sessões de cinema em cartaz | `/movies` |
-| **Marin** (My Dress-Up Darling) | Animes | Catálogo e diário de episódios, lançamentos, sync bidirecional com o MyAnimeList | `/animes` |
-| **Mai** (Bunny Girl Senpai) | Séries de TV | Catálogo, temporadas/episódios via TMDB, diário com nota | `/series` |
-| **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/people` |
+| **Frieren** (Frieren) | Livros | Catálogo, leitura por página/capítulo/volume, estantes, resenhas, mangás sincronizados com o MyAnimeList | `/frieren` |
+| **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd e sessões de cinema em cartaz | `/akane` |
+| **Marin** (My Dress-Up Darling) | Animes | Catálogo e diário de episódios, lançamentos, sync bidirecional com o MyAnimeList | `/marin` |
+| **Mai** (Bunny Girl Senpai) | Séries de TV | Catálogo, temporadas/episódios via TMDB, diário com nota | `/mai` |
+| **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/komi` |
 | **Lucy** (Cyberpunk: Edgerunners) | Email | Lê o Gmail (somente leitura), manda o digest matinal classificado e envia newsletters para a Central de Avisos | — |
-| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Não ditos, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/journal` |
+| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Não ditos, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/violet` |
 | **Maomao** (Kusuriya no Hitorigoto) | Nutrição | Cuidado alimentar sem cobrança (pensada para Crohn): fase do intestino, blocos do dia, sintomas, suplementos, água, freezer e receitas, apoio "Tá difícil comer agora", experimentos semanais (via Kaguya) e relatório para a consulta | `/maomao` |
-| **Yato** (Noragami) | Viagens | Roteiro dia a dia, dossiê de mobilidade urbana sem carro, checklist e orçamento (lança na Nami) | `/travel` |
+| **Yato** (Noragami) | Viagens | Roteiro dia a dia, dossiê de mobilidade urbana sem carro, checklist e orçamento (lança na Nami) | `/yato` |
 
 **Integração entre agentes:** a Komi é dona da identidade das pessoas e qualquer agente se liga a ela por um contrato único (`agents/komi/integration.py`) — o passo a passo está no [AGENTS.md](AGENTS.md). Kaguya + Nami compartilham a transação de "paguei, conclui e lança".
 
@@ -78,19 +78,19 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 
 ## Interface web
 
-Painel em `makima.gusstavo42-vps.cloud`, com login Google restrito ao e-mail do Gustavo. Compartilha os dados do bot.
+Painel em `makima.gusstavo42-labs.com`, com login Google restrito ao e-mail do Gustavo. O endereço anterior `makima.gusstavo42-vps.cloud` continua disponível durante a migração. Compartilha os dados do bot. Cada agente tem rota limpa pelo nome (sem `#hash`); endereços antigos (`/tasks`, `/books`, `/journal`…) redirecionam sozinhos.
 
 | Rota | O que é |
 |---|---|
 | `/` | **Hub**: painel Hoje, captura universal, aba Conversar (Hermes) e grade de agentes |
 | `/nami` | Início ("livre pra gastar"), lançamentos, cartões e faturas, recorrentes, resumo do ano, contas, empréstimos, orçamentos, lista de compras |
-| `/tasks` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
+| `/kaguya` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
 | `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo interativo de notas e tags, **blocos de código com cor e editor em tela cheia, diagramas Mermaid, fórmulas e notas de desenho (Excalidraw)** |
-| `/books` · `/movies` · `/animes` · `/series` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
-| `/games` | Futaba · Catálogo de jogos, sessões, backlog, listas, lançamentos e estatísticas |
-| `/people` | Pessoas, Memória, aniversários, anotações e contatos |
-| `/journal` | Diário: escrever, Arquivo, Cartas, Não ditos, Emoções, Refletir, Insights, Conselho do Dia |
-| `/travel` | Viagens: roteiro, mobilidade, checklist, orçamento |
+| `/frieren` · `/akane` · `/marin` · `/mai` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
+| `/futaba` | Futaba · Catálogo de jogos, sessões, backlog, listas, lançamentos e estatísticas |
+| `/komi` | Pessoas, Memória, aniversários, anotações e contatos |
+| `/violet` | Diário: escrever, Arquivo, Cartas, Não ditos, Emoções, Refletir, Insights, Conselho do Dia |
+| `/yato` | Viagens: roteiro, mobilidade, checklist, orçamento |
 | `/avisos` | Central de Avisos: digests, lembretes, alertas e newsletters dos agentes para ler, arquivar e configurar canais |
 | `/design` | Referência viva do Design System |
 

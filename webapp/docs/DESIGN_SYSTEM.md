@@ -451,7 +451,8 @@ imediato. Para ativar, use a skill `update-config`.
 1. Registrar/ajustar o agente em `agents.json` e rodar `npm run tokens`.
 2. Perguntar a direção de arte; criar `art/<estilo>.css` se houver.
 3. Trocar o esqueleto por `AppShell` (nav, CTA, `onGoAgent` com o `navigate` do router).
-4. Remover o toggle de tema e o `TweaksPanel`; mover as preferências do domínio para a prop
+4. Navegação por rota limpa: usar `useShellRoute('/<agente>')` (`design/headless`) em vez de `hashchange`/`location.hash`; telas e itens abertos vivem em `/<agente>/<subcaminho>`, e o `onGoAgent` navega para `/<agente>`. Nunca escrever `#`.
+   Remover o toggle de tema e o `TweaksPanel`; mover as preferências do domínio para a prop
    `preferences`.
 5. Trocar tokens, botões, modais, toasts, estrelas, heatmaps, pickers pelos do `design/`.
 6. Listas → `useCollection`; criação → `QuickCapture`; stats → `StatsPage`; detalhe → `DetailPage`.
