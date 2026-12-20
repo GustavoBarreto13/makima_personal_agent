@@ -28,6 +28,9 @@ services:
       # PYTHONPATH. Pasta isolada (/opt/data/ddgs-pkgs) só com ddgs, primp e lxml — nada que
       # sombreie pacotes do venv do Hermes. Instalação: hermes/AGENTS.md § "Busca na web".
       PYTHONPATH: /opt/data/ddgs-pkgs
+    extra_hosts:
+      # Permite ao `terminal.backend: ssh` alcançar o sshd do host sem depender de IP fixo de bridge.
+      - "host.docker.internal:host-gateway"
     ports:
       # Dashboard web do Hermes (serviço s6 "dashboard", ligado por HERMES_DASHBOARD=true
       # no Environment — ver hermes/CLAUDE.md § "Dashboard web"). Acesso normal é pelo

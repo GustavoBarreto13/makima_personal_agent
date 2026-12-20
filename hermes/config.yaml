@@ -228,16 +228,52 @@ mcp_servers:
     headers: *mcp_auth
     tools: *mcp_only_tools
 
+# Acesso à VPS para o modo dev no WhatsApp: o container continua isolado no Dokploy e
+# executa comandos/arquivos no host via SSH como `gusstavo` usando chave dedicada no volume.
+terminal:
+  backend: ssh
+  cwd: /opt
+  ssh_host: host.docker.internal
+  ssh_user: gusstavo
+  ssh_port: 22
+  ssh_key: /opt/data/ssh/hermes_vps_ed25519
+
+# Aprovação interativa para comandos destrutivos; crons nunca rodam shell.
+approvals:
+  mode: manual
+  cron_mode: deny
+
 # Ferramentas nativas do Hermes ligadas por canal. Lista EXPLÍCITA: com qualquer
 # toolset aqui, o Hermes usa só esta lista.
-#   Fora de propósito: terminal, file, code_execution (risco de prompt injection vindo
-#   de e-mail/web executar comandos); browser e delegation (lentos, caros e sem uso);
-#   todo (concorre com a Kaguya); cronjob (cron do Hermes roda sem memória — os
-#   agendamentos ficam no scheduler/); image_gen, bfl, computer_use, kanban (sem chave
-#   ou sem uso). Sobram ~20 KB a menos de schema em toda chamada.
+#   WhatsApp tem acesso total (Makima + dev na VPS via `terminal` e `file`), EXCETO `lucy`
+#   (e-mail) para evitar prompt injection vindo de e-mail externo rodar comandos na máquina.
+#   Demais canais (Telegram/Discord/CLI) mantêm `lucy` e ficam sem `terminal`/`file`.
 platform_toolsets:
   telegram: &toolsets_chat [web, vision, skills, memory, session_search, clarify, tts]
-  whatsapp: *toolsets_chat
+  whatsapp:
+    - web
+    - vision
+    - skills
+    - memory
+    - session_search
+    - clarify
+    - tts
+    - terminal
+    - file
+    - nami
+    - kaguya
+    - frieren
+    - akane
+    - komi
+    - marin
+    - mai
+    - kurisu
+    - journal
+    - yato
+    - futaba
+    - maomao
+    - calendar
+    - avisos
   discord: *toolsets_chat
   cli: *toolsets_chat
   # Chat do app (webapp/Android): sem clarify (não há botão de escolha) e sem tts.
