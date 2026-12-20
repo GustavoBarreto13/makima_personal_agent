@@ -21,7 +21,8 @@ import { useLoad } from '../makima/lib'
 import { ScreenBoundary } from '../akane/components/ScreenBoundary'
 import { get, base, today, type Game, type Request, type Draft } from './games'
 import { AddGame, Session, Edit } from './Forms'
-import { Catalog, Home, Diary, Releases, Stats, Lists, Connections } from './Views'
+import { Home } from './Home'
+import { Catalog, Diary, Releases, Stats, Lists, Connections } from './Views'
 import { GameDetail } from './GameDetail'
 import './futaba.css'
 
@@ -169,12 +170,12 @@ export function FutabaShell() {
             <Stats go={go} />
           ) : view === 'lancamentos' ? (
             <Releases {...actions} />
-          ) : view === 'inicio' ? (
-            <Home {...actions} />
           ) : state.status === 'error' ? (
             <ErrorState onRetry={retry} />
           ) : state.status === 'loading' ? (
             <LoadingState variant="row" />
+          ) : view === 'inicio' ? (
+            <Home {...actions} />
           ) : (
             <Catalog {...actions} backlog={view === 'backlog'} />
           )}

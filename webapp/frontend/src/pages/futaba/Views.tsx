@@ -4,13 +4,10 @@ import {
   Chip,
   EmptyState,
   ErrorState,
-  Hero,
   Icon,
   IconButton,
   Input,
   LoadingState,
-  QuickCapture,
-  SectionHeader,
   Select,
   Stars,
   confirm,
@@ -22,7 +19,7 @@ import {
 } from '../../design'
 import { fmtNumber } from '../../design/core/format'
 import type { StatsPayload } from '../../design/core/stats'
-import { greeting, useLoad } from '../makima/lib'
+import { useLoad } from '../makima/lib'
 import { choices } from './Forms'
 import {
   base,
@@ -36,8 +33,6 @@ import {
   statuses,
   milestones,
   platforms,
-  parse,
-  draftFrom,
   fits,
   type Game,
   type Log,
@@ -109,183 +104,19 @@ function Shelf({ items, a, play = false }: { items: Game[]; a: Actions; play?: b
     </div>
   )
 }
-type Summary = {
-  hero?: Game
-  jogando: Game[]
-  continuo: Game[]
-  favorites: Game[]
-  recent_logs: Log[]
-  counts: Record<string, number>
-}
-export function Home(a: Actions) {
-  const add = () => a.open({ kind: 'add', draft: {} })
-  function capture(value: ReturnType<typeof parse>, expand = false) {
-    const d = draftFrom(value)
-    if (!d.title) return false
-    const matches = a.games.filter((g) => g.title.toLowerCase() === d.title!.toLowerCase())
-    const g = matches.length === 1 ? matches[0] : undefined
-    if (
-      !expand &&
-      g &&
-      d.duration_minutes &&
-      !d.people?.length &&
-      !d.tags?.length &&
-      !d.status &&
-      d.price == null &&
-      !d.milestone
-    ) {
-      if (a.busy) return false
+// Um toque: coloca o sorteado em "jogando" e abre a ficha; o Desfazer devolve ao backlog.
+export const playNow = (a: Actions, g: Game) =>
+  a.run(
+    () => patch('/' + g.id, { status: 'jogando' }),
+    `${g.title} agora está em andamento`,
+    () => a.go('jogo/' + g.id),
+    () =>
       a.run(
-        () =>
-          post('/logs', {
-            game_id: g.id,
-            duration_minutes: d.duration_minutes,
-            played_date: d.played_date,
-            platform: d.platform,
-            rating: d.rating,
-          }),
-        'Sessão registrada',
-      )
-    } else a.open({ kind: matches.length ? 'log' : 'add', draft: { ...d, game_id: g?.id } })
-  }
-  return (
-    <Data load={() => get<Summary>('/home')}>
-      {(data) => {
-        const g = data.hero
-        const playing = [...(data.jogando ?? []), ...(data.continuo ?? [])].filter((x) => x.id !== g?.id)
-        const count = data.counts?.backlog ?? 0
-        return (
-          <>
-            <Hero
-              eyebrow="Jogoteca da Futaba"
-              eyebrowIcon="game"
-              title={
-                greeting(
-                  Number(
-                    new Intl.DateTimeFormat('pt-BR', {
-                      timeZone: 'America/Sao_Paulo',
-                      hour: '2-digit',
-                      hourCycle: 'h23',
-                    }).format(new Date()),
-                  ),
-                ) + '.'
-              }
-              meta={
-                <div className="ft-herometa">
-                  <p className="ft-now">
-                    {g ? (
-                      <>
-                        Jogando ·{' '}
-                        <button className="ft-current" onClick={() => a.go('jogo/' + g.id)}>
-                          {g.title}
-                        </button>{' '}
-                        · {duration(g.total_minutes)}
-                        {g.current_cycle > 1 && <em> · Run {g.current_cycle}</em>}
-                      </>
-                    ) : (
-                      'Escolha um jogo para começar sua coleção.'
-                    )}
-                  </p>
-                  <blockquote className="ft-quote">“Pode explorar à vontade. Eu marco onde você parou.”</blockquote>
-                </div>
-              }
-              actions={
-                <>
-                  <Button
-                    variant="primary"
-                    icon="add"
-                    onClick={() =>
-                      g
-                        ? a.open({
-                            kind: 'log',
-                            draft: { game_id: g.id, platform: g.platform_played, title: g.title },
-                          })
-                        : add()
-                    }
-                  >
-                    {g ? 'Nova sessão' : 'Adicionar jogo'}
-                  </Button>
-                  <Button variant="ghost" icon="days" onClick={() => a.go('diario')}>
-                    Abrir diário
-                  </Button>
-                </>
-              }
-            />
-            <QuickCapture
-              label="Registro rápido"
-              parser={parse}
-              placeholder="Hades 45min ontem @steam"
-              onSubmit={(r) => capture(r)}
-              onExpand={(r) => capture(r, true)}
-            />
-            <div className="ft-shortcuts">
-              {[
-                [g ? 'adicionar' : 'catalogo', g ? 'Adicionar' : 'Catálogo'],
-                ['backlog', 'Backlog · ' + count],
-                ['lancamentos', 'Lançamentos'],
-              ].map(([path, label], i) => (
-                <Button
-                  key={path}
-                  icon={i === 0 ? (g ? 'add' : 'grid') : i === 1 ? 'dice' : 'calendar'}
-                  onClick={() => (path === 'adicionar' ? add() : a.go(path))}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-            {!!playing.length && (
-              <section>
-                <SectionHeader
-                  title="Em andamento"
-                  action={
-                    <Button variant="ghost" onClick={() => a.go('catalogo')}>
-                      Ver todos
-                    </Button>
-                  }
-                />
-                <Shelf items={playing.slice(0, 3)} a={a} play />
-              </section>
-            )}
-            {count > 0 && (
-              <section>
-                <SectionHeader title="O que jogar hoje?" />
-                <Roulette a={a} items={a.games.filter((g) => g.status === 'backlog')} />
-              </section>
-            )}
-            <section>
-              <SectionHeader
-                title="Minha vitrine"
-                action={
-                  <Button variant="ghost" icon="edit" onClick={() => a.open({ kind: 'favorites' })}>
-                    Escolher
-                  </Button>
-                }
-              />
-              {data.favorites?.length ? (
-                <Shelf items={data.favorites} a={a} />
-              ) : (
-                <p>Escolha até quatro jogos favoritos.</p>
-              )}
-            </section>
-            {!!data.recent_logs?.length && (
-              <section>
-                <SectionHeader
-                  title="Últimas sessões"
-                  action={
-                    <Button variant="ghost" onClick={() => a.go('diario')}>
-                      Diário
-                    </Button>
-                  }
-                />
-                <Rows logs={data.recent_logs.slice(0, 3)} a={a} />
-              </section>
-            )}
-          </>
-        )
-      }}
-    </Data>
+        () => patch('/' + g.id, { status: 'backlog' }),
+        'Voltou ao backlog',
+        () => undefined,
+      ),
   )
-}
 const ranges = { '': 'Qualquer duração', short: 'Menos de 10h', medium: '10 a 25h', long: 'Mais de 25h' }
 /** Quando o jogo cabe no filtro de plataforma da roleta ("" = qualquer). */
 export const onPlatform = (g: Game, platform: string) =>
@@ -296,14 +127,6 @@ function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?
   const [pick, choose] = useState<Game>()
   const filtered = items.filter((g) => fits(g, range) && onPlatform(g, platform))
   const pool = filtered.length > 1 ? filtered.filter((g) => g.id !== pick?.id) : filtered
-  // Um toque: coloca o sorteado em "jogando" e abre a ficha; o Desfazer devolve ao backlog.
-  const playNow = (g: Game) =>
-    a.run(
-      () => patch('/' + g.id, { status: 'jogando' }),
-      `${g.title} agora está em andamento`,
-      () => a.go('jogo/' + g.id),
-      () => a.run(() => patch('/' + g.id, { status: 'backlog' }), 'Voltou ao backlog', () => undefined),
-    )
   return (
     <div className="ft-stack">
       <div className="ft-actions">
@@ -336,7 +159,7 @@ function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?
       {pick && filtered.includes(pick) && (
         <div className="ft-actions">
           <strong>{pick.title}</strong>
-          <Button icon="play" variant="primary" disabled={a.busy} onClick={() => playNow(pick)}>
+          <Button icon="play" variant="primary" disabled={a.busy} onClick={() => playNow(a, pick)}>
             Jogar agora
           </Button>
           <Button variant="ghost" onClick={() => a.go('jogo/' + pick.id)}>

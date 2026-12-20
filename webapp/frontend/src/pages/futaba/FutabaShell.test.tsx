@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { mockLayoutApis, mockMatchMedia } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
 import { FutabaShell } from './FutabaShell'
+import { addDaysISO } from '../../design/core/format'
+import { today } from './games'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api: http }))
@@ -29,7 +31,7 @@ const game = {
   genres: null,
   tags: null,
 }
-function show(hash = '', games = [game]) {
+function show(hash = '', games = [game], home = {}) {
   http.get.mockImplementation(async () => ({
     games,
     hero: game,
@@ -40,6 +42,7 @@ function show(hash = '', games = [game]) {
     recent_logs: null,
     play_logs: null,
     vault_items: null,
+    ...home,
   }))
   http.post.mockResolvedValue({ status: 'ok' })
   render(
@@ -74,4 +77,50 @@ it('recebe um compartilhamento sem adicionar automaticamente', async () => {
   show('#compartilhar/Final%20Fantasy')
   expect(await screen.findByDisplayValue('Final Fantasy')).toBeTruthy()
   expect(http.post).not.toHaveBeenCalled()
+})
+it('acolhe uma jogoteca vazia sem indicadores', async () => {
+  show('#inicio', [], { hero: null, counts: null })
+  expect(await screen.findByText('Sua jogoteca começa aqui')).toBeTruthy()
+  expect(screen.queryByText('Tempo · 7 dias')).toBeNull()
+})
+it('aceita coleções e métricas nulas', async () => {
+  show('', [game], { counts: null, logs: null, kpis: null, upcoming_releases: null })
+  expect(await screen.findByText('Continue Hades')).toBeTruthy()
+  expect(screen.getByText('Diário indisponível')).toBeTruthy()
+  expect(screen.getByText('1 em andamento · 0 zerados')).toBeTruthy()
+})
+it('mantém o destaque na grade e sorteia só quando solicitado', async () => {
+  const user = show('', [game, { ...game, id: 'g2', title: 'Gris', status: 'backlog' }], {
+    jogando: [{ ...game, hltb_main_hours: 10 }],
+    recent_logs: [{ id: 'l', game_id: 'g1', duration_minutes: 45 }],
+    upcoming_releases: [{ ...game, release_date: '2027-02-08' }],
+  })
+  expect(await screen.findByRole('progressbar')).toBeTruthy()
+  expect(screen.getByText('fev')).toBeTruthy()
+  expect(screen.getByText('45min')).toBeTruthy()
+  expect(screen.queryByText('Jogar agora')).toBeNull()
+  await user.click(screen.getByText('Sortear'))
+  expect(screen.getByText('Jogar agora')).toBeTruthy()
+  await user.click(screen.getByText('Fechar'))
+  expect(screen.queryByText('Jogar agora')).toBeNull()
+})
+it('mostra a semana anterior sem sinal de queda e oferece favoritos pelo DS', async () => {
+  show('', [game], { logs: [{ played_date: addDaysISO(today(), -8), duration_minutes: 90 }] })
+  expect(await screen.findByText('Semana anterior: 1h 30min')).toBeTruthy()
+  expect(http.get).toHaveBeenCalledWith('/api/games/logs?limit=200')
+  expect(screen.getByRole('button', { name: 'Escolher até quatro favoritos' }).classList.contains('ds-btn')).toBe(true)
+})
+
+it('distingue os oito status do acervo e mantém a mensagem calma sem sessões', async () => {
+  show('', [game], {
+    logs: [],
+    counts: { jogando: 1, continuo: 1, backlog: 1, zerado: 1, pausado: 1, abandonado: 1, wishlist: 1, biblioteca: 1 },
+  })
+  expect(await screen.findByText('Quando quiser, registre uma sessão.')).toBeTruthy()
+  const slices = document.querySelectorAll<HTMLElement>('.ft-bar i')
+  expect(Array.from(slices, (slice) => slice.style.background)).toEqual(
+    ['accent', 'chart-6', 'chart-3', 'chart-1', 'chart-7', 'chart-4', 'chart-5', 'chart-8'].map(
+      (tone) => `var(--ds-${tone})`,
+    ),
+  )
 })
