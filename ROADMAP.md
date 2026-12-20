@@ -1,10 +1,10 @@
 # ROADMAP — makima_personal_agent
 
-> **Fonte única da verdade** para o status das fases do projeto. O `README.md` e o
-> `AGENTS.md` apontam para cá — ao entregar uma fase nova, atualize **apenas este arquivo**
-> (e a documentação técnica afetada), não as tabelas de lá.
+> **ARQUIVO CONGELADO EM 2026-12-20 — NÃO EDITAR.**
+> A **fonte única da verdade** para fases, roadmap, backlog e pendências da Makima agora é a **Kaguya** (lista `Makima Project`, `id=11`, via MCP `kaguya`; infra/VPS em `VPS & Projetos`, `id=50`).
+> O conteúdo abaixo fica preservado apenas como histórico das fases até dez/2026.
 
-**Legenda:** ✅ entregue · 🔧 parcial (pendência aberta) · ⏳ planejado
+**Legenda (histórico):** ✅ entregue · 🔧 parcial · ⏳ planejado
 
 ## Fases
 

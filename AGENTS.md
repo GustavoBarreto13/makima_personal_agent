@@ -4,7 +4,7 @@
 
 **Makima** é o conjunto de agentes especialistas multi-domínio. Em produção, quem atende Telegram/WhatsApp/Discord é o **Hermes Agent** (`hermes/`), falando com os domínios via MCP HTTP (`mcp_servers/makima/` → `agents/<domínio>/toolset.py`). O `coordinator/` (Google ADK) é o caminho legado para dev local (desligado no VPS). Jobs recorrentes rodam em `scheduler/` e a interface web vive em `webapp/`.
 
-- Status de fases e pendências: **`ROADMAP.md`** (fonte única da verdade).
+- Roadmap, status de fases e pendências (fonte única da verdade): **Kaguya** (`Makima Project`, id `11`, via MCP `kaguya`; infra em `VPS & Projetos`, id `50`). `ROADMAP.md` está **congelado** como histórico (não editar).
 - Mapa de documentação: **`docs/README.md`** · Mapa de telas/invariantes (usuário): **`webapp/docs/FEATURE_MAP.md`**.
 - Schema do banco (coluna a coluna): **`docs/referencia/POSTGRES.md`**.
 - Gate determinístico de verificação (rodar antes de entregar/revisar): **`./scripts/makima-check guardrails|backend|frontend|preview|all`**.
@@ -20,8 +20,8 @@
 ### 2. Documentação compartilhada (`AGENTS.md` + symlinks)
 - **Sempre editar `AGENTS.md`:** `CLAUDE.md` e `GEMINI.md` em cada pasta (e `.agents/rules/claude.md`) são **symlinks relativos** para `AGENTS.md`. Nunca duplicar nem substituir symlink por cópia. Ao criar doc em pasta nova, criar `AGENTS.md` + symlinks `CLAUDE.md` e `GEMINI.md`.
 - **Skills compartilhadas:** origem em `.claude/skills/<nome>/` com symlink em `.agents/skills/<nome>`.
-- **Fonte única da verdade:** cada informação vive em um só lugar (`ROADMAP.md`, `docs/referencia/POSTGRES.md`, `agents/<nome>/AGENTS.md`, `webapp/docs/{API,FRONTEND,DESIGN_SYSTEM}.md`).
-- **Não tocar:** `specs/` (artefatos imutáveis do Spec Kit) e `docs/arquivo/` (histórico congelado; só banner se mover algo novo).
+- **Fonte única da verdade:** cada informação vive em um só lugar (**Kaguya `Makima Project` id 11** para roadmap/fases/pendências, `docs/referencia/POSTGRES.md`, `agents/<nome>/AGENTS.md`, `webapp/docs/{API,FRONTEND,FEATURE_MAP,DESIGN_SYSTEM}.md`).
+- **Não tocar:** `specs/` (artefatos imutáveis do Spec Kit), `docs/arquivo/` (histórico congelado; só banner se mover algo novo) e `ROADMAP.md` (congelado em 2026-12-20 — roadmap agora vive na Kaguya).
 
 ### 3. Acessibilidade cognitiva — o usuário tem TDAH e depressão
 Requisito de design para **todo** agente, aviso, digest, conselho e tela (decisão do usuário em 2026-12-17):
@@ -107,7 +107,7 @@ Ao lançar release (sempre a partir da `master` limpa):
   ```bash
   docker exec makima-web sh -c "cd /app && python -m scripts.<nome>"
   ```
-- **Checklist ao entregar fase nova:** atualizar `ROADMAP.md`, `docs/referencia/POSTGRES.md` (se mudou schema), `agents/<nome>/AGENTS.md` (se mudou tools), `webapp/docs/{API,FRONTEND}.md` (se mudou rotas/telas) e `README.md` (se visível ao usuário).
+- **Checklist ao entregar fase nova:** atualizar tarefas na **Kaguya (`Makima Project`, id 11)**, `docs/referencia/POSTGRES.md` (se mudou schema), `agents/<nome>/AGENTS.md` (se mudou tools), `webapp/docs/{API,FRONTEND,FEATURE_MAP}.md` (se mudou rotas/telas) e `README.md` (se visível ao usuário). Não editar `ROADMAP.md`.
 - **Obsidian:** refletir alterações significativas no vault usando a skill `obsidian-vault`.
 
 
