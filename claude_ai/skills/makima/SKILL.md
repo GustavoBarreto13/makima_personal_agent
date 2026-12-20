@@ -1,6 +1,6 @@
 ---
 name: makima
-description: "Visão geral da Makima do Gustavo (conector MCP makima): qual agente atende cada assunto (finanças, tarefas, livros, filmes, animes, séries, pessoas, e-mail, notas, diário, viagens), regras globais e fluxos que cruzam agentes. Use ao receber um pedido sobre a vida pessoal dele, antes de escolher a tool."
+description: "Visão geral da Makima do Gustavo (conector MCP makima): qual agente atende cada assunto (finanças, tarefas, livros, filmes, animes, séries, pessoas, e-mail, notas, diário, viagens, games, nutrição), regras globais e fluxos que cruzam agentes. Use ao receber um pedido sobre a vida pessoal dele, antes de escolher a tool."
 ---
 
 # Makima — qual agente atende o quê
@@ -22,6 +22,8 @@ carregue-a antes de agir. Adaptada de `hermes/SOUL.md` e das skills de fluxo do 
 | Base de conhecimento e Caderno de notas | `kurisu_` | `kurisu-conhecimento`, `kurisu-caderno` |
 | Diário, emoções, cartas, valores | `violet_` | `violet-diario` |
 | Viagens | `yato_` | `yato-viagens` |
+| Games: jogoteca, backlog, sessões, Steam/Xbox | `futaba_` | `futaba-games` |
+| Nutrição e intestino (Crohn): refeições, sintomas, freezer, apoio | `maomao_` | `maomao-nutricao` |
 
 ## Regras que valem para todos
 

@@ -116,10 +116,10 @@
 
 **Independent Test**: Cadastrar porções da base da nutri no freezer, montar um almoço em 2 cliques, marcar como consumido e validar baixa automática + aviso suave quando Comida Segura ficar baixa.
 
-- [ ] T030 [US5] Implement freezer stock CRUD, low-safe-food alert computation, and automatic decrement on meal consumption in `agents/maomao/tools.py`
-- [ ] T031 [US5] Export `maomao_suggest_safe_meal` and `maomao_update_freezer_stock` in `agents/maomao/toolset.py` and expose `/api/maomao/freezer*` endpoints in `webapp/backend/routers/nutrition.py`
-- [ ] T032b [US5] Add Fatia 2 tests (freezer decrement with floor 0, low-safe-food alert, shopping consolidation without duplicates, recipe import mock) in `tests/test_maomao_tools.py`
-- [ ] T032 [P] [US5] Build modular meal builder (2-click freezer picker) in `webapp/frontend/src/pages/maomao/TodayView.tsx` and freezer inventory section in `webapp/frontend/src/pages/maomao/RecipesFreezerView.tsx`
+- [X] T030 [US5] Implement freezer stock CRUD, low-safe-food alert computation, and automatic decrement on meal consumption in `agents/maomao/tools.py`
+- [X] T031 [US5] Export `maomao_suggest_safe_meal` and `maomao_update_freezer_stock` in `agents/maomao/toolset.py` and expose `/api/maomao/freezer*` endpoints in `webapp/backend/routers/nutrition.py`
+- [X] T032b [US5] Add Fatia 2 tests (freezer decrement with floor 0, low-safe-food alert, shopping consolidation without duplicates, recipe import mock) in `tests/test_maomao_tools.py`
+- [X] T032 [P] [US5] Build modular meal builder (2-click freezer picker) in `webapp/frontend/src/pages/maomao/TodayView.tsx` and freezer inventory section in `webapp/frontend/src/pages/maomao/RecipesFreezerView.tsx`
 
 **Checkpoint**: US5 (marmitas modulares + freezer) operacional.
 
@@ -131,11 +131,11 @@
 
 **Independent Test**: Importar receita por texto, preencher sabor/textura/pós-descongelamento, gerar prévia da lista semanal + Kit Salva-Vidas, desmarcar itens que já tem em casa e confirmar chegada na Nami.
 
-- [ ] T033 [P] [US6] Implement Nami shopping bridge (`send_shopping_to_nami` calling `agents/nami/tools_shopping.py:add_shopping_items`) in `agents/maomao/bridges.py`
-- [ ] T034 [US6] Implement recipes CRUD, AI recipe import (`gemini-2.5-flash`), and weekly shopping list consolidator (+ Kit Salva-Vidas) in `agents/maomao/tools.py`
-- [ ] T035 [US6] Export `maomao_send_shopping_to_nami` in `agents/maomao/toolset.py` and expose `/api/maomao/recipes*` and `/api/maomao/shopping/*` endpoints in `webapp/backend/routers/nutrition.py`
-- [ ] T035b [US6] Add tests for Nami bridge (mock `add_shopping_items`) and "Já tenho em casa" filtering in `tests/test_maomao_tools.py`
-- [ ] T036 [P] [US6] Build recipe catalog (digestibility, flavor, texture, thaw acceptance, Modo Sensível), Resgate shelf, Modo Cozinha (0.5x–4x checkboxes), and Nami shopping preview drawer in `webapp/frontend/src/pages/maomao/RecipesFreezerView.tsx`
+- [X] T033 [P] [US6] Implement Nami shopping bridge (`send_shopping_to_nami` calling `agents/nami/tools_shopping.py:add_shopping_items`) in `agents/maomao/bridges.py`
+- [X] T034 [US6] Implement recipes CRUD, AI recipe import (`gemini-2.5-flash`), and weekly shopping list consolidator (+ Kit Salva-Vidas) in `agents/maomao/tools.py`
+- [X] T035 [US6] Export `maomao_send_shopping_to_nami` in `agents/maomao/toolset.py` and expose `/api/maomao/recipes*` and `/api/maomao/shopping/*` endpoints in `webapp/backend/routers/nutrition.py`
+- [X] T035b [US6] Add tests for Nami bridge (mock `add_shopping_items`) and "Já tenho em casa" filtering in `tests/test_maomao_tools.py`
+- [X] T036 [P] [US6] Build recipe catalog (digestibility, flavor, texture, thaw acceptance, Modo Sensível), Resgate shelf, Modo Cozinha (0.5x–4x checkboxes), and Nami shopping preview drawer in `webapp/frontend/src/pages/maomao/RecipesFreezerView.tsx`
 
 **Checkpoint 🎯 FATIA 2 COMPLETA**: Marmitas modulares, receitas sensoriais e compras integradas à Nami prontos.
 
@@ -147,9 +147,9 @@
 
 **Independent Test**: Criar experimento semanal pela Maomao, confirmar presença em `list_experiments` da Kaguya vinculado ao projeto Kaguya "Nutrição", registrar log e concluir revisão.
 
-- [ ] T037 [US7] Implement Kaguya *Tiny Experiments* bridge (`list_nutrition_experiments`, `create_nutrition_experiment`, `log_nutrition_experiment`, `review_nutrition_experiment` delegating to `agents/kaguya/tools_experiments.py`; criar/obter o projeto "Nutrição" e filtrar por `project_id`, já que `create_experiment` não tem tag) in `agents/maomao/bridges.py`
-- [ ] T038 [US7] Expose `/api/maomao/experiments*` endpoints in `webapp/backend/routers/nutrition.py`
-- [ ] T039 [P] [US7] Add discreet active weekly experiment card (1-tap log + weekly review) in `webapp/frontend/src/pages/maomao/TodayView.tsx` and history in `webapp/frontend/src/pages/maomao/StatsView.tsx`
+- [X] T037 [US7] Implement Kaguya *Tiny Experiments* bridge (`list_nutrition_experiments`, `create_nutrition_experiment`, `log_nutrition_experiment`, `review_nutrition_experiment` delegating to `agents/kaguya/tools_experiments.py`; criar/obter o projeto "Nutrição" e filtrar por `project_id`, já que `create_experiment` não tem tag) in `agents/maomao/bridges.py`
+- [X] T038 [US7] Expose `/api/maomao/experiments*` endpoints in `webapp/backend/routers/nutrition.py`
+- [X] T039 [P] [US7] Add discreet active weekly experiment card (1-tap log + weekly review) in `webapp/frontend/src/pages/maomao/TodayView.tsx` and history in `webapp/frontend/src/pages/maomao/StatsView.tsx`
 
 **Checkpoint**: US7 sincronizada com a Kaguya sem duplicação de motor.
 
@@ -161,12 +161,12 @@
 
 **Independent Test**: Acionar `Tá difícil comer agora`, abrir `StatsView` com dados contendo dias de alto estresse/crise (confirmando que nenhum alimento é rotulado como proibido) e exportar o relatório Markdown de 30 dias.
 
-- [ ] T040 [P] [US8] Implement multifactorial analytics (Top Safe Foods, Gentle Thermometer, Appetite Windows, anti-phobia correlation, 30-day Markdown/JSON consultation report) in `agents/maomao/tools_stats.py` and `agents/maomao/models_pure.py`
-- [ ] T041 [US8] Implement `difficult_meal_support` flow and export `maomao_difficult_meal_support` and `maomao_get_consultation_report` in `agents/maomao/toolset.py`
-- [ ] T042 [US8] Expose `GET /api/maomao/support/difficult-meal`, `GET /api/maomao/stats`, and `GET /api/maomao/report` in `webapp/backend/routers/nutrition.py`
-- [ ] T043 [P] [US8] Build `Tá difícil comer agora` guided modal (60s breathing timer, 3-bites rule, 2 rescue options, 24h gentle recovery) in `webapp/frontend/src/pages/maomao/TodayView.tsx`
-- [ ] T043b [US8] Implement 24h gentle recovery plan (`situacao`: `comi_algo_que_fez_mal` / `nao_consegui_comer`) in `agents/maomao/tools.py` and add Fatia 3 tests (anti-phobia on crise/stress days, report sections, Kaguya bridge mock, no-guilt copy in report) in `tests/test_maomao_pure.py` and `tests/test_maomao_tools.py`
-- [ ] T044 [P] [US8] Build `StatsView` (`StatsPage` pattern) with Top Safe Foods, Gentle Thermometer, Appetite Windows, multifactorial timeline, and 1-click 30-day consultation report export in `webapp/frontend/src/pages/maomao/StatsView.tsx`
+- [X] T040 [P] [US8] Implement multifactorial analytics (Top Safe Foods, Gentle Thermometer, Appetite Windows, anti-phobia correlation, 30-day Markdown/JSON consultation report) in `agents/maomao/tools_stats.py` and `agents/maomao/models_pure.py`
+- [X] T041 [US8] Implement `difficult_meal_support` flow and export `maomao_difficult_meal_support` and `maomao_get_consultation_report` in `agents/maomao/toolset.py`
+- [X] T042 [US8] Expose `GET /api/maomao/support/difficult-meal`, `GET /api/maomao/stats`, and `GET /api/maomao/report` in `webapp/backend/routers/nutrition.py`
+- [X] T043 [P] [US8] Build `Tá difícil comer agora` guided modal (60s breathing timer, 3-bites rule, 2 rescue options, 24h gentle recovery) in `webapp/frontend/src/pages/maomao/TodayView.tsx`
+- [X] T043b [US8] Implement 24h gentle recovery plan (`situacao`: `comi_algo_que_fez_mal` / `nao_consegui_comer`) in `agents/maomao/tools.py` and add Fatia 3 tests (anti-phobia on crise/stress days, report sections, Kaguya bridge mock, no-guilt copy in report) in `tests/test_maomao_pure.py` and `tests/test_maomao_tools.py`
+- [X] T044 [P] [US8] Build `StatsView` (`StatsPage` pattern) with Top Safe Foods, Gentle Thermometer, Appetite Windows, multifactorial timeline, and 1-click 30-day consultation report export in `webapp/frontend/src/pages/maomao/StatsView.tsx`
 
 **Checkpoint 🎯 FATIA 3 COMPLETA**: Ciclo clínico e psicogastro fechado.
 
@@ -176,9 +176,9 @@
 
 **Purpose**: Hub integration, documentação factual do projeto, auditoria de acessibilidade cognitiva e validação final do quickstart.
 
-- [ ] T045 [P] Add discreet Maomao summary card to Hub router in `webapp/backend/routers/hub.py`
-- [ ] T046 [P] Update factual agent registry in `.specify/memory/constitution.md` (PATCH bump), `ROADMAP.md`, `docs/referencia/POSTGRES.md`, `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `README.md` (visível ao usuário) e o mapa de agentes do `AGENTS.md` raiz
-- [ ] T046b [P] Expor o domínio `maomao` para `claude.ai` (skill em `claude_ai/`, via `/mcp/makima`) e documentar em `claude_ai/AGENTS.md`; refletir no vault com a skill `obsidian-vault`
+- [X] T045 [P] Add discreet Maomao summary card to Hub router in `webapp/backend/routers/hub.py`
+- [X] T046 [P] Update factual agent registry in `.specify/memory/constitution.md` (PATCH bump), `ROADMAP.md`, `docs/referencia/POSTGRES.md`, `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `README.md` (visível ao usuário) e o mapa de agentes do `AGENTS.md` raiz
+- [X] T046b [P] Expor o domínio `maomao` para `claude.ai` (skill em `claude_ai/`, via `/mcp/makima`) e documentar em `claude_ai/AGENTS.md` (+ skill `hermes/skills/maomao-nutricao/` e `hermes/SOUL.md`)
 - [ ] T046c Rodar `impeccable detect --json`, `npm run audit:design` e `npm test`, e atualizar `src/design/conformance.json` (claro/escuro e mobile < 640px)
 - [ ] T047 Run full verification checklist (`pytest tests/test_maomao_pure.py tests/test_maomao_tools.py`, `npm run build`, Design System audit, and `specs/084-agente-nutricao/quickstart.md` scenarios)
 
