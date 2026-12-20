@@ -289,3 +289,146 @@ def test_ponte_da_nami_rejeita_lista_vazia():
 
     res = bridges.send_shopping_to_nami([])
     assert res["status"] == "error" and "itens" in res["message"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 3: apoio psicogastro, estatísticas gentis e relatório de consulta
+# ─────────────────────────────────────────────────────────────────────────────
+
+_RESGATES = [{"id": 1, "name": "Caldo"}, {"id": 2, "name": "Purê"}, {"id": 3, "name": "Banana"}]
+
+
+@pytest.mark.parametrize("situacao", M.DIFFICULT_SITUATIONS)
+def test_apoio_dificil_sempre_traz_respiracao_3_colheradas_e_ate_2_resgates(situacao):
+    out = M.build_difficult_meal_support("crise", situacao, _RESGATES)
+    assert out["breathing_steps"] and out["breathing_total_seconds"] == 60
+    assert "3 colheradas" in out["three_bites_prompt"]
+    assert len(out["rescue_options"]) == 2
+    assert not M.has_forbidden_copy(str(out))
+
+
+def test_apoio_dificil_plano_de_24h_so_nas_situacoes_de_mal_estar():
+    assert "recovery_24h" not in M.build_difficult_meal_support("estavel", "bloqueio", [])
+    for situacao in ("comi_algo_que_fez_mal", "nao_consegui_comer"):
+        out = M.build_difficult_meal_support("sensivel", situacao, [])
+        assert out["welcome_message"] and out["recovery_24h"]
+
+
+def test_apoio_dificil_catalogo_vazio_usa_reservas_acolhedoras():
+    out = M.build_difficult_meal_support("", "bloqueio", [])
+    assert len(out["rescue_options"]) == 2 and all(o["name"] for o in out["rescue_options"])
+
+
+def test_apoio_dificil_situacao_invalida_da_erro_em_portugues():
+    with pytest.raises(M.ValidationError):
+        M.build_difficult_meal_support("estavel", "xyz", [])
+
+
+def test_top_safe_foods_conta_caiu_bem_e_ignora_dor():
+    meals = [
+        {"title": "Arroz", "status": "consumido", "portion_eaten": "tudo", "digestive_feedback": "caiu_bem"},
+        {"title": "arroz", "status": "consumido", "portion_eaten": "metade"},
+        {"title": "Sopa", "status": "consumido", "portion_eaten": "tudo", "digestive_feedback": "dor"},
+        {"title": "Caldo", "status": "pulado"},
+    ]
+    top = M.compute_top_safe_foods(meals)
+    assert [t["title"] for t in top] == ["Arroz"] and top[0]["times"] == 2
+    assert top[0]["confirmed_count"] == 1 and top[0]["consumed_count"] == 1
+
+
+def test_termometro_gentil_sem_percentual_nem_sequencia():
+    out = M.compute_gentle_thermometer([{"blocks_nourished": 3}, {"blocks_nourished": 0}, {"blocks_nourished": 1}])
+    assert out["days_with_care"] == 2 and out["blocks_nourished"] == 4
+    assert "%" not in out["message"] and not M.has_forbidden_copy(out["message"])
+    assert "Ainda não" in M.compute_gentle_thermometer([])["message"]
+
+
+def test_janelas_de_apetite_usam_hora_local_de_sao_paulo():
+    meals = [
+        # 11:30 UTC = 08:30 em São Paulo -> Manhã
+        {"status": "consumido", "portion_eaten": "tudo", "eaten_at": "2026-12-18T11:30:00+00:00"},
+        {"status": "consumido", "portion_eaten": "tudo", "block": "almoco"},          # sem hora: pelo bloco
+        {"status": "resgate", "portion_eaten": "poucas_garfadas", "eaten_at": "2026-12-18T23:30:00+00:00"},  # 20:30
+        {"status": "pulado", "block": "janta"},
+    ]
+    counts = {w["window"]: w["count"] for w in M.compute_appetite_windows(meals)}
+    assert counts == {"Manhã": 1, "Almoço": 1, "Tarde": 0, "Noite": 1}
+
+
+def test_linha_do_tempo_marca_dia_confuso_e_nunca_culpa_alimento():
+    days = ["2026-12-17", "2026-12-18"]
+    states = {"2026-12-17": {"gut_state": "crise", "stress_level": 3}, "2026-12-18": {"gut_state": "estavel"}}
+    meals = {"2026-12-17": [{"block": "almoco", "status": "consumido", "portion_eaten": "metade", "title": "Feijão"}]}
+    symptoms = {d: [{"gases": 2, "distensao": 1, "dor": 0}] for d in days}
+    violet = {"2026-12-17": [{"name": "Ansiedade", "intensity": 8}]}
+    t17, t18 = M.build_multifactor_timeline(days, states, meals, symptoms, violet)
+    assert t17["confounded"] is True and t18["confounded"] is False
+    assert t17["blocks_nourished"] == 1 and t17["violet_emotions"] == ["Ansiedade"]
+    for t in (t17, t18):
+        assert "Feijão" not in t["note"] and not M.has_forbidden_copy(t["note"])
+    assert "outros fatores" in t17["note"]
+
+
+def test_resumo_de_suplementos_e_descritivo_sem_percentual_nem_sequencia():
+    text = M.format_supplement_summary(12, 30, 2)
+    assert text == "Suplementos registrados em 12 dos últimos 30 dias."
+    assert "%" not in text and not M.has_forbidden_copy(text)
+    assert M.format_supplement_summary(0, 30, 0) == "Nenhum suplemento ativo no momento."
+
+
+def _dados_relatorio(com_peso=True):
+    dias = ["2026-12-17", "2026-12-18"]
+    linha = M.build_multifactor_timeline(
+        dias, {"2026-12-17": {"gut_state": "crise", "sleep_quality": 1}}, {}, {"2026-12-17": [{"gases": 2}]}, {})
+    return {
+        "start": "2026-11-19", "end": "2026-12-18", "days": 30,
+        "gut_phases": {"estavel": 20, "sensivel": 6, "crise": 2, "sem_registro": 2},
+        "gentle_thermometer": M.compute_gentle_thermometer([{"blocks_nourished": 2}]),
+        "appetite_windows": M.compute_appetite_windows([]),
+        "symptom_summary": {"records": 3, "days_with_symptoms": 2, "confounded_days": 1,
+                            "peaks": {"gases": 2, "distensao": 1, "dor": 0}},
+        "multifactor_timeline": linha,
+        "hydration_daily_ml": [{"day": "2026-12-17", "total_ml": 1500}],
+        "weight_series": [{"day": "2026-12-10", "weight_kg": 70.5}] if com_peso else [],
+        "top_safe_foods": [{"title": "Arroz", "times": 4, "confirmed_count": 2, "consumed_count": 2}],
+        "supplement_summary": M.format_supplement_summary(12, 30, 2),
+        "experiments": [{"title": "Café da manhã leve", "status": "completed", "verdict": "persist",
+                         "review": "Ajudou no apetite"}],
+    }
+
+
+def test_relatorio_de_consulta_tem_todas_as_secoes_e_nenhuma_copy_proibida():
+    md = M.render_consultation_report_markdown(_dados_relatorio())
+    for secao in ("Fases do intestino", "Termômetro Gentil", "Janela de apetite", "Sintomas", "outros fatores",
+                  "Hidratação", "## Peso", "Top Safe Foods", "Suplementação", "Experimentos semanais"):
+        assert secao in md, secao
+    assert not M.has_forbidden_copy(md)
+    assert "%" not in md and "não atribui sintomas a alimentos isolados" in md
+
+
+def test_relatorio_sem_peso_omite_a_secao():
+    assert "## Peso" not in M.render_consultation_report_markdown(_dados_relatorio(com_peso=False))
+
+
+def test_top_safe_foods_exclui_desconforto_e_separa_confirmado_de_sem_avaliacao():
+    meals = [
+        {"title": "Sopa", "status": "consumido", "portion_eaten": "tudo", "digestive_feedback": "desconforto_leve"},
+        {"title": "Purê", "status": "consumido", "portion_eaten": "tudo"},
+        {"title": "Caldo", "status": "consumido", "portion_eaten": "metade", "digestive_feedback": "caiu_bem"},
+    ]
+    top = M.compute_top_safe_foods(meals)
+    assert [t["title"] for t in top] == ["Caldo", "Purê"]
+    assert top[0]["confirmed_count"] == 1 and top[1]["confirmed_count"] == 0 and top[1]["consumed_count"] == 1
+
+
+def test_linha_do_tempo_nao_presume_fase_e_guarda_frequencia_consistencia_e_violet():
+    sintomas = {"2026-12-18": [{"gases": 1, "frequencia": 4, "consistencia": "liquida"}]}
+    violet = {"2026-12-18": [{"name": "Ansiedade", "intensity": 8}]}
+    [dia] = M.build_multifactor_timeline(["2026-12-18"], {}, {}, sintomas, violet)
+    assert dia["gut_state"] is None and dia["frequencia_max"] == 4 and dia["consistencias"] == ["liquida"]
+    assert dia["violet"] == [{"name": "Ansiedade", "intensity": 8}]
+    md = M.render_consultation_report_markdown({"start": "2026-12-18", "end": "2026-12-18", "days": 1,
+                                                "multifactor_timeline": [{**dia, "sleep_quality": 2, "stress_level": 2}]})
+    for trecho in ("fase não registrada", "sono ok", "estresse médio", "4x ao banheiro", "consistência liquida", "Ansiedade (8)"):
+        assert trecho in md, trecho
+    assert not M.has_forbidden_copy(md)

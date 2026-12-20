@@ -569,3 +569,296 @@ def test_ponte_nami_une_unidades_tambem_em_texto_solto_do_mcp(monkeypatch):
     chamadas = _nami_falsa(monkeypatch, [{"id": "m1", "name": "Mercado"}])
     T.send_shopping_to_nami(["Arroz 2 xícaras", "Arroz 500g", "Leite"])
     assert chamadas == [("add", "Arroz (2 xícaras + 500g), Leite", "m1")]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 3: apoio psicogastro, estatísticas, relatório e experimentos (ponte Kaguya)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _experimento_falso(exp_id, status="active", series="s1"):
+    """Experimento no formato (já enxuto) que a ponte devolve."""
+    return {"id": exp_id, "title": "Café leve", "status": status, "series_id": series, "verdict": None,
+            "review": None, "periods_done": 0, "logged_current": False, "days_remaining": 6}
+
+
+def test_apoio_psicogastro_das_tres_situacoes_via_tool():
+    for situacao in M.DIFFICULT_SITUATIONS:
+        res = T.difficult_meal_support(gut_state="crise", situacao=situacao)
+        assert res["status"] == "ok" and len(res["rescue_options"]) == 2 and res["breathing_steps"]
+        assert ("recovery_24h" in res) == (situacao != "bloqueio")
+        assert not M.has_forbidden_copy(str(res))
+    assert T.difficult_meal_support(situacao="xyz")["status"] == "error"
+
+
+def test_stats_e_relatorio_do_periodo_sem_kaguya():
+    # Dados de dias recentes (o período é relativo a hoje em São Paulo).
+    hoje = M.today_local().isoformat()
+    T.set_daily_state("crise", stress_level=3, day=hoje)
+    T.log_meal("almoco", "Arroz com frango", portion_eaten="poucas_garfadas", day=hoje)
+    T.log_symptom(gases=2, day=hoje)
+    T.create_supplement("Vitamina D")
+    T.log_supplement_by_name("vitamina d", day=hoje)
+
+    stats = T.get_stats(days=30)
+    assert stats["status"] == "ok" and stats["days"] == 30
+    assert stats["gentle_thermometer"]["days_with_care"] >= 1
+    assert stats["gut_phases"]["crise"] >= 1
+    assert stats["supplement_summary"].startswith("Suplementos registrados em ")
+    assert "%" not in stats["supplement_summary"]
+    hoje_linha = stats["multifactor_timeline"][-1]
+    assert hoje_linha["day"] == hoje and hoje_linha["confounded"] is True
+
+    md = T.get_consultation_report(days=30)
+    assert md["status"] == "ok" and md["format"] == "markdown"
+    assert "Top Safe Foods" in md["markdown"] and not M.has_forbidden_copy(md["markdown"])
+    js = T.get_consultation_report(days=7, fmt="json")
+    assert js["format"] == "json" and js["data"]["days"] == 7 and js["data"]["experiments"] == []
+    assert T.get_consultation_report(fmt="pdf")["status"] == "error"
+
+
+def test_ponte_kaguya_lista_vazia_quando_as_tabelas_dela_nao_existem():
+    from agents.maomao import bridges
+
+    # Banco isolado só com o schema da Maomao: nada da Kaguya, e mesmo assim nada quebra.
+    assert bridges.list_nutrition_experiments() == []
+    assert bridges.get_violet_range_context(M.today_local(), M.today_local()) == {}
+
+
+def _kaguya_falsa(monkeypatch, experimentos):
+    """Troca a Kaguya por um dublê: devolve ``experimentos`` e anota as chamadas de escrita."""
+    from agents.kaguya import tools_experiments as K
+    from agents.kaguya import tools_projects as P
+    from agents.maomao import bridges
+
+    chamadas = []
+    monkeypatch.setattr(bridges, "_find_project_id", lambda: 7)
+    monkeypatch.setattr(bridges, "_series_titles", lambda pid, series: {})
+    monkeypatch.setattr(P, "create_project", lambda name: {"status": "ok", "id": 7})
+    monkeypatch.setattr(bridges, "_nutrition_series_ids", lambda pid: {"s1"})
+    monkeypatch.setattr(K, "list_experiments", lambda include_completed=False: [
+        {**e, "adherence_pct": 80, "periods_expected": 7, "is_overdue": False} for e in experimentos])
+
+    def criar(**kw):
+        chamadas.append(("create", kw))
+        experimentos.append(_experimento_falso(99))
+        return {"status": "ok", "id": 99}
+
+    monkeypatch.setattr(K, "create_experiment", criar)
+    monkeypatch.setattr(K, "log_experiment", lambda *a, **kw: chamadas.append(("log", a, kw)) or {"status": "ok"})
+    monkeypatch.setattr(K, "review_experiment", lambda *a, **kw: chamadas.append(("review", a, kw)) or {"status": "ok"})
+    return chamadas
+
+
+def test_ponte_kaguya_cria_um_por_vez_e_so_mexe_nos_da_nutricao(monkeypatch):
+    from agents.maomao import bridges
+
+    experimentos = [_experimento_falso(1, "completed")]
+    chamadas = _kaguya_falsa(monkeypatch, experimentos)
+
+    # Sem ativo: cria vinculado à lista Nutrição, check-in diário e tarefa com a ação.
+    ok = bridges.create_nutrition_experiment("Café leve", action="Comer algo ao acordar", days=7)
+    assert ok["status"] == "ok" and ok["experiment"]["id"] == 99
+    _, kw = chamadas[0]
+    assert kw["cadence"] == "daily" and kw["create_task"] is True and kw["project_id"] == 7
+    assert kw["task_title"] == "Comer algo ao acordar"
+    # A visão da Maomao não traz percentual de adesão nem atraso.
+    assert "adherence_pct" not in ok["experiment"] and "is_overdue" not in ok["experiment"]
+
+    # Já existe um ativo: erro gentil, nada novo é criado.
+    de_novo = bridges.create_nutrition_experiment("Outro")
+    assert de_novo["status"] == "error" and len(chamadas) == 1 and not M.has_forbidden_copy(de_novo["message"])
+
+    # Aliases de resposta e de veredicto; experimento de fora da Nutrição é recusado.
+    assert bridges.log_nutrition_experiment(99, "fiz")["status"] == "ok"
+    assert bridges.log_nutrition_experiment(99, "não fiz")["status"] == "ok"
+    assert bridges.log_nutrition_experiment(99, "talvez")["status"] == "error"
+    assert chamadas[1][1][2] is True and chamadas[2][1][2] is False
+    assert bridges.log_nutrition_experiment(555, True)["status"] == "error"
+    assert bridges.review_nutrition_experiment(99, "adaptar", "ok")["status"] == "ok"
+    assert chamadas[-1][1][1] == "pivot"
+    assert bridges.review_nutrition_experiment(99, "xyz", "")["status"] == "error"
+    assert bridges.review_nutrition_experiment(555, "manter", "")["status"] == "error"
+
+
+def test_api_da_fatia_3_exige_login_e_entrega_os_contratos(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    cliente = TestClient(app)
+    for rota in ("/experiments", "/support/difficult-meal", "/stats", "/report"):
+        assert cliente.get(f"/api/maomao{rota}").status_code in (401, 403), rota
+    assert cliente.post("/api/maomao/experiments", json={"title": "x"}).status_code in (401, 403)
+
+    chamadas = _kaguya_falsa(monkeypatch, [_experimento_falso(1, "completed")])
+    app.dependency_overrides[require_user] = lambda: {"user": "teste"}
+    try:
+        apoio = cliente.get("/api/maomao/support/difficult-meal", params={"situacao": "nao_consegui_comer"})
+        assert apoio.status_code == 200 and apoio.json()["recovery_24h"]
+        assert cliente.get("/api/maomao/support/difficult-meal", params={"situacao": "x"}).status_code == 400
+
+        stats = cliente.get("/api/maomao/stats", params={"days": 14}).json()
+        assert stats["days"] == 14 and "appetite_windows" in stats and "weight_series" in stats
+        assert cliente.get("/api/maomao/stats", params={"days": 500}).status_code == 422
+
+        rel = cliente.get("/api/maomao/report").json()
+        assert rel["format"] == "markdown" and "Relatório para consulta" in rel["markdown"]
+        assert cliente.get("/api/maomao/report", params={"format": "json"}).json()["data"]["days"] == 30
+        assert cliente.get("/api/maomao/report", params={"format": "pdf"}).status_code == 400
+
+        lista = cliente.get("/api/maomao/experiments").json()
+        assert lista["active_experiment"] is None and len(lista["recent"]) == 1
+        criado = cliente.post("/api/maomao/experiments", json={"title": "Café leve", "action": "Comer cedo"})
+        assert criado.status_code == 200 and criado.json()["experiment"]["id"] == 99
+        assert cliente.post("/api/maomao/experiments", json={"title": "Outro"}).status_code == 400
+        assert cliente.post("/api/maomao/experiments/99/log", json={"outcome": "fiz"}).status_code == 200
+        assert cliente.post("/api/maomao/experiments/1/log", json={"outcome": "xx"}).status_code == 400
+        assert cliente.post("/api/maomao/experiments/99/review",
+                            json={"verdict": "manter", "review": "bom"}).status_code == 200
+        assert chamadas[0][0] == "create"
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+def test_hub_summary_inclui_a_maomao_de_forma_discreta():
+    from fastapi.testclient import TestClient
+
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    cliente = TestClient(app)
+    assert cliente.get("/api/hub/summary").status_code in (401, 403)
+    app.dependency_overrides[require_user] = lambda: {"user": "teste"}
+    try:
+        corpo = cliente.get("/api/hub/summary").json()
+        resumo = corpo["agents"] if "agents" in corpo else corpo
+        maomao = resumo["maomao"]
+        assert maomao["stat"]["k"] == "cuidados hoje"
+        # Sem fase clínica no resumo geral: só contagens neutras.
+        assert maomao["stat2"]["k"] == "nos últimos 7 dias" and maomao["stat2"]["v"].isdigit()
+        assert not any(f in str(maomao) for f in ("Crise", "Sensível", "Estável"))
+        assert not M.has_forbidden_copy(str(maomao))
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+def test_tools_mcp_da_fatia_3_sem_kwargs():
+    from agents.maomao import toolset
+
+    nomes = {f.__name__ for f in toolset.TOOLS}
+    assert {"difficult_meal_support", "get_consultation_report"} <= nomes
+    assert toolset.get_consultation_report(days=7)["format"] == "markdown"
+
+
+# ── Ajustes da revisão: projeto exato, GCal privado, leitura pura e fidelidade do relatório ──
+
+_KAGUYA_SQL = """
+CREATE TABLE IF NOT EXISTS task_projects (id SERIAL PRIMARY KEY, name TEXT, archived_at TIMESTAMPTZ, deleted_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS tasks (id SERIAL PRIMARY KEY, project_id INT, title TEXT, type TEXT DEFAULT 'task', due_date DATE,
+  due_time TIME, start_at TIMESTAMPTZ, end_at TIMESTAMPTZ, completed_at TIMESTAMPTZ, skipped BOOLEAN DEFAULT FALSE,
+  google_event_id TEXT, deleted_at TIMESTAMPTZ, series_id UUID);
+CREATE TABLE IF NOT EXISTS tiny_experiments (id SERIAL PRIMARY KEY, title TEXT, why TEXT, hypothesis TEXT, cadence TEXT DEFAULT 'daily',
+  start_date DATE, end_date DATE, status TEXT DEFAULT 'active', verdict TEXT, review TEXT, series_id UUID);
+CREATE TABLE IF NOT EXISTS tiny_experiment_logs (id SERIAL PRIMARY KEY, experiment_id INT, period_date DATE, done BOOLEAN);
+CREATE TABLE IF NOT EXISTS journal_pages (id SERIAL PRIMARY KEY, date DATE);
+CREATE TABLE IF NOT EXISTS journal_emotions (id SERIAL PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS journal_emotion_logs (id SERIAL PRIMARY KEY, page_id INT, emotion_id INT, intensity INT, created_at TIMESTAMPTZ DEFAULT now());
+"""
+_KAGUYA_TABLES = ("journal_emotion_logs", "journal_emotions", "journal_pages", "tiny_experiment_logs",
+                  "tiny_experiments", "tasks", "task_projects")
+
+
+@pytest.fixture()
+def tabelas_vizinhas():
+    """Tabelas mínimas da Kaguya e da Violet (só as colunas lidas), criadas e apagadas por teste."""
+    from agents.db import get_conn
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(_KAGUYA_SQL)
+    yield
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("DROP TABLE IF EXISTS " + ", ".join(_KAGUYA_TABLES))
+
+
+def _sql(texto, params=()):
+    from agents.db import get_conn
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(texto, params)
+        return cur.fetchall() if cur.description else None
+
+
+def test_projeto_nutricao_so_por_nome_exato(tabelas_vizinhas):
+    from agents.maomao import bridges
+
+    _sql("INSERT INTO task_projects (name) VALUES ('Nutrição esportiva')")
+    assert bridges._find_project_id() is None
+    _sql("INSERT INTO task_projects (name, archived_at) VALUES ('Nutrição', now())")
+    assert bridges._find_project_id() is None  # arquivada não conta
+    [(certo,)] = _sql("INSERT INTO task_projects (name) VALUES ('  nutrição ') RETURNING id")
+    assert bridges._find_project_id() == certo
+
+
+def test_gcal_ignora_tarefas_da_lista_nutricao(tabelas_vizinhas, monkeypatch):
+    from agents.kaguya import gcal_sync
+
+    [(nutri,)] = _sql("INSERT INTO task_projects (name) VALUES ('Nutrição') RETURNING id")
+    [(outra,)] = _sql("INSERT INTO task_projects (name) VALUES ('Casa') RETURNING id")
+    [(t_nutri,)] = _sql("INSERT INTO tasks (project_id, title, due_date) VALUES (%s, 'Caldo', '2026-12-18') RETURNING id", (nutri,))
+    [(t_casa,)] = _sql("INSERT INTO tasks (project_id, title, due_date) VALUES (%s, 'Lixo', '2026-12-18') RETURNING id", (outra,))
+    chamadas = []
+    monkeypatch.setattr(gcal_sync.gcal, "ensure_kaguya_calendar", lambda: chamadas.append("cal") or (_ for _ in ()).throw(RuntimeError("fim")))
+    gcal_sync._push_task_sync(t_nutri)
+    assert chamadas == []  # nada saiu da Makima
+    gcal_sync._push_task_sync(t_casa)
+    assert chamadas == ["cal"]  # as outras listas seguem espelhando
+
+
+def test_report_le_experimentos_sem_escrever_e_filtra_a_janela(tabelas_vizinhas, monkeypatch):
+    from agents.kaguya import tools_experiments as K
+
+    def proibido(*a, **kw):
+        raise AssertionError("a leitura do relatório não pode chamar a Kaguya que escreve")
+
+    monkeypatch.setattr(K, "list_experiments", proibido)
+    monkeypatch.setattr(K, "close_missed_experiment_occurrences", proibido)
+    [(pid,)] = _sql("INSERT INTO task_projects (name) VALUES ('Nutrição') RETURNING id")
+    hoje = M.today_local()
+    for titulo, ini, fim, serie, status in (
+        ("Café leve", hoje, hoje, "00000000-0000-0000-0000-000000000001", "active"),
+        ("Muito antigo", hoje.replace(year=hoje.year - 2), hoje.replace(year=hoje.year - 2), "00000000-0000-0000-0000-000000000002", "completed"),
+    ):
+        _sql("INSERT INTO tiny_experiments (title, start_date, end_date, series_id, status) VALUES (%s,%s,%s,%s,%s)",
+             (titulo, ini, fim, serie, status))
+        _sql("INSERT INTO tasks (project_id, title, series_id) VALUES (%s, %s, %s)",
+             (pid, "Comer uma fruta" if titulo == "Café leve" else titulo, serie))
+    rel = T.get_consultation_report(days=30, fmt="json")
+    assert [e["title"] for e in rel["data"]["experiments"]] == ["Café leve"]
+    assert rel["data"]["experiments"][0]["action"] == "Comer uma fruta"
+    assert "Café leve" in T.get_consultation_report(days=30)["markdown"]
+    # A listagem pura também alimenta o card de Hoje com a ação mínima.
+    from agents.maomao import bridges
+
+    assert bridges.list_nutrition_experiments(read_only=True)[0]["action"] == "Comer uma fruta"
+
+
+def test_stats_preserva_fase_nao_registrada_frequencia_consistencia_e_violet(tabelas_vizinhas):
+    dia = (M.today_local() - __import__("datetime").timedelta(days=5)).isoformat()
+    T.log_symptom(gases=1, frequencia=3, consistencia="liquida", day=dia)
+    [(pagina,)] = _sql("INSERT INTO journal_pages (date) VALUES (%s) RETURNING id", (dia,))
+    [(emocao,)] = _sql("INSERT INTO journal_emotions (name) VALUES ('Ansiedade') RETURNING id")
+    _sql("INSERT INTO journal_emotion_logs (page_id, emotion_id, intensity) VALUES (%s,%s,8)", (pagina, emocao))
+    stats = T.get_stats(days=30)
+    linha = next(t for t in stats["multifactor_timeline"] if t["day"] == dia)
+    assert linha["gut_state"] is None and linha["frequencia_max"] == 3 and linha["consistencias"] == ["liquida"]
+    assert linha["violet"] == [{"name": "Ansiedade", "intensity": 8}]
+    md = T.get_consultation_report(days=30)["markdown"]
+    assert "fase não registrada" in md and "3x ao banheiro" in md and "Ansiedade (8)" in md
+
+
+def test_top_safe_foods_do_stats_exclui_desconforto_leve():
+    hoje = M.today_local().isoformat()
+    m = T.log_meal("janta", "Prato Teste Desconforto", day=hoje)["meal"]
+    T.set_meal_digestive_feedback(m["id"], "desconforto_leve")
+    assert "Prato Teste Desconforto" not in [f["title"] for f in T.get_stats(days=7)["top_safe_foods"]]
