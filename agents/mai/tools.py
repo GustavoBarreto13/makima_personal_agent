@@ -550,10 +550,10 @@ def update_status(series_id: str, status: str) -> dict:
     if not rows:
         return _err(f"Série '{series_id}' não encontrada")
 
-    # Registra data_finished automaticamente ao concluir
+    # Registra data_finished automaticamente ao concluir (no fuso de São Paulo, UTC-3)
     if status == "concluida":
         run_dml(
-            "UPDATE series SET status = %s, date_finished = NOW()::DATE, updated_at = NOW() WHERE id = %s",
+            "UPDATE series SET status = %s, date_finished = (NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE, updated_at = NOW() WHERE id = %s",
             (status, series_id),
         )
     else:
@@ -961,7 +961,7 @@ def get_upcoming() -> dict:
         WHERE s.status = 'assistindo'
           AND s.deleted = FALSE
           AND e.airing_status = 'agendado'
-          AND e.air_date >= NOW()::DATE
+          AND e.air_date >= (NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE
           AND e.watched = FALSE
         ORDER BY e.air_date, s.title
         LIMIT 50
