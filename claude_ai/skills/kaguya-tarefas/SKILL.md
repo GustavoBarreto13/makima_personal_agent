@@ -57,6 +57,23 @@ calendário principal" ou "manda convite".
 - "O que está atrasado?" → `atrasadas` do `kaguya_plan_my_day`. Ele escolhe quais puxar para o dia com
   `kaguya_add_to_my_day_by_name`.
 
+## Kanban da lista `Makima Project` (`project_id=11`)
+
+A lista `Makima Project` usa 5 colunas no Kanban. Passe `column_id` em `kaguya_create_task` / `kaguya_update_task`:
+
+| Coluna (app) | `column_id` | `flow_state` | Quando usar |
+|---|---|---|---|
+| **Backlog** | `13` | `backlog` | Ideias, specs e pendências sem decisão de quando entram (padrão ao criar sem `column_id`; não cobra). |
+| **Do Next** | `54` | `todo` | **Próxima** — no máximo as poucas tarefas já escolhidas para atacar. |
+| **Doing** | `55` | `doing` | **Em execução** — trabalho realmente aberto agora (manter enxuto). |
+| **Homolog** | `56` | `review` | **Aguardando / validar** — bloqueadas por teste manual, decisão do Gustavo, publicação/deploy ou serviço externo (não cobra). |
+| **Done** | `57` | `done` | **Concluído** — histórico do que fechou. |
+
+- Ideia ou pendência sem decisão → **Backlog** (`13`). Só suba para **Do Next** (`54`) poucas tarefas escolhidas.
+- Trabalho realmente aberto agora → **Doing** (`55`).
+- Esperando teste manual, decisão, deploy ou serviço externo → **Homolog** (`56`), não `Doing` nem concluída.
+- Fechou de verdade → `kaguya_complete_task(task_id)` (move automaticamente para **Done**, `57`). Mover para fora de `Done` reabre.
+
 ## Espaço, agenda e planejamento
 
 - **Trabalho × Pessoal:** toda lista tem um espaço. "Só o trabalho" → `space="work"` nas tools que

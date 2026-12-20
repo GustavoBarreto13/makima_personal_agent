@@ -107,7 +107,13 @@ Ao lançar release (sempre a partir da `master` limpa):
   ```bash
   docker exec makima-web sh -c "cd /app && python -m scripts.<nome>"
   ```
-- **Checklist ao entregar fase nova:** atualizar tarefas na **Kaguya (`Makima Project`, id 11)**, `docs/referencia/POSTGRES.md` (se mudou schema), `agents/<nome>/AGENTS.md` (se mudou tools), `webapp/docs/{API,FRONTEND,FEATURE_MAP}.md` (se mudou rotas/telas) e `README.md` (se visível ao usuário). Não editar `ROADMAP.md`.
+- **Checklist ao entregar fase nova:** atualizar tarefas na **Kaguya (`Makima Project`, id 11)** respeitando as colunas do Kanban abaixo, `docs/referencia/POSTGRES.md` (se mudou schema), `agents/<nome>/AGENTS.md` (se mudou tools), `webapp/docs/{API,FRONTEND,FEATURE_MAP}.md` (se mudou rotas/telas) e `README.md` (se visível ao usuário). Não editar `ROADMAP.md`.
+- **Kanban da lista `Makima Project` (`project_id=11`):** usar `column_id` em `create_task`/`update_task` para manter o fluxo fiel:
+  - **Backlog (`13`)** — ideias, specs e pendências sem decisão de quando entram (padrão ao criar sem `column_id`).
+  - **Do Next (`54`)** — *Próxima*: no máximo as poucas tarefas já escolhidas para atacar.
+  - **Doing (`55`)** — *Em execução*: trabalho realmente aberto agora.
+  - **Homolog (`56`)** — *Aguardando / validar*: bloqueadas por teste manual, decisão do Gustavo, publicação/deploy ou serviço externo (não marcar concluída nem deixar em `Doing`).
+  - **Done (`57`)** — *Concluído*: histórico do que fechou (`complete_task` move para cá automaticamente).
 - **Obsidian:** refletir alterações significativas no vault usando a skill `obsidian-vault`.
 
 

@@ -133,6 +133,25 @@ esperando alguém — não cobrar), `someday` (algum dia, incubar — não cobra
 - Layout do modal do app (referência): título, lista, coluna, tipo, prioridade, Data inicial, Data fim e, embaixo, o bloco GTD (esforço, status, local); repetir,
   adiar até, etiquetas, pessoas, avisar, notas e subtarefas ficam recolhidos.
 
+## Kanban da lista `Makima Project` (`project_id=11`)
+
+A lista `Makima Project` (roadmap, fases e pendências do projeto Makima) usa 5 colunas no Kanban. Passe `column_id` em `create_task` / `update_task` para manter cada card no lugar certo:
+
+| Coluna (app) | `column_id` | `flow_state` | Quando usar |
+|---|---|---|---|
+| **Backlog** | `13` | `backlog` | Ideias, specs e pendências sem decisão de quando entram (padrão ao criar sem `column_id`; não cobra). |
+| **Do Next** | `54` | `todo` | **Próxima** — no máximo as poucas tarefas já escolhidas para atacar. |
+| **Doing** | `55` | `doing` | **Em execução** — trabalho realmente aberto agora (manter enxuto). |
+| **Homolog** | `56` | `review` | **Aguardando / validar** — bloqueadas por teste manual, decisão do usuário, publicação/deploy ou serviço externo (não cobra). |
+| **Done** | `57` | `done` | **Concluído** — histórico do que fechou. |
+
+Regras de movimentação:
+- Ideia nova ou pendência sem decisão de quando entra → crie em **Backlog** (`13`).
+- Só promova para **Do Next** (`54`) as poucas tarefas escolhidas para atacar agora — não infle a coluna.
+- Ao iniciar trabalho real → mova para **Doing** (`55`).
+- Ao terminar a parte técnica mas depender de teste manual, decisão do usuário, deploy/publicação ou serviço externo → mova para **Homolog** (`56`) em vez de deixar em `Doing` ou concluir antes da hora.
+- Ao fechar de verdade → chame `complete_task(task_id)` (o card vai sozinho para **Done**, `57`). Mover um card concluído para fora de `Done` reabre a tarefa.
+
 ## Digest matinal (respostas ao resumo do dia)
 
 Todo dia às 07:00 (America/Sao_Paulo) o usuário recebe um resumo (vencidas, hoje,
