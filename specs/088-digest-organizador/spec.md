@@ -118,9 +118,9 @@ Quero apertar o botão e receber um conselho curto, honesto e sem cobrança, com
 
 - Foco/Pomodoro fica **fora de cena** por decisão do usuário (o código não é apagado).
 - Metas só como direção leve (hoje 0 metas); o método principal são os experimentos (Tiny Experiments).
-- A hora da Data fim é só informativa; se o usuário quis dizer "Data fim sem hora", não se cria `deadline_time` (**confirmar ao implementar**).
-- `reference` como valor de `gtd_status` é opcional; preferência é mandar referência ao Caderno da Kurisu.
-- O chute automático do Hermes na criação por chat só liga depois de medido o acerto na Fase 0.
+- A hora da Data fim (`deadline_time`) é só informativa e fica **mantida** no banco e na UI (decisão do usuário em 20/12/2026).
+- `reference` em `gtd_status` **descartado** (decisão do usuário em 20/12/2026): referências vão para o Caderno da Kurisu.
+- O chute automático do Hermes na criação por chat permanece **desligado**.
 - **Aberto:** a frase do usuário sobre o que metas e experimentos significam para ele, para entrar na memória do Hermes.
 
 ## Out of Scope (primeira versão)

@@ -62,4 +62,4 @@ Fonte: [`spec.md`](spec.md) (o quê) e [`plan.md`](plan.md) § 0 (como). Ordem: 
 - [x] T038 Skills do Hermes em `/opt/data/skills/` (incluindo `digest-lucy` e `kurisu-caderno`); `SOUL.md` só com commit + push + deploy (autorização)
 - [x] T039 Rodar os 256 testes de banco num Postgres de teste antes do deploy
 - [x] T040 Regenerar as skills do claude.ai (`build_skills.py`) — **feito:** skills `kaguya-tarefas` e `violet-diario` do claude.ai atualizadas e zips gerados (`claude_ai/dist/`, não versionado)
-- [ ] T041 Decisões do usuário: `deadline_time`, `reference` em `gtd_status`, chute no chat, frase pessoal sobre metas e experimentos
+- [x] T041 Decisões do usuário (20/12/2026): `deadline_time` **mantido** na UI, `reference` em `gtd_status` **descartado** (referências vão pro Caderno da Kurisu), chute no chat **desligado** (T009); frase pessoal sobre metas/experimentos fica opcional na memória do Hermes
