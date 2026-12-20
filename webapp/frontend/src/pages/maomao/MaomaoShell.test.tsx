@@ -23,6 +23,8 @@ afterEach(() => {
     items: [stock(11, 1, 'Arroz com brócolis', 'carboidrato', 6), stock(12, 2, 'Carne de panela com cenoura', 'proteina', 4), stock(13, 3, 'Caldo de frango morno', 'resgate', 1, true)],
     low_safe_alerts: [{ recipe_id: 3, name: 'Caldo de frango morno', portions: 1, message: 'Caldo de frango morno: só uma porção. Quando der, vale repor.' }],
   }
+  experiments = { active_experiment: null, recent: [] }
+  statsData = stats()
   cleanup()
   __resetToasts()
   localStorage.clear()
@@ -62,8 +64,43 @@ let freezer = {
   low_safe_alerts: [{ recipe_id: 3, name: 'Caldo de frango morno', portions: 1, message: 'Caldo de frango morno: só uma porção. Quando der, vale repor.' }],
 }
 
+// Fatia 3: respostas de exemplo (mutáveis para cada teste).
+const support = (situacao: string) => ({
+  breathing_steps: [{ seconds: 4, text: 'Inspire devagar pelo nariz' }, { seconds: 11, text: 'Solte o ar bem lento' }],
+  breathing_total_seconds: 60,
+  three_bites_prompt: 'Regra das 3 colheradas: experimente só 3 colheradas pequenas.',
+  rescue_options: [{ id: 3, name: 'Caldo de frango morno', texture_note: 'Líquido e leve' }, { id: null, name: 'Fruta macia amassada' }],
+  ...(situacao === 'bloqueio' ? {} : {
+    welcome_message: 'Tudo bem. Hoje foi um dia mais difícil.',
+    recovery_24h: [{ when: 'Agora', text: 'Pequenos goles de água morna.' }, { when: 'Até amanhã', text: 'Descansar também faz parte.' }],
+  }),
+})
+const experiment = (over = {}) => ({
+  id: 5, title: 'Comer algo leve ao acordar', hypothesis: 'Talvez ajude no apetite', why: null, action: 'Uma fruta ao acordar', start_date: '2026-12-15',
+  end_date: '2026-12-21', status: 'active', verdict: null, review: null, periods_done: 2, logged_current: false, days_remaining: 3, ...over,
+})
+let experiments: { active_experiment: unknown; recent: unknown[] } = { active_experiment: null, recent: [] }
+const stats = (over = {}) => ({
+  start: '2026-11-19', end: '2026-12-18', days: 30,
+  top_safe_foods: [{ title: 'Arroz com frango', times: 4, confirmed_count: 2, consumed_count: 2 }],
+  gentle_thermometer: { days_in_period: 30, days_with_care: 12, blocks_nourished: 31, message: 'Você se cuidou com alimento em 12 dos últimos 30 dias. Qualquer porção conta.' },
+  appetite_windows: [{ window: 'Manhã', count: 2 }, { window: 'Almoço', count: 9 }, { window: 'Tarde', count: 0 }, { window: 'Noite', count: 5 }],
+  multifactor_timeline: [
+    { day: '2026-12-17', gut_state: 'crise', sleep_quality: 1, stress_level: 3, fatigue_level: 3, violet_emotions: ['Ansiedade'], violet: [{ name: 'Ansiedade', intensity: 8 }], frequencia_max: 3, consistencias: ['liquida'], has_symptoms: true, blocks_nourished: 1, confounded: true, note: 'Dia com outros fatores.' },
+  ],
+  supplement_summary: 'Suplementos registrados em 12 dos últimos 30 dias.',
+  hydration_daily_ml: [{ day: '2026-12-17', total_ml: 1500 }],
+  weight_series: [{ day: '2026-12-10', weight_kg: 70.5 }],
+  ...over,
+})
+let statsData: ReturnType<typeof stats> = stats()
+
 function show(hash = '', data = day()) {
   http.get.mockImplementation(async (path: string) => {
+    if (path.includes('/experiments')) return experiments
+    if (path.includes('/support/difficult-meal')) return support(new URLSearchParams(path.split('?')[1]).get('situacao') ?? 'bloqueio')
+    if (path.includes('/stats')) return statsData
+    if (path.includes('/report')) return { markdown: '# Relatório para consulta — últimos 30 dias\n\n## Top Safe Foods' }
     if (path.includes('/freezer')) return freezer
     if (path.includes('/recipes')) return { recipes }
     if (path.includes('/bottles')) return { bottles: [{ id: 7, name: 'Grande', volume_ml: 1000 }] }
@@ -369,4 +406,210 @@ it('congelar porções diferencia erro de lista vazia e oferece "Tentar de novo"
   falhar = false
   await user.click(dialog.getByRole('button', { name: 'Tentar de novo' }))
   expect(await dialog.findByRole('option', { name: 'Arroz com brócolis' })).toBeTruthy()
+})
+
+
+// ── Fatia 3 ──────────────────────────────────────────────────────────────────
+
+const FORBIDDEN = /streak|sequência|esqueceu|adiou|falhou|falha|proibid|culpa|dias seguidos|%/i
+
+it('"Tá difícil comer agora" abre o apoio com 3 colheradas e 2 resgates, e registra um resgate em 1 toque', async () => {
+  const user = show()
+  await user.click(await screen.findByRole('button', { name: /Tá difícil comer agora/ }))
+  expect(await screen.findByText(/experimente só 3 colheradas/)).toBeTruthy()
+  expect(screen.getByText('2. Regra das 3 colheradas')).toBeTruthy()
+  expect(screen.getByText('Caldo de frango morno')).toBeTruthy()
+  expect(screen.getByText('Fruta macia amassada')).toBeTruthy()
+  // Em "travei", ainda não há plano de 24h.
+  expect(screen.queryByText(/próximas 24h/)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Registrar resgate: Fruta macia amassada' })).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Registrar resgate: Caldo de frango morno' }))
+  await waitFor(() =>
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/maomao/meals',
+      expect.objectContaining({ status: 'resgate', title: 'Caldo de frango morno', recipe_ids: [3], portion_eaten: 'poucas_garfadas' }),
+    ),
+  )
+})
+
+it('nas situações de mal-estar e de não ter comido mostra acolhimento e o plano suave de 24h', async () => {
+  const user = show()
+  await user.click(await screen.findByRole('button', { name: /Tá difícil comer agora/ }))
+  await screen.findByText(/experimente só 3 colheradas/)
+  for (const nome of ['Comi algo que me fez mal', 'Não consegui comer']) {
+    await user.click(screen.getByRole('button', { name: nome }))
+    expect(await screen.findByText(/Plano suave das próximas 24h/)).toBeTruthy()
+    expect(screen.getByText(/Tudo bem\. Hoje foi um dia mais difícil/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(FORBIDDEN)
+  }
+  expect(http.get).toHaveBeenCalledWith(expect.stringContaining('situacao=nao_consegui_comer'))
+})
+
+it('o timer de respiração inicia, pausa e reinicia', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    show()
+    await user.click(await screen.findByRole('button', { name: /Tá difícil comer agora/ }))
+    await user.click(await screen.findByRole('button', { name: 'Iniciar respiração' }))
+    await vi.advanceTimersByTimeAsync(5000)
+    const restante = () => Number(screen.getByRole('timer').textContent?.replace('s', ''))
+    await waitFor(() => expect(restante()).toBeLessThanOrEqual(55))
+    await user.click(screen.getByRole('button', { name: 'Pausar' }))
+    const parado = restante()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(restante()).toBe(parado)
+    await user.click(screen.getByRole('button', { name: 'Reiniciar' }))
+    expect(restante()).toBe(60)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('em dia de crise o botão de apoio fica em destaque suave, sem cor de alerta', async () => {
+  show('', day({ daily_state: { gut_state: 'crise' }, suggestions: { hide_heavy: true, highlight_rescue: true } }))
+  const botao = await screen.findByRole('button', { name: /Tá difícil comer agora/ })
+  expect(botao.className).toMatch(/primary/)
+  expect(botao.className).not.toMatch(/danger/)
+})
+
+it('experimento semanal: convida a criar e envia título, ação e 7 dias', async () => {
+  const user = show()
+  await user.click(await screen.findByRole('button', { name: /Novo experimento/ }))
+  await user.type(await screen.findByLabelText('O que você quer experimentar?'), 'Comer algo leve ao acordar')
+  await user.type(screen.getByLabelText('Ação mínima de cada dia'), 'Uma fruta')
+  await user.click(screen.getByRole('button', { name: 'Criar' }))
+  await waitFor(() =>
+    expect(http.post).toHaveBeenCalledWith('/api/maomao/experiments', { title: 'Comer algo leve ao acordar', hypothesis: '', action: 'Uma fruta', days: 7 }),
+  )
+})
+
+it('experimento ativo: "Fiz hoje" em 1 toque e revisão com veredito acolhedor', async () => {
+  experiments = { active_experiment: experiment(), recent: [] }
+  const user = show()
+  expect(await screen.findByText('Comer algo leve ao acordar')).toBeTruthy()
+  expect(screen.getByText('Talvez ajude no apetite')).toBeTruthy()
+  expect(screen.getByText('Ação mínima: Uma fruta ao acordar')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Fiz hoje' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/experiments/5/log', { outcome: 'fiz' }))
+
+  await user.click(await screen.findByRole('button', { name: 'Revisar' }))
+  await user.click(await screen.findByRole('button', { name: 'Adaptar' }))
+  await user.type(screen.getByLabelText(/O que você percebeu/), 'Ajudou nas manhãs')
+  await user.click(screen.getByRole('button', { name: 'Concluir' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/experiments/5/review', { verdict: 'pivot', review: 'Ajudou nas manhãs' }))
+})
+
+it('falha ao carregar o experimento não derruba o resto da tela Hoje', async () => {
+  const user = show()
+  http.get.mockImplementation(async (path: string) => {
+    if (path.includes('/experiments')) throw new Error('fora do ar')
+    if (path.includes('/freezer')) return freezer
+    if (path.includes('/bottles')) return { bottles: [] }
+    return day()
+  })
+  cleanup()
+  render(<MemoryRouter initialEntries={['/maomao']}><MaomaoShell /></MemoryRouter>)
+  expect(await screen.findByText('Café da manhã')).toBeTruthy()
+  expect(await screen.findByText('Não consegui carregar o experimento')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: 'Tentar de novo' }).length).toBeGreaterThan(0)
+  void user
+})
+
+it('Padrões: termômetro gentil, top safe foods, apetite, anti-fobia, hidratação, peso e suplementos sem %', async () => {
+  experiments = { active_experiment: null, recent: [experiment({ id: 4, status: 'completed', verdict: 'persist', review: 'Ajudou' })] }
+  show('#padroes')
+  expect(await screen.findByText('Termômetro Gentil de Nutrição')).toBeTruthy()
+  expect(screen.getByText(/Você se cuidou com alimento em 12/)).toBeTruthy()
+  expect(screen.getByText(/Arroz com frango · caiu bem 2× · comido sem avaliação 2×/)).toBeTruthy()
+  expect(screen.getByText('Almoço')).toBeTruthy()
+  // Faixa sem registro não aparece como "zero" cobrado.
+  expect(screen.queryByText('Tarde')).toBeNull()
+  // Linha do tempo: fase, sono, estresse, cansaço e Violet sempre visíveis, e o aviso anti-fobia.
+  expect(screen.getByText(/não aponta nenhum alimento como causa/)).toBeTruthy()
+  expect(screen.getByText(/Fase: Em crise · sono ruim · estresse alto · cansaço alto · Violet: Ansiedade \(8\) · 3x ao banheiro · consistência liquida/)).toBeTruthy()
+  // Hidratação e peso neutros; suplementação só descritiva.
+  expect(screen.getByText('Média de 1,5 L nos dias com registro.')).toBeTruthy()
+  expect(screen.getByText('70,5 kg')).toBeTruthy()
+  expect(screen.getByText('Suplementos registrados em 12 dos últimos 30 dias.')).toBeTruthy()
+  expect(await screen.findByText(/Manter · Ajudou/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(FORBIDDEN)
+  expect(document.body.textContent).not.toMatch(/\bmeta\b/i)
+})
+
+it('Padrões: troca o período para 14 dias e mostra vazio e erro com "Tentar de novo"', async () => {
+  const user = show('#padroes')
+  await screen.findByText('Termômetro Gentil de Nutrição')
+  await user.click(screen.getByRole('button', { name: '14 dias' }))
+  await waitFor(() => expect(http.get).toHaveBeenCalledWith('/api/maomao/stats?days=14'))
+  // Sem peso, a seção some.
+  cleanup()
+  statsData = stats({ weight_series: [], top_safe_foods: [], hydration_daily_ml: [] })
+  show('#padroes')
+  expect(await screen.findByText('Ainda sem dados suficientes')).toBeTruthy()
+  expect(screen.queryByText('Peso')).toBeNull()
+})
+
+it('Relatório de consulta: mostra o Markdown de 30 dias e permite copiar e baixar', async () => {
+  const escrever = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: escrever }, configurable: true })
+  const baixar = vi.fn()
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(baixar)
+  const user = show('#padroes')
+  // O userEvent instala o próprio clipboard; o espião entra depois dele.
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: escrever }, configurable: true })
+  await user.click(await screen.findByRole('button', { name: 'Relatório de consulta' }))
+  expect(await screen.findByText(/Relatório para consulta — últimos 30 dias/)).toBeTruthy()
+  expect(http.get).toHaveBeenCalledWith('/api/maomao/report?days=30&format=markdown')
+  await user.click(screen.getByRole('button', { name: 'Copiar' }))
+  expect(escrever).toHaveBeenCalledWith(expect.stringContaining('Top Safe Foods'))
+  await user.click(screen.getByRole('button', { name: 'Baixar .md' }))
+  expect(baixar).toHaveBeenCalled()
+})
+
+it('Relatório com erro oferece "Tentar de novo"', async () => {
+  const user = show('#padroes')
+  await user.click(await screen.findByRole('button', { name: 'Relatório de consulta' }))
+  http.get.mockRejectedValueOnce(new Error('x'))
+  cleanup()
+  http.get.mockImplementation(async (path: string) => {
+    if (path.includes('/report')) throw new Error('x')
+    if (path.includes('/experiments')) return experiments
+    return statsData
+  })
+  render(<MemoryRouter initialEntries={['/maomao#padroes']}><MaomaoShell /></MemoryRouter>)
+  const u2 = userEvent.setup()
+  await u2.click(await screen.findByRole('button', { name: 'Relatório de consulta' }))
+  expect(await screen.findByText('Não consegui montar o relatório')).toBeTruthy()
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
+})
+
+
+it('Padrões: trocar 30d para 14d com erro mostra "Tentar de novo" e nunca dados antigos', async () => {
+  const user = show('#padroes')
+  expect(await screen.findByText(/Arroz com frango/)).toBeTruthy()
+  http.get.mockImplementation(async (path: string) => {
+    if (path.includes('/stats?days=14')) throw new Error('fora do ar')
+    if (path.includes('/experiments')) return experiments
+    return statsData
+  })
+  await user.click(screen.getByRole('button', { name: '14 dias' }))
+  expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
+  expect(screen.queryByText(/Arroz com frango/)).toBeNull()
+  // Recuperável: com a rede de volta, o mesmo botão traz os dados de 14 dias.
+  http.get.mockImplementation(async (path: string) => (path.includes('/experiments') ? experiments : { ...statsData, days: 14 }))
+  await user.click(screen.getAllByRole('button', { name: 'Tentar de novo' })[0])
+  expect(await screen.findByText(/Arroz com frango/)).toBeTruthy()
+})
+
+it('Padrões: nenhuma linha vira botão sem ação', async () => {
+  experiments = { active_experiment: null, recent: [experiment({ id: 4, status: 'completed', verdict: 'persist', review: 'Ajudou' })] }
+  show('#padroes')
+  await screen.findByText('Termômetro Gentil de Nutrição')
+  await screen.findByText(/Manter · Ajudou/)
+  const page = document.querySelector('.mm-page') as HTMLElement
+  const nomes = within(page).getAllByRole('button').map((b) => b.textContent)
+  // Só controles reais: período e relatório (e o "Tentar de novo", se houvesse erro).
+  expect(nomes.filter((n) => !/dias|Relatório/.test(n ?? ''))).toEqual([])
 })

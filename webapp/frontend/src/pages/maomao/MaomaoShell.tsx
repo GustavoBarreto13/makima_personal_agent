@@ -9,10 +9,12 @@ import { ScreenBoundary } from '../akane/components/ScreenBoundary'
 import { BottleForm, MealForm, SupplementForm, SymptomForm, WeightForm } from './Forms'
 import { DiaryView } from './DiaryView'
 import { TodayView } from './TodayView'
+import { StatsView } from './StatsView'
+import { ConsultationReportModal, DifficultMealModal, ExperimentCreateModal, ExperimentReviewModal } from './SupportModals'
 import { RecipesFreezerView } from './RecipesFreezerView'
 import { askArchive, CookingModeModal, FreezerAddModal, RecipeFormModal, RecipeImportModal, ShoppingPreviewModal } from './RecipesModals'
 import { api } from '../../lib/api'
-import { base, getRecipes, today, type Block, type Recipe, type RecipeDraft } from './maomao'
+import { base, getRecipes, today, type Block, type Experiment, type Recipe, type RecipeDraft } from './maomao'
 import './maomao.css'
 
 const nav: NavGroup[] = [
@@ -22,6 +24,7 @@ const nav: NavGroup[] = [
       { id: 'hoje', label: 'Hoje', icon: 'home', key: 'h' },
       { id: 'diario', label: 'Diário', icon: 'camera', key: 'd' },
       { id: 'receitas', label: 'Receitas', icon: 'food', key: 'r' },
+      { id: 'padroes', label: 'Padrões', icon: 'stats', key: 'p' },
     ],
   },
 ]
@@ -29,7 +32,8 @@ const agent = getAgent('maomao')
 
 type Dialog =
   | { kind: 'meal'; block: Block }
-  | { kind: 'symptom' | 'supplement' | 'bottle' | 'weight' | 'import-recipe' }
+  | { kind: 'symptom' | 'supplement' | 'bottle' | 'weight' | 'import-recipe' | 'difficult-meal' | 'experiment-create' | 'report' }
+  | { kind: 'experiment-review'; experiment: Experiment }
   | { kind: 'recipe'; recipe?: Recipe; draft?: RecipeDraft }
   | { kind: 'cook'; recipe: Recipe }
   | { kind: 'freezer-add'; recipeId?: number }
@@ -94,7 +98,7 @@ export function MaomaoShell() {
       nav={nav}
       active={view}
       onNavigate={go}
-      mobileTabs={['hoje', 'diario', 'receitas']}
+      mobileTabs={['hoje', 'diario', 'receitas', 'padroes']}
       primary={{ label: 'Registrar refeição', icon: 'add', key: 'n', onClick: () => open({ kind: 'meal', block: 'almoco' }) }}
       title={nav.flatMap((g) => g.items).find((i) => i.id === view)!.label}
       onGoAgent={(to) => navigate(to)}
@@ -108,6 +112,9 @@ export function MaomaoShell() {
         onChange: (art) => setPrefs({ art }),
       }}
       commands={[
+        { id: 'maomao.difficult', label: 'Tá difícil comer agora', icon: 'heart', run: () => open({ kind: 'difficult-meal' }) },
+        { id: 'maomao.experiment', label: 'Novo experimento da semana', icon: 'sparkles', run: () => open({ kind: 'experiment-create' }) },
+        { id: 'maomao.report', label: 'Relatório de consulta', icon: 'page', run: () => open({ kind: 'report' }) },
         { id: 'maomao.meal', label: 'Registrar refeição', icon: 'dining', run: () => open({ kind: 'meal', block: 'almoco' }) },
         { id: 'maomao.symptom', label: 'Registrar sintoma', icon: 'pulse', run: () => open({ kind: 'symptom' }) },
         { id: 'maomao.weight', label: 'Anotar peso', icon: 'weight', run: () => open({ kind: 'weight' }) },
@@ -136,6 +143,8 @@ export function MaomaoShell() {
             <DiaryView {...actions} rev={rev} />
           ) : view === 'receitas' ? (
             <RecipesFreezerView {...actions} rev={rev} />
+          ) : view === 'padroes' ? (
+            <StatsView {...actions} rev={rev} />
           ) : (
             <TodayView {...actions} day={day} rev={rev} />
           )}
@@ -164,6 +173,10 @@ export function MaomaoShell() {
       {dialog?.kind === 'import-recipe' && <RecipeImportModal {...form} onDraft={(draft) => open({ kind: 'recipe', draft })} />}
       {dialog?.kind === 'cook' && <CookingModeModal recipe={dialog.recipe} close={close} />}
       {dialog?.kind === 'freezer-add' && <FreezerAddModal {...form} recipes={recipes} recipeId={dialog.recipeId} status={recipesStatus} onRetry={() => setRecipeTries((n) => n + 1)} />}
+      {dialog?.kind === 'difficult-meal' && <DifficultMealModal {...form} gut="" />}
+      {dialog?.kind === 'experiment-create' && <ExperimentCreateModal {...form} />}
+      {dialog?.kind === 'experiment-review' && <ExperimentReviewModal {...form} experiment={dialog.experiment} />}
+      {dialog?.kind === 'report' && <ConsultationReportModal close={close} />}
       {dialog?.kind === 'shopping' && <ShoppingPreviewModal {...form} recipeIds={dialog.recipeIds} />}
     </AppShell>
   )

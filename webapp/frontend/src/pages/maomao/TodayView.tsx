@@ -9,7 +9,9 @@ import {
   blockLabels,
   getBottles,
   getDay,
+  getExperiments,
   getFreezer,
+  logExperiment,
   gutLabels,
   liters,
   mainBlocks,
@@ -68,6 +70,49 @@ function BlockRow({ block, meals, open, run }: { block: Block; meals: Meal[]; op
   )
 }
 
+/** Card discreto do experimento semanal. Se falhar, só ele mostra o erro: o resto do Hoje segue inteiro. */
+function ExperimentCard({ open, run, rev }: Actions & { rev: number }) {
+  const { state, retry, refresh } = useLoad(getExperiments)
+  useEffect(() => {
+    if (rev > 0) refresh()
+  }, [rev, refresh])
+  return (
+    <section>
+      <SectionHeader title="Experimento da semana" />
+      {state.status === 'loading' && <LoadingState variant="row" />}
+      {state.status === 'error' && <ErrorState title="Não consegui carregar o experimento" onRetry={retry} />}
+      {state.status === 'ok' &&
+        (state.data.active_experiment ? (
+          <div className="mm-row">
+            <div className="mm-row-body">
+              <strong>{state.data.active_experiment.title}</strong>
+              {state.data.active_experiment.hypothesis ? <span className="mm-soft">{state.data.active_experiment.hypothesis}</span> : null}
+              {state.data.active_experiment.action && state.data.active_experiment.action !== state.data.active_experiment.title ? (
+                <span className="mm-soft">Ação mínima: {state.data.active_experiment.action}</span>
+              ) : null}
+            </div>
+            <div className="mm-chips">
+              {state.data.active_experiment.logged_current ? (
+                <span className="mm-soft">Anotado hoje</span>
+              ) : (
+                <Button icon="check" onClick={() => run(() => logExperiment(state.data.active_experiment!.id, 'fiz'), 'Anotado. Obrigada por observar.', () => undefined)}>
+                  Fiz hoje
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => open({ kind: 'experiment-review', experiment: state.data.active_experiment! })}>
+                Revisar
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="ghost" icon="add" onClick={() => open({ kind: 'experiment-create' })}>
+            Novo experimento
+          </Button>
+        ))}
+    </section>
+  )
+}
+
 export function TodayView({ day, open, run, rev }: Actions & { day: string; rev: number }) {
   const navigate = useNavigate()
   const { state, retry, refresh } = useLoad<[DayData, Awaited<ReturnType<typeof getBottles>>, LowSafeAlert[]]>(() =>
@@ -118,6 +163,12 @@ export function TodayView({ day, open, run, rev }: Actions & { day: string; rev:
           </Button>
         </p>
       )}
+      <div className="mm-chips">
+        {/* Destaque suave (primário) em dia sensível ou de crise; nunca cor de alerta. */}
+        <Button variant={gut === 'estavel' ? 'ghost' : 'primary'} icon="heart" onClick={() => open({ kind: 'difficult-meal' })}>
+          Tá difícil comer agora
+        </Button>
+      </div>
       <RestockNote alerts={alerts} open={open} />
 
       <section>
@@ -133,6 +184,8 @@ export function TodayView({ day, open, run, rev }: Actions & { day: string; rev:
           onOpen={() => open({ kind: 'meal', block: 'pequena_dose' })}
         />
       </section>
+
+      <ExperimentCard open={open} run={run} rev={rev} />
 
       <section>
         <SectionHeader

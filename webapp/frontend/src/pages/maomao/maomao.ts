@@ -200,3 +200,81 @@ export function portionsByRecipe(items: FreezerItem[]): Map<number, number> {
 export const scaleQty = (qty: number | null, factor: number) => (qty === null ? null : Math.round(qty * factor * 100) / 100)
 /** Número em pt-BR sem zeros à toa (1,5 · 2). */
 export const fmtQty = (n: number) => String(n).replace('.', ',')
+
+// ── Fatia 3: apoio psicogastro, experimentos, padrões e relatório ────────────
+
+export type Situation = 'bloqueio' | 'comi_algo_que_fez_mal' | 'nao_consegui_comer'
+export const situationLabels: Record<Situation, string> = {
+  bloqueio: 'Travei na hora de comer',
+  comi_algo_que_fez_mal: 'Comi algo que me fez mal',
+  nao_consegui_comer: 'Não consegui comer',
+}
+export type RescueOption = { id: number | null; name: string; texture_note?: string }
+export type DifficultSupport = {
+  breathing_steps: { seconds: number; text: string }[]
+  breathing_total_seconds: number
+  three_bites_prompt: string
+  rescue_options: RescueOption[]
+  welcome_message?: string
+  recovery_24h?: { when: string; text: string }[]
+}
+export const getDifficultSupport = (situacao: Situation, gut = '') =>
+  api.get<DifficultSupport>(`${base}/support/difficult-meal?situacao=${situacao}${gut ? `&gut_state=${gut}` : ''}`)
+
+export type Verdict = 'persist' | 'pivot' | 'pause'
+export const verdictLabels: Record<Verdict, string> = { persist: 'Manter', pivot: 'Adaptar', pause: 'Pausar' }
+export type Experiment = {
+  id: number
+  title: string
+  hypothesis: string | null
+  why: string | null
+  start_date: string
+  end_date: string
+  status: 'active' | 'paused' | 'completed'
+  verdict: Verdict | null
+  review: string | null
+  periods_done: number
+  action?: string | null
+  logged_current: boolean
+  days_remaining: number | null
+  task?: { id: number; due_date: string | null } | null
+}
+export const getExperiments = () => api.get<{ active_experiment: Experiment | null; recent: Experiment[] }>(`${base}/experiments`)
+export const createExperiment = (body: { title: string; hypothesis: string; action: string; days: number }) =>
+  api.post<{ experiment: Experiment }>(`${base}/experiments`, body)
+export const logExperiment = (id: number, outcome: 'fiz' | 'nao_fiz') => api.post(`${base}/experiments/${id}/log`, { outcome })
+export const reviewExperiment = (id: number, verdict: Verdict, review: string) =>
+  api.post(`${base}/experiments/${id}/review`, { verdict, review })
+
+export type TimelineDay = {
+  day: string
+  gut_state: GutState | null
+  sleep_quality: number | null
+  stress_level: number | null
+  fatigue_level: number | null
+  violet_emotions: string[]
+  violet: { name: string; intensity: number | null }[]
+  frequencia_max: number | null
+  consistencias: string[]
+  has_symptoms: boolean
+  blocks_nourished: number
+  confounded: boolean
+  note: string
+}
+export type Stats = {
+  start: string
+  end: string
+  days: number
+  top_safe_foods: { title: string; times: number; confirmed_count: number; consumed_count: number }[]
+  gentle_thermometer: { days_in_period: number; days_with_care: number; blocks_nourished: number; message: string }
+  appetite_windows: { window: string; count: number }[]
+  multifactor_timeline: TimelineDay[]
+  supplement_summary: string
+  hydration_daily_ml: { day: string; total_ml: number }[]
+  weight_series: { day: string; weight_kg: number }[]
+}
+export const getStats = (days: number) => api.get<Stats>(`${base}/stats?days=${days}`)
+export const getReport = (days = 30) => api.get<{ markdown: string }>(`${base}/report?days=${days}&format=markdown`)
+
+/** "2026-12-18" → "18/12" (sem criar Date, para não mudar de dia por fuso). */
+export const shortDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`

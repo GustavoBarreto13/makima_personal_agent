@@ -152,3 +152,33 @@
   color: var(--ds-ink-3);
   text-decoration: line-through;
 }
+
+/* Fatia 3: respiração guiada, relatório e padrões. Só layout com tokens; nenhuma cor de alerta. */
+.mm-breath {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-r-md);
+  background: var(--ds-accent-tint);
+}
+.mm-breath-step {
+  font-size: var(--ds-text-lg);
+  color: var(--ds-ink-1);
+}
+.mm-breath-time {
+  font-size: var(--ds-text-2xl);
+  font-weight: 600;
+  color: var(--ds-ink-2);
+}
+.mm-report {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-r-md);
+  background: var(--ds-card-2);
+  color: var(--ds-ink-1);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-sm);
+}

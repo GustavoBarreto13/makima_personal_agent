@@ -142,7 +142,7 @@
     },
     "maomao": {
       "status": "migrating",
-      "surfaces": ["hoje", "diario", "receitas"],
+      "surfaces": ["hoje", "diario", "receitas", "padroes"],
       "dir": "src/pages/maomao",
       "shell": "src/pages/maomao/MaomaoShell.tsx",
       "art": "herbario",
@@ -153,8 +153,8 @@
       "collections": [],
       "quickCapture": null,
       "stats": {
-        "page": false,
-        "metrics": []
+        "page": true,
+        "metrics": ["top_safe_foods", "gentle_thermometer", "appetite_windows", "multifactor_timeline"]
       },
       "detail": false,
       "prefs": true,
