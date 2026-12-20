@@ -48,15 +48,17 @@ class MealBody(BaseModel):
     emotion_chips: Optional[list[str]] = None
     notes: str = ""
     recipe_ids: Optional[list[int]] = Field(default=None, max_length=10)
+    photo_id: Optional[str] = None
+    vision_json: Optional[dict[str, Any]] = None
 
 
 class MealPatch(BaseModel):
     """Corpo de ``PATCH /meals/{id}`` (só o que vier preenchido muda)."""
     status: str = ""
     portion_eaten: str = ""
-    title: str = ""
+    title: Optional[str] = None  # None = omitido (mantém); "" = limpar
     digestive_feedback: str = ""
-    notes: str = ""
+    notes: Optional[str] = None  # None = omitido (mantém); "" = limpar
     emotion_chips: Optional[list[str]] = None
     recipe_ids: Optional[list[int]] = Field(default=None, max_length=10)
 
@@ -245,9 +247,9 @@ def put_day_state(body: DayStateBody) -> dict[str, Any]:
 
 
 @router.get("/week")
-def get_week(start: str = Query("")) -> dict[str, Any]:
-    """Resumo de 7 dias (padrão: os últimos 7)."""
-    return _unwrap(T.get_week_plan(start=start))
+def get_week(start: str = Query(""), days: int = Query(7, ge=1, le=30)) -> dict[str, Any]:
+    """Resumo de ``days`` dias (padrão 7: os últimos 7 terminando hoje, ou a partir de ``start``)."""
+    return _unwrap(T.get_week_plan(start=start, days=days))
 
 
 @router.post("/meals")
@@ -256,7 +258,7 @@ def post_meal(body: MealBody) -> dict[str, Any]:
     return _unwrap(T.log_meal(
         block=body.block, title=body.title, portion_eaten=body.portion_eaten, status=body.status,
         emotion_chips=body.emotion_chips, notes=body.notes, day=body.day, source="webapp",
-        recipe_ids=body.recipe_ids))
+        recipe_ids=body.recipe_ids, photo_id=body.photo_id, vision_json=body.vision_json))
 
 
 @router.post("/meals/analyze-photo")
@@ -286,7 +288,7 @@ def get_photo(photo_id: str) -> Response:
 @router.patch("/meals/{meal_id}")
 def patch_meal(meal_id: int, body: MealPatch) -> dict[str, Any]:
     """Atualizar uma refeição."""
-    return _unwrap(T.update_meal(meal_id=meal_id, **body.model_dump()))
+    return _unwrap(T.update_meal(meal_id=meal_id, **body.model_dump(exclude_unset=True)))
 
 
 @router.delete("/meals/{meal_id}")

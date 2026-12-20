@@ -208,40 +208,87 @@ def get_today_summary(date_text: str = "") -> dict[str, Any]:
     return get_day_overview(day=date_text)
 
 
-def get_week_plan(start: str = "") -> dict[str, Any]:
-    """Resumo dos 7 dias a partir de ``start`` (padrão: 6 dias atrás até hoje).
+def get_week_plan(start: str = "", days: int = 7) -> dict[str, Any]:
+    """Resumir ``days`` dias seguidos (padrão: 7, terminando hoje quando ``start`` é vazio)
 
     Args:
-        start: Primeiro dia ``AAAA-MM-DD`` (vazio = 6 dias atrás).
+        start: Primeiro dia ``AAAA-MM-DD``. Vazio = os últimos ``days`` dias, terminando hoje.
+        days: Quantidade de dias a devolver, de 1 a 30 (padrão 7, igual ao comportamento antigo).
 
     Returns:
         ``{"days": [{"day", "gut_state", "blocks_nourished", "meals": [...]}]}``.
     """
+    # Faixa de 1 a 30 evita consultas enormes; bool é int em Python, então barramos explicitamente.
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 30:
+        return _err("A quantidade de dias precisa estar entre 1 e 30.")
     try:
         if start:
             first = M.parse_day(start)
         else:
-            first = date.fromordinal(M.today_local().toordinal() - 6)
+            first = date.fromordinal(M.today_local().toordinal() - (days - 1))
     except M.ValidationError as exc:
         return _err(str(exc))
-    last = date.fromordinal(first.toordinal() + 6)
+    try:
+        last = date.fromordinal(first.toordinal() + days - 1)
+    except (ValueError, OverflowError):
+        # start perto de 9999-12-31 estoura o calendário; vira erro amigável em vez de 500.
+        return _err("Essa data está longe demais para montar a semana.")
 
     meals = _fetch(
         "SELECT * FROM maomao_meals WHERE day BETWEEN %s AND %s AND NOT deleted ORDER BY day, id", (first, last))
     states = {s["day"]: s["gut_state"] for s in
               _fetch("SELECT day, gut_state FROM maomao_daily_state WHERE day BETWEEN %s AND %s", (first, last))}
-    days = []
-    for offset in range(7):
+    result_days = []
+    for offset in range(days):
         cur_day = date.fromordinal(first.toordinal() + offset).isoformat()
         day_meals = [m for m in meals if m["day"] == cur_day]
-        days.append({"day": cur_day, "gut_state": states.get(cur_day, "estavel"),
-                     "blocks_nourished": M.count_nourished_blocks(day_meals), "meals": day_meals})
-    return _ok(days=days)
+        result_days.append({"day": cur_day, "gut_state": states.get(cur_day, "estavel"),
+                            "blocks_nourished": M.count_nourished_blocks(day_meals), "meals": day_meals})
+    return _ok(days=result_days)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # REFEIÇÕES (US1)
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def _json_seguro(valor: Any, _nivel: int = 0) -> bool:
+    """Dizer se ``valor`` é um objeto JSON que o JSONB do Postgres aceita
+
+    O JSONB recusa o caractere nulo (U+0000) e textos que não viram UTF-8 (substitutos isolados),
+    e só entende tipos básicos.
+    Esta checagem recursiva evita que isso vire erro 500 no banco.
+
+    Args:
+        valor: Objeto a verificar (a raiz precisa ser um dicionário).
+        _nivel: Profundidade atual (uso interno; limita aninhamento absurdo).
+
+    Returns:
+        ``True`` quando pode ser gravado com segurança.
+    """
+    if _nivel == 0 and not isinstance(valor, dict):
+        return False
+    if _nivel > 20:
+        return False
+    if isinstance(valor, str):
+        if "\x00" in valor:
+            return False
+        try:
+            # Substituto isolado (U+D800..U+DFFF) não vira UTF-8; emojis válidos passam normalmente.
+            valor.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return True
+    if isinstance(valor, bool) or valor is None or isinstance(valor, int):
+        return True
+    if isinstance(valor, float):
+        return valor == valor and valor not in (float("inf"), float("-inf"))  # NaN/Infinity não são JSON
+    if isinstance(valor, dict):
+        return all(isinstance(k, str) and _json_seguro(k, _nivel + 1) and _json_seguro(v, _nivel + 1)
+                   for k, v in valor.items())
+    if isinstance(valor, (list, tuple)):
+        return all(_json_seguro(v, _nivel + 1) for v in valor)
+    return False
 
 
 def log_meal(
@@ -254,6 +301,8 @@ def log_meal(
     day: str = "",
     source: str = "hermes",
     recipe_ids: list[int] | None = None,
+    photo_id: str | None = None,
+    vision_json: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Registrar um bloco do dia (qualquer porção conta como cuidado).
 
@@ -268,6 +317,8 @@ def log_meal(
         source: ``webapp`` ou ``hermes``.
         recipe_ids: Receitas/porções do freezer usadas (opcional). Se o bloco já nasce como
             ``consumido`` ou ``resgate``, cada uma dá baixa de 1 porção no freezer.
+        photo_id: UUID de uma foto já enviada (``maomao_photos``), para ligar à refeição (opcional).
+        vision_json: Leitura da foto (objeto JSON) para guardar junto (opcional; padrão ``{}``).
 
     Returns:
         ``{"status": "ok", "meal": {...}, "message": "...", "freezer_updates": [...]}``.
@@ -281,17 +332,32 @@ def log_meal(
     except M.ValidationError as exc:
         return _err(str(exc))
 
+    # A foto precisa existir de verdade: um UUID solto não pode virar vínculo quebrado.
+    photo_value: str | None = None
+    # `is not None` (e não truthy): string vazia também é validada e não passa em silêncio.
+    if photo_id is not None:
+        try:
+            photo_value = str(uuid.UUID(str(photo_id)))
+        except ValueError:
+            return _err("O identificador da foto não é válido.")
+        if not _one("SELECT id FROM maomao_photos WHERE id = %s", (photo_value,)):
+            return _err("Não encontrei essa foto.", hint="Envie a foto de novo pelo registro do prato.")
+    if vision_json is not None and not _json_seguro(vision_json):
+        return _err("A leitura da foto precisa ser um objeto JSON válido, sem caracteres nulos.")
+
     ids = _existing_recipe_ids(recipe_ids)
     # Registro e baixa do freezer na MESMA transação: ou os dois acontecem, ou nenhum.
     updates: list[dict[str, Any]] = []
     with _cursor() as cur:
         cur.execute(
             """
-            INSERT INTO maomao_meals (day, block, status, title, portion_eaten, source, emotion_chips, notes, recipe_ids, eaten_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::int[], NOW())
+            INSERT INTO maomao_meals (day, block, status, title, portion_eaten, source, emotion_chips, notes, recipe_ids,
+                                      photo_id, vision_json, eaten_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::int[], %s, %s, NOW())
             RETURNING *
             """,
-            (d, blk, st, title or "", portion, src, M.clean_chips(emotion_chips), notes or "", ids),
+            (d, blk, st, title or "", portion, src, M.clean_chips(emotion_chips), notes or "", ids,
+             photo_value, psycopg2.extras.Json(vision_json or {})),
         )
         meal = dict(cur.fetchone())
         # Só conta como comida de verdade se alguma porção desceu (nao_consegui não dá baixa).
@@ -392,9 +458,9 @@ def update_meal(
     meal_id: int,
     status: str = "",
     portion_eaten: str = "",
-    title: str = "",
+    title: str | None = None,
     digestive_feedback: str = "",
-    notes: str = "",
+    notes: str | None = None,
     emotion_chips: list[str] | None = None,
     recipe_ids: list[int] | None = None,
 ) -> dict[str, Any]:
@@ -407,9 +473,9 @@ def update_meal(
         meal_id: ID da refeição.
         status: Novo status (opcional).
         portion_eaten: Nova proporção (opcional).
-        title: Novo título (opcional).
+        title: Novo título (``None`` mantém; ``""`` limpa).
         digestive_feedback: ``caiu_bem``, ``desconforto_leve`` ou ``dor`` (opcional).
-        notes: Nova nota (opcional).
+        notes: Nova nota (``None`` mantém; ``""`` limpa).
         emotion_chips: Novos chips (``None`` mantém os atuais).
         recipe_ids: Novas receitas usadas (``None`` mantém as atuais). Quando o bloco passa de
             ``planejado`` para ``consumido``/``resgate``, cada receita dá baixa de 1 porção no
@@ -421,11 +487,11 @@ def update_meal(
             sets["status"] = M.validate_status(status)
         if portion_eaten:
             sets["portion_eaten"] = M.validate_portion(portion_eaten)
-        if title:
+        if title is not None:
             sets["title"] = title
         if digestive_feedback:
             sets["digestive_feedback"] = M.validate_feedback(digestive_feedback)
-        if notes:
+        if notes is not None:
             sets["notes"] = notes
         if emotion_chips is not None:
             sets["emotion_chips"] = M.clean_chips(emotion_chips)
@@ -790,12 +856,15 @@ def update_bottle(bottle_id: int, volume_ml: int | None = None, name: str = "", 
 
 
 def _hydration_summary(d: date) -> dict[str, Any]:
-    """Somar o dia de hidratação: total em ml, nº de garrafas e texto neutro (sem meta)."""
-    rows = _fetch("SELECT quantity, volume_ml, bottle_id FROM maomao_hydration_logs WHERE day = %s AND NOT deleted", (d,))
+    """Somar o dia de hidratação: total em ml, nº de garrafas, texto neutro (sem meta) e os registros."""
+    # Mais recentes primeiro: a tela usa a lista para desfazer um toque errado (DELETE por id).
+    rows = _fetch(
+        "SELECT id, bottle_id, quantity, volume_ml, kind, recorded_at FROM maomao_hydration_logs "
+        "WHERE day = %s AND NOT deleted ORDER BY recorded_at DESC, id DESC", (d,))
     total = sum(int(r["volume_ml"]) for r in rows)
     bottles = round(sum(float(r["quantity"]) for r in rows if r["bottle_id"]), 2)
     label = M.format_liters(total) if total else "nada registrado"
-    return {"total_ml": total, "bottles": bottles, "label": label}
+    return {"total_ml": total, "bottles": bottles, "label": label, "logs": rows}
 
 
 def log_hydration(

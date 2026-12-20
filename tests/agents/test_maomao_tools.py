@@ -122,6 +122,70 @@ def test_semana_traz_sete_dias():
     assert len(week["days"]) == 7 and week["days"][0]["day"] == "2026-12-10"
 
 
+def test_semana_aceita_days_de_1_a_30_e_mantem_o_padrao_de_7():
+    # days=14 a partir de uma data: 14 dias seguidos, do primeiro ao último.
+    longa = T.get_week_plan("2026-12-01", days=14)
+    assert len(longa["days"]) == 14
+    assert longa["days"][0]["day"] == "2026-12-01" and longa["days"][-1]["day"] == "2026-12-14"
+
+    # Sem start, termina hoje e tem exatamente `days` dias.
+    hoje = M.today_local().isoformat()
+    recente = T.get_week_plan(days=3)
+    assert [d["day"] for d in recente["days"]][-1] == hoje and len(recente["days"]) == 3
+    assert len(T.get_week_plan()["days"]) == 7  # retrocompatível
+
+    # Fora de 1..30 vira erro amigável (nunca exceção).
+    assert T.get_week_plan(days=0)["status"] == "error"
+    assert T.get_week_plan(days=31)["status"] == "error"
+
+
+def test_hidratacao_do_dia_traz_logs_e_desfazer_remove_da_lista():
+    dia = "2026-12-17"
+    primeiro = T.log_hydration(volume_ml=200, kind="cha", day=dia)["log"]
+    segundo = T.log_hydration(volume_ml=300, day=dia)["log"]
+
+    hid = T.get_day_overview(dia)["hydration"]
+    ids = [log["id"] for log in hid["logs"]]
+    # Mais recente primeiro; cada registro traz os campos que a tela usa.
+    assert ids == [segundo["id"], primeiro["id"]]
+    assert set(hid["logs"][0]) == {"id", "bottle_id", "quantity", "volume_ml", "kind", "recorded_at"}
+    assert hid["total_ml"] == 500
+
+    # Desfazer (o mesmo que DELETE /hydration/{id}) tira da lista e recalcula o total.
+    assert T.delete_hydration(segundo["id"])["day_total_ml"] == 200
+    depois = T.get_day_overview(dia)["hydration"]
+    assert [log["id"] for log in depois["logs"]] == [primeiro["id"]]
+    assert T.get_day_overview("2026-12-18")["hydration"]["logs"] == []
+
+
+def test_log_meal_aceita_photo_id_e_vision_json_validando_a_foto():
+    foto = T._one(  # noqa: SLF001 — cria a linha da foto sem passar pelo GCS
+        "INSERT INTO maomao_photos (id, sha256, gcs_path, mime_type, size_bytes) "
+        "VALUES (gen_random_uuid(), %s, 'maomao/teste.png', 'image/png', 10) RETURNING id", ("a" * 64,))
+    leitura = {"foods": ["arroz"], "confidence": "alta"}
+    res = T.log_meal("almoco", title="Arroz", day="2026-12-19", photo_id=foto["id"], vision_json=leitura)
+    assert res["status"] == "ok"
+    assert res["meal"]["photo_id"] == foto["id"] and res["meal"]["vision_json"] == leitura
+
+    # Sem foto: continua funcionando e a leitura fica vazia.
+    simples = T.log_meal("janta", day="2026-12-19")
+    assert simples["meal"]["photo_id"] is None and simples["meal"]["vision_json"] == {}
+
+    # UUID mal formado e UUID inexistente viram erro amigável, sem criar refeição.
+    assert T.log_meal("janta", photo_id="nao-e-uuid")["status"] == "error"
+    assert T.log_meal("janta", photo_id="")["status"] == "error"
+    assert T.log_meal("janta", vision_json={"x": "a\u0000b"})["status"] == "error"
+    inexistente = T.log_meal("janta", photo_id="00000000-0000-4000-8000-000000000000")
+    assert inexistente["status"] == "error" and "foto" in inexistente["message"].lower()
+
+    # PATCH (update_meal) edita título, porção, chips, notas e status da refeição salva.
+    plan = T.log_meal("cafe_tarde", status="planejado", day="2026-12-19")["meal"]
+    upd = T.update_meal(plan["id"], status="consumido", portion_eaten="metade", title="Torrada",
+                        notes="sem pressa", emotion_chips=["tenso"])["meal"]
+    assert (upd["status"], upd["portion_eaten"], upd["title"], upd["notes"]) == ("consumido", "metade", "Torrada", "sem pressa")
+    assert upd["emotion_chips"] == ["tenso"]
+
+
 def test_api_web_exige_login_e_traduz_erro_em_400():
     from fastapi.testclient import TestClient
 
@@ -141,6 +205,62 @@ def test_api_web_exige_login_e_traduz_erro_em_400():
         assert cliente.get("/api/maomao/day").status_code == 200
     finally:
         app.dependency_overrides.pop(require_user, None)
+
+
+def test_api_http_semana_refeicao_com_foto_patch_e_hidratacao():
+    from fastapi.testclient import TestClient
+
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    cliente = TestClient(app)
+    app.dependency_overrides[require_user] = lambda: {"user": "teste"}
+    try:
+        # Semana: days=14 devolve 14 dias; fora da faixa = 422; estouro de calendário = 400.
+        semana = cliente.get("/api/maomao/week?start=2026-12-01&days=14")
+        assert semana.status_code == 200 and len(semana.json()["days"]) == 14
+        assert cliente.get("/api/maomao/week?days=31").status_code == 422
+        assert cliente.get("/api/maomao/week?start=9999-12-31&days=2").status_code == 400
+
+        # Foto: '' é inválida; \u0000 no JSON é 400; válidos => 200 e vínculo gravado.
+        base = {"block": "almoco", "day": "2026-12-19"}
+        assert cliente.post("/api/maomao/meals", json={**base, "photo_id": ""}).status_code == 400
+        assert cliente.post("/api/maomao/meals", json={**base, "vision_json": {"a": "x\u0000y"}}).status_code == 400
+        assert cliente.post("/api/maomao/meals", json={**base, "vision_json": {"k\u0000": 1}}).status_code == 400
+        # Substituto Unicode isolado (valor e chave) = 400; emoji válido (par suplementar) = 200.
+        assert cliente.post("/api/maomao/meals", content='{"block":"almoco","vision_json":{"a":"\\ud83d"}}',
+                            headers={"content-type": "application/json"}).status_code == 400
+        assert cliente.post("/api/maomao/meals", content='{"block":"almoco","vision_json":{"\\udc00":1}}',
+                            headers={"content-type": "application/json"}).status_code == 400
+        emoji = cliente.post("/api/maomao/meals", json={**base, "vision_json": {"summary": "prato 🍲 gostoso"}})
+        assert emoji.status_code == 200 and emoji.json()["meal"]["vision_json"]["summary"] == "prato 🍲 gostoso"
+        foto = T._one(  # noqa: SLF001 — cria a linha da foto sem passar pelo GCS
+            "INSERT INTO maomao_photos (id, sha256, gcs_path, mime_type, size_bytes) "
+            "VALUES (gen_random_uuid(), %s, 'maomao/http.png', 'image/png', 10) RETURNING id", ("b" * 64,))
+        ok = cliente.post("/api/maomao/meals", json={
+            **base, "title": "Prato", "notes": "nota", "emotion_chips": ["tranquilo"],
+            "photo_id": foto["id"], "vision_json": {"foods": ["arroz"]}})
+        assert ok.status_code == 200 and ok.json()["meal"]["photo_id"] == foto["id"]
+        meal_id = ok.json()["meal"]["id"]
+
+        # PATCH: '' limpa título e notas; o resto fica; omitido não mexe.
+        limpo = cliente.patch(f"/api/maomao/meals/{meal_id}", json={"title": "", "notes": ""}).json()["meal"]
+        assert limpo["title"] == "" and limpo["notes"] == ""
+        assert limpo["emotion_chips"] == ["tranquilo"] and limpo["portion_eaten"] == "tudo" and limpo["photo_id"] == foto["id"]
+        mantido = cliente.patch(f"/api/maomao/meals/{meal_id}", json={"status": "resgate"}).json()["meal"]
+        assert mantido["status"] == "resgate" and mantido["title"] == ""
+        assert cliente.patch(f"/api/maomao/meals/{meal_id}", json={}).status_code == 400  # nada para atualizar
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+def test_hidratacao_desempata_por_id_quando_recorded_at_e_igual():
+    dia = "2026-12-16"
+    a = T.log_hydration(volume_ml=100, day=dia)["log"]["id"]
+    b = T.log_hydration(volume_ml=100, day=dia)["log"]["id"]
+    # Força o mesmo instante nos dois registros: só o id decide a ordem (maior primeiro).
+    T._one("UPDATE maomao_hydration_logs SET recorded_at = '2026-12-16T12:00:00Z' WHERE id IN (%s, %s) RETURNING id", (a, b))  # noqa: SLF001
+    assert [log["id"] for log in T.get_day_overview(dia)["hydration"]["logs"]] == [b, a]
 
 
 def test_job_de_lembrete_envia_uma_vez_e_respeita_tomei(monkeypatch):
