@@ -69,6 +69,7 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 | **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/people` |
 | **Lucy** (Cyberpunk: Edgerunners) | Email | Lê o Gmail (somente leitura), manda o digest matinal classificado e envia newsletters para a Central de Avisos | — |
 | **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Não ditos, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/journal` |
+| **Maomao** (Kusuriya no Hitorigoto) | Nutrição | Cuidado alimentar sem cobrança (pensada para Crohn): fase do intestino, blocos do dia, sintomas, suplementos, água, freezer e receitas, apoio "Tá difícil comer agora", experimentos semanais (via Kaguya) e relatório para a consulta | `/maomao` |
 | **Yato** (Noragami) | Viagens | Roteiro dia a dia, dossiê de mobilidade urbana sem carro, checklist e orçamento (lança na Nami) | `/travel` |
 
 **Integração entre agentes:** a Komi é dona da identidade das pessoas e qualquer agente se liga a ela por um contrato único (`agents/komi/integration.py`) — o passo a passo está no [AGENTS.md](AGENTS.md). Kaguya + Nami compartilham a transação de "paguei, conclui e lança".

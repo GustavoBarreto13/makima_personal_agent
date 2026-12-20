@@ -1,12 +1,19 @@
 <!--
 SYNC IMPACT REPORT
+Version change: 2.0.2 → 2.0.3 (PATCH)
+Modified principles: Principle I (Agent Specialization) — registro factual do novo agente
+  maomao (nutrição e cuidado alimentar, spec 084) e suas pontes cross-agent (Violet em
+  leitura; Nami e Kaguya pelas tools públicas delas).
+Templates updated: nenhum
+Deferred TODOs: nenhum
+
+--- Histórico anterior ---
 Version change: 2.0.1 → 2.0.2 (PATCH)
 Modified principles: Principle I (Agent Specialization) — registro factual do novo agente
   futaba (tracker de games, spec 083) e suas pontes cross-agent (Kurisu, Komi, Kaguya).
 Templates updated: nenhum
 Deferred TODOs: nenhum
 
---- Histórico anterior ---
 Version change: 2.0.0 → 2.0.1 (PATCH)
 Modified principles: Principle I (Agent Specialization) — atualização factual do domínio
   kurisu: "knowledge base (Vertex AI RAG)" → "base de conhecimento (Vertex AI RAG) + Caderno de
@@ -88,6 +95,7 @@ domain logic — she only delegates. Domain logic lives in the agent's `tools.py
 - journal (Violet) → diário — módulo de tools sem agente coordenador próprio,
   consumido pelo webapp e, a partir da spec 064, também pelo gateway multicanal
 - lucy → email (Gmail, somente leitura)
+- maomao → nutrição e cuidado alimentar (PostgreSQL; lê a Violet e usa as tools públicas da Nami e da Kaguya)
 
 Cross-domain tools (e.g., `complete_payment_task` em kaguya que também escreve no
 PostgreSQL) MUST be explicitly documented no `CLAUDE.md` do agente e justificados
@@ -186,4 +194,4 @@ incompatível → MAJOR bump. Clarificações → PATCH bump.
 **Compliance**: todo `plan.md` gerado via `/speckit-plan` MUST incluir um
 "Constitution Check" verificando os cinco princípios antes de prosseguir.
 
-**Version**: 2.0.2 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-18
+**Version**: 2.0.3 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-18

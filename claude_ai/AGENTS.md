@@ -21,6 +21,7 @@ Todas usam o conector único **makima** (`/mcp/makima/`), cujas tools têm o pre
 | `kurisu-conhecimento`, `kurisu-caderno` | `kurisu_` | homônimas |
 | `violet-diario` | `violet_` | `hermes/skills/violet-diario` |
 | `yato-viagens` | `yato_` | `hermes/skills/yato-viagens` |
+| `maomao-nutricao` | `maomao_` | nova (spec 084; sem equivalente no Hermes) |
 
 Não vêm: `rotinas-makima`, `alertas-infra`, `compra-detectada`, `digest-lucy`, `leitura-artigo` (dependem
 de cron ou webhook do Hermes).

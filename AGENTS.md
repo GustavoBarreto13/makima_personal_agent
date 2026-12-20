@@ -48,6 +48,7 @@ Requisito de design para **todo** agente, aviso, digest, conselho e tela (decis�
 | `agents/mai/` | Séries de TV (TMDB API v3) | `agents/mai/AGENTS.md` |
 | `agents/komi/` | Pessoas, contatos, aniversários e Memória cross-agent | `agents/komi/AGENTS.md` |
 | `agents/journal/` | Diário (**Violet**): bullets, cartas, não ditos, emoções, valores | `agents/journal/AGENTS.md` |
+| `agents/maomao/` | Nutrição e cuidado alimentar (Crohn): dia, blocos, sintomas, freezer, receitas, padrões e relatório | `agents/maomao/AGENTS.md` |
 | `agents/yato/` | Viagens: roteiro, mobilidade urbana, orçamento (integrado à Nami) | `agents/yato/AGENTS.md` |
 | `agents/lucy/` | Email (Gmail IMAP, somente leitura) + digest e newsletters | `agents/lucy/AGENTS.md` |
 | `agents/avisos/` | Domínio MCP `avisos` (`enviar_aviso`) para a Central de Avisos | `agents/avisos/AGENTS.md` |

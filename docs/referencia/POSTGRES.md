@@ -2594,3 +2594,33 @@ makima-web:/app/scripts/`.)
 ### `game_images` (Futaba)
 
 Capa e fundo enviados pelo usuário. PK `(game_id, kind)`; `game_id` → `games` ON DELETE CASCADE; `kind` (CHECK: `cover`/`backdrop`); `mime` (`image/jpeg|png|webp`, detectado pelo conteúdo); `data` BYTEA (≤ 2 MB); `updated_at`. Fica no banco porque o container web não tem volume de uploads. `games.cover_url`/`backdrop_url` apontam para `/media/games/{id}/{kind}?v=<timestamp>`.
+
+## 20. Domínio Maomao — Nutrição (spec 084)
+
+Schema em `agents/maomao/schema_pg.sql` (idempotente; criado no 1º acesso por `ensure_schema()` ou por `python -m scripts.migrate_maomao`). Datas "do dia" são `DATE` em `America/Sao_Paulo`; momentos exatos são `TIMESTAMPTZ`. Nada aqui guarda meta, sequência ou contagem de falha.
+
+### `maomao_daily_state`
+Fase do dia. PK `day`; `gut_state` (CHECK: `estavel`/`sensivel`/`crise`, padrão `estavel`); `sleep_quality` (1 ruim a 3 bom), `stress_level` e `fatigue_level` (1 baixo a 3 alto), todos opcionais; `notes`; `updated_at`.
+
+### `maomao_photos`
+Metadados da foto do prato (o arquivo fica no GCS privado). PK `id` UUID; `sha256` UNIQUE (dedup); `gcs_path`, `mime_type`, `size_bytes`, `created_at`.
+
+### `maomao_recipes`
+Receitas modulares. `name`; `category` (CHECK: `carboidrato`/`proteina`/`legume_complemento`/`prato_completo`/`resgate`); `digestibility_tags` TEXT[] (`segura_crise`, `macia`, `alta_densidade`, `dias_estaveis`); `prep_energy` (`zero_esforco`/`rapida`/`fim_de_semana`); `flavor_pref`, `texture_note`; `thaw_acceptance` (`otima`/`boa`/`melhor_fresco`/`nao_testado`); `sensitive_adaptation`; `is_safe_food`, `is_lifesaver_kit`; `ingredients` JSONB (`[{name, qty, unit}]`); `steps` TEXT[]; `servings_base` NUMERIC(4,1); `deleted` (soft delete).
+
+### `maomao_meals`
+Blocos do dia. `day`, `block` (CHECK: `cafe_manha`/`almoco`/`cafe_tarde`/`janta`/`pequena_dose`), `status` (`planejado`/`consumido`/`resgate`/`pulado`), `title`, `portion_eaten` (`tudo`/`metade`/`poucas_garfadas`/`nao_consegui`), `source` (`webapp`/`hermes`), `photo_id` → `maomao_photos` ON DELETE SET NULL, `vision_json` JSONB, `emotion_chips` TEXT[], `digestive_feedback` (`caiu_bem`/`desconforto_leve`/`dor`), `recipe_ids` INTEGER[], `freezer_decremented` (impede baixa dupla do freezer), `notes`, `eaten_at`, `deleted`, `created_at`, `updated_at`. Índices parciais `(day, block)` e `(eaten_at DESC)` `WHERE NOT deleted`.
+
+### `maomao_symptoms`
+Sintomas independentes de refeição. `day`, `recorded_at`, `gases`/`distensao`/`dor` (0 a 3), `frequencia` (≥ 0), `consistencia` (`dura`/`normal`/`pastosa`/`liquida`), `source`, `notes`, `deleted`.
+
+### `maomao_supplements`, `maomao_supplement_logs`, `maomao_supplement_reminders`
+Suplementos (`name`, `dose_note`, `suggested_block`, `reminder_time` TIME, `active`). O log é um "tomei" por `(supplement_id, day)` UNIQUE (ON DELETE CASCADE; desmarcar apaga a linha, sem registrar falha). `maomao_supplement_reminders` (PK `(supplement_id, day)`) só evita lembrete duplicado.
+
+### `maomao_bottles`, `maomao_hydration_logs`, `maomao_weight_logs`
+Garrafas (`name`, `volume_ml` 50–5000, `active`); hidratação (`day`, `bottle_id` ON DELETE SET NULL, `quantity` NUMERIC(3,2) até 5, `volume_ml` gravado no registro, `kind` `agua`/`caldo`/`shake`/`cha`/`outro`, `source`, `deleted`); peso avulso (`day`, `weight_kg` 20–400, `source`, `notes`, `deleted`). Sem meta.
+
+### `maomao_freezer_stock`
+Estoque leve. `recipe_id` → `maomao_recipes` ON DELETE CASCADE; `portions_available` (CHECK ≥ 0); `low_threshold` (padrão 2); `prepared_at` (padrão hoje em São Paulo, base do FIFO); `updated_at`.
+
+**Fatia 3 não cria tabelas:** os experimentos semanais vivem na Kaguya (`tiny_experiments` + tarefa recorrente em `tasks`, na lista "Nutrição"), e a Violet é só lida (`journal_emotion_logs`).

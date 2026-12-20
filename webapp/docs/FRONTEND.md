@@ -104,7 +104,7 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 /design          → DesignShell    (referência viva do Design System — lazy)
 /avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
 /games/*         → FutabaShell  (Jogos)
-/maomao/*        → MaomaoShell  (Nutrição — Hoje, Diário e Receitas)
+/maomao/*        → MaomaoShell  (Nutrição — Hoje, Diário, Receitas e Padrões)
 /                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
@@ -491,8 +491,14 @@ com ações Modo Cozinha (escala 0,5x/1x/2x/4x e caixinhas), + Freezer, Editar, 
 pós-descongelamento, Modo Sensível, ingredientes e passos ficam recolhidos), Importar texto (rascunho para revisar) e
 "Lista na Nami" (prévia consolidada, "Já tenho em casa" — o item marcado fica riscado e não vai para a Nami —, "Tentar de novo" em caso de erro e envio à lista Mercado). Em **Hoje**: aviso suave de Comida Segura
 acabando com "Repor na Nami" e o botão **Comi o planejado** (1 toque) nos blocos planejados; no formulário de refeição, o
-montador do freezer (1–2 porções preenchem o prato e `recipe_ids`; botões diretos "Comi agora" e "Planejar bloco" no rodapé; erro mostra "Tentar de novo" sem esconder o registro manual). Padrões e relatório
-chegam na Fatia 3.
+montador do freezer (1–2 porções preenchem o prato e `recipe_ids`; botões diretos "Comi agora" e "Planejar bloco" no rodapé; erro mostra "Tentar de novo" sem esconder o registro manual). **Fatia 3** (`SupportModals.tsx`, `StatsView.tsx`): o botão
+**Tá difícil comer agora** (em destaque suave nos dias sensível/crise, nunca `--ds-danger`) abre o apoio guiado com três situações,
+timer de respiração de 60s (iniciar/pausar/reiniciar), Regra das 3 colheradas, até 2 resgates registráveis em 1 toque e o plano suave
+de 24h. Em Hoje, o card **Experimento da semana** (carrega isolado: se falhar, só ele mostra "Tentar de novo") traz "Fiz hoje" em 1 toque,
+"Revisar" (Manter/Adaptar/Pausar + o que percebeu) e o convite "Novo experimento". A aba **Padrões** (`#padroes`, tecla `p`) tem seletor
+de 14/30/60 dias, Termômetro Gentil, Top Safe Foods, Janela de Melhor Apetite, linha do tempo multifatorial (sempre com fase, sono,
+estresse, cansaço e Violet, e o aviso de que nenhum alimento é apontado como causa), hidratação e peso neutros, suplementação só
+descritiva e histórico de experimentos. O botão **Relatório de consulta** mostra o Markdown de 30 dias com Copiar e Baixar .md.
 
 ### MakimaShell — Home "Hoje" (`src/pages/makima/`, Design System)
 
