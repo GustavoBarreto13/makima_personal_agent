@@ -123,11 +123,11 @@ gateway:
   message_timestamps:
     enabled: true
 
-# Compressão do histórico: o padrão (50% da janela) nunca dispara com o Gemini, cuja
-# janela é enorme — a conversa crescia sem limite e cada mensagem ficava mais cara.
+# Compressão do histórico: com modelos de 1M de contexto via OAuth (Claude/Codex),
+# 400k dá folga para sessões longas de dev com várias tool calls antes de compactar.
 compression:
-  threshold_tokens: 64000
-  proactive_prune_tokens: 40000   # resultados de tool muito longos são resumidos antes
+  threshold_tokens: 400000
+  proactive_prune_tokens: 250000   # resultados de tool muito longos são resumidos antes
 
 # Memória de longo prazo em SQLite local (plugin holographic, fica no volume
 # hermes_data, que tem backup diário no GCS). Guarda fatos com busca e confiança, sem o
