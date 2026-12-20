@@ -4,12 +4,14 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  Field,
   Icon,
   IconButton,
   Input,
   LoadingState,
   Select,
   Stars,
+  Swap,
   confirm,
   toast,
   useCollection,
@@ -149,7 +151,7 @@ function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?
         </Select>
         <Button
           icon="dice"
-          variant="primary"
+          variant={pick && filtered.includes(pick) ? 'default' : 'primary'}
           disabled={!pool.length}
           onClick={() => choose(pool[Math.floor(Math.random() * pool.length)])}
         >
@@ -157,17 +159,39 @@ function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?
         </Button>
       </div>
       {pick && filtered.includes(pick) && (
-        <div className="ft-actions">
-          <strong>{pick.title}</strong>
+        <div className="ds-card ft-actions ft-pick" aria-live="polite">
+          <div className="ft-pick-info">
+            <Swap k={pick.id}>
+              <strong>{pick.title}</strong>
+            </Swap>
+            <small>
+              {[
+                pick.hltb_main_hours ? pick.hltb_main_hours + 'h' : null,
+                pick.via_gamepass ? 'Game Pass' : platforms[pick.platform_played],
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </div>
           <Button icon="play" variant="primary" disabled={a.busy} onClick={() => playNow(a, pick)}>
             Jogar agora
           </Button>
           <Button variant="ghost" onClick={() => a.go('jogo/' + pick.id)}>
             Ver ficha
           </Button>
+          {filtered.length > 1 && (
+            <Button onClick={() => choose(pool[Math.floor(Math.random() * pool.length)])}>Outro</Button>
+          )}
+          <Button variant="ghost" onClick={() => choose(undefined)}>
+            Fechar
+          </Button>
         </div>
       )}
-      {!filtered.length ? <p>Nenhum jogo com esses filtros.</p> : show && <Shelf items={filtered} a={a} />}
+      {!filtered.length ? (
+        <EmptyState title="Nenhum jogo com esses filtros" hint="Experimente ampliar a duração ou trocar a plataforma." />
+      ) : (
+        show && <Shelf items={filtered} a={a} />
+      )}
     </div>
   )
 }
@@ -203,6 +227,13 @@ export function Catalog(a: Actions & { backlog: boolean }) {
       (!tag || g.tags?.includes(tag)),
   )
   const tags = [...new Set(a.games.flatMap((g) => g.tags ?? []))]
+  const hasFilters = !!(collection.state.q || (!a.backlog && status) || platform || tag)
+  const clearFilters = () => {
+    collection.setQ('')
+    set('')
+    filter('')
+    select('')
+  }
   return (
     <>
       <div className="ft-row">
@@ -247,12 +278,34 @@ export function Catalog(a: Actions & { backlog: boolean }) {
           ))}
         </Select>
       </div>
+      {hasFilters && (
+        <div className="ft-meta-bar" aria-live="polite">
+          <span className="ft-muted ft-count">
+            {items.length} {items.length === 1 ? 'jogo' : 'jogos'}
+          </span>
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            Limpar filtros
+          </Button>
+        </div>
+      )}
       {a.backlog ? (
         <Roulette a={a} items={items} show />
       ) : items.length ? (
         <Shelf items={items} a={a} />
       ) : (
-        <EmptyState title="Nenhum jogo encontrado" hint="Ajuste os filtros ou adicione um título." />
+        <EmptyState
+          title="Nenhum jogo encontrado"
+          hint="Ajuste os filtros ou adicione um título."
+          action={
+            hasFilters ? (
+              <Button onClick={clearFilters}>Limpar filtros</Button>
+            ) : (
+              <Button variant="primary" icon="add" onClick={() => a.open({ kind: 'add', draft: {} })}>
+                Adicionar jogo
+              </Button>
+            )
+          }
+        />
       )}
     </>
   )
@@ -271,19 +324,21 @@ export function Rows({ logs, a }: { logs: Log[]; a: Actions }) {
             {!!l.rating && <Stars value={l.rating} />}
             {l.notes && <span>{l.notes}</span>}
           </button>
-          <IconButton icon="edit" label="Editar sessão" onClick={() => a.open({ kind: 'log', draft: { ...l, people: undefined, known: l.people } })} />
-          <IconButton
-            icon="delete"
-            label="Excluir sessão"
-            onClick={() =>
-              a.run(
-                () => remove('/logs/' + l.id),
-                'Sessão excluída',
-                undefined,
-                () => a.run(() => post('/logs/' + l.id + '/restore'), 'Sessão restaurada'),
-              )
-            }
-          />
+          <span className="ft-log-actions">
+            <IconButton icon="edit" label="Editar sessão" onClick={() => a.open({ kind: 'log', draft: { ...l, people: undefined, known: l.people } })} />
+            <IconButton
+              icon="delete"
+              label="Excluir sessão"
+              onClick={() =>
+                a.run(
+                  () => remove('/logs/' + l.id),
+                  'Sessão excluída',
+                  undefined,
+                  () => a.run(() => post('/logs/' + l.id + '/restore'), 'Sessão restaurada'),
+                )
+              }
+            />
+          </span>
         </div>
       ))}
     </div>
@@ -351,22 +406,34 @@ export function Lists(a: Actions & { id: string }) {
           className="ft-row"
           onSubmit={(e) => {
             e.preventDefault()
-            const name = new FormData(e.currentTarget).get('name')
-            a.run(() => post('/lists', { name }), 'Lista criada')
+            const formEl = e.currentTarget
+            const name = String(new FormData(formEl).get('name') ?? '').trim()
+            if (!name) return
+            a.run(() => post('/lists', { name }), 'Lista criada', () => formEl.reset())
           }}
         >
           <Input name="name" aria-label="Nome da lista" required placeholder="Nova lista" />
-          <Button type="submit" icon="add">
+          <Button type="submit" variant="primary" icon="add" disabled={a.busy}>
             Criar
           </Button>
         </form>
         <Data load={() => get<{ lists: List[] }>('/lists')}>
           {(data) =>
-            data.lists?.map((l) => (
-              <Button key={l.id} icon="list" onClick={() => a.go('listas/' + l.id)}>
-                {l.name}
-              </Button>
-            ))
+            data.lists?.length ? (
+              <div className="ft-stack">
+                {data.lists.map((l) => (
+                  <Button key={l.id} icon="list" onClick={() => a.go('listas/' + l.id)}>
+                    {l.name}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                icon="list"
+                title="Nenhuma lista ainda"
+                hint="Crie uma lista temática ou ranqueada acima para organizar seus jogos."
+              />
+            )
           }
         </Data>
       </>
@@ -379,25 +446,34 @@ export function Lists(a: Actions & { id: string }) {
             Todas as listas
           </Button>
           <form
-            className="ft-stack"
+            className="ds-card ft-stack"
             onSubmit={(e) => {
               e.preventDefault()
               const data = new FormData(e.currentTarget)
-              a.run(() => patch(path, { name: data.get('name'), ranked: data.has('ranked') }))
+              a.run(() => patch(path, { name: data.get('name'), ranked: data.has('ranked') }), 'Lista atualizada')
             }}
           >
-            <Input aria-label="Nome" name="name" required defaultValue={list.name} />
-            <label>
-              <input name="ranked" type="checkbox" defaultChecked={list.ranked} /> Lista ordenada
-            </label>
-            <Button type="submit">Salvar lista</Button>
+            <Field label="Nome da lista">
+              {(ctrl) => <Input {...ctrl} name="name" required defaultValue={list.name} />}
+            </Field>
+            <div className="ft-actions">
+              <label>
+                <input name="ranked" type="checkbox" defaultChecked={list.ranked} /> Lista ordenada
+              </label>
+            </div>
+            <div className="ft-actions">
+              <Button type="submit" variant="primary" disabled={a.busy}>
+                Salvar lista
+              </Button>
+            </div>
           </form>
           <Select
             aria-label="Adicionar à lista"
             value=""
             onChange={(e) => {
               const game_id = e.target.value
-              a.run(() => post(path + '/items', { game_id, position: (games?.length ?? 0) + 1 }))
+              if (!game_id) return
+              a.run(() => post(path + '/items', { game_id, position: (games?.length ?? 0) + 1 }), 'Jogo adicionado à lista')
             }}
           >
             <option value="">Adicionar jogo…</option>
@@ -409,6 +485,9 @@ export function Lists(a: Actions & { id: string }) {
                 </option>
               ))}
           </Select>
+          {!games?.length && (
+            <EmptyState icon="list" title="Lista vazia" hint="Escolha jogos no seletor acima para montar esta lista." />
+          )}
           {games?.map((g, i) => (
             <div className="ft-row" key={g.id}>
               <Button onClick={() => a.go('jogo/' + g.id)}>
@@ -471,17 +550,20 @@ export function Stats({ go }: { go: (path: string) => void }) {
   const [month, setMonth] = useState('')
   return (
     <>
-      <label className="ft-stack">
-        Mês
-        <Select aria-label="Mês" value={month} onChange={(e) => setMonth(e.target.value)}>
-          <option value="">Ano inteiro</option>
-          {Array.from({ length: 12 }, (_, i) => (
-            <option key={i} value={i + 1}>
-              {new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(2020, i, 1))}
-            </option>
-          ))}
-        </Select>
-      </label>
+      <div className="ft-month-bar">
+        <Field label="Mês">
+          {(ctrl) => (
+            <Select {...ctrl} aria-label="Mês" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="">Ano inteiro</option>
+              {Array.from({ length: 12 }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  {new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(2020, i, 1))}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
       {/* A chave refaz a consulta sempre que o período muda. */}
       <StatsBody
         key={year + ':' + month}
@@ -589,7 +671,7 @@ function Store({ id, label, status, onDone }: { id: 'steam' | 'xbox'; label: str
 export function Connections() {
   const { state, retry, refresh } = useLoad(() => get<{ steam: Sync; xbox: Sync }>('/sync/status'))
   return (
-    <details>
+    <details className="ft-connections">
       <summary>Steam e Xbox</summary>
       {state.status === 'error' ? (
         <ErrorState onRetry={retry} />

@@ -4,6 +4,8 @@ import {
   AppShell,
   Page,
   Button,
+  EmptyState,
+  Input,
   Modal,
   SettingRow,
   SegmentedControl,
@@ -217,38 +219,69 @@ export function FutabaShell() {
 function Favorites({ run, close, games, busy }: Pick<Actions, 'games' | 'run' | 'busy'> & { close: () => void }) {
   const { state, retry } = useLoad(() => get<{ favorites: Game[] }>('/favorites'))
   const [picked, set] = useState<string[]>()
+  const [filter, setFilter] = useState('')
   const ids = picked ?? (state.status === 'ok' ? (state.data.favorites?.map((g) => g.id) ?? []) : [])
+  const q = filter.trim().toLowerCase()
+  const visible = q ? games.filter((g) => g.title.toLowerCase().includes(q)) : games
   return (
     <Modal
       title="Vitrine · até quatro jogos"
       onClose={close}
+      dirty={picked !== undefined}
       footer={
-        <Button
-          variant="primary"
-          disabled={busy || state.status !== 'ok'}
-          onClick={() => run(() => api.put(base + '/favorites', { ids }), 'Vitrine atualizada')}
-        >
-          Salvar
-        </Button>
+        <>
+          <Button variant="ghost" onClick={close}>
+            Cancelar
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || state.status !== 'ok'}
+            onClick={() => run(() => api.put(base + '/favorites', { ids }), 'Vitrine atualizada')}
+          >
+            Salvar vitrine
+          </Button>
+        </>
       }
     >
       {state.status === 'error' ? (
         <ErrorState onRetry={retry} />
       ) : state.status === 'loading' ? (
         <LoadingState variant="row" />
+      ) : !games.length ? (
+        <EmptyState icon="game" title="Catálogo vazio" hint="Adicione jogos primeiro para montar sua vitrine." />
       ) : (
         <div className="ft-stack">
-          {games.map((g) => (
-            <Button
-              key={g.id}
-              disabled={ids.length >= 4 && !ids.includes(g.id)}
-              variant={ids.includes(g.id) ? 'primary' : 'default'}
-              onClick={() => set(ids.includes(g.id) ? ids.filter((i) => i !== g.id) : [...ids, g.id])}
-            >
-              {ids.includes(g.id) ? ids.indexOf(g.id) + 1 + ' · ' : ''}
-              {g.title}
-            </Button>
-          ))}
+          <div className="ft-meta-bar">
+            <span className="ft-muted ft-count">{ids.length} de 4 selecionados</span>
+            {ids.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => set([])}>
+                Limpar seleção
+              </Button>
+            )}
+          </div>
+          {games.length > 6 && (
+            <Input
+              aria-label="Filtrar jogos da vitrine"
+              placeholder="Filtrar por título…"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          )}
+          {visible.length ? (
+            visible.map((g) => (
+              <Button
+                key={g.id}
+                disabled={ids.length >= 4 && !ids.includes(g.id)}
+                variant={ids.includes(g.id) ? 'primary' : 'default'}
+                onClick={() => set(ids.includes(g.id) ? ids.filter((i) => i !== g.id) : [...ids, g.id])}
+              >
+                {ids.includes(g.id) ? ids.indexOf(g.id) + 1 + ' · ' : ''}
+                {g.title}
+              </Button>
+            ))
+          ) : (
+            <EmptyState title="Nenhum jogo encontrado" hint="Tente outro termo na busca." />
+          )}
         </div>
       )}
     </Modal>

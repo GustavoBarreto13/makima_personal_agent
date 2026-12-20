@@ -120,7 +120,7 @@
       "mobile": true
     },
     "futaba": {
-      "status": "migrating",
+      "status": "conformant",
       "surfaces": ["inicio", "catalogo", "diario", "backlog", "jogo", "listas", "estatisticas", "lancamentos"],
       "dir": "src/pages/futaba",
       "shell": "src/pages/futaba/FutabaShell.tsx",
@@ -135,7 +135,7 @@
         "page": true,
         "metrics": ["games", "hours", "sessions", "beaten", "completed_100", "avg_rating", "cost_per_hour", "ratings", "genres", "studios", "franchises", "partners", "marathon"]
       },
-      "detail": false,
+      "detail": true,
       "prefs": true,
       "hotkeys": true,
       "mobile": true

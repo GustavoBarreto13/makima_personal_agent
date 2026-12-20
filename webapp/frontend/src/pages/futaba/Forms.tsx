@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, DatePicker, Modal, PersonPicker, RateInput, Select, Textarea, toast, type PersonOption } from '../../design'
+import { Button, Field, Input, DatePicker, Modal, PersonPicker, RateInput, Select, Textarea, toast, type PersonOption } from '../../design'
 import { createPerson, resolveNames, searchPeople, type Resolution } from './people'
 import {
   get,
@@ -158,7 +158,21 @@ export function AddGame({
     )
   }
   return (
-    <Modal title="Adicionar jogo" onClose={close}>
+    <Modal
+      title="Adicionar jogo"
+      onClose={close}
+      dirty={q.trim() !== title.trim()}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            Cancelar
+          </Button>
+          <Button disabled={!q.trim() || busy} onClick={() => add()}>
+            Adicionar só pelo título
+          </Button>
+        </>
+      }
+    >
       <form
         className="ft-stack"
         onSubmit={(e) => {
@@ -178,39 +192,39 @@ export function AddGame({
               setResults(undefined)
             }}
           />
-          <Button type="submit" icon="search" disabled={!q.trim() || loading}>
+          <Button type="submit" variant="primary" icon="search" disabled={!q.trim() || loading}>
             {loading ? 'Buscando…' : 'Buscar'}
           </Button>
         </div>
         <div className="ft-pair">
-          <label>
-            Status
-            <Select value={status} onChange={(e) => setStatus(e.target.value as Game['status'])}>
-              {choices(statuses)}
-            </Select>
-          </label>
-          <label>
-            Plataforma
-            <Select value={platform} onChange={(e) => setPlatform(e.target.value as Game['platform_played'])}>
-              {choices(platforms)}
-            </Select>
-          </label>
+          <Field label="Status">
+            {(ctrl) => (
+              <Select {...ctrl} value={status} onChange={(e) => setStatus(e.target.value as Game['status'])}>
+                {choices(statuses)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Plataforma">
+            {(ctrl) => (
+              <Select {...ctrl} value={platform} onChange={(e) => setPlatform(e.target.value as Game['platform_played'])}>
+                {choices(platforms)}
+              </Select>
+            )}
+          </Field>
         </div>
-        {results?.length === 0 && <p>Nenhum resultado na IGDB.</p>}
+        {results?.length === 0 && <p className="ft-muted">Nenhum resultado na IGDB. Você pode adicionar só pelo título abaixo.</p>}
         {results?.map((item) => (
           <div key={item.igdb_id} className="ft-row">
-            {item.cover_url && <img className="ft-thumb" src={item.cover_url} alt="" />}
-            <strong>
-              {item.title} {item.release_year}
-            </strong>
+            {item.cover_url && <img className="ft-thumb" loading="lazy" src={item.cover_url} alt="" />}
+            <span className="ft-grow">
+              <strong>{item.title}</strong>
+              {item.release_year ? <small>{item.release_year}</small> : null}
+            </span>
             <Button disabled={busy} onClick={() => add(item)}>
               {item.local_id ? 'Abrir' : 'Adicionar'}
             </Button>
           </div>
         ))}
-        <Button disabled={!q.trim() || busy} onClick={() => add()}>
-          Adicionar só pelo título
-        </Button>
       </form>
     </Modal>
   )
@@ -232,17 +246,40 @@ export function Session({
   const [status, setStatus] = useState(draft.status ?? '')
   const [people, setPeople] = useState<PersonOption[]>(draft.known ?? [])
   const [blocking, setBlocking] = useState(0)
+  const [dirty, setDirty] = useState(false)
+  const [dayError, setDayError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   return (
-    <Modal title={draft.id ? 'Editar sessão' : 'Registrar sessão'} onClose={close}>
+    <Modal
+      title={draft.id ? 'Editar sessão' : 'Registrar sessão'}
+      onClose={close}
+      dirty={dirty}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="ft-session-form" variant="primary" disabled={!id || busy || blocking > 0}>
+            Salvar sessão
+          </Button>
+        </>
+      }
+    >
       <form
+        id="ft-session-form"
         className="ft-stack"
+        onChange={() => {
+          setDirty(true)
+          if (formError) setFormError(null)
+        }}
         onSubmit={(e) => {
           e.preventDefault()
           const data = new FormData(e.currentTarget)
           if (day > today()) {
-            toast('Escolha hoje ou uma data anterior.')
+            setDayError('Escolha hoje ou uma data anterior.')
             return
           }
+          setDayError(null)
           const body = {
             played_date: day,
             platform,
@@ -260,9 +297,10 @@ export function Session({
           }
           const log = !!(draft.id || body.duration_minutes || body.milestone || body.notes || rating)
           if (!log && !status && !change.tags && draft.price == null) {
-            toast('Informe minutos, uma nota ou um marco.')
+            setFormError('Informe minutos jogados, uma nota, anotação ou um marco.')
             return
           }
+          setFormError(null)
           run(
             async () => {
               if (change.status || change.tags || draft.price != null) await patch('/' + id, change)
@@ -274,80 +312,135 @@ export function Session({
         }}
       >
         {!draft.id && (
-          <>
-            <label>
-              Jogo
-              <Select
-                required
-                value={id}
-                onChange={(e) => {
-                  setId(e.target.value)
-                  setPlatform(games.find((g) => g.id === e.target.value)?.platform_played ?? 'pc')
-                }}
-              >
-                <option value="">Escolher jogo</option>
-                {id && !game && <option value={id}>{draft.title || 'Jogo selecionado'}</option>}
-                {games.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.title} · {platforms[g.platform_played]}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <Button variant="ghost" onClick={add} icon="add">
-              Adicionar jogo
-            </Button>
-          </>
+          <div className="ft-stack">
+            <Field label="Jogo">
+              {(ctrl) => (
+                <Select
+                  {...ctrl}
+                  required
+                  value={id}
+                  onChange={(e) => {
+                    setId(e.target.value)
+                    setPlatform(games.find((g) => g.id === e.target.value)?.platform_played ?? 'pc')
+                    setDirty(true)
+                  }}
+                >
+                  <option value="">Escolher jogo</option>
+                  {id && !game && <option value={id}>{draft.title || 'Jogo selecionado'}</option>}
+                  {games.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title} · {platforms[g.platform_played]}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <div className="ft-actions">
+              <Button variant="ghost" onClick={add} icon="add">
+                Adicionar jogo novo
+              </Button>
+            </div>
+          </div>
         )}
         {draft.id && <strong>{draft.game_title}</strong>}
         <div className="ft-pair">
-          <label>
-            Minutos
-            <Input name="min" type="number" min={0} defaultValue={draft.duration_minutes} placeholder="30" />
-          </label>
-          <div>
-            Dia
-            <DatePicker value={day} onChange={setDay} />
-          </div>
-          <label>
-            Plataforma
-            <Select value={platform} onChange={(e) => setPlatform(e.target.value as Game['platform_played'])}>
-              {choices(platforms)}
-            </Select>
-          </label>
-          <label>
-            Marco
-            <Select name="mark" defaultValue={draft.milestone ?? ''}>
-              <option value="">Sem marco</option>
-              {choices(milestones)}
-            </Select>
-          </label>
+          <Field label="Minutos">
+            {(ctrl) => <Input {...ctrl} name="min" type="number" min={0} defaultValue={draft.duration_minutes} placeholder="30" />}
+          </Field>
+          <Field label="Dia" error={dayError}>
+            {() => (
+              <DatePicker
+                value={day}
+                onChange={(v) => {
+                  setDay(v)
+                  setDayError(null)
+                  setDirty(true)
+                }}
+              />
+            )}
+          </Field>
+          <Field label="Plataforma">
+            {(ctrl) => (
+              <Select
+                {...ctrl}
+                value={platform}
+                onChange={(e) => {
+                  setPlatform(e.target.value as Game['platform_played'])
+                  setDirty(true)
+                }}
+              >
+                {choices(platforms)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Marco">
+            {(ctrl) => (
+              <Select {...ctrl} name="mark" defaultValue={draft.milestone ?? ''}>
+                <option value="">Sem marco</option>
+                {choices(milestones)}
+              </Select>
+            )}
+          </Field>
         </div>
         {draft.status && (
-          <label>
-            Status
-            <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-              {choices(statuses)}
-            </Select>
-          </label>
+          <Field label="Status">
+            {(ctrl) => (
+              <Select
+                {...ctrl}
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value)
+                  setDirty(true)
+                }}
+              >
+                {choices(statuses)}
+              </Select>
+            )}
+          </Field>
         )}
-        {draft.price != null && <span>Valor pago · R$ {draft.price.toFixed(2)}</span>}
-        {!!draft.tags?.length && <span>Tags · {draft.tags.join(', ')}</span>}
-        <RateInput value={rating} onChange={rate} />
-        <label>
-          Jogou com
-          <PeopleField names={draft.people} value={people} onChange={setPeople} onBlocking={setBlocking} />
-        </label>
-        <Textarea
-          name="notes"
-          aria-label="Anotações da sessão"
-          placeholder="Onde você parou?"
-          defaultValue={draft.notes ?? ''}
-        />
+        {draft.price != null && <span className="ft-muted">Valor pago · R$ {draft.price.toFixed(2)}</span>}
+        {!!draft.tags?.length && <span className="ft-muted">Tags · {draft.tags.join(', ')}</span>}
+        <Field label="Nota">
+          {() => (
+            <RateInput
+              value={rating}
+              onChange={(v) => {
+                rate(v)
+                setDirty(true)
+                if (formError) setFormError(null)
+              }}
+            />
+          )}
+        </Field>
+        <Field label="Jogou com">
+          {() => (
+            <PeopleField
+              names={draft.people}
+              value={people}
+              onChange={(p) => {
+                setPeople(p)
+                setDirty(true)
+              }}
+              onBlocking={setBlocking}
+            />
+          )}
+        </Field>
+        <Field label="Anotações da sessão">
+          {(ctrl) => (
+            <Textarea
+              {...ctrl}
+              name="notes"
+              placeholder="Onde você parou?"
+              defaultValue={draft.notes ?? ''}
+            />
+          )}
+        </Field>
+        {formError && (
+          <span className="ds-errmsg" role="alert">
+            {formError}
+          </span>
+        )}
         {blocking > 0 && <small>Resolva os nomes acima (escolher, cadastrar ou ignorar) para salvar.</small>}
-        <Button type="submit" variant="primary" disabled={!id || busy || blocking > 0}>
-          Salvar
-        </Button>
       </form>
     </Modal>
   )
@@ -358,6 +451,7 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
   const [started, setStarted] = useState(g.date_started ?? '')
   const [finished, setFinished] = useState(g.date_finished ?? '')
   const [rating, rate] = useState(g.rating ?? 0)
+  const [dirty, setDirty] = useState(false)
   // Quem indicou o jogo (Komi): carregado da ficha; `null` = ainda carregando (não enviar nada).
   const [original, setOriginal] = useState<PersonOption[] | null>(null)
   const [recommenders, setRecommenders] = useState<PersonOption[]>([])
@@ -376,9 +470,25 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
     }
   }, [g.id])
   return (
-    <Modal title="Editar jogo" onClose={close}>
+    <Modal
+      title="Editar jogo"
+      onClose={close}
+      dirty={dirty}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="ft-edit-form" variant="primary" disabled={busy}>
+            Salvar alterações
+          </Button>
+        </>
+      }
+    >
       <form
+        id="ft-edit-form"
         className="ft-stack"
+        onChange={() => setDirty(true)}
         onSubmit={(e) => {
           e.preventDefault()
           const data = new FormData(e.currentTarget)
@@ -419,42 +529,65 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
           run(() => patch('/' + g.id, changes), 'Jogo atualizado')
         }}
       >
-        <label>
-          Título
-          <Input name="title" required defaultValue={g.title} />
-        </label>
+        <Field label="Título">
+          {(ctrl) => <Input {...ctrl} name="title" required defaultValue={g.title} />}
+        </Field>
         <div className="ft-pair">
-          <label>
-            Status
-            <Select name="status" defaultValue={g.status}>
-              {choices(statuses)}
-            </Select>
-          </label>
-          <label>
-            Plataforma
-            <Select name="platform_played" defaultValue={g.platform_played}>
-              {choices(platforms)}
-            </Select>
-          </label>
-          <label>
-            Preço (R$)
-            <Input name="price" type="number" min="0" step="0.01" defaultValue={g.price_paid} />
-          </label>
-          <label>
-            Minutos manuais
-            <Input type="number" required name="minutes" min="0" defaultValue={g.manual_minutes ?? 0} />
-          </label>
+          <Field label="Status">
+            {(ctrl) => (
+              <Select {...ctrl} name="status" defaultValue={g.status}>
+                {choices(statuses)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Plataforma">
+            {(ctrl) => (
+              <Select {...ctrl} name="platform_played" defaultValue={g.platform_played}>
+                {choices(platforms)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Preço (R$)">
+            {(ctrl) => <Input {...ctrl} name="price" type="number" min="0" step="0.01" defaultValue={g.price_paid} />}
+          </Field>
+          <Field label="Minutos manuais">
+            {(ctrl) => <Input {...ctrl} type="number" required name="minutes" min="0" defaultValue={g.manual_minutes ?? 0} />}
+          </Field>
         </div>
-        <RateInput value={rating} onChange={rate} />
+        <Field label="Nota">
+          {() => (
+            <RateInput
+              value={rating}
+              onChange={(v) => {
+                rate(v)
+                setDirty(true)
+              }}
+            />
+          )}
+        </Field>
         <div className="ft-pair">
-          <div>
-            Comecei em
-            <DatePicker value={started} onChange={setStarted} />
-          </div>
-          <div>
-            Terminei em
-            <DatePicker value={finished} onChange={setFinished} />
-          </div>
+          <Field label="Comecei em">
+            {() => (
+              <DatePicker
+                value={started}
+                onChange={(v) => {
+                  setStarted(v)
+                  setDirty(true)
+                }}
+              />
+            )}
+          </Field>
+          <Field label="Terminei em">
+            {() => (
+              <DatePicker
+                value={finished}
+                onChange={(v) => {
+                  setFinished(v)
+                  setDirty(true)
+                }}
+              />
+            )}
+          </Field>
         </div>
         <div className="ft-actions">
           {(['liked', 'completed_100', 'via_gamepass'] as const).map((key, i) => (
@@ -464,55 +597,60 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
             </label>
           ))}
         </div>
-        <label>
-          Indicado por
-          <PeopleField value={recommenders} onChange={setRecommenders} />
-        </label>
-        <label>
-          Tags
-          <Input name="tags" placeholder="Separe por vírgulas" defaultValue={g.tags?.join(', ')} />
-        </label>
-        <label>
-          Resenha
-          <Textarea name="review" defaultValue={g.review ?? ''} />
-        </label>
-        <label>
-          Anotações
-          <Textarea name="notes" defaultValue={g.notes ?? ''} />
-        </label>
-        <label>
-          Motivo de abandono (opcional)
-          <Input name="abandon_reason" defaultValue={g.abandon_reason ?? ''} />
-        </label>
+        <Field label="Indicado por">
+          {() => (
+            <PeopleField
+              value={recommenders}
+              onChange={(p) => {
+                setRecommenders(p)
+                setDirty(true)
+              }}
+            />
+          )}
+        </Field>
+        <Field label="Tags">
+          {(ctrl) => <Input {...ctrl} name="tags" placeholder="Separe por vírgulas" defaultValue={g.tags?.join(', ')} />}
+        </Field>
+        <Field label="Resenha">
+          {(ctrl) => <Textarea {...ctrl} name="review" defaultValue={g.review ?? ''} />}
+        </Field>
+        <Field label="Anotações">
+          {(ctrl) => <Textarea {...ctrl} name="notes" defaultValue={g.notes ?? ''} />}
+        </Field>
+        <Field label="Motivo de abandono (opcional)">
+          {(ctrl) => <Input {...ctrl} name="abandon_reason" defaultValue={g.abandon_reason ?? ''} />}
+        </Field>
         <details>
           <summary>Dados do catálogo</summary>
           <div className="ft-stack">
-            <div>
-              Lançamento
-              <DatePicker value={release} onChange={setRelease} />
-              <input type="hidden" name="release_date" value={release} />
-            </div>
-            <label>
-              Capa
-              <Input name="cover_url" type="url" defaultValue={g.cover_url ?? ''} />
-            </label>
-            <label>
-              Gêneros
-              <Input name="genres" defaultValue={g.genres?.join(', ')} />
-            </label>
-            <label>
-              Estúdios
-              <Input name="developers" defaultValue={g.developers?.join(', ')} />
-            </label>
-            <label>
-              Sinopse
-              <Textarea name="overview" defaultValue={g.overview ?? ''} />
-            </label>
+            <Field label="Lançamento">
+              {() => (
+                <>
+                  <DatePicker
+                    value={release}
+                    onChange={(v) => {
+                      setRelease(v)
+                      setDirty(true)
+                    }}
+                  />
+                  <input type="hidden" name="release_date" value={release} />
+                </>
+              )}
+            </Field>
+            <Field label="Capa">
+              {(ctrl) => <Input {...ctrl} name="cover_url" type="url" defaultValue={g.cover_url ?? ''} />}
+            </Field>
+            <Field label="Gêneros">
+              {(ctrl) => <Input {...ctrl} name="genres" defaultValue={g.genres?.join(', ')} />}
+            </Field>
+            <Field label="Estúdios">
+              {(ctrl) => <Input {...ctrl} name="developers" defaultValue={g.developers?.join(', ')} />}
+            </Field>
+            <Field label="Sinopse">
+              {(ctrl) => <Textarea {...ctrl} name="overview" defaultValue={g.overview ?? ''} />}
+            </Field>
           </div>
         </details>
-        <Button type="submit" variant="primary" disabled={busy}>
-          Salvar
-        </Button>
       </form>
     </Modal>
   )

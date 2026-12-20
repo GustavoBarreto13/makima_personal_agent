@@ -9,6 +9,8 @@ Política: `legacy` só aparece aqui; `migrating` falha o lint estático; `confo
 | Agente | Status | Arte | Shell | Hero | Tema | Ícones | Coleções | Captura | Stats | Detalhe | Prefs | Atalhos | Celular |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | design | conformant | default | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| futaba | conformant | phantom | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| maomao | migrating | herbario | 🟡 | 🟡 | 🟡 | 🟡 | ⬜ | ⬜ | 🟡 | ⬜ | 🟡 | 🟡 | 🟡 |
 | makima | migrating | default | 🟡 | ⬜ | 🟡 | 🟡 | ⬜ | ⬜ | ⬜ | ⬜ | 🟡 | 🟡 | 🟡 |
 | avisos | migrating | papel | 🟡 | ⬜ | 🟡 | 🟡 | ⬜ | ⬜ | ⬜ | ⬜ | 🟡 | 🟡 | 🟡 |
 | nami | conformant | nautica | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -27,6 +29,6 @@ Política: `legacy` só aparece aqui; `migrating` falha o lint estático; `confo
 
 - nenhuma violação
 
-## Contraste (WCAG AA) — 290 pares verificados, 0 falhando
+## Contraste (WCAG AA) — 318 pares verificados, 0 falhando
 
 Cada acento de agente × tema claro/escuro. Detalhes: `npm run audit:design -- --contrast`.

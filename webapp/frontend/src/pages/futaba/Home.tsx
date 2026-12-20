@@ -7,6 +7,7 @@ import {
   QuickCapture,
   SectionHeader,
   Stars,
+  Swap,
   hueFromName,
 } from '../../design'
 import { addDaysISO, fmtNumber, fmtRelative, MONTHS_SHORT } from '../../design/core/format'
@@ -171,10 +172,20 @@ function Backlog({ items, a }: { items: Game[]; a: Actions }) {
         }
       />
       {pick && (
-        <div className="ds-card ft-actions ft-pick">
-          <strong className="ft-grow" aria-live="polite">
-            {pick.title}
-          </strong>
+        <div className="ds-card ft-actions ft-pick" aria-live="polite">
+          <div className="ft-pick-info">
+            <Swap k={pick.id}>
+              <strong>{pick.title}</strong>
+            </Swap>
+            <small>
+              {[
+                pick.hltb_main_hours ? pick.hltb_main_hours + 'h' : null,
+                pick.via_gamepass ? 'Game Pass' : platforms[pick.platform_played],
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </div>
           <Button icon="play" variant="primary" disabled={a.busy} onClick={() => playNow(a, pick)}>
             Jogar agora
           </Button>
@@ -228,7 +239,7 @@ function Activity({ home, a, date }: { home: Summary; a: Actions; date: string }
             </Button>
           }
         />
-        {!logs.length && <p>Suas sessões vão aparecer aqui.</p>}
+        {!logs.length && <p className="ft-muted">Suas sessões vão aparecer aqui.</p>}
         {logs.slice(0, 5).map((l) => (
           <button className="ft-open ft-entry" key={l.id} onClick={() => a.go('jogo/' + l.game_id)}>
             <span>
@@ -249,7 +260,7 @@ function Activity({ home, a, date }: { home: Summary; a: Actions; date: string }
       </section>
       <section className="ds-card">
         <SectionHeader title="Próximos lançamentos" />
-        {!releases.length && <p>Sem datas previstas por enquanto.</p>}
+        {!releases.length && <p className="ft-muted">Sem datas previstas por enquanto.</p>}
         {releases.map((g) => {
           const [, month, day] = (g.release_date ?? '').split('-')
           return (
@@ -419,7 +430,7 @@ export function Home(a: Actions) {
                       ))}
                     </div>
                   ) : (
-                    <p>Os jogos em andamento aparecem aqui.</p>
+                    <p className="ft-muted">Os jogos em andamento aparecem aqui.</p>
                   )}
                 </section>
               </div>
@@ -436,7 +447,7 @@ export function Home(a: Actions) {
                     <div key={x.key} className="ft-row">
                       <i className="ft-dot" style={{ background: x.color }} />
                       <span className="ft-grow">{statuses[x.key]}</span>
-                      {x.n}
+                      <span className="ft-count">{x.n}</span>
                     </div>
                   ))}
                 </section>

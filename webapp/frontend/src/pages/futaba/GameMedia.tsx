@@ -37,7 +37,7 @@ async function upload(id: string, kind: Kind, file: File) {
 }
 
 /** Uma linha do editor: prévia pequena + enviar foto, colar endereço e remover. */
-function Slot({ game: g, kind, run }: { game: Game; kind: Kind; run: Run }) {
+function Slot({ game: g, kind, run, busy }: { game: Game; kind: Kind; run: Run; busy?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [url, setUrl] = useState('')
   const current = kind === 'cover' ? g.cover_url : g.backdrop_url
@@ -48,22 +48,23 @@ function Slot({ game: g, kind, run }: { game: Game; kind: Kind; run: Run }) {
     <section className="ft-stack">
       <strong>{label}</strong>
       {kind === 'cover' ? (
-        <div style={{ maxWidth: 140 }}>
+        <div className="ft-cover-preview">
           <Cover game={g} />
         </div>
       ) : current ? (
-        <img className="ft-backdrop" alt="" src={current} />
+        <img className="ft-backdrop" loading="lazy" alt="" src={current} />
       ) : (
         <small>Sem imagem de fundo.</small>
       )}
       <div className="ft-actions">
-        <Button icon="add" onClick={() => input.current?.click()}>
+        <Button icon="add" disabled={busy} onClick={() => input.current?.click()}>
           Enviar foto
         </Button>
         {current && (
           <Button
             variant="ghost"
             icon="delete"
+            disabled={busy}
             onClick={() => run(() => remove(path, kind), `${label} removida`)}
           >
             Remover
@@ -90,7 +91,7 @@ function Slot({ game: g, kind, run }: { game: Game; kind: Kind; run: Run }) {
           onChange={(e) => setUrl(e.target.value)}
         />
         <Button
-          disabled={!/^https?:\/\//i.test(url)}
+          disabled={busy || !/^https?:\/\//i.test(url)}
           onClick={() => run(() => patch(path, { [key]: url.trim() }).then(() => setUrl('')), `${label} atualizada`)}
         >
           Usar endereço
@@ -107,12 +108,12 @@ async function remove(path: string, kind: Kind) {
 }
 
 /** Modal "Capa e fundo". O jogo vem sempre fresco do pai, que recarrega depois de cada ação. */
-export function MediaEditor({ game, run, close }: { game: Game; run: Run; close: () => void }) {
+export function MediaEditor({ game, run, busy, close }: { game: Game; run: Run; busy?: boolean; close: () => void }) {
   return (
     <Modal title="Capa e fundo" onClose={close}>
       <div className="ft-stack">
-        <Slot game={game} kind="cover" run={run} />
-        <Slot game={game} kind="backdrop" run={run} />
+        <Slot game={game} kind="cover" run={run} busy={busy} />
+        <Slot game={game} kind="backdrop" run={run} busy={busy} />
         <small>Fotos até 2 MB (JPEG, PNG ou WebP). “Buscar dados” traz de volta a capa do IGDB.</small>
       </div>
     </Modal>
@@ -120,7 +121,7 @@ export function MediaEditor({ game, run, close }: { game: Game; run: Run; close:
 }
 
 /** Modal "Trocar jogo": busca no IGDB e religa a ficha ao título escolhido, sem tocar em nota, sessões ou texto. */
-export function MatchPicker({ game, run, close }: { game: Game; run: Run; close: () => void }) {
+export function MatchPicker({ game, run, busy, close }: { game: Game; run: Run; busy?: boolean; close: () => void }) {
   const [q, setQ] = useState(game.title)
   const [results, setResults] = useState<Search[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -143,15 +144,15 @@ export function MatchPicker({ game, run, close }: { game: Game; run: Run; close:
           Escolha o título certo do IGDB. Capa, sinopse, estúdios e datas mudam; sua nota, sessões, resenha e anotações ficam.
         </small>
         <form
-          className="ft-actions"
+          className="ft-row"
           onSubmit={(e) => {
             e.preventDefault()
             void search()
           }}
         >
           <Input aria-label="Buscar no IGDB" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Button type="submit" variant="primary" disabled={loading}>
-            Buscar
+          <Button type="submit" variant="primary" disabled={!q.trim() || loading}>
+            {loading ? 'Buscando…' : 'Buscar'}
           </Button>
         </form>
         {loading ? (
@@ -161,12 +162,13 @@ export function MatchPicker({ game, run, close }: { game: Game; run: Run; close:
         ) : (
           results?.map((r) => (
             <div key={r.igdb_id} className="ft-row">
+              {r.cover_url && <img className="ft-thumb" loading="lazy" src={r.cover_url} alt="" />}
               <span className="ft-grow">
                 <strong>{r.title}</strong>
-                <small> {r.release_year ?? ''}</small>
+                {r.release_year ? <small>{r.release_year}</small> : null}
               </span>
               <Button
-                disabled={r.local_id === game.id}
+                disabled={busy || r.local_id === game.id}
                 onClick={() => run(() => post('/' + encodeURIComponent(game.id) + '/match', { igdb_id: r.igdb_id }), 'Jogo trocado', close)}
               >
                 {r.local_id === game.id ? 'Atual' : 'Usar este'}
