@@ -28,7 +28,7 @@ export function ItemMentions({ agent, type, id }: { agent: string; type: string;
       <ul className="kr-mentions-list">
         {items.map((m) => (
           <li key={m.id}>
-            <button type="button" className="kr-mentions-btn" onClick={() => navigate(`/kurisu#nota/${encodeURIComponent(m.id)}`)}>
+            <button type="button" className="kr-mentions-btn" onClick={() => navigate(`/kurisu/nota/${encodeURIComponent(m.id)}`)}>
               <Icon name="journal" size={14} />
               <span className="kr-mentions-name">{m.title}</span>
               {m.folder && <span className="kr-mentions-folder ds-mono">{m.folder}</span>}

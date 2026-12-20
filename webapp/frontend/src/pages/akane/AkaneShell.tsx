@@ -1,5 +1,5 @@
 // Akane · Filmes — shell sobre o AppShell do Design System.
-// Guarda a rota por hash (/movies-next#diario), os locais de assistir e as ações comuns (logar, navegar),
+// Guarda a rota por URL limpa (/akane/diario), os locais de assistir e as ações comuns (logar, navegar),
 // que as telas leem pelo contexto.
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
@@ -10,7 +10,7 @@ import type { CaptureResult } from '../../design/core/capture'
 import { todayISO } from '../../design/core/format'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, Button, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { akaneApi } from './akaneApi'
 import { LogForm } from './components/LogForm'
 import { ScreenBoundary } from './components/ScreenBoundary'
@@ -65,13 +65,14 @@ const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'noir', la
 // Estado do formulário de logar filme: rascunho inicial, resultados do TMDB já buscados e pendências a mostrar.
 interface LogState { initial: LogDraft; results: TmdbResult[]; issues?: CaptureIssues }
 
-// Raiz da Akane: guarda a rota por hash, os locais de assistir e as ações de logar, e entrega tudo às telas pelo contexto.
+// Raiz da Akane: guarda a rota pela URL limpa, os locais de assistir e as ações de logar, e entrega tudo às telas pelo contexto.
 export function AkaneShell() {
   const navigate = useNavigate()
   // "Hoje" pelo fuso local do navegador (toISOString erraria o dia após as 21h em UTC-3).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<AkanePrefs>('akane', { art: AGENT.art ?? 'noir', layout: 'grid', yearlyGoal: 60 })
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  const { sub, goto: gotoSub } = useShellRoute('/akane') // rota limpa: /akane/<tela>
+  const route = useMemo<Route>(() => routeFromHash(sub), [sub]) // tela atual, derivada da URL
   // `rev` sobe a cada gravação; as buscas das telas dependem dele, então incrementar recarrega os dados.
   const [rev, setRev] = useState(0)
   const [locations, setLocations] = useState<WatchLocation[]>([])
@@ -79,12 +80,6 @@ export function AkaneShell() {
   const [syncing, setSyncing] = useState(false)
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
-
-  useEffect(() => {
-    const onHash = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [])
 
   // Locais de assistir: recarregam a cada gravação (um novo local pode ter nascido). Falhar não trava nada:
   // a linha rápida só deixa de reconhecer "@local" e abre o formulário.
@@ -94,12 +89,11 @@ export function AkaneShell() {
     return () => { live = false }
   }, [rev])
 
-  // Navega trocando o hash sem empilhar histórico (replaceState); aceita só o id da tela ou uma rota completa.
+  // Navega trocando a URL sem empilhar histórico (replace); aceita só o id da tela ou uma rota completa.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
-    setRoute(next)
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}#${hashFor(next)}`)
-  }, [])
+    gotoSub(hashFor(next), true)
+  }, [gotoSub])
 
   // Grava a sessão e mostra aviso com Desfazer; o erro sobe para quem chamou tratar.
   const save = useCallback(async (draft: LogDraft) => {
@@ -117,24 +111,19 @@ export function AkaneShell() {
     setLog({ initial: open.film ? { ...base, film: open.film, title: open.film.title } : base, results: [] })
   }, [today])
 
-  // "Compartilhar → Makima" (makima://akane/compartilhar/<busca> → #compartilhar/<busca>): abre o registro de filme já buscando o
-  // item compartilhado e limpa o hash, para não reabrir ao voltar ou recarregar.
+  // "Compartilhar → Makima" (makima://akane/compartilhar/<busca> → /akane/compartilhar/<busca>): abre o registro de filme já buscando o
+  // item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    const run = () => {
-      const m = window.location.hash.replace(/^#/, '').match(/^compartilhar\/([\w-]+)$/)
-      if (!m) return
-      window.history.replaceState(window.history.state, '', window.location.pathname)
-      const busca = m[1].replace(/-/g, ' ')
-      void (async () => {
-        let results: TmdbResult[] = []
-        try { results = (await akaneApi.tmdbSearch(busca)).results } catch { /* sem TMDB: o formulário deixa buscar de novo */ }
-        setLog({ initial: { ...emptyDraft(today), title: busca }, results })
-      })()
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [today])
+    const m = sub.match(/^compartilhar\/([\w-]+)$/)
+    if (!m) return
+    gotoSub('', true)
+    const busca = m[1].replace(/-/g, ' ')
+    void (async () => {
+      let results: TmdbResult[] = []
+      try { results = (await akaneApi.tmdbSearch(busca)).results } catch { /* sem TMDB: o formulário deixa buscar de novo */ }
+      setLog({ initial: { ...emptyDraft(today), title: busca }, results })
+    })()
+  }, [sub, gotoSub, today])
 
   // Linha rápida: monta o rascunho, procura o filme no TMDB e só salva direto se tiver certeza do filme e nada faltar;
   // do contrário abre o formulário para a pessoa conferir (evita gravar o filme errado). Devolve false se não há título.
@@ -177,7 +166,7 @@ export function AkaneShell() {
     home: () => <Home />, diary: () => <Diary />, films: () => <Films />, watchlist: () => <Watchlist />,
     lists: () => <Lists />, tags: () => <Tags />, stats: () => <Stats />,
   }
-  // Filme aberto (#filme/<id>) e lista aberta (#lista/<id>) ficam na URL; senão vale a tela do menu.
+  // Filme aberto (/akane/filme/<id>) e lista aberta (/akane/lista/<id>) ficam na URL; senão vale a tela do menu.
   const body = route.movieId ? <MovieDetail id={route.movieId} /> : route.listId ? <ListDetail id={route.listId} /> : SCREENS[route.view]()
 
   return (

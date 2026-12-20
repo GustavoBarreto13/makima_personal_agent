@@ -504,7 +504,7 @@ describe('AppShell', () => {
     expect(document.activeElement).toBe(btn)
     await userEvent.click(btn)
     await userEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Kaguya/ }))
-    expect(onGo).toHaveBeenCalledWith('/tasks', expect.objectContaining({ id: 'kaguya' }))
+    expect(onGo).toHaveBeenCalledWith('/kaguya', expect.objectContaining({ id: 'kaguya' }))
     expect(screen.queryByRole('menu')).toBeNull()
   })
   it('atalhos: N aciona o CTA, mas não dentro de um campo; g + t navega', async () => {
@@ -532,7 +532,7 @@ describe('AppShell', () => {
     // anteriores podia selecionar outra linha — então fixamos a seleção antes do Enter.
     await userEvent.hover(opt)
     await userEvent.keyboard('{Enter}')
-    expect(onGo).toHaveBeenCalledWith('/tasks', expect.objectContaining({ id: 'kaguya' }))
+    expect(onGo).toHaveBeenCalledWith('/kaguya', expect.objectContaining({ id: 'kaguya' }))
     expect(screen.queryByRole('dialog', { name: 'Paleta de comandos' })).toBeNull()
     await userEvent.keyboard('{Control>}k{/Control}{Escape}')
     expect(screen.queryByRole('dialog', { name: 'Paleta de comandos' })).toBeNull()

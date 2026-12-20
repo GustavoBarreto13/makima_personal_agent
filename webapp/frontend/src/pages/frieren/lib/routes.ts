@@ -1,4 +1,4 @@
-// Rotas por hash (/books#diario, /books#livro/<id>). A tela e o item aberto vivem na URL, então o
+// Rotas por URL limpa (/frieren/diario, /frieren/livro/<id>; #hash antigo é convertido pelo useShellRoute). A tela e o item aberto vivem na URL, então o
 // Voltar do navegador, links salvos e o recarregar da página funcionam (o shell antigo guardava a tela
 // só na memória: recarregar sempre voltava ao Início).
 

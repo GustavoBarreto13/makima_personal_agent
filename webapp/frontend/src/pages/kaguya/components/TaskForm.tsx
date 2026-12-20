@@ -277,7 +277,7 @@ export function TaskForm({ value: v, task, wide = true, targets, change, create,
                   )
                 if (href.startsWith('komi:'))
                   return (
-                    <a className="kn-mention" href={'/people#pessoa/' + href.slice(5)}>
+                    <a className="kn-mention" href={'/komi/pessoa/' + href.slice(5)}>
                       {children}
                     </a>
                   )

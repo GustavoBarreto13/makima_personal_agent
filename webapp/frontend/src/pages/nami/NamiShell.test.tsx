@@ -3,7 +3,7 @@
 // Cobre o que mais importa para o uso: lançar pela linha rápida (e desfazer), pessoa nunca salva direto,
 // pagar conta/fatura, validação do formulário e o primeiro uso sem contas.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -69,7 +69,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 
 const open = async () => {
   const user = userEvent.setup()
-  render(<MemoryRouter><NamiShell /></MemoryRouter>)
+  render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
   await screen.findAllByText(/1\.769,50/)        // o hero com o "livre pra gastar" (e a legenda da barra) apareceu
   return user
 }
@@ -89,13 +89,13 @@ describe('Início', () => {
   it('primeiro uso, sem contas: convida a cadastrar a primeira', async () => {
     api.getAccounts.mockResolvedValue({ accounts: [] })
     api.getCards.mockResolvedValue({ cards: [] })
-    render(<MemoryRouter><NamiShell /></MemoryRouter>)
+    render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
     expect(await screen.findByText('Comece cadastrando uma conta')).toBeTruthy()
   })
 
   it('erro ao carregar mostra o estado de erro com "Tentar de novo"', async () => {
     api.getPlan.mockRejectedValue(new Error('offline'))
-    render(<MemoryRouter><NamiShell /></MemoryRouter>)
+    render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
   })
 })
@@ -244,13 +244,13 @@ describe('pagar', () => {
 describe('navegação', () => {
   it('abre direto na tela pedida pelo hash (#lancamentos)', async () => {
     window.location.hash = '#lancamentos'
-    render(<MemoryRouter><NamiShell /></MemoryRouter>)
+    render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
     expect(await screen.findByRole('heading', { level: 1, name: 'Lançamentos' })).toBeTruthy()
   })
 
   it('o modo privacidade esconde os valores', async () => {
     localStorage.setItem('ds:prefs:nami', JSON.stringify({ hide: true, lastSource: '', art: 'default' }))
-    render(<MemoryRouter><NamiShell /></MemoryRouter>)
+    render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
     await screen.findAllByText(/R\$ •••••/)
     expect(screen.queryAllByText(/1\.769,50/)).toHaveLength(0)
   })

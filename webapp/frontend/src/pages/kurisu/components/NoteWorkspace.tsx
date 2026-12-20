@@ -331,7 +331,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
       else toast('Esse link não abre daqui.', { tone: 'info' })
     },
-    onOpenPerson: (id) => openHref(`/people#pessoa/${encodeURIComponent(id)}`),
+    onOpenPerson: (id) => openHref(`/komi/pessoa/${encodeURIComponent(id)}`),
     onOpenRef: (agent, type, id) => openHref(refDeepLink(agent, type, id)),
     attachment: openAttachment,
     embedInfo: async (target) => {

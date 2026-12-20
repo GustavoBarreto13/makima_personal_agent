@@ -88,7 +88,7 @@ function PersonView({ personKey }: { personKey: string }) {
           <p className="vl-muted">{pluralize(count, 'momento', 'momentos')} no diário{isName ? ' · menção antiga, sem vínculo na Komi' : ''}</p>
         </div>
         <span className="vl-spacer" />
-        {!isName && <Button icon="person" onClick={() => v.openLink(`/people#pessoa/${personKey}`)}>Abrir na Komi</Button>}
+        {!isName && <Button icon="person" onClick={() => v.openLink(`/komi/pessoa/${personKey}`)}>Abrir na Komi</Button>}
         <Button variant="ghost" icon="mail" onClick={() => v.goto({ view: 'letters' })}>Cartas</Button>
         {!isName && <Button variant="ghost" icon="quote" onClick={() => v.goto({ view: 'unsaid', newUnsaid: true, unsaidPerson: personKey })}>Registrar um não dito</Button>}
       </header>

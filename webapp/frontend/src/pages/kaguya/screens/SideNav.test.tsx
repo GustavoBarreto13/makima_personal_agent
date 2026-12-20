@@ -2,7 +2,7 @@
 // Barra lateral: grupos que recolhem (e lembram), o nome do grupo abre o quadro, grupos sem listas aparecem, a lista mostra
 // o ícone próprio e não existe mais o item “Visão do grupo”.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -43,7 +43,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async () => {
   window.location.hash = '#hoje'
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   await within(screen.getByRole('navigation', { name: 'Seções' })).findByText('Solta')
   return user
 }

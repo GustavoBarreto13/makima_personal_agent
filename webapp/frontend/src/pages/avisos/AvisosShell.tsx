@@ -1,12 +1,12 @@
 // Central de Avisos — tudo que os agentes enviam (digests, lembretes, alertas, newsletters), para ler com calma.
-// Sobre o AppShell do Design System, arte "Papel de carta" por padrão. Rota `/avisos`; as telas vivem no hash
-// (#notificacoes, #newsletters — cada uma com /lidas —, #arquivadas, #canais, #remetentes) e a leitura em
-// #<aba>[/lidas]/ler/<id> (spec 078). Notificações e Newsletters são espaços separados; Arquivadas reúne os dois.
+// Sobre o AppShell do Design System, arte "Papel de carta" por padrão. Rota `/avisos`; as telas vivem na URL limpa
+// (/avisos/notificacoes, /avisos/newsletters — cada uma com /lidas —, /avisos/arquivadas, /avisos/canais, /avisos/remetentes) e a leitura em
+// /avisos/<aba>[/lidas]/ler/<id> (spec 078). Notificações e Newsletters são espaços separados; Arquivadas reúne os dois.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, DEFAULT_READER_PREFS, ReaderFontChoice, SettingRow, toast, usePrefs, type NavGroup, type ReaderPrefs } from '../../design'
+import { AppShell, useShellRoute, DEFAULT_READER_PREFS, ReaderFontChoice, SettingRow, toast, usePrefs, type NavGroup, type ReaderPrefs } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
@@ -42,35 +42,22 @@ const TITLES: Record<View, [string, string]> = {
 // Telas de lista (com abas lidas/não lidas e leitura) × telas de configuração (canais, remetentes).
 const isList = (v: View): v is ListView => v === 'notifications' || v === 'newsletters' || v === 'archived'
 
-/** Shell da Central de Avisos: a rota vive no hash (`#notificacoes`, `#newsletters/lidas/ler/<id>`…). */
+/** Shell da Central de Avisos: a rota vive na URL limpa (`/avisos/notificacoes`, `/avisos/newsletters/lidas/ler/<id>`…). */
 export function AvisosShell() {
   useDocumentTitle('Avisos · Makima', AGENT_TABS.makima.icon)
   const navigate = useNavigate()
   const [prefs, setPrefs] = usePrefs<AvisosPrefs>('avisos', DEFAULT_PREFS)
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  const { sub, goto: gotoSub } = useShellRoute('/avisos')
+  const route = useMemo<Route>(() => routeFromHash(sub), [sub])
   const [rev, setRev] = useState(0)
   // Contadores do sino e da aba Newsletters (atualizam quando algo muda, via `notifyChanged`).
   const { total, newsletters } = useUnreadCount()
 
-  // Voltar/avançar do navegador e links com # trocam a tela sem recarregar a página.
-  useEffect(() => {
-    const on = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', on)
-    window.addEventListener('popstate', on)
-    return () => { window.removeEventListener('hashchange', on); window.removeEventListener('popstate', on) }
-  }, [])
-
   // `replace` troca a entrada do histórico (usado ao abrir/fechar a leitura, para o voltar não passar por estados intermediários).
   const goto = useCallback((to: Route, replace = false) => {
-    setRoute(to)
-    const hash = `#${hashFor(to)}`
-    if (window.location.hash !== hash) {
-      const url = `${window.location.pathname}${hash}`
-      if (replace) window.history.replaceState(window.history.state, '', url)
-      else window.history.pushState(window.history.state, '', url)
-    }
+    gotoSub(hashFor(to), replace)
     window.scrollTo?.({ top: 0 })
-  }, [])
+  }, [gotoSub])
 
   // Mescla só o que mudou nas preferências de leitura, mantendo o resto.
   const onReader = useCallback((patch: Partial<ReaderPrefs>) => setPrefs({ reader: { ...prefs.reader, ...patch } }), [prefs.reader, setPrefs])

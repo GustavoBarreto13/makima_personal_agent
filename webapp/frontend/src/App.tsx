@@ -4,7 +4,7 @@
 // Se autenticado, renderiza o layout completo com sidebar e as rotas de cada página.
 
 import { Suspense, lazy, useEffect, useState } from 'react'  // Hooks do React: efeito colateral, estado local e carregamento sob demanda
-import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom'  // Roteamento de páginas SPA
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'  // Roteamento de páginas SPA
 
 import Login         from './pages/Login'               // Tela de login com botão "Entrar com Google"
 import { FrierenShell } from './pages/frieren/FrierenShell'  // Shell de livros (Frieren, no Design System desde a spec 073)
@@ -29,6 +29,7 @@ import { ShellExtrasProvider } from './design'                     // Itens glob
 const KurisuShell = lazy(() => import('./pages/kurisu/KurisuShell').then((m) => ({ default: m.KurisuShell })))
 const DesignShell = lazy(() => import('./pages/design/DesignShell').then((m) => ({ default: m.DesignShell })))
 
+import { ExactRedirect, LEGACY_EXACT, LEGACY_PREFIXES, LegacyRedirect } from './lib/legacyRoutes' // Endereços antigos → rotas por nome do agente
 import { ApiError, api } from './lib/api'                        // Wrapper de fetch com cookie de sessão automático
 import { checkSession } from './pwa/session'             // Sessão que entende "sem conexão" (PWA/app)
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
@@ -42,12 +43,6 @@ import { NativeBridge } from './native/NativeBridge'    // Deep links, botão vo
 interface User {
   email: string  // Email da conta Google autenticada
   name: string   // Nome completo da conta Google
-}
-
-/** /tasks-next → /tasks levando o hash junto (#lista/12, #kanban/3…); o Navigate puro o descartaria. */
-function TasksNextRedirect() {
-  const { hash } = useLocation()
-  return <Navigate to={{ pathname: '/tasks', hash }} replace />
 }
 
 function App() {
@@ -144,70 +139,36 @@ function App() {
       {/* O sino de avisos aparece na topbar de todo AppShell, sem cada shell conhecê-lo. */}
       <ShellExtrasProvider extra={<NotificationBell />}>
       <Routes>
-        {/* Frieren (livros) sobre o AppShell do Design System; a tela e o livro aberto vivem no hash (#livro/<id>). */}
-        <Route path="/books/*" element={<FrierenShell />} />
-        {/* A prévia /books-next virou o shell oficial (spec 073): quem tinha o link salvo cai em /books. */}
-        <Route path="/books-next/*" element={<Navigate to="/books" replace />} />
-
-        {/* Violet · Diário tem seu próprio shell com sidebar e tokens OKLCH isolados. */}
-        <Route path="/journal/*" element={<VioletShell />} />
-
-        {/* Nami (redesign) tem seu próprio shell com sidebar temática, tweaks e navegação por hash.
-            Deve vir ANTES da rota /* para não ser capturado pelo catch-all. */}
+        {/* Rotas canônicas por nome do agente (/frieren, /kaguya…). A tela e o item aberto vivem no caminho
+            (/frieren/livro/12); o #hash antigo é convertido pelo useShellRoute. Todas antes do catch-all. */}
+        <Route path="/frieren/*" element={<FrierenShell />} />
+        <Route path="/violet/*" element={<VioletShell />} />
         <Route path="/nami/*" element={<NamiShell />} />
-
-        {/* Kaguya · Tarefas — shell próprio com sidebar do domínio e navegação por estado.
-            Antes do catch-all /* para o shell assumir as sub-rotas de /tasks. */}
-        <Route path="/tasks/*" element={<KaguyaShell />} />
-        {/* A prévia /tasks-next virou o shell oficial (spec 075): quem tinha o link salvo cai em /tasks, mantendo a tela (#hash). */}
-        <Route path="/tasks-next/*" element={<TasksNextRedirect />} />
-
-        {/* Akane · Filmes — cinemateca pessoal estilo Letterboxd (spec 015).
-            Antes do catch-all /* para o shell assumir as sub-rotas de /movies. */}
-        <Route path="/movies/*" element={<AkaneShell />} />
-        {/* A prévia /movies-next virou o shell oficial (spec 072): quem tinha o link salvo cai em /movies. */}
-        <Route path="/movies-next/*" element={<Navigate to="/movies" replace />} />
-
-        {/* Marin · Animes — catálogo de animes com sync MAL e diário de episódios (spec 021).
-            Antes do catch-all /* para o shell assumir as sub-rotas de /animes. */}
-        <Route path="/animes/*" element={<MarinShell />} />
-
-        <Route path="/games/*" element={<FutabaShell />} />
+        <Route path="/kaguya/*" element={<KaguyaShell />} />
+        <Route path="/akane/*" element={<AkaneShell />} />
+        <Route path="/marin/*" element={<MarinShell />} />
+        <Route path="/futaba/*" element={<FutabaShell />} />
         <Route path="/maomao/*" element={<MaomaoShell />} />
-        {/* Mai · Séries de TV — catálogo com TMDB e diário de episódios (spec 022).
-            Antes do catch-all /* para o shell assumir as sub-rotas de /series. */}
-        <Route path="/series/*" element={<MaiShell />} />
-
-        {/* Komi · Pessoas — identidade canônica de pessoas e contatos (spec 014).
-            Antes do catch-all /* para o shell assumir as sub-rotas de /people. */}
-        <Route path="/people/*" element={<KomiShell />} />
-        {/* Kurisu · Caderno — notas em Markdown (spec 080). Antes do catch-all /*. */}
+        <Route path="/mai/*" element={<MaiShell />} />
+        <Route path="/komi/*" element={<KomiShell />} />
+        {/* Kurisu · Caderno — notas em Markdown (spec 080). */}
         <Route path="/kurisu/*" element={<Suspense fallback={null}><KurisuShell /></Suspense>} />
-
-        {/* Yato · Viagens — roteiro, dossiê de mobilidade e orçamento (spec 066).
-            Antes do catch-all /* para o shell assumir as sub-rotas de /travel. */}
-        <Route path="/travel/*" element={<YatoShell />} />
-
-        {/* Design System Makima — página de referência (tokens, componentes, estados) com agente fictício.
-            Antes do catch-all /* para não ser capturada por ele. */}
-        <Route path="/design" element={<Suspense fallback={null}><DesignShell /></Suspense>} />
-
-        {/* Central de Avisos (spec 078) — tela por hash (#notificacoes, #newsletters, #canais, #notificacoes/ler/12).
-            Antes do catch-all para o shell assumir as sub-rotas de /avisos. */}
+        <Route path="/yato/*" element={<YatoShell />} />
+        {/* Central de Avisos (spec 078) — /avisos/notificacoes, /avisos/newsletters, /avisos/notificacoes/ler/12… */}
         <Route path="/avisos/*" element={<AvisosShell />} />
 
-        {/* Makima · Hub — Centro de Controle em tela cheia (spec 023).
-            Rota exata `/`, renderizada SEM o Layout/sidebar global. Deve vir
-            antes do catch-all /* para não ser capturada por ele. */}
+        {/* Design System Makima — página de referência (tokens, componentes, estados) com agente fictício. */}
+        <Route path="/design" element={<Suspense fallback={null}><DesignShell /></Suspense>} />
+
+        {/* Makima · Hub — Centro de Controle em tela cheia (spec 023). Rota exata `/`. */}
         <Route path="/" element={<MakimaShell />} />
 
-        {/* Endereços antigos das finanças (antes da nova Nami): levam à tela equivalente, para não quebrar atalhos salvos. */}
-        <Route path="/transactions" element={<Navigate to="/nami#lancamentos" replace />} />
-        <Route path="/accounts" element={<Navigate to="/nami#contas" replace />} />
-        <Route path="/cards" element={<Navigate to="/nami#cartoes" replace />} />
-        <Route path="/loans" element={<Navigate to="/nami#emprestimos" replace />} />
-        <Route path="/budgets" element={<Navigate to="/nami#orcamentos" replace />} />
-        <Route path="/subscriptions" element={<Navigate to="/nami#recorrentes" replace />} />
+        {/* Endereços antigos (/books, /tasks, /journal…): levam à rota nova mantendo subcaminho, ?query e #hash. */}
+        {LEGACY_PREFIXES.map((r) => (
+          <Route key={r.from} path={`${r.from}/*`} element={<LegacyRedirect from={r.from} to={r.to} bookNumbers={r.bookNumbers} />} />
+        ))}
+        {/* Endereços antigos das finanças (antes da nova Nami): levam à tela equivalente. */}
+        {LEGACY_EXACT.map((r) => <Route key={r.from} path={r.from} element={<ExactRedirect to={r.to} />} />)}
 
         {/* Qualquer outro endereço volta para o Hub. */}
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -2,7 +2,7 @@
 // As telas da Nami (cartões, recorrentes, resumo, contas, orçamentos, parcelamentos, empréstimos, lista de compras)
 // pelo shell de verdade, com a API simulada: o que o usuário vê e o que cada ação manda para o servidor.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = (hash: string) => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><NamiShell /></MemoryRouter>)
+  render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
   return user
 }
 const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name })

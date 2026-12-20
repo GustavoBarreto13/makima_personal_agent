@@ -158,7 +158,7 @@ export function TodayView({ day, open, run, rev }: Actions & { day: string; rev:
       {data.suggestions.hide_heavy && (
         <p className="mm-soft mm-note">
           Hoje vale o leve e o macio: caldo, arroz bem cozido, purê. Poucas garfadas já são cuidado.{' '}
-          <Button size="sm" variant="ghost" icon="food" onClick={() => navigate('/maomao#receitas')}>
+          <Button size="sm" variant="ghost" icon="food" onClick={() => navigate('/maomao/receitas')}>
             Ver resgate e freezer
           </Button>
         </p>

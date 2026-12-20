@@ -194,7 +194,7 @@ it('sem receitas, oferece carregar a base da nutri com 1 toque', async () => {
   http.get.mockImplementation(async (path: string) => (path.includes('/freezer') ? { items: [], low_safe_alerts: [] } : { recipes: [] }))
   http.post.mockResolvedValue({ status: 'ok', inserted: 22 })
   render(
-    <MemoryRouter initialEntries={['/maomao#receitas']}>
+    <MemoryRouter initialEntries={['/maomao/receitas']}>
       <MaomaoShell />
     </MemoryRouter>,
   )
@@ -578,7 +578,7 @@ it('Relatório com erro oferece "Tentar de novo"', async () => {
     if (path.includes('/experiments')) return experiments
     return statsData
   })
-  render(<MemoryRouter initialEntries={['/maomao#padroes']}><MaomaoShell /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/maomao/padroes']}><MaomaoShell /></MemoryRouter>)
   const u2 = userEvent.setup()
   await u2.click(await screen.findByRole('button', { name: 'Relatório de consulta' }))
   expect(await screen.findByText('Não consegui montar o relatório')).toBeTruthy()

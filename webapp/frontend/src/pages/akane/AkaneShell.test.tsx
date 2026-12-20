@@ -3,7 +3,7 @@
 // Cobre o que mais importa para o uso: logar pela linha rápida (e desfazer), dúvida/pessoa/local abrem o
 // formulário, Diário (excluir com desfazer, reordenar o dia), Filmes e os estados da tela.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -71,7 +71,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 
 const open = async () => {
   const user = userEvent.setup()
-  render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+  render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
   await screen.findByText('Cinemateca de Akane')
   return user
 }
@@ -128,13 +128,13 @@ describe('Início', () => {
 
   it('primeiro uso: convida a logar o primeiro filme', async () => {
     api.home.mockResolvedValue(EMPTY_HOME)
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByText('Sua cinemateca começa aqui')).toBeTruthy()
   })
 
   it('erro ao carregar mostra o estado de erro com "Tentar de novo"', async () => {
     api.home.mockRejectedValue(new Error('offline'))
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
   })
 })
@@ -259,7 +259,7 @@ describe('Diário', () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dA', 'Duna', { rating: 5 })] })
     const user = userEvent.setup()
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     await screen.findByText('Duna')
     await user.click(screen.getByRole('button', { name: 'Excluir sessão de Duna' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
@@ -272,7 +272,7 @@ describe('Diário', () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dA', 'Duna'), ENTRY('dB', 'Her')] })
     const user = userEvent.setup()
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     await screen.findByText('Duna')
     await user.click(screen.getByRole('button', { name: 'Descer Duna na ordem do dia' }))
     await waitFor(() => expect(api.reorderDiary).toHaveBeenCalledWith('2026-10-02', ['dA', 'dB']))
@@ -281,7 +281,7 @@ describe('Diário', () => {
   it('uma sessão sozinha no dia não mostra subir/descer', async () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dA', 'Duna')] })
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     await screen.findByText('Duna')
     expect(screen.queryByRole('button', { name: /na ordem do dia/ })).toBeNull()
   })
@@ -289,7 +289,7 @@ describe('Diário', () => {
   it('agrupa por mês com dia grande e dia da semana, e mostra a resenha em itálico', async () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dA', 'Duna', { review: 'Visualmente deslumbrante', watched_date: '2026-10-02' }), ENTRY('dB', 'Her', { watched_date: '2026-09-12' })] })
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     await screen.findByText('Duna')
     expect(screen.getByText('Outubro')).toBeTruthy()
     expect(screen.getByText('Setembro')).toBeTruthy()
@@ -301,7 +301,7 @@ describe('Diário', () => {
   it('local e companhia aparecem como chips na linha', async () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dA', 'Duna', { watch_location: { id: 'l1', name: 'Cinemark', kind: 'cinema' }, companions: [{ id: 'p1', name: 'Ana' }], rewatch: true })] })
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     await screen.findByText('Duna')
     expect(screen.getByText('Cinemark')).toBeTruthy()
     expect(screen.getByText('Ana')).toBeTruthy()
@@ -311,7 +311,7 @@ describe('Diário', () => {
   it('diário vazio convida a logar', async () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [] })
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByText('O diário está vazio')).toBeTruthy()
   })
 })
@@ -319,20 +319,20 @@ describe('Diário', () => {
 describe('Filmes e Quero ver', () => {
   it('Filmes mostra o catálogo; o hash #quero-ver abre só a watchlist', async () => {
     window.location.hash = '#filmes'
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByText('Duna')).toBeTruthy()
     expect(document.querySelector('.ds-grid-poster')).toBeTruthy()          // capas retangulares, não faixas
     expect(document.querySelectorAll('.ds-cover-poster').length).toBe(2)
     cleanup()
     window.location.hash = '#quero-ver'
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByText('Paprika')).toBeTruthy()
     expect(screen.queryByText('Duna')).toBeNull()
   })
 
   it('abre direto na tela pedida pelo hash', async () => {
     window.location.hash = '#diario'
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByRole('heading', { level: 1, name: 'Diário' })).toBeTruthy()
   })
 })

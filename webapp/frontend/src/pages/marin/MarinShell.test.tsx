@@ -4,7 +4,7 @@
 // a fila vira "assistindo" ao logar, Diário (excluir com desfazer), Lançamentos, adicionar anime, favoritos
 // (inclusive a migração do navegador) e os estados da tela.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -76,7 +76,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 
 const open = async () => {
   const user = userEvent.setup()
-  render(<MemoryRouter><MarinShell /></MemoryRouter>)
+  render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
   await screen.findByText(/Catálogo da Marin/)
   return user
 }
@@ -112,13 +112,13 @@ describe('Início', () => {
 
   it('primeiro uso: convida a adicionar o primeiro anime', async () => {
     api.home.mockResolvedValue(EMPTY_HOME)
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('Seu catálogo começa aqui')).toBeTruthy()
   })
 
   it('erro ao carregar mostra o estado de erro com "Tentar de novo"', async () => {
     api.home.mockRejectedValue(new Error('offline'))
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
   })
 })
@@ -204,7 +204,7 @@ describe('Diário', () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue([LOG('dA', 'Duna')])
     const user = userEvent.setup()
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     await screen.findByText('Duna')
     await user.click(screen.getByRole('button', { name: 'Excluir sessão de Duna' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
@@ -216,7 +216,7 @@ describe('Diário', () => {
   it('agrupa por mês, com dia grande, dia da semana, episódios e nota do MAL', async () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue([LOG('dA', 'Duna', { notes: 'Visualmente deslumbrante' }), LOG('dB', 'Her', { watched_date: '2026-09-12' })])
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     await screen.findByText('Duna')
     expect(screen.getByText('Outubro')).toBeTruthy()
     expect(screen.getByText('Setembro')).toBeTruthy()
@@ -229,7 +229,7 @@ describe('Diário', () => {
 
   it('diário vazio convida a logar', async () => {
     window.location.hash = '#diario'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('O diário está vazio')).toBeTruthy()
   })
 })
@@ -237,12 +237,12 @@ describe('Diário', () => {
 describe('Catálogo e Quero assistir', () => {
   it('Catálogo mostra todos; o hash #quero-ver abre só a fila, com "Começar"', async () => {
     window.location.hash = '#catalogo'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('Dungeon Meshi')).toBeTruthy()
     expect(document.querySelector('.ds-grid-poster')).toBeTruthy()
     cleanup()
     window.location.hash = '#quero-ver'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('Mushishi')).toBeTruthy()
     expect(screen.queryByText('Dungeon Meshi')).toBeNull()
     expect(screen.getByText(/~26 episódios na fila/)).toBeTruthy()
@@ -252,7 +252,7 @@ describe('Catálogo e Quero assistir', () => {
     window.location.hash = '#quero-ver'
     localStorage.setItem('ds:prefs:marin', JSON.stringify({ art: 'neon', layout: 'list', density: 'medium', sort: 'updated' }))
     const user = userEvent.setup()
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     await screen.findByText('Mushishi')
     await user.click(screen.getByRole('button', { name: 'Começar' }))
     const dialog = await screen.findByRole('dialog', { name: 'Logar episódio' })
@@ -275,7 +275,7 @@ describe('Lançamentos', () => {
       { animeId: 'a1', title: 'Frieren', poster: null, episode: 12, episodeTitle: 'Aura', date: TODAY, at: null },
     ])
     const user = userEvent.setup()
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('Hoje')).toBeTruthy()
     expect(screen.getByText('Novo ep')).toBeTruthy()
     expect(screen.getByText('Ep 12 · Aura')).toBeTruthy()
@@ -286,7 +286,7 @@ describe('Lançamentos', () => {
 
   it('sem episódios nos próximos dias, explica', async () => {
     window.location.hash = '#lancamentos'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('Nenhum episódio nos próximos 14 dias')).toBeTruthy()
   })
 })
@@ -362,7 +362,7 @@ describe('Preferências e atalhos', () => {
 
   it('abre direto na tela pedida pelo hash', async () => {
     window.location.hash = '#diario'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByRole('heading', { level: 1, name: 'Diário' })).toBeTruthy()
   })
 })

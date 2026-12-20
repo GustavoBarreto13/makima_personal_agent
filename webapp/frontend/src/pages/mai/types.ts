@@ -29,7 +29,7 @@ export type Accent = 'periwinkle' | 'rose' | 'amber' | 'noir'
 /** Densidade visual da shell (armazenado em tweaks). */
 export type Density = 'compact' | 'medium' | 'cozy'
 
-/** Telas disponíveis na shell da Mai (roteamento por estado). */
+/** Telas disponíveis na shell da Mai (roteamento por URL: /mai/<tela>). */
 export type MaiView =
   | 'home'       // Tela Início (default)
   | 'catalog'    // Catálogo com filtros e pôsteres

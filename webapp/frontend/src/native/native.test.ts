@@ -39,10 +39,19 @@ describe('overlay no DOM', () => {
 })
 
 describe('isSensitiveRoute', () => {
-  it.each(['/journal', '/journal/x', '/nami', '/nami/contas'])('%s é sensível', (r) => {
+  it.each(['/violet', '/violet/dia/2026-10-12', '/journal', '/journal/x', '/nami', '/nami/contas'])('%s é sensível', (r) => {
     expect(isSensitiveRoute(r)).toBe(true)
   })
-  it.each(['/', '/tasks', '/books', '/journalx', '/namix'])('%s não é sensível', (r) => {
+  it.each(['/', '/kaguya', '/frieren', '/violetx', '/journalx', '/namix'])('%s não é sensível', (r) => {
+    expect(isSensitiveRoute(r)).toBe(false)
+  })
+})
+
+describe('isSensitiveRoute — casamento do React Router', () => {
+  it.each(['/Violet', '/NAMI', '/Journal/dia/1', '/%76iolet', '/%76iolet/hoje', '/Nami/contas'])('%s é sensível', (r) => {
+    expect(isSensitiveRoute(r)).toBe(true)
+  })
+  it.each(['/violetx', '/%76ioletx', '/x/violet', '/%E0%A4%A', '', '/'])('%s não é sensível (e não lança)', (r) => {
     expect(isSensitiveRoute(r)).toBe(false)
   })
 })
@@ -79,9 +88,9 @@ describe('canais de push', () => {
 describe('links dos avisos do servidor', () => {
   // Cada deep link que os scripts do scheduler mandam precisa abrir uma tela de verdade.
   it.each([
-    ['makima://kaguya', '/tasks'],
+    ['makima://kaguya', '/kaguya'],
     ['makima://nami', '/nami'],
-    ['makima://violet', '/journal'],
+    ['makima://violet', '/violet'],
     ['makima://makima', '/'],
   ])('%s → %s', (link, rota) => {
     expect(parseDeepLink(link)).toBe(rota)

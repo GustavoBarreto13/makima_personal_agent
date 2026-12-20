@@ -2,10 +2,12 @@ import { AgentPortrait } from '../../design/ui/AgentPortrait'
 // MaiShell — shell principal do módulo Mai Sakurajima (séries de TV).
 // Controla: navegação interna, modais globais, tweaks visuais e NextBar.
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { NavState, MaiView, Tweaks, UpcomingEpisode, MaiStatus } from './types'
+import type { MaiView, Tweaks, UpcomingEpisode, MaiStatus } from './types'
 import { maiApi } from './maiApi'
+import { navFromSub, subFromNav } from './lib/routes'
+import { useShellRoute } from '../../design/headless/useShellRoute'
 
 // Telas
 import { HomeScreen }      from './screens/HomeScreen'
@@ -67,8 +69,9 @@ export function MaiShell() {
   const navigate = useNavigate()
   useDocumentTitle(AGENT_TABS.mai.title, AGENT_TABS.mai.icon)
 
-  // Estado de navegação: qual tela + parâmetro (ex.: series_id)
-  const [nav, setNav] = useState<NavState>({ view: 'home', param: null })
+  // Navegação pela URL limpa (/mai/serie/<id>): qual tela + parâmetro (ex.: series_id)
+  const { sub, goto: gotoSub } = useShellRoute('/mai')
+  const nav = useMemo(() => navFromSub(sub), [sub])
 
   // Tweaks visuais (tema, acento, densidade)
   const [tweaks, setTweaks] = useState<Tweaks>(loadTweaks)
@@ -87,20 +90,15 @@ export function MaiShell() {
   const [addQuery,   setAddQuery]   = useState('')   // busca já preenchida (vinda de Compartilhar → Makima)
   const [showTweaks, setShowTweaks] = useState(false)
 
-  // "Compartilhar → Makima" (makima://mai/compartilhar/<busca> → #compartilhar/<busca>): abre o adicionar série
-  // já buscando o item compartilhado e limpa o hash, para não reabrir ao voltar ou recarregar.
+  // "Compartilhar → Makima" (makima://mai/compartilhar/<busca> → /mai/compartilhar/<busca>): abre o adicionar série
+  // já buscando o item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    const run = () => {
-      const m = window.location.hash.replace(/^#/, '').match(/^compartilhar\/([\w-]+)$/)
-      if (!m) return
-      window.history.replaceState(window.history.state, '', window.location.pathname)
-      setAddQuery(m[1].replace(/-/g, ' '))
-      setShowAdd(true)
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [])
+    const m = sub.match(/^compartilhar\/([\w-]+)$/)
+    if (!m) return
+    gotoSub('', true)
+    setAddQuery(m[1].replace(/-/g, ' '))
+    setShowAdd(true)
+  }, [sub, gotoSub])
 
   // Persiste tweaks no localStorage sempre que mudam
   useEffect(() => {
@@ -125,7 +123,7 @@ export function MaiShell() {
   // Navega para uma view e parâmetro
   // Aceita string genérico e converte para MaiView internamente
   function go(view: string, param?: string) {
-    setNav({ view: view as MaiView, param: param ?? null })
+    gotoSub(subFromNav(view, param))
   }
 
   // Abre modal de log com série pré-selecionada
@@ -154,6 +152,7 @@ export function MaiShell() {
       case 'catalog':
         return (
           <CatalogScreen
+            key={nav.param ?? 'todas'}
             onNav={go}
             initialStatus={nav.param as MaiStatus | undefined}
           />

@@ -2,7 +2,7 @@
 // “Nova tarefa” (formulário completo) e o detalhe centralizado: os campos viram o corpo da criação e a gravação seguinte, o
 // texto do título é lido ao vivo, o Meu Dia e as subtarefas entram, e o detalhe abre ao lado ou no centro conforme a preferência.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -56,7 +56,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const shell = async (hash = '#hoje') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 const openNew = async (user: ReturnType<typeof userEvent.setup>) => {

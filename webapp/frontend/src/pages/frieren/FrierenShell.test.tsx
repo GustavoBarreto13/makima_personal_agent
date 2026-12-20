@@ -3,7 +3,8 @@
 // Cobre o que mais importa no uso: Início (blocos, metas, primeiro uso, erro), registrar leitura pela linha
 // rápida (e desfazer), Biblioteca com os 7 status, Wishlist (link da loja) e Diário (excluir com desfazer).
 
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -78,7 +79,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><FrierenShell /></MemoryRouter>)
+  render(<ShellRouter base="/frieren"><FrierenShell /></ShellRouter>)
   return user
 }
 const openHome = async () => {
@@ -257,5 +258,41 @@ describe('Diário', () => {
       id: 'l2', date: '2026-10-06', page_start: 80, page_end: 100, pages_read: 20, session_notes: 'Fremen!',
       cycle: 1, is_reread: false,
     }))
+  })
+})
+
+/** Mostra a URL atual do roteador. */
+function Where() {
+  const l = useLocation()
+  return <span data-testid="where">{l.pathname + l.search + l.hash}</span>
+}
+
+describe('URL limpa (/frieren/...)', () => {
+  const openAt = (entry: string) => render(<MemoryRouter initialEntries={[entry]}><Where /><FrierenShell /></MemoryRouter>)
+
+  it('abre a tela pelo caminho (/frieren/diario) e navega sem escrever #hash', async () => {
+    const user = userEvent.setup()
+    openAt('/frieren/diario')
+    await screen.findByRole('heading', { name: 'Diário' })
+    await user.click(screen.getAllByRole('button', { name: /Estatísticas/ })[0])
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/frieren/estatisticas'))
+  })
+
+  it('link antigo com #hash vira caminho limpo, mantendo a tela', async () => {
+    openAt('/frieren#diario')
+    await screen.findByRole('heading', { name: 'Diário' })
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/frieren/diario'))
+  })
+
+  it('/frieren/compartilhar/<busca> abre o adicionar livro e volta para /frieren', async () => {
+    openAt('/frieren/compartilhar/duna-frank')
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/frieren'))
+  })
+
+  it('#compartilhar/<busca> antigo também abre o adicionar livro', async () => {
+    openAt('/frieren#compartilhar/duna-frank')
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/frieren'))
   })
 })

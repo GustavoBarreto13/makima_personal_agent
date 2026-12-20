@@ -1,4 +1,4 @@
-// Rotas por hash (/nami#cartoes). Os nomes antigos continuam valendo para quem salvou um atalho
+// Rotas por URL limpa (/nami/cartoes). Os nomes antigos continuam valendo para quem salvou um atalho
 // ou veio de outro lugar do app: assinaturas e contas fixas viraram "Recorrentes", o dashboard virou "Início".
 
 import type { ViewId } from '../context'

@@ -17,7 +17,7 @@ const KIND: Record<EntityInfo['type'], { label: string; icon: IconName; open: st
 const AGENT_NAME: Record<EntityInfo['agent'], string> = { frieren: 'Frieren', akane: 'Akane', marin: 'Marin', mai: 'Mai', komi: 'Komi' }
 
 export function entityHref(e: Pick<EntityInfo, 'agent' | 'type' | 'id'>): string {
-  return e.agent === 'komi' ? `/people#pessoa/${encodeURIComponent(e.id)}` : refDeepLink(e.agent, e.type, e.id)
+  return e.agent === 'komi' ? `/komi/pessoa/${encodeURIComponent(e.id)}` : refDeepLink(e.agent, e.type, e.id)
 }
 
 export function EntityBar({ note, reloadKey, onOpenHref }: { note: Note; reloadKey: number; onOpenHref: (href: string) => void }) {

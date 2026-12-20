@@ -23,12 +23,12 @@ export function refIcon(agent: string, entityType: string): IconName {
 /** Onde o item mora no app (mesmos links que o backend devolve na busca). */
 export function refDeepLink(agent: string, entityType: string, entityId: string): string {
   switch (agent) {
-    case 'kaguya': return entityType === 'habit' ? '/tasks#habitos' : entityType === 'goal' ? `/tasks#metas/${entityId}` : `/tasks#tarefa/${entityId}`
-    case 'akane': return `/movies#filme/${entityId}`
-    case 'frieren': return `/books#livro/${entityId}`
-    case 'marin': return `/animes#anime/${entityId}`
-    case 'mai': return '/series'
-    case 'yato': return '/travel'
+    case 'kaguya': return entityType === 'habit' ? '/kaguya/habitos' : entityType === 'goal' ? `/kaguya/metas/${entityId}` : `/kaguya/tarefa/${entityId}`
+    case 'akane': return `/akane/filme/${entityId}`
+    case 'frieren': return `/frieren/livro/${entityId}`
+    case 'marin': return `/marin/anime/${entityId}`
+    case 'mai': return '/mai'
+    case 'yato': return '/yato'
     default: return '/'
   }
 }

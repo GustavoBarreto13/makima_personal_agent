@@ -3,7 +3,7 @@
 // parte das sessões). Estes testes servem os payloads COM esses null, passando pela camada `akaneApi` de verdade
 // (só o transporte HTTP é simulado), para garantir que nenhuma tela assume lista onde o servidor manda null.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -67,7 +67,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 
 const openAt = (hash: string) => {
   window.location.hash = hash
-  render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+  render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
   return userEvent.setup()
 }
 

@@ -3,7 +3,7 @@
 // Cobre o que mais importa no uso: Meu Dia com os dois tempos livres, navegar (e a URL), criar pela barra, concluir com
 // "Desfazer", abrir o painel e salvar por campo, o espaço Trabalho/Pessoal, excluir com confirmação e a rota por hash.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -91,7 +91,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 
 const open = async () => {
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   await screen.findByRole('heading', { level: 2, name: /Bom dia|Boa tarde|Boa noite|Boa madrugada/ })
   return user
 }
@@ -125,7 +125,7 @@ describe('navegação e URL', () => {
 
   it('abrir por hash restaura a tela e o painel da tarefa', async () => {
     window.location.hash = '#visao/inbox/t/20'
-    render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+    render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
     expect(await screen.findByLabelText('Detalhe da tarefa')).toBeTruthy()
     expect((await screen.findByLabelText('Título')) as HTMLInputElement).toHaveProperty('value', 'Ligar para o dentista')
   })

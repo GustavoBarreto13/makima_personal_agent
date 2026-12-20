@@ -7,7 +7,9 @@ import { AgentPortrait } from '../../design/ui/AgentPortrait'
  * internamente · footbar (próxima pendência + tweaks). Modais globais.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useShellRoute } from '../../design/headless/useShellRoute'
+import { navFromSub, subFromNav } from './lib/routes'
 import { useNavigate as useRouterNavigate } from 'react-router-dom'
 import type { NavState, Tweaks, Trip, CheckKey, Period, MobilityCheck, DossierResponse, CheckSource } from './types'
 import { yatoApi } from './yatoApi'
@@ -79,8 +81,10 @@ export function YatoShell() {
   useDocumentTitle(AGENT_TABS.yato.title, AGENT_TABS.yato.icon)
 
   const [tweaks, setTweaks] = useState<Tweaks>(loadTweaks) // preferências visuais (tema, densidade), lembradas no navegador
-  const [nav, setNav] = useState<NavState>({ view: 'home', param: null }) // tela atual do shell e seu parâmetro (ex.: id da viagem)
+  const { sub, goto: gotoSub } = useShellRoute('/yato') // rota limpa: /yato/viagem/<id>
+  const nav = useMemo(() => navFromSub(sub), [sub]) // tela atual do shell e seu parâmetro (ex.: id da viagem), derivados da URL
   const [trips, setTrips] = useState<Trip[]>([]) // todas as viagens
+  const [tripsStatus, setTripsStatus] = useState<'loading' | 'ready' | 'error'>('loading') // estado da lista (distingue "carregando", "falhou" e "viagem inexistente")
   const [activeTripId, setActiveTripId] = useState<string | null>(null) // viagem ativa (barra lateral, topo e modais)
   const [query, setQuery] = useState('') // texto da busca do topo (só vale na lista de viagens)
   const [toast, setToast] = useState<string | null>(null) // aviso temporário na tela
@@ -126,10 +130,10 @@ export function YatoShell() {
   const routerNavigate = useRouterNavigate()
   // Troca de tela dentro do shell: volta ao topo e limpa a busca fora da lista de viagens.
   const navigate = useCallback((view: string, param?: string) => {
-    setNav({ view: view as NavState['view'], param: param ?? null })
+    gotoSub(subFromNav(view, param))
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     if (view !== 'trips') setQuery('')
-  }, [])
+  }, [gotoSub])
 
   // Usado por telas que podem levar a uma viagem específica (Home/Trips) — ao
   // navegar para 'trip' com um param, essa viagem também vira a "ativa" (sidebar,
@@ -140,16 +144,22 @@ export function YatoShell() {
     navigate(view, param)
   }, [navigate])
 
+  // Abrir /yato/viagem/<id> (link, Voltar ou recarregar) torna essa viagem a ativa.
+  useEffect(() => {
+    if (nav.view === 'trip' && nav.param) setActiveTripId(nav.param)
+  }, [nav.view, nav.param])
+
   // ── Carrega viagens e resolve a viagem ativa ──────────────────────────────
   useEffect(() => {
     yatoApi.listTrips({ sort: 'upcoming', limit: 200 }).then(res => {
       setTrips(res.trips)
+      setTripsStatus('ready')
       setActiveTripId(prev => {
         if (prev && res.trips.some(t => t.id === prev)) return prev
         const ongoing = res.trips.find(t => t.status === 'confirmada' || t.status === 'em_curso')
         return ongoing?.id ?? res.trips[0]?.id ?? null
       })
-    }).catch(() => setTrips([]))
+    }).catch(() => { setTrips([]); setTripsStatus(prev => (prev === 'ready' ? prev : 'error')) })
   }, [reloadKey])
 
   // Objeto completo da viagem ativa (ou null enquanto não há nenhuma).
@@ -233,6 +243,25 @@ export function YatoShell() {
       case 'trips':
         return <TripsScreen trips={trips} query={query} sort={tweaks.ordenacao} onNav={navigateToTrip} onNewTrip={() => setNewTripOpen(true)} />
       case 'trip': {
+        // URL com id que não existe (viagem apagada ou link velho): em vez de divergir do seletor, oferece a saída.
+        if (nav.param && tripsStatus === 'loading') return <div className="page"><p className="dim">Carregando viagem…</p></div>
+        if (nav.param && tripsStatus === 'error') {
+          return (
+            <div className="page">
+              <p className="dim">Não foi possível carregar as viagens.</p>
+              <button className="btn btn-sm" onClick={() => { setTripsStatus('loading'); bump() }}>Tentar novamente</button>
+              <button className="btn btn-sm" onClick={() => navigate('trips')}>Ver minhas viagens</button>
+            </div>
+          )
+        }
+        if (nav.param && !trips.some(t => t.id === nav.param)) {
+          return (
+            <div className="page">
+              <p className="dim">Não encontrei essa viagem. Ela pode ter sido removida.</p>
+              <button className="btn btn-sm" onClick={() => navigate('trips')}>Ver minhas viagens</button>
+            </div>
+          )
+        }
         const tripId = nav.param || activeTripId
         if (!tripId) return <div className="page"><p className="dim">Nenhuma viagem selecionada.</p></div>
         return (
@@ -335,7 +364,11 @@ export function YatoShell() {
           </div>
           <div className="trip-select">
             {trips.length > 0 && (
-              <select value={activeTripId ?? ''} onChange={e => setActiveTripId(e.target.value)}>
+              <select value={activeTripId ?? ''} onChange={e => {
+                // Na tela do roteiro, a URL acompanha a viagem escolhida (senão o roteiro continuaria mostrando a anterior).
+                setActiveTripId(e.target.value)
+                if (nav.view === 'trip') navigate('trip', e.target.value)
+              }}>
                 {trips.map(t => <option key={t.id} value={t.id}>{t.city}/{t.state_uf}</option>)}
               </select>
             )}

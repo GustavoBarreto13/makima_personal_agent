@@ -2,7 +2,7 @@
 // Foco: overview (KPIs, floresta, horas, rankings, padrão de falha, conquistas), troca de período, o widget da sessão
 // ativa (tempo derivado de started_at), concluir e desistir (com motivo) e os estados de erro.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -65,7 +65,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async (hash = '#foco') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 

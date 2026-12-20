@@ -3,7 +3,7 @@
 // usam: contagens do menu, linha rápida, busca do topo e da paleta Ctrl+K), o espaço escolhido (Tudo · Pessoal ·
 // Trabalho) e as ações comuns (cadastrar, registrar contato, navegar), que as telas leem pelo contexto.
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useMemo, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
 import { getAgent } from '../../design/core/agents'
@@ -12,7 +12,7 @@ import { todayISO } from '../../design/core/format'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { CategoryEditor } from './components/CategoryEditor'
@@ -62,7 +62,8 @@ export function KomiShell() {
   // “Hoje” no fuso local (nunca toISOString).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KomiPrefs>('komi', useMemo(() => ({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash)) // tela atual, lida do hash da URL
+  const { sub, goto: gotoSub } = useShellRoute('/komi') // rota limpa: /komi/<tela>
+  const route = useMemo<Route>(() => routeFromHash(sub), [sub]) // tela atual, derivada da URL
   const [rev, setRev] = useState(0) // sobe a cada gravação
   const [dialog, setDialog] = useState<Dialog>(null) // modal aberto
   const [topQuery, setTopQuery] = useState('') // busca do topo
@@ -83,26 +84,12 @@ export function KomiShell() {
   const space = prefs.space
   const visible = useMemo(() => people.filter((p) => inSpace(p, space)), [people, space])
 
-  // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
-  useEffect(() => {
-    // Relê o hash da URL e troca de tela.
-    const onHash = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', onHash)
-    window.addEventListener('popstate', onHash)
-    return () => {
-      window.removeEventListener('hashchange', onHash)
-      window.removeEventListener('popstate', onHash)
-    }
-  }, [])
-
-  // Navegar grava no histórico (pushState): o Voltar do navegador volta para a tela anterior.
+  // Navegar grava no histórico (React Router): o Voltar do navegador volta para a tela anterior.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
-    setRoute(next)
-    const url = `${window.location.pathname}#${hashFor(next)}`
-    if (window.location.hash !== `#${hashFor(next)}`) window.history.pushState(window.history.state, '', url)
+    gotoSub(hashFor(next))
     window.scrollTo?.({ top: 0 })
-  }, [])
+  }, [gotoSub])
 
   // Grava um contato. Pessoa de espaço "ambos" usa o espaço escolhido no rascunho; senão herda o da pessoa. Oferece Desfazer.
   const saveContact = useCallback(async (draft: ContactDraft) => {

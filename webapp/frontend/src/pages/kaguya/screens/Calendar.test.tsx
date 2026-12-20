@@ -3,7 +3,7 @@
 // excluir com confirmação), menu de contexto, fontes (visibilidade/contexto/cor), bandejas e soltar tarefa na grade/dia,
 // faixa de expediente e o filtro por espaço.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -75,7 +75,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async () => {
   window.location.hash = '#calendario'
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 
@@ -263,7 +263,7 @@ describe('Calendário — período de sono e arraste', () => {
   it('em Ajustes a mesma preferência liga e desliga', async () => {
     window.location.hash = '#ajustes'
     const user = userEvent.setup()
-    render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+    render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
     await user.click(await screen.findByRole('switch', { name: 'Ocultar o período de sono no calendário' }))
     await waitFor(() => expect(stored().calHideSleep).toBe(true))
   })

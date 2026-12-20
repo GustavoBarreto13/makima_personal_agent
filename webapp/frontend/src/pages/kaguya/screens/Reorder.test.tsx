@@ -2,7 +2,7 @@
 // Reordenar e aninhar na lista: Alt + setas e o menu da linha (o mesmo que arrastar), o “Desfazer” e a regra de só valer na
 // ordem manual e sem agrupar/filtrar. O arrastar com ponteiro usa a mesma lógica pura (lib/reorder.test.ts).
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -40,7 +40,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async (hash = '#lista/1') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 const row = (title: string) => screen.getByText(title).closest('li')!

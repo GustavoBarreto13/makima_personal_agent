@@ -16,7 +16,7 @@ interface Props {
   /** Sobe a cada gravação do texto: as conexões se refazem. */
   reloadKey: number
   onOpenNote: (id: string) => void
-  /** Rota do app (`/people#pessoa/3`) ou endereço externo. */
+  /** Rota do app (`/komi/pessoa/3`) ou endereço externo. */
   onOpenHref: (href: string) => void
 }
 
@@ -131,7 +131,7 @@ export function Connections({ note, reloadKey, onOpenNote, onOpenHref }: Props) 
           <h3>Pessoas citadas</h3>
           <div className="kr-conn-chips">
             {note.people.map((p) => (
-              <button key={p.id} type="button" className="ds-chip" onClick={() => onOpenHref(`/people#pessoa/${encodeURIComponent(p.id)}`)}>
+              <button key={p.id} type="button" className="ds-chip" onClick={() => onOpenHref(`/komi/pessoa/${encodeURIComponent(p.id)}`)}>
                 <Icon name="person" size={13} /> {p.name}
               </button>
             ))}

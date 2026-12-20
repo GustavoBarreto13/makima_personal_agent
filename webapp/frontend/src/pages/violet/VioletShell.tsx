@@ -1,5 +1,5 @@
 // Violet · Diário — shell sobre o AppShell do Design System (spec 076), estilo de arte "Papel de carta".
-// Guarda a rota por hash (/journal#dia/2026-10-12, #carta/7, #refletir…), as preferências e as ações comuns
+// Guarda a rota na URL limpa (/violet/dia/2026-10-12, /violet/carta/7, /violet/refletir…), as preferências e as ações comuns
 // (navegar, abrir um link de outro agente, registrar uma emoção), que as telas leem pelo contexto.
 // Celular: barra inferior Escrever · Arquivo · Refletir · Mais; o botão flutuante começa um momento novo.
 
@@ -12,7 +12,7 @@ import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { useHotkeys } from '../../design/headless/useHotkeys'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, Button, SegmentedControl, SettingRow, Toggle, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, SegmentedControl, SettingRow, Toggle, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { EmotionForm } from './components/EmotionForm'
@@ -67,8 +67,9 @@ export function VioletShell() {
   const today = useMemo(() => todayISO(), [])
   // Preferências salvas no navegador; `legacyPrefs` converte as chaves do shell antigo na primeira abertura.
   const [prefs, setPrefs] = usePrefs<VioletPrefs>('violet', useMemo(() => legacyPrefs({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
-  // A rota vive no hash da URL (#dia/2026-10-12…), assim o botão Voltar e links diretos funcionam.
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash, window.location.search))
+  // A rota vive na URL limpa (/violet/dia/2026-10-12…), assim o botão Voltar e links diretos funcionam.
+  const { sub, search, goto: gotoSub } = useShellRoute('/violet')
+  const route = useMemo<Route>(() => routeFromHash(sub, search), [sub, search])
   // `rev` sobe a cada mudança; as telas o usam como dependência para recarregar seus dados.
   const [rev, setRev] = useState(0)
   const [emotionFor, setEmotionFor] = useState<string | null>(null)
@@ -78,26 +79,16 @@ export function VioletShell() {
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
 
-  useEffect(() => {
-    const on = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', on)
-    window.addEventListener('popstate', on)
-    return () => { window.removeEventListener('hashchange', on); window.removeEventListener('popstate', on) }
-  }, [])
-
-  // Navega para outra rota da Violet atualizando o hash da URL.
+  // Navega para outra rota da Violet atualizando a URL.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
-    setRoute(next)
-    const hash = `#${hashFor(next)}`
-    if (window.location.hash !== hash) window.history.pushState(window.history.state, '', `${window.location.pathname}${hash}`)
+    gotoSub(hashFor(next))
     window.scrollTo?.({ top: 0 })
-  }, [])
+  }, [gotoSub])
 
   // Abre um link interno no app ou externo em nova aba.
   const openLink = useCallback((href: string) => {
     if (isInternal(href)) {
-      if (href.startsWith('/journal')) { window.location.hash = href.split('#')[1] ?? ''; return }
       navigate(href)
     } else window.open(href, '_blank', 'noopener')
   }, [navigate])
@@ -111,18 +102,13 @@ export function VioletShell() {
     window.setTimeout(requestNewMoment, 60)
   }, [route, goto])
 
-  // Atalho do ícone do app (makima://violet/novo → /journal#novo): abre o dia de hoje já escrevendo.
+  // Atalho do ícone do app (makima://violet/novo → /violet/novo): abre o dia de hoje já escrevendo e troca a URL
+  // por /violet/hoje (replace), para não reabrir ao voltar.
   useEffect(() => {
-    const run = () => {
-      if (window.location.hash.replace(/^#/, '') !== 'novo') return
-      window.history.replaceState(window.history.state, '', `${window.location.pathname}#hoje`) // não reabre ao voltar
-      setRoute({ view: 'write' })
-      requestNewMoment()
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [])
+    if (sub !== 'novo') return
+    gotoSub('hoje', true)
+    requestNewMoment()
+  }, [sub, gotoSub])
 
   const ctx = useMemo<VioletCtx>(() => ({ today, route, goto, openLink, rev, reload, prefs, setPrefs, openEmotion }),
     [today, route, goto, openLink, rev, reload, prefs, setPrefs, openEmotion])

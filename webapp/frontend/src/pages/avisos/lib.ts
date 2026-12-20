@@ -1,9 +1,9 @@
-// Funções puras da Central de Avisos: rotas por hash, agrupamento por dia (fuso local), texto das imagens.
+// Funções puras da Central de Avisos: rotas por URL limpa, agrupamento por dia (fuso local), texto das imagens.
 
 import { AGENTS, type AgentInfo } from '../../design/core/agents'
 import type { Notice, ReadFilter, View } from './types'
 
-// ── rotas por hash: #notificacoes[/lidas] · #newsletters[/lidas] · #arquivadas · #canais · #remetentes ──
+// ── rotas /avisos/notificacoes[/lidas] · newsletters[/lidas] · arquivadas · canais · remetentes ──
 // A leitura é `<aba>[/lidas]/ler/<id>`. `#nao-lidas` e `#todas` (links antigos) abrem Notificações.
 
 // Estado de navegação da Central de Avisos decodificado do hash da URL.

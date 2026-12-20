@@ -13,7 +13,7 @@ import { useCommandProvider, type CommandProvider } from '../../design/headless/
 import { toast } from '../../design/headless/toast'
 import { useHotkeys } from '../../design/headless/useHotkeys'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, Button, Select, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, Select, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { AddAnimeForm } from './components/AddAnimeForm'
@@ -65,7 +65,8 @@ export function MarinShell() {
   const navigate = useNavigate()
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<MarinPrefs>('marin', useMemo(() => legacyPrefs({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
+  const { sub, goto: gotoSub } = useShellRoute('/marin') // rota limpa: /marin/<tela>
+  const route = useMemo<Route>(() => routeFromHash(sub), [sub]) // tela atual, derivada da URL
   // rev: contador de recarga; subir o número refaz as buscas que dependem dele (o catálogo, por exemplo).
   const [rev, setRev] = useState(0)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -78,17 +79,6 @@ export function MarinShell() {
   // Catálogo: recarrega a cada gravação (rev).
   const { state: animesState, retry: retryAnimes } = useLoad(() => marinApi.list(), [rev])
   const animes = animesState.status === 'ok' ? animesState.data : NO_ANIMES
-
-  // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
-  useEffect(() => {
-    const onHash = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', onHash)
-    window.addEventListener('popstate', onHash)
-    return () => {
-      window.removeEventListener('hashchange', onHash)
-      window.removeEventListener('popstate', onHash)
-    }
-  }, [])
 
   // Os favoritos do shell antigo viviam só neste navegador. Na primeira visita com o catálogo carregado, sobem para
   // o servidor (se ele ainda não tem vitrine) e a chave antiga é apagada, para nunca sobrescrever uma escolha nova.
@@ -107,14 +97,12 @@ export function MarinShell() {
     return () => { live = false }
   }, [animesState, reload])
 
-  // Navegar grava no histórico (pushState): o Voltar do navegador volta para a tela anterior.
+  // Navegar grava no histórico (React Router): o Voltar do navegador volta para a tela anterior.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
-    setRoute(next)
-    const url = `${window.location.pathname}#${hashFor(next)}`
-    if (window.location.hash !== `#${hashFor(next)}`) window.history.pushState(window.history.state, '', url)
+    gotoSub(hashFor(next))
     window.scrollTo?.({ top: 0 })
-  }, [])
+  }, [gotoSub])
 
   // Grava a sessão pelo submitLog (que decide criar/atualizar o anime) e avisa com Desfazer.
   const saveLog = useCallback(async (draft: LogDraft) => {
@@ -141,20 +129,14 @@ export function MarinShell() {
   // Abre o diálogo de adicionar anime com título inicial opcional.
   const openAdd = useCallback((title = '') => setDialog({ kind: 'add', title }), [])
 
-  // "Compartilhar → Makima" (makima://marin/compartilhar/<busca> → #compartilhar/<busca>): abre o formulário de adicionar anime já buscando o
-  // item compartilhado e limpa o hash, para não reabrir ao voltar ou recarregar.
+  // "Compartilhar → Makima" (makima://marin/compartilhar/<busca> → /marin/compartilhar/<busca>): abre o formulário de adicionar anime já buscando o
+  // item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    const run = () => {
-      const m = window.location.hash.replace(/^#/, '').match(/^compartilhar\/([\w-]+)$/)
-      if (!m) return
-      window.history.replaceState(window.history.state, '', window.location.pathname)
-      const busca = m[1].replace(/-/g, ' ')
-      openAdd(busca)
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [openAdd])
+    const m = sub.match(/^compartilhar\/([\w-]+)$/)
+    if (!m) return
+    gotoSub('', true)
+    openAdd(m[1].replace(/-/g, ' '))
+  }, [sub, gotoSub, openAdd])
 
   // Processa a linha rápida: salva diretamente quando completo ou abre o formulário/cadastro.
   const quickLog = useCallback((r: CaptureResult, forceForm = false): boolean => {

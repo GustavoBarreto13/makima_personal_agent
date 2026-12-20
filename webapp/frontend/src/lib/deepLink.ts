@@ -3,13 +3,15 @@
 // Usados quando algo de fora do app aponta para uma tela: toque numa notificação push
 // (campo `link` enviado pelo backend), atalho do ícone, widget. O formato é de propósito simples:
 //
-//   makima://kaguya               → /tasks
-//   makima://frieren/livro/12     → /books#livro/12
-//   makima://kaguya/lista/7       → /tasks#lista/7
+//   makima://kaguya               → /kaguya
+//   makima://frieren/livro/12     → /frieren/livro/12
+//   makima://kaguya/lista/7       → /kaguya/lista/7
+//   makima://avisos/41            → /avisos/ler/41
 //
 // A primeira parte é o agente (mapeada para a rota dele em design/agents.json); o resto vira o
-// "hash" que cada shell já usa para navegar por dentro (#livro/<id>, #lista/<id>…). Assim o
+// subcaminho que cada shell já usa para navegar por dentro (livro/<id>, lista/<id>…). Assim o
 // vocabulário de cada tela continua sendo do próprio shell — este módulo não precisa conhecê-lo.
+// Só o hub da Makima (`/`) ainda usa #hash por dentro (#conversar), então ele mantém o formato antigo.
 
 import { AGENTS } from '../design/core/agents'
 
@@ -36,7 +38,7 @@ const ROUTES: Record<string, string> = {
  * @returns Rota para o `navigate()` do React Router, ou `null` se o link não for válido/seguro.
  *
  * @example
- *   parseDeepLink('makima://frieren/livro/12') // '/books#livro/12'
+ *   parseDeepLink('makima://frieren/livro/12') // '/frieren/livro/12'
  *   parseDeepLink('https://evil.com')          // null
  */
 export function parseDeepLink(link: string): string | null {
@@ -52,7 +54,8 @@ export function parseDeepLink(link: string): string | null {
   if (rota === undefined) return null
 
   if (!resto.every((p) => SAFE_SEGMENT.test(p) && !isDotSegment(p))) return null
-  // makima://avisos/41 abre o aviso 41 na leitura (o hash curto `#ler/<id>` vale para qualquer aba).
-  if (agente.toLowerCase() === 'avisos' && resto.length === 1 && /^\d+$/.test(resto[0])) return `${rota}#ler/${resto[0]}`
-  return resto.length ? `${rota}#${resto.join('/')}` : rota
+  // makima://avisos/41 abre o aviso 41 na leitura (o atalho curto `ler/<id>` vale para qualquer aba).
+  if (agente.toLowerCase() === 'avisos' && resto.length === 1 && /^\d+$/.test(resto[0])) return `${rota}/ler/${resto[0]}`
+  if (!resto.length) return rota
+  return rota === '/' ? `/#${resto.join('/')}` : `${rota}/${resto.join('/')}`
 }

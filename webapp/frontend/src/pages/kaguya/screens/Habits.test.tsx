@@ -2,7 +2,7 @@
 // Hábitos: cartões com consistência/tendência, check-in (sim/não e mensurável), Meu Dia, histórico, criar/editar/arquivar,
 // aba de arquivados com restaurar e os estados vazio/erro.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -56,7 +56,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async () => {
   window.location.hash = '#habitos'
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 const card = (name: string) => screen.getByRole('article', { name })

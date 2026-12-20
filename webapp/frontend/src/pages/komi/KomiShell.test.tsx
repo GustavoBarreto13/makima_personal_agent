@@ -4,7 +4,7 @@
 // (e desfazer), o espaço Tudo · Pessoal · Trabalho, Pessoas (busca por qualquer nome), cadastro com conflito de
 // nome, e o perfil com Memória (faixas pessoal/trabalho, desvincular), Anotações (sugestão da IA), Interações e Datas.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -54,9 +54,9 @@ const DETAIL: PersonDetail = {
 }
 const MEMORY: Memory = {
   items: [
-    { entity_type: 'task', entity_id: '10', agent: 'kaguya', label: 'Tarefas', icon: 'task', title: 'Comprar presente', snippet: '', date: '2026-10-12', deep_link: '/tasks#t/10', context: 'personal' },
-    { entity_type: 'task', entity_id: '11', agent: 'kaguya', label: 'Tarefas', icon: 'task', title: 'Revisar contrato', snippet: 'com a Bia', date: '2026-10-13', deep_link: '/tasks#t/11', context: 'work' },
-    { entity_type: 'interaction', entity_id: '1', agent: 'komi', label: 'Interações', icon: 'phone', title: 'Encontro', snippet: 'café', date: '2026-10-10', deep_link: '/people#pessoa/bia', context: 'personal' },
+    { entity_type: 'task', entity_id: '10', agent: 'kaguya', label: 'Tarefas', icon: 'task', title: 'Comprar presente', snippet: '', date: '2026-10-12', deep_link: '/kaguya/t/10', context: 'personal' },
+    { entity_type: 'task', entity_id: '11', agent: 'kaguya', label: 'Tarefas', icon: 'task', title: 'Revisar contrato', snippet: 'com a Bia', date: '2026-10-13', deep_link: '/kaguya/t/11', context: 'work' },
+    { entity_type: 'interaction', entity_id: '1', agent: 'komi', label: 'Interações', icon: 'phone', title: 'Encontro', snippet: 'café', date: '2026-10-10', deep_link: '/komi/pessoa/bia', context: 'personal' },
   ],
   counts: { kaguya: 2, komi: 1 }, by_context: { personal: 2, work: 1 }, unavailable: [],
 }
@@ -70,7 +70,7 @@ const BRIEFING: Briefing = {
 }
 const NOTES: PersonNote[] = [
   { id: 1, person_id: 'bia', kind: 'presente', context: 'personal', text: 'Livro de orquídeas', source: 'manual', source_refs: [], status: 'ativa', created_at: '2026-10-01' },
-  { id: 2, person_id: 'bia', kind: 'gosta', context: 'personal', text: 'Café sem açúcar', source: 'ia', source_refs: [{ entity_type: 'task', entity_id: '10', agent: 'kaguya', title: 'Comprar presente', deep_link: '/tasks#t/10' }], status: 'sugerida', created_at: '2026-10-02' },
+  { id: 2, person_id: 'bia', kind: 'gosta', context: 'personal', text: 'Café sem açúcar', source: 'ia', source_refs: [{ entity_type: 'task', entity_id: '10', agent: 'kaguya', title: 'Comprar presente', deep_link: '/kaguya/t/10' }], status: 'sugerida', created_at: '2026-10-02' },
 ]
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
@@ -117,7 +117,7 @@ afterEach(() => { vi.useRealTimers(); cleanup(); __resetToasts(); localStorage.c
 const open = async (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KomiShell /></MemoryRouter>)
+  render(<ShellRouter base="/komi"><KomiShell /></ShellRouter>)
   return user
 }
 const openHome = async () => {

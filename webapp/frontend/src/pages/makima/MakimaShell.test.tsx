@@ -17,10 +17,10 @@ import { MakimaShell } from './MakimaShell'
 
 const TODAY: TodayPayload = {
   date: '2026-11-15',
-  now: { focus: { id: 1, title: 'Relatório Q4', phase: 'foco', remaining_sec: 1080, href: '/tasks#foco' }, next: { title: 'Jantar com Ana', time: '20:30', href: '/tasks' } },
+  now: { focus: { id: 1, title: 'Relatório Q4', phase: 'foco', remaining_sec: 1080, href: '/kaguya/foco' }, next: { title: 'Jantar com Ana', time: '20:30', href: '/tasks' } },
   attention: [
-    { id: 'overdue', agent: 'kaguya', tone: 'danger', icon: 'task', label: '2 tarefas vencidas', action: 'Ver', href: '/tasks#hoje' },
-    { id: 'pay-conta-1', agent: 'nami', tone: 'warn', icon: 'money', label: 'Luz · R$ 184 · 16/11', action: 'Ver', href: '/nami#recorrentes' },
+    { id: 'overdue', agent: 'kaguya', tone: 'danger', icon: 'task', label: '2 tarefas vencidas', action: 'Ver', href: '/kaguya/hoje' },
+    { id: 'pay-conta-1', agent: 'nami', tone: 'warn', icon: 'money', label: 'Luz · R$ 184 · 16/11', action: 'Ver', href: '/nami/recorrentes' },
   ],
   numbers: { nami_livre: { v: 'R$ 1.240', k: 'livre pra gastar' }, kaguya_hoje: { v: '5', k: 'tarefas hoje' }, habitos: null },
 }

@@ -1,4 +1,5 @@
-// Rotas por hash da Violet (/journal#dia/2026-10-12, /journal#carta/7…). A tela e o item aberto vivem na URL:
+import { safeDecode } from '../../../design/headless/useShellRoute'
+// Rotas da Violet por URL limpa (/violet/dia/2026-10-12, /violet/carta/7…). A tela e o item aberto vivem na URL:
 // o Voltar do navegador, links salvos (o Calendário e a Komi apontam para #dia/<data>) e o recarregar funcionam.
 // O shell antigo guardava tudo só na memória.
 
@@ -61,7 +62,7 @@ const toId = (s?: string) => (s && /^\d+$/.test(s) ? Number(s) : undefined)
 export function routeFromHash(hash: string, search = ''): Route {
   // Links antigos do Calendário: /journal?date=2026-10-12
   const legacyDate = new URLSearchParams(search).get('date')
-  let h = decodeURIComponent(hash.replace(/^#/, ''))
+  let h = safeDecode(hash.replace(/^#/, ''))
   if (!h && legacyDate && ISO.test(legacyDate)) return { view: 'write', date: legacyDate }
   const first = h.split('/')[0].toLowerCase()
   if (ALIASES[first]) h = ALIASES[first] + h.slice(first.length)
@@ -124,5 +125,5 @@ export function navIdFor(r: Route): string {
   return r.view
 }
 
-/** Link interno de um deep_link de outro agente ("/movies#filme/x") — volta como está para o router. */
+/** Link interno de um deep_link de outro agente ("/akane/filme/x") — volta como está para o router. */
 export const isInternal = (href: string | null | undefined): href is string => !!href && href.startsWith('/')

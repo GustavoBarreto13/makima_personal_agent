@@ -3,7 +3,7 @@
 // Cobre: lista agrupada, abrir (marca lida e mostra o texto), arquivar com Desfazer, filtro por agente,
 // newsletter (imagens bloqueadas, descadastrar), canais e o sino com contador.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -53,7 +53,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><AvisosShell /></MemoryRouter>)
+  render(<ShellRouter base="/avisos"><AvisosShell /></ShellRouter>)
   return user
 }
 
@@ -230,13 +230,13 @@ describe('canais', () => {
 
 describe('sino', () => {
   it('mostra o contador de não lidas', async () => {
-    render(<MemoryRouter><NotificationBell /></MemoryRouter>)
+    render(<ShellRouter base="/avisos"><NotificationBell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Avisos: 2 não lidos' })).toBeTruthy()
   })
 
   it('sem não lidas não mostra número e nunca quebra se a API falhar', async () => {
     api.unreadCount.mockRejectedValue(new Error('x'))
-    render(<MemoryRouter><NotificationBell /></MemoryRouter>)
+    render(<ShellRouter base="/avisos"><NotificationBell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Avisos' })).toBeTruthy()
   })
 })

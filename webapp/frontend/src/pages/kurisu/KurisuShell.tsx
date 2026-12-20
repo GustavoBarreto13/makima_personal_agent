@@ -6,7 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, Button, LoadingState, Page, SegmentedControl, SettingRow, Slider, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, LoadingState, Page, SegmentedControl, SettingRow, Slider, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { toast } from '../../design/headless/toast'
@@ -87,7 +87,7 @@ function KurisuApp() {
   // Com Trabalho ativo, nota nova na raiz cairia em Pessoal (a raiz é sempre Pessoal): pergunta a pasta antes.
   const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string; body?: string } | null>(null)
 
-  // O filtro da lista sobrevive a abrir uma nota (o hash da nota não carrega o filtro).
+  // O filtro da lista sobrevive a abrir uma nota (a URL da nota não carrega o filtro).
   const lastFilter = useRef<NoteFilter>(ALL)
   // Devolve ao abrir uma nota o filtro que a lista tinha antes.
   const adopt = useCallback((r: Route): Route => {
@@ -95,8 +95,9 @@ function KurisuApp() {
     if (!r.noteId) lastFilter.current = r.filter
     return r
   }, [])
-  // Rota atual, lida do hash da URL (#nota/<id>, #notas/pasta/…); o estado espelha o hash para a tela reagir.
-  const [route, setRoute] = useState<Route>(() => adopt(routeFromHash(window.location.hash)))
+  // Rota atual, lida da URL limpa (/kurisu/nota/<id>, /kurisu/notas/pasta/…); a tela reage a cada mudança.
+  const { sub, goto: gotoSub } = useShellRoute('/kurisu')
+  const route = useMemo<Route>(() => adopt(routeFromHash(sub)), [adopt, sub])
 
   // Recarrega tudo (árvore, índice e telas).
   const reload = useCallback(() => setRev((n) => n + 1), [])
@@ -115,25 +116,15 @@ function KurisuApp() {
   const tree = treeState.status === 'ok' ? treeState.data : null
   const index = indexState.status === 'ok' ? indexState.data : NO_INDEX
 
-  useEffect(() => {
-    // Relê o hash da URL e troca de tela.
-    const onHash = () => setRoute(adopt(routeFromHash(window.location.hash)))
-    window.addEventListener('hashchange', onHash)
-    window.addEventListener('popstate', onHash)
-    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash) }
-  }, [adopt])
-
   // Escritas que saíram da fila offline mudaram o servidor: recarrega.
   useEffect(() => onOfflineSynced(reload), [reload])
 
-  // Navega: atualiza a rota e empurra o hash no histórico do navegador (voltar/avançar funcionam).
+  // Navega: empurra a URL no histórico do navegador (voltar/avançar funcionam).
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = adopt(typeof to === 'string' ? { view: to, filter: to === 'notes' ? lastFilter.current : ALL } : to)
-    setRoute(next)
-    const hash = `#${hashFor(next)}`
-    if (window.location.hash !== hash) window.history.pushState(window.history.state, '', `${window.location.pathname}${hash}`)
+    gotoSub(hashFor(next))
     window.scrollTo?.({ top: 0 })
-  }, [adopt])
+  }, [adopt, gotoSub])
 
   // Trocar de espaço: o filtro de pasta/tag que sobrou de outro espaço esvaziaria a lista, então volta a "todas".
   const changeSpace = useCallback((space: SpaceChoice) => {

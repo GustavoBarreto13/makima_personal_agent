@@ -2,7 +2,7 @@
 // Painel de detalhe — o que vai além do básico: tipo, horário (bloco de tempo), coluna do quadro, local (Onde @), modo da
 // repetição e as pessoas da Komi (responsáveis e quem se espera).
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -54,7 +54,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async () => {
   window.location.hash = '#lista/1/t/7'
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   await screen.findByLabelText('Título')
   return user
 }

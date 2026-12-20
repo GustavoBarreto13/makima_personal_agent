@@ -51,16 +51,16 @@ export function moveWidget(prefs: HomePrefs, id: string, dir: -1 | 1): string[] 
 
 /** Ação rápida (+) de cada agente na grade da home: `label` curto no botão, `long` para leitores de tela. */
 export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: string; href: string }>> = {
-  nami: { label: 'Gasto', long: 'Novo gasto', href: '/nami#novo-gasto' },
-  kaguya: { label: 'Tarefa', long: 'Nova tarefa', href: '/tasks#nova' },
-  violet: { label: 'Escrever', long: 'Escrever no diário', href: '/journal' },
-  frieren: { label: 'Leitura', long: 'Registrar leitura', href: '/books' },
-  komi: { label: 'Pessoa', long: 'Nova pessoa', href: '/people' },
-  marin: { label: 'Episódio', long: 'Registrar episódio', href: '/animes' },
-  akane: { label: 'Filme', long: 'Marcar filme', href: '/movies' },
-  futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/games#sessao' },
-  mai: { label: 'Episódio', long: 'Registrar episódio', href: '/series' },
-  yato: { label: 'Viagem', long: 'Nova viagem', href: '/travel' },
+  nami: { label: 'Gasto', long: 'Novo gasto', href: '/nami/novo-gasto' },
+  kaguya: { label: 'Tarefa', long: 'Nova tarefa', href: '/kaguya/nova' },
+  violet: { label: 'Escrever', long: 'Escrever no diário', href: '/violet' },
+  frieren: { label: 'Leitura', long: 'Registrar leitura', href: '/frieren' },
+  komi: { label: 'Pessoa', long: 'Nova pessoa', href: '/komi' },
+  marin: { label: 'Episódio', long: 'Registrar episódio', href: '/marin' },
+  akane: { label: 'Filme', long: 'Marcar filme', href: '/akane' },
+  futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/futaba/sessao' },
+  mai: { label: 'Episódio', long: 'Registrar episódio', href: '/mai' },
+  yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato' },
 }
 
 /** "Boa noite" etc., pela hora LOCAL do navegador (UTC-3 do usuário; nunca UTC puro). */

@@ -1,7 +1,7 @@
 // Shell da Maomao (spec 084): AppShell padrão com "Hoje" e "Diário". Todo registro abre um formulário curto.
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { AppShell, Page, SegmentedControl, SettingRow, toast, usePrefs, type NavGroup } from '../../design'
+import { useNavigate } from 'react-router-dom'
+import { AppShell, useShellRoute, Page, SegmentedControl, SettingRow, toast, usePrefs, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
@@ -45,10 +45,9 @@ export type Actions = {
 
 export function MaomaoShell() {
   const navigate = useNavigate()
-  const { hash } = useLocation()
-  const part = hash.slice(1)
+  const { sub: part, goto } = useShellRoute('/maomao')
   const view = nav.flatMap((g) => g.items).some((i) => i.id === part) ? part : 'hoje'
-  const go = (path: string) => navigate('/maomao#' + path)
+  const go = (path: string) => goto(path)
   const [prefs, setPrefs] = usePrefs('maomao', { art: 'herbario' })
   useDocumentTitle('Maomao · Nutrição', AGENT_TABS.maomao.icon)
   const [dialog, open] = useState<Dialog>()
@@ -137,8 +136,8 @@ export function MaomaoShell() {
         </SettingRow>
       }
     >
-      <ScreenBoundary resetKey={hash} onHome={() => go('hoje')}>
-        <Page className="mm-page" key={hash}>
+      <ScreenBoundary resetKey={part} onHome={() => go('hoje')}>
+        <Page className="mm-page" key={part}>
           {view === 'diario' ? (
             <DiaryView {...actions} rev={rev} />
           ) : view === 'receitas' ? (

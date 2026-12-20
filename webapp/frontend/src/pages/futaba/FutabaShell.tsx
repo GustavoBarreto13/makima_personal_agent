@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import {
   AppShell,
   Page,
@@ -13,6 +13,7 @@ import {
   ErrorState,
   toast,
   usePrefs,
+  useShellRoute,
   type NavGroup,
 } from '../../design'
 import { getAgent } from '../../design/core/agents'
@@ -70,10 +71,10 @@ export type Actions = {
 }
 export function FutabaShell() {
   const navigate = useNavigate()
-  const { hash } = useLocation()
-  const [part, id = ''] = hash.slice(1).split('/')
+  const { sub, goto } = useShellRoute('/futaba')
+  const [part, id = ''] = sub.split('/')
   const view = part === 'jogo' ? 'catalogo' : nav.flatMap((g) => g.items).some((i) => i.id === part) ? part : 'inicio'
-  const go = (path: string) => navigate('/games#' + path)
+  const go = (path: string) => goto(path)
   const [prefs, setPrefs] = usePrefs('futaba', { art: 'phantom', layout: 'grid' })
   useDocumentTitle('Futaba · Jogos', AGENT_TABS.futaba.icon)
   const [dialog, open] = useState<Dialog>()
@@ -96,9 +97,9 @@ export function FutabaShell() {
         /* Texto literal */
       }
       open({ kind: part === 'sessao' ? 'log' : 'add', draft: { title } })
-      navigate('/games#inicio', { replace: true })
+      goto('inicio', true)
     }
-  }, [part, id, navigate])
+  }, [part, id, goto])
   const run: Request = (operation, message = 'Salvo', after = close, undo) => {
     if (lock.current) return
     lock.current = true
@@ -160,8 +161,8 @@ export function FutabaShell() {
         </>
       }
     >
-      <ScreenBoundary resetKey={hash} onHome={() => go('inicio')}>
-        <Page className="ft-page" key={hash + ':' + rev}>
+      <ScreenBoundary resetKey={sub} onHome={() => go('inicio')}>
+        <Page className="ft-page" key={sub + ':' + rev}>
           {part === 'jogo' && id ? (
             <GameDetail {...actions} id={id} />
           ) : view === 'diario' ? (

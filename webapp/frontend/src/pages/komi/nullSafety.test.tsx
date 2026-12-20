@@ -4,7 +4,7 @@
 // verdade (só o transporte HTTP é simulado) e abrem cada tela: nenhuma pode cair na rede de segurança
 // ("Algo deu errado nesta tela").
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { mockLayoutApis, mockMatchMedia } from '../../design/test-utils'
@@ -76,7 +76,7 @@ const SCREENS: [string, string | RegExp][] = [
 describe('dados vazios não derrubam nenhuma tela', () => {
   it.each(SCREENS)('%s abre sem erro', async (hash, ready) => {
     window.location.hash = hash
-    render(<MemoryRouter><KomiShell /></MemoryRouter>)
+    render(<ShellRouter base="/komi"><KomiShell /></ShellRouter>)
     expect((await screen.findAllByText(ready)).length).toBeGreaterThan(0)
     await waitFor(() => expect(screen.queryByText('Algo deu errado nesta tela')).toBeNull())
   })

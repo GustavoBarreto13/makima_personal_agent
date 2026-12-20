@@ -1,5 +1,5 @@
 // Frieren · Livros — shell sobre o AppShell do Design System (spec 073).
-// Guarda a rota por hash (/books#diario, /books#livro/<id>), o catálogo e as estantes (que várias telas usam:
+// Guarda a rota por URL limpa (/frieren/diario, /frieren/livro/<id>), o catálogo e as estantes (que várias telas usam:
 // contagens do menu, linha rápida, busca do topo e da paleta Ctrl+K) e as ações comuns (registrar leitura,
 // adicionar livro, navegar), que as telas leem pelo contexto.
 
@@ -12,7 +12,7 @@ import { todayISO } from '../../design/core/format'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, Button, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { AddBookForm } from './components/AddBookForm'
@@ -83,7 +83,8 @@ export function FrierenShell() {
   // “Hoje” no fuso local (nunca toISOString).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<FrierenPrefs>('frieren', useMemo(() => legacyPrefs({ ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art }), []))
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash)) // tela atual, lida do hash da URL
+  const { sub, goto: gotoSub } = useShellRoute('/frieren') // rota limpa: /frieren/livro/<id>
+  const route = useMemo<Route>(() => routeFromHash(sub), [sub]) // tela atual, derivada da URL
   const [rev, setRev] = useState(0) // sobe a cada gravação e recarrega as buscas
   const [dialog, setDialog] = useState<Dialog>(null) // modal aberto
   const [topQuery, setTopQuery] = useState('') // busca do topo (filtra a Biblioteca)
@@ -110,26 +111,12 @@ export function FrierenShell() {
   const { state: shelvesState } = useLoad(() => frierenApi.shelves(), [rev])
   const shelves = shelvesState.status === 'ok' ? shelvesState.data : NO_SHELVES
 
-  // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
-  useEffect(() => {
-    // Relê o hash da URL e troca de tela.
-    const onHash = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', onHash)
-    window.addEventListener('popstate', onHash)
-    return () => {
-      window.removeEventListener('hashchange', onHash)
-      window.removeEventListener('popstate', onHash)
-    }
-  }, [])
-
-  // Navegar grava no histórico (pushState): o Voltar do navegador volta para a tela anterior.
+  // Navegar grava no histórico (React Router): o Voltar do navegador volta para a tela anterior.
   const goto = useCallback((to: Route | ViewId) => {
     const next: Route = typeof to === 'string' ? { view: to } : to
-    setRoute(next)
-    const url = `${window.location.pathname}#${hashFor(next)}`
-    if (window.location.hash !== `#${hashFor(next)}`) window.history.pushState(window.history.state, '', url)
+    gotoSub(hashFor(next))
     window.scrollTo?.({ top: 0 })
-  }, [])
+  }, [gotoSub])
 
   // Grava uma leitura e avisa com a opção de Desfazer.
   const saveLog = useCallback(async (draft: LogDraft) => {
@@ -156,21 +143,14 @@ export function FrierenShell() {
   // Abre o formulário de adicionar livro, já com um título digitado.
   const openAdd = useCallback((title = '') => setDialog({ kind: 'add', title }), [])
 
-  // "Compartilhar → Makima" (makima://frieren/compartilhar/<busca> → #compartilhar/<busca>): abre o formulário de adicionar livro já buscando o
-  // item compartilhado e limpa o hash, para não reabrir ao voltar ou recarregar.
+  // "Compartilhar → Makima" (makima://frieren/compartilhar/<busca> → /frieren/compartilhar/<busca>): abre o formulário de adicionar livro já buscando o
+  // item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    // Se o hash é um compartilhamento, abre o formulário de adicionar já buscando o item.
-    const run = () => {
-      const m = window.location.hash.replace(/^#/, '').match(/^compartilhar\/([\w-]+)$/)
-      if (!m) return
-      window.history.replaceState(window.history.state, '', window.location.pathname)
-      const busca = m[1].replace(/-/g, ' ')
-      openAdd(busca)
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [openAdd])
+    const m = sub.match(/^compartilhar\/([\w-]+)$/)
+    if (!m) return
+    gotoSub('', true)
+    openAdd(m[1].replace(/-/g, ' '))
+  }, [sub, gotoSub, openAdd])
 
   // Linha rápida: grava direto se estiver completa; senão abre o formulário ou oferece adicionar o livro.
   const quickLog = useCallback((r: CaptureResult, forceForm = false): boolean => {

@@ -3,7 +3,7 @@
 // Cobre os 4 estados do Início, o filtro por pasta e por tag (rota por hash) e criar nota (com falha de rede).
 // Conflito de gravação e fila offline moram no motor da gravação e são testados a fundo em lib/saver.test.ts.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -62,7 +62,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KurisuShell /></MemoryRouter>)
+  render(<ShellRouter base="/kurisu"><KurisuShell /></ShellRouter>)
   return user
 }
 

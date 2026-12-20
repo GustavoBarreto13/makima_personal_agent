@@ -2,7 +2,7 @@
 // As telas da segunda metade da Akane nova no jsdom, com a API simulada: detalhe do filme (ações, sessões, notas,
 // Cofre), listas, etiquetas e estatísticas.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -96,7 +96,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const openAt = async (hash: string, ready: string | RegExp) => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+  render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
   await screen.findAllByText(ready)
   return user
 }
@@ -233,7 +233,7 @@ describe('detalhe do filme', () => {
   it('filme que não abre mostra o erro com "Tentar de novo" e um jeito de voltar', async () => {
     api.detail.mockRejectedValue(new Error('404'))
     window.location.hash = '#filme/zzz'
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Voltar para Filmes' })).toBeTruthy()
   })
@@ -328,7 +328,7 @@ describe('estatísticas', () => {
   it('erro mostra "Tentar de novo"', async () => {
     api.statsPayload.mockRejectedValue(new Error('offline'))
     window.location.hash = '#estatisticas'
-    render(<MemoryRouter><AkaneShell /></MemoryRouter>)
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
   })
 })

@@ -12,7 +12,7 @@ import type { CaptureResult } from '../../design/core/capture'
 import { confirm } from '../../design/headless/confirm'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, ErrorState, LoadingState, Page, SettingRow, Select, Toggle, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, ErrorState, LoadingState, Page, SettingRow, Select, Toggle, type NavGroup } from '../../design'
 import { EntryForm } from './components/EntryForm'
 import { PayModal } from './components/PayModal'
 import { NamiContext, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
@@ -86,7 +86,8 @@ export function NamiShell() {
   // `tries` força nova tentativa do carregamento inicial (botão "Tentar de novo"); `rev` recarrega depois de cada gravação.
   const [tries, setTries] = useState(0)
   const [rev, setRev] = useState(0)
-  const [view, setView] = useState<ViewId>(() => viewFromHash(window.location.hash))
+  const { sub, goto: gotoSub } = useShellRoute('/nami') // rota limpa: /nami/contas
+  const view = useMemo<ViewId>(() => viewFromHash(sub), [sub]) // tela atual, derivada da URL
   const [entry, setEntry] = useState<{ initial: EntryDraft; editing: Transaction | null } | null>(null)
   const [pay, setPay] = useState<PayRequest | null>(null)
 
@@ -103,13 +104,6 @@ export function NamiShell() {
     return () => { live = false }
   }, [rev, tries])
 
-  // Botão voltar/avançar do navegador (e links com #) trocam a tela sem recarregar a página.
-  useEffect(() => {
-    const onHash = () => setView(viewFromHash(window.location.hash))
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [])
-
   // Origens possíveis de um lançamento (contas + cartões) numa lista só.
   const sources = useMemo(() => toSources(accounts, cards), [accounts, cards])
   // Origem padrão: a última usada em gasto; se não houver, a primeira conta.
@@ -120,11 +114,8 @@ export function NamiShell() {
   // Formata dinheiro respeitando "ocultar valores"; todas as telas usam esta, nunca `fmtMoney` direto.
   const money = useCallback((v: number) => fmtMoney(v, { mask: prefs.hide }), [prefs.hide])
 
-  // `replaceState` (não `pushState`): trocar de aba não enche o histórico do navegador.
-  const goto = useCallback((v: ViewId) => {
-    setView(v)
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}#${VIEW_HASH[v]}`)
-  }, [])
+  // Replace (não push): trocar de aba não enche o histórico do navegador.
+  const goto = useCallback((v: ViewId) => gotoSub(VIEW_HASH[v], true), [gotoSub])
 
   // Abre o formulário: editando um lançamento, ou novo (gasto usa a origem padrão; entrada/transferência exigem conta).
   const openEntry = useCallback((open: OpenEntry = {}) => {
@@ -134,19 +125,13 @@ export function NamiShell() {
     setEntry({ initial: open.draft ?? emptyDraft(kind, source, today), editing: null })
   }, [sources, defaultSource, today])
 
-  // Atalho do ícone do app (makima://nami/novo-gasto → /nami#novo-gasto): abre o lançamento de gasto já pronto.
-  // Espera as contas carregarem para a conta padrão já vir escolhida.
+  // Atalho do ícone do app (makima://nami/novo-gasto → /nami/novo-gasto): abre o lançamento de gasto já pronto.
+  // Espera as contas carregarem para a conta padrão já vir escolhida; depois troca a URL (replace) para não reabrir ao voltar.
   useEffect(() => {
-    const run = () => {
-      if (window.location.hash.replace(/^#/, '') !== 'novo-gasto' || boot !== 'ok') return
-      window.history.replaceState(window.history.state, '', `${window.location.pathname}#${VIEW_HASH.home}`) // não reabre ao voltar
-      setView('home')
-      openEntry({ kind: 'gasto' })
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [boot, openEntry])
+    if (sub !== 'novo-gasto' || boot !== 'ok') return
+    gotoSub(VIEW_HASH.home, true)
+    openEntry({ kind: 'gasto' })
+  }, [sub, boot, gotoSub, openEntry])
 
   // Grava (cria ou edita) e mostra um toast com Desfazer; lembra a origem usada em gastos para a próxima vez.
   const save = useCallback(async (draft: EntryDraft, editing?: Transaction | null) => {

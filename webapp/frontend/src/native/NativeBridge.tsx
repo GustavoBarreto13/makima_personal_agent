@@ -23,16 +23,14 @@ export function NativeBridge() {
   const { pathname } = useLocation()
   const { resolved } = useTheme()
 
-  // Abre a tela de um deep link (`makima://kaguya/lista/7` → `/tasks#lista/7`). Link inválido é ignorado.
+  // Abre a tela de um deep link (`makima://kaguya/lista/7` → `/kaguya/lista/7`). Link inválido é ignorado.
   useEffect(() => {
     if (!isNativeApp()) return
     const open = (url: string) => {
       const rota = parseDeepLink(url)
       if (!rota) return
+      // Os shells leem a rota do React Router: navegar basta para trocar de tela ou abrir o formulário do atalho.
       navigate(rota)
-      // O navigate só muda a URL (pushState): os shells escutam "hashchange" para trocar de tela / abrir o
-      // formulário do atalho. Sem este aviso, um link aberto com o app já na mesma tela não faria nada.
-      window.setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 0)
     }
     // App fechado e aberto por um link (ou toque numa notificação): o link de abertura.
     void CapApp.getLaunchUrl().then((r) => r?.url && open(r.url))

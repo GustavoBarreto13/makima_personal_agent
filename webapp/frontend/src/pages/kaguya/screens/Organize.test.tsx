@@ -2,7 +2,7 @@
 // Organizar: criar/editar lista (espaço, revisão, sequencial, arquivar, excluir com escolha), grupo (espaço herdado e aplicar às
 // listas), smart-list (regras), locais (Onde @) e reordenar vizinhos pela tela.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -47,7 +47,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async (hash = '#organizar') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 

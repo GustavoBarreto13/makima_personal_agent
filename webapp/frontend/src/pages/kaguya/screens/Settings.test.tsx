@@ -2,7 +2,7 @@
 // Ajustes: o menu lateral (mostrar/fixar), as abas do celular (até 3), a exibição e a gaveta de Preferências enxuta, que leva
 // à página de Ajustes.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -36,7 +36,7 @@ const stored = () => JSON.parse(localStorage.getItem('ds:prefs:kaguya') ?? '{}')
 const open = async () => {
   window.location.hash = '#ajustes'
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   await screen.findByRole('heading', { name: 'Exibição' })
   return user
 }
@@ -82,7 +82,7 @@ describe('Gaveta de Preferências', () => {
   it('traz só o rápido e leva aos Ajustes', async () => {
     window.location.hash = '#hoje'
     const user = userEvent.setup()
-    render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+    render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
     await user.keyboard('?')
     const sheet = await screen.findByRole('dialog', { name: 'Preferências' })
     expect(within(sheet).getByText('Largura do conteúdo')).toBeTruthy()

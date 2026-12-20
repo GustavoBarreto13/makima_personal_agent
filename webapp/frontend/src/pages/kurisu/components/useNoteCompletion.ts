@@ -33,7 +33,7 @@ export function useNoteCompletion(): { data: CompletionData; preview: LivePrevie
     onOpenNote: () => toast('Abra a nota no Caderno para seguir esse link.', { tone: 'info' }),
     onTag: () => undefined,
     onOpenLink: (href) => { if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer') },
-    onOpenPerson: (pid) => navigate(`/people#pessoa/${encodeURIComponent(pid)}`),
+    onOpenPerson: (pid) => navigate(`/komi/pessoa/${encodeURIComponent(pid)}`),
     onOpenRef: (a, t, rid) => navigate(refDeepLink(a, t, rid)),
     attachment: openAttachment,
   }), [navigate])

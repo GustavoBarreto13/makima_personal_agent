@@ -2,7 +2,7 @@
 // Telas de detalhe: anime (estado, nota, coração, notas, etiquetas, episódios, sessões, remover com desfazer),
 // listas, etiquetas e estatísticas — com a API simulada.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -63,7 +63,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const openAt = async (hash: string, ready: string | RegExp) => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><MarinShell /></MemoryRouter>)
+  render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
   await screen.findAllByText(ready)
   return user
 }
@@ -83,7 +83,7 @@ describe('detalhe do anime', () => {
   it('anime que não existe mostra o erro com o caminho de volta', async () => {
     api.detail.mockRejectedValue(new Error('404'))
     window.location.hash = '#anime/sumiu'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByText('Não foi possível abrir o anime')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Voltar para o Catálogo' })).toBeTruthy()
   })
@@ -254,7 +254,7 @@ describe('Estatísticas', () => {
   it('erro mostra "Tentar de novo"', async () => {
     api.statsPayload.mockRejectedValue(new Error('x'))
     window.location.hash = '#estatisticas'
-    render(<MemoryRouter><MarinShell /></MemoryRouter>)
+    render(<ShellRouter base="/marin"><MarinShell /></ShellRouter>)
     expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
   })
 })

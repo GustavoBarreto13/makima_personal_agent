@@ -69,7 +69,7 @@ describe('shareSearchText / shareDeepLink / resolveShare', () => {
   it('gera um deep link seguro que o parseDeepLink aceita', () => {
     const link = shareDeepLink(parseSharedLink('https://letterboxd.com/film/amélie-2001/')!, 'akane')
     expect(link).toBe('makima://akane/compartilhar/amelie-2001')
-    expect(parseDeepLink(link)).toBe('/movies#compartilhar/amelie-2001')
+    expect(parseDeepLink(link)).toBe('/akane/compartilhar/amelie-2001')
   })
 
   it('sem texto, só abre a tela do agente', () => {
@@ -91,7 +91,7 @@ describe('shareSearchText / shareDeepLink / resolveShare', () => {
     const deep = shareDeepLink(l, 'futaba')
     expect(deep).toBe('makima://futaba/compartilhar/elden-ring')
     // O deep link chega no shell da Futaba como #compartilhar/<busca>
-    expect(parseDeepLink(deep)).toBe('/games#compartilhar/elden-ring')
+    expect(parseDeepLink(deep)).toBe('/futaba/compartilhar/elden-ring')
   })
 
   it('Steam sem número de app não é reconhecido', () => {

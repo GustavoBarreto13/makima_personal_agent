@@ -10,7 +10,7 @@ import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, Button, SegmentedControl, SettingRow, toast, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, SegmentedControl, SettingRow, toast, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { kaguyaApi, type Space } from './api'
@@ -71,7 +71,8 @@ export function KaguyaShell() {
   // "Hoje" no fuso local do navegador (nunca toISOString, que vira o dia errado depois das 21h em UTC-3).
   const today = useMemo(() => todayISO(), [])
   const [prefs, setPrefs] = usePrefs<KaguyaPrefs>('kaguya', { ...DEFAULT_PREFS, art: AGENT.art ?? DEFAULT_PREFS.art })
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash)) // tela atual, derivada do hash da URL
+  const { sub, goto: gotoSub } = useShellRoute('/kaguya') // rota limpa: /kaguya/lista/7
+  const route = useMemo<Route>(() => routeFromHash(sub), [sub]) // tela atual, derivada da URL
   // `rev` sobe a cada mudança; todas as buscas dependem dele, então incrementar recarrega a tela.
   const [rev, setRev] = useState(0)
   const [dialog, setDialog] = useState<Dialog>(null) // modal aberto no momento (null = nenhum)
@@ -96,21 +97,10 @@ export function KaguyaShell() {
   const projectNames = useMemo(() => Object.fromEntries(projects.map((p) => [p.id, p.name])), [projects])
   const inboxId = projects.find((p) => p.is_inbox)?.id
 
-  // Voltar/avançar do navegador (popstate) e links com #… (hashchange) trocam de tela.
-  useEffect(() => {
-    // Relê o hash da URL e troca de tela.
-    const onHash = () => setRoute(routeFromHash(window.location.hash))
-    window.addEventListener('hashchange', onHash)
-    window.addEventListener('popstate', onHash)
-    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash) }
-  }, [])
-
-  // Navegar grava no histórico (pushState): o Voltar volta à tela anterior.
+  // Navegar grava no histórico (React Router): o Voltar volta à tela anterior.
   const goto = useCallback((to: Route) => {
-    setRoute(to)
-    const h = `#${hashFor(to)}`
-    if (window.location.hash !== h) window.history.pushState(window.history.state, '', `${window.location.pathname}${h}`)
-  }, [])
+    gotoSub(hashFor(to))
+  }, [gotoSub])
   // Abre o painel de uma tarefa (ou fecha, com undefined) mantendo a tela atual.
   const openTask = useCallback((id: number | undefined) => goto(withTask(route, id)), [goto, route])
 
@@ -155,23 +145,15 @@ export function KaguyaShell() {
   // Abre o modal de nova tarefa, com valores iniciais opcionais.
   const newTask = useCallback((defaults?: NewTaskDefaults) => setDialog({ kind: 'new', defaults }), [])
 
-  // Atalhos do ícone do app (makima://kaguya/nova → #nova · makima://kaguya/foco/iniciar → #foco/iniciar):
-  // abrem o formulário já pronto e limpam o hash, para não reabrir ao voltar ou recarregar.
+  // Atalhos do ícone do app (makima://kaguya/novo → /kaguya/novo · makima://kaguya/foco/iniciar → /kaguya/foco/iniciar):
+  // abrem o formulário já pronto e trocam a URL (replace), para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    // Se o hash é um atalho do app, abre o formulário correspondente.
-    const run = () => {
-      const h = window.location.hash.replace(/^#/, '')
-      if (h !== 'nova' && h !== 'foco/iniciar') return
-      const destino = h === 'nova' ? 'hoje' : 'foco'
-      window.history.replaceState(window.history.state, '', `${window.location.pathname}#${destino}`)
-      setRoute(routeFromHash(`#${destino}`))
-      if (h === 'nova') newTask()
-      else startFocus({})
-    }
-    run()
-    window.addEventListener('hashchange', run)
-    return () => window.removeEventListener('hashchange', run)
-  }, [newTask, startFocus])
+    if (sub !== 'novo' && sub !== 'nova' && sub !== 'foco/iniciar') return
+    const abrirNova = sub !== 'foco/iniciar'
+    gotoSub(abrirNova ? 'hoje' : 'foco', true)
+    if (abrirNova) newTask()
+    else startFocus({})
+  }, [sub, gotoSub, newTask, startFocus])
 
   // Contexto único: as telas leem daqui em vez de receber dezenas de props.
   const ctx = useMemo<KaguyaCtx>(() => ({

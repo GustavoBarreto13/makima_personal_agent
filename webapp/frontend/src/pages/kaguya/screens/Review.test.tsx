@@ -2,7 +2,7 @@
 // Rituais do GTD: processar o Inbox (renomear, mover de lista, decisões, teclas 1–6, pular, fila vazia) e a revisão semanal
 // (retomada, passos, listas vencidas pela cadência, aguardando com cobrança, concluir só depois de ver tudo).
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -60,7 +60,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async (hash = '#organizar') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><KaguyaShell /></MemoryRouter>)
+  render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
 const wizard = async () => {

@@ -42,7 +42,7 @@ describe('EntityBar', () => {
     expect(await screen.findByText('Duna')).toBeTruthy()
     expect(screen.getByText(/não foi possível atualizar a Frieren: agente fora do ar/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Abrir o livro' }))
-    expect(open).toHaveBeenCalledWith('/books#livro/b1')
+    expect(open).toHaveBeenCalledWith('/frieren/livro/b1')
   })
 
   it('item que sumiu do agente: a nota fica e não há botão de abrir', async () => {
@@ -53,8 +53,8 @@ describe('EntityBar', () => {
   })
 
   it('links por agente', () => {
-    expect(entityHref({ agent: 'komi', type: 'person', id: '7' })).toBe('/people#pessoa/7')
-    expect(entityHref({ agent: 'akane', type: 'movie', id: '3' })).toBe('/movies#filme/3')
+    expect(entityHref({ agent: 'komi', type: 'person', id: '7' })).toBe('/komi/pessoa/7')
+    expect(entityHref({ agent: 'akane', type: 'movie', id: '3' })).toBe('/akane/filme/3')
   })
 })
 

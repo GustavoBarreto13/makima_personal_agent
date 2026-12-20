@@ -16,7 +16,7 @@ export function OpenInNotebookButton({ agent, type, id }: { agent: string; type:
     setOpening(true)
     try {
       const { note } = await kurisuApi.openItemNote(agent, type, id)
-      navigate(`/kurisu#nota/${note.id}`)
+      navigate(`/kurisu/nota/${note.id}`)
     } catch { toast('Não foi possível abrir a nota no Caderno.', { tone: 'error' }) }
     setOpening(false)
   }

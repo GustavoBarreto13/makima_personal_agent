@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Detalhe do livro, Estantes e Estatísticas da Frieren nova, com a API simulada.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -79,7 +79,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); window.locat
 const openAt = async (hash: string, ready: string | RegExp) => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><FrierenShell /></MemoryRouter>)
+  render(<ShellRouter base="/frieren"><FrierenShell /></ShellRouter>)
   await screen.findAllByText(ready)
   return user
 }

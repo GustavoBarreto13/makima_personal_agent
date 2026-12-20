@@ -3,7 +3,7 @@
 // Cobre o que mais importa: abrir um dia não cria página; escrever um momento cria (e salva); @ sugere a Komi e
 // grava o token com o id; / cita um filme da Akane; a fonte do dia muda na hora; Arquivo, Cartas e erro.
 
-import { MemoryRouter } from 'react-router-dom'
+import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -45,7 +45,7 @@ beforeEach(() => {
   api.listEmotions.mockResolvedValue([])
   api.refProviders.mockResolvedValue([{ key: 'akane', aliases: ['akane', 'filme'], label: 'Akane', hint: 'filmes' }])
   api.refSearch.mockResolvedValue({ status: 'ok', agent: 'akane', results: [
-    { agent: 'akane', entity_type: 'movie', entity_id: 'm1', label: 'Matrix', sublabel: '1999', cover_url: null, deep_link: '/movies#filme/m1', token: '[Matrix](akane:movie:m1)' },
+    { agent: 'akane', entity_type: 'movie', entity_id: 'm1', label: 'Matrix', sublabel: '1999', cover_url: null, deep_link: '/akane/filme/m1', token: '[Matrix](akane:movie:m1)' },
   ] })
   api.suggestPeople.mockResolvedValue({ status: 'ok', people: [{ id: 'p1', name: 'Fulana', relationship: 'amiga', avatar_url: null, alias: null }] })
   window.location.hash = ''
@@ -55,7 +55,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = async (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><VioletShell /></MemoryRouter>)
+  render(<ShellRouter base="/violet"><VioletShell /></ShellRouter>)
   return user
 }
 
