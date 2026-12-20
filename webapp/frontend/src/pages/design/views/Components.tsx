@@ -56,7 +56,7 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
   const stateBody = state === 'load' ? <LoadingState count={3} />
     : state === 'empty' ? <EmptyState icon="workout" title="Nenhum treino ainda" hint="Registre o primeiro pela captura rápida ou pelo botão abaixo." action={<Button variant="primary" icon="add" onClick={onNew}>Registrar treino</Button>} />
     : state === 'error' ? <ErrorState onRetry={() => { setState('load'); setTimeout(() => setState('data'), 900) }} />
-    : <div className="ds-list">{workouts.filter((w) => w.status === 'done').slice(0, 3).map((w) => <ListRow key={w.id} title={w.title} meta={w.place} icon={TYPE_META[w.type].icon} hue={TYPE_META[w.type].hue} rating={w.rating} />)}</div>
+    : <div className="ds-list">{workouts.filter((w) => w.status === 'done').slice(0, 3).map((w) => <ListRow key={w.id} title={w.title} meta={w.place} icon={TYPE_META[w.type].icon} hue={TYPE_META[w.type].hue} rating={w.rating} onOpen={() => toast(`Exemplo: ${w.title}`)} />)}</div>
 
   return (
     <Page>

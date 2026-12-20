@@ -105,7 +105,7 @@ export function MediaCard({ title, subtitle, image, icon, hue, rating, status, c
 
 // ── ListRow ──────────────────────────────────────────────────────────────────
 
-// Propriedades da linha de lista compacta.
+// Propriedades da linha de lista compacta (sempre clicável; para linha estática, usar `InfoRow`).
 export interface ListRowProps {
   title: string
   meta?: string
@@ -113,7 +113,8 @@ export interface ListRowProps {
   hue: number
   rating?: number | null
   trailing?: ReactNode
-  onOpen?: () => void
+  /** Ação obrigatória: evita botões falsos com seta sem destino (use `InfoRow` para itens estáticos). */
+  onOpen: () => void
 }
 
 /** Linha compacta de lista (miniatura, título, metadados e algo à direita). */
