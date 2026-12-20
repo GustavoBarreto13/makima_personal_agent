@@ -118,9 +118,9 @@ def test_body_timed_without_end_gets_30min():
 
 
 def test_body_description_has_loc_and_deep_link():
-    body = gcal_mirror._event_body(_item(loc="T2 · ep 5–8", deep_link="/series"))
+    body = gcal_mirror._event_body(_item(loc="T2 · ep 5–8", deep_link="/mai"))
     assert "T2 · ep 5–8" in body["description"]
-    assert "/series" in body["description"]
+    assert "/mai" in body["description"]
 
 
 def test_body_no_description_when_no_loc_no_link():

@@ -190,7 +190,7 @@ def test_busca_junta_fontes_e_isola_falha():
     with patch(f"{R}.run_select", side_effect=fake):
         body = client.get("/api/hub/search?q=du").json()
     labels = {r["label"]: r for r in body["results"]}
-    assert labels["Beatriz"]["href"] == "/people#pessoa/p1" and labels["Duna"]["href"] == "/books#livro/b1"
+    assert labels["Beatriz"]["href"] == "/komi/pessoa/p1" and labels["Duna"]["href"] == "/frieren/livro/b1"
     assert body["errors"] == ["Tarefas"]
 
 

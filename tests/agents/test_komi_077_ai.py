@@ -24,7 +24,7 @@ from agents.kurisu import person_summary as P
 
 def _item(n, ctx="personal", **extra):
     return {"entity_type": "task", "entity_id": str(n), "agent": "kaguya", "label": "Tarefas", "icon": "task",
-            "title": f"Item {n}", "snippet": None, "date": f"2026-10-0{n}", "deep_link": f"/tasks#tarefa/{n}", "context": ctx, **extra}
+            "title": f"Item {n}", "snippet": None, "date": f"2026-10-0{n}", "deep_link": f"/kaguya/tarefa/{n}", "context": ctx, **extra}
 
 
 def test_normalizar_descarta_o_que_a_memoria_nao_sustenta():
@@ -45,7 +45,7 @@ def test_normalizar_descarta_o_que_a_memoria_nao_sustenta():
     assert r["resumo"] == "Amiga próxima."
     assert [p["texto"] for p in r["pontos"]] == ["Gosta de café", "Misto"]
     assert [f["entity_id"] for f in r["pontos"][1]["fontes"]] == ["2"]
-    assert r["pontos"][0]["fontes"][0]["deep_link"] == "/tasks#tarefa/1"
+    assert r["pontos"][0]["fontes"][0]["deep_link"] == "/kaguya/tarefa/1"
     assert [f["entity_id"] for f in r["pendencias"][0]["fontes"]] == ["1", "2"]
     assert [(s["tipo"], s["texto"]) for s in r["sugestoes"]] == [("presente", "orquídea"), ("nota", "algo")]   # tipo ruim → nota
 

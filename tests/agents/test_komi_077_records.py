@@ -130,7 +130,7 @@ def test_anotacao_espaco_padrao_duplicata_e_reativacao():
 
 def test_sugestao_da_ia_nunca_vira_ativa_sozinha_e_e_aceita_editada_ou_descartada():
     pid = _pessoa("Ana")
-    refs = [{"entity_type": "journal_bullet", "entity_id": "7", "title": "jantar", "deep_link": "/journal#dia/2026-10-01"}]
+    refs = [{"entity_type": "journal_bullet", "entity_id": "7", "title": "jantar", "deep_link": "/violet/dia/2026-10-01"}]
     r = TN.save_suggestions(pid, [
         {"kind": "presente", "text": "livro de poesia", "refs": refs},
         {"kind": "gosta", "text": "café sem açúcar"},

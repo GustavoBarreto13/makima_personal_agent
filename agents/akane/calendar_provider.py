@@ -91,7 +91,7 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
             "title": f"▶️ {row['title']}",
             "kind": "movie-watch",
             "ref_id": row["id"],
-            "deep_link": "/movies",
+            "deep_link": "/akane",
             "color": None,
             "loc": loc,
         })
@@ -131,7 +131,7 @@ def _watched_without_session_events(start: str, end: str) -> list[dict]:
             "title": f"✓ {row['title']}",
             "kind": "movie-watched",
             "ref_id": row["id"],
-            "deep_link": "/movies",
+            "deep_link": "/akane",
             "color": None,
             "loc": loc,
         })

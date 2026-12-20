@@ -155,7 +155,7 @@ def _focus() -> list[dict]:
     return [
         {"id": g["id"], "title": g["title"], "why": g.get("why"), "life_area": g.get("life_area"),
          "progress_pct": g.get("progress_pct"), "days_remaining": g.get("days_remaining"),
-         "is_overdue": g.get("is_overdue"), "deep_link": f"/tasks#metas/{g['id']}"}
+         "is_overdue": g.get("is_overdue"), "deep_link": f"/kaguya/metas/{g['id']}"}
         # Máximo de 5 metas para a seção não ficar enorme.
         for g in goals[:5]
     ]

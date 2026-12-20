@@ -1095,6 +1095,6 @@ def search_local(query: str, limit: int = 10) -> list[dict]:
         when = f"{r['start_date']:%d/%m/%Y}" if r.get("start_date") else None
         out.append({
             "id": r["id"], "label": label, "sublabel": " · ".join(b for b in [f"{r['city']}/{r['state_uf']}", when] if b),
-            "cover_url": None, "deep_link": "/travel",
+            "cover_url": None, "deep_link": f"/yato/viagem/{r['id']}",
         })
     return out

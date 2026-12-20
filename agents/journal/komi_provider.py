@@ -61,7 +61,7 @@ def _resolve_bullets(ids: list[str]) -> list[dict]:
         itens.append({
             # Título curto (80 caracteres); o trecho maior (240) vai em `snippet`.
             "entity_id": r["id"], "title": (texto[:80] + "…") if len(texto) > 80 else (texto or "Diário"),
-            "snippet": texto[:240] or None, "date": r["dia"], "deep_link": f"/journal#dia/{r['dia']}",
+            "snippet": texto[:240] or None, "date": r["dia"], "deep_link": f"/violet/dia/{r['dia']}",
             "context": "personal",
         })
     return itens
@@ -89,7 +89,7 @@ def _resolve_letters(ids: list[str]) -> list[dict]:
         {
             "entity_id": r["id"], "title": r["title"] or f"Carta para {r['recipient'] or '—'}",
             "snippet": plain_text(r["trecho"]) or None, "date": r["dia"],
-            "deep_link": f"/journal#carta/{r['id']}", "context": "personal",
+            "deep_link": f"/violet/carta/{r['id']}", "context": "personal",
         }
         for r in linhas
     ]
@@ -122,7 +122,7 @@ def _resolve_unsaid(ids: list[str]) -> list[dict]:
     return [
         {
             "entity_id": r["id"], "title": "Algo não dito" + _DESFECHO_NAO_DITO.get(r["status"], ""),
-            "snippet": None, "date": r["dia"], "deep_link": f"/journal#naodito/{r['id']}",
+            "snippet": None, "date": r["dia"], "deep_link": f"/violet/naodito/{r['id']}",
             "context": "personal",
         }
         for r in linhas
@@ -158,7 +158,7 @@ def _summary_diary(person_id: str) -> dict:
         {"pid": person_id},
     )
     trechos = [
-        {**r, "bullet_id": r["id"], "texto": plain_text(r["content"]), "deep_link": f"/journal#dia/{r['date']}"}
+        {**r, "bullet_id": r["id"], "texto": plain_text(r["content"]), "deep_link": f"/violet/dia/{r['date']}"}
         for r in bullets
     ]
     # Sem resultado de contagem, cai para o tamanho da lista como valor de segurança.
@@ -185,7 +185,7 @@ def _summary_letters(person_id: str) -> dict:
         """,
         {"pid": person_id},
     )
-    return {"cartas": [{**r, "deep_link": f"/journal#carta/{r['id']}"} for r in cartas]}
+    return {"cartas": [{**r, "deep_link": f"/violet/carta/{r['id']}"} for r in cartas]}
 
 
 def _last_activity(person_ids: list[str]) -> list[dict]:

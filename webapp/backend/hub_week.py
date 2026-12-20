@@ -24,11 +24,11 @@ log = logging.getLogger(__name__)
 # "Continue de onde parou": para cada agente, o destino base e a consulta do item em andamento.
 # Consultas fixas (sem entrada do usuário); cada uma é limitada a 1 linha, a mais recente.
 _CONTINUE = {
-    "frieren": ("/books#livro/", "SELECT id,title,updated_at FROM books WHERE NOT deleted AND status='lendo'"),
-    "marin": ("/animes#anime/", "SELECT id,title,updated_at FROM anime WHERE NOT deleted AND status='assistindo'"),
-    "mai": ("/series", "SELECT id,title,updated_at FROM series WHERE NOT deleted AND status='assistindo'"),
-    "futaba": ("/games#jogo/", "SELECT id,title,updated_at FROM games WHERE NOT deleted AND status IN ('jogando','continuo')"),
-    "kurisu": ("/kurisu#nota/", "SELECT id,title,updated_at FROM kurisu_notes WHERE deleted_at IS NULL"),
+    "frieren": ("/frieren/livro/", "SELECT id,title,updated_at FROM books WHERE NOT deleted AND status='lendo'"),
+    "marin": ("/marin/anime/", "SELECT id,title,updated_at FROM anime WHERE NOT deleted AND status='assistindo'"),
+    "mai": ("/mai/serie/", "SELECT id,title,updated_at FROM series WHERE NOT deleted AND status='assistindo'"),
+    "futaba": ("/futaba/jogo/", "SELECT id,title,updated_at FROM games WHERE NOT deleted AND status IN ('jogando','continuo')"),
+    "kurisu": ("/kurisu/nota/", "SELECT id,title,updated_at FROM kurisu_notes WHERE deleted_at IS NULL"),
 }
 
 
@@ -98,7 +98,7 @@ def week() -> dict:
                     dt = dt.astimezone(now.tzinfo)
                 time = dt.strftime("%H:%M")
             key = f"{agent}-{kind}-{item.get('ref_id') or item['title']}-{item['date']}"
-            add(agent, key, item["title"], item.get("deep_link") or "/tasks", item["date"], time)
+            add(agent, key, item["title"], item.get("deep_link") or "/kaguya", item["date"], time)
 
     # Tarefas e hábitos só se a Kaguya estiver visível no Calendar Hub.
     if visible is None or "kaguya" in visible:
@@ -117,13 +117,13 @@ def week() -> dict:
                     task["title"].lower().startswith("pagar "))
                 # Só tarefas reais e comuns ganham botões; ocorrências virtuais e eventos abrem a Kaguya.
                 editable = not payment and not task.get("is_virtual") and task.get("type") != "event"
-                add("kaguya", key, task["title"], "/nami#recorrentes" if payment else f"/tasks#tarefa/{task['id']}" if task["id"] else "/tasks#calendario",
+                add("kaguya", key, task["title"], "/nami/recorrentes" if payment else f"/kaguya/tarefa/{task['id']}" if task["id"] else "/kaguya/calendario",
                     day, task.get("due_time"), overdue=day < start, task=task["id"] if editable else None)
         with source("hábitos"):
             for habit in list_habits():
                 if not habit.get("done_today"):
                     # `target`/`unit` presentes = hábito quantitativo (o Hoje pede o valor ao marcar).
-                    add("kaguya", f"habit-{habit['id']}", habit["name"], "/tasks#habitos",
+                    add("kaguya", f"habit-{habit['id']}", habit["name"], "/kaguya/habitos",
                         habit=habit["id"], target=habit.get("target_value"), unit=habit.get("unit"))
 
     with source("yato"):
@@ -137,13 +137,13 @@ def week() -> dict:
             if trip["pending"]:
                 title += f" · {trip['pending']} pendente(s)"
             # Viagem em curso aparece hoje; futura, no dia da partida.
-            add("yato", f"trip-{trip['id']}", title, "/travel",
+            add("yato", f"trip-{trip['id']}", title, f"/yato/viagem/{trip['id']}",
                 max(start, trip["start_date"].isoformat()))
         # Itens do roteiro com data no intervalo.
-        for item in run_select("""SELECT i.id, i.title, i.day_date, i.start_time FROM trip_items i
+        for item in run_select("""SELECT i.id, i.trip_id, i.title, i.day_date, i.start_time FROM trip_items i
                 JOIN trips t ON t.id=i.trip_id WHERE NOT t.deleted
                 AND t.status IN ('planejando','confirmada','em_curso') AND i.day_date BETWEEN %s AND %s""", (start, end)):
-            add("yato", f"itinerary-{item['id']}", item["title"], "/travel",
+            add("yato", f"itinerary-{item['id']}", item["title"], f"/yato/viagem/{item['trip_id']}",
                 item["day_date"].isoformat(), str(item["start_time"])[:5] if item["start_time"] else None)
     with source("lucy"):
         # Digest da Lucy vem pela Central de Avisos; mostra só que existe (sem trechos dos e-mails).
@@ -151,12 +151,12 @@ def week() -> dict:
             AND read_at IS NULL AND archived_at IS NULL AND created_at >= NOW() - interval '24 hours'
             ORDER BY id DESC LIMIT 1""")
         if rows:
-            add("lucy", "digest", "Resumo de e-mails disponível", f"/avisos#notificacoes/ler/{rows[0]['id']}")
+            add("lucy", "digest", "Resumo de e-mails disponível", f"/avisos/notificacoes/ler/{rows[0]['id']}")
     with source("violet"):
         # Diário: só o fato de ter escrito hoje, nunca o conteúdo (privacidade, cenário 4 da história 1).
         from agents.journal.tools import _has_content
         if run_select(f"SELECT 1 FROM journal_pages p WHERE p.date = %s AND {_has_content('p')} LIMIT 1", (start,)):
-            add("violet", "journal", "Diário atualizado hoje", "/journal")
+            add("violet", "journal", "Diário atualizado hoje", "/violet")
 
     # "Continue de onde parou": um item por agente, cada um isolado.
     for agent, (href, query) in _CONTINUE.items():

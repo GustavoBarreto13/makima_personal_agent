@@ -126,7 +126,7 @@ def _upcoming_episode_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "series-episode",
             "ref_id": row["id"],
-            "deep_link": "/series",   # rota do shell Mai no frontend
+            "deep_link": "/mai",   # rota do shell Mai no frontend
             "color": None,            # usa a cor roxo-azulado padrão da fonte
             "loc": loc,
         })
@@ -205,7 +205,7 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "series-watch",
             "ref_id": row["id"],
-            "deep_link": "/series",
+            "deep_link": "/mai",
             "color": None,
             "loc": loc,
         })
@@ -256,7 +256,7 @@ def _started_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "series-started",
             "ref_id": row["id"],
-            "deep_link": "/series",
+            "deep_link": "/mai",
             "color": None,
             "loc": None,
         })
@@ -311,7 +311,7 @@ def _finished_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "series-finished",
             "ref_id": row["id"],
-            "deep_link": "/series",
+            "deep_link": "/mai",
             "color": None,
             "loc": loc,
         })
@@ -341,7 +341,7 @@ def _finished_events(start: str, end: str) -> list[dict]:
             "title": f"🔁 Reassisti {row['title']}",
             "kind": "series-finished",
             "ref_id": f"{row['id']}:rw:{date_str}",
-            "deep_link": "/series",
+            "deep_link": "/mai",
             "color": None,
             "loc": loc,
         })

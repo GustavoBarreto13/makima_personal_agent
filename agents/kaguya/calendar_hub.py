@@ -44,7 +44,7 @@ class CalendarItem(TypedDict, total=False):
         title: Texto de exibição do item.
         kind: Tipo semântico, ex.: "expense", "book-session", "journal-entry", "task".
         ref_id: ID do registro na fonte, para deep linking.
-        deep_link: Caminho URL para a fonte (ex.: "/nami/...", "/books/...").
+        deep_link: Caminho URL para a fonte (ex.: "/nami/...", "/frieren/...").
         color: Cor de exibição — string OKLCH ou hex — sobrepõe a cor padrão da fonte.
         loc: Localização, se aplicável (ex.: eventos de calendário com endereço).
     """

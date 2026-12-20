@@ -110,7 +110,7 @@ def _reading_session_events(start: str, end: str) -> list[dict]:
             "kind": "reading-session",
             "ref_id": row["id"],
             # Deep link para a seção de livros — o book_id pode ser usado para navegar
-            "deep_link": f"/books",
+            "deep_link": f"/frieren",
             "color": None,  # usa a cor padrão da fonte (verde-azulado frieren)
             "loc": detail,  # reutiliza o campo loc para mostrar detalhes de página
         })
@@ -160,7 +160,7 @@ def _finished_book_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "book-finished",
             "ref_id": row["id"],
-            "deep_link": "/books",
+            "deep_link": "/frieren",
             "color": None,
             "loc": loc,
         })
@@ -190,7 +190,7 @@ def _finished_book_events(start: str, end: str) -> list[dict]:
             "title": f"🔁 Reli {row['title']}",
             "kind": "book-finished",
             "ref_id": f"{row['id']}:rr:{date_str}",
-            "deep_link": "/books",
+            "deep_link": "/frieren",
             "color": None,
             "loc": loc,
         })

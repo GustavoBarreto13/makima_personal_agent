@@ -30,10 +30,10 @@ def test_today_sempre_200_mesmo_com_tudo_falhando():
 
 
 def test_today_devolve_blocos_quando_ok():
-    atencao = [{"id": "overdue", "agent": "kaguya", "tone": "danger", "label": "2 tarefas vencidas", "action": "Ver", "href": "/tasks#hoje"}]
-    with patch(f"{R}._now_block", return_value={"focus": None, "next": {"title": "Reunião", "time": "14:00", "href": "/tasks"}}), \
+    atencao = [{"id": "overdue", "agent": "kaguya", "tone": "danger", "label": "2 tarefas vencidas", "action": "Ver", "href": "/kaguya/hoje"}]
+    with patch(f"{R}._now_block", return_value={"focus": None, "next": {"title": "Reunião", "time": "14:00", "href": "/kaguya"}}), \
          patch(f"{R}._attention_block", return_value=atencao), \
-         patch(f"{R}._numbers_block", return_value={"kaguya_hoje": {"v": "5", "k": "tarefas hoje", "href": "/tasks"}}):
+         patch(f"{R}._numbers_block", return_value={"kaguya_hoje": {"v": "5", "k": "tarefas hoje", "href": "/kaguya"}}):
         body = client.get("/api/hub/today").json()
     assert body["now"]["next"]["time"] == "14:00"
     assert body["attention"] == atencao

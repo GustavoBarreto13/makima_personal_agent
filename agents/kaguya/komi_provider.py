@@ -72,7 +72,7 @@ def _resolve(ids: list[str]) -> list[dict]:
             situacao = "Em aberto"
         itens.append({
             "entity_id": r["id"], "title": r["title"], "snippet": situacao, "date": r["dia"],
-            "deep_link": f"/tasks#tarefa/{r['id']}", "context": r["context"],
+            "deep_link": f"/kaguya/tarefa/{r['id']}", "context": r["context"],
         })
     return itens
 
@@ -101,7 +101,7 @@ def _waiting(person_id: str) -> list[dict]:
             "entity_id": r["id"], "title": r["title"],
             # Sem data de cobrança, mostra um texto genérico.
             "snippet": f"Cobrar em {r['cobrar']}" if r["cobrar"] else "Aguardando retorno",
-            "date": r["cobrar"] or r["dia"], "deep_link": f"/tasks#tarefa/{r['id']}",
+            "date": r["cobrar"] or r["dia"], "deep_link": f"/kaguya/tarefa/{r['id']}",
             "context": r["context"],
         }
         for r in linhas

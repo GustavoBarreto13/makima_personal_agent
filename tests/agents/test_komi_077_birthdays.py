@@ -123,7 +123,7 @@ def test_calendario_projeta_aniversarios_com_idade_e_lembrete(banco):
     _pessoa("Sem aniversário")
     ev = CP.list_calendar_events("2026-05-01", "2026-05-31")
     assert [(e["date"], e["title"], e["reminders"]) for e in ev] == [("2026-05-15", "🎂 aniversário — Bia (36 anos)", [900])]
-    assert ev[0]["kind"] == "birthday" and ev[0]["ref_id"] == bia and ev[0]["deep_link"] == f"/people#pessoa/{bia}"
+    assert ev[0]["kind"] == "birthday" and ev[0]["ref_id"] == bia and ev[0]["deep_link"] == f"/komi/pessoa/{bia}"
     # janela que cruza o ano: dez/2026 → jan/2027
     cruz = CP.list_calendar_events("2026-12-20", "2027-01-10")
     assert [(e["date"], e["title"]) for e in cruz] == [("2027-01-02", "🎂 aniversário — Caio")]

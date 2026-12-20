@@ -763,7 +763,7 @@ def _itens_de_interacao(person_id: str) -> list[dict]:
             "entity_type": "interaction", "entity_id": str(r["id"]), "agent": "komi",
             "label": "Interações", "icon": "phone",
             "title": _ROTULO_INTERACAO.get(r["kind"], "Contato"), "snippet": r["note"],
-            "date": r["dia"], "deep_link": f"/people#pessoa/{person_id}",
+            "date": r["dia"], "deep_link": f"/komi/pessoa/{person_id}",
             "context": r["context"] if r["context"] in naming.SPACES else "personal",
         }
         for r in linhas

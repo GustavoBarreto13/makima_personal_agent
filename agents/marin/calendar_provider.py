@@ -123,7 +123,7 @@ def _upcoming_episode_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "anime-episode",
             "ref_id": row["id"],
-            "deep_link": "/animes",   # rota do shell Marin no frontend
+            "deep_link": "/marin",   # rota do shell Marin no frontend
             "color": None,            # usa a cor rosa padrão da fonte
             "loc": loc,
         })
@@ -196,7 +196,7 @@ def _watch_history_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "anime-watch",
             "ref_id": row["id"],
-            "deep_link": "/animes",
+            "deep_link": "/marin",
             "color": None,
             "loc": loc,
         })
@@ -247,7 +247,7 @@ def _started_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "anime-started",
             "ref_id": row["id"],
-            "deep_link": "/animes",
+            "deep_link": "/marin",
             "color": None,
             "loc": None,
         })
@@ -301,7 +301,7 @@ def _finished_events(start: str, end: str) -> list[dict]:
             "title": title,
             "kind": "anime-finished",
             "ref_id": row["id"],
-            "deep_link": "/animes",
+            "deep_link": "/marin",
             "color": None,
             "loc": loc,
         })
@@ -331,7 +331,7 @@ def _finished_events(start: str, end: str) -> list[dict]:
             "title": f"🔁 Reassisti {row['title']}",
             "kind": "anime-finished",
             "ref_id": f"{row['id']}:rw:{date_str}",
-            "deep_link": "/animes",
+            "deep_link": "/marin",
             "color": None,
             "loc": loc,
         })

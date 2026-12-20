@@ -2718,6 +2718,6 @@ def search_local(query: str, limit: int = 10) -> list[dict]:
         bits = [str(r["year"]) if r.get("year") else None, ", ".join(r.get("director") or []) or None]
         out.append({
             "id": r["id"], "label": r["title"], "sublabel": " · ".join(b for b in bits if b) or None,
-            "cover_url": r.get("poster_url"), "deep_link": f"/movies#filme/{r['id']}",
+            "cover_url": r.get("poster_url"), "deep_link": f"/akane/filme/{r['id']}",
         })
     return out

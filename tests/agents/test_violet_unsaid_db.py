@@ -107,7 +107,7 @@ def test_provedor_da_komi_nao_vaza_texto():
     item = _resolve_unsaid([str(uid)])[0]
     assert item["snippet"] is None and "segredo" not in item["title"]
     assert item["title"] == "Algo não dito · deixei ir"
-    assert item["deep_link"] == f"/journal#naodito/{uid}"
+    assert item["deep_link"] == f"/violet/naodito/{uid}"
 
 
 def test_contexto_da_ia_inclui_o_nao_dito():

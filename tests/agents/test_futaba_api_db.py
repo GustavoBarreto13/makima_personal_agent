@@ -174,7 +174,7 @@ def test_hub_summary_today_e_busca_global_incluem_a_futaba(api):
 
     achados = api.get("/api/hub/search", params={"q": "hollow"})
     assert achados.status_code == 200
-    assert "Hollow Knight" in achados.text and "/games#jogo/" in achados.text
+    assert "Hollow Knight" in achados.text and "/futaba/jogo/" in achados.text
 
 
 # 1x1 PNG válido (assinatura + dados mínimos) para os testes de envio de imagem.

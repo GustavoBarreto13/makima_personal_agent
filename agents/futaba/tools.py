@@ -1852,7 +1852,7 @@ def set_favorites(ids: list[str]) -> dict[str, Any]:
 
 
 def get_home() -> dict[str, Any]:
-    """Retorna bloco completo da tela Início (/games)."""
+    """Retorna bloco completo da tela Início (/futaba)."""
     ensure_schema()
     jogando = run_select(
         "SELECT * FROM games WHERE deleted = FALSE AND status = 'jogando' ORDER BY last_played_date DESC NULLS LAST, updated_at DESC"

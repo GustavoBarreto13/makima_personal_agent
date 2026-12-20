@@ -49,7 +49,7 @@ def _search_frieren(q: str, limit: int) -> list[dict]:
     """Buscar livros da Frieren para o "/" do diário, já com o link para o webapp"""
     from agents.frieren.goal_provider import search_items  # noqa: PLC0415
     return [
-        {**r, "entity_type": "book", "deep_link": f"/books#livro/{r['id']}"}
+        {**r, "entity_type": "book", "deep_link": f"/frieren/livro/{r['id']}"}
         for r in search_items(q)[:limit]
     ]
 
@@ -72,7 +72,7 @@ def _search_kaguya(q: str, limit: int) -> list[dict]:
             out.append({
                 "entity_type": "task", "id": t["id"], "label": t["title"],
                 "sublabel": " · ".join(b for b in bits if b) or None, "cover_url": None,
-                "deep_link": f"/tasks#tarefa/{t['id']}",
+                "deep_link": f"/kaguya/tarefa/{t['id']}",
             })
     except Exception as exc:  # noqa: BLE001 — um provedor quebrado não derruba os outros
         logger.warning("refs kaguya/tarefas: %s", exc)
@@ -82,7 +82,7 @@ def _search_kaguya(q: str, limit: int) -> list[dict]:
             {"q": f"%{termo}%", "n": limit},
         ):
             out.append({"entity_type": "habit", "id": h["id"], "label": h["name"], "sublabel": "hábito",
-                        "cover_url": None, "deep_link": "/tasks#habitos"})
+                        "cover_url": None, "deep_link": "/kaguya/habitos"})
     except Exception as exc:  # noqa: BLE001
         logger.warning("refs kaguya/hábitos: %s", exc)
     try:
@@ -91,7 +91,7 @@ def _search_kaguya(q: str, limit: int) -> list[dict]:
             {"q": f"%{termo}%", "n": limit},
         ):
             out.append({"entity_type": "goal", "id": g["id"], "label": g["title"], "sublabel": "meta",
-                        "cover_url": None, "deep_link": f"/tasks#metas/{g['id']}"})
+                        "cover_url": None, "deep_link": f"/kaguya/metas/{g['id']}"})
     except Exception as exc:  # noqa: BLE001
         logger.warning("refs kaguya/metas: %s", exc)
     # Prioriza itens cujo título começa com o termo digitado (prefix match) mantendo ordem relativa

@@ -59,7 +59,7 @@ def get_calendar_events(start_date: date, end_date: date) -> list[dict[str, Any]
                 "date": l["played_date"].isoformat(),
                 "title": f"Jogou {l['game_title']}{dur}",
                 "kind": "session",
-                "href": f"/games#jogo/{l['game_id']}",
+                "href": f"/futaba/jogo/{l['game_id']}",
             }
         )
 
@@ -85,7 +85,7 @@ def get_calendar_events(start_date: date, end_date: date) -> list[dict[str, Any]
                 "date": r["release_date"].isoformat(),
                 "title": f"Lançamento: {r['title']}",
                 "kind": "release",
-                "href": f"/games#jogo/{r['id']}",
+                "href": f"/futaba/jogo/{r['id']}",
             }
         )
 
@@ -113,7 +113,7 @@ def get_calendar_events(start_date: date, end_date: date) -> list[dict[str, Any]
                     "date": m["date_finished"].isoformat(),
                     "title": f"Zerou: {m['title']}",
                     "kind": "milestone",
-                    "href": f"/games#jogo/{m['id']}",
+                    "href": f"/futaba/jogo/{m['id']}",
                 }
             )
         if m.get("date_completed_100") and start_date <= m["date_completed_100"] <= end_date:
@@ -124,7 +124,7 @@ def get_calendar_events(start_date: date, end_date: date) -> list[dict[str, Any]
                     "date": m["date_completed_100"].isoformat(),
                     "title": f"100%: {m['title']}",
                     "kind": "milestone",
-                    "href": f"/games#jogo/{m['id']}",
+                    "href": f"/futaba/jogo/{m['id']}",
                 }
             )
 

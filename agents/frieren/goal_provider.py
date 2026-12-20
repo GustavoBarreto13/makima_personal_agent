@@ -12,7 +12,7 @@ Usage:
     [{'id': '...', 'label': 'Duna', 'sublabel': 'Frank Herbert', 'cover_url': '...'}]
     >>> resolve_items(["<id>"])
     [{'id': '...', 'label': 'Duna', 'sublabel': 'Frank Herbert', 'cover_url': '...',
-      'done': False, 'deep_link': '/books/<id>'}]
+      'done': False, 'deep_link': '/frieren/livro/<id>'}]
 """
 
 from agents.db import run_select
@@ -84,7 +84,7 @@ def resolve_items(ids: list[str]) -> list[dict]:
             "cover_url": r.get("cover_url"),
             # 'lido' é o único status que conta como meta cumprida no progresso automático.
             "done": r["status"] == "lido",
-            "deep_link": f"/books/{r['id']}",
+            "deep_link": f"/frieren/livro/{r['id']}",
         }
         for r in rows
     ]

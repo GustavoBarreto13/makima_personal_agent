@@ -83,7 +83,7 @@ def list_calendar_events(start: str, end: str) -> list[dict]:
             # ref_id é o page_id para que o frontend possa navegar para a página
             "ref_id": str(row["page_id"]),
             # Deep link para a tela de escrita do diário com a data pré-selecionada
-            "deep_link": f"/journal#dia/{date_str}",  # rota por hash do shell novo (spec 076)
+            "deep_link": f"/violet/dia/{date_str}",  # rota por hash do shell novo (spec 076)
             "color": None,  # usa a cor padrão da fonte (roxo violet)
             "loc": None,
         })

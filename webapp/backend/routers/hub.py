@@ -617,7 +617,7 @@ def _now_block() -> dict:
             "title": s.get("task_title") or s.get("habit_name") or "Foco livre",
             "phase": s.get("phase"),
             "remaining_sec": s.get("remaining_sec"),
-            "href": "/tasks#foco",
+            "href": "/kaguya/foco",
         }
 
     return {"focus": focus, "next": None}
@@ -635,7 +635,7 @@ def _attention_block() -> list[dict]:
         if n:
             items.append({"id": "overdue", "agent": "kaguya", "tone": "danger",
                           "label": f"{n} tarefa{'s' if n != 1 else ''} vencida{'s' if n != 1 else ''}",
-                          "icon": "task", "action": "Ver", "href": "/tasks#hoje"})
+                          "icon": "task", "action": "Ver", "href": "/kaguya/hoje"})
     except Exception:
         pass
 
@@ -649,7 +649,7 @@ def _attention_block() -> list[dict]:
                 items.append({"id": f"pay-{c['kind']}-{c['id']}", "agent": "nami",
                               "tone": "danger" if atrasada else "warn", "day": c["due"],
                               "label": f"{c['name']} · {_brl(float(c['valor']))} · {c['due'][8:10]}/{c['due'][5:7]}",
-                              "icon": "money", "action": "Ver", "href": "/nami#recorrentes"})
+                              "icon": "money", "action": "Ver", "href": "/nami/recorrentes"})
     except Exception:
         pass
 
@@ -664,7 +664,7 @@ def _attention_block() -> list[dict]:
                 quando = "hoje" if b["in_days"] == 0 else "amanhã" if b["in_days"] == 1 else f"em {b['in_days']} dias"
                 items.append({"id": f"bday-{b['person_id']}", "agent": "komi", "tone": "info",
                               "label": f"Aniversário de {b['name']} · {quando}",
-                              "icon": "cake", "action": "Abrir", "href": f"/people#pessoa/{b['person_id']}"})
+                              "icon": "cake", "action": "Abrir", "href": f"/komi/pessoa/{b['person_id']}"})
     except Exception:
         pass
 
@@ -688,7 +688,7 @@ def _numbers_block() -> dict:
         from agents.kaguya.tools_tasks import list_tasks_today
 
         t = list_tasks_today(only_chargeable=True)
-        out["kaguya_hoje"] = {"v": str(len(t["today"])), "k": "tarefas hoje", "href": "/tasks#hoje"}
+        out["kaguya_hoje"] = {"v": str(len(t["today"])), "k": "tarefas hoje", "href": "/kaguya/hoje"}
     except Exception:
         out["kaguya_hoje"] = None
 
@@ -697,14 +697,14 @@ def _numbers_block() -> dict:
 
         hs = list_habits()
         feitos = sum(1 for h in hs if h.get("done_today"))
-        out["habitos"] = {"v": f"{feitos} de {len(hs)}", "k": "hábitos feitos hoje", "href": "/tasks#habitos"} if hs else None
+        out["habitos"] = {"v": f"{feitos} de {len(hs)}", "k": "hábitos feitos hoje", "href": "/kaguya/habitos"} if hs else None
     except Exception:
         out["habitos"] = None
 
     try:
         # Jogos em andamento (Futaba): só a contagem; o detalhe fica na ficha do jogo.
         n = run_select("SELECT COUNT(*) AS n FROM games WHERE deleted = FALSE AND status IN ('jogando', 'continuo')")
-        out["futaba_jogando"] = {"v": str(int(n[0]["n"])), "k": "jogos em andamento", "href": "/games"}
+        out["futaba_jogando"] = {"v": str(int(n[0]["n"])), "k": "jogos em andamento", "href": "/futaba"}
     except Exception:
         out["futaba_jogando"] = None
 
@@ -713,7 +713,7 @@ def _numbers_block() -> dict:
         from agents.kaguya.tz import today_sp
 
         s = _journal_stats(year=today_sp().year)
-        out["violet_dias"] = {"v": str(s["days_written"]), "k": "dias escritos no ano", "href": "/journal"}
+        out["violet_dias"] = {"v": str(s["days_written"]), "k": "dias escritos no ano", "href": "/violet"}
     except Exception:
         out["violet_dias"] = None
 
@@ -890,13 +890,13 @@ def capture_undo(body: CaptureUndoBody, user: dict = Depends(require_user)) -> d
 
 _SEARCH_SOURCES: list[tuple[str, str, str, str, str, str]] = [
     # (grupo, agente, SQL, ícone, deep link com {id}, descrição curta)
-    ("Tarefas", "kaguya", "SELECT id::text AS id, title AS label FROM tasks WHERE deleted_at IS NULL AND completed_at IS NULL AND title ILIKE %(q)s ORDER BY updated_at DESC NULLS LAST LIMIT 5", "task", "/tasks", ""),
-    ("Pessoas", "komi", "SELECT id::text AS id, name AS label FROM people WHERE deleted = FALSE AND (name ILIKE %(q)s OR nickname ILIKE %(q)s OR full_name ILIKE %(q)s) ORDER BY name LIMIT 5", "person", "/people#pessoa/{id}", ""),
-    ("Livros", "frieren", "SELECT id::text AS id, title AS label FROM books WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "book", "/books#livro/{id}", ""),
-    ("Filmes", "akane", "SELECT id::text AS id, title AS label FROM movies WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "movie", "/movies#filme/{id}", ""),
-    ("Jogos", "futaba", "SELECT id::text AS id, title AS label FROM games WHERE deleted = FALSE AND (title ILIKE %(q)s OR normalizado ILIKE %(q)s) ORDER BY title LIMIT 5", "game", "/games#jogo/{id}", ""),
-    ("Animes", "marin", "SELECT id::text AS id, title AS label FROM anime WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "anime", "/animes#anime/{id}", ""),
-    ("Séries", "mai", "SELECT id::text AS id, title AS label FROM series WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "series", "/series", ""),
+    ("Tarefas", "kaguya", "SELECT id::text AS id, title AS label FROM tasks WHERE deleted_at IS NULL AND completed_at IS NULL AND title ILIKE %(q)s ORDER BY updated_at DESC NULLS LAST LIMIT 5", "task", "/kaguya/tarefa/{id}", ""),
+    ("Pessoas", "komi", "SELECT id::text AS id, name AS label FROM people WHERE deleted = FALSE AND (name ILIKE %(q)s OR nickname ILIKE %(q)s OR full_name ILIKE %(q)s) ORDER BY name LIMIT 5", "person", "/komi/pessoa/{id}", ""),
+    ("Livros", "frieren", "SELECT id::text AS id, title AS label FROM books WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "book", "/frieren/livro/{id}", ""),
+    ("Filmes", "akane", "SELECT id::text AS id, title AS label FROM movies WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "movie", "/akane/filme/{id}", ""),
+    ("Jogos", "futaba", "SELECT id::text AS id, title AS label FROM games WHERE deleted = FALSE AND (title ILIKE %(q)s OR normalizado ILIKE %(q)s) ORDER BY title LIMIT 5", "game", "/futaba/jogo/{id}", ""),
+    ("Animes", "marin", "SELECT id::text AS id, title AS label FROM anime WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "anime", "/marin/anime/{id}", ""),
+    ("Séries", "mai", "SELECT id::text AS id, title AS label FROM series WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "series", "/mai/serie/{id}", ""),
     ("Lançamentos", "nami", "SELECT id::text AS id, name || ' · R$ ' || valor::text AS label FROM transactions WHERE deleted = FALSE AND tipo IN ('Despesa','Receita') AND name ILIKE %(q)s ORDER BY data DESC LIMIT 5", "money", "/nami", ""),
 ]
 

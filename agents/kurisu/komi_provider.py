@@ -38,7 +38,7 @@ def _resolve(ids: list[str]) -> list[dict]:
             # Prévia da nota; sem prévia, mostra a pasta onde ela está.
             "snippet": (r["preview"] or r["folder"] or None),
             "date": r["updated_at"].astimezone(rules.SP).date().isoformat(),
-            "deep_link": f"/kurisu#nota/{r['id']}",
+            "deep_link": f"/kurisu/nota/{r['id']}",
             "context": "personal",
         }
         for r in linhas

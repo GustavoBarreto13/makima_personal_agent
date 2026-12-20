@@ -167,7 +167,7 @@ def _item_aniversario(pessoa: dict, quando: datetime.date) -> dict:
         "title": f"🎂 aniversário — {pessoa['name']}{idade}",
         "kind": "birthday",
         "ref_id": pessoa["id"],            # ID da pessoa (o aniversário é campo dela)
-        "deep_link": f"/people#pessoa/{pessoa['id']}",
+        "deep_link": f"/komi/pessoa/{pessoa['id']}",
         "color": None,                     # usa a cor verde padrão da fonte
         "loc": pessoa["name"],
     }
@@ -192,7 +192,7 @@ def _item_data(linha: dict, date_str: str) -> dict:
         "title": f"📅 {linha['label']} — {linha['name']}",
         "kind": "person-date",
         "ref_id": linha["id"],             # ID da person_date (não da pessoa)
-        "deep_link": f"/people#pessoa/{linha['person_id']}",
+        "deep_link": f"/komi/pessoa/{linha['person_id']}",
         "color": None,
         "loc": linha["name"],
     }

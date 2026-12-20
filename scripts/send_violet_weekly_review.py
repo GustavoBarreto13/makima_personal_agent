@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         review = result["review"]
 
     base = _public_url()
-    link = f"{base}/journal#refletir/semana/{review['week_start']}" if base else None
+    link = f"{base}/violet/refletir/semana/{review['week_start']}" if base else None
     message = W.resumo_chat(review, link)
 
     if args.dry_run:

@@ -144,7 +144,7 @@ def test_resumo_da_pessoa_na_komi_tem_deep_link_e_cartas():
     T.upsert_bullet(p, 0, f"jantar com @[Ana Lima](komi:{ana})")
     T.create_letter(p, "Ana", "querida Ana", person_ids=[ana], font="cursiva")
     s = K.get_person_summary(ana)
-    assert s["diario"]["trechos"][0]["deep_link"] == "/journal#dia/2026-10-02"
+    assert s["diario"]["trechos"][0]["deep_link"] == "/violet/dia/2026-10-02"
     assert s["diario"]["trechos"][0]["texto"] == "jantar com @Ana Lima"
     assert s["cartas"]["cartas"][0]["font"] == "cursiva"
 

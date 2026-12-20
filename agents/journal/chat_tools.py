@@ -128,7 +128,7 @@ def padroes_emocionais(desde: Optional[str] = None, ate: Optional[str] = None) -
 def resumo_dos_valores() -> dict:
     """Resumo da Avaliação dos Valores (áreas que importam, alertas, compromissos e check-ins)."""
     texto = values.values_context_for_counsel()
-    return {"status": "ok", "resumo": texto or "A Avaliação dos Valores ainda não foi feita (webapp: /journal#valores)."}
+    return {"status": "ok", "resumo": texto or "A Avaliação dos Valores ainda não foi feita (webapp: /violet/valores)."}
 
 
 def checkin_de_valores(area: str, acao: int, satisfacao: int) -> dict:

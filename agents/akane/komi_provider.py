@@ -37,7 +37,7 @@ def _resolve(ids: list[str]) -> list[dict]:
             "title": r["movie_title"] or "Filme",
             "snippet": f"★ {r['rating']}" if r["rating"] is not None else None,
             "date": r["dia"],
-            "deep_link": f"/movies#filme/{r['movie_id']}",
+            "deep_link": f"/akane/filme/{r['movie_id']}",
             "context": "personal",
         }
         for r in linhas
@@ -64,7 +64,7 @@ def _summary(person_id: str) -> dict:
         {"pid": person_id},
     )
     return {"filmes": [{**s, "rating": float(s["rating"]) if s["rating"] is not None else None,
-                        "deep_link": f"/movies#filme/{s['movie_id']}"} for s in sessoes]}
+                        "deep_link": f"/akane/filme/{s['movie_id']}"} for s in sessoes]}
 
 
 def _last_activity(person_ids: list[str]) -> list[dict]:

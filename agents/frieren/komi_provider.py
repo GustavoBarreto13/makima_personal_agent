@@ -38,7 +38,7 @@ def _resolve(ids: list[str]) -> list[dict]:
             "title": r["title"],
             "snippet": " · ".join(x for x in (r["author"], r["status"]) if x),
             "date": r["dia"],
-            "deep_link": f"/books#livro/{r['id']}",
+            "deep_link": f"/frieren/livro/{r['id']}",
             "context": "personal",
         }
         for r in linhas

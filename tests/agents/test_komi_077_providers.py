@@ -71,15 +71,15 @@ def test_memoria_e_resumo_com_os_provedores_reais(banco):
     por_titulo = {i["title"]: i for i in mem["items"]}
     assert "Apagada" not in por_titulo                                  # transação apagada some, sem erro
     assert por_titulo["Enviar relatório"]["context"] == "work"          # espaço vem da LISTA da tarefa
-    assert por_titulo["Enviar relatório"]["deep_link"] == f"/tasks#tarefa/{t_trab}"
+    assert por_titulo["Enviar relatório"]["deep_link"] == f"/kaguya/tarefa/{t_trab}"
     assert por_titulo["Comprar presente"]["context"] == "personal" and por_titulo["Comprar presente"]["snippet"] == "Concluída"
     assert por_titulo["Aguardar contrato"]["agent"] == "kaguya" and por_titulo["Aguardar contrato"]["context"] == "work"
     assert por_titulo["Aguardar contrato"]["snippet"] == "Cobrar em 2026-10-08"
-    assert por_titulo["Matrix"]["deep_link"] == "/movies#filme/mv1" and por_titulo["Matrix"]["snippet"] == "★ 4.5"
-    assert por_titulo["Dom Casmurro"]["deep_link"] == "/books#livro/bk1"
+    assert por_titulo["Matrix"]["deep_link"] == "/akane/filme/mv1" and por_titulo["Matrix"]["snippet"] == "★ 4.5"
+    assert por_titulo["Dom Casmurro"]["deep_link"] == "/frieren/livro/bk1"
     assert por_titulo["Jantar com a Bia"]["snippet"].startswith("R$ 100,00")
-    assert por_titulo["jantar com @Bia"]["deep_link"] == "/journal#dia/2026-10-05"       # token virou texto legível
-    assert por_titulo["Carta para Bia"]["deep_link"] == f"/journal#carta/{l_id}"
+    assert por_titulo["jantar com @Bia"]["deep_link"] == "/violet/dia/2026-10-05"       # token virou texto legível
+    assert por_titulo["Carta para Bia"]["deep_link"] == f"/violet/carta/{l_id}"
     assert mem["counts"] == {"nami": 2, "kaguya": 3, "frieren": 1, "akane": 1, "violet": 2}
     assert {i["title"] for i in I.get_person_memory(bia, context="work")["items"]} == {"Enviar relatório", "Aguardar contrato"}
 
@@ -90,7 +90,7 @@ def test_memoria_e_resumo_com_os_provedores_reais(banco):
     assert [t["title"] for t in r["tarefas"]["concluidas"]] == ["Comprar presente"]
     assert r["diario"]["contagem"] == 1 and r["diario"]["trechos"][0]["texto"] == "jantar com @Bia"
     assert r["diario"]["trechos"][0]["bullet_id"] == b_id
-    assert r["cartas"]["cartas"][0]["deep_link"] == f"/journal#carta/{l_id}"
+    assert r["cartas"]["cartas"][0]["deep_link"] == f"/violet/carta/{l_id}"
     assert [l["title"] for l in r["livros"]["livros"]] == ["Dom Casmurro"]
     assert r["filmes"]["filmes"][0]["title"] == "Matrix" and r["filmes"]["filmes"][0]["rating"] == 4.5
     assert [i["title"] for i in r["aguardando"]["itens"]] == ["Aguardar contrato"]
