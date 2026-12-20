@@ -88,10 +88,6 @@ jobs:
           cache-dependency-path: webapp/frontend/package-lock.json
       - run: npm ci
       - name: Testes (vitest)
-        # NÃO BLOQUEANTE por enquanto: 11 testes já existentes falham (paleta de comandos do Design System,
-        # Calendário/Eisenhower/Kanban da Kaguya, Komi e Violet). Eles aparecem no log; o passo não derruba o
-        # job para o CI não nascer vermelho. Remover o continue-on-error quando forem consertados.
-        continue-on-error: true
         run: npm test
       - name: Auditoria do Design System
         run: npm run audit:design
