@@ -10,6 +10,13 @@ interface LoginProps {
   onLoggedIn?: () => void
 }
 
+export function buildLoginUrl(currentPath: string): string {
+  if (!currentPath.startsWith('/') || currentPath.startsWith('//') || currentPath.includes('\\') || currentPath === '/') {
+    return '/auth/login'
+  }
+  return '/auth/login?next=' + encodeURIComponent(currentPath)
+}
+
 // Componente da tela de login
 function Login({ onLoggedIn }: LoginProps) {
   // Só no app: o login nativo roda sem sair da tela, então precisa de "entrando…" e de mensagem de erro.
@@ -35,7 +42,8 @@ function Login({ onLoggedIn }: LoginProps) {
       return
     }
     // Site: navega para a rota de login do backend — o Google vai assumir a partir daqui
-    window.location.href = '/auth/login'
+    const current = window.location.pathname + window.location.search + window.location.hash
+    window.location.href = buildLoginUrl(current)
   }
 
   return (

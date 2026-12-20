@@ -11,6 +11,9 @@ Usage:
     app.include_router(auth_router.router, prefix="/auth", tags=["auth"])
 """
 
+import unicodedata  # Classifica cada caractere Unicode (ex.: "Cc" = controle)
+from urllib.parse import urlsplit  # Quebra uma URL em partes (scheme, netloc, path...) para validar o destino
+
 import itsdangerous  # Biblioteca para assinar dados de forma segura (evita falsificação de cookies)
 from authlib.integrations.starlette_client import OAuth  # Cliente OAuth para Starlette/FastAPI
 from fastapi import APIRouter, HTTPException, Request  # APIRouter agrupa rotas; Request representa a requisição HTTP
@@ -71,8 +74,43 @@ _COOKIE_NAME = SESSION_COOKIE_NAME  # "makima_session" (definido em config.py)
 router = APIRouter()
 
 
+def _sanitize_next_path(raw: str | None) -> str:
+    """Validar o destino pós-login e devolver só um caminho interno seguro
+
+    Evita "open redirect" (atacante mandando o usuário para outro site após o login):
+    só aceita caminhos relativos do próprio app, preservando ?query e #fragmento.
+
+    Args:
+        raw: Valor bruto vindo da query string (`next`) ou da sessão.
+
+    Returns:
+        O caminho validado (ex.: "/books?q=dune#livro/12") ou "/" se for vazio/inválido.
+
+    Example:
+        >>> _sanitize_next_path("/books?q=dune#livro/12")
+        '/books?q=dune#livro/12'
+        >>> _sanitize_next_path("//evil.com")
+        '/'
+    """
+    # Vazio, ausente ou de tipo estranho: volta para a página inicial
+    if not raw or not isinstance(raw, str):
+        return "/"
+    # Precisa ser caminho absoluto interno; "//" seria URL "protocol-relative" (outro site)
+    if not raw.startswith("/") or raw.startswith("//"):
+        return "/"
+    # Barra invertida (alguns navegadores a tratam como "/") e caracteres de controle
+    # (categoria Unicode "Cc": CR, LF, NUL, DEL e os C1 como U+0085) permitiriam injetar cabeçalhos ou driblar a validação
+    if "\\" in raw or any(unicodedata.category(ch) == "Cc" for ch in raw):
+        return "/"
+    # Se houver scheme ou host, não é um caminho interno
+    parts = urlsplit(raw)
+    if parts.scheme or parts.netloc:
+        return "/"
+    return raw
+
+
 @router.get("/login")
-async def login(request: Request) -> RedirectResponse:
+async def login(request: Request, next: str | None = None) -> RedirectResponse:
     """Iniciar o fluxo OAuth redirecionando o usuário para o Google.
 
     O Authlib gera automaticamente o parâmetro `state` (proteção contra CSRF)
@@ -81,10 +119,20 @@ async def login(request: Request) -> RedirectResponse:
 
     Args:
         request: Requisição HTTP com acesso à sessão Starlette.
+        next: Caminho interno opcional para onde voltar após o login (ex.: "/books?q=x").
 
     Returns:
         Redirecionamento HTTP 302 para a página de autorização do Google.
     """
+    # Sanitiza o destino: qualquer valor suspeito vira "/"
+    safe_next = _sanitize_next_path(next)
+    if safe_next != "/":
+        # Guarda na sessão para o /callback recuperar depois da ida ao Google
+        request.session["oauth_next"] = safe_next
+    else:
+        # Remove destino de uma tentativa de login anterior, para não "vazar" para este login
+        request.session.pop("oauth_next", None)
+
     # Delega ao Authlib a criação da URL de autorização do Google.
     # O Authlib salva o `state` CSRF em request.session automaticamente.
     redirect = await oauth.google.authorize_redirect(request, OAUTH_REDIRECT_URL)
@@ -107,7 +155,7 @@ async def callback(request: Request) -> RedirectResponse:
         request: Requisição HTTP com o parâmetro `code` do Google na query string.
 
     Returns:
-        Redirecionamento para "/" com o cookie de sessão definido.
+        Redirecionamento para o destino salvo em `/auth/login?next=` (ou "/") com o cookie de sessão.
 
     Raises:
         JSONResponse: 403 se o email não for autorizado.
@@ -167,8 +215,11 @@ async def callback(request: Request) -> RedirectResponse:
     # Em produção (HTTPS), o cookie só trafega por conexão criptografada
     is_secure = OAUTH_REDIRECT_URL.startswith("https://")
 
-    # Cria a resposta de redirecionamento para a página inicial
-    response = RedirectResponse(url="/")
+    # Recupera (e consome) o destino salvo no login; sanitiza de novo por segurança
+    target = _sanitize_next_path(request.session.pop("oauth_next", None))
+
+    # Cria a resposta de redirecionamento para o destino original
+    response = RedirectResponse(url=target)
 
     # Define o cookie de sessão na resposta
     response.set_cookie(
