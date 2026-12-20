@@ -12,6 +12,8 @@ Spec, plano, contratos e tarefas: [`specs/084-agente-nutricao/`](../../specs/084
 | 2 · Marmitas, receitas, Nami (US5, US6) | **Pronta**: receitas sensoriais/digestivas, freezer com baixa automática, sugestão segura, importação por texto (Gemini Flash), base da nutri (`--seed`), lista de compras → Nami. Frontend: aba **Receitas** (Freezer + catálogo, Modo Cozinha, montador do freezer em 2 toques, banner suave de reposição). |
 | 3 · Experimentos, psicogastro, padrões (US7, US8) | **Pronta**: experimentos semanais via Kaguya, apoio "Tá difícil comer agora" (`difficult_meal_support`), estatísticas gentis, relatório de consulta de 30 dias e card no Hub. Frontend: aba **Padrões**, modais de apoio/experimento/relatório e card de experimento em Hoje. Skill claude.ai: `claude_ai/skills/maomao-nutricao`. |
 
+**Rework UX/UI (#1021, aprovado por Lupa e Prisma):** contrato da API ajustado — `GET /api/maomao/week?start=&days=` (1–30, padrão 7), `hydration.logs[]` em `GET /day`, `photo_id` + `vision_json` (UTF-8/JSONB validados) em `POST /meals` e `PATCH /meals/{id}` que distingue campo omitido de `''` (limpa título/notas). Telas: `WeekStrip.tsx`, `TodayView`, `DiaryView`, `RecipesFreezerView`, `StatsView`.
+
 ## Arquivos
 
 | Arquivo | Papel |
