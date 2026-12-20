@@ -1,0 +1,45 @@
+# Feature Map — Makima Webapp
+
+> Vocabulário compartilhado das telas da Makima **do ponto de vista do usuário** (rotas, abas/hashes, fluxos críticos e invariantes).
+> Usado por **Maestro**, **Forja**, **Prisma** (nos portals `Desktop` e `Mobile` do `Preview`) e rotinas de QA visual.
+> Detalhes técnicos de implementação vivem em [`FRONTEND.md`](FRONTEND.md) e [`API.md`](API.md).
+
+---
+
+## Como usar este mapa
+
+- **Antes de implementar ou revisar UI:** localize o domínio na tabela abaixo para saber rota, hashes, API e o que **não pode quebrar**.
+- **Pre-flight do Preview:** rode `./scripts/makima-check preview` antes de abrir `Desktop` (`1900×1204`) e `Mobile` (`400×844`).
+- **Critério mínimo de QA visual (`Prisma`):** zero erro em `maestri portal logs`, layout íntegro em `Desktop` e `Mobile` (`< 640px`), claro/escuro e todos os invariantes do domínio preservados.
+
+---
+
+## Mapa de domínios e rotas
+
+| Domínio | Rota base | Abas / Hashes principais | API | Status DS | Invariantes críticos |
+|---|---|---|---|---|---|
+| **Makima (Hub)** | `/` | `#hoje`, `#conversar`, `#agentes` | `/api/hub/*`, `/api/chat/*` | migrating | Sempre HTTP 200 com blocos isolados; captura universal no topo sem perder texto; recarga automática não apaga tela com erro; **zero dado clínico de saúde no `/api/hub/summary`** |
+| **Nami (Finanças)** | `/nami` | `#inicio`, `#lancamentos`, `#cartoes`, `#recorrentes`, `#resumo`, `#contas`, `#parcelamentos`, `#emprestimos`, `#orcamentos`, `#lista-compras` | `/api/finances/*` | conformant | Modo privacidade oculta valores; transferência tratada como par; lançar/excluir com Desfazer; datas em UTC-3 |
+| **Kaguya (Tarefas & Agenda)** | `/tasks` | `#hoje`, `#lista/<id>`, `#kanban/<id>`, `#matriz/<id>`, `#calendario`, `#eisenhower`, `#habitos`, `#metas`, `#experimentos`, `#foco`, `#organizar`, `#ajustes` | `/api/tasks/*`, `/api/kaguya/*` | conformant | Espaço global (`Tudo · Trabalho · Pessoal`) filtra todas as telas; zero streaks/culpa/cobrança; máx. 3 prioridades em destaque no Meu Dia; sem espelhar dados de saúde no Google Calendar |
+| **Maomao (Nutrição)** | `/maomao` | `#hoje`, `#diario`, `#receitas` (sub-abas Freezer / Receitas), `#padroes` | `/api/maomao/*` | conformant | **Zero `--ds-danger`**, zero culpa/meta/streak/porcentagem; troca de período (14/30/60d) com erro mostra "Tentar de novo" e **nunca** mantém dados antigos silenciosamente; registro manual nunca escondido por erro do freezer; fotos servidas só com sessão; sem atribuição causal a alimentos |
+| **Violet (Diário)** | `/journal` | `#hoje`, `#dia/<data>`, `#arquivo`, `#refletir`, `#insights`, `#cartas`, `#naodito`, `#emocoes`, `#valores`, `#pessoas`, `#tags` | `/api/journal/*` | conformant | Ler o dia não cria página vazia; texto de "Não ditos" borrado até tocar; privado (nunca vaza na semana do Hub); datas locais UTC-3 |
+| **Frieren (Livros)** | `/books` | `#inicio`, `#biblioteca`, `#quero-ler`, `#wishlist`, `#diario`, `#estantes`, `#resenhas`, `#estatisticas`, `#livro/<id>` | `/api/books/*` | conformant | Respeita unidade do livro (páginas, capítulos, volumes) com faixa inicial/final; tolera `null` na borda |
+| **Akane (Filmes)** | `/movies` | `#inicio`, `#diario`, `#filmes`, `#quero-ver`, `#listas`, `#etiquetas`, `#estatisticas`, `#filme/<id>` | `/api/movies/*` | conformant | Capas em pôster 2:3; tolera `tags: null` na borda; exclusão de sessão com Desfazer |
+| **Marin (Animes)** | `/animes` | `#inicio`, `#catalogo`, `#quero-ver`, `#diario`, `#lancamentos`, `#estatisticas`, `#listas`, `#etiquetas`, `#anime/<id>` | `/api/animes/*` | conformant | Normalização MAL 0–10 ↔ 0–5 estrelas só na borda; horários JST/BRT coerentes |
+| **Mai (Séries)** | `/series` | `home`, `catalog`, `diary`, `watchlist`, `upcoming`, `stats`, `detail` (estado interno) | `/api/series/*` | legacy | Datas de conclusão e próximos episódios em UTC-3 (`America/Sao_Paulo`) |
+| **Futaba (Jogos)** | `/games` | `#catalogo`, `#backlog`, `#diario`, `#listas`, `#jogo/<id>`, `#lancamentos`, `#estatisticas`, `#sessao` | `/api/games/*` | conformant | Captura rápida `Jogo 2h30 ontem @steam` só salva direto com match único |
+| **Komi (Pessoas)** | `/people` | `#inicio`, `#pessoas`, `#datas`, `#estatisticas`, `#pessoa/<id>` | `/api/people/*` | conformant | **Nunca alterar o hash `#pessoa/<id>`** (usado por Violet e Kaguya); aviso explícito que Mesclar não desfaz; agente fora do ar mostra aviso sem quebrar Memória |
+| **Kurisu (Caderno)** | `/kurisu` | Caderno de notas Markdown + RAG | `/api/kurisu/*`, `/api/rag/*` | migrating | Lazy-loaded; sem perda de texto em edição |
+| **Yato (Viagens)** | `/travel` | `home`, `trips`, `trip`, `mobility`, `budget`, `checklist` (estado interno) | `/api/travel/*` | legacy | Protocolo de 7 passos sempre um passo por vez; datas usam `isoDateOnly()` (nunca `slice(0,10)`) |
+| **Avisos (Central)** | `/avisos` | Digests, lembretes, newsletters | `/api/notifications/*` | migrating | HTML sanitizado (`nh3`); auto-refresh sem apagar conteúdo em erro |
+| **Design System** | `/design` | Referência viva de tokens, componentes e estados | — | conformant | Toda linha clicável usa `ListRow` com `onOpen` obrigatório; linha estática usa `InfoRow` |
+
+---
+
+## Checklist padrão de exploração (`Preview` Desktop + Mobile)
+
+Para cada tela tocada na tarefa (ou na rotina pós-release):
+1. `maestri portal navigate` para a rota/hash correspondente em `Desktop` e `Mobile`.
+2. `maestri portal reload` e `maestri portal logs` — confirmar **zero** erros de console/runtime.
+3. `maestri portal screenshot` em `Desktop` (`1900×1204`) e `Mobile` (`400×844`) — checar overflow horizontal, cortes de texto, contraste claro/escuro e botões clicáveis reais.
+4. Para telas com múltiplos estados (carregando, vazio, erro, troca de filtro), conferir o **State Chart** entregue pelo `Forja` contra os estados reais na tela.

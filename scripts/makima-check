@@ -1,0 +1,648 @@
+#!/usr/bin/env python3
+"""Gate determinístico e CLI reutilizável de verificação da Makima.
+
+Centraliza em um único comando as regras objetivas que antes ficavam só em texto
+(`AGENTS.md`, `_rules/`, `convencoes.md`) e os atalhos oficiais de teste do projeto.
+Inspirado na Pirâmide de Confiança ("All Code Is Slop"): erro recorrente vira
+check executável com mensagem educativa apontando a causa raiz.
+
+Uso rápido:
+    ./scripts/makima-check guardrails          # checks estáticos (< 1s)
+    ./scripts/makima-check backend [args...]   # roda .venv/bin/pytest
+    ./scripts/makima-check frontend [--fast F] # Vitest + build + audit:design
+    ./scripts/makima-check preview             # pre-flight de http://localhost:5173
+    ./scripts/makima-check all                 # guardrails + backend + frontend
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+
+# Raiz do repositório (pai da pasta scripts/)
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# Pastas de código Python de produção inspecionadas pelos guardrails de backend
+PYTHON_PROD_DIRS = ("agents", "webapp/backend", "scheduler", "notifications")
+
+# Pastas ignoradas ao procurar AGENTS.md / symlinks
+IGNORED_DIR_PARTS = {
+    ".git",
+    ".venv",
+    "node_modules",
+    ".claude",
+    "specs",
+    "__pycache__",
+    ".pytest_cache",
+}
+
+# Padrões de SQL UTC que quebram a data após as 21h em São Paulo (UTC-3)
+SQL_UTC_RE = re.compile(r"\bCURRENT_DATE\b|\bNOW\(\)::date\b", re.IGNORECASE)
+
+# Padrão JS/TS que transforma "hoje" no dia seguinte após as 21h locais (UTC-3)
+FE_ISO_SLICE_RE = re.compile(r"toISOString\(\)\s*\.\s*slice\(\s*0\s*,\s*10\s*\)")
+
+# Padrões de comentários "salvo-conduto" ou supressão silenciosa em código novo (diff)
+WORKAROUND_COMMENT_RE = re.compile(
+    r"(?:#|//)\s*(?:fallback tempor[aá]rio|gambiarra|ignora(?:ndo)? erro|workaround tempor[aá]rio)"
+    r"|//\s*@ts-ignore\b|//\s*@ts-nocheck\b|eslint-disable(?!-next-line\s+react-hooks/exhaustive-deps)",
+    re.IGNORECASE,
+)
+
+# Padrão de `except: pass` ou `except Exception: pass` sem tratamento em linhas novas
+SILENT_EXCEPT_RE = re.compile(r"^\s*except(?:\s+Exception)?\s*:\s*pass\s*$")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """Representa uma violação detectada por um guardrail determinístico.
+
+    Attributes:
+        rule: Identificador curto da regra violada.
+        location: Caminho relativo (e linha, quando aplicável).
+        message: Explicação objetiva do problema e da correção da causa raiz.
+    """
+
+    rule: str
+    location: str
+    message: str
+
+
+def _collect_docstring_ids(tree: ast.AST) -> set[int]:
+    """Coleta os IDs de nós AST que são docstrings (módulo, classe ou função).
+
+    Evita falsos positivos quando uma docstring documenta a convenção dizendo
+    "nunca use CURRENT_DATE ou date.today()".
+
+    Args:
+        tree: Árvore sintática (AST) de um arquivo Python.
+
+    Returns:
+        Conjunto de `id(node)` dos nós `ast.Constant` que são docstrings.
+    """
+    doc_ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if (
+                node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                doc_ids.add(id(node.body[0].value))
+    return doc_ids
+
+
+def _strip_ts_comments(source: str) -> str:
+    """Remove comentários de bloco e de linha preservando o número de linhas.
+
+    Mantém quebras de linha no lugar dos comentários para que os números de
+    linha apontados nos erros continuem exatos.
+
+    Args:
+        source: Conteúdo de um arquivo TypeScript/TSX.
+
+    Returns:
+        Código com comentários substituídos por espaços/quebras de linha.
+    """
+    # Remove comentários /* ... */ mantendo \n para preservar contagem de linhas
+    without_block = re.sub(
+        r"/\*[\s\S]*?\*/",
+        lambda m: "\n" * m.group(0).count("\n"),
+        source,
+    )
+    # Remove comentários // ... fora de strings simples (heurística conservadora)
+    cleaned_lines: list[str] = []
+    for line in without_block.splitlines():
+        # Ignora :// de URLs (ex.: http://)
+        cleaned = re.sub(r"(?<!:)//.*$", "", line)
+        cleaned_lines.append(cleaned)
+    return "\n".join(cleaned_lines)
+
+
+def check_utc3_backend() -> list[Finding]:
+    """Verifica uso proibido de data UTC (`date.today()`, `CURRENT_DATE`, `NOW()::date`).
+
+    Returns:
+        Lista de violações encontradas no código Python de produção.
+    """
+    findings: list[Finding] = []
+    for rel_dir in PYTHON_PROD_DIRS:
+        base = ROOT / rel_dir
+        if not base.exists():
+            continue
+        for py_file in sorted(base.rglob("*.py")):
+            rel_path = py_file.relative_to(ROOT).as_posix()
+            try:
+                source = py_file.read_text(encoding="utf-8")
+                tree = ast.parse(source, filename=rel_path)
+            except (OSError, SyntaxError) as exc:
+                findings.append(
+                    Finding(
+                        rule="python-syntax",
+                        location=rel_path,
+                        message=f"Não foi possível fazer parse do arquivo Python: {exc}. Corrija a sintaxe antes de prosseguir.",
+                    )
+                )
+                continue
+
+            doc_ids = _collect_docstring_ids(tree)
+
+            for node in ast.walk(tree):
+                # 1. Chamada a date.today() ou datetime.date.today()
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "today"
+                ):
+                    target = node.func.value
+                    is_date_today = (
+                        (isinstance(target, ast.Name) and target.id == "date")
+                        or (isinstance(target, ast.Attribute) and target.attr == "date")
+                    )
+                    if is_date_today:
+                        findings.append(
+                            Finding(
+                                rule="utc3-backend-date-today",
+                                location=f"{rel_path}:{node.lineno}",
+                                message=(
+                                    "Uso de `date.today()` usa o fuso UTC do container e vira o dia às 21h em São Paulo. "
+                                    "Corrija na causa raiz usando o helper de fuso local do domínio (ex.: `today_sp()` de "
+                                    "`agents.kaguya.tz` ou `datetime.now(ZoneInfo('America/Sao_Paulo')).date()`). "
+                                    "Não contorne com comentário."
+                                ),
+                            )
+                        )
+
+                # 2. Literais SQL contendo CURRENT_DATE ou NOW()::date (fora de docstrings)
+                if (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and id(node) not in doc_ids
+                    and SQL_UTC_RE.search(node.value)
+                ):
+                    # Confirma que parece consulta/expressão SQL (evita mensagens de texto puro)
+                    upper = node.value.upper()
+                    looks_like_sql = any(
+                        kw in upper for kw in ("SELECT ", "UPDATE ", "INSERT ", "DELETE ", "WHERE ", "SET ", "AND ")
+                    )
+                    if looks_like_sql:
+                        findings.append(
+                            Finding(
+                                rule="utc3-backend-sql",
+                                location=f"{rel_path}:{node.lineno}",
+                                message=(
+                                    "SQL usando `CURRENT_DATE` ou `NOW()::date` retorna data UTC (erra o dia após 21h BRT). "
+                                    "Substitua por `(NOW() AT TIME ZONE 'America/Sao_Paulo')::date` ou passe a data de São Paulo como parâmetro."
+                                ),
+                            )
+                        )
+    return findings
+
+
+def check_utc3_frontend() -> list[Finding]:
+    """Verifica uso proibido de `toISOString().slice(0, 10)` no frontend.
+
+    Returns:
+        Lista de violações encontradas em `webapp/frontend/src/`.
+    """
+    findings: list[Finding] = []
+    fe_src = ROOT / "webapp/frontend/src"
+    if not fe_src.exists():
+        return findings
+
+    for ext in ("*.ts", "*.tsx"):
+        for ts_file in sorted(fe_src.rglob(ext)):
+            if ".test." in ts_file.name:
+                continue
+            rel_path = ts_file.relative_to(ROOT).as_posix()
+            cleaned = _strip_ts_comments(ts_file.read_text(encoding="utf-8", errors="replace"))
+            for lineno, line in enumerate(cleaned.splitlines(), start=1):
+                if FE_ISO_SLICE_RE.search(line):
+                    findings.append(
+                        Finding(
+                            rule="utc3-frontend-iso-slice",
+                            location=f"{rel_path}:{lineno}",
+                            message=(
+                                "`toISOString().slice(0, 10)` converte para UTC e vira o dia às 21h em São Paulo. "
+                                "Use `todayLocalISO()` de `webapp/frontend/src/pages/violet/dateUtils.ts` ou partes locais "
+                                "(`getFullYear`/`getMonth`/`getDate`)."
+                            ),
+                        )
+                    )
+    return findings
+
+
+def check_mcp_pin() -> list[Finding]:
+    """Garante que `requirements.txt` mantém o pin crítico `mcp==1.29.0`.
+
+    Returns:
+        Lista com violação se o pin foi removido ou alterado.
+    """
+    req_file = ROOT / "requirements.txt"
+    if not req_file.exists():
+        return [
+            Finding(
+                rule="mcp-pin",
+                location="requirements.txt",
+                message="Arquivo `requirements.txt` não encontrado na raiz do projeto.",
+            )
+        ]
+
+    # Remove comentários inline (# ...) antes de conferir o pin exato
+    lines = [
+        line.split("#", 1)[0].strip()
+        for line in req_file.read_text(encoding="utf-8").splitlines()
+    ]
+    if "mcp==1.29.0" not in lines:
+        return [
+            Finding(
+                rule="mcp-pin",
+                location="requirements.txt",
+                message=(
+                    "Pin crítico `mcp==1.29.0` ausente em `requirements.txt`. "
+                    "`mcp>=2.0` remove `FastMCP` e quebra o `McpToolset` e o servidor `/mcp/*`. "
+                    "Restaure a linha exata `mcp==1.29.0`."
+                ),
+            )
+        ]
+    return []
+
+
+def check_agents_symlinks() -> list[Finding]:
+    """Verifica que toda pasta com `AGENTS.md` tem `CLAUDE.md` e `GEMINI.md` como symlinks relativos.
+
+    Returns:
+        Lista de violações (symlink faltando, absoluto ou substituído por cópia).
+    """
+    findings: list[Finding] = []
+
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        rel_dir = pathlib.Path(dirpath).relative_to(ROOT)
+        # Podar diretórios ignorados in-place para não percorrer node_modules/.git/specs/docs/arquivo
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in IGNORED_DIR_PARTS
+            and not (rel_dir.as_posix() == "docs" and d == "arquivo")
+        ]
+
+        if "AGENTS.md" not in filenames:
+            continue
+
+        folder = pathlib.Path(dirpath)
+        for alias in ("CLAUDE.md", "GEMINI.md"):
+            alias_path = folder / alias
+            rel_alias = alias_path.relative_to(ROOT).as_posix()
+            if not alias_path.exists() and not alias_path.is_symlink():
+                findings.append(
+                    Finding(
+                        rule="agents-symlink-missing",
+                        location=rel_alias,
+                        message=(
+                            f"Pasta com `AGENTS.md` está sem o symlink `{alias}`. "
+                            f"Crie com `ln -s AGENTS.md {rel_alias}` (nunca copie o conteúdo)."
+                        ),
+                    )
+                )
+            elif not alias_path.is_symlink():
+                findings.append(
+                    Finding(
+                        rule="agents-symlink-copied",
+                        location=rel_alias,
+                        message=(
+                            f"`{rel_alias}` é um arquivo comum em vez de symlink relativo para `AGENTS.md`. "
+                            f"Mova qualquer conteúdo útil para `AGENTS.md` e troque por `ln -sf AGENTS.md {rel_alias}`."
+                        ),
+                    )
+                )
+            else:
+                target = os.readlink(alias_path)
+                if target != "AGENTS.md":
+                    findings.append(
+                        Finding(
+                            rule="agents-symlink-target",
+                            location=rel_alias,
+                            message=(
+                                f"`{rel_alias}` aponta para `{target}` em vez do symlink relativo `AGENTS.md`. "
+                                f"Corrija com `ln -sf AGENTS.md {rel_alias}`."
+                            ),
+                        )
+                    )
+    return findings
+
+
+def _git_output(args: list[str]) -> str:
+    """Executa um comando git somente leitura na raiz do repo.
+
+    Args:
+        args: Argumentos após `git`.
+
+    Returns:
+        Saída padrão decodificada em UTF-8 (ou string vazia se falhar).
+    """
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def check_protected_paths_and_diff() -> list[Finding]:
+    """Verifica no diff atual: caminhos imutáveis, arquivos gerados à mão e comentários de workaround.
+
+    Inspeciona apenas arquivos alterados no workspace atual (staged + unstaged)
+    para não punir código legado enquanto impede novas regressões.
+
+    Returns:
+        Lista de violações encontradas no diff atual.
+    """
+    findings: list[Finding] = []
+
+    status_lines = [line for line in _git_output(["status", "--porcelain"]).splitlines() if line.strip()]
+    changed_files: set[str] = set()
+    for line in status_lines:
+        # Formato porcelain: "XY path" ou "XY old -> new"
+        path_part = line[3:].strip()
+        if " -> " in path_part:
+            path_part = path_part.split(" -> ", 1)[1].strip()
+        changed_files.add(path_part)
+
+    # 1. Caminhos imutáveis (specs/ e docs/arquivo/)
+    for path in sorted(changed_files):
+        if path.startswith("specs/"):
+            findings.append(
+                Finding(
+                    rule="immutable-specs",
+                    location=path,
+                    message=(
+                        "`specs/` contém artefatos imutáveis do Spec Kit e não deve ser alterado em código de produto. "
+                        "Reverta a alteração nesse caminho e documente decisões novas na doc viva ou no `ai-memory`."
+                    ),
+                )
+            )
+        elif path.startswith("docs/arquivo/"):
+            findings.append(
+                Finding(
+                    rule="immutable-archive",
+                    location=path,
+                    message=(
+                        "`docs/arquivo/` é histórico congelado. Não edite arquivos arquivados; atualize a fonte única "
+                        "de verdade correspondente (`ROADMAP.md`, `AGENTS.md`, `webapp/docs/`)."
+                    ),
+                )
+            )
+
+    # 2. Arquivos gerados editados sem a fonte geradora
+    token_sources = {
+        "webapp/frontend/src/design/tokens.json",
+        "webapp/frontend/src/design/DESIGN.body.md",
+    }
+    for gen_file in ("DESIGN.md", ".impeccable/design.json"):
+        if gen_file in changed_files and not (changed_files & token_sources):
+            findings.append(
+                Finding(
+                    rule="generated-design-file",
+                    location=gen_file,
+                    message=(
+                        f"`{gen_file}` é gerado automaticamente. Nunca edite à mão: altere "
+                        "`webapp/frontend/src/design/tokens.json` ou `DESIGN.body.md` e rode `npm run tokens`."
+                    ),
+                )
+            )
+
+    # 3. Linhas adicionadas no diff com comentários salvo-conduto ou `except: pass` silencioso
+    diff_text = _git_output(["diff", "--unified=0", "HEAD", "--", "agents/", "webapp/", "scheduler/", "notifications/", "mcp_servers/"])
+    current_file = ""
+    current_line = 0
+    for raw_line in diff_text.splitlines():
+        if raw_line.startswith("+++ b/"):
+            current_file = raw_line[6:]
+            continue
+        if raw_line.startswith("@@ "):
+            match = re.search(r"\+(\d+)", raw_line)
+            current_line = int(match.group(1)) if match else 0
+            continue
+        if raw_line.startswith("+") and not raw_line.startswith("+++"):
+            added = raw_line[1:]
+            if WORKAROUND_COMMENT_RE.search(added):
+                findings.append(
+                    Finding(
+                        rule="no-workaround-comment",
+                        location=f"{current_file}:{current_line}",
+                        message=(
+                            "Comentário de workaround/supressão detectado no diff. Comentários assim viram "
+                            "'salvo-conduto' copiado por futuros agentes. Corrija a causa raiz ou trate o caso explicitamente."
+                        ),
+                    )
+                )
+            if current_file.endswith(".py") and SILENT_EXCEPT_RE.match(added):
+                findings.append(
+                    Finding(
+                        rule="no-silent-except",
+                        location=f"{current_file}:{current_line}",
+                        message=(
+                            "`except: pass` silencioso mascara falhas reais (ex.: falha de leitura confundida com dado vazio). "
+                            "Trate a exceção específica, registre log ou falhe fechado de forma explícita."
+                        ),
+                    )
+                )
+            current_line += 1
+
+    return findings
+
+
+def run_guardrails() -> int:
+    """Executa todos os guardrails estáticos e imprime relatório educativo.
+
+    Returns:
+        Código de saída (0 = tudo verde, 1 = há violações).
+    """
+    checks = [
+        ("UTC-3 backend (AST + SQL)", check_utc3_backend),
+        ("UTC-3 frontend (TS/TSX)", check_utc3_frontend),
+        ("Pin crítico mcp==1.29.0", check_mcp_pin),
+        ("Symlinks AGENTS.md", check_agents_symlinks),
+        ("Diff protegido e anti-workaround", check_protected_paths_and_diff),
+    ]
+
+    all_findings: list[Finding] = []
+    print("== Makima Guardrails ==")
+    for label, fn in checks:
+        found = fn()
+        status = "OK" if not found else f"FALHOU ({len(found)})"
+        print(f"  [{status}] {label}")
+        all_findings.extend(found)
+
+    if all_findings:
+        print("\nViolações encontradas (corrija a causa raiz antes de acionar Lupa/Prisma):")
+        for item in all_findings:
+            print(f"\n- [{item.rule}] {item.location}\n  {item.message}")
+        return 1
+
+    print("\nTodos os guardrails passaram.")
+    return 0
+
+
+def run_backend(pytest_args: list[str]) -> int:
+    """Executa pytest usando obrigatoriamente `.venv/bin/pytest`.
+
+    Args:
+        pytest_args: Argumentos extras encaminhados ao pytest.
+
+    Returns:
+        Código de saída do pytest.
+    """
+    pytest_bin = ROOT / ".venv/bin/pytest"
+    if not pytest_bin.exists():
+        print(
+            "ERRO: `.venv/bin/pytest` não encontrado. Nunca use `/usr/bin/pytest` "
+            "(não tem `psycopg2` nem `mcp`). Crie/ative a `.venv` do projeto.",
+            file=sys.stderr,
+        )
+        return 1
+
+    cmd = [str(pytest_bin), *(pytest_args or ["-q"])]
+    print(f"== Backend: {' '.join(cmd)} ==")
+    return subprocess.run(cmd, cwd=ROOT, check=False).returncode
+
+
+def run_frontend(fast_file: str | None = None) -> int:
+    """Executa verificações do frontend usando Node v22 (`~/.local/bin`).
+
+    Args:
+        fast_file: Quando informado, roda apenas esse arquivo no Vitest para
+            feedback rápido durante a implementação.
+
+    Returns:
+        Código de saída (0 = tudo verde).
+    """
+    fe_dir = ROOT / "webapp/frontend"
+    env = os.environ.copy()
+    local_bin = str(pathlib.Path.home() / ".local/bin")
+    env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+
+    if fast_file:
+        cmd = ["npm", "test", "--", "--run", fast_file]
+        print(f"== Frontend (rápido): {' '.join(cmd)} ==")
+        return subprocess.run(cmd, cwd=fe_dir, env=env, check=False).returncode
+
+    steps = [
+        (["npm", "test"], "Vitest (suíte completa)"),
+        (["npm", "run", "build"], "TypeScript + Vite build"),
+        (["npm", "run", "audit:design"], "Design System audit"),
+    ]
+    for cmd, label in steps:
+        print(f"== Frontend: {label} ({' '.join(cmd)}) ==")
+        rc = subprocess.run(cmd, cwd=fe_dir, env=env, check=False).returncode
+        if rc != 0:
+            return rc
+    return 0
+
+
+def run_preview(url: str = "http://localhost:5173", require: bool = True) -> int:
+    """Verifica se o servidor de desenvolvimento do Preview está acessível.
+
+    Pre-flight obrigatório antes de acionar o revisor `Prisma`, evitando turnos
+    desperdiçados revisando UI no escuro.
+
+    Args:
+        url: Endereço do dev server do frontend.
+        require: Se True, retorna código 1 quando inacessível.
+
+    Returns:
+        0 se online (ou se `require=False`), 1 se offline com `require=True`.
+    """
+    print(f"== Preview Pre-flight ({url}) ==")
+    try:
+        with urllib.request.urlopen(url, timeout=3) as resp:
+            print(f"  [OK] Preview respondendo (HTTP {resp.status}). Pronto para Prisma usar Desktop/Mobile.")
+            return 0
+    except urllib.error.HTTPError as exc:
+        # 401/302 ainda significa que o servidor está no ar respondendo
+        print(f"  [OK] Preview respondendo (HTTP {exc.code}). Pronto para Prisma usar Desktop/Mobile.")
+        return 0
+    except Exception as exc:
+        print(
+            f"  [OFFLINE] Preview inacessível em {url} ({exc}).\n"
+            "  Suba o frontend antes de acionar o Prisma:\n"
+            "    cd /opt/makima_personal_agent/webapp/frontend && PATH=\"$HOME/.local/bin:$PATH\" npm run dev"
+        )
+        return 1 if require else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Constrói o parser de argumentos da CLI.
+
+    Returns:
+        Instância configurada de `argparse.ArgumentParser`.
+    """
+    parser = argparse.ArgumentParser(
+        prog="makima-check",
+        description="Gate determinístico e CLI de verificação da Makima.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("guardrails", help="Roda checks estáticos rápidos (< 1s).")
+
+    p_back = sub.add_parser("backend", help="Roda testes Python via .venv/bin/pytest.")
+    p_back.add_argument("pytest_args", nargs=argparse.REMAINDER, help="Argumentos extras para o pytest.")
+
+    p_fe = sub.add_parser("frontend", help="Roda Vitest, build e audit:design.")
+    p_fe.add_argument("--fast", metavar="ARQUIVO", help="Roda apenas um arquivo de teste no Vitest.")
+
+    p_prev = sub.add_parser("preview", help="Pre-flight de http://localhost:5173 antes de acionar Prisma.")
+    p_prev.add_argument("--url", default="http://localhost:5173", help="URL do servidor de preview.")
+
+    p_all = sub.add_parser("all", help="Roda guardrails + backend + frontend.")
+    p_all.add_argument("--require-preview", action="store_true", help="Falha se o Preview estiver offline.")
+    p_all.add_argument("--backend-target", default="", help="Alvo específico para o pytest (ex.: tests/test_hub_today.py).")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada da CLI `makima-check`.
+
+    Args:
+        argv: Lista opcional de argumentos (default: `sys.argv[1:]`).
+
+    Returns:
+        Código de saída do comando executado.
+    """
+    args = build_parser().parse_args(argv)
+
+    if args.command == "guardrails":
+        return run_guardrails()
+    if args.command == "backend":
+        return run_backend(args.pytest_args)
+    if args.command == "frontend":
+        return run_frontend(fast_file=args.fast)
+    if args.command == "preview":
+        return run_preview(url=args.url, require=True)
+    if args.command == "all":
+        for rc in (
+            run_guardrails(),
+            run_backend([args.backend_target] if args.backend_target else []),
+            run_frontend(),
+            run_preview(require=args.require_preview),
+        ):
+            if rc != 0:
+                return rc
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

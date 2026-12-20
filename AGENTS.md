@@ -5,8 +5,9 @@
 **Makima** é o conjunto de agentes especialistas multi-domínio. Em produção, quem atende Telegram/WhatsApp/Discord é o **Hermes Agent** (`hermes/`), falando com os domínios via MCP HTTP (`mcp_servers/makima/` → `agents/<domínio>/toolset.py`). O `coordinator/` (Google ADK) é o caminho legado para dev local (desligado no VPS). Jobs recorrentes rodam em `scheduler/` e a interface web vive em `webapp/`.
 
 - Status de fases e pendências: **`ROADMAP.md`** (fonte única da verdade).
-- Mapa de documentação: **`docs/README.md`**.
+- Mapa de documentação: **`docs/README.md`** · Mapa de telas/invariantes (usuário): **`webapp/docs/FEATURE_MAP.md`**.
 - Schema do banco (coluna a coluna): **`docs/referencia/POSTGRES.md`**.
+- Gate determinístico de verificação (rodar antes de entregar/revisar): **`./scripts/makima-check guardrails|backend|frontend|preview|all`**.
 
 ---
 
