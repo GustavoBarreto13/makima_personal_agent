@@ -182,3 +182,13 @@
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-sm);
 }
+
+/* Modo Cozinha: alvos de toque de pelo menos 44px (linhas de ingrediente/passo e botões de escala). */
+.mm-check {
+  min-block-size: 44px;
+  align-items: center;
+}
+.mm-cook .ds-seg button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}

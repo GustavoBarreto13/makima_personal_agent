@@ -613,3 +613,29 @@ it('Padrões: nenhuma linha vira botão sem ação', async () => {
   // Só controles reais: período e relatório (e o "Tentar de novo", se houvesse erro).
   expect(nomes.filter((n) => !/dias|Relatório/.test(n ?? ''))).toEqual([])
 })
+
+
+it('Modo Cozinha: "1 porção" no singular e plural nos demais casos', async () => {
+  const unica = recipe({ id: 9, name: 'Sopa de abóbora', servings_base: 1 })
+  recipes.push(unica)
+  try {
+    const user = show('#receitas')
+    await screen.findByText('Carne de panela com cenoura')
+    await goRecipes(user)
+    // Abre o Modo Cozinha do cartão da receita nova (1 porção base).
+    const cartao = (await screen.findByText('Sopa de abóbora')).closest('.mm-recipe') as HTMLElement
+    await user.click(within(cartao).getByRole('button', { name: 'Modo Cozinha' }))
+    expect(await screen.findByText('Rende cerca de 1 porção.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '2x' }))
+    expect(screen.getByText('Rende cerca de 2 porções.')).toBeTruthy()
+  } finally {
+    recipes.pop()
+  }
+})
+
+it('Freezer vazio tem um único convite para congelar', async () => {
+  freezer = { items: [], low_safe_alerts: [] }
+  show('#receitas')
+  expect(await screen.findByRole('button', { name: 'Congelar primeira porção' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Congelar porções' })).toBeNull()
+})

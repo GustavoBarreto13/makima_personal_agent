@@ -233,6 +233,8 @@ export function RecipeImportModal({ run, close, busy, onDraft }: BaseProps & { o
 // ── Modo Cozinha ─────────────────────────────────────────────────────────────
 
 const scales = [0.5, 1, 2, 4] as const
+/** "1 porção" no singular; "N porções" nos demais casos. */
+const servingsText = (n: number) => `${fmtQty(n)} ${n === 1 ? 'porção' : 'porções'}`
 
 /** Receita para seguir passo a passo: escala 0,5x–4x e caixinhas para marcar o que já fez. */
 export function CookingModeModal({ recipe, close }: { recipe: Recipe; close: () => void }) {
@@ -250,8 +252,8 @@ export function CookingModeModal({ recipe, close }: { recipe: Recipe; close: () 
   }
   return (
     <Modal title={`Modo Cozinha · ${recipe.name}`} onClose={close} size="lg">
-      <div className="mm-stack">
-        <Group label="Quanto fazer?" hint={`Rende cerca de ${fmtQty(Math.round(recipe.servings_base * scale * 10) / 10)} porções.`}>
+      <div className="mm-stack mm-cook">
+        <Group label="Quanto fazer?" hint={`Rende cerca de ${servingsText(Math.round(recipe.servings_base * scale * 10) / 10)}.`}>
           <SegmentedControl
             label="Escala da receita"
             value={String(scale)}

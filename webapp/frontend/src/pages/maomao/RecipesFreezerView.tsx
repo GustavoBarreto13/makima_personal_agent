@@ -105,9 +105,12 @@ function FreezerTab({ items, alerts, recipes, open, run }: { items: FreezerItem[
         })
       )}
       <div className="mm-chips">
-        <Button icon="add" onClick={() => open({ kind: 'freezer-add' })}>
-          Congelar porções
-        </Button>
+        {/* Freezer vazio já tem o convite "Congelar primeira porção": um CTA só. */}
+        {shown.length > 0 && (
+          <Button icon="add" onClick={() => open({ kind: 'freezer-add' })}>
+            Congelar porções
+          </Button>
+        )}
         {hidden > 0 && (
           <Chip on={showEmpty} onClick={() => setShowEmpty(!showEmpty)}>
             Mostrar o que acabou ({hidden})
