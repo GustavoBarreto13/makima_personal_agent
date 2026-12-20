@@ -25,6 +25,8 @@ afterEach(() => {
   }
   experiments = { active_experiment: null, recent: [] }
   statsData = stats()
+  weekDays = []
+  symptomRows = []
   cleanup()
   __resetToasts()
   localStorage.clear()
@@ -94,6 +96,12 @@ const stats = (over = {}) => ({
   ...over,
 })
 let statsData: ReturnType<typeof stats> = stats()
+let weekDays: unknown[] = []
+let symptomRows: unknown[] = []
+
+/** Abre o formulário de um bloco pelo botão do cartão (ex.: Registrar, Planejar). */
+const openBlock = (user: ReturnType<typeof userEvent.setup>, block: string, action = 'Registrar') =>
+  screen.findByRole('article', { name: block }).then((card) => user.click(within(card).getByRole('button', { name: action })))
 
 function show(hash = '', data = day()) {
   http.get.mockImplementation(async (path: string) => {
@@ -104,8 +112,8 @@ function show(hash = '', data = day()) {
     if (path.includes('/freezer')) return freezer
     if (path.includes('/recipes')) return { recipes }
     if (path.includes('/bottles')) return { bottles: [{ id: 7, name: 'Grande', volume_ml: 1000 }] }
-    if (path.includes('/week')) return { days: [] }
-    if (path.includes('/symptoms')) return { symptoms: [] }
+    if (path.includes('/week')) return { days: weekDays }
+    if (path.includes('/symptoms')) return { symptoms: symptomRows }
     return data
   })
   http.post.mockResolvedValue({ status: 'ok' })
@@ -124,7 +132,7 @@ it('mostra os 4 blocos e o total de água sem meta nem porcentagem', async () =>
   show()
   expect(await screen.findByText('Café da manhã')).toBeTruthy()
   expect(screen.getByText('Janta')).toBeTruthy()
-  expect(screen.getByText('hoje: 1,6 L')).toBeTruthy()
+  expect(screen.getByText('Água e líquidos').closest('section')?.querySelector('.mm-total')?.textContent).toBe('1,6 L')
   // Nada de linguagem de cobrança na tela.
   expect(document.body.textContent).not.toMatch(/meta|sequência|streak|falhou|esqueceu|%/i)
 })
@@ -139,7 +147,7 @@ it('registra uma garrafa inteira com 1 toque', async () => {
 
 it('marca o suplemento como tomado em 1 toque', async () => {
   const user = show()
-  await user.click(await screen.findByRole('button', { name: /Vitamina D/ }))
+  await user.click(await screen.findByRole('button', { name: 'Vitamina D' }))
   await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/supplements/1/toggle', expect.anything()))
 })
 
@@ -150,7 +158,7 @@ it('troca a fase do intestino e adapta a mensagem do dia', async () => {
 
 it('registra uma refeição com poucas garfadas e conta como cuidado', async () => {
   const user = show()
-  await user.click(await screen.findByText('Almoço'))
+  await openBlock(user, 'Almoço')
   await user.click(await screen.findByRole('button', { name: 'Só umas garfadas' }))
   await user.click(screen.getByRole('button', { name: 'Salvar' }))
   await waitFor(() =>
@@ -177,6 +185,20 @@ it('o sintoma não pede vínculo com refeição e só salva com algo marcado', a
 /** Vai para a sub-aba "Receitas" (o nome também existe na navegação, então busca dentro do grupo certo). */
 const goRecipes = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(within(screen.getByRole('group', { name: 'Freezer ou receitas' })).getByRole('button', { name: 'Receitas' }))
+
+it('o resumo do freezer distingue uma porção de várias', async () => {
+  const previous = freezer
+  try {
+    freezer = { ...freezer, items: [stock(1, 1, 'Arroz', 'carboidrato', 1), stock(2, 2, 'Carne', 'proteina', 3)] }
+    show('#receitas')
+    const summary = await screen.findByRole('group', { name: 'Porções disponíveis' })
+    expect(within(summary).getByText('porção').parentElement?.textContent).toBe('1 porção')
+    expect(summary.textContent).toContain('3 porções')
+    expect(screen.getByLabelText('1 porção')).toBeTruthy()
+  } finally {
+    freezer = previous
+  }
+})
 
 it('a aba Receitas mostra o freezer e ajusta -1 / +1 em 1 toque', async () => {
   const user = show('#receitas')
@@ -234,10 +256,11 @@ it('"Comi o planejado" confirma o bloco em 1 toque', async () => {
 
 it('monta a marmita com 2 itens do freezer e registra com recipe_ids', async () => {
   const user = show()
-  await user.click(await screen.findByText('Almoço'))
+  await openBlock(user, 'Almoço')
+  await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Montar com o freezer' }))
   await user.click(await screen.findByRole('button', { name: /Arroz com brócolis \(6x\)/ }))
   await user.click(screen.getByRole('button', { name: /Carne de panela com cenoura \(4x\)/ }))
-  await user.click(screen.getByRole('button', { name: 'Comi agora' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Salvar' }))
   await waitFor(() =>
     expect(http.post).toHaveBeenCalledWith(
       '/api/maomao/meals',
@@ -249,9 +272,10 @@ it('monta a marmita com 2 itens do freezer e registra com recipe_ids', async () 
 
 it('o montador permite planejar o bloco em vez de comer agora', async () => {
   const user = show()
-  await user.click(await screen.findByText('Janta'))
+  await openBlock(user, 'Janta', 'Planejar')
+  await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Montar com o freezer' }))
   await user.click(await screen.findByRole('button', { name: /Arroz com brócolis \(6x\)/ }))
-  await user.click(screen.getByRole('button', { name: 'Planejar bloco' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Planejar' }))
   await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({ status: 'planejado', recipe_ids: [1] })))
 })
 
@@ -276,6 +300,21 @@ it('no Modo Cozinha 2x dobra a quantidade e dá para marcar os passos', async ()
   const passo = screen.getByLabelText(/Cozinhar o arroz/) as HTMLInputElement
   await user.click(passo)
   expect(passo.checked).toBe(true)
+})
+
+it('a lista formata frações, converte kg abaixo de 1 e usa a linha pronta só sem quantidade', async () => {
+  const user = show('#receitas')
+  http.post.mockResolvedValue({ items: [
+    { name: 'Sal', qty: 0.25, unit: 'colher', line: 'Sal 0.25 colher' },
+    { name: 'Arroz', qty: 0.125, unit: 'kg', line: 'Arroz 0.125 kg' },
+    { name: 'Leite', qty: 2 / 3, unit: 'xícara' },
+    { name: 'Batata', qty: 1, unit: 'kg' },
+    { name: 'Salsa', qty: null, line: 'Salsa a gosto' },
+  ] })
+  await user.click(await screen.findByRole('button', { name: 'Lista na Nami' }))
+  for (const name of [/Sal 0,25 colher/, /Arroz 125 g/, /Leite 0,67 xícara/, /Batata 1 kg/, /Salsa a gosto/]) {
+    expect(await screen.findByRole('checkbox', { name })).toBeTruthy()
+  }
 })
 
 it('na lista de compras, marcar "Já tenho em casa" risca o item e só os não marcados vão para a Nami', async () => {
@@ -337,8 +376,9 @@ it('o montador mostra "Tentar de novo" se o freezer falha, sem esconder o regist
     if (path.includes('/freezer') && falhar) throw new Error('fora do ar')
     return normal(path)
   })
-  await user.click(await screen.findByText('Almoço'))
+  await openBlock(user, 'Almoço')
   const dialog = within(await screen.findByRole('dialog'))
+  await user.click(await dialog.findByRole('button', { name: 'Montar com o freezer' }))
   await dialog.findByText(/Não consegui abrir o freezer/)
   expect(dialog.getByRole('button', { name: 'Salvar' })).toBeTruthy()
   falhar = false
@@ -368,7 +408,7 @@ it('com mais de 2 Comidas Seguras acabando, mostra +N e deixa expandir', async (
 
 it('depois de gravar, Hoje recarrega sozinha (rev)', async () => {
   const user = show()
-  await user.click(await screen.findByRole('button', { name: /Vitamina D/ }))
+  await user.click(await screen.findByRole('button', { name: 'Vitamina D' }))
   const dayCalls = () => http.get.mock.calls.filter((c) => String(c[0]).includes('/day?')).length
   await waitFor(() => expect(dayCalls()).toBeGreaterThanOrEqual(2))
 })
@@ -384,7 +424,8 @@ it('a importação recusa link e só habilita com texto da receita', async () =>
 
 it('combinação pronta do freezer registra o bloco com os dois itens em 1 toque', async () => {
   const user = show()
-  await user.click(await screen.findByText('Almoço'))
+  await openBlock(user, 'Almoço')
+  await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Montar com o freezer' }))
   await user.click(await screen.findByRole('button', { name: 'Arroz com brócolis + Carne de panela com cenoura' }))
   await waitFor(() =>
     expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({ recipe_ids: [1, 2], title: 'Arroz com brócolis + Carne de panela com cenoura' })),
@@ -527,10 +568,11 @@ it('Padrões: termômetro gentil, top safe foods, apetite, anti-fobia, hidrataç
   expect(screen.queryByText('Tarde')).toBeNull()
   // Linha do tempo: fase, sono, estresse, cansaço e Violet sempre visíveis, e o aviso anti-fobia.
   expect(screen.getByText(/não aponta nenhum alimento como causa/)).toBeTruthy()
-  expect(screen.getByText(/Fase: Em crise · sono ruim · estresse alto · cansaço alto · Violet: Ansiedade \(8\) · 3x ao banheiro · consistência liquida/)).toBeTruthy()
+  expect(screen.getByText(/sono ruim · estresse alto · cansaço alto · Violet: Ansiedade \(8\) · 3x ao banheiro · consistência liquida/)).toBeTruthy()
   // Hidratação e peso neutros; suplementação só descritiva.
   expect(screen.getByText('Média de 1,5 L nos dias com registro.')).toBeTruthy()
-  expect(screen.getByText('70,5 kg')).toBeTruthy()
+  expect(screen.getByText('1,5 L').parentElement?.textContent).toContain('17/12')
+  expect(screen.getByText('70,5 kg').parentElement?.textContent).toContain('10/12')
   expect(screen.getByText('Suplementos registrados em 12 dos últimos 30 dias.')).toBeTruthy()
   expect(await screen.findByText(/Manter · Ajudou/)).toBeTruthy()
   expect(document.body.textContent).not.toMatch(FORBIDDEN)
@@ -638,4 +680,183 @@ it('Freezer vazio tem um único convite para congelar', async () => {
   show('#receitas')
   expect(await screen.findByRole('button', { name: 'Congelar primeira porção' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Congelar porções' })).toBeNull()
+})
+
+// ── Rework 1031: semana, foto em 2 passos, contexto, água, diário e padrões ──
+
+const mealRow = (over = {}) => ({
+  id: 60, day: '2026-12-18', block: 'almoco', status: 'consumido', title: 'Arroz com frango', portion_eaten: 'metade', photo_id: 'ph1',
+  vision_json: { foods: ['arroz', 'frango'], texture_prep: 'cozido macio' }, emotion_chips: ['tranquilo'], digestive_feedback: null, notes: '', eaten_at: null, ...over,
+})
+
+it('a faixa da semana troca o dia ativo para planejar outro dia', async () => {
+  const user = show()
+  await screen.findByRole('article', { name: 'Almoço' })
+  const nav = screen.getByRole('navigation', { name: 'Semana' })
+  await user.click(within(nav).getByRole('button', { name: 'Próxima semana' }))
+  await waitFor(() => expect(http.get.mock.calls.some((c) => /\/week\?start=\d{4}-\d{2}-\d{2}&days=7/.test(String(c[0])))).toBe(true))
+  const dayButtons = within(nav).getAllByRole('button', { pressed: false })
+  await user.click(dayButtons.find((b) => /^Ter,/.test(b.getAttribute('aria-label') ?? ''))!)
+  await waitFor(() => expect(http.get.mock.calls.filter((c) => String(c[0]).includes('/day?date=')).length).toBeGreaterThanOrEqual(2))
+  expect(await screen.findByText('Planejando')).toBeTruthy()
+  for (const label of ['Foto', 'Registrar', 'Água e líquidos', 'Comi o planejado', 'Registrar sintoma']) {
+    expect(screen.queryByText(label)).toBeNull()
+  }
+  await openBlock(user, 'Janta', 'Usar freezer')
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.queryByText('Já comi')).toBeNull()
+  await user.click(await dialog.findByRole('button', { name: /Arroz com brócolis \(6x\)/ }))
+  await user.click(dialog.getByRole('button', { name: 'Planejar' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({
+    block: 'janta', status: 'planejado', recipe_ids: [1],
+  })))
+})
+
+it('Sono, estresse e cansaço salvam em 1 toque mantendo a fase', async () => {
+  const user = show()
+  await user.click(await screen.findByRole('button', { name: 'Sono: Ruim' }))
+  await waitFor(() => expect(http.put).toHaveBeenCalledWith('/api/maomao/day/state', expect.objectContaining({ gut_state: 'estavel', sleep_quality: 1 })))
+  await user.click(screen.getByRole('button', { name: 'Cansaço: Alto' }))
+  await waitFor(() => expect(http.put).toHaveBeenCalledWith('/api/maomao/day/state', expect.objectContaining({ fatigue_level: 3 })))
+})
+
+it('Água: "Outro volume" funciona sem garrafa cadastrada e "Desfazer último" apaga o registro', async () => {
+  const user = show('', day({ hydration: { total_ml: 500, bottles: 0, label: '500 ml', logs: [{ id: 3, bottle_id: null, quantity: 1, volume_ml: 250, kind: 'agua' }, { id: 9, bottle_id: null, quantity: 1, volume_ml: 250, kind: 'cha' }] } }))
+  const normal = http.get.getMockImplementation()!
+  http.get.mockImplementation(async (path: string) => (path.includes('/bottles') ? { bottles: [] } : normal(path)))
+  await user.click(await screen.findByRole('button', { name: 'Outro volume' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  await user.type(dialog.getByLabelText('Quantos ml?'), '300')
+  await user.click(dialog.getByRole('button', { name: 'Chá' }))
+  await user.click(dialog.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/hydration', expect.objectContaining({ volume_ml: 300, kind: 'cha' })))
+  await user.click(await screen.findByRole('button', { name: 'Desfazer último' }))
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/hydration/9'))
+})
+
+it('edita e arquiva suplemento e garrafa', async () => {
+  const user = show()
+  await user.click(await screen.findByRole('button', { name: 'Editar Vitamina D' }))
+  let dialog = within(await screen.findByRole('dialog'))
+  const nome = dialog.getByLabelText('Nome')
+  await user.clear(nome)
+  await user.type(nome, 'Vitamina D3')
+  await user.click(dialog.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(http.patch).toHaveBeenCalledWith('/api/maomao/supplements/1', expect.objectContaining({ name: 'Vitamina D3' })))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await user.click(await screen.findByRole('button', { name: /Editar garrafa Grande/ }))
+  dialog = within(await screen.findByRole('dialog'))
+  await user.click(dialog.getByRole('button', { name: 'Arquivar' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Arquivar' }))
+  await waitFor(() => expect(http.patch).toHaveBeenCalledWith('/api/maomao/bottles/7', { active: false }))
+})
+
+it('foto com IA em 2 passos: lê sem salvar, mostra a leitura editável e só então salva com photo_id e vision_json', async () => {
+  const { authFetch } = await import('../../lib/api')
+  const vision = { foods: ['arroz', 'frango'], texture_prep: 'cozido macio', nutrient_groups: ['carboidrato', 'proteína'], confidence: 'alta', summary: 'Arroz com frango' }
+  vi.mocked(authFetch).mockResolvedValue({ ok: true, json: async () => ({ photo_id: 'ph9', vision, vision_failed: false }) } as Response)
+  const user = show()
+  await openBlock(user, 'Almoço', 'Foto')
+  const dialog = within(await screen.findByRole('dialog'))
+  const input = dialog.getByLabelText('Escolher foto do prato') as HTMLInputElement
+  await user.upload(input, new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
+  expect(await dialog.findByText(/arroz, frango/)).toBeTruthy()
+  expect(http.post).not.toHaveBeenCalledWith('/api/maomao/meals', expect.anything())
+  const form = vi.mocked(authFetch).mock.calls[0][1]!.body as FormData
+  expect(form.get('save_meal')).toBe('false')
+  expect((dialog.getByLabelText('O que é o prato?') as HTMLInputElement).value).toBe('Arroz com frango')
+  await user.click(dialog.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({ photo_id: 'ph9', vision_json: vision, title: 'Arroz com frango' })))
+})
+
+it('se a IA falhar, dá para tentar de novo e seguir com o registro manual', async () => {
+  const { authFetch } = await import('../../lib/api')
+  vi.mocked(authFetch).mockResolvedValue({ ok: false, json: async () => ({ detail: 'Serviço fora do ar' }) } as Response)
+  const user = show()
+  await openBlock(user, 'Almoço')
+  const dialog = within(await screen.findByRole('dialog'))
+  await user.upload(dialog.getByLabelText('Escolher foto do prato'), new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
+  expect(await dialog.findByText(/Serviço fora do ar/)).toBeTruthy()
+  expect(dialog.getByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
+  await user.type(dialog.getByLabelText('O que é o prato?'), 'Sopa')
+  await user.click(dialog.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({ title: 'Sopa' })))
+})
+
+it('Diário busca 14 dias incluindo hoje, filtra por foto e edita/apaga refeição e sintoma', async () => {
+  const sym = { id: 70, day: '2026-12-18', recorded_at: '', gases: 1, distensao: null, dor: null, frequencia: null, consistencia: null, notes: '' }
+  weekDays = [{ day: '2026-12-18', gut_state: 'sensivel', blocks_nourished: 1, meals: [mealRow(), mealRow({ id: 61, photo_id: null, title: 'Caldo', vision_json: undefined })] }]
+  symptomRows = [sym]
+  const user = show('#diario')
+  expect(await screen.findByText('Vi: arroz, frango')).toBeTruthy()
+  // Janela de 14 dias que termina em hoje: start = hoje - 13.
+  const call = http.get.mock.calls.map((c) => String(c[0])).find((p) => p.includes('/week') && p.includes('days=14'))!
+  const start = new URL(call, 'http://x').searchParams.get('start')!
+  const [y, m, d] = start.split('-').map(Number)
+  const end = new Date(y, m - 1, d + 13)
+  const todayLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+  expect(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`).toBe(todayLocal)
+  expect(http.get).toHaveBeenCalledWith('/api/maomao/symptoms?days=14')
+  // Filtro "Com foto" esconde o prato sem foto.
+  await user.click(screen.getByRole('button', { name: 'Com foto' }))
+  expect(screen.queryByText('Caldo')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Tudo' }))
+  // Editar abre o formulário já preenchido e salva com PATCH.
+  await user.click(screen.getByRole('button', { name: 'Editar Arroz com frango' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect((dialog.getByLabelText('O que é o prato?') as HTMLInputElement).value).toBe('Arroz com frango')
+  await user.click(dialog.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(http.patch).toHaveBeenCalledWith('/api/maomao/meals/60', expect.objectContaining({ title: 'Arroz com frango' })))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  // Apagar refeição e sintoma pedem confirmação e chamam DELETE.
+  await user.click(screen.getByRole('button', { name: 'Apagar Caldo' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Apagar' }))
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/meals/61'))
+  await user.click(screen.getByRole('button', { name: 'Apagar sintoma' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Apagar' }))
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/symptoms/70'))
+})
+
+it('Padrões mostra KPIs gentis e a barra de fases sem percentual', async () => {
+  statsData = stats({ multifactor_timeline: [
+    { ...stats().multifactor_timeline[0], day: '2026-12-16', gut_state: 'estavel', has_symptoms: false, violet: [], blocks_nourished: 2 },
+    stats().multifactor_timeline[0],
+  ] })
+  show('#padroes')
+  expect(await screen.findByText('Dias com cuidado')).toBeTruthy()
+  expect(screen.getByText('Blocos nutridos')).toBeTruthy()
+  expect(screen.getByText('Dias estáveis')).toBeTruthy()
+  expect(screen.getByText('Hidratação média')).toBeTruthy()
+  expect(screen.getByRole('img', { name: /Estável: 1 dia, Sensível: 0 dias, Crise: 1 dia/ })).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(FORBIDDEN)
+})
+
+it('refeição planejada não mostra os chips "Como caiu" nem em Hoje nem no Diário', async () => {
+  const planned = mealRow({ id: 80, status: 'planejado', title: 'Arroz + Carne', photo_id: null, portion_eaten: null, vision_json: undefined, emotion_chips: [] })
+  weekDays = [{ day: '2026-12-18', gut_state: 'estavel', blocks_nourished: 0, meals: [planned] }]
+  show('', day({ meals: [planned] }))
+  await screen.findByRole('button', { name: 'Comi o planejado' })
+  expect(screen.queryByText('Caiu super bem')).toBeNull()
+  cleanup()
+  show('#diario')
+  expect(await screen.findByText('Arroz + Carne')).toBeTruthy()
+  expect(screen.queryByText('Caiu super bem')).toBeNull()
+})
+
+it('usa singular em "1 cuidado hoje" e deixa freezer e momento recolhidos até pedir', async () => {
+  const cared = mealRow({ id: 81, photo_id: null, vision_json: undefined })
+  const user = show('', day({ blocks_nourished: 1, meals: [cared] }))
+  expect(await screen.findByText('1 cuidado hoje')).toBeTruthy()
+  await openBlock(user, 'Janta')
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.queryByRole('button', { name: /Arroz com brócolis \(6x\)/ })).toBeNull()
+  expect(dialog.queryByRole('button', { name: 'Tranquilo' })).toBeNull()
+  await user.click(dialog.getByRole('button', { name: /Como estava o momento/ }))
+  expect(dialog.getByRole('button', { name: 'Tranquilo' })).toBeTruthy()
+})
+
+it('"Montar marmita no dia" abre o formulário já com o freezer à vista', async () => {
+  const user = show('#receitas')
+  await user.click(await screen.findByRole('button', { name: 'Montar marmita no dia' }))
+  expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: /Arroz com brócolis \(6x\)/ })).toBeTruthy()
 })

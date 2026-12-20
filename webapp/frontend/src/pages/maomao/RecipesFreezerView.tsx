@@ -1,13 +1,14 @@
 // Aba "Receitas" da Maomao (spec 084, Fatia 2): freezer com ajuste de 1 toque e catálogo de receitas.
 // Tom: aviso de reposição é um convite gentil (nunca cobrança, nunca vermelho); poucas escolhas por vez.
 import { useEffect, useState } from 'react'
-import { Button, Chip, EmptyState, ErrorState, Field, Input, LoadingState, SectionHeader, SegmentedControl } from '../../design'
+import { Button, Chip, EmptyState, ErrorState, Field, Icon, Input, LoadingState, SectionHeader, SegmentedControl, Tag } from '../../design'
 import { useLoad } from '../makima/lib'
 import {
   adjustFreezer,
   digestibilityLabels,
   getFreezer,
   getRecipes,
+  pluralize,
   portionsByRecipe,
   prepEnergyLabels,
   recipeCategoryLabels,
@@ -66,9 +67,34 @@ function FreezerTab({ items, alerts, recipes, open, run }: { items: FreezerItem[
       />
     )
   }
+  // Resumo gentil por papel modular: quantas porções há de cada, para montar a marmita sem abrir lista nenhuma.
+  const roles: { cat: RecipeCategory; label: string }[] = [
+    { cat: 'carboidrato', label: 'Carboidratos' },
+    { cat: 'proteina', label: 'Proteínas' },
+    { cat: 'legume_complemento', label: 'Legumes' },
+  ]
+  const totalOf = (cat: RecipeCategory) => items.filter((i) => i.category === cat).reduce((n, i) => n + i.portions_available, 0)
   return (
     <>
       <RestockNote alerts={alerts} open={open} />
+      <div className="mm-summary" role="group" aria-label="Porções disponíveis">
+        <div className="mm-kpis">
+          {roles.map((r) => {
+            const total = totalOf(r.cat)
+            return (
+              <div key={r.cat} className="ds-kpi ds-card">
+                <span className="ds-mono">{r.label}</span>
+                <span className="ds-v">
+                  {total} <small>{pluralize(total, 'porção', 'porções')}</small>
+                </span>
+              </div>
+            )
+          })}
+        </div>
+        <Button variant="primary" icon="dining" onClick={() => open({ kind: 'meal', block: 'almoco', freezer: true })}>
+          Montar marmita no dia
+        </Button>
+      </div>
       {shown.length === 0 ? (
         <EmptyState
           icon="archive"
@@ -93,7 +119,7 @@ function FreezerTab({ items, alerts, recipes, open, run }: { items: FreezerItem[
                   </div>
                   <div className="mm-stepper">
                     <Button size="sm" icon="minus" aria-label={`Tirar uma porção de ${i.name}`} disabled={i.portions_available === 0} onClick={() => run(() => adjustFreezer(i.id, -1), 'Anotado', () => undefined)} />
-                    <span className="mm-count" aria-label={`${i.portions_available} porções`}>
+                    <span className="mm-count" aria-label={`${i.portions_available} ${pluralize(i.portions_available, 'porção', 'porções')}`}>
                       {i.portions_available}x
                     </span>
                     <Button size="sm" icon="add" aria-label={`Somar uma porção de ${i.name}`} onClick={() => run(() => adjustFreezer(i.id, 1), 'Anotado', () => undefined)} />
@@ -127,10 +153,17 @@ function RecipeCard({ recipe, portions, open }: { recipe: Recipe; portions: numb
     <article className="mm-recipe">
       <div className="mm-row-body">
         <strong>{recipe.name}</strong>
+        <span className="mm-tags">
+          <Tag>
+            <Icon name="timer" size={12} /> {prepEnergyLabels[recipe.prep_energy]}
+          </Tag>
+          {recipe.digestibility_tags.map((t) => (
+            <Tag key={t}>{digestibilityLabels[t]}</Tag>
+          ))}
+          {recipe.is_safe_food ? <Tag pr>Comida segura</Tag> : null}
+        </span>
         <span className="mm-soft">
-          {[prepEnergyLabels[recipe.prep_energy], ...recipe.digestibility_tags.map((t) => digestibilityLabels[t]), portions > 0 ? `${portions}x no freezer` : '']
-            .filter(Boolean)
-            .join(' · ')}
+          {[recipe.thaw_acceptance ? thawLabels[recipe.thaw_acceptance] : '', portions > 0 ? `${portions}x no freezer` : ''].filter(Boolean).join(' · ')}
         </span>
       </div>
       <div className="mm-chips">

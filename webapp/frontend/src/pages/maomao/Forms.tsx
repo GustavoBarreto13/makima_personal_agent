@@ -1,6 +1,6 @@
 // Formulários da Maomao (spec 084): sempre curtos, tudo opcional, sem culpa. Todos usam só componentes do design/.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Chip, Field, Input, Modal, NumberInput, SegmentedControl, Textarea } from '../../design'
+import { Button, Chip, confirm, Field, Img, Input, Modal, NumberInput, SegmentedControl, Textarea } from '../../design'
 import { api } from '../../lib/api'
 import {
   base,
@@ -15,9 +15,16 @@ import {
   portionLabels,
   portionsByRecipe,
   sendPhoto,
+  shortDay,
+  today,
+  liquidKinds,
   type Block,
+  type Bottle,
   type FreezerItem,
+  type Meal,
   type Portion,
+  type Supplement,
+  type Vision,
 } from './maomao'
 
 /** Grupo rotulado de chips/segmentos (não há um <input> único para ligar ao rótulo, então usa role=group). */
@@ -37,35 +44,73 @@ type FormProps = { run: Run; close: () => void; busy: boolean; day: string }
 /** Uma porção do freezer que dá para escolher no montador (já somada por receita). */
 type Pick = { recipeId: number; name: string; portions: number; category: string }
 
-/** Registrar um bloco do dia: bloco → quanto comeu → (opcional) freezer, foto, prato e como estava. */
-export function MealForm({ run, close, busy, day, block: start }: FormProps & { block: Block }) {
+/** Leitura da foto feita pela IA, mostrada para conferir e corrigir antes de salvar. */
+type PhotoDraft = { photoId: string; preview: string | null; vision: Vision | null; failed: boolean }
+
+/** Resumo editável da leitura da IA (alimentos, textura e grupos). Nada aqui julga o prato. */
+function VisionReading({ draft }: { draft: PhotoDraft }) {
+  const v = draft.vision
+  return (
+    <div className="mm-photo-preview">
+      {draft.preview ? <Img src={draft.preview} alt="Foto do prato" className="mm-photo-big" /> : null}
+      <div className="mm-row-body">
+        {draft.failed || !v ? (
+          <span className="mm-soft">A IA não conseguiu ler esta foto. Descreva o prato do seu jeito e salve normalmente.</span>
+        ) : (
+          <>
+            {v.foods?.length ? <span><strong>Vi:</strong> {v.foods.join(', ')}</span> : null}
+            {v.texture_prep ? <span className="mm-soft">Textura e preparo: {v.texture_prep}</span> : null}
+            {v.nutrient_groups?.length ? <span className="mm-soft">Grupos: {v.nutrient_groups.join(', ')}</span> : null}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Registrar ou planejar um bloco do dia (ou editar uma refeição já registrada).
+ * Topo: "Já comi" × "Planejar bloco"; o prato aparece logo de cara; freezer e foto são atalhos opcionais.
+ */
+export function MealForm({ run, close, busy, day, block: start, planning = false, meal, openFreezer = false }: FormProps & { block: Block; planning?: boolean; meal?: Meal; openFreezer?: boolean }) {
+  const future = day > today()
+  const editing = Boolean(meal)
+  const [mode, setMode] = useState<'comi' | 'plan'>(future || planning || meal?.status === 'planejado' ? 'plan' : 'comi')
   const [block, setBlock] = useState<Block>(start)
-  const [portion, setPortion] = useState<Portion>('tudo')
-  const [title, setTitle] = useState('')
-  const [chips, setChips] = useState<string[]>([])
-  const [more, setMore] = useState(false)
-  // Montador do freezer: 1–2 porções escolhidas preenchem o prato; "Comi agora" ou "Planejar bloco".
+  const [portion, setPortion] = useState<Portion>(meal?.portion_eaten ?? 'tudo')
+  const [title, setTitle] = useState(meal?.title ?? '')
+  const [chips, setChips] = useState<string[]>(meal?.emotion_chips ?? [])
+  // Foto em 2 passos: 1) a IA lê sem salvar; 2) a pessoa confere/edita o prato e só então salva.
+  const [photo, setPhoto] = useState<PhotoDraft | null>(null)
+  const [reading, setReading] = useState(false)
+  const [photoError, setPhotoError] = useState('')
+  // Montador do freezer: 1–2 porções escolhidas preenchem o prato.
   const [options, setOptions] = useState<Pick[]>([])
   const [picked, setPicked] = useState<Pick[]>([])
   const [showAll, setShowAll] = useState(false)
-  const [freezerState, setFreezerState] = useState<'loading' | 'ok' | 'error'>('loading')
+  const [freezerState, setFreezerState] = useState<'loading' | 'ok' | 'error'>(editing ? 'ok' : 'loading')
   const [tries, setTries] = useState(0)
   const [allowed, setAllowed] = useState<Set<number> | null>(null)
+  // Divulgação progressiva: freezer e "como estava" ficam recolhidos, a não ser que já haja algo escolhido.
+  const [freezerOpen, setFreezerOpen] = useState(openFreezer)
+  const [momentOpen, setMomentOpen] = useState((meal?.emotion_chips.length ?? 0) > 0)
   const file = useRef<HTMLInputElement>(null)
   const toggle = (c: string) => setChips((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]))
+  const planningNow = mode === 'plan'
 
-  // Carrega o freezer (e, em dia sensível/crise, só o que combina com a fase). Se falhar, o formulário segue sem o montador.
+  // Carrega o freezer (em dia sensível/crise, só o que combina com a fase). Se falhar, o registro manual segue.
   useEffect(() => {
+    if (editing) return
     let live = true
     setFreezerState('loading')
     Promise.all([getFreezer(), getDay(day).catch(() => undefined)])
-      .then(async ([freezer, today]) => {
+      .then(async ([freezer, current]) => {
         const items: FreezerItem[] = freezer.items ?? []
         const totals = portionsByRecipe(items)
         const names = new Map(items.map((i) => [i.recipe_id, i.name]))
         const cats = new Map(items.map((i) => [i.recipe_id, i.category as string]))
         const list = [...totals].filter(([, n]) => n > 0).map(([recipeId, portions]) => ({ recipeId, name: names.get(recipeId) ?? '', portions, category: cats.get(recipeId) ?? '' }))
-        const gut = today?.daily_state?.gut_state
+        const gut = current?.daily_state?.gut_state
         const fit = gut && gut !== 'estavel' ? new Set((await getRecipes({ gut_state: gut })).recipes.map((r) => r.id)) : null
         if (live) {
           setOptions(list)
@@ -77,149 +122,250 @@ export function MealForm({ run, close, busy, day, block: start }: FormProps & { 
     return () => {
       live = false
     }
-  }, [day, tries])
+  }, [day, tries, editing])
 
   const visible = options.filter((o) => showAll || !allowed || allowed.has(o.recipeId))
   const togglePick = (o: Pick) => {
     const next = picked.some((p) => p.recipeId === o.recipeId) ? picked.filter((p) => p.recipeId !== o.recipeId) : picked.length < 2 ? [...picked, o] : picked
     setPicked(next)
-    // O prato se preenche sozinho com o que foi escolhido (dá para ajustar em "O que era?").
     setTitle(next.map((p) => p.name).join(' + '))
   }
   // Combinações prontas (carboidrato + proteína/legume): 1 toque salva o bloco já com os dois.
   const carb = visible.find((o) => o.category === 'carboidrato')
   const combos = carb ? visible.filter((o) => o.category === 'proteina' || o.category === 'legume_complemento').slice(0, 2).map((o) => [carb, o]) : []
-  const recipeIds = picked.map((p) => p.recipeId)
-  // Salva o bloco: "Comi agora" (dá baixa no freezer) ou "Planejar bloco" (confirma depois com 1 toque).
-  const save = (planning: boolean, only?: Pick[]) =>
+
+  // Lê a foto com a IA sem salvar; se falhar, o formulário continua utilizável (edição manual).
+  const readPhoto = async (f: File) => {
+    setReading(true)
+    setPhotoError('')
+    const preview = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(f) : null
+    try {
+      const res = await sendPhoto(f, { day, block, portion }, false)
+      setPhoto({ photoId: res.photo_id, preview, vision: res.vision ?? null, failed: Boolean(res.vision_failed) })
+      const guess = res.vision?.summary || res.vision?.foods?.join(', ') || ''
+      if (!title.trim() && guess) setTitle(guess)
+    } catch (e) {
+      setPhoto(null)
+      setPhotoError(e instanceof Error ? e.message : 'Não consegui ler a foto agora.')
+    } finally {
+      setReading(false)
+    }
+  }
+
+  const save = (only?: Pick[]) => {
+    if (meal) {
+      run(
+        () => api.patch(`${base}/meals/${meal.id}`, { title, ...(!planningNow ? { portion_eaten: portion, emotion_chips: chips } : {}), ...(mode === 'comi' && meal.status === 'planejado' ? { status: 'consumido' } : {}) }),
+        'Refeição atualizada',
+      )
+      return
+    }
+    const chosen = only ?? picked
+    const ids = chosen.map((p) => p.recipeId)
     run(
       () =>
         api.post(`${base}/meals`, {
           day,
           block,
           title: only ? only.map((p) => p.name).join(' + ') : title,
-          portion_eaten: portion,
           emotion_chips: chips,
-          ...((only ? only.map((p) => p.recipeId) : recipeIds).length ? { recipe_ids: only ? only.map((p) => p.recipeId) : recipeIds } : {}),
-          ...(planning ? { status: 'planejado' } : {}),
+          ...(planningNow ? { status: 'planejado' } : { portion_eaten: portion }),
+          ...(ids.length ? { recipe_ids: ids } : {}),
+          ...(!planningNow && photo ? { photo_id: photo.photoId, ...(photo.vision && !photo.failed ? { vision_json: photo.vision } : {}) } : {}),
         }),
-      planning ? 'Bloco planejado. Confirme com 1 toque quando comer.' : 'Anotado. Cada pedacinho conta.',
+      planningNow ? 'Bloco planejado. Confirme com 1 toque quando comer.' : 'Anotado. Cada pedacinho conta.',
     )
+  }
 
   return (
     <Modal
-      title="Registrar refeição"
+      title={editing ? 'Editar refeição' : planningNow ? 'Planejar bloco' : 'Registrar refeição'}
       onClose={close}
       footer={
-        <>
-          {/* A foto já registra a refeição: a IA preenche o prato e dá para corrigir depois. */}
-          <Button
-            icon="camera"
-            disabled={busy}
-            onClick={() => file.current?.click()}
-          >
-            Registrar com foto
-          </Button>
-          {picked.length > 0 ? (
-            <>
-              <Button disabled={busy} onClick={() => save(true)}>
-                Planejar bloco
-              </Button>
-              <Button variant="primary" disabled={busy} onClick={() => save(false)}>
-                Comi agora
-              </Button>
-            </>
-          ) : (
-            <Button variant="primary" disabled={busy} onClick={() => save(false)}>
-              Salvar
-            </Button>
-          )}
-          <input
-            ref={file}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) run(() => sendPhoto(f, { day, block, portion }), 'Foto guardada. Obrigada por se cuidar.')
-            }}
-          />
-        </>
+        <Button variant="primary" disabled={busy || reading} onClick={() => save()}>
+          {planningNow ? 'Planejar' : 'Salvar'}
+        </Button>
       }
     >
       <div className="mm-stack">
-        <Group label="Qual bloco?">
-          <div className="mm-chips">
-            {([...mainBlocks, 'pequena_dose'] as Block[]).map((b) => (
-              <Chip key={b} on={block === b} onClick={() => setBlock(b)}>
-                {blockLabels[b]}
-              </Chip>
-            ))}
-          </div>
-        </Group>
-        {freezerState === 'error' && (
-          <div className="mm-note mm-restock" role="alert">
-            <span>Não consegui abrir o freezer agora. O registro manual segue normal.</span>
-            <Button size="sm" icon="refresh" onClick={() => setTries((n) => n + 1)}>
-              Tentar de novo
-            </Button>
-          </div>
+        <strong>{shortDay(day)} · {blockLabels[block]}</strong>
+        {!editing && !future && (
+          <SegmentedControl<'comi' | 'plan'>
+            label="Já comi ou planejar"
+            value={mode}
+            options={[
+              { value: 'comi', label: 'Já comi' },
+              { value: 'plan', label: 'Planejar bloco' },
+            ]}
+            onChange={setMode}
+          />
         )}
-        {freezerState === 'loading' && <p className="mm-soft">Olhando o freezer…</p>}
-        {combos.length > 0 && (
-          <Group label="Combinação pronta do freezer" hint="1 toque: registra como comido, com os dois e já dá baixa no freezer.">
+        {!editing && (
+          <Group label="Qual bloco?">
             <div className="mm-chips">
-              {combos.map((c) => (
-                <Button key={c.map((p) => p.recipeId).join('-')} icon="food" disabled={busy} onClick={() => save(false, c)}>
-                  {c.map((p) => p.name).join(' + ')}
-                </Button>
-              ))}
-            </div>
-          </Group>
-        )}
-        {options.length > 0 && (
-          <Group label="Montar com o freezer" hint="Escolha 1 ou 2 porções: o prato se preenche e o freezer dá baixa sozinho.">
-            <div className="mm-chips">
-              {visible.map((o) => (
-                <Chip key={o.recipeId} on={picked.some((p) => p.recipeId === o.recipeId)} icon="food" onClick={() => togglePick(o)}>
-                  {o.name} ({o.portions}x)
+              {([...mainBlocks, 'pequena_dose'] as Block[]).map((b) => (
+                <Chip key={b} on={block === b} onClick={() => setBlock(b)}>
+                  {blockLabels[b]}
                 </Chip>
               ))}
-              {allowed && !showAll && options.length > visible.length && (
-                <Chip onClick={() => setShowAll(true)}>Mostrar tudo</Chip>
-              )}
             </div>
           </Group>
         )}
-        <Group label="Quanto desceu?" hint="Qualquer quantidade conta como cuidado.">
+        <Field label="O que é o prato?">
+          {(c) => <Input {...c} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex.: arroz com frango" />}
+        </Field>
+
+        {!editing && !planningNow && (
+          <>
+            <input
+              ref={file}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              aria-label="Escolher foto do prato"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) void readPhoto(f)
+                e.target.value = ''
+              }}
+            />
+            {photo ? (
+              <>
+                <VisionReading draft={photo} />
+                <div className="mm-chips">
+                  <Button size="sm" variant="ghost" icon="refresh" disabled={reading} onClick={() => file.current?.click()}>
+                    Trocar foto
+                  </Button>
+                  <Button size="sm" variant="ghost" icon="close" onClick={() => setPhoto(null)}>
+                    Tirar foto
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="mm-chips">
+                <Button icon="camera" disabled={reading} onClick={() => file.current?.click()}>
+                  {reading ? 'Lendo a foto…' : 'Foto com IA'}
+                </Button>
+                <span className="mm-soft">A IA lê a foto e preenche o prato; você confere antes de salvar.</span>
+              </div>
+            )}
+            {photoError && (
+              <div className="mm-note mm-restock" role="alert">
+                <span>{photoError} Dá para seguir com o registro manual.</span>
+                <Button size="sm" icon="refresh" onClick={() => file.current?.click()}>
+                  Tentar de novo
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+
+        {!editing && (
+          <>
+            <Button variant="ghost" size="sm" icon="food" iconRight={freezerOpen || picked.length > 0 ? 'up' : 'down'} onClick={() => setFreezerOpen(!freezerOpen)}>
+              Montar com o freezer
+            </Button>
+            {(freezerOpen || picked.length > 0) && (
+              <>
+                {freezerState === 'error' && (
+                  <div className="mm-note mm-restock" role="alert">
+                    <span>Não consegui abrir o freezer agora. O registro manual segue normal.</span>
+                    <Button size="sm" icon="refresh" onClick={() => setTries((n) => n + 1)}>
+                      Tentar de novo
+                    </Button>
+                  </div>
+                )}
+                {freezerState === 'loading' && <p className="mm-soft">Olhando o freezer…</p>}
+                {freezerState === 'ok' && options.length === 0 && (
+                  <p className="mm-soft">O freezer está vazio. Você pode escrever o prato acima.</p>
+                )}
+                {combos.length > 0 && (
+                  <Group label="Combinação pronta do freezer" hint={planningNow ? '1 toque: planeja o bloco com os dois.' : '1 toque: registra como comido, com os dois, e dá baixa no freezer.'}>
+                    <div className="mm-chips">
+                      {combos.map((c) => (
+                        <Button key={c.map((p) => p.recipeId).join('-')} icon="food" disabled={busy} onClick={() => save(c)}>
+                          {c.map((p) => p.name).join(' + ')}
+                        </Button>
+                      ))}
+                    </div>
+                  </Group>
+                )}
+                {options.length > 0 && (
+                  <Group label="Montar com o freezer" hint="Escolha 1 ou 2 porções: o prato se preenche sozinho.">
+                    <div className="mm-chips">
+                      {visible.map((o) => (
+                        <Chip key={o.recipeId} on={picked.some((p) => p.recipeId === o.recipeId)} icon="food" onClick={() => togglePick(o)}>
+                          {o.name} ({o.portions}x)
+                        </Chip>
+                      ))}
+                      {allowed && !showAll && options.length > visible.length && <Chip onClick={() => setShowAll(true)}>Mostrar tudo</Chip>}
+                    </div>
+                  </Group>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {!planningNow && (
+          <Group label="Quanto desceu?" hint="Qualquer quantidade conta como cuidado.">
+            <div className="mm-chips">
+              {(Object.keys(portionLabels) as Portion[]).map((p) => (
+                <Chip key={p} on={portion === p} onClick={() => setPortion(p)}>
+                  {portionLabels[p]}
+                </Chip>
+              ))}
+            </div>
+          </Group>
+        )}
+        {!planningNow && <Button variant="ghost" size="sm" icon="heart" iconRight={momentOpen ? 'up' : 'down'} onClick={() => setMomentOpen(!momentOpen)}>
+          Como estava o momento (opcional)
+        </Button>}
+        {!planningNow && momentOpen && (
+        <Group label="Como estava o momento? (opcional)">
           <div className="mm-chips">
-            {(Object.keys(portionLabels) as Portion[]).map((p) => (
-              <Chip key={p} on={portion === p} onClick={() => setPortion(p)}>
-                {portionLabels[p]}
+            {Object.entries(chipLabels).map(([k, label]) => (
+              <Chip key={k} on={chips.includes(k)} onClick={() => toggle(k)}>
+                {label}
               </Chip>
             ))}
           </div>
         </Group>
-        <Button variant="ghost" size="sm" iconRight={more ? 'up' : 'down'} onClick={() => setMore(!more)}>
-          {more ? 'Menos' : 'O que era e como estava (opcional)'}
-        </Button>
-        {more && (
-          <>
-            <Field label="O que era?">
-              {(c) => <Input {...c} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex.: arroz com frango" />}
-            </Field>
-            <Group label="Como estava o momento?">
-              <div className="mm-chips">
-                {Object.entries(chipLabels).map(([k, label]) => (
-                  <Chip key={k} on={chips.includes(k)} onClick={() => toggle(k)}>
-                    {label}
-                  </Chip>
-                ))}
-              </div>
-            </Group>
-          </>
         )}
+      </div>
+    </Modal>
+  )
+}
+
+/** Líquido avulso: ml livre + tipo. Funciona mesmo sem nenhuma garrafa cadastrada. */
+export function HydrationForm({ run, close, busy, day }: FormProps) {
+  const [ml, setMl] = useState<number | null>(null)
+  const [kind, setKind] = useState('agua')
+  return (
+    <Modal
+      title="Outro volume"
+      size="sm"
+      onClose={close}
+      footer={
+        <Button variant="primary" disabled={busy || !ml} onClick={() => run(() => api.post(`${base}/hydration`, { day, volume_ml: ml, kind, quantity: 1 }), 'Anotado')}>
+          Salvar
+        </Button>
+      }
+    >
+      <div className="mm-stack">
+        <Field label="Quantos ml?" hint="Ex.: 250 para um copo.">
+          {(c) => <NumberInput {...c} min={10} max={5000} value={ml ?? ''} onChange={(e) => setMl(e.target.value === '' ? null : Number(e.target.value))} autoFocus />}
+        </Field>
+        <Group label="Tipo">
+          <div className="mm-chips">
+            {Object.entries(liquidKinds).map(([k, label]) => (
+              <Chip key={k} on={kind === k} onClick={() => setKind(k)}>
+                {label}
+              </Chip>
+            ))}
+          </div>
+        </Group>
       </div>
     </Modal>
   )
@@ -287,23 +433,43 @@ export function SymptomForm({ run, close, busy, day }: FormProps) {
   )
 }
 
-/** Cadastrar suplemento: nome, dose e (opcional) horário do lembrete. */
-export function SupplementForm({ run, close, busy }: Omit<FormProps, 'day'>) {
-  const [name, setName] = useState('')
-  const [dose, setDose] = useState('')
-  const [time, setTime] = useState('')
+/** Pergunta gentil antes de arquivar (nunca vermelho): o item some da lista, mas o histórico fica. */
+const askArchive = (name: string) => confirm({ title: `Arquivar "${name}"?`, body: 'Some da lista de hoje. O histórico continua guardado.', confirmLabel: 'Arquivar' })
+
+/** Cadastrar ou editar um suplemento: nome, dose e (opcional) horário do lembrete; editar também permite arquivar. */
+export function SupplementForm({ run, close, busy, supplement }: Omit<FormProps, 'day'> & { supplement?: Supplement }) {
+  const [name, setName] = useState(supplement?.name ?? '')
+  const [dose, setDose] = useState(supplement?.dose_note ?? '')
+  const [time, setTime] = useState(supplement?.reminder_time ?? '')
   return (
     <Modal
-      title="Novo suplemento"
+      title={supplement ? 'Editar suplemento' : 'Novo suplemento'}
       onClose={close}
       footer={
-        <Button
-          variant="primary"
-          disabled={busy || !name.trim()}
-          onClick={() => run(() => api.post(`${base}/supplements`, { name, dose_note: dose, reminder_time: time }), 'Suplemento cadastrado')}
-        >
-          Salvar
-        </Button>
+        <>
+          {supplement && (
+            <Button
+              variant="ghost"
+              icon="archive"
+              disabled={busy}
+              onClick={() => void askArchive(supplement.name).then((ok) => ok && run(() => api.patch(`${base}/supplements/${supplement.id}`, { active: false }), 'Suplemento arquivado'))}
+            >
+              Arquivar
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            disabled={busy || !name.trim()}
+            onClick={() =>
+              run(
+                () => (supplement ? api.patch(`${base}/supplements/${supplement.id}`, { name, dose_note: dose, reminder_time: time }) : api.post(`${base}/supplements`, { name, dose_note: dose, reminder_time: time })),
+                supplement ? 'Suplemento atualizado' : 'Suplemento cadastrado',
+              )
+            }
+          >
+            Salvar
+          </Button>
+        </>
       }
     >
       <div className="mm-stack">
@@ -321,22 +487,36 @@ export function SupplementForm({ run, close, busy }: Omit<FormProps, 'day'>) {
   )
 }
 
-/** Cadastrar uma garrafa (tamanho em ml, nome opcional). */
-export function BottleForm({ run, close, busy }: Omit<FormProps, 'day'>) {
-  const [ml, setMl] = useState<number | null>(null)
-  const [name, setName] = useState('')
+/** Cadastrar ou editar uma garrafa (tamanho em ml, nome opcional); editar também permite arquivar. */
+export function BottleForm({ run, close, busy, bottle }: Omit<FormProps, 'day'> & { bottle?: Bottle }) {
+  const [ml, setMl] = useState<number | null>(bottle?.volume_ml ?? null)
+  const [name, setName] = useState(bottle?.name ?? '')
   return (
     <Modal
-      title="Nova garrafa"
+      title={bottle ? 'Editar garrafa' : 'Nova garrafa'}
       onClose={close}
       footer={
-        <Button
-          variant="primary"
-          disabled={busy || !ml}
-          onClick={() => run(() => api.post(`${base}/bottles`, { volume_ml: ml, name }), 'Garrafa cadastrada')}
-        >
-          Salvar
-        </Button>
+        <>
+          {bottle && (
+            <Button
+              variant="ghost"
+              icon="archive"
+              disabled={busy}
+              onClick={() => void askArchive(bottle.name || 'Garrafa').then((ok) => ok && run(() => api.patch(`${base}/bottles/${bottle.id}`, { active: false }), 'Garrafa arquivada'))}
+            >
+              Arquivar
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            disabled={busy || !ml}
+            onClick={() =>
+              run(() => (bottle ? api.patch(`${base}/bottles/${bottle.id}`, { volume_ml: ml, name }) : api.post(`${base}/bottles`, { volume_ml: ml, name })), bottle ? 'Garrafa atualizada' : 'Garrafa cadastrada')
+            }
+          >
+            Salvar
+          </Button>
+        </>
       }
     >
       <div className="mm-stack">

@@ -45,7 +45,7 @@ export type Meal = {
   title: string
   portion_eaten: Portion | null
   photo_id: string | null
-  vision_json?: { foods?: string[]; texture_prep?: string; summary?: string; confidence?: string }
+  vision_json?: Vision
   emotion_chips: string[]
   digestive_feedback: string | null
   notes: string
@@ -74,32 +74,55 @@ export type DayData = {
   blocks_nourished: number
   symptoms: Symptom[]
   supplements: Supplement[]
-  hydration: { total_ml: number; bottles: number; label: string }
+  hydration: { total_ml: number; bottles: number; label: string; logs?: HydrationLog[] }
 }
+/** Um registro de líquido do dia (a lista pode vir vazia ou ausente: tratar sempre com `?? []`). */
+export type HydrationLog = { id: number; bottle_id: number | null; quantity: number; volume_ml: number; kind?: string; recorded_at?: string }
+export type Vision = { foods?: string[]; texture_prep?: string; nutrient_groups?: string[]; confidence?: string; summary?: string }
+export const liquidKinds: Record<string, string> = { agua: 'Água', caldo: 'Caldo', shake: 'Shake', cha: 'Chá', outro: 'Outro' }
+export const levelWords = ['', 'Baixo', 'Médio', 'Alto']
+export const sleepWords = ['', 'Ruim', 'Ok', 'Bom']
 
 export const getDay = (day = today()) => api.get<DayData>(`${base}/day?date=${day}`)
 export const getBottles = () => api.get<{ bottles: Bottle[] }>(`${base}/bottles`)
-export const getRange = (start: string) =>
-  api.get<{ days: { day: string; gut_state: GutState; blocks_nourished: number; meals: Meal[] }[] }>(`${base}/week?start=${start}`)
+export type RangeDay = { day: string; gut_state: GutState; blocks_nourished: number; meals: Meal[] }
+export const getRange = (start: string, days = 7) => api.get<{ days: RangeDay[] }>(`${base}/week?start=${start}&days=${days}`)
+
+/** Escolhe singular ou plural pelo número (1 → singular; 0 e demais → plural). */
+export const pluralize = (n: number, singular: string, plural: string) => (n === 1 ? singular : plural)
+
+/** Soma `n` dias a uma data "AAAA-MM-DD" usando só partes locais (nunca toISOString, que muda de dia por fuso). */
+export function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const date = new Date(y, m - 1, d + n)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+/** Segunda-feira da semana de uma data (a semana da Maomao vai de segunda a domingo). */
+export function mondayOf(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dow = new Date(y, m - 1, d).getDay()
+  return addDays(iso, -((dow + 6) % 7))
+}
+export const weekdayShort = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 export const getSymptoms = (days = 7) => api.get<{ symptoms: Symptom[] }>(`${base}/symptoms?days=${days}`)
 
 /** Foto do prato servida pelo backend (precisa de sessão; nunca é uma URL pública). */
 export const photoUrl = (id: string) => apiUrl(`${base}/photos/${id}`)
 
 /** Envia a foto: guarda, lê com a IA e (com `save`) já registra a refeição. Erros viram mensagem legível. */
-export async function sendPhoto(file: File, fields: { day: string; block: Block; portion: Portion }) {
+export async function sendPhoto(file: File, fields: { day: string; block: Block; portion: Portion }, save = true) {
   const form = new FormData()
   form.append('file', file)
   form.append('day', fields.day)
   form.append('block', fields.block)
   form.append('portion_eaten', fields.portion)
-  form.append('save_meal', 'true')
+  form.append('save_meal', save ? 'true' : 'false')
   const res = await authFetch(`${base}/meals/analyze-photo`, { method: 'POST', body: form })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Não foi possível enviar a foto.')
   }
-  return (await res.json()) as { photo_id: string; vision_failed: boolean; meal: Meal }
+  return (await res.json()) as { photo_id: string; vision_failed: boolean; vision?: Vision; meal?: Meal }
 }
 
 /** Texto neutro do total de água do dia (sem meta). */

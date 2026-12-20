@@ -373,7 +373,12 @@ export function ShoppingPreviewModal({ run, close, busy, day, recipeIds }: BaseP
   const [tries, setTries] = useState(0)
   // O contrato mínimo do preview só garante name, qty e source_recipes: unit e line podem faltar.
   const key = (i: ShoppingItem) => `${i.name.toLowerCase()}|${(i.unit ?? '').toLowerCase()}`
-  const label = (i: ShoppingItem) => i.line || [i.name, i.qty ?? '', i.unit ?? ''].filter((x) => x !== '').join(' ')
+  const label = ({ name, qty, unit, line }: ShoppingItem) => {
+    if (qty == null) return line || [name, unit].filter(Boolean).join(' ')
+    const grams = unit === 'kg' && qty < 1
+    const amount = grams ? qty * 1000 : qty
+    return [name, fmtQty(Math.round(amount * 100) / 100), grams ? 'g' : unit].filter(Boolean).join(' ')
+  }
 
   useEffect(() => {
     let live = true
