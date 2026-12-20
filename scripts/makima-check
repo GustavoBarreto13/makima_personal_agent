@@ -8,6 +8,7 @@ check executável com mensagem educativa apontando a causa raiz.
 
 Uso rápido:
     ./scripts/makima-check guardrails          # checks estáticos (< 1s)
+    ./scripts/makima-check docs [--since REF]  # mapa automático de docs afetadas + guardrails
     ./scripts/makima-check backend [args...]   # roda .venv/bin/pytest
     ./scripts/makima-check frontend [--fast F] # Vitest + build + audit:design
     ./scripts/makima-check preview             # pre-flight de http://localhost:5173
@@ -379,9 +380,22 @@ def check_protected_paths_and_diff() -> list[Finding]:
             path_part = path_part.split(" -> ", 1)[1].strip()
         changed_files.add(path_part)
 
-    # 1. Caminhos imutáveis (specs/ e docs/arquivo/)
+    # 1. Caminhos imutáveis (specs/, docs/arquivo/ e ROADMAP.md congelado)
+    roadmap_frozen = "ARQUIVO CONGELADO" in _git_output(["show", "HEAD:ROADMAP.md"])[:500]
     for path in sorted(changed_files):
-        if path.startswith("specs/"):
+        if path == "ROADMAP.md" and roadmap_frozen:
+            findings.append(
+                Finding(
+                    rule="immutable-roadmap",
+                    location=path,
+                    message=(
+                        "`ROADMAP.md` está congelado como histórico (2026-12-20). O roadmap, fases e pendências "
+                        "agora vivem exclusivamente na **Kaguya** (`Makima Project`, id 11, via MCP `kaguya`). "
+                        "Reverta a edição em `ROADMAP.md` e atualize a tarefa correspondente na Kaguya."
+                    ),
+                )
+            )
+        elif path.startswith("specs/"):
             findings.append(
                 Finding(
                     rule="immutable-specs",
@@ -399,7 +413,7 @@ def check_protected_paths_and_diff() -> list[Finding]:
                     location=path,
                     message=(
                         "`docs/arquivo/` é histórico congelado. Não edite arquivos arquivados; atualize a fonte única "
-                        "de verdade correspondente (`ROADMAP.md`, `AGENTS.md`, `webapp/docs/`)."
+                        "de verdade correspondente (Kaguya `Makima Project`, `AGENTS.md`, `webapp/docs/`)."
                     ),
                 )
             )
@@ -582,6 +596,123 @@ def run_preview(url: str = "http://localhost:5173", require: bool = True) -> int
         return 1 if require else 0
 
 
+def map_affected_docs(changed_paths: list[str]) -> tuple[list[tuple[str, str]], bool]:
+    """Mapeia arquivos alterados para o checklist exato de docs vivas que o Pena deve conferir.
+
+    Args:
+        changed_paths: Lista de caminhos relativos ao repositório alterados no diff/commits.
+
+    Returns:
+        Tupla `(checklist, needs_mcp_test)` onde `checklist` é lista deduplicada de
+        `(caminho_doc, motivo)` e `needs_mcp_test` indica se precisa rodar
+        `tests/test_mcp_makima.py`.
+    """
+    suggestions: dict[str, str] = {}
+    needs_mcp_test = False
+
+    for raw in changed_paths:
+        path = raw.strip().lstrip("./")
+        if not path:
+            continue
+
+        # 1. Domínios de agentes (agents/<nome>/...)
+        if path.startswith("agents/"):
+            parts = path.split("/")
+            if len(parts) >= 2:
+                domain = parts[1]
+                suggestions.setdefault(
+                    f"agents/{domain}/AGENTS.md",
+                    f"Código alterado em `agents/{domain}/` (conferir tools/pontes).",
+                )
+
+        # 2. Schema / migrações de banco
+        if path.endswith("schema_pg.sql") or path.endswith(".sql") or path.startswith("scripts/migrate_"):
+            suggestions.setdefault(
+                "docs/referencia/POSTGRES.md",
+                "Mudança em schema/migração SQL (atualizar tabelas/colunas).",
+            )
+
+        # 3. Rotas REST do webapp
+        if path.startswith("webapp/backend/routers/") or path == "webapp/backend/main.py":
+            suggestions.setdefault("webapp/docs/API.md", "Rotas/payloads de backend alterados.")
+            suggestions.setdefault("webapp/docs/FEATURE_MAP.md", "Conferir invariantes/endpoints no Feature Map.")
+
+        # 4. Telas / Design System do frontend
+        if path.startswith("webapp/frontend/src/pages/"):
+            suggestions.setdefault("webapp/docs/FRONTEND.md", "Comportamento/telas de shell alterados.")
+            suggestions.setdefault("webapp/docs/FEATURE_MAP.md", "Conferir rotas, hashes e invariantes do usuário.")
+            suggestions.setdefault("webapp/frontend/src/pages/AGENTS.md", "Conferir mapa de shells se criou/mudou shell.")
+        elif path.startswith("webapp/frontend/src/design/"):
+            suggestions.setdefault("webapp/docs/DESIGN_SYSTEM.md", "Componente/contrato do Design System alterado.")
+
+        # 5. MCP / claude.ai / Hermes / Scheduler / Avisos
+        if path.startswith("mcp_servers/makima/") or path.startswith("claude_ai/"):
+            needs_mcp_test = True
+            suggestions.setdefault("mcp_servers/makima/AGENTS.md", "Host MCP alterado.")
+            suggestions.setdefault("claude_ai/AGENTS.md", "Skills do claude.ai/MCP alteradas (validar com test_mcp_makima.py).")
+        if path.startswith("hermes/"):
+            suggestions.setdefault("hermes/AGENTS.md", "Config/skills do Hermes alteradas.")
+        if path.startswith("scheduler/"):
+            suggestions.setdefault("scheduler/AGENTS.md", "Jobs recorrentes alterados.")
+        if path.startswith("notifications/"):
+            suggestions.setdefault("notifications/AGENTS.md", "Central de Avisos alterada.")
+        if path.startswith("scripts/") and not path.startswith("scripts/migrate_"):
+            suggestions.setdefault("AGENTS.md", "Script utilitário alterado (conferir se precisa citar na raiz).")
+
+    return sorted(suggestions.items()), needs_mcp_test
+
+
+def run_docs_check(since: str | None = None) -> int:
+    """Mostra o checklist determinístico de docs vivas afetadas + roda guardrails.
+
+    Pensado para o agente `Pena` (Documentador) nunca adivinhar quais documentos
+    precisam ser atualizados após uma entrega.
+
+    Args:
+        since: Ref git opcional (ex.: `origin/master`, `HEAD~3`) para incluir
+            commits recentes além do working tree atual.
+
+    Returns:
+        0 se guardrails (e `test_mcp_makima.py`, quando aplicável) passarem; 1 caso contrário.
+    """
+    changed: set[str] = set()
+    # Working tree atual (staged + unstaged + untracked)
+    for line in _git_output(["status", "--porcelain"]).splitlines():
+        if line.strip():
+            part = line[3:].strip()
+            if " -> " in part:
+                part = part.split(" -> ", 1)[1].strip()
+            changed.add(part)
+
+    if since:
+        for line in _git_output(["diff", "--name-only", f"{since}...HEAD"]).splitlines():
+            if line.strip():
+                changed.add(line.strip())
+
+    checklist, needs_mcp_test = map_affected_docs(sorted(changed))
+
+    print("== Makima Docs Impact ==")
+    if not changed:
+        print("  Nenhum arquivo alterado detectado (use `--since origin/master` ou `--since HEAD~3` para revisar commits já criados).")
+    elif not checklist:
+        print(f"  {len(changed)} arquivo(s) alterado(s); nenhuma doc viva extra mapeada automaticamente.")
+    else:
+        print(f"  {len(changed)} arquivo(s) alterado(s) → docs vivas para conferir:")
+        for doc_path, reason in checklist:
+            print(f"  - {doc_path}: {reason}")
+        print("  - [Roadmap oficial = Kaguya]: sincronizar fases/pendências na Kaguya (`Makima Project`, id=11) e conferir `CHANGELOG.md` [Unreleased]. NÃO editar `ROADMAP.md`.")
+
+    rc = run_guardrails()
+    if rc != 0:
+        return rc
+
+    if needs_mcp_test:
+        print("\nMudança em MCP/claude_ai detectada — validando `tests/test_mcp_makima.py`:")
+        return run_backend(["tests/test_mcp_makima.py", "-q"])
+
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Constrói o parser de argumentos da CLI.
 
@@ -595,6 +726,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("guardrails", help="Roda checks estáticos rápidos (< 1s).")
+
+    p_docs = sub.add_parser("docs", help="Mapeia docs vivas afetadas pelo diff/commits + roda guardrails (para o Pena).")
+    p_docs.add_argument("--since", default=None, help="Ref git base para incluir commits recentes (ex.: origin/master, HEAD~3).")
 
     p_back = sub.add_parser("backend", help="Roda testes Python via .venv/bin/pytest.")
     p_back.add_argument("pytest_args", nargs=argparse.REMAINDER, help="Argumentos extras para o pytest.")
@@ -625,6 +759,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "guardrails":
         return run_guardrails()
+    if args.command == "docs":
+        return run_docs_check(since=args.since)
     if args.command == "backend":
         return run_backend(args.pytest_args)
     if args.command == "frontend":

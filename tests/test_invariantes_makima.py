@@ -170,3 +170,29 @@ def test_makima_check_detecta_violacoes_sinteticas(tmp_path: pathlib.Path, monke
     (tmp_path / "AGENTS.md").write_text("# Demo\n", encoding="utf-8")
     sym_rules = {f.rule for f in mod.check_agents_symlinks()}
     assert sym_rules == {"agents-symlink-missing"}
+
+
+def test_makima_check_docs_mapeia_docs_afetadas_e_teste_mcp():
+    """O subcomando `docs` deve mapear rotas, schema, frontend e MCP para as docs corretas."""
+    mod = _load_makima_check()
+    checklist, needs_mcp = mod.map_affected_docs(
+        [
+            "agents/maomao/tools.py",
+            "scripts/migrate_maomao.py",
+            "webapp/backend/routers/nutrition.py",
+            "webapp/frontend/src/pages/maomao/StatsView.tsx",
+            "claude_ai/skills/maomao/SKILL.md",
+        ]
+    )
+    docs = {doc for doc, _ in checklist}
+    assert needs_mcp is True
+    assert "ROADMAP.md" not in docs, "ROADMAP.md está congelado; o roadmap agora é a Kaguya"
+    assert {
+        "agents/maomao/AGENTS.md",
+        "docs/referencia/POSTGRES.md",
+        "webapp/docs/API.md",
+        "webapp/docs/FRONTEND.md",
+        "webapp/docs/FEATURE_MAP.md",
+        "claude_ai/AGENTS.md",
+    }.issubset(docs)
+
