@@ -26,6 +26,7 @@ import psycopg2.extras
 
 from agents.db import get_conn
 from agents.maomao import models_pure as M
+from agents.maomao import bridges
 from agents.maomao.bridges import get_violet_day_context
 from agents.maomao.schema import ensure_schema
 
@@ -929,8 +930,57 @@ _RECIPES_EXPORTS = (
 )
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# APOIO PSICOGASTRO — "Tá difícil comer agora" (US8)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def difficult_meal_support(gut_state: str = "", situacao: str = "bloqueio") -> dict[str, Any]:
+    """Oferecer apoio guiado quando está difícil comer: respiração, 3 colheradas e 2 resgates.
+
+    Nas situações ``comi_algo_que_fez_mal`` e ``nao_consegui_comer`` também devolve uma mensagem
+    acolhedora e um plano suave de 24h (hidratação, caldos e comida macia). Nada é gravado.
+
+    Args:
+        gut_state: ``estavel``, ``sensivel`` ou ``crise`` (vazio = a fase de hoje, ou estável).
+        situacao: ``bloqueio``, ``comi_algo_que_fez_mal`` ou ``nao_consegui_comer``.
+
+    Returns:
+        ``{"status": "ok", "breathing_steps", "three_bites_prompt", "rescue_options", ...}``.
+    """
+    try:
+        state = M.validate_gut_state(gut_state) if gut_state else ""
+        if not state:
+            today = _fetch("SELECT gut_state FROM maomao_daily_state WHERE day = %s", (M.today_local(),))
+            state = today[0]["gut_state"] if today else "estavel"
+        # Resgates já filtrados pela fase; se o catálogo falhar, o apoio ainda funciona com reservas.
+        try:
+            rescue = [r for r in _recipes_mod().suggest_safe_meal(gut_state=state).get("rescue", [])]
+        except Exception:  # noqa: BLE001
+            logger.info("Maomao: sem catálogo de resgates no apoio.", exc_info=True)
+            rescue = []
+        return _ok(**M.build_difficult_meal_support(state, situacao, rescue))
+    except M.ValidationError as exc:
+        return _err(str(exc))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 3 SOB DEMANDA (estatísticas e experimentos), sem ciclo de import
+# ─────────────────────────────────────────────────────────────────────────────
+
+_STATS_EXPORTS = ("get_stats", "get_consultation_report")
+_BRIDGE_EXPORTS = ("list_nutrition_experiments", "create_nutrition_experiment",
+                   "log_nutrition_experiment", "review_nutrition_experiment")
+
+
 def __getattr__(name: str) -> Any:
     """Entregar as funções da Fatia 2 sob demanda (``T.list_recipes`` etc.), sem import circular."""
     if name in _RECIPES_EXPORTS:
         return getattr(_recipes_mod(), name)
+    if name in _STATS_EXPORTS:
+        from agents.maomao import tools_stats  # noqa: PLC0415
+
+        return getattr(tools_stats, name)
+    if name in _BRIDGE_EXPORTS:
+        return getattr(bridges, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -79,6 +79,28 @@ def send_shopping_to_nami(items: list[str], list_name: str = "Mercado") -> dict[
     return T.send_shopping_to_nami(items=items, list_name=list_name)
 
 
+def difficult_meal_support(gut_state: str = "", situacao: str = "bloqueio") -> dict[str, Any]:
+    """Apoio quando está difícil comer: respiração de 60s, regra das 3 colheradas e 2 resgates.
+
+    Para ``comi_algo_que_fez_mal`` e ``nao_consegui_comer`` traz também um plano suave de 24h.
+    Não grava nada. Use com tom acolhedor, sem cobrança.
+
+    Args:
+        gut_state: ``estavel``, ``sensivel`` ou ``crise`` (vazio = a fase de hoje).
+        situacao: ``bloqueio``, ``comi_algo_que_fez_mal`` ou ``nao_consegui_comer``.
+    """
+    return T.difficult_meal_support(gut_state=gut_state, situacao=situacao)
+
+
+def get_consultation_report(days: int = 30) -> dict[str, Any]:
+    """Gerar o resumo limpo dos últimos dias para levar à consulta (gastro ou nutricionista).
+
+    Args:
+        days: Quantos dias incluir (1 a 90, padrão 30).
+    """
+    return T.get_consultation_report(days=days, fmt="markdown")
+
+
 TOOLS: list[Callable] = [
     T.get_today_summary,
     T.set_daily_state,
@@ -97,4 +119,6 @@ TOOLS: list[Callable] = [
     suggest_safe_meal,
     update_freezer_stock,
     send_shopping_to_nami,
+    difficult_meal_support,
+    get_consultation_report,
 ]

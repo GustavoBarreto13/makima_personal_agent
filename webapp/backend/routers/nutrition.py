@@ -123,6 +123,27 @@ class WeightBody(BaseModel):
     notes: str = ""
 
 
+class ExperimentBody(BaseModel):
+    """Corpo de ``POST /experiments``."""
+    title: str = Field(max_length=200)
+    hypothesis: str = Field(default="", max_length=600)
+    action: str = Field(default="", max_length=200)
+    days: int = Field(default=7, ge=1, le=30)
+
+
+class ExperimentLogBody(BaseModel):
+    """Corpo de ``POST /experiments/{id}/log``."""
+    day: str = ""
+    outcome: str = Field(max_length=30)
+    note: str = Field(default="", max_length=600)
+
+
+class ExperimentReviewBody(BaseModel):
+    """Corpo de ``POST /experiments/{id}/review``."""
+    verdict: str = Field(max_length=30)
+    review: str = Field(default="", max_length=1000)
+
+
 class IngredientBody(BaseModel):
     """Um ingrediente de receita."""
     name: str = Field(max_length=120)
@@ -440,3 +461,52 @@ def post_shopping_preview(body: ShoppingPreviewBody) -> dict[str, Any]:
 def post_shopping_send(body: ShoppingSendBody) -> dict[str, Any]:
     """Enviar a lista de compras para a lista da Nami."""
     return _unwrap(T.send_shopping_to_nami(items=[i.model_dump() for i in body.items], list_name=body.list_name))
+
+
+# ── experimentos, apoio psicogastro, estatísticas e relatório (Fatia 3) ──────
+
+@router.get("/experiments")
+def get_experiments() -> dict[str, Any]:
+    """Listar experimentos da Nutrição (via Kaguya): o ativo (se houver) e os recentes."""
+    items = T.list_nutrition_experiments()
+    active = next((e for e in items if e["status"] != "completed"), None)
+    recent = [e for e in items if e["status"] == "completed"][:10]
+    return {"active_experiment": active, "recent": recent}
+
+
+@router.post("/experiments")
+def post_experiment(body: ExperimentBody) -> dict[str, Any]:
+    """Criar um experimento na Kaguya (lista "Nutrição"); só um ativo por vez."""
+    return _unwrap(T.create_nutrition_experiment(**body.model_dump()))
+
+
+@router.post("/experiments/{experiment_id}/log")
+def post_experiment_log(experiment_id: int, body: ExperimentLogBody) -> dict[str, Any]:
+    """Registrar o check-in do dia ("fiz" ou "não fiz")."""
+    return _unwrap(T.log_nutrition_experiment(
+        experiment_id=experiment_id, outcome=body.outcome, day=body.day, note=body.note))
+
+
+@router.post("/experiments/{experiment_id}/review")
+def post_experiment_review(experiment_id: int, body: ExperimentReviewBody) -> dict[str, Any]:
+    """Encerrar o experimento com a revisão (manter, pausar ou adaptar)."""
+    return _unwrap(T.review_nutrition_experiment(
+        experiment_id=experiment_id, verdict=body.verdict, review=body.review))
+
+
+@router.get("/support/difficult-meal")
+def get_difficult_meal(gut_state: str = "", situacao: str = "bloqueio") -> dict[str, Any]:
+    """Apoio guiado do "Tá difícil comer agora" (nada é gravado)."""
+    return _unwrap(T.difficult_meal_support(gut_state=gut_state, situacao=situacao))
+
+
+@router.get("/stats")
+def get_stats_route(days: int = Query(30, ge=1, le=90)) -> dict[str, Any]:
+    """Estatísticas gentis do período (sem sequência e sem percentual punitivo)."""
+    return _unwrap(T.get_stats(days=days))
+
+
+@router.get("/report")
+def get_report(days: int = Query(30, ge=1, le=90), format: str = Query("markdown")) -> dict[str, Any]:
+    """Relatório limpo de consulta, em Markdown ou JSON."""
+    return _unwrap(T.get_consultation_report(days=days, fmt=format))

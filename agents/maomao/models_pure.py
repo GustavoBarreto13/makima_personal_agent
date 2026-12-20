@@ -572,3 +572,395 @@ def apply_freezer_delta(current: int, delta: int) -> int:
         (0, 6)
     """
     return max(0, int(current) + int(delta))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FATIA 3: apoio psicogastro, estatísticas gentis e relatório de consulta (regras puras)
+# ─────────────────────────────────────────────────────────────────────────────
+# Princípios: zero sequência (streak), zero culpa, zero percentual punitivo, nenhum alimento
+# "proibido" e nenhum sintoma atribuído automaticamente a um alimento isolado.
+
+DIFFICULT_SITUATIONS = ("bloqueio", "comi_algo_que_fez_mal", "nao_consegui_comer")
+
+# Guia de respiração de 60 segundos (4 ciclos de 15s: inspira 4, segura 2, solta 6, pausa 3).
+BREATHING_STEPS = (
+    {"seconds": 4, "text": "Inspire devagar pelo nariz"},
+    {"seconds": 2, "text": "Segure um instante"},
+    {"seconds": 6, "text": "Solte o ar pela boca, bem lento"},
+    {"seconds": 3, "text": "Relaxe os ombros e repita (4 ciclos = 1 minuto)"},
+)
+
+THREE_BITES_PROMPT = (
+    "Regra das 3 colheradas: experimente só 3 colheradas pequenas, sem pressa. "
+    "Se quiser parar depois, tudo bem: já foi cuidado."
+)
+
+# Opções acolhedoras usadas quando o catálogo de resgates ainda está vazio.
+_FALLBACK_RESCUE = (
+    {"id": None, "name": "Caldo morno coado", "texture_note": "Líquido e leve, em golinhos."},
+    {"id": None, "name": "Fruta macia amassada ou purê simples", "texture_note": "Macio, em pequenas porções."},
+)
+
+# Plano suave das próximas 24h (hidratação, caldos, comida macia), sem metas.
+_RECOVERY_24H = (
+    {"when": "Agora", "text": "Pequenos goles de água, chá morno ou soro caseiro, no seu ritmo."},
+    {"when": "Próximas horas", "text": "Caldo morno coado ou uma sopa batida, quando der vontade."},
+    {"when": "Quando o apetite voltar", "text": "Comida macia e simples: arroz, purê, ovo mexido, fruta cozida."},
+    {"when": "Até amanhã", "text": "Descansar também faz parte. Qualquer quantidade que você aceitar já ajuda."},
+)
+
+_WELCOME_MESSAGES = {
+    "comi_algo_que_fez_mal": ("Que chato passar por isso. Seu corpo está reagindo e isso acontece; "
+                              "vamos cuidar de você com calma."),
+    "nao_consegui_comer": ("Tudo bem não ter conseguido comer. Hoje foi um dia mais difícil, e "
+                           "recomeçar com algo leve já é cuidar de você."),
+}
+
+
+def build_difficult_meal_support(gut_state: str, situacao: str, rescue_options: list[dict] | None) -> dict:
+    """Montar o apoio guiado do "Tá difícil comer agora".
+
+    Args:
+        gut_state: Fase do intestino (``estavel``/``sensivel``/``crise``); vazio vira ``estavel``.
+        situacao: ``bloqueio``, ``comi_algo_que_fez_mal`` ou ``nao_consegui_comer``.
+        rescue_options: Receitas de resgate já filtradas pela fase (pode vir vazia).
+
+    Returns:
+        ``breathing_steps``, ``three_bites_prompt`` e até 2 ``rescue_options`` (com opções
+        acolhedoras de reserva se o catálogo está vazio). Nas situações ``comi_algo_que_fez_mal`` e
+        ``nao_consegui_comer`` também vêm ``welcome_message`` e ``recovery_24h``.
+
+    Raises:
+        ValidationError: Se a fase ou a situação não existem.
+
+    Example:
+        >>> out = build_difficult_meal_support("crise", "bloqueio", [])
+        >>> len(out["rescue_options"]), "recovery_24h" in out
+        (2, False)
+    """
+    state = validate_gut_state(gut_state or "estavel")
+    situation = _check_choice(situacao or "bloqueio", DIFFICULT_SITUATIONS, "Situação")
+    options = [dict(r) for r in (rescue_options or [])][:2]
+    # Completa com as opções de reserva até chegar a 2 (nunca deixa a pessoa sem caminho).
+    for fallback in _FALLBACK_RESCUE:
+        if len(options) >= 2:
+            break
+        options.append(dict(fallback))
+    out: dict = {
+        "gut_state": state,
+        "situacao": situation,
+        "breathing_steps": [dict(s) for s in BREATHING_STEPS],
+        "breathing_total_seconds": 60,
+        "three_bites_prompt": THREE_BITES_PROMPT,
+        "rescue_options": options,
+    }
+    if situation in _WELCOME_MESSAGES:
+        out["welcome_message"] = _WELCOME_MESSAGES[situation]
+        out["recovery_24h"] = [dict(s) for s in _RECOVERY_24H]
+    return out
+
+
+def _local_dt(value: object) -> datetime | None:
+    """Converter texto ISO/datetime em datetime no fuso de São Paulo (``None`` se não der)."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str) and value:
+        try:
+            dt = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    # Sem fuso informado, assume que já é horário local.
+    return dt.replace(tzinfo=TZ) if dt.tzinfo is None else dt.astimezone(TZ)
+
+
+def compute_top_safe_foods(meals: list[dict], limit: int = 5) -> list[dict]:
+    """Listar os pratos mais bem tolerados (nunca uma lista de "evitar").
+
+    Refeições com retorno ``desconforto_leve`` ou ``dor`` não entram. ``confirmed_count`` conta os
+    ``caiu_bem`` (tolerância confirmada); ``consumed_count`` conta o que foi comido sem avaliação,
+    que NÃO é chamado de "caiu bem".
+
+    Args:
+        meals: Refeições do período (``title``, ``status``, ``portion_eaten``, ``digestive_feedback``).
+        limit: Quantos pratos devolver.
+
+    Returns:
+        ``[{"title", "confirmed_count", "consumed_count", "times"}]``, confirmados primeiro.
+
+    Example:
+        >>> compute_top_safe_foods([{"title": "Arroz", "status": "consumido", "digestive_feedback": "caiu_bem"}])
+        [{'title': 'Arroz', 'confirmed_count': 1, 'consumed_count': 0, 'times': 1}]
+    """
+    tally: dict[str, dict] = {}
+    for meal in meals:
+        title = " ".join(str(meal.get("title") or "").split())
+        feedback = meal.get("digestive_feedback")
+        if not title or feedback in ("desconforto_leve", "dor"):
+            continue
+        confirmed = feedback == "caiu_bem"
+        eaten = is_nourished(meal.get("status", ""), meal.get("portion_eaten"))
+        if not (confirmed or eaten):
+            continue
+        entry = tally.setdefault(title.lower(), {"title": title, "confirmed_count": 0, "consumed_count": 0, "times": 0})
+        entry["confirmed_count" if confirmed else "consumed_count"] += 1
+        entry["times"] += 1
+    ranked = sorted(tally.values(), key=lambda e: (-e["confirmed_count"], -e["consumed_count"], e["title"].lower()))
+    return ranked[: max(0, limit)]
+
+
+def compute_gentle_thermometer(days_data: list[dict]) -> dict:
+    """Resumir o período em dias com cuidado e blocos nutridos (sem % e sem sequência).
+
+    Args:
+        days_data: Um item por dia do período, com ``blocks_nourished`` (int).
+
+    Returns:
+        ``{"days_in_period", "days_with_care", "blocks_nourished", "message"}``.
+
+    Example:
+        >>> compute_gentle_thermometer([{"blocks_nourished": 2}, {"blocks_nourished": 0}])["days_with_care"]
+        1
+    """
+    counts = [int(d.get("blocks_nourished") or 0) for d in days_data]
+    with_care = sum(1 for c in counts if c > 0)
+    total_blocks = sum(counts)
+    if with_care:
+        message = (f"Você se cuidou com alimento em {with_care} dos últimos {len(counts)} dias, "
+                   f"somando {total_blocks} blocos nutridos. Qualquer porção conta.")
+    else:
+        message = "Ainda não há blocos registrados neste período. Quando quiser, é só começar por um pequeno."
+    return {"days_in_period": len(counts), "days_with_care": with_care,
+            "blocks_nourished": total_blocks, "message": message}
+
+
+# Faixas do dia para a "janela de apetite", em horário local.
+_APPETITE_WINDOWS = (("Manhã", 0, 11), ("Almoço", 11, 15), ("Tarde", 15, 18), ("Noite", 18, 24))
+_BLOCK_HOUR = {"cafe_manha": 8, "almoco": 13, "cafe_tarde": 16, "janta": 20}
+
+
+def compute_appetite_windows(meals: list[dict]) -> list[dict]:
+    """Contar em que faixa do dia os blocos nutridos acontecem (Manhã, Almoço, Tarde, Noite).
+
+    Usa a hora local de ``eaten_at``; sem ela, usa o bloco da refeição.
+
+    Returns:
+        Sempre as 4 faixas: ``[{"window", "count"}]``.
+    """
+    counts = {name: 0 for name, _, _ in _APPETITE_WINDOWS}
+    for meal in meals:
+        if not is_nourished(meal.get("status", ""), meal.get("portion_eaten")):
+            continue
+        dt = _local_dt(meal.get("eaten_at"))
+        hour = dt.hour if dt else _BLOCK_HOUR.get(meal.get("block", ""))
+        if hour is None:
+            continue
+        for name, low, high in _APPETITE_WINDOWS:
+            if low <= hour < high:
+                counts[name] += 1
+                break
+    return [{"window": name, "count": counts[name]} for name, _, _ in _APPETITE_WINDOWS]
+
+
+def _day_key(value: object) -> str:
+    """Padronizar uma data (date/texto) como ``AAAA-MM-DD``."""
+    return value.isoformat() if isinstance(value, date) else str(value)[:10]
+
+
+def build_multifactor_timeline(days: list, states_by_day: dict, meals_by_day: dict,
+                               symptoms_by_day: dict, violet_by_day: dict) -> list[dict]:
+    """Cruzar sintomas com fase, sono/estresse/cansaço, Violet e regularidade alimentar.
+
+    Cada dia traz ``confounded`` (``is_confounded_day``): quando verdadeiro, há outros fatores que
+    explicam o dia. A linha do tempo NUNCA liga sintomas a um alimento isolado.
+
+    Args:
+        days: Dias do período (``date`` ou ``AAAA-MM-DD``), em ordem.
+        states_by_day: ``{dia: {gut_state, sleep_quality, stress_level, fatigue_level}}``.
+        meals_by_day: ``{dia: [refeições]}``.
+        symptoms_by_day: ``{dia: [sintomas]}``.
+        violet_by_day: ``{dia: [{"name", "intensity"}]}`` (pode ser vazio).
+
+    Returns:
+        Um item por dia com fase, contexto, sintomas (máximos), blocos nutridos e ``note``.
+    """
+    timeline: list[dict] = []
+    for raw in days:
+        key = _day_key(raw)
+        state = states_by_day.get(key) or {}
+        # Dia sem registro fica "não registrado" (None): nunca presumimos "estável".
+        gut = state.get("gut_state")
+        meals = meals_by_day.get(key) or []
+        symptoms = symptoms_by_day.get(key) or []
+        emotions = violet_by_day.get(key) or []
+        confounded = is_confounded_day(gut, state.get("sleep_quality"), state.get("stress_level"),
+                                       state.get("fatigue_level"))
+        peaks = {f: max([int(s.get(f) or 0) for s in symptoms], default=0) for f in ("gases", "distensao", "dor")}
+        has_symptoms = bool(symptoms)
+        freqs = [int(s["frequencia"]) for s in symptoms if s.get("frequencia") is not None]
+        consistencies = sorted({s["consistencia"] for s in symptoms if s.get("consistencia")})
+        if has_symptoms and confounded:
+            note = "Dia com outros fatores (fase, sono, estresse ou cansaço): os sintomas não apontam para um alimento."
+        elif has_symptoms:
+            note = "Sintomas anotados de forma independente das refeições; não indicam uma causa única."
+        else:
+            note = ""
+        timeline.append({
+            "day": key,
+            "gut_state": gut,
+            "sleep_quality": state.get("sleep_quality"),
+            "stress_level": state.get("stress_level"),
+            "fatigue_level": state.get("fatigue_level"),
+            "violet_emotions": [e.get("name") for e in emotions if e.get("name")],
+            "violet": [{"name": e.get("name"), "intensity": e.get("intensity")} for e in emotions if e.get("name")],
+            "symptoms_peak": peaks,
+            "frequencia_max": max(freqs) if freqs else None,
+            "consistencias": consistencies,
+            "has_symptoms": has_symptoms,
+            "blocks_nourished": count_nourished_blocks(meals),
+            "confounded": confounded,
+            "note": note,
+        })
+    return timeline
+
+
+def format_supplement_summary(taken_days: int, total_days: int, active_count: int) -> str:
+    """Descrever a suplementação do período em uma frase neutra (sem % e sem sequência).
+
+    Args:
+        taken_days: Dias com ao menos um suplemento registrado.
+        total_days: Tamanho do período em dias.
+        active_count: Quantos suplementos ativos existem.
+
+    Example:
+        >>> format_supplement_summary(12, 30, 2)
+        'Suplementos registrados em 12 dos últimos 30 dias.'
+    """
+    if active_count <= 0 or total_days <= 0:
+        return "Nenhum suplemento ativo no momento."
+    taken = max(0, min(int(taken_days), int(total_days)))
+    return f"Suplementos registrados em {taken} dos últimos {total_days} dias."
+
+
+_PHASE_LABELS = {"estavel": "Estável", "sensivel": "Sensível", "crise": "Crise"}
+_SLEEP_WORDS = ("", "ruim", "ok", "bom")
+_LEVEL_WORDS = ("", "baixo", "médio", "alto")
+
+
+def _fmt_day(iso: str) -> str:
+    """``2026-12-18`` -> ``18/12``."""
+    return f"{iso[8:10]}/{iso[5:7]}"
+
+
+def render_consultation_report_markdown(report_data: dict) -> str:
+    """Montar o relatório limpo (Markdown) de consulta com gastro ou nutricionista.
+
+    Args:
+        report_data: Dados do período: ``start``, ``end``, ``days``, ``gut_phases``,
+            ``gentle_thermometer``, ``appetite_windows``, ``symptom_summary``,
+            ``multifactor_timeline``, ``hydration_daily_ml``, ``weight_series``,
+            ``top_safe_foods``, ``supplement_summary`` e ``experiments``.
+
+    Returns:
+        Texto Markdown em português, sem linguagem de culpa, cobrança ou sequência.
+    """
+    d = report_data
+    lines = [f"# Relatório para consulta — últimos {d.get('days', 30)} dias",
+             f"Período: {_fmt_day(str(d.get('start', '')))} a {_fmt_day(str(d.get('end', '')))}", ""]
+
+    # 1. Fases do intestino
+    phases = d.get("gut_phases") or {}
+    lines += ["## Fases do intestino",
+              "Dias por fase registrada: " + ", ".join(
+                  f"{label} {phases.get(key, 0)}" for key, label in _PHASE_LABELS.items())
+              + f"; sem registro {phases.get('sem_registro', 0)}.", ""]
+
+    # 2. Regularidade
+    thermo = d.get("gentle_thermometer") or {}
+    lines += ["## Regularidade alimentar (Termômetro Gentil)", thermo.get("message", "Sem registros no período."), ""]
+    windows = d.get("appetite_windows") or []
+    if windows:
+        lines.append("Janela de apetite (blocos nutridos por faixa do dia): "
+                     + ", ".join(f"{w['window']} {w['count']}" for w in windows) + ".")
+        lines.append("")
+
+    # 3. Sintomas + contexto anti-fobia
+    sym = d.get("symptom_summary") or {}
+    lines.append("## Sintomas (registrados de forma independente das refeições)")
+    if sym.get("records"):
+        peaks = sym.get("peaks") or {}
+        lines.append(f"Registros: {sym['records']} em {sym.get('days_with_symptoms', 0)} dias. "
+                     f"Maior intensidade anotada (0 a 3): gases {peaks.get('gases', 0)}, "
+                     f"distensão {peaks.get('distensao', 0)}, dor {peaks.get('dor', 0)}.")
+        lines.append(f"Em {sym.get('confounded_days', 0)} desses dias havia outros fatores "
+                     "(fase, sono, estresse ou cansaço).")
+    else:
+        lines.append("Nenhum sintoma registrado no período.")
+    lines += ["Este relatório não atribui sintomas a alimentos isolados: o contexto de cada dia vem abaixo.", ""]
+    context_days = [t for t in d.get("multifactor_timeline") or [] if t.get("has_symptoms")]
+    if context_days:
+        lines.append("Contexto dos dias com sintomas:")
+        for t in context_days[-14:]:
+            gut = _PHASE_LABELS.get(t.get("gut_state") or "", "não registrada")
+            extras = [f"fase {gut.lower()}"]
+            for key, label, words in (("sleep_quality", "sono", _SLEEP_WORDS), ("stress_level", "estresse", _LEVEL_WORDS),
+                                      ("fatigue_level", "cansaço", _LEVEL_WORDS)):
+                if t.get(key):
+                    extras.append(f"{label} {words[t[key]]}")
+            peaks = t.get("symptoms_peak") or {}
+            extras.append(f"sintomas (0 a 3): gases {peaks.get('gases', 0)}, distensão {peaks.get('distensao', 0)}, dor {peaks.get('dor', 0)}")
+            if t.get("frequencia_max") is not None:
+                extras.append(f"{t['frequencia_max']}x ao banheiro")
+            if t.get("consistencias"):
+                extras.append("consistência " + "/".join(t["consistencias"]))
+            if t.get("violet"):
+                extras.append("emoções no diário: " + ", ".join(
+                    f"{e['name']} ({e['intensity']})" if e.get("intensity") is not None else e["name"] for e in t["violet"][:3]))
+            extras.append(f"{t.get('blocks_nourished', 0)} blocos nutridos")
+            lines.append(f"- {_fmt_day(t['day'])}: " + "; ".join(extras))
+        lines.append("")
+
+    # 4. Hidratação (neutra)
+    hydration = d.get("hydration_daily_ml") or []
+    lines.append("## Hidratação")
+    if hydration:
+        avg = round(sum(h["total_ml"] for h in hydration) / len(hydration))
+        lines.append(f"Registros em {len(hydration)} dias; média de {format_liters(avg)} nos dias com registro.")
+    else:
+        lines.append("Sem registros de hidratação no período.")
+    lines.append("")
+
+    # 5. Peso (só se houver)
+    weights = d.get("weight_series") or []
+    if weights:
+        lines.append("## Peso")
+        lines.append("Registros: " + "; ".join(
+            f"{_fmt_day(w['day'])} {str(w['weight_kg']).replace('.', ',')} kg" for w in weights[-8:]) + ".")
+        lines.append("")
+
+    # 6. Top Safe Foods
+    lines.append("## Top Safe Foods (pratos que caíram bem)")
+    foods = d.get("top_safe_foods") or []
+    if foods:
+        lines += [f"- {f['title']} (caiu bem {f['confirmed_count']}x; comido sem avaliação {f['consumed_count']}x)" for f in foods]
+    else:
+        lines.append("Ainda sem dados suficientes.")
+    lines.append("")
+
+    # 7. Suplementação
+    lines += ["## Suplementação", d.get("supplement_summary") or "Nenhum suplemento ativo no momento.", ""]
+
+    # 8. Experimentos
+    lines.append("## Experimentos semanais")
+    experiments = d.get("experiments") or []
+    if experiments:
+        for e in experiments:
+            verdict = {"persist": "manter", "pause": "pausar", "pivot": "adaptar"}.get(e.get("verdict") or "", "")
+            status = "em andamento" if e.get("status") != "completed" else "concluído"
+            tail = f" — decisão: {verdict}" if verdict else ""
+            learned = f". Aprendizado: {e['review']}" if e.get("review") else ""
+            lines.append(f"- {e.get('title', '')} ({status}{tail}){learned}")
+    else:
+        lines.append("Nenhum experimento no período.")
+    return "\n".join(lines).strip() + "\n"

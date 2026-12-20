@@ -312,6 +312,38 @@ def _violet() -> dict:
     return _agent(stat, stat2)
 
 
+def _maomao() -> dict:
+    """Calcular os 2 stats discretos da Maomao (spec 084): cuidados de hoje e dos últimos 7 dias.
+
+    Privacidade: o resumo do Hub é geral, então NÃO leva a fase clínica do intestino, sintomas nem
+    peso; só contagens neutras de blocos nutridos.
+
+    Returns:
+        Dicionário de agente com:
+        - stat: blocos nutridos hoje (qualquer porção conta).
+        - stat2: blocos nutridos nos últimos 7 dias.
+    """
+    # Import lazy — não carrega a Maomao (nem cria tabelas) até o Hub realmente pedir.
+    from agents.maomao import models_pure as _m
+    from agents.maomao import tools as _maomao_tools
+    from datetime import timedelta
+
+    end = _m.today_local()
+    meals = _maomao_tools._fetch(
+        "SELECT day, block, status, portion_eaten FROM maomao_meals "
+        "WHERE day BETWEEN %(start)s AND %(end)s AND NOT deleted",
+        {"start": end - timedelta(days=6), "end": end},
+    )
+    per_day: dict[str, list] = {}
+    for m in meals:
+        per_day.setdefault(str(m["day"])[:10], []).append(m)
+    counts = {d: _m.count_nourished_blocks(v) for d, v in per_day.items()}
+    stat = _stat(str(counts.get(end.isoformat(), 0)), "cuidados hoje")
+    stat2 = _stat(str(sum(counts.values())), "nos últimos 7 dias")
+
+    return _agent(stat, stat2)
+
+
 def _kaguya() -> dict:
     """Calcular os 2 stats da Kaguya: tarefas de hoje + atrasadas (REQ-14).
 
@@ -544,6 +576,7 @@ def hub_summary(user: dict = Depends(require_user)) -> dict:
         "akane": _akane,
         "yato": _yato,
         "futaba": _futaba,
+        "maomao": _maomao,
     }
 
     out: dict = {}

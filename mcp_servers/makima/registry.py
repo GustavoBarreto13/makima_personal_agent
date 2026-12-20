@@ -112,6 +112,9 @@ ANNOTATION_OVERRIDES: dict[str, str] = {
     "get_pending_kaguya_digest": "read",
     # Maomao: só sugere opções (consulta o catálogo/freezer), não grava nada.
     "suggest_safe_meal": "read",
+    # Maomao: apoio guiado e relatório só leem/calculam, não gravam nada.
+    "difficult_meal_support": "read",
+    "get_consultation_report": "read",
 }
 # Tools que o prefixo do nome não revela como leitura (consultam, calculam ou simulam sem gravar).
 for _nome in (

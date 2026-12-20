@@ -154,10 +154,13 @@ def _load_task(task_id: int) -> dict | None:
     """
     rows = run_select(
         """
-        SELECT id, title, type, due_date, due_time, start_at, end_at, completed_at, skipped,
-               google_event_id, deleted_at
-        FROM tasks
-        WHERE id = %(task_id)s
+        SELECT t.id, t.title, t.type, t.due_date, t.due_time, t.start_at, t.end_at, t.completed_at,
+               t.skipped, t.google_event_id, t.deleted_at,
+               -- Privacidade (spec 084, FR-015): tarefas da lista "Nutrição" são dado de saúde.
+               COALESCE(LOWER(TRIM(p.name)) = 'nutrição', FALSE) AS private_project
+        FROM tasks t
+        LEFT JOIN task_projects p ON p.id = t.project_id
+        WHERE t.id = %(task_id)s
         """,
         {"task_id": task_id},
     )
@@ -289,6 +292,8 @@ def _push_task_sync(task_id: int) -> None:
         task = _load_task(task_id)
         if task is None:
             return   # Tarefa não encontrada (pode ter sido deletada permanentemente)
+        if task.get("private_project"):
+            return   # Lista "Nutrição": nenhum check-in de saúde sai da Makima (FR-015)
 
         # Monta o payload do evento
         payload = _build_event_payload(task)
