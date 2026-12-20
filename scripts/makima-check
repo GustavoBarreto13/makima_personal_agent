@@ -40,6 +40,7 @@ IGNORED_DIR_PARTS = {
     ".venv",
     "node_modules",
     ".claude",
+    ".maestri",  # roles locais do Maestri: symlinks de AGENTS.md que não são docs do repo
     "specs",
     "__pycache__",
     ".pytest_cache",

@@ -44,3 +44,6 @@ webapp/frontend/dist/
 
 # Fixtures das specs (casos compartilhados entre os testes Python e TS)
 !specs/**/fixtures/*.json
+
+# Pasta local de roles do Maestri (não versionar)
+.maestri/
