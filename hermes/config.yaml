@@ -109,6 +109,10 @@ display:
     whatsapp:
       tool_progress: "off"
       interim_assistant_messages: false
+      # Bug no adapter WhatsApp do Hermes v0.20: `edit_message()` (usado no streaming)
+      # não chama `format_message()`, mandando `**negrito**` cru pro WhatsApp (que vira
+      # `*negrito*` com asteriscos sobrando). Sem streaming, vai pelo `send()` formatado.
+      streaming: false
     discord:
       tool_progress: "off"
       interim_assistant_messages: false
