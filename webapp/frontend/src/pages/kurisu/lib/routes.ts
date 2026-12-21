@@ -4,7 +4,7 @@
 
 import type { NoteFilter } from '../types'
 
-export type ViewId = 'home' | 'notes' | 'trash' | 'stats' | 'graph'
+export type ViewId = 'home' | 'notes' | 'trash' | 'stats' | 'graph' | 'cards'
 
 export interface Route {
   view: ViewId
@@ -15,9 +15,11 @@ export interface Route {
   /** Grafo local: nota central (#grafo/<id>). Sem ela, o grafo é o global. */
   graphFrom?: string
   graphTag?: string
+  review?: 'normal' | 'low_energy'
+  deckId?: number
 }
 
-export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo' }
+export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo', cards: 'cards' }
 
 const ALL: NoteFilter = { kind: 'all' }
 
@@ -27,6 +29,15 @@ export function routeFromHash(hash: string): Route {
     try { return decodeURIComponent(p) } catch { return p }
   })
   const [head, a, ...rest] = parts
+  if (head === 'cards') {
+    const base: Route = { view: 'cards', filter: ALL }
+    if (a === 'leve') return { ...base, review: 'low_energy' }
+    if (a === 'revisar') {
+      const id = Number(rest[0])
+      return { ...base, review: 'normal', deckId: Number.isSafeInteger(id) && id > 0 ? id : undefined }
+    }
+    return base
+  }
   if (head === 'nota' && a) return { view: 'notes', filter: ALL, noteId: a }
   if (head === 'lixeira') return { view: 'trash', filter: ALL }
   if (head === 'estatisticas') return { view: 'stats', filter: ALL }
@@ -46,6 +57,10 @@ export function routeFromHash(hash: string): Route {
 
 /** Gera o hash (sem `#`) de uma rota. Inverso de `routeFromHash`. */
 export function hashFor(route: Route): string {
+  if (route.view === 'cards') {
+    if (route.review === 'low_energy') return 'cards/leve'
+    return route.review ? 'cards/revisar' + (route.deckId ? '/' + route.deckId : '') : 'cards'
+  }
   if (route.noteId) return `nota/${encodeURIComponent(route.noteId)}`
   if (route.view === 'trash') return VIEW_HASH.trash
   if (route.view === 'stats') return VIEW_HASH.stats

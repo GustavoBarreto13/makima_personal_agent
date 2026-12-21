@@ -37,15 +37,17 @@ import type { NoteFilter, NoteSummary, SpaceChoice } from './types'
 import './kurisu.css'
 
 // O grafo (desenho + disposição das forças) só carrega quando alguém abre a tela.
+const DecksScreen = lazy(() => import('./cards/DecksScreen'))
+const ReviewScreen = lazy(() => import('./cards/ReviewScreen'))
 const Graph = lazy(() => import('./screens/Graph'))
 
 // Cadastro da Kurisu no Design System (nome, retrato, arte padrão).
 const AGENT = getAgent('kurisu')
 
 // Título e subtítulo de cada tela, mostrados na barra do topo.
-const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira', stats: 'Estatísticas', graph: 'Grafo' }
+const TITLES: Record<ViewId, string> = { home: 'Início', notes: 'Notas', trash: 'Lixeira', stats: 'Estatísticas', graph: 'Grafo', cards: 'Flashcards' }
 const SUBTITLES: Record<ViewId, string> = {
-  home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Constelação de notas e tags',
+  home: 'O caderno de relance', notes: 'Pastas, tags e texto', trash: 'Notas apagadas', stats: 'O ano em notas', graph: 'Constelação de notas e tags', cards: 'Baralhos e revisão',
 }
 // Artes disponíveis para a página (por enquanto só a padrão).
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }]
@@ -219,6 +221,7 @@ function KurisuApp() {
       { id: 'home', label: 'Início', icon: 'home', key: 'h' },
       { id: 'daily', label: 'Hoje', icon: 'calendar', key: 'd' },
       { id: 'notes', label: 'Notas', icon: 'journal', key: 'o', count: tree?.counts.all || undefined },
+      { id: 'cards', label: 'Flashcards', icon: 'cards' },
       { id: 'graph', label: 'Grafo', icon: 'graph', key: 'f' },
       { id: 'stats', label: 'Estatísticas', icon: 'stats', key: 'e' },
       { id: 'trash', label: 'Lixeira', icon: 'archive', key: 'l', count: tree?.counts.trash || undefined },
@@ -228,6 +231,9 @@ function KurisuApp() {
   // Mapa rota -> tela. O Grafo é lazy: só baixa o código quando alguém abre a tela.
   const SCREENS: Record<ViewId, () => React.ReactElement> = {
     home: () => <Home />, notes: () => <Notes />, trash: () => <Trash />, stats: () => <Stats />,
+    cards: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}>
+      {route.review ? <ReviewScreen key={sub} mode={route.review} deckId={route.deckId} /> : <DecksScreen />}
+    </Suspense>,
     graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
   }
   // "Hoje" não é uma tela: abre (ou cria) a nota do dia; os outros itens trocam de tela.
@@ -241,11 +247,11 @@ function KurisuApp() {
         navSlot={<SideNav nav={nav} onNavigate={onNavigate} />}
         active={route.view}
         onNavigate={onNavigate}
-        mobileTabs={['home', 'notes', 'trash']}
-        immersive={immersive}
+        mobileTabs={['home', 'notes', 'cards']}
+        immersive={immersive || !!route.review}
         primary={{ label: 'Nova nota', icon: 'add', key: 'n', onClick: () => void newNote() }}
         title={TITLES[route.view]}
-        topbarExtra={
+        topbarExtra={route.view !== 'cards' &&
           <>
             <SegmentedControl label="Espaço" className="ds-seg-compact" value={prefs.space} options={SPACE_OPTIONS} onChange={changeSpace} />
             <SyncChip onOpen={openSync} />

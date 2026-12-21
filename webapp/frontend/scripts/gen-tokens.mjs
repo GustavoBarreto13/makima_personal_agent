@@ -39,6 +39,7 @@ const base = [
   decl('font-script', t.font.script),
   decl('font-hand', t.font.hand),
   decl('font-phantom', t.font.phantom),
+  decl('font-japanese', t.font.japanese),
   // Entradas do acento. [data-agent] sobrescreve h, c e ladj.
   decl('accent-h', t.accent.default.h),
   decl('accent-c', t.accent.default.c),

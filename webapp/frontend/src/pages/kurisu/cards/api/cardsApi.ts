@@ -1,0 +1,113 @@
+import { api, authFetch } from '../../../../lib/api'
+
+const root = '/api/kurisu/cards'
+export type Mode = 'normal' | 'low_energy' | 'recovery'
+export interface Deck {
+  id: number
+  name: string
+  card_count: number
+  new_count: number
+  learning_count: number
+  review_due_count: number
+}
+export interface NoteType {
+  id: number
+  name: string
+  fields: (string | { name: string })[]
+}
+export interface Memory {
+  queue: string
+  stability: number | null
+  difficulty: number | null
+  interval_days: number
+  reps: number
+  lapses: number
+  flag: number
+  due_at: string | null
+  last_review_at: string | null
+}
+type Buttons = Record<string, { label: string; interval_days: number }>
+export interface Item {
+  card_id: number
+  note_id: number
+  deck_id: number
+  deck_name: string
+  autoplay_audio: boolean
+  kind: string
+  template_ord: number
+  notetype_id: number
+  notetype: { id: number; name: string; kind: string; lang: string | null; css: string; qfmt: string; afmt: string }
+  fields: Record<string, string>
+  tags: string[]
+  kurisu_notes: string | null
+  card: Memory
+  buttons: Buttons
+  buttons_4: Buttons
+  buttons_2: Buttons
+}
+export interface Preferences {
+  two_button_mode: boolean
+  show_intervals_on_buttons: boolean
+  sound_fx_enabled: boolean
+  low_energy_batch_size: number
+}
+export interface Queue extends Omit<Preferences, 'show_intervals_on_buttons'> {
+  items: Item[]
+  mode: Mode
+  counts: Record<string, number>
+  total_available: number
+  show_intervals: boolean
+}
+export type Review = { card_id: number; client_rev_id: string; duration_ms: number }
+  & ({ rating: number } | { answer: 'errei' | 'lembrei' })
+export type Preview = {
+  import_token: string; expires_in_seconds: number; kind: string; format?: string; schema?: number
+  decks?: string[]; counts?: Record<string, number>; guid_conflicts?: number; has_revlog?: boolean
+  warnings?: string[]; columns?: string[]; rows?: number
+}
+export type Commit = {
+  import_token: string; reset_scheduling: boolean; duplicate_policy: 'skip' | 'update'
+  notetype_id?: number; deck_id?: number; field_map?: Record<string, number>; tags_column?: number; has_header?: boolean
+}
+export type Log = { reviewed_at: string; rating: number; interval_days?: number }
+
+async function checked(path: string, init?: RequestInit) {
+  const res = await authFetch(root + path, init)
+  if (!res.ok) throw new Error('Não foi possível carregar o arquivo.')
+  return res
+}
+
+export const cardsApi = {
+  decks: () => api.get<{ decks: Deck[] }>(root + '/decks'),
+  createDeck: (name: string) => api.post(root + '/decks', { name }),
+  editDeck: (id: number, changes: { name?: string; preset_id?: number; lang?: string }) => api.patch(root + '/decks/' + id, changes),
+  deleteDeck: (id: number) => api.del(root + '/decks/' + id),
+  override: (id: number, changes: { new_today?: number; reviews_today?: number }) => api.post(root + '/decks/' + id + '/override', changes),
+  presets: () => api.get<{ presets: { id: number; name: string }[] }>(root + '/presets'),
+  notetypes: () => api.get<{ notetypes: NoteType[] }>(root + '/notetypes'),
+  config: () => api.get<{ config: Preferences }>(root + '/config'),
+  configure: (changes: Partial<Preferences>) => api.patch(root + '/config', changes),
+  queue: (mode: Mode, deckId?: number, limit = 10) => {
+    const params = new URLSearchParams({ mode, limit: String(limit) })
+    if (deckId) params.set('deck_id', String(deckId))
+    return api.get<Queue>(root + '/queue?' + params)
+  },
+  recovery: () => api.get<{ has_backlog: boolean; options: unknown[] }>(root + '/recovery-options'),
+  smooth: (approved: boolean, deck_id?: number, daily_cap?: number) => api.post<{ applied: boolean; total: number }>(root + '/backlog/smooth', { horizon_days: 7, deck_id, daily_cap, approved }),
+  review: (body: Review) => api.post<{ card: Memory; buried_sibling_ids?: number[]; revlog?: Log; leech: boolean; idempotent_replay: boolean }>(root + '/review', body),
+  undo: (card_id?: number) => api.post(root + '/review/undo', { card_id }),
+  details: (id: number) => api.get<{ card: Memory; revlog?: Log[]; history?: Log[] }>(root + '/cards/' + id),
+  bury: (scope: 'cards' | 'notes', id: number, buried = true) => api.post(root + '/' + scope + '/' + id + '/bury', { buried }),
+  suspend: (scope: 'cards' | 'notes', id: number, suspended = true) => api.post(root + '/' + scope + '/' + id + '/suspend', { suspended }),
+  flag: (id: number, flag: number) => api.post(root + '/cards/' + id + '/flag', { flag }),
+  preview: async (file: File): Promise<Preview> => {
+    const body = new FormData()
+    body.append('file', file)
+    return (await checked('/import/preview', { method: 'POST', body })).json()
+  },
+  commit: (body: Commit) => api.post(root + '/import/commit', body),
+  media: async (name: string) => {
+    if (!name || /[\\/\0]/.test(name) || /^\.+$/.test(name)) throw new Error('Nome de mídia inválido.')
+    return (await checked('/media/' + encodeURIComponent(name))).blob()
+  },
+}

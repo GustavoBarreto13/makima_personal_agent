@@ -7,6 +7,8 @@
    rise (entrada de lista, escalonada por --ds-i) · swap (troca de ícone/texto/número no lugar) ·
    reveal (skeleton → conteúdo, estados vazio/erro) · word (TextReveal, por palavra) · draw (barras) ·
    shimmer (skeleton) · checkpop (concluir/avaliar) · shake (erro de campo) · dot (chat "respondendo") */
+@keyframes ds-nixie{from{opacity:0;transform:perspective(20rem) rotateX(-80deg) translateY(var(--ds-dist-sm))}}
+@keyframes ds-card-reveal{from{opacity:0;transform:perspective(60rem) rotateX(-8deg) translateY(var(--ds-dist-sm))}}
 @keyframes ds-fade{from{opacity:0}}
 @keyframes ds-fadescale{from{opacity:0;transform:translateY(calc(-1 * var(--ds-dist-sm))) scale(var(--ds-scale-menu))}}
 @keyframes ds-zoomin{from{opacity:0;transform:scale(var(--ds-scale-modal))}}

@@ -16,3 +16,10 @@
 @import './art/neon.css';
 @import './art/shuchiin.css';
 @import './art/bilhetes.css';
+
+@font-face {
+  font-family: 'Makima JP';
+  src: url('./cards-jp.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+3000-30FF,U+3400-9FFF,U+FF00-FFEF;
+}

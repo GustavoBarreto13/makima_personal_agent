@@ -1,0 +1,146 @@
+import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
+import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, SegmentedControl, Select, SettingRow, Sheet, TextReveal, Toggle, toast } from '../../../design'
+import type { Item, Mode } from './api/cardsApi'
+import { AudioBar } from './AudioBar'
+import { CardInfoDrawer } from './CardInfoDrawer'
+import { CardStage } from './CardStage'
+import { template, useMedia } from './media'
+import { resetTilt, reward, tilt } from './overdrive'
+import { useAudioQueue } from './useAudioQueue'
+import { actions, useCardHotkeys } from './useCardHotkeys'
+import { useReviewSession } from './useReviewSession'
+import './cards.css'
+
+const grades = ['Errei', 'Difícil', 'Bom', 'Fácil']
+const silent: string[] = []
+
+export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: number }) {
+  const navigate = useNavigate()
+  const session = useReviewSession(mode, deckId)
+  const { status, item, last, busy, prefs, pending, delta } = session
+  const media = useMedia(session.items)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [auto, setAuto] = useState<boolean>()
+  const close = () => navigate('/kurisu/cards')
+  useCardHotkeys(status !== 'ready' && !!last && !busy, key => { if (key === 'ctrl+z') session.undo() })
+  return <Page className="kc-review">
+    <canvas ref={canvas} className="kc-particles" aria-hidden="true" />
+    <div className="kc-row">
+      <Button icon="left" variant="ghost" disabled={busy} onClick={close}>Baralhos</Button>
+      <Button icon="undo" variant="ghost" disabled={!last || busy || !!pending} onClick={() => session.undo()}>Desfazer</Button>
+    </div>
+    {status === 'loading' && <LoadingState variant="stat" count={2} />}
+    {status === 'error' && <ErrorState onRetry={session.retry} />}
+    {status === 'empty' && <EmptyState icon="cards" title="Tudo em dia por aqui" hint="Não há cards disponíveis agora." action={<Button onClick={close}>Ver baralhos</Button>} />}
+    {status === 'complete' && <section className="kc-glass kc-finish">
+      <Icon name="check" size={44} /><TextReveal as="h2" text="Bloco concluído" />
+      {delta > 0 && <p>Estabilidade do último card +{delta} d</p>}
+      <Button icon="check" variant="primary" onClick={close}>Encerrar</Button>
+      <Button onClick={session.again}>Outro bloco</Button>
+    </section>}
+    {status === 'ready' && item && <Active key={item.card_id} item={item} session={session} media={media}
+      auto={auto ?? item.autoplay_audio} setAuto={setAuto}
+      celebrate={(el, rating, playing) => reward(el, canvas.current, rating, session.done + 1 >= session.goal || session.items.length === 1,
+        prefs.sound_fx_enabled && !playing)} />}
+  </Page>
+}
+
+function Active({ session: s, item, media, auto, setAuto, celebrate }: {
+  session: ReturnType<typeof useReviewSession>; item: Item; media: ReturnType<typeof useMedia>
+  auto: boolean; setAuto: (on: boolean) => void
+  celebrate: (el: HTMLElement | null, rating: number, playing: boolean) => Promise<void>
+}) {
+  const [panel, setPanel] = useState<'info' | 'tools'>()
+  const [answer, setAnswer] = useState<string>()
+  const typed = useRef('')
+  const sheet = useRef<HTMLElement>(null)
+  const back = answer !== undefined
+  const card = useMemo(() => {
+    try { return template(item, answer) } catch { return null }
+  }, [item, answer])
+  const sounds = card ? (back ? card.soundsBack : card.soundsFront) : silent
+  const audio = useAudioQueue(sounds, media.assets, auto)
+  const { prefs, busy, pending, saving } = s
+  const binary = prefs.two_button_mode
+  const labels = (binary ? item.buttons_2 : item.buttons_4) ?? item.buttons
+  function reveal() {
+    if (back || busy || !media.ready || !card) return
+    const el = sheet.current
+    if (el?.contains(document.activeElement)) el.focus({ preventScroll: true })
+    if (document.startViewTransition && el && !el.closest('[data-ds-motion="off"]') &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(() => flushSync(() => setAnswer(typed.current)))
+    } else setAnswer(typed.current)
+  }
+  function rate(rating: number) {
+    if (!back || busy || saving) return
+    s.rate(rating, () => celebrate(sheet.current, rating, audio.playing || audio.isPlaying()))
+  }
+  function action(key: string) {
+    if (busy || pending) return
+    setPanel(undefined)
+    if (key === 'i') setPanel('info')
+    else if (key === 'e') toast('O editor de cards chega na fase 3.')
+    else if (key === 'r') audio.play()
+    else if (key === 'ctrl+z') s.undo()
+    else if (key === ' ' || key === 'enter') back ? rate(3) : reveal()
+    else if (/^[1-4]$/.test(key)) {
+      if (!binary || key === '1' || key === '3') rate(+key)
+      else if (key === '2') rate(3)
+    } else s.manage(key)
+  }
+  useCardHotkeys(!panel && !busy && !pending, action)
+  const modeControl = <SegmentedControl label="Modo de avaliação" value={binary ? '2' : '4'}
+    options={[{ value: '2', label: '2 botões' }, { value: '4', label: '4 botões' }]}
+    onChange={v => { if (!saving && !pending && !busy) void s.configure({ two_button_mode: v === '2' }) }} />
+  return <>
+    <div className="kc-head">
+      <div className="kc-row"><strong>{item.deck_name.split('::').join(' / ')}</strong>
+        <span className="kc-counter">{s.done + 1} / {s.goal}</span></div>
+      <div className="kc-meter" aria-label="Progresso do bloco">{Array.from({ length: s.goal }, (_, i) =>
+        <i key={i} data-lit={i <= s.done} />)}</div>
+      {s.delta > 0 && <small className="kc-gain">Estabilidade anterior +{s.delta} d</small>}
+    </div>
+    <div className="kc-controls">{modeControl}
+      <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>
+    </div>
+    <div className="kc-stage">
+      {!card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." /> :
+        !media.ready ? <LoadingState variant="stat" count={2} /> :
+        <article className="kc-sheet" ref={sheet} tabIndex={-1}
+          onPointerMove={e => { if (!busy && e.pointerType === 'mouse') tilt(e.currentTarget, e.clientX, e.clientY) }}
+          onPointerLeave={e => { if (!busy) resetTilt(e.currentTarget) }}>
+          <div className="kc-side"><Icon name="cards" size={16} /> {back ? 'Resposta' : 'Pergunta'} {item.card.flag > 0 && ' · Bandeira ' + item.card.flag}</div>
+          <CardStage item={item} html={back ? card.htmlBack : card.htmlFront} lang={card.lang} assets={media.assets}
+            back={back} onAnswer={v => { typed.current = v }} onReveal={reveal} onReplay={() => audio.play()} />
+          <AudioBar queue={audio} />
+          {media.missing && <Button icon="refresh" variant="ghost" onClick={media.retry}>Recarregar mídias ausentes</Button>}
+        </article>}
+    </div>
+    <div className="kc-actions">
+      {pending ? <Button block icon="refresh" onClick={() => rate('rating' in pending ? pending.rating : pending.answer === 'errei' ? 1 : 3)}
+        disabled={busy}>Tentar registrar de novo</Button> :
+        !back ? <Button block icon="eye" variant="primary" onClick={reveal} disabled={!media.ready || !card || busy}>Mostrar resposta</Button> :
+        (binary ? [1, 3] : [1, 2, 3, 4]).map(rating =>
+          <Button key={rating} variant={rating === 3 ? 'primary' : 'default'} disabled={busy || saving} onClick={() => rate(rating)}>
+            <span>{binary && rating === 3 ? 'Lembrei' : grades[rating - 1]}
+              {prefs.show_intervals_on_buttons && <small>{labels?.[rating]?.label}</small>}
+            </span>
+          </Button>)}
+    </div>
+    {panel === 'info' && <CardInfoDrawer item={item} onClose={() => setPanel(undefined)} />}
+    {panel === 'tools' && <Sheet title="Ações da revisão" onClose={() => setPanel(undefined)}>
+      <SettingRow title="Intervalos nos botões"><Toggle label="Mostrar intervalos" checked={prefs.show_intervals_on_buttons} onChange={v => s.configure({ show_intervals_on_buttons: v })} /></SettingRow>
+      <SettingRow title="Reproduzir automaticamente"><Toggle label="Áudio automático" checked={auto} onChange={setAuto} /></SettingRow>
+      <SettingRow title="Sons de avaliação"><Toggle label="Sons de avaliação" checked={prefs.sound_fx_enabled} onChange={v => s.configure({ sound_fx_enabled: v })} /></SettingRow>
+      <div className="kc-tools">
+        {actions.map(([key, label]) => <Button key={key} kbd={key.toUpperCase()} disabled={busy || !!pending || (key === 'r' && !sounds.length)} onClick={() => action(key)}>{label}</Button>)}
+        <label>Bandeira · Ctrl + 1 a 7<Select value={item.card.flag} onChange={e => action('ctrl+' + e.target.value)}>
+          {Array.from({ length: 8 }, (_, n) => <option key={n} value={n}>{n ? 'Bandeira ' + n : 'Sem bandeira'}</option>)}
+        </Select></label>
+      </div>
+    </Sheet>}
+  </>
+}

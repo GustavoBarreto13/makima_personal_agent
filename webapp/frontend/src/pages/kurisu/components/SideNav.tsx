@@ -194,6 +194,10 @@ export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id:
                 current={n.id === 'notes' ? view === 'notes' && filter.kind === 'all' : n.id === 'daily' ? false : n.id === view}
                 onGo={() => onNavigate(n.id)}
               />
+              {n.id === 'cards' && view === 'cards' && (
+                <Item entry={{ id: 'light', label: 'Começar leve', icon: 'review' }} current={k.route.review === 'low_energy'}
+                  depth={1} onGo={() => k.goto({ view: 'cards', review: 'low_energy', filter: { kind: 'all' } })} />
+              )}
               {n.id === 'notes' && (
                 <Item entry={{ id: 'pinned', label: 'Fixadas', icon: 'pin' }} current={view === 'notes' && sameFilter(filter, { kind: 'pinned' })} onGo={() => pick({ kind: 'pinned' })} />
               )}

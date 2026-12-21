@@ -12,6 +12,7 @@
   --ds-font-script: 'Courier Prime', 'Courier New', ui-monospace, monospace;
   --ds-font-hand: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
   --ds-font-phantom: 'Arial Black', Impact, system-ui, sans-serif;
+  --ds-font-japanese: 'Makima JP', sans-serif;
   --ds-accent-h: 25;
   --ds-accent-c: 0.17;
   --ds-accent-ladj: 0;
@@ -110,6 +111,7 @@
   --ds-text-lg: 16px;
   --ds-text-xl: 20px;
   --ds-text-2xl: 28px;
+  --ds-text-card-term: clamp(48px, 14cqi, 84px);
   --ds-text-display: clamp(30px, 3.6vw, 44px);
   --ds-dur-stagger: 40ms;
   --ds-dur-micro: 80ms;

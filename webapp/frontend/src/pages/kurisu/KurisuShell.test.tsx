@@ -230,3 +230,26 @@ describe('Modo zen', () => {
     expect(document.querySelector('.ds-app')!.hasAttribute('data-ds-immersive')).toBe(false)
   })
 })
+
+describe('Flashcards no shell do Caderno', () => {
+  it('abre a lista e volta às notas', async () => {
+    const { cardsApi } = await import('./cards/api/cardsApi')
+    const decks = vi.spyOn(cardsApi, 'decks').mockResolvedValue({ decks: [] })
+    const recovery = vi.spyOn(cardsApi, 'recovery').mockResolvedValue({ has_backlog: false, options: [] })
+    try {
+      const user = open('#cards')
+      await screen.findByText('Seu primeiro baralho', {}, { timeout: 5000 })
+      await user.click(screen.getAllByTitle('Notas')[0])
+      await waitFor(() => expect(window.location.hash).toBe('#notas'))
+    } finally { decks.mockRestore(); recovery.mockRestore() }
+  })
+  it.each([['leve', 'low_energy', undefined], ['revisar', 'normal', undefined], ['revisar/42', 'normal', 42]])(
+    'carrega /kurisu/cards/%s', async (path, mode, id) => {
+      const { cardsApi } = await import('./cards/api/cardsApi')
+      const queue = vi.spyOn(cardsApi, 'queue').mockRejectedValue(new Error())
+      try {
+        open('#cards/' + path)
+        await waitFor(() => expect(queue).toHaveBeenCalledWith(mode, id, 10), { timeout: 5000 })
+      } finally { queue.mockRestore() }
+    })
+})
