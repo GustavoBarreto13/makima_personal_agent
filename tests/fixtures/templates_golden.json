@@ -1,0 +1,855 @@
+{
+  "reference": {
+    "target": "Motor de templates do Anki (Mustache + filtros) em Python (agents/kurisu/cards/templates.py::render_card) e TypeScript (core/templates.ts)",
+    "how_to_compare": "Para cada item de cases: render_card(qfmt, afmt, fields, **options) deve devolver EXATAMENTE (igualdade de string/lista) os campos de expected. options usa os nomes cloze_ord (int, padrão 1), typed_answer (str|null), css (str), media_fonts ({arquivo: url}; url vazia = rota /api/kurisu/cards/media/<arquivo>), lang (str|null). Para error_cases, render_card deve levantar erro de template.",
+    "expected_keys": {
+      "front_html": "str",
+      "back_html": "str",
+      "sounds_front": "list[str], ordenada, sem repetir, [sound:] já removidas do HTML",
+      "sounds_back": "list[str], só áudios do verso (o FrontSide não conta)",
+      "sounds": "união sounds_front+sounds_back sem repetir",
+      "images": "list[str] frente→verso sem repetir",
+      "lang": "'ja' (explícito ou kana/kanji nos campos) | lang informado | null",
+      "font_face_css": "str, blocos @font-face separados por \\n ('' sem fontes)"
+    },
+    "notes": [
+      "type: na frente vira <input data-anki-type>; no verso vira diff com typeGood/typeBad/typeMissed; o input some do FrontSide do verso",
+      "Filtro desconhecido deixa o valor passar; campo inexistente vira vazio",
+      "Só o template é analisado como Mustache: {{ dentro do valor de um campo é texto"
+    ]
+  },
+  "cases": [
+    {
+      "id": "mustache_simples",
+      "description": "Campo simples, campo ausente vira vazio",
+      "qfmt": "{{Front}}|{{Nope}}",
+      "afmt": "{{FrontSide}}<hr>{{Back}}",
+      "fields": {
+        "Front": "Q",
+        "Back": "R"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "Q|",
+        "back_html": "Q|<hr>R",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "secao_preenchida_vazia_inversa",
+      "description": "{{#}} só com campo preenchido, {{^}} só com vazio; <br> e espaços contam como vazio",
+      "qfmt": "{{#A}}[A:{{A}}]{{/A}}{{^A}}[sem A]{{/A}}{{#B}}[B]{{/B}}{{^B}}[sem B]{{/B}}{{#C}}[C]{{/C}}{{^C}}[sem C]{{/C}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "x",
+        "B": "",
+        "C": "<br> "
+      },
+      "options": {},
+      "expected": {
+        "front_html": "[A:x][sem B][sem C]",
+        "back_html": "[A:x][sem B][sem C]",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "secao_aninhada",
+      "description": "Seções aninhadas e mesmo nome em níveis diferentes",
+      "qfmt": "{{#A}}a{{#B}}b{{^C}}!c{{/C}}{{/B}}{{^B}}-nob{{/B}}{{/A}}{{^A}}noa{{/A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "1",
+        "B": "2",
+        "C": ""
+      },
+      "options": {},
+      "expected": {
+        "front_html": "ab!c",
+        "back_html": "ab!c",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "secao_aninhada_externa_falsa",
+      "description": "Seção externa vazia esconde tudo que está dentro",
+      "qfmt": "{{#A}}a{{#B}}b{{/B}}{{/A}}x",
+      "afmt": "{{FrontSide}}y",
+      "fields": {
+        "A": "",
+        "B": "2"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "x",
+        "back_html": "xy",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "frontside_so_no_verso",
+      "description": "FrontSide na frente é vazio e o verso recebe a frente já renderizada",
+      "qfmt": "[{{FrontSide}}]{{A}}",
+      "afmt": "{{FrontSide}}|{{B}}",
+      "fields": {
+        "A": "a",
+        "B": "b"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "[]a",
+        "back_html": "[]a|b",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "text_remove_html",
+      "description": "text: tira HTML, escapa e preserva &lt; de KaTeX",
+      "qfmt": "{{text:A}}",
+      "afmt": "{{text:A}}|{{A}}",
+      "fields": {
+        "A": "<b>Olá</b> <i>mundo</i><script>x()</script><br>a&lt;b"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "Olá mundo a&lt;b",
+        "back_html": "Olá mundo a&lt;b|<b>Olá</b> <i>mundo</i><script>x()</script><br>a&lt;b",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_exato",
+      "description": "type: frente = input; verso com resposta exata",
+      "qfmt": "{{type:Word}}",
+      "afmt": "{{FrontSide}}{{type:Word}}",
+      "fields": {
+        "Word": "たべる"
+      },
+      "options": {
+        "typed_answer": "たべる"
+      },
+      "expected": {
+        "front_html": "<input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Word\">",
+        "back_html": "<code class=\"typeans\"><span class=\"typeGood\">たべる</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_parcial",
+      "description": "type: letra errada na digitação",
+      "qfmt": "{{type:Word}}",
+      "afmt": "{{FrontSide}}{{type:Word}}",
+      "fields": {
+        "Word": "たべる"
+      },
+      "options": {
+        "typed_answer": "たべろ"
+      },
+      "expected": {
+        "front_html": "<input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Word\">",
+        "back_html": "<code class=\"typeans\"><span class=\"typeGood\">たべ</span><span class=\"typeBad\">ろ</span><br><span class=\"typearrow\">&darr;</span><br><span class=\"typeGood\">たべ</span><span class=\"typeMissed\">る</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_faltante",
+      "description": "type: digitou só parte",
+      "qfmt": "{{type:Word}}",
+      "afmt": "{{type:Word}}",
+      "fields": {
+        "Word": "abc"
+      },
+      "options": {
+        "typed_answer": "ab"
+      },
+      "expected": {
+        "front_html": "<input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Word\">",
+        "back_html": "<code class=\"typeans\"><span class=\"typeGood\">ab</span><br><span class=\"typearrow\">&darr;</span><br><span class=\"typeGood\">ab</span><span class=\"typeMissed\">c</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_vazio_ou_nulo",
+      "description": "type: nada digitado mostra só a resposta como faltante",
+      "qfmt": "{{type:Word}}",
+      "afmt": "{{type:Word}}",
+      "fields": {
+        "Word": "ab"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "<input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Word\">",
+        "back_html": "<code class=\"typeans\"><span class=\"typeMissed\">ab</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_ignora_html_e_furigana",
+      "description": "type: compara com o texto limpo (sem HTML, sem leitura do furigana)",
+      "qfmt": "{{type:Word}}",
+      "afmt": "{{type:Word}}",
+      "fields": {
+        "Word": "<b>食[た]べる</b>"
+      },
+      "options": {
+        "typed_answer": "食べる"
+      },
+      "expected": {
+        "front_html": "<input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Word\">",
+        "back_html": "<code class=\"typeans\"><span class=\"typeGood\">食べる</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_remove_input_do_frontside",
+      "description": "O input do type: da frente não se repete no FrontSide do verso",
+      "qfmt": "{{Q}}{{type:Word}}",
+      "afmt": "{{FrontSide}}|{{type:Word}}",
+      "fields": {
+        "Q": "q",
+        "Word": "x"
+      },
+      "options": {
+        "typed_answer": "x"
+      },
+      "expected": {
+        "front_html": "q<input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Word\">",
+        "back_html": "q|<code class=\"typeans\"><span class=\"typeGood\">x</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "cloze_frente_verso_sem_dica",
+      "description": "cloze: oculta [...] só o cN ativo; os outros aparecem como texto",
+      "qfmt": "{{cloze:Text}}",
+      "afmt": "{{cloze:Text}}",
+      "fields": {
+        "Text": "A {{c1::capital}} do {{c2::Brasil}} é Brasília"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "A <span class=\"cloze\">[...]</span> do Brasil é Brasília",
+        "back_html": "A <span class=\"cloze\">capital</span> do Brasil é Brasília",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "cloze_com_dica_ord2",
+      "description": "cloze: com dica [dica] e segundo cloze ativo",
+      "qfmt": "{{cloze:Text}}",
+      "afmt": "{{cloze:Text}}",
+      "fields": {
+        "Text": "A {{c1::capital}} do {{c2::Brasil::país}} é Brasília"
+      },
+      "options": {
+        "cloze_ord": 2
+      },
+      "expected": {
+        "front_html": "A capital do <span class=\"cloze\">[país]</span> é Brasília",
+        "back_html": "A capital do <span class=\"cloze\">Brasil</span> é Brasília",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "cloze_aninhado",
+      "description": "cloze aninhado: o interno ativo; o externo vira texto",
+      "qfmt": "{{cloze:Text}}",
+      "afmt": "{{cloze:Text}}",
+      "fields": {
+        "Text": "{{c1::a {{c2::b}} c}}"
+      },
+      "options": {
+        "cloze_ord": 2
+      },
+      "expected": {
+        "front_html": "a <span class=\"cloze\">[...]</span> c",
+        "back_html": "a <span class=\"cloze\">b</span> c",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "cloze_only_sem_e_com_dica",
+      "description": "cloze-only: só as lacunas do cN ativo",
+      "qfmt": "{{cloze-only:Text}}",
+      "afmt": "{{cloze-only:Text}}",
+      "fields": {
+        "Text": "{{c1::um}} e {{c2::dois::numero}} e {{c1::tres}}"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "<span class=\"cloze\">[...]</span>, <span class=\"cloze\">[...]</span>",
+        "back_html": "<span class=\"cloze\">um</span>, <span class=\"cloze\">tres</span>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "cloze_only_com_dica",
+      "description": "cloze-only: com dica",
+      "qfmt": "{{cloze-only:Text}}",
+      "afmt": "{{cloze-only:Text}}",
+      "fields": {
+        "Text": "{{c1::um}} e {{c2::dois::numero}}"
+      },
+      "options": {
+        "cloze_ord": 2
+      },
+      "expected": {
+        "front_html": "<span class=\"cloze\">[numero]</span>",
+        "back_html": "<span class=\"cloze\">dois</span>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "type_cloze",
+      "description": "type:cloze: compara com as respostas do cloze ativo",
+      "qfmt": "{{cloze:Text}}{{type:cloze:Text}}",
+      "afmt": "{{type:cloze:Text}}",
+      "fields": {
+        "Text": "Rio é {{c1::grande}}"
+      },
+      "options": {
+        "typed_answer": "grande"
+      },
+      "expected": {
+        "front_html": "Rio é <span class=\"cloze\">[...]</span><input type=\"text\" class=\"typeans\" autocomplete=\"off\" data-anki-type=\"Text\">",
+        "back_html": "<code class=\"typeans\"><span class=\"typeGood\">grande</span></code>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "hint_revelavel",
+      "description": "hint: <details> sem JS; campo vazio não gera nada",
+      "qfmt": "{{hint:Dica}}{{hint:Vazio}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "Dica": "<b>pista</b>",
+        "Vazio": "<br>"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "<details class=\"hint\"><summary>Dica</summary><div class=\"hint-body\"><b>pista</b></div></details>",
+        "back_html": "<details class=\"hint\"><summary>Dica</summary><div class=\"hint-body\"><b>pista</b></div></details>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "furigana_colchetes",
+      "description": "furigana: 食[た]べる vira <ruby>; ruby existente fica",
+      "qfmt": "{{furigana:S}}",
+      "afmt": "{{furigana:S}}",
+      "fields": {
+        "S": "私 食[た]べる <ruby>水<rt>みず</rt></ruby>"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "私<ruby>食<rt>た</rt></ruby>べる <ruby>水<rt>みず</rt></ruby>",
+        "back_html": "私<ruby>食<rt>た</rt></ruby>べる <ruby>水<rt>みず</rt></ruby>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "kana_e_kanji",
+      "description": "kana: só leituras; kanji: só bases (colchetes e ruby)",
+      "qfmt": "{{kana:S}}|{{kanji:S}}",
+      "afmt": "{{kana:R}}|{{kanji:R}}",
+      "fields": {
+        "S": "食[た]べる",
+        "R": "<ruby>食<rt>た</rt></ruby>べる"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "たべる|食べる",
+        "back_html": "たべる|食べる",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "filtros_encadeados",
+      "description": "Encadeamento vale do campo para fora: text: apaga a leitura antes do furigana: agir",
+      "qfmt": "{{furigana:text:S}}|{{text:furigana:S}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "S": "<b>食[た]べる</b>"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "食べる|食べる",
+        "back_html": "食べる|食べる",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "filtro_desconhecido",
+      "description": "Filtro de add-on desconhecido deixa o valor passar",
+      "qfmt": "{{colorize:A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "x"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "x",
+        "back_html": "x",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "sons_frente_e_verso",
+      "description": "Múltiplos [sound:] saem do HTML, em ordem, e o da frente não repete no verso",
+      "qfmt": "{{W}}[sound:a.mp3]{{S}}",
+      "afmt": "{{FrontSide}}{{B}}",
+      "fields": {
+        "W": "w",
+        "S": "[sound:b.mp3]",
+        "B": "b[sound:c.mp3][sound:b.mp3]"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "w",
+        "back_html": "wb",
+        "sounds_front": [
+          "a.mp3",
+          "b.mp3"
+        ],
+        "sounds_back": [
+          "c.mp3",
+          "b.mp3"
+        ],
+        "sounds": [
+          "a.mp3",
+          "b.mp3",
+          "c.mp3"
+        ],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "sons_repetidos_no_mesmo_lado",
+      "description": "Mesmo arquivo duas vezes no mesmo lado entra uma vez",
+      "qfmt": "{{A}}{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "[sound:x.mp3]"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "",
+        "back_html": "",
+        "sounds_front": [
+          "x.mp3"
+        ],
+        "sounds_back": [],
+        "sounds": [
+          "x.mp3"
+        ],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "imagens_ordem_sem_repeticao",
+      "description": "images: frente→verso, sem repetir",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}{{B}}",
+      "fields": {
+        "A": "<img src=\"a.png\">",
+        "B": "<img src='b.png'><img src=a.png>"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "<img src=\"a.png\">",
+        "back_html": "<img src=\"a.png\"><img src='b.png'><img src=a.png>",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [
+          "a.png",
+          "b.png"
+        ],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "katex_intacto",
+      "description": "KaTeX \\(..\\), \\[..\\] e $$..$$ passam sem alteração (campo, text: e cloze)",
+      "qfmt": "{{Math}}|{{text:Math}}|{{cloze:C}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "Math": "\\(x^2 < y\\) \\[\\frac{a}{b}\\] $$E=mc^2$$",
+        "C": "\\(x = {{c1::2 }}\\)"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "\\(x^2 < y\\) \\[\\frac{a}{b}\\] $$E=mc^2$$|\\(x^2 &lt; y\\) \\[\\frac{a}{b}\\] $$E=mc^2$$|\\(x = <span class=\"cloze\">[...]</span>\\)",
+        "back_html": "\\(x^2 < y\\) \\[\\frac{a}{b}\\] $$E=mc^2$$|\\(x^2 &lt; y\\) \\[\\frac{a}{b}\\] $$E=mc^2$$|\\(x = <span class=\"cloze\">[...]</span>\\)",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "lang_detecta_japones",
+      "description": "kana/kanji nos campos → lang ja",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "食べる"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "食べる",
+        "back_html": "食べる",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "lang_nao_japones",
+      "description": "Sem kana/kanji → lang None",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "hello"
+      },
+      "options": {},
+      "expected": {
+        "front_html": "hello",
+        "back_html": "hello",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "lang_explicito_ja",
+      "description": "lang explícito ja vence mesmo sem kana",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "hello"
+      },
+      "options": {
+        "lang": "ja"
+      },
+      "expected": {
+        "front_html": "hello",
+        "back_html": "hello",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "ja",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "lang_explicito_outro",
+      "description": "lang explícito não-ja é mantido se não há kana/kanji",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "hola"
+      },
+      "options": {
+        "lang": "es"
+      },
+      "expected": {
+        "front_html": "hola",
+        "back_html": "hola",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": "es",
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "fontface_declarado_no_css",
+      "description": "@font-face do CSS com a fonte _font.woff2 é reaproveitado com a URL de media_fonts",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "x"
+      },
+      "options": {
+        "css": "@font-face { font-family: Kaishi; src: url('_font.woff2'); } .c { color: red }",
+        "media_fonts": {
+          "_font.woff2": "blob:abc"
+        }
+      },
+      "expected": {
+        "front_html": "x",
+        "back_html": "x",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": "@font-face { font-family: Kaishi; src: url(\"blob:abc\"); }"
+      }
+    },
+    {
+      "id": "fontface_sintetico",
+      "description": "Fonte em media_fonts sem declaração ganha @font-face (família sem _ e sem extensão)",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "x"
+      },
+      "options": {
+        "media_fonts": {
+          "_font.woff2": "blob:z",
+          "outra.ttf": ""
+        }
+      },
+      "expected": {
+        "front_html": "x",
+        "back_html": "x",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": "@font-face{font-family:\"font\";src:url(\"blob:z\") format(\"woff2\");}\n@font-face{font-family:\"outra\";src:url(\"/api/kurisu/cards/media/outra.ttf\") format(\"truetype\");}"
+      }
+    },
+    {
+      "id": "fontface_url_padrao",
+      "description": "Fonte citada no CSS sem media_fonts usa a rota autenticada de mídia",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "x"
+      },
+      "options": {
+        "css": "@font-face { font-family: K; src: url(_f.woff2); }"
+      },
+      "expected": {
+        "front_html": "x",
+        "back_html": "x",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": "@font-face { font-family: K; src: url(\"/api/kurisu/cards/media/_f.woff2\"); }"
+      }
+    },
+    {
+      "id": "fontface_ignora_nao_fonte",
+      "description": "Imagens e URLs externas no CSS não geram @font-face",
+      "qfmt": "{{A}}",
+      "afmt": "{{FrontSide}}",
+      "fields": {
+        "A": "x"
+      },
+      "options": {
+        "css": ".a{background:url(bg.png)} @font-face{font-family:X;src:url(https://e.com/f.woff2)}"
+      },
+      "expected": {
+        "front_html": "x",
+        "back_html": "x",
+        "sounds_front": [],
+        "sounds_back": [],
+        "sounds": [],
+        "images": [],
+        "lang": null,
+        "font_face_css": ""
+      }
+    },
+    {
+      "id": "kaishi_completo",
+      "description": "Cartão estilo Kaishi: palavra, frase com furigana, 2 áudios, pitch e fonte",
+      "qfmt": "{{Word}}{{#Sentence}}<div>{{furigana:Sentence}}</div>{{/Sentence}}",
+      "afmt": "{{FrontSide}}<hr>{{Reading}}{{Audio}}{{SentenceAudio}}{{Pitch}}",
+      "fields": {
+        "Word": "食べる",
+        "Reading": "たべる",
+        "Sentence": "食[た]べる",
+        "Audio": "[sound:w.mp3]",
+        "SentenceAudio": "[sound:s.mp3]",
+        "Pitch": "<span class=\"pitch\">た↓べる</span><img src=\"pic.png\">"
+      },
+      "options": {
+        "css": "@font-face { font-family: Kaishi; src: url('_font.woff2'); }",
+        "media_fonts": {
+          "_font.woff2": "blob:k"
+        }
+      },
+      "expected": {
+        "front_html": "食べる<div><ruby>食<rt>た</rt></ruby>べる</div>",
+        "back_html": "食べる<div><ruby>食<rt>た</rt></ruby>べる</div><hr>たべる<span class=\"pitch\">た↓べる</span><img src=\"pic.png\">",
+        "sounds_front": [],
+        "sounds_back": [
+          "w.mp3",
+          "s.mp3"
+        ],
+        "sounds": [
+          "w.mp3",
+          "s.mp3"
+        ],
+        "images": [
+          "pic.png"
+        ],
+        "lang": "ja",
+        "font_face_css": "@font-face { font-family: Kaishi; src: url(\"blob:k\"); }"
+      }
+    }
+  ],
+  "error_cases": [
+    {
+      "id": "secao_sem_fechamento",
+      "qfmt": "{{#A}}x",
+      "afmt": "{{A}}",
+      "fields": {
+        "A": "1"
+      }
+    },
+    {
+      "id": "fechamento_sem_abertura",
+      "qfmt": "{{A}}{{/A}}",
+      "afmt": "{{A}}",
+      "fields": {
+        "A": "1"
+      }
+    },
+    {
+      "id": "fechamento_de_outra_secao",
+      "qfmt": "{{#A}}{{/B}}",
+      "afmt": "{{A}}",
+      "fields": {
+        "A": "1",
+        "B": "1"
+      }
+    }
+  ]
+}

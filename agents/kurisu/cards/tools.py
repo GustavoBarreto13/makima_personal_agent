@@ -1198,6 +1198,40 @@ def list_cards(deck_id: int | None = None, queue: str | None = None, limit: int 
         return {"status": "ok", "cards": _ser(cur.fetchall()), "total": total}
 
 
+def _suspend_values(card: Mapping[str, Any], suspended: bool) -> dict:
+    """Colunas a mudar para suspender/reativar um card (``{}`` se ele já está no estado pedido).
+
+    Um card enterrado que é suspenso mantém em ``prev_queue`` a fila ORIGINAL (a de antes do enterro) e perde o
+    enterro; assim reativar o devolve a ela, e não a um enterro que já não vale.
+    """
+    if suspended and card["queue"] in ("user_buried", "sched_buried"):
+        return {"queue": "suspended", "prev_queue": card["prev_queue"], "buried_until_day": None,
+                "buried_by_revlog_id": None}
+    if suspended and card["queue"] != "suspended":
+        return {"queue": "suspended", "prev_queue": card["queue"]}
+    if not suspended and card["queue"] == "suspended":
+        return {"queue": card["prev_queue"] or "new", "prev_queue": None}
+    return {}
+
+
+def _bury_values(card: Mapping[str, Any], buried: bool, until: date | None = None) -> dict:
+    """Colunas a mudar para enterrar/desenterrar um card (``{}`` se não há o que mudar).
+
+    ``until`` é o dia de estudo do enterro manual: ele vale até a virada seguinte (ver :func:`_unbury`).
+    """
+    if buried and card["queue"] in _ANSWERABLE:
+        return {"queue": "user_buried", "prev_queue": card["queue"], "buried_until_day": until}
+    if not buried and card["queue"] in ("user_buried", "sched_buried"):
+        return {"queue": card["prev_queue"] or "new", "prev_queue": None, "buried_until_day": None,
+                "buried_by_revlog_id": None}
+    return {}
+
+
+def _study_day_now(cur: Any, now: datetime | None) -> date:
+    """Dia de estudo de agora, com a hora de virada configurada em ``anki_config``."""
+    return sch.study_day(_now(now), _config(cur)["rollover_hour"])
+
+
 def suspend_card(card_id: int, suspended: bool = True) -> dict:
     """Suspender um card (ele sai da fila) ou reativá-lo.
 
@@ -1213,22 +1247,17 @@ def suspend_card(card_id: int, suspended: bool = True) -> dict:
         card = cur.fetchone()
         if not card:
             return _err("Card não encontrado.")
-        if suspended and card["queue"] != "suspended":
-            values = {"queue": "suspended", "prev_queue": card["queue"]}
-        elif not suspended and card["queue"] == "suspended":
-            values = {"queue": card["prev_queue"] or "new", "prev_queue": None}
-        else:
-            values = {}
-        row = _update_row(cur, "anki_cards", card_id, values)
+        row = _update_row(cur, "anki_cards", card_id, _suspend_values(card, suspended))
         return {"status": "ok", "card": _ser(row)}
 
 
-def bury_card(card_id: int, buried: bool = True) -> dict:
+def bury_card(card_id: int, buried: bool = True, now: datetime | None = None) -> dict:
     """Enterrar um card até a próxima virada do dia (ou desenterrar).
 
     Args:
         card_id: ID do card.
         buried: ``True`` enterra; ``False`` devolve à fila.
+        now: Instante de referência (define o dia de estudo do enterro).
 
     Returns:
         ``{"status": "ok", "card": {...}}`` ou erro.
@@ -1238,14 +1267,52 @@ def bury_card(card_id: int, buried: bool = True) -> dict:
         card = cur.fetchone()
         if not card:
             return _err("Card não encontrado.")
-        if buried and card["queue"] in _ANSWERABLE:
-            values = {"queue": "user_buried", "prev_queue": card["queue"]}
-        elif not buried and card["queue"] in ("user_buried", "sched_buried"):
-            values = {"queue": card["prev_queue"] or "new", "prev_queue": None, "buried_until_day": None}
-        else:
-            values = {}
-        row = _update_row(cur, "anki_cards", card_id, values)
+        row = _update_row(cur, "anki_cards", card_id, _bury_values(card, buried, _study_day_now(cur, now)))
         return {"status": "ok", "card": _ser(row)}
+
+
+def _apply_to_note(note_id: int, rule: Any, flag: bool, now: datetime | None = None) -> dict:
+    """Aplica ``rule(card, flag[, dia])`` a todos os cards ativos da nota, numa transação, com a nota e os cards travados."""
+    with _cursor() as cur:
+        day = _study_day_now(cur, now) if rule is _bury_values else None
+        cur.execute("SELECT id FROM anki_notes WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (note_id,))
+        if not cur.fetchone():
+            return _err("Nota não encontrada.")
+        cur.execute("SELECT * FROM anki_cards WHERE note_id = %s AND deleted_at IS NULL ORDER BY id FOR UPDATE", (note_id,))
+        affected: list[int] = []
+        for card in cur.fetchall():
+            values = rule(card, flag, day) if rule is _bury_values else rule(card, flag)
+            if values:
+                _update_row(cur, "anki_cards", card["id"], values)
+                affected.append(card["id"])
+        return {"status": "ok", "note_id": note_id, "affected_card_ids": affected}
+
+
+def suspend_note(note_id: int, suspended: bool = True) -> dict:
+    """Suspender (ou reativar) todos os cards ativos de uma nota, preservando ``prev_queue``.
+
+    Args:
+        note_id: ID da nota.
+        suspended: ``True`` suspende; ``False`` devolve cada card à fila de origem.
+
+    Returns:
+        ``{"status": "ok", "note_id", "affected_card_ids": [...]}`` (só os cards que mudaram) ou erro.
+    """
+    return _apply_to_note(note_id, _suspend_values, suspended)
+
+
+def bury_note(note_id: int, buried: bool = True, now: datetime | None = None) -> dict:
+    """Enterrar (ou desenterrar) todos os cards ativos de uma nota até a próxima virada do dia.
+
+    Args:
+        note_id: ID da nota.
+        buried: ``True`` enterra; ``False`` devolve à fila de origem.
+        now: Instante de referência (define o dia de estudo do enterro).
+
+    Returns:
+        ``{"status": "ok", "note_id", "affected_card_ids": [...]}`` (só os cards que mudaram) ou erro.
+    """
+    return _apply_to_note(note_id, _bury_values, buried, now=now)
 
 
 def set_card_flag(card_id: int, flag: int) -> dict:
@@ -1292,7 +1359,8 @@ def _load_decks(cur: Any) -> dict[int, sch.DeckNode]:
     """Carrega todos os baralhos ativos como nós do scheduler, já com o preset resolvido."""
     cur.execute(
         """
-        SELECT d.id AS deck_id, d.parent_id, d.today_new_override, d.today_rev_override, d.override_date, p.*
+        SELECT d.id AS deck_id, d.parent_id, d.today_new_override, d.today_rev_override, d.override_date,
+               d.name AS deck_full_name, p.*
           FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id
          WHERE d.deleted_at IS NULL
         """
@@ -1302,7 +1370,7 @@ def _load_decks(cur: Any) -> dict[int, sch.DeckNode]:
         nodes[row["deck_id"]] = sch.DeckNode(
             id=row["deck_id"], parent_id=row["parent_id"], preset=sch.PresetConfig.from_row(row),
             today_new_override=row["today_new_override"], today_rev_override=row["today_rev_override"],
-            override_date=row["override_date"],
+            override_date=row["override_date"], name=row["deck_full_name"], autoplay_audio=bool(row["autoplay_audio"]),
         )
     return nodes
 
@@ -1327,15 +1395,21 @@ def _studied_today(cur: Any, start: datetime, end: datetime) -> dict[int, sch.St
 
 
 def _unbury(cur: Any, today: date) -> int:
-    """Devolve à fila os cards enterrados pelo agendador cujo enterro já terminou."""
+    """Devolve à fila os cards enterrados cujo enterro já terminou (virada do dia de estudo).
+
+    ``sched_buried`` (irmãos) vale até ``buried_until_day``; ``user_buried`` (manual) foi gravado com o dia de estudo do
+    enterro e expira quando esse dia fica para trás. Sem data (linhas antigas), o enterro também expira.
+    """
     cur.execute(
         """
         UPDATE anki_cards
            SET queue = COALESCE(prev_queue, 'new'), prev_queue = NULL, buried_until_day = NULL, buried_by_revlog_id = NULL,
                updated_at = NOW()
-         WHERE queue = 'sched_buried' AND deleted_at IS NULL AND (buried_until_day IS NULL OR buried_until_day <= %s)
+         WHERE deleted_at IS NULL AND (
+                (queue = 'sched_buried' AND (buried_until_day IS NULL OR buried_until_day <= %s))
+             OR (queue = 'user_buried' AND (buried_until_day IS NULL OR buried_until_day < %s)))
         """,
-        (today,),
+        (today, today),
     )
     return cur.rowcount
 
@@ -1360,7 +1434,9 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
 
     Returns:
         ``{"status": "ok", "mode", "counts", "total_available", "items": [...]}``; cada item traz o
-        card, os campos da nota e ``buttons`` (rótulos de cada nota possível).
+        card, os campos da nota, ``buttons`` (do modo configurado) e ``buttons_4``/``buttons_2`` (para alternar o
+        modo sem recarregar), ``deck_name``, ``autoplay_audio``, ``notetype`` (com ``css``/``qfmt``/``afmt`` do
+        template do card) e ``card`` (estado de agendamento). No topo: ``sound_fx_enabled`` e ``low_energy_batch_size``.
     """
     if mode not in sch.VALID_MODES:
         return _err("Modo inválido: use normal, low_energy ou recovery.")
@@ -1436,13 +1512,19 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
             seed=int(today.toordinal()),
         )
         by_id = {c.id: c for c in cards}
+        raw = {r["id"]: r for r in rows + new_rows}  # a MESMA leitura que gerou o CardState e os botões
         card_ids = [e.card_id for e in result.entries]
         notes: dict[int, dict] = {}
         if card_ids:
             cur.execute(
                 """
-                SELECT c.id AS card_id, c.template_ord, n.id AS note_id, n.notetype_id, n.fields, n.tags, n.kurisu_notes
-                  FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id WHERE c.id = ANY(%s)
+                SELECT c.id AS card_id, c.template_ord,
+                       n.id AS note_id, n.notetype_id, n.fields, n.tags, n.kurisu_notes,
+                       t.name AS nt_name, t.kind AS nt_kind, t.lang AS nt_lang, t.css AS nt_css, t.templates AS nt_templates
+                  FROM anki_cards c
+                  JOIN anki_notes n ON n.id = c.note_id
+                  JOIN anki_notetypes t ON t.id = n.notetype_id
+                 WHERE c.id = ANY(%s)
                 """,
                 (card_ids,),
             )
@@ -1451,17 +1533,33 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
         for entry in result.entries:
             card = by_id[entry.card_id]
             info = notes.get(entry.card_id, {})
-            buttons = sch.preview_buttons(card, moment, decks[card.deck_id].preset,
-                                          two_button_mode=cfg["two_button_mode"], rollover_hour=rollover)
+            preset = decks[card.deck_id].preset
+            by_mode = {two: {str(k): v for k, v in sch.preview_buttons(
+                card, moment, preset, two_button_mode=two, rollover_hour=rollover).items()} for two in (False, True)}
             items.append(_ser({
                 "card_id": entry.card_id, "note_id": entry.note_id, "deck_id": entry.deck_id, "kind": entry.kind,
                 "template_ord": info.get("template_ord"), "notetype_id": info.get("notetype_id"),
                 "fields": info.get("fields"), "tags": info.get("tags"), "kurisu_notes": info.get("kurisu_notes"),
-                "buttons": {str(k): v for k, v in buttons.items()},
+                "buttons": by_mode[bool(cfg["two_button_mode"])], "buttons_4": by_mode[False], "buttons_2": by_mode[True],
+                "deck_name": decks[card.deck_id].name, "autoplay_audio": decks[card.deck_id].autoplay_audio,
+                "notetype": _queue_notetype(info),
+                "card": {k: raw[entry.card_id].get(k) for k in (
+                    "queue", "stability", "difficulty", "interval_days", "reps", "lapses", "flag", "due_at", "last_review_at")},
             }))
         return {"status": "ok", "mode": result.mode, "counts": result.counts,
                 "total_available": result.total_available, "items": items,
-                "show_intervals": cfg["show_intervals_on_buttons"], "two_button_mode": cfg["two_button_mode"]}
+                "show_intervals": cfg["show_intervals_on_buttons"], "two_button_mode": cfg["two_button_mode"],
+                "sound_fx_enabled": cfg["sound_fx_enabled"], "low_energy_batch_size": cfg["low_energy_batch_size"]}
+
+
+def _queue_notetype(info: Mapping[str, Any]) -> dict:
+    """Notetype de um item da fila, com o template do card (``template_ord``; o 1º para cloze/oclusão de imagem)."""
+    templates_ = info.get("nt_templates") or []
+    kind = info.get("nt_kind")
+    ord_ = 0 if kind in ("cloze", "image_occlusion") else (info.get("template_ord") or 0)
+    template = templates_[ord_] if 0 <= ord_ < len(templates_) else {}
+    return {"id": info.get("notetype_id"), "name": info.get("nt_name", ""), "kind": kind, "lang": info.get("nt_lang"),
+            "css": info.get("nt_css") or "", "qfmt": template.get("qfmt", ""), "afmt": template.get("afmt", "")}
 
 
 def get_recovery_options(now: datetime | None = None) -> dict:
@@ -1794,7 +1892,7 @@ def smooth_backlog(deck_id: int | None = None, horizon_days: int = 7, daily_cap:
 
     Args:
         deck_id: Baralho (e filhos) a considerar; ``None`` considera todos.
-        horizon_days: Em quantos dias espalhar (1 a 60).
+        horizon_days: Em quantos dias espalhar (1 a 90).
         daily_cap: Máximo de cards por dia (padrão: divide igualmente).
         approved: ``True`` aplica o plano; ``False`` só calcula.
         now: Instante de referência.
@@ -1803,7 +1901,7 @@ def smooth_backlog(deck_id: int | None = None, horizon_days: int = 7, daily_cap:
         ``{"status": "ok", "applied": bool, "total": n, "per_day": {"0": n, ...}}``.
     """
     try:
-        horizon = _int_between(horizon_days, 1, 60, "O prazo precisa estar entre 1 e 60 dias.")
+        horizon = _int_between(horizon_days, 1, 90, "O prazo precisa estar entre 1 e 90 dias.")
         cap = None if daily_cap is None else _int_between(daily_cap, 1, 10_000, "O máximo por dia precisa ser maior que 0.")
     except ValueError as exc:
         return _err(str(exc))

@@ -168,6 +168,8 @@ class DeckNode:
         today_new_override: Limite "só hoje" de novos (vale se ``override_date`` for hoje).
         today_rev_override: Limite "só hoje" de revisões.
         override_date: Dia de estudo em que os overrides valem.
+        name: Nome completo do baralho (``Pai::Filho``), do mesmo snapshot usado na fila.
+        autoplay_audio: Se o preset do baralho toca o áudio sozinho.
     """
 
     id: int
@@ -176,6 +178,8 @@ class DeckNode:
     today_new_override: int | None = None
     today_rev_override: int | None = None
     override_date: date | None = None
+    name: str = ""
+    autoplay_audio: bool = True
 
 
 @dataclass(frozen=True)

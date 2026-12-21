@@ -65,9 +65,9 @@ def test_todas_as_rotas_exigem_sessao(env):
     app.dependency_overrides.pop(require_user, None)
     anon = TestClient(app, raise_server_exceptions=False)
     rotas = [(m, r.path) for r in app.routes if getattr(r, "path", "").startswith(BASE) for m in r.methods - {"HEAD", "OPTIONS"}]
-    assert len(rotas) >= 22
+    assert len(rotas) >= 30
     for metodo, caminho in rotas:
-        resposta = anon.request(metodo, caminho.replace("{deck_id}", "1").replace("{preset_id}", "1").replace("{filename}", "a.png"))
+        resposta = anon.request(metodo, caminho.replace("{deck_id}", "1").replace("{preset_id}", "1").replace("{card_id}", "1").replace("{note_id}", "1").replace("{filename}", "a.png"))
         assert resposta.status_code == 401, (metodo, caminho)
 
 
@@ -171,3 +171,65 @@ def test_tools_mcp_de_leitura_e_registry(client, env):
     names = [f.__name__ for f in m.CARDS_READ_TOOLS]
     assert len(names) == 7 and all(f in registry.DOMAINS["kurisu"] for f in m.CARDS_READ_TOOLS)
     assert all(registry.tool_annotations(n).readOnlyHint is True for n in names)
+
+
+def test_rotas_de_revisao_cards_notas_e_backlog(client):
+    """Notetypes, card, enterrar/suspender/bandeira (card e nota) e plano de backlog pelo HTTP; erros viram 4xx."""
+    from agents.kurisu.cards import tools
+
+    nts = client.get(f"{BASE}/notetypes").json()["notetypes"]
+    assert any(n["name"] == "Básico" for n in nts)
+    deck = client.post(f"{BASE}/decks", json={"name": "Rev"}).json()["deck"]
+    nt = next(n["id"] for n in nts if n["name"] == "Básico")
+    nota = tools.create_note(nt, {"Frente": "a", "Verso": "b"}, deck["id"])["note"]
+    card = nota["cards"][0]["id"]
+    assert client.get(f"{BASE}/cards/{card}").json()["card"]["note_fields"]["Frente"] == "a"
+    assert client.get(f"{BASE}/cards/999999").status_code == 404
+    assert client.post(f"{BASE}/cards/{card}/suspend", json={}).json()["card"]["queue"] == "suspended"
+    assert client.post(f"{BASE}/cards/{card}/suspend", json={"suspended": False}).json()["card"]["queue"] == "new"
+    assert client.post(f"{BASE}/cards/{card}/bury", json={}).json()["card"]["queue"] == "user_buried"
+    assert client.post(f"{BASE}/cards/{card}/bury", json={"buried": False}).json()["card"]["queue"] == "new"
+    assert client.post(f"{BASE}/cards/{card}/flag", json={"flag": 3}).json()["card"]["flag"] == 3
+    assert client.post(f"{BASE}/cards/{card}/flag", json={"flag": 8}).status_code == 422
+    assert client.post(f"{BASE}/cards/{card}/flag", json={"flag": 0}).json()["card"]["flag"] == 0
+    assert client.post(f"{BASE}/cards/{card}/bury", json={"buried": "\u0000"}).status_code == 422
+    r = client.post(f"{BASE}/notes/{nota['id']}/suspend", json={}).json()
+    assert r == {"status": "ok", "note_id": nota["id"], "affected_card_ids": [card]}
+    assert client.post(f"{BASE}/notes/{nota['id']}/suspend", json={"suspended": False}).json()["affected_card_ids"] == [card]
+    assert client.post(f"{BASE}/notes/{nota['id']}/bury", json={}).json()["affected_card_ids"] == [card]
+    assert client.post(f"{BASE}/notes/{nota['id']}/bury", json={"buried": False}).json()["affected_card_ids"] == [card]
+    assert client.post(f"{BASE}/notes/999999/bury", json={}).status_code == 404
+    plano = client.post(f"{BASE}/backlog/smooth", json={"deck_id": deck["id"], "horizon_days": 90, "daily_cap": 5000})
+    assert plano.status_code == 200 and plano.json()["applied"] is False
+    assert client.post(f"{BASE}/backlog/smooth", json={"horizon_days": 91}).status_code == 422
+    assert client.post(f"{BASE}/backlog/smooth", json={"daily_cap": 5001}).status_code == 422
+    assert client.post(f"{BASE}/backlog/smooth", json={"horizon_days": 0}).status_code == 422
+    assert client.post(f"{BASE}/backlog/smooth", json={"deck_id": 999999}).status_code == 404
+    fila = client.get(f"{BASE}/queue", params={"deck_id": deck["id"]}).json()
+    assert {"sound_fx_enabled", "low_energy_batch_size"} <= set(fila)
+    assert {"buttons_4", "buttons_2", "deck_name", "autoplay_audio", "notetype", "card"} <= set(fila["items"][0])
+
+
+def test_backlog_smooth_exige_approved_booleano_estrito(client):
+    """Omitido, ``false`` e ``"yes"``/1 não alteram nada (``"yes"``/1 viram 422); só ``approved: true`` aplica."""
+    from datetime import datetime, timedelta, timezone
+    from agents.db import run_dml, run_select
+    from agents.kurisu.cards import tools
+
+    deck = client.post(f"{BASE}/decks", json={"name": "Atraso"}).json()["deck"]
+    nt = next(n["id"] for n in tools.list_notetypes()["notetypes"] if n["name"] == "Básico")
+    for i in range(4):
+        card = tools.create_note(nt, {"Frente": f"f{i}", "Verso": "v"}, deck["id"])["note"]["cards"][0]
+        tools.record_review(card["id"], rating=4, now=datetime.now(timezone.utc) - timedelta(days=60))
+    run_dml("UPDATE anki_cards SET due_at = NOW() - INTERVAL '10 days' WHERE queue = 'review'")
+    snap = lambda: {r["id"]: r["due_at"] for r in run_select("SELECT id, due_at FROM anki_cards WHERE queue = 'review'")}  # noqa: E731
+    antes = snap()
+    corpo = {"deck_id": deck["id"], "horizon_days": 3, "daily_cap": 2}
+    assert client.post(f"{BASE}/backlog/smooth", json=corpo).json()["applied"] is False
+    assert client.post(f"{BASE}/backlog/smooth", json={**corpo, "approved": False}).json()["applied"] is False
+    assert client.post(f"{BASE}/backlog/smooth", json={**corpo, "approved": "yes"}).status_code == 422
+    assert client.post(f"{BASE}/backlog/smooth", json={**corpo, "approved": 1}).status_code == 422
+    assert client.post(f"{BASE}/backlog/smooth", json={**corpo, "approved": "true"}).status_code == 422
+    assert snap() == antes
+    assert client.post(f"{BASE}/backlog/smooth", json={**corpo, "approved": True}).json()["applied"] is True
+    assert snap() != antes

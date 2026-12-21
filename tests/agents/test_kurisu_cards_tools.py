@@ -915,3 +915,166 @@ def test_corrida_uuid_gravado_e_nota_excluida_com_outro_rating_e_conflito(t, mon
     _intercala_gravacao_e_exclusao(t, monkeypatch, card["id"], nota["id"], rev)
     r = t.record_review(card["id"], rating=1, client_rev_id=rev, now=NOW + timedelta(minutes=1))
     assert r["status"] == "conflict"
+
+
+def test_fila_enriquecida_para_a_tela_de_revisao(t):
+    """Cada item traz baralho, autoplay, notetype com o template do card, estado do card e os botões 4 e 2."""
+    pai = t.create_deck("Jp")["deck"]
+    d = t.create_deck("Jp::Kaishi")["deck"]
+    _nota(t, d["id"])
+    fila = t.get_queue(now=NOW)
+    assert fila["sound_fx_enabled"] is True and fila["low_energy_batch_size"] == 5
+    item = fila["items"][0]
+    assert item["deck_name"] == "Jp::Kaishi" and item["autoplay_audio"] is True and pai["id"] != d["id"]
+    nt = item["notetype"]
+    assert nt["name"] == "Básico" and nt["kind"] == "standard" and nt["id"] == item["notetype_id"]
+    assert "{{Frente}}" in nt["qfmt"] and "{{FrontSide}}" in nt["afmt"] and isinstance(nt["css"], str)
+    assert item["card"]["queue"] == "new" and item["card"]["reps"] == 0 and item["card"]["flag"] == 0
+    assert set(item["card"]) == {"queue", "stability", "difficulty", "interval_days", "reps", "lapses", "flag", "due_at", "last_review_at"}
+    assert set(item["buttons_4"]) == {"1", "2", "3", "4"} and set(item["buttons_2"]) == {"1", "3"}
+    assert item["buttons"] == item["buttons_4"]
+    t.update_config(two_button_mode=True, sound_fx_enabled=False, low_energy_batch_size=7)
+    outra = t.get_queue(now=NOW)
+    assert outra["items"][0]["buttons"] == outra["items"][0]["buttons_2"] and outra["sound_fx_enabled"] is False
+    assert outra["low_energy_batch_size"] == 7
+
+
+def test_fila_notetype_cloze_usa_o_primeiro_template(t):
+    """Cloze: o card ``c2`` (template_ord 1) ainda recebe o template 0 do tipo."""
+    d = t.create_deck("C")["deck"]
+    cloze = next(n for n in t.list_notetypes()["notetypes"] if n["kind"] == "cloze")
+    nota = t.create_note(cloze["id"], {"Texto": "{{c1::a}} e {{c2::b}}"}, d["id"])["note"]
+    assert sorted(c["template_ord"] for c in nota["cards"]) == [0, 1]
+    for item in t.get_queue(now=NOW)["items"]:
+        assert item["notetype"]["qfmt"] == cloze["templates"][0]["qfmt"] and item["notetype"]["kind"] == "cloze"
+
+
+def test_suspender_e_enterrar_nota_inteira_preserva_prev_queue(t):
+    """A nota inteira (2 cards) suspende/enterra e volta à fila de origem; só os cards que mudaram são devolvidos."""
+    from agents.db import run_select
+
+    d = t.create_deck("N")["deck"]
+    cloze = next(n for n in t.list_notetypes()["notetypes"] if n["kind"] == "cloze")
+    nota = t.create_note(cloze["id"], {"Texto": "{{c1::a}} e {{c2::b}}"}, d["id"])["note"]
+    ids = sorted(c["id"] for c in nota["cards"])
+    t.suspend_card(ids[0])  # um irmão já suspenso: suspender a nota só muda o outro
+    r = t.suspend_note(nota["id"])
+    assert r["status"] == "ok" and r["affected_card_ids"] == [ids[1]]
+    rows = {x["id"]: x for x in run_select("SELECT id, queue, prev_queue FROM anki_cards WHERE note_id = %(n)s", {"n": nota["id"]})}
+    assert all(x["queue"] == "suspended" and x["prev_queue"] == "new" for x in rows.values())
+    assert t.suspend_note(nota["id"], False)["affected_card_ids"] == ids
+    assert all(x["queue"] == "new" and x["prev_queue"] is None for x in run_select("SELECT queue, prev_queue FROM anki_cards WHERE note_id = %(n)s", {"n": nota["id"]}))
+    assert t.bury_note(nota["id"])["affected_card_ids"] == ids
+    assert {x["queue"] for x in run_select("SELECT queue FROM anki_cards WHERE note_id = %(n)s", {"n": nota["id"]})} == {"user_buried"}
+    assert t.suspend_note(nota["id"], False)["affected_card_ids"] == []            # enterrado não é suspenso
+    assert t.bury_note(nota["id"], False)["affected_card_ids"] == ids
+    assert t.bury_note(999999)["status"] == "error" and t.suspend_note(999999)["status"] == "error"
+
+
+def test_backlog_aceita_ate_90_dias(t):
+    """O prazo do plano vai até 90 dias; 91 é recusado."""
+    assert t.smooth_backlog(horizon_days=90, now=NOW)["status"] == "ok"
+    assert t.smooth_backlog(horizon_days=91, now=NOW)["status"] == "error"
+
+
+# ── parecer do Lupa: enterro manual expira na virada, suspender preserva a fila original, card coerente ───────────
+
+AMANHA_03H = datetime(2026, 12, 22, 6, 30, tzinfo=timezone.utc)   # 03:30 em SP: ainda é o dia de estudo de hoje
+AMANHA_05H = datetime(2026, 12, 22, 8, 30, tzinfo=timezone.utc)   # 05:30 em SP: já virou (rollover 4h)
+
+
+def test_enterro_manual_de_card_expira_na_virada(t):
+    """``user_buried`` fica fora da fila até a virada configurada (4h) e então volta à fila de origem."""
+    from agents.db import run_select
+
+    d = t.create_deck("V")["deck"]
+    _, card = _nota(t, d["id"])
+    assert t.bury_card(card["id"], now=NOW)["card"]["buried_until_day"] == "2026-12-21"
+    assert t.get_queue(now=NOW)["counts"]["new"] == 0
+    assert t.get_queue(now=AMANHA_03H)["counts"]["new"] == 0           # antes da virada continua enterrado
+    assert t.get_queue(now=AMANHA_05H)["counts"]["new"] == 1           # depois da virada volta
+    row = run_select("SELECT queue, prev_queue, buried_until_day FROM anki_cards WHERE id = %(i)s", {"i": card["id"]})[0]
+    assert row == {"queue": "new", "prev_queue": None, "buried_until_day": None}
+
+
+def test_enterro_manual_de_nota_expira_na_virada(t):
+    """Enterrar a nota inteira vale até a virada; os 2 cards voltam juntos."""
+    d = t.create_deck("VN")["deck"]
+    cloze = next(n for n in t.list_notetypes()["notetypes"] if n["kind"] == "cloze")
+    nota = t.create_note(cloze["id"], {"Texto": "{{c1::a}} e {{c2::b}}"}, d["id"])["note"]
+    assert len(t.bury_note(nota["id"], now=NOW)["affected_card_ids"]) == 2
+    assert t.get_queue(now=AMANHA_03H)["counts"]["new"] == 0
+    assert t.get_queue(now=AMANHA_05H)["counts"]["new"] == 1       # irmãos novos: a fila mostra um por nota
+    from agents.db import run_select
+    assert {r["queue"] for r in run_select("SELECT queue FROM anki_cards WHERE note_id = %(n)s", {"n": nota["id"]})} == {"new"}
+
+
+def _em_revisao(t, nome):
+    """Nota com 1 card já em ``review`` (vence amanhã) e o baralho."""
+    d = t.create_deck(nome)["deck"]
+    nota, card = _nota(t, d["id"])
+    c = t.record_review(card["id"], rating=4, now=NOW)["card"]
+    assert c["queue"] == "review"
+    return d, nota, card
+
+
+def test_enterrar_suspender_reativar_volta_para_review_no_card(t):
+    """review → user_buried → suspended → reativar devolve ``review`` (e não o enterro)."""
+    _, _, card = _em_revisao(t, "S1")
+    assert t.bury_card(card["id"], now=NOW)["card"]["queue"] == "user_buried"
+    suspenso = t.suspend_card(card["id"])["card"]
+    assert suspenso["queue"] == "suspended" and suspenso["prev_queue"] == "review" and suspenso["buried_until_day"] is None
+    assert t.suspend_card(card["id"], False)["card"]["queue"] == "review"
+
+
+def test_enterrar_suspender_reativar_volta_para_review_na_nota(t):
+    """O mesmo vale para a nota inteira (enterro de irmão agendado também)."""
+    from agents.db import run_dml, run_select
+
+    _, nota, card = _em_revisao(t, "S2")
+    t.bury_note(nota["id"], now=NOW)
+    assert t.suspend_note(nota["id"])["affected_card_ids"] == [card["id"]]
+    assert t.suspend_note(nota["id"], False)["affected_card_ids"] == [card["id"]]
+    assert run_select("SELECT queue FROM anki_cards WHERE id = %(i)s", {"i": card["id"]})[0]["queue"] == "review"
+    run_dml("UPDATE anki_cards SET queue = 'sched_buried', prev_queue = 'review', buried_until_day = '2026-12-22' WHERE id = %(i)s", {"i": card["id"]})
+    t.suspend_note(nota["id"])
+    t.suspend_note(nota["id"], False)
+    assert run_select("SELECT queue FROM anki_cards WHERE id = %(i)s", {"i": card["id"]})[0]["queue"] == "review"
+
+
+def test_card_da_fila_vem_das_linhas_lidas_para_o_scheduler(t):
+    """O dicionário ``card`` de cada item reflete o estado real do card (mesma leitura do CardState)."""
+    d, _, card = _em_revisao(t, "S3")
+    depois = datetime.fromisoformat(t.get_card(card["id"])["card"]["due_at"]) + timedelta(hours=1)
+    item = t.get_queue(now=depois)["items"][0]
+    real = t.get_card(card["id"])["card"]
+    assert item["card_id"] == card["id"]
+    for k in ("queue", "stability", "difficulty", "interval_days", "reps", "lapses", "flag", "due_at", "last_review_at"):
+        assert item["card"][k] == real[k], k
+
+
+def test_deck_name_e_autoplay_vem_do_mesmo_snapshot_da_fila(t, monkeypatch):
+    """Um movimento de baralho DEPOIS da leitura inicial não mistura dados: deck_id, deck_name, autoplay e botões coerentes."""
+    from agents.kurisu.cards import tools as T
+
+    p = t.create_preset("Sem som", autoplay_audio=False)["preset"]
+    a = t.create_deck("Origem")["deck"]
+    b = t.create_deck("Destino", preset_id=p["id"])["deck"]
+    _, card = _nota(t, a["id"])
+    real = T.sch.build_queue
+    movido = []
+
+    def move_no_meio(*args, **kwargs):
+        """1ª montagem da fila (cards já lidos): outra sessão move o card de baralho antes do enriquecimento."""
+        if not movido:
+            movido.append(True)
+            T.move_card(card["id"], b["id"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(T.sch, "build_queue", move_no_meio)
+    item = t.get_queue(now=NOW)["items"][0]
+    assert item["deck_id"] == a["id"] and item["deck_name"] == "Origem" and item["autoplay_audio"] is True
+    assert set(item["buttons_4"]) == {"1", "2", "3", "4"}
+    monkeypatch.undo()
+    depois = t.get_queue(now=NOW)["items"][0]
+    assert depois["deck_id"] == b["id"] and depois["deck_name"] == "Destino" and depois["autoplay_audio"] is False

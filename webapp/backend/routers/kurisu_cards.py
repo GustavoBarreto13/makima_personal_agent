@@ -17,7 +17,7 @@ from typing import Annotated, Literal, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from agents.kurisu.cards import importer, media, tools
@@ -151,6 +151,29 @@ class CommitBody(_Body):
     duplicate_policy: Literal["skip", "update"] = "skip"
 
 
+class BuryBody(_Body):
+    """Enterrar (``True``) ou desenterrar (``False``)."""
+    buried: bool = True
+
+
+class SuspendBody(_Body):
+    """Suspender (``True``) ou reativar (``False``)."""
+    suspended: bool = True
+
+
+class FlagBody(_Body):
+    """Bandeira de cor do card (0 = nenhuma, 1 a 7)."""
+    flag: int = Field(..., ge=0, le=7)
+
+
+class SmoothBody(_Body):
+    """Espalhar revisões acumuladas; sem ``approved`` só devolve o plano (nada é alterado)."""
+    deck_id: Optional[int] = None
+    horizon_days: int = Field(7, ge=1, le=90)
+    daily_cap: Optional[int] = Field(None, ge=1, le=5000)
+    approved: StrictBool = False
+
+
 class TtsBody(_Body):
     """Gerar áudio neural."""
     text: str = Field(..., min_length=1, max_length=600)
@@ -269,6 +292,54 @@ def review(body: ReviewBody) -> dict:
 def review_undo(body: UndoBody) -> dict:
     """Desfazer a última revisão."""
     return _check_result(tools.undo_last_review(card_id=body.card_id))
+
+
+@router.get("/notetypes")
+def list_notetypes() -> dict:
+    """Tipos de nota ativos."""
+    return _check_result(tools.list_notetypes())
+
+
+@router.post("/backlog/smooth")
+def smooth_backlog(body: SmoothBody) -> dict:
+    """Plano (ou aplicação aprovada) para espalhar revisões acumuladas."""
+    return _check_result(tools.smooth_backlog(body.deck_id, body.horizon_days, body.daily_cap, approved=body.approved))
+
+
+@router.get("/cards/{card_id}")
+def get_card(card_id: int) -> dict:
+    """Um card com os campos da nota."""
+    return _check_result(tools.get_card(card_id))
+
+
+@router.post("/cards/{card_id}/bury")
+def bury_card(card_id: int, body: BuryBody) -> dict:
+    """Enterrar/desenterrar um card."""
+    return _check_result(tools.bury_card(card_id, body.buried))
+
+
+@router.post("/cards/{card_id}/suspend")
+def suspend_card(card_id: int, body: SuspendBody) -> dict:
+    """Suspender/reativar um card."""
+    return _check_result(tools.suspend_card(card_id, body.suspended))
+
+
+@router.post("/cards/{card_id}/flag")
+def set_card_flag(card_id: int, body: FlagBody) -> dict:
+    """Definir a bandeira de um card."""
+    return _check_result(tools.set_card_flag(card_id, body.flag))
+
+
+@router.post("/notes/{note_id}/bury")
+def bury_note(note_id: int, body: BuryBody) -> dict:
+    """Enterrar/desenterrar todos os cards de uma nota."""
+    return _check_result(tools.bury_note(note_id, body.buried))
+
+
+@router.post("/notes/{note_id}/suspend")
+def suspend_note(note_id: int, body: SuspendBody) -> dict:
+    """Suspender/reativar todos os cards de uma nota."""
+    return _check_result(tools.suspend_note(note_id, body.suspended))
 
 
 # ── importação ────────────────────────────────────────────────────────────────────────────────────────────────
