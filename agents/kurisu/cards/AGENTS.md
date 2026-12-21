@@ -13,6 +13,13 @@ Substituto completo do Anki (Desktop + AnkiDroid) dentro da **Kurisu**, com algo
   - `scheduler.py` ↔ `webapp/frontend/src/pages/kurisu/cards/core/scheduler.ts` — Anki v3 Scheduler (filas `learn`/`review`/`day_learn`/`new`, `learn_ahead_min`, virada configurável `04:00 America/Sao_Paulo`, hierarquia `Pai::Filho`, siblings burying, leeches, Modo 2 botões, Modo Baixa Energia e Retomada Acolhedora).
 - **Persistência (`schema_pg.sql` + `schema.py`):** 10 tabelas `anki_*` idempotentes aplicadas automaticamente no primeiro acesso (`ensure_schema()` com advisory lock `789_001`) e registradas em `scripts/setup_schemas.py`.
 - **Operações (`tools.py`):** CRUD de presets, decks, NoteTypes, notas e cards; fila de revisão, registro transacional em `anki_revlog` (com `client_rev_id` UUID para sync offline) e `Undo` (`Ctrl+Z`). Reenvio do mesmo `client_rev_id` não duplica o log: devolve `idempotent_replay: true`. Cards enterrados por irmãos guardam `buried_by_revlog_id`, para o Undo desenterrar só o que aquela revisão enterrou.
+- **Fase 1 (spec 089, #1036):**
+  - `templates.py` — motor puro de leitura: texto limpo, furigana legível, lista de mídias e cloze (nunca executa o HTML).
+  - `media.py` — mídia dos cards: tipo por *magic bytes*, nome validado contra *path traversal*, SVG sanitizado, máx. 20 MB; sobe ao GCS (`KURISU_ATTACHMENTS_BUCKET`, não o bucket de backup) **antes** do `INSERT` em `anki_media`. Áudio neural via `EdgeTtsProvider` (`edge-tts`).
+  - `importer.py` — importação `.apkg` em 2 passos: `preview_apkg` valida e devolve um `import_token` (TTL de 30 min); `commit_apkg(import_token, reset_scheduling, duplicate_policy)` consome o token, com `duplicate_policy` `skip` (padrão, mantém notas de mesmo `guid`) ou `update`.
+  - `mcp_tools.py` — 7 tools MCP **somente leitura** (`CARDS_READ_TOOLS`, registradas em `/mcp/kurisu`; `agents/kurisu/toolset.py` não muda): `listar_decks_cards`, `inspecionar_notetype_cards`, `ler_deck_cards`, `buscar_cards`, `ler_card`, `listar_leeches_cards`, `estatisticas_cards`.
+  - Rotas HTTP: `webapp/backend/routers/kurisu_cards.py` (ver `webapp/docs/API.md`).
+  - Pendência operacional: homologar com `.apkg` real (Kaishi) e GCS real (T018), depende do arquivo do usuário.
 
 ## Invariantes
 

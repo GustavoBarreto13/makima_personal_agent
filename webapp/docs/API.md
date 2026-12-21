@@ -1152,6 +1152,25 @@ Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`
 | `GET` | `/api/kurisu/rag/performance?dias=` | Sessão. Série diária por consumidor + avaliações das perguntas‑ouro |
 | `POST` | `/api/kurisu/rag/eval` | Sessão. Roda as perguntas‑ouro em segundo plano (202) |
 
+## Flashcards da Kurisu (`/api/kurisu/cards/*`) — spec 089, Fase 1
+
+Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(require_user)`.
+
+| Método e rota | O que faz |
+|---|---|
+| `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override` | CRUD de decks e override de opções. |
+| `GET/POST /presets`, `GET/PATCH/DELETE /presets/{preset_id}` | CRUD de presets FSRS-6. |
+| `GET/PATCH /config` | Configuração global (ex.: virada do dia). |
+| `GET /queue` | Fila de estudo. |
+| `GET /recovery-options` | Opções de retomada acolhedora. |
+| `POST /review` | Registra uma revisão (idempotente por `client_rev_id`). |
+| `POST /review/undo` | Desfaz a última revisão. |
+| `POST /import/preview` | Passo 1 da importação `.apkg`: devolve `import_token` (vale 30 min). |
+| `POST /import/commit` | Passo 2: aplica a importação (`duplicate_policy` `skip` ou `update`). |
+| `GET /media/{filename}` | Serve a mídia. |
+| `POST /media/upload` | Envia mídia (valida tipo, nome e tamanho). |
+| `POST /media/tts` | Gera áudio neural (edge-tts). |
+
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
 Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7a):** `notes`, `tree`, `home`, `stats`, `graph`, `search`, `quick` e `ask` aceitam `?space=all\|personal\|work` (padrão `all`; 422 fora disso). O espaço da nota é o da sua pasta (herdado até a raiz = Pessoal); `tree` devolve em cada pasta `space` (explícito ou `null`) e `effective_space`, e com `space` filtra contagens, pastas e tags. No `graph` a nota central sempre entra, e arestas só ligam notas do espaço. Tools devolvem `status`: `error` vira HTTP 400 (mensagem em português);
