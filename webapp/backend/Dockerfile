@@ -7,8 +7,9 @@
 # Usamos a imagem Node.js Alpine (versão leve do Linux) para compilar o frontend.
 FROM node:20-alpine AS frontend-builder
 
-# Define o diretório de trabalho dentro do container para este estágio
-WORKDIR /app/frontend
+# Define o diretório de trabalho preservando a profundidade do repo (/app/webapp/frontend),
+# para que testes de paridade que importam tests/fixtures/*.json resolvam igual ao checkout local.
+WORKDIR /app/webapp/frontend
 
 # Copia apenas o package.json (e o lock file, se existir) primeiro.
 # Isso permite que o Docker use o cache desta camada: se as dependências não mudaram,
@@ -18,11 +19,14 @@ COPY webapp/frontend/package.json webapp/frontend/package-lock.json* ./
 # Instala as dependências do Node.js de forma limpa e reproduzível (npm ci respeita o lock file)
 RUN npm ci
 
+# Copia as fixtures compartilhadas Python↔TS (só neste estágio de build; não vão para a imagem final)
+COPY tests/fixtures /app/tests/fixtures
+
 # Copia o restante dos arquivos do frontend (src/, index.html, vite.config.ts, etc.)
 COPY webapp/frontend/ .
 
 # Compila o React para arquivos estáticos otimizados (HTML, CSS, JS minificados)
-# O resultado fica em /app/frontend/dist/
+# O resultado fica em /app/webapp/frontend/dist/
 RUN npm run build
 
 
@@ -43,7 +47,7 @@ COPY . .
 
 # Copia o build do React do Estágio 1 para o lugar onde o FastAPI espera encontrá-lo.
 # O caminho webapp/frontend/dist/ é o que main.py usa para servir os arquivos estáticos.
-COPY --from=frontend-builder /app/frontend/dist webapp/frontend/dist
+COPY --from=frontend-builder /app/webapp/frontend/dist webapp/frontend/dist
 
 # ─── Usuário sem privilégios (não-root) ──────────────────────────────────────
 # Por segurança, o programa NÃO roda como "root" (administrador total). Se alguém

@@ -8,8 +8,9 @@ __pycache__/
 .git/
 .gitignore
 *.json
-# Exceção: arquivos JSON do frontend precisam entrar no build context para o npm ci funcionar
+# Exceção: arquivos JSON do frontend e fixtures compartilhadas Python↔TS entram no build context
 !webapp/frontend/*.json
+!tests/fixtures/*.json
 .vscode/
 .idea/
 .superpowers/
