@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import { ConfirmHost, ToastHost } from '../../../design'
 import { __resetToasts, undoLast, useToastItems } from '../../../design/headless/toast'
-import { ApiError } from '../../../lib/api'
+import { api, ApiError } from '../../../lib/api'
 import { cardsApi, type Item, type Queue, type Review } from './api/cardsApi'
 import { CardStage } from './CardStage'
 import { ImportDialog } from './ImportDialog'
@@ -123,7 +123,7 @@ it('vira, avalia uma vez e desfaz mesmo no fim do bloco', async () => {
   expect(review).toHaveBeenCalledTimes(1)
   expect(review.mock.calls[0][0]).toMatchObject({ card_id: 7, rating: 3, client_rev_id: expect.any(String), expected_reps: 1 })
   fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-  expect(undo).toHaveBeenCalledWith(7)
+  expect(undo).toHaveBeenCalledWith(7, review.mock.calls[0][0].client_rev_id)
   await screen.findByTitle('Frente do card')
 })
 
@@ -451,11 +451,13 @@ it('explica o 409 mesmo para quem já saiu da revisão', async () => {
 const second: Item = { ...item, card_id: 8, note_id: 12 }
 const saved = { card: { ...item.card, reps: 2 }, leech: false, idempotent_replay: false }
 const undoButton = () => screen.getByText('Desfazer').closest('button')!
+/** Identificador enviado na revisão de número `n`: é ele que o Desfazer precisa repetir. */
+const revId = (review: { mock: { calls: [Review][] } }, n: number) => review.mock.calls[n][0].client_rev_id
 const undoEnabled = (on: boolean) => waitFor(() => expect(undoButton().disabled).toBe(!on))
 
 it.each([['um 409', new ApiError('conflito', 409)], ['uma falha de rede', new Error()]])('%s não tira o Desfazer da revisão anterior', async (_, failure) => {
   vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [item, second] })
-  vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockRejectedValue(failure)
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockRejectedValue(failure)
   const undo = vi.spyOn(cardsApi, 'undo').mockResolvedValue({})
   vi.spyOn(overdrive, 'reward').mockResolvedValue()
   render(<MemoryRouter><Toasts /><ReviewScreen mode="normal" /></MemoryRouter>)
@@ -464,7 +466,7 @@ it.each([['um 409', new ApiError('conflito', 409)], ['uma falha de rede', new Er
   await undoEnabled(true)
   expect(screen.getByText('Desfazer pelo aviso')).toBeTruthy()
   fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-  await waitFor(() => expect(undo.mock.calls).toEqual([[7]]))
+  await waitFor(() => expect(undo.mock.calls).toEqual([[7, revId(review, 0)]]))
   await screen.findByTitle('Frente do card')
   // O pedido que falhou não fica preso na tela depois de voltar.
   expect(screen.queryByText('Tentar registrar de novo')).toBeNull()
@@ -509,7 +511,7 @@ it('desfaz a bandeira voltando à anterior, sem recarregar nem virar o card', as
 
 it('Ctrl+Z desfaz da ação mais recente para a mais antiga', async () => {
   vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [item, second] })
-  vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
   const undo = vi.spyOn(cardsApi, 'undo').mockResolvedValue({})
   const bury = vi.spyOn(cardsApi, 'bury').mockResolvedValue({})
   vi.spyOn(overdrive, 'reward').mockResolvedValue()
@@ -527,29 +529,122 @@ it('Ctrl+Z desfaz da ação mais recente para a mais antiga', async () => {
   await screen.findByTitle('Frente do card')
   await undoEnabled(true)
   fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-  await waitFor(() => expect(undo).toHaveBeenCalledWith(7))
+  await waitFor(() => expect(undo).toHaveBeenCalledWith(7, revId(review, 0)))
 })
 
-it('guarda o Desfazer se ele falhar e o descarta se o card já mudou', async () => {
+it('envia o card e o identificador da revisão ao servidor', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({})
+  await cardsApi.undo(7, 'id-da-revisao')
+  expect(post).toHaveBeenCalledWith('/api/kurisu/cards/review/undo', { card_id: 7, client_rev_id: 'id-da-revisao' })
+})
+
+/** As três formas de pedir o Desfazer. */
+const undoWays: [string, () => void][] = [
+  ['botão', () => { fireEvent.click(undoButton()) }],
+  ['aviso', () => { fireEvent.click(screen.getByText('Desfazer pelo aviso')) }],
+  ['Ctrl+Z', () => { fireEvent.keyDown(window, { key: 'z', ctrlKey: true }) }],
+]
+
+it.each(undoWays)('repete o Desfazer pelo %s com o mesmo identificador após falha de rede', async (_, press) => {
   vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [item, second] })
-  vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
-  const undo = vi.spyOn(cardsApi, 'undo').mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new ApiError('mudou', 409))
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
+  // O primeiro pedido chegou ao servidor, mas a resposta se perdeu; o segundo volta como repetição.
+  const undo = vi.spyOn(cardsApi, 'undo').mockRejectedValueOnce(new Error()).mockResolvedValue({ duplicate: true })
   vi.spyOn(overdrive, 'reward').mockResolvedValue()
   render(<MemoryRouter><Toasts /><ReviewScreen mode="normal" /></MemoryRouter>)
   await answer()
-  fireEvent.click(undoButton())
+  await undoEnabled(true)
+  press()
   await screen.findByText(/Não foi possível desfazer/)
   await undoEnabled(true)
-  fireEvent.click(undoButton())
-  await screen.findByText(/o card mudou depois disso/)
-  expect(undo).toHaveBeenCalledTimes(2)
+  press()
+  await screen.findByText('Desfeito.')
+  const call = [7, revId(review, 0)]
+  expect(undo.mock.calls).toEqual([call, call])
   await undoEnabled(false)
+})
+
+it.each(undoWays)('no 409 do Desfazer pelo %s, solta só as revisões daquele card e atualiza a fila', async (_, press) => {
+  // Fila: o card 8, o 7 e o 7 de novo. Depois da recarga, o servidor manda um card novo.
+  const load = vi.spyOn(cardsApi, 'queue').mockResolvedValueOnce({ ...queue, items: [second, item, { ...item }, second] })
+    .mockResolvedValue({ ...queue, items: [{ ...item, card_id: 9 }] })
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
+  const undo = vi.spyOn(cardsApi, 'undo').mockRejectedValueOnce(new ApiError('mudou', 409)).mockResolvedValue({})
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  render(<MemoryRouter><Toasts /><ReviewScreen mode="normal" /></MemoryRouter>)
+  await answer()
+  await answer()
+  await answer()
+  await undoEnabled(true)
+  press()
+  await screen.findByText(/Este card mudou em outro lugar, está tudo certo/)
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  await screen.findByTitle('Frente do card')
+  expect(screen.queryByText('Desfeito.')).toBeNull()
+  expect(screen.queryByText('Desfazer pelo aviso')).toBeNull()
+  // Nada foi desfeito, então o progresso do bloco continua em três respostas.
+  expect(screen.getByText('4 / 4')).toBeTruthy()
+  copy()
+  // As duas revisões do 7 saíram do histórico; a do 8 ainda pode ser desfeita.
+  await undoEnabled(true)
+  fireEvent.click(undoButton())
+  await screen.findByText('Desfeito.')
+  expect(undo.mock.calls).toEqual([[7, revId(review, 2)], [8, revId(review, 0)]])
+  await undoEnabled(false)
+})
+
+it('no 409 do Desfazer com o bloco completo, continua na tela de conclusão', async () => {
+  vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, mode: 'low_energy', low_energy_batch_size: 1, items: [item, second] })
+  vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
+  vi.spyOn(cardsApi, 'undo').mockRejectedValue(new ApiError('mudou', 409))
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  render(<MemoryRouter><Toasts /><ReviewScreen mode="low_energy" /></MemoryRouter>)
+  await answer()
+  await screen.findByLabelText('Bloco concluído')
+  await undoEnabled(true)
+  fireEvent.click(undoButton())
+  await screen.findByText(/Este card mudou em outro lugar/)
+  await undoEnabled(false)
+  expect(await screen.findByLabelText('Bloco concluído')).toBeTruthy()
+  expect(screen.queryByTitle('Frente do card')).toBeNull()
+})
+
+it('no 409 do Desfazer, descarta a resposta pendente de outro card antes de mostrar a fila nova', async () => {
+  vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [item, second] })
+  vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockRejectedValue(new Error())
+  vi.spyOn(cardsApi, 'undo').mockRejectedValue(new ApiError('mudou', 409))
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  render(<MemoryRouter><Toasts /><ReviewScreen mode="normal" /></MemoryRouter>)
+  await answer()
+  await answer()
+  await free('Tentar registrar de novo')
+  fireEvent.click(undoButton())
+  await free('Mostrar resposta')
+  expect(screen.queryByText('Tentar registrar de novo')).toBeNull()
+})
+
+it('no 404 do Desfazer, solta só aquela revisão e atualiza a fila', async () => {
+  const load = vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [item, { ...item }, second] })
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValue(saved)
+  const undo = vi.spyOn(cardsApi, 'undo').mockRejectedValueOnce(new ApiError('não existe', 404)).mockResolvedValue({})
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  render(<MemoryRouter><Toasts /><ReviewScreen mode="normal" /></MemoryRouter>)
+  await answer()
+  await answer()
+  await undoEnabled(true)
+  fireEvent.click(undoButton())
+  await screen.findByText(/Não dá mais para desfazer esta resposta, está tudo certo/)
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  await undoEnabled(true)
+  fireEvent.click(undoButton())
+  await screen.findByText('Desfeito.')
+  expect(undo.mock.calls).toEqual([[7, revId(review, 1)], [7, revId(review, 0)]])
 })
 
 it('ainda oferece Desfazer a quem saiu da revisão antes de a gravação terminar', async () => {
   const load = vi.spyOn(cardsApi, 'queue').mockResolvedValue(queue)
   let finish = () => {}
-  vi.spyOn(cardsApi, 'review').mockReturnValue(new Promise(resolve => { finish = () => resolve(saved) }))
+  const review = vi.spyOn(cardsApi, 'review').mockReturnValue(new Promise(resolve => { finish = () => resolve(saved) }))
   const undo = vi.spyOn(cardsApi, 'undo').mockResolvedValue({})
   vi.spyOn(overdrive, 'reward').mockResolvedValue()
   render(<Toasts />)
@@ -559,7 +654,7 @@ it('ainda oferece Desfazer a quem saiu da revisão antes de a gravação termina
   await act(async () => finish())
   fireEvent.click(screen.getByText('Desfazer pelo aviso'))
   await screen.findByText('Desfeito.')
-  expect(undo).toHaveBeenCalledWith(7)
+  expect(undo).toHaveBeenCalledWith(7, revId(review, 0))
   expect(load).toHaveBeenCalledTimes(1)
 })
 
@@ -573,7 +668,7 @@ it.each([['na tela', false], ['depois de sair', true]])('no 409 %s, tira do hist
   // Fila: o card 8, o 7 e o 7 de novo. A segunda resposta ao 7 encontra o conflito.
   vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [second, item, { ...item }] })
   let conflict = (_: Error) => {}
-  vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockResolvedValueOnce(saved)
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockResolvedValueOnce(saved)
     .mockReturnValue(new Promise((_, reject) => { conflict = reject }))
   const undo = vi.spyOn(cardsApi, 'undo').mockResolvedValue({})
   vi.spyOn(overdrive, 'reward').mockResolvedValue()
@@ -584,20 +679,20 @@ it.each([['na tela', false], ['depois de sair', true]])('no 409 %s, tira do hist
   await answer()
   if (leave) view.unmount()
   await act(async () => conflict(new ApiError('conflito', 409)))
-  // Desfazer o 7 apagaria a resposta do outro aparelho: a oferta some e a pessoa fica sabendo.
+  // A resposta daqui ao 7 deixou de ser a última: o servidor recusaria, então a oferta some e a pessoa fica sabendo.
   expect(await screen.findByText(/resposta anterior a ele não pode mais ser desfeita/)).toBeTruthy()
   expect(screen.queryByText('Desfazer pelo aviso')).toBeNull()
   if (leave) return
   await undoEnabled(true)
   fireEvent.click(undoButton())
-  await waitFor(() => expect(undo.mock.calls).toEqual([[8]]))
+  await waitFor(() => expect(undo.mock.calls).toEqual([[8, revId(review, 0)]]))
   await undoEnabled(false)
 })
 
 it('Ctrl+Z ou Desfazer durante a gravação não consome o aviso', async () => {
   vi.spyOn(cardsApi, 'queue').mockResolvedValue({ ...queue, items: [item, second] })
   let fail = (_: Error) => {}
-  vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+  const review = vi.spyOn(cardsApi, 'review').mockResolvedValueOnce(saved).mockReturnValue(new Promise((_, reject) => { fail = reject }))
   const undo = vi.spyOn(cardsApi, 'undo').mockResolvedValue({})
   vi.spyOn(overdrive, 'reward').mockResolvedValue()
   // Avisos e atalho reais: o botão do aviso e o Ctrl+Z do app fecham o aviso depois de chamar o desfazer.
@@ -615,7 +710,7 @@ it('Ctrl+Z ou Desfazer durante a gravação não consome o aviso', async () => {
   await act(async () => fail(new Error()))
   await free('Tentar registrar de novo')
   fireEvent.click(offered()!)
-  await waitFor(() => expect(undo.mock.calls).toEqual([[7]]))
+  await waitFor(() => expect(undo.mock.calls).toEqual([[7, revId(review, 0)]]))
   await screen.findByText('Desfeito.')
 })
 

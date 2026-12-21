@@ -1809,7 +1809,30 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
         return _err(fail.message, fail.status)
 
 
-def undo_last_review(card_id: int | None = None, now: datetime | None = None) -> dict:
+def _find_review(cur: Any, revlog_id: int | None, client_rev_id: str | None) -> dict:
+    """Localizar a revisão que o cliente pediu para desfazer (por ``id``, ``client_rev_id`` ou os dois)."""
+    # Valor ausente vira NULL, e ``coluna = NULL`` nunca casa: só o identificador enviado participa.
+    cur.execute("SELECT id, card_id, client_rev_id FROM anki_revlog WHERE id = %s OR client_rev_id = %s",
+                (revlog_id, client_rev_id))
+    rows = cur.fetchall()
+    if not rows:
+        raise _Fail("Revisão não encontrada.")
+    found = rows[0]
+    # Com os dois identificadores, eles precisam apontar para a MESMA linha; na dúvida, não se desfaz nada.
+    if (len(rows) > 1 or (revlog_id is not None and found["id"] != revlog_id)
+            or (client_rev_id is not None and str(found["client_rev_id"]) != client_rev_id)):
+        raise _Fail("revlog_id e client_rev_id apontam para revisões diferentes.", "conflict")
+    return found
+
+
+def _undo_payload(log: Mapping[str, Any], card: Mapping[str, Any], duplicate: bool) -> dict:
+    """Resposta padrão do Desfazer (a mesma forma para o primeiro pedido e para a repetição)."""
+    return {"status": "ok", "duplicate": duplicate, "revlog_id": log["id"],
+            "client_rev_id": str(log["client_rev_id"]), "card": _ser(card)}
+
+
+def undo_last_review(card_id: int | None = None, now: datetime | None = None,
+                     revlog_id: int | None = None, client_rev_id: str | None = None) -> dict:
     """Desfazer a última revisão (Ctrl+Z) — só se o card ainda estiver como a revisão o deixou.
 
     Antes de restaurar, confere o estado atual (fila, vencimento, ``reps``, ``lapses``, bandeira e
@@ -1819,21 +1842,43 @@ def undo_last_review(card_id: int | None = None, now: datetime | None = None) ->
 
     O histórico é *append-only*: a linha do ``anki_revlog`` não é apagada, só marcada com ``undone_at``.
 
+    Com ``revlog_id`` ou ``client_rev_id`` (os dois vêm na resposta de ``record_review``), o pedido
+    vale só para aquela revisão: se outra mais nova do mesmo card estiver ativa, é ``conflict``; se ela já
+    foi desfeita e nada veio depois, a repetição (rede caiu) volta ``ok`` com ``duplicate=True`` sem
+    alterar nada. Todas essas checagens acontecem com a nota e os cards já travados.
+
     Args:
-        card_id: Se informado, desfaz a última revisão desse card; senão, a última de todas.
+        card_id: Se informado, desfaz a última revisão desse card; senão, a última de todas. Junto de um
+            identificador de revisão, só confere se a revisão é mesmo desse card.
         now: Instante de referência (marca ``undone_at``).
+        revlog_id: ``revlog_id`` da revisão a desfazer.
+        client_rev_id: UUID da revisão a desfazer.
 
     Returns:
-        ``{"status": "ok", "card": {...}, "revlog_id": id}``, ``status="conflict"`` ou erro.
+        ``{"status": "ok", "duplicate": bool, "revlog_id", "client_rev_id", "card": {...}}``,
+        ``status="conflict"`` ou erro.
     """
     moment = _now(now)
+    if client_rev_id is not None:
+        try:
+            client_rev_id = str(uuid.UUID(str(client_rev_id)))
+        except ValueError:
+            return _err("O client_rev_id precisa ser um UUID válido.")
+    identified = revlog_id is not None or client_rev_id is not None
     try:
         with _cursor() as cur:
-            if card_id is None:
-                cur.execute("SELECT id, card_id FROM anki_revlog WHERE undone_at IS NULL ORDER BY reviewed_at DESC, id DESC LIMIT 1")
+            latest_of_card = ("SELECT id, card_id FROM anki_revlog WHERE undone_at IS NULL AND card_id = %s"
+                              " ORDER BY reviewed_at DESC, id DESC LIMIT 1")
+            if identified:
+                probe = _find_review(cur, revlog_id, client_rev_id)
+                if card_id is not None and probe["card_id"] != card_id:
+                    raise _Fail("Essa revisão é de outro card.", "conflict")
             else:
-                cur.execute("SELECT id, card_id FROM anki_revlog WHERE undone_at IS NULL AND card_id = %s ORDER BY reviewed_at DESC, id DESC LIMIT 1", (card_id,))
-            probe = cur.fetchone()
+                if card_id is None:
+                    cur.execute("SELECT id, card_id FROM anki_revlog WHERE undone_at IS NULL ORDER BY reviewed_at DESC, id DESC LIMIT 1")
+                else:
+                    cur.execute(latest_of_card, (card_id,))
+                probe = cur.fetchone()
             if not probe:
                 raise _Fail("Não há nada para desfazer.")
             cur.execute("SELECT note_id FROM anki_cards WHERE id = %s", (probe["card_id"],))
@@ -1841,14 +1886,28 @@ def undo_last_review(card_id: int | None = None, now: datetime | None = None) ->
             if not owner:
                 raise _Fail("O card desta revisão não existe mais.")
             locked = _lock_note_cards(cur, owner["note_id"])  # mesma ordem do record_review: nota → cards por id
-            cur.execute("SELECT * FROM anki_revlog WHERE id = %s AND undone_at IS NULL FOR UPDATE", (probe["id"],))
+            cur.execute("SELECT * FROM anki_revlog WHERE id = %s FOR UPDATE", (probe["id"],))
             log = cur.fetchone()
             if not log:
-                raise _Fail("Essa revisão já foi desfeita.", "conflict")
+                raise _Fail("Revisão não encontrada.")
+            card = next(c for c in locked if c["id"] == log["card_id"])
+            # A partir daqui o lock garante que ninguém grava nem desfaz revisão deste card no meio da checagem.
+            if log["undone_at"] is not None:
+                if not identified:
+                    raise _Fail("Essa revisão já foi desfeita.", "conflict")
+                # Repetição do mesmo pedido: só é "ok" se o card não foi respondido de novo depois dela.
+                cur.execute("SELECT 1 FROM anki_revlog WHERE card_id = %s AND id > %s AND undone_at IS NULL LIMIT 1",
+                            (log["card_id"], log["id"]))
+                if cur.fetchone():
+                    raise _Fail("Este card já foi respondido em outro lugar. Atualize a fila.", "conflict")
+                return _undo_payload(log, card, True)
+            if identified:
+                cur.execute(latest_of_card, (log["card_id"],))
+                if cur.fetchone()["id"] != log["id"]:
+                    raise _Fail("Este card já foi respondido em outro lugar. Atualize a fila.", "conflict")
             saved = log["state_before_json"] or {}
             if "card" not in saved or "after" not in saved:
                 raise _Fail("Esta revisão não guardou o estado necessário e não pode ser desfeita com segurança.")
-            card = next(c for c in locked if c["id"] == log["card_id"])
             if card["deleted_at"] is not None:
                 raise _Fail("O card (ou a nota dele) foi excluído depois dessa revisão; não é possível desfazer.", "conflict")
             if not _same_state(saved["after"], card):
@@ -1899,7 +1958,7 @@ def undo_last_review(card_id: int | None = None, now: datetime | None = None) ->
             if saved.get("leech_tag_added"):
                 cur.execute("UPDATE anki_notes SET tags = array_remove(tags, %s), updated_at = NOW() WHERE id = %s", (LEECH_TAG, card["note_id"]))
             cur.execute("UPDATE anki_revlog SET undone_at = %s WHERE id = %s", (moment, log["id"]))
-            return {"status": "ok", "revlog_id": log["id"], "card": _ser(restored)}
+            return _undo_payload(log, restored, False)
     except _Fail as fail:
         return _err(fail.message, fail.status)
 

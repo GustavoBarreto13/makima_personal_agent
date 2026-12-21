@@ -629,6 +629,105 @@ def test_suspenso_por_leech_em_outra_aba_e_conflito_e_nao_erro(t):
     assert t.record_review(card["id"], rating=3, expected_reps=atual, now=quando)["status"] == "error"
 
 
+def _respondido_duas_vezes(t):
+    """Um card respondido duas vezes (ex.: aqui e depois em outro aparelho); devolve (card_id, r1, r2)."""
+    d = t.create_deck("G")["deck"]
+    _, card = _nota(t, d["id"])
+    r1 = t.record_review(card["id"], rating=3, now=NOW)
+    r2 = t.record_review(card["id"], rating=3, now=NOW + timedelta(minutes=11))
+    return card["id"], r1, r2
+
+
+def _desfeitas(t):
+    """IDs das revisões marcadas como desfeitas, direto do banco."""
+    from agents.db import run_select
+
+    return [r["id"] for r in run_select("SELECT id FROM anki_revlog WHERE undone_at IS NOT NULL ORDER BY id")]
+
+
+@pytest.mark.parametrize("chave", ["revlog_id", "client_rev_id"])
+def test_desfazer_identificado_nunca_apaga_a_resposta_de_outro_aparelho(t, chave):
+    """Pedir para desfazer uma revisão que já não é a última dá ``conflict`` e não muda nada."""
+    card_id, r1, r2 = _respondido_duas_vezes(t)
+    antes = t.get_card(card_id)["card"]
+    r = t.undo_last_review(card_id=card_id, **{chave: r1[chave]})
+    assert r["status"] == "conflict", r
+    assert t.get_card(card_id)["card"] == antes and _desfeitas(t) == []
+    # A última, identificada, é desfeita normalmente (com ou sem ``card_id``).
+    ok = t.undo_last_review(**{chave: r2[chave]})
+    assert ok["status"] == "ok" and ok["duplicate"] is False
+    assert ok["revlog_id"] == r2["revlog_id"] and ok["client_rev_id"] == r2["client_rev_id"]
+    assert ok["card"]["reps"] == 1 and _desfeitas(t) == [r2["revlog_id"]]
+
+
+@pytest.mark.parametrize("chave", ["revlog_id", "client_rev_id"])
+def test_repetir_o_mesmo_desfazer_nao_desfaz_a_revisao_anterior(t, chave):
+    """A rede caiu e o pedido foi reenviado: 200 como repetição, sem tocar na revisão anterior."""
+    card_id, _, r2 = _respondido_duas_vezes(t)
+    assert t.undo_last_review(card_id=card_id, **{chave: r2[chave]})["status"] == "ok"
+    antes = t.get_card(card_id)["card"]
+    de_novo = t.undo_last_review(card_id=card_id, **{chave: r2[chave]})
+    assert de_novo["status"] == "ok" and de_novo["duplicate"] is True
+    assert de_novo["revlog_id"] == r2["revlog_id"]
+    assert t.get_card(card_id)["card"] == antes and _desfeitas(t) == [r2["revlog_id"]]
+
+
+def test_repetir_desfazer_depois_de_nova_resposta_e_conflito(t):
+    """Desfeita aqui e respondida de novo em outro lugar: a repetição não pode devolver ``ok``."""
+    card_id, _, r2 = _respondido_duas_vezes(t)
+    t.undo_last_review(revlog_id=r2["revlog_id"])
+    t.record_review(card_id, rating=4, now=NOW + timedelta(minutes=30))
+    antes = t.get_card(card_id)["card"]
+    r = t.undo_last_review(revlog_id=r2["revlog_id"])
+    assert r["status"] == "conflict", r
+    assert t.get_card(card_id)["card"] == antes and _desfeitas(t) == [r2["revlog_id"]]
+
+
+def test_desfazer_identificado_recusa_pedido_incoerente_ou_desconhecido(t):
+    """Identificador inexistente/inválido é erro; de outro card ou de duas revisões é ``conflict``."""
+    card_id, r1, r2 = _respondido_duas_vezes(t)
+    assert t.undo_last_review(revlog_id=999_999)["status"] == "error"
+    assert t.undo_last_review(client_rev_id=str(uuid.uuid4()))["status"] == "error"
+    assert t.undo_last_review(client_rev_id="nao-e-uuid")["status"] == "error"
+    assert t.undo_last_review(card_id=card_id + 1, revlog_id=r2["revlog_id"])["status"] == "conflict"
+    misto = t.undo_last_review(revlog_id=r2["revlog_id"], client_rev_id=r1["client_rev_id"])
+    assert misto["status"] == "conflict"
+    assert _desfeitas(t) == []
+
+
+@pytest.mark.parametrize("mesma_revisao", [True, False], ids=["mesma_revisao", "revisoes_diferentes"])
+def test_dois_desfazer_concorrentes_desfazem_no_maximo_o_que_foi_pedido(t, monkeypatch, mesma_revisao):
+    """Os dois pedidos chegam ao lock juntos: a checagem feita com o lock impede desfazer a mais."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    card_id, r1, r2 = _respondido_duas_vezes(t)
+    # A barreira segura cada thread imediatamente antes do lock, garantindo a disputa de verdade.
+    barreira = threading.Barrier(2)
+    travar = t._lock_note_cards
+
+    def travar_junto(cur, note_id):
+        barreira.wait(timeout=10)
+        return travar(cur, note_id)
+
+    monkeypatch.setattr(t, "_lock_note_cards", travar_junto)
+    pedidos = [r2, r2] if mesma_revisao else [r2, r1]
+    with ThreadPoolExecutor(2) as pool:
+        rs = list(pool.map(lambda p: t.undo_last_review(card_id=card_id, revlog_id=p["revlog_id"]), pedidos))
+
+    if mesma_revisao:
+        assert [r["status"] for r in rs] == ["ok", "ok"]
+        assert sorted(r["duplicate"] for r in rs) == [False, True]
+        assert _desfeitas(t) == [r2["revlog_id"]]
+    else:
+        # A mais antiga só vale se chegar depois que a mais nova já foi desfeita; nunca no lugar dela.
+        assert rs[0]["status"] == "ok"
+        assert rs[1]["status"] in ("ok", "conflict")
+        esperado = [r2["revlog_id"]] + ([r1["revlog_id"]] if rs[1]["status"] == "ok" else [])
+        assert _desfeitas(t) == sorted(esperado)
+    assert t.get_card(card_id)["card"]["reps"] == 2 - len(_desfeitas(t))
+
+
 def test_irmaos_em_paralelo_nao_geram_deadlock(t):
     """Responder/desfazer irmãos em threads cruzadas usa a mesma ordem de locks (nota → cards por id)."""
     from concurrent.futures import ThreadPoolExecutor

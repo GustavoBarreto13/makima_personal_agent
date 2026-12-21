@@ -225,6 +225,30 @@ def test_review_com_expected_reps_antigo_responde_409(client):
     assert client.post(f"{BASE}/review", json={**corpo, "expected_reps": -1}).status_code == 422
 
 
+def test_review_undo_identificado_pelo_http(client):
+    """O router repassa o identificador: antiga = 409, repetição = 200, campo desconhecido = 422."""
+    deck = client.post(f"{BASE}/decks", json={"name": "Undo"}).json()["deck"]
+    nt = next(n["id"] for n in client.get(f"{BASE}/notetypes").json()["notetypes"] if n["name"] == "Básico")
+    from agents.kurisu.cards import tools
+
+    card = tools.create_note(nt, {"Frente": "a", "Verso": "b"}, deck["id"])["note"]["cards"][0]
+    r1 = client.post(f"{BASE}/review", json={"card_id": card["id"], "rating": 3}).json()
+    r2 = client.post(f"{BASE}/review", json={"card_id": card["id"], "rating": 3}).json()
+
+    def desfaz(**corpo):
+        return client.post(f"{BASE}/review/undo", json={"card_id": card["id"], **corpo})
+
+    assert desfaz(revlog_id=r1["revlog_id"]).status_code == 409
+    # Nome errado não pode virar, em silêncio, "desfaça a última".
+    assert desfaz(revlogId=r1["revlog_id"]).status_code == 422
+    assert desfaz(revlog_id=0).status_code == 422
+    primeiro = desfaz(client_rev_id=r2["client_rev_id"])
+    assert primeiro.status_code == 200 and primeiro.json()["duplicate"] is False
+    repetido = desfaz(revlog_id=r2["revlog_id"])
+    assert repetido.status_code == 200 and repetido.json()["duplicate"] is True
+    assert client.get(f"{BASE}/cards/{card['id']}").json()["card"]["reps"] == 1
+
+
 def test_backlog_smooth_exige_approved_booleano_estrito(client):
     """Omitido, ``false`` e ``"yes"``/1 não alteram nada (``"yes"``/1 viram 422); só ``approved: true`` aplica."""
     from datetime import datetime, timedelta, timezone

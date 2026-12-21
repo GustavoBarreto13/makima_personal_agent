@@ -137,8 +137,12 @@ class ReviewBody(_Body):
 
 
 class UndoBody(_Body):
-    """Desfazer a última revisão (de um card, ou a última de todas)."""
+    """Desfazer uma revisão: a identificada, ou a última (de um card ou de todas)."""
+    # Campo com nome errado vira 422; se fosse ignorado, o pedido desfaria a última revisão sem querer.
+    model_config = ConfigDict(extra="forbid")
     card_id: Optional[int] = None
+    revlog_id: Optional[int] = Field(None, ge=1)
+    client_rev_id: Optional[str] = Field(None, max_length=64)
 
 
 class CommitBody(_Body):
@@ -293,8 +297,9 @@ def review(body: ReviewBody) -> dict:
 
 @router.post("/review/undo")
 def review_undo(body: UndoBody) -> dict:
-    """Desfazer a última revisão."""
-    return _check_result(tools.undo_last_review(card_id=body.card_id))
+    """Desfazer uma revisão (identificada por ``revlog_id``/``client_rev_id``, ou a última)."""
+    return _check_result(tools.undo_last_review(card_id=body.card_id, revlog_id=body.revlog_id,
+                                                client_rev_id=body.client_rev_id))
 
 
 @router.get("/notetypes")

@@ -14,6 +14,8 @@ const message = 'Não foi possível salvar. Tente novamente.'
 const answeredElsewhere = 'Este card já foi respondido em outro lugar, está tudo certo. Vamos seguir com a fila atualizada.'
 
 const lostUndo = 'Este card já foi respondido em outro lugar, está tudo certo. A sua resposta anterior a ele não pode mais ser desfeita por aqui.'
+const changedElsewhere = 'Este card mudou em outro lugar, está tudo certo. Não dá mais para desfazer esta resposta por aqui.'
+const missingReview = 'Não dá mais para desfazer esta resposta, está tudo certo. Vamos seguir com a fila atualizada.'
 
 /** Diz se repetir o Desfazer não adianta: o card mudou, sumiu ou a ação já foi desfeita. */
 const isFinal = (err: unknown) => err instanceof ApiError && [400, 404, 409].includes(err.status)
@@ -47,13 +49,14 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   const notice = useRef<{ id: number; text: string; change: Change }>(undefined) // aviso com o Desfazer da última ação
   const warning = useRef<number | undefined>(undefined) // aviso de que algo não foi salvo
   const start = useRef(0)
+  const progress = useRef(0) // progresso atual, para o Desfazer de um aviso criado antes de o bloco avançar
   const generation = useRef(0)
   const item = status === 'ready' ? items[0] : undefined
 
-  const load = useCallback(async (progress = 0) => {
+  const load = useCallback(async (reached = 0) => {
     const token = ++generation.current
     setStatus('loading')
-    setDone(progress)
+    setDone(reached)
     try {
       await writes
       if (token !== generation.current) return
@@ -62,9 +65,11 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       setPrefs({ two_button_mode: q.two_button_mode, sound_fx_enabled: q.sound_fx_enabled,
         show_intervals_on_buttons: q.show_intervals, low_energy_batch_size: q.low_energy_batch_size })
       const size = mode === 'low_energy' ? q.low_energy_batch_size || 5 : 5
-      setGoal(Math.min(size, progress + q.items.length))
-      setItems(q.items)
-      setStatus(q.items.length ? 'ready' : progress ? 'complete' : 'empty')
+      // Recarregar com o bloco já completo mantém a tela de conclusão, sem puxar cards além da meta.
+      const next = reached < size ? q.items : []
+      setGoal(Math.min(size, reached + next.length))
+      setItems(next)
+      setStatus(next.length ? 'ready' : reached ? 'complete' : 'empty')
     } catch { if (token === generation.current) setStatus('error') }
   }, [mode, deckId])
   // Fica vazio quando a tela fecha: o Desfazer do aviso continua valendo, mas não há fila para recarregar.
@@ -78,6 +83,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
     }
   }, [load])
   useEffect(() => { start.current = performance.now() }, [item])
+  useEffect(() => { progress.current = done }, [done])
 
   async function configure(changes: Partial<Preferences>) {
     if (saving) return
@@ -116,13 +122,18 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   }
 
   /**
-   * Trata o card que já foi respondido em outro aparelho. O servidor desfaz sempre a última revisão do
-   * card, que agora é a do outro aparelho; por isso as revisões dele saem do histórico daqui.
+   * Tira do histórico as revisões de um card que mudou em outro aparelho. O servidor só desfaz a última
+   * revisão do card, e a daqui deixou de ser a última. As ações nos outros cards continuam desfazíveis.
    */
-  function conflict(cardId: number) {
-    const lost = history.some(c => c.reviewed === cardId)
+  function forget(cardId: number) {
     setHistory(old => old.filter(c => c.reviewed !== cardId))
     if (notice.current?.change.reviewed === cardId) hide()
+  }
+
+  /** Explica que a resposta foi recusada porque o card já foi respondido em outro aparelho. */
+  function conflict(cardId: number) {
+    const lost = history.some(c => c.reviewed === cardId)
+    forget(cardId)
     toast(lost ? lostUndo : answeredElsewhere)
   }
 
@@ -134,7 +145,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       return
     }
     void exclusive(async () => {
-      let undone = true
+      let failure: unknown // recusa definitiva do servidor; vazio quando a ação foi desfeita
       try { await track(change.revert()) }
       catch (err) {
         if (!isFinal(err)) {
@@ -142,17 +153,23 @@ export function useReviewSession(mode: Mode, deckId?: number) {
           show('Não foi possível desfazer. Tente novamente.', change)
           return
         }
-        undone = false
+        failure = err
       }
       hide()
       setHistory(old => old.filter(c => c !== change))
-      toast(undone ? 'Desfeito.' : 'Não dá mais para desfazer: o card mudou depois disso.')
-      if (!undone || !reload.current) return
+      if (failure && change.reviewed === undefined) {
+        toast('Não dá mais para desfazer: o card mudou depois disso.')
+        return
+      }
+      if (isConflict(failure)) forget(change.reviewed!)
+      toast(!failure ? 'Desfeito.' : isConflict(failure) ? changedElsewhere : missingReview)
+      if (!reload.current) return
       if (change.patch) return change.patch()
       // A fila recarregada já reflete o que foi gravado; uma avaliação que falhou pode ser refeita nela.
       setPending(undefined)
       setDelta(0)
-      await reload.current(change.done)
+      // Sem desfazer nada, o bloco continua de onde estava.
+      await reload.current(failure ? progress.current : change.done)
     })
   }
 
@@ -169,7 +186,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       // O card sai no mesmo instante do clique, enquanto a revisão é gravada no servidor.
       // Só avançamos quando os dois terminam, para nunca pular um card que não foi salvo.
       const [saved] = await Promise.allSettled([track(cardsApi.review(body)), animate()])
-      const change: Change = { done, reviewed: item.card_id, revert: () => cardsApi.undo(item.card_id) }
+      const change: Change = { done, reviewed: item.card_id, revert: () => cardsApi.undo(item.card_id, body.client_rev_id) }
       if (token !== generation.current) {
         // A pessoa já saiu desta tela, mas ainda precisa saber o resultado e poder desfazer.
         if (saved.status === 'fulfilled') offer('Revisão registrada.', change)

@@ -112,7 +112,8 @@ export const cardsApi = {
   recovery: () => api.get<{ has_backlog: boolean; options: unknown[] }>(root + '/recovery-options'),
   smooth: (approved: boolean, deck_id?: number, daily_cap?: number) => api.post<{ applied: boolean; total: number }>(root + '/backlog/smooth', { horizon_days: 7, deck_id, daily_cap, approved }),
   review: (body: Review) => api.post<{ card: Memory; buried_sibling_ids?: number[]; revlog?: Log; leech: boolean; idempotent_replay: boolean }>(root + '/review', body),
-  undo: (card_id?: number) => api.post(root + '/review/undo', { card_id }),
+  // O client_rev_id diz qual revisão desfazer: repetir o pedido após uma queda de rede nunca desfaz outra.
+  undo: (card_id: number, client_rev_id: string) => api.post(root + '/review/undo', { card_id, client_rev_id }),
   details: (id: number) => api.get<{ card: Memory; revlog?: Log[]; history?: Log[] }>(root + '/cards/' + id),
   bury: (scope: 'cards' | 'notes', id: number, buried = true) => api.post<Changed>(root + '/' + scope + '/' + id + '/bury', { buried }),
   suspend: (scope: 'cards' | 'notes', id: number, suspended = true) => api.post<Changed>(root + '/' + scope + '/' + id + '/suspend', { suspended }),
