@@ -28,6 +28,10 @@ expõe `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_no
 
 ---
 
+## Flashcards (spec 089) — `cards/`
+
+Subpacote `agents/kurisu/cards/` (clone do Anki com FSRS-6 e Scheduler v3). Fase 0 entregue: motores puros `fsrs.py`/`scheduler.py` (espelhados em TS), schema `anki_*` e `tools.py` (CRUD, revisão transacional e Undo). Detalhes e invariantes: [`cards/AGENTS.md`](cards/AGENTS.md). Rotas HTTP/MCP e UI entram nas Fases 1–2.
+
 ## Caderno de notas (spec 080)
 
 A Kurisu também é dona do **Caderno**: notas em Markdown no Postgres, com pastas, tags, versões, lixeira e busca, editadas na página `/kurisu`. Lógica, regras e testes em [`notes/AGENTS.md`](notes/AGENTS.md). Os nomes das pastas do vault (modelos, nota do dia, filmes…) são configuráveis por `KURISU_FOLDER_<CHAVE>` (`notes/vault_layout.py`; ex.: `KURISU_FOLDER_FILMES="50 Mídia/Filmes"`) — trocar exige reiniciar `makima-web`, `makima-mcp` e `makima-scheduler`; `scripts/rename_kurisu_folders.py` move as notas existentes. Além de pastas/tags/versões/lixeira/busca, o Caderno tem `[[links]]` e backlinks, notas ligadas aos itens dos outros agentes, anexos no GCS, espelho Git com o vault do Obsidian, IA nas notas (perguntar, resumir, sugerir links/tags, extrair tarefas — sempre como proposta), **Estatísticas** (`tools_stats.get_stats_payload`, `GET /api/kurisu/stats`) e **Grafo** de notas (`tools_stats.get_graph`, `GET /api/kurisu/graph`). Continua valendo que a persona RAG (`buscar_na_base`) é somente leitura; o Caderno é a parte que escreve. No Hermes, `anotar_no_item` (`item_note_tools.py`, registrada só no domínio `kurisu` do host MCP, não no `kurisu_agent`) acrescenta texto à nota de um livro/filme/anime/série/pessoa — só acrescenta, nunca substitui nem apaga.

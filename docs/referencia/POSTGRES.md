@@ -2570,6 +2570,25 @@ Criada sob demanda por `webapp/backend/chat_store.py::ensure_table()` (mesma def
 
 ---
 
+## 21. Kurisu Flashcards — tabelas `anki_*` (spec 089, Fase 0)
+
+Definidas em `agents/kurisu/cards/schema_pg.sql` e registradas em `scripts/setup_schemas.py` (idempotente, `CREATE TABLE IF NOT EXISTS` + seeds de NoteTypes e preset Padrão). Dez tabelas:
+
+| Tabela | Papel |
+|---|---|
+| `anki_config` | Configuração global (ex.: `rollover_hour`, padrão 04:00 São Paulo). |
+| `anki_deck_presets` | Presets de estudo; `fsrs_weights` com os 21 pesos FSRS-6 (CHECK de limites `WEIGHT_BOUNDS`). |
+| `anki_decks` | Decks em hierarquia `Pai::Filho`. |
+| `anki_notetypes` | Modelos de nota (Basic, Reversed, Type-in, Cloze, Image Occlusion). |
+| `anki_notes` | Notas (`guid`, `kurisu_notes`). |
+| `anki_cards` | Cards 1..N por nota; fila, estado FSRS, `buried_by_revlog_id`. |
+| `anki_revlog` | Log de revisões append-only; `client_rev_id` UUID para idempotência/sync offline. |
+| `anki_media` | Mídias. |
+| `anki_note_media` | Vínculo nota ↔ mídia. |
+| `anki_note_revisions` | Snapshots de notas para rollback. |
+
+Colunas detalhadas: `specs/089-kurisu-cards/data-model.md`.
+
 ## 19. Como (re)criar o banco
 
 ```bash
