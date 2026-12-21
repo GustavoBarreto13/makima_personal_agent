@@ -34,6 +34,13 @@ Requisito de design para **todo** agente, aviso, digest, conselho e tela (decis�
 - **Dado sensível:** informação de saúde fica só dentro da Makima (nunca em serviços externos).
 - Fontes no RAG da Kurisu: `wiki/concepts/tdah.md`, "7 truques estranhos de TDAH" e aulas do Reservatório de Dopamina sobre depressão. Revisar com isso: digest da Kaguya (spec 088 planejada), conselho da Violet e spec 084 (nutrição).
 
+### 4. Tudo que é feito pode ser desfeito
+Regra do usuário (reforçada em 2026-12-21) para **toda** tela, tool, bot e automação:
+- Toda ação que grava, move, arquiva, suspende, marca ou apaga oferece **Desfazer** (no toast, com atalho quando a tela tiver, ou tool de desfazer no MCP).
+- Se desfazer for impossível de verdade, pedir confirmação **antes** e dizer que não tem volta.
+- Erro, conflito (409) ou recarga de tela não podem tirar o Desfazer da ação anterior.
+- Revisores: ação sem Desfazer é `AJUSTES`, não melhoria menor.
+
 ---
 
 ## Mapa do repositório
