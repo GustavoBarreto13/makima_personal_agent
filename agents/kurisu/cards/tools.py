@@ -1,0 +1,1798 @@
+"""Camada de lógica dos Flashcards da Kurisu (spec 089, Fase 0): CRUD, fila, revisão e Undo.
+
+Esta é a única parte dos flashcards que conversa com o PostgreSQL. A matemática vive nos motores
+puros (``fsrs.py`` e ``scheduler.py``); aqui só lemos/gravamos e chamamos esses motores.
+
+Convenções (iguais às do Caderno em ``agents/kurisu/notes/tools.py``):
+    * Toda função devolve ``{"status": "ok" | "error" | "conflict", ...}`` e **não levanta** por dado
+      inválido: a mensagem vem em português, pronta para o usuário.
+    * 100% do SQL é parametrizado (``%s``). Nomes de colunas dinâmicos só saem de listas fixas
+      daqui, montados com ``psycopg2.sql.Identifier`` — nunca de texto do usuário.
+    * "Hoje" é sempre o dia de estudo em ``America/Sao_Paulo`` (virada configurável, padrão 04:00),
+      calculado em Python; o banco nunca decide a data.
+    * Zero streaks e zero culpa: nenhuma função conta dias sem estudar.
+
+Usage:
+    >>> from agents.kurisu.cards import tools
+    >>> deck = tools.create_deck("Japonês::Kaishi")["deck"]
+    >>> nt = tools.list_notetypes()["notetypes"][0]
+    >>> tools.create_note(nt["id"], {"Frente": "犬", "Verso": "cachorro"}, deck["id"])  # doctest: +SKIP
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import logging
+import re
+import secrets
+import uuid
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any, Iterator, Mapping
+
+import psycopg2.extras
+from psycopg2 import sql
+
+from agents.db import get_conn
+from agents.kurisu.cards import fsrs
+from agents.kurisu.cards import scheduler as sch
+from agents.kurisu.cards.schema import ensure_schema
+
+logger = logging.getLogger(__name__)
+
+# ── constantes ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# Filas em que um card pode ser respondido.
+_ANSWERABLE = ("new", "learn", "review", "day_learn")
+# Etiqueta que marca leeches na nota.
+LEECH_TAG = "leech"
+# Teto do tempo gravado por resposta (1 minuto): respostas "esquecidas" abertas não distorcem estatísticas.
+MAX_ANSWER_MS = 60_000
+# Folga de leitura de novos por baralho: irmãos de uma mesma nota ocupam linhas mas só um entra na fila.
+_NEW_SCAN_FACTOR = 4
+_NEW_SCAN_EXTRA = 50
+
+
+# ── infraestrutura ───────────────────────────────────────────────────────────────────────────────────────────
+
+
+@contextmanager
+def _cursor() -> Iterator[Any]:
+    """Abre um cursor de dicionário numa transação (commit ao sair, rollback na exceção)."""
+    # Garante que as tabelas existam antes de qualquer consulta (idempotente e protegido por lock).
+    ensure_schema()
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            yield cur
+
+
+class _Fail(Exception):
+    """Erro de regra de negócio levantado dentro de uma transação para desfazê-la por inteiro."""
+
+    def __init__(self, message: str, status: str = "error") -> None:
+        """Guarda a mensagem amigável e o status devolvido ao chamador."""
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def _err(message: str, status: str = "error") -> dict:
+    """Resposta de erro padrão do módulo (mensagem em português)."""
+    return {"status": status, "message": message}
+
+
+def _ser(value: Any) -> Any:
+    """Converte tipos do banco (datas, UUID, Decimal) em tipos prontos para JSON, recursivamente."""
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, Mapping):
+        return {k: _ser(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_ser(v) for v in value]
+    return value
+
+
+def _now(now: datetime | None) -> datetime:
+    """Instante de referência: o informado (testes/sincronização offline) ou o relógio atual em UTC."""
+    if now is None:
+        return datetime.now(timezone.utc)
+    return now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+
+
+def _update_row(cur: Any, table: str, row_id: int, values: Mapping[str, Any]) -> dict | None:
+    """Atualiza colunas de uma linha e devolve a linha nova.
+
+    Args:
+        cur: Cursor aberto.
+        table: Nome da tabela (constante do módulo, nunca texto do usuário).
+        row_id: ``id`` da linha.
+        values: ``{coluna: valor}`` — as colunas vêm de listas fixas do módulo.
+
+    Returns:
+        A linha atualizada ou ``None`` se o ``id`` não existe.
+    """
+    if not values:
+        cur.execute(sql.SQL("SELECT * FROM {} WHERE id = %s").format(sql.Identifier(table)), (row_id,))
+        return cur.fetchone()
+    assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in values)
+    query = sql.SQL("UPDATE {} SET {}, updated_at = NOW() WHERE id = %s RETURNING *").format(
+        sql.Identifier(table), assignments
+    )
+    cur.execute(query, [*values.values(), row_id])
+    return cur.fetchone()
+
+
+# ── configuração da coleção ──────────────────────────────────────────────────────────────────────────────────
+
+
+def get_config() -> dict:
+    """Ler a configuração global da coleção (virada do dia, learn-ahead, modo 2 botões...).
+
+    Returns:
+        ``{"status": "ok", "config": {...}}``.
+    """
+    with _cursor() as cur:
+        return {"status": "ok", "config": _ser(_config(cur))}
+
+
+def _config(cur: Any) -> dict:
+    """Linha singleton de ``anki_config`` (recriada com os padrões se alguém a apagou)."""
+    cur.execute("INSERT INTO anki_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+    cur.execute("SELECT * FROM anki_config WHERE id = 1")
+    return cur.fetchone()
+
+
+_CONFIG_RULES: dict[str, Any] = {
+    "rollover_hour": lambda v: _int_between(v, 0, 23, "A hora da virada precisa estar entre 0 e 23."),
+    "learn_ahead_min": lambda v: _int_between(v, 0, 1440, "A antecipação precisa estar entre 0 e 1440 minutos."),
+    "two_button_mode": lambda v: bool(v),
+    "show_intervals_on_buttons": lambda v: bool(v),
+    "sound_fx_enabled": lambda v: bool(v),
+    "low_energy_batch_size": lambda v: _int_between(v, 1, 50, "O bloco leve precisa ter entre 1 e 50 cards."),
+    "default_tts_voices": lambda v: psycopg2.extras.Json(_dict_of_str(v)),
+}
+
+
+def update_config(**changes: Any) -> dict:
+    """Atualizar a configuração global (só os campos informados).
+
+    Args:
+        **changes: Qualquer subconjunto de ``rollover_hour``, ``learn_ahead_min``,
+            ``two_button_mode``, ``show_intervals_on_buttons``, ``sound_fx_enabled``,
+            ``low_energy_batch_size`` e ``default_tts_voices``.
+
+    Returns:
+        ``{"status": "ok", "config": {...}}`` ou erro de validação.
+    """
+    try:
+        values = _validated(changes, _CONFIG_RULES)
+    except ValueError as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        _config(cur)
+        row = _update_row(cur, "anki_config", 1, values)
+        return {"status": "ok", "config": _ser(row)}
+
+
+# ── validadores pequenos ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def _int_between(value: Any, lo: int, hi: int, message: str) -> int:
+    """Converte para inteiro dentro de ``[lo, hi]`` ou levanta ``ValueError`` com ``message``."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(message) from None
+    if isinstance(value, bool) or not lo <= number <= hi:
+        raise ValueError(message)
+    return number
+
+
+def _dict_of_str(value: Any) -> dict[str, str]:
+    """Valida um dicionário ``{idioma: voz}`` de textos."""
+    if not isinstance(value, Mapping) or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
+        raise ValueError("As vozes precisam ser um dicionário idioma → nome da voz.")
+    return dict(value)
+
+
+def _validated(changes: Mapping[str, Any], rules: Mapping[str, Any]) -> dict[str, Any]:
+    """Aplica os validadores campo a campo; campo desconhecido é erro (nada é ignorado em silêncio)."""
+    unknown = sorted(set(changes) - set(rules))
+    if unknown:
+        raise ValueError(f"Campo(s) não permitido(s): {', '.join(unknown)}.")
+    return {k: rules[k](v) for k, v in changes.items()}
+
+
+# ── presets ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _steps(value: Any) -> list[int]:
+    """Valida passos de aprendizado: lista de segundos inteiros positivos."""
+    if not isinstance(value, (list, tuple)) or any(isinstance(x, bool) or not isinstance(x, int) or x < 1 for x in value):
+        raise ValueError("Os passos precisam ser uma lista de segundos inteiros maiores que zero.")
+    return list(value)
+
+
+def _enum(options: tuple[str, ...], label: str):
+    """Cria um validador que aceita só valores de ``options``."""
+
+    def check(value: Any) -> str:
+        if value not in options:
+            raise ValueError(f"{label} inválido: use {', '.join(options)}.")
+        return value
+
+    return check
+
+
+def _weights(value: Any) -> list[float]:
+    """Valida os 21 pesos do FSRS-6 (mesma regra do motor e do CHECK do banco)."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("O FSRS-6 precisa de exatamente 21 pesos.")
+    fsrs.validate_weights(value)
+    return [float(x) for x in value]
+
+
+def _easy_days(value: Any) -> psycopg2.extras.Json:
+    """Valida os pesos por dia da semana (7 números entre 0 e 1)."""
+    if not isinstance(value, (list, tuple)) or len(value) != 7:
+        raise ValueError("Easy Days precisa de 7 valores (segunda a domingo).")
+    try:
+        numbers = [float(x) for x in value]
+    except (TypeError, ValueError):
+        raise ValueError("Easy Days precisa de números.") from None
+    if any(not 0.0 <= n <= 1.0 for n in numbers):
+        raise ValueError("Cada valor de Easy Days precisa estar entre 0 e 1.")
+    return psycopg2.extras.Json(numbers)
+
+
+_PRESET_RULES: dict[str, Any] = {
+    "new_per_day": lambda v: _int_between(v, 0, 100_000, "Novos por dia precisa ser um inteiro maior ou igual a 0."),
+    "reviews_per_day": lambda v: _int_between(v, 0, 100_000, "Revisões por dia precisa ser um inteiro maior ou igual a 0."),
+    "learning_steps_sec": _steps,
+    "relearning_steps_sec": _steps,
+    "desired_retention": lambda v: _retention(v),
+    "fsrs_weights": _weights,
+    "max_interval_days": lambda v: _int_between(v, 1, 36_500, "O intervalo máximo precisa estar entre 1 e 36500 dias."),
+    "easy_days": _easy_days,
+    "bury_new_siblings": bool,
+    "bury_review_siblings": bool,
+    "bury_interday_learning_siblings": bool,
+    "leech_threshold": lambda v: _int_between(v, 1, 1000, "O limite de leech precisa ser um inteiro maior que 0."),
+    "leech_action": _enum(("tag_only", "suspend"), "Ação de leech"),
+    "review_sort_order": _enum(sch.SORT_ORDERS, "Ordenação"),
+    "new_mix_mode": _enum(("before", "mix", "after"), "Mistura de novos"),
+    "autoplay_audio": bool,
+}
+
+
+def _retention(value: Any) -> float:
+    """Valida a retenção desejada (0,70 a 0,99)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("A retenção desejada precisa ser um número entre 0,70 e 0,99.") from None
+    if not 0.70 <= number <= 0.99:
+        raise ValueError("A retenção desejada precisa estar entre 0,70 e 0,99.")
+    return number
+
+
+def list_presets() -> dict:
+    """Listar os presets de agendamento.
+
+    Returns:
+        ``{"status": "ok", "presets": [...]}`` ordenados por nome.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_deck_presets ORDER BY name")
+        return {"status": "ok", "presets": _ser(cur.fetchall())}
+
+
+def get_preset(preset_id: int) -> dict:
+    """Ler um preset.
+
+    Args:
+        preset_id: ID do preset.
+
+    Returns:
+        ``{"status": "ok", "preset": {...}}`` ou erro se não existir.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_deck_presets WHERE id = %s", (preset_id,))
+        row = cur.fetchone()
+        return {"status": "ok", "preset": _ser(row)} if row else _err("Preset não encontrado.")
+
+
+def create_preset(name: str, **settings: Any) -> dict:
+    """Criar um preset de agendamento.
+
+    Args:
+        name: Nome único (ex.: ``"Japonês"``).
+        **settings: Campos opcionais (``new_per_day``, ``desired_retention``, ``fsrs_weights``...).
+
+    Returns:
+        ``{"status": "ok", "preset": {...}}`` ou erro (nome vazio/repetido, campo inválido).
+    """
+    name = (name or "").strip()
+    if not name:
+        return _err("Dê um nome ao preset.")
+    try:
+        values = _validated(settings, _PRESET_RULES)
+    except ValueError as exc:
+        return _err(str(exc))
+    values = {"name": name, **values}
+    columns = sql.SQL(", ").join(sql.Identifier(c) for c in values)
+    marks = sql.SQL(", ").join(sql.Placeholder() for _ in values)
+    query = sql.SQL("INSERT INTO anki_deck_presets ({}) VALUES ({}) ON CONFLICT (name) DO NOTHING RETURNING *").format(
+        columns, marks
+    )
+    with _cursor() as cur:
+        cur.execute(query, list(values.values()))
+        row = cur.fetchone()
+        return {"status": "ok", "preset": _ser(row)} if row else _err("Já existe um preset com esse nome.")
+
+
+def update_preset(preset_id: int, **changes: Any) -> dict:
+    """Atualizar campos de um preset (renomear incluso).
+
+    Args:
+        preset_id: ID do preset.
+        **changes: Campos a trocar, incluindo ``name``.
+
+    Returns:
+        ``{"status": "ok", "preset": {...}}`` ou erro.
+    """
+    rules = {**_PRESET_RULES, "name": lambda v: _non_empty(v, "Dê um nome ao preset.")}
+    try:
+        values = _validated(changes, rules)
+    except ValueError as exc:
+        return _err(str(exc))
+    if "fsrs_weights" in values:
+        values["fsrs_optimized_at"] = None  # pesos editados à mão deixam de ser "otimizados"
+    with _cursor() as cur:
+        try:
+            row = _update_row(cur, "anki_deck_presets", preset_id, values)
+        except psycopg2.errors.UniqueViolation:
+            return _err("Já existe um preset com esse nome.")
+        return {"status": "ok", "preset": _ser(row)} if row else _err("Preset não encontrado.")
+
+
+def _non_empty(value: Any, message: str) -> str:
+    """Texto sem espaços nas pontas e não vazio, ou ``ValueError``."""
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError(message)
+    return text
+
+
+def delete_preset(preset_id: int) -> dict:
+    """Apagar um preset que nenhum baralho usa (o primeiro preset, ``Padrão``, é protegido).
+
+    Args:
+        preset_id: ID do preset.
+
+    Returns:
+        ``{"status": "ok"}`` ou erro explicando o porquê.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT name FROM anki_deck_presets WHERE id = %s", (preset_id,))
+        row = cur.fetchone()
+        if not row:
+            return _err("Preset não encontrado.")
+        if row["name"] == "Padrão":
+            return _err("O preset Padrão não pode ser apagado.")
+        cur.execute("SELECT COUNT(*) AS n FROM anki_decks WHERE preset_id = %s AND deleted_at IS NULL", (preset_id,))
+        if cur.fetchone()["n"]:
+            return _err("Há baralhos usando este preset. Troque o preset deles antes de apagar.")
+        # Baralhos já apagados (recuperáveis) deixam de apontar para o preset: voltam para o Padrão.
+        cur.execute("UPDATE anki_decks SET preset_id = %s WHERE preset_id = %s", (_default_preset_id(cur), preset_id))
+        cur.execute("DELETE FROM anki_deck_presets WHERE id = %s", (preset_id,))
+        return {"status": "ok"}
+
+
+def _default_preset_id(cur: Any) -> int:
+    """ID do preset ``Padrão`` (recriado se alguém o removeu)."""
+    cur.execute("INSERT INTO anki_deck_presets (name) VALUES ('Padrão') ON CONFLICT (name) DO NOTHING")
+    cur.execute("SELECT id FROM anki_deck_presets WHERE name = 'Padrão'")
+    return cur.fetchone()["id"]
+
+
+# ── baralhos ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+_DECK_RULES: dict[str, Any] = {
+    "preset_id": lambda v: _int_between(v, 1, 2**62, "Preset inválido."),
+    "lang": lambda v: None if v in (None, "") else _non_empty(v, "Idioma inválido."),
+    "description_md": lambda v: str(v or ""),
+    "rag_indexed": bool,
+    "collapsed": bool,
+}
+
+
+def _ensure_deck_path(cur: Any, name: str, preset_id: int | None, lang: str | None = None) -> int:
+    """Garante que o baralho ``A::B::C`` e todos os ancestrais existam; devolve o id do último.
+
+    Args:
+        cur: Cursor aberto.
+        name: Nome completo com ``::`` separando os níveis.
+        preset_id: Preset para os baralhos criados agora (``None`` usa o Padrão).
+        lang: Idioma para o baralho final (os ancestrais criados herdam o mesmo).
+
+    Returns:
+        O id do baralho final.
+    """
+    parts = [p.strip() for p in name.split("::")]
+    parent_id: int | None = None
+    deck_id = 0
+    for depth in range(1, len(parts) + 1):
+        full = "::".join(parts[:depth])
+        cur.execute("SELECT id, deleted_at, preset_id FROM anki_decks WHERE name = %s", (full,))
+        row = cur.fetchone()
+        if row:
+            deck_id = row["id"]
+            if row["deleted_at"] is not None:  # baralho apagado volta à vida em vez de duplicar o nome
+                cur.execute(
+                    "UPDATE anki_decks SET deleted_at = NULL, parent_id = %s, updated_at = NOW() WHERE id = %s",
+                    (parent_id, deck_id),
+                )
+        else:
+            cur.execute(
+                "INSERT INTO anki_decks (name, parent_id, preset_id, lang) VALUES (%s, %s, %s, %s) RETURNING id",
+                (full, parent_id, preset_id or _default_preset_id(cur), lang),
+            )
+            deck_id = cur.fetchone()["id"]
+        parent_id = deck_id
+    return deck_id
+
+
+def _valid_deck_name(name: Any) -> str:
+    """Valida o nome do baralho (sem níveis vazios) e devolve a forma normalizada."""
+    text = str(name or "").strip()
+    parts = [p.strip() for p in text.split("::")]
+    if not text or any(not p for p in parts):
+        raise ValueError("Nome de baralho inválido: não pode ter partes vazias.")
+    return "::".join(parts)
+
+
+def create_deck(name: str, preset_id: int | None = None, lang: str | None = None, description_md: str = "") -> dict:
+    """Criar um baralho (e os ancestrais ``Pai::Filho`` que faltarem).
+
+    Args:
+        name: Nome completo, ex.: ``"Japonês::Kaishi 1.5k"``.
+        preset_id: Preset do baralho (padrão: ``Padrão``).
+        lang: Idioma (``ja``, ``en``...), usado em tipografia e TTS.
+        description_md: Descrição em Markdown.
+
+    Returns:
+        ``{"status": "ok", "deck": {...}}`` ou erro.
+    """
+    try:
+        clean = _valid_deck_name(name)
+    except ValueError as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        if preset_id is not None:
+            cur.execute("SELECT 1 FROM anki_deck_presets WHERE id = %s", (preset_id,))
+            if not cur.fetchone():
+                return _err("Preset não encontrado.")
+        cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (clean,))
+        if cur.fetchone():
+            return _err("Já existe um baralho com esse nome.")
+        deck_id = _ensure_deck_path(cur, clean, preset_id, lang)
+        extra = {"preset_id": preset_id} if preset_id else {}
+        row = _update_row(cur, "anki_decks", deck_id, {**extra, "lang": lang, "description_md": description_md or ""})
+        return {"status": "ok", "deck": _ser(row)}
+
+
+def list_decks(now: datetime | None = None) -> dict:
+    """Listar baralhos com contagens simples (total, novos, em aprendizado e revisões de hoje).
+
+    Args:
+        now: Instante de referência (padrão: agora).
+
+    Returns:
+        ``{"status": "ok", "decks": [...]}`` ordenados por nome (a árvore sai da hierarquia ``::``).
+    """
+    moment = _now(now)
+    with _cursor() as cur:
+        rollover = _config(cur)["rollover_hour"]
+        limit_at = sch.next_rollover(moment, rollover)
+        cur.execute(
+            """
+            SELECT d.*,
+                   COUNT(c.id)                                                         AS card_count,
+                   COUNT(c.id) FILTER (WHERE c.queue = 'new')                          AS new_count,
+                   COUNT(c.id) FILTER (WHERE c.queue IN ('learn', 'day_learn'))        AS learning_count,
+                   COUNT(c.id) FILTER (WHERE c.queue = 'review' AND c.due_at < %s)     AS review_due_count
+              FROM anki_decks d
+              LEFT JOIN anki_cards c ON c.deck_id = d.id AND c.deleted_at IS NULL
+             WHERE d.deleted_at IS NULL
+             GROUP BY d.id
+             ORDER BY d.name
+            """,
+            (limit_at,),
+        )
+        return {"status": "ok", "decks": _ser(cur.fetchall())}
+
+
+def get_deck(deck_id: int) -> dict:
+    """Ler um baralho.
+
+    Args:
+        deck_id: ID do baralho.
+
+    Returns:
+        ``{"status": "ok", "deck": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
+        row = cur.fetchone()
+        return {"status": "ok", "deck": _ser(row)} if row else _err("Baralho não encontrado.")
+
+
+def update_deck(deck_id: int, name: str | None = None, **changes: Any) -> dict:
+    """Atualizar um baralho; renomear/mover também ajusta os descendentes (``Pai::Filho``).
+
+    Args:
+        deck_id: ID do baralho.
+        name: Novo nome completo (opcional).
+        **changes: ``preset_id``, ``lang``, ``description_md``, ``rag_indexed``, ``collapsed``.
+
+    Returns:
+        ``{"status": "ok", "deck": {...}}`` ou erro.
+    """
+    try:
+        values = _validated(changes, _DECK_RULES)
+        new_name = _valid_deck_name(name) if name is not None else None
+    except ValueError as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_decks WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (deck_id,))
+        deck = cur.fetchone()
+        if not deck:
+            return _err("Baralho não encontrado.")
+        if "preset_id" in values:
+            cur.execute("SELECT 1 FROM anki_deck_presets WHERE id = %s", (values["preset_id"],))
+            if not cur.fetchone():
+                return _err("Preset não encontrado.")
+        if new_name and new_name != deck["name"]:
+            if new_name.startswith(deck["name"] + "::"):
+                return _err("Um baralho não pode ser movido para dentro dele mesmo.")
+            cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (new_name,))
+            if cur.fetchone():
+                return _err("Já existe um baralho com esse nome.")
+            parent_name = "::".join(new_name.split("::")[:-1])
+            parent_id = _ensure_deck_path(cur, parent_name, deck["preset_id"]) if parent_name else None
+            old = deck["name"]
+            # Descendentes trocam só o prefixo do nome; a ligação com o pai deles não muda.
+            cur.execute(
+                """
+                UPDATE anki_decks
+                   SET name = %s || substr(name, %s), updated_at = NOW()
+                 WHERE starts_with(name, %s) AND id <> %s
+                """,
+                (new_name + "::", len(old) + 3, old + "::", deck_id),
+            )
+            values.update({"name": new_name, "parent_id": parent_id})
+        row = _update_row(cur, "anki_decks", deck_id, values)
+        return {"status": "ok", "deck": _ser(row)}
+
+
+def delete_deck(deck_id: int) -> dict:
+    """Apagar um baralho e seus descendentes (os cards vão junto, de forma recuperável: ``deleted_at``).
+
+    Args:
+        deck_id: ID do baralho.
+
+    Returns:
+        ``{"status": "ok", "decks": n, "cards": m}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT name FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
+        row = cur.fetchone()
+        if not row:
+            return _err("Baralho não encontrado.")
+        cur.execute(
+            "SELECT id FROM anki_decks WHERE deleted_at IS NULL AND (id = %s OR starts_with(name, %s))",
+            (deck_id, row["name"] + "::"),
+        )
+        ids = [r["id"] for r in cur.fetchall()]
+        cur.execute(
+            "UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE deck_id = ANY(%s) AND deleted_at IS NULL",
+            (ids,),
+        )
+        cards = cur.rowcount
+        cur.execute("UPDATE anki_decks SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (ids,))
+        return {"status": "ok", "decks": len(ids), "cards": cards}
+
+
+def set_deck_override(deck_id: int, new_today: int | None = None, reviews_today: int | None = None,
+                      now: datetime | None = None) -> dict:
+    """Definir o limite "só hoje" de novos/revisões (vale apenas no dia de estudo atual).
+
+    Args:
+        deck_id: ID do baralho.
+        new_today: Limite de novos só para hoje (``None`` remove).
+        reviews_today: Limite de revisões só para hoje (``None`` remove).
+        now: Instante de referência.
+
+    Returns:
+        ``{"status": "ok", "deck": {...}}`` ou erro.
+    """
+    try:
+        if new_today is not None:
+            new_today = _int_between(new_today, 0, 100_000, "O limite de hoje precisa ser um inteiro maior ou igual a 0.")
+        if reviews_today is not None:
+            reviews_today = _int_between(reviews_today, 0, 100_000, "O limite de hoje precisa ser um inteiro maior ou igual a 0.")
+    except ValueError as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        today = sch.study_day(_now(now), _config(cur)["rollover_hour"])
+        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
+        if not cur.fetchone():
+            return _err("Baralho não encontrado.")
+        row = _update_row(cur, "anki_decks", deck_id, {
+            "today_new_override": new_today,
+            "today_rev_override": reviews_today,
+            "override_date": today if (new_today is not None or reviews_today is not None) else None,
+        })
+        return {"status": "ok", "deck": _ser(row)}
+
+
+# ── tipos de nota ────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _norm_fields(fields: Any) -> list[dict]:
+    """Normaliza a lista de campos (aceita nomes simples ou dicionários) e rejeita nomes repetidos."""
+    if not isinstance(fields, (list, tuple)) or not fields:
+        raise ValueError("O tipo de nota precisa de ao menos um campo.")
+    out: list[dict] = []
+    for i, f in enumerate(fields):
+        name = _non_empty(f.get("name") if isinstance(f, Mapping) else f, "Campo sem nome.")
+        base = dict(f) if isinstance(f, Mapping) else {}
+        out.append({"ord": i, "name": name, "sticky": bool(base.get("sticky", False)), "rtl": bool(base.get("rtl", False))})
+    if len({f["name"] for f in out}) != len(out):
+        raise ValueError("Há campos com o mesmo nome.")
+    return out
+
+
+def _norm_templates(templates: Any) -> list[dict]:
+    """Normaliza os templates (``name``, ``qfmt`` e ``afmt`` obrigatórios)."""
+    if not isinstance(templates, (list, tuple)) or not templates:
+        raise ValueError("O tipo de nota precisa de ao menos um template.")
+    out: list[dict] = []
+    for i, t in enumerate(templates):
+        if not isinstance(t, Mapping) or not str(t.get("qfmt", "")).strip():
+            raise ValueError("Todo template precisa de frente (qfmt).")
+        out.append({"ord": i, "name": str(t.get("name") or f"Cartão {i + 1}"), "qfmt": str(t["qfmt"]), "afmt": str(t.get("afmt", ""))})
+    return out
+
+
+def list_notetypes() -> dict:
+    """Listar os tipos de nota (NoteTypes) ativos.
+
+    Returns:
+        ``{"status": "ok", "notetypes": [...]}`` com a contagem de notas de cada um.
+    """
+    with _cursor() as cur:
+        cur.execute(
+            """
+            SELECT t.*, (SELECT COUNT(*) FROM anki_notes n WHERE n.notetype_id = t.id AND n.deleted_at IS NULL) AS note_count
+              FROM anki_notetypes t WHERE t.deleted_at IS NULL ORDER BY t.name
+            """
+        )
+        return {"status": "ok", "notetypes": _ser(cur.fetchall())}
+
+
+def get_notetype(notetype_id: int) -> dict:
+    """Ler um tipo de nota.
+
+    Args:
+        notetype_id: ID do tipo de nota.
+
+    Returns:
+        ``{"status": "ok", "notetype": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
+        row = cur.fetchone()
+        return {"status": "ok", "notetype": _ser(row)} if row else _err("Tipo de nota não encontrado.")
+
+
+def create_notetype(name: str, fields: list, templates: list, kind: str = "standard", css: str = "",
+                    lang: str | None = None, sort_field_idx: int = 0) -> dict:
+    """Criar um tipo de nota.
+
+    Args:
+        name: Nome do tipo.
+        fields: Campos (nomes ou dicionários com ``name``/``sticky``/``rtl``).
+        templates: Templates com ``name``, ``qfmt`` e ``afmt``.
+        kind: ``standard``, ``cloze`` ou ``image_occlusion``.
+        css: CSS compartilhado dos cards.
+        lang: Idioma padrão.
+        sort_field_idx: Posição do campo usado para ordenar/detectar duplicata.
+
+    Returns:
+        ``{"status": "ok", "notetype": {...}}`` ou erro de validação.
+    """
+    try:
+        clean_name = _non_empty(name, "Dê um nome ao tipo de nota.")
+        norm_fields = _norm_fields(fields)
+        norm_templates = _norm_templates(templates)
+        if kind not in ("standard", "cloze", "image_occlusion"):
+            raise ValueError("Tipo inválido: use standard, cloze ou image_occlusion.")
+        if not 0 <= int(sort_field_idx) < len(norm_fields):
+            raise ValueError("O campo de ordenação não existe neste tipo de nota.")
+    except (ValueError, TypeError) as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO anki_notetypes (name, kind, lang, fields, templates, css, sort_field_idx)
+            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *
+            """,
+            (clean_name, kind, lang, psycopg2.extras.Json(norm_fields), psycopg2.extras.Json(norm_templates), css or "", int(sort_field_idx)),
+        )
+        return {"status": "ok", "notetype": _ser(cur.fetchone())}
+
+
+def update_notetype(notetype_id: int, **changes: Any) -> dict:
+    """Atualizar nome, CSS, idioma, campos ou templates de um tipo de nota.
+
+    Os campos só podem ser **acrescentados** ou **renomeados na mesma posição**; remover um campo
+    que já tem conteúdo é perigoso e exige proposta com aprovação (fase posterior).
+
+    Args:
+        notetype_id: ID do tipo de nota.
+        **changes: ``name``, ``css``, ``lang``, ``fields``, ``templates``, ``sort_field_idx``.
+
+    Returns:
+        ``{"status": "ok", "notetype": {...}}`` ou erro.
+    """
+    allowed = {"name", "css", "lang", "fields", "templates", "sort_field_idx"}
+    unknown = sorted(set(changes) - allowed)
+    if unknown:
+        return _err(f"Campo(s) não permitido(s): {', '.join(unknown)}.")
+    try:
+        values: dict[str, Any] = {}
+        if "name" in changes:
+            values["name"] = _non_empty(changes["name"], "Dê um nome ao tipo de nota.")
+        if "css" in changes:
+            values["css"] = str(changes["css"] or "")
+        if "lang" in changes:
+            values["lang"] = changes["lang"] or None
+        if "fields" in changes:
+            values["fields"] = psycopg2.extras.Json(_norm_fields(changes["fields"]))
+        if "templates" in changes:
+            values["templates"] = psycopg2.extras.Json(_norm_templates(changes["templates"]))
+        if "sort_field_idx" in changes:
+            values["sort_field_idx"] = int(changes["sort_field_idx"])
+    except (ValueError, TypeError) as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (notetype_id,))
+        current = cur.fetchone()
+        if not current:
+            return _err("Tipo de nota não encontrado.")
+        if "fields" in changes:
+            old_count = len(current["fields"])
+            new_fields = _norm_fields(changes["fields"])
+            if len(new_fields) < old_count:
+                return _err("Remover campos exige proposta com aprovação; aqui só dá para acrescentar ou renomear.")
+        if "sort_field_idx" in values:
+            total = len(_norm_fields(changes["fields"])) if "fields" in changes else len(current["fields"])
+            if not 0 <= values["sort_field_idx"] < total:
+                return _err("O campo de ordenação não existe neste tipo de nota.")
+        row = _update_row(cur, "anki_notetypes", notetype_id, values)
+        return {"status": "ok", "notetype": _ser(row)}
+
+
+def delete_notetype(notetype_id: int) -> dict:
+    """Apagar (de forma recuperável) um tipo de nota que nenhuma nota usa.
+
+    Args:
+        notetype_id: ID do tipo de nota.
+
+    Returns:
+        ``{"status": "ok"}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT 1 FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
+        if not cur.fetchone():
+            return _err("Tipo de nota não encontrado.")
+        cur.execute("SELECT COUNT(*) AS n FROM anki_notes WHERE notetype_id = %s AND deleted_at IS NULL", (notetype_id,))
+        if cur.fetchone()["n"]:
+            return _err("Há notas usando este tipo. Mova ou apague as notas antes.")
+        cur.execute("UPDATE anki_notetypes SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s", (notetype_id,))
+        return {"status": "ok"}
+
+
+# ── notas ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+_TAG_RE = re.compile(r"<[^>]*>")
+_SOUND_RE = re.compile(r"\[sound:[^\]]*\]")
+_CLOZE_RE = re.compile(r"\{\{c(\d+)::")
+_TEMPLATE_TOKEN_RE = re.compile(r"\{\{([^{}]+)\}\}")
+
+
+def _strip_html(text: str) -> str:
+    """Texto puro de um campo: sem tags, sem ``[sound:...]``, com entidades convertidas."""
+    return html.unescape(_SOUND_RE.sub("", _TAG_RE.sub(" ", text or ""))).strip()
+
+
+def _checksum(first_field: str) -> int:
+    """Checksum de 32 bits do campo de ordenação (mesma ideia do Anki, usado p/ achar duplicatas)."""
+    return int(hashlib.sha1(_strip_html(first_field).encode("utf-8")).hexdigest()[:8], 16)
+
+
+def _card_ords(notetype: Mapping[str, Any], fields: Mapping[str, str]) -> list[int]:
+    """Decide quais cards (posições de template) uma nota deve ter.
+
+    * ``cloze`` / ``image_occlusion``: um card por número de lacuna ``{{cN::...}}`` (``ord = N - 1``).
+    * ``standard``: um card por template cuja frente referencia ao menos um campo preenchido.
+    """
+    if notetype["kind"] in ("cloze", "image_occlusion"):
+        numbers = {int(n) for value in fields.values() for n in _CLOZE_RE.findall(value or "")}
+        return sorted(n - 1 for n in numbers if n >= 1)
+    names = {f["name"] for f in notetype["fields"]}
+    ords: list[int] = []
+    for template in notetype["templates"]:
+        referenced: set[str] = set()
+        for token in _TEMPLATE_TOKEN_RE.findall(template["qfmt"]):
+            clean = token.strip().lstrip("#^/")
+            referenced.add(clean.split(":")[-1].strip())
+        used = referenced & names
+        # Sem nenhum campo referenciado (template estático), o card sempre existe.
+        if not used or any(_strip_html(fields.get(n, "")) for n in used):
+            ords.append(int(template["ord"]))
+    return ords
+
+
+def _derive(notetype: Mapping[str, Any], fields: Mapping[str, str], kurisu_notes: str) -> dict:
+    """Campos calculados da nota: texto de ordenação, checksum e texto de busca."""
+    ordered = [f["name"] for f in notetype["fields"]]
+    sort_name = ordered[notetype["sort_field_idx"]] if notetype["sort_field_idx"] < len(ordered) else ordered[0]
+    sort_text = _strip_html(fields.get(sort_name, ""))
+    search = " ".join(filter(None, [_strip_html(fields.get(n, "")) for n in ordered] + [_strip_html(kurisu_notes)]))
+    return {"sort_field": sort_text, "checksum": _checksum(fields.get(sort_name, "")), "search_text": search}
+
+
+def _clean_fields(notetype: Mapping[str, Any], fields: Any) -> dict[str, str]:
+    """Valida os campos informados contra o tipo de nota e completa os que faltam com texto vazio."""
+    if not isinstance(fields, Mapping):
+        raise ValueError("Os campos da nota precisam ser um dicionário nome → conteúdo.")
+    names = [f["name"] for f in notetype["fields"]]
+    unknown = sorted(set(fields) - set(names))
+    if unknown:
+        raise ValueError(f"Campo(s) inexistente(s) neste tipo de nota: {', '.join(unknown)}.")
+    return {n: str(fields.get(n, "") or "") for n in names}
+
+
+def _clean_tags(tags: Any) -> list[str]:
+    """Normaliza etiquetas: sem espaços internos, sem repetidas, na ordem original."""
+    if tags is None:
+        return []
+    if not isinstance(tags, (list, tuple)):
+        raise ValueError("As etiquetas precisam ser uma lista.")
+    out: list[str] = []
+    for tag in tags:
+        text = re.sub(r"\s+", "_", str(tag).strip())
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _note_cards(cur: Any, note_id: int) -> list[dict]:
+    """Cards ativos de uma nota, em ordem de template."""
+    cur.execute("SELECT * FROM anki_cards WHERE note_id = %s AND deleted_at IS NULL ORDER BY template_ord", (note_id,))
+    return cur.fetchall()
+
+
+def _insert_cards(cur: Any, note_id: int, deck_id: int, ords: list[int]) -> None:
+    """Cria os cards que ainda não existem para a nota (``ON CONFLICT`` protege contra repetição)."""
+    cur.execute("SELECT COALESCE(MAX(due_order), 0) AS m FROM anki_cards WHERE deck_id = %s", (deck_id,))
+    order = cur.fetchone()["m"]
+    for ord_ in ords:
+        order += 1
+        cur.execute(
+            """
+            INSERT INTO anki_cards (note_id, template_ord, deck_id, queue, due_order)
+            VALUES (%s, %s, %s, 'new', %s)
+            ON CONFLICT (note_id, template_ord) DO UPDATE SET deleted_at = NULL, updated_at = NOW()
+                WHERE anki_cards.deleted_at IS NOT NULL
+            """,
+            (note_id, ord_, deck_id, order),
+        )
+
+
+def _full_note(cur: Any, note_id: int) -> dict | None:
+    """Nota completa com seus cards, ou ``None``."""
+    cur.execute("SELECT * FROM anki_notes WHERE id = %s AND deleted_at IS NULL", (note_id,))
+    note = cur.fetchone()
+    if not note:
+        return None
+    note = dict(note)
+    note["cards"] = _note_cards(cur, note_id)
+    return _ser(note)
+
+
+def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None = None, guid: str | None = None,
+                source_ref: dict | None = None, kurisu_notes: str = "") -> dict:
+    """Criar uma nota e os cards que o tipo de nota pede.
+
+    Args:
+        notetype_id: Tipo de nota.
+        fields: ``{nome_do_campo: conteúdo}`` (campos ausentes ficam vazios).
+        deck_id: Baralho dos cards.
+        tags: Etiquetas.
+        guid: Identificador global (importações preservam o original; padrão: aleatório).
+        source_ref: De onde veio (ex.: ponte Caderno/Violet), em JSON.
+        kurisu_notes: Bloco ``Kurisu Notes`` (explicações/mnemônicos em PT-BR).
+
+    Returns:
+        ``{"status": "ok", "note": {..., "cards": [...]}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
+        notetype = cur.fetchone()
+        if not notetype:
+            return _err("Tipo de nota não encontrado.")
+        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered", (deck_id,))
+        if not cur.fetchone():
+            return _err("Baralho não encontrado (baralhos filtrados não recebem notas).")
+        try:
+            clean = _clean_fields(notetype, fields)
+            clean_tags = _clean_tags(tags)
+        except ValueError as exc:
+            return _err(str(exc))
+        ords = _card_ords(notetype, clean)
+        if not ords:
+            msg = "Esse tipo de nota precisa de ao menos uma lacuna {{c1::...}}." if notetype["kind"] != "standard" \
+                else "Preencha ao menos o campo da frente para gerar um card."
+            return _err(msg)
+        derived = _derive(notetype, clean, kurisu_notes)
+        cur.execute(
+            """
+            INSERT INTO anki_notes (guid, notetype_id, fields, kurisu_notes, sort_field, checksum, tags, source_ref, search_text)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (guid) DO NOTHING RETURNING id
+            """,
+            (guid or secrets.token_urlsafe(9), notetype_id, psycopg2.extras.Json(clean), kurisu_notes or "",
+             derived["sort_field"], derived["checksum"], clean_tags,
+             psycopg2.extras.Json(source_ref) if source_ref is not None else None, derived["search_text"]),
+        )
+        row = cur.fetchone()
+        if not row:
+            return _err("Já existe uma nota com esse guid.")
+        _insert_cards(cur, row["id"], deck_id, ords)
+        return {"status": "ok", "note": _full_note(cur, row["id"])}
+
+
+def get_note(note_id: int) -> dict:
+    """Ler uma nota com seus cards.
+
+    Args:
+        note_id: ID da nota.
+
+    Returns:
+        ``{"status": "ok", "note": {..., "cards": [...]}}`` ou erro.
+    """
+    with _cursor() as cur:
+        note = _full_note(cur, note_id)
+        return {"status": "ok", "note": note} if note else _err("Nota não encontrada.")
+
+
+def _subtree_ids(cur: Any, deck_id: int) -> list[int]:
+    """IDs do baralho e de todos os descendentes (pelo prefixo do nome ``Pai::``)."""
+    cur.execute("SELECT name FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
+    row = cur.fetchone()
+    if not row:
+        return []
+    cur.execute(
+        "SELECT id FROM anki_decks WHERE deleted_at IS NULL AND (id = %s OR starts_with(name, %s))",
+        (deck_id, row["name"] + "::"),
+    )
+    return [r["id"] for r in cur.fetchall()]
+
+
+def list_notes(deck_id: int | None = None, tag: str | None = None, q: str | None = None,
+               limit: int = 50, offset: int = 0) -> dict:
+    """Listar notas com filtro por baralho (inclui filhos), etiqueta e texto.
+
+    Args:
+        deck_id: Só notas com card nesse baralho ou nos filhos.
+        tag: Só notas com essa etiqueta.
+        q: Texto contido na busca (sem diferenciar maiúsculas).
+        limit: Máximo por página (1 a 200).
+        offset: Quantas pular.
+
+    Returns:
+        ``{"status": "ok", "notes": [...], "total": n}``.
+    """
+    limit = max(1, min(int(limit), 200))
+    offset = max(0, int(offset))
+    where = ["n.deleted_at IS NULL"]
+    params: list[Any] = []
+    with _cursor() as cur:
+        if deck_id is not None:
+            ids = _subtree_ids(cur, deck_id)
+            where.append("EXISTS (SELECT 1 FROM anki_cards c WHERE c.note_id = n.id AND c.deleted_at IS NULL AND c.deck_id = ANY(%s))")
+            params.append(ids)
+        if tag:
+            where.append("%s = ANY(n.tags)")
+            params.append(tag)
+        if q:
+            # Escapa % e _ para o texto do usuário valer literalmente dentro do ILIKE.
+            where.append("n.search_text ILIKE %s ESCAPE '\\'")
+            params.append("%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        clause = sql.SQL(" AND ").join(sql.SQL(w) for w in where)
+        cur.execute(sql.SQL("SELECT COUNT(*) AS n FROM anki_notes n WHERE {}").format(clause), params)
+        total = cur.fetchone()["n"]
+        cur.execute(
+            sql.SQL("SELECT n.* FROM anki_notes n WHERE {} ORDER BY n.id LIMIT %s OFFSET %s").format(clause),
+            [*params, limit, offset],
+        )
+        return {"status": "ok", "notes": _ser(cur.fetchall()), "total": total}
+
+
+def update_note(note_id: int, fields: dict | None = None, tags: list | None = None,
+                kurisu_notes: str | None = None) -> dict:
+    """Atualizar campos, etiquetas ou ``Kurisu Notes`` de uma nota (e criar cards novos se couber).
+
+    Args:
+        note_id: ID da nota.
+        fields: Campos a trocar (os não citados ficam como estão).
+        tags: Nova lista completa de etiquetas.
+        kurisu_notes: Novo bloco ``Kurisu Notes``.
+
+    Returns:
+        ``{"status": "ok", "note": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_notes WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (note_id,))
+        note = cur.fetchone()
+        if not note:
+            return _err("Nota não encontrada.")
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s", (note["notetype_id"],))
+        notetype = cur.fetchone()
+        try:
+            merged = _clean_fields(notetype, {**note["fields"], **(fields or {})})
+            new_tags = _clean_tags(tags) if tags is not None else None
+        except ValueError as exc:
+            return _err(str(exc))
+        notes_text = note["kurisu_notes"] if kurisu_notes is None else kurisu_notes
+        derived = _derive(notetype, merged, notes_text)
+        values: dict[str, Any] = {
+            "fields": psycopg2.extras.Json(merged), "kurisu_notes": notes_text,
+            "sort_field": derived["sort_field"], "checksum": derived["checksum"], "search_text": derived["search_text"],
+        }
+        if new_tags is not None:
+            values["tags"] = new_tags
+        _update_row(cur, "anki_notes", note_id, values)
+        existing = _note_cards(cur, note_id)
+        if existing:
+            known = {c["template_ord"] for c in existing}
+            missing = [o for o in _card_ords(notetype, merged) if o not in known]
+            if missing:
+                _insert_cards(cur, note_id, existing[0]["deck_id"], missing)
+        return {"status": "ok", "note": _full_note(cur, note_id)}
+
+
+def delete_note(note_id: int) -> dict:
+    """Apagar uma nota e seus cards (recuperável: ``deleted_at``; o histórico de revisões fica).
+
+    Args:
+        note_id: ID da nota.
+
+    Returns:
+        ``{"status": "ok", "cards": n}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("UPDATE anki_notes SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s AND deleted_at IS NULL RETURNING id", (note_id,))
+        if not cur.fetchone():
+            return _err("Nota não encontrada.")
+        cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE note_id = %s AND deleted_at IS NULL", (note_id,))
+        return {"status": "ok", "cards": cur.rowcount}
+
+
+# ── cards (operações diretas) ────────────────────────────────────────────────────────────────────────────────
+
+
+def get_card(card_id: int) -> dict:
+    """Ler um card (com os campos da nota).
+
+    Args:
+        card_id: ID do card.
+
+    Returns:
+        ``{"status": "ok", "card": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.*, n.fields AS note_fields, n.tags AS note_tags, n.notetype_id, n.kurisu_notes
+              FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id
+             WHERE c.id = %s AND c.deleted_at IS NULL
+            """,
+            (card_id,),
+        )
+        row = cur.fetchone()
+        return {"status": "ok", "card": _ser(row)} if row else _err("Card não encontrado.")
+
+
+def list_cards(deck_id: int | None = None, queue: str | None = None, limit: int = 100, offset: int = 0) -> dict:
+    """Listar cards por baralho (com filhos) e/ou fila.
+
+    Args:
+        deck_id: Baralho (inclui descendentes).
+        queue: Uma das filas válidas (``new``, ``learn``, ``review``...).
+        limit: Máximo por página (1 a 500).
+        offset: Quantos pular.
+
+    Returns:
+        ``{"status": "ok", "cards": [...], "total": n}``.
+    """
+    if queue is not None and queue not in ("new", "learn", "review", "day_learn", "suspended", "user_buried", "sched_buried"):
+        return _err("Fila inválida.")
+    limit = max(1, min(int(limit), 500))
+    offset = max(0, int(offset))
+    where = ["deleted_at IS NULL"]
+    params: list[Any] = []
+    with _cursor() as cur:
+        if deck_id is not None:
+            where.append("deck_id = ANY(%s)")
+            params.append(_subtree_ids(cur, deck_id))
+        if queue:
+            where.append("queue = %s")
+            params.append(queue)
+        clause = sql.SQL(" AND ").join(sql.SQL(w) for w in where)
+        cur.execute(sql.SQL("SELECT COUNT(*) AS n FROM anki_cards WHERE {}").format(clause), params)
+        total = cur.fetchone()["n"]
+        cur.execute(
+            sql.SQL("SELECT * FROM anki_cards WHERE {} ORDER BY id LIMIT %s OFFSET %s").format(clause),
+            [*params, limit, offset],
+        )
+        return {"status": "ok", "cards": _ser(cur.fetchall()), "total": total}
+
+
+def suspend_card(card_id: int, suspended: bool = True) -> dict:
+    """Suspender um card (ele sai da fila) ou reativá-lo.
+
+    Args:
+        card_id: ID do card.
+        suspended: ``True`` suspende; ``False`` volta para a fila de origem.
+
+    Returns:
+        ``{"status": "ok", "card": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT queue, prev_queue FROM anki_cards WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (card_id,))
+        card = cur.fetchone()
+        if not card:
+            return _err("Card não encontrado.")
+        if suspended and card["queue"] != "suspended":
+            values = {"queue": "suspended", "prev_queue": card["queue"]}
+        elif not suspended and card["queue"] == "suspended":
+            values = {"queue": card["prev_queue"] or "new", "prev_queue": None}
+        else:
+            values = {}
+        row = _update_row(cur, "anki_cards", card_id, values)
+        return {"status": "ok", "card": _ser(row)}
+
+
+def bury_card(card_id: int, buried: bool = True) -> dict:
+    """Enterrar um card até a próxima virada do dia (ou desenterrar).
+
+    Args:
+        card_id: ID do card.
+        buried: ``True`` enterra; ``False`` devolve à fila.
+
+    Returns:
+        ``{"status": "ok", "card": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT queue, prev_queue FROM anki_cards WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (card_id,))
+        card = cur.fetchone()
+        if not card:
+            return _err("Card não encontrado.")
+        if buried and card["queue"] in _ANSWERABLE:
+            values = {"queue": "user_buried", "prev_queue": card["queue"]}
+        elif not buried and card["queue"] in ("user_buried", "sched_buried"):
+            values = {"queue": card["prev_queue"] or "new", "prev_queue": None, "buried_until_day": None}
+        else:
+            values = {}
+        row = _update_row(cur, "anki_cards", card_id, values)
+        return {"status": "ok", "card": _ser(row)}
+
+
+def set_card_flag(card_id: int, flag: int) -> dict:
+    """Definir a bandeira de cor do card (0 = nenhuma, 1 a 7 = cores).
+
+    Args:
+        card_id: ID do card.
+        flag: Número de 0 a 7.
+
+    Returns:
+        ``{"status": "ok", "card": {...}}`` ou erro.
+    """
+    try:
+        value = _int_between(flag, 0, 7, "A bandeira precisa ser um número de 0 a 7.")
+    except ValueError as exc:
+        return _err(str(exc))
+    with _cursor() as cur:
+        row = _update_row(cur, "anki_cards", card_id, {"flag": value})
+        return {"status": "ok", "card": _ser(row)} if row else _err("Card não encontrado.")
+
+
+def move_card(card_id: int, deck_id: int) -> dict:
+    """Mover um card para outro baralho.
+
+    Args:
+        card_id: ID do card.
+        deck_id: Baralho de destino.
+
+    Returns:
+        ``{"status": "ok", "card": {...}}`` ou erro.
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered", (deck_id,))
+        if not cur.fetchone():
+            return _err("Baralho de destino não encontrado.")
+        row = _update_row(cur, "anki_cards", card_id, {"deck_id": deck_id})
+        return {"status": "ok", "card": _ser(row)} if row else _err("Card não encontrado.")
+
+
+# ── fila de estudo ───────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _load_decks(cur: Any) -> dict[int, sch.DeckNode]:
+    """Carrega todos os baralhos ativos como nós do scheduler, já com o preset resolvido."""
+    cur.execute(
+        """
+        SELECT d.id AS deck_id, d.parent_id, d.today_new_override, d.today_rev_override, d.override_date, p.*
+          FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id
+         WHERE d.deleted_at IS NULL
+        """
+    )
+    nodes: dict[int, sch.DeckNode] = {}
+    for row in cur.fetchall():
+        nodes[row["deck_id"]] = sch.DeckNode(
+            id=row["deck_id"], parent_id=row["parent_id"], preset=sch.PresetConfig.from_row(row),
+            today_new_override=row["today_new_override"], today_rev_override=row["today_rev_override"],
+            override_date=row["override_date"],
+        )
+    return nodes
+
+
+def _studied_today(cur: Any, start: datetime, end: datetime) -> dict[int, sch.StudiedToday]:
+    """Conta, por baralho, os novos introduzidos e as revisões feitas na janela do dia de estudo."""
+    cur.execute(
+        """
+        SELECT r.deck_id,
+               COUNT(DISTINCT r.card_id) FILTER (
+                   WHERE NOT EXISTS (SELECT 1 FROM anki_revlog p
+                                      WHERE p.card_id = r.card_id AND p.undone_at IS NULL AND p.reviewed_at < %(start)s)
+               ) AS new_done,
+               COUNT(*) FILTER (WHERE r.review_type = 'review') AS reviews_done
+          FROM anki_revlog r
+         WHERE r.undone_at IS NULL AND r.reviewed_at >= %(start)s AND r.reviewed_at < %(end)s
+         GROUP BY r.deck_id
+        """,
+        {"start": start, "end": end},
+    )
+    return {r["deck_id"]: sch.StudiedToday(new=r["new_done"], reviews=r["reviews_done"]) for r in cur.fetchall()}
+
+
+def _unbury(cur: Any, today: date) -> int:
+    """Devolve à fila os cards enterrados pelo agendador cujo enterro já terminou."""
+    cur.execute(
+        """
+        UPDATE anki_cards
+           SET queue = COALESCE(prev_queue, 'new'), prev_queue = NULL, buried_until_day = NULL, buried_by_revlog_id = NULL,
+               updated_at = NOW()
+         WHERE queue = 'sched_buried' AND deleted_at IS NULL AND (buried_until_day IS NULL OR buried_until_day <= %s)
+        """,
+        (today,),
+    )
+    return cur.rowcount
+
+
+def _count_new(cur: Any, ids: list[int]) -> list[dict]:
+    """Quantos cards novos ativos cada baralho tem (limite máximo para alargar a leitura)."""
+    cur.execute(
+        "SELECT deck_id, COUNT(*) AS n FROM anki_cards WHERE queue = 'new' AND deleted_at IS NULL AND deck_id = ANY(%s) GROUP BY deck_id",
+        (ids,),
+    )
+    return cur.fetchall()
+
+
+def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50, now: datetime | None = None) -> dict:
+    """Montar a fila de estudo (Scheduler v3) com previsão dos botões.
+
+    Args:
+        deck_id: Baralho (e filhos) a estudar; ``None`` estuda tudo.
+        mode: ``normal``, ``low_energy`` (bloco curto e leve) ou ``recovery`` (retomada leve).
+        limit: Máximo de itens (1 a 200).
+        now: Instante de referência.
+
+    Returns:
+        ``{"status": "ok", "mode", "counts", "total_available", "items": [...]}``; cada item traz o
+        card, os campos da nota e ``buttons`` (rótulos de cada nota possível).
+    """
+    if mode not in sch.VALID_MODES:
+        return _err("Modo inválido: use normal, low_energy ou recovery.")
+    limit = max(1, min(int(limit), 200))
+    moment = _now(now)
+    with _cursor() as cur:
+        cfg = _config(cur)
+        rollover = cfg["rollover_hour"]
+        today = sch.study_day(moment, rollover)
+        decks = _load_decks(cur)
+        if deck_id is not None and deck_id not in decks:
+            return _err("Baralho não encontrado.")
+        ids = [d for d in decks if deck_id is None or deck_id in sch.deck_chain(d, decks)]
+        _unbury(cur, today)
+        horizon = sch.next_rollover(moment, rollover) + timedelta(minutes=cfg["learn_ahead_min"])
+        studied = _studied_today(cur, sch.study_day_start(today, rollover), sch.next_rollover(moment, rollover))
+        # 1) Aprendizado e revisões que já venceram: sem teto (o limite diário é aplicado pelo scheduler).
+        cur.execute(
+            """
+            SELECT * FROM anki_cards
+             WHERE deleted_at IS NULL AND deck_id = ANY(%s)
+               AND queue IN ('learn', 'day_learn', 'review') AND due_at < %s
+            """,
+            (ids, horizon),
+        )
+        rows = cur.fetchall()
+        # 2) Novos: leitura separada POR BARALHO, com tamanho proporcional ao orçamento de cada um.
+        #    Irmãos bloqueados (ex.: a revisão do mesmo note já está na fila) ocupam linhas da leitura sem
+        #    entrar na fila; por isso, se um baralho encheu a leitura e ainda não completou o orçamento,
+        #    alargamos só a leitura dele e remontamos — nunca truncamos atrás de irmãos bloqueados.
+        new_left, _ = sch.remaining_budgets(decks, studied, today)
+        budget = {d: min(new_left.get(x, 0) for x in sch.deck_chain(d, decks)) for d in ids}
+        scan = {d: (budget[d] * _NEW_SCAN_FACTOR + _NEW_SCAN_EXTRA if budget[d] > 0 else 0) for d in ids}
+        total_new = {r["deck_id"]: r["n"] for r in _count_new(cur, ids)}
+        while True:
+            cur.execute(
+                """
+                SELECT c.* FROM unnest(%s::bigint[], %s::int[]) AS d(deck_id, scan_limit)
+                  CROSS JOIN LATERAL (
+                        SELECT * FROM anki_cards
+                         WHERE deck_id = d.deck_id AND queue = 'new' AND deleted_at IS NULL
+                         ORDER BY due_order, id
+                         LIMIT d.scan_limit
+                  ) c
+                """,
+                (list(scan), list(scan.values())),
+            )
+            new_rows = cur.fetchall()
+            cards = [sch.CardState.from_row(r) for r in rows + new_rows]
+            # Mede quantos novos elegíveis a leitura rendeu SEMPRE no modo normal: nos modos leves o scheduler
+            # corta a lista no tamanho do bloco, o que faria parecer que o orçamento já foi atingido.
+            full = sch.build_queue(
+                cards, decks, now=moment, studied=studied, root_deck_id=deck_id, mode=sch.MODE_NORMAL, limit=None,
+                learn_ahead_min=cfg["learn_ahead_min"], rollover_hour=rollover,
+                low_energy_batch_size=cfg["low_energy_batch_size"], seed=int(today.toordinal()),
+            )
+            read = {}
+            for r in new_rows:
+                read[r["deck_id"]] = read.get(r["deck_id"], 0) + 1
+            taken = {}
+            for e in full.entries:
+                if e.kind == sch.KIND_NEW:
+                    taken[e.deck_id] = taken.get(e.deck_id, 0) + 1
+            short = [d for d in scan if scan[d] > 0 and read.get(d, 0) >= scan[d]
+                     and taken.get(d, 0) < budget[d] and scan[d] < total_new.get(d, 0)]
+            if not short:
+                break
+            for d in short:
+                scan[d] = min(scan[d] * _NEW_SCAN_FACTOR, total_new.get(d, scan[d]))
+        result = sch.build_queue(
+            cards, decks, now=moment, studied=studied, root_deck_id=deck_id, mode=mode, limit=limit,
+            learn_ahead_min=cfg["learn_ahead_min"], rollover_hour=rollover, low_energy_batch_size=cfg["low_energy_batch_size"],
+            seed=int(today.toordinal()),
+        )
+        by_id = {c.id: c for c in cards}
+        card_ids = [e.card_id for e in result.entries]
+        notes: dict[int, dict] = {}
+        if card_ids:
+            cur.execute(
+                """
+                SELECT c.id AS card_id, c.template_ord, n.id AS note_id, n.notetype_id, n.fields, n.tags, n.kurisu_notes
+                  FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id WHERE c.id = ANY(%s)
+                """,
+                (card_ids,),
+            )
+            notes = {r["card_id"]: r for r in cur.fetchall()}
+        items = []
+        for entry in result.entries:
+            card = by_id[entry.card_id]
+            info = notes.get(entry.card_id, {})
+            buttons = sch.preview_buttons(card, moment, decks[card.deck_id].preset,
+                                          two_button_mode=cfg["two_button_mode"], rollover_hour=rollover)
+            items.append(_ser({
+                "card_id": entry.card_id, "note_id": entry.note_id, "deck_id": entry.deck_id, "kind": entry.kind,
+                "template_ord": info.get("template_ord"), "notetype_id": info.get("notetype_id"),
+                "fields": info.get("fields"), "tags": info.get("tags"), "kurisu_notes": info.get("kurisu_notes"),
+                "buttons": {str(k): v for k, v in buttons.items()},
+            }))
+        return {"status": "ok", "mode": result.mode, "counts": result.counts,
+                "total_available": result.total_available, "items": items,
+                "show_intervals": cfg["show_intervals_on_buttons"], "two_button_mode": cfg["two_button_mode"]}
+
+
+def get_recovery_options(now: datetime | None = None) -> dict:
+    """Oferecer as 3 opções da Retomada Acolhedora (nada é alterado aqui).
+
+    Args:
+        now: Instante de referência.
+
+    Returns:
+        ``{"status": "ok", "options": [...], "has_backlog": bool}``. Não devolve contagem de dias
+        parados: só se existem revisões acumuladas para espalhar.
+    """
+    moment = _now(now)
+    with _cursor() as cur:
+        cfg = _config(cur)
+        start = sch.study_day_start(sch.study_day(moment, cfg["rollover_hour"]), cfg["rollover_hour"])
+        cur.execute("SELECT EXISTS (SELECT 1 FROM anki_cards WHERE queue = 'review' AND deleted_at IS NULL AND due_at < %s) AS b", (start,))
+        return {"status": "ok", "options": sch.recovery_options(cfg["low_energy_batch_size"]), "has_backlog": cur.fetchone()["b"]}
+
+
+# ── revisão e Undo ───────────────────────────────────────────────────────────────────────────────────────────
+
+# Colunas do card guardadas em state_before_json (tudo que uma resposta pode mexer).
+_CARD_STATE_COLS = ("queue", "prev_queue", "step_index", "due_at", "interval_days", "stability", "difficulty",
+                    "last_review_at", "reps", "lapses", "buried_until_day")
+# Colunas que o Undo confere para saber se o card ainda está exatamente como a revisão o deixou.
+_AFTER_COLS = ("queue", "due_at", "reps", "lapses", "flag", "deck_id")
+
+
+def _snapshot(row: Mapping[str, Any]) -> dict:
+    """Foto serializável das colunas de agendamento de um card."""
+    return {c: _ser(row.get(c)) for c in _CARD_STATE_COLS}
+
+
+def _after_snapshot(row: Mapping[str, Any]) -> dict:
+    """Foto serializável do estado pós-revisão que o Undo precisa reencontrar para agir com segurança."""
+    return {c: _ser(row.get(c)) for c in _AFTER_COLS}
+
+
+def _same_state(expected: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    """Compara o estado gravado com o atual (datas comparadas como instantes, não como texto)."""
+    for col in _AFTER_COLS:
+        want, got = expected.get(col), row.get(col)
+        if col == "due_at":
+            want = datetime.fromisoformat(want) if want else None
+        if want != got:
+            return False
+    return True
+
+
+def _lock_note_cards(cur: Any, note_id: int) -> list[dict]:
+    """Trava a nota e depois TODOS os cards dela em ordem de ``id`` (ordem fixa evita deadlock entre irmãos).
+
+    Toda operação que mexe em mais de um card da mesma nota (responder, desfazer) passa por aqui, então
+    duas transações disputando irmãos sempre pegam os travamentos na mesma sequência: nota → cards por id.
+    """
+    cur.execute("SELECT id FROM anki_notes WHERE id = %s FOR UPDATE", (note_id,))
+    cur.execute("SELECT * FROM anki_cards WHERE note_id = %s ORDER BY id FOR UPDATE", (note_id,))
+    return cur.fetchall()
+
+
+def _review_payload(card: Mapping[str, Any], log: Mapping[str, Any], leech: bool | None,
+                    buried: list[int], duplicate: bool) -> dict:
+    """Resposta padrão de ``record_review`` (a mesma forma para revisão nova e para replay válido)."""
+    return {
+        "status": "ok", "duplicate": duplicate, "idempotent_replay": duplicate, "revlog_id": log["id"], "client_rev_id": str(log["client_rev_id"]),
+        "card": _ser(card), "leech": leech, "buried_sibling_ids": buried,
+        "original": _ser({k: log.get(k) for k in ("rating", "review_type", "reviewed_at", "interval_days",
+                                                  "stability_after", "difficulty_after", "elapsed_days")}),
+    }
+
+
+def _replay(existing: Mapping[str, Any], card: Mapping[str, Any], card_id: int, rating: int) -> dict:
+    """Decide o que fazer quando o ``client_rev_id`` já existe no histórico.
+
+    Mesmo card e mesma nota → replay válido (devolve o resultado original). Qualquer outra combinação
+    é uma tentativa de reaproveitar o UUID para outra operação: ``conflict``, nunca ``ok``.
+    """
+    if existing["card_id"] != card_id or existing["rating"] != rating:
+        raise _Fail("Esse client_rev_id já foi usado em outra revisão (outro card ou outra nota).", "conflict")
+    saved = existing["state_before_json"] or {}
+    original_card = saved.get("after_card") or card  # snapshot de quando a revisão aconteceu
+    return _review_payload(original_card, existing, saved.get("leech"), saved.get("buried_sibling_ids", []), True)
+
+
+def record_review(card_id: int, rating: int | None = None, answer: str | None = None,
+                  client_rev_id: str | None = None, duration_ms: int = 0, now: datetime | None = None) -> dict:
+    """Registrar uma resposta de forma transacional (FSRS-6 + irmãos + leech + histórico).
+
+    Tudo acontece numa transação só: ou o card, o histórico, os irmãos enterrados e a etiqueta de
+    leech mudam juntos, ou nada muda. O ``client_rev_id`` identifica a **operação**: reenviar a mesma
+    (mesmo card e mesma nota) devolve o resultado original sem repetir nada; reaproveitar o UUID em
+    outro card ou com outra nota é ``conflict``. A inserção do histórico vem antes de qualquer
+    alteração e fica protegida por SAVEPOINT: se dois pedidos com o mesmo UUID chegarem juntos, o
+    perdedor desfaz só a tentativa dele e cai no mesmo tratamento de replay/conflito.
+
+    Args:
+        card_id: Card respondido.
+        rating: Nota 1 (Again), 2 (Hard), 3 (Good) ou 4 (Easy).
+        answer: Alternativa do Modo 2 botões: ``"errei"`` ou ``"lembrei"`` (use no lugar de ``rating``).
+        client_rev_id: UUID gerado pelo cliente (padrão: gerado aqui).
+        duration_ms: Tempo gasto na resposta, em milissegundos (gravado com teto de ``MAX_ANSWER_MS``).
+        now: Instante da resposta (revisões offline informam o momento real).
+
+    Returns:
+        ``{"status": "ok", "duplicate": bool, "revlog_id", "client_rev_id", "card", "leech",
+        "buried_sibling_ids", "original"}``, ``status="conflict"`` ou erro.
+    """
+    try:
+        if (rating is None) == (answer is None):
+            raise ValueError("Informe a nota (1 a 4) ou a resposta do modo 2 botões, não os dois.")
+        final_rating = sch.rating_from_two_button(answer) if answer is not None else int(rating)  # type: ignore[arg-type]
+        if final_rating not in (1, 2, 3, 4):
+            raise ValueError("A nota precisa ser 1, 2, 3 ou 4.")
+        duration = min(_int_between(duration_ms, 0, 2**31 - 1, "A duração precisa ser em milissegundos, maior ou igual a 0."),
+                       MAX_ANSWER_MS)
+    except (ValueError, TypeError) as exc:
+        return _err(str(exc))
+    try:
+        rev_id = str(uuid.UUID(str(client_rev_id))) if client_rev_id else str(uuid.uuid4())
+    except ValueError:
+        return _err("O client_rev_id precisa ser um UUID válido.")
+    moment = _now(now)
+    try:
+        with _cursor() as cur:
+            # Replay primeiro: o histórico é imutável e guarda o resultado original; por isso repetir o mesmo
+            # client_rev_id continua idempotente (e reaproveitar o UUID continua conflito) mesmo depois de a
+            # nota/card ser excluído. A gravação nova mais abaixo segue protegida por lock + SAVEPOINT.
+            cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
+            earlier = cur.fetchone()
+            if earlier:
+                cur.execute("SELECT * FROM anki_cards WHERE id = %s", (card_id,))
+                return _replay(earlier, cur.fetchone() or {"id": card_id}, card_id, final_rating)
+            # Sem filtro de exclusão: o card pode ter sido excluído entre a leitura acima e o lock abaixo,
+            # e nesse caso ainda precisamos do replay (ou do conflito) em vez de "Card não encontrado".
+            cur.execute("SELECT note_id FROM anki_cards WHERE id = %s", (card_id,))
+            probe = cur.fetchone()
+            if not probe:
+                raise _Fail("Card não encontrado.")
+            # Nota primeiro, cards por id depois: a mesma ordem do Undo (sem deadlock entre irmãos).
+            locked = _lock_note_cards(cur, probe["note_id"])
+            card = next((c for c in locked if c["id"] == card_id), None)
+            # Já com o lock: outra transação pode ter gravado este UUID e excluído a nota logo após a
+            # leitura inicial. O histórico decide (replay/conflito) ANTES de rejeitar card inativo.
+            cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
+            seen = cur.fetchone()
+            if seen:
+                return _replay(seen, card or {"id": card_id}, card_id, final_rating)
+            if card is None or card["deleted_at"] is not None:
+                raise _Fail("Card não encontrado.")
+            if card["queue"] not in _ANSWERABLE:
+                raise _Fail("Este card está suspenso ou enterrado. Reative-o para estudar.")
+
+            cfg = _config(cur)
+            rollover = cfg["rollover_hour"]
+            cur.execute("SELECT p.* FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id WHERE d.id = %s", (card["deck_id"],))
+            preset = sch.PresetConfig.from_row(cur.fetchone())
+            state = sch.CardState.from_row(card)
+            result = sch.answer_card(state, final_rating, moment, preset, rollover_hour=rollover)
+
+            new_queue, new_prev = result.queue, card["prev_queue"]
+            if result.leech and preset.leech_action == "suspend":
+                new_queue, new_prev = "suspended", result.queue  # etiqueta + suspende; prev_queue guarda a fila real
+
+            siblings = [sch.CardState.from_row(c) for c in locked if c["id"] != card_id and c["deleted_at"] is None]
+            to_bury = sch.siblings_to_bury(state, siblings, preset)
+            until = sch.study_day(moment, rollover) + timedelta(days=1)
+            cur.execute("SELECT tags FROM anki_notes WHERE id = %s", (card["note_id"],))
+            tag_added = result.leech and LEECH_TAG not in cur.fetchone()["tags"]
+
+            after_row = {**card, "queue": new_queue, "due_at": result.due_at, "reps": result.reps, "lapses": result.lapses}
+            saved = {
+                "card": _snapshot(card),
+                "after": _after_snapshot(after_row),
+                "buried_siblings": [
+                    {"id": s_.id, "queue": s_.queue, "prev_queue": s_.prev_queue, "buried_until_day": _ser(s_.buried_until_day)}
+                    for s_ in siblings if s_.id in to_bury
+                ],
+                "buried_sibling_ids": to_bury,
+                "buried_until_day": until.isoformat() if to_bury else None,
+                "leech_tag_added": bool(tag_added),
+                "leech": result.leech,
+            }
+            review_ivl = result.interval_days if result.queue == "review" else result.delay_seconds / sch.DAY_SECONDS
+            # SAVEPOINT: se outro pedido com o mesmo UUID ganhar a corrida, só esta tentativa é desfeita.
+            cur.execute("SAVEPOINT rev_insert")
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO anki_revlog (client_rev_id, card_id, deck_id, reviewed_at, rating, review_type, interval_days,
+                                             last_interval_days, stability_before, stability_after, difficulty_before,
+                                             difficulty_after, elapsed_days, duration_ms, state_before_json)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *
+                    """,
+                    (rev_id, card_id, card["deck_id"], moment, final_rating, result.review_type, review_ivl,
+                     result.last_interval_days, card["stability"], result.stability, card["difficulty"], result.difficulty,
+                     result.elapsed_days, duration, psycopg2.extras.Json(saved)),
+                )
+                log = cur.fetchone()
+            except psycopg2.errors.UniqueViolation:
+                cur.execute("ROLLBACK TO SAVEPOINT rev_insert")
+                cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
+                return _replay(cur.fetchone(), card, card_id, final_rating)
+            cur.execute("RELEASE SAVEPOINT rev_insert")
+
+            cur.execute(
+                """
+                UPDATE anki_cards
+                   SET queue = %s, prev_queue = %s, step_index = %s, due_at = %s, interval_days = %s,
+                       stability = %s, difficulty = %s, last_review_at = %s, reps = %s, lapses = %s,
+                       updated_at = NOW()
+                 WHERE id = %s RETURNING *
+                """,
+                (new_queue, new_prev, result.step_index, result.due_at, result.interval_days, result.stability,
+                 result.difficulty, result.last_review_at, result.reps, result.lapses, card_id),
+            )
+            updated = cur.fetchone()
+            # Foto completa do card logo após esta revisão: o replay devolve ISSO, mesmo que o card mude depois.
+            cur.execute(
+                "UPDATE anki_revlog SET state_before_json = state_before_json || %s::jsonb WHERE id = %s",
+                (psycopg2.extras.Json({"after_card": _ser(updated)}), log["id"]),
+            )
+            if to_bury:
+                cur.execute(
+                    "UPDATE anki_cards SET prev_queue = queue, queue = 'sched_buried', buried_until_day = %s,"
+                    " buried_by_revlog_id = %s, updated_at = NOW() WHERE id = ANY(%s)",
+                    (until, log["id"], to_bury),
+                )
+            if tag_added:
+                cur.execute("UPDATE anki_notes SET tags = array_append(tags, %s), updated_at = NOW() WHERE id = %s", (LEECH_TAG, card["note_id"]))
+            return _review_payload(updated, log, result.leech, to_bury, False)
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
+
+
+def undo_last_review(card_id: int | None = None, now: datetime | None = None) -> dict:
+    """Desfazer a última revisão (Ctrl+Z) — só se o card ainda estiver como a revisão o deixou.
+
+    Antes de restaurar, confere o estado atual (fila, vencimento, ``reps``, ``lapses``, bandeira e
+    baralho) com o gravado no histórico. Se algo mudou depois (suspensão, enterro, edição manual,
+    outra revisão), devolve ``conflict`` e **não sobrescreve nada**. Só desenterra os irmãos que ESTA
+    revisão enterrou e que ainda estão ``sched_buried`` com o mesmo ``buried_until_day``.
+
+    O histórico é *append-only*: a linha do ``anki_revlog`` não é apagada, só marcada com ``undone_at``.
+
+    Args:
+        card_id: Se informado, desfaz a última revisão desse card; senão, a última de todas.
+        now: Instante de referência (marca ``undone_at``).
+
+    Returns:
+        ``{"status": "ok", "card": {...}, "revlog_id": id}``, ``status="conflict"`` ou erro.
+    """
+    moment = _now(now)
+    try:
+        with _cursor() as cur:
+            if card_id is None:
+                cur.execute("SELECT id, card_id FROM anki_revlog WHERE undone_at IS NULL ORDER BY reviewed_at DESC, id DESC LIMIT 1")
+            else:
+                cur.execute("SELECT id, card_id FROM anki_revlog WHERE undone_at IS NULL AND card_id = %s ORDER BY reviewed_at DESC, id DESC LIMIT 1", (card_id,))
+            probe = cur.fetchone()
+            if not probe:
+                raise _Fail("Não há nada para desfazer.")
+            cur.execute("SELECT note_id FROM anki_cards WHERE id = %s", (probe["card_id"],))
+            owner = cur.fetchone()
+            if not owner:
+                raise _Fail("O card desta revisão não existe mais.")
+            locked = _lock_note_cards(cur, owner["note_id"])  # mesma ordem do record_review: nota → cards por id
+            cur.execute("SELECT * FROM anki_revlog WHERE id = %s AND undone_at IS NULL FOR UPDATE", (probe["id"],))
+            log = cur.fetchone()
+            if not log:
+                raise _Fail("Essa revisão já foi desfeita.", "conflict")
+            saved = log["state_before_json"] or {}
+            if "card" not in saved or "after" not in saved:
+                raise _Fail("Esta revisão não guardou o estado necessário e não pode ser desfeita com segurança.")
+            card = next(c for c in locked if c["id"] == log["card_id"])
+            if card["deleted_at"] is not None:
+                raise _Fail("O card (ou a nota dele) foi excluído depois dessa revisão; não é possível desfazer.", "conflict")
+            if not _same_state(saved["after"], card):
+                raise _Fail("O card mudou depois dessa revisão (suspensão, enterro, edição ou outra revisão); não é seguro desfazer.", "conflict")
+
+            snap = saved["card"]
+            cur.execute(
+                """
+                UPDATE anki_cards
+                   SET queue = %s, prev_queue = %s, step_index = %s, due_at = %s, interval_days = %s,
+                       stability = %s, difficulty = %s, last_review_at = %s, reps = %s, lapses = %s,
+                       buried_until_day = %s, updated_at = NOW()
+                 WHERE id = %s RETURNING *
+                """,
+                (snap["queue"], snap["prev_queue"], snap["step_index"], snap["due_at"], snap["interval_days"],
+                 snap["stability"], snap["difficulty"], snap["last_review_at"], snap["reps"], snap["lapses"],
+                 snap["buried_until_day"], log["card_id"]),
+            )
+            restored = cur.fetchone()
+            by_id = {b["id"]: b for b in saved.get("buried_siblings", [])}
+            for sib_id in saved.get("buried_sibling_ids", []):
+                before = by_id.get(sib_id)
+                if before is None:
+                    continue
+                # Só desenterra quem ainda está enterrado por ESTA revisão (mesmo token de operação e mesmo dia),
+                # nunca um irmão excluído e nunca um que outra operação re-enterrou depois.
+                cur.execute(
+                    """
+                    UPDATE anki_cards SET queue = %s, prev_queue = %s, buried_until_day = %s, buried_by_revlog_id = NULL,
+                                          updated_at = NOW()
+                     WHERE id = %s AND deleted_at IS NULL AND queue = 'sched_buried'
+                       AND buried_until_day = %s AND buried_by_revlog_id = %s
+                    """,
+                    (before["queue"], before["prev_queue"], before["buried_until_day"], sib_id,
+                     saved.get("buried_until_day"), log["id"]),
+                )
+            if saved.get("leech_tag_added"):
+                cur.execute("UPDATE anki_notes SET tags = array_remove(tags, %s), updated_at = NOW() WHERE id = %s", (LEECH_TAG, card["note_id"]))
+            cur.execute("UPDATE anki_revlog SET undone_at = %s WHERE id = %s", (moment, log["id"]))
+            return {"status": "ok", "revlog_id": log["id"], "card": _ser(restored)}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
+
+
+# ── backlog (sempre sob aprovação) ───────────────────────────────────────────────────────────────────────────
+
+
+def smooth_backlog(deck_id: int | None = None, horizon_days: int = 7, daily_cap: int | None = None,
+                   approved: bool = False, now: datetime | None = None) -> dict:
+    """Espalhar revisões acumuladas pelos próximos dias — só aplica depois de aprovação explícita.
+
+    Sem ``approved=True`` a função apenas **mostra o plano** (quantos cards por dia) e não altera
+    nada. Isso garante que mudanças em massa nunca aconteçam sem o usuário concordar.
+
+    Args:
+        deck_id: Baralho (e filhos) a considerar; ``None`` considera todos.
+        horizon_days: Em quantos dias espalhar (1 a 60).
+        daily_cap: Máximo de cards por dia (padrão: divide igualmente).
+        approved: ``True`` aplica o plano; ``False`` só calcula.
+        now: Instante de referência.
+
+    Returns:
+        ``{"status": "ok", "applied": bool, "total": n, "per_day": {"0": n, ...}}``.
+    """
+    try:
+        horizon = _int_between(horizon_days, 1, 60, "O prazo precisa estar entre 1 e 60 dias.")
+        cap = None if daily_cap is None else _int_between(daily_cap, 1, 10_000, "O máximo por dia precisa ser maior que 0.")
+    except ValueError as exc:
+        return _err(str(exc))
+    moment = _now(now)
+    with _cursor() as cur:
+        cfg = _config(cur)
+        rollover = cfg["rollover_hour"]
+        today_start = sch.study_day_start(sch.study_day(moment, rollover), rollover)
+        decks = _load_decks(cur)
+        if deck_id is not None and deck_id not in decks:
+            return _err("Baralho não encontrado.")
+        ids = [d for d in decks if deck_id is None or deck_id in sch.deck_chain(d, decks)]
+        cur.execute(
+            "SELECT * FROM anki_cards WHERE queue = 'review' AND deleted_at IS NULL AND deck_id = ANY(%s) AND due_at < %s ORDER BY id FOR UPDATE",
+            (ids, today_start),
+        )
+        cards = [sch.CardState.from_row(r) for r in cur.fetchall()]
+        root = decks[deck_id].preset if deck_id is not None else (next(iter(decks.values())).preset if decks else sch.PresetConfig())
+        plan = sch.plan_backlog_smoothing(cards, now=moment, horizon_days=horizon, daily_cap=cap,
+                                          easy_days=root.easy_days, weights=root.weights, rollover_hour=rollover)
+        per_day: dict[str, int] = {}
+        for item in plan:
+            key = str(item["day_offset"])
+            per_day[key] = per_day.get(key, 0) + 1
+        if approved and plan:
+            psycopg2.extras.execute_batch(
+                cur,
+                "UPDATE anki_cards SET due_at = %s, updated_at = NOW() WHERE id = %s",
+                [(item["due_at"], item["card_id"]) for item in plan],
+            )
+        return {"status": "ok", "applied": bool(approved and plan), "total": len(plan), "per_day": per_day}

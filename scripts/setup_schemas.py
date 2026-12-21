@@ -50,6 +50,9 @@ SCHEMA_FILES = [
     # Central de Avisos (spec 078). 3 tabelas: notifications (avisos gravados, lido/arquivado),
     # notification_prefs (canais extras por tipo) e newsletter_senders (ocultar/descadastrar).
     "notifications/schema_pg.sql",
+    # Flashcards da Kurisu (spec 089). 10 tabelas anki_*: config, presets FSRS-6, decks,
+    # notetypes, notes, cards, revlog (append-only), media, note_media e note_revisions.
+    "agents/kurisu/cards/schema_pg.sql",
 ]
 
 

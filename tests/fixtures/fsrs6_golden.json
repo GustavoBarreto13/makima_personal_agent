@@ -1,0 +1,533 @@
+{
+  "reference": {
+    "target": "FSRS-6 conforme Anki 25.07 / fsrs-rs v5 (open-spaced-repetition/fsrs-rs)",
+    "default_weights_source": "Pesos padrão de 21 parâmetros do FSRS-6 (w0..w20), os mesmos de default_weights abaixo.",
+    "tolerance": {
+      "abs": 1e-06,
+      "rel": 0
+    },
+    "how_to_compare": "Comparar stability, difficulty, retrievability_before e raw_interval_days com abs_tol=1e-6 e rel_tol=0; interval_days deve ser idêntico (inteiro).",
+    "provenance": "Conferido de forma independente contra o pacote oficial py-fsrs (open-spaced-repetition) versão 6.3.4, num venv descartável (python -m venv /tmp/fsrs_oracle && pip install fsrs; Scheduler(parameters=default_weights, enable_fuzzing=False).review_card). Divergência máxima absoluta: stability 1.4e-14, difficulty 8.9e-16; intervalos idênticos em todos os casos sem fuzz. Diferença conhecida e aceita: retrievability_before em revisão no mesmo dia (elapsed < 1) — o py-fsrs usa dias inteiros (R=1.0), aqui usamos dias fracionários (campo informativo, não entra no cálculo de S/D). O fuzzing usa PRNG próprio (mulberry32) e por isso só S/D são comparáveis. A conferência achou e corrigiu 2 bugs: reversão à média da dificuldade com D0(Easy) sem limite [1,10] e max(1, S') no mesmo dia também para Hard. Vetor 'initial_easy_max_interval_1_preserves_stability' (validado contra py-fsrs 6.3.4 com maximum_interval=1: S=8.2956, D=1.0, intervalo=1): max_interval limita só o intervalo, nunca a estabilidade. DISTINÇÃO: o intervalo-base (interval_days sem fuzz) e S/D são validados contra o oráculo py-fsrs; o fuzz e o Easy Days são determinísticos próprios (PRNG mulberry32) e NÃO têm equivalente no oráculo, por isso os casos com fuzz_seed só conferem limites/determinismo.",
+    "study_day_rule": "O scheduler decide same-day x inter-day pelo DIA DE ESTUDO (virada 04:00 America/Sao_Paulo), não por 24 h; este arquivo cobre só a matemática do motor (elapsed_days já resolvido)."
+  },
+  "algorithm": "FSRS-6",
+  "default_weights": [
+    0.212,
+    1.2931,
+    2.3065,
+    8.2956,
+    6.4133,
+    0.8334,
+    3.0194,
+    0.001,
+    1.8722,
+    0.1666,
+    0.796,
+    1.4835,
+    0.0614,
+    0.2629,
+    1.6483,
+    0.6014,
+    1.8729,
+    0.5425,
+    0.0912,
+    0.0658,
+    0.1542
+  ],
+  "cases": [
+    {
+      "name": "initial_rating_1",
+      "state": null,
+      "elapsed_days": 0.0,
+      "rating": 1,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 0.212,
+        "difficulty": 6.4133,
+        "retrievability_before": 1.0,
+        "interval_days": 1,
+        "raw_interval_days": 0.212
+      }
+    },
+    {
+      "name": "initial_rating_2",
+      "state": null,
+      "elapsed_days": 0.0,
+      "rating": 2,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 1.2931,
+        "difficulty": 5.112170705601055,
+        "retrievability_before": 1.0,
+        "interval_days": 1,
+        "raw_interval_days": 1.2931
+      }
+    },
+    {
+      "name": "initial_rating_3",
+      "state": null,
+      "elapsed_days": 0.0,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 2.3065,
+        "difficulty": 2.118103970459015,
+        "retrievability_before": 1.0,
+        "interval_days": 2,
+        "raw_interval_days": 2.3065
+      }
+    },
+    {
+      "name": "initial_rating_4",
+      "state": null,
+      "elapsed_days": 0.0,
+      "rating": 4,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 8.2956,
+        "difficulty": 1.0,
+        "retrievability_before": 1.0,
+        "interval_days": 8,
+        "raw_interval_days": 8.2956
+      }
+    },
+    {
+      "name": "same_day_rating_1",
+      "state": {
+        "stability": 2.3065,
+        "difficulty": 4.93
+      },
+      "elapsed_days": 0.25,
+      "rating": 1,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 0.7750839828558983,
+        "difficulty": 8.318753845296838,
+        "retrievability_before": 0.9845488574536171,
+        "interval_days": 1,
+        "raw_interval_days": 0.7750839828558983
+      }
+    },
+    {
+      "name": "same_day_rating_2",
+      "state": {
+        "stability": 2.3065,
+        "difficulty": 4.93
+      },
+      "elapsed_days": 0.25,
+      "rating": 2,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 2.3065,
+        "difficulty": 6.6195261072968385,
+        "retrievability_before": 0.9845488574536171,
+        "interval_days": 2,
+        "raw_interval_days": 2.3065
+      }
+    },
+    {
+      "name": "same_day_rating_3",
+      "state": {
+        "stability": 2.3065,
+        "difficulty": 4.93
+      },
+      "elapsed_days": 0.25,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 2.3065,
+        "difficulty": 4.920298369296838,
+        "retrievability_before": 0.9845488574536171,
+        "interval_days": 2,
+        "raw_interval_days": 2.3065
+      }
+    },
+    {
+      "name": "same_day_rating_4",
+      "state": {
+        "stability": 2.3065,
+        "difficulty": 4.93
+      },
+      "elapsed_days": 0.25,
+      "rating": 4,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 3.9460540679694778,
+        "difficulty": 3.221070631296838,
+        "retrievability_before": 0.9845488574536171,
+        "interval_days": 4,
+        "raw_interval_days": 3.9460540679694778
+      }
+    },
+    {
+      "name": "on_time_s15_rating_1",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 1,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 1.6902225943625115,
+        "difficulty": 8.506108969296838,
+        "retrievability_before": 0.9,
+        "interval_days": 2,
+        "raw_interval_days": 1.6902225943625115
+      }
+    },
+    {
+      "name": "on_time_s15_rating_2",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 2,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 32.02469484612556,
+        "difficulty": 6.997918669296839,
+        "retrievability_before": 0.9,
+        "interval_days": 32,
+        "raw_interval_days": 32.02469484612556
+      }
+    },
+    {
+      "name": "on_time_s15_rating_3",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 43.30843838730555,
+        "difficulty": 5.489728369296839,
+        "retrievability_before": 0.9,
+        "interval_days": 43,
+        "raw_interval_days": 43.30843838730555
+      }
+    },
+    {
+      "name": "on_time_s15_rating_4",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 4,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 68.01887425558455,
+        "difficulty": 3.9815380692968385,
+        "retrievability_before": 0.9,
+        "interval_days": 68,
+        "raw_interval_days": 68.01887425558455
+      }
+    },
+    {
+      "name": "overdue_30d_s10_rating_1",
+      "state": {
+        "stability": 10.0,
+        "difficulty": 6.0
+      },
+      "elapsed_days": 30.0,
+      "rating": 1,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 1.5982243770412115,
+        "difficulty": 8.670455569296838,
+        "retrievability_before": 0.8093881035731708,
+        "interval_days": 2,
+        "raw_interval_days": 1.5982243770412115
+      }
+    },
+    {
+      "name": "overdue_30d_s10_rating_3",
+      "state": {
+        "stability": 10.0,
+        "difficulty": 6.0
+      },
+      "elapsed_days": 30.0,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 46.29801023251794,
+        "difficulty": 5.989228369296838,
+        "retrievability_before": 0.8093881035731708,
+        "interval_days": 46,
+        "raw_interval_days": 46.29801023251794
+      }
+    },
+    {
+      "name": "overdue_30d_s10_rating_4",
+      "state": {
+        "stability": 10.0,
+        "difficulty": 6.0
+      },
+      "elapsed_days": 30.0,
+      "rating": 4,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 77.98254336448284,
+        "difficulty": 4.648614769296838,
+        "retrievability_before": 0.8093881035731708,
+        "interval_days": 78,
+        "raw_interval_days": 77.98254336448284
+      }
+    },
+    {
+      "name": "desired_retention_85",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 3,
+      "desired_retention": 0.85,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 43.30843838730555,
+        "difficulty": 5.489728369296839,
+        "retrievability_before": 0.9,
+        "interval_days": 83,
+        "raw_interval_days": 82.56433872327324
+      }
+    },
+    {
+      "name": "desired_retention_95",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 3,
+      "desired_retention": 0.95,
+      "max_interval": 36500,
+      "expected": {
+        "stability": 43.30843838730555,
+        "difficulty": 5.489728369296839,
+        "retrievability_before": 0.9,
+        "interval_days": 17,
+        "raw_interval_days": 17.434188309322884
+      }
+    },
+    {
+      "name": "fuzz_easy_days_seed_42",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "study_day": "2026-12-21",
+      "easy_days": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.5,
+        0.0
+      ],
+      "fuzz_seed": 42,
+      "expected": {
+        "stability": 43.30843838730555,
+        "difficulty": 5.489728369296839,
+        "retrievability_before": 0.9,
+        "interval_days": 44,
+        "raw_interval_days": 43.30843838730555,
+        "base_interval_days": 43
+      }
+    },
+    {
+      "name": "fuzz_easy_days_seed_1337",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "study_day": "2026-12-21",
+      "easy_days": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.5,
+        0.0
+      ],
+      "fuzz_seed": 1337,
+      "expected": {
+        "stability": 43.30843838730555,
+        "difficulty": 5.489728369296839,
+        "retrievability_before": 0.9,
+        "interval_days": 40,
+        "raw_interval_days": 43.30843838730555,
+        "base_interval_days": 43
+      }
+    },
+    {
+      "name": "fuzz_easy_days_seed_99999",
+      "state": {
+        "stability": 15.0,
+        "difficulty": 5.5
+      },
+      "elapsed_days": 15.0,
+      "rating": 3,
+      "desired_retention": 0.9,
+      "max_interval": 36500,
+      "study_day": "2026-12-21",
+      "easy_days": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.5,
+        0.0
+      ],
+      "fuzz_seed": 99999,
+      "expected": {
+        "stability": 43.30843838730555,
+        "difficulty": 5.489728369296839,
+        "retrievability_before": 0.9,
+        "interval_days": 47,
+        "raw_interval_days": 43.30843838730555,
+        "base_interval_days": 43
+      }
+    },
+    {
+      "name": "initial_easy_max_interval_1_preserves_stability",
+      "state": null,
+      "elapsed_days": 0.0,
+      "rating": 4,
+      "desired_retention": 0.9,
+      "max_interval": 1,
+      "expected": {
+        "stability": 8.2956,
+        "difficulty": 1.0,
+        "retrievability_before": 1.0,
+        "interval_days": 1,
+        "raw_interval_days": 8.2956
+      }
+    }
+  ],
+  "sequence": [
+    {
+      "elapsed_days": 0.0,
+      "rating": 3,
+      "stability": 2.3065,
+      "difficulty": 2.118103970459015,
+      "interval_days": 2
+    },
+    {
+      "elapsed_days": 2.0,
+      "rating": 3,
+      "stability": 10.964332335820703,
+      "difficulty": 2.1112142357853942,
+      "interval_days": 11
+    },
+    {
+      "elapsed_days": 7.0,
+      "rating": 3,
+      "stability": 36.12363574667533,
+      "difficulty": 2.1043313908464474,
+      "interval_days": 36
+    },
+    {
+      "elapsed_days": 20.0,
+      "rating": 1,
+      "stability": 2.5009218969731224,
+      "difficulty": 7.389975788014609,
+      "interval_days": 3
+    },
+    {
+      "elapsed_days": 1.0,
+      "rating": 3,
+      "stability": 4.535379758033041,
+      "difficulty": 7.377814181523433,
+      "interval_days": 5
+    },
+    {
+      "elapsed_days": 8.0,
+      "rating": 4,
+      "stability": 23.344889283329834,
+      "difficulty": 6.486830244144543,
+      "interval_days": 23
+    }
+  ],
+  "fuzz_bounds_checks": [
+    {
+      "interval": 1,
+      "bounds": [
+        1,
+        1
+      ]
+    },
+    {
+      "interval": 2,
+      "bounds": [
+        2,
+        2
+      ]
+    },
+    {
+      "interval": 3,
+      "bounds": [
+        2,
+        4
+      ]
+    },
+    {
+      "interval": 7,
+      "bounds": [
+        5,
+        9
+      ]
+    },
+    {
+      "interval": 15,
+      "bounds": [
+        13,
+        17
+      ]
+    },
+    {
+      "interval": 30,
+      "bounds": [
+        27,
+        33
+      ]
+    },
+    {
+      "interval": 100,
+      "bounds": [
+        93,
+        107
+      ]
+    }
+  ]
+}
