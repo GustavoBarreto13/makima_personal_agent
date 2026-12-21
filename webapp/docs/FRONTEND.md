@@ -585,6 +585,13 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
   montado **uma vez** em `App.tsx` via `ShellExtrasProvider` e aparece na topbar de todo `AppShell`.
 - Deep link `makima://avisos/<id>` → `/avisos#ler/<id>` (`lib/deepLink.ts`). `/api/notifications` **não** entra no cache do service worker (conteúdo privado).
 
+### Kurisu — Flashcards (`src/pages/kurisu/cards/`)
+
+- O shell carrega `DecksScreen` em `/kurisu/cards` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
+- A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação.
+- `CardStage` isola os modelos em iframe sem acesso à origem do app. A página obtém as mídias com autenticação. O iframe recebe dados locais e a ponte valida a janela e a origem opaca. Kurisu Notes fica fora do modelo.
+- Espaço ou Enter revela a resposta. As teclas de 1 a 4 avaliam, R repete o áudio e Ctrl+Z desfaz. O menu Ações reúne atalhos, bandeiras, intervalos e som. Uma tentativa de reenvio mantém o UUID e a avaliação originais.
+
 ### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
 
 Rota `/kurisu/*` · API `kurisuApi` (`kurisuApi.ts` → `/api/kurisu/*`) · arte "Padrão Makima" (`usePrefs('kurisu')`: arte + fonte do texto).

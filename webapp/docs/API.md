@@ -1161,12 +1161,17 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override` | CRUD de decks e override de opções. |
 | `GET/POST /presets`, `GET/PATCH/DELETE /presets/{preset_id}` | CRUD de presets FSRS-6. |
 | `GET/PATCH /config` | Configuração global (ex.: virada do dia). |
-| `GET /queue` | Fila de estudo. |
+| `GET /queue` | Fila de estudo. Cada item vem enriquecido com `notetype`, `card`, `buttons_4`/`buttons_2`, `deck_name`, `autoplay_audio`, `sound_fx_enabled` e `low_energy_batch_size`. |
 | `GET /recovery-options` | Opções de retomada acolhedora. |
 | `POST /review` | Registra uma revisão (idempotente por `client_rev_id`). |
 | `POST /review/undo` | Desfaz a última revisão. |
 | `POST /import/preview` | Passo 1 da importação `.apkg`: devolve `import_token` (vale 30 min). |
 | `POST /import/commit` | Passo 2: aplica a importação (`duplicate_policy` `skip` ou `update`). |
+| `GET /notetypes` | Lista os NoteTypes. |
+| `POST /backlog/smooth` | Espalha revisões acumuladas. Sem `approved: true` (`StrictBool`, padrão `false`) só devolve o plano e não grava nada. |
+| `GET /cards/{card_id}` | Detalhe de um card. |
+| `POST /cards/{card_id}/bury`, `/suspend`, `/flag` | Enterra, suspende ou marca o card. |
+| `POST /notes/{note_id}/bury`, `/suspend` | Enterra ou suspende a nota inteira. |
 | `GET /media/{filename}` | Serve a mídia. |
 | `POST /media/upload` | Envia mídia (valida tipo, nome e tamanho). |
 | `POST /media/tts` | Gera áudio neural (edge-tts). |
