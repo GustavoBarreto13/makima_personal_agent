@@ -42,7 +42,7 @@ type Dialog =
   | { kind: 'shopping'; recipeIds?: number[] }
 export type Actions = {
   open: (dialog: Dialog) => void
-  run: (operation: () => Promise<unknown>, message?: string, after?: () => void) => void
+  run: (operation: () => Promise<unknown>, message?: string, after?: () => void, makeUndo?: (result: unknown) => (() => Promise<unknown>) | undefined) => void
 }
 
 export function MaomaoShell() {
@@ -76,15 +76,24 @@ export function MaomaoShell() {
   }, [wantsRecipes, recipeTries])
 
   // Roda uma gravação: trava toque duplo, mostra aviso gentil, recarrega a tela e fecha o formulário.
-  const run: Actions['run'] = (operation, message = 'Salvo', after = close) => {
+  const run: Actions['run'] = (operation, message = 'Salvo', after = close, makeUndo) => {
     if (lock.current) return
     lock.current = true
     setBusy(true)
     void operation()
-      .then(() => {
+      .then((result) => {
         refresh((r) => r + 1)
         after()
-        toast(message, { tone: 'success' })
+        const reverse = makeUndo?.(result)
+        const undo = () => {
+          if (!reverse) return
+          if (lock.current) {
+            toast('Ainda estou salvando. Tente desfazer em um instante.', { tone: 'info', undo })
+            return
+          }
+          run(reverse, 'Desfeito', () => undefined)
+        }
+        toast(message, { tone: 'success', undo: reverse ? undo : undefined })
       })
       .catch((e) => toast(e instanceof Error ? e.message : 'Não foi possível salvar agora.', { tone: 'error' }))
       .finally(() => {

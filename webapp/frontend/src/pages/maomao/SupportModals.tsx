@@ -2,9 +2,11 @@
 // Tom: acolhedor, sem cobrança. Nada aqui usa cor de alerta; o timer é só texto e botões do design/.
 import { useEffect, useRef, useState } from 'react'
 import { Button, ErrorState, Field, Input, LoadingState, Modal, SegmentedControl, Textarea, toast } from '../../design'
+import type { Actions } from './MaomaoShell'
 import { api } from '../../lib/api'
 import {
   base,
+  undoCreated,
   createExperiment,
   getDifficultSupport,
   getReport,
@@ -17,7 +19,7 @@ import {
   type Verdict,
 } from './maomao'
 
-type Run = (operation: () => Promise<unknown>, message?: string, after?: () => void) => void
+type Run = Actions['run']
 type BaseProps = { run: Run; close: () => void; busy: boolean }
 
 const situations = Object.keys(situationLabels) as Situation[]
@@ -133,6 +135,7 @@ export function DifficultMealModal({ run, close, busy, gut }: BaseProps & { gut:
                           }),
                         'Anotado. Qualquer porção é cuidado.',
                         close,
+                        undoCreated('meals'),
                       )
                     }
                   >

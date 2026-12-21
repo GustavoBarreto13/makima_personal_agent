@@ -1,12 +1,13 @@
 // Tela "Hoje" da Maomao (spec 084): planejar e acompanhar o dia em um lugar só.
 // Faixa da semana → fase do intestino → 4 blocos como cartões (aberto / planejado / cuidado) → painéis do dia.
 // Regras de tom: nada de meta, barra de progresso, sequência, contagem de falha ou cor de alerta.
-import { useEffect } from 'react'
+import { Fragment, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Chip, EmptyState, ErrorState, Hero, Icon, Img, LoadingState, SectionHeader, SegmentedControl } from '../../design'
+import { Button, Chip, confirm, EmptyState, ErrorState, Hero, Icon, Img, LoadingState, SectionHeader, SegmentedControl } from '../../design'
 import { api } from '../../lib/api'
 import {
   base,
+  undoCreated,
   blockLabels,
   chipLabels,
   feedbackLabels,
@@ -23,6 +24,7 @@ import {
   pluralize,
   portionLabels,
   sleepWords,
+  symptomText,
   today,
   type Block,
   type DayData,
@@ -33,6 +35,7 @@ import {
 import { useLoad } from '../makima/lib'
 import type { Actions } from './MaomaoShell'
 import { RestockNote } from './RecipesFreezerView'
+import { RemoveMeal } from './Forms'
 import { WeekStrip } from './WeekStrip'
 
 /** Saudação curta e acolhedora pelo horário (fuso de São Paulo). */
@@ -51,15 +54,30 @@ function dayTitle(iso: string): string {
   return `${long}, ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`
 }
 
+function MealEntry({ meal, open, run }: Actions & { meal: Meal }) {
+  const planned = meal.status === 'planejado'
+  return (
+    <div className="mm-entry">
+      <span>
+        {meal.title || meal.vision_json?.summary || (planned ? 'Refeição planejada' : 'Lanche extra')}
+        {!planned && meal.portion_eaten && <span className="mm-soft"> · {portionLabels[meal.portion_eaten]}</span>}
+      </span>
+      <div className="mm-chips">
+        <Button size="sm" variant="ghost" icon="edit" aria-label={`Editar ${meal.title || blockLabels[meal.block]}`} onClick={() => open({ kind: 'meal', block: meal.block, meal })}>Editar</Button>
+        <RemoveMeal meal={meal} run={run} />
+      </div>
+    </div>
+  )
+}
+
 /**
  * Cartão de um bloco do dia, com 3 estados visuais (sem vermelho):
  * aberto (convite de 1 toque), planejado (confirmar em 1 toque) e cuidado (o que foi, com foto e como caiu).
  */
 function BlockCard({ block, meals, open, run }: { block: Block; meals: Meal[]; open: Actions['open']; run: Actions['run'] }) {
   const done = meals.filter((m) => m.status === 'consumido' || m.status === 'resgate')
-  const cared = done[0]
-  const planned = meals.find((m) => m.status === 'planejado')
-  const state = cared ? 'cared' : planned ? 'planned' : 'open'
+  const plans = meals.filter((m) => m.status === 'planejado')
+  const state = done.length ? 'cared' : plans.length ? 'planned' : 'open'
   return (
     <article className="mm-block" data-state={state} aria-label={blockLabels[block]}>
       <header className="mm-block-head">
@@ -89,22 +107,28 @@ function BlockCard({ block, meals, open, run }: { block: Block; meals: Meal[]; o
         </>
       )}
 
-      {planned && (
-        <>
+      {plans.map((planned) => (
+        <Fragment key={planned.id}>
           <p>{planned.title || 'Refeição planejada'}</p>
           <div className="mm-chips">
-            <Button size="sm" variant="primary" icon="check" onClick={() => run(() => api.patch(`${base}/meals/${planned.id}`, { status: 'consumido' }), 'Anotado. Obrigada por se cuidar.', () => undefined)}>
+            <Button size="sm" variant="primary" icon="check" onClick={() => run(
+              () => api.patch(`${base}/meals/${planned.id}`, { status: 'consumido' }),
+              'Anotado. Obrigada por se cuidar.',
+              () => undefined,
+              () => () => api.patch(`${base}/meals/${planned.id}`, { status: 'planejado' }),
+            )}>
               Comi o planejado
             </Button>
-            <Button size="sm" variant="ghost" icon="edit" onClick={() => open({ kind: 'meal', block, meal: planned })}>
+            <Button size="sm" variant="ghost" icon="edit" aria-label={`Editar ${planned.title || blockLabels[planned.block]}`} onClick={() => open({ kind: 'meal', block, meal: planned })}>
               Editar
             </Button>
+            <RemoveMeal meal={planned} run={run} />
           </div>
-        </>
-      )}
+        </Fragment>
+      ))}
 
-      {state === 'cared' && cared && (
-        <>
+      {done.map((cared, index) => (
+        <Fragment key={cared.id}>
           <div className="mm-block-meal">
             {cared.photo_id ? <Img src={photoUrl(cared.photo_id)} alt={cared.title || blockLabels[block]} className="mm-thumb" /> : null}
             <div className="mm-row-body">
@@ -123,15 +147,18 @@ function BlockCard({ block, meals, open, run }: { block: Block; meals: Meal[]; o
             ))}
           </div>
           <div className="mm-chips">
-            <Button size="sm" variant="ghost" icon="edit" onClick={() => open({ kind: 'meal', block, meal: cared })}>
+            <Button size="sm" variant="ghost" icon="edit" aria-label={`Editar ${cared.title || blockLabels[cared.block]}`} onClick={() => open({ kind: 'meal', block, meal: cared })}>
               Editar
             </Button>
-            <Button size="sm" variant="ghost" icon="add" onClick={() => open({ kind: 'meal', block })}>
-              Adicionar
-            </Button>
+            <RemoveMeal meal={cared} run={run} />
+            {index === done.length - 1 && (
+              <Button size="sm" variant="ghost" icon="add" onClick={() => open({ kind: 'meal', block })}>
+                Adicionar
+              </Button>
+            )}
           </div>
-        </>
-      )}
+        </Fragment>
+      ))}
     </article>
   )
 }
@@ -184,6 +211,16 @@ function ContextCard({ data, day, open, run }: { data: DayData; day: string; ope
           </span>
         )}
       </div>
+      {data.symptoms.map((symptom) => (
+        <div className="mm-entry" key={symptom.id}>
+          <span>{symptomText(symptom) || 'Sintoma anotado'}</span>
+          <Button size="sm" variant="ghost" icon="close" aria-label={`Tirar sintoma: ${symptomText(symptom) || 'sintoma anotado'}`} onClick={async () => {
+            if (await confirm({ title: 'Tirar este sintoma?', body: symptomText(symptom), confirmLabel: 'Tirar' })) {
+              run(() => api.del(`${base}/symptoms/${symptom.id}`), 'Sintoma removido', () => undefined)
+            }
+          }}>Tirar</Button>
+        </div>
+      ))}
     </section>
   )
 }
@@ -227,7 +264,7 @@ function WaterCard({ data, bottles, open, run, day }: { data: DayData; bottles: 
   const logs = h.logs ?? []
   const last = logs.length ? logs.reduce((a, b) => (b.id > a.id ? b : a)) : null
   const total = h.total_ml ? liters(h.total_ml) : 'Nada anotado ainda'
-  const add = (id: number, quantity: number) => run(() => api.post(`${base}/hydration`, { day, bottle_id: id, quantity }), 'Anotado', () => undefined)
+  const add = (id: number, quantity: number) => run(() => api.post(`${base}/hydration`, { day, bottle_id: id, quantity }), 'Anotado', () => undefined, undoCreated('hydration'))
   return (
     <section className="mm-card">
       <SectionHeader title="Água e líquidos" />
@@ -363,10 +400,7 @@ function DayBody({ day, todayIso, open, run, rev }: Actions & { day: string; tod
                   {items.length > 0 && <span className="mm-badge mm-badge-plan">Planejado</span>}
                 </header>
                 {items.map((meal) => (
-                  <div key={meal.id} className="mm-block-head">
-                    <span>{meal.title || 'Refeição planejada'}</span>
-                    <Button size="sm" icon="edit" onClick={() => open({ kind: 'meal', block, meal })}>Editar</Button>
-                  </div>
+                  <MealEntry key={meal.id} meal={meal} open={open} run={run} />
                 ))}
                 {!items.length && (
                   <div className="mm-chips">
@@ -444,6 +478,7 @@ function DayBody({ day, todayIso, open, run, rev }: Actions & { day: string; tod
             Lanche extra
           </Button>
         </div>
+        {extras.map((meal) => <MealEntry key={meal.id} meal={meal} open={open} run={run} />)}
       </section>
 
       <RestockNote alerts={alerts} open={open} />

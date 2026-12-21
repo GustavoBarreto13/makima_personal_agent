@@ -9,18 +9,16 @@ import {
   base,
   blockLabels,
   chipLabels,
-  consistencyLabels,
+  symptomText,
   feedbackLabels,
   getRange,
   getSymptoms,
   gutLabels,
-  levelLabels,
   photoUrl,
   pluralize,
   portionLabels,
   today,
   type Meal,
-  type Symptom,
 } from './maomao'
 import type { Actions } from './MaomaoShell'
 
@@ -31,16 +29,6 @@ const filterLabels: Record<Filter, string> = { tudo: 'Tudo', foto: 'Com foto', s
 function dayLabel(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number)
   return new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).format(new Date(y, m - 1, d))
-}
-
-function symptomText(s: Symptom): string {
-  const parts: string[] = []
-  if (s.gases !== null) parts.push(`gases ${levelLabels[s.gases].toLowerCase()}`)
-  if (s.distensao !== null) parts.push(`distensão ${levelLabels[s.distensao].toLowerCase()}`)
-  if (s.dor !== null) parts.push(`dor ${levelLabels[s.dor].toLowerCase()}`)
-  if (s.frequencia !== null) parts.push(`${s.frequencia}x ao banheiro`)
-  if (s.consistencia) parts.push(consistencyLabels[s.consistencia].toLowerCase())
-  return [parts.join(' · '), s.notes].filter(Boolean).join(' — ')
 }
 
 /** Pergunta gentil antes de apagar (sem vermelho): apagar é definitivo, então vale confirmar. */

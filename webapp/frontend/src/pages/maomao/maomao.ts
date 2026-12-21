@@ -301,3 +301,25 @@ export const getReport = (days = 30) => api.get<{ markdown: string }>(`${base}/r
 
 /** "2026-12-18" → "18/12" (sem criar Date, para não mudar de dia por fuso). */
 export const shortDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
+export function symptomText(s: Symptom): string {
+  const parts: string[] = []
+  if (s.gases != null) parts.push(`gases ${levelLabels[s.gases].toLowerCase()}`)
+  if (s.distensao != null) parts.push(`distensão ${levelLabels[s.distensao].toLowerCase()}`)
+  if (s.dor != null) parts.push(`dor ${levelLabels[s.dor].toLowerCase()}`)
+  if (s.frequencia != null) parts.push(`${s.frequencia}x ao banheiro`)
+  if (s.consistencia) parts.push(consistencyLabels[s.consistencia].toLowerCase())
+  return [parts.join(' · '), s.notes].filter(Boolean).join(' — ')
+}
+
+const createdKeys = { meals: 'meal', hydration: 'log', weight: 'weight', symptoms: 'symptom' } as const
+
+/** Só oferece Desfazer quando a resposta identifica o registro criado. */
+export function undoCreated(resource: keyof typeof createdKeys) {
+  return (result: unknown) => {
+    const record = (result as Record<string, { id?: number }> | null)?.[createdKeys[resource]]
+    const id = record?.id
+    if (!id || !Number.isSafeInteger(id)) return
+    return () => api.del(`${base}/${resource}/${id}`)
+  }
+}

@@ -1,9 +1,11 @@
 // Formulários da Maomao (spec 084): sempre curtos, tudo opcional, sem culpa. Todos usam só componentes do design/.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, confirm, Field, Img, Input, Modal, NumberInput, SegmentedControl, Textarea } from '../../design'
+import type { Actions } from './MaomaoShell'
 import { api } from '../../lib/api'
 import {
   base,
+  undoCreated,
   blockLabels,
   chipLabels,
   consistencyLabels,
@@ -38,7 +40,7 @@ function Group({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-type Run = (operation: () => Promise<unknown>, message?: string) => void
+type Run = Actions['run']
 type FormProps = { run: Run; close: () => void; busy: boolean; day: string }
 
 /** Uma porção do freezer que dá para escolher no montador (já somada por receita). */
@@ -65,6 +67,24 @@ function VisionReading({ draft }: { draft: PhotoDraft }) {
         )}
       </div>
     </div>
+  )
+}
+
+/** Confirma a remoção do plano ou registro na lista e no editor. */
+export function RemoveMeal({ meal, run, editing = false, busy }: { meal: Meal; run: Run; editing?: boolean; busy?: boolean }) {
+  const remove = async () => {
+    const planned = meal.status === 'planejado'
+    const ok = await confirm({
+      title: planned ? 'Tirar do plano?' : 'Tirar este registro?',
+      body: `${meal.title || blockLabels[meal.block]} · ${shortDay(meal.day)}`,
+      confirmLabel: 'Tirar',
+    })
+    if (ok) run(() => api.del(`${base}/meals/${meal.id}`), planned ? 'Plano removido' : 'Registro removido', editing ? undefined : () => undefined)
+  }
+  return (
+    <Button size={editing ? undefined : 'sm'} variant="ghost" icon="close" aria-label={editing ? undefined : `Tirar ${meal.title || blockLabels[meal.block]}`} disabled={busy} onClick={remove}>
+      {editing ? 'Remover' : 'Tirar'}
+    </Button>
   )
 }
 
@@ -174,6 +194,8 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
           ...(!planningNow && photo ? { photo_id: photo.photoId, ...(photo.vision && !photo.failed ? { vision_json: photo.vision } : {}) } : {}),
         }),
       planningNow ? 'Bloco planejado. Confirme com 1 toque quando comer.' : 'Anotado. Cada pedacinho conta.',
+      close,
+      undoCreated('meals'),
     )
   }
 
@@ -182,9 +204,12 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
       title={editing ? 'Editar refeição' : planningNow ? 'Planejar bloco' : 'Registrar refeição'}
       onClose={close}
       footer={
-        <Button variant="primary" disabled={busy || reading} onClick={() => save()}>
-          {planningNow ? 'Planejar' : 'Salvar'}
-        </Button>
+        <>
+          {meal && <RemoveMeal meal={meal} run={run} editing busy={busy} />}
+          <Button variant="primary" disabled={busy || reading} onClick={() => save()}>
+            {planningNow ? 'Planejar' : 'Salvar'}
+          </Button>
+        </>
       }
     >
       <div className="mm-stack">
@@ -348,7 +373,7 @@ export function HydrationForm({ run, close, busy, day }: FormProps) {
       size="sm"
       onClose={close}
       footer={
-        <Button variant="primary" disabled={busy || !ml} onClick={() => run(() => api.post(`${base}/hydration`, { day, volume_ml: ml, kind, quantity: 1 }), 'Anotado')}>
+        <Button variant="primary" disabled={busy || !ml} onClick={() => run(() => api.post(`${base}/hydration`, { day, volume_ml: ml, kind, quantity: 1 }), 'Anotado', close, undoCreated('hydration'))}>
           Salvar
         </Button>
       }
@@ -401,6 +426,8 @@ export function SymptomForm({ run, close, busy, day }: FormProps) {
             run(
               () => api.post(`${base}/symptoms`, { day, ...v, frequencia: freq, consistencia: cons || null, notes }),
               'Anotado. Isso entra no quadro do dia, sem culpar nenhuma comida.',
+              close,
+              undoCreated('symptoms'),
             )
           }
         >
@@ -543,7 +570,7 @@ export function WeightForm({ run, close, busy, day }: FormProps) {
         <Button
           variant="primary"
           disabled={busy || !(value >= 20)}
-          onClick={() => run(() => api.post(`${base}/weight`, { day, weight_kg: value }), 'Peso anotado para a consulta')}
+          onClick={() => run(() => api.post(`${base}/weight`, { day, weight_kg: value }), 'Peso anotado para a consulta', close, undoCreated('weight'))}
         >
           Salvar
         </Button>

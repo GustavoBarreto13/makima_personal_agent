@@ -860,3 +860,96 @@ it('"Montar marmita no dia" abre o formulário já com o freezer à vista', asyn
   await user.click(await screen.findByRole('button', { name: 'Montar marmita no dia' }))
   expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: /Arroz com brócolis \(6x\)/ })).toBeTruthy()
 })
+
+async function confirmRemoval(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = within(await screen.findByRole('alertdialog'))
+  await user.click(dialog.getByRole('button', { name: 'Tirar' }))
+}
+
+it.each(['Tirar', 'Remover'])('tira um plano futuro por %s, só após confirmar', async (action) => {
+  const user = show('', day({ meals: [mealRow({ status: 'planejado' })] }))
+  await screen.findByText('Comi o planejado')
+  await user.click(screen.getByRole('button', { name: 'Próxima semana' }))
+  await screen.findByText('Planejando')
+  if (action === 'Remover') {
+    await openBlock(user, 'Almoço', 'Editar Arroz com frango')
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: action }))
+  } else {
+    await openBlock(user, 'Almoço', 'Tirar Arroz com frango')
+  }
+  expect(http.del).not.toHaveBeenCalled()
+  await confirmRemoval(user)
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/meals/60'))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('Desfazer devolve a refeição confirmada ao plano', async () => {
+  const user = show('', day({ meals: [mealRow({ status: 'planejado' })] }))
+  await user.click(await screen.findByRole('button', { name: 'Comi o planejado' }))
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  expect(http.patch).toHaveBeenNthCalledWith(1, '/api/maomao/meals/60', { status: 'consumido' })
+  expect(http.patch).toHaveBeenNthCalledWith(2, '/api/maomao/meals/60', { status: 'planejado' })
+  expect(await screen.findByText('Desfeito')).toBeTruthy()
+})
+
+it.each([
+  ['meals', 'meal', 'Registrar'],
+  ['meals', 'meal', 'Planejar'],
+  ['weight', 'weight', 'Anotar peso'],
+  ['symptoms', 'symptom', 'Registrar sintoma'],
+  ['hydration', 'log', 'Grande 1,0 L'],
+])('Desfazer usa o id retornado por %s (%s, %s)', async (resource, key, action) => {
+  const user = show()
+  http.post.mockResolvedValue({ [key]: { id: 72 } })
+  if (resource === 'meals') await openBlock(user, 'Janta', action)
+  else await user.click(await screen.findByRole('button', { name: action }))
+  if (resource !== 'hydration') {
+    const dialog = within(await screen.findByRole('dialog'))
+    if (resource === 'weight') await user.type(dialog.getByPlaceholderText('52,3'), '64')
+    if (resource === 'symptoms') await user.type(dialog.getByLabelText('Idas ao banheiro'), '2')
+    await user.click(dialog.getByRole('button', { name: action === 'Planejar' ? 'Planejar' : 'Salvar' }))
+  }
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  expect(http.post).toHaveBeenCalledWith('/api/maomao/' + resource, expect.anything())
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/' + resource + '/72'))
+})
+
+it('lista e tira lanche extra e sintoma diretamente em Hoje', async () => {
+  const user = show('', day({
+    meals: [mealRow({ block: 'pequena_dose', title: 'Banana' })],
+    symptoms: [{ id: 95, notes: 'Após o almoço' }],
+  }))
+  expect(await screen.findByText('Banana')).toBeTruthy()
+  expect(screen.getByText(/Boa parte/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Editar Banana' })).toBeTruthy()
+  for (const [name, path] of [['Tirar Banana', 'meals/60'], ['Tirar sintoma: Após o almoço', 'symptoms/95']]) {
+    await user.click(screen.getByRole('button', { name }))
+    await confirmRemoval(user)
+    await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/' + path))
+  }
+})
+
+it('mostra e permite tirar o segundo registro do mesmo bloco', async () => {
+  const user = show('', day({ meals: [mealRow(), mealRow({ id: 66, title: 'Caldo', status: 'resgate' })] }))
+  const card = within(await screen.findByRole('article', { name: 'Almoço' }))
+  expect(card.getByText('Caldo')).toBeTruthy()
+  await user.click(card.getByRole('button', { name: 'Tirar Caldo' }))
+  await confirmRemoval(user)
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/meals/66'))
+})
+
+it('mantém Desfazer disponível enquanto outra gravação está em andamento', async () => {
+  const user = show()
+  http.post.mockResolvedValue({ log: { id: 93 } })
+  let finish!: () => void
+  http.put.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  await user.click(await screen.findByRole('button', { name: 'Grande 1,0 L' }))
+  await user.click(screen.getByRole('button', { name: 'Sono: Ruim' }))
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  expect(await screen.findByText(/Ainda estou salvando/)).toBeTruthy()
+  expect(http.del).not.toHaveBeenCalled()
+  finish()
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(http.del).toHaveBeenCalledWith('/api/maomao/hydration/93'))
+  expect(http.del).toHaveBeenCalledTimes(1)
+})
