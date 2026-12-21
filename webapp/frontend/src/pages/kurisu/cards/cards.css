@@ -43,15 +43,26 @@
   background:var(--ds-star-deep);box-shadow:var(--ds-shadow-sm);border-radius:0 0 var(--ds-r-md) var(--ds-r-md);
 }
 .kc-sheet::after {inset:calc(100% + var(--ds-space-2)) 8% auto;background:var(--ds-card-2)}
+/* A camada extra de vídeo só existe enquanto o mouse inclina o card. */
+@media (hover:hover) {.kc-sheet:hover {will-change:transform}}
 .kc-side {justify-content:center;margin-bottom:var(--ds-space-4)}
-.kc-sheet iframe {display:block;width:100%;border:0;color:var(--ds-ink-1);transition:height var(--ds-dur-medium) var(--ds-ease-out)}
+.kc-sheet iframe {display:block;width:100%;border:0;color:var(--ds-ink-1)}
+/* A altura só anima ao revelar o verso; na abertura o card espera a primeira medida e já entra do tamanho certo. */
+.kc-sheet iframe[data-grow=true] {transition:height var(--ds-dur-fast) var(--ds-ease-out)}
+.kc-sheet:has(iframe[data-measured=false]) {opacity:0;animation:none}
 .kc-notes {margin-block:var(--ds-space-3);background:var(--ds-glass-bg);box-shadow:var(--ds-shadow-sm);border-radius:var(--ds-r-md);padding-inline:var(--ds-space-4);text-align:left}
-.kc-notes p {padding-bottom:var(--ds-space-3);white-space:pre-wrap}
+.kc-notes p {padding-bottom:var(--ds-space-3);white-space:pre-wrap;font-family:var(--ds-font-japanese)}
+.kc-notes summary {display:flex;align-items:center;gap:var(--ds-space-2)}
+.kc-notes summary svg:last-child {margin-left:auto;transition:transform var(--ds-dur-fast) var(--ds-ease-out)}
+.kc-notes[open] summary svg:last-child {transform:rotate(180deg)}
 .kc-audio canvas {width:min(100%,21rem);height:3.5rem;color:var(--ds-star-deep);margin:var(--ds-space-3) auto;display:block}
 .kc-audio .kc-row {justify-content:center}
 .kc-audio select {width:auto;max-width:100%;min-width:0}
 .kc-actions {position:sticky;bottom:var(--ds-safe-bottom,0px);background:var(--ds-glass-bg);border-radius:var(--ds-r-md);padding:var(--ds-space-2);backdrop-filter:blur(var(--ds-blur));z-index:var(--ds-z-base)}
 .kc-actions .ds-btn {flex:1;min-width:0;height:3.75rem;padding-inline:var(--ds-space-1)}
+/* Mesma altura dos botões que substitui, para nada mudar de lugar. */
+.kc-saving:not(:empty) {flex:1;display:flex;align-items:center;justify-content:center;gap:var(--ds-space-2);height:3.75rem;color:var(--ds-ink-1)}
+.kc-saving:empty {position:absolute}
 .kc-actions small {display:block;font-weight:400;margin-top:var(--ds-space-1)}
 .kc-particles {pointer-events:none;position:fixed;inset:0;width:100%;height:100%;z-index:var(--ds-z-toast);color:var(--ds-star-deep)}
 .kc-finish {margin:auto;text-align:center}
@@ -66,7 +77,3 @@
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
   .kc-controls .ds-seg button {padding-inline:var(--ds-space-2)}
 }
-.kc-notes summary {display:flex;align-items:center;gap:var(--ds-space-2)}
-.kc-notes summary svg:last-child {margin-left:auto}
-.kc-notes[open] summary svg:last-child {transform:rotate(180deg)}
-.kc-notes p {font-family:var(--ds-font-japanese)}

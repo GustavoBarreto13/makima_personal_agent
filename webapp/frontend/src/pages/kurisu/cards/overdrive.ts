@@ -5,18 +5,62 @@ function reduced(el: Element) {
   return !!el.closest('[data-ds-motion="off"]') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
-export function tilt(el: HTMLElement, x: number, y: number) {
+type Tilt = { rect?: DOMRect; x: (value: number) => unknown; y: (value: number) => unknown; stop: () => void }
+// Medir o card força o navegador a recalcular o layout; por isso a medida fica guardada e só é
+// descartada quando a página rola ou o card muda de tamanho.
+const tilts = new WeakMap<HTMLElement, Tilt>()
+
+/** Prepara as duas animações que serão reaproveitadas a cada movimento do mouse. */
+export function startTilt(el: HTMLElement) {
   if (reduced(el)) return
-  const rect = el.getBoundingClientRect()
-  const dx = (x - rect.left) / rect.width
-  const dy = (y - rect.top) / rect.height
-  el.style.setProperty('--kc-light', dx * 100 + '%')
-  gsap.to(el, { rotationY: (dx - .5) * 6, rotationX: (.5 - dy) * 5, transformPerspective: 950, overwrite: true, duration: .18 })
+  stopTilt(el)
+  gsap.set(el, { transformPerspective: 950 })
+  const options = { duration: .18, ease: 'power2.out' }
+  const state: Tilt = { x: gsap.quickTo(el, 'rotationX', options), y: gsap.quickTo(el, 'rotationY', options),
+    stop: () => { controller.abort(); observer?.disconnect() } }
+  const controller = new AbortController()
+  const forget = () => {
+    state.rect = undefined
+    // O card pode sair da tela com o mouse em cima, sem aviso de saída: aqui a escuta se encerra sozinha.
+    if (!el.isConnected) state.stop()
+  }
+  window.addEventListener('scroll', forget, { capture: true, passive: true, signal: controller.signal })
+  window.addEventListener('resize', forget, { signal: controller.signal })
+  const observer = window.ResizeObserver && new ResizeObserver(forget)
+  observer?.observe(el)
+  tilts.set(el, state)
+}
+
+function stopTilt(el: HTMLElement) {
+  tilts.get(el)?.stop()
+  tilts.delete(el)
+}
+
+export function tilt(el: HTMLElement, x: number, y: number) {
+  if (!tilts.has(el)) startTilt(el)
+  const state = tilts.get(el)
+  if (!state) return
+  const rect = state.rect ??= el.getBoundingClientRect()
+  // A borda inclinada passa um pouco da medida; limitar de 0 a 1 evita exagero nos cantos.
+  const dx = gsap.utils.clamp(0, 1, (x - rect.left) / rect.width)
+  const dy = gsap.utils.clamp(0, 1, (y - rect.top) / rect.height)
+  el.style.setProperty('--kc-light', Math.round(dx * 100) + '%')
+  state.y((dx - .5) * 6)
+  state.x((.5 - dy) * 5)
 }
 
 export function resetTilt(el: HTMLElement) {
-  if (reduced(el)) return
-  gsap.to(el, { rotationY: 0, rotationX: 0, overwrite: true, duration: .15 })
+  const state = tilts.get(el)
+  state?.x(0)
+  state?.y(0)
+  stopTilt(el)
+}
+
+/** Traz o card de volta ao centro quando a revisão não pôde ser salva. */
+export function resetCard(el: HTMLElement | null) {
+  if (!el) return
+  gsap.to(el, { xPercent: 0, rotation: 0, rotationX: 0, rotationY: 0, opacity: 1, overwrite: true,
+    duration: reduced(el) ? 0 : .25, ease: 'power3.out' })
 }
 
 function particles(canvas: HTMLCanvasElement) {
@@ -67,7 +111,10 @@ export async function reward(el: HTMLElement | null, canvas: HTMLCanvasElement |
   if (!el || reduced(el)) return
   if (canvas && (rating === 4 || finish) && window.CanvasRenderingContext2D) particles(canvas)
   const sign = rating === 1 ? -1 : 1
-  await gsap.timeline()
-    .to(el, { xPercent: -sign * 1.5, scale: .985, duration: .06, ease: 'power1.out', overwrite: true })
-    .to(el, { xPercent: sign * (sign < 0 ? 14 : 30), rotation: sign * 5, opacity: 0, duration: .15, ease: 'power2.in' })
+  // A entrada em CSS também mexe em transform e opacity; desligá-la deixa um só dono da animação.
+  el.style.animation = 'none'
+  stopTilt(el)
+  // back.in recua um pouco antes de sair: dá o impulso sem precisar de uma segunda etapa.
+  await gsap.to(el, { xPercent: sign * (sign < 0 ? 14 : 30), rotation: sign * 5, opacity: 0,
+    duration: .16, ease: 'back.in(1.4)', overwrite: true })
 }

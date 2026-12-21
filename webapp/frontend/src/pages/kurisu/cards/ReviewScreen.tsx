@@ -1,5 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, SegmentedControl, Select, SettingRow, Sheet, TextReveal, Toggle, toast } from '../../../design'
 import type { Item, Mode } from './api/cardsApi'
@@ -7,7 +6,7 @@ import { AudioBar } from './AudioBar'
 import { CardInfoDrawer } from './CardInfoDrawer'
 import { CardStage } from './CardStage'
 import { template, useMedia } from './media'
-import { resetTilt, reward, tilt } from './overdrive'
+import { resetCard, resetTilt, reward, startTilt, tilt } from './overdrive'
 import { useAudioQueue } from './useAudioQueue'
 import { actions, useCardHotkeys } from './useCardHotkeys'
 import { useReviewSession } from './useReviewSession'
@@ -15,6 +14,7 @@ import './cards.css'
 
 const grades = ['Errei', 'Difícil', 'Bom', 'Fácil']
 const silent: string[] = []
+const SAVING_NOTICE_MS = 400 // abaixo disso o aviso só piscaria na tela
 
 export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: number }) {
   const navigate = useNavigate()
@@ -28,7 +28,7 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
   return <Page className="kc-review">
     <canvas ref={canvas} className="kc-particles" aria-hidden="true" />
     <div className="kc-row">
-      <Button icon="left" variant="ghost" disabled={busy} onClick={close}>Baralhos</Button>
+      <Button icon="left" variant="ghost" onClick={close}>Baralhos</Button>
       <Button icon="undo" variant="ghost" disabled={!last || busy || !!pending} onClick={() => session.undo()}>Desfazer</Button>
     </div>
     {status === 'loading' && <LoadingState variant="stat" count={2} />}
@@ -63,20 +63,24 @@ function Active({ session: s, item, media, auto, setAuto, celebrate }: {
   const sounds = card ? (back ? card.soundsBack : card.soundsFront) : silent
   const audio = useAudioQueue(sounds, media.assets, auto)
   const { prefs, busy, pending, saving } = s
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!busy) return
+    const timer = setTimeout(() => setSlow(true), SAVING_NOTICE_MS)
+    return () => { clearTimeout(timer); setSlow(false) }
+  }, [busy])
   const binary = prefs.two_button_mode
   const labels = (binary ? item.buttons_2 : item.buttons_4) ?? item.buttons
   function reveal() {
     if (back || busy || !media.ready || !card) return
     const el = sheet.current
     if (el?.contains(document.activeElement)) el.focus({ preventScroll: true })
-    if (document.startViewTransition && el && !el.closest('[data-ds-motion="off"]') &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.startViewTransition(() => flushSync(() => setAnswer(typed.current)))
-    } else setAnswer(typed.current)
+    setAnswer(typed.current)
   }
   function rate(rating: number) {
     if (!back || busy || saving) return
-    s.rate(rating, () => celebrate(sheet.current, rating, audio.playing || audio.isPlaying()))
+    s.rate(rating, () => celebrate(sheet.current, rating, audio.playing || audio.isPlaying()),
+      () => resetCard(sheet.current))
   }
   function action(key: string) {
     if (busy || pending) return
@@ -110,6 +114,7 @@ function Active({ session: s, item, media, auto, setAuto, celebrate }: {
       {!card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." /> :
         !media.ready ? <LoadingState variant="stat" count={2} /> :
         <article className="kc-sheet" ref={sheet} tabIndex={-1}
+          onPointerEnter={e => { if (!busy && e.pointerType === 'mouse') startTilt(e.currentTarget) }}
           onPointerMove={e => { if (!busy && e.pointerType === 'mouse') tilt(e.currentTarget, e.clientX, e.clientY) }}
           onPointerLeave={e => { if (!busy) resetTilt(e.currentTarget) }}>
           <div className="kc-side"><Icon name="cards" size={16} /> {back ? 'Resposta' : 'Pergunta'} {item.card.flag > 0 && ' · Bandeira ' + item.card.flag}</div>
@@ -120,7 +125,10 @@ function Active({ session: s, item, media, auto, setAuto, celebrate }: {
         </article>}
     </div>
     <div className="kc-actions">
-      {pending ? <Button block icon="refresh" onClick={() => rate('rating' in pending ? pending.rating : pending.answer === 'errei' ? 1 : 3)}
+      {/* O aviso entra no lugar dos botões travados: nunca cobre o card, mesmo quando ele fica parado na tela.
+          A região fica sempre montada: leitores de tela só anunciam texto que entra em uma região já existente. */}
+      <div className="kc-saving" role="status">{slow && <><Icon name="refresh" size={16} /> Salvando…</>}</div>
+      {slow ? null : pending ? <Button block icon="refresh" onClick={() => rate('rating' in pending ? pending.rating : pending.answer === 'errei' ? 1 : 3)}
         disabled={busy}>Tentar registrar de novo</Button> :
         !back ? <Button block icon="eye" variant="primary" onClick={reveal} disabled={!media.ready || !card || busy}>Mostrar resposta</Button> :
         (binary ? [1, 3] : [1, 2, 3, 4]).map(rating =>

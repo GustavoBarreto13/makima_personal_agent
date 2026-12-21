@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
-import { __resetToasts } from '../../../design/headless/toast'
+import { __resetToasts, useToastItems } from '../../../design/headless/toast'
 import { cardsApi, type Item, type Queue } from './api/cardsApi'
 import { CardStage } from './CardStage'
 import { ImportDialog } from './ImportDialog'
@@ -12,6 +12,7 @@ import ReviewScreen from './ReviewScreen'
 import { useAudioQueue } from './useAudioQueue'
 import { AudioBar } from './AudioBar'
 import { useCardHotkeys } from './useCardHotkeys'
+import * as overdrive from './overdrive'
 
 const buttons = { '1': { label: '1 min', interval_days: 0 }, '3': { label: '4 dias', interval_days: 4 } }
 const item: Item = {
@@ -26,6 +27,15 @@ const queue: Queue = { items: [item], counts: {}, total_available: 1, show_inter
 const deck = { id: 1, name: 'Pai::Filho', card_count: 3, learning_count: 1, new_count: 1, review_due_count: 1 }
 beforeAll(() => { mockLayoutApis(); mockMatchMedia(true) })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); __resetToasts() })
+
+/** Faz o papel da ponte: avisa que o documento atual está pronto e devolve o canal que o app vai usar. */
+function connect(frame: HTMLIFrameElement, id = frame.srcdoc.match(/type:'ready',value:'([^']+)'/)?.[1]) {
+  const port = { postMessage: vi.fn(), close: vi.fn(), onmessage: (_: unknown) => {} }
+  const event = new MessageEvent('message', { source: frame.contentWindow, origin: 'null', data: { type: 'ready', value: id } })
+  Object.defineProperty(event, 'ports', { value: [port] })
+  act(() => { window.dispatchEvent(event) })
+  return port
+}
 
 function copy() {
   expect(document.body.textContent).not.toMatch(/streak|sequência|você adiou|culpa|dias perdidos|falhou de novo/i)
@@ -192,4 +202,166 @@ it('antecipa mídias das duas faces e dos próximos cards sem repetir arquivo', 
   render(<MemoryRouter><ReviewScreen mode="normal" /></MemoryRouter>)
   await screen.findByTitle('Frente do card')
   await waitFor(() => expect(media.mock.calls.flat()).toEqual(['a.mp3', 'foto.png']))
+})
+
+it('vira o card pela ponte, sem recarregar o iframe nem embutir a fonte no documento', async () => {
+  const font = new Blob(['fonte'])
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => font }))
+  const props = { item, lang: 'ja', assets: new Map([['x.png', 'data:image/png;base64,AA']]), onReplay: vi.fn(), onAnswer: vi.fn(), onReveal: vi.fn() }
+  const view = render(<CardStage {...props} html="frente" back={false} />)
+  const frame = screen.getByTitle('Frente do card') as HTMLIFrameElement
+  const doc = frame.srcdoc
+  expect(doc.length).toBeLessThan(10_000)
+  // Virou antes de a ponte responder: a troca espera o aviso de pronto.
+  view.rerender(<CardStage {...props} html='<img src="x.png">' back />)
+  const post = connect(frame).postMessage
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'render', html: '<img src="data:image/png;base64,AA">', compact: true }))
+  await waitFor(() => expect(post).toHaveBeenCalledWith({ type: 'font', blob: font }))
+  expect(screen.getByTitle('Verso do card')).toBe(frame)
+  expect(frame.srcdoc).toBe(doc)
+})
+
+it('anima no clique, espera a gravação para avançar e restaura o card se ela falhar', async () => {
+  vi.spyOn(cardsApi, 'queue').mockResolvedValue(queue)
+  let fail = (_: Error) => {}
+  vi.spyOn(cardsApi, 'review').mockReturnValue(new Promise((_, reject) => { fail = reject }))
+  const reward = vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  const restore = vi.spyOn(overdrive, 'resetCard')
+  render(<MemoryRouter><ReviewScreen mode="normal" /></MemoryRouter>)
+  await screen.findByTitle('Frente do card')
+  fireEvent.keyDown(window, { key: ' ' })
+  fireEvent.keyDown(window, { key: '3' })
+  expect(reward).toHaveBeenCalledTimes(1)
+  await act(async () => {})
+  expect(screen.getByTitle('Verso do card')).toBeTruthy()
+  expect(restore).not.toHaveBeenCalled()
+  await act(async () => fail(new Error()))
+  expect(restore).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('Tentar registrar de novo')).toBeTruthy()
+})
+
+it('recarrega o documento quando uma das faces tem script, para const e let não colidirem', () => {
+  const props = { item, lang: null, assets: new Map(), onReplay: vi.fn(), onAnswer: vi.fn(), onReveal: vi.fn() }
+  const front = '<b>frente</b><script>const alvo = 1</script>'
+  // Com {{FrontSide}}, o verso repete o script da frente; o segundo caso cobre um verso sem script.
+  for (const html of [front + '<i>verso</i>', '<i>verso</i>']) {
+    const view = render(<CardStage {...props} html={front} back={false} />)
+    const frame = screen.getByTitle('Frente do card') as HTMLIFrameElement
+    const before = connect(frame)
+    view.rerender(<CardStage {...props} html={html} back />)
+    expect(frame.srcdoc).toContain('data-compact>' + html + '</body>')
+    const after = connect(frame)
+    expect(before.close).toHaveBeenCalled()
+    expect(before.postMessage).not.toHaveBeenCalled()
+    expect(after.postMessage).not.toHaveBeenCalled()
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+    view.unmount()
+  }
+})
+
+it('avisa que está salvando quando a gravação demora e deixa voltar aos baralhos', async () => {
+  vi.spyOn(cardsApi, 'queue').mockResolvedValue(queue)
+  let fail = (_: Error) => {}
+  vi.spyOn(cardsApi, 'review').mockReturnValue(new Promise((_, reject) => { fail = reject }))
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  function Toasts() { return <>{useToastItems().map(t => <p key={t.id}>{t.message}</p>)}</> }
+  render(<MemoryRouter initialEntries={['/revisar']}><Toasts /><Routes>
+    <Route path="/revisar" element={<ReviewScreen mode="normal" />} />
+    <Route path="/kurisu/cards" element={<p>Lista de baralhos</p>} />
+  </Routes></MemoryRouter>)
+  await screen.findByTitle('Frente do card')
+  fireEvent.keyDown(window, { key: ' ' })
+  fireEvent.keyDown(window, { key: '3' })
+  await act(async () => {})
+  // Gravação rápida não pisca aviso: ele só aparece depois da espera.
+  expect(screen.queryByText('Salvando…')).toBeNull()
+  expect((await screen.findByText('Salvando…')).closest('[role=status]')).toBeTruthy()
+  fireEvent.click(screen.getByText('Baralhos'))
+  expect(screen.getByText('Lista de baralhos')).toBeTruthy()
+  // Quem saiu antes do fim ainda precisa saber que a revisão não foi confirmada.
+  await act(async () => fail(new Error()))
+  expect(screen.getByText(/Não foi possível confirmar a última revisão/)).toBeTruthy()
+})
+
+it('retira o aviso de salvando e avança quando a gravação lenta termina', async () => {
+  vi.spyOn(cardsApi, 'queue').mockResolvedValue(queue)
+  let finish = () => {}
+  vi.spyOn(cardsApi, 'review').mockReturnValue(new Promise(resolve => {
+    finish = () => resolve({ card: item.card, leech: false, idempotent_replay: false })
+  }))
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  render(<MemoryRouter><ReviewScreen mode="normal" /></MemoryRouter>)
+  await screen.findByTitle('Frente do card')
+  fireEvent.keyDown(window, { key: ' ' })
+  fireEvent.keyDown(window, { key: '3' })
+  await screen.findByText('Salvando…')
+  await act(async () => finish())
+  expect(screen.queryByText('Salvando…')).toBeNull()
+  expect(screen.getByLabelText('Bloco concluído')).toBeTruthy()
+})
+
+it('mede o card de novo só depois de a página rolar', () => {
+  const el = document.body.appendChild(document.createElement('article'))
+  const measure = vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100))
+  overdrive.tilt(el, 50, 50)
+  measure.mockClear() // o próprio GSAP mede uma vez ao preparar a animação
+  overdrive.tilt(el, 60, 50)
+  expect(measure).not.toHaveBeenCalled()
+  measure.mockReturnValue(new DOMRect(0, -40, 100, 100))
+  fireEvent.scroll(window)
+  overdrive.tilt(el, 25, 50)
+  expect(measure).toHaveBeenCalledTimes(1)
+  expect(el.style.getPropertyValue('--kc-light')).toBe('25%')
+  // Sem o mouse, nada mais fica escutando a página.
+  overdrive.resetTilt(el)
+  el.remove()
+})
+
+it.each([['salva', true], ['falha', false]])('ao sair e voltar com a gravação pendente, espera ela terminar antes de buscar a fila (%s)', async (_, ok) => {
+  // Servidor simulado: o card só deixa a fila depois que a revisão é gravada.
+  let saved = false
+  const load = vi.spyOn(cardsApi, 'queue').mockImplementation(async () => ({ ...queue, items: saved ? [] : [item] }))
+  let finish = () => {}
+  const review = vi.spyOn(cardsApi, 'review').mockReturnValue(new Promise((resolve, reject) => {
+    finish = () => {
+      saved = ok
+      if (ok) resolve({ card: item.card, leech: false, idempotent_replay: false })
+      else reject(new Error())
+    }
+  }))
+  vi.spyOn(overdrive, 'reward').mockResolvedValue()
+  const first = render(<MemoryRouter><ReviewScreen mode="normal" /></MemoryRouter>)
+  await screen.findByTitle('Frente do card')
+  fireEvent.keyDown(window, { key: ' ' })
+  fireEvent.keyDown(window, { key: '3' })
+  first.unmount()
+  render(<MemoryRouter><ReviewScreen mode="normal" /></MemoryRouter>)
+  await act(async () => {})
+  expect(load).toHaveBeenCalledTimes(1)
+  expect(screen.queryByTitle('Frente do card')).toBeNull()
+  await act(async () => finish())
+  expect(load).toHaveBeenCalledTimes(2)
+  // Salvou: o card não volta. Falhou: ele volta para uma nova tentativa.
+  if (ok) expect(await screen.findByText('Tudo em dia por aqui')).toBeTruthy()
+  else expect(await screen.findByTitle('Frente do card')).toBeTruthy()
+  expect(review).toHaveBeenCalledTimes(1)
+})
+
+it('não entrega o verso a uma página para onde o iframe navegou sozinho', () => {
+  const props = { item, lang: null, assets: new Map(), onReplay: vi.fn(), onAnswer: vi.fn(), onReveal: vi.fn() }
+  const view = render(<CardStage {...props} html="frente" back={false} />)
+  const frame = screen.getByTitle('Frente do card') as HTMLIFrameElement
+  const open = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+  const stranger = connect(frame, 'id-inventado')
+  const own = connect(frame)
+  // O documento avisa que foi trocado; a página nova tenta se passar por ele.
+  own.onmessage('gone')
+  const copycat = connect(frame)
+  const doc = frame.srcdoc
+  view.rerender(<CardStage {...props} html="segredo" back />)
+  for (const port of [stranger, own, copycat]) expect(port.postMessage).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
+  // O card volta em um documento novo, já no verso.
+  expect(frame.srcdoc).not.toBe(doc)
+  expect(frame.srcdoc).toContain('segredo')
 })

@@ -5,6 +5,16 @@ import { cardsApi, type Item, type Mode, type Preferences, type Review } from '.
 type Last = { item: Item; done: number }
 const message = 'Não foi possível salvar. Tente novamente.'
 
+// Gravações ainda sem resposta do servidor. Fica fora do componente porque a pessoa pode sair da
+// tela e voltar antes do fim: buscar a fila cedo demais traria o mesmo card e o gravaria duas vezes.
+let writes: Promise<unknown> = Promise.resolve()
+
+/** Registra uma gravação em andamento e a devolve sem mudanças. */
+function track<T>(write: Promise<T>) {
+  writes = Promise.allSettled([writes, write])
+  return write
+}
+
 export function useReviewSession(mode: Mode, deckId?: number) {
   const [items, setItems] = useState<Item[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'empty' | 'error' | 'complete'>('loading')
@@ -27,6 +37,8 @@ export function useReviewSession(mode: Mode, deckId?: number) {
     setStatus('loading')
     setDone(progress)
     try {
+      await writes
+      if (token !== generation.current) return
       const q = await cardsApi.queue(mode, deckId, 10)
       if (token !== generation.current) return
       setPrefs({ two_button_mode: q.two_button_mode, sound_fx_enabled: q.sound_fx_enabled,
@@ -72,13 +84,13 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   function undo(record = last) {
     if (!record) return
     void exclusive(async () => {
-      await cardsApi.undo(record.item.card_id)
+      await track(cardsApi.undo(record.item.card_id))
       clearLast()
       setDelta(0)
       await load(record.done)
     })
   }
-  function rate(rating: number, animate: () => Promise<void>) {
+  function rate(rating: number, animate: () => Promise<void>, restore: () => void) {
     if (!item || !rating || status !== 'ready') return
     const body: Review = pending ?? {
       card_id: item.card_id, client_rev_id: crypto.randomUUID(),
@@ -87,14 +99,23 @@ export function useReviewSession(mode: Mode, deckId?: number) {
     }
     void exclusive(async () => {
       const token = generation.current
-      let result
-      try { result = await cardsApi.review(body) }
-      catch (err) { clearLast(); setPending(body); throw err }
-      if (token !== generation.current) return
-      setPending(undefined)
+      // O card sai no mesmo instante do clique, enquanto a revisão é gravada no servidor.
+      // Só avançamos quando os dois terminam, para nunca pular um card que não foi salvo.
+      const [saved] = await Promise.allSettled([track(cardsApi.review(body)), animate()])
+      if (token !== generation.current) {
+        // A pessoa já saiu desta tela: só avisamos se a gravação não foi confirmada.
+        if (saved.status === 'rejected') toast('Não foi possível confirmar a última revisão. Se ela não foi salva, o card volta à fila.')
+        return
+      }
       clearLast()
-      await animate().catch(() => {})
-      if (token !== generation.current) return
+      if (saved.status === 'rejected') {
+        // Guardar o mesmo corpo (e o mesmo client_rev_id) impede registrar a revisão em dobro.
+        setPending(body)
+        restore()
+        throw saved.reason
+      }
+      const result = saved.value
+      setPending(undefined)
       const record = { item, done }
       setLast(record)
       notice.current = toast('Revisão registrada.', { undo: () => undo(record) })
@@ -111,14 +132,14 @@ export function useReviewSession(mode: Mode, deckId?: number) {
     void exclusive(async () => {
       if (key.startsWith('ctrl+')) {
         const flag = Number(key.slice(5))
-        await cardsApi.flag(item.card_id, flag)
+        await track(cardsApi.flag(item.card_id, flag))
         setItems([{ ...item, card: { ...item.card, flag } }, ...items.slice(1)])
         toast(flag ? 'Bandeira aplicada.' : 'Bandeira removida.')
         return
       }
       const note = key === '=' || key === '!'
       const action = key === '=' || key === '-' ? 'bury' : 'suspend'
-      await cardsApi[action](note ? 'notes' : 'cards', note ? item.note_id : item.card_id)
+      await track(cardsApi[action](note ? 'notes' : 'cards', note ? item.note_id : item.card_id))
       toast(action === 'bury' ? 'Guardado até amanhã.' : 'Suspensão aplicada.')
       await load(done)
     })

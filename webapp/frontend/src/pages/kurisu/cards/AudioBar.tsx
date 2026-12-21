@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Button, Icon, Select, Swap } from '../../../design'
 import type { useAudioQueue } from './useAudioQueue'
+import { watchTheme } from './watchTheme'
 
 export function AudioBar({ queue }: { queue: ReturnType<typeof useAudioQueue> }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -12,11 +13,14 @@ export function AudioBar({ queue }: { queue: ReturnType<typeof useAudioQueue> })
     if (!ctx) return
     let frame = 0
     const samples = new Uint8Array(64)
+    // Ler estilos a cada quadro obriga o navegador a recalculá-los; basta reler quando o tema muda.
+    let color = getComputedStyle(el).color
+    const still = !!el.closest('[data-ds-motion="off"]') || matchMedia('(prefers-reduced-motion: reduce)').matches
     function draw() {
       if (!ctx || !el) return
       ctx.clearRect(0, 0, el.width, el.height)
-      ctx.fillStyle = getComputedStyle(el).color
-      const live = playing && analyser.current && !el.closest('[data-ds-motion="off"]') && !matchMedia('(prefers-reduced-motion: reduce)').matches
+      ctx.fillStyle = color
+      const live = playing && analyser.current && !still
       if (live) analyser.current?.getByteFrequencyData(samples)
       for (let i = 0; i < 48; i++) {
         const h = live ? 4 + samples[i] / 5 : 5 + 34 * Math.abs(Math.sin(i * .53) * Math.sin(i * .19))
@@ -25,7 +29,15 @@ export function AudioBar({ queue }: { queue: ReturnType<typeof useAudioQueue> })
       if (live) frame = requestAnimationFrame(draw)
     }
     draw()
-    return () => cancelAnimationFrame(frame)
+    const unwatch = watchTheme(el, () => {
+      color = getComputedStyle(el).color
+      cancelAnimationFrame(frame)
+      draw()
+    })
+    return () => {
+      unwatch()
+      cancelAnimationFrame(frame)
+    }
   }, [playing, analyser, names])
   if (!names.length) return null
   return <div className="kc-audio">

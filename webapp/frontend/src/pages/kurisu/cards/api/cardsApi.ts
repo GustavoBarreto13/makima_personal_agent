@@ -1,4 +1,5 @@
 import { api, authFetch } from '../../../../lib/api'
+import fontUrl from '../../../../design/cards-jp.woff2?url'
 
 const root = '/api/kurisu/cards'
 export type Mode = 'normal' | 'low_energy' | 'recovery'
@@ -75,6 +76,19 @@ async function checked(path: string, init?: RequestInit) {
   const res = await authFetch(root + path, init)
   if (!res.ok) throw new Error('Não foi possível carregar o arquivo.')
   return res
+}
+
+// A fonte japonesa (1,9 MB) é baixada uma vez e fica guardada enquanto o app estiver aberto.
+// Guardamos o Blob, e não uma URL blob:, porque a URL pertence à origem do app: o iframe isolado
+// tem outra origem e o navegador recusaria a fonte. O Blob viaja por referência, sem copiar os bytes.
+let fontFile: Promise<Blob> | undefined
+
+/** Baixa a fonte dos cards. É um arquivo do próprio app, por isso dispensa a sessão do authFetch. */
+export function japaneseFont() {
+  return fontFile ??= fetch(fontUrl).then(res => {
+    if (!res.ok) throw new Error('Fonte japonesa indisponível.')
+    return res.blob()
+  }).catch(err => { fontFile = undefined; throw err })
 }
 
 export const cardsApi = {

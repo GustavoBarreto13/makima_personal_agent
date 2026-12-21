@@ -590,6 +590,10 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - O shell carrega `DecksScreen` em `/kurisu/cards` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
 - A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação.
 - `CardStage` isola os modelos em iframe sem acesso à origem do app. A página obtém as mídias com autenticação. O iframe recebe dados locais e a ponte valida a janela e a origem opaca. Kurisu Notes fica fora do modelo.
+- Sem `<script>`, a virada troca a face pela ponte, no mesmo documento. Se uma das faces tem script, o `srcDoc` recarrega, porque repetir `const`/`let` de topo no mesmo documento dá erro.
+- Se a gravação passa de 400 ms, "Salvando…" (`role="status"`) ocupa o lugar dos botões de nota, sem cobrir o card, e o botão Baralhos continua livre. Se ela falhar depois da saída, um toast avisa.
+- `useReviewSession` guarda no módulo as gravações pendentes, e `load()` espera por elas antes de buscar a fila. Assim, sair e voltar não traz de novo um card que ainda está sendo gravado.
+- O verso e a fonte chegam ao iframe por um `MessageChannel` ligado ao documento atual. Se o iframe navegar para outra página, ela não recebe nada, e virar o card recarrega o documento.
 - Espaço ou Enter revela a resposta. As teclas de 1 a 4 avaliam, R repete o áudio e Ctrl+Z desfaz. O menu Ações reúne atalhos, bandeiras, intervalos e som. Uma tentativa de reenvio mantém o UUID e a avaliação originais.
 
 ### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
