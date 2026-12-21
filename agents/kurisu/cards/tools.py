@@ -21,6 +21,7 @@ Usage:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import html
 import logging
@@ -81,6 +82,29 @@ class _Fail(Exception):
 def _err(message: str, status: str = "error") -> dict:
     """Resposta de erro padrão do módulo (mensagem em português)."""
     return {"status": status, "message": message}
+
+
+def has_nul(value: Any) -> bool:
+    """``True`` se o texto (ou algo dentro de uma lista/dicionário) tem NUL (``\\x00``), que o PostgreSQL recusa."""
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(has_nul(k) or has_nul(v) for k, v in value.items())
+    if isinstance(value, (list, tuple, set)):
+        return any(has_nul(v) for v in value)
+    return False
+
+
+def _reject_nul(func: Any) -> Any:
+    """Decorador: texto com NUL vira erro amigável (400/422 no HTTP) em vez de estourar no ``psycopg2`` (500)."""
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> dict:
+        if has_nul(args) or has_nul(kwargs):
+            return _err("O texto contém um caractere inválido (NUL).")
+        return func(*args, **kwargs)
+
+    return wrapper
 
 
 def _ser(value: Any) -> Any:
@@ -159,6 +183,7 @@ _CONFIG_RULES: dict[str, Any] = {
 }
 
 
+@_reject_nul
 def update_config(**changes: Any) -> dict:
     """Atualizar a configuração global (só os campos informados).
 
@@ -212,10 +237,14 @@ def _validated(changes: Mapping[str, Any], rules: Mapping[str, Any]) -> dict[str
 # ── presets ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+MAX_STEP_SECONDS = 31_536_000  # 1 ano: cabe com folga no INTEGER (INT4) do PostgreSQL
+
+
 def _steps(value: Any) -> list[int]:
     """Valida passos de aprendizado: lista de segundos inteiros positivos."""
-    if not isinstance(value, (list, tuple)) or any(isinstance(x, bool) or not isinstance(x, int) or x < 1 for x in value):
-        raise ValueError("Os passos precisam ser uma lista de segundos inteiros maiores que zero.")
+    if (not isinstance(value, (list, tuple))
+            or any(isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= MAX_STEP_SECONDS for x in value)):
+        raise ValueError("Os passos precisam ser uma lista de segundos inteiros entre 1 e 31536000 (1 ano).")
     return list(value)
 
 
@@ -308,6 +337,7 @@ def get_preset(preset_id: int) -> dict:
         return {"status": "ok", "preset": _ser(row)} if row else _err("Preset não encontrado.")
 
 
+@_reject_nul
 def create_preset(name: str, **settings: Any) -> dict:
     """Criar um preset de agendamento.
 
@@ -337,6 +367,7 @@ def create_preset(name: str, **settings: Any) -> dict:
         return {"status": "ok", "preset": _ser(row)} if row else _err("Já existe um preset com esse nome.")
 
 
+@_reject_nul
 def update_preset(preset_id: int, **changes: Any) -> dict:
     """Atualizar campos de um preset (renomear incluso).
 
@@ -459,6 +490,7 @@ def _valid_deck_name(name: Any) -> str:
     return "::".join(parts)
 
 
+@_reject_nul
 def create_deck(name: str, preset_id: int | None = None, lang: str | None = None, description_md: str = "") -> dict:
     """Criar um baralho (e os ancestrais ``Pai::Filho`` que faltarem).
 
@@ -535,6 +567,7 @@ def get_deck(deck_id: int) -> dict:
         return {"status": "ok", "deck": _ser(row)} if row else _err("Baralho não encontrado.")
 
 
+@_reject_nul
 def update_deck(deck_id: int, name: str | None = None, **changes: Any) -> dict:
     """Atualizar um baralho; renomear/mover também ajusta os descendentes (``Pai::Filho``).
 
@@ -704,6 +737,7 @@ def get_notetype(notetype_id: int) -> dict:
         return {"status": "ok", "notetype": _ser(row)} if row else _err("Tipo de nota não encontrado.")
 
 
+@_reject_nul
 def create_notetype(name: str, fields: list, templates: list, kind: str = "standard", css: str = "",
                     lang: str | None = None, sort_field_idx: int = 0) -> dict:
     """Criar um tipo de nota.
@@ -741,6 +775,7 @@ def create_notetype(name: str, fields: list, templates: list, kind: str = "stand
         return {"status": "ok", "notetype": _ser(cur.fetchone())}
 
 
+@_reject_nul
 def update_notetype(notetype_id: int, **changes: Any) -> dict:
     """Atualizar nome, CSS, idioma, campos ou templates de um tipo de nota.
 
@@ -921,6 +956,7 @@ def _full_note(cur: Any, note_id: int) -> dict | None:
     return _ser(note)
 
 
+@_reject_nul
 def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None = None, guid: str | None = None,
                 source_ref: dict | None = None, kurisu_notes: str = "") -> dict:
     """Criar uma nota e os cards que o tipo de nota pede.
@@ -1000,6 +1036,7 @@ def _subtree_ids(cur: Any, deck_id: int) -> list[int]:
     return [r["id"] for r in cur.fetchall()]
 
 
+@_reject_nul
 def list_notes(deck_id: int | None = None, tag: str | None = None, q: str | None = None,
                limit: int = 50, offset: int = 0) -> dict:
     """Listar notas com filtro por baralho (inclui filhos), etiqueta e texto.
@@ -1040,6 +1077,7 @@ def list_notes(deck_id: int | None = None, tag: str | None = None, q: str | None
         return {"status": "ok", "notes": _ser(cur.fetchall()), "total": total}
 
 
+@_reject_nul
 def update_note(note_id: int, fields: dict | None = None, tags: list | None = None,
                 kurisu_notes: str | None = None) -> dict:
     """Atualizar campos, etiquetas ou ``Kurisu Notes`` de uma nota (e criar cards novos se couber).
@@ -1509,6 +1547,7 @@ def _replay(existing: Mapping[str, Any], card: Mapping[str, Any], card_id: int, 
     return _review_payload(original_card, existing, saved.get("leech"), saved.get("buried_sibling_ids", []), True)
 
 
+@_reject_nul
 def record_review(card_id: int, rating: int | None = None, answer: str | None = None,
                   client_rev_id: str | None = None, duration_ms: int = 0, now: datetime | None = None) -> dict:
     """Registrar uma resposta de forma transacional (FSRS-6 + irmãos + leech + histórico).

@@ -32,3 +32,5 @@ authlib              # Implementa o fluxo Google OAuth (OIDC) para autenticaçã
 itsdangerous         # Assina e verifica cookies de sessão de forma segura
 python-multipart     # Suporte a formulários HTML no FastAPI (necessário para OAuth)
 httpx                # Cliente HTTP async usado pelo Authlib no fluxo OAuth
+zstandard            # descompressão .anki21b/mídias zstd do importador de .apkg (spec 089)
+edge-tts             # TTS neural gratuito dos cards (spec 089)

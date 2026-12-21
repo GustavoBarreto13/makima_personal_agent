@@ -36,6 +36,7 @@ from webapp.backend.routers import devices as devices_router  # App Android — 
 from webapp.backend.routers import push_actions as push_actions_router  # Botões da notificação push
 from webapp.backend.routers import notifications as notifications_router  # Central de Avisos (spec 078)
 from webapp.backend.routers import kurisu as kurisu_router  # Kurisu — Caderno de notas (spec 080)
+from webapp.backend.routers import kurisu_cards as kurisu_cards_router  # Kurisu — Flashcards (spec 089)
 from webapp.backend.routers import rag as rag_router  # RAG local (spec 085)
 from webapp.backend.routers import widgets as widgets_router  # Widgets da tela inicial do Android (spec 079)
 from webapp.backend.config import SESSION_SECRET
@@ -140,6 +141,7 @@ app.include_router(notifications_router.router, prefix="/api/notifications", tag
 
 # Kurisu — Caderno de notas em Markdown (spec 080)
 app.include_router(kurisu_router.router, prefix="/api/kurisu", tags=["kurisu"])
+app.include_router(kurisu_cards_router.router, prefix="/api/kurisu/cards", tags=["kurisu-cards"])
 
 # RAG local (spec 085): busca para clientes externos (Bearer RAG_API_TOKENS) e healthz público.
 app.include_router(rag_router.router, prefix="/api/rag", tags=["rag"])

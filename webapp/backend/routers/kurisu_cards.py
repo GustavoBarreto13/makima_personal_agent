@@ -1,0 +1,343 @@
+"""Router dos flashcards da Kurisu (spec 089): baralhos, presets, fila, revisão, importação e mídia.
+
+Cada endpoint embrulha uma função de ``agents/kurisu/cards/``. Todas as rotas exigem sessão
+(``Depends(require_user)``). Erros das tools viram HTTP sem vazar SQL nem stacktrace:
+``error`` → 400, ``not_found`` (e "não encontrado") → 404, ``conflict`` → 409.
+
+Usage:
+    # Em main.py:
+    from webapp.backend.routers import kurisu_cards as kurisu_cards_router
+    app.include_router(kurisu_cards_router.router, prefix="/api/kurisu/cards", tags=["kurisu-cards"])
+"""
+
+import os
+import re
+import tempfile
+from typing import Annotated, Literal, Optional
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.concurrency import run_in_threadpool
+
+from agents.kurisu.cards import importer, media, tools
+from webapp.backend.deps import require_user
+
+router = APIRouter(dependencies=[Depends(require_user)])
+
+_STATUS = {"error": 400, "not_found": 404, "conflict": 409}
+
+
+def _check_result(result: dict) -> dict:
+    """Converte o ``status`` de uma tool em HTTP (400/404/409); ``ok`` passa."""
+    status = result.get("status", "ok")
+    if status == "ok":
+        return result
+    message = result.get("message", "Erro desconhecido")
+    code = _STATUS.get(status, 400)
+    if code == 400 and "não encontrad" in message.lower():
+        code = 404
+    raise HTTPException(status_code=code, detail=message)
+
+
+# ── modelos ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+class _Body(BaseModel):
+    """Base dos corpos: qualquer texto com NUL (``\\x00``) vira 422 (o PostgreSQL não guarda NUL; nada de 500)."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sem_nul(cls, data: object) -> object:
+        """Recusa NUL em qualquer texto do corpo, inclusive dentro de listas e dicionários."""
+        if tools.has_nul(data):
+            raise ValueError("O texto contém um caractere inválido (NUL).")
+        return data
+
+
+class DeckCreate(_Body):
+    """Criar baralho."""
+    name: str = Field(..., max_length=300)
+    preset_id: Optional[int] = None
+    lang: Optional[str] = Field(None, max_length=20)
+    description_md: str = Field("", max_length=20_000)
+
+
+class DeckPatch(_Body):
+    """Editar baralho (só os campos enviados)."""
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(None, max_length=300)
+    preset_id: Optional[int] = None
+    lang: Optional[str] = Field(None, max_length=20)
+    description_md: Optional[str] = Field(None, max_length=20_000)
+    rag_indexed: Optional[bool] = None
+    collapsed: Optional[bool] = None
+
+
+class OverrideBody(_Body):
+    """Limites "só hoje" (``null`` remove)."""
+    new_today: Optional[int] = Field(None, ge=0, le=100_000)
+    reviews_today: Optional[int] = Field(None, ge=0, le=100_000)
+
+
+Step = Annotated[int, Field(ge=1, le=tools.MAX_STEP_SECONDS)]  # segundos; no máximo 1 ano
+
+
+class PresetFields(_Body):
+    """Campos de um preset (todos opcionais; a validação fina é das tools)."""
+    model_config = ConfigDict(extra="forbid")
+    new_per_day: Optional[int] = None
+    reviews_per_day: Optional[int] = None
+    learning_steps_sec: Optional[list[Step]] = None
+    relearning_steps_sec: Optional[list[Step]] = None
+    desired_retention: Optional[float] = None
+    fsrs_weights: Optional[list[float]] = None
+    max_interval_days: Optional[int] = None
+    easy_days: Optional[list[float]] = None
+    bury_new_siblings: Optional[bool] = None
+    bury_review_siblings: Optional[bool] = None
+    bury_interday_learning_siblings: Optional[bool] = None
+    leech_threshold: Optional[int] = None
+    leech_action: Optional[str] = None
+    review_sort_order: Optional[str] = None
+    new_mix_mode: Optional[str] = None
+    autoplay_audio: Optional[bool] = None
+
+
+class PresetCreate(PresetFields):
+    """Criar preset."""
+    name: str = Field(..., max_length=120)
+
+
+class PresetPatch(PresetFields):
+    """Editar preset."""
+    name: Optional[str] = Field(None, max_length=120)
+
+
+class ConfigPatch(_Body):
+    """Configuração global (só os campos enviados)."""
+    model_config = ConfigDict(extra="forbid")
+    rollover_hour: Optional[int] = None
+    learn_ahead_min: Optional[int] = None
+    two_button_mode: Optional[bool] = None
+    show_intervals_on_buttons: Optional[bool] = None
+    sound_fx_enabled: Optional[bool] = None
+    low_energy_batch_size: Optional[int] = None
+    default_tts_voices: Optional[dict[str, str]] = None
+
+
+class ReviewBody(_Body):
+    """Resposta a um card: ``rating`` 1-4 OU ``answer`` (modo 2 botões)."""
+    card_id: int
+    rating: Optional[int] = Field(None, ge=1, le=4)
+    answer: Optional[Literal["errei", "lembrei"]] = None
+    client_rev_id: Optional[str] = Field(None, max_length=64)
+    duration_ms: int = Field(0, ge=0, le=86_400_000)
+
+
+class UndoBody(_Body):
+    """Desfazer a última revisão (de um card, ou a última de todas)."""
+    card_id: Optional[int] = None
+
+
+class CommitBody(_Body):
+    """Confirmar uma importação (``.apkg`` ou CSV/TSV)."""
+    import_token: str = Field(..., max_length=80)
+    reset_scheduling: bool = True
+    notetype_id: Optional[int] = None
+    deck_id: Optional[int] = None
+    field_map: Optional[dict[str, int]] = None
+    tags_column: Optional[int] = Field(None, ge=0)
+    has_header: bool = True
+    duplicate_policy: Literal["skip", "update"] = "skip"
+
+
+class TtsBody(_Body):
+    """Gerar áudio neural."""
+    text: str = Field(..., min_length=1, max_length=600)
+    lang: Literal["ja", "en", "pt"] = "ja"
+    voice: Optional[str] = Field(None, max_length=80)
+
+
+# ── baralhos ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+@router.get("/decks")
+def list_decks() -> dict:
+    """Listar baralhos com contagens."""
+    return _check_result(tools.list_decks())
+
+
+@router.post("/decks")
+def create_deck(body: DeckCreate) -> dict:
+    """Criar baralho."""
+    return _check_result(tools.create_deck(body.name, body.preset_id, body.lang, body.description_md))
+
+
+@router.get("/decks/{deck_id}")
+def get_deck(deck_id: int) -> dict:
+    """Ler um baralho."""
+    return _check_result(tools.get_deck(deck_id))
+
+
+@router.patch("/decks/{deck_id}")
+def update_deck(deck_id: int, body: DeckPatch) -> dict:
+    """Editar um baralho."""
+    changes = body.model_dump(exclude_unset=True)
+    name = changes.pop("name", None)
+    return _check_result(tools.update_deck(deck_id, name=name, **changes))
+
+
+@router.delete("/decks/{deck_id}")
+def delete_deck(deck_id: int) -> dict:
+    """Apagar (recuperável) um baralho e seus descendentes."""
+    return _check_result(tools.delete_deck(deck_id))
+
+
+@router.post("/decks/{deck_id}/override")
+def deck_override(deck_id: int, body: OverrideBody) -> dict:
+    """Definir o limite "só hoje" de novos/revisões."""
+    return _check_result(tools.set_deck_override(deck_id, body.new_today, body.reviews_today))
+
+
+# ── presets e configuração ────────────────────────────────────────────────────────────────────────────────────
+
+@router.get("/presets")
+def list_presets() -> dict:
+    """Listar presets."""
+    return _check_result(tools.list_presets())
+
+
+@router.post("/presets")
+def create_preset(body: PresetCreate) -> dict:
+    """Criar preset."""
+    data = body.model_dump(exclude_unset=True, exclude_none=True)
+    return _check_result(tools.create_preset(data.pop("name"), **data))
+
+
+@router.get("/presets/{preset_id}")
+def get_preset(preset_id: int) -> dict:
+    """Ler um preset."""
+    return _check_result(tools.get_preset(preset_id))
+
+
+@router.patch("/presets/{preset_id}")
+def update_preset(preset_id: int, body: PresetPatch) -> dict:
+    """Editar um preset."""
+    return _check_result(tools.update_preset(preset_id, **body.model_dump(exclude_unset=True, exclude_none=True)))
+
+
+@router.delete("/presets/{preset_id}")
+def delete_preset(preset_id: int) -> dict:
+    """Apagar um preset sem baralhos."""
+    return _check_result(tools.delete_preset(preset_id))
+
+
+@router.get("/config")
+def get_config() -> dict:
+    """Ler a configuração global."""
+    return _check_result(tools.get_config())
+
+
+@router.patch("/config")
+def update_config(body: ConfigPatch) -> dict:
+    """Atualizar a configuração global."""
+    return _check_result(tools.update_config(**body.model_dump(exclude_unset=True, exclude_none=True)))
+
+
+# ── fila e revisão ────────────────────────────────────────────────────────────────────────────────────────────
+
+@router.get("/queue")
+def get_queue(deck_id: Optional[int] = None, mode: Literal["normal", "low_energy", "recovery"] = "normal",
+              limit: int = Query(50, ge=1, le=200)) -> dict:
+    """Fila de estudo (Scheduler v3)."""
+    return _check_result(tools.get_queue(deck_id, mode, limit))
+
+
+@router.get("/recovery-options")
+def recovery_options() -> dict:
+    """Opções acolhedoras de retomada."""
+    return _check_result(tools.get_recovery_options())
+
+
+@router.post("/review")
+def review(body: ReviewBody) -> dict:
+    """Registrar uma resposta (idempotente por ``client_rev_id``)."""
+    return _check_result(tools.record_review(body.card_id, rating=body.rating, answer=body.answer,
+                                             client_rev_id=body.client_rev_id, duration_ms=body.duration_ms))
+
+
+@router.post("/review/undo")
+def review_undo(body: UndoBody) -> dict:
+    """Desfazer a última revisão."""
+    return _check_result(tools.undo_last_review(card_id=body.card_id))
+
+
+# ── importação ────────────────────────────────────────────────────────────────────────────────────────────────
+
+async def _save_upload(file: UploadFile, limit: int) -> str:
+    """Grava o upload em disco por pedaços, abortando (413) ao passar do limite. Devolve o caminho temporário."""
+    folder = importer.staging_root()
+    fd, path = tempfile.mkstemp(dir=folder, prefix=".upload-")
+    written = 0
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                written += len(chunk)
+                if written > limit:
+                    raise HTTPException(status_code=413, detail="O arquivo passa do tamanho máximo aceito.")
+                out.write(chunk)
+    except BaseException:
+        os.unlink(path)
+        raise
+    return path
+
+
+@router.post("/import/preview")
+async def import_preview(file: UploadFile = File(...)) -> dict:
+    """Passo 1 da importação (``.apkg``/``.colpkg`` ou CSV/TSV): resumo + ``import_token`` (30 min). Nada é gravado."""
+    limit = importer.MAX_CSV_BYTES if (file.filename or "").lower().endswith((".csv", ".tsv", ".txt")) else importer.MAX_PACKAGE_BYTES
+    path = await _save_upload(file, limit)
+    try:
+        # Ler o ZIP, descomprimir e consultar o banco é trabalho pesado e bloqueante: fora do event loop.
+        return _check_result(await run_in_threadpool(importer.preview_import, path, file.filename))
+    finally:
+        if os.path.exists(path):  # o preview move o arquivo para o staging quando dá certo
+            os.unlink(path)
+
+
+@router.post("/import/commit")
+def import_commit(body: CommitBody) -> dict:
+    """Passo 2: consome o ``import_token`` (uso único) e grava."""
+    return _check_result(importer.commit_import(body.import_token, body.reset_scheduling, body.notetype_id, body.deck_id,
+                                                body.field_map, body.tags_column, body.has_header, body.duplicate_policy))
+
+
+# ── mídia ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+_SAFE_NAME = re.compile(r"^[^/\\\x00-\x1f]+$")
+
+
+@router.get("/media/{filename}")
+def get_media(filename: str) -> Response:
+    """Servir uma mídia só com sessão: ``nosniff``, cache privado imutável e download forçado para SVG."""
+    if not _SAFE_NAME.match(filename):
+        raise HTTPException(status_code=400, detail="Nome de arquivo inválido.")
+    result = _check_result(media.read_media(filename))
+    info = result["media"]
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000, immutable"}
+    if info["mime_type"] == "image/svg+xml":
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(info['filename'])}"
+    return Response(content=result["data"], media_type=info["mime_type"], headers=headers)
+
+
+@router.post("/media/upload")
+async def media_upload(file: UploadFile = File(...)) -> dict:
+    """Enviar uma mídia (tipo validado pelos primeiros bytes, até 20 MB)."""
+    data = await file.read(media.MAX_BYTES + 1)
+    result = await run_in_threadpool(media.store_media, data, os.path.basename(file.filename or ""), "upload")
+    return _check_result(result)
+
+
+@router.post("/media/tts")
+def media_tts(body: TtsBody) -> dict:
+    """Gerar áudio neural (``edge-tts``) e devolver o ``[sound:...]``."""
+    return _check_result(media.generate_tts(body.text, body.lang, body.voice))

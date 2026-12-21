@@ -44,6 +44,9 @@ from agents.kurisu.caderno_tools import CADERNO_TOOLS as _CADERNO_TOOLS
 # Spec 085 — porta externa do RAG local (só a biblioteca curada por padrão; ver agents/kurisu/rag_local/external_tools.py).
 from agents.kurisu.rag_local.external_tools import RAG_TOOLS as _RAG_TOOLS
 
+# Spec 089 — leitura dos flashcards (decks, cards, leeches, estatísticas). Só consulta; vive no host MCP, não no toolset ADK.
+from agents.kurisu.cards.mcp_tools import CARDS_READ_TOOLS as _CARDS_READ_TOOLS
+
 DOMAINS: dict[str, list[Callable]] = {
     "nami": _NAMI_TOOLS,
     "kaguya": _KAGUYA_TOOLS,
@@ -53,7 +56,7 @@ DOMAINS: dict[str, list[Callable]] = {
     "marin": _MARIN_TOOLS,
     "mai": _MAI_TOOLS,
     "lucy": _LUCY_TOOLS,
-    "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS, *_CADERNO_TOOLS],
+    "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS, *_CADERNO_TOOLS, *_CARDS_READ_TOOLS],
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
     "futaba": _FUTABA_TOOLS,
@@ -124,6 +127,8 @@ for _nome in (
     "recommend_comfort_class", "suggest_mobility_apps", "forca_da_escrita", "padroes_emocionais",
     "refletir", "resumo_dos_valores", "revisao_da_semana", "compromissos_de_valores",
     "fetch_recent_emails", "pick_backlog_game",
+    # Flashcards (spec 089): o nome não começa com verbo de leitura, mas só consulta.
+    "inspecionar_notetype_cards", "estatisticas_cards",
 ):
     ANNOTATION_OVERRIDES[_nome] = "read"
 
