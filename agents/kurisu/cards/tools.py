@@ -1201,15 +1201,19 @@ def list_cards(deck_id: int | None = None, queue: str | None = None, limit: int 
 def _suspend_values(card: Mapping[str, Any], suspended: bool) -> dict:
     """Colunas a mudar para suspender/reativar um card (``{}`` se ele já está no estado pedido).
 
-    Um card enterrado que é suspenso mantém em ``prev_queue`` a fila ORIGINAL (a de antes do enterro) e perde o
-    enterro; assim reativar o devolve a ela, e não a um enterro que já não vale.
+    Suspender um card enterrado não apaga o enterro, para o Desfazer (reativar) devolvê-lo como estava:
+    ``buried_until_day`` e ``buried_by_revlog_id`` ficam intactos e ``prev_queue`` guarda o tipo de enterro
+    junto da fila original (ex.: ``"sched_buried:review"``). Se o prazo do enterro vencer enquanto isso, a
+    próxima fila o solta normalmente (ver :func:`_unbury`).
     """
     if suspended and card["queue"] in ("user_buried", "sched_buried"):
-        return {"queue": "suspended", "prev_queue": card["prev_queue"], "buried_until_day": None,
-                "buried_by_revlog_id": None}
+        return {"queue": "suspended", "prev_queue": f"{card['queue']}:{card['prev_queue'] or 'new'}"}
     if suspended and card["queue"] != "suspended":
         return {"queue": "suspended", "prev_queue": card["queue"]}
     if not suspended and card["queue"] == "suspended":
+        buried, sep, original = (card["prev_queue"] or "").partition(":")
+        if sep:
+            return {"queue": buried, "prev_queue": original}
         return {"queue": card["prev_queue"] or "new", "prev_queue": None}
     return {}
 
@@ -1647,7 +1651,8 @@ def _replay(existing: Mapping[str, Any], card: Mapping[str, Any], card_id: int, 
 
 @_reject_nul
 def record_review(card_id: int, rating: int | None = None, answer: str | None = None,
-                  client_rev_id: str | None = None, duration_ms: int = 0, now: datetime | None = None) -> dict:
+                  client_rev_id: str | None = None, duration_ms: int = 0, now: datetime | None = None,
+                  expected_reps: int | None = None) -> dict:
     """Registrar uma resposta de forma transacional (FSRS-6 + irmãos + leech + histórico).
 
     Tudo acontece numa transação só: ou o card, o histórico, os irmãos enterrados e a etiqueta de
@@ -1664,6 +1669,8 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
         client_rev_id: UUID gerado pelo cliente (padrão: gerado aqui).
         duration_ms: Tempo gasto na resposta, em milissegundos (gravado com teto de ``MAX_ANSWER_MS``).
         now: Instante da resposta (revisões offline informam o momento real).
+        expected_reps: ``reps`` do card que o cliente tinha na tela. Se o card já andou (outra aba ou
+            aparelho respondeu), nada é gravado e volta ``conflict``. ``None`` não faz a checagem.
 
     Returns:
         ``{"status": "ok", "duplicate": bool, "revlog_id", "client_rev_id", "card", "leech",
@@ -1711,6 +1718,12 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
                 return _replay(seen, card or {"id": card_id}, card_id, final_rating)
             if card is None or card["deleted_at"] is not None:
                 raise _Fail("Card não encontrado.")
+            # O UUID só barra o reenvio do MESMO pedido; duas abas geram UUIDs diferentes. Comparar aqui, já
+            # com o lock, faz a segunda resposta enxergar o ``reps`` que a primeira acabou de gravar. Vem antes do
+            # teste de suspenso porque a primeira pode ter suspendido o card (leech), e isso também é conflito.
+            if expected_reps is not None and card["reps"] != expected_reps:
+                raise _Fail("Este card já foi respondido em outro lugar. Atualize a fila.", "conflict")
+
             if card["queue"] not in _ANSWERABLE:
                 raise _Fail("Este card está suspenso ou enterrado. Reative-o para estudar.")
 
@@ -1871,6 +1884,17 @@ def undo_last_review(card_id: int | None = None, now: datetime | None = None) ->
                     """,
                     (before["queue"], before["prev_queue"], before["buried_until_day"], sib_id,
                      saved.get("buried_until_day"), log["id"]),
+                )
+                # Irmão suspenso depois de enterrado: continua suspenso, mas sem o enterro desta revisão, senão
+                # reativá-lo ressuscitaria um enterro que acabou de ser desfeito.
+                cur.execute(
+                    """
+                    UPDATE anki_cards SET prev_queue = %s, buried_until_day = %s, buried_by_revlog_id = NULL,
+                                          updated_at = NOW()
+                     WHERE id = %s AND deleted_at IS NULL AND queue = 'suspended'
+                       AND buried_until_day = %s AND buried_by_revlog_id = %s
+                    """,
+                    (before["queue"], before["buried_until_day"], sib_id, saved.get("buried_until_day"), log["id"]),
                 )
             if saved.get("leech_tag_added"):
                 cur.execute("UPDATE anki_notes SET tags = array_remove(tags, %s), updated_at = NOW() WHERE id = %s", (LEECH_TAG, card["note_id"]))

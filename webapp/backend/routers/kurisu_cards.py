@@ -132,6 +132,8 @@ class ReviewBody(_Body):
     answer: Optional[Literal["errei", "lembrei"]] = None
     client_rev_id: Optional[str] = Field(None, max_length=64)
     duration_ms: int = Field(0, ge=0, le=86_400_000)
+    # "Quantas vezes este card já tinha sido respondido" quando apareceu na tela (evita gravar em dobro).
+    expected_reps: Optional[int] = Field(None, ge=0)
 
 
 class UndoBody(_Body):
@@ -283,9 +285,10 @@ def recovery_options() -> dict:
 
 @router.post("/review")
 def review(body: ReviewBody) -> dict:
-    """Registrar uma resposta (idempotente por ``client_rev_id``)."""
+    """Registrar uma resposta (idempotente por ``client_rev_id``; ``expected_reps`` antigo dá 409)."""
     return _check_result(tools.record_review(body.card_id, rating=body.rating, answer=body.answer,
-                                             client_rev_id=body.client_rev_id, duration_ms=body.duration_ms))
+                                             client_rev_id=body.client_rev_id, duration_ms=body.duration_ms,
+                                             expected_reps=body.expected_reps))
 
 
 @router.post("/review/undo")

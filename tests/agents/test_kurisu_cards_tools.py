@@ -536,6 +536,99 @@ def test_mesmo_uuid_em_cards_diferentes_em_paralelo_so_um_vence(t):
     assert sorted(t.get_card(c)["card"]["reps"] for c in (a["id"], b["id"])) == [0, 1]
 
 
+@pytest.mark.parametrize("em_paralelo", [False, True], ids=["em_sequencia", "em_threads"])
+def test_duas_abas_com_uuids_diferentes_gravam_uma_vez_so(t, em_paralelo):
+    """Duas abas viram o card com o mesmo ``reps`` e respondem: só a primeira vale, a outra é conflito."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from agents.db import run_select
+
+    d = t.create_deck("G")["deck"]
+    _, card = _nota(t, d["id"])
+    # Cada aba gera o próprio UUID, mas as duas viram o mesmo número de repetições na fila.
+    revs = [str(uuid.uuid4()), str(uuid.uuid4())]
+
+    def responde(rev):
+        return t.record_review(card["id"], rating=3, client_rev_id=rev, expected_reps=card["reps"], now=NOW)
+
+    if em_paralelo:
+        with ThreadPoolExecutor(2) as pool:
+            rs = list(pool.map(responde, revs))
+    else:
+        rs = [responde(rev) for rev in revs]
+
+    assert sorted(r["status"] for r in rs) == ["conflict", "ok"]
+    assert run_select("SELECT COUNT(*) AS n FROM anki_revlog")[0]["n"] == 1
+    assert t.get_card(card["id"])["card"]["reps"] == 1
+    # Reenviar o pedido que venceu (mesmo UUID, ``reps`` já antigo) continua sendo um replay aceito.
+    vencedor = revs[[r["status"] for r in rs].index("ok")]
+    replay = responde(vencedor)
+    assert replay["status"] == "ok" and replay["duplicate"] is True
+
+
+def _enterro(t, card_id):
+    """Colunas que descrevem o enterro/suspensão de um card, direto do banco."""
+    from agents.db import run_select
+
+    return run_select(
+        "SELECT queue, prev_queue, buried_until_day, buried_by_revlog_id FROM anki_cards WHERE id = %s", (card_id,))[0]
+
+
+@pytest.mark.parametrize("por_nota", [True, False], ids=["nota", "card"])
+def test_desfazer_suspensao_devolve_o_irmao_enterrado_e_o_undo_da_revisao_ainda_vale(t, por_nota):
+    """Suspender e reativar recoloca o enterro como era; o Undo da revisão ainda desenterra o irmão."""
+    _, c0, c1 = _dupla(t)
+    t.record_review(c0["id"], rating=3, now=NOW)
+    antes = _enterro(t, c1["id"])
+    assert antes["queue"] == "sched_buried"
+    suspende = (lambda s: t.suspend_note(c0["note_id"], s)) if por_nota else (lambda s: t.suspend_card(c1["id"], s))
+    suspende(True)
+    assert _enterro(t, c1["id"])["queue"] == "suspended"
+    suspende(False)
+    assert _enterro(t, c1["id"]) == antes
+    assert t.undo_last_review(card_id=c0["id"])["status"] == "ok"
+    assert _enterro(t, c1["id"])["queue"] == "new"
+
+
+def test_undo_da_revisao_com_irmao_suspenso_nao_deixa_enterro_para_tras(t):
+    """Revisão desfeita enquanto o irmão está suspenso: reativar depois o devolve à fila, não ao enterro."""
+    _, c0, c1 = _dupla(t)
+    t.record_review(c0["id"], rating=3, now=NOW)
+    t.suspend_card(c1["id"])
+    assert t.undo_last_review(card_id=c0["id"])["status"] == "ok"
+    assert _enterro(t, c1["id"])["queue"] == "suspended"  # o Undo não reativa o que você suspendeu
+    t.suspend_card(c1["id"], False)
+    assert _enterro(t, c1["id"]) == {"queue": "new", "prev_queue": None, "buried_until_day": None,
+                                     "buried_by_revlog_id": None}
+
+
+def test_desfazer_suspensao_devolve_o_enterro_manual(t):
+    """O enterro manual (``user_buried``) também volta como era depois de suspender e reativar."""
+    d = t.create_deck("G")["deck"]
+    _, card = _nota(t, d["id"])
+    t.bury_card(card["id"], now=NOW)
+    antes = _enterro(t, card["id"])
+    t.suspend_note(card["note_id"])
+    t.suspend_note(card["note_id"], False)
+    assert _enterro(t, card["id"]) == antes
+
+
+def test_suspenso_por_leech_em_outra_aba_e_conflito_e_nao_erro(t):
+    """A outra aba suspendeu o card por leech: resposta antiga vira ``conflict`` (o front atualiza a fila)."""
+    p = t.create_preset("Leech", leech_threshold=1, leech_action="suspend")["preset"]
+    d = t.create_deck("L", preset_id=p["id"])["deck"]
+    _, card = _nota(t, d["id"])
+    na_tela = _gradua(t, card["id"], NOW)  # o que as duas abas estão mostrando
+    quando = datetime.fromisoformat(na_tela["due_at"]) + timedelta(hours=1)
+    assert t.record_review(card["id"], rating=1, now=quando)["card"]["queue"] == "suspended"
+
+    atrasada = t.record_review(card["id"], rating=3, expected_reps=na_tela["reps"], now=quando)
+    assert atrasada["status"] == "conflict"
+    # Com o ``reps`` em dia não há nada de outra aba: continua o erro de card suspenso.
+    atual = t.get_card(card["id"])["card"]["reps"]
+    assert t.record_review(card["id"], rating=3, expected_reps=atual, now=quando)["status"] == "error"
+
+
 def test_irmaos_em_paralelo_nao_geram_deadlock(t):
     """Responder/desfazer irmãos em threads cruzadas usa a mesma ordem de locks (nota → cards por id)."""
     from concurrent.futures import ThreadPoolExecutor
@@ -1018,28 +1111,29 @@ def _em_revisao(t, nome):
     return d, nota, card
 
 
-def test_enterrar_suspender_reativar_volta_para_review_no_card(t):
-    """review → user_buried → suspended → reativar devolve ``review`` (e não o enterro)."""
+def test_enterrar_suspender_reativar_volta_enterrado_no_card(t):
+    """review → user_buried → suspended → reativar devolve o enterro; vencido o prazo, volta para ``review``."""
     _, _, card = _em_revisao(t, "S1")
     assert t.bury_card(card["id"], now=NOW)["card"]["queue"] == "user_buried"
     suspenso = t.suspend_card(card["id"])["card"]
-    assert suspenso["queue"] == "suspended" and suspenso["prev_queue"] == "review" and suspenso["buried_until_day"] is None
-    assert t.suspend_card(card["id"], False)["card"]["queue"] == "review"
+    assert suspenso["queue"] == "suspended" and suspenso["prev_queue"] == "user_buried:review"
+    reativado = t.suspend_card(card["id"], False)["card"]
+    assert reativado["queue"] == "user_buried" and reativado["prev_queue"] == "review"
+    # Enterro vencido não fica preso: a fila de dois dias depois solta o card.
+    t.get_queue(now=NOW + timedelta(days=2))
+    assert t.get_card(card["id"])["card"]["queue"] == "review"
 
 
-def test_enterrar_suspender_reativar_volta_para_review_na_nota(t):
-    """O mesmo vale para a nota inteira (enterro de irmão agendado também)."""
+def test_enterrar_suspender_reativar_volta_enterrado_na_nota(t):
+    """O mesmo vale para a nota inteira (enterro de irmão agendado sem revisão de origem, como o importado)."""
     from agents.db import run_dml, run_select
 
     _, nota, card = _em_revisao(t, "S2")
-    t.bury_note(nota["id"], now=NOW)
+    run_dml("UPDATE anki_cards SET queue = 'sched_buried', prev_queue = 'review', buried_until_day = '2026-12-22' WHERE id = %(i)s", {"i": card["id"]})
     assert t.suspend_note(nota["id"])["affected_card_ids"] == [card["id"]]
     assert t.suspend_note(nota["id"], False)["affected_card_ids"] == [card["id"]]
-    assert run_select("SELECT queue FROM anki_cards WHERE id = %(i)s", {"i": card["id"]})[0]["queue"] == "review"
-    run_dml("UPDATE anki_cards SET queue = 'sched_buried', prev_queue = 'review', buried_until_day = '2026-12-22' WHERE id = %(i)s", {"i": card["id"]})
-    t.suspend_note(nota["id"])
-    t.suspend_note(nota["id"], False)
-    assert run_select("SELECT queue FROM anki_cards WHERE id = %(i)s", {"i": card["id"]})[0]["queue"] == "review"
+    linha = run_select("SELECT queue, prev_queue FROM anki_cards WHERE id = %(i)s", {"i": card["id"]})[0]
+    assert (linha["queue"], linha["prev_queue"]) == ("sched_buried", "review")
 
 
 def test_card_da_fila_vem_das_linhas_lidas_para_o_scheduler(t):

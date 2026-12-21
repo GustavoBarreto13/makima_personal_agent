@@ -59,8 +59,11 @@ export interface Queue extends Omit<Preferences, 'show_intervals_on_buttons'> {
   total_available: number
   show_intervals: boolean
 }
-export type Review = { card_id: number; client_rev_id: string; duration_ms: number }
+// expected_reps é o card.reps que estava na tela. Se o servidor já tiver outro valor, responde 409 e não grava nada.
+export type Review = { card_id: number; client_rev_id: string; duration_ms: number; expected_reps: number }
   & ({ rating: number } | { answer: 'errei' | 'lembrei' })
+// Nas ações de nota, o servidor lista só os cards que mudaram; é o que permite desfazer sem mexer nos outros.
+export type Changed = { affected_card_ids?: number[] }
 export type Preview = {
   import_token: string; expires_in_seconds: number; kind: string; format?: string; schema?: number
   decks?: string[]; counts?: Record<string, number>; guid_conflicts?: number; has_revlog?: boolean
@@ -111,8 +114,8 @@ export const cardsApi = {
   review: (body: Review) => api.post<{ card: Memory; buried_sibling_ids?: number[]; revlog?: Log; leech: boolean; idempotent_replay: boolean }>(root + '/review', body),
   undo: (card_id?: number) => api.post(root + '/review/undo', { card_id }),
   details: (id: number) => api.get<{ card: Memory; revlog?: Log[]; history?: Log[] }>(root + '/cards/' + id),
-  bury: (scope: 'cards' | 'notes', id: number, buried = true) => api.post(root + '/' + scope + '/' + id + '/bury', { buried }),
-  suspend: (scope: 'cards' | 'notes', id: number, suspended = true) => api.post(root + '/' + scope + '/' + id + '/suspend', { suspended }),
+  bury: (scope: 'cards' | 'notes', id: number, buried = true) => api.post<Changed>(root + '/' + scope + '/' + id + '/bury', { buried }),
+  suspend: (scope: 'cards' | 'notes', id: number, suspended = true) => api.post<Changed>(root + '/' + scope + '/' + id + '/suspend', { suspended }),
   flag: (id: number, flag: number) => api.post(root + '/cards/' + id + '/flag', { flag }),
   preview: async (file: File): Promise<Preview> => {
     const body = new FormData()

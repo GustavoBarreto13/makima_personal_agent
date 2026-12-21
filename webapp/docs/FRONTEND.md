@@ -588,13 +588,15 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 ### Kurisu — Flashcards (`src/pages/kurisu/cards/`)
 
 - O shell carrega `DecksScreen` em `/kurisu/cards` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
-- A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação.
+- A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação. As duas telas avisam que a ação não tem volta.
 - `CardStage` isola os modelos em iframe sem acesso à origem do app. A página obtém as mídias com autenticação. O iframe recebe dados locais e a ponte valida a janela e a origem opaca. Kurisu Notes fica fora do modelo.
 - Sem `<script>`, a virada troca a face pela ponte, no mesmo documento. Se uma das faces tem script, o `srcDoc` recarrega, porque repetir `const`/`let` de topo no mesmo documento dá erro.
 - Se a gravação passa de 400 ms, "Salvando…" (`role="status"`) ocupa o lugar dos botões de nota, sem cobrir o card, e o botão Baralhos continua livre. Se ela falhar depois da saída, um toast avisa.
 - `useReviewSession` guarda no módulo as gravações pendentes, e `load()` espera por elas antes de buscar a fila. Assim, sair e voltar não traz de novo um card que ainda está sendo gravado.
 - O verso e a fonte chegam ao iframe por um `MessageChannel` ligado ao documento atual. Se o iframe navegar para outra página, ela não recebe nada, e virar o card recarrega o documento.
 - Espaço ou Enter revela a resposta. As teclas de 1 a 4 avaliam, R repete o áudio e Ctrl+Z desfaz. O menu Ações reúne atalhos, bandeiras, intervalos e som. Uma tentativa de reenvio mantém o UUID e a avaliação originais.
+- Cada avaliação envia `expected_reps` (o `card.reps` que estava na tela). Um **409** indica que o card já foi respondido em outro lugar: o pedido é descartado, um toast avisa e a fila recarrega.
+- Avaliar, enterrar, suspender e marcar bandeira oferecem Desfazer no toast, no botão do topo e em Ctrl+Z, da ação mais recente para a mais antiga. Erro, 409, recarga da fila ou "Outro bloco" não apagam esse histórico; ao sair da tela, resta o toast da última ação. A exceção é o 409: as revisões daquele card saem do histórico, porque `POST /review/undo` desfaz a última revisão do card, que passou a ser a do outro aparelho. Desfazer durante uma gravação não faz nada e mantém o aviso.
 
 ### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
 

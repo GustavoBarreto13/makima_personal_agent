@@ -74,6 +74,7 @@ export function ImportDialog({ decks, onClose, onImported }: { decks: Deck[]; on
         <SettingRow title="Primeira linha é cabeçalho"><Toggle label="Cabeçalho" checked={header} onChange={setHeader} /></SettingRow>
       </> : <SettingRow title="Reiniciar agendamento" help="Desative para preservar o histórico disponível."><Toggle label="Reiniciar agendamento" checked={reset} onChange={setReset} /></SettingRow>}
       <SettingRow title="Atualizar duplicatas" help="Desativado mantém as notas existentes."><Toggle label="Atualizar duplicatas" checked={update} onChange={setUpdate} /></SettingRow>
+      <p>A importação não tem volta: não há como desfazer tudo de uma vez depois. Confira as opções antes de confirmar.</p>
     </>}
     {busy && <p role="status">{preview ? 'Importando…' : 'Lendo arquivo…'}</p>}
     {error && <p role="alert">{error}</p>}

@@ -50,7 +50,7 @@ export default function DecksScreen() {
   const light = () => go('/kurisu/cards/leve')
   const normal = () => go('/kurisu/cards/revisar')
   async function smooth() {
-    if (!await confirm({ title: 'Distribuir as revisões por 7 dias?', body: 'As datas das revisões acumuladas de todos os baralhos serão ajustadas.', confirmLabel: 'Distribuir revisões' })) return
+    if (!await confirm({ title: 'Distribuir as revisões por 7 dias?', body: 'As datas das revisões acumuladas de todos os baralhos serão ajustadas. Isso não tem volta: as datas atuais não ficam guardadas.', confirmLabel: 'Distribuir revisões' })) return
     setSaving(true)
     try {
       const plan = await cardsApi.smooth(true)

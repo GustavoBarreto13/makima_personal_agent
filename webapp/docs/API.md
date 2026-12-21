@@ -1163,7 +1163,7 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `GET/PATCH /config` | Configuração global (ex.: virada do dia). |
 | `GET /queue` | Fila de estudo. Cada item vem enriquecido com `notetype`, `card`, `buttons_4`/`buttons_2`, `deck_name`, `autoplay_audio`, `sound_fx_enabled` e `low_energy_batch_size`. |
 | `GET /recovery-options` | Opções de retomada acolhedora. |
-| `POST /review` | Registra uma revisão (idempotente por `client_rev_id`). |
+| `POST /review` | Registra uma revisão (idempotente por `client_rev_id`). Corpo: `card_id` (int), `rating` (1–4) **ou** `answer` (`errei`\|`lembrei`), `client_rev_id?` (UUID), `duration_ms?` (int, padrão 0), `expected_reps?` (int ≥ 0: o `card.reps` recebido na fila). Se o card já foi respondido em outra aba/aparelho: **409** `Este card já foi respondido em outro lugar. Atualize a fila.` e nada é gravado. Reenviar o mesmo `client_rev_id` continua 200. Sem `expected_reps` não há essa checagem. |
 | `POST /review/undo` | Desfaz a última revisão. |
 | `POST /import/preview` | Passo 1 da importação `.apkg`: devolve `import_token` (vale 30 min). |
 | `POST /import/commit` | Passo 2: aplica a importação (`duplicate_policy` `skip` ou `update`). |
@@ -1171,7 +1171,7 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `POST /backlog/smooth` | Espalha revisões acumuladas. Sem `approved: true` (`StrictBool`, padrão `false`) só devolve o plano e não grava nada. |
 | `GET /cards/{card_id}` | Detalhe de um card. |
 | `POST /cards/{card_id}/bury`, `/suspend`, `/flag` | Enterra, suspende ou marca o card. |
-| `POST /notes/{note_id}/bury`, `/suspend` | Enterra ou suspende a nota inteira. |
+| `POST /notes/{note_id}/bury`, `/suspend` | Enterra ou suspende a nota inteira. `/suspend` devolve `affected_card_ids` (só os que mudaram). Card enterrado que é suspenso e reativado (`suspended: false`) **volta enterrado** (`user_buried`/`sched_buried`), se o prazo não venceu. Enquanto suspenso, o `prev_queue` dele tem o formato `tipo_de_enterro:fila` (ex.: `sched_buried:review`). Para desfazer uma suspensão de nota, reative só os `affected_card_ids` (um a um, em `/cards/{id}/suspend`): reativar a nota inteira solta também o que já estava suspenso antes. |
 | `GET /media/{filename}` | Serve a mídia. |
 | `POST /media/upload` | Envia mídia (valida tipo, nome e tamanho). |
 | `POST /media/tts` | Gera áudio neural (edge-tts). |

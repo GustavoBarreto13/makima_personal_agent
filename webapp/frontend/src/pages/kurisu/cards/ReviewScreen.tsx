@@ -19,7 +19,7 @@ const SAVING_NOTICE_MS = 400 // abaixo disso o aviso só piscaria na tela
 export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: number }) {
   const navigate = useNavigate()
   const session = useReviewSession(mode, deckId)
-  const { status, item, last, busy, prefs, pending, delta } = session
+  const { status, item, last, busy, prefs, delta } = session
   const media = useMedia(session.items)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [auto, setAuto] = useState<boolean>()
@@ -29,7 +29,7 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
     <canvas ref={canvas} className="kc-particles" aria-hidden="true" />
     <div className="kc-row">
       <Button icon="left" variant="ghost" onClick={close}>Baralhos</Button>
-      <Button icon="undo" variant="ghost" disabled={!last || busy || !!pending} onClick={() => session.undo()}>Desfazer</Button>
+      <Button icon="undo" variant="ghost" disabled={!last || busy} onClick={() => session.undo()}>Desfazer</Button>
     </div>
     {status === 'loading' && <LoadingState variant="stat" count={2} />}
     {status === 'error' && <ErrorState onRetry={session.retry} />}
@@ -40,7 +40,7 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
       <Button icon="check" variant="primary" onClick={close}>Encerrar</Button>
       <Button onClick={session.again}>Outro bloco</Button>
     </section>}
-    {status === 'ready' && item && <Active key={item.card_id} item={item} session={session} media={media}
+    {status === 'ready' && item && <Active key={item.card_id + ':' + item.card.reps} item={item} session={session} media={media}
       auto={auto ?? item.autoplay_audio} setAuto={setAuto}
       celebrate={(el, rating, playing) => reward(el, canvas.current, rating, session.done + 1 >= session.goal || session.items.length === 1,
         prefs.sound_fx_enabled && !playing)} />}
@@ -83,7 +83,7 @@ function Active({ session: s, item, media, auto, setAuto, celebrate }: {
       () => resetCard(sheet.current))
   }
   function action(key: string) {
-    if (busy || pending) return
+    if (busy || (pending && key !== 'ctrl+z')) return
     setPanel(undefined)
     if (key === 'i') setPanel('info')
     else if (key === 'e') toast('O editor de cards chega na fase 3.')
@@ -95,7 +95,7 @@ function Active({ session: s, item, media, auto, setAuto, celebrate }: {
       else if (key === '2') rate(3)
     } else s.manage(key)
   }
-  useCardHotkeys(!panel && !busy && !pending, action)
+  useCardHotkeys(!panel && !busy, action)
   const modeControl = <SegmentedControl label="Modo de avaliação" value={binary ? '2' : '4'}
     options={[{ value: '2', label: '2 botões' }, { value: '4', label: '4 botões' }]}
     onChange={v => { if (!saving && !pending && !busy) void s.configure({ two_button_mode: v === '2' }) }} />

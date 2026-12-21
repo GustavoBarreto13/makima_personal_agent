@@ -210,6 +210,21 @@ def test_rotas_de_revisao_cards_notas_e_backlog(client):
     assert {"buttons_4", "buttons_2", "deck_name", "autoplay_audio", "notetype", "card"} <= set(fila["items"][0])
 
 
+def test_review_com_expected_reps_antigo_responde_409(client):
+    """O router repassa ``expected_reps``: valor antigo vira 409 e valor negativo vira 422."""
+    deck = client.post(f"{BASE}/decks", json={"name": "Abas"}).json()["deck"]
+    basico = next(n["id"] for n in client.get(f"{BASE}/notetypes").json()["notetypes"] if n["name"] == "Básico")
+    from agents.kurisu.cards import tools
+
+    card = tools.create_note(basico, {"Frente": "a", "Verso": "b"}, deck["id"])["note"]["cards"][0]
+    corpo = {"card_id": card["id"], "rating": 3, "expected_reps": 0}
+    assert client.post(f"{BASE}/review", json=corpo).status_code == 200
+    repetida = client.post(f"{BASE}/review", json=corpo)
+    assert repetida.status_code == 409
+    assert repetida.json()["detail"] == "Este card já foi respondido em outro lugar. Atualize a fila."
+    assert client.post(f"{BASE}/review", json={**corpo, "expected_reps": -1}).status_code == 422
+
+
 def test_backlog_smooth_exige_approved_booleano_estrito(client):
     """Omitido, ``false`` e ``"yes"``/1 não alteram nada (``"yes"``/1 viram 422); só ``approved: true`` aplica."""
     from datetime import datetime, timedelta, timezone
