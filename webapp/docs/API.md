@@ -1158,8 +1158,8 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 
 | Método e rota | O que faz |
 |---|---|
-| `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override` | CRUD de decks e override de opções. |
-| `GET/POST /presets`, `GET/PATCH/DELETE /presets/{preset_id}` | CRUD de presets FSRS-6. |
+| `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override`, `POST /decks/undo` | CRUD de decks e limite "só hoje". Ver "Presets e baralhos". |
+| `GET/POST /presets`, `GET/PATCH/DELETE /presets/{preset_id}`, `POST /presets/undo` | CRUD de presets FSRS-6. Ver "Presets e baralhos". |
 | `GET/PATCH /config` | Configuração global (ex.: virada do dia). |
 | `GET /queue` | Fila de estudo. Cada item vem enriquecido com `notetype`, `card`, `buttons_4`/`buttons_2`, `deck_name`, `autoplay_audio`, `sound_fx_enabled` e `low_energy_batch_size`. |
 | `GET /recovery-options` | Opções de retomada acolhedora. |
@@ -1167,7 +1167,7 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `POST /review/undo` | Desfaz uma revisão. Corpo, tudo opcional: `card_id` (int), `revlog_id` (int ≥ 1), `client_rev_id` (UUID); os dois últimos são os devolvidos por `POST /review`. **Com identificador:** só desfaz se ela for a última revisão não desfeita do card; senão **409** e nada muda (também 409 se não for do `card_id` enviado ou se os dois identificadores divergirem; **404** se não existir; **400** se o UUID for inválido). Repetir o mesmo desfazer (rede caiu) responde 200 com `duplicate: true` sem desfazer outra; se o card foi respondido de novo depois, 409. **Sem identificador:** desfaz a última do `card_id`, ou a última de todas; repetir desfaz a anterior. Em qualquer caso, 409 se o card mudou depois da revisão. Campo desconhecido: **422**. Resposta 200: `{status, duplicate, revlog_id, client_rev_id, card}`. |
 | `POST /import/preview` | Passo 1 da importação `.apkg`: devolve `import_token` (vale 30 min). |
 | `POST /import/commit` | Passo 2: aplica a importação (`duplicate_policy` `skip` ou `update`). |
-| `GET /notetypes` | Lista os NoteTypes. |
+| `GET/POST /notetypes`, `GET/PATCH/DELETE /notetypes/{id}`, `POST /notetypes/undo` | CRUD de modelos, campos, templates e CSS. Ver "Modelos". |
 | `POST /backlog/smooth` | Espalha revisões acumuladas. Sem `approved: true` (`StrictBool`, padrão `false`) só devolve o plano e não grava nada. |
 | `GET /cards/{card_id}` | Detalhe de um card. |
 | `POST /cards/{card_id}/bury`, `/suspend`, `/flag` | Enterra, suspende ou marca o card. |
@@ -1183,6 +1183,40 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `POST /media/upload` | Envia mídia (valida tipo, nome e tamanho). |
 | `POST /media/tts` | Gera áudio neural (edge-tts). |
 
+### Modelos (NoteTypes) — T033
+
+`NoteType`: `id`, `anki_mid` (negativo = nativo), `name`, `kind` (`standard`\|`cloze`\|`image_occlusion`), `lang`, `fields[]` = `{ord, name, sticky, rtl}`, `templates[]` = `{ord, name, qfmt, afmt}`, `css`, `sort_field_idx`, `updated_at`, `note_count`, `version` (texto opaco).
+
+| Método e rota | Corpo → resposta |
+|---|---|
+| `GET /notetypes` · `GET /notetypes/{id}` | `{status, notetypes[]}` · `{status, notetype}` (**404** se apagado) |
+| `POST /notetypes` | `name`, `fields` (lista de nomes ou `{name, sticky?, rtl?}`), `templates` (`{name?, qfmt, afmt?}`), `kind?`, `css?`, `lang?`, `sort_field_idx?`, `client_op_id?` → `{status, duplicate, notetype, revision_id}` |
+| `PATCH /notetypes/{id}` | Tudo opcional: `name`, `fields` (lista completa), `templates` (lista completa; **envie o `ord` de cada um**), `css`, `lang` (`null` limpa), `sort_field_idx`, `base_version` (**envie sempre**; velho = **409**), `client_op_id` → `{status, duplicate, notetype, revision_id (null = nada mudou), cards_criados, cards_removidos, avisos[]}` |
+| `DELETE /notetypes/{id}` | `{status, duplicate, revision_id}`. **400** se há notas ou se é nativo |
+| `POST /notetypes/undo` | **409** também se uma exclusão de nota/baralho ainda aplicada depende do que sumiria (desfaça a exclusão antes). `{revision_id}` → `{status, duplicate, revision_id, action: create\|update\|delete, notetype_id, notetype (null = apagado)}`. **409** se o modelo mudou depois, há ação mais nova, há notas usando (desfazer criação) ou um card criado já foi estudado; **404** se não for ação de modelo |
+
+Regras do `PATCH`:
+- **Campos:** só acrescentar, reordenar ou renomear (remover: **400**). Renomear migra o conteúdo das notas, as referências `{{...}}` dos templates e o histórico do Desfazer. Reordenar não troca conteúdo. Renomear e reordenar no mesmo pedido pode ser recusado (**400**).
+- **Template novo** cria na hora os cards nas notas antigas. Nota sem nenhum card vivo não ganha nada; card apagado pela pessoa não volta (`avisos`). Editar uma nota também cria o card de um template que ela nunca teve.
+- **Remover template:** com notas existentes, só os do fim, e nenhuma nota pode ficar sem card. Os cards somem de forma recuperável (`cards_removidos`); avise na tela e ofereça Desfazer.
+- **Template novo no lugar de um removido:** nasce card novo, sem agendamento; o Desfazer devolve o antigo com o que tinha.
+- **Filtro (400):** o mesmo da melhoria. Não dá para acrescentar `<script>`, moldura, evento `on*`, `javascript:`, `@import` nem endereço remoto em `url()`, `src`, `srcset` ou `poster` (no CSS, nenhum endereço remoto entre aspas; `<a href>` é permitido), nem citar campo inexistente, deixar a frente em branco ou usar mais de 10 campos em seções `{{#}}`. O que o modelo já tinha continua aceito.
+
+### Presets e baralhos — T034
+
+`PATCH /presets/{id}` cobre todas as opções: `name`, `new_per_day`, `reviews_per_day`, `learning_steps_sec`, `relearning_steps_sec`, `desired_retention` (0,70–0,99), `fsrs_weights` (21), `max_interval_days`, `easy_days` (7 pesos 0–1, segunda a domingo), `bury_new_siblings`, `bury_review_siblings`, `bury_interday_learning_siblings`, `leech_threshold`, `leech_action` (`tag_only`\|`suspend`), `review_sort_order` (`due_asc`\|`retrievability_desc`\|`retrievability_asc`\|`difficulty_asc`\|`interval_asc`\|`random`), `new_mix_mode` (`before`\|`mix`\|`after`), `autoplay_audio`.
+
+| Método e rota | Resposta / Desfazer |
+|---|---|
+| `PATCH /presets/{id}` | `{status, duplicate, preset, revision_id (null = nada mudou)}`; repetir o mesmo pedido devolve o `revision_id` original com `duplicate: true` |
+| `DELETE /presets/{id}` | `{status, duplicate, revision_id}` |
+| `PATCH /decks/{id}` · `POST /decks/{id}/override` | `{status, duplicate, deck, revision_id (null = nada mudou)}`; repetição como no preset |
+| `DELETE /decks/{id}` | `{status, duplicate, decks, cards, revision_id}` (repetição: sem `decks`/`cards`) |
+| `POST /presets/undo` | `{revision_id}` → `{status, duplicate, revision_id, action: update\|delete, preset}` |
+| `POST /decks/undo` | `{revision_id}` → `{status, duplicate, revision_id, action: update\|delete, deck}` |
+
+Desfazer: **409** se o item mudou depois, há ação mais nova sobre ele, o nome antigo foi reusado ou (baralho apagado) uma nota dele foi apagada depois ou o pai foi apagado; **409** também se o resultado deixaria card ou baralho vivo sob um baralho apagado. **404** se o `revision_id` não for daquele recurso. Criar preset ou baralho não devolve `revision_id`: o desfazer é o `DELETE`.
+
 ### Propostas de melhoria da Kurisu (T035)
 
 As propostas nascem pelas tools MCP; a tela só lê, aprova, desfaz, recusa e reabre. Os `POST` não têm corpo.
@@ -1192,7 +1226,7 @@ As propostas nascem pelas tools MCP; a tela só lê, aprova, desfaz, recusa e re
 | `GET /proposals?status=&limit=` | `status` opcional: `proposed`\|`applied`\|`reverted`\|`rejected` (outro valor: **422**); `limit` 1–100 (padrão 50). Resposta `{status, proposals: [Proposta sem itens]}`, da mais nova para a mais velha. |
 | `GET /proposals/{batch_id}` | `{status, proposal}` com `itens`. UUID inválido: **422**; inexistente: **404**. |
 | `POST /proposals/{batch_id}/apply` | Aprova e aplica tudo ou nada. **409** se alguma nota/tipo mudou depois da proposta, ou se ela está rejeitada/desfeita. |
-| `POST /proposals/{batch_id}/undo` | Desfaz o lote aplicado, byte a byte (sem tocar em `guid` nem no histórico de estudo). **409** se algo mudou depois, se um card criado pela melhoria já foi estudado ou se o lote não está aplicado. |
+| `POST /proposals/{batch_id}/undo` | Desfaz o lote aplicado, byte a byte (sem tocar em `guid` nem no histórico de estudo). **409** se algo mudou depois, se um card criado pela melhoria já foi estudado, se ele foi apagado depois com o baralho ou um template (desfaça essa exclusão antes) ou se o lote não está aplicado. |
 | `POST /proposals/{batch_id}/reject` | Recusa uma proposta pendente (**409** nos outros estados). |
 | `POST /proposals/{batch_id}/reopen` | Desfaz a recusa (ou o desfazer): volta a `proposed`. **409** se está aplicada. |
 

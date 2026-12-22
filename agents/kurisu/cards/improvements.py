@@ -23,17 +23,15 @@ Usage:
 from __future__ import annotations
 
 import functools
-import html
 import inspect
 import re
 import time
 import uuid
-from collections import Counter
 from typing import Any, Mapping
 
 import psycopg2.extras
 
-from agents.kurisu.cards import media, templates, tools
+from agents.kurisu.cards import media, safety, structure_undo, templates, tools
 
 # Tipo do lote a partir do ``reason`` gravado no banco.
 _KINDS = {"melhoria_card": "card", "melhoria_deck": "deck", "melhoria_template": "template"}
@@ -45,16 +43,8 @@ _MAX_NOTES_TEXT = 100_000
 _ITEM_KEYS = {"card_id", "note_id", "campos", "kurisu_notes", "tags", "audios"}
 _AUDIO_KEYS = {"origem", "destino", "lang", "voz"}
 _TEMPLATE_KEYS = {"ord", "name", "qfmt", "afmt"}
-# Palavras que o Anki preenche sozinho num template (não são campos da nota).
-_SPECIAL_REFS = {"FrontSide", "Tags", "Type", "Deck", "Subdeck", "Card", "CardFlag"}
 # Tempo total para gerar áudios num pedido. Um lote grande não pode passar do tempo limite de quem chamou.
 TTS_BUDGET_SECONDS = 45
-# Trechos que executam código ou carregam outra página dentro do card.
-_ACTIVE_RE = re.compile(
-    r"<script\b.*?(?:</script\s*>|$)|<(?:iframe|object|embed|base|meta|link|form)\b[^>]*>"
-    r"|(?<=[\s/\"'])on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)"
-    r"|(?:javascript|vbscript)\s*:[^\"'\s>]*|data\s*:\s*text/html|</style",
-    re.IGNORECASE | re.DOTALL)
 _PARAM_TYPES = {"int": int, "str": str, "bool": bool, "dict": dict, "list": list}
 
 
@@ -296,6 +286,8 @@ def _revert_note(cur: Any, row: Mapping[str, Any]) -> None:
         raise tools._Fail("Uma nota mudou depois da melhoria; nada foi desfeito.", "conflict")  # noqa: SLF001
     created = after.get("cards_criados") or []
     if created:
+        # Card criado aqui e apagado depois: sem isso, desfazer a exclusão traria de volta um card sem melhoria.
+        structure_undo._refuse_if_deletion_pending(cur, created)  # noqa: SLF001
         cur.execute("SELECT 1 FROM anki_cards c WHERE c.id = ANY(%s) AND c.deleted_at IS NULL AND (c.reps > 0 OR EXISTS"
                     " (SELECT 1 FROM anki_revlog r WHERE r.card_id = c.id AND r.undone_at IS NULL))", (created,))
         if cur.fetchone():
@@ -583,12 +575,6 @@ def propor_melhoria_deck(deck_id: int, melhorias: list[dict], motivo: str = "", 
         return tools._err(fail.message, fail.status)  # noqa: SLF001
 
 
-def _refs(template: Mapping[str, Any]) -> set[str]:
-    """Nomes citados pela frente e pelo verso de um template."""
-    text = f"{template.get('qfmt', '')} {template.get('afmt', '')}"
-    return {token.strip().lstrip("#^/").split(":")[-1].strip() for token in tools._TEMPLATE_TOKEN_RE.findall(text)}  # noqa: SLF001
-
-
 def _merge_templates(notetype: Mapping[str, Any], changes: Any) -> list[dict]:
     """Aplicar as mudanças sobre os templates atuais, sem criar nem remover nenhum (os cards não mudam)."""
     if not isinstance(changes, (list, tuple)):
@@ -601,44 +587,12 @@ def _merge_templates(notetype: Mapping[str, Any], changes: Any) -> list[dict]:
             raise tools._Fail("Cada template precisa do ord de um que já existe (chaves: ord, name, qfmt, afmt).")  # noqa: SLF001
         old = merged[change["ord"]]
         new = {**old, **{k: _text(change[k], _MAX_FIELD, "Template grande demais.") for k in change if k != "ord"}}
-        if not str(new.get("qfmt", "")).strip():
-            raise tools._Fail("Todo template precisa de frente (qfmt).")  # noqa: SLF001
-        if notetype["kind"] == "cloze" and "cloze:" not in new["qfmt"]:
-            raise tools._Fail("Template de lacuna precisa manter o {{cloze:Campo}} na frente.")  # noqa: SLF001
-        unknown = sorted(_refs(new) - _refs(old) - set(names) - _SPECIAL_REFS)
-        if unknown:
-            raise tools._Fail(f"O template cita campo que não existe: {', '.join(unknown)}.")  # noqa: SLF001
-        for side in ("qfmt", "afmt"):
-            _refuse_new_code(old.get(side, ""), new.get(side, ""))
-        # Campos preenchidos com um texto qualquer: se nem assim aparece algo, a frente está em branco.
-        sample = "{{c1::x}}" if notetype["kind"] != "standard" else "x"
         try:
-            shown = templates.render_card(new["qfmt"], new.get("afmt", ""), {n: sample for n in names})
-        except templates.TemplateError as exc:
+            safety.check_template(notetype["kind"], names, old, new)
+        except ValueError as exc:  # TemplateError também é ValueError
             raise tools._Fail(str(exc)) from exc  # noqa: SLF001
-        if new["qfmt"] != old.get("qfmt") and not _has_something(shown):
-            raise tools._Fail("Com essa mudança a frente do card ficaria em branco.")  # noqa: SLF001
         merged[change["ord"]] = new
     return [merged[t["ord"]] for t in notetype["templates"]]
-
-
-def _refuse_new_code(old: str, new: str) -> None:
-    """Recusar código que o template ainda não tinha.
-
-    Decks importados costumam trazer JavaScript próprio: o que já existe, igual, continua permitido.
-    """
-    def active(text: str) -> Counter:
-        return Counter(_ACTIVE_RE.findall(html.unescape(str(text))))
-
-    if active(new) - active(old):
-        raise tools._Fail("A melhoria não pode acrescentar ou alterar script, moldura ou evento no template.")  # noqa: SLF001
-
-
-def _has_something(shown: Mapping[str, Any]) -> bool:
-    """``True`` se a frente renderizada tem texto, imagem, áudio ou campo de digitar."""
-    front = re.sub(r"<!--.*?-->", "", shown["front_html"], flags=re.DOTALL)
-    return bool(templates.clean_text(front) or tools._MEDIA_RE.search(front) or shown["sounds_front"]  # noqa: SLF001
-                or "data-anki-type" in front)
 
 
 @checked
@@ -672,7 +626,10 @@ def propor_edicao_template(notetype_id: int, templates: list[dict] | None = None
                 raise tools._Fail("Tipo de nota não encontrado.")  # noqa: SLF001
             before = {"templates": notetype["templates"], "css": notetype["css"]}
             if css is not None:
-                _refuse_new_code(notetype["css"], css)
+                try:
+                    safety.check_css(notetype["css"], css)
+                except ValueError as exc:
+                    raise tools._Fail(str(exc)) from exc  # noqa: SLF001
             after = {"templates": _merge_templates(notetype, changes or []),
                      "css": notetype["css"] if css is None else _text(css, _MAX_FIELD, "CSS grande demais.")}
             if after == before:

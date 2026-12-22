@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from agents.kurisu.cards import importer, improvements, media, tools
+from agents.kurisu.cards import importer, improvements, media, structure_undo, tools
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -209,6 +209,54 @@ class StickyBody(_Body):
     client_op_id: Optional[UUID] = None
 
 
+class FieldIn(_Body):
+    """Um campo do tipo de nota."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., max_length=300)
+    ord: Optional[int] = None
+    sticky: Optional[bool] = None
+    rtl: Optional[bool] = None
+
+
+class TemplateIn(_Body):
+    """Um template; ``ord`` (posição atual) protege contra remover o do meio sem querer."""
+    model_config = ConfigDict(extra="forbid")
+    ord: Optional[int] = Field(None, ge=0)
+    name: Optional[str] = Field(None, max_length=300)
+    qfmt: str = Field(..., max_length=200_000)
+    afmt: str = Field("", max_length=200_000)
+
+
+FieldList = Annotated[list[Annotated[str, Field(max_length=300)] | FieldIn], Field(min_length=1, max_length=100)]
+TemplateList = Annotated[list[TemplateIn], Field(min_length=1, max_length=tools.MAX_TEMPLATES)]
+
+
+class NotetypeCreate(_Body):
+    """Criar um tipo de nota."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., max_length=200)
+    fields: FieldList
+    templates: TemplateList
+    kind: Literal["standard", "cloze", "image_occlusion"] = "standard"
+    css: str = Field("", max_length=200_000)
+    lang: Optional[str] = Field(None, max_length=20)
+    sort_field_idx: int = Field(0, ge=0, le=99)
+    client_op_id: Optional[UUID] = None
+
+
+class NotetypePatch(_Body):
+    """Editar um tipo de nota (só o que for enviado; ``kind`` não muda)."""
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(None, max_length=200)
+    fields: Optional[FieldList] = None
+    templates: Optional[TemplateList] = None
+    css: Optional[str] = Field(None, max_length=200_000)
+    lang: Optional[str] = Field(None, max_length=20)
+    sort_field_idx: Optional[int] = Field(None, ge=0, le=99)
+    base_version: Optional[str] = Field(None, max_length=64)
+    client_op_id: Optional[UUID] = None
+
+
 class BuryBody(_Body):
     """Enterrar (``True``) ou desenterrar (``False``)."""
     buried: bool = True
@@ -253,6 +301,12 @@ def create_deck(body: DeckCreate) -> dict:
     return _check_result(tools.create_deck(body.name, body.preset_id, body.lang, body.description_md))
 
 
+@router.post("/decks/undo")
+def undo_deck_action(body: NoteUndo) -> dict:
+    """Desfazer a edição ou exclusão de baralho identificada por ``revision_id``."""
+    return _check_result(structure_undo.undo_deck_action(body.revision_id))
+
+
 @router.get("/decks/{deck_id}")
 def get_deck(deck_id: int) -> dict:
     """Ler um baralho."""
@@ -292,6 +346,12 @@ def create_preset(body: PresetCreate) -> dict:
     """Criar preset."""
     data = body.model_dump(exclude_unset=True, exclude_none=True)
     return _check_result(tools.create_preset(data.pop("name"), **data))
+
+
+@router.post("/presets/undo")
+def undo_preset_action(body: NoteUndo) -> dict:
+    """Desfazer a edição ou exclusão de preset identificada por ``revision_id``."""
+    return _check_result(structure_undo.undo_preset_action(body.revision_id))
 
 
 @router.get("/presets/{preset_id}")
@@ -358,6 +418,48 @@ def review_undo(body: UndoBody) -> dict:
 def list_notetypes() -> dict:
     """Tipos de nota ativos."""
     return _check_result(tools.list_notetypes())
+
+
+def _plain(data: dict) -> dict:
+    """Tirar os ``None`` de campos/templates: ausente e nulo significam "não mexer"."""
+    for key in ("fields", "templates"):
+        if data.get(key):
+            data[key] = [i if isinstance(i, str) else {k: v for k, v in i.items() if v is not None} for i in data[key]]
+    return data
+
+
+@router.post("/notetypes")
+def create_notetype(body: NotetypeCreate) -> dict:
+    """Criar um tipo de nota."""
+    data = _plain(body.model_dump(mode="json", exclude_unset=True))
+    return _check_result(tools.create_notetype(data.pop("name"), data.pop("fields"), data.pop("templates"), **data))
+
+
+@router.post("/notetypes/undo")
+def undo_notetype_action(body: NoteUndo) -> dict:
+    """Desfazer a criação, edição ou exclusão de tipo de nota."""
+    return _check_result(structure_undo.undo_notetype_action(body.revision_id))
+
+
+@router.get("/notetypes/{notetype_id}")
+def get_notetype(notetype_id: int) -> dict:
+    """Ler um tipo de nota."""
+    return _check_result(tools.get_notetype(notetype_id))
+
+
+@router.patch("/notetypes/{notetype_id}")
+def update_notetype(notetype_id: int, body: NotetypePatch) -> dict:
+    """Editar nome, campos, templates, CSS, idioma ou campo de ordenação."""
+    data = _plain(body.model_dump(mode="json", exclude_unset=True))
+    # ``lang: null`` limpa o idioma; nos demais, nulo é o mesmo que não enviar.
+    data = {k: v for k, v in data.items() if v is not None or k == "lang"}
+    return _check_result(tools.update_notetype(notetype_id, **data))
+
+
+@router.delete("/notetypes/{notetype_id}")
+def delete_notetype(notetype_id: int) -> dict:
+    """Apagar (recuperável) um tipo de nota sem notas."""
+    return _check_result(tools.delete_notetype(notetype_id))
 
 
 @router.patch("/notetypes/{notetype_id}/sticky")
