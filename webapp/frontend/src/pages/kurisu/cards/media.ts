@@ -21,7 +21,7 @@ export function filenames(item: Item) {
     .filter(name => name && !/[\\/:]/.test(name) && name.length <= 512)
 }
 
-async function load(name: string) {
+export async function load(name: string) {
   const blob = await cardsApi.media(name)
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()

@@ -1,4 +1,4 @@
-import { api, authFetch } from '../../../../lib/api'
+import { api, authFetch, errorFromResponse } from '../../../../lib/api'
 import fontUrl from '../../../../design/cards-jp.woff2?url'
 
 const root = '/api/kurisu/cards'
@@ -92,12 +92,21 @@ export type Commit = {
   import_token: string; reset_scheduling: boolean; duplicate_policy: 'skip' | 'update'
   notetype_id?: number; deck_id?: number; field_map?: Record<string, number>; tags_column?: number; has_header?: boolean
 }
+/** Arquivo guardado. O nome pode mudar se já existir outro igual: use sempre o que voltou daqui. */
+export type Stored = { media: { filename: string; kind: string } }
 export type Log = { reviewed_at: string; rating: number; interval_days?: number }
 
 async function checked(path: string, init?: RequestInit) {
   const res = await authFetch(root + path, init)
   if (!res.ok) throw new Error('Não foi possível carregar o arquivo.')
   return res
+}
+
+/** Envio de mídia: dá para cancelar, e a recusa traz a explicação do servidor. */
+async function storeMedia(path: string, init: RequestInit): Promise<Stored> {
+  const res = await authFetch(root + '/media/' + path, { ...init, method: 'POST' })
+  if (!res.ok) throw await errorFromResponse(res)
+  return res.json()
 }
 
 // A fonte japonesa (1,9 MB) é baixada uma vez e fica guardada enquanto o app estiver aberto.
@@ -128,7 +137,8 @@ export const cardsApi = {
   // note null: repetição de uma nota que já foi apagada.
   createNote: (body: NewNote) => api.post<{ duplicate: boolean; note: Note | null; revision_id: number }>(root + '/notes', body),
   // revision_id null: o servidor já estava assim e não gravou nada.
-  updateNote: (id: number, changes: NoteChanges) => api.patch<{ duplicate: boolean; note: Note | null; revision_id: number | null }>(root + '/notes/' + id, changes),
+  // avisos: textos prontos para a pessoa, como um card apagado antes que não voltou.
+  updateNote: (id: number, changes: NoteChanges) => api.patch<{ duplicate: boolean; note: Note | null; revision_id: number | null; avisos?: string[] }>(root + '/notes/' + id, changes),
   deleteNote: (id: number) => api.del<{ duplicate: boolean; note_id: number; cards: number; revision_id: number }>(root + '/notes/' + id),
   undoNote: (revision_id: number) => api.post<{ note: Note | null }>(root + '/notes/undo', { revision_id }),
   duplicates: (body: { notetype_id: number; fields: Record<string, string>; exclude_note_id?: number }) =>
@@ -155,6 +165,13 @@ export const cardsApi = {
     return (await checked('/import/preview', { method: 'POST', body })).json()
   },
   commit: (body: Commit) => api.post(root + '/import/commit', body),
+  upload: (file: File, signal: AbortSignal) => {
+    const body = new FormData()
+    body.append('file', file)
+    return storeMedia('upload', { body, signal })
+  },
+  tts: (text: string, lang: 'ja' | 'en' | 'pt', signal: AbortSignal) =>
+    storeMedia('tts', { body: JSON.stringify({ text, lang }), headers: { 'Content-Type': 'application/json' }, signal }),
   media: async (name: string) => {
     if (!name || /[\\/\0]/.test(name) || /^\.+$/.test(name)) throw new Error('Nome de mídia inválido.')
     return (await checked('/media/' + encodeURIComponent(name))).blob()

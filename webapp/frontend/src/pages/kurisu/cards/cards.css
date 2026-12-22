@@ -57,6 +57,7 @@
 .kc-notes[open] summary svg:last-child {transform:rotate(180deg)}
 .kc-audio canvas {width:min(100%,21rem);height:3.5rem;color:var(--ds-star-deep);margin:var(--ds-space-3) auto;display:block}
 .kc-audio .kc-row {justify-content:center}
+.kc-audio .ds-btn .ds-lbl {display:inline-flex;align-items:center;gap:var(--ds-space-2)}
 .kc-audio select {width:auto;max-width:100%;min-width:0}
 .kc-actions {position:sticky;bottom:var(--ds-safe-bottom,0px);background:var(--ds-glass-bg);border-radius:var(--ds-r-md);padding:var(--ds-space-2);backdrop-filter:blur(var(--ds-blur));z-index:var(--ds-z-base)}
 .kc-actions .ds-btn {flex:1;min-width:0;height:3.75rem;padding-inline:var(--ds-space-1)}
@@ -75,10 +76,16 @@
 .kc-field {position:relative}
 .kc-field textarea {field-sizing:content;min-height:3.75rem;max-height:40vh}
 .kc-field textarea:lang(ja) {font-family:var(--ds-font-japanese)}
-.kc-field .ds-field>label {padding-right:var(--ds-space-8);min-height:var(--ds-space-6);display:flex;align-items:center}
-.kc-field>.ds-iconbtn {position:absolute;top:0;right:0;width:var(--ds-space-6);height:var(--ds-space-6);color:var(--ds-ink-3)}
-.kc-field>.ds-iconbtn[aria-pressed=true] {color:var(--ds-star-deep);background:var(--ds-warn-tint)}
-.kc-field>.ds-iconbtn[aria-pressed=true] svg {fill:currentColor}
+.kc-field .ds-field>label {padding-right:8rem;min-height:var(--ds-space-6);display:flex;align-items:center}
+.kc-fieldtools {position:absolute;top:0;right:0;display:flex;align-items:center;gap:var(--ds-space-1)}
+.kc-fieldtools .ds-iconbtn {width:var(--ds-space-6);height:var(--ds-space-6);color:var(--ds-ink-3)}
+.kc-fieldtools .ds-iconbtn[aria-pressed=true] {color:var(--ds-star-deep);background:var(--ds-warn-tint)}
+.kc-fieldtools .ds-iconbtn[aria-pressed=true] svg {fill:currentColor}
+.kc-media {list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--ds-space-2)}
+.kc-media li {display:flex;align-items:center;gap:var(--ds-space-1)}
+.kc-thumb {display:inline-flex;align-items:center;gap:var(--ds-space-2);color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
+.kc-thumb img {width:3rem;height:3rem;object-fit:cover;border-radius:var(--ds-r-sm);border:1px solid var(--ds-line)}
+.kc-field>.kc-media,.kc-tasks>.kc-same {margin-top:var(--ds-space-2)}
 .kc-cloze {justify-self:start}
 .kc-more summary,.kc-look>summary {cursor:pointer;font-weight:600;padding-block:var(--ds-space-2)}
 .kc-more .kc-field+.kc-field {margin-top:var(--ds-space-4)}
@@ -106,7 +113,8 @@
   .kc-controls .ds-seg button {padding-inline:var(--ds-space-2)}
   .kc-cloze .ds-kbd {display:none}
   /* Alvo de toque de 44 px sem afastar o rótulo do campo. */
-  .kc-field>.ds-iconbtn {width:44px;height:44px;top:calc(var(--ds-space-2) * -1)}
+  .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}
+  .kc-fieldtools .ds-iconbtn {width:44px;height:44px}
   /* No editor o aviso desce do topo: embaixo ele cobriria o Salvar. */
   .ds-app:has(.kc-editor) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
   /* Salvar fica sempre à mão, acima da barra inferior. */

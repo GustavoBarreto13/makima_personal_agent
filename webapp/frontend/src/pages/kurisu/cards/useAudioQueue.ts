@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Assets } from './media'
+import { solo } from './solo'
 
 export function useAudioQueue(names: string[], assets: Assets, autoplay: boolean) {
   const [playing, setPlaying] = useState(false)
@@ -24,6 +25,7 @@ export function useAudioQueue(names: string[], assets: Assets, autoplay: boolean
 
   const play = useCallback((start = 0) => {
     stop()
+    solo(stop)
     setError('')
     const player = new Audio()
     audio.current = player

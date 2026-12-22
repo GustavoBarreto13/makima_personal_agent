@@ -10,8 +10,13 @@ export interface CardTemplate {
   lang?: string
 }
 
+const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+/** Nome de arquivo como está na etiqueta → nome de verdade. O Anki escreve & e aspas como entidades. */
+export const fileName = (raw: string) => raw.replace(/&(?:#(\d{1,6})|(amp|lt|gt|quot|apos));/gi,
+  (_, code, name) => code ? String.fromCodePoint(+code) : entities[name.toLowerCase()])
+
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const plain = (s: string) => reading(s, 'kanji')
+export const plain = (s: string) => reading(s, 'kanji')
   .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
   .replace(/\[sound:[^\]]+\]/gi, '').replace(/<\/?(?:br|div|p|li)\b[^>]*>/gi, ' ')
   .replace(/<\/?[a-z][^>]*>/gi, '').replace(/&nbsp;/gi, ' ')
@@ -142,7 +147,7 @@ function expand(template: string, card: CardTemplate, back: boolean, front = '')
   if (stack.length) throw new Error(`Seção sem fechamento: ${stack.pop()?.name}`)
   const sounds: string[] = []
   const clean = html.replace(/\[sound:([^\]]+)\]/gi, (_, file) => {
-    sounds.push(file)
+    sounds.push(fileName(file))
     return ''
   })
   return { html: clean, sounds: [...new Set(sounds)] }
@@ -182,7 +187,7 @@ export function renderCard(card: CardTemplate) {
   const content = front.html + back.html
   const explicit = content.match(/\blang\s*=\s*["'](ja(?:-JP)?)["']/i)
   const images = Array.from(content.matchAll(/<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi),
-    m => m[1] ?? m[2] ?? m[3])
+    m => fileName(m[1] ?? m[2] ?? m[3]))
   const japanese = explicit || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(Object.values(card.fields).join('') + content)
   return {
     images: [...new Set(images)],

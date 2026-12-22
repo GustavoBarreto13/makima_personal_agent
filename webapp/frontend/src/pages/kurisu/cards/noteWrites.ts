@@ -32,11 +32,13 @@ function difference(from: Content, to: Content) {
 export async function saveNote(target: Target, original: Note | undefined, pending: Pending, track: (pending: Pending) => void) {
   let open = pending
   let revisions: number[] = []
+  const notices = new Set<string>() // o que o servidor avisou ao gravar
   const keep = (next: Pending) => { open = next; track(next) }
   async function send(request: Request) {
     if (!open.includes(request)) keep([...open, request])
     try {
       const reply = 'create' in request ? await cardsApi.createNote(request.create) : await cardsApi.updateNote(request.id, request.update)
+      if ('avisos' in reply) reply.avisos?.forEach(text => notices.add(text))
       if (reply.revision_id) revisions.push(reply.revision_id)
       return reply.note
     } catch (err) {
@@ -45,7 +47,7 @@ export async function saveNote(target: Target, original: Note | undefined, pendi
       throw err
     }
   }
-  const startOver = () => { keep([]); revisions = [] }
+  const startOver = () => { keep([]); revisions = []; notices.clear() }
 
   let note = original
   let known = original && content(original) // o que o servidor deve ter, segundo este aparelho
@@ -76,15 +78,15 @@ export async function saveNote(target: Target, original: Note | undefined, pendi
   }
   if (note && known) {
     const changes = difference(known, target)
-    if (!changes) return { note, revisions }
+    if (!changes) return { note, revisions, notices: [...notices] }
     if (!difference(known, content(note))) {
       const saved = await send({ id: note.id, update: { ...changes, base_version: note.version, client_op_id: crypto.randomUUID() } })
-      return { note: saved ?? note, revisions }
+      return { note: saved ?? note, revisions, notices: [...notices] }
     }
     // Outro aparelho mexeu na nota depois do pedido sem resposta.
     startOver()
     if (original) throw new ApiError('A nota mudou em outro lugar.', 409)
   }
   const created = await send({ create: { ...target, client_op_id: crypto.randomUUID() } })
-  return { note: created!, revisions }
+  return { note: created!, revisions, notices: [...notices] }
 }

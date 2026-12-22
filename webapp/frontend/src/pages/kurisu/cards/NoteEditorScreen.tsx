@@ -5,10 +5,13 @@ import { ApiError } from '../../../lib/api'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck, type Duplicate, type Note, type NoteType } from './api/cardsApi'
 import { cardOrds, carryFields, fromHtml, toHtml, wrapCloze } from './core/editor'
+import { removeAt, splitMedia, undoMedia, withBody, type FieldMedia } from './core/fieldMedia'
+import { MediaList, MediaMenu } from './FieldMedia'
 import { NotePreview } from './NotePreview'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
-import { isFinal, offerUndo, onUndone, type Pin } from './undo'
+import { forgetMedia, isFinal, offerUndo, onUndone, type Pin } from './undo'
 import { UndoButton } from './UndoButton'
+import { useFieldMedia } from './useFieldMedia'
 import { saveNote, type Pending } from './noteWrites'
 import './cards.css'
 
@@ -115,7 +118,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
   const [saved, setSaved] = useState<Form>(start.saved)
   const [form, setForm] = useState<Form>(start.form)
   const [pending, setPending] = useState<Pending>(start.pending)
-  const [busy, setBusy] = useState<'save' | 'delete' | 'pin'>()
+  const [task, setBusy] = useState<'save' | 'delete' | 'pin'>()
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [clash, setClash] = useState(start.clash ?? [])
@@ -133,15 +136,24 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
   const change = (part: Partial<Form>) => { setError(''); setForm(old => ({ ...old, ...part })) }
   const write = (name: string, text: string) => { setError(''); setForm(old => ({ ...old, fields: { ...old.fields, [name]: text } })) }
 
+  const media = useFieldMedia({ noteId: note?.id, form, saved, fields: type?.fields ?? [], locked, setForm, onError: setError })
+  const busy = task ?? (media.working && 'media')
+
   // Rascunho: sair, recarregar ou perder a conexão não apaga o que foi digitado.
   useEffect(() => { writeDraft(note?.id, dirty || pending.length ? { form, base: saved, pending } : undefined) }, [note, form, saved, dirty, pending])
 
   // Desfazer uma criação devolve o texto ao formulário, se nada novo foi digitado.
   const pristine = useRef(true)
   useEffect(() => { pristine.current = !dirty }, [dirty])
-  useEffect(() => onUndone(({ kind, form: text, pin, draft, noteId }, refused) => {
+  useEffect(() => onUndone(({ kind, form: text, pin, draft, media, noteId }, refused) => {
     if (refused) return
     if (pin) paintPin(pin)
+    if (media && noteId === note?.id) setForm(old => {
+      // Depois de trocar o tipo de nota, a mídia está no campo que ficou no lugar.
+      const names = loaded.find(t => t.id === old.typeId)?.fields.map(f => f.name) ?? []
+      const name = names.includes(media.field) ? media.field : names[0]
+      return { ...old, fields: { ...old.fields, [name]: undoMedia(old.fields[name] ?? '', media) } }
+    })
     if (draft && noteId === note?.id) {
       if (note) { setForm(merge(saved, draft)); setClash(clashes(saved, draft)) }
       else if (loaded.some(t => t.id === draft.form.typeId)) setForm(draft.form)
@@ -173,16 +185,27 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
     } finally { locked.current = false; setBusy(undefined) }
   }
 
+  /** O arquivo que não chegou ao servidor ficaria fora do card: a pessoa decide antes de salvar. */
+  function unsent() {
+    media.remind() // na linha do arquivo: no celular, a barra de Salvar cobriria um aviso no rodapé
+    const row = document.querySelector('.kc-tasks [role=alert]')
+    const more = row?.closest('details')
+    if (more) more.open = true // o campo pode estar recolhido
+    row?.querySelector('button')?.focus()
+  }
+
   function save() {
-    if (!type || (!dirty && !pending.length)) return
+    if (!type || media.working || (!dirty && !pending.length)) return
+    if (media.failed.length) return unsent()
     const target = { notetype_id: type.id, deck_id: form.deckId, fields: html, tags: form.tags }
     if (note) return void exclusive('save', async () => {
-      const { revisions } = await saveNote(target, note, pending, setPending)
+      const { revisions, notices } = await saveNote(target, note, pending, setPending)
       setPending(none)
       setSaved(form)
       writeDraft(note.id)
-      if (revisions.length) offerUndo({ kind: 'update', text: 'Nota atualizada.', noteId: note.id, revisions })
-      else toast('A nota já estava assim.')
+      forgetMedia(note.id)
+      if (revisions.length) offerUndo({ kind: 'update', text: ['Nota atualizada.', ...notices].join(' '), noteId: note.id, revisions })
+      else toast(['A nota já estava assim.', ...notices].join(' '))
       if (alive.current) close()
     })
     if (!cardOrds(type, html).length) {
@@ -193,12 +216,13 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
       const result = await saveNote(target, undefined, pending, setPending)
       setPending(none)
       writeDraft(undefined)
+      forgetMedia()
       setPrefs({ typeId: type.id, deckId: form.deckId })
       const next: Form = { ...form, fields: Object.fromEntries(type.fields.filter(f => f.sticky).map(f => [f.name, form.fields[f.name] ?? ''])) }
       setForm(next)
       setSaved(next)
       const total = result.note.cards.length
-      offerUndo({ kind: 'create', text: total > 1 ? total + ' cards criados.' : 'Card criado.', noteId: result.note.id, revisions: result.revisions, form })
+      offerUndo({ kind: 'create', text: [total > 1 ? total + ' cards criados.' : 'Card criado.', ...result.notices].join(' '), noteId: result.note.id, revisions: result.revisions, form })
       focusFirst(type)
     })
   }
@@ -240,6 +264,23 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
     offerUndo({ kind: 'discard', text: note ? 'Mudanças descartadas.' : 'Campos limpos.', noteId: note?.id, draft })
   }
 
+  function removeMedia(field: string, item: FieldMedia) {
+    const before = form.fields[field] ?? ''
+    const after = removeAt(before, item)
+    write(field, after)
+    offerUndo({ kind: 'detach', text: item.kind === 'image' ? 'Imagem removida.' : 'Áudio removido.', noteId: note?.id,
+      media: { field, tag: item.tag, before, after, added: false, base: saved } })
+    areas.current.get(field)?.closest('.kc-field')?.querySelector<HTMLElement>('[aria-haspopup]')?.focus() // o botão tocado sumiu
+  }
+
+  function paste(e: React.ClipboardEvent, field: string) {
+    // Planilhas e editores copiam o texto com uma figura dele junto: nesse caso vale o texto.
+    const images = [...e.clipboardData.files].filter(f => f.type.startsWith('image/'))
+    if (!images.length || e.clipboardData.getData('text/plain')) return
+    e.preventDefault()
+    void media.send(field, images)
+  }
+
   function addCloze() {
     if (type?.kind !== 'cloze') return void toast('Lacunas funcionam nos tipos de nota Cloze. Você pode trocar o tipo ali em cima.')
     const area = lastArea.current?.isConnected ? lastArea.current : areas.current.get(type.fields[0].name)
@@ -262,10 +303,14 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
   if (!type) return <EmptyState icon="cards" title="O tipo desta nota não está mais aqui" hint="Ele pode ter sido apagado em outra tela." />
   const saving = busy === 'save'
   const row = ({ name, sticky }: NoteType['fields'][number]) => <div className="kc-field" key={name}>
-    <Field label={name}>{control => <Textarea {...control} rows={2} value={form.fields[name] ?? ''} readOnly={saving} lang={type.lang ?? undefined}
+    <Field label={name}>{control => <Textarea {...control} rows={2} value={splitMedia(form.fields[name] ?? '').body} readOnly={saving} lang={type.lang ?? undefined}
       ref={(el: HTMLTextAreaElement | null) => { if (el) areas.current.set(name, el); else areas.current.delete(name) }}
-      onFocus={e => { lastArea.current = e.currentTarget }} onChange={e => write(name, e.target.value)} />}</Field>
-    {!note && <IconButton icon="pin" size={16} label={'Fixar ' + name} aria-pressed={!!sticky} disabled={!!busy} onClick={() => pin(name, !sticky)} />}
+      onFocus={e => { lastArea.current = e.currentTarget }} onChange={e => write(name, withBody(form.fields[name] ?? '', e.target.value))} onPaste={e => paste(e, name)} />}</Field>
+    <div className="kc-fieldtools">
+      <MediaMenu field={name} text={form.fields[name] ?? ''} lang={type.lang} disabled={!!busy} media={media} />
+      {!note && <IconButton icon="pin" size={16} label={'Fixar ' + name} aria-pressed={!!sticky} disabled={!!busy} onClick={() => pin(name, !sticky)} />}
+    </div>
+    <MediaList field={name} text={form.fields[name] ?? ''} disabled={!!busy} media={media} onRemove={item => removeMedia(name, item)} />
   </div>
   const extra = type.fields.slice(SHOWN_FIELDS)
   const used = extra.filter(f => form.fields[f.name]?.trim()).length
@@ -294,7 +339,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
         <p>Já existe uma nota assim em {duplicates[0].deck_names.map(deckLabel).join(', ') || 'outro baralho'}. Você pode salvar mesmo assim.</p>
         <Button size="sm" onClick={() => openNote(duplicates[0].note_id)}>Abrir a existente</Button>
       </div>}</div>
-      {extra.length > 0 && <details className="kc-more"><summary>Mais campos ({extra.length}){used > 0 && ` · ${used} com texto`}</summary>{extra.map(row)}</details>}
+      {extra.length > 0 && <details className="kc-more"><summary>Mais campos ({extra.length}){used > 0 && ` · ${used} em uso`}</summary>{extra.map(row)}</details>}
       <details className="kc-more"><summary>Etiquetas{form.tags.length > 0 && ` (${form.tags.length})`}</summary>
         <Field label="Etiquetas" hint="Use :: para criar níveis, como JLPT::N5.">{control => <TagInput id={control.id} keepCase value={form.tags} onChange={tags => change({ tags })} />}</Field>
       </details>

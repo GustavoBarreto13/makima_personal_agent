@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 import { dismissToast, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
 import { cardsApi } from './api/cardsApi'
+import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 
 /** Pino de um campo: o valor a gravar e o identificador do pedido, que se repete se a rede cair. */
@@ -10,6 +11,7 @@ export interface Pin { typeId: number; field: string; sticky: boolean; client_op
 
 const labels = {
   create: 'Desfazer criação', update: 'Desfazer edição', delete: 'Desfazer exclusão', sticky: 'Desfazer pino', discard: 'Desfazer descarte',
+  attach: 'Desfazer mídia', detach: 'Desfazer remoção', dismiss: 'Desfazer dispensa',
   review: 'Desfazer resposta', flag: 'Desfazer bandeira', bury: 'Desfazer enterrar', suspend: 'Desfazer suspensão',
 }
 /** Uma ação já feita e como revertê-la. Só dados, sem funções: precisa caber no sessionStorage. */
@@ -21,6 +23,7 @@ export interface Action {
   pin?: Pin
   form?: Form // texto do card criado, para devolver ao formulário
   draft?: Draft // texto descartado
+  media?: MediaChange & { field: string; base: Form } // mídia que entrou ou saiu; `base` é o que estava salvo
   swapped?: boolean // texto que saiu do editor para outro voltar
   review?: { card_id: number; client_rev_id: string }
   flag?: { card_id: number; flag: number } // bandeira de antes
@@ -35,7 +38,8 @@ const KEY = 'makima:cards:undo'
 function stored(): Action[] {
   try {
     const list: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter(action => action?.kind in labels) : []
+    // O arquivo dispensado só existia na memória da página anterior.
+    return Array.isArray(list) ? list.filter(action => action?.kind in labels && action.kind !== 'dismiss') : []
   } catch { return [] }
 }
 /** Recarregar a página não tira o Desfazer. */
@@ -113,12 +117,38 @@ export function forgetReviews(cardId: number) {
   return had
 }
 
+/** Mídias trocadas no texto que está no editor. As de antes de um descarte são do texto descartado. */
+function mediaInEditor(noteId: number | undefined) {
+  const start = state.history.map(a => a.kind === 'discard' && !a.swapped && a.noteId === noteId).lastIndexOf(true) + 1
+  return new Set(state.history.slice(start).filter(a => a.noteId === noteId && (a.media || a.kind === 'dismiss')))
+}
+/**
+ * Depois de salvar, o Desfazer do salvamento já cobre as mídias trocadas antes. No card novo isso também impede que a
+ * mídia de um card entre no seguinte. As de um texto descartado ficam: ele pode voltar ao editor.
+ */
+export function forgetMedia(noteId?: number) {
+  const gone = mediaInEditor(noteId)
+  // Na edição a nota continua a mesma: o arquivo dispensado ainda pode voltar para ela.
+  drop(a => gone.has(a) && (!!a.media || !noteId))
+}
+
 /** Respostas do servidor que não mudam ao repetir o pedido. */
 export const isFinal = (err: unknown): err is ApiError => err instanceof ApiError && err.status >= 400 && err.status < 500 && ![401, 403, 408, 429].includes(err.status)
 
 /** Da mais nova para a mais antiga. Repetir após queda de rede é seguro: a já desfeita responde 200. */
 export async function undoRevisions(revisions: readonly number[]) {
   for (const id of [...revisions].reverse()) await cardsApi.undoNote(id)
+}
+/** Desfaz a mídia no rascunho, que vale mesmo com o editor fechado. Devolve false se ela já não estava lá. */
+function revertMedia({ media, noteId }: Action) {
+  if (!media) return true
+  const draft = readDraft(noteId) ?? { form: media.base, base: media.base, pending: [] }
+  const old = draft.form.fields[media.field] ?? ''
+  const text = undoMedia(old, media)
+  if (text === old) return false
+  const form = { ...draft.form, fields: { ...draft.form.fields, [media.field]: text } }
+  writeDraft(noteId, draft.pending.length || !equal(form, draft.base) ? { ...draft, form } : undefined)
+  return true
 }
 async function revert({ kind, revisions, pin, review, flag, release, draft, noteId }: Action) {
   if (revisions) await undoRevisions(revisions)
@@ -146,12 +176,14 @@ function typed({ noteId }: Action): Action | undefined {
 }
 /**
  * Guarda o texto que saiu do editor. Desfazer a troca é o próximo passo, mas desfazer essa volta não: o texto vai
- * para o fim da fila, senão os dois se alternariam para sempre na frente das ações mais antigas.
+ * para o fim da fila, senão os dois se alternariam para sempre na frente das ações mais antigas. As mídias dele vão
+ * junto, para não serem desfeitas no outro texto.
  */
 function keep(stash: Action, undone: Action) {
   if (!undone.swapped) return offerUndo(stash)
   const last = { ...stash, swapped: undefined }
-  set({ history: [last, ...state.history] })
+  const media = mediaInEditor(stash.noteId)
+  set({ history: [...media, last, ...state.history.filter(a => !media.has(a))] })
   show(last.text, last)
 }
 
@@ -165,6 +197,7 @@ export async function undo(action = state.history.at(-1)) {
   }
   await exclusive(async () => {
     const stash = action.draft && typed(action)
+    const found = revertMedia(action)
     let failure: ApiError | undefined // recusa definitiva; vazio quando a ação foi desfeita
     try { await track(revert(action)) } catch (err) {
       // A ação segue no histórico, e o aviso oferece a nova tentativa mesmo para quem já saiu da tela.
@@ -180,6 +213,7 @@ export async function undo(action = state.history.at(-1)) {
     } else {
       set({ undone: state.undone + 1, edits: state.edits + (action.revisions ? 1 : 0) })
       if (stash) keep(stash, action)
+      else if (!found) toast('Essa mídia já não estava no campo. Nada mudou.')
       else toast(action.draft ? 'Desfeito. O texto está no editor.' : 'Desfeito.')
     }
     await Promise.all([...listeners].map(run => run(action, !!failure)))

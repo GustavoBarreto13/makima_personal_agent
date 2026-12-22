@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ErrorState, SegmentedControl, Select, useTheme } from '../../../design'
+import { Button, ErrorState, SegmentedControl, Select, useTheme } from '../../../design'
 import type { Item, NoteType } from './api/cardsApi'
+import { AudioBar } from './AudioBar'
 import { CardStage } from './CardStage'
 import { cardOrds } from './core/editor'
 import { filenames, template, useMedia } from './media'
+import { useAudioQueue } from './useAudioQueue'
 
 const TYPING_MS = 250 // espera a digitação assentar antes de redesenhar o card
 const nothing = () => {}
@@ -46,6 +48,9 @@ export function NotePreview({ type, fields, kurisuNotes }: { type: NoteType; fie
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const media = useMedia(useMemo(() => item && files ? [item] : [], [files]))
   const back = side === 'back'
+  // A lista só muda quando os arquivos mudam: digitar não interrompe o áudio que está tocando.
+  const names = (back ? card?.soundsBack : card?.soundsFront)?.join('\n') ?? ''
+  const audio = useAudioQueue(useMemo(() => names ? names.split('\n') : [], [names]), media.assets, false)
   return <div className="kc-preview">
     <div className="kc-row">
       <SegmentedControl label="Lado do card" value={side} onChange={setSide}
@@ -61,7 +66,10 @@ export function NotePreview({ type, fields, kurisuNotes }: { type: NoteType; fie
       {!item ? <p>{cloze ? 'Marque uma lacuna para ver o card.' : 'O card aparece aqui quando a frente tiver texto.'}</p>
         : !card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." />
         : <CardStage key={draft.type.id} item={item} html={back ? card.htmlBack : card.htmlFront} lang={card.lang} assets={media.assets} back={back}
-            onAnswer={nothing} onReplay={nothing} onReveal={nothing} />}
+            onAnswer={nothing} onReplay={audio.play} onReveal={nothing} />}
     </div>
+    {/* Antes de os arquivos baixarem, o toque em Ouvir não faria nada. */}
+    {media.ready && <AudioBar queue={audio} />}
+    {media.missing && <Button icon="refresh" variant="ghost" onClick={media.retry}>Recarregar mídias ausentes</Button>}
   </div>
 }

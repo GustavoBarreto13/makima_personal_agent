@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../../design'
 import { japaneseFont, type Item } from './api/cardsApi'
+import { fileName } from './core/templates'
 import type { Assets } from './media'
 import { watchTheme } from './watchTheme'
 
@@ -77,7 +78,11 @@ function localUrls(value: string, assets: Assets) {
 }
 function localHtml(html: string, assets: Assets) {
   return localUrls(html, assets).replace(/(<img\b[^>]*?\ssrc\s*=\s*)(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi,
-    (full, prefix, a, b, c) => assets.has(a ?? b ?? c) ? prefix + '"' + assets.get(a ?? b ?? c) + '"' : full)
+    (full, prefix, a, b, c) => {
+      const name = fileName(a ?? b ?? c)
+      // Um arquivo que ainda não baixou fica vazio: pedir o nome cru só geraria um bloqueio do iframe.
+      return assets.has(name) ? prefix + '"' + assets.get(name) + '"' : /^(data|blob):/i.test(name) ? full : prefix + '"data:,"'
+    })
 }
 
 function source(face: Face, css: string, lang: string | null, assets: Assets, theme: Theme, id: string) {
