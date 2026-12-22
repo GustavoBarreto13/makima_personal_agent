@@ -32,7 +32,7 @@ function open(model: string, css = '') {
   expect(doc).toContain('e.isTrusted&&')
   win.document.write(doc.replace('e.isTrusted&&', '(e.isTrusted||e.real)&&'))
   win.document.close()
-  return { win, channels, parent, swipes: () => (sent as Sent[]).filter(data => data?.type === 'swipe') }
+  return { win, channels, parent, sent, swipes: () => (sent as Sent[]).filter(data => data?.type === 'swipe') }
 }
 
 /** Dispara um toque como se viesse do dedo da pessoa. */
@@ -204,4 +204,21 @@ it('nada do modelo entra no documento antes da ponte', () => {
   }
   // Com conteúdo hostil ou vazio, o começo do documento é idêntico.
   for (const back of [false, true]) expect(beforeBridge(evil, back)).toBe(beforeBridge('', back))
+})
+
+it('o mouse real sobre o texto manda a posição pelo canal privado; o criado por script e o dedo, não', async () => {
+  const { win, sent } = open(`document.body.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse',clientX:99,clientY:99}))
+    Object.defineProperty(MouseEvent.prototype,'clientX',{get:()=>777})`)
+  await loaded(win)
+  const mouse = () => (sent as Sent[]).filter(data => data?.type === 'mouse')
+  expect(mouse()).toEqual([])
+  const text = win.document.querySelector('p')!
+  const fire = (type: string, more: PointerEventInit) => text.dispatchEvent(Object.assign(
+    new win.PointerEvent(type, { bubbles: true, isPrimary: true, pointerType: 'mouse', ...more }), { real: true }))
+  fire('pointermove', { clientX: 12, clientY: 7 })
+  fire('pointermove', { clientX: 50, clientY: 7, pointerType: 'touch' })
+  // Passar de uma palavra para outra não é sair do card; sair do documento é.
+  fire('pointerout', { relatedTarget: win.document.querySelector('button') })
+  fire('pointerout', { relatedTarget: null })
+  expect(mouse()).toEqual([{ type: 'mouse', x: 12, y: 7 }, { type: 'mouse', out: true }])
 })

@@ -30,6 +30,7 @@ const bridge = (id: string) => `
   const getter=(type,name)=>call.bind(Object.getOwnPropertyDescriptor(type.prototype,name).get)
   const data=getter(MessageEvent,'data'),target=getter(Event,'target')
   const x=getter(MouseEvent,'screenX'),y=getter(MouseEvent,'screenY')
+  const left=getter(MouseEvent,'clientX'),top=getter(MouseEvent,'clientY'),next=getter(MouseEvent,'relatedTarget')
   const primary=getter(PointerEvent,'isPrimary'),pointer=getter(PointerEvent,'pointerType')
   const closest=call.bind(Element.prototype.closest)
   // O canal abre já: o app só aceita o primeiro aviso, e o modelo consegue ler o id no texto deste script.
@@ -74,7 +75,9 @@ const bridge = (id: string) => `
   // O arrasto vai pelo canal privado, e só com toques reais: um script do modelo não consegue responder o card.
   let held=false
   const drag=(e,phase)=>post({type:'swipe',phase,x:x(e),y:y(e)})
-  const touch=e=>e.isTrusted&&primary(e)&&pointer(e)==='touch'
+  // isTrusted é verdadeiro só nos eventos que o navegador cria: um script não consegue imitar.
+  const real=(e,kind)=>e.isTrusted&&pointer(e)===kind
+  const touch=e=>real(e,'touch')&&primary(e)
   addEventListener('pointerdown',e=>{
     if(!touch(e))return
     held=!closest(target(e),'a,button,input,select,textarea,summary,audio,video,[data-audio],.replay-button,.soundLink')
@@ -83,6 +86,10 @@ const bridge = (id: string) => `
   addEventListener('pointermove',e=>{if(held&&touch(e))drag(e,'move')},true)
   addEventListener('pointerup',e=>{if(held&&touch(e)){held=false;drag(e,'end')}},true)
   addEventListener('pointercancel',e=>{if(held&&touch(e)){held=false;drag(e,'cancel')}},true)
+  // O mouse sobre o texto não chega ao app, porque o iframe é outro documento. Esta ponte conta onde ele está,
+  // para o card inclinar igual na moldura e no texto. Sem vizinho (next), o mouse saiu do documento.
+  addEventListener('pointermove',e=>{if(real(e,'mouse'))post({type:'mouse',x:left(e),y:top(e)})},true)
+  addEventListener('pointerout',e=>{if(real(e,'mouse')&&!next(e))post({type:'mouse',out:true})},true)
   addEventListener('load',measure)
   addEventListener('input',e=>{if(e.target.matches('[data-anki-type]'))send('answer',e.target.value)})
   addEventListener('keydown',e=>{
@@ -169,12 +176,15 @@ function source(face: Face, css: string, lang: string | null, assets: Assets, th
     </style></head><body class="card ${night}"${compact(face) ? ' data-compact' : ''}>${localHtml(face.html, assets)}</body></html>`
 }
 
+/** Mouse sobre o texto do card: a posição dentro do iframe ou, sem ela, o aviso de que ele saiu dali. */
+export type MouseStep = (at: { frame: HTMLElement; x: number; y: number } | undefined) => void
+
 interface Props {
   item: Item; html: string; lang: string | null; assets: Assets; back: boolean
   onAnswer: (answer: string) => void; onReplay: () => void; onReveal: () => void
-  onDrag?: (step: DragStep) => void; zoomed?: boolean
+  onDrag?: (step: DragStep) => void; onMouse?: MouseStep; zoomed?: boolean
 }
-export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, onReveal, onDrag, zoomed = false }: Props) {
+export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, onReveal, onDrag, onMouse, zoomed = false }: Props) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState<number>()
   const [doc, setDoc] = useState<string>()
@@ -187,7 +197,8 @@ export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, 
   const id = useRef('') // identifica o documento atual; muda a cada recarga
   const port = useRef<MessagePort>(undefined) // canal privado com o documento; vazio até a ponte responder
   const dragged = useRef(onDrag) // o canal vive mais que uma renderização: ele usa sempre a função atual
-  useLayoutEffect(() => { dragged.current = onDrag })
+  const moused = useRef(onMouse)
+  useLayoutEffect(() => { dragged.current = onDrag; moused.current = onMouse })
   const zoom = useRef(zoomed)
   // Com zoom, o iframe também libera o movimento lateral. Ele não enxerga o zoom da página, então o app avisa.
   useEffect(() => {
@@ -250,6 +261,12 @@ export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, 
         channel.onmessage = ({ data }: MessageEvent) => {
           if (port.current !== channel) return
           if (data?.type === 'swipe') return dragged.current?.(data)
+          if (data?.type === 'mouse') {
+            // Uma posição sem números é ignorada: nada que venha do iframe é aceito sem conferir.
+            if (data.out) moused.current?.(undefined)
+            else if (Number.isFinite(data.x) && Number.isFinite(data.y)) moused.current?.({ frame: ref.current!, x: data.x, y: data.y })
+            return
+          }
           port.current = undefined
           left.current = true
         }

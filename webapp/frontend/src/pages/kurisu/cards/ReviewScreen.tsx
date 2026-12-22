@@ -4,7 +4,7 @@ import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, SegmentedCont
 import type { Item, Mode } from './api/cardsApi'
 import { AudioBar } from './AudioBar'
 import { CardInfoDrawer } from './CardInfoDrawer'
-import { CardStage } from './CardStage'
+import { CardStage, type MouseStep } from './CardStage'
 import { template, useMedia } from './media'
 import NoteEditorScreen from './NoteEditorScreen'
 import { undo, useUndo } from './undo'
@@ -124,6 +124,15 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
   const zoomed = useZoomed()
   const swipe = useSwipe(sheet, back && !zoomed && !busy && !saving && !pending && !practicing ? swipeDistance[reach] : 0, right => rate(right ? 3 : 1))
   const gradeName = (rating: number) => binary && rating === 3 ? 'Lembrei' : grades[rating - 1]
+  // O mouse está sobre a moldura? Os avisos do iframe chegam com um pequeno atraso: um movimento antigo pode vir depois
+  // de o mouse sair do card. Quando o iframe avisa a saída e a moldura também já saiu, o card volta a ficar reto.
+  const over = useRef(false)
+  const mouse: MouseStep = at => {
+    const el = sheet.current
+    if (!el || busy) return
+    if (at) tilt(el, at.x, at.y, at.frame)
+    else if (!over.current) resetTilt(el)
+  }
   function action(key: string) {
     if (offline && !['r', 'ctrl+z', ' ', 'enter', '1', '2', '3', '4'].includes(key)) return
     if (busy || (pending && key !== 'ctrl+z')) return
@@ -162,13 +171,13 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
       {!card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." /> :
         !media.ready ? <LoadingState variant="stat" count={2} /> :
         <article className="kc-sheet" ref={sheet} tabIndex={-1} data-zoomed={zoomed || undefined}
-          onPointerEnter={e => { if (!busy && e.pointerType === 'mouse') startTilt(e.currentTarget) }}
+          onPointerEnter={e => { over.current = true; if (!busy && e.pointerType === 'mouse') startTilt(e.currentTarget) }}
           {...swipe.handlers}
           onPointerMove={e => { swipe.move(e); if (!busy && e.pointerType === 'mouse') tilt(e.currentTarget, e.clientX, e.clientY) }}
-          onPointerLeave={e => { if (!busy) resetTilt(e.currentTarget) }}>
+          onPointerLeave={e => { over.current = false; if (!busy) resetTilt(e.currentTarget) }}>
           <div className="kc-side" data-aim={swipe.aim}><Icon name="cards" size={16} /> {swipe.aim ? 'Solte: ' + gradeName(swipe.aim === 'right' ? 3 : 1) : back ? 'Resposta' : 'Pergunta'} {item.card.flag > 0 && ' · Bandeira ' + item.card.flag}</div>
           <CardStage item={item} html={back ? card.htmlBack : card.htmlFront} lang={card.lang} assets={media.assets}
-            back={back} onAnswer={v => { typed.current = v }} onReveal={reveal} onDrag={swipe.drag} zoomed={zoomed} onReplay={() => audio.play()} />
+            back={back} onAnswer={v => { typed.current = v }} onReveal={reveal} onDrag={swipe.drag} onMouse={mouse} zoomed={zoomed} onReplay={() => audio.play()} />
           <AudioBar queue={audio} />
           {media.missing && <Button icon="refresh" variant="ghost" onClick={media.retry}>Recarregar mídias ausentes</Button>}
         </article>}

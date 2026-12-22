@@ -5,7 +5,7 @@ function reduced(el: Element) {
   return !!el.closest('[data-ds-motion="off"]') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
-type Tilt = { rect?: DOMRect; x: (value: number) => unknown; y: (value: number) => unknown; stop: () => void }
+type Tilt = { rect?: DOMRect; inner?: { left: number; top: number }; x: (value: number) => unknown; y: (value: number) => unknown; stop: () => void }
 // Medir o card força o navegador a recalcular o layout; por isso a medida fica guardada e só é
 // descartada quando a página rola ou o card muda de tamanho.
 const tilts = new WeakMap<HTMLElement, Tilt>()
@@ -20,7 +20,7 @@ export function startTilt(el: HTMLElement) {
     stop: () => { controller.abort(); observer?.disconnect() } }
   const controller = new AbortController()
   const forget = () => {
-    state.rect = undefined
+    state.rect = state.inner = undefined
     // O card pode sair da tela com o mouse em cima, sem aviso de saída: aqui a escuta se encerra sozinha.
     if (!el.isConnected) state.stop()
   }
@@ -36,11 +36,18 @@ function stopTilt(el: HTMLElement) {
   tilts.delete(el)
 }
 
-export function tilt(el: HTMLElement, x: number, y: number) {
+/** Inclina o card na direção do mouse. Com `frame`, `x` e `y` contam a partir do canto dele, e não da tela. */
+export function tilt(el: HTMLElement, x: number, y: number, frame?: HTMLElement) {
   if (!tilts.has(el)) startTilt(el)
   const state = tilts.get(el)
   if (!state) return
   const rect = state.rect ??= el.getBoundingClientRect()
+  if (frame) {
+    // Somamos a posição do iframe dentro do card, medida sem a inclinação: assim não há pulo na borda do texto.
+    const inner = state.inner ??= { left: frame.offsetLeft, top: frame.offsetTop }
+    x += rect.left + inner.left
+    y += rect.top + inner.top
+  }
   // A borda inclinada passa um pouco da medida; limitar de 0 a 1 evita exagero nos cantos.
   const dx = gsap.utils.clamp(0, 1, (x - rect.left) / rect.width)
   const dy = gsap.utils.clamp(0, 1, (y - rect.top) / rect.height)
