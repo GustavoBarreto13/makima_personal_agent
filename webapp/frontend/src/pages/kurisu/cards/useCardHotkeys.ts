@@ -1,8 +1,14 @@
 import { useLayoutEffect } from 'react'
 
+// Tecla, nome e uma frase curta que explica a ação. Uma nota é o conteúdo; ela pode gerar mais de um card.
 export const actions = [
-  ['-', 'Enterrar card'], ['=', 'Enterrar nota'], ['@', 'Suspender card'], ['!', 'Suspender nota'],
-  ['i', 'Informações'], ['e', 'Editar'], ['r', 'Repetir áudio'],
+  ['-', 'Enterrar card', 'Esconde só este card até amanhã.'],
+  ['=', 'Enterrar nota', 'Esconde todos os cards desta nota até amanhã.'],
+  ['@', 'Suspender card', 'Tira este card da revisão até você reativar.'],
+  ['!', 'Suspender nota', 'Tira todos os cards desta nota até você reativar.'],
+  ['i', 'Informações', 'Mostra os dados e o histórico deste card.'],
+  ['e', 'Editar', 'Abre o conteúdo do card para você mudar.'],
+  ['r', 'Repetir áudio', 'Toca o som deste card de novo.'],
 ] as const
 
 /** `undoOnly` escuta só o Ctrl+Z e deixa as outras teclas passarem. */

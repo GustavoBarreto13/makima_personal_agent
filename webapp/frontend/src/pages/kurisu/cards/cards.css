@@ -229,6 +229,20 @@
 .kc-options section>.ds-btn {justify-self:start}
 .kc-options h3 {font-size:var(--ds-text-md);font-weight:700;margin:0}
 .kc-days {display:grid;gap:var(--ds-space-3);grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
+/* ── frase curta que explica um botão ── */
+/* Sem mouse (celular), a frase fica escrita embaixo do botão. */
+.kc-hinted {position:relative;display:grid;gap:var(--ds-space-1);min-width:0}
+.kc-hinted>small {color:var(--ds-ink-2);font-size:var(--ds-text-sm);line-height:1.35}
+/* Com mouse, ela flutua por cima do que está perto e só aparece ao apontar ou focar: nada muda de lugar. */
+@media (hover:hover) and (pointer:fine) {
+  .kc-hinted>small {
+    position:absolute;top:calc(100% + var(--ds-space-1));left:0;z-index:var(--ds-z-popover);width:max-content;max-width:min(18rem,80vw);
+    padding:var(--ds-space-2) var(--ds-space-3);background:var(--ds-card);color:var(--ds-ink-1);border:1px solid var(--ds-line);
+    border-radius:var(--ds-r-sm);box-shadow:var(--ds-shadow-md);pointer-events:none;opacity:0;visibility:hidden;
+    transition:opacity var(--ds-dur-fast) var(--ds-ease-out);
+  }
+  .kc-hinted:hover>small,.kc-hinted:has(:focus-visible)>small {opacity:1;visibility:visible}
+}
 @media (min-width:1100px) {
   .kc-write {grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
   .kc-look {position:sticky;top:0}

@@ -5,6 +5,7 @@ import type { Item, Mode } from './api/cardsApi'
 import { AudioBar } from './AudioBar'
 import { CardInfoDrawer } from './CardInfoDrawer'
 import { CardStage, type MouseStep } from './CardStage'
+import { Hinted } from './Hinted'
 import { template, useMedia } from './media'
 import NoteEditorScreen from './NoteEditorScreen'
 import { undo, useUndo } from './undo'
@@ -208,7 +209,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
       <SettingRow title="Reproduzir automaticamente"><Toggle label="Áudio automático" checked={auto} onChange={setAuto} /></SettingRow>
       <SettingRow title="Sons de avaliação"><Toggle label="Sons de avaliação" checked={prefs.sound_fx_enabled} onChange={v => s.configure({ sound_fx_enabled: v })} /></SettingRow>
       <div className="kc-tools">
-        {actions.map(([key, label]) => <Button key={key} kbd={key.toUpperCase()} disabled={busy || !!pending || (key === 'r' && !sounds.length)} onClick={() => action(key)}>{label}</Button>)}
+        {actions.map(([key, label, hint]) => <Hinted key={key} hint={hint} kbd={key.toUpperCase()} disabled={busy || !!pending || (key === 'r' && !sounds.length)} onClick={() => action(key)}>{label}</Hinted>)}
         <label>Bandeira · Ctrl + 1 a 7<Select value={item.card.flag} onChange={e => action('ctrl+' + e.target.value)}>
           {Array.from({ length: 8 }, (_, n) => <option key={n} value={n}>{n ? 'Bandeira ' + n : 'Sem bandeira'}</option>)}
         </Select></label>
