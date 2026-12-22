@@ -14,6 +14,7 @@ import CardsStatsScreen from './CardsStatsScreen'
 import DecksScreen from './DecksScreen'
 import MaintenanceScreen from './MaintenanceScreen'
 import { __resetUndo, offerUndo, undo } from './undo'
+import { choose } from './menu.testkit'
 
 const root = '/api/kurisu/cards'
 const deck = (id: number, name: string, more: Partial<Deck> = {}): Deck => ({ id, name, card_count: 10, new_count: 1, learning_count: 0, review_due_count: 2, ...more })
@@ -76,7 +77,7 @@ function server(respond: () => Response | Promise<Response>) {
   return { fetcher, saved, paths: () => fetcher.mock.calls.map(c => c[0]) }
 }
 const file = (name: string, warnings = '0') => new Response('x', { headers: { 'Content-Disposition': name, 'X-Export-Warnings': warnings } })
-const openExport = async () => { show(<DecksScreen />); fireEvent.click(await button('Exportar')); return dialog() }
+const openExport = async () => { show(<DecksScreen />); await choose('Mais', 'Exportar'); return dialog() }
 
 it('lê o nome do anexo, com e sem acento', () => {
   expect(attachmentName('attachment; filename="colecao.colpkg"')).toBe('colecao.colpkg')
@@ -335,5 +336,6 @@ it('falha ao carregar oferece tentar de novo', async () => {
 
 it('tudo se abre a partir de Baralhos', async () => {
   show(<DecksScreen />)
-  for (const name of ['Exportar', 'Estatísticas', 'Verificar coleção']) expect(await button(name)).toBeTruthy()
+  fireEvent.click(await button('Mais'))
+  for (const name of ['Exportar', 'Estatísticas', 'Verificar coleção']) expect(screen.getByRole('menuitem', { name })).toBeTruthy()
 })

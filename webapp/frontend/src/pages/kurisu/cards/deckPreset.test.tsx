@@ -11,6 +11,7 @@ import { cardsApi, type Deck } from './api/cardsApi'
 import type { Preset } from './core/presets'
 import DecksScreen from './DecksScreen'
 import { __resetUndo } from './undo'
+import { choose } from './menu.testkit'
 
 const preset = (id: number, name: string, more: Partial<Preset> = {}): Preset => ({
   id, name, new_per_day: 15, reviews_per_day: 200, learning_steps_sec: [60, 600], relearning_steps_sec: [600], desired_retention: 0.9,
@@ -61,7 +62,7 @@ const type = async (label: string, value: string) => fireEvent.change(await fiel
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 async function open() {
   render(<MemoryRouter initialEntries={['/kurisu/cards']}><ToastHost /><ConfirmHost /><DecksScreen /></MemoryRouter>)
-  await press('Opções de Japonês')
+  await choose('Opções de Japonês', 'Opções do baralho')
   await field('Novos por dia')
 }
 

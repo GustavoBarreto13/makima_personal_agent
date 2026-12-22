@@ -91,7 +91,7 @@ it('mostra árvore, contagens e caminhos de retomada sem reagendar', async () =>
   vi.spyOn(cardsApi, 'recovery').mockResolvedValue({ options: [], has_backlog: true })
   const smooth = vi.spyOn(cardsApi, 'smooth')
   render(<MemoryRouter><DecksScreen /></MemoryRouter>)
-  fireEvent.click(await screen.findByText(/Pai · 3 cards/))
+  expect(await screen.findByText('Pai')).toBeTruthy()
   expect(screen.getByText('Filho')).toBeTruthy()
   expect(screen.getByText('Espalhar acumulado')).toBeTruthy()
   expect(smooth).not.toHaveBeenCalled()

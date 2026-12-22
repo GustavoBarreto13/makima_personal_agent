@@ -1,21 +1,24 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, EmptyState, ErrorState, Hero, IconButton, LoadingState, Page, confirm, pluralize, toast } from '../../../design'
+import { Button, EmptyState, ErrorState, Hero, IconButton, LoadingState, Menu, Page, confirm, fmtNumber, pluralize, toast, type MenuItem } from '../../../design'
 import { useLoad } from '../lib/useLoad'
-import { cardsApi, type Deck } from './api/cardsApi'
+import { cardsApi, type BrowserQuery, type Deck } from './api/cardsApi'
+import { deckTerm } from './core/searchQuery'
+import { cardActions, doneText } from './deckActions'
 import { DeckPresetModal } from './DeckPresetModal'
 import { ExportDialog } from './ExportDialog'
 import { FilteredDeckModal } from './FilteredDeckModal'
 import { ImportDialog } from './ImportDialog'
-import { useUndo } from './undo'
+import { exclusive, explainSave, isFinal, useUndo } from './undo'
 import { UndoButton } from './UndoButton'
+import { useBulk } from './useBulk'
 import { useKept } from './useKept'
-import { OfflineDeckButton, OfflineDeckStatus, useOfflineDecks } from './offline/OfflineDecks'
+import { OfflineDeckProgress, OfflineDeckStatus, offlineCleanup, offlineItem, useOfflineDecks } from './offline/OfflineDecks'
 import { networkFailure, offlineCards } from './offline/runtime'
 import './cards.css'
 
-interface Branch { deck?: Deck; count: number; children: Map<string, Branch> }
-const branch = (): Branch => ({ count: 0, children: new Map() })
+interface Branch { deck?: Deck; children: Map<string, Branch> }
+const branch = (): Branch => ({ children: new Map() })
 
 function tree(decks: Deck[]) {
   const root = branch()
@@ -24,7 +27,6 @@ function tree(decks: Deck[]) {
     for (const name of deck.name.split('::')) {
       const child = current.children.get(name) ?? branch()
       current.children.set(name, child)
-      child.count += deck.card_count
       current = child
     }
     current.deck = deck
@@ -32,24 +34,58 @@ function tree(decks: Deck[]) {
   return root
 }
 
-function Branches({ node, onOptions, offline, local }: { node: Branch; onOptions: (deck: Deck) => void; offline: ReturnType<typeof useOfflineDecks>; local: boolean }) {
+/** O que dá para estudar hoje. Com um servidor antigo, que não manda a conta pronta, vale o que já venceu. */
+const todayOf = (d: Deck) => d.today_count ?? d.learning_count + d.review_due_count
+const readable = (name: string) => name.split('::').join(' / ')
+type Offline = ReturnType<typeof useOfflineDecks>
+/** O que as linhas de baralho pedem à tela. */
+interface Asks { options: (deck: Deck) => void; all: (deck: Deck, kind: 'off' | 'on') => void }
+/** Busca dos cards que a ação mudaria: desativar só alcança os ativos, e reativar só os desativados. */
+const affected = (deck: Deck, kind: 'off' | 'on'): BrowserQuery =>
+  ({ q: `${deckTerm(deck.name)} ${kind === 'off' ? '-' : ''}is:suspended`, mode: 'cards', sort: 'created', order: 'asc' })
+
+function DeckMenu({ deck, asks, offline, local, onClose }: { deck: Deck; asks: Asks; offline: Offline; local: boolean; onClose: () => void }) {
+  // Quantos cards cada ação mudaria. A conta só é feita quando a pessoa abre o menu.
+  const { state } = useLoad(() => local ? Promise.resolve(undefined)
+    : Promise.all((['off', 'on'] as const).map(kind => cardsApi.browser({ ...affected(deck, kind), limit: 1, offset: 0 }).then(r => r.total))), [])
+  const mass = (kind: 'off' | 'on', label: string): MenuItem => {
+    const n = state.status === 'ok' ? state.data?.[kind === 'off' ? 0 : 1] : undefined
+    // Se a conta falhar, a ação continua disponível: ela conta de novo antes de gravar.
+    return { id: kind, label: state.status === 'loading' ? label + ' (contando…)' : n === undefined ? label : `${label} (${pluralize(n, 'card', 'cards')})`,
+      disabled: state.status === 'loading' || n === 0, onSelect: () => asks.all(deck, kind) }
+  }
+  const items = [
+    ...local ? [] : [{ id: 'options', label: 'Opções do baralho', onSelect: () => asks.options(deck) }, mass('off', 'Desativar todos'), mass('on', 'Reativar todos')],
+    offlineItem(deck.id, offline), offlineCleanup(deck.id, offline),
+  ].filter(item => item !== undefined)
+  return <Menu label={'Opções de ' + readable(deck.name)} items={items} onClose={onClose} />
+}
+
+function DeckLine({ deck: d, label, asks, offline, local }: { deck: Deck; label: string; asks: Asks; offline: Offline; local: boolean }) {
   const navigate = useNavigate()
-  return <ul className="kc-tree">{Array.from(node.children, ([name, child]) => {
-    const d = child.deck
-    // Só o nome e as contagens quebram linha; as opções ficam sempre à direita deles.
-    const row = d && <><div className="kc-deck">
-      <div className="kc-row">
-        <Button icon="cards" variant="ghost" onClick={() => navigate('/kurisu/cards/revisar/' + d.id)}>
-          {child.children.size ? 'Revisar ' + name : name}
-        </Button>
-        <small>{local ? pluralize(d.card_count, 'card no aparelho', 'cards no aparelho') : d.is_filtered ? `Filtrado · ${pluralize(d.card_count, 'card', 'cards')}${d.filter_reschedule === false ? ' · só treino' : ''}`
-          : `${d.new_count} novos · ${d.learning_count} aprendendo · ${d.review_due_count} para revisar`}</small>
-      </div>
-      {!local && <IconButton icon="sliders" label={'Opções de ' + d.name.split('::').join(' / ')} onClick={() => onOptions(d)} />}
-    </div><OfflineDeckButton id={d.id} offline={offline} /></>
-    return <li key={name}>{child.children.size ?
-      <details><summary>{name} · {child.count} cards</summary>{row}<Branches node={child} onOptions={onOptions} offline={offline} local={local} /></details> : row}</li>
-  })}</ul>
+  const [menu, setMenu] = useState(false)
+  const name = readable(d.name)
+  const today = todayOf(d)
+  const saved = offline.state?.pins.get(d.id) ? ' · baixado' : ''
+  return <><div className="kc-deck">
+    <div className="kc-deckname"><strong>{label}</strong>
+      <small>{local ? pluralize(d.card_count, 'card no aparelho', 'cards no aparelho') : (d.is_filtered ? 'Filtrado · ' : '')
+        + (today ? fmtNumber(today) + ' para hoje' : 'Nada para hoje') + (d.is_filtered && d.filter_reschedule === false ? ' · só treino' : '')}{saved}</small></div>
+    <Button size="sm" icon="play" aria-label={'Revisar ' + name} onClick={() => navigate('/kurisu/cards/revisar/' + d.id)}>Revisar</Button>
+    {!local && <Button size="sm" icon="cards" variant="ghost" aria-label={'Cards de ' + name} onClick={() => navigate('/kurisu/cards/baralho/' + d.id)}>Cards</Button>}
+    {(!local || offlineItem(d.id, offline)) && <div className="ds-anchor">
+      <IconButton icon="more" label={'Opções de ' + name} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} />
+      {menu && <DeckMenu deck={d} asks={asks} offline={offline} local={local} onClose={() => setMenu(false)} />}
+    </div>}
+  </div><OfflineDeckProgress id={d.id} offline={offline} /></>
+}
+
+// Todos os baralhos ficam à vista, com os filhos logo abaixo do pai.
+function Branches({ node, ...rest }: { node: Branch; asks: Asks; offline: Offline; local: boolean }) {
+  return <ul className="kc-tree">{Array.from(node.children, ([name, child]) => <li key={name}>
+    {child.deck ? <DeckLine deck={child.deck} label={name} {...rest} /> : <strong>{name}</strong>}
+    {child.children.size > 0 && <Branches node={child} {...rest} />}
+  </li>)}</ul>
 }
 
 export default function DecksScreen() {
@@ -59,6 +95,8 @@ export default function DecksScreen() {
   const [custom, setCustom] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [more, setMore] = useState(false)
+  const write = useBulk()
   // Desfazer pelo aviso muda as contagens: a lista recarrega sem piscar.
   const { last, undone } = useUndo()
   const [changes, setChanges] = useState(0)
@@ -67,7 +105,7 @@ export default function DecksScreen() {
     if (offline.online) {
       try {
         const [data, recovery] = await Promise.all([cardsApi.decks(), cardsApi.recovery()])
-        return { decks: data.decks, recovery, local: false }
+        return { decks: data.decks, today: data.today_count, recovery, local: false }
       } catch (error) { if (!networkFailure(error)) throw error }
     }
     const { db } = await offlineCards()
@@ -80,7 +118,7 @@ export default function DecksScreen() {
       id: d.id, name: String(d.name), is_filtered: !!d.is_filtered, card_count: counts.get(d.id) ?? 0,
       new_count: 0, learning_count: 0, review_due_count: 0,
     }))
-    return { decks, recovery: { has_backlog: false }, local: true }
+    return { decks, today: undefined, recovery: { has_backlog: false }, local: true }
   }, [undone, changes, offline.online])
   // Só um número no botão: se a consulta falhar, os baralhos abrem do mesmo jeito.
   const { state: waiting } = useLoad(() => offline.online ? cardsApi.proposals('proposed').then(r => r.proposals.length) : Promise.resolve(0), [undone, offline.online])
@@ -92,6 +130,24 @@ export default function DecksScreen() {
   const { decks, recovery } = data
   const local = data.local || !offline.online
   const changed = () => setChanges(n => n + 1)
+  // Baralho de topo já soma os filhos; o servidor manda o total pronto, e a soma só cobre a falta dele.
+  const today = data.today ?? decks.filter(d => !d.name.includes('::')).reduce((sum, d) => sum + todayOf(d), 0)
+  async function all(deck: Deck, kind: 'off' | 'on') {
+    try {
+      const { ids, total } = await cardsApi.browserIds(affected(deck, kind))
+      if (!ids.length) return void toast('Já estava assim. Nada mudou.')
+      const limit = total > ids.length ? ` São ${fmtNumber(total)} no total; o limite de uma vez é ${fmtNumber(ids.length)}.` : ''
+      // Desativar tudo é uma mudança grande: a pessoa confirma antes, sabendo quantos cards são.
+      if (kind === 'off' && !await confirm({ title: `Desativar todos os cards de ${readable(deck.name)}?`, confirmLabel: 'Desativar todos',
+        body: `${pluralize(ids.length, 'card sai', 'cards saem')} da revisão, contando os baralhos dentro deste. O progresso fica guardado, e dá para desfazer.${limit}` })) return
+      const ran = await exclusive(async () => {
+        try { await write({ card_ids: ids }, cardActions[kind].body, doneText(kind, ids.length), cardActions[kind].undo) } finally { changed() }
+      })
+      if (!ran) toast('Outra mudança ainda está sendo salva. Tente de novo em instantes.')
+    } catch (err) {
+      toast(isFinal(err) ? explainSave(err) : 'A resposta não chegou. Confira a lista e, se mudou, use o Desfazer.')
+    }
+  }
   const light = () => go('/kurisu/cards/leve')
   const normal = () => go('/kurisu/cards/revisar')
   async function smooth() {
@@ -104,17 +160,30 @@ export default function DecksScreen() {
     } catch { toast('Não foi possível distribuir as revisões. Tente novamente.') }
     finally { setSaving(false) }
   }
+  const calm = !local && recovery.has_backlog // o painel de retomada já traz os botões de revisar
+  const study = !!decks.length && !calm && (local || today > 0)
+  const extras: MenuItem[] = [
+    { id: 'new', label: 'Novo card', disabled: !decks.length, onSelect: () => go('/kurisu/cards/novo') },
+    { id: 'import', label: 'Importar', onSelect: () => setDialog(true) },
+    { id: 'browse', label: 'Buscar cards', onSelect: () => go('/kurisu/cards/navegar') },
+    { id: 'custom', label: 'Estudo personalizado', disabled: !decks.length, onSelect: () => setCustom(true) },
+    { id: 'proposals', label: 'Propostas da Kurisu' + proposals, onSelect: () => go('/kurisu/cards/propostas') },
+    { id: 'stats', label: 'Estatísticas', onSelect: () => go('/kurisu/cards/estatisticas') },
+    { id: 'models', label: 'Modelos de card', onSelect: () => go('/kurisu/cards/modelos') },
+    { id: 'export', label: 'Exportar', disabled: !decks.length, onSelect: () => setExporting(true) },
+    { id: 'care', label: 'Verificar coleção', onSelect: () => go('/kurisu/cards/manutencao') },
+  ]
   return <Page><div className="kc-decks">
-    <Hero eyebrow="Kurisu · Flashcards" eyebrowIcon="cards" title="Meus baralhos" texture="none"
-      meta="Um bloco de cada vez." actions={<>
-        {!!decks.length && <Button variant="primary" icon="play" onClick={light}>Começar leve (5 cards)</Button>}
-        {!local && !!decks.length && <Button icon="add" onClick={() => go('/kurisu/cards/novo')}>Novo card</Button>}
-        {!local && <Button icon="import" onClick={() => setDialog(true)}>Importar</Button>}
+    <Hero eyebrow="Kurisu · Flashcards" eyebrowIcon="cards" texture="none"
+      title={local || !decks.length ? 'Meus baralhos' : today ? pluralize(today, 'card para hoje', 'cards para hoje') : 'Nada para revisar hoje'}
+      meta={local ? 'Sem internet: dá para revisar o que está no aparelho.' : 'Um bloco de cada vez.'} actions={<>
+        {study && <Button variant="primary" icon="play" onClick={normal}>Revisar</Button>}
+        {study && <Button variant="ghost" onClick={light}>Começar leve (5 cards)</Button>}
         {last && <UndoButton hotkey />}
       </>} />
     <OfflineDeckStatus offline={offline} />
-    {!decks.length && local ? <EmptyState icon="cards" title="Nenhum baralho no aparelho" hint="Quando estiver com internet, abra os baralhos e escolha os que quer baixar." /> : !decks.length ? <EmptyState icon="cards" title="Seu primeiro baralho" hint="Importe um arquivo do Anki ou uma tabela CSV ou TSV para começar." /> : <>
-      {!local && recovery.has_backlog && <section className="kc-glass">
+    {!decks.length && local ? <EmptyState icon="cards" title="Nenhum baralho no aparelho" hint="Quando estiver com internet, abra os baralhos e escolha os que quer baixar." /> : <>
+      {calm && !!decks.length && <section className="kc-glass">
         <h2>Vamos retomar com calma?</h2>
         <p>Você pode começar com cinco cards ou dividir as revisões entre os próximos dias.</p>
         <div className="kc-row">
@@ -124,17 +193,13 @@ export default function DecksScreen() {
         </div>
       </section>}
       <section className="kc-glass">
-        <div className="kc-row"><h2>Baralhos</h2>{(local || !recovery.has_backlog) && <Button icon="play" onClick={normal}>Revisar todos</Button>}</div>
-        <Branches node={tree(decks)} onOptions={setOptions} offline={offline} local={local} />
+        <div className="kc-row"><h2>Baralhos</h2>{!local && <div className="ds-anchor">
+          <Button size="sm" variant="ghost" icon="more" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}>Mais</Button>
+          {more && <Menu label="Mais" items={extras} onClose={() => setMore(false)} />}</div>}</div>
+        {decks.length ? <Branches node={tree(decks)} asks={{ options: setOptions, all: (deck, kind) => void all(deck, kind) }} offline={offline} local={local} />
+          : <EmptyState icon="cards" title="Seu primeiro baralho" hint="Importe um arquivo do Anki ou uma tabela CSV ou TSV para começar."
+            action={<Button variant="primary" icon="import" onClick={() => setDialog(true)}>Importar</Button>} />}
       </section>
-      {!local && <><div className="kc-links"><Button variant="ghost" icon="filter" onClick={() => setCustom(true)}>Estudo personalizado</Button>
-        <Button variant="ghost" icon="search" onClick={() => go('/kurisu/cards/navegar')}>Buscar cards</Button>
-        <Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button>
-        <Button variant="ghost" icon="stats" onClick={() => go('/kurisu/cards/estatisticas')}>Estatísticas</Button></div>
-      <details className="kc-more"><summary>Cuidar da coleção</summary><div className="kc-links">
-        <Button variant="ghost" icon="template" onClick={() => go('/kurisu/cards/modelos')}>Modelos de card</Button>
-        <Button variant="ghost" icon="download" onClick={() => setExporting(true)}>Exportar</Button>
-        <Button variant="ghost" icon="check" onClick={() => go('/kurisu/cards/manutencao')}>Verificar coleção</Button></div></details></>}
     </>}
     {options && !options.is_filtered && <DeckPresetModal deck={options} onClose={() => setOptions(undefined)} onSaved={changed} />}
     {(custom || options?.is_filtered) && <FilteredDeckModal deck={options} decks={decks} onClose={() => { setCustom(false); setOptions(undefined) }} onDone={changed} />}

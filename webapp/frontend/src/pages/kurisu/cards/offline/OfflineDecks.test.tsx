@@ -6,7 +6,7 @@ import { __resetToasts } from '../../../../design/headless/toast'
 import { __resetUndo, canUndo, offerUndo, undo, type Action } from '../undo'
 import { fakeIndexedDB } from './fakeIdb'
 import { offlineCards } from './runtime'
-import { OfflineDeckButton, type useOfflineDecks } from './OfflineDecks'
+import { OfflineDeckStatus, offlineItem, type useOfflineDecks } from './OfflineDecks'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); __resetToasts(); __resetUndo() })
 
@@ -14,16 +14,21 @@ const offline = (online: boolean): ReturnType<typeof useOfflineDecks> => ({
   state: { pins: new Map([[1, true]]), bytes: 10, refused: [] },
   job: undefined, online, running: false, change: vi.fn(), discard: vi.fn(), available: true,
 })
-const button = () => screen.getByText('Apagar mídia do aparelho').closest('button')!
+it('sem internet, apagar a mídia fica travado e diz por quê, porque o Desfazer precisa baixar de novo', () => {
+  expect(offlineItem(1, offline(false))).toMatchObject({ disabled: true, label: 'Apagar do aparelho (só com internet)' })
+  expect(offlineItem(1, offline(true))).toMatchObject({ disabled: false, label: 'Apagar mídia do aparelho' })
+  expect(offlineItem(2, offline(false))).toBeUndefined()
+  const now = offline(true)
+  offlineItem(2, now)!.onSelect()
+  expect(now.change).toHaveBeenCalledWith(2, false)
+})
 
-it('sem internet, apagar a mídia fica desabilitado e explica o motivo, porque o Desfazer precisa baixar de novo', () => {
-  const { rerender } = render(<OfflineDeckButton id={1} offline={offline(false)} />)
-  expect(button().disabled).toBe(true)
-  const hint = document.getElementById(button().getAttribute('aria-describedby')!)
-  expect(hint?.textContent).toContain('internet')
-  rerender(<OfflineDeckButton id={1} offline={offline(true)} />)
-  expect(button().disabled).toBe(false)
-  expect(button().hasAttribute('aria-describedby')).toBe(false)
+it('a linha de mídia só aparece quando há mídia guardada', () => {
+  const now = offline(true)
+  const { rerender } = render(<OfflineDeckStatus offline={now} />)
+  expect(screen.getByText(/Mídia no aparelho/)).toBeTruthy()
+  rerender(<OfflineDeckStatus offline={{ ...now, state: { ...now.state!, bytes: 0 } }} />)
+  expect(screen.queryByText(/Mídia no aparelho/)).toBeNull()
 })
 
 it.each(['offline_download', 'offline_remove'] as const)('sem internet, o Desfazer de %s não mexe na mídia, explica e continua disponível', async kind => {

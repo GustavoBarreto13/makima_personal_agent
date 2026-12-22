@@ -11,10 +11,11 @@ import { cardsApi, type Deck, type Item, type Queue } from './api/cardsApi'
 import DecksScreen from './DecksScreen'
 import ReviewScreen from './ReviewScreen'
 import { __resetUndo, undo } from './undo'
+import { choose } from './menu.testkit'
 
 const root = '/api/kurisu/cards'
 const deck = (id: number, name: string, more: Partial<Deck> = {}): Deck => ({ id, name, card_count: 10, new_count: 1, learning_count: 0, review_due_count: 2, ...more })
-const lent = (more: Partial<Deck> = {}) => deck(9, 'Foco', { is_filtered: true, card_count: 4, filter_query: 'tag:verbo', filter_limit: 50, filter_reschedule: true, ...more })
+const lent = (more: Partial<Deck> = {}) => deck(9, 'Foco', { is_filtered: true, card_count: 4, today_count: 4, filter_query: 'tag:verbo', filter_limit: 50, filter_reschedule: true, ...more })
 let decks: Deck[]
 let post: ReturnType<typeof vi.fn>
 let del: ReturnType<typeof vi.fn>
@@ -43,8 +44,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); local
 const open = () => render(<MemoryRouter><ToastHost /><ConfirmHost /><DecksScreen /></MemoryRouter>)
 const dialog = async () => within(await screen.findByRole('dialog'))
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-const create = async () => { open(); fireEvent.click(await screen.findByRole('button', { name: 'Estudo personalizado' })); return dialog() }
-const manage = async (more?: Partial<Deck>) => { decks.push(lent(more)); open(); fireEvent.click(await screen.findByRole('button', { name: 'Opções de Foco' })); return dialog() }
+const create = async () => { open(); await choose('Mais', 'Estudo personalizado'); return dialog() }
+const manage = async (more?: Partial<Deck>) => { decks.push(lent(more)); open(); await choose('Opções de Foco', 'Opções do baralho'); return dialog() }
 const click = (d: Awaited<ReturnType<typeof dialog>>, name: string) => fireEvent.click(d.getByRole('button', { name }))
 const fill = (d: Awaited<ReturnType<typeof dialog>>, label: string | RegExp, value: string) => fireEvent.change(d.getByLabelText(label), { target: { value } })
 
@@ -128,7 +129,7 @@ it('nenhum card entrou: diz isso sem tratar como erro', async () => {
 it('a lista mostra o filtrado com os cards emprestados e o modo treino', async () => {
   decks.push(lent({ filter_reschedule: false }))
   open()
-  await screen.findByText('Filtrado · 4 cards · só treino')
+  await screen.findByText('Filtrado · 4 para hoje · só treino')
 })
 
 it('reconstrói enviando só o que mudou, e desfaz', async () => {

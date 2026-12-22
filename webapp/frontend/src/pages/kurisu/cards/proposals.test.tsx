@@ -11,6 +11,7 @@ import { cardsApi, type Proposal, type ProposalAction, type ProposalItem } from 
 import DecksScreen from './DecksScreen'
 import ProposalsScreen from './ProposalsScreen'
 import { __resetUndo } from './undo'
+import { choose } from './menu.testkit'
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
 const item = (id: number, titulo: string, mudancas: ProposalItem['mudancas']): ProposalItem => ({ revision_id: id, note_id: id, notetype_id: null, titulo, mudancas })
@@ -298,10 +299,10 @@ it('vazio, erro e proposta que sumiu têm explicação e saída', async () => {
 
 it('em Baralhos, a entrada mostra quantas esperam e uma falha nela não derruba a tela', async () => {
   const { unmount } = open('/kurisu/cards')
-  await press('Propostas da Kurisu (1)')
+  await choose('Mais', 'Propostas da Kurisu (1)')
   await screen.findByRole('heading', { name: 'Propostas da Kurisu' })
   unmount()
   vi.mocked(cardsApi.proposals).mockRejectedValue(new Error())
   open('/kurisu/cards')
-  await button('Propostas da Kurisu')
+  await choose('Mais', 'Propostas da Kurisu')
 })

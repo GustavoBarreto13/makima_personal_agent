@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react'
-import { Button, ProgressBar, toast } from '../../../../design'
+import { useEffect, useState } from 'react'
+import { Button, ProgressBar, toast, type MenuItem } from '../../../../design'
 import { exclusive, offerUndo, track, useUndo } from '../undo'
 import type { OutboxRecord } from './cardsDb'
 import type { Progress } from './mediaCache'
@@ -80,34 +80,39 @@ export function useOfflineDecks() {
 
 type OfflineState = ReturnType<typeof useOfflineDecks>
 
-export function OfflineDeckButton({ id, offline }: { id: number; offline: OfflineState }) {
-  const hint = useId()
-  if (!offline.available) return null
-  const pinned = offline.state?.pins.get(id)
-  const working = offline.job?.id === id
-  const progress = working ? offline.job?.progress : undefined
-  if (!offline.online && pinned === undefined && !working) return null
-  return <details className="kc-offline-deck">
-    <summary>{pinned ? 'Disponível offline · baixado' : 'Disponível offline'}</summary>
-    <div className="kc-row">
-      {!pinned && <Button icon="download" disabled={offline.running || !offline.online} onClick={() => offline.change(id, false)}>
-        {pinned === false ? 'Completar download' : 'Baixar para estudar offline'}
-      </Button>}
-      {pinned !== undefined && <Button variant="ghost" disabled={offline.running || !offline.online}
-        aria-describedby={offline.online ? undefined : hint} onClick={() => offline.change(id, true)}>Apagar mídia do aparelho</Button>}
-    </div>
-    {pinned !== undefined && !offline.online && <p id={hint}>Para apagar, conecte-se à internet. Assim dá para desfazer e baixar de novo.</p>}
-    {working && <div role="status">
-      {progress ? `${progress.done} de ${progress.total} arquivos · ${formatBytes(progress.bytes)}` : 'Preparando…'}
-    </div>}
+/** A opção de estudar sem internet, para o menu do baralho. Vazia quando não há o que oferecer. */
+export function offlineItem(id: number, offline: OfflineState): MenuItem | undefined {
+  if (!offline.available) return
+  const pinned = offline.state?.pins.get(id) // true: baixado; false: faltou parte; vazio: não está no aparelho
+  if (!offline.online && pinned === undefined) return
+  const remove = pinned === true
+  return {
+    id: 'offline', disabled: offline.running || !offline.online,
+    // Sem internet, apagar fica travado: o Desfazer precisa dela para baixar tudo de novo.
+    label: !offline.online ? 'Apagar do aparelho (só com internet)' : remove ? 'Apagar mídia do aparelho' : pinned === false ? 'Completar download' : 'Baixar para estudar offline',
+    onSelect: () => offline.change(id, remove),
+  }
+}
+/** Um download pela metade também pode ser apagado, sem precisar terminar antes. */
+export function offlineCleanup(id: number, offline: OfflineState): MenuItem | undefined {
+  if (!offline.available || !offline.online || offline.state?.pins.get(id) !== false) return
+  return { id: 'offline-remove', label: 'Apagar mídia do aparelho', disabled: offline.running, onSelect: () => offline.change(id, true) }
+}
+
+/** Andamento do download de um baralho; some quando termina. */
+export function OfflineDeckProgress({ id, offline }: { id: number; offline: OfflineState }) {
+  if (offline.job?.id !== id) return null
+  const progress = offline.job.progress
+  return <div className="kc-offline-deck">
+    <div role="status">{progress ? `${progress.done} de ${progress.total} arquivos · ${formatBytes(progress.bytes)}` : 'Preparando…'}</div>
     {progress && <ProgressBar label="Download do baralho" value={progress.done} max={progress.total} />}
-  </details>
+  </div>
 }
 
 export function OfflineDeckStatus({ offline }: { offline: OfflineState }) {
   const refused = offline.state?.refused
   return <>
-    {offline.available && offline.state && <p className="kc-offline-hint">Mídia no aparelho · {formatBytes(offline.state.bytes)}</p>}
+    {offline.available && !!offline.state?.bytes && <p className="kc-offline-hint">Mídia no aparelho · {formatBytes(offline.state.bytes)}</p>}
     {!!refused?.length && <details className="kc-more kc-offline-deck">
       <summary>Respostas recusadas ({refused.length})</summary>
       <p>Estas respostas ficaram no aparelho. Você pode ver o motivo e retirá-las da lista.</p>

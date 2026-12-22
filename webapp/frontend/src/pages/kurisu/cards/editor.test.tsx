@@ -12,6 +12,7 @@ import DecksScreen from './DecksScreen'
 import NoteEditorScreen from './NoteEditorScreen'
 import { __resetUndo } from './undo'
 import ReviewScreen from './ReviewScreen'
+import { choose } from './menu.testkit'
 
 const field = (name: string, sticky = false) => ({ name, sticky })
 const basic: NoteType = { id: 1, name: 'Básico', kind: 'standard', lang: null, css: '', sort_field_idx: 0, fields: [field('Frente'), field('Verso')],
@@ -488,7 +489,7 @@ it('a prévia usa o mesmo iframe isolado, troca de lado e de tema', async () => 
 
 it('chega ao editor pelos Baralhos', async () => {
   open('/kurisu/cards')
-  fireEvent.click(await screen.findByRole('button', { name: 'Novo card' }))
+  await choose('Mais', 'Novo card')
   await waitFor(() => expect(url()).toBe('/kurisu/cards/novo'))
 })
 
@@ -627,7 +628,7 @@ it('desfazer o descarte em Baralhos devolve o texto ao editor', async () => {
   reloadPage('/kurisu/cards')
   fireEvent.click(await screen.findByRole('button', { name: 'Desfazer descarte' }))
   await screen.findByText(/texto está no editor/)
-  fireEvent.click(screen.getByRole('button', { name: 'Novo card' }))
+  await choose('Mais', 'Novo card')
   expect((await box('Frente')).value).toBe('pela metade')
 })
 
@@ -722,7 +723,7 @@ it('texto trazido de volta não repete um pedido que já terminou em outro salva
   fireEvent.click(screen.getByRole('button', { name: 'Voltar' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Desfazer descarte' }))
   await screen.findByText(/ficou guardado/)
-  fireEvent.click(screen.getByRole('button', { name: 'Novo card' }))
+  await choose('Mais', 'Novo card')
   await front('A')
   const sent = api.create.mock.calls.length
   save()
