@@ -183,6 +183,12 @@ export interface Letter {
   created_at: string
   updated_at: string | null
   people: LetterPerson[]
+  /** Carta para o futuro: dia (AAAA-MM-DD) em que ela chega; null = carta comum. */
+  deliver_on: string | null
+  /** Quando o dono abriu antes da data; null = não abriu. */
+  opened_at: string | null
+  /** Lacrada e ainda esperando a data: o servidor manda o corpo vazio. */
+  hidden: boolean
 }
 
 // ── Não ditos ───────────────────────────────────────────────────────────────

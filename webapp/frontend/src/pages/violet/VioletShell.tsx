@@ -26,6 +26,7 @@ import { Collection } from './screens/Collection'
 import { Emotions } from './screens/Emotions'
 import { Insights } from './screens/Insights'
 import { Letters } from './screens/Letters'
+import { LETTERS_CHANGED } from './lib/letters'
 import { Unsaid } from './screens/Unsaid'
 import { People, Tags } from './screens/People'
 import { Reflect } from './screens/Reflect'
@@ -78,6 +79,11 @@ export function VioletShell() {
   const reload = useCallback(() => setRev((n) => n + 1), [])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
+  // Carta mudou (lacre, Desfazer, abrir antes, rasgar): as listas e a leitura buscam de novo.
+  useEffect(() => {
+    window.addEventListener(LETTERS_CHANGED, reload)
+    return () => window.removeEventListener(LETTERS_CHANGED, reload)
+  }, [reload])
 
   // Navega para outra rota da Violet atualizando a URL.
   const goto = useCallback((to: Route | ViewId) => {

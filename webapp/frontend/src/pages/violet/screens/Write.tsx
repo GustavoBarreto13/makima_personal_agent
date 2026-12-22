@@ -29,6 +29,7 @@ import { TutorModal } from '../components/TutorModal'
 import { useViolet } from '../context'
 import { caretForEdit } from '../lib/caret'
 import { fontClass, KINDS, kindMeta } from '../lib/kinds'
+import { LETTERS_CHANGED } from '../lib/letters'
 import { wordCount } from '../lib/markup'
 import { ApiError } from '../../../lib/api'
 import { OfflineNote } from '../components/OfflineNote'
@@ -108,6 +109,19 @@ export function Write({ date }: { date: string }) {
     }).catch((err) => { if (live) setState(err instanceof ApiError ? 'error' : 'offline') }) // sem status HTTP = falta de rede
     return () => { live = false }
   }, [date, tries])
+
+  // Uma carta mudou fora desta lista (Desfazer do lacre ou do rasgar): busca as cartas do dia de novo.
+  const letterPage = page?.id ?? null
+  useEffect(() => {
+    if (!letterPage) return
+    let live = true
+    const on = () => {
+      violetApi.letters(letterPage).then((l) => { if (live) setLetters(l.map((x) => ({ ...x, date }))) })
+        .catch(() => { toast('Não consegui atualizar as cartas. Recarregue a tela.', { tone: 'error' }) })
+    }
+    window.addEventListener(LETTERS_CHANGED, on)
+    return () => { live = false; window.removeEventListener(LETTERS_CHANGED, on) }
+  }, [letterPage, date])
 
   /** O id da página, criando-a no primeiro registro. */
   const pageId = useCallback(async (): Promise<number> => {

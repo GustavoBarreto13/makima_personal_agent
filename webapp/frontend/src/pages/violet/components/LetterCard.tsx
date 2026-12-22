@@ -1,8 +1,10 @@
 // Cartão de carta: o começo do texto já na fonte da carta, para quem, quando e se está lacrada.
+// Carta escondida (para o futuro) mostra só título e datas.
 
 import { Avatar, Icon } from '../../../design'
 import { fmtRelative } from '../../../design/core/format'
 import { fontClass } from '../lib/kinds'
+import { fmtDayFull } from '../lib/letters'
 import { plainText } from '../lib/markup'
 import type { Letter } from '../types'
 
@@ -16,10 +18,11 @@ export function LetterCard({ letter, today, onOpen }: { letter: Letter; today: s
           ? <span className="vl-pill"><Icon name="seal" size={11} />lacrada</span>
           : <span className="vl-pill vl-pill-warn">rascunho</span>}
       </span>
-      <span className={`vl-lettercard-body ${fontClass(letter.font)}`}>{plainText(letter.body).slice(0, 260)}</span>
+      {!letter.hidden && <span className={`vl-lettercard-body ${fontClass(letter.font)}`}>{plainText(letter.body).slice(0, 260)}</span>}
       <span className="vl-lettercard-meta">
         {letter.title && <span>para {letter.recipient}</span>}
-        {letter.date && <span>{fmtRelative(letter.date, today)}</span>}
+        {letter.date && <span>{letter.hidden ? `escrita em ${fmtDayFull(letter.date)}` : fmtRelative(letter.date, today)}</span>}
+        {letter.hidden && letter.deliver_on && <span>chega em {fmtDayFull(letter.deliver_on)}</span>}
       </span>
     </button>
   )

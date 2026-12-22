@@ -13,6 +13,7 @@ import { LetterComposer } from '../components/LetterComposer'
 import { RichText } from '../components/RichText'
 import { useViolet } from '../context'
 import { fontClass, fontLabel } from '../lib/kinds'
+import { fmtDayFull, notifyLettersChanged, offerUndo } from '../lib/letters'
 import { makeLettersSchema } from '../lib/schemas'
 import { useLoad } from '../lib/useLoad'
 import { violetApi } from '../violetApi'
@@ -84,17 +85,30 @@ function LetterReader({ id }: { id: number }) {
   if (state.status === 'error') return <Page><ErrorState title="Não encontrei essa carta" onRetry={retry} /></Page>
   const l = state.data.letter
 
-  // Apagar de vez: pede confirmação com o texto "Rasgar" (combina com o tema de carta) e volta para a lista.
+  // Apagar: pede confirmação com o texto "Rasgar" (combina com o tema de carta), volta para a lista e oferece Desfazer.
   async function remove() {
-    const ok = await confirm({ title: 'Rasgar a carta?', body: 'Ela sai do diário para sempre.', confirmLabel: 'Rasgar', danger: true })
+    const ok = await confirm({ title: 'Rasgar a carta?', body: 'Ela sai do diário. Dá para desfazer logo em seguida.', confirmLabel: 'Rasgar', danger: true })
     if (!ok) return
     try {
       await violetApi.deleteLetter(l.id)
-      toast('Carta rasgada.')
-      v.reload()
+      offerUndo('Carta rasgada.', () => violetApi.restoreLetter(l.id), 'Carta de volta.')
+      notifyLettersChanged()
       v.goto('letters')
     } catch { toast('Não consegui apagar a carta.', { tone: 'error' }) }
   }
+
+  // Abrir antes da data não tem volta, por isso confirma antes.
+  async function openEarly() {
+    const ok = await confirm({ title: 'Abrir agora?', body: 'Não dá para "desler".', confirmLabel: 'Abrir agora', cancelLabel: 'Esperar' })
+    if (!ok) return
+    try {
+      await violetApi.openLetter(l.id)
+      notifyLettersChanged()
+    } catch { toast('Não consegui abrir a carta.', { tone: 'error' }) }
+  }
+
+  // Data de entrega só é mostrada enquanto a carta está escondida.
+  const arrives = l.hidden && l.deliver_on ? `chega em ${fmtDayFull(l.deliver_on)}` : ''
 
   return (
     <Page>
@@ -103,7 +117,9 @@ function LetterReader({ id }: { id: number }) {
         onBack={() => v.goto('letters')}
         title={l.title || `Para ${l.recipient}`}
         // Conta palavras separando por espaços e descartando vazios (texto em branco = 0).
-        subtitle={`${l.date ? fmtDateLong(l.date) : ''} · fonte ${fontLabel(l.font)} · ${pluralize(l.body.split(/\s+/).filter(Boolean).length, 'palavra', 'palavras')}`}
+        subtitle={l.hidden
+          ? [l.date && `escrita em ${fmtDayFull(l.date)}`, arrives].filter(Boolean).join(' · ')
+          : `${l.date ? fmtDateLong(l.date) : ''} · fonte ${fontLabel(l.font)} · ${pluralize(l.body.split(/\s+/).filter(Boolean).length, 'palavra', 'palavras')}`}
         chips={l.status === 'sealed' ? <span className="vl-pill"><Icon name="seal" size={11} />lacrada</span> : <span className="vl-pill vl-pill-warn">rascunho</span>}
         icon="mail"
         hue={252}
@@ -117,7 +133,10 @@ function LetterReader({ id }: { id: number }) {
         tabs={[
           {
             id: 'carta', label: 'Carta',
-            content: (
+            content: l.hidden ? (
+              <EmptyState icon="seal" title="Carta lacrada" hint="O texto aparece no dia da entrega."
+                action={<Button onClick={() => void openEarly()}>Abrir antes</Button>} />
+            ) : (
               <article className={`vl-letter-paper vl-letter-read ${fontClass(l.font)}`}>
                 <span className="vl-letter-salute">Para {l.recipient},</span>
                 <div className="vl-letter-text"><RichText text={l.body} /></div>

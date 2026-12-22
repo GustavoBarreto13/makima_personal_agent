@@ -225,6 +225,7 @@ span.vl-chip { cursor: default; }
 
 /* ── Cartas ────────────────────────────────────────────────────────────── */
 .vl-letter-form { display: grid; gap: var(--ds-space-3); }
+.vl-letter-when { display: grid; gap: var(--ds-space-2); justify-items: start; }
 .vl-letter-paper { display: grid; gap: var(--ds-space-2); padding: var(--ds-space-5); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background:
   repeating-linear-gradient(180deg, transparent 0 calc(var(--vl-write-size) * var(--vl-write-lh) - 1px), color-mix(in oklab, var(--ds-accent) 9%, transparent) calc(var(--vl-write-size) * var(--vl-write-lh) - 1px) calc(var(--vl-write-size) * var(--vl-write-lh))),
   var(--ds-card); }

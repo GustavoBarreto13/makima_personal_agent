@@ -93,12 +93,16 @@ export const violetApi = {
   letters: (pageId: number) => api.get<Letter[]>(`${B}/letters${qs({ page_id: pageId })}`),
   allLetters: (opts: { status?: 'draft' | 'sealed'; person_id?: string; q?: string; limit?: number } = {}) => api.get<Letter[]>(`${B}/letters/all${qs(opts)}`),
   letter: (id: number) => api.get<{ status: string; letter: Letter }>(`${B}/letters/${id}`),
-  createLetter: (body: { page_id: number; recipient: string; body: string; title?: string | null; status?: 'draft' | 'sealed'; person_ids?: string[]; font?: Font }) =>
+  createLetter: (body: { page_id: number; recipient: string; body: string; title?: string | null; status?: 'draft' | 'sealed'; person_ids?: string[]; font?: Font; deliver_on?: string | null }) =>
     api.post<{ status: string; letter: Letter }>(`${B}/letters`, body),
-  updateLetter: (id: number, body: Partial<{ recipient: string; body: string; title: string | null; font: Font; person_ids: string[] }>) =>
+  updateLetter: (id: number, body: Partial<{ recipient: string; body: string; title: string | null; font: Font; person_ids: string[]; deliver_on: string | null }>) =>
     api.patch<{ status: string; letter: Letter }>(`${B}/letters/${id}`, body),
   sealLetter: (id: number) => api.post<{ status: string; letter: Letter }>(`${B}/letters/${id}/seal`, {}),
   deleteLetter: (id: number) => api.del<{ status: string }>(`${B}/letters/${id}`),
+  // Carta para o futuro: abrir antes da data, desfazer o lacre (10 min) e desfazer o apagar.
+  openLetter: (id: number) => api.post<{ status: string; letter: Letter }>(`${B}/letters/${id}/open`, {}),
+  unsealLetter: (id: number) => api.post<{ status: string; letter: Letter }>(`${B}/letters/${id}/unseal`, {}),
+  restoreLetter: (id: number) => api.post<{ status: string; letter: Letter }>(`${B}/letters/${id}/restore`, {}),
 
   // ── conselho e revisão semanal ──
   getCounsel: (date: string) => api.get<{ counsel: Counsel | null }>(`${B}/counsel${qs({ date })}`),
