@@ -1172,7 +1172,7 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `GET /cards/{card_id}` | Detalhe de um card. |
 | `POST /cards/{card_id}/bury`, `/suspend`, `/flag` | Enterra, suspende ou marca o card. |
 | `POST /notes/{note_id}/bury`, `/suspend` | Enterra ou suspende a nota inteira. `/suspend` devolve `affected_card_ids` (só os que mudaram). Card enterrado que é suspenso e reativado (`suspended: false`) **volta enterrado** (`user_buried`/`sched_buried`), se o prazo não venceu. Enquanto suspenso, o `prev_queue` dele tem o formato `tipo_de_enterro:fila` (ex.: `sched_buried:review`). Para desfazer uma suspensão de nota, reative só os `affected_card_ids` (um a um, em `/cards/{id}/suspend`): reativar a nota inteira solta também o que já estava suspenso antes. |
-| `POST /notes` | Cria uma nota e os cards. Corpo: `notetype_id` (int), `deck_id` (int), `fields` (`{nome: texto}`), `tags?` (lista), `kurisu_notes?` (texto), `client_op_id?` (UUID gerado pelo cliente, um por nota). Resposta: `{status, duplicate, note, revision_id}`; `note` traz `cards[]` e `version` (texto opaco). Número de lacuna acima de 500: **400**. Texto com NUL ou surrogate solto (qualquer rota com corpo): **422**. Repetir o mesmo `client_op_id` (rede caiu) devolve a mesma nota e o mesmo `revision_id` com `duplicate: true` (`note: null` se ela já foi apagada ou a criação desfeita); o mesmo identificador com outro conteúdo, tipo ou baralho: **409**. Sem card possível (frente vazia, cloze sem lacuna) ou campo inexistente: **400**; tipo ou baralho inexistente: **404**. |
+| `POST /notes` | Cria uma nota e os cards. Corpo: `notetype_id` (int; opcional com `occlusion`, ver "Oclusão de imagem"), `deck_id` (int), `fields` (`{nome: texto}`), `tags?` (lista), `kurisu_notes?` (texto), `client_op_id?` (UUID gerado pelo cliente, um por nota). Resposta: `{status, duplicate, note, revision_id}`; `note` traz `cards[]` e `version` (texto opaco). Número de lacuna acima de 500: **400**. Texto com NUL ou surrogate solto (qualquer rota com corpo): **422**. Repetir o mesmo `client_op_id` (rede caiu) devolve a mesma nota e o mesmo `revision_id` com `duplicate: true` (`note: null` se ela já foi apagada ou a criação desfeita); o mesmo identificador com outro conteúdo, tipo ou baralho: **409**. Sem card possível (frente vazia, cloze sem lacuna) ou campo inexistente: **400**; tipo ou baralho inexistente: **404**. |
 | `GET /notes/{note_id}` | `{status, note}` com os cards. Nota apagada: **404**. |
 | `PATCH /notes/{note_id}` | Tudo opcional: `fields` (só os que mudam), `tags` (lista completa), `kurisu_notes`, `deck_id` (move todos os cards da nota), `base_version` (a `note.version` que a tela tinha: se a nota mudou desde então, **409** e nada é gravado; **envie sempre**, sem ela não há checagem) e `client_op_id` (UUID, um por salvamento). O tipo de nota não muda (**422**). Resposta `{status, duplicate, note, revision_id, avisos}`; `revision_id: null` quando nada mudou. Só nascem os cards que a edição **passou** a pedir; card removido por um Desfazer volta (mesmo `id` e histórico, no baralho atual da nota); card apagado pela pessoa (com a nota ou o baralho) nunca volta, e `avisos` (lista de textos) conta isso. Repetir o mesmo `client_op_id` devolve o mesmo `revision_id` com `duplicate: true` e a nota como está agora, sem gravar de novo; o mesmo identificador em outro pedido: **409**. Esvaziar a frente de um card existente (ou a última lacuna) e lacuna acima de 500: **400**. |
 | `DELETE /notes/{note_id}` | Exclusão recuperável. Resposta `{status, duplicate, note_id, cards, revision_id}`. Repetir o DELETE enquanto a exclusão for a última ação da nota: 200 com `duplicate: true` e o mesmo `revision_id`; senão **404**. |
@@ -1201,6 +1201,39 @@ Regras do `PATCH`:
 - **Remover template:** com notas existentes, só os do fim, e nenhuma nota pode ficar sem card. Os cards somem de forma recuperável (`cards_removidos`); avise na tela e ofereça Desfazer.
 - **Template novo no lugar de um removido:** nasce card novo, sem agendamento; o Desfazer devolve o antigo com o que tinha.
 - **Filtro (400):** o mesmo da melhoria. Não dá para acrescentar `<script>`, moldura, evento `on*`, `javascript:`, `@import` nem endereço remoto em `url()`, `src`, `srcset` ou `poster` (no CSS, nenhum endereço remoto entre aspas; `<a href>` é permitido), nem citar campo inexistente, deixar a frente em branco ou usar mais de 10 campos em seções `{{#}}`. O que o modelo já tinha continua aceito.
+
+### Oclusão de imagem — T032
+
+Usa as rotas de nota (`POST /notes`, `PATCH /notes/{note_id}`, `DELETE`, `POST /notes/undo`). Envie a imagem antes por `POST /media/upload`.
+
+```json
+{"deck_id": 1,
+ "occlusion": {"mode": "hide_all", "image": "mapa.png", "masks": [
+   {"shape": "rect", "ord": 1, "left": 0.1, "top": 0.2, "width": 0.3, "height": 0.1},
+   {"shape": "ellipse", "ord": 1, "left": 0.5, "top": 0.5, "rx": 0.1, "ry": 0.05, "extra": {"angle": "15"}},
+   {"shape": "polygon", "points": [[0.1, 0.1], [0.2, 0.1], [0.2, 0.3]]},
+   {"shape": "text", "left": 0.4, "top": 0.4, "text": "rótulo", "extra": {"scale": "1", "fs": ".05"}}
+ ]},
+ "fields": {"Header": "Mapa", "Back Extra": "", "Comments": ""}}
+```
+
+| Chave | Regra |
+|---|---|
+| `mode` | `hide_all` (Hide All, Guess One: todas cobertas, pergunta uma) ou `hide_one` (Hide One, Guess One: só a perguntada coberta). Vale para a nota inteira. |
+| `image` | Nome de uma imagem já enviada. Obrigatório ao criar (ou `<img>` no campo `Image` em `fields`); no `PATCH`, omitir mantém a atual. |
+| `masks[].shape` | `rect` (`left`, `top`, `width`, `height`), `ellipse` (`left`, `top`, `rx`, `ry`; `left`/`top` é o canto da caixa), `polygon` (`points`: 3 a 200 pares `[x, y]`), `text` (`left`, `top`, `text`; rótulo, sem card). |
+| Coordenadas | Frações da imagem (0 = esquerda/topo, 1 = direita/base). Posições aceitam -1 a 2; tamanhos, acima de 0 até 2; 4 casas. |
+| `ord` | Número do card (1–500); `template_ord` do card = `ord - 1`. Mesmo `ord` = **grupo** (um card só). **Máscara nova vai sem `ord`** (o servidor numera); máscara existente volta com o `ord` que veio. `text` é sempre `ord: 0`. |
+| `extra` | Propriedades do Anki (`angle`, `fill`, `scale`, `fs`, `occludeInactive`…): devolva como recebeu (texto). Nomes só com letras (maiúsculas ou minúsculas). |
+
+- `notetype_id` é opcional quando há `occlusion`: o servidor usa (e cria no primeiro uso) o tipo `Image Occlusion (Kurisu)`, com campos `Occlusion`, `Image`, `Header`, `Back Extra`, `Comments`. Um tipo importado do Anki (`kind: image_occlusion`) também serve.
+- `PATCH` com `occlusion` troca **a lista completa** de máscaras. Máscara removida apaga o card dela de forma recuperável (o `revlog` fica); o `POST /notes/undo` devolve o mesmo card, com agendamento. Número de card apagado não é reaproveitado (**409**).
+- Leitura: `note` (em `GET /notes/{id}` e nas respostas de escrita), `card` (`GET /cards/{id}`) e os itens de `GET /queue` trazem `occlusion`: `{mode, image, field, image_field, masks}` (cada máscara com `ord`, `shape`, coordenadas e `extra`). Na fila, `null` para outros tipos; nas outras respostas, a chave não existe. O card da vez é `ord = template_ord + 1`.
+- **Textos** (`text` e `extra`): aceitam qualquer caractere, até 2000; no campo, `& < > { } \` vão como entidades HTML e voltam decodificados.
+- **Máscara ilegível** (número inválido, forma desconhecida, `ord` fora de 1–500) não aparece em `masks`, mas o `PATCH` a preserva no campo, com o card. Para removê-la, edite o campo de máscaras em `fields`.
+- Tipo de oclusão sem segundo campo (importado): leitura com `image: null`; escrita com `occlusion` dá **400**. Nome de imagem com `%XX` vai como `%25XX` no `<img>` (quem desenha o campo precisa decodificar; `occlusion.image` já vem decodificado).
+- Armazenado como no Anki, no campo de máscaras: `{{c1::image-occlusion:rect:left=.1:top=.2:width=.3:height=.1:oi=1}}<br>` (`oi=1` = `hide_all`).
+- Erros: **400** (máscara/modo/imagem inválidos, nenhuma máscara com card, tipo que não é de oclusão, mesmo campo em `fields` e `occlusion`), **409** (número apagado ou `base_version` velha), **422** (chave ou `shape` desconhecidos).
 
 ### Presets e baralhos — T034
 

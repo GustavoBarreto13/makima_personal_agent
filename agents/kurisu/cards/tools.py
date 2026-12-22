@@ -39,7 +39,8 @@ import psycopg2.extras
 from psycopg2 import sql
 
 from agents.db import get_conn
-from agents.kurisu.cards import fsrs, safety
+from agents.kurisu.cards import fsrs, media, occlusion, safety
+from agents.kurisu.cards import templates as card_templates
 from agents.kurisu.cards import scheduler as sch
 from agents.kurisu.cards.schema import ensure_schema
 
@@ -1405,9 +1406,17 @@ def _derive(notetype: Mapping[str, Any], fields: Mapping[str, str], kurisu_notes
     """Campos calculados da nota: texto de ordenação, checksum e texto de busca."""
     ordered = [f["name"] for f in notetype["fields"]]
     sort_name = ordered[notetype["sort_field_idx"]] if notetype["sort_field_idx"] < len(ordered) else ordered[0]
-    sort_text = _strip_html(fields.get(sort_name, ""))
-    search = " ".join(filter(None, [_strip_html(fields.get(n, "")) for n in ordered] + [_strip_html(kurisu_notes)]))
-    return {"sort_field": sort_text, "checksum": _checksum(fields.get(sort_name, "")), "search_text": search}
+    # Coordenadas de máscara não são texto: ficam fora da ordenação e da busca.
+    plain = {n: occlusion.MASK_RE.sub("", fields.get(n, "") or "") for n in ordered}
+    sort_value = plain.get(sort_name, "")
+    sort_text = _strip_html(sort_value)
+    if not sort_text and sort_value != (fields.get(sort_name, "") or ""):
+        # Nota de oclusão ordenada pelas máscaras: identifica pelo cabeçalho ou, sem ele, pela imagem.
+        images = [i for n in ordered for i in card_templates.list_media(plain[n])["images"]]
+        sort_value = next((plain[n] for n in ordered if _strip_html(plain[n])), images[0] if images else "")
+        sort_text = _strip_html(sort_value)
+    search = " ".join(filter(None, [_strip_html(plain[n]) for n in ordered] + [_strip_html(kurisu_notes)]))
+    return {"sort_field": sort_text, "checksum": _checksum(sort_value), "search_text": search}
 
 
 def _clean_fields(notetype: Mapping[str, Any], fields: Any) -> dict[str, str]:
@@ -1419,6 +1428,90 @@ def _clean_fields(notetype: Mapping[str, Any], fields: Any) -> dict[str, str]:
     if unknown:
         raise ValueError(f"Campo(s) inexistente(s) neste tipo de nota: {', '.join(unknown)}.")
     return {n: str(fields.get(n, "") or "") for n in names}
+
+
+# ── oclusão de imagem ────────────────────────────────────────────────────────────────────────────────────────
+
+# Nome com "Image Occlusion" para o importador reconhecer o tipo depois de exportar.
+OCCLUSION_TYPE_NAME = "Image Occlusion (Kurisu)"
+_OCCLUSION_QFMT = ('{{#Header}}<div class="io-header">{{Header}}</div>{{/Header}}\n'
+                   '<div class="io-masks" hidden>{{cloze:Occlusion}}</div>\n<div class="io-image">{{Image}}</div>')
+_OCCLUSION_AFMT = '{{FrontSide}}\n{{#Back Extra}}<div class="io-extra">{{Back Extra}}</div>{{/Back Extra}}'
+
+
+def _occlusion_names(notetype: Mapping[str, Any]) -> tuple[str, str | None]:
+    """Nomes dos campos (máscaras, imagem): o primeiro é o da lacuna no template, como no Anki."""
+    names = [f["name"] for f in notetype["fields"]]
+    qfmt = notetype["templates"][0]["qfmt"]
+    masks = next((n for n in names if f"cloze:{n}}}}}" in qfmt), names[0])
+    others = [n for n in names if n != masks]
+    # Tipo importado com um campo só não tem onde guardar a imagem: ler não pode falhar por isso.
+    return masks, "Image" if "Image" in others else next(iter(others), None)
+
+
+def _occlusion_of(notetype: Mapping[str, Any], fields: Mapping[str, str]) -> dict:
+    """Visão estruturada das máscaras de uma nota (o que o editor e o estudo desenham)."""
+    masks_field, image_field = _occlusion_names(notetype)
+    images = card_templates.list_media(fields.get(image_field, ""))["images"]
+    return {**occlusion.parse(fields.get(masks_field, "")), "image": images[0] if images else None,
+            "field": masks_field, "image_field": image_field}
+
+
+def _occlusion_fields(cur: Any, notetype: Mapping[str, Any], spec: Mapping[str, Any], sent: Any,
+                      note_id: int | None) -> dict[str, str]:
+    """Traduzir o pedido estruturado ``{mode, masks, image}`` para os campos da nota.
+
+    Raises:
+        _Fail: Tipo que não é de oclusão, campo mandado duas vezes, imagem ou máscara inválida.
+    """
+    if notetype["kind"] != "image_occlusion":
+        raise _Fail("Esse tipo de nota não é de oclusão de imagem.")
+    masks_field, image_field = _occlusion_names(notetype)
+    if image_field is None:
+        raise _Fail("O tipo de oclusão precisa de um campo para a imagem.")
+    fields = dict(sent or {})
+    image = spec.get("image")
+    if masks_field in fields or (image and image_field in fields):
+        raise _Fail("Mande as máscaras e a imagem só em 'occlusion', não também em 'fields'.")
+    if image:
+        cur.execute("SELECT 1 FROM anki_media WHERE filename = %s AND kind = 'image'", (image,))
+        if not cur.fetchone():
+            raise _Fail("Essa imagem não foi enviada. Envie o arquivo antes de criar as máscaras.")
+        # Quem lê o ``src`` decodifica %XX: só o "%" que pareceria um código vai como %25.
+        src = re.sub(r"%(?=[0-9A-Fa-f]{2})", "%25", image)
+        fields[image_field] = f'<img src="{html.escape(src)}">'
+    used: list[int] = []
+    current = ""
+    if note_id is not None:  # inclui os apagados: número usado não é reaproveitado
+        cur.execute("SELECT template_ord + 1 AS n FROM anki_cards WHERE note_id = %s", (note_id,))
+        used = [r["n"] for r in cur.fetchall()]
+        cur.execute("SELECT fields FROM anki_notes WHERE id = %s", (note_id,))
+        current = cur.fetchone()["fields"].get(masks_field, "")
+    try:
+        fields[masks_field] = (occlusion.build(spec.get("masks") or [], spec.get("mode"), used)
+                               + occlusion.keep_unreadable(current, spec.get("mode")))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise _Fail(str(exc)) from exc
+    return fields
+
+
+def _occlusion_type_id(cur: Any) -> int:
+    """ID do tipo de nota de oclusão da Kurisu, criado no primeiro uso."""
+    cur.execute("SELECT pg_advisory_xact_lock(789002, hashtext(%s))", (OCCLUSION_TYPE_NAME,))
+    cur.execute("SELECT id FROM anki_notetypes WHERE name = %s AND kind = 'image_occlusion' AND deleted_at IS NULL"
+                " ORDER BY id LIMIT 1", (OCCLUSION_TYPE_NAME,))
+    row = cur.fetchone()
+    if row:
+        return row["id"]
+    fields = _norm_fields(["Occlusion", "Image", "Header", "Back Extra", "Comments"])
+    template = _norm_templates([{"name": "Image Occlusion", "qfmt": _OCCLUSION_QFMT, "afmt": _OCCLUSION_AFMT}])
+    cur.execute(
+        "INSERT INTO anki_notetypes (name, kind, fields, templates, css, sort_field_idx)"
+        " VALUES (%s, 'image_occlusion', %s, %s, %s, 0) RETURNING id",
+        (OCCLUSION_TYPE_NAME, psycopg2.extras.Json(fields), psycopg2.extras.Json(template),
+         ".card { text-align: center; }"),
+    )
+    return cur.fetchone()["id"]
 
 
 def _clean_tags(tags: Any) -> list[str]:
@@ -1534,6 +1627,10 @@ def _full_note(cur: Any, note_id: int) -> dict | None:
     note = dict(note)
     note["cards"] = _note_cards(cur, note_id)
     note["version"] = _note_version(note, note["cards"])
+    cur.execute("SELECT * FROM anki_notetypes WHERE id = %s", (note["notetype_id"],))
+    notetype = cur.fetchone()
+    if notetype["kind"] == "image_occlusion":
+        note["occlusion"] = _occlusion_of(notetype, note["fields"])
     return _ser(note)
 
 
@@ -1624,12 +1721,13 @@ def _require_deck(cur: Any, deck_id: int, message: str, status: str = "error") -
 
 
 @_reject_nul
-def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None = None, guid: str | None = None,
-                source_ref: dict | None = None, kurisu_notes: str = "", client_op_id: str | None = None) -> dict:
+def create_note(notetype_id: int | None, fields: dict, deck_id: int, tags: list | None = None, guid: str | None = None,
+                source_ref: dict | None = None, kurisu_notes: str = "", client_op_id: str | None = None,
+                occlusion_spec: dict | None = None) -> dict:
     """Criar uma nota e os cards que o tipo de nota pede.
 
     Args:
-        notetype_id: Tipo de nota.
+        notetype_id: Tipo de nota (``None`` só com ``occlusion_spec``: usa o tipo de oclusão da Kurisu).
         fields: ``{nome_do_campo: conteúdo}`` (campos ausentes ficam vazios).
         deck_id: Baralho dos cards.
         tags: Etiquetas.
@@ -1637,12 +1735,14 @@ def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None 
         source_ref: De onde veio (ex.: ponte Caderno/Violet), em JSON.
         kurisu_notes: Bloco ``Kurisu Notes`` (explicações/mnemônicos em PT-BR).
         client_op_id: UUID do pedido. Repeti-lo (rede caiu) devolve a mesma nota sem criar outra.
+        occlusion_spec: ``{"mode", "masks", "image"}`` de uma nota de oclusão de imagem.
 
     Returns:
         ``{"status": "ok", "duplicate": bool, "note": {..., "cards": [...]}, "revision_id": n}``
         (``note`` é ``None`` se a repetição chegar depois de a nota ser apagada), ``status="conflict"`` ou erro.
     """
-    request = _fingerprint("create", notetype_id, deck_id, fields, tags or [], kurisu_notes or "")
+    request = _fingerprint("create", notetype_id, deck_id, fields, tags or [], kurisu_notes or "",
+                           *([occlusion_spec] if occlusion_spec is not None else []))
     try:
         client_op_id = _valid_op_id(client_op_id)
     except _Fail as fail:
@@ -1657,7 +1757,20 @@ def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None 
                 return {"status": "ok", "duplicate": True, "note": _full_note(cur, log["note_id"]),
                         "revision_id": log["id"]}
         try:
+            if occlusion_spec is not None:
+                notetype_id = notetype_id or _occlusion_type_id(cur)
+                cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
+                notetype = cur.fetchone()
+                if not notetype:
+                    raise _Fail("Tipo de nota não encontrado.")
+                fields = _occlusion_fields(cur, notetype, occlusion_spec, fields, None)
+                if not card_templates.list_media(fields.get(_occlusion_names(notetype)[1], ""))["images"]:
+                    raise _Fail("Escolha a imagem da oclusão.")
+            elif notetype_id is None:
+                raise _Fail("Informe o tipo de nota.")
             note_id = _create_note(cur, notetype_id, fields, deck_id, tags, guid, source_ref, kurisu_notes)
+            if occlusion_spec is not None:  # liga a imagem à nota (exportação e Check Media)
+                media.sync_note_media(cur, note_id, _full_note(cur, note_id)["fields"])
         except _Fail as fail:
             return _err(fail.message, fail.status)
         revision_id = _log_note_action(cur, note_id, "note_create", {"note": None, "cards": []}, client_op_id, request)
@@ -1776,7 +1889,7 @@ def list_notes(deck_id: int | None = None, tag: str | None = None, q: str | None
 @_reject_nul
 def update_note(note_id: int, fields: dict | None = None, tags: list | None = None,
                 kurisu_notes: str | None = None, deck_id: int | None = None, base_version: str | None = None,
-                client_op_id: str | None = None, actor: str = "user") -> dict:
+                client_op_id: str | None = None, actor: str = "user", occlusion_spec: dict | None = None) -> dict:
     """Atualizar campos, etiquetas, ``Kurisu Notes`` ou baralho de uma nota (e criar cards novos se couber).
 
     Args:
@@ -1788,13 +1901,15 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
         base_version: ``note.version`` que o editor tinha; se a nota mudou desde então, ``conflict``.
         client_op_id: UUID do pedido. Repeti-lo devolve o mesmo ``revision_id`` sem gravar de novo.
         actor: Quem gravou (``user`` no editor, ``agent`` nas tools MCP).
+        occlusion_spec: ``{"mode", "masks", "image"}``; máscara removida apaga (recuperável) o card dela.
 
     Returns:
         ``{"status": "ok", "duplicate": bool, "note": {...}, "revision_id": n | None, "avisos": [...]}``
         (``revision_id`` ``None`` = nada mudou; ``avisos`` conta card apagado que não voltou),
         ``status="conflict"`` ou erro.
     """
-    request = _fingerprint("update", note_id, fields, tags, kurisu_notes, deck_id)
+    request = _fingerprint("update", note_id, fields, tags, kurisu_notes, deck_id,
+                           *([occlusion_spec] if occlusion_spec is not None else []))
     try:
         client_op_id = _valid_op_id(client_op_id)
         with _cursor() as cur:
@@ -1813,6 +1928,8 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
                 raise _Fail("A nota mudou em outro lugar. Recarregue antes de salvar.", "conflict")
             cur.execute("SELECT * FROM anki_notetypes WHERE id = %s", (note["notetype_id"],))
             notetype = cur.fetchone()
+            if occlusion_spec is not None:
+                fields = _occlusion_fields(cur, notetype, occlusion_spec, fields, note_id)
             try:
                 merged = _clean_fields(notetype, {**note["fields"], **(fields or {})})
                 new_tags = _clean_tags(tags) if tags is not None else None
@@ -1847,6 +1964,16 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
             avisos: list[str] = []
             if target is not None:
                 missing, deleted = _new_ords(cur, note_id, notetype, note["fields"], merged)
+                if notetype["kind"] == "image_occlusion" and merged != note["fields"]:
+                    if deleted:  # a máscara ficaria sem card: melhor recusar do que gravar pela metade
+                        raise _Fail("Esse número de máscara é de um card apagado. Mande a máscara nova sem 'ord'.",
+                                    "conflict")
+                    # Card sem máscara não tem o que perguntar. Só apaga (recuperável) o que a edição tirou.
+                    gone = set(_card_ords(notetype, note["fields"])) - set(_card_ords(notetype, merged))
+                    cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW()"
+                                " WHERE note_id = %s AND deleted_at IS NULL AND template_ord = ANY(%s::int[])",
+                                (note_id, sorted(gone)))
+                    media.sync_note_media(cur, note_id, merged)
                 if missing:
                     _insert_cards(cur, note_id, target, missing)
                 if deleted:
@@ -1987,6 +2114,8 @@ def _revert_note_action(cur: Any, log: Mapping[str, Any]) -> None:
             "fields": psycopg2.extras.Json(old_note["fields"]), "tags": old_note["tags"],
             "kurisu_notes": old_note["kurisu_notes"], "deleted_at": None, **derived,
         })
+        if notetype["kind"] == "image_occlusion":  # a imagem voltou: religa o arquivo à nota
+            media.sync_note_media(cur, note_id, old_note["fields"])
     cur.execute("UPDATE anki_note_revisions SET status = 'reverted', reverted_at = NOW() WHERE id = %s", (log["id"],))
 
 
@@ -2052,7 +2181,14 @@ def get_card(card_id: int) -> dict:
             (card_id,),
         )
         row = cur.fetchone()
-        return {"status": "ok", "card": _ser(row)} if row else _err("Card não encontrado.")
+        if not row:
+            return _err("Card não encontrado.")
+        card = _ser(row)
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s", (row["notetype_id"],))
+        notetype = cur.fetchone()
+        if notetype["kind"] == "image_occlusion":
+            card["occlusion"] = _occlusion_of(notetype, row["note_fields"])
+        return {"status": "ok", "card": card}
 
 
 def list_cards(deck_id: int | None = None, queue: str | None = None, limit: int = 100, offset: int = 0) -> dict:
@@ -2425,7 +2561,8 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
                 """
                 SELECT c.id AS card_id, c.template_ord,
                        n.id AS note_id, n.notetype_id, n.fields, n.tags, n.kurisu_notes,
-                       t.name AS nt_name, t.kind AS nt_kind, t.lang AS nt_lang, t.css AS nt_css, t.templates AS nt_templates
+                       t.name AS nt_name, t.kind AS nt_kind, t.lang AS nt_lang, t.css AS nt_css, t.templates AS nt_templates,
+                       t.fields AS nt_fields
                   FROM anki_cards c
                   JOIN anki_notes n ON n.id = c.note_id
                   JOIN anki_notetypes t ON t.id = n.notetype_id
@@ -2448,6 +2585,8 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
                 "fields": info.get("fields"), "tags": info.get("tags"), "kurisu_notes": info.get("kurisu_notes"),
                 "buttons": by_mode[bool(cfg["two_button_mode"])], "buttons_4": by_mode[False], "buttons_2": by_mode[True],
                 "deck_name": decks[card.deck_id].name, "autoplay_audio": decks[card.deck_id].autoplay_audio,
+                "occlusion": _occlusion_of({"fields": info["nt_fields"], "templates": info["nt_templates"]},
+                                           info["fields"]) if info.get("nt_kind") == "image_occlusion" else None,
                 "notetype": _queue_notetype(info), "reschedule": filtered_decks.get(card.deck_id, True),
                 "card": {k: raw[entry.card_id].get(k) for k in (
                     "queue", "stability", "difficulty", "interval_days", "reps", "lapses", "flag", "due_at", "last_review_at")},

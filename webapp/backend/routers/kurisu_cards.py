@@ -168,12 +168,40 @@ Fields = Annotated[dict[str, FieldText], Field(max_length=100)]
 Tags = Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=200)]
 
 
+class MaskIn(_Body):
+    """Uma máscara de oclusão; coordenadas são frações da imagem (0 a 1)."""
+    model_config = ConfigDict(extra="forbid")
+    shape: Literal["rect", "ellipse", "polygon", "text"]
+    ord: Optional[int] = Field(None, ge=0, le=500)
+    left: Optional[float] = None
+    top: Optional[float] = None
+    width: Optional[float] = None
+    height: Optional[float] = None
+    rx: Optional[float] = None
+    ry: Optional[float] = None
+    points: Optional[list[list[float]]] = Field(None, max_length=200)
+    text: Optional[str] = Field(None, max_length=2000)
+    extra: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+
+class OcclusionIn(_Body):
+    """Máscaras, modo e imagem de uma nota de oclusão."""
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["hide_all", "hide_one"]
+    masks: list[MaskIn] = Field(..., max_length=500)
+    image: Optional[str] = Field(None, max_length=255)
+    # Aceitos e ignorados: o cliente pode devolver o objeto exatamente como leu.
+    field: Optional[str] = None
+    image_field: Optional[str] = None
+
+
 class NoteCreate(_Body):
     """Criar uma nota pelo editor."""
     model_config = ConfigDict(extra="forbid")
-    notetype_id: int
+    notetype_id: Optional[int] = None
     deck_id: int
-    fields: Fields
+    fields: Fields = {}
+    occlusion: Optional[OcclusionIn] = None
     tags: Tags = []
     kurisu_notes: str = Field("", max_length=100_000)
     client_op_id: Optional[UUID] = None
@@ -184,6 +212,7 @@ class NotePatch(_Body):
     model_config = ConfigDict(extra="forbid")
     deck_id: Optional[int] = None
     fields: Optional[Fields] = None
+    occlusion: Optional[OcclusionIn] = None
     tags: Optional[Tags] = None
     kurisu_notes: Optional[str] = Field(None, max_length=100_000)
     base_version: Optional[str] = Field(None, max_length=64)
@@ -517,7 +546,13 @@ def create_note(body: NoteCreate) -> dict:
     """Criar uma nota e os cards dela."""
     return _check_result(tools.create_note(body.notetype_id, body.fields, body.deck_id, tags=body.tags,
                                            kurisu_notes=body.kurisu_notes,
-                                           client_op_id=str(body.client_op_id) if body.client_op_id else None))
+                                           client_op_id=str(body.client_op_id) if body.client_op_id else None,
+                                           occlusion_spec=_occlusion(body.occlusion)))
+
+
+def _occlusion(body: Optional[OcclusionIn]) -> Optional[dict]:
+    """Máscaras no formato da tool (sem as chaves que o cliente não preencheu)."""
+    return body.model_dump(exclude_none=True) if body else None
 
 
 @router.post("/notes/duplicates")
@@ -541,7 +576,8 @@ def get_note(note_id: int) -> dict:
 @router.patch("/notes/{note_id}")
 def update_note(note_id: int, body: NotePatch) -> dict:
     """Editar campos, etiquetas, ``Kurisu Notes`` ou baralho."""
-    return _check_result(tools.update_note(note_id, **body.model_dump(mode="json", exclude_unset=True)))
+    changes = body.model_dump(mode="json", exclude_unset=True, exclude={"occlusion"})
+    return _check_result(tools.update_note(note_id, **changes, occlusion_spec=_occlusion(body.occlusion)))
 
 
 @router.delete("/notes/{note_id}")
