@@ -170,6 +170,7 @@ class DeckNode:
         override_date: Dia de estudo em que os overrides valem.
         name: Nome completo do baralho (``Pai::Filho``), do mesmo snapshot usado na fila.
         autoplay_audio: Se o preset do baralho toca o áudio sozinho.
+        filtered: Baralho filtrado em estudo: revisões entram mesmo antes da data.
     """
 
     id: int
@@ -180,6 +181,7 @@ class DeckNode:
     override_date: date | None = None
     name: str = ""
     autoplay_audio: bool = True
+    filtered: bool = False
 
 
 @dataclass(frozen=True)
@@ -731,7 +733,8 @@ def build_queue(
 
     # 2) Aprendizado de vários dias que venceu hoje.
     day_learn_due = sorted(
-        (c for c in pool if c.queue == "day_learn" and _is_due_today(c, today, rollover_hour)),
+        (c for c in pool if c.queue == "day_learn"
+         and (decks[c.deck_id].filtered or _is_due_today(c, today, rollover_hour))),
         key=lambda c: (c.due_at, c.id),
     )
     for c in day_learn_due:
@@ -741,7 +744,8 @@ def build_queue(
         add(c, KIND_DAY_LEARN)
 
     # 3) Revisões (respeitando limite e irmãos) e novos.
-    review_pool = [c for c in pool if c.queue == "review" and _is_due_today(c, today, rollover_hour)]
+    review_pool = [c for c in pool if c.queue == "review"
+                   and (decks[c.deck_id].filtered or _is_due_today(c, today, rollover_hour))]
     review_cards: list[CardState] = []
     for c in _sort_reviews(review_pool, order, now, decks, rng):
         node = decks[c.deck_id]

@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from agents.kurisu.cards import browser, importer, improvements, media, structure_undo, tools
+from agents.kurisu.cards import browser, filtered, importer, improvements, media, structure_undo, tools
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -305,6 +305,46 @@ def create_deck(body: DeckCreate) -> dict:
 def undo_deck_action(body: NoteUndo) -> dict:
     """Desfazer a edição ou exclusão de baralho identificada por ``revision_id``."""
     return _check_result(structure_undo.undo_deck_action(body.revision_id))
+
+
+class FilteredBody(_Body):
+    """Criar um baralho filtrado: busca (``query``) ou atalho (``shortcut``), um dos dois."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=1, max_length=300)
+    query: Optional[str] = Field(None, max_length=browser.MAX_QUERY_CHARS)
+    shortcut: Optional[Literal["forgotten", "tag", "extra_new"]] = None
+    deck_id: Optional[int] = Field(None, ge=1, lt=2**62)
+    tag: Optional[str] = Field(None, max_length=300)
+    days: int = Field(7, ge=1, le=365)
+    limit: int = Field(100, ge=1, le=filtered.MAX_FILTERED)
+    reschedule: StrictBool = True
+    client_op_id: Optional[UUID] = None
+
+
+class RebuildBody(_Body):
+    """Reconstruir; o que não vier fica como estava."""
+    model_config = ConfigDict(extra="forbid")
+    query: Optional[str] = Field(None, max_length=browser.MAX_QUERY_CHARS)
+    limit: Optional[int] = Field(None, ge=1, le=filtered.MAX_FILTERED)
+    reschedule: Optional[StrictBool] = None
+
+
+@router.post("/decks/filtered")
+def create_filtered_deck(body: FilteredBody) -> dict:
+    """Criar um baralho filtrado e emprestar os cards para ele."""
+    return _check_result(filtered.create_filtered(**body.model_dump(mode="json")))
+
+
+@router.post("/decks/{deck_id}/rebuild")
+def rebuild_filtered_deck(deck_id: int, body: RebuildBody) -> dict:
+    """Devolver os cards e buscar de novo."""
+    return _check_result(filtered.rebuild_filtered(deck_id, body.query, body.limit, body.reschedule))
+
+
+@router.post("/decks/{deck_id}/empty")
+def empty_filtered_deck(deck_id: int) -> dict:
+    """Devolver cada card ao baralho de origem."""
+    return _check_result(filtered.empty_filtered(deck_id))
 
 
 @router.get("/decks/{deck_id}")

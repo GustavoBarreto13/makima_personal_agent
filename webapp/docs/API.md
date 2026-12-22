@@ -1259,6 +1259,25 @@ Busca: texto (`*` e `_` coringas, `\\` anula), `"aspas"`, `deck:` (inclui subbar
 
 `approved=false` (padrão) não grava: `{status, preview: true, action, cards, notes, ignored}`. Com `approved=true`: `{status, preview: false, duplicate, action, revision_id` (null = nada mudou)`, changed_cards, changed_notes, created_cards, removed_cards, ignored, avisos[]}`. `ignored` = ids apagados ou inexistentes. Cards apagados nunca voltam. Parâmetro que não é da ação: **400**; campo desconhecido no corpo: **422**; `client_op_id` reaproveitado em outro pedido: **409**.
 
+### Baralhos filtrados e estudo personalizado (spec 089, T044)
+
+Um filtrado **pega cards emprestados** (`deck_id` = filtrado, `orig_deck_id` = origem). Nenhuma ação dele apaga card nem mexe em histórico.
+
+| Rota | Contrato |
+|---|---|
+| `POST /decks/filtered` | `{name` (sem `::`)`, query?` **ou** `shortcut?: forgotten\|tag\|extra_new, deck_id?, tag?, days?=7` (1–365)`, limit?=100` (1–9999)`, reschedule?=true, client_op_id?}` → `{status, duplicate, deck, cards, revision_id}`. `query` usa a sintaxe do navegador (`""` = tudo). Suspensos, enterrados e já emprestados ficam de fora. **400** nome em uso, busca mal escrita ou query+atalho; **422** campo desconhecido. |
+| `POST /decks/{id}/rebuild` | `{query?, limit?, reschedule?}` (o que faltar fica como está) → `{status, duplicate, deck, cards, returned, revision_id}`. |
+| `POST /decks/{id}/empty` | → `{status, duplicate, deck, returned, revision_id` (null = já estava vazio)`}`. |
+| `DELETE /decks/{id}` (filtrado) | `{status, duplicate, decks: 1, cards: 0, returned, revision_id}` (na repetição, só `status, duplicate, revision_id`): os cards voltam para casa. |
+
+**Desfazer** as quatro ações: `POST /decks/undo {revision_id}` (`action` = `filtered_create\|filtered_rebuild\|filtered_empty\|filtered_delete`). Só volta o card que continua onde a ação deixou; o respondido, movido ou apagado depois fica como está. Ação mais nova sobre o mesmo baralho: **409**.
+
+- `GET /decks` já traz `is_filtered, filter_query, filter_limit, filter_reschedule`.
+- `GET /queue?deck_id=<filtrado>` ignora limites diários e data de revisão; na fila geral (sem `deck_id`) valem as regras normais. Cada item traz `reschedule: bool`; com `false`, esconder os intervalos dos botões.
+- Revisão com `reschedule=true`: o card volta para casa quando gradua para revisão. Com `false`: o agendamento não muda (só `reps`), a revisão é gravada como `filtered`, "errei" mantém no filtrado e as outras notas devolvem. `undo` da revisão leva o card de volta ao filtrado, se ele ainda existir.
+- Filtrado não aceita `::` no nome (**400**). O nome de um filtrado apagado fica livre para outro baralho; desfazer a exclusão com o nome ocupado dá **409**. Desfazer uma ação em massa que apontaria um card para origem apagada também dá **409**.
+- Apagar o baralho de origem apaga também os cards emprestados dele (o Desfazer os devolve à origem, fora do filtrado). Mover ou trocar o baralho de um card emprestado o tira do filtrado.
+
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
 Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7a):** `notes`, `tree`, `home`, `stats`, `graph`, `search`, `quick` e `ask` aceitam `?space=all\|personal\|work` (padrão `all`; 422 fora disso). O espaço da nota é o da sua pasta (herdado até a raiz = Pessoal); `tree` devolve em cada pasta `space` (explícito ou `null`) e `effective_space`, e com `space` filtra contagens, pastas e tags. No `graph` a nota central sempre entra, e arestas só ligam notas do espaço. Tools devolvem `status`: `error` vira HTTP 400 (mensagem em português);

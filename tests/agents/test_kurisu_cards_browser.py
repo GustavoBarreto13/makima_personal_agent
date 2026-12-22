@@ -40,7 +40,11 @@ def t(_banco):
     run_dml("TRUNCATE anki_revlog, anki_note_media, anki_note_revisions, anki_cards, anki_notes, anki_decks"
             " RESTART IDENTITY CASCADE")
     run_dml("DELETE FROM anki_notetypes WHERE anki_mid IS NULL")
-    return tools
+    yield tools
+    # Invariante de todo teste: card vivo nunca aponta (lugar atual ou de origem) para baralho apagado.
+    assert not _rows("SELECT c.id, d.id AS deck FROM anki_cards c JOIN anki_decks d"
+                     " ON d.id IN (c.deck_id, c.orig_deck_id)"
+                     " WHERE c.deleted_at IS NULL AND d.deleted_at IS NOT NULL")
 
 
 @pytest.fixture
@@ -95,6 +99,13 @@ def _found(b, q):
 
 def _cid(note, i=0):
     return note["cards"][i]["id"]
+
+
+def _rows(query, *params):
+    """Ler direto do banco do teste."""
+    from agents.db import run_select
+
+    return run_select(query, params)
 
 
 # ── busca ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -430,3 +441,57 @@ def test_routes_require_login(t):
     for method, path in (("get", BASE), ("get", f"{BASE}/duplicates"), ("post", f"{BASE}/bulk"),
                          ("post", f"{BASE}/bulk/undo")):
         assert getattr(anonymous, method)(path).status_code in (401, 403)
+
+
+# ── correções de revisão ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_undo_bulk_after_review_of_created_card_was_undone(t, b):
+    note = _note(t, "{{c1::a}} b", notetype=_cloze(t))
+    done = b.bulk("find_replace", note_ids=[note["id"]], find=" b", replace=" {{c2::b}}", approved=True)
+    assert done["created_cards"] == 1, done
+    created = _rows("SELECT id FROM anki_cards WHERE note_id = %s AND template_ord = 1", note["id"])[0]["id"]
+    assert t.record_review(created, rating=3)["status"] == "ok"
+    assert b.undo_bulk(done["revision_id"])["status"] == "conflict"  # revisão ativa ainda bloqueia
+    assert t.undo_last_review(card_id=created)["status"] == "ok"
+    assert b.undo_bulk(done["revision_id"])["status"] == "ok"
+    assert _rows("SELECT deleted_at FROM anki_cards WHERE id = %s", created)[0]["deleted_at"]
+    assert _rows("SELECT COUNT(*) AS n FROM anki_revlog WHERE card_id = %s", created)[0]["n"] == 1
+
+
+@pytest.mark.parametrize("operation", ["undo", "find_replace", "change_notetype"])
+def test_bulk_locks_notetype_before_notes(t, b, operation):
+    """Quem edita o tipo trava tipo → notas; a ação em massa tem de esperar no tipo sem segurar nota."""
+    import threading
+    import time
+
+    import psycopg2
+
+    note = _note(t)
+    other = next(n for n in t.list_notetypes()["notetypes"] if n["name"] == "Básico (digitar resposta)")["id"]
+    if operation == "undo":
+        done = b.bulk("find_replace", note_ids=[note["id"]], find="dog", replace="cat", approved=True)
+        run = lambda: b.undo_bulk(done["revision_id"])  # noqa: E731
+    elif operation == "find_replace":
+        run = lambda: b.bulk("find_replace", note_ids=[note["id"]], find="dog", replace="cat", approved=True)  # noqa: E731
+    else:
+        run = lambda: b.bulk("change_notetype", note_ids=[note["id"]], notetype_id=other,  # noqa: E731
+                             field_map={"Frente": "Frente", "Verso": "Verso"}, approved=True)
+    editor = psycopg2.connect(os.environ["DATABASE_URL"])
+    results: list = []
+    worker = threading.Thread(target=lambda: results.append(run()))
+    try:
+        cur = editor.cursor()
+        locked_type = other if operation == "change_notetype" else _basic(t)
+        cur.execute("SELECT id FROM anki_notetypes WHERE id = %s FOR UPDATE", (locked_type,))
+        worker.start()
+        for _ in range(200):
+            if _rows("SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database()"
+                     " AND wait_event_type = 'Lock'")[0]["n"]:
+                break
+            time.sleep(0.05)
+        cur.execute("SELECT id FROM anki_notes WHERE id = %s FOR UPDATE NOWAIT", (note["id"],))
+    finally:
+        editor.rollback()
+        editor.close()
+        worker.join(timeout=20)
+    assert results[0]["status"] == "ok", results

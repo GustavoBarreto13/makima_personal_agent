@@ -30,6 +30,7 @@ import re
 import secrets
 import uuid
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Iterator, Mapping
@@ -55,6 +56,8 @@ MAX_ANSWER_MS = 60_000
 # Folga de leitura de novos por baralho: irmãos de uma mesma nota ocupam linhas mas só um entra na fila.
 _NEW_SCAN_FACTOR = 4
 _NEW_SCAN_EXTRA = 50
+# "Sem limite" ao estudar um baralho filtrado (grande, mas sem estourar o inteiro da consulta).
+_NO_LIMIT = 100_000
 _BAD_TEXT_RE = re.compile("[\x00\ud800-\udfff]")
 # Maior número de lacuna aceito (cada número vira um card; o limite do Anki é 500).
 MAX_CLOZE = 500
@@ -498,6 +501,12 @@ _DECK_RULES: dict[str, Any] = {
 }
 
 
+def _free_name(cur: Any, name: str) -> None:
+    """Liberar o nome preso por um baralho filtrado apagado (o Desfazer da exclusão devolve o nome)."""
+    cur.execute("UPDATE anki_decks SET name = name || ' (filtrado apagado ' || id || ')', updated_at = NOW()"
+                " WHERE name = %s AND is_filtered AND deleted_at IS NOT NULL", (name,))
+
+
 def _ensure_deck_path(cur: Any, name: str, preset_id: int | None, lang: str | None = None) -> int:
     """Garante que o baralho ``A::B::C`` e todos os ancestrais existam; devolve o id do último.
 
@@ -515,8 +524,13 @@ def _ensure_deck_path(cur: Any, name: str, preset_id: int | None, lang: str | No
     deck_id = 0
     for depth in range(1, len(parts) + 1):
         full = "::".join(parts[:depth])
-        cur.execute("SELECT id, deleted_at, preset_id FROM anki_decks WHERE name = %s", (full,))
+        cur.execute("SELECT id, deleted_at, preset_id, is_filtered FROM anki_decks WHERE name = %s", (full,))
         row = cur.fetchone()
+        if row and row["is_filtered"] and row["deleted_at"] is not None:
+            _free_name(cur, full)
+            row = None
+        if row and row["is_filtered"]:
+            raise _Fail(f"“{full}” é um baralho filtrado; ele não recebe cards nem subbaralhos.")
         if row:
             deck_id = row["id"]
             if row["deleted_at"] is not None:  # baralho apagado volta à vida em vez de duplicar o nome
@@ -560,18 +574,21 @@ def create_deck(name: str, preset_id: int | None = None, lang: str | None = None
         clean = _valid_deck_name(name)
     except ValueError as exc:
         return _err(str(exc))
-    with _cursor() as cur:
-        if preset_id is not None:
-            cur.execute("SELECT 1 FROM anki_deck_presets WHERE id = %s", (preset_id,))
-            if not cur.fetchone():
-                return _err("Preset não encontrado.")
-        cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (clean,))
-        if cur.fetchone():
-            return _err("Já existe um baralho com esse nome.")
-        deck_id = _ensure_deck_path(cur, clean, preset_id, lang)
-        extra = {"preset_id": preset_id} if preset_id else {}
-        row = _update_row(cur, "anki_decks", deck_id, {**extra, "lang": lang, "description_md": description_md or ""})
-        return {"status": "ok", "deck": _ser(row)}
+    try:
+        with _cursor() as cur:
+            if preset_id is not None:
+                cur.execute("SELECT 1 FROM anki_deck_presets WHERE id = %s", (preset_id,))
+                if not cur.fetchone():
+                    return _err("Preset não encontrado.")
+            cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (clean,))
+            if cur.fetchone():
+                return _err("Já existe um baralho com esse nome.")
+            deck_id = _ensure_deck_path(cur, clean, preset_id, lang)
+            extra = {"preset_id": preset_id} if preset_id else {}
+            row = _update_row(cur, "anki_decks", deck_id, {**extra, "lang": lang, "description_md": description_md or ""})
+            return {"status": "ok", "deck": _ser(row)}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
 
 
 def list_decks(now: datetime | None = None) -> dict:
@@ -637,38 +654,44 @@ def update_deck(deck_id: int, name: str | None = None, **changes: Any) -> dict:
         new_name = _valid_deck_name(name) if name is not None else None
     except ValueError as exc:
         return _err(str(exc))
-    with _cursor() as cur:
-        before = _deck_snapshot(cur)
-        cur.execute("SELECT * FROM anki_decks WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (deck_id,))
-        deck = cur.fetchone()
-        if not deck:
-            return _err("Baralho não encontrado.")
-        if "preset_id" in values:
-            cur.execute("SELECT 1 FROM anki_deck_presets WHERE id = %s", (values["preset_id"],))
-            if not cur.fetchone():
-                return _err("Preset não encontrado.")
-        if new_name and new_name != deck["name"]:
-            if new_name.startswith(deck["name"] + "::"):
-                return _err("Um baralho não pode ser movido para dentro dele mesmo.")
-            cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (new_name,))
-            if cur.fetchone():
-                return _err("Já existe um baralho com esse nome.")
-            parent_name = "::".join(new_name.split("::")[:-1])
-            parent_id = _ensure_deck_path(cur, parent_name, deck["preset_id"]) if parent_name else None
-            old = deck["name"]
-            # Descendentes trocam só o prefixo do nome; a ligação com o pai deles não muda.
-            cur.execute(
-                """
-                UPDATE anki_decks
-                   SET name = %s || substr(name, %s), updated_at = NOW()
-                 WHERE starts_with(name, %s) AND id <> %s
-                """,
-                (new_name + "::", len(old) + 3, old + "::", deck_id),
-            )
-            values.update({"name": new_name, "parent_id": parent_id})
-        row = _update_row(cur, "anki_decks", deck_id, values)
-        return {"status": "ok", "deck": _ser(row),
-                **_log_deck_change(cur, deck_id, before, _fingerprint("deck", deck_id, name, changes))}
+    try:
+        with _cursor() as cur:
+            before = _deck_snapshot(cur)
+            cur.execute("SELECT * FROM anki_decks WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (deck_id,))
+            deck = cur.fetchone()
+            if not deck:
+                return _err("Baralho não encontrado.")
+            if "preset_id" in values:
+                cur.execute("SELECT 1 FROM anki_deck_presets WHERE id = %s", (values["preset_id"],))
+                if not cur.fetchone():
+                    return _err("Preset não encontrado.")
+            if new_name and deck["is_filtered"] and "::" in new_name:
+                return _err("Um baralho filtrado não fica dentro de outro.")
+            if new_name and new_name != deck["name"]:
+                if new_name.startswith(deck["name"] + "::"):
+                    return _err("Um baralho não pode ser movido para dentro dele mesmo.")
+                cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (new_name,))
+                if cur.fetchone():
+                    return _err("Já existe um baralho com esse nome.")
+                _free_name(cur, new_name)
+                parent_name = "::".join(new_name.split("::")[:-1])
+                parent_id = _ensure_deck_path(cur, parent_name, deck["preset_id"]) if parent_name else None
+                old = deck["name"]
+                # Descendentes trocam só o prefixo do nome; a ligação com o pai deles não muda.
+                cur.execute(
+                    """
+                    UPDATE anki_decks
+                       SET name = %s || substr(name, %s), updated_at = NOW()
+                     WHERE starts_with(name, %s) AND id <> %s
+                    """,
+                    (new_name + "::", len(old) + 3, old + "::", deck_id),
+                )
+                values.update({"name": new_name, "parent_id": parent_id})
+            row = _update_row(cur, "anki_decks", deck_id, values)
+            return {"status": "ok", "deck": _ser(row),
+                    **_log_deck_change(cur, deck_id, before, _fingerprint("deck", deck_id, name, changes))}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
 
 
 # Colunas de baralho que uma edição pode mudar (e que o Desfazer devolve).
@@ -711,30 +734,43 @@ def delete_deck(deck_id: int) -> dict:
         ``{"status": "ok", "duplicate": bool, "decks": n, "cards": m, "revision_id": r}`` (na repetição, sem as
         contagens) ou erro.
     """
-    with _cursor() as cur:
-        cur.execute("SELECT name FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
-        row = cur.fetchone()
-        ids: list[int] = []
-        if row:
+    from agents.kurisu.cards import filtered  # import tardio: o módulo importa este
+
+    try:
+        with _cursor() as cur:
+            cur.execute("SELECT name, is_filtered FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
+            row = cur.fetchone()
+            if row and row["is_filtered"]:
+                return filtered.delete_in(cur, deck_id)
+            ids: list[int] = []
+            if row:
+                cur.execute(
+                    # Trava antes de mexer nos cards: quem está gravando neles (FOR SHARE) termina primeiro. NO KEY
+                    # não bloqueia a chave estrangeira dos cards.
+                    "SELECT id FROM anki_decks WHERE deleted_at IS NULL AND (id = %s OR starts_with(name, %s))"
+                    " ORDER BY id FOR NO KEY UPDATE",
+                    (deck_id, row["name"] + "::"),
+                )
+                ids = [r["id"] for r in cur.fetchall()]
+            if not ids:
+                cur.execute("SELECT is_filtered FROM anki_decks WHERE id = %s", (deck_id,))
+                gone = cur.fetchone()
+                reason = "deck_filtered_delete" if gone and gone["is_filtered"] else "deck_delete"
+                return _repeated_delete(cur, reason, deck_id, "Baralho não encontrado.")
+            # Card emprestado volta para casa antes: a casa vai ser apagada, ou ele está num filtrado descendente.
+            cur.execute("UPDATE anki_cards SET deck_id = orig_deck_id, orig_deck_id = NULL, updated_at = NOW()"
+                        " WHERE orig_deck_id IS NOT NULL AND (orig_deck_id = ANY(%s) OR deck_id = ANY(%s))", (ids, ids))
             cur.execute(
-                # Trava antes de mexer nos cards: quem está gravando neles (FOR SHARE) termina primeiro. NO KEY
-                # não bloqueia a chave estrangeira dos cards.
-                "SELECT id FROM anki_decks WHERE deleted_at IS NULL AND (id = %s OR starts_with(name, %s))"
-                " ORDER BY id FOR NO KEY UPDATE",
-                (deck_id, row["name"] + "::"),
+                "UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE deck_id = ANY(%s)"
+                " AND deleted_at IS NULL RETURNING id",
+                (ids,),
             )
-            ids = [r["id"] for r in cur.fetchall()]
-        if not ids:
-            return _repeated_delete(cur, "deck_delete", deck_id, "Baralho não encontrado.")
-        cur.execute(
-            "UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE deck_id = ANY(%s)"
-            " AND deleted_at IS NULL RETURNING id",
-            (ids,),
-        )
-        cards = [r["id"] for r in cur.fetchall()]
-        cur.execute("UPDATE anki_decks SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (ids,))
-        revision_id = _log_action(cur, "deck_delete", {"id": deck_id, "decks": ids, "cards": cards}, {"id": deck_id})
-        return {"status": "ok", "duplicate": False, "decks": len(ids), "cards": len(cards), "revision_id": revision_id}
+            cards = [r["id"] for r in cur.fetchall()]
+            cur.execute("UPDATE anki_decks SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (ids,))
+            revision_id = _log_action(cur, "deck_delete", {"id": deck_id, "decks": ids, "cards": cards}, {"id": deck_id})
+            return {"status": "ok", "duplicate": False, "decks": len(ids), "cards": len(cards), "revision_id": revision_id}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
 
 
 def set_deck_override(deck_id: int, new_today: int | None = None, reviews_today: int | None = None,
@@ -1081,7 +1117,7 @@ def _sync_cards(cur: Any, old: Mapping[str, Any], new: Mapping[str, Any]) -> tup
         kept_deleted += deleted
         if missing:
             had = {c["id"] for c in cards}
-            _insert_cards(cur, note["id"], cards[0]["deck_id"], missing)
+            _insert_cards(cur, note["id"], _home(cards[0]), missing)
             created += [c["id"] for c in _note_cards(cur, note["id"]) if c["id"] not in had]
     if removed:
         cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (removed,))
@@ -1399,6 +1435,11 @@ def _clean_tags(tags: Any) -> list[str]:
     return out
 
 
+def _home(card: Mapping[str, Any]) -> int:
+    """Baralho de origem do card (o filtrado é só emprestado)."""
+    return card.get("orig_deck_id") or card["deck_id"]
+
+
 def _note_cards(cur: Any, note_id: int) -> list[dict]:
     """Cards ativos de uma nota, em ordem de template."""
     cur.execute("SELECT * FROM anki_cards WHERE note_id = %s AND deleted_at IS NULL ORDER BY template_ord", (note_id,))
@@ -1416,7 +1457,7 @@ def _insert_cards(cur: Any, note_id: int, deck_id: int, ords: list[int]) -> None
             INSERT INTO anki_cards (note_id, template_ord, deck_id, queue, due_order)
             VALUES (%s, %s, %s, 'new', %s)
             ON CONFLICT (note_id, template_ord)
-                DO UPDATE SET deleted_at = NULL, deck_id = EXCLUDED.deck_id, updated_at = NOW()
+                DO UPDATE SET deleted_at = NULL, deck_id = EXCLUDED.deck_id, orig_deck_id = NULL, updated_at = NOW()
                 WHERE anki_cards.deleted_at IS NOT NULL
             """,
             (note_id, ord_, deck_id, order),
@@ -1475,7 +1516,7 @@ def _note_version(note: Mapping[str, Any], cards: list) -> str:
 
     Estudar um card não muda a versão, para não gerar conflito falso.
     """
-    return _fingerprint(note["fields"], list(note["tags"]), note["kurisu_notes"], sorted({c["deck_id"] for c in cards}))
+    return _fingerprint(note["fields"], list(note["tags"]), note["kurisu_notes"], sorted({_home(c) for c in cards}))
 
 
 def _fingerprint(*parts: Any) -> str:
@@ -1506,7 +1547,9 @@ def _note_state(cur: Any, note_id: int) -> dict:
     """Foto serializável da nota e de todos os cards dela (inclusive os apagados)."""
     cur.execute("SELECT fields, tags, kurisu_notes, deleted_at FROM anki_notes WHERE id = %s", (note_id,))
     note = cur.fetchone()
-    cur.execute("SELECT id, deck_id, queue, reps, lapses, flag, deleted_at FROM anki_cards WHERE note_id = %s ORDER BY id",
+    # ``deck_id`` é sempre o de origem: emprestar a um filtrado não é mudança da nota.
+    cur.execute("SELECT id, COALESCE(orig_deck_id, deck_id) AS deck_id, queue, reps, lapses, flag, deleted_at"
+                " FROM anki_cards WHERE note_id = %s ORDER BY id",
                 (note_id,))
     cards = [{**{k: c[k] for k in ("id", "deck_id", "queue", "reps", "lapses", "flag")},
               "deleted": c["deleted_at"] is not None} for c in cur.fetchall()]
@@ -1568,8 +1611,9 @@ def _lock_decks(cur: Any, note_id: int, extra: list) -> None:
 
     A ordem baralho → nota → card é a mesma do ``delete_deck``: ele espera a gravação terminar, sem deadlock.
     """
-    cur.execute("SELECT id FROM anki_decks WHERE id IN (SELECT deck_id FROM anki_cards WHERE note_id = %s)"
-                " OR id = ANY(%s) ORDER BY id FOR SHARE", (note_id, list(extra)))
+    cur.execute("SELECT id FROM anki_decks WHERE id IN (SELECT deck_id FROM anki_cards WHERE note_id = %s"
+                " UNION SELECT orig_deck_id FROM anki_cards WHERE note_id = %s)"
+                " OR id = ANY(%s) ORDER BY id FOR SHARE", (note_id, note_id, list(extra)))
 
 
 def _require_deck(cur: Any, deck_id: int, message: str, status: str = "error") -> None:
@@ -1796,9 +1840,10 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
             _update_row(cur, "anki_notes", note_id, values)
             existing = _note_cards(cur, note_id)
             if deck_id is not None:
-                cur.execute("UPDATE anki_cards SET deck_id = %s, updated_at = NOW()"
-                            " WHERE note_id = %s AND deleted_at IS NULL AND deck_id <> %s", (deck_id, note_id, deck_id))
-            target = deck_id if deck_id is not None else (existing[0]["deck_id"] if existing else None)
+                cur.execute("UPDATE anki_cards SET deck_id = %s, orig_deck_id = NULL, updated_at = NOW()"
+                            " WHERE note_id = %s AND deleted_at IS NULL AND COALESCE(orig_deck_id, deck_id) <> %s",
+                            (deck_id, note_id, deck_id))
+            target = deck_id if deck_id is not None else (_home(existing[0]) if existing else None)
             avisos: list[str] = []
             if target is not None:
                 missing, deleted = _new_ords(cur, note_id, notetype, note["fields"], merged)
@@ -1925,8 +1970,9 @@ def _revert_note_action(cur: Any, log: Mapping[str, Any]) -> None:
     for card_id, deck_id, deleted in restore:
         if not deleted:
             _require_deck(cur, deck_id, "O baralho desses cards foi apagado; não é possível desfazer.", "conflict")
-        cur.execute("UPDATE anki_cards SET deck_id = %s, deleted_at = CASE WHEN %s THEN COALESCE(deleted_at, NOW()) END,"
-                    " updated_at = NOW() WHERE id = %s", (deck_id, deleted, card_id))
+        cur.execute("UPDATE anki_cards SET deck_id = %s, orig_deck_id = NULL,"
+                    " deleted_at = CASE WHEN %s THEN COALESCE(deleted_at, NOW()) END, updated_at = NOW() WHERE id = %s",
+                    (deck_id, deleted, card_id))
 
     if before["note"] is None:
         cur.execute("UPDATE anki_notes SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s", (note_id,))
@@ -2199,7 +2245,7 @@ def move_card(card_id: int, deck_id: int) -> dict:
                     (deck_id,))
         if not cur.fetchone():
             return _err("Baralho de destino não encontrado.")
-        row = _update_row(cur, "anki_cards", card_id, {"deck_id": deck_id})
+        row = _update_row(cur, "anki_cards", card_id, {"deck_id": deck_id, "orig_deck_id": None})
         return {"status": "ok", "card": _ser(row)} if row else _err("Card não encontrado.")
 
 
@@ -2301,6 +2347,14 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
         if deck_id is not None and deck_id not in decks:
             return _err("Baralho não encontrado.")
         ids = [d for d in decks if deck_id is None or deck_id in sch.deck_chain(d, decks)]
+        # Estudando o próprio baralho filtrado valem todos os cards dele, sem teto nem data.
+        cur.execute("SELECT id, is_filtered, filter_reschedule FROM anki_decks WHERE is_filtered AND deleted_at IS NULL")
+        filtered_decks = {r["id"]: r["filter_reschedule"] for r in cur.fetchall()}
+        focus = [deck_id] if deck_id in filtered_decks else []
+        for d in focus:
+            unlimited = replace(decks[d].preset, new_per_day=_NO_LIMIT, reviews_per_day=_NO_LIMIT)
+            decks[d] = replace(decks[d], preset=unlimited, filtered=True, today_new_override=None,
+                               today_rev_override=None)
         _unbury(cur, today)
         horizon = sch.next_rollover(moment, rollover) + timedelta(minutes=cfg["learn_ahead_min"])
         studied = _studied_today(cur, sch.study_day_start(today, rollover), sch.next_rollover(moment, rollover))
@@ -2309,9 +2363,9 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
             """
             SELECT * FROM anki_cards
              WHERE deleted_at IS NULL AND deck_id = ANY(%s)
-               AND queue IN ('learn', 'day_learn', 'review') AND due_at < %s
+               AND queue IN ('learn', 'day_learn', 'review') AND (due_at < %s OR (queue <> 'learn' AND deck_id = ANY(%s)))
             """,
-            (ids, horizon),
+            (ids, horizon, focus),
         )
         rows = cur.fetchall()
         # 2) Novos: leitura separada POR BARALHO, com tamanho proporcional ao orçamento de cada um.
@@ -2384,7 +2438,8 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
         for entry in result.entries:
             card = by_id[entry.card_id]
             info = notes.get(entry.card_id, {})
-            preset = decks[card.deck_id].preset
+            home = raw[entry.card_id].get("orig_deck_id")
+            preset = decks[home if home in decks else card.deck_id].preset
             by_mode = {two: {str(k): v for k, v in sch.preview_buttons(
                 card, moment, preset, two_button_mode=two, rollover_hour=rollover).items()} for two in (False, True)}
             items.append(_ser({
@@ -2393,7 +2448,7 @@ def get_queue(deck_id: int | None = None, mode: str = "normal", limit: int = 50,
                 "fields": info.get("fields"), "tags": info.get("tags"), "kurisu_notes": info.get("kurisu_notes"),
                 "buttons": by_mode[bool(cfg["two_button_mode"])], "buttons_4": by_mode[False], "buttons_2": by_mode[True],
                 "deck_name": decks[card.deck_id].name, "autoplay_audio": decks[card.deck_id].autoplay_audio,
-                "notetype": _queue_notetype(info),
+                "notetype": _queue_notetype(info), "reschedule": filtered_decks.get(card.deck_id, True),
                 "card": {k: raw[entry.card_id].get(k) for k in (
                     "queue", "stability", "difficulty", "interval_days", "reps", "lapses", "flag", "due_at", "last_review_at")},
             }))
@@ -2554,7 +2609,8 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
             probe = cur.fetchone()
             if not probe:
                 raise _Fail("Card não encontrado.")
-            # Nota primeiro, cards por id depois: a mesma ordem do Undo (sem deadlock entre irmãos).
+            # Baralhos, nota e cards por id: a mesma ordem do Undo (sem deadlock).
+            _lock_decks(cur, probe["note_id"], [])
             locked = _lock_note_cards(cur, probe["note_id"])
             card = next((c for c in locked if c["id"] == card_id), None)
             # Já com o lock: outra transação pode ter gravado este UUID e excluído a nota logo após a
@@ -2576,22 +2632,37 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
 
             cfg = _config(cur)
             rollover = cfg["rollover_hour"]
-            cur.execute("SELECT p.* FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id WHERE d.id = %s", (card["deck_id"],))
+            cur.execute("SELECT p.* FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id WHERE d.id = %s",
+                        (_home(card),))
             preset = sch.PresetConfig.from_row(cur.fetchone())
             state = sch.CardState.from_row(card)
             result = sch.answer_card(state, final_rating, moment, preset, rollover_hour=rollover)
+            cur.execute("SELECT filter_reschedule FROM anki_decks WHERE id = %s AND is_filtered", (card["deck_id"],))
+            filtered_deck = cur.fetchone()
+            preview = bool(filtered_deck) and not filtered_deck["filter_reschedule"]
+            if preview:  # só treino: a resposta entra no histórico e o agendamento fica como estava
+                result = replace(result, queue=card["queue"], step_index=card["step_index"], due_at=card["due_at"],
+                                 interval_days=card["interval_days"], stability=card["stability"],
+                                 difficulty=card["difficulty"], last_review_at=card["last_review_at"],
+                                 lapses=card["lapses"], leech=False, review_type="filtered")
 
             new_queue, new_prev = result.queue, card["prev_queue"]
             if result.leech and preset.leech_action == "suspend":
                 new_queue, new_prev = "suspended", result.queue  # etiqueta + suspende; prev_queue guarda a fila real
 
             siblings = [sch.CardState.from_row(c) for c in locked if c["id"] != card_id and c["deleted_at"] is None]
-            to_bury = sch.siblings_to_bury(state, siblings, preset)
+            to_bury = [] if preview else sch.siblings_to_bury(state, siblings, preset)
             until = sch.study_day(moment, rollover) + timedelta(days=1)
             cur.execute("SELECT tags FROM anki_notes WHERE id = %s", (card["note_id"],))
             tag_added = result.leech and LEECH_TAG not in cur.fetchone()["tags"]
 
-            after_row = {**card, "queue": new_queue, "due_at": result.due_at, "reps": result.reps, "lapses": result.lapses}
+            # O card emprestado volta para casa quando acerta no treino ou quando gradua para revisão.
+            goes_home = bool(filtered_deck) and card["orig_deck_id"] is not None and (
+                final_rating > 1 if preview else result.queue == "review")
+            deck_after = card["orig_deck_id"] if goes_home else card["deck_id"]
+            orig_after = None if goes_home else card["orig_deck_id"]
+            after_row = {**card, "queue": new_queue, "due_at": result.due_at, "reps": result.reps,
+                         "lapses": result.lapses, "deck_id": deck_after}
             saved = {
                 "card": _snapshot(card),
                 "after": _after_snapshot(after_row),
@@ -2603,6 +2674,7 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
                 "buried_until_day": until.isoformat() if to_bury else None,
                 "leech_tag_added": bool(tag_added),
                 "leech": result.leech,
+                "lent": {"deck_id": card["deck_id"], "orig_deck_id": card["orig_deck_id"]} if goes_home else None,
             }
             review_ivl = result.interval_days if result.queue == "review" else result.delay_seconds / sch.DAY_SECONDS
             # SAVEPOINT: se outro pedido com o mesmo UUID ganhar a corrida, só esta tentativa é desfeita.
@@ -2631,11 +2703,11 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
                 UPDATE anki_cards
                    SET queue = %s, prev_queue = %s, step_index = %s, due_at = %s, interval_days = %s,
                        stability = %s, difficulty = %s, last_review_at = %s, reps = %s, lapses = %s,
-                       updated_at = NOW()
+                       deck_id = %s, orig_deck_id = %s, updated_at = NOW()
                  WHERE id = %s RETURNING *
                 """,
                 (new_queue, new_prev, result.step_index, result.due_at, result.interval_days, result.stability,
-                 result.difficulty, result.last_review_at, result.reps, result.lapses, card_id),
+                 result.difficulty, result.last_review_at, result.reps, result.lapses, deck_after, orig_after, card_id),
             )
             updated = cur.fetchone()
             # Foto completa do card logo após esta revisão: o replay devolve ISSO, mesmo que o card mude depois.
@@ -2732,7 +2804,11 @@ def undo_last_review(card_id: int | None = None, now: datetime | None = None,
             owner = cur.fetchone()
             if not owner:
                 raise _Fail("O card desta revisão não existe mais.")
-            locked = _lock_note_cards(cur, owner["note_id"])  # mesma ordem do record_review: nota → cards por id
+            cur.execute("SELECT (state_before_json->'lent'->>'deck_id')::bigint AS d FROM anki_revlog WHERE id = %s",
+                        (probe["id"],))
+            seen = cur.fetchone()
+            _lock_decks(cur, owner["note_id"], [seen["d"]] if seen and seen["d"] else [])
+            locked = _lock_note_cards(cur, owner["note_id"])  # mesma ordem do record_review
             cur.execute("SELECT * FROM anki_revlog WHERE id = %s FOR UPDATE", (probe["id"],))
             log = cur.fetchone()
             if not log:
@@ -2774,6 +2850,12 @@ def undo_last_review(card_id: int | None = None, now: datetime | None = None,
                  snap["buried_until_day"], log["card_id"]),
             )
             restored = cur.fetchone()
+            lent = saved.get("lent")
+            if lent:  # devolve ao filtrado, se ele ainda existe; senão o card fica em casa
+                cur.execute("UPDATE anki_cards c SET deck_id = d.id, orig_deck_id = %s FROM anki_decks d"
+                            " WHERE c.id = %s AND d.id = %s AND d.is_filtered AND d.deleted_at IS NULL RETURNING c.*",
+                            (lent["orig_deck_id"], log["card_id"], lent["deck_id"]))
+                restored = cur.fetchone() or restored
             by_id = {b["id"]: b for b in saved.get("buried_siblings", [])}
             for sib_id in saved.get("buried_sibling_ids", []):
                 before = by_id.get(sib_id)

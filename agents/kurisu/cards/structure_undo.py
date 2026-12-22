@@ -15,7 +15,7 @@ from typing import Any, Callable, Mapping
 import psycopg2.extras
 from psycopg2 import sql
 
-from agents.kurisu.cards import tools
+from agents.kurisu.cards import filtered, tools
 
 _CHANGED = "Isso mudou depois dessa ação; não é seguro desfazer."
 
@@ -26,9 +26,12 @@ def _conflict(message: str = _CHANGED) -> Exception:
 
 
 def _orphans(cur: Any) -> set[tuple[str, int]]:
-    """Cards vivos em baralho apagado e baralhos vivos sob pai apagado (nenhum Desfazer pode criar um)."""
+    """Cards vivos em baralho apagado (atual ou de origem) e baralhos vivos sob pai apagado.
+
+    Nenhum Desfazer pode criar um deles.
+    """
     cur.execute(
-        "SELECT 'card' AS kind, c.id FROM anki_cards c JOIN anki_decks d ON d.id = c.deck_id"
+        "SELECT 'card' AS kind, c.id FROM anki_cards c JOIN anki_decks d ON d.id IN (c.deck_id, c.orig_deck_id)"
         "  WHERE c.deleted_at IS NULL AND d.deleted_at IS NOT NULL"
         " UNION ALL SELECT 'deck', d.id FROM anki_decks d JOIN anki_decks p ON p.id = d.parent_id"
         "  WHERE d.deleted_at IS NULL AND p.deleted_at IS NOT NULL")
@@ -247,7 +250,10 @@ def undo_deck_action(revision_id: int) -> dict:
 def _revert_deck(cur: Any, log: Mapping[str, Any]) -> dict:
     """Conferir e devolver os baralhos ao estado anterior."""
     if not log["duplicate"]:
-        (_revert_deck_delete if log["reason"] == "deck_delete" else _revert_deck_update)(cur, log)
+        if log["reason"].startswith("deck_filtered_"):
+            filtered.revert(cur, log)
+        else:
+            (_revert_deck_delete if log["reason"] == "deck_delete" else _revert_deck_update)(cur, log)
     cur.execute("SELECT * FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (log["before_json"]["id"],))
     return {"deck": tools._ser(cur.fetchone())}  # noqa: SLF001
 
@@ -274,7 +280,7 @@ def _revert_deck_update(cur: Any, log: Mapping[str, Any]) -> None:
         # Só sai o que nada cita: um card ou subbaralho apagado ainda pode voltar, e precisaria do pai vivo.
         cur.execute(
             "UPDATE anki_decks d SET deleted_at = NOW(), updated_at = NOW() WHERE d.id = %s"
-            " AND NOT EXISTS (SELECT 1 FROM anki_cards c WHERE c.deck_id = d.id)"
+            " AND NOT EXISTS (SELECT 1 FROM anki_cards c WHERE d.id IN (c.deck_id, c.orig_deck_id))"
             " AND NOT EXISTS (SELECT 1 FROM anki_decks f WHERE f.parent_id = d.id"
             "                 AND NOT (f.id = ANY(%s) AND f.deleted_at IS NOT NULL))",
             (deck_id, before["created"]))

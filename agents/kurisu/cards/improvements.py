@@ -267,7 +267,7 @@ def _apply_note(cur: Any, row: Mapping[str, Any]) -> None:
             if aviso not in avisos:
                 avisos.append(aviso)
         if missing:
-            tools._insert_cards(cur, note_id, existing[0]["deck_id"], missing)  # noqa: SLF001
+            tools._insert_cards(cur, note_id, tools._home(existing[0]), missing)  # noqa: SLF001
     created = sorted({c["id"] for c in tools._note_cards(cur, note_id)} - had)  # noqa: SLF001
     _link_new_media(cur, note_id, note["fields"], fields)
     # O "antes" passa a ser o instante da aplicação: é para ele que o Desfazer volta.

@@ -432,11 +432,20 @@ def _ids(values: Any) -> list[int]:
     return sorted(set(values))
 
 
-def _lock(cur: Any, note_ids: list[int], extra_decks: list[int]) -> None:
-    """Travar na ordem do resto do módulo: baralhos → notas → cards."""
-    cur.execute("SELECT id FROM anki_decks WHERE id IN (SELECT deck_id FROM anki_cards WHERE note_id = ANY(%s))"
-                " OR id = ANY(%s) ORDER BY id FOR SHARE", (note_ids, extra_decks))
-    cur.execute("SELECT id FROM anki_notes WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (note_ids,))
+def _lock(cur: Any, note_ids: list[int], extra_decks: list[int], extra_types: list[int] | None = None) -> None:
+    """Travar na ordem do resto do módulo: baralhos → tipos de nota → notas → cards.
+
+    O tipo vem antes da nota porque quem edita um tipo trava o tipo e depois as notas dele.
+    """
+    cur.execute("SELECT id FROM anki_decks WHERE id IN (SELECT deck_id FROM anki_cards WHERE note_id = ANY(%s)"
+                " UNION SELECT orig_deck_id FROM anki_cards WHERE note_id = ANY(%s))"
+                " OR id = ANY(%s) ORDER BY id FOR SHARE", (note_ids, note_ids, extra_decks))
+    cur.execute("SELECT id FROM anki_notetypes WHERE id IN (SELECT notetype_id FROM anki_notes WHERE id = ANY(%s))"
+                " OR id = ANY(%s) ORDER BY id FOR SHARE", (note_ids, extra_types or []))
+    locked = {r["id"] for r in cur.fetchall()}
+    cur.execute("SELECT id, notetype_id FROM anki_notes WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (note_ids,))
+    if any(r["notetype_id"] not in locked for r in cur.fetchall()):
+        raise tools._Fail("O tipo de uma nota mudou agora há pouco; tente de novo.", "conflict")  # noqa: SLF001
     cur.execute("SELECT id FROM anki_cards WHERE note_id = ANY(%s) ORDER BY id FOR UPDATE", (note_ids,))
 
 
@@ -524,11 +533,6 @@ def _change_tags(cur: Any, notes: list[dict], add: Any, remove: Any) -> None:
     _write(cur, "anki_notes", changes)
 
 
-def _home(card: Mapping[str, Any]) -> int:
-    """Baralho de origem do card (o filtrado é só emprestado)."""
-    return card["orig_deck_id"] or card["deck_id"]
-
-
 def _create_cards(cur: Any, note_id: int, deck_id: int, ords: list[int]) -> None:
     """Criar os cards novos da nota, conferindo que o baralho ainda os aceita."""
     if ords:
@@ -567,7 +571,7 @@ def _find_replace(cur: Any, notes: list[dict], find: Any, replace: Any, field: A
         if cards:
             missing, deleted = tools._new_ords(cur, note["id"], notetype, note["fields"], fields)  # noqa: SLF001
             kept_deleted += deleted
-            _create_cards(cur, note["id"], _home(cards[0]), missing)
+            _create_cards(cur, note["id"], tools._home(cards[0]), missing)
     return [f"{kept_deleted} nota(s) têm um card apagado antes, que continua apagado."] if kept_deleted else []
 
 
@@ -615,7 +619,7 @@ def _change_notetype(cur: Any, notes: list[dict], notetype_id: Any, field_map: A
         gone = [c["id"] for c in cards if c["template_ord"] not in wanted]
         if len(gone) == len(cards) and not missing:
             raise tools._Fail(f"A nota {note['id']} ficaria sem nenhum card nesse tipo.")  # noqa: SLF001
-        _create_cards(cur, note["id"], _home(cards[0]), missing)
+        _create_cards(cur, note["id"], tools._home(cards[0]), missing)
         cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (gone,))
     return [f"{kept_deleted} nota(s) têm um card apagado antes, que continua apagado."] if kept_deleted else []
 
@@ -665,7 +669,10 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
                         .format(column), (selected,))
             probe = cur.fetchall()
             notes_touched = sorted({r["note_id"] for r in probe})
-            _lock(cur, notes_touched, [params["deck_id"]] if action == "move_deck" else [])
+            new_types = []
+            if action == "change_notetype":
+                new_types = [tools._int_between(params["notetype_id"], 1, 2**62, "Tipo de nota inválido.")]  # noqa: SLF001
+            _lock(cur, notes_touched, [params["deck_id"]] if action == "move_deck" else [], new_types)
             # Relidos já travados: o que foi apagado no meio do caminho fica de fora.
             cur.execute("SELECT * FROM anki_notes WHERE id = ANY(%s) AND deleted_at IS NULL ORDER BY id",
                         (notes_touched,))
@@ -748,7 +755,8 @@ def undo_bulk(revision_id: int) -> dict:
             cur.execute("SELECT note_id FROM anki_cards WHERE id = ANY(%s)", (card_ids,))
             note_ids = sorted({r["note_id"] for r in cur.fetchall()} | {int(i) for i in after["notes"]})
             old_decks = [v["deck_id"] for v in log["before_json"]["cards"].values() if "deck_id" in v]
-            _lock(cur, note_ids, old_decks)
+            old_types = [v["notetype_id"] for v in log["before_json"]["notes"].values() if "notetype_id" in v]
+            _lock(cur, note_ids, old_decks, old_types)
             cur.execute(find + " FOR UPDATE", (revision_id,))
             log = cur.fetchone()
             result = {"status": "ok", "duplicate": log["status"] == "reverted", "revision_id": revision_id,
@@ -775,7 +783,8 @@ def _revert(cur: Any, log: Mapping[str, Any], note_ids: list[int]) -> None:
                 raise changed
     for card_id in after["created"]:
         row = cards.get(card_id)
-        cur.execute("SELECT 1 FROM anki_revlog WHERE card_id = %s LIMIT 1", (card_id,))
+        # Revisão desfeita não conta como uso; a linha dela continua no histórico.
+        cur.execute("SELECT 1 FROM anki_revlog WHERE card_id = %s AND undone_at IS NULL LIMIT 1", (card_id,))
         if cur.fetchone() or row is None or row["deleted_at"] or row["reps"] or row["flag"] or row["queue"] != "new":
             raise changed
     orphans = structure_undo._orphans(cur)  # noqa: SLF001

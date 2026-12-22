@@ -303,7 +303,10 @@ def criar_deck_cards(nome: str, lang: str | None = None, descricao: str = "") ->
             return tools._err("Já existe um baralho com esse nome.")  # noqa: SLF001
         cur.execute(live_sql, (path,))
         had = {r["id"] for r in cur.fetchall()}
-        deck_id = tools._ensure_deck_path(cur, clean, None, lang)  # noqa: SLF001
+        try:
+            deck_id = tools._ensure_deck_path(cur, clean, None, lang)  # noqa: SLF001
+        except tools._Fail as fail:  # noqa: SLF001 (ancestral é um baralho filtrado; nada foi gravado)
+            return tools._err(fail.message, fail.status)  # noqa: SLF001
         row = tools._update_row(cur, "anki_decks", deck_id, {"lang": lang, "description_md": descricao or ""})  # noqa: SLF001
         cur.execute(live_sql, (path,))
         created = sorted({r["id"] for r in cur.fetchall()} - had)

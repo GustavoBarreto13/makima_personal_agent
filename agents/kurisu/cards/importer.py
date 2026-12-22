@@ -1255,7 +1255,12 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
             note_id, _, guid = notes[card["nid"]]
             did = card["odid"] if card["odid"] else card["did"]
             if did not in deck_ids:
-                deck_ids[did] = tools._ensure_deck_path(cur, collection.decks.get(did, "Importado"), None, None)  # noqa: SLF001
+                name = collection.decks.get(did, "Importado")
+                # Nome que já é de um baralho filtrado: importar ao lado, porque filtrado não recebe cards.
+                cur.execute("SELECT 1 FROM anki_decks WHERE is_filtered AND deleted_at IS NULL AND name = %s", (name.split("::")[0],))
+                if cur.fetchone():
+                    name = "Importado::" + name
+                deck_ids[did] = tools._ensure_deck_path(cur, name, None, None)  # noqa: SLF001
             deck_id = deck_ids[did]
             if deck_id not in counters:
                 cur.execute("SELECT COALESCE(MAX(due_order), 0) AS m FROM anki_cards WHERE deck_id = %s", (deck_id,))
