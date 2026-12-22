@@ -1,4 +1,4 @@
-.kc-review,.kc-decks {
+.kc-review,.kc-decks,.kc-editor {
   --ds-accent:var(--ds-star-deep);
   --ds-accent-deep:var(--ds-star-deep);
   color:var(--ds-ink-1);
@@ -68,12 +68,47 @@
 .kc-finish {margin:auto;text-align:center}
 .kc-finish svg {color:var(--ds-success);animation:ds-checkpop var(--ds-dur-medium) var(--ds-ease-out)}
 .kc-finish .ds-btn {margin:var(--ds-space-2)}
+/* ── editor de notas ── */
+.kc-write {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr);align-items:start}
+.kc-form {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr)}
+.kc-choices {display:grid;gap:var(--ds-space-3);grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+.kc-field {position:relative}
+.kc-field textarea {field-sizing:content;min-height:3.75rem;max-height:40vh}
+.kc-field textarea:lang(ja) {font-family:var(--ds-font-japanese)}
+.kc-field .ds-field>label {padding-right:var(--ds-space-8);min-height:var(--ds-space-6);display:flex;align-items:center}
+.kc-field>.ds-iconbtn {position:absolute;top:0;right:0;width:var(--ds-space-6);height:var(--ds-space-6);color:var(--ds-ink-3)}
+.kc-field>.ds-iconbtn[aria-pressed=true] {color:var(--ds-star-deep);background:var(--ds-warn-tint)}
+.kc-field>.ds-iconbtn[aria-pressed=true] svg {fill:currentColor}
+.kc-cloze {justify-self:start}
+.kc-more summary,.kc-look>summary {cursor:pointer;font-weight:600;padding-block:var(--ds-space-2)}
+.kc-more .kc-field+.kc-field {margin-top:var(--ds-space-4)}
+.kc-same {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-space-2);color:var(--ds-ink-1);background:var(--ds-warn-tint);border-radius:var(--ds-r-md);padding:var(--ds-space-3);margin:0}
+.kc-same p {flex:1 1 14rem;margin:0}
+.kc-save {display:flex;flex-wrap:wrap;gap:var(--ds-space-2)}
+.kc-remove {margin-left:auto}
+.kc-preview {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr)}
+.kc-paper {
+  display:grid;align-items:center;grid-template-columns:minmax(0,1fr);min-height:14rem;text-align:center;
+  background:var(--ds-card);color:var(--ds-ink-2);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-5);
+}
+.kc-paper iframe {display:block;width:100%;border:0;color:var(--ds-ink-1)}
+@media (min-width:1100px) {
+  .kc-write {grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+  .kc-look {position:sticky;top:0}
+}
 @media (max-width:639px) {
   .kc-review.ds-page {gap:var(--ds-space-3);min-height:calc(100dvh - var(--ds-space-6) - var(--ds-safe-bottom,0px))}
   .ds-app:has(.kc-review) .ds-content {padding-bottom:var(--ds-safe-bottom,0px)}
-  .ds-app:has(.kc-decks) .ds-fab {display:none}
+  .ds-app:has(.kc-decks,.kc-editor) .ds-fab {display:none}
   .kc-sheet,.kc-glass {padding:var(--ds-space-3)}
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
   .kc-controls .ds-seg button {padding-inline:var(--ds-space-2)}
+  .kc-cloze .ds-kbd {display:none}
+  /* Alvo de toque de 44 px sem afastar o rótulo do campo. */
+  .kc-field>.ds-iconbtn {width:44px;height:44px;top:calc(var(--ds-space-2) * -1)}
+  /* No editor o aviso desce do topo: embaixo ele cobriria o Salvar. */
+  .ds-app:has(.kc-editor) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
+  /* Salvar fica sempre à mão, acima da barra inferior. */
+  .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding:var(--ds-space-2);box-shadow:var(--ds-shadow-sm)}
 }

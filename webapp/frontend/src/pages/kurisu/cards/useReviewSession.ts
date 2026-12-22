@@ -2,36 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
 import { cardsApi, type Item, type Mode, type Preferences, type Review } from './api/cardsApi'
+import { exclusive as oneAtATime, forgetReviews, offerUndo, onUndone, settled, track, useUndo, type Action } from './undo'
 
-/** Uma ação já gravada: como revertê-la no servidor e o que atualizar na tela depois. */
-type Change = {
-  done: number // progresso do bloco no momento da ação
-  revert: () => Promise<unknown>
-  reviewed?: number // card avaliado, quando a ação é uma revisão
-  patch?: () => void // ajuste local que dispensa recarregar a fila
-}
 const message = 'Não foi possível salvar. Tente novamente.'
 const answeredElsewhere = 'Este card já foi respondido em outro lugar, está tudo certo. Vamos seguir com a fila atualizada.'
-
 const lostUndo = 'Este card já foi respondido em outro lugar, está tudo certo. A sua resposta anterior a ele não pode mais ser desfeita por aqui.'
-const changedElsewhere = 'Este card mudou em outro lugar, está tudo certo. Não dá mais para desfazer esta resposta por aqui.'
-const missingReview = 'Não dá mais para desfazer esta resposta, está tudo certo. Vamos seguir com a fila atualizada.'
-
-/** Diz se repetir o Desfazer não adianta: o card mudou, sumiu ou a ação já foi desfeita. */
-const isFinal = (err: unknown) => err instanceof ApiError && [400, 404, 409].includes(err.status)
 
 /** Diz se o servidor recusou a revisão porque o card já foi respondido em outra aba ou aparelho (HTTP 409). */
 const isConflict = (err: unknown) => err instanceof ApiError && err.status === 409
-
-// Gravações ainda sem resposta do servidor. Fica fora do componente porque a pessoa pode sair da
-// tela e voltar antes do fim: buscar a fila cedo demais traria o mesmo card e o gravaria duas vezes.
-let writes: Promise<unknown> = Promise.resolve()
-
-/** Registra uma gravação em andamento e a devolve sem mudanças. */
-function track<T>(write: Promise<T>) {
-  writes = Promise.allSettled([writes, write])
-  return write
-}
 
 export function useReviewSession(mode: Mode, deckId?: number) {
   const [items, setItems] = useState<Item[]>([])
@@ -40,13 +18,10 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   const [done, setDone] = useState(0)
   const [goal, setGoal] = useState(5)
   const [delta, setDelta] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [history, setHistory] = useState<Change[]>([]) // da ação mais antiga para a mais recente
-  const last = history.at(-1)
+  const { running: busy } = useUndo()
   const [pending, setPending] = useState<Review>()
   const [saving, setSaving] = useState(false)
-  const locked = useRef(false)
-  const notice = useRef<{ id: number; text: string; change: Change }>(undefined) // aviso com o Desfazer da última ação
+  const block = useRef(crypto.randomUUID()) // o progresso guardado em uma ação só vale para este bloco
   const warning = useRef<number | undefined>(undefined) // aviso de que algo não foi salvo
   const start = useRef(0)
   const progress = useRef(0) // progresso atual, para o Desfazer de um aviso criado antes de o bloco avançar
@@ -58,7 +33,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
     setStatus('loading')
     setDone(reached)
     try {
-      await writes
+      await settled()
       if (token !== generation.current) return
       const q = await cardsApi.queue(mode, deckId, 10)
       if (token !== generation.current) return
@@ -96,82 +71,28 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   }
 
   async function exclusive(task: () => Promise<void>) {
-    if (locked.current) return
-    locked.current = true
-    setBusy(true)
-    // Uma nova tentativa aposenta o aviso da anterior.
-    if (warning.current != null) dismissToast(warning.current)
-    try { await task() } catch { warning.current = toast(message) }
-    finally { locked.current = false; setBusy(false) }
-  }
-
-  /** Guarda a ação no histórico e mostra o aviso com Desfazer. */
-  function offer(text: string, change: Change) {
-    setHistory(old => [...old, change])
-    show(text, change)
-  }
-
-  /** Mostra o aviso com Desfazer, no lugar do anterior. */
-  function show(text: string, change: Change) {
-    hide()
-    notice.current = { id: toast(text, { undo: () => undo(change) }), text, change }
-  }
-  function hide() {
-    if (notice.current) dismissToast(notice.current.id)
-    notice.current = undefined
-  }
-
-  /**
-   * Tira do histórico as revisões de um card que mudou em outro aparelho. O servidor só desfaz a última
-   * revisão do card, e a daqui deixou de ser a última. As ações nos outros cards continuam desfazíveis.
-   */
-  function forget(cardId: number) {
-    setHistory(old => old.filter(c => c.reviewed !== cardId))
-    if (notice.current?.change.reviewed === cardId) hide()
-  }
-
-  /** Explica que a resposta foi recusada porque o card já foi respondido em outro aparelho. */
-  function conflict(cardId: number) {
-    const lost = history.some(c => c.reviewed === cardId)
-    forget(cardId)
-    toast(lost ? lostUndo : answeredElsewhere)
-  }
-
-  function undo(change = last) {
-    if (!change) return
-    if (locked.current) {
-      // Ainda gravando: quem chamou vai fechar este aviso, então mostramos outro igual para usar em seguida.
-      if (notice.current?.change === change) show(notice.current.text, change)
-      return
-    }
-    void exclusive(async () => {
-      let failure: unknown // recusa definitiva do servidor; vazio quando a ação foi desfeita
-      try { await track(change.revert()) }
-      catch (err) {
-        if (!isFinal(err)) {
-          // A ação segue no histórico, e o aviso oferece a nova tentativa mesmo para quem já saiu da tela.
-          show('Não foi possível desfazer. Tente novamente.', change)
-          return
-        }
-        failure = err
-      }
-      hide()
-      setHistory(old => old.filter(c => c !== change))
-      if (failure && change.reviewed === undefined) {
-        toast('Não dá mais para desfazer: o card mudou depois disso.')
-        return
-      }
-      if (isConflict(failure)) forget(change.reviewed!)
-      toast(!failure ? 'Desfeito.' : isConflict(failure) ? changedElsewhere : missingReview)
-      if (!reload.current) return
-      if (change.patch) return change.patch()
-      // A fila recarregada já reflete o que foi gravado; uma avaliação que falhou pode ser refeita nela.
-      setPending(undefined)
-      setDelta(0)
-      // Sem desfazer nada, o bloco continua de onde estava.
-      await reload.current(failure ? progress.current : change.done)
+    await oneAtATime(async () => {
+      // Uma nova tentativa aposenta o aviso da anterior.
+      if (warning.current != null) dismissToast(warning.current)
+      try { await task() } catch { warning.current = toast(message) }
     })
   }
+  const offer = (action: Action) => offerUndo({ ...action, block: { id: block.current, done } })
+
+  /** Explica que a resposta foi recusada porque o card já foi respondido em outro aparelho. */
+  const conflict = (cardId: number) => toast(forgetReviews(cardId) ? lostUndo : answeredElsewhere)
+
+  // O Desfazer mexe no servidor; aqui a tela acompanha.
+  useEffect(() => onUndone(async ({ review, flag, release, block: at }, refused) => {
+    if (!review && refused) return
+    if (flag) return setItems(old => old.map(i => i.card_id === flag.card_id ? { ...i, card: { ...i.card, flag: flag.flag } } : i))
+    if (!review && !release) return
+    // A fila recarregada já reflete o que foi gravado; uma avaliação que falhou pode ser refeita nela.
+    setPending(undefined)
+    setDelta(0)
+    // Sem desfazer nada neste bloco, ele continua de onde estava.
+    await reload.current?.(!refused && at?.id === block.current ? at.done : progress.current)
+  }), [])
 
   function rate(rating: number, animate: () => Promise<void>, restore: () => void) {
     if (!item || !rating || status !== 'ready') return
@@ -186,10 +107,10 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       // O card sai no mesmo instante do clique, enquanto a revisão é gravada no servidor.
       // Só avançamos quando os dois terminam, para nunca pular um card que não foi salvo.
       const [saved] = await Promise.allSettled([track(cardsApi.review(body)), animate()])
-      const change: Change = { done, reviewed: item.card_id, revert: () => cardsApi.undo(item.card_id, body.client_rev_id) }
+      const action: Action = { kind: 'review', text: 'Revisão registrada.', review: { card_id: item.card_id, client_rev_id: body.client_rev_id } }
       if (token !== generation.current) {
         // A pessoa já saiu desta tela, mas ainda precisa saber o resultado e poder desfazer.
-        if (saved.status === 'fulfilled') offer('Revisão registrada.', change)
+        if (saved.status === 'fulfilled') offer(action)
         else if (isConflict(saved.reason)) conflict(item.card_id)
         else toast('Não foi possível confirmar a última revisão. Se ela não foi salva, o card volta à fila.')
         return
@@ -210,7 +131,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       }
       const result = saved.value
       setPending(undefined)
-      offer('Revisão registrada.', change)
+      offer(action)
       const gain = Number(result.card.stability) - Number(item.card.stability)
       setDelta(gain > 0 ? Math.round(gain * 10) / 10 : 0)
       // Se o mesmo card ainda aparece adiante, ele passa a valer com o estado que o servidor acabou de devolver.
@@ -228,9 +149,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
         const flag = Number(key.slice(5))
         await track(cardsApi.flag(item.card_id, flag))
         setItems([{ ...item, card: { ...item.card, flag } }, ...items.slice(1)])
-        const before = item.card.flag
-        offer(flag ? 'Bandeira aplicada.' : 'Bandeira removida.', { done, revert: () => cardsApi.flag(item.card_id, before),
-          patch: () => setItems(old => old.map(i => i.card_id === item.card_id ? { ...i, card: { ...i.card, flag: before } } : i)) })
+        offer({ kind: 'flag', text: flag ? 'Bandeira aplicada.' : 'Bandeira removida.', flag: { card_id: item.card_id, flag: item.card.flag } })
         return
       }
       const note = key === '=' || key === '!'
@@ -238,11 +157,10 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       const result = await track(cardsApi[action](note ? 'notes' : 'cards', note ? item.note_id : item.card_id))
       // Na nota, devolvemos só os cards que esta ação mudou: um irmão guardado antes continua guardado.
       const ids = note ? result.affected_card_ids ?? [] : [item.card_id]
-      offer(action === 'bury' ? 'Guardado até amanhã.' : 'Suspensão aplicada.',
-        { done, revert: () => Promise.all(ids.map(id => cardsApi[action]('cards', id, false))) })
+      offer({ kind: action, text: action === 'bury' ? 'Guardado até amanhã.' : 'Suspensão aplicada.', release: ids })
       await reload.current?.(done)
     })
   }
-  return { items, item, status, prefs, configure, saving, done, goal, delta, busy, last, pending, undo, rate, manage,
+  return { items, item, status, prefs, configure, saving, done, goal, delta, busy, pending, rate, manage,
     retry: () => load(done), again: () => { setDelta(0); void load() } }
 }

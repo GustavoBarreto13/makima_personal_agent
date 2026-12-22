@@ -4,6 +4,8 @@ import { Button, EmptyState, ErrorState, Hero, LoadingState, Page, confirm, toas
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck } from './api/cardsApi'
 import { ImportDialog } from './ImportDialog'
+import { useUndo } from './undo'
+import { UndoButton } from './UndoButton'
 import './cards.css'
 
 interface Branch { deck?: Deck; count: number; children: Map<string, Branch> }
@@ -43,7 +45,9 @@ export default function DecksScreen() {
   const go = useNavigate()
   const [dialog, setDialog] = useState(false)
   const [saving, setSaving] = useState(false)
-  const { state, retry } = useLoad(() => Promise.all([cardsApi.decks(), cardsApi.recovery()]), [])
+  // Desfazer pelo aviso muda as contagens: a lista recarrega sem piscar.
+  const { last, undone } = useUndo()
+  const { state, retry } = useLoad(() => Promise.all([cardsApi.decks(), cardsApi.recovery()]), [undone])
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
   if (state.status === 'error') return <Page><ErrorState title="Não foi possível abrir os baralhos" onRetry={retry} /></Page>
   const [{ decks }, recovery] = state.data
@@ -63,7 +67,9 @@ export default function DecksScreen() {
     <Hero eyebrow="Kurisu · Flashcards" eyebrowIcon="cards" title="Meus baralhos" texture="none"
       meta="Um bloco de cada vez." actions={<>
         {!!decks.length && <Button variant="primary" icon="play" onClick={light}>Começar leve (5 cards)</Button>}
+        {!!decks.length && <Button icon="add" onClick={() => go('/kurisu/cards/novo')}>Novo card</Button>}
         <Button icon="import" onClick={() => setDialog(true)}>Importar</Button>
+        {last && <UndoButton hotkey />}
       </>} />
     {!decks.length ? <EmptyState icon="cards" title="Seu primeiro baralho" hint="Importe um arquivo do Anki ou uma tabela CSV ou TSV para começar." /> : <>
       {recovery.has_backlog && <section className="kc-glass">

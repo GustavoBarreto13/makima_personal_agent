@@ -44,6 +44,15 @@ describe('rotas do Caderno', () => {
     expect(hashFor({ view: 'graph', filter: { kind: 'all' }, graphFrom: 'a/b' })).toBe('grafo/a%2Fb')
   })
 
+  it('editor de cards: novo e nota (id inválido volta aos baralhos)', () => {
+    for (const editor of ['new', 42] as const) {
+      const r: Route = { view: 'cards', filter: { kind: 'all' }, editor }
+      expect(roundTrip(r)).toEqual(r)
+    }
+    expect(hashFor({ view: 'cards', filter: { kind: 'all' }, editor: 42 })).toBe('cards/nota/42')
+    expect(routeFromHash('#cards/nota/abc')).toEqual({ view: 'cards', filter: { kind: 'all' } })
+  })
+
   it('hash com escape quebrado não derruba a leitura', () => {
     expect(routeFromHash('#notas/pasta/%E0%A4%A').view).toBe('notes')
   })

@@ -15,6 +15,7 @@ import { useAudioQueue } from './useAudioQueue'
 import { AudioBar } from './AudioBar'
 import { useCardHotkeys } from './useCardHotkeys'
 import * as overdrive from './overdrive'
+import { __resetUndo } from './undo'
 
 const buttons = { '1': { label: '1 min', interval_days: 0 }, '3': { label: '4 dias', interval_days: 4 } }
 const item: Item = {
@@ -28,7 +29,7 @@ const queue: Queue = { items: [item], counts: {}, total_available: 1, show_inter
   sound_fx_enabled: false, two_button_mode: false, low_energy_batch_size: 5 }
 const deck = { id: 1, name: 'Pai::Filho', card_count: 3, learning_count: 1, new_count: 1, review_due_count: 1 }
 beforeAll(() => { mockLayoutApis(); mockMatchMedia(true) })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); __resetToasts() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); __resetToasts(); __resetUndo() })
 
 /** Faz o papel da ponte: avisa que o documento atual está pronto e devolve o canal que o app vai usar. */
 function connect(frame: HTMLIFrameElement, id = frame.srcdoc.match(/type:'ready',value:'([^']+)'/)?.[1]) {
@@ -63,6 +64,15 @@ it('isola o script importado, bloqueia conexões e valida origem, janela e tipo 
   send(frame.contentWindow, 'null', 'dentro')
   expect(onAnswer).toHaveBeenCalledWith('dentro')
   expect(screen.queryByText('Nota externa')).toBeNull()
+})
+
+it('segue o tema do trecho em que está, mesmo diferente do app', () => {
+  document.documentElement.dataset.dsTheme = 'dark'
+  try {
+    render(<div data-ds-theme="light"><CardStage item={item} html="a" lang={null} assets={new Map()} back={false}
+      onReplay={vi.fn()} onAnswer={vi.fn()} onReveal={vi.fn()} /></div>)
+    expect((screen.getByTitle('Frente do card') as HTMLIFrameElement).srcdoc).toContain('color-scheme:light')
+  } finally { delete document.documentElement.dataset.dsTheme }
 })
 
 it('substitui imagem e fonte por mídia local e mantém notas fora do documento', () => {
@@ -170,7 +180,7 @@ it('reproduz os áudios na ordem e aplica velocidade sem Canvas ou Web Audio', (
 
 it('mapeia colunas CSV antes de importar', async () => {
   vi.spyOn(cardsApi, 'preview').mockResolvedValue({ import_token: 'csv', kind: 'csv', expires_in_seconds: 60, columns: ['A', 'B'], rows: 2 })
-  vi.spyOn(cardsApi, 'notetypes').mockResolvedValue({ notetypes: [{ id: 5, name: 'Básico', fields: ['Frente', 'Verso'] }] })
+  vi.spyOn(cardsApi, 'notetypes').mockResolvedValue({ notetypes: [{ id: 5, name: 'Básico', kind: 'standard', lang: null, css: '', sort_field_idx: 0, templates: [], fields: [{ name: 'Frente' }, { name: 'Verso' }] }] })
   const commit = vi.spyOn(cardsApi, 'commit').mockResolvedValue({})
   render(<ImportDialog decks={[deck]} onClose={vi.fn()} onImported={vi.fn()} />)
   fireEvent.change(screen.getByLabelText(/Arquivo do Anki/), { target: { files: [new File(['A,B'], 'a.csv')] } })
@@ -450,7 +460,7 @@ it('explica o 409 mesmo para quem já saiu da revisão', async () => {
 
 const second: Item = { ...item, card_id: 8, note_id: 12 }
 const saved = { card: { ...item.card, reps: 2 }, leech: false, idempotent_replay: false }
-const undoButton = () => screen.getByText('Desfazer').closest('button')!
+const undoButton = () => screen.getByText(/^Desfazer(?! pelo aviso)/).closest('button')!
 /** Identificador enviado na revisão de número `n`: é ele que o Desfazer precisa repetir. */
 const revId = (review: { mock: { calls: [Review][] } }, n: number) => review.mock.calls[n][0].client_rev_id
 const undoEnabled = (on: boolean) => waitFor(() => expect(undoButton().disabled).toBe(!on))

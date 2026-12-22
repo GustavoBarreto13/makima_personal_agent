@@ -10,12 +10,31 @@ export interface Deck {
   new_count: number
   learning_count: number
   review_due_count: number
+  is_filtered?: boolean // baralho filtrado não recebe notas novas
 }
 export interface NoteType {
   id: number
   name: string
-  fields: (string | { name: string })[]
+  fields: { name: string; sticky?: boolean }[]
+  kind: string
+  lang: string | null
+  css: string
+  sort_field_idx: number // campo que identifica a nota e serve para achar duplicatas
+  templates: { ord: number; name: string; qfmt: string; afmt: string }[]
 }
+export interface Note {
+  id: number
+  notetype_id: number
+  fields: Record<string, string>
+  tags: string[]
+  kurisu_notes: string | null
+  version: string // texto opaco: volta como base_version ao salvar
+  cards: { id: number; deck_id: number; template_ord: number }[]
+}
+export type NewNote = { notetype_id: number; deck_id: number; fields: Record<string, string>; tags: string[]; client_op_id: string }
+/** `base_version` diferente da atual: 409 e nada é gravado. */
+export type NoteChanges = { fields?: Record<string, string>; tags?: string[]; deck_id?: number; base_version: string; client_op_id: string }
+export type Duplicate = { note_id: number; sort_field: string; deck_ids: number[]; deck_names: string[] }
 export interface Memory {
   queue: string
   stability: number | null
@@ -102,6 +121,18 @@ export const cardsApi = {
   override: (id: number, changes: { new_today?: number; reviews_today?: number }) => api.post(root + '/decks/' + id + '/override', changes),
   presets: () => api.get<{ presets: { id: number; name: string }[] }>(root + '/presets'),
   notetypes: () => api.get<{ notetypes: NoteType[] }>(root + '/notetypes'),
+  // Nas gravações com client_op_id, repetir o mesmo pedido devolve o resultado original sem gravar de novo.
+  stickyField: (id: number, field: string, sticky: boolean, client_op_id: string) =>
+    api.patch<{ duplicate: boolean; previous: boolean }>(root + '/notetypes/' + id + '/sticky', { field, sticky, client_op_id }),
+  note: (id: number) => api.get<{ note: Note }>(root + '/notes/' + id),
+  // note null: repetição de uma nota que já foi apagada.
+  createNote: (body: NewNote) => api.post<{ duplicate: boolean; note: Note | null; revision_id: number }>(root + '/notes', body),
+  // revision_id null: o servidor já estava assim e não gravou nada.
+  updateNote: (id: number, changes: NoteChanges) => api.patch<{ duplicate: boolean; note: Note | null; revision_id: number | null }>(root + '/notes/' + id, changes),
+  deleteNote: (id: number) => api.del<{ duplicate: boolean; note_id: number; cards: number; revision_id: number }>(root + '/notes/' + id),
+  undoNote: (revision_id: number) => api.post<{ note: Note | null }>(root + '/notes/undo', { revision_id }),
+  duplicates: (body: { notetype_id: number; fields: Record<string, string>; exclude_note_id?: number }) =>
+    api.post<{ duplicates: Duplicate[] }>(root + '/notes/duplicates', body),
   config: () => api.get<{ config: Preferences }>(root + '/config'),
   configure: (changes: Partial<Preferences>) => api.patch(root + '/config', changes),
   queue: (mode: Mode, deckId?: number, limit = 10) => {

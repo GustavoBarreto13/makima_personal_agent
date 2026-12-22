@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, SegmentedControl, Select, SettingRow, Sheet, TextReveal, Toggle, toast } from '../../../design'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, SegmentedControl, Select, SettingRow, Sheet, TextReveal, Toggle } from '../../../design'
 import type { Item, Mode } from './api/cardsApi'
 import { AudioBar } from './AudioBar'
 import { CardInfoDrawer } from './CardInfoDrawer'
 import { CardStage } from './CardStage'
 import { template, useMedia } from './media'
+import NoteEditorScreen from './NoteEditorScreen'
+import { undo, useUndo } from './undo'
+import { UndoButton } from './UndoButton'
 import { resetCard, resetTilt, reward, startTilt, tilt } from './overdrive'
 import { useAudioQueue } from './useAudioQueue'
 import { actions, useCardHotkeys } from './useCardHotkeys'
@@ -19,17 +22,34 @@ const SAVING_NOTICE_MS = 400 // abaixo disso o aviso só piscaria na tela
 export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: number }) {
   const navigate = useNavigate()
   const session = useReviewSession(mode, deckId)
-  const { status, item, last, busy, prefs, delta } = session
+  const { status, item, busy, prefs, delta } = session
   const media = useMedia(session.items)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [auto, setAuto] = useState<boolean>()
   const close = () => navigate('/kurisu/cards')
-  useCardHotkeys(status !== 'ready' && !!last && !busy, key => { if (key === 'ctrl+z') session.undo() })
+  // O editor abre por cima (?editar=<nota>), sem desmontar a revisão: o bloco e o Desfazer continuam de onde estavam.
+  const [params, setParams] = useSearchParams()
+  const editing = Number(params.get('editar')) || undefined
+  const edit = (id: number) => setParams({ editar: String(id) })
+  // Ao fechar o editor ou desfazer uma edição, a fila recarrega com o texto atual dos cards.
+  const { edits } = useUndo()
+  const seen = useRef({ editing, edits })
+  useEffect(() => {
+    const before = seen.current
+    if (editing || busy || session.pending || (before.editing === editing && before.edits === edits)) {
+      if (editing) seen.current = { editing, edits: before.edits }
+      return
+    }
+    seen.current = { editing, edits }
+    session.retry()
+  }, [editing, edits, busy, session])
+  if (editing) return <NoteEditorScreen key={editing} noteId={editing} onOpenNote={edit} />
   return <Page className="kc-review">
     <canvas ref={canvas} className="kc-particles" aria-hidden="true" />
     <div className="kc-row">
       <Button icon="left" variant="ghost" onClick={close}>Baralhos</Button>
-      <Button icon="undo" variant="ghost" disabled={!last || busy} onClick={() => session.undo()}>Desfazer</Button>
+      {/* Com um card na tela, o Ctrl+Z é dos atalhos da revisão. */}
+      <UndoButton hotkey={status !== 'ready'} />
     </div>
     {status === 'loading' && <LoadingState variant="stat" count={2} />}
     {status === 'error' && <ErrorState onRetry={session.retry} />}
@@ -40,16 +60,16 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
       <Button icon="check" variant="primary" onClick={close}>Encerrar</Button>
       <Button onClick={session.again}>Outro bloco</Button>
     </section>}
-    {status === 'ready' && item && <Active key={item.card_id + ':' + item.card.reps} item={item} session={session} media={media}
+    {status === 'ready' && item && <Active key={item.card_id + ':' + item.card.reps} item={item} session={session} media={media} edit={() => edit(item.note_id)}
       auto={auto ?? item.autoplay_audio} setAuto={setAuto}
       celebrate={(el, rating, playing) => reward(el, canvas.current, rating, session.done + 1 >= session.goal || session.items.length === 1,
         prefs.sound_fx_enabled && !playing)} />}
   </Page>
 }
 
-function Active({ session: s, item, media, auto, setAuto, celebrate }: {
+function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
   session: ReturnType<typeof useReviewSession>; item: Item; media: ReturnType<typeof useMedia>
-  auto: boolean; setAuto: (on: boolean) => void
+  auto: boolean; setAuto: (on: boolean) => void; edit: () => void
   celebrate: (el: HTMLElement | null, rating: number, playing: boolean) => Promise<void>
 }) {
   const [panel, setPanel] = useState<'info' | 'tools'>()
@@ -86,9 +106,9 @@ function Active({ session: s, item, media, auto, setAuto, celebrate }: {
     if (busy || (pending && key !== 'ctrl+z')) return
     setPanel(undefined)
     if (key === 'i') setPanel('info')
-    else if (key === 'e') toast('O editor de cards chega na fase 3.')
+    else if (key === 'e') edit()
     else if (key === 'r') audio.play()
-    else if (key === 'ctrl+z') s.undo()
+    else if (key === 'ctrl+z') void undo()
     else if (key === ' ' || key === 'enter') back ? rate(3) : reveal()
     else if (/^[1-4]$/.test(key)) {
       if (!binary || key === '1' || key === '3') rate(+key)

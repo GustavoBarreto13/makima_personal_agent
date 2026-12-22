@@ -5,7 +5,8 @@ export const actions = [
   ['i', 'Informações'], ['e', 'Editar'], ['r', 'Repetir áudio'],
 ] as const
 
-export function useCardHotkeys(enabled: boolean, run: (key: string) => void) {
+/** `undoOnly` escuta só o Ctrl+Z e deixa as outras teclas passarem. */
+export function useCardHotkeys(enabled: boolean, run: (key: string) => void, undoOnly = false) {
   useLayoutEffect(() => {
     if (!enabled) return
     function keydown(e: KeyboardEvent) {
@@ -15,6 +16,7 @@ export function useCardHotkeys(enabled: boolean, run: (key: string) => void) {
       if (target instanceof Element && (target.closest('input,textarea,select,[contenteditable=true]') ||
         ((key === ' ' || key === 'enter') && target.closest('button,summary,a')))) return
       const ctrl = e.ctrlKey || e.metaKey
+      if (undoOnly && !(ctrl && key === 'z')) return
       if (ctrl ? !/^[z1-7]$/.test(key) : !/^( |enter|[1-4ire@!=\-])$/.test(key)) return
       e.preventDefault()
       e.stopImmediatePropagation()
@@ -22,5 +24,5 @@ export function useCardHotkeys(enabled: boolean, run: (key: string) => void) {
     }
     window.addEventListener('keydown', keydown, true)
     return () => window.removeEventListener('keydown', keydown, true)
-  }, [enabled, run])
+  }, [enabled, run, undoOnly])
 }

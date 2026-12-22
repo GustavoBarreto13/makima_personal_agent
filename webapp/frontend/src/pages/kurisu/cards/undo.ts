@@ -1,0 +1,206 @@
+// Histórico único do Desfazer dos flashcards: respostas da revisão e ações do editor, na ordem em que aconteceram.
+import { useSyncExternalStore } from 'react'
+import { dismissToast, toast } from '../../../design'
+import { ApiError } from '../../../lib/api'
+import { cardsApi } from './api/cardsApi'
+import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
+
+/** Pino de um campo: o valor a gravar e o identificador do pedido, que se repete se a rede cair. */
+export interface Pin { typeId: number; field: string; sticky: boolean; client_op_id: string }
+
+const labels = {
+  create: 'Desfazer criação', update: 'Desfazer edição', delete: 'Desfazer exclusão', sticky: 'Desfazer pino', discard: 'Desfazer descarte',
+  review: 'Desfazer resposta', flag: 'Desfazer bandeira', bury: 'Desfazer enterrar', suspend: 'Desfazer suspensão',
+}
+/** Uma ação já feita e como revertê-la. Só dados, sem funções: precisa caber no sessionStorage. */
+export interface Action {
+  kind: keyof typeof labels
+  text: string // aviso mostrado junto do Desfazer
+  noteId?: number
+  revisions?: number[] // da mais antiga para a mais nova
+  pin?: Pin
+  form?: Form // texto do card criado, para devolver ao formulário
+  draft?: Draft // texto descartado
+  swapped?: boolean // texto que saiu do editor para outro voltar
+  review?: { card_id: number; client_rev_id: string }
+  flag?: { card_id: number; flag: number } // bandeira de antes
+  release?: number[] // cards a devolver à fila (enterrar e suspender)
+  block?: { id: string; done: number } // bloco de revisão e o progresso dele no momento da ação
+}
+export const undoLabel = (action?: Action) => action ? labels[action.kind] : 'Desfazer'
+
+// Fica fora dos componentes: fechar o editor ou sair da revisão não encerra o Desfazer.
+interface State { history: readonly Action[]; running: boolean; undone: number; edits: number }
+const KEY = 'makima:cards:undo'
+function stored(): Action[] {
+  try {
+    const list: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter(action => action?.kind in labels) : []
+  } catch { return [] }
+}
+/** Recarregar a página não tira o Desfazer. */
+function store(history: readonly Action[]) {
+  const write = (list: readonly Action[]) => sessionStorage.setItem(KEY, JSON.stringify(list))
+  try { write(history) } catch {
+    // Sem espaço, os textos ficam de fora: o essencial é poder desfazer o que foi gravado.
+    try { write(history.filter(a => !a.draft).map(action => ({ ...action, form: undefined }))) } catch { /* sem armazenamento, vale até recarregar */ }
+  }
+}
+const fresh = (): State => ({ history: stored(), running: false, undone: 0, edits: 0 })
+let state = fresh()
+let notice: { id: number; text: string; action: Action } | undefined
+const views = new Set<() => void>()
+type Listener = (action: Action, refused: boolean) => unknown
+const listeners = new Set<Listener>()
+
+function set(changes: Partial<State>) {
+  state = { ...state, ...changes }
+  if (changes.history) store(changes.history)
+  views.forEach(run => run())
+}
+function subscribe(run: () => void) {
+  views.add(run)
+  return () => { views.delete(run) }
+}
+
+// Gravações ainda sem resposta do servidor. A pessoa pode sair da revisão e voltar antes do fim: buscar a
+// fila cedo demais traria o mesmo card e o gravaria duas vezes.
+let writes: Promise<unknown> = Promise.resolve()
+/** Registra uma gravação em andamento e a devolve sem mudanças. */
+export function track<T>(write: Promise<T>) {
+  writes = Promise.allSettled([writes, write])
+  return write
+}
+/** Termina quando nenhuma gravação está em andamento. */
+export const settled = () => writes
+
+/** Uma tarefa por vez: responder um card e desfazer não se cruzam. Devolve false se outra está em andamento. */
+export async function exclusive(task: () => Promise<unknown>) {
+  if (state.running) return false
+  set({ running: true })
+  try { await task() } finally { set({ running: false }) }
+  return true
+}
+
+function hide() {
+  if (notice) dismissToast(notice.id)
+  notice = undefined
+}
+/** Mostra o aviso com Desfazer, no lugar do anterior. */
+function show(text: string, action: Action) {
+  hide()
+  notice = { id: toast(text, { undo: () => void undo(action) }), text, action }
+}
+
+/** Guarda a ação no histórico e oferece o Desfazer. */
+export function offerUndo(action: Action) {
+  set({ history: [...state.history, action] })
+  show(action.text, action)
+}
+
+function drop(gone: (action: Action) => boolean) {
+  if (notice && gone(notice.action)) hide()
+  set({ history: state.history.filter(action => !gone(action)) })
+}
+/**
+ * Tira do histórico as respostas de um card que mudou em outro aparelho: o servidor só desfaz a última do card, e
+ * a daqui deixou de ser. As outras ações continuam desfazíveis. Devolve se havia alguma.
+ */
+export function forgetReviews(cardId: number) {
+  const mine = (action: Action) => action.review?.card_id === cardId
+  const had = state.history.some(mine)
+  drop(mine)
+  return had
+}
+
+/** Respostas do servidor que não mudam ao repetir o pedido. */
+export const isFinal = (err: unknown): err is ApiError => err instanceof ApiError && err.status >= 400 && err.status < 500 && ![401, 403, 408, 429].includes(err.status)
+
+/** Da mais nova para a mais antiga. Repetir após queda de rede é seguro: a já desfeita responde 200. */
+export async function undoRevisions(revisions: readonly number[]) {
+  for (const id of [...revisions].reverse()) await cardsApi.undoNote(id)
+}
+async function revert({ kind, revisions, pin, review, flag, release, draft, noteId }: Action) {
+  if (revisions) await undoRevisions(revisions)
+  if (pin) await cardsApi.stickyField(pin.typeId, pin.field, pin.sticky, pin.client_op_id)
+  if (review) await cardsApi.undo(review.card_id, review.client_rev_id)
+  if (flag) await cardsApi.flag(flag.card_id, flag.flag)
+  if (release && (kind === 'bury' || kind === 'suspend')) await Promise.all(release.map(id => cardsApi[kind]('cards', id, false)))
+  // Pedidos em aberto são do editor, não do texto: os de um descarte antigo podem já ter terminado.
+  if (draft) writeDraft(noteId, { ...draft, pending: readDraft(noteId)?.pending ?? [] })
+}
+
+/** Por que o servidor recusou, sem culpa. */
+function refusal({ kind }: Action, err: ApiError) {
+  if (kind === 'review') return err.status === 409 ? 'Este card mudou em outro lugar, está tudo certo. Não dá mais para desfazer esta resposta por aqui.'
+    : 'Não dá mais para desfazer esta resposta, está tudo certo. Vamos seguir com a fila atualizada.'
+  if (kind === 'flag' || kind === 'bury' || kind === 'suspend') return 'Não dá mais para desfazer: o card mudou depois disso.'
+  return err.message.startsWith('HTTP') ? 'Esta nota mudou depois disso. Nada foi alterado.' : err.message
+}
+
+/** O texto que está no editor e sairia para outro voltar, como ação desfazível. */
+function typed({ noteId }: Action): Action | undefined {
+  const now = readDraft(noteId)
+  if (!now || equal(now.form, now.base)) return
+  return { kind: 'discard', text: 'O texto anterior voltou. O que estava no editor ficou guardado.', noteId, draft: now, swapped: true }
+}
+/**
+ * Guarda o texto que saiu do editor. Desfazer a troca é o próximo passo, mas desfazer essa volta não: o texto vai
+ * para o fim da fila, senão os dois se alternariam para sempre na frente das ações mais antigas.
+ */
+function keep(stash: Action, undone: Action) {
+  if (!undone.swapped) return offerUndo(stash)
+  const last = { ...stash, swapped: undefined }
+  set({ history: [last, ...state.history] })
+  show(last.text, last)
+}
+
+/** Desfaz a ação dada ou, sem argumento, a mais recente. */
+export async function undo(action = state.history.at(-1)) {
+  if (!action || !state.history.includes(action)) return
+  if (state.running) {
+    // Quem chamou vai fechar este aviso: mostramos outro igual para usar em seguida.
+    if (notice?.action === action) show(notice.text, action)
+    return
+  }
+  await exclusive(async () => {
+    const stash = action.draft && typed(action)
+    let failure: ApiError | undefined // recusa definitiva; vazio quando a ação foi desfeita
+    try { await track(revert(action)) } catch (err) {
+      // A ação segue no histórico, e o aviso oferece a nova tentativa mesmo para quem já saiu da tela.
+      if (!isFinal(err)) return show('Não foi possível desfazer. Tente novamente.', action)
+      failure = err
+    }
+    hide()
+    // Só esta ação sai do histórico: as anteriores continuam desfazíveis.
+    drop(a => a === action)
+    if (failure) {
+      if (action.review && failure.status === 409) forgetReviews(action.review.card_id)
+      toast(refusal(action, failure))
+    } else {
+      set({ undone: state.undone + 1, edits: state.edits + (action.revisions ? 1 : 0) })
+      if (stash) keep(stash, action)
+      else toast(action.draft ? 'Desfeito. O texto está no editor.' : 'Desfeito.')
+    }
+    await Promise.all([...listeners].map(run => run(action, !!failure)))
+  })
+}
+
+/** `undone` sobe a cada Desfazer concluído; `edits`, só quando o conteúdo de uma nota mudou. Use nas dependências de quem os mostra. */
+export function useUndo() {
+  const { history, ...rest } = useSyncExternalStore(subscribe, () => state)
+  return { last: history.at(-1), ...rest }
+}
+
+/** Avisa qual ação acabou de ser desfeita (ou recusada de vez). Devolve a função que encerra a inscrição. */
+export function onUndone(run: Listener) {
+  listeners.add(run)
+  return () => { listeners.delete(run) }
+}
+
+/** Só para testes: volta ao estado de uma página recém-carregada. */
+export function __resetUndo() {
+  state = fresh()
+  notice = undefined
+  writes = Promise.resolve()
+}

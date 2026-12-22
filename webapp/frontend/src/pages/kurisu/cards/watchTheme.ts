@@ -12,6 +12,9 @@ export function watchTheme(el: Element, onChange: () => void) {
   observer.observe(document.documentElement, options)
   const app = el.closest('.ds-app')
   if (app) observer.observe(app, options)
+  // Um trecho com tema próprio (a prévia do editor) também avisa quando muda.
+  const scope = el.closest('[data-ds-theme]')
+  if (scope) observer.observe(scope, options)
   return () => {
     scheme?.removeEventListener?.('change', onChange)
     observer.disconnect()

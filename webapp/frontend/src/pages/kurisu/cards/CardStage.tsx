@@ -64,8 +64,10 @@ type Theme = { ink: string; accent: string; good: string; font: string; size: st
 function readTheme(el: HTMLElement): Theme {
   const css = getComputedStyle(el)
   const token = (name: string) => css.getPropertyValue('--ds-' + name).trim()
+  // Vale o tema do trecho mais próximo: a prévia do editor pode estar clara com o app escuro.
+  const scope = el.closest<HTMLElement>('[data-ds-theme]')?.dataset.dsTheme
   return { ink: css.color, accent: token('star-deep'), good: token('success'), font: token('font-sans'),
-    size: token('text-card-term'), bodySize: token('text-2xl'), dark: css.colorScheme.includes('dark') || document.documentElement.dataset.dsTheme === 'dark' }
+    size: token('text-card-term'), bodySize: token('text-2xl'), dark: scope ? scope === 'dark' : css.colorScheme.includes('dark') }
 }
 
 /** Troca nomes de arquivos do Anki pelas mídias já baixadas, em url(...) e em <img src>. */

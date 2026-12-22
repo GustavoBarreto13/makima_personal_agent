@@ -587,7 +587,7 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 
 ### Kurisu — Flashcards (`src/pages/kurisu/cards/`)
 
-- O shell carrega `DecksScreen` em `/kurisu/cards` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
+- O shell carrega `DecksScreen` em `/kurisu/cards`, `NoteEditorScreen` em `novo` e `nota/<id>` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
 - A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação. As duas telas avisam que a ação não tem volta.
 - `CardStage` isola os modelos em iframe sem acesso à origem do app. A página obtém as mídias com autenticação. O iframe recebe dados locais e a ponte valida a janela e a origem opaca. Kurisu Notes fica fora do modelo.
 - Sem `<script>`, a virada troca a face pela ponte, no mesmo documento. Se uma das faces tem script, o `srcDoc` recarrega, porque repetir `const`/`let` de topo no mesmo documento dá erro.
@@ -596,7 +596,18 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - O verso e a fonte chegam ao iframe por um `MessageChannel` ligado ao documento atual. Se o iframe navegar para outra página, ela não recebe nada, e virar o card recarrega o documento.
 - Espaço ou Enter revela a resposta. As teclas de 1 a 4 avaliam, R repete o áudio e Ctrl+Z desfaz. O menu Ações reúne atalhos, bandeiras, intervalos e som. Uma tentativa de reenvio mantém o UUID e a avaliação originais.
 - Cada avaliação envia `expected_reps` (o `card.reps` que estava na tela). Um **409** indica que o card já foi respondido em outro lugar: o pedido é descartado, um toast avisa e a fila recarrega.
-- Avaliar, enterrar, suspender e marcar bandeira oferecem Desfazer no toast, no botão do topo e em Ctrl+Z, da ação mais recente para a mais antiga. Erro, 409, recarga da fila ou "Outro bloco" não apagam esse histórico; ao sair da tela, resta o toast da última ação. A exceção é o 409, ao responder ou ao desfazer: só as revisões daquele card saem do histórico (a daqui deixou de ser a última), a pessoa é avisada e a fila recarrega. Todo Desfazer de revisão envia `card_id` e o `client_rev_id` dela em `POST /review/undo`; se a rede cair, a nova tentativa repete o mesmo identificador (`duplicate: true` conta como sucesso). Desfazer durante uma gravação não faz nada e mantém o aviso.
+- Avaliar, enterrar, suspender e marcar bandeira oferecem Desfazer no toast, no botão do topo e em Ctrl+Z, da ação mais recente para a mais antiga. Erro, 409, recarga da fila ou "Outro bloco" não apagam esse histórico; sair da tela ou recarregar a página também não (ver `undo.ts`, abaixo). A exceção é o 409, ao responder ou ao desfazer: só as revisões daquele card saem do histórico (a daqui deixou de ser a última), a pessoa é avisada e a fila recarrega. Todo Desfazer de revisão envia `card_id` e o `client_rev_id` dela em `POST /review/undo`; se a rede cair, a nova tentativa repete o mesmo identificador (`duplicate: true` conta como sucesso). Desfazer durante uma gravação não faz nada e mantém o aviso.
+
+**Editor de notas (`NoteEditorScreen`, spec 089 T031, entrega A: sem mídia nem áudio)**
+
+- Rotas `/kurisu/cards/novo` e `/kurisu/cards/nota/<id>`. Na revisão ele abre por cima, em `?editar=<id>`, sem desmontar `ReviewScreen`: o progresso e o histórico do Desfazer continuam. Ao fechar, a fila recarrega.
+- `core/editor.ts` tem as regras puras: lacuna (`wrapCloze`), quebra de linha ↔ `<br>` (campo intocado mantém o HTML original), cards que a nota gera (`cardOrds`, espelho de `_card_ords`) e troca de tipo.
+- `noteWrites.ts` (`saveNote`) grava sem duplicar. Criar e editar levam `client_op_id`; editar leva também `base_version` e só o que mudou. Os pedidos em aberto são guardados antes do envio: sem resposta (ou com a página recarregada no meio), a nova tentativa os repete idênticos, e o que foi digitado depois entra em outro `PATCH`. O Desfazer reverte todas as revisões desse salvamento.
+- 409 ao salvar não grava nada: o texto fica, e **Recarregar nota** junta as duas versões (vale o que a pessoa mudou; o resto vem do servidor). Se o mesmo campo mudou nos dois lados, um aviso diz qual, antes de salvar. 400 e 422 mostram o que ajustar.
+- `undo.ts` é o histórico único do Desfazer dos flashcards: respostas, bandeira, enterrar e suspender da revisão, e criar, editar, apagar, pino e descarte do editor, na ordem em que aconteceram. Botão (`UndoButton`, que diz o que desfaz), Ctrl+Z e aviso pegam sempre a ação mais recente. São só dados em `sessionStorage` (`makima:cards:undo`): recarregar não perde nem a lista nem a ordem. Falha de rede mantém a ação para tentar de novo; recusa definitiva tira só aquela ação (409 em uma resposta tira as respostas daquele card) e explica. Se há texto novo no editor, desfazer um descarte troca os dois: o antigo volta e o novo fica guardado como ação desfazível (ao desfazer a própria troca, o que sai vai para o fim da fila, para não prender as ações mais antigas). Em Baralhos o botão aparece enquanto houver algo a desfazer.
+- Rascunho (`drafts.ts`) em `sessionStorage` (`makima:cards:draft:<new|id>`), com o pedido sem resposta junto. Ao reabrir, só o que a pessoa mudou se sobrepõe ao que está salvo.
+- `NotePreview` usa o `CardStage` (mesmo sandbox e CSP), com frente/verso e tema próprio por `data-ds-theme` no trecho. Fica aberta a partir de 900 px e recolhida abaixo disso.
+- Atalhos: Ctrl+Enter salva e Ctrl+Shift+C cria a lacuna, ambos com botão. Tipos de oclusão de imagem não aparecem para notas novas.
 
 ### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
 

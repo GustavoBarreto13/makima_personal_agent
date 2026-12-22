@@ -39,6 +39,7 @@ import './kurisu.css'
 // O grafo (desenho + disposição das forças) só carrega quando alguém abre a tela.
 const DecksScreen = lazy(() => import('./cards/DecksScreen'))
 const ReviewScreen = lazy(() => import('./cards/ReviewScreen'))
+const NoteEditorScreen = lazy(() => import('./cards/NoteEditorScreen'))
 const Graph = lazy(() => import('./screens/Graph'))
 
 // Cadastro da Kurisu no Design System (nome, retrato, arte padrão).
@@ -232,7 +233,8 @@ function KurisuApp() {
   const SCREENS: Record<ViewId, () => React.ReactElement> = {
     home: () => <Home />, notes: () => <Notes />, trash: () => <Trash />, stats: () => <Stats />,
     cards: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}>
-      {route.review ? <ReviewScreen key={sub} mode={route.review} deckId={route.deckId} /> : <DecksScreen />}
+      {route.review ? <ReviewScreen key={sub} mode={route.review} deckId={route.deckId} />
+        : route.editor ? <NoteEditorScreen key={sub} noteId={route.editor === 'new' ? undefined : route.editor} /> : <DecksScreen />}
     </Suspense>,
     graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
   }
@@ -280,6 +282,7 @@ function KurisuApp() {
             id: 'kurisu.listview', label: prefs.listView === 'titles' ? 'Lista com prévia' : 'Lista só com títulos', icon: 'list',
             keywords: 'compacta títulos prévia obsidian lista de notas', run: () => setPrefs({ listView: prefs.listView === 'titles' ? 'preview' : 'titles' }),
           },
+          { id: 'kurisu.card', label: 'Novo card', icon: 'cards', keywords: 'flashcard anki criar baralho nota cloze', run: () => goto({ view: 'cards', filter: ALL, editor: 'new' }) },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
         ]}
         preferences={

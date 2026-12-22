@@ -16,7 +16,7 @@ export function ImportDialog({ decks, onClose, onImported }: { decks: Deck[]; on
   const [tags, setTags] = useState(-1)
   const type = types.find(t => t.id === typeId)
   const csv = !!preview?.columns
-  const fields = type?.fields.map(f => typeof f === 'string' ? f : f.name) ?? []
+  const fields = type?.fields.map(f => f.name) ?? []
   const map = Object.fromEntries(fields.map((name, i) => [name, columns[name] ?? i]))
   const valid = !csv || (deck && typeId && fields.length && Object.values(map).every(i => i < (preview?.columns?.length ?? 0)))
 
