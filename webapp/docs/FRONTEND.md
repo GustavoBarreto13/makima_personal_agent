@@ -629,8 +629,15 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - `useBrowser` devolve `stale` enquanto as linhas na tela não são da busca atual (carregando, falha ou recusa). Elas continuam visíveis, mas não podem ser marcadas.
 - Trocar a busca ou o modo limpa a seleção e descarta a resposta de um "Selecionar todos" em andamento. Depois de cada mudança ou Desfazer, sai da seleção o que não está mais na busca.
 - Cada item escolhido guarda os cards dele que bateram com a busca, e a ação vai sempre por `card_ids`. Em Notas, os outros cards da nota não são movidos nem suspensos; Etiquetas e Apagar valem para a nota inteira.
-- `BulkModal` mostra o alcance antes de gravar. Mover, Etiquetas, Suspender e Reativar são um pedido só em `/browser/bulk` (a nova tentativa repete o `client_op_id`). **Bandeira e Apagar não existem em `/browser/bulk`**: vão item por item, até 200 por vez. O que falhou fica na janela para tentar de novo, e o que deu certo já tem Desfazer. O aviso conta só o que o servidor confirmou, e as tentativas da mesma janela somam em um só Desfazer.
-- No `undo.ts`, `bulk` guarda a revisão da ação inteira; `flags` e `deleted`, um valor por item. `lostBulk` e `lostNotes` são pedidos cuja resposta se perdeu: entram no histórico na hora (fechar a janela não tira o Desfazer), e desfazer repete o pedido para obter a revisão. No Desfazer item por item, o que mudou em outro lugar não prende os demais.
+- `BulkModal` mostra o alcance antes de gravar. Toda ação é um pedido só em `/browser/bulk`, até o teto do servidor (50 mil), e a nova tentativa repete o `client_op_id`. Apagar leva a nota inteira: a contagem vem da prévia da própria ação, e o botão espera por ela. Bandeira só no modo Cards.
+- No `undo.ts`, `bulk` guarda a revisão da ação inteira. `lostBulk` é o pedido cuja resposta se perdeu: entra no histórico na hora (fechar a janela não tira o Desfazer), e desfazer repete o pedido para obter a revisão.
+
+**Estudo personalizado (`FilteredDeckModal`, spec 089 T044)**
+
+- Abre em Baralhos por **Estudo personalizado** (criar) ou pelas opções de um baralho filtrado (reconstruir, esvaziar, apagar). Quatro origens: esquecidos, etiqueta, novos extras e busca; nome e limite ficam em Mais opções.
+- Reconstruir envia só o que mudou. Com mudanças na tela, Esvaziar e Apagar esperam.
+- As quatro ações passam por `cardsApi.filtered(FilteredCall)` e entram no `undo.ts` como passo de baralho (`/decks/undo`). Sem resposta, `lostDeck` guarda o pedido: repetir devolve a mesma revisão. Na criação, o nome sugerido congela entre as tentativas.
+- Na revisão, `item.reschedule === false` esconde os intervalos dos botões e mostra "Só treino".
 
 **Propostas da Kurisu (`ProposalsScreen` e `ProposalDiffModal`, spec 089 T036)**
 

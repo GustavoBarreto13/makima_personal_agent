@@ -5,7 +5,7 @@ import { getAgent } from '../../../design/core/agents'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type BrowserQuery, type Deck, type Row } from './api/cardsApi'
 import { BrowserFilters, BrowserSearch } from './BrowserSearch'
-import { BulkModal, ONE_BY_ONE, type BulkKind, type Pick, type Picked } from './BulkModal'
+import { BulkModal, type BulkKind, type Picked } from './BulkModal'
 import NoteEditorScreen from './NoteEditorScreen'
 import { isFinal, useUndo } from './undo'
 import { UndoButton } from './UndoButton'
@@ -25,22 +25,22 @@ const sorts: Record<string, [label: string, sort: BrowserQuery['sort'], order: B
 const states: Record<string, string> = { new: 'Novo', learn: 'Aprendendo', day_learn: 'Aprendendo', review: 'Em revisão', suspended: 'Suspenso', user_buried: 'Enterrado', sched_buried: 'Enterrado' }
 const count = (n: number, mode: BrowserQuery['mode']) => `${fmtNumber(n)} ${mode === 'notes' ? (n === 1 ? 'nota' : 'notas') : n === 1 ? 'card' : 'cards'}`
 const idOf = (row: Row) => 'card_id' in row ? row.card_id : row.note_id
-const pickOf = (row: Row): Pick => ({ note: row.note_id, cards: 'card_id' in row ? [row.card_id] : row.card_ids })
+const cardsOf = (row: Row) => 'card_id' in row ? [row.card_id] : row.card_ids
 /** Tudo que bate com a busca. Em Notas, cada nota traz só os cards dela que bateram. Para quando `live` diz que não interessa mais. */
-async function everything(query: BrowserQuery, total: number, live: () => boolean): Promise<{ picked: Picked; all: number }> {
-  if (query.mode === 'cards' && total > ONE_BY_ONE) {
+async function everything(query: BrowserQuery, live: () => boolean): Promise<{ picked: Picked; all: number }> {
+  if (query.mode === 'cards') {
     const { ids, total: all } = await cardsApi.browserIds(query)
-    return { picked: new Map(ids.map(id => [id, { cards: [id] }])), all }
+    return { picked: new Map(ids.map(id => [id, [id]])), all }
   }
-  const picked = new Map<number, Pick>()
+  const picked = new Map<number, number[]>()
   let cards = 0
   for (let offset = 0; ; offset += PICK_PAGE) {
     const { rows, total: all } = await cardsApi.browser({ ...query, limit: PICK_PAGE, offset })
     for (const row of rows) {
-      const pick = pickOf(row)
-      cards += pick.cards.length
+      const mine = cardsOf(row)
+      cards += mine.length
       if (cards > MAX_PICK) return { picked, all }
-      picked.set(idOf(row), pick)
+      picked.set(idOf(row), mine)
     }
     if (rows.length < PICK_PAGE || offset + PICK_PAGE >= all || !live()) return { picked, all }
   }
@@ -106,7 +106,7 @@ export default function BrowserScreen() {
     // Sempre por card: uma nota pode continuar na busca com menos cards.
     cardsApi.browserIds({ q, mode: 'cards', sort, order }).then(({ ids }) => {
       const here = new Set(ids)
-      if (live()) setPicked(old => new Map([...old].map(([id, p]) => [id, { ...p, cards: p.cards.filter(c => here.has(c)) }] as const).filter(([, p]) => p.cards.length)))
+      if (live()) setPicked(old => new Map([...old].map(([id, cards]) => [id, cards.filter(c => here.has(c))] as const).filter(([, cards]) => cards.length)))
     }).catch(() => { if (live()) setPicked(NONE) }).finally(() => { if (live()) setChecking(false) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp])
@@ -117,12 +117,12 @@ export default function BrowserScreen() {
     if (range && from !== undefined) {
       const rows = Array.from({ length: Math.abs(index - from) + 1 }, (_, i) => row(Math.min(index, from) + i))
       if (rows.every(r => r !== undefined)) {
-        rows.forEach(r => next.set(idOf(r), pickOf(r)))
+        rows.forEach(r => next.set(idOf(r), cardsOf(r)))
         return setPicked(next)
       }
       toast('Parte do intervalo ainda não carregou. Marquei só este.')
-      next.set(idOf(item), pickOf(item))
-    } else if (!next.delete(idOf(item))) next.set(idOf(item), pickOf(item))
+      next.set(idOf(item), cardsOf(item))
+    } else if (!next.delete(idOf(item))) next.set(idOf(item), cardsOf(item))
     setPicked(next)
   }
   async function pickAll() {
@@ -130,7 +130,7 @@ export default function BrowserScreen() {
     const live = () => mine === job.current
     setChecking(true)
     try {
-      const { picked: next, all } = await everything({ q, mode, sort, order }, total, live)
+      const { picked: next, all } = await everything({ q, mode, sort, order }, live)
       if (!live()) return
       setPicked(next)
       if (all > next.size) toast(`Selecionei os primeiros ${fmtNumber(next.size)}, o limite de uma vez.`)

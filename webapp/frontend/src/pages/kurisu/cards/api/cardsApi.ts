@@ -16,6 +16,10 @@ export interface Deck {
   review_due_count: number
   preset_id?: number // opções de estudo que ele usa
   is_filtered?: boolean // baralho filtrado não recebe notas novas
+  // Só em baralho filtrado: a busca que o enche, o máximo de cards e se responder muda as datas de revisão.
+  filter_query?: string | null
+  filter_limit?: number | null
+  filter_reschedule?: boolean
 }
 export interface NoteType {
   id: number
@@ -88,6 +92,7 @@ export interface Item {
   buttons_4: Buttons
   buttons_2: Buttons
   occlusion?: Occlusion | null
+  reschedule?: boolean // false: só treino, responder não muda as datas
 }
 export interface Preferences {
   two_button_mode: boolean
@@ -145,7 +150,17 @@ export type Row = CardRow | NoteRow
 /** Ações de card em `note_ids` valem para todos os cards das notas; `tags` vale sempre para a nota inteira. */
 export type BulkTarget = { card_ids: number[]; note_ids?: undefined } | { note_ids: number[]; card_ids?: undefined }
 export type BulkAction = { action: 'move_deck'; deck_id: number } | { action: 'tags'; add?: string[]; remove?: string[] } | { action: 'suspend'; suspended: boolean }
+  | { action: 'set_flag'; flag: number } | { action: 'delete' }
 export type BulkBody = BulkTarget & BulkAction & { approved: boolean; client_op_id?: string }
+export type Shortcut = 'forgotten' | 'tag' | 'extra_new'
+/** Baralho filtrado: enche com uma busca do navegador ou com um atalho. */
+export type NewFiltered = { name: string; limit: number; reschedule: boolean; client_op_id: string }
+  & ({ query: string } | { shortcut: Shortcut; deck_id?: number; tag?: string; days?: number })
+export type FilteredChanges = { query?: string; limit?: number; reschedule?: boolean }
+/** Ação em baralho filtrado, só com dados. Repetir a mesma ação devolve a revisão da primeira. */
+export type FilteredCall = { do: 'create'; body: NewFiltered } | { do: 'rebuild'; id: number; changes: FilteredChanges } | { do: 'empty' | 'delete'; id: number }
+/** `cards`: quantos estão no baralho. `returned`: quantos voltaram à origem. `revision_id` null: nada mudou. */
+export type FilteredDone = { duplicate: boolean; revision_id: number | null; cards?: number; returned?: number }
 export type Log = { reviewed_at: string; rating: number; interval_days?: number }
 
 const found = ({ q, mode, sort, order }: BrowserQuery, more: Record<string, string>) => root + '/browser?' + new URLSearchParams({ q, mode, sort, order, ...more })
@@ -182,7 +197,10 @@ export const cardsApi = {
   // Repetir o mesmo pedido devolve o mesmo revision_id (null: nada mudou).
   editDeck: (id: number, changes: { name?: string; preset_id?: number; lang?: string }) =>
     api.patch<{ deck: Deck; revision_id: number | null }>(root + '/decks/' + id, changes),
-  deleteDeck: (id: number) => api.del(root + '/decks/' + id),
+  deleteDeck: (id: number) => api.del<FilteredDone>(root + '/decks/' + id),
+  filtered: (call: FilteredCall): Promise<FilteredDone> => call.do === 'create' ? api.post(root + '/decks/filtered', call.body)
+    : call.do === 'delete' ? cardsApi.deleteDeck(call.id)
+    : api.post(root + '/decks/' + call.id + '/' + call.do, call.do === 'rebuild' ? call.changes : {}),
   override: (id: number, changes: { new_today?: number; reviews_today?: number }) => api.post(root + '/decks/' + id + '/override', changes),
   presets: () => api.get<{ presets: Preset[] }>(root + '/presets'),
   // Criar não devolve revision_id: o desfazer é apagar.
@@ -217,8 +235,8 @@ export const cardsApi = {
     api.get<{ total: number; rows: Row[] }>(found(query, { limit: String(limit), offset: String(offset) })),
   // Até 50 mil ids: `total` pode ser maior.
   browserIds: (query: BrowserQuery) => api.get<{ total: number; ids: number[] }>(found(query, { ids_only: 'true' })),
-  // Só conta o que seria afetado; nada é gravado.
-  bulkReach: (target: BulkTarget) => cardsApi.bulk({ ...target, action: 'suspend', suspended: true, approved: false }) as Promise<{ cards: number; notes: number }>,
+  // Só conta o que seria afetado; nada é gravado. Apagar alcança a nota inteira, por isso tem conta própria.
+  bulkReach: (target: BulkTarget, whole: boolean) => cardsApi.bulk({ ...target, ...(whole ? { action: 'delete' } : { action: 'suspend', suspended: true }), approved: false }) as Promise<{ cards: number; notes: number }>,
   // Aprovada, devolve revision_id (null: nada mudou). Repetir o mesmo client_op_id não aplica duas vezes.
   bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; avisos?: string[] }> => api.post(root + '/browser/bulk', body),
   undoBulk: (revision_id: number) => api.post(root + '/browser/bulk/undo', { revision_id }),

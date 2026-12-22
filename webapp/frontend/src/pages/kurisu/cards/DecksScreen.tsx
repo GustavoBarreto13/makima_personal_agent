@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, EmptyState, ErrorState, Hero, IconButton, LoadingState, Page, confirm, toast } from '../../../design'
+import { Button, EmptyState, ErrorState, Hero, IconButton, LoadingState, Page, confirm, pluralize, toast } from '../../../design'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck } from './api/cardsApi'
 import { DeckPresetModal } from './DeckPresetModal'
+import { FilteredDeckModal } from './FilteredDeckModal'
 import { ImportDialog } from './ImportDialog'
 import { useUndo } from './undo'
 import { UndoButton } from './UndoButton'
@@ -38,9 +39,10 @@ function Branches({ node, onOptions }: { node: Branch; onOptions: (deck: Deck) =
         <Button icon="cards" variant="ghost" onClick={() => navigate('/kurisu/cards/revisar/' + d.id)}>
           {child.children.size ? 'Revisar ' + name : name}
         </Button>
-        <small>{d.new_count} novos · {d.learning_count} aprendendo · {d.review_due_count} para revisar</small>
+        <small>{d.is_filtered ? `Filtrado · ${pluralize(d.card_count, 'card', 'cards')}${d.filter_reschedule === false ? ' · só treino' : ''}`
+          : `${d.new_count} novos · ${d.learning_count} aprendendo · ${d.review_due_count} para revisar`}</small>
       </div>
-      {!d.is_filtered && <IconButton icon="sliders" label={'Opções de ' + d.name.split('::').join(' / ')} onClick={() => onOptions(d)} />}
+      <IconButton icon="sliders" label={'Opções de ' + d.name.split('::').join(' / ')} onClick={() => onOptions(d)} />
     </div>
     return <li key={name}>{child.children.size ?
       <details><summary>{name} · {child.count} cards</summary>{row}<Branches node={child} onOptions={onOptions} /></details> : row}</li>
@@ -51,6 +53,7 @@ export default function DecksScreen() {
   const go = useNavigate()
   const [dialog, setDialog] = useState(false)
   const [options, setOptions] = useState<Deck>()
+  const [custom, setCustom] = useState(false)
   const [saving, setSaving] = useState(false)
   // Desfazer pelo aviso muda as contagens: a lista recarrega sem piscar.
   const { last, undone } = useUndo()
@@ -63,6 +66,7 @@ export default function DecksScreen() {
   if (!data && state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
   if (!data) return <Page><ErrorState title="Não foi possível abrir os baralhos" onRetry={retry} /></Page>
   const [{ decks }, recovery] = data
+  const changed = () => setChanges(n => n + 1)
   const light = () => go('/kurisu/cards/leve')
   const normal = () => go('/kurisu/cards/revisar')
   async function smooth() {
@@ -97,11 +101,13 @@ export default function DecksScreen() {
         <div className="kc-row"><h2>Baralhos</h2>{!recovery.has_backlog && <Button icon="play" onClick={normal}>Revisar todos</Button>}</div>
         <Branches node={tree(decks)} onOptions={setOptions} />
       </section>
-      <div className="kc-links"><Button variant="ghost" icon="search" onClick={() => go('/kurisu/cards/navegar')}>Buscar cards</Button>
+      <div className="kc-links"><Button variant="ghost" icon="filter" onClick={() => setCustom(true)}>Estudo personalizado</Button>
+        <Button variant="ghost" icon="search" onClick={() => go('/kurisu/cards/navegar')}>Buscar cards</Button>
         <Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button>
         <Button variant="ghost" icon="template" onClick={() => go('/kurisu/cards/modelos')}>Modelos de card</Button></div>
     </>}
-    {options && <DeckPresetModal deck={options} onClose={() => setOptions(undefined)} onSaved={() => setChanges(n => n + 1)} />}
+    {options && !options.is_filtered && <DeckPresetModal deck={options} onClose={() => setOptions(undefined)} onSaved={changed} />}
+    {(custom || options?.is_filtered) && <FilteredDeckModal deck={options} decks={decks} onClose={() => { setCustom(false); setOptions(undefined) }} onDone={changed} />}
     {dialog && <ImportDialog decks={decks} onClose={() => setDialog(false)} onImported={() => { setDialog(false); retry() }} />}
   </div></Page>
 }

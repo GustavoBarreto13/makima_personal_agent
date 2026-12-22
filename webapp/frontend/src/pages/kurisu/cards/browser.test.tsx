@@ -43,26 +43,23 @@ beforeEach(() => {
     return { total: ids.length, ids }
   })
   bulk = vi.spyOn(cardsApi, 'bulk').mockImplementation(async body => {
-    const hit = aimed(body)
+    const direct = aimed(body)
+    // Apagar vale para a nota inteira, mesmo com card_ids.
+    const hit = body.action === 'delete' ? db.filter(c => !c.gone && direct.some(d => d.note_id === c.note_id)) : direct
     if (!body.approved) return { cards: hit.length, notes: new Set(hit.map(c => c.note_id)).size, ignored: 0 } as never
     const known = ops.get(body.client_op_id!)
     if (known) return { revision_id: known, avisos: [] } as never
     const revision_id = commit(() => hit.forEach(c => {
       if (body.action === 'move_deck') Object.assign(c, { deck_id: body.deck_id, deck_name: 'Inglês' })
       if (body.action === 'suspend') c.queue = body.suspended ? 'suspended' : 'review'
+      if (body.action === 'set_flag') c.flag = body.flag
+      if (body.action === 'delete') db.filter(x => x.note_id === c.note_id).forEach(x => { x.gone = true })
       if (body.action === 'tags') db.filter(x => x.note_id === c.note_id).forEach(x => { x.tags = [...new Set([...x.tags, ...body.add ?? []])].filter(t => !body.remove?.includes(t)) })
     }))
     ops.set(body.client_op_id!, revision_id)
     return { revision_id, avisos: [] } as never
   }) as never
   vi.spyOn(cardsApi, 'undoBulk').mockImplementation(async id => { db = structuredClone(past.get(id)!) })
-  vi.spyOn(cardsApi, 'details').mockImplementation(async id => ({ card: structuredClone(db.find(c => c.card_id === id)!) as never }))
-  vi.spyOn(cardsApi, 'flag').mockImplementation(async (id, flag) => { db.find(c => c.card_id === id)!.flag = flag })
-  vi.spyOn(cardsApi, 'deleteNote').mockImplementation(async id => {
-    db.filter(c => c.note_id === id).forEach(c => { c.gone = true })
-    return { duplicate: false, note_id: id, cards: 1, revision_id: 1000 + id }
-  })
-  vi.spyOn(cardsApi, 'undoNote').mockImplementation(async rev => { db.filter(c => c.note_id === rev - 1000).forEach(c => { c.gone = false }); return { note: null } })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); __resetToasts(); __resetUndo() })
 
@@ -190,34 +187,37 @@ it('sinaliza e o Desfazer devolve a bandeira de cada um', async () => {
   expect(db.map(c => c.flag)).toEqual([0, 0, 0, 2])
 })
 
-it('apaga uma vez cada nota; o que falhou fica para tentar de novo, e tudo volta', async () => {
+const startDelete = () => { press('Mais ações'); fireEvent.click(screen.getByRole('menuitem', { name: 'Apagar' })) }
+const approved = () => bulk.mock.calls.map(c => c[0] as BulkBody).filter(b => b.approved)
+
+it('apagar conta a nota inteira antes, vai em um pedido só e volta com um Desfazer', async () => {
   open()
-  await screen.findByText('4 cards')
-  press('Selecionar todos')
-  await waitFor(() => expect(within(bar()!).getByText('4 cards')).toBeTruthy())
-  press('Mais ações'); fireEvent.click(screen.getByRole('menuitem', { name: 'Apagar' }))
-  vi.mocked(cardsApi.deleteNote).mockRejectedValueOnce(new TypeError('rede'))
+  await tick(/palavra 2/)
+  startDelete()
+  await (await dialog()).findByText(/^1 nota, com 2 cards\./)
+  expect(approved()).toHaveLength(0)
   await go('Apagar')
-  expect((await (await dialog()).findByRole('alert')).textContent).toMatch(/Falta 1/)
-  await go('Apagar')
-  await closed()
-  expect(cardsApi.deleteNote).toHaveBeenCalledTimes(4)
-  await screen.findByText('Nenhum card por aqui')
+  await screen.findByText('1 nota apagada, com 2 cards.')
+  expect(approved()).toHaveLength(1)
+  expect(approved()[0]).toMatchObject({ action: 'delete', card_ids: [2] })
+  expect(db.map(c => !!c.gone)).toEqual([false, true, true, false])
   await act(() => undo())
+  expect(cardsApi.undoBulk).toHaveBeenCalledTimes(1)
   expect(db.every(c => !c.gone)).toBe(true)
   await screen.findByText('4 cards')
 })
 
-it('Desfazer da exclusão: uma nota que mudou não prende as outras', async () => {
+it('sem a contagem, Apagar espera; contar de novo libera', async () => {
   open()
-  await tick(/palavra 1/); await tick(/palavra 4/)
-  press('Mais ações'); fireEvent.click(screen.getByRole('menuitem', { name: 'Apagar' }))
-  await go('Apagar')
-  await screen.findByText('2 notas apagadas.')
-  vi.mocked(cardsApi.undoNote).mockRejectedValueOnce(new ApiError('Mudou.', 409))
-  await act(() => undo())
-  await screen.findByText(/Desfeito, menos 1/)
-  expect(db.filter(c => c.gone)).toHaveLength(1)
+  await tick(/palavra 1/)
+  bulk.mockRejectedValueOnce(new TypeError('rede'))
+  startDelete()
+  const d = await dialog()
+  const retry = await d.findByRole('button', { name: 'Contar de novo' })
+  expect(d.getByRole<HTMLButtonElement>('button', { name: 'Apagar' }).disabled).toBe(true)
+  fireEvent.click(retry)
+  await d.findByText(/^1 nota, com 1 card\./)
+  expect(d.getByRole<HTMLButtonElement>('button', { name: 'Apagar' }).disabled).toBe(false)
 })
 
 it('Desfazer recusado explica, e a ação anterior continua desfazível', async () => {
@@ -256,10 +256,39 @@ it('com milhares de cards, só desenha os que cabem e busca por página', async 
   expect(list).toHaveBeenCalledTimes(1)
   press('Selecionar todos')
   await waitFor(() => expect(within(bar()!).getByText('20.000 cards')).toBeTruthy())
-  press('Mais ações'); fireEvent.click(screen.getByRole('menuitem', { name: 'Apagar' }))
-  const d = await dialog()
-  await d.findByText(/até 200/)
-  expect(d.getByRole<HTMLButtonElement>('button', { name: 'Apagar' }).disabled).toBe(true)
+})
+
+it('mais de 200: apaga tudo de uma vez, também depois de desmarcar alguns', async () => {
+  db = Array.from({ length: 300 }, (_, i) => card(i + 1))
+  open()
+  await screen.findByText('300 cards')
+  press('Selecionar todos')
+  await waitFor(() => expect(within(bar()!).getByText('300 cards')).toBeTruthy())
+  await tick('Selecionar palavra 1')
+  startDelete()
+  await (await dialog()).findByText(/^299 notas, com 299 cards\./)
+  await go('Apagar')
+  await screen.findByText('299 notas apagadas, com 299 cards.')
+  expect(approved()).toHaveLength(1)
+  expect(db.filter(c => !c.gone).map(c => c.card_id)).toEqual([1])
+  await act(() => undo())
+  expect(db.every(c => !c.gone)).toBe(true)
+})
+
+it('mais de 200: bandeira em um pedido só, e o Desfazer devolve a de cada um', async () => {
+  db = Array.from({ length: 300 }, (_, i) => card(i + 1, { flag: i % 3 }))
+  open()
+  await screen.findByText('300 cards')
+  press('Selecionar todos')
+  await waitFor(() => expect(within(bar()!).getByText('300 cards')).toBeTruthy())
+  press('Bandeira')
+  fireEvent.click((await dialog()).getByRole('button', { name: 'Sem bandeira' }))
+  await go('Aplicar')
+  await screen.findByText('Sem bandeira em 300 cards.')
+  expect(approved()).toHaveLength(1)
+  expect(approved()[0]).toMatchObject({ action: 'set_flag', flag: 0 })
+  await act(() => undo())
+  expect(db.map(c => c.flag)).toEqual(Array.from({ length: 300 }, (_, i) => i % 3))
 })
 
 it('Shift seleciona o intervalo; abrir o card mantém a seleção', async () => {
@@ -295,14 +324,15 @@ const search = (q: string) => { type(q); fireEvent.keyDown(box(), { key: 'Enter'
 const boxes = () => screen.getAllByRole<HTMLInputElement>('checkbox')
 const pickAllButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Selecionar todos' })
 
-it.each([['a lista', 150, 'browser'], ['os ids', 300, 'browserIds']] as const)('Selecionar todos atrasado não marca fora da busca nova (%s)', async (_, size, call) => {
-  db = Array.from({ length: size }, (_, i) => card(i + 1))
+it.each([['cards', 'browserIds'], ['notas', 'browser']] as const)('Selecionar todos atrasado não marca fora da busca nova (%s)', async (what, call) => {
+  db = Array.from({ length: 150 }, (_, i) => card(i + 1))
   open()
-  await screen.findByText(size + ' cards')
+  await screen.findByText('150 cards')
+  if (what === 'notas') { press('Notas'); await screen.findByText('150 notas') }
   const release = hold(vi.mocked(cardsApi[call]) as never)
   press('Selecionar todos')
   search('palavra 14')
-  await screen.findByText(/^1\d? cards$/)
+  await screen.findByText(/^1\d? (cards|notas)$/)
   await release()
   expect(bar()).toBeNull()
   expect(boxes().every(b => !b.checked && !b.disabled)).toBe(true)
@@ -311,7 +341,7 @@ it.each([['a lista', 150, 'browser'], ['os ids', 300, 'browserIds']] as const)('
 it('Limpar seleção cancela um Selecionar todos em andamento', async () => {
   open()
   await tick(/palavra 1/)
-  const release = hold(list)
+  const release = hold(vi.mocked(cardsApi.browserIds) as never)
   press('Selecionar todos')
   press('Limpar seleção')
   await release()
@@ -370,35 +400,6 @@ it('em Notas, Selecionar todos com muitas notas também leva só os cards da bus
   expect(db.filter(c => c.queue === 'suspended').every(c => c.card_id <= 1200)).toBe(true)
 })
 
-it('bandeira sem resposta: não conta como feita, e um só Desfazer devolve todas', async () => {
-  open()
-  await tick(/palavra 1/); await tick(/palavra 4/)
-  press('Bandeira')
-  fireEvent.click((await dialog()).getByRole('button', { name: 'Bandeira 5' }))
-  const real = vi.mocked(cardsApi.flag).getMockImplementation()!
-  // Card 1: gravou e a resposta se perdeu. Card 4: nem chegou.
-  vi.mocked(cardsApi.flag).mockImplementationOnce(async (id, flag) => { await real(id, flag); throw new TypeError('rede') }).mockRejectedValueOnce(new TypeError('rede'))
-  await go('Aplicar')
-  expect((await (await dialog()).findByRole('alert')).textContent).toMatch(/Faltam 2/)
-  expect(screen.queryByText(/Bandeira 5 em/)).toBeNull()
-  await go('Aplicar')
-  await screen.findByText('Bandeira 5 em 2 cards.')
-  await closed()
-  await act(() => undo())
-  expect(db.map(c => c.flag)).toEqual([0, 0, 0, 2])
-})
-
-it('bandeira com falha parcial conta só as confirmadas', async () => {
-  open()
-  await tick(/palavra 1/); await tick(/palavra 4/)
-  press('Bandeira')
-  fireEvent.click((await dialog()).getByRole('button', { name: 'Bandeira 5' }))
-  vi.mocked(cardsApi.flag).mockRejectedValueOnce(new TypeError('rede'))
-  await go('Aplicar')
-  await screen.findByText('Bandeira 5 em 1 card.')
-  expect((await (await dialog()).findByRole('alert')).textContent).toMatch(/Falta 1/)
-})
-
 it.each([['gravou', true], ['nem chegou', false]])('suspender sem resposta (%s) e Cancelar: o Desfazer continua valendo', async (_, saved) => {
   open()
   await tick(/palavra 1/)
@@ -416,17 +417,26 @@ it.each([['gravou', true], ['nem chegou', false]])('suspender sem resposta (%s) 
   await screen.findByText('Desfeito.')
 })
 
-it('apagar sem resposta e Cancelar: o Desfazer traz a nota de volta', async () => {
+it.each([['apagar', 'Desfazer exclusão'], ['bandeira', 'Desfazer bandeiras']])('%s sem resposta: repetir usa o mesmo pedido; Cancelar mantém o Desfazer', async (what, label) => {
   open()
-  await tick(/palavra 1/)
-  press('Mais ações'); fireEvent.click(screen.getByRole('menuitem', { name: 'Apagar' }))
-  const real = vi.mocked(cardsApi.deleteNote).getMockImplementation()!
-  vi.mocked(cardsApi.deleteNote).mockImplementationOnce(async id => { await real(id); throw new TypeError('rede') })
-  await go('Apagar')
+  await tick(/palavra 4/)
+  if (what === 'apagar') { startDelete(); await (await dialog()).findByText(/^1 nota/) }
+  else { press('Bandeira'); await (await dialog()).findByText(/1 card de/); fireEvent.click((await dialog()).getByRole('button', { name: 'Bandeira 5' })) }
+  const real = bulk.getMockImplementation() as (body: BulkBody) => Promise<unknown>
+  const lose = async (body: BulkBody) => { await real(body); throw new TypeError('rede') }
+  bulk.mockImplementationOnce(lose).mockImplementationOnce(lose)
+  const submit = what === 'apagar' ? 'Apagar' : 'Aplicar'
+  await go(submit)
   await (await dialog()).findByRole('alert')
+  await go(submit)
+  await waitFor(() => expect(approved()).toHaveLength(2))
+  await (await dialog()).findByRole('alert')
+  expect(approved()[1]).toEqual(approved()[0])
   await go('Cancelar')
   await closed()
-  expect(db[0].gone).toBe(true)
-  await act(() => undo())
-  expect(db[0].gone).toBe(false)
+  expect(what === 'apagar' ? db[3].gone : db[3].flag === 5).toBe(true)
+  press(label)
+  await screen.findByText('Desfeito.')
+  expect(db[3]).toMatchObject({ flag: 2 })
+  expect(!!db[3].gone).toBe(false)
 })

@@ -125,6 +125,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
         <span className="kc-counter">{s.done + 1} / {s.goal}</span></div>
       <div className="kc-meter" aria-label="Progresso do bloco">{Array.from({ length: s.goal }, (_, i) =>
         <i key={i} data-lit={i <= s.done} />)}</div>
+      {item.reschedule === false && <small className="kc-gain">Só treino: as datas de revisão não mudam.</small>}
       {s.delta > 0 && <small className="kc-gain">Estabilidade anterior +{s.delta} d</small>}
     </div>
     <div className="kc-controls">{modeControl}
@@ -154,7 +155,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
         (binary ? [1, 3] : [1, 2, 3, 4]).map(rating =>
           <Button key={rating} variant={rating === 3 ? 'primary' : 'default'} disabled={busy || saving} onClick={() => rate(rating)}>
             <span>{binary && rating === 3 ? 'Lembrei' : grades[rating - 1]}
-              {prefs.show_intervals_on_buttons && <small>{labels?.[rating]?.label}</small>}
+              {prefs.show_intervals_on_buttons && item.reschedule !== false && <small>{labels?.[rating]?.label}</small>}
             </span>
           </Button>)}
     </div>
