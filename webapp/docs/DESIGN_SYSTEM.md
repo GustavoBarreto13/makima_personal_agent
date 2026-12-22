@@ -90,6 +90,8 @@ Uso: `<AgentScope agent="nami">` ou `data-agent="nami"` (o `AppShell` já faz).
 
 **Tema global.** `claro / escuro / sistema` em `localStorage['makima-theme']`, aplicado como
 `data-ds-theme` no `<html>` (script inline no `index.html` evita o flash). Hook: `useTheme()`.
+O mesmo atributo em um elemento interno (`<div data-ds-theme="dark">`) muda só aquele trecho: serve a prévias,
+nunca a um tema próprio da página.
 **Nenhum shell legado muda** até ser migrado: cada um segue com o próprio `data-theme`.
 
 ## Esqueleto de página — `AppShell`

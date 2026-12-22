@@ -165,14 +165,17 @@ export interface TagInputProps {
   onChange: (tags: string[]) => void
   id?: string
   placeholder?: string
+  /** Mantém maiúsculas e minúsculas como digitadas (ex.: etiquetas do Anki, `JLPT::N5`). */
+  keepCase?: boolean
 }
 
 /** Campo de etiquetas: Enter ou vírgula adiciona, Backspace no campo vazio remove a última, e o X remove uma específica. */
-export function TagInput({ value, onChange, id, placeholder = 'Enter para adicionar' }: TagInputProps) {
+export function TagInput({ value, onChange, id, placeholder = 'Enter para adicionar', keepCase }: TagInputProps) {
   const [draft, setDraft] = useState('')  // texto da tag que está sendo digitada
-  // Adiciona o rascunho: tira o # inicial, passa para minúsculas e ignora vazio ou repetido.
+  // Adiciona o rascunho: tira o # inicial, passa para minúsculas (salvo keepCase) e ignora vazio ou repetido.
   const add = () => {
-    const t = draft.trim().replace(/^#/, '').toLowerCase()
+    const text = draft.trim().replace(/^#/, '')
+    const t = keepCase ? text : text.toLowerCase()
     if (t && !value.includes(t)) onChange([...value, t])
     setDraft('')
   }

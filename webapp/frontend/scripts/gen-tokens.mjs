@@ -83,6 +83,21 @@ const accentDerived = [
   decl('accent-tint-2', 'oklch(var(--ds-accent-l) var(--ds-accent-c) var(--ds-accent-h) / var(--ds-accent-tint-2-a))'),
 ]
 
+// Valores do tema claro, repetidos no escopo [data-ds-theme="light"] para um trecho claro dentro do app escuro.
+const lightLines = [
+  decl('accent-l', light.l),
+  decl('accent-l-deep', light['l-deep']),
+  decl('accent-l-bright', light['l-bright']),
+  decl('accent-tint-a', '0.12'),
+  decl('accent-tint-2-a', '0.2'),
+  decl('on-accent', light.on),
+  ...colorLines(t.color.light),
+  ...chartLines(t.chart.light),
+  decl('chart-positive', t.chart.positive.light),
+  decl('chart-negative', t.chart.negative.light),
+  '  color-scheme: light;',
+]
+
 const darkLines = [
   decl('accent-l', dark.l),
   decl('accent-l-deep', dark['l-deep']),
@@ -108,10 +123,11 @@ const fontImport =
 const tokensCss =
   fontImport + header + '\n' +
   block(':root', base) + '\n' +
-  block(':root,\n[data-agent]', accentDerived) + '\n' +
+  block(':root,\n[data-ds-theme],\n[data-agent]', accentDerived) + '\n' +
   '@media (prefers-color-scheme: dark) {\n' +
   block('  :root:not([data-ds-theme="light"])', darkLines.map((l) => '  ' + l)).replace(/^/gm, '') + '}\n\n' +
-  block(':root[data-ds-theme="dark"]', darkLines) + '\n' +
+  block('[data-ds-theme="dark"]', darkLines) + '\n' +
+  block('[data-ds-theme="light"]:not(:root)', lightLines) + '\n' +
   block('[data-ds-density="compact"]', densityCompact)
 
 // ── accents.css ──────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import { axe } from 'vitest-axe'
 import { mockLayoutApis, mockMatchMedia, setMockWidth, stripIds } from '../test-utils'
 import {
   AppShell, BackToMakima, Button, ConfirmHost, DataTable, DatePicker, EmptyState, ErrorState, Field, Heatmap, Input, LoadingState, ListPicker, MediaCard, Modal, PersonPicker,
-  QuickCapture, RateInput, Stars, StatsPage, Tabs, ToastHost, confirm, createCaptureParser, toast, undoLast, type PersonOption, type StatsPayload,
+  QuickCapture, RateInput, Stars, StatsPage, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type PersonOption, type StatsPayload,
 } from '../index'
 import { __resetToasts } from '../headless/toast'
 
@@ -626,5 +626,21 @@ describe('Largura do conteúdo (preferência global)', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Tela inteira' }))
     expect(container.querySelector('.ds-frame')!.getAttribute('data-ds-width')).toBe('full')
     expect(JSON.parse(localStorage.getItem('ds:prefs:appearance') ?? '{}').width).toBe('full')
+  })
+})
+
+describe('TagInput', () => {
+  it('guarda minúsculas por padrão e respeita a caixa com keepCase', () => {
+    const add = (keepCase?: boolean) => {
+      const onChange = vi.fn()
+      const view = render(<TagInput value={[]} onChange={onChange} keepCase={keepCase} />)
+      const input = view.container.querySelector('input')!
+      fireEvent.change(input, { target: { value: 'JLPT::N5' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      view.unmount()
+      return onChange.mock.calls[0][0]
+    }
+    expect(add()).toEqual(['jlpt::n5'])
+    expect(add(true)).toEqual(['JLPT::N5'])
   })
 })

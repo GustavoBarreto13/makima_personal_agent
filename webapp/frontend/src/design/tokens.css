@@ -178,6 +178,7 @@
 }
 
 :root,
+[data-ds-theme],
 [data-agent] {
   --ds-accent: oklch(calc(var(--ds-accent-l) + var(--ds-accent-ladj)) var(--ds-accent-c) var(--ds-accent-h));
   --ds-accent-deep: oklch(calc(var(--ds-accent-l-deep) + var(--ds-accent-ladj)) var(--ds-accent-c) var(--ds-accent-h));
@@ -279,7 +280,7 @@
 }
 }
 
-:root[data-ds-theme="dark"] {
+[data-ds-theme="dark"] {
   --ds-accent-l: 0.72;
   --ds-accent-l-deep: 0.82;
   --ds-accent-l-bright: 0.8;
@@ -368,6 +369,97 @@
   --ds-chart-positive: oklch(0.76 0.13 158);
   --ds-chart-negative: oklch(0.72 0.17 22);
   color-scheme: dark;
+}
+
+[data-ds-theme="light"]:not(:root) {
+  --ds-accent-l: 0.52;
+  --ds-accent-l-deep: 0.42;
+  --ds-accent-l-bright: 0.69;
+  --ds-accent-tint-a: 0.12;
+  --ds-accent-tint-2-a: 0.2;
+  --ds-on-accent: #fff;
+  --ds-paper: oklch(0.965 0.004 260);
+  --ds-paper-2: oklch(0.94 0.004 260);
+  --ds-card: oklch(1 0 0);
+  --ds-card-2: oklch(0.955 0.004 260);
+  --ds-mist: oklch(0.95 0.005 260);
+  --ds-ink-1: oklch(0.17 0.004 260);
+  --ds-ink-2: oklch(0.38 0.004 260);
+  --ds-ink-3: oklch(0.46 0.004 260);
+  --ds-ink-4: oklch(0.52 0.004 260);
+  --ds-line: oklch(0.89 0.004 260);
+  --ds-line-2: oklch(0.93 0.004 260);
+  --ds-danger: oklch(0.5 0.2 22);
+  --ds-warn: oklch(0.5 0.11 70);
+  --ds-info: oklch(0.5 0.13 245);
+  --ds-success: oklch(0.46 0.12 158);
+  --ds-danger-tint: oklch(0.5 0.2 22 / 0.13);
+  --ds-warn-tint: oklch(0.735 0.135 78 / 0.2);
+  --ds-info-tint: oklch(0.5 0.13 245 / 0.13);
+  --ds-success-tint: oklch(0.46 0.12 158 / 0.14);
+  --ds-star: oklch(0.78 0.15 82);
+  --ds-star-deep: oklch(0.52 0.12 70);
+  --ds-star-empty: oklch(0.88 0.004 260);
+  --ds-scrim: oklch(0.2 0.01 260 / 0.38);
+  --ds-glass-bg: oklch(1 0 0 / 0.56);
+  --ds-glass-border: oklch(1 0 0 / 0.55);
+  --ds-glass-hi: oklch(1 0 0 / 0.8);
+  --ds-glass-shadow: 0 10px 32px oklch(0.2 0.01 260 / 0.11);
+  --ds-shadow-sm: none;
+  --ds-shadow-md: 0 1px 2px oklch(0.2 0.01 260 / 0.05);
+  --ds-shadow-lg: 0 14px 38px oklch(0.2 0.01 260 / 0.14);
+  --ds-shadow-sheet: 0 1px 2px oklch(0.2 0.01 260 / 0.05), 0 10px 34px oklch(0.2 0.01 260 / 0.08);
+  --ds-on-danger: #ffffff;
+  --ds-white: #ffffff;
+  --ds-editor-nav-bg: oklch(0.24 0.008 260);
+  --ds-editor-nav-ink: oklch(0.86 0.006 260);
+  --ds-editor-nav-ink-2: oklch(0.68 0.006 260);
+  --ds-editor-nav-line: oklch(1 0 0 / 0.09);
+  --ds-editor-syntax: oklch(0.74 0.006 260);
+  --ds-editor-hl: oklch(0.92 0.12 95);
+  --ds-editor-tag-bg: oklch(0.93 0.006 260);
+  --ds-editor-tag-ink: oklch(0.42 0.01 260);
+  --ds-editor-ink-gray: oklch(0.5 0.01 260);
+  --ds-editor-bg-gray: oklch(0.95 0.003 260);
+  --ds-editor-ink-brown: oklch(0.5 0.06 50);
+  --ds-editor-bg-brown: oklch(0.95 0.018 50);
+  --ds-editor-ink-orange: oklch(0.5 0.14 55);
+  --ds-editor-bg-orange: oklch(0.95 0.04 55);
+  --ds-editor-ink-yellow: oklch(0.5 0.12 85);
+  --ds-editor-bg-yellow: oklch(0.95 0.036 85);
+  --ds-editor-ink-green: oklch(0.5 0.1 155);
+  --ds-editor-bg-green: oklch(0.95 0.03 155);
+  --ds-editor-ink-blue: oklch(0.5 0.1 240);
+  --ds-editor-bg-blue: oklch(0.95 0.03 240);
+  --ds-editor-ink-purple: oklch(0.5 0.13 305);
+  --ds-editor-bg-purple: oklch(0.95 0.039 305);
+  --ds-editor-ink-pink: oklch(0.5 0.14 350);
+  --ds-editor-bg-pink: oklch(0.95 0.04 350);
+  --ds-editor-ink-red: oklch(0.5 0.16 25);
+  --ds-editor-bg-red: oklch(0.95 0.04 25);
+  --ds-code-bg: oklch(0.955 0.005 260);
+  --ds-code-head-bg: oklch(0.925 0.006 260);
+  --ds-code-gutter: oklch(0.47 0.004 260);
+  --ds-code-line-hl: oklch(0.9 0.07 95 / 0.55);
+  --ds-code-ink: oklch(0.3 0.006 260);
+  --ds-code-keyword: oklch(0.46 0.17 305);
+  --ds-code-string: oklch(0.45 0.11 155);
+  --ds-code-number: oklch(0.48 0.14 55);
+  --ds-code-comment: oklch(0.5 0.01 260);
+  --ds-code-function: oklch(0.46 0.13 245);
+  --ds-code-type: oklch(0.46 0.1 195);
+  --ds-code-operator: oklch(0.42 0.01 260);
+  --ds-chart-1: oklch(0.55 0.17 262);
+  --ds-chart-2: oklch(0.58 0.15 160);
+  --ds-chart-3: oklch(0.62 0.16 52);
+  --ds-chart-4: oklch(0.56 0.2 12);
+  --ds-chart-5: oklch(0.55 0.17 310);
+  --ds-chart-6: oklch(0.58 0.12 200);
+  --ds-chart-7: oklch(0.6 0.13 100);
+  --ds-chart-8: oklch(0.5 0.03 260);
+  --ds-chart-positive: oklch(0.52 0.12 158);
+  --ds-chart-negative: oklch(0.55 0.2 22);
+  color-scheme: light;
 }
 
 [data-ds-density="compact"] {
