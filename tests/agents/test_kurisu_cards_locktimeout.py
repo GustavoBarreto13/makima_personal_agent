@@ -236,4 +236,4 @@ def test_reenvio_de_midia_orfa_antiga_renova_a_carencia(t, client):  # noqa: F81
     idade = run_select("SELECT created_at > NOW() - INTERVAL '1 minute' AS nova FROM anki_media WHERE filename = 'orfa.png'")
     assert "True" in str(idade), idade
     limpeza = maintenance.cleanup_media(None, approved=False)
-    assert "orfa.png" not in str(limpeza.get("removable", limpeza.get("filenames", ""))), limpeza
+    assert "orfa.png" not in [m["filename"] for m in limpeza["orphans"]], limpeza
