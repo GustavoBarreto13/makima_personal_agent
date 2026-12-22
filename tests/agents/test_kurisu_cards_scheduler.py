@@ -415,3 +415,12 @@ def test_quantos_cards_ha_para_hoje_respeita_o_limite_de_cada_baralho_e_do_pai()
     esperando = {1: (0, 0, 0), 2: (900, 2, 7), 3: (900, 0, 0), 4: (50, 1, 3)}
     # Pai: 5 novos menos 1 já visto = 4 (e não 3 + 4 dos filhos), mais 2 aprendendo e 7 revisões.
     assert sch.today_counts(decks, novos, revisoes, esperando) == {1: 13, 2: 12, 3: 4, 4: 4}
+
+
+def test_quantos_cards_ha_para_hoje_no_filho_respeita_o_que_sobrou_no_pai_e_no_avo():
+    """Se um filho gastou o limite do pai, o outro mostra zero, como a fila dele; o que o pai deixa passar limita o neto."""
+    decks = {1: deck(1, None, new_per_day=15, reviews_per_day=10), 2: deck(2, 1, new_per_day=15), 3: deck(3, 1, new_per_day=15),
+             4: deck(4, 3, new_per_day=15)}
+    esperando = {2: (50, 0, 0), 3: (0, 0, 0), 4: (50, 1, 30)}
+    novos, revisoes = sch.remaining_budgets(decks, {2: StudiedToday(new=15, reviews=4)}, TODAY)
+    assert sch.today_counts(decks, novos, revisoes, esperando) == {1: 7, 2: 0, 3: 7, 4: 7}

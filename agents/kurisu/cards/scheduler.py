@@ -508,6 +508,7 @@ def today_counts(
 ) -> dict[int, int]:
     """Contar quantos cards cada baralho (com os filhos) tem para hoje.
 
+    Um filho nunca mostra mais do que ainda cabe nos baralhos acima dele, como na fila.
     É só uma conta, sem montar a fila: irmãos que a fila esconderia (mesma nota) ainda entram no número.
 
     Args:
@@ -524,14 +525,20 @@ def today_counts(
         children.setdefault(deck.parent_id, []).append(deck.id)
 
     def total(deck_id: int) -> tuple[int, int, int]:
-        """Soma o baralho e os filhos; o limite do dia corta novos e revisões, nunca o aprendizado."""
+        """Soma o baralho e os filhos; o limite dele corta novos e revisões, nunca o aprendizado."""
         new, learn, review = waiting.get(deck_id, (0, 0, 0))
         for child in children.get(deck_id, []):
             more = total(child)
             new, learn, review = new + more[0], learn + more[1], review + more[2]
         return min(new, new_left.get(deck_id, 0)), learn, min(review, rev_left.get(deck_id, 0))
 
-    return {deck_id: sum(total(deck_id)) for deck_id in decks}
+    def shown(deck_id: int) -> int:
+        """O que aparece na linha do baralho: a soma dele, cortada também pelo que sobrou nos baralhos acima."""
+        new, learn, review = total(deck_id)
+        chain = deck_chain(deck_id, decks)
+        return min([new, *(new_left.get(d, 0) for d in chain)]) + learn + min([review, *(rev_left.get(d, 0) for d in chain)])
+
+    return {deck_id: shown(deck_id) for deck_id in decks}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
