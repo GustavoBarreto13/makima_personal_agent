@@ -1,5 +1,7 @@
 """Check Database e Check Media (spec 089, T046): relatório, correção só com aprovação e Desfazer."""
 
+import uuid
+
 import pytest
 
 from agents.db import run_dml
@@ -111,3 +113,46 @@ def test_maintenance_routes(t, m):
         assert client.post(f"{BASE}/maintenance/undo", json={"revision_id": 999999}).status_code == 404
     finally:
         app.dependency_overrides.pop(require_user, None)
+
+
+def test_repeating_maintenance_returns_same_revision(t, m):
+    from fastapi.testclient import TestClient
+
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    note = _note(t)
+    run_dml("UPDATE anki_cards SET queue = 'review', due_at = NULL WHERE id = %s", (_cid(note),))
+    orphan = _store("orfao.png")
+    app.dependency_overrides[require_user] = lambda: {"email": "teste@exemplo"}
+    try:
+        client = TestClient(app)
+        for url, extra in (("database/fix", {}), ("media/cleanup", {"filenames": [orphan]})):
+            body = {"approved": True, "client_op_id": str(uuid.uuid4()), **extra}
+            first = client.post(f"{BASE}/maintenance/{url}", json=body).json()
+            again = client.post(f"{BASE}/maintenance/{url}", json=body).json()
+            assert first["revision_id"] and first["duplicate"] is False, first
+            assert again == {**first, "duplicate": True}, again
+            # Depois do Desfazer, o pedido repetido não reaplica a ação.
+            assert m.undo_maintenance(first["revision_id"])["status"] == "ok"
+            assert client.post(f"{BASE}/maintenance/{url}", json=body).json() == {**first, "duplicate": True}
+        reused = client.post(f"{BASE}/maintenance/media/cleanup", json=body | {"filenames": None})
+        assert reused.status_code == 409, reused.text
+        bad = client.post(f"{BASE}/maintenance/database/fix", json={"approved": True, "client_op_id": "x"})
+        assert bad.status_code == 400, bad.text
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+    m.fix_database(approved=True)  # deixa o banco são
+
+
+def test_cors_exposes_download_headers_only_to_known_origins(t, m):
+    from fastapi.testclient import TestClient
+
+    from webapp.backend.main import app
+
+    client = TestClient(app)
+    ok = client.get("/api/healthz", headers={"Origin": "https://localhost"})
+    exposed = ok.headers["access-control-expose-headers"]
+    assert "X-Export-Warnings" in exposed and "Content-Disposition" in exposed
+    other = client.get("/api/healthz", headers={"Origin": "https://malicioso.example"})
+    assert "access-control-allow-origin" not in other.headers

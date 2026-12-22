@@ -161,6 +161,8 @@ app.add_middleware(
     allow_credentials=True,  # Permite enviar cookies (necessário para sessões OAuth)
     allow_methods=["*"],  # Permite todos os verbos HTTP (GET, POST, etc.)
     allow_headers=["*"],  # Permite todos os cabeçalhos HTTP
+    # Cabeçalhos da resposta que o JavaScript pode ler em outra origem (nome do arquivo e avisos da exportação).
+    expose_headers=["Content-Disposition", "X-Export-Warnings"],
 )
 
 

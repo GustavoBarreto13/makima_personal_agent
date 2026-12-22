@@ -861,6 +861,7 @@ def export_deck_json(deck_id: int) -> FileResponse:
 class FixBody(_Body):
     """Correção do banco: sem ``approved`` só mostra o que seria feito."""
     approved: StrictBool = False
+    client_op_id: Optional[str] = Field(None, max_length=64)  # UUID: repetir o pedido não aplica duas vezes
 
 
 class CleanupBody(FixBody):
@@ -882,7 +883,7 @@ def check_database() -> dict:
 @router.post("/maintenance/database/fix")
 def fix_database(body: FixBody) -> dict:
     """Corrigir os problemas encontrados (exige ``approved``)."""
-    return _check_result(maintenance.fix_database(body.approved))
+    return _check_result(maintenance.fix_database(body.approved, body.client_op_id))
 
 
 @router.get("/maintenance/media")
@@ -894,7 +895,7 @@ def check_media() -> dict:
 @router.post("/maintenance/media/cleanup")
 def cleanup_media(body: CleanupBody) -> dict:
     """Tirar do catálogo as mídias órfãs (exige ``approved``)."""
-    return _check_result(maintenance.cleanup_media(body.filenames, body.approved))
+    return _check_result(maintenance.cleanup_media(body.filenames, body.approved, body.client_op_id))
 
 
 @router.post("/maintenance/undo")

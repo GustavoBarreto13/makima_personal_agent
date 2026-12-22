@@ -118,19 +118,44 @@ def _current(cur: Any, table: str, item_id: int, columns: list[str]) -> dict | N
     return tools._ser(dict(row)) if row else None  # noqa: SLF001
 
 
-def fix_database(approved: bool = False) -> dict:
+def _replay(cur: Any, op_id: str | None, request: str) -> dict | None:
+    """Resposta já gravada para este ``client_op_id`` (``None`` se é um pedido novo).
+
+    Vale mesmo depois do Desfazer: reenviar o pedido antigo não pode aplicar a ação outra vez.
+    """
+    log = tools._find_op(cur, op_id, request) if op_id is not None else None  # noqa: SLF001
+    if not log:
+        return None
+    return {"status": "ok", "duplicate": True, **log["after_json"]["result"], "revision_id": log["id"]}
+
+
+def fix_database(approved: bool = False, client_op_id: str | None = None) -> dict:
     """Corrigir o que :func:`check_database` achou.
 
     Args:
         approved: ``False`` só devolve o relatório, sem escrever.
+        client_op_id: UUID do pedido. Repeti-lo devolve o mesmo ``revision_id`` sem gravar de novo.
 
     Returns:
-        ``{"status": "ok", "fixed", "issues", "revision_id"}``; sem aprovação, também ``approval_required``.
+        ``{"status": "ok", "fixed", "issues", "revision_id"}`` (aplicada: também ``duplicate``); sem aprovação,
+        ``approval_required``. ``status="conflict"`` se o UUID já foi usado em outro pedido.
     """
+    try:
+        return _fix_database(approved, client_op_id)
+    except tools._Fail as fail:  # noqa: SLF001
+        return tools._err(fail.message, fail.status)  # noqa: SLF001
+
+
+def _fix_database(approved: bool, client_op_id: str | None) -> dict:
+    """Corpo de :func:`fix_database`, numa transação só."""
+    op_id = tools._valid_op_id(client_op_id)  # noqa: SLF001
+    request = tools._fingerprint("maint_db")  # noqa: SLF001
     with tools._cursor() as cur:  # noqa: SLF001
         if approved is not True:
             return {"status": "ok", "approval_required": True, "fixed": 0, "revision_id": None,
                     "issues": _report(_diagnose(cur))}
+        if (done := _replay(cur, op_id, request)) is not None:
+            return done
         # Ordem de travas do módulo: baralhos → notas → cards; depois o diagnóstico é refeito já travado.
         cur.execute("SELECT id FROM anki_decks ORDER BY id FOR NO KEY UPDATE")
         found = _diagnose(cur)
@@ -157,9 +182,11 @@ def fix_database(approved: bool = False) -> dict:
             tools._update_row(cur, f"anki_{table}", item_id, values)  # noqa: SLF001
             changes.append({"table": table, "id": item_id, "before": before,
                             "after": _current(cur, table, item_id, list(values))})
+        result = {"fixed": len(changes), "issues": _report(found)}
         revision_id = tools._log_action(cur, "maint_db", {"changes": changes},  # noqa: SLF001
-                                        {"created_deck": recovery if created else None})
-        return {"status": "ok", "fixed": len(changes), "issues": _report(found), "revision_id": revision_id}
+                                        {"created_deck": recovery if created else None, "request": request,
+                                         "result": result}, op_id=op_id)
+        return {"status": "ok", "duplicate": False, **result, "revision_id": revision_id}
 
 
 # ── mídia ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -209,18 +236,25 @@ def check_media() -> dict:
 
 
 @tools._reject_nul  # noqa: SLF001
-def cleanup_media(filenames: list[str] | None = None, approved: bool = False) -> dict:
+def cleanup_media(filenames: list[str] | None = None, approved: bool = False,
+                  client_op_id: str | None = None) -> dict:
     """Tirar mídias órfãs do catálogo (o arquivo continua no bucket, para o Desfazer).
 
     Args:
         filenames: Quais órfãs remover; ``None`` = todas.
         approved: ``False`` só devolve o que seria removido.
+        client_op_id: UUID do pedido. Repeti-lo devolve o mesmo ``revision_id`` sem remover de novo.
 
     Returns:
-        ``{"status": "ok", "removed", "orphans", "revision_id"}`` ou erro se algum nome não é órfão.
+        ``{"status": "ok", "removed", "orphans", "revision_id"}`` (aplicada: também ``duplicate``), erro se algum
+        nome não é órfão ou ``status="conflict"`` se o UUID já foi usado em outro pedido.
     """
     try:
+        op_id = tools._valid_op_id(client_op_id)  # noqa: SLF001
+        request = tools._fingerprint("maint_media", None if filenames is None else sorted(filenames))  # noqa: SLF001
         with tools._cursor() as cur:  # noqa: SLF001
+            if approved is True and (done := _replay(cur, op_id, request)) is not None:
+                return done
             if approved is True:  # travar o catálogo impede que uma nota nova se ligue a um arquivo saindo
                 cur.execute("SELECT id FROM anki_media ORDER BY id FOR UPDATE")
             orphans = _media_state(cur)[0]
@@ -237,8 +271,10 @@ def cleanup_media(filenames: list[str] | None = None, approved: bool = False) ->
             links = [dict(r) for r in cur.fetchall()]
             cur.execute("DELETE FROM anki_media WHERE filename = ANY(%s) RETURNING *", (names,))
             rows = tools._ser([dict(r) for r in cur.fetchall()])  # noqa: SLF001
-            revision_id = tools._log_action(cur, "maint_media", {"media": rows, "links": links}, {})  # noqa: SLF001
-            return {"status": "ok", "removed": len(rows), "orphans": orphans, "revision_id": revision_id}
+            result = {"removed": len(rows), "orphans": orphans}
+            revision_id = tools._log_action(cur, "maint_media", {"media": rows, "links": links},  # noqa: SLF001
+                                            {"request": request, "result": result}, op_id=op_id)
+            return {"status": "ok", "duplicate": False, **result, "revision_id": revision_id}
     except tools._Fail as fail:  # noqa: SLF001
         return tools._err(fail.message, fail.status)  # noqa: SLF001
 

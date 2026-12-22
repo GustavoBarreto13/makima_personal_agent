@@ -1333,16 +1333,16 @@ Um filtrado **pega cards emprestados** (`deck_id` = filtrado, `orig_deck_id` = o
 | `GET /export/{deck_id}.csv` | Uma linha por nota: `guid, tipo, baralho, <campos>, Kurisu Notes, etiquetas` (`#separator:comma`, `#html:true`; célula que começaria fórmula ganha um espaço). |
 | `GET /export/{deck_id}.json` | `{version, media[], decks[], notetypes[], notes[], cards[], revlog[]}` (arquivos de mídia não vão junto). |
 
-Arquivo como anexo (`Content-Disposition`); cabeçalho `X-Export-Warnings` = quantas mídias citadas não foram encontradas. **404** baralho inexistente; **400** mídias acima do limite do pacote ou falha ao montar. Só leitura.
+Arquivo como anexo (`Content-Disposition`); cabeçalho `X-Export-Warnings` = quantas mídias citadas não foram encontradas (o CORS expõe os dois cabeçalhos às origens permitidas). **404** baralho inexistente; **400** mídias acima do limite do pacote ou falha ao montar. Só leitura.
 
 ### Check Database e Check Media (spec 089, T046)
 
 | Rota | Corpo → resposta |
 |------|------------------|
 | `GET /maintenance/database` | `{status, issues: [{code, message, count, ids}]}`. `code`: `card_in_deleted_deck`, `lent_inconsistent`, `card_of_deleted_note`, `card_without_due`, `note_without_cards`, `stale_search`. |
-| `POST /maintenance/database/fix` | `{approved?: bool}` → `{status, fixed, issues, revision_id}`; sem `approved: true` só relata (`approval_required: true`). Nada é apagado de verdade; cards sem casa vão para «Recuperados». |
+| `POST /maintenance/database/fix` | `{approved?: bool, client_op_id?: uuid}` → `{status, fixed, issues, revision_id, duplicate}`; sem `approved: true` só relata (`approval_required: true`, sem `duplicate`). Repetir o `client_op_id` devolve a mesma resposta com `duplicate: true` e não reaplica (nem depois do Desfazer). **400** UUID inválido; **409** UUID usado em outro pedido. Nada é apagado de verdade; cards sem casa vão para «Recuperados». |
 | `GET /maintenance/media` | `{status, orphans: [{filename, size_bytes, kind}], missing: [{filename}]}`. Órfã = nome ausente de notas (inclusive apagadas), modelos, descrições e histórico de Desfazer; `_*` nunca é órfã. |
-| `POST /maintenance/media/cleanup` | `{approved?: bool, filenames?: string[]}` → `{status, removed, orphans, revision_id}`; sem `approved` só relata. Sai do catálogo; o arquivo fica no bucket. **400** nome em uso. |
+| `POST /maintenance/media/cleanup` | `{approved?: bool, filenames?: string[], client_op_id?: uuid}` → `{status, removed, orphans, revision_id, duplicate}`; sem `approved` só relata. `client_op_id` como na correção do banco (**409** também se `filenames` mudar). Sai do catálogo; o arquivo fica no bucket. **400** nome em uso. |
 | `POST /maintenance/undo` | `{revision_id}` → `{status, duplicate, kept}` (`kept` = itens mudados depois, preservados). **404** ação inexistente; **409** nome de mídia reocupado. |
 
 ### Sync offline (T050)
