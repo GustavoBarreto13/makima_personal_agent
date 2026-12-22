@@ -31,6 +31,7 @@ from agents.journal import tools as T  # noqa: E402
 from agents.journal import tools_stats, toolset  # noqa: E402
 from agents.komi import tools as K  # noqa: E402
 from agents.kurisu import violet_context  # noqa: E402
+from notifications import store  # noqa: E402
 from notifications.kinds import get_kind  # noqa: E402
 from notifications.schema import ensure_schema  # noqa: E402
 from scheduler import notify_channels  # noqa: E402
@@ -506,13 +507,25 @@ def test_erro_numa_carta_nao_impede_as_outras(envio, monkeypatch):
     assert not _entregue(primeira)
 
 
-def test_script_sai_com_erro_so_quando_sobra_carta_sem_entregar(envio):
-    _vencida()
+def test_script_sai_com_erro_so_quando_sobra_carta_sem_entregar(envio, monkeypatch):
+    carta = _vencida()
     envio["ok"] = False
+    gravar = store.record
+
+    def central_fora(*args, **kwargs):
+        raise RuntimeError("central fora do ar")
+
+    # Nem push nem Central: o dono não tem como saber da carta, então o job falha.
+    monkeypatch.setattr(store, "record", central_fora)
     assert send_violet_letters.main() == 1
+    # Push falhou, mas o aviso está na Central: sem alerta diário, e a carta segue pendente.
+    monkeypatch.setattr(store, "record", gravar)
+    assert send_violet_letters.main() == 0
+    assert send_violet_letters.main() == 0
+    assert not _entregue(carta) and len(_avisos()) == 1
     envio["ok"] = True
     assert send_violet_letters.main() == 0
-    assert send_violet_letters.main() == 0
+    assert _entregue(carta)
 
 
 def test_job_registrado_todo_dia_as_8h():
