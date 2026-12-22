@@ -405,3 +405,13 @@ def test_monotonicidade_so_empata_no_teto_do_intervalo():
     c = review_card(1, days_ago=0, stability=300.0, difficulty=3.0)
     r = {k: sch.answer_card(c, k, NOW, PresetConfig(max_interval_days=40)).interval_days for k in (2, 3, 4)}
     assert r[2] <= r[3] <= r[4] <= 40
+
+
+def test_quantos_cards_ha_para_hoje_respeita_o_limite_de_cada_baralho_e_do_pai():
+    """O número de hoje soma os filhos, mas nunca passa do que o limite diário do pai deixa entrar."""
+    decks = {1: deck(1, None, new_per_day=5, reviews_per_day=100), 2: deck(2, 1, new_per_day=4), 3: deck(3, 1, new_per_day=4),
+             4: deck(4, None, new_per_day=0)}
+    novos, revisoes = sch.remaining_budgets(decks, {2: StudiedToday(new=1)}, TODAY)
+    esperando = {1: (0, 0, 0), 2: (900, 2, 7), 3: (900, 0, 0), 4: (50, 1, 3)}
+    # Pai: 5 novos menos 1 já visto = 4 (e não 3 + 4 dos filhos), mais 2 aprendendo e 7 revisões.
+    assert sch.today_counts(decks, novos, revisoes, esperando) == {1: 13, 2: 12, 3: 4, 4: 4}

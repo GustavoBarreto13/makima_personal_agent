@@ -607,7 +607,8 @@ def list_decks(now: datetime | None = None) -> dict:
         now: Instante de referência (padrão: agora).
 
     Returns:
-        ``{"status": "ok", "decks": [...]}`` ordenados por nome (a árvore sai da hierarquia ``::``).
+        ``{"status": "ok", "today_count", "decks": [...]}`` ordenados por nome (a árvore sai da hierarquia ``::``).
+        ``today_count`` é o que dá para estudar hoje: no topo, em todos os baralhos; em cada um, com os filhos dele.
     """
     moment = _now(now)
     with _cursor() as cur:
@@ -628,7 +629,10 @@ def list_decks(now: datetime | None = None) -> dict:
             """,
             (limit_at,),
         )
-        return {"status": "ok", "decks": _ser(cur.fetchall())}
+        rows = cur.fetchall()
+        today, total = _today_counts(cur, moment, rollover)
+        return {"status": "ok", "today_count": total,
+                "decks": _ser([{**row, "today_count": today.get(row["id"], 0)} for row in rows])}
 
 
 def get_deck(deck_id: int) -> dict:
@@ -2433,6 +2437,39 @@ def _studied_today(cur: Any, start: datetime, end: datetime) -> dict[int, sch.St
         {"start": start, "end": end},
     )
     return {r["deck_id"]: sch.StudiedToday(new=r["new_done"], reviews=r["reviews_done"]) for r in cur.fetchall()}
+
+
+def _today_counts(cur: Any, moment: datetime, rollover: int) -> tuple[dict[int, int], int]:
+    """Quantos cards há para hoje em cada baralho (com os filhos) e no total, dentro dos limites do dia."""
+    today = sch.study_day(moment, rollover)
+    start, end = sch.study_day_start(today, rollover), sch.next_rollover(moment, rollover)
+    # Um enterro que já venceu só é desfeito quando a fila abre (ver _unbury); aqui o card já conta na fila de origem.
+    cur.execute(
+        """
+        SELECT deck_id,
+               COUNT(*) FILTER (WHERE q = 'new')                                        AS new,
+               COUNT(*) FILTER (WHERE q IN ('learn', 'day_learn') AND due_at < %(end)s) AS learn,
+               COUNT(*) FILTER (WHERE q = 'review' AND due_at < %(end)s)                AS review,
+               COUNT(*) FILTER (WHERE q IN ('new', 'day_learn', 'review') OR (q = 'learn' AND due_at < %(end)s)) AS whole
+          FROM (SELECT deck_id, due_at,
+                       CASE WHEN (queue = 'sched_buried' AND (buried_until_day IS NULL OR buried_until_day <= %(today)s))
+                              OR (queue = 'user_buried' AND (buried_until_day IS NULL OR buried_until_day < %(today)s))
+                            THEN COALESCE(prev_queue, 'new') ELSE queue END AS q
+                  FROM anki_cards WHERE deleted_at IS NULL) c
+         GROUP BY deck_id
+        """,
+        {"end": end, "today": today},
+    )
+    rows = {r["deck_id"]: r for r in cur.fetchall()}
+    decks = _load_decks(cur)
+    new_left, rev_left = sch.remaining_budgets(decks, _studied_today(cur, start, end), today)
+    waiting = {d: (r["new"], r["learn"], r["review"]) for d, r in rows.items()}
+    counts = sch.today_counts(decks, new_left, rev_left, waiting)
+    total = sum(counts[d] for d, node in decks.items() if node.parent_id is None)
+    # Estudando o próprio baralho filtrado valem todos os cards dele, sem limite nem data (igual a get_queue).
+    cur.execute("SELECT id FROM anki_decks WHERE is_filtered AND deleted_at IS NULL")
+    counts.update({r["id"]: rows[r["id"]]["whole"] if r["id"] in rows else 0 for r in cur.fetchall()})
+    return counts, total
 
 
 def _unbury(cur: Any, today: date) -> int:

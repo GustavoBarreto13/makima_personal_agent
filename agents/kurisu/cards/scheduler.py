@@ -500,6 +500,40 @@ def remaining_budgets(
     return new_left, rev_left
 
 
+def today_counts(
+    decks: Mapping[int, DeckNode],
+    new_left: Mapping[int, int],
+    rev_left: Mapping[int, int],
+    waiting: Mapping[int, tuple[int, int, int]],
+) -> dict[int, int]:
+    """Contar quantos cards cada baralho (com os filhos) tem para hoje.
+
+    É só uma conta, sem montar a fila: irmãos que a fila esconderia (mesma nota) ainda entram no número.
+
+    Args:
+        decks: Mapa ``id -> DeckNode``.
+        new_left: Novos que ainda cabem hoje, de :func:`remaining_budgets`.
+        rev_left: Revisões que ainda cabem hoje, de :func:`remaining_budgets`.
+        waiting: Cards de cada baralho, sem os filhos: ``(novos, aprendendo, revisões)``.
+
+    Returns:
+        ``{deck_id: quantidade}``.
+    """
+    children: dict[int | None, list[int]] = {}
+    for deck in decks.values():
+        children.setdefault(deck.parent_id, []).append(deck.id)
+
+    def total(deck_id: int) -> tuple[int, int, int]:
+        """Soma o baralho e os filhos; o limite do dia corta novos e revisões, nunca o aprendizado."""
+        new, learn, review = waiting.get(deck_id, (0, 0, 0))
+        for child in children.get(deck_id, []):
+            more = total(child)
+            new, learn, review = new + more[0], learn + more[1], review + more[2]
+        return min(new, new_left.get(deck_id, 0)), learn, min(review, rev_left.get(deck_id, 0))
+
+    return {deck_id: sum(total(deck_id)) for deck_id in decks}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # FILA DE ESTUDO
 # ─────────────────────────────────────────────────────────────────────────────

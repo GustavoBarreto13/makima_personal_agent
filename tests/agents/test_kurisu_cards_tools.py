@@ -1271,3 +1271,23 @@ def test_deck_name_e_autoplay_vem_do_mesmo_snapshot_da_fila(t, monkeypatch):
     monkeypatch.undo()
     depois = t.get_queue(now=NOW)["items"][0]
     assert depois["deck_id"] == b["id"] and depois["deck_name"] == "Destino" and depois["autoplay_audio"] is False
+
+
+def test_baralhos_dizem_quantos_cards_ha_para_hoje_como_a_fila(t):
+    """O total de hoje bate com a fila de verdade: limite de novos, suspensos fora e enterro vencido de volta."""
+    from agents.db import run_dml
+
+    pai = t.create_deck("Pai")["deck"]["id"]
+    filho = t.create_deck("Pai::Filho")["deck"]["id"]
+    cards = [_nota(t, filho, frente=f"palavra {i}")[1]["id"] for i in range(20)]
+    run_dml("UPDATE anki_cards SET queue = 'review', due_at = %s WHERE id = ANY(%s)", (NOW, cards[:3]))
+    run_dml("UPDATE anki_cards SET queue = 'suspended', prev_queue = 'review', due_at = %s WHERE id = %s", (NOW, cards[0]))
+    run_dml("UPDATE anki_cards SET queue = 'user_buried', prev_queue = 'review', buried_until_day = '2026-12-20'"
+            " WHERE id = %s", (cards[1],))
+    lista = t.list_decks(now=NOW)
+    por_nome = {d["name"]: d["today_count"] for d in lista["decks"]}
+    fila = t.get_queue(now=NOW)["total_available"]
+    assert fila == 17  # 15 novos (limite do dia) e 2 revisões
+    assert por_nome == {"Pai": fila, "Pai::Filho": fila}
+    assert lista["today_count"] == fila
+    assert t.get_queue(deck_id=pai, now=NOW)["total_available"] == fila
