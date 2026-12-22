@@ -476,7 +476,7 @@ def test_toolset_expoe_as_tools_novas_sem_duplicar_nomes():
     assert {"create_transfer", "get_month_plan", "get_card_invoices", "get_accounts_overview"} <= set(names)
 
 
-app.dependency_overrides[require_user] = lambda: {"email": "t@example.com", "name": "T"}
+# O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 client = TestClient(app)
 R = "webapp.backend.routers.finances."
 

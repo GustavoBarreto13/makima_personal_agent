@@ -8,6 +8,8 @@ Execute com:
     pytest tests/test_finances_router.py -v
 """
 
+import os
+
 import pytest  # Framework de testes
 from unittest.mock import patch  # patch permite substituir funções por objetos simulados (mocks)
 from fastapi.testclient import TestClient  # Simula requisições HTTP à aplicação FastAPI
@@ -17,18 +19,12 @@ from webapp.backend.main import app
 from webapp.backend.deps import require_user
 
 
-# ─── Substituição (override) da autenticação para testes ─────────────────────
-# Em produção, require_user valida o cookie de sessão (itsdangerous).
-# Nos testes, substituímos por uma função que retorna um usuário fixo,
-# evitando a necessidade de um cookie real assinado.
-def _mock_user():
-    """Retornar um usuário de teste simulado (sem cookie real)."""
-    return {"email": "test@example.com", "name": "Test User"}
+# O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 
 
-# FastAPI permite sobrescrever dependências globalmente para testes.
-# Qualquer rota que usa Depends(require_user) receberá _mock_user() em vez disso.
-app.dependency_overrides[require_user] = _mock_user
+# O POST de transação consulta o banco mesmo com a tool simulada.
+requer_banco = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
+                                  reason="DATABASE_URL não definida — precisa de um banco descartável")
 
 
 # ─── Cliente de teste ─────────────────────────────────────────────────────────
@@ -45,19 +41,11 @@ def unauthenticated_client():
     """Retornar um TestClient sem a sobrescrição de autenticação.
 
     Usado para testar que rotas protegidas retornam 401 quando não autenticadas.
-    Restaura o override original após o teste.
     """
-    # Remove a sobrescrição de autenticação temporariamente
-    del app.dependency_overrides[require_user]
+    # Tira o login falso só neste teste; o fixture autouse do conftest restaura o estado depois.
+    app.dependency_overrides.pop(require_user, None)
 
-    # Cria um novo cliente sem override
-    unauth_client = TestClient(app, raise_server_exceptions=False)
-
-    # yield devolve o cliente para o teste e continua após o teste terminar
-    yield unauth_client
-
-    # Restaura a sobrescrição original para os testes seguintes
-    app.dependency_overrides[require_user] = _mock_user
+    yield TestClient(app, raise_server_exceptions=False)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -121,6 +109,7 @@ class TestTransactions:
             end_date="2026-06-30",
         )
 
+    @requer_banco
     @patch("webapp.backend.routers.finances.create_transaction")
     def test_post_transaction_success_returns_201(self, mock_create):
         """POST /transactions com dados válidos deve retornar 201 Created."""
@@ -149,6 +138,7 @@ class TestTransactions:
         assert data["status"] == "ok"
         assert data["id"] == "new-tx-uuid"
 
+    @requer_banco
     @patch("webapp.backend.routers.finances.create_transaction")
     def test_post_transaction_tool_error_returns_400(self, mock_create):
         """POST /transactions quando a tool retorna status:error deve retornar 400."""

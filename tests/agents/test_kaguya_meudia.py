@@ -11,6 +11,8 @@ Para rodar:
     .venv\\Scripts\\python -m pytest tests/agents/test_kaguya_meudia.py -v
 """
 
+import os
+
 import pytest
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -25,6 +27,9 @@ _HOJE = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
 _HOJE_STR = _HOJE.isoformat()
 _ONTEM_STR = (_HOJE - timedelta(days=1)).isoformat()
 _AMANHA_STR = (_HOJE + timedelta(days=1)).isoformat()
+
+pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
+                                reason="DATABASE_URL não definida — precisa de um banco descartável")
 
 
 @pytest.fixture()

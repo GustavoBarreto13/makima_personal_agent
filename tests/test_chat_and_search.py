@@ -15,7 +15,7 @@ from webapp.backend.deps import require_user
 from webapp.backend.main import app
 from webapp.backend.routers import chat as chat_router
 
-app.dependency_overrides[require_user] = lambda: {"email": "test@example.com", "name": "Test"}
+# O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 client = TestClient(app, raise_server_exceptions=True)
 
 

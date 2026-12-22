@@ -17,13 +17,7 @@ from webapp.backend.main import app
 from webapp.backend.deps import require_user
 
 
-# Autenticação: substitui require_user por um usuário fixo (sem cookie real).
-def _mock_user():
-    """Retorna um usuário de teste (evita exigir cookie assinado)."""
-    return {"email": "test@example.com", "name": "Test User"}
-
-
-app.dependency_overrides[require_user] = _mock_user
+# O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 client = TestClient(app, raise_server_exceptions=True)
 
 # Prefixo do router de tarefas (registrado em main.py).

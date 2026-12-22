@@ -121,7 +121,7 @@ if HAS_DB:
         "agents", "kaguya", "schema_tasks_pg.sql",
     )
     _TASK_TABLES = (
-        "kaguya_digest_itens habit_checkins habits task_filters task_tag_links task_tags task_contexts "
+        "kaguya_digest_itens task_activity habit_checkins habits task_filters task_tag_links task_tags task_contexts "
         "task_recurrences tasks task_columns task_projects task_project_groups"
     )
 

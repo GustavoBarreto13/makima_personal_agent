@@ -13,7 +13,7 @@ from webapp.backend.deps import require_user
 from webapp.backend.main import app
 from webapp.backend.universal_capture import parse_line
 
-app.dependency_overrides[require_user] = lambda: {"email": "test@example.com", "name": "Test"}
+# O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 client = TestClient(app, raise_server_exceptions=True)
 
 HOJE = date(2026, 11, 15)  # domingo
