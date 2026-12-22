@@ -150,7 +150,7 @@ for _nome in (
     "refletir", "resumo_dos_valores", "revisao_da_semana", "compromissos_de_valores",
     "fetch_recent_emails", "pick_backlog_game",
     # Flashcards (spec 089): o nome não começa com verbo de leitura, mas só consulta.
-    "inspecionar_notetype_cards", "estatisticas_cards",
+    "inspecionar_notetype_cards", "estatisticas_cards", "sugerir_cards_da_nota",
 ):
     ANNOTATION_OVERRIDES[_nome] = "read"
 

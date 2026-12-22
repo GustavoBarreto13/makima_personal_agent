@@ -277,6 +277,35 @@ def ler_melhoria_cards(batch_id: str) -> dict:
 _MAX_BATCH = 100
 
 
+def _create_deck_path(cur: Any, name: str, lang: str | None, batch_id: str | None = None) -> tuple[int, int | None]:
+    """Garantir o baralho na transação de quem chama, registrando o Desfazer do que nasceu agora.
+
+    Args:
+        cur: Cursor aberto.
+        name: Nome completo já validado.
+        lang: Idioma dos baralhos criados.
+        batch_id: Lote ao qual a revisão pertence (padrão: um lote próprio).
+
+    Returns:
+        ``(deck_id, revision_id)``; ``revision_id`` é ``None`` se tudo já existia.
+    """
+    parts = name.split("::")
+    path = ["::".join(parts[:depth]) for depth in range(1, len(parts) + 1)]
+    live_sql = "SELECT id FROM anki_decks WHERE name = ANY(%s) AND deleted_at IS NULL"
+    cur.execute(live_sql, (path,))
+    had = {r["id"] for r in cur.fetchall()}
+    deck_id = tools._ensure_deck_path(cur, name, None, lang)  # noqa: SLF001
+    cur.execute(live_sql, (path,))
+    created = sorted({r["id"] for r in cur.fetchall()} - had)
+    if not created:
+        return deck_id, None
+    cur.execute(
+        "INSERT INTO anki_note_revisions (batch_id, actor, reason, before_json, after_json, status, applied_at)"
+        " VALUES (COALESCE(%s::uuid, gen_random_uuid()), 'agent', 'deck_create', '{}', %s, 'applied', NOW())"
+        " RETURNING id", (batch_id, psycopg2.extras.Json({"decks": created})))
+    return deck_id, cur.fetchone()["id"]
+
+
 @improvements.checked
 @tools._reject_nul
 def criar_deck_cards(nome: str, lang: str | None = None, descricao: str = "") -> dict:
@@ -294,27 +323,16 @@ def criar_deck_cards(nome: str, lang: str | None = None, descricao: str = "") ->
         clean = tools._valid_deck_name(nome)  # noqa: SLF001
     except ValueError as exc:
         return tools._err(str(exc))  # noqa: SLF001
-    parts = clean.split("::")
-    path = ["::".join(parts[:depth]) for depth in range(1, len(parts) + 1)]
-    live_sql = "SELECT id FROM anki_decks WHERE name = ANY(%s) AND deleted_at IS NULL"
     with tools._cursor() as cur:  # noqa: SLF001
         cur.execute("SELECT 1 FROM anki_decks WHERE name = %s AND deleted_at IS NULL", (clean,))
         if cur.fetchone():
             return tools._err("Já existe um baralho com esse nome.")  # noqa: SLF001
-        cur.execute(live_sql, (path,))
-        had = {r["id"] for r in cur.fetchall()}
         try:
-            deck_id = tools._ensure_deck_path(cur, clean, None, lang)  # noqa: SLF001
+            deck_id, revision_id = _create_deck_path(cur, clean, lang)
         except tools._Fail as fail:  # noqa: SLF001 (ancestral é um baralho filtrado; nada foi gravado)
             return tools._err(fail.message, fail.status)  # noqa: SLF001
         row = tools._update_row(cur, "anki_decks", deck_id, {"lang": lang, "description_md": descricao or ""})  # noqa: SLF001
-        cur.execute(live_sql, (path,))
-        created = sorted({r["id"] for r in cur.fetchall()} - had)
-        cur.execute(
-            "INSERT INTO anki_note_revisions (batch_id, actor, reason, before_json, after_json, status, applied_at)"
-            " VALUES (gen_random_uuid(), 'agent', 'deck_create', '{}', %s, 'applied', NOW()) RETURNING id",
-            (psycopg2.extras.Json({"decks": created}),))
-        return {"status": "ok", "deck": tools._ser(row), "revision_id": cur.fetchone()["id"]}  # noqa: SLF001
+        return {"status": "ok", "deck": tools._ser(row), "revision_id": revision_id}  # noqa: SLF001
 
 
 def _audio_fields(notetype: dict, origem: str | None, destino: str | None) -> tuple[str, str]:
@@ -328,12 +346,13 @@ def _audio_fields(notetype: dict, origem: str | None, destino: str | None) -> tu
 
 
 def _create(notetype_id: int, deck_id: int, cards: list, gerar_audio: bool, origem: str | None, destino: str | None,
-            lang: str | None, voz: str | None, client_op_id: str | None) -> dict:
+            lang: str | None, voz: str | None, client_op_id: str | None, source_ref: dict | None = None) -> dict:
     """Criar uma ou várias notas numa só transação (tudo ou nada), registrando o Desfazer de cada uma."""
     for card in cards:
         if isinstance(card, dict) and card.get("campos") is not None:
             improvements._check_field_names(card["campos"])  # noqa: SLF001
-    request = tools._fingerprint("mcp_create", notetype_id, deck_id, cards, gerar_audio, origem, destino, lang, voz)  # noqa: SLF001
+    request = tools._fingerprint("mcp_create", notetype_id, deck_id, cards, gerar_audio, origem, destino, lang, voz,  # noqa: SLF001
+                                 *([source_ref] if source_ref else []))
     op = tools._valid_op_id(client_op_id)  # noqa: SLF001
 
     def replay(cur: Any) -> dict | None:
@@ -382,7 +401,7 @@ def _create(notetype_id: int, deck_id: int, cards: list, gerar_audio: bool, orig
             return found
         for position, (fields, tags, notes) in enumerate(prepared, 1):
             try:
-                note_id = tools._create_note(cur, notetype_id, fields, deck_id, tags, None, None, notes)  # noqa: SLF001
+                note_id = tools._create_note(cur, notetype_id, fields, deck_id, tags, None, source_ref, notes)  # noqa: SLF001
             except tools._Fail as fail:  # noqa: SLF001
                 raise tools._Fail(f"Card {position}: {fail.message} Nenhum card foi criado.", fail.status) from fail  # noqa: SLF001
             media.sync_note_media(cur, note_id, fields)
@@ -606,9 +625,50 @@ reabrir_melhoria_deck = improvements.reabrir_melhoria_deck
 propor_edicao_template = improvements.propor_edicao_template
 
 # Listas que o registry do MCP junta ao domínio ``kurisu``.
-CARDS_READ_TOOLS = [listar_decks_cards, inspecionar_notetype_cards, ler_deck_cards, buscar_cards, ler_card,
+def sugerir_cards_da_nota(note_id: str, limite: int = 5) -> dict:
+    """Propor flashcards a partir de uma nota do Caderno. NÃO grava nada.
+
+    Mostre as sugestões à pessoa e só crie (``criar_cards_da_nota``) depois do "pode criar".
+
+    Args:
+        note_id: ID da nota do Caderno (veja ``buscar_notas``).
+        limite: Quantos cards propor (1 a 10).
+
+    Returns:
+        ``{"status": "ok", "note_id", "note_title", "sugestoes": [{"frente", "verso"}]}`` ou erro.
+    """
+    from agents.kurisu.cards import bridges  # noqa: PLC0415 — bridges importa este módulo
+
+    return bridges.sugerir_cards_da_nota(note_id, limite)
+
+
+@improvements.checked
+def criar_cards_da_nota(note_id: str, deck_id: int, cards: list[dict], aprovado: bool = False,
+                        client_op_id: str | None = None) -> dict:
+    """Criar os cards aprovados de uma nota do Caderno, guardando de qual nota vieram.
+
+    Desfazer: ``desfazer_acao_cards(lote_id=...)``. Só envie ``aprovado=True`` com o "pode criar" da pessoa.
+
+    Args:
+        note_id: Nota de origem.
+        deck_id: Baralho.
+        cards: ``[{"frente": "...", "verso": "..."}]`` em texto puro (1 a 10).
+        aprovado: ``True`` apenas depois da aprovação explícita.
+        client_op_id: UUID do pedido; repetir não cria de novo.
+
+    Returns:
+        ``{"status": "ok", "duplicate", "lote_id", "note_ids", "revision_ids"}`` ou erro.
+    """
+    if aprovado is not True:
+        return tools._err("Mostre as sugestões e só crie com a aprovação da pessoa (aprovado=True).")  # noqa: SLF001
+    from agents.kurisu.cards import bridges  # noqa: PLC0415 — bridges importa este módulo
+
+    return bridges.criar_cards_da_nota(note_id, deck_id, cards, client_op_id)
+
+
+CARDS_READ_TOOLS = [sugerir_cards_da_nota, listar_decks_cards, inspecionar_notetype_cards, ler_deck_cards, buscar_cards, ler_card,
                     listar_leeches_cards, estatisticas_cards, listar_tipos_cards, listar_melhorias_cards,
                     ler_melhoria_cards]
-CARDS_WRITE_TOOLS = [criar_deck_cards, criar_card, criar_cards_em_lote, editar_card, suspender_card,
+CARDS_WRITE_TOOLS = [criar_cards_da_nota, criar_deck_cards, criar_card, criar_cards_em_lote, editar_card, suspender_card,
                      desfazer_acao_cards, melhorar_card, propor_melhoria_deck, aplicar_melhoria_deck,
                      desfazer_melhoria_deck, rejeitar_melhoria_deck, reabrir_melhoria_deck, propor_edicao_template]

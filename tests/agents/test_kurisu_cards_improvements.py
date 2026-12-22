@@ -396,7 +396,7 @@ def test_registry_expoe_escrita_com_as_anotacoes_certas(mcp):
     esperadas = {"criar_deck_cards", "criar_card", "criar_cards_em_lote", "editar_card", "suspender_card",
                  "melhorar_card", "propor_melhoria_deck", "aplicar_melhoria_deck", "desfazer_melhoria_deck",
                  "propor_edicao_template", "rejeitar_melhoria_deck", "reabrir_melhoria_deck", "desfazer_acao_cards"}
-    assert set(nomes) == esperadas
+    assert set(nomes) == esperadas | {"criar_cards_da_nota"}
     # Entram no host só com a variável ligada (ver tests/test_mcp_cards_write_flag.py).
     assert set(mcp.CARDS_WRITE_TOOLS) <= set(registry.cards_tools(write=True))
     assert all(registry.tool_annotations(n).readOnlyHint is False for n in nomes)

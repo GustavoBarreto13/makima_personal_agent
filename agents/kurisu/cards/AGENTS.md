@@ -6,6 +6,14 @@ Substituto completo do Anki (Desktop + AnkiDroid) dentro da **Kurisu**, com algo
 
 ---
 
+## Pontes que criam cards (`bridges.py` — T057/T058)
+
+- **Caderno → cards:** `sugerir_cards_da_nota` só propõe (IA); gravar exige aprovação (`criar_cards_da_nota`, `source_ref = {"domain": "kurisu_note", "id"}`). No MCP, sugerir é leitura e criar exige `KURISU_CARDS_MCP_WRITE=1` e `aprovado=True`.
+- **Tutor de inglês → card:** frase natural com áudio `edge-tts` na frente, explicação no verso, baralho padrão `Inglês::Tutor`, `source_ref = {"domain": "violet_bullet", "id", "analysis_id"}`. Um card vivo por correção. Só existe no router do webapp; `agents/journal/` não importa os cards.
+- **Desfazer:** `desfazer_ponte(lote_id, deck_revision_id)`.
+
+---
+
 ## Arquitetura
 
 - **Motores puros (sem banco, 100% testáveis e espelhados em TypeScript):**

@@ -78,6 +78,11 @@ exemplos, com a opção de ver o resto na tela de propostas do app. Recusou: `re
 
 Card difícil: ofereça uma reformulação pequena (dividir, mnemônico, áudio). É o card que precisa de ajuste.
 
+## Flashcards de uma nota do Caderno
+
+`sugerir_cards_da_nota(note_id)` só propõe. Mostre as sugestões e, com o "pode criar", chame
+`criar_cards_da_nota(note_id, deck_id, cards, aprovado=True)`: ela guarda de qual nota os cards vieram.
+
 ## Desfazer
 
 Toda escrita tem volta. Ao confirmar, diga em poucas palavras que dá para desfazer.
@@ -85,7 +90,7 @@ Toda escrita tem volta. Ao confirmar, diga em poucas palavras que dá para desfa
 | Feito com | Desfazer com |
 |---|---|
 | `criar_deck_cards`, `criar_card`, `editar_card` | `desfazer_acao_cards(revision_id=...)` |
-| `criar_cards_em_lote` | `desfazer_acao_cards(lote_id=...)` |
+| `criar_cards_em_lote`, `criar_cards_da_nota` | `desfazer_acao_cards(lote_id=...)` |
 | `melhorar_card`, `aplicar_melhoria_deck` | `desfazer_melhoria_deck(batch_id)` |
 | `suspender_card` | chamar de novo com os argumentos de `desfazer` |
 | `rejeitar_melhoria_deck` | `reabrir_melhoria_deck(batch_id)` |

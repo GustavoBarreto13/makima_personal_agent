@@ -23,7 +23,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, mo
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from agents.kurisu.cards import (browser, exporter, filtered, importer, improvements, maintenance, media,
+from agents.kurisu.cards import (bridges, browser, exporter, filtered, importer, improvements, maintenance, media,
                                  structure_undo, sync, tools)
 from webapp.backend.deps import require_user
 
@@ -926,3 +926,66 @@ async def media_upload(file: UploadFile = File(...)) -> dict:
 def media_tts(body: TtsBody) -> dict:
     """Gerar áudio neural (``edge-tts``) e devolver o ``[sound:...]``."""
     return _check_result(media.generate_tts(body.text, body.lang, body.voice))
+
+
+# ── pontes: Caderno → cards e Tutor → card ────────────────────────────────────────────────────────────────────
+
+class NoteSuggest(_Body):
+    """Pedir sugestões de flashcards de uma nota."""
+    model_config = ConfigDict(extra="forbid")
+    limite: int = Field(5, ge=1, le=bridges.MAX_SUGESTOES)
+
+
+class SuggestedCard(_Body):
+    """Um card aprovado (texto puro)."""
+    model_config = ConfigDict(extra="forbid")
+    frente: str = Field(..., min_length=1, max_length=2_000)
+    verso: str = Field(..., min_length=1, max_length=5_000)
+
+
+class NoteCards(_Body):
+    """Cards aprovados de uma nota do Caderno."""
+    model_config = ConfigDict(extra="forbid")
+    deck_id: int = Field(..., ge=1)
+    cards: list[SuggestedCard] = Field(..., min_length=1, max_length=bridges.MAX_SUGESTOES)
+    client_op_id: Optional[UUID] = None
+
+
+class TutorCard(_Body):
+    """Criar card da correção de inglês de um bullet."""
+    model_config = ConfigDict(extra="forbid")
+    bullet_id: int = Field(..., ge=1)
+    deck_id: Optional[int] = Field(None, ge=1)
+
+
+class BridgeUndo(_Body):
+    """Desfazer os cards de uma ponte."""
+    model_config = ConfigDict(extra="forbid")
+    lote_id: UUID
+    deck_revision_id: Optional[int] = Field(None, ge=1)
+
+
+@router.post("/bridges/note/{note_id}/suggest")
+def bridge_note_suggest(note_id: str, body: NoteSuggest) -> dict:
+    """Propor flashcards de uma nota do Caderno (não grava nada)."""
+    return _check_result(bridges.sugerir_cards_da_nota(note_id, body.limite))
+
+
+@router.post("/bridges/note/{note_id}/cards")
+def bridge_note_cards(note_id: str, body: NoteCards) -> dict:
+    """Criar os cards aprovados, com ``source_ref`` para a nota."""
+    return _check_result(bridges.criar_cards_da_nota(
+        note_id, body.deck_id, [c.model_dump() for c in body.cards],
+        str(body.client_op_id) if body.client_op_id else None))
+
+
+@router.post("/bridges/tutor")
+def bridge_tutor_card(body: TutorCard) -> dict:
+    """Criar um card (com áudio) da última correção de inglês do bullet."""
+    return _check_result(bridges.criar_card_do_tutor(body.bullet_id, body.deck_id))
+
+
+@router.post("/bridges/undo")
+def bridge_undo(body: BridgeUndo) -> dict:
+    """Desfazer os cards (e o baralho criado junto, se ficou vazio)."""
+    return _check_result(bridges.desfazer_ponte(str(body.lote_id), body.deck_revision_id))

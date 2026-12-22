@@ -1361,6 +1361,16 @@ Desfazer uma revisão enviada: `POST /review/undo` com o `client_rev_id` (a últ
 - `hours` = `{by_hour: [{hour 0–23, total, rate|null}], best_hour: int|null}` (relógio de São Paulo; `best_hour` exige 20+ respostas)
 - `calendar` = `[{date, count}]`, só dias com estudo nos últimos 365. Não há sequência nem dias perdidos.
 
+### Pontes: Caderno → cards e Tutor → card (T057/T058)
+
+| Rota | Corpo | Resposta |
+|---|---|---|
+| `POST /bridges/note/{note_id}/suggest` | `{limite?: 1..10 = 5}` | `{status, note_id, note_title, sugestoes: [{frente, verso}]}` — **não grava** |
+| `POST /bridges/note/{note_id}/cards` | `{deck_id, cards: [{frente, verso}] (1..10, texto puro), client_op_id?: uuid}` | `{status, duplicate, lote_id, note_ids, revision_ids}` |
+| `POST /bridges/tutor` | `{bullet_id, deck_id?}` (sem `deck_id`: `Inglês::Tutor`) | `{status, duplicate, note_id, lote_id, deck_revision_id, avisos}` |
+| `POST /bridges/undo` | `{lote_id: uuid, deck_revision_id?}` | `{status, duplicate, lote_id, desfeitas, baralho_removido}` |
+
+Erros: `404` nota ou correção não encontrada, `400` regra de negócio ou IA indisponível, `409` card mudou depois (Desfazer recusado), `422` corpo inválido. `/bridges/undo` responde `400`, sem desfazer nada, se `deck_revision_id` não for do mesmo `lote_id`. Repetir `/bridges/tutor` (`duplicate: true`) devolve o mesmo `deck_revision_id` da criação.
 
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
