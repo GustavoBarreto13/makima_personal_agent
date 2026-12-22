@@ -2132,7 +2132,7 @@ def seal_letter(letter_id: int) -> dict:
     Returns:
         {"status": "ok", "letter": {...}} com a carta lacrada (status='sealed',
         sealed_at preenchido), ou {"status": "error", "message": str} se a carta
-        não existir ou já estiver lacrada.
+        não existir, já estiver lacrada ou tiver data de entrega de hoje para trás.
     """
     conn = _get_conn()
     try:
@@ -2141,12 +2141,21 @@ def seal_letter(letter_id: int) -> dict:
                 UPDATE journal_letters
                 SET status = 'sealed', sealed_at = NOW(), updated_at = NOW()
                 WHERE id = %s AND status = 'draft' AND deleted_at IS NULL
+                  AND (deliver_on IS NULL OR deliver_on > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)
                 RETURNING {_letter_fields('journal_letters')}
             """, (letter_id,))
             row = cur.fetchone()
             if row is None:
-                # Nenhuma linha afetada — id inexistente ou já lacrada
+                # Nada mudou: descobre se o motivo foi a data, para explicar o que fazer.
+                cur.execute(
+                    "SELECT 1 FROM journal_letters WHERE id = %s AND status = 'draft' AND deleted_at IS NULL",
+                    (letter_id,),
+                )
+                data_vencida = cur.fetchone() is not None
                 conn.rollback()
+                # Lacrar é sem volta: uma data vencida criaria uma carta "para o futuro" já visível.
+                if data_vencida:
+                    return {"status": "error", "message": "a data de entrega já passou; escolha outra"}
                 return {"status": "error", "message": "carta não encontrada ou já lacrada"}
         conn.commit()
         letter = _serialize_letter(row)

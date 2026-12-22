@@ -263,3 +263,22 @@ def test_rotas_criam_abrem_desfazem_e_restauram(api):
     assert api.post(f"{base}/restore").json()["letter"]["id"] == letra["id"]
     assert api.post(f"{base}/restore").status_code >= 400
     assert api.post("/api/journal/letters", json={**corpo, "deliver_on": _dia(-1)}).status_code >= 400
+
+
+# ─── lacrar com data vencida ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("dias", [-1, 0])
+def test_lacrar_rascunho_com_data_vencida_e_recusado(dias):
+    carta = _carta(status="draft")
+    # Simula o rascunho que ficou parado até a data de entrega chegar ou passar.
+    _sql("UPDATE journal_letters SET deliver_on = %s WHERE id = %s", (_dia(dias), carta["id"]))
+    r = T.seal_letter(carta["id"])
+    assert r == {"status": "error", "message": "a data de entrega já passou; escolha outra"}
+    assert T.get_letter(carta["id"])["letter"]["status"] == "draft"
+
+
+@pytest.mark.parametrize("dias", [-1, 0])
+def test_criar_ja_lacrada_com_data_vencida_e_recusado(dias):
+    r = T.create_letter(_pagina(), "Eu", "corpo", status="sealed", deliver_on=_dia(dias))
+    assert r["status"] == "error"
+    assert run_select("SELECT COUNT(*) AS n FROM journal_letters")[0]["n"] == 0
