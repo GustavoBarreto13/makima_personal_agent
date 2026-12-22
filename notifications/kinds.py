@@ -49,6 +49,11 @@ KINDS: dict[str, dict] = {
         "label": "Revisão semanal da Violet",
         "description": "Balanço franco da semana do diário, com compromissos para a próxima.",
     },
+    "violet_carta": {
+        "agent": "violet", "long": False,
+        "label": "Carta para o futuro",
+        "description": "Chegou o dia de uma carta que você escreveu para si. O aviso não mostra o texto.",
+    },
     "nami_budget_alert": {
         "agent": "nami", "long": False,
         "label": "Alerta de orçamento",

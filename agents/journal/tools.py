@@ -2262,6 +2262,80 @@ def restore_letter(letter_id: int) -> dict:
                           "carta apagada não encontrada")
 
 
+def list_due_letters() -> list:
+    """Listar as cartas para o futuro que já podem chegar e ainda não tiveram aviso
+
+    Entram as lacradas com data de hoje para trás (assim um dia sem o job não perde a
+    carta). Ficam de fora rascunhos, apagadas, já abertas pelo dono e já avisadas.
+
+    Returns:
+        Lista de dicts ``{"id": int, "written_on": date}``, da mais antiga para a mais nova.
+        ``written_on`` é o dia em que a carta foi escrita, no fuso de São Paulo.
+    """
+    conn = _get_conn()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Só ID e data: o aviso nunca precisa do texto, então ele nem sai do banco.
+            cur.execute("""
+                SELECT id, (created_at AT TIME ZONE 'America/Sao_Paulo')::date AS written_on
+                FROM journal_letters
+                WHERE status = 'sealed' AND deleted_at IS NULL
+                  AND opened_at IS NULL AND delivered_at IS NULL
+                  AND deliver_on <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+                ORDER BY deliver_on, id
+            """)
+            return [dict(row) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def _mark_letter_delivered(letter_id: int) -> None:
+    """Anotar que o aviso da carta saiu, para ele não se repetir"""
+    conn = _get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE journal_letters SET delivered_at = NOW() WHERE id = %s AND delivered_at IS NULL",
+                (letter_id,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def deliver_due_letters() -> list[int]:
+    """Avisar o dono das cartas para o futuro que chegaram
+
+    Cria um aviso por carta na Central (e nos canais configurados), sem título nem texto da
+    carta. ``delivered_at`` só é gravado quando o envio dá certo; a que falhar é tentada de
+    novo na próxima chamada, e a ``dedup_key`` impede o aviso repetido na central.
+
+    Returns:
+        IDs das cartas avisadas nesta chamada (lista vazia quando não há nada a entregar).
+    """
+    # Import dentro da função: só o job precisa do envio, não quem apenas lê o diário.
+    from scheduler import notify_channels  # noqa: PLC0415
+
+    entregues = []
+    for carta in list_due_letters():
+        try:
+            enviou = notify_channels.send_notification(
+                f"Você escreveu em {carta['written_on']:%d/%m/%Y}.",
+                title="Chegou uma carta sua",
+                # makima:// é o formato que a Central e o push sabem abrir (vira /violet/carta/<id>).
+                link=f"makima://violet/carta/{carta['id']}",
+                agent="violet", kind="violet_carta", dedup_key=f"violet_carta:{carta['id']}",
+            )
+            if not enviou:
+                continue
+            _mark_letter_delivered(carta["id"])
+        except Exception:  # noqa: BLE001 — uma carta com problema não pode segurar as outras
+            logging.getLogger(__name__).exception("Falha ao avisar a carta %s", carta["id"])
+            continue
+        entregues.append(carta["id"])
+    return entregues
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # Spec 076 — abas consolidadas (Cartas e Registro emocional)
 # ═════════════════════════════════════════════════════════════════════════════

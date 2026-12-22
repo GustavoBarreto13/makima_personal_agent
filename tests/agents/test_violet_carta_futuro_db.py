@@ -1,7 +1,8 @@
 """Testes da "carta para mim no futuro" da Violet (Kaguya #656) — contra um PostgreSQL real.
 
 Cenários: a carta lacrada fica escondida até a data (em todas as leituras e na busca), abrir antes,
-desfazer o lacre em até 10 minutos, apagar de forma reversível e as rotas do webapp.
+desfazer o lacre em até 10 minutos, apagar de forma reversível, as rotas do webapp e o aviso no dia da
+entrega (o envio pelos canais é falso: nada sai de verdade).
 
 Como rodar (banco descartável, com o schema da Komi já aplicado):
     export DATABASE_URL="postgresql://postgres:test@127.0.0.1:55433/makima_test"
@@ -30,6 +31,11 @@ from agents.journal import tools as T  # noqa: E402
 from agents.journal import tools_stats, toolset  # noqa: E402
 from agents.komi import tools as K  # noqa: E402
 from agents.kurisu import violet_context  # noqa: E402
+from notifications.kinds import get_kind  # noqa: E402
+from notifications.schema import ensure_schema  # noqa: E402
+from scheduler import notify_channels  # noqa: E402
+from scheduler.registry import JOBS  # noqa: E402
+from scripts import send_violet_letters  # noqa: E402
 from webapp.backend.deps import require_user  # noqa: E402
 from webapp.backend.routers import journal as router_diario  # noqa: E402
 
@@ -381,3 +387,136 @@ def test_mcp_update_letter_recusa_definir_e_limpar_juntos():
     r = toolset.update_letter(carta["id"], deliver_on=_dia(60), clear_deliver_on=True)
     assert r["status"] == "error"
     assert T.get_letter(carta["id"])["letter"]["deliver_on"] == _dia(30)
+
+
+# ─── entrega: o aviso do dia ────────────────────────────────────────────────────
+
+@pytest.fixture
+def envio(monkeypatch):
+    """Central de Avisos real (no banco de teste) com o envio pelos canais trocado por um falso.
+
+    Nenhuma mensagem sai de verdade. ``envio["ok"] = False`` simula o canal fora do ar e
+    ``envio["mensagens"]`` guarda o que teria sido mandado.
+    """
+    ensure_schema()
+    _sql("TRUNCATE notifications, notification_prefs RESTART IDENTITY")
+    estado = {"ok": True, "mensagens": []}
+
+    def push_falso(message, title, link, agent, extra=None, data_only=False):
+        estado["mensagens"].append({"message": message, "title": title, "link": link, "agent": agent})
+        return estado["ok"]
+
+    monkeypatch.setattr(notify_channels, "_send_push", push_falso)
+    monkeypatch.setenv("NOTIFY_DEFAULT_CHANNELS", "push")
+    monkeypatch.setenv("NOTIFY_INBOX", "true")
+    return estado
+
+
+def _vencida(dias: int = 0, **extra) -> dict:
+    """Carta lacrada cuja data de entrega é daqui a ``dias`` (0 = hoje, -1 = ontem)."""
+    carta = _carta(**extra)
+    _sql("UPDATE journal_letters SET deliver_on = %s WHERE id = %s", (_dia(dias), carta["id"]))
+    return carta
+
+
+def _avisos() -> list[dict]:
+    """O que está gravado na Central de Avisos."""
+    return run_select("SELECT kind, agent, title, summary, body, link, dedup_key FROM notifications ORDER BY id")
+
+
+def _entregue(carta: dict) -> bool:
+    """Dizer se a carta já foi marcada como entregue."""
+    return run_select("SELECT delivered_at FROM journal_letters WHERE id = %(id)s",
+                      {"id": carta["id"]})[0]["delivered_at"] is not None
+
+
+@pytest.mark.parametrize("dias", [-1, 0])
+def test_entrega_carta_vencida(envio, dias):
+    carta = _vencida(dias)
+    _sql("UPDATE journal_letters SET created_at = '2026-03-05 01:00+00' WHERE id = %s", (carta["id"],))
+    assert T.deliver_due_letters() == [carta["id"]]
+    assert _entregue(carta)
+    (aviso,) = _avisos()
+    assert aviso["kind"] == "violet_carta" and aviso["agent"] == "violet"
+    assert aviso["title"] == "Chegou uma carta sua"
+    # 01h UTC do dia 5 ainda é dia 4 em São Paulo.
+    assert aviso["body"] == "Você escreveu em 04/03/2026."
+    assert aviso["link"] == f"makima://violet/carta/{carta['id']}"
+    assert aviso["dedup_key"] == f"violet_carta:{carta['id']}"
+    assert envio["mensagens"][0]["link"] == aviso["link"]
+
+
+def test_aviso_nao_leva_nada_do_texto_da_carta(envio):
+    _vencida()
+    T.deliver_due_letters()
+    tudo = str(_avisos()) + str(envio["mensagens"])
+    assert _SEGREDO not in tudo and "Para depois" not in tudo
+
+
+def test_nao_entrega_amanha_rascunho_apagada_aberta_nem_sem_data(envio):
+    _carta()  # só daqui a 30 dias
+    _vencida(1)  # amanhã
+    rascunho = _carta(status="draft")
+    _sql("UPDATE journal_letters SET deliver_on = %s WHERE id = %s", (_dia(0), rascunho["id"]))
+    T.delete_letter(_vencida()["id"])
+    T.open_letter(_vencida()["id"])
+    _carta(deliver_on=None)
+    assert T.deliver_due_letters() == []
+    assert _avisos() == [] and envio["mensagens"] == []
+
+
+def test_segunda_rodada_nao_repete(envio):
+    carta = _vencida()
+    assert T.deliver_due_letters() == [carta["id"]]
+    assert T.deliver_due_letters() == []
+    assert len(_avisos()) == 1 and len(envio["mensagens"]) == 1
+
+
+def test_falha_no_envio_tenta_de_novo_sem_duplicar_na_central(envio):
+    carta = _vencida()
+    envio["ok"] = False
+    assert T.deliver_due_letters() == []
+    assert not _entregue(carta)
+    envio["ok"] = True
+    assert T.deliver_due_letters() == [carta["id"]]
+    assert len(_avisos()) == 1 and len(envio["mensagens"]) == 2
+
+
+def test_so_central_ja_gravada_antes_conta_como_entregue(envio):
+    # Canais desligados e o job caiu depois de gravar o aviso, antes de marcar a carta.
+    carta = _vencida()
+    _sql("INSERT INTO notification_prefs (kind, channels) VALUES ('violet_carta', '{}')")
+    assert T.deliver_due_letters() == [carta["id"]]
+    _sql("UPDATE journal_letters SET delivered_at = NULL WHERE id = %s", (carta["id"],))
+    assert T.deliver_due_letters() == [carta["id"]]
+    assert len(_avisos()) == 1 and envio["mensagens"] == []
+
+
+def test_erro_numa_carta_nao_impede_as_outras(envio, monkeypatch):
+    primeira, segunda = _vencida(-1), _vencida()
+    original = notify_channels.send_notification
+
+    def quebra_na_primeira(*args, **kwargs):
+        if kwargs["dedup_key"] == f"violet_carta:{primeira['id']}":
+            raise RuntimeError("falha simulada")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(notify_channels, "send_notification", quebra_na_primeira)
+    assert T.deliver_due_letters() == [segunda["id"]]
+    assert not _entregue(primeira)
+
+
+def test_script_sai_com_erro_so_quando_sobra_carta_sem_entregar(envio):
+    _vencida()
+    envio["ok"] = False
+    assert send_violet_letters.main() == 1
+    envio["ok"] = True
+    assert send_violet_letters.main() == 0
+    assert send_violet_letters.main() == 0
+
+
+def test_job_registrado_todo_dia_as_8h():
+    job = next(j for j in JOBS if j.name == "violet_future_letters")
+    campos = {f.name: str(f) for f in job.trigger.fields}
+    assert campos["hour"] == "8" and campos["minute"] == "0"
+    assert get_kind("violet_carta")["agent"] == "violet" and get_kind("violet_carta")["long"] is False

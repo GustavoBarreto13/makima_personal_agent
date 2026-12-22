@@ -31,7 +31,7 @@ from scheduler.jobs import (
     run_frieren_mal_sync, run_gcal_mirror, run_local_rag_sync, run_rag_daily_metrics, run_rag_weekly_eval, run_violet_weekly_review, run_app_reminders,
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
     run_experiment_missed, run_akane_em_cartaz, run_digest_outcomes,
-    run_futaba_steam_sync, run_futaba_xbox_sync, run_maomao_supplement_reminders,
+    run_futaba_steam_sync, run_futaba_xbox_sync, run_maomao_supplement_reminders, run_violet_future_letters,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -187,6 +187,13 @@ JOBS: list[ScheduledJob] = [
         func=run_weekly_review_reminder,
         trigger=weekly_at("sun", 20, 0),
         description="Lembrete de revisão semanal (Kaguya) → Telegram, se a semana ficou sem revisão",
+    ),
+    # Carta para o futuro (Violet): avisa, de manhã, as cartas cuja data chegou (e as que ficaram para trás).
+    ScheduledJob(
+        name="violet_future_letters",
+        func=run_violet_future_letters,
+        trigger=daily_at(8, 0),
+        description="Avisa as cartas para o futuro da Violet que chegaram (sem o texto)",
     ),
     # Revisão semanal do diário (Violet) — balanço franco da semana pelo Hermes (spec 076).
     # Domingo 20:30 (depois do lembrete do GTD, 20:00); horário ajustável por env.

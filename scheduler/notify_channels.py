@@ -515,4 +515,7 @@ def send_notification(
         _alert_failed_channels(failed, kind)
 
     # Sem nenhum canal extra (tudo desligado na tela de Canais), estar gravado na central já é entregar.
-    return sent_any or (notif_id is not None and not channels)
+    if sent_any or channels:
+        return sent_any
+    # notif_id vem vazio quando a dedup_key já estava gravada: o aviso continua lá, então conta.
+    return notif_id is not None or bool(kind and dedup_key and _already_sent(dedup_key))

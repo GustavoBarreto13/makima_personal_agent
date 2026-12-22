@@ -540,6 +540,31 @@ def run_akane_em_cartaz() -> None:
         )
 
 
+def run_violet_future_letters() -> None:
+    """Executa o aviso das cartas para o futuro da Violet que chegaram hoje.
+
+    Roda `scripts/send_violet_letters.py` num subprocesso (mesmo padrão dos outros avisos).
+    Não haver carta é sucesso; sobrar carta sem entregar é falha.
+
+    Raises:
+        RuntimeError: Se o script falhar (código de saída ≠ 0).
+    """
+    resultado = subprocess.run(
+        [sys.executable, "-m", "scripts.send_violet_letters"],
+        capture_output=True,
+        text=True,
+    )
+
+    if resultado.stdout:
+        print(resultado.stdout, end="")
+
+    if resultado.returncode != 0:
+        raise RuntimeError(
+            f"send_violet_letters saiu com código {resultado.returncode}.\n"
+            f"stderr:\n{resultado.stderr}"
+        )
+
+
 def run_violet_weekly_review() -> None:
     """Executa a revisão semanal do diário (Violet, spec 076) → canais do Hermes.
 
