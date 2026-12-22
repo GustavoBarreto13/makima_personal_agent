@@ -201,7 +201,7 @@ class _Compiler:
 
     def _since(self, days: str) -> datetime:
         """Começo do dia de estudo de ``days - 1`` dias atrás."""
-        if not days.isdigit() or not 1 <= int(days) <= 36_500:
+        if not (days.isascii() and days.isdigit()) or not 1 <= int(days) <= 36_500:
             raise ValueError("Use um número de dias de 1 a 36500.")
         return sch.study_day_start(self._today - timedelta(days=int(days) - 1), self._rollover)
 

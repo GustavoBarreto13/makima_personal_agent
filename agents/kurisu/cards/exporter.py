@@ -191,20 +191,24 @@ def _schedule(card: Mapping[str, Any], crt_day: date, position: int) -> dict:
         if real not in ("new", "learn", "review", "day_learn"):
             real = "review" if card["stability"] else "new"
     due_at = card["due_at"]
-    day = (due_at.astimezone(SP).date() - crt_day).days if due_at else 0
+    # Antes das 04:00 ainda é o dia de estudo anterior (o importador devolve o vencimento às 04:00).
+    day = ((due_at.astimezone(SP) - timedelta(hours=4)).date() - crt_day).days if due_at else 0
     relearning = 3 if card["lapses"] else 1
+    learning_ivl = round(card["interval_days"])  # quem reaprende guarda o intervalo, como no Anki
     if real == "review":
         out = {"type": 2, "queue": 2, "due": day, "ivl": max(1, round(card["interval_days"]))}
     elif real == "learn":
-        out = {"type": relearning, "queue": 1, "due": int(due_at.timestamp()) if due_at else 0, "ivl": 0}
+        out = {"type": relearning, "queue": 1, "due": int(due_at.timestamp()) if due_at else 0, "ivl": learning_ivl}
     elif real == "day_learn":
-        out = {"type": relearning, "queue": 3, "due": day, "ivl": 0}
+        out = {"type": relearning, "queue": 3, "due": day, "ivl": learning_ivl}
     else:
         out = {"type": 0, "queue": 0, "due": position, "ivl": 0}
     out["queue"] = _QUEUE_CODES.get(queue, out["queue"])
     memory = {"s": card["stability"], "d": card["difficulty"]} if card["stability"] else {}
     if card["last_review_at"]:  # o Anki FSRS usa o instante da última revisão
         memory["lrt"] = int(card["last_review_at"].timestamp())
+    if card["step_index"]:  # chave só nossa (o Anki ignora): em que passo de aprendizado o card está
+        memory["ks"] = card["step_index"]
     return {**out, "factor": int(card["legacy_ease"] * 1000), "reps": card["reps"], "lapses": card["lapses"],
             "data": json.dumps(memory)}
 
@@ -256,7 +260,8 @@ def _write_collection(path: Path, data: Mapping[str, Any], scheduling: bool) -> 
             conn.execute("INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, '')",
                          (note_ids[note["id"]], note["guid"], _mid(notetype), int(note["updated_at"].timestamp()), tags,
                           "\x1f".join(values), note["sort_field"], note["checksum"]))
-        for position, card in enumerate(data["cards"], start=1):
+        in_queue_order = sorted(data["cards"], key=lambda c: (c["due_order"], c["id"]))  # ordem dos novos
+        for position, card in enumerate(in_queue_order, start=1):
             state = (_schedule(card, crt_day, position) if scheduling else
                      {"type": 0, "queue": 0, "due": position, "ivl": 0, "factor": 0, "reps": 0, "lapses": 0, "data": "{}"})
             conn.execute("INSERT INTO cards VALUES (?, ?, ?, ?, ?, -1, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)",

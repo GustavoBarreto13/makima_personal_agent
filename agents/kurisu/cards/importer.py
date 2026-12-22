@@ -290,9 +290,10 @@ class Collection:
         return iter(self.conn.execute("SELECT id, guid, mid, mod, tags, flds FROM notes ORDER BY id"))
 
     def iter_cards(self) -> Iterator[sqlite3.Row]:
-        """Cards: ``id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses``."""
+        """Cards: ``id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses, flags, data``."""
         return iter(self.conn.execute(
-            "SELECT id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses, flags FROM cards ORDER BY id"))
+            "SELECT id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses, flags, data"
+            " FROM cards ORDER BY id"))
 
     def iter_revlog(self) -> Iterator[sqlite3.Row]:
         """Histórico: ``id, cid, ease, ivl, lastIvl, factor, time, type``."""
@@ -830,10 +831,33 @@ def _learn_due(source: Mapping[str, Any], crt: int, now: datetime) -> tuple[str,
 _QUEUE_OVERRIDES = {-1: "suspended", -2: "sched_buried", -3: "user_buried"}
 
 
+def _card_memory(raw: Any) -> dict:
+    """Ler a memória FSRS que o próprio Anki guarda em ``cards.data`` (entrada hostil: só números plausíveis).
+
+    Args:
+        raw: Texto JSON da coluna ``data``.
+
+    Returns:
+        Subconjunto de ``s`` (estabilidade), ``d`` (dificuldade), ``lrt`` (última revisão, em segundos) e ``ks``
+        (passo de aprendizado, gravado só pelo nosso exportador). Vazio se não houver ``s`` e ``d``.
+    """
+    try:
+        data = json.loads(raw or "{}")
+    except (TypeError, ValueError, RecursionError):
+        return {}
+    limits = {"s": (0.001, 36_500), "d": (1, 10), "lrt": (1, 32_503_680_000), "ks": (0, 1000)}
+    if not isinstance(data, dict):
+        return {}
+    found = {key: data[key] for key, (low, high) in limits.items()
+             if isinstance(data.get(key), (int, float)) and low <= data[key] <= high}
+    return found if "s" in found and "d" in found else {"ks": found["ks"]} if "ks" in found else {}
+
+
 def _scheduling_for_card(source: Mapping[str, Any], replay: dict | None, crt: int, now: datetime) -> dict:
     """Estado de agendamento (colunas de ``anki_cards``) de um card importado SEM reiniciar.
 
-    Com revisões reproduzidas, usa o estado FSRS final. Sem revisões, converte o estado do próprio Anki:
+    Se o pacote traz a memória FSRS do próprio Anki (``data``), ela e as colunas do card mandam: nada é
+    recalculado. Senão, com revisões reproduzidas, usa o estado FSRS final. Sem revisões, converte o estado do próprio Anki:
     revisão (``type 2``) usa intervalo e vencimento em dias; aprendendo (``type 1``) e reaprendendo (``type 3``)
     mantêm a fila de aprendizado com o vencimento em São Paulo; só o que é novo de verdade fica ``new``.
     Em qualquer caso, a fila de origem manda: suspenso (``-1``) continua suspenso e enterrado (``-2``/``-3``)
@@ -844,6 +868,9 @@ def _scheduling_for_card(source: Mapping[str, Any], replay: dict | None, crt: in
             "prev_queue": None, "buried_until_day": None}
     ivl = float(source["ivl"]) if source["ivl"] and source["ivl"] > 0 else 0.0
     difficulty = fsrs.clamp(10 - 9 * fsrs.clamp((ease - 1300) / 2200, 0.0, 1.0), 1.0, 10.0)
+    memory = _card_memory(source["data"])
+    if "s" in memory:  # o replay abaixo só serve para coleções SM-2, que não guardam a memória
+        replay = None
     if replay is not None:
         last = replay["last_review_at"]
         learning = replay["last_rating"] == 1 or source["type"] in (1, 3)
@@ -874,6 +901,13 @@ def _scheduling_for_card(source: Mapping[str, Any], replay: dict | None, crt: in
     else:
         state = {**base, "queue": "new", "step_index": 0, "due_at": None, "interval_days": 0.0, "stability": None,
                  "difficulty": None, "last_review_at": None, "reps": 0, "lapses": 0}
+    if state["queue"] != "new":
+        if state["queue"] in ("learn", "day_learn"):
+            state.update(interval_days=ivl, step_index=int(memory.get("ks", 0)))
+        if "s" in memory:
+            state.update(stability=float(memory["s"]), difficulty=float(memory["d"]))
+        if "lrt" in memory:
+            state["last_review_at"] = datetime.fromtimestamp(memory["lrt"], SP)
     override = _QUEUE_OVERRIDES.get(int(source["queue"] if source["queue"] is not None else 0))
     if override:
         state["prev_queue"] = state["queue"]
@@ -1312,8 +1346,18 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
             stats["cards_created"] += 1
             if replay is not None:
                 stats["revlog_imported"] += _insert_revlog(cur, created["id"], deck_id, guid, replay["steps"])
+            stats["revlog_imported"] += _insert_revlog(cur, created["id"], deck_id, guid,
+                                                       _history_only(revlog_by_card.get(card["id"], [])))
     return {"decks": len(deck_ids), "media_imported": len(media_ids), "media_skipped": skipped, "media_renamed": len(renames),
             "warnings": warnings[:MAX_WARNINGS], "warnings_total": len(warnings), "reset_scheduling": reset, **stats}
+
+
+def _history_only(entries: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """Respostas em baralho filtrado e registros manuais: ficam no histórico, sem mexer na memória FSRS."""
+    return [{"at": e["at"], "rating": e["rating"], "review_type": _REVIEW_TYPES[e["type"]], "interval_days": 0.0,
+             "last_interval_days": 0.0, "stability_before": None, "stability_after": None, "difficulty_before": None,
+             "difficulty_after": None, "elapsed_days": 0.0, "duration_ms": e["duration_ms"], "source_id": e["source_id"]}
+            for e in entries if e["rating"] in (1, 2, 3, 4) and e["type"] in (3, 4)]
 
 
 def _insert_revlog(cur: Any, card_id: int, deck_id: int, guid: str, steps: Sequence[Mapping[str, Any]]) -> int:
