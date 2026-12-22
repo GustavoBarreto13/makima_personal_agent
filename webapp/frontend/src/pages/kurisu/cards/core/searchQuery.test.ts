@@ -63,9 +63,8 @@ describe('suggest', () => {
   })
 })
 
-it('o nome do baralho e o texto digitado valem como texto, nunca como filtro', () => {
-  expect(deckTerm('Inglês::Verbos (2)')).toBe('deck:"Inglês::Verbos (2)"')
-  expect(deckTerm('Filtered')).toBe('deck:\\Filtered')
+it('o baralho vai pelo id, e o texto digitado vale como texto, nunca como filtro', () => {
+  expect(deckTerm(7)).toBe('did:7')
   expect(words(' is:new  -a or "b* ')).toBe('"is\\:new" "-a" "or" "\\"b\\*"')
-  expect(problem(`${deckTerm('A "B"')} ${words('x: (y')}`)).toBeUndefined()
+  expect(problem(`${deckTerm(7)} ${words('x: (y')}`)).toBeUndefined()
 })

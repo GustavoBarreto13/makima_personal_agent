@@ -2238,13 +2238,16 @@ def list_cards(deck_id: int | None = None, queue: str | None = None, limit: int 
         return {"status": "ok", "cards": _ser(cur.fetchall()), "total": total}
 
 
-def _suspend_values(card: Mapping[str, Any], suspended: bool) -> dict:
+def _suspend_values(card: Mapping[str, Any], suspended: bool, today: date | None = None) -> dict:
     """Colunas a mudar para suspender/reativar um card (``{}`` se ele já está no estado pedido).
 
     Suspender um card enterrado não apaga o enterro, para o Desfazer (reativar) devolvê-lo como estava:
     ``buried_until_day`` e ``buried_by_revlog_id`` ficam intactos e ``prev_queue`` guarda o tipo de enterro
     junto da fila original (ex.: ``"sched_buried:review"``). Se o prazo do enterro vencer enquanto isso, a
     próxima fila o solta normalmente (ver :func:`_unbury`).
+
+    Com ``today`` (ações em lote), um enterro já vencido volta direto à fila original. Se ele voltasse enterrado, a
+    próxima fila mudaria o card de novo e o Desfazer do lote inteiro seria recusado.
     """
     if suspended and card["queue"] in ("user_buried", "sched_buried"):
         return {"queue": "suspended", "prev_queue": f"{card['queue']}:{card['prev_queue'] or 'new'}"}
@@ -2253,6 +2256,10 @@ def _suspend_values(card: Mapping[str, Any], suspended: bool) -> dict:
     if not suspended and card["queue"] == "suspended":
         buried, sep, original = (card["prev_queue"] or "").partition(":")
         if sep:
+            until = card["buried_until_day"] if today else None
+            # Mesma regra de _unbury: o enterro de irmãos vale até o dia marcado; o manual, até o fim dele.
+            if today and (until is None or until < today or (buried == "sched_buried" and until == today)):
+                return {"queue": original, "prev_queue": None, "buried_until_day": None, "buried_by_revlog_id": None}
             return {"queue": buried, "prev_queue": original}
         return {"queue": card["prev_queue"] or "new", "prev_queue": None}
     return {}

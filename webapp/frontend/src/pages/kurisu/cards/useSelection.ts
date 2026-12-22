@@ -12,11 +12,13 @@ interface Options {
   total: number
   /** Id do card de uma linha; vazio se a página dela ainda não carregou. */
   idAt: (index: number) => number | undefined
+  /** Traz a lista de novo, quando ela já não é a mesma do servidor. */
+  reload: () => void
   /** Seleção a retomar, ao voltar do editor. */
   initial?: ReadonlySet<number>
 }
 
-export function useSelection({ query, stamp, total, idAt, initial = NONE }: Options) {
+export function useSelection({ query, stamp, total, idAt, reload, initial = NONE }: Options) {
   const { q, mode, sort, order } = query
   const filter = JSON.stringify([q, mode, sort, order])
   const [picked, setPicked] = useState(initial)
@@ -24,7 +26,7 @@ export function useSelection({ query, stamp, total, idAt, initial = NONE }: Opti
   // Só o pedido mais recente vale: limpar ou trocar a busca descarta a resposta dos anteriores.
   const job = useRef(0)
   // Onde o intervalo começa, e o que já estava marcado antes dele. Assim o intervalo pode crescer, encolher e virar de lado.
-  const start = useRef<{ index: number; base: ReadonlySet<number> }>(undefined)
+  const start = useRef<{ index: number; id?: number; base: ReadonlySet<number> }>(undefined)
   const end = useRef(0) // outra ponta do intervalo, para as setas do teclado
 
   // A tela só carrega as linhas à vista. Para marcar além delas, o servidor manda todos os ids, na mesma ordem da lista.
@@ -79,7 +81,7 @@ export function useSelection({ query, stamp, total, idAt, initial = NONE }: Opti
     if (id === undefined) return
     const next = new Set(picked)
     if (!next.delete(id)) next.add(id)
-    start.current = { index, base: next }
+    start.current = { index, id, base: next }
     end.current = index
     setPicked(next)
   }
@@ -97,6 +99,14 @@ export function useSelection({ query, stamp, total, idAt, initial = NONE }: Opti
       return mark(loaded)
     }
     void fetchAll(ids => {
+      // Um card criado ou apagado em outro aparelho desloca as linhas. Se o que está na tela não bate com a lista
+      // nova, o intervalo pegaria cards errados: nada é marcado, e a lista recarrega.
+      const same = (at: number, id?: number) => id === undefined || at >= ids.length || ids[at] === id
+      if (!same(from.index, from.id) || !loaded.every((id, i) => same(first + i, id))) {
+        saved.current = undefined
+        toast('A lista mudou em outro lugar. Atualizei; marque o intervalo de novo.')
+        return reload()
+      }
       mark(ids.slice(first, final + 1))
       if (ids.length <= final) toast(`Uma ação alcança até ${fmtNumber(ids.length)} cards. Marquei até aí.`)
     }, () => toast('Não foi possível marcar o intervalo. Tente de novo.'))
@@ -106,7 +116,7 @@ export function useSelection({ query, stamp, total, idAt, initial = NONE }: Opti
     if (!total) return
     if (!start.current) {
       const index = focused ?? 0
-      start.current = { index, base: picked }
+      start.current = { index, id: idAt(index), base: picked }
       end.current = index
     }
     const next = Math.max(0, Math.min(total - 1, end.current + by))

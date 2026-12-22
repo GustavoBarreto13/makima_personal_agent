@@ -1294,7 +1294,7 @@ As quatro ações respondem `{status, duplicate, proposal}`; repetir a mesma aç
 
 Linha em `mode=cards`: `card_id, note_id, template_ord, deck_id, orig_deck_id, deck_name, queue, due_at, interval_days, stability, difficulty` (1–10), `reps, lapses, flag, created_at, last_review_at, sort_field, tags, notetype_id, notetype_name`. Em `mode=notes`: `note_id, sort_field, tags, notetype_id, notetype_name, created_at, card_count, card_ids, deck_names` (`card_*` e `deck_names` contam só os cards que bateram).
 
-Busca: texto (`*` e `_` coringas, `\\` anula), `"aspas"`, `deck:` (inclui subbaralhos; `deck:filtered`), `tag:` (hierárquica; `tag:none`), `is:new|learn|review|due|suspended|buried`, `flag:0..7`, `prop:ivl|d|s|r|lapses|reps` com `<= >= != = < >` (`d` e `r` de 0 a 1), `added:N`, `rated:N[:1..4]`, `NomeDoCampo:valor` (campo inteiro), `-` (negação), `or`, `and` implícito e parênteses. Filtro desconhecido: **400**.
+Busca: texto (`*` e `_` coringas, `\\` anula), `"aspas"`, `deck:` (inclui subbaralhos; `deck:filtered`), `did:<id>` (um baralho exato e os filhos dele), `tag:` (hierárquica; `tag:none`), `is:new|learn|review|due|suspended|buried`, `flag:0..7`, `prop:ivl|d|s|r|lapses|reps` com `<= >= != = < >` (`d` e `r` de 0 a 1), `added:N`, `rated:N[:1..4]`, `NomeDoCampo:valor` (campo inteiro), `-` (negação), `or`, `and` implícito e parênteses. Filtro desconhecido: **400**.
 
 | `action` | Parâmetros | Alvo |
 |---|---|---|

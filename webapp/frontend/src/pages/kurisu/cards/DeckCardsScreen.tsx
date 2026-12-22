@@ -69,7 +69,7 @@ function Cards({ deckId, name, online }: { deckId: number; name: string; online:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed])
 
-  const query: BrowserQuery = { q: [deckTerm(name), filters[filter].q, words(text)].filter(Boolean).join(' '), mode: 'cards', sort: 'created', order: 'asc' }
+  const query: BrowserQuery = { q: [deckTerm(deckId), filters[filter].q, words(text)].filter(Boolean).join(' '), mode: 'cards', sort: 'created', order: 'asc' }
   const { undone, edits, running } = useUndo()
   const [changes, setChanges] = useState(0)
   const stamp = [undone, edits, changes].join()
@@ -84,7 +84,7 @@ function Cards({ deckId, name, online }: { deckId: number; name: string; online:
 
   const at = (index: number) => row(index) as CardRow | undefined
   const [back] = useState(() => place?.deckId === deckId ? place : undefined)
-  const { picked, checking, toggle, extend, step, all, clear } = useSelection({ query, stamp, total, idAt: index => at(index)?.card_id, initial: back?.picked })
+  const { picked, checking, toggle, extend, step, all, clear } = useSelection({ query, stamp, total, idAt: index => at(index)?.card_id, initial: back?.picked, reload: () => setChanges(n => n + 1) })
   const locked = checking || stale // a lista à vista pode não ser a atual: nada é marcado nela
   const ready = !!found
   useLayoutEffect(() => {

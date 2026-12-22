@@ -42,7 +42,7 @@ type Offline = ReturnType<typeof useOfflineDecks>
 interface Asks { options: (deck: Deck) => void; all: (deck: Deck, kind: 'off' | 'on') => void }
 /** Busca dos cards que a ação mudaria: desativar só alcança os ativos, e reativar só os desativados. */
 const affected = (deck: Deck, kind: 'off' | 'on'): BrowserQuery =>
-  ({ q: `${deckTerm(deck.name)} ${kind === 'off' ? '-' : ''}is:suspended`, mode: 'cards', sort: 'created', order: 'asc' })
+  ({ q: `${deckTerm(deck.id)} ${kind === 'off' ? '-' : ''}is:suspended`, mode: 'cards', sort: 'created', order: 'asc' })
 
 function DeckMenu({ deck, asks, offline, local, onClose }: { deck: Deck; asks: Asks; offline: Offline; local: boolean; onClose: () => void }) {
   // Quantos cards cada ação mudaria. A conta só é feita quando a pessoa abre o menu.

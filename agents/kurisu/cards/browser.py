@@ -217,6 +217,13 @@ class _Compiler:
             return self._sql("EXISTS (SELECT 1 FROM anki_decks x WHERE x.id IN (c.deck_id, c.orig_deck_id)"
                              " AND (x.name ILIKE %s ESCAPE '\\' OR x.name ILIKE %s ESCAPE '\\'))",
                              pattern, pattern + "::%")
+        if key == "did":  # um baralho exato, pelo id, com os filhos: nomes parecidos nunca entram junto
+            if not (value.isascii() and value.isdigit()) or not 1 <= int(value) < 2**63:
+                raise ValueError("Use did: com o número do baralho.")
+            family = ("(WITH RECURSIVE family AS (SELECT id FROM anki_decks WHERE id = %s"
+                      " UNION SELECT x.id FROM anki_decks x JOIN family f ON x.parent_id = f.id WHERE x.deleted_at IS NULL)"
+                      " SELECT id FROM family)")
+            return self._sql(f"(c.deck_id IN {family} OR c.orig_deck_id IN {family})", int(value), int(value))
         if key == "tag":
             if value.lower() == "none":
                 return self._sql("cardinality(n.tags) = 0")
@@ -704,8 +711,9 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
                                            for c in cards})
             elif action == "suspend":
                 suspended = params.get("suspended", True)
+                today = tools._study_day_now(cur, None)  # noqa: SLF001
                 _write(cur, "anki_cards", {c["id"]: v for c in cards
-                                           if (v := tools._suspend_values(c, suspended))})  # noqa: SLF001
+                                           if (v := tools._suspend_values(c, suspended, today))})  # noqa: SLF001
             elif action == "set_flag":
                 flag = params["flag"]
                 if type(flag) is not int or not 0 <= flag <= 7:  # "1" e True não valem como número

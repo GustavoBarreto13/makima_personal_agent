@@ -637,8 +637,8 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 
 **Cards do baralho (`DeckCardsScreen`)**
 
-- Rota `/kurisu/cards/baralho/<deckId>?mostrar=ativos|desativados&q=<texto>`. Usa a mesma lista de `useBrowser`, com `deckTerm` (nome exato e filhos) e `words` (o que a pessoa digita vale como texto, nunca como filtro).
-- `useSelection.ts` guarda a seleção. O intervalo vai do último clicado até o atual e pode encolher ou mudar de lado. Quando passa por linhas ainda não carregadas, ou em **Selecionar todos**, os ids vêm de `ids_only`, na mesma ordem da lista.
+- Rota `/kurisu/cards/baralho/<deckId>?mostrar=ativos|desativados&q=<texto>`. Usa a mesma lista de `useBrowser`, com `deckTerm` (`did:<id>`: baralho exato e filhos, porque `deck:` não diferencia maiúsculas) e `words` (o que a pessoa digita vale como texto, nunca como filtro).
+- `useSelection.ts` guarda a seleção. O intervalo vai do último clicado até o atual e pode encolher ou mudar de lado. Quando passa por linhas ainda não carregadas, ou em **Selecionar todos**, os ids vêm de `ids_only`, na mesma ordem da lista; se não batem com as linhas da tela, nada é marcado e a lista recarrega.
 - `useBulk.ts` é a gravação em lote, também usada por `BulkModal`: um pedido, um Desfazer, e a resposta perdida fica como `lostBulk`. O aviso conta só os cards que mudaram de verdade.
 - Abrir um card no editor guarda a rolagem e a seleção para a volta.
 

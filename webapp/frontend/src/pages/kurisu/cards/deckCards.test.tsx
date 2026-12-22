@@ -14,7 +14,7 @@ type Card = CardRow & { progress: number }
 let db: Card[]
 let past: Map<number, Card[]>
 let revision: number
-const BASE = 'deck:Japonês'
+const BASE = 'did:1'
 const match = (q: string) => {
   expect(q.startsWith(BASE)).toBe(true)
   const text = [...q.matchAll(/"([^"]+)"/g)].map(m => m[1])
@@ -90,7 +90,7 @@ it('filtra por ativos e desativados e busca por texto, tratado como texto', asyn
   await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(7))
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'palavra 4' } })
   await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(1))
-  expect(vi.mocked(cardsApi.browser).mock.lastCall![0].q).toBe('deck:Japonês -is:suspended "palavra" "4"')
+  expect(vi.mocked(cardsApi.browser).mock.lastCall![0].q).toBe('did:1 -is:suspended "palavra" "4"')
 })
 
 it('Shift + clique marca o intervalo nos dois sentidos e pode mudar de lado', async () => {
@@ -132,6 +132,26 @@ it('um intervalo que passa por linhas ainda não carregadas pega todas', async (
     await waitFor(() => box(215))
     fireEvent.click(box(215), { shiftKey: true })
     await count('215 selecionados')
+  } finally { HTMLElement.prototype.getBoundingClientRect = range }
+})
+
+it('se os cards mudaram em outro lugar, o intervalo não marca os errados: avisa e recarrega', async () => {
+  fill(400)
+  vi.mocked(cardsApi.browser).mockImplementation(async ({ q, limit, offset }) => ({ total: match(q).length,
+    rows: offset === 100 ? await new Promise<never>(() => {}) : structuredClone(match(q).slice(offset, offset + limit)) }))
+  await open()
+  fireEvent.click(box(1))
+  const range = HTMLElement.prototype.getBoundingClientRect
+  try {
+    HTMLElement.prototype.getBoundingClientRect = function () { return { top: this.matches('.kc-hits') ? -210 * 64 : 0 } as DOMRect }
+    fireEvent.scroll(window)
+    await waitFor(() => box(215))
+    db = db.filter(c => c.card_id !== 50) // apagado em outro aparelho: tudo depois dele sobe uma linha
+    const before = vi.mocked(cardsApi.browser).mock.calls.length
+    fireEvent.click(box(215), { shiftKey: true })
+    await screen.findByText('A lista mudou em outro lugar. Atualizei; marque o intervalo de novo.')
+    expect(vi.mocked(cardsApi.browser).mock.calls.length).toBeGreaterThan(before)
+    await count('1 selecionado')
   } finally { HTMLElement.prototype.getBoundingClientRect = range }
 })
 

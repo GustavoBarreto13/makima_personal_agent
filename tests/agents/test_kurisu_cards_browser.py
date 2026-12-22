@@ -595,21 +595,28 @@ def test_old_undo_waits_for_the_bulk_delete_to_be_undone(t, b, case):
     assert undone["status"] == ("conflict" if case == "create" else "ok"), undone
 
 
-def test_busca_da_lista_do_baralho_trata_nome_e_texto_como_texto(t):
-    """A tela "Cards do baralho" manda estes formatos: nome exato com os filhos e palavras entre aspas."""
+def test_busca_da_lista_do_baralho_usa_o_id_e_trata_o_texto_como_texto(t):
+    """``did:`` pega o baralho e os filhos dele, nunca outro de nome parecido; palavras entre aspas são só texto."""
     from agents.kurisu.cards import browser
 
-    alvo = t.create_deck("Filtered")["deck"]["id"]
-    filho = t.create_deck("Filtered::Sub")["deck"]["id"]
-    outro = t.create_deck("Filtered2")["deck"]["id"]
     tipo = next(n["id"] for n in t.list_notetypes()["notetypes"] if n["name"] == "Básico")
-    ids = {}
-    for nome, baralho in (("is:new 100%", alvo), ("a -b or c", filho), ("is:new", outro)):
-        ids[nome] = t.create_note(tipo, {"Frente": nome, "Verso": "x"}, baralho)["note"]["cards"][0]["id"]
+    baralhos, cards = {}, {}
+    # Nomes que só mudam na caixa das letras, com filhos; e um que seria pego por um coringa.
+    for nome in ("Inglês", "Inglês::Verbos", "Inglês::Verbos::A", "inglês", "inglês::Gírias", "Inglês2"):
+        baralhos[nome] = t.create_deck(nome)["deck"]["id"]
+        cards[nome] = t.create_note(tipo, {"Frente": f"{nome} is:new -b or", "Verso": "x"}, baralhos[nome])["note"]["cards"][0]["id"]
     achar = lambda q: browser.search(q, ids_only=True)["ids"]  # noqa: E731
-    assert achar("deck:\\Filtered") == [ids["is:new 100%"], ids["a -b or c"]]
-    assert achar('deck:\\Filtered "is\\:new"') == [ids["is:new 100%"]]
-    assert achar('deck:\\Filtered -is:suspended "-b" "or"') == [ids["a -b or c"]]
+    grande, pequeno = f"did:{baralhos['Inglês']}", f"did:{baralhos['inglês']}"
+    assert achar(grande) == [cards["Inglês"], cards["Inglês::Verbos"], cards["Inglês::Verbos::A"]]
+    assert achar(pequeno) == [cards["inglês"], cards["inglês::Gírias"]]
+    assert achar(f'{pequeno} -is:suspended "is\\:new" "-b" "or"') == [cards["inglês"], cards["inglês::Gírias"]]
+    assert achar(f'{pequeno} "is\\:due"') == []
+    # Card emprestado a um baralho filtrado continua sendo do baralho de origem.
+    from agents.kurisu.cards import filtered
+    emprestado = filtered.create_filtered("Foco", query=grande, limit=1)["deck"]["id"]
+    assert len(achar(grande)) == 3 and len(achar(f"did:{emprestado}")) == 1
+    for ruim in ("did:abc", "did:", "did:99999999999999999999"):
+        assert browser.search(ruim)["status"] == "error"
 
 
 def test_desfazer_esquecer_e_suspender_devolve_cada_card_ao_estado_exato(t):
@@ -631,3 +638,26 @@ def test_desfazer_esquecer_e_suspender_devolve_cada_card_ao_estado_exato(t):
         assert feito["revision_id"] and estado() != antes
         assert browser.undo_bulk(feito["revision_id"])["status"] == "ok"
         assert estado() == antes
+
+
+@pytest.mark.parametrize("tipo_enterro", ["user_buried", "sched_buried"])
+def test_reativar_em_lote_com_enterro_vencido_continua_desfazivel_depois_da_fila(t, tipo_enterro):
+    """Enterro vencido volta direto à fila de origem: a fila não mexe mais no card, e o Desfazer ainda vale."""
+    from agents.db import run_dml, run_select
+    from agents.kurisu.cards import browser
+
+    baralho = t.create_deck("Enterro")["deck"]["id"]
+    tipo = next(n["id"] for n in t.list_notetypes()["notetypes"] if n["name"] == "Básico")
+    vencido, valendo = [t.create_note(tipo, {"Frente": f"e{i}", "Verso": "x"}, baralho)["note"]["cards"][0]["id"] for i in range(2)]
+    run_dml("UPDATE anki_cards SET queue = 'suspended', prev_queue = %s, due_at = NOW(), buried_until_day = '2020-01-01' WHERE id = %s",
+            (f"{tipo_enterro}:review", vencido))
+    run_dml("UPDATE anki_cards SET queue = 'suspended', prev_queue = %s, due_at = NOW(), buried_until_day = '2999-01-01' WHERE id = %s",
+            (f"{tipo_enterro}:review", valendo))
+    colunas = ", ".join(browser._CARD_COLUMNS)
+    estado = lambda: run_select(f"SELECT id, {colunas} FROM anki_cards ORDER BY id")  # noqa: E731
+    antes = estado()
+    feito = browser.bulk("suspend", card_ids=[vencido, valendo], approved=True, suspended=False)
+    assert [(c["queue"], c["prev_queue"]) for c in estado()] == [("review", None), (tipo_enterro, "review")]
+    t.get_queue()  # abrir a fila solta os enterros vencidos
+    assert browser.undo_bulk(feito["revision_id"])["status"] == "ok"
+    assert estado() == antes
