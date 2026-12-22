@@ -19,6 +19,12 @@ from agents.kurisu.cards import filtered, tools
 
 _CHANGED = "Isso mudou depois dessa ação; não é seguro desfazer."
 
+# Junção "a nota ``n`` tem uma exclusão ``r`` que ainda dá para desfazer". Há dois jeitos de apagar nota: pelo
+# editor (``note_delete``, uma linha por nota, com ``note_id``) e em massa (``bulk_delete``, uma linha só, sem
+# ``note_id``, com os ids das notas dentro de ``before_json``). Toda guarda precisa enxergar os dois.
+_NOTE_DELETED = ("r.status = 'applied' AND ((r.reason = 'note_delete' AND r.note_id = n.id)"
+                 " OR (r.reason = 'bulk_delete' AND jsonb_exists(r.before_json->'notes', n.id::text)))")
+
 
 def _conflict(message: str = _CHANGED) -> Exception:
     """Erro de conflito (vira HTTP 409)."""
@@ -51,6 +57,7 @@ def _refuse_if_deletion_pending(cur: Any, card_ids: list[int]) -> None:
             OR (r.reason = 'note_delete' AND r.note_id = c.note_id AND EXISTS (
                     SELECT 1 FROM jsonb_array_elements(r.before_json->'cards') e
                      WHERE (e->>'id')::bigint = c.id AND NOT (e->>'deleted')::boolean))
+            OR (r.reason = 'bulk_delete' AND jsonb_exists(r.before_json->'cards', c.id::text))
             OR (r.reason = 'notetype_update' AND r.applied_at = c.deleted_at
                 AND r.after_json->'removed' @> to_jsonb(c.id)))
          WHERE c.id = ANY(%s) AND c.deleted_at IS NOT NULL LIMIT 1
@@ -131,8 +138,8 @@ def _revert_notetype(cur: Any, log: Mapping[str, Any]) -> dict:
             if cur.fetchone():
                 raise _conflict("Já existem notas usando esse tipo; não dá mais para desfazer a criação dele.")
             # Desfazer a criação não tem volta: uma nota apagada ainda recuperável ficaria presa.
-            cur.execute("SELECT 1 FROM anki_note_revisions r JOIN anki_notes n ON n.id = r.note_id WHERE"
-                        " n.notetype_id = %s AND r.reason = 'note_delete' AND r.status = 'applied' LIMIT 1",
+            cur.execute("SELECT 1 FROM anki_note_revisions r JOIN anki_notes n ON " + _NOTE_DELETED +
+                        " WHERE n.notetype_id = %s LIMIT 1",
                         (notetype_id,))
             if cur.fetchone():
                 raise _conflict("Há notas apagadas desse tipo que ainda podem voltar; use Apagar no tipo de nota (tem Desfazer).")
@@ -171,8 +178,8 @@ def _revert_notetype_update(cur: Any, log: Mapping[str, Any], current: Mapping[s
     for card_id, state in freed.items():
         tools._update_row(cur, "anki_cards", int(card_id), state)  # noqa: SLF001
     if removed:
-        cur.execute("SELECT 1 FROM anki_cards c JOIN anki_note_revisions r ON r.note_id = c.note_id"
-                    " AND r.reason = 'note_delete' AND r.status = 'applied' WHERE c.id = ANY(%s) LIMIT 1", (removed,))
+        cur.execute("SELECT 1 FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id"
+                    " JOIN anki_note_revisions r ON " + _NOTE_DELETED + " WHERE c.id = ANY(%s) LIMIT 1", (removed,))
         if cur.fetchone():
             raise _conflict("Uma nota foi apagada depois; desfaça a exclusão dela antes.")
         # Nota apagada sem exclusão a desfazer (criação desfeita): o card dela continua apagado.
@@ -299,8 +306,8 @@ def _revert_deck_delete(cur: Any, log: Mapping[str, Any]) -> None:
     cur.execute("SELECT 1 FROM anki_decks WHERE id = ANY(%s) AND deleted_at IS NOT NULL LIMIT 1", (parents,))
     if cur.fetchone():
         raise _conflict("O baralho pai foi apagado depois; desfaça a exclusão dele antes.")
-    cur.execute("SELECT 1 FROM anki_cards c JOIN anki_note_revisions r ON r.note_id = c.note_id"
-                " AND r.reason = 'note_delete' AND r.status = 'applied' AND r.applied_at >= %s"
+    cur.execute("SELECT 1 FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id"
+                " JOIN anki_note_revisions r ON " + _NOTE_DELETED + " AND r.applied_at >= %s"
                 " WHERE c.id = ANY(%s) LIMIT 1", (stamp, cards))
     if cur.fetchone():
         raise _conflict("Uma nota desse baralho foi apagada depois; desfaça a exclusão dela antes.")

@@ -10,6 +10,7 @@ Usage:
     app.include_router(kurisu_cards_router.router, prefix="/api/kurisu/cards", tags=["kurisu-cards"])
 """
 
+import math
 import os
 import re
 import tempfile
@@ -19,12 +20,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from agents.kurisu.cards import (bridges, browser, exporter, filtered, importer, improvements, maintenance, media,
-                                 structure_undo, sync, tools)
+                                 optimizer, structure_undo, sync, tools)
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -46,6 +47,15 @@ def _check_result(result: dict) -> dict:
 
 # ── modelos ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _has_non_finite(data: object) -> bool:
+    """Diz se há ``NaN`` ou infinito em qualquer ponto do corpo recebido."""
+    if isinstance(data, float):
+        return not math.isfinite(data)
+    if isinstance(data, dict):
+        return any(map(_has_non_finite, data.values()))
+    return isinstance(data, list) and any(map(_has_non_finite, data))
+
+
 class _Body(BaseModel):
     """Base dos corpos: texto com NUL ou surrogate solto vira 422 (o banco não guarda; nada de 500)."""
 
@@ -53,6 +63,8 @@ class _Body(BaseModel):
     @classmethod
     def _sem_nul(cls, data: object) -> object:
         """Recusa NUL em qualquer texto do corpo, inclusive dentro de listas e dicionários."""
+        if _has_non_finite(data):  # NaN/Infinity passam pelo json.loads e quebrariam a resposta de erro (500)
+            raise HTTPException(status_code=422, detail="Os números precisam ser finitos.")
         if tools.has_bad_text(data):
             # HTTPException e não ValueError: o 422 padrão repete o corpo recebido, e um surrogate não
             # cabe em UTF-8 (a própria resposta de erro viraria 500).
@@ -117,6 +129,21 @@ class PresetCreate(PresetFields):
 class PresetPatch(PresetFields):
     """Editar preset."""
     name: Optional[str] = Field(None, max_length=120)
+
+
+class OptimizeApply(_Body):
+    """Aplicar pesos calibrados (só com aprovação)."""
+    model_config = ConfigDict(extra="forbid")
+    weights: list[float] = Field(..., max_length=21)
+    aprovado: StrictBool
+
+
+class SimulateBody(_Body):
+    """Simular carga diária (tudo opcional)."""
+    model_config = ConfigDict(extra="forbid")
+    retentions: Optional[list[Annotated[float, Field(ge=0.70, le=0.99)]]] = Field(None, min_length=1, max_length=8)
+    days: int = Field(90, ge=30, le=365)
+    weights: Optional[list[float]] = Field(None, max_length=21)
 
 
 class ConfigPatch(_Body):
@@ -477,6 +504,25 @@ def delete_preset(preset_id: int) -> dict:
     return _check_result(tools.delete_preset(preset_id))
 
 
+# Rotas ``def`` comuns: o FastAPI as roda em outra thread, então o cálculo não para o resto do site.
+@router.post("/presets/{preset_id}/optimize")
+def optimize_preset(preset_id: int) -> dict:
+    """Calibrar os pesos FSRS-6 pelo histórico (só propõe, não grava)."""
+    return _check_result(optimizer.optimize_preset(preset_id))
+
+
+@router.post("/presets/{preset_id}/optimize/apply")
+def apply_optimized_weights(preset_id: int, body: OptimizeApply) -> dict:
+    """Gravar a proposta aprovada; desfaz em ``POST /presets/undo``."""
+    return _check_result(optimizer.apply_weights(preset_id, body.weights, body.aprovado))
+
+
+@router.post("/presets/{preset_id}/simulate")
+def simulate_preset(preset_id: int, body: SimulateBody) -> dict:
+    """Estimar revisões por dia para cada retenção desejada."""
+    return _check_result(optimizer.simulate_preset(preset_id, body.retentions, body.days, body.weights))
+
+
 @router.get("/config")
 def get_config() -> dict:
     """Ler a configuração global."""
@@ -649,13 +695,14 @@ def smooth_backlog(body: SmoothBody) -> dict:
 class BulkBody(_Body):
     """Ação em massa (cada ação aceita só os próprios parâmetros; a conferência fina é da tool)."""
     model_config = ConfigDict(extra="forbid")
-    action: Literal["move_deck", "tags", "suspend", "forget", "reschedule", "change_notetype", "find_replace"]
+    action: Literal["move_deck", "tags", "suspend", "set_flag", "delete", "forget", "reschedule", "change_notetype", "find_replace"]
     card_ids: Optional[list[int]] = Field(None, max_length=browser.MAX_SELECTION)
     note_ids: Optional[list[int]] = Field(None, max_length=browser.MAX_SELECTION)
     approved: StrictBool = False
     client_op_id: Optional[UUID] = None
     deck_id: Optional[int] = None
     suspended: Optional[StrictBool] = None
+    flag: Optional[StrictInt] = Field(None, ge=0, le=7)
     days: Optional[int] = Field(None, ge=0, le=36_500)
     add: Optional[list[str]] = Field(None, max_length=100)
     remove: Optional[list[str]] = Field(None, max_length=100)

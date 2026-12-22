@@ -5,8 +5,8 @@ como parâmetro (``%s``), então nunca é interpretado como comando.
 
 Cada ação em massa fotografa as notas e os cards antes e depois e grava só a diferença em
 ``anki_note_revisions`` (``reason`` = ``bulk_<ação>``). O Desfazer só age se tudo ainda está como a ação
-deixou. Nada é apagado de verdade, o histórico de revisões nunca é tocado e um card apagado pela pessoa
-nunca volta.
+deixou. Nada é apagado de verdade (``delete`` só marca ``deleted_at``), o histórico de revisões nunca é tocado e um
+card que a pessoa apagou antes nunca volta.
 
 Usage:
     >>> from agents.kurisu.cards import browser
@@ -416,6 +416,8 @@ _ACTIONS: dict[str, tuple[set[str], set[str]]] = {
     "move_deck": ({"deck_id"}, set()),
     "tags": (set(), {"add", "remove"}),
     "suspend": (set(), {"suspended"}),
+    "set_flag": ({"flag"}, set()),
+    "delete": (set(), set()),
     "forget": (set(), set()),
     "reschedule": ({"days"}, set()),
     "change_notetype": ({"notetype_id", "field_map"}, set()),
@@ -632,6 +634,7 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
 
     Args:
         action: ``move_deck`` (``deck_id``), ``tags`` (``add``, ``remove``), ``suspend`` (``suspended``),
+            ``set_flag`` (``flag`` 0-7), ``delete`` (apaga a nota inteira, de forma recuperável),
             ``forget``, ``reschedule`` (``days``), ``change_notetype`` (``notetype_id``, ``field_map``) ou
             ``find_replace`` (``find``, ``replace``, ``field``, ``match_case``).
         card_ids: Cards selecionados (ou ``note_ids``, nunca os dois). Ações de nota valem para a nota inteira.
@@ -682,6 +685,10 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
                                 " AND c.deleted_at IS NULL ORDER BY c.id").format(column),
                         (selected, [n["id"] for n in notes]))
             cards = cur.fetchall()
+            if action == "delete":  # apagar é da nota: entram todos os cards vivos dela, não só os marcados
+                cur.execute("SELECT * FROM anki_cards WHERE note_id = ANY(%s) AND deleted_at IS NULL ORDER BY id",
+                            ([n["id"] for n in notes],))
+                cards = cur.fetchall()
             found = {c["id"] for c in cards} if by_card else {n["id"] for n in notes}
             ignored = len(selected) - len(found & set(selected))
             if not approved:
@@ -699,6 +706,15 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
                 suspended = params.get("suspended", True)
                 _write(cur, "anki_cards", {c["id"]: v for c in cards
                                            if (v := tools._suspend_values(c, suspended))})  # noqa: SLF001
+            elif action == "set_flag":
+                flag = params["flag"]
+                if type(flag) is not int or not 0 <= flag <= 7:  # "1" e True não valem como número
+                    raise tools._Fail("A bandeira precisa ser um número de 0 a 7.")  # noqa: SLF001
+                _write(cur, "anki_cards", {c["id"]: {"flag": flag} for c in cards if c["flag"] != flag})
+            elif action == "delete":
+                moment = tools._now(None)  # noqa: SLF001
+                _write(cur, "anki_cards", {c["id"]: {"deleted_at": moment} for c in cards})
+                _write(cur, "anki_notes", {n["id"]: {"deleted_at": moment} for n in notes})
             elif action == "forget":
                 _write(cur, "anki_cards", _forget(cur, cards))
             elif action == "reschedule":
@@ -792,7 +808,7 @@ def _revert(cur: Any, log: Mapping[str, Any], note_ids: list[int]) -> None:
     _write(cur, "anki_cards", before["cards"])
     cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (after["created"],))
     _write(cur, "anki_notes", before["notes"])
-    _rederive(cur, [int(i) for i, v in before["notes"].items() if "fields" in v or "notetype_id" in v])
+    _rederive(cur, [int(i) for i, v in before["notes"].items() if {"fields", "notetype_id", "deleted_at"} & set(v)])
     if structure_undo._orphans(cur) - orphans:  # noqa: SLF001
         raise tools._Fail("Há um baralho apagado no caminho; desfaça a exclusão dele antes.", "conflict")  # noqa: SLF001
     cur.execute("UPDATE anki_note_revisions SET status = 'reverted', reverted_at = NOW() WHERE id = %s", (log["id"],))

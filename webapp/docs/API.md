@@ -1160,6 +1160,7 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 |---|---|
 | `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override`, `POST /decks/undo` | CRUD de decks e limite "só hoje". Ver "Presets e baralhos". |
 | `GET/POST /presets`, `GET/PATCH/DELETE /presets/{preset_id}`, `POST /presets/undo` | CRUD de presets FSRS-6. Ver "Presets e baralhos". |
+| `POST /presets/{preset_id}/optimize`, `…/optimize/apply`, `…/simulate` | Calibração FSRS-6 e simulador de carga. Ver "Otimizador e simulador". |
 | `GET/PATCH /config` | Configuração global (ex.: virada do dia). |
 | `GET /queue` | Fila de estudo. Cada item vem enriquecido com `notetype`, `card`, `buttons_4`/`buttons_2`, `deck_name`, `autoplay_audio`, `sound_fx_enabled` e `low_energy_batch_size`. |
 | `GET /recovery-options` | Opções de retomada acolhedora. |
@@ -1250,6 +1251,16 @@ Usa as rotas de nota (`POST /notes`, `PATCH /notes/{note_id}`, `DELETE`, `POST /
 
 Desfazer: **409** se o item mudou depois, há ação mais nova sobre ele, o nome antigo foi reusado ou (baralho apagado) uma nota dele foi apagada depois ou o pai foi apagado; **409** também se o resultado deixaria card ou baralho vivo sob um baralho apagado. **404** se o `revision_id` não for daquele recurso. Criar preset ou baralho não devolve `revision_id`: o desfazer é o `DELETE`.
 
+#### Otimizador e simulador (T053)
+
+| Rota | Corpo → resposta 200 |
+|---|---|
+| `POST /presets/{preset_id}/optimize` | sem corpo → `{status, preset_id, reviews, required: 400, ready}`; com `ready: true` também `{improved, weights[21], current_weights[21], loss_before, loss_after}`. **Não grava nada.** |
+| `POST /presets/{preset_id}/optimize/apply` | `{weights: number[21], aprovado: true}` → `{status, duplicate, preset, revision_id}`; preenche `fsrs_optimized_at`. Desfazer: `POST /presets/undo`. |
+| `POST /presets/{preset_id}/simulate` | `{retentions?: number[] (1–8, 0,70–0,99; padrão 0,80/0,85/0,90/0,95), days?: 30–365 (90), weights?: number[21]}` → `{status, preset_id, days, cards, new_cards, seconds_per_review, current_retention, recommended_retention: number\|null, results: [{retention, total_reviews, avg_reviews_per_day, avg_minutes_per_day, memorized, minutes_per_memorized: number\|null, daily: int[days]}]}`. Teto de 10 s de cálculo: estourou, **400** com mensagem (reduzir `days` ou `retentions`); volume previsto alto (intervalo máximo curto) é calculado por amostra e extrapolado. Número `NaN`/infinito: **422** |
+
+Erros: **400** pesos inválidos ou `aprovado: false`; **404** preset inexistente; **409** outro cálculo em andamento; **422** corpo fora do formato. A calibração pode levar até ~20 s (mostrar carregando). `improved: false` = os pesos atuais já são os melhores (não oferecer "aplicar"). `daily` conta cards por dia (os minutos já somam o reaprendizado dos erros).
+
 ### Propostas de melhoria da Kurisu (T035)
 
 As propostas nascem pelas tools MCP; a tela só lê, aprova, desfaz, recusa e reabre. Os `POST` não têm corpo.
@@ -1284,6 +1295,8 @@ Busca: texto (`*` e `_` coringas, `\\` anula), `"aspas"`, `deck:` (inclui subbar
 |---|---|---|
 | `move_deck` | `deck_id` (não filtrado) | cards |
 | `tags` | `add?: string[]`, `remove?: string[]` | notas |
+| `set_flag` | `flag` inteiro 0–7 (0 = sem bandeira) | cards |
+| `delete` | — (apaga a nota inteira, recuperável; com `card_ids`, entram todos os cards vivos das notas deles; o histórico fica) | notas |
 | `suspend` | `suspended?: bool` (padrão `true`) | cards |
 | `forget` | — (o histórico de revisões fica; suspenso continua suspenso) | cards |
 | `reschedule` | `days` 0–36500 (0 = hoje) | cards |

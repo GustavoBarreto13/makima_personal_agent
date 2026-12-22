@@ -396,6 +396,73 @@ def test_bulk_validation(t, b):
         assert b.bulk(approved=True, **kw)["status"] == "error", kw
 
 
+def test_set_flag_and_undo(t, b):
+    one, two = _cid(_note(t, "a")), _cid(_note(t, "b"))
+    _set(two, "flag=3")
+    result = _do(b, "set_flag", card_ids=[one, two], flag=3)
+    assert result["changed_cards"] == 1 and _found(b, "flag:3") == {one, two}
+    _undo(b, result)
+    assert (_row("anki_cards", one)["flag"], _row("anki_cards", two)["flag"]) == (0, 3)
+    for flag in (-1, 8, True, "1", None):
+        assert b.bulk("set_flag", card_ids=[one], flag=flag, approved=True)["status"] == "error", flag
+    assert b.bulk("set_flag", card_ids=[one], approved=True)["status"] == "error"
+
+
+@pytest.mark.parametrize("by", ["card_ids", "note_ids"])
+def test_delete_takes_whole_notes_and_undo(t, b, by):
+    note = _note(t, "{{c1::a}} {{c2::b}}", notetype=_cloze(t))
+    first, second = _cid(note), _cid(note, 1)
+    other = _cid(_note(t, "fica"))
+    target = [first] if by == "card_ids" else [note["id"]]
+    preview = b.bulk("delete", **{by: target})
+    assert (preview["cards"], preview["notes"]) == (2, 1)
+    result = _do(b, "delete", **{by: target})
+    assert (result["removed_cards"], result["changed_notes"]) == (2, 1)
+    assert _row("anki_notes", note["id"])["deleted_at"] and _row("anki_cards", second)["deleted_at"]
+    assert _row("anki_cards", other)["deleted_at"] is None
+    again = b.bulk("delete", note_ids=[note["id"]], approved=True)
+    assert again["ignored"] == 1 and again["revision_id"] is None
+    _undo(b, result)
+    assert _found(b, "") == {first, second, other}
+
+
+def test_delete_undo_never_revives_card_deleted_before(t, b):
+    note = _note(t, "{{c1::a}} {{c2::b}}", notetype=_cloze(t))
+    gone = _cid(note, 1)
+    _set(gone, "deleted_at=NOW()")
+    _undo(b, _do(b, "delete", note_ids=[note["id"]]))
+    assert _row("anki_cards", gone)["deleted_at"] is not None
+    assert _row("anki_cards", _cid(note))["deleted_at"] is None
+
+
+def test_delete_undo_refuses_without_the_deck(t, b):
+    note = _note(t, deck="Some")
+    result = _do(b, "delete", note_ids=[note["id"]])
+    assert t.delete_deck(_deck(t, "Some"))["status"] == "ok"
+    assert b.undo_bulk(result["revision_id"])["status"] == "conflict"
+    assert _row("anki_cards", _cid(note))["deleted_at"] is not None
+
+
+def test_delete_undo_refuses_without_the_notetype(t, b):
+    made = t.create_notetype("Some", ["Frente", "Verso"], [{"name": "Ida", "qfmt": "{{Frente}}", "afmt": "x"}])
+    note = _note(t, notetype=made["notetype"]["id"])
+    result = _do(b, "delete", note_ids=[note["id"]])
+    assert t.delete_notetype(made["notetype"]["id"])["status"] == "ok"
+    assert b.undo_bulk(result["revision_id"])["status"] == "conflict"
+    assert _row("anki_notes", note["id"])["deleted_at"] is not None
+
+
+def test_new_actions_through_routes(t, client):
+    card = _cid(_note(t))
+    for body in ({"action": "set_flag", "flag": 2}, {"action": "delete"}):
+        done = client.post(f"{BASE}/bulk", json={**body, "card_ids": [card], "approved": True})
+        assert done.status_code == 200, done.text
+        undone = client.post(f"{BASE}/bulk/undo", json={"revision_id": done.json()["revision_id"]})
+        assert undone.status_code == 200, undone.text
+    bad = client.post(f"{BASE}/bulk", json={"action": "set_flag", "flag": 9, "card_ids": [card]})
+    assert bad.status_code == 422
+
+
 def test_find_duplicates(t, b):
     one, two = _note(t, "igual"), _note(t, "<b>igual</b>", back="z")
     _note(t, "outro")
@@ -495,3 +562,34 @@ def test_bulk_locks_notetype_before_notes(t, b, operation):
         editor.close()
         worker.join(timeout=20)
     assert results[0]["status"] == "ok", results
+
+
+@pytest.mark.parametrize("case", ["create", "add_template", "remove_template", "deck"])
+def test_old_undo_waits_for_the_bulk_delete_to_be_undone(t, b, case):
+    """Apagar em massa → desfazer ação estrutural antiga (recusa) → desfazer apagar → agora a antiga funciona."""
+    from agents.kurisu.cards import structure_undo
+
+    one = {"name": "Ida", "qfmt": "{{Frente}}", "afmt": "x"}
+    two = {"name": "Volta", "qfmt": "{{Verso}}", "afmt": "y"}
+    made = t.create_notetype("Some", ["Frente", "Verso"], [one, two] if case == "remove_template" else [one])
+    kind = made["notetype"]["id"]
+    note = _note(t, notetype=kind)
+    action, undo_old = made, structure_undo.undo_notetype_action
+    if case in ("add_template", "remove_template"):
+        action = t.update_notetype(kind, templates=[one, two] if case == "add_template" else [one])
+    elif case == "deck":
+        # A nota tem um card em cada baralho; o baralho apagado leva só um deles.
+        action = t.update_notetype(kind, templates=[one, two])
+        second = _rows("SELECT id FROM anki_cards WHERE note_id = %s AND template_ord = 1", note["id"])[0]["id"]
+        _set(second, f"deck_id={_deck(t, 'Outro')}")
+        action, undo_old = t.delete_deck(_deck(t, "Outro")), structure_undo.undo_deck_action
+    assert action["status"] == "ok", action
+    before = _rows("SELECT id FROM anki_cards WHERE deleted_at IS NULL ORDER BY id")
+    deleted = _do(b, "delete", note_ids=[note["id"]])
+    refused = undo_old(action["revision_id"])
+    assert refused["status"] == "conflict", refused
+    _undo(b, deleted)
+    assert _rows("SELECT id FROM anki_cards WHERE deleted_at IS NULL ORDER BY id") == before
+    undone = undo_old(action["revision_id"])
+    # Criação de tipo com nota viva continua recusada, por outro motivo.
+    assert undone["status"] == ("conflict" if case == "create" else "ok"), undone

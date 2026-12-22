@@ -14,6 +14,12 @@ Substituto completo do Anki (Desktop + AnkiDroid) dentro da **Kurisu**, com algo
 
 ---
 
+## Otimizador e simulador (`optimizer.py` — T053)
+
+Python puro (sem numpy/torch/py-fsrs). `optimize_preset` só propõe (≥ 400 revisões; histórico a partir do primeiro estudo, sem desfeitas, manuais ou treino sem reagendar); `apply_weights` exige `aprovado=True` e é desfeito pelo Desfazer de preset. Limites: 20 s, 30 mil revisões, um cálculo por vez (409); o simulador amostra acima de 5 mil cards ou de 200 mil revisões previstas e para em 10 s (400). Card respondido com a memória zerada ("esquecer") recomeça o histórico da calibração. `_loss_sum` é cópia enxuta de `fsrs.step_memory` — o teste `test_perda_bate_com_o_motor_do_app` impede divergência.
+
+---
+
 ## Arquitetura
 
 - **Motores puros (sem banco, 100% testáveis e espelhados em TypeScript):**
