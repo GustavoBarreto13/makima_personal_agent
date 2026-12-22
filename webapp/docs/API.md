@@ -1340,9 +1340,9 @@ Arquivo como anexo (`Content-Disposition`); cabeçalho `X-Export-Warnings` = qua
 | Rota | Corpo → resposta |
 |------|------------------|
 | `GET /maintenance/database` | `{status, issues: [{code, message, count, ids}]}`. `code`: `card_in_deleted_deck`, `lent_inconsistent`, `card_of_deleted_note`, `card_without_due`, `note_without_cards`, `stale_search`. |
-| `POST /maintenance/database/fix` | `{approved?: bool, client_op_id?: uuid}` → `{status, fixed, issues, revision_id, duplicate}`; sem `approved: true` só relata (`approval_required: true`, sem `duplicate`). Repetir o `client_op_id` devolve a mesma resposta com `duplicate: true` e não reaplica (nem depois do Desfazer). **400** UUID inválido; **409** UUID usado em outro pedido. Nada é apagado de verdade; cards sem casa vão para «Recuperados». |
-| `GET /maintenance/media` | `{status, orphans: [{filename, size_bytes, kind}], missing: [{filename}]}`. Órfã = nome ausente de notas (inclusive apagadas), modelos, descrições e histórico de Desfazer; `_*` nunca é órfã. |
-| `POST /maintenance/media/cleanup` | `{approved?: bool, filenames?: string[], client_op_id?: uuid}` → `{status, removed, orphans, revision_id, duplicate}`; sem `approved` só relata. `client_op_id` como na correção do banco (**409** também se `filenames` mudar). Sai do catálogo; o arquivo fica no bucket. **400** nome em uso. |
+| `POST /maintenance/database/fix` | `{approved?: bool, client_op_id?: uuid}` → `{status, fixed, issues, revision_id, duplicate}`; sem `approved: true` só relata (`approval_required: true`, sem `duplicate`). Repetir o `client_op_id` devolve a mesma resposta com `duplicate: true` e não reaplica (nem depois do Desfazer, nem quando o pedido original não mudou nada — nesse caso `revision_id` é `null`). **400** UUID inválido; **409** UUID usado em outro pedido. Nada é apagado de verdade; cards sem casa vão para «Recuperados». |
+| `GET /maintenance/media` | `{status, orphans: [{filename, size_bytes, kind}], missing: [{filename}]}`. Órfã = nome ausente de notas (inclusive apagadas), modelos, descrições e histórico de Desfazer, e fora da carência de 24 h (uploads/TTS recentes de rascunhos não entram); `_*` nunca é órfã. |
+| `POST /maintenance/media/cleanup` | `{approved?: bool, filenames?: string[], client_op_id?: uuid}` → `{status, removed, orphans, revision_id, duplicate}`; sem `approved` só relata. `client_op_id` como na correção do banco (inclusive quando nada foi removido; **409** também se `filenames` mudar). Sai do catálogo; o arquivo fica no bucket. **400** nome em uso ou na carência. |
 | `POST /maintenance/undo` | `{revision_id}` → `{status, duplicate, kept}` (`kept` = itens mudados depois, preservados). **404** ação inexistente; **409** nome de mídia reocupado. |
 
 ### Sync offline (T050)
@@ -1361,6 +1361,8 @@ Arquivo como anexo (`Content-Disposition`); cabeçalho `X-Export-Warnings` = qua
 Desfazer uma revisão enviada: `POST /review/undo` com o `client_rev_id` (a última do card primeiro). Data no futuro é trazida para a hora do servidor.
 
 `POST /sync/pull` — corpo `{since?: string, page?: next_page, limit?: 1–2000 (padrão 500)}`; `{}` baixa tudo. Resposta 200: `{status, server_time, next_page: {since, until, note_id, card_id} | null, config, presets[], decks[], notetypes[], notes[], cards[]}`. Enquanto `next_page` não for `null`, reenvie-o em `page`; ao terminar, guarde `server_time` como o próximo `since`. `config`/`presets`/`decks`/`notetypes` vêm só na primeira página e **completos** (substituem o que há no aparelho; `config` é `null` nas demais). `notes`/`cards` são o delta (upsert por `id`; `deleted_at` preenchido = remover). `notes[].media` lista os nomes para `GET /media/{filename}`.
+
+> **503 + `Retry-After`:** se `ensure_schema` falhar por `lock_timeout`, `/stats`, `/sync/push`, `/sync/pull` (e demais rotas de cards) respondem **503** com o cabeçalho `Retry-After` em segundos, em vez de 500.
 
 ### Estatísticas (T055)
 

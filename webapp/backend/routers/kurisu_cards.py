@@ -18,23 +18,44 @@ from typing import Annotated, Literal, Optional
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from agents.kurisu.cards import (bridges, browser, exporter, filtered, importer, improvements, maintenance, media,
-                                 optimizer, structure_undo, sync, tools)
+                                 optimizer, schema as cards_schema, structure_undo, sync, tools)
 from webapp.backend.deps import require_user
 
-router = APIRouter(dependencies=[Depends(require_user)])
 
-_STATUS = {"error": 400, "not_found": 404, "conflict": 409}
+class _CardsRoute(APIRoute):
+    """Converte ``SchemaLockTimeout`` de qualquer rota de cards em HTTP 503 com ``Retry-After``."""
+
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                return await original(request)
+            except cards_schema.SchemaLockTimeout as exc:
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": str(exc)},
+                    headers={"Retry-After": str(exc.retry_after)},
+                )
+
+        return handler
+
+
+router = APIRouter(dependencies=[Depends(require_user)], route_class=_CardsRoute)
+
+_STATUS = {"error": 400, "not_found": 404, "conflict": 409, "unavailable": 503}
 
 
 def _check_result(result: dict) -> dict:
-    """Converte o ``status`` de uma tool em HTTP (400/404/409); ``ok`` passa."""
+    """Converte o ``status`` de uma tool em HTTP (400/404/409/503); ``ok`` passa."""
     status = result.get("status", "ok")
     if status == "ok":
         return result
@@ -42,7 +63,8 @@ def _check_result(result: dict) -> dict:
     code = _STATUS.get(status, 400)
     if code == 400 and "não encontrad" in message.lower():
         code = 404
-    raise HTTPException(status_code=code, detail=message)
+    headers = {"Retry-After": str(max(1, int(result.get("retry_after") or 30)))} if code == 503 else None
+    raise HTTPException(status_code=code, detail=message, headers=headers)
 
 
 # ── modelos ───────────────────────────────────────────────────────────────────────────────────────────────────

@@ -225,7 +225,13 @@ def cortar_nota(corpo: str, titulo: str, caminho: str, tema: str | None = None, 
     return pedacos
 
 
-def pedacos_simples(texto: str, header: str, section: str = "", max_palavras: int = MAX_PALAVRAS) -> list[Pedaco]:
+def pedacos_simples(
+    texto: str,
+    header: str,
+    section: str = "",
+    max_palavras: int = MAX_PALAVRAS,
+    min_chars: int = MIN_CHARS,
+) -> list[Pedaco]:
     """Cortar um documento SEM seções ``##`` (diário, tarefas, finanças) em pedaços de até ``max_palavras``, por linha.
 
     Args:
@@ -233,6 +239,7 @@ def pedacos_simples(texto: str, header: str, section: str = "", max_palavras: in
         header: Cabeçalho comum a todos os pedaços.
         section: Nome da seção (vazio na maioria dos casos).
         max_palavras: Limite de palavras por pedaço.
+        min_chars: Tamanho mínimo em caracteres para um pedaço entrar no índice (padrão ``MIN_CHARS``).
 
     Returns:
         Lista de ``Pedaco`` (vazia se o texto for curto demais).
@@ -261,4 +268,4 @@ def pedacos_simples(texto: str, header: str, section: str = "", max_palavras: in
         n_atual += n
     if atual:
         blocos.append("\n".join(atual))
-    return [Pedaco(i, section, header, b) for i, b in enumerate(b for b in blocos if len(b.strip()) >= MIN_CHARS)]
+    return [Pedaco(i, section, header, b) for i, b in enumerate(b for b in blocos if len(b.strip()) >= min_chars)]

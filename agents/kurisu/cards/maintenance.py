@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+from datetime import timedelta
 import html
 import json
 from typing import Any
@@ -23,6 +24,8 @@ from psycopg2 import sql
 from agents.kurisu.cards import templates, tools
 
 RECOVERY_DECK = "Recuperados"
+#: Carência antes de uma mídia sem nota salva contar como órfã (protege uploads/TTS de rascunhos abertos).
+ORPHAN_GRACE = timedelta(hours=24)
 _SCHEDULED = ("learn", "review", "day_learn")
 _MESSAGES = {
     "card_in_deleted_deck": "Cards em um baralho apagado (voltam para a origem ou vão para «Recuperados»).",
@@ -121,12 +124,15 @@ def _current(cur: Any, table: str, item_id: int, columns: list[str]) -> dict | N
 def _replay(cur: Any, op_id: str | None, request: str) -> dict | None:
     """Resposta já gravada para este ``client_op_id`` (``None`` se é um pedido novo).
 
-    Vale mesmo depois do Desfazer: reenviar o pedido antigo não pode aplicar a ação outra vez.
+    Vale mesmo depois do Desfazer ou quando a ação não mudou nada: reenviar o pedido antigo não
+    reaplica sobre problemas ou órfãs que apareceram depois.
     """
     log = tools._find_op(cur, op_id, request) if op_id is not None else None  # noqa: SLF001
     if not log:
         return None
-    return {"status": "ok", "duplicate": True, **log["after_json"]["result"], "revision_id": log["id"]}
+    after = log["after_json"]
+    revision_id = None if after.get("noop") else log["id"]
+    return {"status": "ok", "duplicate": True, **after["result"], "revision_id": revision_id}
 
 
 def fix_database(approved: bool = False, client_op_id: str | None = None) -> dict:
@@ -166,7 +172,13 @@ def _fix_database(approved: bool, client_op_id: str | None) -> dict:
         cur.execute("SELECT id FROM anki_cards WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (cards,))
         found = _diagnose(cur)
         if not found:
-            return {"status": "ok", "fixed": 0, "issues": [], "revision_id": None}
+            result = {"fixed": 0, "issues": []}
+            # Registra o client_op_id mesmo sem mudanças: um reenvio futuro não pode corrigir problemas novos.
+            if op_id is not None:
+                tools._log_action(cur, "maint_db", {"changes": []},  # noqa: SLF001
+                                  {"created_deck": None, "request": request, "result": result, "noop": True},
+                                  op_id=op_id)
+            return {"status": "ok", "duplicate": False, **result, "revision_id": None}
         cur.execute("SELECT NOW() AS now")
         now = cur.fetchone()["now"]
         recovery, created = None, False
@@ -194,8 +206,9 @@ def _fix_database(approved: bool, client_op_id: str | None) -> dict:
 def _media_state(cur: Any) -> tuple[list[dict], list[dict]]:
     """``(órfãs, faltantes)``. Na dúvida o arquivo é considerado em uso.
 
-    Órfã é a mídia cujo nome não aparece em nota (mesmo apagada), modelo, descrição de baralho ou histórico de
-    Desfazer. Arquivos ``_*`` (fontes e afins do Anki) nunca são órfãos.
+    Órfã é a mídia já fora da carência (``ORPHAN_GRACE``) cujo nome não aparece em nota (mesmo apagada),
+    modelo, descrição de baralho ou histórico de Desfazer. Arquivos ``_*`` (fontes e afins do Anki) nunca
+    são órfãos.
     """
     cur.execute("SELECT fields, kurisu_notes, deleted_at FROM anki_notes")
     notes = cur.fetchall()
@@ -208,11 +221,14 @@ def _media_state(cur: Any) -> tuple[list[dict], list[dict]]:
     # Texto único onde procurar os nomes (aspas do HTML sem o escape do JSON).
     blob = json.dumps(tools._ser([list(map(dict, rows)) for rows in (notes, types, decks, history)]),  # noqa: SLF001
                       ensure_ascii=False).replace('\\"', '"')
-    cur.execute("SELECT m.*, EXISTS (SELECT 1 FROM anki_note_media l JOIN anki_notes n ON n.id = l.note_id"
-                " WHERE l.media_id = m.id AND n.deleted_at IS NULL) AS linked FROM anki_media m ORDER BY m.id")
+    # Compara created_at com o relógio do próprio banco para evitar diferença de fuso/relógio com a carência.
+    cur.execute("SELECT m.*, (m.created_at <= NOW() - %s) AS aged,"
+                " EXISTS (SELECT 1 FROM anki_note_media l JOIN anki_notes n ON n.id = l.note_id"
+                " WHERE l.media_id = m.id AND n.deleted_at IS NULL) AS linked FROM anki_media m ORDER BY m.id",
+                (ORPHAN_GRACE,))
     catalog = cur.fetchall()
     orphans = [{"filename": m["filename"], "size_bytes": m["size_bytes"], "kind": m["kind"]} for m in catalog
-               if not m["filename"].startswith("_") and not m["linked"]
+               if m["aged"] and not m["filename"].startswith("_") and not m["linked"]
                and not any(v in blob for v in (m["filename"], quote(m["filename"]), html.escape(m["filename"])))]
     wanted: set[str] = set()
     texts = [str(v) for n in notes if not n["deleted_at"] for v in n["fields"].values()]
@@ -262,9 +278,16 @@ def cleanup_media(filenames: list[str] | None = None, approved: bool = False,
                 if set(filenames) - {o["filename"] for o in orphans}:
                     raise tools._Fail("Só dá para remover mídias que não estão em uso.")  # noqa: SLF001
                 orphans = [o for o in orphans if o["filename"] in set(filenames)]
-            if approved is not True or not orphans:
-                return {"status": "ok", "approval_required": approved is not True, "removed": 0, "orphans": orphans,
+            if approved is not True:
+                return {"status": "ok", "approval_required": True, "removed": 0, "orphans": orphans,
                         "revision_id": None}
+            if not orphans:
+                result = {"removed": 0, "orphans": []}
+                # Registra o client_op_id mesmo sem órfãs: reenvio futuro não limpa arquivos que envelheceram depois.
+                if op_id is not None:
+                    tools._log_action(cur, "maint_media", {"media": [], "links": []},  # noqa: SLF001
+                                      {"request": request, "result": result, "noop": True}, op_id=op_id)
+                return {"status": "ok", "duplicate": False, **result, "revision_id": None}
             names = [o["filename"] for o in orphans]
             cur.execute("SELECT l.* FROM anki_note_media l JOIN anki_media m ON m.id = l.media_id"
                         " WHERE m.filename = ANY(%s)", (names,))

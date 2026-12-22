@@ -51,6 +51,7 @@ import psycopg2.extras
 import zstandard
 
 from agents.kurisu.cards import fsrs, media, templates, tools
+from agents.kurisu.cards import schema as cards_schema
 
 logger = logging.getLogger(__name__)
 
@@ -1079,6 +1080,8 @@ def preview_apkg(path: str | Path, filename: str | None = None) -> dict:
         token = _stage(path, "apkg", filename)
         return {"status": "ok", "import_token": token, "expires_in_seconds": IMPORT_TTL_SECONDS, "kind": "apkg",
                 "format": package.format, "schema": collection.schema, "guid_conflicts": conflicts, **summary}
+    except cards_schema.SchemaLockTimeout:
+        raise  # banco travado: não é pacote inválido
     except PackageError as exc:
         return tools._err(exc.message, exc.status)  # noqa: SLF001
     except Exception:  # noqa: BLE001 — nunca vazar detalhe interno para o cliente
@@ -1150,6 +1153,9 @@ def commit_apkg(import_token: str, reset_scheduling: bool = True, duplicate_poli
                 result = _commit_collection(collection, package, bool(reset_scheduling), duplicate_policy)
             finally:
                 collection.close()
+    except cards_schema.SchemaLockTimeout:
+        _give_back(origin, taken)  # o token continua valendo para a nova tentativa
+        raise
     except PackageError as exc:
         _give_back(origin, taken)
         return tools._err(exc.message, exc.status)  # noqa: SLF001
@@ -1474,6 +1480,9 @@ def commit_csv(import_token: str, notetype_id: int, deck_id: int, field_map: Map
     try:
         rows, _, is_html = _parse_csv((taken / "package.bin").read_bytes())
         result = _commit_rows(rows[1:] if has_header else rows, is_html, notetype_id, deck_id, field_map, tags_column, duplicate_policy)
+    except cards_schema.SchemaLockTimeout:
+        _give_back(origin, taken)  # o token continua valendo para a nova tentativa
+        raise
     except PackageError as exc:
         _give_back(origin, taken)
         return tools._err(exc.message, exc.status)  # noqa: SLF001

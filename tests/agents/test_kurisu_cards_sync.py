@@ -264,3 +264,56 @@ def test_resposta_so_arquivada_de_revisao_conta_na_retencao(t, s):  # noqa: F811
     assert r["results"][0]["status"] == "logged", r
     hoje = t.get_stats(now=quando)["true_retention"]["today"]["all"]
     assert hoje["total"] == 1 and hoje["passed"] == 1
+
+
+def test_stats_e_sync_respondem_503_com_retry_after_em_lock_timeout_do_schema(t, s, monkeypatch):  # noqa: F811
+    """Se ``ensure_schema`` falhar por ``lock_timeout``, stats e sync devolvem 503 + ``Retry-After`` em vez de 500."""
+    import psycopg2
+    from fastapi.testclient import TestClient
+
+    from agents.kurisu.cards import schema
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    _, card = _par(t)
+    # Outra conexão segura o advisory lock do schema para disparar um lock_timeout real no Postgres.
+    holder = psycopg2.connect(os.environ["DATABASE_URL"])
+    try:
+        with holder.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (schema._ADVISORY_KEY,))  # noqa: SLF001
+        monkeypatch.setattr(schema, "_applied", False)
+        monkeypatch.setattr(schema, "_last_failure", 0.0)
+        monkeypatch.setattr(schema, "LOCK_TIMEOUT", "50ms", raising=False)
+
+        app.dependency_overrides[require_user] = lambda: {"email": "teste@exemplo"}
+        try:
+            client = TestClient(app, raise_server_exceptions=False)
+            rev_body = {"reviews": [{
+                "client_rev_id": str(uuid.uuid4()), "card_id": card, "rating": 3,
+                "reviewed_at": NOW.isoformat(), "duration_ms": 500,
+            }]}
+            for resp in (
+                client.get("/api/kurisu/cards/stats"),
+                client.post("/api/kurisu/cards/sync/push", json=rev_body),
+                client.post("/api/kurisu/cards/sync/pull", json={}),
+            ):
+                assert resp.status_code == 503, resp.text
+                assert "retry-after" in resp.headers and int(resp.headers["retry-after"]) >= 1, resp.headers
+                assert "Traceback" not in resp.text
+            for direct in (t.get_stats(), s.push([_rev(card, 3, NOW)]), s.pull()):
+                assert direct["status"] == "unavailable" and direct["retry_after"] >= 1, direct
+        finally:
+            app.dependency_overrides.pop(require_user, None)
+    finally:
+        holder.rollback()
+        holder.close()
+        assert schema.ensure_schema(force=True)
+    # Depois de soltar o lock e aplicar o schema, os três caminhos voltam a responder 200.
+    app.dependency_overrides[require_user] = lambda: {"email": "teste@exemplo"}
+    try:
+        client = TestClient(app)
+        assert client.get("/api/kurisu/cards/stats").status_code == 200
+        assert client.post("/api/kurisu/cards/sync/push", json={"reviews": []}).status_code == 200
+        assert client.post("/api/kurisu/cards/sync/pull", json={}).status_code == 200
+    finally:
+        app.dependency_overrides.pop(require_user, None)

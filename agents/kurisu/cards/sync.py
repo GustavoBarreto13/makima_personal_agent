@@ -21,6 +21,7 @@ from typing import Any, Mapping, Sequence
 
 import psycopg2.extras
 
+from agents.kurisu.cards import schema as cards_schema
 from agents.kurisu.cards import scheduler as sch
 from agents.kurisu.cards import tools
 
@@ -82,18 +83,22 @@ def push(reviews: Sequence[Mapping[str, Any]], now: datetime | None = None) -> d
     for index, item in enumerate(items):
         by_card.setdefault(item["card_id"], []).append(index)
     cards = []
-    for card_id, indexes in by_card.items():
-        try:
-            with tools._cursor() as cur:  # noqa: SLF001
-                done, card = _push_card(cur, card_id, [items[i] for i in indexes])
-        except tools._Fail as fail:  # noqa: SLF001
-            status = fail.status if fail.status in ("conflict", "retry") else "rejected"
-            done = [_result(items[i], status, message=fail.message) for i in indexes]
-            card = None
-        for index, outcome in zip(indexes, done):
-            results[index] = outcome
-        if card:
-            cards.append(tools._ser(card))  # noqa: SLF001
+    try:
+        tools._ensure_schema()  # noqa: SLF001
+        for card_id, indexes in by_card.items():
+            try:
+                with tools._cursor() as cur:  # noqa: SLF001
+                    done, card = _push_card(cur, card_id, [items[i] for i in indexes])
+            except tools._Fail as fail:  # noqa: SLF001
+                status = fail.status if fail.status in ("conflict", "retry") else "rejected"
+                done = [_result(items[i], status, message=fail.message) for i in indexes]
+                card = None
+            for index, outcome in zip(indexes, done):
+                results[index] = outcome
+            if card:
+                cards.append(tools._ser(card))  # noqa: SLF001
+    except cards_schema.SchemaLockTimeout as exc:
+        return {"status": "unavailable", "message": str(exc), "retry_after": exc.retry_after}
     return {"status": "ok", "results": results, "cards": cards}
 
 
@@ -296,33 +301,36 @@ def pull(since: str | None = None, page: Mapping[str, Any] | None = None, limit:
         start = _moment(since) if since else None
     except (KeyError, ValueError, TypeError):
         return tools._err("Marcador de sincronização inválido.")  # noqa: SLF001
-    with tools._cursor() as cur:  # noqa: SLF001
-        if not page:
-            # ``updated_at`` é o início da transação: uma gravação ainda aberta apareceria depois com data
-            # antiga. Por isso o marcador recua até a transação aberta mais velha (repetir item é inofensivo).
-            cur.execute("SELECT LEAST(NOW(), MIN(xact_start)) AS t FROM pg_stat_activity"
-                        " WHERE datname = current_database()")
-            until = cur.fetchone()["t"].isoformat()
-        head = {"config": None, "presets": [], "decks": [], "notetypes": []}
-        if not page:
-            head["config"] = tools._config(cur)  # noqa: SLF001
-            for key, table in (("presets", "anki_deck_presets"), ("decks", "anki_decks"),
-                               ("notetypes", "anki_notetypes")):
-                cur.execute(f"SELECT * FROM {table} ORDER BY id")  # noqa: S608 - nomes fixos acima
-                head[key] = cur.fetchall()
-        where = "updated_at >= %(since)s" if start else "deleted_at IS NULL"
-        rows = {}
-        for key, table, after in (("notes", "anki_notes", after_note), ("cards", "anki_cards", after_card)):
-            cur.execute(f"SELECT * FROM {table} WHERE {where} AND id > %(after)s ORDER BY id LIMIT %(n)s",  # noqa: S608
-                        {"since": start, "after": after, "n": limit + 1})
-            rows[key] = cur.fetchall()
-        more = any(len(v) > limit for v in rows.values())
-        notes, cards = rows["notes"][:limit], rows["cards"][:limit]
-        cur.execute("SELECT nm.note_id, m.filename FROM anki_note_media nm JOIN anki_media m ON m.id = nm.media_id"
-                    " WHERE nm.note_id = ANY(%s) ORDER BY m.filename", ([n["id"] for n in notes],))
-        media: dict[int, list[str]] = {}
-        for row in cur.fetchall():
-            media.setdefault(row["note_id"], []).append(row["filename"])
+    try:
+        with tools._cursor() as cur:  # noqa: SLF001
+            if not page:
+                # ``updated_at`` é o início da transação: uma gravação ainda aberta apareceria depois com data
+                # antiga. Por isso o marcador recua até a transação aberta mais velha (repetir item é inofensivo).
+                cur.execute("SELECT LEAST(NOW(), MIN(xact_start)) AS t FROM pg_stat_activity"
+                            " WHERE datname = current_database()")
+                until = cur.fetchone()["t"].isoformat()
+            head = {"config": None, "presets": [], "decks": [], "notetypes": []}
+            if not page:
+                head["config"] = tools._config(cur)  # noqa: SLF001
+                for key, table in (("presets", "anki_deck_presets"), ("decks", "anki_decks"),
+                                   ("notetypes", "anki_notetypes")):
+                    cur.execute(f"SELECT * FROM {table} ORDER BY id")  # noqa: S608 - nomes fixos acima
+                    head[key] = cur.fetchall()
+            where = "updated_at >= %(since)s" if start else "deleted_at IS NULL"
+            rows = {}
+            for key, table, after in (("notes", "anki_notes", after_note), ("cards", "anki_cards", after_card)):
+                cur.execute(f"SELECT * FROM {table} WHERE {where} AND id > %(after)s ORDER BY id LIMIT %(n)s",  # noqa: S608
+                            {"since": start, "after": after, "n": limit + 1})
+                rows[key] = cur.fetchall()
+            more = any(len(v) > limit for v in rows.values())
+            notes, cards = rows["notes"][:limit], rows["cards"][:limit]
+            cur.execute("SELECT nm.note_id, m.filename FROM anki_note_media nm JOIN anki_media m ON m.id = nm.media_id"
+                        " WHERE nm.note_id = ANY(%s) ORDER BY m.filename", ([n["id"] for n in notes],))
+            media: dict[int, list[str]] = {}
+            for row in cur.fetchall():
+                media.setdefault(row["note_id"], []).append(row["filename"])
+    except cards_schema.SchemaLockTimeout as exc:
+        return {"status": "unavailable", "message": str(exc), "retry_after": exc.retry_after}
     next_page = {"since": since, "until": until, "note_id": notes[-1]["id"] if notes else after_note,
                  "card_id": cards[-1]["id"] if cards else after_card} if more else None
     return tools._ser({"status": "ok", "server_time": until, "next_page": next_page, **head,  # noqa: SLF001

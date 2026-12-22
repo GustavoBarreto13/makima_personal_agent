@@ -29,6 +29,7 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
 from agents.kurisu.cards import importer, media, templates, tools
+from agents.kurisu.cards import schema as cards_schema
 
 logger = logging.getLogger(__name__)
 
@@ -354,6 +355,11 @@ def export_package(deck_id: int | None, scheduling: bool = True) -> dict:
                     manifest[str(len(manifest))] = name
                 package.writestr("media", json.dumps(manifest, ensure_ascii=False))
         return _done(path, data["root"], extension, data, warnings)
+    except cards_schema.SchemaLockTimeout:
+        # Falha passageira do banco: sobe para virar 503 (o arquivo pela metade é apagado antes).
+        if path:
+            discard(str(path))
+        raise
     except tools._Fail as fail:  # noqa: SLF001
         return tools._err(fail.message, fail.status)  # noqa: SLF001
     except Exception:  # noqa: BLE001 — nunca vazar detalhe interno; o arquivo pela metade é apagado

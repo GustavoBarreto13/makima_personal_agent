@@ -41,6 +41,7 @@ from psycopg2 import sql
 from agents.db import get_conn
 from agents.kurisu.cards import fsrs, media, occlusion, safety
 from agents.kurisu.cards import templates as card_templates
+from agents.kurisu.cards import schema as cards_schema
 from agents.kurisu.cards import scheduler as sch
 from agents.kurisu.cards import stats
 from agents.kurisu.cards.schema import ensure_schema
@@ -68,11 +69,17 @@ MAX_CLOZE = 500
 # ── infraestrutura ───────────────────────────────────────────────────────────────────────────────────────────
 
 
+def _ensure_schema() -> None:
+    """Garante o schema; falha por ``lock_timeout`` vira :class:`SchemaLockTimeout` (HTTP 503)."""
+    if not cards_schema.ensure_schema() and cards_schema.last_failure_was_lock_timeout():
+        raise cards_schema.SchemaLockTimeout(cards_schema.retry_after_seconds())
+
+
 @contextmanager
 def _cursor() -> Iterator[Any]:
     """Abre um cursor de dicionário numa transação (commit ao sair, rollback na exceção)."""
     # Garante que as tabelas existam antes de qualquer consulta (idempotente e protegido por lock).
-    ensure_schema()
+    _ensure_schema()
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             yield cur
@@ -3111,33 +3118,36 @@ def get_stats(deck_id: int | None = None, now: datetime | None = None) -> dict:
         ``{"status": "ok", ...campos de stats.summarize}`` ou ``not_found``.
     """
     moment = _now(now)
-    with _cursor() as cur:
-        rollover = _config(cur)["rollover_hour"]
-        decks = _load_decks(cur)
-        if deck_id is not None and deck_id not in decks:
-            return _err("Baralho não encontrado.", "not_found")
-        ids = [d for d in decks if deck_id is None or deck_id in sch.deck_chain(d, decks)]
-        # Card emprestado conta no baralho de origem. Pedindo o próprio filtrado, valem os cards que estão
-        # nele agora e as respostas dadas nele (senão a tela viria sempre vazia).
-        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND is_filtered", (deck_id,))
-        lent = cur.fetchone() is not None
-        card_deck = "deck_id" if lent else "COALESCE(orig_deck_id, deck_id)"
-        review_deck = "r.deck_id" if lent else "COALESCE(c.orig_deck_id, c.deck_id)"
-        cur.execute("SELECT queue, prev_queue, due_at, interval_days, stability, difficulty FROM anki_cards"
-                    f" WHERE deleted_at IS NULL AND {card_deck} = ANY(%s)", (ids,))  # noqa: S608 - nomes fixos
-        cards = cur.fetchall()
-        # O histórico de cards apagados continua valendo: o estudo aconteceu.
-        cur.execute("SELECT r.card_id, r.rating, r.reviewed_at, r.last_interval_days,"
-                    # Resposta offline só arquivada, mas dada sobre um card em revisão, conta na retenção.
-                    " CASE WHEN r.state_before_json->>'logged_review' = 'true' AND r.review_type = 'manual'"
-                    " THEN 'review' ELSE r.review_type END AS review_type"
-                    "  FROM anki_revlog r JOIN anki_cards c ON c.id = r.card_id"
-                    f" WHERE r.undone_at IS NULL AND {review_deck} = ANY(%s)", (ids,))
-        reviews = cur.fetchall()
-        if deck_id is not None:
-            retention = decks[deck_id].preset.desired_retention
-        else:
-            cur.execute("SELECT desired_retention FROM anki_deck_presets WHERE id = %s", (_default_preset_id(cur),))
-            retention = cur.fetchone()["desired_retention"]
+    try:
+        with _cursor() as cur:
+            rollover = _config(cur)["rollover_hour"]
+            decks = _load_decks(cur)
+            if deck_id is not None and deck_id not in decks:
+                return _err("Baralho não encontrado.", "not_found")
+            ids = [d for d in decks if deck_id is None or deck_id in sch.deck_chain(d, decks)]
+            # Card emprestado conta no baralho de origem. Pedindo o próprio filtrado, valem os cards que estão
+            # nele agora e as respostas dadas nele (senão a tela viria sempre vazia).
+            cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND is_filtered", (deck_id,))
+            lent = cur.fetchone() is not None
+            card_deck = "deck_id" if lent else "COALESCE(orig_deck_id, deck_id)"
+            review_deck = "r.deck_id" if lent else "COALESCE(c.orig_deck_id, c.deck_id)"
+            cur.execute("SELECT queue, prev_queue, due_at, interval_days, stability, difficulty FROM anki_cards"
+                        f" WHERE deleted_at IS NULL AND {card_deck} = ANY(%s)", (ids,))  # noqa: S608 - nomes fixos
+            cards = cur.fetchall()
+            # O histórico de cards apagados continua valendo: o estudo aconteceu.
+            cur.execute("SELECT r.card_id, r.rating, r.reviewed_at, r.last_interval_days,"
+                        # Resposta offline só arquivada, mas dada sobre um card em revisão, conta na retenção.
+                        " CASE WHEN r.state_before_json->>'logged_review' = 'true' AND r.review_type = 'manual'"
+                        " THEN 'review' ELSE r.review_type END AS review_type"
+                        "  FROM anki_revlog r JOIN anki_cards c ON c.id = r.card_id"
+                        f" WHERE r.undone_at IS NULL AND {review_deck} = ANY(%s)", (ids,))
+            reviews = cur.fetchall()
+            if deck_id is not None:
+                retention = decks[deck_id].preset.desired_retention
+            else:
+                cur.execute("SELECT desired_retention FROM anki_deck_presets WHERE id = %s", (_default_preset_id(cur),))
+                retention = cur.fetchone()["desired_retention"]
+    except cards_schema.SchemaLockTimeout as exc:
+        return {"status": "unavailable", "message": str(exc), "retry_after": exc.retry_after}
     return {"status": "ok", **stats.summarize(reviews, cards, now=moment, rollover_hour=rollover,
                                               desired_retention=retention)}

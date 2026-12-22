@@ -121,6 +121,18 @@ def test_rag_card_emprestado_a_filtrado_segue_o_deck_de_origem(t):  # noqa: F811
     assert [d.source_ref for d in _docs()] == [f"anki-note:{nota}"]
 
 
+def test_rag_exporta_nota_curta_com_menos_de_20_caracteres(t):  # noqa: F811
+    """Flashcard curto (< 20 chars) não pode sumir do índice; só nota sem nenhum texto limpo fica de fora."""
+    deck = _deck(t, "Kanji")
+    curta_1 = _criar(t, deck, "犬", "")                    # "Frente: 犬" (9 caracteres)
+    curta_2 = _criar(t, deck, "a", "b")                    # "Frente: a\nVerso: b" (18 caracteres)
+    so_midia = _criar(t, deck, '<img src="x.png">[sound:a.mp3]', "")
+    docs = _docs()
+    assert {d.source_ref for d in docs} == {f"anki-note:{curta_1}", f"anki-note:{curta_2}"}
+    assert f"anki-note:{so_midia}" not in {d.source_ref for d in docs}
+    assert all(len(d.pedacos) == 1 for d in docs)
+
+
 def test_trava_de_50_por_cento_nao_segura_retirada_de_flashcards():
     existentes = {f"anki-note:{i}": "flashcards" for i in range(10)}
     remover, avisos = indexer.decidir_remocoes(existentes, set(), {"flashcards"}, exporters.DOMINIOS_SEM_TRAVA)

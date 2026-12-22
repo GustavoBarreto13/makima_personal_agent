@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import functools
 import time
 import uuid
 from datetime import datetime
@@ -20,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg2.extras
 
-from agents.kurisu.cards import improvements, media, templates, tools
+from agents.kurisu.cards import improvements, media, schema as cards_schema, templates, tools
 
 SP = ZoneInfo("America/Sao_Paulo")
 _MAX_LIMIT = 50
@@ -212,21 +213,24 @@ def estatisticas_cards() -> dict:
     Returns:
         ``{"status": "ok", "total_cards", "por_fila", "vencem_hoje", "revisoes_hoje", "revisoes_7_dias"}``.
     """
-    with tools._cursor() as cur:  # noqa: SLF001
-        cur.execute("SELECT queue, COUNT(*) AS n FROM anki_cards WHERE deleted_at IS NULL GROUP BY queue")
-        by_queue = {r["queue"]: r["n"] for r in cur.fetchall()}
-        cur.execute(
-            """
-            SELECT COUNT(*) FILTER (WHERE (reviewed_at AT TIME ZONE 'America/Sao_Paulo')::date
-                                          = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date) AS hoje,
-                   COUNT(*) FILTER (WHERE reviewed_at >= NOW() - INTERVAL '7 days') AS semana
-              FROM anki_revlog WHERE undone_at IS NULL
-            """)
-        done = cur.fetchone()
-        cur.execute(
-            """SELECT COUNT(*) AS n FROM anki_cards WHERE deleted_at IS NULL AND queue IN ('review', 'learn', 'day_learn')
-                  AND (due_at AT TIME ZONE 'America/Sao_Paulo')::date <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date""")
-        due = cur.fetchone()["n"]
+    try:
+        with tools._cursor() as cur:  # noqa: SLF001
+            cur.execute("SELECT queue, COUNT(*) AS n FROM anki_cards WHERE deleted_at IS NULL GROUP BY queue")
+            by_queue = {r["queue"]: r["n"] for r in cur.fetchall()}
+            cur.execute(
+                """
+                SELECT COUNT(*) FILTER (WHERE (reviewed_at AT TIME ZONE 'America/Sao_Paulo')::date
+                                              = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date) AS hoje,
+                       COUNT(*) FILTER (WHERE reviewed_at >= NOW() - INTERVAL '7 days') AS semana
+                  FROM anki_revlog WHERE undone_at IS NULL
+                """)
+            done = cur.fetchone()
+            cur.execute(
+                """SELECT COUNT(*) AS n FROM anki_cards WHERE deleted_at IS NULL AND queue IN ('review', 'learn', 'day_learn')
+                      AND (due_at AT TIME ZONE 'America/Sao_Paulo')::date <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date""")
+            due = cur.fetchone()["n"]
+    except cards_schema.SchemaLockTimeout as exc:
+        return {"status": "unavailable", "message": str(exc), "retry_after": exc.retry_after}
     return {"status": "ok", "total_cards": sum(by_queue.values()), "por_fila": by_queue, "vencem_hoje": due,
             "revisoes_hoje": done["hoje"], "revisoes_7_dias": done["semana"]}
 
@@ -666,9 +670,24 @@ def criar_cards_da_nota(note_id: str, deck_id: int, cards: list[dict], aprovado:
     return bridges.criar_cards_da_nota(note_id, deck_id, cards, client_op_id)
 
 
-CARDS_READ_TOOLS = [sugerir_cards_da_nota, listar_decks_cards, inspecionar_notetype_cards, ler_deck_cards, buscar_cards, ler_card,
-                    listar_leeches_cards, estatisticas_cards, listar_tipos_cards, listar_melhorias_cards,
-                    ler_melhoria_cards]
-CARDS_WRITE_TOOLS = [criar_cards_da_nota, criar_deck_cards, criar_card, criar_cards_em_lote, editar_card, suspender_card,
-                     desfazer_acao_cards, melhorar_card, propor_melhoria_deck, aplicar_melhoria_deck,
-                     desfazer_melhoria_deck, rejeitar_melhoria_deck, reabrir_melhoria_deck, propor_edicao_template]
+def _sem_excecao_de_schema(func: Any) -> Any:
+    """Fazer a tool devolver ``unavailable`` (com ``retry_after``) se o schema estiver travado."""
+
+    @functools.wraps(func)  # mantém nome, docstring e assinatura, que o MCP usa para descrever a tool
+    def wrapper(*args: Any, **kwargs: Any) -> dict:
+        try:
+            return func(*args, **kwargs)
+        except cards_schema.SchemaLockTimeout as exc:
+            return {"status": "unavailable", "message": str(exc), "retry_after": exc.retry_after}
+
+    return wrapper
+
+
+CARDS_READ_TOOLS = [_sem_excecao_de_schema(f) for f in (
+    sugerir_cards_da_nota, listar_decks_cards, inspecionar_notetype_cards, ler_deck_cards, buscar_cards, ler_card,
+    listar_leeches_cards, estatisticas_cards, listar_tipos_cards, listar_melhorias_cards,
+    ler_melhoria_cards)]
+CARDS_WRITE_TOOLS = [_sem_excecao_de_schema(f) for f in (
+    criar_cards_da_nota, criar_deck_cards, criar_card, criar_cards_em_lote, editar_card, suspender_card,
+    desfazer_acao_cards, melhorar_card, propor_melhoria_deck, aplicar_melhoria_deck,
+    desfazer_melhoria_deck, rejeitar_melhoria_deck, reabrir_melhoria_deck, propor_edicao_template)]

@@ -39,6 +39,7 @@ from typing import Any, Iterator, Mapping, Protocol
 from urllib.parse import quote, unquote
 
 from agents.kurisu.cards import templates
+from agents.kurisu.cards import schema as cards_schema
 
 logger = logging.getLogger(__name__)
 
@@ -559,6 +560,16 @@ def register(cur: Any, prepared: PreparedMedia, source: str = "import", *, renam
     """
     original: dict | None = None
     for filename in _candidate_names(prepared.filename, prepared.sha256):
+        # Arquivo órfão (sem nota) sendo reenviado: a carência da limpeza recomeça, para ele não ser removido
+        # antes de a pessoa ligá-lo a uma nota. Vem antes do SELECT para travar a linha contra a limpeza.
+        cur.execute(
+            "UPDATE anki_media m SET created_at = NOW() WHERE filename = %s AND sha256 = %s"
+            " AND NOT EXISTS (SELECT 1 FROM anki_note_media l WHERE l.media_id = m.id) RETURNING *",
+            (filename, prepared.sha256),
+        )
+        renewed = cur.fetchone()
+        if renewed:
+            return {"status": "ok", "media": dict(renewed), "reused": True}
         cur.execute("SELECT * FROM anki_media WHERE filename = %s", (filename,))
         row = cur.fetchone()
         if row is None:
@@ -606,6 +617,9 @@ def store_media(data: bytes, filename: str, source: str = "upload", storage: Med
     try:
         # 1º o objeto: se falhar, nenhuma linha é criada. Conteúdo já catalogado não é reenviado.
         upload(prepared, storage, known=already_stored([prepared.sha256]))
+    except cards_schema.SchemaLockTimeout:
+        # Banco travado não é "armazenamento fora do ar": quem chama precisa responder 503 e tentar depois.
+        raise
     except RuntimeError:
         logger.warning("Cards: armazenamento de mídia indisponível.", exc_info=True)
         return tools._err(STORAGE_UNAVAILABLE)  # noqa: SLF001

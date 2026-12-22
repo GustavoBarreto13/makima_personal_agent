@@ -67,10 +67,12 @@ def exportar_flashcards(cur) -> list[Documento]:
         titulo = clean_text(ordenacao or "", keep_cloze=False)[:120] or f"Card {note_id}"
         cabecalho = f"Flashcard | {', '.join(baralhos)}"
         texto = "\n".join(linhas)
+        # Flashcards legítimos podem ser bem curtos (ex.: kanji + tradução curta com < 20 chars);
+        # qualquer nota com texto limpo entra no índice (min_chars=1) — só notas sem texto (só mídia) ficam fora.
         documentos.append(Documento(
             source_ref=f"anki-note:{note_id}", corpus="operacional", domain=DOMINIO, grupo=DOMINIO,
             content_hash=parser.hash_conteudo(cabecalho, texto),
-            pedacos=chunker.pedacos_simples(texto, cabecalho),
+            pedacos=chunker.pedacos_simples(texto, cabecalho, min_chars=1),
             title=titulo, doc_date=dia, tags=[DOMINIO],
         ))
     return [d for d in documentos if d.pedacos]
