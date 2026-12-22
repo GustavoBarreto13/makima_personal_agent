@@ -3,7 +3,8 @@
 // Ao carregar, verifica com o backend se o usuário está autenticado via cookie de sessão.
 // Se autenticado, renderiza o layout completo com sidebar e as rotas de cada página.
 
-import { Suspense, lazy, useEffect, useState } from 'react'  // Hooks do React: efeito colateral, estado local e carregamento sob demanda
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'  // Hooks do React: efeito colateral, estado local e carregamento sob demanda
+import { flushSync } from 'react-dom'
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'  // Roteamento de páginas SPA
 
 import Login         from './pages/Login'               // Tela de login com botão "Entrar com Google"
@@ -21,7 +22,7 @@ import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viage
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
 import { AvisosShell } from './pages/avisos/AvisosShell'        // Central de Avisos — digests, lembretes e newsletters para ler (spec 078)
 import { NotificationBell } from './pages/avisos/components/NotificationBell' // Sino com contador na topbar de todas as páginas
-import { ShellExtrasProvider } from './design'                     // Itens globais da topbar do AppShell
+import { ConfirmHost, LoadingState, ShellExtrasProvider, confirm } from './design'                     // Itens globais da topbar do AppShell
 
 // Referência viva do Design System (agente fictício). Carregada sob demanda: o CSS do padrão só vai
 // para o navegador quando /design é aberta, então nada muda nos shells existentes.
@@ -31,10 +32,10 @@ const DesignShell = lazy(() => import('./pages/design/DesignShell').then((m) => 
 
 import { ExactRedirect, LEGACY_EXACT, LEGACY_PREFIXES, LegacyRedirect } from './lib/legacyRoutes' // Endereços antigos → rotas por nome do agente
 import { ApiError, api } from './lib/api'                        // Wrapper de fetch com cookie de sessão automático
-import { checkSession } from './pwa/session'             // Sessão que entende "sem conexão" (PWA/app)
+import { checkSession, LAST_USER_KEY, signOutWeb } from './pwa/session'             // Sessão que entende "sem conexão" (PWA/app)
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
-import { clearNativeSession, isNativeApp, storedUser } from './native/nativeAuth' // Sessão do app Android
+import { clearNativeSession, isNativeApp, signOut, storedUser } from './native/nativeAuth' // Sessão do app Android
 import { ErrorState } from './design/ui/feedback'        // Estado de erro padrão (tela "sem conexão")
 import { AppLock } from './native/AppLock'              // Bloqueio por biometria ao abrir o app Android
 import { NativeBridge } from './native/NativeBridge'    // Deep links, botão voltar, privacidade e push (app Android)
@@ -60,6 +61,76 @@ function App() {
   // `checkSession` separa três casos: logado, não logado (401) e sem conexão — neste último,
   // se já houve login neste aparelho, abrimos o app para ele ver o que está salvo em cache.
   const [attempt, setAttempt] = useState(0)
+  const [closing, setClosing] = useState<'logout' | 'expired'>()
+  const [finishing, setFinishing] = useState(false)
+  const [closeError, setCloseError] = useState(false)
+  const closeLock = useRef(false)
+
+  async function endSession(reason: 'logout' | 'expired') {
+    if (closeLock.current) return
+    closeLock.current = true
+    // Desmonta a revisão antes de conferir as respostas guardadas.
+    flushSync(() => { setClosing(reason); setFinishing(true); setCloseError(false) })
+    let signedOut = reason === 'expired'
+    let finished = false
+    try {
+      const [runtime, { clearOfflineCards }, history] = await Promise.all([
+        import('./pages/kurisu/cards/offline/runtime'),
+        import('./pages/kurisu/cards/offline/clearOfflineCards'),
+        import('./pages/kurisu/cards/undo'),
+      ])
+      await Promise.all([history.settled(), history.whenIdle()])
+      await runtime.pauseOfflineCards()
+      let discardPending = false
+      if (globalThis.indexedDB) {
+        const { db } = await runtime.offlineCards()
+        const pending = (await db.getAll('revlog_outbox')).length
+        if (pending) {
+          discardPending = await confirm({
+            title: reason === 'logout' ? 'Sair e apagar as respostas deste aparelho?' : 'Apagar as respostas deste aparelho?',
+            body: `Há ${pending === 1 ? '1 resposta guardada só neste aparelho' : `${pending} respostas guardadas só neste aparelho`}. Se você apagar, elas não poderão ser recuperadas.`,
+            confirmLabel: 'Apagar respostas',
+            cancelLabel: 'Manter respostas',
+            danger: true,
+          })
+          if (!discardPending) return
+        }
+      }
+      if (reason === 'logout') {
+        if (isNativeApp()) await signOut()
+        else await signOutWeb()
+        signedOut = true
+      } else if (isNativeApp()) await clearNativeSession()
+      try {
+        if (globalThis.indexedDB && !(await clearOfflineCards({ discardPending })).cleared) {
+          throw new Error('Chegaram respostas novas em outra aba.')
+        }
+      } finally { runtime.resetOfflineCards() }
+      history.clearCardUndo()
+      webStorage.remove(LAST_USER_KEY)
+      await clearOfflineData()
+      setUser(null)
+      setOfflineNoUser(false)
+      finished = true
+    } catch {
+      setCloseError(true)
+    } finally {
+      closeLock.current = false
+      setFinishing(false)
+      setClosing(finished || !signedOut ? undefined : 'expired')
+    }
+  }
+
+  useEffect(() => {
+    if (!user || closing) return
+    let active = true
+    let stop: (() => void) | undefined
+    void import('./pages/kurisu/cards/offline/runtime').then(async ({ offlineCards }) => {
+      const runtime = await offlineCards()
+      if (active) stop = runtime.start()
+    }).catch(() => {})
+    return () => { active = false; stop?.() }
+  }, [user, closing])
   useEffect(() => {
     let cancelado = false
     setLoading(true)
@@ -74,13 +145,10 @@ function App() {
         return me
       },
       webStorage,
-      () => {
-        void clearOfflineData()
-        if (isNativeApp()) void clearNativeSession() // o servidor recusou: esquece os tokens daqui
-      },
     )
       .then((res) => {
         if (cancelado) return
+        if (res.kind === 'anonymous') void endSession('expired')
         if (res.kind === 'user') setUser(res.user)
         else if (res.kind === 'offline' && res.user) setUser(res.user)
         else setUser(null)
@@ -93,6 +161,16 @@ function App() {
       cancelado = true
     }
   }, [attempt]) // roda de novo só quando o usuário pede para tentar outra vez
+
+  if (closing) {
+    return <div className="ds-app">
+      <ConfirmHost />
+      {finishing ? <LoadingState variant="stat" count={1} /> :
+        <ErrorState title={closeError ? 'A limpeza ficou pendente' : 'Sua sessão terminou'}
+          hint="As respostas que ainda estão neste aparelho ficam guardadas até você decidir."
+          onRetry={() => void endSession(closing)} />}
+    </div>
+  }
 
   // Enquanto verifica a sessão, mostra uma tela de carregamento neutra.
   // Isso evita que o usuário veja um flash da tela de login antes de ser redirecionado.
@@ -161,7 +239,7 @@ function App() {
         <Route path="/design" element={<Suspense fallback={null}><DesignShell /></Suspense>} />
 
         {/* Makima · Hub — Centro de Controle em tela cheia (spec 023). Rota exata `/`. */}
-        <Route path="/" element={<MakimaShell />} />
+        <Route path="/" element={<MakimaShell onSignOut={() => void endSession('logout')} signOutError={closeError} />} />
 
         {/* Endereços antigos (/books, /tasks, /journal…): levam à rota nova mantendo subcaminho, ?query e #hash. */}
         {LEGACY_PREFIXES.map((r) => (

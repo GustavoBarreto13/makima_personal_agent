@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
-import { cardsApi, type Item, type Mode, type Preferences, type Review } from './api/cardsApi'
+import { cardsApi, type Item, type Mode, type Preferences, type Queue, type Review } from './api/cardsApi'
 import { exclusive as oneAtATime, forgetReviews, offerUndo, onUndone, settled, track, useUndo, type Action } from './undo'
+import { readLocalData } from './offline/cardsDb'
+import { disconnected, networkFailure, offlineCards } from './offline/runtime'
+import { buildStudyQueue } from './offline/studyQueue'
 
 const message = 'Não foi possível salvar. Tente novamente.'
 const answeredElsewhere = 'Este card já foi respondido em outro lugar, está tudo certo. Vamos seguir com a fila atualizada.'
@@ -20,6 +23,10 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   const [delta, setDelta] = useState(0)
   const { running: busy } = useUndo()
   const [pending, setPending] = useState<Review>()
+  const [local, setLocal] = useState(false)
+  const [skippedOcclusion, setSkippedOcclusion] = useState(0)
+  const reviewedAt = useRef('')
+  const attemptedOnline = useRef(false)
   const [saving, setSaving] = useState(false)
   const block = useRef(crypto.randomUUID()) // o progresso guardado em uma ação só vale para este bloco
   const warning = useRef<number | undefined>(undefined) // aviso de que algo não foi salvo
@@ -28,15 +35,41 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   const generation = useRef(0)
   const item = status === 'ready' ? items[0] : undefined
 
-  const load = useCallback(async (reached = 0) => {
+  const localQueue = useCallback(async () => {
+    const { db } = await offlineCards()
+    return buildStudyQueue(await readLocalData(db), new Date(), { mode, deckId })
+  }, [mode, deckId])
+
+  const load = useCallback(async (reached = 0, preferLocal = false) => {
     const token = ++generation.current
     setStatus('loading')
     setDone(reached)
     try {
       await settled()
       if (token !== generation.current) return
-      const q = await cardsApi.queue(mode, deckId, 10)
+      let q: Queue | undefined
+      let skipped: number | undefined
+      if (!preferLocal && !disconnected()) try {
+        q = await cardsApi.queue(mode, deckId, 10)
+        const upcoming = q.items
+        if (globalThis.caches && globalThis.indexedDB && upcoming.length) {
+          void offlineCards().then(runtime => runtime.download(async cache => {
+            await runtime.engine.sync()
+            const next = buildStudyQueue(await readLocalData(runtime.db), new Date(), { mode, deckId, limit: 30 })
+            await cache.prefetch([...new Set([...upcoming, ...next.items].map(i => i.card_id))])
+          })).catch(() => {})
+        }
+      } catch (error) {
+        if (!networkFailure(error)) throw error
+      }
+      if (!q) {
+        const cached = await localQueue()
+        q = cached
+        skipped = cached.skipped_occlusion
+      }
       if (token !== generation.current) return
+      setLocal(skipped !== undefined)
+      setSkippedOcclusion(skipped ?? 0)
       setPrefs({ two_button_mode: q.two_button_mode, sound_fx_enabled: q.sound_fx_enabled,
         show_intervals_on_buttons: q.show_intervals, low_energy_batch_size: q.low_energy_batch_size })
       const size = mode === 'low_energy' ? q.low_energy_batch_size || 5 : 5
@@ -46,7 +79,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       setItems(next)
       setStatus(next.length ? 'ready' : reached ? 'complete' : 'empty')
     } catch { if (token === generation.current) setStatus('error') }
-  }, [mode, deckId])
+  }, [mode, deckId, localQueue])
   // Fica vazio quando a tela fecha: o Desfazer do aviso continua valendo, mas não há fila para recarregar.
   const reload = useRef<typeof load>(undefined)
   useEffect(() => {
@@ -61,7 +94,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
   useEffect(() => { progress.current = done }, [done])
 
   async function configure(changes: Partial<Preferences>) {
-    if (saving) return
+    if (saving || local || disconnected()) return
     setSaving(true)
     try {
       await cardsApi.configure(changes)
@@ -102,16 +135,39 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       expected_reps: item.card.reps,
       ...(prefs.two_button_mode ? { answer: rating === 1 ? 'errei' : 'lembrei' } : { rating }),
     }
+    if (!pending) {
+      reviewedAt.current = new Date().toISOString()
+      attemptedOnline.current = false
+    }
+    const time = reviewedAt.current
     void exclusive(async () => {
       const token = generation.current
       // O card sai no mesmo instante do clique, enquanto a revisão é gravada no servidor.
       // Só avançamos quando os dois terminam, para nunca pular um card que não foi salvo.
-      const [saved] = await Promise.allSettled([track(cardsApi.review(body)), animate()])
-      const action: Action = { kind: 'review', text: 'Revisão registrada.', review: { card_id: item.card_id, client_rev_id: body.client_rev_id } }
+      const card = item
+      async function save() {
+        if (!local && !disconnected()) {
+          attemptedOnline.current = true
+          try { return { kind: 'online' as const, result: await cardsApi.review(body) } }
+          catch (error) { if (!networkFailure(error)) throw error }
+        }
+        // A oclusão só é avaliada online. Se a chamada já saiu, guardamos a mesma resposta para confirmar o envio.
+        if (card.notetype.kind === 'image_occlusion' && !attemptedOnline.current) return { kind: 'unavailable' as const }
+        const { engine } = await offlineCards()
+        await engine.record({
+          client_rev_id: body.client_rev_id, card_id: body.card_id, duration_ms: body.duration_ms,
+          rating: 'rating' in body ? body.rating : body.answer === 'errei' ? 1 : 3, reviewed_at: time,
+        }, attemptedOnline.current)
+        if (!disconnected()) void engine.sync().catch(() => {})
+        return { kind: 'offline' as const }
+      }
+      const [saved] = await Promise.allSettled([track(save()), animate()])
+      const offline = saved.status === 'fulfilled' && saved.value.kind === 'offline'
+      const action: Action = { kind: 'review', text: offline ? 'Resposta guardada neste aparelho.' : 'Revisão registrada.', review: { card_id: item.card_id, client_rev_id: body.client_rev_id, offline } }
       if (token !== generation.current) {
         // A pessoa já saiu desta tela, mas ainda precisa saber o resultado e poder desfazer.
-        if (saved.status === 'fulfilled') offer(action)
-        else if (isConflict(saved.reason)) conflict(item.card_id)
+        if (saved.status === 'fulfilled' && saved.value.kind !== 'unavailable') offer(action)
+        else if (saved.status === 'rejected' && isConflict(saved.reason)) conflict(item.card_id)
         else toast('Não foi possível confirmar a última revisão. Se ela não foi salva, o card volta à fila.')
         return
       }
@@ -129,9 +185,26 @@ export function useReviewSession(mode: Mode, deckId?: number) {
         restore()
         throw saved.reason
       }
-      const result = saved.value
+      if (saved.value.kind === 'unavailable') {
+        setPending(undefined)
+        toast('Este card precisa de internet. Você pode seguir com os cards disponíveis no aparelho.')
+        await load(done, true)
+        return
+      }
       setPending(undefined)
       offer(action)
+      if (saved.value.kind === 'offline') {
+        setDelta(0)
+        if (done + 1 >= goal) {
+          setItems([])
+          setDone(done + 1)
+          setStatus('complete')
+        } else {
+          await load(done + 1, true)
+        }
+        return
+      }
+      const result = saved.value.result
       const gain = Number(result.card.stability) - Number(item.card.stability)
       setDelta(gain > 0 ? Math.round(gain * 10) / 10 : 0)
       // Se o mesmo card ainda aparece adiante, ele passa a valer com o estado que o servidor acabou de devolver.
@@ -143,7 +216,7 @@ export function useReviewSession(mode: Mode, deckId?: number) {
     })
   }
   function manage(key: string) {
-    if (!item || pending) return
+    if (!item || pending || local || disconnected()) return
     void exclusive(async () => {
       if (key.startsWith('ctrl+')) {
         const flag = Number(key.slice(5))
@@ -161,6 +234,6 @@ export function useReviewSession(mode: Mode, deckId?: number) {
       await reload.current?.(done)
     })
   }
-  return { items, item, status, prefs, configure, saving, done, goal, delta, busy, pending, rate, manage,
+  return { items, item, status, local, skippedOcclusion, prefs, configure, saving, done, goal, delta, busy, pending, rate, manage,
     retry: () => load(done), again: () => { setDelta(0); void load() } }
 }

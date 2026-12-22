@@ -587,6 +587,9 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 
 ### Kurisu — Flashcards (`src/pages/kurisu/cards/`)
 
+- Offline: a sessão autenticada liga o sync. A revisão usa a fila do aparelho e guarda respostas com o mesmo identificador em tentativas repetidas. Desfazer cancela a resposta local ou sincroniza antes de desfazer no servidor. Oclusão de imagem fica para quando a conexão voltar.
+- Em Baralhos, **Disponível offline** baixa a mídia do baralho, mostra o progresso e permite apagar a cópia, com Desfazer baixando de novo. A tela mostra o espaço usado e recolhe as respostas recusadas. Sair da conta encerra o estudo e limpa o armazenamento offline, com confirmação antes de perder respostas que só existem no aparelho.
+
 - O shell carrega `DecksScreen` em `/kurisu/cards`, `NoteEditorScreen` em `novo` e `nota/<id>` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
 - A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação. As duas telas avisam que a ação não tem volta.
 - `CardStage` isola os modelos em iframe sem acesso à origem do app. A página obtém as mídias com autenticação. O iframe recebe dados locais e a ponte valida a janela e a origem opaca. Kurisu Notes fica fora do modelo.

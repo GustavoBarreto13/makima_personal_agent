@@ -107,6 +107,7 @@ export function createMediaCache({ db, fetchMedia = cardsApi.media, caches: stor
       await db.write([{ store: 'meta', put: { ...pin, complete: !result.failed.length } }])
       return result
     },
+    deckDownloads: pins,
     /** Baralhos com tudo baixado. */
     async offlineDecks() {
       return (await pins()).filter(p => p.complete).map(p => p.deckId)

@@ -247,3 +247,18 @@
   .kc-bulk .ds-btn svg {display:none}
   .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding:var(--ds-space-2);box-shadow:var(--ds-shadow-sm)}
 }
+
+.kc-offline-hint,
+.kc-offline-deck {
+  color: var(--ds-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.kc-offline-deck {
+  margin-block: var(--ds-space-2);
+}
+
+.kc-offline-deck > summary {
+  cursor: pointer;
+  padding-block: var(--ds-space-2);
+}

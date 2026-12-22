@@ -14,6 +14,7 @@ import { useAudioQueue } from './useAudioQueue'
 import { actions, useCardHotkeys } from './useCardHotkeys'
 import { useReviewSession } from './useReviewSession'
 import { WhiteboardOverlay } from './whiteboard'
+import { useConnection } from './offline/useConnection'
 import './cards.css'
 
 const grades = ['Errei', 'Difícil', 'Bom', 'Fácil']
@@ -24,6 +25,8 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
   const navigate = useNavigate()
   const session = useReviewSession(mode, deckId)
   const { status, item, busy, prefs, delta } = session
+  const online = useConnection()
+  const offline = session.local || !online
   const media = useMedia(session.items)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [auto, setAuto] = useState<boolean>()
@@ -44,7 +47,7 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
     seen.current = { editing, edits }
     session.retry()
   }, [editing, edits, busy, session])
-  if (editing) return <NoteEditorScreen key={editing} noteId={editing} onOpenNote={edit} />
+  if (editing && !offline) return <NoteEditorScreen key={editing} noteId={editing} onOpenNote={edit} />
   return <Page className="kc-review">
     <canvas ref={canvas} className="kc-particles" aria-hidden="true" />
     <div className="kc-row">
@@ -52,23 +55,32 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
       {/* Com um card na tela, o Ctrl+Z é dos atalhos da revisão. */}
       <UndoButton hotkey={status !== 'ready'} />
     </div>
+    {offline && <p className="kc-offline-hint" role="status">{online
+      ? 'Fila do aparelho. As respostas são sincronizadas quando a conexão está disponível.'
+      : 'Estudo offline. As respostas guardadas aqui serão enviadas quando a conexão voltar.'}
+      {(session.skippedOcclusion > 0 || item?.notetype.kind === 'image_occlusion') && <> Os cards com partes da imagem escondidas ficam para quando você tiver internet.</>}
+    </p>}
     {status === 'loading' && <LoadingState variant="stat" count={2} />}
     {status === 'error' && <ErrorState onRetry={session.retry} />}
-    {status === 'empty' && <EmptyState icon="cards" title="Tudo em dia por aqui" hint="Não há cards disponíveis agora." action={<Button onClick={close}>Ver baralhos</Button>} />}
+    {status === 'empty' && <EmptyState icon="cards" title={offline ? 'Nenhum card disponível offline agora' : 'Tudo em dia por aqui'}
+      hint={offline ? 'Quando tiver internet, você pode baixar mídia e atualizar a fila em Baralhos.' : 'Não há cards disponíveis agora.'} action={<Button onClick={close}>Ver baralhos</Button>} />}
     {status === 'complete' && <section className="kc-glass kc-finish">
       <Icon name="check" size={44} /><TextReveal as="h2" text="Bloco concluído" />
       {delta > 0 && <p>Estabilidade do último card +{delta} d</p>}
       <Button icon="check" variant="primary" onClick={close}>Encerrar</Button>
       <Button onClick={session.again}>Outro bloco</Button>
     </section>}
-    {status === 'ready' && item && <Active key={item.card_id + ':' + item.card.reps} item={item} session={session} media={media} edit={() => edit(item.note_id)}
+    {status === 'ready' && offline && item?.notetype.kind === 'image_occlusion' &&
+      <Button onClick={session.retry}>Ver fila offline</Button>}
+    {status === 'ready' && item && (!offline || item.notetype.kind !== 'image_occlusion') && <Active offline={offline} key={item.card_id + ':' + item.card.reps} item={item} session={session} media={media} edit={() => edit(item.note_id)}
       auto={auto ?? item.autoplay_audio} setAuto={setAuto}
       celebrate={(el, rating, playing) => reward(el, canvas.current, rating, session.done + 1 >= session.goal || session.items.length === 1,
         prefs.sound_fx_enabled && !playing)} />}
   </Page>
 }
 
-function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
+function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offline }: {
+  offline: boolean
   session: ReturnType<typeof useReviewSession>; item: Item; media: ReturnType<typeof useMedia>
   auto: boolean; setAuto: (on: boolean) => void; edit: () => void
   celebrate: (el: HTMLElement | null, rating: number, playing: boolean) => Promise<void>
@@ -105,6 +117,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
       () => resetCard(sheet.current))
   }
   function action(key: string) {
+    if (offline && !['r', 'ctrl+z', ' ', 'enter', '1', '2', '3', '4'].includes(key)) return
     if (busy || (pending && key !== 'ctrl+z')) return
     setPanel(undefined)
     if (key === 'i') setPanel('info')
@@ -117,7 +130,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
       else if (key === '2') rate(3)
     } else s.manage(key)
   }
-  useCardHotkeys(!panel && !busy, action)
+  useCardHotkeys((offline || !panel) && !busy, action)
   const modeControl = <SegmentedControl label="Modo de avaliação" value={binary ? '2' : '4'}
     options={[{ value: '2', label: '2 botões' }, { value: '4', label: '4 botões' }]}
     onChange={v => { if (!saving && !pending && !busy) void s.configure({ two_button_mode: v === '2' }) }} />
@@ -130,10 +143,11 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
       {item.reschedule === false && <small className="kc-gain">Só treino: as datas de revisão não mudam.</small>}
       {s.delta > 0 && <small className="kc-gain">Estabilidade anterior +{s.delta} d</small>}
     </div>
-    <div className="kc-controls">{modeControl}
+    {/* Praticar só desenha na tela, então funciona sem internet; modo e ações precisam do servidor. */}
+    <div className="kc-controls">{!offline && modeControl}
       <div className="kc-extras">
         <Button icon="edit" variant={practicing ? 'default' : 'ghost'} aria-pressed={practicing} disabled={!card || !media.ready} onClick={() => setPracticing(on => !on)}>Praticar</Button>
-        <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>
+        {!offline && <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>}
       </div>
     </div>
     <div className="kc-stage kc-board-host">
@@ -165,8 +179,8 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
             </span>
           </Button>)}
     </div>
-    {panel === 'info' && <CardInfoDrawer item={item} onClose={() => setPanel(undefined)} />}
-    {panel === 'tools' && <Sheet title="Ações da revisão" onClose={() => setPanel(undefined)}>
+    {!offline && panel === 'info' && <CardInfoDrawer item={item} onClose={() => setPanel(undefined)} />}
+    {!offline && panel === 'tools' && <Sheet title="Ações da revisão" onClose={() => setPanel(undefined)}>
       <SettingRow title="Intervalos nos botões"><Toggle label="Mostrar intervalos" checked={prefs.show_intervals_on_buttons} onChange={v => s.configure({ show_intervals_on_buttons: v })} /></SettingRow>
       <SettingRow title="Reproduzir automaticamente"><Toggle label="Áudio automático" checked={auto} onChange={setAuto} /></SettingRow>
       <SettingRow title="Sons de avaliação"><Toggle label="Sons de avaliação" checked={prefs.sound_fx_enabled} onChange={v => s.configure({ sound_fx_enabled: v })} /></SettingRow>

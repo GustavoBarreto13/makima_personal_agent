@@ -10,7 +10,7 @@
 // Isso NÃO libera dado nenhum: a API continua exigindo sessão em cada chamada; offline só se vê
 // o que já estava em cache no aparelho.
 
-import { ApiError } from '../lib/api'
+import { ApiError, authFetch } from '../lib/api'
 import type { Storage } from '../design/core/ports'
 
 export interface SessionUser {
@@ -69,4 +69,10 @@ export function readLastUser(storage: Storage): SessionUser | null {
   } catch {
     return null
   }
+}
+
+/** Encerra a sessão do site e confirma que o servidor aceitou a saída. */
+export async function signOutWeb() {
+  const response = await authFetch('/auth/logout')
+  if (!response.ok) throw new ApiError('Não foi possível encerrar a sessão.', response.status)
 }

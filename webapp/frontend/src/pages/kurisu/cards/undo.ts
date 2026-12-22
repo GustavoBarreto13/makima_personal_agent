@@ -7,6 +7,8 @@ import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 import { mergeForm, readOcclusion, sameForm, writeOcclusion, type OcclusionForm } from './occlusionDrafts'
 import { readModelDraft, writeModelDraft, type ModelDraft } from './modelDrafts'
+import type { OutboxRecord } from './offline/cardsDb'
+import { disconnected, offlineCards } from './offline/runtime'
 import type { TemplateForm, FieldForm } from './core/models'
 
 /** Pino de um campo: o valor a gravar e o identificador do pedido, que se repete se a rede cair. */
@@ -25,6 +27,7 @@ const labels = {
   filtered_create: 'Desfazer criação', filtered_rebuild: 'Desfazer reconstrução', filtered_empty: 'Desfazer esvaziar', filtered_delete: 'Desfazer exclusão',
   bridge_note: 'Desfazer cards', bridge_tutor: 'Desfazer card',
   care_fix: 'Desfazer correção', care_clean: 'Desfazer limpeza',
+  offline_download: 'Desfazer download', offline_remove: 'Desfazer remoção offline', offline_discard: 'Desfazer descarte da resposta',
   mask_mode: 'Desfazer modo', mask_image: 'Desfazer imagem',
 }
 /** Gravação em modelo, preset ou baralho. Um preset criado não tem revisão: desfazer é apagá-lo. */
@@ -40,7 +43,9 @@ export interface Action {
   draft?: Draft // texto descartado
   media?: MediaChange & { field: string; base: Form } // mídia que entrou ou saiu; `base` é o que estava salvo
   swapped?: boolean // texto que saiu do editor para outro voltar
-  review?: { card_id: number; client_rev_id: string }
+  review?: { card_id: number; client_rev_id: string; offline?: boolean }
+  offlineDeck?: number
+  discardedReviews?: OutboxRecord[]
   flag?: { card_id: number; flag: number } // bandeira de antes
   steps?: Step[] // da mais antiga para a mais nova
   // Rascunho do modelo como estava antes. Com `part`, só o que foi tirado volta, e o texto digitado depois fica.
@@ -109,11 +114,19 @@ export function track<T>(write: Promise<T>) {
 /** Termina quando nenhuma gravação está em andamento. */
 export const settled = () => writes
 
+let activeAction: Promise<unknown> = Promise.resolve()
+/** Aguarda também o aviso final da ação, antes de limpar o histórico ao sair. */
+export const whenIdle = () => activeAction
+
 /** Uma tarefa por vez: responder um card e desfazer não se cruzam. Devolve false se outra está em andamento. */
 export async function exclusive(task: () => Promise<unknown>) {
   if (state.running) return false
   set({ running: true })
-  try { await task() } finally { set({ running: false }) }
+  const run = (async () => {
+    try { await task() } finally { set({ running: false }) }
+  })()
+  activeAction = run.catch(() => undefined)
+  await run
   return true
 }
 
@@ -150,10 +163,10 @@ function drop(gone: (action: Action) => boolean) {
 }
 /**
  * Tira do histórico as respostas de um card que mudou em outro aparelho: o servidor só desfaz a última do card, e
- * a daqui deixou de ser. As outras ações continuam desfazíveis. Devolve se havia alguma.
+ * a daqui deixou de ser. Respostas do outbox ainda podem ser canceladas. Devolve se havia alguma a retirar.
  */
 export function forgetReviews(cardId: number) {
-  const mine = (action: Action) => action.review?.card_id === cardId
+  const mine = (action: Action) => action.review?.card_id === cardId && !action.review.offline
   const had = state.history.some(mine)
   drop(mine)
   return had
@@ -257,7 +270,36 @@ async function revert(action: Action): Promise<string | undefined> {
   if (steps) await revertSteps(steps)
   if (model) revertModel(model)
   if (pin) await cardsApi.stickyField(pin.typeId, pin.field, pin.sticky, pin.client_op_id)
-  if (review) await cardsApi.undo(review.card_id, review.client_rev_id)
+  if (action.offlineDeck !== undefined) {
+    const { offlineDeck: id } = action
+    const runtime = await offlineCards()
+    await runtime.download(async media => {
+      if (kind === 'offline_download') await media.remove(id)
+      else {
+        if (disconnected()) throw new TypeError('Sem conexão.')
+        await runtime.engine.sync()
+        if (!await runtime.db.get('decks', id)) throw new Error('Baralho indisponível.')
+        const result = await media.downloadDeck(id)
+        if (result.failed.length) throw new Error('Download incompleto.')
+      }
+    })
+  }
+  if (action.discardedReviews) await (await offlineCards()).engine.restore(action.discardedReviews)
+  if (review?.offline) {
+    const { db, engine } = await offlineCards()
+    if (await engine.cancel(review.client_rev_id)) return
+    if (disconnected()) throw new TypeError('Sem conexão.')
+    await engine.sync()
+    const pending = await db.get('revlog_outbox', review.client_rev_id)
+    if (pending) {
+      if (await engine.cancel(review.client_rev_id)) return
+      throw new Error('A resposta ainda aguarda sincronização.')
+    }
+  }
+  if (review) {
+    await cardsApi.undo(review.card_id, review.client_rev_id)
+    if (review.offline) void offlineCards().then(({ engine }) => engine.sync()).catch(() => {})
+  }
   if (flag) await cardsApi.flag(flag.card_id, flag.flag)
   if (release && (kind === 'bury' || kind === 'suspend')) await Promise.all(release.map(id => cardsApi[kind]('cards', id, false)))
   revertOcclusion(action)
@@ -373,9 +415,15 @@ export function onUndone(run: Listener) {
   return () => { listeners.delete(run) }
 }
 
+export function clearCardUndo() {
+  hide()
+  set({ history: [], running: false, undone: 0, edits: 0 })
+}
+
 /** Só para testes: volta ao estado de uma página recém-carregada. */
 export function __resetUndo() {
   state = fresh()
   notice = undefined
   writes = Promise.resolve()
+  activeAction = Promise.resolve()
 }

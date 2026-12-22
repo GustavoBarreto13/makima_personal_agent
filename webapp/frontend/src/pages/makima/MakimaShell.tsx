@@ -7,7 +7,7 @@ import { AgentPortrait } from '../../design/ui/AgentPortrait'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, Icon, type NavGroup } from '../../design'
+import { AppShell, Button, Icon, type NavGroup } from '../../design'
 import { ACTIVE_AGENTS, getAgent } from '../../design/core/agents'
 import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -43,7 +43,7 @@ function viewFromHash(hash: string): View {
 }
 
 // Shell principal da home da Makima (Hoje, Conversar e Agentes).
-export function MakimaShell() {
+export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => void; signOutError?: boolean }) {
   useDocumentTitle(AGENT_TABS.makima.title, AGENT_TABS.makima.icon)
   const navigate = useNavigate()
   const now = useNow()
@@ -126,8 +126,12 @@ export function MakimaShell() {
       subtitle={heading.subtitle}
       onGoAgent={(to) => navigate(to)}
       commands={commands}
-      preferences={<WidgetRows prefs={prefs} setPrefs={setPrefs} />}
+      preferences={<>
+        <WidgetRows prefs={prefs} setPrefs={setPrefs} />
+        {onSignOut && <Button variant="ghost" onClick={onSignOut}>Sair da conta</Button>}
+      </>}
     >
+      {signOutError && <p role="alert">Não foi possível concluir a saída. Tente de novo em Preferências.</p>}
       {view === 'today' && <Today talk={value => { setContext(value); goView('chat') }} prefs={prefs} setPrefs={setPrefs} go={go} />}
       {view === 'agents' && <Agents go={go} prefs={prefs} setPrefs={setPrefs} />}
       {(view === 'chat' || opened) && <Messenger active={view === 'chat'} threadId={thread} go={go}

@@ -157,10 +157,14 @@ export function createSyncEngine({ db, post = api.post, subscribeSynced = onOffl
 
   return {
     push, pull, sync, pending, problems,
+    idle: () => running?.catch(() => undefined),
     /** Guarda uma resposta no aparelho (não envia; chame `sync`). */
-    async record(review: NewReview) {
+    async record(review: NewReview, attempted = false) {
       check(review)
-      await db.write([{ store: 'revlog_outbox', put: { ...review } }])
+      await locked(async () => {
+        if (await db.get('revlog_outbox', review.client_rev_id)) return
+        await db.write([{ store: 'revlog_outbox', put: { ...review, ...(attempted ? { attempted } : {}) } }])
+      })
       if (running) again = true
       notify()
     },
@@ -195,7 +199,9 @@ export function createSyncEngine({ db, post = api.post, subscribeSynced = onOffl
     },
     /** Sincroniza agora, quando a internet volta e quando a fila geral do app é enviada. */
     start(onError: (error: unknown) => void = error => console.warn('Sync dos cards adiado:', error)) {
-      const run = () => { sync().catch(onError) }
+      const run = () => {
+        if (globalThis.navigator?.onLine !== false) sync().catch(onError)
+      }
       const off = subscribeSynced(run)
       window.addEventListener('online', run)
       run()

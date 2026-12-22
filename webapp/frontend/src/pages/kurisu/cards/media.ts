@@ -3,6 +3,9 @@ import { cardsApi, type Item } from './api/cardsApi'
 import { drawOcclusion, hideMasks } from './core/occlusion'
 import { renderCard } from './core/templates'
 
+import { disconnected, offlineCards } from './offline/runtime'
+import { useConnection } from './offline/useConnection'
+
 export type Assets = ReadonlyMap<string, string>
 const empty: Assets = new Map()
 
@@ -27,7 +30,10 @@ export function filenames(item: Item) {
 }
 
 export async function load(name: string) {
-  const blob = await cardsApi.media(name)
+  return readBlob(await cardsApi.media(name))
+}
+
+function readBlob(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
@@ -38,6 +44,7 @@ export async function load(name: string) {
 
 /** Cache da sessão restrito à janela atual de até dez cards. */
 export function useMedia(items: Item[]) {
+  const online = useConnection()
   const [cache] = useState(() => new Map<string, Promise<string>>())
   const [state, setState] = useState<{ item: Item; assets: Assets; missing: boolean }>()
   const [attempt, retry] = useState(0)
@@ -53,7 +60,12 @@ export function useMedia(items: Item[]) {
         const assets = new Map<string, string>()
         for (let i = 0; active && i < group.length; i += 4) {
           await Promise.all(group.slice(i, i + 4).map(async name => {
-            const promise = cache.get(name) ?? load(name)
+            const promise = cache.get(name) ?? (async () => {
+              const saved = globalThis.caches && await offlineCards().then(r => r.media?.get(name)).catch(() => undefined)
+              if (saved) return readBlob(saved)
+              if (disconnected()) throw new TypeError('Mídia fora do aparelho.')
+              return load(name)
+            })()
             cache.set(name, promise)
             try { assets.set(name, await promise) } catch { cache.delete(name) }
           }))
@@ -64,7 +76,7 @@ export function useMedia(items: Item[]) {
     }
     void preload()
     return () => { active = false }
-  }, [items, cache, attempt])
+  }, [items, cache, attempt, online])
   const current = state?.item === items[0] ? state : undefined
   return { assets: current?.assets ?? empty, ready: !!current, missing: current?.missing, retry: () => retry(n => n + 1) }
 }
