@@ -3,12 +3,14 @@
 
 import { Modal } from '../../../design'
 import type { TutorAnalysis } from '../types'
+import { TutorCard } from './TutorCard'
 
 const SEVERITY: Record<string, string> = { low: 'leve', medium: 'moderado', high: 'importante' }
 
 export function TutorModal({ analysis, onClose }: { analysis: TutorAnalysis; onClose: () => void }) {
   return (
-    <Modal title={`Análise da Kurisu · ${analysis.score}/100`} onClose={onClose} size="md">
+    <Modal title={`Análise da Kurisu · ${analysis.score}/100`} onClose={onClose} size="md"
+      footer={analysis.language === 'en' ? <TutorCard bulletId={analysis.bullet_id} /> : undefined}>
       <section className="vl-tutor-block">
         <h4>Corrigido</h4>
         <p>{analysis.corrected_text}</p>

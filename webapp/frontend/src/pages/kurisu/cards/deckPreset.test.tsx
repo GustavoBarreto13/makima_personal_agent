@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { ToastHost } from '../../../design'
+import { ConfirmHost, ToastHost } from '../../../design'
 import { __resetToasts } from '../../../design/headless/toast'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import { ApiError } from '../../../lib/api'
@@ -55,11 +55,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); localStorage.clear(); __resetToasts(); __resetUndo() })
 
 const press = async (name: string | RegExp) => { const b = await screen.findByRole<HTMLButtonElement>('button', { name }); await waitFor(() => expect(b.disabled).toBe(false)); fireEvent.click(b) }
+const button = (name: string) => screen.findByRole<HTMLButtonElement>('button', { name })
 const field = (label: string) => screen.findByLabelText<HTMLInputElement>(label)
 const type = async (label: string, value: string) => fireEvent.change(await field(label), { target: { value } })
 const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 async function open() {
-  render(<MemoryRouter initialEntries={['/kurisu/cards']}><ToastHost /><DecksScreen /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/kurisu/cards']}><ToastHost /><ConfirmHost /><DecksScreen /></MemoryRouter>)
   await press('Opções de Japonês')
   await field('Novos por dia')
 }
@@ -211,4 +212,91 @@ it('desfazer uma parte já salva mantém os valores como opções novas', async 
   await press('Salvar')
   await closed()
   expect(db.presets.find(p => p.id === 9)).toMatchObject({ new_per_day: 4 })
+})
+
+// ── ajuste ao histórico e carga prevista (T053) ──
+const best = [0.7]
+const found = { reviews: 512, required: 400, ready: true as const, improved: true, weights: best, current_weights: [0.2], loss_before: 0.4, loss_after: 0.3 }
+function tuning() {
+  vi.spyOn(cardsApi, 'optimize').mockResolvedValue(found)
+  vi.spyOn(cardsApi, 'applyWeights').mockImplementation(async (id, weights) => {
+    const revision_id = commit(d => { d.presets.find(p => p.id === id)!.fsrs_weights = weights })
+    return { duplicate: false, revision_id }
+  })
+}
+
+it('ajuste ao histórico só entra com confirmação, mantém o que foi digitado e desfaz', async () => {
+  tuning()
+  await open()
+  await type('Novos por dia', '33')
+  fireEvent.click(screen.getByText('Avançado'))
+  await press('Procurar ajuste')
+  await press('Aplicar ajuste')
+  expect((await screen.findByRole('alertdialog')).textContent).toMatch(/Também vale para Inglês/)
+  expect(cardsApi.applyWeights).not.toHaveBeenCalled()
+  await press('Aplicar')
+  await waitFor(() => expect(cardsApi.applyWeights).toHaveBeenCalledExactlyOnceWith(1, best))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Aplicar ajuste' })).toBeNull())
+  expect((await field('Novos por dia')).value).toBe('33')
+  await toastUndo()
+  await waitFor(() => expect(db.presets[0].fsrs_weights).toEqual([0.2]))
+})
+
+it('cancelar a confirmação não grava o ajuste', async () => {
+  tuning()
+  await open()
+  await press('Procurar ajuste')
+  await press('Aplicar ajuste')
+  await press('Cancelar')
+  await button('Aplicar ajuste')
+  expect(cardsApi.applyWeights).not.toHaveBeenCalled()
+})
+
+it('sem melhora ou com pouco histórico, não oferece aplicar', async () => {
+  tuning()
+  vi.mocked(cardsApi.optimize).mockResolvedValueOnce({ ...found, improved: false }).mockResolvedValueOnce({ ready: false, reviews: 120, required: 400 })
+  await open()
+  await press('Procurar ajuste')
+  expect(await screen.findByText(/já são as melhores/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Aplicar ajuste' })).toBeNull()
+  await press('Procurar ajuste')
+  expect(await screen.findByText(/a partir de 400 respostas/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Aplicar ajuste' })).toBeNull()
+})
+
+it('ajuste com resposta perdida continua desfazível', async () => {
+  tuning()
+  vi.mocked(cardsApi.applyWeights).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await open()
+  await press('Procurar ajuste')
+  await press('Aplicar ajuste')
+  await press('Aplicar')
+  expect(await screen.findByText(/pode ter sido feita/)).toBeTruthy()
+  await toastUndo()
+  await waitFor(() => expect(cardsApi.undoStructure).toHaveBeenCalledWith('presets', 1))
+  expect(vi.mocked(cardsApi.applyWeights).mock.calls[1]).toEqual([1, best])
+  expect(db.presets[0].fsrs_weights).toEqual([0.2])
+})
+
+it('simula a carga por retenção e só muda o controle: gravar continua no Salvar', async () => {
+  const row = (retention: number, avg_reviews_per_day: number) => ({ retention, avg_reviews_per_day, avg_minutes_per_day: avg_reviews_per_day / 4 })
+  vi.spyOn(cardsApi, 'simulate').mockResolvedValue({ days: 90, cards: 9, new_cards: 0, recommended_retention: 0.8, results: [row(0.8, 12), row(0.9, 20)] })
+  await open()
+  await press('Simular 90 dias')
+  expect(await screen.findByText(/12 cards e 3 min por dia/)).toBeTruthy()
+  expect(cardsApi.simulate).toHaveBeenCalledWith(1, [0.8, 0.85, 0.9, 0.95])
+  expect((await button('Lembrar 90%: em uso')).disabled).toBe(true)
+  await press('Usar 80%')
+  expect((await field('Quanto você quer lembrar')).value).toBe('80')
+  expect(cardsApi.editPreset).not.toHaveBeenCalled()
+  await press('Salvar')
+  await closed()
+  expect(cardsApi.editPreset).toHaveBeenCalledExactlyOnceWith(1, { desired_retention: 0.8 })
+})
+
+it('simulação recusada mostra o motivo', async () => {
+  vi.spyOn(cardsApi, 'simulate').mockRejectedValue(new ApiError('Já há um cálculo em andamento. Tente de novo em instantes.', 409))
+  await open()
+  await press('Simular 90 dias')
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Já há um cálculo/)
 })

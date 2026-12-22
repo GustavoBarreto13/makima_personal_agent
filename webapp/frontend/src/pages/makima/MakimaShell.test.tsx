@@ -2,7 +2,7 @@
 // Home "Hoje" de ponta a ponta no jsdom, com a API simulada: título único, blocos, vazio, erro, dados que se
 // renovam sozinhos, foco que conta, editor de widgets e a aba Agentes.
 
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -32,6 +32,8 @@ beforeEach(() => {
   api.summary.mockReset().mockResolvedValue(SUMMARY)
 })
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); window.location.hash = ''; vi.useRealTimers() })
+
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>
 
 const open = (hash = '') => {
   window.location.hash = hash
@@ -93,6 +95,17 @@ describe('Makima · Hoje', () => {
     await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByText('2 tarefas vencidas')).toBeTruthy()
     expect(api.today).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Começar leve', () => {
+  it('leva aos 5 cards em um toque, mesmo com o painel fora do ar', async () => {
+    api.today.mockRejectedValue(new Error('rede'))
+    const user = userEvent.setup()
+    render(<MemoryRouter><MakimaShell /><Where /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Tentar de novo' })
+    await user.click(screen.getByRole('button', { name: 'Começar leve (5 cards)' }))
+    expect(screen.getByTestId('where').textContent).toBe('/kurisu/cards/leve')
   })
 })
 

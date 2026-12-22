@@ -646,6 +646,15 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - `CardsStatsScreen` (`/kurisu/cards/estatisticas`): `core/stats.ts` converte `GET /stats` para o `StatsPage` do DS com `compare={false}`. Sem sequências, recordes ou comparação com o ano anterior. Só o ano atual: o calendário cobre 365 dias, e o anterior viria pela metade. Próximas revisões e detalhes ficam recolhidos.
 - No DS, `StatsPage` ganhou `compare` e `Distribution` ganhou `label`, `text` e `max`.
 
+**Pontes, ajuste ao histórico e quadro (spec 089 T051, T053, T057, T058 e T060)**
+
+- **Caderno → cards:** no menu ⋯ da nota, **IA: sugerir flashcards…** abre `SuggestCardsDialog`. A nota é salva antes, a IA só propõe, e vão para o baralho só os cards marcados.
+- **Tutor → card:** em `/violet`, a análise de inglês tem **Criar card** (`TutorCard`). Depois de criar, o botão vira **Desfazer card**.
+- As duas usam `sendBridge` (`cards/bridges.ts`) e entram no `undo.ts` como `bridge` (`/bridges/undo`). Resposta perdida vira `lostBridge`: tentar de novo ou desfazer repete o mesmo pedido.
+- **Opções de baralho (`PresetTuning.tsx`):** **Ver a carga prevista** simula 90 dias por nível de lembrança; escolher um nível só mexe no controle, e gravar continua no Salvar. Em Avançado, **Procurar ajuste** calibra os pesos; Aplicar só aparece com `improved: true`, pede confirmação e tem Desfazer (`lostWeights` se a resposta se perder). Nenhum dos dois aparece em opções ainda não salvas.
+- **Praticar**, na revisão, abre o `WhiteboardOverlay` sobre `.kc-stage.kc-board-host`. Com ele aberto os atalhos da revisão param; os botões de resposta continuam valendo.
+- Na home da Makima, **Começar leve (5 cards)** abre `/kurisu/cards/leve`. Fica fora do painel do dia: funciona mesmo se ele não carregar.
+
 **Propostas da Kurisu (`ProposalsScreen` e `ProposalDiffModal`, spec 089 T036)**
 
 - Rota `/kurisu/cards/propostas`. As propostas nascem no chat (tools MCP); a tela só lê e decide.

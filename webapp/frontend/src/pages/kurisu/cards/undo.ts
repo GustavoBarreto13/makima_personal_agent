@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { dismissToast, pluralize, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
-import { cardsApi, type BulkBody, type CareCall, type FilteredCall, type Proposal, type ProposalAction, type Structure } from './api/cardsApi'
+import { cardsApi, type BridgeCall, type BridgeLot, type BulkBody, type CareCall, type FilteredCall, type Proposal, type ProposalAction, type Structure } from './api/cardsApi'
 import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 import { mergeForm, readOcclusion, sameForm, writeOcclusion, type OcclusionForm } from './occlusionDrafts'
@@ -23,6 +23,7 @@ const labels = {
   bulk_move: 'Desfazer mudança', bulk_tags: 'Desfazer etiquetas', bulk_suspend: 'Desfazer suspensão', bulk_resume: 'Desfazer reativação',
   bulk_flag: 'Desfazer bandeiras', bulk_delete: 'Desfazer exclusão',
   filtered_create: 'Desfazer criação', filtered_rebuild: 'Desfazer reconstrução', filtered_empty: 'Desfazer esvaziar', filtered_delete: 'Desfazer exclusão',
+  bridge_note: 'Desfazer cards', bridge_tutor: 'Desfazer card',
   care_fix: 'Desfazer correção', care_clean: 'Desfazer limpeza',
   mask_mode: 'Desfazer modo', mask_image: 'Desfazer imagem',
 }
@@ -48,10 +49,13 @@ export interface Action {
   occlusion?: { slot: number; before: OcclusionForm; after: OcclusionForm; base: OcclusionForm }
   bulk?: number // ação em massa que o servidor desfaz de uma vez
   care?: number // correção ou limpeza da coleção
+  bridge?: BridgeLot // cards criados a partir do Caderno ou do Tutor
   // Pedidos cuja resposta se perdeu: podem ter sido gravados. Repetir o mesmo pedido devolve a revisão a desfazer.
   lostBulk?: BulkBody
   lostDeck?: FilteredCall
   lostCare?: CareCall
+  lostBridge?: BridgeCall
+  lostWeights?: { preset: number; weights: number[] }
   proposal?: string // lote de melhorias que mudou de estado
   release?: number[] // cards a devolver à fila (enterrar e suspender)
   block?: { id: string; done: number } // bloco de revisão e o progresso dele no momento da ação
@@ -125,6 +129,8 @@ function show(text: string, action: Action) {
 
 /** A ação ainda está no histórico? */
 export const canUndo = (action: Action) => state.history.includes(action)
+/** A ação mais recente do histórico que atende à condição. */
+export const pastAction = (match: (action: Action) => boolean) => state.history.findLast(match)
 /** A tentativa anterior desta mesma correção ou limpeza que ficou sem resposta, se ainda dá para desfazer. */
 export const lostCare = (filenames?: string[]) =>
   state.history.findLast(a => a.lostCare && a.lostCare.filenames?.join('\n') === filenames?.join('\n'))
@@ -266,6 +272,16 @@ async function revert(action: Action): Promise<string | undefined> {
     const { revision_id } = await cardsApi.filtered(action.lostDeck)
     if (revision_id) await cardsApi.undoStructure('decks', revision_id)
   }
+  if (action.lostWeights) {
+    const { preset, weights } = action.lostWeights
+    const { revision_id } = await cardsApi.applyWeights(preset, weights)
+    if (revision_id) await cardsApi.undoStructure('presets', revision_id)
+  }
+  if (action.lostBridge) {
+    const { lote_id, deck_revision_id } = await cardsApi.bridge(action.lostBridge)
+    await cardsApi.undoBridge({ lote_id, ...(deck_revision_id && { deck_revision_id }) })
+  }
+  if (action.bridge) await cardsApi.undoBridge(action.bridge)
   const care = action.care ?? (action.lostCare && (await cardsApi.care(action.lostCare)).revision_id)
   if (care) {
     const { kept } = await cardsApi.undoCare(care)
@@ -336,7 +352,7 @@ export async function undo(action = state.history.at(-1)) {
       if (action.review && failure.status === 409) forgetReviews(action.review.card_id)
       toast(refusal(action, failure))
     } else {
-      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.steps || action.kind.startsWith('bulk_') || action.kind.startsWith('care_') || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
+      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.steps || action.kind.startsWith('bulk_') || action.kind.startsWith('care_') || action.kind.startsWith('bridge_') || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
       if (stash) keep(stash, action)
       else if (!found) toast('Essa mídia já não estava no campo. Nada mudou.')
       else toast(note ?? (!text ? 'Desfeito.' : action.occlusion ? 'Desfeito. O desenho está no editor.' : 'Desfeito. O texto está no editor.'))

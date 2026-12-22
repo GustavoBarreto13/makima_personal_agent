@@ -166,6 +166,19 @@ export type FilteredDone = { duplicate: boolean; revision_id: number | null; car
 export interface CareCall { filenames?: string[]; client_op_id: string }
 /** `count`: quantos itens mudaram. `revision_id` null: nada mudou. */
 export interface CareDone { count: number; revision_id: number | null; duplicate: boolean }
+/** Flashcard proposto a partir de uma nota do Caderno, em texto puro. */
+export interface Suggestion { frente: string; verso: string }
+/** Criação de cards a partir de outra tela, só com dados. Repetir o mesmo pedido devolve o mesmo lote. */
+export type BridgeCall = { do: 'note'; noteId: string; body: { deck_id: number; cards: Suggestion[]; client_op_id: string } } | { do: 'tutor'; bullet_id: number }
+/** O que desfaz a criação. `deck_revision_id`: o baralho nasceu junto e sai junto, se ficar vazio. */
+export interface BridgeLot { lote_id: string; deck_revision_id?: number | null }
+export type BridgeDone = BridgeLot & { duplicate: boolean; avisos?: string[] }
+export type Optimized = { reviews: number; required: number } & ({ ready: false }
+  | { ready: true; improved: boolean; weights: number[]; current_weights: number[]; loss_before: number; loss_after: number })
+export interface Simulation {
+  days: number; cards: number; new_cards: number; recommended_retention: number | null
+  results: { retention: number; avg_reviews_per_day: number; avg_minutes_per_day: number }[]
+}
 export type ExportFormat = 'apkg' | 'csv' | 'json'
 /** Sem `deckId`, a coleção inteira. O agendamento só existe nos pacotes do Anki. */
 export type ExportRequest = { scheduling: boolean; deckId?: undefined } | { scheduling: boolean; deckId: number; format: ExportFormat }
@@ -229,6 +242,18 @@ export const cardsApi = {
   createPreset: (body: PresetValues & { fsrs_weights?: number[] }) => api.post<{ preset: Preset }>(root + '/presets', body),
   editPreset: (id: number, changes: Partial<PresetValues>) => api.patch<{ preset: Preset; revision_id: number | null }>(root + '/presets/' + id, changes),
   deletePreset: (id: number) => api.del<{ revision_id: number }>(root + '/presets/' + id),
+  // Só calcula, sem gravar; pode levar uns 20 s.
+  optimize: (id: number) => api.post<Optimized>(root + '/presets/' + id + '/optimize', {}),
+  // Chame só depois da aprovação da pessoa. Repetir devolve o mesmo revision_id (null: nada mudou).
+  applyWeights: (id: number, weights: number[]) =>
+    api.post<{ duplicate: boolean; revision_id: number | null }>(root + '/presets/' + id + '/optimize/apply', { weights, aprovado: true }),
+  simulate: (id: number, retentions: number[]) => api.post<Simulation>(root + '/presets/' + id + '/simulate', { retentions, days: 90 }),
+  // A IA só propõe: nada é gravado.
+  suggest: (noteId: string) => api.post<{ note_title: string; sugestoes: Suggestion[] }>(root + '/bridges/note/' + encodeURIComponent(noteId) + '/suggest', {}),
+  bridge: (call: BridgeCall) => call.do === 'note'
+    ? api.post<BridgeDone>(root + '/bridges/note/' + encodeURIComponent(call.noteId) + '/cards', call.body)
+    : api.post<BridgeDone>(root + '/bridges/tutor', { bullet_id: call.bullet_id }),
+  undoBridge: (lot: BridgeLot) => api.post(root + '/bridges/undo', lot),
   models: () => api.get<{ notetypes: Model[] }>(root + '/notetypes'),
   model: (id: number) => api.get<{ notetype: Model }>(root + '/notetypes/' + id),
   createModel: (body: NewModel) => api.post<{ notetype: Model; revision_id: number }>(root + '/notetypes', body),

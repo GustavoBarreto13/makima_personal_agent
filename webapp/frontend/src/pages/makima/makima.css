@@ -3,6 +3,7 @@
  * Em celular (< 640 px de largura do quadro) os alvos de toque ficam com 44 px, como no resto do DS. */
 
 .mk-stack { display: flex; flex-direction: column; gap: var(--ds-space-5); }
+.mk-light { align-self: flex-start; }
 
 .mk-label {
   display: flex;

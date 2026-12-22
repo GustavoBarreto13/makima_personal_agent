@@ -21,6 +21,7 @@ import { useTitleFollow } from '../lib/useTitleFollow'
 import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../types'
 import type { CardKey } from '../../../design/core/noteBlocks'
 import { AiDialog } from './AiDialog'
+import { SuggestCardsDialog } from '../cards/SuggestCardsDialog'
 import { AppearanceButton } from './Appearance'
 import { CardDialog } from './CardDialog'
 import { Connections } from './Connections'
@@ -113,7 +114,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Controla a abertura do menu de ações extras ("⋯").
   const [menu, setMenu] = useState(false)  // menu "⋯" aberto?
   // Diálogo modal atualmente aberto (versões, mover ou ligar entidade).
-  const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | null>(null)
+  const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | 'cards' | null>(null)
   // Ação de IA atualmente aberta em diálogo.
   const [ai, setAi] = useState<AiAction | null>(null)  // ação de IA em andamento (resumir, sugerir links/tags/tarefas…)
   /** Cartão dos agentes aberto no modal de edição. */
@@ -469,6 +470,14 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     setAi(action)
   }
 
+  // Sugere flashcards desta nota. Grava o que está pendente antes: a IA lê o texto salvo.
+  const openCards = async () => {
+    const id = loadedId.current
+    const text = editorRef.current?.getText()
+    if (id && text != null) await k.saver.submit(id, text)
+    setDialog('cards')
+  }
+
   // Aceitou a sugestão da IA: o servidor devolve a nota alterada e o editor passa a mostrar o texto novo.
   const onAiApplied = (n: Note) => {
     k.saver.rebase(n.id, n.body_md, n.content_hash)
@@ -526,6 +535,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
     { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
     { id: 'ai-tasks', label: 'IA: extrair tarefas…', onSelect: () => void openAi('tasks') },
+    ...(!isDrawing ? [{ id: 'ai-cards', label: 'IA: sugerir flashcards…', onSelect: () => void openCards() }] : []),
     { id: 'graph', label: 'Ver no grafo', onSelect: () => k.goto({ view: 'graph', filter: { kind: 'all' }, graphFrom: noteId }) },
     ...(!isLinked ? [{ id: 'link-entity', label: 'Ligar a um item…', onSelect: () => void openLink() }] : []),
     { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
@@ -639,6 +649,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         onColor={(kind, color) => editorRef.current?.setColor(kind, color)} />
 
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
+      {dialog === 'cards' && <SuggestCardsDialog noteId={note.id} onClose={() => setDialog(null)} />}
       {dialog === 'link' && <LinkEntityDialog note={note} onClose={() => setDialog(null)} onLinked={onLinked} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
       {card && (

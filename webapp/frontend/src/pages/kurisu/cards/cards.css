@@ -8,7 +8,8 @@
 .kc-row,.kc-controls,.kc-actions,.kc-meter,.kc-side {
   display:flex;align-items:center;justify-content:space-between;gap:var(--ds-space-2);min-width:0;
 }
-.kc-row {flex-wrap:wrap}
+.kc-row,.kc-controls {flex-wrap:wrap}
+.kc-extras {display:flex;gap:var(--ds-space-1);margin-left:auto}
 .kc-glass,.kc-sheet {
   border:1px solid var(--ds-glass-border);
   background:var(--ds-glass-bg);
@@ -161,6 +162,14 @@
 .kc-flag {display:inline-flex;align-items:center;gap:var(--ds-space-1);font-size:var(--ds-text-sm);color:var(--ds-ink-2)}
 .kc-bulk {position:sticky;bottom:0;z-index:var(--ds-z-topbar);justify-self:start;max-width:100%;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-2) var(--ds-space-3);box-shadow:var(--ds-shadow-lg)}
 .ds-sheet .kc-form h3 {font-size:var(--ds-text-md);font-weight:600;margin:0 0 var(--ds-space-2)}
+/* ── sugestões de uma nota do Caderno ── */
+.kc-suggest {overflow-wrap:anywhere}
+.kc-suggest p {margin:0;color:var(--ds-ink-2)}
+.kc-suggest ul {list-style:none;margin:0;padding:0;display:grid;gap:var(--ds-space-2)}
+.kc-suggest label:has(input) {display:flex;align-items:flex-start;gap:var(--ds-space-3);padding:var(--ds-space-3);background:var(--ds-card-2);border-radius:var(--ds-r-md);cursor:pointer}
+.kc-suggest input {flex:none;width:20px;height:20px;margin:0;accent-color:var(--ds-accent-deep);cursor:pointer}
+.kc-suggest label>span {display:grid;gap:var(--ds-space-1);white-space:pre-wrap}
+.kc-suggest label>span>span {color:var(--ds-ink-2)}
 /* ── propostas da Kurisu ── */
 :is(.kc-proposals,.kc-models,.kc-care) h2 {font-size:var(--ds-text-xl);margin:0}
 .kc-proposals h2:focus,.kc-diff:focus {outline:none}
@@ -225,6 +234,7 @@
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
   .kc-controls .ds-seg button {padding-inline:var(--ds-space-2)}
+  .kc-extras .ds-btn {padding-inline:var(--ds-space-2)}
   .kc-cloze .ds-kbd,.kc-save .ds-kbd {display:none}
   /* Alvo de toque de 44 px sem afastar o rótulo do campo. */
   .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}

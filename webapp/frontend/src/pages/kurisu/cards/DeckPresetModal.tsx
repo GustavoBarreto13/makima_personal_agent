@@ -4,6 +4,7 @@ import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck } from './api/cardsApi'
 import { equalValue, presetForm, readPreset, type Preset, type PresetErrors, type PresetForm, type PresetValues } from './core/presets'
 import { exclusive, explainSave, isFinal, offerUndo, onUndone, track, type Step } from './undo'
+import { LoadSimulator, WeightsTuner } from './PresetTuning'
 import { useKept } from './useKept'
 import './cards.css'
 
@@ -27,7 +28,7 @@ const pretty = (name: string) => name.split('::').join(' / ')
 /** Opções de estudo de um baralho. Um conjunto de opções (preset) pode valer para vários baralhos. */
 export function DeckPresetModal({ deck, onClose, onSaved }: { deck: Deck; onClose: () => void; onSaved: () => void }) {
   const [reads, setReads] = useState(0)
-  useEffect(() => onUndone(action => { if (action.steps) setReads(n => n + 1) }), [])
+  useEffect(() => onUndone(action => { if (action.steps || action.lostWeights) setReads(n => n + 1) }), [])
   const { state, retry } = useLoad(async () => {
     const [{ presets }, fresh] = await Promise.all([cardsApi.presets(), cardsApi.decks()])
     return { presets, decks: fresh.decks }
@@ -224,6 +225,7 @@ function Options({ deck, decks, presets: loaded, onClose, onSaved, reload }: {
       <div className="kc-choices">{input('new_per_day')}{input('reviews_per_day')}</div>
       <Slider magnetic label={LABELS.desired_retention} min={70} max={99} value={Math.round(form.desired_retention * 100)} format={v => v + '%'}
         ends={['Menos revisões', 'Mais revisões']} onChange={v => change({ desired_retention: v / 100 })} />
+      {id !== NEW && <LoadSimulator preset={source} retention={form.desired_retention} onPick={desired_retention => change({ desired_retention })} />}
       <details className="kc-more" ref={more}><summary>Avançado</summary>
         <section><h3>Passos</h3>
           <div className="kc-choices">{input('learning_steps_sec', 'Esperas curtas, como 1m 10m 1d.')}{input('relearning_steps_sec', 'Depois de um Errei.')}</div>
@@ -248,6 +250,7 @@ function Options({ deck, decks, presets: loaded, onClose, onSaved, reload }: {
           <div className="kc-choices">{select('review_sort_order', ORDERS)}{select('new_mix_mode', MIXES)}</div>
           {toggle('autoplay_audio')}
         </section>
+        {id !== NEW && <WeightsTuner preset={source} users={users} disabled={!!task} onApplied={reload} />}
         <section><h3>Estas opções</h3>
           {input('name', source.name === DEFAULT && id !== NEW ? 'As opções padrão mantêm este nome.' : undefined)}
           {unused && <Button variant="ghost" icon="delete" disabled={!!task || edited} onClick={remove}>{task === 'delete' ? 'Apagando…' : 'Apagar estas opções'}</Button>}

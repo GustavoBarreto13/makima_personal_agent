@@ -250,6 +250,7 @@ span.vl-chip { cursor: default; }
 .vl-tutor-block p { margin: 0 0 var(--ds-space-2); }
 .vl-tutor-err { padding: var(--ds-space-2) var(--ds-space-3); margin-bottom: var(--ds-space-2); border: 1px solid var(--ds-line); background: var(--ds-card-2); border-radius: var(--ds-r-sm); }
 .vl-tutor-err p { margin: 4px 0 0; }
+.vl-tutor-note { flex: 1 1 14rem; margin: 0; color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
 .vl-level { display: flex; align-items: center; gap: var(--ds-space-4); }
 .vl-level-badge { display: grid; place-items: center; width: 64px; height: 64px; border-radius: var(--ds-r-lg); background: var(--ds-accent); color: var(--ds-on-accent); font-family: var(--ds-font-display); font-size: var(--ds-text-xl); }
 .vl-level h4 { margin: 0; }

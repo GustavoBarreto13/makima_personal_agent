@@ -35,6 +35,8 @@ export function Today({ prefs, setPrefs, go, talk }: { talk: (context: string) =
       <div className="mk-stack">
         <Favorites prefs={prefs} go={go} />
         <UniversalCapture onSaved={refresh} />
+        {/* Fica fora do painel: funciona mesmo se o resumo do dia não carregar. */}
+        <Button className="mk-light" variant="ghost" size="sm" icon="cards" onClick={() => go('/kurisu/cards/leve')}>Começar leve (5 cards)</Button>
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}
         {state.status === 'error' && <ErrorState onRetry={retry} />}
         {state.status === 'ok' && <TodayBody talk={talk} data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}

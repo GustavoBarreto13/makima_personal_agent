@@ -13,6 +13,7 @@ import { resetCard, resetTilt, reward, startTilt, tilt } from './overdrive'
 import { useAudioQueue } from './useAudioQueue'
 import { actions, useCardHotkeys } from './useCardHotkeys'
 import { useReviewSession } from './useReviewSession'
+import { WhiteboardOverlay } from './whiteboard'
 import './cards.css'
 
 const grades = ['Errei', 'Difícil', 'Bom', 'Fácil']
@@ -73,6 +74,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
   celebrate: (el: HTMLElement | null, rating: number, playing: boolean) => Promise<void>
 }) {
   const [panel, setPanel] = useState<'info' | 'tools'>()
+  const [practicing, setPracticing] = useState(false) // quadro para treinar o traço por cima do card
   const [answer, setAnswer] = useState<string>()
   const typed = useRef('')
   const sheet = useRef<HTMLElement>(null)
@@ -129,9 +131,12 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
       {s.delta > 0 && <small className="kc-gain">Estabilidade anterior +{s.delta} d</small>}
     </div>
     <div className="kc-controls">{modeControl}
-      <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>
+      <div className="kc-extras">
+        <Button icon="edit" variant={practicing ? 'default' : 'ghost'} aria-pressed={practicing} disabled={!card || !media.ready} onClick={() => setPracticing(on => !on)}>Praticar</Button>
+        <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>
+      </div>
     </div>
-    <div className="kc-stage">
+    <div className="kc-stage kc-board-host">
       {!card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." /> :
         !media.ready ? <LoadingState variant="stat" count={2} /> :
         <article className="kc-sheet" ref={sheet} tabIndex={-1}
@@ -144,6 +149,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate }: {
           <AudioBar queue={audio} />
           {media.missing && <Button icon="refresh" variant="ghost" onClick={media.retry}>Recarregar mídias ausentes</Button>}
         </article>}
+      {practicing && <WhiteboardOverlay cardKey={item.card_id} onClose={() => setPracticing(false)} />}
     </div>
     <div className="kc-actions">
       {/* O aviso entra no lugar dos botões travados: nunca cobre o card, mesmo quando ele fica parado na tela.
