@@ -128,7 +128,7 @@ export function useFieldMedia({ noteId, form, saved, fields, locked, setForm, on
     recording.current = undefined
     free()
     if (!cancelled) return file && sendFile(field, file)
-    if (file) shelve(noteId, { job: fileJob(field, file), text: 'A gravação voltou. Falta enviar.', label: 'Enviar' }, 'Gravação cancelada.')
+    if (file) shelve(noteId, { job: fileJob(field, file), text: 'A gravação voltou. Falta enviar.', label: 'Enviar' }, 'cancel', 'Gravação cancelada.')
     else toast('Gravação cancelada.')
   }
 
@@ -141,12 +141,12 @@ export function useFieldMedia({ noteId, form, saved, fields, locked, setForm, on
   /** Quem tentou salvar precisa saber por que o card ainda não foi. */
   function remind() {
     onError('')
-    setUploads(noteId, { failed: failed.map(f => ({ ...f, text: 'Este arquivo ainda não foi enviado. Envie ou dispense, e depois salve.' })) })
+    setUploads(noteId, { failed: failed.map(f => ({ ...f, blocking: true })) })
   }
 
   function dismiss(item: Failed) {
     onError('')
-    shelve(noteId, item, 'Arquivo dispensado.')
+    shelve(noteId, item, 'dismiss', 'Arquivo dispensado.')
   }
 
   return { working, failed, at, remind, send, record, speak, dismiss, retry: (item: Failed) => void start(item.job) }

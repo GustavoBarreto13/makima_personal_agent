@@ -608,6 +608,14 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - Rascunho (`drafts.ts`) em `sessionStorage` (`makima:cards:draft:<new|id>`), com o pedido sem resposta junto. Ao reabrir, só o que a pessoa mudou se sobrepõe ao que está salvo.
 - `NotePreview` usa o `CardStage` (mesmo sandbox e CSP), com frente/verso e tema próprio por `data-ds-theme` no trecho. Fica aberta a partir de 900 px e recolhida abaixo disso.
 - Atalhos: Ctrl+Enter salva e Ctrl+Shift+C cria a lacuna, ambos com botão. Tipos de oclusão de imagem não aparecem para notas novas.
+- Limpar (ou Descartar mudanças) leva junto os arquivos por enviar, e o Desfazer traz os dois. Salvar com um arquivo por enviar mantém o motivo da falha e cita o botão que está na linha.
+
+**Propostas da Kurisu (`ProposalsScreen` e `ProposalDiffModal`, spec 089 T036)**
+
+- Rota `/kurisu/cards/propostas`. As propostas nascem no chat (tools MCP); a tela só lê e decide.
+- `core/diff.ts` compara os dois lados por palavra (japonês, por letra), só com texto: o conteúdo pode trazer HTML de baralho importado, que aparece escrito e nunca vira elemento. Só o miolo de um trecho igual e longo é encurtado ("trecho igual"); o que mudou aparece sempre inteiro. Formatação comum sai da leitura e fica em **Ver o HTML** (também como texto); script, evento `on*`, moldura ou link estranho aparecem escritos. Texto japonês leva `lang="ja"`. Partes recolhidas só são comparadas ao abrir.
+- Aprovar, Rejeitar, Desfazer lote e Reabrir entram no `undo.ts`. O Desfazer parte do estado atual da proposta no servidor: se a resposta se perder no meio, tentar de novo continua de onde parou; se ela mudou em outro lugar, nada é alterado. Desfazer uma aprovação devolve a proposta para decidir. Desfazer um Reabrir a deixa como rejeitada, mesmo que antes estivesse desfeita (os cards ficam iguais nos dois casos).
+- Avisos ao aplicar mantêm a janela aberta, recebem o foco e são contados no toast. O erro aparece no rodapé, junto dos botões; um 409 mostra o motivo e relê a proposta sem perder o lugar da leitura.
 
 ### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
 

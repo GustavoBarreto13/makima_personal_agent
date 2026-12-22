@@ -48,6 +48,9 @@ export default function DecksScreen() {
   // Desfazer pelo aviso muda as contagens: a lista recarrega sem piscar.
   const { last, undone } = useUndo()
   const { state, retry } = useLoad(() => Promise.all([cardsApi.decks(), cardsApi.recovery()]), [undone])
+  // Só um número no botão: se a consulta falhar, os baralhos abrem do mesmo jeito.
+  const { state: waiting } = useLoad(() => cardsApi.proposals('proposed').then(r => r.proposals.length), [undone])
+  const proposals = waiting.status === 'ok' && waiting.data > 0 ? ` (${waiting.data})` : ''
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
   if (state.status === 'error') return <Page><ErrorState title="Não foi possível abrir os baralhos" onRetry={retry} /></Page>
   const [{ decks }, recovery] = state.data
@@ -85,6 +88,7 @@ export default function DecksScreen() {
         <div className="kc-row"><h2>Baralhos</h2>{!recovery.has_backlog && <Button icon="play" onClick={normal}>Revisar todos</Button>}</div>
         <Branches node={tree(decks)} />
       </section>
+      <div><Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button></div>
     </>}
     {dialog && <ImportDialog decks={decks} onClose={() => setDialog(false)} onImported={() => { setDialog(false); retry() }} />}
   </div></Page>

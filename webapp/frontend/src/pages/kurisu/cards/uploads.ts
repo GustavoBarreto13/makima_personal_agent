@@ -7,8 +7,8 @@ import { offerUndo, onUndone, type Action } from './undo'
 export interface Job { field: string; text: string; file?: File; run: (signal: AbortSignal) => Promise<Stored> }
 /** O que está acontecendo agora, em qual campo. `since` só existe enquanto grava. */
 export interface Working { field: string; text: string; since?: number; finish?: () => void; cancel?: () => void }
-/** Arquivo que não chegou ao servidor. `label` troca o texto do botão que envia. */
-export interface Failed { job: Job; text: string; label?: string }
+/** Arquivo que não chegou ao servidor. `label` troca o texto do botão que envia; `blocking` avisa que ele segura o salvar. */
+export interface Failed { job: Job; text: string; label?: string; blocking?: boolean }
 interface Uploads { working?: Working; failed: readonly Failed[] }
 
 type NoteId = number | undefined // sem número: o card novo
@@ -37,17 +37,24 @@ function subscribe(run: () => void) {
 export const useUploads = (noteId: NoteId) => useSyncExternalStore(subscribe, () => uploadsOf(noteId))
 
 // O histórico guarda só dados; o arquivo acompanha a ação enquanto ela estiver nele.
-const dismissed = new WeakMap<Action, Failed>()
+const kept = new WeakMap<Action, readonly Failed[]>()
 /** Deixa o arquivo de lado, com Desfazer no mesmo histórico das outras ações. */
-export function shelve(noteId: NoteId, item: Failed, text: string) {
+export function shelve(noteId: NoteId, item: Failed, kind: 'dismiss' | 'cancel', text: string) {
   dropFailed(noteId, item.job)
-  const action: Action = { kind: 'dismiss', text, noteId }
-  dismissed.set(action, item)
+  const action: Action = { kind, text, noteId }
+  kept.set(action, [item])
+  offerUndo(action)
+}
+/** Limpar o editor leva junto os arquivos por enviar; desfazer traz os dois de volta. */
+export function shelveWith(action: Action) {
+  kept.set(action, uploadsOf(action.noteId).failed)
+  setUploads(action.noteId, { failed: [] })
   offerUndo(action)
 }
 onUndone(action => {
-  const item = dismissed.get(action)
-  if (item) addFailed(action.noteId, item)
+  const items = kept.get(action) ?? []
+  // O lembrete era daquela tentativa de salvar.
+  if (items.length) setUploads(action.noteId, { failed: [...uploadsOf(action.noteId).failed, ...items.map(item => ({ ...item, blocking: false }))] })
 })
 
 /** Só para testes: volta ao estado de uma página recém-carregada. */

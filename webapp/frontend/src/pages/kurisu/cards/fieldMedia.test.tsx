@@ -543,3 +543,48 @@ it('mídia colada assim que o editor aparece não se perde', async () => {
     await waitFor(() => expect(remover('imagem 1 de Frente')).toBeTruthy())
   } finally { env.IS_REACT_ACT_ENVIRONMENT = true }
 })
+
+// ── Pequenos ajustes da mídia (T036) ──
+it('salvar com um envio que falhou mantém o motivo e cita o botão que está ali', async () => {
+  api.upload.mockRejectedValueOnce(new ApiError('O armazenamento de mídia não está disponível agora.', 400))
+  open()
+  await type('Verso', 'gato')
+  await paste('Frente', [png()])
+  await waitFor(() => expect(retry()).toBeTruthy())
+  save()
+  const text = screen.getByRole('alert').querySelector('p')!.textContent
+  expect(text).toContain('O armazenamento de mídia não está disponível agora.')
+  expect(text).toContain('“Tentar de novo” ou “Dispensar”')
+  fireEvent.click(screen.getByRole('button', { name: 'Dispensar' }))
+  await undo()
+  await waitFor(() => expect(retry()).toBeTruthy())
+  expect(screen.getByRole('alert').textContent).not.toContain('antes de salvar') // o lembrete era daquela tentativa
+})
+
+it('na gravação que voltou, o aviso ao salvar cita Enviar', async () => {
+  const track = fakeMicrophone(async () => ({ getTracks: () => [track] }))
+  open()
+  await type('Frente', 'gato')
+  await choose('Frente', 'Gravar áudio')
+  await screen.findByRole('button', { name: 'Parar e guardar' })
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+  await screen.findByText('Gravação cancelada.')
+  expect(undoButton().textContent).toBe('Desfazer cancelamento')
+  await undo()
+  await screen.findByRole('button', { name: 'Enviar' })
+  save()
+  expect(screen.getByRole('alert').textContent).toContain('“Enviar” ou “Dispensar”')
+})
+
+it.each([[NEW, 'Limpar'], [EDIT, 'Descartar mudanças']])('limpar leva junto o arquivo que não foi enviado, e o Desfazer traz os dois: %s', async (path, name) => {
+  failOnce()
+  open(path)
+  await type('Verso', 'gato')
+  await paste('Frente', [png()])
+  await waitFor(() => expect(retry()).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  await undo()
+  await waitFor(() => expect(retry()).toBeTruthy())
+  expect((await box('Verso')).value).toBe('gato')
+})

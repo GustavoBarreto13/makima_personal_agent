@@ -12,6 +12,7 @@ import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 import { forgetMedia, isFinal, offerUndo, onUndone, type Pin } from './undo'
 import { UndoButton } from './UndoButton'
 import { useFieldMedia } from './useFieldMedia'
+import { shelveWith } from './uploads'
 import { saveNote, type Pending } from './noteWrites'
 import './cards.css'
 
@@ -261,7 +262,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
     setError('')
     setConflict(false)
     setForm(saved)
-    offerUndo({ kind: 'discard', text: note ? 'Mudanças descartadas.' : 'Campos limpos.', noteId: note?.id, draft })
+    shelveWith({ kind: 'discard', text: note ? 'Mudanças descartadas.' : 'Campos limpos.', noteId: note?.id, draft })
   }
 
   function removeMedia(field: string, item: FieldMedia) {

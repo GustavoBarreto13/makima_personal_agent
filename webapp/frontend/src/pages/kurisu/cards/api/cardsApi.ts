@@ -1,4 +1,5 @@
 import { api, authFetch, errorFromResponse } from '../../../../lib/api'
+import type { Change } from '../core/diff'
 import fontUrl from '../../../../design/cards-jp.woff2?url'
 
 const root = '/api/kurisu/cards'
@@ -94,6 +95,22 @@ export type Commit = {
 }
 /** Arquivo guardado. O nome pode mudar se já existir outro igual: use sempre o que voltou daqui. */
 export type Stored = { media: { filename: string; kind: string } }
+/** Lote de melhorias sugerido pela Kurisu. Os textos podem conter HTML de um baralho importado: mostre como texto. */
+export interface Proposal {
+  batch_id: string
+  tipo: 'card' | 'deck' | 'template'
+  status: 'proposed' | 'applied' | 'reverted' | 'rejected'
+  motivo: string
+  deck_id: number | null
+  criada_em: string
+  aplicada_em: string | null
+  desfeita_em: string | null
+  total_itens: number
+  avisos: string[] // podem surgir só ao aplicar
+  itens?: ProposalItem[] // só no detalhe
+}
+export interface ProposalItem { revision_id: number; note_id: number | null; notetype_id: number | null; titulo: string; mudancas: Change[] }
+export type ProposalAction = 'apply' | 'undo' | 'reject' | 'reopen'
 export type Log = { reviewed_at: string; rating: number; interval_days?: number }
 
 async function checked(path: string, init?: RequestInit) {
@@ -143,6 +160,10 @@ export const cardsApi = {
   undoNote: (revision_id: number) => api.post<{ note: Note | null }>(root + '/notes/undo', { revision_id }),
   duplicates: (body: { notetype_id: number; fields: Record<string, string>; exclude_note_id?: number }) =>
     api.post<{ duplicates: Duplicate[] }>(root + '/notes/duplicates', body),
+  proposals: (status?: Proposal['status']) => api.get<{ proposals: Proposal[] }>(root + '/proposals?limit=100' + (status ? '&status=' + status : '')),
+  proposal: (id: string) => api.get<{ proposal: Proposal }>(root + '/proposals/' + id),
+  // Repetir a mesma ação devolve duplicate: true sem gravar de novo.
+  decide: (id: string, action: ProposalAction) => api.post<{ duplicate: boolean; proposal: Proposal }>(root + '/proposals/' + id + '/' + action, {}),
   config: () => api.get<{ config: Preferences }>(root + '/config'),
   configure: (changes: Partial<Preferences>) => api.patch(root + '/config', changes),
   queue: (mode: Mode, deckId?: number, limit = 10) => {

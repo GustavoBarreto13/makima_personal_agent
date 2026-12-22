@@ -50,6 +50,9 @@ describe('rotas do Caderno', () => {
       expect(roundTrip(r)).toEqual(r)
     }
     expect(hashFor({ view: 'cards', filter: { kind: 'all' }, editor: 42 })).toBe('cards/nota/42')
+    const proposals: Route = { view: 'cards', filter: { kind: 'all' }, proposals: true }
+    expect(roundTrip(proposals)).toEqual(proposals)
+    expect(hashFor(proposals)).toBe('cards/propostas')
     expect(routeFromHash('#cards/nota/abc')).toEqual({ view: 'cards', filter: { kind: 'all' } })
   })
 

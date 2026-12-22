@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { dismissToast, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
-import { cardsApi } from './api/cardsApi'
+import { cardsApi, type Proposal, type ProposalAction } from './api/cardsApi'
 import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 
@@ -11,8 +11,9 @@ export interface Pin { typeId: number; field: string; sticky: boolean; client_op
 
 const labels = {
   create: 'Desfazer criação', update: 'Desfazer edição', delete: 'Desfazer exclusão', sticky: 'Desfazer pino', discard: 'Desfazer descarte',
-  attach: 'Desfazer mídia', detach: 'Desfazer remoção', dismiss: 'Desfazer dispensa',
+  attach: 'Desfazer mídia', detach: 'Desfazer remoção', dismiss: 'Desfazer dispensa', cancel: 'Desfazer cancelamento',
   review: 'Desfazer resposta', flag: 'Desfazer bandeira', bury: 'Desfazer enterrar', suspend: 'Desfazer suspensão',
+  apply: 'Desfazer aprovação', revert: 'Desfazer volta do lote', reject: 'Desfazer rejeição', reopen: 'Desfazer reabertura',
 }
 /** Uma ação já feita e como revertê-la. Só dados, sem funções: precisa caber no sessionStorage. */
 export interface Action {
@@ -27,9 +28,12 @@ export interface Action {
   swapped?: boolean // texto que saiu do editor para outro voltar
   review?: { card_id: number; client_rev_id: string }
   flag?: { card_id: number; flag: number } // bandeira de antes
+  proposal?: string // lote de melhorias que mudou de estado
   release?: number[] // cards a devolver à fila (enterrar e suspender)
   block?: { id: string; done: number } // bloco de revisão e o progresso dele no momento da ação
 }
+/** Guardam um arquivo que só existe na memória desta página. */
+const holdsFile = ({ kind }: Action) => kind === 'dismiss' || kind === 'cancel'
 export const undoLabel = (action?: Action) => action ? labels[action.kind] : 'Desfazer'
 
 // Fica fora dos componentes: fechar o editor ou sair da revisão não encerra o Desfazer.
@@ -38,8 +42,7 @@ const KEY = 'makima:cards:undo'
 function stored(): Action[] {
   try {
     const list: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? '[]')
-    // O arquivo dispensado só existia na memória da página anterior.
-    return Array.isArray(list) ? list.filter(action => action?.kind in labels && action.kind !== 'dismiss') : []
+    return Array.isArray(list) ? list.filter(action => action?.kind in labels && !holdsFile(action)) : []
   } catch { return [] }
 }
 /** Recarregar a página não tira o Desfazer. */
@@ -120,7 +123,7 @@ export function forgetReviews(cardId: number) {
 /** Mídias trocadas no texto que está no editor. As de antes de um descarte são do texto descartado. */
 function mediaInEditor(noteId: number | undefined) {
   const start = state.history.map(a => a.kind === 'discard' && !a.swapped && a.noteId === noteId).lastIndexOf(true) + 1
-  return new Set(state.history.slice(start).filter(a => a.noteId === noteId && (a.media || a.kind === 'dismiss')))
+  return new Set(state.history.slice(start).filter(a => a.noteId === noteId && (a.media || holdsFile(a))))
 }
 /**
  * Depois de salvar, o Desfazer do salvamento já cobre as mídias trocadas antes. No card novo isso também impede que a
@@ -150,7 +153,27 @@ function revertMedia({ media, noteId }: Action) {
   writeDraft(noteId, draft.pending.length || !equal(form, draft.base) ? { ...draft, form } : undefined)
   return true
 }
-async function revert({ kind, revisions, pin, review, flag, release, draft, noteId }: Action) {
+// Como desfazer cada decisão: o que fazer em cada estado, até chegar a um dos finais. Um estado fora da lista veio de
+// outro lugar, e desfazer por cima dele apagaria uma decisão mais nova.
+type Route = { end: Proposal['status'][]; steps: Partial<Record<Proposal['status'], ProposalAction>> }
+const routes: Partial<Record<Action['kind'], Route>> = {
+  apply: { end: ['proposed'], steps: { applied: 'undo', reverted: 'reopen' } },
+  revert: { end: ['applied'], steps: { reverted: 'reopen', proposed: 'apply' } },
+  reject: { end: ['proposed'], steps: { rejected: 'reopen' } },
+  reopen: { end: ['rejected', 'reverted'], steps: { proposed: 'reject' } },
+}
+/** Parte do estado atual do servidor: se a resposta se perder no meio, tentar de novo continua de onde parou. */
+async function revertProposal(id: string, { end, steps }: Route) {
+  let { status } = (await cardsApi.proposal(id)).proposal
+  while (!end.includes(status)) {
+    const step = steps[status]
+    if (!step) throw new ApiError('Esta proposta mudou em outro lugar. Nada foi alterado.', 409)
+    status = (await cardsApi.decide(id, step)).proposal.status
+  }
+}
+async function revert({ kind, revisions, pin, review, flag, release, draft, noteId, proposal }: Action) {
+  const route = routes[kind]
+  if (proposal && route) await revertProposal(proposal, route)
   if (revisions) await undoRevisions(revisions)
   if (pin) await cardsApi.stickyField(pin.typeId, pin.field, pin.sticky, pin.client_op_id)
   if (review) await cardsApi.undo(review.card_id, review.client_rev_id)
@@ -165,7 +188,7 @@ function refusal({ kind }: Action, err: ApiError) {
   if (kind === 'review') return err.status === 409 ? 'Este card mudou em outro lugar, está tudo certo. Não dá mais para desfazer esta resposta por aqui.'
     : 'Não dá mais para desfazer esta resposta, está tudo certo. Vamos seguir com a fila atualizada.'
   if (kind === 'flag' || kind === 'bury' || kind === 'suspend') return 'Não dá mais para desfazer: o card mudou depois disso.'
-  return err.message.startsWith('HTTP') ? 'Esta nota mudou depois disso. Nada foi alterado.' : err.message
+  return err.message.startsWith('HTTP') ? 'Isto mudou depois disso. Nada foi alterado.' : err.message
 }
 
 /** O texto que está no editor e sairia para outro voltar, como ação desfazível. */
@@ -211,7 +234,7 @@ export async function undo(action = state.history.at(-1)) {
       if (action.review && failure.status === 409) forgetReviews(action.review.card_id)
       toast(refusal(action, failure))
     } else {
-      set({ undone: state.undone + 1, edits: state.edits + (action.revisions ? 1 : 0) })
+      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
       if (stash) keep(stash, action)
       else if (!found) toast('Essa mídia já não estava no campo. Nada mudou.')
       else toast(action.draft ? 'Desfeito. O texto está no editor.' : 'Desfeito.')

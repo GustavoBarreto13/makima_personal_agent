@@ -127,11 +127,11 @@ export function MediaList({ field, text, disabled, media, onRemove }: {
     </ul>}
     <div className="kc-tasks" {...focus}>
       {working && <Progress working={working} />}
-      {failed.map((item, i) => <div className="kc-same" role="alert" key={i}>
-        <Icon name="info" size={16} /><p>{item.text}</p>
-        <Button size="sm" icon={item.label ? 'upload' : 'refresh'} disabled={disabled} onClick={() => media.retry(item)}>{item.label ?? 'Tentar de novo'}</Button>
+      {failed.map((item, i) => { const send = item.label ?? 'Tentar de novo'; return <div className="kc-same" role="alert" key={i}>
+        <Icon name="info" size={16} /><p>{item.text}{item.blocking && ` Ele ainda não foi enviado: toque em “${send}” ou “Dispensar” antes de salvar.`}</p>
+        <Button size="sm" icon={item.label ? 'upload' : 'refresh'} disabled={disabled} onClick={() => media.retry(item)}>{send}</Button>
         <Button size="sm" variant="ghost" disabled={disabled} onClick={() => media.dismiss(item)}>Dispensar</Button>
-      </div>)}
+      </div> })}
     </div>
   </>
 }

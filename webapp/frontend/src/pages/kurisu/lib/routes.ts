@@ -19,6 +19,8 @@ export interface Route {
   deckId?: number
   /** Editor de cards: 'new' (#cards/novo) ou o id da nota do Anki (#cards/nota/<id>). */
   editor?: 'new' | number
+  /** Propostas de melhoria da Kurisu (#cards/propostas). */
+  proposals?: true
 }
 
 export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo', cards: 'cards' }
@@ -38,6 +40,7 @@ export function routeFromHash(hash: string): Route {
       const id = Number(rest[0])
       return { ...base, review: 'normal', deckId: Number.isSafeInteger(id) && id > 0 ? id : undefined }
     }
+    if (a === 'propostas') return { ...base, proposals: true }
     if (a === 'novo') return { ...base, editor: 'new' }
     if (a === 'nota') {
       const id = Number(rest[0])
@@ -65,6 +68,7 @@ export function routeFromHash(hash: string): Route {
 /** Gera o hash (sem `#`) de uma rota. Inverso de `routeFromHash`. */
 export function hashFor(route: Route): string {
   if (route.view === 'cards') {
+    if (route.proposals) return 'cards/propostas'
     if (route.editor) return route.editor === 'new' ? 'cards/novo' : 'cards/nota/' + route.editor
     if (route.review === 'low_energy') return 'cards/leve'
     return route.review ? 'cards/revisar' + (route.deckId ? '/' + route.deckId : '') : 'cards'
