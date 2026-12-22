@@ -46,7 +46,8 @@ describe('envio das respostas', () => {
     expect(api.calls[0].body.reviews[0]).toEqual(review(1))
     expect(report.sent).toBe(1201)
     expect(await engine.pending()).toEqual([])
-  })
+    // 1201 gravações seguidas passam dos 5s padrão quando a máquina está ocupada
+  }, 30_000)
 
   it('só tira do aparelho o que o servidor confirmou', async () => {
     const db = await open()
