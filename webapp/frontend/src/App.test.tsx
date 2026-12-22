@@ -73,3 +73,16 @@ it('sair da conta ainda pergunta, na moldura do Design System, e Manter resposta
   expect(await screen.findByRole('button', { name: 'Sair do Hub' })).toBeTruthy()
   expect(await outbox()).toHaveLength(1)
 })
+
+it('limpeza incompleta depois de escolher apagar não promete enviar as respostas', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ email: 'a@b.c', name: 'Ana' })
+  vi.spyOn(api, 'post').mockRejectedValue(new TypeError('Sem rede'))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}'))) // o servidor encerra a sessão
+  factory.deleteDatabase = () => { throw new Error('Outra aba está aberta') }
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Sair do Hub' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Apagar respostas' }))
+  expect(await screen.findByText('A limpeza ficou pendente')).toBeTruthy()
+  expect(document.body.textContent).not.toContain('serão enviadas')
+  expect(document.body.textContent).toContain('ainda não foram apagadas')
+})

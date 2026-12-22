@@ -3,6 +3,7 @@ import { Icon } from '../../../design'
 import { japaneseFont, type Item } from './api/cardsApi'
 import { fileName } from './core/templates'
 import type { Assets } from './media'
+import type { DragStep } from './useSwipe'
 import { watchTheme } from './watchTheme'
 
 type Face = { html: string; back: boolean }
@@ -19,9 +20,22 @@ const scripted = (face: Face) => /<script/i.test(face.html)
 // O conteúdo do card chega por um canal privado (MessageChannel) que morre junto com o documento:
 // se um modelo levar o iframe para outra página, ela não recebe a resposta. O id prova qual documento abriu o canal.
 const bridge = (id: string) => `
+  'use strict' // sem isto, uma função trocada pelo modelo alcançaria a porta pela pilha de chamadas (caller)
+  // O script do modelo roda depois desta ponte e pode trocar qualquer função nativa do documento.
+  // Por isso tudo que toca na porta ou no toque é capturado aqui, antes dele, e nunca é procurado de novo.
   const channel=new MessageChannel()
+  const post=channel.port1.postMessage.bind(channel.port1)
+  const later=setTimeout.bind(window)
+  const call=Function.prototype.call
+  const getter=(type,name)=>call.bind(Object.getOwnPropertyDescriptor(type.prototype,name).get)
+  const data=getter(MessageEvent,'data'),target=getter(Event,'target')
+  const x=getter(MouseEvent,'screenX'),y=getter(MouseEvent,'screenY')
+  const primary=getter(PointerEvent,'isPrimary'),pointer=getter(PointerEvent,'pointerType')
+  const closest=call.bind(Element.prototype.closest)
+  // O canal abre já: o app só aceita o primeiro aviso, e o modelo consegue ler o id no texto deste script.
+  parent.postMessage({type:'ready',value:'${id}'},'*',[channel.port2])
   const send=(type,value)=>parent.postMessage({type,value},'*')
-  let open=false
+  let open=false,parsed=false
   const measure=()=>{if(open&&document.body)send('height',Math.ceil(document.body.getBoundingClientRect().height))}
   const show=()=>{open=true;measure()}
   function render({html,compact,motion}){
@@ -36,18 +50,39 @@ const bridge = (id: string) => `
     const face=new FontFace('Makima JP','url('+URL.createObjectURL(blob)+')')
     face.load().then(()=>{document.fonts.add(face);show()},show)
   }
-  channel.port1.onmessage=e=>{
-    if(e.data.type==='render')render(e.data)
-    if(e.data.type==='font')font(e.data.blob)
+  function handle(msg){
+    // Uma mensagem pode chegar antes de o corpo do card existir: ela espera o documento terminar.
+    if(!parsed)return addEventListener('DOMContentLoaded',()=>handle(msg))
+    if(msg.type==='render')render(msg)
+    if(msg.type==='font')font(msg.blob)
+    if(msg.type==='zoom')document.documentElement.toggleAttribute('data-zoomed',msg.value)
   }
-  addEventListener('pagehide',()=>channel.port1.postMessage('gone'))
+  channel.port1.onmessage=e=>{
+    // Durante este aviso, window.event.target é a própria porta, à vista de qualquer função trocada pelo modelo.
+    // Por isso aqui só se lê a mensagem; o documento é tocado em outra tarefa. Uma microtask não serve: ainda vê a porta.
+    const msg=data(e)
+    later(()=>handle(msg))
+  }
+  addEventListener('pagehide',()=>post('gone'))
   addEventListener('DOMContentLoaded',()=>{
+    parsed=true
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(measure).observe(document.body)
-    parent.postMessage({type:'ready',value:'${id}'},'*',[channel.port2])
     // Em japonês, espera a fonte um instante para a letra não trocar à vista; o limite evita card preso.
     if(document.documentElement.lang==='ja')setTimeout(show,150)
     else show()
   })
+  // O arrasto vai pelo canal privado, e só com toques reais: um script do modelo não consegue responder o card.
+  let held=false
+  const drag=(e,phase)=>post({type:'swipe',phase,x:x(e),y:y(e)})
+  const touch=e=>e.isTrusted&&primary(e)&&pointer(e)==='touch'
+  addEventListener('pointerdown',e=>{
+    if(!touch(e))return
+    held=!closest(target(e),'a,button,input,select,textarea,summary,audio,video,[data-audio],.replay-button,.soundLink')
+    if(held)drag(e,'start')
+  },true)
+  addEventListener('pointermove',e=>{if(held&&touch(e))drag(e,'move')},true)
+  addEventListener('pointerup',e=>{if(held&&touch(e)){held=false;drag(e,'end')}},true)
+  addEventListener('pointercancel',e=>{if(held&&touch(e)){held=false;drag(e,'cancel')}},true)
   addEventListener('load',measure)
   addEventListener('input',e=>{if(e.target.matches('[data-anki-type]'))send('answer',e.target.value)})
   addEventListener('keydown',e=>{
@@ -85,13 +120,20 @@ function localHtml(html: string, assets: Assets) {
     })
 }
 
+// Impede o CSS do modelo de fechar o <style>. A barra ganha um escape, que o CSS lê como a mesma barra;
+// apagar o trecho não serve, porque o texto em volta poderia se juntar e formar outro </style>.
+const closedCss = (css: string) => css.replace(/<\/(?=style)/gi, '<\\/')
+
 function source(face: Face, css: string, lang: string | null, assets: Assets, theme: Theme, id: string) {
   const language = lang?.match(/^[a-z-]+$/i)?.[0] ?? 'pt-BR'
   const faces = Array.from(assets, ([name, data]) => /^_[\p{L}\d _.-]+\.(woff2?|otf|ttf)$/iu.test(name)
     ? `@font-face{font-family:"${name.slice(1, name.lastIndexOf('.'))}";src:url("${data}")}` : '').join('')
   const night = theme.dark ? 'nightMode night_mode' : ''
+  // A ponte vem antes de tudo que o modelo controla (CSS, frente e verso): nenhum script dele roda primeiro.
+  // Acima dela só entram o idioma já filtrado e a classe do tema.
   return `<!doctype html><html lang="${language}" class="${night}"><head>
     <meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer">
+    <script>(()=>{${bridge(id)}})()</script>
     <style>
       :root {color-scheme:${theme.dark ? "dark" : "light"}}
       ${faces}
@@ -99,8 +141,9 @@ function source(face: Face, css: string, lang: string | null, assets: Assets, th
       :where(body:lang(ja)) {font-family:"Makima JP",${theme.font};font-size:${theme.size}}
       :where(body[data-compact]:lang(ja)) {font-size:${theme.bodySize}}
 
-      ${localUrls(css, assets).replace(/<\/style/gi, '')}
-      html,body {overflow:hidden;background:transparent!important}
+      ${closedCss(localUrls(css, assets))}
+      html,body {overflow:hidden;touch-action:pan-y pinch-zoom;background:transparent!important}
+      html[data-zoomed],html[data-zoomed] body {touch-action:auto}
       img,svg,video,table,input {max-width:100%;box-sizing:border-box}
       img {height:auto} pre {white-space:pre-wrap} rt {font-size:.4em}
       .pitch {display:inline-block;color:${theme.accent}}
@@ -123,14 +166,15 @@ function source(face: Face, css: string, lang: string | null, assets: Assets, th
       .kc-io [data-mask=answer] polygon {fill:none;stroke:${theme.accent};stroke-width:3px}
       .kc-io b {position:absolute;inset:0;display:grid;place-items:center;font:700 1rem/1 ${theme.font};color:${theme.card}}
       input.typeans {color:inherit;background:transparent;font:inherit;border:1px solid currentColor}
-    </style><script>(()=>{${bridge(id)}})()</script></head><body class="card ${night}"${compact(face) ? ' data-compact' : ''}>${localHtml(face.html, assets)}</body></html>`
+    </style></head><body class="card ${night}"${compact(face) ? ' data-compact' : ''}>${localHtml(face.html, assets)}</body></html>`
 }
 
 interface Props {
   item: Item; html: string; lang: string | null; assets: Assets; back: boolean
   onAnswer: (answer: string) => void; onReplay: () => void; onReveal: () => void
+  onDrag?: (step: DragStep) => void; zoomed?: boolean
 }
-export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, onReveal }: Props) {
+export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, onReveal, onDrag, zoomed = false }: Props) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState<number>()
   const [doc, setDoc] = useState<string>()
@@ -142,6 +186,14 @@ export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, 
   const loaded = useRef('') // documento atual do iframe
   const id = useRef('') // identifica o documento atual; muda a cada recarga
   const port = useRef<MessagePort>(undefined) // canal privado com o documento; vazio até a ponte responder
+  const dragged = useRef(onDrag) // o canal vive mais que uma renderização: ele usa sempre a função atual
+  useLayoutEffect(() => { dragged.current = onDrag })
+  const zoom = useRef(zoomed)
+  // Com zoom, o iframe também libera o movimento lateral. Ele não enxerga o zoom da página, então o app avisa.
+  useEffect(() => {
+    zoom.current = zoomed
+    port.current?.postMessage({ type: 'zoom', value: zoomed })
+  }, [zoomed])
   const left = useRef(false) // o iframe saiu do nosso documento por conta própria?
 
   const build = useCallback(() => {
@@ -195,11 +247,13 @@ export function CardStage({ item, html, lang, assets, back, onAnswer, onReplay, 
         // Só o primeiro aviso do documento atual abre o canal; os demais são ignorados.
         if (!channel || port.current || left.current || msg.value !== id.current) return
         port.current = channel
-        channel.onmessage = () => {
+        channel.onmessage = ({ data }: MessageEvent) => {
           if (port.current !== channel) return
+          if (data?.type === 'swipe') return dragged.current?.(data)
           port.current = undefined
           left.current = true
         }
+        if (zoom.current) channel.postMessage({ type: 'zoom', value: true })
         sync()
         if (lang === 'ja') void japaneseFont().then(blob => channel.postMessage({ type: 'font', blob })).catch(() => {})
       }

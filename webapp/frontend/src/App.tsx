@@ -198,7 +198,9 @@ function App() {
     return <StandaloneScreen>
       {finishing || !closeError ? <LoadingState variant="stat" count={1} /> : <>
         <ErrorState title="A limpeza ficou pendente"
-          hint="Sua sessão terminou, mas parte dos dados continua neste aparelho. Feche outras abas da Makima e tente de novo. Se preferir, entre agora: as respostas guardadas serão enviadas."
+          hint={discardPending.current
+            ? 'Sua sessão terminou, mas as respostas que você escolheu apagar ainda não foram apagadas por completo. Feche outras abas da Makima e tente de novo. Se entrar antes disso, as que restarem podem ser enviadas.'
+            : 'Sua sessão terminou, mas parte dos dados continua neste aparelho. Feche outras abas da Makima e tente de novo. Se preferir, entre agora: as respostas guardadas serão enviadas.'}
           onRetry={() => void endSession(closing)} />
         <Button variant="ghost" block onClick={showLogin}>Ir para o login</Button>
       </>}

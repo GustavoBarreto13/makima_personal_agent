@@ -1,5 +1,5 @@
-import { Capacitor } from '@capacitor/core'
 import { gsap } from 'gsap'
+import { cardHaptic, haptic } from '../../../native/haptics'
 
 function reduced(el: Element) {
   return !!el.closest('[data-ds-motion="off"]') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -56,11 +56,19 @@ export function resetTilt(el: HTMLElement) {
   stopTilt(el)
 }
 
-/** Traz o card de volta ao centro quando a revisão não pôde ser salva. */
-export function resetCard(el: HTMLElement | null) {
+/** Leva o card junto com o dedo. Com movimento reduzido ele fica parado, e só o texto do card muda. */
+export function dragCard(el: HTMLElement | null, x: number) {
+  if (!el || reduced(el)) return
+  // A entrada em CSS também mexe em transform; desligá-la deixa um só dono da animação.
+  el.style.animation = 'none'
+  gsap.to(el, { x, rotation: x * .03, duration: 0, overwrite: true })
+}
+
+/** Traz o card de volta ao centro quando a revisão não pôde ser salva ou, com `spring`, quando o arrasto não valeu. */
+export function resetCard(el: HTMLElement | null, spring = false) {
   if (!el) return
-  gsap.to(el, { xPercent: 0, rotation: 0, rotationX: 0, rotationY: 0, opacity: 1, overwrite: true,
-    duration: reduced(el) ? 0 : .25, ease: 'power3.out' })
+  gsap.to(el, { x: 0, xPercent: 0, rotation: 0, rotationX: 0, rotationY: 0, opacity: 1, overwrite: true,
+    duration: reduced(el) ? 0 : spring ? .45 : .25, ease: spring ? 'elastic.out(1, .7)' : 'power3.out' })
 }
 
 function particles(canvas: HTMLCanvasElement) {
@@ -103,10 +111,9 @@ function chime(finish: boolean) {
   setTimeout(() => void ctx.close(), 650)
 }
 
-export async function reward(el: HTMLElement | null, canvas: HTMLCanvasElement | null, rating: number, finish: boolean, sound: boolean) {
-  if (Capacitor.isNativePlatform()) {
-    void import('@capacitor/haptics').then(({ Haptics, ImpactStyle }) => Haptics.impact({ style: ImpactStyle.Light })).catch(() => {})
-  }
+/** `quiet`: o áudio do card está tocando, então o aparelho não vibra por cima. */
+export async function reward(el: HTMLElement | null, canvas: HTMLCanvasElement | null, rating: number, finish: boolean, sound: boolean, quiet = false) {
+  if (!quiet) void (finish ? cardHaptic('block') : rating === 4 ? cardHaptic('easy') : rating === 3 ? cardHaptic('good') : haptic('light'))
   if (sound && rating > 1) chime(finish)
   if (!el || reduced(el)) return
   if (canvas && (rating === 4 || finish) && window.CanvasRenderingContext2D) particles(canvas)

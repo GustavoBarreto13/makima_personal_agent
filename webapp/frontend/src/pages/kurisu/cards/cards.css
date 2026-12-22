@@ -37,6 +37,8 @@
 .kc-gain {display:block;margin-top:var(--ds-space-2)}
 .kc-stage {flex:1;display:grid;align-items:center;grid-template-columns:minmax(0,1fr);padding-bottom:var(--ds-space-4)}
 .kc-sheet {
+  /* A página rola na vertical; o arrasto para os lados responde o card. */
+  touch-action:pan-y pinch-zoom;
   position:relative;text-align:center;isolation:isolate;
   background:linear-gradient(125deg,var(--ds-card),var(--ds-warn-tint) var(--kc-light,32%),var(--ds-glass-hi) calc(var(--kc-light,32%) + 2%),var(--ds-card) 85%);
   border-color:var(--ds-star-deep);box-shadow:var(--ds-shadow-lg);
@@ -50,7 +52,12 @@
 /* A camada extra de vídeo só existe enquanto o mouse inclina o card. */
 @media (hover:hover) {.kc-sheet:hover {will-change:transform}}
 .kc-side {justify-content:center;margin-bottom:var(--ds-space-4)}
-.kc-sheet iframe {display:block;width:100%;border:0;color:var(--ds-ink-1)}
+.kc-sheet .kc-side[data-aim=right] {justify-content:flex-start}
+.kc-sheet .kc-side[data-aim=left] {justify-content:flex-end}
+.kc-sheet .kc-side[data-aim] {color:var(--ds-ink-1);font-weight:600}
+.kc-sheet iframe {touch-action:pan-y pinch-zoom;display:block;width:100%;border:0;color:var(--ds-ink-1)}
+/* Com zoom de pinça, o dedo move a página para todos os lados. */
+.kc-sheet[data-zoomed],.kc-sheet[data-zoomed] iframe {touch-action:auto}
 /* A altura só anima ao revelar o verso; na abertura o card espera a primeira medida e já entra do tamanho certo. */
 .kc-sheet iframe[data-grow=true] {transition:height var(--ds-dur-fast) var(--ds-ease-out)}
 .kc-sheet:has(iframe[data-measured=false]) {opacity:0;animation:none}

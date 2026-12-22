@@ -276,7 +276,6 @@ async function revert(action: Action): Promise<string | undefined> {
     await runtime.download(async media => {
       if (kind === 'offline_download') await media.remove(id)
       else {
-        if (disconnected()) throw new TypeError('Sem conexão.')
         await runtime.engine.sync()
         if (!await runtime.db.get('decks', id)) throw new Error('Baralho indisponível.')
         const result = await media.downloadDeck(id)
@@ -375,6 +374,10 @@ export async function undo(action = state.history.at(-1)) {
     // Quem chamou vai fechar este aviso: mostramos outro igual para usar em seguida.
     if (notice?.action === action) show(notice.text, action)
     return
+  }
+  // Sem internet, a mídia apagada não teria como voltar: esperar a conexão deixa os dois caminhos abertos.
+  if (action.offlineDeck !== undefined && disconnected()) {
+    return show('Para desfazer, conecte-se à internet. Assim dá para baixar a mídia de novo.', action)
   }
   await exclusive(async () => {
     const text = action.draft || action.kind === 'type_discard' || (action.occlusion && action.kind === 'discard')

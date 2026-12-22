@@ -10,9 +10,11 @@ import NoteEditorScreen from './NoteEditorScreen'
 import { undo, useUndo } from './undo'
 import { UndoButton } from './UndoButton'
 import { resetCard, resetTilt, reward, startTilt, tilt } from './overdrive'
+import { cardHaptic } from '../../../native/haptics'
 import { useAudioQueue } from './useAudioQueue'
 import { actions, useCardHotkeys } from './useCardHotkeys'
 import { useReviewSession } from './useReviewSession'
+import { swipeDistance, useSwipe, useSwipeSetting, useZoomed, type SwipeSetting } from './useSwipe'
 import { WhiteboardOverlay } from './whiteboard'
 import { useConnection } from './offline/useConnection'
 import './cards.css'
@@ -30,6 +32,7 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
   const media = useMedia(session.items)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [auto, setAuto] = useState<boolean>()
+  const swipe = useSwipeSetting()
   const close = () => navigate('/kurisu/cards')
   // O editor abre por cima (?editar=<nota>), sem desmontar a revisão: o bloco e o Desfazer continuam de onde estavam.
   const [params, setParams] = useSearchParams()
@@ -73,14 +76,14 @@ export default function ReviewScreen({ mode, deckId }: { mode: Mode; deckId?: nu
     {status === 'ready' && offline && item?.notetype.kind === 'image_occlusion' &&
       <Button onClick={session.retry}>Ver fila offline</Button>}
     {status === 'ready' && item && (!offline || item.notetype.kind !== 'image_occlusion') && <Active offline={offline} key={item.card_id + ':' + item.card.reps} item={item} session={session} media={media} edit={() => edit(item.note_id)}
-      auto={auto ?? item.autoplay_audio} setAuto={setAuto}
+      auto={auto ?? item.autoplay_audio} setAuto={setAuto} swipe={swipe}
       celebrate={(el, rating, playing) => reward(el, canvas.current, rating, session.done + 1 >= session.goal || session.items.length === 1,
-        prefs.sound_fx_enabled && !playing)} />}
+        prefs.sound_fx_enabled && !playing, playing)} />}
   </Page>
 }
 
-function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offline }: {
-  offline: boolean
+function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offline, swipe: [reach, setReach] }: {
+  offline: boolean; swipe: ReturnType<typeof useSwipeSetting>
   session: ReturnType<typeof useReviewSession>; item: Item; media: ReturnType<typeof useMedia>
   auto: boolean; setAuto: (on: boolean) => void; edit: () => void
   celebrate: (el: HTMLElement | null, rating: number, playing: boolean) => Promise<void>
@@ -109,6 +112,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
     if (back || busy || !media.ready || !card) return
     const el = sheet.current
     if (el?.contains(document.activeElement)) el.focus({ preventScroll: true })
+    if (!audio.isPlaying()) void cardHaptic('flip')
     setAnswer(typed.current)
   }
   function rate(rating: number) {
@@ -116,6 +120,10 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
     s.rate(rating, () => celebrate(sheet.current, rating, audio.playing || audio.isPlaying()),
       () => resetCard(sheet.current))
   }
+  // Uma resposta que não foi salva é repetida igual pelo botão; por isso o gesto espera.
+  const zoomed = useZoomed()
+  const swipe = useSwipe(sheet, back && !zoomed && !busy && !saving && !pending && !practicing ? swipeDistance[reach] : 0, right => rate(right ? 3 : 1))
+  const gradeName = (rating: number) => binary && rating === 3 ? 'Lembrei' : grades[rating - 1]
   function action(key: string) {
     if (offline && !['r', 'ctrl+z', ' ', 'enter', '1', '2', '3', '4'].includes(key)) return
     if (busy || (pending && key !== 'ctrl+z')) return
@@ -130,7 +138,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
       else if (key === '2') rate(3)
     } else s.manage(key)
   }
-  useCardHotkeys((offline || !panel) && !busy, action)
+  useCardHotkeys((offline ? panel !== 'tools' : !panel) && !busy, action)
   const modeControl = <SegmentedControl label="Modo de avaliação" value={binary ? '2' : '4'}
     options={[{ value: '2', label: '2 botões' }, { value: '4', label: '4 botões' }]}
     onChange={v => { if (!saving && !pending && !busy) void s.configure({ two_button_mode: v === '2' }) }} />
@@ -143,23 +151,24 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
       {item.reschedule === false && <small className="kc-gain">Só treino: as datas de revisão não mudam.</small>}
       {s.delta > 0 && <small className="kc-gain">Estabilidade anterior +{s.delta} d</small>}
     </div>
-    {/* Praticar só desenha na tela, então funciona sem internet; modo e ações precisam do servidor. */}
+    {/* Praticar só desenha na tela, então funciona sem internet; modo e a maioria das ações precisam do servidor. */}
     <div className="kc-controls">{!offline && modeControl}
       <div className="kc-extras">
         <Button icon="edit" variant={practicing ? 'default' : 'ghost'} aria-pressed={practicing} disabled={!card || !media.ready} onClick={() => setPracticing(on => !on)}>Praticar</Button>
-        {!offline && <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>}
+        <Button icon="sliders" variant="ghost" onClick={() => setPanel('tools')}>Ações</Button>
       </div>
     </div>
     <div className="kc-stage kc-board-host">
       {!card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." /> :
         !media.ready ? <LoadingState variant="stat" count={2} /> :
-        <article className="kc-sheet" ref={sheet} tabIndex={-1}
+        <article className="kc-sheet" ref={sheet} tabIndex={-1} data-zoomed={zoomed || undefined}
           onPointerEnter={e => { if (!busy && e.pointerType === 'mouse') startTilt(e.currentTarget) }}
-          onPointerMove={e => { if (!busy && e.pointerType === 'mouse') tilt(e.currentTarget, e.clientX, e.clientY) }}
+          {...swipe.handlers}
+          onPointerMove={e => { swipe.move(e); if (!busy && e.pointerType === 'mouse') tilt(e.currentTarget, e.clientX, e.clientY) }}
           onPointerLeave={e => { if (!busy) resetTilt(e.currentTarget) }}>
-          <div className="kc-side"><Icon name="cards" size={16} /> {back ? 'Resposta' : 'Pergunta'} {item.card.flag > 0 && ' · Bandeira ' + item.card.flag}</div>
+          <div className="kc-side" data-aim={swipe.aim}><Icon name="cards" size={16} /> {swipe.aim ? 'Solte: ' + gradeName(swipe.aim === 'right' ? 3 : 1) : back ? 'Resposta' : 'Pergunta'} {item.card.flag > 0 && ' · Bandeira ' + item.card.flag}</div>
           <CardStage item={item} html={back ? card.htmlBack : card.htmlFront} lang={card.lang} assets={media.assets}
-            back={back} onAnswer={v => { typed.current = v }} onReveal={reveal} onReplay={() => audio.play()} />
+            back={back} onAnswer={v => { typed.current = v }} onReveal={reveal} onDrag={swipe.drag} zoomed={zoomed} onReplay={() => audio.play()} />
           <AudioBar queue={audio} />
           {media.missing && <Button icon="refresh" variant="ghost" onClick={media.retry}>Recarregar mídias ausentes</Button>}
         </article>}
@@ -174,13 +183,18 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
         !back ? <Button block icon="eye" variant="primary" onClick={reveal} disabled={!media.ready || !card || busy}>Mostrar resposta</Button> :
         (binary ? [1, 3] : [1, 2, 3, 4]).map(rating =>
           <Button key={rating} variant={rating === 3 ? 'primary' : 'default'} disabled={busy || saving} onClick={() => rate(rating)}>
-            <span>{binary && rating === 3 ? 'Lembrei' : grades[rating - 1]}
+            <span>{gradeName(rating)}
               {prefs.show_intervals_on_buttons && item.reschedule !== false && <small>{labels?.[rating]?.label}</small>}
             </span>
           </Button>)}
     </div>
     {!offline && panel === 'info' && <CardInfoDrawer item={item} onClose={() => setPanel(undefined)} />}
-    {!offline && panel === 'tools' && <Sheet title="Ações da revisão" onClose={() => setPanel(undefined)}>
+    {panel === 'tools' && <Sheet title="Ações da revisão" onClose={() => setPanel(undefined)}>
+      <SettingRow title="Arrastar para responder" help={`Direita: ${gradeName(3)}. Esquerda: ${gradeName(1)}.`}>
+        <SegmentedControl label="Arrastar para responder" value={reach} onChange={v => setReach(v as SwipeSetting)}
+          options={[{ value: 'off', label: 'Desligado' }, { value: 'short', label: 'Curto' }, { value: 'long', label: 'Longo' }]} />
+      </SettingRow>
+      {!offline && <>
       <SettingRow title="Intervalos nos botões"><Toggle label="Mostrar intervalos" checked={prefs.show_intervals_on_buttons} onChange={v => s.configure({ show_intervals_on_buttons: v })} /></SettingRow>
       <SettingRow title="Reproduzir automaticamente"><Toggle label="Áudio automático" checked={auto} onChange={setAuto} /></SettingRow>
       <SettingRow title="Sons de avaliação"><Toggle label="Sons de avaliação" checked={prefs.sound_fx_enabled} onChange={v => s.configure({ sound_fx_enabled: v })} /></SettingRow>
@@ -190,6 +204,7 @@ function Active({ session: s, item, media, edit, auto, setAuto, celebrate, offli
           {Array.from({ length: 8 }, (_, n) => <option key={n} value={n}>{n ? 'Bandeira ' + n : 'Sem bandeira'}</option>)}
         </Select></label>
       </div>
+      </>}
     </Sheet>}
   </>
 }

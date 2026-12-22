@@ -239,5 +239,6 @@ it('409: leva a tela até o aviso, que não fica preso por cima das ações', as
   seen.mockClear()
   press('Salvar')
   const alert = await screen.findByRole('alert')
-  expect(seen.mock.contexts).toContain(alert)
+  // A rolagem acontece logo depois de o aviso aparecer, em um efeito do React.
+  await waitFor(() => expect(seen.mock.contexts).toContain(alert))
 })

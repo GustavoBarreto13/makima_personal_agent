@@ -112,4 +112,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Vibração leve ao concluir/errar algo. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Gravar áudio nos cards (ver src/pages/kurisu/cards/recorder.ts). O Android pergunta à pessoa na primeira gravação;
+         MODIFY_AUDIO_SETTINGS é exigida pelo WebView para abrir o microfone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 </manifest>

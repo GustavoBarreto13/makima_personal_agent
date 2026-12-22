@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('../violetApi', () => ({ violetApi: { refProviders: vi.fn(async () => []), refSearch: vi.fn() } }))
@@ -44,5 +44,18 @@ describe('SmartTextarea com chips', () => {
     await userEvent.keyboard('{Backspace}')
     expect(onRaw).toHaveBeenLastCalledWith('ver o doc [Always Lalisa](akane:movie:83) com a ')
     expect(el.value).toBe('ver o doc Always Lalisa com a ')
+  })
+  it('sair da tela não deixa temporizador rodando', () => {
+    vi.useFakeTimers()
+    try {
+      const { unmount } = render(<Harness initial="" onRaw={() => {}} />)
+      const el = screen.getByLabelText('Momento')
+      const before = vi.getTimerCount()
+      fireEvent.change(el, { target: { value: '@ca' } })
+      fireEvent.blur(el)
+      expect(vi.getTimerCount()).toBe(before + 2)
+      unmount()
+      expect(vi.getTimerCount()).toBe(before)
+    } finally { vi.useRealTimers() }
   })
 })

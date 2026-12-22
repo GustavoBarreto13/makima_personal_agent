@@ -71,6 +71,20 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
   const [open, setOpen] = useState<Open | null>(null)
   // Sequencial monotônico para descartar respostas assíncronas antigas.
   const seq = useRef(0)
+  // Esperas em andamento: ao sair da tela, elas são canceladas para não mexer em um campo que já não existe.
+  const timers = useRef(new Set<number>())
+  const later = useCallback((run: () => void, ms: number) => {
+    const id = window.setTimeout(() => { timers.current.delete(id); run() }, ms)
+    timers.current.add(id)
+  }, [])
+  useEffect(() => {
+    const waiting = timers.current
+    return () => {
+      seq.current++ // respostas de busca que chegarem depois também são descartadas
+      waiting.forEach((id) => window.clearTimeout(id))
+      waiting.clear()
+    }
+  }, [])
 
   // Texto de exibição derivado do guardado; só é refeito quando o `value` vem de fora (não do que emitimos).
   const disp = useRef<{ raw: string; d: Display }>({ raw: value, d: toDisplay(value) })
@@ -108,7 +122,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
 
     if (match.trigger === '@') {
       const q = match.query
-      window.setTimeout(() => {
+      later(() => {
         if (my !== seq.current) return
         searchPeople(q).then((people) => {
           const items: Item[] = people.slice(0, 6).map((p) => ({
@@ -151,7 +165,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
       const key = matchAgent(agent, list)
       if (!key) { show(null); return }
       if (!term.trim()) { show({ title: AGENT_META[key]?.label ?? key, items: [], empty: `Digite o nome — ${AGENT_META[key]?.hint ?? ''}` }); return }
-      window.setTimeout(() => {
+      later(() => {
         if (my !== seq.current) return
         violetApi.refSearch(key, term.trim()).then((r) => {
           const items: Item[] = r.results.map((x) => ({
@@ -162,7 +176,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
         }).catch(() => show(null))
       }, 180)
     })
-  }, [triggers])
+  }, [triggers, later])
 
   // Aplica a sugestão selecionada no texto e reposiciona o cursor.
   const pick = useCallback(async (item: Item) => {
@@ -179,9 +193,9 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
     pendingSel.current = pos
     emit(next)
     // Escolher o agente ("/akane ") já abre a busca dele.
-    if (text.startsWith('/')) window.setTimeout(() => detect(next.text, pos), 0)
+    if (text.startsWith('/')) later(() => detect(next.text, pos), 0)
     area.current.focus()
-  }, [open, emit, detect])
+  }, [open, emit, detect, later])
 
   useImperativeHandle(ref, () => ({
     el: area.current,
@@ -205,9 +219,9 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
       pendingSel.current = caret
       emit(next)
       el.focus()
-      window.setTimeout(() => detect(next.text, caret), 0)
+      later(() => detect(next.text, caret), 0)
     },
-  }), [emit, detect])
+  }), [emit, detect, later])
 
   // Trata navegação no menu de sugestões e remoção inteira de chips via teclado.
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -261,7 +275,7 @@ export const SmartTextarea = forwardRef<SmartTextareaHandle, Props>(function Sma
         aria-autocomplete="list"
         aria-expanded={!!open}
         {...rest}
-        onBlur={(e) => { window.setTimeout(() => setOpen(null), 120); rest.onBlur?.(e) }}
+        onBlur={(e) => { later(() => setOpen(null), 120); rest.onBlur?.(e) }}
       />
       {open && (
         <div className="vl-suggest" role="listbox" aria-label={open.title}>
