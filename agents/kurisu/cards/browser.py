@@ -409,7 +409,7 @@ def find_duplicates(field: str | None = None, q: str = "") -> dict:
 
 _CARD_COLUMNS = ("deck_id", "orig_deck_id", "queue", "prev_queue", "buried_until_day", "buried_by_revlog_id",
                  "step_index", "due_at", "due_order", "interval_days", "stability", "difficulty", "last_review_at",
-                 "reps", "lapses", "flag", "legacy_ease", "deleted_at")
+                 "reps", "lapses", "flag", "legacy_ease", "deleted_at", "manual_at")
 _NOTE_COLUMNS = ("notetype_id", "fields", "tags", "kurisu_notes", "deleted_at")
 # Parâmetros que cada ação aceita: (obrigatórios, opcionais).
 _ACTIONS: dict[str, tuple[set[str], set[str]]] = {
@@ -492,7 +492,7 @@ def _forget(cur: Any, cards: list[dict]) -> dict[int, dict]:
             "queue": "suspended" if suspended else "new", "prev_queue": "new" if suspended else None,
             "buried_until_day": None, "buried_by_revlog_id": None, "step_index": 0, "due_at": None,
             "due_order": last[card["deck_id"]], "interval_days": 0, "stability": None, "difficulty": None,
-            "last_review_at": None, "reps": 0, "lapses": 0,
+            "last_review_at": None, "reps": 0, "lapses": 0, "manual_at": tools._now(None),  # noqa: SLF001
         }
     return changes
 
@@ -507,7 +507,8 @@ def _reschedule(cur: Any, cards: list[dict], days: Any) -> dict[int, dict]:
     for card in cards:
         suspended = card["queue"] == "suspended"
         values = {"queue": "suspended" if suspended else "review", "prev_queue": "review" if suspended else None,
-                  "buried_until_day": None, "buried_by_revlog_id": None, "step_index": 0, "due_at": due}
+                  "buried_until_day": None, "buried_by_revlog_id": None, "step_index": 0, "due_at": due,
+                  "manual_at": tools._now(None)}  # noqa: SLF001
         # Quem já tem intervalo conserva o dele; card sem intervalo ganha o da data escolhida.
         if not card["interval_days"]:
             values["interval_days"] = max(days, 1)

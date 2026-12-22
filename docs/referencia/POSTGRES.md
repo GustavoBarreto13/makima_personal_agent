@@ -2581,7 +2581,7 @@ Definidas em `agents/kurisu/cards/schema_pg.sql` e registradas em `scripts/setup
 | `anki_decks` | Decks em hierarquia `Pai::Filho`. |
 | `anki_notetypes` | Modelos de nota (Basic, Reversed, Type-in, Cloze, Image Occlusion). |
 | `anki_notes` | Notas (`guid`, `kurisu_notes`). |
-| `anki_cards` | Cards 1..N por nota; fila, estado FSRS, `buried_by_revlog_id`. |
+| `anki_cards` | Cards 1..N por nota; fila, estado FSRS, `buried_by_revlog_id`, `manual_at` (último Esquecer/Reagendar; piso do sync offline). |
 | `anki_revlog` | Log de revisões append-only; `client_rev_id` UUID para idempotência/sync offline. |
 | `anki_media` | Mídias. |
 | `anki_note_media` | Vínculo nota ↔ mídia. |

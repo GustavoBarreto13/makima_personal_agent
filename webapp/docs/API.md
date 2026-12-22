@@ -1332,6 +1332,36 @@ Arquivo como anexo (`Content-Disposition`); cabeçalho `X-Export-Warnings` = qua
 | `POST /maintenance/media/cleanup` | `{approved?: bool, filenames?: string[]}` → `{status, removed, orphans, revision_id}`; sem `approved` só relata. Sai do catálogo; o arquivo fica no bucket. **400** nome em uso. |
 | `POST /maintenance/undo` | `{revision_id}` → `{status, duplicate, kept}` (`kept` = itens mudados depois, preservados). **404** ação inexistente; **409** nome de mídia reocupado. |
 
+### Sync offline (T050)
+
+`POST /sync/push` — corpo `{reviews: [{client_rev_id (UUID), card_id (int), rating (1–4), reviewed_at (ISO **com fuso**), duration_ms? (int)}]}`, até 500 itens; campo desconhecido, nota fora de 1–4 ou data sem fuso: **422**. Resposta 200: `{status, results: [{client_rev_id, card_id, status, revlog_id, message}], cards: [...]}`, `results` na ordem enviada e `cards` com o estado final.
+
+| `results[].status` | Significado | O que o cliente faz |
+|---|---|---|
+| `applied` | Gravada e refletida no agendamento (se preciso, o histórico do card foi refeito na ordem de `reviewed_at`; suspensão/enterro feitos à mão continuam). | Tirar do outbox. |
+| `logged` | Só no histórico: card apagado, ou resposta anterior ao último Esquecer/Reagendar. Nunca reagenda; conta na retenção real se o card estava em revisão quando foi respondido. | Tirar do outbox. |
+| `retry` | O mesmo `client_rev_id` estava sendo gravado por outro envio. | **Manter** no outbox e reenviar. |
+| `duplicate` | `client_rev_id` já gravado (reenviar é seguro). | Tirar do outbox. |
+| `conflict` | UUID já usado em outro card ou com outra nota. | Tirar e avisar. |
+| `rejected` | Card não existe. | Tirar e avisar. |
+
+Desfazer uma revisão enviada: `POST /review/undo` com o `client_rev_id` (a última do card primeiro). Data no futuro é trazida para a hora do servidor.
+
+`POST /sync/pull` — corpo `{since?: string, page?: next_page, limit?: 1–2000 (padrão 500)}`; `{}` baixa tudo. Resposta 200: `{status, server_time, next_page: {since, until, note_id, card_id} | null, config, presets[], decks[], notetypes[], notes[], cards[]}`. Enquanto `next_page` não for `null`, reenvie-o em `page`; ao terminar, guarde `server_time` como o próximo `since`. `config`/`presets`/`decks`/`notetypes` vêm só na primeira página e **completos** (substituem o que há no aparelho; `config` é `null` nas demais). `notes`/`cards` são o delta (upsert por `id`; `deleted_at` preenchido = remover). `notes[].media` lista os nomes para `GET /media/{filename}`.
+
+### Estatísticas (T055)
+
+`GET /stats?deck_id=` (opcional; inclui os filhos; baralho filtrado mostra os cards emprestados a ele e as respostas dadas nele; **404** se não existe). Resposta 200:
+
+- `true_retention.{today|week|month|year}.{young|mature|all}` = `{total, passed, rate|null}` (só revisões; primeira resposta do card no dia de estudo; maduro = intervalo ≥ 21 dias)
+- `desired_retention` (float)
+- `future_due` = `{daily: int[90] (posição 0 = hoje, já com o acumulado), next_7, next_30, next_90}`
+- `maturity` = `{new, learning, young, mature, suspended}`
+- `distributions` = `{stability: [{label, count}], difficulty: [{label "1".."10", count}]}`
+- `hours` = `{by_hour: [{hour 0–23, total, rate|null}], best_hour: int|null}` (relógio de São Paulo; `best_hour` exige 20+ respostas)
+- `calendar` = `[{date, count}]`, só dias com estudo nos últimos 365. Não há sequência nem dias perdidos.
+
+
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
 Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7a):** `notes`, `tree`, `home`, `stats`, `graph`, `search`, `quick` e `ask` aceitam `?space=all\|personal\|work` (padrão `all`; 422 fora disso). O espaço da nota é o da sua pasta (herdado até a raiz = Pessoal); `tree` devolve em cada pasta `space` (explícito ou `null`) e `effective_space`, e com `space` filtra contagens, pastas e tags. No `graph` a nota central sempre entra, e arestas só ligam notas do espaço. Tools devolvem `status`: `error` vira HTTP 400 (mensagem em português);

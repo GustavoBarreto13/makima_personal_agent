@@ -176,6 +176,8 @@ CREATE TABLE IF NOT EXISTS anki_cards (
 
 -- Bancos já criados: a coluna que identifica QUAL revisão enterrou o card (o Undo só desenterra o próprio enterro).
 ALTER TABLE anki_cards ADD COLUMN IF NOT EXISTS buried_by_revlog_id BIGINT;
+-- Último "Esquecer"/"Reagendar": resposta offline anterior a este instante nunca muda o agendamento.
+ALTER TABLE anki_cards ADD COLUMN IF NOT EXISTS manual_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_anki_cards_deck_queue_due ON anki_cards(deck_id, queue, due_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_anki_cards_deck_new_order ON anki_cards(deck_id, due_order) WHERE queue = 'new' AND deleted_at IS NULL;

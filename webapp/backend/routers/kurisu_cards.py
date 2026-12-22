@@ -19,12 +19,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from agents.kurisu.cards import (browser, exporter, filtered, importer, improvements, maintenance, media,
-                                 structure_undo, tools)
+                                 structure_undo, sync, tools)
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -319,6 +319,39 @@ class TtsBody(_Body):
     voice: Optional[str] = Field(None, max_length=80)
 
 
+class SyncReview(_Body):
+    """Uma resposta dada sem internet."""
+    model_config = ConfigDict(extra="forbid")
+    client_rev_id: UUID
+    card_id: int = Field(..., ge=1)
+    rating: int = Field(..., ge=1, le=4)
+    reviewed_at: AwareDatetime
+    duration_ms: int = Field(0, ge=0)
+
+
+class SyncPush(_Body):
+    """Lote de respostas offline."""
+    model_config = ConfigDict(extra="forbid")
+    reviews: list[SyncReview] = Field(..., max_length=sync.MAX_BATCH)
+
+
+class SyncPage(_Body):
+    """Continuação de um pull (é o ``next_page`` devolvido, sem alteração)."""
+    model_config = ConfigDict(extra="forbid")
+    since: Optional[AwareDatetime] = None
+    until: AwareDatetime
+    note_id: int = Field(..., ge=0)
+    card_id: int = Field(..., ge=0)
+
+
+class SyncPull(_Body):
+    """Pedido de download do que mudou."""
+    model_config = ConfigDict(extra="forbid")
+    since: Optional[AwareDatetime] = None
+    page: Optional[SyncPage] = None
+    limit: int = Field(500, ge=1, le=sync.MAX_PAGE)
+
+
 # ── baralhos ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 @router.get("/decks")
@@ -484,6 +517,25 @@ def review_undo(body: UndoBody) -> dict:
     """Desfazer uma revisão (identificada por ``revlog_id``/``client_rev_id``, ou a última)."""
     return _check_result(tools.undo_last_review(card_id=body.card_id, revlog_id=body.revlog_id,
                                                 client_rev_id=body.client_rev_id))
+
+
+@router.post("/sync/push")
+def sync_push(body: SyncPush) -> dict:
+    """Recebe as respostas offline (idempotente por ``client_rev_id``)."""
+    return _check_result(sync.push([r.model_dump() for r in body.reviews]))
+
+
+@router.post("/sync/pull")
+def sync_pull(body: SyncPull) -> dict:
+    """Devolve o que mudou desde o último sync."""
+    page = body.page.model_dump(mode="json") if body.page else None
+    return _check_result(sync.pull(body.since.isoformat() if body.since else None, page, body.limit))
+
+
+@router.get("/stats")
+def stats(deck_id: Optional[int] = None) -> dict:
+    """Estatísticas neutras (retenção, carga futura, maturidade, horários)."""
+    return _check_result(tools.get_stats(deck_id))
 
 
 @router.get("/notetypes")

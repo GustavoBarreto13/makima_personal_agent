@@ -272,3 +272,22 @@ def test_backlog_smooth_exige_approved_booleano_estrito(client):
     assert snap() == antes
     assert client.post(f"{BASE}/backlog/smooth", json={**corpo, "approved": True}).json()["applied"] is True
     assert snap() != antes
+
+
+def test_rotas_de_sync_e_estatisticas(client):
+    """Contrato HTTP do sync (pull/push) e das estatísticas, com validação dos corpos."""
+    deck = client.post(f"{BASE}/decks", json={"name": "SyncHTTP"}).json()["deck"]["id"]
+    basico = next(n["id"] for n in client.get(f"{BASE}/notetypes").json()["notetypes"] if n["name"] == "Básico")
+    nota = client.post(f"{BASE}/notes", json={"notetype_id": basico, "deck_id": deck,
+                                              "fields": {"Frente": "a", "Verso": "b"}}).json()["note"]
+    pull = client.post(f"{BASE}/sync/pull", json={}).json()
+    assert len(pull["cards"]) == 1 and pull["next_page"] is None
+    revisao = {"client_rev_id": "11111111-1111-4111-8111-111111111111", "card_id": nota["cards"][0]["id"],
+               "rating": 3, "reviewed_at": "2026-12-21T10:00:00-03:00"}
+    assert client.post(f"{BASE}/sync/push", json={"reviews": [revisao]}).json()["results"][0]["status"] == "applied"
+    for ruim in ({**revisao, "rating": 5}, {**revisao, "reviewed_at": "2026-12-21T10:00:00"}, {**revisao, "x": 1}):
+        assert client.post(f"{BASE}/sync/push", json={"reviews": [ruim]}).status_code == 422
+    assert client.post(f"{BASE}/sync/pull", json={"since": "ontem"}).status_code == 422
+    dados = client.get(f"{BASE}/stats", params={"deck_id": deck}).json()
+    assert dados["maturity"]["learning"] + dados["maturity"]["young"] == 1 and dados["calendar"]
+    assert client.get(f"{BASE}/stats", params={"deck_id": 999999}).status_code == 404

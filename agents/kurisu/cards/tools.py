@@ -42,6 +42,7 @@ from agents.db import get_conn
 from agents.kurisu.cards import fsrs, media, occlusion, safety
 from agents.kurisu.cards import templates as card_templates
 from agents.kurisu.cards import scheduler as sch
+from agents.kurisu.cards import stats
 from agents.kurisu.cards.schema import ensure_schema
 
 logger = logging.getLogger(__name__)
@@ -2690,6 +2691,144 @@ def _replay(existing: Mapping[str, Any], card: Mapping[str, Any], card_id: int, 
     return _review_payload(original_card, existing, saved.get("leech"), saved.get("buried_sibling_ids", []), True)
 
 
+def _apply_review(cur: Any, card_id: int, final_rating: int, rev_id: str, duration: int, moment: datetime,
+                  expected_reps: int | None = None) -> dict:
+    """Aplicar uma resposta já validada dentro da transação do chamador (``record_review`` e o sync offline).
+
+    Raises:
+        _Fail: Card inexistente, suspenso/enterrado, já respondido em outro lugar ou UUID reaproveitado.
+    """
+    # Replay primeiro: o histórico é imutável e guarda o resultado original; por isso repetir o mesmo
+    # client_rev_id continua idempotente (e reaproveitar o UUID continua conflito) mesmo depois de a
+    # nota/card ser excluído. A gravação nova mais abaixo segue protegida por lock + SAVEPOINT.
+    cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
+    earlier = cur.fetchone()
+    if earlier:
+        cur.execute("SELECT * FROM anki_cards WHERE id = %s", (card_id,))
+        return _replay(earlier, cur.fetchone() or {"id": card_id}, card_id, final_rating)
+    # Sem filtro de exclusão: o card pode ter sido excluído entre a leitura acima e o lock abaixo,
+    # e nesse caso ainda precisamos do replay (ou do conflito) em vez de "Card não encontrado".
+    cur.execute("SELECT note_id FROM anki_cards WHERE id = %s", (card_id,))
+    probe = cur.fetchone()
+    if not probe:
+        raise _Fail("Card não encontrado.")
+    # Baralhos, nota e cards por id: a mesma ordem do Undo (sem deadlock).
+    _lock_decks(cur, probe["note_id"], [])
+    locked = _lock_note_cards(cur, probe["note_id"])
+    card = next((c for c in locked if c["id"] == card_id), None)
+    # Já com o lock: outra transação pode ter gravado este UUID e excluído a nota logo após a
+    # leitura inicial. O histórico decide (replay/conflito) ANTES de rejeitar card inativo.
+    cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
+    seen = cur.fetchone()
+    if seen:
+        return _replay(seen, card or {"id": card_id}, card_id, final_rating)
+    if card is None or card["deleted_at"] is not None:
+        raise _Fail("Card não encontrado.")
+    # O UUID só barra o reenvio do MESMO pedido; duas abas geram UUIDs diferentes. Comparar aqui, já
+    # com o lock, faz a segunda resposta enxergar o ``reps`` que a primeira acabou de gravar. Vem antes do
+    # teste de suspenso porque a primeira pode ter suspendido o card (leech), e isso também é conflito.
+    if expected_reps is not None and card["reps"] != expected_reps:
+        raise _Fail("Este card já foi respondido em outro lugar. Atualize a fila.", "conflict")
+
+    if card["queue"] not in _ANSWERABLE:
+        raise _Fail("Este card está suspenso ou enterrado. Reative-o para estudar.")
+
+    cfg = _config(cur)
+    rollover = cfg["rollover_hour"]
+    cur.execute("SELECT p.* FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id WHERE d.id = %s",
+                (_home(card),))
+    preset = sch.PresetConfig.from_row(cur.fetchone())
+    state = sch.CardState.from_row(card)
+    result = sch.answer_card(state, final_rating, moment, preset, rollover_hour=rollover)
+    cur.execute("SELECT filter_reschedule FROM anki_decks WHERE id = %s AND is_filtered", (card["deck_id"],))
+    filtered_deck = cur.fetchone()
+    preview = bool(filtered_deck) and not filtered_deck["filter_reschedule"]
+    if preview:  # só treino: a resposta entra no histórico e o agendamento fica como estava
+        result = replace(result, queue=card["queue"], step_index=card["step_index"], due_at=card["due_at"],
+                         interval_days=card["interval_days"], stability=card["stability"],
+                         difficulty=card["difficulty"], last_review_at=card["last_review_at"],
+                         reps=card["reps"], lapses=card["lapses"], leech=False, review_type="filtered")
+
+    new_queue, new_prev = result.queue, card["prev_queue"]
+    if result.leech and preset.leech_action == "suspend":
+        new_queue, new_prev = "suspended", result.queue  # etiqueta + suspende; prev_queue guarda a fila real
+
+    siblings = [sch.CardState.from_row(c) for c in locked if c["id"] != card_id and c["deleted_at"] is None]
+    to_bury = [] if preview else sch.siblings_to_bury(state, siblings, preset)
+    until = sch.study_day(moment, rollover) + timedelta(days=1)
+    cur.execute("SELECT tags FROM anki_notes WHERE id = %s", (card["note_id"],))
+    tag_added = result.leech and LEECH_TAG not in cur.fetchone()["tags"]
+
+    # O card emprestado volta para casa quando acerta no treino ou quando gradua para revisão.
+    goes_home = bool(filtered_deck) and card["orig_deck_id"] is not None and (
+        final_rating > 1 if preview else result.queue == "review")
+    deck_after = card["orig_deck_id"] if goes_home else card["deck_id"]
+    orig_after = None if goes_home else card["orig_deck_id"]
+    after_row = {**card, "queue": new_queue, "due_at": result.due_at, "reps": result.reps,
+                 "lapses": result.lapses, "deck_id": deck_after}
+    saved = {
+        "card": _snapshot(card),
+        "after": _after_snapshot(after_row),
+        "buried_siblings": [
+            {"id": s_.id, "queue": s_.queue, "prev_queue": s_.prev_queue, "buried_until_day": _ser(s_.buried_until_day)}
+            for s_ in siblings if s_.id in to_bury
+        ],
+        "buried_sibling_ids": to_bury,
+        "buried_until_day": until.isoformat() if to_bury else None,
+        "leech_tag_added": bool(tag_added),
+        "leech": result.leech,
+        "lent": {"deck_id": card["deck_id"], "orig_deck_id": card["orig_deck_id"]} if goes_home else None,
+    }
+    review_ivl = result.interval_days if result.queue == "review" else result.delay_seconds / sch.DAY_SECONDS
+    # SAVEPOINT: se outro pedido com o mesmo UUID ganhar a corrida, só esta tentativa é desfeita.
+    cur.execute("SAVEPOINT rev_insert")
+    try:
+        cur.execute(
+            """
+            INSERT INTO anki_revlog (client_rev_id, card_id, deck_id, reviewed_at, rating, review_type, interval_days,
+                                     last_interval_days, stability_before, stability_after, difficulty_before,
+                                     difficulty_after, elapsed_days, duration_ms, state_before_json)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *
+            """,
+            (rev_id, card_id, card["deck_id"], moment, final_rating, result.review_type, review_ivl,
+             result.last_interval_days, card["stability"], result.stability, card["difficulty"], result.difficulty,
+             result.elapsed_days, duration, psycopg2.extras.Json(saved)),
+        )
+        log = cur.fetchone()
+    except psycopg2.errors.UniqueViolation:
+        cur.execute("ROLLBACK TO SAVEPOINT rev_insert")
+        cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
+        return _replay(cur.fetchone(), card, card_id, final_rating)
+    cur.execute("RELEASE SAVEPOINT rev_insert")
+
+    cur.execute(
+        """
+        UPDATE anki_cards
+           SET queue = %s, prev_queue = %s, step_index = %s, due_at = %s, interval_days = %s,
+               stability = %s, difficulty = %s, last_review_at = %s, reps = %s, lapses = %s,
+               deck_id = %s, orig_deck_id = %s, updated_at = NOW()
+         WHERE id = %s RETURNING *
+        """,
+        (new_queue, new_prev, result.step_index, result.due_at, result.interval_days, result.stability,
+         result.difficulty, result.last_review_at, result.reps, result.lapses, deck_after, orig_after, card_id),
+    )
+    updated = cur.fetchone()
+    # Foto completa do card logo após esta revisão: o replay devolve ISSO, mesmo que o card mude depois.
+    cur.execute(
+        "UPDATE anki_revlog SET state_before_json = state_before_json || %s::jsonb WHERE id = %s",
+        (psycopg2.extras.Json({"after_card": _ser(updated)}), log["id"]),
+    )
+    if to_bury:
+        cur.execute(
+            "UPDATE anki_cards SET prev_queue = queue, queue = 'sched_buried', buried_until_day = %s,"
+            " buried_by_revlog_id = %s, updated_at = NOW() WHERE id = ANY(%s)",
+            (until, log["id"], to_bury),
+        )
+    if tag_added:
+        cur.execute("UPDATE anki_notes SET tags = array_append(tags, %s), updated_at = NOW() WHERE id = %s", (LEECH_TAG, card["note_id"]))
+    return _review_payload(updated, log, result.leech, to_bury, False)
+
+
 @_reject_nul
 def record_review(card_id: int, rating: int | None = None, answer: str | None = None,
                   client_rev_id: str | None = None, duration_ms: int = 0, now: datetime | None = None,
@@ -2734,135 +2873,7 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
     moment = _now(now)
     try:
         with _cursor() as cur:
-            # Replay primeiro: o histórico é imutável e guarda o resultado original; por isso repetir o mesmo
-            # client_rev_id continua idempotente (e reaproveitar o UUID continua conflito) mesmo depois de a
-            # nota/card ser excluído. A gravação nova mais abaixo segue protegida por lock + SAVEPOINT.
-            cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
-            earlier = cur.fetchone()
-            if earlier:
-                cur.execute("SELECT * FROM anki_cards WHERE id = %s", (card_id,))
-                return _replay(earlier, cur.fetchone() or {"id": card_id}, card_id, final_rating)
-            # Sem filtro de exclusão: o card pode ter sido excluído entre a leitura acima e o lock abaixo,
-            # e nesse caso ainda precisamos do replay (ou do conflito) em vez de "Card não encontrado".
-            cur.execute("SELECT note_id FROM anki_cards WHERE id = %s", (card_id,))
-            probe = cur.fetchone()
-            if not probe:
-                raise _Fail("Card não encontrado.")
-            # Baralhos, nota e cards por id: a mesma ordem do Undo (sem deadlock).
-            _lock_decks(cur, probe["note_id"], [])
-            locked = _lock_note_cards(cur, probe["note_id"])
-            card = next((c for c in locked if c["id"] == card_id), None)
-            # Já com o lock: outra transação pode ter gravado este UUID e excluído a nota logo após a
-            # leitura inicial. O histórico decide (replay/conflito) ANTES de rejeitar card inativo.
-            cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
-            seen = cur.fetchone()
-            if seen:
-                return _replay(seen, card or {"id": card_id}, card_id, final_rating)
-            if card is None or card["deleted_at"] is not None:
-                raise _Fail("Card não encontrado.")
-            # O UUID só barra o reenvio do MESMO pedido; duas abas geram UUIDs diferentes. Comparar aqui, já
-            # com o lock, faz a segunda resposta enxergar o ``reps`` que a primeira acabou de gravar. Vem antes do
-            # teste de suspenso porque a primeira pode ter suspendido o card (leech), e isso também é conflito.
-            if expected_reps is not None and card["reps"] != expected_reps:
-                raise _Fail("Este card já foi respondido em outro lugar. Atualize a fila.", "conflict")
-
-            if card["queue"] not in _ANSWERABLE:
-                raise _Fail("Este card está suspenso ou enterrado. Reative-o para estudar.")
-
-            cfg = _config(cur)
-            rollover = cfg["rollover_hour"]
-            cur.execute("SELECT p.* FROM anki_decks d JOIN anki_deck_presets p ON p.id = d.preset_id WHERE d.id = %s",
-                        (_home(card),))
-            preset = sch.PresetConfig.from_row(cur.fetchone())
-            state = sch.CardState.from_row(card)
-            result = sch.answer_card(state, final_rating, moment, preset, rollover_hour=rollover)
-            cur.execute("SELECT filter_reschedule FROM anki_decks WHERE id = %s AND is_filtered", (card["deck_id"],))
-            filtered_deck = cur.fetchone()
-            preview = bool(filtered_deck) and not filtered_deck["filter_reschedule"]
-            if preview:  # só treino: a resposta entra no histórico e o agendamento fica como estava
-                result = replace(result, queue=card["queue"], step_index=card["step_index"], due_at=card["due_at"],
-                                 interval_days=card["interval_days"], stability=card["stability"],
-                                 difficulty=card["difficulty"], last_review_at=card["last_review_at"],
-                                 reps=card["reps"], lapses=card["lapses"], leech=False, review_type="filtered")
-
-            new_queue, new_prev = result.queue, card["prev_queue"]
-            if result.leech and preset.leech_action == "suspend":
-                new_queue, new_prev = "suspended", result.queue  # etiqueta + suspende; prev_queue guarda a fila real
-
-            siblings = [sch.CardState.from_row(c) for c in locked if c["id"] != card_id and c["deleted_at"] is None]
-            to_bury = [] if preview else sch.siblings_to_bury(state, siblings, preset)
-            until = sch.study_day(moment, rollover) + timedelta(days=1)
-            cur.execute("SELECT tags FROM anki_notes WHERE id = %s", (card["note_id"],))
-            tag_added = result.leech and LEECH_TAG not in cur.fetchone()["tags"]
-
-            # O card emprestado volta para casa quando acerta no treino ou quando gradua para revisão.
-            goes_home = bool(filtered_deck) and card["orig_deck_id"] is not None and (
-                final_rating > 1 if preview else result.queue == "review")
-            deck_after = card["orig_deck_id"] if goes_home else card["deck_id"]
-            orig_after = None if goes_home else card["orig_deck_id"]
-            after_row = {**card, "queue": new_queue, "due_at": result.due_at, "reps": result.reps,
-                         "lapses": result.lapses, "deck_id": deck_after}
-            saved = {
-                "card": _snapshot(card),
-                "after": _after_snapshot(after_row),
-                "buried_siblings": [
-                    {"id": s_.id, "queue": s_.queue, "prev_queue": s_.prev_queue, "buried_until_day": _ser(s_.buried_until_day)}
-                    for s_ in siblings if s_.id in to_bury
-                ],
-                "buried_sibling_ids": to_bury,
-                "buried_until_day": until.isoformat() if to_bury else None,
-                "leech_tag_added": bool(tag_added),
-                "leech": result.leech,
-                "lent": {"deck_id": card["deck_id"], "orig_deck_id": card["orig_deck_id"]} if goes_home else None,
-            }
-            review_ivl = result.interval_days if result.queue == "review" else result.delay_seconds / sch.DAY_SECONDS
-            # SAVEPOINT: se outro pedido com o mesmo UUID ganhar a corrida, só esta tentativa é desfeita.
-            cur.execute("SAVEPOINT rev_insert")
-            try:
-                cur.execute(
-                    """
-                    INSERT INTO anki_revlog (client_rev_id, card_id, deck_id, reviewed_at, rating, review_type, interval_days,
-                                             last_interval_days, stability_before, stability_after, difficulty_before,
-                                             difficulty_after, elapsed_days, duration_ms, state_before_json)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *
-                    """,
-                    (rev_id, card_id, card["deck_id"], moment, final_rating, result.review_type, review_ivl,
-                     result.last_interval_days, card["stability"], result.stability, card["difficulty"], result.difficulty,
-                     result.elapsed_days, duration, psycopg2.extras.Json(saved)),
-                )
-                log = cur.fetchone()
-            except psycopg2.errors.UniqueViolation:
-                cur.execute("ROLLBACK TO SAVEPOINT rev_insert")
-                cur.execute("SELECT * FROM anki_revlog WHERE client_rev_id = %s", (rev_id,))
-                return _replay(cur.fetchone(), card, card_id, final_rating)
-            cur.execute("RELEASE SAVEPOINT rev_insert")
-
-            cur.execute(
-                """
-                UPDATE anki_cards
-                   SET queue = %s, prev_queue = %s, step_index = %s, due_at = %s, interval_days = %s,
-                       stability = %s, difficulty = %s, last_review_at = %s, reps = %s, lapses = %s,
-                       deck_id = %s, orig_deck_id = %s, updated_at = NOW()
-                 WHERE id = %s RETURNING *
-                """,
-                (new_queue, new_prev, result.step_index, result.due_at, result.interval_days, result.stability,
-                 result.difficulty, result.last_review_at, result.reps, result.lapses, deck_after, orig_after, card_id),
-            )
-            updated = cur.fetchone()
-            # Foto completa do card logo após esta revisão: o replay devolve ISSO, mesmo que o card mude depois.
-            cur.execute(
-                "UPDATE anki_revlog SET state_before_json = state_before_json || %s::jsonb WHERE id = %s",
-                (psycopg2.extras.Json({"after_card": _ser(updated)}), log["id"]),
-            )
-            if to_bury:
-                cur.execute(
-                    "UPDATE anki_cards SET prev_queue = queue, queue = 'sched_buried', buried_until_day = %s,"
-                    " buried_by_revlog_id = %s, updated_at = NOW() WHERE id = ANY(%s)",
-                    (until, log["id"], to_bury),
-                )
-            if tag_added:
-                cur.execute("UPDATE anki_notes SET tags = array_append(tags, %s), updated_at = NOW() WHERE id = %s", (LEECH_TAG, card["note_id"]))
-            return _review_payload(updated, log, result.leech, to_bury, False)
+            return _apply_review(cur, card_id, final_rating, rev_id, duration, moment, expected_reps)
     except _Fail as fail:
         return _err(fail.message, fail.status)
 
@@ -3084,3 +3095,49 @@ def smooth_backlog(deck_id: int | None = None, horizon_days: int = 7, daily_cap:
                 [(item["due_at"], item["card_id"]) for item in plan],
             )
         return {"status": "ok", "applied": bool(approved and plan), "total": len(plan), "per_day": per_day}
+
+
+# ── estatísticas ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def get_stats(deck_id: int | None = None, now: datetime | None = None) -> dict:
+    """Ler histórico e cards e montar as estatísticas neutras (as contas ficam em ``stats.py``).
+
+    Args:
+        deck_id: Baralho (e filhos); ``None`` considera tudo.
+        now: Instante de referência.
+
+    Returns:
+        ``{"status": "ok", ...campos de stats.summarize}`` ou ``not_found``.
+    """
+    moment = _now(now)
+    with _cursor() as cur:
+        rollover = _config(cur)["rollover_hour"]
+        decks = _load_decks(cur)
+        if deck_id is not None and deck_id not in decks:
+            return _err("Baralho não encontrado.", "not_found")
+        ids = [d for d in decks if deck_id is None or deck_id in sch.deck_chain(d, decks)]
+        # Card emprestado conta no baralho de origem. Pedindo o próprio filtrado, valem os cards que estão
+        # nele agora e as respostas dadas nele (senão a tela viria sempre vazia).
+        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND is_filtered", (deck_id,))
+        lent = cur.fetchone() is not None
+        card_deck = "deck_id" if lent else "COALESCE(orig_deck_id, deck_id)"
+        review_deck = "r.deck_id" if lent else "COALESCE(c.orig_deck_id, c.deck_id)"
+        cur.execute("SELECT queue, prev_queue, due_at, interval_days, stability, difficulty FROM anki_cards"
+                    f" WHERE deleted_at IS NULL AND {card_deck} = ANY(%s)", (ids,))  # noqa: S608 - nomes fixos
+        cards = cur.fetchall()
+        # O histórico de cards apagados continua valendo: o estudo aconteceu.
+        cur.execute("SELECT r.card_id, r.rating, r.reviewed_at, r.last_interval_days,"
+                    # Resposta offline só arquivada, mas dada sobre um card em revisão, conta na retenção.
+                    " CASE WHEN r.state_before_json->>'logged_review' = 'true' AND r.review_type = 'manual'"
+                    " THEN 'review' ELSE r.review_type END AS review_type"
+                    "  FROM anki_revlog r JOIN anki_cards c ON c.id = r.card_id"
+                    f" WHERE r.undone_at IS NULL AND {review_deck} = ANY(%s)", (ids,))
+        reviews = cur.fetchall()
+        if deck_id is not None:
+            retention = decks[deck_id].preset.desired_retention
+        else:
+            cur.execute("SELECT desired_retention FROM anki_deck_presets WHERE id = %s", (_default_preset_id(cur),))
+            retention = cur.fetchone()["desired_retention"]
+    return {"status": "ok", **stats.summarize(reviews, cards, now=moment, rollover_hour=rollover,
+                                              desired_retention=retention)}
