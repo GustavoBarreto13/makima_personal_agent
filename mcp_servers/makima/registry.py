@@ -11,6 +11,7 @@ aqui — não vem de um ``toolset.py`` de agente, é montado à parte por app.py
 módulo só é apagado na Etapa E7.
 """
 
+import os
 from typing import Callable
 
 from agents.nami.toolset import TOOLS as _NAMI_TOOLS
@@ -44,8 +45,27 @@ from agents.kurisu.caderno_tools import CADERNO_TOOLS as _CADERNO_TOOLS
 # Spec 085 — porta externa do RAG local (só a biblioteca curada por padrão; ver agents/kurisu/rag_local/external_tools.py).
 from agents.kurisu.rag_local.external_tools import RAG_TOOLS as _RAG_TOOLS
 
-# Spec 089 — leitura dos flashcards (decks, cards, leeches, estatísticas). Só consulta; vive no host MCP, não no toolset ADK.
+# Spec 089 — flashcards (leitura, criação e melhoria com desfazer). Vivem no host MCP, não no toolset ADK.
 from agents.kurisu.cards.mcp_tools import CARDS_READ_TOOLS as _CARDS_READ_TOOLS
+from agents.kurisu.cards.mcp_tools import CARDS_WRITE_TOOLS as _CARDS_WRITE_TOOLS
+
+
+def cards_tools(write: bool | None = None) -> list[Callable]:
+    """Montar as tools de flashcards que o host publica.
+
+    A escrita nasce desligada: o push publica este host sozinho, mas quem impede o webhook e o cron de
+    alcançá-la é o config do Hermes, que precisa estar atualizado antes.
+
+    Args:
+        write: Força ligar ou desligar a escrita; ``None`` lê ``KURISU_CARDS_MCP_WRITE`` (só ``1`` liga).
+
+    Returns:
+        As tools de leitura e, se ligada, as de escrita.
+    """
+    if write is None:
+        write = os.environ.get("KURISU_CARDS_MCP_WRITE") == "1"
+    return [*_CARDS_READ_TOOLS, *(_CARDS_WRITE_TOOLS if write else [])]
+
 
 DOMAINS: dict[str, list[Callable]] = {
     "nami": _NAMI_TOOLS,
@@ -56,7 +76,7 @@ DOMAINS: dict[str, list[Callable]] = {
     "marin": _MARIN_TOOLS,
     "mai": _MAI_TOOLS,
     "lucy": _LUCY_TOOLS,
-    "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS, *_CADERNO_TOOLS, *_CARDS_READ_TOOLS],
+    "kurisu": [*_KURISU_TOOLS, *_ITEM_NOTE_TOOLS, *_CADERNO_TOOLS, *cards_tools()],
     "journal": [*_JOURNAL_TOOLS, *_VIOLET_KURISU_TOOLS],
     "yato": _YATO_TOOLS,
     "futaba": _FUTABA_TOOLS,
@@ -105,7 +125,7 @@ _READ_ONLY_RE = re.compile(
     r"^(list|get|search|find|resolve|buscar|ler|listar|ver|show|preparar|eisenhower|habit_status|my_day)_?"
 )
 _DESTRUCTIVE_RE = re.compile(
-    r"^(delete|remove|archive|clear|merge|mesclar|unlink|detach|cancel|excluir|apagar|undo)_?"
+    r"^(delete|remove|archive|clear|merge|mesclar|unlink|detach|cancel|excluir|apagar|undo|desfazer)_?"
 )
 
 # Exceções que o padrão acima erra (nome parece leitura, mas grava, ou o contrário).
@@ -118,6 +138,8 @@ ANNOTATION_OVERRIDES: dict[str, str] = {
     # Maomao: apoio guiado e relatório só leem/calculam, não gravam nada.
     "difficult_meal_support": "read",
     "get_consultation_report": "read",
+    # Flashcards: grava em lote (até template de um tipo inteiro); o cliente deve pedir confirmação.
+    "aplicar_melhoria_deck": "destructive",
 }
 # Tools que o prefixo do nome não revela como leitura (consultam, calculam ou simulam sem gravar).
 for _nome in (

@@ -205,6 +205,21 @@ mcp_servers:
     url: "http://makima-mcp:8090/mcp/kurisu"
     headers: *mcp_auth
     tools: *mcp_only_tools
+  # Mesmo endereço do `kurisu`, mas só com o Caderno: é a entrada usada pelo webhook (conteúdo de fora).
+  # A lista é de PERMISSÃO: tool nova no domínio `kurisu` (ex.: escrita de flashcards) não entra sozinha.
+  kurisu_caderno:
+    url: "http://makima-mcp:8090/mcp/kurisu"
+    headers: *mcp_auth
+    tools:
+      <<: *mcp_only_tools
+      include:
+        - buscar_na_base
+        - anotar_no_item
+        - buscar_notas
+        - ler_nota
+        - criar_nota
+        - anexar_na_nota
+        - anexar_na_nota_do_dia
   journal:
     # Violet (diário). O pacote continua agents/journal/, por isso a chave é "journal".
     url: "http://makima-mcp:8090/mcp/journal"
@@ -283,12 +298,14 @@ platform_toolsets:
   # Chat do app (webapp/Android): sem clarify (não há botão de escolha) e sem tts.
   api_server: [web, vision, skills, memory, session_search]
   # Mantidos explícitos para nunca cair no padrão (que inclui terminal).
-  cron: [web, vision, skills, session_search]
+  # O cron também lê conteúdo de fora (e-mail, extratos): lista os servidores um a um para usar o
+  # `kurisu_caderno` no lugar do `kurisu` (sem escrita de flashcards). Servidor MCP novo entra aqui à mão.
+  cron: [web, vision, skills, session_search, nami, kaguya, frieren, akane, komi, marin, mai, lucy, kurisu_caderno, journal, yato, futaba, maomao, calendar, avisos]
   # Webhook = conteúdo de FORA (texto de banco, newsletter, alerta). Por isso a lista de servidores MCP é
-  # fechada: só `avisos` (mandar aviso) e `kurisu` (Caderno, só acrescenta). Nenhum acesso de escrita a
-  # Nami/Kaguya/Lucy: uma notificação maliciosa não consegue lançar gasto nem criar tarefa. (Um nome de
+  # fechada: só `avisos` (mandar aviso) e `kurisu_caderno` (Caderno, só acrescenta). Nenhum acesso de
+  # escrita a flashcards, Nami/Kaguya/Lucy: uma notificação maliciosa não consegue lançar gasto nem criar tarefa. (Um nome de
   # servidor MCP na lista vira allowlist: ver hermes_cli/tools_config.py, `explicit_mcp_servers`.)
-  webhook: [web, vision, avisos, kurisu]
+  webhook: [web, vision, avisos, kurisu_caderno]
 
 platforms:
   telegram:

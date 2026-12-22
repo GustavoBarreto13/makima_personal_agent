@@ -919,6 +919,19 @@ def _is_filled(value: str) -> bool:
     return bool(_strip_html(value) or _MEDIA_RE.search(value or ""))
 
 
+# O que o editor deixa para trás num campo que a pessoa esvaziou: quebras de linha e formatação sem texto.
+_LEFTOVER_RE = re.compile(r"<br\s*/?>|</?(?:div|p|span|b|i|u|em|strong|font)\b[^>]*>|&nbsp;", re.IGNORECASE)
+
+
+def _is_blank(value: str) -> bool:
+    """``True`` só se não há nada no campo além de sobras de formatação.
+
+    Mais rígido que ``_is_filled``: vídeo, desenho, moldura ou linha separadora também são conteúdo que a
+    melhoria automática não pode substituir.
+    """
+    return not _LEFTOVER_RE.sub("", value or "").strip()
+
+
 def _checksum(first_field: str) -> int:
     """Checksum de 32 bits do campo de ordenação (mesma ideia do Anki, usado p/ achar duplicatas)."""
     return int(hashlib.sha1(_strip_html(first_field).encode("utf-8")).hexdigest()[:8], 16)
@@ -1009,11 +1022,41 @@ def _insert_cards(cur: Any, note_id: int, deck_id: int, ords: list[int]) -> None
             """
             INSERT INTO anki_cards (note_id, template_ord, deck_id, queue, due_order)
             VALUES (%s, %s, %s, 'new', %s)
-            ON CONFLICT (note_id, template_ord) DO UPDATE SET deleted_at = NULL, updated_at = NOW()
+            ON CONFLICT (note_id, template_ord)
+                DO UPDATE SET deleted_at = NULL, deck_id = EXCLUDED.deck_id, updated_at = NOW()
                 WHERE anki_cards.deleted_at IS NOT NULL
             """,
             (note_id, ord_, deck_id, order),
         )
+
+
+def _new_ords(cur: Any, note_id: int, notetype: Mapping[str, Any], old: Mapping[str, str],
+              new: Mapping[str, str]) -> tuple[list[int], bool]:
+    """Cards que uma edição deve criar ou trazer de volta: só os que os campos passaram a pedir.
+
+    Volta o card que um Desfazer (de edição ou de melhoria) removeu, com o mesmo id e histórico. Card
+    apagado pela pessoa (nota ou baralho) nunca volta por causa de uma edição.
+
+    Returns:
+        ``(posições a criar ou reviver, True se algum card pedido ficou de fora por estar apagado)``.
+    """
+    wanted = set(_card_ords(notetype, new)) - set(_card_ords(notetype, old))
+    # A origem da remoção está no registro: o Desfazer apaga o card e carimba ``reverted_at`` na mesma
+    # transação, então os dois instantes são idênticos. Uma exclusão feita pela pessoa nunca coincide.
+    cur.execute(
+        """
+        SELECT c.template_ord,
+               c.deleted_at IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM anki_note_revisions r
+                    WHERE r.note_id = c.note_id AND r.reverted_at = c.deleted_at) AS blocked
+          FROM anki_cards c WHERE c.note_id = %s
+        """,
+        (note_id,),
+    )
+    rows = cur.fetchall()
+    blocked = {c["template_ord"] for c in rows if c["blocked"]}
+    # O ``INSERT`` seguinte ignora os cards vivos e revive os removidos por um Desfazer.
+    return sorted(wanted - blocked), bool(wanted & blocked)
 
 
 def _note_version(note: Mapping[str, Any], cards: list) -> str:
@@ -1061,7 +1104,7 @@ def _note_state(cur: Any, note_id: int) -> dict:
 
 
 def _log_note_action(cur: Any, note_id: int, reason: str, before: dict, op_id: str | None = None,
-                     request: str | None = None) -> int | None:
+                     request: str | None = None, actor: str = "user") -> int | None:
     """Grava a ação com o antes e o depois; devolve o ``revision_id`` (``None`` se nada mudou).
 
     ``op_id`` é o identificador enviado pelo cliente; fica em ``batch_id`` para reconhecer a repetição, e
@@ -1075,9 +1118,9 @@ def _log_note_action(cur: Any, note_id: int, reason: str, before: dict, op_id: s
     cur.execute(
         """
         INSERT INTO anki_note_revisions (batch_id, note_id, actor, reason, before_json, after_json, status, applied_at)
-        VALUES (COALESCE(%s::uuid, gen_random_uuid()), %s, 'user', %s, %s, %s, 'applied', NOW()) RETURNING id
+        VALUES (COALESCE(%s::uuid, gen_random_uuid()), %s, %s, %s, %s, %s, 'applied', NOW()) RETURNING id
         """,
-        (op_id, note_id, reason, psycopg2.extras.Json(before), psycopg2.extras.Json(after)),
+        (op_id, note_id, actor, reason, psycopg2.extras.Json(before), psycopg2.extras.Json(after)),
     )
     return cur.fetchone()["id"]
 
@@ -1158,42 +1201,53 @@ def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None 
             if log:
                 return {"status": "ok", "duplicate": True, "note": _full_note(cur, log["note_id"]),
                         "revision_id": log["id"]}
-        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
-        notetype = cur.fetchone()
-        if not notetype:
-            return _err("Tipo de nota não encontrado.")
-        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered FOR SHARE",
-                    (deck_id,))
-        if not cur.fetchone():
-            return _err("Baralho não encontrado (baralhos filtrados não recebem notas).")
         try:
-            clean = _clean_fields(notetype, fields)
-            clean_tags = _clean_tags(tags)
-            _check_cloze(notetype, clean)
-        except ValueError as exc:
-            return _err(str(exc))
-        ords = _card_ords(notetype, clean)
-        if not ords:
-            msg = "Esse tipo de nota precisa de ao menos uma lacuna {{c1::...}}." if notetype["kind"] != "standard" \
-                else "Preencha ao menos o campo da frente para gerar um card."
-            return _err(msg)
-        derived = _derive(notetype, clean, kurisu_notes)
-        cur.execute(
-            """
-            INSERT INTO anki_notes (guid, notetype_id, fields, kurisu_notes, sort_field, checksum, tags, source_ref, search_text)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (guid) DO NOTHING RETURNING id
-            """,
-            (guid or secrets.token_urlsafe(9), notetype_id, psycopg2.extras.Json(clean), kurisu_notes or "",
-             derived["sort_field"], derived["checksum"], clean_tags,
-             psycopg2.extras.Json(source_ref) if source_ref is not None else None, derived["search_text"]),
-        )
-        row = cur.fetchone()
-        if not row:
-            return _err("Já existe uma nota com esse guid.")
-        _insert_cards(cur, row["id"], deck_id, ords)
-        revision_id = _log_note_action(cur, row["id"], "note_create", {"note": None, "cards": []}, client_op_id, request)
-        return {"status": "ok", "duplicate": False, "note": _full_note(cur, row["id"]), "revision_id": revision_id}
+            note_id = _create_note(cur, notetype_id, fields, deck_id, tags, guid, source_ref, kurisu_notes)
+        except _Fail as fail:
+            return _err(fail.message, fail.status)
+        revision_id = _log_note_action(cur, note_id, "note_create", {"note": None, "cards": []}, client_op_id, request)
+        return {"status": "ok", "duplicate": False, "note": _full_note(cur, note_id), "revision_id": revision_id}
+
+
+def _create_note(cur: Any, notetype_id: int, fields: Any, deck_id: int, tags: Any, guid: str | None,
+                 source_ref: dict | None, kurisu_notes: str) -> int:
+    """Gravar uma nota e os cards numa transação já aberta; devolve o ``id`` (sem registrar o Desfazer).
+
+    Raises:
+        _Fail: Tipo, baralho ou conteúdo inválido.
+    """
+    cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
+    notetype = cur.fetchone()
+    if not notetype:
+        raise _Fail("Tipo de nota não encontrado.")
+    _require_deck(cur, deck_id, "Baralho não encontrado (baralhos filtrados não recebem notas).")
+    try:
+        clean = _clean_fields(notetype, fields)
+        clean_tags = _clean_tags(tags)
+        _check_cloze(notetype, clean)
+    except ValueError as exc:
+        raise _Fail(str(exc)) from exc
+    ords = _card_ords(notetype, clean)
+    if not ords:
+        msg = "Esse tipo de nota precisa de ao menos uma lacuna {{c1::...}}." if notetype["kind"] != "standard" \
+            else "Preencha ao menos o campo da frente para gerar um card."
+        raise _Fail(msg)
+    derived = _derive(notetype, clean, kurisu_notes)
+    cur.execute(
+        """
+        INSERT INTO anki_notes (guid, notetype_id, fields, kurisu_notes, sort_field, checksum, tags, source_ref, search_text)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (guid) DO NOTHING RETURNING id
+        """,
+        (guid or secrets.token_urlsafe(9), notetype_id, psycopg2.extras.Json(clean), kurisu_notes or "",
+         derived["sort_field"], derived["checksum"], clean_tags,
+         psycopg2.extras.Json(source_ref) if source_ref is not None else None, derived["search_text"]),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise _Fail("Já existe uma nota com esse guid.")
+    _insert_cards(cur, row["id"], deck_id, ords)
+    return row["id"]
 
 
 def get_note(note_id: int) -> dict:
@@ -1267,7 +1321,7 @@ def list_notes(deck_id: int | None = None, tag: str | None = None, q: str | None
 @_reject_nul
 def update_note(note_id: int, fields: dict | None = None, tags: list | None = None,
                 kurisu_notes: str | None = None, deck_id: int | None = None, base_version: str | None = None,
-                client_op_id: str | None = None) -> dict:
+                client_op_id: str | None = None, actor: str = "user") -> dict:
     """Atualizar campos, etiquetas, ``Kurisu Notes`` ou baralho de uma nota (e criar cards novos se couber).
 
     Args:
@@ -1278,10 +1332,12 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
         deck_id: Move todos os cards da nota para este baralho.
         base_version: ``note.version`` que o editor tinha; se a nota mudou desde então, ``conflict``.
         client_op_id: UUID do pedido. Repeti-lo devolve o mesmo ``revision_id`` sem gravar de novo.
+        actor: Quem gravou (``user`` no editor, ``agent`` nas tools MCP).
 
     Returns:
-        ``{"status": "ok", "duplicate": bool, "note": {...}, "revision_id": n | None}`` (``None`` = nada
-        mudou), ``status="conflict"`` ou erro.
+        ``{"status": "ok", "duplicate": bool, "note": {...}, "revision_id": n | None, "avisos": [...]}``
+        (``revision_id`` ``None`` = nada mudou; ``avisos`` conta card apagado que não voltou),
+        ``status="conflict"`` ou erro.
     """
     request = _fingerprint("update", note_id, fields, tags, kurisu_notes, deck_id)
     try:
@@ -1291,7 +1347,7 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
                 log = _find_op(cur, client_op_id, request)
                 if log:
                     return {"status": "ok", "duplicate": True, "note": _full_note(cur, note_id),
-                            "revision_id": log["id"]}
+                            "revision_id": log["id"], "avisos": []}
             _lock_decks(cur, note_id, [deck_id] if deck_id is not None else [])
             _lock_note_cards(cur, note_id)  # nota → cards, a mesma ordem da revisão e do Desfazer
             cur.execute("SELECT * FROM anki_notes WHERE id = %s AND deleted_at IS NULL", (note_id,))
@@ -1332,16 +1388,16 @@ def update_note(note_id: int, fields: dict | None = None, tags: list | None = No
                 cur.execute("UPDATE anki_cards SET deck_id = %s, updated_at = NOW()"
                             " WHERE note_id = %s AND deleted_at IS NULL AND deck_id <> %s", (deck_id, note_id, deck_id))
             target = deck_id if deck_id is not None else (existing[0]["deck_id"] if existing else None)
+            avisos: list[str] = []
             if target is not None:
-                known = {c["template_ord"] for c in existing}
-                missing = [o for o in _card_ords(notetype, merged) if o not in known]
+                missing, deleted = _new_ords(cur, note_id, notetype, note["fields"], merged)
                 if missing:
                     _insert_cards(cur, note_id, target, missing)
-                    # Um card apagado que volta guardava o baralho antigo: ele acompanha os irmãos.
-                    cur.execute("UPDATE anki_cards SET deck_id = %s WHERE note_id = %s AND template_ord = ANY(%s)",
-                                (target, note_id, missing))
-            revision_id = _log_note_action(cur, note_id, "note_update", before, client_op_id, request)
-            return {"status": "ok", "duplicate": False, "note": _full_note(cur, note_id), "revision_id": revision_id}
+                if deleted:
+                    avisos.append("Um card desta nota foi apagado antes e continua apagado.")
+            revision_id = _log_note_action(cur, note_id, "note_update", before, client_op_id, request, actor)
+            return {"status": "ok", "duplicate": False, "note": _full_note(cur, note_id), "revision_id": revision_id,
+                    "avisos": avisos}
     except _Fail as fail:
         return _err(fail.message, fail.status)
 

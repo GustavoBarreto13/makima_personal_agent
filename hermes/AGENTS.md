@@ -132,8 +132,19 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 - **Saída única: `enviar_aviso`** (domínio MCP `avisos`, servido pelo `makima-mcp`). Tipos numa lista fechada. O texto é
   Markdown e a tool converte para o HTML da central. `origem` = nome do cron/rota (é assim que o aviso acha a sessão).
   Sem nada relevante a avisar, o cron NÃO chama a tool.
-- **Toolset do webhook** (`platform_toolsets.webhook`): `[web, vision, avisos, kurisu]`. Um nome de servidor MCP na lista
-  vira allowlist: conteúdo externo (texto de banco, newsletter, alerta) nunca alcança escrita da Nami/Kaguya/Lucy.
+- **Toolset do webhook** (`platform_toolsets.webhook`): `[web, vision, avisos, kurisu_caderno]`. Um nome de servidor MCP na lista
+  vira allowlist: conteúdo externo (texto de banco, newsletter, alerta) nunca alcança escrita da Nami/Kaguya/Lucy nem dos
+  flashcards. `kurisu_caderno` é o mesmo `/mcp/kurisu` com `tools.include` só do Caderno (o filtro do Hermes vale por
+  servidor, não por canal). **Nunca ponha `kurisu` no webhook**; `tests/test_hermes_webhook_toolset.py` falha se uma
+  escrita de cards ficar alcançável. Canais sem nome de servidor MCP na lista (chats e `api_server`) enxergam as
+  duas entradas.
+- **Toolset do cron** (`platform_toolsets.cron`): mesma técnica; lista todos os servidores um a um, com
+  `kurisu_caderno` no lugar de `kurisu`. **Servidor MCP novo precisa ser acrescentado aqui.** Um job com
+  `enabled_toolsets` próprio e sem nome de servidor voltaria a enxergar todos: não usar.
+- **Ligar a escrita de flashcards (nesta ordem):** (1) atualizar o Hermes (deploy recriando o `makima-hermes`);
+  (2) conferir `hermes config get platform_toolsets.webhook --json` e `...cron --json` (nenhum pode ter `kurisu`);
+  (3) só então pôr `KURISU_CARDS_MCP_WRITE=1` no Environment do `makima-mcp` e reimplantá-lo; (4) reiniciar o
+  `makima-hermes` para ele reler as tools. Desligar: tirar a variável e reimplantar o `makima-mcp`.
 - **Modo sombra** (`MOTOR_<JOB>`, ver `agents/motor.py`): `python` (padrão) | `shadow` (os dois rodam; o aviso do Hermes vem
   com "(beta)" e não grava estado) | `hermes` (o job Python não roda). Voltar = trocar a variável.
 - **Conversar sobre isso**: o botão do aviso abre `#conversar/aviso-<id>` no app. O backend (`webapp/backend/chat_threads.py`)
@@ -178,7 +189,7 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 ## Webhooks agênticos (spec 082, Fase 6)
 
 Entrada de conteúdo de FORA que o Hermes interpreta e devolve como aviso na Central. **O texto recebido é dado, nunca instrução**: a rota
-`webhook` do Hermes só tem as tools `avisos`, `kurisu` (+ web/vision) (`platform_toolsets.webhook`), sem acesso de escrita à Nami/Kaguya/Lucy.
+`webhook` do Hermes só tem as tools `avisos`, `kurisu_caderno` (+ web/vision) (`platform_toolsets.webhook`), sem acesso de escrita à Nami/Kaguya/Lucy.
 
 | rota | quem chama | skill | saída |
 |---|---|---|---|

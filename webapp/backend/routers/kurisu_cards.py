@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from agents.kurisu.cards import importer, media, tools
+from agents.kurisu.cards import importer, improvements, media, tools
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -445,6 +445,45 @@ def bury_note(note_id: int, body: BuryBody) -> dict:
 def suspend_note(note_id: int, body: SuspendBody) -> dict:
     """Suspender/reativar todos os cards de uma nota."""
     return _check_result(tools.suspend_note(note_id, body.suspended))
+
+
+# ── propostas de melhoria da Kurisu (T035) ────────────────────────────────────────────────────────────────────
+
+@router.get("/proposals")
+def list_proposals(status: Optional[Literal["proposed", "applied", "reverted", "rejected"]] = None,
+                   limit: int = Query(50, ge=1, le=100)) -> dict:
+    """Lotes de melhoria, do mais novo para o mais antigo (sem os itens)."""
+    return _check_result(improvements.listar_propostas(status, limit))
+
+
+@router.get("/proposals/{batch_id}")
+def get_proposal(batch_id: UUID) -> dict:
+    """Um lote com o antes → depois de cada item."""
+    return _check_result(improvements.ler_proposta(str(batch_id)))
+
+
+@router.post("/proposals/{batch_id}/apply")
+def apply_proposal(batch_id: UUID) -> dict:
+    """Aprovar e aplicar o lote (tudo ou nada; 409 se algo mudou depois da proposta)."""
+    return _check_result(improvements.aplicar_melhoria_deck(str(batch_id)))
+
+
+@router.post("/proposals/{batch_id}/undo")
+def undo_proposal(batch_id: UUID) -> dict:
+    """Desfazer o lote aplicado."""
+    return _check_result(improvements.desfazer_melhoria_deck(str(batch_id)))
+
+
+@router.post("/proposals/{batch_id}/reject")
+def reject_proposal(batch_id: UUID) -> dict:
+    """Recusar uma proposta pendente."""
+    return _check_result(improvements.rejeitar_melhoria_deck(str(batch_id)))
+
+
+@router.post("/proposals/{batch_id}/reopen")
+def reopen_proposal(batch_id: UUID) -> dict:
+    """Desfazer a recusa (ou o desfazer): o lote volta a ficar pendente."""
+    return _check_result(improvements.reabrir_melhoria_deck(str(batch_id)))
 
 
 # ── importação ────────────────────────────────────────────────────────────────────────────────────────────────

@@ -188,8 +188,9 @@ def test_desfazer_edicao_que_criou_card(client, t):
     ed = client.patch(f"{BASE}/notes/{nid}", json={"fields": {"Texto": "{{c1::a}} {{c2::b}}"}}).json()
     assert len(ed["note"]["cards"]) == 2
     assert len(_desfazer(client, ed["revision_id"]).json()["note"]["cards"]) == 1
-    ed = client.patch(f"{BASE}/notes/{nid}", json={"fields": {"Texto": "{{c1::a}} {{c2::b}}"}}).json()
-    novo = next(c["id"] for c in ed["note"]["cards"] if c["template_ord"] == 1)
+    # Uma lacuna com número novo cria outro card (o removido só volta com a mesma lacuna).
+    ed = client.patch(f"{BASE}/notes/{nid}", json={"fields": {"Texto": "{{c1::a}} {{c3::b}}"}}).json()
+    novo = next(c["id"] for c in ed["note"]["cards"] if c["template_ord"] == 2)
     t.record_review(novo, rating=3)
     assert _desfazer(client, ed["revision_id"]).status_code == 409
     assert len(client.get(f"{BASE}/notes/{nid}").json()["note"]["cards"]) == 2

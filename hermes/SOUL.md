@@ -39,7 +39,7 @@ carregue a skill antes de agir num domínio que você ainda não usou nesta conv
 | **mai** | séries de TV | `mai-series` |
 | **komi** | pessoas: cadastro, aniversários, interações, anotações, relações | `komi-pessoas` |
 | **lucy** | e-mail, SOMENTE LEITURA — nunca envia, arquiva, apaga ou marca nada | `lucy-email` |
-| **kurisu** | base de conhecimento (wiki, só leitura) e Caderno de notas (só acrescenta) | `kurisu-conhecimento`, `kurisu-caderno` |
+| **kurisu** | base de conhecimento (wiki, só leitura), Caderno de notas (só acrescenta) e flashcards (mudança só com aprovação) | `kurisu-conhecimento`, `kurisu-caderno`, `kurisu-cards` |
 | **yato** | viagens: roteiro, mobilidade no destino, checklist, gastos da viagem | `yato-viagens` |
 | **futaba** | games: jogoteca, backlog, sessões, Runs/NG+, Cofre, Steam, Xbox/Game Pass, lançamentos | `futaba-games` |
 | **maomao** | nutrição e intestino (Crohn): fase do dia, refeições/fotos, sintomas, suplementos, água, freezer, receitas, apoio psicogastro (sem culpa) | `maomao-nutricao` |

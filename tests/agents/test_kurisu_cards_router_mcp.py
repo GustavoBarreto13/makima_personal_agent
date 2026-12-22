@@ -169,7 +169,7 @@ def test_tools_mcp_de_leitura_e_registry(client, env):
     stats = m.estatisticas_cards()
     assert stats["total_cards"] == 3 and "streak" not in str(stats).lower()
     names = [f.__name__ for f in m.CARDS_READ_TOOLS]
-    assert len(names) == 7 and all(f in registry.DOMAINS["kurisu"] for f in m.CARDS_READ_TOOLS)
+    assert len(names) == 10 and all(f in registry.DOMAINS["kurisu"] for f in m.CARDS_READ_TOOLS)
     assert all(registry.tool_annotations(n).readOnlyHint is True for n in names)
 
 
