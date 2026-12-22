@@ -477,7 +477,9 @@ importação dinâmica com fallback gracioso do `calendar_hub.py`:
   focados/dia, só sessões `outcome='completed'`) — o único provedor "interno" (o próprio domínio
   de foco), mas ainda registrado pelo mesmo import dinâmico com fallback gracioso dos demais.
   Spec 089 acrescenta `kurisu_cards` → `agents/kurisu/cards/habit_provider.py` (respostas de flashcards
-  por dia civil de São Paulo, sem as desfeitas e sem ajustes manuais).
+  por dia civil de São Paulo, sem as desfeitas e sem ajustes manuais; dia sem estudo fica ausente). O dia
+  do hábito vira à meia-noite, enquanto a fila de estudo dos cards vira às 04:00 — uma resposta de
+  madrugada conta no hábito do dia novo. A ligação é escolher a fonte "Flashcards (Kurisu)" no hábito.
 
 Ambos os registries **degradam sozinhos** (best-effort, FR-008): provedor não registrado ou que
 lança exceção devolve `None`/`{}` (nunca propaga a exceção) — o chamador decide como exibir a

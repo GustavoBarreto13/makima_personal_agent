@@ -1152,7 +1152,7 @@ Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`
 | `GET` | `/api/kurisu/rag/performance?dias=` | Sessão. Série diária por consumidor + avaliações das perguntas‑ouro |
 | `POST` | `/api/kurisu/rag/eval` | Sessão. Roda as perguntas‑ouro em segundo plano (202) |
 
-## Flashcards da Kurisu (`/api/kurisu/cards/*`) — spec 089, Fase 1
+## Flashcards da Kurisu (`/api/kurisu/cards/*`) — spec 089
 
 Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(require_user)`.
 
@@ -1166,8 +1166,8 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 | `GET /recovery-options` | Opções de retomada acolhedora. |
 | `POST /review` | Registra uma revisão (idempotente por `client_rev_id`). Corpo: `card_id` (int), `rating` (1–4) **ou** `answer` (`errei`\|`lembrei`), `client_rev_id?` (UUID), `duration_ms?` (int, padrão 0), `expected_reps?` (int ≥ 0: o `card.reps` recebido na fila). Se o card já foi respondido em outra aba/aparelho: **409** `Este card já foi respondido em outro lugar. Atualize a fila.` e nada é gravado. Reenviar o mesmo `client_rev_id` continua 200. Sem `expected_reps` não há essa checagem. |
 | `POST /review/undo` | Desfaz uma revisão. Corpo, tudo opcional: `card_id` (int), `revlog_id` (int ≥ 1), `client_rev_id` (UUID); os dois últimos são os devolvidos por `POST /review`. **Com identificador:** só desfaz se ela for a última revisão não desfeita do card; senão **409** e nada muda (também 409 se não for do `card_id` enviado ou se os dois identificadores divergirem; **404** se não existir; **400** se o UUID for inválido). Repetir o mesmo desfazer (rede caiu) responde 200 com `duplicate: true` sem desfazer outra; se o card foi respondido de novo depois, 409. **Sem identificador:** desfaz a última do `card_id`, ou a última de todas; repetir desfaz a anterior. Em qualquer caso, 409 se o card mudou depois da revisão. Campo desconhecido: **422**. Resposta 200: `{status, duplicate, revlog_id, client_rev_id, card}`. |
-| `POST /import/preview` | Passo 1 da importação `.apkg`: devolve `import_token` (vale 30 min). |
-| `POST /import/commit` | Passo 2: aplica a importação (`duplicate_policy` `skip` ou `update`). |
+| `POST /import/preview` | Passo 1 da importação (`multipart`, campo `file`: `.apkg`, `.colpkg`, CSV ou TSV): resumo + `import_token` (vale 30 min). Nada é gravado; **413** acima do tamanho máximo. |
+| `POST /import/commit` | Passo 2, token de uso único. Corpo: `import_token`, `reset_scheduling?` (bool, `true`), `duplicate_policy?` (`skip` padrão\|`update`); para CSV/TSV também `notetype_id`, `deck_id`, `field_map` (`{campo: índice da coluna}`), `tags_column?` (int ≥ 0), `has_header?` (`true`). |
 | `GET/POST /notetypes`, `GET/PATCH/DELETE /notetypes/{id}`, `POST /notetypes/undo` | CRUD de modelos, campos, templates e CSS. Ver "Modelos". |
 | `POST /backlog/smooth` | Espalha revisões acumuladas. Sem `approved: true` (`StrictBool`, padrão `false`) só devolve o plano e não grava nada. |
 | `GET /cards/{card_id}` | Detalhe de um card. |

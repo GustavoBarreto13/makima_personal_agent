@@ -1,6 +1,11 @@
 # Plano — Anki → Kaguya: hábito automatizado de flashcards (spec 068)
 
-**Status: planejado, não executado** · criado em 2026-08-23
+> **Substituído pela spec 089** ([`specs/089-kurisu-cards/`](../../specs/089-kurisu-cards/spec.md)).
+> Este plano não será executado: os flashcards passaram a viver na própria Makima
+> (`agents/kurisu/cards/`), sem Anki Sync Server, e o hábito `kurisu_cards` lê as revisões direto do
+> PostgreSQL. O texto abaixo fica só como histórico.
+
+**Status: substituído, nunca executado** · criado em 2026-08-23
 
 ## Context
 

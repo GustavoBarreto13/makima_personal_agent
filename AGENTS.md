@@ -49,7 +49,7 @@ Regra do usuário (reforçada em 2026-12-21) para **toda** tela, tool, bot e aut
 |---|---|---|
 | `agents/nami/` | Finanças (PostgreSQL) | `agents/nami/AGENTS.md` |
 | `agents/kaguya/` | Tarefas, agenda, hábitos, foco, metas, experimentos, Calendar Hub | `agents/kaguya/AGENTS.md` |
-| `agents/kurisu/` | Knowledge base (RAG local no Postgres), Tutor, IA da Violet e Caderno (`notes/`) | `agents/kurisu/AGENTS.md` · `agents/kurisu/notes/AGENTS.md` |
+| `agents/kurisu/` | Knowledge base (RAG local no Postgres), Tutor, IA da Violet, Caderno (`notes/`) e Flashcards FSRS (`cards/`, spec 089) | `agents/kurisu/AGENTS.md` · `agents/kurisu/notes/AGENTS.md` · `agents/kurisu/cards/AGENTS.md` |
 | `agents/frieren/` | Livros (Google Books + sync mangás MAL) | `agents/frieren/AGENTS.md` |
 | `agents/akane/` | Filmes (TMDB, Letterboxd, sessões de cinema) | `agents/akane/AGENTS.md` |
 | `agents/marin/` | Animes (Jikan/AniList + MAL OAuth) | `agents/marin/AGENTS.md` |

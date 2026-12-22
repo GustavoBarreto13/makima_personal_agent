@@ -30,7 +30,12 @@ expõe `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_no
 
 ## Flashcards (spec 089) — `cards/`
 
-Subpacote `agents/kurisu/cards/` (clone do Anki com FSRS-6 e Scheduler v3). Fase 0 entregue: motores puros `fsrs.py`/`scheduler.py` (espelhados em TS), schema `anki_*` e `tools.py` (CRUD, revisão transacional e Undo). Detalhes e invariantes: [`cards/AGENTS.md`](cards/AGENTS.md). Fase 1 entregue: `templates.py`, `media.py` (GCS + `EdgeTtsProvider`), `importer.py` (preview/commit `.apkg` com `import_token` de 30 min) e `mcp_tools.py` com 7 tools MCP de leitura em `/mcp/kurisu` (`toolset.py` intacto) e router HTTP `/api/kurisu/cards/*`. UI entra na Fase 2. Navegador (T041/T042): `browser.py` (busca estilo Anki em SQL parametrizado e ações em massa `bulk_*` com Desfazer) e rotas `/api/kurisu/cards/browser*`.
+Subpacote `agents/kurisu/cards/`: flashcards no lugar do Anki, com FSRS-6 e Scheduler v3 (motores puros espelhados em TypeScript). Detalhes e invariantes em [`cards/AGENTS.md`](cards/AGENTS.md).
+
+- **Dados:** 10 tabelas `anki_*` no PostgreSQL; mídia no GCS (`KURISU_ATTACHMENTS_BUCKET`), áudio por `edge-tts`.
+- **Web:** telas em `/kurisu/cards`, API em `/api/kurisu/cards/*` (estudo e sync offline, editor, modelos, baralhos e filtrados, navegador, propostas, importação/exportação, manutenção e estatísticas).
+- **MCP (`/mcp/kurisu`):** a leitura é sempre registrada; a escrita só com `KURISU_CARDS_MCP_WRITE=1`. `toolset.py` não lista essas tools (quem monta é `mcp_servers/makima/registry.py::cards_tools`).
+- **Pontes:** Caderno → cards, Tutor → card, hábito `kurisu_cards` da Kaguya e baralhos marcados no RAG (domínio `flashcards`).
 
 ## Caderno de notas (spec 080)
 

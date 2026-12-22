@@ -2570,7 +2570,7 @@ Criada sob demanda por `webapp/backend/chat_store.py::ensure_table()` (mesma def
 
 ---
 
-## 21. Kurisu Flashcards — tabelas `anki_*` (spec 089, Fase 0)
+## 21. Kurisu Flashcards — tabelas `anki_*` (spec 089)
 
 Definidas em `agents/kurisu/cards/schema_pg.sql` e registradas em `scripts/setup_schemas.py` (idempotente, `CREATE TABLE IF NOT EXISTS` + seeds de NoteTypes e preset Padrão). Dez tabelas:
 
@@ -2587,7 +2587,20 @@ Definidas em `agents/kurisu/cards/schema_pg.sql` e registradas em `scripts/setup
 | `anki_note_media` | Vínculo nota ↔ mídia. |
 | `anki_note_revisions` | Antes/depois para Desfazer e propostas. `reason` diz o tipo: editor (`note_create`, `note_update`, `note_delete`, `field_sticky`), `deck_create` (sem `note_id` nem `notetype_id`) e melhorias (`melhoria_card`, `melhoria_deck`, `melhoria_template`), e ações em massa do navegador (`bulk_<ação>`, sem `note_id` nem `notetype_id`: só as colunas que mudaram, por id); `status` `proposed`\|`applied`\|`reverted`\|`rejected`; `batch_id` agrupa o lote. `reverted_at` nunca é zerado: igual ao `deleted_at` de um card, marca que foi um Desfazer que o removeu (ele pode voltar). |
 
-Colunas detalhadas: `specs/089-kurisu-cards/data-model.md`.
+**Colunas** (a fonte exata, com padrões e CHECKs, é `agents/kurisu/cards/schema_pg.sql`). Datas são `TIMESTAMPTZ`, salvo `DATE` indicado.
+
+| Tabela | Colunas |
+|---|---|
+| `anki_config` | `id` (sempre 1), `rollover_hour` (4), `learn_ahead_min` (20), `two_button_mode`, `show_intervals_on_buttons`, `sound_fx_enabled`, `low_energy_batch_size` (5; 1–50), `default_tts_voices` JSONB, `updated_at` |
+| `anki_deck_presets` | `id`, `name` UNIQUE, `new_per_day` (15), `reviews_per_day` (200), `learning_steps_sec` INTEGER[], `relearning_steps_sec` INTEGER[], `desired_retention` (0,90; 0,70–0,99), `fsrs_weights` FLOAT[21], `fsrs_optimized_at`, `max_interval_days`, `easy_days` JSONB (7), `bury_new_siblings`, `bury_review_siblings`, `bury_interday_learning_siblings`, `leech_threshold` (8), `leech_action` (`tag_only`/`suspend`), `review_sort_order`, `new_mix_mode` (`before`/`mix`/`after`), `autoplay_audio`, `updated_at` |
+| `anki_decks` | `id`, `name` UNIQUE, `parent_id`, `preset_id`, `lang`, `description_md`, `is_filtered`, `filter_query`, `filter_limit`, `filter_reschedule`, `rag_indexed` (padrão `TRUE`), `today_new_override`, `today_rev_override`, `override_date` DATE, `collapsed`, `deleted_at`, `created_at`, `updated_at` |
+| `anki_notetypes` | `id`, `anki_mid` (único entre os vivos; negativo = nativo), `name`, `kind` (`standard`/`cloze`/`image_occlusion`), `lang`, `fields` JSONB, `templates` JSONB, `css`, `sort_field_idx`, `deleted_at`, `updated_at` |
+| `anki_notes` | `id`, `guid` UNIQUE, `notetype_id`, `fields` JSONB, `kurisu_notes`, `sort_field`, `checksum`, `tags` TEXT[], `source_ref` JSONB (origem da ponte), `search_text`, `deleted_at`, `created_at`, `updated_at` |
+| `anki_cards` | `id`, `note_id` → notas (CASCADE), `template_ord` (UNIQUE com `note_id`), `deck_id`, `orig_deck_id` (casa de card emprestado a filtrado), `queue` (`new`/`learn`/`review`/`day_learn`/`suspended`/`user_buried`/`sched_buried`), `prev_queue`, `buried_until_day` DATE, `buried_by_revlog_id`, `step_index`, `due_at`, `due_order`, `interval_days`, `stability`, `difficulty`, `last_review_at`, `reps`, `lapses`, `flag` (0–7), `legacy_ease`, `manual_at`, `deleted_at`, `created_at`, `updated_at` |
+| `anki_revlog` | `id`, `client_rev_id` UUID UNIQUE, `card_id` → cards (CASCADE), `deck_id`, `reviewed_at`, `rating` (1–4), `review_type` (`learn`/`review`/`relearn`/`filtered`/`manual`), `interval_days`, `last_interval_days`, `stability_before`/`_after`, `difficulty_before`/`_after`, `elapsed_days`, `duration_ms`, `state_before_json`, `undone_at` |
+| `anki_media` | `id`, `filename` UNIQUE, `sha256`, `mime_type`, `size_bytes`, `gcs_key`, `kind` (`audio`/`image`/`font`/`other`), `source` (`import`/`upload`/`tts`/`recording`), `created_at` |
+| `anki_note_media` | PK (`note_id`, `media_id`, `field_name`), ambos com CASCADE |
+| `anki_note_revisions` | `id`, `batch_id` UUID, `note_id`, `notetype_id`, `actor` (`user`/`agent`), `reason`, `before_json`, `after_json`, `status`, `created_at`, `applied_at`, `reverted_at` |
 
 ## 19. Como (re)criar o banco
 
@@ -2595,8 +2608,8 @@ Colunas detalhadas: `specs/089-kurisu-cards/data-model.md`.
 python scripts/setup_schemas.py
 ```
 
-Isso aplica os doze `*_pg.sql` na ordem do script (Nami → Frieren → Kaguya → Akane → Marin →
-Mai → Komi → scheduler → Lucy → Yato → webapp → notifications). É idempotente — pode rodar
+Isso aplica os treze `*_pg.sql` na ordem do script (Nami → Frieren → Kaguya → Akane → Marin →
+Mai → Komi → scheduler → Lucy → Yato → webapp → notifications → flashcards da Kurisu). É idempotente — pode rodar
 quantas vezes quiser. As tabelas criadas **sob demanda** (Journal/Valores, IA da Violet,
 Caderno da Kurisu e `kaguya_digests`) nascem automaticamente no primeiro uso dos respectivos módulos.
 

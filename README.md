@@ -61,7 +61,7 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 | **Makima** (Chainsaw Man) | Coordenação | Só roteia; hoje é a persona do Hermes (`hermes/SOUL.md`) | `/` (Hub) |
 | **Nami** (One Piece) | Finanças | Transações, cartões e faturas, parcelas, empréstimos, orçamento, plano do mês, lista de compras | `/nami` |
 | **Kaguya** (Kaguya-sama) | Tarefas e agenda | Tarefas/listas/Kanban, Meu Dia, hábitos, metas, foco, calendário integrado ao Google, espaços Trabalho e Pessoal | `/kaguya` |
-| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (pgvector local, sem nuvem), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet e Caderno em Markdown (com espelho Git) | `/kurisu` |
+| **Kurisu** (Steins;Gate) | Conhecimento | RAG sobre as notas do Obsidian (pgvector local, sem nuvem), memória unificada, Tutor de Idiomas, Conselho do Dia da Violet, Caderno em Markdown (com espelho Git) e Flashcards com FSRS (importa e exporta `.apkg`) | `/kurisu` |
 | **Frieren** (Frieren) | Livros | Catálogo, leitura por página/capítulo/volume, estantes, resenhas, mangás sincronizados com o MyAnimeList | `/frieren` |
 | **Akane** (Oshi no Ko) | Filmes | Cinemateca estilo Letterboxd: sessões, notas, listas, favoritos, sync com o Letterboxd e sessões de cinema em cartaz | `/akane` |
 | **Marin** (My Dress-Up Darling) | Animes | Catálogo e diário de episódios, lançamentos, sync bidirecional com o MyAnimeList | `/marin` |
@@ -86,6 +86,7 @@ Painel em `makima.gusstavo42-labs.com`, com login Google restrito ao e-mail do G
 | `/nami` | Início ("livre pra gastar"), lançamentos, cartões e faturas, recorrentes, resumo do ano, contas, empréstimos, orçamentos, lista de compras |
 | `/kaguya` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
 | `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo interativo de notas e tags, **blocos de código com cor e editor em tela cheia, diagramas Mermaid, fórmulas e notas de desenho (Excalidraw)** |
+| `/kurisu/cards` | Flashcards (no lugar do Anki): estudo com FSRS-6, inclusive sem internet, editor com áudio e oclusão de imagem, modelos, baralhos filtrados, navegador com ações em massa, importação/exportação `.apkg`/`.colpkg`, propostas da Kurisu para aprovar e estatísticas sem sequências |
 | `/frieren` · `/akane` · `/marin` · `/mai` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
 | `/futaba` | Futaba · Catálogo de jogos, sessões, backlog, listas, lançamentos e estatísticas |
 | `/komi` | Pessoas, Memória, aniversários, anotações e contatos |
@@ -189,6 +190,7 @@ VIOLET_WEEKLY_REVIEW_HOUR=      # opcional: hora da revisão semanal (padrão: d
 KURISU_ATTACHMENTS_BUCKET=      # bucket GCS privado para anexos do Caderno (não o de backup)
 NOTES_GIT_REPO=                 # <dono>/<repo> do espelho Git com o Obsidian
 NOTES_GIT_TOKEN=                # token fine-grained do GitHub para o espelho Git
+KURISU_CARDS_MCP_WRITE=         # 1 liga a escrita de flashcards pelo MCP (desligada por padrão)
 
 # Lucy
 GMAIL_USERNAME=

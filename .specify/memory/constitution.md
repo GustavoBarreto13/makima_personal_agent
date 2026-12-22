@@ -1,5 +1,13 @@
 <!--
 SYNC IMPACT REPORT
+Version change: 2.0.3 → 2.0.4 (PATCH)
+Modified principles: Principle I (Agent Specialization) — atualização factual do domínio
+  kurisu: RAG local no PostgreSQL (spec 085, no lugar do Vertex AI RAG) e flashcards FSRS
+  (spec 089).
+Templates updated: nenhum
+Deferred TODOs: nenhum
+
+--- Histórico anterior ---
 Version change: 2.0.2 → 2.0.3 (PATCH)
 Modified principles: Principle I (Agent Specialization) — registro factual do novo agente
   maomao (nutrição e cuidado alimentar, spec 084) e suas pontes cross-agent (Violet em
@@ -86,7 +94,7 @@ domain logic — she only delegates. Domain logic lives in the agent's `tools.py
 
 - nami → finanças (PostgreSQL)
 - kaguya → tarefas + agenda (PostgreSQL próprio + Google Calendar via MCP)
-- kurisu → base de conhecimento (Vertex AI RAG) + Caderno de notas em Markdown (PostgreSQL)
+- kurisu → base de conhecimento (RAG local no PostgreSQL) + Caderno de notas em Markdown (PostgreSQL) + flashcards FSRS (PostgreSQL)
 - frieren → livros (PostgreSQL + Google Books)
 - akane → filmes (PostgreSQL + TMDB + Letterboxd)
 - marin → animes (PostgreSQL + Jikan/AniList + MAL OAuth)
@@ -194,4 +202,4 @@ incompatível → MAJOR bump. Clarificações → PATCH bump.
 **Compliance**: todo `plan.md` gerado via `/speckit-plan` MUST incluir um
 "Constitution Check" verificando os cinco princípios antes de prosseguir.
 
-**Version**: 2.0.3 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-18
+**Version**: 2.0.4 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-22
