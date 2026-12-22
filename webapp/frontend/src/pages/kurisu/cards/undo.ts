@@ -23,7 +23,7 @@ const labels = {
   type_discard: 'Desfazer descarte', type_part: 'Desfazer remoção', preset: 'Desfazer opções', preset_delete: 'Desfazer exclusão',
   mask_add: 'Desfazer máscara', mask_change: 'Desfazer ajuste', mask_remove: 'Desfazer remoção', mask_group: 'Desfazer grupo', mask_split: 'Desfazer separação',
   bulk_move: 'Desfazer mudança', bulk_tags: 'Desfazer etiquetas', bulk_suspend: 'Desfazer suspensão', bulk_resume: 'Desfazer reativação',
-  bulk_flag: 'Desfazer bandeiras', bulk_delete: 'Desfazer exclusão',
+  bulk_flag: 'Desfazer bandeiras', bulk_delete: 'Desfazer exclusão', bulk_forget: 'Desfazer esquecimento', bulk_off: 'Desfazer desativação',
   filtered_create: 'Desfazer criação', filtered_rebuild: 'Desfazer reconstrução', filtered_empty: 'Desfazer esvaziar', filtered_delete: 'Desfazer exclusão',
   bridge_note: 'Desfazer cards', bridge_tutor: 'Desfazer card',
   care_fix: 'Desfazer correção', care_clean: 'Desfazer limpeza',

@@ -15,6 +15,7 @@ export interface Deck {
   new_count: number
   learning_count: number
   review_due_count: number
+  today_count?: number // o que dá para estudar hoje, com os filhos e dentro do limite do dia
   preset_id?: number // opções de estudo que ele usa
   is_filtered?: boolean // baralho filtrado não recebe notas novas
   // Só em baralho filtrado: a busca que o enche, o máximo de cards e se responder muda as datas de revisão.
@@ -151,7 +152,7 @@ export type Row = CardRow | NoteRow
 /** Ações de card em `note_ids` valem para todos os cards das notas; `tags` vale sempre para a nota inteira. */
 export type BulkTarget = { card_ids: number[]; note_ids?: undefined } | { note_ids: number[]; card_ids?: undefined }
 export type BulkAction = { action: 'move_deck'; deck_id: number } | { action: 'tags'; add?: string[]; remove?: string[] } | { action: 'suspend'; suspended: boolean }
-  | { action: 'set_flag'; flag: number } | { action: 'delete' }
+  | { action: 'set_flag'; flag: number } | { action: 'delete' } | { action: 'forget' }
 export type BulkBody = BulkTarget & BulkAction & { approved: boolean; client_op_id?: string }
 export type Shortcut = 'forgotten' | 'tag' | 'extra_new'
 /** Baralho filtrado: enche com uma busca do navegador ou com um atalho. */
@@ -227,7 +228,7 @@ export function japaneseFont() {
 }
 
 export const cardsApi = {
-  decks: () => api.get<{ decks: Deck[] }>(root + '/decks'),
+  decks: () => api.get<{ decks: Deck[]; today_count?: number }>(root + '/decks'),
   createDeck: (name: string) => api.post(root + '/decks', { name }),
   // Repetir o mesmo pedido devolve o mesmo revision_id (null: nada mudou).
   editDeck: (id: number, changes: { name?: string; preset_id?: number; lang?: string }) =>
@@ -285,7 +286,7 @@ export const cardsApi = {
   // Só conta o que seria afetado; nada é gravado. Apagar alcança a nota inteira, por isso tem conta própria.
   bulkReach: (target: BulkTarget, whole: boolean) => cardsApi.bulk({ ...target, ...(whole ? { action: 'delete' } : { action: 'suspend', suspended: true }), approved: false }) as Promise<{ cards: number; notes: number }>,
   // Aprovada, devolve revision_id (null: nada mudou). Repetir o mesmo client_op_id não aplica duas vezes.
-  bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; avisos?: string[] }> => api.post(root + '/browser/bulk', body),
+  bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; changed_cards?: number; avisos?: string[] }> => api.post(root + '/browser/bulk', body),
   undoBulk: (revision_id: number) => api.post(root + '/browser/bulk/undo', { revision_id }),
   stats: (deckId?: number) => api.get<CardsStats>(root + '/stats' + (deckId ? '?deck_id=' + deckId : '')),
   // `missing`: quantas mídias citadas o servidor não encontrou.

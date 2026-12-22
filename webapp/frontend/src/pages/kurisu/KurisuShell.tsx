@@ -42,6 +42,7 @@ const ReviewScreen = lazy(() => import('./cards/ReviewScreen'))
 const NoteEditorScreen = lazy(() => import('./cards/NoteEditorScreen'))
 const ModelsScreen = lazy(() => import('./cards/ModelsScreen'))
 const BrowserScreen = lazy(() => import('./cards/BrowserScreen'))
+const DeckCardsScreen = lazy(() => import('./cards/DeckCardsScreen'))
 const CardsStatsScreen = lazy(() => import('./cards/CardsStatsScreen'))
 const MaintenanceScreen = lazy(() => import('./cards/MaintenanceScreen'))
 const ModelEditor = lazy(() => import('./cards/ModelEditor'))
@@ -240,7 +241,7 @@ function KurisuApp() {
     home: () => <Home />, notes: () => <Notes />, trash: () => <Trash />, stats: () => <Stats />,
     cards: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}>
       {route.review ? <ReviewScreen key={sub} mode={route.review} deckId={route.deckId} />
-        : route.editor ? <NoteEditorScreen key={sub} noteId={route.editor === 'new' ? undefined : route.editor} /> : route.proposals ? <ProposalsScreen /> : route.browse ? <BrowserScreen />
+        : route.editor ? <NoteEditorScreen key={sub} noteId={route.editor === 'new' ? undefined : route.editor} /> : route.proposals ? <ProposalsScreen /> : route.browse ? <BrowserScreen /> : route.deckCards ? <DeckCardsScreen key={sub} deckId={route.deckCards} />
         : route.cardsPage === 'estatisticas' ? <CardsStatsScreen /> : route.cardsPage ? <MaintenanceScreen />
         : route.models === 'list' ? <ModelsScreen /> : route.models ? <ModelEditor key={sub} id={route.models} /> : <DecksScreen />}
     </Suspense>,

@@ -593,3 +593,41 @@ def test_old_undo_waits_for_the_bulk_delete_to_be_undone(t, b, case):
     undone = undo_old(action["revision_id"])
     # Criação de tipo com nota viva continua recusada, por outro motivo.
     assert undone["status"] == ("conflict" if case == "create" else "ok"), undone
+
+
+def test_busca_da_lista_do_baralho_trata_nome_e_texto_como_texto(t):
+    """A tela "Cards do baralho" manda estes formatos: nome exato com os filhos e palavras entre aspas."""
+    from agents.kurisu.cards import browser
+
+    alvo = t.create_deck("Filtered")["deck"]["id"]
+    filho = t.create_deck("Filtered::Sub")["deck"]["id"]
+    outro = t.create_deck("Filtered2")["deck"]["id"]
+    tipo = next(n["id"] for n in t.list_notetypes()["notetypes"] if n["name"] == "Básico")
+    ids = {}
+    for nome, baralho in (("is:new 100%", alvo), ("a -b or c", filho), ("is:new", outro)):
+        ids[nome] = t.create_note(tipo, {"Frente": nome, "Verso": "x"}, baralho)["note"]["cards"][0]["id"]
+    achar = lambda q: browser.search(q, ids_only=True)["ids"]  # noqa: E731
+    assert achar("deck:\\Filtered") == [ids["is:new 100%"], ids["a -b or c"]]
+    assert achar('deck:\\Filtered "is\\:new"') == [ids["is:new 100%"]]
+    assert achar('deck:\\Filtered -is:suspended "-b" "or"') == [ids["a -b or c"]]
+
+
+def test_desfazer_esquecer_e_suspender_devolve_cada_card_ao_estado_exato(t):
+    """Seleção misturada (já suspenso, novo, enterrado, em revisão): o Desfazer volta coluna por coluna."""
+    from agents.db import run_dml, run_select
+    from agents.kurisu.cards import browser
+
+    baralho = t.create_deck("Misto")["deck"]["id"]
+    tipo = next(n["id"] for n in t.list_notetypes()["notetypes"] if n["name"] == "Básico")
+    ids = [t.create_note(tipo, {"Frente": f"c{i}", "Verso": "x"}, baralho)["note"]["cards"][0]["id"] for i in range(4)]
+    run_dml("UPDATE anki_cards SET queue = 'review', due_at = NOW(), stability = 9, difficulty = 4, reps = 3 WHERE id = ANY(%s)", (ids[1:],))
+    run_dml("UPDATE anki_cards SET queue = 'suspended', prev_queue = 'review' WHERE id = %s", (ids[2],))
+    run_dml("UPDATE anki_cards SET queue = 'user_buried', prev_queue = 'review', buried_until_day = '2026-12-22' WHERE id = %s", (ids[3],))
+    colunas = ", ".join(browser._CARD_COLUMNS)
+    estado = lambda: run_select(f"SELECT id, {colunas} FROM anki_cards ORDER BY id")  # noqa: E731
+    antes = estado()
+    for acao, extra in (("forget", {}), ("suspend", {"suspended": True}), ("suspend", {"suspended": False})):
+        feito = browser.bulk(acao, card_ids=ids, approved=True, **extra)
+        assert feito["revision_id"] and estado() != antes
+        assert browser.undo_bulk(feito["revision_id"])["status"] == "ok"
+        assert estado() == antes

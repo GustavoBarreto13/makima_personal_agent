@@ -189,8 +189,8 @@ export function Avatar({ name, src, size = 34 }: { name: string; src?: string | 
 // ── Toggle ───────────────────────────────────────────────────────────────────
 
 /** Interruptor liga/desliga acessível (role=switch). */
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <button type="button" role="switch" className="ds-tgl" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} />
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return <button type="button" role="switch" className="ds-tgl" disabled={disabled} aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} />
 }
 
 /** Linha de configuração: título, ajuda e controle à direita. */

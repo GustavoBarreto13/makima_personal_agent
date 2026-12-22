@@ -25,6 +25,8 @@ export interface Route {
   models?: 'list' | number
   /** Navegador de cards (#cards/navegar). */
   browse?: true
+  /** Lista de cards de um baralho (#cards/baralho/<id>). */
+  deckCards?: number
   /** Telas de apoio dos cards (#cards/estatisticas e #cards/manutencao). */
   cardsPage?: 'estatisticas' | 'manutencao'
 }
@@ -45,6 +47,10 @@ export function routeFromHash(hash: string): Route {
     if (a === 'revisar') {
       const id = Number(rest[0])
       return { ...base, review: 'normal', deckId: Number.isSafeInteger(id) && id > 0 ? id : undefined }
+    }
+    if (a === 'baralho') {
+      const id = Number(rest[0])
+      return Number.isSafeInteger(id) && id > 0 ? { ...base, deckCards: id } : base
     }
     if (a === 'propostas') return { ...base, proposals: true }
     if (a === 'navegar') return { ...base, browse: true }
@@ -82,6 +88,7 @@ export function hashFor(route: Route): string {
   if (route.view === 'cards') {
     if (route.proposals) return 'cards/propostas'
     if (route.browse) return 'cards/navegar'
+    if (route.deckCards) return 'cards/baralho/' + route.deckCards
     if (route.cardsPage) return 'cards/' + route.cardsPage
     if (route.models) return route.models === 'list' ? 'cards/modelos' : 'cards/modelos/' + route.models
     if (route.editor) return route.editor === 'new' ? 'cards/novo' : 'cards/nota/' + route.editor

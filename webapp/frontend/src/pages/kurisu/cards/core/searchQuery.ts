@@ -61,6 +61,10 @@ export function term(key: string, value: string) {
   const safe = value.replace(/[\\*_"]/g, '\\$&')
   return key + ':' + (/[\s()"]/.test(value) ? `"${safe}"` : safe)
 }
+/** Baralho pelo nome exato, com os filhos. `deck:filtered` é um atalho do servidor; a barra faz o nome valer como nome. */
+export const deckTerm = (name: string) => name.toLowerCase() === 'filtered' ? 'deck:\\' + name : term('deck', name)
+/** Texto digitado por quem não conhece os filtros: cada palavra vale como texto, mesmo com `:`, `-` ou `or`. */
+export const words = (text: string) => text.split(/\s+/).filter(Boolean).map(word => `"${word.replace(/[\\*_":]/g, '\\$&')}"`).join(' ')
 const plain = (raw: string) => raw.replace(/\\(.)|"/g, '$1')
 
 /** Filtros soltos da busca, os que a tela liga e desliga. Dentro de parênteses, com `-` ou ao lado de um OR são texto da pessoa. */

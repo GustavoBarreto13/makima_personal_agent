@@ -1,4 +1,4 @@
-.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-stats {
+.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-stats,.kc-list {
   --ds-accent:var(--ds-star-deep);
   --ds-accent-deep:var(--ds-star-deep);
   color:var(--ds-ink-1);
@@ -21,11 +21,10 @@
 .kc-tree {list-style:none;padding:0;margin:0}
 .kc-tree .kc-tree {padding-left:var(--ds-space-3);border-left:1px solid var(--ds-line)}
 .kc-tree li {margin-top:var(--ds-space-3);border-top:1px solid var(--ds-line);padding-top:var(--ds-space-2)}
-.kc-deck {display:flex;align-items:center;gap:var(--ds-space-2)}
-.kc-deck .kc-row {flex:1}
+.kc-deck {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-space-2)}
+.kc-deckname {flex:1 1 8rem;min-width:0;display:grid}
 .kc-deck .ds-iconbtn {flex:none}
-.kc-tree .ds-btn {white-space:normal;height:auto;min-height:3rem;text-align:left;max-width:100%}
-.kc-tree summary,.kc-notes summary {cursor:pointer;padding-block:var(--ds-space-3);font-weight:600}
+.kc-notes summary {cursor:pointer;padding-block:var(--ds-space-3);font-weight:600}
 .kc-tree small,.kc-side {color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
 .kc-review.ds-page {display:flex;flex-direction:column;gap:var(--ds-space-4);max-width:44rem;margin-inline:auto;width:100%;min-height:min(52rem,calc(100dvh - var(--ds-space-8) * 2))}
 .kc-head strong {flex:1;min-width:0;font-size:var(--ds-text-lg)}
@@ -229,6 +228,23 @@
 .kc-options section>.ds-btn {justify-self:start}
 .kc-options h3 {font-size:var(--ds-text-md);font-weight:700;margin:0}
 .kc-days {display:grid;gap:var(--ds-space-3);grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
+/* ── cards de um baralho ── */
+/* Shift + clique marca um intervalo; sem isto o navegador também pintaria o texto como seleção. */
+.kc-list .kc-hits {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.kc-list .kc-hit {gap:var(--ds-space-2);padding-right:var(--ds-space-2)}
+.kc-list .kc-hit>.ds-tgl,.kc-list .kc-hit>.ds-btn {flex:none;align-self:center}
+.kc-list .kc-hit[data-off=true] .ds-t {opacity:.65}
+.kc-list .ds-lrow>svg:last-child {display:none}
+/* No celular, a busca desce para a linha de baixo em vez de espremer. */
+.kc-list .kc-tune {flex-wrap:wrap}
+.kc-list .kc-tune .ds-input {flex:1 1 12rem;min-width:0}
+.kc-list .kc-bulk .kc-row .ds-btn {flex:none}
+/* A barra do lote não some ao rolar; a margem evita que a linha focada pelo teclado fique atrás dela. */
+.kc-list .kc-hit input {scroll-margin-block:10rem}
+.kc-list .kc-bulk {justify-self:stretch;display:grid;gap:var(--ds-space-2)}
+.kc-acts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ds-space-2);align-items:start}
+.kc-acts .ds-btn {width:100%;min-height:44px;height:auto;white-space:normal}
+.kc-bulk[data-empty=true] .kc-hinted>small {display:none}
 /* ── frase curta que explica um botão ── */
 /* Sem mouse (celular), a frase fica escrita embaixo do botão. */
 .kc-hinted {position:relative;display:grid;gap:var(--ds-space-1);min-width:0}
@@ -241,6 +257,9 @@
     border-radius:var(--ds-r-sm);box-shadow:var(--ds-shadow-md);pointer-events:none;opacity:0;visibility:hidden;
     transition:opacity var(--ds-dur-fast) var(--ds-ease-out);
   }
+  /* Na barra do lote, colada embaixo da tela, a frase abre para cima. */
+  .kc-bulk .kc-hinted>small {top:auto;bottom:calc(100% + var(--ds-space-1))}
+  .kc-bulk .kc-hinted:last-child>small {left:auto;right:0}
   .kc-hinted:hover>small,.kc-hinted:has(:focus-visible)>small {opacity:1;visibility:visible}
 }
 @media (min-width:1100px) {
@@ -250,7 +269,7 @@
 @media (max-width:639px) {
   .kc-review.ds-page {gap:var(--ds-space-3);min-height:calc(100dvh - var(--ds-space-6) - var(--ds-safe-bottom,0px))}
   .ds-app:has(.kc-review) .ds-content {padding-bottom:var(--ds-safe-bottom,0px)}
-  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser,.kc-care,.kc-stats) .ds-fab {display:none}
+  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser,.kc-care,.kc-stats,.kc-list) .ds-fab {display:none}
   .kc-sheet,.kc-glass {padding:var(--ds-space-3)}
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
@@ -261,7 +280,7 @@
   .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}
   .kc-fieldtools .ds-iconbtn {width:44px;height:44px}
   /* Nestas telas o aviso desce do topo: embaixo ele cobriria o Salvar e o Aprovar. */
-  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
+  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-list) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
   /* Salvar fica sempre à mão, acima da barra inferior. */
   .kc-bulk {justify-self:stretch}
   .kc-bulk .ds-btn {flex:1;padding-inline:var(--ds-space-1)}

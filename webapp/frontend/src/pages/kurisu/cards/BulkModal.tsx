@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Chip, Field, Icon, Modal, Select, TagInput, pluralize, toast } from '../../../design'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type BrowserMode, type BulkAction, type BulkTarget, type Deck } from './api/cardsApi'
-import { canUndo, exclusive, explainSave, isFinal, offerUndo, track, type Action } from './undo'
+import { exclusive, explainSave, isFinal, type Action } from './undo'
+import { useBulk } from './useBulk'
 
 export type BulkKind = 'move' | 'tags' | 'flag' | 'suspend' | 'resume' | 'delete'
 /** Itens escolhidos, pelo id no modo da lista: os cards de cada um que bateram com a busca. */
@@ -28,8 +29,7 @@ export function BulkModal({ kind, mode, filtered, picked, decks, onClose, onDone
   const [flag, setFlag] = useState<number>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // A rede pode ter caído só na resposta: repetir usa o mesmo identificador, e `unsure` já deixa o Desfazer pronto.
-  const last = useRef<{ key: string; id: string; unsure?: Action }>(undefined)
+  const write = useBulk()
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
@@ -44,21 +44,7 @@ export function BulkModal({ kind, mode, filtered, picked, decks, onClose, onDone
     else toast(text)
   }
   async function whole(action: BulkAction, done: string, undoKind: Action['kind']) {
-    const body = { ...target, ...action, approved: true }
-    const key = JSON.stringify(body)
-    let op = last.current
-    // Já desfeita, a tentativa anterior acabou: a próxima é um pedido novo.
-    if (op?.key !== key || (op.unsure && !canUndo(op.unsure))) op = last.current = { key, id: crypto.randomUUID() }
-    const request = { ...body, client_op_id: op.id }
-    const { revision_id, avisos = [] } = await track(cardsApi.bulk(request)).catch(err => {
-      if (!isFinal(err) && !op.unsure) {
-        op.unsure = { kind: undoKind, text: 'A resposta não chegou, e a mudança pode ter sido feita.', lostBulk: request }
-        offerUndo(op.unsure, true)
-      }
-      throw err
-    })
-    if (revision_id) offerUndo({ kind: undoKind, text: [done, ...avisos].join(' '), bulk: revision_id }, false, op.unsure)
-    else toast(['Já estava assim. Nada mudou.', ...avisos].join(' '))
+    await write(target, action, done, undoKind)
     return true
   }
   const submit = () => void exclusive(async () => {

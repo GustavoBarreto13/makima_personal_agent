@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { problem, setTerm, suggest, term, valueOf } from './searchQuery'
+import { deckTerm, problem, setTerm, suggest, term, valueOf, words } from './searchQuery'
 
 describe('problem', () => {
   it('aceita o que o servidor aceita', () => {
@@ -61,4 +61,11 @@ describe('suggest', () => {
     expect(texts('')).toContain('deck:')
     expect(texts('a ')).toContain('is:')
   })
+})
+
+it('o nome do baralho e o texto digitado valem como texto, nunca como filtro', () => {
+  expect(deckTerm('Inglês::Verbos (2)')).toBe('deck:"Inglês::Verbos (2)"')
+  expect(deckTerm('Filtered')).toBe('deck:\\Filtered')
+  expect(words(' is:new  -a or "b* ')).toBe('"is\\:new" "-a" "or" "\\"b\\*"')
+  expect(problem(`${deckTerm('A "B"')} ${words('x: (y')}`)).toBeUndefined()
 })
