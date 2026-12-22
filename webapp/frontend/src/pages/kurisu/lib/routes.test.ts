@@ -58,6 +58,9 @@ describe('rotas do Caderno', () => {
       expect(roundTrip(r)).toEqual(r)
     }
     expect(routeFromHash('#cards/modelos/abc').models).toBe('list')
+    const browse: Route = { view: 'cards', filter: { kind: 'all' }, browse: true }
+    expect(hashFor(browse)).toBe('cards/navegar')
+    expect(roundTrip(browse)).toEqual(browse)
     expect(routeFromHash('#cards/nota/abc')).toEqual({ view: 'cards', filter: { kind: 'all' } })
   })
 

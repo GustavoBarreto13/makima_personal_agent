@@ -49,6 +49,9 @@ export function OcclusionEditor({ decks, note, close, reload, onText }: {
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => onUndone(({ occlusion }) => { if (occlusion?.slot === slot) { setError(''); setConflict(false) } }), [slot])
+  // Com aviso, a barra do Salvar deixa de ser fixa para não cobrir as ações da imagem: a tela vai até ela.
+  const notice = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (error) notice.current?.scrollIntoView({ block: 'center' }) }, [error])
   const dirty = !sameForm(form, saved)
   const cards = cardCount(drawing.masks)
   const busy = !!task
@@ -220,8 +223,7 @@ export function OcclusionEditor({ decks, note, close, reload, onText }: {
     {note && <Button className="kc-iodelete" variant="ghost" icon="delete" disabled={busy} onClick={destroy}>
         {task === 'delete' ? 'Apagando…' : note.cards.length > 1 ? `Apagar nota (${note.cards.length} cards)` : 'Apagar nota'}</Button>}
     <div className="kc-save">
-      {/* No celular esta barra é fixa: aqui dentro o aviso nunca fica escondido atrás dela. */}
-      {error && <div className="kc-same" role="alert"><Icon name="info" size={16} /><p>{error}</p>
+      {error && <div className="kc-same" role="alert" ref={notice}><Icon name="info" size={16} /><p>{error}</p>
         {conflict && <Button size="sm" icon="refresh" onClick={reload}>Recarregar nota</Button>}</div>}
       <Button type="submit" variant="primary" icon="check" disabled={busy || !!working || (!dirty && !pending.length)}>
         {task === 'save' ? 'Salvando…' : note ? 'Salvar' : cards > 1 ? `Salvar ${cards} cards` : 'Salvar card'}</Button>

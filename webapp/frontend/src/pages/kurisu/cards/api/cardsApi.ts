@@ -134,7 +134,21 @@ export interface Proposal {
 }
 export interface ProposalItem { revision_id: number; note_id: number | null; notetype_id: number | null; titulo: string; mudancas: Change[] }
 export type ProposalAction = 'apply' | 'undo' | 'reject' | 'reopen'
+export type BrowserMode = 'cards' | 'notes'
+export type BrowserSort = 'sort_field' | 'created' | 'due' | 'lapses' | 'difficulty' | 'deck'
+export interface BrowserQuery { q: string; mode: BrowserMode; sort: BrowserSort; order: 'asc' | 'desc' }
+interface FoundNote { note_id: number; sort_field: string; tags: string[]; notetype_name: string }
+export interface CardRow extends FoundNote { card_id: number; template_ord: number; deck_id: number; deck_name: string; queue: string; due_at: string | null; flag: number; lapses: number }
+/** `card_ids` e `deck_names` contam só os cards que bateram com a busca. */
+export interface NoteRow extends FoundNote { card_count: number; card_ids: number[]; deck_names: string[] }
+export type Row = CardRow | NoteRow
+/** Ações de card em `note_ids` valem para todos os cards das notas; `tags` vale sempre para a nota inteira. */
+export type BulkTarget = { card_ids: number[]; note_ids?: undefined } | { note_ids: number[]; card_ids?: undefined }
+export type BulkAction = { action: 'move_deck'; deck_id: number } | { action: 'tags'; add?: string[]; remove?: string[] } | { action: 'suspend'; suspended: boolean }
+export type BulkBody = BulkTarget & BulkAction & { approved: boolean; client_op_id?: string }
 export type Log = { reviewed_at: string; rating: number; interval_days?: number }
+
+const found = ({ q, mode, sort, order }: BrowserQuery, more: Record<string, string>) => root + '/browser?' + new URLSearchParams({ q, mode, sort, order, ...more })
 
 async function checked(path: string, init?: RequestInit) {
   const res = await authFetch(root + path, init)
@@ -199,6 +213,15 @@ export const cardsApi = {
   proposal: (id: string) => api.get<{ proposal: Proposal }>(root + '/proposals/' + id),
   // Repetir a mesma ação devolve duplicate: true sem gravar de novo.
   decide: (id: string, action: ProposalAction) => api.post<{ duplicate: boolean; proposal: Proposal }>(root + '/proposals/' + id + '/' + action, {}),
+  browser: ({ limit, offset, ...query }: BrowserQuery & { limit: number; offset: number }) =>
+    api.get<{ total: number; rows: Row[] }>(found(query, { limit: String(limit), offset: String(offset) })),
+  // Até 50 mil ids: `total` pode ser maior.
+  browserIds: (query: BrowserQuery) => api.get<{ total: number; ids: number[] }>(found(query, { ids_only: 'true' })),
+  // Só conta o que seria afetado; nada é gravado.
+  bulkReach: (target: BulkTarget) => cardsApi.bulk({ ...target, action: 'suspend', suspended: true, approved: false }) as Promise<{ cards: number; notes: number }>,
+  // Aprovada, devolve revision_id (null: nada mudou). Repetir o mesmo client_op_id não aplica duas vezes.
+  bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; avisos?: string[] }> => api.post(root + '/browser/bulk', body),
+  undoBulk: (revision_id: number) => api.post(root + '/browser/bulk/undo', { revision_id }),
   config: () => api.get<{ config: Preferences }>(root + '/config'),
   configure: (changes: Partial<Preferences>) => api.patch(root + '/config', changes),
   queue: (mode: Mode, deckId?: number, limit = 10) => {
@@ -211,7 +234,7 @@ export const cardsApi = {
   review: (body: Review) => api.post<{ card: Memory; buried_sibling_ids?: number[]; revlog?: Log; leech: boolean; idempotent_replay: boolean }>(root + '/review', body),
   // O client_rev_id diz qual revisão desfazer: repetir o pedido após uma queda de rede nunca desfaz outra.
   undo: (card_id: number, client_rev_id: string) => api.post(root + '/review/undo', { card_id, client_rev_id }),
-  details: (id: number) => api.get<{ card: Memory; revlog?: Log[]; history?: Log[] }>(root + '/cards/' + id),
+  details: (id: number) => api.get<{ card: Memory & { note_id?: number }; revlog?: Log[]; history?: Log[] }>(root + '/cards/' + id),
   bury: (scope: 'cards' | 'notes', id: number, buried = true) => api.post<Changed>(root + '/' + scope + '/' + id + '/bury', { buried }),
   suspend: (scope: 'cards' | 'notes', id: number, suspended = true) => api.post<Changed>(root + '/' + scope + '/' + id + '/suspend', { suspended }),
   flag: (id: number, flag: number) => api.post(root + '/cards/' + id + '/flag', { flag }),

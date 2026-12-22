@@ -1,4 +1,4 @@
-.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options {
+.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser {
   --ds-accent:var(--ds-star-deep);
   --ds-accent-deep:var(--ds-star-deep);
   color:var(--ds-ink-1);
@@ -129,6 +129,38 @@
 /* Alvo de 44 px com um ponto pequeno no meio. */
 .kc-handle {position:absolute;width:44px;height:44px;transform:translate(-50%,-50%);cursor:nwse-resize;display:grid;place-items:center}
 .kc-handle::after {content:"";width:var(--ds-space-4);height:var(--ds-space-4);border-radius:50%;background:var(--ds-card);border:3px solid var(--ds-ink-1)}
+/* Rótulo do Anki pode ser maior que a imagem: ele termina na borda, sem alargar a tela. */
+.kc-occlusion {overflow-x:clip}
+.kc-mask[data-shape=text] {overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
+/* Salvar sempre à mão. Com um aviso dentro, a barra cresce: ela volta ao fluxo para não cobrir as ações da imagem. */
+.kc-occlusion .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding:var(--ds-space-2);box-shadow:var(--ds-shadow-sm)}
+.kc-occlusion .kc-save:has([role=alert]) {position:static}
+/* ── navegador de cards ── */
+.kc-browser.ds-page {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr);align-content:start}
+.kc-browser h2 {font-size:var(--ds-text-xl);margin:0}
+.kc-find {position:relative}
+.kc-find>svg {position:absolute;left:var(--ds-space-3);top:14px;color:var(--ds-ink-3);pointer-events:none}
+.kc-find .ds-input {width:100%;height:44px;padding-inline:var(--ds-space-6) 44px}
+.kc-find>.ds-iconbtn {position:absolute;right:0;top:0;width:44px;height:44px;background:none;box-shadow:none;border:0}
+.kc-find .ds-menu {right:0;top:48px}
+.kc-find .ds-mi {min-height:44px;align-items:center}
+.kc-find .ds-mi.ds-on {background:var(--ds-card-2)}
+.kc-find>p:not(:empty) {margin-top:var(--ds-space-2)}
+.kc-tune {display:flex;align-items:center;gap:var(--ds-space-2);min-width:0}
+.kc-tune>:is(.ds-chip,.ds-seg) {flex:none}
+.kc-tune .ds-select {flex:0 1 14rem;min-width:0;margin-left:auto}
+.kc-hits {position:relative;list-style:none;margin:0;padding:0}
+.kc-hit {position:absolute;inset-inline:0;height:64px;padding-bottom:var(--ds-space-1);display:flex;align-items:stretch;border-radius:var(--ds-r-md)}
+.kc-hit>label {flex:none;width:44px;display:grid;place-items:center;cursor:pointer}
+.kc-hit input {width:20px;height:20px;accent-color:var(--ds-star-deep);cursor:pointer}
+.kc-hit[data-on=true] {background:var(--ds-warn-tint)}
+.kc-hit .ds-lrow {flex:1;min-width:0}
+.kc-hit .ds-t span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kc-hit .ds-t b {font-family:var(--ds-font-sans),var(--ds-font-japanese)}
+.kc-hit .ds-sk {flex:1}
+.kc-flag {display:inline-flex;align-items:center;gap:var(--ds-space-1);font-size:var(--ds-text-sm);color:var(--ds-ink-2)}
+.kc-bulk {position:sticky;bottom:0;z-index:var(--ds-z-topbar);justify-self:start;max-width:100%;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-2) var(--ds-space-3);box-shadow:var(--ds-shadow-lg)}
+.ds-sheet .kc-form h3 {font-size:var(--ds-text-md);font-weight:600;margin:0 0 var(--ds-space-2)}
 /* ── propostas da Kurisu ── */
 .kc-proposals h2,.kc-models h2 {font-size:var(--ds-text-xl);margin:0}
 .kc-proposals h2:focus,.kc-diff:focus {outline:none}
@@ -176,7 +208,7 @@
 @media (max-width:639px) {
   .kc-review.ds-page {gap:var(--ds-space-3);min-height:calc(100dvh - var(--ds-space-6) - var(--ds-safe-bottom,0px))}
   .ds-app:has(.kc-review) .ds-content {padding-bottom:var(--ds-safe-bottom,0px)}
-  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models) .ds-fab {display:none}
+  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser) .ds-fab {display:none}
   .kc-sheet,.kc-glass {padding:var(--ds-space-3)}
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
@@ -186,7 +218,10 @@
   .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}
   .kc-fieldtools .ds-iconbtn {width:44px;height:44px}
   /* Nestas telas o aviso desce do topo: embaixo ele cobriria o Salvar e o Aprovar. */
-  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
+  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
   /* Salvar fica sempre à mão, acima da barra inferior. */
+  .kc-bulk {justify-self:stretch}
+  .kc-bulk .ds-btn {flex:1;padding-inline:var(--ds-space-1)}
+  .kc-bulk .ds-btn svg {display:none}
   .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding:var(--ds-space-2);box-shadow:var(--ds-shadow-sm)}
 }

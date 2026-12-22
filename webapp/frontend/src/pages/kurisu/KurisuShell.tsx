@@ -41,6 +41,7 @@ const DecksScreen = lazy(() => import('./cards/DecksScreen'))
 const ReviewScreen = lazy(() => import('./cards/ReviewScreen'))
 const NoteEditorScreen = lazy(() => import('./cards/NoteEditorScreen'))
 const ModelsScreen = lazy(() => import('./cards/ModelsScreen'))
+const BrowserScreen = lazy(() => import('./cards/BrowserScreen'))
 const ModelEditor = lazy(() => import('./cards/ModelEditor'))
 const ProposalsScreen = lazy(() => import('./cards/ProposalsScreen'))
 const Graph = lazy(() => import('./screens/Graph'))
@@ -237,7 +238,7 @@ function KurisuApp() {
     home: () => <Home />, notes: () => <Notes />, trash: () => <Trash />, stats: () => <Stats />,
     cards: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}>
       {route.review ? <ReviewScreen key={sub} mode={route.review} deckId={route.deckId} />
-        : route.editor ? <NoteEditorScreen key={sub} noteId={route.editor === 'new' ? undefined : route.editor} /> : route.proposals ? <ProposalsScreen />
+        : route.editor ? <NoteEditorScreen key={sub} noteId={route.editor === 'new' ? undefined : route.editor} /> : route.proposals ? <ProposalsScreen /> : route.browse ? <BrowserScreen />
         : route.models === 'list' ? <ModelsScreen /> : route.models ? <ModelEditor key={sub} id={route.models} /> : <DecksScreen />}
     </Suspense>,
     graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
@@ -287,6 +288,7 @@ function KurisuApp() {
             keywords: 'compacta títulos prévia obsidian lista de notas', run: () => setPrefs({ listView: prefs.listView === 'titles' ? 'preview' : 'titles' }),
           },
           { id: 'kurisu.card', label: 'Novo card', icon: 'cards', keywords: 'flashcard anki criar baralho nota cloze', run: () => goto({ view: 'cards', filter: ALL, editor: 'new' }) },
+          { id: 'kurisu.browse', label: 'Buscar cards', icon: 'search', keywords: 'flashcard navegador browser anki mover suspender etiquetar bandeira apagar em massa', run: () => goto({ view: 'cards', filter: ALL, browse: true }) },
           { id: 'kurisu.models', label: 'Modelos de card', icon: 'template', keywords: 'flashcard tipo de nota campos html css template anki', run: () => goto({ view: 'cards', filter: ALL, models: 'list' }) },
           { id: 'kurisu.proposals', label: 'Propostas da Kurisu', icon: 'insight', keywords: 'flashcard melhoria sugestão aprovar rejeitar lote', run: () => goto({ view: 'cards', filter: ALL, proposals: true }) },
           { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },

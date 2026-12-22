@@ -97,7 +97,8 @@ export default function DecksScreen() {
         <div className="kc-row"><h2>Baralhos</h2>{!recovery.has_backlog && <Button icon="play" onClick={normal}>Revisar todos</Button>}</div>
         <Branches node={tree(decks)} onOptions={setOptions} />
       </section>
-      <div className="kc-links"><Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button>
+      <div className="kc-links"><Button variant="ghost" icon="search" onClick={() => go('/kurisu/cards/navegar')}>Buscar cards</Button>
+        <Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button>
         <Button variant="ghost" icon="template" onClick={() => go('/kurisu/cards/modelos')}>Modelos de card</Button></div>
     </>}
     {options && <DeckPresetModal deck={options} onClose={() => setOptions(undefined)} onSaved={() => setChanges(n => n + 1)} />}

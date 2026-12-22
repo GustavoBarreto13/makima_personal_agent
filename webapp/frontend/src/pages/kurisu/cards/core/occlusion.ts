@@ -126,6 +126,8 @@ export function placement(m: Mask): Record<string, string> {
 }
 /** Tamanho da letra de um rótulo, relativo à altura da imagem. */
 export const labelSize = (m: Mask) => round((Number(m.extra?.fs) || 0.05) * (Number(m.extra?.scale) || 1) * 100) + 'cqh'
+/** Largura que sobra à direita do rótulo. Girado, ele cresce em outra direção. */
+export const labelRoom = (m: Mask) => angleOf(m) ? undefined : percent(clamp(1 - (m.left ?? 0), 0, 1))
 
 // ── juntar versões ──
 const plainMask = ({ shape, ord, left, top, width, height, rx, ry, points, text, extra }: Mask) => {

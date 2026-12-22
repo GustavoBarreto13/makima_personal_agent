@@ -52,7 +52,7 @@ export function Field({ label, hint, error, className, children }: FieldProps) {
 }
 
 /** Campo de texto de uma linha com o estilo do Design System (aceita todas as props de <input>). */
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input className={cx('ds-input', className)} {...rest} />
 }
 

@@ -616,9 +616,21 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - `OcclusionCanvas`: arrastar no vazio desenha (retângulo ou elipse), arrastar uma máscara move, tocar seleciona, o ponto do canto redimensiona. Pelo teclado: botão de adicionar no centro, setas movem, Shift+setas redimensionam, Delete remove. Polígono, rótulo e máscara girada do Anki se movem, mas não mudam de tamanho.
 - `core/occlusion.ts` tem as regras puras: geometria, grupos, junção de versões, envio e desenho no estudo. Um grupo só de máscaras novas em nota existente vai em dois `PATCH` (a primeira ganha o número; as outras o reusam), e um Desfazer reverte os dois.
 - `occlusionDrafts.ts` é a única fonte do que está na tela (memória e `sessionStorage`), então Desfazer e envio de imagem valem com o editor fechado. Ao recarregar depois de um 409, vale o que a pessoa mudou em cada máscara; o resto vem do servidor.
+- O Salvar é uma barra fixa em qualquer largura. Com um aviso dentro (como o 409), ela volta ao fluxo e a tela rola até o aviso, sem cobrir Agrupar e Remover. Um rótulo maior que a imagem termina na borda dela.
 - Cada ação no desenho entra no `undo.ts`. Desenhar e ajustar não mostram aviso (botão do topo e Ctrl+Z); as outras mostram.
 - No estudo, `template()` tira o código das máscaras do campo e `drawOcclusion` põe as máscaras sobre a imagem no HTML do iframe, sem script. Para modelos importados, o script e o canvas do Anki saem. Máscara que não dá para desenhar vira um aviso no card.
 - `fileName` decodifica `%XX` em nomes de imagem, como o servidor; nomes de áudio usam `soundName`, sem decodificar.
+
+**Buscar cards (`BrowserScreen`, spec 089 T043)**
+
+- Rota `/kurisu/cards/navegar?q=<busca>` (Baralhos ou Ctrl+K). O editor abre por cima (`?editar=<nota>`); ao fechar, a seleção e a posição da lista continuam.
+- `core/searchQuery.ts` tem as regras puras: `problem` segura a busca pela metade antes do servidor, `suggest` completa o termo do cursor e `setTerm`/`valueOf` ligam a busca aos Filtros. Uma recusa (400) aparece sob o campo e a lista anterior fica.
+- `useBrowser.ts` busca páginas de 100 conforme a rolagem e desenha só as linhas visíveis (altura fixa `ROW`, a mesma de `.kc-hit`).
+- `useBrowser` devolve `stale` enquanto as linhas na tela não são da busca atual (carregando, falha ou recusa). Elas continuam visíveis, mas não podem ser marcadas.
+- Trocar a busca ou o modo limpa a seleção e descarta a resposta de um "Selecionar todos" em andamento. Depois de cada mudança ou Desfazer, sai da seleção o que não está mais na busca.
+- Cada item escolhido guarda os cards dele que bateram com a busca, e a ação vai sempre por `card_ids`. Em Notas, os outros cards da nota não são movidos nem suspensos; Etiquetas e Apagar valem para a nota inteira.
+- `BulkModal` mostra o alcance antes de gravar. Mover, Etiquetas, Suspender e Reativar são um pedido só em `/browser/bulk` (a nova tentativa repete o `client_op_id`). **Bandeira e Apagar não existem em `/browser/bulk`**: vão item por item, até 200 por vez. O que falhou fica na janela para tentar de novo, e o que deu certo já tem Desfazer. O aviso conta só o que o servidor confirmou, e as tentativas da mesma janela somam em um só Desfazer.
+- No `undo.ts`, `bulk` guarda a revisão da ação inteira; `flags` e `deleted`, um valor por item. `lostBulk` e `lostNotes` são pedidos cuja resposta se perdeu: entram no histórico na hora (fechar a janela não tira o Desfazer), e desfazer repete o pedido para obter a revisão. No Desfazer item por item, o que mudou em outro lugar não prende os demais.
 
 **Propostas da Kurisu (`ProposalsScreen` e `ProposalDiffModal`, spec 089 T036)**
 

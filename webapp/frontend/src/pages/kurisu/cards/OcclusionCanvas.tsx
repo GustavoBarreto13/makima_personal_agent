@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { boxOf, canResize, cardNumbers, labelSize, moved, placement, resized, shaped, type Drawn, type Shape } from './core/occlusion'
+import { boxOf, canResize, cardNumbers, labelRoom, labelSize, moved, placement, resized, shaped, type Drawn, type Shape } from './core/occlusion'
 
 const TAP = 4 // px: menos que isto é um toque, não um arrasto
 const SMALLEST = 10 // px: um risco fino não vira máscara
@@ -97,7 +97,7 @@ export function OcclusionCanvas({ src, masks, shape, disabled, selected, onSelec
         const box = boxOf(m)
         const clip = m.shape === 'polygon' ? `polygon(${m.points!.map(([x, y]) => `${(x - box.left) / (box.width || 1) * 100}% ${(y - box.top) / (box.height || 1) * 100}%`).join(',')})` : undefined
         return <button type="button" key={m.key} className="kc-mask" data-key={m.key} data-shape={m.shape} aria-pressed={on}
-          aria-label={number ? `Máscara ${number}, ${shapes[m.shape]}` : 'Rótulo: ' + m.text} style={{ ...placement(m), ...m.shape === 'text' && { fontSize: labelSize(m) } }}
+          aria-label={number ? `Máscara ${number}, ${shapes[m.shape]}` : 'Rótulo: ' + m.text} style={{ ...placement(m), ...m.shape === 'text' && { fontSize: labelSize(m), maxWidth: labelRoom(m) } }}
           onClick={e => { if (!e.detail && !disabled) toggle(m.key) }} /* teclado e leitor de tela; o toque chega por onPointerUp */
           onKeyDown={e => keydown(e, m.key)} onKeyUp={settle} onBlur={settle}>
           {number ? <><i style={{ clipPath: clip }} /><b>{number}</b></> : m.text}

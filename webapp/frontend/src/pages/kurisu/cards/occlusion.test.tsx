@@ -221,3 +221,23 @@ it('no estudo, a máscara é desenhada na frente e revelada no verso, sem o cód
   expect(card.htmlFront + card.htmlBack).not.toContain('image-occlusion:')
   expect(card.images).toEqual(['mapa.png'])
 })
+
+it('rótulo longo cabe na imagem, e girado segue a imagem sem limite próprio', async () => {
+  const label = (text: string, extra = {}) => ({ shape: 'text' as const, left: 0.6, top: 0.1, text, extra })
+  server.occlusion!.masks.push(label('Um rótulo bem comprido') as never, label('Girado', { angle: 90 }) as never)
+  open('/kurisu/cards/nota/11')
+  await canvas()
+  expect(screen.getByRole('button', { name: 'Rótulo: Um rótulo bem comprido' }).style.maxWidth).toBe('40%')
+  expect(screen.getByRole('button', { name: 'Rótulo: Girado' }).style.maxWidth).toBe('')
+})
+
+it('409: leva a tela até o aviso, que não fica preso por cima das ações', async () => {
+  const seen = vi.spyOn(Element.prototype, 'scrollIntoView')
+  open('/kurisu/cards/nota/11')
+  await drag(await canvas(), [300, 300], [340, 340])
+  number({ mode: 'hide_all', masks: [mask(1, 0.1)] })
+  seen.mockClear()
+  press('Salvar')
+  const alert = await screen.findByRole('alert')
+  expect(seen.mock.contexts).toContain(alert)
+})
