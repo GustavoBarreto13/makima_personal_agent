@@ -77,8 +77,8 @@
 .kc-saving:empty {position:absolute}
 .kc-actions small {display:block;font-weight:400;margin-top:var(--ds-space-1)}
 .kc-particles {pointer-events:none;position:fixed;inset:0;width:100%;height:100%;z-index:var(--ds-z-toast);color:var(--ds-star-deep)}
-.kc-finish {margin:auto;text-align:center}
-.kc-finish svg {color:var(--ds-success);animation:ds-checkpop var(--ds-dur-medium) var(--ds-ease-out)}
+.kc-finish {margin:auto;display:grid;justify-items:center;text-align:center}
+.kc-finish>svg {color:var(--ds-success);animation:ds-checkpop var(--ds-dur-medium) var(--ds-ease-out)}
 .kc-finish .ds-btn {margin:var(--ds-space-2)}
 /* ── editor de notas ── */
 .kc-write {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr);align-items:start}
