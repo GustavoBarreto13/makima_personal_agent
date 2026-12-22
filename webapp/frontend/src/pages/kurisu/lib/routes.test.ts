@@ -61,6 +61,11 @@ describe('rotas do Caderno', () => {
     const browse: Route = { view: 'cards', filter: { kind: 'all' }, browse: true }
     expect(hashFor(browse)).toBe('cards/navegar')
     expect(roundTrip(browse)).toEqual(browse)
+    for (const page of ['estatisticas', 'manutencao'] as const) {
+      const r: Route = { view: 'cards', filter: { kind: 'all' }, cardsPage: page }
+      expect(hashFor(r)).toBe('cards/' + page)
+      expect(roundTrip(r)).toEqual(r)
+    }
     expect(routeFromHash('#cards/nota/abc')).toEqual({ view: 'cards', filter: { kind: 'all' } })
   })
 

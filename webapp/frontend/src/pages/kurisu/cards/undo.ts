@@ -1,8 +1,8 @@
 // Histórico único do Desfazer dos flashcards: respostas da revisão e ações do editor, na ordem em que aconteceram.
 import { useSyncExternalStore } from 'react'
-import { dismissToast, toast } from '../../../design'
+import { dismissToast, pluralize, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
-import { cardsApi, type BulkBody, type FilteredCall, type Proposal, type ProposalAction, type Structure } from './api/cardsApi'
+import { cardsApi, type BulkBody, type CareCall, type FilteredCall, type Proposal, type ProposalAction, type Structure } from './api/cardsApi'
 import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 import { mergeForm, readOcclusion, sameForm, writeOcclusion, type OcclusionForm } from './occlusionDrafts'
@@ -23,6 +23,7 @@ const labels = {
   bulk_move: 'Desfazer mudança', bulk_tags: 'Desfazer etiquetas', bulk_suspend: 'Desfazer suspensão', bulk_resume: 'Desfazer reativação',
   bulk_flag: 'Desfazer bandeiras', bulk_delete: 'Desfazer exclusão',
   filtered_create: 'Desfazer criação', filtered_rebuild: 'Desfazer reconstrução', filtered_empty: 'Desfazer esvaziar', filtered_delete: 'Desfazer exclusão',
+  care_fix: 'Desfazer correção', care_clean: 'Desfazer limpeza',
   mask_mode: 'Desfazer modo', mask_image: 'Desfazer imagem',
 }
 /** Gravação em modelo, preset ou baralho. Um preset criado não tem revisão: desfazer é apagá-lo. */
@@ -46,9 +47,11 @@ export interface Action {
   // Oclusão de imagem: o editor antes e depois da ação. `base` é o que estava salvo.
   occlusion?: { slot: number; before: OcclusionForm; after: OcclusionForm; base: OcclusionForm }
   bulk?: number // ação em massa que o servidor desfaz de uma vez
+  care?: number // correção ou limpeza da coleção
   // Pedidos cuja resposta se perdeu: podem ter sido gravados. Repetir o mesmo pedido devolve a revisão a desfazer.
   lostBulk?: BulkBody
   lostDeck?: FilteredCall
+  lostCare?: CareCall
   proposal?: string // lote de melhorias que mudou de estado
   release?: number[] // cards a devolver à fila (enterrar e suspender)
   block?: { id: string; done: number } // bloco de revisão e o progresso dele no momento da ação
@@ -122,6 +125,9 @@ function show(text: string, action: Action) {
 
 /** A ação ainda está no histórico? */
 export const canUndo = (action: Action) => state.history.includes(action)
+/** A tentativa anterior desta mesma correção ou limpeza que ficou sem resposta, se ainda dá para desfazer. */
+export const lostCare = (filenames?: string[]) =>
+  state.history.findLast(a => a.lostCare && a.lostCare.filenames?.join('\n') === filenames?.join('\n'))
 /**
  * Guarda a ação no histórico e oferece o Desfazer. `quiet` deixa só o botão da tela e o Ctrl+Z, sem aviso.
  * `replaces` é a versão anterior da mesma ação, de uma tentativa incompleta: um só Desfazer cobre as duas.
@@ -236,7 +242,8 @@ function revertOcclusion({ kind, occlusion }: Action) {
   writeOcclusion(slot, { form, base: now?.base ?? base, pending: now?.pending ?? [] })
 }
 
-async function revert(action: Action) {
+/** Devolve um aviso quando parte da ação não pôde voltar. */
+async function revert(action: Action): Promise<string | undefined> {
   const { kind, revisions, pin, review, flag, release, draft, noteId, proposal, steps, model } = action
   const route = routes[kind]
   if (proposal && route) await revertProposal(proposal, route)
@@ -258,6 +265,11 @@ async function revert(action: Action) {
   if (action.lostDeck) {
     const { revision_id } = await cardsApi.filtered(action.lostDeck)
     if (revision_id) await cardsApi.undoStructure('decks', revision_id)
+  }
+  const care = action.care ?? (action.lostCare && (await cardsApi.care(action.lostCare)).revision_id)
+  if (care) {
+    const { kept } = await cardsApi.undoCare(care)
+    if (kept) return `Desfeito. ${pluralize(kept, 'item mudou depois e ficou como está', 'itens mudaram depois e ficaram como estão')}.`
   }
 }
 
@@ -311,7 +323,8 @@ export async function undo(action = state.history.at(-1)) {
     const stash = text && typed(action)
     const found = revertMedia(action)
     let failure: ApiError | undefined // recusa definitiva; vazio quando a ação foi desfeita
-    try { await track(revert(action)) } catch (err) {
+    let note: string | undefined
+    try { note = await track(revert(action)) } catch (err) {
       // A ação segue no histórico, e o aviso oferece a nova tentativa mesmo para quem já saiu da tela.
       if (!isFinal(err)) return show('Não foi possível desfazer. Tente novamente.', action)
       failure = err
@@ -323,10 +336,10 @@ export async function undo(action = state.history.at(-1)) {
       if (action.review && failure.status === 409) forgetReviews(action.review.card_id)
       toast(refusal(action, failure))
     } else {
-      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.steps || action.kind.startsWith('bulk_') || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
+      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.steps || action.kind.startsWith('bulk_') || action.kind.startsWith('care_') || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
       if (stash) keep(stash, action)
       else if (!found) toast('Essa mídia já não estava no campo. Nada mudou.')
-      else toast(!text ? 'Desfeito.' : action.occlusion ? 'Desfeito. O desenho está no editor.' : 'Desfeito. O texto está no editor.')
+      else toast(note ?? (!text ? 'Desfeito.' : action.occlusion ? 'Desfeito. O desenho está no editor.' : 'Desfeito. O texto está no editor.'))
     }
     await Promise.all([...listeners].map(run => run(action, !!failure)))
   })

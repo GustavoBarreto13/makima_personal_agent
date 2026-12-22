@@ -639,6 +639,13 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - As quatro ações passam por `cardsApi.filtered(FilteredCall)` e entram no `undo.ts` como passo de baralho (`/decks/undo`). Sem resposta, `lostDeck` guarda o pedido: repetir devolve a mesma revisão. Na criação, o nome sugerido congela entre as tentativas.
 - Na revisão, `item.reschedule === false` esconde os intervalos dos botões e mostra "Só treino".
 
+**Exportar, Verificar coleção e Estatísticas (spec 089 T045, T046 e T055)**
+
+- `ExportDialog` abre em Baralhos, em **Cuidar da coleção**. Sem baralho escolhido baixa a coleção (`.colpkg`); com um, Anki, CSV ou JSON. `cardsApi.exportFile` lê o nome em `Content-Disposition` e as mídias que faltaram em `X-Export-Warnings`. Fechar a janela cancela o download.
+- `MaintenanceScreen` (`/kurisu/cards/manutencao`): abrir só lê. Corrigir e Limpar pedem confirmação, e a limpeza envia os nomes que estavam na tela. As duas entram no `undo.ts` como `care` (`/maintenance/undo`); itens que mudaram depois ficam como estão, e o aviso diz quantos. Resposta perdida vira `lostCare` no histórico: Desfazer ou aprovar de novo repete o mesmo `client_op_id`.
+- `CardsStatsScreen` (`/kurisu/cards/estatisticas`): `core/stats.ts` converte `GET /stats` para o `StatsPage` do DS com `compare={false}`. Sem sequências, recordes ou comparação com o ano anterior. Só o ano atual: o calendário cobre 365 dias, e o anterior viria pela metade. Próximas revisões e detalhes ficam recolhidos.
+- No DS, `StatsPage` ganhou `compare` e `Distribution` ganhou `label`, `text` e `max`.
+
 **Propostas da Kurisu (`ProposalsScreen` e `ProposalDiffModal`, spec 089 T036)**
 
 - Rota `/kurisu/cards/propostas`. As propostas nascem no chat (tools MCP); a tela só lê e decide.

@@ -1,4 +1,4 @@
-.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser {
+.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-stats {
   --ds-accent:var(--ds-star-deep);
   --ds-accent-deep:var(--ds-star-deep);
   color:var(--ds-ink-1);
@@ -162,9 +162,9 @@
 .kc-bulk {position:sticky;bottom:0;z-index:var(--ds-z-topbar);justify-self:start;max-width:100%;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-2) var(--ds-space-3);box-shadow:var(--ds-shadow-lg)}
 .ds-sheet .kc-form h3 {font-size:var(--ds-text-md);font-weight:600;margin:0 0 var(--ds-space-2)}
 /* ── propostas da Kurisu ── */
-.kc-proposals h2,.kc-models h2 {font-size:var(--ds-text-xl);margin:0}
+:is(.kc-proposals,.kc-models,.kc-care) h2 {font-size:var(--ds-text-xl);margin:0}
 .kc-proposals h2:focus,.kc-diff:focus {outline:none}
-.kc-proposals h2+p,.kc-models h2+p {margin:var(--ds-space-1) 0 0;color:var(--ds-ink-2)}
+:is(.kc-proposals,.kc-models,.kc-care) h2+p {margin:var(--ds-space-1) 0 0;color:var(--ds-ink-2)}
 .kc-diff {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;color:var(--ds-ink-1)}
 .kc-diff p,.kc-diff h3,.kc-diff h4 {margin:0}
 .kc-diff small {color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
@@ -188,12 +188,24 @@
 .kc-code .cm-editor {height:auto;max-height:min(26rem,50vh)}
 .kc-code :is(.cm-content,.cm-gutter) {min-height:11rem}
 .kc-pick {width:auto;max-width:100%}
-:is(.kc-models,.kc-options) .kc-hint {margin:var(--ds-space-2) 0 0;color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
+:is(.kc-models,.kc-options,.kc-stats) .kc-hint {margin:var(--ds-space-2) 0 0;color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
 .kc-hint code {font-family:var(--ds-font-mono);margin-right:var(--ds-space-2);overflow-wrap:anywhere}
 .kc-parts {list-style:none;margin:0 0 var(--ds-space-3);padding:0;display:grid;gap:var(--ds-space-2)}
 .kc-parts li {display:flex;align-items:center;gap:var(--ds-space-1)}
 .kc-parts input {flex:1;min-width:0}
 .kc-more>.ds-field+.kc-links,.kc-more>.kc-choices+.ds-btn {margin-top:var(--ds-space-3)}
+.kc-care h3,.kc-stats .kc-form h3 {font-size:var(--ds-text-md);font-weight:700;margin:0}
+.kc-care .kc-form p {margin:0;color:var(--ds-ink-2)}
+.kc-care .kc-form>.ds-btn,.kc-stats .kc-form>.ds-seg {justify-self:start}
+.kc-care .kc-form>:not(:first-child):is(h3) {margin-top:var(--ds-space-3)}
+.kc-stats {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr)}
+.kc-stats>.ds-page {width:100%}
+.kc-stats .kc-hint {margin:0}
+.kc-stats .ds-field {flex:0 1 16rem}
+/* O texto de cada item explica o que muda: precisa aparecer inteiro antes de aprovar. */
+.kc-care .ds-lrow .ds-t b {white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.kc-stats .kc-more {display:block}
+.kc-stats .kc-more>.kc-form {margin-top:var(--ds-space-2)}
 .kc-options {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr)}
 .kc-options>.kc-hint {margin-top:calc(var(--ds-space-2) * -1)}
 .kc-options section {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr);border-top:1px solid var(--ds-line);padding-block:var(--ds-space-4)}
@@ -208,7 +220,7 @@
 @media (max-width:639px) {
   .kc-review.ds-page {gap:var(--ds-space-3);min-height:calc(100dvh - var(--ds-space-6) - var(--ds-safe-bottom,0px))}
   .ds-app:has(.kc-review) .ds-content {padding-bottom:var(--ds-safe-bottom,0px)}
-  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser) .ds-fab {display:none}
+  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser,.kc-care,.kc-stats) .ds-fab {display:none}
   .kc-sheet,.kc-glass {padding:var(--ds-space-3)}
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
@@ -218,7 +230,7 @@
   .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}
   .kc-fieldtools .ds-iconbtn {width:44px;height:44px}
   /* Nestas telas o aviso desce do topo: embaixo ele cobriria o Salvar e o Aprovar. */
-  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
+  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
   /* Salvar fica sempre à mão, acima da barra inferior. */
   .kc-bulk {justify-self:stretch}
   .kc-bulk .ds-btn {flex:1;padding-inline:var(--ds-space-1)}

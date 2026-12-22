@@ -25,6 +25,8 @@ export interface Route {
   models?: 'list' | number
   /** Navegador de cards (#cards/navegar). */
   browse?: true
+  /** Telas de apoio dos cards (#cards/estatisticas e #cards/manutencao). */
+  cardsPage?: 'estatisticas' | 'manutencao'
 }
 
 export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo', cards: 'cards' }
@@ -46,6 +48,7 @@ export function routeFromHash(hash: string): Route {
     }
     if (a === 'propostas') return { ...base, proposals: true }
     if (a === 'navegar') return { ...base, browse: true }
+    if (a === 'estatisticas' || a === 'manutencao') return { ...base, cardsPage: a }
     if (a === 'modelos') {
       const id = Number(rest[0])
       return { ...base, models: Number.isSafeInteger(id) && id > 0 ? id : 'list' }
@@ -79,6 +82,7 @@ export function hashFor(route: Route): string {
   if (route.view === 'cards') {
     if (route.proposals) return 'cards/propostas'
     if (route.browse) return 'cards/navegar'
+    if (route.cardsPage) return 'cards/' + route.cardsPage
     if (route.models) return route.models === 'list' ? 'cards/modelos' : 'cards/modelos/' + route.models
     if (route.editor) return route.editor === 'new' ? 'cards/novo' : 'cards/nota/' + route.editor
     if (route.review === 'low_energy') return 'cards/leve'

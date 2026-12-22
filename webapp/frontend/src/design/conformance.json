@@ -432,7 +432,7 @@
     "kurisu": {
       "status": "migrating",
       "dir": "src/pages/kurisu",
-      "surfaces": ["inicio", "notas", "lixeira", "estatisticas", "grafo", "cards", "cards/leve", "cards/revisar", "cards/novo", "cards/nota", "cards/propostas", "cards/modelos", "cards/navegar"],
+      "surfaces": ["inicio", "notas", "lixeira", "estatisticas", "grafo", "cards", "cards/leve", "cards/revisar", "cards/novo", "cards/nota", "cards/propostas", "cards/modelos", "cards/navegar", "cards/estatisticas", "cards/manutencao"],
       "shell": "src/pages/kurisu/KurisuShell.tsx",
       "graph": { "modes": ["all", "notes", "tags"], "keyboard": true, "touch": true, "fullscreen": true, "settings": true, "folderFilter": "server" },
       "art": "default",

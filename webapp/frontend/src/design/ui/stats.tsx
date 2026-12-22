@@ -53,15 +53,15 @@ export function DeltaBadge({ current, previous, absolute, previousLabel }: { cur
   )
 }
 
-/** Grade dos números principais da página de estatísticas. */
-export function KpiGrid({ kpis, previousLabel }: { kpis: StatsKpi[]; previousLabel: string }) {
+/** Grade dos números principais da página de estatísticas. Sem `previousLabel`, não há selo de variação. */
+export function KpiGrid({ kpis, previousLabel }: { kpis: StatsKpi[]; previousLabel?: string }) {
   return (
     <div className="ds-kpis">
       {kpis.map((k) => (
         <div key={k.key} className="ds-kpi ds-card">
           <span className="ds-mono">{k.label}</span>
           <span className="ds-v">{k.prefix && <small>{k.prefix}</small>}<CountUp value={k.value} decimals={k.decimals ?? 0} />{k.unit && <small>{k.unit}</small>}</span>
-          <DeltaBadge current={k.value} previous={k.prev} absolute={k.absoluteDelta} previousLabel={previousLabel} />
+          {previousLabel && <DeltaBadge current={k.value} previous={k.prev} absolute={k.absoluteDelta} previousLabel={previousLabel} />}
         </div>
       ))}
     </div>
@@ -140,16 +140,18 @@ export function BarSeries({ monthly, unit, decimals = 0, label }: { monthly: Mon
 
 // ── Distribuição de notas (0.5 a 5, sem perder valores) ──────────────────────
 
-/** Distribuição de valores em faixas (histograma simples). */
-export function Distribution({ buckets }: { buckets: { value: number; count: number }[] }) {
-  const max = Math.max(...buckets.map((b) => b.count), 1)
+/** Faixa do histograma: nota em estrelas ou, com `label`, um rótulo próprio. `text` troca a contagem à direita. */
+export interface DistributionRow { value: number; count: number; label?: string; text?: string }
+
+/** Distribuição de valores em faixas (histograma simples). `max` fixa a escala (ex.: 100 para percentuais). */
+export function Distribution({ buckets, max = Math.max(...buckets.map((b) => b.count), 1) }: { buckets: DistributionRow[]; max?: number }) {
   return (
-    <div className="ds-dist">
+    <div className={cx('ds-dist', buckets.some((b) => b.label) && 'ds-labeled')}>
       {buckets.map((b) => (
         <div key={b.value} className="ds-drow">
-          <Stars value={b.value} />
+          {b.label ? <span>{b.label}</span> : <Stars value={b.value} />}
           <div className="ds-bar"><i style={{ width: `${(b.count / max) * 100}%` }} /></div>
-          <b>{b.count}</b>
+          <b>{b.text ?? b.count}</b>
         </div>
       ))}
     </div>
@@ -233,6 +235,8 @@ export interface StatsPageProps {
   momentsClass?: string
   /** Estado vazio do período. */
   emptyHint?: string
+  /** Compara com o ano anterior (padrão). `false` tira os selos de variação, para telas sem cobrança. */
+  compare?: boolean
   /** Título do mapa de calor (padrão "Dias com registro"; finanças: "Dias com gasto"). */
   heatmapTitle?: string
   /** Título da série mensal (padrão "Ritmo por mês"). */
@@ -240,10 +244,10 @@ export interface StatsPageProps {
 }
 
 /** Unidades da série mensal que são contagens inteiras (as demais mostram uma casa decimal). */
-const INTEGER_UNITS = new Set(['treinos', 'R$', 'sessões', 'filmes', 'interações', 'notas'])
+const INTEGER_UNITS = new Set(['treinos', 'R$', 'sessões', 'filmes', 'interações', 'notas', 'respostas'])
 
 /** Página de estatísticas padrão de todo agente: hero, KPIs, mapa de calor, barras, rankings e recordes. */
-export function StatsPage({ payload, hero, afterHero, heatMarkLabel, minYear, maxYear, onYear, today, heatThresholds, formatDaily, metrics, metric, onMetric, ratings, renderMoment, momentsClass = 'ds-grid', emptyHint, heatmapTitle = 'Dias com registro', monthlyTitle = 'Ritmo por mês' }: StatsPageProps) {
+export function StatsPage({ payload, hero, afterHero, heatMarkLabel, minYear, maxYear, onYear, today, heatThresholds, formatDaily, metrics, metric, onMetric, ratings, renderMoment, momentsClass = 'ds-grid', emptyHint, heatmapTitle = 'Dias com registro', monthlyTitle = 'Ritmo por mês', compare = true }: StatsPageProps) {
   const year = payload?.period.year ?? maxYear
   const nav = <YearNav year={year} min={minYear} max={maxYear} onChange={onYear} />
   if (!payload || payload.kpis.every((k) => !k.value)) {
@@ -258,10 +262,10 @@ export function StatsPage({ payload, hero, afterHero, heatMarkLabel, minYear, ma
   const dist = ratings ? ratingDistribution(ratings) : payload.distribution.map((d) => ({ value: Number(d.bucket), count: d.count }))
   return (
     <Page wide>
-      <div className="ds-row-between">{nav}<span className="ds-mono">Compara com o mesmo período de {prevLabel}</span></div>
+      <div className="ds-row-between">{nav}{compare && <span className="ds-mono">Compara com o mesmo período de {prevLabel}</span>}</div>
       <Hero compact={hero.compact ?? true} eyebrow={hero.eyebrow} eyebrowIcon="trophy" title={hero.title ?? `${payload.period.label}`} meta={hero.summary} />
       {afterHero}
-      <KpiGrid kpis={payload.kpis} previousLabel={prevLabel} />
+      <KpiGrid kpis={payload.kpis} previousLabel={compare ? prevLabel : undefined} />
       <section className="ds-panel ds-card" aria-labelledby="ds-hm-t">
         <h3 id="ds-hm-t">{heatmapTitle}</h3>
         <Heatmap year={year} daily={payload.daily} today={today} thresholds={heatThresholds} formatValue={formatDaily} markLabel={heatMarkLabel} />

@@ -201,6 +201,9 @@ correção (causa dos bugs antigos): datas sempre em `America/Sao_Paulo` (nunca 
 pelo ano; sequências em **dias corridos** (a atual vale até ontem); percentuais formatados num
 lugar só (`fmtPercent` recebe a **fração**); contagens de itens **distintos**, não sessões.
 
+Em telas sem comparação, `compare={false}` tira os selos de variação e a menção ao ano anterior. `Distribution` aceita `label` e
+`text` por faixa (no lugar das estrelas e da contagem) e `max` para fixar a escala.
+
 **Métricas mínimas por domínio** (toda feature nova declara o que acrescenta à `StatsPage`):
 
 | Agente | Métricas |

@@ -4,6 +4,7 @@ import { Button, EmptyState, ErrorState, Hero, IconButton, LoadingState, Page, c
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck } from './api/cardsApi'
 import { DeckPresetModal } from './DeckPresetModal'
+import { ExportDialog } from './ExportDialog'
 import { FilteredDeckModal } from './FilteredDeckModal'
 import { ImportDialog } from './ImportDialog'
 import { useUndo } from './undo'
@@ -54,6 +55,7 @@ export default function DecksScreen() {
   const [dialog, setDialog] = useState(false)
   const [options, setOptions] = useState<Deck>()
   const [custom, setCustom] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
   // Desfazer pelo aviso muda as contagens: a lista recarrega sem piscar.
   const { last, undone } = useUndo()
@@ -104,10 +106,15 @@ export default function DecksScreen() {
       <div className="kc-links"><Button variant="ghost" icon="filter" onClick={() => setCustom(true)}>Estudo personalizado</Button>
         <Button variant="ghost" icon="search" onClick={() => go('/kurisu/cards/navegar')}>Buscar cards</Button>
         <Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button>
-        <Button variant="ghost" icon="template" onClick={() => go('/kurisu/cards/modelos')}>Modelos de card</Button></div>
+        <Button variant="ghost" icon="stats" onClick={() => go('/kurisu/cards/estatisticas')}>Estatísticas</Button></div>
+      <details className="kc-more"><summary>Cuidar da coleção</summary><div className="kc-links">
+        <Button variant="ghost" icon="template" onClick={() => go('/kurisu/cards/modelos')}>Modelos de card</Button>
+        <Button variant="ghost" icon="download" onClick={() => setExporting(true)}>Exportar</Button>
+        <Button variant="ghost" icon="check" onClick={() => go('/kurisu/cards/manutencao')}>Verificar coleção</Button></div></details>
     </>}
     {options && !options.is_filtered && <DeckPresetModal deck={options} onClose={() => setOptions(undefined)} onSaved={changed} />}
     {(custom || options?.is_filtered) && <FilteredDeckModal deck={options} decks={decks} onClose={() => { setCustom(false); setOptions(undefined) }} onDone={changed} />}
+    {exporting && <ExportDialog decks={decks} onClose={() => setExporting(false)} />}
     {dialog && <ImportDialog decks={decks} onClose={() => setDialog(false)} onImported={() => { setDialog(false); retry() }} />}
   </div></Page>
 }

@@ -9,7 +9,7 @@ import { axe } from 'vitest-axe'
 import { mockLayoutApis, mockMatchMedia, setMockWidth, stripIds } from '../test-utils'
 import {
   AppShell, BackToMakima, Button, ConfirmHost, DataTable, DatePicker, EmptyState, ErrorState, Field, Heatmap, Input, LoadingState, ListPicker, MediaCard, Modal, PersonPicker,
-  QuickCapture, RateInput, Stars, StatsPage, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type PersonOption, type StatsPayload,
+  QuickCapture, RateInput, Stars, StatsPage, Distribution, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type PersonOption, type StatsPayload,
 } from '../index'
 import { __resetToasts } from '../headless/toast'
 
@@ -385,6 +385,18 @@ describe('StatsPage', () => {
     const headings = [...container.querySelectorAll('h3')].map((h) => h.textContent)
     expect(headings.indexOf('Dias com registro')).toBeLessThan(headings.indexOf('Ritmo por mês'))
     expect(headings.indexOf('Ritmo por mês')).toBeLessThan(headings.indexOf('Tipos'))
+  })
+  it('sem comparação: nenhum selo de variação nem menção ao ano anterior', () => {
+    const { container } = render(<StatsPage compare={false} payload={payload} hero={{ eyebrow: 'x', summary: null }} minYear={2025} maxYear={2026} onYear={() => {}} />)
+    expect(container.querySelector('.ds-delta')).toBeNull()
+    expect(screen.queryByText(/Compara com/)).toBeNull()
+  })
+  it('distribuição com rótulo próprio não usa estrelas', () => {
+    const { container } = render(<Distribution max={100} buckets={[{ value: 1, count: 50, label: 'Maduros', text: '50% de 8' }]} />)
+    expect(screen.getByText('Maduros')).toBeTruthy()
+    expect(screen.getByText('50% de 8')).toBeTruthy()
+    expect(container.querySelector<HTMLElement>('.ds-bar i')!.style.width).toBe('50%')
+    expect(container.querySelector('.ds-stars')).toBeNull()
   })
   it('seletor de ano respeita os limites e muda o período', async () => {
     const onYear = vi.fn()

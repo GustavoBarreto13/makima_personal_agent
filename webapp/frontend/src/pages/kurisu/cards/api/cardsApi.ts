@@ -3,6 +3,7 @@ import type { Change } from '../core/diff'
 import type { Mask, Occlusion, OcclusionMode } from '../core/occlusion'
 import type { ModelChanges } from '../core/models'
 import type { Preset, PresetValues } from '../core/presets'
+import { attachmentName } from '../core/download'
 import fontUrl from '../../../../design/cards-jp.woff2?url'
 
 const root = '/api/kurisu/cards'
@@ -161,6 +162,27 @@ export type FilteredChanges = { query?: string; limit?: number; reschedule?: boo
 export type FilteredCall = { do: 'create'; body: NewFiltered } | { do: 'rebuild'; id: number; changes: FilteredChanges } | { do: 'empty' | 'delete'; id: number }
 /** `cards`: quantos estão no baralho. `returned`: quantos voltaram à origem. `revision_id` null: nada mudou. */
 export type FilteredDone = { duplicate: boolean; revision_id: number | null; cards?: number; returned?: number }
+/** Manutenção da coleção: com `filenames`, limpa essas mídias; sem, corrige cards e notas. */
+export interface CareCall { filenames?: string[]; client_op_id: string }
+/** `count`: quantos itens mudaram. `revision_id` null: nada mudou. */
+export interface CareDone { count: number; revision_id: number | null; duplicate: boolean }
+export type ExportFormat = 'apkg' | 'csv' | 'json'
+/** Sem `deckId`, a coleção inteira. O agendamento só existe nos pacotes do Anki. */
+export type ExportRequest = { scheduling: boolean; deckId?: undefined } | { scheduling: boolean; deckId: number; format: ExportFormat }
+/** `message` já vem pronto para a pessoa e diz o que a correção faz. `ids` traz no máximo 100. */
+export type Issue = { code: string; message: string; count: number; ids: number[] }
+export type MediaCheck = { orphans: { filename: string; size_bytes: number; kind: string }[]; missing: { filename: string }[] }
+type Rate = { total: number; passed: number; rate: number | null }
+type Buckets = { label: string; count: number }[]
+export interface CardsStats {
+  true_retention: Record<'today' | 'week' | 'month' | 'year', Record<'young' | 'mature' | 'all', Rate>>
+  desired_retention: number
+  future_due: { daily: number[]; next_7: number; next_30: number; next_90: number } // daily[0] é hoje, com o acumulado
+  maturity: Record<'new' | 'learning' | 'young' | 'mature' | 'suspended', number>
+  distributions: { stability: Buckets; difficulty: Buckets }
+  hours: { by_hour: { hour: number; total: number; rate: number | null }[]; best_hour: number | null }
+  calendar: { date: string; count: number }[] // só dias com estudo, em ordem, nos últimos 365
+}
 export type Log = { reviewed_at: string; rating: number; interval_days?: number }
 
 const found = ({ q, mode, sort, order }: BrowserQuery, more: Record<string, string>) => root + '/browser?' + new URLSearchParams({ q, mode, sort, order, ...more })
@@ -240,6 +262,30 @@ export const cardsApi = {
   // Aprovada, devolve revision_id (null: nada mudou). Repetir o mesmo client_op_id não aplica duas vezes.
   bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; avisos?: string[] }> => api.post(root + '/browser/bulk', body),
   undoBulk: (revision_id: number) => api.post(root + '/browser/bulk/undo', { revision_id }),
+  stats: (deckId?: number) => api.get<CardsStats>(root + '/stats' + (deckId ? '?deck_id=' + deckId : '')),
+  // `missing`: quantas mídias citadas o servidor não encontrou.
+  exportFile: async (request: ExportRequest, signal: AbortSignal) => {
+    const extension = request.deckId ? request.format : 'colpkg'
+    const path = '/export/' + (request.deckId ?? 'collection') + '.' + extension + (extension.endsWith('pkg') ? '?scheduling=' + request.scheduling : '')
+    const res = await authFetch(root + path, { signal })
+    if (!res.ok) throw await errorFromResponse(res)
+    return { blob: await res.blob(), name: attachmentName(res.headers.get('Content-Disposition')) ?? 'flashcards.' + extension,
+      missing: Number(res.headers.get('X-Export-Warnings')) || 0 }
+  },
+  checkDatabase: () => api.get<{ issues: Issue[] }>(root + '/maintenance/database'),
+  checkMedia: () => api.get<MediaCheck>(root + '/maintenance/media'),
+  // Chame só depois da aprovação da pessoa. `revision_id` null: nada mudou.
+  // Repetir o mesmo client_op_id devolve a resposta original com `duplicate: true`, sem aplicar de novo.
+  care: async ({ filenames, client_op_id }: CareCall): Promise<CareDone> => {
+    if (!filenames) {
+      const { fixed, ...rest } = await api.post<Omit<CareDone, 'count'> & { fixed: number }>(root + '/maintenance/database/fix', { approved: true, client_op_id })
+      return { ...rest, count: fixed }
+    }
+    const { removed, ...rest } = await api.post<Omit<CareDone, 'count'> & { removed: number }>(root + '/maintenance/media/cleanup', { approved: true, filenames, client_op_id })
+    return { ...rest, count: removed }
+  },
+  // `kept`: itens que mudaram depois e ficaram como estão.
+  undoCare: (revision_id: number) => api.post<{ duplicate: boolean; kept: number }>(root + '/maintenance/undo', { revision_id }),
   config: () => api.get<{ config: Preferences }>(root + '/config'),
   configure: (changes: Partial<Preferences>) => api.patch(root + '/config', changes),
   queue: (mode: Mode, deckId?: number, limit = 10) => {
