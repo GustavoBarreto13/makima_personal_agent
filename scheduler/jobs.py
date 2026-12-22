@@ -544,7 +544,8 @@ def run_violet_future_letters() -> None:
     """Executa o aviso das cartas para o futuro da Violet que chegaram hoje.
 
     Roda `scripts/send_violet_letters.py` num subprocesso (mesmo padrão dos outros avisos).
-    Não haver carta é sucesso; sobrar carta sem entregar é falha.
+    Não haver carta é sucesso. Só é falha sobrar carta sem aviso nenhum: se o aviso já está na
+    Central e apenas os canais falharam, o script registra no log e sai com 0.
 
     Raises:
         RuntimeError: Se o script falhar (código de saída ≠ 0).

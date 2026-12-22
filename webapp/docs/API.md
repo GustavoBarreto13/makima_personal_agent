@@ -407,9 +407,14 @@ Spec 076 (Violet no Design System) reescreveu o router.
 | `GET` | `/api/journal/letters` | Cartas de um dia. | `?page_id=` |
 | `GET` | `/api/journal/letters/all` | Todas as cartas (com `date`, `font`, pessoas). | `?status=&person_id=&q=&limit=&before=` |
 | `GET` | `/api/journal/letters/{id}` | Uma carta. | — |
-| `POST` | `/api/journal/letters` | Cria (rascunho ou lacrada) com fonte e pessoas. | `{page_id, recipient, body, title?, status?, person_ids?, font?}` |
-| `PATCH` | `/api/journal/letters/{id}` | Atualiza rascunho (`person_ids` regrava vínculos). | campos opcionais + `font` |
-| `POST` | `/api/journal/letters/{id}/seal` · `DELETE /letters/{id}` | Lacra · rasga. | — |
+| `POST` | `/api/journal/letters` | Cria (rascunho ou lacrada) com fonte e pessoas. `deliver_on` (depois de hoje) faz dela uma carta para o futuro. | `{page_id, recipient, body, title?, status?, person_ids?, font?, deliver_on?}` |
+| `PATCH` | `/api/journal/letters/{id}` | Atualiza rascunho (`person_ids` regrava vínculos). | campos opcionais + `font`, `deliver_on` (`null` tira a data; omitido mantém) |
+| `POST` | `/api/journal/letters/{id}/seal` · `DELETE /letters/{id}` | Lacra (400 se a data de entrega já passou) · rasga (reversível). | — |
+| `POST` | `/api/journal/letters/{id}/open` | Abre uma carta lacrada antes da data (não tem volta). | — |
+| `POST` | `/api/journal/letters/{id}/unseal` | Desfaz o lacre: só carta com data, até 10 minutos depois; volta a rascunho. | — |
+| `POST` | `/api/journal/letters/{id}/restore` | Desfaz o apagar. | — |
+
+As cartas trazem `deliver_on`, `opened_at` e `hidden`. Com `hidden: true` (lacrada, data no futuro, não aberta) o `body` vem vazio em todas as leituras e a busca `q` ignora o corpo.
 
 ### Não ditos
 

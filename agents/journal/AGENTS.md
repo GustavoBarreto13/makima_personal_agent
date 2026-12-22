@@ -38,16 +38,18 @@ journal_bullets      (kind, favorite, search_vec GENERATED; UNIQUE page_id+posit
 journal_mentions     (kind person|tag, value, person_id = id da Komi quando resolvida)
 journal_refs         (bullet_id, agent, entity_type, entity_id, label) — spec 076, base dos backlinks
 journal_emotions / journal_emotion_logs (+ distortions TEXT[] — rótulos de distorção cognitiva)
-journal_letters      (+ font NOT NULL DEFAULT 'normal')
+journal_letters      (+ font NOT NULL DEFAULT 'normal'; deliver_on, opened_at, delivered_at, deleted_at)
 journal_unsaid       ("Não ditos": recipient, body, reason nao_posso|nao_quero|nao_consigo, status kept|said|let_go, outcome_note)
 journal_values_assessments / _areas / _commitments / _checkins — Avaliação dos Valores
 ```
 
 Tabelas da Kurisu sobre o diário: `journal_counsel` (+ `essay_md`, `sources_json`, `digest_json`), `journal_weekly_reviews`, `journal_emotion_analyses`, `journal_tutor_*`.
 
-**"Dia com conteúdo"** = bullet não vazio, sonho não vazio, registro emocional, carta ou **não dito** (`journal_unsaid` com `page_id`) (`_HAS_CONTENT_SQL`). Só esses dias entram no Arquivo e no número do dia (#N), que é estável (não muda com a busca).
+**"Dia com conteúdo"** = bullet não vazio, sonho não vazio, registro emocional, carta (não apagada) ou **não dito** (`journal_unsaid` com `page_id`) (`_HAS_CONTENT_SQL`). Só esses dias entram no Arquivo e no número do dia (#N), que é estável (não muda com a busca).
 
-**Registros emocionais e cartas são ortogonais aos bullets** — não contam palavras nem a força. Carta lacrada é imutável (não se edita), mas pode ser apagada ("rasgar a carta"). `person_links` não tem FK para bullets/cartas: apagar remove os vínculos explicitamente.
+**Registros emocionais e cartas são ortogonais aos bullets** — não contam palavras nem a força. Carta lacrada é imutável (não se edita), mas pode ser apagada ("rasgar a carta"). `person_links` não tem FK para bullets/cartas: apagar um bullet remove os vínculos explicitamente; apagar uma carta só marca `deleted_at` e **mantém** os vínculos, para `restore_letter` trazer tudo de volta.
+
+**Carta para o futuro** (`deliver_on`): escondida = lacrada, data depois de hoje (America/Sao_Paulo) e não aberta. **Invariante:** o corpo não sai por nenhum caminho de leitura — toda consulta nova sobre `journal_letters` precisa filtrar `deleted_at IS NULL` e usar `_letter_hidden_sql` (única definição da regra). `open_letter` (abrir antes, sem volta) existe só na tela, não no MCP. `unseal_letter` desfaz o lacre de carta com data por 10 minutos. `deliver_due_letters` cria o aviso (job `violet_future_letters`, `scheduler/`). Testes: `tests/agents/test_violet_carta_futuro_db.py`.
 
 ---
 
@@ -69,7 +71,7 @@ Tabelas da Kurisu sobre o diário: `journal_counsel` (+ `essay_md`, `sources_jso
 
 ### Tools (agent/MCP)
 
-`toolset.py` expõe ao agente: `get_or_create_page`, `upsert_bullet`, `delete_bullet`, `list_heatmap`, `list_mentions`, `get_bullets_by_mention`, `search_bullets`, emoções (`list_emotions`, `create_emotion`, `list_emotion_logs`, `create/update/delete_emotion_log` (registro de pensamentos da TCC; `update_*` é parcial), `get_emotion_stats`), favoritos (`set_favorite`, `list_favorite_days`), cartas (`list/create/update/seal/delete_letter`; `seal_letter` lacra o rascunho e a torna imutável) e, na spec 082, `preparar_revisao_semanal`/`salvar_revisao_semanal` (o Hermes escreve a revisão e a tool grava; respeita `MOTOR_<JOB>`) e as de chat (`escrever_no_diario`, `buscar_referencias`, `sugerir_pessoas`, `definir_fonte_do_dia`, `forca_da_escrita`, `refletir`, `listar_cartas`, `ler_carta`, `listar_registros_emocionais`, `padroes_emocionais`, `resumo_dos_valores`, `checkin_de_valores`, `compromissos_de_valores`). O registry do MCP acrescenta as da Kurisu (`conselho_do_dia`, `gerar_conselho_do_dia`, `revisao_da_semana`, `gerar_revisao_da_semana`, `leitura_emocional`). Skill do Hermes: `hermes/skills/violet-diario/SKILL.md`.
+`toolset.py` expõe ao agente: `get_or_create_page`, `upsert_bullet`, `delete_bullet`, `list_heatmap`, `list_mentions`, `get_bullets_by_mention`, `search_bullets`, emoções (`list_emotions`, `create_emotion`, `list_emotion_logs`, `create/update/delete_emotion_log` (registro de pensamentos da TCC; `update_*` é parcial), `get_emotion_stats`), favoritos (`set_favorite`, `list_favorite_days`), cartas (`list/create/update/seal/delete/unseal/restore_letter`; `seal_letter` lacra o rascunho e a torna imutável; `create/update_letter` aceitam `deliver_on`, e `update_letter` tem `clear_deliver_on`) e, na spec 082, `preparar_revisao_semanal`/`salvar_revisao_semanal` (o Hermes escreve a revisão e a tool grava; respeita `MOTOR_<JOB>`) e as de chat (`escrever_no_diario`, `buscar_referencias`, `sugerir_pessoas`, `definir_fonte_do_dia`, `forca_da_escrita`, `refletir`, `listar_cartas`, `ler_carta`, `listar_registros_emocionais`, `padroes_emocionais`, `resumo_dos_valores`, `checkin_de_valores`, `compromissos_de_valores`). O registry do MCP acrescenta as da Kurisu (`conselho_do_dia`, `gerar_conselho_do_dia`, `revisao_da_semana`, `gerar_revisao_da_semana`, `leitura_emocional`). Skill do Hermes: `hermes/skills/violet-diario/SKILL.md`.
 
 ---
 

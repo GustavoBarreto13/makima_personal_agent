@@ -1758,7 +1758,7 @@ Uma página por (tipo, dia).
 
 **Constraints:** `UNIQUE(type_id, date)` — uma página por tipo por dia.
 **Spec 076:** ler um dia não cria a página (`get_page`); ela nasce no primeiro registro. "Dia com conteúdo" (Arquivo,
-número do dia, heatmap) = bullet não vazio, sonho não vazio, registro emocional ou carta. Páginas vazias antigas:
+número do dia, heatmap) = bullet não vazio, sonho não vazio, registro emocional ou carta (não apagada). Páginas vazias antigas:
 `scripts/cleanup_violet_empty_pages.py`.
 
 ### `journal_bullets`
@@ -1847,6 +1847,10 @@ Cartas da Violet — texto longo endereçado a alguém, ancorado num dia. Um ras
 editável; ao lacrar (`sealed`) a carta vira um registro fechado e imutável. Cartas podem ser
 vinculadas a pessoas da Komi (`person_links` com `entity_type = 'journal_letter'`).
 
+**Carta para o futuro:** *escondida* = lacrada, `deliver_on` depois de hoje (America/Sao_Paulo) e `opened_at` vazio
+(regra única em `tools.py::_letter_hidden_sql`). Enquanto escondida, as leituras devolvem `body = ''` e `hidden = true`,
+e a busca não olha o corpo. **Apagar** só preenche `deleted_at` (os vínculos em `person_links` ficam, para restaurar).
+
 | Coluna | Tipo | Nulo? | Default | Descrição |
 |---|---|---|---|---|
 | `id` | SERIAL | PK | — | ID. |
@@ -1857,6 +1861,10 @@ vinculadas a pessoas da Komi (`person_links` com `entity_type = 'journal_letter'
 | `status` | TEXT | NÃO | `'draft'` | `draft` (rascunho editável) \| `sealed` (lacrada, imutável) — CHECK. |
 | `sealed_at` | TIMESTAMPTZ | SIM | — | Momento em que foi lacrada (NULL enquanto rascunho). |
 | `font` | TEXT | NÃO | `'normal'` | Fonte da carta: `normal` \| `roteiro` \| `cursiva` (CHECK). Spec 076. |
+| `deliver_on` | DATE | SIM | — | Dia da entrega da carta para o futuro (NULL = carta comum). |
+| `opened_at` | TIMESTAMPTZ | SIM | — | Primeira vez que o dono abriu antes da data. |
+| `delivered_at` | TIMESTAMPTZ | SIM | — | Quando o aviso de chegada saiu (job `violet_future_letters`). |
+| `deleted_at` | TIMESTAMPTZ | SIM | — | Exclusão reversível; preenchido = carta apagada. |
 | `created_at` / `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Auditoria. |
 
 **Índices:** `idx_letters_page` em `(page_id)`.

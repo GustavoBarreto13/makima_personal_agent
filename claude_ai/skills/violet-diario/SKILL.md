@@ -38,7 +38,8 @@ uma leitura, `violet_leitura_emocional(desde?, ate?)` (texto longo).
 ## Cartas
 
 `violet_create_letter(page_id, recipient, body, ...)`; `violet_update_letter` só em rascunho;
-`violet_seal_letter` é **irreversível** (confirme). Achar cartas: `violet_listar_cartas`,
+`violet_seal_letter` é **irreversível** (confirme), exceto em carta com data
+(`violet_unseal_letter` por 10 minutos). Achar cartas: `violet_listar_cartas`,
 `violet_ler_carta(id)`. "Não ditos" (o que não foi dito a alguém) ficam em `violet_create_unsaid`.
 
 Carta para o futuro: `violet_create_letter(..., recipient="Eu do futuro", deliver_on="AAAA-MM-DD")` (depois de

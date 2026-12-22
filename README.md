@@ -68,7 +68,7 @@ Cada agente é um pacote em `agents/<nome>/` com personalidade própria (inspira
 | **Mai** (Bunny Girl Senpai) | Séries de TV | Catálogo, temporadas/episódios via TMDB, diário com nota | `/mai` |
 | **Komi** (Komi-san) | Pessoas | Cadastro canônico (três nomes, espaço pessoal/trabalho), aniversários no calendário, Memória cruzando todos os agentes | `/komi` |
 | **Lucy** (Cyberpunk: Edgerunners) | Email | Lê o Gmail (somente leitura), manda o digest matinal classificado e envia newsletters para a Central de Avisos | — |
-| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas, Não ditos, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/violet` |
+| **Violet** (Violet Evergarden) | Diário | Bullet journal, registro emocional (TCC), cartas (inclusive para mim no futuro, que chegam como aviso no dia), Não ditos, Refletir, Insights, Conselho do Dia e revisão semanal. Código em `agents/journal/` | `/violet` |
 | **Maomao** (Kusuriya no Hitorigoto) | Nutrição | Cuidado alimentar sem cobrança (pensada para Crohn): fase do intestino, blocos do dia, sintomas, suplementos, água, freezer e receitas, apoio "Tá difícil comer agora", experimentos semanais (via Kaguya) e relatório para a consulta | `/maomao` |
 | **Yato** (Noragami) | Viagens | Roteiro dia a dia, dossiê de mobilidade urbana sem carro, checklist e orçamento (lança na Nami) | `/yato` |
 

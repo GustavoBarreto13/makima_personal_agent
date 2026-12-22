@@ -50,7 +50,8 @@ leitura, `leitura_emocional(desde?, ate?)` (Violet + base de conhecimento, texto
 ## Cartas
 
 `create_letter(page_id, recipient, body, title?, status='draft', person_ids?, font?, deliver_on?)`;
-`update_letter` só em rascunho; `seal_letter` é irreversível (confirme). Para achar cartas:
+`update_letter` só em rascunho; `seal_letter` é irreversível (confirme),
+exceto em carta com data, que aceita `unseal_letter` por 10 minutos. Para achar cartas:
 `listar_cartas(status?, pessoa_id?, busca?)` e `ler_carta(id)`.
 
 **Carta para o futuro** ("quero escrever pra mim daqui a um ano"):
