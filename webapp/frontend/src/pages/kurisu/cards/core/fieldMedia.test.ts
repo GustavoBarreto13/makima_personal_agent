@@ -58,7 +58,7 @@ it('monta a etiqueta do Anki pelo tipo que o servidor reconheceu', () => {
   expect(() => mediaTag({ kind: 'font', filename: 'c.ttf' })).toThrow()
 })
 it('nome com aspas, colchetes ou sinais não quebra a etiqueta e volta igual na leitura', () => {
-  for (const kind of ['image', 'audio'] as const) for (const filename of ['foto "a" [1].png', "d'água.png", 'a>b & c.png', 'x&amp;y.png']) {
+  for (const kind of ['image', 'audio'] as const) for (const filename of ['foto "a" [1].png', "d'água.png", 'a>b & c.png', 'x&amp;y.png', 'a%20b.png']) {
     const tag = mediaTag({ kind, filename })
     expect(mediaIn('casa' + tag)).toEqual([{ kind, name: filename, tag, at: 4 }])
     const field = { Frente: tag }

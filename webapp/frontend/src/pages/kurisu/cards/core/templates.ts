@@ -11,11 +11,15 @@ export interface CardTemplate {
 }
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
-/** Nome de arquivo como está na etiqueta → nome de verdade. O Anki escreve & e aspas como entidades. */
-export const fileName = (raw: string) => raw.replace(/&(?:#(\d{1,6})|(amp|lt|gt|quot|apos));/gi,
+/** Nome do áudio como está em [sound:...] → nome de verdade. O Anki escreve & e aspas como entidades. */
+export const soundName = (raw: string) => raw.replace(/&(?:#(\d{1,6})|(amp|lt|gt|quot|apos));/gi,
   (_, code, name) => code ? String.fromCodePoint(+code) : entities[name.toLowerCase()])
+/** Nome da imagem em um src → nome de verdade. O src é um endereço, então %XX também é decodificado. */
+export const fileName = (raw: string) => soundName(raw).replace(/(?:%[\da-f]{2})+/gi, code => {
+  try { return decodeURIComponent(code) } catch { return code } // um % solto faz parte do nome
+})
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 export const plain = (s: string) => reading(s, 'kanji')
   .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
   .replace(/\[sound:[^\]]+\]/gi, '').replace(/<\/?(?:br|div|p|li)\b[^>]*>/gi, ' ')
@@ -147,7 +151,7 @@ function expand(template: string, card: CardTemplate, back: boolean, front = '')
   if (stack.length) throw new Error(`Seção sem fechamento: ${stack.pop()?.name}`)
   const sounds: string[] = []
   const clean = html.replace(/\[sound:([^\]]+)\]/gi, (_, file) => {
-    sounds.push(fileName(file))
+    sounds.push(soundName(file))
     return ''
   })
   return { html: clean, sounds: [...new Set(sounds)] }

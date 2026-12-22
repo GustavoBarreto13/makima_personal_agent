@@ -104,6 +104,31 @@
   background:var(--ds-card);color:var(--ds-ink-2);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-5);
 }
 .kc-paper iframe {display:block;width:100%;border:0;color:var(--ds-ink-1)}
+/* ── oclusão de imagem ── */
+/* Sem quebra de linha: um botão sozinho embaixo dos outros parece de outra coisa. */
+.kc-iobar {display:flex;align-items:center;gap:var(--ds-space-2);min-width:0}
+.kc-iobar .ds-iconbtn {flex:none;width:44px;height:44px}
+.kc-iobar .ds-seg {margin-right:auto;min-width:0}
+.kc-iobar>.ds-btn {flex:0 1 auto;min-height:44px}
+.kc-ioselect {min-height:44px;display:grid;align-items:center}
+.kc-iodelete {justify-self:start}
+.kc-iohint {margin:0;color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
+.kc-iomode {display:grid;gap:var(--ds-space-2);justify-items:start}
+/* O dedo desenha em vez de rolar; a altura limitada deixa espaço em volta para rolar a página. */
+.kc-canvas {position:relative;width:fit-content;max-width:100%;margin-inline:auto;touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:crosshair}
+.kc-canvas[aria-disabled=true] {cursor:default}
+.kc-canvas>img {display:block;max-width:100%;max-height:min(60dvh,40rem);border-radius:var(--ds-r-sm)}
+.kc-layer {position:absolute;inset:0;container-type:size}
+.kc-mask {position:absolute;display:grid;place-items:center;padding:0;border:0;background:none;color:var(--ds-ink-1);cursor:move;transform-origin:0 0}
+.kc-mask>i {position:absolute;inset:0;background:var(--ds-star);opacity:.72;border:1px solid var(--ds-star-deep)}
+.kc-mask[data-shape=ellipse],.kc-mask[data-shape=ellipse]>i {border-radius:50%}
+.kc-mask>b {position:relative;padding:0 var(--ds-space-1);background:var(--ds-card);border-radius:var(--ds-r-xs);font-size:var(--ds-text-sm);line-height:1.3}
+.kc-mask[data-shape=text] {white-space:pre;line-height:1.2;padding-inline:.2em;background:var(--ds-card)}
+.kc-mask[aria-pressed=true] {outline:3px solid var(--ds-ink-1);outline-offset:1px;box-shadow:0 0 0 1px var(--ds-card)}
+.kc-mask:focus-visible {outline:3px dashed var(--ds-star-deep);outline-offset:3px}
+/* Alvo de 44 px com um ponto pequeno no meio. */
+.kc-handle {position:absolute;width:44px;height:44px;transform:translate(-50%,-50%);cursor:nwse-resize;display:grid;place-items:center}
+.kc-handle::after {content:"";width:var(--ds-space-4);height:var(--ds-space-4);border-radius:50%;background:var(--ds-card);border:3px solid var(--ds-ink-1)}
 /* ── propostas da Kurisu ── */
 .kc-proposals h2,.kc-models h2 {font-size:var(--ds-text-xl);margin:0}
 .kc-proposals h2:focus,.kc-diff:focus {outline:none}

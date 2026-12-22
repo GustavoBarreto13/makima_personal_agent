@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Page, Select, TagInput, Textarea, toast, useBreakpoint, useHotkeys, usePrefs } from '../../../design'
 import { ApiError } from '../../../lib/api'
 import { useLoad } from '../lib/useLoad'
@@ -8,6 +8,7 @@ import { cardOrds, carryFields, fromHtml, toHtml, wrapCloze } from './core/edito
 import { removeAt, splitMedia, undoMedia, withBody, type FieldMedia } from './core/fieldMedia'
 import { MediaList, MediaMenu } from './FieldMedia'
 import { NotePreview } from './NotePreview'
+import { OcclusionEditor } from './OcclusionEditor'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 import { forgetMedia, isFinal, offerUndo, onUndone, type Pin } from './undo'
 import { UndoButton } from './UndoButton'
@@ -68,8 +69,11 @@ export default function NoteEditorScreen({ noteId, onOpenNote }: { noteId?: numb
   // Volta para onde a pessoa estava; em um link aberto direto não há para onde voltar.
   const close = () => {
     if (location.key !== 'default') navigate(-1)
-    else navigate(location.search ? location.pathname : '/kurisu/cards', { replace: true })
+    else navigate(noteId && location.search ? location.pathname : '/kurisu/cards', { replace: true })
   }
+  // A oclusão de imagem fica no endereço: recarregar a página volta para ela.
+  const [params, setParams] = useSearchParams()
+  const setOcclusion = (on: boolean) => setParams(on ? { tipo: 'oclusao' } : {}, { replace: true })
   const [reloads, setReloads] = useState(0)
   useEffect(() => onUndone((action, refused) => { if (!refused && noteId && action.noteId === noteId && action.revisions) setReloads(n => n + 1) }), [noteId])
   const { state, retry } = useLoad(async () => {
@@ -90,19 +94,21 @@ export default function NoteEditorScreen({ noteId, onOpenNote }: { noteId?: numb
       ? <EmptyState icon="cards" title="Esta nota não está mais aqui" hint="Ela pode ter sido apagada em outra tela." action={back} />
       : !data.decks.length || !data.types.length
         ? <EmptyState icon="cards" title="Falta um baralho" hint="Importe um arquivo do Anki em Baralhos. Depois você cria cards aqui." action={back} />
-        : <Editor key={data.stamp} {...data} note={data.note} close={close} reload={() => setReloads(n => n + 1)}
+        : (data.note ? data.note.occlusion?.image_field : params.get('tipo') === 'oclusao')
+          ? <OcclusionEditor key={data.stamp} decks={data.decks} note={data.note} close={close} reload={() => setReloads(n => n + 1)} onText={() => setOcclusion(false)} />
+        : <Editor key={data.stamp} {...data} note={data.note} close={close} reload={() => setReloads(n => n + 1)} onOcclusion={() => setOcclusion(true)}
             openNote={onOpenNote ?? (id => navigate('/kurisu/cards/nota/' + id))} />)}
   </Page>
 }
 
-function Editor({ decks, types: loaded, note, close, reload, openNote }: {
-  decks: Deck[]; types: NoteType[]; note?: Note; close: () => void; reload: () => void; openNote: (id: number) => void
+function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusion }: {
+  decks: Deck[]; types: NoteType[]; note?: Note; close: () => void; reload: () => void; openNote: (id: number) => void; onOcclusion: () => void
 }) {
   const [prefs, setPrefs] = usePrefs('kurisu.cards.editor', { typeId: 0, deckId: 0 })
   const [types, setTypes] = useState(loaded)
   const find = (id: number) => types.find(t => t.id === id)
   const [start] = useState(() => {
-    // Oclusão de imagem precisa do editor de máscaras, que ainda não existe.
+    // Oclusão de imagem tem editor próprio (OcclusionEditor).
     const usable = loaded.filter(t => t.kind !== 'image_occlusion')
     const first = usable.find(t => t.id === prefs.typeId) ?? usable.find(t => /^(basic|básico)$/i.test(t.name)) ?? usable[0] ?? loaded[0]
     const inDecks = new Set(note?.cards.map(c => c.deck_id))
@@ -320,8 +326,9 @@ function Editor({ decks, types: loaded, note, close, reload, openNote }: {
       <h2>{note ? 'Editar nota' : 'Novo card'}</h2>
       <div className="kc-choices">
         {!note && <Field label="Tipo de nota">{control => <Select {...control} value={form.typeId} disabled={!!busy}
-          onChange={e => { const to = find(+e.target.value); if (to) change({ typeId: to.id, fields: carryFields(type, to, form.fields) }) }}>
+          onChange={e => { if (e.target.value === 'occlusion') return onOcclusion(); const to = find(+e.target.value); if (to) change({ typeId: to.id, fields: carryFields(type, to, form.fields) }) }}>
           {types.filter(t => t.kind !== 'image_occlusion' || t.id === type.id).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          <option value="occlusion">Oclusão de imagem</option>
         </Select>}</Field>}
         <Field label="Baralho">{control => <Select {...control} value={form.deckId} disabled={!!busy} onChange={e => change({ deckId: +e.target.value })}>
           {note && saved.deckId === MIXED && <option value={MIXED}>Manter nos baralhos atuais</option>}

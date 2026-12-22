@@ -1,5 +1,6 @@
 import { api, authFetch, errorFromResponse } from '../../../../lib/api'
 import type { Change } from '../core/diff'
+import type { Mask, Occlusion, OcclusionMode } from '../core/occlusion'
 import type { ModelChanges } from '../core/models'
 import type { Preset, PresetValues } from '../core/presets'
 import fontUrl from '../../../../design/cards-jp.woff2?url'
@@ -47,10 +48,15 @@ export interface Note {
   kurisu_notes: string | null
   version: string // texto opaco: volta como base_version ao salvar
   cards: { id: number; deck_id: number; template_ord: number }[]
+  occlusion?: Occlusion // só em notas de oclusão de imagem
 }
 export type NewNote = { notetype_id: number; deck_id: number; fields: Record<string, string>; tags: string[]; client_op_id: string }
+/** Sem `image`, a nota mantém a imagem atual. */
+export type OcclusionBody = { mode: OcclusionMode; image?: string; masks: Mask[] }
+/** Oclusão de imagem: o servidor escolhe o tipo de nota. */
+export type NewOcclusion = Omit<NewNote, 'notetype_id'> & { occlusion: OcclusionBody }
 /** `base_version` diferente da atual: 409 e nada é gravado. */
-export type NoteChanges = { fields?: Record<string, string>; tags?: string[]; deck_id?: number; base_version: string; client_op_id: string }
+export type NoteChanges = { fields?: Record<string, string>; tags?: string[]; deck_id?: number; occlusion?: OcclusionBody; base_version: string; client_op_id: string }
 export type Duplicate = { note_id: number; sort_field: string; deck_ids: number[]; deck_names: string[] }
 export interface Memory {
   queue: string
@@ -81,6 +87,7 @@ export interface Item {
   buttons: Buttons
   buttons_4: Buttons
   buttons_2: Buttons
+  occlusion?: Occlusion | null
 }
 export interface Preferences {
   two_button_mode: boolean
@@ -180,7 +187,7 @@ export const cardsApi = {
     api.patch<{ duplicate: boolean; previous: boolean }>(root + '/notetypes/' + id + '/sticky', { field, sticky, client_op_id }),
   note: (id: number) => api.get<{ note: Note }>(root + '/notes/' + id),
   // note null: repetição de uma nota que já foi apagada.
-  createNote: (body: NewNote) => api.post<{ duplicate: boolean; note: Note | null; revision_id: number }>(root + '/notes', body),
+  createNote: (body: NewNote | NewOcclusion) => api.post<{ duplicate: boolean; note: Note | null; revision_id: number }>(root + '/notes', body),
   // revision_id null: o servidor já estava assim e não gravou nada.
   // avisos: textos prontos para a pessoa, como um card apagado antes que não voltou.
   updateNote: (id: number, changes: NoteChanges) => api.patch<{ duplicate: boolean; note: Note | null; revision_id: number | null; avisos?: string[] }>(root + '/notes/' + id, changes),

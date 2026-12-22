@@ -1,6 +1,6 @@
 // Regras puras da mídia de um campo: sem React, sem DOM e sem rede.
 // No campo a mídia é uma etiqueta do Anki: [sound:arquivo] ou <img src="arquivo">.
-import { fileName, plain } from './templates'
+import { fileName, plain, soundName } from './templates'
 
 export interface FieldMedia { kind: 'image' | 'audio'; name: string; tag: string; at: number }
 /** Uma mídia que entrou ou saiu de um campo, com o texto de antes e o de depois. */
@@ -13,7 +13,7 @@ const tailPattern = new RegExp(String.raw`\n?(?:(?:${TAG})\s*)+$`, 'i')
 /** Mídias do campo, na ordem em que aparecem. */
 export function mediaIn(text: string): FieldMedia[] {
   return Array.from(text.matchAll(new RegExp(TAG, 'gi'))).flatMap(({ 0: tag, index: at }): FieldMedia[] => {
-    if (tag.startsWith('[')) return [{ kind: 'audio', name: fileName(tag.slice(7, -1)), tag, at }]
+    if (tag.startsWith('[')) return [{ kind: 'audio', name: soundName(tag.slice(7, -1)), tag, at }]
     const src = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(tag)
     return src ? [{ kind: 'image', name: fileName(src[1] ?? src[2] ?? src[3]), tag, at }] : []
   })
@@ -56,7 +56,8 @@ export function undoMedia(text: string, { tag, before, after, added }: MediaChan
 /** Etiqueta do Anki para um arquivo guardado no servidor. Os sinais que a fechariam antes da hora viram entidades. */
 export function mediaTag({ kind, filename }: { kind: string; filename: string }) {
   const name = filename.replace(/[&<>"[\]]/g, char => `&#${char.charCodeAt(0)};`)
-  if (kind === 'image') return `<img src="${name}">`
+  // Quem lê o src decodifica %XX: um % que pareceria um código vai como %25.
+  if (kind === 'image') return `<img src="${name.replace(/%(?=[\da-f]{2})/gi, '%25')}">`
   if (kind === 'audio') return `[sound:${name}]`
   throw new Error('Esse arquivo não é imagem nem áudio.')
 }

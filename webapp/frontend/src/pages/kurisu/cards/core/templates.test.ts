@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import golden from '../../../../../../../tests/fixtures/templates_golden.json'
-import { fontFaces, renderCard, typeDiff } from './templates'
+import { fileName, fontFaces, renderCard, typeDiff } from './templates'
 
 function strings(values: Record<string, string | undefined>) {
   return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, string] => entry[1] !== undefined))
@@ -43,4 +43,11 @@ it('gera os quatro formatos locais e ignora caminhos e nomes inválidos', () => 
   const css = fontFaces(Object.fromEntries(files.map(file => [file, ''])))
   expect(css.match(/@font-face/g)).toHaveLength(4)
   expect(css).toContain('format("opentype")')
+})
+
+it('decodifica %XX no nome da imagem como o servidor, sem quebrar em % solto nem mexer no áudio', () => {
+  expect(fileName('meu%20mapa.png')).toBe('meu mapa.png')
+  expect(fileName('%E7%8C%AB.png')).toBe('猫.png')
+  expect(fileName('50% a%2520b &amp; %FF.png')).toBe('50% a%20b & %FF.png')
+  expect(renderCard({ front: '<img src="a%2520b.png">[sound:a%20b.mp3]', back: '', fields: {} })).toMatchObject({ images: ['a%20b.png'], sounds: ['a%20b.mp3'] })
 })

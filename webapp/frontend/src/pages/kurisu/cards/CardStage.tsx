@@ -61,13 +61,13 @@ const bridge = (id: string) => `
   },true)
 `
 const policy = "default-src 'none'; style-src 'unsafe-inline' blob:; font-src blob: data:; img-src blob: data:; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';"
-type Theme = { ink: string; accent: string; good: string; font: string; size: string; bodySize: string; dark: boolean }
+type Theme = { cover: string; edge: string; card: string; ink: string; accent: string; good: string; font: string; size: string; bodySize: string; dark: boolean }
 function readTheme(el: HTMLElement): Theme {
   const css = getComputedStyle(el)
   const token = (name: string) => css.getPropertyValue('--ds-' + name).trim()
   // Vale o tema do trecho mais próximo: a prévia do editor pode estar clara com o app escuro.
   const scope = el.closest<HTMLElement>('[data-ds-theme]')?.dataset.dsTheme
-  return { ink: css.color, accent: token('star-deep'), good: token('success'), font: token('font-sans'),
+  return { cover: token('line'), edge: token('ink-3'), card: token('card'), ink: css.color, accent: token('star-deep'), good: token('success'), font: token('font-sans'),
     size: token('text-card-term'), bodySize: token('text-2xl'), dark: scope ? scope === 'dark' : css.colorScheme.includes('dark') }
 }
 
@@ -106,6 +106,22 @@ function source(face: Face, css: string, lang: string | null, assets: Assets, th
       .pitch {display:inline-block;color:${theme.accent}}
       .typeGood {color:${theme.good}} .typeBad,.typeMissed,.cloze {color:${theme.accent}}
       .typeBad {text-decoration:line-through} .typeMissed {text-decoration:underline}
+      .kc-io {position:relative;display:inline-block;max-width:100%;vertical-align:top}
+      .kc-io>img {display:block}
+      .kc-io>div {position:absolute;inset:0;container-type:size;overflow:hidden}
+      .kc-io>div>* {position:absolute;box-sizing:border-box;transform-origin:0 0}
+      .kc-io svg {inset:0;width:100%;height:100%}
+      .kc-io polygon {vector-effect:non-scaling-stroke}
+      .kc-io [data-shape=ellipse] {border-radius:50%}
+      .kc-io [data-shape=text] {white-space:pre;line-height:1.2;padding:0 .2em;color:${theme.ink};background:${theme.card}}
+      .kc-io [data-mask=covered] {background:${theme.cover};border:1px solid ${theme.edge}}
+      .kc-io [data-mask=asked] {background:${theme.accent};border:2px solid ${theme.card};outline:1px solid ${theme.accent}}
+      .kc-io [data-mask=answer] {border:3px solid ${theme.accent};outline:1px solid ${theme.card}}
+      .kc-io svg[data-mask] {background:none;border:0;outline:0}
+      .kc-io [data-mask=covered] polygon {fill:${theme.cover};stroke:${theme.edge}}
+      .kc-io [data-mask=asked] polygon {fill:${theme.accent};stroke:${theme.card};stroke-width:2px}
+      .kc-io [data-mask=answer] polygon {fill:none;stroke:${theme.accent};stroke-width:3px}
+      .kc-io b {position:absolute;inset:0;display:grid;place-items:center;font:700 1rem/1 ${theme.font};color:${theme.card}}
       input.typeans {color:inherit;background:transparent;font:inherit;border:1px solid currentColor}
     </style><script>(()=>{${bridge(id)}})()</script></head><body class="card ${night}"${compact(face) ? ' data-compact' : ''}>${localHtml(face.html, assets)}</body></html>`
 }

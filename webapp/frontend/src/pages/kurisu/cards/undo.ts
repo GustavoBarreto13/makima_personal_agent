@@ -5,6 +5,7 @@ import { ApiError } from '../../../lib/api'
 import { cardsApi, type Proposal, type ProposalAction, type Structure } from './api/cardsApi'
 import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
+import { mergeForm, readOcclusion, sameForm, writeOcclusion, type OcclusionForm } from './occlusionDrafts'
 import { readModelDraft, writeModelDraft, type ModelDraft } from './modelDrafts'
 import type { TemplateForm, FieldForm } from './core/models'
 
@@ -18,6 +19,8 @@ const labels = {
   apply: 'Desfazer aprovação', revert: 'Desfazer volta do lote', reject: 'Desfazer rejeição', reopen: 'Desfazer reabertura',
   type_create: 'Desfazer modelo novo', type_update: 'Desfazer edição do modelo', type_delete: 'Desfazer exclusão do modelo',
   type_discard: 'Desfazer descarte', type_part: 'Desfazer remoção', preset: 'Desfazer opções', preset_delete: 'Desfazer exclusão',
+  mask_add: 'Desfazer máscara', mask_change: 'Desfazer ajuste', mask_remove: 'Desfazer remoção', mask_group: 'Desfazer grupo', mask_split: 'Desfazer separação',
+  mask_mode: 'Desfazer modo', mask_image: 'Desfazer imagem',
 }
 /** Gravação em modelo, preset ou baralho. Um preset criado não tem revisão: desfazer é apagá-lo. */
 export type Step = { on: Structure; revision: number } | { createdPreset: number }
@@ -37,6 +40,8 @@ export interface Action {
   steps?: Step[] // da mais antiga para a mais nova
   // Rascunho do modelo como estava antes. Com `part`, só o que foi tirado volta, e o texto digitado depois fica.
   model?: { id: number; draft?: ModelDraft; part?: { index: number; template?: TemplateForm; field?: FieldForm } }
+  // Oclusão de imagem: o editor antes e depois da ação. `base` é o que estava salvo.
+  occlusion?: { slot: number; before: OcclusionForm; after: OcclusionForm; base: OcclusionForm }
   proposal?: string // lote de melhorias que mudou de estado
   release?: number[] // cards a devolver à fila (enterrar e suspender)
   block?: { id: string; done: number } // bloco de revisão e o progresso dele no momento da ação
@@ -59,7 +64,7 @@ function store(history: readonly Action[]) {
   const write = (list: readonly Action[]) => sessionStorage.setItem(KEY, JSON.stringify(list))
   try { write(history) } catch {
     // Sem espaço, os textos ficam de fora: o essencial é poder desfazer o que foi gravado.
-    try { write(history.filter(a => !a.draft && !a.model?.draft).map(action => ({ ...action, form: undefined }))) } catch { /* sem armazenamento, vale até recarregar */ }
+    try { write(history.filter(a => !a.draft && !a.model?.draft && !(a.occlusion && !a.revisions)).map(action => ({ ...action, form: undefined, occlusion: undefined }))) } catch { /* sem armazenamento, vale até recarregar */ }
   }
 }
 const fresh = (): State => ({ history: stored(), running: false, undone: 0, edits: 0 })
@@ -108,10 +113,11 @@ function show(text: string, action: Action) {
   notice = { id: toast(text, { undo: () => void undo(action) }), text, action }
 }
 
-/** Guarda a ação no histórico e oferece o Desfazer. */
-export function offerUndo(action: Action) {
+/** Guarda a ação no histórico e oferece o Desfazer. `quiet` deixa só o botão da tela e o Ctrl+Z, sem aviso. */
+export function offerUndo(action: Action, quiet = false) {
   set({ history: [...state.history, action] })
-  show(action.text, action)
+  if (quiet) hide()
+  else show(action.text, action)
 }
 
 function drop(gone: (action: Action) => boolean) {
@@ -206,7 +212,20 @@ function revertModel({ id, draft, part }: NonNullable<Action['model']>) {
 /** Depois de salvar o modelo, o Desfazer do salvamento já cobre o que saiu do rascunho antes. */
 export const forgetParts = (id: number) => drop(a => a.kind === 'type_part' && a.model?.id === id)
 
-async function revert({ kind, revisions, pin, review, flag, release, draft, noteId, proposal, steps, model }: Action) {
+/** Depois de salvar, o Desfazer do salvamento já cobre o que mudou no desenho antes. */
+export const forgetDrawing = (slot: number) => drop(a => a.kind.startsWith('mask_') && a.occlusion?.slot === slot)
+/** Volta só o que a ação mudou no rascunho: o que foi desenhado ou escrito depois continua. */
+function revertOcclusion({ kind, occlusion }: Action) {
+  if (!occlusion) return
+  const { slot, before, after, base } = occlusion
+  const now = readOcclusion(slot)
+  if (kind === 'create') return void (now || writeOcclusion(slot, { form: before, base, pending: [] }))
+  const form = kind === 'discard' ? before : mergeForm(now?.form ?? after, after, before)
+  writeOcclusion(slot, { form, base: now?.base ?? base, pending: now?.pending ?? [] })
+}
+
+async function revert(action: Action) {
+  const { kind, revisions, pin, review, flag, release, draft, noteId, proposal, steps, model } = action
   const route = routes[kind]
   if (proposal && route) await revertProposal(proposal, route)
   if (revisions) await undoRevisions(revisions)
@@ -216,6 +235,7 @@ async function revert({ kind, revisions, pin, review, flag, release, draft, note
   if (review) await cardsApi.undo(review.card_id, review.client_rev_id)
   if (flag) await cardsApi.flag(flag.card_id, flag.flag)
   if (release && (kind === 'bury' || kind === 'suspend')) await Promise.all(release.map(id => cardsApi[kind]('cards', id, false)))
+  revertOcclusion(action)
   // Pedidos em aberto são do editor, não do texto: os de um descarte antigo podem já ter terminado.
   if (draft) writeDraft(noteId, { ...draft, pending: readDraft(noteId)?.pending ?? [] })
 }
@@ -229,7 +249,13 @@ function refusal({ kind }: Action, err: ApiError) {
 }
 
 /** O texto que está no editor e sairia para outro voltar, como ação desfazível. */
-function typed({ noteId, model }: Action): Action | undefined {
+function typed({ noteId, model, occlusion }: Action): Action | undefined {
+  if (occlusion) {
+    const { slot } = occlusion
+    const now = readOcclusion(slot)
+    return now && !sameForm(now.form, now.base) ? { kind: 'discard', text: 'O desenho anterior voltou. O que estava no editor ficou guardado.', noteId, swapped: true,
+      occlusion: { slot, before: now.form, after: now.base, base: now.base } } : undefined
+  }
   if (model) {
     const draft = readModelDraft(model.id)
     return draft && { kind: 'type_discard', text: 'O rascunho anterior voltou. O que estava no editor ficou guardado.', model: { id: model.id, draft }, swapped: true }
@@ -260,7 +286,7 @@ export async function undo(action = state.history.at(-1)) {
     return
   }
   await exclusive(async () => {
-    const text = action.draft || action.kind === 'type_discard'
+    const text = action.draft || action.kind === 'type_discard' || (action.occlusion && action.kind === 'discard')
     const stash = text && typed(action)
     const found = revertMedia(action)
     let failure: ApiError | undefined // recusa definitiva; vazio quando a ação foi desfeita
@@ -279,7 +305,7 @@ export async function undo(action = state.history.at(-1)) {
       set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.steps || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
       if (stash) keep(stash, action)
       else if (!found) toast('Essa mídia já não estava no campo. Nada mudou.')
-      else toast(text ? 'Desfeito. O texto está no editor.' : 'Desfeito.')
+      else toast(!text ? 'Desfeito.' : action.occlusion ? 'Desfeito. O desenho está no editor.' : 'Desfeito. O texto está no editor.')
     }
     await Promise.all([...listeners].map(run => run(action, !!failure)))
   })

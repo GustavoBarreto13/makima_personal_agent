@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.spyOn(cardsApi, 'notetypes').mockResolvedValue({ notetypes: [structuredClone(basic), structuredClone(cloze)] })
   server = fakeServer()
   api = {
-    create: vi.spyOn(cardsApi, 'createNote').mockImplementation(server.create),
+    create: vi.spyOn(cardsApi, 'createNote').mockImplementation(body => server.create(body as NewNote)),
     update: vi.spyOn(cardsApi, 'updateNote').mockImplementation(server.update),
     remove: vi.spyOn(cardsApi, 'deleteNote').mockResolvedValue({ duplicate: false, note_id: 11, cards: 1, revision_id: 70 }),
     undo: vi.spyOn(cardsApi, 'undoNote').mockResolvedValue({ note: null }),

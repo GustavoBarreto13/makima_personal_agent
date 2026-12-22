@@ -607,8 +607,18 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - `undo.ts` é o histórico único do Desfazer dos flashcards: respostas, bandeira, enterrar e suspender da revisão, e criar, editar, apagar, pino e descarte do editor, na ordem em que aconteceram. Botão (`UndoButton`, que diz o que desfaz), Ctrl+Z e aviso pegam sempre a ação mais recente. São só dados em `sessionStorage` (`makima:cards:undo`): recarregar não perde nem a lista nem a ordem. Falha de rede mantém a ação para tentar de novo; recusa definitiva tira só aquela ação (409 em uma resposta tira as respostas daquele card) e explica. Se há texto novo no editor, desfazer um descarte troca os dois: o antigo volta e o novo fica guardado como ação desfazível (ao desfazer a própria troca, o que sai vai para o fim da fila, para não prender as ações mais antigas). Em Baralhos o botão aparece enquanto houver algo a desfazer.
 - Rascunho (`drafts.ts`) em `sessionStorage` (`makima:cards:draft:<new|id>`), com o pedido sem resposta junto. Ao reabrir, só o que a pessoa mudou se sobrepõe ao que está salvo.
 - `NotePreview` usa o `CardStage` (mesmo sandbox e CSP), com frente/verso e tema próprio por `data-ds-theme` no trecho. Fica aberta a partir de 900 px e recolhida abaixo disso.
-- Atalhos: Ctrl+Enter salva e Ctrl+Shift+C cria a lacuna, ambos com botão. Tipos de oclusão de imagem não aparecem para notas novas.
+- Atalhos: Ctrl+Enter salva e Ctrl+Shift+C cria a lacuna, ambos com botão. Em **Tipo de nota**, “Oclusão de imagem” abre o editor próprio (abaixo).
 - Limpar (ou Descartar mudanças) leva junto os arquivos por enviar, e o Desfazer traz os dois. Salvar com um arquivo por enviar mantém o motivo da falha e cita o botão que está na linha.
+
+**Oclusão de imagem (`OcclusionEditor`, spec 089 T032)**
+
+- Abre em `/kurisu/cards/novo?tipo=oclusao` e em qualquer nota com `occlusion` (também por cima da revisão). Tipo importado sem campo de imagem fica no editor de texto.
+- `OcclusionCanvas`: arrastar no vazio desenha (retângulo ou elipse), arrastar uma máscara move, tocar seleciona, o ponto do canto redimensiona. Pelo teclado: botão de adicionar no centro, setas movem, Shift+setas redimensionam, Delete remove. Polígono, rótulo e máscara girada do Anki se movem, mas não mudam de tamanho.
+- `core/occlusion.ts` tem as regras puras: geometria, grupos, junção de versões, envio e desenho no estudo. Um grupo só de máscaras novas em nota existente vai em dois `PATCH` (a primeira ganha o número; as outras o reusam), e um Desfazer reverte os dois.
+- `occlusionDrafts.ts` é a única fonte do que está na tela (memória e `sessionStorage`), então Desfazer e envio de imagem valem com o editor fechado. Ao recarregar depois de um 409, vale o que a pessoa mudou em cada máscara; o resto vem do servidor.
+- Cada ação no desenho entra no `undo.ts`. Desenhar e ajustar não mostram aviso (botão do topo e Ctrl+Z); as outras mostram.
+- No estudo, `template()` tira o código das máscaras do campo e `drawOcclusion` põe as máscaras sobre a imagem no HTML do iframe, sem script. Para modelos importados, o script e o canvas do Anki saem. Máscara que não dá para desenhar vira um aviso no card.
+- `fileName` decodifica `%XX` em nomes de imagem, como o servidor; nomes de áudio usam `soundName`, sem decodificar.
 
 **Propostas da Kurisu (`ProposalsScreen` e `ProposalDiffModal`, spec 089 T036)**
 

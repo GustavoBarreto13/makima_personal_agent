@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cardsApi, type Item } from './api/cardsApi'
+import { drawOcclusion, hideMasks } from './core/occlusion'
 import { renderCard } from './core/templates'
 
 export type Assets = ReadonlyMap<string, string>
@@ -7,10 +8,14 @@ const empty: Assets = new Map()
 
 export function template(item: Item, typed = '') {
   const t = item.notetype
-  return renderCard({
+  const io = item.occlusion
+  const card = renderCard({
     front: t.qfmt, back: t.afmt, css: t.css, lang: t.lang ?? undefined,
-    fields: item.fields, cloze: item.template_ord + 1, typed,
+    fields: io ? { ...item.fields, [io.field]: hideMasks(item.fields[io.field] ?? '') } : item.fields, cloze: item.template_ord + 1, typed,
   })
+  if (!io) return card
+  const draw = (html: string, back: boolean) => drawOcclusion(html, io, item.template_ord, back)
+  return { ...card, htmlFront: draw(card.htmlFront, false), htmlBack: draw(card.htmlBack, true) }
 }
 
 export function filenames(item: Item) {
