@@ -67,7 +67,7 @@ def test_todas_as_rotas_exigem_sessao(env):
     rotas = [(m, r.path) for r in app.routes if getattr(r, "path", "").startswith(BASE) for m in r.methods - {"HEAD", "OPTIONS"}]
     assert len(rotas) >= 30
     for metodo, caminho in rotas:
-        resposta = anon.request(metodo, caminho.replace("{deck_id}", "1").replace("{preset_id}", "1").replace("{card_id}", "1").replace("{note_id}", "1").replace("{filename}", "a.png"))
+        resposta = anon.request(metodo, caminho.replace("{deck_id}", "1").replace("{preset_id}", "1").replace("{card_id}", "1").replace("{note_id}", "1").replace("{notetype_id}", "1").replace("{filename}", "a.png"))
         assert resposta.status_code == 401, (metodo, caminho)
 
 

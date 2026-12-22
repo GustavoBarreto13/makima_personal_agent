@@ -24,6 +24,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import html
+import json
 import logging
 import re
 import secrets
@@ -54,6 +55,9 @@ MAX_ANSWER_MS = 60_000
 # Folga de leitura de novos por baralho: irmãos de uma mesma nota ocupam linhas mas só um entra na fila.
 _NEW_SCAN_FACTOR = 4
 _NEW_SCAN_EXTRA = 50
+_BAD_TEXT_RE = re.compile("[\x00\ud800-\udfff]")
+# Maior número de lacuna aceito (cada número vira um card; o limite do Anki é 500).
+MAX_CLOZE = 500
 
 
 # ── infraestrutura ───────────────────────────────────────────────────────────────────────────────────────────
@@ -84,24 +88,24 @@ def _err(message: str, status: str = "error") -> dict:
     return {"status": status, "message": message}
 
 
-def has_nul(value: Any) -> bool:
-    """``True`` se o texto (ou algo dentro de uma lista/dicionário) tem NUL (``\\x00``), que o PostgreSQL recusa."""
+def has_bad_text(value: Any) -> bool:
+    """``True`` se há texto que o banco não guarda: NUL (``\\x00``) ou um surrogate solto (ex.: ``\\ud800``)."""
     if isinstance(value, str):
-        return "\x00" in value
+        return _BAD_TEXT_RE.search(value) is not None
     if isinstance(value, dict):
-        return any(has_nul(k) or has_nul(v) for k, v in value.items())
+        return any(has_bad_text(k) or has_bad_text(v) for k, v in value.items())
     if isinstance(value, (list, tuple, set)):
-        return any(has_nul(v) for v in value)
+        return any(has_bad_text(v) for v in value)
     return False
 
 
 def _reject_nul(func: Any) -> Any:
-    """Decorador: texto com NUL vira erro amigável (400/422 no HTTP) em vez de estourar no ``psycopg2`` (500)."""
+    """Decorador: texto inválido vira erro amigável (400/422 no HTTP) em vez de estourar no ``psycopg2`` (500)."""
 
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> dict:
-        if has_nul(args) or has_nul(kwargs):
-            return _err("O texto contém um caractere inválido (NUL).")
+        if has_bad_text(args) or has_bad_text(kwargs):
+            return _err("O texto contém um caractere inválido.")
         return func(*args, **kwargs)
 
     return wrapper
@@ -631,7 +635,10 @@ def delete_deck(deck_id: int) -> dict:
         if not row:
             return _err("Baralho não encontrado.")
         cur.execute(
-            "SELECT id FROM anki_decks WHERE deleted_at IS NULL AND (id = %s OR starts_with(name, %s))",
+            # Trava antes de mexer nos cards: quem está gravando neles (FOR SHARE) termina primeiro. NO KEY não
+            # bloqueia a chave estrangeira dos cards.
+            "SELECT id FROM anki_decks WHERE deleted_at IS NULL AND (id = %s OR starts_with(name, %s))"
+            " ORDER BY id FOR NO KEY UPDATE",
             (deck_id, row["name"] + "::"),
         )
         ids = [r["id"] for r in cur.fetchall()]
@@ -827,6 +834,51 @@ def update_notetype(notetype_id: int, **changes: Any) -> dict:
         return {"status": "ok", "notetype": _ser(row)}
 
 
+@_reject_nul
+def set_field_sticky(notetype_id: int, field: str, sticky: bool, client_op_id: str | None = None) -> dict:
+    """Fixar (ou soltar) um campo: o editor mantém o texto dele ao criar a próxima nota.
+
+    Args:
+        notetype_id: ID do tipo de nota.
+        field: Nome do campo.
+        sticky: ``True`` fixa; ``False`` solta.
+        client_op_id: UUID do pedido. Repeti-lo devolve o ``previous`` original sem gravar de novo.
+
+    Returns:
+        ``{"status": "ok", "duplicate": bool, "notetype": {...}, "previous": bool}`` (``previous`` serve para
+        desfazer), ``status="conflict"`` ou erro.
+    """
+    request = _fingerprint("sticky", notetype_id, field, bool(sticky))
+    try:
+        client_op_id = _valid_op_id(client_op_id)
+        with _cursor() as cur:
+            log = _find_op(cur, client_op_id, request) if client_op_id is not None else None
+            cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (notetype_id,))
+            row = cur.fetchone()
+            if not row:
+                return _err("Tipo de nota não encontrado.")
+            if log:
+                return {"status": "ok", "duplicate": True, "notetype": _ser(row),
+                        "previous": log["before_json"]["sticky"]}
+            fields = row["fields"]
+            target = next((f for f in fields if f["name"] == field), None)
+            if target is None:
+                return _err("Campo não encontrado.")
+            previous = bool(target.get("sticky", False))
+            target["sticky"] = bool(sticky)  # só esta chave muda: fonte, tamanho e o resto do campo ficam
+            updated = _update_row(cur, "anki_notetypes", notetype_id, {"fields": psycopg2.extras.Json(fields)})
+            if client_op_id is not None:
+                cur.execute(
+                    "INSERT INTO anki_note_revisions (batch_id, notetype_id, actor, reason, before_json, after_json,"
+                    " status, applied_at) VALUES (%s::uuid, %s, 'user', 'field_sticky', %s, %s, 'applied', NOW())",
+                    (client_op_id, notetype_id, psycopg2.extras.Json({"field": field, "sticky": previous}),
+                     psycopg2.extras.Json({"field": field, "sticky": bool(sticky), "request": request})),
+                )
+            return {"status": "ok", "duplicate": False, "notetype": _ser(updated), "previous": previous}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
+
+
 def delete_notetype(notetype_id: int) -> dict:
     """Apagar (de forma recuperável) um tipo de nota que nenhuma nota usa.
 
@@ -851,6 +903,8 @@ def delete_notetype(notetype_id: int) -> dict:
 
 _TAG_RE = re.compile(r"<[^>]*>")
 _SOUND_RE = re.compile(r"\[sound:[^\]]*\]")
+# Imagem com endereço ou áudio com nome: cards importados do Anki podem ter a frente só com isso.
+_MEDIA_RE = re.compile(r"<img\b[^>]*\bsrc\s*=|\[sound:[^\]]+\]", re.IGNORECASE)
 _CLOZE_RE = re.compile(r"\{\{c(\d+)::")
 _TEMPLATE_TOKEN_RE = re.compile(r"\{\{([^{}]+)\}\}")
 
@@ -858,6 +912,11 @@ _TEMPLATE_TOKEN_RE = re.compile(r"\{\{([^{}]+)\}\}")
 def _strip_html(text: str) -> str:
     """Texto puro de um campo: sem tags, sem ``[sound:...]``, com entidades convertidas."""
     return html.unescape(_SOUND_RE.sub("", _TAG_RE.sub(" ", text or ""))).strip()
+
+
+def _is_filled(value: str) -> bool:
+    """``True`` se o campo tem texto ou mídia (imagem ou áudio), mesmo sem nenhuma palavra."""
+    return bool(_strip_html(value) or _MEDIA_RE.search(value or ""))
 
 
 def _checksum(first_field: str) -> int:
@@ -872,8 +931,10 @@ def _card_ords(notetype: Mapping[str, Any], fields: Mapping[str, str]) -> list[i
     * ``standard``: um card por template cuja frente referencia ao menos um campo preenchido.
     """
     if notetype["kind"] in ("cloze", "image_occlusion"):
-        numbers = {int(n) for value in fields.values() for n in _CLOZE_RE.findall(value or "")}
-        return sorted(n - 1 for n in numbers if n >= 1)
+        found = {n for value in fields.values() for n in _CLOZE_RE.findall(value or "")}
+        # O tamanho do texto é conferido antes do int(): números gigantes não podem estourar.
+        numbers = {int(n) for n in found if len(n) <= 3}
+        return sorted(n - 1 for n in numbers if 1 <= n <= MAX_CLOZE)
     names = {f["name"] for f in notetype["fields"]}
     ords: list[int] = []
     for template in notetype["templates"]:
@@ -883,9 +944,19 @@ def _card_ords(notetype: Mapping[str, Any], fields: Mapping[str, str]) -> list[i
             referenced.add(clean.split(":")[-1].strip())
         used = referenced & names
         # Sem nenhum campo referenciado (template estático), o card sempre existe.
-        if not used or any(_strip_html(fields.get(n, "")) for n in used):
+        if not used or any(_is_filled(fields.get(n, "")) for n in used):
             ords.append(int(template["ord"]))
     return ords
+
+
+def _check_cloze(notetype: Mapping[str, Any], fields: Mapping[str, str]) -> None:
+    """Recusar número de lacuna acima de ``MAX_CLOZE`` (``ValueError``)."""
+    if notetype["kind"] == "standard":
+        return
+    for value in fields.values():
+        for number in _CLOZE_RE.findall(value or ""):
+            if len(number) > 3 or int(number) > MAX_CLOZE:
+                raise ValueError(f"O número da lacuna vai até {MAX_CLOZE}.")
 
 
 def _derive(notetype: Mapping[str, Any], fields: Mapping[str, str], kurisu_notes: str) -> dict:
@@ -945,6 +1016,20 @@ def _insert_cards(cur: Any, note_id: int, deck_id: int, ords: list[int]) -> None
         )
 
 
+def _note_version(note: Mapping[str, Any], cards: list) -> str:
+    """Impressão digital do que o editor pode sobrescrever: campos, etiquetas, notas e baralhos.
+
+    Estudar um card não muda a versão, para não gerar conflito falso.
+    """
+    return _fingerprint(note["fields"], list(note["tags"]), note["kurisu_notes"], sorted({c["deck_id"] for c in cards}))
+
+
+def _fingerprint(*parts: Any) -> str:
+    """Resumo curto e estável de valores JSON (serve para comparar, não para segurança)."""
+    text = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
 def _full_note(cur: Any, note_id: int) -> dict | None:
     """Nota completa com seus cards, ou ``None``."""
     cur.execute("SELECT * FROM anki_notes WHERE id = %s AND deleted_at IS NULL", (note_id,))
@@ -953,12 +1038,96 @@ def _full_note(cur: Any, note_id: int) -> dict | None:
         return None
     note = dict(note)
     note["cards"] = _note_cards(cur, note_id)
+    note["version"] = _note_version(note, note["cards"])
     return _ser(note)
+
+
+# ── registro das ações do editor (base do Desfazer) ──────────────────────────────────────────────────────────
+
+# Ações que o editor grava em ``anki_note_revisions.reason`` e que sabemos desfazer.
+_NOTE_ACTIONS = {"note_create": "create", "note_update": "update", "note_delete": "delete"}
+
+
+def _note_state(cur: Any, note_id: int) -> dict:
+    """Foto serializável da nota e de todos os cards dela (inclusive os apagados)."""
+    cur.execute("SELECT fields, tags, kurisu_notes, deleted_at FROM anki_notes WHERE id = %s", (note_id,))
+    note = cur.fetchone()
+    cur.execute("SELECT id, deck_id, queue, reps, lapses, flag, deleted_at FROM anki_cards WHERE note_id = %s ORDER BY id",
+                (note_id,))
+    cards = [{**{k: c[k] for k in ("id", "deck_id", "queue", "reps", "lapses", "flag")},
+              "deleted": c["deleted_at"] is not None} for c in cur.fetchall()]
+    return {"note": {"fields": note["fields"], "tags": list(note["tags"]), "kurisu_notes": note["kurisu_notes"],
+                     "deleted": note["deleted_at"] is not None}, "cards": cards}
+
+
+def _log_note_action(cur: Any, note_id: int, reason: str, before: dict, op_id: str | None = None,
+                     request: str | None = None) -> int | None:
+    """Grava a ação com o antes e o depois; devolve o ``revision_id`` (``None`` se nada mudou).
+
+    ``op_id`` é o identificador enviado pelo cliente; fica em ``batch_id`` para reconhecer a repetição, e
+    ``request`` (impressão do pedido) distingue a repetição de um identificador reaproveitado.
+    """
+    after = _note_state(cur, note_id)
+    if after == before:
+        return None
+    if request is not None:
+        after = {**after, "request": request}
+    cur.execute(
+        """
+        INSERT INTO anki_note_revisions (batch_id, note_id, actor, reason, before_json, after_json, status, applied_at)
+        VALUES (COALESCE(%s::uuid, gen_random_uuid()), %s, 'user', %s, %s, %s, 'applied', NOW()) RETURNING id
+        """,
+        (op_id, note_id, reason, psycopg2.extras.Json(before), psycopg2.extras.Json(after)),
+    )
+    return cur.fetchone()["id"]
+
+
+def _valid_op_id(value: str | None) -> str | None:
+    """Normalizar o ``client_op_id`` (``None`` continua ``None``)."""
+    if value is None:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        raise _Fail("O client_op_id precisa ser um UUID válido.") from None
+
+
+def _find_op(cur: Any, op_id: str, request: str) -> dict | None:
+    """Travar o ``client_op_id`` e devolver a ação que ele já gravou (``None`` se é um pedido novo).
+
+    Não há índice único para o identificador: a trava faz o segundo pedido igual esperar o primeiro.
+
+    Raises:
+        _Fail: ``conflict`` quando o identificador volta com outro pedido (não pode sumir com o texto novo).
+    """
+    cur.execute("SELECT pg_advisory_xact_lock(789002, hashtext(%s))", (op_id,))
+    cur.execute("SELECT id, note_id, notetype_id, before_json, after_json FROM anki_note_revisions"
+                " WHERE batch_id = %s::uuid ORDER BY id LIMIT 1", (op_id,))
+    log = cur.fetchone()
+    if log and log["after_json"].get("request") != request:
+        raise _Fail("Esse client_op_id já foi usado em outro pedido.", "conflict")
+    return log
+
+
+def _lock_decks(cur: Any, note_id: int, extra: list) -> None:
+    """Segurar os baralhos da nota (e os ``extra``) antes de travar nota e cards.
+
+    A ordem baralho → nota → card é a mesma do ``delete_deck``: ele espera a gravação terminar, sem deadlock.
+    """
+    cur.execute("SELECT id FROM anki_decks WHERE id IN (SELECT deck_id FROM anki_cards WHERE note_id = %s)"
+                " OR id = ANY(%s) ORDER BY id FOR SHARE", (note_id, list(extra)))
+
+
+def _require_deck(cur: Any, deck_id: int, message: str, status: str = "error") -> None:
+    """Confirma (e segura até o fim da transação) que o baralho existe e recebe cards."""
+    cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered FOR SHARE", (deck_id,))
+    if not cur.fetchone():
+        raise _Fail(message, status)
 
 
 @_reject_nul
 def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None = None, guid: str | None = None,
-                source_ref: dict | None = None, kurisu_notes: str = "") -> dict:
+                source_ref: dict | None = None, kurisu_notes: str = "", client_op_id: str | None = None) -> dict:
     """Criar uma nota e os cards que o tipo de nota pede.
 
     Args:
@@ -969,21 +1138,38 @@ def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None 
         guid: Identificador global (importações preservam o original; padrão: aleatório).
         source_ref: De onde veio (ex.: ponte Caderno/Violet), em JSON.
         kurisu_notes: Bloco ``Kurisu Notes`` (explicações/mnemônicos em PT-BR).
+        client_op_id: UUID do pedido. Repeti-lo (rede caiu) devolve a mesma nota sem criar outra.
 
     Returns:
-        ``{"status": "ok", "note": {..., "cards": [...]}}`` ou erro.
+        ``{"status": "ok", "duplicate": bool, "note": {..., "cards": [...]}, "revision_id": n}``
+        (``note`` é ``None`` se a repetição chegar depois de a nota ser apagada), ``status="conflict"`` ou erro.
     """
+    request = _fingerprint("create", notetype_id, deck_id, fields, tags or [], kurisu_notes or "")
+    try:
+        client_op_id = _valid_op_id(client_op_id)
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
     with _cursor() as cur:
+        if client_op_id is not None:
+            try:
+                log = _find_op(cur, client_op_id, request)
+            except _Fail as fail:
+                return _err(fail.message, fail.status)
+            if log:
+                return {"status": "ok", "duplicate": True, "note": _full_note(cur, log["note_id"]),
+                        "revision_id": log["id"]}
         cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
         notetype = cur.fetchone()
         if not notetype:
             return _err("Tipo de nota não encontrado.")
-        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered", (deck_id,))
+        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered FOR SHARE",
+                    (deck_id,))
         if not cur.fetchone():
             return _err("Baralho não encontrado (baralhos filtrados não recebem notas).")
         try:
             clean = _clean_fields(notetype, fields)
             clean_tags = _clean_tags(tags)
+            _check_cloze(notetype, clean)
         except ValueError as exc:
             return _err(str(exc))
         ords = _card_ords(notetype, clean)
@@ -1006,7 +1192,8 @@ def create_note(notetype_id: int, fields: dict, deck_id: int, tags: list | None 
         if not row:
             return _err("Já existe uma nota com esse guid.")
         _insert_cards(cur, row["id"], deck_id, ords)
-        return {"status": "ok", "note": _full_note(cur, row["id"])}
+        revision_id = _log_note_action(cur, row["id"], "note_create", {"note": None, "cards": []}, client_op_id, request)
+        return {"status": "ok", "duplicate": False, "note": _full_note(cur, row["id"]), "revision_id": revision_id}
 
 
 def get_note(note_id: int) -> dict:
@@ -1079,46 +1266,84 @@ def list_notes(deck_id: int | None = None, tag: str | None = None, q: str | None
 
 @_reject_nul
 def update_note(note_id: int, fields: dict | None = None, tags: list | None = None,
-                kurisu_notes: str | None = None) -> dict:
-    """Atualizar campos, etiquetas ou ``Kurisu Notes`` de uma nota (e criar cards novos se couber).
+                kurisu_notes: str | None = None, deck_id: int | None = None, base_version: str | None = None,
+                client_op_id: str | None = None) -> dict:
+    """Atualizar campos, etiquetas, ``Kurisu Notes`` ou baralho de uma nota (e criar cards novos se couber).
 
     Args:
         note_id: ID da nota.
         fields: Campos a trocar (os não citados ficam como estão).
         tags: Nova lista completa de etiquetas.
         kurisu_notes: Novo bloco ``Kurisu Notes``.
+        deck_id: Move todos os cards da nota para este baralho.
+        base_version: ``note.version`` que o editor tinha; se a nota mudou desde então, ``conflict``.
+        client_op_id: UUID do pedido. Repeti-lo devolve o mesmo ``revision_id`` sem gravar de novo.
 
     Returns:
-        ``{"status": "ok", "note": {...}}`` ou erro.
+        ``{"status": "ok", "duplicate": bool, "note": {...}, "revision_id": n | None}`` (``None`` = nada
+        mudou), ``status="conflict"`` ou erro.
     """
-    with _cursor() as cur:
-        cur.execute("SELECT * FROM anki_notes WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (note_id,))
-        note = cur.fetchone()
-        if not note:
-            return _err("Nota não encontrada.")
-        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s", (note["notetype_id"],))
-        notetype = cur.fetchone()
-        try:
-            merged = _clean_fields(notetype, {**note["fields"], **(fields or {})})
-            new_tags = _clean_tags(tags) if tags is not None else None
-        except ValueError as exc:
-            return _err(str(exc))
-        notes_text = note["kurisu_notes"] if kurisu_notes is None else kurisu_notes
-        derived = _derive(notetype, merged, notes_text)
-        values: dict[str, Any] = {
-            "fields": psycopg2.extras.Json(merged), "kurisu_notes": notes_text,
-            "sort_field": derived["sort_field"], "checksum": derived["checksum"], "search_text": derived["search_text"],
-        }
-        if new_tags is not None:
-            values["tags"] = new_tags
-        _update_row(cur, "anki_notes", note_id, values)
-        existing = _note_cards(cur, note_id)
-        if existing:
-            known = {c["template_ord"] for c in existing}
-            missing = [o for o in _card_ords(notetype, merged) if o not in known]
-            if missing:
-                _insert_cards(cur, note_id, existing[0]["deck_id"], missing)
-        return {"status": "ok", "note": _full_note(cur, note_id)}
+    request = _fingerprint("update", note_id, fields, tags, kurisu_notes, deck_id)
+    try:
+        client_op_id = _valid_op_id(client_op_id)
+        with _cursor() as cur:
+            if client_op_id is not None:
+                log = _find_op(cur, client_op_id, request)
+                if log:
+                    return {"status": "ok", "duplicate": True, "note": _full_note(cur, note_id),
+                            "revision_id": log["id"]}
+            _lock_decks(cur, note_id, [deck_id] if deck_id is not None else [])
+            _lock_note_cards(cur, note_id)  # nota → cards, a mesma ordem da revisão e do Desfazer
+            cur.execute("SELECT * FROM anki_notes WHERE id = %s AND deleted_at IS NULL", (note_id,))
+            note = cur.fetchone()
+            if not note:
+                raise _Fail("Nota não encontrada.")
+            if base_version is not None and base_version != _note_version(note, _note_cards(cur, note_id)):
+                raise _Fail("A nota mudou em outro lugar. Recarregue antes de salvar.", "conflict")
+            cur.execute("SELECT * FROM anki_notetypes WHERE id = %s", (note["notetype_id"],))
+            notetype = cur.fetchone()
+            try:
+                merged = _clean_fields(notetype, {**note["fields"], **(fields or {})})
+                new_tags = _clean_tags(tags) if tags is not None else None
+                if fields:
+                    _check_cloze(notetype, merged)
+            except ValueError as exc:
+                raise _Fail(str(exc)) from exc
+            if deck_id is not None:
+                _require_deck(cur, deck_id, "Baralho não encontrado (baralhos filtrados não recebem notas).")
+            if fields and merged != note["fields"]:
+                had = set(_card_ords(notetype, note["fields"]))
+                keeps = set(_card_ords(notetype, merged))
+                # No tipo comum cada card tem a sua frente; no cloze basta sobrar uma lacuna.
+                if had and (not keeps or (notetype["kind"] == "standard" and not had <= keeps)):
+                    raise _Fail("Um card ficaria com a frente vazia. Preencha o campo ou apague a nota.")
+            before = _note_state(cur, note_id)
+            notes_text = note["kurisu_notes"] if kurisu_notes is None else kurisu_notes
+            derived = _derive(notetype, merged, notes_text)
+            values: dict[str, Any] = {
+                "fields": psycopg2.extras.Json(merged), "kurisu_notes": notes_text,
+                "sort_field": derived["sort_field"], "checksum": derived["checksum"], "search_text": derived["search_text"],
+            }
+            if new_tags is not None:
+                values["tags"] = new_tags
+            _update_row(cur, "anki_notes", note_id, values)
+            existing = _note_cards(cur, note_id)
+            if deck_id is not None:
+                cur.execute("UPDATE anki_cards SET deck_id = %s, updated_at = NOW()"
+                            " WHERE note_id = %s AND deleted_at IS NULL AND deck_id <> %s", (deck_id, note_id, deck_id))
+            target = deck_id if deck_id is not None else (existing[0]["deck_id"] if existing else None)
+            if target is not None:
+                known = {c["template_ord"] for c in existing}
+                missing = [o for o in _card_ords(notetype, merged) if o not in known]
+                if missing:
+                    _insert_cards(cur, note_id, target, missing)
+                    # Um card apagado que volta guardava o baralho antigo: ele acompanha os irmãos.
+                    cur.execute("UPDATE anki_cards SET deck_id = %s WHERE note_id = %s AND template_ord = ANY(%s)",
+                                (target, note_id, missing))
+            revision_id = _log_note_action(cur, note_id, "note_update", before, client_op_id, request)
+            return {"status": "ok", "duplicate": False, "note": _full_note(cur, note_id), "revision_id": revision_id}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
 
 
 def delete_note(note_id: int) -> dict:
@@ -1128,14 +1353,157 @@ def delete_note(note_id: int) -> dict:
         note_id: ID da nota.
 
     Returns:
-        ``{"status": "ok", "cards": n}`` ou erro.
+        ``{"status": "ok", "duplicate": bool, "note_id": n, "cards": m, "revision_id": r}`` ou erro. Apagar de
+        novo, enquanto a exclusão for a última ação da nota, devolve o mesmo resultado com ``duplicate=True``.
     """
     with _cursor() as cur:
-        cur.execute("UPDATE anki_notes SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s AND deleted_at IS NULL RETURNING id", (note_id,))
+        _lock_note_cards(cur, note_id)
+        cur.execute("SELECT 1 FROM anki_notes WHERE id = %s AND deleted_at IS NULL", (note_id,))
         if not cur.fetchone():
-            return _err("Nota não encontrada.")
+            # Já apagada: se foi a última ação, o cliente perdeu a resposta e precisa do revision_id de volta.
+            cur.execute("SELECT id, reason, before_json, after_json FROM anki_note_revisions"
+                        " WHERE note_id = %s AND status = 'applied' ORDER BY id DESC LIMIT 1", (note_id,))
+            last = cur.fetchone()
+            if not last or last["reason"] != "note_delete":
+                return _err("Nota não encontrada.")
+            alive = sum(not c["deleted"] for c in last["before_json"]["cards"])
+            return {"status": "ok", "duplicate": True, "note_id": note_id, "cards": alive, "revision_id": last["id"]}
+        before = _note_state(cur, note_id)
+        cur.execute("UPDATE anki_notes SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s", (note_id,))
         cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE note_id = %s AND deleted_at IS NULL", (note_id,))
-        return {"status": "ok", "cards": cur.rowcount}
+        cards = cur.rowcount
+        revision_id = _log_note_action(cur, note_id, "note_delete", before)
+        return {"status": "ok", "duplicate": False, "note_id": note_id, "cards": cards, "revision_id": revision_id}
+
+
+def undo_note_action(revision_id: int) -> dict:
+    """Desfazer exatamente uma ação do editor (criar, editar ou apagar uma nota).
+
+    Só age se a nota ainda está como a ação a deixou e não houve ação mais nova sobre ela. Repetir o
+    pedido (rede caiu) responde ``duplicate=True`` sem alterar nada. Nada é apagado de verdade: o
+    ``guid``, os cards e o histórico de revisões continuam no banco.
+
+    Args:
+        revision_id: O ``revision_id`` devolvido por ``create_note``, ``update_note`` ou ``delete_note``.
+
+    Returns:
+        ``{"status": "ok", "duplicate": bool, "revision_id", "note_id", "action", "note"}`` (``note`` é
+        ``None`` quando ela fica apagada), ``status="conflict"`` ou erro.
+    """
+    try:
+        with _cursor() as cur:
+            cur.execute("SELECT note_id, before_json FROM anki_note_revisions WHERE id = %s AND reason = ANY(%s)",
+                        (revision_id, list(_NOTE_ACTIONS)))
+            probe = cur.fetchone()
+            if not probe:
+                raise _Fail("Ação não encontrada.")
+            note_id = probe["note_id"]
+            _lock_decks(cur, note_id, [c["deck_id"] for c in probe["before_json"]["cards"]])
+            _lock_note_cards(cur, note_id)
+            # Relida já com o lock: um segundo pedido igual enxerga o que o primeiro acabou de gravar.
+            cur.execute("SELECT * FROM anki_note_revisions WHERE id = %s FOR UPDATE", (revision_id,))
+            log = cur.fetchone()
+            action = _NOTE_ACTIONS[log["reason"]]
+            result = {"status": "ok", "duplicate": log["status"] == "reverted", "revision_id": revision_id,
+                      "note_id": note_id, "action": action}
+            if not result["duplicate"]:
+                _revert_note_action(cur, log)
+            return {**result, "note": _full_note(cur, note_id)}
+    except _Fail as fail:
+        return _err(fail.message, fail.status)
+
+
+def _revert_note_action(cur: Any, log: Mapping[str, Any]) -> None:
+    """Conferir se é seguro e devolver a nota (já travada) ao estado anterior à ação."""
+    note_id, before, after = log["note_id"], log["before_json"], log["after_json"]
+    changed = "A nota mudou depois dessa ação; não é seguro desfazer."
+    current = _note_state(cur, note_id)
+    now_cards = {c["id"]: c for c in current["cards"]}
+    old_cards = {c["id"]: c for c in before["cards"]}
+    new_cards = {c["id"]: c for c in after["cards"]}
+    cur.execute("SELECT 1 FROM anki_note_revisions WHERE note_id = %s AND id > %s AND status = 'applied' LIMIT 1",
+                (note_id, log["id"]))
+    if cur.fetchone() or current["note"] != after["note"]:
+        raise _Fail(changed, "conflict")
+    if before["note"] is None and set(now_cards) != set(new_cards):
+        raise _Fail(changed, "conflict")
+
+    restore: list[tuple[int, int, bool]] = []  # (card, baralho, fica apagado?)
+    for card_id, done in new_cards.items():
+        old = old_cards.get(card_id)
+        if old == done:
+            continue
+        found = now_cards.get(card_id)
+        if found is None:
+            raise _Fail(changed, "conflict")
+        if old is None or old["deleted"] != done["deleted"]:
+            # O card vai sumir ou voltar: precisa estar intacto (ex.: não pode ter sido estudado).
+            if found != done:
+                raise _Fail(changed, "conflict")
+        elif (found["deck_id"], found["deleted"]) != (done["deck_id"], done["deleted"]):
+            raise _Fail(changed, "conflict")  # só o baralho mudou: estudar depois não impede
+        restore.append((card_id, (old or done)["deck_id"], old["deleted"] if old else True))
+
+    for card_id, deck_id, deleted in restore:
+        if not deleted:
+            _require_deck(cur, deck_id, "O baralho desses cards foi apagado; não é possível desfazer.", "conflict")
+        cur.execute("UPDATE anki_cards SET deck_id = %s, deleted_at = CASE WHEN %s THEN COALESCE(deleted_at, NOW()) END,"
+                    " updated_at = NOW() WHERE id = %s", (deck_id, deleted, card_id))
+
+    if before["note"] is None:
+        cur.execute("UPDATE anki_notes SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s", (note_id,))
+    else:
+        cur.execute("SELECT t.* FROM anki_notes n JOIN anki_notetypes t ON t.id = n.notetype_id WHERE n.id = %s", (note_id,))
+        notetype = cur.fetchone()
+        if notetype["deleted_at"] is not None:
+            raise _Fail("O tipo desta nota foi apagado; não é possível desfazer.", "conflict")
+        old_note = before["note"]
+        derived = _derive(notetype, old_note["fields"], old_note["kurisu_notes"])
+        _update_row(cur, "anki_notes", note_id, {
+            "fields": psycopg2.extras.Json(old_note["fields"]), "tags": old_note["tags"],
+            "kurisu_notes": old_note["kurisu_notes"], "deleted_at": None, **derived,
+        })
+    cur.execute("UPDATE anki_note_revisions SET status = 'reverted', reverted_at = NOW() WHERE id = %s", (log["id"],))
+
+
+@_reject_nul
+def find_duplicates(notetype_id: int, fields: dict, exclude_note_id: int | None = None) -> dict:
+    """Achar notas do mesmo tipo com o mesmo campo de ordenação (aviso antes de salvar; nada é gravado).
+
+    Args:
+        notetype_id: Tipo de nota.
+        fields: Campos como estão no editor.
+        exclude_note_id: A própria nota, quando se está editando.
+
+    Returns:
+        ``{"status": "ok", "duplicates": [{"note_id", "sort_field", "deck_ids", "deck_names"}]}`` (até 5).
+    """
+    with _cursor() as cur:
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND deleted_at IS NULL", (notetype_id,))
+        notetype = cur.fetchone()
+        if not notetype:
+            return _err("Tipo de nota não encontrado.")
+        try:
+            derived = _derive(notetype, _clean_fields(notetype, fields), "")
+        except ValueError as exc:
+            return _err(str(exc))
+        if not derived["sort_field"]:
+            return {"status": "ok", "duplicates": []}
+        cur.execute(
+            """
+            SELECT n.id AS note_id, n.sort_field,
+                   COALESCE(array_agg(DISTINCT d.id) FILTER (WHERE d.id IS NOT NULL), '{}') AS deck_ids,
+                   COALESCE(array_agg(DISTINCT d.name) FILTER (WHERE d.id IS NOT NULL), '{}') AS deck_names
+              FROM anki_notes n
+              LEFT JOIN anki_cards c ON c.note_id = n.id AND c.deleted_at IS NULL
+              LEFT JOIN anki_decks d ON d.id = c.deck_id
+             WHERE n.notetype_id = %s AND n.checksum = %s AND n.sort_field = %s AND n.deleted_at IS NULL
+               AND n.id IS DISTINCT FROM %s
+             GROUP BY n.id ORDER BY n.id LIMIT 5
+            """,
+            (notetype_id, derived["checksum"], derived["sort_field"], exclude_note_id),
+        )
+        return {"status": "ok", "duplicates": _ser(cur.fetchall())}
 
 
 # ── cards (operações diretas) ────────────────────────────────────────────────────────────────────────────────
@@ -1349,7 +1717,8 @@ def move_card(card_id: int, deck_id: int) -> dict:
         ``{"status": "ok", "card": {...}}`` ou erro.
     """
     with _cursor() as cur:
-        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered", (deck_id,))
+        cur.execute("SELECT 1 FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered FOR SHARE",
+                    (deck_id,))
         if not cur.fetchone():
             return _err("Baralho de destino não encontrado.")
         row = _update_row(cur, "anki_cards", card_id, {"deck_id": deck_id})

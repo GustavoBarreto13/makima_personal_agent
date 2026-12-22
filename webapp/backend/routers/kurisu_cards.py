@@ -15,6 +15,7 @@ import re
 import tempfile
 from typing import Annotated, Literal, Optional
 from urllib.parse import quote
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
@@ -43,14 +44,16 @@ def _check_result(result: dict) -> dict:
 # ── modelos ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 class _Body(BaseModel):
-    """Base dos corpos: qualquer texto com NUL (``\\x00``) vira 422 (o PostgreSQL não guarda NUL; nada de 500)."""
+    """Base dos corpos: texto com NUL ou surrogate solto vira 422 (o banco não guarda; nada de 500)."""
 
     @model_validator(mode="before")
     @classmethod
     def _sem_nul(cls, data: object) -> object:
         """Recusa NUL em qualquer texto do corpo, inclusive dentro de listas e dicionários."""
-        if tools.has_nul(data):
-            raise ValueError("O texto contém um caractere inválido (NUL).")
+        if tools.has_bad_text(data):
+            # HTTPException e não ValueError: o 422 padrão repete o corpo recebido, e um surrogate não
+            # cabe em UTF-8 (a própria resposta de erro viraria 500).
+            raise HTTPException(status_code=422, detail="O texto contém um caractere inválido.")
         return data
 
 
@@ -155,6 +158,55 @@ class CommitBody(_Body):
     tags_column: Optional[int] = Field(None, ge=0)
     has_header: bool = True
     duplicate_policy: Literal["skip", "update"] = "skip"
+
+
+FieldText = Annotated[str, Field(max_length=200_000)]
+Fields = Annotated[dict[str, FieldText], Field(max_length=100)]
+Tags = Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=200)]
+
+
+class NoteCreate(_Body):
+    """Criar uma nota pelo editor."""
+    model_config = ConfigDict(extra="forbid")
+    notetype_id: int
+    deck_id: int
+    fields: Fields
+    tags: Tags = []
+    kurisu_notes: str = Field("", max_length=100_000)
+    client_op_id: Optional[UUID] = None
+
+
+class NotePatch(_Body):
+    """Editar uma nota (só o que for enviado; o tipo de nota não muda)."""
+    model_config = ConfigDict(extra="forbid")
+    deck_id: Optional[int] = None
+    fields: Optional[Fields] = None
+    tags: Optional[Tags] = None
+    kurisu_notes: Optional[str] = Field(None, max_length=100_000)
+    base_version: Optional[str] = Field(None, max_length=64)
+    client_op_id: Optional[UUID] = None
+
+
+class NoteUndo(_Body):
+    """Desfazer exatamente uma ação do editor."""
+    model_config = ConfigDict(extra="forbid")
+    revision_id: int = Field(..., ge=1)
+
+
+class DuplicateBody(_Body):
+    """Campos a conferir antes de salvar."""
+    model_config = ConfigDict(extra="forbid")
+    notetype_id: int
+    fields: Fields
+    exclude_note_id: Optional[int] = None
+
+
+class StickyBody(_Body):
+    """Fixar ou soltar um campo do tipo de nota."""
+    model_config = ConfigDict(extra="forbid")
+    field: str = Field(..., max_length=300)
+    sticky: StrictBool
+    client_op_id: Optional[UUID] = None
 
 
 class BuryBody(_Body):
@@ -306,6 +358,51 @@ def review_undo(body: UndoBody) -> dict:
 def list_notetypes() -> dict:
     """Tipos de nota ativos."""
     return _check_result(tools.list_notetypes())
+
+
+@router.patch("/notetypes/{notetype_id}/sticky")
+def set_field_sticky(notetype_id: int, body: StickyBody) -> dict:
+    """Fixar/soltar um campo (devolve ``previous`` para o Desfazer)."""
+    return _check_result(tools.set_field_sticky(notetype_id, body.field, body.sticky,
+                                                str(body.client_op_id) if body.client_op_id else None))
+
+
+@router.post("/notes")
+def create_note(body: NoteCreate) -> dict:
+    """Criar uma nota e os cards dela."""
+    return _check_result(tools.create_note(body.notetype_id, body.fields, body.deck_id, tags=body.tags,
+                                           kurisu_notes=body.kurisu_notes,
+                                           client_op_id=str(body.client_op_id) if body.client_op_id else None))
+
+
+@router.post("/notes/duplicates")
+def note_duplicates(body: DuplicateBody) -> dict:
+    """Aviso de duplicata antes de salvar (nada é gravado)."""
+    return _check_result(tools.find_duplicates(body.notetype_id, body.fields, body.exclude_note_id))
+
+
+@router.post("/notes/undo")
+def undo_note_action(body: NoteUndo) -> dict:
+    """Desfazer a criação, edição ou exclusão identificada por ``revision_id``."""
+    return _check_result(tools.undo_note_action(body.revision_id))
+
+
+@router.get("/notes/{note_id}")
+def get_note(note_id: int) -> dict:
+    """Ler uma nota com os cards."""
+    return _check_result(tools.get_note(note_id))
+
+
+@router.patch("/notes/{note_id}")
+def update_note(note_id: int, body: NotePatch) -> dict:
+    """Editar campos, etiquetas, ``Kurisu Notes`` ou baralho."""
+    return _check_result(tools.update_note(note_id, **body.model_dump(mode="json", exclude_unset=True)))
+
+
+@router.delete("/notes/{note_id}")
+def delete_note(note_id: int) -> dict:
+    """Apagar (recuperável) uma nota e os cards."""
+    return _check_result(tools.delete_note(note_id))
 
 
 @router.post("/backlog/smooth")

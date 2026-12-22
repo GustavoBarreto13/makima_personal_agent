@@ -984,8 +984,8 @@ def _upsert_note(cur: Any, notetype: Mapping[str, Any], guid: str, fields: Mappi
 
 def _refuse_nul(collection: Collection) -> None:
     """Recusa o pacote inteiro (erro amigável) se algum texto importável trouxer NUL."""
-    if (tools.has_nul(collection.notetypes) or tools.has_nul(collection.decks)
-            or any(tools.has_nul([r["guid"], r["tags"], r["flds"]]) for r in collection.iter_notes())):
+    if (tools.has_bad_text(collection.notetypes) or tools.has_bad_text(collection.decks)
+            or any(tools.has_bad_text([r["guid"], r["tags"], r["flds"]]) for r in collection.iter_notes())):
         raise PackageError("O pacote tem caracteres inválidos (NUL) e não pôde ser importado.")
 
 
@@ -1450,7 +1450,7 @@ def _commit_rows(rows: Sequence[Sequence[str]], is_html: bool, notetype_id: int,
                 continue
             guid = "csv-" + hashlib.sha1(f"{notetype_id}:{key}".encode("utf-8")).hexdigest()[:20]
             tags = tools._clean_tags(row[tags_column].split()) if tags_column is not None and tags_column < len(row) else []  # noqa: SLF001
-            if tools.has_nul([fields, tags]):
+            if tools.has_bad_text([fields, tags]):
                 raise PackageError("O arquivo tem caracteres inválidos (NUL) e não pôde ser importado.")
             note_id, outcome, persisted = _upsert_note(cur, notetype, guid, fields, tags, policy=policy)
             stats[f"notes_{outcome}"] += 1
