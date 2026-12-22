@@ -17,7 +17,7 @@ manuais a cada consulta (R4 do research.md) — não há job de sincronização.
 Usage:
     >>> from agents.kaguya.habit_source_providers import list_providers, get_activity
     >>> list_providers()
-    [{'id': 'violet_diary', 'name': 'Diário (Violet)'}, {'id': 'frieren_reading', 'name': 'Leitura (Frieren)'}, {'id': 'kaguya_focus', 'name': 'Foco (Kaguya)'}]
+    [{'id': 'violet_diary', 'name': 'Diário (Violet)'}, {'id': 'frieren_reading', 'name': 'Leitura (Frieren)'}, {'id': 'kaguya_focus', 'name': 'Foco (Kaguya)'}, {'id': 'kurisu_cards', 'name': 'Flashcards (Kurisu)'}]
     >>> get_activity("violet_diary", "2026-07-01", "2026-07-31")
     {'2026-07-05': 1.0}
 """
@@ -114,4 +114,8 @@ register(
     # pelo mesmo import dinâmico dos outros, então uma falha no módulo degrada sozinha
     # (R8) em vez de quebrar o registro de hábitos inteiro.
     _try_import_provider("agents.kaguya.focus_habit_provider", "get_activity"),
+)
+register(
+    "kurisu_cards", "Flashcards (Kurisu)",
+    _try_import_provider("agents.kurisu.cards.habit_provider", "get_activity"),
 )

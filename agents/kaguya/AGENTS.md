@@ -476,6 +476,8 @@ importação dinâmica com fallback gracioso do `calendar_hub.py`:
   Spec 062 acrescenta `kaguya_focus` → `agents/kaguya/focus_habit_provider.py` (soma de minutos
   focados/dia, só sessões `outcome='completed'`) — o único provedor "interno" (o próprio domínio
   de foco), mas ainda registrado pelo mesmo import dinâmico com fallback gracioso dos demais.
+  Spec 089 acrescenta `kurisu_cards` → `agents/kurisu/cards/habit_provider.py` (respostas de flashcards
+  por dia civil de São Paulo, sem as desfeitas e sem ajustes manuais).
 
 Ambos os registries **degradam sozinhos** (best-effort, FR-008): provedor não registrado ou que
 lança exceção devolve `None`/`{}` (nunca propaga a exceção) — o chamador decide como exibir a

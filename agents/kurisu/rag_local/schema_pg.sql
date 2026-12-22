@@ -7,7 +7,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS rag_chunks (
     id            BIGSERIAL   PRIMARY KEY,
     corpus        TEXT        NOT NULL CHECK (corpus IN ('biblioteca', 'operacional')),
-    domain        TEXT        NOT NULL,                        -- biblioteca|temas|notas|wiki|caderno|diario|tarefas|filmes|livros|series|animes|pessoas|financas
+    domain        TEXT        NOT NULL,                        -- biblioteca|temas|notas|wiki|caderno|diario|tarefas|filmes|livros|series|animes|pessoas|financas|flashcards
     space         TEXT        NOT NULL DEFAULT 'personal' CHECK (space IN ('personal', 'work')),
     source_ref    TEXT        NOT NULL,                        -- note:<id>, bullet:<id>, movie:<id>, tarefas-dia:AAAA-MM-DD (estável em rename/move)
     chunk_idx     INTEGER     NOT NULL,

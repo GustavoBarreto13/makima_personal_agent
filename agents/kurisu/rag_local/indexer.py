@@ -51,13 +51,15 @@ VALUES
 """
 
 
-def decidir_remocoes(existentes: dict[str, str], vivos: set[str], dominios_ok: set[str]) -> tuple[list[str], list[str]]:
+def decidir_remocoes(existentes: dict[str, str], vivos: set[str], dominios_ok: set[str],
+                     sem_trava: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
     """Decidir o que apagar do índice, com a trava anti-catástrofe (função PURA).
 
     Args:
         existentes: ``{source_ref: domain}`` do que está em ``rag_chunks``.
         vivos: ``source_ref`` que ainda existem na origem.
         dominios_ok: Domínios cujo exportador rodou com sucesso (os outros nunca perdem nada).
+        sem_trava: Domínios em que a retirada em massa é uma escolha do usuário e sempre vale.
 
     Returns:
         ``(refs_a_remover, avisos)``. Um domínio que perderia > 50% (com pelo menos ``TRAVA_MIN_DOCS`` documentos)
@@ -84,7 +86,7 @@ def decidir_remocoes(existentes: dict[str, str], vivos: set[str], dominios_ok: s
     avisos: list[str] = []
     for dom, refs in por_dominio.items():
         # Trava anti-catástrofe: evita apagar em massa quando um bug faz o exportador devolver vazio
-        if totais[dom] >= TRAVA_MIN_DOCS and len(refs) / totais[dom] > config.PRUNE_LIMITE:
+        if dom not in sem_trava and totais[dom] >= TRAVA_MIN_DOCS and len(refs) / totais[dom] > config.PRUNE_LIMITE:
             avisos.append(f"TRAVA: remover {len(refs)}/{totais[dom]} de '{dom}' (> {int(config.PRUNE_LIMITE * 100)}%) — ignorado")
             continue
         remover.extend(sorted(refs))
@@ -231,7 +233,8 @@ def _executar(conn, cur, resumo: dict, selecionados: dict, modelo: str, full: bo
     # Calcula diff incremental (novos, alterados e remoções protegidas pela trava)
     existentes, dominios_existentes = _ler_existentes(cur)
     novos, alterados = decidir_mudancas(docs, existentes, modelo, full)
-    remover, avisos_trava = decidir_remocoes(dominios_existentes, {d.source_ref for d in docs}, dominios_ok)
+    remover, avisos_trava = decidir_remocoes(dominios_existentes, {d.source_ref for d in docs}, dominios_ok,
+                                             exporters.DOMINIOS_SEM_TRAVA)
     resumo["avisos"].extend(avisos_trava)
     resumo["docs_inserted"], resumo["docs_updated"], resumo["docs_deleted"] = len(novos), len(alterados), len(remover)
     resumo["chunks_total"] = sum(len(d.pedacos) for d in novos + alterados)

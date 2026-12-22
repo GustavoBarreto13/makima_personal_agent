@@ -446,6 +446,19 @@ def exportar_financas(cur) -> list[Documento]:
     return [d for d in docs if d.pedacos]
 
 
+def exportar_flashcards(cur) -> list[Documento]:
+    """Notas dos baralhos com ``rag_indexed`` → documentos (ver ``agents.kurisu.cards.rag_exporter``)."""
+    # Import tardio: o exportador dos cards usa o ``Documento`` deste módulo.
+    from agents.kurisu.cards import rag_exporter
+
+    return rag_exporter.exportar_flashcards(cur)
+
+
+#: Domínios em que o usuário escolhe o que sai do índice (apagar ou desmarcar baralho): a trava de 50% do
+#: indexador não vale para eles, senão o conteúdo retirado continuaria aparecendo na busca.
+DOMINIOS_SEM_TRAVA = frozenset({"flashcards"})
+
+
 #: Grupo → (domínios que produz, função). O indexador roda cada grupo isolado (savepoint) e só apaga o que é de grupo que deu certo.
 GRUPOS: dict[str, tuple[tuple[str, ...], Callable]] = {
     "notas": (DOMINIOS_NOTAS, exportar_notas),
@@ -457,4 +470,5 @@ GRUPOS: dict[str, tuple[tuple[str, ...], Callable]] = {
     "series": (("series",), lambda cur: exportar_midia(cur, "series")),
     "pessoas": (("pessoas",), exportar_pessoas),
     "financas": (("financas",), exportar_financas),
+    "flashcards": (("flashcards",), exportar_flashcards),
 }

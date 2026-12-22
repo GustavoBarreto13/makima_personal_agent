@@ -205,7 +205,7 @@ Testes: `tests/agents/test_kurisu_counsel.py` (peças puras do conselho), `tests
 | `config.py` | envs e constantes (`MAKIMA_EMBED_URL`, `RAG_EXTERNAL_CORPORA`, `KURISU_RELEVANCE_THRESHOLD`) |
 | `parser.py` / `chunker.py` | nota → pedaços (corte por `##`, ≤ ~350 palavras, cabeçalho `Título › Seção \| tema \| caminho`) |
 | `embeddings.py` | cliente do `makima-embed` (serviço interno em `services/makima_embed/`) |
-| `exporters.py` / `indexer.py` | Postgres → `rag_chunks`, incremental por hash, advisory lock 85085, trava anti‑catástrofe (um domínio não perde mais de 50% do que já está indexado numa rodada; só vale para domínios com pelo menos `TRAVA_MIN_DOCS`=4 documentos, porque domínio minúsculo oscila naturalmente); ficam de fora `journal_unsaid`, espaço `work`, `00 Inbox`, `90 Sistema`, modelos |
+| `exporters.py` / `indexer.py` | Postgres → `rag_chunks`, incremental por hash, advisory lock 85085, trava anti‑catástrofe (um domínio não perde mais de 50% do que já está indexado numa rodada; só vale para domínios com pelo menos `TRAVA_MIN_DOCS`=4 documentos, porque domínio minúsculo oscila naturalmente; não vale para `DOMINIOS_SEM_TRAVA` (`flashcards`), em que a retirada é escolha do usuário); ficam de fora `journal_unsaid`, espaço `work`, `00 Inbox`, `90 Sistema`, modelos |
 | `search.py` | HNSW (cosseno) + FTS `portuguese`/`simple` fundidos por RRF (k=60); `score` ∈ [0,1] = cosseno; `domain=None` na biblioteca; sem embeddings cai para só texto (`motor="fts"`) |
 | `metrics.py` | agregado diário das buscas (lê o log do `querylog.py`), perguntas‑ouro (`tests/fixtures/rag_golden.yaml`, escrito pelo Gustavo; **ainda não existe no repo** — sem o arquivo a avaliação só avisa "nada a avaliar" e não falha), avisos `kurisu_rag_qualidade`/`kurisu_rag_desempenho` |
 | `facade.py` | monta a resposta (busca + recência + slot da wiki) e grava o log; `tools.py` chama só ela |
@@ -226,7 +226,8 @@ Usuário → Makima → kurisu_agent
 - **Backend de recuperação:** o próprio PostgreSQL (pgvector) + o serviço interno `makima-embed`
   (embeddings `intfloat/multilingual-e5-base`, PT/EN/JA). Sem GCP, sem custo por busca.
 - **Fontes indexadas:** a biblioteca (notas do Caderno / vault) e a memória operacional (diário,
-  tarefas, finanças, mídia, pessoas), via `memory/exporters.py` + `rag_local/exporters.py`.
+  tarefas, finanças, mídia, pessoas), via `memory/exporters.py` + `rag_local/exporters.py`, e os
+  flashcards dos baralhos marcados (domínio `flashcards`, `cards/rag_exporter.py`; spec 089).
 - **LLM:** `gemini-4-hydrogen` (agente da Kurisu); a IA da Violet usa `VIOLET_MODEL` (ver acima).
 - **Singleton:** Kurisu não usa McpToolset (sem processo filho). `buscar_na_base` é uma FunctionTool
   comum e o motor local só carrega na primeira chamada.
