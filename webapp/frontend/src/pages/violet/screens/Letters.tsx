@@ -12,6 +12,7 @@ import { LetterCard } from '../components/LetterCard'
 import { LetterComposer } from '../components/LetterComposer'
 import { RichText } from '../components/RichText'
 import { useViolet } from '../context'
+import { localISO } from '../dateUtils'
 import { fontClass, fontLabel } from '../lib/kinds'
 import { fmtDayFull, notifyLettersChanged, offerUndo } from '../lib/letters'
 import { makeLettersSchema } from '../lib/schemas'
@@ -152,7 +153,7 @@ function LetterReader({ id }: { id: number }) {
               <article className={`vl-letter-paper vl-letter-read ${fontClass(l.font)}`}>
                 <span className="vl-letter-salute">Para {l.recipient},</span>
                 <div className="vl-letter-text"><RichText text={l.body} /></div>
-                {l.sealed_at && <span className="vl-letter-seal"><Icon name="seal" size={14} />lacrada em {fmtDateLong(l.sealed_at.slice(0, 10))}</span>}
+                {l.sealed_at && <span className="vl-letter-seal"><Icon name="seal" size={14} />lacrada em {fmtDateLong(localISO(new Date(l.sealed_at)))}</span>}
               </article>
             ),
           },

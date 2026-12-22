@@ -253,6 +253,15 @@ describe('Escrever', () => {
   })
 })
 
+describe('data do lacre', () => {
+  it('usa o dia local, não o dia em UTC', async () => {
+    // 01:30 UTC do dia 23 ainda é 22:30 do dia 22 em São Paulo (o fuso dos testes).
+    api.letter.mockResolvedValue({ status: 'ok', letter: letter({ status: 'sealed', sealed_at: '2026-12-23T01:30:00+00:00' }) })
+    open('carta/7')
+    expect((await screen.findByText(/lacrada em/)).textContent).toContain('22 de dezembro')
+  })
+})
+
 describe('desfazer o lacre na leitura', () => {
   // "Agora" é 31/08/2026 22:30; `minutes` diz há quanto tempo a carta foi lacrada.
   const sealedAgo = (minutes: number, extra: Partial<Letter> = {}) =>

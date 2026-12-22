@@ -14,7 +14,11 @@
  * do navegador, independente do UTC.
  */
 export function todayLocalISO(): string {
-  const d = new Date()
+  return localISO(new Date())
+}
+
+/** Data LOCAL de um instante como "YYYY-MM-DD" (serve para horários que o servidor manda em UTC). */
+export function localISO(d: Date): string {
   const y = d.getFullYear()
   // getMonth() é baseado em 0 (0 = Janeiro), então somamos 1 para obter o mês real
   const m = String(d.getMonth() + 1).padStart(2, '0')

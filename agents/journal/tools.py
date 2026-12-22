@@ -2587,8 +2587,8 @@ def get_bullets_by_ref(agent: str, entity_type: str, entity_id: str) -> list:
 
 # Ao importar o módulo, tenta criar as tabelas. Se o banco não estiver
 # disponível ainda (ex.: ordem de inicialização dos containers ou DATABASE_URL
-# ausente em ambiente de CI), apenas registra um aviso — a criação será
-# tentada novamente na primeira chamada a qualquer tool.
+# ausente em ambiente de CI), apenas registra um aviso. A criação NÃO é
+# tentada de novo neste processo: só acontece quando o serviço for reiniciado.
 try:
     _ensure_tables()
 except Exception as exc:  # noqa: BLE001

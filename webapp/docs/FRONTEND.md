@@ -208,7 +208,11 @@ Celular: barra inferior **Escrever · Arquivo · Refletir · Mais**; o botão fl
 - **Fontes**: Normal / Roteiro (`--ds-font-script`, Courier Prime) / Cursiva (`--ds-font-hand`, Caveat) — por dia
   (padrão nas preferências) e por carta, escolhidas já na edição (`components/FontPicker.tsx`, classes `.vl-font-*`).
 - **Arquivo**: `useCollection` (`violet:arquivo`), só dias com conteúdo, busca no texto inteiro (servidor), excerpt na fonte do dia.
-- **Cartas**: `violet:cartas`, leitura em `DetailPage`, compositor (`LetterComposer`) com fonte, destinatário e pessoas.
+- **Cartas**: `violet:cartas`, leitura em `DetailPage`, compositor (`LetterComposer`) com fonte, destinatário e pessoas. O controle "Pra mim no
+  futuro" dá uma data de entrega (`deliver_on`): lacrada, a carta fica com o texto escondido e pode ser aberta antes
+  (com confirmação). "Desfazer lacre" vale por 10 minutos, só em carta com data (no toast ao lacrar e na leitura).
+  `lib/letters.ts` junta as contas de data, o `offerUndo` (oferece de novo se a falha não foi recusa do servidor) e o
+  evento `LETTERS_CHANGED`, que o `VioletShell` e o Escrever escutam para buscar as cartas de novo.
 - **Registro emocional**: "como você tem estado", achados (camada 1) com evidência, leitura da Violet (camada 2),
   lista `violet:emocoes`, detalhe TCC; formulário guiado passo a passo (`EmotionForm`).
 - **Refletir**: stream (revisão da semana, pergunta do dia respondível, gema/ideia, foco da Kaguya, ontem, semana,
