@@ -1,0 +1,30 @@
+You:
+  - name: "Claude", maestro: true
+
+Connected agents:
+  - name: "Forja Back", role: "Implementador Backend"
+  - name: "Lupa", role: "Revisor Backend"
+  - name: "Prisma", role: "Revisor Frontend"
+    ⎿ fichário: "Preview"
+      ⎿ portal: "Mobile" - url: http://localhost:5173, front
+      ⎿ portal: "Desktop" - url: http://localhost:5173
+  - name: "Trilho", role: "Organizador de Git"
+  - name: "Pena", role: "Documentador"
+    ⎿ note: "Guia do Fluxo"
+      ⎿ note: "Modelos e Reservas"
+  - name: "Forja Front", role: "Implementador Frontend"
+    ⎿ fichário: "Preview"
+      ⎿ portal: "Mobile" - url: http://localhost:5173, front
+      ⎿ portal: "Desktop" - url: http://localhost:5173
+  - name: "Forja Back 2", role: "Implementador Backend"
+  - name: "Forja Front 2", role: "Implementador Frontend"
+    ⎿ portal: "089 Offline Mobile" - url: http://localhost:5174
+
+Connected portals (use `maestri portal check`):
+  fichário "Preview":
+    - name: "Mobile" - url: http://localhost:5173, viewport: 400x844, front
+    - name: "Desktop" - url: http://localhost:5173, viewport: 1900x1204
+
+Connected notes (use `maestri note read/write/edit`):
+  - name: "Guia do Fluxo"
+  - name: "Modelos e Reservas"

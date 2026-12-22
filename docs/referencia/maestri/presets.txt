@@ -1,0 +1,71 @@
+Preset: Claude Code
+Command: claude
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Codex
+Command: bash -lc "codex --no-daemon -s danger-full-access -a never"
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Antigravity
+Command: agy
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: OpenCode
+Command: opencode
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Shell
+Command: (none: a plain shell)
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Claude Sonnet
+Command: claude --model sonnet
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Claude Opus
+Command: claude --model opus
+Maestro: off
+Starts in chat: off
+Quick Start: off
+
+Preset: Claude Haiku
+Command: claude --model haiku
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Codex Sol 6.2
+Command: bash -lc "codex --no-daemon -m gpt-6.2-sol -s danger-full-access -a never"
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Codex Astra 6.3 Low
+Command: bash -lc "codex --no-daemon -m gpt-6.3-astra -c model_reasoning_effort=low -s danger-full-access -a never"
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Claude Sonnet Low
+Command: claude --model sonnet --effort low
+Maestro: off
+Starts in chat: off
+Quick Start: on
+
+Preset: Codex Astra 6.3
+Command: bash -lc "codex --no-daemon -m gpt-6.3-astra -s danger-full-access -a never"
+Maestro: off
+Starts in chat: off
+Quick Start: off

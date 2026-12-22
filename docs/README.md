@@ -20,6 +20,7 @@ o que é intenção futura e o que é só registro do passado:
 - [`../webapp/README.md`](../webapp/README.md) e [`../webapp/docs/`](../webapp/docs/) — documentação técnica do webapp (arquitetura, API REST, frontend, deploy, Design System)
 
 - [`referencia/POSTGRES.md`](referencia/POSTGRES.md) — o banco inteiro: 129 tabelas ativas em todos os domínios/infra, coluna a coluna, padrões e pegadinhas
+- [`referencia/MAESTRI.md`](referencia/MAESTRI.md) — como remontar a equipe de agentes do Maestri do zero (cópia da configuração em [`referencia/maestri/`](referencia/maestri/))
 - [`referencia/BACKUP_POSTGRES.md`](referencia/BACKUP_POSTGRES.md) — como o backup diário funciona, como verificar e restaurar
 - [`referencia/APP_ANDROID_BUILD.md`](referencia/APP_ANDROID_BUILD.md) — app Android: chave de assinatura (onde estão as cópias), como gerar/instalar o APK (PC ou GitHub Actions) e como recuperar tudo se perder o PC
 - [`referencia/KURISU_OBSIDIAN_GIT.md`](referencia/KURISU_OBSIDIAN_GIT.md) — Caderno ↔ Obsidian: repositório, token, variáveis `NOTES_GIT_*`, plugin Obsidian Git e como o espelho decide (conflitos, apagar, renomear)
