@@ -77,6 +77,12 @@ MEDIA_BATCH_ITEMS = 64
 USED_GRACE_SECONDS = 30 * 60  # um staging ".used-*" só é coletado depois deste prazo (o commit pode estar rodando)
 DUPLICATE_POLICIES = ("skip", "update")
 
+# Marcas que o nosso exportador deixa no pacote, para a reimportação não duplicar nada (ver ``exporter.py``).
+KURISU_FIELD = "Kurisu Notes"  # campo extra que carrega ``anki_notes.kurisu_notes``
+KURISU_MARK = "kurisu-notes"  # descrição do campo acima; sem ela, um campo com o mesmo nome é da pessoa
+NATIVE_MID_BASE = 9_000_000_000_000  # + k = tipo nativo de ``anki_mid`` -k (ids do Anki ficam muito abaixo disto)
+USER_MID_BASE = 8_000_000_000_000  # + id = tipo criado na Kurisu
+
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{20,64}$")
 _COLLECTIONS = ("collection.anki21b", "collection.anki21", "collection.anki2")
 _CHUNK = 1024 * 1024
@@ -286,7 +292,7 @@ class Collection:
     def iter_cards(self) -> Iterator[sqlite3.Row]:
         """Cards: ``id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses``."""
         return iter(self.conn.execute(
-            "SELECT id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses FROM cards ORDER BY id"))
+            "SELECT id, nid, did, odid, ord, type, queue, due, ivl, factor, reps, lapses, flags FROM cards ORDER BY id"))
 
     def iter_revlog(self) -> Iterator[sqlite3.Row]:
         """Histórico: ``id, cid, ease, ivl, lastIvl, factor, time, type``."""
@@ -503,7 +509,8 @@ def _notetypes_v11(models: Mapping[str, Any]) -> dict[int, dict]:
         out[int(model.get("id", key))] = {
             "name": str(model.get("name", "Importado")),
             "kind": _kind_of(str(model.get("name", "")), model.get("type") == 1),
-            "fields": [{"name": f["name"], "sticky": bool(f.get("sticky")), "rtl": bool(f.get("rtl"))} for f in fields],
+            "fields": [{"name": f["name"], "sticky": bool(f.get("sticky")), "rtl": bool(f.get("rtl")),
+                        "kurisu": f.get("description") == KURISU_MARK} for f in fields],
             "templates": [{"name": t.get("name", ""), "qfmt": t.get("qfmt", ""), "afmt": t.get("afmt", "")} for t in tmpls],
             "css": str(model.get("css", "")),
             "sort_field_idx": int(model.get("sortf", 0)),
@@ -530,7 +537,8 @@ def _notetypes_v18(conn: sqlite3.Connection) -> dict[int, dict]:
         cfg = parse_proto(row["config"] or b"")
         if row["ntid"] in out:
             out[row["ntid"]]["fields"].append(
-                {"name": str(row["name"]), "sticky": bool(_proto_int(cfg, 1)), "rtl": bool(_proto_int(cfg, 2))})
+                {"name": str(row["name"]), "sticky": bool(_proto_int(cfg, 1)), "rtl": bool(_proto_int(cfg, 2)),
+                 "kurisu": _proto_str(cfg, 5) == KURISU_MARK})
     for row in conn.execute("SELECT ntid, name, config FROM templates ORDER BY ntid, ord"):
         cfg = parse_proto(row["config"] or b"")
         if row["ntid"] in out:
@@ -908,8 +916,16 @@ def _ensure_notetype(cur: Any, mid: int, spec: Mapping[str, Any], warnings: list
     templates_ = tools._norm_templates(raw_templates)  # noqa: SLF001
     sort_idx = spec["sort_field_idx"] if 0 <= spec["sort_field_idx"] < len(fields) else 0
     name = spec["name"] or "Importado"
+    if NATIVE_MID_BASE < mid < NATIVE_MID_BASE + 100:  # tipo nativo exportado por nós volta a ser o nativo
+        mid = NATIVE_MID_BASE - mid
     cur.execute("SELECT * FROM anki_notetypes WHERE anki_mid = %s AND deleted_at IS NULL", (mid,))
     row = cur.fetchone()
+    if not row and USER_MID_BASE < mid < NATIVE_MID_BASE:  # tipo criado aqui: reconhecido por id, nome e campos
+        cur.execute("SELECT * FROM anki_notetypes WHERE id = %s AND anki_mid IS NULL AND name = %s AND deleted_at IS NULL",
+                    (mid - USER_MID_BASE, name))
+        row = cur.fetchone()
+        if row and [f["name"] for f in row["fields"]] != names:
+            row = None
     anki_mid: int | None = mid
     if row:
         renamed = original is not None and (original["css"], original["templates"]) != (spec["css"], spec["templates"])
@@ -938,7 +954,7 @@ def _ensure_notetype(cur: Any, mid: int, spec: Mapping[str, Any], warnings: list
 
 
 def _upsert_note(cur: Any, notetype: Mapping[str, Any], guid: str, fields: Mapping[str, str], tags: Sequence[str],
-                 *, policy: str = "skip") -> tuple[int, str, dict]:
+                 *, policy: str = "skip", kurisu_notes: str = "") -> tuple[int, str, dict]:
     """Cria a nota ou trata a duplicata (mesmo ``guid``) de forma atômica.
 
     O ``INSERT ... ON CONFLICT (guid) DO NOTHING`` decide quem cria: dois commits paralelos do mesmo GUID novo
@@ -953,13 +969,13 @@ def _upsert_note(cur: Any, notetype: Mapping[str, Any], guid: str, fields: Mappi
         ``(note_id, "created" | "updated" | "kept", campos_persistidos)``; os campos devolvidos são os que
         realmente ficaram no banco (os vínculos de mídia nascem deles, nunca do pacote descartado).
     """
-    derived = tools._derive(notetype, fields, "")  # noqa: SLF001
+    derived = tools._derive(notetype, fields, kurisu_notes)  # noqa: SLF001
     cur.execute(
         """
         INSERT INTO anki_notes (guid, notetype_id, fields, kurisu_notes, sort_field, checksum, tags, search_text)
-        VALUES (%s, %s, %s, '', %s, %s, %s, %s) ON CONFLICT (guid) DO NOTHING RETURNING id
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (guid) DO NOTHING RETURNING id
         """,
-        (guid, notetype["id"], psycopg2.extras.Json(dict(fields)), derived["sort_field"], derived["checksum"],
+        (guid, notetype["id"], psycopg2.extras.Json(dict(fields)), kurisu_notes, derived["sort_field"], derived["checksum"],
          list(tags), derived["search_text"]),
     )
     created = cur.fetchone()
@@ -1221,6 +1237,8 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
                 warnings.append(f"Já existia uma mídia chamada {prepared.filename} com outro conteúdo; a do pacote foi salva como {final}.")
         types: dict[int, dict] = {}
         for mid, spec in collection.notetypes.items():
+            # O campo das anotações da Kurisu não é do tipo de nota: ele volta para ``kurisu_notes``.
+            spec = {**spec, "fields": [f for f in spec["fields"] if not f.get("kurisu")]}
             original = spec
             if renames:  # templates e CSS (ex.: @font-face) passam a apontar para o nome novo
                 spec = {**spec, "css": media.rewrite_text(spec["css"], renames),
@@ -1236,12 +1254,15 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
                 warnings.append(f"Nota {row['id']} ignorada: tipo de nota ausente.")
                 continue
             names = [f["name"] for f in nt["fields"]]
-            source_names = _unique_names([f["name"] for f in collection.notetypes[row["mid"]]["fields"]])
+            source_fields = collection.notetypes[row["mid"]]["fields"]
+            source_names = _unique_names([f["name"] for f in source_fields])
             values = row["flds"].split("\x1f")
             by_name = {n: (values[i] if i < len(values) else "") for i, n in enumerate(source_names)}
             fields = media.rewrite_references({n: by_name.get(n, "") for n in names}, renames)
             tags = [t for t in row["tags"].split() if t]
-            note_id, outcome, persisted = _upsert_note(cur, nt, row["guid"], fields, tags, policy=policy)
+            kurisu = next((values[i] for i, f in enumerate(source_fields) if f.get("kurisu") and i < len(values)), "")
+            note_id, outcome, persisted = _upsert_note(cur, nt, row["guid"], fields, tags, policy=policy,
+                                                       kurisu_notes=html.unescape(kurisu.replace("<br>", "\n")))
             stats[f"notes_{outcome}"] += 1
             notes[row["id"]] = (note_id, persisted, row["guid"])
             # Os vínculos nascem do que ficou GRAVADO (numa nota "mantida", os campos do pacote foram descartados).
@@ -1276,13 +1297,14 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
                 """
                 INSERT INTO anki_cards (note_id, template_ord, deck_id, queue, prev_queue, buried_until_day, due_order,
                                         step_index, due_at, interval_days, stability, difficulty, last_review_at, reps,
-                                        lapses, legacy_ease)
+                                        lapses, legacy_ease, flag)
                 VALUES (%(n)s, %(o)s, %(d)s, %(queue)s, %(prev_queue)s, %(buried_until_day)s, %(order)s, %(step_index)s,
                         %(due_at)s, %(interval_days)s, %(stability)s, %(difficulty)s, %(last_review_at)s, %(reps)s,
-                        %(lapses)s, %(legacy_ease)s)
+                        %(lapses)s, %(legacy_ease)s, %(flag)s)
                 ON CONFLICT (note_id, template_ord) DO NOTHING RETURNING id
                 """,
-                {**state, "n": note_id, "o": card["ord"], "d": deck_id, "order": counters[deck_id]},
+                {**state, "n": note_id, "o": card["ord"], "d": deck_id, "order": counters[deck_id],
+                 "flag": int(card["flags"] or 0) & 7},
             )
             created = cur.fetchone()
             if not created:

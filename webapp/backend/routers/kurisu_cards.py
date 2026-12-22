@@ -18,10 +18,13 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from agents.kurisu.cards import browser, filtered, importer, improvements, media, structure_undo, tools
+from agents.kurisu.cards import (browser, exporter, filtered, importer, improvements, maintenance, media,
+                                 structure_undo, tools)
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -682,6 +685,87 @@ def reject_proposal(batch_id: UUID) -> dict:
 def reopen_proposal(batch_id: UUID) -> dict:
     """Desfazer a recusa (ou o desfazer): o lote volta a ficar pendente."""
     return _check_result(improvements.reabrir_melhoria_deck(str(batch_id)))
+
+
+# ── exportação ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _download(result: dict) -> FileResponse:
+    """Entregar o arquivo exportado como anexo e apagá-lo do disco depois do envio."""
+    _check_result(result)
+    headers = {"X-Export-Warnings": str(len(result["warnings"])), "X-Content-Type-Options": "nosniff"}
+    return FileResponse(result["path"], filename=result["filename"], media_type="application/octet-stream",
+                        headers=headers, background=BackgroundTask(exporter.discard, result["path"]))
+
+
+@router.get("/export/collection.colpkg")
+def export_collection(scheduling: bool = True) -> FileResponse:
+    """A coleção inteira em ``.colpkg``."""
+    return _download(exporter.export_package(None, scheduling))
+
+
+@router.get("/export/{deck_id}.apkg")
+def export_apkg(deck_id: int, scheduling: bool = True) -> FileResponse:
+    """Um baralho (com os filhos) em ``.apkg``."""
+    return _download(exporter.export_package(deck_id, scheduling))
+
+
+@router.get("/export/{deck_id}.csv")
+def export_deck_csv(deck_id: int) -> FileResponse:
+    """As notas do baralho em CSV."""
+    return _download(exporter.export_csv(deck_id))
+
+
+@router.get("/export/{deck_id}.json")
+def export_deck_json(deck_id: int) -> FileResponse:
+    """Baralho completo (notas, cards e histórico) em JSON."""
+    return _download(exporter.export_json(deck_id))
+
+
+# ── manutenção ────────────────────────────────────────────────────────────────────────────────────────────────
+
+class FixBody(_Body):
+    """Correção do banco: sem ``approved`` só mostra o que seria feito."""
+    approved: StrictBool = False
+
+
+class CleanupBody(FixBody):
+    """Limpeza de mídias órfãs; sem ``filenames`` vale para todas as órfãs."""
+    filenames: Optional[list[str]] = Field(None, max_length=10_000)
+
+
+class MaintenanceUndoBody(_Body):
+    """Desfazer uma correção ou limpeza."""
+    revision_id: int = Field(..., ge=1, lt=2**62)
+
+
+@router.get("/maintenance/database")
+def check_database() -> dict:
+    """Check Database (só leitura)."""
+    return _check_result(maintenance.check_database())
+
+
+@router.post("/maintenance/database/fix")
+def fix_database(body: FixBody) -> dict:
+    """Corrigir os problemas encontrados (exige ``approved``)."""
+    return _check_result(maintenance.fix_database(body.approved))
+
+
+@router.get("/maintenance/media")
+def check_media() -> dict:
+    """Check Media (só leitura): órfãs e faltantes."""
+    return _check_result(maintenance.check_media())
+
+
+@router.post("/maintenance/media/cleanup")
+def cleanup_media(body: CleanupBody) -> dict:
+    """Tirar do catálogo as mídias órfãs (exige ``approved``)."""
+    return _check_result(maintenance.cleanup_media(body.filenames, body.approved))
+
+
+@router.post("/maintenance/undo")
+def undo_maintenance(body: MaintenanceUndoBody) -> dict:
+    """Desfazer uma correção ou limpeza."""
+    return _check_result(maintenance.undo_maintenance(body.revision_id))
 
 
 # ── importação ────────────────────────────────────────────────────────────────────────────────────────────────

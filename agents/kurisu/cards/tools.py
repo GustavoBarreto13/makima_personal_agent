@@ -2644,7 +2644,7 @@ def record_review(card_id: int, rating: int | None = None, answer: str | None = 
                 result = replace(result, queue=card["queue"], step_index=card["step_index"], due_at=card["due_at"],
                                  interval_days=card["interval_days"], stability=card["stability"],
                                  difficulty=card["difficulty"], last_review_at=card["last_review_at"],
-                                 lapses=card["lapses"], leech=False, review_type="filtered")
+                                 reps=card["reps"], lapses=card["lapses"], leech=False, review_type="filtered")
 
             new_queue, new_prev = result.queue, card["prev_queue"]
             if result.leech and preset.leech_action == "suspend":

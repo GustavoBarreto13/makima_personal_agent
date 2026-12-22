@@ -1274,9 +1274,30 @@ Um filtrado **pega cards emprestados** (`deck_id` = filtrado, `orig_deck_id` = o
 
 - `GET /decks` já traz `is_filtered, filter_query, filter_limit, filter_reschedule`.
 - `GET /queue?deck_id=<filtrado>` ignora limites diários e data de revisão; na fila geral (sem `deck_id`) valem as regras normais. Cada item traz `reschedule: bool`; com `false`, esconder os intervalos dos botões.
-- Revisão com `reschedule=true`: o card volta para casa quando gradua para revisão. Com `false`: o agendamento não muda (só `reps`), a revisão é gravada como `filtered`, "errei" mantém no filtrado e as outras notas devolvem. `undo` da revisão leva o card de volta ao filtrado, se ele ainda existir.
+- Revisão com `reschedule=true`: o card volta para casa quando gradua para revisão. Com `false`: o agendamento e o `reps` não mudam, a revisão é gravada como `filtered`, "errei" mantém no filtrado e as outras notas devolvem. `undo` da revisão leva o card de volta ao filtrado, se ele ainda existir.
 - Filtrado não aceita `::` no nome (**400**). O nome de um filtrado apagado fica livre para outro baralho; desfazer a exclusão com o nome ocupado dá **409**. Desfazer uma ação em massa que apontaria um card para origem apagada também dá **409**.
 - Apagar o baralho de origem apaga também os cards emprestados dele (o Desfazer os devolve à origem, fora do filtrado). Mover ou trocar o baralho de um card emprestado o tira do filtrado.
+
+### Exportar (spec 089, T045)
+
+| Rota | Resposta |
+|------|----------|
+| `GET /export/{deck_id}.apkg?scheduling=true` | Baralho e filhos (`collection.anki21`, mídia, NoteTypes, notas e agendamento + histórico). `scheduling=false`: tudo como novo, sem histórico. |
+| `GET /export/collection.colpkg?scheduling=true` | A coleção inteira. |
+| `GET /export/{deck_id}.csv` | Uma linha por nota: `guid, tipo, baralho, <campos>, Kurisu Notes, etiquetas` (`#separator:comma`, `#html:true`; célula que começaria fórmula ganha um espaço). |
+| `GET /export/{deck_id}.json` | `{version, media[], decks[], notetypes[], notes[], cards[], revlog[]}` (arquivos de mídia não vão junto). |
+
+Arquivo como anexo (`Content-Disposition`); cabeçalho `X-Export-Warnings` = quantas mídias citadas não foram encontradas. **404** baralho inexistente; **400** mídias acima do limite do pacote ou falha ao montar. Só leitura.
+
+### Check Database e Check Media (spec 089, T046)
+
+| Rota | Corpo → resposta |
+|------|------------------|
+| `GET /maintenance/database` | `{status, issues: [{code, message, count, ids}]}`. `code`: `card_in_deleted_deck`, `lent_inconsistent`, `card_of_deleted_note`, `card_without_due`, `note_without_cards`, `stale_search`. |
+| `POST /maintenance/database/fix` | `{approved?: bool}` → `{status, fixed, issues, revision_id}`; sem `approved: true` só relata (`approval_required: true`). Nada é apagado de verdade; cards sem casa vão para «Recuperados». |
+| `GET /maintenance/media` | `{status, orphans: [{filename, size_bytes, kind}], missing: [{filename}]}`. Órfã = nome ausente de notas (inclusive apagadas), modelos, descrições e histórico de Desfazer; `_*` nunca é órfã. |
+| `POST /maintenance/media/cleanup` | `{approved?: bool, filenames?: string[]}` → `{status, removed, orphans, revision_id}`; sem `approved` só relata. Sai do catálogo; o arquivo fica no bucket. **400** nome em uso. |
+| `POST /maintenance/undo` | `{revision_id}` → `{status, duplicate, kept}` (`kept` = itens mudados depois, preservados). **404** ação inexistente; **409** nome de mídia reocupado. |
 
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
