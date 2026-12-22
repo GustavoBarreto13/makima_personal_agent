@@ -41,6 +41,12 @@ uma leitura, `violet_leitura_emocional(desde?, ate?)` (texto longo).
 `violet_seal_letter` é **irreversível** (confirme). Achar cartas: `violet_listar_cartas`,
 `violet_ler_carta(id)`. "Não ditos" (o que não foi dito a alguém) ficam em `violet_create_unsaid`.
 
+Carta para o futuro: `violet_create_letter(..., recipient="Eu do futuro", deliver_on="AAAA-MM-DD")` (depois de
+hoje; confirme a data em DD/MM/AAAA antes). Lacrada, o texto fica fechado até o dia: não tente lê-lo por outro
+caminho (abrir antes só na tela). Tirar a data de um rascunho: `violet_update_letter(..., clear_deliver_on=true)`.
+Desfazer: `violet_unseal_letter(id)` (carta com data, até 10 minutos depois de lacrar) e
+`violet_restore_letter(id)` (depois de apagar).
+
 ## Conselho do Dia e revisão semanal
 
 - `violet_conselho_do_dia(date?)` lê o gerado; `violet_gerar_conselho_do_dia(date?)` gera pelo Gemini (até ~90s). **Preferível:** `violet_preparar_conselho_do_dia(date?)` → escreva o conselho (até ~450 palavras, tom gentil, sem cobrança, no máximo 2 passos de 5 min) → `violet_salvar_conselho_do_dia(...)`, que valida e grava.

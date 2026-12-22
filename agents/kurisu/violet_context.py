@@ -57,8 +57,15 @@ def dias(since: date, until: date) -> list[dict]:
            WHERE l.page_id = ANY(%(ids)s) ORDER BY l.created_at""",
         {"ids": ids},
     )
+    # Import aqui dentro: o módulo do diário cria as tabelas ao ser carregado, e só precisamos dele agora.
+    from agents.journal.tools import _letter_hidden_sql  # noqa: PLC0415
+
+    # Carta apagada não entra; carta "para o futuro" ainda fechada entra sem o texto, para a IA não lê-lo.
+    hidden = _letter_hidden_sql("l")
     letters = run_select(
-        "SELECT page_id, recipient, title, body, status FROM journal_letters WHERE page_id = ANY(%(ids)s) ORDER BY created_at",
+        f"""SELECT l.page_id, l.recipient, l.title, CASE WHEN {hidden} THEN '' ELSE l.body END AS body,
+                   l.status, {hidden} AS hidden
+            FROM journal_letters l WHERE l.page_id = ANY(%(ids)s) AND l.deleted_at IS NULL ORDER BY l.created_at""",
         {"ids": ids},
     )
     unsaid = run_select(
@@ -108,7 +115,9 @@ def resumir_dia(dia: dict, max_letter: int = 600) -> str:
             linha += f" — depois: {e['reappraised_intensity']}/10"
         partes.append(linha)
     for l in dia.get("letters", []):
-        partes.append(f"Carta para {l['recipient']}: {(l.get('body') or '')[:max_letter]}")
+        # Sem este aviso, a IA veria uma carta "vazia" e poderia inventar o que há nela.
+        texto = "(lacrada para o futuro, texto ainda fechado)" if l.get("hidden") else (l.get("body") or "")[:max_letter]
+        partes.append(f"Carta para {l['recipient']}: {texto}")
     for u in dia.get("unsaid", []):
         # Não dito é privado: o texto entra só como contexto; o TOM_VIOLET proíbe citá-lo literalmente.
         motivo = {"nao_posso": "não pode", "nao_quero": "não quer", "nao_consigo": "não consegue"}.get(u["reason"], "não disse")

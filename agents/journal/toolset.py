@@ -33,6 +33,8 @@ from agents.journal.tools import (
     create_letter,
     seal_letter,
     delete_letter,
+    unseal_letter,
+    restore_letter,
 )
 from agents.journal.tools import update_emotion_log as _update_emotion_log
 from agents.journal.tools import update_letter as _update_letter
@@ -86,6 +88,8 @@ def update_letter(
     body: str | None = None,
     font: str | None = None,
     person_ids: list[str] | None = None,
+    deliver_on: str | None = None,
+    clear_deliver_on: bool = False,
 ) -> dict:
     """Editar uma carta em rascunho (só os campos passados mudam; lacrada não muda).
 
@@ -96,12 +100,21 @@ def update_letter(
         body: Texto inteiro da carta (substitui o texto atual).
         font: ``normal``, ``roteiro`` ou ``cursiva``.
         person_ids: Pessoas da Komi vinculadas; passada, SUBSTITUI os vínculos atuais.
+        deliver_on: Data de entrega ``AAAA-MM-DD`` (depois de hoje) da carta para o futuro.
+        clear_deliver_on: ``True`` tira a data de entrega (a carta deixa de ser "pro futuro").
 
     Returns:
         ``{"status": "ok", "letter": {...}}`` ou ``{"status": "error", "message": str}``.
     """
     candidatos = {"recipient": recipient, "title": title, "body": body, "font": font}
     campos = {chave: valor for chave, valor in candidatos.items() if valor is not None}
+    # Como `None` significa "não mexer", apagar a data precisa de um pedido próprio.
+    if clear_deliver_on and deliver_on is not None:
+        return {"status": "error", "message": "use deliver_on ou clear_deliver_on, não os dois"}
+    if clear_deliver_on:
+        campos["deliver_on"] = None
+    elif deliver_on is not None:
+        campos["deliver_on"] = deliver_on
     return _update_letter(letter_id, person_ids=person_ids, **campos)
 
 
@@ -129,6 +142,10 @@ TOOLS = [
     update_letter,
     seal_letter,
     delete_letter,
+    # Desfazer do lacre e do apagar. `open_letter` fica de fora de propósito: abrir antes não tem
+    # volta, então só acontece na tela, com confirmação.
+    unseal_letter,
+    restore_letter,
     create_unsaid,
     list_all_unsaid,
     resolve_unsaid,

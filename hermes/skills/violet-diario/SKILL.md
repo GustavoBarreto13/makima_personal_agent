@@ -49,9 +49,24 @@ leitura, `leitura_emocional(desde?, ate?)` (Violet + base de conhecimento, texto
 
 ## Cartas
 
-`create_letter(page_id, recipient, body, title?, status='draft', person_ids?, font?)`; `update_letter` só em
-rascunho; `seal_letter` é irreversível (confirme). Para achar cartas: `listar_cartas(status?, pessoa_id?,
-busca?)` e `ler_carta(id)`.
+`create_letter(page_id, recipient, body, title?, status='draft', person_ids?, font?, deliver_on?)`;
+`update_letter` só em rascunho; `seal_letter` é irreversível (confirme). Para achar cartas:
+`listar_cartas(status?, pessoa_id?, busca?)` e `ler_carta(id)`.
+
+**Carta para o futuro** ("quero escrever pra mim daqui a um ano"):
+
+1. `recipient` = `Eu do futuro` (se a pessoa não disser outro); `deliver_on` = `AAAA-MM-DD`, depois de hoje.
+2. **Confirme a data** em `DD/MM/AAAA` antes de gravar, principalmente quando vier como "daqui a 6 meses".
+3. Para mudar a data de um rascunho: `update_letter(letter_id, deliver_on=...)`; para tirar:
+   `update_letter(letter_id, clear_deliver_on=true)`.
+4. Depois de lacrada, o texto fica fechado até o dia (`hidden: true`, `body` vazio). Não repita o texto nem tente
+   recuperá-lo por outro caminho. Abrir antes só existe na tela do webapp, com confirmação.
+
+**Desfazer** (ofereça sempre, em uma frase):
+
+- Lacrou e se arrependeu: `unseal_letter(letter_id)`, só para carta com data e até 10 minutos depois de lacrar.
+  Ela volta a ser rascunho.
+- Apagou: `restore_letter(letter_id)` traz a carta de volta, com as pessoas vinculadas. Guarde o `letter_id`.
 
 ## Conselho do Dia e Revisão semanal
 

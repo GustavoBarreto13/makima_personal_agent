@@ -11,7 +11,7 @@ Sem DATABASE_URL o módulo inteiro é pulado.
 """
 
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -21,12 +21,15 @@ if not os.environ.get("DATABASE_URL"):
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from mcp.server.fastmcp.tools import Tool  # noqa: E402
 
 from agents.db import get_conn, run_select  # noqa: E402
+from agents.journal import komi_provider as komi_violet  # noqa: E402
 from agents.journal import reflect  # noqa: E402
 from agents.journal import tools as T  # noqa: E402
-from agents.journal import tools_stats  # noqa: E402
+from agents.journal import tools_stats, toolset  # noqa: E402
 from agents.komi import tools as K  # noqa: E402
+from agents.kurisu import violet_context  # noqa: E402
 from webapp.backend.deps import require_user  # noqa: E402
 from webapp.backend.routers import journal as router_diario  # noqa: E402
 
@@ -282,3 +285,99 @@ def test_criar_ja_lacrada_com_data_vencida_e_recusado(dias):
     r = T.create_letter(_pagina(), "Eu", "corpo", status="sealed", deliver_on=_dia(dias))
     assert r["status"] == "error"
     assert run_select("SELECT COUNT(*) AS n FROM journal_letters")[0]["n"] == 0
+
+
+# ─── vazamentos cruzados: Memória da Komi ───────────────────────────────────────
+
+def _na_komi(person_id: str) -> tuple[dict, list]:
+    """Ler as cartas da pessoa pelos dois caminhos da Komi: item da Memória e bloco do resumo."""
+    carta_ids = _ids_vinculados()
+    return komi_violet._resolve_letters(carta_ids), komi_violet._summary_letters(person_id)["cartas"]
+
+
+def test_komi_nao_recebe_trecho_de_carta_escondida():
+    ana = K.create_person("Ana Lima")["id"]
+    carta = _carta(person_ids=[ana])
+    itens, resumo = _na_komi(ana)
+    # A carta continua listada (título e link), mas sem uma palavra do corpo.
+    assert itens[0]["snippet"] is None and itens[0]["title"] == "Para depois"
+    assert resumo[0]["trecho"] == "" and resumo[0]["id"] == carta["id"]
+    assert _SEGREDO not in str(itens) + str(resumo) + str(K.get_person_summary(ana))
+
+
+def test_komi_mostra_o_trecho_depois_que_a_carta_e_aberta():
+    ana = K.create_person("Ana Lima")["id"]
+    carta = _carta(person_ids=[ana])
+    T.open_letter(carta["id"])
+    itens, resumo = _na_komi(ana)
+    assert _SEGREDO in itens[0]["snippet"] and _SEGREDO in resumo[0]["trecho"]
+
+
+def test_komi_omite_carta_apagada_e_a_traz_de_volta_ao_restaurar():
+    ana = K.create_person("Ana Lima")["id"]
+    carta = _carta(deliver_on=None, person_ids=[ana])
+    T.delete_letter(carta["id"])
+    assert _na_komi(ana) == ([], [])
+    T.restore_letter(carta["id"])
+    itens, resumo = _na_komi(ana)
+    assert len(itens) == 1 and len(resumo) == 1
+
+
+# ─── vazamentos cruzados: contexto do conselho e da revisão (Kurisu) ────────────
+
+_DIA_DA_PAGINA = date(2026, 10, 2)
+
+
+def test_contexto_da_violet_nao_traz_corpo_de_carta_escondida():
+    _carta()
+    dia = violet_context.dias(_DIA_DA_PAGINA, _DIA_DA_PAGINA)[0]
+    assert dia["letters"][0]["body"] == ""
+    texto = violet_context.resumir_dia(dia)
+    assert _SEGREDO not in str(dia) + texto
+    # A IA fica sabendo que a carta existe, sem inventar o conteúdo.
+    assert "Carta para Eu do futuro: (lacrada para o futuro, texto ainda fechado)" in texto
+
+
+def test_contexto_da_violet_omite_carta_apagada():
+    carta = _carta(deliver_on=None)
+    T.delete_letter(carta["id"])
+    # O dia só tinha a carta apagada: nem o dia aparece.
+    assert violet_context.dias(_DIA_DA_PAGINA, _DIA_DA_PAGINA) == []
+
+
+def test_contexto_da_violet_mantem_o_corpo_de_carta_sem_data():
+    _carta(deliver_on=None)
+    dia = violet_context.dias(_DIA_DA_PAGINA, _DIA_DA_PAGINA)[0]
+    assert _SEGREDO in violet_context.resumir_dia(dia)
+
+
+# ─── MCP (o que o Hermes enxerga) ───────────────────────────────────────────────
+
+def _parametros_mcp(nome: str) -> dict:
+    """Parâmetros que o servidor MCP publica para a tool ``nome`` do domínio do diário."""
+    funcao = next(f for f in toolset.TOOLS if f.__name__ == nome)
+    return Tool.from_function(funcao).parameters["properties"]
+
+
+def test_mcp_publica_desfazer_mas_nao_abrir_antes():
+    nomes = [f.__name__ for f in toolset.TOOLS]
+    assert "unseal_letter" in nomes and "restore_letter" in nomes
+    # Abrir antes da data não tem volta: só na tela, com confirmação.
+    assert "open_letter" not in nomes
+    assert "deliver_on" in _parametros_mcp("create_letter")
+    assert {"deliver_on", "clear_deliver_on"} <= set(_parametros_mcp("update_letter"))
+
+
+def test_mcp_update_letter_define_mantem_e_limpa_a_data():
+    carta = _carta(status="draft", deliver_on=None)
+    assert toolset.update_letter(carta["id"], deliver_on=_dia(30))["letter"]["deliver_on"] == _dia(30)
+    # Não passar nada sobre a data deixa a data como está.
+    assert toolset.update_letter(carta["id"], title="Novo")["letter"]["deliver_on"] == _dia(30)
+    assert toolset.update_letter(carta["id"], clear_deliver_on=True)["letter"]["deliver_on"] is None
+
+
+def test_mcp_update_letter_recusa_definir_e_limpar_juntos():
+    carta = _carta(status="draft")
+    r = toolset.update_letter(carta["id"], deliver_on=_dia(60), clear_deliver_on=True)
+    assert r["status"] == "error"
+    assert T.get_letter(carta["id"])["letter"]["deliver_on"] == _dia(30)

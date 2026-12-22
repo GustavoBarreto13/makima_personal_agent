@@ -74,14 +74,20 @@ def _resolve_letters(ids: list[str]) -> list[dict]:
         ids: IDs das cartas (``journal_letters.id``) gravados em ``person_links``.
 
     Returns:
-        Itens da Memória com o link para a carta.
+        Itens da Memória com o link para a carta. Cartas apagadas ficam de fora e as escondidas
+        (para o futuro) vêm sem trecho.
     """
+    # Import aqui dentro: carregar o diário só quando a Komi realmente pede as cartas.
+    from agents.journal.tools import _letter_hidden_sql  # noqa: PLC0415
+
     # LEFT(body, 240) já corta no banco: não traz a carta inteira só para mostrar um trecho.
+    # O CASE usa a regra única de "carta escondida": o texto dela nem sai do banco.
     linhas = run_select(
-        """
-        SELECT l.id, l.recipient, l.title, jp.date::text AS dia, LEFT(l.body, 240) AS trecho
+        f"""
+        SELECT l.id, l.recipient, l.title, jp.date::text AS dia,
+               CASE WHEN {_letter_hidden_sql('l')} THEN '' ELSE LEFT(l.body, 240) END AS trecho
         FROM journal_letters l JOIN journal_pages jp ON jp.id = l.page_id
-        WHERE l.id = ANY(%(ids)s)
+        WHERE l.id = ANY(%(ids)s) AND l.deleted_at IS NULL
         """,
         {"ids": _ids_inteiros(ids)},
     )
@@ -173,14 +179,18 @@ def _summary_letters(person_id: str) -> dict:
 
     Returns:
         ``{"cartas": [{id, recipient, title, status, font, date, trecho, deep_link}, ...]}``.
+        Cartas apagadas ficam de fora; as escondidas (para o futuro) vêm com ``trecho`` vazio.
     """
+    from agents.journal.tools import _letter_hidden_sql  # noqa: PLC0415
+
     cartas = run_select(
-        """
-        SELECT l.id, l.recipient, l.title, l.status, l.font, jp.date::text AS date, LEFT(l.body, 240) AS trecho
+        f"""
+        SELECT l.id, l.recipient, l.title, l.status, l.font, jp.date::text AS date,
+               CASE WHEN {_letter_hidden_sql('l')} THEN '' ELSE LEFT(l.body, 240) END AS trecho
         FROM person_links pl
         JOIN journal_letters l ON l.id = pl.entity_id::int
         JOIN journal_pages jp ON jp.id = l.page_id
-        WHERE pl.person_id = %(pid)s AND pl.entity_type = 'journal_letter'
+        WHERE pl.person_id = %(pid)s AND pl.entity_type = 'journal_letter' AND l.deleted_at IS NULL
         ORDER BY jp.date DESC LIMIT 10
         """,
         {"pid": person_id},
