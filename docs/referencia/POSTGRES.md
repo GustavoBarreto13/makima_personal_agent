@@ -2585,7 +2585,7 @@ Definidas em `agents/kurisu/cards/schema_pg.sql` e registradas em `scripts/setup
 | `anki_revlog` | Log de revisões append-only; `client_rev_id` UUID para idempotência/sync offline. |
 | `anki_media` | Mídias. |
 | `anki_note_media` | Vínculo nota ↔ mídia. |
-| `anki_note_revisions` | Antes/depois para Desfazer e propostas. `reason` diz o tipo: editor (`note_create`, `note_update`, `note_delete`, `field_sticky`), `deck_create` (sem `note_id` nem `notetype_id`) e melhorias (`melhoria_card`, `melhoria_deck`, `melhoria_template`); `status` `proposed`\|`applied`\|`reverted`\|`rejected`; `batch_id` agrupa o lote. `reverted_at` nunca é zerado: igual ao `deleted_at` de um card, marca que foi um Desfazer que o removeu (ele pode voltar). |
+| `anki_note_revisions` | Antes/depois para Desfazer e propostas. `reason` diz o tipo: editor (`note_create`, `note_update`, `note_delete`, `field_sticky`), `deck_create` (sem `note_id` nem `notetype_id`) e melhorias (`melhoria_card`, `melhoria_deck`, `melhoria_template`), e ações em massa do navegador (`bulk_<ação>`, sem `note_id` nem `notetype_id`: só as colunas que mudaram, por id); `status` `proposed`\|`applied`\|`reverted`\|`rejected`; `batch_id` agrupa o lote. `reverted_at` nunca é zerado: igual ao `deleted_at` de um card, marca que foi um Desfazer que o removeu (ele pode voltar). |
 
 Colunas detalhadas: `specs/089-kurisu-cards/data-model.md`.
 

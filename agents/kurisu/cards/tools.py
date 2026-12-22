@@ -1448,7 +1448,8 @@ def _new_ords(cur: Any, note_id: int, notetype: Mapping[str, Any], old: Mapping[
                    SELECT 1 FROM anki_note_revisions r
                     WHERE r.reverted_at = c.deleted_at
                       AND (r.note_id = c.note_id
-                           OR (r.note_id IS NULL AND r.notetype_id = %s AND starts_with(r.reason, 'notetype_')))
+                           OR (r.note_id IS NULL AND r.notetype_id = %s AND starts_with(r.reason, 'notetype_'))
+                           OR (r.note_id IS NULL AND starts_with(r.reason, 'bulk_')))
                )
                AND NOT EXISTS (
                    -- Zerado para um template novo e ainda sem uso (a marca é o mesmo instante).

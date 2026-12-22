@@ -1234,6 +1234,31 @@ As quatro ações respondem `{status, duplicate, proposal}`; repetir a mesma aç
 
 `Proposta`: `batch_id` (UUID), `tipo` (`card`\|`deck`\|`template`), `status`, `motivo` (texto), `deck_id` (int\|null), `criada_em`, `aplicada_em`, `desfeita_em` (ISO\|null), `total_itens` (int), `avisos` (lista de textos, ex.: áudio que falhou ou card apagado que continua apagado; podem surgir só ao aplicar) e, no detalhe, `itens[]`: `revision_id` (int), `note_id` (int\|null), `notetype_id` (int\|null), `titulo` (texto), `mudancas[]` = `{campo, tipo, antes, depois}`. `tipo` da mudança: `campo`, `kurisu_notes`, `template`, `css` (antes/depois são texto) ou `tags` (listas). O texto pode conter HTML de deck importado: mostrar como texto, nunca injetar.
 
+### Navegador de cards (spec 089, T041/T042)
+
+| Rota | Contrato |
+|---|---|
+| `GET /browser?q=&mode=&sort=&order=&limit=&offset=&ids_only=` | `q` ≤ 1000 caracteres; `mode` `cards`\|`notes`; `sort` `sort_field`\|`created` (padrão)\|`updated`\|`deck`\|`due`\|`interval`\|`lapses`\|`reps`\|`difficulty`\|`stability`; `order` `asc`\|`desc`; `limit` 1–1000 (padrão 100). Resposta `{status, mode, total, rows}`; com `ids_only=true`, `{status, mode, total, ids}` (até 50 mil, ignora `limit`). Busca mal escrita: **400**. |
+| `GET /browser/duplicates?field=&q=` | `{status, groups: [{value, notetype_id, note_ids}], truncated}`. Sem `field`: campo de ordenação, dentro do mesmo tipo (`notetype_id` int); com `field`: entre tipos (`notetype_id` null). Só leitura. |
+| `POST /browser/bulk` | `{action, card_ids` **ou** `note_ids` (1–50.000), `approved, client_op_id?, ...parâmetros}`. |
+| `POST /browser/bulk/undo` | `{revision_id}` → `{status, duplicate, revision_id, action}`. **409** se algo da seleção mudou depois (nada é alterado); **404** se não existe. |
+
+Linha em `mode=cards`: `card_id, note_id, template_ord, deck_id, orig_deck_id, deck_name, queue, due_at, interval_days, stability, difficulty` (1–10), `reps, lapses, flag, created_at, last_review_at, sort_field, tags, notetype_id, notetype_name`. Em `mode=notes`: `note_id, sort_field, tags, notetype_id, notetype_name, created_at, card_count, card_ids, deck_names` (`card_*` e `deck_names` contam só os cards que bateram).
+
+Busca: texto (`*` e `_` coringas, `\\` anula), `"aspas"`, `deck:` (inclui subbaralhos; `deck:filtered`), `tag:` (hierárquica; `tag:none`), `is:new|learn|review|due|suspended|buried`, `flag:0..7`, `prop:ivl|d|s|r|lapses|reps` com `<= >= != = < >` (`d` e `r` de 0 a 1), `added:N`, `rated:N[:1..4]`, `NomeDoCampo:valor` (campo inteiro), `-` (negação), `or`, `and` implícito e parênteses. Filtro desconhecido: **400**.
+
+| `action` | Parâmetros | Alvo |
+|---|---|---|
+| `move_deck` | `deck_id` (não filtrado) | cards |
+| `tags` | `add?: string[]`, `remove?: string[]` | notas |
+| `suspend` | `suspended?: bool` (padrão `true`) | cards |
+| `forget` | — (o histórico de revisões fica; suspenso continua suspenso) | cards |
+| `reschedule` | `days` 0–36500 (0 = hoje) | cards |
+| `change_notetype` | `notetype_id`, `field_map: {campo_antigo: campo_novo\|null}` (notas de um tipo só) | notas |
+| `find_replace` | `find`, `replace`, `field?`, `match_case?` (texto literal, sem regex) | notas |
+
+`approved=false` (padrão) não grava: `{status, preview: true, action, cards, notes, ignored}`. Com `approved=true`: `{status, preview: false, duplicate, action, revision_id` (null = nada mudou)`, changed_cards, changed_notes, created_cards, removed_cards, ignored, avisos[]}`. `ignored` = ids apagados ou inexistentes. Cards apagados nunca voltam. Parâmetro que não é da ação: **400**; campo desconhecido no corpo: **422**; `client_op_id` reaproveitado em outro pedido: **409**.
+
 ## Caderno da Kurisu (`/api/kurisu/*`) — spec 080
 
 Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7a):** `notes`, `tree`, `home`, `stats`, `graph`, `search`, `quick` e `ask` aceitam `?space=all\|personal\|work` (padrão `all`; 422 fora disso). O espaço da nota é o da sua pasta (herdado até a raiz = Pessoal); `tree` devolve em cada pasta `space` (explícito ou `null`) e `effective_space`, e com `space` filtra contagens, pastas e tags. No `graph` a nota central sempre entra, e arestas só ligam notas do espaço. Tools devolvem `status`: `error` vira HTTP 400 (mensagem em português);

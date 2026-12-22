@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from agents.kurisu.cards import importer, improvements, media, structure_undo, tools
+from agents.kurisu.cards import browser, importer, improvements, media, structure_undo, tools
 from webapp.backend.deps import require_user
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -511,6 +511,62 @@ def delete_note(note_id: int) -> dict:
 def smooth_backlog(body: SmoothBody) -> dict:
     """Plano (ou aplicação aprovada) para espalhar revisões acumuladas."""
     return _check_result(tools.smooth_backlog(body.deck_id, body.horizon_days, body.daily_cap, approved=body.approved))
+
+
+# ── navegador de cards ───────────────────────────────────────────────────────────────────────────────────────
+
+class BulkBody(_Body):
+    """Ação em massa (cada ação aceita só os próprios parâmetros; a conferência fina é da tool)."""
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["move_deck", "tags", "suspend", "forget", "reschedule", "change_notetype", "find_replace"]
+    card_ids: Optional[list[int]] = Field(None, max_length=browser.MAX_SELECTION)
+    note_ids: Optional[list[int]] = Field(None, max_length=browser.MAX_SELECTION)
+    approved: StrictBool = False
+    client_op_id: Optional[UUID] = None
+    deck_id: Optional[int] = None
+    suspended: Optional[StrictBool] = None
+    days: Optional[int] = Field(None, ge=0, le=36_500)
+    add: Optional[list[str]] = Field(None, max_length=100)
+    remove: Optional[list[str]] = Field(None, max_length=100)
+    notetype_id: Optional[int] = None
+    field_map: Optional[dict[str, Optional[str]]] = None
+    find: Optional[str] = Field(None, max_length=10_000)
+    replace: Optional[str] = Field(None, max_length=10_000)
+    field: Optional[str] = Field(None, max_length=300)
+    match_case: Optional[StrictBool] = None
+
+
+class BulkUndoBody(_Body):
+    """Desfazer uma ação em massa."""
+    revision_id: int = Field(..., ge=1, lt=2**62)
+
+
+@router.get("/browser")
+def browser_search(q: str = Query("", max_length=browser.MAX_QUERY_CHARS), mode: Literal["cards", "notes"] = "cards",
+                   sort: str = Query("created", max_length=20), order: Literal["asc", "desc"] = "asc",
+                   limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0, le=10**9),
+                   ids_only: bool = False) -> dict:
+    """Busca no formato do Anki (``deck:``, ``tag:``, ``is:``, ``prop:``, ``-``, ``or``...)."""
+    return _check_result(browser.search(q, mode, sort, order, limit, offset, ids_only))
+
+
+@router.get("/browser/duplicates")
+def browser_duplicates(field: Optional[str] = Query(None, max_length=300),
+                       q: str = Query("", max_length=browser.MAX_QUERY_CHARS)) -> dict:
+    """Grupos de notas com conteúdo repetido (só leitura)."""
+    return _check_result(browser.find_duplicates(field, q))
+
+
+@router.post("/browser/bulk")
+def browser_bulk(body: BulkBody) -> dict:
+    """Ação em massa; sem ``approved`` só conta o que seria afetado."""
+    return _check_result(browser.bulk(**body.model_dump(mode="json", exclude_unset=True, exclude_none=True)))
+
+
+@router.post("/browser/bulk/undo")
+def browser_bulk_undo(body: BulkUndoBody) -> dict:
+    """Desfazer uma ação em massa inteira."""
+    return _check_result(browser.undo_bulk(body.revision_id))
 
 
 @router.get("/cards/{card_id}")
