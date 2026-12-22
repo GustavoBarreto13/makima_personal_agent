@@ -16,6 +16,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Domínio `makima.gusstavo42-labs.com`:** passa a ser o endereço oficial (OAuth, `WEBAPP_PUBLIC_URL`, `.env.android`); o host anterior segue ativo só para APKs já instalados durante a migração.
 
 ### Added
+- **Flashcards — tela inicial clara e cards por baralho:** o topo diz quantos cards há para hoje, com um botão Revisar; nova lista de cards de cada baralho com interruptor Ativo, filtro, busca e ações em lote (Shift + clique, Ctrl+A, segurar no celular), tudo com um só Desfazer; ações do card explicadas em uma frase; o card volta a inclinar com o mouse sobre o texto.
 - **Violet — carta para mim no futuro:** no compositor, "Pra mim no futuro" (1 mês, 6 meses, 1 ano ou outra data). Lacrada, o texto fica escondido até o dia; às 08:00 desse dia chega um aviso sem o texto, com link para a carta. Dá para abrir antes (com confirmação), desfazer o lacre por 10 minutos e desfazer o apagar de qualquer carta (tools `unseal_letter`/`restore_letter`).
 - **Login preserva o destino:** `GET /auth/login?next=/caminho` volta à tela pedida depois do OAuth; o `next` é sanitizado (só caminhos internos) contra open redirect.
 - **Kaguya** ganhou um formulário compartilhado para criar e editar tarefas, com descrição expansível, destino no Kanban, subtarefas editáveis, locais e vários lembretes. Aplique `agents/kaguya/schema_tasks_pg.sql` antes de atualizar os serviços.

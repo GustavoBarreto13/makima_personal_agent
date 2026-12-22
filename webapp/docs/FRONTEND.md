@@ -592,11 +592,13 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 ### Kurisu — Flashcards (`src/pages/kurisu/cards/`)
 
 - Offline: a sessão autenticada liga o sync. A revisão usa a fila do aparelho e guarda respostas com o mesmo identificador em tentativas repetidas. Desfazer cancela a resposta local ou sincroniza antes de desfazer no servidor. Oclusão de imagem fica para quando a conexão voltar.
-- Em Baralhos, **Disponível offline** baixa a mídia do baralho, mostra o progresso e permite apagar a cópia, com Desfazer baixando de novo. A tela mostra o espaço usado e recolhe as respostas recusadas. Sair da conta encerra o estudo e limpa o armazenamento offline, com confirmação antes de perder respostas que só existem no aparelho.
+- Em Baralhos, o menu ⋯ de cada baralho baixa a mídia dele para estudar offline ou apaga a cópia, com Desfazer baixando de novo (`offlineItem`); o progresso aparece na linha. A tela mostra o espaço usado, só quando há mídia, e recolhe as respostas recusadas. Sair da conta encerra o estudo e limpa o armazenamento offline, com confirmação antes de perder respostas que só existem no aparelho.
 
 - O shell carrega `DecksScreen` em `/kurisu/cards`, `NoteEditorScreen` em `novo` e `nota/<id>` e `ReviewScreen` em `leve`, `revisar` e `revisar/<deckId>` sob esse caminho. A revisão usa o modo imersivo.
 - A importação mostra uma prévia antes de gravar. Distribuir revisões por sete dias só envia `approved: true` após confirmação. As duas telas avisam que a ação não tem volta.
 - `CardStage` isola os modelos em iframe sem acesso à origem do app. A página obtém as mídias com autenticação. O iframe recebe dados locais e a ponte valida a janela e a origem opaca. Kurisu Notes fica fora do modelo.
+- O mouse sobre o texto fica dentro do iframe. A ponte manda a posição pelo canal privado (`{type:'mouse'}`, só eventos reais), e `ReviewScreen` a repassa ao `tilt`, que soma o lugar do iframe no card. Mensagens pela janela não valem.
+- `Hinted` é o botão com uma frase curta: aparece ao apontar ou focar e, sem mouse, fica escrita embaixo.
 - Sem `<script>`, a virada troca a face pela ponte, no mesmo documento. Se uma das faces tem script, o `srcDoc` recarrega, porque repetir `const`/`let` de topo no mesmo documento dá erro.
 - Se a gravação passa de 400 ms, "Salvando…" (`role="status"`) ocupa o lugar dos botões de nota, sem cobrir o card, e o botão Baralhos continua livre. Se ela falhar depois da saída, um toast avisa.
 - `useReviewSession` guarda no módulo as gravações pendentes, e `load()` espera por elas antes de buscar a fila. Assim, sair e voltar não traz de novo um card que ainda está sendo gravado.
@@ -627,6 +629,18 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - Cada ação no desenho entra no `undo.ts`. Desenhar e ajustar não mostram aviso (botão do topo e Ctrl+Z); as outras mostram.
 - No estudo, `template()` tira o código das máscaras do campo e `drawOcclusion` põe as máscaras sobre a imagem no HTML do iframe, sem script. Para modelos importados, o script e o canvas do Anki saem. Máscara que não dá para desenhar vira um aviso no card.
 - `fileName` decodifica `%XX` em nomes de imagem, como o servidor; nomes de áudio usam `soundName`, sem decodificar.
+
+**Tela inicial (`DecksScreen`)**
+
+- O título diz quantos cards há para hoje: `today_count` de `GET /decks`, calculado no servidor com os limites do dia. É uma conta, não a fila: irmãos que a fila esconderia ainda contam. Com revisões acumuladas, o painel de retomada traz os botões e o topo fica sem eles.
+- Baralhos sempre abertos. O menu ⋯ conta, ao abrir, quantos cards **Desativar todos** e **Reativar todos** mudariam. O resto mora no menu **Mais**.
+
+**Cards do baralho (`DeckCardsScreen`)**
+
+- Rota `/kurisu/cards/baralho/<deckId>?mostrar=ativos|desativados&q=<texto>`. Usa a mesma lista de `useBrowser`, com `deckTerm` (nome exato e filhos) e `words` (o que a pessoa digita vale como texto, nunca como filtro).
+- `useSelection.ts` guarda a seleção. O intervalo vai do último clicado até o atual e pode encolher ou mudar de lado. Quando passa por linhas ainda não carregadas, ou em **Selecionar todos**, os ids vêm de `ids_only`, na mesma ordem da lista.
+- `useBulk.ts` é a gravação em lote, também usada por `BulkModal`: um pedido, um Desfazer, e a resposta perdida fica como `lostBulk`. O aviso conta só os cards que mudaram de verdade.
+- Abrir um card no editor guarda a rolagem e a seleção para a volta.
 
 **Buscar cards (`BrowserScreen`, spec 089 T043)**
 

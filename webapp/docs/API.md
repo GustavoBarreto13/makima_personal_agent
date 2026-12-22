@@ -1163,7 +1163,7 @@ Router `webapp/backend/routers/kurisu_cards.py`, todo protegido por `Depends(req
 
 | Método e rota | O que faz |
 |---|---|
-| `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override`, `POST /decks/undo` | CRUD de decks e limite "só hoje". Ver "Presets e baralhos". |
+| `GET/POST /decks`, `GET/PATCH/DELETE /decks/{deck_id}`, `POST /decks/{deck_id}/override`, `POST /decks/undo` | CRUD de decks e limite "só hoje". O `GET /decks` traz `today_count` no topo (total) e em cada baralho (com os filhos): o que dá para estudar hoje, dentro dos limites. Ver "Presets e baralhos". |
 | `GET/POST /presets`, `GET/PATCH/DELETE /presets/{preset_id}`, `POST /presets/undo` | CRUD de presets FSRS-6. Ver "Presets e baralhos". |
 | `POST /presets/{preset_id}/optimize`, `…/optimize/apply`, `…/simulate` | Calibração FSRS-6 e simulador de carga. Ver "Otimizador e simulador". |
 | `GET/PATCH /config` | Configuração global (ex.: virada do dia). |
