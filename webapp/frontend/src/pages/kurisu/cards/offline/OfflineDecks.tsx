@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Button, ProgressBar, toast } from '../../../../design'
 import { exclusive, offerUndo, track, useUndo } from '../undo'
 import type { OutboxRecord } from './cardsDb'
@@ -42,7 +42,8 @@ export function useOfflineDecks() {
   }, [undone, version])
 
   function change(id: number, remove: boolean) {
-    if (!remove && !online) return
+    // Desfazer a remoção baixa tudo de novo, então as duas ações precisam de internet.
+    if (!online) return
     void exclusive(async () => {
       setJob({ id })
       try {
@@ -56,7 +57,7 @@ export function useOfflineDecks() {
         offerUndo({
           kind: remove ? 'offline_remove' : 'offline_download',
           offlineDeck: id,
-          text: remove ? 'Download removido deste aparelho. Para desfazer, conecte-se à internet.'
+          text: remove ? 'Download removido deste aparelho.'
             : result?.failed.length ? 'Parte da mídia ficou para depois. Você pode tentar baixar de novo.' : 'Baralho disponível offline.',
         })
       } catch { toast('Não foi possível atualizar o download. Tente de novo.') }
@@ -80,6 +81,7 @@ export function useOfflineDecks() {
 type OfflineState = ReturnType<typeof useOfflineDecks>
 
 export function OfflineDeckButton({ id, offline }: { id: number; offline: OfflineState }) {
+  const hint = useId()
   if (!offline.available) return null
   const pinned = offline.state?.pins.get(id)
   const working = offline.job?.id === id
@@ -91,8 +93,10 @@ export function OfflineDeckButton({ id, offline }: { id: number; offline: Offlin
       {!pinned && <Button icon="download" disabled={offline.running || !offline.online} onClick={() => offline.change(id, false)}>
         {pinned === false ? 'Completar download' : 'Baixar para estudar offline'}
       </Button>}
-      {pinned !== undefined && <Button variant="ghost" disabled={offline.running} onClick={() => offline.change(id, true)}>Apagar mídia do aparelho</Button>}
+      {pinned !== undefined && <Button variant="ghost" disabled={offline.running || !offline.online}
+        aria-describedby={offline.online ? undefined : hint} onClick={() => offline.change(id, true)}>Apagar mídia do aparelho</Button>}
     </div>
+    {pinned !== undefined && !offline.online && <p id={hint}>Para apagar, conecte-se à internet. Assim dá para desfazer e baixar de novo.</p>}
     {working && <div role="status">
       {progress ? `${progress.done} de ${progress.total} arquivos · ${formatBytes(progress.bytes)}` : 'Preparando…'}
     </div>}

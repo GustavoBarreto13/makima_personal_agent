@@ -3,7 +3,7 @@
 // Ao carregar, verifica com o backend se o usuário está autenticado via cookie de sessão.
 // Se autenticado, renderiza o layout completo com sidebar e as rotas de cada página.
 
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'  // Hooks do React: efeito colateral, estado local e carregamento sob demanda
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'  // Hooks do React: efeito colateral, estado local e carregamento sob demanda
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'  // Roteamento de páginas SPA
 
@@ -22,7 +22,7 @@ import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viage
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
 import { AvisosShell } from './pages/avisos/AvisosShell'        // Central de Avisos — digests, lembretes e newsletters para ler (spec 078)
 import { NotificationBell } from './pages/avisos/components/NotificationBell' // Sino com contador na topbar de todas as páginas
-import { ConfirmHost, LoadingState, ShellExtrasProvider, confirm } from './design'                     // Itens globais da topbar do AppShell
+import { Button, ConfirmHost, LoadingState, OverlayRootContext, ShellExtrasProvider, confirm } from './design'                     // Itens globais da topbar do AppShell
 
 // Referência viva do Design System (agente fictício). Carregada sob demanda: o CSS do padrão só vai
 // para o navegador quando /design é aberta, então nada muda nos shells existentes.
@@ -46,6 +46,26 @@ interface User {
   name: string   // Nome completo da conta Google
 }
 
+/**
+ * Tela do Design System sem o menu lateral, usada ao encerrar a sessão.
+ * As regras de celular e o visual dos diálogos dependem da moldura `.ds-frame`; a coluna única tira o
+ * espaço que a `.ds-app` reserva para o menu.
+ */
+function StandaloneScreen({ children }: { children: ReactNode }) {
+  // Elemento onde os diálogos são desenhados, para também ficarem dentro da moldura.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  return (
+    <div className="ds-frame">
+      <div ref={setRoot} className="ds-app" style={{ gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', padding: 'var(--ds-space-4)' }}>
+        <OverlayRootContext.Provider value={root}>
+          <ConfirmHost />
+          <div>{children}</div>
+        </OverlayRootContext.Provider>
+      </div>
+    </div>
+  )
+}
+
 function App() {
   // Estado do usuário: null = não autenticado, objeto User = autenticado
   const [user, setUser] = useState<User | null>(null)
@@ -65,6 +85,17 @@ function App() {
   const [finishing, setFinishing] = useState(false)
   const [closeError, setCloseError] = useState(false)
   const closeLock = useRef(false)
+  // A pessoa já confirmou que quer apagar as respostas? Vale também para "Tentar de novo" se a limpeza falhar.
+  const discardPending = useRef(false)
+
+  /** Mostra o login. O que ficou guardado no aparelho é enviado depois que a pessoa entrar. */
+  function showLogin() {
+    discardPending.current = false
+    setCloseError(false)
+    setClosing(undefined)
+    setUser(null)
+    setOfflineNoUser(false)
+  }
 
   async function endSession(reason: 'logout' | 'expired') {
     if (closeLock.current) return
@@ -81,19 +112,19 @@ function App() {
       ])
       await Promise.all([history.settled(), history.whenIdle()])
       await runtime.pauseOfflineCards()
-      let discardPending = false
-      if (globalThis.indexedDB) {
+      // Só quem escolhe sair decide sobre as respostas. Sessão expirada nunca apaga: elas esperam o próximo login.
+      if (reason === 'logout' && globalThis.indexedDB) {
         const { db } = await runtime.offlineCards()
         const pending = (await db.getAll('revlog_outbox')).length
         if (pending) {
-          discardPending = await confirm({
-            title: reason === 'logout' ? 'Sair e apagar as respostas deste aparelho?' : 'Apagar as respostas deste aparelho?',
+          discardPending.current = await confirm({
+            title: 'Sair e apagar as respostas deste aparelho?',
             body: `Há ${pending === 1 ? '1 resposta guardada só neste aparelho' : `${pending} respostas guardadas só neste aparelho`}. Se você apagar, elas não poderão ser recuperadas.`,
             confirmLabel: 'Apagar respostas',
             cancelLabel: 'Manter respostas',
             danger: true,
           })
-          if (!discardPending) return
+          if (!discardPending.current) return
         }
       }
       if (reason === 'logout') {
@@ -101,16 +132,17 @@ function App() {
         else await signOutWeb()
         signedOut = true
       } else if (isNativeApp()) await clearNativeSession()
-      try {
-        if (globalThis.indexedDB && !(await clearOfflineCards({ discardPending })).cleared) {
-          throw new Error('Chegaram respostas novas em outra aba.')
-        }
-      } finally { runtime.resetOfflineCards() }
-      history.clearCardUndo()
+      // A sessão acabou: sem o último usuário e o cache da API, o modo sem internet não reabre os dados.
       webStorage.remove(LAST_USER_KEY)
       await clearOfflineData()
-      setUser(null)
-      setOfflineNoUser(false)
+      let cleared = true
+      try {
+        if (globalThis.indexedDB) ({ cleared } = await clearOfflineCards({ discardPending: discardPending.current }))
+      } finally { runtime.resetOfflineCards() }
+      if (!cleared && reason === 'logout') throw new Error('Chegaram respostas novas em outra aba.')
+      // Com respostas guardadas, o Desfazer delas continua valendo.
+      if (cleared) history.clearCardUndo()
+      showLogin()
       finished = true
     } catch {
       setCloseError(true)
@@ -163,13 +195,14 @@ function App() {
   }, [attempt]) // roda de novo só quando o usuário pede para tentar outra vez
 
   if (closing) {
-    return <div className="ds-app">
-      <ConfirmHost />
-      {finishing ? <LoadingState variant="stat" count={1} /> :
-        <ErrorState title={closeError ? 'A limpeza ficou pendente' : 'Sua sessão terminou'}
-          hint="As respostas que ainda estão neste aparelho ficam guardadas até você decidir."
-          onRetry={() => void endSession(closing)} />}
-    </div>
+    return <StandaloneScreen>
+      {finishing || !closeError ? <LoadingState variant="stat" count={1} /> : <>
+        <ErrorState title="A limpeza ficou pendente"
+          hint="Sua sessão terminou, mas parte dos dados continua neste aparelho. Feche outras abas da Makima e tente de novo. Se preferir, entre agora: as respostas guardadas serão enviadas."
+          onRetry={() => void endSession(closing)} />
+        <Button variant="ghost" block onClick={showLogin}>Ir para o login</Button>
+      </>}
+    </StandaloneScreen>
   }
 
   // Enquanto verifica a sessão, mostra uma tela de carregamento neutra.
