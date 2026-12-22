@@ -98,7 +98,7 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
 
       <Block title="Barra deslizante (Slider)">
         <div className="dp-row" style={{ maxWidth: 340 }}>
-          <Slider label="Largura do texto" value={slide} min={45} max={110} onChange={setSlide} format={(v) => `${v} letras por linha`} ends={['Mais margem', 'Mais largo']} />
+          <Slider label="Largura do texto" value={slide} min={45} max={110} onChange={setSlide} format={(v) => `${v} letras por linha`} ends={['Mais margem', 'Mais largo']} magnetic />
         </div>
       </Block>
 

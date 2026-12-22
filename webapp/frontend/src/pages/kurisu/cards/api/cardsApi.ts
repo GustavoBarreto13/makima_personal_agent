@@ -1,5 +1,7 @@
 import { api, authFetch, errorFromResponse } from '../../../../lib/api'
 import type { Change } from '../core/diff'
+import type { ModelChanges } from '../core/models'
+import type { Preset, PresetValues } from '../core/presets'
 import fontUrl from '../../../../design/cards-jp.woff2?url'
 
 const root = '/api/kurisu/cards'
@@ -11,6 +13,7 @@ export interface Deck {
   new_count: number
   learning_count: number
   review_due_count: number
+  preset_id?: number // opções de estudo que ele usa
   is_filtered?: boolean // baralho filtrado não recebe notas novas
 }
 export interface NoteType {
@@ -23,6 +26,19 @@ export interface NoteType {
   sort_field_idx: number // campo que identifica a nota e serve para achar duplicatas
   templates: { ord: number; name: string; qfmt: string; afmt: string }[]
 }
+/** Tipo de nota como a tela de modelos o edita. */
+export interface Model extends NoteType {
+  fields: { name: string; sticky?: boolean; rtl?: boolean }[]
+  anki_mid: number // negativo: veio com o app e não pode ser apagado
+  note_count: number
+  version: string // texto opaco: volta como base_version ao salvar
+}
+export type NewModel = { name: string; kind: string; css: string; lang: string | null; sort_field_idx: number; client_op_id: string
+  fields: { name: string; sticky?: boolean; rtl?: boolean }[]; templates: { name: string; qfmt: string; afmt: string }[] }
+export type ModelPatch = ModelChanges & { base_version: string; client_op_id: string }
+/** `revision_id` null: nada mudou. */
+export type ModelSaved = { duplicate: boolean; notetype: Model; revision_id: number | null; cards_criados: number; cards_removidos: number; avisos: string[] }
+export type Structure = 'notetypes' | 'presets' | 'decks'
 export interface Note {
   id: number
   notetype_id: number
@@ -142,10 +158,22 @@ export function japaneseFont() {
 export const cardsApi = {
   decks: () => api.get<{ decks: Deck[] }>(root + '/decks'),
   createDeck: (name: string) => api.post(root + '/decks', { name }),
-  editDeck: (id: number, changes: { name?: string; preset_id?: number; lang?: string }) => api.patch(root + '/decks/' + id, changes),
+  // Repetir o mesmo pedido devolve o mesmo revision_id (null: nada mudou).
+  editDeck: (id: number, changes: { name?: string; preset_id?: number; lang?: string }) =>
+    api.patch<{ deck: Deck; revision_id: number | null }>(root + '/decks/' + id, changes),
   deleteDeck: (id: number) => api.del(root + '/decks/' + id),
   override: (id: number, changes: { new_today?: number; reviews_today?: number }) => api.post(root + '/decks/' + id + '/override', changes),
-  presets: () => api.get<{ presets: { id: number; name: string }[] }>(root + '/presets'),
+  presets: () => api.get<{ presets: Preset[] }>(root + '/presets'),
+  // Criar não devolve revision_id: o desfazer é apagar.
+  createPreset: (body: PresetValues & { fsrs_weights?: number[] }) => api.post<{ preset: Preset }>(root + '/presets', body),
+  editPreset: (id: number, changes: Partial<PresetValues>) => api.patch<{ preset: Preset; revision_id: number | null }>(root + '/presets/' + id, changes),
+  deletePreset: (id: number) => api.del<{ revision_id: number }>(root + '/presets/' + id),
+  models: () => api.get<{ notetypes: Model[] }>(root + '/notetypes'),
+  model: (id: number) => api.get<{ notetype: Model }>(root + '/notetypes/' + id),
+  createModel: (body: NewModel) => api.post<{ notetype: Model; revision_id: number }>(root + '/notetypes', body),
+  editModel: (id: number, changes: ModelPatch) => api.patch<ModelSaved>(root + '/notetypes/' + id, changes),
+  deleteModel: (id: number) => api.del<{ revision_id: number }>(root + '/notetypes/' + id),
+  undoStructure: (on: Structure, revision_id: number) => api.post(root + '/' + on + '/undo', { revision_id }),
   notetypes: () => api.get<{ notetypes: NoteType[] }>(root + '/notetypes'),
   // Nas gravações com client_op_id, repetir o mesmo pedido devolve o resultado original sem gravar de novo.
   stickyField: (id: number, field: string, sticky: boolean, client_op_id: string) =>

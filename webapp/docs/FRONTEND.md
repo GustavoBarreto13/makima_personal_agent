@@ -617,6 +617,22 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - Aprovar, Rejeitar, Desfazer lote e Reabrir entram no `undo.ts`. O Desfazer parte do estado atual da proposta no servidor: se a resposta se perder no meio, tentar de novo continua de onde parou; se ela mudou em outro lugar, nada é alterado. Desfazer uma aprovação devolve a proposta para decidir. Desfazer um Reabrir a deixa como rejeitada, mesmo que antes estivesse desfeita (os cards ficam iguais nos dois casos).
 - Avisos ao aplicar mantêm a janela aberta, recebem o foco e são contados no toast. O erro aparece no rodapé, junto dos botões; um 409 mostra o motivo e relê a proposta sem perder o lugar da leitura.
 
+**Modelos de card (`ModelsScreen` e `ModelEditor`, spec 089 T033)**
+
+- Rotas `/kurisu/cards/modelos` e `/kurisu/cards/modelos/<id>`. A lista mostra os 3 mais usados e recolhe o resto. Um modelo novo começa de frente e verso, de lacunas ou da cópia de outro.
+- O editor tem Frente, Verso e Estilo no `CodeEditor` do DS, com a prévia (`NotePreview`, mesmo iframe isolado) acompanhando o card e o lado abertos. Cada campo aparece com o próprio nome. Campos, Cards por nota e Avançado ficam recolhidos.
+- `core/models.ts` tem as regras puras. `nextChange` diz o próximo `PATCH` só com o que mudou; renomear e mudar de lugar o mesmo campo vira dois pedidos, porque o servidor descobre o renome pela posição. `merge` junta a versão daqui com a do servidor e lista o que mudou nos dois lados.
+- `modelDrafts.ts` guarda o rascunho e o pedido sem resposta em `sessionStorage` (`makima:cards:model:<id>`). A nova tentativa repete o mesmo `client_op_id`. Um 409 mantém o texto e oferece **Recarregar modelo**.
+- Criar, salvar, apagar, descartar e tirar um card ou campo do rascunho entram no `undo.ts`. Um salvamento com dois pedidos é um só Desfazer.
+
+**Opções de baralho (`DeckPresetModal`, spec 089 T034)**
+
+- Abre pelo botão de cada linha em Baralhos. À vista: opções usadas, novos e revisões por dia e a retenção desejada (`Slider` com `magnetic`). O resto fica em Avançado, que abre sozinho se houver algo a ajustar lá.
+- A janela diz para quais outros baralhos as opções também valem. **Novas, só para este baralho** cria uma cópia com as mudanças e já a usa; o Desfazer volta o baralho e apaga a cópia.
+- Desfazer com a janela ou o editor de modelos abertos atualiza só o que a pessoa não mexeu: o digitado, o lado, o card e as seções abertas ficam (`useKept` também segura a tela se a recarga falhar).
+- `core/presets.ts` lê e escreve os passos como no Anki (`1m 10m 1d`) e devolve só o que mudou.
+- `PATCH /presets/{id}` não recebe `base_version`: a tela relê as opções antes de gravar e avisa se o mesmo valor mudou em outro lugar. Resta uma janela curta entre a leitura e a gravação.
+
 ### KurisuShell — Caderno (`src/pages/kurisu/`) — no Design System (spec 080)
 
 Rota `/kurisu/*` · API `kurisuApi` (`kurisuApi.ts` → `/api/kurisu/*`) · arte "Padrão Makima" (`usePrefs('kurisu')`: arte + fonte do texto).

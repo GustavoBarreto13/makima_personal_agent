@@ -53,6 +53,11 @@ describe('rotas do Caderno', () => {
     const proposals: Route = { view: 'cards', filter: { kind: 'all' }, proposals: true }
     expect(roundTrip(proposals)).toEqual(proposals)
     expect(hashFor(proposals)).toBe('cards/propostas')
+    for (const models of ['list', 7] as const) {
+      const r: Route = { view: 'cards', filter: { kind: 'all' }, models }
+      expect(roundTrip(r)).toEqual(r)
+    }
+    expect(routeFromHash('#cards/modelos/abc').models).toBe('list')
     expect(routeFromHash('#cards/nota/abc')).toEqual({ view: 'cards', filter: { kind: 'all' } })
   })
 

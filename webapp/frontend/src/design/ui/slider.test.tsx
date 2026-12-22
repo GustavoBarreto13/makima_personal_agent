@@ -16,4 +16,21 @@ describe('Slider', () => {
     fireEvent.change(range, { target: { value: '80' } })
     expect(onChange).toHaveBeenCalledWith(80)
   })
+
+  it('magnético: na mão segue o dedo e avisa só passos inteiros; solto, volta ao passo', () => {
+    const onChange = vi.fn()
+    render(<Slider label="Lembrar" magnetic value={90} min={70} max={99} onChange={onChange} />)
+    const range = screen.getByLabelText('Lembrar') as HTMLInputElement
+    fireEvent.pointerDown(range)
+    fireEvent.change(range, { target: { value: '90.3' } })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(range.value).toBe('90.3')
+    fireEvent.change(range, { target: { value: '91.6' } })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(92)
+    fireEvent.pointerUp(range)
+    expect(range.value).toBe('90')
+    // Pelo teclado, um passo por vez.
+    fireEvent.change(range, { target: { value: '89' } })
+    expect(onChange).toHaveBeenLastCalledWith(89)
+  })
 })

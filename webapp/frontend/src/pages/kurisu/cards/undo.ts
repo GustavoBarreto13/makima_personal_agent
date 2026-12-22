@@ -2,9 +2,11 @@
 import { useSyncExternalStore } from 'react'
 import { dismissToast, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
-import { cardsApi, type Proposal, type ProposalAction } from './api/cardsApi'
+import { cardsApi, type Proposal, type ProposalAction, type Structure } from './api/cardsApi'
 import { undoMedia, type MediaChange } from './core/fieldMedia'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
+import { readModelDraft, writeModelDraft, type ModelDraft } from './modelDrafts'
+import type { TemplateForm, FieldForm } from './core/models'
 
 /** Pino de um campo: o valor a gravar e o identificador do pedido, que se repete se a rede cair. */
 export interface Pin { typeId: number; field: string; sticky: boolean; client_op_id: string }
@@ -14,7 +16,11 @@ const labels = {
   attach: 'Desfazer mídia', detach: 'Desfazer remoção', dismiss: 'Desfazer dispensa', cancel: 'Desfazer cancelamento',
   review: 'Desfazer resposta', flag: 'Desfazer bandeira', bury: 'Desfazer enterrar', suspend: 'Desfazer suspensão',
   apply: 'Desfazer aprovação', revert: 'Desfazer volta do lote', reject: 'Desfazer rejeição', reopen: 'Desfazer reabertura',
+  type_create: 'Desfazer modelo novo', type_update: 'Desfazer edição do modelo', type_delete: 'Desfazer exclusão do modelo',
+  type_discard: 'Desfazer descarte', type_part: 'Desfazer remoção', preset: 'Desfazer opções', preset_delete: 'Desfazer exclusão',
 }
+/** Gravação em modelo, preset ou baralho. Um preset criado não tem revisão: desfazer é apagá-lo. */
+export type Step = { on: Structure; revision: number } | { createdPreset: number }
 /** Uma ação já feita e como revertê-la. Só dados, sem funções: precisa caber no sessionStorage. */
 export interface Action {
   kind: keyof typeof labels
@@ -28,6 +34,9 @@ export interface Action {
   swapped?: boolean // texto que saiu do editor para outro voltar
   review?: { card_id: number; client_rev_id: string }
   flag?: { card_id: number; flag: number } // bandeira de antes
+  steps?: Step[] // da mais antiga para a mais nova
+  // Rascunho do modelo como estava antes. Com `part`, só o que foi tirado volta, e o texto digitado depois fica.
+  model?: { id: number; draft?: ModelDraft; part?: { index: number; template?: TemplateForm; field?: FieldForm } }
   proposal?: string // lote de melhorias que mudou de estado
   release?: number[] // cards a devolver à fila (enterrar e suspender)
   block?: { id: string; done: number } // bloco de revisão e o progresso dele no momento da ação
@@ -50,7 +59,7 @@ function store(history: readonly Action[]) {
   const write = (list: readonly Action[]) => sessionStorage.setItem(KEY, JSON.stringify(list))
   try { write(history) } catch {
     // Sem espaço, os textos ficam de fora: o essencial é poder desfazer o que foi gravado.
-    try { write(history.filter(a => !a.draft).map(action => ({ ...action, form: undefined }))) } catch { /* sem armazenamento, vale até recarregar */ }
+    try { write(history.filter(a => !a.draft && !a.model?.draft).map(action => ({ ...action, form: undefined }))) } catch { /* sem armazenamento, vale até recarregar */ }
   }
 }
 const fresh = (): State => ({ history: stored(), running: false, undone: 0, edits: 0 })
@@ -138,6 +147,13 @@ export function forgetMedia(noteId?: number) {
 /** Respostas do servidor que não mudam ao repetir o pedido. */
 export const isFinal = (err: unknown): err is ApiError => err instanceof ApiError && err.status >= 400 && err.status < 500 && ![401, 403, 408, 429].includes(err.status)
 
+/** Mensagem de um erro ao gravar modelo ou opções: o servidor explica a recusa em texto pronto. */
+export function explainSave(err: unknown) {
+  if (!isFinal(err)) return 'Não foi possível concluir. O que você escreveu continua aqui, é só tentar de novo.'
+  if (err.message.startsWith('HTTP')) return 'Não foi possível concluir. Confira o que mudou e tente de novo.'
+  return err.message
+}
+
 /** Da mais nova para a mais antiga. Repetir após queda de rede é seguro: a já desfeita responde 200. */
 export async function undoRevisions(revisions: readonly number[]) {
   for (const id of [...revisions].reverse()) await cardsApi.undoNote(id)
@@ -171,10 +187,31 @@ async function revertProposal(id: string, { end, steps }: Route) {
     status = (await cardsApi.decide(id, step)).proposal.status
   }
 }
-async function revert({ kind, revisions, pin, review, flag, release, draft, noteId, proposal }: Action) {
+async function revertSteps(steps: readonly Step[]) {
+  for (const step of [...steps].reverse()) {
+    if ('createdPreset' in step) await cardsApi.deletePreset(step.createdPreset)
+    else await cardsApi.undoStructure(step.on, step.revision)
+  }
+}
+function revertModel({ id, draft, part }: NonNullable<Action['model']>) {
+  const now = readModelDraft(id)
+  if (!draft) return
+  if (!part) return writeModelDraft(id, { ...draft, pending: now?.pending })
+  if (!now) return writeModelDraft(id, { ...draft, pending: undefined })
+  function back<T extends { key: string }>(list: T[], item?: T) {
+    return !item || list.some(x => x.key === item.key) ? list : [...list.slice(0, part!.index), item, ...list.slice(part!.index)]
+  }
+  writeModelDraft(id, { ...now, form: { ...now.form, templates: back(now.form.templates, part.template), fields: back(now.form.fields, part.field) } })
+}
+/** Depois de salvar o modelo, o Desfazer do salvamento já cobre o que saiu do rascunho antes. */
+export const forgetParts = (id: number) => drop(a => a.kind === 'type_part' && a.model?.id === id)
+
+async function revert({ kind, revisions, pin, review, flag, release, draft, noteId, proposal, steps, model }: Action) {
   const route = routes[kind]
   if (proposal && route) await revertProposal(proposal, route)
   if (revisions) await undoRevisions(revisions)
+  if (steps) await revertSteps(steps)
+  if (model) revertModel(model)
   if (pin) await cardsApi.stickyField(pin.typeId, pin.field, pin.sticky, pin.client_op_id)
   if (review) await cardsApi.undo(review.card_id, review.client_rev_id)
   if (flag) await cardsApi.flag(flag.card_id, flag.flag)
@@ -192,7 +229,11 @@ function refusal({ kind }: Action, err: ApiError) {
 }
 
 /** O texto que está no editor e sairia para outro voltar, como ação desfazível. */
-function typed({ noteId }: Action): Action | undefined {
+function typed({ noteId, model }: Action): Action | undefined {
+  if (model) {
+    const draft = readModelDraft(model.id)
+    return draft && { kind: 'type_discard', text: 'O rascunho anterior voltou. O que estava no editor ficou guardado.', model: { id: model.id, draft }, swapped: true }
+  }
   const now = readDraft(noteId)
   if (!now || equal(now.form, now.base)) return
   return { kind: 'discard', text: 'O texto anterior voltou. O que estava no editor ficou guardado.', noteId, draft: now, swapped: true }
@@ -205,7 +246,7 @@ function typed({ noteId }: Action): Action | undefined {
 function keep(stash: Action, undone: Action) {
   if (!undone.swapped) return offerUndo(stash)
   const last = { ...stash, swapped: undefined }
-  const media = mediaInEditor(stash.noteId)
+  const media = stash.model ? new Set<Action>() : mediaInEditor(stash.noteId)
   set({ history: [...media, last, ...state.history.filter(a => !media.has(a))] })
   show(last.text, last)
 }
@@ -219,7 +260,8 @@ export async function undo(action = state.history.at(-1)) {
     return
   }
   await exclusive(async () => {
-    const stash = action.draft && typed(action)
+    const text = action.draft || action.kind === 'type_discard'
+    const stash = text && typed(action)
     const found = revertMedia(action)
     let failure: ApiError | undefined // recusa definitiva; vazio quando a ação foi desfeita
     try { await track(revert(action)) } catch (err) {
@@ -234,10 +276,10 @@ export async function undo(action = state.history.at(-1)) {
       if (action.review && failure.status === 409) forgetReviews(action.review.card_id)
       toast(refusal(action, failure))
     } else {
-      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
+      set({ undone: state.undone + 1, edits: state.edits + (action.revisions || action.steps || action.kind === 'apply' || action.kind === 'revert' ? 1 : 0) })
       if (stash) keep(stash, action)
       else if (!found) toast('Essa mídia já não estava no campo. Nada mudou.')
-      else toast(action.draft ? 'Desfeito. O texto está no editor.' : 'Desfeito.')
+      else toast(text ? 'Desfeito. O texto está no editor.' : 'Desfeito.')
     }
     await Promise.all([...listeners].map(run => run(action, !!failure)))
   })

@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, EmptyState, ErrorState, Hero, LoadingState, Page, confirm, toast } from '../../../design'
+import { Button, EmptyState, ErrorState, Hero, IconButton, LoadingState, Page, confirm, toast } from '../../../design'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck } from './api/cardsApi'
+import { DeckPresetModal } from './DeckPresetModal'
 import { ImportDialog } from './ImportDialog'
 import { useUndo } from './undo'
 import { UndoButton } from './UndoButton'
+import { useKept } from './useKept'
 import './cards.css'
 
 interface Branch { deck?: Deck; count: number; children: Map<string, Branch> }
@@ -26,34 +28,41 @@ function tree(decks: Deck[]) {
   return root
 }
 
-function Branches({ node }: { node: Branch }) {
+function Branches({ node, onOptions }: { node: Branch; onOptions: (deck: Deck) => void }) {
   const navigate = useNavigate()
   return <ul className="kc-tree">{Array.from(node.children, ([name, child]) => {
     const d = child.deck
-    const row = d && <div className="kc-row">
-      <Button icon="cards" variant="ghost" onClick={() => navigate('/kurisu/cards/revisar/' + d.id)}>
-        {child.children.size ? 'Revisar ' + name : name}
-      </Button>
-      <small>{d.new_count} novos · {d.learning_count} aprendendo · {d.review_due_count} para revisar</small>
+    // Só o nome e as contagens quebram linha; as opções ficam sempre à direita deles.
+    const row = d && <div className="kc-deck">
+      <div className="kc-row">
+        <Button icon="cards" variant="ghost" onClick={() => navigate('/kurisu/cards/revisar/' + d.id)}>
+          {child.children.size ? 'Revisar ' + name : name}
+        </Button>
+        <small>{d.new_count} novos · {d.learning_count} aprendendo · {d.review_due_count} para revisar</small>
+      </div>
+      {!d.is_filtered && <IconButton icon="sliders" label={'Opções de ' + d.name.split('::').join(' / ')} onClick={() => onOptions(d)} />}
     </div>
     return <li key={name}>{child.children.size ?
-      <details><summary>{name} · {child.count} cards</summary>{row}<Branches node={child} /></details> : row}</li>
+      <details><summary>{name} · {child.count} cards</summary>{row}<Branches node={child} onOptions={onOptions} /></details> : row}</li>
   })}</ul>
 }
 
 export default function DecksScreen() {
   const go = useNavigate()
   const [dialog, setDialog] = useState(false)
+  const [options, setOptions] = useState<Deck>()
   const [saving, setSaving] = useState(false)
   // Desfazer pelo aviso muda as contagens: a lista recarrega sem piscar.
   const { last, undone } = useUndo()
-  const { state, retry } = useLoad(() => Promise.all([cardsApi.decks(), cardsApi.recovery()]), [undone])
+  const [changes, setChanges] = useState(0)
+  const { state, retry } = useLoad(() => Promise.all([cardsApi.decks(), cardsApi.recovery()]), [undone, changes])
   // Só um número no botão: se a consulta falhar, os baralhos abrem do mesmo jeito.
   const { state: waiting } = useLoad(() => cardsApi.proposals('proposed').then(r => r.proposals.length), [undone])
   const proposals = waiting.status === 'ok' && waiting.data > 0 ? ` (${waiting.data})` : ''
-  if (state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
-  if (state.status === 'error') return <Page><ErrorState title="Não foi possível abrir os baralhos" onRetry={retry} /></Page>
-  const [{ decks }, recovery] = state.data
+  const data = useKept(state) // uma recarga que falha não fecha as opções abertas
+  if (!data && state.status === 'loading') return <Page><LoadingState variant="stat" count={3} /></Page>
+  if (!data) return <Page><ErrorState title="Não foi possível abrir os baralhos" onRetry={retry} /></Page>
+  const [{ decks }, recovery] = data
   const light = () => go('/kurisu/cards/leve')
   const normal = () => go('/kurisu/cards/revisar')
   async function smooth() {
@@ -86,10 +95,12 @@ export default function DecksScreen() {
       </section>}
       <section className="kc-glass">
         <div className="kc-row"><h2>Baralhos</h2>{!recovery.has_backlog && <Button icon="play" onClick={normal}>Revisar todos</Button>}</div>
-        <Branches node={tree(decks)} />
+        <Branches node={tree(decks)} onOptions={setOptions} />
       </section>
-      <div><Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button></div>
+      <div className="kc-links"><Button variant="ghost" icon="insight" onClick={() => go('/kurisu/cards/propostas')}>Propostas da Kurisu{proposals}</Button>
+        <Button variant="ghost" icon="template" onClick={() => go('/kurisu/cards/modelos')}>Modelos de card</Button></div>
     </>}
+    {options && <DeckPresetModal deck={options} onClose={() => setOptions(undefined)} onSaved={() => setChanges(n => n + 1)} />}
     {dialog && <ImportDialog decks={decks} onClose={() => setDialog(false)} onImported={() => { setDialog(false); retry() }} />}
   </div></Page>
 }

@@ -86,6 +86,8 @@ export interface SliderProps {
   format?: (value: number) => string
   /** Palavras nas pontas da barra (ex.: `['Estreita', 'Larga']`), para dizer o que cada lado faz. */
   ends?: [string, string]
+  /** Solto do dedo, o botão desliza até o passo mais próximo, em vez de pular de passo em passo. */
+  magnetic?: boolean
   className?: string
 }
 
@@ -93,10 +95,38 @@ export interface SliderProps {
  * Barra deslizante do padrão: um `<input type="range">` nativo (teclado, toque e leitor de tela de graça) com a cara do
  * Design System. O trecho já percorrido fica na cor do agente via `--ds-range-pct`.
  */
-export function Slider({ label, value, min, max, step = 1, onChange, format, ends, className }: SliderProps) {
+export function Slider({ label, value, min, max, step = 1, onChange, format, ends, magnetic, className }: SliderProps) {
   const id = useFieldId('sl')
+  // Posição livre do botão enquanto ele está na mão (ou voltando ao passo); vazia quando está parado no valor.
+  const [free, setFree] = useState<number>()
+  const [held, setHeld] = useState(false)
+  const frame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  const grab = () => { cancelAnimationFrame(frame.current); setHeld(true) }
+  // Ao soltar, vai até o passo com desaceleração. A duração vem do token, que é zero com "Reduzir animações".
+  const release = (input: HTMLInputElement) => {
+    if (!held) return
+    setHeld(false)
+    if (free === undefined) return
+    const css = getComputedStyle(input).getPropertyValue('--ds-dur-medium').trim()
+    const still = input.closest('[data-ds-motion="off"]') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const duration = still ? 0 : (parseFloat(css) || 0) * (/\ds$/.test(css) ? 1000 : 1)
+    const start = performance.now()
+    const tick = (now: number) => {
+      const left = duration ? Math.max(0, 1 - (now - start) / duration) ** 3 : 0
+      setFree(left ? value + (free - value) * left : undefined)
+      if (left) frame.current = requestAnimationFrame(tick)
+    }
+    tick(start + (duration ? 0 : 1))
+  }
+  const move = (next: number) => {
+    if (!held) return onChange(next)
+    setFree(next)
+    const near = Number((min + Math.round((next - min) / step) * step).toFixed(6))
+    if (near !== value) onChange(near)
+  }
   // Quanto da barra já foi percorrido (0–100%): pinta o trilho até o botão.
-  const pct = max > min ? ((Math.min(max, Math.max(min, value)) - min) / (max - min)) * 100 : 0
+  const pct = max > min ? ((Math.min(max, Math.max(min, free ?? value)) - min) / (max - min)) * 100 : 0
   const shown = format ? format(value) : String(value)
   return (
     <div className={cx('ds-slider', className)}>
@@ -104,8 +134,9 @@ export function Slider({ label, value, min, max, step = 1, onChange, format, end
         <label htmlFor={id}>{label}</label>
         <output htmlFor={id} className="ds-slider-val">{shown}</output>
       </div>
-      <input id={id} type="range" className="ds-range" min={min} max={max} step={step} value={value} aria-valuetext={shown}
-        style={{ '--ds-range-pct': `${pct}%` } as CSSProperties} onChange={(e) => onChange(Number(e.target.value))} />
+      <input id={id} type="range" className="ds-range" min={min} max={max} step={free !== undefined || held ? step / 100 : step} value={free ?? value} aria-valuetext={shown}
+        {...(magnetic && { onPointerDown: grab, onPointerUp: (e) => release(e.currentTarget), onPointerCancel: (e) => release(e.currentTarget), onBlur: (e) => release(e.currentTarget) } satisfies InputHTMLAttributes<HTMLInputElement>)}
+        style={{ '--ds-range-pct': `${pct}%` } as CSSProperties} onChange={(e) => move(Number(e.target.value))} />
       {ends && <div className="ds-slider-ends" aria-hidden="true"><span>{ends[0]}</span><span>{ends[1]}</span></div>}
     </div>
   )

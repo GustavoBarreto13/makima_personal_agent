@@ -20,15 +20,19 @@ function useSettled<T>(value: T) {
 }
 
 /** Mostra o card como ele vai aparecer na revisão: mesmo iframe isolado, frente ou verso, claro ou escuro. */
-export function NotePreview({ type, fields, kurisuNotes }: { type: NoteType; fields: Record<string, string>; kurisuNotes: string | null }) {
+export function NotePreview({ type, fields, kurisuNotes, focus }: {
+  type: NoteType; fields: Record<string, string>; kurisuNotes: string | null
+  focus?: { ord?: number; side?: 'front' | 'back' } // o que está sendo editado no modelo; a prévia acompanha
+}) {
   const { resolved } = useTheme()
   const [chosen, setTheme] = useState<'light' | 'dark'>()
   const theme = chosen ?? resolved
-  const [side, setSide] = useState<'front' | 'back'>('front')
+  const [side, setSide] = useState<'front' | 'back'>(focus?.side ?? 'front')
+  useEffect(() => { if (focus?.side) setSide(focus.side) }, [focus?.side, focus?.ord])
   const [picked, setPicked] = useState(0)
   const draft = useSettled(useMemo(() => ({ type, fields }), [type, fields]))
   const ords = useMemo(() => cardOrds(draft.type, draft.fields), [draft])
-  const ord = ords.includes(picked) ? picked : ords[0]
+  const ord = focus?.ord !== undefined ? ords.find(n => n === focus.ord) : ords.includes(picked) ? picked : ords[0]
   const cloze = draft.type.kind !== 'standard'
   const item = useMemo<Item | null>(() => {
     const { id, name, kind, lang, css, templates } = draft.type
@@ -58,13 +62,13 @@ export function NotePreview({ type, fields, kurisuNotes }: { type: NoteType; fie
       <SegmentedControl label="Tema da prévia" value={theme} onChange={setTheme}
         options={[{ value: 'light', icon: 'sun', ariaLabel: 'Prévia no claro' }, { value: 'dark', icon: 'moon', ariaLabel: 'Prévia no escuro' }]} />
     </div>
-    {ords.length > 1 && <Select aria-label="Card da prévia" value={ord} onChange={e => setPicked(+e.target.value)}>
+    {ords.length > 1 && focus?.ord === undefined && <Select aria-label="Card da prévia" value={ord} onChange={e => setPicked(+e.target.value)}>
       {ords.map(n => <option key={n} value={n}>{cloze ? 'Lacuna ' + (n + 1) : draft.type.templates.find(t => t.ord === n)?.name}</option>)}
     </Select>}
     {/* Sem animação: o texto muda enquanto a pessoa digita, e o card não pode piscar a cada pausa. */}
     <div className="kc-paper" data-ds-theme={theme} data-ds-motion="off">
       {!item ? <p>{cloze ? 'Marque uma lacuna para ver o card.' : 'O card aparece aqui quando a frente tiver texto.'}</p>
-        : !card ? <ErrorState title="Não foi possível abrir o modelo" hint="Confira os campos e as seções do modelo no Anki." />
+        : !card ? <ErrorState title="Não foi possível abrir o modelo" hint={'Cada seção {{#Campo}} do modelo precisa do seu {{/Campo}}.'} />
         : <CardStage key={draft.type.id} item={item} html={back ? card.htmlBack : card.htmlFront} lang={card.lang} assets={media.assets} back={back}
             onAnswer={nothing} onReplay={audio.play} onReveal={nothing} />}
     </div>

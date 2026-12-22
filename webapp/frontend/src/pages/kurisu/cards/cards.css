@@ -1,4 +1,4 @@
-.kc-review,.kc-decks,.kc-editor,.kc-proposals {
+.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options {
   --ds-accent:var(--ds-star-deep);
   --ds-accent-deep:var(--ds-star-deep);
   color:var(--ds-ink-1);
@@ -20,6 +20,9 @@
 .kc-tree {list-style:none;padding:0;margin:0}
 .kc-tree .kc-tree {padding-left:var(--ds-space-3);border-left:1px solid var(--ds-line)}
 .kc-tree li {margin-top:var(--ds-space-3);border-top:1px solid var(--ds-line);padding-top:var(--ds-space-2)}
+.kc-deck {display:flex;align-items:center;gap:var(--ds-space-2)}
+.kc-deck .kc-row {flex:1}
+.kc-deck .ds-iconbtn {flex:none}
 .kc-tree .ds-btn {white-space:normal;height:auto;min-height:3rem;text-align:left;max-width:100%}
 .kc-tree summary,.kc-notes summary {cursor:pointer;padding-block:var(--ds-space-3);font-weight:600}
 .kc-tree small,.kc-side {color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
@@ -92,6 +95,8 @@
 .kc-same {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-space-2);color:var(--ds-ink-1);background:var(--ds-warn-tint);border-radius:var(--ds-r-md);padding:var(--ds-space-3);margin:0}
 .kc-same p {flex:1 1 14rem;margin:0}
 .kc-save {display:flex;flex-wrap:wrap;gap:var(--ds-space-2)}
+.kc-save .kc-same {flex:1 0 100%;min-width:0}
+.kc-links {display:flex;flex-wrap:wrap;gap:var(--ds-space-2)}
 .kc-remove {margin-left:auto}
 .kc-preview {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr)}
 .kc-paper {
@@ -100,9 +105,9 @@
 }
 .kc-paper iframe {display:block;width:100%;border:0;color:var(--ds-ink-1)}
 /* ── propostas da Kurisu ── */
-.kc-proposals h2 {font-size:var(--ds-text-xl);margin:0}
+.kc-proposals h2,.kc-models h2 {font-size:var(--ds-text-xl);margin:0}
 .kc-proposals h2:focus,.kc-diff:focus {outline:none}
-.kc-proposals h2+p {margin:var(--ds-space-1) 0 0;color:var(--ds-ink-2)}
+.kc-proposals h2+p,.kc-models h2+p {margin:var(--ds-space-1) 0 0;color:var(--ds-ink-2)}
 .kc-diff {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;color:var(--ds-ink-1)}
 .kc-diff p,.kc-diff h3,.kc-diff h4 {margin:0}
 .kc-diff small {color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
@@ -122,6 +127,23 @@
 .kc-side-by .kc-gap {display:block;color:var(--ds-ink-3)}
 .kc-side-by del {background:var(--ds-warn-tint);color:var(--ds-ink-1);border-radius:var(--ds-r-xs)}
 .kc-side-by ins {background:var(--ds-success-tint);color:var(--ds-ink-1);text-decoration-thickness:1px;text-underline-offset:.2em;border-radius:var(--ds-r-xs)}
+/* ── modelos e opções de baralho ── */
+.kc-code .cm-editor {height:auto;max-height:min(26rem,50vh)}
+.kc-code :is(.cm-content,.cm-gutter) {min-height:11rem}
+.kc-pick {width:auto;max-width:100%}
+:is(.kc-models,.kc-options) .kc-hint {margin:var(--ds-space-2) 0 0;color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
+.kc-hint code {font-family:var(--ds-font-mono);margin-right:var(--ds-space-2);overflow-wrap:anywhere}
+.kc-parts {list-style:none;margin:0 0 var(--ds-space-3);padding:0;display:grid;gap:var(--ds-space-2)}
+.kc-parts li {display:flex;align-items:center;gap:var(--ds-space-1)}
+.kc-parts input {flex:1;min-width:0}
+.kc-more>.ds-field+.kc-links,.kc-more>.kc-choices+.ds-btn {margin-top:var(--ds-space-3)}
+.kc-options {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr)}
+.kc-options>.kc-hint {margin-top:calc(var(--ds-space-2) * -1)}
+.kc-options section {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr);border-top:1px solid var(--ds-line);padding-block:var(--ds-space-4)}
+.kc-options section>.kc-hint {margin:0}
+.kc-options section>.ds-btn {justify-self:start}
+.kc-options h3 {font-size:var(--ds-text-md);font-weight:700;margin:0}
+.kc-days {display:grid;gap:var(--ds-space-3);grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
 @media (min-width:1100px) {
   .kc-write {grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
   .kc-look {position:sticky;top:0}
@@ -129,17 +151,17 @@
 @media (max-width:639px) {
   .kc-review.ds-page {gap:var(--ds-space-3);min-height:calc(100dvh - var(--ds-space-6) - var(--ds-safe-bottom,0px))}
   .ds-app:has(.kc-review) .ds-content {padding-bottom:var(--ds-safe-bottom,0px)}
-  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals) .ds-fab {display:none}
+  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models) .ds-fab {display:none}
   .kc-sheet,.kc-glass {padding:var(--ds-space-3)}
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
   .kc-controls .ds-seg button {padding-inline:var(--ds-space-2)}
-  .kc-cloze .ds-kbd {display:none}
+  .kc-cloze .ds-kbd,.kc-save .ds-kbd {display:none}
   /* Alvo de toque de 44 px sem afastar o rótulo do campo. */
   .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}
   .kc-fieldtools .ds-iconbtn {width:44px;height:44px}
   /* Nestas telas o aviso desce do topo: embaixo ele cobriria o Salvar e o Aprovar. */
-  .ds-app:has(.kc-editor,.kc-proposals) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
+  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
   /* Salvar fica sempre à mão, acima da barra inferior. */
   .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding:var(--ds-space-2);box-shadow:var(--ds-shadow-sm)}
 }

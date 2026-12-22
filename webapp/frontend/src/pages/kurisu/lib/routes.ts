@@ -21,6 +21,8 @@ export interface Route {
   editor?: 'new' | number
   /** Propostas de melhoria da Kurisu (#cards/propostas). */
   proposals?: true
+  /** Modelos de card: a lista (#cards/modelos) ou o editor de um (#cards/modelos/<id>). */
+  models?: 'list' | number
 }
 
 export const VIEW_HASH: Record<ViewId, string> = { home: 'inicio', notes: 'notas', trash: 'lixeira', stats: 'estatisticas', graph: 'grafo', cards: 'cards' }
@@ -41,6 +43,10 @@ export function routeFromHash(hash: string): Route {
       return { ...base, review: 'normal', deckId: Number.isSafeInteger(id) && id > 0 ? id : undefined }
     }
     if (a === 'propostas') return { ...base, proposals: true }
+    if (a === 'modelos') {
+      const id = Number(rest[0])
+      return { ...base, models: Number.isSafeInteger(id) && id > 0 ? id : 'list' }
+    }
     if (a === 'novo') return { ...base, editor: 'new' }
     if (a === 'nota') {
       const id = Number(rest[0])
@@ -69,6 +75,7 @@ export function routeFromHash(hash: string): Route {
 export function hashFor(route: Route): string {
   if (route.view === 'cards') {
     if (route.proposals) return 'cards/propostas'
+    if (route.models) return route.models === 'list' ? 'cards/modelos' : 'cards/modelos/' + route.models
     if (route.editor) return route.editor === 'new' ? 'cards/novo' : 'cards/nota/' + route.editor
     if (route.review === 'low_energy') return 'cards/leve'
     return route.review ? 'cards/revisar' + (route.deckId ? '/' + route.deckId : '') : 'cards'
