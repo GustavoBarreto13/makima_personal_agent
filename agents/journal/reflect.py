@@ -114,7 +114,7 @@ def _day_entry(d: date) -> dict | None:
            WHERE l.page_id = %(p)s ORDER BY l.created_at""",
         {"p": page["id"]},
     )
-    letters = run_select("SELECT COUNT(*) AS n FROM journal_letters WHERE page_id = %(p)s", {"p": page["id"]})
+    letters = run_select("SELECT COUNT(*) AS n FROM journal_letters WHERE page_id = %(p)s AND deleted_at IS NULL", {"p": page["id"]})
     # Página existe mas está vazia (sem texto, sonho, emoção nem carta): não conta como dia escrito.
     if not bullets and not page["dream"] and not emotions and not letters[0]["n"]:
         return None

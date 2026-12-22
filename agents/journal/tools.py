@@ -338,6 +338,14 @@ def _ensure_tables() -> None:
                         f"CHECK ({cond}font IN ('normal','roteiro','cursiva'))"
                     )
 
+            # ── Carta para o futuro (Kaguya #656) ─────────────────────────────
+            # deliver_on: dia em que a carta "chega"; até lá o texto fica escondido.
+            # opened_at: quando o dono quis ler antes. delivered_at: quando o aviso foi criado.
+            # deleted_at: apagar só marca a hora, para dar para desfazer.
+            for coluna in ("deliver_on DATE", "opened_at TIMESTAMPTZ",
+                           "delivered_at TIMESTAMPTZ", "deleted_at TIMESTAMPTZ"):
+                cur.execute(f"ALTER TABLE journal_letters ADD COLUMN IF NOT EXISTS {coluna}")
+
             # ── Spec 076 — menção resolvida guarda o ID da pessoa na Komi ─────
             cur.execute("ALTER TABLE journal_mentions ADD COLUMN IF NOT EXISTS person_id TEXT")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_mentions_person ON journal_mentions (person_id)")
@@ -402,7 +410,7 @@ _HAS_CONTENT_SQL = """(
     EXISTS (SELECT 1 FROM journal_bullets xb WHERE xb.page_id = {p}.id AND btrim(xb.content) <> '')
     OR NULLIF(btrim({p}.dream), '') IS NOT NULL
     OR EXISTS (SELECT 1 FROM journal_emotion_logs xe WHERE xe.page_id = {p}.id)
-    OR EXISTS (SELECT 1 FROM journal_letters xl WHERE xl.page_id = {p}.id)
+    OR EXISTS (SELECT 1 FROM journal_letters xl WHERE xl.page_id = {p}.id AND xl.deleted_at IS NULL)
     OR EXISTS (SELECT 1 FROM journal_unsaid xu WHERE xu.page_id = {p}.id)
 )"""
 
@@ -639,12 +647,13 @@ def list_entries(query: str = '', limit: int | None = None, before: str | None =
                          ORDER BY b.position LIMIT 1) AS first_bullet,
                        NULLIF(btrim(p.dream), '') AS dream_text,
                        (SELECT COALESCE(NULLIF(btrim(l.title), ''), 'Carta para ' || l.recipient)
-                          FROM journal_letters l WHERE l.page_id = p.id ORDER BY l.created_at LIMIT 1) AS first_letter,
+                          FROM journal_letters l WHERE l.page_id = p.id AND l.deleted_at IS NULL
+                         ORDER BY l.created_at LIMIT 1) AS first_letter,
                        (SELECT COUNT(*) FROM journal_bullets b WHERE b.page_id = p.id AND btrim(b.content) <> '') AS bullet_count,
                        (SELECT COALESCE(SUM({_WORDS_SQL.format(col='b.content')}), 0)
                           FROM journal_bullets b WHERE b.page_id = p.id) + {_WORDS_SQL.format(col='p.dream')} AS word_count,
                        (SELECT COUNT(*) FROM journal_emotion_logs e WHERE e.page_id = p.id) AS emotion_count,
-                       (SELECT COUNT(*) FROM journal_letters l WHERE l.page_id = p.id) AS letter_count,
+                       (SELECT COUNT(*) FROM journal_letters l WHERE l.page_id = p.id AND l.deleted_at IS NULL) AS letter_count,
                        (SELECT COUNT(*) FROM journal_unsaid u WHERE u.page_id = p.id) AS unsaid_count,
                        EXISTS (SELECT 1 FROM journal_bullets b WHERE b.page_id = p.id AND b.kind = 'highlight'
                                AND btrim(b.content) <> '') AS has_highlight,
@@ -1791,6 +1800,10 @@ def get_emotion_stats(year: int | None = None, since: str | None = None, until: 
 #   'draft'  → rascunho: pode ser editado livremente.
 #   'sealed' → lacrada: vira registro imutável (não pode mais ser editada).
 #
+# Carta para o futuro (Kaguya #656): lacrada com `deliver_on` depois de hoje, ela fica
+# "escondida" — nenhuma leitura devolve o corpo até a data (ou até o dono abrir antes).
+# Apagar só preenche `deleted_at`: toda leitura ignora essas linhas e dá para restaurar.
+#
 # Vínculo com pessoas (Komi): uma carta pode ser vinculada a pessoas cadastradas
 # na Komi (entity_type 'journal_letter' em person_links), permitindo, por
 # exemplo, ver "cartas que escrevi para Fulano".
@@ -1800,24 +1813,73 @@ def get_emotion_stats(year: int | None = None, since: str | None = None, until: 
 _LETTER_TEXT_FIELDS = ("recipient", "title", "body", "font")
 
 
+def _letter_hidden_sql(alias: str) -> str:
+    """Condição SQL que diz se a carta está escondida (única definição da regra)
+
+    Args:
+        alias: Apelido (ou nome) da tabela de cartas na consulta. Nunca vem do usuário.
+
+    Returns:
+        Expressão SQL verdadeira para carta lacrada, com data no futuro e ainda não aberta.
+    """
+    # COALESCE: sem data de entrega a comparação dá NULL, que aqui significa "não escondida".
+    return (f"COALESCE({alias}.status = 'sealed' AND {alias}.opened_at IS NULL "
+            f"AND {alias}.deliver_on > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date, FALSE)")
+
+
+def _letter_fields(alias: str) -> str:
+    """Lista das colunas de uma carta, usada igual em todo SELECT e RETURNING"""
+    nomes = ("id", "page_id", "recipient", "title", "body", "font", "status", "sealed_at",
+             "created_at", "updated_at", "deliver_on", "opened_at")
+    colunas = ", ".join(f"{alias}.{nome}" for nome in nomes)
+    # `hidden` é calculada pelo banco, junto com a linha.
+    return f"{colunas}, {_letter_hidden_sql(alias)} AS hidden"
+
+
+def _parse_deliver_on(value: str | None) -> tuple:
+    """Validar a data de entrega de uma carta
+
+    Args:
+        value: Texto ``AAAA-MM-DD`` ou None (carta sem data).
+
+    Returns:
+        ``(data, None)`` quando vale, ou ``(None, mensagem_de_erro)``.
+    """
+    import datetime as _dt  # noqa: PLC0415
+
+    if value is None:
+        return None, None
+    try:
+        data = _dt.date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None, "data de entrega inválida (use AAAA-MM-DD)"
+    # "Futuro" quer dizer depois de hoje em São Paulo, não no relógio UTC do servidor.
+    if data <= _today_sp():
+        return None, "a data de entrega precisa ser depois de hoje"
+    return data, None
+
+
 def _serialize_letter(row: dict) -> dict:
     """Converter uma linha de carta em dict pronto para JSON.
 
-    Transforma os campos de data (created_at, updated_at, sealed_at), que vêm do
-    banco como objetos datetime, em strings ISO — o JSON do FastAPI não serializa
-    datetime no formato que o frontend espera.
+    Transforma as datas, que vêm do banco como objetos, em strings ISO — o JSON do
+    FastAPI não serializa datetime no formato que o frontend espera. É também o
+    único lugar que apaga o corpo de uma carta escondida.
 
     Args:
         row: Linha retornada pelo cursor (já como dict via RealDictCursor).
 
     Returns:
-        Mesmo dict, com os três campos de data convertidos para string ISO (ou None).
+        Mesmo dict, com as datas em string ISO (ou None) e ``body == ""`` se ``hidden``.
     """
     letter = dict(row)
-    # Percorre os três timestamps e converte cada um que estiver preenchido
-    for field in ("created_at", "updated_at", "sealed_at"):
+    # Percorre os campos de data e converte cada um que estiver preenchido
+    for field in ("created_at", "updated_at", "sealed_at", "deliver_on", "opened_at"):
         if letter.get(field):
             letter[field] = letter[field].isoformat()
+    # O corpo sai do servidor vazio: assim nenhuma tela ou bot consegue mostrá-lo antes da hora.
+    if letter.get("hidden"):
+        letter["body"] = ""
     return letter
 
 
@@ -1875,9 +1937,8 @@ def list_letters(page_id: int) -> list:
             # json_agg + FILTER monta o array de pessoas; COALESCE garante '[]'
             # quando a carta não tem nenhum vínculo (senão json_agg traria [null]).
             # entity_id é TEXT em person_links, por isso o cast l.id::text.
-            cur.execute("""
-                SELECT l.id, l.page_id, l.recipient, l.title, l.body, l.font,
-                       l.status, l.sealed_at, l.created_at, l.updated_at,
+            cur.execute(f"""
+                SELECT {_letter_fields('l')},
                        COALESCE(
                          json_agg(json_build_object('id', pe.id, 'name', pe.name))
                          FILTER (WHERE pe.id IS NOT NULL),
@@ -1889,7 +1950,7 @@ def list_letters(page_id: int) -> list:
                       AND pl.entity_id = l.id::text
                 LEFT JOIN people pe
                        ON pe.id = pl.person_id AND pe.deleted = FALSE
-                WHERE l.page_id = %s
+                WHERE l.page_id = %s AND l.deleted_at IS NULL
                 GROUP BY l.id
                 ORDER BY l.created_at ASC
             """, (page_id,))
@@ -1907,6 +1968,7 @@ def create_letter(
     status: str = "draft",
     person_ids: list[str] | None = None,
     font: str = "normal",
+    deliver_on: str | None = None,
 ) -> dict:
     """Criar uma carta num dia (página), opcionalmente já lacrada e vinculada.
 
@@ -1921,11 +1983,13 @@ def create_letter(
         title: Título opcional da carta.
         status: 'draft' (rascunho) ou 'sealed' (lacrada). Default 'draft'.
         person_ids: UUIDs de pessoas da Komi a vincular (opcional).
+        font: Fonte da carta (normal, roteiro ou cursiva).
+        deliver_on: Data ``AAAA-MM-DD``, depois de hoje, para "carta para o futuro".
 
     Returns:
         {"status": "ok", "letter": {...}} com a carta criada (people incluído),
-        ou {"status": "error", "message": str} se status for inválido ou page_id
-        não existir.
+        ou {"status": "error", "message": str} se status, fonte ou data forem
+        inválidos ou page_id não existir.
     """
     # Validação defensiva do status (o CHECK do banco também protege, mas damos
     # uma mensagem amigável em vez de deixar estourar um erro de constraint)
@@ -1933,6 +1997,9 @@ def create_letter(
         return {"status": "error", "message": "status deve ser 'draft' ou 'sealed'"}
     if font not in FONTS:
         return {"status": "error", "message": f"fonte deve ser uma de {', '.join(FONTS)}"}
+    data_entrega, erro = _parse_deliver_on(deliver_on)
+    if erro:
+        return {"status": "error", "message": erro}
 
     # Carta lacrada na criação já recebe o carimbo de quando foi lacrada
     sealed_sql = "NOW()" if status == "sealed" else "NULL"
@@ -1944,11 +2011,10 @@ def create_letter(
             # sealed_at é injetado como literal SQL (NOW()/NULL), nunca como dado do usuário.
             cur.execute(f"""
                 INSERT INTO journal_letters
-                    (page_id, recipient, title, body, status, font, sealed_at)
-                VALUES (%s, %s, %s, %s, %s, %s, {sealed_sql})
-                RETURNING id, page_id, recipient, title, body,
-                          status, sealed_at, created_at, updated_at, font
-            """, (page_id, recipient, title, body, status, font))
+                    (page_id, recipient, title, body, status, font, deliver_on, sealed_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, {sealed_sql})
+                RETURNING {_letter_fields('journal_letters')}
+            """, (page_id, recipient, title, body, status, font, data_entrega))
             row = cur.fetchone()
             letter_id = row["id"]
 
@@ -1975,8 +2041,8 @@ def update_letter(letter_id: int, person_ids: list[str] | None = None, **fields)
 
     Só pode atualizar cartas em rascunho — uma carta lacrada ('sealed') é
     imutável e qualquer tentativa de editá-la retorna erro. Apenas os campos
-    textuais passados em **fields (recipient, title, body) são atualizados; os
-    demais permanecem. Atualiza updated_at = NOW().
+    passados em **fields (recipient, title, body, font, deliver_on) são atualizados;
+    os demais permanecem. ``deliver_on=None`` tira a data. Atualiza updated_at = NOW().
 
     Se `person_ids` for fornecido (mesmo que lista vazia), os vínculos com
     pessoas são REGRAVADOS na mesma transação (remove todos os antigos e insere
@@ -1986,7 +2052,7 @@ def update_letter(letter_id: int, person_ids: list[str] | None = None, **fields)
     Args:
         letter_id: ID da carta a atualizar.
         person_ids: Nova lista de UUIDs de pessoas (None = não mexer nos vínculos).
-        **fields: Campos textuais a atualizar (subconjunto de recipient/title/body).
+        **fields: Campos a atualizar (subconjunto de recipient/title/body/font/deliver_on).
 
     Returns:
         {"status": "ok", "letter": {...}} com a carta atualizada, ou
@@ -1997,6 +2063,12 @@ def update_letter(letter_id: int, person_ids: list[str] | None = None, **fields)
     updates = {k: v for k, v in fields.items() if k in _LETTER_TEXT_FIELDS}
     if "font" in updates and updates["font"] not in FONTS:
         return {"status": "error", "message": f"fonte deve ser uma de {', '.join(FONTS)}"}
+    # A data é tratada à parte: só entra se veio na chamada (mesmo como None, que limpa).
+    if "deliver_on" in fields:
+        data_entrega, erro = _parse_deliver_on(fields["deliver_on"])
+        if erro:
+            return {"status": "error", "message": erro}
+        updates["deliver_on"] = data_entrega
 
     # Sem campos de texto E sem person_ids = nada a fazer
     if not updates and person_ids is None:
@@ -2008,7 +2080,7 @@ def update_letter(letter_id: int, person_ids: list[str] | None = None, **fields)
             # Trava a linha e confere o status atual antes de qualquer escrita.
             # FOR UPDATE evita corrida com um seal_letter concorrente.
             cur.execute(
-                "SELECT status FROM journal_letters WHERE id = %s FOR UPDATE",
+                "SELECT status FROM journal_letters WHERE id = %s AND deleted_at IS NULL FOR UPDATE",
                 (letter_id,),
             )
             current = cur.fetchone()
@@ -2029,8 +2101,7 @@ def update_letter(letter_id: int, person_ids: list[str] | None = None, **fields)
                 UPDATE journal_letters
                 SET {", ".join(set_parts)}
                 WHERE id = %s
-                RETURNING id, page_id, recipient, title, body,
-                          status, sealed_at, created_at, updated_at, font
+                RETURNING {_letter_fields('journal_letters')}
             """, values)
             row = cur.fetchone()
 
@@ -2066,12 +2137,11 @@ def seal_letter(letter_id: int) -> dict:
     conn = _get_conn()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("""
+            cur.execute(f"""
                 UPDATE journal_letters
                 SET status = 'sealed', sealed_at = NOW(), updated_at = NOW()
-                WHERE id = %s AND status = 'draft'
-                RETURNING id, page_id, recipient, title, body,
-                          status, sealed_at, created_at, updated_at, font
+                WHERE id = %s AND status = 'draft' AND deleted_at IS NULL
+                RETURNING {_letter_fields('journal_letters')}
             """, (letter_id,))
             row = cur.fetchone()
             if row is None:
@@ -2086,52 +2156,109 @@ def seal_letter(letter_id: int) -> dict:
         conn.close()
 
 
-def delete_letter(letter_id: int) -> dict:
-    """Deletar uma carta pelo ID (permitido mesmo lacrada — "rasgar a carta").
-
-    Os vínculos com pessoas (person_links) NÃO têm FK para journal_letters — a
-    coluna entity_id é polimórfica (TEXT), sem chave estrangeira — então não há
-    CASCADE automático. Por isso removemos os vínculos explicitamente na mesma
-    transação, evitando linhas órfãs em person_links. A interface exige
-    confirmação antes de chamar esta função.
+def _change_letter(letter_id: int, set_sql: str, where_sql: str, error: str) -> dict:
+    """Aplicar uma mudança de estado numa carta e devolvê-la já mascarada
 
     Args:
-        letter_id: ID da carta a remover.
+        letter_id: ID da carta.
+        set_sql: Trecho do SET, escrito aqui no código (nunca vem do usuário).
+        where_sql: Condição que a carta precisa cumprir, também fixa no código.
+        error: Mensagem quando nenhuma carta cumpre a condição.
 
     Returns:
-        {"status": "ok"} se removeu, ou {"status": "error", "message": str}
-        se a carta não existia.
+        ``{"status": "ok", "letter": {...}}`` ou ``{"status": "error", "message"}``.
     """
     conn = _get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM journal_letters WHERE id = %s", (letter_id,))
-            # rowcount == 0 significa que nenhuma carta tinha esse id
-            if cur.rowcount == 0:
-                conn.rollback()
-                return {"status": "error", "message": "carta não encontrada"}
-
-            # Remove os vínculos pessoa↔carta na mesma transação (best-effort:
-            # se a Komi não estiver instalada, simplesmente não há o que limpar).
-            try:
-                from agents.komi.integration import unlink_all  # noqa: PLC0415
-                unlink_all(cur, "journal_letter", letter_id)
-            except Exception:  # noqa: BLE001
-                # Komi ausente — sem vínculos para remover; não falha a exclusão
-                pass
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Conferir e mudar num comando só evita que outra ação passe no meio.
+            cur.execute(f"""
+                UPDATE journal_letters SET {set_sql}, updated_at = NOW()
+                WHERE id = %s AND {where_sql}
+                RETURNING {_letter_fields('journal_letters')}
+            """, (letter_id,))
+            row = cur.fetchone()
+        if row is None:
+            conn.rollback()
+            return {"status": "error", "message": error}
         conn.commit()
-        return {"status": "ok"}
+        letter = _serialize_letter(row)
+        letter["people"] = _fetch_letter_people(letter_id)
+        return {"status": "ok", "letter": letter}
     finally:
         conn.close()
+
+
+def open_letter(letter_id: int) -> dict:
+    """Abrir uma carta lacrada antes da data (não tem volta: a tela confirma antes)
+
+    Args:
+        letter_id: ID da carta.
+
+    Returns:
+        ``{"status": "ok", "letter": {...}}`` com o corpo, ou ``{"status": "error", "message"}``.
+    """
+    # COALESCE guarda o momento da primeira abertura.
+    return _change_letter(letter_id, "opened_at = COALESCE(opened_at, NOW())",
+                          "status = 'sealed' AND deleted_at IS NULL",
+                          "carta lacrada não encontrada")
+
+
+def unseal_letter(letter_id: int) -> dict:
+    """Desfazer o lacre de uma carta para o futuro, até 10 minutos depois
+
+    Args:
+        letter_id: ID da carta.
+
+    Returns:
+        ``{"status": "ok", "letter": {...}}`` de volta a rascunho, ou
+        ``{"status": "error", "message"}``.
+    """
+    # opened_at e delivered_at voltam a vazio para um novo lacre esconder a carta de novo.
+    return _change_letter(
+        letter_id, "status = 'draft', sealed_at = NULL, opened_at = NULL, delivered_at = NULL",
+        "status = 'sealed' AND deliver_on IS NOT NULL AND deleted_at IS NULL "
+        "AND sealed_at >= NOW() - INTERVAL '10 minutes'",
+        "só dá para desfazer o lacre de uma carta com data, até 10 minutos depois de lacrar")
+
+
+def delete_letter(letter_id: int) -> dict:
+    """Apagar uma carta de forma reversível (permitido mesmo lacrada — "rasgar a carta")
+
+    A linha e os vínculos com pessoas ficam no banco, só marcados com ``deleted_at``,
+    para :func:`restore_letter` trazer tudo de volta. Toda leitura ignora cartas marcadas.
+
+    Args:
+        letter_id: ID da carta a apagar.
+
+    Returns:
+        {"status": "ok"} se apagou, ou {"status": "error", "message": str}
+        se a carta não existia (ou já estava apagada).
+    """
+    result = _change_letter(letter_id, "deleted_at = NOW()", "deleted_at IS NULL", "carta não encontrada")
+    # Quem apaga não precisa receber a carta de volta.
+    return {"status": "ok"} if result["status"] == "ok" else result
+
+
+def restore_letter(letter_id: int) -> dict:
+    """Desfazer o apagar de uma carta
+
+    Args:
+        letter_id: ID da carta apagada.
+
+    Returns:
+        ``{"status": "ok", "letter": {...}}`` com as pessoas, ou ``{"status": "error", "message"}``.
+    """
+    return _change_letter(letter_id, "deleted_at = NULL", "deleted_at IS NOT NULL",
+                          "carta apagada não encontrada")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Spec 076 — abas consolidadas (Cartas e Registro emocional)
 # ═════════════════════════════════════════════════════════════════════════════
 
-_LETTER_BASE_COLUMNS = """
-    l.id, l.page_id, p.date::text AS date, l.recipient, l.title, l.body, l.font,
-    l.status, l.sealed_at, l.created_at, l.updated_at"""
+_LETTER_BASE_COLUMNS = f"""
+    p.date::text AS date, {_letter_fields('l')}"""
 
 _LETTER_PEOPLE_COLUMN = """,
     COALESCE(
@@ -2166,13 +2293,13 @@ def list_all_letters(
     Args:
         status: ``draft`` | ``sealed`` | None (todas).
         person_id: Só cartas vinculadas a esta pessoa da Komi.
-        q: Busca (sem caixa) no destinatário, título e corpo.
+        q: Busca (sem caixa) no destinatário, título e corpo (o corpo escondido não conta).
         limit: Máximo de cartas (1–200).
         before: Paginação — só cartas de dias anteriores a esta data.
 
     Returns:
         ``[{id, page_id, date, recipient, title, body, font, status, sealed_at, created_at,
-        updated_at, people: [{id, name, avatar_url}]}]``.
+        updated_at, deliver_on, opened_at, hidden, people: [{id, name, avatar_url}]}]``.
     """
     conn = _get_conn()
     try:
@@ -2187,10 +2314,12 @@ def list_all_letters(
                 SELECT {cols}
                 FROM journal_letters l
                 JOIN journal_pages p ON p.id = l.page_id
-                WHERE (%(status)s::text IS NULL OR l.status = %(status)s)
+                WHERE l.deleted_at IS NULL
+                  AND (%(status)s::text IS NULL OR l.status = %(status)s)
                   AND (%(before)s::date IS NULL OR p.date < %(before)s::date)
                   AND (%(q)s::text IS NULL OR
-                       (l.recipient || ' ' || COALESCE(l.title, '') || ' ' || l.body) ILIKE %(qlike)s)
+                       (l.recipient || ' ' || COALESCE(l.title, '') || ' ' ||
+                        CASE WHEN {_letter_hidden_sql('l')} THEN '' ELSE l.body END) ILIKE %(qlike)s)
                   {person_filter}
                 ORDER BY p.date DESC, l.created_at DESC
                 LIMIT %(limit)s
@@ -2215,7 +2344,7 @@ def get_letter(letter_id: int) -> dict:
             cur.execute(f"""
                 SELECT {cols}
                 FROM journal_letters l JOIN journal_pages p ON p.id = l.page_id
-                WHERE l.id = %s
+                WHERE l.id = %s AND l.deleted_at IS NULL
             """, (letter_id,))
             row = cur.fetchone()
         if row is None:

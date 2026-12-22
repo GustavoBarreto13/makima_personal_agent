@@ -68,6 +68,9 @@ from agents.journal.tools import (
     update_letter,
     seal_letter,
     delete_letter,
+    open_letter,
+    unseal_letter,
+    restore_letter,
 )
 from agents.journal.tools_stats import get_stats_payload
 # "Não ditos" — o que a pessoa queria falar para alguém e não falou
@@ -214,6 +217,8 @@ class CreateLetterBody(BaseModel):
     status: Literal["draft", "sealed"] = "draft"
     person_ids: Optional[list[str]] = None
     font: Font = "normal"
+    # Data AAAA-MM-DD em que a "carta para o futuro" deixa de ficar escondida.
+    deliver_on: Optional[str] = None
 
 
 class UpdateLetterBody(BaseModel):
@@ -223,6 +228,8 @@ class UpdateLetterBody(BaseModel):
     title: Optional[str] = None
     font: Optional[Font] = None
     person_ids: Optional[list[str]] = None
+    # Enviar null tira a data; não enviar o campo mantém a que já estava.
+    deliver_on: Optional[str] = None
 
 
 UnsaidReason = Literal["nao_posso", "nao_quero", "nao_consigo"]
@@ -781,9 +788,27 @@ def seal_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> 
     return _check_result(seal_letter(letter_id=letter_id))
 
 
+@router.post("/letters/{letter_id}/open")
+def open_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
+    """Abrir antes da data uma carta escondida (a tela confirma antes: não tem volta)."""
+    return _check_result(open_letter(letter_id=letter_id))
+
+
+@router.post("/letters/{letter_id}/unseal")
+def unseal_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
+    """Desfazer o lacre de uma carta para o futuro (até 10 minutos depois)."""
+    return _check_result(unseal_letter(letter_id=letter_id))
+
+
+@router.post("/letters/{letter_id}/restore")
+def restore_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
+    """Desfazer o apagar de uma carta."""
+    return _check_result(restore_letter(letter_id=letter_id))
+
+
 @router.delete("/letters/{letter_id}")
 def delete_letter_endpoint(letter_id: int, user: dict = Depends(require_user)) -> dict:
-    """Apaga uma carta e os vínculos dela; vale mesmo lacrada (lacrada só é imutável para edição: dá para "rasgar")."""
+    """Apagar uma carta (dá para restaurar); vale mesmo lacrada (lacrada só é imutável para edição)."""
     result = delete_letter(letter_id=letter_id)
     if result.get("status") == "error":
         raise HTTPException(status_code=404, detail=result.get("message", "carta não encontrada"))

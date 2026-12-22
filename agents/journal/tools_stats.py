@@ -109,7 +109,7 @@ def _kpis_for(a: date, b: date) -> dict:
     )[0]
     letters = run_select(
         """SELECT COUNT(*) AS n FROM journal_letters l JOIN journal_pages p ON p.id = l.page_id
-           WHERE p.date BETWEEN %(a)s AND %(b)s""",
+           WHERE p.date BETWEEN %(a)s AND %(b)s AND l.deleted_at IS NULL""",
         {"a": a, "b": b},
     )[0]["n"]
     days = len(words)
