@@ -8,6 +8,11 @@ a biblioteca instalada no ambiente local.
 import sys
 from unittest.mock import MagicMock
 
+from tests import trava_banco
+
+# Antes de qualquer outro import: os módulos abaixo podem ler o ambiente (ou o .env) ao carregar.
+trava_banco.ativar()
+
 # "Prime" o sys.modules com os submódulos REAIS de google.adk/google.genai usados por
 # coordinator/ e mcp_servers/makima/legacy.py (spec 064) ANTES do mock de bigquery abaixo
 # substituir sys.modules["google"]. `from google.adk.x import Y` resolve via
