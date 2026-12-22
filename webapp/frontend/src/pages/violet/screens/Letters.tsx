@@ -107,6 +107,17 @@ function LetterReader({ id }: { id: number }) {
     } catch { toast('Não consegui abrir a carta.', { tone: 'error' }) }
   }
 
+  // Desfazer o lacre: só carta com data, até 10 minutos depois de lacrada (o servidor é quem dá a palavra final).
+  const canUnseal = l.status === 'sealed' && !!l.deliver_on && !!l.sealed_at && Date.now() - Date.parse(l.sealed_at) < 10 * 60_000
+  async function unseal() {
+    try {
+      await violetApi.unsealLetter(l.id)
+      toast('Lacre desfeito. A carta voltou a rascunho.', { tone: 'success' })
+    } catch (e) { toast(e instanceof Error ? e.message : 'Não consegui desfazer o lacre.', { tone: 'error' }) }
+    // Atualiza nos dois casos: se o prazo passou, o botão some.
+    notifyLettersChanged()
+  }
+
   // Data de entrega só é mostrada enquanto a carta está escondida.
   const arrives = l.hidden && l.deliver_on ? `chega em ${fmtDayFull(l.deliver_on)}` : ''
 
@@ -126,6 +137,7 @@ function LetterReader({ id }: { id: number }) {
         actions={
           <>
             {l.status === 'draft' && <Button variant="primary" icon="edit" onClick={() => setEditing(true)}>Continuar</Button>}
+            {canUnseal && <Button icon="undo" onClick={() => void unseal()}>Desfazer lacre</Button>}
             {l.date && <Button icon="journal" onClick={() => v.goto({ view: 'write', date: l.date })}>Ver o dia</Button>}
             <Button variant="ghost" icon="delete" onClick={() => void remove()}>Rasgar</Button>
           </>

@@ -252,3 +252,66 @@ describe('Escrever', () => {
     await screen.findByText('segredo guardado')
   })
 })
+
+describe('desfazer o lacre na leitura', () => {
+  // "Agora" é 31/08/2026 22:30; `minutes` diz há quanto tempo a carta foi lacrada.
+  const sealedAgo = (minutes: number, extra: Partial<Letter> = {}) =>
+    ({ ...hidden(), sealed_at: new Date(Date.now() - minutes * 60_000).toISOString(), ...extra })
+  const read = async (l: Letter) => {
+    api.letter.mockResolvedValue({ status: 'ok', letter: l })
+    const user = open('carta/7')
+    await screen.findByRole('button', { name: /rasgar/i })
+    return user
+  }
+
+  it('aparece na carta escondida recém-lacrada, chama unseal e busca de novo', async () => {
+    const user = await read(sealedAgo(9))
+    api.letter.mockResolvedValue({ status: 'ok', letter: letter() })
+    await user.click(screen.getByRole('button', { name: 'Desfazer lacre' }))
+    await waitFor(() => expect(api.unsealLetter).toHaveBeenCalledWith(7))
+    await screen.findByRole('button', { name: /continuar/i })
+    expect(screen.queryByRole('button', { name: 'Desfazer lacre' })).toBeNull()
+  })
+
+  it('mostra o motivo do servidor quando o prazo passou', async () => {
+    api.unsealLetter.mockRejectedValueOnce(new ApiError('passaram os 10 minutos', 400))
+    const user = await read(sealedAgo(9))
+    const calls = api.letter.mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Desfazer lacre' }))
+    await screen.findByText('passaram os 10 minutos')
+    await waitFor(() => expect(api.letter.mock.calls.length).toBeGreaterThan(calls))
+  })
+
+  it('não aparece depois de 10 minutos nem em carta sem data', async () => {
+    await read(sealedAgo(11))
+    expect(screen.queryByRole('button', { name: 'Desfazer lacre' })).toBeNull()
+    cleanup()
+    await read(sealedAgo(1, { deliver_on: null, hidden: false, body: 'aberta' }))
+    expect(screen.queryByRole('button', { name: 'Desfazer lacre' })).toBeNull()
+  })
+})
+
+describe('lacre que falha num dia ainda sem página', () => {
+  it('o compositor continua com o texto e o erro, e não duplica o rascunho', async () => {
+    api.page.mockResolvedValue({ page: { id: null, date: '2026-08-31', type_id: 1, dream: null, font: null, num: 1, created_at: null, updated_at: null }, bullets: [] })
+    api.emotionLogs.mockResolvedValue([])
+    api.letters.mockResolvedValue([])
+    api.unsaidOfDay.mockResolvedValue([])
+    api.getCounsel.mockResolvedValue({ counsel: null })
+    api.sealLetter.mockRejectedValueOnce(new Error('caiu'))
+    const user = open('')
+    await user.click(await screen.findByRole('button', { name: 'Escrever uma carta' }))
+    await user.type(screen.getByPlaceholderText('Para quem é?'), 'Bia')
+    await write(user)
+    await user.click(screen.getByRole('button', { name: /^lacrar$/i }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Lacrar' }))
+    await screen.findByText('caiu')
+    // Espera um eventual recarregamento acontecer antes de conferir que o formulário sobreviveu.
+    await new Promise((r) => setTimeout(r, 50))
+    expect((screen.getByLabelText('Corpo da carta') as HTMLTextAreaElement).value).toBe('oi')
+    expect(screen.getByText('caiu')).toBeTruthy()
+    await save(user)
+    await waitFor(() => expect(api.updateLetter).toHaveBeenCalledWith(7, expect.anything()))
+    expect(api.createLetter).toHaveBeenCalledTimes(1)
+  })
+})

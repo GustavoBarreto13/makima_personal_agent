@@ -592,7 +592,9 @@ export function Write({ date }: { date: string }) {
           onSaved={(l) => {
             if (!l) return
             setLetters((p) => (p.some((x) => x.id === l.id) ? p.map((x) => (x.id === l.id ? l : x)) : [...p, l]))
-            if (!page?.id) setTries((n) => n + 1)
+            // Primeira escrita do dia: só anota o id da página. Recarregar o dia aqui desmontaria o compositor
+            // (e, se o lacre falhou, o texto digitado e o erro se perderiam).
+            setPage((p) => (p && !p.id ? { ...p, id: l.page_id } : p))
             v.reload()
           }} />
       )}
