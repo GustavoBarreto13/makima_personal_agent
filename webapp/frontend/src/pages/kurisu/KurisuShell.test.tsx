@@ -22,6 +22,7 @@ vi.mock('./kurisuApi', async () => {
 
 import { filterParams } from './kurisuApi'
 import { KurisuShell } from './KurisuShell'
+import './shell.testkit'
 
 const note = (over: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary => ({
   path: `${over.title}.md`, folder: '', preview: 'texto da nota', tags: [], pinned: false, words: 12,

@@ -35,6 +35,7 @@ vi.mock('./components/ExcalidrawCanvas', () => ({
   },
 }))
 import { KurisuShell } from './KurisuShell'
+import './shell.testkit'
 
 const server = new Map<string, Note>()
 const copies: string[] = []

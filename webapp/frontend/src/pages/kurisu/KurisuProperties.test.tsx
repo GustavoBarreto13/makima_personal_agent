@@ -14,6 +14,7 @@ import type { Note } from './types'
 const api = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) }))
 vi.mock('./kurisuApi', async () => ({ ...(await vi.importActual<object>('./kurisuApi')), kurisuApi: api }))
 import { KurisuShell } from './KurisuShell'
+import './shell.testkit'
 
 const server = new Map<string, Note>()
 const make = (id: string, title: string, body: string): Note => ({

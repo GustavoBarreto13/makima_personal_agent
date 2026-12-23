@@ -10,11 +10,13 @@ import { ShellRouter } from '../../design/test-router'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
 import { LAST_USER_KEY } from '../../pwa/session'
+import { saveTabs } from './lib/tabs'
 import type { Note } from './types'
 
 const api = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) }))
 vi.mock('./kurisuApi', async () => ({ ...(await vi.importActual<object>('./kurisuApi')), kurisuApi: api }))
 import { KurisuShell } from './KurisuShell'
+import { warmShell } from './shell.testkit'
 
 const server = new Map<string, Note>()
 const make = (id: string, title: string, body: string): Note => ({
@@ -44,10 +46,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear() })
 
 const open = (hash: string) => { window.location.hash = hash; const user = userEvent.setup(); render(<ShellRouter base="/kurisu"><KurisuShell /></ShellRouter>); return user }
+warmShell(() => open('#nota/a'))
 const view = () => EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!
 const text = () => view()?.state.doc.toString()
 const shows = (t: string) => waitFor(() => { expect(document.querySelector('.cm-editor')).toBeTruthy(); expect(text()).toBe(t) })
 const tab = (name: RegExp) => screen.findByRole('tab', { name })
+// Procurar só na faixa: por papel e nome, a busca calcula o nome de cada elemento por onde passa.
+const strip = () => document.querySelector('.kr-tabs') as HTMLElement
 const names = () => screen.getByRole('tablist', { name: 'Abas do Caderno' }).getAttribute('aria-owns')!.split(' ').map((id) => document.getElementById(id)!.textContent).join('')
 const type = (t: string) => act(() => { const v = view(); v.dispatch({ changes: { from: v.state.doc.length, insert: t }, selection: { anchor: 3 }, userEvent: 'input.type' }) })
 const visit = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => user.click(await screen.findByRole('treeitem', { name }))
@@ -119,16 +124,13 @@ describe('Abas do Caderno', () => {
   })
 
   it('fechar a última mostra a folha vazia; a sessão devolve ordem e abas, e a URL vence', async () => {
-    const user = open('#nota/a')
-    await shows('texto a')
-    await visit(user, /Beta/)
-    await shows('texto b')
-    cleanup()
+    // O que uma visita anterior deixou guardado: montar o app outra vez só para criar isto dobrava o tempo do teste.
+    saveTabs(sessionStorage, 'teste@example.com', 'all', { ids: ['a', 'b'], active: 'b', closed: [] })
     const again = open('#nota/c')
     await shows('texto c')
     await waitFor(() => expect(names()).toBe('AlfaBetaGama'))
     expect((await tab(/^Gama/)).getAttribute('aria-selected')).toBe('true')
-    for (const n of ['Gama', 'Beta', 'Alfa']) await again.click(await screen.findByRole('button', { name: `Fechar ${n}` }))
+    for (const n of ['Gama', 'Beta', 'Alfa']) await again.click(await within(strip()).findByRole('button', { name: `Fechar ${n}` }))
     expect(await screen.findByRole('button', { name: 'Abrir nota' })).toBeTruthy()
     expect(window.location.hash).toBe('#notas')
   })

@@ -14,6 +14,7 @@ import type { Note } from './types'
 const api = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) }))
 vi.mock('./kurisuApi', async () => ({ ...(await vi.importActual<object>('./kurisuApi')), kurisuApi: api }))
 import { KurisuShell } from './KurisuShell'
+import { warmShell } from './shell.testkit'
 
 const server = new Map<string, Note>()
 const make = (id: string, title: string, body: string): Note => ({
@@ -43,6 +44,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear() })
 
 const open = (hash: string) => { window.location.hash = hash; const user = userEvent.setup(); render(<ShellRouter base="/kurisu"><KurisuShell /></ShellRouter>); return user }
+warmShell(() => open('#nota/a'))
 const view = () => EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!
 const text = () => view()?.state.doc.toString()
 const shows = (t: string) => waitFor(() => { expect(document.querySelector('.cm-editor')).toBeTruthy(); expect(text()).toBe(t) })
@@ -51,7 +53,7 @@ const tool = (name: string) => screen.findByRole('tab', { name })
 const toggle = (name: RegExp) => screen.findByRole('button', { name })
 
 describe('Painel direito', () => {
-  it('sumário real; abrir a Kurisu não envia nada; escolha e fechado sobrevivem à recarga', async () => {
+  it('sumário real; abrir a Kurisu não envia nada; a escolha sobrevive à recarga', async () => {
     server.set('a', make('a', 'Alfa', '# Um\n\n## Dois\n\n```\n# código\n```'))
     const user = open('#nota/a')
     expect(await screen.findByRole('button', { name: 'Dois' })).toBeTruthy()
@@ -61,15 +63,18 @@ describe('Painel direito', () => {
     expect(await screen.findByRole('button', { name: 'Resumir esta nota' })).toBeTruthy()
     expect(api.aiPropose).not.toHaveBeenCalled()
     cleanup()
-    const again = open('#nota/a')
+    open('#nota/a')
     expect((await tool('Kurisu')).getAttribute('aria-selected')).toBe('true')
-    await again.click(await toggle(/^Fechar o painel/))
+  })
+
+  it('painel fechado continua fechado depois da recarga', async () => {
+    const user = open('#nota/a')
+    await user.click(await toggle(/^Fechar o painel/))
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Kurisu' })).toBeNull())
     cleanup()
     open('#nota/a')
     expect((await toggle(/^Mostrar as ferramentas/)).getAttribute('aria-expanded')).toBe('false')
-    // Percurso longo (monta o app duas vezes): com a suíte inteira em paralelo passa dos 5 s padrão.
-  }, 20000)
+  })
 
   it('proposta pedida em A e aceita com B na tela muda só A', async () => {
     let answer!: (v: unknown) => void
