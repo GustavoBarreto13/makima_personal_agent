@@ -322,3 +322,36 @@ def test_nota_ligada_a_um_unico_item(banco):
     assert _nota(a)["id"] != _nota(b)["id"]
     assert E.get_entity_of_note(_nota(a)["id"])["entity"]["id"] == a
     assert E.get_entity_of_note(_nota(a)["id"])["entity"]["title"] == "A"
+
+
+# ── Desfazer da ligação nota ↔ item (spec 090) ─────────────────────────────────────────────────
+
+def test_ligar_a_um_item_se_desfaz_e_se_refaz(banco):
+    from agents.kurisu.notes import undo as U
+
+    bid = _livro(notes="Resenha que já estava na Frieren")
+    n = T.create_note("Sobre Duna", "", "# Sobre Duna\n\nminhas ideias")["note"]
+    r = E.link_note_to_item(n["id"], *A, bid, undo=True)
+    assert r["status"] == "ok" and "Resenha que já estava" in r["note"]["body_md"]
+    ligada = r["note"]["body_md"]
+    d = U.undo([r["undo_id"]])
+    assert d["status"] == "ok"
+    solta = T.get_note(n["id"])["note"]
+    assert solta["body_md"] == n["body_md"] and solta["follow_title"] == n["follow_title"]
+    assert E.get_entity_of_note(n["id"])["entity"] is None and E.get_item_note(*A, bid)["note"] is None
+    assert _estado(bid)["notes"] == "Resenha que já estava na Frieren"      # o livro não perde nada
+    f = U.undo(d["redo_ids"])
+    assert f["status"] == "ok" and T.get_note(n["id"])["note"]["body_md"] == ligada
+    assert E.get_entity_of_note(n["id"])["entity"]["id"] == bid
+
+
+def test_refazer_a_ligacao_nao_toma_o_item_de_outra_nota(banco):
+    from agents.kurisu.notes import undo as U
+
+    bid = _livro()
+    n = T.create_note("Uma", "", "# Uma\n\ntexto")["note"]
+    outra = T.create_note("Outra", "", "# Outra\n\ntexto")["note"]
+    d = U.undo([E.link_note_to_item(n["id"], *A, bid, undo=True)["undo_id"]])
+    assert E.link_note_to_item(outra["id"], *A, bid)["status"] == "ok"
+    assert U.undo(d["redo_ids"])["status"] == "conflict"
+    assert E.get_entity_of_note(outra["id"])["entity"]["id"] == bid

@@ -35,7 +35,9 @@ _ADVISORY_KEY = 780_001
 # 9 = fatia 7a: `kurisu_folder_prefs` (ordem + espaço Trabalho/Pessoal por pasta) e `kurisu_tag_prefs` (ordem das tags), só tabelas novas.
 # 10 = cores do texto/fundo: título, prévia, palavras, busca e tags recalculados nas notas com etiqueta de cor.
 # 11 = `kurisu_word_log` (palavras escritas por dia, para o contador e a meta do dia), só tabela nova.
-SCHEMA_VERSION = 12
+# 12 = Futaba nas notas ligadas a itens (troca as restrições CHECK).
+# 13 = `kurisu_undo` e `kurisu_undo_texts` (Desfazer durável da organização), só tabelas novas.
+SCHEMA_VERSION = 13
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0

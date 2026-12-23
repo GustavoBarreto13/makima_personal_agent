@@ -8,6 +8,8 @@ Regras que valem para tudo aqui:
   ``_index`` (mesma transação do salvamento).
 - Escrita com ``base_hash`` divergente NUNCA sobrescreve: vira cópia de conflito (research.md R6).
 - Apagar é mandar para a lixeira; só ``purge_note`` destrói.
+- Com ``undo=True`` (as rotas da web) a função grava também a volta em ``kurisu_undo`` e devolve ``undo_id``
+  (``None`` = nada mudou). Git, Hermes e scripts não pedem, e nada muda para eles. Quem desfaz é ``undo.py``.
 - Links, referências e pessoas citadas são derivados do texto em ``_index``; renomear/mover reescreve os
   ``[[links]]`` das outras notas na mesma transação (``_rewrite_inbound``).
 
@@ -30,7 +32,7 @@ from typing import Any, Iterator
 import psycopg2.extras
 
 from agents.db import get_conn
-from agents.kurisu.notes import git_scope, links, mdparse, paths, rules, templates
+from agents.kurisu.notes import git_scope, journal, links, mdparse, paths, rules, templates
 from agents.kurisu.notes.schema import ensure_schema
 
 logger = logging.getLogger(__name__)
@@ -245,16 +247,19 @@ def _sync_entity(cur, note_id: str, body: str) -> None:
     entities.sync_note_to_agent(cur, note_id, body)
 
 
-def _snapshot(cur, note: dict, new_source: str, now: datetime, force: bool = False) -> None:
-    """Guardar o texto ATUAL (que vai ser substituído) como versão, se a regra pedir."""
+def _snapshot(cur, note: dict, new_source: str, now: datetime, force: bool = False) -> str | None:
+    """Guardar o texto ATUAL (que vai ser substituído) como versão, se a regra pedir. Devolve o id da versão criada."""
     # Quando guardar versão é decisão do motor puro `rules.should_snapshot` (tempo, troca de origem…).
     cur.execute("SELECT max(created_at) AS last FROM kurisu_note_versions WHERE note_id = %s", (note["id"],))
     last = cur.fetchone()["last"]
-    if force or rules.should_snapshot(last, note.get("last_source"), new_source, now):
-        cur.execute(
-            "INSERT INTO kurisu_note_versions (id, note_id, body_md, source, created_at) VALUES (%s, %s, %s, %s, %s)",
-            (str(uuid.uuid4()), note["id"], note["body_md"], note.get("last_source") or "web", now),
-        )
+    if not force and not rules.should_snapshot(last, note.get("last_source"), new_source, now):
+        return None
+    version_id = str(uuid.uuid4())
+    cur.execute(
+        "INSERT INTO kurisu_note_versions (id, note_id, body_md, source, created_at) VALUES (%s, %s, %s, %s, %s)",
+        (version_id, note["id"], note["body_md"], note.get("last_source") or "web", now),
+    )
+    return version_id
 
 
 def _insert_note(cur, path: str, body: str, source: str, now: datetime, follow_title: bool = True) -> str:
@@ -271,6 +276,15 @@ def _insert_note(cur, path: str, body: str, source: str, now: datetime, follow_t
     return note_id
 
 
+def _with_undo(out: dict, rec: journal.Recorder | None, kind: str, label: str, created: str | None = None) -> dict:
+    """Somar ``undo_id`` à resposta quando a ação foi registrada (``rec``); sem registro a resposta fica como era."""
+    if rec is None:
+        return out
+    if created:
+        rec.created(created, out["note"]["content_hash"])
+    return {**out, "undo_id": rec.save(kind, label)}
+
+
 def _clean_source(source: str | None) -> str:
     """Aceita só as origens conhecidas (web, hermes, agent, ai, git…); qualquer outra vira ``web``."""
     return source if source in rules.VALID_SOURCES else "web"
@@ -280,7 +294,7 @@ def _clean_source(source: str | None) -> str:
 
 
 def create_note(title: str | None = None, folder: str = "", body: str | None = None, source: str = "web",
-                template: str | None = None) -> dict:
+                template: str | None = None, undo: bool = False) -> dict:
     """Criar uma nota. O caminho é único: se já existir, ganha `` (2)``.
 
     Args:
@@ -315,8 +329,9 @@ def create_note(title: str | None = None, folder: str = "", body: str | None = N
             text = templates.render(model["body_md"], heading, now.astimezone(rules.SP))
         # Nome repetido não é erro: vira "Nome (2).md".
         path = paths.unique_path(_taken(cur, wanted), wanted)
+        rec = journal.Recorder(cur) if undo else None
         note_id = _insert_note(cur, path, text, _clean_source(source), now)
-        return {"status": "ok", "note": _full_by_id(cur, note_id)}
+        return _with_undo({"status": "ok", "note": _full_by_id(cur, note_id)}, rec, "note_create", f"Criar “{paths.title_from_path(path)}”", created=note_id)
 
 
 def _find_template(cur, ref: str) -> dict | None:
@@ -399,7 +414,7 @@ def list_notes(folder: str | None = None, tag: str | None = None, q: str | None 
 
 
 def update_note(note_id: str, body_md: str | None = None, base_hash: str | None = None, title: str | None = None,
-                pinned: bool | None = None, source: str = "web") -> dict:
+                pinned: bool | None = None, source: str = "web", undo: bool = False, undo_text: tuple[str, str] | None = None) -> dict:
     """Alterar texto, nome ou fixação de uma nota.
 
     Escrever o texto exige ``base_hash`` (o hash que o cliente viu). Se a nota mudou desde então, nada é
@@ -413,6 +428,10 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
         title: Novo nome do ARQUIVO na mesma pasta (o título mostrado vem do ``# `` do texto).
         pinned: Fixar ou soltar.
         source: ``web``, ``ai``, ``hermes`` ou ``agent``.
+        undo: Registrar a troca de nome/fixação para o Desfazer. O texto digitado fica de fora: ele já volta pelo
+            histórico do editor e pelas versões.
+        undo_text: ``(tipo, frase)`` quando a gravação de texto é uma ação só (aceitar uma sugestão da IA): aí ela
+            também entra no Desfazer.
     """
     source = _clean_source(source)
     if body_md is not None:
@@ -422,6 +441,8 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             return _err("O texto da nota é grande demais.")
     now = rules.now_utc()
     with _cursor() as cur:
+        # Só ação de organização abre registro: salvar o texto digitado não espera a trava das outras ações.
+        rec = journal.Recorder(cur, notes=[note_id]) if undo and (undo_text or pinned is not None or title) else None
         # lock=True (SELECT … FOR UPDATE): duas edições simultâneas da mesma nota esperam uma pela outra.
         row = _fetch(cur, note_id, lock=True)
         if not row:
@@ -442,7 +463,10 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
         # Só grava de fato se o texto mudou (reenvio idêntico não cria versão nem mexe em updated_at).
         today_words = None
         if body_md is not None and _hash(body_md) != row["content_hash"]:
-            _snapshot(cur, row, source, now)
+            recorded = rec is not None and undo_text is not None
+            version_id = _snapshot(cur, row, source, now, force=recorded)
+            if recorded:
+                rec.text(note_id, version_id, body_md)
             _index(cur, note_id, body_md, source, now)
             _sync_entity(cur, note_id, body_md)
             if source in WORD_LOG_SOURCES:
@@ -453,14 +477,22 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
         # Renomear o arquivo pode reescrever links em outras notas; os números voltam para a UI avisar.
         stats = {"rewritten_links": 0, "rewritten_notes": 0}
         if title is not None and title.strip():
-            res = _rename(cur, row, row["folder"], title, now)
+            res = _rename(cur, row, row["folder"], title, now, rec=rec)
             if res["status"] != "ok":
                 return res
             stats = {k: res[k] for k in stats}
         out = {"status": "ok", "note": _full_by_id(cur, note_id), **stats}
         if today_words is not None:
             out["today_words"] = today_words  # o contador da tela acompanha a gravação, sem outra consulta
-        return out
+        name = paths.title_from_path(row["path"])
+        if undo_text:
+            kind, label = undo_text
+        elif title is not None and title.strip():
+            kind, label = "note_rename", f"Renomear “{name}” para “{paths.title_from_path(out['note']['path'])}”"
+        else:
+            kind, label = "note_pin", f"{'Fixar' if pinned else 'Soltar'} “{name}”"
+        # Só o texto digitado: sem registro, mas a resposta diz isso com `undo_id: null` a quem pediu.
+        return _with_undo(out, rec, kind, label) if rec or not undo else {**out, "undo_id": None}
 
 
 # ── palavras escritas por dia (contador e meta do dia) ───────────────────────────────────────────────────────
@@ -506,7 +538,8 @@ def today_words() -> dict:
         return {"status": "ok", "day": _local_day(now).isoformat(), "words": _today_words(cur, now)}
 
 
-def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follow: bool | None = None) -> dict:
+def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follow: bool | None = None,
+            rec: journal.Recorder | None = None, exact: bool = True) -> dict:
     """Trocar pasta e/ou nome do arquivo e reescrever os ``[[links]]`` que apontavam para a nota.
 
     ``follow`` fixa o ``follow_title``; sem ele, um nome escolhido à mão liga o "segue o título" só se for
@@ -533,7 +566,7 @@ def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follo
     out = {"status": "ok", "rewritten_links": 0, "rewritten_notes": 0}
     if new_path != row["path"]:
         links.resolve_pending(cur, key)
-        n_links, n_notes = _rewrite_inbound(cur, row["id"], new_path, now)
+        n_links, n_notes = _rewrite_inbound(cur, row["id"], new_path, now, log=rec.rewrites if rec else None, exact=exact)
         out.update(rewritten_links=n_links, rewritten_notes=n_notes)
         # os links da própria nota (nome só, mesma pasta) podem resolver diferente na pasta nova
         cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (row["id"],))  # depois da reescrita: ela pode citar a si mesma
@@ -541,16 +574,36 @@ def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follo
     return out
 
 
-def _rewrite_inbound(cur, note_id: str, new_path: str, now: datetime) -> tuple[int, int]:
+def _set_paths(cur, plan: list[tuple[str, str]], now: datetime) -> None:
+    """Trocar o caminho de várias notas de uma vez, passando por um nome provisório.
+
+    Sem o passo do meio, ``A/B/B/x`` → ``A/B/x`` bateria no índice único enquanto a antiga ``A/B/x`` ainda não saiu.
+    """
+    ids = [i for i, _ in plan]
+    cur.execute("UPDATE kurisu_notes SET path = '.movendo/' || id || '.md' WHERE id = ANY(%s)", (ids,))
+    # Uma gravação só para o grupo inteiro: nota a nota, uma pasta de milhares de notas levava segundos.
+    cur.execute("""UPDATE kurisu_notes n SET path = p.path, folder = p.folder, link_key = p.link_key, updated_at = %s
+                     FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[]) AS p(id, path, folder, link_key) WHERE n.id = p.id""",
+                (now, ids, [p for _, p in plan], [paths.folder_of(p) for _, p in plan], [links.key_of_path(p) for _, p in plan]))
+
+
+def _rewrite_inbound(cur, note_id: str, new_path: str, now: datetime, log: dict[str, dict] | None = None,
+                     exact: bool = True, skip: frozenset[str] | set[str] = frozenset()) -> tuple[int, int]:
     """Reescrever, nas notas que apontam para ``note_id``, os ``[[links]]`` para o novo caminho.
 
     Fora de blocos de código, preservando ``#título``, ``|apelido`` e ``!``. Cada nota alterada ganha uma versão
     (origem ``agent``) e é reindexada. Devolve ``(links_reescritos, notas_alteradas)``.
+
+    Args:
+        log: Registro da ação (``Recorder.rewrites``): anota, por nota, a versão com o texto de antes e o hash de depois.
+        exact: Guardar sempre a versão de antes (a volta sai letra por letra). ``False`` no renome automático, que
+            acontece a cada título digitado e encheria o histórico; aí a volta refaz os links pela regra comum.
+        skip: Notas que já voltaram ao texto original e não devem ser reescritas.
     """
     inbound = links.inbound_targets(cur, note_id)
     n_links = n_notes = 0
     # Percorre quem aponta para a nota renomeada.
-    for source_id in sorted(inbound):  # ordem fixa: duas renomeações ao mesmo tempo não se travam
+    for source_id in sorted(set(inbound) - set(skip)):  # ordem fixa: duas renomeações ao mesmo tempo não se travam
         row = _fetch(cur, source_id, lock=True)
         if not row:
             continue
@@ -558,14 +611,19 @@ def _rewrite_inbound(cur, note_id: str, new_path: str, now: datetime) -> tuple[i
         new_body, n = mdparse.rewrite_links(
             row["body_md"], lambda l: links.link_text_for(cur, l["target"], note_id, new_path) if l["target"] in targets else None)
         if n:
-            _snapshot(cur, row, "agent", now)
+            first = log is not None and source_id not in log
+            version_id = _snapshot(cur, row, "agent", now, force=first and exact)
             _index(cur, source_id, new_body, "agent", now)
+            if first and version_id:
+                log[source_id] = {"version": version_id, "hash": _hash(new_body)}
+            elif log is not None and source_id in log:
+                log[source_id]["hash"] = _hash(new_body)   # a mesma nota citava outra que também se moveu
             n_links += n
             n_notes += 1
     return n_links, n_notes
 
 
-def sync_name(note_id: str) -> dict:
+def sync_name(note_id: str, undo: bool = False) -> dict:
     """O título da nota "assentou": renomear o arquivo para acompanhá-lo (só se a nota segue o título).
 
     Quem chama (a web) decide *quando* — ao sair da linha do título, perder o foco ou ficar 2,5 s parado —, para
@@ -573,22 +631,25 @@ def sync_name(note_id: str) -> dict:
     """
     now = rules.now_utc()
     with _cursor() as cur:
+        rec = journal.Recorder(cur, notes=[note_id]) if undo else None
         row = _fetch(cur, note_id, lock=True)
         if not row:
             return _err("Nota não encontrada.")
         stem = paths.safe_filename(row["title"])
         # Não renomeia se a nota não segue o título, se ainda é "Sem título" ou se o nome já bate (evita escrita à toa).
         if not row["follow_title"] or row["title"] in ("", "Sem título") or stem == paths.title_from_path(row["path"]):
-            return {"status": "ok", "renamed": False, "note": _full_by_id(cur, note_id), "rewritten_links": 0, "rewritten_notes": 0}
-        res = _rename(cur, row, row["folder"], row["title"], now, follow=True)
+            same = {"status": "ok", "renamed": False, "note": _full_by_id(cur, note_id), "rewritten_links": 0, "rewritten_notes": 0}
+            return {**same, "undo_id": None} if undo else same
+        res = _rename(cur, row, row["folder"], row["title"], now, follow=True, rec=rec, exact=False)
         if res["status"] != "ok":
             return res
         note = _full_by_id(cur, note_id)
-        return {"status": "ok", "renamed": note["path"] != row["path"], "note": note,
-                "rewritten_links": res["rewritten_links"], "rewritten_notes": res["rewritten_notes"]}
+        out = {"status": "ok", "renamed": note["path"] != row["path"], "note": note,
+               "rewritten_links": res["rewritten_links"], "rewritten_notes": res["rewritten_notes"]}
+        return _with_undo(out, rec, "note_autoname", f"Renomear “{paths.title_from_path(row['path'])}” para “{paths.title_from_path(note['path'])}”")
 
 
-def move_note(note_id: str, folder: str | None = None, title: str | None = None) -> dict:
+def move_note(note_id: str, folder: str | None = None, title: str | None = None, undo: bool = False) -> dict:
     """Mover a nota de pasta e/ou renomear o arquivo; os ``[[links]]`` que apontavam para ela são reescritos."""
     new_folder = None if folder is None else "/".join(paths.split_path(folder))
     if new_folder is not None:
@@ -597,28 +658,35 @@ def move_note(note_id: str, folder: str | None = None, title: str | None = None)
             return _err(err)
     now = rules.now_utc()
     with _cursor() as cur:
+        rec = journal.Recorder(cur, notes=[note_id]) if undo else None
         row = _fetch(cur, note_id, lock=True)
         if not row:
             return _err("Nota não encontrada.")
-        res = _rename(cur, row, row["folder"] if new_folder is None else new_folder, title, now)
+        res = _rename(cur, row, row["folder"] if new_folder is None else new_folder, title, now, rec=rec)
         if res["status"] != "ok":
             return res
-        return {"status": "ok", "note": _full_by_id(cur, note_id),
-                "rewritten_links": res["rewritten_links"], "rewritten_notes": res["rewritten_notes"]}
+        note = _full_by_id(cur, note_id)
+        old, new = paths.title_from_path(row["path"]), paths.title_from_path(note["path"])
+        moved = note["folder"] != row["folder"]
+        label = f"Mover “{old}” para {note['folder'] or 'a raiz'}" if moved else f"Renomear “{old}” para “{new}”"
+        return _with_undo({"status": "ok", "note": note, "rewritten_links": res["rewritten_links"],
+                           "rewritten_notes": res["rewritten_notes"]}, rec, "note_move" if moved else "note_rename", label)
 
 
 # ── lixeira ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def delete_note(note_id: str) -> dict:
+def delete_note(note_id: str, undo: bool = False) -> dict:
     """Mandar a nota para a lixeira (dá para restaurar)."""
     with _cursor() as cur:
-        cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = %s AND deleted_at IS NULL", (rules.now_utc(), note_id))
-        if cur.rowcount == 0:
+        rec = journal.Recorder(cur, notes=[note_id]) if undo else None
+        cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = %s AND deleted_at IS NULL RETURNING path", (rules.now_utc(), note_id))
+        gone = cur.fetchone()
+        if not gone:
             return _err("Nota não encontrada.")
         # Quem apontava para a nota na lixeira volta a ser link pendente (resolve de novo se ela for restaurada).
         links.release_links_to(cur, note_id)
-    return {"status": "ok"}
+        return _with_undo({"status": "ok"}, rec, "note_trash", f"Mandar “{paths.title_from_path(gone['path'])}” para a lixeira")
 
 
 def list_trash() -> dict:
@@ -635,9 +703,10 @@ def list_trash() -> dict:
         return {"status": "ok", "items": items}
 
 
-def restore_note(note_id: str) -> dict:
+def restore_note(note_id: str, undo: bool = False) -> dict:
     """Tirar da lixeira. Se o caminho foi ocupado por outra nota, a restaurada ganha `` (2)``."""
     with _cursor() as cur:
+        rec = journal.Recorder(cur, notes=[note_id]) if undo else None
         row = _fetch(cur, note_id, trashed=True, lock=True)
         if not row:
             return _err("Nota não encontrada na lixeira.")
@@ -647,7 +716,7 @@ def restore_note(note_id: str) -> dict:
                     (path, paths.folder_of(path), key, rules.now_utc(), note_id))
         links.write_links(cur, note_id, row["body_md"], paths.folder_of(path))  # o que ela cita pode ter mudado na lixeira
         links.resolve_pending(cur, key)
-        return {"status": "ok", "note": _full_by_id(cur, note_id)}
+        return _with_undo({"status": "ok", "note": _full_by_id(cur, note_id)}, rec, "note_restore", f"Restaurar “{paths.title_from_path(path)}”")
 
 
 def purge_note(note_id: str) -> dict:
@@ -657,6 +726,7 @@ def purge_note(note_id: str) -> dict:
         gone = cur.fetchone()
         if not gone:
             return _err("A nota precisa estar na lixeira para ser excluída de vez.")
+        journal.forget_note(cur, note_id)  # excluir de vez leva também o que o Desfazer guardava dela
         if gone["has_people"]:
             _sync_people(cur, note_id, [], True)  # a Memória da pessoa não pode apontar para uma nota que não existe
     return {"status": "ok"}
@@ -687,10 +757,11 @@ def get_version(note_id: str, version_id: str) -> dict:
         return {"status": "ok", "version": {"id": r["id"], "source": r["source"], "created_at": _iso(r["created_at"]), "body_md": r["body_md"]}}
 
 
-def restore_version(note_id: str, version_id: str, base_hash: str) -> dict:
+def restore_version(note_id: str, version_id: str, base_hash: str, undo: bool = False) -> dict:
     """Voltar o texto da nota a uma versão antiga. O texto atual vira uma versão (nada se perde)."""
     now = rules.now_utc()
     with _cursor() as cur:
+        rec = journal.Recorder(cur, notes=[note_id]) if undo else None
         row = _fetch(cur, note_id, lock=True)
         if not row:
             return _err("Nota não encontrada.")
@@ -701,10 +772,13 @@ def restore_version(note_id: str, version_id: str, base_hash: str) -> dict:
         if not v:
             return _err("Versão não encontrada.")
         # force=True: o texto atual SEMPRE vira versão antes de voltar ao antigo — restaurar nunca perde nada.
-        _snapshot(cur, row, "restore", now, force=True)
+        before = _snapshot(cur, row, "restore", now, force=True)
         _index(cur, note_id, v["body_md"], "restore", now)
         _sync_entity(cur, note_id, v["body_md"])
-        return {"status": "ok", "note": _full_by_id(cur, note_id)}
+        if rec and v["body_md"] != row["body_md"]:
+            rec.text(note_id, before, v["body_md"])
+        return _with_undo({"status": "ok", "note": _full_by_id(cur, note_id)}, rec, "version_restore",
+                          f"Restaurar uma versão de “{paths.title_from_path(row['path'])}”")
 
 
 def prune_versions() -> dict:
@@ -771,7 +845,7 @@ def get_tree(space: str | None = None, include_files: bool = False) -> dict:
         return out
 
 
-def create_folder(path: str) -> dict:
+def create_folder(path: str, undo: bool = False) -> dict:
     """Cria uma pasta vazia (registrada em ``kurisu_folders``) com o caminho validado."""
     path = "/".join(paths.split_path(path or ""))
     if not path:
@@ -780,8 +854,9 @@ def create_folder(path: str) -> dict:
     if err:
         return _err(err)
     with _cursor() as cur:
+        rec = journal.Recorder(cur, folders=[path]) if undo else None
         cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (path,))
-    return {"status": "ok", "path": path}
+        return _with_undo({"status": "ok", "path": path}, rec, "folder_create", f"Criar a pasta {path}")
 
 
 def _notes_in_folder(cur, path: str) -> list[dict]:
@@ -791,7 +866,7 @@ def _notes_in_folder(cur, path: str) -> list[dict]:
     return cur.fetchall()
 
 
-def rename_folder(path: str, new_path: str) -> dict:
+def rename_folder(path: str, new_path: str, undo: bool = False) -> dict:
     """Renomear ou mover uma pasta: todas as notas dentro (e subpastas) mudam de caminho numa transação."""
     path = "/".join(paths.split_path(path or ""))
     new_path = "/".join(paths.split_path(new_path or ""))
@@ -802,12 +877,15 @@ def rename_folder(path: str, new_path: str) -> dict:
         if err:
             return _err(err)
     if new_path == path:
-        return {"status": "ok", "moved": 0}
+        return {"status": "ok", "moved": 0, "undo_id": None} if undo else {"status": "ok", "moved": 0}
     # Mover para dentro de si mesma criaria um ciclo (A -> A/B), por isso é recusado.
     if new_path.startswith(path + "/"):
         return _err("Não dá para mover uma pasta para dentro dela mesma.")
     with _cursor() as cur:
+        rec = journal.Recorder(cur, prefixes=[path, new_path]) if undo else None
         notes = _notes_in_folder(cur, path)
+        if rec:
+            rec.add_notes(n["id"] for n in notes)
         plan = [(n["id"], new_path + n["path"][len(path):]) for n in notes]
         ids = [i for i, _ in plan]
         if plan:
@@ -818,26 +896,27 @@ def rename_folder(path: str, new_path: str) -> dict:
             if clash:
                 return _err("Já existe uma nota com o mesmo nome na pasta de destino.")
         now = rules.now_utc()
-        for note_id, np in plan:
-            cur.execute("UPDATE kurisu_notes SET path = %s, folder = %s, link_key = %s, updated_at = %s WHERE id = %s",
-                        (np, paths.folder_of(np), links.key_of_path(np), now, note_id))
+        _set_paths(cur, plan, now)
         rewritten_links = rewritten_notes = 0
         for note_id, np in plan:  # só depois de TODOS terem o caminho novo: os links se resolvem contra o estado final
-            n_links, n_notes = _rewrite_inbound(cur, note_id, np, now)
+            n_links, n_notes = _rewrite_inbound(cur, note_id, np, now, log=rec.rewrites if rec else None)
             rewritten_links += n_links
             rewritten_notes += n_notes
         for note_id, np in plan:
             cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (note_id,))
             links.write_links(cur, note_id, cur.fetchone()["body_md"], paths.folder_of(np))
         cur.execute("SELECT path FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
-        for r in cur.fetchall():
-            cur.execute("DELETE FROM kurisu_folders WHERE path = %s", (r["path"],))
-            cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path + r["path"][len(path):],))
+        listed = [r["path"] for r in cur.fetchall()]
+        # Apaga todas antes de inserir: em A/B → A, a subpasta A/B/B vira A/B e não pode ser levada junto com a antiga.
+        cur.execute("DELETE FROM kurisu_folders WHERE path = ANY(%s)", (listed,))
+        for old in listed:
+            cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path + old[len(path):],))
         # Pasta vazia (sem notas) também precisa existir no destino, senão sumiria ao renomear.
         if not plan:
             cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (new_path,))
         _move_folder_prefs(cur, path, new_path)
-        return {"status": "ok", "moved": len(plan), "rewritten_links": rewritten_links, "rewritten_notes": rewritten_notes}
+        out = {"status": "ok", "moved": len(plan), "rewritten_links": rewritten_links, "rewritten_notes": rewritten_notes}
+        return _with_undo(out, rec, "folder_rename", f"Mover a pasta {path} para {new_path}")
 
 
 def _move_folder_prefs(cur, path: str, new_path: str) -> None:
@@ -863,7 +942,7 @@ def _move_folder_prefs(cur, path: str, new_path: str) -> None:
                     (moved, position, r["space"]))
 
 
-def set_tree_order(kind: str, parent: str, ordered: list[str]) -> dict:
+def set_tree_order(kind: str, parent: str, ordered: list[str], undo: bool = False) -> dict:
     """Gravar a ordem manual de um grupo de irmãs (pastas ou tags): regrava a lista inteira, posições 0..n-1.
 
     Args:
@@ -888,6 +967,7 @@ def set_tree_order(kind: str, parent: str, ordered: list[str]) -> dict:
                 return _err(err)
     # Regrava a lista inteira (posições 0..n-1) em vez de "inserir no meio": simples e sem buracos.
     with _cursor() as cur:
+        rec = journal.Recorder(cur, **{"folders" if kind == "folder" else "tags": items}) if undo else None
         for pos, it in enumerate(items):
             if kind == "folder":
                 cur.execute("""INSERT INTO kurisu_folder_prefs (path, position) VALUES (%s, %s)
@@ -895,7 +975,8 @@ def set_tree_order(kind: str, parent: str, ordered: list[str]) -> dict:
             else:
                 cur.execute("""INSERT INTO kurisu_tag_prefs (tag, position) VALUES (%s, %s)
                                ON CONFLICT (tag) DO UPDATE SET position = EXCLUDED.position""", (it, pos))
-    return {"status": "ok", "kind": kind, "parent": parent, "count": len(items)}
+        return _with_undo({"status": "ok", "kind": kind, "parent": parent, "count": len(items)}, rec, "tree_order",
+                          f"Reordenar {'pastas' if kind == 'folder' else 'tags'}{f' em {parent}' if parent else ''}")
 
 
 def _folder_exists(cur, path: str) -> bool:
@@ -906,7 +987,7 @@ def _folder_exists(cur, path: str) -> bool:
     return cur.fetchone() is not None
 
 
-def set_folder_space(path: str, space: str | None) -> dict:
+def set_folder_space(path: str, space: str | None, undo: bool = False) -> dict:
     """Escolher o espaço (``'personal'``/``'work'``) de uma pasta; ``None`` = voltar a herdar da pasta-mãe.
 
     A raiz não tem espaço próprio (é sempre Pessoal). As notas e subpastas herdam enquanto não escolherem o delas.
@@ -920,6 +1001,7 @@ def set_folder_space(path: str, space: str | None) -> dict:
     if space is not None and space not in rules.SPACES:
         return _err("Espaço inválido: use 'personal', 'work' ou nenhum (herdar).")
     with _cursor() as cur:
+        rec = journal.Recorder(cur, folders=[path]) if undo else None
         if not _folder_exists(cur, path):
             return _err("Pasta não encontrada.")
         # None = voltar a herdar: limpa o espaço e, se a linha ficou sem nenhuma preferência, apaga a linha.
@@ -930,18 +1012,22 @@ def set_folder_space(path: str, space: str | None) -> dict:
             cur.execute("""INSERT INTO kurisu_folder_prefs (path, space) VALUES (%s, %s)
                            ON CONFLICT (path) DO UPDATE SET space = EXCLUDED.space""", (path, space))
         _, spaces = _folder_prefs(cur)
-    return {"status": "ok", "path": path, "space": space, "effective_space": rules.effective_space(path, spaces)}
+        return _with_undo({"status": "ok", "path": path, "space": space, "effective_space": rules.effective_space(path, spaces)},
+                          rec, "folder_space", f"Mudar o espaço da pasta {path}")
 
 
-def delete_folder(path: str, confirm: bool = False) -> dict:
+def delete_folder(path: str, confirm: bool = False, undo: bool = False) -> dict:
     """Apagar a pasta. Com notas dentro, exige ``confirm`` e as notas vão para a lixeira (não são destruídas)."""
     path = "/".join(paths.split_path(path or ""))
     if not path:
         return _err("Informe a pasta.")
     with _cursor() as cur:
+        rec = journal.Recorder(cur, prefixes=[path]) if undo else None
         notes = _notes_in_folder(cur, path)
         if notes and not confirm:
             return _err(f"A pasta tem {len(notes)} nota(s). Confirme para mandá-las para a lixeira.")
+        if rec:
+            rec.add_notes(n["id"] for n in notes)
         # Apagar pasta nunca destrói notas: vão para a lixeira e podem ser restauradas.
         if notes:
             cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = ANY(%s)", (rules.now_utc(), [n["id"] for n in notes]))
@@ -949,7 +1035,7 @@ def delete_folder(path: str, confirm: bool = False) -> dict:
                 links.release_links_to(cur, n["id"])
         cur.execute("DELETE FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
         cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
-        return {"status": "ok", "trashed": len(notes)}
+        return _with_undo({"status": "ok", "trashed": len(notes)}, rec, "folder_trash", f"Excluir a pasta {path}")
 
 
 # ── busca, seletor rápido e início ───────────────────────────────────────────────────────────────────────────

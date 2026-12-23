@@ -199,3 +199,31 @@ CREATE TABLE IF NOT EXISTS kurisu_word_log (
     PRIMARY KEY (note_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_kurisu_word_log_day ON kurisu_word_log (day);
+
+-- ── Desfazer da organização (spec 090, schema v13) ─────────────────────────────────────────────────────────────
+-- Uma linha por ação feita na tela (mover, renomear, lixeira, pasta, ordem, espaço, fixar, linkar, sugestão da IA…).
+-- `changes` guarda só o que mudou, com o valor de ANTES e o de DEPOIS: o de depois serve para perceber que alguém mexeu
+-- no meio (nada é sobrescrito) e o de antes é a volta. Desfazer cria outra linha com `redo = TRUE`, que é o Refazer.
+-- Vale 30 dias. Texto de nota nunca fica aqui (a lista de ações não pode carregar conteúdo).
+CREATE TABLE IF NOT EXISTS kurisu_undo (
+    id          BIGSERIAL   PRIMARY KEY,
+    kind        TEXT        NOT NULL,                            -- 'note_move', 'folder_trash', 'tree_order'…
+    label       TEXT        NOT NULL,                            -- frase para a tela: 'Mover “Limites” para Livros'
+    keys        TEXT[]      NOT NULL DEFAULT '{}',               -- o que a ação tocou: 'note:<id>', 'folder:<caminho>', 'tag:<tag>'
+    changes     JSONB       NOT NULL,
+    redo        BOOLEAN     NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    undone_at   TIMESTAMPTZ,                                     -- já desfeita (repetir o pedido não faz nada)
+    redo_id     BIGINT                                           -- a linha que refaz esta
+);
+CREATE INDEX IF NOT EXISTS idx_kurisu_undo_abertas ON kurisu_undo (id DESC) WHERE undone_at IS NULL;
+
+-- Texto que a ação deixou na nota, só nas ações que escrevem texto (linkar, sugestão da IA, restaurar versão): é a base
+-- para tirar da nota apenas o que a ação pôs, preservando o que foi escrito depois. Some com a nota (excluir de vez).
+CREATE TABLE IF NOT EXISTS kurisu_undo_texts (
+    undo_id     BIGINT      NOT NULL REFERENCES kurisu_undo(id) ON DELETE CASCADE,
+    note_id     TEXT        NOT NULL REFERENCES kurisu_notes(id) ON DELETE CASCADE,
+    version_id  TEXT        NOT NULL,                            -- kurisu_note_versions: o texto de antes
+    after_text  TEXT        NOT NULL,
+    PRIMARY KEY (undo_id, note_id)
+);

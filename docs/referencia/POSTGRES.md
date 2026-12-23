@@ -59,7 +59,7 @@ diferentes.
 | **Diário + Valores** (Violet) | `agents/journal` | `journal_types`, `journal_pages`, `journal_bullets`, `journal_mentions`, `journal_refs`, `journal_emotions`, `journal_emotion_logs`, `journal_letters`, `journal_unsaid`, `journal_values_assessments`, `journal_values_areas`, `journal_values_commitments`, `journal_values_checkins` |
 | **Tutor de Idiomas** (cross-domain — FK p/ `journal_bullets`) | Agente Kurisu | `journal_tutor_analyses`, `journal_tutor_events`, `journal_tutor_guides`, `journal_tutor_skills` |
 | **Conselho do Dia, revisão semanal e leitura emocional** (IA da Violet) | Agente Kurisu | `journal_counsel`, `journal_counsel_messages`, `journal_weekly_reviews`, `journal_emotion_analyses` |
-| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`, `kurisu_merges`, `kurisu_folder_prefs`, `kurisu_tag_prefs`, `kurisu_word_log` |
+| **Caderno da Kurisu** (notas Markdown, anexos e espelho Git) | `agents/kurisu/notes` | `kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`, `kurisu_merges`, `kurisu_folder_prefs`, `kurisu_tag_prefs`, `kurisu_word_log`, `kurisu_undo`, `kurisu_undo_texts` |
 | **RAG local da Kurisu** (índice pgvector, spec 085; exige extensão `vector` ≥ 0.8) | `agents/kurisu/rag_local` | `rag_chunks`, `rag_sync_runs`, `rag_query_log`, `rag_query_daily`, `rag_eval_runs` (schema em `agents/kurisu/rag_local/schema_pg.sql`; só hash da pergunta no log, retenção de 90 dias) |
 | **Email** | Agente Lucy | `lucy_emails` |
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
@@ -2475,6 +2475,10 @@ Renomear/mover/excluir pasta pelo Caderno leva ou apaga as linhas. Sem migraçã
 
 ### `kurisu_word_log` (contador e meta do dia, schema v11)
 Palavras escritas por dia: uma linha por nota × dia local. `note_id` TEXT (FK `kurisu_notes` ON DELETE CASCADE), `day` DATE (dia em America/Sao_Paulo), `start_words` INTEGER (contagem antes da primeira gravação do dia), `end_words` INTEGER (contagem depois da última), `updated_at` TIMESTAMPTZ. PK (`note_id`, `day`); índice `idx_kurisu_word_log_day`. Gravada por `tools.update_note` só nas origens `web`, `hermes` e `ai` (Git e pontes dos agentes não contam). "Hoje" = soma de `GREATEST(0, end_words - start_words)`. Só tabela nova (sem migração de dados).
+
+### `kurisu_undo` e `kurisu_undo_texts` (Desfazer da organização, schema v13)
+`kurisu_undo`: uma linha por ação feita na tela. `id` BIGSERIAL PK, `kind` TEXT (`note_move`, `folder_trash`…), `label` TEXT (frase para a tela), `keys` TEXT[] (o que foi tocado: `note:<id>`, `folder:<caminho>`, `tag:<tag>`), `changes` JSONB (só os campos que mudaram, com o valor de antes e o de depois; nunca texto de nota), `redo` BOOLEAN (a linha refaz algo desfeito), `created_at` TIMESTAMPTZ, `undone_at` TIMESTAMPTZ (já desfeita), `redo_id` BIGINT (a linha que refaz esta). Índice parcial `idx_kurisu_undo_abertas`. Linhas com mais de 30 dias saem no próximo registro.
+`kurisu_undo_texts`: texto que a ação deixou na nota (linkar, IA, restaurar versão, ligar a item). `undo_id` BIGINT (FK `kurisu_undo` ON DELETE CASCADE), `note_id` TEXT (FK `kurisu_notes` ON DELETE CASCADE), `version_id` TEXT (versão com o texto de antes), `after_text` TEXT. PK (`undo_id`, `note_id`). Só tabelas novas (sem migração de dados).
 
 As menções `@[Nome](komi:id)` do Caderno viram `person_links` com `entity_type = 'kurisu_note'` (contrato da Komi, ver `agents/kurisu/komi_provider.py`).
 

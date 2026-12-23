@@ -126,6 +126,16 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 da mesma consulta das contagens, então `len(files) == counts.all` sempre; não tem teto e nunca lê `body_md`/`preview`. Não use `list_notes`
 (até 500) para decidir quais arquivos existem. Testes: `tests/agents/test_kurisu_tree_files_db.py` (0 a 10.000 arquivos).
 
+## Desfazer da organização (spec 090, schema v13)
+
+- **`journal.Recorder`** fotografa notas, pastas e tags antes da ação e grava só a diferença em `kurisu_undo`, na mesma transação. **`undo.undo(ids)`** confere,
+  volta tudo ou nada e registra a volta como ação nova (é o Refazer). Contrato e auditoria: `docs/planos/090-entrega/desfazer.md`.
+- As tools só registram com `undo=True` (as rotas da web). Git, Hermes e scripts não pedem e nada muda para eles.
+- **Ação nova que grava na organização precisa registrar:** abra o `Recorder` ANTES do primeiro `UPDATE`, inclua as notas achadas depois com `add_notes`, e
+  devolva por `tools._with_undo`. Escreveu no texto? `rec.text(nota, versão_de_antes, texto_novo)`. Some um caso a `test_kurisu_undo_db.py` (`_ida_e_volta`).
+- Campo que mudou depois da ação nunca é sobrescrito: `conflict` com `blocked_by` (a ação mais nova) ou com a saída escrita na mensagem.
+- `purge_note` apaga também o que o Desfazer guardava da nota.
+
 ## Ordem e espaço da barra lateral (fatia 7a, schema v9)
 
 - **Só no banco:** `kurisu_folder_prefs(path, position, space)` e `kurisu_tag_prefs(tag, position)`, chaveadas por caminho; linha órfã (caminho que já não existe) é ignorada, e a pasta continua existindo só pelas notas/`kurisu_folders`. Nada vai para o espelho Git (lá a ordem segue alfabética) nem para Hermes/IA/exporter da memória — eles **não** enxergam espaço.
@@ -151,6 +161,7 @@ da mesma consulta das contagens, então `len(files) == counts.all` sempre; não 
 | `mdparse.py` | motor PURO: frontmatter, título, prévia, tags aninhadas (fora de código), sumário H1–H3, palavras, e (fatia 2) `extract_links`/`extract_people`/`extract_refs`/`extract_tasks`, `rewrite_links`, `find_mentions`, `wrap_mention`. **Espelho de `webapp/frontend/src/design/core/notes.ts`** (a parte de tags/sumário/título + `extractLinks`/`linkKey`; o resto é só Python) — paridade testada com `specs/080-kurisu-caderno/fixtures/mdparse_cases.json` |
 | `rules.py` | motor PURO: regra de snapshot de versão (primeira edição, ≥ 10 min, troca de origem, antes de restaurar) e poda |
 | `tools.py` | camada de lógica: `create/get/list/update/move/delete/restore/purge_note`, versões, pastas, `get_tree`, `search_notes`, `quick_find`, `home`, `sync_name`, `_index` (tudo que é derivado do texto) |
+| `journal.py` / `undo.py` | Desfazer da organização (spec 090): registro da ação (antes/depois) e a volta, com conferência de mudança concorrente; tabelas `kurisu_undo`/`kurisu_undo_texts` (schema v13) |
 | `links.py` | índice de links no banco (recebe o cursor da transação): `resolve_target` (caminho × nome, desempate), `write_links`/`write_refs`, `resolve_pending`, `release_links_to`, `link_text_for` (forma nova do alvo ao renomear: nome ou caminho) |
 | `templates.py` | motor PURO: variáveis `{{title}}`/`{{date}}`/`{{time}}`, os 3 modelos de exemplo (`SEED`) e `daily_path` |
 | `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `daily_note`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |

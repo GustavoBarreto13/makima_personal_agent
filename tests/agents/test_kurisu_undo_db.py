@@ -1,0 +1,438 @@
+"""Spec 090 · §3.5 — Desfazer das operações de organização do Caderno, contra um PostgreSQL descartável.
+
+Cada teste compara o "retrato" do Caderno (caminhos, textos, fixação, lixeira, pastas, ordem, espaço) antes da ação e
+depois do Desfazer: os dois têm de ser iguais.
+
+Como rodar:
+    export DATABASE_URL="postgresql://postgres:test@127.0.0.1:55432/postgres"
+    pytest tests/agents/test_kurisu_undo_db.py -v
+"""
+
+import os
+import threading
+
+import pytest
+
+from agents.kurisu.notes import ai, schema, tools as T, tools_links as L, undo as U
+from tests.agents.db_testing import banco_temporario
+
+pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL não definida")
+
+
+@pytest.fixture()
+def banco():
+    with banco_temporario("kurisu_undo_pytest", ["agents/kurisu/notes/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield
+
+
+def _nota(titulo, pasta="", corpo=None):
+    r = T.create_note(titulo, pasta, corpo)
+    assert r["status"] == "ok", r
+    return r["note"]
+
+
+def _ler(nota):
+    return T.get_note(nota["id"])["note"]
+
+
+def _retrato():
+    """Tudo que o usuário enxerga da organização: serve para provar que o Desfazer voltou ao ponto de partida."""
+    with T._cursor() as cur:
+        cur.execute("SELECT id, path, folder, link_key, follow_title, pinned, body_md, deleted_at IS NOT NULL AS lixo FROM kurisu_notes ORDER BY id")
+        notas = [dict(r) for r in cur.fetchall()]
+        cur.execute("SELECT source_id, target_id, target_text FROM kurisu_note_links ORDER BY 1, 3")
+        links = [dict(r) for r in cur.fetchall()]
+        cur.execute("SELECT path FROM kurisu_folders ORDER BY path")
+        pastas = [r["path"] for r in cur.fetchall()]
+        cur.execute("SELECT path, position, space FROM kurisu_folder_prefs ORDER BY path")
+        prefs = [dict(r) for r in cur.fetchall()]
+        cur.execute("SELECT tag, position FROM kurisu_tag_prefs ORDER BY tag")
+        return notas, links, pastas, prefs, [dict(r) for r in cur.fetchall()]
+
+
+def _ok(r):
+    assert r["status"] == "ok", r
+    return r
+
+
+def _ida_e_volta(acao):
+    """Fazer, desfazer, refazer e desfazer de novo, conferindo o retrato em cada parada."""
+    antes = _retrato()
+    feito = _ok(acao())
+    assert feito["undo_id"]
+    depois = _retrato()
+    assert depois != antes
+    r = _ok(U.undo([feito["undo_id"]]))
+    assert _retrato() == antes
+    r = _ok(U.undo(r["redo_ids"]))
+    assert _retrato() == depois
+    _ok(U.undo(r["redo_ids"]))
+    assert _retrato() == antes
+    return feito
+
+
+def _mundo():
+    alvo = _nota("Limites", "Faculdade/Cálculo", "# Limites\n\ntexto #calculo/um")
+    fonte = _nota("Resumo", "Faculdade", "# Resumo\n\nver [[limites]] e [[Cálculo/Limites|apelido]] e ![[Limites#Parte]]\n\n`[[Limites]]`")
+    _nota("Solta", "", "# Solta\n\nfala de Limites aqui e de Limites ali #casa")
+    T.create_folder("Faculdade/Vazia")
+    T.create_folder("Livros")
+    T.set_tree_order("folder", "", ["Livros", "Faculdade"])
+    T.set_tree_order("folder", "Faculdade", ["Faculdade/Vazia", "Faculdade/Cálculo"])
+    T.set_folder_space("Faculdade", "work")
+    return alvo, fonte
+
+
+# ── cada operação volta exatamente ao ponto de partida ──────────────────────────────────────────────────────
+
+def test_mover_e_renomear_nota_voltam_com_os_links_como_foram_escritos(banco):
+    alvo, _ = _mundo()
+    _ida_e_volta(lambda: T.move_note(alvo["id"], folder="Livros", undo=True))
+    _ida_e_volta(lambda: T.move_note(alvo["id"], title="Derivadas", undo=True))
+    _ida_e_volta(lambda: T.update_note(alvo["id"], title="Integrais", undo=True))
+
+
+def test_fixar_e_soltar(banco):
+    alvo, _ = _mundo()
+    _ida_e_volta(lambda: T.update_note(alvo["id"], pinned=True, undo=True))
+    T.update_note(alvo["id"], pinned=True)
+    _ida_e_volta(lambda: T.update_note(alvo["id"], pinned=False, undo=True))
+
+
+def test_lixeira_ida_e_volta(banco):
+    alvo, _ = _mundo()
+    _ida_e_volta(lambda: T.delete_note(alvo["id"], undo=True))
+    T.delete_note(alvo["id"])
+    _ida_e_volta(lambda: T.restore_note(alvo["id"], undo=True))
+
+
+@pytest.mark.parametrize("destino", ["Escola", "Livros/Faculdade", "Livros"])
+def test_renomear_mover_e_juntar_pasta(banco, destino):
+    _mundo()
+    propria = _nota("Dom Casmurro", "Livros")
+    _ida_e_volta(lambda: T.rename_folder("Faculdade", destino, undo=True))
+    assert _ler(propria)["path"] == "Livros/Dom Casmurro.md"       # quem já morava no destino nunca é arrastado
+
+
+def test_excluir_pasta_devolve_so_as_notas_dela_ordem_e_espaco(banco):
+    alvo, _ = _mundo()
+    antiga = _nota("Já estava na lixeira", "Faculdade")
+    T.delete_note(antiga["id"])
+    _ida_e_volta(lambda: T.delete_folder("Faculdade", confirm=True, undo=True))
+    assert antiga["id"] in {n["id"] for n in T.list_trash()["items"]}
+
+
+def test_criar_pasta_ordenar_e_espaco(banco):
+    _mundo()
+    _ida_e_volta(lambda: T.create_folder("Nova/Dentro", undo=True))
+    _ida_e_volta(lambda: T.set_tree_order("folder", "", ["Faculdade", "Livros"], undo=True))
+    _ida_e_volta(lambda: T.set_tree_order("tag", "", ["casa", "calculo"], undo=True))
+    _ida_e_volta(lambda: T.set_folder_space("Faculdade", "personal", undo=True))
+    _ida_e_volta(lambda: T.set_folder_space("Faculdade", None, undo=True))
+    _ida_e_volta(lambda: T.set_folder_space("Livros", "work", undo=True))
+
+
+def test_criar_nota_desfaz_para_a_lixeira(banco):
+    r = _ok(T.create_note("Rascunho", "Ideias", undo=True))
+    _ok(U.undo([r["undo_id"]]))
+    assert T.list_notes()["items"] == [] and [n["id"] for n in T.list_trash()["items"]] == [r["note"]["id"]]
+
+
+def test_modelo_e_nota_do_dia_tambem_se_desfazem(banco):
+    alvo, _ = _mundo()
+    for r in (L.save_as_template(alvo["id"], "Meu", undo=True), L.daily_note("2026-12-23", undo=True)):
+        _ok(U.undo([_ok(r)["undo_id"]]))
+        assert T.get_note(r["note"]["id"])["status"] == "error"
+    L.daily_note("2026-12-23")
+    assert L.daily_note("2026-12-23", undo=True)["undo_id"] is None     # já existia: não há o que desfazer
+
+
+def test_linkar_uma_e_todas(banco):
+    alvo, _ = _mundo()
+
+    def linkar(**kw):
+        g = next(i for i in L.unlinked_mentions(alvo["id"])["items"] if i["note"]["title"] == "Solta")
+        return L.link_mention(alvo["id"], g["note"]["id"], g["note"]["content_hash"], undo=True, **kw)
+
+    m = L.unlinked_mentions(alvo["id"])["items"][0]["mentions"][0]
+    _ida_e_volta(lambda: linkar(start=m["start"], end=m["end"]))
+    _ida_e_volta(lambda: linkar(all_mentions=True))
+
+
+@pytest.mark.parametrize("acao, itens", [("summary", "Um resumo."), ("tags", ["nova"]), ("links", None)])
+def test_aceitar_sugestao_da_ia(banco, acao, itens):
+    alvo, fonte = _mundo()
+    itens = itens or [fonte["id"]]
+    _ida_e_volta(lambda: ai.accept(alvo["id"], acao, itens, base_hash=_ler(alvo)["content_hash"], undo=True))
+
+
+def test_restaurar_versao(banco):
+    alvo, _ = _mundo()
+    T.update_note(alvo["id"], "# Limites\n\ntexto novo", _ler(alvo)["content_hash"])
+    v = T.list_versions(alvo["id"])["items"][0]["id"]
+    _ida_e_volta(lambda: T.restore_version(alvo["id"], v, _ler(alvo)["content_hash"], undo=True))
+
+
+def test_nome_automatico_volta_e_para_de_seguir_o_titulo(banco):
+    alvo, _ = _mundo()
+    T.update_note(alvo["id"], "# Sequências\n\ntexto", _ler(alvo)["content_hash"])
+    r = _ok(T.sync_name(alvo["id"], undo=True))
+    assert r["renamed"]
+    _ok(U.undo([r["undo_id"]]))
+    n = _ler(alvo)
+    assert n["path"].endswith("Limites.md") and n["follow_title"] is False
+    assert T.sync_name(alvo["id"])["renamed"] is False                # senão a gravação seguinte renomearia de novo
+
+
+# ── alteração concorrente nunca é sobrescrita ───────────────────────────────────────────────────────────────
+
+def test_texto_escrito_depois_da_sugestao_continua(banco):
+    alvo, _ = _mundo()
+    r = _ok(ai.accept(alvo["id"], "summary", "Um resumo.", base_hash=alvo["content_hash"], undo=True))
+    atual = _ler(alvo)
+    T.update_note(alvo["id"], atual["body_md"].replace("texto", "texto MEU"), atual["content_hash"])
+    _ok(U.undo([r["undo_id"]]))
+    assert "texto MEU" in _ler(alvo)["body_md"] and "Um resumo." not in _ler(alvo)["body_md"]
+
+
+def test_mesma_linha_mexida_depois_e_conflito_e_nada_muda(banco):
+    alvo, _ = _mundo()
+    r = _ok(ai.accept(alvo["id"], "summary", "Um resumo.", base_hash=alvo["content_hash"], undo=True))
+    atual = _ler(alvo)
+    T.update_note(alvo["id"], atual["body_md"].replace("Um resumo.", "Um resumo que eu corrigi."), atual["content_hash"])
+    antes = _retrato()
+    c = U.undo([r["undo_id"]])
+    assert c["status"] == "conflict" and "versões" in c["message"]     # a saída vem escrita na mensagem
+    assert _retrato() == antes
+    assert [i["id"] for i in U.list_undo()["items"]] == [r["undo_id"]]  # a ação anterior continua disponível
+
+
+def test_nota_criada_que_recebeu_texto_nao_e_removida(banco):
+    r = _ok(T.create_note("Rascunho", undo=True))
+    T.update_note(r["note"]["id"], "# Rascunho\n\nescrevi aqui", r["note"]["content_hash"])
+    assert U.undo([r["undo_id"]])["status"] == "conflict"
+    assert "escrevi aqui" in _ler(r["note"])["body_md"]
+
+
+def test_pasta_criada_que_recebeu_nota_nao_some(banco):
+    r = _ok(T.create_folder("Nova", undo=True))
+    _nota("Dentro", "Nova")
+    assert U.undo([r["undo_id"]])["status"] == "conflict"
+
+
+def test_mover_volta_sem_perder_o_nome_novo_nem_o_texto_novo(banco):
+    alvo, fonte = _mundo()
+    r = _ok(T.move_note(alvo["id"], folder="Livros", undo=True))
+    T.move_note(alvo["id"], title="Derivadas")
+    f = _ler(fonte)
+    T.update_note(fonte["id"], f["body_md"] + "\nlinha nova", f["content_hash"])
+    _ok(U.undo([r["undo_id"]]))
+    assert _ler(alvo)["path"] == "Faculdade/Cálculo/Derivadas.md"
+    assert "linha nova" in _ler(fonte)["body_md"]
+    assert alvo["id"] in {x["target_id"] for x in _retrato()[1] if x["source_id"] == fonte["id"]}
+
+
+def test_caminho_ocupado_ganha_numero_em_vez_de_travar(banco):
+    alvo, _ = _mundo()
+    r = _ok(T.move_note(alvo["id"], folder="Livros", undo=True))
+    outra = _nota("Limites", "Faculdade/Cálculo", "# Limites\n\noutra")
+    d = _ok(U.undo([r["undo_id"]]))
+    assert _ler(alvo)["path"] == "Faculdade/Cálculo/Limites (2).md" and _ler(outra)["path"] == "Faculdade/Cálculo/Limites.md"
+    assert d["adjusted"] == [{"id": alvo["id"], "path": "Faculdade/Cálculo/Limites (2).md"}]
+
+
+def test_nota_nova_na_pasta_renomeada_fica_onde_esta_e_no_mesmo_espaco(banco):
+    _mundo()
+    r = _ok(T.rename_folder("Faculdade", "Escola", undo=True))
+    nova = _nota("Chegou depois", "Escola")
+    _ok(U.undo([r["undo_id"]]))
+    assert _ler(nova)["path"] == "Escola/Chegou depois.md"
+    assert nova["id"] in {n["id"] for n in T.list_notes(space="work")["items"]}
+
+
+def test_nota_excluida_de_vez_nao_impede_o_resto(banco):
+    alvo, fonte = _mundo()
+    r = _ok(T.delete_folder("Faculdade", confirm=True, undo=True))
+    T.purge_note(alvo["id"])
+    d = _ok(U.undo([r["undo_id"]]))
+    assert d["skipped"] == 1 and _ler(fonte)["path"] == "Faculdade/Resumo.md"
+
+
+def test_excluir_de_vez_apaga_tambem_o_texto_guardado_para_desfazer(banco):
+    alvo, _ = _mundo()
+    r = _ok(ai.accept(alvo["id"], "summary", "segredo", base_hash=alvo["content_hash"], undo=True))
+    T.delete_note(alvo["id"])
+    T.purge_note(alvo["id"])
+    with T._cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM kurisu_undo_texts")
+        assert cur.fetchone()["n"] == 0
+    assert U.undo([r["undo_id"]])["status"] in ("error", "conflict")
+
+
+# ── ordens cruzadas, repetição e pedidos simultâneos ────────────────────────────────────────────────────────
+
+def test_ordem_cruzada_diz_o_que_desfazer_primeiro(banco):
+    _mundo()
+    antes = _retrato()
+    ordem = _ok(T.set_tree_order("folder", "", ["Faculdade", "Livros"], undo=True))["undo_id"]
+    nome = _ok(T.rename_folder("Livros", "Biblioteca", undo=True))["undo_id"]
+    c = U.undo([ordem])
+    assert c["status"] == "conflict" and [b["id"] for b in c["blocked_by"]] == [nome]
+    _ok(U.undo([nome]))
+    _ok(U.undo([ordem]))
+    assert _retrato() == antes
+
+
+def test_varias_acoes_de_uma_vez_e_tudo_ou_nada(banco):
+    alvo, _ = _mundo()
+    antes = _retrato()
+    a = _ok(T.create_folder("Trabalho", undo=True))["undo_id"]
+    b = _ok(T.set_folder_space("Trabalho", "work", undo=True))["undo_id"]
+    r = _ok(U.undo([a, b]))                                              # a ordem de envio não importa
+    assert _retrato() == antes and len(r["redo_ids"]) == 2
+    _ok(U.undo(r["redo_ids"]))
+    pin = _ok(T.update_note(alvo["id"], pinned=True, undo=True))["undo_id"]
+    cria = _ok(T.create_folder("Outra", undo=True))["undo_id"]
+    _nota("x", "Outra")
+    assert U.undo([pin, cria])["status"] == "conflict"
+    assert _ler(alvo)["pinned"] is True
+
+
+def test_resposta_perdida_repetir_nao_muda_nada(banco):
+    alvo, _ = _mundo()
+    r = _ok(T.move_note(alvo["id"], folder="Livros", undo=True))
+    um = _ok(U.undo([r["undo_id"]]))
+    antes = _retrato()
+    dois = _ok(U.undo([r["undo_id"]]))
+    assert dois["duplicate"] is True and dois["redo_ids"] == um["redo_ids"] and _retrato() == antes
+
+
+def test_pedidos_simultaneos_desfazem_uma_vez_so(banco):
+    alvo, _ = _mundo()
+    antes = _retrato()
+    r = _ok(T.rename_folder("Faculdade", "Livros", undo=True))
+    saidas = []
+    linhas = [threading.Thread(target=lambda: saidas.append(U.undo([r["undo_id"]]))) for _ in range(6)]
+    [t.start() for t in linhas]
+    [t.join() for t in linhas]
+    assert [s["status"] for s in saidas] == ["ok"] * 6
+    assert sorted(s["duplicate"] for s in saidas) == [False] + [True] * 5
+    assert _retrato() == antes
+
+
+def test_lista_sobrevive_a_recarga_sem_texto_de_nota(banco):
+    alvo, _ = _mundo()
+    pin = _ok(T.update_note(alvo["id"], pinned=True, undo=True))["undo_id"]
+    mv = _ok(T.move_note(alvo["id"], folder="Livros", undo=True))["undo_id"]
+    itens = U.list_undo()["items"]
+    assert [i["id"] for i in itens] == [mv, pin]
+    assert set(itens[0]) == {"id", "kind", "label", "redo", "created_at"} and "Limites" in itens[0]["label"]
+    _ok(U.undo([mv]))
+    assert [(i["id"] == pin, i["redo"]) for i in U.list_undo()["items"]] == [(False, True), (True, False)]
+
+
+def test_sem_mudanca_nao_registra_e_sem_pedir_nada_muda_na_resposta(banco):
+    alvo, _ = _mundo()
+    assert T.update_note(alvo["id"], pinned=False, undo=True)["undo_id"] is None
+    assert "undo_id" not in T.move_note(alvo["id"], folder="Livros")      # Git, Hermes e scripts seguem como antes
+    assert U.list_undo()["items"] == []
+    assert U.undo([999])["status"] == "error" and U.undo([])["status"] == "error"
+
+
+def test_subir_pasta_de_mesmo_nome_nao_colide_consigo(banco):
+    _nota("x", "A/B")
+    _nota("x", "A/B/B")
+    _ida_e_volta(lambda: T.rename_folder("A/B", "A", undo=True))
+
+
+def test_palavras_do_dia_acompanham_o_desfazer(banco):
+    alvo, _ = _mundo()
+    r = _ok(ai.accept(alvo["id"], "summary", "um dois três", base_hash=alvo["content_hash"], undo=True))
+    assert T.today_words()["words"] > 0
+    _ok(U.undo([r["undo_id"]]))
+    assert T.today_words()["words"] == 0
+
+
+# ── tarefas criadas na Kaguya ao aceitar a sugestão ─────────────────────────────────────────────────────────
+
+def test_tarefas_da_ia_vao_e_voltam_e_a_mexida_fica(banco, monkeypatch):
+    from agents.kaguya import tools_tasks as K
+
+    alvo, _ = _mundo()
+    tarefas = {}
+
+    def criar(title, due_date=None, description=None):
+        tarefas[len(tarefas) + 1] = {"title": title, "due_date": due_date, "completed_at": None, "viva": True}
+        return {"status": "ok", "id": len(tarefas)}
+
+    def ler(task_id):
+        t = tarefas[task_id]
+        return {"status": "ok", "id": task_id, **t, "subtasks": []} if t["viva"] else {"status": "error", "message": "não encontrada"}
+
+    monkeypatch.setattr(K, "create_task", criar)
+    monkeypatch.setattr(K, "get_task", ler)
+    monkeypatch.setattr(K, "delete_task", lambda i: tarefas[i].update(viva=False) or {"status": "ok"})
+    monkeypatch.setattr(K, "restore_task", lambda i: tarefas[i].update(viva=True) or {"status": "ok"})
+    r = _ok(ai.accept(alvo["id"], "tasks", [{"title": "Revisar limites", "due": ""}, {"title": "Fazer lista", "due": ""}], undo=True))
+    d = _ok(U.undo([r["undo_id"]]))
+    assert not any(t["viva"] for t in tarefas.values())
+    d = _ok(U.undo(d["redo_ids"]))
+    assert all(t["viva"] for t in tarefas.values())
+    tarefas[1]["title"] = "Revisar limites e séries"                      # a pessoa editou: essa não sai
+    d = _ok(U.undo(d["redo_ids"]))
+    assert tarefas[1]["viva"] and not tarefas[2]["viva"] and d["skipped"] == 1
+
+
+def test_qualquer_ordem_de_desfazer_chega_ao_comeco(banco):
+    """Quatro ações que se cruzam, desfeitas nas 24 ordens; quando uma trava, segue-se o ``blocked_by`` da resposta."""
+    from itertools import permutations
+
+    alvo, fonte = _mundo()
+    inicio = _retrato()
+
+    def desfazer(i):
+        r = U.undo([i])
+        if r["status"] == "conflict":
+            assert r["blocked_by"], r                                      # nunca um conflito sem saída
+            for b in r["blocked_by"]:
+                desfazer(b["id"])
+            r = U.undo([i])
+        _ok(r)
+
+    for ordem in permutations(range(4)):
+        ids = [_ok(a)["undo_id"] for a in (
+            T.move_note(alvo["id"], folder="Livros", title="Derivadas", undo=True),
+            T.rename_folder("Livros", "Biblioteca", undo=True),
+            T.delete_note(fonte["id"], undo=True),
+            T.delete_folder("Biblioteca", confirm=True, undo=True))]
+        for k in ordem:
+            desfazer(ids[k])
+        assert _retrato() == inicio, ordem
+
+
+def test_ida_e_volta_a_mao_pede_a_acao_mais_nova_primeiro(banco):
+    """Mover A→B e depois B→A: a nota está onde começou, mas desfazer só a primeira deixaria a segunda sem sentido."""
+    n = _ok(T.create_note("Limites", "A"))["note"]
+    ida = _ok(T.move_note(n["id"], folder="B", undo=True))["undo_id"]
+    volta = _ok(T.move_note(n["id"], folder="A", undo=True))["undo_id"]
+    r = U.undo([ida])
+    assert r["status"] == "conflict" and [b["id"] for b in r["blocked_by"]] == [volta]
+    _ok(U.undo([volta]))
+    _ok(U.undo([ida]))
+    assert T.get_note(n["id"])["note"]["folder"] == "A"
+
+
+def test_textos_vizinhos_apontam_a_acao_mais_nova(banco):
+    """Duas sugestões da IA coladas uma na outra: tirar a de baixo primeiro é a saída, e a resposta diz qual é."""
+    n = _ok(T.create_note("Limites", "", "# Limites\n\ntexto"))["note"]
+    a = _ok(ai.accept(n["id"], "tags", ["calculo"], base_hash=n["content_hash"], undo=True))
+    b = _ok(ai.accept(n["id"], "tags", ["provas"], base_hash=a["note"]["content_hash"], undo=True))
+    r = U.undo([a["undo_id"]])
+    if r["status"] == "conflict":
+        assert [x["id"] for x in r["blocked_by"]] == [b["undo_id"]]
+        _ok(U.undo([b["undo_id"]]))
+        _ok(U.undo([a["undo_id"]]))
+        assert T.get_note(n["id"])["note"]["body_md"] == n["body_md"]
+    else:
+        assert "#provas" in T.get_note(n["id"])["note"]["body_md"]

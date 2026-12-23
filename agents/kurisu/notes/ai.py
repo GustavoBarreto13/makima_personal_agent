@@ -23,7 +23,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from agents.kurisu.notes import mdparse, paths, tools as T
+from agents.kurisu.notes import journal, mdparse, paths, tools as T
 
 logger = logging.getLogger("kurisu.notes.ai")
 
@@ -402,7 +402,7 @@ def propose(note_id: str, action: str) -> dict:
 
 # ─── Aceitar ────────────────────────────────────────────────────────────────────
 
-def _write(note_id: str, block: str, base_hash: str) -> dict:
+def _write(note_id: str, block: str, base_hash: str, undo_text: tuple[str, str] | None = None) -> dict:
     """Acrescenta um bloco ao fim da nota com origem ``ai``; hash velho devolve conflito sem gravar."""
     r = T.get_note(note_id)
     if r.get("status") != "ok":
@@ -412,13 +412,14 @@ def _write(note_id: str, block: str, base_hash: str) -> dict:
         # Proposta velha: não grava e, de propósito, não cria a cópia "(conflito …)" que o `update_note` criaria
         # (seria uma nota solta só com o texto da IA).
         return {"status": "conflict", "message": msg}
-    out = T.update_note(note_id, body_md=append_block(r["note"]["body_md"], block), base_hash=base_hash, source="ai")
+    out = T.update_note(note_id, body_md=append_block(r["note"]["body_md"], block), base_hash=base_hash, source="ai",
+                        undo=undo_text is not None, undo_text=undo_text)
     if out.get("status") == "conflict":     # mudou entre a leitura e a escrita (raro)
         return {"status": "conflict", "message": msg, **{k: v for k, v in out.items() if k != "status"}}
     return out
 
 
-def accept(note_id: str, action: str, items: list[Any] | str, base_hash: str = "") -> dict:
+def accept(note_id: str, action: str, items: list[Any] | str, base_hash: str = "", undo: bool = False) -> dict:
     """Aplicar o que o usuário aceitou. Sempre revalida: o servidor não confia no que o cliente devolve.
 
     Args:
@@ -427,6 +428,7 @@ def accept(note_id: str, action: str, items: list[Any] | str, base_hash: str = "
         items: ``summary`` → o texto; ``links`` → lista de ``note_id``; ``tags`` → lista de tags; ``tasks`` → lista
             de ``{title, due}``.
         base_hash: Hash do texto que o usuário viu (obrigatório para ``summary``/``links``/``tags``, que escrevem na nota).
+        undo: Registrar para o Desfazer e devolver ``undo_id``.
     """
     action = (action or "").strip().lower()
     if action not in ACTIONS:
@@ -436,19 +438,21 @@ def accept(note_id: str, action: str, items: list[Any] | str, base_hash: str = "
         return r
     note = r["note"]
     if action == "tasks":
-        return _accept_tasks(note, items)
+        return _accept_tasks(note, items, undo)
+    what = {"summary": "o resumo", "links": "os links sugeridos", "tags": "as tags sugeridas"}[action]
+    undo_text = (f"ai_{action}", f"Aplicar {what} em “{note['title']}”") if undo else None
     if not base_hash:
         return _err("Faltou o hash da nota (base_hash).")
     if action == "summary":
         text = str(items or "").strip() if isinstance(items, str) else ""
         if not text:
             return _err("O resumo está vazio.")
-        return _write(note_id, summary_block(text[:4000]), base_hash)
+        return _write(note_id, summary_block(text[:4000]), base_hash, undo_text)
     if action == "tags":
         tags = sanitize_tags(items if isinstance(items, list) else [], note["tags"])
         if not tags:
             return _err("Nenhuma tag válida para acrescentar.")
-        return _write(note_id, tags_block(tags), base_hash)
+        return _write(note_id, tags_block(tags), base_hash, undo_text)
     # links: só ids de notas que existem; o texto do link é o nome do arquivo (como o autocomplete faz)
     titles = []
     for nid in (items if isinstance(items, list) else []):
@@ -457,7 +461,7 @@ def accept(note_id: str, action: str, items: list[Any] | str, base_hash: str = "
             titles.append(_link_text(c["note"], note["id"]))
     if not titles:
         return _err("Nenhuma nota válida para linkar.")
-    return _write(note_id, links_block(titles[:MAX_ITEMS]), base_hash)
+    return _write(note_id, links_block(titles[:MAX_ITEMS]), base_hash, undo_text)
 
 
 def _link_text(target: dict, from_id: str) -> str:
@@ -471,16 +475,26 @@ def _link_text(target: dict, from_id: str) -> str:
     return target["path"][:-3] if target["path"].lower().endswith(".md") else target["path"]
 
 
-def _accept_tasks(note: dict, items: list[Any] | str) -> dict:
+def _accept_tasks(note: dict, items: list[Any] | str, undo: bool = False) -> dict:
     """Valida as tarefas aceitas e as cria na Kaguya, apontando para a nota."""
     tasks = sanitize_tasks(items if isinstance(items, list) else [], _today())
     if not tasks:
         return _err("Nenhuma tarefa para criar.")
     from agents.kaguya.tools_tasks import create_task  # noqa: PLC0415 — cross-agent só no aceite
-    created, failed = [], []
+    created, failed, made = [], [], []
     for t in tasks:
         res = create_task(title=t["title"], due_date=t["due"], description=f"Da nota: {note['title']} ({note['path']})")
         (created if res.get("status") == "ok" else failed).append(t["title"])
+        if res.get("status") == "ok" and res.get("id") is not None:
+            made.append({"id": res["id"], "title": t["title"], "due": t["due"]})
     if not created:
         return _err("A Kaguya não conseguiu criar as tarefas.")
-    return {"status": "ok", "created": created, "failed": failed}
+    out = {"status": "ok", "created": created, "failed": failed}
+    if not undo:
+        return out
+    # A Kaguya já gravou (transação dela): aqui só fica anotado o que o Desfazer precisa tirar.
+    with T._cursor() as cur:  # noqa: SLF001
+        rec = journal.Recorder(cur)
+        if made:
+            rec.extra("tasks", {"items": made, "restore": False})
+        return {**out, "undo_id": rec.save("ai_tasks", f"Criar {len(made)} tarefa(s) de “{note['title']}” na Kaguya")}

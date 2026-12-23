@@ -564,4 +564,4 @@ def test_futaba_migracao_v12_amplia_os_checks_de_um_banco_antigo():
         nota2 = T.create_note(title="Jogo", folder="Jogos", body="# Jogo\n", source="web")["note"]["id"]
         _sql("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES (%s, 'futaba', 'game', 'g1')", (nota2,))
         assert _sql("SELECT count(*) FROM kurisu_note_entities")[0][0] == 2
-        assert _sql("SELECT value FROM kurisu_meta WHERE key = 'schema_version'")[0][0] == "12"
+        assert _sql("SELECT value FROM kurisu_meta WHERE key = 'schema_version'")[0][0] == str(schema.SCHEMA_VERSION)

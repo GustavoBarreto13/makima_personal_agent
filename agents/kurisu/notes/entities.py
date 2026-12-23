@@ -32,7 +32,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from agents.kurisu.notes import paths, rules, sections, tools as T
+from agents.kurisu.notes import journal, paths, rules, sections, tools as T
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +207,7 @@ def get_entity_of_note(note_id: str) -> dict:
         return {"status": "ok", "entity": _entity_payload(cur, note_id)}
 
 
-def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str, source: str = "web") -> dict:
+def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str, source: str = "web", undo: bool = False) -> dict:
     """Ligar uma nota já existente (criada à mão) a um item de agente, sem duplicar a nota nem apagar o texto atual."""
     bridge = _bridge(agent, entity_type)
     if not bridge:
@@ -217,6 +217,7 @@ def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str
         return T._err("Faltou o identificador do item.")  # noqa: SLF001
     source = T._clean_source(source)  # noqa: SLF001
     with T._cursor() as cur:  # noqa: SLF001
+        rec = journal.Recorder(cur, notes=[note_id]) if undo else None
         _lock_item(cur, agent, entity_type, entity_id)
         row = T._fetch(cur, note_id, lock=True)  # noqa: SLF001
         if not row:
@@ -225,7 +226,8 @@ def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str
         existing_note = _link_of_note(cur, note_id)
         if existing_note:
             if (existing_note["agent"], existing_note["entity_type"], existing_note["entity_id"]) == (agent, entity_type, entity_id):
-                return {"status": "ok", "note": T._full_by_id(cur, note_id), "entity": _entity_payload(cur, note_id)}  # noqa: SLF001
+                same = {"status": "ok", "note": T._full_by_id(cur, note_id), "entity": _entity_payload(cur, note_id)}  # noqa: SLF001
+                return {**same, "undo_id": None} if undo else same
             return T._err("Esta nota já está ligada a outro item.")  # noqa: SLF001
         existing_item = _link_of_item(cur, agent, entity_type, entity_id)
         if existing_item:
@@ -250,11 +252,16 @@ def link_note_to_item(note_id: str, agent: str, entity_type: str, entity_id: str
         if body != row["body_md"]:
             # Atualiza via _snapshot + _index (sem chamar update_note) para não disparar note_to_agent (anti-eco)
             now = rules.now_utc()
-            T._snapshot(cur, row, source, now)  # noqa: SLF001
+            version_id = T._snapshot(cur, row, source, now, force=undo)  # noqa: SLF001
             T._index(cur, note_id, body, source, now)  # noqa: SLF001
+            if rec:
+                rec.text(note_id, version_id, body)
         sync_note_to_agent(cur, note_id, body)
         _log(cur, note_id, agent, entity_id, "agent_to_note", True, "Nota ligada manualmente ao item.")
-        return {"status": "ok", "note": T._full_by_id(cur, note_id), "entity": _entity_payload(cur, note_id)}  # noqa: SLF001
+        if rec:
+            rec.extra("entity", {"note_id": note_id, "agent": agent, "entity_type": entity_type, "entity_id": entity_id, "link": False})
+        out = {"status": "ok", "note": T._full_by_id(cur, note_id), "entity": _entity_payload(cur, note_id)}  # noqa: SLF001
+        return T._with_undo(out, rec, "entity_link", f"Ligar “{row['title']}” a um item")  # noqa: SLF001
 
 
 def item_mentions(agent: str, entity_type: str, entity_id: str, limit: int = 50) -> dict:

@@ -59,8 +59,8 @@ export type AiProposal =
   | (ProposalBase & { action: 'tasks'; tasks: Array<{ title: string; due: string | null }> })
 // Resultado ao aceitar uma proposta da IA (nota atualizada, tarefas criadas ou conflito).
 export type AiAcceptResult =
-  | { status: 'ok'; note: Note }
-  | { status: 'ok'; created: string[]; failed: string[] }
+  | ({ status: 'ok'; note: Note } & Undoable)
+  | ({ status: 'ok'; created: string[]; failed: string[] } & Undoable)
   | { status: 'conflict'; message: string }
 
 /** Espaço Trabalho/Pessoal de uma pasta; a nota herda o da pasta, a raiz é Pessoal. */
@@ -83,6 +83,29 @@ export interface Tree {
   tags: TreeNode[]
   counts: { all: number; root: number; untagged: number; trash: number }
 }
+
+/** Toda ação de organização devolve isto. `null` = nada mudou, não há o que desfazer. Ausente = servidor antigo. */
+export interface Undoable { undo_id?: number | null }
+
+/** Uma ação que ainda dá para desfazer (`GET /undo`). `redo: true` = a linha REFAZ algo que foi desfeito. */
+export interface UndoItem { id: number; kind: string; label: string; redo: boolean; created_at: string }
+
+/** `POST /undo`. No conflito nada mudou: mostre `message` (ela já diz a saída) e mantenha o Desfazer disponível. */
+export type UndoResult =
+  | {
+      status: 'ok'; message: string
+      /** O pedido já tinha sido atendido (resposta perdida, clique duplo). */
+      duplicate: boolean
+      /** Mande de volta para `kurisuApi.undo` para refazer. */
+      redo_ids: number[]
+      /** Notas tocadas, como estão agora; busque o texto se o `content_hash` for diferente do que está aberto. */
+      notes: (Pick<NoteSummary, 'id' | 'path' | 'folder' | 'title' | 'pinned'> & { content_hash: string; trashed: boolean })[]
+      /** Notas que voltaram com outro nome porque o lugar foi ocupado. */
+      adjusted: { id: string; path: string }[]
+      /** Itens que ficaram como estão (excluídos de vez ou mexidos depois); `message` já conta isso. */
+      skipped: number
+    }
+  | { status: 'conflict'; message: string; blocked_by: { id: number; label: string }[] }
 
 /** Um arquivo no explorador: só o que a árvore desenha (sem texto nem prévia). `folder: ''` = raiz. */
 export type ExplorerFile = Pick<NoteSummary, 'id' | 'folder' | 'path' | 'title' | 'pinned'>

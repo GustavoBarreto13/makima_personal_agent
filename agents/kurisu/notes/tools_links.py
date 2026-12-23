@@ -14,9 +14,9 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from agents.kurisu.notes import links, mdparse, paths, rules, templates
+from agents.kurisu.notes import journal, links, mdparse, paths, rules, templates
 from agents.kurisu.notes.tools import (
-    _cursor, _err, _fetch, _find_template, _full_by_id, _index, _insert_note, _iso, _snapshot, _summary, _sync_people, _taken, _tags_by_note,
+    _cursor, _err, _fetch, _find_template, _full_by_id, _index, _insert_note, _iso, _snapshot, _summary, _sync_people, _taken, _tags_by_note, _with_undo,
 )
 
 # Formato AAAA-MM-DD; a validação real da data (ex.: 30/02) é feita depois com strptime.
@@ -93,7 +93,7 @@ def unlinked_mentions(note_id: str, limit: int = 50) -> dict:
 
 
 def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None = None, end: int | None = None,
-                 all_mentions: bool = False) -> dict:
+                 all_mentions: bool = False, undo: bool = False) -> dict:
     """Transformar menção(ões) em ``[[link]]`` na nota ``source_id``.
 
     Args:
@@ -105,6 +105,7 @@ def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None
     """
     now = rules.now_utc()
     with _cursor() as cur:
+        rec = journal.Recorder(cur, notes=[source_id]) if undo else None
         target = _fetch(cur, note_id)
         if not target:
             return _err("Nota não encontrada.")
@@ -124,10 +125,13 @@ def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None
         for m in reversed(chosen):
             body = mdparse.wrap_mention(body, m["start"], m["end"], text_for_link)
         # Guarda a versão anterior (histórico) e reindexa links/tags na mesma transação.
-        _snapshot(cur, src, "web", now)
+        version_id = _snapshot(cur, src, "web", now, force=rec is not None)
         _index(cur, source_id, body, "web", now)
+        if rec:
+            rec.text(source_id, version_id, body)
         cur.execute("SELECT * FROM kurisu_notes WHERE id = %s", (source_id,))
-        return {"status": "ok", "linked": len(chosen), "note": _summary(cur.fetchone(), _tags_by_note(cur, [source_id]).get(source_id, []))}
+        out = {"status": "ok", "linked": len(chosen), "note": _summary(cur.fetchone(), _tags_by_note(cur, [source_id]).get(source_id, []))}
+        return _with_undo(out, rec, "mention_link", f"Linkar “{paths.title_from_path(target['path'])}” em “{paths.title_from_path(src['path'])}”")
 
 
 # ── sugestões e resolução (autocomplete do `[[` e clique no link) ────────────────────────────────────────────
@@ -199,7 +203,7 @@ def _today_sp() -> str:
     return datetime.now(rules.SP).strftime("%Y-%m-%d")
 
 
-def daily_note(day: str | None = None) -> dict:
+def daily_note(day: str | None = None, undo: bool = False) -> dict:
     """A nota do dia (``Notas do dia/AAAA-MM-DD.md``); cria na primeira vez, usando o modelo "Nota do dia".
 
     Idempotente: pedir de novo devolve a mesma nota. Fica separada do diário da Violet.
@@ -218,14 +222,16 @@ def daily_note(day: str | None = None) -> dict:
         # Idempotente: se a nota do dia já existe devolve a mesma, em vez de criar outra.
         hit = cur.fetchone()
         if hit:
-            return {"status": "ok", "created": False, "note": _full_by_id(cur, hit["id"])}
+            same = {"status": "ok", "created": False, "note": _full_by_id(cur, hit["id"])}
+            return {**same, "undo_id": None} if undo else same
+        rec = journal.Recorder(cur) if undo else None
         model = _find_template(cur, templates.DAILY_TEMPLATE)
         # Usa o modelo do usuário (editável na pasta Modelos); sem ele, cai no modelo embutido.
         raw = model["body_md"] if model else templates.SEED[templates.DAILY_TEMPLATE]
         local = now.astimezone(rules.SP)
         body = templates.render(raw, day, when.replace(hour=local.hour, minute=local.minute))
         note_id = _insert_note(cur, path, body, "web", now, follow_title=False)  # o nome é a data, não o título
-        return {"status": "ok", "created": True, "note": _full_by_id(cur, note_id)}
+        return _with_undo({"status": "ok", "created": True, "note": _full_by_id(cur, note_id)}, rec, "note_create", f"Criar “{day}”", created=note_id)
 
 
 def _seed_group(cur, now: datetime, meta_key: str, models: dict[str, str]) -> None:
@@ -268,10 +274,11 @@ def render_template(template_id: str, title: str = "") -> dict:
         return {"status": "ok", "text": templates.render(row["body_md"], (title or "").strip() or "Sem título", rules.now_utc().astimezone(rules.SP))}
 
 
-def save_as_template(note_id: str, name: str | None = None) -> dict:
+def save_as_template(note_id: str, name: str | None = None, undo: bool = False) -> dict:
     """Guardar uma cópia da nota como modelo (o primeiro ``# Título`` vira ``{{title}}``)."""
     now = rules.now_utc()
     with _cursor() as cur:
+        rec = journal.Recorder(cur) if undo else None
         row = _fetch(cur, note_id)
         if not row:
             return _err("Nota não encontrada.")
@@ -281,7 +288,8 @@ def save_as_template(note_id: str, name: str | None = None) -> dict:
         wanted = paths.join_path(templates.TEMPLATES_FOLDER, paths.with_md(stem))
         path = paths.unique_path(_taken(cur, wanted), wanted)
         new_id = _insert_note(cur, path, body, "web", now, follow_title=False)
-        return {"status": "ok", "note": _full_by_id(cur, new_id)}
+        return _with_undo({"status": "ok", "note": _full_by_id(cur, new_id)}, rec, "note_create",
+                          f"Criar o modelo “{paths.title_from_path(path)}”", created=new_id)
 
 
 # ── pessoas (ganchos do provedor da Komi) ────────────────────────────────────────────────────────────────────

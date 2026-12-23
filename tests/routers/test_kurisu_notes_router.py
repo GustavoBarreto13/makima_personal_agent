@@ -25,7 +25,7 @@ def tools(monkeypatch):
 
     for nome in ("update_note", "create_note", "get_note", "move_note", "delete_note", "list_notes",
                  "delete_folder", "restore_version", "search_notes", "sync_name", "get_tree", "home", "quick_find",
-                 "set_tree_order", "set_folder_space", "today_words"):
+                 "set_tree_order", "set_folder_space", "today_words", "restore_note", "create_folder", "rename_folder"):
         monkeypatch.setattr(router_mod.notes, nome, falsa(nome))
     for nome in ("backlinks", "unlinked_mentions", "link_mention", "suggest_notes", "resolve_link", "daily_note",
                  "list_templates", "save_as_template", "render_template"):
@@ -363,7 +363,7 @@ def test_proposta_da_ia_so_aceita_as_quatro_acoes(client_logado, monkeypatch):
 
 def test_aceite_repassa_texto_ou_itens_conforme_a_acao(client_logado, monkeypatch):
     visto = []
-    monkeypatch.setattr(router_mod.ai, "accept", lambda nid, act, items, base_hash="": visto.append((act, items, base_hash)) or {"status": "ok"})
+    monkeypatch.setattr(router_mod.ai, "accept", lambda nid, act, items, base_hash="", undo=False: visto.append((act, items, base_hash)) or {"status": "ok"})
     client_logado.post("/api/kurisu/notes/n1/ai/summary/accept", json={"base_hash": "h", "text": "Resumo."})
     client_logado.post("/api/kurisu/notes/n1/ai/tags/accept", json={"base_hash": "h", "items": ["a", "b"]})
     client_logado.post("/api/kurisu/notes/n1/ai/tasks/accept", json={"items": [{"title": "Ligar", "due": None}]})
@@ -480,3 +480,55 @@ def test_arvore_so_pede_os_arquivos_quando_o_cliente_quer(client_logado, tools, 
 
 def test_arvore_recusa_opcao_invalida(client_logado, tools):
     assert client_logado.get("/api/kurisu/tree?include_files=talvez").status_code == 422
+
+
+# ── Desfazer (spec 090, §3.5) ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def desfazer(monkeypatch):
+    """Trocar o motor e as tools fora de ``notes`` por dublês que anotam o que receberam."""
+    recebido: list[tuple] = []
+    monkeypatch.setattr(router_mod.undo, "undo", lambda ids: recebido.append(("undo", ids)) or {"status": "conflict", "message": "mudou", "blocked_by": []})
+    monkeypatch.setattr(router_mod.undo, "list_undo", lambda limit: recebido.append(("list", limit)) or {"status": "ok", "items": []})
+    monkeypatch.setattr(router_mod.ai, "accept", lambda *a, **kw: recebido.append(("accept", kw)) or {"status": "ok"})
+    monkeypatch.setattr(router_mod.entities, "link_note_to_item", lambda *a, **kw: recebido.append(("entity", kw)) or {"status": "ok"})
+    return recebido
+
+
+@pytest.mark.parametrize("metodo, rota, corpo", [
+    ("post", "/notes", {"title": "x"}), ("patch", "/notes/a", {"pinned": True}), ("post", "/notes/a/move", {"folder": "B"}),
+    ("post", "/notes/a/sync-name", None), ("delete", "/notes/a", None), ("post", "/notes/a/restore", None),
+    ("post", "/notes/a/versions/v/restore", {"base_hash": "h"}), ("post", "/folders", {"path": "A"}),
+    ("patch", "/folders", {"path": "A", "new_path": "B"}), ("put", "/folders/space", {"path": "A", "space": "work"}),
+    ("delete", "/folders", {"path": "A", "confirm": True}), ("put", "/tree/order", {"kind": "folder", "parent": "", "ordered": ["A"]}),
+    ("post", "/notes/a/link-mention", {"source_id": "b", "base_hash": "h", "all": True}), ("get", "/daily", None),
+    ("post", "/templates", {"note_id": "a"}),
+])
+def test_toda_acao_de_organizacao_da_web_pede_desfazer(client_logado, tools, metodo, rota, corpo):
+    r = client_logado.request(metodo.upper(), f"/api/kurisu{rota}", json=corpo)
+    assert r.status_code in (200, 201), r.text
+    assert tools[0][-1][1]["undo"] is True
+
+
+def test_ia_e_ligacao_com_item_tambem_pedem_desfazer(client_logado, desfazer):
+    client_logado.post("/api/kurisu/notes/a/ai/tags/accept", json={"base_hash": "h", "items": ["x"]})
+    client_logado.post("/api/kurisu/notes/a/entity", json={"agent": "frieren", "entity_type": "book", "entity_id": "1"})
+    assert [(n, kw["undo"]) for n, kw in desfazer] == [("accept", True), ("entity", True)]
+
+
+def test_desfazer_conflito_volta_200_com_a_explicacao(client_logado, desfazer):
+    r = client_logado.post("/api/kurisu/undo", json={"ids": [3, 7]})
+    assert r.status_code == 200 and r.json() == {"status": "conflict", "message": "mudou", "blocked_by": []}
+    assert client_logado.get("/api/kurisu/undo?limit=5").json()["items"] == []
+    assert desfazer == [("undo", [3, 7]), ("list", 5)]
+
+
+@pytest.mark.parametrize("corpo", [{}, {"ids": []}, {"ids": ["x"]}, {"ids": [0]}, {"ids": [2**63]}, {"ids": list(range(1, 52))}])
+def test_desfazer_recusa_corpo_invalido(client_logado, desfazer, corpo):
+    assert client_logado.post("/api/kurisu/undo", json=corpo).status_code == 422
+    assert desfazer == []
+
+
+def test_desfazer_exige_login(client_anonimo):
+    assert client_anonimo.get("/api/kurisu/undo").status_code == 401
+    assert client_anonimo.post("/api/kurisu/undo", json={"ids": [1]}).status_code == 401

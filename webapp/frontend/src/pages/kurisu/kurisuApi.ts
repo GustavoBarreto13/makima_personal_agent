@@ -7,7 +7,7 @@ import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type { StatsPayload } from '../../design/core/stats'
 import type {
   AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, ExplorerTree, GraphMode, GraphPayload, HomePayload, ItemMention, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
-  NoteSpace, RenameResult, SaveResult, SearchHit, SectionResult, SpaceChoice, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
+  NoteSpace, RenameResult, SaveResult, SearchHit, SectionResult, SpaceChoice, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, Undoable, UndoItem, UndoResult, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
 const BASE = '/api/kurisu'
@@ -47,36 +47,36 @@ export const kurisuApi = {
 
   /** Criar precisa do id de volta para abrir a nota: sem internet, avisa e não cria. */
   create: (body: { title?: string; folder?: string; body?: string; template?: string }) =>
-    api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes`, body),
+    api.post<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes`, body),
 
   /** Grava o texto. `base_hash` = hash do texto que o editor viu. Pode ficar na fila se não houver rede. */
   saveText: (id: string, bodyMd: string, baseHash: string): Promise<WriteResult<SaveResult>> =>
     writeOrQueue<SaveResult>('PATCH', `${BASE}/notes/${id}`, { body_md: bodyMd, base_hash: baseHash, source: 'web' }),
 
-  pin: (id: string, pinned: boolean) => api.patch<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}`, { pinned }),
-  rename: (id: string, title: string) => api.patch<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}`, { title }),
+  pin: (id: string, pinned: boolean) => api.patch<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes/${id}`, { pinned }),
+  rename: (id: string, title: string) => api.patch<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes/${id}`, { title }),
   move: (id: string, body: { folder?: string; title?: string }) =>
-    api.post<{ status: 'ok'; note: Note } & RenameResult>(`${BASE}/notes/${id}/move`, body),
-  remove: (id: string) => api.del<{ status: 'ok' }>(`${BASE}/notes/${id}`),
-  restore: (id: string) => api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}/restore`, {}),
+    api.post<{ status: 'ok'; note: Note } & RenameResult & Undoable>(`${BASE}/notes/${id}/move`, body),
+  remove: (id: string) => api.del<{ status: 'ok' } & Undoable>(`${BASE}/notes/${id}`),
+  restore: (id: string) => api.post<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes/${id}/restore`, {}),
   purge: (id: string) => api.del<{ status: 'ok' }>(`${BASE}/notes/${id}/purge`),
   trash: () => api.get<{ items: TrashedNote[] }>(`${BASE}/trash`),
 
   versions: (id: string) => api.get<{ items: VersionRow[] }>(`${BASE}/notes/${id}/versions`),
   version: (id: string, versionId: string) => api.get<{ version: VersionFull }>(`${BASE}/notes/${id}/versions/${versionId}`),
   restoreVersion: (id: string, versionId: string, baseHash: string) =>
-    api.post<{ status: 'ok'; note: Note }>(`${BASE}/notes/${id}/versions/${versionId}/restore`, { base_hash: baseHash }),
+    api.post<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes/${id}/versions/${versionId}/restore`, { base_hash: baseHash }),
 
-  createFolder: (path: string) => api.post<{ status: 'ok' }>(`${BASE}/folders`, { path }),
+  createFolder: (path: string) => api.post<{ status: 'ok' } & Undoable>(`${BASE}/folders`, { path }),
   /** Ordem manual de irmãs (pastas ou tags): `ordered` = caminhos completos, todos filhos diretos de `parent`. */
   setTreeOrder: (kind: 'folder' | 'tag', parent: string, ordered: string[]) =>
-    api.put<{ status: 'ok' }>(`${BASE}/tree/order`, { kind, parent, ordered }),
+    api.put<{ status: 'ok' } & Undoable>(`${BASE}/tree/order`, { kind, parent, ordered }),
   /** Espaço da pasta; `null` volta a herdar da pasta-mãe. */
   setFolderSpace: (path: string, space: NoteSpace | null) =>
-    api.put<{ status: 'ok'; path: string; space: NoteSpace | null; effective_space: NoteSpace }>(`${BASE}/folders/space`, { path, space }),
-  renameFolder: (path: string, newPath: string) => api.patch<{ status: 'ok'; moved: number } & RenameResult>(`${BASE}/folders`, { path, new_path: newPath }),
+    api.put<{ status: 'ok'; path: string; space: NoteSpace | null; effective_space: NoteSpace } & Undoable>(`${BASE}/folders/space`, { path, space }),
+  renameFolder: (path: string, newPath: string) => api.patch<{ status: 'ok'; moved: number } & RenameResult & Undoable>(`${BASE}/folders`, { path, new_path: newPath }),
   /** DELETE com corpo: o `api.del` base não envia JSON, então a chamada fica aqui. */
-  deleteFolder: async (path: string, confirm: boolean): Promise<{ status: 'ok'; trashed?: number }> => {
+  deleteFolder: async (path: string, confirm: boolean): Promise<{ status: 'ok'; trashed?: number } & Undoable> => {
     const res = await authFetch(`${BASE}/folders`, {
       method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, confirm }),
     })
@@ -84,23 +84,28 @@ export const kurisuApi = {
     return res.json()
   },
 
+  // ── Desfazer da organização (spec 090): o registro mora no servidor, então sobrevive a recarregar a página ──
+  undoList: (limit = 20) => api.get<{ status: 'ok'; items: UndoItem[] }>(`${BASE}/undo${q({ limit })}`),
+  /** Desfaz juntas as ações de `ids` (tudo ou nada). Com os `redo_ids` da resposta, refaz. Repetir é seguro. */
+  undo: (ids: number[]) => api.post<UndoResult>(`${BASE}/undo`, { ids }),
+
   // ── links e conexões ──
   backlinks: (id: string) => api.get<{ items: BacklinkGroup[] }>(`${BASE}/notes/${id}/backlinks`),
   unlinked: (id: string) => api.get<{ items: UnlinkedGroup[] }>(`${BASE}/notes/${id}/unlinked`),
   /** Transforma uma menção (ou todas as de uma nota) em `[[link]]`. `baseHash` é o hash da nota de ORIGEM. */
   linkMention: (id: string, body: { source_id: string; base_hash: string; start?: number; end?: number; all?: boolean }) =>
-    api.post<{ status: 'ok'; linked: number; note: NoteSummary }>(`${BASE}/notes/${id}/link-mention`, body),
+    api.post<{ status: 'ok'; linked: number; note: NoteSummary } & Undoable>(`${BASE}/notes/${id}/link-mention`, body),
   /** O título assentou: o servidor renomeia o arquivo (se a nota segue o título) e reescreve os links das outras notas. */
-  syncName: (id: string) => api.post<{ status: 'ok' } & SyncNameResult>(`${BASE}/notes/${id}/sync-name`, {}),
+  syncName: (id: string) => api.post<{ status: 'ok' } & SyncNameResult & Undoable>(`${BASE}/notes/${id}/sync-name`, {}),
   suggest: (query: string, limit = 8) => api.get<{ items: NoteSuggestion[] }>(`${BASE}/notes/suggest${q({ q: query, limit })}`),
   resolve: (target: string, from?: string) => api.get<{ note: NoteBrief | null }>(`${BASE}/resolve${q({ target, from })}`),
 
   // ── nota do dia e modelos ──
-  daily: (date?: string) => api.get<{ created: boolean; note: Note }>(`${BASE}/daily${q({ date })}`),
+  daily: (date?: string) => api.get<{ created: boolean; note: Note } & Undoable>(`${BASE}/daily${q({ date })}`),
   templates: () => api.get<{ items: TemplateItem[] }>(`${BASE}/templates`),
   /** Texto do modelo com `{{title}}`/`{{date}}`/`{{time}}` trocados, para inserir no cursor (`title` = a nota onde entra). */
   renderTemplate: (id: string, title: string) => api.get<{ text: string }>(`${BASE}/templates/${id}/render${q({ title })}`),
-  saveTemplate: (noteId: string, name?: string) => api.post<{ status: 'ok'; note: Note }>(`${BASE}/templates`, { note_id: noteId, name }),
+  saveTemplate: (noteId: string, name?: string) => api.post<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/templates`, { note_id: noteId, name }),
 
   // ── `@` (Komi) e `/` (outros agentes) — rotas da Violet ──
   people: (query: string) => api.get<{ people: PersonSuggestion[] }>(`${JOURNAL}/people/suggest${q({ q: query })}`),
@@ -110,7 +115,7 @@ export const kurisuApi = {
   // ── notas ligadas a itens dos agentes (livro…): a nota é a fonte do texto, o campo do agente é o espelho ──
   entity: (noteId: string) => api.get<{ status: 'ok'; entity: EntityInfo | null }>(`${BASE}/notes/${noteId}/entity`),
   linkEntity: (noteId: string, body: { agent: EntityInfo['agent']; entity_type: EntityInfo['type']; entity_id: string }) =>
-    api.post<{ status: 'ok'; note: Note; entity: EntityInfo }>(`${BASE}/notes/${noteId}/entity`, body),
+    api.post<{ status: 'ok'; note: Note; entity: EntityInfo } & Undoable>(`${BASE}/notes/${noteId}/entity`, body),
   itemMentions: (agent: string, type: string, id: string) =>
     api.get<{ status: 'ok'; items: ItemMention[] }>(`${BASE}/items/${agent}/${type}/${id}/mentions`),
   itemNote: (agent: string, type: string, id: string) => api.get<{ status: 'ok'; note: Note | null }>(`${BASE}/items/${agent}/${type}/${id}/note`),

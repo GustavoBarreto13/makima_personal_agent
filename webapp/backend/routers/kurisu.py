@@ -4,18 +4,20 @@ Cada endpoint embrulha uma função de `agents/kurisu/notes/tools.py`. As tools 
 `"status"`: `"ok"`/`"error"`/`"conflict"` — o router converte `"error"` em HTTP 400 (mensagem em
 português) e deixa `"conflict"` passar com HTTP 200 (a cópia de conflito já foi gravada).
 
+Toda rota que organiza o Caderno chama a tool com `undo=True`: a resposta traz `undo_id` e `POST /undo` desfaz (spec 090).
+
 Usage:
     # Em main.py:
     from webapp.backend.routers import kurisu as kurisu_router
     app.include_router(kurisu_router.router, prefix="/api/kurisu", tags=["kurisu"])
 """
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from agents.kurisu.notes import ai, attachments, entities, git_sync
+from agents.kurisu.notes import ai, attachments, entities, git_sync, undo
 from agents.kurisu.rag_local import indexer as rag_indexer, metrics as rag_metrics, search as rag_search
 from agents.kurisu.notes import tools as notes
 from agents.kurisu.notes import tools_links as connections
@@ -156,7 +158,7 @@ def list_notes(
 @router.post("/notes", status_code=201)
 def create_note(body: CreateNoteBody):
     """Criar uma nota. O caminho é único (`Título (2).md` se colidir)."""
-    return _check_result(notes.create_note(title=body.title, folder=body.folder, body=body.body, template=body.template))
+    return _check_result(notes.create_note(title=body.title, folder=body.folder, body=body.body, template=body.template, undo=True))
 
 
 # Rotas fixas ANTES de `/notes/{note_id}`: senão "suggest" seria lido como um id.
@@ -181,7 +183,7 @@ def update_note(note_id: str, body: UpdateNoteBody):
         raise HTTPException(status_code=422, detail="Informe o base_hash do texto que você editou.")
     return _check_result(notes.update_note(
         note_id, body_md=body.body_md, base_hash=body.base_hash, title=body.title,
-        pinned=body.pinned, source=body.source,
+        pinned=body.pinned, source=body.source, undo=True,
     ))
 
 
@@ -204,31 +206,31 @@ def link_mention(note_id: str, body: LinkMentionBody):
     if not body.all and (body.start is None or body.end is None):
         raise HTTPException(status_code=422, detail="Informe start e end, ou all=true.")
     return _check_result(connections.link_mention(
-        note_id, body.source_id, body.base_hash, start=body.start, end=body.end, all_mentions=body.all))
+        note_id, body.source_id, body.base_hash, start=body.start, end=body.end, all_mentions=body.all, undo=True))
 
 
 @router.post("/notes/{note_id}/sync-name")
 def sync_name(note_id: str):
     """O título assentou: renomeia o arquivo para acompanhá-lo (só se a nota segue o título) e reescreve os links."""
-    return _check_result(notes.sync_name(note_id))
+    return _check_result(notes.sync_name(note_id, undo=True))
 
 
 @router.post("/notes/{note_id}/move")
 def move_note(note_id: str, body: MoveNoteBody):
     """Mover para outra pasta e/ou renomear o arquivo."""
-    return _check_result(notes.move_note(note_id, folder=body.folder, title=body.title))
+    return _check_result(notes.move_note(note_id, folder=body.folder, title=body.title, undo=True))
 
 
 @router.delete("/notes/{note_id}")
 def delete_note(note_id: str):
     """Mandar para a lixeira."""
-    return _check_result(notes.delete_note(note_id))
+    return _check_result(notes.delete_note(note_id, undo=True))
 
 
 @router.post("/notes/{note_id}/restore")
 def restore_note(note_id: str):
     """Tirar da lixeira (se o caminho colidiu, ganha ` (2)`)."""
-    return _check_result(notes.restore_note(note_id))
+    return _check_result(notes.restore_note(note_id, undo=True))
 
 
 @router.delete("/notes/{note_id}/purge")
@@ -254,7 +256,7 @@ def get_version(note_id: str, version_id: str):
 @router.post("/notes/{note_id}/versions/{version_id}/restore")
 def restore_version(note_id: str, version_id: str, body: RestoreVersionBody):
     """Voltar o texto a uma versão; o texto atual vira uma versão (nada se perde)."""
-    return _check_result(notes.restore_version(note_id, version_id, body.base_hash))
+    return _check_result(notes.restore_version(note_id, version_id, body.base_hash, undo=True))
 
 
 # ── Lixeira, árvore, início ───────────────────────────────────────────────────
@@ -275,7 +277,7 @@ def get_tree(space: Space = _SPACE_Q,
 @router.put("/tree/order")
 def set_tree_order(body: TreeOrderBody):
     """Gravar a ordem manual de pastas ou tags irmãs (regrava a lista inteira)."""
-    return _check_result(notes.set_tree_order(body.kind, body.parent, body.ordered))
+    return _check_result(notes.set_tree_order(body.kind, body.parent, body.ordered, undo=True))
 
 
 @router.get("/home")
@@ -309,25 +311,45 @@ def get_graph(note_id: Optional[str] = Query(None), depth: int = Query(1, ge=1, 
 @router.post("/folders", status_code=201)
 def create_folder(body: FolderBody):
     """Criar pasta (útil para pasta vazia)."""
-    return _check_result(notes.create_folder(body.path))
+    return _check_result(notes.create_folder(body.path, undo=True))
 
 
 @router.patch("/folders")
 def rename_folder(body: RenameFolderBody):
     """Renomear/mover pasta; os caminhos das notas dentro dela são reescritos."""
-    return _check_result(notes.rename_folder(body.path, body.new_path))
+    return _check_result(notes.rename_folder(body.path, body.new_path, undo=True))
 
 
 @router.put("/folders/space")
 def set_folder_space(body: FolderSpaceBody):
     """Escolher o espaço (Pessoal/Trabalho) de uma pasta; `null` volta a herdar da pasta-mãe."""
-    return _check_result(notes.set_folder_space(body.path, body.space))
+    return _check_result(notes.set_folder_space(body.path, body.space, undo=True))
 
 
 @router.delete("/folders")
 def delete_folder(body: DeleteFolderBody):
     """Apagar pasta. Com notas dentro exige `confirm` e manda as notas para a lixeira."""
-    return _check_result(notes.delete_folder(body.path, confirm=body.confirm))
+    return _check_result(notes.delete_folder(body.path, confirm=body.confirm, undo=True))
+
+
+# ── Desfazer (spec 090) ───────────────────────────────────────────────────────
+
+class UndoBody(BaseModel):
+    """Ações a desfazer juntas (tudo ou nada): os ``undo_id`` das respostas, ou os ``redo_ids`` para refazer."""
+    # O teto do id é o do BIGINT: acima dele o banco daria erro em vez de "não encontrada".
+    ids: list[Annotated[int, Field(ge=1, le=2**63 - 1)]] = Field(..., min_length=1, max_length=undo.MAX_IDS)
+
+
+@router.get("/undo")
+def list_undo(limit: int = Query(20, ge=1, le=100)):
+    """Ações que ainda dá para desfazer, da mais nova para a mais antiga (sobrevive a recarregar a página; 30 dias)."""
+    return _check_result(undo.list_undo(limit))
+
+
+@router.post("/undo")
+def undo_actions(body: UndoBody):
+    """Desfazer (ou refazer) ações. ``conflict`` = nada mudou; a mensagem diz o que fazer. Repetir é seguro."""
+    return _check_result(undo.undo(body.ids))
 
 
 # ── Conexões: resolver link, nota do dia e modelos ────────────────────────────
@@ -341,7 +363,7 @@ def resolve_link(target: str = Query(..., min_length=1, max_length=400), from_id
 @router.get("/daily")
 def daily(date: Optional[str] = Query(None, max_length=10)):
     """Nota do dia (`Notas do dia/AAAA-MM-DD.md`); cria na primeira vez. Separada do diário da Violet."""
-    return _check_result(connections.daily_note(date))
+    return _check_result(connections.daily_note(date, undo=True))
 
 
 @router.get("/templates")
@@ -359,7 +381,7 @@ def render_template(template_id: str, title: str = Query("", max_length=200)):
 @router.post("/templates", status_code=201)
 def save_template(body: SaveTemplateBody):
     """Guardar uma cópia da nota como modelo."""
-    return _check_result(connections.save_as_template(body.note_id, body.name))
+    return _check_result(connections.save_as_template(body.note_id, body.name, undo=True))
 
 
 # ── Busca ─────────────────────────────────────────────────────────────────────
@@ -404,7 +426,7 @@ def ai_accept(note_id: str, action: AiAction, body: AiAcceptBody):
     """Aplicar o que o usuário aceitou: escreve na nota (hash velho = ``status: conflict``) ou cria as tarefas na Kaguya."""
     # Resumo recebe texto livre; links, tags e tarefas recebem a lista de itens aprovados.
     items = body.text if action == "summary" else body.items
-    return _check_result(ai.accept(note_id, action, items or "", base_hash=body.base_hash))
+    return _check_result(ai.accept(note_id, action, items or "", base_hash=body.base_hash, undo=True))
 
 
 # ── Notas ligadas a itens dos agentes (fatia 3) ────────────────────────────────────────────────────────────
@@ -418,7 +440,7 @@ def note_entity(note_id: str):
 @router.post("/notes/{note_id}/entity")
 def link_note_entity(note_id: str, body: LinkEntityBody):
     """Ligar uma nota já existente (criada à mão) a um item de agente, sem duplicar a nota."""
-    return _check_result(entities.link_note_to_item(note_id, body.agent, body.entity_type, body.entity_id))
+    return _check_result(entities.link_note_to_item(note_id, body.agent, body.entity_type, body.entity_id, undo=True))
 
 
 @router.get("/items/{agent}/{entity_type}/{entity_id}/mentions")

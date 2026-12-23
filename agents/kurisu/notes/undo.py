@@ -1,0 +1,438 @@
+"""Desfazer (e refazer) as ações de organização do Caderno (spec 090, §3.5).
+
+Regras:
+- **Tudo ou nada**: confere tudo antes de mexer; se algo impede, nada muda e a ação continua disponível.
+- **Nunca por cima de alteração concorrente**: cada campo só volta se ainda está como a ação deixou. Texto escrito
+  depois é preservado (merge em 3 vias); na mesma linha, vira ``conflict`` com a saída escrita na mensagem.
+- **Repetir não duplica**: desfazer de novo a mesma ação devolve ``duplicate`` e o mesmo ``redo_ids``.
+- **Refazer é desfazer o Desfazer**: cada volta é registrada como uma ação nova.
+
+Usage:
+    >>> from agents.kurisu.notes import tools, undo
+    >>> r = tools.move_note(note_id, folder="Livros", undo=True)     # doctest: +SKIP
+    >>> undo.undo([r["undo_id"]])["status"]                          # doctest: +SKIP
+    'ok'
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import psycopg2
+
+from agents.kurisu.notes import journal, links, mdparse, merge3, paths, rules, tools as T
+
+MAX_IDS = 50           # ações num pedido só ("Linkar todas" em várias notas)
+_DEADLOCK_TRIES = 3    # o banco escolhe uma vítima quando duas transações se cruzam: tentar de novo resolve
+
+
+class _Blocked(Exception):
+    """Não dá para desfazer agora; a exceção desfaz a transação inteira."""
+
+    def __init__(self, message: str, blocked_by: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.blocked_by = blocked_by or []
+
+
+def list_undo(limit: int = 20) -> dict:
+    """Listar as ações que ainda podem ser desfeitas, da mais nova para a mais antiga (vale 30 dias).
+
+    Returns:
+        ``{"status": "ok", "items": [{id, kind, label, redo, created_at}]}``; ``redo`` = a linha refaz algo desfeito.
+    """
+    with T._cursor() as cur:  # noqa: SLF001
+        cur.execute("SELECT id, kind, label, redo, created_at FROM kurisu_undo WHERE undone_at IS NULL"
+                    " AND created_at >= NOW() - make_interval(days => %s) ORDER BY id DESC LIMIT %s",
+                    (journal.RETENTION_DAYS, max(1, min(int(limit), 100))))
+        return {"status": "ok", "items": [{**r, "created_at": r["created_at"].isoformat()} for r in cur.fetchall()]}
+
+
+def undo(ids: list[int]) -> dict:
+    """Desfazer uma ou várias ações, numa transação (da mais nova para a mais antiga, seja qual for a ordem enviada).
+
+    Args:
+        ids: ``undo_id`` das ações (ou ``redo_ids``, para refazer).
+
+    Returns:
+        ``{"status": "ok", "duplicate", "redo_ids", "notes", "adjusted", "skipped", "message"}``;
+        ``{"status": "conflict", "message", "blocked_by"}`` sem mudar nada; ou ``error`` se a ação não existe mais.
+    """
+    wanted = sorted(set(ids or []), reverse=True)
+    if not wanted or len(wanted) > MAX_IDS:
+        return T._err("Informe de 1 a 50 ações para desfazer.")  # noqa: SLF001
+    for attempt in range(_DEADLOCK_TRIES):
+        try:
+            with T._cursor() as cur:  # noqa: SLF001
+                return _undo_all(cur, wanted)
+        except _Blocked as exc:
+            return {"status": "conflict", "message": str(exc), "blocked_by": exc.blocked_by}
+        except psycopg2.errors.DeadlockDetected:
+            if attempt == _DEADLOCK_TRIES - 1:
+                return {"status": "conflict", "blocked_by": [], "message": "O Caderno estava salvando outra coisa. Tente desfazer de novo."}
+    raise AssertionError("inalcançável: o laço sempre devolve")
+
+
+def _undo_all(cur: Any, ids: list[int]) -> dict:
+    """Desfazer as ações em ordem, dentro da transação de quem chama."""
+    # A trava vem primeiro: um segundo pedido igual espera aqui e já encontra a ação marcada como desfeita.
+    journal.lock(cur)
+    cur.execute("SELECT * FROM kurisu_undo WHERE id = ANY(%s) ORDER BY id DESC", (ids,))
+    entries = cur.fetchall()
+    if len(entries) != len(ids):
+        return T._err("Essa ação não está mais disponível para desfazer.")  # noqa: SLF001
+    out: dict[str, Any] = {"status": "ok", "duplicate": all(e["undone_at"] for e in entries), "redo_ids": [], "notes": [],
+                           "adjusted": [], "skipped": 0}
+    touched: set[str] = set()
+    for entry in entries:
+        redo_id = entry["redo_id"]
+        if entry["undone_at"] is None:
+            redo_id = _Undoing(cur, entry, out, touched).run()
+            cur.execute("UPDATE kurisu_undo SET undone_at = %s, redo_id = %s WHERE id = %s", (rules.now_utc(), redo_id, entry["id"]))
+        if redo_id:
+            out["redo_ids"].append(redo_id)
+    # O bastante para a tela atualizar abas e árvore; o texto novo ela busca pela nota (compara o hash).
+    cur.execute("SELECT id, path, folder, title, pinned, content_hash, deleted_at IS NOT NULL AS trashed FROM kurisu_notes"
+                " WHERE id = ANY(%s) ORDER BY lower(path)", (sorted(touched),))
+    out["notes"] = [dict(r) for r in cur.fetchall()]
+    out["message"] = "Refeito." if entries[0]["redo"] else "Desfeito."
+    if out["skipped"]:
+        out["message"] += f" {out['skipped']} item(ns) ficaram como estão: foram excluídos de vez ou mudaram depois."
+    return out
+
+
+def _without_action(after: str, current: str, old: str) -> str | None:
+    """Tirar do texto atual só o que a ação pôs, mantendo o que foi escrito depois; ``None`` = mesmo trecho mudou.
+
+    Args:
+        after: O texto logo depois da ação.
+        current: O texto de agora.
+        old: O texto de antes da ação.
+
+    Example:
+        >>> _without_action("a\\n\\nresumo\\n", "a b\\n\\nresumo\\n", "a")
+        'a b'
+    """
+    if current == after:
+        return old             # ninguém mexeu: volta letra por letra
+    # A última linha sem quebra no fim pareceria "mudada" só por ganhar um \\n quando a ação acrescentou texto abaixo.
+    texts = [t if t.endswith("\n") else t + "\n" for t in (after, current, old)]
+    merged = merge3.merge(*texts)
+    if merged.conflict:
+        return None
+    return merged.text if old.endswith("\n") else merged.text.removesuffix("\n")
+
+
+class _Undoing:
+    """A volta de UMA ação: confere (``_plan_*``), aplica e registra a volta como ação nova (o Refazer)."""
+
+    def __init__(self, cur: Any, entry: dict, out: dict, touched: set[str]) -> None:
+        self.cur, self.entry, self.out, self.touched = cur, entry, out, touched
+        self.changes: dict[str, Any] = entry["changes"]
+        self.now: datetime = rules.now_utc()
+        cur.execute("SELECT note_id, version_id, after_text FROM kurisu_undo_texts WHERE undo_id = %s", (entry["id"],))
+        self.texts: list[dict] = cur.fetchall()
+        self.rec = journal.Recorder(cur, notes=[*(n["id"] for n in self.changes["notes"]), *(t["note_id"] for t in self.texts)],
+                                    folders=[f["id"] for f in self.changes["folders"]], tags=[t["id"] for t in self.changes["tags"]])
+        self.gone = 0
+
+    def run(self) -> int | None:
+        """Conferir, voltar e devolver o id do Refazer (``None`` se já estava tudo como antes)."""
+        notes = self._plan_notes()
+        folders = self._plan_simple("folders", {"exists": False, "position": None, "space": None})
+        tags = self._plan_simple("tags", {"position": None})
+        texts = self._plan_texts()
+        entity = self._plan_entity()
+        if self.entry["kind"] == "folder_create":
+            self._refuse_folder_in_use(folders)
+        if self.gone and not (notes or folders or tags or texts):
+            raise _Blocked("As notas dessa ação foram excluídas de vez, então não há mais o que trazer de volta.")
+        # Desligar do item vem ANTES do texto e religar vem DEPOIS: assim o texto que volta não é levado ao agente.
+        if entity and not entity["link"]:
+            self.cur.execute("DELETE FROM kurisu_note_entities WHERE note_id = %s", (entity["note_id"],))
+        self._apply_notes(notes)
+        self._apply_texts(texts)
+        self._apply_folders(folders)
+        self._apply_tags(tags)
+        if entity and entity["link"]:
+            self.cur.execute("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES (%s, %s, %s, %s)",
+                             (entity["note_id"], entity["agent"], entity["entity_type"], entity["entity_id"]))
+        if entity:
+            self.rec.extra("entity", {**entity, "link": not entity["link"]})
+        self._apply_tasks()
+        self.touched.update([*notes, *texts])
+        self.out["skipped"] += self.gone
+        return self.rec.save(self.entry["kind"], self.entry["label"], redo=not self.entry["redo"])
+
+    # ── conferir ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    def _later(self, group: str, item_id: str, field: str) -> list[dict]:
+        """Ações mais novas, ainda valendo, que mexeram no MESMO campo do mesmo item (da mais nova para a mais antiga)."""
+        prefix = {"notes": "note", "folders": "folder", "tags": "tag"}[group]
+        self.cur.execute("SELECT id, label, redo, changes->%s AS items FROM kurisu_undo"
+                         " WHERE id > %s AND undone_at IS NULL AND keys && %s::text[] ORDER BY id DESC",
+                         (group, self.entry["id"], [f"{prefix}:{item_id}"]))
+        # Um Refazer em aberto é uma ação já desfeita: não atrapalha desfazer as outras, só refazer fora de ordem.
+        return [{"id": r["id"], "label": r["label"]} for r in self.cur.fetchall() if (self.entry["redo"] or not r["redo"])
+                and any(i["id"] == item_id and field in i["after"] for i in r["items"])]
+
+    @staticmethod
+    def _wait_for(later: list[dict]) -> _Blocked:
+        """Conflito que se resolve desfazendo primeiro a ação mais nova."""
+        return _Blocked(f"Uma ação mais nova mexeu no mesmo lugar. Desfaça antes: {later[0]['label']}.", later)
+
+    def _should_restore(self, group: str, item: dict, field: str, now: dict) -> bool:
+        """Dizer se o campo deve voltar; levanta :class:`_Blocked` quando voltar apagaria uma mudança mais nova."""
+        old, after = item["before"][field], item["after"][field]
+        if now[field] == after:
+            return True
+        # Saiu do valor que a ação deixou. Se foi outra ação da lista, ela volta primeiro, mesmo que o valor de agora
+        # coincida com o de antes (mover A→B e B→A): senão desfazer a segunda depois levaria o item para B.
+        later = self._later(group, item["id"], field) if field != "follow_title" else []
+        if later:
+            raise self._wait_for(later)
+        if now[field] == old:
+            return False
+        raise self._changed()
+
+    def _changed(self) -> _Blocked:
+        """O item mudou por fora da lista de ações (Git, Hermes, texto digitado)."""
+        return _Blocked("Isso mudou depois da ação, então deixei como está para não perder a mudança mais nova. "
+                        "Se quiser, ajuste pelo menu do item.")
+
+    def _plan_notes(self) -> dict[str, dict]:
+        """``{id: campos a voltar}``. Campo que já está como antes sai do plano; o que mudou no meio impede a volta."""
+        state = self.rec.before[0]  # a foto de agora, tirada com as linhas travadas
+        plan: dict[str, dict] = {}
+        for item in self.changes["notes"]:
+            now = state.get(item["id"])
+            if now is None:
+                self.gone += 1     # excluída de vez: não impede o resto da pasta de voltar
+                continue
+            fields = {}
+            for field, old in item["before"].items():
+                if self._should_restore("notes", item, field, now):
+                    fields[field] = old
+            if fields.get("deleted") and "hash" in item:
+                self.cur.execute("SELECT content_hash FROM kurisu_notes WHERE id = %s", (item["id"],))
+                if self.cur.fetchone()["content_hash"] != item["hash"]:
+                    raise _Blocked("A nota já recebeu texto depois de criada, então ela fica. Para tirá-la, mande para a lixeira pelo menu da nota.")
+            if fields:
+                plan[item["id"]] = fields
+        return plan
+
+    def _plan_simple(self, group: str, missing: dict) -> dict[str, dict]:
+        """O mesmo para pastas e tags."""
+        state = self.rec.before[1 if group == "folders" else 2]
+        plan: dict[str, dict] = {}
+        for item in self.changes[group]:
+            now = state.get(item["id"], missing)
+            for field, old in item["before"].items():
+                if self._should_restore(group, item, field, now):
+                    plan.setdefault(item["id"], {})[field] = old
+        return plan
+
+    def _refuse_folder_in_use(self, folders: dict[str, dict]) -> None:
+        """Pasta criada que já recebeu notas ou subpastas não some."""
+        for path, fields in folders.items():
+            if fields.get("exists") is not False:
+                continue
+            self.cur.execute("""SELECT 1 FROM kurisu_notes WHERE deleted_at IS NULL AND (folder = %s OR left(folder, %s) = %s)
+                                UNION ALL SELECT 1 FROM kurisu_folders WHERE left(path, %s) = %s LIMIT 1""",
+                             (path, len(path) + 1, path + "/", len(path) + 1, path + "/"))
+            if self.cur.fetchone():
+                raise _Blocked("A pasta já tem coisas dentro, então ela fica. Para tirá-la, use Excluir pasta no menu dela.")
+
+    def _plan_texts(self) -> dict[str, str]:
+        """``{id: texto a gravar}``: o de antes ou, se a pessoa continuou escrevendo, o atual sem o que a ação pôs."""
+        plan: dict[str, str] = {}
+        for t in self.texts:
+            self.cur.execute("SELECT n.body_md, v.body_md AS old FROM kurisu_notes n LEFT JOIN kurisu_note_versions v"
+                             " ON v.id = %s AND v.note_id = n.id WHERE n.id = %s", (t["version_id"], t["note_id"]))
+            row = self.cur.fetchone()
+            if row is None:
+                self.gone += 1
+                continue
+            if row["old"] is None:
+                raise _Blocked("O texto de antes já saiu do histórico de versões, então não dá para voltar com segurança.")
+            text = _without_action(t["after_text"], row["body_md"], row["old"])
+            if text is None:
+                self.cur.execute("SELECT u.id, u.label FROM kurisu_undo u JOIN kurisu_undo_texts x ON x.undo_id = u.id WHERE x.note_id = %s"
+                                 " AND u.id > %s AND u.undone_at IS NULL AND (%s OR NOT u.redo) ORDER BY u.id DESC",
+                                 (t["note_id"], self.entry["id"], self.entry["redo"]))
+                later = [dict(r) for r in self.cur.fetchall()]
+                if later:
+                    raise self._wait_for(later)
+                raise _Blocked("Você mudou esse mesmo trecho depois, então deixei o texto como está. "
+                               "Se quiser o anterior, ele está no histórico de versões da nota.")
+            if text != row["body_md"]:
+                plan[t["note_id"]] = text
+        return plan
+
+    def _plan_entity(self) -> dict | None:
+        """Ligação da nota com um item de agente: ``link`` diz se a volta liga (refazer) ou desliga (desfazer)."""
+        link = self.changes.get("entity")
+        if not link:
+            return None
+        self.cur.execute("SELECT note_id, agent, entity_type, entity_id FROM kurisu_note_entities WHERE note_id = %s OR (agent = %s AND entity_type = %s AND entity_id = %s)",
+                         (link["note_id"], link["agent"], link["entity_type"], link["entity_id"]))
+        rows = [dict(r) for r in self.cur.fetchall()]
+        same = {k: link[k] for k in ("note_id", "agent", "entity_type", "entity_id")}
+        if rows and (link["link"] or rows != [same]):
+            raise _Blocked("A nota ou o item já tem outra ligação, então deixei como está.")
+        self.cur.execute("SELECT 1 FROM kurisu_notes WHERE id = %s", (link["note_id"],))
+        # Desligar o que já está desligado, ou religar uma nota excluída de vez: não há o que fazer.
+        return link if self.cur.fetchone() and (link["link"] or rows) else None
+
+    # ── aplicar ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    def _apply_notes(self, plan: dict[str, dict]) -> None:
+        """Lixeira, caminho (com os links das outras notas) e fixação."""
+        cur, state = self.cur, self.rec.before[0]
+        trash = [i for i, f in plan.items() if f.get("deleted") is True]
+        if trash:
+            cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = ANY(%s)", (self.now, trash))
+            for note_id in trash:
+                links.release_links_to(cur, note_id)
+        for note_id, fields in plan.items():
+            if "pinned" in fields:
+                cur.execute("UPDATE kurisu_notes SET pinned = %s WHERE id = %s", (fields["pinned"], note_id))
+            follow = fields.get("follow_title")
+            if self.entry["kind"] == "note_autoname" and not self.entry["redo"]:
+                follow = False     # senão a próxima gravação renomearia a nota outra vez
+            if follow is not None:
+                cur.execute("UPDATE kurisu_notes SET follow_title = %s WHERE id = %s", (follow, note_id))
+        back = [i for i, f in plan.items() if {"folder", "name"} & set(f) or f.get("deleted") is False]
+        if back:
+            self._apply_paths(plan, back, state)
+
+    def _apply_paths(self, plan: dict[str, dict], ids: list[str], state: dict[str, dict]) -> None:
+        """Devolver as notas ao caminho de antes. Lugar ocupado por outra nota não trava: ela volta com `` (2)``."""
+        cur = self.cur
+        # Nome provisório para todas: nenhuma ocupa o lugar que outra do mesmo grupo vai receber.
+        cur.execute("UPDATE kurisu_notes SET path = '.desfazendo/' || id || '.md' WHERE id = ANY(%s)", (ids,))
+        targets: dict[str, str] = {}
+        for note_id in ids:
+            fields, now = plan[note_id], state[note_id]
+            targets[note_id] = paths.join_path(fields.get("folder", now["folder"]), paths.with_md(fields.get("name", now["name"])))
+        # Uma consulta só para saber quais lugares estão ocupados (o caso raro); perguntar nota a nota levava 20 s em 2.500.
+        cur.execute("SELECT lower(path) AS p FROM kurisu_notes WHERE deleted_at IS NULL AND lower(path) = ANY(%s)",
+                    ([p.lower() for p in targets.values()],))
+        busy = {r["p"] for r in cur.fetchall()}
+        final: dict[str, str] = {}
+        placed: list[tuple[str, str]] = []
+        revived: list[str] = []
+        exact = self.gone == 0
+        for note_id, wanted in targets.items():
+            fields, path = plan[note_id], wanted
+            alive = not fields.get("deleted", state[note_id]["deleted"])
+            if alive and wanted.lower() in busy:
+                path = paths.unique_path(T._taken(cur, wanted) | busy, wanted)  # noqa: SLF001
+            if alive:
+                busy.add(path.lower())   # duas notas do mesmo grupo também não podem disputar o lugar
+            if path != wanted:
+                exact = False
+                self.out["adjusted"].append({"id": note_id, "path": path})
+            placed.append((note_id, path))
+            if fields.get("deleted") is False:
+                revived.append(note_id)
+            if alive:
+                final[note_id] = path
+        T._set_paths(cur, placed, self.now)  # noqa: SLF001
+        # Sair da lixeira só depois de todas estarem no lugar: o caminho é único apenas entre as notas vivas.
+        cur.execute("UPDATE kurisu_notes SET deleted_at = NULL WHERE id = ANY(%s)", (revived,))
+        restored = self._restore_rewrites() if exact else set()
+        for note_id, path in final.items():
+            T._rewrite_inbound(cur, note_id, path, self.now, log=self.rec.rewrites, skip=restored)  # noqa: SLF001
+        for note_id, path in final.items():   # só agora: os links de cada uma se resolvem contra o estado final
+            cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (note_id,))
+            links.write_links(cur, note_id, cur.fetchone()["body_md"], paths.folder_of(path))
+            links.resolve_pending(cur, links.key_of_path(path))
+
+    def _restore_rewrites(self) -> set[str]:
+        """Notas que tiveram links reescritos e não mudaram desde então voltam letra por letra."""
+        done: set[str] = set()
+        for note_id, rewrite in sorted(self.changes.get("rewrites", {}).items()):
+            # Vale também para quem está na lixeira: se ela for restaurada depois, os links já apontam para o nome certo.
+            self.cur.execute("SELECT * FROM kurisu_notes WHERE id = %s FOR UPDATE", (note_id,))
+            row = self.cur.fetchone()
+            if not row or row["content_hash"] != rewrite["hash"]:
+                continue
+            self.cur.execute("SELECT body_md FROM kurisu_note_versions WHERE id = %s", (rewrite["version"],))
+            old = self.cur.fetchone()
+            if not old:
+                continue
+            version_id = T._snapshot(self.cur, row, "agent", self.now, force=True)  # noqa: SLF001
+            T._index(self.cur, note_id, old["body_md"], "agent", self.now)  # noqa: SLF001
+            self.rec.rewrites[note_id] = {"version": version_id, "hash": T._hash(old["body_md"])}  # noqa: SLF001
+            done.add(note_id)
+        return done
+
+    def _apply_texts(self, plan: dict[str, str]) -> None:
+        """Gravar o texto de volta; o que sai vira versão (é dela que o Refazer parte)."""
+        for note_id, body in plan.items():
+            self.cur.execute("SELECT * FROM kurisu_notes WHERE id = %s FOR UPDATE", (note_id,))
+            row = self.cur.fetchone()
+            version_id = T._snapshot(self.cur, row, "restore", self.now, force=True)  # noqa: SLF001
+            T._index(self.cur, note_id, body, "restore", self.now)  # noqa: SLF001
+            T._sync_entity(self.cur, note_id, body)  # noqa: SLF001
+            self.rec.text(note_id, version_id, body)
+            # O contador de palavras do dia acompanha, mas só se a nota já contava hoje (desfazer não é escrever).
+            self.cur.execute("UPDATE kurisu_word_log SET end_words = %s, updated_at = %s WHERE note_id = %s AND day = %s",
+                             (mdparse.word_count(body), self.now, note_id, T._local_day(self.now)))  # noqa: SLF001
+
+    def _apply_folders(self, plan: dict[str, dict]) -> None:
+        """Cadastro, ordem e espaço das pastas."""
+        cur = self.cur
+        for path, fields in plan.items():
+            if fields.get("exists") is True:
+                cur.execute("INSERT INTO kurisu_folders (path) VALUES (%s) ON CONFLICT DO NOTHING", (path,))
+            elif fields.get("exists") is False:
+                cur.execute("DELETE FROM kurisu_folders WHERE path = %s", (path,))
+        for path, fields in plan.items():
+            # A pasta renomeada ganhou nota nova: ela continua existindo e a nota não pode trocar de espaço sozinha.
+            if self.entry["kind"] == "folder_rename" and fields.get("space", "") is None and T._folder_exists(cur, path):  # noqa: SLF001
+                fields = {k: v for k, v in fields.items() if k != "space"}
+            for column in ("position", "space"):
+                if column in fields:
+                    cur.execute(f"INSERT INTO kurisu_folder_prefs (path, {column}) VALUES (%s, %s)"
+                                f" ON CONFLICT (path) DO UPDATE SET {column} = EXCLUDED.{column}", (path, fields[column]))
+        cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = ANY(%s) AND position IS NULL AND space IS NULL", (list(plan),))
+
+    def _apply_tags(self, plan: dict[str, dict]) -> None:
+        """Ordem das tags; sem posição, a linha sai e a tag volta à ordem alfabética."""
+        for tag, fields in plan.items():
+            if fields["position"] is None:
+                self.cur.execute("DELETE FROM kurisu_tag_prefs WHERE tag = %s", (tag,))
+            else:
+                self.cur.execute("INSERT INTO kurisu_tag_prefs (tag, position) VALUES (%s, %s) ON CONFLICT (tag) DO UPDATE SET position = EXCLUDED.position",
+                                 (tag, fields["position"]))
+
+    def _apply_tasks(self) -> None:
+        """Tarefas que a sugestão da IA criou na Kaguya: vão para a lixeira dela (ou voltam, no Refazer).
+
+        A Kaguya grava na transação dela. Por isso é o último passo, e repetir é seguro: tarefa que já saiu é pulada.
+        """
+        change = self.changes.get("tasks")
+        if not change:
+            return
+        from agents.kaguya import tools_tasks as kaguya  # noqa: PLC0415 — outro agente, só quando há tarefa
+        done, kept = [], 0
+        for task in change["items"]:
+            if change["restore"]:
+                ok = kaguya.restore_task(task["id"])["status"] == "ok"
+            else:
+                now = kaguya.get_task(task["id"])
+                if now["status"] != "ok":
+                    continue       # já não existe: nada a tirar
+                untouched = (now["title"], now.get("due_date"), now.get("completed_at"), now.get("subtasks") or []) == (task["title"], task["due"], None, [])
+                ok = untouched and kaguya.delete_task(task["id"])["status"] == "ok"
+            if ok:
+                done.append(task)
+            else:
+                kept += 1
+        if kept and not done:
+            raise _Blocked("Essas tarefas já foram mexidas na Kaguya, então elas ficam. Para tirá-las, exclua por lá.")
+        self.out["skipped"] += kept
+        if done:
+            self.rec.extra("tasks", {"items": done, "restore": not change["restore"]})
