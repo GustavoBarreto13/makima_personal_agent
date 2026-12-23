@@ -12,6 +12,7 @@ import { onOfflineSynced } from '../../../lib/offlineWrites'
 import { NoteBar } from './NoteBar'
 import { isDrawingNote } from '../lib/excalidrawMd'
 import { FormatBar, NoteEditor, type CompletionData, type EditorActivity, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
+import { languageLabel } from '../../../design/ui/note-editor/codeFence'
 import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu, type OpenNoteHandle } from '../context'
 import { kurisuApi } from '../kurisuApi'
@@ -636,6 +637,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // Tipos especiais de nota: de código (abre editor próprio) e de desenho (Excalidraw no lugar do editor de texto).
   const isCodeNote = note?.frontmatter?.tipo === 'codigo'
   const isDrawing = !!note && isDrawingNote(note.body_md)
+  // O rodapé diz o formato de verdade: "Desenho", a linguagem da nota de código ou "Markdown".
+  const codeLang = isCodeNote ? note?.frontmatter?.linguagem : undefined
+  const formatName = isDrawing ? 'Desenho' : isCodeNote ? (typeof codeLang === 'string' && codeLang ? languageLabel(codeLang) : 'Código') : 'Markdown'
   // Tela cheia do desenho (cobre a área do app, sem a tela cheia do sistema). Cada nota abre fora dela.
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   // O canvas mora no shell; esta tela só diz onde ele aparece. Ao sair, o traço pendente é gravado antes.
@@ -788,7 +792,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
         </div>
       </div>
 
-      <footer className="kr-document-footer">
+      <footer className="kr-document-footer" data-attention={status === 'error' || status === 'queued' || undefined}>
         {!isDrawing && (
           <span className="kr-document-tools">
             <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
@@ -798,7 +802,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
           </span>
         )}
         <span className="kr-document-state">
-          <span className="kr-document-format">{isDrawing ? 'Excalidraw' : 'Markdown'}</span>
+          <span className="kr-document-format">{formatName}</span>
           <span className="kr-status" data-status={status} data-flash={flash?.id === noteId ? 'true' : 'false'} role="status" aria-live="polite">{status === 'error' && sourceError ? 'Propriedades a revisar' : STATUS_LABEL[status]}</span>
           {status === 'error' && !sourceError && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
         </span>

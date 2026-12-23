@@ -5,6 +5,7 @@
 
 import { EditorView } from '@codemirror/view'
 import type { EditorState, TransactionSpec } from '@codemirror/state'
+import { landOn } from './landing'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react'
 import { useDismissable } from '../../headless/overlay'
 import { Icon } from '../Icon'
@@ -34,6 +35,8 @@ export interface NoteEditorHandle {
   focus: (atEnd?: boolean) => void
   /** Rola e põe o cursor na posição (sumário). */
   jumpTo: (pos: number) => void
+  /** Rola até a posição e destaca a linha por um instante, sem mexer no cursor nem no foco (sumário). */
+  show: (pos: number) => void
   /**
    * Onde a linha da posição começa na tela (px, coordenada da janela) — para o sumário da margem saber qual título está
    * visível. Vale também para linhas fora da área desenhada (altura estimada). `null` se o editor não está montado.
@@ -317,6 +320,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 48 }) })
       v.focus()
     },
+    show: (pos) => { if (viewRef.current) landOn(viewRef.current, pos) },
     lineTop: (pos) => {
       const v = viewRef.current
       if (!v) return null

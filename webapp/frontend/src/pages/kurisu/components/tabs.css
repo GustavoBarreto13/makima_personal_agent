@@ -24,9 +24,10 @@
 .kr-tab {
   display: flex;
   position: relative;
-  flex: 0 0 clamp(124px, 21cqi, 205px);
+  /* larga enquanto há espaço; encolhe até o mínimo e só então a faixa rola */
+  flex: 0 1 205px;
   box-sizing: border-box;
-  min-inline-size: 0;
+  min-inline-size: 124px;
   block-size: 38px;
   border-start-start-radius: var(--ds-r-xs);
   border-start-end-radius: var(--ds-r-xs);
@@ -71,19 +72,16 @@
 .kr-tabs-reopen { display: grid; place-items: center; padding-inline: var(--ds-space-1); }
 
 @container kr-tabs (max-width: 680px) {
-  .kr-tab { flex-basis: 122px; }
+  .kr-tab { min-inline-size: 122px; }
 }
 
 @container kr-tabs (max-width: 390px) {
-  .kr-tab { flex-basis: 112px; }
+  .kr-tab { min-inline-size: 112px; }
 }
 
+/* dedo: a aba inteira e o fechar têm 44 px de verdade, sem área invisível por cima do vizinho */
 @media (pointer: coarse) {
-  .kr-tab-select, .kr-tabs .kr-tab-close { position: relative; }
-  .kr-tabs .kr-tab-close { inline-size: 44px; block-size: 38px; }
-  .kr-tab-select::before, .kr-tabs .kr-tab-close::before {
-    content: "";
-    position: absolute;
-    inset: -7px -1px -1px;
-  }
+  .kr-tabs { block-size: 46px; }
+  .kr-tab { block-size: 44px; }
+  .kr-tabs .kr-tab-close { inline-size: 44px; block-size: 44px; }
 }

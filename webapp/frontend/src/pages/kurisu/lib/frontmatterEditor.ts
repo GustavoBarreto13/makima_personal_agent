@@ -47,6 +47,21 @@ const decoration = StateField.define({
   ],
 })
 
+/** Com o YAML à mostra, cada linha do cabeçalho ganha cara de código. */
+const yamlLine = Decoration.line({ class: 'nb-yaml' })
+const yaml = StateField.define({
+  create: () => empty,
+  update(value, tr) {
+    const now = tr.state.field(hidden)
+    if (now === tr.startState.field(hidden, false) && !tr.docChanged) return value
+    if (now.structured || !now.end) return empty
+    const lines = []
+    for (let pos = 0; pos < now.end;) { const line = tr.state.doc.lineAt(pos); lines.push(yamlLine.range(line.from)); pos = line.to + 1 }
+    return Decoration.set(lines)
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
 function mask(end: number) {
   return end ? Decoration.set([Decoration.replace({ block: true, inclusiveStart: true, inclusiveEnd: false }).range(0, end)]) : empty
 }
@@ -54,6 +69,7 @@ function mask(end: number) {
 export const frontmatterProjection = [
   hidden,
   decoration,
+  yaml,
   search(),
   EditorState.transactionExtender.of(tr => {
     const effect = [...tr.effects].reverse().find(effect => effect.is(setSearchQuery))

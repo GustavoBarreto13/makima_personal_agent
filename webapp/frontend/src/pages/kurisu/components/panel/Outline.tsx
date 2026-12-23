@@ -51,7 +51,7 @@ export function Outline({ note, words, outline, fresh, editorRef, canvasRef, onP
     if (!hit) return
     pinned.current = i
     setActive(i)
-    editorRef.current?.jumpTo(hit.from)
+    editorRef.current?.show(hit.from)
     onPicked()
   }
   return (

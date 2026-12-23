@@ -261,6 +261,8 @@
 /* só o caminho encolhe; as pastas de cima cedem primeiro e a da nota fica legível */
 .kr-crumbs > span { display: flex; flex: 0 4 auto; min-inline-size: 1.5em; align-items: center; }
 .kr-crumbs > span:last-child { flex-shrink: 1; }
+.kr-crumbs > .kr-crumbs-more { display: none; flex: none; }
+.kr-crumbs-more button { min-inline-size: 24px; }
 .kr-crumbs i { flex: none; margin-inline: 3px; font-style: normal; }
 .kr-crumbs button { min-inline-size: 0; min-block-size: 32px; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--ds-r-xs); background: none; color: inherit; font: inherit; cursor: pointer; }
 .kr-crumbs button:hover { color: var(--ds-notebook-ink); }
@@ -276,17 +278,18 @@
   .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] .kr-actions { gap: 0; padding-inline: 0; }
   .kr-crumbs button { min-block-size: 44px; }
-  /* cabe uma pasta só: a da nota (o caminho inteiro está no Sumário, em Sobre a nota) */
-  .kr-crumbs > span:not(:last-child), .kr-crumbs i { display: none; }
-  /* o botão flutuante do app fica neste canto: contagem e aviso de erro param antes dele */
-  .kr-document-footer { grid-template-columns: auto 1fr auto; gap: var(--ds-space-2); padding-inline-end: 80px; }
+  /* cabe uma pasta só: a da nota, com reticências no lugar das de cima */
+  .kr-crumbs > span:not(:last-child, .kr-crumbs-more), .kr-crumbs > span:last-child > i { display: none; }
+  .kr-crumbs[data-depth]:not([data-depth="1"]) > .kr-crumbs-more { display: flex; }
+  .kr-document-footer { grid-template-columns: auto 1fr auto; gap: var(--ds-space-2); }
   .kr-document-state { justify-self: start; }
   .kr-document-format { display: none; }
 }
 
 /* coluna estreita: em vez de picotar o caminho inteiro, mostra as duas últimas pastas (com toque, só a da nota) */
 @container kr-document (max-width: 560px) {
-  .kr-crumbs > span:not(:nth-last-child(-n + 2)), .kr-crumbs > span:nth-last-child(2) > i { display: none; }
+  .kr-crumbs > span:not(:nth-last-child(-n + 2), .kr-crumbs-more), .kr-crumbs > span:nth-last-child(2) > i { display: none; }
+  .kr-crumbs[data-depth="many"] > .kr-crumbs-more { display: flex; }
 }
 @media (pointer: coarse) {
   .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
@@ -295,12 +298,32 @@
   .kr-document-tools :is(.ds-iconbtn, .ds-btn.ds-sm) { min-inline-size: 44px; min-block-size: 44px; }
 }
 @container kr-document (max-width: 560px) {
-  @media (pointer: coarse) { .kr-crumbs > span:not(:last-child), .kr-crumbs i { display: none; } }
+  @media (pointer: coarse) {
+    .kr-crumbs > span:not(:last-child, .kr-crumbs-more), .kr-crumbs > span:last-child > i { display: none; }
+    .kr-crumbs[data-depth]:not([data-depth="1"]) > .kr-crumbs-more { display: flex; }
+  }
 }
 @container kr-document (max-width: 480px) {
   @media (pointer: coarse) { .kr-workspace[data-kurisu-caderno] .kr-actions .kr-bar-wide { display: none; } }
 }
 
-@media (max-width: 379px) {
+/* só a tela de 320 px não comporta tudo: estrela, Desfazer e tema ficam no Mais */
+@media (max-width: 349px) {
   .kr-workspace[data-kurisu-caderno] .kr-actions .kr-bar-star { display: none; }
 }
+
+/* ── modo foco: só a folha. O rodapé volta sozinho se a gravação precisar de atenção ── */
+.kr-workspace[data-kurisu-caderno][data-focus="true"] .kr-crumbs { visibility: hidden; }
+.kr-workspace[data-kurisu-caderno][data-focus="true"] .kr-document-footer:not([data-attention]) { display: none; }
+
+/* bloco de código: os apoios invisíveis do CodeMirror em volta do cabeçalho não podem virar duas linhas a mais */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-codehead-line > .cm-widgetBuffer { position: absolute; height: 0; }
+
+/* YAML à mostra: letra e fundo de código, para não parecer texto da nota */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line.nb-yaml { padding-inline: 12px; background: var(--ds-notebook-chrome); color: var(--ds-notebook-ink); font-family: var(--ds-font-mono); font-size: 0.8em; line-height: 1.7; letter-spacing: 0; }
+
+/* destaque passageiro da seção escolhida no Sumário */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line { transition: background-color var(--ds-dur-medium) var(--ds-ease-out); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line.nb-landing { background: var(--ds-notebook-selected); }
+
+.kr-appearance-panel .ds-slider-val { color: var(--ds-notebook-accent); }

@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { Compartment, EditorState, Prec, StateEffect, StateField, Text, Transaction, type Extension, type TransactionSpec } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
+import { landingField } from './landing'
 import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
 import { toast } from '../../headless/toast'
@@ -194,6 +195,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.contentAttributes.of({ 'aria-label': 'Texto da nota', spellcheck: 'true', lang: 'pt-BR', autocapitalize: 'sentences' }),
     attachPoints,
+    landingField,
     cfg.setup?.extensions ?? [],
     EditorView.domEventHandlers({
       paste(event, view) {

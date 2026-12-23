@@ -43,8 +43,12 @@ export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, drawing,
     side.show()
   }
 
+  const parents = folder ? withAncestors(folder) : []
+
   const more: MenuItem[] = [
     ...(compact ? [
+      // No celular a nota aberta não tem o botão flutuante (ele cobria o texto e o rodapé): criar fica aqui e no explorador.
+      ...(side.isPhone ? [{ id: 'new', label: 'Nova nota', onSelect: () => void k.newNote() }] : []),
       { id: 'back', label: 'Voltar', disabled: !nav.canBack, onSelect: nav.back },
       { id: 'forward', label: 'Avançar', disabled: !nav.canForward, onSelect: nav.forward },
       ...(onPin ? [{ id: 'pin', label: star, onSelect: onPin }] : []),
@@ -60,14 +64,15 @@ export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, drawing,
       {!k.legacyNav && !focus && <IconButton icon={side.open ? 'side-close' : 'side-open'} label={side.open ? 'Ocultar o explorador' : 'Mostrar o explorador'} aria-expanded={side.open} aria-controls="ds-side" onClick={side.open ? side.hide : side.show} />}
       <IconButton className="kr-bar-wide" icon="back" label="Voltar" disabled={!nav.canBack} onClick={nav.back} />
       <IconButton className="kr-bar-wide" icon="forward" label="Avançar" disabled={!nav.canForward} onClick={nav.forward} />
-      <nav className="kr-crumbs" aria-label="Local da nota" title={folder || undefined}>
+      <nav className="kr-crumbs" data-depth={parents.length > 2 ? 'many' : parents.length} aria-label="Local da nota" title={folder || undefined}>
+        {parents.length > 1 && <span className="kr-crumbs-more"><button type="button" title={parents.at(-2)} aria-label={`Pastas acima: ${parents.slice(0, -1).map((p) => p.split('/').at(-1)).join(', ')}`} onClick={() => reveal(parents.at(-2)!)}>…</button></span>}
         {folder !== null && (folder ? withAncestors(folder) : ['']).map((path, i) => (
           <span key={path}>{i > 0 && <i aria-hidden="true">/</i>}<button type="button" title={path || 'Raiz'} onClick={() => reveal(path)}>{path.split('/').at(-1) || 'Raiz'}</button></span>
         ))}
       </nav>
       {onPin && <IconButton className="kr-bar-star" icon="star" label={star} aria-pressed={!!pinned} onClick={onPin} />}
       <IconButton className="kr-bar-star" icon="undo" label="Desfazer ações recentes" onClick={k.openUndo} />
-      <IconButton className="kr-bar-wide" icon={resolved === 'dark' ? 'moon' : 'sun'} label="Alternar tema claro e escuro" onClick={toggleTheme} />
+      <IconButton className="kr-bar-star" icon={resolved === 'dark' ? 'moon' : 'sun'} label="Alternar tema claro e escuro" onClick={toggleTheme} />
       {drawing && <IconButton icon={drawing.full ? 'zen-exit' : 'pen'} label={drawing.full ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawing.full} onClick={drawing.toggle} />}
       {panel && <IconButton id={PANEL_TOGGLE} className="kr-bar-panel" icon="detail-panel" label={panel.open ? 'Ocultar as ferramentas da nota' : 'Mostrar as ferramentas da nota'} aria-expanded={panel.open} aria-controls="kr-panel" onClick={panel.toggle} />}
       {/* No foco este botão é o caminho visível de volta: a lateral, as abas e o topo somem junto. */}

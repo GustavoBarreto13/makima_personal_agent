@@ -118,8 +118,6 @@
   .kr-properties .kr-properties-field, .kr-properties :is(.kr-properties-reorder, .kr-properties-remove) { block-size: 44px; }
   .kr-properties textarea.kr-properties-field { block-size: auto; padding-block: 12px; }
   .kr-properties-header .ds-iconbtn { min-inline-size: 44px; }
-  /* a área de toque avança na margem da página, sem cobrir o valor */
-  .kr-properties :is(.kr-properties-reorder, .kr-properties-remove) { position: relative; }
-  .kr-properties .kr-properties-reorder::before { content: ''; position: absolute; inset: -1px -13px -1px -17px; }
-  .kr-properties .kr-properties-remove::before { content: ''; position: absolute; inset: -1px -17px -1px -7px; }
+  /* a alça e o remover têm 44 px e avançam na margem da página: o texto do campo continua alinhado */
+  .kr-properties-row { grid-template-columns: 44px minmax(64px, 30%) minmax(0, 1fr) 44px; gap: 0; margin-inline: -14px; }
 }
