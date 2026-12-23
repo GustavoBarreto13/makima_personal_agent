@@ -1,5 +1,6 @@
 // Nota de desenho: o desenho do Excalidraw guardado como Markdown, no formato do plugin Excalidraw do Obsidian
-// (sem compressão), para a mesma nota abrir lá. Motor PURO (sem React, sem Excalidraw): só lê e escreve texto.
+// para a mesma nota abrir lá. O nosso nasce em JSON puro; o que o plugin compactou (```compressed-json) é lido e
+// regravado compactado. Motor PURO (sem React, sem Excalidraw): só lê e escreve texto.
 //
 //   ---
 //   excalidraw-plugin: parsed
@@ -14,6 +15,8 @@
 //   {"type":"excalidraw", ...}  ← o desenho, numa linha só (o espelho Git junta por linha: uma linha = um bloco)
 //   ```
 //   %%
+
+import { compressToBase64, decompressFromBase64 } from 'lz-string'
 
 export interface DrawingData {
   type: 'excalidraw'
@@ -40,14 +43,25 @@ export function isDrawingNote(md: string): boolean {
   return !!m && /^\s*tipo:\s*desenho\s*$/m.test(m[1])
 }
 
-/** Lê o desenho da nota. `null` se não há JSON legível (nota nova, formato comprimido do plugin ou JSON quebrado). */
+/** Bloco do desenho no texto: a cerca de abertura, o conteúdo e a de fechamento. */
+const FENCE = /(```(?:compressed-)?json[ \t]*\r?\n)([\s\S]*?)(\r?\n```)/
+/** Onde procurar o bloco: a partir de "## Drawing", para um exemplo de JSON escrito antes não ser confundido com ele. */
+const drawingAt = (md: string) => Math.max(0, md.search(/^## Drawing[ \t]*\r?$/m))
+const isCompressed = (open: string) => open.startsWith('```compressed-')
+
+/** O plugin compacta com LZString em base64 e quebra em pedaços de 256 letras separados por uma linha vazia. */
+function compress(json: string, eol: string): string {
+  return (compressToBase64(json).match(/.{1,256}/g) ?? []).join(eol + eol)
+}
+
+/** Lê o desenho da nota. `null` se não há desenho legível (nota nova ou conteúdo quebrado). */
 export function parseDrawing(md: string): DrawingData | null {
-  const m = /```json[ \t]*\r?\n([\s\S]*?)\r?\n```/.exec(md ?? '')
+  const m = FENCE.exec((md ?? '').slice(drawingAt(md ?? '')))
   if (!m) return null
   try {
-    const data = JSON.parse(m[1]) as Partial<DrawingData>
+    const data = JSON.parse(isCompressed(m[1]) ? decompressFromBase64(m[2].replace(/\s+/g, '')) : m[2]) as Partial<DrawingData> | null
     if (!data || !Array.isArray(data.elements)) return null
-    return { type: 'excalidraw', version: data.version ?? 2, source: data.source ?? 'makima', elements: data.elements as DrawingElement[], appState: data.appState ?? {}, files: data.files ?? {} }
+    return { ...data, type: 'excalidraw', version: data.version ?? 2, source: data.source ?? 'makima', elements: data.elements as DrawingElement[], appState: data.appState ?? {}, files: data.files ?? {} }
   } catch {
     return null
   }
@@ -58,7 +72,7 @@ export function textElements(elements: DrawingElement[]): string[] {
   return elements.filter((e) => e.type === 'text' && !e.isDeleted && (e.text ?? '').trim()).map((e) => `${(e.text ?? '').replace(/\r?\n/g, ' ').trim()} ^${e.id}`)
 }
 
-/** O texto tem um desenho que não sabemos ler (comprimido pelo plugin ou JSON quebrado)? Abrir em branco o apagaria. */
+/** O texto tem um desenho que não sabemos ler (compactação ou JSON quebrado)? Abrir em branco o apagaria. */
 export function isUnreadableDrawing(md: string): boolean {
   return parseDrawing(md) === null && (/```(?:compressed-)?json/.test(md ?? '') || /^## Drawing/m.test(md ?? ''))
 }
@@ -80,7 +94,7 @@ export function buildDrawing(data: DrawingData, title = '', base = '', embedded:
   // Só o que importa do estado da tela: o resto (zoom, seleção) mudaria o arquivo a cada clique sem mudar o desenho.
   const own = parseDrawing(base)
   const appState = { ...own?.appState, viewBackgroundColor: data.appState.viewBackgroundColor ?? 'transparent', gridSize: data.appState.gridSize ?? null }
-  const json = JSON.stringify({ type: 'excalidraw', version: data.version, source: data.source, elements, appState, files: own?.files ?? {} })
+  const json = JSON.stringify({ ...own, type: 'excalidraw', version: data.version, source: data.source, elements, appState, files: own?.files ?? {} })
   const texts = textElements(elements)
   if (own) return patchDrawing(base, json, texts, embedded)
   // Nota sem desenho ainda: o que já está escrito nela fica acima dos dados.
@@ -111,7 +125,8 @@ const embeddedSection = (embedded: Record<string, string>) => {
 function patchDrawing(base: string, json: string, texts: string[], embedded: Record<string, string>): string {
   const eol = base.includes('\r\n') ? '\r\n' : '\n'
   // Funções no lugar do texto novo: um `$` do desenho não pode ser lido como comando do replace.
-  let out = base.replace(/(```json[ \t]*\r?\n)[\s\S]*?(\r?\n```)/, (_m, open: string, close: string) => open + json + close)
+  const at = drawingAt(base)
+  let out = base.slice(0, at) + base.slice(at).replace(FENCE, (_m, open: string, _old: string, close: string) => open + (isCompressed(open) ? compress(json, eol) : json) + close)
   const known = embeddedFiles(base)
   const fresh = Object.fromEntries(Object.entries(embedded).filter(([id]) => !(id in known)))
   const list = [...texts, ''].join(eol) + eol

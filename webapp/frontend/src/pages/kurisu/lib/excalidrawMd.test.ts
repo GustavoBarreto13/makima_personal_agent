@@ -1,4 +1,5 @@
 // Testes do formato da nota de desenho (puro): escrever, ler de volta e o que NÃO entra no arquivo.
+import { compressToBase64 } from 'lz-string'
 import { describe, expect, it } from 'vitest'
 import { buildDrawing, drawingTitle, embeddedFiles, emptyDrawing, isDrawingNote, isUnreadableDrawing, parseDrawing, textElements } from './excalidrawMd'
 
@@ -77,6 +78,34 @@ describe('gravar por cima do que já existia', () => {
   it('texto de uma nota que ainda não tinha desenho é preservado', () => {
     const out = buildDrawing(emptyDrawing(), '', '---\ntipo: desenho\n---\n# Meu\n\nanotação\n')
     expect(out.startsWith('---\ntipo: desenho\n---\n# Meu\n\nanotação\n\n# Excalidraw Data')).toBe(true)
+  })
+
+  describe('desenho compactado pelo plugin', () => {
+    const scene = { type: 'excalidraw', version: 2, source: 'https://github.com/zsviczian/obsidian-excalidraw-plugin', extra: { a: 1 },
+      elements: Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, type: i ? 'rectangle' : 'text', text: 'Olá, ação 🎨', x: i * 1.5, customData: { nivel: i } })), appState: { theme: 'light', gridSize: 20 }, files: {} }
+    const packed = compressToBase64(JSON.stringify(scene, null, '\t')).match(/.{1,256}/g)!
+
+    it.each(['\n', '\r\n'])('abre, regrava no mesmo formato e devolve a mesma cena (quebra %j)', (eol) => {
+      const base = plugin.replaceAll('\n', eol).replace(/```json[\s\S]*?```/, () => ['```compressed-json', packed.join(eol + eol), '```'].join(eol))
+      expect(isUnreadableDrawing(base)).toBe(false)
+      expect(parseDrawing(base)).toEqual(scene)
+      const out = buildDrawing(parseDrawing(base)!, '', base, embeddedFiles(base))
+      expect(parseDrawing(out)).toEqual({ ...scene, appState: { ...scene.appState, viewBackgroundColor: 'transparent' } })
+      const body = /```compressed-json\r?\n([\s\S]*?)\r?\n```/.exec(out)![1].split(eol + eol)
+      expect(body.length).toBeGreaterThan(1)
+      expect(body.slice(0, -1).every((part) => part.length === 256)).toBe(true)
+      // fora do bloco e da lista de textos, nada muda
+      const strip = (t: string) => t.replace(/```compressed-json[\s\S]*?```/, 'BLOCO').replace(/(## Text Elements\r?\n)[\s\S]*?(?=^(?:%%|## ))/m, '$1')
+      expect(strip(out)).toBe(strip(base))
+      expect(buildDrawing(parseDrawing(out)!, '', out, embeddedFiles(out))).toBe(out)
+    })
+
+    it('exemplo de JSON escrito antes do desenho não é tocado', () => {
+      const base = `---\ntipo: desenho\n---\n\`\`\`json\n{"a":1}\n\`\`\`\n\n# Excalidraw Data\n\n%%\n## Drawing\n\`\`\`compressed-json\n${packed.join('\n\n')}\n\`\`\`\n%%\n`
+      const out = buildDrawing(parseDrawing(base)!, '', base)
+      expect(out).toContain('```json\n{"a":1}\n```')
+      expect(parseDrawing(out)!.elements).toHaveLength(40)
+    })
   })
 
   it('reconhece o desenho que não sabe ler', () => {
