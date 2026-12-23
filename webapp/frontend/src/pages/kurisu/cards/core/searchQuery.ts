@@ -1,4 +1,4 @@
-// Busca no estilo do Anki: conferir antes de enviar, sugerir e trocar filtros. Quem interpreta é o servidor
+// Busca no estilo do Anki: conferir antes de enviar, sugerir e juntar aos filtros da tela. Quem interpreta é o servidor
 // (agents/kurisu/cards/browser.py); aqui só espelhamos a divisão em pedaços.
 
 const MAX = 1000
@@ -49,7 +49,7 @@ export function problem(query: string): string | undefined {
   const starts = (kind?: Kind) => kind === 'term' || kind === '(' || kind === '-'
   const cut = pieces.some(({ kind, from, to }, i) => {
     if (kind === ')') return false
-    if (kind === 'term') return /^(deck|tag|is|flag|prop|added|rated):$|^prop:[a-z]*[<>=!]*$/i.test(query.slice(from, to))
+    if (kind === 'term') return /^(deck|tag|is|flag|note|card|prop|added|rated):$|^prop:[a-z]*[<>=!]*$/i.test(query.slice(from, to))
     const joins = kind === 'or' || kind === 'and'
     return !starts(pieces[i + 1]?.kind) || (joins && !(i && (pieces[i - 1].kind === 'term' || pieces[i - 1].kind === ')')))
   })
@@ -63,39 +63,24 @@ export function term(key: string, value: string) {
 }
 /** Um baralho exato, com os filhos. Vai pelo id: o servidor não diferencia maiúsculas nos nomes, e "Inglês" pegaria "inglês". */
 export const deckTerm = (id: number) => 'did:' + id
-/** Texto digitado por quem não conhece os filtros: cada palavra vale como texto, mesmo com `:`, `-` ou `or`. */
-export const words = (text: string) => text.split(/\s+/).filter(Boolean).map(word => `"${word.replace(/[\\*_":]/g, '\\$&')}"`).join(' ')
 const plain = (raw: string) => raw.replace(/\\(.)|"/g, '$1')
 
-/** Filtros soltos da busca, os que a tela liga e desliga. Dentro de parênteses, com `-` ou ao lado de um OR são texto da pessoa. */
-function loose(query: string, key: string) {
-  const { pieces } = scan(query)
-  if (pieces.some(p => p.kind === 'or' && !p.depth)) return []
-  return pieces.filter((p, i) => p.kind === 'term' && !p.depth && !p.negated && pieces[i - 1]?.kind !== 'and' && pieces[i + 1]?.kind !== 'and'
-    && query.slice(p.from, p.to).toLowerCase().startsWith(key + ':'))
-}
-export function valueOf(query: string, key: string): string | undefined {
-  const found = loose(query, key)[0]
-  return found && plain(query.slice(found.from + key.length + 1, found.to))
-}
-/** Troca o filtro `key` por `value`, ou só o tira. */
-export function setTerm(query: string, key: string, value?: string): string {
-  let rest = query
-  for (const { from, to } of loose(query, key).reverse()) rest = rest.slice(0, from) + rest.slice(to)
-  rest = rest === query ? query.trim() : rest.replace(/ {2,}/g, ' ').trim()
-  if (value === undefined) return rest
-  const either = scan(rest).pieces.some(p => p.kind === 'or' && !p.depth)
-  return [either ? `(${rest})` : rest, term(key, value)].filter(Boolean).join(' ')
+/** Junta o baralho, os filtros da árvore e o que a pessoa escreveu. Um OR escrito fica entre parênteses, para não escapar dos filtros. */
+export function combine(parts: readonly string[], typed: string): string {
+  const fixed = parts.filter(Boolean)
+  const text = typed.trim()
+  const either = scan(text).pieces.some(p => p.kind === 'or' && !p.depth)
+  return [...fixed, fixed.length && either ? `(${text})` : text].filter(Boolean).join(' ')
 }
 
 export const STATES: [value: string, label: string][] = [['due', 'Para hoje'], ['new', 'Novos'], ['learn', 'Aprendendo'], ['review', 'Em revisão'], ['suspended', 'Suspensos'], ['buried', 'Enterrados']]
-const KEYS: [insert: string, label: string][] = [['deck:', 'Baralho'], ['tag:', 'Etiqueta'], ['is:', 'Estado'], ['flag:', 'Bandeira'],
+const KEYS: [insert: string, label: string][] = [['deck:', 'Baralho'], ['tag:', 'Etiqueta'], ['is:', 'Estado'], ['card:', 'Tipo de card'], ['note:', 'Tipo de nota'], ['flag:', 'Bandeira'],
   ['prop:lapses>=', 'Esquecidos ao menos N vezes'], ['added:', 'Criados nos últimos N dias'], ['rated:', 'Respondidos nos últimos N dias']]
-const SHOWN = 6
+const SHOWN = 8
 
 export interface Suggestions { from: number; to: number; options: { insert: string; label: string }[] }
 /** O que pode completar o termo onde está o cursor, e o trecho que ele substitui. */
-export function suggest(query: string, caret: number, known: { decks: readonly string[]; tags: readonly string[] }): Suggestions {
+export function suggest(query: string, caret: number, known: { decks: readonly string[]; tags: readonly string[]; types?: readonly string[]; cards?: readonly string[] }): Suggestions {
   const piece = scan(query).pieces.find(p => p.kind === 'term' && p.from < caret && caret <= p.to)
   if (!piece) {
     const free = !caret || /[\s(-]/.test(query[caret - 1])
@@ -107,7 +92,7 @@ export function suggest(query: string, caret: number, known: { decks: readonly s
   if (cut < 0) return { from, to, options: KEYS.filter(([key]) => key.startsWith(typed)).map(([insert, label]) => ({ insert, label })) }
   const [key, value] = [typed.slice(0, cut), typed.slice(cut + 1)]
   const names = (list: readonly string[]) => list.map(name => [name, name.split('::').join(' / ')] as const)
-  const values = key === 'deck' ? names(known.decks) : key === 'tag' ? names(known.tags) : key === 'is' ? STATES
+  const values = key === 'deck' ? names(known.decks) : key === 'tag' ? names(known.tags) : key === 'is' ? STATES : key === 'note' ? names(known.types ?? []) : key === 'card' ? names(known.cards ?? [])
     : key === 'flag' ? Array.from({ length: 7 }, (_, i) => [String(i + 1), 'Bandeira ' + (i + 1)] as const) : []
   return { from, to, options: values.filter(([name, label]) => name.toLowerCase().includes(value) || (key === 'is' && label.toLowerCase().startsWith(value)))
     .slice(0, SHOWN).map(([name, label]) => ({ insert: term(key, name) + ' ', label })) }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Page, Select, TagInput, Textarea, toast, useBreakpoint, useHotkeys, usePrefs } from '../../../design'
 import { ApiError } from '../../../lib/api'
@@ -12,6 +12,7 @@ import { OcclusionEditor } from './OcclusionEditor'
 import { equal, readDraft, writeDraft, type Draft, type Form } from './drafts'
 import { forgetMedia, isFinal, offerUndo, onUndone, type Pin } from './undo'
 import { UndoButton } from './UndoButton'
+import { useKept } from './useKept'
 import { useFieldMedia } from './useFieldMedia'
 import { shelveWith } from './uploads'
 import { saveNote, type Pending } from './noteWrites'
@@ -62,12 +63,22 @@ function explain(err: unknown) {
   return (plain ? 'Não foi possível concluir.' : err.message) + keep
 }
 
+/** Editor ao lado da tabela de cards: salvar não fecha, e tudo que a nota tem já aparece aberto. */
+export interface PanelMode {
+  onClose: () => void
+  /** Algo foi gravado: a tabela atualiza. */
+  onChanged: () => void
+  tools?: ReactNode // trocar de card
+  info?: ReactNode // dados de estudo do card
+}
+
 /** Editor de notas: `/kurisu/cards/novo`, `/kurisu/cards/nota/:id` e por cima da revisão (`?editar=<id>`). */
-export default function NoteEditorScreen({ noteId, onOpenNote }: { noteId?: number; onOpenNote?: (id: number) => void }) {
+export default function NoteEditorScreen({ noteId, ord, panel, onOpenNote }: { noteId?: number; ord?: number; panel?: PanelMode; onOpenNote?: (id: number) => void }) {
   const navigate = useNavigate()
   const location = useLocation()
   // Volta para onde a pessoa estava; em um link aberto direto não há para onde voltar.
   const close = () => {
+    if (panel) return panel.onClose()
     if (location.key !== 'default') navigate(-1)
     else navigate(noteId && location.search ? location.pathname : '/kurisu/cards', { replace: true })
   }
@@ -81,29 +92,42 @@ export default function NoteEditorScreen({ noteId, onOpenNote }: { noteId?: numb
       noteId ? cardsApi.note(noteId).then(r => r.note).catch(err => { if (err instanceof ApiError && err.status === 404) return null; throw err }) : undefined])
     return { decks: decks.filter(d => !d.is_filtered), types: notetypes, note, stamp: crypto.randomUUID() }
   }, [noteId, reloads])
-  const data = state.status === 'ok' ? state.data : undefined
+  // No painel, uma recarga que falha não tira da tela o que a pessoa está editando.
+  const kept = useKept(state, !!panel)
+  const data = state.status === 'ok' ? state.data : panel ? kept : undefined
   const back = <Button variant="primary" onClick={close}>Voltar</Button>
-  return <Page className="kc-editor">
-    <div className="kc-row">
-      <Button icon="left" variant="ghost" onClick={close}>Voltar</Button>
-      <UndoButton hotkey />
-    </div>
-    {state.status === 'loading' && <LoadingState variant="stat" count={2} />}
-    {state.status === 'error' && <ErrorState title="Não foi possível abrir o editor" onRetry={retry} />}
+  const refresh = () => { setReloads(n => n + 1); panel?.onChanged() }
+  const content = <>
+    {!data && state.status === 'loading' && <LoadingState variant="stat" count={2} />}
+    {!data && state.status === 'error' && <ErrorState title="Não foi possível abrir o editor" onRetry={retry} />}
     {data && (data.note === null
       ? <EmptyState icon="cards" title="Esta nota não está mais aqui" hint="Ela pode ter sido apagada em outra tela." action={back} />
       : !data.decks.length || !data.types.length
         ? <EmptyState icon="cards" title="Falta um baralho" hint="Importe um arquivo do Anki em Baralhos. Depois você cria cards aqui." action={back} />
         : (data.note ? data.note.occlusion?.image_field : params.get('tipo') === 'oclusao')
-          ? <OcclusionEditor key={data.stamp} decks={data.decks} note={data.note} close={close} reload={() => setReloads(n => n + 1)} onText={() => setOcclusion(false)} />
-        : <Editor key={data.stamp} {...data} note={data.note} close={close} reload={() => setReloads(n => n + 1)} onOcclusion={() => setOcclusion(true)}
+          ? <OcclusionEditor key={data.stamp} decks={data.decks} note={data.note} close={panel ? refresh : close} reload={() => setReloads(n => n + 1)} onText={() => setOcclusion(false)} />
+        : <Editor key={data.stamp} {...data} note={data.note} ord={ord} panel={panel} close={close} reload={() => setReloads(n => n + 1)} onOcclusion={() => setOcclusion(true)}
             openNote={onOpenNote ?? (id => navigate('/kurisu/cards/nota/' + id))} />)}
+  </>
+  if (panel) return <section className="kc-panel" tabIndex={-1} aria-label="Card aberto">
+    <div className="kc-panelhead">{panel.tools}<IconButton icon="close" label="Fechar o card" onClick={panel.onClose} /></div>
+    {content}
+    {panel.info}
+  </section>
+  return <Page className="kc-editor">
+    <div className="kc-row">
+      <Button icon="left" variant="ghost" onClick={close}>Voltar</Button>
+      <UndoButton hotkey />
+    </div>
+    {content}
   </Page>
 }
 
-function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusion }: {
-  decks: Deck[]; types: NoteType[]; note?: Note; close: () => void; reload: () => void; openNote: (id: number) => void; onOcclusion: () => void
+function Editor({ decks, types: loaded, note: opened, ord, panel, close, reload, openNote, onOcclusion }: {
+  decks: Deck[]; types: NoteType[]; note?: Note; ord?: number; panel?: PanelMode; close: () => void; reload: () => void; openNote: (id: number) => void; onOcclusion: () => void
 }) {
+  // No painel a nota continua aberta depois de salvar: a versão nova entra aqui, e o próximo salvamento parte dela.
+  const [note, setNote] = useState(opened)
   const [prefs, setPrefs] = usePrefs('kurisu.cards.editor', { typeId: 0, deckId: 0 })
   const [types, setTypes] = useState(loaded)
   const find = (id: number) => types.find(t => t.id === id)
@@ -171,6 +195,12 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
+  // Trocar de card com texto por salvar não perde nada: ele fica guardado, e a pessoa fica sabendo.
+  const unsaved = useRef(false)
+  const sheet = useRef<HTMLFormElement>(null)
+  useEffect(() => { unsaved.current = !!panel && dirty })
+  useEffect(() => () => { if (unsaved.current) toast('O que você não salvou ficou guardado naquele card.') }, [])
+
   const focusFirst = useCallback((list: NoteType | undefined) => {
     const name = list?.fields.find(f => !f.sticky)?.name ?? list?.fields[0]?.name
     if (name) areas.current.get(name)?.focus()
@@ -206,14 +236,20 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
     if (media.failed.length) return unsent()
     const target = { notetype_id: type.id, deck_id: form.deckId, fields: html, tags: form.tags }
     if (note) return void exclusive('save', async () => {
-      const { revisions, notices } = await saveNote(target, note, pending, setPending)
+      const { note: fresh, revisions, notices } = await saveNote(target, note, pending, setPending)
       setPending(none)
       setSaved(form)
       writeDraft(note.id)
       forgetMedia(note.id)
       if (revisions.length) offerUndo({ kind: 'update', text: ['Nota atualizada.', ...notices].join(' '), noteId: note.id, revisions })
       else toast(['A nota já estava assim.', ...notices].join(' '))
-      if (alive.current) close()
+      if (!alive.current) return
+      if (!panel) return close()
+      setNote(fresh)
+      panel.onChanged()
+      // O botão Salvar desativa e soltaria o foco: ele vai para o painel, onde as setas já trocam de card.
+      const now = document.activeElement
+      if (!now || now === document.body || now.closest('.kc-save')) sheet.current?.closest<HTMLElement>('.kc-panel')?.focus({ preventScroll: true })
     })
     if (!cardOrds(type, html).length) {
       setError(type.kind === 'standard' ? `Escreva em “${type.fields[0].name}” para criar o card.` : 'Selecione um trecho do texto e toque em Criar lacuna.')
@@ -239,6 +275,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
     void exclusive('delete', async () => {
       const { revision_id } = await cardsApi.deleteNote(note.id)
       offerUndo({ kind: 'delete', text: 'Nota apagada.', noteId: note.id, revisions: [revision_id] })
+      panel?.onChanged()
       if (alive.current) close()
     })
   }
@@ -319,11 +356,13 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
     </div>
     <MediaList field={name} text={form.fields[name] ?? ''} disabled={!!busy} media={media} onRemove={item => removeMedia(name, item)} />
   </div>
-  const extra = type.fields.slice(SHOWN_FIELDS)
+  const shown = panel ? type.fields.length : SHOWN_FIELDS
+  const extra = type.fields.slice(shown)
   const used = extra.filter(f => form.fields[f.name]?.trim()).length
+  const tagsField = <Field label="Etiquetas" hint="Use :: para criar níveis, como JLPT::N5.">{control => <TagInput id={control.id} keepCase value={form.tags} onChange={tags => change({ tags })} />}</Field>
   return <div className="kc-write">
-    <form className="kc-glass kc-form" aria-label={note ? 'Editar nota' : 'Novo card'} onSubmit={e => { e.preventDefault(); save() }}>
-      <h2>{note ? 'Editar nota' : 'Novo card'}</h2>
+    <form ref={sheet} className="kc-glass kc-form" aria-label={note ? 'Editar nota' : 'Novo card'} onSubmit={e => { e.preventDefault(); save() }}>
+      {!panel && <h2>{note ? 'Editar nota' : 'Novo card'}</h2>}
       <div className="kc-choices">
         {!note && <Field label="Tipo de nota">{control => <Select {...control} value={form.typeId} disabled={!!busy}
           onChange={e => { if (e.target.value === 'occlusion') return onOcclusion(); const to = find(+e.target.value); if (to) change({ typeId: to.id, fields: carryFields(type, to, form.fields) }) }}>
@@ -335,7 +374,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
           {decks.map(d => <option key={d.id} value={d.id}>{deckLabel(d.name)}</option>)}
         </Select>}</Field>
       </div>
-      {type.fields.slice(0, SHOWN_FIELDS).map(row)}
+      {type.fields.slice(0, shown).map(row)}
       {/* O botão não rouba o foco: a seleção do texto continua valendo no toque. */}
       {type.kind === 'cloze' && <Button className="kc-cloze" icon="add" kbd="Ctrl+Shift+C" disabled={saving} onMouseDown={e => e.preventDefault()} onClick={addCloze}>Criar lacuna</Button>}
       {clash.length > 0 && dirty && <div className="kc-same" role="status">
@@ -348,9 +387,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
         <Button size="sm" onClick={() => openNote(duplicates[0].note_id)}>Abrir a existente</Button>
       </div>}</div>
       {extra.length > 0 && <details className="kc-more"><summary>Mais campos ({extra.length}){used > 0 && ` · ${used} em uso`}</summary>{extra.map(row)}</details>}
-      <details className="kc-more"><summary>Etiquetas{form.tags.length > 0 && ` (${form.tags.length})`}</summary>
-        <Field label="Etiquetas" hint="Use :: para criar níveis, como JLPT::N5.">{control => <TagInput id={control.id} keepCase value={form.tags} onChange={tags => change({ tags })} />}</Field>
-      </details>
+      {panel ? tagsField : <details className="kc-more"><summary>Etiquetas{form.tags.length > 0 && ` (${form.tags.length})`}</summary>{tagsField}</details>}
       {error && <div className="kc-same" role="alert"><Icon name="info" size={16} /><p>{error}</p>
         {conflict && <Button size="sm" icon="refresh" onClick={reload}>Recarregar nota</Button>}</div>}
       <div className="kc-save">
@@ -362,7 +399,7 @@ function Editor({ decks, types: loaded, note, close, reload, openNote, onOcclusi
     </form>
     <details className="kc-glass kc-look" key={String(wide)} open={wide || undefined}>
       <summary>Prévia</summary>
-      <NotePreview type={type} fields={html} kurisuNotes={note?.kurisu_notes ?? null} />
+      <NotePreview start={ord} type={type} fields={html} kurisuNotes={note?.kurisu_notes ?? null} />
     </details>
   </div>
 }

@@ -142,16 +142,44 @@ export interface Proposal {
 export interface ProposalItem { revision_id: number; note_id: number | null; notetype_id: number | null; titulo: string; mudancas: Change[] }
 export type ProposalAction = 'apply' | 'undo' | 'reject' | 'reopen'
 export type BrowserMode = 'cards' | 'notes'
-export type BrowserSort = 'sort_field' | 'created' | 'due' | 'lapses' | 'difficulty' | 'deck'
+export type BrowserSort = 'sort_field' | 'created' | 'updated' | 'due' | 'interval' | 'reps' | 'lapses' | 'difficulty' | 'stability' | 'deck'
+  | 'card_type' | 'notetype' | 'retrievability' // estas três só valem no modo Cards
 export interface BrowserQuery { q: string; mode: BrowserMode; sort: BrowserSort; order: 'asc' | 'desc' }
 interface FoundNote { note_id: number; sort_field: string; tags: string[]; notetype_name: string }
-export interface CardRow extends FoundNote { card_id: number; template_ord: number; deck_id: number; deck_name: string; queue: string; due_at: string | null; flag: number; lapses: number }
+export interface CardRow extends FoundNote {
+  card_id: number; template_ord: number; deck_id: number; deck_name: string; queue: string; due_at: string | null; flag: number; lapses: number; reps: number
+  front: string // texto simples, até 300 letras; só com mídia vem "(imagem)" ou "(áudio)"
+  back: string
+  card_type: string // nome do card no tipo de nota, como "Hiragana"
+  kind: 'new' | 'learn' | 'day_learn' | 'review' // fila de verdade, mesmo com o card desativado
+  due_order: number // o N de "Novo #N"
+  interval_days: number
+  stability: number | null
+  difficulty: number | null
+  retrievability: number | null // chance de lembrar agora, de 0 a 1
+  created_at: string
+  updated_at: string
+}
+/** Um item da árvore de filtros. `query` já vem pronta: escopo + ' ' + query acha exatamente `count` cards. */
+export interface Facet { query: string; count: number }
+export interface Facets {
+  total: number
+  today: (Facet & { key: string })[]
+  flags: (Facet & { flag: number })[]
+  states: (Facet & { key: string })[]
+  decks: (Facet & { id: number; name: string; parent_id: number | null; is_filtered: boolean })[]
+  notetypes: (Facet & { name: string; cards: (Facet & { name: string })[] })[]
+  tags: (Facet & { name: string })[]
+  untagged: Facet | null
+}
 /** `card_ids` e `deck_names` contam só os cards que bateram com a busca. */
 export interface NoteRow extends FoundNote { card_count: number; card_ids: number[]; deck_names: string[] }
 export type Row = CardRow | NoteRow
 /** Ações de card em `note_ids` valem para todos os cards das notas; `tags` vale sempre para a nota inteira. */
 export type BulkTarget = { card_ids: number[]; note_ids?: undefined } | { note_ids: number[]; card_ids?: undefined }
-export type BulkAction = { action: 'move_deck'; deck_id: number } | { action: 'tags'; add?: string[]; remove?: string[] } | { action: 'suspend'; suspended: boolean }
+export type BulkAction = { action: 'move_deck'; deck_id: number }
+  | { action: 'move_deck'; new_deck_name: string; parent_id: number } // cria o subbaralho e move de uma vez
+  | { action: 'tags'; add?: string[]; remove?: string[] } | { action: 'suspend'; suspended: boolean }
   | { action: 'set_flag'; flag: number } | { action: 'delete' } | { action: 'forget' }
 export type BulkBody = BulkTarget & BulkAction & { approved: boolean; client_op_id?: string }
 export type Shortcut = 'forgotten' | 'tag' | 'extra_new'
@@ -283,11 +311,14 @@ export const cardsApi = {
     api.get<{ total: number; rows: Row[] }>(found(query, { limit: String(limit), offset: String(offset) })),
   // Até 50 mil ids: `total` pode ser maior.
   browserIds: (query: BrowserQuery) => api.get<{ total: number; ids: number[] }>(found(query, { ids_only: 'true' })),
+  /** Contagens da árvore de filtros no escopo inteiro, não só nas linhas carregadas. */
+  facets: (scope: string) => api.get<Facets>(root + '/browser/facets?' + new URLSearchParams({ q: scope })),
   // Só conta o que seria afetado; nada é gravado. Apagar alcança a nota inteira, por isso tem conta própria.
   bulkReach: (target: BulkTarget, whole: boolean) => cardsApi.bulk({ ...target, ...(whole ? { action: 'delete' } : { action: 'suspend', suspended: true }), approved: false }) as Promise<{ cards: number; notes: number }>,
   // Aprovada, devolve revision_id (null: nada mudou). Repetir o mesmo client_op_id não aplica duas vezes.
-  bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; changed_cards?: number; avisos?: string[] }> => api.post(root + '/browser/bulk', body),
-  undoBulk: (revision_id: number) => api.post(root + '/browser/bulk/undo', { revision_id }),
+  bulk: (body: BulkBody): Promise<{ cards?: number; notes?: number; revision_id?: number | null; changed_cards?: number; avisos?: string[]; created_deck?: { id: number; name: string } }> => api.post(root + '/browser/bulk', body),
+  // `deck_removed` false: os cards voltaram, mas o subbaralho criado ficou, porque já tem outra coisa nele.
+  undoBulk: (revision_id: number) => api.post<{ deck_removed?: boolean } | undefined>(root + '/browser/bulk/undo', { revision_id }),
   stats: (deckId?: number) => api.get<CardsStats>(root + '/stats' + (deckId ? '?deck_id=' + deckId : '')),
   // `missing`: quantas mídias citadas o servidor não encontrou.
   exportFile: async (request: ExportRequest, signal: AbortSignal) => {

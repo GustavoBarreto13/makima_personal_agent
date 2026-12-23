@@ -1,4 +1,4 @@
-.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-stats,.kc-list {
+.kc-review,.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-stats {
   --ds-accent:var(--ds-star-deep);
   --ds-accent-deep:var(--ds-star-deep);
   color:var(--ds-ink-1);
@@ -144,29 +144,112 @@
 .kc-occlusion .kc-save:has([role=alert]) {position:static}
 /* ── navegador de cards ── */
 .kc-browser.ds-page {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr);align-content:start}
-.kc-browser h2 {font-size:var(--ds-text-xl);margin:0}
-.kc-find {position:relative}
+.kc-browser h2 {flex:1 1 10rem;min-width:0;font-size:var(--ds-text-xl);margin:0}
+.kc-browser p {margin:0}
+/* Tela larga: a página não rola. Filtros, tabela e card aberto rolam cada um por si, e nada cobre as linhas. */
+.kc-browser.ds-fill {width:100%;display:flex;flex-direction:column;padding:var(--ds-space-4) var(--ds-space-5)}
+.kc-browser.ds-fill>* {flex:none}
+.kc-browser.ds-fill>.kc-panes {flex:1}
+/* Recebem o foco só pelo código, depois de uma ação: a linha ou o botão seguinte já mostra o contorno. */
+.kc-main:focus,.kc-panel:focus {outline:none}
+.kc-panes {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr);min-height:0}
+.ds-fill .kc-panes {grid-template-rows:minmax(0,1fr)}
+.kc-panes[data-tree=true] {grid-template-columns:13.5rem minmax(0,1fr)}
+.kc-panes[data-panel=true] {grid-template-columns:minmax(0,1fr) clamp(20rem,32%,25rem)}
+.kc-panes[data-tree=true][data-panel=true] {grid-template-columns:12.5rem minmax(0,1fr) clamp(19rem,30%,24rem)}
+.kc-main {display:flex;flex-direction:column;gap:var(--ds-space-2);min-width:0;min-height:0}
+.kc-aside,.kc-pane {overflow:auto;min-height:0}
+.ds-fill .kc-panel {overflow:auto;min-height:0}
+.kc-pane {flex:1;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md)}
+.kc-find {position:relative;flex:1 1 14rem;min-width:0}
 .kc-find>svg {position:absolute;left:var(--ds-space-3);top:14px;color:var(--ds-ink-3);pointer-events:none}
 .kc-find .ds-input {width:100%;height:44px;padding-inline:var(--ds-space-6) 44px}
 .kc-find>.ds-iconbtn {position:absolute;right:0;top:0;width:44px;height:44px;background:none;box-shadow:none;border:0}
 .kc-find .ds-menu {right:0;top:48px}
 .kc-find .ds-mi {min-height:44px;align-items:center}
 .kc-find .ds-mi.ds-on {background:var(--ds-card-2)}
+.kc-find>p:empty {display:none}
 .kc-find>p:not(:empty) {margin-top:var(--ds-space-2)}
-.kc-tune {display:flex;align-items:center;gap:var(--ds-space-2);min-width:0}
-.kc-tune>:is(.ds-chip,.ds-seg) {flex:none}
-.kc-tune .ds-select {flex:0 1 14rem;min-width:0;margin-left:auto}
+.kc-tune {display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--ds-space-2);min-width:0}
+.kc-tune>:is(.ds-chip,.ds-seg,.ds-btn) {flex:none;min-height:44px}
+/* ── árvore de filtros ── */
+.kc-side-tree {display:grid;gap:var(--ds-space-1);align-content:start;font-size:var(--ds-text-sm)}
+.kc-side-tree button {display:flex;align-items:center;gap:var(--ds-space-2);min-height:32px;padding:0 var(--ds-space-2);border:0;background:none;color:var(--ds-ink-1);font:inherit;text-align:left;cursor:pointer;border-radius:var(--ds-r-sm)}
+.kc-side-tree button:hover {background:var(--ds-card-2)}
+.kc-side-tree svg {flex:none;color:var(--ds-ink-2)}
+.kc-side-tree [aria-expanded]>svg:first-child {transition:transform var(--ds-dur-quick) var(--ds-ease-out)}
+.kc-side-tree [aria-expanded=true]>svg:first-child {transform:rotate(90deg)}
+.kc-side-tree .kc-secthead {width:100%;font-weight:600}
+.kc-secthead i {width:8px;height:8px;margin-left:auto;border-radius:50%;background:var(--ds-star-deep)}
+.kc-facets {list-style:none;margin:0;padding:0 0 0 var(--ds-space-4)}
+.kc-facet {display:flex;align-items:center;border-radius:var(--ds-r-sm)}
+.kc-facet[data-on=true] {background:var(--ds-warn-tint);font-weight:600}
+.kc-side-tree .kc-twist {flex:none;padding:0 var(--ds-space-1)}
+.kc-side-tree .kc-pickone {flex:1;min-width:0;justify-content:space-between}
+.kc-pickone span {min-width:0;overflow-wrap:anywhere}
+.kc-pickone small {flex:none;color:var(--ds-ink-2);font-size:var(--ds-text-sm);font-variant-numeric:tabular-nums}
+.ds-sheet .kc-side-tree {font-size:var(--ds-text-md)}
+.ds-sheet .kc-side-tree button {min-height:44px}
+/* ── tabela ── */
+.kc-table {position:relative;font-size:var(--ds-text-sm)}
+.kc-tr {display:grid;align-items:center;height:44px}
+.kc-tr>span {min-width:0;height:100%;display:flex;align-items:center;gap:var(--ds-space-1);padding-inline:var(--ds-space-2)}
+.kc-tr>span>span:not(.kc-flag),.kc-cellopen {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kc-tr>[data-numeric=true] {justify-content:flex-end;font-variant-numeric:tabular-nums}
+.kc-thead {position:sticky;top:0;z-index:var(--ds-z-base);background:var(--ds-card);border-bottom:1px solid var(--ds-line)}
+.kc-thead span {font-weight:600;color:var(--ds-ink-2);white-space:nowrap}
+.kc-thead button {display:inline-flex;align-items:center;gap:var(--ds-space-1);height:100%;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.kc-thead :is(button:hover,[aria-sort] button) {color:var(--ds-ink-1)}
+.kc-tbody {position:relative}
+.kc-tbody .kc-tr {position:absolute;inset-inline:0;border-bottom:1px solid var(--ds-line);cursor:pointer}
+.kc-thead .kc-tr,.kc-tbody .kc-tr {background-color:var(--ds-card)}
+.kc-tbody .kc-tr:hover {background-color:var(--ds-card-2)}
+/* A cor da seleção é translúcida: vai por cima da cor da linha, para a coluna fixa herdar as duas iguais. */
+.kc-tbody .kc-tr[data-on=true] {background-image:linear-gradient(var(--ds-warn-tint),var(--ds-warn-tint))}
+.kc-tbody .kc-tr[data-open=true] {background-color:var(--ds-card-2);outline:2px solid var(--ds-star-deep);outline-offset:-2px}
+.kc-tr[data-off=true]>span:not(:first-child,:last-child) {opacity:.65}
+/* Com muitas colunas a tabela rola para o lado; o interruptor fica sempre à vista. */
+.kc-tr>:last-child:not(:first-child) {position:sticky;right:0;background:inherit}
+/* A coluna fixa cobriria o contorno do card aberto: ela desenha a sua parte. */
+.kc-tbody .kc-tr[data-open=true]>:last-child {box-shadow:inset -2px 0 var(--ds-star-deep),inset 0 2px var(--ds-star-deep),inset 0 -2px var(--ds-star-deep)}
+.kc-tr .ds-sk {flex:1;height:var(--ds-space-4)}
+.kc-tr>[data-jp=true] {font-family:var(--ds-font-sans),var(--ds-font-japanese);font-size:var(--ds-text-md)}
+.kc-tr>[data-main=true] {font-size:var(--ds-text-lg);font-weight:600}
+.kc-cellopen {border:0;padding:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.kc-tick {width:100%;height:100%;display:grid;place-items:center;cursor:pointer}
+.kc-tr>span:has(>.kc-tick) {padding:0}
+.kc-browser :is(.kc-tick,.kc-hit) input {width:20px;height:20px;accent-color:var(--ds-star-deep);cursor:pointer}
+/* A margem evita que a linha focada pelo teclado fique atrás do cabeçalho ou da barra do lote. */
+.kc-tbody input {scroll-margin-block:3.5rem}
+.kc-hit input {scroll-margin-block:10rem}
+/* Shift + clique marca um intervalo; sem isto o navegador também pintaria o texto como seleção. */
+.kc-table,.kc-hits {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+/* ── lista da tela estreita e do modo Notas ── */
 .kc-hits {position:relative;list-style:none;margin:0;padding:0}
-.kc-hit {position:absolute;inset-inline:0;height:64px;padding-bottom:var(--ds-space-1);display:flex;align-items:stretch;border-radius:var(--ds-r-md)}
+.kc-hit {position:absolute;inset-inline:0;height:64px;padding:0 var(--ds-space-2) var(--ds-space-1) 0;gap:var(--ds-space-2);display:flex;align-items:stretch;border-radius:var(--ds-r-md)}
 .kc-hit>label {flex:none;width:44px;display:grid;place-items:center;cursor:pointer}
-.kc-hit input {width:20px;height:20px;accent-color:var(--ds-star-deep);cursor:pointer}
 .kc-hit[data-on=true] {background:var(--ds-warn-tint)}
+.kc-hit[data-off=true] .ds-t {opacity:.65}
 .kc-hit .ds-lrow {flex:1;min-width:0}
+.kc-hit .ds-lrow>svg:last-child {display:none}
+/* O mesmo ícone em toda linha não diz nada: o espaço é da frente do card. */
+.kc-hit .ds-lrow>:first-child:not(.ds-t) {display:none}
+.kc-hit>.ds-tgl,.kc-hit>.ds-btn {flex:none;align-self:center}
 .kc-hit .ds-t span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kc-hit .ds-t b {font-family:var(--ds-font-sans),var(--ds-font-japanese)}
+.kc-hit .ds-t b {font-family:var(--ds-font-sans),var(--ds-font-japanese);font-size:var(--ds-text-lg)}
 .kc-hit .ds-sk {flex:1}
 .kc-flag {display:inline-flex;align-items:center;gap:var(--ds-space-1);font-size:var(--ds-text-sm);color:var(--ds-ink-2)}
-.kc-bulk {position:sticky;bottom:0;z-index:var(--ds-z-topbar);justify-self:start;max-width:100%;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-2) var(--ds-space-3);box-shadow:var(--ds-shadow-lg)}
+.kc-bulk {position:sticky;bottom:0;z-index:var(--ds-z-topbar);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--ds-space-2);background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);padding:var(--ds-space-2) var(--ds-space-3);box-shadow:var(--ds-shadow-lg)}
+/* ── card aberto ao lado da tabela ── */
+.kc-panel {display:grid;gap:var(--ds-space-3);grid-template-columns:minmax(0,1fr);align-content:start;min-width:0}
+.kc-panelhead {display:flex;align-items:center;gap:var(--ds-space-1)}
+.kc-panelhead strong {flex:1;min-width:0}
+.kc-panel .kc-write {grid-template-columns:minmax(0,1fr)}
+.kc-panel .kc-look {order:-1;position:static}
+.kc-panel .kc-glass {padding:var(--ds-space-4)}
+.kc-panel .kc-paper {min-height:9rem;padding:var(--ds-space-3)}
+.kc-panel .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding-block:var(--ds-space-2)}
+.kc-info summary {cursor:pointer;font-weight:600}
 .ds-sheet .kc-form h3 {font-size:var(--ds-text-md);font-weight:600;margin:0 0 var(--ds-space-2)}
 /* ── sugestões de uma nota do Caderno ── */
 .kc-suggest {overflow-wrap:anywhere}
@@ -228,23 +311,6 @@
 .kc-options section>.ds-btn {justify-self:start}
 .kc-options h3 {font-size:var(--ds-text-md);font-weight:700;margin:0}
 .kc-days {display:grid;gap:var(--ds-space-3);grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
-/* ── cards de um baralho ── */
-/* Shift + clique marca um intervalo; sem isto o navegador também pintaria o texto como seleção. */
-.kc-list .kc-hits {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.kc-list .kc-hit {gap:var(--ds-space-2);padding-right:var(--ds-space-2)}
-.kc-list .kc-hit>.ds-tgl,.kc-list .kc-hit>.ds-btn {flex:none;align-self:center}
-.kc-list .kc-hit[data-off=true] .ds-t {opacity:.65}
-.kc-list .ds-lrow>svg:last-child {display:none}
-/* No celular, a busca desce para a linha de baixo em vez de espremer. */
-.kc-list .kc-tune {flex-wrap:wrap}
-.kc-list .kc-tune .ds-input {flex:1 1 12rem;min-width:0}
-.kc-list .kc-bulk .kc-row .ds-btn {flex:none}
-/* A barra do lote não some ao rolar; a margem evita que a linha focada pelo teclado fique atrás dela. */
-.kc-list .kc-hit input {scroll-margin-block:10rem}
-.kc-list .kc-bulk {justify-self:stretch;display:grid;gap:var(--ds-space-2)}
-.kc-acts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ds-space-2);align-items:start}
-.kc-acts .ds-btn {width:100%;min-height:44px;height:auto;white-space:normal}
-.kc-bulk[data-empty=true] .kc-hinted>small {display:none}
 /* ── frase curta que explica um botão ── */
 /* Sem mouse (celular), a frase fica escrita embaixo do botão. */
 .kc-hinted {position:relative;display:grid;gap:var(--ds-space-1);min-width:0}
@@ -257,19 +323,20 @@
     border-radius:var(--ds-r-sm);box-shadow:var(--ds-shadow-md);pointer-events:none;opacity:0;visibility:hidden;
     transition:opacity var(--ds-dur-fast) var(--ds-ease-out);
   }
-  /* Na barra do lote, colada embaixo da tela, a frase abre para cima. */
-  .kc-bulk .kc-hinted>small {top:auto;bottom:calc(100% + var(--ds-space-1))}
-  .kc-bulk .kc-hinted:last-child>small {left:auto;right:0}
   .kc-hinted:hover>small,.kc-hinted:has(:focus-visible)>small {opacity:1;visibility:visible}
 }
 @media (min-width:1100px) {
   .kc-write {grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
   .kc-look {position:sticky;top:0}
 }
+@media (min-width:640px) {
+  /* O aviso sobe para cima da barra do lote e do Salvar do painel, que ficam no rodapé desta tela. */
+  .ds-app:has(.kc-browser) .ds-toasts {bottom:calc(var(--ds-space-8) * 2 + var(--ds-space-6))}
+}
 @media (max-width:639px) {
   .kc-review.ds-page {gap:var(--ds-space-3);min-height:calc(100dvh - var(--ds-space-6) - var(--ds-safe-bottom,0px))}
   .ds-app:has(.kc-review) .ds-content {padding-bottom:var(--ds-safe-bottom,0px)}
-  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser,.kc-care,.kc-stats,.kc-list) .ds-fab {display:none}
+  .ds-app:has(.kc-decks,.kc-editor,.kc-proposals,.kc-models,.kc-browser,.kc-care,.kc-stats) .ds-fab {display:none}
   .kc-sheet,.kc-glass {padding:var(--ds-space-3)}
   .kc-audio .kc-row,.kc-actions {gap:var(--ds-space-1)}
   .kc-audio .ds-btn,.kc-audio select,.kc-actions .ds-btn {font-size:var(--ds-text-sm);padding-inline:var(--ds-space-2)}
@@ -280,11 +347,11 @@
   .kc-fieldtools {top:calc(var(--ds-space-2) * -1)}
   .kc-fieldtools .ds-iconbtn {width:44px;height:44px}
   /* Nestas telas o aviso desce do topo: embaixo ele cobriria o Salvar e o Aprovar. */
-  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care,.kc-list) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
+  .ds-app:has(.kc-editor,.kc-proposals,.kc-models,.kc-options,.kc-browser,.kc-care) .ds-toasts {top:calc(var(--ds-space-3) + var(--ds-safe-top,0px));bottom:auto}
   /* Salvar fica sempre à mão, acima da barra inferior. */
-  .kc-bulk {justify-self:stretch}
+  .kc-bulk .kc-row,.kc-bulk .kc-iobar {width:100%}
+  .kc-find {order:-1;flex-basis:100%}
   .kc-bulk .ds-btn {flex:1;padding-inline:var(--ds-space-1)}
-  .kc-bulk .ds-btn svg {display:none}
   .kc-save {position:sticky;bottom:0;z-index:var(--ds-z-base);background:var(--ds-card);border-radius:var(--ds-r-md);padding:var(--ds-space-2);box-shadow:var(--ds-shadow-sm)}
 }
 

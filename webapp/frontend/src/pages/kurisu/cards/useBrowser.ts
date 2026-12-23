@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardsApi, type BrowserMode, type BrowserQuery, type Row } from './api/cardsApi'
 
 const PAGE = 100
-export const ROW = 64 // px: altura fixa, igual à de .kc-hit
+// Altura fixa de cada linha, em px. São as mesmas de .kc-hit (lista) e .kc-tr (tabela) no cards.css.
+export const ROW = 64
+export const TABLE_ROW = 44
+/** A área que rola: a própria tabela na tela larga, a página na estreita. */
+export const scroller = (el?: Element | null) => el?.closest<HTMLElement>('.kc-pane,.ds-content')
 const EXTRA = 8 // linhas prontas acima e abaixo da tela
 const FIRST = 20 // antes da primeira medida
 
@@ -51,24 +55,24 @@ export function useBrowser(query: BrowserQuery, stamp: string) {
     }
   }, [key, page])
   const row = useCallback((i: number): Row | undefined => found?.pages[Math.floor(i / PAGE)]?.[i % PAGE], [found])
-  const tags = useMemo(() => [...new Set(Object.values(found?.pages ?? {}).flat().flatMap(r => r.tags))].sort(), [found])
+  const loaded = useMemo(() => Object.entries(found?.pages ?? {}).flatMap(([p, rows]) => rows.map((item, i) => ({ item, index: +p * PAGE + i }))), [found])
   const stale = !found || found.key !== key || found.stamp !== stamp
-  return { found, stale, error, row, tags, need, retry: useCallback(() => { setError(undefined); setTries(n => n + 1) }, []) }
+  return { found, stale, error, row, loaded, need, retry: useCallback(() => { setError(undefined); setTries(n => n + 1) }, []) }
 }
 
 /** Quais linhas de altura fixa aparecem na área que rola. */
-export function useWindow(total: number) {
-  const list = useRef<HTMLUListElement>(null)
+export function useWindow<T extends HTMLElement>(total: number, height = ROW) {
+  const list = useRef<T>(null)
   const [[first, last], setRange] = useState([0, FIRST])
   useEffect(() => {
     const el = list.current
-    const area = el?.closest<HTMLElement>('.ds-content')
+    const area = scroller(el)
     if (!el) return
     function measure() {
-      const height = area?.clientHeight || window.innerHeight
+      const visible = area?.clientHeight || window.innerHeight
       const above = (area?.getBoundingClientRect().top ?? 0) - el!.getBoundingClientRect().top
-      const from = Math.max(0, Math.floor(above / ROW) - EXTRA)
-      const to = Math.max(from, Math.ceil((above + height) / ROW) + EXTRA)
+      const from = Math.max(0, Math.floor(above / height) - EXTRA)
+      const to = Math.max(from, Math.ceil((above + visible) / height) + EXTRA)
       setRange(old => old[0] === from && old[1] === to ? old : [from, to])
     }
     measure()
@@ -77,7 +81,7 @@ export function useWindow(total: number) {
     const size = new ResizeObserver(measure)
     size.observe(area ?? el)
     return () => { target.removeEventListener('scroll', measure); size.disconnect() }
-  }, [total])
+  }, [total, height])
   const end = Math.min(last, total - 1)
   return { list, first: Math.min(first, Math.max(0, end)), last: end }
 }

@@ -20,16 +20,17 @@ function useSettled<T>(value: T) {
 }
 
 /** Mostra o card como ele vai aparecer na revisão: mesmo iframe isolado, frente ou verso, claro ou escuro. */
-export function NotePreview({ type, fields, kurisuNotes, focus }: {
+export function NotePreview({ type, fields, kurisuNotes, focus, start = 0 }: {
   type: NoteType; fields: Record<string, string>; kurisuNotes: string | null
   focus?: { ord?: number; side?: 'front' | 'back' } // o que está sendo editado no modelo; a prévia acompanha
+  start?: number // card mostrado ao abrir, quando a nota tem mais de um
 }) {
   const { resolved } = useTheme()
   const [chosen, setTheme] = useState<'light' | 'dark'>()
   const theme = chosen ?? resolved
   const [side, setSide] = useState<'front' | 'back'>(focus?.side ?? 'front')
   useEffect(() => { if (focus?.side) setSide(focus.side) }, [focus?.side, focus?.ord])
-  const [picked, setPicked] = useState(0)
+  const [picked, setPicked] = useState(start)
   const draft = useSettled(useMemo(() => ({ type, fields }), [type, fields]))
   const ords = useMemo(() => cardOrds(draft.type, draft.fields), [draft])
   const ord = focus?.ord !== undefined ? ords.find(n => n === focus.ord) : ords.includes(picked) ? picked : ords[0]

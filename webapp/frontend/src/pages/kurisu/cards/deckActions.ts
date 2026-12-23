@@ -1,4 +1,4 @@
-// Textos e ações sobre os cards de um baralho, usados na lista dele e no menu da tela inicial.
+// Textos e ações sobre os cards de um baralho, usados na tela de cards e no menu da tela inicial.
 import { fmtNumber, pluralize } from '../../../design'
 import type { BulkAction } from './api/cardsApi'
 import type { Action } from './undo'

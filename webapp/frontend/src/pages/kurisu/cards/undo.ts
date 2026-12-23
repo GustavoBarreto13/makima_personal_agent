@@ -304,10 +304,12 @@ async function revert(action: Action): Promise<string | undefined> {
   revertOcclusion(action)
   // Pedidos em aberto são do editor, não do texto: os de um descarte antigo podem já ter terminado.
   if (draft) writeDraft(noteId, { ...draft, pending: readDraft(noteId)?.pending ?? [] })
-  if (action.bulk) await cardsApi.undoBulk(action.bulk)
+  // O subbaralho criado junto sai no mesmo Desfazer, a não ser que já tenha outra coisa nele.
+  const kept = 'Desfeito. Os cards voltaram, e o subbaralho ficou, porque já tem outra coisa nele.'
+  if (action.bulk && (await cardsApi.undoBulk(action.bulk))?.deck_removed === false) return kept
   if (action.lostBulk) {
     const { revision_id } = await cardsApi.bulk(action.lostBulk)
-    if (revision_id) await cardsApi.undoBulk(revision_id)
+    if (revision_id && (await cardsApi.undoBulk(revision_id))?.deck_removed === false) return kept
   }
   if (action.lostDeck) {
     const { revision_id } = await cardsApi.filtered(action.lostDeck)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deckTerm, problem, setTerm, suggest, term, valueOf, words } from './searchQuery'
+import { combine, deckTerm, problem, suggest, term } from './searchQuery'
 
 describe('problem', () => {
   it('aceita o que o servidor aceita', () => {
@@ -23,23 +23,12 @@ describe('term', () => {
   })
 })
 
-describe('setTerm e valueOf', () => {
-  it('troca, tira e lê o filtro sem mexer no resto', () => {
-    expect(setTerm('gato', 'is', 'due')).toBe('gato is:due')
-    expect(setTerm('gato is:due tag:x', 'is', 'new')).toBe('gato tag:x is:new')
-    expect(setTerm('is:due gato', 'is')).toBe('gato')
-    expect(valueOf('gato deck:"Meu \\"A\\""', 'deck')).toBe('Meu "A"')
-    expect(valueOf(setTerm('', 'deck', 'a_b (c)'), 'deck')).toBe('a_b (c)')
-  })
-  it('negado ou dentro de parênteses não é o filtro da tela', () => {
-    expect(valueOf('-is:due (is:new or a)', 'is')).toBeUndefined()
-    expect(setTerm('-is:suspended', 'is', 'due')).toBe('-is:suspended is:due')
-  })
-  it('com OR, junta o que já havia antes de filtrar', () => {
-    expect(setTerm('a or b', 'is', 'due')).toBe('(a or b) is:due')
-    expect(setTerm('(a or b) is:due', 'is')).toBe('(a or b)')
-    expect(setTerm('a or is:new', 'is')).toBe('a or is:new')
-  })
+it('combine junta baralho, filtros e texto; um OR escrito não escapa dos filtros', () => {
+  expect(combine(['did:7', 'is:new'], ' gato ')).toBe('did:7 is:new gato')
+  expect(combine(['did:7'], 'a or b')).toBe('did:7 (a or b)')
+  expect(combine(['did:7'], '(a or b) c')).toBe('did:7 (a or b) c')
+  expect(combine(['', ''], 'a or b')).toBe('a or b')
+  expect(combine(['did:7'], '')).toBe('did:7')
 })
 
 describe('suggest', () => {
@@ -65,6 +54,4 @@ describe('suggest', () => {
 
 it('o baralho vai pelo id, e o texto digitado vale como texto, nunca como filtro', () => {
   expect(deckTerm(7)).toBe('did:7')
-  expect(words(' is:new  -a or "b* ')).toBe('"is\\:new" "-a" "or" "\\"b\\*"')
-  expect(problem(`${deckTerm(7)} ${words('x: (y')}`)).toBeUndefined()
 })

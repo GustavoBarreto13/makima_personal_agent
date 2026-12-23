@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Cards do baralho: ligar e desligar, filtrar, selecionar como no computador, agir em lote e desfazer.
+// Tela de cards no celular, em um baralho: ligar e desligar, filtrar, selecionar com o dedo, agir em lote e desfazer.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { ToastHost } from '../../../design'
 import { __resetToasts } from '../../../design/headless/toast'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import { cardsApi, type CardRow } from './api/cardsApi'
-import DeckCardsScreen from './DeckCardsScreen'
+import BrowserScreen from './BrowserScreen'
 import { __resetUndo } from './undo'
 
 type Card = CardRow & { progress: number }
@@ -17,15 +17,18 @@ let revision: number
 const BASE = 'did:1'
 const match = (q: string) => {
   expect(q.startsWith(BASE)).toBe(true)
-  const text = [...q.matchAll(/"([^"]+)"/g)].map(m => m[1])
+  const text = q.split(' ').filter(w => w && !w.includes(':'))
   return db.filter(c => (!/ is:suspended/.test(q) || c.queue === 'suspended') && (!/-is:suspended/.test(q) || c.queue !== 'suspended') && text.every(w => c.sort_field.includes(w)))
 }
 /** Cria `n` cards; os de `off` já começam desativados. */
 const fill = (n: number, off: number[] = []) => { db = Array.from({ length: n }, (_, i) => ({ card_id: i + 1, note_id: 100 + i + 1, template_ord: 0, deck_id: 1, deck_name: 'Japonês',
-  queue: off.includes(i + 1) ? 'suspended' : 'review', due_at: '2026-12-25T12:00:00Z', flag: 0, lapses: 0, sort_field: `palavra ${i + 1}`, tags: [], notetype_name: 'Básico', progress: 5 })) }
+  queue: off.includes(i + 1) ? 'suspended' : 'review', due_at: '2026-12-25T12:00:00Z', flag: 0, lapses: 0, sort_field: `palavra ${i + 1}`, tags: [], notetype_name: 'Básico', progress: 5,
+  reps: 3, front: `palavra ${i + 1}`, back: 'verso', card_type: i % 2 ? 'Katakana' : 'Hiragana', kind: 'review' as const, due_order: 1, interval_days: 4, stability: 5, difficulty: 6, retrievability: 0.9, created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-02T12:00:00Z' })) }
 
 beforeAll(() => { mockLayoutApis(); mockMatchMedia() })
+const WIDTH = window.innerWidth
 beforeEach(() => {
+  window.innerWidth = 390
   fill(8, [3]); past = new Map(); revision = 0
   vi.spyOn(cardsApi, 'decks').mockResolvedValue({ decks: [{ id: 1, name: 'Japonês', card_count: 8, new_count: 0, learning_count: 0, review_due_count: 0 }] })
   vi.spyOn(cardsApi, 'browser').mockImplementation(async ({ q, limit, offset }) => ({ total: match(q).length, rows: structuredClone(match(q).slice(offset, offset + limit)) }))
@@ -41,16 +44,18 @@ beforeEach(() => {
     past.set(++revision, before)
     return { revision_id: revision, changed_cards: changed }
   })
-  vi.spyOn(cardsApi, 'undoBulk').mockImplementation(async id => { db = past.get(id)! })
+  vi.spyOn(cardsApi, 'undoBulk').mockImplementation(async id => { db = past.get(id)!; return {} })
+  vi.spyOn(cardsApi, 'facets').mockImplementation(async () => ({ total: db.length, today: [], flags: [], decks: [], tags: [], untagged: null, notetypes: [],
+    states: [{ key: 'suspended', query: 'is:suspended', count: off().length }] }))
 })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); sessionStorage.clear(); __resetToasts(); __resetUndo() })
+afterEach(() => { cleanup(); window.innerWidth = WIDTH; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); sessionStorage.clear(); __resetToasts(); __resetUndo() })
 
-const Where = () => <output data-testid="where">{useLocation().pathname}</output>
+const Where = () => <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
 async function open(path = '/kurisu/cards/baralho/1') {
   render(<MemoryRouter initialEntries={[path]}><ToastHost /><Where /><Routes>
-    <Route path="/kurisu/cards/baralho/1" element={<DeckCardsScreen deckId={1} />} /><Route path="*" element={null} />
+    <Route path="/kurisu/cards/baralho/1" element={<BrowserScreen deckId={1} />} /><Route path="*" element={null} />
   </Routes></MemoryRouter>)
-  await screen.findByRole('group', { name: 'Ações da seleção' })
+  await screen.findByText(/^[\d.]+ cards?$/)
 }
 const box = (n: number) => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Selecionar palavra ' + n })
 const active = (n: number) => screen.getByRole<HTMLButtonElement>('switch', { name: 'Ativo: palavra ' + n })
@@ -82,15 +87,25 @@ it('desligar uma linha não perde o que estava selecionado', async () => {
   expect(marked()).toEqual([5, 6])
 })
 
-it('filtra por ativos e desativados e busca por texto, tratado como texto', async () => {
+it('a gaveta filtra pelo estado, e a busca do Anki soma ao baralho', async () => {
   await open()
-  fireEvent.click(screen.getByText('Desativados'))
+  fireEvent.click(button('Filtros'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Estado' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Desativados/ }))
+  await waitFor(() => expect(vi.mocked(cardsApi.browser).mock.lastCall![0].q).toBe('did:1 is:suspended'))
+  fireEvent.click(screen.getByRole('button', { name: /^Ver 1 card/ }))
   await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(1))
-  fireEvent.click(screen.getByText('Ativos'))
-  await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(7))
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'palavra 4' } })
-  await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(1))
-  expect(vi.mocked(cardsApi.browser).mock.lastCall![0].q).toBe('did:1 -is:suspended "palavra" "4"')
+  fireEvent.click(screen.getByRole('button', { name: 'Tirar o filtro Desativados' }))
+  await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(8))
+  const search = screen.getByRole('combobox', { name: 'Buscar cards' })
+  fireEvent.change(search, { target: { value: 'a or b' } }); fireEvent.keyDown(search, { key: 'Enter' })
+  await waitFor(() => expect(vi.mocked(cardsApi.browser).mock.lastCall![0].q).toBe('did:1 (a or b)'))
+})
+
+it('a linha mostra a frente, o tipo e o estado', async () => {
+  await open()
+  expect(line(2).textContent).toContain('Katakana · ')
+  expect(line(3).textContent).toContain('Hiragana · Desativado')
 })
 
 it('Shift + clique marca o intervalo nos dois sentidos e pode mudar de lado', async () => {
@@ -110,7 +125,7 @@ it('Shift + clique marca o intervalo nos dois sentidos e pode mudar de lado', as
 })
 
 it('com filtro, o intervalo só pega o que aparece na lista', async () => {
-  await open('/kurisu/cards/baralho/1?mostrar=ativos')
+  await open('/kurisu/cards/baralho/1?estado=-is:suspended')
   fireEvent.click(box(2))
   fireEvent.click(box(5), { shiftKey: true })
   await press('Desativar')
@@ -164,7 +179,7 @@ it('Selecionar todos alcança o que não está na tela, e um só Desfazer volta 
   await screen.findByText('398 cards desativados. 2 já estavam assim.')
   expect(off()).toHaveLength(400)
   expect(vi.mocked(cardsApi.bulk)).toHaveBeenCalledTimes(1)
-  await count('Marque os cards')
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Ações da seleção' })).toBeNull())
   await press('Desfazer desativação')
   await waitFor(() => expect(off()).toEqual([3, 250]))
 })
@@ -172,7 +187,7 @@ it('Selecionar todos alcança o que não está na tela, e um só Desfazer volta 
 it('Esquecer progresso e Reativar também têm Desfazer', async () => {
   await open()
   fireEvent.click(box(1)); fireEvent.click(box(3))
-  await press('Esquecer progresso')
+  await press('Mais ações'); fireEvent.click(screen.getByRole('menuitem', { name: 'Esquecer progresso' }))
   await screen.findByText('2 cards recomeçam do zero.')
   expect(off()).toEqual([3])
   await press('Desfazer esquecimento')
@@ -187,7 +202,7 @@ it('Esquecer progresso e Reativar também têm Desfazer', async () => {
 
 it('teclado: Ctrl+A marca todos, Esc limpa, Shift + setas estende e encolhe; no campo de busca as teclas são dele', async () => {
   await open()
-  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'a', ctrlKey: true })
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Buscar cards' }), { key: 'a', ctrlKey: true })
   expect(marked()).toEqual([])
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true })
   await count('8 selecionados')
@@ -214,7 +229,7 @@ it('no celular, segurar um card entra na seleção e "Até aqui" marca o interva
   expect(marked()).toEqual([2, 3, 4, 5])
   fireEvent.pointerDown(line(3), { pointerType: 'touch' }); fireEvent.click(line(3)) // no modo, tocar desmarca
   expect(marked()).toEqual([2, 4, 5])
-  await press('Limpar')
+  await press('Limpar seleção')
   expect(screen.queryByText('Até aqui')).toBeNull()
 })
 
@@ -227,14 +242,14 @@ it('rolar com o dedo não seleciona, e tocar no card abre o editor', async () =>
   vi.useRealTimers()
   expect(marked()).toEqual([])
   fireEvent.click(line(2))
-  expect(screen.getByTestId('where').textContent).toBe('/kurisu/cards/nota/102')
+  expect(screen.getByTestId('where').textContent).toContain('editar=102&card=2')
 })
 
 it('uma recarga que falha não tira o Desfazer nem a lista', async () => {
   await open()
   vi.mocked(cardsApi.browser).mockRejectedValue(new Error())
   fireEvent.click(active(1))
-  await screen.findByText('A lista não atualizou. Esta é a anterior.')
+  await screen.findByText('A lista não atualizou. Esta é a anterior, só para consulta.')
   await press('Desfazer desativação')
   await waitFor(() => expect(off()).toEqual([3]))
 })
