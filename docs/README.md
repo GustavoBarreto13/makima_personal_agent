@@ -31,6 +31,7 @@ o que é intenção futura e o que é só registro do passado:
 
 ## Planos futuros
 
+- [Spec 090 — Caderno da Kurisu · especificação e referência interativa](planos/090-kurisu-caderno/spec.md) — explorador único, abas, propriedades e painel de apoio. Design aprovado, implementação pendente.
 - [`planos/PLANO_VIOLET_EVERGARDEN.md`](planos/PLANO_VIOLET_EVERGARDEN.md) — personalidade Violet + rename `agents/journal → agents/violet` (personalidade já aplicada em `agents/journal/`, rename mantido pendente)
 - [`planos/app_android/`](planos/app_android/README.md) — estudo e roteiro (etapas 0–8) para transformar a Makima em app Android: Capacitor + push + widgets + offline + chat (em execução — base e widgets já entregues; ver `README.md` da pasta)
 - [`planos/PLANO_ANKI_KAGUYA.md`](planos/PLANO_ANKI_KAGUYA.md) — **substituído pela spec 089** (histórico): hábito automatizado de flashcards (spec 068): Anki Sync Server no VPS + espelho do revlog no Postgres + provider `habit_source_providers` + tela de estatísticas na Kaguya
