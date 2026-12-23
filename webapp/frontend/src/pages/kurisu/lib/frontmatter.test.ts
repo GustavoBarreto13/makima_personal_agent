@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { applyTextEdits, editFrontmatter, readFrontmatter, validateFrontmatterSource, withoutFrontmatter, type PropertyOperation } from './frontmatter'
+import { stripFrontmatter } from '../../../design/core/notes'
+import { applyTextEdits, editFrontmatter, frontmatterRange, readFrontmatter, validateFrontmatterSource, withoutFrontmatter, type PropertyOperation } from './frontmatter'
 
 const change = (md: string, operation: PropertyOperation) => applyTextEdits(md, editFrontmatter(md, operation))
 const value = (md: string, key: string, value: string) => change(md, { type: 'value', key, value })
@@ -118,5 +119,127 @@ describe('frontmatter da Kurisu', () => {
     expect(change(md, { type: 'add', key: 'tags', value: '[uma, "duas"]' })).toContain('tags: [uma, "duas"]\n')
     expect(change(md, { type: 'add', key: 'sequencia', value: '009' })).toContain('sequencia: "009"\n')
     expect(() => change(md, { type: 'add', key: 'tipo', value: '"desenho"' })).toThrow('formato')
+  })
+})
+
+// Cada bloco abaixo reproduz uma falha do ataque de integridade (reviews/090-yaml-integridade.md).
+describe('integridade do frontmatter', () => {
+  const add = (md: string, key: string, value: string) => change(md, { type: 'add', key, value })
+  const remove = (md: string, key: string) => change(md, { type: 'remove', key })
+
+  // stripFrontmatter já tem paridade testada com o mdparse.py do backend, então serve de referência aqui.
+  it.each([
+    '---\na: 1\n---\nCorpo', '---\na: 1\n---', '---\n---\nCorpo\n---\nFim', '---\n---', '---\n\n---\nCorpo',
+    '---\na: 1\n...\n# Título\n', '---\na: 1\n...\n# Título\n\n---\nTexto\n', '\uFEFF---\na: 1\n---\nCorpo',
+    '---\na: 1\n---\n---\nb: 2\n---\nTexto', '---\r\na: 1\r\n---\r\nCorpo', '---\na: x\r---\nb: 1\n---\nCorpo',
+    '---\na: x\u2028---\nb: 1\n---\nCorpo', '--- \t\na: 1\n--- \t\nCorpo', '---\na: 1\n----\nCorpo',
+  ])('usa o mesmo limite de bloco do backend: %j', md => {
+    expect(withoutFrontmatter(md)).toBe(stripFrontmatter(md))
+  })
+
+  it('ALTA-1: não transforma nem esconde o texto quando há o marcador "..."', () => {
+    const md = '---\na: 1\n...\n# Título\n\n---\nTexto\n'
+    expect(readFrontmatter(md).status).toBe('source')
+    expect(frontmatterRange(md)).toBeUndefined()
+    expect(() => remove(md, 'a')).toThrow('fonte')
+    expect(() => add(md, 'b', '2')).toThrow('fonte')
+    // Sem um `---` de fechamento, o backend não vê bloco nenhum: tudo é corpo.
+    const open = '---\na: 1\n...\n# Título\n'
+    expect(readFrontmatter(open).block).toBeUndefined()
+    expect(withoutFrontmatter(open)).toBe(open)
+    expect(() => add(open, 'b', '2')).toThrow('fechamento')
+  })
+
+  it.each([
+    '---\ntitulo_do_corpo: valor\n---\nTexto\n', '---\nParágrafo entre réguas\n---\n', '---\nParágrafo\n', '---', '--- \r\nTexto',
+  ])('ALTA-2: remover a última propriedade não transforma a régua do corpo em propriedades: %j', body => {
+    const after = remove('---\na: 1\n---\n' + body, 'a')
+    expect(after).toBe('---\n\n---\n' + body)
+    expect(stripFrontmatter(after)).toBe(body)
+    expect(readFrontmatter(after)).toMatchObject({ status: 'ready', entries: [] })
+    expect(stripFrontmatter(add(after, 'b', '2'))).toBe(body)
+  })
+
+  it('ALTA-3: com BOM, mantém só a fonte e protege os campos técnicos', () => {
+    const md = '\uFEFF---\nagente: frieren\nid: 004\ntipo: livro\n---\n# Corpo\n'
+    expect(readFrontmatter(md)).toMatchObject({ status: 'source', entries: [] })
+    expect(frontmatterRange(md)).toBeUndefined()
+    expect(() => add(md, 'nova', 'x')).toThrow('BOM')
+    expect(readFrontmatter('\uFEFF# Título\n').status).toBe('absent')
+    expect(() => add('\uFEFF# Título\n', 'x', '1')).toThrow('BOM')
+    expect(validateFrontmatterSource(md, md.replace('004', '999'))).toContain('vínculo')
+    // Tirar o BOM na fonte é o conserto; colocar um faria o backend perder o vínculo.
+    expect(validateFrontmatterSource(md, md.slice(1))).toBeUndefined()
+    expect(validateFrontmatterSource(md.slice(1), md)).toContain('vínculo')
+  })
+
+  it('ALTA-4: acrescenta itens após tab ou item vazio e recusa valor na linha seguinte', () => {
+    const tab = '---\ntags:\n  -\ta\n  -\tb\n---\n'
+    expect(value(tab, 'tags', 'a\nb\nc')).toBe(tab.replace('  -\tb\n', '  -\tb\n  -\tc\n'))
+    const empty = '---\ntags:\n  - a\n  -\n---\n'
+    expect(value(empty, 'tags', 'a\n\nc')).toBe('---\ntags:\n  - a\n  -\n  - c\n---\n')
+    const below = '---\ntags:\n  - a\n  -\n    b\nordem: 1\n---\n'
+    expect(() => value(below, 'tags', 'a\nb\nc')).toThrow('fonte')
+    expect(() => value(below, 'tags', 'a')).toThrow('fonte')
+    const middle = '---\ntags:\n  - a\n  -\n  - b\n---\n'
+    expect(value(middle, 'tags', 'a\nx\nb')).toBe(middle.replace('  -\n', '  - x\n'))
+  })
+
+  it('trata como texto literal um item novo que parece lista ou texto entre aspas', () => {
+    const md = '---\ntags:\n  - a\n---\n'
+    for (const item of ['[x, y]', '"x"', '# x']) {
+      expect(readFrontmatter(value(md, 'tags', 'a\n' + item)).entries[0]).toMatchObject({ kind: 'list', text: 'a\n' + item })
+    }
+  })
+
+  it.each(['# inj\n  1', '&anc 1', '!!int 1', ' 1', '1 ', '1 # x', '-.inf', '+.inf', '.inf', '.nan', '007', ''])('MÉDIA-5: recusa %j em campo numérico', text => {
+    expect(() => value('---\nn: 42\n---\n', 'n', text)).toThrow('número')
+  })
+  it.each(['0', '-1', '+2.50', '.5', '1e3', '0x1F', '0o17', '9007199254740993'])('aceita o número %s como digitado', text => {
+    expect(value('---\nn: 42\n---\n', 'n', text)).toBe(`---\nn: ${text}\n---\n`)
+  })
+
+  it.each(['|', '>', '|+', '>+', '|-'])('MÉDIA-6: protege tipo em bloco escalar %s', style => {
+    for (const kind of ['desenho', 'codigo']) {
+      const plain = '---\na: 1\n---\n'
+      const md = `---\na: 1\ntipo: ${style}\n  ${kind}\n---\n`
+      expect(validateFrontmatterSource(plain, md)).toContain('formato')
+      expect(validateFrontmatterSource(md, plain)).toContain('formato')
+      expect(readFrontmatter(md).entries[1].protected).toBe(true)
+    }
+  })
+  it('MÉDIA-6: protege tipo que chega por um alias', () => {
+    const md = '---\na: &x desenho\n---\n'
+    expect(validateFrontmatterSource(md, '---\na: &x desenho\ntipo: *x\n---\n')).toContain('formato')
+  })
+
+  it.each(['0008 ', '0008\t'])('MÉDIA-7: conserva o espaço final de %j', text => {
+    expect(readFrontmatter(value('---\na: texto\n---\n', 'a', text)).entries[0].text).toBe(text)
+    expect(readFrontmatter(value('---\na: [x, y]\n---\n', 'a', 'x\n' + text)).entries[0].text).toBe('x\n' + text)
+    expect(readFrontmatter(value('---\na:\n  - x\n---\n', 'a', text)).entries[0].text).toBe(text)
+  })
+
+  it.each(['"linha 1\n  linha 2"', "'linha 1\n  linha 2'", '[a, # com\n  b]', '[a,\n  b]'])('BAIXA-8: não cria campo travado com %j', text => {
+    expect(() => add('---\na: 1\n---\n', 'novo', text)).toThrow('uma linha')
+  })
+
+  it.each(['\u0000', '\t', '\u007f', '\u0085', '\u2028', '\u2029', '\uFEFF'])('BAIXA-9: recusa o caractere de controle %j no nome', char => {
+    const md = '---\na: 1\n---\n'
+    expect(() => add(md, `a${char}b`, '1')).toThrow('nome')
+    expect(() => change(md, { type: 'rename', key: 'a', value: `a${char}b` })).toThrow('nome')
+  })
+  it('escapa caracteres de controle no valor e aceita emoji composto no nome', () => {
+    const md = '---\na: x\n---\n'
+    const after = value(md, 'a', 'x\u0000\u0085\u2028y')
+    expect(after).toBe('---\na: "x\\u0000\\u0085\\u2028y"\n---\n')
+    expect(readFrontmatter(after).entries[0].text).toBe('x\u0000\u0085\u2028y')
+    expect(add(md, '👨‍👩‍👧', '1')).toContain('👨‍👩‍👧: 1\n')
+  })
+
+  it('deixa salvar o corpo de uma nota antiga que começa com régua', () => {
+    for (const md of ['---\nParágrafo\n', '---\n---\nParágrafo\n']) {
+      expect(validateFrontmatterSource(md, md + 'mais')).toBeUndefined()
+      expect(validateFrontmatterSource('# Nota\n', md)).toContain('fechamento')
+    }
   })
 })

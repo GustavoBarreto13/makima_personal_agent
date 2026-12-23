@@ -65,6 +65,13 @@ describe('projeção de propriedades', () => {
     expect(cm.contentDOM.textContent).toBe('# Novo')
   })
 
+  it.each(['---\na: 1\n...\n# Título\n\n---\nTexto', '\uFEFF---\na: 1\n---\n# Título'])('não oculta nada quando o limite do cabeçalho é duvidoso: %j', doc => {
+    const cm = editor(doc)
+    expect(firstBodyPosition(cm.state)).toBe(0)
+    expect(cm.contentDOM.textContent).toContain('# Título')
+    expect(cm.state.sliceDoc()).toBe(doc)
+  })
+
   it('separa o primeiro texto do delimitador quando o arquivo terminava ali', () => {
     const cm = editor('---\na: b\n---')
     cm.dispatch({ changes: { from: cm.state.doc.length, insert: '# Novo' } })
