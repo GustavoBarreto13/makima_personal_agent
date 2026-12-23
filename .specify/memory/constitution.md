@@ -1,5 +1,14 @@
 <!--
 SYNC IMPACT REPORT
+Version change: 2.0.4 → 2.1.0 (MINOR)
+Modified sections: Agent Architecture Constraints — modelo padrão passa a ser o Claude via
+  Hermes (o Gemini fica só nos usos ainda não migrados, Kaguya #1117); "Sessões e memória"
+  esclarece que histórico de estudo é dado de domínio da Kurisu. Aprovado pelo Gustavo em
+  2026-12-23, no planejamento da spec 091.
+Templates updated: nenhum
+Deferred TODOs: retirar a exceção do Gemini quando a #1117 terminar
+
+--- Histórico anterior ---
 Version change: 2.0.3 → 2.0.4 (PATCH)
 Modified principles: Principle I (Agent Specialization) — atualização factual do domínio
   kurisu: RAG local no PostgreSQL (spec 085, no lugar do Vertex AI RAG) e flashcards FSRS
@@ -159,8 +168,10 @@ não por antecipação de uso futuro (YAGNI).
 
 Decisões arquiteturais que MUST ser respeitadas em toda spec e plano:
 
-- **Modelo**: `gemini-2.5-flash` para todos os agentes, via `GEMINI_API_KEY` (ou
-  endpoint OpenAI-compatible apontando para o mesmo, quando o gateway exigir)
+- **Modelo**: Claude via Hermes Agent, pela assinatura, é a IA principal. O Gemini só é
+  permitido nos usos pontuais que ainda não foram migrados (Kaguya #1117) e no
+  `coordinator/` legado. Recurso novo MUST NOT usar o Gemini, nem como reserva
+  silenciosa: se o Claude estiver indisponível, o pedido espera ou avisa
 - **MCP**: servido via **HTTP** por um serviço dedicado (`makima-mcp`), autenticado
   por bearer token, consumido pelo gateway do agente coordenador. Transporte stdio
   continua permitido apenas como processo filho interno de um servidor MCP
@@ -172,7 +183,9 @@ Decisões arquiteturais que MUST ser respeitadas em toda spec e plano:
   manter esse domínio respondendo em todos os canais até a migração terminar
 - **Sessões e memória**: geridas pelo gateway (SOUL.md/MEMORY.md/USER.md + sessões
   persistentes pesquisáveis + compressão automática de contexto) — não reinventar
-  gerenciamento de sessão por domínio dentro do repo
+  gerenciamento de sessão por domínio dentro do repo. Registros do próprio domínio não
+  são memória do gateway: o histórico de estudo da Kurisu (respostas, dúvidas, onde
+  paramos e a conversa da Mesa) fica no PostgreSQL dela, como as leituras da Frieren
 - **Dockerfile**: cada serviço long-running tem seu próprio Dockerfile (gateway, MCP,
   webapp, scheduler); agentes de domínio continuam sendo pacotes Python locais sem
   container próprio
@@ -202,4 +215,4 @@ incompatível → MAJOR bump. Clarificações → PATCH bump.
 **Compliance**: todo `plan.md` gerado via `/speckit-plan` MUST incluir um
 "Constitution Check" verificando os cinco princípios antes de prosseguir.
 
-**Version**: 2.0.4 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-22
+**Version**: 2.1.0 | **Ratified**: 2026-06-07 | **Last Amended**: 2026-12-23
