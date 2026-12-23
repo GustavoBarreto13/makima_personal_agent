@@ -47,7 +47,7 @@ export function parseDrawing(md: string): DrawingData | null {
   try {
     const data = JSON.parse(m[1]) as Partial<DrawingData>
     if (!data || !Array.isArray(data.elements)) return null
-    return { type: 'excalidraw', version: data.version ?? 2, source: data.source ?? 'makima', elements: data.elements as DrawingElement[], appState: data.appState ?? {}, files: {} }
+    return { type: 'excalidraw', version: data.version ?? 2, source: data.source ?? 'makima', elements: data.elements as DrawingElement[], appState: data.appState ?? {}, files: data.files ?? {} }
   } catch {
     return null
   }
@@ -58,20 +58,40 @@ export function textElements(elements: DrawingElement[]): string[] {
   return elements.filter((e) => e.type === 'text' && !e.isDeleted && (e.text ?? '').trim()).map((e) => `${(e.text ?? '').replace(/\r?\n/g, ' ').trim()} ^${e.id}`)
 }
 
-/** Monta o texto da nota. Imagens coladas ficam de fora (o arquivo ficaria enorme em base64) e `files` vai vazio. */
-export function buildDrawing(data: DrawingData, title = ''): string {
-  const elements = data.elements.filter((e) => !e.isDeleted && e.type !== 'image')
+/** O texto tem um desenho que não sabemos ler (comprimido pelo plugin ou JSON quebrado)? Abrir em branco o apagaria. */
+export function isUnreadableDrawing(md: string): boolean {
+  return parseDrawing(md) === null && (/```(?:compressed-)?json/.test(md ?? '') || /^## Drawing/m.test(md ?? ''))
+}
+
+/** Imagens do desenho guardadas como anexo: `id do arquivo → caminho` (seção "Embedded Files" do plugin). */
+export function embeddedFiles(md: string): Record<string, string> {
+  const section = /^## Embedded Files[ \t]*\r?\n([\s\S]*?)(?=^(?:%%|## Drawing|## Element Links|## Text Elements)[ \t]*\r?$)/m.exec(md ?? '')?.[1] ?? ''
+  return Object.fromEntries([...section.matchAll(/^([\w-]+):\s*\[\[([^\]|]+)/gm)].map((m) => [m[1], m[2].trim()]))
+}
+
+/**
+ * Monta o texto da nota. Imagem só entra se o arquivo dela está guardado (em `embedded` ou no próprio desenho): o
+ * base64 deixaria a nota enorme. Com `base` (o texto que estava na nota), troca só o desenho e a lista de textos;
+ * propriedades, seções do plugin e o resto ficam como estavam.
+ */
+export function buildDrawing(data: DrawingData, title = '', base = '', embedded: Record<string, string> = {}): string {
+  const kept = (e: DrawingElement) => e.type !== 'image' || String(e.fileId) in embedded || String(e.fileId) in data.files
+  const elements = data.elements.filter((e) => !e.isDeleted && kept(e))
   // Só o que importa do estado da tela: o resto (zoom, seleção) mudaria o arquivo a cada clique sem mudar o desenho.
-  const appState = { viewBackgroundColor: data.appState.viewBackgroundColor ?? 'transparent', gridSize: data.appState.gridSize ?? null }
-  const json = JSON.stringify({ type: 'excalidraw', version: data.version, source: data.source, elements, appState, files: {} })
+  const own = parseDrawing(base)
+  const appState = { ...own?.appState, viewBackgroundColor: data.appState.viewBackgroundColor ?? 'transparent', gridSize: data.appState.gridSize ?? null }
+  const json = JSON.stringify({ type: 'excalidraw', version: data.version, source: data.source, elements, appState, files: own?.files ?? {} })
   const texts = textElements(elements)
+  if (own) return patchDrawing(base, json, texts, embedded)
+  // Nota sem desenho ainda: o que já está escrito nela fica acima dos dados.
+  const written = base.split(/^# Excalidraw Data[ \t]*\r?$/m)[0].trimEnd()
   return [
-    DRAWING_HEADER.trimEnd(),
-    title ? `# ${title}\n` : '',
+    ...(written ? [`${written}\n`] : [DRAWING_HEADER.trimEnd(), title ? `# ${title}\n` : '']),
     '# Excalidraw Data\n',
     '## Text Elements',
     texts.length ? texts.join('\n') : '',
     '',
+    ...embeddedSection(embedded),
     '%%',
     '## Drawing',
     '```json',
@@ -80,6 +100,27 @@ export function buildDrawing(data: DrawingData, title = ''): string {
     '%%',
     '',
   ].join('\n')
+}
+
+const embeddedSection = (embedded: Record<string, string>) => {
+  const lines = Object.entries(embedded).map(([id, path]) => `${id}: [[${path}]]`)
+  return lines.length ? ['## Embedded Files', ...lines, ''] : []
+}
+
+/** Troca, no texto da nota, só o JSON, a lista de textos e as imagens novas. */
+function patchDrawing(base: string, json: string, texts: string[], embedded: Record<string, string>): string {
+  const eol = base.includes('\r\n') ? '\r\n' : '\n'
+  // Funções no lugar do texto novo: um `$` do desenho não pode ser lido como comando do replace.
+  let out = base.replace(/(```json[ \t]*\r?\n)[\s\S]*?(\r?\n```)/, (_m, open: string, close: string) => open + json + close)
+  const known = embeddedFiles(base)
+  const fresh = Object.fromEntries(Object.entries(embedded).filter(([id]) => !(id in known)))
+  const list = [...texts, ''].join(eol) + eol
+  const END = '(?=^(?:%%|## Drawing|## Element Links|## Embedded Files)[ \\t]*\\r?$)'
+  out = out.replace(new RegExp(`(^## Text Elements[ \\t]*\\r?\\n)[\\s\\S]*?${END}`, 'm'), (_m, head: string) => head + (texts.length ? list : eol + eol))
+  if (!Object.keys(fresh).length) return out
+  const rows = Object.entries(fresh).map(([id, path]) => `${id}: [[${path}]]${eol}`).join('')
+  if (/^## Embedded Files[ \t]*\r?$/m.test(out)) return out.replace(/^## Embedded Files[ \t]*\r?\n/m, (head) => head + rows)
+  return out.replace(/^(?=(?:%%[ \t]*\r?\n)?## Drawing[ \t]*\r?$)/m, () => `## Embedded Files${eol}${rows}${eol}`)
 }
 
 /** Título (`# Algo` antes do bloco de dados) para reescrever a nota sem perdê-lo. */

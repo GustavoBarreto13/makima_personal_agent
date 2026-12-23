@@ -67,7 +67,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Migalhas "Pasta / Subpasta" (Raiz) | NoteWorkspace | Caminho navegável na barra | sem teste | Feito (F3): cada pasta do caminho a revela em Arquivos |
 | Estado Salvando… / Salvo (2 s) / Salvo no aparelho / Não salvou + Tentar de novo | NoteWorkspace | Rodapé | saver.test | Feito (F3): rodapé, por nota (KurisuTabs.test) |
 | Aa Aparência (popover; folha no celular) | AppearanceButton | Rodapé, painel 304 px | AppearanceButton.test | Feito (F4) |
-| Desenho: tela cheia / sair (Esc) | NoteWorkspace, DrawingEditor | Preservar | DrawingEditor.test | Feito (F3): botão na barra; canvas mantido pelo shell |
+| Desenho: tela cheia / sair (Esc) | NoteWorkspace, DrawingEditor | Preservar | DrawingEditor.test | Feito (F7): botão na barra; Esc sai com o canvas real (DrawingEditor.test) |
 | Fixar / Soltar (reversível pelo mesmo botão) | NoteWorkspace | Estrela na barra | sem teste | Feito (F3): estrela; no celular também em Mais |
 | Informações: palavras, min de leitura, tags, sumário, caminho | NoteWorkspace (.kr-info) | Painel direito Sumário + rodapé; caminho em Mais | sem teste | Feito (F6): Sumário → Sobre a nota |
 | Modo zen Ctrl+\ / botão / Esc (some menu, topo e listas) | Notes, KurisuShell | Botão foco; oculta abas e laterais | KurisuShell.test | Feito (F3): esconde abas também |
@@ -76,9 +76,9 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Mais: Ver no grafo; Ligar a um item (some se já ligada) | NoteWorkspace | Painel Conexões + Mais | EntityBar.test | Feito (F3) em Mais |
 | Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Desfazer feito (F2); menu Mais continua para a F3 |
 | Mais: Salvar como modelo | NoteWorkspace | Mais | sem teste; sem Desfazer (lacuna) | Feito (F6): com Desfazer |
-| Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | Feito (F3) em Mais; Desfazer (F6) |
+| Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | Feito (F3) em Mais; Desfazer (F6); restaurar e desfazer no navegador (F7) |
 | Mais: Mandar para a lixeira (confirma + Desfazer) | NoteWorkspace | Mais + menu do arquivo | sem teste | Feito (F3): fecha a aba e vai para a vizinha |
-| Aviso de conflito: Abrir a cópia, dispensar | NoteWorkspace | Acima do documento, na aba certa | saver.test | Feito (F3): aba certa, com indicador (KurisuTabs.test) |
+| Aviso de conflito: Abrir a cópia, dispensar | NoteWorkspace | Acima do documento, na aba certa | saver.test | Feito (F3); F7: conferido no navegador, cópia com o texto digitado |
 | Nota inexistente / erro / carregando | NoteWorkspace | Estado da aba | sem teste | Feito (F3): a barra continua à mão |
 | Gravar ao trocar de nota, esconder página, fechar aba (beforeunload) | NoteWorkspace (flush) | Por aba, antes de ativar outra | saver.test | Feito (F3): saver.test, KurisuTabs.test |
 | # Título conduz o nome do arquivo (2,5 s, sair da linha, blur) e reescreve links | lib/useTitleFollow | Preservar; atualiza a aba | titleFollow.test | Feito (F3) |
@@ -107,30 +107,30 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Menu ao selecionar (mouse): B, I, marca, código, link, última cor, paleta; Esc | note-editor/index.tsx | Inalterado | note-editor.test | Manter |
 | Cápsula de formatação recolhível: +título, lista, tarefa, citação, cores de texto e fundo | FormatBar (.kr-capsule) | Preservar acesso (não está no protótipo) | note-editor.test | A migrar |
 | Toque para escrever no celular (rolar não abre teclado; toque em link não edita) | index.tsx | Inalterado | note-editor.test | Manter |
-| "/" blocos: títulos, listas, tarefa, citação, callout, tabela, divisor, código por linguagem, Mermaid, fórmula, marca-texto, data | completions.ts | Inalterado | completions.test | Manter |
-| "/modelo" e "/agente item" (chips de outros agentes) | completions.ts | Inalterado | completions.test | Manter |
+| "/" blocos: títulos, listas, tarefa, citação, callout, tabela, divisor, código por linguagem, Mermaid, fórmula, marca-texto, data | completions.ts | Inalterado | completions.test | Feito (F7): conferido no navegador |
+| "/modelo" e "/agente item" (chips de outros agentes) | completions.ts | Inalterado | completions.test | Feito (F7): conferido no navegador (/modelo) |
 | "[[nota", "[[nota#seção", "[[..\|apelido", Criar nota; "@pessoa" (Komi); "#tag" | completions.ts | Inalterado | completions.test | Manter |
 | Ctrl+clique: wikilink (cria se não existe), link http, @pessoa, chip de item, embed de nota; clique em #tag filtra | livePreview.ts, NoteWorkspace (preview) | Abre em aba; tag abre modo Tags | links.test | A migrar |
 | Checkbox clicável; callouts; tabelas; cores; frontmatter cru | livePreview.ts | Propriedades acima do texto; YAML pelo botão de fonte | KurisuProperties.test, note-editor.test | Feito (F5) |
 | Colar URL sobre seleção vira link; colar código vira bloco (aviso com Desfazer) | editor.ts, codeBlock.ts | Inalterado | codeBlock.test | Manter |
-| Colar/arrastar imagem e PDF, deduplicação e erros; abrir anexo | editor.ts, lib/attachments | Inalterado | attachments.test | Manter |
+| Colar/arrastar imagem e PDF, deduplicação e erros; abrir anexo | editor.ts, lib/attachments | Inalterado | attachments.test | Feito (F7): entra na nota e no ponto de origem (note-editor.test); navegador com envio simulado |
 | Tipografia esperta (aspas, —, …, →; Ctrl+Z desfaz a troca; desligável) | smartTypography.ts | Inalterado | smartTypography.test | Manter |
-| Bloco de código: linguagem (busca), título, copiar, numeração, destaque, recolher, ampliar; Tab/Shift+Tab/Enter/Ctrl+/ | codeBlock.ts | Inalterado (cores novas) | codeBlock.test, codeFence.test | Manter |
-| Editor de código ampliado (Ctrl+F, Ctrl+Enter salva, cancelar) | CodeEditor.tsx | Inalterado | sem teste direto | Manter |
-| Mermaid e fórmulas KaTeX; clique edita o fonte | richRender.ts, mathDeco.ts | Inalterado | mathDeco.test | Manter |
+| Bloco de código: linguagem (busca), título, copiar, numeração, destaque, recolher, ampliar; Tab/Shift+Tab/Enter/Ctrl+/ | codeBlock.ts | Inalterado (cores novas) | codeBlock.test, codeFence.test | Feito (F7): todas as funções no navegador; Tab/Enter sem misturar recuo (note-editor.test) |
+| Editor de código ampliado (Ctrl+F, Ctrl+Enter salva, cancelar) | CodeEditor.tsx | Inalterado | sem teste direto | Feito (F7): salva na nota de origem, avisa se o bloco sumiu (note-editor.test, codeBlock.test) |
+| Mermaid e fórmulas KaTeX; clique edita o fonte | richRender.ts, mathDeco.ts | Inalterado | mathDeco.test | Feito (F7): conferido no navegador |
 | Cartões dos agentes: arrastar, ↑ ↓, Editar em modal | blockCards.ts, CardDialog | Inalterado | blockCards.test, noteBlocks.test | Manter |
-| Desenho Excalidraw: ferramentas, texto, zoom, desfazer, tela cheia, formato do plugin, montagem sob demanda | DrawingEditor, ExcalidrawCanvas, lib/excalidrawMd | Dentro da aba | DrawingEditor.test, excalidrawMd.test | A migrar |
+| Desenho Excalidraw: ferramentas, texto, zoom, desfazer, tela cheia, formato do plugin, montagem sob demanda | DrawingEditor, ExcalidrawCanvas, lib/excalidrawMd | Dentro da aba | DrawingEditor.test, excalidrawMd.test | Feito (F7): antigo e novo, histórico e zoom entre abas, cena comparada (DrawingEditor.test, excalidrawMd.test) |
 
 ## 7. Telas e proteção
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Lixeira: Restaurar, Excluir de vez (confirma, sem volta) | screens/Trash.tsx | Inalterada | sem teste | Manter |
+| Lixeira: Restaurar, Excluir de vez (confirma, sem volta) | screens/Trash.tsx | Inalterada | sem teste | Feito (F7): restaurar conferido no navegador |
 | Modelos: Nova nota a partir de modelo | Dialogs.TemplatePicker | Menu do cabeçalho + paleta | completions.test (/modelo) | A migrar |
 | Grafo: modos, saltos, busca, filtros, sliders, tela cheia, zoom, detalhes | screens/Graph.tsx, StarMap.tsx | Inalterado | Screens.test, graphLayout.test | Manter |
 | Estatísticas do ano | screens/Stats.tsx | Inalterada | Screens.test | Manter |
 | Sincronização Obsidian: conectar, sincronizar, prévia, pendentes, atividade, desfazer mescla, desligar | SyncDialog, lib/sync | Inalterada | SyncDialog.test, sync.test | Manter |
-| Fila offline: gravação "Salvo no aparelho" e recarga ao sincronizar | lib/saver, lib/offlineWrites | Preservar por ID | saver.test | Feito (F3): por ID; relê a nota ao sincronizar |
+| Fila offline: gravação "Salvo no aparelho" e recarga ao sincronizar | lib/saver, lib/offlineWrites | Preservar por ID | saver.test | Feito (F3); F7: rede cortada no navegador, duas notas, sem conflito na volta |
 | Migração de preferências (PREFS_VERSION 3) | context.ts | Versão 4, entrelinha 1,5, letra lisa só para perfil novo | Appearance.test | A migrar |
 
 ## 8. Componentes compartilhados com outros agentes (não mudar contrato nem aparência)
@@ -172,3 +172,16 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - Links de saída vêm do texto na tela; nome repetido ou fora do espaço é resolvido no servidor. Relacionadas: mesma pasta e mesmas tags, sem as já ligadas.
 - "Linkar todas" abre uma prévia por nota. O servidor linka todos os trechos de uma nota, então a escolha é por nota; para um trecho só, há o "Linkar".
 - Margem de 16 px do texto passou a valer só até 480 px de coluna: com o painel aberto, a coluna do computador caía na regra do celular.
+
+## Fase 7 — especiais (decisões)
+
+- "Excalidraw (conflito …)": duas telas abriram o desenho juntas às 03:46 e cada uma gravou só por abrir, com 230 ms de diferença. A trava da F3 (só grava depois de um toque) resolve: dois navegadores ao mesmo tempo, nenhuma gravação.
+- Editor ampliado: fica preso à nota e ao bloco de origem. Se a pessoa troca de nota, o código volta para a origem; se o bloco mudou, a janela continua aberta com o texto e um aviso. Fechar com mudança pergunta antes; Cancelar descarta.
+- Crases dentro do código aumentam a cerca do bloco. Tab insere espaços, ou tabulação se o bloco já usa.
+- Anexo entra na nota e no ponto em que foi colado, mesmo que a aba tenha mudado durante o envio.
+- Desenho: gravar troca só o JSON, a lista de textos e as imagens novas; propriedades e seções do plugin ficam. Imagem colada vira anexo, em "Embedded Files" (formato do plugin).
+- Desenho compactado pelo plugin (`compressed-json`) não abre: mostra aviso e não grava por cima. Ler esse formato fica como melhoria.
+- Com o foco no canvas, letras soltas e Ctrl+Z são do desenho; Ctrl+K e o modo foco continuam do app.
+- Limite do ambiente: o servidor de teste não tem o depósito de anexos, então o envio foi simulado no navegador.
+- Ao voltar para uma aba, o clique caía na linha de baixo: o editor ficava com a altura estimada do título. Agora mede de novo a cada troca.
+- Esc no canvas: o Excalidraw consome a tecla sempre, então a tela cheia e o modo foco tratam o Esc antes dele, só quando não há nada em andamento no desenho.

@@ -15,6 +15,7 @@ import { useNotePanel } from '../components/panel/useNotePanel'
 import { useKurisu } from '../context'
 import { sameFilter } from '../lib/routes'
 import { deleteFolder, renameFolder } from '../lib/treeOps'
+import { zenKeys } from '../lib/zenKeys'
 import type { NoteFilter, TreeNode } from '../types'
 
 type Dialog = { kind: 'rename-folder'; path: string } | null
@@ -38,13 +39,7 @@ export function Notes() {
   const active = noteId ? 'note' : 'list'
 
   const pick = (f: NoteFilter) => k.goto({ view: 'notes', filter: f })
-  const onKeyDown = (e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); k.setZen((f) => !f); return }
-    // Esc sai do zen, mas só se ninguém usou a tecla antes (menu de sugestões do editor, popover, diálogo…).
-    // Menus e popovers fecham com Esc pelo documento (depois deste handler): dentro deles, o Esc é só deles.
-    const inOverlay = e.target instanceof Element && e.target.closest('[role="menu"], [role="dialog"], [role="listbox"], .kr-pop')
-    if (e.key === 'Escape' && focus && !e.defaultPrevented && !inOverlay) { e.preventDefault(); k.setZen(false) }
-  }
+  const onKeyDown = (e: KeyboardEvent) => zenKeys(e, focus, k.setZen)
 
   const currentFolder = filter.kind === 'folder' ? filter.path : ''
 

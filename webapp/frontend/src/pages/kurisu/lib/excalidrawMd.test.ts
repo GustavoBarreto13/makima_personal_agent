@@ -1,6 +1,6 @@
 // Testes do formato da nota de desenho (puro): escrever, ler de volta e o que NÃO entra no arquivo.
 import { describe, expect, it } from 'vitest'
-import { buildDrawing, drawingTitle, emptyDrawing, isDrawingNote, parseDrawing, textElements } from './excalidrawMd'
+import { buildDrawing, drawingTitle, embeddedFiles, emptyDrawing, isDrawingNote, isUnreadableDrawing, parseDrawing, textElements } from './excalidrawMd'
 
 const draw = () => ({
   ...emptyDrawing(),
@@ -48,3 +48,41 @@ describe('nota de desenho', () => {
 })
 
 const DRAWING_EMPTY = '---\nexcalidraw-plugin: parsed\ntipo: desenho\n---\n'
+
+describe('gravar por cima do que já existia', () => {
+  const plugin = ['---', 'excalidraw-plugin: parsed', 'tipo: desenho', 'tags: [excalidraw]', '---', '==aviso do plugin==', '', '# Excalidraw Data', '', '## Text Elements', 'Velho ^b2', '', '## Embedded Files',
+    'f: [[anexos/foto.png]]', '', '%%', '## Drawing', '```json', '{"type":"excalidraw","version":2,"source":"plugin","elements":[],"appState":{"theme":"light"},"files":{}}', '```', '%%', 'rodapé', ''].join('\n')
+
+  it.each(['\n', '\r\n'])('troca só o desenho e os textos (quebra %j)', (eol) => {
+    const base = plugin.replaceAll('\n', eol)
+    const data = { ...parseDrawing(base)!, elements: [{ id: 'b2', type: 'text', text: 'Novo $& texto' }, { id: 'i', type: 'image', fileId: 'f' }] }
+    const out = buildDrawing(data, '', base, embeddedFiles(base))
+    const strip = (t: string) => t.replace(/^\{"type".*$/m, 'JSON').replace(/^.* \^b2\r?$/m, 'TEXTO')
+    expect(strip(out)).toBe(strip(base))
+    expect(out).toContain('Novo $& texto ^b2')
+    const back = parseDrawing(out)!
+    expect([back.source, back.appState.theme, back.elements.map((e) => e.id)]).toEqual(['plugin', 'light', ['b2', 'i']])
+    expect(buildDrawing(back, '', out, embeddedFiles(out))).toBe(out)
+  })
+
+  it('imagem nova entra com o caminho do anexo, e sem anexo fica de fora', () => {
+    const base = buildDrawing(emptyDrawing(), 'T')
+    const data = { ...emptyDrawing(), elements: [{ id: 'i', type: 'image', fileId: 'abc' }] }
+    const out = buildDrawing(data, 'T', base, { abc: 'anexos/x.png' })
+    expect(embeddedFiles(out)).toEqual({ abc: 'anexos/x.png' })
+    expect(parseDrawing(out)!.elements).toHaveLength(1)
+    expect(parseDrawing(buildDrawing(data, 'T', base))!.elements).toHaveLength(0)
+  })
+
+  it('texto de uma nota que ainda não tinha desenho é preservado', () => {
+    const out = buildDrawing(emptyDrawing(), '', '---\ntipo: desenho\n---\n# Meu\n\nanotação\n')
+    expect(out.startsWith('---\ntipo: desenho\n---\n# Meu\n\nanotação\n\n# Excalidraw Data')).toBe(true)
+  })
+
+  it('reconhece o desenho que não sabe ler', () => {
+    expect(isUnreadableDrawing('## Drawing\n```compressed-json\nN4Ig\n```')).toBe(true)
+    expect(isUnreadableDrawing('```json\n{quebrado\n```')).toBe(true)
+    expect(isUnreadableDrawing(DRAWING_EMPTY)).toBe(false)
+    expect(isUnreadableDrawing(plugin)).toBe(false)
+  })
+})

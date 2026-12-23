@@ -123,7 +123,8 @@
 .kr-back { display: none; align-items: center; gap: 4px; height: 32px; padding: 0 10px 0 0; border-radius: var(--ds-r-pill); font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent-deep); }
 
 /* ── a nota aberta ──────────────────────────────────────────────────────────────────────────────────────────── */
-.kr-col-note { position: relative; min-width: 0; min-height: 0; display: flex; background: var(--ds-paper); }
+/* acima do painel direito encaixado: o menu da nota abre por cima dele */
+.kr-col-note { position: relative; z-index: 1; min-width: 0; min-height: 0; display: flex; background: var(--ds-paper); }
 .kr-workspace { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; isolation: isolate; background: var(--ds-paper); }
 .kr-workspace[data-loading="true"] .kr-canvas { opacity: 0.55; }
 /* barra de ações: transparente sobre a mesa, sem borda; os ícones ficam apagados e ganham cor ao passar o mouse */
@@ -456,8 +457,10 @@
 .kr-drawing-host[data-full="false"] { animation: ds-fade var(--ds-dur-quick) var(--ds-ease-in) both; }
 .kr-drawing-in { width: 100%; height: 100%; }
 .kr-drawing-in .excalidraw { height: 100%; }
+/* só opacidade: o Excalidraw mede o próprio tamanho ao mudar de lugar, e uma escala no meio deixaria a medida errada */
+.kr-workspace[data-kind="drawing"] .kr-doc.kr-enter { animation: none; }
 /* tela cheia: cobre o app inteiro (barra lateral e topo), abaixo só dos modais e avisos; entra em --ds-dur-fast */
-.kr-drawing-host[data-full="true"] { z-index: calc(var(--ds-z-modal) - 1); padding: var(--ds-safe-top) 0 var(--ds-safe-bottom); animation: ds-fadescale var(--ds-dur-fast) var(--ds-ease-out) both; }
+.kr-drawing-host[data-full="true"] { z-index: calc(var(--ds-z-modal) - 1); padding: var(--ds-safe-top) 0 var(--ds-safe-bottom); animation: ds-fade var(--ds-dur-fast) var(--ds-ease-out) both; }
 /* botão de sair: no canto de baixo à direita, acima do botão de ajuda do Excalidraw */
 .kr-drawing-exit { position: absolute; right: 12px; bottom: calc(60px + var(--ds-safe-bottom)); z-index: 2; background: var(--ds-card); box-shadow: var(--ds-shadow-md); }
 

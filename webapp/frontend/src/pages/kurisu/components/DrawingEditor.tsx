@@ -9,8 +9,10 @@
 
 import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { IconButton, LoadingState, usePortalRoot } from '../../../design'
-import { buildDrawing, drawingTitle, emptyDrawing, parseDrawing, type DrawingData, type DrawingElement } from '../lib/excalidrawMd'
+import { ErrorState, IconButton, LoadingState, usePortalRoot } from '../../../design'
+import { toast } from '../../../design/headless/toast'
+import { loadDrawingImages, sendDrawingImage, type CanvasFiles } from '../lib/drawingImages'
+import { buildDrawing, drawingTitle, embeddedFiles, emptyDrawing, isUnreadableDrawing, parseDrawing, type DrawingData, type DrawingElement } from '../lib/excalidrawMd'
 
 // Carregamento sob demanda do canvas Excalidraw para não pesar o bundle inicial.
 const ExcalidrawCanvas = lazy(() => import('./ExcalidrawCanvas'))
@@ -61,6 +63,8 @@ interface Props {
   /** Zoom e posição de quando este desenho foi visto pela última vez. */
   view?: DrawingView
   onView?: (view: DrawingView) => void
+  /** Esc fora da tela cheia, sem nada em andamento no desenho. */
+  onEscape?: () => void
 }
 
 export type DrawingView = Pick<Record<string, unknown>, 'scrollX' | 'scrollY' | 'zoom'>
@@ -73,11 +77,17 @@ export interface DrawingHandle {
 }
 
 // Editor de notas de desenho baseado em Excalidraw com suporte a tela cheia via portal.
-export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEditor({ noteId, md, onChange, full, onFullChange, slot: outer, view, onView }, ref) {
+export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEditor({ noteId, md, onChange, full, onFullChange, slot: outer, view, onView, onEscape }, ref) {
   // O desenho inicial é lido uma vez por nota; ler a cada edição reiniciaria o canvas (perde o zoom e a seleção).
   const initial = useMemo(() => parseDrawing(md) ?? emptyDrawing(), [noteId]) // eslint-disable-line react-hooks/exhaustive-deps
   const title = useRef(drawingTitle(md))
-  const last = useRef(buildDrawing(initial, title.current))
+  // O que já havia na nota (propriedades, seções do plugin) continua lá: cada gravação troca só o desenho.
+  const opened = useRef({ noteId, md })
+  if (opened.current.noteId !== noteId) opened.current = { noteId, md }
+  const base = opened.current.md
+  const embedded = useRef(embeddedFiles(base))
+  const last = useRef(buildDrawing(initial, title.current, base, embedded.current))
+  const unreadable = useMemo(() => isUnreadableDrawing(base), [base])
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const edited = useRef(false)
   // Alguém já tocou no canvas? Ao abrir, o Excalidraw completa os elementos por conta própria, e isso não é edição.
@@ -102,11 +112,29 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
   // O Excalidraw avisa a cada mudança; guardamos se ele está ocupado para decidir o que o Esc faz.
   const busy = useRef(false)
   // Serializa alterações do canvas para Markdown e agenda o salvamento com debounce.
-  const handleChange = (elements: readonly unknown[], appState: Record<string, unknown>) => {
+  const scene = useRef<{ elements: readonly unknown[]; appState: Record<string, unknown> } | null>(null)
+  const sent = useRef(new Set<string>())
+  // Imagem nova no canvas: o arquivo vira anexo e, quando chega ao servidor, ela entra no texto da nota.
+  const keepImages = (elements: DrawingElement[], files: CanvasFiles) => {
+    for (const e of elements) {
+      const id = String(e.fileId ?? '')
+      if (e.type !== 'image' || e.isDeleted || !files[id] || id in embedded.current || id in initial.files || sent.current.has(id)) continue
+      sent.current.add(id)
+      void sendDrawingImage(files[id]).then((path) => {
+        if (!path) { toast('A imagem aparece no desenho, mas não foi salva.', { tone: 'error' }); return }
+        embedded.current = { ...embedded.current, [id]: path }
+        const now = scene.current
+        if (now) handleChange(now.elements, now.appState, {})
+      })
+    }
+  }
+  const handleChange = (elements: readonly unknown[], appState: Record<string, unknown>, files: CanvasFiles = {}) => {
+    scene.current = { elements, appState }
+    if (touched.current) keepImages(elements as DrawingElement[], files)
     busy.current = isBusy(appState)
     live.current.onView?.({ scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom })
-    const data: DrawingData = { ...emptyDrawing(), elements: elements as DrawingElement[], appState }
-    const next = buildDrawing(data, title.current)
+    const data: DrawingData = { ...initial, elements: elements as DrawingElement[], appState }
+    const next = buildDrawing(data, title.current, base, embedded.current)
     // Mexer na tela (zoom, seleção) dispara o evento sem mudar o desenho: só salva se o texto mudou de verdade.
     if (next === last.current) return
     last.current = next
@@ -129,25 +157,30 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
   }, [full, root, host, outer])
   useEffect(() => () => host.remove(), [host])
 
-  // Esc sai da tela cheia, mas só quando o Excalidraw não está usando a tecla (ver `isBusy`). Quando está ocupado, o
-  // Esc é só dele: não deixa subir até o modo zen do Caderno, que também sairia.
+  // Esc sai da tela cheia ou do modo foco, mas só quando o Excalidraw não está usando a tecla (ver `isBusy`). Na captura:
+  // o Excalidraw consome todo Esc, mesmo sem nada para cancelar, e na volta ele nunca chegaria aqui.
+  const onKeyDownCapture = (e: KeyboardEvent) => {
+    touch()
+    if (e.key !== 'Escape' || busy.current) return
+    if (full) { e.preventDefault(); e.stopPropagation(); onFullChange(false) } else onEscape?.()
+  }
+  // Letras soltas, Ctrl+Z e o que o Excalidraw já usou são do desenho: sem isto, N criaria uma nota no meio do traço.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return
-    if (busy.current) { e.stopPropagation(); return }
-    if (full) { e.preventDefault(); e.stopPropagation(); onFullChange(false) }
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || /^[zy]$/i.test(e.key)) e.stopPropagation()
   }
 
   const canvas = createPortal(
-        <div className="kr-drawing-in" onKeyDown={onKeyDown} onPointerDownCapture={touch} onKeyDownCapture={touch} onClickCapture={touch} onPasteCapture={touch} onDropCapture={touch}>
+        <div className="kr-drawing-in" onKeyDown={onKeyDown} onPointerDownCapture={touch} onKeyDownCapture={onKeyDownCapture} onClickCapture={touch} onPasteCapture={touch} onDropCapture={touch}>
           <Suspense fallback={<div className="kr-pad"><LoadingState variant="row" count={3} /></div>}>
-            <ExcalidrawCanvas
+            {unreadable ? <ErrorState title="Este desenho não abre aqui" hint="Ele foi salvo em um formato compactado ou está incompleto. Nada foi alterado: abra no Obsidian e desligue a compressão do plugin Excalidraw." /> : <ExcalidrawCanvas
               key={noteId}
-              initialData={{ elements: initial.elements, appState: { ...initial.appState, ...view, theme }, scrollToContent: !view }}
+              initialData={{ elements: initial.elements, appState: { ...initial.appState, ...view, theme }, files: initial.files, scrollToContent: !view }}
               theme={theme}
               full={full}
               onToggleFull={() => onFullChange(!full)}
               onChange={handleChange}
-            />
+              onReady={(addFiles) => { void loadDrawingImages(embedded.current).then((list) => { if (list.length) addFiles(list) }) }}
+            />}
           </Suspense>
           {full && <IconButton className="kr-drawing-exit" icon="zen-exit" label="Sair da tela cheia (Esc)" onClick={() => onFullChange(false)} />}
         </div>,

@@ -16,7 +16,8 @@ vi.mock('./ExcalidrawCanvas', () => ({
     const first = useRef(onChange)
     useEffect(() => { mounts(); first.current([{ id: 'x', type: 'line', version: 2 }], {}) }, [])
     return (
-      <div data-testid="canvas" tabIndex={0}>
+      // Como o de verdade: todo Esc é consumido aqui, mesmo sem nada para cancelar.
+      <div data-testid="canvas" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation() } }}>
         <button onClick={onToggleFull}>{full ? 'sair' : 'cheia'}</button>
         <button onClick={() => onChange([], { selectedElementIds: { a: true } })}>selecionar</button>
         <button onClick={() => onChange([], { selectedElementIds: {} })}>soltar</button>
@@ -82,9 +83,16 @@ describe('DrawingEditor', () => {
     expect(onFullChange).toHaveBeenCalledWith(false)
   })
 
-  it('fora da tela cheia o Esc não faz nada aqui (é do modo zen do Caderno)', async () => {
-    const { onFullChange } = setup(false)
-    fireEvent.keyDown(await screen.findByTestId('canvas'), { key: 'Escape' })
+  it('fora da tela cheia o Esc é do modo foco do Caderno, menos com algo selecionado', async () => {
+    const onFullChange = vi.fn()
+    const onEscape = vi.fn()
+    render(<DrawingEditor noteId="d1" md={md} onChange={vi.fn()} full={false} onFullChange={onFullChange} onEscape={onEscape} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'selecionar' }))
+    fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'Escape' })
+    expect(onEscape).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'soltar' }))
+    fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'Escape' })
+    expect(onEscape).toHaveBeenCalledTimes(1)
     expect(onFullChange).not.toHaveBeenCalled()
   })
 
@@ -104,5 +112,26 @@ describe('DrawingEditor', () => {
     await screen.findByTestId('canvas')
     unmount()
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('letras, Ctrl+Z e teclas já usadas ficam no desenho; Ctrl+K continua sendo do app', async () => {
+    const onKey = vi.fn()
+    document.addEventListener('keydown', onKey)
+    setup(false)
+    const canvas = await screen.findByTestId('canvas')
+    fireEvent.keyDown(canvas, { key: 'n' })
+    fireEvent.keyDown(canvas, { key: '/' })
+    fireEvent.keyDown(canvas, { key: 'z', ctrlKey: true })
+    expect(onKey).not.toHaveBeenCalled()
+    fireEvent.keyDown(canvas, { key: 'k', ctrlKey: true })
+    expect(onKey).toHaveBeenCalledTimes(1)
+    document.removeEventListener('keydown', onKey)
+  })
+
+  it('desenho comprimido não abre em branco nem grava por cima', async () => {
+    const onChange = vi.fn()
+    render(<DrawingEditor noteId="d1" md={`${DRAWING_HEADER}## Drawing\n\`\`\`compressed-json\nN4Ig\n\`\`\`\n`} onChange={onChange} full={false} onFullChange={vi.fn()} />)
+    expect(await screen.findByText('Este desenho não abre aqui')).toBeTruthy()
+    expect(screen.queryByTestId('canvas')).toBeNull()
   })
 })

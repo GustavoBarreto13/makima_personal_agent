@@ -38,6 +38,7 @@ import { SyncProvider, useSync } from './lib/SyncProvider'
 import { useLoad } from './lib/useLoad'
 import { NoteSessions } from './lib/noteSessions'
 import { useDrawings } from './lib/useDrawings'
+import { zenKeys } from './lib/zenKeys'
 import { useTabs } from './lib/useTabs'
 import { isDrawingNote } from './lib/excalidrawMd'
 import type { DocumentTab } from './components/TabStrip'
@@ -269,7 +270,7 @@ function KurisuApp() {
   }), [sessions, seeNote])
   useEffect(() => onOfflineSynced(() => saver.synced()), [saver])
   const saveDrawing = useCallback((id: string, md: string) => { void saver.submit(id, md) }, [saver])
-  const { deck, canvases } = useDrawings(sessions, saveDrawing, tabs.state.ids)
+  const { deck, canvases } = useDrawings(sessions, saveDrawing, tabs.state.ids, () => setZen(false))
   deckRef.current = deck
   // Ao desmontar, cancela o timer pendente.
   useEffect(() => () => clearTimeout(refreshTimer.current), [])
@@ -486,7 +487,8 @@ function KurisuApp() {
         }
       >
         {SCREENS[route.view]()}
-        {canvases}
+        {/* Sem caixa própria: só repassa as teclas do modo foco, que o canvas não faz chegar à tela Notas. */}
+        <div style={{ display: 'contents' }} onKeyDown={(e) => zenKeys(e, immersive, setZen)}>{canvases}</div>
         {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} onOpenNote={openNote} />}
         {undoOpen && <UndoDialog onClose={() => setUndoOpen(false)} />}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}

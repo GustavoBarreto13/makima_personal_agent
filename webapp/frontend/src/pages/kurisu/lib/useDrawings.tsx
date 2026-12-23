@@ -16,7 +16,7 @@ export interface DrawingDeck {
   setFull: (full: boolean) => void
 }
 
-export function useDrawings(sessions: NoteSessions, onChange: (id: string, md: string) => void, tabs: readonly string[]): { deck: DrawingDeck; canvases: ReactElement[] } {
+export function useDrawings(sessions: NoteSessions, onChange: (id: string, md: string) => void, tabs: readonly string[], onEscape: () => void): { deck: DrawingDeck; canvases: ReactElement[] } {
   const [open, setOpen] = useState<Open[]>([])
   const [slot, setSlot] = useState<{ id: string; el: HTMLElement } | null>(null)
   const [full, setFull] = useState(false)
@@ -35,7 +35,7 @@ export function useDrawings(sessions: NoteSessions, onChange: (id: string, md: s
   const deck = useMemo(() => ({ show, hide, replace, full, setFull }), [show, hide, replace, full])
   const canvases = open.filter((d) => d.id === slot?.id || tabs.includes(d.id)).map((d) => (
     <DrawingEditor key={`${d.id}:${d.rev}`} noteId={d.id} md={d.md} onChange={onChange} slot={slot?.id === d.id ? slot.el : null}
-      full={full && slot?.id === d.id} onFullChange={setFull} view={sessions.views.get(d.id)} onView={(v) => sessions.views.set(d.id, v)}
+      full={full && slot?.id === d.id} onFullChange={setFull} view={sessions.views.get(d.id)} onView={(v) => sessions.views.set(d.id, v)} onEscape={onEscape}
       ref={(h) => { if (h) sessions.drawings.set(d.id, h); else sessions.drawings.delete(d.id) }} />
   ))
   return { deck, canvases }
