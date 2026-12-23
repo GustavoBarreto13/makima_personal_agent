@@ -98,7 +98,8 @@ export const frontmatterProjection = [
     if (end && selection.ranges.some(range => range.from < end)) {
       return [tr, {
         sequential: true,
-        annotations: Transaction.addToHistory.of(false),
+        // Só acertar o cursor não é um passo do Desfazer. Se o texto também mudou, a edição precisa ficar no histórico.
+        annotations: tr.docChanged ? [] : Transaction.addToHistory.of(false),
         selection: EditorSelection.create(selection.ranges.map(range =>
           EditorSelection.range(Math.max(end, range.anchor), Math.max(end, range.head))), selection.mainIndex),
       }]

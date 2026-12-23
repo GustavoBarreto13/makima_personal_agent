@@ -89,18 +89,27 @@ Não conferi quais testes estão entre os pulados. O teste dos anexos é um dele
 - O índice de links ainda tem uma ressalva quando há notas com nomes repetidos.
 - A migração v14 leva cerca de 6 s com 10 mil notas. Isso passa do limite de espera de 5 s: outro serviço que suba junto falha nessa hora e tenta de novo (a partir de 30 s).
 
+**Testado por último** (detalhes em [pendencias.md](pendencias.md#acervo-real-e-ia-real))
+
+- Cópia do seu acervo: 2.294 notas importadas, todas na árvore, e abrir não muda nenhuma.
+- Foi corrigida uma falha grave que só o acervo mostrou: nota com link vazio (`[[]]`) derrubava a tela do Caderno.
+- Propriedades: cerca de 71 mil edições desfeitas byte a byte. Foi corrigido o Ctrl+Z da primeira propriedade em nota sem cabeçalho.
+- IA real: resumir, links, tags, tarefas, flashcards e consulta responderam certo; aceitar e desfazer o resumo devolveu a nota igual.
+
 **Não testado**
 
-- Resposta real da IA (o ambiente de teste não tem chave).
+- Qualidade da IA em uso contínuo: cada ação foi chamada uma vez, só com notas fictícias e sem o serviço de embeddings.
 - Aparelho físico, incluindo arrastar cartão com o dedo.
 - Leitor de tela de verdade (NVDA, TalkBack).
 - GitHub e Google de verdade: limites de pedidos, permissões e rede. O espelho e os anexos foram testados com substitutos locais.
-- O seu cofre real do Obsidian.
+- O seu cofre ligado de verdade ao Caderno: foi testada uma cópia dele, sem o GitHub e sem anexos.
 
 **Comportamentos para saber**
 
 - Desfazer uma propriedade de um desenho zera o histórico interno do Excalidraw (o desenho fica igual).
 - O texto acima dos dados de um desenho não é editável na tela; um título `#` sozinho não aparece.
+- 67 notas do seu acervo têm YAML inválido (62 com `:` solto no valor, 5 com chave repetida). Elas abrem normalmente, mas as propriedades só podem ser editadas na fonte.
+- 55 notas têm quebras de linha do Windows. Ler não muda nada; ao editar e sincronizar uma delas, o Git mostra o arquivo inteiro como alterado, com o mesmo texto.
 - YAML quebrado na fonte não volta depois do F5; o navegador pede confirmação antes de sair.
 - Desfazer "ligar a um item" não retira o que a nota já tinha levado para o outro agente.
 - Links por caminho que já tenham quebrado ao mover pasta, antes desta correção, não se consertam sozinhos: aparecem como links sem nota.

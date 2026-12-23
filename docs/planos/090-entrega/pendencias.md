@@ -76,3 +76,53 @@ Continua uma transação só: ou volta tudo, ou nada. Um teste trava o número d
 - `*.excalidraw.md`, o nome padrão do plugin, continua fora do espelho de propósito: o arquivo nunca é tocado, mas também não aparece aqui.
 - Nota que cita pessoas da Komi ainda custa algumas consultas por nota ao mover a pasta.
 - O teste dos anexos só roda com `KURISU_TEST_GCS` definida (o comando está no topo do arquivo); no CI ele é pulado.
+
+## Acervo real e IA real
+
+Conferido em 2026-12-23. Sem push. O acervo foi usado só como **cópia** em pasta privada, com banco e repositório descartáveis em
+`127.0.0.1`, tudo apagado no fim; o original não foi tocado. Aqui só há contagens.
+
+### A) Cópia do acervo (2.295 arquivos `.md`)
+
+| Prova | Resultado |
+|---|---|
+| Importar pelo espelho | 2.294 notas, nenhuma recusada. A que falta é o `*.excalidraw.md`, fora do espelho de propósito. |
+| Árvore | 2.294 notas, IDs únicos e iguais aos do banco, caminhos iguais aos do disco |
+| Ler pela API (nota, conexões, menções, vínculo, versões) | 11.470 leituras sem erro; texto igual em todas; o ciclo seguinte não enviou nada |
+| Abrir na tela | As 2.294 notas abertas no navegador, com a internet bloqueada: nenhuma gravação. Uma derrubava a tela; corrigido abaixo |
+| Ler as propriedades | Nenhuma exceção: 2.162 editáveis, 65 sem cabeçalho, 67 com YAML inválido |
+| Editar e desfazer no editor | Cerca de 71 mil edições (valor, lista, adicionar, renomear, remover, mover); todas voltam byte a byte **depois da correção abaixo** |
+| Editar e desfazer pela API | 2.227 notas, uma edição em cada: todas voltam byte a byte |
+| Desenho `compressed-json` (só há 1) | Mesma cena depois de recompactar; pelo espelho, ida e volta byte a byte |
+
+- **Erro grave encontrado e corrigido:** uma nota com `[[]]` (link ainda vazio) derrubava a tela inteira do Caderno ao abrir. O mesmo valia para
+  `[[Nota|]]` e `[](endereço)`. Agora o link vazio aparece como texto, e `[[Nota|]]` mostra o nome da nota. Testes com texto fictício em
+  `livePreview.test.ts`.
+- **Erro encontrado e corrigido:** em nota sem cabeçalho recém-aberta, a primeira propriedade criada não entrava no histórico, e o Ctrl+Z
+  não a desfazia (o botão Desfazer funcionava). Eram 65 notas do acervo nessa situação. Teste com nota fictícia em `frontmatterEditor.test.ts`.
+- **YAML inválido (67 notas):** 62 têm `:` solto no valor, que o PyYAML também recusa; 5 têm chave repetida. A tela pede para revisar na
+  fonte e não altera nada.
+- **Quebras de linha do Windows (55 notas):** ler não muda o arquivo. Mas, se uma delas for editada e sincronizada, o arquivo inteiro passa
+  a usar `\n`, mesmo que a edição seja desfeita depois. O texto é o mesmo; o Git mostra todas as linhas como alteradas.
+- **Desenho:** ao salvar, os elementos já apagados saem do arquivo (10 dos 11 deste desenho) e, sem textos, a seção `Text Elements` ganha duas linhas vazias.
+  Só abrir não grava.
+- **Anexos não testados aqui:** o único arquivo de `anexos/` foi recusado, como esperado, porque este teste não tinha armazenamento.
+
+### B) IA real (Gemini), só com as notas fictícias
+
+Uma chamada de cada, numa API de teste separada, com a chave só na memória do processo:
+
+| Ação | Tempo | Resultado |
+|---|---|---|
+| Resumir | 7,5 s | Fiel à nota |
+| Sugerir links | 6,2 s | 1 nota existente, com motivo |
+| Sugerir tags | 3,0 s | 3 tags |
+| Extrair tarefas | 4,7 s | 3 tarefas, sem prazo inventado |
+| Flashcards | 5,9 s | 3 cartões |
+| Consulta | 4,8 s | Resposta certa, citando a nota certa |
+
+Propor não gravou nada. Aceitar o resumo escreveu no fim da nota, e o Desfazer devolveu o texto byte a byte. Reiniciada sem a chave, a API
+responde que a IA está indisponível. A API de teste da porta 8097 nunca recebeu a chave.
+
+**Limites:** uma amostra por ação mostra que funciona, não mede qualidade. O serviço de embeddings não estava no ar: a consulta usou só a
+busca por texto. Só o resumo foi aceito e desfeito com resposta real.

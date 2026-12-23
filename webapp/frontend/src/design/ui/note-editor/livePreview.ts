@@ -427,6 +427,8 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         if (TOKEN_URL.test(href)) return false // chips: tratados no passe de tokens
         const marks = node.node.getChildren('LinkMark')
         if (marks.length < 2) return
+        // Link sem texto (`[](endereço)`, `[[]]`): fica cru. O CodeMirror não aceita marca vazia, e escondê-lo o faria sumir.
+        if (['', '[]'].includes(state.sliceDoc(marks[0].to, marks[1].from))) return false
         deco.push(mark('nb-link', { 'data-href': href, title: 'Ctrl+clique para abrir' }).range(marks[0].to, marks[1].from))
         if (touches(from, to)) { for (const m of marks) syntax(m.from, m.to); if (url) syntax(url.from, url.to) } else { hide(marks[0].from, marks[0].to); hide(marks[1].from, to) }
         return false
@@ -568,15 +570,17 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         const cls = `nb-wiki${target && !opts.resolveNote({ target, heading }) ? ' is-missing' : ''}`
         const attrs = { 'data-note': target, 'data-heading': heading, title: 'Ctrl+clique para abrir' }
         if (active) deco.push(mark(`${cls} nb-wiki-raw`, attrs).range(from, to))
-        else if (g.wikiAlias !== undefined) {
-          const aliasFrom = to - 2 - g.wikiAlias.length
-          hide(from, aliasFrom)
-          deco.push(mark(cls, attrs).range(aliasFrom, to - 2))
-          hide(to - 2, to)
-        } else {
-          hide(from, from + 2)
-          deco.push(mark(cls, attrs).range(from + 2, to - 2))
-          hide(to - 2, to)
+        else {
+          // Mostra o apelido; se ele está vazio (`[[Nota|]]`), mostra o nome da nota.
+          const alias = g.wikiAlias?.trim() ? g.wikiAlias : undefined
+          const shownFrom = alias === undefined ? from + 2 : to - 2 - alias.length
+          const shownTo = alias === undefined && g.wikiAlias !== undefined ? to - 3 - g.wikiAlias.length : to - 2
+          // Sem nada para mostrar (`[[]]`), fica o texto cru: o CodeMirror não aceita marca vazia e derrubaria a tela.
+          if (shownTo > shownFrom) {
+            hide(from, shownFrom)
+            deco.push(mark(cls, attrs).range(shownFrom, shownTo))
+            hide(shownTo, to)
+          }
         }
       } else if (g.person) {
         if (active) deco.push(mark('nb-syntax nb-token-raw').range(from, to))

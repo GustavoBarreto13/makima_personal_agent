@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { history, undo } from '@codemirror/commands'
+import { history, redo, undo } from '@codemirror/commands'
 import { getSearchQuery, SearchQuery, setSearchQuery } from '@codemirror/search'
 import { extractOutline } from '../../../design/core/notes'
 import { dispatchFrontmatterEdits, firstBodyPosition, frontmatterProjection, setStructuredProperties } from './frontmatterEditor'
@@ -70,6 +70,20 @@ describe('projeção de propriedades', () => {
     expect(firstBodyPosition(cm.state)).toBe(0)
     expect(cm.contentDOM.textContent).toContain('# Título')
     expect(cm.state.sliceDoc()).toBe(doc)
+  })
+
+  // Nota recém-aberta sem cabeçalho: o cursor está em 0, bem onde o bloco novo entra e passa a ficar oculto.
+  it('a primeira propriedade de uma nota sem cabeçalho entra no histórico', () => {
+    const doc = '# Exemplo\n\ntexto\n'
+    const cm = editor(doc)
+    dispatchFrontmatterEdits(cm, doc, editFrontmatter(doc, { type: 'add', key: 'autor', value: 'Ana' }))
+    const after = cm.state.sliceDoc()
+    expect(cm.state.selection.main.head).toBe(firstBodyPosition(cm.state))
+    expect(undo(cm)).toBe(true)
+    expect(cm.state.sliceDoc()).toBe(doc)
+    expect(redo(cm)).toBe(true)
+    expect(cm.state.sliceDoc()).toBe(after)
+    expect(cm.state.selection.main.head).toBe(firstBodyPosition(cm.state))
   })
 
   it('separa o primeiro texto do delimitador quando o arquivo terminava ali', () => {
