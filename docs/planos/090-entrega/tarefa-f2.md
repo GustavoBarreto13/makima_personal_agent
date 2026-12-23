@@ -1,0 +1,6 @@
+# Tarefa: Spec 090, SOMENTE Fase 2 (explorador de arquivos)
+O Gustavo quer o melhor editor do mercado; capriche. Seu contexto é limitado: NÃO leia arquivos grandes inteiros nem todas as PNGs; use grep e trechos.
+
+Leia: briefing.md e mapa-codigo.md (nesta pasta), pedido.md §6.1, spec.md H1 (NAV-01..07), visual.md §2 e §3 (cores de pasta), implementacao.md §3.1; do prototipo.html só a lateral; PNGs caderno.png, claro.png, arquivos-celular.png. Capturas do "antes" em antes/, fixture em fixture/. Backend include_files pronto (kurisuApi.explorerTree; sem `files` = manter navegação atual).
+
+Entregue: árvore única virtualizada (testar 2500/10000), favoritos recolhíveis, ícones de pasta coloridos e guias, modos Arquivos/Busca/Tags, redimensionar persistido, teclado ARIA, menu contextual, arrastar e soltar, revelar nota aberta, rolagem preservada, menu do cabeçalho Kurisu com TODOS os acessos antigos, fim da coluna intermediária, gavetas no celular, corrigir a busca que some em ≤640px. Desfazer: contrato do backend em desfazer.md; se já estiver pronto use-o, senão anote para depois. Testes, makima-check affected, conferir nos portais Desktop/Mobile, atualizar paridade.md, commit local só dos seus arquivos. Ao terminar (ANTES do contexto estourar): maestri ask "Claude" "resumo curto".
