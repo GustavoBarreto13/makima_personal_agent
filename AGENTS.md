@@ -7,7 +7,7 @@
 - Roadmap, status de fases e pendências (fonte única da verdade): **Kaguya** (`Makima Project`, id `11`, via MCP `kaguya`; infra em `VPS & Projetos`, id `50`). `ROADMAP.md` está **congelado** como histórico (não editar).
 - Mapa de documentação: **`docs/README.md`** · Mapa de telas/invariantes (usuário): **`webapp/docs/FEATURE_MAP.md`**.
 - Schema do banco (coluna a coluna): **`docs/referencia/POSTGRES.md`**.
-- Gate determinístico de verificação (rodar antes de entregar/revisar): **`./scripts/makima-check guardrails|backend|frontend|preview|all`**.
+- Durante o desenvolvimento, o gate padrão é **`./scripts/makima-check affected`**. Ele roda guardrails e seleciona os testes pelo diff local. Use `affected --since origin/master` para incluir os commits da branch. Mudanças compartilhadas, como schema e fixtures, ampliam a seleção. O CI continua rodando as suítes completas no PR. Os gates `guardrails`, `backend`, `frontend`, `preview` e `all` seguem disponíveis para verificações específicas.
 
 ---
 
@@ -89,7 +89,7 @@ Toda alteração de UI segue o fluxo `impeccable` sobre o Design System (`webapp
 2. Usar o comando adequado (`shape`/`craft` para novo; `polish`/`layout`/`adapt`/`harden`… para ajuste; `critique`/`audit` para revisão).
 3. **Em conflito, o Design System vence** — nunca introduzir cor, fonte, raio, ícone ou componente fora de `design/`.
 4. **Nunca editar `DESIGN.md` ou `.impeccable/design.json` à mão** — alterar `tokens.json`/`DESIGN.body.md` e rodar `npm run tokens`.
-5. Verificar com `impeccable detect --json <arquivos>` + `npm run audit:design` + `npm test` (Vitest em `node:22`) em claro/escuro e mobile (`< 640px`), e atualizar `src/design/conformance.json`.
+5. Durante a implementação, rodar `./scripts/makima-check affected` com Node 22. Antes de entregar, rodar `impeccable detect --json <arquivos>` e `npm run audit:design`, verificar em claro/escuro e mobile (`< 640px`) e atualizar `src/design/conformance.json`. O Vitest completo roda no PR.
 
 ---
 

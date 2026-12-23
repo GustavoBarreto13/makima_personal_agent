@@ -7,6 +7,7 @@ Inspirado na Pirâmide de Confiança ("All Code Is Slop"): erro recorrente vira
 check executável com mensagem educativa apontando a causa raiz.
 
 Uso rápido:
+    ./scripts/makima-check affected [--since REF] # checks e testes afetados
     ./scripts/makima-check guardrails          # checks estáticos (< 1s)
     ./scripts/makima-check docs [--since REF]  # mapa automático de docs afetadas + guardrails
     ./scripts/makima-check backend [args...]   # roda .venv/bin/pytest
@@ -533,12 +534,11 @@ def run_backend(pytest_args: list[str]) -> int:
     return subprocess.run(cmd, cwd=ROOT, check=False).returncode
 
 
-def run_frontend(fast_file: str | None = None) -> int:
+def run_frontend(test_args: list[str] | None = None) -> int:
     """Executa verificações do frontend usando Node v22 (`~/.local/bin`).
 
     Args:
-        fast_file: Quando informado, roda apenas esse arquivo no Vitest para
-            feedback rápido durante a implementação.
+        test_args: Quando informado, executa apenas o Vitest com esses argumentos.
 
     Returns:
         Código de saída (0 = tudo verde).
@@ -548,8 +548,8 @@ def run_frontend(fast_file: str | None = None) -> int:
     local_bin = str(pathlib.Path.home() / ".local/bin")
     env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
 
-    if fast_file:
-        cmd = ["npm", "test", "--", "--run", fast_file]
+    if test_args is not None:
+        cmd = ["npm", "test", "--", *test_args]
         print(f"== Frontend (rápido): {' '.join(cmd)} ==")
         return subprocess.run(cmd, cwd=fe_dir, env=env, check=False).returncode
 
@@ -563,6 +563,107 @@ def run_frontend(fast_file: str | None = None) -> int:
         rc = subprocess.run(cmd, cwd=fe_dir, env=env, check=False).returncode
         if rc != 0:
             return rc
+    return 0
+
+
+def changed_files(since: str | None) -> set[str]:
+    """Reúne arquivos commitados, staged, unstaged e novos, incluindo remoções."""
+    commands = [
+        ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
+        ["ls-files", "--others", "--exclude-standard", "-z"],
+    ]
+    if since:
+        commands.append(["diff", "--name-only", "--no-renames", "-z", f"{since}...HEAD", "--"])
+
+    paths: set[str] = set()
+    for args in commands:
+        result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True)
+        paths.update(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
+    return paths
+
+
+def affected_backend(paths: set[str]) -> list[str]:
+    """Seleciona testes por domínio/rota. Mudanças compartilhadas usam a suíte inteira."""
+    tests = ROOT / "tests"
+    targets: set[str] = set()
+    groups: set[str] = set()
+    domains = {path.name for path in (ROOT / "agents").iterdir() if (path / "__init__.py").is_file()}
+    for path in paths:
+        parts = pathlib.PurePosixPath(path).parts
+        if path == "scripts/makima-check":
+            targets.add("tests/test_makima_check.py")
+            continue
+        if path.startswith("tests/") and parts[-1].startswith("test_") and path.endswith(".py"):
+            if (ROOT / path).is_file():
+                targets.add(path)
+                continue
+            return ["tests"]
+        if path.endswith(".py") and len(parts) > 2 and parts[0] == "agents" and parts[1] in domains:
+            groups.add(parts[1])
+            continue
+        if path.startswith("webapp/backend/routers/") and path.endswith(".py") and parts[-1] != "__init__.py":
+            route = pathlib.PurePosixPath(path).stem
+            prefix = route.split("_", 1)[0]
+            groups.add(prefix if prefix in domains else route)
+            continue
+        if path.startswith((
+            "agents/", "webapp/backend/", "tests/", "scheduler/", "notifications/", "mcp_servers/",
+            "hermes/", "coordinator/", "services/", "scripts/", "claude_ai/",
+        )) or path.endswith((".py", ".sql")) or pathlib.PurePosixPath(path).match("requirements*.txt"):
+            return ["tests"]
+        if path in {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", ".github/workflows/tests.yml"}:
+            return ["tests"]
+
+    if groups:
+        # Inclui testes de rotas e integrações que referenciam o domínio pelo nome,
+        # mesmo quando seus arquivos não seguem a convenção test_<domínio>_*.
+        sources = {
+            test.relative_to(ROOT).as_posix(): test.read_text(encoding="utf-8")
+            for test in tests.rglob("test_*.py")
+        }
+        for group in groups:
+            names = "journal|violet" if group == "journal" else re.escape(group)
+            pattern = re.compile(rf"(?<![A-Za-z0-9])(?:{names})(?![A-Za-z0-9])")
+            matches = {path for path, source in sources.items() if pattern.search(path) or pattern.search(source)}
+            if not matches:
+                return ["tests"]
+            targets.update(matches)
+    return sorted(targets)
+
+
+def run_affected(since: str | None) -> int:
+    """Verifica o diff e roda os testes selecionados de cada suíte."""
+    try:
+        paths = changed_files(since)
+    except subprocess.CalledProcessError as exc:
+        print(f"ERRO ao identificar mudanças no Git: {os.fsdecode(exc.stderr).strip()}", file=sys.stderr)
+        return 1
+
+    print(f"== Makima Affected: {len(paths)} arquivo(s) no diff ==")
+    rc = run_guardrails()
+    if rc != 0:
+        return rc
+
+    code_paths = {path for path in paths if not path.endswith(".md") and not path.startswith("docs/")}
+    backend = affected_backend(code_paths)
+    if backend:
+        rc = run_backend([*backend, "-q"])
+        if rc != 0:
+            return rc
+
+    frontend = {path for path in code_paths if path.startswith("webapp/frontend/")}
+    if ".github/workflows/tests.yml" in code_paths or any(
+        not path.startswith("webapp/frontend/src/")
+        or not (ROOT / path).exists()
+        for path in frontend
+    ):
+        return run_frontend()
+    if frontend:
+        # O Vitest usa o diff e o grafo de imports para selecionar os testes.
+        return run_frontend(["--changed", *([since] if since else []), "--passWithNoTests"])
+
+    if not backend:
+        print("Nenhum teste de backend ou frontend selecionado.")
     return 0
 
 
@@ -726,6 +827,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    affected = sub.add_parser("affected", help="Roda guardrails e testes afetados pelo diff.")
+    affected.add_argument("--since", metavar="REF", help="Inclui commits da branch desde a base comum com REF.")
+
     sub.add_parser("guardrails", help="Roda checks estáticos rápidos (< 1s).")
 
     p_docs = sub.add_parser("docs", help="Mapeia docs vivas afetadas pelo diff/commits + roda guardrails (para o Pena).")
@@ -758,6 +862,8 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = build_parser().parse_args(argv)
 
+    if args.command == "affected":
+        return run_affected(args.since)
     if args.command == "guardrails":
         return run_guardrails()
     if args.command == "docs":
@@ -765,7 +871,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backend":
         return run_backend(args.pytest_args)
     if args.command == "frontend":
-        return run_frontend(fast_file=args.fast)
+        return run_frontend([args.fast] if args.fast else None)
     if args.command == "preview":
         return run_preview(url=args.url, require=True)
     if args.command == "all":
