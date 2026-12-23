@@ -833,7 +833,8 @@ def prune_versions() -> dict:
 
 # Consulta do explorador. A coluna `kind` diz qual editor o frontend abre e precisa seguir a MESMA regra dele:
 # 1º desenho: linha `tipo: desenho` dentro do bloco `---` do topo, lida do texto cru (espelho de `isDrawingNote`, em
-#    lib/excalidrawMd.ts — por isso `tipo: "desenho"`, com aspas, não conta);
+#    lib/excalidrawMd.ts — por isso `tipo: "desenho"`, com aspas, não conta); ou a marca `excalidraw-plugin` nas
+#    propriedades, que é como o plugin do Obsidian reconhece os desenhos dele (`false` e `0` desligam a marca);
 # 2º código: `tipo` igual a `codigo` nas propriedades já guardadas (coluna `frontmatter`);
 # 3º o resto é texto.
 # O texto é examinado dentro do banco: o corpo da nota nunca sai dele.
@@ -841,6 +842,7 @@ _FILES_SQL = r"""
 SELECT n.id, n.folder, n.path, n.title, n.pinned,
        CASE WHEN position(E'\n---' IN h.rest) > 0
                  AND split_part(h.rest, E'\n---', 1) ~ '(^|\n)\s*tipo:\s*desenho\s*(\n|$)' THEN 'drawing'
+            WHEN COALESCE(n.frontmatter ->> 'excalidraw-plugin', '') NOT IN ('', 'false', '0') THEN 'drawing'
             WHEN n.frontmatter ->> 'tipo' = 'codigo' THEN 'code'
             ELSE 'text'
        END AS kind

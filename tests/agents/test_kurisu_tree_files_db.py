@@ -71,6 +71,15 @@ def test_arquivo_traz_so_os_metadados_do_explorador(banco):
     ("--- \r\ntipo:desenho  \r\n---\r\n", "drawing"),
     ("---\nexcalidraw-plugin: parsed\ntipo: desenho\n---\n", "drawing"),
     ("---\nextra:\n  tipo: desenho\n---\n", "drawing"),
+    # Desenho criado pelo plugin do Obsidian: só tem a marca dele, sem o nosso `tipo: desenho`.
+    ("---\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n---\n", "drawing"),
+    ("---\nexcalidraw-plugin: raw\n---\n", "drawing"),
+    ("---\nexcalidraw-plugin: parsed\ntipo: codigo\n---\n", "drawing"),   # desenho vence código
+    ("---\ntipo: codigo\nexcalidraw-plugin: false\n---\n", "code"),
+    ("---\nexcalidraw-plugin: false\n---\n", "text"),
+    ("---\nexcalidraw-plugin: 0\n---\n", "text"),
+    ("---\nexcalidraw-plugin:\n---\n", "text"),
+    ("# Só texto\n\nexcalidraw-plugin: parsed\n", "text"),
     ("---\ntipo: desenho\n# sem fechamento\n", "text"),
     ("---\ntipo: texto\n---\n\ntipo: desenho\n\n---\n", "text"),
     ('---\ntipo: "desenho"\n---\n', "text"),
