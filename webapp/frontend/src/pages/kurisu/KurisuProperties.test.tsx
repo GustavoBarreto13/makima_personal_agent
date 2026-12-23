@@ -168,6 +168,28 @@ describe('Propriedades na nota', () => {
     await waitFor(() => expect(server.get('a')!.body_md).toBe(yaml('6')), { timeout: 2000 })
   })
 
+  it('valor recusado e propriedade nova por salvar voltam depois do F5; Esc e salvar apagam a cópia', async () => {
+    server.set('a', make('a', 'Alfa', yaml('4')))
+    const user = open('#nota/a')
+    await change('Nome de ordem', 'tipo')
+    expect((await field('Nome de ordem')).getAttribute('aria-invalid')).toBe('true')
+    await user.click(screen.getByRole('button', { name: 'Adicionar propriedade' }))
+    fireEvent.change(await field('Nome da nova propriedade'), { target: { value: 'fonte' } })
+    cleanup()
+    const again = open('#nota/a')
+    expect((await field('Nome de ordem')).value).toBe('tipo')
+    expect(screen.getByRole('alert').textContent).toContain('ainda não foi salvo')
+    expect((await field('Nome da nova propriedade')).value).toBe('fonte')
+    expect(server.get('a')!.body_md).toBe(yaml('4'))
+    fireEvent.keyDown(await field('Nome de ordem'), { key: 'Escape' })
+    await again.click(screen.getByRole('button', { name: 'Cancelar nova propriedade' }))
+    expect(Object.keys(sessionStorage).filter((k) => k.includes('properties'))).toEqual([])
+    cleanup()
+    open('#nota/a')
+    expect((await field('Nome de ordem')).value).toBe('ordem')
+    expect(screen.queryByRole('textbox', { name: 'Nome da nova propriedade' })).toBeNull()
+  }, 15000)
+
   it('nota sem propriedades não reserva espaço; o menu cria a primeira', async () => {
     const user = open('#nota/a')
     await shows('texto a')

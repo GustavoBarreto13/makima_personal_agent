@@ -41,6 +41,8 @@ import { useDrawings } from './lib/useDrawings'
 import { zenKeys } from './lib/zenKeys'
 import { useTabs } from './lib/useTabs'
 import { isDrawingNote } from './lib/excalidrawMd'
+import { webStorage } from '../../design/headless/web'
+import { readLastUser } from '../../pwa/session'
 import type { DocumentTab } from './components/TabStrip'
 import { Home } from './screens/Home'
 import { Notes } from './screens/Notes'
@@ -231,7 +233,7 @@ function KurisuApp() {
 
   // ── gravação automática ──────────────────────────────────────────────────────────────────────────────────────
   const listeners = useRef(new Set<Listener>())
-  const sessions = useMemo(() => new NoteSessions(), [])
+  const sessions = useMemo(() => new NoteSessions(readLastUser(webStorage)?.email), [])
   // O que a faixa de abas avisa: gravação que falhou e cópia de conflito ainda não vista.
   const [failed, setFailed] = useState<Readonly<Record<string, true>>>({})
   const [conflicts, setConflicts] = useState<Readonly<Record<string, NoteSummary>>>({})

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, IconButton, Input, Textarea, type IconName } from '../../../design/ui'
 import { editFrontmatter, readFrontmatter, type PropertyOperation, type TextEdit } from '../lib/frontmatter'
+import type { FieldDrafts } from '../lib/propertyDrafts'
 import './properties.css'
 
 export interface PropertiesProps {
@@ -14,8 +15,8 @@ export interface PropertiesProps {
   onAddingChange: (adding: boolean) => void
   onEdit: (expected: string, edits: readonly TextEdit[]) => void
   sourceError?: string
-  /** Onde o campo novo ainda não salvo espera quando a pessoa troca de aba. */
-  draft?: { key: string; value: string; fields?: FieldDrafts }
+  /** Onde o que ainda não foi salvo espera quando a pessoa troca de aba ou recarrega a página. `changed` avisa cada mudança. */
+  draft?: { key: string; value: string; fields?: FieldDrafts; changed?: () => void }
 }
 
 const kindIcons: Record<string, IconName> = {
@@ -30,16 +31,16 @@ interface InlineProps {
   multiline?: boolean
 }
 
-/** Valores digitados e ainda não aceitos (por campo): esperam aqui quando a pessoa troca de aba. */
-export type FieldDrafts = Map<string, { base: string; value: string }>
-const Drafts = createContext<FieldDrafts | undefined>(undefined)
+/** Valores digitados e ainda não aceitos (por campo). */
+const Drafts = createContext<PropertiesProps['draft']>(undefined)
 
 function InlineProperty({ label, value, onSave, readOnly, multiline }: InlineProps) {
   const kept = useContext(Drafts)
-  const [draft, paintDraft] = useState(() => kept?.get(label))
+  const [draft, paintDraft] = useState(() => kept?.fields?.get(label))
   const setDraft = (next?: { base: string; value: string }) => {
-    if (next) kept?.set(label, next)
-    else kept?.delete(label)
+    if (next) kept?.fields?.set(label, next)
+    else kept?.fields?.delete(label)
+    kept?.changed?.()
     paintDraft(next)
   }
   const [error, setError] = useState(draft ? 'Este valor ainda não foi salvo. Enter salva, Esc descarta.' : '')
@@ -101,7 +102,7 @@ export function Properties(props: PropertiesProps) {
   const meta = useMemo(() => readFrontmatter(markdown), [markdown])
   const [key, setKey] = useState(draft?.key ?? '')
   const [value, setValue] = useState(draft?.value ?? '')
-  useEffect(() => { if (draft) Object.assign(draft, { key, value }) }, [draft, key, value])
+  useEffect(() => { if (draft) { Object.assign(draft, { key, value }); draft.changed?.() } }, [draft, key, value])
   const [addError, setAddError] = useState('')
   const [rowMessage, setRowMessage] = useState<{ text: string; error?: boolean }>()
   const [dropTarget, setDropTarget] = useState<string>()
@@ -175,7 +176,7 @@ export function Properties(props: PropertiesProps) {
     onAddingChange(true)
   }
 
-  return <Drafts value={draft?.fields}><section className="kr-properties" aria-label="Propriedades da nota">
+  return <Drafts value={draft}><section className="kr-properties" aria-label="Propriedades da nota">
     <div className="kr-properties-header">
       <Button size="sm" variant="ghost" className="kr-properties-toggle" icon={collapsed ? 'right' : 'down'} aria-expanded={!collapsed}
         aria-controls={fieldsId} onClick={() => onCollapsedChange(!collapsed)}>Propriedades</Button>

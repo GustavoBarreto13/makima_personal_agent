@@ -6,9 +6,15 @@ import type { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import type { EditorSetup, NoteEditorSession } from '../../../design/ui/note-editor'
 import { applyTextEdits, frontmatterRange, type TextEdit } from './frontmatter'
+import { readPropertyDraft, writePropertyDraft, type FieldDrafts } from './propertyDrafts'
 import { dispatchFrontmatterEdits, firstBodyPosition, frontmatterEditSpec, frontmatterProjection, isStructured, setStructuredProperties } from './frontmatterEditor'
 
-export interface PropertiesPanel { collapsed: boolean; adding: boolean; draft: { key: string; value: string; fields: Map<string, { base: string; value: string }> } }
+export interface PropertiesPanel {
+  collapsed: boolean
+  adding: boolean
+  /** `changed` guarda o rascunho na sessão, para ele voltar depois de recarregar a página. */
+  draft: { key: string; value: string; fields: FieldDrafts; changed: () => void }
+}
 
 /** Desfaz uma edição do painel. Devolve o texto novo da nota, ou `null` se as propriedades já mudaram depois. */
 export type PropertiesUndo = () => string | null
@@ -30,12 +36,15 @@ export class NoteProperties {
     start: firstBodyPosition,
   }
 
-  constructor(private readonly editor: NoteEditorSession) {}
+  constructor(private readonly editor: NoteEditorSession, private readonly account = '') {}
 
   panel(id: string): PropertiesPanel {
-    let panel = this.panels.get(id)
-    if (!panel) this.panels.set(id, panel = { collapsed: false, adding: false, draft: { key: '', value: '', fields: new Map() } })
-    return panel
+    const panel = this.panels.get(id)
+    if (panel) return panel
+    const { adding, ...kept } = readPropertyDraft(this.account, id)
+    const fresh: PropertiesPanel = { collapsed: false, adding, draft: { ...kept, changed: () => writePropertyDraft(this.account, id, { ...fresh.draft, adding: fresh.adding }) } }
+    this.panels.set(id, fresh)
+    return fresh
   }
 
   private view(id: string): EditorView | null {

@@ -11,11 +11,14 @@ export interface ScrollSpot { top: number; pos: number | null; offset: number }
 
 export class NoteSessions {
   readonly editor: NoteEditorSession = createNoteEditorSession()
-  readonly properties = new NoteProperties(this.editor)
+  readonly properties: NoteProperties
   readonly notes = new Map<string, Note>()
   readonly scroll = new Map<string, ScrollSpot>()
   readonly drawings = new Map<string, DrawingHandle>()
   readonly views = new Map<string, DrawingView>()
+
+  /** @param account Dono dos rascunhos guardados na sessão do navegador; vazio = não guarda. */
+  constructor(account = '') { this.properties = new NoteProperties(this.editor, account) }
 
   /** Texto que a pessoa vê (ou deixou) nesta nota; `null` se nada daqui pode ser mais novo que o servidor. */
   text(id: string): string | null {

@@ -33,6 +33,7 @@ const DesignShell = lazy(() => import('./pages/design/DesignShell').then((m) => 
 import { ExactRedirect, LEGACY_EXACT, LEGACY_PREFIXES, LegacyRedirect } from './lib/legacyRoutes' // Endereços antigos → rotas por nome do agente
 import { ApiError, api } from './lib/api'                        // Wrapper de fetch com cookie de sessão automático
 import { checkSession, LAST_USER_KEY, readLastUser, signOutWeb } from './pwa/session'
+import { clearPropertyDrafts } from './pages/kurisu/lib/propertyDrafts'
 import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessão que entende "sem conexão" (PWA/app)
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
@@ -150,6 +151,8 @@ function App() {
       // As abas do Caderno guardam só IDs, mas são da conta que está saindo.
       const account = readLastUser(webStorage)?.email
       if (reason === 'logout' && account) clearTabSessions(window.sessionStorage, account)
+      // Valores de propriedade ainda não salvos são texto da pessoa: não ficam para quem entrar depois.
+      if (reason === 'logout') clearPropertyDrafts(window.sessionStorage)
       webStorage.remove(LAST_USER_KEY)
       await clearOfflineData()
       if (discardImages.current) await images.clearKeptImages()

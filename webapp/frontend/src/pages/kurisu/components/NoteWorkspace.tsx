@@ -181,7 +181,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     properties.live.current = mine
     return () => { if (properties.live.current === mine) properties.live.current = null }
   }, [properties])
-  const setPanel = (patch: { collapsed?: boolean; adding?: boolean }) => { Object.assign(properties.panel(noteId), patch); redrawPanel((n) => n + 1) }
+  const setPanel = (patch: { collapsed?: boolean; adding?: boolean }) => { const p = properties.panel(noteId); Object.assign(p, patch); p.draft.changed(); redrawPanel((n) => n + 1) }
   const showSource = (source: boolean) => { properties.showSource(noteId, source); readPanel(); redrawPanel((n) => n + 1) }
   // No desenho não há editor de texto: o cabeçalho é trocado no texto da nota e o canvas segue com o mesmo desenho.
   const editDrawingHeader = (expected: string, edits: readonly TextEdit[], mark: PropertyMark) => {

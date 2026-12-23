@@ -96,6 +96,7 @@ it('imagem de desenho guardada só no aparelho: sair pergunta antes, manter volt
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
   await (await openCardsDb(factory)).write([{ store: 'revlog_outbox', clear: true }])
   await keep()
+  sessionStorage.setItem('kurisu:properties:v1:a%40b.c:n1', '{}')
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Sair do Hub' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Manter imagens' }))
@@ -104,6 +105,7 @@ it('imagem de desenho guardada só no aparelho: sair pergunta antes, manter volt
   fireEvent.click(await screen.findByRole('button', { name: 'Apagar imagens' }))
   expect(await screen.findByRole('button', { name: 'Entrar com Google' })).toBeTruthy()
   expect(await countKeptImages()).toBe(0)
+  expect(sessionStorage.getItem('kurisu:properties:v1:a%40b.c:n1')).toBeNull()
 })
 
 it('sessão expirada não apaga a imagem de desenho guardada no aparelho', async () => {
