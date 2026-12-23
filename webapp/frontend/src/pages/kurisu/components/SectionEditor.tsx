@@ -44,6 +44,8 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
   const hash = useRef('')
   const latest = useRef<string | null>(null)
   const inflight = useRef(false)
+  // Último texto que veio do servidor ou chegou a ele: se o editor mostra outro, há algo digitado ainda por enviar.
+  const synced = useRef('')
   const cb = useRef({ onSaved, onNote })
   cb.current = { onSaved, onNote }
   const key = `${agent}/${type}/${id}/${section}/${date ?? ''}`
@@ -55,6 +57,7 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
       .then((r) => {
         if (!alive) return
         hash.current = r.hash
+        synced.current = r.text
         setInitial(r.text)
         setEmpty(!r.text.trim())
         setStatus('saved')
@@ -67,10 +70,12 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
 
   // A "Nota completa" da mesma página gravou: traz o texto novo para cá, em silêncio, se aqui não há nada por enviar.
   useEffect(() => onItemNoteChanged(agent, type, id, 'section', () => {
-    if (inflight.current || latest.current !== null) return
+    const busy = () => inflight.current || latest.current !== null || (editorRef.current?.getText() ?? synced.current) !== synced.current
+    if (busy()) return
     kurisuApi.itemText(agent, type, id, section, date).then((r) => {
-      if (inflight.current || latest.current !== null) return
+      if (busy()) return
       hash.current = r.hash
+      synced.current = r.text
       if (editorRef.current?.getText() !== r.text) { editorRef.current?.replaceText(r.text); setEmpty(!r.text.trim()) }
     }).catch(() => undefined)
   }), [agent, type, id, section, date])
@@ -85,13 +90,19 @@ export function SectionEditor({ agent, type, id, section, date, label, placehold
         latest.current = null
         try {
           const r = await kurisuApi.putSection(agent, type, id, { section, date, text, base_hash: hash.current })
-          hash.current = r.hash
           if (r.status === 'conflict') {
+            // Digitou mais durante o envio: vai de novo com o hash antigo, e o servidor guarda tudo em outra cópia.
+            const now = editorRef.current?.getText() ?? latest.current
+            if (now !== null && now !== text) { latest.current = now; continue }
+            hash.current = r.hash
+            synced.current = r.text
             latest.current = null
             editorRef.current?.replaceText(r.text)
             setEmpty(!r.text.trim())
             toast('O texto mudou em outro lugar. O que você escreveu ficou numa cópia no Caderno.', { tone: 'info' })
           } else {
+            hash.current = r.hash
+            synced.current = text
             cb.current.onNote?.(r.note_id)
             cb.current.onSaved?.(r.note_id)
             announceItemNote(agent, type, id, 'section')

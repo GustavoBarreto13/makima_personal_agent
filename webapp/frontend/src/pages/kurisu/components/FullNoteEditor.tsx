@@ -10,6 +10,8 @@ import { toast } from '../../../design/headless/toast'
 import { NoteEditor, type NoteEditorHandle } from '../../../design/ui/note-editor'
 import { kurisuApi } from '../kurisuApi'
 import { announceItemNote, onItemNoteChanged } from '../lib/itemNoteSync'
+import { validateFrontmatterSource } from '../lib/frontmatter'
+import { sha256Hex } from '../lib/hash'
 import { NoteSaver } from '../lib/saver'
 import type { Note } from '../types'
 import { CardDialog } from './CardDialog'
@@ -36,7 +38,10 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
 
   const saver = useMemo(() => new NoteSaver({
     save: (nid, text, base) => kurisuApi.saveText(nid, text, base),
-    hash: async () => null,
+    hash: sha256Hex,
+    validate: validateFrontmatterSource,
+    // O que ainda está no debounce do editor também conta como texto da nota.
+    latest: () => editorRef.current?.getText() ?? null,
     // Resultado de cada tentativa de salvar: ok/fila → "salvo"; conflito → mostra a versão do servidor; senão erro.
     onOutcome: (nid, o) => {
       if (o.kind === 'saved' || o.kind === 'queued') {
@@ -46,11 +51,12 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
         editorRef.current?.replaceText(o.note.body_md)
         setStatus('saved')
         toast('A nota mudou em outro lugar. O que você escreveu ficou numa cópia no Caderno.', { tone: 'info' })
-      } else {
+      } else if (o.kind === 'error') {
         setStatus('error')
-        toast('Não foi possível salvar. Confira a conexão.', { tone: 'error' })
-      }
-      void nid
+        const text = editorRef.current?.getText()
+        const problem = text ? validateFrontmatterSource(saver.acceptedText(nid) ?? '', text) : undefined
+        toast(problem ?? 'Não foi possível salvar. Confira a conexão.', { tone: 'error' })
+      } else setStatus('saved')
     },
   }), [agent, type, id])
 
@@ -72,10 +78,10 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
   useEffect(() => onItemNoteChanged(agent, type, id, ME, () => {
     const current = note
     if (!current) return
-    const text = editorRef.current?.getText() ?? ''
-    if (saver.isDirty(current.id, text)) return
+    const rev = saver.rev(current.id)
     void kurisuApi.get(current.id).then((fresh) => {
-      saver.rebase(fresh.id, fresh.body_md, fresh.content_hash)
+      // Quem digitou aqui enquanto a nota vinha fica com o próprio texto.
+      if (saver.reconcile(fresh.id, fresh.body_md, fresh.content_hash, editorRef.current?.getText() ?? null, rev) === 'keep') return
       if (editorRef.current?.getText() !== fresh.body_md) editorRef.current?.replaceText(fresh.body_md)
     }).catch(() => undefined)
   }), [agent, type, id, note, saver])

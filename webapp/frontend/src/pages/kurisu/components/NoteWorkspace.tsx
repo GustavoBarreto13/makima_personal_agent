@@ -60,6 +60,8 @@ const flatTags = (nodes: TreeNode[]): Array<{ path: string; count: number }> =>
 // Títulos com a posição no editor, que conta cada quebra CRLF como um caractere só.
 const outlineOf = (text: string) => extractOutline(/(^|[^\r])\n/.test(text) ? text : text.replaceAll('\r\n', '\n'))
 
+const NOT_SAVED = 'A nota ainda não foi salva no servidor. Assim que salvar, dá para pedir de novo.'
+
 // Referência fixa: desenho não tem títulos, e uma lista nova a cada desenho da tela refaria o acompanhamento da rolagem.
 const NO_OUTLINE: OutlineItem[] = []
 
@@ -192,19 +194,31 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // ── carregar a nota (e gravar a anterior antes de trocar) ────────────────────────────────────────────────────
   // Grava na hora o texto do editor (usado ao trocar de nota, esconder a página ou fechar a aba).
+  const send = useCallback((id: string): Promise<void> => {
+    const { saver } = kRef.current
+    const drawing = sessions.drawings.get(id)
+    // O canvas entrega o próprio texto, com a versão em que nasceu; o que falhou antes dele vai de novo pelo gravador.
+    drawing?.flush()
+    const text = (drawing ? null : sessions.text(id)) ?? saver.textOf(id)
+    return text === null ? Promise.resolve() : saver.submit(id, text)
+  }, [sessions])
   const flush = useCallback(() => {
     const id = loadedId.current
-    const text = textNow()
-    if (!id || text === null) return
-    void kRef.current.saver.submit(id, text)
+    if (!id) return
+    void send(id)
     setStatus(kRef.current.saver.status(id), id)
-  }, [textNow, setStatus])
+  }, [send, setStatus])
+  // O servidor devolveu a nota reescrita: ela só entra na tela se não há nada pendente aqui.
+  const adopt = useCallback((n: Note) => {
+    const { saver } = kRef.current
+    const had = sessions.text(n.id) ?? saver.acceptedText(n.id)
+    if (saver.adopt(n.id, n.body_md, n.content_hash, sessions.text(n.id)) === 'replace' && had !== n.body_md) showText(n)
+  }, [sessions, showText])
 
   // O `# Título` conduz o nome do arquivo: quando ele assenta, o servidor renomeia e reescreve os links das outras notas.
   // Fica ANTES do efeito que carrega a nota: ao trocar de nota, o título da anterior assenta antes de ela sair do editor.
   const syncTitle = useCallback(async (id: string) => {
-    const sent = sessions.text(id)
-    if (sent != null) await kRef.current.saver.submit(id, sent)
+    await send(id)
     // Sem o texto no servidor, o nome sairia do título antigo.
     if (kRef.current.saver.status(id) === 'error') return
     const r = await kurisuApi.syncName(id)
@@ -213,17 +227,13 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     if (loadedId.current === id) {
       setConnKey((n) => n + 1)
       setNote((cur) => (cur && cur.id === id ? { ...cur, path: r.note.path, folder: r.note.folder, title: r.note.title } : cur))
-      const now = textNow() ?? null
-      if (now !== null && r.note.body_md !== now) {
-        // A própria nota citava a si mesma e o servidor reescreveu o link: o editor passa a mostrar o texto novo.
-        kRef.current.saver.rebase(id, r.note.body_md, r.note.content_hash)
-        if (now === sent) showText(r.note)
-      }
+      // A própria nota citava a si mesma e o servidor reescreveu o link: o editor passa a mostrar o texto novo.
+      adopt(r.note)
     }
     if (r.rewritten_links > 0) {
       toast(`Renomeado para “${r.note.title}” · ${plural(r.rewritten_links, 'link atualizado', 'links atualizados')}`, { tone: 'success' })
     }
-  }, [sessions, showText, textNow])
+  }, [send, adopt])
   // Avisa o hook que o usuário digitou; ele decide quando o título "assentou" e chama syncTitle.
   const followTitle = useTitleFollow(noteId, syncTitle)
   const onActivity = useCallback((e: EditorActivity) => { followTitle(e); if (e.kind === 'blur') readPanel() }, [followTitle, readPanel])
@@ -269,7 +279,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       if (cached) showText(n)
       loadedId.current = n.id
       setNote(n)
-      setOutline(outlineOf(sessions.text(n.id) ?? n.body_md))
+      setOutline(outlineOf(sessions.text(n.id) ?? saver.textOf(n.id) ?? n.body_md))
       setWords(n.words)
       setStatus(saver.status(n.id))
       setLoad('ok')
@@ -289,12 +299,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // mostra o que o servidor reescreveu (nome, pasta, estrela, links). O que foi digitado no meio tempo nunca é trocado.
   const { openNoteRef } = k
   useEffect(() => {
-    let sent: string | null = null
     const handle: OpenNoteHandle = {
       id: () => loadedId.current,
       flush: async () => {
-        sent = textNow() ?? null
-        if (loadedId.current && sent !== null) await kRef.current.saver.submit(loadedId.current, sent)
+        if (loadedId.current) await send(loadedId.current)
         // As outras abas também podem estar gravando, e a mudança pode reescrever links nelas.
         await kRef.current.saver.idle()
       },
@@ -304,17 +312,13 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
         const n = await kurisuApi.get(id)
         if (loadedId.current !== id) return
         setNote((cur) => (cur?.id === id ? { ...cur, path: n.path, folder: n.folder, title: n.title, pinned: n.pinned, content_hash: n.content_hash } : cur))
-        const now = textNow() ?? null
-        if (now === sent && (now ?? noteRef.current?.body_md) !== n.body_md) {
-          kRef.current.saver.rebase(id, n.body_md, n.content_hash)
-          showText(n)
-        }
+        adopt(n)
         setConnKey((c) => c + 1)
       },
     }
     openNoteRef.current = handle
     return () => { if (openNoteRef.current === handle) openNoteRef.current = null }
-  }, [openNoteRef, showText, textNow])
+  }, [openNoteRef, send, adopt])
 
   // Fechar a aba, trocar de app ou esconder a página também grava.
   useEffect(() => {
@@ -344,7 +348,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       setNote((cur) => (cur && cur.id === id ? { ...cur, body_md: o.note.body_md, title: o.note.title, path: o.note.path, folder: o.note.folder, tags: o.note.tags, words: o.note.words, updated_at: o.note.updated_at, content_hash: o.note.content_hash, people: o.note.people ?? cur.people, refs: o.note.refs ?? cur.refs } : cur))
       setWords(o.note.words)
       setConnKey((n) => n + 1)
-    } else if (o.kind === 'clean') setStatus(kRef.current.saver.status(id))
+    } else if (o.kind === 'clean' || o.kind === 'copied') setStatus(kRef.current.saver.status(id))
     else if (o.kind === 'queued') setStatus('queued')
     else if (o.kind === 'error') setStatus('error')
     else {
@@ -506,7 +510,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     if (!note) return
     const ok = await confirm({ title: 'Mandar para a lixeira?', body: `“${note.title}” fica na lixeira e dá para restaurar depois.`, confirmLabel: 'Mandar para a lixeira', danger: true })
     if (!ok) return
-    flush()
+    await saveFirst()
     try {
       const r = await kurisuApi.remove(note.id)
       k.reload()
@@ -518,9 +522,14 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // Grava o que está pendente antes de uma ação que lê ou reescreve o texto no servidor.
   const saveFirst = async () => {
     const id = loadedId.current
-    const text = textNow()
-    if (id && text !== null) await k.saver.submit(id, text)
+    if (id) await send(id)
     return id
+  }
+  // O texto do servidor é o que está na tela? Sem isso, uma ação que troca o texto lá deixaria o daqui para trás.
+  const inServer = (id: string | null) => {
+    const ok = !!id && kRef.current.saver.status(id) === 'saved'
+    if (!ok) toast(NOT_SAVED, { tone: 'info' })
+    return ok
   }
 
   // Abre o histórico de versões, gravando antes o que estiver pendente.
@@ -533,10 +542,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // Restaura uma versão antiga: o servidor guarda o texto atual como nova versão, então nada se perde; o editor passa a mostrar o texto restaurado.
   const restoreVersion = async (versionId: string) => {
     if (!note) return
+    await saveFirst()
+    if (k.saver.status(note.id) !== 'saved') throw new Error(NOT_SAVED)
     const hash = k.saver.hashOf(note.id) ?? note.content_hash
     const r = await kurisuApi.restoreVersion(note.id, versionId, hash)
-    k.saver.rebase(r.note.id, r.note.body_md, r.note.content_hash)
-    showText(r.note)
+    adopt(r.note)
     setNote(r.note)
     setWords(r.note.words)
     k.reload()
@@ -552,15 +562,13 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Depois de mover: realinha o gravador com o texto novo do servidor e atualiza caminho, pasta e título.
   const onMoved = (n: Note) => {
-    k.saver.rebase(n.id, n.body_md, n.content_hash)
-    if (textNow() !== n.body_md) showText(n)
-    setNote((cur) => (cur ? { ...cur, path: n.path, folder: n.folder, title: n.title } : cur))
+    adopt(n)
+    setNote((cur) => (cur?.id === n.id ? { ...cur, path: n.path, folder: n.folder, title: n.title } : cur))
   }
 
   // Salva esta nota como modelo reutilizável (para criar notas futuras a partir dela).
   const saveAsTemplate = async () => {
-    if (!note) return
-    await saveFirst()
+    if (!note || !inServer(await saveFirst())) return
     try {
       const r = await kurisuApi.saveTemplate(note.id)
       k.reload()
@@ -574,20 +582,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     if (tool === 'ask') { setAsking(true); return }
     const id = await saveFirst()
     if (!id || loadedId.current !== id) return
-    if (kRef.current.saver.status(id) !== 'saved') { toast('A nota ainda não foi salva no servidor. Assim que salvar, dá para pedir de novo.', { tone: 'info' }); return }
+    if (!inServer(id)) return
     setAi({ tool, id, title: noteRef.current?.title ?? 'Nota' })
   }
 
   // Aceitou a sugestão da IA: o servidor devolve a nota alterada e quem a mostra passa a ver o texto novo.
   const onAiApplied = (n: Note) => {
     if (loadedId.current === n.id) {
-      k.saver.rebase(n.id, n.body_md, n.content_hash)
-      showText(n)
+      adopt(n)
       setNote(n)
       setWords(n.words)
-    } else if (k.saver.status(n.id) === 'saved') {
+    } else if (k.saver.adopt(n.id, n.body_md, n.content_hash, sessions.text(n.id)) === 'replace') {
       // A nota ficou em outra aba: ela reabre com o texto novo.
-      k.saver.rebase(n.id, n.body_md, n.content_hash)
       seeNote(n)
       sessions.editor.states.delete(n.id)
       if (isDrawingNote(n.body_md)) deck.replace(n.id, n.body_md)
@@ -598,14 +604,12 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Abre o diálogo para ligar a nota a um item de outro agente (livro, filme, pessoa…), gravando antes.
   const openLink = async () => {
-    await saveFirst()
-    setDialog('link')
+    if (inServer(await saveFirst())) setDialog('link')
   }
 
   // Depois de ligar: o servidor reescreveu o texto/metadados da nota; sincroniza editor, contagem e painel de conexões.
   const onLinked = (n: Note, message: string, undoId?: number | null) => {
-    k.saver.rebase(n.id, n.body_md, n.content_hash)
-    if (textNow() !== n.body_md) showText(n)
+    adopt(n)
     setNote(n)
     setWords(n.words)
     setConnKey((c) => c + 1)
@@ -764,7 +768,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
               ref={editorRef}
               noteId={note.id}
               session={sessions.editor}
-              initialText={note.body_md}
+              initialText={k.saver.textOf(note.id) ?? note.body_md}
               onChange={onChange}
               onType={onType}
               onActivity={onActivity}

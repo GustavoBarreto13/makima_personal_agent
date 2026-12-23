@@ -257,20 +257,20 @@ function KurisuApp() {
         setFailed((cur) => ({ ...cur, [id]: true }))
         if (!here) toast(`“${sessions.notes.get(id)?.title ?? 'Uma nota'}” não salvou. ${sessions.properties.sourceOpen(id) ? 'As propriedades dela pedem revisão. ' : ''}O texto está guardado na aba dela.`, { tone: 'error' })
       } else setFailed((cur) => { if (!cur[id]) return cur; const next = { ...cur }; delete next[id]; return next })
+      if (outcome.kind === 'copied') setConflicts((cur) => ({ ...cur, [id]: outcome.copy }))
       if (outcome.kind === 'conflict') {
         setConflicts((cur) => ({ ...cur, [id]: outcome.copy }))
         // Aba escondida: a próxima visita abre a versão do servidor (o que foi digitado está na cópia).
         if (!here) { seeNote(outcome.note); sessions.editor.states.delete(id); deckRef.current.replace(id, outcome.note.body_md) }
       } else if (outcome.kind === 'saved' && !here) seeNote(outcome.note)
       listeners.current.forEach((fn) => fn(id, outcome))
-      if ((outcome.kind === 'saved' || outcome.kind === 'conflict') && refreshTimer.current === undefined) {
+      if ((outcome.kind === 'saved' || outcome.kind === 'conflict' || outcome.kind === 'copied') && refreshTimer.current === undefined) {
         refreshTimer.current = setTimeout(() => { refreshTimer.current = undefined; setListRev((n) => n + 1) }, LIST_REFRESH_MS)
       }
     },
   }), [sessions, seeNote])
   useEffect(() => onOfflineSynced(() => saver.synced()), [saver])
-  const saveDrawing = useCallback((id: string, md: string) => { void saver.submit(id, md) }, [saver])
-  const { deck, canvases } = useDrawings(sessions, saveDrawing, tabs.state.ids, () => setZen(false))
+  const { deck, canvases } = useDrawings(sessions, saver, tabs.state.ids, () => setZen(false))
   deckRef.current = deck
   // Ao desmontar, cancela o timer pendente.
   useEffect(() => () => clearTimeout(refreshTimer.current), [])
@@ -321,6 +321,10 @@ function KurisuApp() {
     if (moving) heading.current = { id: id ?? undefined }
   }, [goto, allow])
   const closeTab = useCallback(async (id: string) => {
+    const drawing = sessions.drawings.get(id)
+    // Imagem que não subiu durante a espera: a aba fica, para a pessoa ver o aviso com o desenho à mão.
+    if (drawing && !(await drawing.settled())) { goTab(id); return }
+    drawing?.flush()
     if (openNoteRef.current?.id() === id) await openNoteRef.current.flush()
     await saver.idle(id)
     if (saver.status(id) === 'error') {
@@ -331,7 +335,7 @@ function KurisuApp() {
     const next = close(id)
     dismissConflict(id)
     if (noteIdRef.current === id) goTab(next)
-  }, [saver, close, goTab, dismissConflict])
+  }, [saver, sessions, close, goTab, dismissConflict])
   const dropTab = useCallback((id: string) => { const next = drop(id); if (noteIdRef.current === id) goTab(next) }, [drop, goTab])
   const reopenTab = useMemo(() => (tabs.state.closed.length ? () => goTab(reopen()) : null), [tabs.state.closed.length, reopen, goTab])
   // Aba fechada há pouco ainda reabre com cursor e histórico; as mais antigas liberam a memória.

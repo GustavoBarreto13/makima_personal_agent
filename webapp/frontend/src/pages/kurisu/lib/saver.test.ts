@@ -148,3 +148,71 @@ describe('NoteSaver — abas (spec 090)', () => {
     expect(saver.hashOf('n1')).toBe('h5')
   })
 })
+
+describe('NoteSaver — versões (spec 090)', () => {
+  const conflict = (server: string, hash: string): WriteResult<SaveResult> => ({ queued: false, data: { status: 'conflict', copy: { ...note('', ''), id: 'copia' }, note: note(server, hash), message: '' } as SaveResult })
+
+  it('conflito com o texto da tela inválido: a cópia não o recebe e ele continua como rascunho, com o hash antigo', async () => {
+    let screen = 'ok'
+    const calls: Array<[string, string, string]> = []
+    const outcomes: Outcome[] = []
+    const saver = new NoteSaver({
+      save: async (id, text, base) => { calls.push([id, text, base]); if (calls.length === 1) screen = 'quebrado'; return conflict('servidor', 'h5') },
+      hash: async (t) => `h(${t})`, onOutcome: (_id, o) => outcomes.push(o), latest: () => screen,
+      validate: (_a, t) => (t === 'quebrado' ? 'Revise' : undefined),
+    })
+    saver.open('n1', 'a', 'h0')
+    await saver.submit('n1', 'ok')
+    expect(calls).toEqual([['n1', 'ok', 'h0']])
+    expect(outcomes).toEqual([{ kind: 'error', message: 'Revise' }])
+    expect(saver.status('n1')).toBe('error')
+    expect(saver.textOf('n1')).toBe('quebrado')
+    screen = 'corrigido'
+    await saver.submit('n1', 'corrigido')
+    expect(calls[1]).toEqual(['n1', 'corrigido', 'h0'])
+    expect(outcomes.at(-1)).toMatchObject({ kind: 'conflict' })
+  })
+
+  it('texto feito sobre uma versão que já saiu vai com o hash dela; o que a cópia já guarda não vai de novo', async () => {
+    const { saver, calls, outcomes } = setup([conflict('servidor', 'h5'), conflict('servidor', 'h5'), ok('novo', 'h6')])
+    const old = saver.version('n1')
+    await saver.submit('n1', 'b', old)
+    expect(saver.version('n1')).not.toBe(old)
+    await saver.submit('n1', 'b', old)
+    expect(calls).toHaveLength(1)
+    await saver.submit('n1', 'b tarde', old)
+    expect(calls[1]).toEqual({ text: 'b tarde', base: 'h0' })
+    expect(outcomes.at(-1)).toMatchObject({ kind: 'copied', copy: { id: 'copia' } })
+    expect(saver.textOf('n1')).toBe('servidor')
+    await saver.submit('n1', 'novo', saver.version('n1'))
+    expect(calls[2]).toEqual({ text: 'novo', base: 'h5' })
+  })
+
+  it('texto atrasado que não chegou ao servidor fica guardado e sai na próxima tentativa', async () => {
+    const { saver, calls } = setup([conflict('servidor', 'h5'), new Error('500'), conflict('servidor', 'h5')])
+    const old = saver.version('n1')
+    await saver.submit('n1', 'b', old)
+    await saver.submit('n1', 'b tarde', old)
+    expect(saver.status('n1')).toBe('error')
+    expect(saver.hasUnsaved()).toBe(true)
+    await saver.submit('n1', 'servidor')
+    expect(calls[2]).toEqual({ text: 'b tarde', base: 'h0' })
+    expect(saver.status('n1')).toBe('saved')
+  })
+
+  it('adotar o texto do servidor só vale sem nada pendente aqui', async () => {
+    const { saver } = setup([new Error('500'), { queued: true }])
+    await saver.submit('n1', 'b')
+    expect(saver.adopt('n1', 'do servidor', 'h9', 'b')).toBe('keep')
+    expect([saver.textOf('n1'), saver.hashOf('n1')]).toEqual(['b', 'h0'])
+    await saver.submit('n1', 'b')
+    expect(saver.adopt('n1', 'do servidor', 'h9', 'b')).toBe('keep')
+    saver.synced()
+    expect(saver.adopt('n1', 'do servidor', 'h9', 'b digitando')).toBe('keep')
+    const before = saver.version('n1')
+    expect(saver.adopt('n1', 'b', 'h9', 'b')).toBe('replace')
+    expect(saver.version('n1')).toBe(before)
+    expect(saver.adopt('n1', 'do servidor', 'h10', 'b')).toBe('replace')
+    expect(saver.version('n1')).not.toBe(before)
+  })
+})

@@ -70,8 +70,11 @@ interface Props {
 export type DrawingView = Pick<Record<string, unknown>, 'scrollX' | 'scrollY' | 'zoom'>
 
 export interface DrawingHandle {
-  /** Entrega já o que espera o atraso de gravação. */
+  /** Entrega já o desenho como está, se alguém mexeu nele. */
   flush: () => void
+  /** Espera as imagens que estão subindo entrarem na nota. `false` = alguma não foi salva (o aviso já apareceu). */
+  settled: () => Promise<boolean>
+  uploading: () => boolean
   /** Markdown do desenho; `null` se ninguém mexeu nele. */
   getText: () => string | null
 }
@@ -107,7 +110,13 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
   }).current
   // `noteId` da própria limpeza: o de `live` já seria o da nota seguinte, e o traço iria parar nela.
   useEffect(() => () => drain(noteId), [noteId, drain])
-  useImperativeHandle(ref, () => ({ flush: () => drain(noteId), getText: () => (edited.current ? last.current : null) }), [noteId, drain])
+  const uploads = useRef(new Set<Promise<boolean>>())
+  useImperativeHandle(ref, () => ({
+    flush: () => { if (edited.current) pending.current = last.current; drain(noteId) },
+    settled: async () => (await Promise.all(uploads.current)).every(Boolean),
+    uploading: () => uploads.current.size > 0,
+    getText: () => (edited.current ? last.current : null),
+  }), [noteId, drain])
 
   // O Excalidraw avisa a cada mudança; guardamos se ele está ocupado para decidir o que o Esc faz.
   const busy = useRef(false)
@@ -120,12 +129,15 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
       const id = String(e.fileId ?? '')
       if (e.type !== 'image' || e.isDeleted || !files[id] || id in embedded.current || id in initial.files || sent.current.has(id)) continue
       sent.current.add(id)
-      void sendDrawingImage(files[id]).then((path) => {
-        if (!path) { toast('A imagem aparece no desenho, mas não foi salva.', { tone: 'error' }); return }
+      const upload = sendDrawingImage(files[id]).catch(() => null).then((path) => {
+        uploads.current.delete(upload)
+        if (!path) { toast('A imagem aparece no desenho, mas não foi salva.', { tone: 'error' }); return false }
         embedded.current = { ...embedded.current, [id]: path }
         const now = scene.current
         if (now) handleChange(now.elements, now.appState, {})
+        return true
       })
+      uploads.current.add(upload)
     }
   }
   const handleChange = (elements: readonly unknown[], appState: Record<string, unknown>, files: CanvasFiles = {}) => {

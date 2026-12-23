@@ -717,6 +717,9 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
   **Modo zen** (`Ctrl+\`, Esc sai) usa o `immersive` do `AppShell`; **sumário na margem** (`components/OutlineRail.tsx`, quando cabe e com 2+ títulos); **contador e meta do dia** (`components/WordCount.tsx`, `GET /today`). A versão 4 das preferências preserva valores gravados e usa os padrões nas chaves ausentes ou nas medidas nulas.
 - `lib/saver.ts` (`NoteSaver`) — gravação automática com debounce, um por app (grava mesmo ao trocar de tela), `base_hash` previsto após escritas na fila offline;
   **depois de um conflito o texto do servidor volta ao editor e o do usuário fica na cópia de conflito** (nunca sobrescreve em silêncio).
+  Todo texto sai com o hash da **versão em que foi escrito** (`version`): canvas saindo da tela ou imagem que subiu tarde, feitos sobre
+  uma versão que já saiu, viram cópia (`copied`). Nota reescrita pelo servidor entra por `adopt`/`reconcile`, que mantêm o que está
+  pendente aqui; quem abre uma nota parte de `textOf` (o texto mais novo do aparelho), nunca de uma leitura guardada;
 - Escritas passam por `writeOrQueue` (fila offline + `Idempotency-Key`); leituras não são guardadas offline (privacidade, como o diário).
 - `lib/dates.ts` — instante ISO → dia local (nunca `slice(0, 10)`: UTC adianta o dia depois das 21h).
 - O editor vive em `src/design/ui/note-editor/` (CodeMirror 6, live preview, `FormatBar`); o motor puro em `src/design/core/notes.ts` (espelho de `agents/kurisu/notes/mdparse.py`).
