@@ -28,6 +28,24 @@ function setup(start = initial, startAdding = false) {
 }
 
 describe('Propriedades da nota', () => {
+  it('valor recusado continua no campo depois de sair da nota e voltar', async () => {
+    const user = userEvent.setup()
+    const draft = { key: '', value: '', fields: new Map() }
+    const nada = () => {}
+    const panel = <Properties markdown={initial} source={false} collapsed={false} adding={false} draft={draft} onSourceChange={nada} onCollapsedChange={nada} onAddingChange={nada} onEdit={nada} />
+    const first = render(panel)
+    const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Valor de atualizado' })
+    await user.clear(field()); await user.type(field(), '99/99/2026{Enter}')
+    expect(field().getAttribute('aria-invalid')).toBe('true')
+    first.unmount()
+    render(panel)
+    expect(field().value).toBe('99/99/2026')
+    expect(screen.getByRole('alert').textContent).toContain('ainda não foi salvo')
+    await user.type(field(), '{Escape}')
+    expect(field().value).toBe('19/12/2026')
+    expect(draft.fields.size).toBe(0)
+  })
+
   it('recolhe e abre fonte sem gravar, exibe data civil e protege vínculo', async () => {
     const { user, onEdit } = setup()
     const date = screen.getByRole<HTMLInputElement>('textbox', { name: 'Valor de atualizado' })

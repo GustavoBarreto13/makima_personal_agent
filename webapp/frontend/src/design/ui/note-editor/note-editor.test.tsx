@@ -59,6 +59,37 @@ describe('NoteEditor', () => {
     expect(shared.container.querySelector('.nb-callout-label')?.textContent).toBe('Example')
   })
 
+  describe('composição de documento (Caderno)', () => {
+    const initialText = 'um\n\ndois\n\n\ntrês\n\n```js\na\n\nb\n```\n\n- item\n  - dentro\n\n> [!EXAMPLE] No chat\n> corpo\n\nfim\n'
+    const open = (documentLayout: boolean) => render(<NoteEditor {...props({ initialText, preview: { ...props().preview, highlightExamples: true, documentLayout } })} />).container
+    const gaps = (c: HTMLElement) => [...c.querySelectorAll('.cm-line')].flatMap((l, i) => (l.classList.contains('nb-gap') ? [i + 1] : []))
+
+    it('encolhe uma linha vazia por separação, poupa o código e a última linha, e não muda o texto', () => {
+      const c = open(true)
+      expect(gaps(c)).toEqual([2, 4, 7, 13, 16, 19])
+      expect(viewOf(c).state.doc.toString()).toBe(initialText)
+    })
+
+    it('com duas vazias seguidas, a linha do cursor fica inteira', () => {
+      const c = open(true)
+      const view = viewOf(c)
+      act(() => view.dispatch({ selection: { anchor: view.state.doc.line(4).from } }))
+      expect(gaps(c).slice(0, 2)).toEqual([2, 5])
+    })
+
+    it('dá recuo por nível à lista e põe só ícone e título no exemplo', () => {
+      const c = open(true)
+      expect([...c.querySelectorAll<HTMLElement>('.nb-li')].map((l) => l.style.getPropertyValue('--nb-level'))).toEqual(['1', '2'])
+      const label = c.querySelector('.nb-callout-label')!
+      expect([label.textContent, label.getAttribute('aria-label')]).toEqual(['', 'Exemplo'])
+      expect(c.querySelector('.nb-callout-title')?.textContent).toContain('No chat')
+    })
+
+    it('fora do Caderno nada disso aparece', () => {
+      expect(open(false).querySelector('.nb-gap, .nb-li, .nb-lead, .nb-callout-title')).toBeNull()
+    })
+  })
+
   it('onChange sai uma vez, só depois do debounce, com o id da nota e o texto final', () => {
     const onChange = vi.fn()
     const { container } = render(<NoteEditor {...props({ onChange })} />)

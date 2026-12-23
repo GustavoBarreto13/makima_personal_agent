@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, IconButton, Input, Textarea, type IconName } from '../../../design/ui'
 import { editFrontmatter, readFrontmatter, type PropertyOperation, type TextEdit } from '../lib/frontmatter'
 import './properties.css'
@@ -14,7 +14,7 @@ export interface PropertiesProps {
   onEdit: (expected: string, edits: readonly TextEdit[]) => void
   sourceError?: string
   /** Onde o campo novo ainda não salvo espera quando a pessoa troca de aba. */
-  draft?: { key: string; value: string }
+  draft?: { key: string; value: string; fields?: FieldDrafts }
 }
 
 const kindIcons: Record<string, IconName> = {
@@ -29,9 +29,19 @@ interface InlineProps {
   multiline?: boolean
 }
 
+/** Valores digitados e ainda não aceitos (por campo): esperam aqui quando a pessoa troca de aba. */
+export type FieldDrafts = Map<string, { base: string; value: string }>
+const Drafts = createContext<FieldDrafts | undefined>(undefined)
+
 function InlineProperty({ label, value, onSave, readOnly, multiline }: InlineProps) {
-  const [draft, setDraft] = useState<{ base: string; value: string }>()
-  const [error, setError] = useState('')
+  const kept = useContext(Drafts)
+  const [draft, paintDraft] = useState(() => kept?.get(label))
+  const setDraft = (next?: { base: string; value: string }) => {
+    if (next) kept?.set(label, next)
+    else kept?.delete(label)
+    paintDraft(next)
+  }
+  const [error, setError] = useState(draft ? 'Este valor ainda não foi salvo. Enter salva, Esc descarta.' : '')
   const id = useId()
   const text = draft?.value ?? value
   function commit() {
@@ -164,7 +174,7 @@ export function Properties(props: PropertiesProps) {
     onAddingChange(true)
   }
 
-  return <section className="kr-properties" aria-label="Propriedades da nota">
+  return <Drafts value={draft?.fields}><section className="kr-properties" aria-label="Propriedades da nota">
     <div className="kr-properties-header">
       <Button size="sm" variant="ghost" className="kr-properties-toggle" icon={collapsed ? 'right' : 'down'} aria-expanded={!collapsed}
         aria-controls={fieldsId} onClick={() => onCollapsedChange(!collapsed)}>Propriedades</Button>
@@ -245,5 +255,5 @@ export function Properties(props: PropertiesProps) {
           role={rowMessage.error ? 'alert' : 'status'}>{rowMessage.text}</span>}
       </>}
     </div>
-  </section>
+  </section></Drafts>
 }

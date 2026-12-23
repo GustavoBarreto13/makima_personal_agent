@@ -200,7 +200,7 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
         ? <span className="kr-x-caret" onClick={row.kind === 'tag' ? (e) => { e.stopPropagation(); toggle(row) } : undefined}><Icon name="right" size={14} /></span>
         : <span className="kr-x-caret" />}
       {row.kind === 'tag' ? <span className="kr-x-hash" aria-hidden="true">#</span>
-        : row.kind !== 'favorites' && <Icon className="kr-x-icon" size={15} name={row.kind === 'folder' ? (row.expanded ? 'folder-open' : 'folder') : row.kind === 'favorite' ? 'star' : 'page'} />}
+        : row.kind !== 'favorites' && <Icon className="kr-x-icon" size={15} name={row.kind === 'folder' ? (row.expanded ? 'folder-open' : 'folder') : row.kind === 'favorite' ? 'star' : row.file?.kind === 'drawing' ? 'pen' : row.file?.kind === 'code' ? 'code' : 'page'} />}
       <span className="kr-x-name">{row.label}</span>
       {row.kind === 'folder' && row.node?.space && (
         <span className="kr-x-space" role="img" aria-label={row.node.space === 'work' ? 'Pasta de Trabalho' : 'Pasta Pessoal'}><Icon name={row.node.space === 'work' ? 'work' : 'personal'} size={12} /></span>
@@ -227,7 +227,7 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
   const dest = k.dest
 
   return (
-    <div className="kr-x">
+    <div className="kr-x" data-kurisu-caderno="">
       <header className="kr-x-head">
         <button ref={brand} type="button" className="kr-x-brand" aria-expanded={menuOpen} aria-label="Kurisu: abrir a navegação do Caderno" title="Início, Flashcards, Grafo, Lixeira e mais" onClick={() => setMenuOpen(!menuOpen)}>
           <Icon name="notebook" size={19} /><strong>Kurisu</strong><Icon name="down" size={14} />

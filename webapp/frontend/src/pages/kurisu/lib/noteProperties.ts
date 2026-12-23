@@ -8,7 +8,7 @@ import type { EditorSetup, NoteEditorSession } from '../../../design/ui/note-edi
 import { applyTextEdits, frontmatterRange, type TextEdit } from './frontmatter'
 import { dispatchFrontmatterEdits, firstBodyPosition, frontmatterEditSpec, frontmatterProjection, isStructured, setStructuredProperties } from './frontmatterEditor'
 
-export interface PropertiesPanel { collapsed: boolean; adding: boolean; draft: { key: string; value: string } }
+export interface PropertiesPanel { collapsed: boolean; adding: boolean; draft: { key: string; value: string; fields: Map<string, { base: string; value: string }> } }
 
 /** Desfaz uma edição do painel. Devolve o texto novo da nota, ou `null` se as propriedades já mudaram depois. */
 export type PropertiesUndo = () => string | null
@@ -33,7 +33,7 @@ export class NoteProperties {
 
   panel(id: string): PropertiesPanel {
     let panel = this.panels.get(id)
-    if (!panel) this.panels.set(id, panel = { collapsed: false, adding: false, draft: { key: '', value: '' } })
+    if (!panel) this.panels.set(id, panel = { collapsed: false, adding: false, draft: { key: '', value: '', fields: new Map() } })
     return panel
   }
 

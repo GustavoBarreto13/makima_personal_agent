@@ -160,7 +160,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - Cada edição do painel mostra "Propriedades atualizadas" com Desfazer. Se as propriedades mudaram depois, ele não sobrescreve: aponta Ctrl+Z e Versões.
 - YAML quebrado ou campo técnico alterado na fonte fica no rascunho, com "Propriedades a revisar" no rodapé; a aba não fecha até corrigir ou desfazer.
 - O topo do app sai só na tela Notas. Espaço, sincronização, busca e comandos, avisos, tema e preferências ficam no menu Kurisu; Nova nota fica no cabeçalho do explorador. Início, Grafo, Estatísticas, Lixeira e Flashcards mantêm o topo.
-- Limite: um valor com erro ainda não confirmado se perde ao trocar de aba (o campo novo em "Adicionar propriedade" fica guardado).
+- Um valor recusado fica guardado por nota ao trocar de aba, com aviso no campo (fase 8). Recarregar a página ainda o descarta.
 - Diferenças intencionais: menu ⋯, cápsula de formatação, barra inferior e botão flutuante no celular; os `#` do título aparecem só com o texto em foco.
 
 ## Fase 6 — painel direito (decisões)
@@ -180,8 +180,24 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - Crases dentro do código aumentam a cerca do bloco. Tab insere espaços, ou tabulação se o bloco já usa.
 - Anexo entra na nota e no ponto em que foi colado, mesmo que a aba tenha mudado durante o envio.
 - Desenho: gravar troca só o JSON, a lista de textos e as imagens novas; propriedades e seções do plugin ficam. Imagem colada vira anexo, em "Embedded Files" (formato do plugin).
-- Desenho compactado pelo plugin (`compressed-json`) não abre: mostra aviso e não grava por cima. Ler esse formato fica como melhoria.
+- Desenho compactado pelo plugin (`compressed-json`): passou a abrir na fase 8.
 - Com o foco no canvas, letras soltas e Ctrl+Z são do desenho; Ctrl+K e o modo foco continuam do app.
 - Limite do ambiente: o servidor de teste não tem o depósito de anexos, então o envio foi simulado no navegador.
 - Ao voltar para uma aba, o clique caía na linha de baixo: o editor ficava com a altura estimada do título. Agora mede de novo a cada troca.
 - Esc no canvas: o Excalidraw consome a tecla sempre, então a tela cheia e o modo foco tratam o Esc antes dele, só quando não há nada em andamento no desenho.
+
+## Fase 8 — responsivo, movimento e fidelidade (decisões)
+
+- Perfil novo abre em letra lisa (conferido em perfil limpo). A serifa vista no portal é preferência salva naquele navegador.
+- Medido em 992 px, em relação ao protótipo: H1 na mesma altura; parágrafo, divisor, H2, H3, listas e destaque até 2,5 px acima. Antes, o desvio passava de 55 px.
+- A linha em branco do Markdown é o respiro entre blocos (0,55 da letra). Vale só no Caderno (`documentLayout`); os outros agentes não mudam.
+- Larguras 320, 390, 639, 680, 681, 768, 919, 920, 1024, 1440 e 1920, claro e escuro: sem rolagem lateral. O painel encaixa em 920. Alvos de 44 px conferidos em 320, 390, 681 e 768. Zoom de 200% em 1440 e 1024.
+- Gavetas no celular: o foco entra, Esc fecha e o foco volta ao botão.
+- Movimento reduzido do sistema: durações zeradas e cursor sem piscar. Cursor normal intacto: 2 px, 80 ms, pulsação de 1.100 ms.
+- Desempenho na versão de produção, com 10.036 notas em banco descartável: primeira árvore em 1,7 s (resposta de 1,9 MB), no máximo 49 linhas na página, pasta com 4.000 notas aberta em 163 ms, rolagem com mediana de 18 ms por quadro, p95 de 34 e pior de 73, busca em 329 ms.
+- Desenho compactado: abrir não grava; editar regrava compactado, com origem, tema e elementos preservados (navegador e teste de ida e volta em LF e CRLF).
+- `@pessoa` conferido no celular escuro e no computador claro. "/agente item" conferido com resposta de busca simulada: o banco de teste não tem as tabelas dos outros agentes.
+- "Excalidraw (conflito …)" não se repete: abrir desenho não gera nenhuma gravação.
+- Os `#` do título somem sem foco de propósito: sem foco não há o que editar. Com o cursor na linha, eles voltam.
+- Ícone errado na aba: era a API do servidor de teste, iniciada antes do commit que informa o tipo. Com a API atual, código e desenho vêm certos.
+- Limite: arquivo do plugin sem `tipo: desenho` nas propriedades continua abrindo como texto (regra da tela e do servidor).
