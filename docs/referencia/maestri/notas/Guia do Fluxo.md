@@ -24,6 +24,9 @@ No dia a dia todos são Claude, então a imparcialidade vem do **contexto separa
 8. **Depois de cada entrega**, chamar o Pena (docs, Kaguya e manual do cofre) antes da próxima.
 9. **Sempre avaliar o setup do Maestri** no fim de cada entrega: está bom ou dá para melhorar? Olhar roles, notas, modelos, conexões, reservas e skills dos agentes. O código não entra aqui: é papel de Lupa e Prisma. Sinais de que algo precisa mudar: o Gustavo teve que lembrar ou corrigir, um agente travou ou ficou sem limite, faltou ou sobrou agente, duas instruções se contradizem. Sugerir no máximo 3 melhorias, com o ganho de cada uma, e só mudar com ok do Gustavo. Se está bom, dizer que está bom.
 10. **Falar com o Gustavo** em texto curto, com no máximo 3 escolhas e sem cobrança.
+11. **Servidor de teste nasce logado:** quem sobe o Preview com banco descartável já entra nos portais `Desktop`/`Mobile` (passo a passo em `_rules/preview-nos-portais.md`) antes de começar a testar.
+12. **Memória antes de tarefa grande:** se o agente estiver acima de 60% e parado, reiniciar no lugar (`--replace`) antes de mandar a tarefa. Cuidado: reiniciar derruba os servidores que ele subiu.
+13. **Tela e servidor em paralelo** quando os arquivos não se cruzam; um de cada vez só quando há arquivo ou contrato em comum.
 
 ## 2. Ciclo de uma tarefa
 1. **Planejar (Maestro):** quebra em passos pequenos, define critérios de aceite + invariantes (e contrato de API).
