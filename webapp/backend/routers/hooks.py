@@ -1,7 +1,8 @@
-"""Proxy público dos webhooks agênticos do Hermes (spec 082, Fase 6).
+"""Porta pública dos webhooks: repassa ao Hermes (spec 082, Fase 6) ou entrega à Nami (spec 092).
 
 Rota (SEM `require_user`: a credencial é um token POR ROTA, comparado em tempo constante):
-    POST /api/hooks/{rota}  — repassa o JSON para o Hermes (rede interna) e devolve 202
+    POST /api/hooks/banco   — a própria Nami lê a notificação e cria uma pendência; o Hermes NÃO recebe nada
+    POST /api/hooks/{rota}  — `leitura` e `github`: repassa o JSON para o Hermes (rede interna) e devolve 202
 
 Por que um proxy: o Hermes (porta 8644) só vive na rede interna do Docker e nunca deve ser exposto. O celular
 (ou um script) fala com o `makima-web`, que já tem HTTPS; aqui validamos e repassamos.
@@ -30,7 +31,11 @@ import time
 from collections import defaultdict, deque
 
 import httpx
+import psycopg2
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+
+from agents.nami.tools_inbox import receive_notification
 
 logger = logging.getLogger("hooks")
 router = APIRouter()
@@ -120,20 +125,47 @@ def _assinatura_github_valida(corpo: bytes, enviada: str, segredo: str) -> bool:
     return hmac.compare_digest(enviada.encode(), esperada.encode())
 
 
+async def _entregar_a_nami(dados: object) -> dict:
+    """Passar a notificação do banco para a caixa "Pra conferir" da Nami.
+
+    A resposta é sempre a mesma, para quem está de fora não saber se a notificação era de compra. O texto nunca vai
+    para o log, nem a mensagem do erro, que poderia citá-lo.
+
+    Args:
+        dados: JSON recebido (`app`, `titulo`, `texto` e, opcional, `quando`).
+
+    Returns:
+        ``{"status": "accepted"}``.
+
+    Raises:
+        HTTPException: 400 se o JSON não for um objeto; 503 se o banco de dados não responder (o celular tenta de novo).
+    """
+    if not isinstance(dados, dict):
+        raise HTTPException(400, "O corpo precisa ser um objeto JSON")
+    app, titulo, texto = (str(dados.get(campo) or "") for campo in ("app", "titulo", "texto"))
+    try:
+        # As tools da Nami são síncronas: rodam numa thread para não travar os outros pedidos.
+        await run_in_threadpool(receive_notification, app, titulo, texto, dados.get("quando"))
+    except psycopg2.Error as exc:
+        logger.warning("hooks: a Nami não conseguiu gravar (%s)", type(exc).__name__)
+        raise HTTPException(503, "Tente de novo em instantes") from None
+    return {"status": "accepted"}
+
+
 @router.post("/{rota}", status_code=202)
 async def receber(rota: str, request: Request) -> dict:
-    """Validar o token e repassar o corpo ao webhook do Hermes.
+    """Validar o token e entregar o corpo à Nami (`banco`) ou ao webhook do Hermes (as outras rotas).
 
     Args:
         rota: Uma das `ROTAS_PUBLICAS` (`github` autentica por assinatura HMAC, as outras por `X-Hook-Token`).
         request: Requisição (o token vem no cabeçalho `X-Hook-Token`; o corpo é JSON).
 
     Returns:
-        ``{"status": "accepted"}`` — o Hermes processa depois; o resultado vira um aviso na Central.
+        ``{"status": "accepted"}`` — quem recebeu processa; o resultado aparece no app.
 
     Raises:
         HTTPException: 404 rota/token não configurados; 401 token ou assinatura errados; 413 corpo grande; 400 JSON inválido;
-            429 limite; 502 Hermes fora do ar.
+            429 limite; 502 Hermes fora do ar; 503 banco de dados fora do ar (só na rota `banco`).
     """
     eh_github = rota == "github"
     if eh_github:
@@ -157,9 +189,11 @@ async def receber(rota: str, request: Request) -> dict:
             corpo, request.headers.get("x-hub-signature-256", ""), _segredo_da_rota(rota)):
         raise HTTPException(401, "Assinatura inválida")
     try:
-        json.loads(corpo)
+        dados = json.loads(corpo)
     except ValueError:
         raise HTTPException(400, "O corpo precisa ser JSON")
+    if rota == "banco":
+        return await _entregar_a_nami(dados)
 
     url = os.environ.get("HERMES_WEBHOOK_URL", "http://makima-hermes:8644").rstrip("/") + f"/webhooks/{rota}"
     # Para o GitHub repassamos os cabeçalhos dele (o Hermes confere a assinatura de novo e filtra pelo tipo do

@@ -141,6 +141,102 @@ Todos os endpoints de finanças exigem autenticação. A maior parte chama as to
 (a retrospectiva da tela Resumo, que também traz o ranking de categorias). Existe só para o agente
 responder no Telegram ("onde vai mais meu dinheiro?" → `get_spending_summary`).
 
+### Pra conferir e começo rápido (spec 092)
+
+Formato de base: `specs/092-nami-sem-esforco/contracts/api.md` (congelado). O que mudou depois da revisão está aqui, e **vale o que está aqui**.
+
+| Método | Rota | O que faz |
+|---|---|---|
+| `GET` | `/api/finances/inbox` | Pendências vindas do banco (`?limit=`), mais antigas primeiro |
+| `PATCH` | `/api/finances/inbox/{id}` | Corrige uma pendência |
+| `POST` | `/api/finances/inbox/accept` · `/ignore` · `/restore` | Confirma, ignora ou desfaz (até 50 ids) |
+| `GET` | `/api/finances/categories/top` | Categorias mais usadas |
+| `GET` · `POST` | `/api/finances/setup` | Situação e gravação do começo em 3 passos |
+| `POST` | `/api/finances/setup/skip` · `/restart` · `/undo` | Pula, recomeça de hoje ou desfaz |
+| `POST` | `/api/finances/subscriptions/{id}/pay/undo` | Desfaz um "Paguei" |
+
+Regras que completam o contrato:
+
+- Em compra parcelada, `valor` é o **total**; do "livre" sai só a parcela do mês.
+- Sem `card_id` nem `account_id`, o aceite volta em `failed`; a tela pede o cartão ou a conta e envia por `PATCH`.
+- As respostas trazem `status: "ok"`. Erros: 400 ou 422 inválido, 404 não existe, 409 conflito, 503 sem banco.
+- `PATCH` aceita `null` em `valor`, `merchant`, `account_id` e `card_id`, para desfazer uma edição reenviando os valores antigos.
+- Aceitar item já ignorado vai para `failed`; ignorar item já aceito fica fora de `ignored`.
+- `needs_setup` fica `false` depois de concluir o começo, mesmo sem renda nem contas.
+- `nao_entendi`, com ou sem valor, **não** desconta do "livre" nem entra em `inbox_pendente` e `total_valor` até ser completado (`PATCH`
+  com `kind`). Ele também não traz `maybe_recurrence` antes disso. Continua contando em `total` e `inbox_count`.
+- "Vence amanhã", agendamento e rendimento não viram pendência, a não ser que o texto fale também de movimentação concluída.
+- Possível repetido (`maybe_duplicate_of`) é **um para um**: um lançamento digitado explica no máximo uma pendência. Com lançamento,
+  compara tipo, valor exato e data (até 2 dias). Entre pendências, exige também a mesma loja, ou loja desconhecida em uma delas.
+- `PATCH` devolve também `antes`: só os campos que mudaram, com o valor antigo. Mandar `antes` em outro `PATCH` desfaz tudo, inclusive
+  o cartão que some quando se escolhe uma conta. `data` vai de um ano atrás até amanhã; fora disso, 400.
+- Segundo `POST /setup` com respostas diferentes **troca** o anterior, sem duplicar. Desfazer o segundo traz o primeiro de volta. Se algo
+  do primeiro já foi usado num lançamento, responde 409, não muda nada e diz onde editar. O mesmo corpo em até 10 minutos devolve o mesmo token.
+- Banco fora do ar: 503 com texto pronto, também em `/plan`, `/pay` e `/pay/undo`.
+
+**`undo_ids` é opaco.** Cada texto é o recibo de uma ação. A tela guarda e devolve em `POST /inbox/restore` sem ler, comparar nem montar.
+Repetir o mesmo recibo não muda nada. Recibo de uma ação que já não é a última também não: responde 200, com o item fora de `restored`.
+O id puro da pendência ainda funciona, só por compatibilidade.
+
+**`maybe_recurrence`** (novo no `InboxItem`): a conta fixa, assinatura ou renda ativa e ainda não paga que a pendência parece pagar, ou
+`null`. Cada recorrência aparece em uma pendência só. Há dois tipos de par, e a pergunta na tela é a mesma:
+
+| Par | Quando | No "livre", até a resposta |
+|---|---|---|
+| Forte | o nome inteiro da recorrência aparece na loja, valor até 20% diferente **e** vencimento a até 5 dias | pesa uma vez só |
+| Fraco | só o nome (nome comum exige também valor até 20% diferente ou vencimento a até 5 dias); **ou**, em entrada, Pix, boleto e débito em conta, valor até 5% diferente e vencimento a até 5 dias | os dois pesam |
+
+Nome comum sozinho ("Aluguel", "Luz", "Salário") nunca faz par forte. Compra no cartão sem o nome da recorrência nunca pergunta.
+Entre várias, ganha o par forte e depois o vencimento mais próximo. Para renda, os 5 dias da tabela são 7.
+
+```json
+{"id": "p1", "kind": "gasto", "valor": 1000.0, "merchant": "Imobiliária Sol", "maybe_duplicate_of": null,
+ "maybe_recurrence": {"id": "r1", "name": "Aluguel", "valor": 1000.0, "due": "2026-12-23"}}
+```
+
+`POST /inbox/accept` ganhou `recurrence_ids` ("É esse"): `{id da pendência: id da recorrência}`. O id não precisa se repetir em `ids`.
+
+```json
+{"ids": ["p1"], "force_ids": [], "recurrence_ids": {"p1": "r1"}}
+```
+
+```json
+{"status": "ok", "accepted": [{"id": "p1", "transaction_id": "t1"}], "needs_confirmation": [], "failed": [], "undo_ids": ["<recibo>"]}
+```
+
+O lançamento fica ligado à recorrência e o vencimento avança um ciclo. Se ele já está depois do ciclo pago (conta atrasada), fica onde
+está, para não pular um mês. A mesma regra vale para `/pay`, `/skip` e o lançamento automático. `restore` devolve o vencimento exato de antes. O que o aceite faz:
+
+| `force_ids` | `recurrence_ids` | Só repetido | Só recorrência | Os dois |
+|---|---|---|---|---|
+| não | não | pergunta | pergunta | pergunta |
+| não | sim | pergunta | liga | pergunta (falta responder o repetido) |
+| sim | não | lança separado | lança separado | lança separado dos dois |
+| sim | sim | liga à recorrência enviada | liga | liga |
+
+"Pergunta" quer dizer voltar em `needs_confirmation`. Com os dois campos, a tela pergunta **primeiro** pelo repetido.
+Se a conta foi paga por "Paguei" com a pendência ainda na caixa, ela passa a trazer `maybe_duplicate_of` (o lançamento do "Paguei", mesmo com
+valor um pouco diferente) no lugar de `maybe_recurrence`. Um "É esse" de tela desatualizada volta em `needs_confirmation`.
+Se a recorrência já foi paga no ciclo, o item vai para `failed` com o motivo, e `force_ids` ainda permite lançar separado.
+
+No par **forte**, confirmar "É essa" **não muda o "livre"**, nem para gasto nem para renda:
+
+- `base: "mes"`: o par pesa o valor que o banco avisou, no lugar do cadastrado.
+- `base: "estimativa"`: o par pesa só a parte proporcional do valor cadastrado. A diferença para o valor do banco não entra, antes nem depois.
+
+`inbox_pendente` e `total_valor` trazem esse peso, e a conta sai de `pendente`. "É outra" passa a descontar o valor cheio à parte.
+No par **fraco**, "É essa" solta a parte contada a mais. Exemplo: aluguel de 1000 e Pix de 1000 dão -2000 até a resposta e -1000 depois.
+Entrada sem recorrência em aberto no mês só soma depois de confirmada.
+
+**Mês do pagamento.** "Paguei", "É esse" e o lançamento automático guardam qual vencimento foi pago. O gasto conta no mês em que o dinheiro
+saiu; `recurring-status` e `plan` usam o vencimento para saber que mês foi quitado. Pagar em 30/12 o que vence em 1/1 é gasto de dezembro e
+deixa janeiro pago. Pagar em 2/1 o que venceu em 30/12 quita dezembro, e janeiro continua pendente. Lançamento antigo vale pela data.
+O pagamento quita o mês da sua data. O mês vizinho só vale com o vencimento a até 7 dias, e o seguinte só se o deste mês não estiver em aberto.
+Meses esquecidos ficam para trás: outubro em aberto e pagamento em dezembro quitam dezembro, e o próximo vencimento passa a janeiro.
+
+**Renda cadastrada** é diferente só em `plan`: conta no mês do **vencimento**. O salário que vence em 5/1 e caiu em 30/12 não sobe o "livre" de
+dezembro, e janeiro já o mostra em `renda_recebida`. Saldo das contas, extrato e relatórios continuam pela data.
+
 ### Contas
 
 | Método | Caminho | Descrição | Body / Query |

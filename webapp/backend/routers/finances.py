@@ -15,7 +15,7 @@ Usage:
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 # BaseModel é a base para todos os modelos Pydantic (validação de body da requisição)
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Optional permite que campos sejam None além do tipo normal (ex.: Optional[float] = None)
 from typing import Optional
@@ -43,6 +43,7 @@ from agents.nami.tools import (
     delete_subscription,  # Soft delete de assinatura — marca deleted=TRUE
     get_recurring_status,  # Status do ciclo corrente (paga/pendente/atrasada) — spec 044
     mark_subscription_paid,  # Confirma pagamento — cria despesa + rola vencimento (atômico, spec 044)
+    undo_subscription_payment, # Desfaz o "Paguei" (spec 092)
     skip_subscription_cycle, # Pula o ciclo sem lançar despesa (spec 044)
     create_transfer,       # Par atômico débito/crédito entre contas (spec 043)
     delete_transfer,       # Apaga as duas pontas de uma transferência (spec 071)
@@ -88,6 +89,11 @@ from agents.nami.tools_credit_cards import (
 # Empréstimos e financiamentos
 # Plano do mês ("livre pra gastar") e estatísticas no contrato do Design System — spec 071
 from agents.nami.tools_plan import get_month_plan
+# Caixa "Pra conferir" e começo em 3 passos (spec 092)
+from agents.nami.tools_inbox import (
+    MAX_IDS, accept_inbox, ignore_inbox, list_inbox, restore_inbox, top_categories, update_inbox_item,
+)
+from agents.nami.tools_setup import finish_setup, get_setup, restart_tracking, skip_setup, undo_setup
 from agents.nami.tools_stats import get_stats_payload
 
 from agents.nami.tools_loans import (
@@ -137,6 +143,10 @@ from agents.nami.tools_installments import (
 )
 
 
+# Motivo do erro devolvido pela tool -> código HTTP (o que não estiver aqui vira 400).
+_HTTP_POR_ERRO = {"not_found": 404, "conflict": 409, "unavailable": 503}
+
+
 # ─── Helper interno ───────────────────────────────────────────────────────────
 
 def _check_result(result: dict) -> dict:
@@ -156,16 +166,16 @@ def _check_result(result: dict) -> dict:
         O próprio `result` se status == "ok".
 
     Raises:
-        HTTPException: 400 se a tool retornou "status": "error".
+        HTTPException: Se a tool retornou "status": "error": 404, 409 ou 503 conforme o `code`; sem `code`, 400.
 
     Example:
         >>> _check_result({"status": "ok", "id": "abc"})
         {"status": "ok", "id": "abc"}
     """
-    # Se a tool sinalizou erro, converte para HTTP 400 Bad Request
+    # Se a tool sinalizou erro, converte para o código HTTP que combina com o motivo
     if result.get("status") == "error":
         raise HTTPException(
-            status_code=400,
+            status_code=_HTTP_POR_ERRO.get(result.get("code", ""), 400),
             detail=result.get("message", "Erro desconhecido"),
         )
     # Retorna o resultado sem modificação para o cliente
@@ -363,6 +373,72 @@ class MarkSubscriptionPaidBody(BaseModel):
     conta: str = ""       # Conta/cartão de pagamento (vazio = usa o pagador já cadastrado)
 
 
+class UndoPaymentBody(BaseModel):
+    """Qual pagamento desfazer (spec 092)."""
+    transaction_id: str   # O `transaction_id` devolvido por POST /subscriptions/{id}/pay
+
+
+class InboxIdsBody(BaseModel):
+    """Pendências para ignorar ou devolver à caixa (spec 092)."""
+    ids: list[str] = Field(max_length=MAX_IDS)
+
+
+class InboxAcceptBody(BaseModel):
+    """Pendências para confirmar (spec 092).
+
+    `force_ids`: o dono disse "é outro". `recurrence_ids`: {pendência: recorrência} do "é esse". Um id pode vir nos dois.
+    """
+    ids: list[str] = Field(default=[], max_length=MAX_IDS)
+    force_ids: list[str] = Field(default=[], max_length=MAX_IDS)
+    recurrence_ids: dict[str, str] = Field(default={}, max_length=MAX_IDS)
+
+
+class InboxPatchBody(BaseModel):
+    """Correção de uma pendência: só os campos enviados mudam (spec 092)."""
+    categoria: Optional[str] = None
+    valor: Optional[float] = None
+    merchant: Optional[str] = None
+    kind: Optional[str] = None
+    account_id: Optional[str] = None
+    card_id: Optional[str] = None
+    data: Optional[str] = None
+
+
+class SetupRendaBody(BaseModel):
+    """Renda mensal informada no começo."""
+    valor: float
+    dia: int
+
+
+class SetupContaBody(BaseModel):
+    """Uma conta fixa marcada no começo."""
+    name: str
+    categoria: str
+    valor: float
+    dia: int
+    aproximado: bool = False   # O dono não sabe o valor exato
+
+
+class SetupCartaoBody(BaseModel):
+    """Um cartão informado no começo."""
+    name: str
+    last4: Optional[str] = None
+    due_day: int
+
+
+class SetupBody(BaseModel):
+    """Respostas do começo em 3 passos: tudo é opcional (spec 092)."""
+    renda: Optional[SetupRendaBody] = None
+    saldo: Optional[float] = None
+    contas: list[SetupContaBody] = []
+    cartoes: list[SetupCartaoBody] = []
+
+
+class SetupUndoBody(BaseModel):
+    """Token devolvido pelo começo, pelo "Pular por agora" ou pelo "Recomeçar de hoje"."""
+    undo_token: str
+
+
 class CreateTransferBody(BaseModel):
     """Corpo da requisição para registrar uma transferência entre contas (spec 043)."""
     from_account: str    # Nome da conta de origem
@@ -502,6 +578,81 @@ def plan_endpoint(
 ) -> dict:
     """Plano do mês: renda, gasto, o que ainda vai sair e quanto está livre pra gastar (spec 071)."""
     return _check_result(get_month_plan(month))
+
+
+# ─── Caixa "Pra conferir" e começo (spec 092) ─────────────────────────────────
+
+@router.get("/inbox")
+def inbox_endpoint(limit: int = Query(default=3, ge=1, le=MAX_IDS), user: dict = Depends(require_user)) -> dict:
+    """Listar o que espera conferência, das mais antigas às mais novas: {items, total, total_valor}."""
+    return _check_result(list_inbox(limit))
+
+
+@router.patch("/inbox/{item_id}")
+def inbox_patch_endpoint(item_id: str, body: InboxPatchBody, user: dict = Depends(require_user)) -> dict:
+    """Corrigir uma pendência; 404 se não existe, 409 se já foi resolvida."""
+    # exclude_unset separa "não mandou o campo" de "mandou vazio" (que apaga o valor).
+    return _check_result(update_inbox_item(item_id, body.model_dump(exclude_unset=True)))
+
+
+@router.post("/inbox/accept")
+def inbox_accept_endpoint(body: InboxAcceptBody, user: dict = Depends(require_user)) -> dict:
+    """Confirmar pendências ("Tá certo"): cada uma vira um lançamento; repetir não duplica."""
+    return _check_result(accept_inbox(body.ids, body.force_ids, body.recurrence_ids))
+
+
+@router.post("/inbox/ignore")
+def inbox_ignore_endpoint(body: InboxIdsBody, user: dict = Depends(require_user)) -> dict:
+    """Ignorar pendências; repetir não muda nada."""
+    return _check_result(ignore_inbox(body.ids))
+
+
+@router.post("/inbox/restore")
+def inbox_restore_endpoint(body: InboxIdsBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer "Tá certo" ou "Ignorar"; repetir não muda nada."""
+    return _check_result(restore_inbox(body.ids))
+
+
+@router.get("/categories/top")
+def top_categories_endpoint(limit: int = Query(default=6, ge=1, le=20), user: dict = Depends(require_user)) -> dict:
+    """Listar as categorias de gasto mais usadas nos últimos 90 dias."""
+    return _check_result(top_categories(limit))
+
+
+@router.get("/setup")
+def setup_get_endpoint(user: dict = Depends(require_user)) -> dict:
+    """Dizer se o começo em 3 passos deve aparecer e quais contas sugerir."""
+    return _check_result(get_setup())
+
+
+@router.post("/setup")
+def setup_post_endpoint(body: SetupBody, user: dict = Depends(require_user)) -> dict:
+    """Gravar as respostas do começo de uma vez: ou entra tudo, ou nada."""
+    return _check_result(finish_setup(**body.model_dump()))
+
+
+@router.post("/setup/skip")
+def setup_skip_endpoint(user: dict = Depends(require_user)) -> dict:
+    """Pular o começo por agora."""
+    return _check_result(skip_setup())
+
+
+@router.post("/setup/restart")
+def setup_restart_endpoint(user: dict = Depends(require_user)) -> dict:
+    """Recomeçar a contagem de hoje, sem apagar nada."""
+    return _check_result(restart_tracking())
+
+
+@router.post("/setup/undo")
+def setup_undo_endpoint(body: SetupUndoBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer começo, pular ou recomeço; 409 se algo criado já foi usado num lançamento."""
+    return _check_result(undo_setup(body.undo_token))
+
+
+@router.post("/subscriptions/{sub_id}/pay/undo")
+def pay_undo_endpoint(sub_id: str, body: UndoPaymentBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer um "Paguei": apaga o lançamento e devolve o vencimento anterior; repetir não muda nada."""
+    return _check_result(undo_subscription_payment(sub_id, body.transaction_id))
 
 
 @router.get("/transactions/export")

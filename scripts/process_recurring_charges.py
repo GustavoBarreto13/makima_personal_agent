@@ -27,7 +27,8 @@ import sys
 from datetime import date
 
 from agents.db import run_select, run_dml
-from agents.nami.tools import _today_date, mark_subscription_paid
+from agents.nami.schema import ensure_schema
+from agents.nami.tools import _today_date, mark_subscription_paid, vencimento_a_lancar
 from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("recurring-charges")
@@ -51,12 +52,15 @@ def process() -> dict:
     Levanta exceção em erro estrutural (DB) — quem chama decide o tratamento.
     """
     today = _today_date()
+    ensure_schema()      # a coluna `subscription_due` pode ainda não existir no primeiro uso
 
     rows = run_select(
         """
         SELECT id, name, valor, ciclo, next_billing::text AS next_billing,
                COALESCE(kind, 'assinatura') AS kind, COALESCE(auto_lancar, TRUE) AS auto_lancar,
-               last_notice_date::text AS last_notice_date
+               last_notice_date::text AS last_notice_date, next_billing_day,
+               (SELECT ARRAY_AGG(DISTINCT DATE_TRUNC('month', t.subscription_due)::date) FROM transactions t
+                 WHERE t.subscription_id = subscriptions.id AND t.deleted = FALSE AND t.subscription_due IS NOT NULL) AS quitados
           FROM subscriptions
          WHERE status = 'ativa' AND (deleted = FALSE OR deleted IS NULL)
         """,
@@ -77,6 +81,10 @@ def process() -> dict:
         days_until = (next_billing - today).days
 
         if days_until <= 0:
+            # Só o vencimento atual: meses esquecidos não são lançados nem lembrados.
+            next_billing = vencimento_a_lancar(sub, today)
+            if next_billing is None:
+                continue
             # No vencimento ou atrasada (job perdido) — lança com a DATA DEVIDA, não hoje.
             if sub["auto_lancar"]:
                 result = mark_subscription_paid(

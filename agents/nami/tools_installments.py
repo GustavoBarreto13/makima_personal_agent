@@ -33,6 +33,93 @@ def split_installments(total: float, n: int) -> tuple[float, float]:
     return base, primeira
 
 
+def parcela_date(first: date, i: int) -> date:
+    """Data da parcela `i` (0 = primeira): soma i meses sem passar do último dia do mês — função pura.
+
+    Example:
+        >>> parcela_date(date(2027, 1, 31), 1)
+        datetime.date(2027, 2, 28)
+    """
+    total_months = first.month - 1 + i
+    year, month = first.year + total_months // 12, total_months % 12 + 1
+    return date(year, month, min(first.day, calendar.monthrange(year, month)[1]))
+
+
+def create_installment_on_cursor(
+    cur,
+    *,
+    name: str,
+    total_valor: float,
+    num_parcelas: int,
+    origem_nome: str,
+    account_id: str | None,
+    card_id: str | None,
+    categoria: str,
+    first_due: str,
+    notes: str = "",
+    source: str = "telegram",
+) -> tuple[str, list[str]]:
+    """Gravar o grupo e as parcelas num cursor já aberto (sem commit: quem chama decide).
+
+    Recebe origem e categoria já conferidas. Existe para que a caixa "Pra conferir" (spec 092) crie a
+    compra parcelada na mesma transação em que marca a pendência como confirmada.
+
+    Args:
+        cur: Cursor psycopg2 dentro da transação de quem chama.
+        name: Nome da compra.
+        total_valor: Valor total em reais.
+        num_parcelas: Quantidade de parcelas (2 ou mais).
+        origem_nome: Nome da conta ou do cartão, para exibir.
+        account_id: Conta de origem, ou None se for cartão.
+        card_id: Cartão de origem, ou None se for conta.
+        categoria: Categoria válida.
+        first_due: Data da 1ª parcela (AAAA-MM-DD).
+        notes: Observações.
+        source: De onde veio o registro.
+
+    Returns:
+        ``(group_id, ids das parcelas em ordem)``.
+    """
+    valor_parcela, primeira_parcela = split_installments(float(total_valor), num_parcelas)
+    group_id = str(uuid.uuid4())
+    first_date = date.fromisoformat(first_due)
+    cur.execute(
+        """
+        INSERT INTO installment_groups
+          (id, name, total_valor, num_parcelas, valor_parcela, conta, account_id, card_id,
+           categoria, first_due, notes, created_at, deleted)
+        VALUES (%(id)s, %(name)s, %(total_valor)s, %(num_parcelas)s, %(valor_parcela)s, %(conta)s,
+                %(account_id)s, %(card_id)s, %(categoria)s, %(first_due)s, %(notes)s, NOW(), FALSE)
+        """,
+        {
+            "id": group_id, "name": name, "total_valor": float(total_valor), "num_parcelas": int(num_parcelas),
+            "valor_parcela": valor_parcela, "conta": origem_nome, "account_id": account_id, "card_id": card_id,
+            "categoria": categoria, "first_due": first_due, "notes": notes or None,
+        },
+    )
+    # account_id/card_id de cada parcela espelham a origem do grupo
+    sql_tx = """
+        INSERT INTO transactions
+          (id, name, valor, tipo, categoria, conta, account_id, card_id, data, source,
+           notes, subscription_id, installment_group_id, created_at, deleted)
+        VALUES (%(id)s, %(name)s, %(valor)s, 'Despesa', %(categoria)s, %(conta)s, %(account_id)s,
+                %(card_id)s, %(data)s, %(source)s, %(notes)s, NULL, %(group_id)s, NOW(), FALSE)
+    """
+    tx_ids: list[str] = []
+    for i in range(num_parcelas):
+        rotulo = f"{i + 1}/{num_parcelas}"
+        tx_ids.append(str(uuid.uuid4()))
+        cur.execute(sql_tx, {
+            "id": tx_ids[-1], "name": f"{name} ({rotulo})",
+            # Os centavos que sobram da divisão ficam na 1ª parcela
+            "valor": primeira_parcela if i == 0 else valor_parcela,
+            "categoria": categoria, "conta": origem_nome, "account_id": account_id, "card_id": card_id,
+            "data": parcela_date(first_date, i).isoformat(), "source": source,
+            "notes": f"Parcela {rotulo}" + (f" — {notes}" if notes else ""), "group_id": group_id,
+        })
+    return group_id, tx_ids
+
+
 def create_installment(
     name: str,
     total_valor: float,
@@ -98,72 +185,20 @@ def create_installment(
     except (ValueError, TypeError):
         return {"status": "error", "message": f"first_due inválido: '{first_due}'. Use o formato AAAA-MM-DD."}
 
-    valor_parcela, primeira_parcela = split_installments(float(total_valor), num_parcelas)
-
-    group_id = str(uuid.uuid4())
-    first_date = date.fromisoformat(first_due)
-
-    sql_group = """
-        INSERT INTO installment_groups
-          (id, name, total_valor, num_parcelas, valor_parcela, conta, account_id, card_id,
-           categoria, first_due, notes, created_at, deleted)
-        VALUES (%(id)s, %(name)s, %(total_valor)s, %(num_parcelas)s, %(valor_parcela)s, %(conta)s,
-                %(account_id)s, %(card_id)s, %(categoria)s, %(first_due)s, %(notes)s, NOW(), FALSE)
-    """
-    # account_id/card_id espelham a origem do grupo
-    sql_tx = """
-        INSERT INTO transactions
-          (id, name, valor, tipo, categoria, conta, account_id, card_id, data, source,
-           notes, subscription_id, installment_group_id, created_at, deleted)
-        VALUES (%(id)s, %(name)s, %(valor)s, 'Despesa', %(categoria)s, %(conta)s, %(account_id)s,
-                %(card_id)s, %(data)s, 'telegram', %(notes)s, NULL, %(group_id)s, NOW(), FALSE)
-    """
-
-    tx_ids = []
     try:
         # Tudo numa transação só (spec 071): se qualquer parcela falhar, o grupo e as parcelas
         # anteriores sofrem rollback — antes sobrava um grupo "pela metade" no banco.
         with get_conn() as conn:
             with conn.cursor() as cur:
-                cur.execute(sql_group, {
-                    "id":            group_id,
-                    "name":          name,
-                    "total_valor":   float(total_valor),
-                    "num_parcelas":  int(num_parcelas),
-                    "valor_parcela": valor_parcela,
-                    "conta":         origem_nome,
-                    "account_id":    account_id,
-                    "card_id":       card_id or None,
-                    "categoria":     cat,
-                    "first_due":     first_due,
-                    "notes":         notes or None,
-                })
-
-                for i in range(num_parcelas):
-                    # Mês da parcela i: soma i meses à data da 1ª, sem passar do último dia do mês
-                    total_months = first_date.month - 1 + i
-                    year = first_date.year + total_months // 12
-                    month = total_months % 12 + 1
-                    day = min(first_date.day, calendar.monthrange(year, month)[1])
-
-                    tx_id = str(uuid.uuid4())
-                    tx_ids.append(tx_id)
-                    parcela_num = i + 1
-                    cur.execute(sql_tx, {
-                        "id":         tx_id,
-                        "name":       f"{name} ({parcela_num}/{num_parcelas})",
-                        "valor":      primeira_parcela if i == 0 else valor_parcela,
-                        "categoria":  cat,
-                        "conta":      origem_nome,
-                        "account_id": account_id,
-                        "card_id":    card_id or None,
-                        "data":       date(year, month, day).strftime("%Y-%m-%d"),
-                        "notes":      f"Parcela {parcela_num}/{num_parcelas}" + (f" — {notes}" if notes else ""),
-                        "group_id":   group_id,
-                    })
+                group_id, tx_ids = create_installment_on_cursor(
+                    cur, name=name, total_valor=total_valor, num_parcelas=num_parcelas,
+                    origem_nome=origem_nome, account_id=account_id, card_id=card_id or None,
+                    categoria=cat, first_due=first_due, notes=notes,
+                )
     except Exception as e:
         return {"status": "error", "message": f"Erro ao criar a compra parcelada: {e}"}
 
+    valor_parcela, _ = split_installments(float(total_valor), num_parcelas)
     return {
         "status": "ok",
         "group_id": group_id,

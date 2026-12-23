@@ -1,0 +1,272 @@
+"""Pareamento da caixa "Pra conferir": o que parece repetido e o que parece conta cadastrada (spec 092).
+
+É um módulo PURO: recebe listas de dicionários e devolve pares, sem falar com o banco. As duas perguntas seguem a mesma
+ideia, **um para um**: um lançamento digitado explica no máximo uma pendência, e uma conta fixa também. Assim, três
+compras de R$ 20 com um lançamento de R$ 20 continuam contando duas no "livre".
+
+Nada aqui decide sozinho: o par só vira uma pergunta para o dono. Na recorrência, só o par FORTE (nome, valor e
+vencimento combinam) muda o "livre" antes da resposta; o par fraco apenas pergunta.
+
+Usage:
+    pares = parear_repetidos(pendencias, lancamentos)   # {id da pendência: o que parece igual}
+    ligacoes = parear_recorrencias(pendencias, recorrencias, pagos, set(pares))
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from difflib import SequenceMatcher
+
+from agents.nami.tools import PROXIMO_VENCIMENTO_DIAS, VENCIMENTO_DIAS, _norm, vencimento_em_aberto, vencimento_mais_perto
+
+JANELA_DIAS = 2             # diferença máxima de data para parecer repetido
+DIFERENCA_DE_VALOR = 0.20   # com o nome igual: até 20% de diferença (conta de luz varia)
+DIFERENCA_SEM_NOME = 0.05   # sem o nome, o valor precisa ser quase o mesmo
+
+# Palavras que aparecem em qualquer pagamento e não ajudam a reconhecer ninguém.
+_GENERICAS = {"conta", "pagamento", "pago", "compra", "loja", "para", "ltda", "eireli", "brasil", "com", "www", "renda",
+              "mensal", "de", "da", "do", "das", "dos", "e", "sa", "me"}
+
+# Nomes de conta que muita loja também usa: "Aluguel" aparece em "Aluguel de Carro". Sozinhos, não provam nada.
+_NOMES_COMUNS = _GENERICAS | {
+    "aluguel", "casa", "apartamento", "apto", "condominio", "luz", "energia", "agua", "gas", "internet", "telefone", "celular",
+    "tv", "streaming", "assinatura", "mensalidade", "plano", "saude", "seguro", "carro", "academia", "escola", "faculdade", "curso",
+    "mercado", "farmacia", "cartao", "emprestimo", "financiamento", "parcela", "imposto", "iptu", "ipva", "salario", "bolsa", "pix",
+    "boleto", "transferencia"}
+
+
+def parecidos(a: str | None, b: str | None) -> bool:
+    """Dizer se dois nomes parecem ser da mesma loja, pessoa ou conta
+
+    Example:
+        >>> parecidos("Aluguel", "ALUGUEL DO SOL"), parecidos("Luz", "Luiza")
+        (True, False)
+    """
+    na, nb = _norm(a or ""), _norm(b or "")
+    pa, pb = (set(re.findall(r"[a-z0-9]+", n)) - _GENERICAS for n in (na, nb))
+    if not pa or not pb:
+        return False
+    # Todas as palavras do nome mais curto estão no outro, ou os dois são quase iguais letra a letra.
+    return pa <= pb or pb <= pa or SequenceMatcher(None, na, nb).ratio() >= 0.85
+
+
+def _palavras(nome: str | None) -> list[str]:
+    """Separar um nome em palavras simples, sem acento nem pontuação"""
+    return re.findall(r"[a-z0-9]+", _norm(nome or ""))
+
+
+def tem_o_nome(loja: str | None, conta: str | None) -> bool:
+    """Dizer se o nome INTEIRO da conta cadastrada aparece na loja, como palavra
+
+    Espaço não importa ("Smart Fit" é "SMARTFIT"), mas pedaço de palavra não vale.
+
+    Example:
+        >>> tem_o_nome("NETFLIX.COM", "Netflix"), tem_o_nome("Luzia Modas", "Luz"), tem_o_nome("VIVO", "Internet Vivo")
+        (True, False, False)
+    """
+    palavras, alvo = _palavras(loja), "".join(_palavras(conta))
+    # Junta cada sequência de palavras vizinhas da loja e compara com o nome da conta.
+    return bool(alvo) and any("".join(palavras[i:j]) == alvo for i in range(len(palavras)) for j in range(i + 1, len(palavras) + 1))
+
+
+def _fora_do_cartao(item: dict) -> bool:
+    """Dizer se o dinheiro andou direto na conta: entrada, Pix, boleto ou débito em conta"""
+    if item["kind"] == "entrada" or item["forma"] in ("pix", "boleto"):
+        return True
+    # Sem forma conhecida, mas com a conta escolhida pelo dono: é débito em conta.
+    return item["forma"] is None and bool(item["account_id"]) and not item["card_id"]
+
+
+def _sentido(kind: str) -> str:
+    """Juntar "gasto" e "não entendi": os dois contam como dinheiro que saiu"""
+    return "gasto" if kind == "nao_entendi" else kind
+
+
+def _origem_combina(a: dict, b: dict) -> bool:
+    """Dizer se duas pendências saíram do mesmo cartão ou conta (ou se de uma delas não se sabe)"""
+    oa, ob = (a["account_id"], a["card_id"]), (b["account_id"], b["card_id"])
+    return oa == ob or (None, None) in (oa, ob)
+
+
+def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, dict]:
+    """Achar, para cada pendência, o lançamento ou a outra pendência que parece ser o mesmo gasto
+
+    Args:
+        itens: Pendências de qualquer situação, na ordem de chegada. `vivo` diz se o lançamento de uma aceita ainda existe.
+        lancamentos: Lançamentos que NÃO nasceram de pendência: id, name, tipo, valor, parcelas, data e criado (dia do cadastro).
+
+    Returns:
+        ``{id da pendência: {kind, id, name, data, ja_pesa}}``. `ja_pesa` é False quando o outro lado é um "não entendi",
+        que não desconta do "livre": aí o gasto do par precisa continuar descontando. O par não depende de a pendência já ter sido aceita, então a marca
+        não pula de uma compra para outra quando o dono confirma.
+    """
+    def distancia(item: dict, lanc: dict) -> int | None:
+        """Dias entre a pendência e o lançamento, ou None se não podem ser o mesmo gasto."""
+        tipo = "Receita" if item["kind"] in ("entrada", "estorno") else "Despesa"
+        if item["valor"] is None or (tipo, item["valor"], item["installments"]) != (lanc["tipo"], lanc["valor"], lanc["parcelas"]):
+            return None
+        dias = min(abs((item["data"] - d).days) for d in (lanc["data"], lanc["criado"]) if d)
+        return dias if dias <= JANELA_DIAS else None
+
+    # 1) Com lançamentos digitados. Uma pendência já aceita foi dita diferente deles, então não gasta nenhum;
+    #    uma ignorada gasta ("é o mesmo que já lancei").
+    opcoes: dict[str, list[tuple]] = {}
+    for item in itens:
+        if item["status"] == "accepted":
+            continue
+        achados = [(not parecidos(item["merchant"], la["name"]), dias, la["id"]) for la in lancamentos
+                   if (dias := distancia(item, la)) is not None]
+        if achados:
+            opcoes[item["id"]] = sorted(achados)
+    dono: dict[str, str] = {}     # lançamento -> pendência
+
+    def acomodar(item_id: str, vistos: set[str]) -> bool:
+        """Dar um lançamento à pendência; se estiver ocupado, tenta mudar o ocupante para outro."""
+        for *_, lanc_id in opcoes[item_id]:
+            if lanc_id not in vistos:
+                vistos.add(lanc_id)
+                if lanc_id not in dono or acomodar(dono[lanc_id], vistos):
+                    dono[lanc_id] = item_id
+                    return True
+        return False
+
+    # Quem combina melhor escolhe primeiro (nome parecido, depois data mais perto). "Não entendi" escolhe por último:
+    # ele não desconta do "livre", então não pode gastar o lançamento que explica um gasto claro.
+    duvidas = {item["id"] for item in itens if item["kind"] == "nao_entendi"}
+    for item_id in sorted(opcoes, key=lambda i: (i in duvidas, opcoes[i][0])):
+        acomodar(item_id, set())
+    por_id = {la["id"]: la for la in lancamentos}
+    pares = {item: {"kind": "transaction", "ja_pesa": True, **{c: por_id[la][c] for c in ("id", "name", "data")}} for la, item in dono.items()}
+
+    # 2) Entre pendências: mesma loja, ou loja desconhecida em uma delas. Cada uma entra em um par só, com a mais recente
+    #    das anteriores que ainda está livre.
+    gastas: set[str] = set(pares)
+    for pos, item in enumerate(itens):
+        if item["id"] in gastas or item["valor"] is None:
+            continue
+        for antes in reversed(itens[:pos]):
+            if (antes["id"] not in gastas and antes["status"] != "ignored" and (antes["status"] == "pending" or antes["vivo"])
+                    and _sentido(antes["kind"]) == _sentido(item["kind"])
+                    and (antes["valor"], antes["installments"]) == (item["valor"], item["installments"])
+                    and abs((antes["data"] - item["data"]).days) <= JANELA_DIAS and _origem_combina(antes, item)
+                    and (antes["merchant_norm"] == item["merchant_norm"] or not antes["merchant_norm"] or not item["merchant_norm"])):
+                # Aceita, a anterior já é um lançamento; pendente, ainda é uma pendência.
+                aceita = antes["status"] == "accepted"
+                pares[item["id"]] = {"kind": "transaction" if aceita else "inbox", "id": antes["transaction_id"] if aceita else antes["id"],
+                                     "name": antes["merchant"] or "Compra", "data": antes["data"],
+                                     "ja_pesa": aceita or antes["kind"] != "nao_entendi"}
+                gastas |= {item["id"], antes["id"]}
+                break
+    return pares
+
+
+def _combina(item: dict, conta: str, tipo: str, valores: list, dias: int) -> str | None:
+    """Dizer se uma pendência parece pagar uma conta: "forte", "fraco" ou None (regras em `parear_recorrencias`)
+
+    Args:
+        item: A pendência.
+        conta: Nome da conta cadastrada.
+        tipo: Tipo da recorrência (`renda` tem folga maior no vencimento).
+        valores: Valores com que comparar; basta um servir.
+        dias: Distância entre a pendência e o vencimento.
+    """
+    def valor_ate(tolerancia: float) -> bool:
+        """O valor difere no máximo essa parte?"""
+        return item["valor"] is not None and any(
+            abs(float(item["valor"]) - float(v)) <= round(tolerancia * float(v), 2) for v in valores)
+
+    # Salário costuma cair antes do feriado: a renda tem uma semana de folga; o gasto, 5 dias.
+    data = dias <= (PROXIMO_VENCIMENTO_DIAS if tipo == "renda" else VENCIMENTO_DIAS)
+    nome, valor = tem_o_nome(item["merchant"], conta), valor_ate(DIFERENCA_DE_VALOR)
+    comum = not set(_palavras(conta)) - _NOMES_COMUNS
+    if nome and not comum and valor and data:
+        return "forte"
+    # Nome comum precisa de mais uma pista: "Posto Luz" não é a conta "Luz" só pelo nome.
+    if (nome and (not comum or valor or data)) or (_fora_do_cartao(item) and valor_ate(DIFERENCA_SEM_NOME) and data):
+        return "fraco"
+    return None
+
+
+def parear_ja_pagas(itens: list[dict], lancamentos: list[dict], pares: dict[str, dict], ligacoes: dict[str, dict]) -> dict[str, dict]:
+    """Achar as pendências cuja conta já foi paga por "Paguei", mesmo com o valor um pouco diferente
+
+    Args:
+        itens: Pendências de qualquer situação.
+        lancamentos: Os mesmos de `parear_repetidos`; `sub_name`, `sub_valor`, `sub_kind` e `quitado` descrevem a conta paga.
+        pares: Repetidos já achados. Cada lançamento explica uma pendência só.
+        ligacoes: Contas em aberto já sugeridas; o pagamento feito ganha se estiver mais perto da data.
+
+    Returns:
+        O mesmo formato de `parear_repetidos`.
+    """
+    usados = {p["id"] for p in pares.values()}
+    candidatas = []
+    for ordem, item in enumerate(itens):
+        if item["id"] in pares or item["status"] == "accepted" or item["kind"] not in ("gasto", "entrada") or item["installments"] > 1:
+            continue
+        for la in lancamentos:
+            if not la["sub_name"] or la["id"] in usados or (la["sub_kind"] == "renda") != (item["kind"] == "entrada"):
+                continue
+            dias = min(abs((d - item["data"]).days) for d in (la["quitado"], la["data"]))
+            mesmo_mes = la["quitado"].replace(day=1) == item["data"].replace(day=1)
+            aberta = ligacoes.get(item["id"])
+            if (dias <= VENCIMENTO_DIAS or mesmo_mes) and (aberta is None or dias < aberta["dias"]) and (
+                    tipo := _combina(item, la["sub_name"], la["sub_kind"], [la["valor"], la["sub_valor"]], dias)):
+                candidatas.append((tipo != "forte", dias, ordem, item["id"], la["id"], la))
+    achados: dict[str, dict] = {}
+    for _, _, _, item_id, lanc_id, la in sorted(candidatas, key=lambda c: c[:5]):
+        if item_id not in achados and lanc_id not in usados:
+            usados.add(lanc_id)
+            achados[item_id] = {"kind": "transaction", "id": lanc_id, "name": la["name"], "data": la["data"], "ja_pesa": True}
+    return achados
+
+
+def parear_recorrencias(itens: list[dict], recorrencias: list[dict], pagos: set[tuple[str, date]], repetidas: set[str]) -> dict[str, dict]:
+    """Achar, para cada pendência, a conta fixa, assinatura ou renda que ela parece pagar
+
+    - Par FORTE: nome inteiro (e não só uma palavra comum, como "Aluguel"), valor até 20% diferente e vencimento a até
+      5 dias. Pesa uma vez só no "livre" já antes da resposta.
+    - Par FRACO: só o nome (se for palavra comum, também o valor até 20% ou o vencimento a até 5 dias); ou, fora do cartão
+      e sem nome, valor até 5% diferente e vencimento a até 5 dias. Pergunta, mas os dois pesam no "livre" até a resposta.
+    - Compra no cartão sem o nome da conta nunca pergunta. "Não entendi" só entra depois de completado.
+
+    Para renda, a folga do vencimento é de 7 dias em vez de 5.
+
+    Entre várias, ganha o par forte e depois o de vencimento mais próximo.
+
+    Args:
+        itens: Só pendências ainda não resolvidas.
+        recorrencias: Recorrências ativas.
+        pagos: Ver `vencimento_em_aberto`.
+        repetidas: Pendências que já parecem repetidas; escolhem por último.
+
+    Returns:
+        ``{id da pendência: {id, name, valor, due, ciclo, forte, dias}}``. `due` é o vencimento em aberto que ela pagaria.
+    """
+    candidatas = []
+    for ordem, item in enumerate(itens):
+        # Estorno e compra parcelada não pagam conta fixa; "não entendi" ainda não se sabe o que é.
+        if item["kind"] in ("estorno", "nao_entendi") or item["installments"] > 1:
+            continue
+        for sub in recorrencias:
+            if (sub["kind"] == "renda") != (item["kind"] == "entrada"):
+                continue
+            vence = vencimento_em_aberto(sub, item["data"], pagos)
+            if vence is None:
+                continue
+            # A distância é até o vencimento mais perto: aluguel atrasado, pago perto do próximo, ainda parece aluguel.
+            perto = vencimento_mais_perto(sub, item["data"], pagos) or vence
+            dias = min(abs((d - item["data"]).days) for d in (vence, perto))
+            tipo = _combina(item, sub["name"], sub["kind"], [sub["valor"]], dias)
+            if tipo:
+                nome, falta = tem_o_nome(item["merchant"], sub["name"]), abs(float(item["valor"] or 0) - float(sub["valor"]))
+                candidatas.append((item["id"] in repetidas, tipo != "forte", dias, not nome, falta, ordem, item["id"], sub["id"], vence, sub))
+    ligacoes: dict[str, dict] = {}
+    usadas: set[str] = set()
+    for _, fraco, dias, *_, item_id, sub_id, vence, sub in sorted(candidatas, key=lambda c: c[:8]):
+        if item_id not in ligacoes and sub_id not in usadas:
+            usadas.add(sub_id)
+            ligacoes[item_id] = {"id": sub_id, "name": sub["name"], "valor": float(sub["valor"]), "due": vence,
+                                 "ciclo": sub["ciclo"] or "mensal", "forte": not fraco, "dias": dias}
+    return ligacoes

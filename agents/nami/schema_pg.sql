@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     updated_at   TIMESTAMPTZ DEFAULT NOW(),
     deleted      BOOLEAN     DEFAULT FALSE
 );
+-- Vencimento que o pagamento quita (spec 092): pagar dia 30/12 o que vence dia 1/1 quita janeiro, embora o gasto seja de
+-- dezembro. NULL nos lançamentos antigos, que continuam valendo pela `data`.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS subscription_due DATE;
 -- Índices substituem PARTITION BY e CLUSTER BY do BigQuery
 CREATE INDEX IF NOT EXISTS idx_transactions_data      ON transactions(data);
 CREATE INDEX IF NOT EXISTS idx_transactions_categoria ON transactions(categoria);
@@ -186,3 +189,86 @@ CREATE TABLE IF NOT EXISTS budgets (
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(month, categoria)       -- cada categoria tem só um orçamento por mês
 );
+
+-- ─── Colunas que só existiam em scripts/migrate_nami_webapp.py ───────────────────────────────
+-- O webapp já lia e gravava estas colunas, mas um banco criado só por este arquivo ficava sem elas.
+-- Mesmos tipos da migração, para o arquivo e o banco em uso baterem. Idempotentes.
+ALTER TABLE accounts      ADD COLUMN IF NOT EXISTS color            TEXT;
+ALTER TABLE accounts      ADD COLUMN IF NOT EXISTS short            VARCHAR(2);
+ALTER TABLE accounts      ADD COLUMN IF NOT EXISTS icon_url         TEXT;
+ALTER TABLE credit_cards  ADD COLUMN IF NOT EXISTS brand            TEXT;
+ALTER TABLE credit_cards  ADD COLUMN IF NOT EXISTS last4            VARCHAR(4);   -- final do cartão ("1234")
+ALTER TABLE credit_cards  ADD COLUMN IF NOT EXISTS grad             TEXT;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS color            TEXT;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS icon_url         TEXT;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS next_billing_day INTEGER;      -- dia do mês, estável entre ciclos
+
+-- ─── Nami sem esforço (spec 092) ─────────────────────────────────────────────────────────────
+-- Caixa "Pra conferir": movimentação que chegou de fora e espera o "Tá certo" do dono.
+-- account_id e card_id seguem a regra de transactions: nunca os dois ao mesmo tempo.
+CREATE TABLE IF NOT EXISTS nami_inbox (
+    id                   TEXT PRIMARY KEY,
+    kind                 TEXT NOT NULL CHECK (kind IN ('gasto', 'entrada', 'estorno', 'nao_entendi')),
+    source               TEXT NOT NULL DEFAULT 'banco',
+    app_package          TEXT,
+    raw_title            TEXT,                 -- texto original: é só dado, nunca instrução
+    raw_text             TEXT,
+    fingerprint          TEXT NOT NULL,        -- resumo (hash) de app + título + texto, para achar repetição
+    valor                NUMERIC,              -- total da compra, também quando é parcelada
+    merchant             TEXT,                 -- nome mostrado (o dono pode corrigir)
+    merchant_norm        TEXT,                 -- nome como o banco manda, sem acento: chave da regra da loja
+    forma                TEXT,                 -- credito | debito | pix | boleto
+    installments         INTEGER NOT NULL DEFAULT 1,
+    card_last4           TEXT,
+    occurred_at          TIMESTAMPTZ NOT NULL,
+    has_quando           BOOLEAN NOT NULL DEFAULT FALSE,   -- a hora veio do celular (e não da chegada)
+    data                 DATE NOT NULL,        -- dia da compra em America/Sao_Paulo
+    categoria            TEXT NOT NULL DEFAULT 'Inbox',
+    categoria_origem     TEXT NOT NULL DEFAULT 'nenhuma',  -- regra | parecido | lista | nenhuma
+    account_id           TEXT,
+    card_id              TEXT,
+    status               TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'ignored')),
+    transaction_id       TEXT,                 -- lançamento criado (a 1ª parcela, se for parcelada)
+    installment_group_id TEXT,
+    resolved_at          TIMESTAMPTZ,
+    action_seq           INTEGER NOT NULL DEFAULT 0,       -- número da última ação: um recibo de Desfazer velho não vale
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+-- Bancos de teste que já tinham a primeira versão da tabela.
+ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS has_quando BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS action_seq INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_nami_inbox_status      ON nami_inbox(status, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_nami_inbox_fingerprint ON nami_inbox(fingerprint);
+CREATE INDEX IF NOT EXISTS idx_nami_inbox_merchant    ON nami_inbox(merchant_norm) WHERE status = 'accepted';
+CREATE INDEX IF NOT EXISTS idx_nami_inbox_transaction ON nami_inbox(transaction_id) WHERE transaction_id IS NOT NULL;
+
+-- O que o dono já ensinou sobre cada loja. É recalculada das pendências confirmadas, então
+-- desfazer uma confirmação devolve a regra ao que era, em qualquer ordem.
+CREATE TABLE IF NOT EXISTS nami_merchant_rules (
+    merchant_norm TEXT PRIMARY KEY,
+    categoria     TEXT,
+    account_id    TEXT,
+    card_id       TEXT,
+    confirmations INTEGER     NOT NULL DEFAULT 1,
+    updated_at    TIMESTAMPTZ NOT NULL
+);
+
+-- Preferências da Nami: sempre uma linha só (id = 1).
+CREATE TABLE IF NOT EXISTS nami_settings (
+    id             SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    tracking_since DATE,                       -- os números do Início contam a partir daqui
+    setup_done     BOOLEAN NOT NULL DEFAULT FALSE,
+    setup_skipped  BOOLEAN NOT NULL DEFAULT FALSE
+);
+INSERT INTO nami_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Memória do Desfazer do começo, do recomeço e do "Paguei": guarda como estava antes.
+CREATE TABLE IF NOT EXISTS nami_undo (
+    token      TEXT PRIMARY KEY,
+    seq        BIGSERIAL,                      -- ordem em que as ações aconteceram
+    action     TEXT NOT NULL,                  -- setup | skip | restart | pay
+    payload    JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    undone_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_nami_undo_action ON nami_undo(action, seq);

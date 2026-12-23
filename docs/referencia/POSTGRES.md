@@ -45,11 +45,11 @@ diferentes.
   Todos os schemas do repo são **idempotentes** (`CREATE TABLE IF NOT EXISTS`,
   `CREATE INDEX IF NOT EXISTS`), então rodar de novo não dá erro nem duplica dados.
 
-### Visão por domínio (129 tabelas ativas no total)
+### Visão por domínio (133 tabelas ativas no total)
 
 | Domínio / Bloco | Onde | Tabelas |
 |---|---|---|
-| **Finanças** | Agente Nami | `transactions`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
+| **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
 | **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
 | **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
 | **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
@@ -198,6 +198,7 @@ O coração do domínio financeiro: todo gasto, receita ou transferência é uma
 | `data` | DATE | NÃO | — | Data da transação. |
 | `notes` | TEXT | SIM | — | Anotações livres. |
 | `subscription_id` | TEXT | SIM | — | Liga a uma assinatura (`subscriptions.id`), se a transação for a cobrança de uma. |
+| `subscription_due` | DATE | SIM | — | Vencimento que este pagamento quita (spec 092). Pode ser do mês vizinho ao de `data`. NULL em lançamento antigo ou ligado à mão: aí vale `data`. |
 | `installment_group_id` | TEXT | SIM | — | Liga a um grupo de parcelamento (`installment_groups.id`). |
 | `transfer_id` | TEXT | SIM | — | Liga as duas pontas de uma transferência ou pagamento de fatura (spec 043/071). As duas são criadas e apagadas juntas. |
 | `source` | TEXT | SIM | — | Origem do registro (ex.: "telegram"). |
@@ -301,6 +302,7 @@ Cartões de crédito. Cada cartão é vinculado a uma conta (a conta de onde a f
 | `taxa_juros_mensal` | NUMERIC | SIM | — | Juros mensal (para simulações de dívida). |
 | `closing_day` | INTEGER | SIM | — | Dia de fechamento da fatura. |
 | `due_day` | INTEGER | SIM | — | Dia de vencimento da fatura. |
+| `last4` | VARCHAR(4) | SIM | — | Final do cartão ("1234"): liga a notificação do banco ao cartão (spec 092). |
 | `status` | TEXT | SIM | `'ativo'` | `ativo` / inativo. |
 | `notes` | TEXT | SIM | — | Anotações. |
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação. |
@@ -397,6 +399,79 @@ Empréstimos pessoa-a-pessoa (emprestei / peguei emprestado), separados da tabel
 | `deleted` | BOOLEAN | NÃO | `FALSE` | *Soft delete*. |
 
 > **Nota sobre `financings`:** criada originalmente em `scripts/migrate_nami_webapp.py` e unificada dentro de `loans` na spec 046 (`scripts/migrate_financings_to_loans.py`, coluna `financing_source_id`); a tabela antiga fica preservada apenas como backup histórico.
+
+### `nami_inbox` *(spec 092)*
+
+Caixa "Pra conferir": movimentação que chegou de fora (hoje, notificação do Nubank) e espera o "Tá certo" do dono.
+Nada daqui conta como lançamento até ser aceito. As quatro tabelas da spec 092 são criadas pelo `schema_pg.sql` e, num
+banco antigo, por `agents/nami/schema.py` (`ensure_schema`) no primeiro uso.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID. |
+| `kind` | TEXT | NÃO | — | `gasto` \| `entrada` \| `estorno` \| `nao_entendi` (CHECK). |
+| `source` | TEXT | NÃO | `'banco'` | De onde veio. |
+| `app_package` | TEXT | SIM | — | Pacote do app que notificou. |
+| `raw_title` / `raw_text` | TEXT | SIM | — | Texto original, cortado em 200 / 1000 caracteres. É dado, nunca instrução; não vai para o log. |
+| `fingerprint` | TEXT | NÃO | — | Hash de app + título + texto: o mesmo aviso não entra de novo (mesma hora do celular; sem ela, até 2 minutos). |
+| `valor` | NUMERIC | SIM | — | Valor **total** (também quando é parcelada). |
+| `merchant` | TEXT | SIM | — | Nome mostrado; o dono pode corrigir. |
+| `merchant_norm` | TEXT | SIM | — | Nome como o banco manda, sem acento: chave de `nami_merchant_rules`. |
+| `forma` | TEXT | SIM | — | `credito` \| `debito` \| `pix` \| `boleto`. |
+| `installments` | INTEGER | NÃO | `1` | Número de parcelas. |
+| `card_last4` | TEXT | SIM | — | Final do cartão citado no aviso. |
+| `occurred_at` | TIMESTAMPTZ | NÃO | — | Hora da compra. |
+| `has_quando` | BOOLEAN | NÃO | `FALSE` | A hora veio do celular (e não da chegada). |
+| `data` | DATE | NÃO | — | Dia da compra em `America/Sao_Paulo`. |
+| `categoria` | TEXT | NÃO | `'Inbox'` | Categoria sugerida ou escolhida. |
+| `categoria_origem` | TEXT | NÃO | `'nenhuma'` | `regra` \| `parecido` \| `lista` \| `nenhuma`. |
+| `account_id` / `card_id` | TEXT | SIM | — | FK lógica para a origem. Nunca os dois. |
+| `status` | TEXT | NÃO | `'pending'` | `pending` \| `accepted` \| `ignored` (CHECK). |
+| `transaction_id` | TEXT | SIM | — | Lançamento criado (a 1ª parcela, se parcelada). |
+| `installment_group_id` | TEXT | SIM | — | Grupo criado, se parcelada. |
+| `resolved_at` | TIMESTAMPTZ | SIM | — | Quando foi aceita ou ignorada. |
+| `action_seq` | INTEGER | NÃO | `0` | Número da última ação, usado no recibo de Desfazer. Nunca volta. |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Chegada. |
+
+"Parece repetido" e "parece conta cadastrada" **não** são colunas: são calculados na leitura (`agents/nami/pareamento.py`).
+
+**Índices:** `(status, occurred_at)`, `(fingerprint)`, `(merchant_norm)` nas aceitas e `(transaction_id)`.
+
+### `nami_merchant_rules` *(spec 092)*
+
+O que o dono já ensinou sobre cada loja. É **recalculada** das pendências aceitas a cada aceite ou desfazer; não editar à mão.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `merchant_norm` | TEXT | PK | — | Nome da loja, sem acento. |
+| `categoria` | TEXT | SIM | — | Categoria mais recente. |
+| `account_id` / `card_id` | TEXT | SIM | — | Origem mais recente. |
+| `confirmations` | INTEGER | NÃO | `1` | Quantas pendências aceitas. |
+| `updated_at` | TIMESTAMPTZ | NÃO | — | Último aceite. |
+
+### `nami_settings` *(spec 092)*
+
+Preferências da Nami: sempre uma linha só (`id = 1`).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | SMALLINT | PK | `1` | CHECK `id = 1`. |
+| `tracking_since` | DATE | SIM | — | Começo ou último "Recomeçar de hoje". |
+| `setup_done` | BOOLEAN | NÃO | `FALSE` | O começo em 3 passos foi concluído. |
+| `setup_skipped` | BOOLEAN | NÃO | `FALSE` | O dono tocou em "Pular por agora". |
+
+### `nami_undo` *(spec 092)*
+
+Memória do Desfazer do começo, do pular, do recomeço e do "Paguei".
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `token` | TEXT | PK | — | Token do Desfazer; no "Paguei", é o `transactions.id`. |
+| `seq` | BIGSERIAL | NÃO | — | Ordem das ações: permite desfazer em qualquer ordem. |
+| `action` | TEXT | NÃO | — | `setup` \| `skip` \| `restart` \| `pay`. |
+| `payload` | JSONB | NÃO | — | O que foi criado e como cada valor estava antes e depois. Num começo reenviado, também o envio trocado. |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Quando aconteceu. |
+| `undone_at` | TIMESTAMPTZ | SIM | — | Quando foi desfeita. |
 
 ---
 

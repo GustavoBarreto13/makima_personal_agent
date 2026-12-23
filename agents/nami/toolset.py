@@ -22,6 +22,7 @@ from agents.nami.tools import (
     get_recurring_status,
     mark_subscription_paid,
     skip_subscription_cycle,
+    undo_subscription_payment,
     create_transfer,
     delete_transfer,
 )
@@ -70,7 +71,9 @@ from agents.nami.tools_budgets import (
     delete_budget,
 )
 from agents.nami.tools_health import get_financial_health_score
+from agents.nami.tools_inbox import accept_inbox, edit_inbox_item, ignore_inbox, list_inbox, restore_inbox
 from agents.nami.tools_plan import get_month_plan
+from agents.nami.tools_setup import restart_tracking, undo_setup
 from agents.nami.tools_personal_loans import (
     list_personal_loans,
     create_personal_loan,
@@ -122,6 +125,7 @@ TOOLS = [
     get_recurring_status,
     mark_subscription_paid,
     skip_subscription_cycle,
+    undo_subscription_payment,
     # Parcelas
     create_installment,
     list_installments,
@@ -156,6 +160,14 @@ TOOLS = [
     delete_budget,
     # Plano do mês — "quanto ainda posso gastar" (spec 071)
     get_month_plan,
+    # Caixa "Pra conferir" e "Recomeçar de hoje", com os seus desfazer (spec 092)
+    list_inbox,
+    edit_inbox_item,
+    accept_inbox,
+    ignore_inbox,
+    restore_inbox,
+    restart_tracking,
+    undo_setup,
     # Score de saúde financeira
     get_financial_health_score,
     # Empréstimos pessoa-a-pessoa (spec 046)

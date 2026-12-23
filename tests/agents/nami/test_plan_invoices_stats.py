@@ -26,6 +26,14 @@ from webapp.backend.main import app
 HOJE = date(2026, 10, 2)
 
 
+@pytest.fixture(autouse=True)
+def _sem_novidades_da_spec_092(monkeypatch):
+    """Estes testes simulam o banco: aqui não há pendência nem recomeço (isso é testado em test_setup_plan_pg.py)."""
+    neutro = {"tracking_since": None, "needs_setup": False, "loans_fora_do_livre": False, "inbox_count": 0}
+    monkeypatch.setattr("agents.nami.tools_setup.plan_state", lambda: neutro)
+    monkeypatch.setattr(t, "ensure_schema", lambda: False)
+
+
 # ─── Plano do mês (aritmética pura) ───────────────────────────────────────────
 
 def test_plan_cenario_do_plano_renda_5000_conta_300_compra_200_livre_4500():
