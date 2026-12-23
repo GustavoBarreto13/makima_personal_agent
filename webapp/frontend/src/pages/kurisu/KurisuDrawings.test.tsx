@@ -136,11 +136,26 @@ describe('Desenhos do Caderno', () => {
     expect(text.getAttribute('aria-readonly')).toBe('true')
     const task = text.querySelector('[role="checkbox"], input[type="checkbox"]')
     expect(task).toBeTruthy()
+    // A caixa se apresenta como só de leitura, para a pessoa e para o leitor de tela.
+    expect(task!.getAttribute('aria-disabled')).toBe('true')
+    expect(task!.getAttribute('title')).toBe('Só leitura')
     await user.click(task!)
     expect(api.saveText).not.toHaveBeenCalled()
     await click(user, 'traço A')
     await saved('A')
     expect(server.get('d')!.body_md).toContain('# Desenho\n\n- [ ] medir a parede\n\n# Excalidraw Data')
+  }, 15000)
+
+  it('o Sumário lista os títulos do texto acima do desenho e leva até eles', async () => {
+    server.set('d', make('d', 'Desenho', buildDrawing(emptyDrawing(), '', '---\ntipo: desenho\n---\n# Planta\n\ntexto\n\n## Parede\n\nmedidas')))
+    const user = open()
+    await canvas()
+    await user.click(await screen.findByRole('tab', { name: 'Sumário' }))
+    expect(await screen.findByRole('button', { name: 'Planta' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Parede' }))
+    expect(screen.getByRole('button', { name: 'Parede' }).getAttribute('aria-current')).toBe('location')
+    expect(document.querySelector('.kr-drawing-text .nb-landing')?.textContent).toContain('Parede')
+    expect(api.saveText).not.toHaveBeenCalled()
   }, 15000)
 
   it('sem internet: fechar e reabrir mostra o traço que ainda está na fila do aparelho', async () => {

@@ -119,6 +119,9 @@
 .ds-note-editor .nb-check path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--ds-dur-medium) var(--ds-ease-out); }
 .ds-note-editor .nb-check.is-on { border-color: var(--ds-accent); background: var(--ds-accent); }
 .ds-note-editor .nb-check.is-on path { stroke-dashoffset: 0; }
+/* só leitura: tracejada e apagada, sem reagir ao ponteiro */
+.ds-note-editor .nb-check[aria-disabled="true"] { border-style: dashed; border-color: var(--ds-ink-4); background: var(--ds-mist); cursor: default; transform: none; }
+.ds-note-editor .nb-check[aria-disabled="true"].is-on { background: var(--ds-ink-4); }
 .ds-note-editor .nb-done { opacity: 0.45; transition: opacity var(--ds-dur-medium) var(--ds-ease-out); }
 
 /* citação e callouts (> [!NOTE] Título) */

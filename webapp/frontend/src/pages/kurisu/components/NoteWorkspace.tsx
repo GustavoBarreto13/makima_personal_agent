@@ -95,6 +95,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Controle do editor (ler/trocar o texto, focar) e qual nota está de fato carregada nele.
   const editorRef = useRef<NoteEditorHandle>(null)
+  const drawingRef = useRef<NoteEditorHandle>(null) // o texto só de leitura acima de um desenho
   // Id da nota atualmente carregada dentro do editor.
   const loadedId = useRef<string | null>(null)
   // Pasta da nota carregada, usada como base para resolver links relativos.
@@ -680,6 +681,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const drawn = useMemo(() => drawingWords(shownText), [shownText])
   const fileName = note ? note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title : ''
   const aboveDrawing = useMemo(() => drawingText(shownText, fileName), [shownText, fileName])
+  // Num desenho, o Sumário é o do texto que aparece acima dele.
+  const drawingOutline = useMemo(() => (aboveDrawing ? outlineOf(aboveDrawing) : NO_OUTLINE), [aboveDrawing])
   // O rodapé diz o formato de verdade: "Desenho", a linguagem da nota de código ou "Markdown".
   const codeLang = isCodeNote ? note?.frontmatter?.linguagem : undefined
   const formatName = isDrawing ? 'Desenho' : isCodeNote ? (typeof codeLang === 'string' && codeLang ? languageLabel(codeLang) : 'Código') : 'Markdown'
@@ -760,7 +763,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
             <Connections key={note.id} note={note} markdown={markdown} reloadKey={connKey} onOpenNote={openHere} onOpenTarget={(target) => { if (tools.mode === 'drawer') tools.hide(); void openTarget({ target, heading: '' }) }}
               onOpenHref={openHref} onGraph={openGraph} onLinkEntity={isLinked ? undefined : () => { if (tools.mode === 'drawer') tools.hide(); void openLink() }} />
           ) : (
-            <Outline note={note} words={words} outline={isDrawing ? NO_OUTLINE : outline} fresh={() => outlineOf(textNow() ?? '')} editorRef={editorRef} canvasRef={canvasRef}
+            <Outline note={note} words={words} outline={isDrawing ? drawingOutline : outline} fresh={() => (isDrawing ? drawingOutline : outlineOf(textNow() ?? ''))} editorRef={isDrawing ? drawingRef : editorRef} canvasRef={canvasRef}
               onPicked={() => { if (tools.mode === 'drawer') tools.hide() }} onTag={(tag) => k.pickFilter({ kind: 'tag', path: tag }, 'tags')} />
           )}
       </SidePanel>
@@ -809,7 +812,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
             <Properties key={noteId} markdown={markdown} collapsed={panel.collapsed} adding={panel.adding} draft={panel.draft} source={properties.sourceOpen(noteId)} sourceError={sourceError}
               onCollapsedChange={(collapsed) => setPanel({ collapsed })} onAddingChange={(adding) => setPanel({ adding })} onSourceChange={isDrawing ? undefined : showSource} onEdit={editProperties} />
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
-            {aboveDrawing && <DrawingText noteId={noteId} text={aboveDrawing} data={data} preview={preview} font={k.prefs.font} />}
+            {aboveDrawing && <DrawingText ref={drawingRef} noteId={noteId} text={aboveDrawing} data={data} preview={preview} font={k.prefs.font} />}
             {isDrawing ? (
               <section className="kr-drawing-card" aria-label="Desenho">
                 <header>

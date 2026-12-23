@@ -455,7 +455,6 @@
 .kr-drawing-card > header { display: flex; align-items: center; justify-content: space-between; padding: 2px var(--ds-space-2) 2px var(--ds-space-4); border-block-end: 1px solid var(--ds-notebook-line); font: 600 var(--ds-text-sm)/1.4 var(--ds-font-sans); color: var(--ds-notebook-ink); }
 /* o texto escrito acima dos dados do desenho: só leitura, então a caixa de tarefa não responde ao mouse */
 .kr-drawing-text + .kr-drawing-card { margin-block-start: var(--ds-space-5); }
-.kr-drawing-text .nb-check { pointer-events: none; }
 .kr-drawing { position: relative; flex: 1; min-width: 0; min-height: 0; }
 /* celular: de borda a borda, senão a barra de ferramentas do Excalidraw não cabe */
 @media (max-width: 640px) { .kr-drawing-card { margin-inline: calc(var(--ds-space-4) * -1); border-inline: 0; border-radius: 0; } }

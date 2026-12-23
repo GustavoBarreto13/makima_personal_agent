@@ -85,7 +85,13 @@ class CheckboxWidget extends WidgetType {
     const box = document.createElement('span')
     box.className = 'nb-check'
     box.setAttribute('role', 'checkbox')
-    box.setAttribute('aria-label', 'Concluir item')
+    // Em texto só de leitura a caixa só mostra o estado: avisa isso e não tenta marcar.
+    const locked = view.state.readOnly
+    box.setAttribute('aria-label', locked ? 'Item de tarefa' : 'Concluir item')
+    if (locked) {
+      box.setAttribute('aria-disabled', 'true')
+      box.title = 'Só leitura'
+    }
     const svg = document.createElementNS(svgNs, 'svg')
     svg.setAttribute('viewBox', '0 0 16 16')
     svg.setAttribute('aria-hidden', 'true')
@@ -95,7 +101,7 @@ class CheckboxWidget extends WidgetType {
     svg.append(path)
     box.append(svg)
     this.paint(box)
-    box.addEventListener('mousedown', (e) => { e.preventDefault(); toggleTaskAt(view, view.posAtDOM(box)) })
+    box.addEventListener('mousedown', (e) => { e.preventDefault(); if (!locked) toggleTaskAt(view, view.posAtDOM(box)) })
     return box
   }
   // Mesmo widget, outro estado: muda só as classes, para a transição CSS (mola + traço) rodar de verdade.
