@@ -321,6 +321,20 @@ def test_migracao_para_8_recalcula_a_previa_sem_mexer_em_updated_at(banco):
     assert row["updated_at"] == antes                                                     # não conta como edição do usuário
 
 
+def test_migracao_13_para_14_tira_marcadores_da_previa_e_mantem_o_texto(banco):
+    corpo = "# Desenho\n\n## Text Elements\nNotas ^txNotas\n\n%%\n## Drawing\n```json\n{}\n```\n%%\n"
+    n = _escrever(_nova("Desenho", ""), corpo)
+    with T._cursor() as cur:                                                              # prévia gravada pela regra antiga
+        cur.execute("UPDATE kurisu_notes SET preview = 'Notas ^txNotas %% %%' WHERE id = %s", (n["id"],))
+        cur.execute("UPDATE kurisu_meta SET value = '13' WHERE key = 'schema_version'")
+    schema.reset_for_tests()
+    assert schema.ensure_schema(force=True) is True
+    with T._cursor() as cur:
+        cur.execute("SELECT preview, body_md FROM kurisu_notes WHERE id = %s", (n["id"],))
+        row = cur.fetchone()
+    assert row["preview"] == "Notas" and row["body_md"] == corpo
+
+
 def test_apagar_de_vez_nota_com_pessoas_limpa_a_memoria(banco, monkeypatch):
     chamadas = []
     monkeypatch.setattr("agents.komi.integration.sync_people", lambda cur, tipo, id_, ids: chamadas.append(list(ids)) or {})

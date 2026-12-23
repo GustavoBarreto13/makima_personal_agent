@@ -33,6 +33,10 @@ _LINK_RE = re.compile(r"(!?)\[\[([^\]\n|#]*)(?:#([^\]\n|]*))?(?:\|([^\]\n]*))?\]
 _MD_LINK_RE = re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)")
 _TASK_RE = re.compile(r"^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*)$", re.M)
 _BLANK_RE = re.compile(r"[^\n]")
+# Sintaxe do Obsidian que ninguém lê: o `%%` que abre/fecha um comentário e o id de bloco (`^txNotas`) no fim da linha.
+# O id precisa vir depois de um espaço (ou sozinho na linha), para não cortar contas como `2^10`.
+_COMMENT_MARK_RE = re.compile(r"%%")
+_BLOCK_ID_RE = re.compile(r"(?:^|\s)\^[\w-]+$")
 # Cor do texto/fundo (estilo Notion), no formato HTML que o Obsidian pinta sozinho:
 # <span style="color:#D44C47">texto</span> e <mark style="background:#FDEBEC">texto</mark>.
 # Uma linha só, sem aninhar o mesmo tipo. Espelho de COLOR_SPAN_RE em design/core/noteColors.ts.
@@ -170,6 +174,8 @@ def preview(md: str, max_len: int = 110) -> str:
         # Fora: vazio, títulos, régua (---), separador de tabela (| --- | :-: |).
         if not line or re.match(r"^#{1,6}\s", line) or re.match(r"^[|:\s-]+$", line):
             continue
+        # Só na prévia: o texto salvo continua com os marcadores (o Obsidian e o desenho precisam deles).
+        line = _BLOCK_ID_RE.sub("", _COMMENT_MARK_RE.sub("", line).strip())
         clean = re.sub(r"\s+", " ", plain_text(_TAG_RE.sub("", line))).strip()
         if clean:
             parts.append(clean)

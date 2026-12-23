@@ -353,3 +353,39 @@ def test_modelos_tecnicos_renderizam_e_nota_de_codigo_tem_frontmatter():
     # nenhum modelo técnico deixa variável sem trocar
     for name, raw in templates.TECH_SEED.items():
         assert "{{" not in templates.render(raw, "x", datetime(2026, 12, 10, 9, 0)), name
+
+
+# Estrutura copiada de um desenho salvo pelo plugin Excalidraw do Obsidian (o bloco compactado foi encurtado).
+_DESENHO_PLUGIN = """---
+
+excalidraw-plugin: parsed
+tags: [excalidraw]
+
+---
+==⚠  Switch to EXCALIDRAW VIEW in the MORE OPTIONS menu of this document. ⚠== You can decompress Drawing data with the command palette: 'Decompress current Excalidraw file'. For more info check in
+
+
+# Excalidraw Data
+
+## Text Elements
+{textos}%%
+## Drawing
+```compressed-json
+N4KAkARALgngDgUwgLgAQQQDwMYEMA2AlgCYBOuA7hADTgQBuCpAzoQPYB2KqATLZMzYBXUtiRo
+```
+%%
+"""
+
+
+def test_preview_de_desenho_do_plugin_sem_marcadores_nem_ids():
+    md = _DESENHO_PLUGIN.format(textos="Notas ^txNotas\nCartões de revisão ^aB_3-xYz\n\n")
+    assert mdparse.preview(md) == "Notas Cartões de revisão"
+
+
+def test_preview_de_desenho_sem_texto_fica_vazia():
+    assert mdparse.preview(_DESENHO_PLUGIN.format(textos="")) == ""
+
+
+def test_preview_tira_comentario_e_id_de_bloco_sem_mexer_no_resto():
+    md = "# T\n\nUm parágrafo ^abc-123\n^solto\n%% lembrete %%\n2^10 e x^2+1\n"
+    assert mdparse.preview(md) == "Um parágrafo lembrete 2^10 e x^2+1"

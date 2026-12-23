@@ -37,7 +37,7 @@ _ADVISORY_KEY = 780_001
 # 11 = `kurisu_word_log` (palavras escritas por dia, para o contador e a meta do dia), só tabela nova.
 # 12 = Futaba nas notas ligadas a itens (troca as restrições CHECK).
 # 13 = `kurisu_undo` e `kurisu_undo_texts` (Desfazer durável da organização), só tabelas novas.
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0
@@ -97,7 +97,7 @@ def _migrate(conn, cur) -> None:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as dict_cur:
             n = tools_links.migrate_v2(dict_cur)
         logger.info("Caderno: schema 1 → 2, %s nota(s) reindexada(s).", n)
-    if version < 8:
+    if version < 14:  # a regra da prévia mudou na 8 e na 14 (`%%` e `^id` do Obsidian): um recálculo cobre as duas
         from agents.kurisu.notes import mdparse  # noqa: PLC0415
 
         cur.execute("SELECT id, body_md, preview FROM kurisu_notes")
@@ -107,7 +107,7 @@ def _migrate(conn, cur) -> None:
             if new != old:  # só a coluna; não é edição do usuário (updated_at e last_source ficam)
                 cur.execute("UPDATE kurisu_notes SET preview = %s WHERE id = %s", (new, note_id))
                 changed += 1
-        logger.info("Caderno: schema → 8, %s prévia(s) recalculada(s).", changed)
+        logger.info("Caderno: schema → 14, %s prévia(s) recalculada(s).", changed)
     if version < 10:
         # Cores do texto/fundo (<span style="color:#…">/<mark style="background:#…">): o título, a prévia, as palavras,
         # a busca e as tags passaram a ignorar essas etiquetas (antes o "#D44C47" do estilo virava #tag). Só as notas
