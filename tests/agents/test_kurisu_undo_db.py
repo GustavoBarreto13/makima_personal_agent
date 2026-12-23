@@ -436,3 +436,155 @@ def test_textos_vizinhos_apontam_a_acao_mais_nova(banco):
         assert T.get_note(n["id"])["note"]["body_md"] == n["body_md"]
     else:
         assert "#provas" in T.get_note(n["id"])["note"]["body_md"]
+
+
+# ── regressões da revisão backend (A1, M1, M2 e baixos) ─────────────────────────────────────────────────────
+
+def _fake_kaguya(monkeypatch):
+    """Simula a Kaguya em memória para os testes de tarefas criadas pela IA."""
+    from agents.kaguya import tools_tasks as K
+
+    tarefas: dict[int, dict] = {}
+
+    def criar(title, due_date=None, description=None):
+        tid = len(tarefas) + 1
+        tarefas[tid] = {"title": title, "due_date": due_date, "completed_at": None, "viva": True}
+        return {"status": "ok", "id": tid}
+
+    def ler(task_id):
+        t = tarefas[task_id]
+        return {"status": "ok", "id": task_id, **t, "subtasks": []} if t["viva"] else {"status": "error", "message": "não encontrada"}
+
+    monkeypatch.setattr(K, "create_task", criar)
+    monkeypatch.setattr(K, "get_task", ler)
+    monkeypatch.setattr(K, "delete_task", lambda i: tarefas[i].update(viva=False) or {"status": "ok"})
+    monkeypatch.setattr(K, "restore_task", lambda i: tarefas[i].update(viva=True) or {"status": "ok"})
+    return tarefas
+
+
+def test_lote_com_tarefas_da_ia_e_tudo_ou_nada(banco, monkeypatch):
+    """A1: lote [criar nota com texto, tarefas da IA] bloqueia inteiro sem apagar a tarefa na Kaguya nem perder o Refazer."""
+    tarefas = _fake_kaguya(monkeypatch)
+    criada = _ok(T.create_note("Rascunho", undo=True))
+    T.update_note(criada["note"]["id"], "# Rascunho\n\nescrevi aqui", criada["note"]["content_hash"])
+    aceite = _ok(ai.accept(criada["note"]["id"], "tasks", [{"title": "Revisar rascunho", "due": ""}], undo=True))
+
+    # Ação mais antiga (criação) bloqueia: a tarefa da Kaguya precisa continuar intacta.
+    c = U.undo([criada["undo_id"], aceite["undo_id"]])
+    assert c["status"] == "conflict"
+    assert tarefas[1]["viva"] is True
+
+    # Desfazer só as tarefas depois continua funcionando e devolve redo_ids válido.
+    d = _ok(U.undo([aceite["undo_id"]]))
+    assert tarefas[1]["viva"] is False and len(d["redo_ids"]) == 1
+    refeito = _ok(U.undo(d["redo_ids"]))
+    assert tarefas[1]["viva"] is True
+
+    # Dois lotes de tarefas juntos: se a mais antiga estiver editada, a mais nova também não sai.
+    aceite2 = _ok(ai.accept(criada["note"]["id"], "tasks", [{"title": "Segunda tarefa", "due": ""}], undo=True))
+    tarefas[1]["title"] = "Editada na Kaguya"
+    c2 = U.undo([refeito["redo_ids"][0], aceite2["undo_id"]])
+    assert c2["status"] == "conflict"
+    assert tarefas[1]["viva"] is True and tarefas[2]["viva"] is True
+
+
+@pytest.mark.parametrize("origem", ["create_note", "save_as_template", "daily_note"])
+def test_desfazer_refazer_de_criacao_protege_texto_escrito_depois(banco, origem):
+    """M1: criar → desfazer → refazer → escrever → desfazer o Refazer devolve conflito e preserva o texto."""
+    base = _nota("Base", "", "# Base\n\ncorpo")
+    if origem == "create_note":
+        r = _ok(T.create_note("Nova nota", "Ideias", undo=True))
+    elif origem == "save_as_template":
+        r = _ok(L.save_as_template(base["id"], "Modelo Novo", undo=True))
+    else:
+        r = _ok(L.daily_note("2026-12-23", undo=True))
+
+    d1 = _ok(U.undo([r["undo_id"]]))
+    refeito = _ok(U.undo(d1["redo_ids"]))
+    atual = _ler(r["note"])
+    T.update_note(atual["id"], atual["body_md"] + "\ntexto novo importante", atual["content_hash"])
+
+    c = U.undo(refeito["redo_ids"])
+    assert c["status"] == "conflict"
+    assert "texto novo importante" in _ler(r["note"])["body_md"]
+
+
+def test_notes_da_resposta_inclui_notas_com_links_reescritos(banco):
+    """M2: toda nota cujo content_hash muda no undo (inclusive por reescrita de [[links]]) volta em ``notes``."""
+    alvo, fonte = _mundo()
+    mv = _ok(T.move_note(alvo["id"], title="Derivadas", undo=True))
+    hash_antes_undo = _ler(fonte)["content_hash"]
+
+    # Caso 1: volta letra por letra (_restore_rewrites).
+    d1 = _ok(U.undo([mv["undo_id"]]))
+    por_id = {n["id"]: n for n in d1["notes"]}
+    assert fonte["id"] in por_id
+    assert por_id[fonte["id"]]["content_hash"] == _ler(fonte)["content_hash"] != hash_antes_undo
+
+    # Caso 2: a nota que citava foi editada depois (_rewrite_inbound).
+    mv2 = _ok(T.move_note(alvo["id"], title="Integrais", undo=True))
+    f = _ler(fonte)
+    T.update_note(fonte["id"], f["body_md"] + "\nnota editada depois", f["content_hash"])
+    hash_editada = _ler(fonte)["content_hash"]
+    d2 = _ok(U.undo([mv2["undo_id"]]))
+    por_id2 = {n["id"]: n for n in d2["notes"]}
+    assert fonte["id"] in por_id2
+    assert por_id2[fonte["id"]]["content_hash"] == _ler(fonte)["content_hash"] != hash_editada
+
+
+def test_acao_vencida_acima_de_30_dias_e_recusada(banco):
+    """B1: ação fora da janela de 30 dias ainda não podada devolve erro (HTTP 400), nunca desfaz."""
+    alvo, _ = _mundo()
+    pin = _ok(T.update_note(alvo["id"], pinned=True, undo=True))["undo_id"]
+    with T._cursor() as cur:
+        cur.execute("UPDATE kurisu_undo SET created_at = NOW() - INTERVAL '31 days' WHERE id = %s", (pin,))
+    assert U.undo([pin])["status"] == "error"
+    assert _ler(alvo)["pinned"] is True
+
+
+def test_concorrencia_no_caminho_ao_desfazer_nao_estoura_500(banco, monkeypatch):
+    """B2: criação concorrente no caminho original entre a checagem ``busy`` e o UPDATE é retentada e resolvida com `` (2)``."""
+    alvo, _ = _mundo()
+    mv = _ok(T.move_note(alvo["id"], folder="Livros", undo=True))
+    original_set_paths = T._set_paths
+    injetado = False
+
+    def set_paths_com_corrida(cur, plan, now):
+        nonlocal injetado
+        if not injetado:
+            injetado = True
+            # Outra transação cria uma nota no mesmo caminho exatamente na janela de corrida.
+            _nota("Limites", "Faculdade/Cálculo", "# Limites\n\nchegou no meio")
+        return original_set_paths(cur, plan, now)
+
+    monkeypatch.setattr(T, "_set_paths", set_paths_com_corrida)
+    d = _ok(U.undo([mv["undo_id"]]))
+    assert _ler(alvo)["path"] == "Faculdade/Cálculo/Limites (2).md"
+    assert d["adjusted"] == [{"id": alvo["id"], "path": "Faculdade/Cálculo/Limites (2).md"}]
+
+
+def test_excluir_de_vez_limpa_titulo_do_rotulo_de_mention_link(banco):
+    """B3: purge_note remove o título da nota excluída dos rótulos de ``mention_link`` sem quebrar o Desfazer da nota fonte."""
+    segredo = _nota("Segredo Confidencial", "", "# Segredo Confidencial\n\nprivado")
+    fonte = _nota("Resumo", "", "# Resumo\n\ncita Segredo Confidencial aqui")
+    r = _ok(L.link_mention(segredo["id"], fonte["id"], fonte["content_hash"], all_mentions=True, undo=True))
+    T.delete_note(segredo["id"])
+    T.purge_note(segredo["id"])
+
+    itens = U.list_undo()["items"]
+    assert all("Segredo Confidencial" not in it["label"] for it in itens)
+    # A ação na nota fonte ainda pode ser desfeita.
+    _ok(U.undo([r["undo_id"]]))
+    assert "[[Segredo Confidencial]]" not in _ler(fonte)["body_md"]
+
+
+def test_falha_ao_registrar_desfazer_de_tarefas_desfaz_criacao_na_kaguya(banco, monkeypatch):
+    """B4: se salvar o registro de Desfazer falhar, as tarefas criadas na Kaguya são desmanchadas para não ficarem sem volta."""
+    from agents.kurisu.notes import journal
+
+    tarefas = _fake_kaguya(monkeypatch)
+    alvo, _ = _mundo()
+    monkeypatch.setattr(journal.Recorder, "save", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("falha no banco")))
+    r = ai.accept(alvo["id"], "tasks", [{"title": "Tarefa 1", "due": ""}, {"title": "Tarefa 2", "due": ""}], undo=True)
+    assert r["status"] == "error"
+    assert not any(t["viva"] for t in tarefas.values())

@@ -129,6 +129,8 @@ def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None
         _index(cur, source_id, body, "web", now)
         if rec:
             rec.text(source_id, version_id, body)
+            rec.extra("mention_target", note_id)
+            rec.extra("source_title", paths.title_from_path(src["path"]))
         cur.execute("SELECT * FROM kurisu_notes WHERE id = %s", (source_id,))
         out = {"status": "ok", "linked": len(chosen), "note": _summary(cur.fetchone(), _tags_by_note(cur, [source_id]).get(source_id, []))}
         return _with_undo(out, rec, "mention_link", f"Linkar “{paths.title_from_path(target['path'])}” em “{paths.title_from_path(src['path'])}”")

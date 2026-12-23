@@ -95,7 +95,8 @@ class Recorder:
         self._cur = cur
         self._ids, self._folders, self._prefixes, self._tags = set(notes), set(folders), set(prefixes), set(tags)
         self.before = self._photo()
-        self._created: dict[str, str] = {}
+        self._created: set[str] = set()
+        self._hashes: dict[str, str] = {}
         self._texts: list[tuple[str, str, str]] = []
         self._extra: dict[str, Any] = {}
         self.rewrites: dict[str, dict] = {}
@@ -113,7 +114,12 @@ class Recorder:
     def created(self, note_id: str, content_hash: str) -> None:
         """A nota nasceu nesta ação. O hash evita que o Desfazer remova uma nota que depois recebeu texto."""
         self._ids.add(note_id)
-        self._created[note_id] = content_hash
+        self._created.add(note_id)
+        self._hashes[note_id] = content_hash
+
+    def guard_hash(self, note_id: str, content_hash: str) -> None:
+        """Anotar o hash atual da nota na volta (usado ao refazer uma criação para proteger texto escrito depois)."""
+        self._hashes[note_id] = content_hash
 
     def text(self, note_id: str, version_id: str, after_text: str) -> None:
         """A ação escreveu no texto: ``version_id`` tem o texto de antes; ``after_text`` é o que ficou."""
@@ -136,8 +142,8 @@ class Recorder:
         if not any(changes.values()) and not self._texts:
             return None
         for item in changes["notes"]:
-            if item["id"] in self._created:
-                item["hash"] = self._created[item["id"]]
+            if item["id"] in self._hashes:
+                item["hash"] = self._hashes[item["id"]]
         changes["rewrites"] = self.rewrites
         touched = sorted({*(n["id"] for n in changes["notes"]), *(t[0] for t in self._texts)})
         keys = [*(f"note:{i}" for i in touched), *(f"folder:{f['id']}" for f in changes["folders"]), *(f"tag:{t['id']}" for t in changes["tags"])]
@@ -153,5 +159,19 @@ class Recorder:
 
 
 def forget_note(cur: Any, note_id: str) -> None:
-    """A nota foi excluída de vez: apagar as ações que eram só dela (o rótulo tem o título, que também é conteúdo)."""
+    """A nota foi excluída de vez: apagar ações só dela e limpar o título dela dos rótulos de outras ações."""
     cur.execute("DELETE FROM kurisu_undo WHERE keys = %s::text[]", ([f"note:{note_id}"],))
+    # `mention_link` grava em `keys` só a nota fonte, mas o rótulo traz o título do alvo; limpa o título sem perder a volta.
+    cur.execute(
+        "UPDATE kurisu_undo SET label = CASE WHEN changes ? 'source_title' AND changes->>'source_title' <> ''"
+        " THEN 'Linkar menção em “' || (changes->>'source_title') || '”' ELSE 'Linkar menção' END,"
+        " changes = changes - 'mention_target'"
+        " WHERE changes->>'mention_target' = %s",
+        (note_id,),
+    )
+    # `ai_tasks` também cita o título da nota de origem no rótulo, mesmo sem gravar a nota em `keys`.
+    cur.execute(
+        "UPDATE kurisu_undo SET label = 'Criar tarefa(s) na Kaguya', changes = changes - 'source_note'"
+        " WHERE changes->>'source_note' = %s",
+        (note_id,),
+    )

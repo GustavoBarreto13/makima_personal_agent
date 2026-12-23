@@ -480,10 +480,10 @@ def _accept_tasks(note: dict, items: list[Any] | str, undo: bool = False) -> dic
     tasks = sanitize_tasks(items if isinstance(items, list) else [], _today())
     if not tasks:
         return _err("Nenhuma tarefa para criar.")
-    from agents.kaguya.tools_tasks import create_task  # noqa: PLC0415 — cross-agent só no aceite
+    from agents.kaguya import tools_tasks as kaguya  # noqa: PLC0415 — cross-agent só no aceite
     created, failed, made = [], [], []
     for t in tasks:
-        res = create_task(title=t["title"], due_date=t["due"], description=f"Da nota: {note['title']} ({note['path']})")
+        res = kaguya.create_task(title=t["title"], due_date=t["due"], description=f"Da nota: {note['title']} ({note['path']})")
         (created if res.get("status") == "ok" else failed).append(t["title"])
         if res.get("status") == "ok" and res.get("id") is not None:
             made.append({"id": res["id"], "title": t["title"], "due": t["due"]})
@@ -492,9 +492,19 @@ def _accept_tasks(note: dict, items: list[Any] | str, undo: bool = False) -> dic
     out = {"status": "ok", "created": created, "failed": failed}
     if not undo:
         return out
-    # A Kaguya já gravou (transação dela): aqui só fica anotado o que o Desfazer precisa tirar.
-    with T._cursor() as cur:  # noqa: SLF001
-        rec = journal.Recorder(cur)
-        if made:
-            rec.extra("tasks", {"items": made, "restore": False})
-        return {**out, "undo_id": rec.save("ai_tasks", f"Criar {len(made)} tarefa(s) de “{note['title']}” na Kaguya")}
+    # A Kaguya já gravou (transação dela): registra a volta e, se o registro falhar, desmancha as tarefas criadas.
+    try:
+        with T._cursor() as cur:  # noqa: SLF001
+            rec = journal.Recorder(cur)
+            if made:
+                rec.extra("tasks", {"items": made, "restore": False})
+                rec.extra("source_note", note["id"])
+            return {**out, "undo_id": rec.save("ai_tasks", f"Criar {len(made)} tarefa(s) de “{note['title']}” na Kaguya")}
+    except Exception:  # noqa: BLE001 — sem registro de Desfazer, desmancha as tarefas para não ficarem sem volta
+        logger.warning("ai._accept_tasks: falha ao registrar Desfazer; revertendo %d tarefa(s) na Kaguya.", len(made), exc_info=True)
+        for task in made:
+            try:
+                kaguya.delete_task(task["id"])
+            except Exception:  # noqa: BLE001 — melhor esforço por tarefa para não abandonar as demais
+                logger.warning("ai._accept_tasks: não consegui reverter a tarefa %s na Kaguya.", task["id"], exc_info=True)
+        return _err("Não consegui registrar o Desfazer das tarefas, então desmanchei a criação. Tente de novo.")

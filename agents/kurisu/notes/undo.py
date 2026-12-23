@@ -67,7 +67,8 @@ def undo(ids: list[int]) -> dict:
                 return _undo_all(cur, wanted)
         except _Blocked as exc:
             return {"status": "conflict", "message": str(exc), "blocked_by": exc.blocked_by}
-        except psycopg2.errors.DeadlockDetected:
+        except (psycopg2.errors.DeadlockDetected, psycopg2.errors.UniqueViolation):
+            # Deadlock ou criação concorrente no mesmo caminho entre `busy` e o UPDATE: retenta com o estado novo.
             if attempt == _DEADLOCK_TRIES - 1:
                 return {"status": "conflict", "blocked_by": [], "message": "O Caderno estava salvando outra coisa. Tente desfazer de novo."}
     raise AssertionError("inalcançável: o laço sempre devolve")
@@ -77,20 +78,38 @@ def _undo_all(cur: Any, ids: list[int]) -> dict:
     """Desfazer as ações em ordem, dentro da transação de quem chama."""
     # A trava vem primeiro: um segundo pedido igual espera aqui e já encontra a ação marcada como desfeita.
     journal.lock(cur)
-    cur.execute("SELECT * FROM kurisu_undo WHERE id = ANY(%s) ORDER BY id DESC", (ids,))
+    cur.execute("SELECT * FROM kurisu_undo WHERE id = ANY(%s) AND created_at >= NOW() - make_interval(days => %s) ORDER BY id DESC",
+                (ids, journal.RETENTION_DAYS))
     entries = cur.fetchall()
     if len(entries) != len(ids):
         return T._err("Essa ação não está mais disponível para desfazer.")  # noqa: SLF001
     out: dict[str, Any] = {"status": "ok", "duplicate": all(e["undone_at"] for e in entries), "redo_ids": [], "notes": [],
                            "adjusted": [], "skipped": 0}
     touched: set[str] = set()
+    redo_by_id: dict[int, int | None] = {}
+    pending_tasks: list[_Undoing] = []
     for entry in entries:
-        redo_id = entry["redo_id"]
-        if entry["undone_at"] is None:
-            redo_id = _Undoing(cur, entry, out, touched).run()
+        if entry["undone_at"] is not None:
+            redo_by_id[entry["id"]] = entry["redo_id"]
+            continue
+        runner = _Undoing(cur, entry, out, touched)
+        if entry["changes"].get("tasks"):
+            # A Kaguya grava na transação dela: executa só no fim do lote, depois que tudo do Caderno passou.
+            runner.apply_caderno()
+            pending_tasks.append(runner)
+        else:
+            redo_id = runner.run()
             cur.execute("UPDATE kurisu_undo SET undone_at = %s, redo_id = %s WHERE id = %s", (rules.now_utc(), redo_id, entry["id"]))
-        if redo_id:
-            out["redo_ids"].append(redo_id)
+            redo_by_id[entry["id"]] = redo_id
+    if pending_tasks:
+        # Primeiro valida todas as ações de tarefas (somente leitura) para manter o lote tudo-ou-nada.
+        plans = [runner.plan_tasks() for runner in pending_tasks]
+        for runner, plan in zip(pending_tasks, plans):
+            redo_id = runner.finish_tasks(plan)
+            cur.execute("UPDATE kurisu_undo SET undone_at = %s, redo_id = %s WHERE id = %s",
+                        (rules.now_utc(), redo_id, runner.entry["id"]))
+            redo_by_id[runner.entry["id"]] = redo_id
+    out["redo_ids"] = [redo_by_id[e["id"]] for e in entries if redo_by_id.get(e["id"])]
     # O bastante para a tela atualizar abas e árvore; o texto novo ela busca pela nota (compara o hash).
     cur.execute("SELECT id, path, folder, title, pinned, content_hash, deleted_at IS NOT NULL AS trashed FROM kurisu_notes"
                 " WHERE id = ANY(%s) ORDER BY lower(path)", (sorted(touched),))
@@ -136,8 +155,8 @@ class _Undoing:
                                     folders=[f["id"] for f in self.changes["folders"]], tags=[t["id"] for t in self.changes["tags"]])
         self.gone = 0
 
-    def run(self) -> int | None:
-        """Conferir, voltar e devolver o id do Refazer (``None`` se já estava tudo como antes)."""
+    def apply_caderno(self) -> None:
+        """Conferir e aplicar tudo que pertence ao banco do Caderno (sem gravar o Refazer nem mexer na Kaguya)."""
         notes = self._plan_notes()
         folders = self._plan_simple("folders", {"exists": False, "position": None, "space": None})
         tags = self._plan_simple("tags", {"position": None})
@@ -159,9 +178,24 @@ class _Undoing:
                              (entity["note_id"], entity["agent"], entity["entity_type"], entity["entity_id"]))
         if entity:
             self.rec.extra("entity", {**entity, "link": not entity["link"]})
-        self._apply_tasks()
-        self.touched.update([*notes, *texts])
+        # Ao refazer uma criação, carrega o content_hash atual para que desfazer o Refazer não apague texto escrito depois.
+        if self.entry["kind"] == "note_create":
+            for note_id, fields in notes.items():
+                if fields.get("deleted") is False:
+                    self.cur.execute("SELECT content_hash FROM kurisu_notes WHERE id = %s", (note_id,))
+                    row = self.cur.fetchone()
+                    if row:
+                        self.rec.guard_hash(note_id, row["content_hash"])
+        # Propaga referências de rótulo para que `purge_note` também limpe a linha de Refazer.
+        for meta_key in ("mention_target", "source_title", "source_note"):
+            if meta_key in self.changes:
+                self.rec.extra(meta_key, self.changes[meta_key])
+        self.touched.update([*notes, *texts, *self.rec.rewrites])
         self.out["skipped"] += self.gone
+
+    def run(self) -> int | None:
+        """Conferir, voltar e devolver o id do Refazer (``None`` se já estava tudo como antes)."""
+        self.apply_caderno()
         return self.rec.save(self.entry["kind"], self.entry["label"], redo=not self.entry["redo"])
 
     # ── conferir ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -408,25 +442,39 @@ class _Undoing:
                 self.cur.execute("INSERT INTO kurisu_tag_prefs (tag, position) VALUES (%s, %s) ON CONFLICT (tag) DO UPDATE SET position = EXCLUDED.position",
                                  (tag, fields["position"]))
 
-    def _apply_tasks(self) -> None:
-        """Tarefas que a sugestão da IA criou na Kaguya: vão para a lixeira dela (ou voltam, no Refazer).
+    def plan_tasks(self) -> tuple[list[dict], int]:
+        """Conferir as tarefas na Kaguya (somente leitura) antes de apagar qualquer uma.
 
-        A Kaguya grava na transação dela. Por isso é o último passo, e repetir é seguro: tarefa que já saiu é pulada.
+        Returns:
+            Par ``(elegíveis, mantidas)``; levanta :class:`_Blocked` se todas foram mexidas na Kaguya.
         """
-        change = self.changes.get("tasks")
-        if not change:
-            return
+        change = self.changes["tasks"]
+        if change["restore"]:
+            return list(change["items"]), 0
         from agents.kaguya import tools_tasks as kaguya  # noqa: PLC0415 — outro agente, só quando há tarefa
-        done, kept = [], 0
+        eligible, kept = [], 0
         for task in change["items"]:
-            if change["restore"]:
-                ok = kaguya.restore_task(task["id"])["status"] == "ok"
+            now = kaguya.get_task(task["id"])
+            if now["status"] != "ok":
+                continue       # já não existe: nada a tirar
+            untouched = (now["title"], now.get("due_date"), now.get("completed_at"), now.get("subtasks") or []) == (
+                task["title"], task["due"], None, [])
+            if untouched:
+                eligible.append(task)
             else:
-                now = kaguya.get_task(task["id"])
-                if now["status"] != "ok":
-                    continue       # já não existe: nada a tirar
-                untouched = (now["title"], now.get("due_date"), now.get("completed_at"), now.get("subtasks") or []) == (task["title"], task["due"], None, [])
-                ok = untouched and kaguya.delete_task(task["id"])["status"] == "ok"
+                kept += 1
+        if kept and not eligible:
+            raise _Blocked("Essas tarefas já foram mexidas na Kaguya, então elas ficam. Para tirá-las, exclua por lá.")
+        return eligible, kept
+
+    def finish_tasks(self, plan: tuple[list[dict], int]) -> int | None:
+        """Executar a mudança das tarefas na Kaguya (último passo do lote) e salvar o Refazer."""
+        change = self.changes["tasks"]
+        eligible, kept = plan
+        from agents.kaguya import tools_tasks as kaguya  # noqa: PLC0415 — outro agente, só quando há tarefa
+        done: list[dict] = []
+        for task in eligible:
+            ok = (kaguya.restore_task(task["id"]) if change["restore"] else kaguya.delete_task(task["id"]))["status"] == "ok"
             if ok:
                 done.append(task)
             else:
@@ -436,3 +484,4 @@ class _Undoing:
         self.out["skipped"] += kept
         if done:
             self.rec.extra("tasks", {"items": done, "restore": not change["restore"]})
+        return self.rec.save(self.entry["kind"], self.entry["label"], redo=not self.entry["redo"])
