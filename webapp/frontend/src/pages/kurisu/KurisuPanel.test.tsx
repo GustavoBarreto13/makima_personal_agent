@@ -68,7 +68,8 @@ describe('Painel direito', () => {
     cleanup()
     open('#nota/a')
     expect((await toggle(/^Mostrar as ferramentas/)).getAttribute('aria-expanded')).toBe('false')
-  })
+    // Percurso longo (monta o app duas vezes): com a suíte inteira em paralelo passa dos 5 s padrão.
+  }, 20000)
 
   it('proposta pedida em A e aceita com B na tela muda só A', async () => {
     let answer!: (v: unknown) => void
