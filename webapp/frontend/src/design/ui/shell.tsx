@@ -517,7 +517,7 @@ export function AppShell({
             {isPhone && drawer && <div className="ds-scrim-d" onClick={() => setDrawer(false)} />}
 
             <div className="ds-main" data-ds-bare={bare || undefined}>
-              {bare ? <h1 className="ds-sr-only">{title}</h1> :
+              {!bare &&
               /* No modo imersivo o topo some da tela; `inert` tira os botões dele do Tab enquanto isso. */
               <header className="ds-topbar" inert={immersive}>
                 <IconButton className="ds-menu-btn" icon="menu" label="Abrir menu" size={20} aria-expanded={!sideHidden} aria-controls="ds-side" onClick={sideControl.show} />
@@ -544,13 +544,13 @@ export function AppShell({
                   <IconButton className="ds-searchbtn" icon="search" label="Buscar e comandos" size={20} onClick={() => setPaletteOpen(true)} />
                   {globalExtra}
                   {topbarExtra}
-                  <Button size="sm" className="ds-cmdk" aria-label="Abrir a paleta de comandos" title="Busca e comandos" onClick={() => setPaletteOpen(true)}>
+                  <Button size="sm" className="ds-cmdk" aria-label={`${shortcutLabel('mod+k')} Abrir a paleta de comandos`} title="Busca e comandos" onClick={() => setPaletteOpen(true)}>
                     <kbd className="ds-kbd">{shortcutLabel('mod+k')}</kbd>
                   </Button>
                   <IconButton primary icon="add" label={primary.label} onClick={primary.onClick} />
                 </div>
               </header>}
-              <main className="ds-content" id="ds-content" tabIndex={-1}>{children}</main>
+              <main className="ds-content" id="ds-content" tabIndex={-1}>{bare && <h1 className="ds-sr-only">{title}</h1>}{children}</main>
               <nav className="ds-bottomnav" aria-label="Navegação principal" inert={immersive}>
                 {tabs.map((n) => (
                   <button key={n.id} type="button" aria-current={n.id === active ? 'page' : undefined} onClick={() => go(n.id)}>

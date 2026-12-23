@@ -48,7 +48,7 @@ const view = () => EditorView.findFromDOM(document.querySelector('.cm-editor') a
 const text = () => view()?.state.doc.toString()
 const shows = (t: string) => waitFor(() => { expect(document.querySelector('.cm-editor')).toBeTruthy(); expect(text()).toBe(t) })
 const tab = (name: RegExp) => screen.findByRole('tab', { name })
-const names = () => screen.getByRole('tablist', { name: 'Abas do Caderno' }).textContent
+const names = () => screen.getByRole('tablist', { name: 'Abas do Caderno' }).getAttribute('aria-owns')!.split(' ').map((id) => document.getElementById(id)!.textContent).join('')
 const type = (t: string) => act(() => { const v = view(); v.dispatch({ changes: { from: v.state.doc.length, insert: t }, selection: { anchor: 3 }, userEvent: 'input.type' }) })
 const visit = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => user.click(await screen.findByRole('treeitem', { name }))
 

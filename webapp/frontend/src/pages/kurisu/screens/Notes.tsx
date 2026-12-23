@@ -89,7 +89,7 @@ export function Notes() {
           </div>
         )}
 
-        <main className="kr-col-note">
+        <div className="kr-col-note">
           {!focus && <TabStrip tabs={k.tabs} active={noteId ?? null} idPrefix="kr-tab" panelId="kr-tabpanel"
             onActivate={(id) => k.openNote(id)} onClose={(id) => void k.closeTab(id)} onMove={k.moveTab} onReopen={k.reopenTab ?? undefined} />}
           <div id="kr-tabpanel" className="kr-tabpanel" role={noteId ? 'tabpanel' : undefined} aria-labelledby={noteId && !focus ? documentTabId('kr-tab', noteId) : undefined} aria-label={focus ? 'Nota' : undefined}>
@@ -97,7 +97,7 @@ export function Notes() {
             ? <NoteWorkspace noteId={noteId} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus} onFocus={() => k.setZen((f) => !f)} tooltipParent={root} panel={panel} panelSlot={slot} />
             : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} onDaily={() => void k.openDaily()} />}
           </div>
-        </main>
+        </div>
         <div ref={setSlot} className="kr-panel-slot" data-mode={panel.mode} />
       </div>
 

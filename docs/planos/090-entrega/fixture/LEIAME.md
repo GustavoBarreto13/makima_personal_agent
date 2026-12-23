@@ -34,3 +34,7 @@ Com uma pasta de saída, refaz as 13 capturas de `depois/`. Roda como o `captura
 
 **Paridade:** `paridade.cjs` confere as linhas da matriz que não têm teste automático (rotas, atalhos, cliques, cápsula, modelos, preferências).
 Roda como o `conferir.cjs`; aceita grupos (`node paridade.cjs rotas,cliques`). Cria notas e não apaga: derrube, suba e semeie depois.
+
+**Acessibilidade:** `acessibilidade.cjs` roda o axe-core em 13 telas (claro e escuro), confere papéis e nomes para leitor de
+tela, arrasta um cartão com o mouse e testa o F5 das propriedades. Precisa de `playwright` e `axe-core` numa pasta sua, fora do
+app (`npm i playwright@1.55.0 axe-core`), montada como `node_modules` ao lado do roteiro. Cria notas e não apaga: derrube, suba e semeie depois.

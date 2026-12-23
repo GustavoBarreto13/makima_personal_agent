@@ -104,14 +104,17 @@ export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose,
   if (!tabs.length && !onReopen) return null
   return (
     <div className="kr-tabs" data-kurisu-caderno="">
-      <div ref={viewport} className="kr-tabs-scroll" role={tabs.length ? 'tablist' : undefined} aria-label={tabs.length ? 'Abas do Caderno' : undefined}
+      <div ref={viewport} className="kr-tabs-scroll"
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null)
         }}>
+        {/* Uma lista de abas só pode conter abas. Os botões de fechar ficam ao lado delas na tela e fora da lista para o leitor
+            de tela: por isso ela aponta para as abas em vez de envolvê-las. */}
+        {tabs.length > 0 && <div className="ds-sr-only" role="tablist" aria-label="Abas do Caderno" aria-owns={tabs.map(tab => documentTabId(idPrefix ?? id, tab.id)).join(' ')} />}
         {tabs.map((tab, index) => {
           const selected = tab.id === active
           const status = tab.attention && warning[tab.attention]
-          return <div className="kr-tab" role="presentation" key={tab.id} data-active={selected || undefined}>
+          return <div className="kr-tab" key={tab.id} data-active={selected || undefined}>
             <button type="button" className="kr-tab-select" role="tab" id={documentTabId(idPrefix ?? id, tab.id)}
               ref={element => { if (element) elements.current.set(tab.id, element); else elements.current.delete(tab.id) }}
               aria-selected={selected} aria-controls={selected ? panelId : undefined} tabIndex={tab.id === tabStop ? 0 : -1}
