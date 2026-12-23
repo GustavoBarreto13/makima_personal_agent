@@ -84,6 +84,13 @@ export interface Tree {
   counts: { all: number; root: number; untagged: number; trash: number }
 }
 
+/** Um arquivo no explorador: só o que a árvore desenha (sem texto nem prévia). `folder: ''` = raiz. */
+export type ExplorerFile = Pick<NoteSummary, 'id' | 'folder' | 'path' | 'title' | 'pinned'>
+
+/** `GET /tree?include_files=true`. `files` falta quando o servidor ainda é o antigo: aí a tela mantém a navegação
+ *  anterior em vez de mostrar um explorador vazio a quem tem notas. */
+export type ExplorerTree = Tree & { files?: ExplorerFile[] }
+
 // Payload da tela inicial do Caderno (recentes, fixadas e totais).
 export interface HomePayload {
   recent: NoteSummary[]

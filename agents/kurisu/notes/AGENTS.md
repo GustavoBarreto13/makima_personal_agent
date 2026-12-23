@@ -120,6 +120,12 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 - **Nota de desenho** (`tipo: desenho`, modelo "Desenho"): formato do plugin Excalidraw do Obsidian, sem compressão; o JSON fica em UMA linha para o merge por linha do espelho Git tratar o desenho como bloco atômico. O texto dos elementos fica em `## Text Elements` (é o que a busca/RAG veem; o bloco ```json é removido por `strip_code`). Motor puro: `webapp/frontend/src/pages/kurisu/lib/excalidrawMd.ts`. Limitação: imagens coladas no desenho não são guardadas. Desenhos `*.excalidraw.md` criados no plugin continuam ignorados pelo espelho.
 - Front: moldura/teclado/recolher em `codeBlock.ts`, cores em `codeTheme.ts` + tokens `--ds-code-*`, editor em tela cheia em `CodeEditor.tsx`.
 
+## Índice de arquivos do explorador (spec 090)
+
+`get_tree(space, include_files=True)` soma `files` (id, pasta, caminho, título, fixada) de **todas** as notas ativas do espaço. A lista sai
+da mesma consulta das contagens, então `len(files) == counts.all` sempre; não tem teto e nunca lê `body_md`/`preview`. Não use `list_notes`
+(até 500) para decidir quais arquivos existem. Testes: `tests/agents/test_kurisu_tree_files_db.py` (0 a 10.000 arquivos).
+
 ## Ordem e espaço da barra lateral (fatia 7a, schema v9)
 
 - **Só no banco:** `kurisu_folder_prefs(path, position, space)` e `kurisu_tag_prefs(tag, position)`, chaveadas por caminho; linha órfã (caminho que já não existe) é ignorada, e a pasta continua existindo só pelas notas/`kurisu_folders`. Nada vai para o espelho Git (lá a ordem segue alfabética) nem para Hermes/IA/exporter da memória — eles **não** enxergam espaço.

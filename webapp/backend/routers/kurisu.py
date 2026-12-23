@@ -266,9 +266,10 @@ def list_trash():
 
 
 @router.get("/tree")
-def get_tree(space: Space = _SPACE_Q):
+def get_tree(space: Space = _SPACE_Q,
+             include_files: bool = Query(False, description="somar `files`: metadados de todos os arquivos do espaço")):
     """Árvore de pastas (principal), de tags (secundária) e contagens, na ordem manual de cada nível."""
-    return _check_result(notes.get_tree(space=space))
+    return _check_result(notes.get_tree(space=space, include_files=include_files))
 
 
 @router.put("/tree/order")

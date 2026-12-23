@@ -469,3 +469,14 @@ def test_today_devolve_as_palavras_do_dia(client_logado, tools):
     r = client_logado.get("/api/kurisu/today")
     assert r.status_code == 200
     assert r.json()["words"] == 412
+
+
+@pytest.mark.parametrize("query, esperado", [("", False), ("?include_files=true", True), ("?include_files=false", False)])
+def test_arvore_so_pede_os_arquivos_quando_o_cliente_quer(client_logado, tools, query, esperado):
+    r = client_logado.get(f"/api/kurisu/tree{query}")
+    assert r.status_code == 200
+    assert [kw["include_files"] for nome, kw in tools[0] if nome == "get_tree"] == [esperado]
+
+
+def test_arvore_recusa_opcao_invalida(client_logado, tools):
+    assert client_logado.get("/api/kurisu/tree?include_files=talvez").status_code == 422

@@ -722,22 +722,33 @@ def prune_versions() -> dict:
 # ── pastas e árvore ──────────────────────────────────────────────────────────────────────────────────────────
 
 
-def get_tree(space: str | None = None) -> dict:
+def get_tree(space: str | None = None, include_files: bool = False) -> dict:
     """Árvore de pastas e de tags, com contagem de notas, e os totais (todas, sem tag, lixeira).
 
     Respeita a ordem manual (``kurisu_folder_prefs``/``kurisu_tag_prefs``). Com ``space`` (``personal``/``work``) só
     entram as notas e pastas daquele espaço (a pasta-mãe aparece se algum filho aparece); a lixeira conta tudo.
+
+    Args:
+        space: ``personal``/``work``; ``all`` ou vazio = sem filtro.
+        include_files: Somar ``files``, a lista plana de TODOS os arquivos visíveis (spec 090, o explorador). Não tem
+            teto, e o tamanho é sempre igual a ``counts.all``. Traz só metadados: nunca o texto nem a prévia.
+
+    Returns:
+        ``{"status", "folders", "tags", "counts"}`` e, com ``include_files``, ``files`` em ordem de caminho.
     """
     with _cursor() as cur:
         rank, spaces = _folder_prefs(cur)
         wanted = rules.clean_space(space)
-        cur.execute("SELECT id, folder FROM kurisu_notes WHERE deleted_at IS NULL")
-        notes = [(r["id"], r["folder"]) for r in cur.fetchall()]
+        # A mesma consulta serve à contagem e à lista de arquivos: assim as duas nunca discordam. Quem não pediu os
+        # arquivos continua lendo só as duas colunas de antes.
+        cur.execute("SELECT id, folder, path, title, pinned FROM kurisu_notes WHERE deleted_at IS NULL ORDER BY lower(path)"
+                    if include_files else "SELECT id, folder FROM kurisu_notes WHERE deleted_at IS NULL")
+        rows = cur.fetchall()
         # Filtro de espaço Trabalho/Pessoal: a nota herda o espaço da pasta (ver rules.effective_space).
         if wanted:
-            notes = [(i, f) for i, f in notes if rules.effective_space(f, spaces) == wanted]
-        ids = {i for i, _ in notes}
-        note_folders = [f for _, f in notes]
+            rows = [r for r in rows if rules.effective_space(r["folder"], spaces) == wanted]
+        ids = {r["id"] for r in rows}
+        note_folders = [r["folder"] for r in rows]
         cur.execute("SELECT path FROM kurisu_folders")
         empty = [r["path"] for r in cur.fetchall()]
         if wanted:
@@ -752,9 +763,12 @@ def get_tree(space: str | None = None) -> dict:
         # "Sem tag" = total menos as notas que aparecem em by_note (têm ao menos uma tag).
         total = len(note_folders)
         root = sum(1 for f in note_folders if not f)
-        return {"status": "ok", "folders": rules.build_folder_tree(note_folders, empty, rank, spaces),
-                "tags": rules.build_tag_tree(by_note.values(), _tag_rank(cur)),
-                "counts": {"all": total, "root": root, "untagged": total - len(by_note), "trash": trash}}
+        out = {"status": "ok", "folders": rules.build_folder_tree(note_folders, empty, rank, spaces),
+               "tags": rules.build_tag_tree(by_note.values(), _tag_rank(cur)),
+               "counts": {"all": total, "root": root, "untagged": total - len(by_note), "trash": trash}}
+        if include_files:
+            out["files"] = [dict(r) for r in rows]
+        return out
 
 
 def create_folder(path: str) -> dict:

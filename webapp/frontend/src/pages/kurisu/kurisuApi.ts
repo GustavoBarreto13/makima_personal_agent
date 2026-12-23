@@ -6,7 +6,7 @@ import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type { StatsPayload } from '../../design/core/stats'
 import type {
-  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, GraphMode, GraphPayload, HomePayload, ItemMention, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
+  AiAcceptResult, AiAction, AiProposal, AskResult, Attachment, BacklinkGroup, EntityInfo, ExplorerTree, GraphMode, GraphPayload, HomePayload, ItemMention, ItemSection, ItemText, Note, NoteBrief, NoteFilter, NoteSuggestion, NoteSummary, PersonSuggestion, QuickHit, RefProvider, RefResult,
   NoteSpace, RenameResult, SaveResult, SearchHit, SectionResult, SpaceChoice, SyncConnectResult, SyncNameResult, SyncPreview, SyncStatus, TemplateItem, Tree, TrashedNote, UnlinkedGroup, VersionFull, VersionRow,
 } from './types'
 
@@ -39,6 +39,8 @@ export const kurisuApi = {
   today: () => api.get<{ status: 'ok'; day: string; words: number }>(`${BASE}/today`),
   home: (space?: SpaceChoice) => api.get<HomePayload>(`${BASE}/home${q({ space: sp(space) })}`),
   tree: (space?: SpaceChoice) => api.get<Tree>(`${BASE}/tree${q({ space: sp(space) })}`),
+  /** A mesma árvore com `files`: todos os arquivos do espaço, sem teto e sem texto (o explorador, spec 090). */
+  explorerTree: (space?: SpaceChoice) => api.get<ExplorerTree>(`${BASE}/tree${q({ space: sp(space), include_files: true })}`),
   list: (filter: NoteFilter, limit = 300, space?: SpaceChoice) =>
     api.get<{ items: NoteSummary[]; has_more: boolean }>(`${BASE}/notes${q({ ...filterParams(filter), limit, space: sp(space) })}`),
   get: (id: string) => api.get<Note>(`${BASE}/notes/${id}`),
