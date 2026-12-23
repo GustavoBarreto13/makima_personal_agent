@@ -1,4 +1,4 @@
-import { isAlias, isMap, isScalar, isSeq, parseDocument, visit, type Scalar } from 'yaml'
+import { CST, isAlias, isMap, isScalar, isSeq, parseDocument, visit, type Scalar } from 'yaml'
 
 export type TextEdit = { from: number; to: number; insert: string }
 type Span = { from: number; to: number }
@@ -134,6 +134,14 @@ export function readFrontmatter(md: string): Result {
       if (isAlias(node) || node.anchor || node.tag) special = true
       if (node.commentBefore || (node !== value && node.comment)) commentsInside = true
     } })
+    if (isSeq(value) && value.srcToken?.type === 'flow-collection') {
+      // Uma lista vazia pode guardar o comentário num item do CST sem nó YAML.
+      CST.visit({ start: [], value: value.srcToken }, item => {
+        const tail = item.value && 'end' in item.value ? item.value.end : undefined
+        if ([...item.start, ...(item.sep ?? []), ...(tail ?? [])].some(token =>
+          token.type === 'comment' && token.offset + start < valueSpan.to)) commentsInside = true
+      })
+    }
     const scalar = isScalar(value) ? atom(value, raw, start) : undefined
     const list = isSeq(value) ? value.items.map(item => isScalar(item) ? atom(item, raw, start) : undefined) : undefined
     const atoms = scalar ? [scalar] : list?.every((item): item is Atom => !!item) ? list : []

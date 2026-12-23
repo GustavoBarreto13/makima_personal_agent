@@ -54,6 +54,13 @@ describe('frontmatter da Kurisu', () => {
     expect(() => value(md, 'tags', 'a')).toThrow('comentários')
     expect(value(md.replace(' # primeiro', ''), 'tags', '')).toBe('---\ntags: []\nordem: 1\n---\n')
   })
+
+  it('preserva o comentário dentro de uma lista inline vazia', () => {
+    const md = '---\ntags: [ # manter dentro\n  ]\nordem: 1\n---'
+    expect(() => value(md, 'tags', 'a')).toThrow('comentários')
+    expect(() => change(md, { type: 'remove', key: 'tags' })).toThrow('comentários')
+    expect(value(md, 'ordem', '2')).toBe(md.replace('ordem: 1', 'ordem: 2'))
+  })
   it('mantém campos complexos e âncoras intactos enquanto edita um vizinho seguro', () => {
     const md = '---\nbase: &p 7\nalias: *p\nobj: {a: [1, 2]}\na: |\n  alto\nz: 1\n---'
     expect(readFrontmatter(md).entries.map(item => item.kind)).toEqual(['source', 'source', 'source', 'source', 'number'])
