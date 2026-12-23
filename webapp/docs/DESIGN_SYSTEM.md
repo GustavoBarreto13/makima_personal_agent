@@ -482,6 +482,9 @@ nos vazios, nunca em rótulos funcionais.
   rolagem interna, ex.: o calendário).
 - `AppShell` aceita `navSlot`: substitui a lista de navegação da barra lateral (ex.: grupos que recolhem e itens arrastáveis). O `nav`
   continua obrigatório — alimenta a paleta, os atalhos `g`+letra e as abas do celular.
+- `AppShell` aceita `side` (`ShellSide`): substitui a barra lateral **inteira** por conteúdo da tela, com largura ajustável e opção de ocultar. O shell mantém a gaveta do
+  celular, o foco preso, os atalhos e a paleta. A tela passa a dever o acesso a seções, tema, preferências e agentes; `useShellSide()` abre, fecha e chama as preferências. Uso: explorador do Caderno.
+- Tokens `--ds-note-{coral,peach,aqua,cyan,lavender}`: tons das pastas e títulos do Caderno, com contraste AA sobre `card` e `paper-2`. Não usar em outras páginas.
 - `AppShell` aceita `immersive` (modo imersivo, o "zen" do Caderno): a `.ds-app` ganha `data-ds-immersive`, a barra lateral encolhe até
   sumir, o topo recolhe e, no celular, a barra de baixo e o botão `+` descem para fora da tela (todos ficam `inert`). Entra em
   `--ds-dur-medium` e sai em `--ds-dur-fast`. A tela liga e desliga (ex.: Ctrl+\\ no Caderno, Esc para sair) e **precisa** oferecer um

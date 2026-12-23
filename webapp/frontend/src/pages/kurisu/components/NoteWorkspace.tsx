@@ -12,8 +12,10 @@ import { DrawingEditor } from './DrawingEditor'
 import { isDrawingNote } from '../lib/excalidrawMd'
 import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { refDeepLink } from '../../violet/lib/refs'
-import { useKurisu } from '../context'
+import { useKurisu, type OpenNoteHandle } from '../context'
 import { kurisuApi } from '../kurisuApi'
+import { pinFile } from '../lib/treeOps'
+import { toastUndo } from '../lib/undo'
 import { openAttachment, sendAttachment } from '../lib/attachments'
 import { findLinked } from '../lib/links'
 import type { Outcome } from '../lib/saver'
@@ -202,6 +204,34 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     return () => { live = false; flush() }
   }, [noteId, tries, flush])
 
+  // Quem reorganiza pela árvore (mover, renomear, desfazer) usa isto: grava o rascunho antes e, depois, a nota aberta
+  // mostra o que o servidor reescreveu (nome, pasta, estrela, links). O que foi digitado no meio tempo nunca é trocado.
+  const { openNoteRef } = k
+  useEffect(() => {
+    let sent: string | null = null
+    const handle: OpenNoteHandle = {
+      flush: async () => {
+        sent = editorRef.current?.getText() ?? null
+        if (loadedId.current && sent !== null) await kRef.current.saver.submit(loadedId.current, sent)
+      },
+      refresh: async () => {
+        const id = loadedId.current
+        if (!id) return
+        const n = await kurisuApi.get(id)
+        if (loadedId.current !== id) return
+        setNote((cur) => (cur?.id === id ? { ...cur, path: n.path, folder: n.folder, title: n.title, pinned: n.pinned, content_hash: n.content_hash } : cur))
+        const now = editorRef.current?.getText() ?? null
+        if (now === sent && now !== n.body_md) {
+          kRef.current.saver.rebase(id, n.body_md, n.content_hash)
+          editorRef.current?.replaceText(n.body_md)
+        }
+        setConnKey((c) => c + 1)
+      },
+    }
+    openNoteRef.current = handle
+    return () => { if (openNoteRef.current === handle) openNoteRef.current = null }
+  }, [openNoteRef])
+
   // Fechar a aba, trocar de app ou esconder a página também grava.
   useEffect(() => {
     // Salva a nota quando a aba perde visibilidade.
@@ -327,7 +357,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const preview = useMemo<LivePreviewOptions>(() => ({
     resolveNote: ({ target }) => findLinked(kRef.current.index, target, loadedNoteFolder.current) !== null,
     onOpenNote: (t) => { void openTarget(t) },
-    onTag: (tag) => kRef.current.goto({ view: 'notes', filter: { kind: 'tag', path: tag } }),
+    onTag: (tag) => kRef.current.pickFilter({ kind: 'tag', path: tag }, 'tags'),
     onOpenLink: (href) => {
       if (/^https?:\/\//i.test(href)) window.open(href, '_blank', 'noopener,noreferrer')
       else toast('Esse link não abre daqui.', { tone: 'info' })
@@ -388,11 +418,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Fixa ou solta a nota (fixadas aparecem em destaque no Início).
   const togglePin = async () => {
     if (!note) return
-    try {
-      const r = await kurisuApi.pin(note.id, !note.pinned)
-      setNote((cur) => (cur ? { ...cur, pinned: r.note.pinned } : cur))
-      k.reload()
-    } catch { toast('Não foi possível fixar a nota.', { tone: 'error' }) }
+    await pinFile(k, note)
   }
 
   // Manda a nota para a lixeira (reversível, por isso confirma e depois oferece Desfazer); grava antes para não perder texto.
@@ -402,11 +428,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     if (!ok) return
     flush()
     try {
-      await kurisuApi.remove(note.id)
-      const id = note.id
+      const r = await kurisuApi.remove(note.id)
       k.reload()
       k.goto({ view: 'notes', filter: { kind: 'all' } })
-      toast('Nota na lixeira', { tone: 'info', undo: () => { kurisuApi.restore(id).then(() => k.reload()).catch(() => toast('Não foi possível desfazer. Restaure pela Lixeira.', { tone: 'error' })) } })
+      toastUndo(k, 'Nota na lixeira', [r.undo_id], 'info')
     } catch { toast('Não foi possível apagar.', { tone: 'error' }) }
   }
 

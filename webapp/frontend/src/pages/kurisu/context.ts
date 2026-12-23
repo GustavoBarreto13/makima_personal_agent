@@ -4,7 +4,8 @@ import { createContext, useContext } from 'react'
 import type { Loaded } from './lib/useLoad'
 import type { NoteSaver, Outcome } from './lib/saver'
 import type { Route, ViewId } from './lib/routes'
-import type { NoteSummary, SpaceChoice, Tree } from './types'
+import type { ExplorerIndex } from './lib/explorer'
+import type { ExplorerTree, NoteFilter, NoteSummary, SpaceChoice } from './types'
 
 export interface KurisuPrefs {
   art: string
@@ -28,6 +29,14 @@ export interface KurisuPrefs {
   space: SpaceChoice
   /** Pastas e tags recolhidas na barra lateral (`folder:<caminho>` / `tag:<caminho>`). */
   collapsed: string[]
+  /** Pastas abertas no explorador (caminhos). Nasce vazio: com milhares de notas, tudo aberto não ajuda a achar nada. */
+  expanded: string[]
+  /** A seção Favoritos do explorador está recolhida? */
+  favoritesClosed: boolean
+  /** Largura escolhida para o explorador, em px. `null` = automática. */
+  sideWidth: number | null
+  /** Explorador oculto no computador e no tablet. */
+  sideHidden: boolean
   /**
    * Versão das preferências gravadas. O navegador guarda o objeto inteiro, então um padrão novo (ex.: a letra de livro)
    * nunca chegaria a quem já usava o Caderno. Na versão 2 os padrões novos são aplicados uma vez (ver `migratePrefs`).
@@ -46,6 +55,7 @@ export const PREFS_VERSION = 3
 
 export const DEFAULT_PREFS: KurisuPrefs = {
   art: 'default', font: 'serif', textSize: null, leading: null, measure: MEASURE.initial, smartTypography: true, listView: 'preview', dailyGoal: 0, capsule: false, space: 'all', collapsed: [],
+  expanded: [], favoritesClosed: false, sideWidth: null, sideHidden: false,
   // 0 de propósito: o objeto gravado é misturado com este padrão, então quem tem preferências antigas (sem `v`) fica
   // com 0 e passa pela migração; quem chega agora também passa, sem efeito nenhum (já nasce com os padrões novos).
   v: 0,
@@ -67,6 +77,12 @@ export function migratePrefs(p: KurisuPrefs): Partial<KurisuPrefs> | null {
   return patch
 }
 
+/** Os três modos da lateral. */
+export type SideMode = 'files' | 'search' | 'tags'
+
+/** O que a nota aberta oferece a quem vai mexer na organização: gravar o rascunho antes e se atualizar depois. */
+export interface OpenNoteHandle { flush: () => Promise<void>; refresh: () => Promise<void> }
+
 export interface KurisuCtx {
   /** Sobe a cada gravação que muda a estrutura (criar, mover, apagar): as telas recarregam. */
   rev: number
@@ -78,8 +94,29 @@ export interface KurisuCtx {
   goto: (to: Route | ViewId) => void
   /** Abre a nota. `atEnd`: já com o cursor no fim do texto (o "Continuar de onde parou" do Início). */
   openNote: (id: string, opts?: { atEnd?: boolean }) => void
-  tree: Tree | null
-  treeState: Loaded<Tree>['status']
+  tree: ExplorerTree | null
+  /** Pastas e arquivos já agrupados e ordenados para o explorador. */
+  explorer: ExplorerIndex
+  /** O servidor ainda não manda a lista de arquivos: vale a navegação anterior (menu + coluna de notas). */
+  legacyNav: boolean
+  /** A última busca da árvore falhou; o que está na tela (se houver) é a última versão boa, só para consulta. */
+  treeFailed: boolean
+  mode: SideMode
+  setMode: (mode: SideMode) => void
+  /** Escolhe o filtro da lista da lateral sem fechar a nota aberta. */
+  pickFilter: (filter: NoteFilter, mode: SideMode) => void
+  /** Pasta clicada por último: onde a próxima nota nasce. `null` = a pasta da nota aberta. */
+  dest: string | null
+  setDest: (folder: string | null) => void
+  /** Faz uma mudança de organização: grava o rascunho, executa, atualiza a nota aberta (se `refresh`) e recarrega a árvore. */
+  restructure: <T>(op: () => Promise<T>, opts?: { refresh?: boolean }) => Promise<T>
+  /** A nota aberta se registra aqui. */
+  openNoteRef: { current: OpenNoteHandle | null }
+  /** Uma pasta mudou de caminho: as pastas abertas dentro dela continuam abertas. */
+  remapExpanded: (from: string, to: string) => void
+  /** Abre a lista das últimas ações que ainda dá para desfazer. */
+  openUndo: () => void
+  treeState: Loaded<ExplorerTree>['status']
   retryTree: () => void
   /** Notas conhecidas (título e caminho), para `[[` e para marcar link de nota inexistente. */
   index: NoteSummary[]

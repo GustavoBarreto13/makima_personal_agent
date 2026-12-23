@@ -9,10 +9,10 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
-import type { HomePayload, NoteSummary, Tree } from './types'
+import type { ExplorerTree, HomePayload, NoteSummary } from './types'
 
 const api = vi.hoisted(() => ({
-  home: vi.fn(), tree: vi.fn(), list: vi.fn(), create: vi.fn(), get: vi.fn(), syncStatus: vi.fn(), search: vi.fn(),
+  home: vi.fn(), explorerTree: vi.fn(), move: vi.fn(), pin: vi.fn(), undo: vi.fn(), undoList: vi.fn(), list: vi.fn(), create: vi.fn(), get: vi.fn(), syncStatus: vi.fn(), search: vi.fn(),
   daily: vi.fn(), createFolder: vi.fn(), templates: vi.fn(), today: vi.fn(),
 }))
 vi.mock('./kurisuApi', async () => {
@@ -33,7 +33,8 @@ const NOTES: NoteSummary[] = [
   note({ id: 'n3', title: 'Sem pasta' }),
 ]
 const HOME: HomePayload = { recent: NOTES, pinned: [NOTES[0]], counts: { notes: 3, trash: 1 } }
-const TREE: Tree = {
+const TREE: ExplorerTree = {
+  files: NOTES.map(({ id, folder, title, pinned }) => ({ id, folder, title, pinned, path: `${folder ? `${folder}/` : ''}${title}.md` })),
   folders: [
     { name: 'Faculdade', path: 'Faculdade', count: 1, direct: 0, children: [{ name: 'Cálculo', path: 'Faculdade/Cálculo', count: 1, direct: 1, children: [] }] },
     { name: 'Pessoal', path: 'Pessoal', count: 1, direct: 1, children: [] },
@@ -47,10 +48,11 @@ beforeAll(() => { mockMatchMedia(false); mockLayoutApis(); window.scrollTo = vi.
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset())
   api.home.mockResolvedValue(HOME)
-  api.tree.mockResolvedValue(TREE)
+  api.explorerTree.mockResolvedValue(TREE)
   api.list.mockResolvedValue({ items: NOTES, has_more: false })
   api.search.mockResolvedValue({ items: [] })
   api.templates.mockResolvedValue({ items: [] })
+  api.undoList.mockResolvedValue({ status: 'ok', items: [] })
   api.today.mockResolvedValue({ status: 'ok', day: '2026-12-10', words: 0 })
   api.syncStatus.mockResolvedValue({ configured: false, enabled: false })
   api.create.mockResolvedValue({ status: 'ok', note: note({ id: 'novo', title: 'Sem título' }) })
@@ -109,10 +111,11 @@ describe('Início — os 4 estados', () => {
 })
 
 describe('Notas — pastas, tags e criação', () => {
-  it('o hash da pasta filtra a lista pela pasta', async () => {
+  it('o hash da pasta revela a pasta na árvore e a deixa como destino da nota nova', async () => {
     open('#notas/pasta/Faculdade/C%C3%A1lculo')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'folder', path: 'Faculdade/Cálculo' }, 300, 'all'))
-    expect(await screen.findByText(/Cálculo · \d+ notas?/)).toBeTruthy()
+    const row = await screen.findByRole('treeitem', { name: 'Cálculo' })
+    expect(row.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Nova nota em Faculdade/Cálculo' })).toBeTruthy()
   })
 
   it('o hash da tag filtra pela tag; o das fixadas, pelas fixadas', async () => {
@@ -126,16 +129,15 @@ describe('Notas — pastas, tags e criação', () => {
 
   it('"Nova nota" cria na pasta aberta e abre a nota criada', async () => {
     const user = open('#notas/pasta/Pessoal')
-    await screen.findByText(/Pessoal · \d+ notas?/)
-    await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
+    await user.click(await screen.findByRole('button', { name: 'Nova nota em Pessoal' }))
     await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ folder: 'Pessoal' })))
     await waitFor(() => expect(window.location.hash).toBe('#nota/novo'))
   })
 
-  it('o hash #notas/raiz e o item Raiz na barra filtram só notas fora de pastas e criam na raiz', async () => {
+  it('o hash #notas/raiz e o item Raiz do menu Kurisu filtram só notas fora de pastas e criam na raiz', async () => {
     expect(filterParams({ kind: 'root' })).toEqual({ root: true })
     const user = open('#notas')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'all'))
+    await user.click(await screen.findByRole('button', { name: /^Kurisu/ }))
     await user.click(await screen.findByRole('button', { name: /Raiz/ }))
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'root' }, 300, 'all'))
     expect(window.location.hash).toBe('#notas/raiz')
@@ -155,7 +157,7 @@ describe('Notas — pastas, tags e criação', () => {
   it('falha ao criar não perde o lugar: avisa e continua na lista', async () => {
     api.create.mockRejectedValue(new Error('Sem conexão com o servidor.'))
     const user = open('#notas')
-    await screen.findByText(/Todas as notas · \d+ notas?/)
+    await screen.findByRole('tree', { name: 'Arquivos' })
     await user.click(screen.getAllByRole('button', { name: /Nova nota/ })[0])
     expect(await screen.findByText('Sem conexão com o servidor.')).toBeTruthy()
     expect(window.location.hash).toBe('#notas')
@@ -165,6 +167,7 @@ describe('Notas — pastas, tags e criação', () => {
 describe('Lista de notas — só títulos', () => {
   it('o botão alterna para só títulos (sem prévia) e volta; a escolha fica guardada', async () => {
     const user = open('#notas')
+    await user.click(await screen.findByRole('tab', { name: 'Busca' }))
     const list = await screen.findByRole('region', { name: 'Notas' })
     await screen.findAllByText('texto da nota')
     await user.click(screen.getByRole('button', { name: 'Mostrar só os títulos' }))
@@ -180,6 +183,7 @@ describe('Lista de notas — só títulos', () => {
   it('na busca, mesmo em só títulos, o trecho encontrado aparece', async () => {
     api.search.mockResolvedValue({ items: [{ note: NOTES[1], snippet: 'praia em janeiro' }] })
     const user = open('#notas')
+    await user.click(await screen.findByRole('tab', { name: 'Busca' }))
     await user.click(await screen.findByRole('button', { name: 'Mostrar só os títulos' }))
     await user.type(screen.getByRole('textbox', { name: 'Buscar nas notas' }), 'praia')
     expect(await screen.findByText('praia em janeiro')).toBeTruthy()
@@ -189,10 +193,11 @@ describe('Lista de notas — só títulos', () => {
 describe('Espaço Trabalho/Pessoal', () => {
   it('escolher Trabalho recarrega o Início, a árvore e a lista com o espaço', async () => {
     const user = open('#notas')
+    await user.click(await screen.findByRole('tab', { name: 'Busca' }))
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'all'))
     await user.click(screen.getByRole('button', { name: 'Trabalho' }))
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'work'))
-    expect(api.tree).toHaveBeenLastCalledWith('work')
+    expect(api.explorerTree).toHaveBeenLastCalledWith('work')
     expect(screen.getByText(/Espaço: Trabalho/)).toBeTruthy()
   })
 
@@ -202,7 +207,7 @@ describe('Espaço Trabalho/Pessoal', () => {
     cleanup()
     api.list.mockClear()
     open('#notas')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'personal'))
+    await waitFor(() => expect(api.explorerTree).toHaveBeenLastCalledWith('personal'))
   })
 })
 
@@ -239,7 +244,8 @@ describe('Flashcards no shell do Caderno', () => {
     try {
       const user = open('#cards')
       await screen.findByText('Seu primeiro baralho', {}, { timeout: 5000 })
-      await user.click(screen.getAllByTitle('Notas')[0])
+      await user.click(screen.getByRole('button', { name: /^Kurisu/ }))
+      await user.click(await screen.findByRole('button', { name: /Todas as notas/ }))
       await waitFor(() => expect(window.location.hash).toBe('#notas'))
     } finally { decks.mockRestore(); recovery.mockRestore() }
   })
@@ -252,4 +258,76 @@ describe('Flashcards no shell do Caderno', () => {
         await waitFor(() => expect(queue).toHaveBeenCalledWith(mode, id, 10), { timeout: 5000 })
       } finally { queue.mockRestore() }
     })
+})
+
+describe('Explorador de arquivos (spec 090)', () => {
+  const tree = () => screen.findByRole('tree', { name: 'Arquivos' })
+  const keys = () => [...document.querySelectorAll('#kr-x-files [role="treeitem"]')].map((e) => e.id.replace('kr-x-', ''))
+
+  it('pastas e arquivos numa árvore só; a nota fixada também aparece em Favoritos', async () => {
+    const user = open('#notas')
+    await tree()
+    expect(keys()).toEqual(['favorites', 'fav:n1', 'folder:Faculdade', 'folder:Pessoal', 'file:n3'])
+    await user.click(screen.getByRole('treeitem', { name: /^Pessoal/ }))
+    expect(keys()).toContain('file:n2')
+    await user.click(screen.getByRole('treeitem', { name: /Ideias de viagem/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#nota/n2'))
+  })
+
+  it('abrir por URL expande só as pastas acima da nota', async () => {
+    open('#nota/n1')
+    await waitFor(() => expect(keys()).toContain('file:n1'))
+    expect(keys()).not.toContain('file:n2')
+  })
+
+  it('teclado: setas andam, direita abre, Enter abre a nota; N dentro da árvore não cria nota', async () => {
+    const user = open('#notas')
+    ;(await tree()).focus()
+    await user.keyboard('{Home}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowRight}{ArrowDown}')
+    expect((await tree()).getAttribute('aria-activedescendant')).toBe('kr-x-file:n2')
+    await user.keyboard('n')
+    expect(api.create).not.toHaveBeenCalled()
+    await user.keyboard('{End}{Enter}')
+    await waitFor(() => expect(window.location.hash).toBe('#nota/n3'))
+  })
+
+  it('10.000 arquivos abertos: só as linhas à vista existem na página', async () => {
+    const files = Array.from({ length: 10_000 }, (_, i) => ({ id: `x${i}`, folder: 'Pessoal', path: `Pessoal/Nota ${i}.md`, title: `Nota ${i}`, pinned: false }))
+    api.explorerTree.mockResolvedValue({ ...TREE, files, counts: { ...TREE.counts, all: 10_000 } })
+    open('#notas/pasta/Pessoal')
+    await screen.findByText('10.000 notas')
+    await waitFor(() => expect(keys()).toContain('file:x0'))
+    expect(keys().length).toBeLessThan(80)
+  })
+
+  it('fixar pelo menu oferece Desfazer, que usa o registro do servidor', async () => {
+    api.pin.mockResolvedValue({ status: 'ok', note: NOTES[2], undo_id: 7 })
+    api.undo.mockResolvedValue({ status: 'ok', message: 'Desfeito', duplicate: false, redo_ids: [8], notes: [], adjusted: [], skipped: 0 })
+    const user = open('#notas')
+    await tree()
+    await user.click(screen.getByRole('button', { name: 'Ações de Sem pasta' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Fixar nos Favoritos' }))
+    await waitFor(() => expect(api.pin).toHaveBeenCalledWith('n3', true))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith([7]))
+  })
+
+  it('falha ao recarregar mantém a última árvore e oferece tentar de novo', async () => {
+    api.pin.mockResolvedValue({ status: 'ok', note: NOTES[2], undo_id: null })
+    const user = open('#notas')
+    await tree()
+    api.explorerTree.mockRejectedValue(new Error('rede'))
+    await user.click(screen.getByRole('button', { name: 'Ações de Sem pasta' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Fixar nos Favoritos' }))
+    expect(await screen.findByText(/mostrando a última lista/)).toBeTruthy()
+    expect(keys()).toContain('file:n3')
+  })
+
+  it('servidor antigo, sem a lista de arquivos: continua a navegação de antes', async () => {
+    api.explorerTree.mockResolvedValue({ ...TREE, files: undefined })
+    open('#notas')
+    expect(await screen.findByRole('region', { name: 'Notas' })).toBeTruthy()
+    expect(screen.queryByRole('tree')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Nova pasta' })).toBeTruthy()
+  })
 })

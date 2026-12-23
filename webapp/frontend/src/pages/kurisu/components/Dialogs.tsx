@@ -7,6 +7,7 @@ import { localDay } from '../lib/dates'
 import { toast } from '../../../design/headless/toast'
 import { useKurisu } from '../context'
 import { kurisuApi } from '../kurisuApi'
+import { toastUndo } from '../lib/undo'
 import type { Note, QuickHit, TemplateItem, TreeNode, VersionFull, VersionRow } from '../types'
 
 // Mensagem do erro quando existe; senão o texto padrão.
@@ -44,7 +45,7 @@ export function NameDialog({ title, label, hint, initial, confirmLabel, onSubmit
 const flat = (nodes: TreeNode[]): string[] => nodes.flatMap((n) => [n.path, ...flat(n.children)])
 
 /** Diálogo de mover/renomear nota: o servidor reescreve os links que apontavam para ela. */
-export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: () => void; onMoved: (note: Note) => void }) {
+export function MoveDialog({ note, onClose, onMoved }: { note: Pick<Note, 'id' | 'path' | 'folder'>; onClose: () => void; onMoved?: (note: Note) => void }) {
   const k = useKurisu()
   const fileName = note.path.split('/').pop()!.replace(/\.md$/i, '')
   const [folder, setFolder] = useState(note.folder) // pasta de destino
@@ -61,10 +62,9 @@ export function MoveDialog({ note, onClose, onMoved }: { note: Note; onClose: ()
     if (!name.trim()) { setError('A nota precisa de um nome.'); return }
     setBusy(true); setError(null)
     try {
-      const r = await kurisuApi.move(note.id, { folder: folder.trim().replace(/^\/+|\/+$/g, ''), title: name.trim() })
-      k.reload()
-      onMoved(r.note)
-      toast(r.rewritten_links > 0 ? `Nota movida · ${r.rewritten_links} ${r.rewritten_links === 1 ? 'link atualizado' : 'links atualizados'}` : 'Nota movida', { tone: 'success' })
+      const r = await k.restructure(() => kurisuApi.move(note.id, { folder: folder.trim().replace(/^\/+|\/+$/g, ''), title: name.trim() }))
+      onMoved?.(r.note)
+      toastUndo(k, r.rewritten_links > 0 ? `Nota movida · ${r.rewritten_links} ${r.rewritten_links === 1 ? 'link atualizado' : 'links atualizados'}` : 'Nota movida', [r.undo_id])
       onClose()
     } catch (e) { setError(errorText(e, 'Não foi possível mover.')); setBusy(false) }
   }

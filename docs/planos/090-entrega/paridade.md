@@ -8,20 +8,20 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Início (tela): saudação, Continuar de onde parou (cursor no fim), Fixadas, Recentes, Ver todas, vazio "Primeira nota" | screens/Home.tsx | Menu do cabeçalho Kurisu → Início | KurisuShell.test | A migrar |
+| Início (tela): saudação, Continuar de onde parou (cursor no fim), Fixadas, Recentes, Ver todas, vazio "Primeira nota" | screens/Home.tsx | Menu do cabeçalho Kurisu → Início | KurisuShell.test | Feito (F2): menu Kurisu |
 | Início: botões Nova nota, Novo desenho, Nota de código, Perguntar às notas, Nota de hoje | screens/Home.tsx | Mantidos no Início | AiDialogs.test (perguntar); demais sem teste | A migrar |
-| Hoje / nota do dia (cria se não existir), atalho g d | KurisuShell (openDaily) | Menu do cabeçalho Kurisu | sem teste | A migrar |
-| Notas (todas), atalho g o, contador | SideNav | Arquivos + menu do cabeçalho (Todas) | KurisuShell.test | A migrar |
-| Fixadas | SideNav, filtro #notas/fixadas | Favoritos na árvore + filtro Fixadas | KurisuShell.test, routes.test | A migrar |
-| Flashcards + "Começar leve" (telas de cards inteiras) | SideNav, cards/* | Menu do cabeçalho; telas inalteradas | cards/*.test | A migrar |
-| Grafo (g f), Estatísticas (g e), Lixeira (g l) com contador | SideNav | Menu do cabeçalho Kurisu | routes.test, Screens.test | A migrar |
-| Barra inferior do celular: Início, Notas, Flashcards, Mais (gaveta) | KurisuShell (mobileTabs) | Preservar; gavetas novas não podem cobrir | sem teste | A migrar |
-| Botão "Nova nota" (lateral, topo, flutuante no celular), tecla N | KurisuShell (primary) | Cabeçalho da árvore + atalho | KurisuShell.test | A migrar |
-| Espaço Tudo / Pessoal / Trabalho (filtro e subtítulo) | topbarExtra | Preservar; rodapé da árvore conta o espaço | KurisuShell.test | A migrar |
-| Indicador e diálogo de sincronização | SyncChip no topo | Preservar acesso | SyncChip.test | A migrar |
-| Troca de agente, voltar à Makima, arte da página, sino de avisos | AppShell | Preservar AppShell | ui.test (DS) | A migrar |
-| Preferências (?): aparência, meta do dia, lista com prévia/títulos, Sincronização… | KurisuShell (preferences) | Preservar; mesmos valores do Aa | Appearance.test | A migrar |
-| Paleta Ctrl+K: nova nota, desenho, código, hoje, modelo, abrir, lixeira, sincronizar, grafo, estatísticas, 3 espaços, lista títulos/prévia, todas as notas | KurisuShell (commands) | Preservar todos os ids | sem teste | A migrar |
+| Hoje / nota do dia (cria se não existir), atalho g d | KurisuShell (openDaily) | Menu do cabeçalho Kurisu | sem teste | Feito (F2): menu Kurisu e menu Criar |
+| Notas (todas), atalho g o, contador | SideNav | Arquivos + menu do cabeçalho (Todas) | KurisuShell.test | Feito (F2): menu Kurisu → lista na Busca |
+| Fixadas | SideNav, filtro #notas/fixadas | Favoritos na árvore + filtro Fixadas | KurisuShell.test, routes.test | Feito (F2): Favoritos + menu Kurisu |
+| Flashcards + "Começar leve" (telas de cards inteiras) | SideNav, cards/* | Menu do cabeçalho; telas inalteradas | cards/*.test | Feito (F2): menu Kurisu |
+| Grafo (g f), Estatísticas (g e), Lixeira (g l) com contador | SideNav | Menu do cabeçalho Kurisu | routes.test, Screens.test | Feito (F2): menu Kurisu |
+| Barra inferior do celular: Início, Notas, Flashcards, Mais (gaveta) | KurisuShell (mobileTabs) | Preservar; gavetas novas não podem cobrir | sem teste | Feito (F2): Mais abre a gaveta já no menu Kurisu |
+| Botão "Nova nota" (lateral, topo, flutuante no celular), tecla N | KurisuShell (primary) | Cabeçalho da árvore + atalho | KurisuShell.test | Feito (F2): cabeçalho; topo, flutuante e N mantidos |
+| Espaço Tudo / Pessoal / Trabalho (filtro e subtítulo) | topbarExtra | Preservar; rodapé da árvore conta o espaço | KurisuShell.test | Feito (F2): topo e menu Kurisu; rodapé conta o espaço |
+| Indicador e diálogo de sincronização | SyncChip no topo | Preservar acesso | SyncChip.test | Feito (F2): topo e menu Kurisu |
+| Troca de agente, voltar à Makima, arte da página, sino de avisos | AppShell | Preservar AppShell | ui.test (DS) | Feito (F2): menu Kurisu |
+| Preferências (?): aparência, meta do dia, lista com prévia/títulos, Sincronização… | KurisuShell (preferences) | Preservar; mesmos valores do Aa | Appearance.test | Feito (F2): menu Kurisu; tecla ? mantida |
+| Paleta Ctrl+K: nova nota, desenho, código, hoje, modelo, abrir, lixeira, sincronizar, grafo, estatísticas, 3 espaços, lista títulos/prévia, todas as notas | KurisuShell (commands) | Preservar todos os ids | sem teste | Feito (F2): ids mantidos + kurisu.undo e kurisu.side |
 | Paleta Ctrl+K: novo card, buscar cards, modelos, estatísticas, verificar coleção, propostas | KurisuShell (commands) | Preservar | cards/*.test | A migrar |
 | Abrir nota Ctrl+O (setas, Enter) | Dialogs.QuickSwitcher | Preservar; abre em aba | sem teste | A migrar |
 | Atalhos do app: / foca busca, ? preferências, Ctrl+Z desfaz último aviso, Esc fecha gaveta | design/ui/shell.tsx | Preservar (conferir conflito com editor) | ui.test (DS) | A migrar |
@@ -33,32 +33,32 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Árvore de pastas com contador direto, Raiz (some em Trabalho) | SideNav | Árvore única mista (pastas + arquivos), sem contador | KurisuShell.test | A migrar |
-| Abrir/recolher pasta e tag (lembrado em prefs.collapsed) | SideNav | Árvore única; + recolher todas | sem teste | A migrar |
-| Seção Tags recolhível, tags aninhadas, Sem tag com contador | SideNav | Modo Tags da lateral | routes.test, notes.test | A migrar |
-| Arrastar pasta: antes/depois reordena, dentro move (com confirmação e aviso de mesclar) | SideNav + lib/treeDnd, treeOps | Árvore única virtualizada (rolar ao arrastar) | treeDnd.test | A migrar |
-| Arrastar tag (só reordena irmãs); alça; toque: segurar 250 ms; teclado (KeyboardSensor) | SideNav | Árvore / modo Tags | treeDnd.test | A migrar |
-| Ícone de espaço Pessoal/Trabalho na pasta | SideNav | Linha da pasta | sem teste | A migrar |
-| Menu … pasta/tag: Subir, Descer; pasta: Mover para…, Espaço herdar/Pessoal/Trabalho | FolderActions.treeMenuItems | Menu contextual da árvore (também toque e teclado) | treeDnd.test (lógica) | A migrar |
-| Nova pasta (+), com caminho da pasta atual; em Trabalho nasce Trabalho | SideNav, NameDialog | Cabeçalho/menu da árvore | sem teste | A migrar |
-| Menu da pasta aberta: Renomear (reescreve links), Nova subpasta, Apagar (confirma, notas vão à lixeira) | screens/Notes.tsx (folderItems) | Menu contextual da pasta | sem teste | A migrar |
-| Apagar pasta e renomear pasta NÃO têm Desfazer hoje (lacuna) | screens/Notes.tsx | Criar Desfazer (implementacao §3.5) | criar | Lacuna |
-| Menu "Pastas e tags" na largura média (barra em ícones) | screens/Notes.tsx (whereItems) | Substituído pela lateral própria | sem teste | A migrar |
-| Escolher pasta de Trabalho antes de criar nota | FolderPickerDialog | Preservar | treeDnd.test (destinos) | A migrar |
+| Árvore de pastas com contador direto, Raiz (some em Trabalho) | SideNav | Árvore única mista (pastas + arquivos), sem contador | KurisuShell.test | Feito (F2): explorer.test, KurisuShell.test; Raiz no menu Kurisu |
+| Abrir/recolher pasta e tag (lembrado em prefs.collapsed) | SideNav | Árvore única; + recolher todas | sem teste | Feito (F2): prefs.expanded; recolher todas com Desfazer |
+| Seção Tags recolhível, tags aninhadas, Sem tag com contador | SideNav | Modo Tags da lateral | routes.test, notes.test | Feito (F2): modo Tags |
+| Arrastar pasta: antes/depois reordena, dentro move (com confirmação e aviso de mesclar) | SideNav + lib/treeDnd, treeOps | Árvore única virtualizada (rolar ao arrastar) | treeDnd.test | Feito (F2): VirtualTree (rola na borda), com Desfazer |
+| Arrastar tag (só reordena irmãs); alça; toque: segurar 250 ms; teclado (KeyboardSensor) | SideNav | Árvore / modo Tags | treeDnd.test | Feito (F2): modo Tags; toque segura 250 ms; teclado Alt+↑/↓ |
+| Ícone de espaço Pessoal/Trabalho na pasta | SideNav | Linha da pasta | sem teste | Feito (F2): linha da pasta |
+| Menu … pasta/tag: Subir, Descer; pasta: Mover para…, Espaço herdar/Pessoal/Trabalho | FolderActions.treeMenuItems | Menu contextual da árvore (também toque e teclado) | treeDnd.test (lógica) | Feito (F2): botão direito, "…" e Shift+F10 |
+| Nova pasta (+), com caminho da pasta atual; em Trabalho nasce Trabalho | SideNav, NameDialog | Cabeçalho/menu da árvore | sem teste | Feito (F2): menu Criar e menu da pasta, com Desfazer |
+| Menu da pasta aberta: Renomear (reescreve links), Nova subpasta, Apagar (confirma, notas vão à lixeira) | screens/Notes.tsx (folderItems) | Menu contextual da pasta | sem teste | Feito (F2): menu da pasta na árvore |
+| Apagar pasta e renomear pasta NÃO têm Desfazer hoje (lacuna) | screens/Notes.tsx | Criar Desfazer (implementacao §3.5) | criar | Feito (F2): registro do servidor (undo_id) |
+| Menu "Pastas e tags" na largura média (barra em ícones) | screens/Notes.tsx (whereItems) | Substituído pela lateral própria | sem teste | Feito (F2): explorador inteiro a partir de 640 px |
+| Escolher pasta de Trabalho antes de criar nota | FolderPickerDialog | Preservar | treeDnd.test (destinos) | Feito (F2): mantido |
 
 ## 3. Listas e busca
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Busca "Buscar nas notas" com trecho, 250 ms, sem acento (20 resultados) | NoteList | Modo Busca da lateral | KurisuShell.test | A migrar |
-| Contagem "Filtro · N notas" | NoteList | Cabeçalho do resultado | KurisuShell.test | A migrar |
-| Alternar Só títulos / Com prévia (botão, preferência, paleta) | NoteList | Vistas de resultado (Todas, Fixadas, tags) | KurisuShell.test | A migrar |
-| Item: fixada, título, ponto "não sincronizada", prévia, data relativa, pasta | NoteList | Vistas de resultado; ponto também na árvore | parcial | A migrar |
-| Lista limitada a 300 (índice a 500) | NoteList, KurisuShell | Árvore usa include_files (sem limite) | kurisuApi.test | A migrar |
-| Carregando, erro com tentar de novo, vazio com Nova nota, busca sem resultado | NoteList | Mesmos estados | KurisuShell.test | A migrar |
-| Sem nota aberta: folha em branco, Começar uma nota, Nota de hoje, dicas N e Ctrl+O | screens/Notes.tsx (BlankSheet) | Estado sem abas | sem teste | A migrar |
-| No celular uma coluna por vez; botão "‹ Notas" volta | Notes, NoteWorkspace | Gaveta de arquivos | sem teste | A migrar |
-| ATENÇÃO: em ≤640 px o DS esconde .ds-search, logo a busca da lista não aparece no celular | design/ui/components.css:246 | Modo Busca precisa ficar visível no celular | criar | Lacuna |
+| Busca "Buscar nas notas" com trecho, 250 ms, sem acento (20 resultados) | NoteList | Modo Busca da lateral | KurisuShell.test | Feito (F2): modo Busca, tecla / |
+| Contagem "Filtro · N notas" | NoteList | Cabeçalho do resultado | KurisuShell.test | Feito (F2): KurisuShell.test |
+| Alternar Só títulos / Com prévia (botão, preferência, paleta) | NoteList | Vistas de resultado (Todas, Fixadas, tags) | KurisuShell.test | Feito (F2): KurisuShell.test |
+| Item: fixada, título, ponto "não sincronizada", prévia, data relativa, pasta | NoteList | Vistas de resultado; ponto também na árvore | parcial | Feito (F2): lista; ponto também na árvore |
+| Lista limitada a 300 (índice a 500) | NoteList, KurisuShell | Árvore usa include_files (sem limite) | kurisuApi.test | Feito (F2): árvore com 10.000 (teste e navegador) |
+| Carregando, erro com tentar de novo, vazio com Nova nota, busca sem resultado | NoteList | Mesmos estados | KurisuShell.test | Feito (F2): + última árvore válida em falha de rede |
+| Sem nota aberta: folha em branco, Começar uma nota, Nota de hoje, dicas N e Ctrl+O | screens/Notes.tsx (BlankSheet) | Estado sem abas | sem teste | Feito (F2): + Ver os arquivos |
+| No celular uma coluna por vez; botão "‹ Notas" volta | Notes, NoteWorkspace | Gaveta de arquivos | sem teste | Feito (F2): "‹ Notas" abre a gaveta na mesma rolagem |
+| ATENÇÃO: em ≤640 px o DS esconde .ds-search, logo a busca da lista não aparece no celular | design/ui/components.css:246 | Modo Busca precisa ficar visível no celular | criar | Feito (F2): classe própria (.kr-find) |
 
 ## 4. Barra e ações da nota
 
@@ -74,7 +74,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Mais: Abrir o código no editor (nota de código) | NoteWorkspace (menuItems) | Mais | sem teste | A migrar |
 | Mais: IA resumir, sugerir links, tags, tarefas, flashcards | NoteWorkspace, AiDialog, SuggestCardsDialog | Painel Kurisu + Mais | AiDialogs.test | A migrar |
 | Mais: Ver no grafo; Ligar a um item (some se já ligada) | NoteWorkspace | Painel Conexões + Mais | EntityBar.test | A migrar |
-| Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Lacuna |
+| Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Desfazer feito (F2); menu Mais continua para a F3 |
 | Mais: Salvar como modelo | NoteWorkspace | Mais | sem teste; sem Desfazer (lacuna) | Lacuna |
 | Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | A migrar |
 | Mais: Mandar para a lixeira (confirma + Desfazer) | NoteWorkspace | Mais + menu do arquivo | sem teste | A migrar |

@@ -2,7 +2,7 @@
 // Com texto na busca, a lista vira o resultado da busca no servidor (com o trecho encontrado).
 
 import { useEffect, useState } from 'react'
-import { Button, EmptyState, ErrorState, Icon, IconButton, Input, LoadingState } from '../../../design'
+import { Button, EmptyState, ErrorState, Icon, IconButton, LoadingState } from '../../../design'
 import { fmtRelative } from '../../../design/core/format'
 import { localDay } from '../lib/dates'
 import { useKurisu } from '../context'
@@ -19,9 +19,13 @@ interface Props {
   onOpen: (id: string) => void
   /** Cabeçalho extra (ações da pasta, botão Voltar no celular). */
   head?: React.ReactNode
+  /** Sem o campo de busca (modo Tags do explorador). */
+  noSearch?: boolean
+  /** Campo de busca, para o explorador pôr o foco nele ao entrar no modo Busca. */
+  searchRef?: React.Ref<HTMLInputElement>
 }
 
-export function NoteList({ filter, selectedId, onOpen, head }: Props) {
+export function NoteList({ filter, selectedId, onOpen, head, noSearch, searchRef }: Props) {
   const k = useKurisu()
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -50,10 +54,14 @@ export function NoteList({ filter, selectedId, onOpen, head }: Props) {
     <section className="kr-list" aria-label="Notas" data-view={titles ? 'titles' : 'preview'} data-font={k.prefs.font}>
       <div className="kr-list-head">
         {head}
-        <label className="ds-search kr-search">
-          <Icon name="search" size={15} />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nas notas" aria-label="Buscar nas notas" />
-        </label>
+        {/* Campo próprio: o DS esconde todo `.ds-search` no celular (é a busca do topo), e a daqui precisa aparecer. */}
+        {!noSearch && (
+          <label className="kr-find">
+            <Icon name="search" size={15} />
+            <input ref={searchRef} type="text" enterKeyHint="search" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nas notas" aria-label="Buscar nas notas" />
+            {query && <IconButton icon="close" size={14} label="Limpar a busca" onClick={() => setQuery('')} />}
+          </label>
+        )}
         <div className="kr-list-bar">
           <p className="kr-list-count">{label} · {items.length} {items.length === 1 ? 'nota' : 'notas'}</p>
           <IconButton icon={k.prefs.listView === 'titles' ? 'page' : 'list'} size={16} label={toggleLabel} aria-pressed={k.prefs.listView === 'titles'}

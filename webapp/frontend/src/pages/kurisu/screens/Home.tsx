@@ -2,7 +2,7 @@
 
 import { codeNoteBody, drawingBody } from '../lib/newNotes'
 import { useState } from 'react'
-import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
+import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader, useShellSide } from '../../../design'
 import { fmtNumber, fmtRelative } from '../../../design/core/format'
 import { localDay } from '../lib/dates'
 import { useKurisu } from '../context'
@@ -14,6 +14,7 @@ import type { NoteSummary } from '../types'
 /** Tela inicial do Caderno: convite para continuar, notas fixadas e recentes. */
 export function Home() {
   const k = useKurisu()
+  const side = useShellSide()
   const [asking, setAsking] = useState(false)  // controla o diálogo "Perguntar às notas"
   const { state, retry } = useLoad(() => kurisuApi.home(k.prefs.space), [k.rev, k.listRev, k.prefs.space])
 
@@ -59,7 +60,7 @@ export function Home() {
       )}
       {recent.length > 1 && (
         <section aria-label="Recentes">
-          <SectionHeader title="Recentes" action={<Button size="sm" variant="ghost" onClick={() => k.goto('notes')}>Ver todas</Button>} />
+          <SectionHeader title="Recentes" action={<Button size="sm" variant="ghost" onClick={() => { k.pickFilter({ kind: 'all' }, 'search'); side.show() }}>Ver todas</Button>} />
           <NoteGrid notes={recent.slice(1)} />
         </section>
       )}

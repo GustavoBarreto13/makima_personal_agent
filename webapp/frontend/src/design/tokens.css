@@ -93,6 +93,11 @@
   --ds-code-function: oklch(0.46 0.13 245);
   --ds-code-type: oklch(0.46 0.1 195);
   --ds-code-operator: oklch(0.42 0.01 260);
+  --ds-note-coral: #ae394b;
+  --ds-note-peach: #9c4d17;
+  --ds-note-aqua: #00736d;
+  --ds-note-cyan: #006984;
+  --ds-note-lavender: #6747a2;
   --ds-r-xs: 7px;
   --ds-r-sm: 11px;
   --ds-r-md: 18px;
@@ -266,6 +271,11 @@
     --ds-code-function: oklch(0.8 0.1 245);
     --ds-code-type: oklch(0.8 0.09 195);
     --ds-code-operator: oklch(0.78 0.01 260);
+    --ds-note-coral: #ff9094;
+    --ds-note-peach: #ffb27d;
+    --ds-note-aqua: #62d8cc;
+    --ds-note-cyan: #62d4ef;
+    --ds-note-lavender: #c7b2fa;
     --ds-chart-1: oklch(0.74 0.14 262);
     --ds-chart-2: oklch(0.77 0.14 160);
     --ds-chart-3: oklch(0.78 0.14 60);
@@ -358,6 +368,11 @@
   --ds-code-function: oklch(0.8 0.1 245);
   --ds-code-type: oklch(0.8 0.09 195);
   --ds-code-operator: oklch(0.78 0.01 260);
+  --ds-note-coral: #ff9094;
+  --ds-note-peach: #ffb27d;
+  --ds-note-aqua: #62d8cc;
+  --ds-note-cyan: #62d4ef;
+  --ds-note-lavender: #c7b2fa;
   --ds-chart-1: oklch(0.74 0.14 262);
   --ds-chart-2: oklch(0.77 0.14 160);
   --ds-chart-3: oklch(0.78 0.14 60);
@@ -449,6 +464,11 @@
   --ds-code-function: oklch(0.46 0.13 245);
   --ds-code-type: oklch(0.46 0.1 195);
   --ds-code-operator: oklch(0.42 0.01 260);
+  --ds-note-coral: #ae394b;
+  --ds-note-peach: #9c4d17;
+  --ds-note-aqua: #00736d;
+  --ds-note-cyan: #006984;
+  --ds-note-lavender: #6747a2;
   --ds-chart-1: oklch(0.55 0.17 262);
   --ds-chart-2: oklch(0.58 0.15 160);
   --ds-chart-3: oklch(0.62 0.16 52);

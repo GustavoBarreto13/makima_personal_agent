@@ -279,6 +279,11 @@ export function runContrast() {
       add(`ink-1 sobre editor-bg-${c} (cor do fundo na nota)`, col('ink-1'), bg, 4.5)
       add(`editor-ink-${c} sobre editor-bg-${c}`, col(`editor-ink-${c}`), bg, 4.5)
     }
+    // tons das pastas (e dos títulos) do Caderno, spec 090: legíveis como texto sobre o papel e sobre a lateral
+    for (const c of ['coral', 'peach', 'aqua', 'cyan', 'lavender']) {
+      add(`note-${c} sobre card`, col(`note-${c}`), card, 4.5)
+      add(`note-${c} sobre paper-2 (lateral)`, col(`note-${c}`), col('paper-2'), 4.5)
+    }
     t.chart[theme].forEach((c, i) => add(`gráfico categórico ${i + 1} sobre card`, parseColor(c), card, 3))
     add('gráfico positivo sobre card', parseColor(t.chart.positive[theme]), card, 3)
     add('gráfico negativo sobre card', parseColor(t.chart.negative[theme]), card, 3)

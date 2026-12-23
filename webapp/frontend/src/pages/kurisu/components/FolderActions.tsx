@@ -8,6 +8,7 @@ import type { KurisuCtx } from '../context'
 import { kurisuApi } from '../kurisuApi'
 import { findNode, moveDrop, moveTargets, shiftDrop, type TreeKind } from '../lib/treeDnd'
 import { runDrop } from '../lib/treeOps'
+import { toastUndo } from '../lib/undo'
 import type { NoteSpace, SpaceChoice, TreeNode } from '../types'
 
 const SPACE_LABEL: Record<NoteSpace, string> = { personal: 'Pessoal', work: 'Trabalho' }
@@ -26,8 +27,9 @@ export function treeMenuItems(k: KurisuCtx, kind: TreeKind, path: string, onMove
   items.push({ id: 'move', label: 'Mover para…', onSelect: () => onMove(path) })
   const setSpace = async (space: NoteSpace | null) => {
     try {
-      await kurisuApi.setFolderSpace(path, space)
+      const r = await kurisuApi.setFolderSpace(path, space)
       k.reload()
+      if (r.undo_id) toastUndo(k, `Espaço da pasta: ${space ? SPACE_LABEL[space] : `herdado (${SPACE_LABEL[r.effective_space]})`}`, [r.undo_id])
     } catch (e) { toast(e instanceof Error && e.message ? e.message : 'Não foi possível mudar o espaço.', { tone: 'error' }) }
   }
   const inherited = node?.effective_space ?? 'personal'

@@ -21,10 +21,16 @@ import { FolderPickerDialog, newNoteTargets } from './components/FolderActions'
 import { SyncChip } from './components/SyncChip'
 import { SyncDialog } from './components/SyncDialog'
 import { SideNav } from './components/SideNav'
+import { Explorer } from './components/explorer/Explorer'
+import { UndoDialog } from './components/UndoDialog'
 import { AppearanceControls } from './components/Appearance'
-import { DEFAULT_PREFS, KurisuContext, migratePrefs, type KurisuCtx, type KurisuPrefs } from './context'
+import { DEFAULT_PREFS, KurisuContext, migratePrefs, type KurisuCtx, type KurisuPrefs, type OpenNoteHandle, type SideMode } from './context'
 import { kurisuApi } from './kurisuApi'
 import { sha256Hex } from './lib/hash'
+import { indexExplorer } from './lib/explorer'
+import { toastUndo } from './lib/undo'
+import { remapPath } from './lib/treeDnd'
+import { useExplorerTree } from './lib/useExplorerTree'
 import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
 import { NoteSaver, type Outcome } from './lib/saver'
 import { SyncProvider, useSync } from './lib/SyncProvider'
@@ -96,7 +102,14 @@ function KurisuApp() {
   // Com Trabalho ativo, nota nova na raiz cairia em Pessoal (a raiz é sempre Pessoal): pergunta a pasta antes.
   const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string; body?: string } | null>(null)
 
-  // O filtro da lista sobrevive a abrir uma nota (a URL da nota não carrega o filtro).
+  const [undoOpen, setUndoOpen] = useState(false) // lista de ações recentes aberta?
+  const [menuOpen, setMenuOpen] = useState(false) // navegação do cabeçalho Kurisu aberta?
+  const [mode, setMode] = useState<SideMode>('files') // modo da lateral
+  const [dest, setDest] = useState<string | null>(null) // pasta clicada por último (destino da nota nova)
+
+  // O filtro da lista sobrevive a abrir uma nota (a URL da nota não carrega o filtro). `picked` só avisa o React de que
+  // o filtro mudou com a nota aberta: nesse caso a URL continua a mesma.
+  const [picked, setPicked] = useState(0)
   const lastFilter = useRef<NoteFilter>(ALL)
   // Devolve ao abrir uma nota o filtro que a lista tinha antes.
   const adopt = useCallback((r: Route): Route => {
@@ -106,7 +119,8 @@ function KurisuApp() {
   }, [])
   // Rota atual, lida da URL limpa (/kurisu/nota/<id>, /kurisu/notas/pasta/…); a tela reage a cada mudança.
   const { sub, goto: gotoSub } = useShellRoute('/kurisu')
-  const route = useMemo<Route>(() => adopt(routeFromHash(sub)), [adopt, sub])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `picked` relê o filtro guardado na ref
+  const route = useMemo<Route>(() => adopt(routeFromHash(sub)), [adopt, sub, picked])
 
   // Recarrega tudo (árvore, índice e telas).
   const reload = useCallback(() => setRev((n) => n + 1), [])
@@ -119,10 +133,15 @@ function KurisuApp() {
   // Abre o painel de sincronização.
   const openSync = useCallback(() => setSyncOpen(true), [])
 
-  // Árvore de pastas/tags (da barra lateral) e índice de até 500 notas (para [[links]] e o seletor Ctrl+O).
-  const { state: treeState, retry: retryTree } = useLoad(() => kurisuApi.tree(prefs.space), [rev, listRev, prefs.space])
+  // Árvore completa do explorador. Não recarrega a cada gravação de texto (`listRev`): só em mudança de estrutura.
+  // As tags dependem do texto: entrar no modo Tags depois de escrever busca a árvore de novo.
+  const [tagRev, setTagRev] = useState(0)
+  useEffect(() => { if (mode === 'tags') setTagRev(listRev) }, [mode, listRev])
+  const { tree, failed: treeFailed, status: treeState, retry: retryTree } = useExplorerTree(prefs.space, rev + tagRev)
+  const explorer = useMemo(() => indexExplorer(tree?.folders ?? [], tree?.files ?? []), [tree])
+  // Servidor sem a lista de arquivos: um explorador vazio pareceria perda de notas, então vale a navegação de antes.
+  const legacyNav = !!tree && !tree.files
   const { state: indexState } = useLoad(() => kurisuApi.list(ALL, 500).then((r) => r.items), [rev, listRev])
-  const tree = treeState.status === 'ok' ? treeState.data : null
   const index = indexState.status === 'ok' ? indexState.data : NO_INDEX
 
   // Escritas que saíram da fila offline mudaram o servidor: recarrega.
@@ -135,9 +154,44 @@ function KurisuApp() {
     window.scrollTo?.({ top: 0 })
   }, [adopt, gotoSub])
 
+  // Filtro da lateral. Com nota aberta, ela continua aberta (e editável): só a lista muda.
+  const pickFilter = useCallback((filter: NoteFilter, to: SideMode) => {
+    setMode(to)
+    if (route.noteId && route.view === 'notes') { lastFilter.current = filter; setPicked((n) => n + 1) }
+    else if (filter.kind === 'all' && route.view !== 'notes') { lastFilter.current = filter; gotoSub(hashFor({ view: 'notes', filter })) }
+    else goto({ view: 'notes', filter })
+  }, [route, goto, gotoSub])
+  // Chegar por URL a uma pasta, tag ou filtro põe a lateral no modo que mostra aquilo.
+  useEffect(() => {
+    const r = routeFromHash(sub)
+    if (r.view !== 'notes' || r.noteId) { if (r.noteId) setDest(null); return }
+    const { filter } = r
+    if (filter.kind === 'folder') { setDest(filter.path); setMode((m) => (m === 'search' ? m : 'files')) }
+    else if (filter.kind === 'root') { setDest(''); setMode('search') }
+    else if (filter.kind === 'pinned') setMode('search')
+    else if (filter.kind !== 'all') setMode('tags')
+  }, [sub])
+
+  const openNoteRef = useRef<OpenNoteHandle | null>(null)
+  // Toda mudança de organização passa por aqui: rascunho gravado antes, nota aberta e árvore atualizadas depois.
+  const restructure = useCallback(async <T,>(op: () => Promise<T>, opts?: { refresh?: boolean }): Promise<T> => {
+    await openNoteRef.current?.flush()
+    const result = await op()
+    // Se a nota aberta não puder ser relida (sem rede, ou foi para a lixeira), a mudança em si já deu certo.
+    if (opts?.refresh !== false) await openNoteRef.current?.refresh().catch(() => undefined)
+    reload()
+    return result
+  }, [reload])
+  const remapExpanded = useCallback((from: string, to: string) => {
+    setPrefs({ expanded: prefs.expanded.map((p) => remapPath(p, from, to)) })
+    setDest((d) => (d === null ? d : remapPath(d, from, to)))
+  }, [prefs.expanded, setPrefs])
+  const openUndo = useCallback(() => setUndoOpen(true), [])
+
   // Trocar de espaço: o filtro de pasta/tag que sobrou de outro espaço esvaziaria a lista, então volta a "todas".
   const changeSpace = useCallback((space: SpaceChoice) => {
     setPrefs({ space })
+    setDest(null)
     const f = route.filter
     if (route.view === 'notes' && !route.noteId && (f.kind === 'folder' || f.kind === 'tag' || (f.kind === 'root' && space === 'work'))) goto({ view: 'notes', filter: ALL })
   }, [setPrefs, route, goto])
@@ -175,19 +229,22 @@ function KurisuApp() {
   // Cria uma nota (pergunta a pasta quando o espaço é Trabalho e não há pasta) e a abre.
   const newNote = useCallback(async (opts?: { folder?: string; title?: string; template?: string; body?: string }): Promise<string | null> => {
     const filter = lastFilter.current
-    const folder = opts?.folder ?? (filter.kind === 'folder' ? filter.path : '')
+    // Onde nasce: pasta pedida → pasta clicada → pasta da nota aberta → filtro de pasta → raiz.
+    const here = route.noteId ? explorer.byId.get(route.noteId)?.folder : undefined
+    const folder = opts?.folder ?? dest ?? here ?? (filter.kind === 'folder' ? filter.path : '')
     if (!folder && prefs.space === 'work') { setFolderAsk({ title: opts?.title, template: opts?.template, body: opts?.body }); return null }
     try {
       const r = await kurisuApi.create({ title: opts?.title, folder, template: opts?.template, body: opts?.body })
       justCreated.current = r.note.id
       reload()
       goto({ view: 'notes', filter, noteId: r.note.id })
+      if (r.undo_id) toastUndo({ restructure }, 'Nota criada', [r.undo_id])
       return r.note.id
     } catch (e) {
       toast(e instanceof Error && e.message ? e.message : 'Não foi possível criar a nota. Confira a conexão.', { tone: 'error' })
       return null
     }
-  }, [goto, reload, prefs.space])
+  }, [goto, reload, prefs.space, dest, explorer, route.noteId, restructure])
 
   // Abre (criando se preciso) a nota do dia.
   const openDaily = useCallback(async () => {
@@ -216,10 +273,11 @@ function KurisuApp() {
 
   // Contexto compartilhado com todas as telas do Caderno; useMemo evita recriá-lo (e re-renderizar tudo) sem necessidade.
   const ctx = useMemo<KurisuCtx>(() => ({
-    rev, listRev, reload, today, route, goto, openNote, tree, treeState: treeState.status, retryTree, index, newNote, saver,
+    rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, setMode, pickFilter, dest, setDest,
+    restructure, openNoteRef, remapExpanded, openUndo, index, newNote, saver,
     justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
     zen: immersive, setZen,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState.status, retryTree, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 
   // Menu lateral: cada item tem atalho de teclado (key) e contadores vindos da árvore.
   const nav: NavGroup[] = [{
@@ -248,13 +306,20 @@ function KurisuApp() {
   }
   // "Hoje" não é uma tela: abre (ou cria) a nota do dia; os outros itens trocam de tela.
   const onNavigate = (id: string) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }
+  // A lateral do Caderno é o explorador; a barra comum do shell só volta com servidor antigo.
+  const side = legacyNav ? undefined : {
+    label: 'Explorador do Caderno', collapsed: prefs.sideHidden, onCollapsedChange: (sideHidden: boolean) => setPrefs({ sideHidden }), width: prefs.sideWidth,
+    onMore: () => setMenuOpen(true),
+    content: <Explorer spaces={SPACE_OPTIONS} onSpace={changeSpace} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />,
+  }
 
   return (
     <KurisuContext.Provider value={ctx}>
       <AppShell
         agent={{ id: 'kurisu', name: AGENT.name, subtitle: 'Caderno · Conhecimento', portrait: AGENT.portrait }}
         nav={nav}
-        navSlot={<SideNav nav={nav} onNavigate={onNavigate} />}
+        navSlot={legacyNav ? <SideNav nav={nav} onNavigate={onNavigate} /> : undefined}
+        side={side}
         active={route.view}
         onNavigate={onNavigate}
         mobileTabs={['home', 'notes', 'cards']}
@@ -296,7 +361,9 @@ function KurisuApp() {
           { id: 'kurisu.cardStats', label: 'Estatísticas dos cards', icon: 'stats', keywords: 'flashcard retenção revisões futuras maturidade', run: () => goto({ view: 'cards', filter: ALL, cardsPage: 'estatisticas' }) },
           { id: 'kurisu.cardCare', label: 'Verificar coleção de cards', icon: 'check', keywords: 'flashcard manutenção banco mídia órfã limpar check database', run: () => goto({ view: 'cards', filter: ALL, cardsPage: 'manutencao' }) },
           { id: 'kurisu.proposals', label: 'Propostas da Kurisu', icon: 'insight', keywords: 'flashcard melhoria sugestão aprovar rejeitar lote', run: () => goto({ view: 'cards', filter: ALL, proposals: true }) },
-          { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => goto({ view: 'notes', filter: ALL }) },
+          { id: 'kurisu.notes', label: 'Ver todas as notas', icon: 'journal', keywords: 'pastas tags lista', run: () => pickFilter(ALL, 'search') },
+          { id: 'kurisu.undo', label: 'Desfazer ações recentes…', icon: 'undo', keywords: 'voltar atrás histórico mover renomear apagar', run: openUndo },
+          { id: 'kurisu.side', label: prefs.sideHidden ? 'Mostrar o explorador' : 'Ocultar o explorador', icon: 'side-open', keywords: 'lateral arquivos painel', run: () => setPrefs({ sideHidden: !prefs.sideHidden }) },
         ]}
         preferences={
           <>
@@ -319,17 +386,23 @@ function KurisuApp() {
       >
         {SCREENS[route.view]()}
         {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} onOpenNote={openNote} />}
+        {undoOpen && <UndoDialog onClose={() => setUndoOpen(false)} />}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}
         {folderDialog && (
           <NameDialog title="Nova pasta" label="Nome da pasta" hint="Use / para criar uma subpasta (Faculdade/Cálculo)." initial={folderDialog.initial} confirmLabel="Criar"
             onClose={() => setFolderDialog(null)}
             onSubmit={async (path) => {
               const clean = path.replace(/^\/+|\/+$/g, '')
-              await kurisuApi.createFolder(path)
+              const made = await kurisuApi.createFolder(path)
+              const ids = [made.undo_id]
               // Pasta nova na raiz com Trabalho ativo nasceria Pessoal e sumiria da tela: já nasce em Trabalho.
-              if (prefs.space === 'work' && clean && !clean.includes('/')) await kurisuApi.setFolderSpace(clean, 'work')
+              if (prefs.space === 'work' && clean && !clean.includes('/')) ids.push((await kurisuApi.setFolderSpace(clean, 'work')).undo_id)
               reload()
-              goto({ view: 'notes', filter: { kind: 'folder', path: clean } })
+              toastUndo({ restructure }, 'Pasta criada', ids)
+              // Mostra a pasta nova na árvore sem fechar a nota aberta.
+              const above = clean.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))
+              if (legacyNav) goto({ view: 'notes', filter: { kind: 'folder', path: clean } })
+              else { setPrefs({ expanded: [...new Set([...prefs.expanded, ...above])] }); setDest(clean); setMode('files') }
             }} />
         )}
         {folderAsk && (

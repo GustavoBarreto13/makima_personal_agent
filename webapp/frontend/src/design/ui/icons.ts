@@ -15,6 +15,7 @@ import {
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
   GripVertical, Heading2, Hourglass, Italic, Lightbulb, ListOrdered, ListTodo, ListTree, Lock, LockOpen, Notebook, PanelRight, Pin, Quote, Sunset,
   Table, TreePine, AlarmClock, Maximize2, Minimize2, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, GalleryVerticalEnd, Volume2, PenLine, FileInput, type LucideIcon,
+  ChevronsDownUp, FilePlus2, NotebookPen, PanelLeft, PanelLeftClose, Tags,
 } from 'lucide-react'
 
 export const ICONS = {
@@ -67,6 +68,9 @@ export const ICONS = {
   cake: Cake, video: Video, merge: GitMerge,
   // nutrição (Maomao, spec 084): foto do prato, água/hidratação e peso
   camera: Camera, water: Droplets, weight: Scale,
+  // explorador do Caderno (Kurisu, spec 090): marca, nova nota, modos da lateral e abrir/ocultar a lateral
+  notebook: NotebookPen, 'note-add': FilePlus2, files: Files, tags: Tags, 'collapse-all': ChevronsDownUp,
+  'side-open': PanelLeft, 'side-close': PanelLeftClose,
 } as const satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof ICONS

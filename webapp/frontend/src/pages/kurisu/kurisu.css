@@ -70,6 +70,15 @@
 /* barra em ícones (largura média): a árvore aninhada não cabe, ficam só as seções do topo */
 @container ds-frame (min-width: 640px) and (max-width: 899px) { .kr-sn-tree { display: none; } }
 
+/* sem coluna do meio: a nota ocupa tudo o que a lateral deixa (a lista só existe na navegação de servidor antigo) */
+.kr-notes[data-nav="explorer"], .kr-notes[data-nav="explorer"][data-focus="true"] { grid-template-columns: minmax(0, 1fr); }
+/* busca da lista: classe própria porque o DS esconde `.ds-search` no celular */
+.kr-find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 10px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-xs); background: var(--ds-card); color: var(--ds-ink-3); }
+.kr-find:focus-within { border-color: var(--ds-accent); }
+.ds-frame .kr-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ds-ink-1); font-size: 13px; }
+.kr-find .ds-iconbtn { width: 24px; height: 24px; }
+@container ds-frame (max-width: 639px) { .kr-find { height: 44px; } .ds-frame .kr-find input { font-size: 16px; } }
+
 /* lista de notas */
 /* a coluna é um trecho mais fundo da mesa, sem divisória dura: a separação vem do tom */
 .kr-col-list { min-width: 0; min-height: 0; background: var(--ds-paper-2); }
@@ -320,7 +329,7 @@
 @container kr-notes (max-width: 899px) {
   .kr-notes, .kr-notes[data-focus="true"] { grid-template-columns: minmax(0, 1fr); }
   .kr-notes:not([data-pane="list"]) .kr-col-list,
-  .kr-notes:not([data-pane="note"]) .kr-col-note { display: none; }
+  .kr-notes[data-nav="list"]:not([data-pane="note"]) .kr-col-note { display: none; }
   .kr-notes[data-focus="true"] .kr-col-list { visibility: visible; }
   .kr-col-list { border-right: 0; }
   .kr-back { display: inline-flex; }
@@ -534,3 +543,6 @@
   .kr-graph-page.is-full .kr-graph-workspace.has-settings { grid-template-rows:auto minmax(380px,1fr); min-height:auto; }
   .kr-graph-page.is-full .kr-graph-frame { grid-template-rows:minmax(380px,1fr) auto; }
 }
+
+/* com o explorador ao lado (≥ 640 px) o botão "‹ Notas" sobra; no celular ele abre a gaveta de arquivos */
+@container ds-frame (min-width: 640px) { .kr-notes[data-nav="explorer"] .kr-back { display: none; } }

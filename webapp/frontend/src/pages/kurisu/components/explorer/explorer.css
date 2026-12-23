@@ -1,0 +1,106 @@
+/* Explorador do Caderno (spec 090, visual.md §2 e §3). Só tokens --ds-*; os tons das pastas são --ds-note-*. */
+.kr-x { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--ds-paper-2); font-size: 13px; color: var(--ds-ink-1); }
+.kr-x-head { display: flex; align-items: center; gap: 1px; flex: none; height: 48px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--ds-line); background: linear-gradient(120deg, var(--ds-accent-tint), transparent); }
+.kr-x-head .ds-iconbtn { width: 30px; height: 30px; color: var(--ds-ink-3); }
+.kr-x-head .ds-iconbtn:hover { color: var(--ds-ink-1); }
+.kr-x-brand { display: flex; align-items: center; gap: 7px; min-width: 0; height: 32px; margin-inline-end: auto; padding: 0 6px 0 0; border: 0; border-radius: var(--ds-r-xs); background: none; color: var(--ds-ink-3); cursor: pointer; }
+.kr-x-brand strong { overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--ds-ink-1); }
+.kr-x-brand > svg:first-child { color: var(--ds-note-cyan); }
+.kr-x-brand > svg:last-child { transition: transform var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-brand[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.kr-x-new { display: inline-flex; }
+.kr-x-new .kr-menu .ds-iconbtn { width: 18px; }
+.kr-x-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+/* navegação do cabeçalho: cobre o corpo da lateral, que segue montado (e com a rolagem) embaixo */
+.kr-x-menu { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 8px; overflow: auto; background: var(--ds-paper-2); animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-menu nav { display: flex; flex-direction: column; gap: 1px; }
+.ds-frame .kr-x-nav { justify-content: flex-start; gap: 9px; width: 100%; min-height: 34px; height: auto; padding: 0 10px; }
+.ds-frame .kr-x-nav[data-sub] { padding-inline-start: 34px; }
+.kr-x-nav .ds-cnt { display: inline; }
+.kr-x-menu-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--ds-line); }
+.ds-frame .kr-x-menu .ds-bt { display: flex; }
+.ds-frame .kr-x-menu .ds-foot-row { flex-direction: row; }
+
+.kr-x-modes { display: flex; flex: none; justify-content: space-between; gap: 4px; padding: 8px 10px; }
+.kr-x-modes button { display: flex; flex: auto; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--ds-r-xs); background: none; color: var(--ds-ink-3); font-size: 12px; cursor: pointer; transition: background-color var(--ds-dur-quick) var(--ds-ease-out), color var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-modes button:hover { background: var(--ds-card-2); color: var(--ds-ink-1); }
+.kr-x-modes button[aria-selected="true"] { background: color-mix(in oklab, var(--ds-note-cyan) 16%, transparent); color: var(--ds-note-cyan); font-weight: 600; }
+
+/* os três modos ficam empilhados: esconder por visibility guarda a rolagem de cada um */
+.kr-x-panes { position: relative; flex: 1; min-height: 0; }
+.kr-x-pane { position: absolute; inset: 0; display: flex; flex-direction: column; visibility: hidden; }
+.kr-x-pane[data-on] { visibility: visible; }
+.kr-x-scroll { flex: 1; min-height: 0; padding: 2px 7px 20px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ds-line) transparent; outline: 0; }
+.kr-x-canvas { position: relative; }
+.kr-x-rule { position: absolute; inset-inline: 0; height: 1px; background: var(--ds-line); }
+
+.kr-x-row { position: absolute; inset: 0 0 auto calc(var(--d) * 13px); display: flex; align-items: center; gap: 5px; padding: 0 5px; border-radius: 5px; color: var(--ds-ink-1); white-space: nowrap; cursor: pointer; user-select: none; -webkit-touch-callout: none; touch-action: pan-y;
+  /* abrir ou fechar uma pasta desliza as linhas de baixo; as novas surgem com um leve fade */
+  transition: transform var(--ds-dur-quick) var(--ds-ease-out); animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-row[data-tone="coral"] { --tone: var(--ds-note-coral); }
+.kr-x-row[data-tone="peach"] { --tone: var(--ds-note-peach); }
+.kr-x-row[data-tone="aqua"] { --tone: var(--ds-note-aqua); }
+.kr-x-row[data-tone="cyan"] { --tone: var(--ds-note-cyan); }
+.kr-x-row[data-tone="lavender"] { --tone: var(--ds-note-lavender); }
+.kr-x-row:hover { background: color-mix(in oklab, var(--ds-ink-1) 7%, transparent); }
+.kr-x-row[aria-selected="true"] { background: color-mix(in oklab, var(--ds-note-cyan) 16%, transparent); color: var(--ds-note-cyan); font-weight: 600; }
+.kr-x-row[data-kind="folder"][aria-selected="true"] { background: color-mix(in oklab, var(--ds-ink-1) 7%, transparent); color: inherit; }
+.kr-x-scroll:focus-visible .kr-x-row[data-active] { outline: 2px solid var(--ds-note-cyan); outline-offset: -2px; }
+.kr-x-row[data-moving] { opacity: 0.45; }
+.kr-x-row[data-drop="child"] { background: var(--ds-accent-tint); outline: 1px dashed var(--ds-accent); outline-offset: -1px; }
+.kr-x-row[data-drop="before"]::before, .kr-x-row[data-drop="after"]::after { content: ''; position: absolute; inset-inline: 5px 4px; height: 2px; border-radius: 2px; background: var(--ds-accent); }
+.kr-x-row[data-drop="before"]::before { top: -1px; }
+.kr-x-row[data-drop="after"]::after { bottom: -1px; }
+/* guias: um traço de 1 px por nível acima, no tom da pasta raiz suavizado sobre o divisor */
+.kr-x-guides { position: absolute; inset-block: 0; left: calc(11px - var(--d) * 13px); width: calc(var(--d) * 13px); pointer-events: none; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--ds-line)) 24%, var(--ds-line)) 0 1px, transparent 1px 13px); }
+.kr-x-caret { display: inline-grid; place-items: center; flex: none; width: 14px; height: 100%; color: var(--ds-ink-3); }
+.kr-x-icon { flex: none; color: var(--ds-ink-3); }
+.kr-x-row[data-kind="folder"] .kr-x-icon { color: var(--tone); fill: color-mix(in srgb, var(--tone) 14%, transparent); }
+.kr-x-row[data-kind="favorite"] .kr-x-icon { color: var(--ds-note-peach); fill: color-mix(in srgb, var(--ds-note-peach) 26%, transparent); }
+.kr-x-row[data-kind="file"][aria-selected="true"] .kr-x-icon { color: inherit; }
+.kr-x-row[data-kind="favorites"] { color: var(--ds-ink-3); font-size: 12px; font-weight: 600; }
+.kr-x-row[data-kind="favorite"] { left: 0; }
+.kr-x-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.kr-x-hash { flex: none; width: 15px; color: var(--ds-ink-4); font-weight: 600; text-align: center; }
+.kr-x-count { flex: none; color: var(--ds-ink-3); font-size: var(--ds-text-xs); font-variant-numeric: tabular-nums; }
+.kr-x-space { display: inline-grid; flex: none; color: var(--ds-ink-4); }
+.kr-x-more { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--ds-r-xs); background: none; color: var(--ds-ink-3); cursor: pointer; }
+.kr-x-more:hover { background: var(--ds-card-2); color: var(--ds-ink-1); }
+/* com mouse o "…" só ocupa lugar quando a linha está em uso: o nome aproveita a largura toda */
+@media (hover: hover) and (pointer: fine) { .kr-x-row:not(:hover, [data-active]) .kr-x-more { display: none; } }
+@media (pointer: coarse) { .kr-x-more { width: 36px; height: 44px; } }
+
+.kr-x-untagged { display: flex; align-items: center; gap: 5px; flex: none; min-height: 28px; margin: 0 7px 4px; padding: 0 12px 0 24px; border: 0; border-radius: 5px; background: none; color: var(--ds-ink-2); font-size: 13px; cursor: pointer; }
+.kr-x-untagged:hover { background: color-mix(in oklab, var(--ds-ink-1) 7%, transparent); }
+.kr-x-empty, .kr-x-stale { margin: 0; padding: 8px 14px; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kr-x-stale { background: var(--ds-warn-tint); color: var(--ds-ink-1); }
+.kr-x-empty button, .kr-x-stale button { padding: 0; border: 0; background: none; color: var(--ds-accent-deep); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.kr-x-foot { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 34px; padding: 0 12px; border-top: 1px solid var(--ds-line); color: var(--ds-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.kr-x-grip { position: absolute; inset-block: 0; right: -4px; z-index: 3; width: 8px; cursor: col-resize; touch-action: none; outline: 0; }
+.kr-x-grip::after { content: ''; position: absolute; inset-block: 0; left: 3px; width: 2px; background: var(--ds-accent); opacity: 0; transition: opacity var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-grip:hover::after, .kr-x-grip:focus-visible::after, [data-ds-resizing] .kr-x-grip::after { opacity: 1; }
+.kr-x-ctx { position: fixed; z-index: var(--ds-z-popover); width: 0; height: 0; }
+.kr-x-ghost { position: fixed; z-index: var(--ds-z-popover); max-width: 220px; padding: 5px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--ds-r-xs); background: var(--ds-card); box-shadow: var(--ds-shadow-lg); color: var(--ds-ink-3); font-size: 12px; pointer-events: none; }
+.kr-x-ghost[data-ok] { color: var(--ds-ink-1); }
+
+/* a lista de resultados dentro da lateral: mais densa que a antiga coluna */
+.kr-x .kr-list { flex: 1; }
+.kr-x .kr-list-head { padding: 0 10px 6px; gap: 4px; align-items: stretch; }
+.kr-x .kr-list-head > .ds-btn { align-self: flex-start; }
+.kr-x .kr-note { padding: 8px; border-radius: 5px; }
+.kr-x .kr-note[aria-current="true"] { background: color-mix(in oklab, var(--ds-note-cyan) 16%, transparent); box-shadow: none; }
+
+.kr-undo { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.kr-undo li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--ds-line-2); overflow-wrap: anywhere; }
+.kr-undo small { display: block; color: var(--ds-ink-3); font-size: var(--ds-text-xs); }
+
+@container ds-frame (max-width: 639px) {
+  .kr-x-head .ds-iconbtn, .kr-x-brand { height: 44px; }
+  .kr-x-head .ds-iconbtn { width: 40px; }
+  .kr-x-new .kr-menu .ds-iconbtn { width: 28px; }
+  .kr-x-modes button, .kr-x-untagged, .ds-frame .kr-x-nav { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .kr-x-row, .kr-x-menu { animation: none; transition: none; } }
+[data-ds-motion="off"] :is(.kr-x-row, .kr-x-menu) { animation: none; transition: none; }

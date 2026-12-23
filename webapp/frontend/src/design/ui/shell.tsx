@@ -277,6 +277,40 @@ export interface NavGroup {
   items: NavEntry[]
 }
 
+/**
+ * Barra lateral inteira desenhada pela tela (ex.: o explorador de arquivos do Caderno). O shell continua dono da gaveta
+ * do celular, do foco preso nela, dos atalhos e da paleta; a tela passa a dever ao usuário o acesso às seções, à troca
+ * de agente, ao tema e às preferências (`useShellSide().openPreferences`).
+ */
+export interface ShellSide {
+  content: ReactNode
+  /** Nome da região para leitores de tela. */
+  label: string
+  /** Oculta a lateral no computador e no tablet; o botão de menu do topo aparece para trazê-la de volta. */
+  collapsed: boolean
+  onCollapsedChange: (collapsed: boolean) => void
+  /** Largura escolhida em px. `null` = automática. O CSS limita pelo espaço disponível sem perder o valor escolhido. */
+  width: number | null
+  /** Tocaram em "Mais" na barra de baixo do celular (além de abrir a gaveta). */
+  onMore?: () => void
+}
+
+/** Controle da lateral para quem está dentro do AppShell: mostrar, esconder e abrir as preferências. */
+export interface ShellSideControl {
+  isPhone: boolean
+  /** A lateral está à vista agora (gaveta aberta no celular, ou não recolhida nas telas maiores)? */
+  open: boolean
+  show: () => void
+  hide: () => void
+  /** Fecha só a gaveta do celular; nas telas maiores a lateral fica onde está. */
+  closeDrawer: () => void
+  openPreferences: () => void
+}
+const NO_SIDE: ShellSideControl = { isPhone: false, open: true, show: () => {}, hide: () => {}, closeDrawer: () => {}, openPreferences: () => {} }
+const ShellSideContext = createContext<ShellSideControl>(NO_SIDE)
+// Lê o controle da lateral; fora de um AppShell devolve ações vazias.
+export const useShellSide = (): ShellSideControl => useContext(ShellSideContext)
+
 // Propriedades do AppShell (a moldura de toda página).
 export interface AppShellProps {
   agent: AgentIdentity
@@ -308,6 +342,8 @@ export interface AppShellProps {
   topbarExtra?: ReactNode
   /** Substitui a lista de navegação da barra lateral (o `nav` segue valendo para paleta, atalhos e abas do celular). */
   navSlot?: ReactNode
+  /** Substitui a barra lateral INTEIRA (marca, botão primário, navegação e rodapé). Ver `ShellSide`. */
+  side?: ShellSide
   /**
    * Modo imersivo ("zen"): esconde a barra lateral, o topo, a barra de baixo e o botão flutuante do celular,
    * deixando só o conteúdo. Quem liga e desliga é a tela (ex.: Ctrl+\ no Caderno); a tela também oferece um
@@ -320,7 +356,7 @@ export interface AppShellProps {
 /** Moldura padrão das páginas: barra lateral, topo, paleta Ctrl+K, atalhos, preferências e gaveta no celular. */
 export function AppShell({
   agent, nav, active, onNavigate, primary, title, subtitle, search, onGoAgent, preferences, commands = [], art, artValue,
-  embedded, extraAgents, mobileTabs, topbarExtra, navSlot, immersive = false, children,
+  embedded, extraAgents, mobileTabs, topbarExtra, navSlot, side, immersive = false, children,
 }: AppShellProps) {
   const globalExtra = useContext(ShellExtrasContext)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -381,12 +417,23 @@ export function AppShell({
   const tabs = (mobileTabs ?? entries.slice(0, 3).map((e) => e.id)).map((id) => entries.find((e) => e.id === id)).filter((e): e is NavEntry => !!e)
   const accentStyle = { ...(agent.hue !== undefined ? { '--ds-accent-h': agent.hue } : {}), ...(agent.chroma !== undefined ? { '--ds-accent-c': agent.chroma } : {}) } as CSSProperties
   // A barra lateral fica fora do alcance (leitor de tela e Tab) quando está fechada no celular ou no modo imersivo.
-  const sideHidden = (isPhone && !drawer) || immersive
+  const collapsed = !isPhone && !!side?.collapsed
+  const sideHidden = (isPhone && !drawer) || immersive || collapsed
+  // Mostrar/esconder a lateral: no celular é a gaveta; nas telas maiores é o "recolhida" que a tela guarda.
+  const setCollapsed = side?.onCollapsedChange
+  const sideControl = useMemo<ShellSideControl>(() => ({
+    isPhone, open: !sideHidden,
+    show: () => { if (isPhone) setDrawer(true); else setCollapsed?.(false) },
+    hide: () => { if (isPhone) setDrawer(false); else setCollapsed?.(true) },
+    closeDrawer: () => setDrawer(false),
+    openPreferences: () => { setDrawer(false); setPrefsOpen(true) },
+  }), [isPhone, sideHidden, setCollapsed])
   // "Mais" fica marcada quando a seção atual não está em nenhuma das abas de baixo (só na gaveta).
   const moreActive = !tabs.some((t) => t.id === active)
 
   return (
     <AgentContext.Provider value={agent}>
+      <ShellSideContext.Provider value={sideControl}>
       <div ref={frameRef} className={cx('ds-frame', embedded && 'ds-embedded')} data-agent={agent.id} data-ds-density={appearance.density} data-ds-width={appearance.width === 'full' ? 'full' : undefined} style={accentStyle}>
         <div
           ref={setAppEl}
@@ -395,11 +442,14 @@ export function AppShell({
           data-ds-motion={appearance.reduceMotion ? 'off' : undefined}
           // Modo imersivo: o CSS (components.css) esconde as barras com uma transição suave.
           data-ds-immersive={immersive ? 'true' : undefined}
+          data-ds-side={side ? (collapsed ? 'collapsed' : 'open') : undefined}
+          style={side?.width ? { '--ds-side-w': `${side.width}px` } as CSSProperties : undefined}
         >
           <OverlayRootContext.Provider value={appEl}>
             <a className="ds-skip" href="#ds-content">Pular para o conteúdo</a>
 
-            <aside ref={sideRef} className="ds-side" id="ds-side" aria-label={`Menu do ${agent.name}`} aria-hidden={sideHidden || undefined} inert={sideHidden}>
+            <aside ref={sideRef} className="ds-side" id="ds-side" aria-label={side?.label ?? `Menu do ${agent.name}`} aria-hidden={sideHidden || undefined} inert={sideHidden}>
+              {side ? side.content : <>
               {isPhone && (
                 // No celular, "Voltar à Makima" e "Trocar de agente" ficam no topo da gaveta (no rodapé exigiam rolar a lista toda).
                 <div className="ds-back-row ds-back-top">
@@ -445,13 +495,14 @@ export function AppShell({
                   <IconButton icon="prefs" label="Preferências" onClick={() => setPrefsOpen(true)} />
                 </div>
               </div>
+              </>}
             </aside>
             {isPhone && drawer && <div className="ds-scrim-d" onClick={() => setDrawer(false)} />}
 
             <div className="ds-main">
               {/* No modo imersivo o topo some da tela; `inert` tira os botões dele do Tab enquanto isso. */}
               <header className="ds-topbar" inert={immersive}>
-                <IconButton className="ds-menu-btn" icon="menu" label="Abrir menu" size={20} aria-expanded={drawer} aria-controls="ds-side" onClick={() => setDrawer(true)} />
+                <IconButton className="ds-menu-btn" icon="menu" label="Abrir menu" size={20} aria-expanded={!sideHidden} aria-controls="ds-side" onClick={sideControl.show} />
                 <div className="ds-tt">
                   <h1>{title}</h1>
                   {subtitle && <span className="ds-mono">{subtitle}</span>}
@@ -488,7 +539,7 @@ export function AppShell({
                     <span className="ds-bn-ic"><Icon name={n.icon} size={22} />{typeof n.count === 'number' && <Badge count={n.count} className="ds-bn-badge" />}</span>{n.label}
                   </button>
                 ))}
-                <button type="button" aria-expanded={drawer} aria-controls="ds-side" aria-current={moreActive ? 'page' : undefined} onClick={() => setDrawer(true)}><Icon name="menu" size={22} />Mais</button>
+                <button type="button" aria-expanded={drawer} aria-controls="ds-side" aria-current={moreActive ? 'page' : undefined} onClick={() => { setDrawer(true); side?.onMore?.() }}><Icon name="menu" size={22} />Mais</button>
               </nav>
               <button type="button" className="ds-fab" aria-label={primary.label} onClick={primary.onClick} inert={immersive}><Icon name={primary.icon ?? 'add'} size={26} /></button>
             </div>
@@ -502,6 +553,7 @@ export function AppShell({
           </OverlayRootContext.Provider>
         </div>
       </div>
+      </ShellSideContext.Provider>
     </AgentContext.Provider>
   )
 }

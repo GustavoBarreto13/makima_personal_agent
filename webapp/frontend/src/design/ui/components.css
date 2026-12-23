@@ -533,3 +533,18 @@
   .ds-app[data-ds-immersive] .ds-fab{transform:translateY(24px);opacity:0;pointer-events:none;transition-duration:var(--ds-dur-medium)}
   .ds-app[data-ds-immersive] .ds-content:has(.ds-page.ds-fill){padding-bottom:var(--ds-safe-bottom)}
 }
+
+/* ── lateral própria da tela (prop `side` do AppShell; explorador do Caderno, spec 090) ────────────────────────
+   A largura escolhida (--ds-side-w) nunca passa de 40% da moldura: o valor fica guardado e volta quando há espaço.
+   Sem escolha, 26% entre 248 e 320 px. Não vira barra de ícones no tablet: o explorador continua inteiro. */
+.ds-app[data-ds-side]{grid-template-columns:min(var(--ds-side-w,clamp(248px,26cqw,320px)),40cqw) minmax(0,1fr)}
+.ds-app[data-ds-side] .ds-side{position:relative;gap:0;padding:0;align-items:stretch;overflow:visible}
+.ds-app[data-ds-side='collapsed']{grid-template-columns:0 minmax(0,1fr)}
+.ds-app[data-ds-side='collapsed'] .ds-side{visibility:hidden;overflow:hidden}
+.ds-app[data-ds-side='collapsed'] .ds-menu-btn{display:inline-grid}
+.ds-app[data-ds-side][data-ds-resizing]{transition:none}
+.ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:0 minmax(0,1fr)}
+@container ds-frame (max-width:639px){
+  .ds-app[data-ds-side],.ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:minmax(0,1fr)}
+  .ds-app[data-ds-side] .ds-side{position:absolute;width:min(335px,92%);padding:var(--ds-safe-top) 0 var(--ds-safe-bottom)}
+}
