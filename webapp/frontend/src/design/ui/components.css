@@ -541,7 +541,8 @@
 @container ds-frame (min-width:920px){.ds-app[data-ds-side][data-ds-beside]{--ds-side-max:32cqw}}
 .ds-app[data-ds-side] .ds-side{position:relative;gap:0;padding:0;align-items:stretch;overflow:visible}
 .ds-app[data-ds-side='collapsed']{grid-template-columns:0 minmax(0,1fr)}
-.ds-app[data-ds-side='collapsed'] .ds-side{visibility:hidden;overflow:hidden}
+/* o conteúdo some enquanto a coluna encolhe, em vez de apagar de uma vez e deixar um vão vazio fechando */
+.ds-app[data-ds-side='collapsed'] .ds-side{opacity:0;visibility:hidden;overflow:hidden;transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s var(--ds-ease-linear) var(--ds-dur-quick)}
 .ds-app[data-ds-side='collapsed'] .ds-menu-btn{display:inline-grid}
 .ds-app[data-ds-side][data-ds-resizing]{transition:none}
 .ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:0 minmax(0,1fr)}

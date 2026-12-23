@@ -1,7 +1,7 @@
 // Primitivos do padrão: botões, chips, segmentado, status, tag, progresso, avatar, toggle, kbd.
 // Regras: uma ação primária por contexto; ação destrutiva nunca é primária; cor nunca é o único sinal.
 
-import { useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { useIndicator } from '../headless/motion'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
@@ -43,6 +43,8 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   label: string
   primary?: boolean
   size?: number
+  /** Referência ao botão (para devolver o foco a ele). */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /** Botão só de ícone; `label` é obrigatório para leitores de tela. */

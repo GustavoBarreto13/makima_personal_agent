@@ -67,6 +67,15 @@ export function VirtualTree({ ref, label, rows, rowHeight, isSelected, onActivat
     return () => ro.disconnect()
   }, [])
 
+  // Marca por um instante que a lista mudou (abriu pasta, chegou nota): só aí as linhas novas surgem com fade.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.dataset.changed = ''
+    const t = setTimeout(() => delete el.dataset.changed, 300)
+    return () => clearTimeout(t)
+  }, [rows])
+
   /** Rola o mínimo para a linha ficar inteira à vista. */
   const scrollTo = useCallback((i: number) => {
     const el = box.current

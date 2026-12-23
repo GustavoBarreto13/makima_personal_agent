@@ -197,7 +197,7 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
     <>
       {row.depth > 0 && row.kind !== 'favorite' && <span className="kr-x-guides" aria-hidden="true" />}
       {row.expanded !== undefined
-        ? <span className="kr-x-caret" onClick={row.kind === 'tag' ? (e) => { e.stopPropagation(); toggle(row) } : undefined}><Icon name={row.expanded ? 'down' : 'right'} size={14} /></span>
+        ? <span className="kr-x-caret" onClick={row.kind === 'tag' ? (e) => { e.stopPropagation(); toggle(row) } : undefined}><Icon name="right" size={14} /></span>
         : <span className="kr-x-caret" />}
       {row.kind === 'tag' ? <span className="kr-x-hash" aria-hidden="true">#</span>
         : row.kind !== 'favorites' && <Icon className="kr-x-icon" size={15} name={row.kind === 'folder' ? (row.expanded ? 'folder-open' : 'folder') : row.kind === 'favorite' ? 'star' : 'page'} />}

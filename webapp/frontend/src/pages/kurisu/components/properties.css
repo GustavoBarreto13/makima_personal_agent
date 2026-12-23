@@ -117,4 +117,9 @@
   .kr-properties .ds-btn.ds-sm, .kr-properties .ds-iconbtn, .kr-properties .kr-properties-field { block-size: 44px; min-block-size: 44px; }
   .kr-properties .kr-properties-field, .kr-properties :is(.kr-properties-reorder, .kr-properties-remove) { block-size: 44px; }
   .kr-properties textarea.kr-properties-field { block-size: auto; padding-block: 12px; }
+  .kr-properties-header .ds-iconbtn { min-inline-size: 44px; }
+  /* a área de toque avança na margem da página, sem cobrir o valor */
+  .kr-properties :is(.kr-properties-reorder, .kr-properties-remove) { position: relative; }
+  .kr-properties .kr-properties-reorder::before { content: ''; position: absolute; inset: -1px -13px -1px -17px; }
+  .kr-properties .kr-properties-remove::before { content: ''; position: absolute; inset: -1px -17px -1px -7px; }
 }

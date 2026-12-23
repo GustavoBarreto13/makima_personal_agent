@@ -71,7 +71,7 @@
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h1 {
   color: var(--ds-notebook-h1);
   font-size: 1.56em;
-  padding-block: 0.4em 5px;
+  padding-block: 1em 5px;
   border-block-end: 1px solid color-mix(in oklab, var(--ds-notebook-h1) 58%, var(--ds-notebook-line));
 }
 
@@ -81,13 +81,13 @@
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h2 {
   color: var(--ds-notebook-h2);
   font-size: 1.33em;
-  padding-block: 0.3em 0.4em;
+  padding-block: 1em 0.4em;
 }
 
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h3 {
   color: var(--ds-notebook-h3);
   font-size: 1.13em;
-  padding-block: 0.3em 0.25em;
+  padding-block: 1em 0.25em;
 }
 
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-strong {
@@ -106,27 +106,6 @@
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-editor .cm-selectionLayer .cm-selectionBackground {
   background: var(--ds-notebook-selected);
 }
-
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example {
-  --nb-cc: var(--ds-notebook-h3);
-  color: var(--ds-notebook-ink);
-  background: color-mix(in oklab, var(--nb-cc) 5%, transparent);
-  border-inline: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
-}
-
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example.nb-callout-head {
-  border-block-start: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
-  border-start-start-radius: var(--ds-r-xs);
-  border-start-end-radius: var(--ds-r-xs);
-}
-
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example:not(:has(+ .nb-callout-example:not(.nb-callout-head))) {
-  border-block-end: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
-  border-end-start-radius: var(--ds-r-xs);
-  border-end-end-radius: var(--ds-r-xs);
-}
-
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example .nb-callout-label { font-size: var(--ds-text-sm); }
 
 
 .kr-document-footer {
@@ -154,7 +133,11 @@
 
 .kr-workspace[data-kurisu-caderno] .kr-document-footer .kr-count[data-done="true"] { color: var(--ds-notebook-accent); }
 
-.kr-workspace[data-kurisu-caderno] .kr-document-footer .kr-appear-wrap { position: static; justify-self: start; }
+.kr-document-tools { display: flex; align-items: center; justify-self: start; }
+.kr-document-tools .ds-iconbtn { inline-size: 32px; block-size: 32px; color: var(--ds-notebook-muted); }
+.kr-document-tools .ds-iconbtn:is(:hover, [aria-expanded="true"]) { color: var(--ds-notebook-accent); }
+.kr-workspace[data-kurisu-caderno] .kr-document-footer .kr-appear-wrap { position: static; }
+.kr-workspace[data-kurisu-caderno] .kr-capsule { animation: ds-slideup var(--ds-dur-fast) var(--ds-ease-out); }
 
 .kr-appearance-panel.kr-pop {
   box-sizing: border-box;
@@ -181,7 +164,8 @@
 
 @media (max-width: 680px) {
   .kr-workspace[data-kurisu-caderno] { --kr-document-toolbar: 44px; --kr-document-footer: 44px; }
-  .kr-document-footer .kr-appear-wrap .ds-btn.ds-sm { min-block-size: 44px; }
+  .kr-document-footer .kr-appear-wrap .ds-btn.ds-sm { min-block-size: 44px; min-inline-size: 44px; }
+  .kr-document-tools .ds-iconbtn { inline-size: 44px; block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] .kr-capsule { bottom: calc(var(--kr-document-footer) + var(--ds-space-2)); }
 }
 
@@ -190,11 +174,64 @@
   background: var(--ds-notebook-line);
 }
 
-/* A linha em branco do arquivo já é o respiro: somada à margem do estilo, ela dobraria o espaço. */
+/* ── ritmo do texto ──
+   A linha em branco do arquivo É o respiro entre os blocos: ela encolhe para 0,55 da letra, e o que o título ou a régua
+   pedem a mais sai do espaço deles. Assim nada soma duas vezes e nenhuma linha do arquivo some. */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc { --kr-gap: calc(var(--kr-note-size) * 0.55); --kr-step: 21px; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-gap { min-block-size: 0.55em; line-height: 0.55; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-gap + :is(.nb-h1, .nb-h2, .nb-h3) { padding-block-start: calc(1em - var(--kr-gap)); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc :is(.nb-h2, .nb-h3):has(+ :is(.nb-gap, .nb-h)) { padding-block-end: 0; }
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> .nb-hr) { line-height: 0; }
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> .nb-hr) > .cm-widgetBuffer { height: 0; }
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> br:only-child) + .cm-line > .nb-hr { margin-block: 0; }
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> br:only-child) + :is(.nb-h1, .nb-h2, .nb-h3) { padding-block-start: 0; }
+/* apoio invisível do CodeMirror em volta do que está escondido: sem altura, ou ele estica a linha */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc :is(.nb-h, .nb-gap, .cm-line:has(> .nb-hr)) > .cm-widgetBuffer { position: absolute; height: 0; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-hr { vertical-align: top; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-gap + .cm-line > .nb-hr { margin-block-start: calc(1.1em - var(--kr-gap)); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(+ .nb-gap) > .nb-hr { margin-block-end: calc(1.1em - var(--kr-gap)); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(+ .nb-gap + .nb-h, + .nb-h) > .nb-hr { margin-block-end: 0; }
+/* o cursor não encolhe junto com a linha do respiro */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-cursor { min-height: 1.2em; }
+
+/* listas: a segunda linha do item alinha com o texto, não com o marcador */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-li {
+  --kr-hang: calc(var(--nb-level) * var(--kr-step) + var(--kr-mark, 0px));
+  padding-inline-start: var(--kr-hang); text-indent: calc(-1 * var(--kr-hang));
+}
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-li * { text-indent: 0; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-task { --kr-mark: 6px; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-task .nb-check { margin-inline-end: 0.2em; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-lead { display: inline-block; inline-size: calc((var(--nb-level) - 1) * var(--kr-step)); white-space: pre; tab-size: 2; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-li :is(.nb-bullet, .nb-lmark) { display: inline-block; box-sizing: border-box; min-inline-size: var(--kr-step); inline-size: auto; padding-inline-start: 3px; text-align: start; white-space: pre; }
+
+/* ── destaques (> [!TIPO]) ── uma caixa só, com ícone e título na mesma linha; a cor continua sendo a de cada tipo */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout {
+  padding-inline: 14px;
+  color: var(--ds-notebook-ink);
+  background: color-mix(in oklab, var(--nb-cc) 5%, transparent);
+  border-inline: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
+}
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example { --nb-cc: var(--ds-notebook-h3); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example .nb-em { color: color-mix(in oklab, var(--nb-cc) 65%, var(--ds-notebook-ink)); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-head {
+  padding-block: 9px;
+  border-block-start: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
+  border-start-start-radius: var(--ds-r-xs);
+  border-start-end-radius: var(--ds-r-xs);
+  font-size: var(--ds-text-sm);
+  line-height: 18px;
+}
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout:not(:has(+ .nb-callout:not(.nb-callout-head))) {
+  padding-block-end: 13px;
+  border-block-end: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
+  border-end-start-radius: var(--ds-r-xs);
+  border-end-end-radius: var(--ds-r-xs);
+}
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-head:not(:has(+ .nb-callout:not(.nb-callout-head))) { padding-block-end: 9px; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-label { margin-inline-end: 0; font-size: inherit; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-label > svg { display: inline-block; margin-inline-end: 6px; vertical-align: -3px; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-title { color: var(--nb-cc); }
+/* 16 px livres em volta da caixa (o respiro da linha em branco entra na conta) */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc :is(.nb-gap:has(+ .nb-callout-head), .nb-callout + .nb-gap:not(.nb-callout)) { block-size: 16px; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h:has(+ .nb-callout-head) { padding-block-end: 16px; }
 
 /* Com o texto sem foco não há o que editar: os `#` do título da linha do cursor somem como nos outros títulos. */
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-editor:not(.cm-focused) :is(.nb-h1, .nb-h2, .nb-h3) .nb-syntax { display: none; }
@@ -210,11 +247,6 @@
 
 @container kr-document (max-width: 390px) {
   .kr-document-format { display: none; }
-}
-
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example .nb-callout-label > svg {
-  margin-inline-end: var(--ds-space-1);
-  vertical-align: -2px;
 }
 
 /* ── barra central e rodapé (spec 090, visual.md §2) ── */
@@ -250,6 +282,23 @@
   .kr-document-footer { grid-template-columns: auto 1fr auto; gap: var(--ds-space-2); padding-inline-end: 80px; }
   .kr-document-state { justify-self: start; }
   .kr-document-format { display: none; }
+}
+
+/* coluna estreita: em vez de picotar o caminho inteiro, mostra as duas últimas pastas (com toque, só a da nota) */
+@container kr-document (max-width: 560px) {
+  .kr-crumbs > span:not(:nth-last-child(-n + 2)), .kr-crumbs > span:nth-last-child(2) > i { display: none; }
+}
+@media (pointer: coarse) {
+  .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
+  .kr-workspace[data-kurisu-caderno] { --kr-document-toolbar: 44px; }
+  .kr-crumbs button { min-block-size: 44px; }
+  .kr-document-tools :is(.ds-iconbtn, .ds-btn.ds-sm) { min-inline-size: 44px; min-block-size: 44px; }
+}
+@container kr-document (max-width: 560px) {
+  @media (pointer: coarse) { .kr-crumbs > span:not(:last-child), .kr-crumbs i { display: none; } }
+}
+@container kr-document (max-width: 480px) {
+  @media (pointer: coarse) { .kr-workspace[data-kurisu-caderno] .kr-actions .kr-bar-wide { display: none; } }
 }
 
 @media (max-width: 379px) {

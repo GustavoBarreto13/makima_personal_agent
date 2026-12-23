@@ -30,6 +30,8 @@ export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, drawing,
   const nav = useHistoryNav()
   const { resolved, toggle: toggleTheme } = useTheme()
   const [menu, setMenu] = useState(false)
+  // No tablet com toque a barra também aperta: os mesmos atalhos entram no Mais.
+  const compact = side.isPhone || (window.matchMedia?.('(pointer: coarse)').matches ?? false)
   const star = pinned ? 'Soltar a nota' : 'Fixar a nota'
 
   // Clicar numa parte do caminho mostra aquela pasta em Arquivos, sem fechar a nota.
@@ -42,7 +44,7 @@ export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, drawing,
   }
 
   const more: MenuItem[] = [
-    ...(side.isPhone ? [
+    ...(compact ? [
       { id: 'back', label: 'Voltar', disabled: !nav.canBack, onSelect: nav.back },
       { id: 'forward', label: 'Avançar', disabled: !nav.canForward, onSelect: nav.forward },
       ...(onPin ? [{ id: 'pin', label: star, onSelect: onPin }] : []),

@@ -24,6 +24,9 @@ export interface AttachmentView { url: string; mime: string; name: string }
 export interface LivePreviewOptions {
   /** Expõe a semântica visual de exemplos no Caderno. */
   highlightExamples?: boolean
+  /** Composição de documento (Caderno): linha em branco vira respiro curto, lista com recuo pendurado e destaque com
+      ícone e título na mesma linha. Só muda a aparência; o arquivo continua igual. */
+  documentLayout?: boolean
   /** A nota existe? (link para nota inexistente aparece tracejado). */
   resolveNote: (t: NoteTarget) => boolean
   onOpenNote: (t: NoteTarget) => void
@@ -112,13 +115,15 @@ export function toggleTaskAt(view: EditorView, pos: number): boolean {
 
 // Widget simples que renderiza um span de texto com classe CSS específica.
 class TextWidget extends WidgetType {
-  constructor(readonly cls: string, readonly text: string, readonly icon?: DomIconName) { super() }
-  eq(other: TextWidget) { return other.cls === this.cls && other.text === this.text && other.icon === this.icon }
+  constructor(readonly cls: string, readonly text: string, readonly icon?: DomIconName, readonly label = '') { super() }
+  eq(other: TextWidget) { return other.cls === this.cls && other.text === this.text && other.icon === this.icon && other.label === this.label }
   toDOM() {
     const span = document.createElement('span')
     span.className = this.cls
-    if (this.icon) span.append(domIcon(this.icon, 13))
+    if (this.icon) span.append(domIcon(this.icon, 16))
     span.append(this.text)
+    // Sem texto visível, o nome do tipo vai para o leitor de tela e para a dica do mouse.
+    if (this.label && !this.text) { span.setAttribute('role', 'img'); span.setAttribute('aria-label', this.label); span.title = this.label }
     return span
   }
   ignoreEvent() { return false }
@@ -312,6 +317,33 @@ const ID_MARK_RE = /[ \t]*<!--[a-z]:[\w-]+-->/g
 const mark = (cls: string, attributes?: Record<string, string>) => Decoration.mark({ class: cls, attributes })
 // Cria uma decoração de linha com a classe CSS informada.
 const lineDeco = (cls: string) => Decoration.line({ class: cls })
+// Linha em branco, também a de dentro de uma citação (`>`).
+const BLANK_RE = /^[\s>]*$/
+// Ícone de cada tipo de destaque (o rótulo escrito continua lá: a cor e o desenho nunca são o único sinal).
+const CALLOUT_ICON: Record<string, DomIconName> = { example: 'chat', tip: 'tip', warning: 'warning', danger: 'warning', important: 'warning', quote: 'quote' }
+
+/** Acha as linhas em branco que só separam blocos. Em cada sequência de vazias, uma encolhe para o respiro do parágrafo;
+    as outras ficam inteiras. A linha do cursor é poupada quando há outra vazia, e a última linha do texto também: é
+    onde se escreve, e ela não pode mudar de altura na primeira letra. */
+function gapLines(state: EditorState, inCode: (pos: number) => boolean): number[] {
+  const doc = state.doc
+  const caret = doc.lineAt(state.selection.main.head).number
+  const gaps: number[] = []
+  let first = 0
+  let n = 0
+  for (const text of doc.iterLines()) {
+    n += 1
+    const blank = BLANK_RE.test(text)
+    if (blank && !first) first = n
+    const last = blank ? n : n - 1
+    if (first && (!blank || n === doc.lines)) {
+      const pick = first === caret && last > first ? last : first
+      if (first > 1 && !(pick === doc.lines && first === last) && !inCode(doc.line(pick).from)) gaps.push(pick)
+      first = 0
+    }
+  }
+  return gaps
+}
 
 // Percorre a árvore sintática e monta as decorações: o que o cursor toca fica cru; o resto, renderizado.
 function build(state: EditorState, opts: LivePreviewOptions): Built {
@@ -406,9 +438,13 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
           if (!touches(head.from, head.to) && open >= 0) {
             const close = head.text.indexOf(']', open) + 1
             const label = example ? 'Exemplo' : CALLOUT_LABEL[type] ?? `${type.charAt(0).toUpperCase()}${type.slice(1)}`
-            const r = Decoration.replace({ widget: new TextWidget('nb-callout-label', label, example ? 'experiment' : undefined) }).range(head.from + open, head.from + close)
+            // No Caderno, o exemplo com título próprio mostra só o ícone; o nome do tipo segue para o leitor de tela.
+            const titled = !!opts.documentLayout && example && head.text.slice(close).trim() !== ''
+            const icon = opts.documentLayout ? CALLOUT_ICON[type] ?? 'info' : example ? 'chat' : undefined
+            const r = Decoration.replace({ widget: new TextWidget('nb-callout-label', titled ? '' : label, icon, label) }).range(head.from + open, head.from + close)
             deco.push(r)
             hidden.push(r)
+            if (opts.documentLayout && head.from + close < head.to) deco.push(mark('nb-callout-title').range(head.from + close, head.to))
           }
         }
         return
@@ -429,6 +465,17 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         const kind = item?.parent?.name
         const task = item?.getChild('Task')
         const line = doc.lineAt(from)
+        // Recuo pendurado: a segunda linha de um item começa embaixo do texto, não do marcador.
+        const lead = from - line.from
+        const hang = !!opts.documentLayout && line.text.slice(0, lead).trim() === ''
+        // Com o recuo pendurado, o espaço depois do marcador faz parte da caixa dele.
+        const end = hang ? Math.min(to + 1, line.to) : to
+        if (hang) {
+          let level = 0
+          for (let p = item?.parent ?? null; p; p = p.parent) if (p.name === 'BulletList' || p.name === 'OrderedList') level += 1
+          deco.push(Decoration.line({ class: 'nb-li', attributes: { style: `--nb-level:${level}` } }).range(line.from))
+          if (lead > 0) deco.push(mark('nb-lead').range(line.from, from))
+        }
         if (task) {
           const tm = task.getChild('TaskMarker')
           if (tm) {
@@ -442,10 +489,10 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
           return
         }
         if (kind === 'BulletList' && !activeLine(from)) {
-          const r = Decoration.replace({ widget: new TextWidget('nb-bullet', '•') }).range(from, to)
+          const r = Decoration.replace({ widget: new TextWidget('nb-bullet', '•') }).range(from, end)
           deco.push(r)
           hidden.push(r)
-        } else deco.push(mark('nb-lmark').range(from, to))
+        } else deco.push(mark('nb-lmark').range(from, end))
         return
       }
       if (name === 'HorizontalRule') {
@@ -552,6 +599,8 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
       else hide(from, to)
     }
   }
+
+  if (opts.documentLayout) for (const n of gapLines(state, inCode)) deco.push(lineDeco('nb-gap').range(doc.line(n).from))
 
   return { deco: Decoration.set(deco, true), atomic: Decoration.set(hidden, true) }
 }

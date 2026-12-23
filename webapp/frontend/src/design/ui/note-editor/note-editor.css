@@ -34,11 +34,12 @@
   transition: left var(--ds-dur-micro) var(--ds-ease-out), top var(--ds-dur-micro) var(--ds-ease-out), height var(--ds-dur-micro) var(--ds-ease-out);
 }
 /* Piscar suave: o CodeMirror pisca em "corte seco"; trocar só a curva faz o cursor "respirar". O reinício ao digitar
-   (cursor fica aceso enquanto se escreve) continua sendo do próprio CodeMirror. */
+   (cursor fica aceso enquanto se escreve) continua sendo do próprio CodeMirror. Com "Reduzir animações" ele fica aceso
+   sem piscar: a duração quase zero do motion.css faria a pulsação virar um tremor. */
 .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-timing-function: var(--ds-ease-in-out); }
-.ds-app[data-ds-motion="off"] .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-timing-function: steps(1); }
+.ds-app[data-ds-motion="off"] .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-name: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-timing-function: steps(1); }
+  .ds-note-editor .cm-editor.cm-focused > .cm-scroller > .cm-cursorLayer { animation-name: none !important; }
 }
 /* Seleção desenhada (o editor esconde a nativa): tom do agente, igual com ou sem foco para não "piscar" ao clicar fora. */
 .ds-note-editor .cm-editor .cm-selectionLayer .cm-selectionBackground,

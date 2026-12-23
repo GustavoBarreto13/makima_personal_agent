@@ -237,6 +237,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       },
       preview: {
         highlightExamples: live.current.preview.highlightExamples,
+        documentLayout: live.current.preview.documentLayout,
         resolveNote: (t) => live.current.preview.resolveNote(t),
         onOpenNote: (t) => live.current.preview.onOpenNote(t),
         onTag: (t) => live.current.preview.onTag(t),

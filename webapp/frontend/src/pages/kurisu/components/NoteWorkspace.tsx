@@ -126,6 +126,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const [outline, setOutline] = useState<OutlineItem[]>([])
   // Referência à área da folha (usada para posicionar tooltips e medir a rolagem).
   const canvasRef = useRef<HTMLDivElement>(null)
+  const formatRef = useRef<HTMLButtonElement>(null)
   // Contagem de palavras da nota atualmente aberta.
   const [words, setWords] = useState(0)  // contagem de palavras da nota aberta
   // Palavras escritas hoje em todas as notas (servidor). Começa com uma leitura e depois vem junto de cada gravação.
@@ -442,6 +443,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // Como o modo de pré-visualização ao vivo trata links, tags, pessoas, itens de agentes, anexos e notas embutidas.
   const preview = useMemo<LivePreviewOptions>(() => ({
     highlightExamples: true,
+    documentLayout: true,
     resolveNote: ({ target }) => findLinked(kRef.current.index, target, loadedNoteFolder.current) !== null,
     onOpenNote: (t) => { void openTarget(t) },
     onTag: (tag) => kRef.current.pickFilter({ kind: 'tag', path: tag }, 'tags'),
@@ -783,7 +785,14 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       </div>
 
       <footer className="kr-document-footer">
-        {!isDrawing && <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />}
+        {!isDrawing && (
+          <span className="kr-document-tools">
+            <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
+            {/* mousedown não rouba o foco: a seleção do texto continua lá para receber o formato */}
+            <IconButton ref={formatRef} icon="font" size={16} label={k.prefs.capsule ? 'Recolher formatação' : 'Mostrar formatação'} aria-expanded={k.prefs.capsule}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => k.setPrefs({ capsule: !k.prefs.capsule })} />
+          </span>
+        )}
         <span className="kr-document-state">
           <span className="kr-document-format">{isDrawing ? 'Excalidraw' : 'Markdown'}</span>
           <span className="kr-status" data-status={status} data-flash={flash?.id === noteId ? 'true' : 'false'} role="status" aria-live="polite">{status === 'error' && sourceError ? 'Propriedades a revisar' : STATUS_LABEL[status]}</span>
@@ -792,7 +801,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
         {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
       </footer>
 
-      {!isDrawing && <FormatBar className="kr-capsule" open={k.prefs.capsule} onToggle={() => k.setPrefs({ capsule: !k.prefs.capsule })} onFormat={(cmd) => editorRef.current?.format(cmd)}
+      {/* Fechada, a formatação mora no rodapé: flutuando, ela cobria palavras da nota nas telas médias. */}
+      {!isDrawing && k.prefs.capsule && <FormatBar className="kr-capsule" open onToggle={() => { k.setPrefs({ capsule: false }); formatRef.current?.focus() }} onFormat={(cmd) => editorRef.current?.format(cmd)}
         onColor={(kind, color) => editorRef.current?.setColor(kind, color)} />}
 
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}

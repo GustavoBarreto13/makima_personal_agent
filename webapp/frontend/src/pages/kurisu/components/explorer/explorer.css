@@ -1,5 +1,5 @@
 /* Explorador do Caderno (spec 090, visual.md §2 e §3). Só tokens --ds-*; os tons das pastas são --ds-note-*. */
-.kr-x { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--ds-paper-2); font-size: 13px; color: var(--ds-ink-1); }
+.kr-x { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--ds-notebook-chrome); font-size: 13px; color: var(--ds-ink-1); }
 .kr-x-head { display: flex; align-items: center; gap: 1px; flex: none; height: 48px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--ds-line); background: linear-gradient(120deg, var(--ds-accent-tint), transparent); }
 .kr-x-head .ds-iconbtn { width: 30px; height: 30px; color: var(--ds-ink-3); }
 .kr-x-head .ds-iconbtn:hover { color: var(--ds-ink-1); }
@@ -13,7 +13,7 @@
 .kr-x-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
 /* navegação do cabeçalho: cobre o corpo da lateral, que segue montado (e com a rolagem) embaixo */
-.kr-x-menu { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 8px; overflow: auto; background: var(--ds-paper-2); animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-menu { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 8px; overflow: auto; background: var(--ds-notebook-chrome); animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
 .kr-x-menu nav { display: flex; flex-direction: column; gap: 1px; }
 .ds-frame .kr-x-nav { justify-content: flex-start; gap: 9px; width: 100%; min-height: 34px; height: auto; padding: 0 10px; }
 .ds-frame .kr-x-nav[data-sub] { padding-inline-start: 34px; }
@@ -37,7 +37,9 @@
 
 .kr-x-row { position: absolute; inset: 0 0 auto calc(var(--d) * 13px); display: flex; align-items: center; gap: 5px; padding: 0 5px; border-radius: 5px; color: var(--ds-ink-1); white-space: nowrap; cursor: pointer; user-select: none; -webkit-touch-callout: none; touch-action: pan-y;
   /* abrir ou fechar uma pasta desliza as linhas de baixo; as novas surgem com um leve fade */
-  transition: transform var(--ds-dur-quick) var(--ds-ease-out); animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
+  transition: transform var(--ds-dur-quick) var(--ds-ease-out); }
+/* só quando a lista muda: na rolagem rápida as linhas aparecem prontas, sem piscar */
+.kr-x-scroll[data-changed] .kr-x-row { animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
 .kr-x-row[data-tone="coral"] { --tone: var(--ds-note-coral); }
 .kr-x-row[data-tone="peach"] { --tone: var(--ds-note-peach); }
 .kr-x-row[data-tone="aqua"] { --tone: var(--ds-note-aqua); }
@@ -55,6 +57,8 @@
 /* guias: um traço de 1 px por nível acima, no tom da pasta raiz suavizado sobre o divisor */
 .kr-x-guides { position: absolute; inset-block: 0; left: calc(11px - var(--d) * 13px); width: calc(var(--d) * 13px); pointer-events: none; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tone, var(--ds-line)) 24%, var(--ds-line)) 0 1px, transparent 1px 13px); }
 .kr-x-caret { display: inline-grid; place-items: center; flex: none; width: 14px; height: 100%; color: var(--ds-ink-3); }
+.kr-x-caret svg { transition: transform var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-x-row[aria-expanded="true"] .kr-x-caret svg { transform: rotate(90deg); }
 .kr-x-icon { flex: none; color: var(--ds-ink-3); }
 .kr-x-row[data-kind="folder"] .kr-x-icon { color: var(--tone); fill: color-mix(in srgb, var(--tone) 14%, transparent); }
 .kr-x-row[data-kind="favorite"] .kr-x-icon { color: var(--ds-note-peach); fill: color-mix(in srgb, var(--ds-note-peach) 26%, transparent); }
@@ -69,7 +73,11 @@
 .kr-x-more:hover { background: var(--ds-card-2); color: var(--ds-ink-1); }
 /* com mouse o "…" só ocupa lugar quando a linha está em uso: o nome aproveita a largura toda */
 @media (hover: hover) and (pointer: fine) { .kr-x-row:not(:hover, [data-active]) .kr-x-more { display: none; } }
-@media (pointer: coarse) { .kr-x-more { width: 36px; height: 44px; } }
+@media (pointer: coarse) {
+  .kr-x-more { width: 44px; height: 44px; margin-inline-end: -5px; }
+  /* tablet com toque: a lateral é fixa, mas os alvos são os mesmos 44 px do celular */
+  .kr-x-brand, .kr-x-head .ds-iconbtn, .kr-x-modes button, .kr-x-untagged, .ds-frame .kr-x-nav { min-height: 44px; }
+}
 
 .kr-x-untagged { display: flex; align-items: center; gap: 5px; flex: none; min-height: 28px; margin: 0 7px 4px; padding: 0 12px 0 24px; border: 0; border-radius: 5px; background: none; color: var(--ds-ink-2); font-size: 13px; cursor: pointer; }
 .kr-x-untagged:hover { background: color-mix(in oklab, var(--ds-ink-1) 7%, transparent); }
@@ -102,5 +110,5 @@
   .kr-x-new .kr-menu .ds-iconbtn { width: 28px; }
   .kr-x-modes button, .kr-x-untagged, .ds-frame .kr-x-nav { min-height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) { .kr-x-row, .kr-x-menu { animation: none; transition: none; } }
-[data-ds-motion="off"] :is(.kr-x-row, .kr-x-menu) { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .kr-x-row, .kr-x-menu, .kr-x-scroll[data-changed] .kr-x-row { animation: none; transition: none; } }
+[data-ds-motion="off"] :is(.kr-x-row, .kr-x-menu, .kr-x-scroll[data-changed] .kr-x-row) { animation: none; transition: none; }

@@ -30,6 +30,10 @@
   block-size: 38px;
   border-start-start-radius: var(--ds-r-xs);
   border-start-end-radius: var(--ds-r-xs);
+  /* a aba nova surge; o filete e o fundo da ativa trocam de aba num instante, sem corte seco */
+  box-shadow: inset 0 0 var(--ds-notebook-accent);
+  transition: background-color var(--ds-dur-quick) var(--ds-ease-out), color var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out);
+  animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out);
 }
 
 .kr-tab + .kr-tab { border-inline-start: 1px solid var(--ds-notebook-line); }
@@ -80,6 +84,6 @@
   .kr-tab-select::before, .kr-tabs .kr-tab-close::before {
     content: "";
     position: absolute;
-    inset: -6px 0 0;
+    inset: -7px -1px -1px;
   }
 }
