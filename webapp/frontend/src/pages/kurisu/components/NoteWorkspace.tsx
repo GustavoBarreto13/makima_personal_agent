@@ -7,10 +7,11 @@ import { Button, ErrorState, Icon, IconButton, LoadingState, type MenuItem } fro
 import { readingMinutes, extractOutline, type OutlineItem } from '../../../design/core/notes'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
+import { applyTextEdits, validateFrontmatterSource, type TextEdit } from '../lib/frontmatter'
 import { onOfflineSynced } from '../../../lib/offlineWrites'
 import { NoteBar } from './NoteBar'
 import { isDrawingNote } from '../lib/excalidrawMd'
-import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
+import { FormatBar, NoteEditor, type CompletionData, type EditorActivity, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu, type OpenNoteHandle } from '../context'
 import { kurisuApi } from '../kurisuApi'
@@ -22,7 +23,7 @@ import { findLinked } from '../lib/links'
 import type { Outcome, SaveStatus } from '../lib/saver'
 import type { ScrollSpot } from '../lib/noteSessions'
 import { useTitleFollow } from '../lib/useTitleFollow'
-import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../types'
+import type { AiAction, Note, RefProvider, TreeNode } from '../types'
 import type { CardKey } from '../../../design/core/noteBlocks'
 import { AiDialog } from './AiDialog'
 import { SuggestCardsDialog } from '../cards/SuggestCardsDialog'
@@ -33,6 +34,7 @@ import { EntityBar } from './EntityBar'
 import { LinkEntityDialog } from './LinkEntityDialog'
 import { MoveDialog, VersionsDialog } from './Dialogs'
 import { OutlineRail } from './OutlineRail'
+import { Properties } from './Properties'
 import { WordCount } from './WordCount'
 
 // Estado da gravação mostrado ao usuário: salvo, gravando (dirty), guardado só no aparelho (offline) ou falha.
@@ -50,6 +52,9 @@ const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').to
 // Achata a árvore de tags (com filhas) numa lista simples de {caminho, contagem}, para o autocomplete de #tags.
 const flatTags = (nodes: TreeNode[]): Array<{ path: string; count: number }> =>
   nodes.flatMap((n) => [{ path: n.path, count: n.count }, ...flatTags(n.children)])
+
+// Títulos com a posição no editor, que conta cada quebra CRLF como um caractere só.
+const outlineOf = (text: string) => extractOutline(/(^|[^\r])\n/.test(text) ? text : text.replaceAll('\r\n', '\n'))
 
 // Propriedades do espaço de trabalho da nota: qual nota abrir e como o pai controla voltar/modo foco.
 interface Props {
@@ -83,12 +88,15 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const { sessions, deck, seeNote } = k
   const note = loaded?.id === noteId ? loaded : sessions.notes.get(noteId) ?? null
   useEffect(() => { if (loaded) seeNote(loaded) }, [loaded, seeNote])
+  // Texto que o painel de Propriedades lê. Fica em dia quando o cabeçalho muda e quando o texto perde o foco.
+  const [seen, setSeen] = useState<{ id: string; text: string } | null>(null)
+  const [, redrawPanel] = useState(0)
   // Texto que está na tela agora, seja nota ou desenho.
   const textNow = useCallback(() => (loadedId.current ? sessions.text(loadedId.current) : null), [sessions])
   // O servidor tem outro texto: ele passa a valer no editor (ou no canvas).
   const showText = useCallback((n: Note) => {
     if (isDrawingNote(n.body_md)) kRef.current.deck.replace(n.id, n.body_md)
-    else if (editorRef.current) editorRef.current.replaceText(n.body_md)
+    else if (editorRef.current) { editorRef.current.replaceText(n.body_md); setSeen({ id: n.id, text: n.body_md }) }
     else sessions.editor.states.delete(n.id)
   }, [sessions])
   // Estado do carregamento da nota atual.
@@ -143,6 +151,35 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Salto pendente para uma seção específica após abrir outra nota.
   const pendingJump = useRef<{ id: string; heading: string } | null>(null)
 
+  // ── propriedades ─────────────────────────────────────────────────────────────────────────────────────────────
+  const { properties } = sessions
+  const readPanel = useCallback(() => {
+    const id = loadedId.current
+    const text = textNow()
+    if (id && text !== null) setSeen((cur) => (cur?.id === id && cur.text === text ? cur : { id, text }))
+  }, [textNow])
+  useEffect(() => {
+    const mine = (text: string) => { const id = loadedId.current; if (id) setSeen({ id, text }) }
+    properties.live.current = mine
+    return () => { if (properties.live.current === mine) properties.live.current = null }
+  }, [properties])
+  const setPanel = (patch: { collapsed?: boolean; adding?: boolean }) => { Object.assign(properties.panel(noteId), patch); redrawPanel((n) => n + 1) }
+  const showSource = (source: boolean) => { properties.showSource(noteId, source); readPanel(); redrawPanel((n) => n + 1) }
+  const editProperties = (expected: string, edits: readonly TextEdit[]) => {
+    // O que o painel propõe passa pela mesma conferência da gravação, antes de tocar no texto.
+    const problem = validateFrontmatterSource(expected, applyTextEdits(expected, edits))
+    if (problem) throw new Error(problem)
+    const revert = properties.edit(noteId, expected, edits)
+    readPanel()
+    toast('Propriedades atualizadas', { undo: () => {
+      const text = revert()
+      if (text === null) toast('As propriedades mudaram depois disso. Use Ctrl+Z no texto ou “Versões…” no menu da nota.', { tone: 'info' })
+      // Se a nota não está mais na tela, o editor não avisa ninguém: a gravação sai daqui.
+      else if (loadedId.current !== noteId) void kRef.current.saver.submit(noteId, text)
+      else readPanel()
+    } })
+  }
+
   // ── carregar a nota (e gravar a anterior antes de trocar) ────────────────────────────────────────────────────
   // Grava na hora o texto do editor (usado ao trocar de nota, esconder a página ou fechar a aba).
   const flush = useCallback(() => {
@@ -178,7 +215,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     }
   }, [sessions, showText, textNow])
   // Avisa o hook que o usuário digitou; ele decide quando o título "assentou" e chama syncTitle.
-  const onActivity = useTitleFollow(noteId, syncTitle)
+  const followTitle = useTitleFollow(noteId, syncTitle)
+  const onActivity = useCallback((e: EditorActivity) => { followTitle(e); if (e.kind === 'blur') readPanel() }, [followTitle, readPanel])
 
   // Nota recém-criada: o editor já nasce com o cursor nela. Se ela nasceu com o título padrão ("# Sem título"), o
   // título vem selecionado: é só digitar o nome de verdade. Nota de modelo (já tem texto) fica com o cursor no fim.
@@ -192,7 +230,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     setLoad(cached ? 'ok' : 'loading')
     if (cached) {
       setNote(cached)
-      setOutline(extractOutline(sessions.text(noteId) ?? cached.body_md))
+      setOutline(outlineOf(sessions.text(noteId) ?? cached.body_md))
       setWords(cached.words)
       setStatus(saver.status(noteId))
       if (focusEnd.current === noteId) { focusEnd.current = null; editorRef.current?.focus(true) }
@@ -221,7 +259,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       if (cached) showText(n)
       loadedId.current = n.id
       setNote(n)
-      setOutline(extractOutline(sessions.text(n.id) ?? n.body_md))
+      setOutline(outlineOf(sessions.text(n.id) ?? n.body_md))
       setWords(n.words)
       setStatus(saver.status(n.id))
       setLoad('ok')
@@ -296,7 +334,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       setNote((cur) => (cur && cur.id === id ? { ...cur, body_md: o.note.body_md, title: o.note.title, path: o.note.path, folder: o.note.folder, tags: o.note.tags, words: o.note.words, updated_at: o.note.updated_at, content_hash: o.note.content_hash, people: o.note.people ?? cur.people, refs: o.note.refs ?? cur.refs } : cur))
       setWords(o.note.words)
       setConnKey((n) => n + 1)
-    } else if (o.kind === 'queued') setStatus('queued')
+    } else if (o.kind === 'clean') setStatus(kRef.current.saver.status(id))
+    else if (o.kind === 'queued') setStatus('queued')
     else if (o.kind === 'error') setStatus('error')
     else {
       // Outra tela mexeu na nota: o texto digitado ficou numa cópia e a versão do servidor volta ao editor.
@@ -330,7 +369,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   // Rola o editor até o título (# Seção) com o nome dado, comparando sem acento nem maiúsculas.
   const jumpToHeading = useCallback((heading: string) => {
-    const hit = extractOutline(textNow() ?? '').find((o) => norm(o.text) === norm(heading))
+    const hit = outlineOf(textNow() ?? '').find((o) => norm(o.text) === norm(heading))
     if (hit) editorRef.current?.jumpTo(hit.from)
   }, [])
 
@@ -442,14 +481,14 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // O editor avisa (com debounce de 900 ms) que o texto mudou: manda para a gravação automática e atualiza o sumário.
   const onChange = useCallback((id: string, text: string) => {
     void kRef.current.saver.submit(id, text)
-    if (id === loadedId.current) { setStatus(kRef.current.saver.status(id), id); setOutline(extractOutline(text)) }
-  }, [setStatus])
+    if (id === loadedId.current) { setStatus(kRef.current.saver.status(id), id); setOutline(outlineOf(text)); readPanel() }
+  }, [setStatus, readPanel])
 
   // Abre/fecha o painel de informações; ao abrir, recalcula o sumário com o texto mais recente do editor.
   const toggleInfo = () => {
     if (!info) {
       const text = textNow() ?? note?.body_md ?? ''
-      setOutline(extractOutline(text))
+      setOutline(outlineOf(text))
     }
     setInfo((x) => !x)
   }
@@ -631,9 +670,15 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     return () => { stop(); events.forEach((e) => box.removeEventListener(e, stop)) }
   }, [shownId, sessions])
 
+  const panel = properties.panel(noteId)
+  const markdown = seen?.id === noteId ? seen.text : sessions.text(noteId) ?? note?.body_md ?? ''
+  const accepted = k.saver.acceptedText(noteId)
+  const sourceError = useMemo(() => (isDrawing || accepted === null ? undefined : validateFrontmatterSource(accepted, markdown)), [isDrawing, accepted, markdown])
+
   // Itens do menu "⋯"; alguns só aparecem conforme o tipo da nota (código, já ligada a item).
   const menuItems: MenuItem[] = [
     ...(isCodeNote ? [{ id: 'open-code', label: 'Abrir o código no editor', onSelect: () => { editorRef.current?.openCode() } }] : []),
+    ...(!isDrawing ? [{ id: 'add-property', label: 'Adicionar propriedade', onSelect: () => { readPanel(); if (properties.sourceOpen(noteId)) { if (sourceError) return; showSource(false) } setPanel({ collapsed: false, adding: true }) } }] : []),
     { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void openAi('summary') },
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
     { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
@@ -678,6 +723,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
             {!isDrawing && <p className="kr-document-name">{note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title}</p>}
+            {!isDrawing && <Properties key={noteId} markdown={markdown} collapsed={panel.collapsed} adding={panel.adding} draft={panel.draft} source={properties.sourceOpen(noteId)} sourceError={sourceError}
+              onCollapsedChange={(collapsed) => setPanel({ collapsed })} onAddingChange={(adding) => setPanel({ adding })} onSourceChange={showSource} onEdit={editProperties} />}
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             {isDrawing ? (
               <div ref={setSlot} className="kr-drawing" aria-label="Desenho" />
@@ -695,6 +742,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               cards={cards}
               onAttach={sendAttachment}
               tooltipParent={tooltipParent}
+              setup={properties.setup}
               debounceMs={900}
               font={k.prefs.font}
               smartTypography={k.prefs.smartTypography}
@@ -715,8 +763,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         {!isDrawing && <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />}
         <span className="kr-document-state">
           <span className="kr-document-format">{isDrawing ? 'Excalidraw' : 'Markdown'}</span>
-          <span className="kr-status" data-status={status} data-flash={flash?.id === noteId ? 'true' : 'false'} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
-          {status === 'error' && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
+          <span className="kr-status" data-status={status} data-flash={flash?.id === noteId ? 'true' : 'false'} role="status" aria-live="polite">{status === 'error' && sourceError ? 'Propriedades a revisar' : STATUS_LABEL[status]}</span>
+          {status === 'error' && !sourceError && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
         </span>
         {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
       </footer>

@@ -9,8 +9,9 @@ import { BREAKPOINTS } from '../core/tokens.generated'
 
 export type Breakpoint = 'sm' | 'md' | 'lg' | 'xl'
 
-export function breakpointOf(width: number): Breakpoint {
-  if (width < BREAKPOINTS.sm) return 'sm'
+/** `phoneBelow`: largura em que a tela deixa de ser celular (padrão 640; a lateral própria do Caderno usa 681). */
+export function breakpointOf(width: number, phoneBelow: number = BREAKPOINTS.sm): Breakpoint {
+  if (width < phoneBelow) return 'sm'
   if (width < BREAKPOINTS.md) return 'md'
   if (width < BREAKPOINTS.lg) return 'lg'
   return 'xl'
@@ -31,19 +32,19 @@ export function useBreakpoint(): Breakpoint {
  * Breakpoint pela largura de um elemento (o AppShell responde ao container, não à janela:
  * assim funciona dentro da moldura de celular da página /design e, no futuro, em tablets).
  */
-export function useContainerBreakpoint(ref: RefObject<HTMLElement | null>): Breakpoint {
+export function useContainerBreakpoint(ref: RefObject<HTMLElement | null>, phoneBelow: number = BREAKPOINTS.sm): Breakpoint {
   const [bp, setBp] = useState<Breakpoint>('lg')
   useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width ?? el.clientWidth
-      if (w > 0) setBp(breakpointOf(w))
+      if (w > 0) setBp(breakpointOf(w, phoneBelow))
     })
     ro.observe(el)
-    if (el.clientWidth > 0) setBp(breakpointOf(el.clientWidth))
+    if (el.clientWidth > 0) setBp(breakpointOf(el.clientWidth, phoneBelow))
     return () => ro.disconnect()
-  }, [ref])
+  }, [ref, phoneBelow])
   return bp
 }
 

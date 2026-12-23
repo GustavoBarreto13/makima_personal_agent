@@ -544,7 +544,13 @@
 .ds-app[data-ds-side='collapsed'] .ds-menu-btn{display:inline-grid}
 .ds-app[data-ds-side][data-ds-resizing]{transition:none}
 .ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:0 minmax(0,1fr)}
-@container ds-frame (max-width:639px){
+/* gaveta até 680 px (os outros agentes seguem em 639); a barra de baixo e o botão flutuante continuam só do celular */
+@container ds-frame (max-width:680px){
   .ds-app[data-ds-side],.ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:minmax(0,1fr)}
-  .ds-app[data-ds-side] .ds-side{position:absolute;width:min(335px,92%);padding:var(--ds-safe-top) 0 var(--ds-safe-bottom)}
+  .ds-app[data-ds-side] .ds-side{position:absolute;left:0;top:0;bottom:0;width:min(335px,92%);padding:var(--ds-safe-top) 0 var(--ds-safe-bottom);transform:translateX(-102%);transition:transform var(--ds-dur-3) var(--ds-ease);box-shadow:var(--ds-shadow-lg)}
+  .ds-app[data-ds-side].ds-drawer-open .ds-side{transform:none}
+  .ds-app[data-ds-side] .ds-scrim-d{position:absolute;inset:0;background:var(--ds-scrim);z-index:calc(var(--ds-z-drawer) - 1);animation:ds-fade var(--ds-dur-2)}
+  .ds-app[data-ds-side] .ds-menu-btn{display:inline-grid}
 }
+/* sem barra do topo, quem respeita o recorte da câmera é o conteúdo */
+.ds-main[data-ds-bare]{padding-top:var(--ds-safe-top)}

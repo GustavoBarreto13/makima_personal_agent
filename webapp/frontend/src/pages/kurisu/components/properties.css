@@ -14,6 +14,7 @@
 
 .kr-properties .ds-btn.ds-sm,
 .kr-properties .ds-iconbtn {
+  block-size: 29px;
   min-block-size: 29px;
   min-inline-size: 0;
   font-size: inherit;
@@ -27,7 +28,7 @@
   color: var(--ds-ink-2);
 }
 
-.kr-properties .kr-properties-toggle { color: var(--ds-ink-1); }
+.kr-properties .kr-properties-toggle { color: var(--ds-ink-1); font-weight: 600; }
 .kr-properties .kr-properties-add:hover,
 .kr-properties .kr-properties-toggle:hover { color: var(--ds-accent); }
 .kr-properties .ds-iconbtn[aria-pressed="true"] { color: var(--ds-accent); }
@@ -48,7 +49,7 @@
   inline-size: 100%;
   block-size: 29px;
   min-block-size: 29px;
-  padding: var(--ds-space-1);
+  padding: 4px;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -67,8 +68,9 @@
   display: block;
   block-size: auto;
   max-block-size: 10em;
+  line-height: 19px;
   field-sizing: content;
-  resize: vertical;
+  resize: none;
   overflow-wrap: anywhere;
 }
 
@@ -78,6 +80,8 @@
   padding-inline: 0;
 }
 
+/* o ícone diz o tipo do campo; no tom do Caderno, como no protótipo */
+.kr-properties .kr-properties-reorder { color: var(--ds-notebook-accent); }
 .kr-properties .kr-properties-reorder[draggable="true"] { cursor: grab; }
 .kr-properties .kr-properties-reorder:active { cursor: grabbing; }
 .kr-properties .kr-properties-remove { block-size: 29px; inline-size: 100%; padding-inline: 0; }
@@ -102,8 +106,15 @@
   clip-path: inset(50%);
 }
 
-@media (max-width: 639px) {
+@media (max-width: 680px) {
   .kr-properties-row {
     grid-template-columns: 16px minmax(64px, 30%) minmax(0, 1fr) 22px;
   }
+}
+
+/* dedo: linhas e botões de 44 px; o ícone continua pequeno */
+@media (pointer: coarse) {
+  .kr-properties .ds-btn.ds-sm, .kr-properties .ds-iconbtn, .kr-properties .kr-properties-field { block-size: 44px; min-block-size: 44px; }
+  .kr-properties .kr-properties-field, .kr-properties :is(.kr-properties-reorder, .kr-properties-remove) { block-size: 44px; }
+  .kr-properties textarea.kr-properties-field { block-size: auto; padding-block: 12px; }
 }

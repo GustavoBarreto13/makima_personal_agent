@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { AgentSwitcher, BackToMakima, Icon, IconButton, SegmentedControl, ThemeToggle, useShellSide, type IconName } from '../../../../design'
 import type { SpaceChoice } from '../../types'
 import { useKurisu } from '../../context'
+import { SyncChip } from '../SyncChip'
 
 interface Props {
   spaces: { value: SpaceChoice; label: string; icon: IconName }[]
@@ -42,14 +43,16 @@ export function KurisuMenu({ spaces, onSpace, onClose }: Props) {
         {item('Grafo', 'graph', () => k.goto('graph'), { current: view === 'graph' })}
         {item('Estatísticas', 'stats', () => k.goto('stats'), { current: view === 'stats' })}
         {item('Lixeira', 'archive', () => k.goto('trash'), { current: view === 'trash', count: k.tree?.counts.trash })}
+        {item('Buscar e comandos…', 'search', side.openPalette)}
         {item('Modelos…', 'template', k.newFromTemplate)}
         {item('Desfazer ações recentes…', 'undo', k.openUndo)}
         {item('Sincronização…', 'refresh', k.openSync)}
       </nav>
       <div className="kr-x-menu-foot">
+        <SyncChip onOpen={() => { onClose(); k.openSync(); side.closeDrawer() }} />
         <SegmentedControl label="Espaço do Caderno" className="ds-seg-compact" value={k.prefs.space} options={spaces} onChange={onSpace} />
         <div className="ds-back-row"><BackToMakima onGo={(r) => navigate(r)} /><AgentSwitcher currentId="kurisu" onGo={(r) => navigate(r)} /></div>
-        <div className="ds-foot-row"><ThemeToggle /><IconButton icon="prefs" label="Preferências" onClick={() => { onClose(); side.openPreferences() }} /></div>
+        <div className="ds-foot-row"><ThemeToggle /><IconButton icon="prefs" label="Preferências" onClick={() => { onClose(); side.openPreferences() }} />{side.extras}</div>
       </div>
     </div>
   )

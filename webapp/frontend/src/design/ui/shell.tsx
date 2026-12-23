@@ -291,9 +291,17 @@ export interface ShellSide {
   onCollapsedChange: (collapsed: boolean) => void
   /** Largura escolhida em px. `null` = automática. O CSS limita pelo espaço disponível sem perder o valor escolhido. */
   width: number | null
+  /**
+   * `false` tira a barra do topo: a tela já tem a própria (abas do Caderno). O que morava nela fica com a lateral, por
+   * `useShellSide()`: paleta (`openPalette`) e itens globais (`extras`, ex.: o sino de avisos).
+   */
+  topbar?: boolean
   /** Tocaram em "Mais" na barra de baixo do celular (além de abrir a gaveta). */
   onMore?: () => void
 }
+
+/** Com lateral própria, ela vira gaveta até 680 px: abaixo disso não sobra largura para ler ao lado dela. */
+const SIDE_DRAWER_BELOW = 681
 
 /** Controle da lateral para quem está dentro do AppShell: mostrar, esconder e abrir as preferências. */
 export interface ShellSideControl {
@@ -305,8 +313,11 @@ export interface ShellSideControl {
   /** Fecha só a gaveta do celular; nas telas maiores a lateral fica onde está. */
   closeDrawer: () => void
   openPreferences: () => void
+  openPalette: () => void
+  /** Itens globais do app que normalmente ficam na barra do topo. */
+  extras: ReactNode
 }
-const NO_SIDE: ShellSideControl = { isPhone: false, open: true, show: () => {}, hide: () => {}, closeDrawer: () => {}, openPreferences: () => {} }
+const NO_SIDE: ShellSideControl = { isPhone: false, open: true, show: () => {}, hide: () => {}, closeDrawer: () => {}, openPreferences: () => {}, openPalette: () => {}, extras: null }
 const ShellSideContext = createContext<ShellSideControl>(NO_SIDE)
 // Lê o controle da lateral; fora de um AppShell devolve ações vazias.
 export const useShellSide = (): ShellSideControl => useContext(ShellSideContext)
@@ -362,7 +373,7 @@ export function AppShell({
   const frameRef = useRef<HTMLDivElement>(null)
   // Raiz do app, usada como ponto de montagem dos popovers (portal).
   const [appEl, setAppEl] = useState<HTMLDivElement | null>(null)
-  const bp = useContainerBreakpoint(frameRef)
+  const bp = useContainerBreakpoint(frameRef, side ? SIDE_DRAWER_BELOW : undefined)
   const isPhone = bp === 'sm'
   const [drawer, setDrawer] = useState(false) // gaveta do menu no celular aberta?
   const [prefsOpen, setPrefsOpen] = useState(false) // painel de preferências aberto?
@@ -427,7 +438,10 @@ export function AppShell({
     hide: () => { if (isPhone) setDrawer(false); else setCollapsed?.(true) },
     closeDrawer: () => setDrawer(false),
     openPreferences: () => { setDrawer(false); setPrefsOpen(true) },
-  }), [isPhone, sideHidden, setCollapsed])
+    openPalette: () => { setDrawer(false); setPaletteOpen(true) },
+    extras: globalExtra,
+  }), [isPhone, sideHidden, setCollapsed, globalExtra])
+  const bare = side?.topbar === false
   // "Mais" fica marcada quando a seção atual não está em nenhuma das abas de baixo (só na gaveta).
   const moreActive = !tabs.some((t) => t.id === active)
 
@@ -499,8 +513,9 @@ export function AppShell({
             </aside>
             {isPhone && drawer && <div className="ds-scrim-d" onClick={() => setDrawer(false)} />}
 
-            <div className="ds-main">
-              {/* No modo imersivo o topo some da tela; `inert` tira os botões dele do Tab enquanto isso. */}
+            <div className="ds-main" data-ds-bare={bare || undefined}>
+              {bare ? <h1 className="ds-sr-only">{title}</h1> :
+              /* No modo imersivo o topo some da tela; `inert` tira os botões dele do Tab enquanto isso. */
               <header className="ds-topbar" inert={immersive}>
                 <IconButton className="ds-menu-btn" icon="menu" label="Abrir menu" size={20} aria-expanded={!sideHidden} aria-controls="ds-side" onClick={sideControl.show} />
                 <div className="ds-tt">
@@ -531,7 +546,7 @@ export function AppShell({
                   </Button>
                   <IconButton primary icon="add" label={primary.label} onClick={primary.onClick} />
                 </div>
-              </header>
+              </header>}
               <main className="ds-content" id="ds-content" tabIndex={-1}>{children}</main>
               <nav className="ds-bottomnav" aria-label="Navegação principal" inert={immersive}>
                 {tabs.map((n) => (

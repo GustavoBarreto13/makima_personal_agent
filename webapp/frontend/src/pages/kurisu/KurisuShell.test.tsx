@@ -149,6 +149,7 @@ describe('Notas — pastas, tags e criação', () => {
   it('no espaço Trabalho, Raiz some da barra e o filtro volta para todas as notas', async () => {
     const user = open('#notas/raiz')
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'root' }, 300, 'all'))
+    await user.click(await screen.findByRole('button', { name: /^Kurisu/ })) // o espaço mora no menu Kurisu
     await user.click(screen.getByRole('button', { name: 'Trabalho' }))
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'work'))
     expect(screen.queryByRole('button', { name: /^Raiz/ })).toBeNull()
@@ -195,14 +196,16 @@ describe('Espaço Trabalho/Pessoal', () => {
     const user = open('#notas')
     await user.click(await screen.findByRole('tab', { name: 'Busca' }))
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'all'))
+    await user.click(await screen.findByRole('button', { name: /^Kurisu/ })) // o espaço mora no menu Kurisu
     await user.click(screen.getByRole('button', { name: 'Trabalho' }))
     await waitFor(() => expect(api.list).toHaveBeenCalledWith({ kind: 'all' }, 300, 'work'))
     expect(api.explorerTree).toHaveBeenLastCalledWith('work')
-    expect(screen.getByText(/Espaço: Trabalho/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Trabalho' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('a escolha fica lembrada', async () => {
     const user = open('#notas')
+    await user.click(await screen.findByRole('button', { name: /^Kurisu/ })) // o espaço mora no menu Kurisu
     await user.click(await screen.findByRole('button', { name: 'Pessoal' }))
     cleanup()
     api.list.mockClear()

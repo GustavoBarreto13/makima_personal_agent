@@ -3,7 +3,7 @@
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { Compartment, EditorState, Prec, StateField, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, StateField, Text, Transaction, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
@@ -19,6 +19,36 @@ import { smartTypography } from './smartTypography'
  * rolar a nota nunca coloca o cursor nem abre o teclado. Um só `Compartment` serve a todos os estados (um por nota).
  */
 export const editableSlot = new Compartment()
+
+/** O que a tela acrescenta ao editor de cada nota: extensões e onde o cursor nasce (ex.: depois das Propriedades ocultas). */
+export interface EditorSetup { extensions: Extension; start?: (state: EditorState) => number }
+
+/** Edição feita por um painel da tela, não pela digitação no texto: não conta como atividade do cursor. */
+export const PANEL_EDIT = 'input.properties'
+
+/**
+ * Quebra de linha do texto. Sem isto, abrir um arquivo do Windows (CRLF) e sair já o reescreveria inteiro. Num arquivo
+ * misto vale LF, e cada CR fica guardado na própria linha.
+ */
+function lineEnding(doc: string): Extension {
+  if (!doc.includes('\r')) return []
+  if (/(^|[^\r])\n|\r(?!\n)/.test(doc)) return EditorState.lineSeparator.of('\n')
+  return [
+    EditorState.lineSeparator.of('\r\n'),
+    // Colar e os comandos do editor inserem `\n`; sem a divisão, a quebra viraria um caractere no meio da linha.
+    EditorState.transactionFilter.of((tr) => {
+      const changes: { from: number; to: number; insert: Text }[] = []
+      let split = false
+      tr.changes.iterChanges((from, to, _a, _b, text) => {
+        const lines = text.toJSON().flatMap((l) => l.split('\n'))
+        if (lines.length !== text.lines) split = true
+        changes.push({ from, to, insert: Text.of(lines) })
+      })
+      if (!split) return tr
+      return { changes, selection: tr.selection, effects: tr.effects, scrollIntoView: tr.scrollIntoView, userEvent: tr.annotation(Transaction.userEvent) }
+    }),
+  ]
+}
 
 export interface EditorActivity { kind: 'edit' | 'move' | 'blur'; line: string }
 
@@ -44,6 +74,7 @@ export interface NoteStateConfig {
   cards?: BlockCardsOptions
   /** Bloco de código "tipo editor": o que a tela liga a ele (ex.: abrir em tela cheia). */
   code?: CodeBlockOptions
+  setup?: EditorSetup
   debounceMs?: number
   /** Onde ancorar o menu de autocomplete. Precisa ficar FORA de qualquer ancestral com `transform` (o modo foco usa um). */
   tooltipParent?: HTMLElement
@@ -115,9 +146,10 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     const r = view.state.selection.main
     cfg.onSelect(!dragging && !r.empty && view.hasFocus ? { from: r.from, to: r.to } : null, view)
   }
-  const flush = () => { timer = undefined; if (latest) cfg.onDoc(latest.doc.toString()) }
+  const flush = () => { timer = undefined; if (latest) cfg.onDoc(latest.sliceDoc()) }
 
   const extensions: Extension[] = [
+    lineEnding(doc),
     history(),
     // O editor desenha o próprio cursor e a seleção (em vez dos do navegador): é o que deixa o cursor deslizar suave
     // entre as posições (CSS em note-editor.css). 1,1 s por piscada: um pouco mais calmo que o padrão do CodeMirror.
@@ -139,6 +171,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.contentAttributes.of({ 'aria-label': 'Texto da nota', spellcheck: 'true', lang: 'pt-BR', autocapitalize: 'sentences' }),
     markField,
+    cfg.setup?.extensions ?? [],
     EditorView.domEventHandlers({
       paste(event, view) {
         // Texto copiado junto (Word, planilha) manda: só vira anexo o que veio sem texto.
@@ -193,7 +226,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
       // Menu de seleção: só seleções feitas pela pessoa (teclado/mouse) o abrem — a nota nova que já nasce com o
       // título selecionado não. Edição e seleção vazia sempre passam (para esconder ou reposicionar).
       if (u.docChanged || (u.selectionSet && (u.state.selection.main.empty || u.transactions.some((t) => t.isUserEvent('select'))))) report(u.view)
-      if (cfg.onActivity && (u.docChanged || u.selectionSet)) {
+      if (cfg.onActivity && (u.docChanged || u.selectionSet) && !u.transactions.some((t) => t.isUserEvent(PANEL_EDIT))) {
         cfg.onActivity({ kind: u.docChanged ? 'edit' : 'move', line: u.state.doc.lineAt(u.state.selection.main.head).text })
       }
       if (!u.docChanged) return
@@ -203,5 +236,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
       timer = setTimeout(flush, cfg.debounceMs ?? 600)
     }),
   ]
-  return EditorState.create({ doc, extensions })
+  const state = EditorState.create({ doc, extensions })
+  const at = cfg.setup?.start?.(state) ?? 0
+  return at ? state.update({ selection: { anchor: at } }).state : state
 }

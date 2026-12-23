@@ -96,7 +96,7 @@
 .kr-undo li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--ds-line-2); overflow-wrap: anywhere; }
 .kr-undo small { display: block; color: var(--ds-ink-3); font-size: var(--ds-text-xs); }
 
-@container ds-frame (max-width: 639px) {
+@container ds-frame (max-width: 680px) {
   .kr-x-head .ds-iconbtn, .kr-x-brand { height: 44px; }
   .kr-x-head .ds-iconbtn { width: 40px; }
   .kr-x-new .kr-menu .ds-iconbtn { width: 28px; }

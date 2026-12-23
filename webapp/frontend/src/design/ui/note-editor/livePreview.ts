@@ -11,7 +11,7 @@ import { codeFoldField, decorateFence } from './codeBlock'
 import { decorateMath } from './mathDeco'
 import { domIcon, type DomIconName } from './domIcon'
 import { findColorSpans } from '../../core/noteColors'
-import { TAG_RE } from '../../core/notes'
+import { TAG_RE, stripFrontmatter } from '../../core/notes'
 
 /** Para onde aponta um `[[link]]`: o nome (ou caminho) escrito e, se houver, o `#título` da seção. */
 export interface NoteTarget { target: string; heading: string }
@@ -360,7 +360,7 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         const hm = node.node.getChild('HeaderMark')
         if (hm) {
           const line = doc.lineAt(from)
-          if (touches(line.from, line.to)) syntax(hm.from, hm.to)
+          if (touches(line.from, line.to)) syntax(hm.from, Math.min(line.to, hm.to + 1)) // com o espaço, como no trecho que some
           else hide(hm.from, Math.min(hm.to + 1, line.to))
         }
         return
@@ -449,6 +449,8 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         return
       }
       if (name === 'HorizontalRule') {
+        // O `---` que abre as propriedades não é uma régua.
+        if (from === 0 && stripFrontmatter(doc.toString()).length < doc.length) return
         if (!touches(from, to)) { const r = Decoration.replace({ widget: new RuleWidget() }).range(from, to); deco.push(r); hidden.push(r) }
         return
       }

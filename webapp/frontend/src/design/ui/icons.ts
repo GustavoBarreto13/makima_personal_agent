@@ -10,7 +10,7 @@ import {
   Receipt, RefreshCw, Repeat, Route, Search, Shirt, ShoppingCart, SlidersHorizontal, Smartphone, Sparkles, Star, Sun, Sunrise, Tag, Target, Timer, Trash2, TrendingDown,
   TrendingUp, Trophy, Tv, Undo2, Upload, User, Users, Utensils, Wallet, X, Zap, BarChart3, ArrowUpDown,
   Bookmark, Camera, Droplets, Scale, Globe, Popcorn, RotateCcw, Sofa, Ticket,
-  BookCheck, BookX, Feather, FileText, Highlighter, LibraryBig, Pause, Store,
+  AlignLeft, BookCheck, BookX, Feather, FileText, Highlighter, LibraryBig, Pause, Store,
   Ban, Building2, MonitorPlay, RadioTower,
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
   GripVertical, Heading2, Hourglass, Italic, Lightbulb, ListOrdered, ListTodo, ListTree, Lock, LockOpen, Notebook, PanelRight, Pin, Quote, Sunset,
@@ -63,7 +63,7 @@ export const ICONS = {
   // treino (agente de exemplo da página /design)
   workout: Dumbbell, run: Route, hiit: Flame, mobility: Leaf, steps: Footprints, heart: Heart, pulse: HeartPulse, energy: Zap, star: Star,
   // diário (Violet, spec 076): tipos de bullet, fonte, cartas, valores e o dado do Memory lane
-  idea: Lightbulb, wisdom: Gem, dream: CloudMoon, font: Type, seal: Stamp, values: Compass, dice: Dices,
+  idea: Lightbulb, wisdom: Gem, dream: CloudMoon, font: Type, 'text-lines': AlignLeft, seal: Stamp, values: Compass, dice: Dices,
   // pessoas (Komi, spec 077): aniversário, chamada de vídeo e mesclar duas pessoas; `gift`, `phone`, `people`, `heart` e `work` já existem acima
   cake: Cake, video: Video, merge: GitMerge,
   // nutrição (Maomao, spec 084): foto do prato, água/hidratação e peso

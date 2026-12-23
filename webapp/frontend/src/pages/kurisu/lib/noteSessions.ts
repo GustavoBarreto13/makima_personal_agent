@@ -4,12 +4,14 @@
 import { createNoteEditorSession, sessionText, type NoteEditorSession } from '../../../design/ui/note-editor'
 import type { DrawingHandle, DrawingView } from '../components/DrawingEditor'
 import type { Note } from '../types'
+import { NoteProperties } from './noteProperties'
 
 /** Rolagem guardada: a linha que estava no topo (`pos`) e quantos px ela já tinha subido. Sem linha, vale `top`. */
 export interface ScrollSpot { top: number; pos: number | null; offset: number }
 
 export class NoteSessions {
   readonly editor: NoteEditorSession = createNoteEditorSession()
+  readonly properties = new NoteProperties(this.editor)
   readonly notes = new Map<string, Note>()
   readonly scroll = new Map<string, ScrollSpot>()
   readonly drawings = new Map<string, DrawingHandle>()
@@ -23,7 +25,7 @@ export class NoteSessions {
 
   /** Esquece as notas que não estão em aba nenhuma. */
   keepOnly(ids: ReadonlySet<string>): void {
-    for (const map of [this.editor.states, this.notes, this.scroll, this.views] as Map<string, unknown>[]) {
+    for (const map of [this.editor.states, this.properties.panels, this.notes, this.scroll, this.views] as Map<string, unknown>[]) {
       for (const id of map.keys()) if (!ids.has(id)) map.delete(id)
     }
   }

@@ -32,6 +32,7 @@ import { toastUndo } from './lib/undo'
 import { remapPath } from './lib/treeDnd'
 import { useExplorerTree } from './lib/useExplorerTree'
 import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
+import { validateFrontmatterSource } from './lib/frontmatter'
 import { NoteSaver, type Outcome } from './lib/saver'
 import { SyncProvider, useSync } from './lib/SyncProvider'
 import { useLoad } from './lib/useLoad'
@@ -248,11 +249,12 @@ function KurisuApp() {
     save: (id, text, base) => kurisuApi.saveText(id, text, base),
     hash: sha256Hex,
     latest: (id) => sessions.text(id),
+    validate: validateFrontmatterSource,
     onOutcome: (id, outcome) => {
       const here = openNoteRef.current?.id() === id
       if (outcome.kind === 'error') {
         setFailed((cur) => ({ ...cur, [id]: true }))
-        if (!here) toast(`“${sessions.notes.get(id)?.title ?? 'Uma nota'}” não salvou. O texto está guardado na aba dela.`, { tone: 'error' })
+        if (!here) toast(`“${sessions.notes.get(id)?.title ?? 'Uma nota'}” não salvou. ${sessions.properties.sourceOpen(id) ? 'As propriedades dela pedem revisão. ' : ''}O texto está guardado na aba dela.`, { tone: 'error' })
       } else setFailed((cur) => { if (!cur[id]) return cur; const next = { ...cur }; delete next[id]; return next })
       if (outcome.kind === 'conflict') {
         setConflicts((cur) => ({ ...cur, [id]: outcome.copy }))
@@ -406,7 +408,7 @@ function KurisuApp() {
   }
   // A lateral do Caderno é o explorador; a barra comum do shell só volta com servidor antigo.
   const side = legacyNav ? undefined : {
-    label: 'Explorador do Caderno', collapsed: prefs.sideHidden, onCollapsedChange: (sideHidden: boolean) => setPrefs({ sideHidden }), width: prefs.sideWidth,
+    label: 'Explorador do Caderno', topbar: route.view !== 'notes', collapsed: prefs.sideHidden, onCollapsedChange: (sideHidden: boolean) => setPrefs({ sideHidden }), width: prefs.sideWidth,
     onMore: () => setMenuOpen(true),
     content: <Explorer spaces={SPACE_OPTIONS} onSpace={changeSpace} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />,
   }

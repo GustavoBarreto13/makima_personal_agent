@@ -1,6 +1,7 @@
 .kr-workspace[data-kurisu-caderno] {
   --kr-document-toolbar: 38px;
-  --kr-document-gutter: clamp(18px, 2.35cqi, 32px);
+  /* margem medida pela largura do app, não pela coluna: a lateral aberta não aproxima o texto da borda */
+  --kr-document-gutter: clamp(18px, 2.35vw, 32px);
   --kr-document-footer: 34px;
   container: kr-document / inline-size;
   color: var(--ds-notebook-ink);
@@ -52,7 +53,7 @@
   color: var(--ds-notebook-ink);
 }
 
-.kr-document-name {
+.kr-workspace[data-kurisu-caderno] .kr-document-name {
   margin: 0 0 15px;
   color: var(--ds-notebook-ink);
   font: 700 28px/1.2 var(--ds-font-serif);
@@ -74,7 +75,8 @@
   border-block-end: 1px solid color-mix(in oklab, var(--ds-notebook-h1) 58%, var(--ds-notebook-line));
 }
 
-.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h1:first-child { padding-block-start: 0; }
+/* o primeiro título, também quando o cabeçalho oculto (um bloco vazio) vem antes dele */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc :is(.nb-h1:first-child, [contenteditable="false"]:first-child + .nb-h1) { padding-block-start: 0; }
 
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h2 {
   color: var(--ds-notebook-h2);
@@ -174,11 +176,11 @@
 .kr-appearance-actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-1); }
 .kr-appearance-actions:empty { display: none; }
 
-@container kr-document (max-width: 639px) {
+@container kr-document (max-width: 680px) {
   .kr-workspace[data-kurisu-caderno]:not([data-kind="drawing"]) .kr-doc { padding-inline: var(--ds-space-4); }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 680px) {
   .kr-workspace[data-kurisu-caderno] { --kr-document-toolbar: 44px; --kr-document-footer: 44px; }
   .kr-document-footer .kr-appear-wrap .ds-btn.ds-sm { min-block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] .kr-capsule { bottom: calc(var(--kr-document-footer) + var(--ds-space-2)); }
@@ -188,6 +190,15 @@
   margin-block: 1.1em;
   background: var(--ds-notebook-line);
 }
+
+/* A linha em branco do arquivo já é o respiro: somada à margem do estilo, ela dobraria o espaço. */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> .nb-hr) { line-height: 0; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> .nb-hr) > .cm-widgetBuffer { height: 0; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> br:only-child) + .cm-line > .nb-hr { margin-block: 0; }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line:has(> br:only-child) + :is(.nb-h1, .nb-h2, .nb-h3) { padding-block-start: 0; }
+
+/* Com o texto sem foco não há o que editar: os `#` do título da linha do cursor somem como nos outros títulos. */
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-editor:not(.cm-focused) :is(.nb-h1, .nb-h2, .nb-h3) .nb-syntax { display: none; }
 
 .kr-document-format { font-size: var(--ds-text-xs); }
 
@@ -230,7 +241,7 @@
 .kr-document-footer .kr-status { padding: 0; }
 .kr-document-footer .kr-status[data-status="saved"][data-flash="false"] { display: none; }
 
-@media (max-width: 639px) {
+@media (max-width: 680px) {
   .kr-workspace[data-kurisu-caderno] .kr-actions .kr-bar-wide { display: none; }
   .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] .kr-actions { gap: 0; padding-inline: 0; }

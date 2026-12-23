@@ -17,12 +17,16 @@ export type Outcome =
   | { kind: 'queued' }
   | { kind: 'conflict'; copy: NoteSummary; note: Note; message?: string }
   | { kind: 'error'; message: string }
+  /** O rascunho que não salvava voltou a ser igual ao texto salvo (a pessoa desfez): nada a enviar. */
+  | { kind: 'clean' }
 
 export interface SaverDeps {
   save: (id: string, text: string, baseHash: string) => Promise<WriteResult<SaveResult>>
   /** Hash do texto para prever o `content_hash` do servidor; `null` se o navegador não calcula. */
   hash: (text: string) => Promise<string | null>
   onOutcome: (id: string, outcome: Outcome) => void
+  /** Motivo para NÃO enviar este texto (ex.: propriedades incompletas); compara com o último aceito. O texto fica no rascunho. */
+  validate?: (accepted: string, text: string) => string | undefined
   /** Texto que a pessoa vê agora no editor desta nota (inclui o que o debounce ainda segura); `null` = sem editor. */
   latest?: (id: string) => string | null
 }
@@ -113,6 +117,11 @@ export class NoteSaver {
     return this.entries.get(id)?.hash ?? null
   }
 
+  /** Último texto que o servidor (ou a fila) aceitou; `null` se a nota não foi aberta. */
+  acceptedText(id: string): string | null {
+    return this.entries.get(id)?.text ?? null
+  }
+
   /** Há texto ainda não enviado (ou em envio) para esta nota? */
   isDirty(id: string, current: string): boolean {
     const e = this.entries.get(id)
@@ -124,9 +133,26 @@ export class NoteSaver {
     const e = this.entries.get(id)
     if (!e) return
     if (e.inFlight) { e.next = text; return e.done }
-    if (text === e.text) { e.draft = null; return }
+    if (text === e.text) {
+      const failed = e.draft !== null
+      e.draft = null
+      if (failed) this.deps.onOutcome(id, { kind: 'clean' })
+      return
+    }
+    if (this.hold(id, e, text)) return
     e.done = this.run(id, e, text)
     await e.done
+  }
+
+  /** Texto que não pode ir ao servidor como está: fica no rascunho, com o aviso, até ser corrigido ou desfeito. */
+  private hold(id: string, e: Entry, text: string): boolean {
+    const message = this.deps.validate?.(e.text, text)
+    if (!message) return false
+    e.inFlight = false
+    e.draft = text
+    e.rev++
+    this.deps.onOutcome(id, { kind: 'error', message })
+    return true
   }
 
   private async run(id: string, e: Entry, text: string): Promise<void> {
@@ -174,7 +200,7 @@ export class NoteSaver {
     this.deps.onOutcome(id, outcome)
     const next = e.next
     e.next = null
-    if (next !== null && next !== e.text) await this.run(id, e, next)
-    else e.inFlight = false
+    if (next === null || next === e.text) e.inFlight = false
+    else if (!this.hold(id, e, next)) await this.run(id, e, next)
   }
 }

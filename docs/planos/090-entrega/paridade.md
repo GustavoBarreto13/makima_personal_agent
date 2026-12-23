@@ -111,7 +111,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | "/modelo" e "/agente item" (chips de outros agentes) | completions.ts | Inalterado | completions.test | Manter |
 | "[[nota", "[[nota#seção", "[[..\|apelido", Criar nota; "@pessoa" (Komi); "#tag" | completions.ts | Inalterado | completions.test | Manter |
 | Ctrl+clique: wikilink (cria se não existe), link http, @pessoa, chip de item, embed de nota; clique em #tag filtra | livePreview.ts, NoteWorkspace (preview) | Abre em aba; tag abre modo Tags | links.test | A migrar |
-| Checkbox clicável; callouts; tabelas; cores; frontmatter cru | livePreview.ts | Frontmatter vira Propriedades (Forja Front 2) | note-editor.test | A migrar |
+| Checkbox clicável; callouts; tabelas; cores; frontmatter cru | livePreview.ts | Propriedades acima do texto; YAML pelo botão de fonte | KurisuProperties.test, note-editor.test | Feito (F5) |
 | Colar URL sobre seleção vira link; colar código vira bloco (aviso com Desfazer) | editor.ts, codeBlock.ts | Inalterado | codeBlock.test | Manter |
 | Colar/arrastar imagem e PDF, deduplicação e erros; abrir anexo | editor.ts, lib/attachments | Inalterado | attachments.test | Manter |
 | Tipografia esperta (aspas, —, …, →; Ctrl+Z desfaz a troca; desligável) | smartTypography.ts | Inalterado | smartTypography.test | Manter |
@@ -152,3 +152,13 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - Desenho mexido continua montado fora da página enquanto a aba existir (o histórico do Excalidraw não sai dele).
 - "Desfazer" da barra abre as ações recentes do servidor; o texto se desfaz com Ctrl+Z.
 - Limite: aba de desenho ou código restaurada mostra ícone de texto até a nota abrir, porque a árvore não traz o tipo.
+
+## Fase 5 — propriedades e casca (decisões)
+
+- Medido em 992 px (alvo de visual.md §2): texto x 281 (282), nome y 103 (104), divisor y 368 (366), H1 y 390 (391). Em 1408 px, x 352 (353); em 358 px, x 16 (17).
+- Abrir, recolher, alternar a fonte e trocar de aba: nenhuma gravação da nota nem `sync-name` (KurisuProperties.test em LF e CRLF; navegador sem PATCH ao abrir).
+- Cada edição do painel mostra "Propriedades atualizadas" com Desfazer. Se as propriedades mudaram depois, ele não sobrescreve: aponta Ctrl+Z e Versões.
+- YAML quebrado ou campo técnico alterado na fonte fica no rascunho, com "Propriedades a revisar" no rodapé; a aba não fecha até corrigir ou desfazer.
+- O topo do app sai só na tela Notas. Espaço, sincronização, busca e comandos, avisos, tema e preferências ficam no menu Kurisu; Nova nota fica no cabeçalho do explorador. Início, Grafo, Estatísticas, Lixeira e Flashcards mantêm o topo.
+- Limite: um valor com erro ainda não confirmado se perde ao trocar de aba (o campo novo em "Adicionar propriedade" fica guardado).
+- Diferenças intencionais: menu ⋯, cápsula de formatação, barra inferior e botão flutuante no celular; os `#` do título aparecem só com o texto em foco.

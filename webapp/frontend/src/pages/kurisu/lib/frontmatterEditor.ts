@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands'
 import { search, SearchQuery, setSearchQuery } from '@codemirror/search'
-import { Annotation, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { Annotation, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, keymap } from '@codemirror/view'
 import { frontmatterRange, type TextEdit } from './frontmatter'
 
@@ -26,6 +26,9 @@ const hidden = StateField.define<Projection>({
   },
 })
 
+/** As Propriedades estão no painel (e o YAML oculto no texto)? */
+export const isStructured = (state: EditorState): boolean => state.field(hidden, false)?.structured ?? false
+
 export function firstBodyPosition(state: EditorState): number {
   const projection = state.field(hidden, false)
   return projection?.structured ? projection.end : 0
@@ -45,7 +48,7 @@ const decoration = StateField.define({
 })
 
 function mask(end: number) {
-  return end ? Decoration.set([Decoration.replace({ block: true, inclusive: false }).range(0, end)]) : empty
+  return end ? Decoration.set([Decoration.replace({ block: true, inclusiveStart: true, inclusiveEnd: false }).range(0, end)]) : empty
 }
 
 export const frontmatterProjection = [
@@ -97,15 +100,18 @@ export const frontmatterProjection = [
   }])),
 ]
 
-/** Despacha uma operação de Propriedades como uma unidade de histórico da nota. */
-export function dispatchFrontmatterEdits(view: EditorView, expected: string, edits: readonly TextEdit[]) {
-  const state = view.state
-  if (state.sliceDoc() !== expected) throw new Error('A nota mudou. Revise o campo e tente novamente.')
-  if (!edits.length) return
+/** Transação de uma operação de Propriedades: um passo só do histórico da nota. `source` é o texto inteiro do estado. */
+export function frontmatterEditSpec(state: EditorState, source: string, edits: readonly TextEdit[]): TransactionSpec {
   const position = state.lineBreak === '\n' ? (offset: number) => offset
-    : (offset: number) => state.toText(expected.slice(0, offset)).length
-  view.dispatch({
+    : (offset: number) => state.toText(source.slice(0, offset)).length
+  return {
     changes: edits.map(({ from, to, insert }) => ({ from: position(from), to: position(to), insert })),
     annotations: [frontmatterWrite.of(true), isolateHistory.of('full'), Transaction.userEvent.of('input.properties')],
-  })
+  }
+}
+
+/** Despacha uma operação de Propriedades, se o texto ainda é o que ela esperava. */
+export function dispatchFrontmatterEdits(view: EditorView, expected: string, edits: readonly TextEdit[]) {
+  if (view.state.sliceDoc() !== expected) throw new Error('A nota mudou. Revise o campo e tente novamente.')
+  if (edits.length) view.dispatch(frontmatterEditSpec(view.state, expected, edits))
 }

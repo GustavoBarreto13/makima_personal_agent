@@ -14,7 +14,7 @@ import { NOTE_COLORS, NOTE_COLOR_LABEL, type ColorKind, type NoteColor } from '.
 import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
-import { createNoteState, editableSlot, SELECTION_MENU_CLASS, type EditorActivity } from './editor'
+import { createNoteState, editableSlot, SELECTION_MENU_CLASS, type EditorActivity, type EditorSetup } from './editor'
 import { fenceAt, fenceCode, replaceFenceCode, type CodeEditorRequest } from './codeBlock'
 import { CodeEditorDialog } from './CodeEditor'
 import type { CardKey } from '../../core/noteBlocks'
@@ -22,7 +22,7 @@ import type { LivePreviewOptions } from './livePreview'
 import './note-editor.css'
 
 export type { AgentInfo, CompletionData, MentionPerson, MentionRef, NoteHit, TemplateHit } from './completions'
-export type { EditorActivity } from './editor'
+export type { EditorActivity, EditorSetup } from './editor'
 export { CodeEditor, CodeEditorDialog } from './CodeEditor'
 export type { AttachmentView, EmbedInfo, LivePreviewOptions, NoteTarget } from './livePreview'
 
@@ -76,7 +76,7 @@ export function createNoteEditorSession(): NoteEditorSession {
 /** Texto atual de uma nota da sessão (aberta ou guardada); `null` se ela não passou pelo editor. */
 export function sessionText(s: NoteEditorSession, id: string): string | null {
   const state = s.view.current?.id === id ? s.view.current.view.state : s.states.get(id)
-  return state?.doc.toString() ?? null
+  return state?.sliceDoc() ?? null
 }
 
 // Comandos de formatação da cápsula e dos atalhos.
@@ -107,6 +107,8 @@ export interface NoteEditorProps {
    * que a página do item quer (ela edita só o texto livre). Vale na abertura da nota: não muda com o editor montado.
    */
   cards?: { onEdit: (key: CardKey, inner: string) => void }
+  /** Extensões da tela. Valem para todas as notas da sessão: quem usa mantém a mesma referência. */
+  setup?: EditorSetup
   debounceMs?: number
   /** `serif` usa a fonte editorial do Design System no corpo do texto. */
   font?: 'sans' | 'serif'
@@ -188,10 +190,11 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   const stateFor = useCallback((id: string, text: string): EditorState => {
     // Estado guardado só vale se o texto ainda é o da nota (a nota pode ter mudado em outro lugar desde a última vez).
     const cached = session.states.get(id)
-    if (cached && (kept || cached.doc.toString() === text)) return cached
+    if (cached && (kept || cached.sliceDoc() === text)) return cached
     return createNoteState(text, {
       tooltipParent: session.tooltips ?? live.current.tooltipParent ?? undefined,
       debounceMs: live.current.debounceMs,
+      setup: live.current.setup,
       cards: live.current.cards ? { onEdit: (k, i) => live.current.cards?.onEdit(k, i) } : undefined,
       code: { onFullscreen: (req) => session.ui.current?.code(req) },
       onType: () => live.current.onType?.(),
@@ -278,7 +281,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   }, [noteId, stateFor, live, session])
 
   useImperativeHandle(ref, () => ({
-    getText: () => viewRef.current?.state.doc.toString() ?? null,
+    getText: () => viewRef.current?.state.sliceDoc() ?? null,
     focus: (atEnd) => {
       const v = viewRef.current
       if (!v) return

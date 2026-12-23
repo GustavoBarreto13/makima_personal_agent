@@ -77,7 +77,7 @@
 .kr-find:focus-within { border-color: var(--ds-accent); }
 .ds-frame .kr-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ds-ink-1); font-size: 13px; }
 .kr-find .ds-iconbtn { width: 24px; height: 24px; }
-@container ds-frame (max-width: 639px) { .kr-find { height: 44px; } .ds-frame .kr-find input { font-size: 16px; } }
+@container ds-frame (max-width: 680px) { .kr-find { height: 44px; } .ds-frame .kr-find input { font-size: 16px; } }
 
 /* lista de notas */
 /* a coluna é um trecho mais fundo da mesa, sem divisória dura: a separação vem do tom */
@@ -544,5 +544,5 @@
   .kr-graph-page.is-full .kr-graph-frame { grid-template-rows:minmax(380px,1fr) auto; }
 }
 
-/* com o explorador ao lado (≥ 640 px) o botão "‹ Notas" sobra; no celular ele abre a gaveta de arquivos */
-@container ds-frame (min-width: 640px) { .kr-notes[data-nav="explorer"] .kr-back { display: none; } }
+/* com o explorador ao lado (≥ 681 px) o botão "‹ Notas" sobra; no celular ele abre a gaveta de arquivos */
+@container ds-frame (min-width: 681px) { .kr-notes[data-nav="explorer"] .kr-back { display: none; } }

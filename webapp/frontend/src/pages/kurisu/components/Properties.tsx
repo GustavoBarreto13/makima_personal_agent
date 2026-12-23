@@ -13,10 +13,12 @@ export interface PropertiesProps {
   onAddingChange: (adding: boolean) => void
   onEdit: (expected: string, edits: readonly TextEdit[]) => void
   sourceError?: string
+  /** Onde o campo novo ainda não salvo espera quando a pessoa troca de aba. */
+  draft?: { key: string; value: string }
 }
 
 const kindIcons: Record<string, IconName> = {
-  text: 'font', number: 'hash', boolean: 'check', date: 'days', datetime: 'clock', link: 'link', list: 'list', source: 'code',
+  text: 'text-lines', number: 'hash', boolean: 'check', date: 'days', datetime: 'clock', link: 'link', list: 'list', source: 'code',
 }
 
 interface InlineProps {
@@ -84,10 +86,11 @@ function InlineProperty({ label, value, onSave, readOnly, multiline }: InlinePro
 }
 
 export function Properties(props: PropertiesProps) {
-  const { markdown, collapsed, source, adding, onCollapsedChange, onSourceChange, onAddingChange, onEdit, sourceError } = props
+  const { markdown, collapsed, source, adding, onCollapsedChange, onSourceChange, onAddingChange, onEdit, sourceError, draft } = props
   const meta = useMemo(() => readFrontmatter(markdown), [markdown])
-  const [key, setKey] = useState('')
-  const [value, setValue] = useState('')
+  const [key, setKey] = useState(draft?.key ?? '')
+  const [value, setValue] = useState(draft?.value ?? '')
+  useEffect(() => { if (draft) Object.assign(draft, { key, value }) }, [draft, key, value])
   const [addError, setAddError] = useState('')
   const [rowMessage, setRowMessage] = useState<{ text: string; error?: boolean }>()
   const [dropTarget, setDropTarget] = useState<string>()
