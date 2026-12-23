@@ -156,7 +156,7 @@ function writtenAbove(md: string): string {
   const old = from || isDrawingNote(md) === false || !FENCE.test(md) ? -1 : md.search(/^##? (?:Text Elements|Embedded [Ff]iles|Drawing)[ \t]*\r?$/m)
   return (from ? md.slice(0, from) : old < 0 ? md : md.slice(0, old))
     .replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '')
-    .replace(/^==⚠.*EXCALIDRAW VIEW.*$/m, '')
+    .replace(/^==\u26A0.*EXCALIDRAW VIEW.*$/m, '')
     .replace(/\s*^%%\s*$(?![\s\S])/m, '')
     .trim()
 }
