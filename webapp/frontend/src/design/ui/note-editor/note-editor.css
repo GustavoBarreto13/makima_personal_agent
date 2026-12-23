@@ -193,7 +193,7 @@
 .ds-note-editor .nb-codeactions { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
 .ds-note-editor .nb-codebtn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--ds-r-xs); background: transparent; color: var(--ds-ink-3); cursor: pointer; transition: background var(--ds-dur-1), color var(--ds-dur-1); }
 .ds-note-editor .nb-codebtn:hover { background: var(--ds-mist); color: var(--ds-ink-1); }
-@media (pointer: coarse) { .ds-note-editor .nb-codebtn { width: 44px; height: 44px; } .ds-note-editor .nb-codelang { min-height: 36px; } }
+@media (pointer: coarse) { .ds-note-editor .nb-codebtn { width: 44px; height: 44px; } .ds-note-editor .nb-codelang { min-width: 44px; min-height: 44px; justify-content: center; } }
 /* número da linha (CSS puro: o número vem do atributo, então funciona mesmo com o começo do bloco fora da tela) */
 .ds-note-editor .nb-codeline { position: relative; padding-left: 3.6em; tab-size: 4; }
 .ds-note-editor .nb-codeline::before { content: attr(data-ln); position: absolute; left: 0; width: 2.2em; text-align: right; color: var(--ds-code-gutter); font-variant-numeric: tabular-nums; user-select: none; pointer-events: none; }
