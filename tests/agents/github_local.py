@@ -37,6 +37,7 @@ class GitHubLocal:
         url: Endereço da API local.
         repo: Pasta do repositório *bare*.
         writes: Pedidos que gravam (``POST``/``PATCH``) recebidos até agora.
+        drop_push_answer: A branch avança, mas a resposta não chega (uma vez): queda de rede depois do envio.
         before_push: Função chamada uma vez logo antes de a branch avançar (simula alguém enviando no meio do ciclo).
     """
 
@@ -44,6 +45,7 @@ class GitHubLocal:
         self.repo, self.token, self.url = repo, token, ""
         self.writes: list[str] = []
         self.before_push: Callable[[], None] | None = None
+        self.drop_push_answer = False
 
     def head(self) -> str:
         return git(self.repo, "rev-parse", "main").decode().strip()
@@ -73,6 +75,14 @@ class GitHubLocal:
             return 200, {"truncated": False, "tree": [{"path": p, "type": meta.split()[1], "sha": meta.split()[2]} for meta, _, p in linhas]}
         if method == "GET" and kind == "blobs":
             return 200, {"encoding": "base64", "content": base64.encodebytes(g("cat-file", "blob", rest)).decode()}
+        if method == "GET" and path.startswith("/compare/"):
+            commit, _, branch = path.removeprefix("/compare/").partition("...")
+            g("cat-file", "-e", commit)                                              # commit desconhecido: 404
+            try:
+                g("merge-base", "--is-ancestor", commit, branch)
+            except subprocess.CalledProcessError:
+                return 200, {"status": "diverged"}
+            return 200, {"status": "ahead"}
         self.writes.append(f"{method} {kind}")
         if kind == "blobs":
             return 201, {"sha": g("hash-object", "-w", "--stdin", data=base64.b64decode(body["content"])).decode().strip()}
@@ -98,6 +108,9 @@ class GitHubLocal:
             assert body["force"] is False, "o espelho nunca pode forçar a branch"
             g("merge-base", "--is-ancestor", f"refs/{rest}", body["sha"])   # não avança em linha reta: falha, vira 422
             g("update-ref", f"refs/{rest}", body["sha"])
+            if self.drop_push_answer:
+                self.drop_push_answer = False
+                return 502, {"message": "Bad Gateway"}
             return 200, {}
         return 404, {"message": "Not Found"}
 

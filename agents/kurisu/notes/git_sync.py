@@ -42,7 +42,7 @@ import os
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import requests
 
@@ -193,26 +193,30 @@ class GitHubClient:
         """Cria um blob no GitHub (conteúdo em base64) e devolve o sha."""
         return self._req("POST", "/git/blobs", json={"content": base64.b64encode(data).decode("ascii"), "encoding": "base64"})["sha"]
 
-    def commit(self, parent_sha: str, base_tree: str, entries: list[dict], message: str) -> str:
-        """Cria a árvore e o commit e avança a branch (sem ``force``: se alguém mexeu no meio, falha e tenta no próximo ciclo)."""
+    def commit(self, parent_sha: str, base_tree: str, entries: list[dict], message: str, before: Callable[[str], None]) -> str:
+        """Cria a árvore e o commit e avança a branch (sem ``force``: se alguém mexeu no meio, falha e tenta no próximo ciclo).
+        ``before`` recebe o sha do commit pronto, logo antes de a branch avançar."""
         tree = self._req("POST", "/git/trees", json={"base_tree": base_tree, "tree": entries})["sha"]
         commit = self._req("POST", "/git/commits", json={"message": message, "tree": tree, "parents": [parent_sha]})["sha"]
+        before(commit)
         # force=False garante fast-forward: se outro commit entrou no meio, GitHub retorna 422
         try:
             self._req("PATCH", f"/git/refs/heads/{self.cfg.branch}", json={"sha": commit, "force": False})
         except GitError as exc:
             if exc.status == 422:
                 raise GitError("O repositório mudou durante a sincronização; tento de novo no próximo ciclo.", 422) from exc
-            if not self._landed(commit):
-                raise
+            raise
         return commit
 
-    def _landed(self, commit: str) -> bool:
-        """A branch avançou para ``commit`` mesmo sem a resposta ter chegado? (Queda de rede logo depois do envio.)"""
+    def contains(self, commit: str) -> bool:
+        """O commit está na branch (é o último ou um anterior a ele)?"""
         try:
-            return self.head()[0] == commit
-        except GitError:
-            return False
+            res = self._req("GET", f"/compare/{commit}...{self.cfg.branch}", params={"per_page": "1"})
+        except GitError as exc:
+            if exc.status == 404:            # o GitHub nem conhece o commit: não entrou
+                return False
+            raise
+        return res["status"] in {"ahead", "identical"}
 
     def check(self) -> None:
         """Confere acesso ao repositório (usado em ``connect``)."""
@@ -615,6 +619,8 @@ class _Cycle:
         nunca sobe, e nota na lixeira não apaga arquivo."""
         nid, gp = row["id"], row["git_path"]
         if row["deleted_at"] is not None:
+            if remote_sha is None:                   # o arquivo também já saiu de lá: a nota deixa de ser dona do caminho
+                self.track(nid, None, None, None)
             return
         text_changed = row["content_hash"] != row["git_synced_hash"]
         if remote_sha is None:
@@ -842,6 +848,7 @@ _ROW_COLS = "id, path, folder, title, content_hash, deleted_at, git_blob_sha, gi
 def _cycle(client: GitHubClient, cfg: Config) -> dict:
     """Um ciclo completo: lê o repositório, classifica cada nota e arquivo, aplica envios/importações e faz o commit."""
     head_sha, tree_sha, remote, remote_att = _remote_view(client, cfg)
+    _finish_interrupted(client)      # depois de o repositório responder: sem acesso a ele, a anotação do envio fica guardada
 
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute(f"SELECT {_ROW_COLS} FROM kurisu_notes")
@@ -856,7 +863,6 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
     known = {r["git_path"] for r in all_rows if r["git_path"] is not None}
     rows = [r for r in all_rows if git_scope.row_in_scope(r, cfg.include)]
     _release_wanted(c, rows, known)
-    _adopt_landed(c, rows, known)
     synced = [r for r in rows if r["git_path"] is not None]
     unsynced = [r for r in rows if r["git_path"] is None and r["deleted_at"] is None and not cfg.is_readonly(r["path"])]
     new_remote = {p: s for p, s in remote.items() if p not in known}
@@ -912,23 +918,49 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
     removed = sorted(c.removed())
     entries += [{"path": cfg.remote(rel), "mode": "100644", "type": "blob", "sha": None} for rel in removed]
 
+    # O estado de cada nota depois do commit: a da lixeira cujo arquivo sai deixa de ser rastreada; a enviada fica com o hash do
+    # que FOI enviado (edição feita no meio continua pendente).
+    states = [(note_id, None, None, None) for note_id in c.delete.values()]
+    states += [(p.note_id, p.sha, p.text_hash, rel) for rel, p in c.push.items()]
     commit_sha = head_sha
     if entries:
         message = f"Caderno: {len(sent)} nota(s) enviada(s), {len(removed)} removida(s)"
-        commit_sha = client.commit(head_sha, tree_sha, entries, message)
+        commit_sha = client.commit(head_sha, tree_sha, entries, message, before=lambda sha: _save_pending(sha, states))
         c.stats["pushed"] = len(sent)
         c.stats["deleted_remote"] = len(removed)
         c.stats["attachments_pushed"] = attach_state
-    with T._cursor() as cur:  # noqa: SLF001 — tudo numa transação: o estado gravado é sempre o de um commit inteiro
-        for note_id in c.delete.values():   # nota da lixeira cujo arquivo foi apagado: não é mais rastreada
-            _set_state(cur, note_id, None, None, None)
-        for rel, p in c.push.items():       # o hash do que FOI enviado: edição feita no meio fica pendente
-            _set_state(cur, p.note_id, p.sha, p.text_hash, rel)
+    _apply_states(states)
 
     c.stats["pulled_attachments"] = _pull_attachments(c)
     c.stats["attachments_pulled"] = c.stats.pop("pulled_attachments")
     # Sobrou trabalho (limite por ciclo): não marca o commit como "já visto", para o próximo ciclo continuar.
     return {"last_commit_sha": None if c.leftover else commit_sha, "stats": c.stats}
+
+
+def _save_pending(commit: str, states: list[tuple]) -> None:
+    """Anota o envio que está para entrar: se o ciclo cair antes de gravar as notas, o próximo sabe o que foi enviado."""
+    with T._cursor() as cur:  # noqa: SLF001
+        cur.execute("UPDATE kurisu_git_state SET pending = %s::jsonb WHERE id = 1", (json.dumps({"commit": commit, "notes": states}),))
+
+
+def _apply_states(states: list) -> None:
+    """Grava o estado das notas de um commit que entrou e encerra o envio, numa transação só: ou vale tudo, ou nada."""
+    with T._cursor() as cur:  # noqa: SLF001
+        for state in states:
+            _set_state(cur, *state)
+        cur.execute("UPDATE kurisu_git_state SET pending = NULL WHERE id = 1")
+
+
+def _finish_interrupted(client: GitHubClient) -> None:
+    """Termina o envio que um ciclo anterior deixou pela metade (a rede ou o processo caiu depois de a branch avançar).
+
+    Sem isto, uma nota continuaria dona de um caminho que já é de outra e receberia o texto dela. O que mudou no Caderno
+    depois daquele envio não se perde: o hash gravado é o do texto enviado, então a edição continua pendente.
+    """
+    with T._cursor() as cur:  # noqa: SLF001
+        pending = _state(cur)["pending"]
+    if pending:
+        _apply_states(pending["notes"] if client.contains(pending["commit"]) else [])
 
 
 def _has_work(cfg: Config, r: dict, remote_sha: str | None) -> bool:
@@ -963,29 +995,6 @@ def _release_wanted(c: _Cycle, rows: list[dict], known: set[str]) -> None:
             c.track(r["id"], None, None, None)
             r["git_path"] = None
             known.discard(gp)
-
-
-def _adopt_landed(c: _Cycle, rows: list[dict], known: set[str]) -> None:
-    """Nota que mudou de lugar e cujo arquivo já está no lugar novo: o envio anterior entrou, mas o ciclo caiu antes de anotar.
-    Sem isto, ela leria como edição dela o que outra nota passou a ter no caminho antigo."""
-    def landed(r: dict) -> bool:
-        """O conteúdo da nota está no caminho novo e não está mais no antigo?"""
-        gp, sha = r["git_path"], r["git_blob_sha"]
-        return r["deleted_at"] is None and gp is not None and gp != r["path"] and c.remote.get(r["path"]) == sha != c.remote.get(gp)
-
-    found = [r for r in rows if landed(r)]
-    # O caminho novo não pode ser de outra nota, a não ser que ela também já tenha saído de lá (duas notas que trocaram de lugar).
-    while True:
-        leaving = {r["git_path"] for r in found}
-        ok = [r for r in found if r["path"] not in known or r["path"] in leaving]
-        if len(ok) == len(found):
-            break
-        found = ok
-    known -= {r["git_path"] for r in found}
-    for r in found:
-        c.track(r["id"], r["git_blob_sha"], r["git_synced_hash"], r["path"])
-        r["git_path"] = r["path"]
-        known.add(r["path"])
 
 
 def _move_local(c: _Cycle, row: dict, new_rel: str) -> None:

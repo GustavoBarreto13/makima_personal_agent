@@ -180,16 +180,18 @@ Conferido em 2026-12-23, a partir da revisão do commit `4790de06`. Repositório
 | Nota movida para um nome que tem arquivo novo no vault | O arquivo era coberto e a nota importada ia para a lixeira (erro antigo) | Ficam os dois: o do vault vira `Nome (2)`, também no repositório |
 | Arquivos que só diferem em maiúsculas | Um deles era importado de novo a cada ciclo | Um deles vira `nome (2)`, uma vez só |
 | Nota na lixeira que ainda "possuía" o caminho | Podia apagar o arquivo de outra nota com o mesmo texto | Deixa de ser dona do caminho quando o arquivo some |
-| Envio que entrou, mas a resposta não chegou | Duas notas podiam trocar de texto | O ciclo confere se o commit entrou e reconhece as notas que já mudaram de lugar |
+| Envio que entrou, mas a resposta não chegou | Duas notas podiam trocar de texto | O envio é anotado no banco antes de entrar; se o ciclo cair, o próximo confere no repositório se ele entrou e termina de gravar |
+| Nota restaurada da lixeira logo depois de um envio interrompido, com outra nota já no caminho dela | Recebia o texto da outra; o dela ficava só no histórico (erro antigo, achado na revisão do `d02f24b5`) | Fica com o próprio texto e sobe como `Nome (2)`. Vale também se a outra foi editada ou era nova |
 | Arquivo que não é UTF-8 | Podia derrubar o ciclo inteiro | Fica de fora, com aviso, e nunca é coberto |
 | Nota movida para uma pasta somente leitura | Subia para lá | Não sobe |
 
 **Regra nova:** cada arquivo tem uma nota só. Se um envio fosse cobrir um arquivo cujo conteúdo não está guardado numa nota, ele espera.
 
-**Como foi testado:** 18 casos escritos à mão e sequências sorteadas de criar, editar, mover, apagar e restaurar dos dois lados, com limites
+**Como foi testado:** 23 casos escritos à mão e sequências sorteadas de criar, editar, mover, apagar e restaurar dos dois lados, com limites
 pequenos, envio recusado e resposta perdida (`test_kurisu_git_paths_db.py`). Cada trecho leva um código único, que precisa continuar existindo.
-No fim, o Caderno e o vault precisam ter os mesmos arquivos. Foram 570
-sequências sem perda; a suíte repete 40 delas.
+No fim, o Caderno e o vault precisam ter os mesmos arquivos. Um dos sorteios
+confere nota a nota: nenhuma perde o próprio começo nem recebe o texto de outra. Foram 511 sequências na versão final, sem falha. A suíte
+repete 48, sempre com a semente 5328, que achou o erro da nota restaurada.
 
 **Limites que ficam**
 

@@ -29,7 +29,7 @@ class Vault(FakeGitHub):
 
     perder_resposta = False
 
-    def commit(self, parent, base_tree, entries, message):
+    def commit(self, parent, base_tree, entries, message, before):
         if parent != self.head()[0]:
             raise GitError("O repositório mudou durante a sincronização; tento de novo no próximo ciclo.", 422)
         caminhos = [e["path"] for e in entries]
@@ -37,7 +37,7 @@ class Vault(FakeGitHub):
         for e in entries:
             assert "content" in e or e["sha"] or e["path"] in self.files, f"apagar {e['path']}, que não existe"
             assert "content" in e or not e["sha"] or e["sha"] in self.blobs
-        sha = super().commit(parent, base_tree, entries, message)
+        sha = super().commit(parent, base_tree, entries, message, before)
         if self.perder_resposta:
             self.perder_resposta = False
             raise GitError("Não consegui falar com o GitHub agora.")
@@ -262,6 +262,35 @@ def test_resposta_perdida_na_troca_de_lugar(banco):  # noqa: F811
     assert (body(a["id"]), body(b["id"])) == ("de A\n", "de B\n") and ativas() == {"B.md": "de A\n", "A.md": "de B\n"}
 
 
+@pytest.mark.parametrize("variante", ["só movida", "movida e editada", "nota nova", "editada depois"])
+def test_restaurar_depois_de_ciclo_interrompido_nao_recebe_texto_de_outra(banco, variante):  # noqa: F811
+    """O commit entrou, mas o banco não soube; a nota restaurada não pode herdar o que passou a morar no caminho dela."""
+    a, b = nota("A", body="de A\n"), nota("B", body="de B\n")
+    gh = Vault()
+    conectar(gh)
+    rodar(gh)
+    T.delete_note(b["id"])
+    texto_a = "de A\n"
+    if variante == "nota nova":
+        nova = nota("B", body="nova\n")
+    else:
+        mover(a, "B")
+        if variante == "movida e editada":
+            texto_a = edit(a["id"], "de A\neditado\n")["body_md"]
+    gh.perder_resposta = True
+    assert G.run(client=gh)["status"] == "error"
+    assert T.restore_note(b["id"])["status"] == "ok"
+    if variante == "editada depois":
+        texto_a = edit(a["id"], "de A\nmais tarde\n")["body_md"]
+        gh.put("Outra.md", "o vault seguiu em frente\n")            # o commit perdido já não é o último
+    ate_parar(gh)
+    assert (body(a["id"]), body(b["id"])) == (texto_a, "de B\n")
+    assert arquivos(gh)["B (2).md"] == "de B\n" and arquivos(gh)["B.md"] == ("nova\n" if variante == "nota nova" else texto_a)
+    if variante == "nota nova":
+        assert body(nova["id"]) == "nova\n"
+    assert not any("conflito" in p for p in ativas()) and not lixeira()
+
+
 def test_estado_antigo_com_dois_donos_se_acerta(banco):  # noqa: F811
     a, b = nota("A", body="de A\n"), nota("B", body="de B\n")
     gh = Vault()
@@ -283,8 +312,9 @@ CODIGO = re.compile(r"t\d+x")
 class Sorteio:
     """Uma sequência sorteada de ações nos dois lados, com o registro do que não pode sumir."""
 
-    def __init__(self, semente: int, apagar: bool) -> None:
-        self.r, self.apagar, self.n = random.Random(semente), apagar, 0
+    def __init__(self, semente: int, modo: str) -> None:
+        self.r, self.modo, self.apagar, self.n = random.Random(semente), modo, modo != "sem apagar", 0
+        self.inicio: dict[str, str] = {}      # id da nota → o primeiro código dela
         self.gh, self.vivos, self.passos = Vault(), set(), []
 
     def codigo(self) -> str:
@@ -316,7 +346,8 @@ class Sorteio:
 
     def no_vault(self) -> None:
         gh, existentes = self.gh, sorted(self.gh.files)
-        acao = self.r.choice(["criar", "criar", "editar", "editar", "mover", "mover"] + ["apagar"] * self.apagar)
+        acoes = ["criar", "criar", "editar", "editar", "mover", "mover"] + ["apagar"] * self.apagar
+        acao = self.r.choice(acoes[:4] if self.modo == "por nota" else acoes)
         destino = self.r.choice(NOMES) + ".md"
         self.passos.append(f"vault {acao} {destino}")
         if acao == "criar" or not existentes:
@@ -353,12 +384,18 @@ class Sorteio:
     def nada_sumiu(self) -> None:
         tudo = " ".join([r["body_md"] for r in linhas()] + [d.decode() for d in self.gh.files.values()])
         assert self.vivos <= set(CODIGO.findall(tudo)), f"sumiu: {self.vivos - set(CODIGO.findall(tudo))}"
+        if self.modo == "por nota":       # o vault só cria e acrescenta: nenhuma nota tem motivo para perder o começo dela
+            for r in linhas():
+                codigos = CODIGO.findall(r["body_md"])
+                inicio = self.inicio.setdefault(r["id"], codigos[0])
+                assert inicio in codigos, f"a nota {r['path']} perdeu {inicio} e ficou com {codigos}"
 
     def jogar(self) -> None:
         conectar(self.gh)
         for _ in range(self.r.randint(5, 9)):
             for _ in range(self.r.randint(1, 5)):
                 self.r.choice([self.no_caderno, self.no_vault])()
+                self.nada_sumiu()
             self.ciclo()
         ate_parar(self.gh)
         self.nada_sumiu()
@@ -366,9 +403,11 @@ class Sorteio:
             assert self.vivos <= set(CODIGO.findall(" ".join(arquivos(self.gh).values())))
 
 
-def _sementes() -> range:
-    inicio, _, fim = os.environ.get("KURISU_FUZZ_SEEDS", "0:20").partition(":")
-    return range(int(inicio), int(fim))
+def _sementes() -> list[int]:
+    """As sementes pedidas; por padrão, algumas e as que já acharam erro."""
+    pedidas = os.environ.get("KURISU_FUZZ_SEEDS")
+    inicio, _, fim = (pedidas or "0:15").partition(":")
+    return [*range(int(inicio), int(fim)), *([] if pedidas else [5328])]
 
 
 @pytest.fixture()
@@ -382,13 +421,13 @@ def pool(banco, monkeypatch):  # noqa: F811
         db._pool.closeall()    # noqa: SLF001
 
 
-@pytest.mark.parametrize("apagar", [False, True], ids=["sem apagar", "com apagar"])
-def test_sorteio_nunca_perde_conteudo(pool, monkeypatch, apagar):
+@pytest.mark.parametrize("modo", ["sem apagar", "com apagar", "por nota"])
+def test_sorteio_nunca_perde_conteudo(pool, monkeypatch, modo):
     for semente in _sementes():
         with T._cursor() as cur:   # noqa: SLF001
             cur.execute("DELETE FROM kurisu_notes")
             cur.execute("UPDATE kurisu_git_state SET enabled = FALSE, last_commit_sha = NULL, history = '[]'::jsonb WHERE id = 1")
-        jogo = Sorteio(semente, apagar)
+        jogo = Sorteio(semente, modo)
         monkeypatch.setattr(G, "MAX_FILES_PER_CYCLE", jogo.r.choice([1, 3, 150]))
         monkeypatch.setattr(G, "MAX_READS_PER_CYCLE", jogo.r.choice([1, 2, 500]))
         try:
@@ -455,3 +494,16 @@ def test_arquivo_ilegivel_nao_enche_o_historico(banco):  # noqa: F811
     for _ in range(3):
         rodar(gh)
     assert len(G.status()["history"]) == 1
+
+
+def test_somente_leitura_na_lixeira_solta_o_caminho_que_sumiu(banco, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("NOTES_GIT_READONLY", "Fixa")
+    gh = Vault({"Fixa/Regra.md": "velha\n"})
+    conectar(gh)
+    rodar(gh)
+    T.delete_note(next(r["id"] for r in linhas()))
+    gh.remove("Fixa/Regra.md")
+    rodar(gh)
+    gh.put("Fixa/Regra.md", "nova\n")
+    rodar(gh)
+    assert ativas() == {"Fixa/Regra.md": "nova\n"}

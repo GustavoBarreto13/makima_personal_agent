@@ -155,6 +155,9 @@ CREATE TABLE IF NOT EXISTS kurisu_git_state (
 );
 -- Últimos ciclos (mais novo primeiro): `[{at, status: ok|error, summary{contagens}|message}]` — a aba "Atividade" da tela de sincronização.
 ALTER TABLE kurisu_git_state ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
+-- Envio em andamento, anotado antes de a branch avançar: `{commit, notes: [[id, sha, hash, caminho]]}`. Se o ciclo cair no meio, o
+-- próximo confere se o commit entrou e grava o estado das notas; NULL = nenhum envio pela metade.
+ALTER TABLE kurisu_git_state ADD COLUMN IF NOT EXISTS pending JSONB;
 INSERT INTO kurisu_git_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 -- Mesclas feitas pela IA quando Caderno e Obsidian mudaram o mesmo trecho (fatia 5c). Guarda as DUAS versões originais

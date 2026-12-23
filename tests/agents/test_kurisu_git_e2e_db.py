@@ -243,3 +243,26 @@ def test_token_recusado_explica_sem_vazar(mundo):
     gh.token = "outro"
     r = api.post("/api/kurisu/sync/connect", json={"enabled": True})
     assert r.status_code == 400 and "recusou o token" in r.text and TOKEN not in r.text
+
+
+@pytest.mark.parametrize("entrou", [True, False])
+def test_envio_sem_resposta_e_nota_restaurada(mundo, entrou):
+    """O próximo ciclo pergunta ao repositório se o commit entrou, em vez de adivinhar pelo conteúdo."""
+    api, gh, obsidian = mundo
+    _ligar(api)
+    ideia, bom = _nota(api, "Ideia.md"), _nota(api, "BOM.md")
+    _pedir(api, "DELETE", f"/notes/{bom['id']}")
+    _pedir(api, "PATCH", f"/notes/{ideia['id']}", json={"title": "BOM"})
+    if entrou:
+        gh.drop_push_answer = True
+    else:
+        gh.before_push = lambda: obsidian.commit({"Rapida.md": b"# R\n"})
+    assert _sincronizar(api)["last_error"]
+    _pedir(api, "POST", f"/notes/{bom['id']}/restore")
+    obsidian.commit({"Depois.md": b"# Depois\n"})                                        # o commit já não é o último
+    for _ in range(2):
+        assert _sincronizar(api)["last_error"] is None
+    assert _pedir(api, "GET", f"/notes/{bom['id']}")["body_md"] == bom["body_md"]
+    assert _pedir(api, "GET", f"/notes/{ideia['id']}")["body_md"] == ideia["body_md"]
+    assert gh.read("BOM.md") == VAULT["Ideia.md"] and "Ideia.md" not in gh.files()
+    assert b"sem quebra no fim" in gh.read("BOM (2).md")

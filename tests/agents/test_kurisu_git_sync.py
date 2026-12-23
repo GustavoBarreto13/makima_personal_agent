@@ -24,6 +24,7 @@ class FakeGitHub:
         self.files: dict[str, bytes] = {}
         self.blobs: dict[str, bytes] = {}
         self.commits = 0
+        self.landed: set[str] = set()    # commits que entraram na branch
         self.fail_next_commit: GitError | None = None
         self.on_commit = None            # gancho para simular edição no meio do ciclo
         self.root = root
@@ -61,7 +62,11 @@ class FakeGitHub:
         self.blobs[sha] = data
         return sha
 
-    def commit(self, parent, base_tree, entries, message):
+    def contains(self, commit): return commit in self.landed
+
+    def commit(self, parent, base_tree, entries, message, before):
+        pronto = f"commit-{len(self.landed)}-{message}"
+        before(pronto)
         if self.fail_next_commit:
             err, self.fail_next_commit = self.fail_next_commit, None
             raise err
@@ -76,6 +81,7 @@ class FakeGitHub:
             else:
                 self.files[e["path"]] = self.blobs[e["sha"]]
         self.commits += 1
+        self.landed.add(pronto)
         return self.head()[0]
 
     def put_full(self, full: str, data: bytes) -> None:
