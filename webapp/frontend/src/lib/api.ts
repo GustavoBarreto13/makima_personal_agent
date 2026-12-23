@@ -80,6 +80,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Nome de variável de ambiente (`GEMINI_API_KEY`): diz algo a quem cuida do servidor, nada a quem usa a tela. */
+const TECHNICAL = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/
+
 /**
  * Extrai a mensagem de erro de uma resposta HTTP malsucedida.
  *
@@ -101,6 +104,10 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
         : typeof data === 'string'
           ? data
           : null
+    if (msg && TECHNICAL.test(msg)) {
+      console.warn('Erro técnico do servidor:', msg)
+      return new ApiError('O servidor não conseguiu fazer isso agora. Tente de novo mais tarde.', res.status)
+    }
     if (msg) return new ApiError(msg, res.status)
   } catch {
     // corpo vazio ou não-JSON — usa o fallback genérico abaixo

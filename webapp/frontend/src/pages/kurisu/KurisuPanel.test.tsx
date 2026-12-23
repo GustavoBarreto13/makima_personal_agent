@@ -2,7 +2,7 @@
 // Painel direito com o shell e o editor de verdade (spec 090, H5).
 
 import { EditorView } from '@codemirror/view'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShellRouter } from '../../design/test-router'
@@ -88,6 +88,26 @@ describe('Painel direito', () => {
     expect(api.aiPropose).toHaveBeenCalledTimes(1)
     expect(text()).toBe('texto b')
     expect(await screen.findByRole('button', { name: /Desfazer$/ })).toBeTruthy()
+  })
+
+  it('a resposta aparece no painel, sem janela, e sobrevive a olhar o Sumário; erro oferece tentar de novo', async () => {
+    api.aiPropose.mockReset().mockRejectedValueOnce(new Error('A IA está indisponível no momento.'))
+      .mockResolvedValue({ status: 'ok', action: 'summary', note_id: 'a', base_hash: 'h:texto a', empty: false, summary: 'Resumo' })
+    const user = open('#nota/a')
+    await shows('texto a')
+    await user.click(await tool('Kurisu'))
+    await user.click(await screen.findByRole('button', { name: 'Resumir esta nota' }))
+    const panel = document.querySelector<HTMLElement>('.kr-panel')!
+    expect(await within(panel).findByText('A IA está indisponível no momento.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(within(panel).getByRole('button', { name: /tentar de novo/i }))
+    const box = await within(panel).findByRole('textbox') as HTMLTextAreaElement
+    await user.type(box, ' editado')
+    await user.click(await tool('Sumário'))
+    expect(within(panel).queryByRole('textbox')).toBeNull()
+    await user.click(await tool('Kurisu'))
+    expect((await within(panel).findByRole('textbox') as HTMLTextAreaElement).value).toBe('Resumo editado')
+    expect(api.aiPropose).toHaveBeenCalledTimes(2)
   })
 
   it('celular: começa fechado, vira gaveta, fecha com Esc e devolve o foco', async () => {

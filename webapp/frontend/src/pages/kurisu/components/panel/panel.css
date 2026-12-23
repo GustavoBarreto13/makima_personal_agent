@@ -77,3 +77,10 @@
   .kr-panel .kr-ask button, .kr-panel-info summary, .kr-panel-body .ds-btn, .kr-panel-body .ds-chip { min-height: 44px; }
   .kr-panel-info summary { align-content: center; }
 }
+
+/* Resposta da Kurisu, logo abaixo do botão que a pediu */
+.kr-panel .kr-ask button[aria-pressed="true"] { background: var(--ds-notebook-hover); }
+.kr-reply { margin: 0 4px 16px; padding-inline-start: 10px; border-inline-start: 2px solid var(--ds-notebook-accent); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; animation: ds-fade var(--ds-dur-quick) var(--ds-ease-out); }
+.kr-reply:focus-visible { outline: 2px solid var(--ds-notebook-accent); outline-offset: 4px; }
+.kr-reply-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 10px; }
+.kr-panel .kr-reply-actions .ds-btn { max-inline-size: 100%; padding-inline: 12px; font-size: 13px; white-space: normal; }

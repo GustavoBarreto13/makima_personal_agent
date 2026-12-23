@@ -278,6 +278,7 @@
   .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] .kr-actions { gap: 0; padding-inline: 0; }
   .kr-crumbs button { min-block-size: 44px; }
+  .kr-crumbs .kr-crumbs-more button { min-inline-size: 44px; }
   /* cabe uma pasta só: a da nota, com reticências no lugar das de cima */
   .kr-crumbs > span:not(:last-child, .kr-crumbs-more), .kr-crumbs > span:last-child > i { display: none; }
   .kr-crumbs[data-depth]:not([data-depth="1"]) > .kr-crumbs-more { display: flex; }
@@ -295,6 +296,7 @@
   .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] { --kr-document-toolbar: 44px; }
   .kr-crumbs button { min-block-size: 44px; }
+  .kr-crumbs .kr-crumbs-more button { min-inline-size: 44px; }
   .kr-document-tools :is(.ds-iconbtn, .ds-btn.ds-sm) { min-inline-size: 44px; min-block-size: 44px; }
 }
 @container kr-document (max-width: 560px) {
@@ -327,3 +329,9 @@
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-line.nb-landing { background: var(--ds-notebook-selected); }
 
 .kr-appearance-panel .ds-slider-val { color: var(--ds-notebook-accent); }
+
+/* Celular: só cabe a pasta da nota com 44 px de toque. O caminho inteiro está em Arquivos e em Mover ou renomear. */
+@media (max-width: 430px) {
+  .kr-crumbs[data-depth]:not([data-depth="1"]) > .kr-crumbs-more { display: none; }
+  .kr-crumbs > span:last-child button { min-inline-size: 44px; }
+}

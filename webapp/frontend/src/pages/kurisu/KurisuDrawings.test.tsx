@@ -139,6 +139,7 @@ describe('Desenhos do Caderno', () => {
     await click(user, 'colar imagem')
     await user.click(await screen.findByRole('treeitem', { name: /Beta/ }))
     await closed()
+    expect(screen.queryByRole('textbox', { name: 'Nome do desenho' })).toBeNull()
     await user.click(await screen.findByRole('tab', { name: /^Desenho/ }))
     await canvas()
     await click(user, 'traço B')

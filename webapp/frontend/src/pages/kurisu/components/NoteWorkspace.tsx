@@ -37,6 +37,7 @@ import { MoveDialog, VersionsDialog } from './Dialogs'
 import { AskDialog } from './AskDialog'
 import { KurisuTools, type KurisuTool } from './panel/KurisuTools'
 import { Outline } from './panel/Outline'
+import { ReplySlot } from './panel/ReplyFrame'
 import { SidePanel } from './panel/SidePanel'
 import type { NotePanel } from './panel/useNotePanel'
 import { DrawingName } from './DrawingName'
@@ -148,6 +149,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // A proposta fica presa à nota em que foi pedida: trocar de nota no meio não a aplica no lugar errado.
   const [ai, setAi] = useState<{ tool: AiAction | 'cards'; id: string; title: string } | null>(null)
   const [asking, setAsking] = useState(false)
+  // Lugar da resposta no painel; `null` enquanto ele mostra outra ferramenta ou está fechado.
+  const [replySlot, setReplySlot] = useState<HTMLElement | null>(null)
   /** Cartão dos agentes aberto no modal de edição. */
   // Cartão estruturado atualmente em edição no modal.
   const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
@@ -608,11 +611,17 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Abre uma ferramenta da Kurisu. A IA lê o texto salvo e o aceite usa o hash dele: sem gravar, não há proposta.
   const runTool = async (tool: KurisuTool) => {
-    if (tools.mode === 'drawer') tools.hide()
-    if (tool === 'ask') { setAsking(true); return }
+    // A resposta aparece no painel, então ele precisa estar à vista.
+    if (focus) onFocus()
+    tools.setTool('kurisu')
+    if (!tools.open) tools.show()
+    if (tool === 'ask') { setAi(null); setAsking(true); return }
     const id = await saveFirst()
     if (!id || loadedId.current !== id) return
     if (!inServer(id)) return
+    setAsking(false)
+    // Pedir de novo o que já está na tela não joga fora a proposta (nem o resumo já editado).
+    if (ai?.tool === tool && ai.id === id) return
     setAi({ tool, id, title: noteRef.current?.title ?? 'Nota' })
   }
 
@@ -743,7 +752,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const around = (
     <>
       <SidePanel panel={tools} slot={panelSlot}>
-        {tools.tool === 'kurisu' ? (note ? <KurisuTools drawing={isDrawing} onRun={(t) => void runTool(t)} /> : null)
+        {tools.tool === 'kurisu' ? (note ? <KurisuTools drawing={isDrawing} onRun={(t) => void runTool(t)} active={asking ? 'ask' : ai?.tool} slotRef={setReplySlot} /> : null)
           : !note || load === 'missing' ? (load === 'loading' ? <LoadingState variant="row" count={3} /> : <p className="kr-panel-hint">Abra uma nota para ver isto.</p>)
           : tools.tool === 'connections' ? (
             <Connections key={note.id} note={note} markdown={markdown} reloadKey={connKey} onOpenNote={openHere} onOpenTarget={(target) => { if (tools.mode === 'drawer') tools.hide(); void openTarget({ target, heading: '' }) }}
@@ -753,9 +762,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
               onPicked={() => { if (tools.mode === 'drawer') tools.hide() }} onTag={(tag) => k.pickFilter({ kind: 'tag', path: tag }, 'tags')} />
           )}
       </SidePanel>
-      {ai?.tool === 'cards' && <SuggestCardsDialog noteId={ai.id} onClose={() => setAi(null)} />}
-      {ai && ai.tool !== 'cards' && <AiDialog noteId={ai.id} action={ai.tool} from={ai.id === noteId ? undefined : ai.title} onClose={() => setAi(null)} onApplied={onAiApplied} notify={(message, undoId) => toastUndo(k, message, [undoId])} />}
-      {asking && <AskDialog space={k.prefs.space} onClose={() => setAsking(false)} onOpenNote={k.openNote} />}
+      <ReplySlot.Provider value={replySlot}>
+      {ai?.tool === 'cards' && <SuggestCardsDialog key={ai.id} noteId={ai.id} onClose={() => setAi(null)} />}
+      {ai && ai.tool !== 'cards' && <AiDialog key={`${ai.id}:${ai.tool}`} noteId={ai.id} action={ai.tool} from={ai.id === noteId ? undefined : ai.title} onClose={() => setAi(null)} onApplied={onAiApplied} notify={(message, undoId) => toastUndo(k, message, [undoId])} />}
+      {asking && <AskDialog space={k.prefs.space} onClose={() => setAsking(false)} onOpenNote={openHere} />}
+      </ReplySlot.Provider>
     </>
   )
 
@@ -792,7 +803,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       <div ref={canvasRef} className="kr-canvas" aria-label="Editor" onScroll={onScroll}>
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
-            {isDrawing ? <DrawingName key={noteId} noteId={noteId} name={fileName} /> : <p className="kr-document-name">{fileName}</p>}
+            {isDrawing ? <DrawingName key={`nome-${noteId}`} noteId={noteId} name={fileName} /> : <p className="kr-document-name">{fileName}</p>}
             <Properties key={noteId} markdown={markdown} collapsed={panel.collapsed} adding={panel.adding} draft={panel.draft} source={properties.sourceOpen(noteId)} sourceError={sourceError}
               onCollapsedChange={(collapsed) => setPanel({ collapsed })} onAddingChange={(adding) => setPanel({ adding })} onSourceChange={isDrawing ? undefined : showSource} onEdit={editProperties} />
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />

@@ -2,10 +2,11 @@
 // A IA só PROPÕE: nada é gravado até o usuário aceitar. O servidor revalida tudo no aceite.
 
 import { useEffect, useState } from 'react'
-import { Button, ErrorState, Field, LoadingState, Modal, Textarea } from '../../../design'
+import { Button, ErrorState, Field, LoadingState, Textarea } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { kurisuApi } from '../kurisuApi'
 import { AI_LABEL } from '../lib/ask'
+import { ReplyFrame } from './panel/ReplyFrame'
 import type { AiAction, AiProposal, Note } from '../types'
 
 // Mensagem de erro amigável: usa a do servidor quando existe, senão um texto padrão.
@@ -82,7 +83,7 @@ export function AiDialog({ noteId, action, onClose, onApplied, notify, from }: P
   const canAccept = !!proposal && !proposal.empty && !busy && (proposal.action === 'summary' ? summary.trim().length > 0 : count > 0)
 
   return (
-    <Modal title={label.title} onClose={onClose}
+    <ReplyFrame title={label.title} onClose={onClose}
       footer={<><Button onClick={onClose}>{proposal && !proposal.empty ? 'Descartar' : 'Fechar'}</Button>
         {proposal && !proposal.empty && <Button variant="primary" icon="sparkles" disabled={!canAccept} onClick={() => void accept()}>{label.accept}</Button>}</>}>
       {error && <ErrorState title="Não consegui sugerir" hint={error} onRetry={() => setTries((n) => n + 1)} />}
@@ -135,6 +136,6 @@ export function AiDialog({ noteId, action, onClose, onApplied, notify, from }: P
           {notice && <p className="kr-ai-none" role="alert">{notice}</p>}
         </div>
       )}
-    </Modal>
+    </ReplyFrame>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, ErrorState, Field, Icon, LoadingState, Modal, Select, pluralize, toast, usePrefs } from '../../../design'
+import { Button, ErrorState, Field, Icon, LoadingState, Select, pluralize, toast, usePrefs } from '../../../design'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type Deck, type Suggestion } from './api/cardsApi'
 import { sendBridge } from './bridges'
@@ -9,6 +9,7 @@ import './cards.css'
 type Found = { cards: Suggestion[]; decks: Deck[] }
 
 /** Sugere flashcards de uma nota do Caderno. A IA só propõe: nada é gravado antes de a pessoa escolher e aprovar. */
+import { ReplyFrame } from '../components/panel/ReplyFrame'
 export function SuggestCardsDialog({ noteId, onClose }: { noteId: string; onClose: () => void }) {
   const { state, retry } = useLoad(async (): Promise<Found | { problem: string }> => {
     try {
@@ -20,11 +21,11 @@ export function SuggestCardsDialog({ noteId, onClose }: { noteId: string; onClos
     }
   }, [noteId])
   if (state.status === 'ok' && 'cards' in state.data && state.data.cards.length) return <Pick key={noteId} noteId={noteId} {...state.data} onClose={onClose} />
-  return <Modal title="Sugerir flashcards" onClose={onClose} footer={<Button onClick={onClose}>Fechar</Button>}>
+  return <ReplyFrame title="Sugerir flashcards" onClose={onClose} footer={<Button onClick={onClose}>Fechar</Button>}>
     {state.status === 'loading' ? <LoadingState variant="row" count={3} label="A Kurisu está lendo a nota…" />
       : state.status === 'ok' && 'cards' in state.data ? <p>Não achei nada nesta nota que renda um flashcard.</p>
       : <ErrorState title="Não consegui sugerir" hint={state.status === 'ok' && 'problem' in state.data ? state.data.problem : undefined} onRetry={retry} />}
-  </Modal>
+  </ReplyFrame>
 }
 
 function Pick({ noteId, cards, decks, onClose }: Found & { noteId: string; onClose: () => void }) {
@@ -57,7 +58,7 @@ function Pick({ noteId, cards, decks, onClose }: Found & { noteId: string; onClo
     if (!ran) toast('Só um instante: a ação anterior está terminando.')
   }
 
-  return <Modal title="Sugerir flashcards" onClose={onClose} footer={<>
+  return <ReplyFrame title="Sugerir flashcards" onClose={onClose} footer={<>
     {error && <div className="kc-same" role="alert"><Icon name="info" size={16} /><p>{error}</p></div>}
     <Button variant="ghost" onClick={onClose}>{busy ? 'Fechar' : 'Descartar'}</Button>
     <Button variant="primary" icon="cards" disabled={busy || !chosen.length || !deckId} onClick={() => void create()}>
@@ -73,5 +74,5 @@ function Pick({ noteId, cards, decks, onClose }: Found & { noteId: string; onClo
         {decks.map(d => <option key={d.id} value={d.id}>{d.name.split('::').join(' / ')}</option>)}
       </Select>}</Field> : <p>Crie um baralho em Flashcards para guardar estes cards.</p>}
     </div>
-  </Modal>
+  </ReplyFrame>
 }

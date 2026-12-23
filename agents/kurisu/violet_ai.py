@@ -70,7 +70,8 @@ def _client():
         from google import genai  # noqa: PLC0415 — import lazy
         api_key = os.environ.get("GEMINI_API_KEY")
         if not api_key:
-            raise VioletAIError("GEMINI_API_KEY não configurada")
+            logger.error("GEMINI_API_KEY não configurada: as ações de IA ficam indisponíveis.")
+            raise VioletAIError("A IA está indisponível no momento. Tente de novo mais tarde.")
         _CLIENT = genai.Client(api_key=api_key)
     return _CLIENT
 

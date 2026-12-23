@@ -6,10 +6,19 @@ import type { AiAction } from '../../types'
 
 export type KurisuTool = AiAction | 'cards' | 'ask'
 
-export function KurisuTools({ drawing, onRun }: { drawing: boolean; onRun: (tool: KurisuTool) => void }) {
+interface Props {
+  drawing: boolean
+  onRun: (tool: KurisuTool) => void
+  /** Pedido em andamento ou respondido: o botão dele fica marcado. */
+  active?: KurisuTool
+  /** Onde a resposta aparece. */
+  slotRef: (el: HTMLElement | null) => void
+}
+
+export function KurisuTools({ drawing, onRun, active, slotRef }: Props) {
   const online = useOnline()
   const button = (id: KurisuTool, icon: IconName, label: string) => (
-    <button type="button" disabled={!online} onClick={() => onRun(id)}><Icon name={icon} size={15} />{label}</button>
+    <button type="button" disabled={!online} aria-pressed={active === id} onClick={() => onRun(id)}><Icon name={icon} size={15} />{label}</button>
   )
   return (
     <>
@@ -19,6 +28,7 @@ export function KurisuTools({ drawing, onRun }: { drawing: boolean; onRun: (tool
         {button('tasks', 'checklist', 'Extrair tarefas')}
         {!drawing && button('cards', 'cards', 'Sugerir flashcards')}
       </div>
+      <div ref={slotRef} />
       <h3>Organizar e consultar</h3>
       <div className="kr-ask" data-quiet="">
         {button('links', 'link', 'Sugerir links')}

@@ -2,7 +2,8 @@
 // notas, com citações [1] [2] que abrem a nota de origem; se nada responde, ela diz que não encontrou.
 
 import { useState } from 'react'
-import { Button, Field, Icon, LoadingState, Modal, Textarea } from '../../../design'
+import { Button, Field, Icon, LoadingState, Textarea } from '../../../design'
+import { ReplyFrame } from './panel/ReplyFrame'
 import { kurisuApi } from '../kurisuApi'
 import { splitAnswer } from '../lib/ask'
 import type { AskResult, SpaceChoice } from '../types'
@@ -33,7 +34,7 @@ export function AskDialog({ onClose, onOpenNote, space = 'all' }: { onClose: () 
   const open = (id: string) => { onClose(); onOpenNote(id) }
 
   return (
-    <Modal title="Perguntar à Kurisu" onClose={onClose}
+    <ReplyFrame title="Perguntar à Kurisu" onClose={onClose}
       footer={<><Button onClick={onClose}>Fechar</Button><Button variant="primary" icon="sparkles" disabled={busy} onClick={() => void ask()}>Perguntar</Button></>}>
       <form className="kr-ai" onSubmit={(e) => { e.preventDefault(); void ask() }}>
         <Field label="O que você quer saber das suas notas?" hint={`Ela responde só com o que você escreveu e mostra de onde tirou.${TOUCH ? '' : ' Ctrl+Enter pergunta.'}`} error={error}>
@@ -71,6 +72,6 @@ export function AskDialog({ onClose, onOpenNote, space = 'all' }: { onClose: () 
           )}
         </section>
       )}
-    </Modal>
+    </ReplyFrame>
   )
 }
