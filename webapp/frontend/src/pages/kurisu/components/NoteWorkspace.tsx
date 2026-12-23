@@ -24,7 +24,7 @@ import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../type
 import type { CardKey } from '../../../design/core/noteBlocks'
 import { AiDialog } from './AiDialog'
 import { SuggestCardsDialog } from '../cards/SuggestCardsDialog'
-import { AppearanceButton } from './Appearance'
+import { AppearanceButton, appearanceStyle } from './Appearance'
 import { CardDialog } from './CardDialog'
 import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
@@ -355,6 +355,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   // Como o modo de pré-visualização ao vivo trata links, tags, pessoas, itens de agentes, anexos e notas embutidas.
   const preview = useMemo<LivePreviewOptions>(() => ({
+    highlightExamples: true,
     resolveNote: ({ target }) => findLinked(kRef.current.index, target, loadedNoteFolder.current) !== null,
     onOpenNote: (t) => { void openTarget(t) },
     onTag: (tag) => kRef.current.pickFilter({ kind: 'tag', path: tag }, 'tags'),
@@ -579,7 +580,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Migalhas do local da nota ("Pasta / Subpasta"); na raiz mostra "Raiz".
   const crumbs = note.folder ? note.folder.split('/') : []
   return (
-    <div ref={rootRef} className="kr-workspace" data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'} data-loading={load === 'loading' ? 'true' : 'false'}
+    <div ref={rootRef} className="kr-workspace" data-kurisu-caderno="" style={appearanceStyle(k.prefs)} data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'} data-loading={load === 'loading' ? 'true' : 'false'}
       onMouseMove={() => { const el = rootRef.current; if (el && el.dataset.typing === 'true') { el.dataset.typing = 'false'; clearTimeout(typingTimer.current) } }}>
       <div className="kr-actions">
         {onBack && <button type="button" className="kr-back" onClick={onBack}><Icon name="left" size={14} /> Notas</button>}
@@ -587,9 +588,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         <span className="kr-grow" />
         <span className="kr-status" data-status={status} data-flash={savedFlash ? 'true' : 'false'} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
         {status === 'error' && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
-        {isDrawing
-          ? <IconButton icon={drawFull ? 'zen-exit' : 'zen'} label={drawFull ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawFull} onClick={() => setDrawFull((v) => !v)} />
-          : <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />}
+        {isDrawing && <IconButton icon={drawFull ? 'zen-exit' : 'zen'} label={drawFull ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawFull} onClick={() => setDrawFull((v) => !v)} />}
         <IconButton icon="pin" label={note.pinned ? 'Soltar a nota' : 'Fixar a nota'} aria-pressed={note.pinned} onClick={() => void togglePin()} />
         <IconButton icon="info" label="Informações e sumário" aria-expanded={info} onClick={toggleInfo} />
         {/* Modo zen: no zen o botão vira "Sair" (é o caminho visível de volta, já que o menu do app some junto). */}
@@ -609,10 +608,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         </div>
       )}
 
-      {/* A mesa (fundo) com a folha da nota por cima; as conexões ficam embaixo da folha, como notas de rodapé. */}
       <div ref={canvasRef} className="kr-canvas" aria-label="Editor">
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
+            {!isDrawing && <p className="kr-document-name">{note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title}</p>}
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             {isDrawing ? (
               <DrawingEditor noteId={note.id} md={note.body_md} onChange={onChange} full={drawFull} onFullChange={setDrawFull} />
@@ -645,7 +644,11 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         </div>
       </div>
 
-      {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
+      {!isDrawing && <footer className="kr-document-footer">
+        <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
+        <span className="kr-document-format">Markdown</span>
+        <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />
+      </footer>}
 
       {!isDrawing && <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />}
 

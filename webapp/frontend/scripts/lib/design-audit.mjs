@@ -284,6 +284,17 @@ export function runContrast() {
       add(`note-${c} sobre card`, col(`note-${c}`), card, 4.5)
       add(`note-${c} sobre paper-2 (lateral)`, col(`note-${c}`), col('paper-2'), 4.5)
     }
+    const notebook = (name) => parseColor(t.notebook[name][theme])
+    const document = notebook('surface')
+    for (const ink of ['ink', 'muted', 'h1', 'h2', 'h3', 'inline-code']) {
+      add(`Caderno ${ink} sobre documento`, notebook(ink), document, 4.5)
+    }
+    add('Caderno texto sobre seleção', notebook('ink'), notebook('selected'), 4.5)
+    add('Caderno código sobre fundo lavanda', notebook('inline-code'), over({ ...notebook('inline-code'), a: 0.11 }, document), 4.5)
+    for (const background of ['chrome', 'hover', 'surface']) {
+      add(`Caderno foco sobre ${background}`, notebook('accent'), notebook(background), 3)
+      add(`Caderno texto secundário sobre ${background}`, notebook('muted'), notebook(background), 4.5)
+    }
     t.chart[theme].forEach((c, i) => add(`gráfico categórico ${i + 1} sobre card`, parseColor(c), card, 3))
     add('gráfico positivo sobre card', parseColor(t.chart.positive[theme]), card, 3)
     add('gráfico negativo sobre card', parseColor(t.chart.negative[theme]), card, 3)

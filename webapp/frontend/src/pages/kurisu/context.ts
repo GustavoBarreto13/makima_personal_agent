@@ -11,9 +11,9 @@ export interface KurisuPrefs {
   art: string
   /** Fonte do corpo do texto: `serif` = "letra de livro" (Newsreader), `sans` = letra lisa do app. */
   font: 'sans' | 'serif'
-  /** Tamanho da letra do texto em px. `null` = o padrão da fonte escolhida (19 na de livro, 17 na lisa). */
+  /** Tamanho da letra do texto em px. `null` acompanha o padrão do Caderno. */
   textSize: number | null
-  /** Espaço entre as linhas (1,5 = apertado … 2,1 = bem arejado). `null` = o padrão da fonte. */
+  /** Espaço entre as linhas. `null` acompanha o padrão do Caderno. */
   leading: number | null
   /** Largura do texto em letras por linha (mais estreita = margens maiores, texto mais centralizado). */
   measure: number
@@ -37,44 +37,32 @@ export interface KurisuPrefs {
   sideWidth: number | null
   /** Explorador oculto no computador e no tablet. */
   sideHidden: boolean
-  /**
-   * Versão das preferências gravadas. O navegador guarda o objeto inteiro, então um padrão novo (ex.: a letra de livro)
-   * nunca chegaria a quem já usava o Caderno. Na versão 2 os padrões novos são aplicados uma vez (ver `migratePrefs`).
-   */
+  /** Última alteração de aparência disponível para Desfazer após recarregar. */
+  appearanceUndo?: AppearancePatch | null
+  /** Versão do formato persistido das preferências. */
   v: number
 }
 
-/** Limites das barras de "Aparência" (as mesmas nas preferências e no popover da nota). */
-export const TEXT_SIZE = { min: 15, max: 24 }
-export const LEADING = { min: 1.4, max: 2.1 }
-export const MEASURE = { min: 45, max: 110, initial: 68 }
-/** O que vale quando `textSize`/`leading` estão em "padrão" (`null`): depende da fonte. */
-export const FONT_DEFAULTS = { serif: { size: 19, leading: 1.75 }, sans: { size: 17, leading: 1.7 } } as const
+export type AppearancePatch = Partial<Pick<KurisuPrefs, 'font' | 'textSize' | 'leading' | 'measure' | 'smartTypography'>>
 
-export const PREFS_VERSION = 3
+/** Limites usados nas preferências e no painel da nota. */
+export const TEXT_SIZE = { min: 15, max: 24, initial: 17 }
+export const LEADING = { min: 1.4, max: 2.1, initial: 1.5 }
+export const MEASURE = { min: 45, max: 110, initial: 100 }
+export const PREFS_VERSION = 4
 
 export const DEFAULT_PREFS: KurisuPrefs = {
-  art: 'default', font: 'serif', textSize: null, leading: null, measure: MEASURE.initial, smartTypography: true, listView: 'preview', dailyGoal: 0, capsule: false, space: 'all', collapsed: [],
+  // Perfil novo nasce com a letra lisa e a página larga do protótipo da spec 090.
+  art: 'default', font: 'sans', textSize: null, leading: null, measure: MEASURE.initial, smartTypography: true, listView: 'preview', dailyGoal: 0, capsule: false, space: 'all', collapsed: [],
   expanded: [], favoritesClosed: false, sideWidth: null, sideHidden: false,
   // 0 de propósito: o objeto gravado é misturado com este padrão, então quem tem preferências antigas (sem `v`) fica
-  // com 0 e passa pela migração; quem chega agora também passa, sem efeito nenhum (já nasce com os padrões novos).
+  // com 0 e passa uma única vez pela migração; quem chega agora também passa, sem efeito nenhum.
   v: 0,
 }
 
-/**
- * Aplica, uma única vez, os padrões novos a preferências gravadas numa versão anterior, um passo por versão (quem já
- * estava na 2 e escolheu a letra lisa não perde a escolha quando chega a 3):
- * - v2: letra de livro (serifa) no texto;
- * - v3: cápsula de formatação recolhida (o menu de seleção passou a cobrir o uso comum).
- * Devolve só o que precisa mudar (`null` = já está em dia).
- */
-export function migratePrefs(p: KurisuPrefs): Partial<KurisuPrefs> | null {
-  const v = p.v ?? 0
-  if (v >= PREFS_VERSION) return null
-  const patch: Partial<KurisuPrefs> = { v: PREFS_VERSION }
-  if (v < 2) patch.font = 'serif'
-  if (v < 3) patch.capsule = false
-  return patch
+/** usePrefs preenche apenas chaves ausentes. Valores salvos (inclusive os legados) são escolhas até que o usuário os restaure. */
+export function migratePrefs(p: Partial<KurisuPrefs>): Partial<KurisuPrefs> | null {
+  return (p.v ?? 0) < PREFS_VERSION ? { v: PREFS_VERSION } : null
 }
 
 /** Os três modos da lateral. */

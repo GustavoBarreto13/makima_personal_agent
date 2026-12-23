@@ -31,3 +31,39 @@ describe('AppearanceButton', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Fechar' })[0])
   })
 })
+
+describe('Desfazer da aparência', () => {
+  it('um arraste inteiro cria uma única inversa que pode ser usada após recarregar', () => {
+    let stored: typeof DEFAULT_PREFS = { ...DEFAULT_PREFS, leading: 1.75 }
+    const persist = vi.fn((patch: Partial<typeof DEFAULT_PREFS>) => { stored = { ...stored, ...patch } })
+    const view = render(<AppearanceButton prefs={stored} setPrefs={persist} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Aparência do texto' }))
+    const slider = screen.getByRole('slider', { name: 'Espaço entre linhas' })
+    fireEvent.pointerDown(slider, { pointerId: 1 })
+    fireEvent.change(slider, { target: { value: '1.8' } })
+    view.rerender(<AppearanceButton prefs={stored} setPrefs={persist} />)
+    fireEvent.change(slider, { target: { value: '1.9' } })
+    view.rerender(<AppearanceButton prefs={stored} setPrefs={persist} />)
+    fireEvent.pointerUp(slider, { pointerId: 1 })
+    expect(stored).toMatchObject({ leading: 1.9, appearanceUndo: { leading: 1.75 } })
+    expect(persist.mock.calls).toEqual([[{ leading: 1.8, appearanceUndo: { leading: 1.75 } }], [{ leading: 1.9 }]])
+
+    view.unmount()
+    stored = JSON.parse(JSON.stringify(stored))
+    render(<AppearanceButton prefs={stored} setPrefs={persist} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Aparência do texto' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
+    expect(stored).toMatchObject({ leading: 1.75, appearanceUndo: null })
+  })
+
+  it('restaura o conjunto novo, inclusive tipografia inteligente', () => {
+    const setPrefs = vi.fn()
+    render(<AppearanceButton prefs={{ ...DEFAULT_PREFS, smartTypography: false, font: 'serif', textSize: 22 }} setPrefs={setPrefs} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Aparência do texto' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao padrão' }))
+    expect(setPrefs).toHaveBeenCalledWith({
+      font: 'sans', textSize: null, leading: null, measure: 100, smartTypography: true,
+      appearanceUndo: { font: 'serif', textSize: 22, smartTypography: false },
+    })
+  })
+})

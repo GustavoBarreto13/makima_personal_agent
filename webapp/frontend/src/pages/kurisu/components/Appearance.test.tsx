@@ -1,35 +1,36 @@
-// Aparência do texto do Caderno: migração das preferências antigas, valores efetivos e variáveis CSS.
-
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, migratePrefs, PREFS_VERSION, type KurisuPrefs } from '../context'
+import { memoryStorage, readJSON } from '../../../design/core/ports'
+import { DEFAULT_PREFS, migratePrefs, PREFS_VERSION } from '../context'
 import { appearanceStyle, effectiveAppearance } from './Appearance'
 
-const prefs = (over: Partial<KurisuPrefs> = {}): KurisuPrefs => ({ ...DEFAULT_PREFS, ...over })
+describe('migração da aparência', () => {
+  it('preenche chaves ausentes antes de versionar um perfil novo ou legado parcial', () => {
+    const storage = memoryStorage()
+    expect(readJSON(storage, 'perfil', DEFAULT_PREFS)).toMatchObject({ font: 'sans', measure: 100 })
+    storage.set('perfil', JSON.stringify({ font: 'serif', capsule: true, collapsed: ['folder:Diário'] }))
+    const prefs = readJSON(storage, 'perfil', DEFAULT_PREFS)
+    expect({ ...prefs, ...migratePrefs(prefs) }).toMatchObject({
+      v: PREFS_VERSION, font: 'serif', measure: 100, capsule: true, collapsed: ['folder:Diário'],
+    })
+  })
 
-describe('migratePrefs', () => {
-  it('leva quem tinha a letra lisa gravada (preferência antiga, sem versão) para a letra de livro, uma vez', () => {
-    expect(migratePrefs(prefs({ font: 'sans', v: 0 }))).toEqual({ font: 'serif', capsule: false, v: PREFS_VERSION })
-    // quem já estava na v2 (e pode ter escolhido a letra lisa) só recebe a cápsula recolhida
-    expect(migratePrefs(prefs({ font: 'sans', capsule: true, v: 2 }))).toEqual({ capsule: false, v: PREFS_VERSION })
+  it('preserva qualquer escolha explícita, inclusive a antiga entrelinha padrão', () => {
+    const legacy = {
+      ...DEFAULT_PREFS, v: 3, font: 'serif', leading: 1.75, textSize: 19, measure: 68, smartTypography: false,
+      listView: 'titles', dailyGoal: 100, art: 'caderno', space: 'work', capsule: true, collapsed: ['folder:Inbox'],
+    } as const
+    const saved = { ...legacy, collapsed: [...legacy.collapsed] }
+    expect(migratePrefs(saved)).toEqual({ v: 4 })
+    expect(effectiveAppearance(saved)).toEqual({ size: 19, leading: 1.75, measure: 68 })
+    expect(migratePrefs({ ...saved, ...migratePrefs(saved) })).toBeNull()
+    expect(migratePrefs({ v: 5 })).toBeNull()
   })
-  it('não mexe em quem já está na versão atual (a escolha pela letra lisa depois disso é respeitada)', () => {
-    expect(migratePrefs(prefs({ font: 'sans', v: PREFS_VERSION }))).toBeNull()
-  })
-})
 
-describe('effectiveAppearance', () => {
-  it('sem escolha, usa o padrão de cada fonte', () => {
-    expect(effectiveAppearance(prefs({ font: 'serif' }))).toMatchObject({ size: 19, leading: 1.75 })
-    expect(effectiveAppearance(prefs({ font: 'sans' }))).toMatchObject({ size: 17, leading: 1.7 })
-  })
-  it('com escolha, usa o valor escolhido', () => {
-    expect(effectiveAppearance(prefs({ textSize: 21, leading: 1.9, measure: 80 }))).toEqual({ size: 21, leading: 1.9, measure: 80 })
-  })
-})
-
-describe('appearanceStyle', () => {
-  it('só põe tamanho e entrelinha quando a pessoa escolheu (o editor cuida do padrão)', () => {
-    expect(appearanceStyle(prefs())).toEqual({ '--kr-measure': '68' })
-    expect(appearanceStyle(prefs({ textSize: 20, leading: 1.8 }))).toEqual({ '--ds-note-size': '20px', '--ds-note-leading': '1.8', '--kr-measure': '68' })
+  it('usa as medidas novas em valores nulos sem trocar a fonte escolhida', () => {
+    expect(effectiveAppearance({ ...DEFAULT_PREFS, font: 'serif' })).toEqual({ size: 17, leading: 1.5, measure: 100 })
+    expect(appearanceStyle(DEFAULT_PREFS)).toEqual({ '--kr-note-size': '17px', '--kr-note-leading': '1.5', '--kr-measure': '100' })
+    expect(appearanceStyle({ ...DEFAULT_PREFS, textSize: 20, leading: 1.8, measure: 80 })).toEqual({
+      '--kr-note-size': '20px', '--kr-note-leading': '1.8', '--kr-measure': '80',
+    })
   })
 })

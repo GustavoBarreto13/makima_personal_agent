@@ -9,6 +9,7 @@ import { EditorState, StateField, type Extension, type Range } from '@codemirror
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 import { codeFoldField, decorateFence } from './codeBlock'
 import { decorateMath } from './mathDeco'
+import { domIcon, type DomIconName } from './domIcon'
 import { findColorSpans } from '../../core/noteColors'
 import { TAG_RE } from '../../core/notes'
 
@@ -21,6 +22,8 @@ export interface AttachmentView { url: string; mime: string; name: string }
 
 // Opções da pré-visualização ao vivo: como resolver links, abrir itens e mostrar anexos.
 export interface LivePreviewOptions {
+  /** Expõe a semântica visual de exemplos no Caderno. */
+  highlightExamples?: boolean
   /** A nota existe? (link para nota inexistente aparece tracejado). */
   resolveNote: (t: NoteTarget) => boolean
   onOpenNote: (t: NoteTarget) => void
@@ -109,9 +112,15 @@ export function toggleTaskAt(view: EditorView, pos: number): boolean {
 
 // Widget simples que renderiza um span de texto com classe CSS específica.
 class TextWidget extends WidgetType {
-  constructor(readonly cls: string, readonly text: string) { super() }
-  eq(other: TextWidget) { return other.cls === this.cls && other.text === this.text }
-  toDOM() { const s = document.createElement('span'); s.className = this.cls; s.textContent = this.text; return s }
+  constructor(readonly cls: string, readonly text: string, readonly icon?: DomIconName) { super() }
+  eq(other: TextWidget) { return other.cls === this.cls && other.text === this.text && other.icon === this.icon }
+  toDOM() {
+    const span = document.createElement('span')
+    span.className = this.cls
+    if (this.icon) span.append(domIcon(this.icon, 13))
+    span.append(this.text)
+    return span
+  }
   ignoreEvent() { return false }
 }
 
@@ -388,15 +397,16 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         const first = doc.lineAt(from).text
         const callout = /^\s*>\s*\[!([A-Za-z]+)\]/.exec(first)
         const type = callout ? callout[1].toLowerCase() : ''
+        const example = opts.highlightExamples && type === 'example'
         const start = doc.lineAt(from).number
-        lines(from, to, 'nb-quote', (n) => (callout ? `nb-callout nb-callout-${CALLOUT_LABEL[type] ? type : 'note'}${n === start ? ' nb-callout-head' : ''}` : null))
+        lines(from, to, 'nb-quote', (n) => (callout ? `nb-callout nb-callout-${CALLOUT_LABEL[type] ? type : 'note'}${example ? ' nb-callout-example' : ''}${n === start ? ' nb-callout-head' : ''}` : null))
         if (callout) {
           const head = doc.lineAt(from)
           const open = head.text.indexOf('[!')
           if (!touches(head.from, head.to) && open >= 0) {
             const close = head.text.indexOf(']', open) + 1
-            const label = CALLOUT_LABEL[type] ?? `${type.charAt(0).toUpperCase()}${type.slice(1)}`
-            const r = Decoration.replace({ widget: new TextWidget('nb-callout-label', label) }).range(head.from + open, head.from + close)
+            const label = example ? 'Exemplo' : CALLOUT_LABEL[type] ?? `${type.charAt(0).toUpperCase()}${type.slice(1)}`
+            const r = Decoration.replace({ widget: new TextWidget('nb-callout-label', label, example ? 'experiment' : undefined) }).range(head.from + open, head.from + close)
             deco.push(r)
             hidden.push(r)
           }

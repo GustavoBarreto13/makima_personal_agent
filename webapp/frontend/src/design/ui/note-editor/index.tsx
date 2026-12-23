@@ -175,6 +175,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
         applyTemplate: async (id) => (await live.current.data.applyTemplate?.(id)) ?? null,
       },
       preview: {
+        highlightExamples: live.current.preview.highlightExamples,
         resolveNote: (t) => live.current.preview.resolveNote(t),
         onOpenNote: (t) => live.current.preview.onOpenNote(t),
         onTag: (t) => live.current.preview.onTag(t),

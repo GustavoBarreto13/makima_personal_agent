@@ -1,33 +1,25 @@
-// "Aparência" do texto do Caderno: fonte (letra de livro ou lisa), tamanho, entrelinha e largura da coluna de texto.
-// Os mesmos controles aparecem em dois lugares: nas preferências do Caderno e num popover na barra da nota, para
-// ajustar vendo o texto mudar ao vivo. Tudo vira variáveis CSS (`appearanceStyle`) lidas pelo editor e pela folha.
-
-import { useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, SegmentedControl, Slider, Toggle, useBreakpoint, usePortalRoot } from '../../../design'
 import { useDismissable } from '../../../design/headless/overlay'
 import { usePresence } from '../../../design/headless/motion'
-import { DEFAULT_PREFS, FONT_DEFAULTS, LEADING, MEASURE, TEXT_SIZE, type KurisuPrefs } from '../context'
+import { dismissToast, toast } from '../../../design/headless/toast'
+import { DEFAULT_PREFS, LEADING, MEASURE, TEXT_SIZE, type AppearancePatch, type KurisuPrefs } from '../context'
+import './notebookDocument.css'
 
-/** Opções da fonte com nomes que dizem o que são (em vez de "serifa"/"sem serifa"). */
 const FONT_OPTIONS = [{ value: 'serif' as const, label: 'Letra de livro' }, { value: 'sans' as const, label: 'Letra lisa' }]
+const RESET = {
+  font: DEFAULT_PREFS.font, textSize: DEFAULT_PREFS.textSize, leading: DEFAULT_PREFS.leading,
+  measure: DEFAULT_PREFS.measure, smartTypography: DEFAULT_PREFS.smartTypography,
+} satisfies AppearancePatch
 
-/** Tamanho e entrelinha efetivos: o valor escolhido, ou o padrão da fonte quando a pessoa nunca mexeu. */
-export function effectiveAppearance(p: KurisuPrefs): { size: number; leading: number; measure: number } {
-  const base = FONT_DEFAULTS[p.font]
-  return { size: p.textSize ?? base.size, leading: p.leading ?? base.leading, measure: p.measure }
+export function effectiveAppearance(p: KurisuPrefs) {
+  return { size: p.textSize ?? TEXT_SIZE.initial, leading: p.leading ?? LEADING.initial, measure: p.measure }
 }
 
-/**
- * Variáveis CSS para pôr no contêiner do Caderno. Tamanho e entrelinha só entram quando a pessoa escolheu um valor:
- * sem eles o editor usa o padrão de cada fonte (e o ajuste de celular do próprio editor continua valendo).
- */
 export function appearanceStyle(p: KurisuPrefs): CSSProperties {
-  return {
-    ...(p.textSize != null ? { '--ds-note-size': `${p.textSize}px` } : {}),
-    ...(p.leading != null ? { '--ds-note-leading': String(p.leading) } : {}),
-    '--kr-measure': String(p.measure),
-  } as CSSProperties
+  const { size, leading, measure } = effectiveAppearance(p)
+  return { '--kr-note-size': `${size}px`, '--kr-note-leading': String(leading), '--kr-measure': String(measure) } as CSSProperties
 }
 
 interface ControlsProps {
@@ -35,63 +27,123 @@ interface ControlsProps {
   setPrefs: (patch: Partial<KurisuPrefs>) => void
 }
 
-/** Os quatro controles, sem moldura: a tela decide onde ficam (preferências ou popover). */
+function inverseOf(prefs: KurisuPrefs, patch: AppearancePatch): AppearancePatch {
+  return Object.fromEntries((Object.keys(patch) as (keyof AppearancePatch)[])
+    .filter(key => prefs[key] !== patch[key]).map(key => [key, prefs[key]]))
+}
+
 export function AppearanceControls({ prefs, setPrefs }: ControlsProps) {
   const eff = effectiveAppearance(prefs)
-  // Algo diferente do padrão? Só então aparece "Voltar ao padrão".
-  const custom = prefs.textSize != null || prefs.leading != null || prefs.measure !== DEFAULT_PREFS.measure || prefs.font !== DEFAULT_PREFS.font
+  const current = useRef(prefs)
+  current.current = prefs
+  const notification = useRef<number>(undefined)
+  const gesture = useRef<{ pointer: number; undo?: AppearancePatch } | null>(null)
+
+  useEffect(() => {
+    const finish = (event: PointerEvent) => {
+      if (gesture.current?.pointer === event.pointerId) gesture.current = null
+    }
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    return () => {
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      if (notification.current !== undefined) dismissToast(notification.current)
+    }
+  }, [])
+
+  function update(patch: Partial<KurisuPrefs>) {
+    current.current = { ...current.current, ...patch }
+    setPrefs(patch)
+  }
+
+  function undo(inverse: AppearancePatch) {
+    if (current.current.appearanceUndo !== inverse) return
+    gesture.current = null
+    update({ ...inverse, appearanceUndo: null })
+    if (notification.current !== undefined) dismissToast(notification.current)
+  }
+
+  function change(patch: AppearancePatch) {
+    const inverse = inverseOf(current.current, patch)
+    if (!Object.keys(inverse).length) return
+    if (gesture.current?.undo) {
+      update(patch)
+      return
+    }
+    if (gesture.current) gesture.current.undo = inverse
+    update({ ...patch, appearanceUndo: inverse })
+    if (notification.current !== undefined) dismissToast(notification.current)
+    notification.current = toast('Aparência atualizada', { undo: () => undo(inverse) })
+  }
+
+  const custom = Object.keys(inverseOf(prefs, RESET)).length > 0
+  const number = (n: number) => String(n).replace('.', ',')
   return (
-    <div className="kr-appear">
-      <SegmentedControl label="Fonte do texto" value={prefs.font} options={FONT_OPTIONS} onChange={(font) => setPrefs({ font })} />
-      <Slider label="Tamanho da letra" value={eff.size} min={TEXT_SIZE.min} max={TEXT_SIZE.max} step={0.5}
-        format={(v) => `${String(v).replace('.', ',')} px`} ends={['Menor', 'Maior']} onChange={(v) => setPrefs({ textSize: v })} />
+    <div className="kr-appear kr-notebook-appearance" onPointerDownCapture={event => {
+      if (event.target instanceof HTMLInputElement && event.target.type === 'range') {
+        gesture.current = { pointer: event.pointerId }
+      }
+    }}>
+      <SegmentedControl label="Fonte do texto" value={prefs.font} options={FONT_OPTIONS} onChange={font => change({ font })} />
       <Slider label="Espaço entre linhas" value={eff.leading} min={LEADING.min} max={LEADING.max} step={0.05}
-        format={(v) => v.toFixed(2).replace('.', ',')} ends={['Junto', 'Arejado']} onChange={(v) => setPrefs({ leading: Math.round(v * 100) / 100 })} />
+        format={number} onChange={leading => change({ leading })} />
+      <Slider label="Tamanho da letra" value={eff.size} min={TEXT_SIZE.min} max={TEXT_SIZE.max} step={0.5}
+        format={v => `${number(v)} px`} onChange={textSize => change({ textSize })} />
       <Slider label="Largura do texto" value={eff.measure} min={MEASURE.min} max={MEASURE.max} step={1}
-        format={(v) => `${v} letras por linha`} ends={['Mais margem', 'Mais largo']} onChange={(v) => setPrefs({ measure: v })} />
-      <label className="kr-appear-toggle">
+        format={v => `${v} letras`} onChange={measure => change({ measure })} />
+      <div className="kr-appear-toggle">
         <span>
           <b>Tipografia esperta</b>
-          <small>Aspas “curvas”, -- vira —, ... vira …, -&gt; vira →. Ctrl+Z logo depois volta ao que foi digitado.</small>
+          <small>Aspas “curvas”, -- vira —, ... vira …, -&gt; vira →. Ctrl+Z volta ao que foi digitado.</small>
         </span>
-        <Toggle label="Tipografia esperta" checked={prefs.smartTypography} onChange={(smartTypography) => setPrefs({ smartTypography })} />
-      </label>
-      {custom && (
-        <Button size="sm" variant="ghost" icon="refresh"
-          onClick={() => setPrefs({ font: DEFAULT_PREFS.font, textSize: null, leading: null, measure: DEFAULT_PREFS.measure })}>
-          Voltar ao padrão
-        </Button>
-      )}
+        <Toggle label="Tipografia esperta" checked={prefs.smartTypography} onChange={smartTypography => change({ smartTypography })} />
+      </div>
+      <div className="kr-appearance-actions">
+        {custom && <Button size="sm" variant="ghost" icon="refresh" onClick={() => change(RESET)}>Voltar ao padrão</Button>}
+        {prefs.appearanceUndo && <Button size="sm" variant="ghost" icon="undo" onClick={() => undo(prefs.appearanceUndo!)}>Desfazer</Button>}
+      </div>
     </div>
   )
 }
 
-/**
- * Botão "Aparência" da barra da nota, com os controles num painel de vidro. Fecha com Esc ou clique fora.
- * No computador o painel abre embaixo do botão. No celular ele vira uma folha de baixo (sem véu, de propósito): o texto
- * continua à vista e muda ao vivo enquanto se arrasta a barra; um popover preso ao botão ficaria cortado numa tela estreita.
- */
 export function AppearanceButton({ prefs, setPrefs }: ControlsProps) {
   const [open, setOpen] = useState(false)
+  const panelId = useId()
   const boxRef = useRef<HTMLDivElement>(null)
   const btnRef = useRef<HTMLSpanElement>(null)
   const root = usePortalRoot()
   const sheet = useBreakpoint() === 'sm'
-  // `usePresence` mantém o painel na tela durante a animação de saída (fechar é mais rápido que abrir).
   const { show, closing } = usePresence(open, boxRef)
-  useDismissable(boxRef, () => setOpen(false), open, btnRef)
+  function close(restoreFocus = false) {
+    setOpen(false)
+    if (restoreFocus || boxRef.current?.contains(document.activeElement)) btnRef.current?.querySelector('button')?.focus()
+  }
+  useDismissable(boxRef, () => close(), open, btnRef)
+  useEffect(() => {
+    if (open) boxRef.current?.focus({ preventScroll: true })
+  }, [open, show])
+
   const panel = (
-    <div ref={boxRef} className="kr-pop" data-sheet={sheet ? 'true' : undefined} data-closing={closing ? 'true' : undefined} role="dialog" aria-label="Aparência do texto">
+    <div ref={boxRef} id={panelId} className="kr-pop kr-appearance-panel" data-kurisu-caderno=""
+      data-sheet={sheet ? 'true' : undefined} data-closing={closing ? 'true' : undefined}
+      inert={!open} role="dialog" aria-label="Aparência do texto" tabIndex={-1} onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          close(true)
+        }
+      }}>
       <div className="kr-pop-head">
         <p className="kr-pop-title">Aparência do texto</p>
-        {sheet && <IconButton icon="close" label="Fechar" onClick={() => setOpen(false)} />}
+        <IconButton icon="close" label="Fechar" onClick={() => close(true)} />
       </div>
       <AppearanceControls prefs={prefs} setPrefs={setPrefs} />
     </div>
   )
   return (
     <span className="kr-menu kr-appear-wrap" ref={btnRef}>
-      <IconButton icon="font" label="Aparência do texto" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
+      <Button variant="ghost" size="sm" aria-label="Aparência do texto" aria-haspopup="dialog"
+        aria-expanded={open} aria-controls={show ? panelId : undefined} onClick={() => open ? close(true) : setOpen(true)}>Aa</Button>
       {show && (sheet && root ? createPortal(panel, root) : panel)}
     </span>
   )

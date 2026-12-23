@@ -48,6 +48,17 @@ describe('NoteEditor', () => {
     expect(ref.current?.getText()).toBe(texto)
   })
 
+  it('aplica o exemplo visual apenas quando o Caderno habilita a opção', () => {
+    const initialText = '# Nota\n\n> [!EXAMPLE] Uma ideia\n> Corpo'
+    const notebook = render(<NoteEditor {...props({ initialText, preview: { ...props().preview, highlightExamples: true } })} />)
+    expect(notebook.container.querySelector('.nb-callout-example .nb-callout-label svg')).toBeTruthy()
+    expect(notebook.container.querySelector('.nb-callout-label')?.textContent).toBe('Exemplo')
+    notebook.unmount()
+    const shared = render(<NoteEditor {...props({ initialText })} />)
+    expect(shared.container.querySelector('.nb-callout-example')).toBeNull()
+    expect(shared.container.querySelector('.nb-callout-label')?.textContent).toBe('Example')
+  })
+
   it('onChange sai uma vez, só depois do debounce, com o id da nota e o texto final', () => {
     const onChange = vi.fn()
     const { container } = render(<NoteEditor {...props({ onChange })} />)

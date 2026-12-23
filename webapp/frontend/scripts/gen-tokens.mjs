@@ -128,7 +128,9 @@ const tokensCss =
   block('  :root:not([data-ds-theme="light"])', darkLines.map((l) => '  ' + l)).replace(/^/gm, '') + '}\n\n' +
   block('[data-ds-theme="dark"]', darkLines) + '\n' +
   block('[data-ds-theme="light"]:not(:root)', lightLines) + '\n' +
-  block('[data-ds-density="compact"]', densityCompact)
+  block('[data-ds-density="compact"]', densityCompact) + '\n' +
+  block('[data-kurisu-caderno]', Object.entries(t.notebook).map(([key, value]) =>
+    decl(`notebook-${key}`, `light-dark(${value.light}, ${value.dark})`)))
 
 // ── accents.css ──────────────────────────────────────────────────────────────
 const accentsCss =

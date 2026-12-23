@@ -485,3 +485,18 @@
 [data-ds-density="compact"] {
   --ds-row-pad: 7px;
 }
+
+[data-kurisu-caderno] {
+  --ds-notebook-surface: light-dark(#fffefa, #161719);
+  --ds-notebook-chrome: light-dark(#f3f5f5, #101214);
+  --ds-notebook-ink: light-dark(#232629, #f0efed);
+  --ds-notebook-muted: light-dark(#5b6369, #abb1b6);
+  --ds-notebook-line: light-dark(#dedfe0, #303337);
+  --ds-notebook-accent: light-dark(#006984, #62d4ef);
+  --ds-notebook-selected: light-dark(#d7eef4, #16333e);
+  --ds-notebook-hover: light-dark(#e8eaec, #24272b);
+  --ds-notebook-h1: light-dark(#ae394b, #ff9094);
+  --ds-notebook-h2: light-dark(#9c4d17, #ffb27d);
+  --ds-notebook-h3: light-dark(#00736d, #62d8cc);
+  --ds-notebook-inline-code: light-dark(#6747a2, #c7b2fa);
+}

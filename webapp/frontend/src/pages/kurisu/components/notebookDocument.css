@@ -1,0 +1,208 @@
+.kr-workspace[data-kurisu-caderno] {
+  --kr-document-toolbar: 38px;
+  --kr-document-gutter: clamp(18px, 2.35cqi, 32px);
+  --kr-document-footer: 34px;
+  container: kr-document / inline-size;
+  color: var(--ds-notebook-ink);
+  background: var(--ds-notebook-surface);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-actions {
+  box-sizing: border-box;
+  min-block-size: var(--kr-document-toolbar);
+  padding-block: 0;
+  border-block-end: 1px solid var(--ds-notebook-line);
+}
+
+.kr-workspace[data-kurisu-caderno]:not([data-kind="drawing"]) .kr-canvas {
+  background: var(--ds-notebook-surface);
+  scrollbar-color: var(--ds-notebook-line) transparent;
+}
+
+.kr-workspace[data-kurisu-caderno]:not([data-kind="drawing"]) .kr-doc {
+  padding: 21px var(--kr-document-gutter) 0;
+}
+
+.kr-workspace[data-kurisu-caderno]:not([data-kind="drawing"]) .kr-page {
+  box-sizing: border-box;
+  max-inline-size: calc(var(--kr-measure) * 1ch + 48px);
+  min-block-size: auto;
+  padding: 0 0 80px;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--ds-font-sans);
+  font-size: var(--kr-note-size);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page:has(> .ds-note-doc[data-font="serif"]) {
+  font-family: var(--ds-font-serif);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .kr-entity {
+  max-width: none;
+  margin: 0 0 var(--ds-space-3);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc {
+  max-width: none;
+  margin-inline: 0;
+  font-size: var(--kr-note-size);
+  line-height: var(--kr-note-leading);
+  color: var(--ds-notebook-ink);
+}
+
+.kr-document-name {
+  margin: 0 0 15px;
+  color: var(--ds-notebook-ink);
+  font: 700 28px/1.2 var(--ds-font-serif);
+  overflow-wrap: anywhere;
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .ds-note-editor :is(.nb-h1, .nb-h2, .nb-h3) {
+  font-family: var(--ds-font-serif);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h1 {
+  color: var(--ds-notebook-h1);
+  font-size: 1.56em;
+  padding-block: 0.4em 5px;
+  border-block-end: 1px solid color-mix(in oklab, var(--ds-notebook-h1) 58%, var(--ds-notebook-line));
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h1:first-child { padding-block-start: 0; }
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h2 {
+  color: var(--ds-notebook-h2);
+  font-size: 1.33em;
+  padding-block: 0.3em 0.4em;
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-h3 {
+  color: var(--ds-notebook-h3);
+  font-size: 1.13em;
+  padding-block: 0.3em 0.25em;
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-strong {
+  color: color-mix(in oklab, var(--ds-notebook-h1) 82%, var(--ds-notebook-ink));
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-code {
+  padding: 1px 5px;
+  background: color-mix(in oklab, var(--ds-notebook-inline-code) 11%, transparent);
+  color: var(--ds-notebook-inline-code);
+  font-size: 0.8em;
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc :is(.nb-bullet, .nb-lmark) { color: var(--ds-notebook-accent); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-cursor { border-left-color: var(--ds-notebook-accent); }
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .cm-editor .cm-selectionLayer .cm-selectionBackground {
+  background: var(--ds-notebook-selected);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example {
+  --nb-cc: var(--ds-notebook-h3);
+  color: var(--ds-notebook-ink);
+  background: color-mix(in oklab, var(--nb-cc) 5%, transparent);
+  border-inline: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example.nb-callout-head {
+  border-block-start: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
+  border-start-start-radius: var(--ds-r-xs);
+  border-start-end-radius: var(--ds-r-xs);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example:not(:has(+ .nb-callout-example:not(.nb-callout-head))) {
+  border-block-end: 1px solid color-mix(in oklab, var(--nb-cc) 25%, transparent);
+  border-end-start-radius: var(--ds-r-xs);
+  border-end-end-radius: var(--ds-r-xs);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example .nb-callout-label { font-size: var(--ds-text-sm); }
+
+.kr-workspace[data-kurisu-caderno] .kr-below { max-inline-size: calc(var(--kr-measure) * 1ch + 48px); }
+
+.kr-document-footer {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding-inline: var(--ds-space-3);
+  min-block-size: var(--kr-document-footer);
+  border-block-start: 1px solid var(--ds-notebook-line);
+  color: var(--ds-notebook-muted);
+  background: var(--ds-notebook-chrome);
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-document-footer .kr-count {
+  position: static;
+  display: inline-flex;
+  grid-column: 3;
+  justify-self: end;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-document-footer .kr-count[data-done="true"] { color: var(--ds-notebook-accent); }
+
+.kr-workspace[data-kurisu-caderno] .kr-document-footer .kr-appear-wrap { position: static; justify-self: start; }
+
+.kr-appearance-panel.kr-pop {
+  box-sizing: border-box;
+  width: min(304px, calc(100% - 2 * var(--ds-space-2)));
+  background: var(--ds-notebook-surface);
+  border-color: var(--ds-notebook-line);
+  color: var(--ds-notebook-ink);
+}
+
+.kr-document-footer .kr-appearance-panel.kr-pop:not([data-sheet]) {
+  top: calc(var(--kr-document-toolbar) + var(--ds-space-1));
+  right: var(--ds-space-2);
+}
+
+.kr-appearance-panel.kr-pop[data-sheet] { width: auto; }
+
+.kr-notebook-appearance.kr-appear { gap: var(--ds-space-3); }
+.kr-appearance-actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-1); }
+.kr-appearance-actions:empty { display: none; }
+
+@container kr-document (max-width: 639px) {
+  .kr-workspace[data-kurisu-caderno]:not([data-kind="drawing"]) .kr-doc { padding-inline: var(--ds-space-4); }
+}
+
+@media (max-width: 639px) {
+  .kr-workspace[data-kurisu-caderno] { --kr-document-toolbar: 44px; --kr-document-footer: 44px; }
+  .kr-document-footer .kr-appear-wrap .ds-btn.ds-sm { min-block-size: 44px; }
+  .kr-workspace[data-kurisu-caderno] .kr-capsule { bottom: calc(var(--kr-document-footer) + var(--ds-space-2)); }
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-hr {
+  margin-block: 1.1em;
+  background: var(--ds-notebook-line);
+}
+
+.kr-document-format { font-size: var(--ds-text-xs); }
+
+.kr-appearance-panel {
+  --ds-accent: var(--ds-notebook-accent);
+  --ds-accent-deep: var(--ds-notebook-accent);
+  --ds-accent-tint: color-mix(in oklab, var(--ds-notebook-accent) 12%, transparent);
+  --ds-accent-tint-2: color-mix(in oklab, var(--ds-notebook-accent) 20%, transparent);
+}
+
+@container kr-document (max-width: 390px) {
+  .kr-document-format { display: none; }
+}
+
+.kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example .nb-callout-label > svg {
+  margin-inline-end: var(--ds-space-1);
+  vertical-align: -2px;
+}
