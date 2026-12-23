@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyDraft, type EntryDraft, type Source } from './entry'
-import { recreateTransaction, submitEntry, updateEntry, type EntryApi } from './submit'
+import { deletedTransaction, submitEntry, updateEntry, type EntryApi } from './submit'
+import { runUndo, type UndoAction, type UndoApi } from './undo'
 import type { Transaction } from '../types'
 
 const itau: Source = { kind: 'account', id: 'a1', name: 'Itaú' }
@@ -22,6 +23,8 @@ function fakeApi(): EntryApi & { calls: [string, unknown][] } {
   } as never
 }
 
+/** Executa a receita de Desfazer que veio com o resultado. */
+const undoWith = (r: { undo: UndoAction | null }, api: EntryApi) => runUndo(r.undo as UndoAction, api as unknown as UndoApi)
 const gasto: EntryDraft = { ...emptyDraft('gasto', itau, '2026-10-02'), name: 'mercado', valor: 50 }
 
 describe('salvar e desfazer', () => {
@@ -29,7 +32,7 @@ describe('salvar e desfazer', () => {
     const api = fakeApi()
     const r = await submitEntry(gasto, api, money)
     expect(r.message).toBe('Gasto de R$ 50.00: mercado')
-    await r.undo()
+    await undoWith(r, api)
     expect(api.calls.map((c) => c[0])).toEqual(['createTransaction', 'deleteTransaction'])
     expect(api.calls[1][1]).toEqual(['tx-1'])
   })
@@ -43,7 +46,7 @@ describe('salvar e desfazer', () => {
     const api = fakeApi()
     const r = await submitEntry({ ...gasto, name: 'TV', valor: 1200, installments: 10, source: nubank }, api, money)
     expect(r.message).toBe('TV em 10x de R$ 120.00')
-    await r.undo()
+    await undoWith(r, api)
     expect(api.calls.map((c) => c[0])).toEqual(['createInstallment', 'deleteInstallment'])
     expect(api.calls[1][1]).toEqual(['g-1'])
   })
@@ -53,10 +56,10 @@ describe('salvar e desfazer', () => {
     const t = { ...emptyDraft('transferencia', itau, '2026-10-02'), valor: 100, destination: { kind: 'account', id: 'a2', name: 'NuConta' } as Source }
     const r1 = await submitEntry(t, api, money)
     expect(r1.message).toBe('Transferência de R$ 100.00: Itaú → NuConta')
-    await r1.undo()
+    await undoWith(r1, api)
     const r2 = await submitEntry({ ...t, destination: nubank, valor: 500 }, api, money)
     expect(r2.message).toBe('Fatura do Nubank: R$ 500.00 pagos com Itaú')
-    await r2.undo()
+    await undoWith(r2, api)
     expect(api.calls.filter((c) => c[0] === 'deleteTransfer').map((c) => c[1])).toEqual([['t-1'], ['t-1']])
   })
 
@@ -74,7 +77,7 @@ describe('editar e excluir', () => {
     const api = fakeApi()
     const r = await updateEntry(tx, { ...gasto, name: 'Mercado Extra', valor: 95, source: itau }, api, money)
     expect(r.message).toBe('Lançamento atualizado: Mercado Extra (R$ 95.00)')
-    await r.undo()
+    await undoWith(r, api)
     const [[, [id1, novo]], [, [id2, antigo]]] = api.calls as [string, [string, Record<string, unknown>]][]
     expect(id1).toBe('tx-9')
     expect(novo).toMatchObject({ valor: 95, conta: 'Itaú' })
@@ -92,8 +95,8 @@ describe('editar e excluir', () => {
 
   it('desfazer a exclusão recria o lançamento com a mesma origem e pessoas', async () => {
     const api = fakeApi()
-    await recreateTransaction({ ...tx, people: [{ id: 'p1', name: 'Ana' }] }, api)
+    await runUndo(deletedTransaction({ ...tx, people: [{ id: 'p1', name: 'Ana' }] }), api as unknown as UndoApi)
     expect(api.calls[0][0]).toBe('createTransaction')
-    expect(api.calls[0][1]).toEqual([{ name: 'Mercado', valor: 80, tipo: 'Despesa', categoria: 'Supermercado', data: '2026-09-30', notes: 'n', card_id: 'c1', person_ids: ['p1'] }])
+    expect((api.calls[0][1] as unknown[])[0]).toEqual({ name: 'Mercado', valor: 80, tipo: 'Despesa', categoria: 'Supermercado', data: '2026-09-30', notes: 'n', card_id: 'c1', person_ids: ['p1'] })
   })
 })

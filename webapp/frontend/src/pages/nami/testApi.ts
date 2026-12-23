@@ -25,6 +25,7 @@ export const DATA = {
     month: '2026-10', is_current: true, renda_recebida: 5200, renda_pendente: 0, renda_total: 5200, gasto: 2380.5, agendado: 410, pendente: 640,
     a_sair: 1050, livre: 1769.5, livre_por_dia: 63.2, dias_restantes: 28, estourou: false, barra: { gasto: 2380.5, a_sair: 1050, livre: 1769.5 },
     saldo_contas: 4120.35, a_pagar: [], top_categorias: [],
+    inbox_pendente: 0, inbox_count: 0, base: 'mes', tracking_since: null, needs_setup: false, loans_fora_do_livre: false,
   },
   invoices: {
     card: { id: 'c1', name: 'Nubank', limite: 5000, closing_day: 6, due_day: 13, divida_atual: 1840.9, limite_disponivel: 3159.1 },
@@ -78,8 +79,10 @@ export type TestApi = Record<string, Fn>
 /** Cria a API simulada: um `vi.fn()` por chamada da `namiApi` (a lista de nomes precisa acompanhar a API real). */
 export function makeApi(): TestApi {
   const names = [
+    'getInbox', 'updateInbox', 'acceptInbox', 'ignoreInbox', 'restoreInbox', 'getTopCategories',
+    'getSetup', 'saveSetup', 'skipSetup', 'restartSetup', 'undoSetup', 'undoPaySubscription',
     'getAccounts', 'getCards', 'getCategories', 'getPlan', 'listTransactions', 'suggestEntry', 'getCardInvoices', 'getRecurringStatus', 'getStats',
-    'getAccountsOverview', 'getBudgets', 'createBudget', 'deleteBudget', 'getInstallments', 'getInstallmentDetail', 'getFutureCommitments', 'cancelInstallment', 'deleteInstallment', 'createInstallment',
+    'getAccountsOverview', 'getSubscriptions', 'getBudgets', 'createBudget', 'deleteBudget', 'getInstallments', 'getInstallmentDetail', 'getFutureCommitments', 'cancelInstallment', 'deleteInstallment', 'createInstallment',
     'getLoans', 'getPayoffPriority', 'getPersonalLoans', 'payLoanInstallment', 'simulatePayoff', 'simulateAmortization', 'simulateAccelerated', 'registerLoan', 'updateLoan', 'deleteLoan',
     'createPersonalLoan', 'updatePersonalLoan', 'deletePersonalLoan', 'payPersonalLoanInstallment',
     'getShoppingLists', 'getShoppingList', 'getFrequentItems', 'addShoppingItems', 'updateShoppingItem', 'deleteShoppingItem', 'finishShopping', 'createShoppingList', 'updateShoppingList', 'deleteShoppingList',
@@ -100,7 +103,7 @@ export function resetApi(api: TestApi): void {
   ok('getPlan', DATA.plan); ok('listTransactions', { transactions: [], has_more: false }); ok('suggestEntry', { suggestions: [] })
   ok('getCardInvoices', DATA.invoices); ok('getRecurringStatus', DATA.recurring); ok('getStats', DATA.stats)
   ok('getAccountsOverview', { accounts: [{ id: 'a1', name: 'Itaú', type: 'corrente', saldo_inicial: 2500, saldo_atual: 3180.35 }, { id: 'a2', name: 'NuConta', type: 'corrente', saldo_inicial: 800, saldo_atual: 940 }], saldo_total: 4120.35 })
-  ok('getBudgets', DATA.budgets)
+  ok('getSubscriptions', { subscriptions: [] }); ok('getBudgets', DATA.budgets)
   ok('getInstallments', { installments: DATA.installments }); ok('getFutureCommitments', { month: '2026-11', total_parcelas: 920, total_assinaturas: 301.8, total: 1221.8 })
   ok('getInstallmentDetail', { group: DATA.installments[0], parcelas: [{ id: 'p1', numero: 1, data: '2026-09-05', valor: 320, pago: true, mes_corrente: false }, { id: 'p2', numero: 2, data: '2026-10-05', valor: 320, pago: false, mes_corrente: true }], parcelas_pagas: 1, parcelas_pendentes: 1 })
   ok('getLoans', { loans: [DATA.loan], count: 1 }); ok('getPayoffPriority', { priority: [], recomendacao: '' })
@@ -119,4 +122,17 @@ export function resetApi(api: TestApi): void {
   ok('updateLoan', { status: 'ok' }); ok('deleteLoan', { status: 'ok' }); ok('updatePersonalLoan', { status: 'ok' }); ok('deletePersonalLoan', { status: 'ok' })
   ok('createShoppingList', { status: 'ok', id: 'sl2' }); ok('updateShoppingList', { status: 'ok' }); ok('deleteShoppingList', { status: 'ok' })
   ok('updateTransaction', { status: 'ok' }); ok('deleteTransaction', { status: 'ok' })
+  // Spec 092: caixa vazia e começo já feito por padrão; cada teste monta a situação que quer.
+  ok('getInbox', { items: [], total: 0, total_valor: 0 }); api.restoreInbox.mockImplementation(async (ids: string[]) => ({ restored: ids.map((id) => ({ id })) })); ok('getTopCategories', { items: ['Comer Fora', 'Supermercado', 'Lazer'] })
+  api.acceptInbox.mockImplementation(async (ids: string[]) => ({ accepted: ids.map((id) => ({ id, transaction_id: `tx-${id}` })), needs_confirmation: [], failed: [], undo_ids: ids }))
+  api.ignoreInbox.mockImplementation(async (ids: string[]) => ({ ignored: ids, undo_ids: ids }))
+  ok('getSetup', { needs_setup: true, tracking_since: null, contas_sugeridas: [{ key: 'aluguel', name: 'Aluguel', categoria: 'Moradia', icon: 'home' }, { key: 'luz', name: 'Luz', categoria: 'Moradia', icon: 'zap' }] })
+  ok('saveSetup', { undo_token: 'tok-setup', tracking_since: '2026-10-04' }); ok('skipSetup', { undo_token: 'tok-skip' }); ok('restartSetup', { undo_token: 'tok-restart', tracking_since: '2026-10-04' })
+  ok('undoSetup', { status: 'ok' }); ok('undoPaySubscription', { status: 'ok' })
 }
+
+/** Pendência de exemplo (dados inventados); cada teste troca só o que interessa. */
+export const inboxItem = (id: string, patch: object = {}) => ({
+  id, kind: 'gasto', source: 'banco', valor: 10, merchant: `Loja ${id}`, forma: 'credito', installments: 1, occurred_at: '2026-10-03T12:00:00-03:00', data: '2026-10-03',
+  categoria: 'Lazer', categoria_origem: 'lista', account_id: null, card_id: 'c1', origem_nome: 'Nubank', maybe_duplicate_of: null, maybe_recurrence: null, raw_text: null, status: 'pending', transaction_id: null, ...patch,
+})

@@ -48,6 +48,49 @@
 
 .nm-note { margin: var(--ds-space-3) 0; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
 
+/* Início (spec 092): pendências, próximo vencimento e avisos na própria linha */
+.nm-inbox { display: flex; flex-direction: column; gap: var(--ds-space-3); margin: 0; padding: 0; list-style: none; }
+.nm-focus { margin-bottom: var(--ds-space-3); }
+.nm-focus:focus { outline: none; }
+.nm-focus:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; border-radius: var(--ds-r-md); }
+.nm-pend { display: flex; flex-direction: column; gap: var(--ds-space-3); padding: var(--ds-space-4); min-width: 0; }
+.nm-pend .nm-note { margin: 0; }
+.nm-pend-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-space-3); margin: 0; }
+.nm-pend-top > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nm-pend-mid { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-2); }
+.nm-pend-panel { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-3); }
+.nm-pend-panel > :is(.ds-field, .nm-two, .ds-seg) { width: 100%; }
+.nm-pend-panel .ds-seg button { flex: 1; }
+.nm-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-2); align-items: start; }
+.nm-pend > .nm-two { width: 100%; max-width: 440px; }
+.nm-pend-note { margin: var(--ds-space-2) 0 0; color: var(--ds-danger); font-size: var(--ds-text-sm); font-weight: 600; }
+.nm-dup { margin: 0; overflow-wrap: anywhere; }
+/* texto do banco: conteúdo de fora, sempre como citação e quebrando em qualquer ponto */
+.nm-raw { margin: 0; padding: var(--ds-space-3); border-radius: var(--ds-r-sm); background: var(--ds-card-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.nm-stale { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-2); margin-bottom: var(--ds-space-3); color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.nm-center { text-align: center; }
+.nm-home { display: contents; }
+/* recebem o foco por código depois de uma ação; o anel só aparece para quem usa teclado */
+:is(.nm-box, .nm-dup, .nm-capture):focus { outline: none; }
+:is(.nm-box, .nm-dup, .nm-capture):focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; border-radius: var(--ds-r-md); }
+/* linha discreta com a última ação que ainda dá para desfazer; nome comprido termina em reticências */
+.nm-undo { align-self: flex-start; max-width: 100%; }
+.nm-undo .ds-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding-right: 2px; }
+.nm-bymonth { display: flex; flex-direction: column; gap: var(--ds-space-5); }
+.nm-hero-meta { display: flex; flex-direction: column; gap: var(--ds-space-1); }
+.nm-details { display: flex; flex-direction: column; gap: var(--ds-space-6); padding: var(--ds-space-5) var(--ds-space-1); }
+.nm-details .nm-month { justify-content: space-between; margin-bottom: var(--ds-space-3); }
+
+/* começo em 3 passos */
+.nm-setup { display: flex; flex-direction: column; gap: var(--ds-space-4); width: 100%; max-width: 440px; margin: 0 auto; }
+.nm-setup > .nm-note, .nm-setup-hint { margin: 0; }
+.nm-setup h2 { margin: 0; font-weight: var(--ds-hero-weight, 700); font-family: var(--ds-hero-font, var(--ds-font-display)); font-size: var(--ds-text-2xl); line-height: 1.15; text-wrap: balance; }
+.nm-setup h2:focus { outline: none; }
+.nm-setup-actions { display: flex; flex-direction: column; gap: var(--ds-space-2); margin-top: var(--ds-space-3); }
+.nm-setup > :is(.ds-btn, .ds-chip), .nm-fieldset > :is(.ds-btn, .ds-chip) { align-self: flex-start; }
+.nm-fieldset { display: flex; flex-direction: column; gap: var(--ds-space-3); min-width: 0; margin: 0; border: 0; }
+.nm-fieldset:not(.nm-pend) { padding: 0; }
+
 /* cartão (tela Cartões): bloco clicável com limite usado */
 .nm-tile {
   display: flex;

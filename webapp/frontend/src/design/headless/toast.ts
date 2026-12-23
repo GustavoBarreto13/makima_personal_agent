@@ -15,6 +15,10 @@ export interface ToastItem {
   undo?: () => void
   /** ms até sumir (padrão 4200; erro com desfazer dura mais). */
   duration: number
+  /** Chamado só quando a pessoa fecha no ✕ (não quando o tempo acaba). */
+  onClose?: () => void
+  /** Se devolver false, o Ctrl+Z ignora este aviso; o botão "Desfazer" dele continua valendo. */
+  hotkey?: () => boolean
 }
 
 // Opções aceitas ao disparar um novo toast.
@@ -22,6 +26,8 @@ export interface ToastOptions {
   tone?: ToastTone
   undo?: () => void
   duration?: number
+  onClose?: () => void
+  hotkey?: () => boolean
 }
 
 // Fila global de toasts ativos (máximo de 4 simultâneos).
@@ -51,6 +57,8 @@ export function toast(message: string, opts: ToastOptions = {}): number {
     tone: opts.tone ?? 'info',
     undo: opts.undo,
     duration: opts.duration ?? (opts.undo ? 6000 : 4200),
+    onClose: opts.onClose,
+    hotkey: opts.hotkey,
   }
   items = [...items, item].slice(-4)
   emit()
@@ -63,10 +71,18 @@ export function dismissToast(id: number): void {
   emit()
 }
 
-/** Executa o "Desfazer" do toast mais recente que tiver um. Devolve true se desfez algo. */
+/** O que o Ctrl+Z faz quando não há aviso com "Desfazer" na tela (ex.: a Nami guarda as ações por mais tempo). */
+let undoFallback: (() => boolean) | null = null
+
+// Registra (ou remove, com null) a reserva do Ctrl+Z. Ela devolve true se tinha algo para desfazer.
+export function setUndoFallback(fn: (() => boolean) | null): void {
+  undoFallback = fn
+}
+
+/** Executa o "Desfazer" do toast mais recente que tiver um; sem nenhum, usa a reserva. Devolve true se desfez algo. */
 export function undoLast(): boolean {
-  const last = [...items].reverse().find((t) => t.undo)
-  if (!last) return false
+  const last = [...items].reverse().find((t) => t.undo && (t.hotkey?.() ?? true))
+  if (!last) return undoFallback?.() ?? false
   last.undo?.()
   dismissToast(last.id)
   return true

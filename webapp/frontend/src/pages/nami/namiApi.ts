@@ -9,6 +9,7 @@ import type {
   Installment, InstallmentDetail, CardInstallment,
   RecurringStatusResponse, ShoppingList, ShoppingListDetail, ShoppingItem, FrequentItem,
   Plan, CardInvoices, AccountsOverview, EntrySuggestion, NamiStats,
+  InboxItem, InboxPatch, InboxChoice, InboxAcceptResult, SetupInfo, SetupBody,
 } from './types'
 
 export const namiApi = {
@@ -22,6 +23,50 @@ export const namiApi = {
   /** Retrospectiva no contrato StatsPayload do Design System. Sem `month` = ano inteiro. */
   getStats: (year: number, month?: number): Promise<NamiStats> =>
     api.get(`/api/finances/stats?year=${year}${month ? `&month=${month}` : ''}`),
+
+  // ── "Pra conferir" (spec 092) ─────────────────────────────────────────────────
+
+  /** Pendências do banco, as mais antigas primeiro. `total` conta todas; `items` traz só até `limit`. */
+  getInbox: (limit: number = 3): Promise<{ items: InboxItem[]; total: number; total_valor: number }> =>
+    api.get(`/api/finances/inbox?limit=${limit}`),
+
+  /** Corrige uma pendência (categoria, valor, nome…) sem lançar nada ainda. */
+  // `antes`: só os campos que mudaram, com o valor antigo. Mandar `antes` de volta desfaz a edição inteira.
+  updateInbox: (id: string, body: InboxPatch): Promise<{ item: InboxItem; antes: InboxPatch }> =>
+    api.patch(`/api/finances/inbox/${id}`, body),
+
+  /** "Tá certo": vira lançamento. `forceIds` = "é outro gasto", lança mesmo parecendo repetido. */
+  acceptInbox: (ids: string[], choice: InboxChoice = {}): Promise<InboxAcceptResult> =>
+    api.post('/api/finances/inbox/accept', { ids, ...choice }),
+
+  /** Tira da caixa sem lançar. */
+  ignoreInbox: (ids: string[]): Promise<{ ignored: string[]; undo_ids: string[] }> =>
+    api.post('/api/finances/inbox/ignore', { ids }),
+
+  /** Desfazer de aceitar ou ignorar: a pendência volta e o lançamento criado some. */
+  restoreInbox: (ids: string[]): Promise<{ restored: InboxItem[] }> =>
+    api.post('/api/finances/inbox/restore', { ids }),
+
+  /** Categorias mais usadas nos últimos 90 dias, para trocar com um toque. */
+  getTopCategories: (limit: number = 6): Promise<{ items: string[] }> =>
+    api.get(`/api/finances/categories/top?limit=${limit}`),
+
+  // ── Começo e recomeço (spec 092) ──────────────────────────────────────────────
+
+  getSetup: (): Promise<SetupInfo> => api.get('/api/finances/setup'),
+
+  /** Grava o assistente inteiro de uma vez; o `undo_token` desfaz tudo o que foi criado. */
+  saveSetup: (body: SetupBody): Promise<{ undo_token: string; tracking_since: string }> =>
+    api.post('/api/finances/setup', body),
+
+  /** Não mostrar o assistente de novo. */
+  skipSetup: (): Promise<{ undo_token: string }> => api.post('/api/finances/setup/skip', {}),
+
+  /** "Recomeçar de hoje": os números contam a partir de hoje; nada é apagado. */
+  restartSetup: (): Promise<{ undo_token: string; tracking_since: string }> => api.post('/api/finances/setup/restart', {}),
+
+  undoSetup: (undoToken: string): Promise<{ status: string }> =>
+    api.post('/api/finances/setup/undo', { undo_token: undoToken }),
 
   // ── Categorias ───────────────────────────────────────────────────────────────
 
@@ -69,9 +114,9 @@ export const namiApi = {
     name: string; valor: number; tipo: string; categoria: string;
     conta?: string; card_id?: string; data?: string; notes?: string;
     person_ids?: string[];
-  }): Promise<{ status: string; id: string }> =>
+  }, key?: string): Promise<{ status: string; id: string }> =>
     // Funciona sem internet: guarda no aparelho e envia depois (id vazio = ainda não existe no servidor).
-    writeOrQueue<{ status: string; id: string }>('POST', '/api/finances/transactions', body)
+    writeOrQueue<{ status: string; id: string }>('POST', '/api/finances/transactions', body, key)
       .then((w) => (w.queued ? { status: 'queued', id: '' } : w.data)),
 
   updateTransaction: (id: string, body: {
@@ -201,6 +246,10 @@ export const namiApi = {
   /** Confirma o pagamento com o valor real — lança a despesa e rola o vencimento (atômico). */
   paySubscription: (id: string, body: { valor: number; data?: string; conta?: string }): Promise<{ status: string; transaction_id: string }> =>
     api.post(`/api/finances/subscriptions/${id}/pay`, body),
+
+  /** Desfaz o "Paguei": apaga o lançamento e devolve o vencimento anterior. */
+  undoPaySubscription: (id: string, transactionId: string): Promise<{ status: string }> =>
+    api.post(`/api/finances/subscriptions/${id}/pay/undo`, { transaction_id: transactionId }),
 
   /** Pula o ciclo corrente sem lançar despesa. */
   skipSubscriptionCycle: (id: string): Promise<{ status: string }> =>

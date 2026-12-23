@@ -4,6 +4,7 @@
 import { createContext, useContext } from 'react'
 import type { CaptureResult } from '../../design/core/capture'
 import type { EntryDraft, EntryKind, Source } from './lib/entry'
+import type { UndoAction } from './lib/undo'
 import type { Account, Card, Category, Transaction } from './types'
 
 export type ViewId = 'home' | 'transactions' | 'cards' | 'recurring' | 'summary' | 'accounts' | 'installments' | 'loans' | 'budgets' | 'shopping'
@@ -19,7 +20,7 @@ export interface OpenEntry {
 
 /** Pedido de pagamento: conta fixa/assinatura (confirmar valor real) ou fatura de cartão. */
 export type PayRequest =
-  | { kind: 'conta' | 'assinatura' | 'renda'; id: string; name: string; valor: number }
+  | { kind: 'conta' | 'assinatura' | 'renda'; id: string; name: string; valor: number; /** Vencimento atual: permite desfazer o "Pular este mês". */ due?: string }
   | { kind: 'fatura'; cardId: string; name: string; valor: number; invoice?: string }
 
 export interface NamiCtx {
@@ -33,6 +34,13 @@ export interface NamiCtx {
   /** Sobe a cada gravação: telas refazem suas consultas quando muda. */
   rev: number
   reload: () => void
+  /** Mostra o aviso com "Desfazer" de uma ação já gravada (sobrevive a erro, 409 e recarga da página). */
+  offerUndo: (message: string, action: UndoAction, joins?: string[]) => void
+  /** Chamar quando dá certo uma ação que não tem Desfazer: desliga só o Ctrl+Z, para ele não atingir uma mais antiga. */
+  noUndo: () => void
+  /** A ação mais recente que ainda dá para desfazer (vale 10 min), ou null. */
+  lastUndo: { id: number; message: string } | null
+  undoLatest: () => void
   /** Modo privacidade: esconde os valores. */
   hide: boolean
   money: (value: number) => string

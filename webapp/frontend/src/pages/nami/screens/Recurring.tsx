@@ -47,7 +47,7 @@ export function Recurring() {
         <StatusChip status={CHIP[it.cycle_status]} label={label} />
         {/* atrasada ganha cor de alerta; renda ganha cor de entrada */}
         <span className={cx('nm-amt', kind === 'renda' && 'nm-in', it.cycle_status === 'atrasada' && 'nm-late')}>{nami.money(it.valor)}</span>
-        {waiting && <Button size="sm" variant="primary" onClick={() => nami.openPay({ kind: kind === 'conta_fixa' ? 'conta' : kind, id: it.id, name: it.name, valor: it.valor })}>{kind === 'renda' ? 'Recebi' : 'Paguei'}</Button>}
+        {waiting && <Button size="sm" variant="primary" onClick={() => nami.openPay({ kind: kind === 'conta_fixa' ? 'conta' : kind, id: it.id, name: it.name, valor: it.valor, due: it.next_billing })}>{kind === 'renda' ? 'Recebi' : 'Paguei'}</Button>}
         <IconButton icon="edit" label={`Editar ${it.name}`} onClick={() => setForm({ item: it })} />
       </div>
     )

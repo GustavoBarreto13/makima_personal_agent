@@ -39,7 +39,7 @@ export function Budgets() {
     try {
       await namiApi.deleteBudget(month, e.categoria)
       nami.reload()
-      toast(`Orçamento de ${name(e.categoria)} removido`, { undo: () => { void namiApi.createBudget({ month, categoria: e.categoria, limite: e.limite }).then(nami.reload) } })
+      nami.offerUndo(`Orçamento de ${name(e.categoria)} removido`, { type: 'budget-deleted', body: { month, categoria: e.categoria, limite: e.limite } })
     } catch (err) { toast(err instanceof Error ? err.message : 'Não foi possível remover.', { tone: 'error' }) }
   }
 
@@ -109,6 +109,7 @@ function BudgetForm({ month, envelope, taken, onClose }: { month: string; envelo
     setSaving(true)
     try {
       await namiApi.createBudget({ month, categoria, limite })
+      nami.noUndo()
       toast(`Limite de ${nami.categories.find((c) => c.id === categoria)?.name ?? categoria} definido`, { tone: 'success' })
       nami.reload()
       onClose()

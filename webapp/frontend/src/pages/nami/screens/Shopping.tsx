@@ -24,7 +24,7 @@ export function Shopping() {
   const all = lists.state.status === 'ok' ? lists.state.data.lists : []
   const current = all.find((l) => l.id === picked) ?? all[0] ?? null
   // Itens da lista atual (depende só do id: trocar de lista recarrega, editar item não).
-  const detail = useLoad<ShoppingListDetail | null>(() => (current ? namiApi.getShoppingList(current.id) : Promise.resolve(null)), [current?.id])
+  const detail = useLoad<ShoppingListDetail | null>(() => (current ? namiApi.getShoppingList(current.id) : Promise.resolve(null)), [current?.id, nami.rev])
   // Itens mais recorrentes nas listas já arquivadas, para re-adicionar com um toque.
   const frequent = useLoad(() => namiApi.getFrequentItems(8), [current?.id, nami.rev])
   const [text, setText] = useState('')
@@ -37,7 +37,7 @@ export function Shopping() {
   // Aceita uma frase com vários itens ("arroz, feijão 2kg"); o servidor separa e interpreta quantidade/unidade.
   const add = async (value: string) => {
     if (!current || !value.trim()) return
-    try { await namiApi.addShoppingItems(current.id, value.trim()); setText(''); detail.refresh(); frequent.refresh() }
+    try { await namiApi.addShoppingItems(current.id, value.trim()); nami.noUndo(); setText(''); detail.refresh(); frequent.refresh() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível adicionar.', { tone: 'error' }) }
   }
 
@@ -48,7 +48,7 @@ export function Shopping() {
     const items = d.items.map((x) => (x.id === it.id ? { ...x, checked: !x.checked } : x))
     const checked = items.filter((x) => x.checked).length
     detail.set({ ...d, items, checked_count: checked, pendentes_count: items.length - checked })
-    namiApi.updateShoppingItem(it.id, { checked: !it.checked }).catch(() => { toast('Não foi possível marcar o item.', { tone: 'error' }); detail.refresh() })
+    namiApi.updateShoppingItem(it.id, { checked: !it.checked }).then(nami.noUndo).catch(() => { toast('Não foi possível marcar o item.', { tone: 'error' }); detail.refresh() })
   }
 
   // Remove o item da tela na hora (otimista) e confirma no servidor.
@@ -56,7 +56,7 @@ export function Shopping() {
     if (!d) return
     detail.set({ ...d, items: d.items.filter((x) => x.id !== it.id) })
     namiApi.deleteShoppingItem(it.id).then(
-      () => toast(`${it.name} removido`, { undo: () => { void namiApi.addShoppingItems(current!.id, it.name).then(detail.refresh) } }),
+      () => nami.offerUndo(`Removido: ${it.name}`, { type: 'shopping-item-deleted', listId: current!.id, name: it.name }),
       () => { toast('Não foi possível remover.', { tone: 'error' }); detail.refresh() },
     )
   }
@@ -65,7 +65,7 @@ export function Shopping() {
   const removeList = async (l: ShoppingList) => {
     const ok = await confirm({ title: `Excluir a lista ${l.name}?`, body: 'Os itens dela somem junto.', confirmLabel: 'Excluir', danger: true })
     if (!ok) return
-    try { await namiApi.deleteShoppingList(l.id); setPicked(null); lists.refresh(); toast(`Lista ${l.name} excluída`) }
+    try { await namiApi.deleteShoppingList(l.id); nami.noUndo(); setPicked(null); lists.refresh(); toast(`Lista ${l.name} excluída`) }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível excluir.', { tone: 'error' }) }
   }
 
@@ -74,7 +74,7 @@ export function Shopping() {
     return (
       <Page>
         <EmptyState icon="cart" title="Nenhuma lista ainda" hint="Crie a primeira (Mercado, Farmácia…) e adicione itens numa frase só." action={<Button variant="primary" icon="add" onClick={() => setModal('new')}>Nova lista</Button>} />
-        {modal === 'new' && <ListModal list={null} onClose={() => setModal(null)} onDone={(id) => { setPicked(id); lists.refresh() }} />}
+        {modal === 'new' && <ListModal list={null} onClose={() => setModal(null)} onDone={(id) => { nami.noUndo(); setPicked(id); lists.refresh() }} />}
       </Page>
     )
   }
@@ -125,10 +125,10 @@ export function Shopping() {
         </>
       )}
 
-      {modal === 'new' && <ListModal list={null} onClose={() => setModal(null)} onDone={(id) => { setPicked(id); lists.refresh() }} />}
-      {modal === 'rename' && current && <ListModal list={current} onClose={() => setModal(null)} onDone={() => lists.refresh()} />}
+      {modal === 'new' && <ListModal list={null} onClose={() => setModal(null)} onDone={(id) => { nami.noUndo(); setPicked(id); lists.refresh() }} />}
+      {modal === 'rename' && current && <ListModal list={current} onClose={() => setModal(null)} onDone={() => { nami.noUndo(); lists.refresh() }} />}
       {modal === 'finish' && current && d && <FinishModal list={current} estimated={d.total_estimado} onClose={() => setModal(null)} onDone={() => { lists.refresh(); detail.refresh(); nami.reload() }} />}
-      {modal && typeof modal === 'object' && <ItemModal item={modal.item} onClose={() => setModal(null)} onDone={detail.refresh} />}
+      {modal && typeof modal === 'object' && <ItemModal item={modal.item} onClose={() => setModal(null)} onDone={() => { nami.noUndo(); detail.refresh() }} />}
     </Page>
   )
 }
@@ -203,6 +203,7 @@ function FinishModal({ list, estimated, onClose, onDone }: { list: ShoppingList;
     try {
       // Cartão vai por id; conta vai pelo nome (é o que a API da Nami espera).
       await namiApi.finishShopping(list.id, { valor_total: valor, ...(s.kind === 'card' ? { card_id: s.id } : { conta: s.name }) })
+      nami.noUndo()
       toast(`Compra de ${nami.money(valor)} lançada em Supermercado`, { tone: 'success' })
       onDone()
       onClose()

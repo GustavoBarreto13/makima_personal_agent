@@ -26,7 +26,7 @@ function ToastView({ t }: { t: ToastItem }) {
       {t.undo && (
         <button type="button" title={`Desfazer (${shortcutLabel('mod+z')})`} onClick={() => { t.undo?.(); dismissToast(t.id) }}>Desfazer</button>
       )}
-      <button type="button" className="ds-tx" aria-label="Fechar aviso" onClick={() => dismissToast(t.id)}><Icon name="close" size={14} /></button>
+      <button type="button" className="ds-tx" aria-label="Fechar aviso" onClick={() => { t.onClose?.(); dismissToast(t.id) }}><Icon name="close" size={14} /></button>
     </div>
   )
 }

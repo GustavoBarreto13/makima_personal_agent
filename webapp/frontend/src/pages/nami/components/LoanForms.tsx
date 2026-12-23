@@ -57,6 +57,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
           prazo_meses: d.prazo, parcelas_pagas: d.pagas, valor_parcela: d.parcela as number, conta: d.conta,
         })
       }
+      nami.noUndo()
       toast(loan ? 'Empréstimo atualizado' : `${d.nome.trim()} cadastrado`, { tone: 'success' })
       setDirty(false)
       nami.reload()
@@ -70,7 +71,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
     if (!loan) return
     const ok = await confirm({ title: `Apagar ${loan.name}?`, body: 'O contrato sai da lista. Lançamentos de parcelas já pagas continuam nas contas.', confirmLabel: 'Apagar', danger: true })
     if (!ok) return
-    try { await namiApi.deleteLoan(loan.id); toast(`${loan.name} apagado`); nami.reload(); setDirty(false); onClose() }
+    try { await namiApi.deleteLoan(loan.id); nami.noUndo(); toast(`${loan.name} apagado`); nami.reload(); setDirty(false); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível apagar.', { tone: 'error' }) }
   }
   // Ctrl/Cmd+Enter salva sem precisar do mouse; preventDefault evita que o navegador trate a tecla.
@@ -176,6 +177,7 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
     try {
       if (loan) await namiApi.updatePersonalLoan(loan.id, { person_name: person.trim(), total_amount: total, installments: parcelas, paid_installments: pagas, next_due_day: day, note })
       else await namiApi.createPersonalLoan({ direction, person_name: person.trim(), total_amount: total, installments: parcelas, paid_installments: pagas, next_due_day: day, note })
+      nami.noUndo()
       toast(loan ? 'Empréstimo atualizado' : 'Empréstimo registrado', { tone: 'success' })
       nami.reload()
       onClose()
@@ -188,7 +190,7 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
     if (!loan) return
     const ok = await confirm({ title: `Remover o empréstimo com ${loan.person_name}?`, confirmLabel: 'Remover', danger: true })
     if (!ok) return
-    try { await namiApi.deletePersonalLoan(loan.id); toast('Empréstimo removido'); nami.reload(); onClose() }
+    try { await namiApi.deletePersonalLoan(loan.id); nami.noUndo(); toast('Empréstimo removido'); nami.reload(); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível remover.', { tone: 'error' }) }
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])

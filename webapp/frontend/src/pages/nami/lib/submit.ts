@@ -2,22 +2,20 @@
 
 import { entryOp, type EntryDraft } from './entry'
 import type { Transaction } from '../types'
+import type { UndoAction } from './undo'
 
 export interface EntryApi {
   createTransaction(body: Record<string, unknown> & { name: string; valor: number; tipo: string; categoria: string }): Promise<{ id: string }>
   createInstallment(body: Record<string, unknown> & { name: string; valor_total: number; num_parcelas: number }): Promise<{ group_id: string }>
   createTransfer(body: { from_account: string; to_account?: string; to_card?: string; valor: number; data?: string; notes?: string }): Promise<{ transfer_id: string }>
   updateTransaction(id: string, body: Record<string, unknown>): Promise<unknown>
-  deleteTransaction(id: string): Promise<unknown>
-  deleteInstallment(id: string): Promise<unknown>
-  deleteTransfer(id: string): Promise<unknown>
 }
 
 export interface SubmitResult {
   /** Frase de confirmação para o aviso. */
   message: string
-  /** Desfaz exatamente o que foi feito. */
-  undo: () => Promise<void>
+  /** Como desfazer exatamente o que foi feito; null quando ainda não dá (salvo só no aparelho). */
+  undo: UndoAction | null
 }
 
 type Money = (v: number) => string
@@ -30,7 +28,7 @@ export async function submitEntry(draft: EntryDraft, api: EntryApi, money: Money
     const each = Math.round((op.body.valor_total / op.body.num_parcelas) * 100) / 100
     return {
       message: `${op.body.name} em ${op.body.num_parcelas}x de ${money(each)}`,
-      undo: async () => { await api.deleteInstallment(group_id) },
+      undo: { type: 'installment', id: group_id },
     }
   }
 
@@ -41,7 +39,7 @@ export async function submitEntry(draft: EntryDraft, api: EntryApi, money: Money
       message: paying
         ? `Fatura do ${op.body.to_card}: ${money(op.body.valor)} pagos com ${op.body.from_account}`
         : `Transferência de ${money(op.body.valor)}: ${op.body.from_account} → ${op.body.to_account}`,
-      undo: async () => { await api.deleteTransfer(transfer_id) },
+      undo: { type: 'transfer', id: transfer_id },
     }
   }
 
@@ -51,7 +49,7 @@ export async function submitEntry(draft: EntryDraft, api: EntryApi, money: Money
   const message = op.body.tipo === 'Receita' ? `Entrada de ${money(op.body.valor)}: ${op.body.name}` : `Gasto de ${money(op.body.valor)}: ${op.body.name}`
   return {
     message: guardado ? `${message} (salvo no aparelho)` : message,
-    undo: async () => { if (!guardado) await api.deleteTransaction(id) },
+    undo: guardado ? null : { type: 'tx-created', id },
   }
 }
 
@@ -67,20 +65,26 @@ export async function updateEntry(before: Transaction, draft: EntryDraft, api: E
   await api.updateTransaction(before.id, patchBody({ name, valor, tipo, categoria, data, notes }, { card_id: op.body.card_id, conta: op.body.conta }))
   return {
     message: `Lançamento atualizado: ${name} (${money(valor)})`,
-    undo: async () => {
-      await api.updateTransaction(before.id, patchBody(
+    undo: {
+      type: 'tx-edited',
+      id: before.id,
+      body: patchBody(
         { name: before.name, valor: before.valor, tipo: before.tipo, categoria: before.categoria, data: before.data, notes: before.notes },
         { card_id: before.card_id, conta: before.conta },
-      ))
+      ),
     },
   }
 }
 
-/** Recria um lançamento apagado (o "Desfazer" da exclusão: o backend só tem exclusão lógica). */
-export async function recreateTransaction(tx: Transaction, api: EntryApi): Promise<void> {
-  await api.createTransaction({
-    name: tx.name, valor: tx.valor, tipo: tx.tipo, categoria: tx.categoria, data: tx.data, notes: tx.notes,
-    ...(tx.card_id ? { card_id: tx.card_id } : { conta: tx.conta }),
-    person_ids: tx.people?.map((p) => p.id),
-  })
+/** Como desfazer a exclusão de um lançamento: recriá-lo com os mesmos dados (o backend só tem exclusão lógica). */
+export function deletedTransaction(tx: Transaction): UndoAction {
+  return {
+    type: 'tx-deleted',
+    id: tx.id,
+    body: {
+      name: tx.name, valor: tx.valor, tipo: tx.tipo, categoria: tx.categoria, data: tx.data, notes: tx.notes,
+      ...(tx.card_id ? { card_id: tx.card_id } : { conta: tx.conta }),
+      person_ids: tx.people?.map((p) => p.id),
+    },
+  }
 }

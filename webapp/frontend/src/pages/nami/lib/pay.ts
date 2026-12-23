@@ -1,0 +1,11 @@
+// Traduz um item de "A pagar" do plano para o pedido que o formulário de pagamento entende.
+
+import type { PayRequest } from '../context'
+import type { PlanPayable } from '../types'
+
+export const payRequestOf = (item: PlanPayable): PayRequest => (item.kind === 'fatura'
+  ? { kind: 'fatura', cardId: item.id, name: item.name.replace(/^Fatura /, ''), valor: item.valor, invoice: item.invoice }
+  : { kind: item.kind, id: item.id, name: item.name, valor: item.valor, due: item.due })
+
+/** Identifica uma conta NAQUELE vencimento: pagar a de outubro não esconde a de novembro. */
+export const payableKey = (p: PlanPayable) => `${p.kind}-${p.id}-${p.due}-${p.invoice ?? ''}`

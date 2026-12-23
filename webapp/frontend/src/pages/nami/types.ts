@@ -292,6 +292,79 @@ export interface Plan {
   saldo_contas: number | null
   a_pagar: PlanPayable[]
   top_categorias: { categoria: string; total: number; pct: number }[]
+  // Campos da spec 092 (primeira entrega):
+  inbox_pendente: number        // reais das compras ainda sem conferir, JÁ descontados de `livre`
+  inbox_count: number           // quantas pendências existem no total
+  base: 'mes' | 'estimativa'    // "estimativa" = começou (ou recomeçou) no meio deste mês
+  tracking_since: string | null // desde que dia a Nami está contando (AAAA-MM-DD)
+  needs_setup: boolean          // true = mostrar o assistente de começo no lugar dos números
+  loans_fora_do_livre: boolean  // true = há empréstimo ativo que o "livre" ainda não desconta (FR-075)
+}
+
+// ── "Pra conferir": pendências vindas do banco (spec 092) ────────────────────
+
+/** Tipo da pendência. "nao_entendi" = o aviso do banco chegou, mas a Nami não soube ler. */
+export type InboxKind = 'gasto' | 'entrada' | 'estorno' | 'nao_entendi'
+
+/** Uma movimentação que o banco avisou e que espera o "Tá certo". Ainda não é um lançamento. */
+export interface InboxItem {
+  id: string
+  kind: InboxKind
+  source: string
+  valor: number | null
+  merchant: string | null
+  forma: 'credito' | 'debito' | 'pix' | 'boleto' | null
+  installments: number
+  occurred_at: string           // instante com fuso
+  data: string                  // AAAA-MM-DD, já no dia de São Paulo
+  categoria: string
+  categoria_origem: 'regra' | 'parecido' | 'lista' | 'nenhuma'
+  account_id: string | null
+  card_id: string | null
+  origem_nome: string | null    // "Nubank"
+  /** O gasto (já lançado, ou outra pendência) que parece ser este mesmo. */
+  maybe_duplicate_of: { kind: 'transaction' | 'inbox'; id: string; name: string; valor: number; data: string } | null
+  /** A conta fixa (ou renda) que este gasto (ou entrada) parece estar pagando. */
+  maybe_recurrence: { id: string; name: string; valor: number; due: string } | null
+  raw_text: string | null       // texto original do banco (só em "nao_entendi")
+  status: 'pending' | 'accepted' | 'ignored'
+  transaction_id: string | null
+}
+
+/** Campos que a tela pode corrigir numa pendência (PATCH /inbox/{id}). */
+export type InboxPatch = Partial<Pick<InboxItem, 'categoria' | 'valor' | 'merchant' | 'kind' | 'account_id' | 'card_id' | 'data'>>
+
+/** O que a pessoa respondeu às perguntas "é o mesmo?" e "é a sua conta?", por id de pendência. */
+export interface InboxChoice {
+  /** "É outro gasto" / "É outra": lança separado. */
+  force_ids?: string[]
+  /** "É essa": id da pendência → id da recorrência que ela paga. */
+  recurrence_ids?: Record<string, string>
+}
+
+/** Resposta do POST /inbox/accept. Uma chamada pode dar certo para uns ids e não para outros. */
+export interface InboxAcceptResult {
+  accepted: { id: string; transaction_id: string }[]
+  needs_confirmation: InboxItem[]                // parecem repetidos ou uma conta fixa: a tela pergunta antes
+  failed: { id: string; message: string }[]
+  undo_ids: string[]                             // texto opaco: guardar e devolver inteiro para /inbox/restore
+}
+
+// ── Começo em 3 passos (spec 092) ────────────────────────────────────────────
+
+/** GET /setup: as contas fixas comuns que o assistente oferece prontas. */
+export interface SetupInfo {
+  needs_setup: boolean
+  tracking_since: string | null
+  contas_sugeridas: { key: string; name: string; categoria: string; icon: string }[]
+}
+
+/** Corpo do POST /setup. Passo pulado vai como `null` ou lista vazia. */
+export interface SetupBody {
+  renda: { valor: number; dia: number } | null
+  saldo: number | null
+  contas: { name: string; categoria: string; valor: number; dia: number; aproximado: boolean }[]
+  cartoes: { name: string; last4: string; due_day: number }[]
 }
 
 // ── Faturas de cartão derivadas (spec 071) ───────────────────────────────────

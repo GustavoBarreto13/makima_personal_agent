@@ -92,8 +92,9 @@ export function usePendingWrites(): PendingState {
  * @param body - Corpo JSON.
  * @returns `{ queued: false, data }` se enviou, ou `{ queued: true }` se ficou na fila.
  */
-export async function writeOrQueue<T = unknown>(method: QueueMethod, path: string, body?: unknown): Promise<WriteResult<T>> {
-  const id = (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`)
+export async function writeOrQueue<T = unknown>(method: QueueMethod, path: string, body?: unknown, key?: string): Promise<WriteResult<T>> {
+  // `key`: quem pode tentar de novo a MESMA escrita manda sempre a mesma chave, e o servidor não grava duas vezes.
+  const id = key ?? (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`)
   const guardar = (): WriteResult<T> => {
     queue.enqueue({ id, method, path, body })
     notify()

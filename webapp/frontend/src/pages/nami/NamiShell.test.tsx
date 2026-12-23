@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   createTransaction: vi.fn(), createInstallment: vi.fn(), createTransfer: vi.fn(), updateTransaction: vi.fn(),
   deleteTransaction: vi.fn(), deleteInstallment: vi.fn(), deleteTransfer: vi.fn(),
   paySubscription: vi.fn(), payCardBill: vi.fn(), skipSubscriptionCycle: vi.fn(),
+  getInbox: vi.fn(), getSetup: vi.fn(), undoPaySubscription: vi.fn(), updateSubscription: vi.fn(),
   exportTransactionsUrl: vi.fn(() => '/api/finances/transactions/export'),
 }))
 vi.mock('./namiApi', () => ({ namiApi: api }))
@@ -43,6 +44,7 @@ const PLAN = {
     { kind: 'fatura', id: 'c1', name: 'Fatura Nubank', valor: 1840.9, due: '2026-10-08', status: 'pendente', invoice: '2026-10' },
   ],
   top_categorias: [{ categoria: 'Supermercado', total: 312.4, pct: 100 }],
+  inbox_pendente: 0, inbox_count: 0, base: 'mes', tracking_since: null, needs_setup: false, loans_fora_do_livre: false,
 }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
@@ -63,9 +65,12 @@ beforeEach(() => {
   api.deleteTransfer.mockResolvedValue({ status: 'ok', deleted: 2 })
   api.paySubscription.mockResolvedValue({ status: 'ok', transaction_id: 'tx-9' })
   api.payCardBill.mockResolvedValue({ status: 'ok', transfer_id: 't-2' })
+  api.getInbox.mockResolvedValue({ items: [], total: 0, total_valor: 0 })
+  api.getSetup.mockResolvedValue({ needs_setup: true, tracking_since: null, contas_sugeridas: [] })
+  api.updateSubscription.mockResolvedValue({ status: 'ok' })
   window.location.hash = ''
 })
-afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
+afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
 
 const open = async () => {
   const user = userEvent.setup()
@@ -73,24 +78,30 @@ const open = async () => {
   await screen.findAllByText(/1\.769,50/)        // o hero com o "livre pra gastar" (e a legenda da barra) apareceu
   return user
 }
+// "Ver detalhes do mês" vem recolhido: abre e devolve a linha da conta pedida.
+const detailRow = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(screen.getByRole('button', { name: 'Ver detalhes do mês' }))
+  const list = (await screen.findByRole('heading', { name: 'A pagar' })).closest('section') as HTMLElement
+  return within(list).getByText(name).closest('.ds-lrow') as HTMLElement
+}
 const captureInput = () => screen.getByLabelText('Lançar um gasto ou entrada em uma linha')
 
 describe('Início', () => {
-  it('mostra o livre do mês, por dia, e o que há para pagar (atrasada em destaque)', async () => {
-    await open()
+  it('mostra o livre do mês por dia; o resto fica recolhido e abre com as contas a pagar', async () => {
+    const user = await open()
     expect(screen.getByText(/63,20 por dia nos próximos 28 dias/)).toBeTruthy()
+    expect(screen.queryByText(/Saldo nas contas/)).toBeNull()
+    const row = await detailRow(user, 'Internet')
     expect(screen.getByText(/Saldo nas contas/)).toBeTruthy()
-    const row = screen.getByText('Internet').closest('.ds-lrow') as HTMLElement
-    expect(within(row).getByText('Atrasada')).toBeTruthy()
+    expect(within(row).getByText('Em aberto')).toBeTruthy()        // venceu, sem tom de cobrança
     expect(within(row).getByRole('button', { name: 'Paguei' })).toBeTruthy()
-    expect(within(screen.getByText('Fatura Nubank').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: 'Pagar' })).toBeTruthy()
   })
 
-  it('primeiro uso, sem contas: convida a cadastrar a primeira', async () => {
+  it('sem contas, mas com o começo já pulado: o Início abre e a linha rápida vira convite', async () => {
     api.getAccounts.mockResolvedValue({ accounts: [] })
     api.getCards.mockResolvedValue({ cards: [] })
-    render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
-    expect(await screen.findByText('Comece cadastrando uma conta')).toBeTruthy()
+    await open()
+    expect(screen.getByRole('button', { name: 'Cadastrar conta' })).toBeTruthy()
   })
 
   it('erro ao carregar mostra o estado de erro com "Tentar de novo"', async () => {
@@ -108,7 +119,7 @@ describe('linha rápida', () => {
     expect(api.createTransaction.mock.calls[0][0]).toMatchObject({ name: 'ifood', valor: 45, tipo: 'Despesa', card_id: 'c1', categoria: 'Inbox' })
     expect(api.createTransaction.mock.calls[0][0]).not.toHaveProperty('conta')
 
-    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
     await waitFor(() => expect(api.deleteTransaction).toHaveBeenCalledWith('tx-1'))
   })
 
@@ -162,16 +173,17 @@ describe('linha rápida', () => {
 describe('lembrete na Kaguya', () => {
   it('"Lembrar" numa conta cria a tarefa com o vencimento e o valor, uma vez só', async () => {
     const user = await open()
-    const botao = within(screen.getByText('Internet').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: 'Lembrar de Internet na Kaguya' })
+    const linha = await detailRow(user, 'Internet')
+    const botao = within(linha).getByRole('button', { name: 'Lembrar de Internet na Kaguya' })
     await user.click(botao)
     await waitFor(() => expect(createReminder).toHaveBeenCalledWith({ title: 'Pagar Internet', due_date: '2026-09-30', amount: 119.9 }))
     expect(await screen.findByText('Lembrete criado na Kaguya')).toBeTruthy()
-    expect((within(screen.getByText('Internet').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: /Lembrete de Internet criado/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(linha).getByRole('button', { name: /Lembrete de Internet criado/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('o título da fatura vem do nome do cartão', async () => {
     const user = await open()
-    await user.click(within(screen.getByText('Fatura Nubank').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: /Lembrar de Fatura Nubank/ }))
+    await user.click(within(await detailRow(user, 'Fatura Nubank')).getByRole('button', { name: /Lembrar de Fatura Nubank/ }))
     await waitFor(() => expect(createReminder).toHaveBeenCalledWith(expect.objectContaining({ title: 'Pagar fatura Nubank', amount: 1840.9 })))
   })
 })
@@ -212,9 +224,9 @@ describe('formulário de lançamento', () => {
 })
 
 describe('pagar', () => {
-  it('"Paguei" numa conta fixa confirma com o valor real e a data de hoje', async () => {
+  it('"Outro valor" numa conta fixa confirma com o valor real e a data de hoje', async () => {
     const user = await open()
-    await user.click(within(screen.getByText('Internet').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: 'Paguei' }))
+    await user.click(screen.getByRole('button', { name: 'Outro valor: Internet' }))
     const dialog = await screen.findByRole('dialog', { name: 'Confirmar Internet' })
     await user.click(within(dialog).getByRole('button', { name: 'Confirmar' }))
     await waitFor(() => expect(api.paySubscription).toHaveBeenCalledTimes(1))
@@ -223,20 +235,22 @@ describe('pagar', () => {
 
   it('"Pular este mês" não lança despesa', async () => {
     const user = await open()
-    await user.click(within(screen.getByText('Internet').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: 'Paguei' }))
+    await user.click(screen.getByRole('button', { name: 'Outro valor: Internet' }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Pular este mês' }))
     await waitFor(() => expect(api.skipSubscriptionCycle).toHaveBeenCalledWith('s1'))
     expect(api.paySubscription).not.toHaveBeenCalled()
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))   // volta o vencimento que tinha
+    await waitFor(() => expect(api.updateSubscription).toHaveBeenCalledWith('s1', { next_billing: '2026-09-30' }))
   })
 
   it('"Pagar" a fatura sai da conta vinculada ao cartão e o aviso desfaz o par', async () => {
     const user = await open()
-    await user.click(within(screen.getByText('Fatura Nubank').closest('.ds-lrow') as HTMLElement).getByRole('button', { name: 'Pagar' }))
+    await user.click(within(await detailRow(user, 'Fatura Nubank')).getByRole('button', { name: 'Pagar' }))
     const dialog = await screen.findByRole('dialog', { name: 'Pagar fatura do Nubank' })
     expect((within(dialog).getByLabelText('Pago com') as HTMLSelectElement).value).toBe('Itaú')   // conta vinculada
     await user.click(within(dialog).getByRole('button', { name: 'Pagar' }))
     await waitFor(() => expect(api.payCardBill).toHaveBeenCalledWith('c1', 1840.9, { data: expect.any(String), fromAccount: 'Itaú' }))
-    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
     await waitFor(() => expect(api.deleteTransfer).toHaveBeenCalledWith('t-2'))
   })
 })

@@ -63,6 +63,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
       } else {
         await namiApi.createSubscription({ ...body, categoria: d.categoria, next_billing: nextBillingDate(d.day, today) })
       }
+      nami.noUndo()
       toast(item ? 'Recorrente atualizado' : `${KIND_ONE[d.kind]} cadastrada: ${d.name.trim()}`, { tone: 'success' })
       setDirty(false)
       nami.reload()
@@ -82,12 +83,12 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
     try {
       await namiApi.deleteSubscription(item.id)
       nami.reload()
-      toast(`${item.name} removido`, {
-        undo: () => {
-          void namiApi.createSubscription({
-            name: item.name, valor: item.valor, ciclo: item.ciclo, conta: item.conta, kind: kindOf(item), categoria: item.categoria,
-            auto_lancar: item.auto_lancar, next_billing: item.next_billing, next_billing_day: dueDay(item),
-          }).then(nami.reload)
+      nami.offerUndo(`Removido: ${item.name}`, {
+        type: 'subscription-deleted',
+        id: item.id,
+        body: {
+          name: item.name, valor: item.valor, ciclo: item.ciclo, conta: item.conta, kind: kindOf(item), categoria: item.categoria,
+          auto_lancar: item.auto_lancar, next_billing: item.next_billing, next_billing_day: dueDay(item),
         },
       })
       setDirty(false)

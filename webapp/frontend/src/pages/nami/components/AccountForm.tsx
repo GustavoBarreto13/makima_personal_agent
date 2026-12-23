@@ -28,6 +28,7 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
     try {
       if (account) await namiApi.updateAccount(account.id, { name: name.trim(), balance_inicial: balance ?? 0 })
       else await namiApi.createAccount({ name: name.trim(), type, balance_inicial: balance ?? 0 })
+      nami.noUndo()
       toast(account ? 'Conta atualizada' : `Conta ${name.trim()} cadastrada`, { tone: 'success' })
       setDirty(false)
       nami.reload()
@@ -44,7 +45,7 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
     if (!account) return
     const ok = await confirm({ title: `Encerrar a conta ${account.name}?`, body: 'Ela deixa de aparecer nas escolhas, mas os lançamentos antigos continuam nos resumos.', confirmLabel: 'Encerrar', danger: true })
     if (!ok) return
-    try { await namiApi.deleteAccount(account.id); toast(`Conta ${account.name} encerrada`); nami.reload(); setDirty(false); onClose() }
+    try { await namiApi.deleteAccount(account.id); nami.noUndo(); toast(`Conta ${account.name} encerrada`); nami.reload(); setDirty(false); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível encerrar.', { tone: 'error' }) }
   }
   // Ctrl/Cmd+Enter salva de qualquer lugar do formulário.

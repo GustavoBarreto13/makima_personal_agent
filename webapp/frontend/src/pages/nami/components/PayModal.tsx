@@ -1,7 +1,7 @@
 // "Paguei": confirma uma conta fixa/assinatura com o valor REAL, ou paga a fatura de um cartão.
 // Os dois abrem o mesmo modal, com o valor já preenchido, a data de hoje e a conta que paga.
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
@@ -30,13 +30,16 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
   const [from, setFrom] = useState(linked)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const sending = useRef(false)   // trava na hora: dois toques rápidos não pagam duas vezes
 
   // Roda a ação com "ocupado" ligado; no sucesso recarrega a Nami e fecha, na falha mostra o erro no campo de valor.
   const run = async (action: () => Promise<void>) => {
+    if (sending.current) return
+    sending.current = true
     setBusy(true)
     try { await action(); nami.reload(); onClose() }
     catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível concluir. Tente de novo.') }
-    finally { setBusy(false) }
+    finally { sending.current = false; setBusy(false) }
   }
 
   // Fatura = transferência da conta para o cartão (com Desfazer); demais = lança a conta fixa/assinatura/renda.
@@ -45,17 +48,23 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
     void run(async () => {
       if (req.kind === 'fatura') {
         const r = await namiApi.payCardBill(req.cardId, valor, { data: date, fromAccount: from || undefined })
-        toast(`Fatura do ${req.name}: ${nami.money(valor)} paga`, { tone: 'success', undo: () => { void namiApi.deleteTransfer(r.transfer_id).then(nami.reload) } })
+        nami.offerUndo(`Fatura paga: ${req.name}`, { type: 'transfer', id: r.transfer_id })
       } else {
-        await namiApi.paySubscription(req.id, { valor, data: date, conta: from || undefined })
-        toast(isIncome ? `${req.name}: ${nami.money(valor)} recebido` : `${req.name}: ${nami.money(valor)} lançado`, { tone: 'success' })
+        const r = await namiApi.paySubscription(req.id, { valor, data: date, conta: from || undefined })
+        nami.offerUndo(`${isIncome ? 'Recebido' : 'Pago'}: ${req.name}`, { type: 'pay', id: req.id, transactionId: r.transaction_id })
       }
     })
   }
   // "Pular este mês" avança o vencimento sem lançar nada; não existe para fatura.
   const skip = () => {
     if (req.kind === 'fatura') return
-    void run(async () => { await namiApi.skipSubscriptionCycle(req.id); toast(`${req.name}: este mês foi pulado`) })
+    void run(async () => {
+      await namiApi.skipSubscriptionCycle(req.id)
+      const message = `${req.name}: este mês foi pulado`
+      // Desfazer = devolver o vencimento que a conta tinha antes de pular.
+      if (req.due) nami.offerUndo(message, { type: 'skip', id: req.id, due: req.due })
+      else { nami.noUndo(); toast(message) }
+    })
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (e) => { e.preventDefault(); confirmPay() } }])
 

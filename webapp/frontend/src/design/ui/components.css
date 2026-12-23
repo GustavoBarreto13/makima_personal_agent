@@ -253,7 +253,7 @@
   .ds-toolbar .ds-search{display:flex;width:100%;order:-1}.ds-btn,.ds-chip,.ds-iconbtn,.ds-seg button,.ds-input,.ds-select{min-height:44px}.ds-iconbtn{width:44px;height:44px}.ds-btn.ds-sm{height:44px}.ds-chip{padding:0 14px}.ds-drow{grid-template-columns:62px 1fr 28px}
   .ds-ov{align-items:flex-end;padding:0 0 var(--ds-kb,0px)}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-medium) var(--ds-ease-out);max-height:92%}
   .ds-ov.ds-closing .ds-modal{animation:ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both}.ds-grab{display:block}
-  .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(84px + var(--ds-safe-bottom));align-items:stretch}.ds-dp{left:auto;right:0}
+  .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(84px + var(--ds-safe-bottom));align-items:stretch}.ds-toast>span{flex:1}.ds-toast button{min-width:44px;min-height:44px}.ds-money,.ds-money input{min-height:44px}.ds-dp{left:auto;right:0}
 }
 
 /* Retrato de reserva (silhueta) e imagem do hero. */
@@ -398,6 +398,8 @@
 .ds-iconbtn.ds-primary { box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 6px 18px color-mix(in oklab, var(--ds-accent) 35%, transparent); }
 .ds-chip { padding: 6px 14px; border-radius: 999px; color: var(--ds-ink-2); font-weight: 500; font-size: 13.5px; transition: background-color var(--ds-dur-quick) var(--ds-ease-out), color var(--ds-dur-quick) var(--ds-ease-out), box-shadow var(--ds-dur-quick) var(--ds-ease-out); }
 .ds-chip.ds-on { background: var(--ds-accent); color: var(--ds-on-accent); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 6px 18px color-mix(in oklab, var(--ds-accent) 30%, transparent); border: 0; font-weight: 600; }
+/* Chip desabilitado com cara de desabilitado. Só onde a tela pede (className="ds-dim"): as outras não mudam. */
+.ds-chip.ds-dim:disabled { opacity: .5; cursor: not-allowed; }
 .ds-seg { border-radius: 999px; padding: 3px; }
 .ds-seg button { border-radius: 999px; }
 .ds-seg button.ds-on { background: var(--ds-card); color: var(--ds-ink-1); box-shadow: 0 1px 4px color-mix(in oklab, var(--ds-ink-1) 18%, transparent); }
@@ -556,3 +558,5 @@
 }
 /* sem barra do topo, quem respeita o recorte da câmera é o conteúdo */
 .ds-main[data-ds-bare]{padding-top:var(--ds-safe-top)}
+/* O anel de foco do campo de dinheiro é o da caixa inteira (com o R$); sem um segundo anel no input de dentro. */
+.ds-frame .ds-money input:focus-visible { outline: none; }

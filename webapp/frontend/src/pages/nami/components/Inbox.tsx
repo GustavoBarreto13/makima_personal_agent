@@ -1,0 +1,295 @@
+// "Pra conferir": as compras que o banco avisou, até 3 por vez. Um toque em "Tá certo" lança; nada é lançado sozinho.
+// A linha só some depois que o servidor confirma. Se a internet falhar, ela volta a aceitar toques e diz o que houve.
+
+import { useRef, useState } from 'react'
+import { fmtRelative } from '../../../design/core/format'
+import { Button, Chip, ErrorState, LoadingState, SectionHeader } from '../../../design'
+import { useNami } from '../context'
+import { friendly } from '../lib/errors'
+import type { Keep } from '../lib/useKeep'
+import { useReturnFocus } from '../lib/useReturnFocus'
+import { useTapLock } from '../lib/useTapLock'
+import { namiApi } from '../namiApi'
+import type { InboxChoice, InboxItem, InboxPatch } from '../types'
+import { InboxForm, formOf, type FormDraft } from './InboxForm'
+
+export type InboxData = { items: InboxItem[]; total: number; total_valor: number }
+
+/** Quantas aparecem por vez (regra de poucas escolhas: FR-087). */
+export const VISIBLE = 3
+/** Quantas buscar: as próximas já ficam prontas para entrar no lugar das resolvidas. */
+export const FETCH = VISIBLE * 2
+
+const FORMA: Record<string, string> = { credito: 'crédito', debito: 'débito', pix: 'PIX', boleto: 'boleto' }
+const OFFLINE = 'Não consegui enviar agora. Nada se perdeu: confira a internet e tente de novo.'
+
+const nameOf = (i: InboxItem) => i.merchant ?? (i.kind === 'entrada' ? 'Entrada sem nome' : 'Compra sem nome')
+/** A Nami não entendeu o aviso, ou o banco não disse o valor. */
+const unread = (i: InboxItem) => i.kind === 'nao_entendi' || i.valor === null
+/** Não se sabe de qual cartão ou conta saiu (cartão novo, por exemplo): o servidor não lança sem isso. */
+const noOrigin = (i: InboxItem) => !i.card_id && !i.account_id
+/** Falta alguma informação para lançar: a linha oferece "Completar" no lugar de "Tá certo". */
+const incomplete = (i: InboxItem) => unread(i) || noOrigin(i)
+
+/** "Parece a sua conta Internet, R$ 100,00, vence dia 25." Entrada fala de renda: "o seu Salário". */
+const recurrenceText = (i: InboxItem, rec: NonNullable<InboxItem['maybe_recurrence']>, money: (v: number) => string) => {
+  const day = Number(rec.due.slice(8, 10))
+  return i.kind === 'entrada' ? `Parece o seu ${rec.name}, ${money(rec.valor)}, previsto para o dia ${day}.` : `Parece a sua conta ${rec.name}, ${money(rec.valor)}, vence dia ${day}.`
+}
+
+/** Troca (ou limpa, com `null`) a entrada `id` de um dicionário, sem alterar o original. */
+function put<T>(map: Record<string, T>, id: string, value: T | null): Record<string, T> {
+  const next = { ...map }
+  if (value === null) delete next[id]
+  else next[id] = value
+  return next
+}
+
+/** O que está aberto dentro de uma linha: a troca de categoria ou o formulário de completar/corrigir. */
+type Panel = { id: string; kind: 'category' | 'form' } | null
+
+export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string }) {
+  const nami = useNami()
+  const [panel, setPanel] = useState<Panel>(null)
+  // Avisos por linha.
+  const [notes, setNotes] = useState<Record<string, string>>({})
+  // Perguntas que o servidor só descobriu na hora de confirmar (repetido, ou uma conta fixa).
+  const [asks, setAsks] = useState<Record<string, Pick<InboxItem, 'maybe_duplicate_of' | 'maybe_recurrence'>>>({})
+  // Respondidas com "É outro gasto". Fica só aqui: nada é enviado enquanto faltar responder a segunda pergunta.
+  const [notDup, setNotDup] = useState<Record<string, true>>({})
+  // O que foi digitado fica aqui em cima, por id: se a lista andar ou recarregar, o texto continua guardado.
+  const [drafts, setDrafts] = useState<Record<string, FormDraft>>({})
+  const [top, setTop] = useState<string[] | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const waiting = (inbox.data?.items ?? []).filter((i) => !inbox.isDropped(i.id))
+    .map((i) => ({
+      ...i,
+      maybe_duplicate_of: notDup[i.id] ? null : i.maybe_duplicate_of ?? asks[i.id]?.maybe_duplicate_of ?? null,
+      maybe_recurrence: i.maybe_recurrence ?? asks[i.id]?.maybe_recurrence ?? null,
+    }))
+  const shown = waiting.slice(0, VISIBLE)
+  const hidden = (inbox.data?.items.length ?? 0) - waiting.length
+  const later = Math.max(0, (inbox.data?.total ?? 0) - hidden - shown.length)
+  // Tudo que muda a altura da lista ou troca os botões de uma linha por outros (uma pergunta no lugar do "Tá certo").
+  const { busy, run } = useTapLock([
+    inbox.data === null, inbox.stale, later > 0,
+    ...shown.map((i) => [i.id, !!i.maybe_duplicate_of, !!i.maybe_recurrence, incomplete(i), notes[i.id] ?? ''].join(':')),
+  ].join('|'))
+  // "Tudo certo" só leva o que dá para lançar sem perguntar nada.
+  const ready = shown.filter((i) => !incomplete(i) && !i.maybe_duplicate_of && !i.maybe_recurrence)
+  const anyBusy = ready.some((i) => busy.has(i.id))
+
+  // O botão usado some (ou desabilita) e leva o foco do teclado junto; estes ajudantes dizem para onde ele volta.
+  const goFocus = useReturnFocus()
+  /** Procura um elemento dentro da linha `id`. */
+  const inRow = (id: string, selector: string) => () =>
+    [...(listRef.current?.querySelectorAll<HTMLElement>('[data-item]') ?? [])].find((el) => el.dataset.item === id)?.querySelector<HTMLElement>(selector)
+  const openForm = (id: string) => { goFocus(inRow(id, 'form button, form input')); setPanel({ id, kind: 'form' }) }
+  /** Fecha o que estiver aberto na linha e devolve o foco para o botão que a pessoa usaria em seguida. */
+  const closePanel = (id: string, selector = '[data-foco="principal"]') => { goFocus(inRow(id, selector)); setPanel(null) }
+
+  /** Linhas resolvidas: somem, e o que se sabia delas é esquecido (se voltarem pelo Desfazer, perguntam de novo). */
+  const settle = (ids: string[]) => {
+    if (ids.length === 0) return
+    ids.forEach(inbox.drop)
+    goFocus(() => listRef.current)
+    setPanel((p) => (p && ids.includes(p.id) ? null : p))
+    setAsks((a) => ids.reduce((acc, id) => put(acc, id, null), a))
+    setNotDup((a) => ids.reduce((acc, id) => put(acc, id, null), a))
+  }
+
+  /** Envia uma ação com os ids travados e mostra a falha nas próprias linhas. */
+  const act = (ids: string[], work: () => Promise<void>) => run(ids, async () => {
+    const from = document.activeElement as HTMLElement | null
+    setNotes((n) => ids.reduce((acc, id) => put(acc, id, null), n))
+    try { await work() }
+    catch (e) {
+      const message = friendly(e, OFFLINE)
+      goFocus(() => (from?.isConnected ? from : listRef.current))   // não deu: volta para o botão usado, para tentar de novo
+      setNotes((n) => ids.reduce((acc, id) => put(acc, id, message), n))
+    }
+  })
+
+  const accept = async (items: InboxItem[], choice: InboxChoice = {}) => {
+    const r = await namiApi.acceptInbox(items.map((i) => i.id), choice)
+    settle(r.accepted.map((a) => a.id))
+    r.needs_confirmation.forEach((i) => {
+      // A tela inteira precisa saber da pergunta: o próximo vencimento não oferece "Paguei" para a mesma conta.
+      inbox.patch((d) => ({ ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, maybe_recurrence: i.maybe_recurrence } : x)) }))
+      setAsks((a) => ({ ...a, [i.id]: { maybe_duplicate_of: i.maybe_duplicate_of, maybe_recurrence: i.maybe_recurrence } }))
+      goFocus(inRow(i.id, '[data-foco="pergunta"]'))   // quem usa leitor de tela ouve a pergunta antes das respostas
+    })
+    r.failed.forEach((f) => setNotes((n) => put(n, f.id, f.message)))
+    if (r.undo_ids.length > 0) {
+      const one = items.find((i) => i.id === r.accepted[0]?.id)
+      nami.offerUndo(r.accepted.length === 1 && one ? `Lançado: ${nameOf(one)}` : `${r.accepted.length} lançados`, { type: 'inbox', ids: r.undo_ids }, r.accepted.map((a) => a.id))
+    }
+    if (r.accepted.length > 0) nami.reload()
+  }
+
+  const ignore = (i: InboxItem) => act([i.id], async () => {
+    const r = await namiApi.ignoreInbox([i.id])
+    settle(r.ignored)
+    if (r.undo_ids.length > 0) nami.offerUndo(`Ignorado: ${nameOf(i)}`, { type: 'inbox', ids: r.undo_ids }, r.ignored)
+    nami.reload()
+  })
+
+  /** Decisões já tomadas nesta linha: "É outro gasto" vai junto com o que vier depois. */
+  const forced = (i: InboxItem): InboxChoice => (notDup[i.id] ? { force_ids: [i.id] } : {})
+  const sayNotDup = (i: InboxItem) => {
+    setNotDup((n) => ({ ...n, [i.id]: true }))
+    if (noOrigin(i)) openForm(i.id)
+    else if (i.maybe_recurrence) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
+    else void act([i.id], () => accept([i], { force_ids: [i.id] }))
+  }
+
+  /** Corrige campos da pendência e guarda o que havia antes. `completing`: o Desfazer se junta ao do lançamento. */
+  const edit = async (i: InboxItem, patch: InboxPatch, message: string, completing = false): Promise<InboxItem> => {
+    // O servidor diz o que mudou de verdade: escolher uma conta também tira o cartão, e a categoria pode mudar junto.
+    const { item, antes } = await namiApi.updateInbox(i.id, patch)
+    inbox.patch((d) => ({ ...d, items: d.items.map((x) => (x.id === i.id ? item : x)) }))
+    if (Object.keys(antes).length > 0) nami.offerUndo(message, { type: 'inbox-edit', id: i.id, patch: antes, completing })
+    return item
+  }
+
+  const changeCategory = (i: InboxItem, categoria: string) => {
+    if (categoria === i.categoria) { closePanel(i.id, '[data-foco="categoria"]'); return }
+    void act([i.id], async () => { await edit(i, { categoria }, `Categoria trocada: ${nameOf(i)}`); closePanel(i.id, '[data-foco="categoria"]') })
+  }
+
+  /** Formulário: completa o que faltava e já lança, ou só corrige uma pendência que estava inteira. */
+  const submitForm = (i: InboxItem, patch: InboxPatch) => void act([i.id], async () => {
+    const item = Object.keys(patch).length > 0 ? await edit(i, patch, `Corrigido: ${patch.merchant ?? nameOf(i)}`, incomplete(i)) : i
+    closePanel(i.id)
+    setDrafts((d) => put(d, i.id, null))
+    if (incomplete(i)) {
+      // Já disse que não é repetido, mas agora parece uma conta fixa: a linha pergunta antes de lançar.
+      if (notDup[i.id] && item.maybe_recurrence) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
+      else await accept([item], forced(i))
+    } else nami.reload()   // o valor mudou: o "livre" muda junto
+  })
+
+  const openCategories = (id: string) => {
+    setPanel({ id, kind: 'category' })
+    if (top === null) namiApi.getTopCategories().then((r) => setTop(r.items)).catch(() => setTop([]))
+  }
+
+  const catName = (id: string) => nami.categories.find((c) => c.id === id)?.name ?? id
+  /** Até 6 categorias para um toque: as mais usadas; se não vieram, as primeiras da lista geral. */
+  const quick = (i: InboxItem): string[] => {
+    const all = nami.categories.filter((c) => (i.kind === 'entrada' ? c.kind === 'in' : c.kind === 'out')).map((c) => c.id)
+    return i.kind === 'entrada' || !top?.length ? all.slice(0, 6) : top
+  }
+
+  const body = () => {
+    if (inbox.data === null) return inbox.status === 'error' ? <ErrorState title="Não consegui buscar as compras" onRetry={inbox.retry} /> : <LoadingState count={2} />
+    if (shown.length === 0) {
+      return later > 0
+        ? <LoadingState count={1} label="Buscando as próximas…" />
+        : <p className="ds-card nm-pend">Nada pra conferir agora. As próximas compras do Nubank aparecem aqui.</p>
+    }
+    return <ul className="nm-inbox" aria-labelledby="nm-conferir">{shown.map((i) => row(i))}</ul>
+  }
+
+  const row = (i: InboxItem) => {
+    const sending = busy.has(i.id)
+    const off = sending || inbox.stale   // lista antiga é só para consulta
+    const dup = i.maybe_duplicate_of
+    // Uma pergunta por vez: primeiro o repetido, depois o que falta preencher, por último a conta fixa.
+    const rec = !dup && !incomplete(i) ? i.maybe_recurrence : null
+    const [yes, no] = i.kind === 'entrada' ? ['É esse', 'É outro'] : ['É essa', 'É outra']
+    const name = nameOf(i)
+    const meta = [i.kind === 'entrada' && 'Entrada', i.kind === 'estorno' && 'Estorno', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && `em ${i.installments}x`, fmtRelative(i.data, today)].filter(Boolean).join(' · ')
+    const formOpen = panel?.id === i.id && panel.kind === 'form'
+    const catOpen = panel?.id === i.id && panel.kind === 'category'
+    return (
+      <li key={i.id} data-item={i.id} className="ds-card nm-pend" aria-busy={sending || undefined}>
+        {unread(i) ? (
+          <>
+            <p className="nm-pend-top"><b>{i.kind === 'nao_entendi' ? 'Não entendi bem' : name}</b></p>
+            <p className="nm-note">{i.kind === 'nao_entendi' ? 'O banco avisou isto:' : 'O banco não disse o valor em reais.'}</p>
+            {i.raw_text && <blockquote className="nm-raw">{i.raw_text}</blockquote>}
+          </>
+        ) : (
+          <>
+            <p className="nm-pend-top"><b>{name}</b><span className={i.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{i.kind === 'gasto' ? '' : '+ '}{nami.money(i.valor ?? 0)}</span></p>
+            <div className="nm-pend-mid">
+              <span className="nm-note">{meta}</span>
+              {!dup && !formOpen && (
+                <Chip data-foco="categoria" className="ds-dim" aria-expanded={catOpen} aria-label={`Trocar categoria: ${catName(i.categoria)} (${name})`} aria-pressed={undefined} disabled={off} onClick={() => (catOpen ? setPanel(null) : openCategories(i.id))}>
+                  {i.categoria === 'Inbox' ? 'Sem categoria · escolher' : `${catName(i.categoria)} · trocar`}
+                </Chip>
+              )}
+            </div>
+          </>
+        )}
+
+        {catOpen && (
+          <div className="nm-pend-panel" role="group" aria-label={`Categoria de ${name}`}>
+            <div className="ds-chips">
+              {quick(i).map((c) => <Chip key={c} className="ds-dim" on={c === i.categoria} disabled={off} onClick={() => changeCategory(i, c)}>{catName(c)}</Chip>)}
+            </div>
+            <Button variant="ghost" size="sm" icon="edit" disabled={off} onClick={() => openForm(i.id)}>Corrigir outra coisa</Button>
+          </div>
+        )}
+
+        {!unread(i) && noOrigin(i) && !formOpen && <p className="nm-note">Falta só dizer de qual cartão ou conta.</p>}
+        {formOpen ? (
+          <InboxForm
+            item={i}
+            draft={drafts[i.id] ?? formOf(i)}
+            onDraft={(d) => setDrafts((all) => ({ ...all, [i.id]: d }))}
+            disabled={off}
+            submitLabel={sending ? 'Salvando…' : incomplete(i) ? 'Tá certo' : 'Salvar'}
+            onSubmit={(patch) => submitForm(i, patch)}
+            onClose={() => closePanel(i.id)}
+          />
+        ) : dup ? (
+          <>
+            <p className="nm-dup" data-foco="pergunta" tabIndex={-1}>Parece o mesmo que “{dup.name}”, {nami.money(dup.valor)}, {fmtRelative(dup.data, today)}{dup.kind === 'transaction' ? ', que já está lançado' : ''}.</p>
+            <div className="nm-two">
+              <Button data-foco="principal" variant="primary" disabled={off} aria-label={`É o mesmo: ${name}`} onClick={() => void ignore(i)}>É o mesmo</Button>
+              <Button disabled={off} aria-label={`${i.kind === 'entrada' ? 'É outra entrada' : 'É outro gasto'}: ${name}`} onClick={() => sayNotDup(i)}>{i.kind === 'entrada' ? 'É outra entrada' : 'É outro gasto'}</Button>
+            </div>
+          </>
+        ) : rec ? (
+          <>
+            <p className="nm-dup" data-foco="pergunta" tabIndex={-1}>{recurrenceText(i, rec, nami.money)}</p>
+            <div className="nm-two">
+              <Button data-foco="principal" variant="primary" disabled={off} aria-label={`${yes}: ${name}`} onClick={() => void act([i.id], () => accept([i], { ...forced(i), recurrence_ids: { [i.id]: rec.id } }))}>{sending ? 'Enviando…' : yes}</Button>
+              <Button disabled={off} aria-label={`${no}: ${name}`} onClick={() => void act([i.id], () => accept([i], { force_ids: [i.id] }))}>{no}</Button>
+            </div>
+          </>
+        ) : (
+          <div className="nm-two">
+            {incomplete(i)
+              ? <Button variant="primary" disabled={off} data-foco="principal" aria-label={`Completar: ${name}`} onClick={() => openForm(i.id)}>Completar</Button>
+              : <Button variant="primary" disabled={off} data-foco="principal" aria-label={`Tá certo: ${name}`} onClick={() => void act([i.id], () => accept([i], forced(i)))}>{sending ? 'Enviando…' : 'Tá certo'}</Button>}
+            <Button disabled={off} aria-label={`Ignorar: ${name}`} onClick={() => void ignore(i)}>Ignorar</Button>
+          </div>
+        )}
+        {notes[i.id] && <p className="nm-pend-note" role="alert">{notes[i.id]}</p>}
+      </li>
+    )
+  }
+
+  return (
+    <section aria-labelledby="nm-conferir">
+      <SectionHeader title="Pra conferir" id="nm-conferir" />
+      {inbox.stale && (
+        <div className="nm-stale" role="status">
+          <span>Não consegui atualizar. Esta lista é de antes, só para consulta.</span>
+          <Button size="sm" onClick={inbox.retry}>Tentar de novo</Button>
+        </div>
+      )}
+      <div className="nm-focus" ref={listRef} tabIndex={-1} aria-labelledby="nm-conferir" role="group">{body()}</div>
+      {ready.length > 1 && (
+        <Button block disabled={anyBusy || inbox.stale} onClick={() => void act(ready.map((i) => i.id), () => accept(ready))}>
+          {anyBusy ? 'Enviando…' : `Tudo certo nestas ${ready.length}`}
+        </Button>
+      )}
+      {shown.length > 0 && later > 0 && <p className="nm-note nm-center">Mais {later} depois destas</p>}
+    </section>
+  )
+}

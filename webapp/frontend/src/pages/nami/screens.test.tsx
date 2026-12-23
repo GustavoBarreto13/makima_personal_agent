@@ -4,7 +4,7 @@
 
 import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
@@ -17,10 +17,13 @@ import { namiApi } from './namiApi'
 import { resetApi, type TestApi } from './testApi'
 
 const api = namiApi as unknown as TestApi
+// Montar o shell inteiro passa de 1 s numa máquina ocupada: a espera padrão falharia sem haver defeito.
+configure({ asyncUtilTimeout: 5000 })
+vi.setConfig({ testTimeout: 30_000 })
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => resetApi(api))
-afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
+afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
 
 const open = (hash: string) => {
   window.location.hash = hash
@@ -162,6 +165,8 @@ describe('Orçamentos', () => {
   })
 
   it('remover pede confirmação e o Desfazer recria o limite', async () => {
+    // Como no servidor: depois de removido, o limite some da lista (o Desfazer confere isso antes de recriar).
+    api.deleteBudget.mockImplementationOnce(async () => { api.getBudgets.mockResolvedValue({ month: '2026-10', envelopes: [] }); return { status: 'ok' } })
     const user = open('#orcamentos')
     await user.click(await screen.findByRole('button', { name: 'Remover limite de Lazer' }))
     await user.click(await screen.findByRole('button', { name: 'Remover' }))

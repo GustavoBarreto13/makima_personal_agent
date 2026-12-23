@@ -18,7 +18,8 @@ import { PayModal } from './components/PayModal'
 import { NamiContext, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
 import { applySuggestion, canSaveQuickly, draftFromCapture, emptyDraft, toSources, txToDraft, type EntryDraft, type Source } from './lib/entry'
 import { VIEW_HASH, viewFromHash } from './lib/routes'
-import { recreateTransaction, submitEntry, updateEntry } from './lib/submit'
+import { useUndo } from './lib/undo'
+import { deletedTransaction, submitEntry, updateEntry } from './lib/submit'
 import { namiApi } from './namiApi'
 import { Accounts } from './screens/Accounts'
 import { Budgets } from './screens/Budgets'
@@ -92,6 +93,8 @@ export function NamiShell() {
   const [pay, setPay] = useState<PayRequest | null>(null)
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
+  // Desfazer das ações do Início: fica no shell para valer em qualquer tela da Nami.
+  const { offer: offerUndo, noUndo, last: lastUndo, undoLatest } = useUndo(namiApi, reload)
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
 
@@ -133,16 +136,14 @@ export function NamiShell() {
     openEntry({ kind: 'gasto' })
   }, [sub, boot, gotoSub, openEntry])
 
-  // Grava (cria ou edita) e mostra um toast com Desfazer; lembra a origem usada em gastos para a próxima vez.
+  // Grava (cria ou edita) e oferece Desfazer por 10 min; lembra a origem usada em gastos para a próxima vez.
   const save = useCallback(async (draft: EntryDraft, editing?: Transaction | null) => {
     const result = editing ? await updateEntry(editing, draft, namiApi, money) : await submitEntry(draft, namiApi, money)
     if (draft.kind === 'gasto' && draft.source) setPrefs({ lastSource: keyOf(draft.source) })
+    if (result.undo) offerUndo(result.message, result.undo)
+    else { noUndo(); toast(result.message, { tone: 'success' }) }
     reload()
-    toast(result.message, {
-      tone: 'success',
-      undo: () => { result.undo().then(reload).catch(() => toast('Não foi possível desfazer. Confira em Lançamentos.', { tone: 'error' })) },
-    })
-  }, [money, reload, setPrefs])
+  }, [money, reload, setPrefs, offerUndo, noUndo])
 
   // Captura rápida: salva direto quando está completa; senão abre o formulário preenchido (sempre abre com Shift+Enter).
   const quickCapture = useCallback((r: CaptureResult, forceForm = false): boolean => {
@@ -175,14 +176,16 @@ export function NamiShell() {
         await namiApi.deleteTransfer(tx.transfer_id)
         const from = siblings.find((s) => s.valor < 0)
         const to = siblings.find((s) => s.valor > 0)
-        toast('Transferência excluída', {
-          undo: from && to
-            ? () => { void namiApi.createTransfer({ from_account: from.conta, valor: Math.abs(from.valor), data: from.data, ...(to.card_id ? { to_card: to.conta } : { to_account: to.conta }) }).then(reload) }
-            : undefined,
-        })
+        if (from && to) {
+          offerUndo('Transferência excluída', {
+            type: 'transfer-deleted',
+            id: tx.transfer_id,
+            body: { from_account: from.conta, valor: Math.abs(from.valor), data: from.data, ...(to.card_id ? { to_card: to.conta } : { to_account: to.conta }) },
+          })
+        } else { noUndo(); toast('Transferência excluída') }
       } else {
         await namiApi.deleteTransaction(tx.id)
-        toast('Lançamento excluído', { undo: () => { void recreateTransaction(tx, namiApi).then(reload) } })
+        offerUndo(`Excluído: ${tx.name}`, deletedTransaction(tx))
       }
       reload()
       return true
@@ -190,13 +193,13 @@ export function NamiShell() {
       toast(e instanceof Error ? e.message : 'Não foi possível excluir.', { tone: 'error' })
       return false
     }
-  }, [reload])
+  }, [reload, offerUndo, noUndo])
 
   // Contexto entregue às telas; `useMemo` evita re-renderizar todas a cada render do shell.
   const ctx = useMemo<NamiCtx>(() => ({
-    accounts, cards, categories, sources, defaultSource, rev, reload, hide: prefs.hide, money, goto, openEntry,
+    accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
     openPay: setPay, quickCapture, save, remove,
-  }), [accounts, cards, categories, sources, defaultSource, rev, reload, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
+  }), [accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
 
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {

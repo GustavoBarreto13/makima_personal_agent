@@ -47,6 +47,7 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
       // Edição não envia a conta; criação envia o nome dela.
       if (card) await namiApi.updateCard(card.id, { name: d.name.trim(), limite: d.limite as number, closing_day: d.closing, due_day: d.due })
       else await namiApi.createCard({ name: d.name.trim(), account_name: d.account, limite: d.limite as number, closing_day: d.closing, due_day: d.due })
+      nami.noUndo()
       toast(card ? 'Cartão atualizado' : `Cartão ${d.name.trim()} cadastrado`, { tone: 'success' })
       setDirty(false) // já salvo: fechar não deve perguntar nada
       nami.reload() // recarrega os dados da Nami para o cartão aparecer na tela

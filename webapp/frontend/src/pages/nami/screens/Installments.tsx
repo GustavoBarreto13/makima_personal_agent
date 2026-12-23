@@ -77,7 +77,7 @@ function InstallmentModal({ group, onClose }: { group: Installment; onClose: () 
   const cancel = async () => {
     const ok = await confirm({ title: 'Cancelar as parcelas que faltam?', body: 'As parcelas já pagas ficam. As futuras somem e deixam de pesar nos próximos meses.', confirmLabel: 'Cancelar parcelas', danger: true })
     if (!ok) return
-    try { await namiApi.cancelInstallment(group.id); toast(`${group.name}: parcelas futuras canceladas`); nami.reload(); onClose() }
+    try { await namiApi.cancelInstallment(group.id); nami.noUndo(); toast(`${group.name}: parcelas futuras canceladas`); nami.reload(); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível cancelar.', { tone: 'error' }) }
   }
   // Apagar remove a compra inteira (para lançamento por engano). O Desfazer recria a compra a partir dos dados guardados,
@@ -88,12 +88,12 @@ function InstallmentModal({ group, onClose }: { group: Installment; onClose: () 
     try {
       await namiApi.deleteInstallment(group.id)
       nami.reload()
-      toast(`${group.name} apagada`, {
-        undo: () => {
-          void namiApi.createInstallment({
-            name: group.name, valor_total: group.total_valor, num_parcelas: group.num_parcelas, categoria: group.categoria, data_inicio: group.first_due,
-            ...(group.card_id ? { card_id: group.card_id } : { conta: group.conta }),
-          }).then(nami.reload)
+      nami.offerUndo(`Apagada: ${group.name}`, {
+        type: 'installment-deleted',
+        id: group.id,
+        body: {
+          name: group.name, valor_total: group.total_valor, num_parcelas: group.num_parcelas, categoria: group.categoria, data_inicio: group.first_due,
+          ...(group.card_id ? { card_id: group.card_id } : { conta: group.conta }),
         },
       })
       onClose()

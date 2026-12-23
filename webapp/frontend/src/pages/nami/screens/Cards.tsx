@@ -98,7 +98,7 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
   const remove = async () => {
     const ok = await confirm({ title: `Encerrar o cartão ${card.name}?`, body: 'Ele deixa de aparecer, mas os lançamentos antigos continuam nas contas e nos resumos.', confirmLabel: 'Encerrar', danger: true })
     if (!ok) return
-    try { await namiApi.deleteCard(card.id); toast(`Cartão ${card.name} encerrado`); nami.reload(); onBack() }
+    try { await namiApi.deleteCard(card.id); nami.noUndo(); toast(`Cartão ${card.name} encerrado`); nami.reload(); onBack() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível encerrar.', { tone: 'error' }) }
   }
 
