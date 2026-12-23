@@ -248,6 +248,14 @@ Se sumiu, peça ao Maestro para recriar a memória dizendo:
 
 ---
 
+## Tela em teste aparece nos portais
+
+Quem implementa ou revisa uma tela mostra o teste nos portais **Desktop** e **Mobile**, porque o Gustavo acompanha por eles. Um navegador escondido em container não basta.
+
+Use só um servidor de teste (banco descartável, nunca sessão de produção). Como entrar nele: regra `_rules/preview-nos-portais.md` da `ai-memory`.
+
+---
+
 ## 4. A equipe
 
 | Agente | Role | Preset |
