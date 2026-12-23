@@ -28,3 +28,6 @@ docker run --rm --network host -e SESSION_COOKIE="<valor>" -v "$PWD:/fx:ro" -v "
 ```
 
 `-e SO=nome1,nome2` repete só essas fotos. Os nomes de botão usados em `capturar.cjs` são da tela **antiga**.
+
+**Conferência da tela nova:** `conferir.cjs` checa abas cortadas, toque de 44 px, Desfazer da propriedade depois do F5 e erro da IA.
+Com uma pasta de saída, refaz as 13 capturas de `depois/`. Roda como o `capturar.cjs`; sai com erro se algo falhar.

@@ -14,3 +14,18 @@ Cada item segue a direção do pedido e não muda o arquivo da nota.
 | O ícone de desenho e de código aparece também na árvore | Reconhecer o arquivo antes de abrir | `Explorer.tsx` |
 | Em coluna estreita, o caminho mostra as duas últimas pastas (com toque, só a da nota) | Antes viravam pedaços como "7… / M" | `notebookDocument.css` |
 | No tablet com toque, todos os alvos têm 44 px, e Voltar, Avançar e tema entram também no Mais | A regra só valia no celular | `explorer.css`, `properties.css`, `NoteBar.tsx` |
+| Editar uma propriedade entra em "Desfazer ações recentes", separada do texto digitado na mesma gravação | A volta não some com o aviso nem com o F5, e não leva embora o que foi escrito | `agents/kurisu/notes/tools.py`, `saver.ts`, `NoteWorkspace.tsx` |
+| O nome do desenho é um campo: Enter renomeia, Esc desiste | Desenho não tem `# Título` para conduzir o nome | `DrawingName.tsx` |
+| A resposta da Kurisu espera no painel ao trocar de ferramenta | Dá para consultar o Sumário sem perder a proposta nem o resumo editado | `panel/ReplyFrame.tsx` |
+| Mensagem com nome de variável de ambiente nunca chega à tela, em nenhum agente | Não ajuda quem usa; o detalhe fica no console e no log | `lib/api.ts` |
+
+## Divergências intencionais (revisão final)
+
+| Achado | Decisão |
+|---|---|
+| 13. Ordem dos Favoritos | Fica por nome: previsível e sem coluna nova no banco |
+| 16. "Sobre a nota" no Sumário | Fica: a PAI-02 pede as informações da nota acessíveis |
+| 5. Desenho | O quadro traz o Excalidraw real, com as ferramentas dele. O Desfazer do traço é o do próprio Excalidraw. Texto escrito acima dos dados continua no arquivo, mas não aparece na tela |
+| 5. Desfazer uma propriedade do desenho | O canvas recomeça com a versão do servidor: o desenho fica igual, o histórico interno do Excalidraw zera |
+| 6. Caminho no celular (até 430 px) | Só a pasta da nota: dois alvos de 44 px não cabem ao lado de estrela, Desfazer e tema |
+| 8. `kurisu.png` | A resposta na captura é simulada pelo roteiro (o ambiente de teste não tem chave de IA) |

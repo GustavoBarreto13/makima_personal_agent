@@ -201,3 +201,14 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - Os `#` do título somem sem foco de propósito: sem foco não há o que editar. Com o cursor na linha, eles voltam.
 - Ícone errado na aba: era a API do servidor de teste, iniciada antes do commit que informa o tipo. Com a API atual, código e desenho vêm certos.
 - Limite: arquivo do plugin sem `tipo: desenho` nas propriedades continua abrindo como texto (regra da tela e do servidor).
+
+## Revisão final (Prisma), 2026-12-23
+
+| Achado | Status | Evidência |
+|---|---|---|
+| 1, 3, 4, 6, 7, 9 a 12, 14, 15 | Feito | commit d1430d6c; abas e toque em `fixture/conferir.cjs` |
+| 2. Desfazer da propriedade depois do F5 | Feito | `test_kurisu_undo_db.py`, `KurisuProperties.test`, `conferir.cjs` |
+| 5. Desenho com nome, propriedades, Aa e contagem | Feito | `KurisuDrawings.test`, `comparativo/desenho.png` |
+| 8. Kurisu dentro do painel | Feito | `KurisuPanel.test`, `comparativo/kurisu.png` |
+| 13, 16 | Divergência registrada | `refinamentos.md` |
+| Guardrails | Feito | `undoCoverage.test` e `api.test` no CI; aba cortada e 44 px só em `conferir.cjs`, à mão (precisam de navegador) |

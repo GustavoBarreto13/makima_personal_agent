@@ -60,7 +60,7 @@ describe('Abas do Caderno', () => {
     await visit(user, /Beta/)
     await shows('texto b')
     expect(api.saveText).toHaveBeenCalledTimes(1)
-    expect(api.saveText).toHaveBeenCalledWith('a', 'texto a novo', 'h:texto a')
+    expect(api.saveText).toHaveBeenCalledWith('a', 'texto a novo', 'h:texto a', false)
     await user.click(await tab(/^Alfa/))
     await shows('texto a novo')
     expect(view().state.selection.main.head).toBe(3)
