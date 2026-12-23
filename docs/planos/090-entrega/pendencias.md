@@ -29,3 +29,50 @@ espera vencia em 1 s. Agora `KurisuTabs` e `KurisuPanel` aquecem o app fora do p
 - O arrastar foi testado com mouse, não com o dedo.
 - O texto do desenho não é editável aqui. Um título `#` sozinho não aparece, porque o nome da nota já está no topo.
 - YAML quebrado na fonte não entra no rascunho do F5: o navegador pede confirmação antes de sair, como já fazia.
+
+## Backend
+
+Conferido em 2026-12-23. Sem push. Tudo em banco, repositório e armazenamento descartáveis, só em `127.0.0.1`; o vault é fictício.
+
+| # | Pendência | Resultado |
+|---|---|---|
+| 1 | Espelho Obsidian de ponta a ponta | Funciona, sem mudar código. Rotas do webapp → cliente HTTP real → repositório Git *bare*, com um clone no papel do Obsidian. |
+| 2 | Anexos | Funcionam, sem mudar código. Testados com um emulador de GCS, não com MinIO (motivo abaixo). |
+| 3 | `/agente item` | Busca, menção, "Citado em", ligação e Desfazer conferidos nas tabelas reais de Akane, Frieren, Marin e Mai; a busca, também em Kaguya e Yato. |
+| 4 | Grafo por tag pai | Corrigido: `#curso` junta `#curso/calculo`, com as mesmas notas da lista (e sem `#cursorio`). |
+| 5 | Desfazer pasta com milhares de notas | De ~10 s para ~1 s em 2.500 notas. Apareceu e foi corrigido um erro nos links (abaixo). |
+| extra | Desenho do plugin no explorador | `kind: "drawing"` também com `excalidraw-plugin` no frontmatter (exceto vazio, `false` e `0`); desenho vence código. |
+
+**1. Espelho.** Coberto: prévia que não grava nada, primeiro ciclo, mudança dos dois lados na mesma nota, conflito (ficam as duas
+versões), vault que muda no meio do ciclo, desligar e religar, token recusado sem vazar. Abrir todas as notas não gera commit, mesmo com
+arquivos em CRLF, com BOM e sem quebra no fim. O desenho `compressed-json` volta idêntico byte a byte, inclusive depois de mudar de pasta.
+
+**2. Por que não MinIO.** O código usa o SDK do Google Cloud Storage, que fala a API JSON do GCS; o MinIO só fala S3. O SDK aceita
+`STORAGE_EMULATOR_HOST`, então o teste usa o `fake-gcs-server`. Coberto: envio e leitura dos mesmos bytes, 401 sem sessão, mesmo conteúdo
+reaproveitado, arquivo recusado sem rastro, falha do armazenamento sem linha órfã e nova tentativa.
+
+**5. Pasta grande.** Mesmo banco e máquina, 2.500 notas em que cada uma cita outra:
+
+| Links escritos | Ação | Antes | Depois |
+|---|---|---|---|
+| Só o nome | mover | 8,9 s · 17.516 consultas | 1,0 s · 25 |
+| Só o nome | desfazer | 10,0 s · 20.016 | 0,9 s · 26 |
+| Só o nome | refazer | 10,4 s · 20.016 | 1,1 s · 26 |
+| Pelo caminho | mover | 29,9 s · 40.016 | 2,6 s · 142 |
+| Pelo caminho | desfazer | 29,1 s · 45.016 (medido em outra rodada, com o banco gravando em disco) | 2,7 s · 145 |
+
+Continua uma transação só: ou volta tudo, ou nada. Um teste trava o número de consultas (igual com 5 e com 40 notas).
+
+- **Erro encontrado e corrigido:** ao mover uma pasta, a nota que citava **várias** notas dela pelo caminho (`[[Pasta/A]]`, `[[Pasta/B]]`)
+  só tinha o primeiro link atualizado; os outros ficavam apontando para o lugar antigo. Links que já quebraram assim em produção não se
+  consertam sozinhos: aparecem como links sem nota.
+- **Comparação antigo × novo:** 165 passos aleatórios de mover, excluir e desfazer deram o mesmo resultado em 159. Dos 6 diferentes, 4
+  foram abertos, e em todos o código antigo deixava o link quebrado ou apontando para outra nota.
+- `rewritten_notes` agora conta cada nota uma vez; antes, contava de novo a cada nota citada que se movia.
+
+**Limites que ficam**
+
+- O GitHub e o Google de verdade não foram usados: limite de pedidos, permissões do token e rede real ficam para o teste em homologação.
+- `*.excalidraw.md`, o nome padrão do plugin, continua fora do espelho de propósito: o arquivo nunca é tocado, mas também não aparece aqui.
+- Nota que cita pessoas da Komi ainda custa algumas consultas por nota ao mover a pasta.
+- O teste dos anexos só roda com `KURISU_TEST_GCS` definida (o comando está no topo do arquivo); no CI ele é pulado.

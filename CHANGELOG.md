@@ -19,6 +19,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Desfazer na organização do Caderno (spec 090):** criar, renomear, mover, fixar, lixeira, pastas, ordem, espaço, linkar, aceitar IA, restaurar versão, ligar a item e editar propriedade continuam desfazíveis depois de recarregar (30 dias). Tabelas novas `kurisu_undo`/`kurisu_undo_texts` (schema v13, sem migração de dados).
 
 ### Fixed
+- **Caderno — mover pasta:** a nota que citava várias notas da pasta pelo caminho agora tem todos os links atualizados (antes, só o primeiro); mover e desfazer pastas grandes ficou cerca de 10 vezes mais rápido. O grafo de uma tag inclui as subtags.
 - **Caderno — integridade:** envio atrasado de texto ou desenho antigo vira cópia em vez de sobrescrever; imagem de desenho que não subiu não se perde; corrigidas falhas na edição de frontmatter.
 
 ### Changed

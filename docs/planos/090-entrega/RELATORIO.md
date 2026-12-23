@@ -93,7 +93,7 @@ Das revisões e fases:
 - Um valor de propriedade recusado se perde se a página for recarregada.
 - Arquivo do plugin sem `tipo: desenho` abre como texto.
 - Desfazer "ligar a um item" não retira o que a nota já tinha levado para o outro agente.
-- Desfazer uma pasta com milhares de notas pode levar cerca de 10 s.
+- Desfazer uma pasta com 2.500 notas leva cerca de 1 s com links por nome e 3 s por caminho (eram 10 e 29 s; ver `pendencias.md`).
 - Excluir de vez, na Lixeira, continua sem volta.
 
 ## 8. Roteiro de homologação

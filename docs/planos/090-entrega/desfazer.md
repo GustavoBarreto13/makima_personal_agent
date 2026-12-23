@@ -40,7 +40,7 @@ async function desfazer(ids: number[]) {
 - **Todo conflito tem saída.** Com `blocked_by` preenchido, uma ação mais nova está no caminho: ofereça desfazer aquela primeiro
   (`undo(blocked_by.map(b => b.id))`), ou as duas juntas (`undo([id, ...blocked_by.map(b => b.id)])`). Vazio: a própria `message` diz onde resolver (versões, menu da nota ou da pasta, Kaguya).
 - **Ordem livre:** ações em campos diferentes (mover e renomear a mesma nota) se desfazem em qualquer ordem. No mesmo campo, a mais nova volta primeiro.
-- **Demora:** é imediato no dia a dia. Numa pasta com milhares de notas leva alguns segundos (2.500 notas: medido entre 9 e 12 s, com a máquina ocupada): mostre
+- **Demora:** é imediato no dia a dia. Numa pasta com milhares de notas leva de 1 a 3 s (2.500 notas; ver `pendencias.md`): mostre
   "Desfazendo…" e trave o botão.
 - **Repetir é seguro:** resposta perdida ou clique duplo devolve `duplicate: true` com os mesmos `redo_ids`.
 
