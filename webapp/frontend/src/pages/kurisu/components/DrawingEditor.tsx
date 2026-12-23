@@ -58,6 +58,7 @@ interface Props {
   onChange: (noteId: string, md: string) => void
   /** Tela cheia (controlada pela tela da nota, que tem o botão na barra de ações). */
   full: boolean
+  onEdit?: () => void
   onFullChange: (full: boolean) => void
   /** Onde o canvas aparece quando quem o mantém vivo é o shell. `null` = aba escondida (o canvas fica fora da página). */
   slot?: HTMLElement | null
@@ -87,7 +88,7 @@ export interface DrawingHandle {
 interface Waiting { file: CanvasFile; failed: boolean; stored: string }
 
 // Editor de notas de desenho baseado em Excalidraw com suporte a tela cheia via portal.
-export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEditor({ noteId, md, onChange, full, onFullChange, slot: outer, view, onView, onEscape }, ref) {
+export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEditor({ noteId, md, onChange, onEdit, full, onFullChange, slot: outer, view, onView, onEscape }, ref) {
   // O desenho inicial é lido uma vez por nota; ler a cada edição reiniciaria o canvas (perde o zoom e a seleção).
   const initial = useMemo(() => parseDrawing(md) ?? emptyDrawing(), [noteId]) // eslint-disable-line react-hooks/exhaustive-deps
   const title = useRef(drawingTitle(md))
@@ -253,6 +254,7 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
     if (next === last.current) return
     last.current = next
     if (!touched.current) return // abrir para olhar nunca grava a nota
+    onEdit?.()
     edited.current = true
     pending.current = next
     clearTimeout(timer.current)

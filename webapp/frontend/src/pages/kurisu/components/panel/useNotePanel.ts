@@ -8,7 +8,7 @@ import { useKurisu, type PanelTool } from '../../context'
 export type PanelMode = 'docked' | 'over' | 'drawer'
 export interface NotePanel { mode: PanelMode; open: boolean; width: number; tool: PanelTool; setTool: (t: PanelTool) => void; show: () => void; hide: () => void }
 
-export function useNotePanel(root: HTMLElement | null, focus: boolean): NotePanel {
+export function useNotePanel(root: HTMLElement | null, focus: boolean, split = false): NotePanel {
   const { prefs, setPrefs, legacyNav } = useKurisu()
   const side = useShellSide()
   const [frame, setFrame] = useState(0)
@@ -23,7 +23,7 @@ export function useNotePanel(root: HTMLElement | null, focus: boolean): NotePane
     return () => ro.disconnect()
   }, [root])
 
-  const mode: PanelMode = frame <= 680 ? 'drawer' : frame < 920 || legacyNav ? 'over' : 'docked'
+  const mode: PanelMode = frame <= 680 ? 'drawer' : frame < 920 || legacyNav || split ? 'over' : 'docked'
   const docked = mode === 'docked'
   // Uma gaveta por vez, e nada aberto por baixo do foco ou ao mudar de largura.
   const blocked = docked || focus || (side.isPhone && side.open)

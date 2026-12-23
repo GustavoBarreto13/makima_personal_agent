@@ -335,3 +335,10 @@
   .kr-crumbs[data-depth]:not([data-depth="1"]) > .kr-crumbs-more { display: none; }
   .kr-crumbs > span:last-child button { min-inline-size: 44px; }
 }
+
+@container kr-document (max-width: 580px) {
+  .kr-document-footer { grid-template-columns: auto 1fr auto; gap: var(--ds-space-1); }
+  .kr-document-format { display: none; }
+  .kr-document-footer[data-attention] .kr-document-state { grid-column: 2 / -1; justify-self: end; }
+  .kr-workspace[data-kurisu-caderno] .kr-document-footer[data-attention] .kr-count { display: none; }
+}

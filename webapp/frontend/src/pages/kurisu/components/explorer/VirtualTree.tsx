@@ -1,3 +1,4 @@
+import { clickIntent, type OpenIntent } from '../../lib/tabLayout'
 // Árvore virtualizada e acessível: com 10.000 arquivos, só as linhas à vista (e algumas de folga) existem na página.
 //
 // Teclado: o foco fica no contêiner e `aria-activedescendant` aponta a linha atual. Assim o foco nunca se perde quando
@@ -28,7 +29,7 @@ interface Props {
   rowHeight: number
   /** Nota, pasta ou tag aberta: linha destacada. */
   isSelected: (row: TreeRow) => boolean
-  onActivate: (row: TreeRow) => void
+  onActivate: (row: TreeRow, intent?: OpenIntent) => void
   onToggle: (row: TreeRow) => void
   /** Abre o menu da linha no ponto dado (coordenadas da janela). */
   onMenu: (row: TreeRow, at: { x: number; y: number }) => void
@@ -223,7 +224,8 @@ export function VirtualTree({ ref, label, rows, rowHeight, isSelected, onActivat
             data-drop={drag?.hint?.key === row.key ? drag.hint.zone : undefined} data-moving={drag?.row.key === row.key ? '' : undefined}
             style={{ height: rowHeight, transform: `translateY(${topOf(i)}px)`, '--d': row.depth } as CSSProperties}
             onPointerDown={(e) => onPointerDown(e, row)}
-            onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } setActiveKey(row.key); onActivate(row) }}
+            onAuxClick={e => { if (e.button === 1 && row.file) onActivate(row, clickIntent(e)) }}
+            onClick={e => { if (suppressClick.current) { suppressClick.current = false; return } setActiveKey(row.key); onActivate(row, clickIntent(e)) }}
             onContextMenu={(e) => { e.preventDefault(); if (!dragRef.current) { setActiveKey(row.key); onMenu(row, { x: e.clientX, y: e.clientY }) } }}>
             {children(row)}
           </div>

@@ -1,3 +1,4 @@
+import { readLayout, type Layout } from './tabLayout'
 import type { SpaceChoice } from '../types'
 
 interface ClosedTab {
@@ -7,6 +8,7 @@ interface ClosedTab {
 }
 
 export interface TabsState {
+  readonly layout?: Layout
   readonly ids: readonly string[]
   readonly active: string | null
   /** Mais recente primeiro. As âncoras da posição também são IDs. */
@@ -49,7 +51,7 @@ export function reopenTab(state: TabsState): TabsState {
   const position = left >= 0 ? left + 1 : right >= 0 ? right : state.ids.length
   const ids = [...state.ids]
   ids.splice(position, 0, last.id)
-  return { ids, active: last.id, closed }
+  return { ...state, ids, active: last.id, closed }
 }
 
 /** O destino é o índice final na faixa. A seleção continua vinculada ao ID. */
@@ -96,7 +98,8 @@ function readTabs(raw: unknown): TabsState {
       closed.push({ id: tab.id, left: isId(tab.left) ? tab.left : null, right: isId(tab.right) ? tab.right : null })
     }
   }
-  return { ids, active, closed }
+  const layout = readLayout('layout' in raw ? raw.layout : undefined, ids)
+  return layout ? { ids, active, closed, layout } : { ids, active, closed }
 }
 
 export function loadTabs(storage: Session, account: string, space: SpaceChoice): TabsState {

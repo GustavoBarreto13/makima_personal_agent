@@ -3,7 +3,8 @@
 // Ctrl+\ liga o modo zen: some a lateral e também o menu e o topo do app, ficando só a folha. Esc sai.
 // O estado do zen mora no shell (`k.zen`), porque quem esconde o menu e o topo é o AppShell.
 
-import { useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { paneOf, type Pane } from '../lib/tabLayout'
+import { Fragment, useEffect, useLayoutEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Button, IconButton, Kbd, Menu, Page, useShellSide, type MenuItem } from '../../../design'
 import { appearanceStyle } from '../components/Appearance'
 import { NameDialog } from '../components/Dialogs'
@@ -34,7 +35,40 @@ export function Notes() {
   const [moving, setMoving] = useState<string | null>(null)
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
-  const panel = useNotePanel(root, focus)
+  const actions = k.tabActions
+  const { state } = actions
+  const [width, setWidth] = useState(window.innerWidth)
+  useLayoutEffect(() => {
+    if (!root) return
+    const measure = () => setWidth(root.clientWidth || window.innerWidth)
+    const observer = new ResizeObserver(measure)
+    observer.observe(root)
+    measure()
+    return () => observer.disconnect()
+  }, [root])
+  const canSplit = !k.legacyNav && window.innerWidth >= 728
+  const split = !focus && canSplit && width >= 728 && noteId ? state.layout?.split : undefined
+  const ratio = state.layout?.ratio ?? .5
+  const panel = useNotePanel(root, focus, !!split)
+  useEffect(() => {
+    if (!split || !root) return
+    const switchPane = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'F6' || e.altKey || e.ctrlKey || e.metaKey || document.querySelector('[aria-modal=true]')) return
+      e.preventDefault()
+      const next = state.active === split.leftId ? 'right' : 'left'
+      const nextId = next === 'right' ? split.rightId : split.leftId
+      if (nextId) actions.activate(nextId)
+      const el = root.querySelector<HTMLElement>('[data-side=' + next + '] .kr-tabpanel')
+      const target = el?.querySelector<HTMLElement>('.cm-content,button.kr-choose') ?? el
+      target?.focus({ preventScroll: true })
+    }
+    window.addEventListener('keydown', switchPane)
+    return () => window.removeEventListener('keydown', switchPane)
+  }, [root, split, state.active, actions.activate])
+  const resize = (x: number) => {
+    const available = width - 8
+    actions.resize(Math.min(available - 360, Math.max(360, x)) / available)
+  }
   const docked = !!noteId && panel.open && panel.mode === 'docked'
   const active = noteId ? 'note' : 'list'
 
@@ -82,22 +116,52 @@ export function Notes() {
 
   return (
     <Page full fill>
-      <div ref={setRoot} className="kr-notes" data-nav={k.legacyNav ? 'list' : 'explorer'} data-pane={active} data-focus={focus ? 'true' : 'false'} data-font={k.prefs.font} data-panel={docked ? 'docked' : undefined} style={{ ...appearanceStyle(k.prefs), '--kr-panel-w': `${panel.width}px` } as CSSProperties} onKeyDown={onKeyDown}>
+      <div ref={setRoot} className="kr-notes" data-split={split ? true : undefined} data-nav={k.legacyNav ? 'list' : 'explorer'} data-pane={active} data-focus={focus ? 'true' : 'false'} data-font={k.prefs.font} data-panel={docked ? 'docked' : undefined} style={{ '--kr-ratio': ratio, ...appearanceStyle(k.prefs), '--kr-panel-w': `${panel.width}px` } as CSSProperties} onKeyDown={onKeyDown}>
         {k.legacyNav && (
           <div className="kr-col-list" inert={focus}>
-            <NoteList filter={filter} selectedId={noteId} onOpen={(id) => k.openNote(id)} head={head} />
+            <NoteList filter={filter} selectedId={noteId} onOpen={(id, intent) => k.openNote(id, { intent })} head={head} />
           </div>
         )}
 
-        <div className="kr-col-note">
-          {!focus && <TabStrip tabs={k.tabs} active={noteId ?? null} idPrefix="kr-tab" panelId="kr-tabpanel"
-            onActivate={(id) => k.openNote(id)} onClose={(id) => void k.closeTab(id)} onMove={k.moveTab} onReopen={k.reopenTab ?? undefined} />}
-          <div id="kr-tabpanel" className="kr-tabpanel" role={noteId ? 'tabpanel' : undefined} aria-labelledby={noteId && !focus ? documentTabId('kr-tab', noteId) : undefined} aria-label={focus ? 'Nota' : undefined}>
-          {noteId
-            ? <NoteWorkspace noteId={noteId} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus} onFocus={() => k.setZen((f) => !f)} tooltipParent={root} panel={panel} panelSlot={slot} />
-            : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} onDaily={() => void k.openDaily()} />}
-          </div>
-        </div>
+        {((split ? ['left', 'right'] : ['left']) as Pane[]).map(position => {
+          const right = position === 'right'
+          const id = split ? (right ? split.rightId : split.leftId) : noteId ? state.active ?? noteId : null
+          const tabs = split ? k.tabs.filter(t => paneOf(state, t.id) === position) : k.tabs
+          const current = !split || id === state.active
+          const activate = () => {
+            if (id && split) actions.activate(id)
+          }
+          const panelId = right ? 'kr-tabpanel-right' : 'kr-tabpanel'
+          return <Fragment key={position}>
+            {right && <div className="kr-divider" role="separator" tabIndex={0} aria-label="Largura dos painéis" aria-orientation="vertical"
+              aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(ratio * 100)}
+              onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={e => {
+                if (root && e.currentTarget.hasPointerCapture(e.pointerId)) resize(e.clientX - root.getBoundingClientRect().left - 4)
+              }}
+              onDoubleClick={() => actions.resize(.5)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') actions.resize(.5)
+                else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') resize((width - 8) * ratio + (e.key === 'ArrowRight' ? 24 : -24))
+                else return
+                e.preventDefault()
+              }} />}
+            <div className="kr-col-note" data-side={position} data-current={current}>
+              {!focus && <TabStrip tabs={tabs} allTabs={k.tabs} active={id} idPrefix="kr-tab" panelId={panelId}
+                actions={actions} canSplit={canSplit} pane={split ? position : undefined} onReveal={side.show}
+                onActivate={id => k.openNote(id)} onClose={id => void k.closeTab(id)} onMove={k.moveTab} onReopen={k.reopenTab ?? undefined} />}
+              <div id={panelId} className="kr-tabpanel" role={id ? 'tabpanel' : undefined} tabIndex={-1}
+                onPointerDownCapture={activate} onFocusCapture={activate}
+                aria-labelledby={id && !focus ? documentTabId('kr-tab', id) : undefined} aria-label={focus ? 'Nota' : undefined}>
+                {id
+                  ? <NoteWorkspace noteId={id} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus}
+                      onFocus={() => k.setZen(f => !f)} tooltipParent={root} panel={current ? panel : { ...panel, open: false }} panelSlot={current ? slot : null} />
+                  : split ? <div className="kr-empty-pane"><Button className="kr-choose" variant="ghost" icon="search" onClick={k.openQuick}>Escolher nota</Button></div>
+                  : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} onDaily={() => void k.openDaily()} />}
+              </div>
+            </div>
+          </Fragment>
+        })}
         <div ref={setSlot} className="kr-panel-slot" data-mode={panel.mode} />
       </div>
 

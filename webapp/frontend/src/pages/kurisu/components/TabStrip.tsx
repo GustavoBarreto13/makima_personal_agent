@@ -1,3 +1,6 @@
+import { Menu, type MenuItem } from '../../../design'
+import type { Pane, TabAction } from '../lib/tabLayout'
+import type { useTabActions } from '../lib/useTabActions'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, IconButton, type IconName } from '../../../design/ui'
 import { adjacentTab } from '../lib/tabs'
@@ -7,10 +10,18 @@ export interface DocumentTab {
   id: string
   title: string
   kind: 'text' | 'code' | 'drawing'
+  locked?: boolean
+  edited?: boolean
+  pending?: boolean
   attention?: 'error' | 'conflict'
 }
 
 interface Props {
+  actions?: ReturnType<typeof useTabActions>
+  pane?: Pane
+  canSplit?: boolean
+  onReveal?: () => void
+  allTabs?: readonly DocumentTab[]
   tabs: readonly DocumentTab[]
   active: string | null
   /** Usar o mesmo prefixo em todo o workspace, inclusive no rótulo do tabpanel. */
@@ -30,7 +41,7 @@ export function documentTabId(prefix: string, id: string): string {
   return `${prefix}-${encodeURIComponent(id)}`
 }
 
-export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose, onReopen, onMove }: Props) {
+export function TabStrip({ actions, pane, canSplit, onReveal, allTabs, tabs, active, idPrefix, panelId, onActivate, onClose, onReopen, onMove }: Props) {
   const id = useId()
   const viewport = useRef<HTMLDivElement>(null)
   const elements = useRef(new Map<string, HTMLButtonElement>())
@@ -38,6 +49,37 @@ export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose,
   const closeRequested = useRef<{ id: string; next: string | null } | null>(null)
   const reopenRequested = useRef(false)
   const [focused, setFocused] = useState<string | null>(null)
+  const [menu, setMenu] = useState<string | null>(null)
+  const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const cancel = () => clearTimeout(press.current)
+  useLayoutEffect(() => cancel, [])
+  const anchor = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    if (menu !== null) anchor.current?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus()
+  }, [menu])
+  const split = !!actions?.state.layout?.split
+  const target = tabs.find(t => t.id === (menu || active))
+  const items: MenuItem[] = []
+  function add(key: TabAction, label: string, disabled = false) {
+    items.push({ id: key, label, disabled, onSelect: () => {
+      actions?.action(key, target?.id ?? '')
+      if (key === 'reveal') onReveal?.()
+    } })
+  }
+  if (target) {
+    add('lock', target.locked ? 'Destravar aba' : 'Travar aba')
+    if (target.edited) add('release', 'Liberar para substituição')
+    if (canSplit && (!split || pane)) add('beside', split ? 'Mover para o outro painel' : 'Abrir ao lado')
+    add('reveal', 'Revelar nos arquivos')
+    add('close', 'Fechar aba', target.locked)
+    add('others', 'Fechar outras abas')
+    add('after', 'Fechar abas à direita')
+  }
+  if (actions?.state.ids.length) add('all', 'Fechar todas')
+  if (actions?.state.layout?.batch) add('undo', 'Desfazer fechamento em lote')
+  if (menu === '') for (const tab of allTabs ?? tabs) {
+    items.push({ id: 'go-' + tab.id, label: tab.title, checked: tab.id === actions?.state.active, onSelect: () => onActivate(tab.id) })
+  }
   const activeIndex = tabs.findIndex(tab => tab.id === active)
   const tabStop = tabs.some(tab => tab.id === focused) ? focused : tabs[activeIndex >= 0 ? activeIndex : 0]?.id
 
@@ -79,6 +121,11 @@ export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose,
   }
 
   function keyboard(event: KeyboardEvent, index: number) {
+    if (actions && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+      event.preventDefault()
+      setMenu(tabs[index].id)
+      return
+    }
     if (event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.altKey) {
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
@@ -101,19 +148,26 @@ export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose,
     }
   }
 
-  if (!tabs.length && !onReopen) return null
+  if (!tabs.length && !onReopen && !split) return null
   return (
-    <div className="kr-tabs" data-kurisu-caderno="">
+    <div className="kr-tabs" data-kurisu-caderno=""
+      onDragOver={e => { if (pane && e.dataTransfer.types.includes('application/x-kurisu-tab')) e.preventDefault() }}
+      onDrop={e => {
+        const source = e.dataTransfer.getData('application/x-kurisu-tab')
+        if (!pane || !source || tabs.some(t => t.id === source)) return
+        e.preventDefault()
+        actions?.moveTo(source, pane)
+      }}>
       <div ref={viewport} className="kr-tabs-scroll"
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null)
         }}>
         {/* Uma lista de abas só pode conter abas. Os botões de fechar ficam ao lado delas na tela e fora da lista para o leitor
             de tela: por isso ela aponta para as abas em vez de envolvê-las. */}
-        {tabs.length > 0 && <div className="ds-sr-only" role="tablist" aria-label="Abas do Caderno" aria-owns={tabs.map(tab => documentTabId(idPrefix ?? id, tab.id)).join(' ')} />}
+        {tabs.length > 0 && <div className="ds-sr-only" role="tablist" aria-label={pane ? 'Abas do Caderno · ' + (pane === 'right' ? 'direita' : 'esquerda') : 'Abas do Caderno'} aria-owns={tabs.map(tab => documentTabId(idPrefix ?? id, tab.id)).join(' ')} />}
         {tabs.map((tab, index) => {
           const selected = tab.id === active
-          const status = tab.attention && warning[tab.attention]
+          const status = [tab.attention && warning[tab.attention], tab.locked && 'Travada', tab.edited && 'Editada nesta sessão', tab.pending && 'Pendente'].filter(Boolean).join(', ')
           return <div className="kr-tab" key={tab.id} data-active={selected || undefined}>
             <button type="button" className="kr-tab-select" role="tab" id={documentTabId(idPrefix ?? id, tab.id)}
               ref={element => { if (element) elements.current.set(tab.id, element); else elements.current.delete(tab.id) }}
@@ -122,13 +176,21 @@ export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose,
               title={status ? `${tab.title} · ${status}` : tab.title}
               aria-keyshortcuts={onMove ? 'Delete Alt+ArrowLeft Alt+ArrowRight' : 'Delete'}
               onFocus={() => { setFocused(tab.id); reveal(tab.id) }} onKeyDown={event => keyboard(event, index)}
-              onClick={() => onActivate(tab.id)}>
+              draggable={!!pane} onDragStart={e => e.dataTransfer.setData('application/x-kurisu-tab', tab.id)}
+              onContextMenu={e => { if (actions) { e.preventDefault(); setMenu(tab.id) } }}
+              onPointerDown={e => { if (actions && e.pointerType === 'touch') press.current = setTimeout(() => setMenu(tab.id), 520) }}
+              onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
+              onDoubleClick={() => { if (!tab.locked) actions?.action('lock', tab.id) }}
+              onClick={() => { if (!menu) onActivate(tab.id) }}>
               <Icon name={icons[tab.kind]} size={14} />
               <span className="kr-tab-title">{tab.title}</span>
-              {status && <Icon name="warning" size={13} className="kr-tab-warning" />}
+              {tab.edited && <span className="kr-edited" aria-hidden="true" />}
+              {tab.pending && !tab.attention && <Icon name="waiting" size={13} />}
+              {tab.attention && <Icon name="warning" size={13} className="kr-tab-warning" />}
             </button>
-            <IconButton icon="close" size={14} className="kr-tab-close" label={`Fechar ${tab.title}`} tabIndex={-1}
-              onClick={() => close(tab)} />
+            {tab.locked ? <IconButton icon="blocked" size={14} className="kr-tab-close" label={'Destravar ' + tab.title}
+              onClick={() => actions?.action('lock', tab.id)} /> : <IconButton icon="close" size={14} className="kr-tab-close" label={`Fechar ${tab.title}`} tabIndex={-1}
+              onClick={() => close(tab)} />}
           </div>
         })}
       </div>
@@ -137,6 +199,12 @@ export function TabStrip({ tabs, active, idPrefix, panelId, onActivate, onClose,
           reopenRequested.current = true
           onReopen()
         }} />
+      </span>}
+      {actions && (split || (canSplit && active)) && <IconButton icon={split ? 'detail-close' : 'detail-panel'} size={16}
+        label={split ? 'Unir painéis' : 'Dividir tela'} onClick={actions.toggle} />}
+      {actions && <span className="kr-menu" ref={anchor}>
+        <IconButton icon="more" label="Gerenciar abas" aria-expanded={menu !== null} onClick={() => setMenu(menu === null ? '' : null)} />
+        {menu !== null && <Menu className="ds-menu-r" label={target ? 'Abas · ' + target.title : 'Abas'} items={items} onClose={() => setMenu(null)} />}
       </span>}
     </div>
   )

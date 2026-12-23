@@ -6,7 +6,8 @@ import { webStorage } from '../../../design/headless/web'
 import { readLastUser } from '../../../pwa/session'
 import type { SpaceChoice } from '../types'
 import type { ExplorerIndex } from './explorer'
-import { closeTab, discardTabs, loadTabs, moveTab, openTab, reopenTab, saveTabs, type TabsState } from './tabs'
+import { group, mark, paneOf, removeTabs, select, visit } from './tabLayout'
+import { loadTabs, moveTab, reopenTab, saveTabs, type TabsState } from './tabs'
 
 interface Box { space: SpaceChoice; state: TabsState }
 
@@ -30,7 +31,7 @@ export function useTabs(space: SpaceChoice, noteId: string | undefined, files: E
   const skip = useRef(new Set<string>())
   // Trocou de espaço: as abas do anterior saem no mesmo desenho, sem mostrar os títulos dele nem por um instante.
   const base = box.space === space ? box : load(space)
-  const state = noteId && !skip.current.has(noteId) ? openTab(base.state, noteId) : base.state
+  const state = noteId && !skip.current.has(noteId) && base.state.active !== noteId ? visit(base.state, noteId, 'new', false) : base.state
   const now = useRef(state)
   now.current = state
   const set = useCallback((next: TabsState) => { now.current = next; setBox({ space, state: next }) }, [space])
@@ -50,21 +51,34 @@ export function useTabs(space: SpaceChoice, noteId: string | undefined, files: E
   const seen = useRef<{ space: SpaceChoice; ids: ReadonlySet<string> } | null>(null)
   useEffect(() => {
     if (!files) return
-    const before = seen.current?.space === space ? seen.current.ids : new Set(load(space).state.ids)
+    const before = seen.current?.space === space ? seen.current.ids : new Set([...load(space).state.ids, ...load(space).state.closed.map(t => t.id)])
     // Rodar de novo com a mesma árvore não muda nada: ela só é comparada com ela mesma.
     seen.current = { space, ids: new Set(files.keys()) }
-    const gone = now.current.ids.filter((id) => id !== here.current && before.has(id) && !files.has(id))
-    if (gone.length) set(discardTabs(now.current, new Set(gone)))
+    const gone = [...now.current.ids, ...now.current.closed.map(t => t.id)].filter((id) => id !== here.current && before.has(id) && !files.has(id))
+    if (gone.length) set(removeTabs(now.current, new Set(gone), false, true))
   }, [files, space, load, set])
 
+  const currentSpace = useRef(space)
+  currentSpace.current = space
+  const commit = useCallback((next: TabsState) => {
+    if (currentSpace.current !== space || next === now.current) return
+    if (here.current && here.current !== next.active) skip.current.add(here.current)
+    if (next.active) skip.current.delete(next.active)
+    set(next)
+  }, [set, space])
   return {
-    state,
+    state, commit,
+    edit: useCallback((id: string) => commit(mark(now.current, id, 'edited')), [commit]),
     /** Estado mais novo, para ações que terminam depois de esperar uma gravação. */
     now,
-    close: useCallback((id: string) => { skip.current.add(id); set(closeTab(now.current, id)); return now.current.active }, [set]),
-    drop: useCallback((id: string) => { skip.current.add(id); set(discardTabs(now.current, new Set([id]))); return now.current.active }, [set]),
-    reopen: useCallback(() => { set(reopenTab(now.current)); return now.current.active }, [set]),
-    move: useCallback((id: string, index: number) => set(moveTab(now.current, id, index)), [set]),
+    close: useCallback((id: string) => { skip.current.add(id); commit(removeTabs(now.current, new Set([id]))); return now.current.active }, [commit]),
+    drop: useCallback((id: string) => { skip.current.add(id); commit(removeTabs(now.current, new Set([id]), false, true)); return now.current.active }, [commit]),
+    reopen: useCallback(() => { const next = reopenTab(now.current); if (next.active) commit(select(next, next.active)); return now.current.active }, [commit]),
+    move: useCallback((id: string, index: number) => {
+      const s = now.current
+      const at = group(s, paneOf(s, id))[index]
+      set(moveTab(s, id, s.ids.indexOf(at)))
+    }, [set]),
     /** A nota da rota não pertence ao espaço que está entrando. */
     leave: useCallback((id: string) => { skip.current.add(id) }, []),
     /** Vai abrir esta nota de propósito: ela volta a ter aba. */

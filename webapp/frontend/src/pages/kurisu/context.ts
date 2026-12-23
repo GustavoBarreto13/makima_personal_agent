@@ -1,3 +1,4 @@
+import type { OpenOptions, useTabActions } from './lib/useTabActions'
 // Contexto do Caderno: o que as telas compartilham (rota, árvore de pastas/tags, gravação automática, ações comuns).
 
 import { createContext, useContext } from 'react'
@@ -90,8 +91,9 @@ export interface KurisuCtx {
   route: Route
   goto: (to: Route | ViewId) => void
   /** Abre a nota. `atEnd`: já com o cursor no fim do texto (o "Continuar de onde parou" do Início). */
-  openNote: (id: string, opts?: { atEnd?: boolean }) => void
+  openNote: (id: string, opts?: OpenOptions) => void
   /** Abas do espaço ativo, já com nome, tipo e aviso. A ativa é a nota da rota. */
+  tabActions: ReturnType<typeof useTabActions>
   tabs: DocumentTab[]
   /** Fecha a aba depois de o texto estar salvo (ou na fila do aparelho). Se falhar, a aba fica. */
   closeTab: (id: string) => Promise<void>
@@ -125,7 +127,7 @@ export interface KurisuCtx {
   /** Faz uma mudança de organização: grava o rascunho, executa, atualiza a nota aberta (se `refresh`) e recarrega a árvore. */
   restructure: <T>(op: () => Promise<T>, opts?: { refresh?: boolean }) => Promise<T>
   /** A nota aberta se registra aqui. */
-  openNoteRef: { current: OpenNoteHandle | null }
+  openNotes: Map<string, OpenNoteHandle>
   /** Uma pasta mudou de caminho: as pastas abertas dentro dela continuam abertas. */
   remapExpanded: (from: string, to: string) => void
   /** Abre a lista das últimas ações que ainda dá para desfazer. */

@@ -725,6 +725,8 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - O editor vive em `src/design/ui/note-editor/` (CodeMirror 6, live preview, `FormatBar`); o motor puro em `src/design/core/notes.ts` (espelho de `agents/kurisu/notes/mdparse.py`).
 
 **Fatia 2 — links, `@`, `/`, modelos e nota do dia**
+- `lib/tabLayout.ts` e `lib/useTabActions.ts` — clique comum reutiliza a aba ativa. Ctrl/Cmd+clique ou botão do meio abre outra, Ctrl+Alt+clique abre ao lado. Uma nota tem no máximo uma aba. A trava é independente dos favoritos. Edições da sessão continuam protegidas após o salvamento. Pendências, erros, conflitos e rascunhos de propriedades impedem a substituição e o fechamento em lote. O último lote pode ser desfeito pelo menu mesmo após recarregar.
+- `screens/Notes.tsx` — dois painéis com no mínimo 360 px cada e divisor de 8 px ajustável pelo ponteiro ou setas. Duplo clique ou Enter centraliza. F6 alterna o foco. Em telas estreitas a faixa se reúne temporariamente. A sessão guarda IDs, proporção e organização por conta e espaço. Cada nota tem editor, histórico e painel de propriedades próprios em `NoteSessions`.
 - `components/Connections.tsx` — painel "Conexões" no fim do texto (como no Obsidian): "Citada em N notas" (backlinks com a linha de contexto), "Citada sem link"
   (botão **Linkar** por trecho e **Linkar todas**), "Pessoas citadas" (abre `/people#pessoa/<id>`) e "Itens citados" (deep link do agente). Quatro estados do DS;
   recarrega a cada gravação e quando a janela volta ao foco.

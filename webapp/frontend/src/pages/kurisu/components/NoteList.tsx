@@ -1,3 +1,4 @@
+import { clickIntent, type OpenIntent } from '../lib/tabLayout'
 // Coluna de notas: busca (título e texto, ignora acento) + lista da pasta/tag escolhida.
 // Com texto na busca, a lista vira o resultado da busca no servidor (com o trecho encontrado).
 
@@ -16,7 +17,7 @@ interface Item { note: NoteSummary; snippet?: string }
 interface Props {
   filter: NoteFilter
   selectedId?: string
-  onOpen: (id: string) => void
+  onOpen: (id: string, intent?: OpenIntent) => void
   /** Cabeçalho extra (ações da pasta, botão Voltar no celular). */
   head?: React.ReactNode
   /** Sem o campo de busca (modo Tags do explorador). */
@@ -73,7 +74,7 @@ export function NoteList({ filter, selectedId, onOpen, head, noSearch, searchRef
         {state.status === 'loading' && <LoadingState variant="row" count={5} />}
         {state.status === 'error' && <ErrorState onRetry={retry} />}
         {state.status === 'ok' && items.map(({ note, snippet }) => (
-          <button key={note.id} type="button" role="option" aria-selected={note.id === selectedId} aria-current={note.id === selectedId ? 'true' : undefined} className="kr-note" onClick={() => onOpen(note.id)}>
+          <button key={note.id} type="button" role="option" aria-selected={note.id === selectedId} aria-current={note.id === selectedId ? 'true' : undefined} className="kr-note" onClick={e => onOpen(note.id, clickIntent(e))} onAuxClick={e => { if (e.button === 1) onOpen(note.id, clickIntent(e)) }}>
             <b>{note.pinned && <Icon name="pin" size={12} />}<span className="kr-note-title">{note.title}</span>{k.syncEnabled && note.sync === 'pending' && <i className="kr-pend" role="img" aria-label="Ainda não sincronizada com o repositório" title="Ainda não sincronizada com o repositório" />}</b>
             {!titles && <span className="kr-note-prev">{snippet ?? (note.preview || 'Sem texto')}</span>}
             {!titles && <span className="kr-note-meta">{fmtRelative(localDay(note.updated_at), k.today)}{note.folder ? ` · ${note.folder.split('/').pop()}` : ''}</span>}

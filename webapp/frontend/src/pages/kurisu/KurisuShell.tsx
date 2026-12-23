@@ -1,3 +1,5 @@
+import { useTabActions, type OpenOptions } from './lib/useTabActions'
+import { visit } from './lib/tabLayout'
 // Kurisu · Caderno — shell sobre o AppShell do Design System (spec 080).
 // Guarda a rota por hash (/kurisu#notas/pasta/…, /kurisu#nota/<id>), a árvore de pastas e tags, o índice de notas
 // (para [[links]]), a gravação automática (um NoteSaver para o app todo, para gravar mesmo ao trocar de tela)
@@ -184,13 +186,13 @@ function KurisuApp() {
     else if (filter.kind !== 'all') setMode('tags')
   }, [sub])
 
-  const openNoteRef = useRef<OpenNoteHandle | null>(null)
+  const openNotes = useMemo(() => new Map<string, OpenNoteHandle>(), [])
   // Toda mudança de organização passa por aqui: rascunho gravado antes, nota aberta e árvore atualizadas depois.
   const restructure = useCallback(async <T,>(op: () => Promise<T>, opts?: { refresh?: boolean }): Promise<T> => {
-    await openNoteRef.current?.flush()
+    await Promise.all([...openNotes.values()].map(n => n.flush()))
     const result = await op()
     // Se a nota aberta não puder ser relida (sem rede, ou foi para a lixeira), a mudança em si já deu certo.
-    if (opts?.refresh !== false) await openNoteRef.current?.refresh().catch(() => undefined)
+    if (opts?.refresh !== false) await Promise.all([...openNotes.values()].map(n => n.refresh().catch(() => undefined)))
     reload()
     return result
   }, [reload])
@@ -225,12 +227,6 @@ function KurisuApp() {
 
   // Quem pede para continuar escrevendo marca a nota: a tela dela põe o cursor no fim ao abrir.
   const focusEnd = useRef<string | null>(null)
-  // Abre uma nota (opcionalmente com o cursor no fim).
-  const openNote = useCallback((id: string, opts?: { atEnd?: boolean }) => {
-    focusEnd.current = opts?.atEnd ? id : null
-    goto({ view: 'notes', filter: lastFilter.current, noteId: id })
-  }, [goto])
-
   // ── gravação automática ──────────────────────────────────────────────────────────────────────────────────────
   const listeners = useRef(new Set<Listener>())
   const sessions = useMemo(() => new NoteSessions(readLastUser(webStorage)?.email), [])
@@ -254,16 +250,16 @@ function KurisuApp() {
     latest: (id) => sessions.text(id),
     validate: validateFrontmatterSource,
     onOutcome: (id, outcome) => {
-      const here = openNoteRef.current?.id() === id
+      const here = openNotes.has(id)
       if (outcome.kind === 'error') {
         setFailed((cur) => ({ ...cur, [id]: true }))
-        if (!here) toast(`“${sessions.notes.get(id)?.title ?? 'Uma nota'}” não salvou. ${sessions.properties.sourceOpen(id) ? 'As propriedades dela pedem revisão. ' : ''}O texto está guardado na aba dela.`, { tone: 'error' })
+        if (!here) toast(`“${sessions.notes.get(id)?.title ?? 'Uma nota'}” não salvou. ${sessions.forNote(id).properties.sourceOpen(id) ? 'As propriedades dela pedem revisão. ' : ''}O texto está guardado na aba dela.`, { tone: 'error' })
       } else setFailed((cur) => { if (!cur[id]) return cur; const next = { ...cur }; delete next[id]; return next })
       if (outcome.kind === 'copied') setConflicts((cur) => ({ ...cur, [id]: outcome.copy }))
       if (outcome.kind === 'conflict') {
         setConflicts((cur) => ({ ...cur, [id]: outcome.copy }))
         // Aba escondida: a próxima visita abre a versão do servidor (o que foi digitado está na cópia).
-        if (!here) { seeNote(outcome.note); sessions.editor.states.delete(id); deckRef.current.replace(id, outcome.note.body_md) }
+        if (!here) { seeNote(outcome.note); sessions.forNote(id).editor.states.delete(id); deckRef.current.replace(id, outcome.note.body_md) }
       } else if (outcome.kind === 'saved' && !here) seeNote(outcome.note)
       listeners.current.forEach((fn) => fn(id, outcome))
       if ((outcome.kind === 'saved' || outcome.kind === 'conflict' || outcome.kind === 'copied') && refreshTimer.current === undefined) {
@@ -272,7 +268,7 @@ function KurisuApp() {
     },
   }), [sessions, seeNote])
   useEffect(() => onOfflineSynced(() => saver.synced()), [saver])
-  const { deck, canvases } = useDrawings(sessions, saver, tabs.state.ids, () => setZen(false))
+  const { deck, canvases } = useDrawings(sessions, saver, tabs.state.ids, () => setZen(false), tabs.edit)
   deckRef.current = deck
   // Ao desmontar, cancela o timer pendente.
   useEffect(() => () => clearTimeout(refreshTimer.current), [])
@@ -292,6 +288,7 @@ function KurisuApp() {
     try {
       const r = await kurisuApi.create({ title: opts?.title, folder, template: opts?.template, body: opts?.body })
       justCreated.current = r.note.id
+      tabs.commit(visit(tabs.now.current, r.note.id, 'created', false))
       reload()
       goto({ view: 'notes', filter, noteId: r.note.id })
       if (r.undo_id) toastUndo({ restructure }, 'Nota criada', [r.undo_id])
@@ -300,7 +297,7 @@ function KurisuApp() {
       toast(e instanceof Error && e.message ? e.message : 'Não foi possível criar a nota. Confira a conexão.', { tone: 'error' })
       return null
     }
-  }, [goto, reload, prefs.space, dest, explorer, route.noteId, restructure])
+  }, [tabs.commit, tabs.now, goto, reload, prefs.space, dest, explorer, route.noteId, restructure])
 
   // ── abas ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const { close, drop, reopen, move, allow, settle } = tabs
@@ -319,10 +316,17 @@ function KurisuApp() {
     const moving = noteIdRef.current !== (id ?? undefined)
     noteIdRef.current = id ?? undefined
     if (id) allow(id)
-    goto(id ? { view: 'notes', filter: lastFilter.current, noteId: id } : { view: 'notes', filter: ALL })
+    const next: Route = id ? { view: 'notes', filter: lastFilter.current, noteId: id } : { view: 'notes', filter: ALL }
+    // Se o foco já voltou antes de a rota intermediária chegar, substitui a navegação pendente.
+    if (moving && heading.current && route.noteId === (id ?? undefined)) gotoSub(hashFor(next), true)
+    else goto(next)
     if (moving) heading.current = { id: id ?? undefined }
-  }, [goto, allow])
+  }, [goto, gotoSub, route.noteId, allow])
+  const protectedId = useRef(conflicts)
+  protectedId.current = conflicts
   const closeTab = useCallback(async (id: string) => {
+    const held = () => tabs.now.current.layout?.locked.includes(id) || protectedId.current[id] || sessions.hasDraft(id)
+    if (held()) { toast('Destrave a aba ou resolva as pendências antes de fechar.'); return }
     const drawing = sessions.drawings.get(id)
     // Imagem que ainda não subiu: a aba fica, com o aviso no próprio desenho.
     if (drawing && !(await drawing.settled())) {
@@ -331,37 +335,48 @@ function KurisuApp() {
       return
     }
     drawing?.flush()
-    if (openNoteRef.current?.id() === id) await openNoteRef.current.flush()
+    await openNotes.get(id)?.flush()
     await saver.idle(id)
     if (saver.status(id) === 'error') {
       goTab(id)
       toast('Ainda não deu para salvar esta nota, então a aba continua aberta.', { tone: 'error' })
       return
     }
+    const text = sessions.text(id)
+    if (held() || !tabs.now.current.ids.includes(id) || (text !== null && saver.isDirty(id, text))) return
     const next = close(id)
     dismissConflict(id)
     if (noteIdRef.current === id) goTab(next)
-  }, [saver, sessions, close, goTab, dismissConflict])
+  }, [saver, sessions, close, goTab, dismissConflict, tabs.now, openNotes])
   const dropTab = useCallback((id: string) => { const next = drop(id); if (noteIdRef.current === id) goTab(next) }, [drop, goTab])
   const reopenTab = useMemo(() => (tabs.state.closed.length ? () => goTab(reopen()) : null), [tabs.state.closed.length, reopen, goTab])
   // Aba fechada há pouco ainda reabre com cursor e histórico; as mais antigas liberam a memória.
   useEffect(() => { sessions.keepOnly(new Set([...tabs.state.ids, ...tabs.state.closed.slice(0, 10).map((t) => t.id), ...(route.noteId ? [route.noteId] : [])])) }, [sessions, tabs.state, route.noteId])
+  const tabActions = useTabActions(tabs, sessions, saver, goTab, conflicts, explorer.byId, closeTab, () => {
+    setMode('files')
+    setPrefs({ sideHidden: false })
+  })
+  const openNote = useCallback((id: string, opts?: OpenOptions) => {
+    focusEnd.current = opts?.atEnd ? id : null
+    tabActions.open(id, opts)
+  }, [tabActions.open])
   const documentTabs = useMemo<DocumentTab[]>(() => tabs.state.ids.map((id) => {
     const file = explorer.byId.get(id) ?? sessions.notes.get(id)
     const kind = kinds[id] ?? explorer.byId.get(id)?.kind ?? (/\.excalidraw(\.md)?$/i.test(file?.path ?? '') ? 'drawing' : 'text')
-    return { id, title: file ? fileLabel(file) : 'Nota', kind, attention: failed[id] ? 'error' : conflicts[id] ? 'conflict' : undefined }
-  }), [tabs.state.ids, explorer, sessions, kinds, failed, conflicts])
+    return { id, locked: tabs.state.layout?.locked.includes(id), edited: tabs.state.layout?.edited.includes(id),
+      pending: tabActions.pending(id), title: file ? fileLabel(file) : 'Nota', kind, attention: failed[id] ? 'error' : conflicts[id] ? 'conflict' : undefined }
+  }), [tabs.state, explorer, sessions, kinds, failed, conflicts, tabActions.pending, listRev])
 
   // Abre (criando se preciso) a nota do dia.
   const openDaily = useCallback(async () => {
     try {
       const r = await kurisuApi.daily()
       if (r.created) reload()
-      goto({ view: 'notes', filter: lastFilter.current, noteId: r.note.id })
+      openNote(r.note.id, { intent: r.created ? 'created' : 'replace' })
     } catch (e) {
       toast(e instanceof Error && e.message ? e.message : 'Não foi possível abrir a nota de hoje. Confira a conexão.', { tone: 'error' })
     }
-  }, [goto, reload])
+  }, [openNote, reload])
   // Abre o seletor de modelos.
   const newFromTemplate = useCallback(() => setTemplatePicker(true), [])
 
@@ -380,10 +395,10 @@ function KurisuApp() {
   // Contexto compartilhado com todas as telas do Caderno; useMemo evita recriá-lo (e re-renderizar tudo) sem necessidade.
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, setMode, pickFilter, dest, setDest,
-    restructure, tabs: documentTabs, closeTab, dropTab, moveTab: move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, openNoteRef, remapExpanded, openUndo, index, newNote, saver,
+    restructure, tabActions, tabs: documentTabs, closeTab, dropTab, moveTab: move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, openNotes, remapExpanded, openUndo, index, newNote, saver,
     justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
     zen: immersive, setZen,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, documentTabs, closeTab, dropTab, move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, tabActions, documentTabs, closeTab, dropTab, move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 
   // Menu lateral: cada item tem atalho de teclado (key) e contadores vindos da árvore.
   const nav: NavGroup[] = [{
@@ -418,9 +433,24 @@ function KurisuApp() {
     else goto(id as ViewId)
   }
   // A lateral do Caderno é o explorador; a barra comum do shell só volta com servidor antigo.
+  const [screenWidth, setScreenWidth] = useState(window.innerWidth)
+  const [showBesideSplit, setShowBesideSplit] = useState(false)
+  const divided = !!tabs.state.layout?.split && route.view === 'notes' && !!route.noteId
+  useEffect(() => {
+    const measure = () => setScreenWidth(window.innerWidth)
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
+  useEffect(() => { if (!divided) setShowBesideSplit(false) }, [divided])
+  const sideWidth = Math.min(screenWidth * .4, prefs.sideWidth ?? Math.max(248, Math.min(320, screenWidth * .26)))
+  const compact = divided && screenWidth >= 728 && screenWidth - sideWidth < 728
   const side = legacyNav ? undefined : {
-    label: 'Explorador do Caderno', topbar: route.view !== 'notes', collapsed: prefs.sideHidden, onCollapsedChange: (sideHidden: boolean) => setPrefs({ sideHidden }), width: prefs.sideWidth,
-    beside: route.view === 'notes' && !!route.noteId && !prefs.panelHidden,
+    label: 'Explorador do Caderno', topbar: route.view !== 'notes', collapsed: prefs.sideHidden || (compact && !showBesideSplit),
+    onCollapsedChange: (sideHidden: boolean) => {
+      setShowBesideSplit(!sideHidden)
+      setPrefs({ sideHidden })
+    }, width: prefs.sideWidth,
+    beside: !tabs.state.layout?.split && route.view === 'notes' && !!route.noteId && !prefs.panelHidden,
     onMore: () => setMenuOpen(true),
     content: <Explorer spaces={SPACE_OPTIONS} onSpace={changeSpace} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />,
   }
@@ -450,6 +480,11 @@ function KurisuApp() {
         artValue={prefs.art}
         // Comandos da paleta (Ctrl+K): ações do Caderno com palavras-chave para a busca achar sem acento/sinônimos.
         commands={[
+          ...(route.noteId ? [
+            { id: 'kurisu.split', label: tabs.state.layout?.split ? 'Unir painéis' : 'Dividir tela', icon: 'detail-panel' as const, run: tabActions.toggle },
+            { id: 'kurisu.lock', label: tabs.state.layout?.locked.includes(route.noteId) ? 'Destravar aba' : 'Travar aba', icon: 'blocked' as const, run: () => tabActions.action('lock', route.noteId!) },
+            { id: 'kurisu.closeAll', label: 'Fechar todas as abas disponíveis', icon: 'close' as const, run: () => tabActions.action('all', route.noteId!) },
+          ] : []),
           { id: 'kurisu.new', label: 'Nova nota', icon: 'add', keywords: 'criar escrever anotar caderno', run: () => void newNote() },
           { id: 'kurisu.drawing', label: 'Novo desenho', icon: 'edit', keywords: 'excalidraw desenhar diagrama esquema quadro', run: () => void newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') }) },
           { id: 'kurisu.codenote', label: 'Nova nota de código', icon: 'code', keywords: 'código sql python snippet script', run: () => void newNote({ title: 'Nova nota de código', body: codeNoteBody('Nova nota de código') }) },

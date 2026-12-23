@@ -1,3 +1,4 @@
+import type { OpenIntent } from '../../lib/tabLayout'
 // Explorador do Caderno (spec 090, fase 2): a lateral inteira. Cabeçalho Kurisu, modos Arquivos · Busca · Tags, rodapé
 // com o total de notas e o separador que ajusta a largura. Fica montado em todas as telas do Caderno; por isso a árvore
 // mantém rolagem e pastas abertas ao trocar de tela, de modo ou ao fechar a gaveta do celular.
@@ -66,6 +67,8 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
   // reabre a pasta que a pessoa acabou de fechar.
   const target = noteId ? `file:${noteId}` : k.route.view === 'notes' && filter.kind === 'folder' ? `folder:${filter.path}` : null
   const revealed = useRef<string | null>(null)
+  const revealRev = k.tabActions?.revealRev
+  useEffect(() => { revealed.current = null }, [revealRev])
   const pending = useRef<string[] | null>(null)
   useEffect(() => {
     if (!target) { revealed.current = null; return }
@@ -76,13 +79,13 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
     const need = withAncestors(file ? file.folder : (filter as { path: string }).path).filter((p) => !expanded.has(p))
     if (need.length) setPrefs({ expanded: [...prefs.expanded, ...need] })
     pending.current = file ? [target, `fav:${noteId}`] : [target]
-  }, [target, tree, ix, noteId, filter, expanded, prefs.expanded, setPrefs])
+  }, [revealRev, target, tree, ix, noteId, filter, expanded, prefs.expanded, setPrefs])
   // Rola depois que as pastas abertas já viraram linhas.
   useEffect(() => {
     if (!pending.current || !rows.some((r) => r.key === pending.current![0])) return
     files.current?.reveal(pending.current)
     pending.current = null
-  }, [rows, target])
+  }, [rows, target, revealRev])
 
   // ── ações das linhas ──
   const toggle = (row: TreeRow) => {
@@ -90,8 +93,8 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
     else if (row.kind === 'folder') setPrefs({ expanded: expanded.has(row.path) ? prefs.expanded.filter((p) => p !== row.path) : [...prefs.expanded, row.path] })
     else if (row.kind === 'tag') setPrefs({ collapsed: collapsed.has(row.key) ? prefs.collapsed.filter((x) => x !== row.key) : [...prefs.collapsed, row.key] })
   }
-  const activate = (row: TreeRow) => {
-    if (row.file) { k.openNote(row.file.id); side.closeDrawer(); return }
+  const activate = (row: TreeRow, intent?: OpenIntent) => {
+    if (row.file) { k.openNote(row.file.id, { intent }); side.closeDrawer(); return }
     if (row.kind === 'tag') { k.pickFilter({ kind: 'tag', path: row.path }, 'tags'); return }
     if (row.kind === 'folder') k.setDest(row.path)
     toggle(row)
@@ -220,7 +223,7 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
   const clear = (label: string, to: SideMode) => (
     <Button size="sm" variant="ghost" icon="left" onClick={() => k.pickFilter({ kind: 'all' }, to)}>{label}</Button>
   )
-  const openFromList = (id: string) => { k.openNote(id); side.closeDrawer() }
+  const openFromList = (id: string, intent?: OpenIntent) => { k.openNote(id, { intent }); side.closeDrawer() }
   const waiting = !tree && (k.treeFailed ? <ErrorState onRetry={k.retryTree} /> : <LoadingState variant="row" count={6} />)
   const total = tree?.counts.all ?? 0
   const pane = (id: SideMode) => ({ className: 'kr-x-pane', 'data-on': mode === id ? '' : undefined, inert: mode !== id || menuOpen, id: `kr-x-${id}`, role: 'tabpanel', 'aria-label': MODES.find((m) => m.id === id)!.label })

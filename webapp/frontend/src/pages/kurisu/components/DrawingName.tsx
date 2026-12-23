@@ -20,6 +20,7 @@ export function DrawingName({ noteId, name }: { noteId: string; name: string }) 
       const r = await k.restructure(() => kurisuApi.rename(noteId, next))
       setDraft(null)
       setError('')
+      k.tabActions.edit(noteId)
       toastUndo(k, `Renomeado para “${next}”`, [r.undo_id])
     } catch (e) {
       // O que foi digitado continua no campo.

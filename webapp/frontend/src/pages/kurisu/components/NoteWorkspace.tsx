@@ -115,7 +115,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const showText = useCallback((n: Note) => {
     if (isDrawingNote(n.body_md)) { kRef.current.deck.replace(n.id, n.body_md); setSeen({ id: n.id, text: n.body_md }) }
     else if (editorRef.current) { editorRef.current.replaceText(n.body_md); setSeen({ id: n.id, text: n.body_md }) }
-    else sessions.editor.states.delete(n.id)
+    else sessions.forNote(n.id).editor.states.delete(n.id)
   }, [sessions])
   // Estado do carregamento da nota atual.
   const [load, setLoad] = useState<'loading' | 'ok' | 'error' | 'missing'>('loading')
@@ -169,10 +169,10 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   loadedNoteFolder.current = note?.folder ?? ''
   /** Link com `#seção` para outra nota: rola até a seção assim que ela abrir. */
   // Salto pendente para uma seção específica após abrir outra nota.
-  const pendingJump = useRef<{ id: string; heading: string } | null>(null)
+  const pendingJump = sessions.jump
 
   // ── propriedades ─────────────────────────────────────────────────────────────────────────────────────────────
-  const { properties } = sessions
+  const { properties, editor } = sessions.forNote(noteId)
   const readPanel = useCallback(() => {
     const id = loadedId.current
     const text = textNow()
@@ -210,6 +210,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     const mark: PropertyMark = {}
     const inDrawing = isDrawingNote(expected)
     const revert = inDrawing ? editDrawingHeader(expected, edits, mark) : properties.edit(noteId, expected, edits)
+    k.tabActions.edit(noteId)
     readPanel()
     // Vai ao servidor já, com a marca: é o registro de lá que mantém o Desfazer depois de recarregar a página.
     const { saver } = kRef.current
@@ -332,7 +333,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Quem reorganiza pela árvore (mover, renomear, desfazer) usa isto: grava o rascunho antes e, depois, a nota aberta
   // mostra o que o servidor reescreveu (nome, pasta, estrela, links). O que foi digitado no meio tempo nunca é trocado.
-  const { openNoteRef } = k
+  const { openNotes } = k
   useEffect(() => {
     const handle: OpenNoteHandle = {
       id: () => loadedId.current,
@@ -351,9 +352,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
         setConnKey((c) => c + 1)
       },
     }
-    openNoteRef.current = handle
-    return () => { if (openNoteRef.current === handle) openNoteRef.current = null }
-  }, [openNoteRef, send, adopt])
+    openNotes.set(noteId, handle)
+    return () => { if (openNotes.get(noteId) === handle) openNotes.delete(noteId) }
+  }, [openNotes, noteId, send, adopt])
 
   // Fechar a aba, trocar de app ou esconder a página também grava.
   useEffect(() => {
@@ -510,7 +511,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     pendingJump.current = null
     const t = setTimeout(() => jumpToHeading(j.heading), 0)
     return () => clearTimeout(t)
-  }, [load, note, jumpToHeading])
+  }, [load, note, jumpToHeading, k.route.noteId, pendingJump])
 
   // ── ações ────────────────────────────────────────────────────────────────────────────────────────────────────
   // Enquanto o usuário digita, a tela esmaece a barra (data-typing); o timer a traz de volta 1,6 s depois da última tecla.
@@ -519,6 +520,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const rootRef = useRef<HTMLDivElement>(null)
   // A cada tecla: marca "salvando" e liga o modo de digitação.
   const onType = useCallback(() => {
+    if (loadedId.current) kRef.current.tabActions.edit(loadedId.current)
     setStatus('dirty')
     const el = rootRef.current
     if (!el) return
@@ -530,6 +532,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // O editor avisa (com debounce de 900 ms) que o texto mudou: manda para a gravação automática e atualiza o sumário.
   const onChange = useCallback((id: string, text: string) => {
+    if (kRef.current.saver.isDirty(id, text)) kRef.current.tabActions.edit(id)
     void kRef.current.saver.submit(id, text)
     if (id === loadedId.current) { setStatus(kRef.current.saver.status(id), id); setOutline(outlineOf(text)); readPanel() }
   }, [setStatus, readPanel])
@@ -581,6 +584,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     if (k.saver.status(note.id) !== 'saved') throw new Error(NOT_SAVED)
     const hash = k.saver.hashOf(note.id) ?? note.content_hash
     const r = await kurisuApi.restoreVersion(note.id, versionId, hash)
+    k.tabActions.edit(r.note.id)
     adopt(r.note)
     setNote(r.note)
     setWords(r.note.words)
@@ -629,6 +633,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Aceitou a sugestão da IA: o servidor devolve a nota alterada e quem a mostra passa a ver o texto novo.
   const onAiApplied = (n: Note) => {
+    k.tabActions.edit(n.id)
     if (loadedId.current === n.id) {
       adopt(n)
       setNote(n)
@@ -636,7 +641,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     } else if (k.saver.adopt(n.id, n.body_md, n.content_hash, sessions.text(n.id)) === 'replace') {
       // A nota ficou em outra aba: ela reabre com o texto novo.
       seeNote(n)
-      sessions.editor.states.delete(n.id)
+      sessions.forNote(n.id).editor.states.delete(n.id)
       if (isDrawingNote(n.body_md)) deck.replace(n.id, n.body_md)
     }
     setConnKey((c) => c + 1)
@@ -650,6 +655,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
 
   // Depois de ligar: o servidor reescreveu o texto/metadados da nota; sincroniza editor, contagem e painel de conexões.
   const onLinked = (n: Note, message: string, undoId?: number | null) => {
+    k.tabActions.edit(n.id)
     adopt(n)
     setNote(n)
     setWords(n.words)
@@ -817,7 +823,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
               <section className="kr-drawing-card" aria-label="Desenho">
                 <header>
                   <b>Desenho livre</b>
-                  <IconButton icon="zen" size={16} label="Desenho em tela cheia" onClick={() => deck.setFull(true)} />
+                  <IconButton icon="zen" size={16} label="Desenho em tela cheia" onClick={() => deck.setFull(true, noteId)} />
                 </header>
                 <div ref={setSlot} className="kr-drawing" />
               </section>
@@ -825,7 +831,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
             <NoteEditor
               ref={editorRef}
               noteId={note.id}
-              session={sessions.editor}
+              key={"editor-" + note.id} session={editor}
               initialText={k.saver.textOf(note.id) ?? note.body_md}
               onChange={onChange}
               onType={onType}
@@ -833,7 +839,16 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
               data={data}
               preview={preview}
               cards={cards}
-              onAttach={sendAttachment}
+              onAttach={async file => {
+                const counts = sessions.attaching
+                counts.set(noteId, (counts.get(noteId) ?? 0) + 1)
+                try { return await sendAttachment(file) }
+                finally {
+                  const left = (counts.get(noteId) ?? 1) - 1
+                  if (left) counts.set(noteId, left)
+                  else counts.delete(noteId)
+                }
+              }}
               tooltipParent={tooltipParent}
               setup={properties.setup}
               debounceMs={900}
