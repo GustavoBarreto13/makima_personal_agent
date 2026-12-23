@@ -60,7 +60,30 @@ def test_arquivo_traz_so_os_metadados_do_explorador(banco):
     n = _nota("Limites", "Faculdade/Cálculo")
     T.update_note(n["id"], pinned=True)
     assert T.get_tree(include_files=True)["files"] == [
-        {"id": n["id"], "folder": "Faculdade/Cálculo", "path": "Faculdade/Cálculo/Limites.md", "title": "Limites", "pinned": True}]
+        {"id": n["id"], "folder": "Faculdade/Cálculo", "path": "Faculdade/Cálculo/Limites.md", "title": "Limites", "pinned": True, "kind": "text"}]
+
+
+# Cada linha: texto da nota → editor que o frontend abre (``isDrawingNote``, depois ``frontmatter.tipo``).
+@pytest.mark.parametrize("corpo, tipo", [
+    ("", "text"),
+    ("# Só texto\n\ntipo: desenho\n", "text"),
+    ("---\ntipo: desenho\n---\n# D\n", "drawing"),
+    ("--- \r\ntipo:desenho  \r\n---\r\n", "drawing"),
+    ("---\nexcalidraw-plugin: parsed\ntipo: desenho\n---\n", "drawing"),
+    ("---\nextra:\n  tipo: desenho\n---\n", "drawing"),
+    ("---\ntipo: desenho\n# sem fechamento\n", "text"),
+    ("---\ntipo: texto\n---\n\ntipo: desenho\n\n---\n", "text"),
+    ('---\ntipo: "desenho"\n---\n', "text"),
+    ("---\ntipo: desenhos\n---\n", "text"),
+    ("---\ntipo: codigo\nlinguagem: python\n---\n# C\n", "code"),
+    ('---\ntipo: "codigo"\n---\n', "code"),
+    ("# C\n\n```python\nx = 1\n```\n", "text"),
+])
+def test_tipo_segue_a_regra_do_editor_do_frontend(banco, corpo, tipo):
+    n = _nota("Nota")
+    r = T.update_note(n["id"], body_md=corpo, base_hash=n["content_hash"])
+    assert r["status"] == "ok", r
+    assert [f["kind"] for f in T.get_tree(include_files=True)["files"]] == [tipo]
 
 
 def test_sem_a_opcao_a_resposta_antiga_nao_muda(banco):
@@ -123,4 +146,6 @@ def test_numero_de_consultas_nao_cresce_com_arquivos_nem_com_a_opcao(banco, monk
     vazio = medir()
     _semear(600)
     assert medir(include_files=True) == medir() == vazio
-    assert not [s for s in consultas if "body_md" in s or "preview" in s]
+    # O texto só é lido dentro do banco para decidir o tipo: nunca volta como coluna (ver o SEGREDO acima).
+    medir(include_files=True)
+    assert not [s for s in consultas if "preview" in s or "SELECT *" in s]

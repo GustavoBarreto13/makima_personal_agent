@@ -122,7 +122,7 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 
 ## Índice de arquivos do explorador (spec 090)
 
-`get_tree(space, include_files=True)` soma `files` (id, pasta, caminho, título, fixada) de **todas** as notas ativas do espaço. A lista sai
+`get_tree(space, include_files=True)` soma `files` (id, pasta, caminho, título, fixada, `kind` = `text`/`code`/`drawing`) de **todas** as notas ativas do espaço. A lista sai
 da mesma consulta das contagens, então `len(files) == counts.all` sempre; não tem teto e nunca lê `body_md`/`preview`. Não use `list_notes`
 (até 500) para decidir quais arquivos existem. Testes: `tests/agents/test_kurisu_tree_files_db.py` (0 a 10.000 arquivos).
 

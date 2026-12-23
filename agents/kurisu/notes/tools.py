@@ -796,6 +796,28 @@ def prune_versions() -> dict:
 # ── pastas e árvore ──────────────────────────────────────────────────────────────────────────────────────────
 
 
+# Consulta do explorador. A coluna `kind` diz qual editor o frontend abre e precisa seguir a MESMA regra dele:
+# 1º desenho: linha `tipo: desenho` dentro do bloco `---` do topo, lida do texto cru (espelho de `isDrawingNote`, em
+#    lib/excalidrawMd.ts — por isso `tipo: "desenho"`, com aspas, não conta);
+# 2º código: `tipo` igual a `codigo` nas propriedades já guardadas (coluna `frontmatter`);
+# 3º o resto é texto.
+# O texto é examinado dentro do banco: o corpo da nota nunca sai dele.
+_FILES_SQL = r"""
+SELECT n.id, n.folder, n.path, n.title, n.pinned,
+       CASE WHEN position(E'\n---' IN h.rest) > 0
+                 AND split_part(h.rest, E'\n---', 1) ~ '(^|\n)\s*tipo:\s*desenho\s*(\n|$)' THEN 'drawing'
+            WHEN n.frontmatter ->> 'tipo' = 'codigo' THEN 'code'
+            ELSE 'text'
+       END AS kind
+  FROM kurisu_notes n
+ -- `rest` = o texto depois da linha `---` de abertura; nulo quando a nota não começa com ela.
+ CROSS JOIN LATERAL (SELECT CASE WHEN n.body_md ~ '^---[ \t]*\r?\n'
+                                 THEN regexp_replace(n.body_md, '^---[ \t]*\r?\n', '') END AS rest) h
+ WHERE n.deleted_at IS NULL
+ ORDER BY lower(n.path)
+"""
+
+
 def get_tree(space: str | None = None, include_files: bool = False) -> dict:
     """Árvore de pastas e de tags, com contagem de notas, e os totais (todas, sem tag, lixeira).
 
@@ -805,7 +827,8 @@ def get_tree(space: str | None = None, include_files: bool = False) -> dict:
     Args:
         space: ``personal``/``work``; ``all`` ou vazio = sem filtro.
         include_files: Somar ``files``, a lista plana de TODOS os arquivos visíveis (spec 090, o explorador). Não tem
-            teto, e o tamanho é sempre igual a ``counts.all``. Traz só metadados: nunca o texto nem a prévia.
+            teto, e o tamanho é sempre igual a ``counts.all``. Traz só metadados (e ``kind``: ``text``, ``code`` ou
+            ``drawing``): nunca o texto nem a prévia.
 
     Returns:
         ``{"status", "folders", "tags", "counts"}`` e, com ``include_files``, ``files`` em ordem de caminho.
@@ -815,8 +838,7 @@ def get_tree(space: str | None = None, include_files: bool = False) -> dict:
         wanted = rules.clean_space(space)
         # A mesma consulta serve à contagem e à lista de arquivos: assim as duas nunca discordam. Quem não pediu os
         # arquivos continua lendo só as duas colunas de antes.
-        cur.execute("SELECT id, folder, path, title, pinned FROM kurisu_notes WHERE deleted_at IS NULL ORDER BY lower(path)"
-                    if include_files else "SELECT id, folder FROM kurisu_notes WHERE deleted_at IS NULL")
+        cur.execute(_FILES_SQL if include_files else "SELECT id, folder FROM kurisu_notes WHERE deleted_at IS NULL")
         rows = cur.fetchall()
         # Filtro de espaço Trabalho/Pessoal: a nota herda o espaço da pasta (ver rules.effective_space).
         if wanted:

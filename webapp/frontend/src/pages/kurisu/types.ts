@@ -108,7 +108,10 @@ export type UndoResult =
   | { status: 'conflict'; message: string; blocked_by: { id: number; label: string }[] }
 
 /** Um arquivo no explorador: só o que a árvore desenha (sem texto nem prévia). `folder: ''` = raiz. */
-export type ExplorerFile = Pick<NoteSummary, 'id' | 'folder' | 'path' | 'title' | 'pinned'>
+export type ExplorerFile = Pick<NoteSummary, 'id' | 'folder' | 'path' | 'title' | 'pinned'> & {
+  /** Qual editor abre o arquivo, decidido no servidor pela mesma regra da tela. Falta no servidor antigo. */
+  kind?: 'text' | 'code' | 'drawing'
+}
 
 /** `GET /tree?include_files=true`. `files` falta quando o servidor ainda é o antigo: aí a tela mantém a navegação
  *  anterior em vez de mostrar um explorador vazio a quem tem notas. */
