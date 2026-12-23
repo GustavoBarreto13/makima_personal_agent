@@ -54,7 +54,7 @@ O gate completo (`makima-check affected --since origin/master`) foi rodado pelo 
 
 Das revisões e fases:
 
-- Integridade do frontend: aprovada na terceira rodada (`reviews/090-integridade-front-3.md`), com 58 testes e API simulada, sem banco real.
+- Integridade do frontend: aprovada na terceira rodada (`pareceres/090-integridade-front-3.md`), com 58 testes e API simulada, sem banco real.
 - YAML: 3.000 documentos gerados; as 9 falhas achadas foram corrigidas no commit `c03fd048`.
 - Volume: 10.036 notas em banco descartável; primeira árvore em 1,7 s, busca em 329 ms.
 - Larguras de 320 a 1920 px, claro e escuro, sem rolagem lateral.
@@ -63,7 +63,7 @@ Das revisões e fases:
 
 - `npm run audit:design`: passou no fechamento (lint, tokens, contraste AA e manifesto).
 - `impeccable detect` (na primeira revisão): 4 avisos, nenhum bloqueante (fonte Inter, curva com salto, 2 bordas laterais).
-- Revisão visual final: pediu ajustes só porque o build quebrava ([reviews/090-frontend-2.md](../../../reviews/090-frontend-2.md)). O build passa agora. Não houve nova rodada visual depois das últimas correções de integridade.
+- Revisão visual final: pediu ajustes só porque o build quebrava ([pareceres/090-frontend-2.md](pareceres/090-frontend-2.md)). O build passa agora. Não houve nova rodada visual depois das últimas correções de integridade.
 
 ## 6. Diferenças visuais que continuam
 

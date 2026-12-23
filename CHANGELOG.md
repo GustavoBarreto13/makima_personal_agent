@@ -12,6 +12,16 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Changed
+- **Caderno da Kurisu redesenhado (spec 090):** árvore única de pastas e arquivos (com Busca e Tags) no lugar da coluna de lista, várias notas em abas que guardam cursor, rolagem e histórico, superfície contínua de escrita com novo padrão de entrelinha 1,5 (preferências já gravadas são mantidas), propriedades editáveis acima do texto sem reescrever o YAML, e painel direito com Sumário, Conexões e Kurisu. Desenhos ganham nome editável e abrem também os compactados pelo plugin Excalidraw.
+- **`makima-check affected`** confere os tipos (`tsc -b`) quando há TypeScript alterado.
+
+### Added
+- **Desfazer na organização do Caderno (spec 090):** criar, renomear, mover, fixar, lixeira, pastas, ordem, espaço, linkar, aceitar IA, restaurar versão, ligar a item e editar propriedade continuam desfazíveis depois de recarregar (30 dias). Tabelas novas `kurisu_undo`/`kurisu_undo_texts` (schema v13, sem migração de dados).
+
+### Fixed
+- **Caderno — integridade:** envio atrasado de texto ou desenho antigo vira cópia em vez de sobrescrever; imagem de desenho que não subiu não se perde; corrigidas falhas na edição de frontmatter.
+
+### Changed
 - **Flashcards — uma tela só de cards, no modelo do navegador do Anki:** "Cards" do baralho e "Buscar cards" viram a mesma tela, com filtros em árvore, tabela de colunas à escolha, card aberto ao lado em tela larga, termos `card:` e `note:` e **Mover → Novo subbaralho** com Desfazer. Reimportar com "Atualizar" recupera a data de criação original do Anki. Substitui a lista por baralho citada abaixo.
 - **Rotas limpas por nome do agente:** `/nami`, `/kaguya`, `/frieren`, `/akane`, `/marin`, `/mai`, `/komi`, `/violet`, `/yato`, `/kurisu`, `/futaba`, `/maomao` e `/avisos`, sem `#hash`, via `useShellRoute`. Mai e Yato ganharam URLs reais; rotas e `#hash` antigos redirecionam sozinhos e `makima://` vira barra limpa.
 - **Domínio `makima.gusstavo42-labs.com`:** passa a ser o endereço oficial (OAuth, `WEBAPP_PUBLIC_URL`, `.env.android`); o host anterior segue ativo só para APKs já instalados durante a migração.

@@ -85,7 +85,7 @@ Painel em `makima.gusstavo42-labs.com`, com login Google restrito ao e-mail do G
 | `/` | **Hub**: painel Hoje, captura universal, aba Conversar (Hermes) e grade de agentes |
 | `/nami` | Início ("livre pra gastar"), lançamentos, cartões e faturas, recorrentes, resumo do ano, contas, empréstimos, orçamentos, lista de compras |
 | `/kaguya` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
-| `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo interativo de notas e tags, **blocos de código com cor e editor em tela cheia, diagramas Mermaid, fórmulas e notas de desenho (Excalidraw)** |
+| `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo interativo de notas e tags, **blocos de código com cor e editor em tela cheia, diagramas Mermaid, fórmulas e notas de desenho (Excalidraw)**; árvore de arquivos, abas, propriedades editáveis, painel de Sumário/Conexões/Kurisu e Desfazer na organização |
 | `/kurisu/cards` | Flashcards (no lugar do Anki): estudo com FSRS-6, inclusive sem internet, editor com áudio e oclusão de imagem, modelos, baralhos filtrados, navegador com ações em massa, importação/exportação `.apkg`/`.colpkg`, propostas da Kurisu para aprovar e estatísticas sem sequências |
 | `/frieren` · `/akane` · `/marin` · `/mai` | Catálogos de livros, filmes, animes e séries, cada um com diário, listas e estatísticas |
 | `/futaba` | Futaba · Catálogo de jogos, sessões, backlog, listas, lançamentos e estatísticas |

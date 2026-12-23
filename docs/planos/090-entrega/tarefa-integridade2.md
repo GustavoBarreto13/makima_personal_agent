@@ -1,0 +1,2 @@
+# Re-revisão de integridade (somente leitura)
+Confira `git diff cbd9492a HEAD -- webapp/frontend/src webapp/backend agents` (correção a6b8264e e ajustes d1430d6c, 6d2bdf1f, 676fab45, bee16886) contra reviews/090-integridade-front.md e procure regressão de perda/sobrescrita (NoteSaver, desfazer de propriedade properties=true, desenho no quadro). Sem servidor de teste (outro usa), sem commit. reviews/090-integridade-front-2.md. Avise maestri ask "Claude" resumo curto.

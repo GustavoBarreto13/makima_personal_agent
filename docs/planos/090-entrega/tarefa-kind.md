@@ -1,0 +1,2 @@
+# Backend: tipo da nota na árvore
+Em GET /api/kurisu/tree?include_files=true, cada item de `files` precisa dizer o tipo (texto/código/desenho), pela MESMA regra que o frontend usa hoje para decidir o editor (procure), sem consultar corpo por item (uma query). Atualize tipos em types.ts (ExplorerFile), testes, API.md. Toque só em backend + types.ts/kurisuApi.ts. O frontend está sendo editado por outro agente: commit só dos seus arquivos. Avise maestri ask "Claude" com o nome do campo.

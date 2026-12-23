@@ -1,0 +1,3 @@
+# Correções de integridade (prioridade máxima: nenhuma perda de dado)
+Relatório: reviews/090-integridade-front.md (3 sobrescritas críticas de desenho: reabrir, flush com conflito, upload tardio; YAML inválido enviado à cópia). Reproduza cada uma com teste que falha, corrija na causa (uma fila de gravação por ID com controle de versão, como implementacao.md §3.2), leia o relatório inteiro e trate todos os achados. Depois procure o mesmo padrão em outros caminhos (desenho, propriedades, código ampliado, anexos).
+Outro agente (Prisma) usa o servidor de teste: não derrube. vitest --changed, tsc, guardrails, commit local. Avise maestri ask "Claude".
