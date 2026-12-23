@@ -12,6 +12,7 @@ import os
 import threading
 from contextlib import contextmanager
 
+import psycopg2.errors
 import pytest
 
 from agents.kurisu.notes import ai, schema, tools as T, tools_links as L, undo as U
@@ -700,3 +701,86 @@ def test_nota_que_cita_varias_da_pasta_tem_todos_os_links_reescritos_numa_versao
     with T._cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM kurisu_note_versions WHERE note_id = %s", (fora["id"],))
         assert cur.fetchone()["n"] == 1
+
+
+# ── revisão 090-3: destino que já existia, nomes repetidos e deadlock ───────────────────────────────────────
+
+@pytest.mark.parametrize("cadastrado", [False, True])
+def test_mover_pasta_para_destino_que_ja_existia_nao_deixa_o_espaco_la(banco, cadastrado):
+    _nota("x", "C")
+    _ok(T.create_folder("D")) if cadastrado else _nota("y", "D")
+    _ok(T.set_folder_space("C", "work"))
+    _ida_e_volta(lambda: T.rename_folder("C", "D", undo=True))
+
+
+def test_mover_pasta_com_subpasta_de_destino_ja_existente_volta_os_espacos(banco):
+    _nota("x", "C/Sub")
+    _nota("y", "D/Sub")
+    _ok(T.set_folder_space("C", "work"))
+    _ok(T.set_folder_space("C/Sub", "personal"))
+    _ida_e_volta(lambda: T.rename_folder("C", "D", undo=True))
+
+
+@pytest.mark.parametrize("destino", ["D", "Outra/D"])
+def test_desfazer_mover_pasta_nao_reescreve_texto_que_a_ida_nao_mudou(banco, destino):
+    # z é criada antes dos dois "w": o índice guarda z → w da raiz, mesmo depois de surgir A/w, mais perto.
+    z = _nota("z", "A", "# z\n\nver [[w]]")
+    _nota("w", "", "# w")
+    _nota("w", "A", "# w")
+    texto = _ler(z)["body_md"]
+    r = _ok(T.rename_folder("A", destino, undo=True))
+    assert _ler(z)["body_md"] == texto
+    r = _ok(U.undo([r["undo_id"]]))
+    assert _ler(z)["body_md"] == texto
+    r = _ok(U.undo(r["redo_ids"]))           # refazer
+    assert _ler(z)["body_md"] == texto
+    _ok(U.undo(r["redo_ids"]))
+    assert _ler(z)["body_md"] == texto
+
+
+def test_ida_e_volta_juntando_em_pasta_existente_com_nomes_repetidos(banco):
+    _nota("w", "B", "# w")
+    _nota("w", "A", "# w")
+    _nota("z", "A", "# z\n\nver [[w]] e [[A/w|este]] e [[B/w]]")
+    _nota("outra", "D", "# outra\n\nver [[w]]")
+    _ok(T.set_folder_space("A", "work"))
+    _ida_e_volta(lambda: T.rename_folder("A", "D", undo=True))
+
+
+def test_desfazer_mover_pasta_ainda_refaz_link_escrito_depois_da_acao(banco):
+    z = _nota("z", "", "# z")
+    _nota("w", "A", "# w")
+    r = _ok(T.rename_folder("A", "D", undo=True))
+    _ok(T.update_note(z["id"], body_md="# z\n\n[[D/w]]", base_hash=_ler(z)["content_hash"]))
+    _ok(U.undo([r["undo_id"]]))
+    assert _ler(z)["body_md"] == "# z\n\n[[A/w]]"
+
+
+def _falha_por_deadlock(monkeypatch, nome, vezes):
+    """Fazer a função ``nome`` das tools ser escolhida como vítima de deadlock nas primeiras ``vezes`` chamadas."""
+    original, chamadas = getattr(T, nome), []
+
+    def falha(*args, **kwargs):
+        chamadas.append(1)
+        if len(chamadas) <= vezes:
+            raise psycopg2.errors.DeadlockDetected("teste")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(T, nome, falha)
+
+
+def test_mover_pasta_e_salvar_nota_tentam_de_novo_no_deadlock(banco, monkeypatch):
+    n = _nota("x", "C")
+    _falha_por_deadlock(monkeypatch, "_refresh_links", 1)
+    _ok(T.rename_folder("C", "D", undo=True))
+    _falha_por_deadlock(monkeypatch, "_index", 1)
+    _ok(T.update_note(n["id"], body_md="# x\n\nnovo", base_hash=_ler(n)["content_hash"]))
+    assert _ler(n)["path"] == "D/x.md" and _ler(n)["body_md"] == "# x\n\nnovo"
+
+
+def test_deadlock_que_insiste_vira_mensagem_e_nada_muda(banco, monkeypatch):
+    _nota("x", "C")
+    antes = _retrato()
+    _falha_por_deadlock(monkeypatch, "_refresh_links", 99)
+    r = T.rename_folder("C", "D", undo=True)
+    assert r["status"] == "error" and "de novo" in r["message"] and _retrato() == antes

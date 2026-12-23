@@ -21,14 +21,16 @@ Usage:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
 import uuid
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
+import psycopg2.errors
 import psycopg2.extras
 
 from agents.db import get_conn
@@ -40,6 +42,7 @@ logger = logging.getLogger(__name__)
 # Teto de caracteres por nota (protege banco e editor de colar arquivos gigantes).
 MAX_BODY = 1_000_000
 _INDEX_BATCH = 200   # notas por comando nas gravações em lote (cada linha leva o texto inteiro)
+_DEADLOCK_TRIES = 3  # o banco escolhe uma vítima quando duas transações se cruzam: tentar de novo resolve
 # Colunas das listagens: tudo menos o texto inteiro (`body_md`), para a lista ser leve.
 _LIST_COLS = ("n.id, n.path, n.folder, n.title, n.preview, n.pinned, n.word_count, n.created_at, n.updated_at, "
               "n.content_hash, n.git_path, n.git_synced_hash")
@@ -56,6 +59,22 @@ def _cursor() -> Iterator[Any]:
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             yield cur
+
+
+def _retry_deadlock(action: Callable[..., dict]) -> Callable[..., dict]:
+    """Repetir a ação quando o banco a escolhe como vítima de um deadlock (duas gravações que se cruzaram).
+
+    A transação inteira já foi desfeita pelo banco, então repetir não duplica nada.
+    """
+    @functools.wraps(action)
+    def wrapper(*args: Any, **kwargs: Any) -> dict:
+        for _ in range(_DEADLOCK_TRIES):
+            try:
+                return action(*args, **kwargs)
+            except psycopg2.errors.DeadlockDetected:
+                logger.warning("%s: deadlock no Caderno, tentando de novo.", action.__name__)
+        return _err("O Caderno estava salvando outra coisa, então nada mudou. Tente de novo.")
+    return wrapper
 
 
 def _err(message: str) -> dict:
@@ -462,6 +481,7 @@ def _properties_label(name: str, old: str, new: str) -> str:
     return f"{verb} “{key}” em “{name}”"
 
 
+@_retry_deadlock
 def update_note(note_id: str, body_md: str | None = None, base_hash: str | None = None, title: str | None = None,
                 pinned: bool | None = None, source: str = "web", undo: bool = False, undo_text: tuple[str, str] | None = None,
                 properties: bool = False) -> dict:
@@ -634,6 +654,7 @@ def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follo
         # os links da própria nota (nome só, mesma pasta) podem resolver diferente na pasta nova
         cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (row["id"],))  # depois da reescrita: ela pode citar a si mesma
         links.write_links(cur, [(row["id"], cur.fetchone()["body_md"], paths.folder_of(new_path))])
+        _remember_untouched(cur, rec, {row["id"]: new_path})
     return out
 
 
@@ -654,6 +675,18 @@ def _refresh_links(cur, moved: dict[str, str]) -> None:
     """Refazer os links DAS notas que mudaram de lugar (``{id: caminho}``): por nome, o alvo depende da pasta da origem."""
     cur.execute("SELECT id, body_md FROM kurisu_notes WHERE id = ANY(%s)", (list(moved),))
     links.write_links(cur, [(r["id"], r["body_md"], paths.folder_of(moved[r["id"]])) for r in cur.fetchall()])
+
+
+def _remember_untouched(cur, rec: journal.Recorder | None, moved: dict[str, str]) -> None:
+    """Anotar quem aponta para as notas movidas e NÃO teve o texto reescrito (chamar depois de refazer os links).
+
+    Na volta exata essas notas ficam como estão: um ``[[nome]]`` repetido entre pastas ganharia o caminho à toa.
+    """
+    if rec is None or not moved:
+        return
+    ids = set(links.inbound_targets(cur, list(moved))) - set(rec.rewrites)
+    cur.execute("SELECT id, content_hash FROM kurisu_notes WHERE id = ANY(%s)", (sorted(ids),))
+    rec.extra("untouched", {r["id"]: r["content_hash"] for r in cur.fetchall()})
 
 
 def _rewrite_inbound(cur, moved: dict[str, str], now: datetime, log: dict[str, dict] | None = None,
@@ -972,6 +1005,7 @@ def _notes_in_folder(cur, path: str) -> list[dict]:
     return cur.fetchall()
 
 
+@_retry_deadlock
 def rename_folder(path: str, new_path: str, undo: bool = False) -> dict:
     """Renomear ou mover uma pasta: todas as notas dentro (e subpastas) mudam de caminho numa transação."""
     path = "/".join(paths.split_path(path or ""))
@@ -1001,11 +1035,18 @@ def rename_folder(path: str, new_path: str, undo: bool = False) -> dict:
             clash = cur.fetchone()
             if clash:
                 return _err("Já existe uma nota com o mesmo nome na pasta de destino.")
+        if rec:
+            # Destinos que já existiam: o Desfazer tira deles o espaço que veio junto com a pasta movida.
+            cur.execute("SELECT path FROM kurisu_folder_prefs WHERE space IS NOT NULL AND (path = %s OR left(path, %s) = %s)",
+                        (path, len(path) + 1, path + "/"))
+            targets = [new_path + r["path"][len(path):] for r in cur.fetchall()]
+            rec.extra("existed", [p for p in targets if _folder_exists(cur, p)])
         now = rules.now_utc()
         _set_paths(cur, plan, now)
         # Só depois de TODAS terem o caminho novo: os links se resolvem contra o estado final.
         rewritten_links, rewritten_notes = _rewrite_inbound(cur, dict(plan), now, log=rec.rewrites if rec else None)
         _refresh_links(cur, dict(plan))
+        _remember_untouched(cur, rec, dict(plan))
         cur.execute("SELECT path FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
         listed = [r["path"] for r in cur.fetchall()]
         # Apaga todas antes de inserir: em A/B → A, a subpasta A/B/B vira A/B e não pode ser levada junto com a antiga.

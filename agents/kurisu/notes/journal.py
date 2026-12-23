@@ -82,6 +82,8 @@ def _diff(before: dict[str, dict], after: dict[str, dict], missing: dict) -> lis
 
 # Dados que só servem para limpar rótulos (ver `forget_note`): sozinhos não são uma mudança a desfazer.
 META_KEYS = ("mention_target", "source_title", "source_note")
+# Apoio para a volta ficar exata (recalculado a cada ida e a cada volta); sozinho, não é mudança nem passa para o Refazer.
+HELPER_KEYS = ("existed", "untouched")
 
 
 class Recorder:
@@ -143,7 +145,7 @@ class Recorder:
         changes: dict[str, Any] = {
             "notes": _diff(self.before[0], notes, {}), "folders": _diff(self.before[1], folders, _NO_FOLDER),
             "tags": _diff(self.before[2], tags, {"position": None}), **self._extra}
-        if not any(v for k, v in changes.items() if k not in META_KEYS) and not self._texts:
+        if not any(v for k, v in changes.items() if k not in (*META_KEYS, *HELPER_KEYS)) and not self._texts:
             return None
         for item in changes["notes"]:
             if item["id"] in self._hashes:

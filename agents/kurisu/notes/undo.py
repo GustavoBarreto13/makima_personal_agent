@@ -252,6 +252,8 @@ class _Undoing:
         # Desligar do item vem ANTES do texto e religar vem DEPOIS: assim o texto que volta não é levado ao agente.
         if entity and not entity["link"]:
             self.cur.execute("DELETE FROM kurisu_note_entities WHERE note_id = %s", (entity["note_id"],))
+        # Para o Refazer: quais pastas que vão ganhar espaço já existiam antes desta volta.
+        self.rec.extra("existed", [p for p, f in folders.items() if f.get("space") and T._folder_exists(self.cur, p)])  # noqa: SLF001
         self._apply_notes(notes)
         self._apply_texts(texts)
         self._apply_folders(folders)
@@ -458,9 +460,17 @@ class _Undoing:
         # Sair da lixeira só depois de todas estarem no lugar: o caminho é único apenas entre as notas vivas.
         cur.execute("UPDATE kurisu_notes SET deleted_at = NULL WHERE id = ANY(%s)", (revived,))
         restored = self._restore_rewrites() if exact else set()
-        T._rewrite_inbound(cur, final, self.now, log=self.rec.rewrites, skip=restored)  # noqa: SLF001
+        kept = self._untouched() if exact else set()
+        T._rewrite_inbound(cur, final, self.now, log=self.rec.rewrites, skip=restored | kept)  # noqa: SLF001
         T._refresh_links(cur, final)  # noqa: SLF001 — só agora: os links se resolvem contra o estado final
+        T._remember_untouched(cur, self.rec, final)  # noqa: SLF001
         links.resolve_pending(cur, [links.key_of_path(path) for path in final.values()])
+
+    def _untouched(self) -> set[str]:
+        """Notas que a ação não reescreveu e que ninguém mudou desde então: o texto delas não é tocado na volta."""
+        saved = self.changes.get("untouched", {})
+        self.cur.execute("SELECT id, content_hash FROM kurisu_notes WHERE id = ANY(%s)", (list(saved),))
+        return {r["id"] for r in self.cur.fetchall() if r["content_hash"] == saved[r["id"]]}
 
     def _restore_rewrites(self) -> set[str]:
         """Notas que tiveram links reescritos e não mudaram desde então voltam letra por letra."""
@@ -503,7 +513,8 @@ class _Undoing:
                 cur.execute("DELETE FROM kurisu_folders WHERE path = %s", (path,))
         for path, fields in plan.items():
             # A pasta renomeada ganhou nota nova: ela continua existindo e a nota não pode trocar de espaço sozinha.
-            if self.entry["kind"] == "folder_rename" and fields.get("space", "") is None and T._folder_exists(cur, path):  # noqa: SLF001
+            if (self.entry["kind"] == "folder_rename" and fields.get("space", "") is None
+                    and path not in self.changes.get("existed", []) and T._folder_exists(cur, path)):  # noqa: SLF001
                 fields = {k: v for k, v in fields.items() if k != "space"}
             for column in ("position", "space"):
                 if column in fields:

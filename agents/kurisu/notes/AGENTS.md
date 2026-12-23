@@ -138,6 +138,8 @@ da mesma consulta das contagens, então `len(files) == counts.all` sempre; não 
 - **Pasta grande = operações em lote:** `_index_many`, `_snapshot_many`, `_rewrite_inbound`, `links.write_links`/`resolve_pending` recebem todas as
   notas de uma vez, na mesma transação; o número de consultas não cresce com o de notas (`test_pasta_grande_usa_o_mesmo_numero_de_consultas`). Nunca
   volte a chamar `_index` dentro de um laço por nota movida: além de lento, a reindexação no meio soltava os links por caminho para as demais.
+- **Volta exata (revisão 090-3):** a ação guarda `existed` (pastas de destino que já existiam: o Desfazer tira delas o espaço que veio junto; só a pasta que nasceu com a ação e ganhou conteúdo o mantém) e `untouched` (`{nota: hash}` de quem aponta para as movidas e não teve o texto reescrito: se não mudou depois, a volta não toca no texto, mesmo com `[[nome]]` repetido). São `journal.HELPER_KEYS`: não contam como mudança.
+- **Deadlock:** `update_note` e `rename_folder` repetem a transação até 3 vezes (`tools._retry_deadlock`); se insistir, devolvem `status: "error"` pedindo para tentar de novo.
 
 ## Ordem e espaço da barra lateral (fatia 7a, schema v9)
 
