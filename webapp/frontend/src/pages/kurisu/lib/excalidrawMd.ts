@@ -37,16 +37,25 @@ export function emptyDrawing(): DrawingData {
   return { type: 'excalidraw', version: 2, source: 'makima', elements: [], appState: { viewBackgroundColor: 'transparent' }, files: {} }
 }
 
-/** Verdadeiro se o texto é uma nota de desenho (frontmatter `tipo: desenho`). */
+/** A mesma regra do plugin do Obsidian: a propriedade `excalidraw-plugin` existe e tem um valor verdadeiro. */
+const PLUGIN_KEY = /^(["']?)excalidraw-plugin\1[ \t]*:[ \t]+(?!(?:false|null|~|0|""|'')?[ \t]*(?:#.*)?\r?$)\S/im
+
+/** Verdadeiro se o texto é uma nota de desenho: `tipo: desenho` ou arquivo do plugin, que não escreve o `tipo`. */
 export function isDrawingNote(md: string): boolean {
   const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(md ?? '')
-  return !!m && /^\s*tipo:\s*desenho\s*$/m.test(m[1])
+  return !!m && (/^\s*tipo:\s*desenho\s*$/m.test(m[1]) || PLUGIN_KEY.test(m[1]))
 }
 
 /** Bloco do desenho no texto: a cerca de abertura, o conteúdo e a de fechamento. */
 const FENCE = /(```(?:compressed-)?json[ \t]*\r?\n)([\s\S]*?)(\r?\n```)/
-/** Onde procurar o bloco: a partir de "## Drawing", para um exemplo de JSON escrito antes não ser confundido com ele. */
-const drawingAt = (md: string) => Math.max(0, md.search(/^## Drawing[ \t]*\r?$/m))
+/** Onde começam os dados do plugin. O que a pessoa escreveu acima nunca é lido nem trocado como se fosse deles. */
+const dataAt = (md: string) => Math.max(0, md.search(/^# Excalidraw Data[ \t]*\r?$/m))
+/** Onde procurar o bloco: a partir de "## Drawing" ("# Drawing" em arquivos antigos do plugin), para um exemplo de JSON
+ * escrito antes não ser confundido com ele. */
+const drawingAt = (md: string) => {
+  const from = dataAt(md)
+  return from + Math.max(0, md.slice(from).search(/^##? Drawing[ \t]*\r?$/m))
+}
 const isCompressed = (open: string) => open.startsWith('```compressed-')
 
 /** O plugin compacta com LZString em base64 e quebra em pedaços de 256 letras separados por uma linha vazia. */
@@ -79,7 +88,7 @@ export function isUnreadableDrawing(md: string): boolean {
 
 /** Imagens do desenho guardadas como anexo: `id do arquivo → caminho` (seção "Embedded Files" do plugin). */
 export function embeddedFiles(md: string): Record<string, string> {
-  const section = /^## Embedded Files[ \t]*\r?\n([\s\S]*?)(?=^(?:%%|## Drawing|## Element Links|## Text Elements)[ \t]*\r?$)/m.exec(md ?? '')?.[1] ?? ''
+  const section = /^##? Embedded [Ff]iles[ \t]*\r?\n([\s\S]*?)(?=^(?:%%|##? Drawing|##? Element Links|##? Text Elements)[ \t]*\r?$)/m.exec((md ?? '').slice(dataAt(md ?? '')))?.[1] ?? ''
   return Object.fromEntries([...section.matchAll(/^([\w-]+):\s*\[\[([^\]|]+)/gm)].map((m) => [m[1], m[2].trim()]))
 }
 
@@ -126,16 +135,18 @@ function patchDrawing(base: string, json: string, texts: string[], embedded: Rec
   const eol = base.includes('\r\n') ? '\r\n' : '\n'
   // Funções no lugar do texto novo: um `$` do desenho não pode ser lido como comando do replace.
   const at = drawingAt(base)
-  let out = base.slice(0, at) + base.slice(at).replace(FENCE, (_m, open: string, _old: string, close: string) => open + (isCompressed(open) ? compress(json, eol) : json) + close)
+  const from = dataAt(base)
+  const written = base.slice(0, from)
+  let out = base.slice(from, at) + base.slice(at).replace(FENCE, (_m, open: string, _old: string, close: string) => open + (isCompressed(open) ? compress(json, eol) : json) + close)
   const known = embeddedFiles(base)
   const fresh = Object.fromEntries(Object.entries(embedded).filter(([id]) => !(id in known)))
   const list = [...texts, ''].join(eol) + eol
-  const END = '(?=^(?:%%|## Drawing|## Element Links|## Embedded Files)[ \\t]*\\r?$)'
-  out = out.replace(new RegExp(`(^## Text Elements[ \\t]*\\r?\\n)[\\s\\S]*?${END}`, 'm'), (_m, head: string) => head + (texts.length ? list : eol + eol))
-  if (!Object.keys(fresh).length) return out
+  const END = '(?=^(?:%%|##? Drawing|##? Element Links|##? Embedded [Ff]iles)[ \\t]*\\r?$)'
+  out = out.replace(new RegExp(`(^##? Text Elements[ \\t]*\\r?\\n)[\\s\\S]*?${END}`, 'm'), (_m, head: string) => head + (texts.length ? list : eol + eol))
+  if (!Object.keys(fresh).length) return written + out
   const rows = Object.entries(fresh).map(([id, path]) => `${id}: [[${path}]]${eol}`).join('')
-  if (/^## Embedded Files[ \t]*\r?$/m.test(out)) return out.replace(/^## Embedded Files[ \t]*\r?\n/m, (head) => head + rows)
-  return out.replace(/^(?=(?:%%[ \t]*\r?\n)?## Drawing[ \t]*\r?$)/m, () => `## Embedded Files${eol}${rows}${eol}`)
+  if (/^##? Embedded [Ff]iles[ \t]*\r?$/m.test(out)) return written + out.replace(/^##? Embedded [Ff]iles[ \t]*\r?\n/m, (head) => head + rows)
+  return written + out.replace(/^(?=(?:%%[ \t]*\r?\n)?##? Drawing[ \t]*\r?$)/m, () => `## Embedded Files${eol}${rows}${eol}`)
 }
 
 /** Palavras que a pessoa lê num desenho: os textos dele e o que estiver escrito acima dos dados. */

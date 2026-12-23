@@ -108,6 +108,23 @@ describe('Desenhos do Caderno', () => {
     expect(copies).toEqual([])
   }, 15000)
 
+  it('arquivo do plugin sem `tipo: desenho` abre no canvas e, só de olhar, não é gravado', async () => {
+    const body = drawing('P').replace('tipo: desenho\n', '')
+    server.set('d', make('d', 'Desenho', body))
+    const user = open()
+    expect((await canvas()).dataset.ids).toBe('P')
+    expect(document.querySelector('.kr-workspace .cm-editor')).toBeNull()
+    await hidePage()
+    await click(user, 'Fechar Desenho')
+    await closed()
+    expect(api.saveText).not.toHaveBeenCalled()
+    expect(server.get('d')!.body_md).toBe(body)
+    await click(user, 'Reabrir aba fechada')
+    await click(user, 'traço A')
+    await saved('P A')
+    expect(server.get('d')!.body_md).not.toContain('tipo: desenho')
+  }, 15000)
+
   it('sem internet: fechar e reabrir mostra o traço que ainda está na fila do aparelho', async () => {
     api.saveText.mockResolvedValue({ queued: true })
     const user = open()

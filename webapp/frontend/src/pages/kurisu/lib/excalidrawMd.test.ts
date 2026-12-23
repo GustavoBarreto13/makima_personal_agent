@@ -43,6 +43,39 @@ describe('nota de desenho', () => {
     expect(isDrawingNote('# só texto')).toBe(false)
   })
 
+  it.each([
+    ['excalidraw-plugin: parsed', true], ['tags: [a]\nexcalidraw-plugin: raw  # do plugin', true], ['"excalidraw-plugin": parsed', true], ['tipo: desenho', true],
+    ['excalidraw-plugin:', false], ['excalidraw-plugin: false', false], ['excalidraw-plugin: # vazio', false], ['excalidraw-plugin: ""', false],
+    ['outro-excalidraw-plugin: parsed', false], ['nota: excalidraw-plugin', false],
+  ])('segue a detecção do plugin: %j → %s', (header, want) => {
+    for (const eol of ['\n', '\r\n']) expect(isDrawingNote(`---\n${header}\n---\ntexto`.replaceAll('\n', eol))).toBe(want)
+    expect(isDrawingNote(`texto\n---\n${header}\n---\n`)).toBe(false)
+  })
+
+  it('arquivo antigo do plugin (títulos com um # só) abre e troca só o desenho e os textos', () => {
+    const base = '---\nexcalidraw-plugin: parsed\n---\n\n# Text Elements\nVelho ^b2\n\n# Embedded files\nf: [[foto.png]]\n\n%%\n# Drawing\n```json\n{"type":"excalidraw","version":2,"source":"plugin","elements":[],"appState":{},"files":{}}\n```\n%%'
+    expect(embeddedFiles(base)).toEqual({ f: 'foto.png' })
+    const out = buildDrawing({ ...parseDrawing(base)!, elements: [{ id: 'b2', type: 'text', text: 'Novo' }] }, '', base, embeddedFiles(base))
+    expect(out).toContain('# Text Elements\nNovo ^b2\n\n# Embedded files\nf: [[foto.png]]')
+    expect(out).not.toContain('Velho')
+    expect(parseDrawing(out)!.elements).toHaveLength(1)
+  })
+
+  it('títulos escritos pela pessoa com o nome das seções do plugin não são tocados', () => {
+    const above = '---\ntipo: desenho\n---\n# Drawing\n\n## Text Elements\nmeu texto\n\n## Embedded Files\nx: [[meu.png]]\n'
+    const base = buildDrawing(emptyDrawing(), '', above)
+    const out = buildDrawing({ ...emptyDrawing(), elements: [{ id: 'i', type: 'image', fileId: 'abc' }, { id: 't', type: 'text', text: 'Novo' }] }, '', base, { abc: 'a.png' })
+    expect(out.startsWith(above)).toBe(true)
+    expect(embeddedFiles(out)).toEqual({ abc: 'a.png' })
+    expect(parseDrawing(out)!.elements).toHaveLength(2)
+  })
+
+  it('arquivo antigo sem lista de imagens ganha a imagem nova', () => {
+    const base = '---\nexcalidraw-plugin: parsed\n---\n# Text Elements\n%%\n# Drawing\n```json\n{"type":"excalidraw","elements":[]}\n```\n%%'
+    const out = buildDrawing({ ...emptyDrawing(), elements: [{ id: 'i', type: 'image', fileId: 'abc' }] }, '', base, { abc: 'a.png' })
+    expect(embeddedFiles(out)).toEqual({ abc: 'a.png' })
+  })
+
   it('lista os textos em texto puro', () => {
     expect(textElements(draw().elements)).toEqual(['Servidor Web ^b2'])
   })
