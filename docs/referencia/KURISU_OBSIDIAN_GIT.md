@@ -71,7 +71,9 @@ sync (o texto-base é buscado no GitHub pelo `git_blob_sha`).
 
 - Só `.md` e as imagens/PDFs de `anexos/` entram. Anexos até 5 MB vão para o repositório; os maiores ficam só no GCS.
   Uma imagem colada no Obsidian em `anexos/` vira anexo do Caderno.
-- Quebras de linha do Windows (`\r\n`) são normalizadas para `\n` ao importar.
+- Quebras de linha do Windows (`\r\n`): a nota importada fica com `\n` no Caderno, mas o arquivo mantém as quebras dele (e o BOM). Ao enviar,
+  só as linhas editadas mudam no Git. Diferença só de quebra não conta como mudança para nenhum dos lados.
+- Até 500 notas editadas sobem por ciclo; o resto vai nos seguintes. Só mover ou renomear não tem esse limite.
 - Notas de itens dos agentes (`Livros/…`, `Filmes/…`) são espelhadas como as demais; editar o texto no Obsidian atualiza também
   o campo do agente, como no Caderno (regras da fatia 3).
 

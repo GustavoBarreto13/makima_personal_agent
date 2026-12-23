@@ -40,7 +40,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field
 
-from agents.kurisu.notes import mdparse
+from agents.kurisu.notes import line_endings, mdparse
 from agents.kurisu.notes.paths import normalize
 
 # Ordem canônica das seções (usada para inserir uma seção nova no lugar certo).
@@ -443,6 +443,7 @@ def _replace_in_section(md: str, key: str, content: str) -> str:
     return _join(lines[:at], [f"## {TITLES[key]}", ""] + body, lines[at:])
 
 
+@line_endings.preserved
 def replace_section(md: str, key: str, content: str, card: bool | None = None) -> str:
     """Trocar o conteúdo de uma região da nota (o resto fica como está).
 
@@ -456,6 +457,7 @@ def replace_section(md: str, key: str, content: str, card: bool | None = None) -
     return _replace_in_section(md, key, content)
 
 
+@line_endings.preserved
 def to_cards(md: str, extra_keys: tuple[str, ...] = ()) -> str:
     """Converter no lugar as seções antigas (``## Marcações``, ``## Sessões`` e, se a ponte pede, ``## Anotações``) em
     cartões. Idempotente: quem já é cartão, ou não existe, não muda. Usada pela migração."""
@@ -527,6 +529,7 @@ def _set_session_doc(md: str, iso: str, text: str, place: str | None, year: int,
     return _join(lines[:at], [_session_heading(iso, place), ""] + _body_lines(text), lines[at:])
 
 
+@line_endings.preserved
 def set_session(md: str, iso: str, text: str, place: str | None = None, default_year: int | None = None,
                 sole: bool | None = None) -> str:
     """Escrever o texto da sessão de ``iso``: troca o corpo da subseção daquela data (mantendo o título que o usuário
@@ -545,11 +548,13 @@ def set_session(md: str, iso: str, text: str, place: str | None = None, default_
     return md if new == current else replace_section(md, "sessoes", new, card=True)
 
 
+@line_endings.preserved
 def remove_card(md: str, key: str) -> str:
     """Tirar o cartão (ou a seção) ``key`` da nota; sem ele, nada muda."""
     return _remove_region(md or "", key)
 
 
+@line_endings.preserved
 def remove_session(md: str, iso: str, default_year: int | None = None) -> str:
     """Tirar das sessões a subseção ``###`` da data ``iso`` (título e texto). Usada quando a sessão muda de dia no
     agente: o texto passa a viver na data nova e a antiga não fica com uma cópia velha. Sem a data, nada muda."""
@@ -590,6 +595,7 @@ def _ensure(md: str, key: str, card: bool = False) -> str:
     return _join(lines[:at], [f"## {TITLES[key]}"], lines[at:])
 
 
+@line_endings.preserved
 def set_entity_frontmatter(md: str, agent: str, entity_type: str, entity_id: str) -> str:
     """Gravar ``agente``, ``tipo`` e ``id`` no frontmatter da nota, preservando outras chaves já presentes."""
     raw, rest = mdparse.split_frontmatter(md or "")
@@ -633,6 +639,7 @@ def _norm_text(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip().lower()
 
 
+@line_endings.preserved
 def remove_quote(md: str, text: str, quote_id: str | None = None) -> str:
     """Tirar de ``## Marcações`` a citação com esse ``quote_id`` ou texto (apagar a marcação na página do item a tira da
     nota também, senão a próxima gravação da nota a traria de volta). Só essa citação muda; a seção é reescrita no formato padrão."""

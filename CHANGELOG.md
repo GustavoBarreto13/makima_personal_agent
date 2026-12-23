@@ -20,7 +20,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ### Fixed
 - **Caderno — link vazio:** abrir uma nota com `[[]]`, `[[Nota|]]` ou `[](endereço)` não derruba mais a tela, e o link só com espaço não some mais do texto.
-- **Caderno — quebras de linha do Windows:** editar uma nota CRLF, ou com as duas quebras, muda só as linhas editadas; criar link em várias linhas e inserir modelo não falham mais nessas notas.
+- **Caderno — quebras de linha do Windows:** editar uma nota CRLF, ou com as duas quebras, muda só as linhas editadas; criar link em várias linhas e inserir modelo não falham mais nessas notas. No espelho com o Obsidian, o arquivo mantém as quebras dele (e o BOM): editar uma linha muda só ela no Git, e diferença só de quebra não gera commit nem conflito.
+- **Caderno — espelho Git:** mover uma nota no Caderno enquanto o arquivo dela ficava com o mesmo texto no vault não apaga mais o arquivo nem manda a nota para a lixeira.
 - **Caderno — Ctrl+Z nas propriedades:** criar a primeira propriedade de uma nota sem cabeçalho recém-aberta agora pode ser desfeito também pelo teclado.
 - **Caderno — mover pasta:** a nota que citava várias notas da pasta pelo caminho agora tem todos os links atualizados (antes, só o primeiro); mover e desfazer pastas grandes ficou cerca de 10 vezes mais rápido. O grafo de uma tag inclui as subtags.
 - **Caderno — integridade:** envio atrasado de texto ou desenho antigo vira cópia em vez de sobrescrever; imagem de desenho que não subiu não se perde; corrigidas falhas na edição de frontmatter.

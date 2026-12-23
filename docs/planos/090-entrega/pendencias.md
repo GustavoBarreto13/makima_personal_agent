@@ -102,8 +102,8 @@ Conferido em 2026-12-23. Sem push. O acervo foi usado só como **cópia** em pas
   não a desfazia (o botão Desfazer funcionava). Eram 65 notas do acervo nessa situação. Teste com nota fictícia em `frontmatterEditor.test.ts`.
 - **YAML inválido (67 notas):** 62 têm `:` solto no valor, que o PyYAML também recusa; 5 têm chave repetida. A tela pede para revisar na
   fonte e não altera nada.
-- **Quebras de linha do Windows (55 notas):** ler não muda o arquivo. Mas, se uma delas for editada e sincronizada, o arquivo inteiro passa
-  a usar `\n`, mesmo que a edição seja desfeita depois. O texto é o mesmo; o Git mostra todas as linhas como alteradas.
+- **Quebras de linha do Windows (55 notas):** ler não muda o arquivo. Nesta prova, editar e sincronizar uma delas trocava a quebra do
+  arquivo inteiro; corrigido depois ([Quebras de linha do Windows](#quebras-de-linha-do-windows)).
 - **Desenho:** ao salvar, os elementos já apagados saem do arquivo (10 dos 11 deste desenho) e, sem textos, a seção `Text Elements` ganha duas linhas vazias.
   Só abrir não grava.
 - **Anexos não testados aqui:** o único arquivo de `anexos/` foi recusado, como esperado, porque este teste não tinha armazenamento.
@@ -145,6 +145,27 @@ exigem o mesmo texto, só com a outra quebra, e o Desfazer byte a byte (`lineEnd
 Hash, conflito e fila offline já usavam o texto exato; ganharam teste com CRLF. Em nota mista, uma linha nova pode sair em LF; as outras
 não mudam.
 
-**Espelho: pendente (backend).** `_text()`, em `agents/kurisu/notes/git_sync.py`, troca CRLF por LF e tira o BOM ao importar. É daí que vem o
-arquivo inteiro alterado no Git, e não do editor. Notas já importadas estão em LF no banco, então a correção precisa cobrir também essas.
-As funções que reescrevem seções no servidor (`sections.py`) juntam linhas com LF e precisam ser conferidas junto.
+**Espelho: corrigido (backend).** A nota continua em LF no banco, sem migração. Ao enviar, o texto recebe as quebras e o BOM do arquivo que já
+está no repositório, e só as linhas editadas mudam. Vale também para as notas já importadas. O motor é `line_endings.py`.
+
+Conferido em 2026-12-23 com repositório Git descartável e vault fictício, medindo o `git diff` (`test_kurisu_git_crlf_db.py`):
+
+| Situação | Resultado |
+|---|---|
+| Abrir e sincronizar sem editar | Nenhum commit |
+| Editar, criar ou apagar uma linha (CRLF, com BOM ou com as duas quebras) | Só essa linha no diff; desfazer devolve o arquivo byte a byte |
+| Só a quebra mudou, no Caderno ou no vault | Não conta como mudança: nem commit, nem versão nova da nota |
+| Mover ou renomear | Os mesmos bytes no lugar novo, sem reenviar o conteúdo |
+| Mudança nos dois lados | Junta sem conflito falso; no conflito de verdade, o diff do arquivo mostra só o trecho disputado |
+| Seção reescrita no servidor (`sections.py`) | Só a seção muda; em nota CRLF as quebras não se misturam mais |
+
+- **Erro antigo encontrado e corrigido:** se a nota era movida no Caderno e o arquivo mudava no vault até ficar com o mesmo texto (por exemplo, só a
+  quebra), o arquivo sumia do repositório e, no ciclo seguinte, a nota ia para a lixeira.
+- **Custo:** cada nota editada pede uma leitura a mais ao GitHub. São até 500 por ciclo; o que passar disso sobe nos ciclos seguintes. Só mover não gasta leitura.
+
+**Limites que ficam**
+
+- Arquivo que já tinha virado LF no repositório antes da correção continua em LF.
+- A cópia de conflito é um arquivo novo e sai em LF.
+- A **Prévia** só compara o texto guardado: uma nota em que só a quebra mudou aparece como alterada até o ciclo seguinte.
+- O GitHub de verdade não foi usado.

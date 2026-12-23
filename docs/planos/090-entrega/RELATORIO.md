@@ -110,9 +110,9 @@ Não conferi quais testes estão entre os pulados. O teste dos anexos é um dele
 - Desfazer uma propriedade de um desenho zera o histórico interno do Excalidraw (o desenho fica igual).
 - O texto acima dos dados de um desenho não é editável na tela; um título `#` sozinho não aparece.
 - 67 notas do seu acervo têm YAML inválido (62 com `:` solto no valor, 5 com chave repetida). Elas abrem normalmente, mas as propriedades só podem ser editadas na fonte.
-- 55 notas do seu acervo têm quebras de linha do Windows (CRLF).
-  - **No Caderno:** a quebra original é mantida. Editar uma linha muda só ela, e o Desfazer devolve o texto byte a byte (editor, propriedades, desenho, código ampliado e fila offline).
-  - **No espelho com o Obsidian (pendente, backend):** a importação ainda troca CRLF por LF antes de a nota chegar ao Caderno. Por isso, ao editar e sincronizar uma delas, o Git continua mostrando o arquivo inteiro como alterado, com o mesmo texto. Detalhes em [pendencias.md](pendencias.md#quebras-de-linha-do-windows).
+- 55 notas do seu acervo têm quebras de linha do Windows (CRLF). Editar uma linha muda só ela, dos dois lados:
+  - **No Caderno:** a quebra original é mantida, e o Desfazer devolve o texto byte a byte (editor, propriedades, desenho, código ampliado e fila offline).
+  - **No espelho com o Obsidian (corrigido):** o arquivo mantém as quebras dele, inclusive nas notas já importadas, sem migração. Abrir e sincronizar sem editar não gera commit. Falta conferir com o GitHub de verdade. Detalhes em [pendencias.md](pendencias.md#quebras-de-linha-do-windows).
 - YAML quebrado na fonte não volta depois do F5; o navegador pede confirmação antes de sair.
 - Desfazer "ligar a um item" não retira o que a nota já tinha levado para o outro agente.
 - Links por caminho que já tenham quebrado ao mover pasta, antes desta correção, não se consertam sozinhos: aparecem como links sem nota.

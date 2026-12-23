@@ -10,7 +10,9 @@ repositório e o que os dois tinham no último sync (``git_blob_sha``, buscado n
   ``Nota (conflito AAAA-MM-DD HHmm)`` e a da nota segue para o repositório — nada se perde;
 * nota na lixeira apaga o arquivo; arquivo apagado manda a nota para a lixeira (só se a nota não mudou);
 * renomear/mover vale nos dois lados (no repositório, pelo sha do conteúdo); `.obsidian/` e qualquer pasta que começa com
-  ponto são ignoradas; só `.md` e os anexos de ``anexos/`` entram.
+  ponto são ignoradas; só `.md` e os anexos de ``anexos/`` entram;
+* o texto entra no Caderno com quebras ``\\n``, mas o arquivo mantém as dele (``\\r\\n`` do Windows, misturadas, BOM): ao enviar,
+  só as linhas editadas mudam no repositório (``_file_bytes``). Diferença só de quebra não é mudança para nenhum dos lados.
 
 Configuração (variáveis de ambiente — o token nunca vai ao banco nem às respostas): ``NOTES_GIT_TOKEN`` (fine-grained,
 *Contents: read & write* só neste repositório), ``NOTES_GIT_REPO`` (``dono/nome``), ``NOTES_GIT_BRANCH`` (padrão
@@ -41,12 +43,13 @@ from typing import Any
 
 import requests
 
-from agents.kurisu.notes import ai_merge, attachments, git_scope, merge3, paths, rules, tools as T
+from agents.kurisu.notes import ai_merge, attachments, git_scope, line_endings, merge3, paths, rules, tools as T
 
 logger = logging.getLogger(__name__)
 
 API = "https://api.github.com"
 MAX_FILES_PER_CYCLE = 150       # importações por ciclo: o resto fica para o próximo (a 1ª sincronização de um vault grande)
+MAX_READS_PER_CYCLE = 500       # notas editadas cujo arquivo atual é lido antes de enviar (cada uma é um pedido ao GitHub)
 MAX_ATTACH_PER_CYCLE = 20
 ATTACH_DIR = attachments.PREFIX  # "anexos/"
 BUSY_MINUTES = 10                # a trava mole vence depois disso (um ciclo que morreu no meio)
@@ -225,9 +228,29 @@ def _is_attachment(rel: str) -> bool:
         low.rsplit(".", 1)[-1] in {"png", "jpg", "jpeg", "gif", "webp", "avif", "pdf"}
 
 
+_BOM = "\ufeff"     # marca invisível que alguns programas do Windows põem no começo do arquivo
+
+
 def _text(data: bytes) -> str:
     """O texto de um arquivo do repositório: UTF-8, sem BOM e com quebras ``\\n`` (o Obsidian no Windows grava ``\\r\\n``)."""
-    return data.decode("utf-8").lstrip("﻿").replace("\r\n", "\n")
+    return line_endings.to_lf(data.decode("utf-8").lstrip(_BOM))
+
+
+def _file_bytes(text: str, current: bytes | None) -> bytes:
+    """Montar o arquivo a enviar, mantendo as quebras de linha e o BOM do arquivo que ele substitui
+
+    Args:
+        text: Texto da nota no Caderno.
+        current: Bytes do arquivo no repositório (``None`` = arquivo novo: o texto vai como está).
+
+    Returns:
+        Os bytes do arquivo novo; iguais a ``current`` se o texto é o mesmo.
+    """
+    if current is None:
+        return text.encode("utf-8")
+    old = current.decode("utf-8")
+    bom = "" if text.startswith(_BOM) else old[:len(old) - len(old.lstrip(_BOM))]
+    return line_endings.keep(bom + text, like=old).encode("utf-8")
 
 
 # ── estado ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -435,6 +458,22 @@ def _body_of(note_id: str) -> tuple[str, str]:
     return row["body_md"], row["content_hash"]
 
 
+@dataclass(frozen=True)
+class _Push:
+    """Um arquivo a enviar: de qual nota, o hash do texto que ele representa e o conteúdo.
+
+    Attributes:
+        note_id: Id da nota.
+        text_hash: Hash do texto da nota (o do Caderno, que pode ter outra quebra de linha).
+        sha: Sha do arquivo no Git.
+        data: Bytes do arquivo; ``None`` = o conteúdo já está no repositório e basta apontar para ele.
+    """
+    note_id: str
+    text_hash: str
+    sha: str
+    data: bytes | None
+
+
 class _Cycle:
     """Estado de UM ciclo: o que enviar, o que apagar e o que gravar no banco depois que o commit der certo."""
 
@@ -442,12 +481,13 @@ class _Cycle:
         """Estado de UM ciclo: o que enviar (``push``), o que apagar (``delete``) e as estatísticas devolvidas no fim."""
         self.client, self.cfg = client, cfg
         self.remote, self.remote_att = remote, remote_att        # caminho no vault → sha
-        self.push: dict[str, tuple[str, str]] = {}              # caminho → (texto, id da nota)
+        self.push: dict[str, _Push] = {}                        # caminho → o que enviar
         self.delete: dict[str, str | None] = {}                 # caminho → id da nota a limpar depois (None = só apagar)
         self.stats: dict[str, Any] = {"imported": 0, "updated": 0, "pushed": 0, "deleted_remote": 0, "deleted_local": 0,
                                       "moved": 0, "conflicts": [], "conflict_notes": [], "ai_merged": [],
                                       "attachments_pushed": 0, "attachments_pulled": 0, "skipped": []}
         self.budget = MAX_FILES_PER_CYCLE
+        self.reads = MAX_READS_PER_CYCLE
         self.ai_used = 0                                         # mesclas por IA tentadas neste ciclo (limite em ai_merge)
         self.leftover = False
 
@@ -455,16 +495,35 @@ class _Cycle:
         """Registra um arquivo ignorado no ciclo, com o motivo (aparece na prévia)."""
         self.stats["skipped"].append(f"{rel}: {why}")
 
-    def text_of(self, sha: str | None) -> str:
-        """Texto de um arquivo do repositório pelo sha (vazio se não existe mais)."""
+    def bytes_of(self, sha: str | None) -> bytes | None:
+        """Conteúdo de um arquivo do repositório pelo sha (``None`` se não existe mais)."""
         if not sha:
-            return ""
+            return None
         try:
-            return _text(self.client.blob(sha))
+            return self.client.blob(sha)
         except GitError as exc:
             if exc.status == 404:
-                return ""
+                return None
             raise
+
+    def text_of(self, sha: str | None) -> str:
+        """Texto de um arquivo do repositório pelo sha (vazio se não existe mais)."""
+        return _text(self.bytes_of(sha) or b"")
+
+    def send(self, rel: str, note_id: str, text: str, current: bytes | None) -> None:
+        """Marca o texto da nota para envio em ``rel``, com as quebras de linha de ``current`` (o arquivo que ele substitui)."""
+        data = _file_bytes(text, current)
+        self.push[rel] = _Push(note_id, T._hash(text), blob_sha(data), data)  # noqa: SLF001
+
+    def send_edited(self, row: dict) -> bool:
+        """Envia uma nota editada só no Caderno. ``False`` = o limite de leituras do ciclo acabou e ela fica para o próximo."""
+        if self.reads <= 0:
+            self.leftover = True
+            return False
+        self.reads -= 1
+        body, _ = _body_of(row["id"])
+        self.send(row["path"], row["id"], body, self.bytes_of(row["git_blob_sha"]))
+        return True
 
     # ── nota que o repositório conhece → compara os três pontos ──
     def reconcile(self, row: dict, remote_sha: str | None) -> None:
@@ -491,8 +550,7 @@ class _Cycle:
                 T.delete_note(nid)
                 self.stats["deleted_local"] += 1
             else:
-                body, _ = _body_of(nid)
-                self.push[rel] = (body, nid)
+                self.send_edited(row)
             return
         remote_changed = remote_sha != row["git_blob_sha"]
         if not local_changed and not remote_changed:
@@ -500,8 +558,10 @@ class _Cycle:
         if remote_changed and not local_changed:
             self._pull(row, remote_sha)
         elif local_changed and not remote_changed:
-            body, _ = _body_of(nid)
-            self.push[rel] = (body, nid)
+            if row["content_hash"] == row["git_synced_hash"]:    # só mudou de lugar: o mesmo conteúdo, sem baixar nem enviar
+                self.push[rel] = _Push(nid, row["content_hash"], remote_sha, None)
+            elif not self.send_edited(row):
+                return
             if rel != gp:
                 self.delete[gp] = None
         else:
@@ -536,8 +596,8 @@ class _Cycle:
             self.leftover = True
             return
         self.budget -= 1
-        text = _text(self.client.blob(remote_sha))
         body, content_hash = _body_of(row["id"])
+        text = line_endings.keep(_text(self.client.blob(remote_sha)), like=body)   # só a quebra mudou → fica igual à nota
         if text != body:
             res = T.update_note(row["id"], body_md=text, base_hash=content_hash, source="git")
             if res["status"] != "ok":
@@ -554,39 +614,45 @@ class _Cycle:
             return
         self.budget -= 1
         ours, content_hash = _body_of(row["id"])
-        theirs = self.text_of(remote_sha)
+        file = self.bytes_of(remote_sha)
+        theirs = _text(file or b"")
         base = self.text_of(base_sha)
         rel, gp = row["path"], row["git_path"] or row["path"]
-        if ours == theirs:                           # os dois lados já chegaram ao mesmo texto
+        if line_endings.keep(theirs, like=ours) == ours:    # os dois lados já chegaram ao mesmo texto
+            if rel != gp:                            # …mas em lugares diferentes: o arquivo do repositório vai para o da nota
+                self.push[rel] = _Push(row["id"], T._hash(ours), remote_sha, None)  # noqa: SLF001
+                self.delete[gp] = None
+                return
             with T._cursor() as cur:  # noqa: SLF001
                 _set_state(cur, row["id"], remote_sha, T._hash(ours), rel)  # noqa: SLF001
-            if rel != gp:
-                self.delete[gp] = None
             return
         # Mudança nos dois lados: tenta merge 3 vias; em conflito, tenta IA antes de criar cópia de conflito
-        result = merge3.merge(base, ours, theirs)
+        # As três versões entram só com "\n": quebra diferente não pode parecer linha mexida (seria um conflito falso).
+        ours_lf = line_endings.to_lf(ours)
+        result = merge3.merge(base, ours_lf, theirs)
         if result.conflict:
-            merged = self._ai_merge(rel, base_sha, base, ours, theirs)
+            merged = self._ai_merge(rel, base_sha, base, ours_lf, theirs)
             if merged is None:
                 self._conflict_copy(row, theirs)
-                self.push[rel] = (ours, row["id"])  # o repositório passa a ter a versão do Caderno; a dele ficou na cópia
+                self.send(rel, row["id"], ours, file)  # o repositório passa a ter a versão do Caderno; a dele ficou na cópia
             else:
+                merged = line_endings.keep(merged, like=ours)
                 res = T.update_note(row["id"], body_md=merged, base_hash=content_hash, source="git")
                 if res["status"] != "ok":
                     self.skip(gp, "mudou no Caderno durante a sincronização; tento de novo no próximo ciclo")
                     return
                 self.stats["updated"] += 1
                 self._log_merge(row, ours, theirs, merged)
-                self.push[rel] = (merged, row["id"])
+                self.send(rel, row["id"], merged, file)
         else:
-            text = result.text
+            text = line_endings.keep(result.text, like=ours)
             if text != ours:
                 res = T.update_note(row["id"], body_md=text, base_hash=content_hash, source="git")
                 if res["status"] != "ok":
                     self.skip(gp, "mudou no Caderno durante a sincronização; tento de novo no próximo ciclo")
                     return
                 self.stats["updated"] += 1
-            self.push[rel] = (text, row["id"])
+            self.send(rel, row["id"], text, file)
         if rel != gp:
             self.delete[gp] = None
 
@@ -629,7 +695,7 @@ class _Cycle:
         rel = row["path"]
         if remote_sha is None:
             body, _ = _body_of(row["id"])
-            self.push[rel] = (body, row["id"])
+            self.send(rel, row["id"], body, None)
             return
         row = {**row, "git_path": remote_path}
         self._merge(row, remote_sha, base_sha=None)
@@ -736,25 +802,30 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
 
     # Monta todas as mudanças (anexos, notas enviadas e remoções) num único commit atômico no GitHub
     entries, attach_state = _attachment_work(c)
-    pushed_state: list[tuple[str, str, str, str]] = []   # (id da nota, sha, hash do texto enviado, caminho)
-    for rel, (text, note_id) in c.push.items():
-        data = text.encode("utf-8")
-        entries.append({"path": cfg.remote(rel), "mode": "100644", "type": "blob", "content": text})
-        pushed_state.append((note_id, blob_sha(data), T._hash(text), rel))  # noqa: SLF001
+    sent = {rel: p for rel, p in c.push.items() if remote.get(rel) != p.sha}   # arquivo que já está igual não gera commit
+    for rel, p in sent.items():
+        entry = {"path": cfg.remote(rel), "mode": "100644", "type": "blob"}
+        if p.data is None:
+            entry["sha"] = p.sha
+        elif b"\r" in p.data or p.data.startswith(_BOM.encode()):
+            entry["sha"] = client.create_blob(p.data)      # vai em base64: garante os bytes exatos da quebra e do BOM
+        else:
+            entry["content"] = p.data.decode("utf-8")
+        entries.append(entry)
     for rel in c.delete:
         if rel not in c.push and rel in remote:
             entries.append({"path": cfg.remote(rel), "mode": "100644", "type": "blob", "sha": None})
 
     commit_sha = head_sha
     if entries:
-        message = f"Caderno: {len(c.push)} nota(s) enviada(s), {sum(1 for r in c.delete if r not in c.push)} removida(s)"
+        message = f"Caderno: {len(sent)} nota(s) enviada(s), {sum(1 for r in c.delete if r not in c.push)} removida(s)"
         commit_sha = client.commit(head_sha, tree_sha, entries, message)
-        for note_id, sha, synced_hash, rel in pushed_state:   # o hash do que FOI enviado: edição feita no meio fica pendente
-            with T._cursor() as cur:  # noqa: SLF001
-                _set_state(cur, note_id, sha, synced_hash, rel)
-        c.stats["pushed"] = len(c.push)
+        c.stats["pushed"] = len(sent)
         c.stats["deleted_remote"] = sum(1 for r in c.delete if r not in c.push)
         c.stats["attachments_pushed"] = attach_state
+    for rel, p in c.push.items():   # o hash do que FOI enviado: edição feita no meio fica pendente
+        with T._cursor() as cur:  # noqa: SLF001
+            _set_state(cur, p.note_id, p.sha, p.text_hash, rel)
     for note_id in (n for n in c.delete.values() if n is not None):   # nota da lixeira cujo arquivo foi apagado: não é mais rastreada
         with T._cursor() as cur:  # noqa: SLF001
             _set_state(cur, note_id, None, None, None)
