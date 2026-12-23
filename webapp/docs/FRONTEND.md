@@ -875,5 +875,5 @@ Camada `design/ui/note-editor/` (reaproveitada por qualquer tela com `NoteEditor
 | `pages/kurisu/lib/useLoad.ts` | carrega dados de uma tela nos estados do padrão (carregando, erro com "tentar de novo", dados); refaz a consulta quando `deps` muda |
 
 Comandos de barra: `/codigo`, `/sql`, `/python`, `/ts`, `/bash`, `/json`, `/yaml`, `/diagrama`, `/formula`. O `NoteWorkspace` abre o canvas
-quando o frontmatter tem `tipo: desenho`, e mostra "Abrir o código no editor" quando tem `tipo: codigo`.
+quando o frontmatter tem `tipo: desenho` ou `excalidraw-plugin` com valor verdadeiro (a detecção do plugin), e mostra "Abrir o código no editor" quando tem `tipo: codigo`.
 PWA: `vite.config.ts` sobe o teto do precache para 4 MiB e deixa Mermaid/Excalidraw/KaTeX fora do precache.
