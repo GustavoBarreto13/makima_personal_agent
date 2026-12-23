@@ -715,7 +715,7 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - **Escrita:** a superfície contínua do Caderno usa `notebookDocument.css` e os tokens semânticos de `[data-kurisu-caderno]`. O nome do arquivo aparece acima do Markdown. A barra de ações recolhe ao digitar.
   **Aa** no rodapé abre fonte, entrelinha, tamanho, largura e tipografia esperta. Os mesmos controles ficam nas Preferências. O padrão é letra lisa, 17 px, entrelinha 1,5 e 100 letras. A reversão do último ajuste fica disponível após recarregar.
   **Modo zen** (`Ctrl+\`, Esc sai) usa o `immersive` do `AppShell`; **sumário na margem** (`components/OutlineRail.tsx`, quando cabe e com 2+ títulos); **contador e meta do dia** (`components/WordCount.tsx`, `GET /today`). A versão 4 das preferências preserva valores gravados e usa os padrões nas chaves ausentes ou nas medidas nulas.
-- `lib/saver.ts` (`NoteSaver`) — gravação automática com debounce, um por app (grava mesmo ao trocar de tela), `base_hash` previsto após escritas na fila offline;
+- `lib/saver.ts` (`NoteSaver`) — gravação automática com debounce, um por app (grava mesmo ao trocar de tela), `base_hash` previsto após escritas na fila offline. O que espera envio fica numa fila de etapas: o texto digitado ocupa uma só, e cada edição de propriedade tem a sua (um registro de Desfazer por edição, mesmo com rede lenta). A versão da nota é uma sequência, não o hash: texto feito sobre uma versão que já saiu vai com `STALE_BASE` e só pode virar cópia;
   **depois de um conflito o texto do servidor volta ao editor e o do usuário fica na cópia de conflito** (nunca sobrescreve em silêncio).
   Todo texto sai com o hash da **versão em que foi escrito** (`version`): canvas saindo da tela ou imagem que subiu tarde, feitos sobre
   uma versão que já saiu, viram cópia (`copied`). Nota reescrita pelo servidor entra por `adopt`/`reconcile`, que mantêm o que está
@@ -864,7 +864,8 @@ Camada `design/ui/note-editor/` (reaproveitada por qualquer tela com `NoteEditor
 | `richRender.ts`, `mathDeco.ts` | Mermaid e KaTeX sob demanda; `$…$`/`$$…$$` no editor ("R$5" não é fórmula) |
 | `markdown.tsx` | modo leitura com o mesmo bloco, Mermaid e KaTeX |
 | `pages/kurisu/lib/excalidrawMd.ts` | formato da nota de desenho (puro, testado) |
-| `pages/kurisu/components/DrawingEditor.tsx` | canvas Excalidraw (carregado sob demanda), salva com atraso de 800 ms pelo mesmo `saver` |
+| `pages/kurisu/components/DrawingEditor.tsx` | canvas Excalidraw (carregado sob demanda), salva com atraso de 800 ms pelo mesmo `saver`. Imagem que não subiu segura a aba, mostra "Tentar de novo" e é reenviada ao fechar ou quando a internet volta |
+| `pages/kurisu/lib/drawingKeep.ts` | imagens de desenho que ainda não entraram na nota, guardadas no aparelho (IndexedDB `kurisu_drawing_images_v1`): voltam ao reabrir ou recarregar; saem quando a nota é gravada, quando a imagem é apagada ou no logout, que pergunta antes |
 | `pages/kurisu/lib/newNotes.ts` | corpos de "Novo desenho" e "Nova nota de código" (Home e `Ctrl+K`) |
 | `pages/kurisu/components/ExcalidrawCanvas.tsx` | o canvas do Excalidraw com o menu enxuto da Makima; arquivo à parte porque o pacote é grande (~1 MB): o `DrawingEditor` só o baixa (import dinâmico) quando abre o primeiro desenho |
 | `pages/kurisu/components/NoteList.tsx` | coluna de notas: busca por título e texto (ignora acento; com texto vira resultado da busca no servidor, com trecho) e a lista da pasta/tag escolhida |

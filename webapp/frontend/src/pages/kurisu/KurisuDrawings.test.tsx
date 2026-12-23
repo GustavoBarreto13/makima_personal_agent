@@ -11,23 +11,25 @@ import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-
 import { __resetToasts } from '../../design/headless/toast'
 import { LAST_USER_KEY } from '../../pwa/session'
 import { buildDrawing, embeddedFiles, emptyDrawing, parseDrawing, type DrawingElement } from './lib/excalidrawMd'
+import { fakeIndexedDB } from './cards/offline/fakeIdb'
 import type { Note } from './types'
 
 const api = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, { get: (t, k: string) => (t[k] ??= vi.fn()) }))
 vi.mock('./kurisuApi', async () => ({ ...(await vi.importActual<object>('./kurisuApi')), kurisuApi: api }))
 
 type Files = Record<string, { id: string; mimeType: string; dataURL: string; created: number }>
-interface CanvasProps { initialData: { elements: DrawingElement[] }; onChange: (e: DrawingElement[], s: Record<string, unknown>, f: Files) => void }
+interface CanvasProps { initialData: { elements: DrawingElement[]; files: Files }; onChange: (e: DrawingElement[], s: Record<string, unknown>, f: Files) => void }
 vi.mock('./components/ExcalidrawCanvas', () => ({
   default: function Fake({ initialData, onChange }: CanvasProps) {
     const elements = useRef([...initialData.elements])
-    const files = useRef<Files>({})
+    const files = useRef<Files>({ ...initialData.files })
     const [, redraw] = useState(0)
     const add = (e: DrawingElement) => { elements.current = [...elements.current, e]; onChange(elements.current, {}, files.current); redraw((n) => n + 1) }
     return (
       <div data-testid="canvas" data-ids={elements.current.map((e) => e.id).join(' ')}>
         {['A', 'B', 'C'].map((id) => <button key={id} onClick={() => add({ id, type: 'rectangle' })}>{`traço ${id}`}</button>)}
         <button onClick={() => { files.current = { foto: { id: 'foto', mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA', created: 1 } }; add({ id: 'img', type: 'image', fileId: 'foto' }) }}>colar imagem</button>
+        <button onClick={() => { elements.current = elements.current.map((e) => (e.type === 'image' ? { ...e, isDeleted: true } : e)); onChange(elements.current, {}, files.current) }}>apagar imagem</button>
       </div>
     )
   },
@@ -63,6 +65,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   setMockWidth(1200)
+  vi.stubGlobal('indexedDB', fakeIndexedDB())
   localStorage.setItem(LAST_USER_KEY, JSON.stringify({ email: 'teste@example.com', name: 'T' }))
   server.clear(); copies.length = 0
   server.set('d', make('d', 'Desenho', drawing()))
@@ -75,7 +78,7 @@ beforeEach(() => {
   api.syncName.mockReset().mockResolvedValue({ renamed: false })
   api.uploadAttachment.mockReset().mockResolvedValue({ path: 'anexos/foto.png', mime: 'image/png' })
 })
-afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear() })
+afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear(); vi.unstubAllGlobals() })
 
 const open = () => { window.location.hash = '#nota/d'; const user = userEvent.setup(); render(<ShellRouter base="/kurisu"><KurisuShell /></ShellRouter>); return user }
 type User = ReturnType<typeof open>
@@ -180,6 +183,107 @@ describe('Desenhos do Caderno', () => {
     expect(copies.map(ids)).toEqual(['A', 'img A'])
     expect((await canvas()).dataset.ids).toBe('R')
   }, 15000)
+
+  describe('imagem que não subiu', () => {
+    const png = { path: 'anexos/foto.png', mime: 'image/png' }
+    const notice = () => screen.findByText(/imagem ainda não foi salva/)
+    const paste = async () => {
+      api.uploadAttachment.mockRejectedValue(new Error('500'))
+      const user = open()
+      await canvas()
+      await click(user, 'colar imagem')
+      await notice()
+      return user
+    }
+
+    it('fechar depois da falha mantém a aba; quando o envio funciona, fechar grava a imagem', async () => {
+      const user = await paste()
+      await click(user, 'Fechar Desenho')
+      await pause(100)
+      expect((await canvas()).dataset.ids).toBe('img')
+      expect(api.uploadAttachment).toHaveBeenCalledTimes(2)
+      api.uploadAttachment.mockResolvedValue(png)
+      await click(user, 'Fechar Desenho')
+      await closed()
+      expect(ids(server.get('d')!.body_md)).toBe('img')
+      expect(embeddedFiles(server.get('d')!.body_md)).toEqual({ foto: 'anexos/foto.png' })
+    }, 15000)
+
+    it('Tentar de novo envia a mesma imagem e o aviso some', async () => {
+      const user = await paste()
+      api.uploadAttachment.mockResolvedValue(png)
+      await click(user, 'Tentar de novo')
+      await saved('img')
+      expect(screen.queryByText(/imagem ainda não foi salva/)).toBeNull()
+    }, 15000)
+
+    it('a volta da internet reenvia sozinha', async () => {
+      await paste()
+      api.uploadAttachment.mockResolvedValue(png)
+      act(() => { window.dispatchEvent(new Event('online')) })
+      await saved('img')
+    }, 15000)
+
+    it('apagar a imagem do desenho libera a aba', async () => {
+      const user = await paste()
+      await click(user, 'apagar imagem')
+      await waitFor(() => expect(screen.queryByText(/imagem ainda não foi salva/)).toBeNull())
+      await click(user, 'Fechar Desenho')
+      await closed()
+      await click(user, 'Reabrir aba fechada')
+      await pause(50)
+      expect((await canvas()).dataset.ids).toBe('')
+    }, 15000)
+
+    it('trocar de aba e voltar mantém a imagem, e sair da página pede confirmação', async () => {
+      const user = await paste()
+      await user.click(await screen.findByRole('treeitem', { name: /Beta/ }))
+      await closed()
+      const leave = new Event('beforeunload', { cancelable: true })
+      act(() => { window.dispatchEvent(leave) })
+      expect(leave.defaultPrevented).toBe(true)
+      await user.click(await screen.findByRole('tab', { name: /^Desenho/ }))
+      expect((await canvas()).dataset.ids).toBe('img')
+      await notice()
+    }, 15000)
+
+    it('recarregar a página traz a imagem de volta e a envia; depois de salva, ela não volta mais', async () => {
+      await paste()
+      await pause(500)
+      cleanup()
+      api.uploadAttachment.mockResolvedValue(png)
+      const user = open()
+      expect((await canvas()).dataset.ids).toBe('img')
+      await saved('img')
+      await click(user, 'traço A')
+      await saved('img A')
+      await click(user, 'apagar imagem')
+      await saved('A')
+      cleanup()
+      open()
+      expect((await canvas()).dataset.ids).toBe('A')
+    }, 15000)
+
+    it('conflito com a imagem subindo e o envio falha: ela volta no desenho ao recarregar', async () => {
+      let fail!: () => void
+      api.uploadAttachment.mockImplementation(() => new Promise((_r, reject) => { fail = () => reject(new Error('500')) }))
+      const user = open()
+      await canvas()
+      server.set('d', make('d', 'Desenho', drawing('R')))
+      await click(user, 'colar imagem')
+      await click(user, 'traço A')
+      await hidePage()
+      await waitFor(async () => expect((await canvas()).dataset.ids).toBe('R'))
+      await act(async () => { fail() })
+      await pause(100)
+      cleanup()
+      api.uploadAttachment.mockResolvedValue(png)
+      open()
+      expect((await canvas()).dataset.ids).toBe('R img')
+      await saved('R img')
+      expect(copies.map(ids)).toEqual(['A'])
+    }, 15000)
+  })
 
   it('nome, propriedades, Aa e contagem à vista; editar a propriedade não remonta o canvas nem perde o traço', async () => {
     const user = open()

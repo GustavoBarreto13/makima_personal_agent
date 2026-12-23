@@ -8,6 +8,7 @@ import { ApiError, api } from './lib/api'
 import { openCardsDb } from './pages/kurisu/cards/offline/cardsDb'
 import { fakeIndexedDB } from './pages/kurisu/cards/offline/fakeIdb'
 import { resetOfflineCards } from './pages/kurisu/cards/offline/runtime'
+import { countKeptImages, keepImage } from './pages/kurisu/lib/drawingKeep'
 
 // O Hub e as pontes do app não interessam aqui: basta saber que a pessoa entrou e poder sair.
 vi.mock('./pages/makima/MakimaShell', () => ({
@@ -85,4 +86,30 @@ it('limpeza incompleta depois de escolher apagar não promete enviar as resposta
   expect(await screen.findByText('A limpeza ficou pendente')).toBeTruthy()
   expect(document.body.textContent).not.toContain('serão enviadas')
   expect(document.body.textContent).toContain('ainda não foram apagadas')
+})
+
+const keep = () => keepImage({ noteId: 'd', file: { id: 'foto', mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA', created: 1 }, elements: [{ id: 'img', type: 'image', fileId: 'foto' }] })
+
+it('imagem de desenho guardada só no aparelho: sair pergunta antes, manter volta ao app e apagar limpa', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ email: 'a@b.c', name: 'Ana' })
+  vi.spyOn(api, 'post').mockRejectedValue(new TypeError('Sem rede'))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
+  await (await openCardsDb(factory)).write([{ store: 'revlog_outbox', clear: true }])
+  await keep()
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Sair do Hub' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Manter imagens' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sair do Hub' }))
+  expect(await countKeptImages()).toBe(1)
+  fireEvent.click(await screen.findByRole('button', { name: 'Apagar imagens' }))
+  expect(await screen.findByRole('button', { name: 'Entrar com Google' })).toBeTruthy()
+  expect(await countKeptImages()).toBe(0)
+})
+
+it('sessão expirada não apaga a imagem de desenho guardada no aparelho', async () => {
+  vi.spyOn(api, 'get').mockRejectedValue(new ApiError('Sem sessão', 401))
+  await keep()
+  render(<App />)
+  expect(await screen.findByRole('button', { name: 'Entrar com Google' })).toBeTruthy()
+  expect(await countKeptImages()).toBe(1)
 })

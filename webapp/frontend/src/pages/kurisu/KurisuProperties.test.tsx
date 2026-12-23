@@ -113,6 +113,33 @@ describe('Propriedades na nota', () => {
     await shows(yaml('4'))
   })
 
+  it('duas propriedades editadas com a rede lenta: o Desfazer da segunda não leva a primeira', async () => {
+    const two = (ordem: string, tipo: string) => ['---', `tipo: ${tipo}`, `ordem: ${ordem}`, '---', '# Alfa', '', 'corpo'].join('\n')
+    server.set('a', make('a', 'Alfa', two('4', 'guia')))
+    const log: Array<{ before: string }> = []
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    api.saveText.mockImplementation(async (id: string, body: string, _base: string, properties: boolean) => {
+      await gate
+      const before = server.get(id)!.body_md
+      const undo_id = properties ? log.push({ before }) : null
+      const res = save(id, body)
+      return { ...res, data: { ...res.data, undo_id } }
+    })
+    api.undo.mockReset().mockImplementation(async ([id]: number[]) => { save('a', log[id - 1].before); return { status: 'ok', message: 'Desfeito.', duplicate: false, redo_ids: [], notes: [], adjusted: [], skipped: 0 } })
+    const user = open('#nota/a')
+    await field('Valor de ordem')
+    act(() => { const v = view(); v.dispatch({ changes: { from: v.state.doc.length, insert: '!' }, userEvent: 'input.type' }) })
+    await waitFor(() => expect(api.saveText).toHaveBeenCalled(), { timeout: 2000 })
+    await change('Valor de ordem', '5')
+    await change('Valor de tipo', 'mapa')
+    await act(async () => { release() })
+    await waitFor(() => expect(server.get('a')!.body_md).toBe(`${two('5', 'mapa')}!`))
+    await user.click(screen.getAllByRole('button', { name: 'Desfazer' }).at(-1)!)
+    await shows(`${two('5', 'guia')}!`)
+    expect(api.undo).toHaveBeenLastCalledWith([2])
+  })
+
   it('Desfazer vale com outra nota na tela, e só mexe na nota de origem', async () => {
     server.set('a', make('a', 'Alfa', yaml('4')))
     const user = open('#nota/a')

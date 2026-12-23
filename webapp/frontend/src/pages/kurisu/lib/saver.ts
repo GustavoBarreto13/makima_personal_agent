@@ -1,20 +1,27 @@
 // Gravação automática do texto das notas, uma fila por nota (motor sem React, testável isolado).
 //
 // Regras:
-//   • nunca duas gravações da mesma nota ao mesmo tempo: se chega texto novo no meio, vale só o mais recente;
+//   • nunca duas gravações da mesma nota ao mesmo tempo: o que chega no meio espera numa fila de etapas. Texto digitado
+//     ocupa uma etapa só (vale o mais recente); cada edição de propriedade tem a sua, porque o servidor registra um
+//     Desfazer por gravação e juntar duas faria um Desfazer levar as duas;
 //   • o `base_hash` de cada envio é o hash que o servidor devolveu na gravação anterior (ou o do texto aberto);
 //   • gravação que ficou na fila offline atualiza o hash PREVISTO (sha256 do texto), senão a próxima sairia com
 //     hash velho e viraria uma falsa cópia de conflito;
 //   • conflito: o servidor guardou o texto numa cópia e manteve a nota; o saver passa a considerar a versão do
 //     servidor como a atual e avisa a tela, que decide o que mostrar;
-//   • o texto que não chegou ao servidor fica em `draft` até uma gravação dar certo: trocar de aba nunca o descarta;
-//   • todo texto sai com o hash da versão em que foi escrito. Quando o servidor impõe outro texto, a `version` da nota
-//     muda; o que ainda chegar de uma versão anterior (um canvas que está saindo da tela, uma imagem que demorou a subir)
-//     vai com o hash antigo e o servidor o guarda numa cópia, em vez de apagar a versão nova;
+//   • o que não chegou ao servidor continua na fila até uma gravação dar certo: trocar de aba nunca o descarta;
+//   • quando o servidor impõe outro texto, a `version` da nota muda. Ela é uma sequência, e não o hash: uma nota que vai
+//     de A para R e volta para A tem o mesmo hash, mas já é outra versão. O que ainda chegar de uma versão anterior (um
+//     canvas que está saindo da tela, uma imagem que demorou a subir) vai com `STALE_BASE`, que nunca coincide com um
+//     hash de verdade, e o servidor só pode guardá-lo numa cópia;
 //   • quem abre uma nota parte de `textOf`, o texto mais novo que existe aqui: hash e texto nunca são de versões diferentes.
 
+import { defaultIsTransient } from '../../../design/core/offlineQueue'
 import type { WriteResult } from '../../../lib/offlineWrites'
 import type { Note, NoteSummary, SaveResult } from '../types'
+
+/** Base de quem escreveu sobre uma versão que já saiu. Não é um SHA-256, então o servidor sempre responde com uma cópia. */
+export const STALE_BASE = 'versao-anterior'
 
 export type Outcome =
   | { kind: 'saved'; note: Note; /** Palavras escritas hoje, quando o servidor contou esta gravação. */ today?: number }
@@ -49,36 +56,36 @@ interface Entry {
   text: string
   hash: string
   inFlight: boolean
-  /** Texto mais novo que chegou durante um envio. */
-  next: string | null
-  /** Texto que falhou ao gravar e só existe aqui. */
-  draft: string | null
+  /** O que ainda não chegou ao servidor, em ordem. Durante um envio, a primeira etapa é a que está indo. */
+  queue: Step[]
   /** O último texto está na fila offline, ainda não no servidor. */
   queued: boolean
   /** Sobe a cada mudança: uma leitura do servidor pedida antes dela já nasce velha. */
   rev: number
   /** Termina quando não há mais envio em andamento. */
   done: Promise<void>
-  /** Texto que está sendo enviado agora. */
-  sending: string | null
   /** Muda quando o servidor impõe outro texto. Gravações daqui não a mudam. */
   version: number
-  /** Últimas versões que saíram: o hash de cada uma e o último texto dela que já está guardado no servidor. */
+  /** Últimas versões que saíram e o último texto de cada uma que já está guardado no servidor. */
   past: Past[]
   /** Textos de versões que já saíram e ainda não chegaram ao servidor. */
   late: Array<{ from: Past; text: string }>
   lateDone: Promise<void> | null
-  /** Edições de propriedade que ainda não chegaram ao servidor. */
-  marks: PropertyMark[]
 }
 
-interface Past { version: number; hash: string; kept: string }
+/** Uma gravação a fazer. Com `mark`, é uma edição de propriedade e nunca se junta a outra. */
+interface Step { text: string; mark?: PropertyMark }
+
+interface Past { version: number; kept: string }
 
 let versions = 0
 const entry = (text: string, hash: string, rev = 0): Entry =>
-  ({ text, hash, inFlight: false, next: null, draft: null, queued: false, rev, done: Promise.resolve(), sending: null, version: ++versions, past: [], late: [], lateDone: null, marks: [] })
+  ({ text, hash, inFlight: false, queue: [], queued: false, rev, done: Promise.resolve(), version: ++versions, past: [], late: [], lateDone: null })
 
 const failure = (err: unknown): Outcome => ({ kind: 'error', message: err instanceof Error ? err.message : 'Não foi possível salvar.' })
+
+/** O servidor recusou este texto de vez (tentar de novo daria no mesmo)? Sessão vencida não conta. */
+const refused = (err: unknown): boolean => ![401, 403].includes((err as { status?: number } | null)?.status ?? 0) && !defaultIsTransient(err)
 
 export class NoteSaver {
   private readonly entries = new Map<string, Entry>()
@@ -95,7 +102,7 @@ export class NoteSaver {
   /** O texto do servidor passa a ser a base. `kept` = o que da versão que sai já está guardado lá. */
   private rebase(e: Entry, text: string, hash: string, kept = e.text): void {
     if (text !== kept) {
-      e.past = [...e.past, { version: e.version, hash: e.hash, kept }].slice(-4)
+      e.past = [...e.past, { version: e.version, kept }].slice(-4)
       e.version = ++versions
     }
     e.text = text
@@ -111,7 +118,7 @@ export class NoteSaver {
   /** Texto mais novo desta nota aqui: o que espera, o que está indo, o que falhou ou o último aceito. `null` = não aberta. */
   textOf(id: string): string | null {
     const e = this.entries.get(id)
-    return e ? e.next ?? e.sending ?? e.draft ?? e.text : null
+    return e ? e.queue.at(-1)?.text ?? e.text : null
   }
 
   /** Marca a tirar ANTES de ler a nota do servidor, para `reconcile` saber se algo foi gravado enquanto ela vinha. */
@@ -128,12 +135,12 @@ export class NoteSaver {
   status(id: string): SaveStatus {
     const e = this.entries.get(id)
     if (!e) return 'saved'
-    return e.inFlight || e.lateDone ? 'dirty' : e.draft !== null || e.late.length ? 'error' : e.queued ? 'queued' : 'saved'
+    return e.inFlight || e.lateDone ? 'dirty' : e.queue.length || e.late.length ? 'error' : e.queued ? 'queued' : 'saved'
   }
 
   /** Alguma nota tem texto que ainda não está no servidor nem na fila do aparelho? */
   hasUnsaved(): boolean {
-    return [...this.entries.values()].some((e) => e.inFlight || e.draft !== null || e.late.length > 0)
+    return [...this.entries.values()].some((e) => e.queue.length > 0 || e.late.length > 0)
   }
 
   /** A fila offline foi enviada: o que estava só no aparelho já chegou. */
@@ -149,7 +156,7 @@ export class NoteSaver {
   reconcile(id: string, text: string, hash: string, current: string | null, rev: number): 'replace' | 'keep' {
     const e = this.entries.get(id)
     if (!e) { this.entries.set(id, entry(text, hash)); return 'replace' }
-    if (e.rev !== rev || e.inFlight || e.draft !== null || e.queued || hash === e.hash) return 'keep'
+    if (e.rev !== rev || e.inFlight || e.queue.length || e.queued || hash === e.hash) return 'keep'
     if (current !== null && current !== e.text) return 'keep'
     this.rebase(e, text, hash)
     return 'replace'
@@ -185,14 +192,13 @@ export class NoteSaver {
     const e = this.entries.get(id)
     if (!e) return
     if (version !== undefined && version !== e.version) {
-      // Versão que já saiu da memória: sem hash, o servidor sempre guarda numa cópia.
-      const from = e.past.find((p) => p.version === version) ?? { version, hash: '', kept: '' }
+      const from = e.past.find((p) => p.version === version) ?? { version, kept: '' }
+      if (!e.past.includes(from)) e.past = [...e.past, from]
       if (text !== from.kept && !e.late.some((l) => l.text === text)) e.late = [...e.late, { from, text }]
       return this.sendLate(id, e)
     }
-    if (mark) e.marks = [...e.marks, mark]
     const late = this.sendLate(id, e)
-    await this.save(id, e, text)
+    await this.save(id, e, text, mark)
     await late
   }
 
@@ -205,7 +211,7 @@ export class NoteSaver {
         const { from, text } = e.late[0]
         let outcome: Outcome = { kind: 'clean' }
         try {
-          const res = await this.deps.save(id, text, from.hash, false)
+          const res = await this.deps.save(id, text, STALE_BASE, false)
           from.kept = text
           e.late = e.late.slice(1)
           if (!res.queued && res.data.status === 'conflict') outcome = { kind: 'copied', copy: res.data.copy }
@@ -219,86 +225,111 @@ export class NoteSaver {
     return e.lateDone
   }
 
-  private async save(id: string, e: Entry, text: string): Promise<void> {
-    if (e.inFlight) { e.next = text; return e.done }
-    if (text === e.text) {
-      const failed = e.draft !== null
-      e.draft = null
-      e.marks = []
+  private async save(id: string, e: Entry, text: string, mark?: PropertyMark): Promise<void> {
+    if (!e.inFlight && text === e.text) {
+      const failed = e.queue.length > 0
+      e.queue = []
       if (failed) this.deps.onOutcome(id, { kind: 'clean' })
       return
     }
-    if (this.hold(id, e, text)) return
-    e.done = this.run(id, e, text)
+    this.push(e, text, mark)
+    if (!e.inFlight) e.done = this.run(id, e)
     await e.done
   }
 
-  /** Texto que não pode ir ao servidor como está: fica no rascunho, com o aviso, até ser corrigido ou desfeito. */
-  private hold(id: string, e: Entry, text: string): boolean {
-    const message = this.deps.validate?.(e.text, text)
-    if (!message) return false
-    e.inFlight = false
-    e.sending = null
-    e.draft = text
-    e.rev++
-    this.deps.onOutcome(id, { kind: 'error', message })
-    return true
+  private push(e: Entry, text: string, mark?: PropertyMark): void {
+    if (mark) { e.queue.push({ text, mark }); return }
+    // Voltou a um texto que já está na fila (tentou de novo, ou desfez o que veio depois dele): a fila termina ali.
+    const same = e.queue.findIndex((s) => s.text === text)
+    if (same >= 0) { e.queue.length = same + 1; return }
+    const tail = e.queue.at(-1)
+    const sending = e.inFlight && e.queue.length === 1
+    if (tail && !tail.mark && !sending) tail.text = text
+    else e.queue.push({ text })
   }
 
-  private async run(id: string, e: Entry, text: string): Promise<void> {
-    e.inFlight = true
-    e.sending = text
-    e.rev++
-    const marks = e.marks
-    e.marks = []
-    let outcome: Outcome
-    try {
-      const res = await this.deps.save(id, text, e.hash, marks.length > 0)
-      if (res.queued) {
-        e.text = text
-        e.queued = true
-        const predicted = await this.deps.hash(text)
-        if (predicted) e.hash = predicted
-        outcome = { kind: 'queued' }
-      } else if (res.data.status === 'conflict') {
-        // O que foi digitado durante o envio também vai para a cópia. Se não couber lá, a gravação conta como falha:
-        // o texto fica no editor e o hash antigo continua, então "Tentar de novo" guarda tudo numa cópia nova.
-        let kept = text
-        for (let now = this.deps.latest?.(id) ?? e.next; now !== null && now !== kept; now = this.deps.latest?.(id) ?? e.next) {
-          // O que não pode ir ao servidor também não pode ir à cópia: fica na tela e, corrigido, vira uma cópia inteira.
-          if (this.deps.validate?.(e.text, now)) { e.next = null; this.hold(id, e, now); return }
-          text = now
-          e.sending = now
-          const more = await this.deps.save(res.data.copy.id, now, (await this.deps.hash(kept)) ?? '', false)
-          if (!more.queued && more.data.status === 'conflict') res.data.copy = more.data.copy
-          kept = now
-          if (e.next === now) e.next = null
-        }
-        this.rebase(e, res.data.note.body_md, res.data.note.content_hash, kept)
-        e.next = null
-        e.queued = false
-        outcome = { kind: 'conflict', copy: res.data.copy, note: res.data.note, message: res.data.message }
-      } else {
-        e.queued = false
-        e.text = res.data.note.body_md
-        e.hash = res.data.note.content_hash
-        for (const mark of marks) mark.undoId = res.data.undo_id
-        outcome = { kind: 'saved', note: res.data.note, today: res.data.today_words }
-      }
-      e.draft = null
-    } catch (err) {
-      e.draft = e.next ?? text
-      e.marks = [...marks, ...e.marks]
-      outcome = failure(err)
+  /** Tira da fila o que o servidor já tem. */
+  private skipKnown(e: Entry): void {
+    while (e.queue.length && e.queue[0].text === e.text) e.queue.shift()
+  }
+
+  /** Próxima etapa a enviar. `null` = nada a enviar, ou o texto não pode ir como está; nos dois casos o envio acabou. */
+  private nextStep(id: string, e: Entry): Step | null {
+    for (;;) {
+      this.skipKnown(e)
+      const step = e.queue[0]
+      if (!step) { e.inFlight = false; return null }
+      const message = this.deps.validate?.(e.text, step.text)
+      if (!message) return step
+      // Uma etapa mais nova já contém o que esta tinha.
+      if (e.queue.length > 1) { e.queue.shift(); continue }
+      this.stop(id, e, { kind: 'error', message })
+      return null
     }
-    e.sending = null
-    // Fora do envio antes de avisar: quem escuta já lê o `status` certo. Com texto mais novo à espera, continua "salvando".
-    e.inFlight = e.next !== null && e.next !== e.text
+  }
+
+  /** Encerra o envio com o que sobrou na fila à espera. Fora do envio antes de avisar: quem escuta já lê o `status` certo. */
+  private stop(id: string, e: Entry, outcome: Outcome): void {
+    e.inFlight = false
     e.rev++
     this.deps.onOutcome(id, outcome)
-    const next = e.next
-    e.next = null
-    if (next === null || next === e.text) e.inFlight = false
-    else if (!this.hold(id, e, next)) await this.run(id, e, next)
+  }
+
+  private async run(id: string, e: Entry): Promise<void> {
+    e.inFlight = true
+    for (let step = this.nextStep(id, e); step; step = this.nextStep(id, e)) {
+      e.rev++
+      let outcome: Outcome
+      try {
+        outcome = await this.send(id, e, step)
+      } catch (err) {
+        // Recusado de vez com texto mais novo atrás: insistir nesta etapa prenderia o que a pessoa escreveu depois.
+        if (refused(err) && e.queue.length > 1) { e.queue.shift(); continue }
+        outcome = failure(err)
+      }
+      if (outcome.kind !== 'error') this.skipKnown(e)
+      if (outcome.kind === 'error' || !e.queue.length) { this.stop(id, e, outcome); return }
+      // Com mais etapas à espera, a nota continua "salvando".
+      e.rev++
+      this.deps.onOutcome(id, outcome)
+    }
+  }
+
+  /** Envia uma etapa e, se ela foi aceita, a tira da fila. */
+  private async send(id: string, e: Entry, step: Step): Promise<Outcome> {
+    const res = await this.deps.save(id, step.text, e.hash, !!step.mark)
+    if (res.queued) {
+      const predicted = await this.deps.hash(step.text)
+      e.text = step.text
+      e.queued = true
+      if (predicted) e.hash = predicted
+      e.queue.shift()
+      return { kind: 'queued' }
+    }
+    if (res.data.status === 'conflict') {
+      // O que foi digitado durante o envio também vai para a cópia. Se não couber lá, a gravação conta como falha:
+      // o texto fica na fila e o hash antigo continua, então "Tentar de novo" guarda tudo numa cópia nova.
+      const newest = () => this.deps.latest?.(id) ?? e.queue.at(-1)?.text ?? step.text
+      let kept = step.text
+      for (let now = newest(); now !== kept; now = newest()) {
+        e.queue = [{ text: now }]
+        // O que não pode ir ao servidor também não pode ir à cópia: fica na tela e, corrigido, vira uma cópia inteira.
+        const message = this.deps.validate?.(e.text, now)
+        if (message) return { kind: 'error', message }
+        const more = await this.deps.save(res.data.copy.id, now, (await this.deps.hash(kept)) ?? STALE_BASE, false)
+        if (!more.queued && more.data.status === 'conflict') res.data.copy = more.data.copy
+        kept = now
+      }
+      this.rebase(e, res.data.note.body_md, res.data.note.content_hash, kept)
+      e.queue = []
+      e.queued = false
+      return { kind: 'conflict', copy: res.data.copy, note: res.data.note, message: res.data.message }
+    }
+    e.queued = false
+    e.text = res.data.note.body_md
+    e.hash = res.data.note.content_hash
+    if (step.mark) step.mark.undoId = res.data.undo_id
+    e.queue.shift()
+    return { kind: 'saved', note: res.data.note, today: res.data.today_words }
   }
 }

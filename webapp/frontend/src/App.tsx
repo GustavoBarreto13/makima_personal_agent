@@ -88,10 +88,13 @@ function App() {
   const closeLock = useRef(false)
   // A pessoa já confirmou que quer apagar as respostas? Vale também para "Tentar de novo" se a limpeza falhar.
   const discardPending = useRef(false)
+  // O mesmo para as imagens de desenho que ainda não subiram.
+  const discardImages = useRef(false)
 
   /** Mostra o login. O que ficou guardado no aparelho é enviado depois que a pessoa entrar. */
   function showLogin() {
     discardPending.current = false
+    discardImages.current = false
     setCloseError(false)
     setClosing(undefined)
     setUser(null)
@@ -106,10 +109,11 @@ function App() {
     let signedOut = reason === 'expired'
     let finished = false
     try {
-      const [runtime, { clearOfflineCards }, history] = await Promise.all([
+      const [runtime, { clearOfflineCards }, history, images] = await Promise.all([
         import('./pages/kurisu/cards/offline/runtime'),
         import('./pages/kurisu/cards/offline/clearOfflineCards'),
         import('./pages/kurisu/cards/undo'),
+        import('./pages/kurisu/lib/drawingKeep'),
       ])
       await Promise.all([history.settled(), history.whenIdle()])
       await runtime.pauseOfflineCards()
@@ -127,6 +131,15 @@ function App() {
           })
           if (!discardPending.current) return
         }
+        const count = await images.countKeptImages()
+        if (count && !(await confirm({
+          title: 'Sair e apagar as imagens deste aparelho?',
+          body: `Há ${count === 1 ? '1 imagem de desenho que ainda não foi salva' : `${count} imagens de desenho que ainda não foram salvas`} no servidor. Se você apagar, não dá para recuperar.`,
+          confirmLabel: 'Apagar imagens',
+          cancelLabel: 'Manter imagens',
+          danger: true,
+        }))) return
+        discardImages.current = true
       }
       if (reason === 'logout') {
         if (isNativeApp()) await signOut()
@@ -139,6 +152,7 @@ function App() {
       if (reason === 'logout' && account) clearTabSessions(window.sessionStorage, account)
       webStorage.remove(LAST_USER_KEY)
       await clearOfflineData()
+      if (discardImages.current) await images.clearKeptImages()
       let cleared = true
       try {
         if (globalThis.indexedDB) ({ cleared } = await clearOfflineCards({ discardPending: discardPending.current }))

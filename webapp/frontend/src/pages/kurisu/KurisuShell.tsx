@@ -322,8 +322,12 @@ function KurisuApp() {
   }, [goto, allow])
   const closeTab = useCallback(async (id: string) => {
     const drawing = sessions.drawings.get(id)
-    // Imagem que não subiu durante a espera: a aba fica, para a pessoa ver o aviso com o desenho à mão.
-    if (drawing && !(await drawing.settled())) { goTab(id); return }
+    // Imagem que ainda não subiu: a aba fica, com o aviso no próprio desenho.
+    if (drawing && !(await drawing.settled())) {
+      goTab(id)
+      toast('Uma imagem do desenho ainda não foi salva, então a aba continua aberta.', { tone: 'error' })
+      return
+    }
     drawing?.flush()
     if (openNoteRef.current?.id() === id) await openNoteRef.current.flush()
     await saver.idle(id)

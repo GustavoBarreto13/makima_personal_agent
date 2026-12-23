@@ -358,7 +358,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     // Salva a nota quando a aba perde visibilidade.
     const onHide = () => { if (document.visibilityState === 'hidden') flush() }
     // Salva e pede confirmação ao navegador se houver alterações pendentes ao sair.
-    const onUnload = (e: BeforeUnloadEvent) => { flush(); const text = textNow(); if (kRef.current.saver.hasUnsaved() || (text !== null && kRef.current.saver.isDirty(loadedId.current ?? '', text))) e.preventDefault() }
+    const onUnload = (e: BeforeUnloadEvent) => { flush(); const text = textNow(); if (kRef.current.saver.hasUnsaved() || [...sessions.drawings.values()].some((d) => d.holding()) || (text !== null && kRef.current.saver.isDirty(loadedId.current ?? '', text))) e.preventDefault() }
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', flush)
     window.addEventListener('beforeunload', onUnload)
@@ -367,7 +367,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       window.removeEventListener('pagehide', flush)
       window.removeEventListener('beforeunload', onUnload)
     }
-  }, [flush, textNow])
+  }, [flush, textNow, sessions])
 
   // ── resultado das gravações ──────────────────────────────────────────────────────────────────────────────────
   useEffect(() => k.onOutcome((id: string, o: Outcome) => {
