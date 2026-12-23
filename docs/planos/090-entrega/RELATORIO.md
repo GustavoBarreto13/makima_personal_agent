@@ -113,6 +113,7 @@ Não conferi quais testes estão entre os pulados. O teste dos anexos é um dele
 - 55 notas do seu acervo têm quebras de linha do Windows (CRLF). Editar uma linha muda só ela, dos dois lados:
   - **No Caderno:** a quebra original é mantida, e o Desfazer devolve o texto byte a byte (editor, propriedades, desenho, código ampliado e fila offline).
   - **No espelho com o Obsidian (corrigido):** o arquivo mantém as quebras dele, inclusive nas notas já importadas, sem migração. Abrir e sincronizar sem editar não gera commit. Falta conferir com o GitHub de verdade. Detalhes em [pendencias.md](pendencias.md#quebras-de-linha-do-windows).
+- Espelho com o Obsidian: se dois arquivos disputam o mesmo nome, ficam os dois, e o do cofre ganha `(2)`. Foram corrigidas falhas que podiam cobrir um arquivo do cofre ou mandar uma nota para a lixeira. Detalhes em [pendencias.md](pendencias.md#caminhos-do-espelho-nenhum-arquivo-se-perde).
 - YAML quebrado na fonte não volta depois do F5; o navegador pede confirmação antes de sair.
 - Desfazer "ligar a um item" não retira o que a nota já tinha levado para o outro agente.
 - Links por caminho que já tenham quebrado ao mover pasta, antes desta correção, não se consertam sozinhos: aparecem como links sem nota.

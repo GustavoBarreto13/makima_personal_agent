@@ -169,3 +169,29 @@ Conferido em 2026-12-23 com repositório Git descartável e vault fictício, med
 - A cópia de conflito é um arquivo novo e sai em LF.
 - A **Prévia** só compara o texto guardado: uma nota em que só a quebra mudou aparece como alterada até o ciclo seguinte.
 - O GitHub de verdade não foi usado.
+
+## Caminhos do espelho: nenhum arquivo se perde
+
+Conferido em 2026-12-23, a partir da revisão do commit `4790de06`. Repositório em memória ou Git descartável, vault fictício.
+
+| Situação | O que acontecia | Agora |
+|---|---|---|
+| Nota movida e editada, adiada pelo limite de 500, com outra nota criada no caminho antigo | O arquivo era coberto (erro novo, do `4790de06`) | A mudança de lugar vai na hora; só o texto espera o próximo ciclo |
+| Nota movida para um nome que tem arquivo novo no vault | O arquivo era coberto e a nota importada ia para a lixeira (erro antigo) | Ficam os dois: o do vault vira `Nome (2)`, também no repositório |
+| Arquivos que só diferem em maiúsculas | Um deles era importado de novo a cada ciclo | Um deles vira `nome (2)`, uma vez só |
+| Nota na lixeira que ainda "possuía" o caminho | Podia apagar o arquivo de outra nota com o mesmo texto | Deixa de ser dona do caminho quando o arquivo some |
+| Envio que entrou, mas a resposta não chegou | Duas notas podiam trocar de texto | O ciclo confere se o commit entrou e reconhece as notas que já mudaram de lugar |
+| Arquivo que não é UTF-8 | Podia derrubar o ciclo inteiro | Fica de fora, com aviso, e nunca é coberto |
+| Nota movida para uma pasta somente leitura | Subia para lá | Não sobe |
+
+**Regra nova:** cada arquivo tem uma nota só. Se um envio fosse cobrir um arquivo cujo conteúdo não está guardado numa nota, ele espera.
+
+**Como foi testado:** 18 casos escritos à mão e sequências sorteadas de criar, editar, mover, apagar e restaurar dos dois lados, com limites
+pequenos, envio recusado e resposta perdida (`test_kurisu_git_paths_db.py`). Cada trecho leva um código único, que precisa continuar existindo.
+No fim, o Caderno e o vault precisam ter os mesmos arquivos. Foram 570
+sequências sem perda; a suíte repete 40 delas.
+
+**Limites que ficam**
+
+- Arquivo movido **e** editado no vault entre dois ciclos aparece como nota nova; a antiga vai para a lixeira. O texto não se perde, mas o histórico não acompanha.
+- Se o mesmo arquivo é movido no vault e a nota é editada ou movida no Caderno, ficam as duas versões.

@@ -12,7 +12,9 @@ repositório e o que os dois tinham no último sync (``git_blob_sha``, buscado n
 * renomear/mover vale nos dois lados (no repositório, pelo sha do conteúdo); `.obsidian/` e qualquer pasta que começa com
   ponto são ignoradas; só `.md` e os anexos de ``anexos/`` entram;
 * o texto entra no Caderno com quebras ``\\n``, mas o arquivo mantém as dele (``\\r\\n`` do Windows, misturadas, BOM): ao enviar,
-  só as linhas editadas mudam no repositório (``_file_bytes``). Diferença só de quebra não é mudança para nenhum dos lados.
+  só as linhas editadas mudam no repositório (``_file_bytes``). Diferença só de quebra não é mudança para nenhum dos lados;
+* cada arquivo tem uma nota só (``git_path`` é único e existe no repositório), e um envio nunca cobre nem apaga um arquivo cujo
+  conteúdo ainda não está guardado numa nota (``_Cycle.settle``): na dúvida, o envio espera.
 
 Configuração (variáveis de ambiente — o token nunca vai ao banco nem às respostas): ``NOTES_GIT_TOKEN`` (fine-grained,
 *Contents: read & write* só neste repositório), ``NOTES_GIT_REPO`` (``dono/nome``), ``NOTES_GIT_BRANCH`` (padrão
@@ -32,6 +34,7 @@ Usage:
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -39,7 +42,7 @@ import os
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterator
 
 import requests
 
@@ -200,8 +203,16 @@ class GitHubClient:
         except GitError as exc:
             if exc.status == 422:
                 raise GitError("O repositório mudou durante a sincronização; tento de novo no próximo ciclo.", 422) from exc
-            raise
+            if not self._landed(commit):
+                raise
         return commit
+
+    def _landed(self, commit: str) -> bool:
+        """A branch avançou para ``commit`` mesmo sem a resposta ter chegado? (Queda de rede logo depois do envio.)"""
+        try:
+            return self.head()[0] == commit
+        except GitError:
+            return False
 
     def check(self) -> None:
         """Confere acesso ao repositório (usado em ``connect``)."""
@@ -369,10 +380,12 @@ def _release() -> None:
 
 
 def _history_add(cur, entry: dict) -> None:
-    """Acrescenta um ciclo ao histórico (mais novo primeiro, até ``HISTORY_MAX``). Erro repetido só atualiza a hora."""
+    """Acrescenta um ciclo ao histórico (mais novo primeiro, até ``HISTORY_MAX``). Repetir o mesmo erro, ou os
+    mesmos arquivos deixados de fora, só atualiza a hora."""
     cur.execute("SELECT history FROM kurisu_git_state WHERE id = 1")
     hist = list(cur.fetchone()["history"] or [])
-    if entry["status"] == "error" and hist and hist[0].get("status") == "error" and hist[0].get("message") == entry["message"]:
+    same = bool(hist) and all(hist[0].get(k) == entry.get(k) for k in ("status", "message", "summary"))
+    if same and (entry["status"] == "error" or set(entry["summary"]) == {"skipped"}):
         hist[0] = entry
     else:
         hist.insert(0, entry)
@@ -467,22 +480,26 @@ class _Push:
         text_hash: Hash do texto da nota (o do Caderno, que pode ter outra quebra de linha).
         sha: Sha do arquivo no Git.
         data: Bytes do arquivo; ``None`` = o conteúdo já está no repositório e basta apontar para ele.
+        frees: Caminho que a nota deixa (o arquivo de lá é apagado no mesmo commit, se ninguém passar a usá-lo).
     """
     note_id: str
     text_hash: str
     sha: str
     data: bytes | None
+    frees: str | None = None
 
 
 class _Cycle:
     """Estado de UM ciclo: o que enviar, o que apagar e o que gravar no banco depois que o commit der certo."""
 
-    def __init__(self, client: GitHubClient, cfg: Config, remote: dict[str, str], remote_att: dict[str, str]):
+    def __init__(self, client: GitHubClient, cfg: Config, remote: dict[str, str], remote_att: dict[str, str], rows: list[dict]):
         """Estado de UM ciclo: o que enviar (``push``), o que apagar (``delete``) e as estatísticas devolvidas no fim."""
         self.client, self.cfg = client, cfg
         self.remote, self.remote_att = remote, remote_att        # caminho no vault → sha
         self.push: dict[str, _Push] = {}                        # caminho → o que enviar
-        self.delete: dict[str, str | None] = {}                 # caminho → id da nota a limpar depois (None = só apagar)
+        self.delete: dict[str, str] = {}                        # caminho → id da nota na lixeira cujo arquivo sai
+        self.claims = {r["id"]: r["git_path"] for r in rows if r["git_path"] is not None}   # id da nota → arquivo que é dela
+        self.saved: set[str] = set()                            # arquivos sem dono cujo conteúdo já está numa nota
         self.stats: dict[str, Any] = {"imported": 0, "updated": 0, "pushed": 0, "deleted_remote": 0, "deleted_local": 0,
                                       "moved": 0, "conflicts": [], "conflict_notes": [], "ai_merged": [],
                                       "attachments_pushed": 0, "attachments_pulled": 0, "skipped": []}
@@ -490,6 +507,19 @@ class _Cycle:
         self.reads = MAX_READS_PER_CYCLE
         self.ai_used = 0                                         # mesclas por IA tentadas neste ciclo (limite em ai_merge)
         self.leftover = False
+
+    def track(self, note_id: str, sha: str | None, synced_hash: str | None, git_path: str | None) -> None:
+        """Grava na nota o estado do espelho e atualiza de quem é cada arquivo (tudo ``None`` = a nota deixa de ter arquivo)."""
+        with T._cursor() as cur:  # noqa: SLF001
+            _set_state(cur, note_id, sha, synced_hash, git_path)
+        self.claim(note_id, git_path)
+
+    def claim(self, note_id: str, git_path: str | None) -> None:
+        """Anota de quem é o arquivo, só na memória do ciclo."""
+        if git_path is None:
+            self.claims.pop(note_id, None)
+        else:
+            self.claims[note_id] = git_path
 
     def skip(self, rel: str, why: str) -> None:
         """Registra um arquivo ignorado no ciclo, com o motivo (aparece na prévia)."""
@@ -506,24 +536,35 @@ class _Cycle:
                 return None
             raise
 
+    @contextlib.contextmanager
+    def unreadable(self, rel: str) -> Iterator[None]:
+        """Arquivo que não é texto UTF-8 fica de fora com um aviso, sem derrubar o ciclo das outras notas."""
+        try:
+            yield
+        except UnicodeDecodeError:
+            self.skip(rel, "não é texto UTF-8")
+
     def text_of(self, sha: str | None) -> str:
         """Texto de um arquivo do repositório pelo sha (vazio se não existe mais)."""
         return _text(self.bytes_of(sha) or b"")
 
-    def send(self, rel: str, note_id: str, text: str, current: bytes | None) -> None:
+    def send(self, rel: str, note_id: str, text: str, current: bytes | None, frees: str | None = None) -> None:
         """Marca o texto da nota para envio em ``rel``, com as quebras de linha de ``current`` (o arquivo que ele substitui)."""
         data = _file_bytes(text, current)
-        self.push[rel] = _Push(note_id, T._hash(text), blob_sha(data), data)  # noqa: SLF001
+        self.push[rel] = _Push(note_id, T._hash(text), blob_sha(data), data, frees)  # noqa: SLF001
 
-    def send_edited(self, row: dict) -> bool:
-        """Envia uma nota editada só no Caderno. ``False`` = o limite de leituras do ciclo acabou e ela fica para o próximo."""
-        if self.reads <= 0:
+    def send_edited(self, row: dict, in_repo: bool) -> None:
+        """Envia uma nota editada só no Caderno. Acabou o limite de leituras do ciclo? O texto fica para o próximo, mas a
+        mudança de lugar vai agora: o caminho antigo pode já ser de outra nota."""
+        rel, gp = row["path"], row["git_path"]
+        if self.reads <= 0 and in_repo:
             self.leftover = True
-            return False
+            if rel != gp:
+                self.push[rel] = _Push(row["id"], row["git_synced_hash"], row["git_blob_sha"], None, gp)
+            return
         self.reads -= 1
         body, _ = _body_of(row["id"])
-        self.send(row["path"], row["id"], body, self.bytes_of(row["git_blob_sha"]))
-        return True
+        self.send(rel, row["id"], body, self.bytes_of(row["git_blob_sha"]), gp)
 
     # ── nota que o repositório conhece → compara os três pontos ──
     def reconcile(self, row: dict, remote_sha: str | None) -> None:
@@ -531,13 +572,12 @@ class _Cycle:
         nid, rel = row["id"], row["path"]
         trashed = row["deleted_at"] is not None
         gp = row["git_path"]
-        if self.cfg.is_readonly(gp):
+        if self.cfg.is_readonly(gp) or (not trashed and self.cfg.is_readonly(rel)):
             return self._reconcile_readonly(row, remote_sha)
         # Nota na lixeira: só remove no GitHub se o arquivo remoto não mudou desde o último sync
         if trashed:
             if remote_sha is None:
-                with T._cursor() as cur:  # noqa: SLF001
-                    _set_state(cur, nid, None, None, None)
+                self.track(nid, None, None, None)
             elif remote_sha == row["git_blob_sha"]:
                 self.delete[gp] = nid
             else:
@@ -547,10 +587,9 @@ class _Cycle:
         local_changed = row["content_hash"] != row["git_synced_hash"] or rel != gp
         if remote_sha is None:                      # o arquivo sumiu do repositório
             if not local_changed:
-                T.delete_note(nid)
-                self.stats["deleted_local"] += 1
+                self._trash(nid)
             else:
-                self.send_edited(row)
+                self.send_edited(row, in_repo=False)
             return
         remote_changed = remote_sha != row["git_blob_sha"]
         if not local_changed and not remote_changed:
@@ -559,32 +598,35 @@ class _Cycle:
             self._pull(row, remote_sha)
         elif local_changed and not remote_changed:
             if row["content_hash"] == row["git_synced_hash"]:    # só mudou de lugar: o mesmo conteúdo, sem baixar nem enviar
-                self.push[rel] = _Push(nid, row["content_hash"], remote_sha, None)
-            elif not self.send_edited(row):
-                return
-            if rel != gp:
-                self.delete[gp] = None
+                self.push[rel] = _Push(nid, row["content_hash"], remote_sha, None, gp)
+            else:
+                self.send_edited(row, in_repo=True)
         else:
             self._merge(row, remote_sha, base_sha=row["git_blob_sha"])
 
+    def _trash(self, note_id: str) -> None:
+        """O arquivo foi apagado no repositório: a nota vai para a lixeira e deixa de ser dona do caminho."""
+        T.delete_note(note_id)
+        self.track(note_id, None, None, None)
+        self.stats["deleted_local"] += 1
+
     def _reconcile_readonly(self, row: dict, remote_sha: str | None) -> None:
-        """Pasta somente leitura: o repositório manda. Edição feita no Caderno nunca sobe, e nota na lixeira não apaga arquivo."""
+        """Pasta somente leitura (de onde a nota veio ou para onde foi movida): o repositório manda. Edição feita no Caderno
+        nunca sobe, e nota na lixeira não apaga arquivo."""
         nid, gp = row["id"], row["git_path"]
         if row["deleted_at"] is not None:
             return
-        local_changed = row["content_hash"] != row["git_synced_hash"] or row["path"] != gp
+        text_changed = row["content_hash"] != row["git_synced_hash"]
         if remote_sha is None:
-            if not local_changed:
-                T.delete_note(nid)
-                self.stats["deleted_local"] += 1
+            if not text_changed and row["path"] == gp:
+                self._trash(nid)
             else:
                 self.skip(gp, "sumiu do repositório, mas tem edição no Caderno (pasta somente leitura); mantive a nota")
-                with T._cursor() as cur:  # noqa: SLF001
-                    _set_state(cur, nid, None, None, None)
+                self.track(nid, None, None, None)
             return
         if remote_sha == row["git_blob_sha"]:
             return
-        if local_changed:
+        if text_changed:
             self.skip(gp, "mudou no repositório, mas tem edição no Caderno (pasta somente leitura); mantive a do Caderno")
         else:
             self._pull(row, remote_sha)
@@ -596,35 +638,37 @@ class _Cycle:
             self.leftover = True
             return
         self.budget -= 1
+        theirs = _text(self.client.blob(remote_sha))  # antes de ler a nota: o pedido demora e o dono pode estar digitando
         body, content_hash = _body_of(row["id"])
-        text = line_endings.keep(_text(self.client.blob(remote_sha)), like=body)   # só a quebra mudou → fica igual à nota
+        if content_hash != row["content_hash"]:      # editada depois que o ciclo começou: no próximo, os dois lados se juntam
+            self.leftover = True
+            self.skip(row["git_path"], "mudou no Caderno durante a sincronização; tento de novo no próximo ciclo")
+            return
+        text = line_endings.keep(theirs, like=body)   # só a quebra mudou → fica igual à nota
         if text != body:
             res = T.update_note(row["id"], body_md=text, base_hash=content_hash, source="git")
             if res["status"] != "ok":
                 self.skip(row["git_path"], "mudou no Caderno durante a sincronização; tento de novo no próximo ciclo")
                 return
             self.stats["updated"] += 1
-        with T._cursor() as cur:  # noqa: SLF001
-            _set_state(cur, row["id"], remote_sha, T._hash(text), row["path"])  # noqa: SLF001 — o que aplicamos, não o que a nota virou depois
+        self.track(row["id"], remote_sha, T._hash(text), row["git_path"])  # noqa: SLF001 — o que aplicamos, não o que a nota virou depois
 
     def _merge(self, row: dict, remote_sha: str, base_sha: str | None) -> None:
         """Mescla (3 vias) a nota com o arquivo que mudaram dos dois lados; conflito vira IA ou cópia."""
-        if self.budget <= 0:
+        rel, gp = row["path"], row["git_path"] or row["path"]
+        if self.budget <= 0 and rel == gp:           # nota que mudou de lugar não espera: outra pode estar entrando no caminho antigo
             self.leftover = True
             return
         self.budget -= 1
-        ours, content_hash = _body_of(row["id"])
-        file = self.bytes_of(remote_sha)
+        file = self.bytes_of(remote_sha)             # os pedidos ao GitHub vêm antes de ler a nota: o dono pode estar digitando
         theirs = _text(file or b"")
         base = self.text_of(base_sha)
-        rel, gp = row["path"], row["git_path"] or row["path"]
+        ours, content_hash = _body_of(row["id"])
         if line_endings.keep(theirs, like=ours) == ours:    # os dois lados já chegaram ao mesmo texto
             if rel != gp:                            # …mas em lugares diferentes: o arquivo do repositório vai para o da nota
-                self.push[rel] = _Push(row["id"], T._hash(ours), remote_sha, None)  # noqa: SLF001
-                self.delete[gp] = None
+                self.push[rel] = _Push(row["id"], T._hash(ours), remote_sha, None, gp)  # noqa: SLF001
                 return
-            with T._cursor() as cur:  # noqa: SLF001
-                _set_state(cur, row["id"], remote_sha, T._hash(ours), rel)  # noqa: SLF001
+            self.track(row["id"], remote_sha, T._hash(ours), rel)  # noqa: SLF001
             return
         # Mudança nos dois lados: tenta merge 3 vias; em conflito, tenta IA antes de criar cópia de conflito
         # As três versões entram só com "\n": quebra diferente não pode parecer linha mexida (seria um conflito falso).
@@ -634,7 +678,7 @@ class _Cycle:
             merged = self._ai_merge(rel, base_sha, base, ours_lf, theirs)
             if merged is None:
                 self._conflict_copy(row, theirs)
-                self.send(rel, row["id"], ours, file)  # o repositório passa a ter a versão do Caderno; a dele ficou na cópia
+                self.send(rel, row["id"], ours, file, gp)  # o repositório passa a ter a versão do Caderno; a dele ficou na cópia
             else:
                 merged = line_endings.keep(merged, like=ours)
                 res = T.update_note(row["id"], body_md=merged, base_hash=content_hash, source="git")
@@ -643,7 +687,7 @@ class _Cycle:
                     return
                 self.stats["updated"] += 1
                 self._log_merge(row, ours, theirs, merged)
-                self.send(rel, row["id"], merged, file)
+                self.send(rel, row["id"], merged, file, gp)
         else:
             text = line_endings.keep(result.text, like=ours)
             if text != ours:
@@ -652,9 +696,7 @@ class _Cycle:
                     self.skip(gp, "mudou no Caderno durante a sincronização; tento de novo no próximo ciclo")
                     return
                 self.stats["updated"] += 1
-            self.send(rel, row["id"], text, file)
-        if rel != gp:
-            self.delete[gp] = None
+            self.send(rel, row["id"], text, file, gp)
 
     def _ai_merge(self, rel: str, base_sha: str | None, base: str, ours: str, theirs: str) -> str | None:
         """O texto mesclado pela IA, ou ``None`` para cair na cópia de conflito (IA fora, recusada pelas travas, nota grande,
@@ -699,18 +741,25 @@ class _Cycle:
             return
         row = {**row, "git_path": remote_path}
         self._merge(row, remote_sha, base_sha=None)
+        if rel in self.push:
+            self.saved.add(remote_path)
 
     # ── arquivo novo no repositório ──
     def import_file(self, rel: str, sha: str) -> None:
-        """Arquivo novo no repositório: importa como nota, respeitando o limite de importações por ciclo."""
-        if self.budget <= 0:
+        """Arquivo novo no repositório: importa como nota, respeitando o limite de importações por ciclo.
+
+        Se uma nota do Caderno já usa esse nome, o arquivo entra com o próximo livre (``Nota (2)``) e é renomeado também no
+        repositório. Se ela está indo para esse caminho agora, a importação não espera o limite: o conteúdo seria coberto.
+        """
+        going = self.push.get(rel)
+        if going is not None and going.sha == sha:       # já é o arquivo da própria nota (o envio anterior entrou sem resposta)
+            self.saved.add(rel)
+            return
+        if self.budget <= 0 and going is None:
             self.leftover = True
             return
         self.budget -= 1
-        try:
-            text = _text(self.client.blob(sha))
-        except UnicodeDecodeError:
-            return self.skip(rel, "não é texto UTF-8")
+        text = _text(self.client.blob(sha))
         if len(text) > T.MAX_BODY:
             return self.skip(rel, "texto grande demais")
         err = paths.validate_path(rel)
@@ -718,11 +767,56 @@ class _Cycle:
             return self.skip(rel, err)
         now = rules.now_utc()
         with T._cursor() as cur:  # noqa: SLF001
-            path = paths.unique_path(T._taken(cur, rel), rel)  # noqa: SLF001
+            path, taken = rel, T._taken(cur, rel)  # noqa: SLF001
+            if rel.lower() in taken:                     # o nome novo precisa estar livre nos dois lados
+                path = paths.unique_path(taken | {p.lower() for p in (*self.remote, *self.push)}, rel)
             note_id = T._insert_note(cur, path, text, "git", now, follow_title=False)  # noqa: SLF001
             cur.execute("SELECT content_hash FROM kurisu_notes WHERE id = %s", (note_id,))
-            _set_state(cur, note_id, sha, cur.fetchone()["content_hash"], path)
+            text_hash = cur.fetchone()["content_hash"]
+            _set_state(cur, note_id, sha, text_hash, rel)   # o arquivo dela é este, mesmo que a nota tenha outro nome
+        self.claim(note_id, rel)
+        self.saved.add(rel)
+        if path != rel and not self.cfg.is_readonly(rel):
+            self.push[path] = _Push(note_id, text_hash, sha, None, rel)
         self.stats["imported"] += 1
+
+    # ── antes do commit: ninguém cobre o arquivo de ninguém ──
+    def settle(self) -> None:
+        """Segura os envios que cobririam um arquivo ainda em uso ou cujo conteúdo não está em nenhuma nota.
+
+        O destino está livre se não há arquivo lá, se o arquivo é da própria nota, se a dona dele também está saindo neste
+        commit ou se o conteúdo já virou nota. Segurar um envio pode prender outro (a nota não saiu do lugar), então repete
+        até nada mudar.
+        """
+        owners = {gp: nid for nid, gp in self.claims.items()}
+        while True:
+            leaving = {p.note_id for rel, p in self.push.items() if self.claims.get(p.note_id) != rel} | set(self.delete.values())
+            held = [rel for rel, p in self.push.items() if self._occupied(rel, p, owners.get(rel), leaving)]
+            if not held:
+                break
+            for rel in held:
+                del self.push[rel]
+                self.leftover = True
+                self.skip(rel, "já existe outro arquivo com esse nome no repositório; mantive o arquivo e a nota espera")
+        # Última conferência: com o plano pronto, nenhum arquivo pode ficar com duas notas nem sumir tendo dona.
+        after = {**self.claims, **{p.note_id: rel for rel, p in self.push.items()}}
+        for note_id in self.delete.values():
+            after.pop(note_id, None)
+        final = list(after.values())
+        if len(final) != len(set(final)) or self.removed() & set(final):
+            logger.error("Caderno: plano do espelho Git recusado (um arquivo ficaria com duas notas ou sumiria).")
+            raise GitError("Parei a sincronização antes de enviar para não arriscar nenhum arquivo. Nada foi alterado no repositório.")
+
+    def _occupied(self, rel: str, p: _Push, owner: str | None, leaving: set[str]) -> bool:
+        """O caminho de destino ainda tem um arquivo que não pode ser coberto?"""
+        if owner is not None:
+            return owner != p.note_id and owner not in leaving
+        return rel in self.remote and rel not in self.saved and self.remote[rel] != p.sha
+
+    def removed(self) -> set[str]:
+        """Arquivos que saem do repositório neste commit: os deixados por notas que mudaram de lugar e os da lixeira."""
+        gone = {p.frees for p in self.push.values() if p.frees} | set(self.delete)
+        return {rel for rel in gone if rel in self.remote and rel not in self.push}
 
 
 def _remote_view(client: GitHubClient, cfg: Config) -> tuple[str, str, dict[str, str], dict[str, str]]:
@@ -755,21 +849,21 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
         cur.execute("SELECT last_commit_sha FROM kurisu_git_state WHERE id = 1")
         last_commit = cur.fetchone()["last_commit_sha"]
 
-    c = _Cycle(client, cfg, remote, remote_att)
+    c = _Cycle(client, cfg, remote, remote_att, all_rows)
+    _one_owner_each(c, all_rows)
     # `known` vê TODAS as notas (um arquivo já espelhado não é reimportado, mesmo que a pasta tenha saído do escopo);
     # o resto do ciclo só mexe nas notas dentro do escopo — fora dele, nada é enviado, importado nem apagado.
     known = {r["git_path"] for r in all_rows if r["git_path"] is not None}
     rows = [r for r in all_rows if git_scope.row_in_scope(r, cfg.include)]
+    _release_wanted(c, rows, known)
+    _adopt_landed(c, rows, known)
     synced = [r for r in rows if r["git_path"] is not None]
     unsynced = [r for r in rows if r["git_path"] is None and r["deleted_at"] is None and not cfg.is_readonly(r["path"])]
-    lower = {p.lower(): p for p in remote}
     new_remote = {p: s for p, s in remote.items() if p not in known}
+    lower = {p.lower(): p for p in new_remote}
 
-    # Nada mudou em lugar nenhum: nem o repositório (mesmo commit) nem as notas (edição em pasta somente leitura não conta).
-    local_dirty = bool(unsynced) or any(
-        not cfg.is_readonly(r["git_path"]) and (
-            (r["deleted_at"] is None and (r["content_hash"] != r["git_synced_hash"] or r["path"] != r["git_path"]))
-            or r["deleted_at"] is not None) for r in synced)
+    # Nada mudou em lugar nenhum: nem o repositório (mesmo commit) nem as notas.
+    local_dirty = bool(unsynced) or any(_has_work(cfg, r, remote.get(r["git_path"])) for r in synced)
     if head_sha == last_commit and not local_dirty and _attachments_in_sync(cfg, remote_att):
         return {"last_commit_sha": head_sha, "stats": {**c.stats, "skipped": [], "idle": True}}
 
@@ -782,23 +876,26 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
             if new_rel and new_rel not in matched_new and r["path"] == r["git_path"]:
                 matched_new.add(new_rel)
                 _move_local(c, r, new_rel)
-                r["git_path"] = r["path"] = new_rel   # visto como "sem mudança" no laço abaixo
     new_remote = {p: s for p, s in new_remote.items() if p not in matched_new}
 
     # Reconcilia notas já rastreadas, vincula/envia notas novas e importa arquivos novos do repositório
     for r in synced:
-        c.reconcile(r, remote.get(r["git_path"]))
+        with c.unreadable(r["git_path"]):
+            c.reconcile(r, remote.get(r["git_path"]))
     claimed: set[str] = set()
     for r in unsynced:
-        hit = lower.get(r["path"].lower())
+        hit = r["path"] if r["path"] in new_remote else lower.get(r["path"].lower())
         if hit is not None and hit in new_remote:   # já existe um arquivo com esse nome (importação do vault ou colisão)
             claimed.add(hit)
-            c.link_or_push(r, hit, new_remote[hit])
+            with c.unreadable(hit):
+                c.link_or_push(r, hit, new_remote[hit])
         else:
             c.link_or_push(r, None, None)
     for rel, sha in new_remote.items():
         if rel not in claimed:
-            c.import_file(rel, sha)
+            with c.unreadable(rel):
+                c.import_file(rel, sha)
+    c.settle()
 
     # Monta todas as mudanças (anexos, notas enviadas e remoções) num único commit atômico no GitHub
     entries, attach_state = _attachment_work(c)
@@ -812,23 +909,21 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
         else:
             entry["content"] = p.data.decode("utf-8")
         entries.append(entry)
-    for rel in c.delete:
-        if rel not in c.push and rel in remote:
-            entries.append({"path": cfg.remote(rel), "mode": "100644", "type": "blob", "sha": None})
+    removed = sorted(c.removed())
+    entries += [{"path": cfg.remote(rel), "mode": "100644", "type": "blob", "sha": None} for rel in removed]
 
     commit_sha = head_sha
     if entries:
-        message = f"Caderno: {len(sent)} nota(s) enviada(s), {sum(1 for r in c.delete if r not in c.push)} removida(s)"
+        message = f"Caderno: {len(sent)} nota(s) enviada(s), {len(removed)} removida(s)"
         commit_sha = client.commit(head_sha, tree_sha, entries, message)
         c.stats["pushed"] = len(sent)
-        c.stats["deleted_remote"] = sum(1 for r in c.delete if r not in c.push)
+        c.stats["deleted_remote"] = len(removed)
         c.stats["attachments_pushed"] = attach_state
-    for rel, p in c.push.items():   # o hash do que FOI enviado: edição feita no meio fica pendente
-        with T._cursor() as cur:  # noqa: SLF001
-            _set_state(cur, p.note_id, p.sha, p.text_hash, rel)
-    for note_id in (n for n in c.delete.values() if n is not None):   # nota da lixeira cujo arquivo foi apagado: não é mais rastreada
-        with T._cursor() as cur:  # noqa: SLF001
+    with T._cursor() as cur:  # noqa: SLF001 — tudo numa transação: o estado gravado é sempre o de um commit inteiro
+        for note_id in c.delete.values():   # nota da lixeira cujo arquivo foi apagado: não é mais rastreada
             _set_state(cur, note_id, None, None, None)
+        for rel, p in c.push.items():       # o hash do que FOI enviado: edição feita no meio fica pendente
+            _set_state(cur, p.note_id, p.sha, p.text_hash, rel)
 
     c.stats["pulled_attachments"] = _pull_attachments(c)
     c.stats["attachments_pulled"] = c.stats.pop("pulled_attachments")
@@ -836,15 +931,80 @@ def _cycle(client: GitHubClient, cfg: Config) -> dict:
     return {"last_commit_sha": None if c.leftover else commit_sha, "stats": c.stats}
 
 
+def _has_work(cfg: Config, r: dict, remote_sha: str | None) -> bool:
+    """A nota espelhada tem algo a enviar, baixar ou apagar?"""
+    same_file = remote_sha == r["git_blob_sha"]
+    if r["deleted_at"] is not None:      # na lixeira, o arquivo que mudou no repositório é mantido (ver ``reconcile``)
+        return not cfg.is_readonly(r["git_path"]) and (same_file or remote_sha is None)
+    edited = r["content_hash"] != r["git_synced_hash"]
+    if cfg.is_readonly(r["git_path"]) or cfg.is_readonly(r["path"]):    # edição em pasta somente leitura não conta
+        return not same_file and not edited
+    return edited or r["path"] != r["git_path"] or not same_file
+
+
+def _one_owner_each(c: _Cycle, rows: list[dict]) -> None:
+    """Acerta um estado antigo em que duas notas dizem ser donas do mesmo arquivo: fica uma, e a outra volta a ser nota sem
+    arquivo (o ciclo a envia ou a liga ao arquivo com o nome dela). Vence a nota ativa que está nesse caminho."""
+    best: dict[str, dict] = {}
+    for r in sorted((r for r in rows if r["git_path"] is not None),
+                    key=lambda r: (r["deleted_at"] is not None, r["path"] != r["git_path"], r["id"])):
+        if best.setdefault(r["git_path"], r) is not r:
+            c.track(r["id"], None, None, None)
+            r["git_path"] = None
+
+
+def _release_wanted(c: _Cycle, rows: list[dict], known: set[str]) -> None:
+    """Nota na lixeira cujo arquivo mudou no repositório mantém o arquivo. Mas, se outra nota agora usa esse nome, o arquivo
+    volta a ser "novo" (tirado de ``known``): o texto dele entra como nota antes de o caminho mudar de dono."""
+    wanted = {r["path"] for r in rows if r["deleted_at"] is None and r["git_path"] != r["path"] and not c.cfg.is_readonly(r["path"])}
+    for r in rows:
+        gp = r["git_path"]
+        if r["deleted_at"] is not None and gp in wanted and c.remote.get(gp) not in (None, r["git_blob_sha"]):
+            c.track(r["id"], None, None, None)
+            r["git_path"] = None
+            known.discard(gp)
+
+
+def _adopt_landed(c: _Cycle, rows: list[dict], known: set[str]) -> None:
+    """Nota que mudou de lugar e cujo arquivo já está no lugar novo: o envio anterior entrou, mas o ciclo caiu antes de anotar.
+    Sem isto, ela leria como edição dela o que outra nota passou a ter no caminho antigo."""
+    def landed(r: dict) -> bool:
+        """O conteúdo da nota está no caminho novo e não está mais no antigo?"""
+        gp, sha = r["git_path"], r["git_blob_sha"]
+        return r["deleted_at"] is None and gp is not None and gp != r["path"] and c.remote.get(r["path"]) == sha != c.remote.get(gp)
+
+    found = [r for r in rows if landed(r)]
+    # O caminho novo não pode ser de outra nota, a não ser que ela também já tenha saído de lá (duas notas que trocaram de lugar).
+    while True:
+        leaving = {r["git_path"] for r in found}
+        ok = [r for r in found if r["path"] not in known or r["path"] in leaving]
+        if len(ok) == len(found):
+            break
+        found = ok
+    known -= {r["git_path"] for r in found}
+    for r in found:
+        c.track(r["id"], r["git_blob_sha"], r["git_synced_hash"], r["path"])
+        r["git_path"] = r["path"]
+        known.add(r["path"])
+
+
 def _move_local(c: _Cycle, row: dict, new_rel: str) -> None:
-    """Aplica no Caderno um renome/mover feito no repositório (pasta e título novos)."""
+    """Aplica no Caderno um renome/mover feito no repositório (pasta e título novos) e atualiza ``row``."""
+    err = paths.validate_path(new_rel)
+    if err:                                   # nome que o Caderno não aceita: a nota e o arquivo ficam como estão
+        c.skip(new_rel, err)
+        row["git_path"] = row["path"] = new_rel
+        return
     folder = "/".join(paths.split_path(new_rel)[:-1])
     res = T.move_note(row["id"], folder=folder, title=paths.title_from_path(new_rel))
+    # O arquivo da nota é o do caminho novo, mesmo se o Caderno não pôde usar esse nome (já ocupado): aí, neste mesmo ciclo,
+    # o arquivo recebe o nome que a nota tem.
+    c.track(row["id"], row["git_blob_sha"], row["git_synced_hash"], new_rel)
+    row["git_path"] = new_rel
     if res["status"] != "ok":
         c.skip(new_rel, res.get("message", "não consegui mover a nota"))
         return
-    with T._cursor() as cur:  # noqa: SLF001
-        _set_state(cur, row["id"], row["git_blob_sha"], row["git_synced_hash"], new_rel)
+    row["path"] = res["note"]["path"]
     c.stats["moved"] += 1
 
 

@@ -88,6 +88,8 @@ def local_items(rows: list[dict], include: tuple[str, ...], readonly: tuple[str,
         gp = r.get("git_path")
         if not row_in_scope(r, include) or is_readonly(gp or r["path"], readonly):
             continue
+        if r["deleted_at"] is None and is_readonly(r["path"], readonly):    # movida para uma pasta só de descida: não sobe
+            continue
         if r["deleted_at"] is not None:
             if gp:
                 items.append({"note_id": r["id"], "path": gp, "state": "trashed"})
@@ -115,6 +117,6 @@ def note_sync(row: dict, include: tuple[str, ...] | None = None, readonly: tuple
     if not row_in_scope(row, include):
         return None
     pending = gp is None or row["git_synced_hash"] != row["content_hash"] or row["path"] != gp
-    if is_readonly(gp or row["path"], readonly):
+    if is_readonly(gp or row["path"], readonly) or is_readonly(row["path"], readonly):
         return None if pending else "synced"
     return "pending" if pending else "synced"

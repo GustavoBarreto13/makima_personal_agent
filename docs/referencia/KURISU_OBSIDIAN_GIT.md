@@ -64,6 +64,8 @@ sync (o texto-base é buscado no GitHub pelo `git_blob_sha`).
 | Os dois mudaram, em trechos diferentes | as edições são **combinadas** por linha, nos dois lados |
 | Os dois mudaram o **mesmo trecho** | a **IA junta as duas versões** (ver "Conflitos resolvidos pela IA"); se ela estiver desligada, indisponível ou o resultado não passar nas travas, a versão do repositório vira a cópia `Nota (conflito AAAA-MM-DD HHmm)` e a da nota segue para o repositório — nada se perde; a tela mostra o aviso |
 | Nota nova no Caderno / arquivo novo no repositório | o outro lado recebe (pasta e nome iguais) |
+| Nota do Caderno e arquivo novo do repositório com o mesmo nome | se a nota **mudou de lugar** para esse nome, ficam os dois: o arquivo vira `Nota (2)` nos dois lados. Se a nota é **nova**, as duas versões são juntadas (ou viram cópia de conflito) |
+| Arquivo que não é texto UTF-8 | fica de fora, com aviso, e nunca é coberto |
 | Nota na lixeira | o arquivo é apagado do repositório (o histórico do Git guarda) |
 | Arquivo apagado no repositório | a nota vai para a lixeira **se não foi editada desde o último sync**; se foi, o arquivo é recriado |
 | Renomear/mover | vale nos dois lados (no repositório, reconhecido pelo conteúdo idêntico) |
