@@ -635,23 +635,17 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - O título diz quantos cards há para hoje: `today_count` de `GET /decks`, calculado no servidor com os limites do dia. É uma conta, não a fila: irmãos que a fila esconderia ainda contam. Com revisões acumuladas, o painel de retomada traz os botões e o topo fica sem eles.
 - Baralhos sempre abertos. O menu ⋯ conta, ao abrir, quantos cards **Desativar todos** e **Reativar todos** mudariam. O resto mora no menu **Mais**.
 
-**Cards do baralho (`DeckCardsScreen`)**
+**Tela de cards (`BrowserScreen`)**
 
-- Rota `/kurisu/cards/baralho/<deckId>?mostrar=ativos|desativados&q=<texto>`. Usa a mesma lista de `useBrowser`, com `deckTerm` (`did:<id>`: baralho exato e filhos, porque `deck:` não diferencia maiúsculas) e `words` (o que a pessoa digita vale como texto, nunca como filtro).
-- `useSelection.ts` guarda a seleção. O intervalo vai do último clicado até o atual e pode encolher ou mudar de lado. Quando passa por linhas ainda não carregadas, ou em **Selecionar todos**, os ids vêm de `ids_only`, na mesma ordem da lista; se não batem com as linhas da tela, nada é marcado e a lista recarrega.
-- `useBulk.ts` é a gravação em lote, também usada por `BulkModal`: um pedido, um Desfazer, e a resposta perdida fica como `lostBulk`. O aviso conta só os cards que mudaram de verdade.
-- Abrir um card no editor guarda a rolagem e a seleção para a volta.
-
-**Buscar cards (`BrowserScreen`, spec 089 T043)**
-
-- Rota `/kurisu/cards/navegar?q=<busca>` (Baralhos ou Ctrl+K). O editor abre por cima (`?editar=<nota>`); ao fechar, a seleção e a posição da lista continuam.
-- `core/searchQuery.ts` tem as regras puras: `problem` segura a busca pela metade antes do servidor, `suggest` completa o termo do cursor e `setTerm`/`valueOf` ligam a busca aos Filtros. Uma recusa (400) aparece sob o campo e a lista anterior fica.
-- `useBrowser.ts` busca páginas de 100 conforme a rolagem e desenha só as linhas visíveis (altura fixa `ROW`, a mesma de `.kc-hit`).
-- `useBrowser` devolve `stale` enquanto as linhas na tela não são da busca atual (carregando, falha ou recusa). Elas continuam visíveis, mas não podem ser marcadas.
-- Trocar a busca ou o modo limpa a seleção e descarta a resposta de um "Selecionar todos" em andamento. Depois de cada mudança ou Desfazer, sai da seleção o que não está mais na busca.
-- Cada item escolhido guarda os cards dele que bateram com a busca, e a ação vai sempre por `card_ids`. Em Notas, os outros cards da nota não são movidos nem suspensos; Etiquetas e Apagar valem para a nota inteira.
-- `BulkModal` mostra o alcance antes de gravar. Toda ação é um pedido só em `/browser/bulk`, até o teto do servidor (50 mil), e a nova tentativa repete o `client_op_id`. Apagar leva a nota inteira: a contagem vem da prévia da própria ação, e o botão espera por ela. Bandeira só no modo Cards.
-- No `undo.ts`, `bulk` guarda a revisão da ação inteira. `lostBulk` é o pedido cuja resposta se perdeu: entra no histórico na hora (fechar a janela não tira o Desfazer), e desfazer repete o pedido para obter a revisão.
+- Uma tela só: `/kurisu/cards/baralho/<deckId>` (um baralho e os filhos, com `deckTerm` = `did:<id>`) e `/kurisu/cards/navegar` (coleção toda; Baralhos ou Ctrl+K). Busca, filtros e card aberto ficam no endereço (`?q=`, uma chave por seção de filtro, `?editar=<nota>&card=<id>`).
+- `CardFilters` monta a árvore com `GET /browser/facets` (Hoje, Bandeiras, Estado, Tipos de card, Baralhos, Etiquetas): um filtro por seção, seções combinadas. `BrowserSearch` completa e valida a busca escrita; `core/searchQuery.ts` tem as regras puras.
+- `CardTable` mostra a tabela (telas `lg`/`xl`, modo Cards) com as colunas de `core/cardColumns.ts`; a escolha, o modo, a ordem e a árvore aberta ficam em `usePrefs('kurisu.cards.table')`. Frente, Verso e Etiquetas não ordenam. Nas demais larguras e no modo Notas é lista.
+- Card aberto: em `xl`, `NoteEditorScreen` em modo `panel` ao lado (↑/↓ trocam de card; `CardInfo` em **Informações**); abaixo disso ele ocupa a tela e a volta recupera a rolagem. Filtros ao lado só quando cabem; senão, em `Sheet`.
+- Interruptor **Ativo** por card e barra da seleção (Desativar, Reativar, Mover, Etiquetas; em Mais: Bandeira, Esquecer progresso, Apagar). `useSelection.ts` guarda a seleção (intervalo com Shift, **Selecionar todos** por `ids_only`; no celular, segurar e **Até aqui**). Ctrl+A, Esc e Shift+setas.
+- `useBrowser.ts` busca páginas de 100 conforme a rolagem e desenha só as linhas visíveis (`ROW` ou `TABLE_ROW`). Com `stale` (linhas que não são da busca atual) nada pode ser marcado.
+- Cada item escolhido guarda os cards que bateram com a busca, e a ação vai sempre por `card_ids`. Em Notas, os outros cards da nota não são movidos nem suspensos; Etiquetas e Apagar valem para a nota inteira.
+- `BulkModal` mostra o alcance antes de gravar; em Mover há **Novo subbaralho…** (nome e "Dentro de"). `useBulk.ts` grava num pedido só (até 50 mil) e a nova tentativa repete o `client_op_id`.
+- No `undo.ts`, `bulk` guarda a revisão da ação inteira (o Desfazer de um subbaralho novo devolve os cards e apaga o baralho se vazio). `lostBulk` é o pedido sem resposta: entra no histórico na hora e desfazer o repete para obter a revisão.
 
 **Estudo personalizado (`FilteredDeckModal`, spec 089 T044)**
 

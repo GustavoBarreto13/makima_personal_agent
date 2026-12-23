@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Changed
+- **Flashcards — uma tela só de cards, no modelo do navegador do Anki:** "Cards" do baralho e "Buscar cards" viram a mesma tela, com filtros em árvore, tabela de colunas à escolha, card aberto ao lado em tela larga, termos `card:` e `note:` e **Mover → Novo subbaralho** com Desfazer. Reimportar com "Atualizar" recupera a data de criação original do Anki. Substitui a lista por baralho citada abaixo.
 - **Rotas limpas por nome do agente:** `/nami`, `/kaguya`, `/frieren`, `/akane`, `/marin`, `/mai`, `/komi`, `/violet`, `/yato`, `/kurisu`, `/futaba`, `/maomao` e `/avisos`, sem `#hash`, via `useShellRoute`. Mai e Yato ganharam URLs reais; rotas e `#hash` antigos redirecionam sozinhos e `makima://` vira barra limpa.
 - **Domínio `makima.gusstavo42-labs.com`:** passa a ser o endereço oficial (OAuth, `WEBAPP_PUBLIC_URL`, `.env.android`); o host anterior segue ativo só para APKs já instalados durante a migração.
 
