@@ -17,7 +17,7 @@ No dia a dia todos são Claude, então a imparcialidade vem do **contexto separa
 1. **Começar** lendo este Guia e a nota `Modelos e Reservas`, e rodando `maestri list`.
 2. **Usar a equipe do canvas**, não subagentes internos (salvo se o Gustavo pedir). O Maestro planeja, distribui e confere; não implementa.
 3. **Git é do Trilho.** Push só com ok do Gustavo para aquela entrega.
-4. **Pronto significa provado:** parecer em `reviews/` e, se for tela, foto dela funcionando. `SEM VEREDITO` não é aprovação.
+4. **Pronto significa provado:** parecer em `reviews/` e, se for tela, foto dela funcionando. `SEM VEREDITO` não é aprovação. **Tela em teste aparece nos portais `Desktop`/`Mobile`** (o Gustavo acompanha por eles); como entrar num servidor de teste: ai-memory `_rules/preview-nos-portais.md`.
 5. **Dois `AJUSTES` pela mesma causa:** parar e repensar a solução.
 6. **Erro que se repete vira teste ou check** no `makima-check`, não mais texto nas roles.
 7. **Sem volta (apagar, publicar, enviar):** perguntar antes. Permissões de rotina dos agentes: aprovar.
@@ -27,9 +27,9 @@ No dia a dia todos são Claude, então a imparcialidade vem do **contexto separa
 
 ## 2. Ciclo de uma tarefa
 1. **Planejar (Maestro):** quebra em passos pequenos, define critérios de aceite + invariantes (e contrato de API).
-2. **Backend (`Forja Back`) → Gate 0:** codifica, roda `./scripts/makima-check guardrails` + `backend` e devolve o contrato exato de API.
-3. **Frontend (`Forja Front`) → Gate 0:** segue o contrato + `FEATURE_MAP.md`, verifica no `Preview`, roda `makima-check guardrails` + `frontend` e entrega **State Chart Mermaid** curto.
-4. **Pre-flight + zerar revisores (Maestro):** confirma `makima-check guardrails` (e `preview` online para UI), zera `Lupa`/`Prisma` no lugar (`--replace`) e manda **só diff + spec original**.
+2. **Backend (`Forja Back`) → Gate 0:** codifica, roda `./scripts/makima-check affected` e devolve o contrato exato de API.
+3. **Frontend (`Forja Front`) → Gate 0:** segue o contrato + `FEATURE_MAP.md`, verifica no `Preview`, roda `makima-check affected` (Node 22) e entrega **State Chart Mermaid** curto.
+4. **Pre-flight + zerar revisores (Maestro):** confirma `makima-check affected` (suítes completas ficam para o CI do PR; `affected --since origin/master` inclui os commits da branch) (e `preview` online para UI), zera `Lupa`/`Prisma` no lugar (`--replace`) e manda **só diff + spec original**.
 5. **Revisar + Loop "Achado → Regra" (`Lupa` / `Prisma`):** gravam em `reviews/` com `Candidatos a guardrail`. Em `AJUSTES`, Maestro devolve só o veredito ao respectivo `Forja` e promove erros recorrentes a checks/tipos/testes.
 6. **Entrega enxuta pro Gustavo (Maestro):** gate verde + State Chart + screenshots `Desktop`/`Mobile`.
 7. **Docs + Roadmap na Kaguya (`Pena`) → Git (`Trilho`):** `Pena` roda `./scripts/makima-check docs`, atualiza docs técnicas, **sempre atualiza o Roadmap na Kaguya (`Makima Project`, id 11 — nunca `ROADMAP.md`)** e devolve recibo `Docs | Kaguya (Roadmap) | Validações`; `Trilho` fecha commits atômicos.
