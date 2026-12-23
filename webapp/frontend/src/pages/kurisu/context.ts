@@ -10,6 +10,9 @@ import type { DocumentTab } from './components/TabStrip'
 import type { ExplorerIndex } from './lib/explorer'
 import type { ExplorerTree, Note, NoteFilter, NoteSummary, SpaceChoice } from './types'
 
+/** As três ferramentas do painel direito. */
+export type PanelTool = 'outline' | 'connections' | 'kurisu'
+
 export interface KurisuPrefs {
   art: string
   /** Fonte do corpo do texto: `serif` = "letra de livro" (Newsreader), `sans` = letra lisa do app. */
@@ -40,6 +43,9 @@ export interface KurisuPrefs {
   sideWidth: number | null
   /** Explorador oculto no computador e no tablet. */
   sideHidden: boolean
+  /** Painel direito escondido por escolha (nas telas largas) e a ferramenta aberta nele. */
+  panelHidden: boolean
+  panelTool: PanelTool
   /** Última alteração de aparência disponível para Desfazer após recarregar. */
   appearanceUndo?: AppearancePatch | null
   /** Versão do formato persistido das preferências. */
@@ -57,7 +63,7 @@ export const PREFS_VERSION = 4
 export const DEFAULT_PREFS: KurisuPrefs = {
   // Perfil novo nasce com a letra lisa e a página larga do protótipo da spec 090.
   art: 'default', font: 'sans', textSize: null, leading: null, measure: MEASURE.initial, smartTypography: true, listView: 'preview', dailyGoal: 0, capsule: false, space: 'all', collapsed: [],
-  expanded: [], favoritesClosed: false, sideWidth: null, sideHidden: false,
+  expanded: [], favoritesClosed: false, sideWidth: null, sideHidden: false, panelHidden: false, panelTool: 'outline',
   // 0 de propósito: o objeto gravado é misturado com este padrão, então quem tem preferências antigas (sem `v`) fica
   // com 0 e passa uma única vez pela migração; quem chega agora também passa, sem efeito nenhum.
   v: 0,

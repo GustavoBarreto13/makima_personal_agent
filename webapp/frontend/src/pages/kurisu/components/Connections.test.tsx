@@ -8,9 +8,11 @@ import { __resetToasts } from '../../../design/headless/toast'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import type { Note } from '../types'
 
-const api = vi.hoisted(() => ({ backlinks: vi.fn(), unlinked: vi.fn(), linkMention: vi.fn() }))
+const api = vi.hoisted(() => ({ backlinks: vi.fn(), unlinked: vi.fn(), linkMention: vi.fn(), resolve: vi.fn(), graph: vi.fn(), entity: vi.fn() }))
 vi.mock('../kurisuApi', () => ({ kurisuApi: api }))
 
+import { KurisuContext, type KurisuCtx } from '../context'
+import { indexExplorer } from '../lib/explorer'
 import { Connections } from './Connections'
 
 const NOTE = {
@@ -23,7 +25,10 @@ const brief = (id: string, title: string) => ({ id, title, path: `${title}.md`, 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 afterEach(() => { cleanup(); __resetToasts(); vi.clearAllMocks() })
 
-const renderIt = (note: Note = NOTE) => render(<Connections note={note} reloadKey={0} onOpenNote={vi.fn()} onOpenHref={vi.fn()} />)
+const ctx = { explorer: indexExplorer([], []), prefs: { space: 'all' }, saver: { status: () => 'saved' }, restructure: (op: () => Promise<unknown>) => op() } as unknown as KurisuCtx
+const renderIt = (note: Note = NOTE, over: Partial<KurisuCtx> = {}) => render(<KurisuContext.Provider value={{ ...ctx, ...over }}>
+  <Connections note={note} markdown={note.body_md} reloadKey={0} onOpenNote={vi.fn()} onOpenTarget={vi.fn()} onOpenHref={vi.fn()} onGraph={vi.fn()} />
+</KurisuContext.Provider>)
 
 describe('Connections', () => {
   it('carregando: mostra o esqueleto', () => {
@@ -52,7 +57,7 @@ describe('Connections', () => {
     api.backlinks.mockResolvedValue({ items: [{ note: brief('a', 'Física'), links: [{ kind: 'wikilink', heading: 'Limites', context: 'Veja [[Cálculo#Limites]] antes' }] }] })
     api.unlinked.mockResolvedValue({ items: [] })
     renderIt({ ...NOTE, people: [{ id: '42', name: 'Bia' }] })
-    expect(await screen.findByText(/citada em 1 nota/i)).toBeTruthy()
+    expect(await screen.findByText('Apontam para esta nota')).toBeTruthy()
     expect(screen.getByRole('button', { name: /física/i })).toBeTruthy()
     expect(screen.getByText('#Limites')).toBeTruthy()
     expect(screen.getByRole('button', { name: /bia/i })).toBeTruthy()
@@ -73,6 +78,39 @@ describe('Connections', () => {
     api.backlinks.mockResolvedValue({ items: [] })
     api.unlinked.mockResolvedValue({ items: [{ note: { ...brief('c', 'Resumo'), content_hash: 'hc' }, mentions: [m(0), m(30)] }] })
     renderIt()
-    expect(await screen.findByRole('button', { name: /linkar todas/i })).toBeTruthy()
+    await userEvent.click(await screen.findByRole('button', { name: /linkar todas/i }))
+    // Só a prévia abriu: nada é linkado antes de confirmar.
+    expect(api.linkMention).not.toHaveBeenCalled()
+    api.linkMention.mockResolvedValue({ status: 'ok', linked: 2, note: {}, undo_id: 7 })
+    await userEvent.click(screen.getByRole('button', { name: 'Linkar 2 trechos' }))
+    await waitFor(() => expect(api.linkMention).toHaveBeenCalledWith('n1', { source_id: 'c', base_hash: 'hc', all: true }))
+  })
+
+  it('nota com texto preso no aparelho não é linkada', async () => {
+    api.backlinks.mockResolvedValue({ items: [] })
+    api.unlinked.mockResolvedValue({ items: [{ note: { ...brief('c', 'Resumo'), content_hash: 'hc' }, mentions: [{ start: 0, end: 7, text: 'Cálculo', context: 'Cálculo' }] }] })
+    renderIt(NOTE, { saver: { status: () => 'error' } as unknown as KurisuCtx['saver'] })
+    await userEvent.click(await screen.findByRole('button', { name: 'Linkar' }))
+    await waitFor(() => expect(api.unlinked).toHaveBeenCalledTimes(2))
+    expect(api.linkMention).not.toHaveBeenCalled()
+  })
+
+  it('falhou ao recarregar: a lista antiga fica só para consulta', async () => {
+    api.backlinks.mockResolvedValue({ items: [] })
+    api.unlinked.mockResolvedValueOnce({ items: [{ note: { ...brief('c', 'Resumo'), content_hash: 'hc' }, mentions: [{ start: 0, end: 7, text: 'Cálculo', context: 'Cálculo' }] }] }).mockRejectedValue(new Error('rede'))
+    renderIt()
+    await screen.findByRole('button', { name: 'Linkar' })
+    window.dispatchEvent(new Event('focus'))
+    expect(await screen.findByText(/só para consulta/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Linkar' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('links de saída: resolvidos no servidor e o que ainda não existe', async () => {
+    api.backlinks.mockResolvedValue({ items: [] })
+    api.unlinked.mockResolvedValue({ items: [] })
+    api.resolve.mockImplementation(async (t: string) => ({ note: t === 'Física' ? brief('f', 'Física') : null }))
+    renderIt({ ...NOTE, body_md: '[[Física]] [[Nova]]' })
+    expect(await screen.findByRole('button', { name: 'Física' })).toBeTruthy()
+    expect(screen.getByText(/abrir cria a nota/i)).toBeTruthy()
   })
 })

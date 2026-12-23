@@ -69,14 +69,14 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Aa Aparência (popover; folha no celular) | AppearanceButton | Rodapé, painel 304 px | AppearanceButton.test | Feito (F4) |
 | Desenho: tela cheia / sair (Esc) | NoteWorkspace, DrawingEditor | Preservar | DrawingEditor.test | Feito (F3): botão na barra; canvas mantido pelo shell |
 | Fixar / Soltar (reversível pelo mesmo botão) | NoteWorkspace | Estrela na barra | sem teste | Feito (F3): estrela; no celular também em Mais |
-| Informações: palavras, min de leitura, tags, sumário, caminho | NoteWorkspace (.kr-info) | Painel direito Sumário + rodapé; caminho em Mais | sem teste | Feito (F3) no botão do painel; vira painel direito na próxima tarefa |
+| Informações: palavras, min de leitura, tags, sumário, caminho | NoteWorkspace (.kr-info) | Painel direito Sumário + rodapé; caminho em Mais | sem teste | Feito (F6): Sumário → Sobre a nota |
 | Modo zen Ctrl+\ / botão / Esc (some menu, topo e listas) | Notes, KurisuShell | Botão foco; oculta abas e laterais | KurisuShell.test | Feito (F3): esconde abas também |
 | Mais: Abrir o código no editor (nota de código) | NoteWorkspace (menuItems) | Mais | sem teste | Feito (F3) |
-| Mais: IA resumir, sugerir links, tags, tarefas, flashcards | NoteWorkspace, AiDialog, SuggestCardsDialog | Painel Kurisu + Mais | AiDialogs.test | Feito (F3) em Mais; painel Kurisu na próxima tarefa |
+| Mais: IA resumir, sugerir links, tags, tarefas, flashcards | NoteWorkspace, AiDialog, SuggestCardsDialog | Painel Kurisu + Mais | AiDialogs.test | Feito (F6): painel Kurisu e Mais; aceite com Desfazer |
 | Mais: Ver no grafo; Ligar a um item (some se já ligada) | NoteWorkspace | Painel Conexões + Mais | EntityBar.test | Feito (F3) em Mais |
 | Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Desfazer feito (F2); menu Mais continua para a F3 |
-| Mais: Salvar como modelo | NoteWorkspace | Mais | sem teste; sem Desfazer (lacuna) | Lacuna |
-| Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | Feito (F3) em Mais |
+| Mais: Salvar como modelo | NoteWorkspace | Mais | sem teste; sem Desfazer (lacuna) | Feito (F6): com Desfazer |
+| Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | Feito (F3) em Mais; Desfazer (F6) |
 | Mais: Mandar para a lixeira (confirma + Desfazer) | NoteWorkspace | Mais + menu do arquivo | sem teste | Feito (F3): fecha a aba e vai para a vizinha |
 | Aviso de conflito: Abrir a cópia, dispensar | NoteWorkspace | Acima do documento, na aba certa | saver.test | Feito (F3): aba certa, com indicador (KurisuTabs.test) |
 | Nota inexistente / erro / carregando | NoteWorkspace | Estado da aba | sem teste | Feito (F3): a barra continua à mão |
@@ -89,13 +89,13 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Trilho de sumário na margem (2+ títulos, marca o atual, clique pula) | OutlineRail | Painel direito → Sumário | OutlineRail.test | A migrar |
-| Conexões abaixo da folha: backlinks, pessoas citadas, menções, Linkar, Linkar todas | Connections | Painel direito → Conexões (+ saída e relacionadas) | Connections.test | A migrar |
-| Linkar não tem Desfazer próprio (lacuna) | Connections | Desfazer pelo domínio | criar | Lacuna |
-| Faixa do item ligado (livro/filme/anime/série/pessoa): abrir item | EntityBar | Topo do documento | EntityBar.test | A migrar |
-| Ligar a um item: chips de tipo + busca | LinkEntityDialog | Preservar; sem Desfazer (lacuna) | EntityBar.test | A migrar |
-| IA: resumo editável, escolher links/tags/tarefas (cria na Kaguya), conflito não aplica | AiDialog | Painel Kurisu reabre estes fluxos | AiDialogs.test | A migrar |
-| Perguntar à Kurisu (Ctrl+Enter, citações, fontes) | AskDialog (Início) | Preservar no Início | AiDialogs.test, ask.test | A migrar |
+| Trilho de sumário na margem (2+ títulos, marca o atual, clique pula) | OutlineRail | Painel direito → Sumário | OutlineRail.test | Feito (F6): connections.test, KurisuPanel.test |
+| Conexões abaixo da folha: backlinks, pessoas citadas, menções, Linkar, Linkar todas | Connections | Painel direito → Conexões (+ saída e relacionadas) | Connections.test | Feito (F6): Connections.test |
+| Linkar não tem Desfazer próprio (lacuna) | Connections | Desfazer pelo domínio | criar | Feito (F6): registro do servidor; em massa com prévia |
+| Faixa do item ligado (livro/filme/anime/série/pessoa): abrir item | EntityBar | Topo do documento | EntityBar.test | Feito (F6): topo do documento e Conexões |
+| Ligar a um item: chips de tipo + busca | LinkEntityDialog | Preservar; sem Desfazer (lacuna) | EntityBar.test | Feito (F6): Conexões e Mais, com Desfazer |
+| IA: resumo editável, escolher links/tags/tarefas (cria na Kaguya), conflito não aplica | AiDialog | Painel Kurisu reabre estes fluxos | AiDialogs.test | Feito (F6): presa à nota de origem (KurisuPanel.test) |
+| Perguntar à Kurisu (Ctrl+Enter, citações, fontes) | AskDialog (Início) | Preservar no Início | AiDialogs.test, ask.test | Feito (F6): Início e painel Kurisu |
 
 ## 6. Editor: teclado, toque e menus
 
@@ -151,7 +151,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - Fechar espera a gravação. Se falhar, a aba fica aberta com aviso e "Tentar de novo". "Reabrir aba fechada" devolve cursor e histórico das 10 últimas.
 - Desenho mexido continua montado fora da página enquanto a aba existir (o histórico do Excalidraw não sai dele).
 - "Desfazer" da barra abre as ações recentes do servidor; o texto se desfaz com Ctrl+Z.
-- Limite: aba de desenho ou código restaurada mostra ícone de texto até a nota abrir, porque a árvore não traz o tipo.
+- O ícone da aba restaurada vem do tipo informado pela árvore (`files[].kind`).
 
 ## Fase 5 — propriedades e casca (decisões)
 
@@ -162,3 +162,13 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 - O topo do app sai só na tela Notas. Espaço, sincronização, busca e comandos, avisos, tema e preferências ficam no menu Kurisu; Nova nota fica no cabeçalho do explorador. Início, Grafo, Estatísticas, Lixeira e Flashcards mantêm o topo.
 - Limite: um valor com erro ainda não confirmado se perde ao trocar de aba (o campo novo em "Adicionar propriedade" fica guardado).
 - Diferenças intencionais: menu ⋯, cápsula de formatação, barra inferior e botão flutuante no celular; os `#` do título aparecem só com o texto em foco.
+
+## Fase 6 — painel direito (decisões)
+
+- Medido em 992 px: painel x 774, largura 218, cabeçalho 44, primeira linha do Sumário y 90 com 32 px, como em `caderno.png`. Em 400 px, gaveta de 290 px com alvos de 44 px.
+- A partir de 920 px fica ao lado do texto e a escolha (aberto, ferramenta) é guardada. Abaixo disso começa fechado e abre por cima; até 680 px é gaveta com fundo escurecido.
+- Abrir a Kurisu não envia nada. As propostas abrem nos diálogos que já existiam (editar, marcar, aprovar), não no corpo estreito do painel.
+- A proposta fica presa à nota em que foi pedida; o servidor confere o hash no aceite. Sem gravação confirmada, a proposta não é pedida.
+- Links de saída vêm do texto na tela; nome repetido ou fora do espaço é resolvido no servidor. Relacionadas: mesma pasta e mesmas tags, sem as já ligadas.
+- "Linkar todas" abre uma prévia por nota. O servidor linka todos os trechos de uma nota, então a escolha é por nota; para um trecho só, há o "Linkar".
+- Margem de 16 px do texto passou a valer só até 480 px de coluna: com o painel aberto, a coluna do computador caía na regra do celular.

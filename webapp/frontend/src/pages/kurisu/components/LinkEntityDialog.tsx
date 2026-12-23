@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Button, Chip, Icon, Input, LoadingState, Modal, type IconName } from '../../../design'
-import { toast } from '../../../design/headless/toast'
 import { kurisuApi } from '../kurisuApi'
 import type { EntityInfo, Note } from '../types'
 
@@ -38,7 +37,7 @@ const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.mes
 
 export function LinkEntityDialog({ note, onLinked, onClose }: {
   note: Note
-  onLinked: (note: Note) => void
+  onLinked: (note: Note, message: string, undoId?: number | null) => void
   onClose: () => void
 }) {
   const [target, setTarget] = useState<TargetDef>(TARGETS[0])
@@ -77,8 +76,7 @@ export function LinkEntityDialog({ note, onLinked, onClose }: {
     setError(null)
     try {
       const r = await kurisuApi.linkEntity(note.id, { agent: c.agent, entity_type: c.type, entity_id: c.id })
-      onLinked(r.note)
-      toast(`Nota ligada a “${c.label}”`, { tone: 'success' })
+      onLinked(r.note, `Nota ligada a “${c.label}”`, r.undo_id)
       onClose()
     } catch (e) {
       setError(errorText(e, 'Não foi possível ligar esta nota ao item.'))

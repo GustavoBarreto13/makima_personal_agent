@@ -537,7 +537,8 @@
 /* ── lateral própria da tela (prop `side` do AppShell; explorador do Caderno, spec 090) ────────────────────────
    A largura escolhida (--ds-side-w) nunca passa de 40% da moldura: o valor fica guardado e volta quando há espaço.
    Sem escolha, 26% entre 248 e 320 px. Não vira barra de ícones no tablet: o explorador continua inteiro. */
-.ds-app[data-ds-side]{grid-template-columns:min(var(--ds-side-w,clamp(248px,26cqw,320px)),40cqw) minmax(0,1fr)}
+.ds-app[data-ds-side]{grid-template-columns:min(var(--ds-side-w,clamp(248px,26cqw,320px)),var(--ds-side-max,40cqw)) minmax(0,1fr)}
+@container ds-frame (min-width:920px){.ds-app[data-ds-side][data-ds-beside]{--ds-side-max:32cqw}}
 .ds-app[data-ds-side] .ds-side{position:relative;gap:0;padding:0;align-items:stretch;overflow:visible}
 .ds-app[data-ds-side='collapsed']{grid-template-columns:0 minmax(0,1fr)}
 .ds-app[data-ds-side='collapsed'] .ds-side{visibility:hidden;overflow:hidden}

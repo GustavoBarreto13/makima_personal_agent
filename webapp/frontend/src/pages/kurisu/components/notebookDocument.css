@@ -128,7 +128,6 @@
 
 .kr-workspace[data-kurisu-caderno] .kr-page > .ds-note-doc .nb-callout-example .nb-callout-label { font-size: var(--ds-text-sm); }
 
-.kr-workspace[data-kurisu-caderno] .kr-below { max-inline-size: calc(var(--kr-measure) * 1ch + 48px); }
 
 .kr-document-footer {
   box-sizing: border-box;
@@ -176,7 +175,7 @@
 .kr-appearance-actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-1); }
 .kr-appearance-actions:empty { display: none; }
 
-@container kr-document (max-width: 680px) {
+@container kr-document (max-width: 480px) {
   .kr-workspace[data-kurisu-caderno]:not([data-kind="drawing"]) .kr-doc { padding-inline: var(--ds-space-4); }
 }
 
@@ -234,7 +233,6 @@
 .kr-crumbs button { min-inline-size: 0; min-block-size: 32px; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--ds-r-xs); background: none; color: inherit; font: inherit; cursor: pointer; }
 .kr-crumbs button:hover { color: var(--ds-notebook-ink); }
 .kr-crumbs button:focus-visible { outline: 2px solid var(--ds-notebook-accent); outline-offset: -2px; }
-.kr-workspace[data-kurisu-caderno] .kr-info { top: calc(var(--kr-document-toolbar) + var(--ds-space-1)); }
 .kr-document-footer { flex: none; }
 .kr-workspace[data-kurisu-caderno] .kr-capsule { bottom: calc(var(--kr-document-footer) + var(--ds-space-2)); }
 .kr-document-state { display: flex; grid-column: 2; align-items: center; gap: var(--ds-space-1); }
@@ -246,7 +244,7 @@
   .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
   .kr-workspace[data-kurisu-caderno] .kr-actions { gap: 0; padding-inline: 0; }
   .kr-crumbs button { min-block-size: 44px; }
-  /* cabe uma pasta só: a da nota (o caminho inteiro está no painel de informações) */
+  /* cabe uma pasta só: a da nota (o caminho inteiro está no Sumário, em Sobre a nota) */
   .kr-crumbs > span:not(:last-child), .kr-crumbs i { display: none; }
   /* o botão flutuante do app fica neste canto: contagem e aviso de erro param antes dele */
   .kr-document-footer { grid-template-columns: auto 1fr auto; gap: var(--ds-space-2); padding-inline-end: 80px; }

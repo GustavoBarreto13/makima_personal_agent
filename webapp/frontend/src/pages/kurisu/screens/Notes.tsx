@@ -3,7 +3,7 @@
 // Ctrl+\ liga o modo zen: some a lateral e também o menu e o topo do app, ficando só a folha. Esc sai.
 // O estado do zen mora no shell (`k.zen`), porque quem esconde o menu e o topo é o AppShell.
 
-import { useState, type KeyboardEvent } from 'react'
+import { useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Button, IconButton, Kbd, Menu, Page, useShellSide, type MenuItem } from '../../../design'
 import { appearanceStyle } from '../components/Appearance'
 import { NameDialog } from '../components/Dialogs'
@@ -11,6 +11,7 @@ import { MoveFolderDialog, treeMenuItems } from '../components/FolderActions'
 import { NoteList } from '../components/NoteList'
 import { documentTabId, TabStrip } from '../components/TabStrip'
 import { NoteWorkspace } from '../components/NoteWorkspace'
+import { useNotePanel } from '../components/panel/useNotePanel'
 import { useKurisu } from '../context'
 import { sameFilter } from '../lib/routes'
 import { deleteFolder, renameFolder } from '../lib/treeOps'
@@ -31,6 +32,9 @@ export function Notes() {
   const [whereMenu, setWhereMenu] = useState(false)
   const [moving, setMoving] = useState<string | null>(null)
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  const panel = useNotePanel(root, focus)
+  const docked = !!noteId && panel.open && panel.mode === 'docked'
   const active = noteId ? 'note' : 'list'
 
   const pick = (f: NoteFilter) => k.goto({ view: 'notes', filter: f })
@@ -83,7 +87,7 @@ export function Notes() {
 
   return (
     <Page full fill>
-      <div ref={setRoot} className="kr-notes" data-nav={k.legacyNav ? 'list' : 'explorer'} data-pane={active} data-focus={focus ? 'true' : 'false'} data-font={k.prefs.font} style={appearanceStyle(k.prefs)} onKeyDown={onKeyDown}>
+      <div ref={setRoot} className="kr-notes" data-nav={k.legacyNav ? 'list' : 'explorer'} data-pane={active} data-focus={focus ? 'true' : 'false'} data-font={k.prefs.font} data-panel={docked ? 'docked' : undefined} style={{ ...appearanceStyle(k.prefs), '--kr-panel-w': `${panel.width}px` } as CSSProperties} onKeyDown={onKeyDown}>
         {k.legacyNav && (
           <div className="kr-col-list" inert={focus}>
             <NoteList filter={filter} selectedId={noteId} onOpen={(id) => k.openNote(id)} head={head} />
@@ -95,10 +99,11 @@ export function Notes() {
             onActivate={(id) => k.openNote(id)} onClose={(id) => void k.closeTab(id)} onMove={k.moveTab} onReopen={k.reopenTab ?? undefined} />}
           <div id="kr-tabpanel" className="kr-tabpanel" role={noteId ? 'tabpanel' : undefined} aria-labelledby={noteId && !focus ? documentTabId('kr-tab', noteId) : undefined} aria-label={focus ? 'Nota' : undefined}>
           {noteId
-            ? <NoteWorkspace noteId={noteId} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus} onFocus={() => k.setZen((f) => !f)} tooltipParent={root} />
+            ? <NoteWorkspace noteId={noteId} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus} onFocus={() => k.setZen((f) => !f)} tooltipParent={root} panel={panel} panelSlot={slot} />
             : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} onDaily={() => void k.openDaily()} />}
           </div>
         </main>
+        <div ref={setSlot} className="kr-panel-slot" data-mode={panel.mode} />
       </div>
 
       {moving && <MoveFolderDialog k={k} path={moving} onClose={() => setMoving(null)} />}

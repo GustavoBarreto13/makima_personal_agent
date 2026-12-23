@@ -17,10 +17,14 @@ type Props = {
   onClose: () => void
   /** A nota mudou no servidor (resumo, links ou tags aceitos): o editor recarrega o texto. */
   onApplied: (note: Note) => void
+  /** Avisa o que foi feito, com o Desfazer quando o servidor registrou a volta. */
+  notify: (message: string, undoId?: number | null) => void
+  /** Título da nota de origem, quando ela não é mais a que está na tela. */
+  from?: string
 }
 
 /** Diálogo da IA do Caderno: a IA propõe (resumo, links, tags ou tarefas) e o dono escolhe o que aceitar. Nada é gravado antes do aceite. */
-export function AiDialog({ noteId, action, onClose, onApplied }: Props) {
+export function AiDialog({ noteId, action, onClose, onApplied, notify, from }: Props) {
   const [proposal, setProposal] = useState<AiProposal | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Contador que, ao subir, refaz a consulta à IA (botão "Tentar de novo").
@@ -62,13 +66,13 @@ export function AiDialog({ noteId, action, onClose, onApplied }: Props) {
 
       if (r.status === 'conflict') { setNotice(r.message); return }
       if ('created' in r) {
-        toast(r.created.length === 1 ? 'Tarefa criada na Kaguya.' : `${r.created.length} tarefas criadas na Kaguya.`, { tone: 'success' })
+        notify(r.created.length === 1 ? 'Tarefa criada na Kaguya.' : `${r.created.length} tarefas criadas na Kaguya.`, r.undo_id)
         if (r.failed.length) toast(`${r.failed.length} não foram criadas.`, { tone: 'error' })
         onClose()
         return
       }
       onApplied(r.note)
-      toast('Sugestão aplicada à nota.', { tone: 'success' })
+      notify(from ? `Sugestão aplicada em “${from}”.` : 'Sugestão aplicada à nota.', r.undo_id)
       onClose()
     } catch (e) { setNotice(errorText(e)) } finally { setBusy(false) }
   }
@@ -86,7 +90,7 @@ export function AiDialog({ noteId, action, onClose, onApplied }: Props) {
       {proposal?.empty && <p className="kr-ai-none">{label.empty}</p>}
       {proposal && !proposal.empty && (
         <div className="kr-ai">
-          <p className="kr-muted">Isto é só uma sugestão. Nada muda na nota até você aceitar.</p>
+          <p className="kr-muted">{from && `Para a nota “${from}”. `}Isto é só uma sugestão. Nada muda na nota até você aceitar.</p>
 
           {proposal.action === 'summary' && (
             <Field label="Resumo (você pode editar antes de aceitar)" hint="Entra no começo do texto, depois do título.">

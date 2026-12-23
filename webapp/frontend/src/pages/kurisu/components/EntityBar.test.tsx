@@ -110,7 +110,7 @@ describe('LinkEntityDialog', () => {
     render(<MemoryRouter><LinkEntityDialog note={{ id: 'n1', title: 'Duna' } as unknown as Note} onLinked={onLinked} onClose={onClose} /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: /Duna/ }))
     await waitFor(() => expect(api.linkEntity).toHaveBeenCalledWith('n1', { agent: 'frieren', entity_type: 'book', entity_id: 'b1' }))
-    expect(onLinked).toHaveBeenCalledWith(linkedNote)
+    expect(onLinked).toHaveBeenCalledWith(linkedNote, expect.stringContaining('Duna'), undefined)
     expect(onClose).toHaveBeenCalled()
   })
 })

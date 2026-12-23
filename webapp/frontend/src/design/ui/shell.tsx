@@ -291,6 +291,8 @@ export interface ShellSide {
   onCollapsedChange: (collapsed: boolean) => void
   /** Largura escolhida em px. `null` = automática. O CSS limita pelo espaço disponível sem perder o valor escolhido. */
   width: number | null
+  /** Há um painel do outro lado do conteúdo: a largura escolhida cede até 32% da moldura (em vez de 40%). */
+  beside?: boolean
   /**
    * `false` tira a barra do topo: a tela já tem a própria (abas do Caderno). O que morava nela fica com a lateral, por
    * `useShellSide()`: paleta (`openPalette`) e itens globais (`extras`, ex.: o sino de avisos).
@@ -457,6 +459,7 @@ export function AppShell({
           // Modo imersivo: o CSS (components.css) esconde as barras com uma transição suave.
           data-ds-immersive={immersive ? 'true' : undefined}
           data-ds-side={side ? (collapsed ? 'collapsed' : 'open') : undefined}
+          data-ds-beside={side?.beside || undefined}
           style={side?.width ? { '--ds-side-w': `${side.width}px` } as CSSProperties : undefined}
         >
           <OverlayRootContext.Provider value={appEl}>

@@ -337,7 +337,7 @@ function KurisuApp() {
   useEffect(() => { sessions.keepOnly(new Set([...tabs.state.ids, ...tabs.state.closed.slice(0, 10).map((t) => t.id), ...(route.noteId ? [route.noteId] : [])])) }, [sessions, tabs.state, route.noteId])
   const documentTabs = useMemo<DocumentTab[]>(() => tabs.state.ids.map((id) => {
     const file = explorer.byId.get(id) ?? sessions.notes.get(id)
-    const kind = kinds[id] ?? (/\.excalidraw(\.md)?$/i.test(file?.path ?? '') ? 'drawing' : 'text')
+    const kind = kinds[id] ?? explorer.byId.get(id)?.kind ?? (/\.excalidraw(\.md)?$/i.test(file?.path ?? '') ? 'drawing' : 'text')
     return { id, title: file ? fileLabel(file) : 'Nota', kind, attention: failed[id] ? 'error' : conflicts[id] ? 'conflict' : undefined }
   }), [tabs.state.ids, explorer, sessions, kinds, failed, conflicts])
 
@@ -409,6 +409,7 @@ function KurisuApp() {
   // A lateral do Caderno é o explorador; a barra comum do shell só volta com servidor antigo.
   const side = legacyNav ? undefined : {
     label: 'Explorador do Caderno', topbar: route.view !== 'notes', collapsed: prefs.sideHidden, onCollapsedChange: (sideHidden: boolean) => setPrefs({ sideHidden }), width: prefs.sideWidth,
+    beside: route.view === 'notes' && !!route.noteId && !prefs.panelHidden,
     onMore: () => setMenuOpen(true),
     content: <Explorer spaces={SPACE_OPTIONS} onSpace={changeSpace} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />,
   }

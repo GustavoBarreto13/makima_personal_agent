@@ -1,10 +1,10 @@
 // A nota aberta: editor em live preview com gravação automática, estado de gravação, sumário, versões,
 // mover/renomear, fixar e apagar (com Desfazer). O texto vive dentro do editor; o React só vê o texto com debounce.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, ErrorState, Icon, IconButton, LoadingState, type MenuItem } from '../../../design'
-import { readingMinutes, extractOutline, type OutlineItem } from '../../../design/core/notes'
+import { extractOutline, type OutlineItem } from '../../../design/core/notes'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { applyTextEdits, validateFrontmatterSource, type TextEdit } from '../lib/frontmatter'
@@ -33,7 +33,11 @@ import { Connections } from './Connections'
 import { EntityBar } from './EntityBar'
 import { LinkEntityDialog } from './LinkEntityDialog'
 import { MoveDialog, VersionsDialog } from './Dialogs'
-import { OutlineRail } from './OutlineRail'
+import { AskDialog } from './AskDialog'
+import { KurisuTools, type KurisuTool } from './panel/KurisuTools'
+import { Outline } from './panel/Outline'
+import { SidePanel } from './panel/SidePanel'
+import type { NotePanel } from './panel/useNotePanel'
 import { Properties } from './Properties'
 import { WordCount } from './WordCount'
 
@@ -56,6 +60,9 @@ const flatTags = (nodes: TreeNode[]): Array<{ path: string; count: number }> =>
 // Títulos com a posição no editor, que conta cada quebra CRLF como um caractere só.
 const outlineOf = (text: string) => extractOutline(/(^|[^\r])\n/.test(text) ? text : text.replaceAll('\r\n', '\n'))
 
+// Referência fixa: desenho não tem títulos, e uma lista nova a cada desenho da tela refaria o acompanhamento da rolagem.
+const NO_OUTLINE: OutlineItem[] = []
+
 // Propriedades do espaço de trabalho da nota: qual nota abrir e como o pai controla voltar/modo foco.
 interface Props {
   noteId: string
@@ -65,11 +72,14 @@ interface Props {
   focus: boolean
   onFocus: () => void
   tooltipParent: HTMLElement | null
+  /** Painel direito e o lugar dele na grade (na gaveta do celular ele sai para a raiz do app). */
+  panel: NotePanel
+  panelSlot: HTMLElement | null
 }
 
 /** A nota aberta: editor, gravação automática, painéis (sumário, versões, conexões) e as ações da nota. */
 // Espaço de trabalho completo da nota aberta com editor, autosave, sumário e ações.
-export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }: Props) {
+export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, panel: tools, panelSlot }: Props) {
   const k = useKurisu()
   // kRef guarda o contexto mais recente sem precisar entrar nas dependências dos efeitos (evita recarregar a nota à toa).
   const kRef = useRef(k)
@@ -112,13 +122,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2000); return () => clearTimeout(t) }, [flash])
   // Edição que virou cópia porque a nota mudou em outra tela.
   const conflict = k.conflicts[noteId]
-  // Controla a abertura do painel flutuante de informações e sumário.
-  const [info, setInfo] = useState(false)  // painel de informações (estatísticas, tags, sumário) aberto?
-  // Títulos da nota (sumário da margem e do painel de informações). Acompanha o texto pelo debounce do editor.
+  // Títulos da nota (sumário do painel). Acompanha o texto pelo debounce do editor.
   const [outline, setOutline] = useState<OutlineItem[]>([])
-  // O trilho da margem está visível? Então o painel de informações não repete o sumário.
-  const [railShown, setRailShown] = useState(false)
-  // Referência à área da folha (usada para posicionar tooltips e medir o espaço do trilho).
+  // Referência à área da folha (usada para posicionar tooltips e medir a rolagem).
   const canvasRef = useRef<HTMLDivElement>(null)
   // Contagem de palavras da nota atualmente aberta.
   const [words, setWords] = useState(0)  // contagem de palavras da nota aberta
@@ -130,9 +136,12 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     return () => { live = false }
   }, [])
   // Diálogo modal atualmente aberto (versões, mover ou ligar entidade).
-  const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | 'cards' | null>(null)
+  const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | null>(null)
+  useEffect(() => setDialog(null), [noteId])
   // Ação de IA atualmente aberta em diálogo.
-  const [ai, setAi] = useState<AiAction | null>(null)  // ação de IA em andamento (resumir, sugerir links/tags/tarefas…)
+  // A proposta fica presa à nota em que foi pedida: trocar de nota no meio não a aplica no lugar errado.
+  const [ai, setAi] = useState<{ tool: AiAction | 'cards'; id: string; title: string } | null>(null)
+  const [asking, setAsking] = useState(false)
   /** Cartão dos agentes aberto no modal de edição. */
   // Cartão estruturado atualmente em edição no modal.
   const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
@@ -484,15 +493,6 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     if (id === loadedId.current) { setStatus(kRef.current.saver.status(id), id); setOutline(outlineOf(text)); readPanel() }
   }, [setStatus, readPanel])
 
-  // Abre/fecha o painel de informações; ao abrir, recalcula o sumário com o texto mais recente do editor.
-  const toggleInfo = () => {
-    if (!info) {
-      const text = textNow() ?? note?.body_md ?? ''
-      setOutline(outlineOf(text))
-    }
-    setInfo((x) => !x)
-  }
-
   // Fixa ou solta a nota (fixadas aparecem em destaque no Início).
   const togglePin = async () => {
     if (!note) return
@@ -513,12 +513,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     } catch { toast('Não foi possível apagar.', { tone: 'error' }) }
   }
 
+  // Grava o que está pendente antes de uma ação que lê ou reescreve o texto no servidor.
+  const saveFirst = async () => {
+    const id = loadedId.current
+    const text = textNow()
+    if (id && text !== null) await k.saver.submit(id, text)
+    return id
+  }
+
   // Abre o histórico de versões, gravando antes o que estiver pendente.
   const openVersions = async () => {
     // Grava o que está pendente antes: a restauração usa o hash mais novo.
-    const id = loadedId.current
-    const text = textNow()
-    if (id && text != null) await k.saver.submit(id, text)
+    await saveFirst()
     setDialog('versions')
   }
 
@@ -532,15 +538,13 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     setNote(r.note)
     setWords(r.note.words)
     k.reload()
-    toast('Versão restaurada. O texto anterior virou uma versão.', { tone: 'success' })
+    toastUndo(k, 'Versão restaurada. O texto anterior virou uma versão.', [r.undo_id])
   }
 
   // Abre o diálogo de mover/renomear (grava antes, pois mover pode reescrever links em outras notas).
   const openMove = async () => {
     // Grava o que está pendente antes: mover reescreve o texto de quem cita esta nota (e, às vezes, o desta).
-    const id = loadedId.current
-    const text = textNow()
-    if (id && text != null) await k.saver.submit(id, text)
+    await saveFirst()
     setDialog('move')
   }
 
@@ -554,58 +558,57 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Salva esta nota como modelo reutilizável (para criar notas futuras a partir dela).
   const saveAsTemplate = async () => {
     if (!note) return
-    const id = loadedId.current
-    const text = textNow()
-    if (id && text != null) await k.saver.submit(id, text)
+    await saveFirst()
     try {
       const r = await kurisuApi.saveTemplate(note.id)
       k.reload()
-      toast(`Modelo salvo em ${r.note.path}`, { tone: 'success' })
+      toastUndo(k, `Modelo salvo em ${r.note.path}`, [r.undo_id])
     } catch { toast('Não foi possível salvar o modelo.', { tone: 'error' }) }
   }
 
-  // Abre uma ação de IA (resumir, links, tags, tarefas).
-  const openAi = async (action: AiAction) => {
-    // Grava o que está pendente antes: a IA lê o texto salvo e o aceite usa o hash dele.
-    const id = loadedId.current
-    const text = textNow()
-    if (id && text != null) await k.saver.submit(id, text)
-    setAi(action)
+  // Abre uma ferramenta da Kurisu. A IA lê o texto salvo e o aceite usa o hash dele: sem gravar, não há proposta.
+  const runTool = async (tool: KurisuTool) => {
+    if (tools.mode === 'drawer') tools.hide()
+    if (tool === 'ask') { setAsking(true); return }
+    const id = await saveFirst()
+    if (!id || loadedId.current !== id) return
+    if (kRef.current.saver.status(id) !== 'saved') { toast('A nota ainda não foi salva no servidor. Assim que salvar, dá para pedir de novo.', { tone: 'info' }); return }
+    setAi({ tool, id, title: noteRef.current?.title ?? 'Nota' })
   }
 
-  // Sugere flashcards desta nota. Grava o que está pendente antes: a IA lê o texto salvo.
-  const openCards = async () => {
-    const id = loadedId.current
-    const text = textNow()
-    if (id && text != null) await k.saver.submit(id, text)
-    setDialog('cards')
-  }
-
-  // Aceitou a sugestão da IA: o servidor devolve a nota alterada e o editor passa a mostrar o texto novo.
+  // Aceitou a sugestão da IA: o servidor devolve a nota alterada e quem a mostra passa a ver o texto novo.
   const onAiApplied = (n: Note) => {
-    k.saver.rebase(n.id, n.body_md, n.content_hash)
-    showText(n)
-    setNote(n)
-    setWords(n.words)
+    if (loadedId.current === n.id) {
+      k.saver.rebase(n.id, n.body_md, n.content_hash)
+      showText(n)
+      setNote(n)
+      setWords(n.words)
+    } else if (k.saver.status(n.id) === 'saved') {
+      // A nota ficou em outra aba: ela reabre com o texto novo.
+      k.saver.rebase(n.id, n.body_md, n.content_hash)
+      seeNote(n)
+      sessions.editor.states.delete(n.id)
+      if (isDrawingNote(n.body_md)) deck.replace(n.id, n.body_md)
+    }
+    setConnKey((c) => c + 1)
     k.reload()
   }
 
   // Abre o diálogo para ligar a nota a um item de outro agente (livro, filme, pessoa…), gravando antes.
   const openLink = async () => {
-    const id = loadedId.current
-    const text = textNow()
-    if (id && text != null) await k.saver.submit(id, text)
+    await saveFirst()
     setDialog('link')
   }
 
   // Depois de ligar: o servidor reescreveu o texto/metadados da nota; sincroniza editor, contagem e painel de conexões.
-  const onLinked = (n: Note) => {
+  const onLinked = (n: Note, message: string, undoId?: number | null) => {
     k.saver.rebase(n.id, n.body_md, n.content_hash)
     if (textNow() !== n.body_md) showText(n)
     setNote(n)
     setWords(n.words)
     setConnKey((c) => c + 1)
     k.reload()
+    toastUndo(k, message, [undoId])
   }
 
   // Notas já ligadas a um item (têm `agente` no cabeçalho) não oferecem de novo "Ligar a um item".
@@ -679,12 +682,12 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const menuItems: MenuItem[] = [
     ...(isCodeNote ? [{ id: 'open-code', label: 'Abrir o código no editor', onSelect: () => { editorRef.current?.openCode() } }] : []),
     ...(!isDrawing ? [{ id: 'add-property', label: 'Adicionar propriedade', onSelect: () => { readPanel(); if (properties.sourceOpen(noteId)) { if (sourceError) return; showSource(false) } setPanel({ collapsed: false, adding: true }) } }] : []),
-    { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void openAi('summary') },
-    { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void openAi('links') },
-    { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void openAi('tags') },
-    { id: 'ai-tasks', label: 'IA: extrair tarefas…', onSelect: () => void openAi('tasks') },
-    ...(!isDrawing ? [{ id: 'ai-cards', label: 'IA: sugerir flashcards…', onSelect: () => void openCards() }] : []),
-    { id: 'graph', label: 'Ver no grafo', onSelect: () => k.goto({ view: 'graph', filter: { kind: 'all' }, graphFrom: noteId }) },
+    { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void runTool('summary') },
+    { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void runTool('links') },
+    { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void runTool('tags') },
+    { id: 'ai-tasks', label: 'IA: extrair tarefas…', onSelect: () => void runTool('tasks') },
+    ...(!isDrawing ? [{ id: 'ai-cards', label: 'IA: sugerir flashcards…', onSelect: () => void runTool('cards') }] : []),
+    { id: 'graph', label: 'Ver no grafo', onSelect: () => openGraph() },
     ...(!isLinked ? [{ id: 'link-entity', label: 'Ligar a um item…', onSelect: () => void openLink() }] : []),
     { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
     { id: 'template', label: 'Salvar como modelo', onSelect: () => void saveAsTemplate() },
@@ -692,22 +695,48 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     { id: 'trash', label: 'Mandar para a lixeira…', onSelect: () => void trash() },
   ]
 
-  const bar = { focus, onFocus, onBack }
+  const openHere = (id: string) => { if (tools.mode === 'drawer') tools.hide(); k.openNote(id) }
+  const openGraph = () => k.goto({ view: 'graph', filter: { kind: 'all' }, graphFrom: noteId })
+  // Fora do bloco da nota para continuar montado enquanto outra nota carrega.
+  const around = (
+    <>
+      <SidePanel panel={tools} slot={panelSlot}>
+        {tools.tool === 'kurisu' ? (note ? <KurisuTools drawing={isDrawing} onRun={(t) => void runTool(t)} /> : null)
+          : !note || load === 'missing' ? (load === 'loading' ? <LoadingState variant="row" count={3} /> : <p className="kr-panel-hint">Abra uma nota para ver isto.</p>)
+          : tools.tool === 'connections' ? (
+            <Connections key={note.id} note={note} markdown={markdown} reloadKey={connKey} onOpenNote={openHere} onOpenTarget={(target) => { if (tools.mode === 'drawer') tools.hide(); void openTarget({ target, heading: '' }) }}
+              onOpenHref={openHref} onGraph={openGraph} onLinkEntity={isLinked ? undefined : () => { if (tools.mode === 'drawer') tools.hide(); void openLink() }} />
+          ) : (
+            <Outline note={note} words={words} outline={isDrawing ? NO_OUTLINE : outline} fresh={() => outlineOf(textNow() ?? '')} editorRef={editorRef} canvasRef={canvasRef}
+              onPicked={() => { if (tools.mode === 'drawer') tools.hide() }} onTag={(tag) => k.pickFilter({ kind: 'tag', path: tag }, 'tags')} />
+          )}
+      </SidePanel>
+      {ai?.tool === 'cards' && <SuggestCardsDialog noteId={ai.id} onClose={() => setAi(null)} />}
+      {ai && ai.tool !== 'cards' && <AiDialog noteId={ai.id} action={ai.tool} from={ai.id === noteId ? undefined : ai.title} onClose={() => setAi(null)} onApplied={onAiApplied} notify={(message, undoId) => toastUndo(k, message, [undoId])} />}
+      {asking && <AskDialog space={k.prefs.space} onClose={() => setAsking(false)} onOpenNote={k.openNote} />}
+    </>
+  )
+
+  const bar = { focus, onFocus, onBack, panel: focus ? undefined : { open: tools.open, toggle: tools.open ? tools.hide : tools.show } }
   if (load === 'missing' || !note) {
     return (
+      <>
       <div className="kr-workspace" data-kurisu-caderno="" data-focus={focus ? 'true' : 'false'}>
         <NoteBar {...bar} folder={k.explorer.byId.get(noteId)?.folder ?? null} />
         {load === 'missing' ? <ErrorState title="Essa nota não existe mais" hint="Ela pode ter sido apagada. Veja a Lixeira ou escolha outra nota." onRetry={() => k.dropTab(noteId)} />
           : load === 'error' ? <ErrorState onRetry={() => { setLoad('loading'); setTries((n) => n + 1) }} />
           : <div className="kr-pad"><LoadingState variant="row" count={4} /></div>}
       </div>
+      {around}
+      </>
     )
   }
 
   return (
+    <>
     <div ref={rootRef} className="kr-workspace" data-kurisu-caderno="" style={appearanceStyle(k.prefs)} data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'}
       onMouseMove={() => { const el = rootRef.current; if (el && el.dataset.typing === 'true') { el.dataset.typing = 'false'; clearTimeout(typingTimer.current) } }}>
-      <NoteBar {...bar} folder={note.folder} pinned={note.pinned} onPin={() => void togglePin()} info={{ open: info, toggle: toggleInfo }} items={menuItems}
+      <NoteBar {...bar} folder={note.folder} pinned={note.pinned} onPin={() => void togglePin()} items={menuItems}
         drawing={isDrawing ? { full: deck.full, toggle: () => deck.setFull(!deck.full) } : undefined} />
 
       {conflict && (
@@ -750,12 +779,6 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
             />
             )}
           </article>
-          {/* desenho: sem notas de rodapé (as conexões continuam no painel de Informações) */}
-          {!isDrawing && (
-            <div className="kr-below">
-              <Connections note={note} reloadKey={connKey} onOpenNote={(id) => k.openNote(id)} onOpenHref={openHref} />
-            </div>
-          )}
         </div>
       </div>
 
@@ -769,41 +792,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
       </footer>
 
-      {!isDrawing && <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />}
-
-      {info && (
-        <div className="kr-info" role="dialog" aria-label="Informações da nota">
-          <div className="kr-info-stats">
-            <div><b>{words}</b><span>palavras</span></div>
-            <div><b>{readingMinutes(words)} min</b><span>de leitura</span></div>
-            <div><b>{note.tags.length}</b><span>{note.tags.length === 1 ? 'tag' : 'tags'}</span></div>
-          </div>
-          {!railShown && <p className="ds-mono kr-info-title">Sumário</p>}
-          {railShown ? null : outline.length ? (
-            <ol className="kr-outline">
-              {outline.map((o) => (
-                <li key={o.from} style={{ '--lvl': o.level - 1 } as CSSProperties}>
-                  <button type="button" onClick={() => { editorRef.current?.jumpTo(o.from); setInfo(false) }}>{o.text}</button>
-                </li>
-              ))}
-            </ol>
-          ) : <p className="kr-muted">Use # para criar títulos e ver o sumário.</p>}
-          <p className="ds-mono kr-info-path">{note.path}</p>
-        </div>
-      )}
-
       <FormatBar className="kr-capsule" open={k.prefs.capsule} onToggle={() => k.setPrefs({ capsule: !k.prefs.capsule })} onFormat={(cmd) => editorRef.current?.format(cmd)}
         onColor={(kind, color) => editorRef.current?.setColor(kind, color)} />
 
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
-      {dialog === 'cards' && <SuggestCardsDialog noteId={note.id} onClose={() => setDialog(null)} />}
       {dialog === 'link' && <LinkEntityDialog note={note} onClose={() => setDialog(null)} onLinked={onLinked} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
       {card && (
         <CardDialog cardKey={card.key} inner={card.inner} data={data} preview={preview} font={k.prefs.font} onClose={() => setCard(null)}
           onSave={(content) => { if (!editorRef.current?.replaceCard(card.key, content)) toast('Esse cartão não está mais na nota.', { tone: 'error' }) }} />
       )}
-      {ai && <AiDialog noteId={note.id} action={ai} onClose={() => setAi(null)} onApplied={onAiApplied} />}
     </div>
+    {around}
+    </>
   )
 }

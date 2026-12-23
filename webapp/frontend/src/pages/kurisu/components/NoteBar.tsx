@@ -8,13 +8,15 @@ import { useTheme } from '../../../design/headless/useTheme'
 import { useKurisu } from '../context'
 import { withAncestors } from '../lib/explorer'
 import { useHistoryNav } from '../lib/useHistoryNav'
+import { PANEL_TOGGLE } from './panel/SidePanel'
 
 interface Props {
   /** Pasta da nota; `null` enquanto não se sabe. */
   folder: string | null
   pinned?: boolean
   onPin?: () => void
-  info?: { open: boolean; toggle: () => void }
+  /** Painel direito; ausente no modo foco. */
+  panel?: { open: boolean; toggle: () => void }
   focus: boolean
   onFocus: () => void
   drawing?: { full: boolean; toggle: () => void }
@@ -22,7 +24,7 @@ interface Props {
   items?: MenuItem[]
 }
 
-export function NoteBar({ folder, pinned, onPin, info, focus, onFocus, drawing, onBack, items = [] }: Props) {
+export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, drawing, onBack, items = [] }: Props) {
   const k = useKurisu()
   const side = useShellSide()
   const nav = useHistoryNav()
@@ -65,7 +67,7 @@ export function NoteBar({ folder, pinned, onPin, info, focus, onFocus, drawing, 
       <IconButton className="kr-bar-star" icon="undo" label="Desfazer ações recentes" onClick={k.openUndo} />
       <IconButton className="kr-bar-wide" icon={resolved === 'dark' ? 'moon' : 'sun'} label="Alternar tema claro e escuro" onClick={toggleTheme} />
       {drawing && <IconButton icon={drawing.full ? 'zen-exit' : 'pen'} label={drawing.full ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawing.full} onClick={drawing.toggle} />}
-      {info && <IconButton icon="detail-panel" label="Informações e sumário" aria-expanded={info.open} onClick={info.toggle} />}
+      {panel && <IconButton id={PANEL_TOGGLE} className="kr-bar-panel" icon="detail-panel" label={panel.open ? 'Ocultar as ferramentas da nota' : 'Mostrar as ferramentas da nota'} aria-expanded={panel.open} aria-controls="kr-panel" onClick={panel.toggle} />}
       {/* No foco este botão é o caminho visível de volta: a lateral, as abas e o topo somem junto. */}
       <IconButton icon={focus ? 'zen-exit' : 'zen'} className="kr-focusbtn" label={focus ? 'Sair do modo zen (Esc)' : 'Modo zen (Ctrl+\\)'} aria-pressed={focus} onClick={onFocus} />
       {more.length > 0 && <span className="kr-menu">
