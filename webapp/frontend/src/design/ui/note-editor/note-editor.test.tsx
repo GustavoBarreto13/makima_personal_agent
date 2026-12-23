@@ -282,3 +282,75 @@ describe('toque para escrever (celular)', () => {
     expect(viewOf(container).state.facet(EditorView.editable)).toBe(true)
   })
 })
+
+describe('trabalho que termina com outra nota na tela', () => {
+  const CODE = (n: string) => `# ${n}\n\n\`\`\`sql\nselect ${n.length}\n\`\`\`\n\nfim`
+  const pasteFile = (view: EditorView, name: string) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.assign(event, { clipboardData: { getData: () => '', files: [new File(['x'], name, { type: 'image/png' })] } })
+    view.contentDOM.dispatchEvent(event)
+  }
+
+  it('o código do editor ampliado volta à nota de onde saiu, nunca à que está aberta', async () => {
+    const onChange = vi.fn()
+    const ref = createRef<NoteEditorHandle>()
+    const { rerender } = render(<NoteEditor ref={ref} {...props({ onChange, initialText: CODE('A') })} />)
+    act(() => { ref.current?.openCode() })
+    const dialog = EditorView.findFromDOM(screen.getByRole('dialog').querySelector('.cm-editor') as HTMLElement)!
+    expect(dialog.hasFocus).toBe(true)
+    act(() => { type(dialog, '\nlimit 5') })
+    rerender(<NoteEditor ref={ref} {...props({ onChange, noteId: 'b', initialText: CODE('B') })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    act(() => { vi.advanceTimersByTime(700) })
+    expect(ref.current?.getText()).toBe(CODE('B'))
+    expect(onChange.mock.calls).toEqual([['a', CODE('A').replace('select 1', 'select 1\nlimit 5')]])
+  })
+
+  it('bloco que sumiu: a janela fica aberta com o texto e avisa', () => {
+    const ref = createRef<NoteEditorHandle>()
+    render(<NoteEditor ref={ref} {...props({ initialText: CODE('A') })} />)
+    act(() => { ref.current?.openCode() })
+    act(() => { ref.current?.replaceText('# A\n\noutra coisa') })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toContain('O bloco de origem mudou')
+    expect(ref.current?.getText()).toBe('# A\n\noutra coisa')
+  })
+
+  it('o anexo entra na nota em que foi colado, no ponto certo, mesmo se ela saiu da tela', async () => {
+    vi.useRealTimers()
+    const onChange = vi.fn()
+    let finish: (path: string) => void = () => undefined
+    const onAttach = () => new Promise<string>((resolve) => { finish = resolve })
+    const { container, rerender } = render(<NoteEditor {...props({ onChange, onAttach, initialText: 'um\nfim' })} />)
+    const view = viewOf(container)
+    view.dispatch({ selection: { anchor: 2 } })
+    pasteFile(view, 'x.png')
+    view.dispatch({ changes: { from: 0, insert: 'antes ' } })
+    rerender(<NoteEditor {...props({ onChange, onAttach, noteId: 'b', initialText: 'B' })} />)
+    await act(async () => { finish('anexos/x.png') })
+    expect(view.state.sliceDoc()).toBe('B')
+    expect(onChange).toHaveBeenCalledWith('a', 'antes um\n![[anexos/x.png]]\n\nfim')
+  })
+})
+
+describe('recuo dentro do bloco de código', () => {
+  const press = (view: EditorView, key: string, shiftKey = false) => fireEvent.keyDown(view.contentDOM, { key, shiftKey, keyCode: { Tab: 9, Enter: 13 }[key] })
+  const run = (body: string, keys: Array<[string, boolean?]>) => {
+    const doc = `\`\`\`text\n${body}\n\`\`\``
+    const { container } = render(<NoteEditor {...props({ initialText: doc })} />)
+    const view = viewOf(container)
+    view.dispatch({ selection: { anchor: 8 + body.length } })
+    for (const [k, shift] of keys) { press(view, k, shift); if (k === 'Enter') view.dispatch(view.state.replaceSelection('x')) }
+    return view.state.sliceDoc().slice(8, -4)
+  }
+
+  it('Tab e Enter usam o mesmo espaço, sem tabulação', () => {
+    expect(run('a', [['Enter'], ['Tab'], ['Enter']])).not.toContain('\t')
+  })
+
+  it('bloco que já usa tabulação continua com ela', () => {
+    expect(run('a\n\tb', [['Enter']])).toBe('a\n\tb\n\tx')
+    cleanup()
+    expect(run('a\n\tb', [['Tab', true]])).toBe('a\nb')
+  })
+})

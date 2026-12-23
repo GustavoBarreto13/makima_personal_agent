@@ -8,7 +8,7 @@ import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } fr
 import { search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../overlay'
 import { Button } from '../primitives'
 import { codeTheme, findCodeLanguage } from './codeTheme'
@@ -64,7 +64,8 @@ export function CodeEditor({ value, lang, onChange, onSubmit, readOnly, autoFocu
           language.current.of([]),
           indent.current.of(indentUnit.of('    ')),
           EditorState.readOnly.of(!!readOnly),
-          EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
+          // `data-autofocus`: dentro de um diálogo, é aqui que o foco começa (e não no botão de fechar).
+          EditorView.contentAttributes.of({ 'aria-label': label, ...(autoFocus ? { 'data-autofocus': '' } : {}), spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
           keymap.of([
             { key: 'Mod-Enter', run: () => { live.current.onSubmit?.(); return !!live.current.onSubmit } },
             ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab,
@@ -110,29 +111,39 @@ export interface CodeEditorDialogProps {
   title?: string
   lang: string
   code: string
-  onSave: (code: string) => void
+  /** Grava no bloco de origem. `false` = ele não está mais lá: a janela fica aberta com o texto. */
+  onSave: (code: string) => boolean
   onClose: () => void
 }
 
 /** "Abrir como editor": o código de um bloco numa janela grande. Salvar devolve o código; o bloco da nota é atualizado. */
 export function CodeEditorDialog({ title, lang, code, onSave, onClose }: CodeEditorDialogProps) {
   const text = useRef(code)
-  const dirty = useRef(false)
+  const [dirty, setDirty] = useState(false)
+  const [lost, setLost] = useState(false)
   // Persiste o código editado e fecha o diálogo.
-  const save = () => { onSave(text.current); onClose() }
+  const save = () => { if (onSave(text.current)) { done.current = true; onClose() } else setLost(true) }
+
+  // A tela saiu de baixo da janela (Voltar do navegador): o que foi digitado vai para o bloco de origem.
+  const done = useRef(false)
+  const live = useRef({ onSave, dirty })
+  live.current = { onSave, dirty }
+  useEffect(() => () => { queueMicrotask(() => { if (!done.current && live.current.dirty) live.current.onSave(text.current) }) }, [])
   return (
     <Modal
       title={title || `Código ${languageLabel(lang)}`}
       size="xl"
-      onClose={onClose}
+      dirty={dirty}
+      onClose={() => { done.current = true; onClose() }}
       headerExtra={<span className="ds-code-hint">Ctrl+Enter salva</span>}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={save}>Salvar</Button></>}
+      footer={<><Button onClick={() => { done.current = true; onClose() }}>Cancelar</Button><Button variant="primary" onClick={save}>Salvar</Button></>}
     >
+      {lost && <p className="ds-code-lost" role="alert">O bloco de origem mudou ou saiu da nota. Copie o código daqui e cole onde quiser.</p>}
       <CodeEditor
         value={code}
         lang={lang}
         autoFocus
-        onChange={(c) => { text.current = c; dirty.current = true }}
+        onChange={(c) => { text.current = c; setDirty(c !== code) }}
         onSubmit={save}
         className="ds-code-editor-dialog"
       />

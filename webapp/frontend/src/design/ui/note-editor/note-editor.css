@@ -350,6 +350,7 @@
 .ds-code-editor .nb-tok-type { color: var(--ds-code-type); }
 .ds-code-editor .nb-tok-operator { color: var(--ds-code-operator); }
 .ds-code-editor :is(.nb-tok-deleted, .nb-tok-invalid) { color: var(--ds-danger); }
+.ds-code-lost { margin: 0 0 var(--ds-space-2); color: var(--ds-warn); font-size: 13px; }
 .ds-code-hint { color: var(--ds-ink-3); font-size: 12px; }
 @media (max-width: 639px) { .ds-code-editor-dialog { height: 70vh; } .ds-code-hint { display: none; } }
 

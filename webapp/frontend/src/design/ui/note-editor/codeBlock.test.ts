@@ -6,7 +6,7 @@ import { EditorState, type TransactionSpec } from '@codemirror/state'
 import type { Decoration, EditorView } from '@codemirror/view'
 import type { Range } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { codeFoldField, decorateFence, fenceAt, fenceCode, measureFence, pasteAsCodeBlock, type FenceSink } from './codeBlock'
+import { codeFoldField, decorateFence, fenceAt, fenceCode, fenceCodeSpec, findFence, measureFence, pasteAsCodeBlock, type FenceSink } from './codeBlock'
 
 const DOC = ['# Título', '', '```sql title="gastos.sql" {2}', 'select 1', 'from gastos', '```', '', 'texto depois'].join('\n')
 
@@ -117,5 +117,31 @@ describe('pasteAsCodeBlock', () => {
     expect(pasteAsCodeBlock(fakeView(inside, 7), SQL)).toBe(false)
     const withSel = EditorState.create({ doc: 'abc', selection: { anchor: 0, head: 3 } })
     expect(withSel.selection.main.empty).toBe(false)
+  })
+})
+
+describe('editor ampliado: devolver o código ao bloco', () => {
+  const save = (doc: string, code: string) => {
+    const state = stateOf(doc)
+    return state.update(fenceCodeSpec(state, doc.indexOf('```'), code)!).state.doc.toString()
+  }
+
+  it('crases dentro do código aumentam a cerca em vez de partir o bloco', () => {
+    const out = save(DOC, 'a\n```\nb')
+    expect(out).toContain('````sql title="gastos.sql" {2}\na\n```\nb\n````\n\ntexto depois')
+    const back = stateOf(out)
+    expect(fenceCode(back, fenceAt(back, out.indexOf('\na\n') + 1)!)).toBe('a\n```\nb')
+  })
+
+  it('código comum e bloco vazio mantêm a cerca de três', () => {
+    expect(save(DOC, 'x')).toContain('```sql title="gastos.sql" {2}\nx\n```\n')
+    expect(save('```py\n```\n', 'x')).toBe('```py\nx\n```\n')
+  })
+
+  it('acha o bloco que andou; não confunde com outro que começa no mesmo lugar', () => {
+    const req = { from: DOC.indexOf('```'), code: 'select 1\nfrom gastos', lang: 'sql' }
+    expect(findFence(stateOf(DOC), req)).toBe(req.from)
+    expect(findFence(stateOf(`acima\n${DOC}`), req)).toBe(req.from + 6)
+    expect(findFence(stateOf(DOC.replace('select 1', 'select 9')), req)).toBeNull()
   })
 })

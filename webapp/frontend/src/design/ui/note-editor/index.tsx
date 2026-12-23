@@ -4,7 +4,7 @@
 // A camada `design/` nunca chama a rede: a tela entrega os dados do autocomplete e recebe os eventos.
 
 import { EditorView } from '@codemirror/view'
-import type { EditorState } from '@codemirror/state'
+import type { EditorState, TransactionSpec } from '@codemirror/state'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent } from 'react'
 import { useDismissable } from '../../headless/overlay'
 import { Icon } from '../Icon'
@@ -15,7 +15,8 @@ import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
 import { createNoteState, editableSlot, SELECTION_MENU_CLASS, type EditorActivity, type EditorSetup } from './editor'
-import { fenceAt, fenceCode, replaceFenceCode, type CodeEditorRequest } from './codeBlock'
+import { toast } from '../../headless/toast'
+import { fenceAt, fenceCode, fenceCodeSpec, findFence, type CodeEditorRequest } from './codeBlock'
 import { CodeEditorDialog } from './CodeEditor'
 import type { CardKey } from '../../core/noteBlocks'
 import type { LivePreviewOptions } from './livePreview'
@@ -77,6 +78,20 @@ export function createNoteEditorSession(): NoteEditorSession {
 export function sessionText(s: NoteEditorSession, id: string): string | null {
   const state = s.view.current?.id === id ? s.view.current.view.state : s.states.get(id)
   return state?.sliceDoc() ?? null
+}
+
+/**
+ * Mede todas as linhas de novo no próximo quadro. Depois de `setState` o CodeMirror pode ficar com a altura estimada
+ * (igual para título e texto) quando a altura total não muda, e o clique cairia na linha de baixo. A biblioteca faz o
+ * mesmo quando as fontes terminam de carregar, mas não expõe isso.
+ */
+function remeasure(view: EditorView) {
+  requestAnimationFrame(() => {
+    if (!view.dom.isConnected) return
+    const inner = (view as unknown as { viewState?: { mustMeasureContent: boolean | 'refresh' } }).viewState
+    if (inner) inner.mustMeasureContent = 'refresh'
+    view.requestMeasure()
+  })
 }
 
 // Comandos de formatação da cápsula e dos atalhos.
@@ -166,6 +181,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   const currentId = useRef(noteId)
   // Props de vida longa entram por ref: o EditorState nunca pode ficar com uma função velha.
   const live = session.live as { current: NoteEditorProps }
+  const applyRef = useRef<(id: string, make: (state: EditorState) => TransactionSpec | null) => boolean>(() => false)
   live.current = props
   const initialRef = useRef(initialText)
   initialRef.current = initialText
@@ -175,12 +191,14 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   const docRef = useRef<HTMLDivElement>(null)
   const [selMenu, setSelMenu] = useState<SelMenuPos | null>(null)
   // Bloco de código aberto em tela cheia (botão "Abrir como editor" do cabeçalho do bloco).
-  const [codeReq, setCodeReq] = useState<CodeEditorRequest | null>(null)
+  // Fica preso à nota em que foi aberto: trocar de nota com a janela aberta não muda para onde o código volta.
+  const [codeReq, setCodeReq] = useState<(CodeEditorRequest & { noteId: string }) | null>(null)
+  const openCode = useRef((req: CodeEditorRequest) => setCodeReq({ ...req, noteId: currentId.current })).current
   const showSel = useRef((range: { from: number; to: number } | null, view: EditorView) => {
     if (!range || live.current.selectionMenu === false || isCoarsePointer()) { setSelMenu(null); return }
     setSelMenu(menuPosition(view, range, docRef.current))
   })
-  session.ui.current = { select: showSel.current, code: setCodeReq }
+  session.ui.current = { select: showSel.current, code: openCode }
   // O autocomplete dos estados guardados acompanha a tela atual.
   if (kept) session.tooltips ??= document.createElement('div')
   const { tooltipParent } = props
@@ -206,6 +224,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       // e gravá-lo desfaria a troca.
       onDoc: (t) => { if (sessionText(session, id) === t) live.current.onChange(id, t) },
       onAttach: live.current.onAttach ? (f) => live.current.onAttach?.(f) ?? Promise.resolve(null) : undefined,
+      apply: (make) => applyRef.current(id, make),
       data: {
         notes: (q) => live.current.data.notes(q),
         headings: (t) => live.current.data.headings?.(t) ?? [],
@@ -275,6 +294,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     currentId.current = noteId
     session.view.current = { id: noteId, view }
     view.setState(stateFor(noteId, initialRef.current))
+    remeasure(view)
     // O estado guardado pode ter ficado "editável" (a nota estava com foco quando se saiu dela): no toque, volta a ler.
     if (isCoarsePointer()) setEditable(view, false)
     if (live.current.autoFocus) placeCursor(view, live.current.autoFocus)
@@ -312,6 +332,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       if (!v) return
       session.states.delete(currentId.current)
       v.setState(stateFor(currentId.current, text))
+      remeasure(v)
     },
     format: (cmd) => { const v = viewRef.current; if (v) COMMANDS[cmd](v) },
     setColor: (kind, color) => { const v = viewRef.current; if (v) setColor(v, kind, color) },
@@ -322,10 +343,34 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       const m = /^[ \t]*(```|~~~)/m.exec(v.state.doc.toString())
       const f = m ? fenceAt(v.state, m.index + m[0].length) : null
       if (!f) return false
-      setCodeReq({ from: f.from, code: fenceCode(v.state, f), lang: f.info.lang, title: f.info.title })
+      openCode({ from: f.from, code: fenceCode(v.state, f), lang: f.info.lang, title: f.info.title })
       return true
     },
   }), [stateFor, session])
+
+  // Aplica uma edição na nota `id`, esteja ela na tela ou guardada numa aba. `false` se a edição não cabe mais.
+  const applyTo = useCallback((id: string, make: (state: EditorState) => TransactionSpec | null): boolean => {
+    const open = session.view.current?.id === id ? session.view.current.view : null
+    const state = open?.state ?? session.states.get(id)
+    const spec = state && make(state)
+    if (!state || !spec) return false
+    if (open) { open.dispatch(spec); return true }
+    const tr = state.update(spec)
+    session.states.set(id, tr.state)
+    if (tr.docChanged) live.current.onChange(id, tr.state.sliceDoc())
+    return true
+  }, [live, session])
+  applyRef.current = applyTo
+
+  // O código do editor ampliado volta ao bloco de onde saiu, na nota de onde saiu.
+  const saveCode = (req: CodeEditorRequest & { noteId: string }, code: string) => {
+    const saved = applyTo(req.noteId, (state) => {
+      const from = findFence(state, req)
+      return from === null ? null : fenceCodeSpec(state, from, code)
+    })
+    if (saved && session.view.current?.id !== req.noteId) toast('Código salvo na nota de origem. Ctrl+Z nela desfaz.', { tone: 'success' })
+    return saved
+  }
 
   // Comandos do menu de seleção: agem no editor e deixam o menu onde está (a seleção continua).
   const run = (fn: (v: EditorView) => void) => { const v = viewRef.current; if (v) fn(v) }
@@ -341,10 +386,11 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       )}
       {codeReq && (
         <CodeEditorDialog
+          key={`${codeReq.noteId}:${codeReq.from}`}
           lang={codeReq.lang}
           title={codeReq.title}
           code={codeReq.code}
-          onSave={(code) => { const v = viewRef.current; if (v) replaceFenceCode(v, codeReq.from, code) }}
+          onSave={(code) => saveCode(codeReq, code)}
           onClose={() => { setCodeReq(null); viewRef.current?.focus() }}
         />
       )}

@@ -3,7 +3,7 @@
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { Compartment, EditorState, Prec, StateField, Text, Transaction, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, StateEffect, StateField, Text, Transaction, type Extension, type TransactionSpec } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
@@ -70,6 +70,8 @@ export interface NoteStateConfig {
    * arquivos não faz nada de especial.
    */
   onAttach?: (file: File) => Promise<string | null>
+  /** Edita ESTA nota mesmo que o editor já mostre outra. Sem isto, a edição vai para o editor aberto. */
+  apply?: (make: (state: EditorState) => TransactionSpec | null) => boolean
   /** Liga os cartões dos agentes (marcações, sessões…) como blocos arrastáveis. Sem isto o bloco aparece como Markdown. */
   cards?: BlockCardsOptions
   /** Bloco de código "tipo editor": o que a tela liga a ele (ex.: abrir em tela cheia). */
@@ -116,26 +118,47 @@ function droppedFiles(list: FileList | null | undefined): File[] {
 }
 
 /** `![[caminho]]` em linha própria: se o ponto não está no começo de uma linha, abre uma; sempre fecha a linha. */
-function embedInsert(view: EditorView, pos: number, path: string) {
-  const at = Math.max(0, Math.min(pos, view.state.doc.length))
-  const line = view.state.doc.lineAt(at)
+function embedSpec(state: EditorState, pos: number, path: string): TransactionSpec {
+  const at = Math.max(0, Math.min(pos, state.doc.length))
+  const line = state.doc.lineAt(at)
   const lead = at > line.from && line.text.slice(0, at - line.from).trim() ? '\n' : ''
   const text = `${lead}![[${path}]]\n`
-  view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: 'input.paste' })
+  // O cursor só anda junto se ainda está ali: quem continuou escrevendo em outro ponto não é interrompido.
+  const { main } = state.selection
+  return { changes: { from: at, insert: text }, ...(main.empty && main.head === at ? { selection: { anchor: at + text.length } } : {}), userEvent: 'input.paste' }
 }
 
-export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState {
-  // Marca deste estado: quando o envio termina, o editor pode já estar mostrando OUTRA nota — aí não se insere nada.
-  const mark = {}
-  const markField = StateField.define<object>({ create: () => mark, update: (v) => v })
+/** Onde cada arquivo em envio vai entrar. A posição acompanha o que for digitado enquanto ele sobe. */
+const setAttachPoint = StateEffect.define<{ key: object; pos: number | null }>()
+const attachPoints = StateField.define<ReadonlyMap<object, number>>({
+  create: () => new Map(),
+  update(points, tr) {
+    let next = points
+    if (tr.docChanged && points.size) next = new Map([...points].map(([k, pos]) => [k, tr.changes.mapPos(pos, 1)]))
+    for (const e of tr.effects) if (e.is(setAttachPoint)) {
+      next = new Map(next)
+      if (e.value.pos === null) (next as Map<object, number>).delete(e.value.key)
+      else (next as Map<object, number>).set(e.value.key, e.value.pos)
+    }
+    return next
+  },
+})
 
-  const attach = async (view: EditorView, files: File[], pos: () => number) => {
+export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState {
+  // Quando o envio termina, o editor pode já estar mostrando OUTRA nota: `apply` acha a de origem, na tela ou guardada.
+  // Se o texto dela foi trocado pelo do servidor, o ponto marcado não existe mais e o arquivo entra no fim.
+  const attach = async (view: EditorView, files: File[], pos: number) => {
     if (!cfg.onAttach) return
+    const key = {}
+    const apply = cfg.apply ?? ((make: (s: EditorState) => TransactionSpec | null) => { const spec = make(view.state); if (spec) view.dispatch(spec); return !!spec })
+    view.dispatch({ effects: setAttachPoint.of({ key, pos }) })
     for (const file of files) {
       const path = await cfg.onAttach(file)
-      if (!path || view.state.field(markField, false) !== mark) continue
-      embedInsert(view, pos(), path)
+      if (path && !apply((state) => embedSpec(state, state.field(attachPoints, false)?.get(key) ?? state.doc.length, path))) {
+        toast(`A nota foi fechada antes do envio terminar. Para usar o arquivo, escreva ![[${path}]].`, { tone: 'info' })
+      }
     }
+    apply(() => ({ effects: setAttachPoint.of({ key, pos: null }) }))
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   let latest: EditorState | null = null
@@ -170,7 +193,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     Prec.high(formatKeymap),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.contentAttributes.of({ 'aria-label': 'Texto da nota', spellcheck: 'true', lang: 'pt-BR', autocapitalize: 'sentences' }),
-    markField,
+    attachPoints,
     cfg.setup?.extensions ?? [],
     EditorView.domEventHandlers({
       paste(event, view) {
@@ -179,7 +202,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
         const files = cfg.onAttach && !hasText ? droppedFiles(event.clipboardData?.files) : []
         if (!files.length) return false
         event.preventDefault()
-        void attach(view, files, () => view.state.selection.main.head)
+        void attach(view, files, view.state.selection.main.head)
         return true
       },
       drop(event, view) {
@@ -187,7 +210,7 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
         if (!files.length) return false
         event.preventDefault()
         const where = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head
-        void attach(view, files, () => where)
+        void attach(view, files, where)
         return true
       },
     }),

@@ -8,8 +8,8 @@
 //  • Tab, Enter, Shift-Tab e Ctrl+/ com comportamento de editor de código — e só dentro do bloco.
 
 import { indentLess, indentMore, insertNewlineAndIndent, insertTab, toggleComment } from '@codemirror/commands'
-import { syntaxTree } from '@codemirror/language'
-import { EditorState, Facet, Prec, StateEffect, StateField, type Range } from '@codemirror/state'
+import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language'
+import { EditorSelection, EditorState, Facet, Prec, StateEffect, StateField, type Range, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
 import { CODE_LANGUAGES, canonicalLang, detectCode, formatFenceInfo, isHighlighted, languageLabel, parseFenceInfo, type FenceInfo } from './codeFence'
 import { domIcon } from './domIcon'
@@ -116,19 +116,48 @@ export function setFenceInfo(view: EditorView, f: Fence, next: FenceInfo) {
 /** Troca o código do bloco por `code` (volta do editor em tela cheia). `false` se o bloco não está mais lá. */
 // Substitui o corpo do bloco cercado pelo novo código fornecido.
 export function replaceFenceCode(view: EditorView, from: number, code: string): boolean {
-  const f = fenceAt(view.state, from)
-  if (!f || f.from !== from) return false
-  const doc = view.state.doc
-  const bodyFrom = f.openLine + 1 <= f.bodyLast ? doc.line(f.openLine + 1).from : doc.line(f.openLine).to + 1
-  const bodyTo = f.openLine + 1 <= f.bodyLast ? doc.line(f.bodyLast).to : bodyFrom
-  if (f.openLine + 1 > f.bodyLast) {
-    // Bloco vazio: o código novo entra numa linha própria antes da cerca de fechamento (ou no fim da nota).
-    const at = Math.min(doc.line(f.openLine).to, doc.length)
-    view.dispatch({ changes: { from: at, insert: `\n${code}` }, userEvent: 'input.code-edit' })
-    return true
-  }
-  view.dispatch({ changes: { from: bodyFrom, to: bodyTo, insert: code }, userEvent: 'input.code-edit' })
+  const spec = fenceCodeSpec(view.state, from, code)
+  if (!spec) return false
+  view.dispatch(spec)
   return true
+}
+
+/** A edição que troca o código do bloco que abre em `from`; `null` se ele não está mais lá. Serve também a uma nota fora da tela. */
+export function fenceCodeSpec(state: EditorState, from: number, code: string): TransactionSpec | null {
+  const f = fenceAt(state, from)
+  if (!f || f.from !== from) return null
+  const doc = state.doc
+  const open = doc.line(f.openLine)
+  const changes: { from: number; to?: number; insert: string }[] = []
+  // Crases dentro do código fechariam o bloco no meio: a cerca cresce até ficar maior que elas.
+  const marks = f.infoFrom - open.from - (/^\s*/.exec(open.text)?.[0].length ?? 0)
+  const extra = fenceFor(code, doc.sliceString(f.infoFrom - 1, f.infoFrom), marks).slice(marks)
+  if (extra) changes.push({ from: f.infoFrom, insert: extra })
+  // Bloco vazio: o código novo entra numa linha própria antes da cerca de fechamento (ou no fim da nota).
+  if (f.openLine + 1 > f.bodyLast) changes.push({ from: open.to, insert: `\n${code}` })
+  else changes.push({ from: doc.line(f.openLine + 1).from, to: doc.line(f.bodyLast).to, insert: code })
+  if (extra && f.closes) changes.push({ from: doc.line(f.closeLine).text.trimEnd().length + doc.line(f.closeLine).from, insert: extra })
+  return { changes, userEvent: 'input.code-edit' }
+}
+
+/** Cerca (``` ou ~~~) comprida o bastante para nenhuma linha de `code` fechar o bloco. */
+export function fenceFor(code: string, mark = '`', min = 3): string {
+  const runs = [...code.matchAll(mark === '~' ? /^[ \t]*(~{3,})/gm : /^[ \t]*(`{3,})/gm)].map((m) => m[1].length + 1)
+  return mark.repeat(Math.max(min, ...runs))
+}
+
+/**
+ * Onde está agora o bloco que o editor ampliado abriu: no mesmo lugar, ou o único outro com o mesmo código e linguagem
+ * (o texto em volta pode ter mudado). `null` se ele saiu da nota ou mudou por dentro.
+ */
+export function findFence(state: EditorState, req: Pick<CodeEditorRequest, 'from' | 'code' | 'lang'>): number | null {
+  ensureSyntaxTree(state, state.doc.length, 500)
+  const same = (f: Fence | null) => !!f && f.info.lang === req.lang && fenceCode(state, f) === req.code
+  const here = req.from <= state.doc.length ? fenceAt(state, req.from) : null
+  if (here?.from === req.from && same(here)) return here.from
+  const hits: number[] = []
+  syntaxTree(state).iterate({ enter: (n) => { if (n.name === 'FencedCode') { const f = measureFence(state, n.from, n.to); if (f && same(f)) hits.push(f.from) } } })
+  return hits.length === 1 ? hits[0] : null
 }
 
 // ── recolher / expandir ────────────────────────────────────────────────────────────────────────────────────────
@@ -481,12 +510,44 @@ function inCode(state: EditorState): boolean {
   })
 }
 
+/** O bloco já recua com tabulação? Misturar tabulação e espaço quebra código (Python recusa), então segue o que está lá. */
+function usesTabs(state: EditorState): boolean {
+  const f = fenceAt(state, state.selection.main.head)
+  return !!f && /^\t/m.test(fenceCode(state, f))
+}
+
+/** Insere um recuo em espaços, do mesmo tamanho que Enter e Shift+Tab usam. */
+function insertUnit(view: EditorView): boolean {
+  view.dispatch(view.state.update(view.state.replaceSelection(view.state.facet(indentUnit)), { scrollIntoView: true, userEvent: 'input' }))
+  return true
+}
+
+/** Tira uma tabulação do começo de cada linha selecionada. */
+function removeTab(view: EditorView): boolean {
+  const { doc, selection } = view.state
+  const starts = new Set<number>()
+  for (const r of selection.ranges) for (let n = doc.lineAt(r.from).number; n <= doc.lineAt(r.to).number; n++) starts.add(doc.line(n).from)
+  const changes = [...starts].filter((at) => doc.sliceString(at, at + 1) === '\t').map((from) => ({ from, to: from + 1 }))
+  if (changes.length) view.dispatch({ changes, userEvent: 'delete.dedent' })
+  return true
+}
+
+/** Quebra a linha repetindo o recuo da linha atual, tal como está escrito. */
+function newlineKeepingTabs(view: EditorView): boolean {
+  view.dispatch(view.state.update(view.state.changeByRange((r) => {
+    const line = view.state.doc.lineAt(r.from)
+    const lead = /^[ \t]*/.exec(line.text.slice(0, r.from - line.from))?.[0] ?? ''
+    return { changes: { from: r.from, to: r.to, insert: `\n${lead}` }, range: EditorSelection.cursor(r.from + 1 + lead.length) }
+  }), { scrollIntoView: true, userEvent: 'input' }))
+  return true
+}
+
 /** Tab indenta (ou insere recuo); Shift-Tab desfaz o recuo; Enter mantém a indentação; Ctrl+/ comenta. Fora do código: nada. */
 // Atalhos de teclado de editor ativados somente dentro do corpo de um bloco de código.
 const codeKeymap = keymap.of([
-  { key: 'Tab', run: (v) => (inCode(v.state) ? (v.state.selection.main.empty ? insertTab(v) : indentMore(v)) : false) },
-  { key: 'Shift-Tab', run: (v) => (inCode(v.state) ? indentLess(v) : false) },
-  { key: 'Enter', run: (v) => (inCode(v.state) ? insertNewlineAndIndent(v) : false) },
+  { key: 'Tab', run: (v) => (inCode(v.state) ? (usesTabs(v.state) ? insertTab(v) : v.state.selection.main.empty ? insertUnit(v) : indentMore(v)) : false) },
+  { key: 'Shift-Tab', run: (v) => (inCode(v.state) ? (usesTabs(v.state) ? removeTab(v) : indentLess(v)) : false) },
+  { key: 'Enter', run: (v) => (inCode(v.state) ? (usesTabs(v.state) ? newlineKeepingTabs(v) : insertNewlineAndIndent(v)) : false) },
   { key: 'Mod-/', run: (v) => (inCode(v.state) ? toggleComment(v) : false) },
 ])
 
@@ -512,7 +573,8 @@ export function pasteAsCodeBlock(view: EditorView, text: string, notify?: (messa
   const code = text.replace(/\r\n/g, '\n').replace(/\s+$/, '')
   const line = view.state.doc.lineAt(sel.head)
   const lead = line.text.slice(0, sel.head - line.from).trim() ? '\n' : ''
-  const insert = `${lead}\`\`\`${found.lang}\n${code}\n\`\`\`\n`
+  const fence = fenceFor(code)
+  const insert = `${lead}${fence}${found.lang}\n${code}\n${fence}\n`
   view.dispatch({ changes: { from: sel.head, insert }, selection: { anchor: sel.head + insert.length }, userEvent: 'input.paste', scrollIntoView: true })
   notify?.(`Colado como bloco de código (${languageLabel(found.lang)}).`, () => {
     // Só desfaz se o bloco continua exatamente como foi inserido (a pessoa pode ter editado depois).
