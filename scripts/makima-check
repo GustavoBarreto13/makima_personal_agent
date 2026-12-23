@@ -534,6 +534,29 @@ def run_backend(pytest_args: list[str]) -> int:
     return subprocess.run(cmd, cwd=ROOT, check=False).returncode
 
 
+def _frontend_env() -> dict[str, str]:
+    """Ambiente com o Node v22 de `~/.local/bin` na frente do PATH."""
+    env = os.environ.copy()
+    env["PATH"] = f"{pathlib.Path.home() / '.local/bin'}:{env.get('PATH', '')}"
+    return env
+
+
+def run_typecheck() -> int:
+    """Confere os tipos do frontend como o build faz (o Vitest não confere tipos).
+
+    Usa `tsc -b`: o `tsconfig.json` raiz só aponta para o do app, e `tsc -p .` não conferiria arquivo nenhum.
+
+    Returns:
+        Código de saída (0 = sem erro de tipo).
+    """
+    fe_dir = ROOT / "webapp/frontend"
+    # Remover o tsconfig cai no build completo (ver `run_affected`), então pular aqui nunca esconde um erro.
+    if not (fe_dir / "tsconfig.json").is_file():
+        return 0
+    print("== Frontend: TypeScript (tsc -b) ==")
+    return subprocess.run(["npx", "tsc", "-b"], cwd=fe_dir, env=_frontend_env(), check=False).returncode
+
+
 def run_frontend(test_args: list[str] | None = None) -> int:
     """Executa verificações do frontend usando Node v22 (`~/.local/bin`).
 
@@ -544,9 +567,7 @@ def run_frontend(test_args: list[str] | None = None) -> int:
         Código de saída (0 = tudo verde).
     """
     fe_dir = ROOT / "webapp/frontend"
-    env = os.environ.copy()
-    local_bin = str(pathlib.Path.home() / ".local/bin")
-    env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+    env = _frontend_env()
 
     if test_args is not None:
         cmd = ["npm", "test", "--", *test_args]
@@ -659,6 +680,10 @@ def run_affected(since: str | None) -> int:
     ):
         return run_frontend()
     if frontend:
+        if any(path.endswith((".ts", ".tsx")) for path in frontend):
+            rc = run_typecheck()
+            if rc != 0:
+                return rc
         # O Vitest usa o diff e o grafo de imports para selecionar os testes.
         return run_frontend(["--changed", *([since] if since else []), "--passWithNoTests"])
 

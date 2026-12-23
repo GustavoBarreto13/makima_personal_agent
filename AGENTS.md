@@ -7,7 +7,7 @@
 - Roadmap, status de fases e pendências (fonte única da verdade): **Kaguya** (`Makima Project`, id `11`, via MCP `kaguya`; infra em `VPS & Projetos`, id `50`). `ROADMAP.md` está **congelado** como histórico (não editar).
 - Mapa de documentação: **`docs/README.md`** · Mapa de telas/invariantes (usuário): **`webapp/docs/FEATURE_MAP.md`**.
 - Schema do banco (coluna a coluna): **`docs/referencia/POSTGRES.md`**.
-- Durante o desenvolvimento, o gate padrão é **`./scripts/makima-check affected`**. Ele roda guardrails e seleciona os testes pelo diff local. Use `affected --since origin/master` para incluir os commits da branch. Mudanças compartilhadas, como schema e fixtures, ampliam a seleção. O CI continua rodando as suítes completas no PR. Os gates `guardrails`, `backend`, `frontend`, `preview` e `all` seguem disponíveis para verificações específicas.
+- Durante o desenvolvimento, o gate padrão é **`./scripts/makima-check affected`**. Ele roda guardrails, confere os tipos (`tsc -b`) quando há TypeScript alterado e seleciona os testes pelo diff local. Use `affected --since origin/master` para incluir os commits da branch. Mudanças compartilhadas, como schema e fixtures, ampliam a seleção. O CI continua rodando as suítes completas no PR. Os gates `guardrails`, `backend`, `frontend`, `preview` e `all` seguem disponíveis para verificações específicas.
 
 ---
 

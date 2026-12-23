@@ -102,7 +102,7 @@ describe('api.*', () => {
   it('nome de variável de ambiente nunca chega à tela', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     fetchMock.mockResolvedValueOnce(resposta(400, { detail: 'GEMINI_API_KEY não configurada' }))
-    const err = await api.get('/api/x').catch((e) => e)
+    const err = await api.get<never>('/api/x').catch((e) => e as Error & { status: number })
     expect(err.status).toBe(400)
     expect(err.message).not.toMatch(/[A-Z]+_[A-Z]+/)
     expect(warn).toHaveBeenCalled()
