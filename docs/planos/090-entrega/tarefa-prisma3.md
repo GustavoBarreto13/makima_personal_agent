@@ -1,0 +1,2 @@
+# Prisma: passada visual e de uso final (curta)
+Derrube, suba e semeie a fixture. Passe como usuário pelos 13 estados (regenere depois/ e comparativo/ com o código final; nunca altere referências), portais claro/escuro, e confira: desenho do plugin sem 'tipo', texto acima do desenho, valor recusado após F5. Parecer em reviews/090-frontend-3.md: APROVADO ou AJUSTES (só real). Commit local só de depois/ e comparativo/. Deixe o servidor de pé e os portais logados. Avise maestri ask "Claude".

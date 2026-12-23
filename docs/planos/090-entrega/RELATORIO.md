@@ -9,7 +9,7 @@
 - Várias notas em abas, com cursor, rolagem e histórico guardados.
 - Superfície contínua de escrita, propriedades editáveis e painel Sumário / Conexões / Kurisu.
 - Desfazer na organização, também depois de recarregar (30 dias).
-- Duas tabelas novas (`kurisu_undo`, `kurisu_undo_texts`), sem migração de dados.
+- Duas tabelas novas (`kurisu_undo`, `kurisu_undo_texts`). A migração v14 só recalcula as prévias da lista; o texto das notas não muda.
 - Ajustes além do protótipo: [refinamentos.md](refinamentos.md).
 
 ## 2. Funcionalidades preservadas
@@ -22,14 +22,17 @@ Matriz completa: [paridade.md](paridade.md).
 | `OK`, conferidas em 2026-12-23 | 29 |
 | Sem marca | 0 |
 
-Não achei funcionalidade perdida. A conferência usou os testes existentes (136 arquivos, 1692 testes de Kurisu, Design System e telas que usam o editor, todos passaram), 78 checagens no navegador em banco descartável (`fixture/paridade.cjs`) e uma comparação antes × depois dos editores usados pelos outros agentes.
+Não achei funcionalidade perdida. A conferência da matriz usou os testes então existentes (136 arquivos, 1692 testes), 78 checagens no navegador em banco descartável (`fixture/paridade.cjs`) e uma comparação antes × depois dos editores usados pelos outros agentes. Depois disso, as pendências foram fechadas em [pendencias.md](pendencias.md).
 
-Ressalvas:
+Conferido depois:
 
-- Editores dos outros agentes: a única diferença vista é o botão de linguagem do bloco de código, que passou a 44 px no toque.
-- Sincronização com o Obsidian: conectar, prévia e desligar não foram verificados contra um repositório real.
-- Cartões dos agentes: a lógica de mover está testada; o gesto de arrastar não foi repetido.
-- Grafo por tag: `#estudo` não junta `#estudo/calc` (a lista de notas junta). Já era assim; o cálculo do grafo não mudou na 090.
+- Espelho Obsidian de ponta a ponta, contra um repositório Git local com um clone no papel do Obsidian (vault fictício).
+- Anexos pelas rotas, com o SDK real e um emulador de GCS.
+- Arrastar cartão dos agentes com o mouse.
+- Grafo por tag pai: `#curso` agora junta `#curso/calculo`, como a lista.
+- `/agente item` e ligação de nota nas tabelas reais de Akane, Frieren, Marin e Mai; a busca, também em Kaguya e Yato.
+
+Ressalva: nos editores dos outros agentes, a única diferença vista é o botão de linguagem do bloco de código, que passou a 44 px no toque.
 
 ## 3. Protótipo × implementação
 
@@ -39,31 +42,34 @@ A tela atual antes da mudança está em [antes/](antes/). A resposta em `kurisu.
 
 ## 4. Testes
 
-Rodados no fechamento (2026-12-23, Node 22):
+Gate completo no estado final (rodado pelo Maestro):
 
 | O quê | Resultado |
 |---|---|
-| Tipos (`tsc -b`) | sem erros |
-| `npm run build` | passou |
-| Vitest de `pages/kurisu` e `design` | 101 arquivos, 1429 testes, todos passaram |
-| Gate da branch: backend | 4764 passaram, 1130 pulados |
-| Gate da branch: frontend | 2900 de 2901; a única falha está explicada abaixo |
-| Gate da branch: guardrails e build | passaram |
+| Backend | 4768 passaram, 1176 pulados |
+| Frontend | 2923 de 2923 |
+| Build | passou |
 
-O gate completo (`makima-check affected --since origin/master`) foi rodado pelo Maestro. A falha do frontend foi estouro do prazo de 5 s com a máquina carregada, em `KurisuPanel.test.tsx`; o teste ganhou prazo maior e passou 5 de 5. Não conferi quais testes estão entre os pulados do backend.
+Não conferi quais testes estão entre os pulados. O teste dos anexos é um deles quando `KURISU_TEST_GCS` não está definida.
 
-Das revisões e fases:
+**Revisões finais** (resultados informados pelo Maestro):
 
-- Integridade do frontend: aprovada na terceira rodada (`pareceres/090-integridade-front-3.md`), com 58 testes e API simulada, sem banco real.
-- YAML: 3.000 documentos gerados; as 9 falhas achadas foram corrigidas no commit `c03fd048`.
+- Backend, Lupa (`090-backend-4`): **aprovado**, com 2 ressalvas baixas ([seção 7](#7-limites-e-pendências)).
+- Visual e de uso, Prisma (`090-frontend-3`): os itens apontados já foram corrigidos.
+
+**Outras evidências:**
+
+- Desfazer e refazer de pasta com 2.500 notas: de cerca de 10 s para 1 s (links por nome) e de 29 s para 2,7 s (por caminho).
+- YAML: 3.000 documentos gerados; as 9 falhas achadas foram corrigidas (`c03fd048`).
 - Volume: 10.036 notas em banco descartável; primeira árvore em 1,7 s, busca em 329 ms.
 - Larguras de 320 a 1920 px, claro e escuro, sem rolagem lateral.
 
 ## 5. Auditorias de design
 
-- `npm run audit:design`: passou no fechamento (lint, tokens, contraste AA e manifesto).
-- `impeccable detect` (na primeira revisão): 4 avisos, nenhum bloqueante (fonte Inter, curva com salto, 2 bordas laterais).
-- Revisão visual final: pediu ajustes só porque o build quebrava ([pareceres/090-frontend-2.md](pareceres/090-frontend-2.md)). O build passa agora. Não houve nova rodada visual depois das últimas correções de integridade.
+- `npm run audit:design`: passou em 2026-12-23, no estado final (lint, tokens, contraste AA e manifesto).
+- `impeccable detect`: sem falhas na última rodada de pendências. Na primeira revisão havia 4 avisos não bloqueantes (fonte Inter, curva com salto, 2 bordas laterais).
+- axe-core em 13 telas, claro e escuro: o que achou foi corrigido e não sobrou violação. O miolo do Excalidraw ficou de fora.
+- Passada visual final (Prisma): capturas e comparativos refeitos; no texto acima do desenho, o Sumário agora lista os títulos e a caixa de tarefa aparece como só de leitura.
 
 ## 6. Diferenças visuais que continuam
 
@@ -73,37 +79,44 @@ Das revisões e fases:
 - No celular (até 430 px), o caminho mostra só a pasta da nota.
 - Menu ⋯, cápsula de formatação, barra inferior e botão flutuante no celular continuam.
 - Os `#` do título só aparecem com o texto em foco.
+- No desenho do plugin, o texto escrito acima dos dados aparece entre as propriedades e o quadro, só para leitura.
 - Alvos de toque maiores e letra Inter (a referência usa outra fonte, por isso quebra linhas diferente).
 
 ## 7. Limites e pendências
 
+**Ressalvas da última revisão (baixas)**
+
+- O índice de links ainda tem uma ressalva quando há notas com nomes repetidos.
+- A migração v14 leva cerca de 6 s com 10 mil notas. Isso passa do limite de espera de 5 s: outro serviço que suba junto falha nessa hora e tenta de novo (a partir de 30 s).
+
 **Não testado**
 
 - Resposta real da IA (o ambiente de teste não tem chave).
-- Aparelho físico.
-- Leitor de tela e contraste conferido à mão.
-- Envio de anexos para o depósito real (simulado no navegador).
-- `/agente item` com os outros agentes reais (resposta simulada).
-- Sincronização com o seu cofre real do Obsidian: não há registro desse teste.
+- Aparelho físico, incluindo arrastar cartão com o dedo.
+- Leitor de tela de verdade (NVDA, TalkBack).
+- GitHub e Google de verdade: limites de pedidos, permissões e rede. O espelho e os anexos foram testados com substitutos locais.
+- O seu cofre real do Obsidian.
 
 **Comportamentos para saber**
 
 - Desfazer uma propriedade de um desenho zera o histórico interno do Excalidraw (o desenho fica igual).
-- Texto escrito acima dos dados de um desenho continua no arquivo, mas não aparece na tela.
-- Um valor de propriedade recusado se perde se a página for recarregada.
-- Arquivo do plugin sem `tipo: desenho` abre como texto.
+- O texto acima dos dados de um desenho não é editável na tela; um título `#` sozinho não aparece.
+- YAML quebrado na fonte não volta depois do F5; o navegador pede confirmação antes de sair.
 - Desfazer "ligar a um item" não retira o que a nota já tinha levado para o outro agente.
-- Desfazer uma pasta com 2.500 notas leva cerca de 1 s com links por nome e 3 s por caminho (eram 10 e 29 s; ver `pendencias.md`).
+- Links por caminho que já tenham quebrado ao mover pasta, antes desta correção, não se consertam sozinhos: aparecem como links sem nota.
+- `*.excalidraw.md`, o nome padrão do plugin, continua fora do espelho de propósito.
 - Excluir de vez, na Lixeira, continua sem volta.
 
 ## 8. Roteiro de homologação
 
 Um passo por vez. Pode parar e voltar depois.
 
+> **No primeiro boot roda a migração v14.** Ela recalcula só as prévias da lista, sem mudar o texto das notas. Com muitas notas leva alguns segundos (cerca de 6 s com 10 mil). Se o Caderno der erro logo ao subir, espere 30 segundos e recarregue.
+
 1. **Ajuste um arquivo** que ficou com dono `root`, no terminal do servidor:
    `sudo chown gusstavo: tests/test_makima_check.py`
 2. **Decida a publicação.** Push e deploy só com a sua autorização.
-3. No computador, abra `/kurisu` e uma nota pela árvore.
+3. Depois do deploy, abra `/kurisu`, espere a lista aparecer e abra uma nota pela árvore.
 4. Abra outra nota, volte para a primeira: o cursor está no mesmo lugar?
 5. Edite uma propriedade, recarregue e use **Desfazer ações recentes**.
 6. Mova uma nota de pasta e desfaça.

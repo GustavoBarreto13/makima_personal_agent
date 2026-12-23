@@ -1,10 +1,10 @@
 # Kurisu — Caderno (spec 080)
 
 Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu no webapp (`/kurisu`). As notas moram no
-**PostgreSQL**; o espelho Git com o vault do Obsidian, a integração com os agentes e a IA são fatias seguintes
-(`specs/080-kurisu-caderno/tasks.md`). **Hoje:** CRUD, pastas (principal) e tags (secundárias), lixeira, versões e busca
+**PostgreSQL** (tarefas originais em `specs/080-kurisu-caderno/tasks.md`). **Hoje:** CRUD, pastas (principal) e tags (secundárias), lixeira, versões e busca
 (fatia 1) + `[[links]]`, backlinks, menções sem link, `@` pessoas da Komi, `/` itens de outros agentes, modelos e nota do dia
-(fatia 2).
+(fatia 2), textos e cartões dos agentes, anexos, espelho Git com o Obsidian, IA nas notas e a organização com Desfazer
+(spec 090).
 
 ## Regras que não se negociam
 
@@ -117,12 +117,12 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 - **Modelos técnicos** (`templates.TECH_SEED`): semeados uma vez por `_seed_group(..., "templates_seeded_tech", …)` em `tools_links.py`,
   à parte dos básicos para chegarem a quem já tinha `Modelos/`. Apagar um modelo não o recria.
 - **Diagrama e fórmula:** ```` ```mermaid ```` (bloco) e `$…$`/`$$…$$` são Markdown comum que o Obsidian também entende; o front desenha com Mermaid/KaTeX sob demanda (`richRender.ts`, `mathDeco.ts`).
-- **Nota de desenho** (`tipo: desenho`, modelo "Desenho"): formato do plugin Excalidraw do Obsidian, sem compressão; o JSON fica em UMA linha para o merge por linha do espelho Git tratar o desenho como bloco atômico. O texto dos elementos fica em `## Text Elements` (é o que a busca/RAG veem; o bloco ```json é removido por `strip_code`). Motor puro: `webapp/frontend/src/pages/kurisu/lib/excalidrawMd.ts`. Imagem colada no desenho vira anexo, em `## Embedded Files` (formato do plugin). Desenho compactado pelo plugin (`compressed-json`) abre e é regravado compactado. Sem `tipo: desenho` no frontmatter, o arquivo abre como texto. Desenhos `*.excalidraw.md` criados no plugin continuam ignorados pelo espelho.
+- **Nota de desenho** (`tipo: desenho`, modelo "Desenho"): formato do plugin Excalidraw do Obsidian, sem compressão; o JSON fica em UMA linha para o merge por linha do espelho Git tratar o desenho como bloco atômico. O texto dos elementos fica em `## Text Elements` (é o que a busca/RAG veem; o bloco ```json é removido por `strip_code`). Motor puro: `webapp/frontend/src/pages/kurisu/lib/excalidrawMd.ts`. Imagem colada no desenho vira anexo, em `## Embedded Files` (formato do plugin). Desenho compactado pelo plugin (`compressed-json`) abre e é regravado compactado. Vale como desenho quem tem `tipo: desenho` ou a marca `excalidraw-plugin` com valor verdadeiro (regra do plugin); só abrir não grava. O texto acima dos dados aparece na tela só para leitura. Desenhos `*.excalidraw.md` criados no plugin continuam ignorados pelo espelho.
 - Front: moldura/teclado/recolher em `codeBlock.ts`, cores em `codeTheme.ts` + tokens `--ds-code-*`, editor em tela cheia em `CodeEditor.tsx`.
 
 ## Índice de arquivos do explorador (spec 090)
 
-`get_tree(space, include_files=True)` soma `files` (id, pasta, caminho, título, fixada, `kind` = `text`/`code`/`drawing`) de **todas** as notas ativas do espaço. A lista sai
+`get_tree(space, include_files=True)` soma `files` (id, pasta, caminho, título, fixada, `kind` = `text`/`code`/`drawing`; `drawing` também pela marca `excalidraw-plugin`, e vence `code`) de **todas** as notas ativas do espaço. A lista sai
 da mesma consulta das contagens, então `len(files) == counts.all` sempre; não tem teto e nunca lê `body_md`/`preview`. Não use `list_notes`
 (até 500) para decidir quais arquivos existem. Testes: `tests/agents/test_kurisu_tree_files_db.py` (0 a 10.000 arquivos).
 
@@ -154,14 +154,14 @@ da mesma consulta das contagens, então `len(files) == counts.all` sempre; não 
 `tools_stats.py` — duas leituras só de consulta, sem escrever nada:
 
 - `get_stats_payload(year, month)`: o `StatsPayload` do DS (mesmo molde da Komi, reaproveita `period_bounds`/`compute_streaks`). KPIs: notas e palavras **escritas** no período (com o mesmo trecho do ano anterior), notas no Caderno e **órfãs** (sem ligação nem entrando nem saindo; a pasta `Notas do dia` não conta). Série/mapa de calor = notas **criadas ou editadas** por dia (par nota × dia). Rankings: mais linkadas (notas distintas que apontam), órfãs paradas há mais tempo, tags, pastas. Recordes: dia mais produtivo, maior sequência, sequência atual, nota mais longa. Dias em America/Sao_Paulo; lixeira fora; **o que veio do espelho Git (`last_source='git'`) não conta como escrita**, para importar o vault do Obsidian não virar "1.044 notas hoje".
-- `get_graph(note_id, depth, space, mode, tag, folder)` usa `build_graph` para reunir citações direcionais (`kurisu_note_links`) e associações exatas (`kurisu_note_tags`). O modo padrão preserva só as citações. Na expansão local, duas notas com a mesma tag ficam a um salto. O índice por tag evita materializar pares de notas. O corte preserva o centro e prioriza as notas mais próximas, depois as mais ligadas. Veja o contrato em `webapp/docs/API.md`.
+- `get_graph(note_id, depth, space, mode, tag, folder)` usa `build_graph` para reunir citações direcionais (`kurisu_note_links`) e associações exatas (`kurisu_note_tags`). O modo padrão preserva só as citações. Na expansão local, duas notas com a mesma tag ficam a um salto. A tag central inclui as subtags (`#curso` junta `#curso/calculo`), como a lista. O índice por tag evita materializar pares de notas. O corte preserva o centro e prioriza as notas mais próximas, depois as mais ligadas. Veja o contrato em `webapp/docs/API.md`.
 - Rotas `GET /stats` e `GET /graph`. Front: `screens/Stats.tsx` (`StatsPage`) e `screens/Graph.tsx` (carregado com `lazy`; disposição por forças determinística em `lib/graphLayout.ts`). Testes: `tests/agents/test_kurisu_stats.py`.
 
 ## Arquivos
 
 | Arquivo | O que é |
 |---|---|
-| `schema_pg.sql` / `schema.py` | 11 tabelas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações 1→2 e 2→3 (v4 = anexos; v5 = espelho Git; sem migração de dados) |
+| `schema_pg.sql` / `schema.py` | 17 tabelas; entre elas (`kurisu_notes`, `kurisu_folders`, `kurisu_note_tags`, `kurisu_note_versions`, `kurisu_note_links`, `kurisu_note_refs`, `kurisu_meta`, `kurisu_note_entities`, `kurisu_entity_sync_log`, `kurisu_attachments`, `kurisu_git_state`), `ensure_schema()` idempotente sob lock consultivo (padrão da Komi) + migrações de dados em `_migrate` (`SCHEMA_VERSION` 14; a 14 só recalcula `preview`). O lock usa `lock_timeout` de 5 s: se outro processo estiver migrando há mais tempo, `ensure_schema` devolve `False` e tenta de novo depois de 30 s |
 | `paths.py` | motor PURO: normalizar texto, caminho seguro (`..`, `\`, controle), nome de arquivo, caminho único (`Título (2).md`) |
 | `mdparse.py` | motor PURO: frontmatter, título, prévia, tags aninhadas (fora de código), sumário H1–H3, palavras, e (fatia 2) `extract_links`/`extract_people`/`extract_refs`/`extract_tasks`, `rewrite_links`, `find_mentions`, `wrap_mention`. **Espelho de `webapp/frontend/src/design/core/notes.ts`** (a parte de tags/sumário/título + `extractLinks`/`linkKey`; o resto é só Python) — paridade testada com `specs/080-kurisu-caderno/fixtures/mdparse_cases.json` |
 | `rules.py` | motor PURO: regra de snapshot de versão (primeira edição, ≥ 10 min, troca de origem, antes de restaurar) e poda |

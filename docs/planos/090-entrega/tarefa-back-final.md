@@ -1,0 +1,2 @@
+# Desfazer: achados da revisão reviews/090-backend-3.md
+Depois do item da prévia: corrigir (ALTO) mover pasta 'work' para pasta existente + desfazer deixa o destino em Trabalho (undo.py _apply_folders); (MÉDIO) link [[w]] com índice antigo + mover + desfazer vira [[A/w]]; (BAIXO) deadlock mover pasta x salvar nota sem nova tentativa. Teste que falha antes, incluindo ida-e-volta com destino existente e nomes repetidos. Commit local. Avise maestri ask "Claude".
