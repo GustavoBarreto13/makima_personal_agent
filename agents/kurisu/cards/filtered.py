@@ -24,13 +24,6 @@ MAX_FILTERED = 9999
 SHORTCUTS = ("forgotten", "tag", "extra_new")
 
 
-def _literal(text: str) -> str:
-    """Escapar um texto para a busca: coringas e aspas valem como texto comum."""
-    for char in ('\\', '"', '*', '_'):
-        text = text.replace(char, "\\" + char)
-    return text
-
-
 def _shortcut_query(cur: Any, shortcut: str, deck_id: int | None, tag: str | None, days: int) -> str:
     """Traduzir um atalho de estudo personalizado para a busca do navegador."""
     if shortcut not in SHORTCUTS:
@@ -40,7 +33,7 @@ def _shortcut_query(cur: Any, shortcut: str, deck_id: int | None, tag: str | Non
     elif shortcut == "tag":
         if not tag or not tag.strip():
             raise tools._Fail("Informe a etiqueta.")  # noqa: SLF001
-        parts = [f'tag:"{_literal(tag.strip())}"']
+        parts = [f'tag:"{browser.literal(tag.strip())}"']
     else:
         parts = ["is:new"]
     if deck_id is not None:
@@ -48,7 +41,7 @@ def _shortcut_query(cur: Any, shortcut: str, deck_id: int | None, tag: str | Non
         row = cur.fetchone()
         if not row:
             raise tools._Fail("Baralho não encontrado.")  # noqa: SLF001
-        parts.append(f'deck:"{_literal(row["name"])}"')
+        parts.append(f'deck:"{browser.literal(row["name"])}"')
     return " ".join(parts)
 
 

@@ -988,15 +988,36 @@ def _ensure_notetype(cur: Any, mid: int, spec: Mapping[str, Any], warnings: list
     return cur.fetchone(), True
 
 
+# O Anki nasceu em 2006: um id menor que isso não é um instante em milissegundos.
+_FIRST_ANKI_MS = 1_136_073_600_000
+
+
+def _created_from_id(anki_id: int, now: datetime) -> datetime | None:
+    """Ler a criação original no id do Anki (que é o instante da criação, em milissegundos).
+
+    Args:
+        anki_id: Id da nota ou do card no pacote.
+        now: Momento da importação; um dia de folga aceita relógio adiantado.
+
+    Returns:
+        O instante com fuso, ou ``None`` se o id não é uma data plausível (fica a data da importação).
+    """
+    latest = int((now + timedelta(days=1)).timestamp() * 1000)
+    return datetime.fromtimestamp(anki_id / 1000, SP) if _FIRST_ANKI_MS <= anki_id <= latest else None
+
+
 def _upsert_note(cur: Any, notetype: Mapping[str, Any], guid: str, fields: Mapping[str, str], tags: Sequence[str],
-                 *, policy: str = "skip", kurisu_notes: str = "") -> tuple[int, str, dict]:
+                 *, policy: str = "skip", kurisu_notes: str = "",
+                 created_at: datetime | None = None) -> tuple[int, str, dict]:
     """Cria a nota ou trata a duplicata (mesmo ``guid``) de forma atômica.
 
     O ``INSERT ... ON CONFLICT (guid) DO NOTHING`` decide quem cria: dois commits paralelos do mesmo GUID novo
     resultam em UMA criação e uma duplicata, sem erro. Na duplicata vale a política escolhida:
 
     * ``skip`` (padrão): mantém a nota como está;
-    * ``update``: troca os campos e SOMA as etiquetas; ``kurisu_notes`` nunca é tocado.
+    * ``update``: troca os campos, SOMA as etiquetas e corrige a criação; ``kurisu_notes`` nunca é tocado.
+
+    ``created_at`` é a criação original no Anki; ``None`` deixa a data da importação (ou a que já estava).
 
     A data de edição do Anki NÃO é comparada com a da Makima (não são o mesmo relógio): quem decide é a política.
 
@@ -1007,11 +1028,11 @@ def _upsert_note(cur: Any, notetype: Mapping[str, Any], guid: str, fields: Mappi
     derived = tools._derive(notetype, fields, kurisu_notes)  # noqa: SLF001
     cur.execute(
         """
-        INSERT INTO anki_notes (guid, notetype_id, fields, kurisu_notes, sort_field, checksum, tags, search_text)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (guid) DO NOTHING RETURNING id
+        INSERT INTO anki_notes (guid, notetype_id, fields, kurisu_notes, sort_field, checksum, tags, search_text, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, NOW())) ON CONFLICT (guid) DO NOTHING RETURNING id
         """,
         (guid, notetype["id"], psycopg2.extras.Json(dict(fields)), kurisu_notes, derived["sort_field"], derived["checksum"],
-         list(tags), derived["search_text"]),
+         list(tags), derived["search_text"], created_at),
     )
     created = cur.fetchone()
     if created:
@@ -1024,11 +1045,12 @@ def _upsert_note(cur: Any, notetype: Mapping[str, Any], guid: str, fields: Mappi
     merged = list(dict.fromkeys([*existing["tags"], *tags]))
     cur.execute(
         """
-        UPDATE anki_notes SET notetype_id = %s, fields = %s, sort_field = %s, checksum = %s, tags = %s, search_text = %s, updated_at = NOW()
+        UPDATE anki_notes SET notetype_id = %s, fields = %s, sort_field = %s, checksum = %s, tags = %s, search_text = %s,
+               created_at = COALESCE(%s, created_at), updated_at = NOW()
          WHERE id = %s
         """,
         (notetype["id"], psycopg2.extras.Json(dict(fields)), derived["sort_field"], derived["checksum"], merged,
-         derived["search_text"], existing["id"]),
+         derived["search_text"], created_at, existing["id"]),
     )
     return existing["id"], "updated", dict(fields)
 
@@ -1130,7 +1152,7 @@ def commit_apkg(import_token: str, reset_scheduling: bool = True, duplicate_poli
         reset_scheduling: ``True`` (padrão) começa todos os cards como novos no FSRS-6; ``False`` reproduz o
             histórico de revisões do Anki pelo FSRS-6.
         duplicate_policy: ``skip`` (padrão) mantém as notas que já existem (mesmo ``guid``); ``update`` troca os
-            campos e soma etiquetas. ``kurisu_notes`` nunca é alterado.
+            campos, soma etiquetas e corrige a data de criação. ``kurisu_notes`` nunca é alterado.
 
     Returns:
         ``{"status": "ok", "decks", "notetypes_created", "notes_created", "notes_updated", "notes_kept",
@@ -1287,7 +1309,7 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
             types[mid], created = _ensure_notetype(cur, mid, spec, warnings, original)
             stats["notetypes_created"] += int(created)
         deck_ids: dict[int, int] = {}
-        notes: dict[int, tuple[int, dict, str]] = {}
+        notes: dict[int, tuple[int, str, str]] = {}  # id no pacote → (id aqui, o que aconteceu, guid)
         for row in collection.iter_notes():
             nt = types.get(row["mid"])
             if nt is None:
@@ -1302,9 +1324,10 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
             tags = [t for t in row["tags"].split() if t]
             kurisu = next((values[i] for i, f in enumerate(source_fields) if f.get("kurisu") and i < len(values)), "")
             note_id, outcome, persisted = _upsert_note(cur, nt, row["guid"], fields, tags, policy=policy,
-                                                       kurisu_notes=html.unescape(kurisu.replace("<br>", "\n")))
+                                                       kurisu_notes=html.unescape(kurisu.replace("<br>", "\n")),
+                                                       created_at=_created_from_id(row["id"], now))
             stats[f"notes_{outcome}"] += 1
-            notes[row["id"]] = (note_id, persisted, row["guid"])
+            notes[row["id"]] = (note_id, outcome, row["guid"])
             # Os vínculos nascem do que ficou GRAVADO (numa nota "mantida", os campos do pacote foram descartados).
             if outcome != "kept":  # nota mantida: vínculos existentes ficam intactos (nem apagar nem excluir falhas do pacote)
                 media.sync_note_media(cur, note_id, persisted, media_ids, exclude=failed)
@@ -1313,7 +1336,8 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
         for card in cards:
             if card["nid"] not in notes:
                 continue
-            note_id, _, guid = notes[card["nid"]]
+            note_id, outcome, guid = notes[card["nid"]]
+            created_at = _created_from_id(card["id"], now)
             did = card["odid"] if card["odid"] else card["did"]
             if did not in deck_ids:
                 name = collection.decks.get(did, "Importado")
@@ -1337,17 +1361,21 @@ def _commit_collection(collection: Collection, package: Package, reset: bool, po
                 """
                 INSERT INTO anki_cards (note_id, template_ord, deck_id, queue, prev_queue, buried_until_day, due_order,
                                         step_index, due_at, interval_days, stability, difficulty, last_review_at, reps,
-                                        lapses, legacy_ease, flag)
+                                        lapses, legacy_ease, flag, created_at)
                 VALUES (%(n)s, %(o)s, %(d)s, %(queue)s, %(prev_queue)s, %(buried_until_day)s, %(order)s, %(step_index)s,
                         %(due_at)s, %(interval_days)s, %(stability)s, %(difficulty)s, %(last_review_at)s, %(reps)s,
-                        %(lapses)s, %(legacy_ease)s, %(flag)s)
+                        %(lapses)s, %(legacy_ease)s, %(flag)s, COALESCE(%(created_at)s, NOW()))
                 ON CONFLICT (note_id, template_ord) DO NOTHING RETURNING id
                 """,
-                {**state, "n": note_id, "o": card["ord"], "d": deck_id, "order": counters[deck_id],
+                {**state, "n": note_id, "o": card["ord"], "d": deck_id, "order": counters[deck_id], "created_at": created_at,
                  "flag": int(card["flags"] or 0) & 7},
             )
             created = cur.fetchone()
             if not created:
+                if outcome == "updated" and created_at:  # card que já existia: só a data muda, nunca o agendamento
+                    cur.execute("UPDATE anki_cards SET created_at = %s, updated_at = NOW() WHERE note_id = %s"
+                                " AND template_ord = %s AND created_at <> %s",
+                                (created_at, note_id, card["ord"], created_at))
                 continue
             stats["cards_created"] += 1
             if replay is not None:

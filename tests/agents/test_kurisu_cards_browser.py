@@ -661,3 +661,525 @@ def test_reativar_em_lote_com_enterro_vencido_continua_desfazivel_depois_da_fila
     t.get_queue()  # abrir a fila solta os enterros vencidos
     assert browser.undo_bulk(feito["revision_id"])["status"] == "ok"
     assert estado() == antes
+
+
+# ── tabela de cards no modelo do Anki: colunas, ordem, card:/note:, contagens e novo subbaralho ──────────────
+
+def _kana(t, name="Kana"):
+    """Tipo com dois cards por nota, como no baralho de kana: um mostra o hiragana e o outro, o katakana."""
+    made = t.create_notetype(name, ["Ordem", "Hira", "Kata", "Romaji"], [
+        {"name": "Hiragana", "qfmt": "{{Hira}}", "afmt": "{{FrontSide}}<hr>{{Romaji}}{{Kata}}"},
+        {"name": "Katakana", "qfmt": "{{Kata}}", "afmt": "{{FrontSide}}<hr>{{Romaji}}{{Hira}}"}])
+    assert made["status"] == "ok", made
+    return made["notetype"]["id"]
+
+
+def _kana_note(t, kind, ordem, hira="あ", kata="ア", romaji="a", deck="J", tags=None):
+    fields = {"Ordem": ordem, "Hira": hira, "Kata": kata, "Romaji": romaji}
+    made = t.create_note(kind, fields, _deck(t, deck), tags=tags or [])
+    assert made["status"] == "ok", made
+    return made["note"]
+
+
+def _lines(b, q="", **kw):
+    result = b.search(q, **kw)
+    assert result["status"] == "ok", result
+    return result["rows"]
+
+
+def test_rows_show_front_back_and_card_type(t, b):
+    _kana_note(t, _kana(t), "1")
+    rows = _lines(b)
+    assert [(r["front"], r["back"], r["card_type"], r["notetype_name"]) for r in rows] == [
+        ("あ", "a · ア", "Hiragana", "Kana"), ("ア", "a · あ", "Katakana", "Kana")]
+
+
+def test_rows_of_media_cloze_typed_and_long_fields(t, b):
+    typed = next(n["id"] for n in t.list_notetypes()["notetypes"] if n["name"] == "Básico (digitar resposta)")
+    _note(t, '<img src="a.png">', "[sound:b.mp3]")
+    _note(t, "[sound:b.mp3]", "<b>um</b><br>dois")
+    _note(t, "{{c1::Paris::cidade}} fica na {{c2::França}}", "extra", notetype=_cloze(t))
+    _note(t, "dog", "cachorro", notetype=typed)
+    _note(t, "x" * 1000, "y")
+    rows = _lines(b)
+    assert [(r["front"], r["back"]) for r in rows[:5]] == [
+        ("(imagem)", "(áudio)"), ("(áudio)", "um dois"),
+        ("[cidade] fica na França", "Paris · extra"), ("Paris fica na [...]", "França · extra"),
+        ("dog", "cachorro")]  # a frente não entrega a resposta de ``type:``
+    assert [r["card_type"] for r in rows[2:4]] == ["Cloze 1", "Cloze 2"]
+    assert len(rows[5]["front"]) <= 300 and rows[5]["front"].endswith("…")
+
+
+def test_rows_of_image_occlusion_and_broken_template_never_leave_the_front_blank(t, b):
+    from agents.db import run_dml
+
+    kind = next(n for n in t.list_notetypes()["notetypes"] if n["kind"] == "image_occlusion")["id"]
+    mask = "{{c1::image-occlusion:rect:left=.1:top=.1:width=.2:height=.2}}"
+    made = t.create_note(kind, {"Oclusão": mask, "Imagem": '<img src="m.png">', "Verso extra": "osso"}, _deck(t, "D"))
+    assert made["status"] == "ok", made
+    row = _lines(b)[0]
+    assert (row["front"], row["back"]) == ("(imagem)", "osso")
+    broken = _kana(t, "Quebrado")
+    _kana_note(t, broken, "7")
+    run_dml("UPDATE anki_notetypes SET templates = jsonb_set(templates, '{0,qfmt}', '\"{{#Hira}}\"') WHERE id = %s",
+            (broken,))
+    assert _lines(b, "Ordem:7")[0]["front"] == "7"  # cai no campo de ordenação
+
+
+def test_rows_bring_the_data_of_every_column(t, b):
+    new, rev, sus = (_cid(_note(t, f"w{i}")) for i in range(3))
+    _set(rev, "queue='review', due_at=NOW(), interval_days=10, stability=10, difficulty=5, lapses=1, reps=4,"
+              " last_review_at=NOW() - INTERVAL '10 days'")
+    _set(sus, "queue='suspended', prev_queue='new', due_order=72")
+    rows = {r["card_id"]: r for r in _lines(b)}
+    for column in ("sort_field", "front", "back", "card_type", "notetype_name", "deck_name", "tags", "kind",
+                   "due_order", "due_at", "interval_days", "stability", "difficulty", "retrievability", "reps",
+                   "lapses", "created_at", "updated_at"):
+        assert column in rows[new], column
+    # Passados "stability" dias, a chance de lembrar é 90% por definição do FSRS.
+    assert rows[rev]["retrievability"] == pytest.approx(0.9, abs=1e-3)
+    assert rows[new]["retrievability"] is None
+    # Suspenso continua mostrando "Novo #72": o tipo real não se perde.
+    assert (rows[sus]["queue"], rows[sus]["kind"], rows[sus]["due_order"]) == ("suspended", "new", 72)
+    assert rows[rev]["kind"] == "review"
+
+
+def test_notes_mode_keeps_its_columns_and_text_order(t, b):
+    for value in ("10", "2", "1"):
+        _note(t, value)
+    rows = _lines(b, mode="notes", sort="sort_field")
+    assert [r["sort_field"] for r in rows] == ["1", "2", "10"]
+    assert set(rows[0]) == {"note_id", "sort_field", "tags", "notetype_id", "notetype_name", "created_at",
+                            "card_count", "card_ids", "deck_names"}
+    assert b.search("", mode="notes", sort="card_type")["status"] == "error"
+
+
+@pytest.mark.parametrize("mode", ["cards", "notes"])
+def test_sort_field_is_numeric_and_reverses(t, b, mode):
+    for value in ("10", "b", "2", "a", "1", "1.5", "-3"):
+        _note(t, value)
+    up = ["-3", "1", "1.5", "2", "10", "a", "b"]
+    for order, expected in (("asc", up), ("desc", up[::-1])):
+        whole = _lines(b, mode=mode, sort="sort_field", order=order)
+        assert [r["sort_field"] for r in whole] == expected
+        pages = [r for start in (0, 3, 6)
+                 for r in _lines(b, mode=mode, sort="sort_field", order=order, limit=3, offset=start)]
+        assert [r["sort_field"] for r in pages] == expected
+
+
+def test_sort_by_card_type_notetype_and_due(t, b):
+    kind = _kana(t)
+    _kana_note(t, kind, "1")
+    _kana_note(t, kind, "2")
+    many = "".join("{{c%d::x}}" % i for i in range(1, 12))
+    _note(t, many, notetype=_cloze(t))
+    types = [r["card_type"] for r in _lines(b, sort="card_type")]
+    assert types == [f"Cloze {i}" for i in range(1, 12)] + ["Hiragana"] * 2 + ["Katakana"] * 2
+    assert [r["card_type"] for r in _lines(b, sort="card_type", order="desc")][:4] == ["Katakana"] * 2 + ["Hiragana"] * 2
+    names = [r["notetype_name"] for r in _lines(b, sort="notetype")]
+    assert names == ["Kana"] * 4 + ["Omissão de palavras (Cloze)"] * 11
+    ids = b.search("Ordem:*", sort="created", ids_only=True)["ids"]
+    for card, position in zip(ids, (5, 100, 7, 20)):  # novos seguem a posição na fila, não o texto dela
+        _set(card, f"due_order={position}")
+    assert [r["due_order"] for r in _lines(b, "Ordem:*", sort="due")] == [5, 7, 20, 100]
+    assert [r["due_order"] for r in _lines(b, "Ordem:*", sort="due", order="desc")] == [100, 20, 7, 5]
+
+
+def test_sort_by_retrievability_pages_and_ids_agree(t, b):
+    cards = [_cid(_note(t, f"w{i}")) for i in range(4)]
+    for card, days in zip(cards[:3], (5, 50, 1)):
+        _set(card, f"queue='review', stability=10, last_review_at=NOW() - INTERVAL '{days} days'")
+    expected = [cards[1], cards[0], cards[2], cards[3]]  # sem revisão, sem chance: fica no fim
+    assert [r["card_id"] for r in _lines(b, "dog or w*", sort="retrievability")] == expected
+    assert b.search("w*", sort="retrievability", ids_only=True)["ids"] == expected
+    assert _lines(b, "w*", sort="retrievability", limit=1, offset=1)[0]["card_id"] == cards[0]
+
+
+def test_card_and_note_terms(t, b):
+    from agents.kurisu.cards import filtered
+
+    hira, kata = (c["id"] for c in _kana_note(t, _kana(t), "1")["cards"])
+    basic = _cid(_note(t, "dog"))
+    gaps = [c["id"] for c in _note(t, "{{c1::a}} {{c2::b}}", notetype=_cloze(t))["cards"]]
+    assert _found(b, "card:Katakana") == {kata} == _found(b, "card:kata*")
+    assert _found(b, "card:2") == {kata, gaps[1]}  # número = posição, como no Anki
+    assert _found(b, "card:Cloze") == set(gaps)
+    assert _found(b, "note:kana") == {hira, kata}
+    assert _found(b, "note:Kana -card:Hiragana") == {kata}
+    assert _found(b, 'note:"Básico"') == {basic}
+    for bad in ("card:0", "card:99999999999999999999"):
+        assert b.search(bad)["status"] == "error", bad
+    made = filtered.create_filtered("Foco", query="card:Katakana note:Kana")
+    assert made["status"] == "ok" and made["cards"] == 1, made
+    assert _found(b, "card:Katakana") == {kata}  # emprestado ao filtrado, continua achado
+
+
+def _walk(facets):
+    """Todos os itens da árvore de filtros, num nível só."""
+    for section in ("today", "flags", "states", "decks", "notetypes", "tags"):
+        for item in facets[section]:
+            yield item
+            yield from item.get("cards", [])
+    if facets["untagged"]:
+        yield facets["untagged"]
+
+
+def test_facets_count_the_whole_scope(t, b):
+    kind = _kana(t)
+    first = _kana_note(t, kind, "1", deck="J::Kana", tags=["JLPT::N5", "jlpt::n4", "x"])
+    _kana_note(t, kind, "2", deck="J")
+    outside = _cid(_note(t, "dog", deck="Fora"))
+    _set(_cid(first), "flag=3")
+    _set(_cid(first, 1), "queue='suspended', prev_queue='new'")
+    assert t.record_review(outside, rating=1)["status"] == "ok"
+    whole = b.facets("")
+    assert whole["status"] == "ok" and whole["total"] == 5
+    assert {i["key"]: i["count"] for i in whole["today"]} == {"added": 5, "studied": 1, "again": 1}
+    scope = b.facets(f"did:{_deck(t, 'J')}")
+    assert scope["total"] == 4
+    assert [(i["flag"], i["count"]) for i in scope["flags"]] == [(3, 1)]
+    assert {i["key"]: i["count"] for i in scope["states"]} == {"new": 4, "suspended": 1}
+    assert [(i["name"], i["count"]) for i in scope["decks"]] == [("J", 4), ("J::Kana", 2)]
+    assert scope["decks"][1]["parent_id"] == scope["decks"][0]["id"]
+    assert [(i["name"], i["count"], [(c["name"], c["count"]) for c in i["cards"]]) for i in scope["notetypes"]] == [
+        ("Kana", 4, [("Hiragana", 2), ("Katakana", 2)])]
+    # A etiqueta-mãe conta cada card uma vez, sem diferenciar maiúsculas.
+    assert [(i["name"], i["count"]) for i in scope["tags"]] == [
+        ("JLPT", 2), ("JLPT::n4", 2), ("JLPT::N5", 2), ("x", 2)]
+    assert scope["untagged"] == {"query": "tag:none", "count": 2}
+    empty = b.facets("Ordem:nada")
+    assert empty["total"] == 0 and list(_walk(empty)) == [] and empty["untagged"] is None
+    assert b.facets("is:banana")["status"] == "error"
+
+
+def test_every_facet_query_finds_exactly_its_count(t, b):
+    """O número ao lado do filtro é o mesmo que a tabela mostra ao clicar, mesmo com nomes hostis."""
+    from agents.kurisu.cards import filtered
+
+    odd = [{"name": n, "qfmt": q, "afmt": "x"} for n, q in (("2", "{{Frente}}"), ('a"b*_%\\', "{{Verso}}"))]
+    for name in ("Same", "same", "Com : dois (pontos)"):
+        made = t.create_notetype(name, ["Frente", "Verso"], odd)
+        _note(t, name, "v", deck="A::B", tags=["none", "a_b", "aXb::c", "p%q", 'as"pas', "-menos"],
+              notetype=made["notetype"]["id"])
+    _note(t, "{{c1::a}} {{c2::b}}", notetype=_cloze(t), deck="A")
+    _note(t, "solto", deck="a")
+    assert filtered.create_filtered("Foco", query="card:Cloze")["cards"] == 2
+    for scope in ("", f"did:{_deck(t, 'A')}", "solto or Same or card:Cloze"):
+        facets = b.facets(scope)
+        items = list(_walk(facets))
+        assert len(items) > 15
+        for item in items:
+            assert item["count"] > 0
+            assert b.search(f"({scope}) {item['query']}" if scope else item["query"], ids_only=True)["total"] == item["count"], item
+        for kind in facets["notetypes"]:
+            for card in kind["cards"]:
+                assert kind["query"] in card["query"]  # o item do card já vem com o tipo de nota junto
+
+
+# ── mover para um subbaralho novo ────────────────────────────────────────────────────────────────────────────
+
+def _parent(t, name="J"):
+    """Baralho pai com preset, idioma e indexação diferentes do padrão, para provar a cópia."""
+    preset = t.create_preset(f"P{uuid.uuid4().hex[:8]}")["preset"]["id"]
+    deck = t.create_deck(name, preset_id=preset, lang="ja")["deck"]["id"]
+    assert t.update_deck(deck, rag_indexed=False)["status"] == "ok"
+    return deck
+
+
+def _split(b, cards, parent, name="Katakana", **kw):
+    return _do(b, "move_deck", card_ids=cards, new_deck_name=name, parent_id=parent, **kw)
+
+
+def test_new_subdeck_copies_the_parent_and_one_undo_removes_it(t, b):
+    parent = _parent(t)
+    cards = [_cid(_note(t, f"w{i}", deck="J")) for i in range(2)]
+    result = _split(b, cards, parent)
+    deck = _row("anki_decks", result["created_deck"]["id"])
+    origin = _row("anki_decks", parent)
+    assert result["created_deck"]["name"] == deck["name"] == "J::Katakana" and deck["parent_id"] == parent
+    for column in ("preset_id", "lang", "rag_indexed"):
+        assert deck[column] == origin[column], column
+    assert (deck["lang"], deck["rag_indexed"]) == ("ja", False)
+    assert {_row("anki_cards", c)["deck_id"] for c in cards} == {deck["id"]}
+    undone = _undo(b, result)
+    assert undone["deck_removed"] is True
+    assert _row("anki_decks", deck["id"])["deleted_at"] is not None
+    assert {_row("anki_cards", c)["deck_id"] for c in cards} == {parent}
+    again = b.undo_bulk(result["revision_id"])
+    assert again["duplicate"] is True and again["deck_removed"] is True
+    # O nome fica livre: dá para refazer, e desfazer de novo.
+    redo = _split(b, cards, parent)
+    assert _undo(b, redo)["deck_removed"] is True
+
+
+def test_new_subdeck_preview_and_refusals_create_nothing(t, b):
+    from agents.kurisu.cards import filtered
+
+    parent = _parent(t)
+    card = _cid(_note(t, deck="J"))
+    _deck(t, "J::Existe")
+    lent = filtered.create_filtered("Foco", query="zzz")["deck"]["id"]
+    before = _rows("SELECT id, name, deleted_at FROM anki_decks ORDER BY id")
+    preview = b.bulk("move_deck", card_ids=[card], new_deck_name="Novo", parent_id=parent)
+    assert preview["preview"] is True and preview["cards"] == 1
+    for bad in ({"new_deck_name": "Existe", "parent_id": parent}, {"new_deck_name": "  ", "parent_id": parent},
+                {"new_deck_name": "a::b", "parent_id": parent}, {"new_deck_name": "Novo"}, {"parent_id": parent},
+                {"new_deck_name": "Novo", "parent_id": 999}, {"new_deck_name": "Novo", "parent_id": lent},
+                {"new_deck_name": "Novo", "parent_id": parent, "deck_id": parent}, {"deck_id": parent, "parent_id": parent},
+                {"new_deck_name": 7, "parent_id": parent}, {}):
+        for approved in (False, True):
+            assert b.bulk("move_deck", card_ids=[card], approved=approved, **bad)["status"] == "error", bad
+    # Seleção que não existe mais: não sobra um baralho vazio.
+    assert b.bulk("move_deck", card_ids=[9999], new_deck_name="Novo", parent_id=parent, approved=True)["status"] == "error"
+    assert _rows("SELECT id, name, deleted_at FROM anki_decks ORDER BY id") == before
+
+
+def test_new_subdeck_retry_with_same_id_does_not_duplicate(t, b):
+    parent, op = _parent(t), str(uuid.uuid4())
+    card = _cid(_note(t, deck="J"))
+    first = _split(b, [card], parent, client_op_id=op)
+    second = _split(b, [card], parent, client_op_id=op)
+    assert second["duplicate"] is True
+    assert (second["revision_id"], second["created_deck"]) == (first["revision_id"], first["created_deck"])
+
+
+def test_undo_keeps_the_subdeck_when_it_has_something_else(t, b):
+    parent = _parent(t)
+    result = _split(b, [_cid(_note(t, "a", deck="J"))], parent)
+    _note(t, "b", deck="J::Katakana")
+    assert _undo(b, result)["deck_removed"] is False
+    assert _row("anki_decks", result["created_deck"]["id"])["deleted_at"] is None
+    other = _split(b, [_cid(_note(t, "c", deck="J"))], parent, name="Com filho")
+    _deck(t, "J::Com filho::Neto")
+    assert _undo(b, other)["deck_removed"] is False
+
+
+@pytest.mark.parametrize("later", ["note_delete", "move_out", "rename", "deck_delete_child"])
+def test_undoing_the_subdeck_never_traps_a_later_undo(t, b, later):
+    """Ordem cruzada: criar+mover → outra ação que cita o baralho → desfazer a primeira → a outra ainda desfaz."""
+    from agents.kurisu.cards import structure_undo
+
+    parent = _parent(t)
+    result = _split(b, [_cid(_note(t, "a", deck="J"))], parent)
+    made = result["created_deck"]["id"]
+    if later == "note_delete":
+        gone = _note(t, "b", deck="J::Katakana")
+        action, undo = t.delete_note(gone["id"]), t.undo_note_action
+    elif later == "move_out":
+        extra = _cid(_note(t, "b", deck="J::Katakana"))
+        action, undo = _do(b, "move_deck", card_ids=[extra], deck_id=parent), b.undo_bulk
+    elif later == "rename":
+        action, undo = t.update_deck(made, name="J::Outro"), structure_undo.undo_deck_action
+    else:
+        action, undo = t.delete_deck(_deck(t, "J::Katakana::Neto")), structure_undo.undo_deck_action
+    assert action["status"] == "ok", action
+    assert _undo(b, result)["deck_removed"] is False
+    done = undo(action["revision_id"])
+    assert done["status"] == "ok", done
+
+
+def _decks():
+    """Todas as colunas de todos os baralhos (menos o carimbo), para comparar o antes e o depois."""
+    return [{k: v for k, v in r.items() if k != "updated_at"} for r in _rows("SELECT * FROM anki_decks ORDER BY id")]
+
+
+def _refused(b, card, parent, name="Katakana"):
+    """O nome é recusado já na prévia e também na hora de valer, sem gravar nada."""
+    before = _decks()
+    for approved in (False, True):
+        result = b.bulk("move_deck", card_ids=[card], new_deck_name=name, parent_id=parent, approved=approved)
+        assert result["status"] == "error" and "já foi usado por um baralho apagado" in result["message"], result
+    assert _decks() == before
+
+
+def test_name_of_a_deck_the_person_deleted_is_refused_even_without_its_preset(t, b):
+    """Achado 1: reaproveitar esse baralho faria o Desfazer apontar para um preset que já foi apagado (500)."""
+    from agents.kurisu.cards import structure_undo
+
+    parent = _parent(t)
+    card = _cid(_note(t, deck="J"))
+    preset = t.create_preset(f"P{uuid.uuid4().hex[:8]}")["preset"]["id"]
+    old = t.create_deck("J::Katakana", preset_id=preset)["deck"]["id"]
+    deleted = t.delete_deck(old)
+    _refused(b, card, parent)
+    gone = t.delete_preset(preset)
+    assert gone["status"] == "ok"
+    _refused(b, card, parent)
+    assert structure_undo.undo_preset_action(gone["revision_id"])["status"] == "ok"
+    assert structure_undo.undo_deck_action(deleted["revision_id"])["status"] == "ok"
+
+
+def test_deleted_deck_keeps_every_column_after_a_refused_name(t, b):
+    """Achado 2: preset, idioma, descrição e indexação voltam inteiros quando a exclusão é desfeita."""
+    from agents.kurisu.cards import structure_undo
+
+    parent = _parent(t)
+    card = _cid(_note(t, deck="J"))
+    preset = t.create_preset(f"P{uuid.uuid4().hex[:8]}")["preset"]["id"]
+    old = t.create_deck("J::Katakana", preset_id=preset, lang="en", description_md="minha")["deck"]["id"]
+    before = _decks()
+    deleted = t.delete_deck(old)
+    _refused(b, card, parent)
+    assert structure_undo.undo_deck_action(deleted["revision_id"])["status"] == "ok"
+    assert _decks() == before
+
+
+def test_leftover_of_an_undo_cited_by_a_preset_deletion_is_not_reused(t, b):
+    """Desfazer depois a exclusão do preset trocaria o preset do baralho recriado com o mesmo id."""
+    from agents.kurisu.cards import structure_undo
+
+    parent = _parent(t)
+    card = _cid(_note(t, deck="J"))
+    made = _split(b, [card], parent)
+    assert _undo(b, made)["deck_removed"] is True
+    preset = _row("anki_decks", parent)["preset_id"]
+    other = t.create_preset(f"P{uuid.uuid4().hex[:8]}")["preset"]["id"]
+    assert t.update_deck(parent, preset_id=other)["status"] == "ok"
+    gone = t.delete_preset(preset)
+    assert gone["status"] == "ok"
+    _refused(b, card, parent)
+    assert structure_undo.undo_preset_action(gone["revision_id"])["status"] == "ok"
+    again = _split(b, [card], parent)  # sem referência pendente, o nome volta a valer
+    assert again["created_deck"]["id"] == made["created_deck"]["id"]
+    assert _row("anki_decks", again["created_deck"]["id"])["preset_id"] == other
+
+
+def test_two_nested_splits_undone_in_reverse_leave_nothing(t, b):
+    """Achado 3: separar em dois níveis e desfazer de trás para a frente volta ao começo, quantas vezes for."""
+    parent = _parent(t)
+    cards = [_cid(_note(t, f"w{i}", deck="J")) for i in range(2)]
+    live = lambda: _rows("SELECT id, name FROM anki_decks WHERE deleted_at IS NULL ORDER BY id")  # noqa: E731
+    before = live()
+    for _ in range(2):
+        outer = _split(b, cards, parent, name="K")
+        inner = _split(b, cards[:1], outer["created_deck"]["id"], name="N")
+        assert _undo(b, inner)["deck_removed"] is True
+        assert _undo(b, outer)["deck_removed"] is True
+        assert live() == before
+        assert {_row("anki_cards", c)["deck_id"] for c in cards} == {parent}
+
+
+def test_child_really_deleted_after_the_undo_still_holds_the_parent(t, b):
+    """O mesmo filho, recriado e apagado pela pessoa, precisa do pai vivo para a exclusão poder ser desfeita."""
+    from agents.kurisu.cards import structure_undo
+
+    parent = _parent(t)
+    cards = [_cid(_note(t, f"w{i}", deck="J")) for i in range(2)]
+    outer = _split(b, cards, parent, name="K")
+    inner = _split(b, cards[:1], outer["created_deck"]["id"], name="N")
+    _undo(b, inner)
+    child = _deck(t, "J::K::N")
+    assert child == inner["created_deck"]["id"]
+    deleted = t.delete_deck(child)
+    assert _undo(b, outer)["deck_removed"] is False
+    assert structure_undo.undo_deck_action(deleted["revision_id"])["status"] == "ok"
+
+
+def test_deleting_the_parent_sees_a_subdeck_created_meanwhile(t, b):
+    """Achado 5: quem apaga o pai espera a criação em andamento e leva o subbaralho junto."""
+    import threading
+    import time
+
+    import psycopg2
+
+    parent = _parent(t)
+    creator = psycopg2.connect(os.environ["DATABASE_URL"])
+    results: list = []
+    worker = threading.Thread(target=lambda: results.append(t.delete_deck(parent)))
+    try:
+        cur = creator.cursor()  # os mesmos passos do bulk: trava todos os baralhos e cria o filho
+        cur.execute("SELECT id FROM anki_decks ORDER BY id FOR NO KEY UPDATE")
+        cur.execute("INSERT INTO anki_decks (name, parent_id, preset_id) SELECT 'J::K', id, preset_id"
+                    " FROM anki_decks WHERE id = %s", (parent,))
+        worker.start()
+        for _ in range(200):
+            if _rows("SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database()"
+                     " AND wait_event_type = 'Lock'")[0]["n"]:
+                break
+            time.sleep(0.05)
+        creator.commit()
+    finally:
+        creator.close()
+        worker.join(timeout=20)
+    assert results[0]["status"] == "ok" and results[0]["decks"] == 2, results
+    assert _rows("SELECT id FROM anki_decks WHERE deleted_at IS NULL") == []
+
+
+def test_simultaneous_new_subdecks_create_only_one(t, b):
+    import concurrent.futures
+
+    parent = _parent(t)
+    cards = [_cid(_note(t, f"w{i}", deck="J")) for i in range(4)]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        done = list(pool.map(lambda c: b.bulk("move_deck", card_ids=[c], new_deck_name="K", parent_id=parent,
+                                              approved=True)["status"], cards))
+    assert sorted(done) == ["error"] * 3 + ["ok"]
+    assert len(_rows("SELECT id FROM anki_decks WHERE name = 'J::K'")) == 1
+
+
+@pytest.mark.parametrize("operation", ["move", "undo"])
+def test_new_subdeck_locks_decks_before_notes(t, b, operation):
+    """Com um baralho preso por outra pessoa, a ação espera nele sem segurar a nota (senão haveria deadlock)."""
+    import threading
+    import time
+
+    import psycopg2
+
+    parent = _parent(t)
+    note = _note(t, deck="J")
+    run = lambda: b.bulk("move_deck", card_ids=[_cid(note)], new_deck_name="K", parent_id=parent, approved=True)  # noqa: E731
+    if operation == "undo":
+        moved = run()
+        run = lambda: b.undo_bulk(moved["revision_id"])  # noqa: E731
+    editor = psycopg2.connect(os.environ["DATABASE_URL"])
+    results: list = []
+    worker = threading.Thread(target=lambda: results.append(run()))
+    try:
+        cur = editor.cursor()
+        cur.execute("SELECT id FROM anki_decks WHERE id = %s FOR UPDATE", (parent,))
+        worker.start()
+        for _ in range(200):
+            if _rows("SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database()"
+                     " AND wait_event_type = 'Lock'")[0]["n"]:
+                break
+            time.sleep(0.05)
+        cur.execute("SELECT id FROM anki_notes WHERE id = %s FOR UPDATE NOWAIT", (note["id"],))
+    finally:
+        editor.rollback()
+        editor.close()
+        worker.join(timeout=20)
+    assert results[0]["status"] == "ok", results
+
+
+def test_table_routes(t, client):
+    parent = _parent(t)
+    card = _cid(_note(t, deck="J"))
+    facets = client.get(f"{BASE}/facets", params={"q": f"did:{parent}"})
+    assert facets.status_code == 200 and facets.json()["total"] == 1
+    assert client.get(f"{BASE}/facets", params={"q": "is:x"}).status_code == 400
+    assert client.get(BASE, params={"sort": "card_type"}).json()["rows"][0]["front"] == "dog"
+    body = {"action": "move_deck", "card_ids": [card], "new_deck_name": "K", "parent_id": parent, "approved": True}
+    done = client.post(f"{BASE}/bulk", json=body)
+    assert done.status_code == 200, done.text
+    assert client.post(f"{BASE}/bulk", json={**body, "parent_id": 0}).status_code == 422
+    undone = client.post(f"{BASE}/bulk/undo", json={"revision_id": done.json()["revision_id"]})
+    assert undone.json()["deck_removed"] is True
+
+
+def test_facets_route_requires_login(t):
+    from webapp.backend.main import app
+
+    assert TestClient(app, raise_server_exceptions=False).get(f"{BASE}/facets").status_code in (401, 403)
+
+
+def test_simultaneous_undos_of_the_new_subdeck_agree(t, b):
+    """Dois cliques em Desfazer (ou a resposta perdida): um desfaz, o outro repete a mesma resposta."""
+    import concurrent.futures
+
+    parent = _parent(t)
+    result = _split(b, [_cid(_note(t, deck="J"))], parent)
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        done = list(pool.map(lambda _: b.undo_bulk(result["revision_id"]), range(3)))
+    assert [d["status"] for d in done] == ["ok"] * 3, done
+    assert sorted(d["duplicate"] for d in done) == [False, True, True]
+    assert all(d["deck_removed"] is True for d in done)

@@ -135,3 +135,29 @@ def test_font_family_invalida_aciona_fallback():
     for bad in ('""', '"   "', '"K\rB"', "123Font", "--bad"):
         out = templates.font_face_css(f"@font-face {{ font-family: {bad}; src: url('_f.woff2'); }}", {"_f.woff2": "blob:f"})
         assert 'font-family: "f"' in out and bad not in out
+
+
+# ── campos que um template mostra (colunas Frente e Verso do navegador) ──────────────────────────────────────
+
+@pytest.mark.parametrize("template, esperado", [
+    ("{{Frente}}", ["Frente"]),
+    ("{{A}} {{B}} {{A}}", ["A", "B"]),  # sem repetir, na ordem em que aparecem
+    ("{{furigana:text:A}}", ["A"]),  # os filtros não fazem parte do nome
+    ("{{#A}}<b>{{B}}</b>{{/A}}{{^C}}{{D}}{{/C}}", ["B", "D"]),  # a condição da seção não aparece no card
+    ("{{FrontSide}}<hr>{{Verso}}", ["Verso"]),  # FrontSide é a frente inteira, não um campo
+    ("só texto fixo", []),
+    ("", []),
+])
+def test_field_names_lista_os_campos_mostrados(template, esperado):
+    assert templates.field_names(template) == esperado
+
+
+def test_field_names_deixa_a_resposta_digitada_fora_da_frente():
+    """Na frente, ``type:`` é só a caixa de digitar: listar o campo entregaria a resposta."""
+    assert templates.field_names("{{Frente}}{{type:Verso}}") == ["Frente"]
+    assert templates.field_names("{{Frente}}{{type:Verso}}", typed=True) == ["Frente", "Verso"]
+
+
+def test_field_names_recusa_template_quebrado():
+    with pytest.raises(templates.TemplateError):
+        templates.field_names("{{#A}}{{B}}")

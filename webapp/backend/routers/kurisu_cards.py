@@ -723,6 +723,8 @@ class BulkBody(_Body):
     approved: StrictBool = False
     client_op_id: Optional[UUID] = None
     deck_id: Optional[int] = None
+    new_deck_name: Optional[str] = Field(None, max_length=300)  # move_deck: cria o subbaralho dentro de parent_id
+    parent_id: Optional[StrictInt] = Field(None, ge=1, lt=2**62)
     suspended: Optional[StrictBool] = None
     flag: Optional[StrictInt] = Field(None, ge=0, le=7)
     days: Optional[int] = Field(None, ge=0, le=36_500)
@@ -748,6 +750,12 @@ def browser_search(q: str = Query("", max_length=browser.MAX_QUERY_CHARS), mode:
                    ids_only: bool = False) -> dict:
     """Busca no formato do Anki (``deck:``, ``tag:``, ``is:``, ``prop:``, ``-``, ``or``...)."""
     return _check_result(browser.search(q, mode, sort, order, limit, offset, ids_only))
+
+
+@router.get("/browser/facets")
+def browser_facets(q: str = Query("", max_length=browser.MAX_QUERY_CHARS)) -> dict:
+    """Contagens da árvore de filtros no escopo inteiro da busca (só leitura)."""
+    return _check_result(browser.facets(q))
 
 
 @router.get("/browser/duplicates")

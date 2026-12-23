@@ -269,6 +269,43 @@ def _parse(template: str, known: Sequence[str] | None = None) -> list[tuple]:
     return root
 
 
+def field_names(template: str, *, typed: bool = False) -> list[str]:
+    """Listar os campos que um template mostra, na ordem e sem repetir.
+
+    A condição de uma seção (``{{#Campo}}``) não conta, porque ela só decide se o miolo aparece; o miolo conta.
+    ``{{FrontSide}}`` também não: é a frente inteira, não um campo.
+
+    Args:
+        template: Template da frente (``qfmt``) ou do verso (``afmt``).
+        typed: ``True`` inclui os campos de ``type:``. Na frente eles são só a caixa de digitar, e listá-los
+            entregaria a resposta; no verso eles mostram a resposta.
+
+    Returns:
+        Nomes dos campos, já sem os filtros (``furigana:``, ``cloze:``...).
+
+    Raises:
+        TemplateError: Seção aberta sem fechar (ou o contrário).
+
+    Example:
+        >>> field_names("{{FrontSide}}<hr>{{furigana:Frase}}{{#Dica}}{{Dica}}{{/Dica}}")
+        ['Frase', 'Dica']
+    """
+    found: list[str] = []
+
+    def visit(nodes: Sequence[tuple]) -> None:
+        for node in nodes:
+            if node[0] == "sec":
+                visit(node[3])  # os filhos da seção
+            elif node[0] == "var":
+                # O nome do campo é o último pedaço; os anteriores são filtros.
+                *filters, name = [part.strip() for part in node[1].split(":")]
+                if name != "FrontSide" and (typed or "type" not in filters):
+                    found.append(name)
+
+    visit(_parse(template))
+    return _unique(found)
+
+
 def _plain(value: str) -> str:
     """Texto puro de um campo para comparar/digitar: sem HTML, sem ``[sound:]``, sem leitura de furigana, em uma linha."""
     text = _SCRIPT_STYLE.sub("", value or "")

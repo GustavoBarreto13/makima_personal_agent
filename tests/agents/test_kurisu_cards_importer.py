@@ -257,3 +257,73 @@ def test_csv_preview_e_commit_com_dedup(env):
     f3.write_text("frente\tverso\ncachorro\tdog3\n", "utf-8")  # o preview move o arquivo para o staging
     bad = importer.commit_import(importer.preview_import(f3, "w3.tsv")["import_token"], notetype_id=nt, deck_id=deck["id"], field_map={"Inexistente": 0})
     assert bad["status"] == "error"
+
+
+# ── data de criação original (id da nota e do card no Anki) ──────────────────────────────────────────────────
+
+NOTE_MS, CARD_MS = 1_398_130_163_168, 1_398_130_163_900  # abril de 2014, em milissegundos
+
+
+def _dated_package(tmp, name, note_ms=NOTE_MS, card_ms=CARD_MS):
+    """Pacote de uma nota com os ids escolhidos (no Anki, o id é o instante da criação)."""
+    import sqlite3
+
+    source = B.build_v11(tmp / f"base_{name}", B.kaishi_notes(1))
+    target = tmp / name
+    db = tmp / f"{name}.sqlite"
+    with zipfile.ZipFile(source) as old:
+        db.write_bytes(old.read("collection.anki21"))
+        conn = sqlite3.connect(db)
+        conn.execute("UPDATE notes SET id = ?", (note_ms,))
+        conn.execute("UPDATE cards SET id = ?, nid = ?", (card_ms, note_ms))
+        conn.commit()
+        conn.close()
+        with zipfile.ZipFile(target, "w") as new:
+            for item in old.namelist():
+                new.writestr(item, db.read_bytes() if item == "collection.anki21" else old.read(item))
+    return target
+
+
+def _import_dated(path, policy="skip"):
+    done = importer.commit_apkg(importer.preview_apkg(path, path.name)["import_token"], duplicate_policy=policy)
+    assert done["status"] == "ok", done
+    return done
+
+
+def _created_ms():
+    """Criação da nota e do card, em milissegundos."""
+    from agents.db import run_select
+
+    return tuple(run_select(f"SELECT round(extract(epoch FROM created_at) * 1000)::bigint AS ms FROM {t}")[0]["ms"]
+                 for t in ("anki_notes", "anki_cards"))
+
+
+def test_importacao_guarda_a_criacao_original(env):
+    _import_dated(_dated_package(env[0], "a.apkg"))
+    assert _created_ms() == (NOTE_MS, CARD_MS)
+
+
+def test_reimportacao_com_atualizar_corrige_a_criacao_e_a_padrao_nao_mexe(env):
+    from agents.db import run_dml, run_select
+
+    tmp, _ = env
+    _import_dated(_dated_package(tmp, "a.apkg"))
+    run_dml("UPDATE anki_notes SET created_at = '2026-12-01T12:00:00Z', updated_at = '2026-12-01T12:00:00Z'")
+    run_dml("UPDATE anki_cards SET created_at = '2026-12-01T12:00:00Z', updated_at = '2026-12-01T12:00:00Z', flag = 4")
+    before = _created_ms()
+    _import_dated(_dated_package(tmp, "b.apkg"))
+    assert _created_ms() == before
+    _import_dated(_dated_package(tmp, "c.apkg"), policy="update")
+    assert _created_ms() == (NOTE_MS, CARD_MS)
+    # O sync por delta só enxerga quem teve ``updated_at`` carimbado; o resto do card fica como estava.
+    card = run_select("SELECT flag, updated_at > '2026-12-02' AS stamped FROM anki_cards")[0]
+    assert card == {"flag": 4, "stamped": True}
+
+
+@pytest.mark.parametrize("bad", [1000, 99_999_999_999_999, 9_000_000_000_000_000_000])
+def test_id_que_nao_e_data_fica_com_a_data_da_importacao(env, bad):
+    """Id antigo, no futuro ou fora de faixa não vira data absurda nem derruba a importação."""
+    import time
+
+    _import_dated(_dated_package(env[0], "x.apkg", bad, bad))
+    assert all(abs(ms / 1000 - time.time()) < 120 for ms in _created_ms())

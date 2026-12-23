@@ -21,10 +21,11 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Mapping
 
+import psycopg2
 import psycopg2.extras
 from psycopg2 import sql
 
-from agents.kurisu.cards import structure_undo, tools
+from agents.kurisu.cards import filtered, occlusion, structure_undo, templates, tools
 from agents.kurisu.cards import scheduler as sch
 
 # Tetos que protegem o servidor de uma busca ou seleção absurda.
@@ -33,6 +34,8 @@ MAX_TOKENS = 100
 MAX_DEPTH = 20
 MAX_SELECTION = 50_000
 MAX_DUPLICATE_GROUPS = 200
+# Tamanho máximo do texto das colunas Frente e Verso (é uma linha de tabela, não o card inteiro).
+MAX_SIDE_CHARS = 300
 
 # ── busca: texto → pedaços ───────────────────────────────────────────────────────────────────────────────────
 
@@ -96,6 +99,31 @@ def _like(text: str) -> str:
     return out
 
 
+def literal(text: str) -> str:
+    """Escapar um texto para a busca: coringas e aspas valem como texto comum.
+
+    Args:
+        text: Nome de baralho, etiqueta, tipo de nota...
+
+    Returns:
+        O texto pronto para ir entre aspas depois de ``deck:``, ``tag:``, ``note:`` ou ``card:``.
+
+    Example:
+        >>> literal('a_b*')
+        'a\\\\_b\\\\*'
+    """
+    for char in ("\\", '"', "*", "_"):
+        text = text.replace(char, "\\" + char)
+    return text
+
+
+def _term_for(key: str, name: str) -> str:
+    """Termo de busca que acha exatamente ``name`` (ex.: ``tag:"JLPT::N5"``)."""
+    # ``tag:none`` e ``card:2`` têm sentido próprio; a barra faz a palavra valer só como nome.
+    special = name.lower() == "none" or (name.isascii() and name.isdigit())
+    return f'{key}:"{chr(92) if special else ""}{literal(name)}"'
+
+
 # ── busca: pedaços → SQL (só constantes; valores sempre em parâmetros) ───────────────────────────────────────
 
 _OPERATORS = {"<=": sql.SQL("<="), ">=": sql.SQL(">="), "!=": sql.SQL("<>"),
@@ -121,6 +149,10 @@ _RETRIEVABILITY = (
 _PROPERTIES = {"ivl": "c.interval_days", "s": "c.stability", "lapses": "c.lapses", "reps": "c.reps",
                # Como no Anki, a dificuldade é pesquisada de 0 a 1 (aqui ela é guardada de 1 a 10).
                "d": "((c.difficulty - 1) / 9)", "r": _RETRIEVABILITY}
+
+# Nome do card (template) de um card. Em lacunas e oclusão há um template só, usado por todos os cards da nota.
+_CARD_NAME = ("(SELECT e->>'name' FROM jsonb_array_elements(t.templates) e WHERE (e->>'ord')::int ="
+              " CASE WHEN t.kind = 'standard' THEN c.template_ord ELSE 0 END LIMIT 1)")
 
 
 class _Compiler:
@@ -230,6 +262,18 @@ class _Compiler:
             pattern = _like(value)
             return self._sql("EXISTS (SELECT 1 FROM unnest(n.tags) g WHERE g ILIKE %s ESCAPE '\\'"
                              " OR g ILIKE %s ESCAPE '\\')", pattern, pattern + "::%")
+        # ``note:`` e ``card:`` leem o tipo de nota numa subconsulta própria, então valem em qualquer consulta que
+        # use só ``c`` e ``n`` (inclusive a dos baralhos filtrados).
+        if key == "note":
+            return self._sql("EXISTS (SELECT 1 FROM anki_notetypes t WHERE t.id = n.notetype_id"
+                             " AND t.name ILIKE %s ESCAPE '\\')", _like(value))
+        if key == "card":
+            if value.isascii() and value.isdigit():  # número é a posição do card na nota, como no Anki
+                if len(value) > 5 or int(value) < 1:
+                    raise ValueError("Use card: com o nome do card ou a posição dele (1, 2...).")
+                return self._sql("c.template_ord = %s", int(value) - 1)
+            return self._sql("EXISTS (SELECT 1 FROM anki_notetypes t WHERE t.id = n.notetype_id AND "
+                             + _CARD_NAME + " ILIKE %s ESCAPE '\\')", _like(value))
         if key == "is":
             if value.lower() == "due":
                 tomorrow = sch.study_day_start(self._today + timedelta(days=1), self._rollover)
@@ -315,14 +359,101 @@ def _filter(cur: Any, query: str, now: datetime | None) -> tuple[sql.Composable,
 
 _FROM = sql.SQL(" FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id JOIN anki_decks d ON d.id = c.deck_id"
                 " JOIN anki_notetypes t ON t.id = n.notetype_id WHERE ")
-# Ordenações permitidas: (no modo cards, no modo notas).
+# Ordenações permitidas: (no modo cards, no modo notas); ``None`` = não existe no modo notas.
 _SORTS = {
     "sort_field": ("n.sort_field", "n.sort_field"), "created": ("c.created_at", "n.created_at"),
     "updated": ("c.updated_at", "n.updated_at"), "deck": ("d.name", "MIN(d.name)"),
     "due": ("c.due_at", "MIN(c.due_at)"), "interval": ("c.interval_days", "AVG(c.interval_days)"),
     "lapses": ("c.lapses", "SUM(c.lapses)"), "reps": ("c.reps", "SUM(c.reps)"),
     "difficulty": ("c.difficulty", "AVG(c.difficulty)"), "stability": ("c.stability", "AVG(c.stability)"),
+    "card_type": (_CARD_NAME, None), "notetype": ("t.name", None), "retrievability": (_RETRIEVABILITY, None),
 }
+# Desempate no modo cards: novos pela posição na fila ("Novo #N") e lacunas pelo número (2 antes de 10).
+_THEN_BY = {"due": "c.due_order", "card_type": "c.template_ord"}
+# Campo de ordenação que é só um número vira número, para 2 vir antes de 10.
+_SORT_NUMBER = ("CASE WHEN n.sort_field ~ '^-?[0-9]{1,30}([.][0-9]{1,30})?$' THEN n.sort_field::numeric END")
+
+
+def _ordering(sort: str, order: str, notes: bool, moment: datetime) -> tuple[sql.Composable, list]:
+    """Montar o ``ORDER BY`` (só com constantes) e os parâmetros dele.
+
+    Args:
+        sort: Chave de ``_SORTS``.
+        order: ``asc`` ou ``desc``.
+        notes: ``True`` no modo notas.
+        moment: Instante de referência da chance de lembrar.
+
+    Returns:
+        ``(trecho SQL, parâmetros)``; o id fecha a ordem, para as páginas nunca repetirem uma linha.
+    """
+    way = "DESC" if order == "desc" else "ASC"
+    parts = [f"{_SORTS[sort][1 if notes else 0]} {way} NULLS LAST"]
+    if sort == "sort_field":
+        # Números antes dos textos; ao inverter, a lista inteira se inverte (textos primeiro).
+        parts = [f"{_SORT_NUMBER} {way} NULLS {'FIRST' if way == 'DESC' else 'LAST'}", f"n.sort_field {way}"]
+    elif not notes and sort in _THEN_BY:
+        parts.append(f"{_THEN_BY[sort]} {way}")
+    parts.append("n.id" if notes else "c.id")
+    return sql.SQL(" ORDER BY " + ", ".join(parts)), [moment] if sort == "retrievability" else []
+
+
+# ── colunas Frente, Verso e Tipo de card ─────────────────────────────────────────────────────────────────────
+
+
+def _one_line(values: list[str]) -> str:
+    """Juntar o texto dos campos numa linha; se só há mídia, dizer qual (``(imagem)`` ou ``(áudio)``)."""
+    texts = [" ".join(templates.clean_text(v, keep_cloze=False).split()) for v in values]
+    line = " · ".join(text for text in texts if text)
+    if not line:
+        raw = " ".join(values).lower()
+        return "(imagem)" if "<img" in raw else "(áudio)" if "[sound:" in raw else ""
+    return line if len(line) <= MAX_SIDE_CHARS else line[:MAX_SIDE_CHARS - 1] + "…"
+
+
+def _shown_fields(template: str, *, typed: bool = False) -> list[str]:
+    """Campos de um template; um template quebrado não mostra campo nenhum (e não derruba a tabela)."""
+    try:
+        return templates.field_names(template, typed=typed)
+    except templates.TemplateError:
+        return []
+
+
+def _sides(notetype: Mapping[str, Any], ord_: int, fields: Mapping[str, str], sort_field: str) -> dict[str, str]:
+    """Frente, verso e tipo de um card, em texto simples.
+
+    Args:
+        notetype: ``kind`` e ``templates`` do tipo de nota.
+        ord_: Posição do card na nota.
+        fields: Campos da nota.
+        sort_field: Texto usado quando a frente ficaria em branco.
+
+    Returns:
+        ``{"front", "back", "card_type"}``. Em lacunas, a frente esconde só a deste card e o verso começa pela resposta.
+    """
+    gaps = notetype["kind"] != "standard"
+    template = next((x for x in notetype["templates"] if x["ord"] == (0 if gaps else ord_)), None)
+    name = template["name"] if template else f"Card {ord_ + 1}"
+    template = template or {"qfmt": "", "afmt": ""}
+    # As máscaras de uma oclusão são coordenadas, não texto.
+    values = {k: occlusion.MASK_RE.sub("", v or "") for k, v in fields.items()}
+    asked = [f for f in _shown_fields(template["qfmt"]) if f in values]
+    answer = [values[f] for f in _shown_fields(template["afmt"], typed=True) if f in values and f not in asked]
+    front = [values[f] for f in asked]
+    if gaps:
+        answer = [p["answer"] for v in front for p in templates.cloze_parts(v) if p["n"] == ord_ + 1] + answer
+        front = [templates._span_cloze(ord_ + 1, v, back=False) for v in front]  # noqa: SLF001
+        name = f"{name} {ord_ + 1}"
+    return {"front": _one_line(front) or sort_field, "back": _one_line(answer), "card_type": name}
+
+
+def _add_sides(cur: Any, rows: list[dict]) -> None:
+    """Trocar os campos crus de cada linha pelas colunas Frente, Verso e Tipo de card."""
+    # Os tipos são poucos e se repetem: lidos uma vez, em vez de ir junto em cada linha.
+    cur.execute("SELECT id, kind, templates FROM anki_notetypes WHERE id = ANY(%s)",
+                (list({r["notetype_id"] for r in rows}),))
+    types = {r["id"]: r for r in cur.fetchall()}
+    for row in rows:
+        row.update(_sides(types[row["notetype_id"]], row["template_ord"], row.pop("fields"), row["sort_field"]))
 
 
 @tools._reject_nul  # noqa: SLF001
@@ -334,7 +465,7 @@ def search(query: str = "", mode: str = "cards", sort: str = "created", order: s
         query: Ex.: ``deck:"Kaishi*" prop:lapses>=3 -is:suspended``. Vazio traz tudo.
         mode: ``cards`` (uma linha por card) ou ``notes`` (uma por nota que tenha algum card encontrado).
         sort: ``sort_field``, ``created``, ``updated``, ``deck``, ``due``, ``interval``, ``lapses``, ``reps``,
-            ``difficulty`` ou ``stability``.
+            ``difficulty`` ou ``stability``; só no modo cards, também ``card_type``, ``notetype`` e ``retrievability``.
         order: ``asc`` ou ``desc``.
         limit: Linhas por página (1 a 1000).
         offset: Quantas pular.
@@ -344,21 +475,23 @@ def search(query: str = "", mode: str = "cards", sort: str = "created", order: s
     Returns:
         ``{"status": "ok", "mode", "total", "rows"}`` (ou ``"ids"``) ou erro.
     """
-    if mode not in ("cards", "notes") or sort not in _SORTS or order not in ("asc", "desc"):
-        return tools._err("Modo ou ordenação inválidos.")  # noqa: SLF001
     notes = mode == "notes"
+    if (mode not in ("cards", "notes") or sort not in _SORTS or order not in ("asc", "desc")
+            or _SORTS[sort][1 if notes else 0] is None):
+        return tools._err("Modo ou ordenação inválidos.")  # noqa: SLF001
+    moment = tools._now(now)  # noqa: SLF001
     key = sql.SQL("n.id" if notes else "c.id")
     group = sql.SQL(" GROUP BY n.id, t.id" if notes else "")
-    ordering = sql.SQL(" ORDER BY {} {} NULLS LAST, {}").format(
-        sql.SQL(_SORTS[sort][1 if notes else 0]), sql.SQL("DESC" if order == "desc" else "ASC"), key)
+    ordering, order_params = _ordering(sort, order, notes, moment)
     limit = MAX_SELECTION if ids_only else max(1, min(int(limit), 1000))
     offset = max(0, min(int(offset), 10**9))
     try:
         with tools._cursor() as cur:  # noqa: SLF001
-            where, params = _filter(cur, query, now)
+            where, params = _filter(cur, query, moment)
             count = sql.SQL("COUNT(DISTINCT n.id)" if notes else "COUNT(*)")
             cur.execute(sql.SQL("SELECT {} AS total").format(count) + _FROM + where, params)
             total = cur.fetchone()["total"]
+            column_params: list[Any] = []
             if ids_only:
                 columns = sql.SQL("{} AS id").format(key)
             elif notes:
@@ -370,15 +503,135 @@ def search(query: str = "", mode: str = "cards", sort: str = "created", order: s
                 columns = sql.SQL(
                     "c.id AS card_id, n.id AS note_id, c.template_ord, c.deck_id, c.orig_deck_id, d.name AS deck_name,"
                     " c.queue, c.due_at, c.interval_days, c.stability, c.difficulty, c.reps, c.lapses, c.flag,"
-                    " c.created_at, c.last_review_at, n.sort_field, n.tags, n.notetype_id, t.name AS notetype_name")
+                    " c.created_at, c.last_review_at, n.sort_field, n.tags, n.notetype_id, t.name AS notetype_name,"
+                    # ``kind`` é a fila real mesmo suspenso ou enterrado; ``due_order`` é o N de "Novo #N".
+                    " c.updated_at, c.due_order, n.fields, " + _KIND + " AS kind, " + _RETRIEVABILITY
+                    + " AS retrievability")
+                column_params = [moment]
             # No modo notas, ``card_count`` e ``card_ids`` contam só os cards que bateram na busca.
             cur.execute(sql.SQL("SELECT ") + columns + _FROM + where + group + ordering
-                        + sql.SQL(" LIMIT %s OFFSET %s"), [*params, limit, offset])
+                        + sql.SQL(" LIMIT %s OFFSET %s"), [*column_params, *params, *order_params, limit, offset])
             rows = cur.fetchall()
+            if not ids_only and not notes:
+                _add_sides(cur, rows)
             payload = {"ids": [r["id"] for r in rows]} if ids_only else {"rows": tools._ser(rows)}  # noqa: SLF001
             return {"status": "ok", "mode": mode, "total": total, **payload}
     except tools._Fail as fail:  # noqa: SLF001
         return tools._err(fail.message, fail.status)  # noqa: SLF001
+
+
+# ── contagens da árvore de filtros ───────────────────────────────────────────────────────────────────────────
+
+# Itens fixos da árvore: (seção, identificação, busca que o item aplica).
+_FIXED_FACETS: list[tuple[str, dict, str]] = [
+    ("today", {"key": "added"}, "added:1"), ("today", {"key": "studied"}, "rated:1"),
+    ("today", {"key": "again"}, "rated:1:1"), ("today", {"key": "due"}, "is:due"),
+    *[("flags", {"flag": n}, f"flag:{n}") for n in range(1, 8)],
+    *[("states", {"key": state}, f"is:{state}") for state in _STATES],
+    ("untagged", {}, "tag:none"),
+]
+
+
+@tools._reject_nul  # noqa: SLF001
+def facets(query: str = "", now: datetime | None = None) -> dict:
+    """Contar os cards de cada item da árvore de filtros, no escopo inteiro da busca (só leitura).
+
+    Cada item traz a ``query`` dele, já escapada: buscar ``(<escopo>) <query do item>`` devolve exatamente
+    ``count`` cards (sem escopo, só a do item). Os parênteses importam quando o escopo tem ``or``. Só vêm itens com pelo menos um card.
+
+    Args:
+        query: Escopo no formato do Anki (ex.: ``did:12``). Vazio conta tudo.
+        now: Instante de referência (testes).
+
+    Returns:
+        ``{"status": "ok", "total", "today", "flags", "states", "decks", "notetypes", "tags", "untagged"}`` ou erro.
+    """
+    moment = tools._now(now)  # noqa: SLF001
+    try:
+        with tools._cursor() as cur:  # noqa: SLF001
+            where, params = _filter(cur, query, moment)
+            rollover = tools._config(cur)["rollover_hour"]  # noqa: SLF001
+            # Os itens fixos passam pelo mesmo compilador da busca, então a regra é uma só.
+            columns, fixed_params = [sql.SQL("COUNT(*) AS total")], []
+            for index, (_, _, term) in enumerate(_FIXED_FACETS):
+                clause, values = compile_query(term, moment, rollover)
+                columns.append(sql.SQL("COUNT(*) FILTER (WHERE {}) AS {}").format(clause, sql.Identifier(f"f{index}")))
+                fixed_params += values
+            cur.execute(sql.SQL("SELECT ") + sql.SQL(", ").join(columns) + _FROM + where, [*fixed_params, *params])
+            counts = cur.fetchone()
+            found: dict[str, list[dict]] = {"today": [], "flags": [], "states": [], "untagged": []}
+            for index, (section, identity, term) in enumerate(_FIXED_FACETS):
+                if counts[f"f{index}"]:
+                    found[section].append({**identity, "query": term, "count": counts[f"f{index}"]})
+            return {"status": "ok", "total": counts["total"], **found, "untagged": next(iter(found["untagged"]), None),
+                    "decks": _deck_facets(cur, where, params), "notetypes": _notetype_facets(cur, where, params),
+                    "tags": _tag_facets(cur, where, params)}
+    except tools._Fail as fail:  # noqa: SLF001
+        return tools._err(fail.message, fail.status)  # noqa: SLF001
+
+
+def _by_path(item: Mapping[str, Any]) -> list[str]:
+    """Ordem de árvore: compara nível por nível (``A::B`` logo depois de ``A``), sem diferenciar maiúsculas."""
+    return item["name"].lower().split("::")
+
+
+def _deck_facets(cur: Any, where: sql.Composable, params: list) -> list[dict]:
+    """Baralhos com cards no escopo; cada um conta os filhos e os cards que emprestou (a regra do ``did:``)."""
+    cur.execute(sql.SQL("SELECT c.deck_id, c.orig_deck_id, COUNT(*) AS n") + _FROM + where
+                + sql.SQL(" GROUP BY c.deck_id, c.orig_deck_id"), params)
+    groups = cur.fetchall()
+    cur.execute("SELECT id, name, parent_id, is_filtered FROM anki_decks WHERE deleted_at IS NULL")
+    decks = {r["id"]: r for r in cur.fetchall()}
+    counts: dict[int, int] = {}
+    for group in groups:
+        family: set[int] = set()  # conjunto: o card conta uma vez em cada baralho, mesmo por dois caminhos
+        for deck_id in (group["deck_id"], group["orig_deck_id"]):
+            while deck_id in decks and deck_id not in family:
+                family.add(deck_id)
+                deck_id = decks[deck_id]["parent_id"]
+        for deck_id in family:
+            counts[deck_id] = counts.get(deck_id, 0) + group["n"]
+    return sorted(({**decks[i], "query": f"did:{i}", "count": n} for i, n in counts.items()), key=_by_path)
+
+
+def _notetype_facets(cur: Any, where: sql.Composable, params: list) -> list[dict]:
+    """Tipos de nota e, dentro de cada um, os tipos de card.
+
+    Nomes que só diferem nas maiúsculas viram um item só, porque a busca também não os separa.
+    """
+    cur.execute(sql.SQL("SELECT t.name, " + _CARD_NAME + " AS card, MIN(c.template_ord) AS ord, COUNT(*) AS n")
+                + _FROM + where + sql.SQL(" GROUP BY t.id, card ORDER BY t.id, ord"), params)
+    kinds: dict[str, dict] = {}
+    for row in cur.fetchall():
+        kind = kinds.setdefault(row["name"].lower(), {"name": row["name"], "query": _term_for("note", row["name"]),
+                                                      "count": 0, "cards": {}})
+        kind["count"] += row["n"]
+        if row["card"]:
+            card = kind["cards"].setdefault(row["card"].lower(), {
+                "name": row["card"], "query": f"{kind['query']} {_term_for('card', row['card'])}", "count": 0})
+            card["count"] += row["n"]
+    return [{**kind, "cards": list(kind["cards"].values())} for _, kind in sorted(kinds.items())]
+
+
+def _tag_facets(cur: Any, where: sql.Composable, params: list) -> list[dict]:
+    """Etiquetas em árvore: ``JLPT::N5`` também conta em ``JLPT``, uma vez por card."""
+    cur.execute(sql.SQL("SELECT n.tags, COUNT(*) AS n") + _FROM + where
+                + sql.SQL(" AND cardinality(n.tags) > 0 GROUP BY n.tags ORDER BY n.tags"), params)
+    names: dict[str, str] = {}  # chave em minúsculas → nome para mostrar
+    counts: dict[str, int] = {}
+    for row in cur.fetchall():
+        present: set[str] = set()
+        for tag in row["tags"]:
+            path = ""
+            for index, part in enumerate(tag.split("::")):
+                parent, path = path, f"{path}::{part}" if index else part
+                # O nível herda a grafia do pai, para ``jlpt::n4`` aparecer dentro de ``JLPT``.
+                names.setdefault(path.lower(), f"{names.get(parent.lower(), parent)}::{part}" if index else part)
+                present.add(path.lower())
+        for key in present - {""}:
+            counts[key] = counts.get(key, 0) + row["n"]
+    return sorted(({"name": names[k], "query": _term_for("tag", names[k]), "count": n} for k, n in counts.items()),
+                  key=_by_path)
 
 
 @tools._reject_nul  # noqa: SLF001
@@ -420,7 +673,7 @@ _CARD_COLUMNS = ("deck_id", "orig_deck_id", "queue", "prev_queue", "buried_until
 _NOTE_COLUMNS = ("notetype_id", "fields", "tags", "kurisu_notes", "deleted_at")
 # Parâmetros que cada ação aceita: (obrigatórios, opcionais).
 _ACTIONS: dict[str, tuple[set[str], set[str]]] = {
-    "move_deck": ({"deck_id"}, set()),
+    "move_deck": (set(), {"deck_id", "new_deck_name", "parent_id"}),  # um baralho pronto ou um subbaralho novo
     "tags": (set(), {"add", "remove"}),
     "suspend": (set(), {"suspended"}),
     "set_flag": ({"flag"}, set()),
@@ -634,13 +887,130 @@ def _change_notetype(cur: Any, notes: list[dict], notetype_id: Any, field_map: A
     return [f"{kept_deleted} nota(s) têm um card apagado antes, que continua apagado."] if kept_deleted else []
 
 
+# ── subbaralho criado junto com a mudança ────────────────────────────────────────────────────────────────────
+
+
+# Alguma ação ainda desfazível cita o baralho ``{deck}``? (``r`` é a linha de ``anki_note_revisions``.) O Desfazer dela
+# mexeria no baralho: devolveria um card, um filho, um nome ou o preset antigo.
+_CITES_DECK = """(
+    jsonb_path_exists(r.before_json, '$.**.deck_id ? (@ == $d)', jsonb_build_object('d', {deck}))
+    OR jsonb_path_exists(r.before_json, '$.**.parent_id ? (@ == $d)', jsonb_build_object('d', {deck}))
+    OR (r.reason = 'preset_delete' AND r.before_json->'decks' @> to_jsonb({deck}))
+    OR (starts_with(r.reason, 'deck_') AND (
+        r.before_json->'id' = to_jsonb({deck})
+        OR r.before_json->'decks' @> to_jsonb({deck})
+        OR r.before_json->'created' @> to_jsonb({deck})
+        OR jsonb_exists(r.before_json->'decks', ({deck})::text)))
+    OR (starts_with(r.reason, 'deck_filtered_') AND jsonb_path_exists(
+        r.before_json, '$.cards.*[*] ? (@ == $d)', jsonb_build_object('d', {deck}))))"""
+# O baralho ``f`` é só a sobra de um Desfazer: foi o próprio Desfazer do "mover para um subbaralho novo" que o apagou
+# (os dois instantes são o mesmo ``NOW()``) e nada mais precisa dele. Baralho apagado pela pessoa nunca entra aqui.
+_LEFTOVER = """(
+    f.deleted_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM anki_note_revisions m WHERE m.reason = 'bulk_move_deck' AND m.status = 'reverted'
+                 AND m.after_json->'created_deck' = to_jsonb(f.id) AND m.after_json->'deck_removed' = 'true'::jsonb
+                 AND m.reverted_at = f.deleted_at)
+    AND NOT EXISTS (SELECT 1 FROM anki_cards x WHERE f.id IN (x.deck_id, x.orig_deck_id))
+    AND NOT EXISTS (SELECT 1 FROM anki_note_revisions r WHERE r.status = 'applied' AND """ + _CITES_DECK.format(
+    deck="f.id") + "))"
+
+
+def _plan_subdeck(cur: Any, name: Any, parent_id: Any) -> tuple[str, dict, int | None]:
+    """Conferir se dá para criar o subbaralho, sem gravar nada.
+
+    Args:
+        cur: Cursor aberto (com os baralhos já travados, quando a ação vai valer).
+        name: Nome do subbaralho, sem o do pai.
+        parent_id: Baralho pai.
+
+    Returns:
+        ``(nome completo, linha do pai, id da sobra de um Desfazer que tem esse nome ou None)``.
+
+    Raises:
+        tools._Fail: Nome inválido ou em uso (inclusive por um baralho que a pessoa apagou), ou pai que não serve.
+    """
+    if not isinstance(name, str):
+        raise tools._Fail("Informe o nome do subbaralho.")  # noqa: SLF001
+    clean = tools._valid_deck_name(name)  # noqa: SLF001
+    if "::" in clean:
+        raise tools._Fail("Escolha um nome sem “::”; o subbaralho já fica dentro do pai.")  # noqa: SLF001
+    tools._int_between(parent_id, 1, 2**62, "Baralho pai inválido.")  # noqa: SLF001
+    cur.execute("SELECT * FROM anki_decks WHERE id = %s AND deleted_at IS NULL AND NOT is_filtered", (parent_id,))
+    parent = cur.fetchone()
+    if not parent:
+        raise tools._Fail("Baralho pai não encontrado.")  # noqa: SLF001
+    full = f"{parent['name']}::{clean}"
+    cur.execute("SELECT f.id, f.deleted_at, " + _LEFTOVER + " AS leftover FROM anki_decks f WHERE f.name = %s", (full,))
+    old = cur.fetchone()
+    if old and old["deleted_at"] is None:
+        raise tools._Fail("Já existe um baralho com esse nome.")  # noqa: SLF001
+    if old and not old["leftover"]:
+        # Reaproveitar perderia o preset, o idioma e a descrição que a pessoa ainda pode querer de volta.
+        raise tools._Fail("Esse nome já foi usado por um baralho apagado. Escolha outro nome.")  # noqa: SLF001
+    return full, parent, old["id"] if old else None
+
+
+def _create_subdeck(cur: Any, full: str, parent: Mapping[str, Any], old_id: int | None) -> int:
+    """Criar o subbaralho com preset, idioma e indexação do pai.
+
+    Args:
+        cur: Cursor com todos os baralhos travados.
+        full: Nome completo.
+        parent: Linha do baralho pai.
+        old_id: Sobra de um Desfazer com esse nome, que é reaproveitada (o nome é único até entre os apagados).
+
+    Returns:
+        O id do subbaralho.
+    """
+    values = {"parent_id": parent["id"], "preset_id": parent["preset_id"], "lang": parent["lang"],
+              "rag_indexed": parent["rag_indexed"], "deleted_at": None}
+    if old_id is not None:
+        tools._update_row(cur, "anki_decks", old_id, values)  # noqa: SLF001
+        return old_id
+    cur.execute("INSERT INTO anki_decks (name, parent_id, preset_id, lang, rag_indexed) VALUES (%s, %s, %s, %s, %s)"
+                " RETURNING id", (full, parent["id"], parent["preset_id"], parent["lang"], parent["rag_indexed"]))
+    return cur.fetchone()["id"]
+
+
+def _remove_subdeck(cur: Any, log: Mapping[str, Any]) -> bool:
+    """Apagar o subbaralho que a ação criou, só se ele ficou vazio e ninguém mais precisa dele.
+
+    Card apagado, filho apagado pela pessoa e ação ainda desfazível que cite o baralho também o seguram: o Desfazer
+    deles precisa do baralho vivo e ficaria preso num conflito sem saída. Filho que é só a sobra de outro Desfazer
+    não segura, para desfazer dois níveis de trás para a frente voltar ao começo.
+
+    Args:
+        cur: Cursor com todos os baralhos travados e os cards já devolvidos.
+        log: Linha da ação em ``anki_note_revisions``.
+
+    Returns:
+        ``True`` se o baralho saiu (ou já tinha saído).
+    """
+    deck_id = log["after_json"]["created_deck"]
+    cur.execute("SELECT deleted_at FROM anki_decks WHERE id = %s", (deck_id,))
+    if cur.fetchone()["deleted_at"] is not None:
+        return True
+    cur.execute(
+        "SELECT 1 FROM anki_decks k WHERE k.id = %s AND ("
+        " EXISTS (SELECT 1 FROM anki_cards c WHERE k.id IN (c.deck_id, c.orig_deck_id))"
+        " OR EXISTS (SELECT 1 FROM anki_decks f WHERE f.parent_id = k.id AND NOT " + _LEFTOVER + ")"
+        " OR EXISTS (SELECT 1 FROM anki_note_revisions r WHERE r.id <> %s AND r.status = 'applied' AND "
+        + _CITES_DECK.format(deck="k.id") + "))", (deck_id, log["id"]))
+    if cur.fetchone():
+        return False
+    # O mesmo NOW() vai para ``reverted_at``: é assim que ``_LEFTOVER`` reconhece a sobra depois.
+    cur.execute("UPDATE anki_decks SET deleted_at = NOW(), updated_at = NOW() WHERE id = %s", (deck_id,))
+    return True
+
+
 @tools._reject_nul  # noqa: SLF001
 def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | None = None, approved: bool = False,
          client_op_id: str | None = None, **params: Any) -> dict:
     """Aplicar uma ação a muitos cards ou notas, numa transação, com Desfazer.
 
     Args:
-        action: ``move_deck`` (``deck_id``), ``tags`` (``add``, ``remove``), ``suspend`` (``suspended``),
+        action: ``move_deck`` (``deck_id``, ou ``new_deck_name`` + ``parent_id`` para criar um subbaralho e mover
+            na mesma transação), ``tags`` (``add``, ``remove``), ``suspend`` (``suspended``),
             ``set_flag`` (``flag`` 0-7), ``delete`` (apaga a nota inteira, de forma recuperável),
             ``forget``, ``reschedule`` (``days``), ``change_notetype`` (``notetype_id``, ``field_map``) ou
             ``find_replace`` (``find``, ``replace``, ``field``, ``match_case``).
@@ -654,6 +1024,7 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
         ``{"status": "ok", "preview": True, "action", "cards", "notes", "ignored"}`` sem aprovação; com ela,
         ``{"status": "ok", "preview": False, "duplicate", "action", "revision_id" (None = nada mudou),
         "changed_cards", "changed_notes", "created_cards", "removed_cards", "ignored", "avisos"}``; ou erro.
+        Quando criou um subbaralho, traz também ``"created_deck": {"id", "name"}``.
     """
     try:
         if action not in _ACTIONS:
@@ -661,6 +1032,8 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
         required, optional = _ACTIONS[action]
         if required - set(params) or set(params) - required - optional:
             raise tools._Fail("Parâmetros que não combinam com essa ação.")  # noqa: SLF001
+        if action == "move_deck" and set(params) not in ({"deck_id"}, {"new_deck_name", "parent_id"}):
+            raise tools._Fail("Informe o baralho de destino, ou o nome do subbaralho novo e o baralho pai.")  # noqa: SLF001
         if (card_ids is None) == (note_ids is None):
             raise tools._Fail("Informe card_ids ou note_ids (um dos dois).")  # noqa: SLF001
         selected = _ids(card_ids if card_ids is not None else note_ids)
@@ -672,8 +1045,16 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
                 log = tools._find_op(cur, op_id, request)  # noqa: SLF001
                 if log:
                     return {**log["after_json"]["summary"], "duplicate": True, "revision_id": log["id"]}
-            if action == "move_deck":
-                tools._int_between(params["deck_id"], 1, 2**62, "Baralho inválido.")  # noqa: SLF001
+            target, created_deck = None, None
+            if "deck_id" in params:
+                target = tools._int_between(params["deck_id"], 1, 2**62, "Baralho inválido.")  # noqa: SLF001
+            elif "new_deck_name" in params:
+                if approved:  # baralhos antes de notas e cards, como no resto do módulo
+                    filtered._lock_all_decks(cur)  # noqa: SLF001
+                plan = _plan_subdeck(cur, params["new_deck_name"], params["parent_id"])
+                if approved:
+                    target = _create_subdeck(cur, *plan)
+                    created_deck = {"id": target, "name": plan[0]}
             column = sql.Identifier("id" if by_card else "note_id")
             cur.execute(sql.SQL("SELECT c.id, c.note_id FROM anki_cards c JOIN anki_notes n ON n.id = c.note_id"
                                 " WHERE c.{} = ANY(%s) AND c.deleted_at IS NULL AND n.deleted_at IS NULL")
@@ -683,7 +1064,7 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
             new_types = []
             if action == "change_notetype":
                 new_types = [tools._int_between(params["notetype_id"], 1, 2**62, "Tipo de nota inválido.")]  # noqa: SLF001
-            _lock(cur, notes_touched, [params["deck_id"]] if action == "move_deck" else [], new_types)
+            _lock(cur, notes_touched, [target] if target else [], new_types)
             # Relidos já travados: o que foi apagado no meio do caminho fica de fora.
             cur.execute("SELECT * FROM anki_notes WHERE id = ANY(%s) AND deleted_at IS NULL ORDER BY id",
                         (notes_touched,))
@@ -701,13 +1082,15 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
             if not approved:
                 return {"status": "ok", "preview": True, "action": action, "cards": len(cards), "notes": len(notes),
                         "ignored": ignored}
+            if created_deck and not cards:  # a exceção desfaz também a criação do baralho
+                raise tools._Fail("Os cards selecionados não existem mais.")  # noqa: SLF001
             ids = [n["id"] for n in notes]
             cards_before = _snapshot(cur, "anki_cards", _CARD_COLUMNS, "note_id", ids)
             notes_before = _snapshot(cur, "anki_notes", _NOTE_COLUMNS, "id", ids)
             avisos: list[str] = []
             if action == "move_deck":
-                tools._require_deck(cur, params["deck_id"], "Baralho de destino não encontrado.")  # noqa: SLF001
-                _write(cur, "anki_cards", {c["id"]: {"deck_id": params["deck_id"], "orig_deck_id": None}
+                tools._require_deck(cur, target, "Baralho de destino não encontrado.")  # noqa: SLF001
+                _write(cur, "anki_cards", {c["id"]: {"deck_id": target, "orig_deck_id": None}
                                            for c in cards})
             elif action == "suspend":
                 suspended = params.get("suspended", True)
@@ -746,15 +1129,20 @@ def bulk(action: str, card_ids: list[int] | None = None, note_ids: list[int] | N
             summary = {"status": "ok", "preview": False, "duplicate": False, "action": action,
                        "changed_cards": len(new_cards), "changed_notes": len(new_notes),
                        "created_cards": len(created), "removed_cards": removed, "ignored": ignored, "avisos": avisos}
+            before_json = {"cards": old_cards, "notes": old_notes}
+            after_json = {"cards": new_cards, "notes": new_notes, "created": created, "request": request,
+                          "summary": summary}
+            if created_deck:  # o mesmo Desfazer cuida dos cards e do baralho
+                summary["created_deck"] = created_deck
+                after_json["created_deck"] = target
             revision_id = None
             if new_cards or new_notes or created:
-                revision_id = tools._log_action(  # noqa: SLF001
-                    cur, f"bulk_{action}", {"cards": old_cards, "notes": old_notes},
-                    {"cards": new_cards, "notes": new_notes, "created": created, "request": request,
-                     "summary": summary}, op_id=op_id)
+                revision_id = tools._log_action(cur, f"bulk_{action}", before_json, after_json, op_id=op_id)  # noqa: SLF001
             return {**summary, "revision_id": revision_id}
     except tools._Fail as fail:  # noqa: SLF001
         return tools._err(fail.message, fail.status)  # noqa: SLF001
+    except psycopg2.errors.UniqueViolation:  # outro pedido criou o mesmo nome agora há pouco
+        return tools._err("Já existe um baralho com esse nome.")  # noqa: SLF001
     except ValueError as exc:  # regras de tools (ex.: id fora de faixa)
         return tools._err(str(exc))  # noqa: SLF001
 
@@ -766,7 +1154,8 @@ def undo_bulk(revision_id: int) -> dict:
         revision_id: O ``revision_id`` devolvido por :func:`bulk`.
 
     Returns:
-        ``{"status": "ok", "duplicate", "revision_id", "action"}``, ``conflict`` ou erro.
+        ``{"status": "ok", "duplicate", "revision_id", "action"}``, ``conflict`` ou erro. Se a ação criou um
+        subbaralho, ``deck_removed`` diz se ele saiu (``False``: ficou, porque já tem outra coisa).
     """
     find = "SELECT * FROM anki_note_revisions WHERE id = %s AND starts_with(reason, 'bulk_')"
     try:
@@ -781,20 +1170,25 @@ def undo_bulk(revision_id: int) -> dict:
             note_ids = sorted({r["note_id"] for r in cur.fetchall()} | {int(i) for i in after["notes"]})
             old_decks = [v["deck_id"] for v in log["before_json"]["cards"].values() if "deck_id" in v]
             old_types = [v["notetype_id"] for v in log["before_json"]["notes"].values() if "notetype_id" in v]
+            if after.get("created_deck"):  # apagar baralho pede a trava mais forte, e antes das outras
+                filtered._lock_all_decks(cur)  # noqa: SLF001
             _lock(cur, note_ids, old_decks, old_types)
             cur.execute(find + " FOR UPDATE", (revision_id,))
             log = cur.fetchone()
             result = {"status": "ok", "duplicate": log["status"] == "reverted", "revision_id": revision_id,
                       "action": log["reason"].removeprefix("bulk_")}
-            if not result["duplicate"]:
-                _revert(cur, log, note_ids)
-            return result
+            removed = _revert(cur, log, note_ids) if not result["duplicate"] else log["after_json"].get("deck_removed")
+            return result if removed is None else {**result, "deck_removed": removed}
     except tools._Fail as fail:  # noqa: SLF001
         return tools._err(fail.message, fail.status)  # noqa: SLF001
 
 
-def _revert(cur: Any, log: Mapping[str, Any], note_ids: list[int]) -> None:
-    """Conferir que tudo está como a ação deixou e só então voltar (a exceção desfaz a transação)."""
+def _revert(cur: Any, log: Mapping[str, Any], note_ids: list[int]) -> bool | None:
+    """Conferir que tudo está como a ação deixou e só então voltar (a exceção desfaz a transação).
+
+    Returns:
+        ``None`` se a ação não criou baralho; senão, se o subbaralho criado saiu.
+    """
     before, after = log["before_json"], log["after_json"]
     changed = tools._Fail("Algo dessa seleção mudou depois da ação; não é seguro desfazer.", "conflict")  # noqa: SLF001
     cards = _snapshot(cur, "anki_cards", _CARD_COLUMNS, "note_id", note_ids)
@@ -817,9 +1211,14 @@ def _revert(cur: Any, log: Mapping[str, Any], note_ids: list[int]) -> None:
     cur.execute("UPDATE anki_cards SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY(%s)", (after["created"],))
     _write(cur, "anki_notes", before["notes"])
     _rederive(cur, [int(i) for i, v in before["notes"].items() if {"fields", "notetype_id", "deleted_at"} & set(v)])
+    removed = _remove_subdeck(cur, log) if after.get("created_deck") else None
+    if removed is not None:  # guardado para a repetição do pedido responder a mesma coisa
+        cur.execute("UPDATE anki_note_revisions SET after_json = after_json || %s WHERE id = %s",
+                    (psycopg2.extras.Json({"deck_removed": removed}), log["id"]))
     if structure_undo._orphans(cur) - orphans:  # noqa: SLF001
         raise tools._Fail("Há um baralho apagado no caminho; desfaça a exclusão dele antes.", "conflict")  # noqa: SLF001
     cur.execute("UPDATE anki_note_revisions SET status = 'reverted', reverted_at = NOW() WHERE id = %s", (log["id"],))
+    return removed
 
 
 def _rederive(cur: Any, note_ids: list[int]) -> None:

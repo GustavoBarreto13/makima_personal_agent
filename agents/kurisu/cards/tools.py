@@ -751,6 +751,8 @@ def delete_deck(deck_id: int) -> dict:
 
     try:
         with _cursor() as cur:
+            # Esperar aqui, antes de listar os filhos: a lista abaixo já enxerga o subbaralho criado nesse meio tempo.
+            filtered._lock_all_decks(cur)  # noqa: SLF001
             cur.execute("SELECT name, is_filtered FROM anki_decks WHERE id = %s AND deleted_at IS NULL", (deck_id,))
             row = cur.fetchone()
             if row and row["is_filtered"]:
