@@ -31,3 +31,6 @@ docker run --rm --network host -e SESSION_COOKIE="<valor>" -v "$PWD:/fx:ro" -v "
 
 **Conferência da tela nova:** `conferir.cjs` checa abas cortadas, toque de 44 px, Desfazer da propriedade depois do F5 e erro da IA.
 Com uma pasta de saída, refaz as 13 capturas de `depois/`. Roda como o `capturar.cjs`; sai com erro se algo falhar.
+
+**Paridade:** `paridade.cjs` confere as linhas da matriz que não têm teste automático (rotas, atalhos, cliques, cápsula, modelos, preferências).
+Roda como o `conferir.cjs`; aceita grupos (`node paridade.cjs rotas,cliques`). Cria notas e não apaga: derrube, suba e semeie depois.

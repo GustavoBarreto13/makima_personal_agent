@@ -2,14 +2,14 @@
 
 Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Capturas em [antes/](antes/). Caminhos sem prefixo são de `webapp/frontend/src/pages/kurisu/`; `design/…` e `pages/…` partem de `webapp/frontend/src/`.
 
-**Status:** `A migrar` = muda de lugar na 090 · `Manter` = não deve mudar, só conferir · `Lacuna` = já falta hoje (teste ou Desfazer), resolver na fase que tocar. Ao concluir, trocar por `Feito` + evidência.
+**Status:** `A migrar` = muda de lugar na 090 · `Manter` = não deve mudar, só conferir · `Lacuna` = já falta hoje (teste ou Desfazer), resolver na fase que tocar. Ao concluir, trocar por `Feito` + evidência. `OK` = conferido em 2026-12-23 sem mudança pedida (ou já migrado em fase anterior sem marca).
 
 ## 1. Shell, navegação e rotas
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
 | Início (tela): saudação, Continuar de onde parou (cursor no fim), Fixadas, Recentes, Ver todas, vazio "Primeira nota" | screens/Home.tsx | Menu do cabeçalho Kurisu → Início | KurisuShell.test | Feito (F2): menu Kurisu |
-| Início: botões Nova nota, Novo desenho, Nota de código, Perguntar às notas, Nota de hoje | screens/Home.tsx | Mantidos no Início | AiDialogs.test (perguntar); demais sem teste | A migrar |
+| Início: botões Nova nota, Novo desenho, Nota de código, Perguntar às notas, Nota de hoje | screens/Home.tsx | Mantidos no Início | AiDialogs.test (perguntar); demais sem teste | OK: os 5 botões no navegador (`fixture/paridade.cjs` inicio); AiDialogs.test (perguntar) |
 | Hoje / nota do dia (cria se não existir), atalho g d | KurisuShell (openDaily) | Menu do cabeçalho Kurisu | sem teste | Feito (F2): menu Kurisu e menu Criar |
 | Notas (todas), atalho g o, contador | SideNav | Arquivos + menu do cabeçalho (Todas) | KurisuShell.test | Feito (F2): menu Kurisu → lista na Busca |
 | Fixadas | SideNav, filtro #notas/fixadas | Favoritos na árvore + filtro Fixadas | KurisuShell.test, routes.test | Feito (F2): Favoritos + menu Kurisu |
@@ -22,12 +22,12 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Troca de agente, voltar à Makima, arte da página, sino de avisos | AppShell | Preservar AppShell | ui.test (DS) | Feito (F2): menu Kurisu |
 | Preferências (?): aparência, meta do dia, lista com prévia/títulos, Sincronização… | KurisuShell (preferences) | Preservar; mesmos valores do Aa | Appearance.test | Feito (F2): menu Kurisu; tecla ? mantida |
 | Paleta Ctrl+K: nova nota, desenho, código, hoje, modelo, abrir, lixeira, sincronizar, grafo, estatísticas, 3 espaços, lista títulos/prévia, todas as notas | KurisuShell (commands) | Preservar todos os ids | sem teste | Feito (F2): ids mantidos + kurisu.undo e kurisu.side |
-| Paleta Ctrl+K: novo card, buscar cards, modelos, estatísticas, verificar coleção, propostas | KurisuShell (commands) | Preservar | cards/*.test | A migrar |
-| Abrir nota Ctrl+O (setas, Enter) | Dialogs.QuickSwitcher | Preservar; abre em aba | sem teste | A migrar |
-| Atalhos do app: / foca busca, ? preferências, Ctrl+Z desfaz último aviso, Esc fecha gaveta | design/ui/shell.tsx | Preservar (conferir conflito com editor) | ui.test (DS) | A migrar |
-| Links #nota/<id>, /kurisu/nota/<id>, notas/pasta\|tag\|raiz\|sem-tag\|fixadas, grafo/<id>, grafo/tag/<t>, cards/* | lib/routes.ts | Mesmas rotas; rota define a aba ativa | routes.test | Manter |
+| Paleta Ctrl+K: novo card, buscar cards, modelos, estatísticas, verificar coleção, propostas | KurisuShell (commands) | Preservar | cards/*.test | OK: os 6 comandos levam à tela certa (`fixture/paridade.cjs` paleta) |
+| Abrir nota Ctrl+O (setas, Enter) | Dialogs.QuickSwitcher | Preservar; abre em aba | sem teste | OK: com o foco no texto, setas e Enter abrem em aba (`fixture/paridade.cjs` seletor) |
+| Atalhos do app: / foca busca, ? preferências, Ctrl+Z desfaz último aviso, Esc fecha gaveta | design/ui/shell.tsx | Preservar (conferir conflito com editor) | ui.test (DS) | OK: /, ?, Ctrl+Z (aviso x texto) e Esc na gaveta (`fixture/paridade.cjs` atalhos) |
+| Links #nota/<id>, /kurisu/nota/<id>, notas/pasta\|tag\|raiz\|sem-tag\|fixadas, grafo/<id>, grafo/tag/<t>, cards/* | lib/routes.ts | Mesmas rotas; rota define a aba ativa | routes.test | OK: routes.test; 13 endereços no navegador (`fixture/paridade.cjs` rotas), aba ativa pela rota |
 | Voltar / Avançar do navegador | useShellRoute | + botões na barra da nota | sem teste | Feito (F3): botões na barra; no celular, em Mais |
-| Recarga mantém tela, filtro e nota pela URL; filtro sobrevive ao abrir nota | KurisuShell (adopt) | + abas na sessão por conta e espaço | routes.test | A migrar |
+| Recarga mantém tela, filtro e nota pela URL; filtro sobrevive ao abrir nota | KurisuShell (adopt) | + abas na sessão por conta e espaço | routes.test | OK: F5 mantém abas, nota ativa e filtro da URL (`fixture/paridade.cjs` recarga); tabs.test (conta, espaço, logout) |
 
 ## 2. Pastas e tags
 
@@ -74,7 +74,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Mais: Abrir o código no editor (nota de código) | NoteWorkspace (menuItems) | Mais | sem teste | Feito (F3) |
 | Mais: IA resumir, sugerir links, tags, tarefas, flashcards | NoteWorkspace, AiDialog, SuggestCardsDialog | Painel Kurisu + Mais | AiDialogs.test | Feito (F6): painel Kurisu e Mais; aceite com Desfazer |
 | Mais: Ver no grafo; Ligar a um item (some se já ligada) | NoteWorkspace | Painel Conexões + Mais | EntityBar.test | Feito (F3) em Mais |
-| Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Desfazer feito (F2); menu Mais continua para a F3 |
+| Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Feito (F2): Mais e árvore; mover e Desfazer pelo Mais (`fixture/paridade.cjs` mover) |
 | Mais: Salvar como modelo | NoteWorkspace | Mais | sem teste; sem Desfazer (lacuna) | Feito (F6): com Desfazer |
 | Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | Feito (F3) em Mais; Desfazer (F6); restaurar e desfazer no navegador (F7) |
 | Mais: Mandar para a lixeira (confirma + Desfazer) | NoteWorkspace | Mais + menu do arquivo | sem teste | Feito (F3): fecha a aba e vai para a vizinha |
@@ -101,24 +101,24 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Ctrl+B negrito, Ctrl+I itálico, Ctrl+E código, Ctrl+Shift+H marca-texto, Ctrl+Shift+K link, Ctrl+Shift+L repetir cor | design/ui/note-editor/editor.ts | Inalterado | note-editor.test | Manter |
-| Ctrl+Alt+1/2/3 título; Ctrl+Enter marca tarefa; Tab/Shift+Tab aninha lista | editor.ts | Inalterado | note-editor.test | Manter |
-| Atalhos padrão do CodeMirror e desfazer/refazer (histórico por nota) | editor.ts | Um EditorState por aba | note-editor.test | A migrar |
-| Menu ao selecionar (mouse): B, I, marca, código, link, última cor, paleta; Esc | note-editor/index.tsx | Inalterado | note-editor.test | Manter |
-| Cápsula de formatação recolhível: +título, lista, tarefa, citação, cores de texto e fundo | FormatBar (.kr-capsule) | Preservar acesso (não está no protótipo) | note-editor.test | A migrar |
-| Toque para escrever no celular (rolar não abre teclado; toque em link não edita) | index.tsx | Inalterado | note-editor.test | Manter |
+| Ctrl+B negrito, Ctrl+I itálico, Ctrl+E código, Ctrl+Shift+H marca-texto, Ctrl+Shift+K link, Ctrl+Shift+L repetir cor | design/ui/note-editor/editor.ts | Inalterado | note-editor.test | OK: as 6 teclas no navegador (`fixture/paridade.cjs` teclas) |
+| Ctrl+Alt+1/2/3 título; Ctrl+Enter marca tarefa; Tab/Shift+Tab aninha lista | editor.ts | Inalterado | note-editor.test | OK: título, tarefa, Tab e Shift+Tab (`fixture/paridade.cjs` teclas) |
+| Atalhos padrão do CodeMirror e desfazer/refazer (histórico por nota) | editor.ts | Um EditorState por aba | note-editor.test | OK: KurisuTabs.test (histórico por aba), note-editor.test; desfazer, refazer e Alt+↑ (`fixture/paridade.cjs` teclas) |
+| Menu ao selecionar (mouse): B, I, marca, código, link, última cor, paleta; Esc | note-editor/index.tsx | Inalterado | note-editor.test | OK: note-editor.test (abre, age na seleção, paleta, Esc) |
+| Cápsula de formatação recolhível: +título, lista, tarefa, citação, cores de texto e fundo | FormatBar (.kr-capsule) | Preservar acesso (não está no protótipo) | note-editor.test | OK: +título, lista, tarefa, citação e cor, em 1200 e 390 px; continua aberta após F5 (`fixture/paridade.cjs` capsula) |
+| Toque para escrever no celular (rolar não abre teclado; toque em link não edita) | index.tsx | Inalterado | note-editor.test | OK: note-editor.test (4 casos de toque) |
 | "/" blocos: títulos, listas, tarefa, citação, callout, tabela, divisor, código por linguagem, Mermaid, fórmula, marca-texto, data | completions.ts | Inalterado | completions.test | Feito (F7): conferido no navegador |
 | "/modelo" e "/agente item" (chips de outros agentes) | completions.ts | Inalterado | completions.test | Feito (F7): conferido no navegador (/modelo) |
-| "[[nota", "[[nota#seção", "[[..\|apelido", Criar nota; "@pessoa" (Komi); "#tag" | completions.ts | Inalterado | completions.test | Manter |
-| Ctrl+clique: wikilink (cria se não existe), link http, @pessoa, chip de item, embed de nota; clique em #tag filtra | livePreview.ts, NoteWorkspace (preview) | Abre em aba; tag abre modo Tags | links.test | A migrar |
+| "[[nota", "[[nota#seção", "[[..\|apelido", Criar nota; "@pessoa" (Komi); "#tag" | completions.ts | Inalterado | completions.test | OK: completions.test; completions.ts sem mudança na 090 |
+| Ctrl+clique: wikilink (cria se não existe), link http, @pessoa, chip de item, embed de nota; clique em #tag filtra | livePreview.ts, NoteWorkspace (preview) | Abre em aba; tag abre modo Tags | links.test | OK: wikilink (existente e novo), http, @pessoa, chip, nota embutida e #tag (`fixture/paridade.cjs` cliques) |
 | Checkbox clicável; callouts; tabelas; cores; frontmatter cru | livePreview.ts | Propriedades acima do texto; YAML pelo botão de fonte | KurisuProperties.test, note-editor.test | Feito (F5) |
-| Colar URL sobre seleção vira link; colar código vira bloco (aviso com Desfazer) | editor.ts, codeBlock.ts | Inalterado | codeBlock.test | Manter |
+| Colar URL sobre seleção vira link; colar código vira bloco (aviso com Desfazer) | editor.ts, codeBlock.ts | Inalterado | codeBlock.test | OK: codeBlock.test (código); URL sobre seleção no navegador (`fixture/paridade.cjs` teclas) |
 | Colar/arrastar imagem e PDF, deduplicação e erros; abrir anexo | editor.ts, lib/attachments | Inalterado | attachments.test | Feito (F7): entra na nota e no ponto de origem (note-editor.test); navegador com envio simulado |
-| Tipografia esperta (aspas, —, …, →; Ctrl+Z desfaz a troca; desligável) | smartTypography.ts | Inalterado | smartTypography.test | Manter |
+| Tipografia esperta (aspas, —, …, →; Ctrl+Z desfaz a troca; desligável) | smartTypography.ts | Inalterado | smartTypography.test | OK: smartTypography.test; smartTypography.ts sem mudança na 090 |
 | Bloco de código: linguagem (busca), título, copiar, numeração, destaque, recolher, ampliar; Tab/Shift+Tab/Enter/Ctrl+/ | codeBlock.ts | Inalterado (cores novas) | codeBlock.test, codeFence.test | Feito (F7): todas as funções no navegador; Tab/Enter sem misturar recuo (note-editor.test) |
 | Editor de código ampliado (Ctrl+F, Ctrl+Enter salva, cancelar) | CodeEditor.tsx | Inalterado | sem teste direto | Feito (F7): salva na nota de origem, avisa se o bloco sumiu (note-editor.test, codeBlock.test) |
 | Mermaid e fórmulas KaTeX; clique edita o fonte | richRender.ts, mathDeco.ts | Inalterado | mathDeco.test | Feito (F7): conferido no navegador |
-| Cartões dos agentes: arrastar, ↑ ↓, Editar em modal | blockCards.ts, CardDialog | Inalterado | blockCards.test, noteBlocks.test | Manter |
+| Cartões dos agentes: arrastar, ↑ ↓, Editar em modal | blockCards.ts, CardDialog | Inalterado | blockCards.test, noteBlocks.test | OK: blockCards.test, noteBlocks.test; blockCards.ts sem mudança. O gesto de arrastar em si não foi repetido aqui |
 | Desenho Excalidraw: ferramentas, texto, zoom, desfazer, tela cheia, formato do plugin, montagem sob demanda | DrawingEditor, ExcalidrawCanvas, lib/excalidrawMd | Dentro da aba | DrawingEditor.test, excalidrawMd.test | Feito (F7): antigo e novo, histórico e zoom entre abas, cena comparada (DrawingEditor.test, excalidrawMd.test) |
 
 ## 7. Telas e proteção
@@ -126,24 +126,24 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
 | Lixeira: Restaurar, Excluir de vez (confirma, sem volta) | screens/Trash.tsx | Inalterada | sem teste | Feito (F7): restaurar conferido no navegador |
-| Modelos: Nova nota a partir de modelo | Dialogs.TemplatePicker | Menu do cabeçalho + paleta | completions.test (/modelo) | A migrar |
-| Grafo: modos, saltos, busca, filtros, sliders, tela cheia, zoom, detalhes | screens/Graph.tsx, StarMap.tsx | Inalterado | Screens.test, graphLayout.test | Manter |
-| Estatísticas do ano | screens/Stats.tsx | Inalterada | Screens.test | Manter |
-| Sincronização Obsidian: conectar, sincronizar, prévia, pendentes, atividade, desfazer mescla, desligar | SyncDialog, lib/sync | Inalterada | SyncDialog.test, sync.test | Manter |
+| Modelos: Nova nota a partir de modelo | Dialogs.TemplatePicker | Menu do cabeçalho + paleta | completions.test (/modelo) | OK: pela paleta e pelo menu Kurisu (`fixture/paridade.cjs` modelos) |
+| Grafo: modos, saltos, busca, filtros, sliders, tela cheia, zoom, detalhes | screens/Graph.tsx, StarMap.tsx | Inalterado | Screens.test, graphLayout.test | OK: Screens.test, graphLayout.test; tela sem mudança; abre no navegador (`fixture/paridade.cjs` telas). Limite antigo: a tag pai não junta as subtags no grafo |
+| Estatísticas do ano | screens/Stats.tsx | Inalterada | Screens.test | OK: Screens.test; abre no navegador (`fixture/paridade.cjs` telas) |
+| Sincronização Obsidian: conectar, sincronizar, prévia, pendentes, atividade, desfazer mescla, desligar | SyncDialog, lib/sync | Inalterada | SyncDialog.test, sync.test | OK em parte: SyncDialog.test, sync.test; código sem mudança; diálogo abre (`fixture/paridade.cjs` telas). Não verificável aqui: conectar, prévia e desligar contra um repositório real |
 | Fila offline: gravação "Salvo no aparelho" e recarga ao sincronizar | lib/saver, lib/offlineWrites | Preservar por ID | saver.test | Feito (F3); F7: rede cortada no navegador, duas notas, sem conflito na volta |
-| Migração de preferências (PREFS_VERSION 3) | context.ts | Versão 4, entrelinha 1,5, letra lisa só para perfil novo | Appearance.test | A migrar |
+| Migração de preferências (PREFS_VERSION 3) | context.ts | Versão 4, entrelinha 1,5, letra lisa só para perfil novo | Appearance.test | OK: Appearance.test; perfil novo lisa e 1,5, perfil antigo mantém as escolhas e vira v4 (`fixture/paridade.cjs` prefs) |
 
 ## 8. Componentes compartilhados com outros agentes (não mudar contrato nem aparência)
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| SessionTextField (NoteEditor em sessões) | Frieren, Akane, Marin, Mai: LogForm/SessionEditor/LogWatchModal | Sem estilo novo do Caderno | telas de cada agente | A migrar |
-| ItemNoteField → SectionEditor (resenha/nota do item, cópia em conflito) | BookDetail, MovieDetail, AnimeDetail, mai DetailScreen, futaba GameDetail | Idem | EntityBar.test, itemNoteSync.test | Manter |
-| FullNoteField → FullNoteEditor, OpenInNotebookButton | komi NotesTab | Idem; link abre aba no Caderno | sem teste | Manter |
-| ItemMentions "Citado em notas" (vai a /kurisu/nota/<id>) | páginas de item | Idem | EntityBar.test | Manter |
-| CodeEditor | cards/ModelEditor | Idem | cards/models.test | Manter |
-| design/ui/note-editor (commands, editor) usado pelo laboratório | pages/design/views/LabNotebook | API compatível | note-editor.test | Manter |
-| Atalho para "Começar leve" (/kurisu/cards/leve) | pages/makima/screens/Today | Rota preservada | routes.test | Manter |
+| SessionTextField (NoteEditor em sessões) | Frieren, Akane, Marin, Mai: LogForm/SessionEditor/LogWatchModal | Sem estilo novo do Caderno | telas de cada agente | OK: telas dos agentes (Vitest); antes × depois em 1200 e 390 px, mesma altura e texto. Única diferença: botão de linguagem do código passou a 44 px no toque |
+| ItemNoteField → SectionEditor (resenha/nota do item, cópia em conflito) | BookDetail, MovieDetail, AnimeDetail, mai DetailScreen, futaba GameDetail | Idem | EntityBar.test, itemNoteSync.test | OK: ItemEditors.test, EntityBar.test, itemNoteSync.test; antes × depois igual, salvo o botão de 44 px acima |
+| FullNoteField → FullNoteEditor, OpenInNotebookButton | komi NotesTab | Idem; link abre aba no Caderno | sem teste | OK: ItemEditors.test; antes × depois igual, salvo o botão de 44 px; OpenInNotebookButton sem mudança |
+| ItemMentions "Citado em notas" (vai a /kurisu/nota/<id>) | páginas de item | Idem | EntityBar.test | OK: EntityBar.test; arquivo sem mudança e rota /kurisu/nota/<id> conferida (`fixture/paridade.cjs` rotas) |
+| CodeEditor | cards/ModelEditor | Idem | cards/models.test | OK: cards/models.test; antes × depois idêntico em 1200 e 390 px |
+| design/ui/note-editor (commands, editor) usado pelo laboratório | pages/design/views/LabNotebook | API compatível | note-editor.test | OK: note-editor.test, `tsc -b`; laboratório monta o editor (`fixture/paridade.cjs` laboratorio) |
+| Atalho para "Começar leve" (/kurisu/cards/leve) | pages/makima/screens/Today | Rota preservada | routes.test | OK: MakimaShell.test, routes.test; rota abre (`fixture/paridade.cjs` rotas) |
 
 ## Fase 3 — abas (decisões)
 
