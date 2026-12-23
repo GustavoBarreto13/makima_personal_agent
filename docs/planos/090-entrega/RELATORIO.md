@@ -93,6 +93,7 @@ Não conferi quais testes estão entre os pulados. O teste dos anexos é um dele
 
 - Cópia do seu acervo: 2.294 notas importadas, todas na árvore, e abrir não muda nenhuma.
 - Foi corrigida uma falha grave que só o acervo mostrou: nota com link vazio (`[[]]`) derrubava a tela do Caderno.
+- Link só com espaço (`[[ ]]`, `[ ](endereço)`) não derrubava a tela, mas sumia dela. Agora aparece como foi escrito.
 - Propriedades: cerca de 71 mil edições desfeitas byte a byte. Foi corrigido o Ctrl+Z da primeira propriedade em nota sem cabeçalho.
 - IA real: resumir, links, tags, tarefas, flashcards e consulta responderam certo; aceitar e desfazer o resumo devolveu a nota igual.
 
@@ -109,7 +110,9 @@ Não conferi quais testes estão entre os pulados. O teste dos anexos é um dele
 - Desfazer uma propriedade de um desenho zera o histórico interno do Excalidraw (o desenho fica igual).
 - O texto acima dos dados de um desenho não é editável na tela; um título `#` sozinho não aparece.
 - 67 notas do seu acervo têm YAML inválido (62 com `:` solto no valor, 5 com chave repetida). Elas abrem normalmente, mas as propriedades só podem ser editadas na fonte.
-- 55 notas têm quebras de linha do Windows. Ler não muda nada; ao editar e sincronizar uma delas, o Git mostra o arquivo inteiro como alterado, com o mesmo texto.
+- 55 notas do seu acervo têm quebras de linha do Windows (CRLF).
+  - **No Caderno:** a quebra original é mantida. Editar uma linha muda só ela, e o Desfazer devolve o texto byte a byte (editor, propriedades, desenho, código ampliado e fila offline).
+  - **No espelho com o Obsidian (pendente, backend):** a importação ainda troca CRLF por LF antes de a nota chegar ao Caderno. Por isso, ao editar e sincronizar uma delas, o Git continua mostrando o arquivo inteiro como alterado, com o mesmo texto. Detalhes em [pendencias.md](pendencias.md#quebras-de-linha-do-windows).
 - YAML quebrado na fonte não volta depois do F5; o navegador pede confirmação antes de sair.
 - Desfazer "ligar a um item" não retira o que a nota já tinha levado para o outro agente.
 - Links por caminho que já tenham quebrado ao mover pasta, antes desta correção, não se consertam sozinhos: aparecem como links sem nota.

@@ -116,7 +116,7 @@ const replaceAndContinue = (insert: string) => (view: EditorView, _c: Completion
  * - `inline`: insere no lugar da barra, no meio do texto (data, marca-texto).
  */
 // Definição de um comando disponível no menu `/`.
-interface Command {
+export interface Command {
   key: string; label: string; hint: string; icon: IconName; kind: 'prefix' | 'block' | 'inline'
   insert: () => string
   /** Quantos caracteres antes do fim do que foi inserido o cursor fica (ex.: dentro do bloco de código). */
@@ -359,7 +359,7 @@ function slashSource(data: CompletionData): CompletionSource {
           const text = await data.applyTemplate?.(t.id)
           if (text == null) return
           const end = Math.min(to, view.state.doc.length)
-          view.dispatch({ changes: { from, to: end, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.complete' })
+          view.dispatch({ changes: { from, to: end, insert: text }, selection: { anchor: from + view.state.toText(text).length }, userEvent: 'input.complete' })
         },
       }))
       return options.length ? { from: slash, options, filter: false } : null

@@ -427,8 +427,8 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
         if (TOKEN_URL.test(href)) return false // chips: tratados no passe de tokens
         const marks = node.node.getChildren('LinkMark')
         if (marks.length < 2) return
-        // Link sem texto (`[](endereço)`, `[[]]`): fica cru. O CodeMirror não aceita marca vazia, e escondê-lo o faria sumir.
-        if (['', '[]'].includes(state.sliceDoc(marks[0].to, marks[1].from))) return false
+        // Link sem texto (`[](endereço)`, `[ ](endereço)`, `[[]]`, `[[|]]`): fica cru. O CodeMirror não aceita marca vazia, e escondê-lo o faria sumir.
+        if (/^\[?[\s|]*\]?$/.test(state.sliceDoc(marks[0].to, marks[1].from))) return false
         deco.push(mark('nb-link', { 'data-href': href, title: 'Ctrl+clique para abrir' }).range(marks[0].to, marks[1].from))
         if (touches(from, to)) { for (const m of marks) syntax(m.from, m.to); if (url) syntax(url.from, url.to) } else { hide(marks[0].from, marks[0].to); hide(marks[1].from, to) }
         return false
@@ -575,8 +575,8 @@ function build(state: EditorState, opts: LivePreviewOptions): Built {
           const alias = g.wikiAlias?.trim() ? g.wikiAlias : undefined
           const shownFrom = alias === undefined ? from + 2 : to - 2 - alias.length
           const shownTo = alias === undefined && g.wikiAlias !== undefined ? to - 3 - g.wikiAlias.length : to - 2
-          // Sem nada para mostrar (`[[]]`), fica o texto cru: o CodeMirror não aceita marca vazia e derrubaria a tela.
-          if (shownTo > shownFrom) {
+          // Sem nada para mostrar (`[[]]`, `[[ ]]`), fica o texto cru: a marca vazia derrubaria a tela, e só um espaço faria o link sumir.
+          if (state.sliceDoc(shownFrom, Math.max(shownFrom, shownTo)).trim()) {
             hide(from, shownFrom)
             deco.push(mark(cls, attrs).range(shownFrom, shownTo))
             hide(shownTo, to)

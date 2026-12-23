@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import type { WriteResult } from '../../../lib/offlineWrites'
 import type { Note, SaveResult } from '../types'
+import { sha256Hex } from './hash'
 import { NoteSaver, STALE_BASE, type Outcome, type PropertyMark } from './saver'
 
 const note = (body: string, hash: string): Note => ({
@@ -84,6 +86,19 @@ describe('NoteSaver', () => {
     release()
     await Promise.all([first, last])
     expect(calls).toEqual(['b', 'd'])
+  })
+
+  it('nota CRLF: a fila offline e a cópia de conflito levam o texto com as mesmas quebras, e o hash é o dele', async () => {
+    const [one, two, three] = ['a', 'b', 'c'].map((t) => `# T\r\n${t}\r\n`)
+    const conflict = { queued: false, data: { status: 'conflict', copy: { id: 'c1' }, note: note('servidor\r\n', 'hs') } } as unknown as WriteResult<SaveResult>
+    const replies: WriteResult<SaveResult>[] = [{ queued: true }, conflict]
+    const calls: Array<{ text: string; base: string }> = []
+    const saver = new NoteSaver({ save: async (_id, text, base) => { calls.push({ text, base }); return replies.shift()! }, hash: sha256Hex, onOutcome: () => {} })
+    saver.open('n1', one, 'h0')
+    await saver.submit('n1', two)
+    await saver.submit('n1', three)
+    expect(calls).toEqual([{ text: two, base: 'h0' }, { text: three, base: createHash('sha256').update(two).digest('hex') }])
+    expect(saver.textOf('n1')).toBe('servidor\r\n')
   })
 
   it('gravação que foi para a fila offline prevê o hash e a próxima sai com ele', async () => {

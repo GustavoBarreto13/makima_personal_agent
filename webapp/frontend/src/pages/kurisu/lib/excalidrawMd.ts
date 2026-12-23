@@ -108,8 +108,8 @@ export function buildDrawing(data: DrawingData, title = '', base = '', embedded:
   if (own) return patchDrawing(base, json, texts, embedded)
   // Nota sem desenho ainda: o que já está escrito nela fica acima dos dados.
   const written = base.split(/^# Excalidraw Data[ \t]*\r?$/m)[0].trimEnd()
-  return [
-    ...(written ? [`${written}\n`] : [DRAWING_HEADER.trimEnd(), title ? `# ${title}\n` : '']),
+  const rest = [
+    ...(written ? ['\n'] : [DRAWING_HEADER.trimEnd(), title ? `# ${title}\n` : '']),
     '# Excalidraw Data\n',
     '## Text Elements',
     texts.length ? texts.join('\n') : '',
@@ -123,7 +123,11 @@ export function buildDrawing(data: DrawingData, title = '', base = '', embedded:
     '%%',
     '',
   ].join('\n')
+  return written + (eolOf(base) === '\n' ? rest : rest.replaceAll('\n', '\r\n'))
 }
+
+/** Quebra que os trechos novos usam: a que a nota já tem. */
+const eolOf = (md: string) => (md.includes('\r\n') ? '\r\n' : '\n')
 
 const embeddedSection = (embedded: Record<string, string>) => {
   const lines = Object.entries(embedded).map(([id, path]) => `${id}: [[${path}]]`)
@@ -132,7 +136,7 @@ const embeddedSection = (embedded: Record<string, string>) => {
 
 /** Troca, no texto da nota, só o JSON, a lista de textos e as imagens novas. */
 function patchDrawing(base: string, json: string, texts: string[], embedded: Record<string, string>): string {
-  const eol = base.includes('\r\n') ? '\r\n' : '\n'
+  const eol = eolOf(base)
   // Funções no lugar do texto novo: um `$` do desenho não pode ser lido como comando do replace.
   const at = drawingAt(base)
   const from = dataAt(base)

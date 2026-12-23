@@ -99,7 +99,8 @@ export function CodeEditor({ value, lang, onChange, onSubmit, readOnly, autoFocu
   // Texto trocado por fora (a nota foi recarregada): só mexe se for diferente do que o editor já tem.
   useEffect(() => {
     const view = viewRef.current
-    if (!view || view.state.doc.toString() === value) return
+    // Pelo documento: a quebra do Windows em `value` não conta como texto diferente.
+    if (!view || view.state.doc.eq(view.state.toText(value))) return
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
   }, [value])
 

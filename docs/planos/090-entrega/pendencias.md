@@ -126,3 +126,25 @@ responde que a IA está indisponível. A API de teste da porta 8097 nunca recebe
 
 **Limites:** uma amostra por ação mostra que funciona, não mede qualidade. O serviço de embeddings não estava no ar: a consulta usou só a
 busca por texto. Só o resumo foi aceito e desfeito com resposta real.
+
+## Quebras de linha do Windows
+
+Conferido em 2026-12-23, com notas fictícias (YML-04).
+
+**Frontend: corrigido.** O editor já guardava o CRLF; o que falhava estava em volta dele. Os testes repetem cada gesto em LF e em CRLF e
+exigem o mesmo texto, só com a outra quebra, e o Desfazer byte a byte (`lineEnding.test.ts`).
+
+| Onde | O que acontecia |
+|---|---|
+| Link em várias linhas, modelo com CRLF | Erro do editor quando o trecho ia até o fim da nota, ou seleção no lugar errado. O modelo com CRLF falhava também em nota LF |
+| "Desfazer" do código colado | Não fazia nada em nota CRLF |
+| Primeiro desenho numa nota CRLF | A nota ficava com as duas quebras misturadas |
+| Editor de código ampliado | Código com CR contava como editado só de abrir |
+| Nota com as duas quebras | Digitar no fim de uma linha deixava um CR no meio dela; salvar um código ou cartão trocava a quebra das linhas não editadas |
+
+Hash, conflito e fila offline já usavam o texto exato; ganharam teste com CRLF. Em nota mista, uma linha nova pode sair em LF; as outras
+não mudam.
+
+**Espelho: pendente (backend).** `_text()`, em `agents/kurisu/notes/git_sync.py`, troca CRLF por LF e tira o BOM ao importar. É daí que vem o
+arquivo inteiro alterado no Git, e não do editor. Notas já importadas estão em LF no banco, então a correção precisa cobrir também essas.
+As funções que reescrevem seções no servidor (`sections.py`) juntam linhas com LF e precisam ser conferidas junto.

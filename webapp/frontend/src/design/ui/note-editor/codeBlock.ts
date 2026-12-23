@@ -13,6 +13,7 @@ import { EditorSelection, EditorState, Facet, Prec, StateEffect, StateField, typ
 import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
 import { CODE_LANGUAGES, canonicalLang, detectCode, formatFenceInfo, isHighlighted, languageLabel, parseFenceInfo, type FenceInfo } from './codeFence'
 import { domIcon } from './domIcon'
+import { replaceLines } from './lineEnding'
 import { renderMermaid } from './richRender'
 
 // ── opções (a tela liga o que depende dela) ────────────────────────────────────────────────────────────────────
@@ -81,7 +82,7 @@ export function measureFence(state: EditorState, from: number, to: number): Fenc
   const doc = state.doc
   const first = doc.lineAt(from)
   const last = doc.lineAt(to)
-  const m = OPEN_RE.exec(first.text)
+  const m = OPEN_RE.exec(first.text.replace(/\r$/, ''))
   if (!m) return null
   const closes = last.number > first.number && CLOSE_RE.test(last.text)
   const infoText = m[3]
@@ -102,7 +103,7 @@ export function measureFence(state: EditorState, from: number, to: number): Fenc
 // Extrai apenas o conteúdo de código interno do bloco cercado.
 export function fenceCode(state: EditorState, f: Fence): string {
   const lines: string[] = []
-  for (let n = f.openLine + 1; n <= f.bodyLast; n++) lines.push(state.doc.line(n).text)
+  for (let n = f.openLine + 1; n <= f.bodyLast; n++) lines.push(state.doc.line(n).text.replace(/\r$/, ''))
   return lines.join('\n')
 }
 
@@ -110,7 +111,7 @@ export function fenceCode(state: EditorState, f: Fence): string {
 // Atualiza somente a info-string na linha de abertura do bloco.
 export function setFenceInfo(view: EditorView, f: Fence, next: FenceInfo) {
   const text = formatFenceInfo(next)
-  view.dispatch({ changes: { from: f.infoFrom, to: view.state.doc.lineAt(f.from).to, insert: text }, userEvent: 'input.code-info' })
+  view.dispatch({ changes: { from: f.infoFrom, to: f.infoFrom + f.infoText.length, insert: text }, userEvent: 'input.code-info' })
 }
 
 /** Troca o código do bloco por `code` (volta do editor em tela cheia). `false` se o bloco não está mais lá. */
@@ -135,7 +136,7 @@ export function fenceCodeSpec(state: EditorState, from: number, code: string): T
   if (extra) changes.push({ from: f.infoFrom, insert: extra })
   // Bloco vazio: o código novo entra numa linha própria antes da cerca de fechamento (ou no fim da nota).
   if (f.openLine + 1 > f.bodyLast) changes.push({ from: open.to, insert: `\n${code}` })
-  else changes.push({ from: doc.line(f.openLine + 1).from, to: doc.line(f.bodyLast).to, insert: code })
+  else changes.push(...replaceLines(doc, doc.line(f.openLine + 1).from, doc.line(f.bodyLast).to, code))
   if (extra && f.closes) changes.push({ from: doc.line(f.closeLine).text.trimEnd().length + doc.line(f.closeLine).from, insert: extra })
   return { changes, userEvent: 'input.code-edit' }
 }
@@ -578,7 +579,7 @@ export function pasteAsCodeBlock(view: EditorView, text: string, notify?: (messa
   view.dispatch({ changes: { from: sel.head, insert }, selection: { anchor: sel.head + insert.length }, userEvent: 'input.paste', scrollIntoView: true })
   notify?.(`Colado como bloco de código (${languageLabel(found.lang)}).`, () => {
     // Só desfaz se o bloco continua exatamente como foi inserido (a pessoa pode ter editado depois).
-    if (view.state.sliceDoc(sel.head, sel.head + insert.length) !== insert) return
+    if (view.state.doc.sliceString(sel.head, sel.head + insert.length) !== insert) return
     view.dispatch({ changes: { from: sel.head, to: sel.head + insert.length, insert: text }, userEvent: 'input.paste' })
   })
   return true

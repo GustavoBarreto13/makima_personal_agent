@@ -5,6 +5,7 @@
 
 import { EditorState, StateField, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { replaceLines } from './lineEnding'
 import {
   CARD_TITLES, cardSummary, findCards, nearestDropLine, planMove, renderCard, stepDropLine, type CardKey, type CardSpan,
 } from '../../core/noteBlocks'
@@ -316,6 +317,6 @@ export function blockCards(opts: BlockCardsOptions): Extension {
 export function replaceCardContent(view: EditorView, key: CardKey, content: string): boolean {
   const card = findCards(view.state.doc.toString()).find((c) => c.key === key)
   if (!card) return false
-  view.dispatch({ changes: { from: card.from, to: card.to, insert: renderCard(key, content) }, userEvent: 'input.card' })
+  view.dispatch({ changes: replaceLines(view.state.doc, card.from, card.to, renderCard(key, content)), userEvent: 'input.card' })
   return true
 }

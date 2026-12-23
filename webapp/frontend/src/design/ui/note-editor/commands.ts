@@ -20,7 +20,8 @@ export function toggleWrap(view: EditorView, open: string, close = open): boolea
         range: EditorSelection.range(range.from - open.length, range.to - open.length),
       }
     }
-    const text = state.sliceDoc(range.from, range.to)
+    // Do documento, e não `sliceDoc`: aqui cada quebra vale uma posição, também em nota CRLF.
+    const text = state.doc.sliceString(range.from, range.to)
     if (text.length >= open.length + close.length && text.startsWith(open) && text.endsWith(close)) {
       const inner = text.slice(open.length, text.length - close.length)
       return { changes: { from: range.from, to: range.to, insert: inner }, range: EditorSelection.range(range.from, range.from + inner.length) }
@@ -113,7 +114,8 @@ export function nestList(view: EditorView, dir: 1 | -1): boolean {
 export function insertLink(view: EditorView, url = 'https://'): boolean {
   const { state } = view
   const tr = state.changeByRange((range) => {
-    const text = state.sliceDoc(range.from, range.to)
+    // Do documento, e não `sliceDoc`: aqui cada quebra vale uma posição, também em nota CRLF.
+    const text = state.doc.sliceString(range.from, range.to)
     const insert = `[${text}](${url})`
     if (range.empty) return { changes: { from: range.from, insert }, range: EditorSelection.cursor(range.from + 1) }
     const urlFrom = range.from + text.length + 3

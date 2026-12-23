@@ -3,9 +3,10 @@
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { Compartment, EditorState, Prec, StateEffect, StateField, Text, Transaction, type Extension, type TransactionSpec } from '@codemirror/state'
+import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
 import { landingField } from './landing'
+import { lineEnding } from './lineEnding'
 import { insertLink, nestList, pasteUrlAsLink, repeatLastColor, setHeading, toggleWrap } from './commands'
 import { blockCards, type BlockCardsOptions } from './blockCards'
 import { toast } from '../../headless/toast'
@@ -26,30 +27,6 @@ export interface EditorSetup { extensions: Extension; start?: (state: EditorStat
 
 /** Edição feita por um painel da tela, não pela digitação no texto: não conta como atividade do cursor. */
 export const PANEL_EDIT = 'input.properties'
-
-/**
- * Quebra de linha do texto. Sem isto, abrir um arquivo do Windows (CRLF) e sair já o reescreveria inteiro. Num arquivo
- * misto vale LF, e cada CR fica guardado na própria linha.
- */
-function lineEnding(doc: string): Extension {
-  if (!doc.includes('\r')) return []
-  if (/(^|[^\r])\n|\r(?!\n)/.test(doc)) return EditorState.lineSeparator.of('\n')
-  return [
-    EditorState.lineSeparator.of('\r\n'),
-    // Colar e os comandos do editor inserem `\n`; sem a divisão, a quebra viraria um caractere no meio da linha.
-    EditorState.transactionFilter.of((tr) => {
-      const changes: { from: number; to: number; insert: Text }[] = []
-      let split = false
-      tr.changes.iterChanges((from, to, _a, _b, text) => {
-        const lines = text.toJSON().flatMap((l) => l.split('\n'))
-        if (lines.length !== text.lines) split = true
-        changes.push({ from, to, insert: Text.of(lines) })
-      })
-      if (!split) return tr
-      return { changes, selection: tr.selection, effects: tr.effects, scrollIntoView: tr.scrollIntoView, userEvent: tr.annotation(Transaction.userEvent) }
-    }),
-  ]
-}
 
 export interface EditorActivity { kind: 'edit' | 'move' | 'blur'; line: string }
 

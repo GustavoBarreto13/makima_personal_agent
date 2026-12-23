@@ -445,7 +445,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       try {
         let text = (await kurisuApi.renderTemplate(id, noteRef.current?.title ?? '')).text
         // A nota já tem título: o `# …` do modelo não vira um segundo título.
-        if (/^#\s/m.test(textNow() ?? '')) text = text.replace(/^#\s.*\n+/, '')
+        if (/^#\s/m.test(textNow() ?? '')) text = text.replace(/^#\s.*\n(?:\r?\n)*/, '')
         return text
       } catch {
         toast('Não foi possível inserir o modelo.', { tone: 'error' })

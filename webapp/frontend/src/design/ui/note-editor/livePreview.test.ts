@@ -22,7 +22,7 @@ describe('marcação sem conteúdo', () => {
     for (const anchor of [0, doc.indexOf(trecho) + 1, doc.length]) expect(make(anchor).sliceDoc()).toBe(doc)
   })
 
-  it.each([['[[Nota|]]', 'Nota'], ['[[Nota#Parte|]]', 'Nota#Parte'], ['[[Nota|apelido]]', 'apelido'], ['[[Nota]]', 'Nota'], ['[[]]', '[[]]'], ['[](https://exemplo.invalid)', '[](https://exemplo.invalid)']])('%s aparece como %s', (trecho, visivel) => {
+  it.each([['[[Nota|]]', 'Nota'], ['[[Nota#Parte|]]', 'Nota#Parte'], ['[[Nota|apelido]]', 'apelido'], ['[[Nota]]', 'Nota'], ['[[]]', '[[]]'], ['[[ ]]', '[[ ]]'], ['[[ |]]', '[[ |]]'], ['[[|]]', '[[|]]'], ['[ ](https://exemplo.invalid)', '[ ](https://exemplo.invalid)'], ['[](https://exemplo.invalid)', '[](https://exemplo.invalid)']])('%s aparece como %s', (trecho, visivel) => {
     const view = new EditorView({ state: EditorState.create({ doc: `texto\n\n${trecho}`, extensions: [markdown({ base: markdownLanguage }), livePreview(opts)] }) })
     expect(view.contentDOM.lastElementChild?.textContent).toBe(visivel)
     view.destroy()

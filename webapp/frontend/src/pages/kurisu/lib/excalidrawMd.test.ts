@@ -127,6 +127,15 @@ describe('gravar por cima do que já existia', () => {
     expect(out.startsWith('---\ntipo: desenho\n---\n# Meu\n\nanotação\n\n# Excalidraw Data')).toBe(true)
   })
 
+  it('nota CRLF que ainda não tinha desenho continua toda em CRLF', () => {
+    const base = '---\ntipo: desenho\n---\n# Meu\n\nanotação\n'
+    const scene = { ...emptyDrawing(), elements: [{ id: 't', type: 'text', text: 'Oi' }, { id: 'i', type: 'image', fileId: 'f' }] }
+    const images = { f: 'anexos/x.png' }
+    const out = buildDrawing(scene, '', base.replaceAll('\n', '\r\n'), images)
+    expect(out).toBe(buildDrawing(scene, '', base, images).replaceAll('\n', '\r\n'))
+    expect(parseDrawing(out)!.elements).toHaveLength(2)
+  })
+
   describe('desenho compactado pelo plugin', () => {
     const scene = { type: 'excalidraw', version: 2, source: 'https://github.com/zsviczian/obsidian-excalidraw-plugin', extra: { a: 1 },
       elements: Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, type: i ? 'rectangle' : 'text', text: 'Olá, ação 🎨', x: i * 1.5, customData: { nivel: i } })), appState: { theme: 'light', gridSize: 20 }, files: {} }
