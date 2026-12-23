@@ -27,6 +27,10 @@
 .kr-x-modes button:hover { background: var(--ds-card-2); color: var(--ds-ink-1); }
 .kr-x-modes button[aria-selected="true"] { background: color-mix(in oklab, var(--ds-note-cyan) 16%, transparent); color: var(--ds-note-cyan); font-weight: 600; }
 
+.kr-x-cards { flex: none; padding: 0 8px 6px; border-bottom: 1px solid var(--ds-line); }
+.kr-x-cards .kr-x-name { color: var(--ds-ink-1); font-weight: 600; }
+.kr-x-cards svg:first-child { color: var(--ds-note-cyan); }
+
 /* os três modos ficam empilhados: esconder por visibility guarda a rolagem de cada um */
 .kr-x-panes { position: relative; flex: 1; min-height: 0; }
 .kr-x-pane { position: absolute; inset: 0; display: flex; flex-direction: column; visibility: hidden; }

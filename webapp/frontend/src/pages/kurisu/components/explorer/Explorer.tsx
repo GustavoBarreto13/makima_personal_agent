@@ -268,6 +268,12 @@ export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
             </button>
           ))}
         </div>
+        <div className="kr-x-cards" inert={menuOpen}>
+          <button type="button" className="ds-nav-item kr-x-nav" aria-current={k.route.view === 'cards' && !k.route.review ? 'page' : undefined}
+            onClick={() => { k.goto('cards'); side.closeDrawer() }}>
+            <Icon name="cards" size={16} /><span className="kr-x-name">Flashcards</span><Icon name="right" size={14} />
+          </button>
+        </div>
         {tree && k.treeFailed && (
           <p className="kr-x-stale" role="status">Sem conexão: mostrando a última lista. <button type="button" onClick={k.retryTree}>Tentar de novo</button></p>
         )}

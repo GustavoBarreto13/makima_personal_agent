@@ -5,7 +5,7 @@
 
 import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
@@ -246,8 +246,13 @@ describe('Flashcards no shell do Caderno', () => {
     const decks = vi.spyOn(cardsApi, 'decks').mockResolvedValue({ decks: [] })
     const recovery = vi.spyOn(cardsApi, 'recovery').mockResolvedValue({ has_backlog: false, options: [] })
     try {
-      const user = open('#cards')
+      const user = open('#notas')
+      const explorer = await screen.findByRole('complementary', { name: 'Explorador do Caderno' })
+      const cards = within(explorer).getByRole('button', { name: 'Flashcards' })
+      await user.click(cards)
       await screen.findByText('Seu primeiro baralho', {}, { timeout: 5000 })
+      expect(window.location.hash).toBe('#cards')
+      expect(cards.getAttribute('aria-current')).toBe('page')
       await user.click(screen.getByRole('button', { name: /^Kurisu/ }))
       await user.click(await screen.findByRole('button', { name: /Todas as notas/ }))
       await waitFor(() => expect(window.location.hash).toBe('#notas'))
