@@ -413,8 +413,30 @@ def list_notes(folder: str | None = None, tag: str | None = None, q: str | None 
         return {"status": "ok", "items": [_summary(r, tags.get(r["id"], [])) for r in rows], "has_more": has_more}
 
 
+def _keep_header(old: str, new: str) -> str:
+    """Juntar o cabeçalho ``---`` de ``old`` com o corpo de ``new``: o texto novo sem a mudança nas propriedades.
+
+    Example:
+        >>> _keep_header("---\\na: 1\\n---\\ncorpo", "---\\na: 2\\n---\\ncorpo novo")
+        '---\\na: 1\\n---\\ncorpo novo'
+    """
+    return old[:len(old) - len(mdparse.strip_frontmatter(old))] + mdparse.strip_frontmatter(new)
+
+
+def _properties_label(name: str, old: str, new: str) -> str:
+    """Frase da edição de propriedades para a lista do Desfazer. Só o nome do campo aparece, nunca o valor."""
+    before, after = mdparse.parse_frontmatter(old), mdparse.parse_frontmatter(new)
+    changed = [k for k in {**before, **after} if before.get(k) != after.get(k) or (k in before) != (k in after)]
+    if len(changed) != 1:
+        return f"Editar propriedades de “{name}”"
+    key = changed[0]
+    verb = "Editar" if key in before and key in after else "Adicionar" if key in after else "Remover"
+    return f"{verb} “{key}” em “{name}”"
+
+
 def update_note(note_id: str, body_md: str | None = None, base_hash: str | None = None, title: str | None = None,
-                pinned: bool | None = None, source: str = "web", undo: bool = False, undo_text: tuple[str, str] | None = None) -> dict:
+                pinned: bool | None = None, source: str = "web", undo: bool = False, undo_text: tuple[str, str] | None = None,
+                properties: bool = False) -> dict:
     """Alterar texto, nome ou fixação de uma nota.
 
     Escrever o texto exige ``base_hash`` (o hash que o cliente viu). Se a nota mudou desde então, nada é
@@ -432,6 +454,8 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             histórico do editor e pelas versões.
         undo_text: ``(tipo, frase)`` quando a gravação de texto é uma ação só (aceitar uma sugestão da IA): aí ela
             também entra no Desfazer.
+        properties: O texto traz uma edição do painel de Propriedades. Ela entra no Desfazer sozinha: o que foi digitado
+            no corpo e veio na mesma gravação é salvo antes, à parte, e não volta junto.
     """
     source = _clean_source(source)
     if body_md is not None:
@@ -442,7 +466,7 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
     now = rules.now_utc()
     with _cursor() as cur:
         # Só ação de organização abre registro: salvar o texto digitado não espera a trava das outras ações.
-        rec = journal.Recorder(cur, notes=[note_id]) if undo and (undo_text or pinned is not None or title) else None
+        rec = journal.Recorder(cur, notes=[note_id]) if undo and (undo_text or properties or pinned is not None or title) else None
         # lock=True (SELECT … FOR UPDATE): duas edições simultâneas da mesma nota esperam uma pela outra.
         row = _fetch(cur, note_id, lock=True)
         if not row:
@@ -463,6 +487,17 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
         # Só grava de fato se o texto mudou (reenvio idêntico não cria versão nem mexe em updated_at).
         today_words = None
         if body_md is not None and _hash(body_md) != row["content_hash"]:
+            words_before = int(row.get("word_count") or 0)
+            if rec is not None and properties and undo_text is None:
+                # O gravador junta numa gravação só o que foi digitado e a propriedade. Separar aqui faz o Desfazer
+                # devolver o campo sem levar embora o texto.
+                typed = _keep_header(row["body_md"], body_md)
+                if typed != body_md:
+                    undo_text = ("note_properties", _properties_label(paths.title_from_path(row["path"]), row["body_md"], body_md))
+                    if typed != row["body_md"]:
+                        _snapshot(cur, row, source, now)
+                        _index(cur, note_id, typed, source, now)
+                        row = _fetch(cur, note_id, lock=True)
             recorded = rec is not None and undo_text is not None
             version_id = _snapshot(cur, row, source, now, force=recorded)
             if recorded:
@@ -470,7 +505,7 @@ def update_note(note_id: str, body_md: str | None = None, base_hash: str | None 
             _index(cur, note_id, body_md, source, now)
             _sync_entity(cur, note_id, body_md)
             if source in WORD_LOG_SOURCES:
-                _log_words(cur, note_id, int(row.get("word_count") or 0), mdparse.word_count(body_md), now)
+                _log_words(cur, note_id, words_before, mdparse.word_count(body_md), now)
                 today_words = _today_words(cur, now)
         if pinned is not None:
             cur.execute("UPDATE kurisu_notes SET pinned = %s WHERE id = %s", (bool(pinned), note_id))

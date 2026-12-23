@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WriteResult } from '../../../lib/offlineWrites'
 import type { Note, SaveResult } from '../types'
-import { NoteSaver, type Outcome } from './saver'
+import { NoteSaver, type Outcome, type PropertyMark } from './saver'
 
 const note = (body: string, hash: string): Note => ({
   id: 'n1', path: 'N.md', folder: '', title: 'N', preview: '', tags: [], pinned: false, words: 1, created_at: null, updated_at: '2026-12-03T10:00:00Z',
@@ -25,6 +25,23 @@ function setup(responses: Array<WriteResult<SaveResult> | Error>) {
 }
 
 describe('NoteSaver', () => {
+  it('a edição de propriedade vai marcada, recebe o registro do Desfazer e não marca a gravação seguinte', async () => {
+    const flags: boolean[] = []
+    const replies = [new Error('sem rede'), { ...ok('b', 'h1'), data: { status: 'ok', note: note('b', 'h1'), undo_id: 7 } } as WriteResult<SaveResult>, ok('c', 'h2')]
+    const saver = new NoteSaver({
+      save: async (_id, _text, _base, properties) => { flags.push(properties); const r = replies.shift()!; if (r instanceof Error) throw r; return r },
+      hash: async () => null, onOutcome: () => {},
+    })
+    saver.open('n1', 'a', 'h0')
+    const mark: PropertyMark = {}
+    await saver.submit('n1', 'b', undefined, mark)
+    expect(mark.undoId).toBeUndefined()
+    await saver.submit('n1', 'b') // tentar de novo: a marca não se perdeu com a falha
+    expect(mark.undoId).toBe(7)
+    await saver.submit('n1', 'c')
+    expect(flags).toEqual([true, true, false])
+  })
+
   it('grava o texto novo com o hash que o servidor tinha e passa a usar o devolvido', async () => {
     const { saver, calls } = setup([ok('b', 'h1'), ok('c', 'h2')])
     await saver.submit('n1', 'b')

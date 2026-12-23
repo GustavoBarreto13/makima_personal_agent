@@ -247,7 +247,7 @@ function KurisuApp() {
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Gravador automático das notas: avisa os ouvintes e atualiza a lista com espera (LIST_REFRESH_MS).
   const saver = useMemo(() => new NoteSaver({
-    save: (id, text, base) => kurisuApi.saveText(id, text, base),
+    save: (id, text, base, properties) => kurisuApi.saveText(id, text, base, properties),
     hash: sha256Hex,
     latest: (id) => sessions.text(id),
     validate: validateFrontmatterSource,

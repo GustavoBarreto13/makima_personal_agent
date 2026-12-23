@@ -64,17 +64,18 @@ async function desfazer(ids: number[]) {
 | Aceitar resumo, links ou tags | `aiAccept` | `ai_summary`, `ai_links`, `ai_tags` | sem volta | Tira só o que a sugestão pôs |
 | Aceitar tarefas | `aiAccept('tasks')` | `ai_tasks` | sem volta | Tarefas vão para a lixeira da Kaguya. A que foi editada, concluída ou ganhou subtarefa fica (`skipped`) |
 | Restaurar versão | `restoreVersion` | `version_restore` | outra versão, na mão | Volta o texto de antes |
+| Editar, criar ou remover propriedade no painel | `saveText(..., properties: true)` | `note_properties` | só o aviso, até recarregar | O campo volta; o que foi digitado no corpo fica, mesmo se veio na mesma gravação |
 | Ligar nota a um item | `linkEntity` | `entity_link` | sem volta | Desliga e volta o texto. **Limite:** o que a nota já tinha levado para o agente continua lá |
 
 **Fora do registro, de propósito**
 
-- **Digitar:** histórico do editor + versões. `PATCH` só com texto devolve `undo_id: null`.
+- **Digitar (inclusive no modo YAML):** histórico do editor + versões. `PATCH` só com texto devolve `undo_id: null`.
 - **Excluir de vez (`purge`):** não tem volta. Mantenha a confirmação de hoje; ela também apaga o que o Desfazer guardava da nota.
 - **Mescla do espelho Git** ("usar Caderno/Obsidian"): a outra versão continua na mesma tela, escolher de novo é a volta.
 - **"Abrir no Caderno" na página de um item** (`openItemNote`): só cria a nota que espelha o texto que o item já tem. Para tirá-la, excluir a nota (com Desfazer).
 - **Seções de um item** (`write_section`) **e anexos:** são texto; voltam pelo histórico do editor e pelas versões.
 - **Flashcards:** já têm o deles (`/bridges/undo`).
-- **Preferências de aparência e painéis:** vivem no navegador; guarde o valor anterior e ofereça Desfazer no toast.
+- **Preferências de aparência e painéis:** vivem no navegador; guarde o valor anterior e ofereça Desfazer no toast. A última mudança de aparência também aparece em "Desfazer ações recentes".
 - **Git, Hermes e scripts:** não registram, para um ciclo de sincronização não encher a lista do usuário.
 
 ## Decisões

@@ -17,11 +17,11 @@ import { refDeepLink } from '../../violet/lib/refs'
 import { useKurisu, type OpenNoteHandle } from '../context'
 import { kurisuApi } from '../kurisuApi'
 import { pinFile } from '../lib/treeOps'
-import { toastUndo } from '../lib/undo'
+import { runUndo, toastUndo } from '../lib/undo'
 import { openAttachment, sendAttachment } from '../lib/attachments'
 import { fileLabel } from '../lib/explorer'
 import { findLinked } from '../lib/links'
-import type { Outcome, SaveStatus } from '../lib/saver'
+import type { Outcome, PropertyMark, SaveStatus } from '../lib/saver'
 import type { ScrollSpot } from '../lib/noteSessions'
 import { useTitleFollow } from '../lib/useTitleFollow'
 import type { AiAction, Note, RefProvider, TreeNode } from '../types'
@@ -184,7 +184,15 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     if (problem) throw new Error(problem)
     const revert = properties.edit(noteId, expected, edits)
     readPanel()
-    toast('Propriedades atualizadas', { undo: () => {
+    // Vai ao servidor já, com a marca: é o registro de lá que mantém o Desfazer depois de recarregar a página.
+    const mark: PropertyMark = {}
+    const { saver } = kRef.current
+    void saver.submit(noteId, sessions.text(noteId) ?? expected, undefined, mark)
+    setStatus(saver.status(noteId), noteId)
+    toast('Propriedades atualizadas', { undo: async () => {
+      await saver.idle(noteId)
+      if (typeof mark.undoId === 'number') { await runUndo(kRef.current, [mark.undoId]); return }
+      // Sem registro no servidor (sem rede, ou não salvou): a volta é feita aqui mesmo.
       const text = revert()
       if (text === null) toast('As propriedades mudaram depois disso. Use Ctrl+Z no texto ou “Versões…” no menu da nota.', { tone: 'info' })
       // Se a nota não está mais na tela, o editor não avisa ninguém: a gravação sai daqui.

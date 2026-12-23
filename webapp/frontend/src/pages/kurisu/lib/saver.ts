@@ -26,8 +26,12 @@ export type Outcome =
   /** O rascunho que não salvava voltou a ser igual ao texto salvo (a pessoa desfez): nada a enviar. */
   | { kind: 'clean' }
 
+/** Edição do painel de Propriedades, que o servidor registra para "Desfazer ações recentes". `undoId` chega quando ela é
+ *  gravada; continua vazio se o texto ficou só no aparelho ou não salvou. */
+export interface PropertyMark { undoId?: number | null }
+
 export interface SaverDeps {
-  save: (id: string, text: string, baseHash: string) => Promise<WriteResult<SaveResult>>
+  save: (id: string, text: string, baseHash: string, properties: boolean) => Promise<WriteResult<SaveResult>>
   /** Hash do texto para prever o `content_hash` do servidor; `null` se o navegador não calcula. */
   hash: (text: string) => Promise<string | null>
   onOutcome: (id: string, outcome: Outcome) => void
@@ -64,13 +68,15 @@ interface Entry {
   /** Textos de versões que já saíram e ainda não chegaram ao servidor. */
   late: Array<{ from: Past; text: string }>
   lateDone: Promise<void> | null
+  /** Edições de propriedade que ainda não chegaram ao servidor. */
+  marks: PropertyMark[]
 }
 
 interface Past { version: number; hash: string; kept: string }
 
 let versions = 0
 const entry = (text: string, hash: string, rev = 0): Entry =>
-  ({ text, hash, inFlight: false, next: null, draft: null, queued: false, rev, done: Promise.resolve(), sending: null, version: ++versions, past: [], late: [], lateDone: null })
+  ({ text, hash, inFlight: false, next: null, draft: null, queued: false, rev, done: Promise.resolve(), sending: null, version: ++versions, past: [], late: [], lateDone: null, marks: [] })
 
 const failure = (err: unknown): Outcome => ({ kind: 'error', message: err instanceof Error ? err.message : 'Não foi possível salvar.' })
 
@@ -173,8 +179,9 @@ export class NoteSaver {
   /**
    * Texto novo da nota (já com debounce do editor): grava se difere do que o servidor tem.
    * `version` = a versão sobre a qual ele foi feito, quando quem envia pode estar atrasado em relação à tela.
+   * `mark` = o texto traz uma edição do painel de Propriedades.
    */
-  async submit(id: string, text: string, version?: number): Promise<void> {
+  async submit(id: string, text: string, version?: number, mark?: PropertyMark): Promise<void> {
     const e = this.entries.get(id)
     if (!e) return
     if (version !== undefined && version !== e.version) {
@@ -183,6 +190,7 @@ export class NoteSaver {
       if (text !== from.kept && !e.late.some((l) => l.text === text)) e.late = [...e.late, { from, text }]
       return this.sendLate(id, e)
     }
+    if (mark) e.marks = [...e.marks, mark]
     const late = this.sendLate(id, e)
     await this.save(id, e, text)
     await late
@@ -197,7 +205,7 @@ export class NoteSaver {
         const { from, text } = e.late[0]
         let outcome: Outcome = { kind: 'clean' }
         try {
-          const res = await this.deps.save(id, text, from.hash)
+          const res = await this.deps.save(id, text, from.hash, false)
           from.kept = text
           e.late = e.late.slice(1)
           if (!res.queued && res.data.status === 'conflict') outcome = { kind: 'copied', copy: res.data.copy }
@@ -216,6 +224,7 @@ export class NoteSaver {
     if (text === e.text) {
       const failed = e.draft !== null
       e.draft = null
+      e.marks = []
       if (failed) this.deps.onOutcome(id, { kind: 'clean' })
       return
     }
@@ -240,9 +249,11 @@ export class NoteSaver {
     e.inFlight = true
     e.sending = text
     e.rev++
+    const marks = e.marks
+    e.marks = []
     let outcome: Outcome
     try {
-      const res = await this.deps.save(id, text, e.hash)
+      const res = await this.deps.save(id, text, e.hash, marks.length > 0)
       if (res.queued) {
         e.text = text
         e.queued = true
@@ -258,7 +269,7 @@ export class NoteSaver {
           if (this.deps.validate?.(e.text, now)) { e.next = null; this.hold(id, e, now); return }
           text = now
           e.sending = now
-          const more = await this.deps.save(res.data.copy.id, now, (await this.deps.hash(kept)) ?? '')
+          const more = await this.deps.save(res.data.copy.id, now, (await this.deps.hash(kept)) ?? '', false)
           if (!more.queued && more.data.status === 'conflict') res.data.copy = more.data.copy
           kept = now
           if (e.next === now) e.next = null
@@ -271,11 +282,13 @@ export class NoteSaver {
         e.queued = false
         e.text = res.data.note.body_md
         e.hash = res.data.note.content_hash
+        for (const mark of marks) mark.undoId = res.data.undo_id
         outcome = { kind: 'saved', note: res.data.note, today: res.data.today_words }
       }
       e.draft = null
     } catch (err) {
       e.draft = e.next ?? text
+      e.marks = [...marks, ...e.marks]
       outcome = failure(err)
     }
     e.sending = null

@@ -60,6 +60,8 @@ class UpdateNoteBody(BaseModel):
     pinned: Optional[bool] = None
     # `git` e `restore` são só internos (contrato).
     source: Literal["web", "ai", "hermes", "agent"] = "web"
+    # O texto traz uma edição do painel de Propriedades: ela entra em "Desfazer ações recentes".
+    properties: bool = False
 
 
 class MoveNoteBody(BaseModel):
@@ -183,7 +185,7 @@ def update_note(note_id: str, body: UpdateNoteBody):
         raise HTTPException(status_code=422, detail="Informe o base_hash do texto que você editou.")
     return _check_result(notes.update_note(
         note_id, body_md=body.body_md, base_hash=body.base_hash, title=body.title,
-        pinned=body.pinned, source=body.source, undo=True,
+        pinned=body.pinned, source=body.source, undo=True, properties=body.properties,
     ))
 
 

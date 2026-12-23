@@ -77,7 +77,7 @@ describe('Rascunho que não salvou', () => {
     // O rascunho segue com o hash do texto em que nasceu: o servidor o guarda numa cópia, sem apagar o link reescrito.
     api.saveText.mockClear()
     await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    expect(api.saveText).toHaveBeenLastCalledWith('a', 'texto a rascunho', 'h:texto a')
+    expect(api.saveText).toHaveBeenLastCalledWith('a', 'texto a rascunho', 'h:texto a', false)
   })
 
   it('texto na fila do aparelho também não é trocado ao renomear', async () => {

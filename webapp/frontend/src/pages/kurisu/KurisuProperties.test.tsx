@@ -2,7 +2,7 @@
 // Propriedades na nota, com o shell e o editor de verdade (spec 090, H4 e ESC-01).
 
 import { EditorView } from '@codemirror/view'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShellRouter } from '../../design/test-router'
@@ -83,11 +83,34 @@ describe('Propriedades na nota', () => {
     const user = open('#nota/a')
     await change('Valor de ordem', '5')
     expect(view().state.sliceDoc()).toBe(yaml('5', eol))
-    await waitFor(() => expect(api.saveText).toHaveBeenCalledWith('a', yaml('5', eol), expect.anything()), { timeout: 2000 })
+    await waitFor(() => expect(api.saveText).toHaveBeenCalledWith('a', yaml('5', eol), expect.anything(), true), { timeout: 2000 })
     act(() => { const v = view(); v.dispatch({ changes: { from: v.state.doc.length, insert: '\nmais' }, userEvent: 'input.type' }) })
     await user.click(screen.getByRole('button', { name: 'Desfazer' }))
     expect(view().state.sliceDoc()).toBe(yaml('4', eol) + eol + 'mais')
     expect((await field('Valor de ordem')).value).toBe('4')
+  })
+
+  it('a edição gravada volta pelo registro do servidor, com o Desfazer do aviso e o da lista', async () => {
+    server.set('a', make('a', 'Alfa', yaml('4')))
+    api.saveText.mockImplementation(async (id: string, body: string, _base: string, properties: boolean) => {
+      const r = save(id, body)
+      return { ...r, data: { ...r.data, undo_id: properties ? 7 : null } }
+    })
+    api.undo.mockReset().mockImplementation(async () => { save('a', yaml('4')); return { status: 'ok', message: 'Desfeito.', duplicate: false, redo_ids: [8], notes: [], adjusted: [], skipped: 0 } })
+    api.undoList.mockResolvedValue({ items: [{ id: 7, kind: 'note_properties', label: 'Editar “ordem” em “Alfa”', redo: false, created_at: '2026-12-23T10:00:00Z' }] })
+    const user = open('#nota/a')
+    await change('Valor de ordem', '5')
+    await user.click(screen.getByRole('button', { name: 'Desfazer' }))
+    await shows(yaml('4'))
+    expect(api.undo).toHaveBeenLastCalledWith([7])
+    expect((await field('Valor de ordem')).value).toBe('4')
+    act(() => __resetToasts())
+    await change('Valor de ordem', '6')
+    await user.click(screen.getByRole('button', { name: 'Desfazer ações recentes' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Desfazer ações recentes' })
+    expect(await within(dialog).findByText(/Editar “ordem” em “Alfa”/)).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'Desfazer' }))
+    await shows(yaml('4'))
   })
 
   it('Desfazer vale com outra nota na tela, e só mexe na nota de origem', async () => {

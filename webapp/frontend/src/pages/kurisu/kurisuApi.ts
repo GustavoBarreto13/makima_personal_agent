@@ -49,9 +49,10 @@ export const kurisuApi = {
   create: (body: { title?: string; folder?: string; body?: string; template?: string }) =>
     api.post<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes`, body),
 
-  /** Grava o texto. `base_hash` = hash do texto que o editor viu. Pode ficar na fila se não houver rede. */
-  saveText: (id: string, bodyMd: string, baseHash: string): Promise<WriteResult<SaveResult>> =>
-    writeOrQueue<SaveResult>('PATCH', `${BASE}/notes/${id}`, { body_md: bodyMd, base_hash: baseHash, source: 'web' }),
+  /** Grava o texto. `base_hash` = hash do texto que o editor viu. Pode ficar na fila se não houver rede.
+   *  `properties` = traz uma edição do painel de Propriedades, que o servidor registra para o Desfazer. */
+  saveText: (id: string, bodyMd: string, baseHash: string, properties = false): Promise<WriteResult<SaveResult>> =>
+    writeOrQueue<SaveResult>('PATCH', `${BASE}/notes/${id}`, { body_md: bodyMd, base_hash: baseHash, source: 'web', ...(properties ? { properties } : {}) }),
 
   pin: (id: string, pinned: boolean) => api.patch<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes/${id}`, { pinned }),
   rename: (id: string, title: string) => api.patch<{ status: 'ok'; note: Note } & Undoable>(`${BASE}/notes/${id}`, { title }),

@@ -147,7 +147,7 @@ export interface VersionFull { id: string; source: string; created_at: string; b
 
 /** Resposta de salvar o texto: gravou, ou a nota mudou em outro lugar e o texto foi para uma cópia. */
 export type SaveResult =
-  | { status: 'ok'; note: Note; /** Palavras escritas hoje, já contando esta gravação (só gravações da pessoa). */ today_words?: number }
+  | ({ status: 'ok'; note: Note; /** Palavras escritas hoje, já contando esta gravação (só gravações da pessoa). */ today_words?: number } & Undoable)
   | { status: 'conflict'; copy: NoteSummary; note: Note; message?: string }
 
 // Filtro ativo para listagem de notas na barra lateral.

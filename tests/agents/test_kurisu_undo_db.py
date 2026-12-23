@@ -588,3 +588,50 @@ def test_falha_ao_registrar_desfazer_de_tarefas_desfaz_criacao_na_kaguya(banco, 
     r = ai.accept(alvo["id"], "tasks", [{"title": "Tarefa 1", "due": ""}, {"title": "Tarefa 2", "due": ""}], undo=True)
     assert r["status"] == "error"
     assert not any(t["viva"] for t in tarefas.values())
+
+
+# ── propriedades (painel da nota) ───────────────────────────────────────────────────────────────────────────
+
+def _cabecalho(ordem, corpo="corpo\n", eol="\n"):
+    return eol.join(["---", "tipo: guia", f"ordem: {ordem}", "---", corpo])
+
+
+def _propriedade(nota, texto):
+    atual = _ler(nota)
+    return _ok(T.update_note(nota["id"], body_md=texto, base_hash=atual["content_hash"], undo=True, properties=True))
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_editar_propriedade_entra_na_lista_e_volta(banco, eol):
+    nota = _nota("Guia", "", _cabecalho(4, eol=eol))
+    feito = _ida_e_volta(lambda: _propriedade(nota, _cabecalho(5, eol=eol)))
+    assert feito["undo_id"]
+    item = _propriedade(nota, _cabecalho(6, eol=eol))["undo_id"]
+    achado = next(i for i in U.list_undo()["items"] if i["id"] == item)
+    assert (achado["kind"], achado["label"]) == ("note_properties", "Editar “ordem” em “Guia”")
+
+
+def test_texto_digitado_na_mesma_gravacao_nao_volta_com_a_propriedade(banco):
+    nota = _nota("Guia", "", _cabecalho(4))
+    feito = _propriedade(nota, _cabecalho(5, "corpo\nescrito junto\n"))
+    T.update_note(nota["id"], body_md=_cabecalho(5, "corpo\nescrito junto\ne depois\n"), base_hash=feito["note"]["content_hash"], undo=True)
+    _ok(U.undo([feito["undo_id"]]))
+    assert _ler(nota)["body_md"] == _cabecalho(4, "corpo\nescrito junto\ne depois\n")
+
+
+def test_criar_e_remover_propriedade_dizem_o_que_fizeram(banco):
+    nota = _nota("Guia", "", "corpo\n")
+    criada = _propriedade(nota, "---\ntipo: guia\n---\ncorpo\n")
+    removida = _propriedade(nota, "corpo\n")
+    rotulos = {i["id"]: i["label"] for i in U.list_undo()["items"]}
+    assert rotulos[criada["undo_id"]] == "Adicionar “tipo” em “Guia”"
+    assert rotulos[removida["undo_id"]] == "Remover “tipo” em “Guia”"
+    _ok(U.undo([criada["undo_id"], removida["undo_id"]]))
+    assert _ler(nota)["body_md"] == "corpo\n"
+
+
+def test_gravacao_sem_mudar_propriedade_nao_enche_a_lista(banco):
+    nota = _nota("Guia", "", _cabecalho(4))
+    antes = len(U.list_undo()["items"])
+    assert _propriedade(nota, _cabecalho(4, "outro corpo\n"))["undo_id"] is None
+    assert len(U.list_undo()["items"]) == antes
