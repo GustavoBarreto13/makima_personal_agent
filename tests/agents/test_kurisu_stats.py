@@ -170,3 +170,26 @@ def test_graph_tag_limit_preserves_center():
     g = S.build_graph(_notas("a"), [], mode="tags", tags=tags, tag="99")
     assert g["truncated"] and len(g["edges"]) == 150
     assert any(n["center"] and n["id"] == "tag:99" for n in g["nodes"])
+
+
+def test_graph_tag_pai_junta_as_subtags():
+    # "xadrez" começa com o mesmo texto que "x", mas não é subtag: precisa ficar de fora.
+    tags = (("a", "x"), ("a", "x/y"), ("b", "x/y"), ("c", "x/y/z"), ("d", "xadrez"))
+    g = S.build_graph(_notas("a", "b", "c", "d"), [], tags=tags, mode="tags", tag="x")
+    assert {n["id"] for n in g["nodes"]} == {"a", "b", "c", "tag:x", "tag:x/y", "tag:x/y/z"}
+    pai = next(n for n in g["nodes"] if n["center"])
+    assert (pai["id"], pai["degree"]) == ("tag:x", 3)
+    # Cada nota toca a tag pai uma vez só, mesmo a que tem a tag pai e a subtag.
+    assert sorted(e["source"] for e in g["edges"] if e["target"] == "tag:x") == ["a", "b", "c"]
+
+
+@pytestmark_db
+def test_grafo_da_tag_pai_tem_as_mesmas_notas_da_lista(banco):
+    # Ninguém usa "#curso" sozinha: é o caso em que o grafo saía vazio e a lista, cheia.
+    _nova("Um", "# Um\n\n#curso/calculo")
+    _nova("Dois", "# Dois\n\n#curso/fisica/ondas")
+    _nova("Fora", "# Fora\n\n#cursorio")
+    for tag in ("curso", "curso/fisica"):
+        g = S.get_graph(mode="tags", tag=tag)
+        no_grafo = {n["id"] for n in g["nodes"] if n["kind"] == "note"}
+        assert no_grafo and no_grafo == {n["id"] for n in T.list_notes(tag=tag)["items"]}

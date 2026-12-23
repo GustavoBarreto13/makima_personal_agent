@@ -304,7 +304,7 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
         limit: Máximo de notas. Tags têm orçamento próprio.
         mode: notes (citações), tags (associações) ou all (ambas).
         tags: Pares (nota, tag sem cerquilha).
-        tag: Tag central, alternativa a center.
+        tag: Tag central, alternativa a center. Junta as notas das subtags, como a lista.
 
     Returns:
         ``{nodes: [{id, title, folder, degree, center}], edges: [{source, target}], truncated}``.
@@ -338,9 +338,13 @@ def build_graph(notes: list[dict], edges: list[tuple[str, str]], *, center: str 
     assuntos: dict[str, set[str]] = {}
     if mode != "notes":
         for nid, nome in tags:
-            if nid in por_id:
-                membros.setdefault(nome, set()).add(nid)
-                assuntos.setdefault(nid, set()).add(nome)
+            if nid not in por_id:
+                continue
+            # A tag central vale também para quem só tem uma subtag dela (#curso junta #curso/calculo), igual ao filtro
+            # da lista (`tools._where_notes`). A barra no fim evita confundir "curso" com "cursorio".
+            for t in ({nome, tag} if tag and nome.startswith(tag + "/") else {nome}):
+                membros.setdefault(t, set()).add(nid)
+                assuntos.setdefault(nid, set()).add(t)
         for nid, nomes in assuntos.items():
             grau[nid] = grau.get(nid, 0) + len(nomes)
 
@@ -385,7 +389,7 @@ def get_graph(note_id: str | None = None, depth: int = 1, space: str | None = No
         folder: Pasta e descendentes. String vazia seleciona só a raiz.
         note_id: Nota central opcional.
         mode: notes, tags ou all.
-        tag: Nome da tag central sem cerquilha.
+        tag: Nome da tag central sem cerquilha; inclui as notas das subtags.
         depth: Saltos a partir da nota central (1 a 3).
         space: ``'personal'``/``'work'`` desenha só as notas (e ligações entre elas) daquele espaço. A nota central
             entra sempre, mesmo de outro espaço.
