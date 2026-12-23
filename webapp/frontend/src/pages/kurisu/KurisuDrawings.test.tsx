@@ -125,6 +125,23 @@ describe('Desenhos do Caderno', () => {
     expect(server.get('d')!.body_md).not.toContain('tipo: desenho')
   }, 15000)
 
+  it('o texto acima dos dados aparece, não é editável e continua no arquivo depois de desenhar', async () => {
+    const body = buildDrawing(emptyDrawing(), '', '---\ntipo: desenho\n---\n# Desenho\n\n- [ ] medir a parede')
+    server.set('d', make('d', 'Desenho', body))
+    const user = open()
+    await canvas()
+    const text = await screen.findByRole('textbox', { name: 'Texto do desenho' })
+    expect(text.textContent).toContain('medir a parede')
+    expect(text.getAttribute('aria-readonly')).toBe('true')
+    const task = text.querySelector('[role="checkbox"], input[type="checkbox"]')
+    expect(task).toBeTruthy()
+    await user.click(task!)
+    expect(api.saveText).not.toHaveBeenCalled()
+    await click(user, 'traço A')
+    await saved('A')
+    expect(server.get('d')!.body_md).toContain('# Desenho\n\n- [ ] medir a parede\n\n# Excalidraw Data')
+  }, 15000)
+
   it('sem internet: fechar e reabrir mostra o traço que ainda está na fila do aparelho', async () => {
     api.saveText.mockResolvedValue({ queued: true })
     const user = open()

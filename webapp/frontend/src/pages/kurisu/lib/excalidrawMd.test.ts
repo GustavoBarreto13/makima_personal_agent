@@ -1,7 +1,7 @@
 // Testes do formato da nota de desenho (puro): escrever, ler de volta e o que NÃO entra no arquivo.
 import { compressToBase64 } from 'lz-string'
 import { describe, expect, it } from 'vitest'
-import { buildDrawing, drawingTitle, embeddedFiles, emptyDrawing, isDrawingNote, isUnreadableDrawing, parseDrawing, textElements } from './excalidrawMd'
+import { buildDrawing, drawingText, drawingTitle, drawingWords, embeddedFiles, emptyDrawing, isDrawingNote, isUnreadableDrawing, parseDrawing, textElements } from './excalidrawMd'
 
 const draw = () => ({
   ...emptyDrawing(),
@@ -68,6 +68,20 @@ describe('nota de desenho', () => {
     expect(out.startsWith(above)).toBe(true)
     expect(embeddedFiles(out)).toEqual({ abc: 'a.png' })
     expect(parseDrawing(out)!.elements).toHaveLength(2)
+  })
+
+  it('texto acima dos dados: aparece inteiro, sem o aviso do plugin nem o título que repete o nome', () => {
+    const warn = '==⚠  Switch to EXCALIDRAW VIEW in the MORE OPTIONS menu of this document. ⚠== You can decompress Drawing data.'
+    const note = (body: string) => buildDrawing(emptyDrawing(), '', `---\ntipo: desenho\n---\n${body}`)
+    expect(drawingText(note('# Meu\n\nver [[Alvo]]\n- item'), 'Meu')).toBe('ver [[Alvo]]\n- item')
+    expect(drawingText(note('# Outro\n\ntexto'), 'Meu')).toBe('# Outro\n\ntexto')
+    expect(drawingText(buildDrawing(emptyDrawing(), 'Sem título'), 'Renomeado')).toBe('')
+    expect(drawingText(note(`${warn}\n\nverso\n\n%%`))).toBe('verso')
+    expect(drawingText(note(warn))).toBe('')
+    expect(drawingWords(note(`${warn}\n\ndois termos`))).toBe(2)
+    const old = '---\nexcalidraw-plugin: parsed\n---\nverso\n\n# Text Elements\nOi ^a\n\n%%\n# Drawing\n```json\n{"elements":[{"id":"a","type":"text","text":"Oi"}]}\n```\n%%'
+    expect([drawingText(old), drawingText(old.replaceAll('\n', '\r\n'))]).toEqual(['verso', 'verso'])
+    expect(drawingWords(old)).toBe(2)
   })
 
   it('arquivo antigo sem lista de imagens ganha a imagem nova', () => {

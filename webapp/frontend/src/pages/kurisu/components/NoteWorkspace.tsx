@@ -10,7 +10,7 @@ import { toast } from '../../../design/headless/toast'
 import { applyTextEdits, validateFrontmatterSource, type TextEdit } from '../lib/frontmatter'
 import { onOfflineSynced } from '../../../lib/offlineWrites'
 import { NoteBar } from './NoteBar'
-import { drawingWords, isDrawingNote } from '../lib/excalidrawMd'
+import { drawingText, drawingWords, isDrawingNote } from '../lib/excalidrawMd'
 import { FormatBar, NoteEditor, type CompletionData, type EditorActivity, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { languageLabel } from '../../../design/ui/note-editor/codeFence'
 import { refDeepLink } from '../../violet/lib/refs'
@@ -41,6 +41,7 @@ import { ReplySlot } from './panel/ReplyFrame'
 import { SidePanel } from './panel/SidePanel'
 import type { NotePanel } from './panel/useNotePanel'
 import { DrawingName } from './DrawingName'
+import { DrawingText } from './DrawingText'
 import { header } from '../lib/noteProperties'
 import { Properties } from './Properties'
 import { WordCount } from './WordCount'
@@ -678,6 +679,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const shownText = isDrawing ? note.body_md : ''
   const drawn = useMemo(() => drawingWords(shownText), [shownText])
   const fileName = note ? note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title : ''
+  const aboveDrawing = useMemo(() => drawingText(shownText, fileName), [shownText, fileName])
   // O rodapé diz o formato de verdade: "Desenho", a linguagem da nota de código ou "Markdown".
   const codeLang = isCodeNote ? note?.frontmatter?.linguagem : undefined
   const formatName = isDrawing ? 'Desenho' : isCodeNote ? (typeof codeLang === 'string' && codeLang ? languageLabel(codeLang) : 'Código') : 'Markdown'
@@ -807,6 +809,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
             <Properties key={noteId} markdown={markdown} collapsed={panel.collapsed} adding={panel.adding} draft={panel.draft} source={properties.sourceOpen(noteId)} sourceError={sourceError}
               onCollapsedChange={(collapsed) => setPanel({ collapsed })} onAddingChange={(adding) => setPanel({ adding })} onSourceChange={isDrawing ? undefined : showSource} onEdit={editProperties} />
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
+            {aboveDrawing && <DrawingText noteId={noteId} text={aboveDrawing} data={data} preview={preview} font={k.prefs.font} />}
             {isDrawing ? (
               <section className="kr-drawing-card" aria-label="Desenho">
                 <header>

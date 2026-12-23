@@ -149,11 +149,32 @@ function patchDrawing(base: string, json: string, texts: string[], embedded: Rec
   return written + out.replace(/^(?=(?:%%[ \t]*\r?\n)?##? Drawing[ \t]*\r?$)/m, () => `## Embedded Files${eol}${rows}${eol}`)
 }
 
+/** O que a pessoa escreveu acima dos dados do plugin (o "verso" do desenho), sem as propriedades nem o aviso do plugin. */
+function writtenAbove(md: string): string {
+  const from = dataAt(md)
+  // Arquivo antigo do plugin não tem o título "Excalidraw Data": os dados começam na primeira seção dele.
+  const old = from || isDrawingNote(md) === false || !FENCE.test(md) ? -1 : md.search(/^##? (?:Text Elements|Embedded [Ff]iles|Drawing)[ \t]*\r?$/m)
+  return (from ? md.slice(0, from) : old < 0 ? md : md.slice(0, old))
+    .replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '')
+    .replace(/^==⚠.*EXCALIDRAW VIEW.*$/m, '')
+    .replace(/\s*^%%\s*$(?![\s\S])/m, '')
+    .trim()
+}
+
+/** Texto do desenho para mostrar na tela. O título que só repete o nome da nota já aparece no topo, então fica de fora. */
+export function drawingText(md: string, name = ''): string {
+  const text = writtenAbove(md)
+  const m = /^#[ \t]+(.+?)[ \t]*(?:\r?\n|$)/.exec(text)
+  if (!m) return text
+  const rest = text.slice(m[0].length).trim()
+  // Título sozinho é o que o app escreve ao criar o desenho, e renomear a nota não o muda.
+  return !rest || m[1] === name ? rest : text
+}
+
 /** Palavras que a pessoa lê num desenho: os textos dele e o que estiver escrito acima dos dados. */
 export function drawingWords(md: string): number {
-  const written = md.replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*\r?$/m, '').split(/^# Excalidraw Data[ \t]*\r?$/m)[0]
   const drawn = (parseDrawing(md)?.elements ?? []).filter((e) => !e.isDeleted && e.type === 'text').map((e) => e.text ?? '')
-  return [written, ...drawn].join(' ').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0
+  return [writtenAbove(md), ...drawn].join(' ').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0
 }
 
 /** Título (`# Algo` antes do bloco de dados) para reescrever a nota sem perdê-lo. */
