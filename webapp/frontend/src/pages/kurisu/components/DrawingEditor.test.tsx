@@ -2,7 +2,7 @@
 // Nota de desenho: o canvas ocupa a coluna; a tela cheia MUDA O CANVAS DE LUGAR no DOM (sem remontar o Excalidraw) e o
 // Esc só sai dela quando o Excalidraw não está usando a tecla.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
@@ -12,12 +12,15 @@ import { DRAWING_HEADER, emptyDrawing } from '../lib/excalidrawMd'
 const mounts = vi.fn()
 vi.mock('./ExcalidrawCanvas', () => ({
   default: function Fake({ onChange, onToggleFull, full }: { onChange: (e: unknown[], s: Record<string, unknown>) => void; onToggleFull: () => void; full: boolean }) {
-    useEffect(() => { mounts() }, [])
+    // Como o de verdade: ao abrir, avisa com os elementos já completados por ele.
+    const first = useRef(onChange)
+    useEffect(() => { mounts(); first.current([{ id: 'x', type: 'line', version: 2 }], {}) }, [])
     return (
       <div data-testid="canvas" tabIndex={0}>
         <button onClick={onToggleFull}>{full ? 'sair' : 'cheia'}</button>
         <button onClick={() => onChange([], { selectedElementIds: { a: true } })}>selecionar</button>
         <button onClick={() => onChange([], { selectedElementIds: {} })}>soltar</button>
+        <button onClick={() => onChange([{ id: 'r', type: 'rectangle' }], {})}>desenhar</button>
       </div>
     )
   },
@@ -83,5 +86,23 @@ describe('DrawingEditor', () => {
     const { onFullChange } = setup(false)
     fireEvent.keyDown(await screen.findByTestId('canvas'), { key: 'Escape' })
     expect(onFullChange).not.toHaveBeenCalled()
+  })
+
+  it('trocar de nota antes do atraso grava o traço na nota certa', async () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<DrawingEditor noteId="d1" md={md} onChange={onChange} full={false} onFullChange={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'desenhar' }))
+    expect(onChange).not.toHaveBeenCalled()
+    rerender(<DrawingEditor noteId="d2" md={md} onChange={onChange} full={false} onFullChange={vi.fn()} />)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.calls[0][0]).toBe('d1')
+  })
+
+  it('abrir para olhar não grava nada', async () => {
+    const onChange = vi.fn()
+    const { unmount } = render(<DrawingEditor noteId="d1" md={md} onChange={onChange} full={false} onFullChange={vi.fn()} />)
+    await screen.findByTestId('canvas')
+    unmount()
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

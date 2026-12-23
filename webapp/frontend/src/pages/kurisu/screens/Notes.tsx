@@ -9,6 +9,7 @@ import { appearanceStyle } from '../components/Appearance'
 import { NameDialog } from '../components/Dialogs'
 import { MoveFolderDialog, treeMenuItems } from '../components/FolderActions'
 import { NoteList } from '../components/NoteList'
+import { documentTabId, TabStrip } from '../components/TabStrip'
 import { NoteWorkspace } from '../components/NoteWorkspace'
 import { useKurisu } from '../context'
 import { sameFilter } from '../lib/routes'
@@ -90,9 +91,13 @@ export function Notes() {
         )}
 
         <main className="kr-col-note">
+          {!focus && <TabStrip tabs={k.tabs} active={noteId ?? null} idPrefix="kr-tab" panelId="kr-tabpanel"
+            onActivate={(id) => k.openNote(id)} onClose={(id) => void k.closeTab(id)} onMove={k.moveTab} onReopen={k.reopenTab ?? undefined} />}
+          <div id="kr-tabpanel" className="kr-tabpanel" role={noteId ? 'tabpanel' : undefined} aria-labelledby={noteId && !focus ? documentTabId('kr-tab', noteId) : undefined} aria-label={focus ? 'Nota' : undefined}>
           {noteId
             ? <NoteWorkspace noteId={noteId} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus} onFocus={() => k.setZen((f) => !f)} tooltipParent={root} />
-            : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onDaily={() => void k.openDaily()} />}
+            : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} onDaily={() => void k.openDaily()} />}
+          </div>
         </main>
       </div>
 
@@ -109,7 +114,7 @@ export function Notes() {
 }
 
 /** Sem nota aberta: em vez de um aviso vazio, uma folha em branco na mesa, convidando a começar. */
-function BlankSheet({ onNew, onDaily, onFiles }: { onNew: () => void; onDaily: () => void; onFiles?: () => void }) {
+function BlankSheet({ onNew, onOpen, onDaily, onFiles }: { onNew: () => void; onOpen: () => void; onDaily: () => void; onFiles?: () => void }) {
   return (
     <div className="kr-canvas">
       <div className="kr-doc">
@@ -117,7 +122,8 @@ function BlankSheet({ onNew, onDaily, onFiles }: { onNew: () => void; onDaily: (
           <h2 className="kr-blank-title">Uma página em branco</h2>
           <p className="kr-blank-hint">Escolha uma nota nos Arquivos ou comece uma nova. Ela nasce na pasta que você está olhando.</p>
           <div className="kr-blank-actions">
-            <Button variant="primary" icon="add" onClick={onNew}>Começar uma nota</Button>
+            <Button variant="primary" icon="add" onClick={onNew}>Nova nota</Button>
+            <Button variant="ghost" icon="search" onClick={onOpen}>Abrir nota</Button>
             {onFiles && <Button variant="ghost" icon="files" onClick={onFiles}>Ver os arquivos</Button>}
             <Button variant="ghost" icon="calendar" onClick={onDaily}>Nota de hoje</Button>
           </div>

@@ -4,8 +4,11 @@ import { createContext, useContext } from 'react'
 import type { Loaded } from './lib/useLoad'
 import type { NoteSaver, Outcome } from './lib/saver'
 import type { Route, ViewId } from './lib/routes'
+import type { NoteSessions } from './lib/noteSessions'
+import type { DrawingDeck } from './lib/useDrawings'
+import type { DocumentTab } from './components/TabStrip'
 import type { ExplorerIndex } from './lib/explorer'
-import type { ExplorerTree, NoteFilter, NoteSummary, SpaceChoice } from './types'
+import type { ExplorerTree, Note, NoteFilter, NoteSummary, SpaceChoice } from './types'
 
 export interface KurisuPrefs {
   art: string
@@ -69,7 +72,7 @@ export function migratePrefs(p: Partial<KurisuPrefs>): Partial<KurisuPrefs> | nu
 export type SideMode = 'files' | 'search' | 'tags'
 
 /** O que a nota aberta oferece a quem vai mexer na organização: gravar o rascunho antes e se atualizar depois. */
-export interface OpenNoteHandle { flush: () => Promise<void>; refresh: () => Promise<void> }
+export interface OpenNoteHandle { id: () => string | null; flush: () => Promise<void>; refresh: () => Promise<void> }
 
 export interface KurisuCtx {
   /** Sobe a cada gravação que muda a estrutura (criar, mover, apagar): as telas recarregam. */
@@ -82,6 +85,23 @@ export interface KurisuCtx {
   goto: (to: Route | ViewId) => void
   /** Abre a nota. `atEnd`: já com o cursor no fim do texto (o "Continuar de onde parou" do Início). */
   openNote: (id: string, opts?: { atEnd?: boolean }) => void
+  /** Abas do espaço ativo, já com nome, tipo e aviso. A ativa é a nota da rota. */
+  tabs: DocumentTab[]
+  /** Fecha a aba depois de o texto estar salvo (ou na fila do aparelho). Se falhar, a aba fica. */
+  closeTab: (id: string) => Promise<void>
+  /** Tira a aba de uma nota que não existe mais e, se era a aberta, vai para a vizinha. */
+  dropTab: (id: string) => void
+  moveTab: (id: string, index: number) => void
+  /** `null` = não há aba fechada para reabrir. */
+  reopenTab: (() => void) | null
+  /** O que se lembra de cada nota aberta (editor, rolagem, desenho). */
+  sessions: NoteSessions
+  /** Guarda a versão mais nova lida de uma nota (nome e tipo da aba saem daqui). */
+  seeNote: (note: Note) => void
+  deck: DrawingDeck
+  /** Notas cuja edição virou cópia de conflito e ainda não foi vista. */
+  conflicts: Readonly<Record<string, NoteSummary>>
+  dismissConflict: (id: string) => void
   tree: ExplorerTree | null
   /** Pastas e arquivos já agrupados e ordenados para o explorador. */
   explorer: ExplorerIndex

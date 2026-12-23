@@ -136,7 +136,7 @@ export async function trashFile(k: KurisuCtx, file: ExplorerFile): Promise<void>
     const open = k.route.noteId === file.id
     // Grava o rascunho e só então apaga; se for a nota aberta, sai dela antes de a tela tentar relê-la.
     const r = await k.restructure(() => kurisuApi.remove(file.id), { refresh: !open })
-    if (open) k.goto({ view: 'notes', filter: { kind: 'all' } })
+    k.dropTab(file.id)
     toastUndo(k, 'Nota na lixeira', [r.undo_id], 'info')
   } catch (e) { toast(errorText(e, 'Não foi possível apagar a nota.'), { tone: 'error' }) }
 }

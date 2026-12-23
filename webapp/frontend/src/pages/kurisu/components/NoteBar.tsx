@@ -1,0 +1,77 @@
+// Barra central da nota (spec 090, visual.md §2): lateral, voltar, avançar, caminho, estrela, Desfazer, tema, painel,
+// foco e Mais. Existe também enquanto a nota carrega ou falha, para nunca faltar a saída. No celular, o que o navegador
+// ou outro caminho já oferece (voltar, avançar, tema) vai para o Mais; em 360 px, também a estrela e o Desfazer.
+
+import { useState } from 'react'
+import { Icon, IconButton, Menu, useShellSide, type MenuItem } from '../../../design'
+import { useTheme } from '../../../design/headless/useTheme'
+import { useKurisu } from '../context'
+import { withAncestors } from '../lib/explorer'
+import { useHistoryNav } from '../lib/useHistoryNav'
+
+interface Props {
+  /** Pasta da nota; `null` enquanto não se sabe. */
+  folder: string | null
+  pinned?: boolean
+  onPin?: () => void
+  info?: { open: boolean; toggle: () => void }
+  focus: boolean
+  onFocus: () => void
+  drawing?: { full: boolean; toggle: () => void }
+  onBack?: () => void
+  items?: MenuItem[]
+}
+
+export function NoteBar({ folder, pinned, onPin, info, focus, onFocus, drawing, onBack, items = [] }: Props) {
+  const k = useKurisu()
+  const side = useShellSide()
+  const nav = useHistoryNav()
+  const { resolved, toggle: toggleTheme } = useTheme()
+  const [menu, setMenu] = useState(false)
+  const star = pinned ? 'Soltar a nota' : 'Fixar a nota'
+
+  // Clicar numa parte do caminho mostra aquela pasta em Arquivos, sem fechar a nota.
+  const reveal = (path: string) => {
+    if (k.legacyNav) { k.goto({ view: 'notes', filter: path ? { kind: 'folder', path } : { kind: 'root' } }); return }
+    k.setPrefs({ expanded: [...new Set([...k.prefs.expanded, ...withAncestors(path)])] })
+    k.setDest(path)
+    k.setMode('files')
+    side.show()
+  }
+
+  const more: MenuItem[] = [
+    ...(side.isPhone ? [
+      { id: 'back', label: 'Voltar', disabled: !nav.canBack, onSelect: nav.back },
+      { id: 'forward', label: 'Avançar', disabled: !nav.canForward, onSelect: nav.forward },
+      ...(onPin ? [{ id: 'pin', label: star, onSelect: onPin }] : []),
+      { id: 'undo', label: 'Desfazer ações recentes…', onSelect: k.openUndo },
+      { id: 'theme', label: 'Alternar tema claro e escuro', onSelect: toggleTheme },
+    ] : []),
+    ...items,
+  ]
+
+  return (
+    <div className="kr-actions">
+      {k.legacyNav && onBack && <button type="button" className="kr-back" onClick={onBack}><Icon name="left" size={14} /> Notas</button>}
+      {!k.legacyNav && !focus && <IconButton icon={side.open ? 'side-close' : 'side-open'} label={side.open ? 'Ocultar o explorador' : 'Mostrar o explorador'} aria-expanded={side.open} aria-controls="ds-side" onClick={side.open ? side.hide : side.show} />}
+      <IconButton className="kr-bar-wide" icon="back" label="Voltar" disabled={!nav.canBack} onClick={nav.back} />
+      <IconButton className="kr-bar-wide" icon="forward" label="Avançar" disabled={!nav.canForward} onClick={nav.forward} />
+      <nav className="kr-crumbs" aria-label="Local da nota" title={folder || undefined}>
+        {folder !== null && (folder ? withAncestors(folder) : ['']).map((path, i) => (
+          <span key={path}>{i > 0 && <i aria-hidden="true">/</i>}<button type="button" title={path || 'Raiz'} onClick={() => reveal(path)}>{path.split('/').at(-1) || 'Raiz'}</button></span>
+        ))}
+      </nav>
+      {onPin && <IconButton className="kr-bar-star" icon="star" label={star} aria-pressed={!!pinned} onClick={onPin} />}
+      <IconButton className="kr-bar-star" icon="undo" label="Desfazer ações recentes" onClick={k.openUndo} />
+      <IconButton className="kr-bar-wide" icon={resolved === 'dark' ? 'moon' : 'sun'} label="Alternar tema claro e escuro" onClick={toggleTheme} />
+      {drawing && <IconButton icon={drawing.full ? 'zen-exit' : 'pen'} label={drawing.full ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawing.full} onClick={drawing.toggle} />}
+      {info && <IconButton icon="detail-panel" label="Informações e sumário" aria-expanded={info.open} onClick={info.toggle} />}
+      {/* No foco este botão é o caminho visível de volta: a lateral, as abas e o topo somem junto. */}
+      <IconButton icon={focus ? 'zen-exit' : 'zen'} className="kr-focusbtn" label={focus ? 'Sair do modo zen (Esc)' : 'Modo zen (Ctrl+\\)'} aria-pressed={focus} onClick={onFocus} />
+      {more.length > 0 && <span className="kr-menu">
+        <IconButton icon="more" label="Mais ações da nota" aria-expanded={menu} onClick={() => setMenu((v) => !v)} />
+        {menu && <Menu label="Ações da nota" items={more} onClose={() => setMenu(false)} />}
+      </span>}
+    </div>
+  )
+}

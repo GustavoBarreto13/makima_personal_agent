@@ -59,7 +59,7 @@ beforeEach(() => {
   api.get.mockRejectedValue(new Error('sem editor neste teste'))
   window.location.hash = ''
 })
-afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
+afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
 
 const open = (hash = '') => {
   window.location.hash = hash
@@ -229,8 +229,8 @@ describe('Modo zen', () => {
 
   it('sem nota aberta o zen não liga (não há folha para ficar sozinha)', async () => {
     const user = open('#notas')
-    await screen.findByRole('button', { name: 'Começar uma nota' })
-    screen.getByRole('button', { name: 'Começar uma nota' }).focus()
+    await screen.findByRole('button', { name: 'Abrir nota' })
+    screen.getByRole('button', { name: 'Abrir nota' }).focus()
     await user.keyboard('{Control>}\\{/Control}')
     expect(document.querySelector('.ds-app')!.hasAttribute('data-ds-immersive')).toBe(false)
   })

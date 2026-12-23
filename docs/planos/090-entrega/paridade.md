@@ -26,7 +26,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Abrir nota Ctrl+O (setas, Enter) | Dialogs.QuickSwitcher | Preservar; abre em aba | sem teste | A migrar |
 | Atalhos do app: / foca busca, ? preferências, Ctrl+Z desfaz último aviso, Esc fecha gaveta | design/ui/shell.tsx | Preservar (conferir conflito com editor) | ui.test (DS) | A migrar |
 | Links #nota/<id>, /kurisu/nota/<id>, notas/pasta\|tag\|raiz\|sem-tag\|fixadas, grafo/<id>, grafo/tag/<t>, cards/* | lib/routes.ts | Mesmas rotas; rota define a aba ativa | routes.test | Manter |
-| Voltar / Avançar do navegador | useShellRoute | + botões na barra da nota | sem teste | A migrar |
+| Voltar / Avançar do navegador | useShellRoute | + botões na barra da nota | sem teste | Feito (F3): botões na barra; no celular, em Mais |
 | Recarga mantém tela, filtro e nota pela URL; filtro sobrevive ao abrir nota | KurisuShell (adopt) | + abas na sessão por conta e espaço | routes.test | A migrar |
 
 ## 2. Pastas e tags
@@ -64,26 +64,26 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 
 | Funcionalidade | Local atual | Novo local | Teste existente | Status |
 |---|---|---|---|---|
-| Migalhas "Pasta / Subpasta" (Raiz) | NoteWorkspace | Caminho navegável na barra | sem teste | A migrar |
-| Estado Salvando… / Salvo (2 s) / Salvo no aparelho / Não salvou + Tentar de novo | NoteWorkspace | Rodapé | saver.test | A migrar |
-| Aa Aparência (popover; folha no celular) | AppearanceButton | Rodapé, painel 304 px | AppearanceButton.test | A migrar |
-| Desenho: tela cheia / sair (Esc) | NoteWorkspace, DrawingEditor | Preservar | DrawingEditor.test | A migrar |
-| Fixar / Soltar (reversível pelo mesmo botão) | NoteWorkspace | Estrela na barra | sem teste | A migrar |
-| Informações: palavras, min de leitura, tags, sumário, caminho | NoteWorkspace (.kr-info) | Painel direito Sumário + rodapé; caminho em Mais | sem teste | A migrar |
-| Modo zen Ctrl+\ / botão / Esc (some menu, topo e listas) | Notes, KurisuShell | Botão foco; oculta abas e laterais | KurisuShell.test | A migrar |
-| Mais: Abrir o código no editor (nota de código) | NoteWorkspace (menuItems) | Mais | sem teste | A migrar |
-| Mais: IA resumir, sugerir links, tags, tarefas, flashcards | NoteWorkspace, AiDialog, SuggestCardsDialog | Painel Kurisu + Mais | AiDialogs.test | A migrar |
-| Mais: Ver no grafo; Ligar a um item (some se já ligada) | NoteWorkspace | Painel Conexões + Mais | EntityBar.test | A migrar |
+| Migalhas "Pasta / Subpasta" (Raiz) | NoteWorkspace | Caminho navegável na barra | sem teste | Feito (F3): cada pasta do caminho a revela em Arquivos |
+| Estado Salvando… / Salvo (2 s) / Salvo no aparelho / Não salvou + Tentar de novo | NoteWorkspace | Rodapé | saver.test | Feito (F3): rodapé, por nota (KurisuTabs.test) |
+| Aa Aparência (popover; folha no celular) | AppearanceButton | Rodapé, painel 304 px | AppearanceButton.test | Feito (F4) |
+| Desenho: tela cheia / sair (Esc) | NoteWorkspace, DrawingEditor | Preservar | DrawingEditor.test | Feito (F3): botão na barra; canvas mantido pelo shell |
+| Fixar / Soltar (reversível pelo mesmo botão) | NoteWorkspace | Estrela na barra | sem teste | Feito (F3): estrela; no celular também em Mais |
+| Informações: palavras, min de leitura, tags, sumário, caminho | NoteWorkspace (.kr-info) | Painel direito Sumário + rodapé; caminho em Mais | sem teste | Feito (F3) no botão do painel; vira painel direito na próxima tarefa |
+| Modo zen Ctrl+\ / botão / Esc (some menu, topo e listas) | Notes, KurisuShell | Botão foco; oculta abas e laterais | KurisuShell.test | Feito (F3): esconde abas também |
+| Mais: Abrir o código no editor (nota de código) | NoteWorkspace (menuItems) | Mais | sem teste | Feito (F3) |
+| Mais: IA resumir, sugerir links, tags, tarefas, flashcards | NoteWorkspace, AiDialog, SuggestCardsDialog | Painel Kurisu + Mais | AiDialogs.test | Feito (F3) em Mais; painel Kurisu na próxima tarefa |
+| Mais: Ver no grafo; Ligar a um item (some se já ligada) | NoteWorkspace | Painel Conexões + Mais | EntityBar.test | Feito (F3) em Mais |
 | Mais: Mover ou renomear (pasta + nome, avisa links, diálogo sujo) | Dialogs.MoveDialog | Mais + menu do arquivo na árvore | sem teste; sem Desfazer (lacuna) | Desfazer feito (F2); menu Mais continua para a F3 |
 | Mais: Salvar como modelo | NoteWorkspace | Mais | sem teste; sem Desfazer (lacuna) | Lacuna |
-| Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | A migrar |
-| Mais: Mandar para a lixeira (confirma + Desfazer) | NoteWorkspace | Mais + menu do arquivo | sem teste | A migrar |
-| Aviso de conflito: Abrir a cópia, dispensar | NoteWorkspace | Acima do documento, na aba certa | saver.test | A migrar |
-| Nota inexistente / erro / carregando | NoteWorkspace | Estado da aba | sem teste | A migrar |
-| Gravar ao trocar de nota, esconder página, fechar aba (beforeunload) | NoteWorkspace (flush) | Por aba, antes de ativar outra | saver.test | A migrar |
-| # Título conduz o nome do arquivo (2,5 s, sair da linha, blur) e reescreve links | lib/useTitleFollow | Preservar; atualiza a aba | titleFollow.test | A migrar |
-| Barra esmaece enquanto digita (data-typing) | NoteWorkspace | Preservar | sem teste | A migrar |
-| Contador de palavras da nota e do dia, anel da meta, aviso ao bater | WordCount | Rodapé | WordCount.test | A migrar |
+| Mais: Versões (lista, texto, restaurar; anterior vira versão) | Dialogs.VersionsDialog | Mais | sem teste | Feito (F3) em Mais |
+| Mais: Mandar para a lixeira (confirma + Desfazer) | NoteWorkspace | Mais + menu do arquivo | sem teste | Feito (F3): fecha a aba e vai para a vizinha |
+| Aviso de conflito: Abrir a cópia, dispensar | NoteWorkspace | Acima do documento, na aba certa | saver.test | Feito (F3): aba certa, com indicador (KurisuTabs.test) |
+| Nota inexistente / erro / carregando | NoteWorkspace | Estado da aba | sem teste | Feito (F3): a barra continua à mão |
+| Gravar ao trocar de nota, esconder página, fechar aba (beforeunload) | NoteWorkspace (flush) | Por aba, antes de ativar outra | saver.test | Feito (F3): saver.test, KurisuTabs.test |
+| # Título conduz o nome do arquivo (2,5 s, sair da linha, blur) e reescreve links | lib/useTitleFollow | Preservar; atualiza a aba | titleFollow.test | Feito (F3) |
+| Barra esmaece enquanto digita (data-typing) | NoteWorkspace | Preservar | sem teste | Feito (F3) |
+| Contador de palavras da nota e do dia, anel da meta, aviso ao bater | WordCount | Rodapé | WordCount.test | Feito (F3): rodapé |
 
 ## 5. Painéis e apoio
 
@@ -130,7 +130,7 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | Grafo: modos, saltos, busca, filtros, sliders, tela cheia, zoom, detalhes | screens/Graph.tsx, StarMap.tsx | Inalterado | Screens.test, graphLayout.test | Manter |
 | Estatísticas do ano | screens/Stats.tsx | Inalterada | Screens.test | Manter |
 | Sincronização Obsidian: conectar, sincronizar, prévia, pendentes, atividade, desfazer mescla, desligar | SyncDialog, lib/sync | Inalterada | SyncDialog.test, sync.test | Manter |
-| Fila offline: gravação "Salvo no aparelho" e recarga ao sincronizar | lib/saver, lib/offlineWrites | Preservar por ID | saver.test | A migrar |
+| Fila offline: gravação "Salvo no aparelho" e recarga ao sincronizar | lib/saver, lib/offlineWrites | Preservar por ID | saver.test | Feito (F3): por ID; relê a nota ao sincronizar |
 | Migração de preferências (PREFS_VERSION 3) | context.ts | Versão 4, entrelinha 1,5, letra lisa só para perfil novo | Appearance.test | A migrar |
 
 ## 8. Componentes compartilhados com outros agentes (não mudar contrato nem aparência)
@@ -144,3 +144,11 @@ Inventário feito sobre o código de `37066ede` (tela ainda sem mudança). Captu
 | CodeEditor | cards/ModelEditor | Idem | cards/models.test | Manter |
 | design/ui/note-editor (commands, editor) usado pelo laboratório | pages/design/views/LabNotebook | API compatível | note-editor.test | Manter |
 | Atalho para "Começar leve" (/kurisu/cards/leve) | pages/makima/screens/Today | Rota preservada | routes.test | Manter |
+
+## Fase 3 — abas (decisões)
+
+- A aba ativa é a nota da rota. IDs e ordem ficam na sessão do navegador, por conta e espaço; sair da conta apaga.
+- Fechar espera a gravação. Se falhar, a aba fica aberta com aviso e "Tentar de novo". "Reabrir aba fechada" devolve cursor e histórico das 10 últimas.
+- Desenho mexido continua montado fora da página enquanto a aba existir (o histórico do Excalidraw não sai dele).
+- "Desfazer" da barra abre as ações recentes do servidor; o texto se desfaz com Ctrl+Z.
+- Limite: aba de desenho ou código restaurada mostra ícone de texto até a nota abrir, porque a árvore não traz o tipo.

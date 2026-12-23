@@ -206,3 +206,43 @@
   margin-inline-end: var(--ds-space-1);
   vertical-align: -2px;
 }
+
+/* ── barra central e rodapé (spec 090, visual.md §2) ── */
+.kr-tabpanel { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.kr-col-note { flex-direction: column; }
+.kr-workspace[data-kurisu-caderno] .kr-actions { flex: none; padding-inline: var(--ds-space-2); background: var(--ds-notebook-chrome); }
+.kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 32px; block-size: 32px; color: var(--ds-notebook-muted); }
+.kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn:is(:hover, [aria-pressed="true"]) { color: var(--ds-notebook-ink); }
+.kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn[aria-pressed="true"].kr-bar-star { color: var(--ds-note-peach); }
+.kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn.kr-bar-star[aria-pressed="true"] svg { fill: currentcolor; }
+.kr-workspace[data-kurisu-caderno] .kr-crumbs { display: flex; flex: 1; align-items: center; padding-inline: var(--ds-space-1); color: var(--ds-notebook-muted); }
+/* só o caminho encolhe; as pastas de cima cedem primeiro e a da nota fica legível */
+.kr-crumbs > span { display: flex; flex: 0 4 auto; min-inline-size: 1.5em; align-items: center; }
+.kr-crumbs > span:last-child { flex-shrink: 1; }
+.kr-crumbs i { flex: none; margin-inline: 3px; font-style: normal; }
+.kr-crumbs button { min-inline-size: 0; min-block-size: 32px; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--ds-r-xs); background: none; color: inherit; font: inherit; cursor: pointer; }
+.kr-crumbs button:hover { color: var(--ds-notebook-ink); }
+.kr-crumbs button:focus-visible { outline: 2px solid var(--ds-notebook-accent); outline-offset: -2px; }
+.kr-workspace[data-kurisu-caderno] .kr-info { top: calc(var(--kr-document-toolbar) + var(--ds-space-1)); }
+.kr-document-footer { flex: none; }
+.kr-workspace[data-kurisu-caderno] .kr-capsule { bottom: calc(var(--kr-document-footer) + var(--ds-space-2)); }
+.kr-document-state { display: flex; grid-column: 2; align-items: center; gap: var(--ds-space-1); }
+.kr-document-footer .kr-status { padding: 0; }
+.kr-document-footer .kr-status[data-status="saved"][data-flash="false"] { display: none; }
+
+@media (max-width: 639px) {
+  .kr-workspace[data-kurisu-caderno] .kr-actions .kr-bar-wide { display: none; }
+  .kr-workspace[data-kurisu-caderno] .kr-actions .ds-iconbtn { inline-size: 44px; block-size: 44px; }
+  .kr-workspace[data-kurisu-caderno] .kr-actions { gap: 0; padding-inline: 0; }
+  .kr-crumbs button { min-block-size: 44px; }
+  /* cabe uma pasta só: a da nota (o caminho inteiro está no painel de informações) */
+  .kr-crumbs > span:not(:last-child), .kr-crumbs i { display: none; }
+  /* o botão flutuante do app fica neste canto: contagem e aviso de erro param antes dele */
+  .kr-document-footer { grid-template-columns: auto 1fr auto; gap: var(--ds-space-2); padding-inline-end: 80px; }
+  .kr-document-state { justify-self: start; }
+  .kr-document-format { display: none; }
+}
+
+@media (max-width: 379px) {
+  .kr-workspace[data-kurisu-caderno] .kr-actions .kr-bar-star { display: none; }
+}

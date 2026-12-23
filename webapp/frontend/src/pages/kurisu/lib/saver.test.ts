@@ -61,10 +61,11 @@ describe('NoteSaver', () => {
     })
     saver.open('n1', 'a', 'h0')
     const first = saver.submit('n1', 'b')
-    await saver.submit('n1', 'c')
-    await saver.submit('n1', 'd')
+    // Quem espera a gravação só segue quando o texto mais novo está salvo, então aqui ninguém espera antes de liberar.
+    void saver.submit('n1', 'c')
+    const last = saver.submit('n1', 'd')
     release()
-    await first
+    await Promise.all([first, last])
     expect(calls).toEqual(['b', 'd'])
   })
 
@@ -102,5 +103,48 @@ describe('NoteSaver', () => {
     expect(saver.isDirty('n1', 'b')).toBe(true)
     await saver.submit('n1', 'b')
     expect(saver.isDirty('n1', 'b')).toBe(false)
+  })
+})
+
+describe('NoteSaver — abas (spec 090)', () => {
+  it('falha guarda o rascunho; ler a nota de novo não o troca, e tentar de novo grava', async () => {
+    const { saver, calls } = setup([new Error('500'), ok('b', 'h1')])
+    await saver.submit('n1', 'b')
+    expect(saver.status('n1')).toBe('error')
+    expect(saver.hasUnsaved()).toBe(true)
+    expect(saver.reconcile('n1', 'outro', 'h9', 'b', saver.rev('n1'))).toBe('keep')
+    await saver.submit('n1', 'b')
+    expect(saver.status('n1')).toBe('saved')
+    expect(calls[1]).toEqual({ text: 'b', base: 'h0' })
+  })
+
+  it('leitura pedida antes de uma gravação chega velha e é ignorada; sem nada daqui, a do servidor vale', async () => {
+    const { saver } = setup([ok('b', 'h1')])
+    const rev = saver.rev('n1')
+    await saver.submit('n1', 'b')
+    expect(saver.reconcile('n1', 'a', 'h0', 'b', rev)).toBe('keep')
+    expect(saver.hashOf('n1')).toBe('h1')
+    expect(saver.reconcile('n1', 'c', 'h2', 'b digitando', saver.rev('n1'))).toBe('keep')
+    expect(saver.reconcile('n1', 'c', 'h2', 'b', saver.rev('n1'))).toBe('replace')
+  })
+
+  it('conflito: o que foi digitado durante o envio também vai para a cópia', async () => {
+    let screen = 'b'
+    const calls: Array<[string, string, string]> = []
+    const outcomes: Outcome[] = []
+    const saver = new NoteSaver({
+      save: async (id, text, base) => {
+        calls.push([id, text, base])
+        if (id === 'copia') return ok(text, 'x')
+        screen = 'b e mais'
+        return { queued: false, data: { status: 'conflict', copy: { ...note('', ''), id: 'copia' }, note: note('servidor', 'h5'), message: '' } }
+      },
+      hash: async (t) => `h(${t})`, onOutcome: (_id, o) => outcomes.push(o), latest: () => screen,
+    })
+    saver.open('n1', 'a', 'h0')
+    await saver.submit('n1', 'b')
+    expect(calls).toEqual([['n1', 'b', 'h0'], ['copia', 'b e mais', 'h(b)']])
+    expect(outcomes.map((o) => o.kind)).toEqual(['conflict'])
+    expect(saver.hashOf('n1')).toBe('h5')
   })
 })

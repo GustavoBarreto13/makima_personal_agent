@@ -3,12 +3,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, ErrorState, Icon, IconButton, LoadingState, Menu, type MenuItem } from '../../../design'
+import { Button, ErrorState, Icon, IconButton, LoadingState, type MenuItem } from '../../../design'
 import { readingMinutes, extractOutline, type OutlineItem } from '../../../design/core/notes'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { onOfflineSynced } from '../../../lib/offlineWrites'
-import { DrawingEditor } from './DrawingEditor'
+import { NoteBar } from './NoteBar'
 import { isDrawingNote } from '../lib/excalidrawMd'
 import { FormatBar, NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { refDeepLink } from '../../violet/lib/refs'
@@ -17,8 +17,10 @@ import { kurisuApi } from '../kurisuApi'
 import { pinFile } from '../lib/treeOps'
 import { toastUndo } from '../lib/undo'
 import { openAttachment, sendAttachment } from '../lib/attachments'
+import { fileLabel } from '../lib/explorer'
 import { findLinked } from '../lib/links'
-import type { Outcome } from '../lib/saver'
+import type { Outcome, SaveStatus } from '../lib/saver'
+import type { ScrollSpot } from '../lib/noteSessions'
 import { useTitleFollow } from '../lib/useTitleFollow'
 import type { AiAction, Note, NoteSummary, RefProvider, TreeNode } from '../types'
 import type { CardKey } from '../../../design/core/noteBlocks'
@@ -34,7 +36,7 @@ import { OutlineRail } from './OutlineRail'
 import { WordCount } from './WordCount'
 
 // Estado da gravação mostrado ao usuário: salvo, gravando (dirty), guardado só no aparelho (offline) ou falha.
-type Status = 'saved' | 'dirty' | 'queued' | 'error'
+type Status = SaveStatus
 
 // Texto de cada estado de gravação na barra da nota.
 const STATUS_LABEL: Record<Status, string> = {
@@ -76,26 +78,32 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Pasta da nota carregada, usada como base para resolver links relativos.
   const loadedNoteFolder = useRef('')
   // Metadados e conteúdo inicial da nota carregada do servidor.
-  const [note, setNote] = useState<Note | null>(null)  // a nota carregada do servidor (metadados + texto inicial)
+  const [loaded, setNote] = useState<Note | null>(null)
+  // Aba já visitada aparece na hora, com o que se sabe dela; a leitura do servidor confere depois.
+  const { sessions, deck, seeNote } = k
+  const note = loaded?.id === noteId ? loaded : sessions.notes.get(noteId) ?? null
+  useEffect(() => { if (loaded) seeNote(loaded) }, [loaded, seeNote])
+  // Texto que está na tela agora, seja nota ou desenho.
+  const textNow = useCallback(() => (loadedId.current ? sessions.text(loadedId.current) : null), [sessions])
+  // O servidor tem outro texto: ele passa a valer no editor (ou no canvas).
+  const showText = useCallback((n: Note) => {
+    if (isDrawingNote(n.body_md)) kRef.current.deck.replace(n.id, n.body_md)
+    else if (editorRef.current) editorRef.current.replaceText(n.body_md)
+    else sessions.editor.states.delete(n.id)
+  }, [sessions])
   // Estado do carregamento da nota atual.
   const [load, setLoad] = useState<'loading' | 'ok' | 'error' | 'missing'>('loading')
   // Estado atual da gravação automática da nota.
-  const [status, setStatus] = useState<Status>('saved')  // estado atual da gravação
+  // Guardado com o ID: ao trocar de aba o rodapé nunca mostra o estado da nota anterior.
+  const [st, setSt] = useState<{ id: string; value: Status }>({ id: noteId, value: 'saved' })
+  const status = st.id === noteId ? st.value : k.saver.status(noteId)
+  const setStatus = useCallback((value: Status, id = loadedId.current ?? '') => setSt((cur) => (cur.id === id && cur.value === value ? cur : { id, value })), [])
   // "Salvo" só aparece logo depois de gravar e some sozinho (~2 s): avisa sem ficar pedindo atenção o tempo todo.
   // "Salvando…", "Salvo no aparelho" e "Não salvou" continuam visíveis enquanto valerem.
-  const [savedFlash, setSavedFlash] = useState(false)
-  // Último estado de gravação observado para disparar o flash de "Salvo".
-  const prevStatus = useRef<Status>('saved')
-  useEffect(() => {
-    const before = prevStatus.current
-    prevStatus.current = status
-    if (status !== 'saved' || before === 'saved') return
-    setSavedFlash(true)
-    const t = setTimeout(() => setSavedFlash(false), 2000)
-    return () => clearTimeout(t)
-  }, [status])
-  // Conflito de edição (outra tela mexeu na nota): guarda a cópia onde o texto digitado foi salvo.
-  const [conflict, setConflict] = useState<{ copy: NoteSummary } | null>(null)
+  const [flash, setFlash] = useState<{ id: string } | null>(null)
+  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2000); return () => clearTimeout(t) }, [flash])
+  // Edição que virou cópia porque a nota mudou em outra tela.
+  const conflict = k.conflicts[noteId]
   // Controla a abertura do painel flutuante de informações e sumário.
   const [info, setInfo] = useState(false)  // painel de informações (estatísticas, tags, sumário) aberto?
   // Títulos da nota (sumário da margem e do painel de informações). Acompanha o texto pelo debounce do editor.
@@ -113,8 +121,6 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     kurisuApi.today().then((r) => { if (live) setToday(r.words) }).catch(() => undefined)
     return () => { live = false }
   }, [])
-  // Controla a abertura do menu de ações extras ("⋯").
-  const [menu, setMenu] = useState(false)  // menu "⋯" aberto?
   // Diálogo modal atualmente aberto (versões, mover ou ligar entidade).
   const [dialog, setDialog] = useState<'versions' | 'move' | 'link' | 'cards' | null>(null)
   // Ação de IA atualmente aberta em diálogo.
@@ -141,68 +147,95 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Grava na hora o texto do editor (usado ao trocar de nota, esconder a página ou fechar a aba).
   const flush = useCallback(() => {
     const id = loadedId.current
-    const text = editorRef.current?.getText()
-    if (id && text != null) void kRef.current.saver.submit(id, text)
-  }, [])
+    const text = textNow()
+    if (!id || text === null) return
+    void kRef.current.saver.submit(id, text)
+    setStatus(kRef.current.saver.status(id), id)
+  }, [textNow, setStatus])
 
   // O `# Título` conduz o nome do arquivo: quando ele assenta, o servidor renomeia e reescreve os links das outras notas.
   // Fica ANTES do efeito que carrega a nota: ao trocar de nota, o título da anterior assenta antes de ela sair do editor.
   const syncTitle = useCallback(async (id: string) => {
-    const sent = loadedId.current === id ? editorRef.current?.getText() ?? null : null
+    const sent = sessions.text(id)
     if (sent != null) await kRef.current.saver.submit(id, sent)
+    // Sem o texto no servidor, o nome sairia do título antigo.
+    if (kRef.current.saver.status(id) === 'error') return
     const r = await kurisuApi.syncName(id)
     if (!r.renamed) return
     kRef.current.reload()
     if (loadedId.current === id) {
       setConnKey((n) => n + 1)
       setNote((cur) => (cur && cur.id === id ? { ...cur, path: r.note.path, folder: r.note.folder, title: r.note.title } : cur))
-      const now = editorRef.current?.getText() ?? null
+      const now = textNow() ?? null
       if (now !== null && r.note.body_md !== now) {
         // A própria nota citava a si mesma e o servidor reescreveu o link: o editor passa a mostrar o texto novo.
         kRef.current.saver.rebase(id, r.note.body_md, r.note.content_hash)
-        if (now === sent) editorRef.current?.replaceText(r.note.body_md)
+        if (now === sent) showText(r.note)
       }
     }
     if (r.rewritten_links > 0) {
       toast(`Renomeado para “${r.note.title}” · ${plural(r.rewritten_links, 'link atualizado', 'links atualizados')}`, { tone: 'success' })
     }
-  }, [])
+  }, [sessions, showText, textNow])
   // Avisa o hook que o usuário digitou; ele decide quando o título "assentou" e chama syncTitle.
   const onActivity = useTitleFollow(noteId, syncTitle)
 
   // Nota recém-criada: o editor já nasce com o cursor nela. Se ela nasceu com o título padrão ("# Sem título"), o
   // título vem selecionado: é só digitar o nome de verdade. Nota de modelo (já tem texto) fica com o cursor no fim.
-  const [autoFocus, setAutoFocus] = useState<boolean | 'title'>(false)
+  const [autoFocus, setAutoFocus] = useState<{ id: string; mode: true | 'title' } | null>(null)
 
   useEffect(() => {
     let live = true
-    setLoad((cur) => (cur === 'ok' ? cur : 'loading'))
-    setConflict(null)
-    setAutoFocus(false)
-    kurisuApi.get(noteId).then((n) => {
+    const { saver, justCreated, focusEnd } = kRef.current
+    const cached = sessions.notes.get(noteId)
+    loadedId.current = cached ? noteId : null
+    setLoad(cached ? 'ok' : 'loading')
+    if (cached) {
+      setNote(cached)
+      setOutline(extractOutline(sessions.text(noteId) ?? cached.body_md))
+      setWords(cached.words)
+      setStatus(saver.status(noteId))
+      if (focusEnd.current === noteId) { focusEnd.current = null; editorRef.current?.focus(true) }
+    }
+    void (async () => {
+      // Voltar antes de a gravação anterior terminar: ler agora traria o texto velho.
+      await saver.idle(noteId)
       if (!live) return
-      kRef.current.saver.open(n.id, n.body_md, n.content_hash)
+      const rev = saver.rev(noteId)
+      let n: Note
+      try { n = await kurisuApi.get(noteId) } catch (e) {
+        if (!live) return
+        // Nota apagada ou id inválido: o servidor responde 400 com "não encontrada". Falta de rede nunca fecha a aba.
+        const missing = e instanceof Error && /encontrada/i.test(e.message)
+        if (missing) setLoad('missing')
+        else if (!cached) setLoad('error')
+        return
+      }
+      if (!live) return
+      const verdict = saver.reconcile(n.id, n.body_md, n.content_hash, sessions.text(n.id), rev)
+      if (cached && verdict === 'keep') {
+        // O texto daqui é o mais novo: do servidor vêm só nome, pasta, estrela e ligações.
+        setNote((cur) => ({ ...n, body_md: cur?.id === n.id ? cur.body_md : cached.body_md }))
+        return
+      }
+      if (cached) showText(n)
       loadedId.current = n.id
       setNote(n)
-      setOutline(extractOutline(n.body_md))
+      setOutline(extractOutline(sessions.text(n.id) ?? n.body_md))
       setWords(n.words)
-      setStatus('saved')
+      setStatus(saver.status(n.id))
       setLoad('ok')
-      if (kRef.current.justCreated.current === n.id) {
-        kRef.current.justCreated.current = null
-        setAutoFocus(/^#\s+Sem título\s*$/m.test(n.body_md.split('\n', 1)[0]) ? 'title' : true)
-      } else if (kRef.current.focusEnd.current === n.id) {
+      if (justCreated.current === n.id) {
+        justCreated.current = null
+        setAutoFocus({ id: n.id, mode: /^#\s+Sem título\s*$/m.test(n.body_md.split('\n', 1)[0]) ? 'title' : true })
+      } else if (focusEnd.current === n.id) {
         // Veio do "Continuar de onde parou": cursor no fim, pronto para seguir escrevendo.
-        kRef.current.focusEnd.current = null
-        setAutoFocus(true)
+        focusEnd.current = null
+        setAutoFocus({ id: n.id, mode: true })
       }
-    }).catch((e: unknown) => {
-      if (!live) return
-      // Nota apagada ou id inválido: o servidor responde 400 com "não encontrada".
-      setLoad(e instanceof Error && /encontrada/i.test(e.message) ? 'missing' : 'error')
-    })
-    return () => { live = false; flush() }
-  }, [noteId, tries, flush])
+    })()
+    return () => { live = false; flush(); setAutoFocus(null) }
+  }, [noteId, tries, flush, sessions, setStatus, showText])
 
   // Quem reorganiza pela árvore (mover, renomear, desfazer) usa isto: grava o rascunho antes e, depois, a nota aberta
   // mostra o que o servidor reescreveu (nome, pasta, estrela, links). O que foi digitado no meio tempo nunca é trocado.
@@ -210,9 +243,12 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   useEffect(() => {
     let sent: string | null = null
     const handle: OpenNoteHandle = {
+      id: () => loadedId.current,
       flush: async () => {
-        sent = editorRef.current?.getText() ?? null
+        sent = textNow() ?? null
         if (loadedId.current && sent !== null) await kRef.current.saver.submit(loadedId.current, sent)
+        // As outras abas também podem estar gravando, e a mudança pode reescrever links nelas.
+        await kRef.current.saver.idle()
       },
       refresh: async () => {
         const id = loadedId.current
@@ -220,24 +256,24 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         const n = await kurisuApi.get(id)
         if (loadedId.current !== id) return
         setNote((cur) => (cur?.id === id ? { ...cur, path: n.path, folder: n.folder, title: n.title, pinned: n.pinned, content_hash: n.content_hash } : cur))
-        const now = editorRef.current?.getText() ?? null
-        if (now === sent && now !== n.body_md) {
+        const now = textNow() ?? null
+        if (now === sent && (now ?? noteRef.current?.body_md) !== n.body_md) {
           kRef.current.saver.rebase(id, n.body_md, n.content_hash)
-          editorRef.current?.replaceText(n.body_md)
+          showText(n)
         }
         setConnKey((c) => c + 1)
       },
     }
     openNoteRef.current = handle
     return () => { if (openNoteRef.current === handle) openNoteRef.current = null }
-  }, [openNoteRef])
+  }, [openNoteRef, showText, textNow])
 
   // Fechar a aba, trocar de app ou esconder a página também grava.
   useEffect(() => {
     // Salva a nota quando a aba perde visibilidade.
     const onHide = () => { if (document.visibilityState === 'hidden') flush() }
     // Salva e pede confirmação ao navegador se houver alterações pendentes ao sair.
-    const onUnload = (e: BeforeUnloadEvent) => { flush(); if (kRef.current.saver.isDirty(loadedId.current ?? '', editorRef.current?.getText() ?? '')) e.preventDefault() }
+    const onUnload = (e: BeforeUnloadEvent) => { flush(); const text = textNow(); if (kRef.current.saver.hasUnsaved() || (text !== null && kRef.current.saver.isDirty(loadedId.current ?? '', text))) e.preventDefault() }
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', flush)
     window.addEventListener('beforeunload', onUnload)
@@ -246,7 +282,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       window.removeEventListener('pagehide', flush)
       window.removeEventListener('beforeunload', onUnload)
     }
-  }, [flush])
+  }, [flush, textNow])
 
   // ── resultado das gravações ──────────────────────────────────────────────────────────────────────────────────
   useEffect(() => k.onOutcome((id: string, o: Outcome) => {
@@ -254,24 +290,26 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     if (o.kind === 'saved' && typeof o.today === 'number') setToday(o.today)
     if (id !== loadedId.current) return
     if (o.kind === 'saved') {
-      setStatus('saved')
-      setNote((cur) => (cur && cur.id === id ? { ...cur, title: o.note.title, path: o.note.path, folder: o.note.folder, tags: o.note.tags, words: o.note.words, updated_at: o.note.updated_at, content_hash: o.note.content_hash, people: o.note.people ?? cur.people, refs: o.note.refs ?? cur.refs } : cur))
+      const now = kRef.current.saver.status(id)
+      setStatus(now)
+      if (now === 'saved') setFlash({ id })
+      setNote((cur) => (cur && cur.id === id ? { ...cur, body_md: o.note.body_md, title: o.note.title, path: o.note.path, folder: o.note.folder, tags: o.note.tags, words: o.note.words, updated_at: o.note.updated_at, content_hash: o.note.content_hash, people: o.note.people ?? cur.people, refs: o.note.refs ?? cur.refs } : cur))
       setWords(o.note.words)
       setConnKey((n) => n + 1)
     } else if (o.kind === 'queued') setStatus('queued')
     else if (o.kind === 'error') setStatus('error')
     else {
       // Outra tela mexeu na nota: o texto digitado ficou numa cópia e a versão do servidor volta ao editor.
-      setConflict({ copy: o.copy })
       setNote(o.note)
-      editorRef.current?.replaceText(o.note.body_md)
+      showText(o.note)
       setStatus('saved')
       kRef.current.reload()
     }
-  }), [k])
+  }), [k, setStatus, showText])
 
   // A fila offline enviou o que estava guardado no aparelho: o selo deixa de dizer "Salvo no aparelho".
-  useEffect(() => onOfflineSynced(() => setStatus((s) => (s === 'queued' ? 'saved' : s))), [])
+  // A nota é lida de novo: a fila pode ter virado cópia de conflito no servidor.
+  useEffect(() => onOfflineSynced(() => { kRef.current.saver.synced(); setTries((n) => n + 1) }), [])
 
   // ── dados do editor (autocomplete e links), sempre lidos pelo contexto mais novo ──────────────────────────────
   // Lista de agentes que o "/" pode citar: buscada uma vez só e guardada (se falhar, limpa para tentar de novo na próxima).
@@ -292,7 +330,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
 
   // Rola o editor até o título (# Seção) com o nome dado, comparando sem acento nem maiúsculas.
   const jumpToHeading = useCallback((heading: string) => {
-    const hit = extractOutline(editorRef.current?.getText() ?? '').find((o) => norm(o.text) === norm(heading))
+    const hit = extractOutline(textNow() ?? '').find((o) => norm(o.text) === norm(heading))
     if (hit) editorRef.current?.jumpTo(hit.from)
   }, [])
 
@@ -305,7 +343,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     headings: async (target) => {
       const id = await idOf(target)
       if (!id) return []
-      if (id === loadedId.current) return extractOutline(editorRef.current?.getText() ?? '').map((o) => o.text)
+      if (id === loadedId.current) return extractOutline(textNow() ?? '').map((o) => o.text)
       return (await kurisuApi.get(id)).outline.map((o) => o.text)
     },
     tags: () => flatTags(kRef.current.tree?.tags ?? []),
@@ -319,7 +357,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
       try {
         let text = (await kurisuApi.renderTemplate(id, noteRef.current?.title ?? '')).text
         // A nota já tem título: o `# …` do modelo não vira um segundo título.
-        if (/^#\s/m.test(editorRef.current?.getText() ?? '')) text = text.replace(/^#\s.*\n+/, '')
+        if (/^#\s/m.test(textNow() ?? '')) text = text.replace(/^#\s.*\n+/, '')
         return text
       } catch {
         toast('Não foi possível inserir o modelo.', { tone: 'error' })
@@ -392,25 +430,25 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const rootRef = useRef<HTMLDivElement>(null)
   // A cada tecla: marca "salvando" e liga o modo de digitação.
   const onType = useCallback(() => {
-    setStatus((s) => (s === 'dirty' ? s : 'dirty'))
+    setStatus('dirty')
     const el = rootRef.current
     if (!el) return
     el.dataset.typing = 'true'
     clearTimeout(typingTimer.current)
     typingTimer.current = setTimeout(() => { el.dataset.typing = 'false' }, 1600)
-  }, [])
+  }, [setStatus])
   useEffect(() => () => clearTimeout(typingTimer.current), [])
 
   // O editor avisa (com debounce de 900 ms) que o texto mudou: manda para a gravação automática e atualiza o sumário.
   const onChange = useCallback((id: string, text: string) => {
     void kRef.current.saver.submit(id, text)
-    if (id === loadedId.current) setOutline(extractOutline(text))
-  }, [])
+    if (id === loadedId.current) { setStatus(kRef.current.saver.status(id), id); setOutline(extractOutline(text)) }
+  }, [setStatus])
 
   // Abre/fecha o painel de informações; ao abrir, recalcula o sumário com o texto mais recente do editor.
   const toggleInfo = () => {
     if (!info) {
-      const text = editorRef.current?.getText() ?? note?.body_md ?? ''
+      const text = textNow() ?? note?.body_md ?? ''
       setOutline(extractOutline(text))
     }
     setInfo((x) => !x)
@@ -431,7 +469,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     try {
       const r = await kurisuApi.remove(note.id)
       k.reload()
-      k.goto({ view: 'notes', filter: { kind: 'all' } })
+      k.dropTab(note.id)
       toastUndo(k, 'Nota na lixeira', [r.undo_id], 'info')
     } catch { toast('Não foi possível apagar.', { tone: 'error' }) }
   }
@@ -440,7 +478,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const openVersions = async () => {
     // Grava o que está pendente antes: a restauração usa o hash mais novo.
     const id = loadedId.current
-    const text = editorRef.current?.getText()
+    const text = textNow()
     if (id && text != null) await k.saver.submit(id, text)
     setDialog('versions')
   }
@@ -451,7 +489,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     const hash = k.saver.hashOf(note.id) ?? note.content_hash
     const r = await kurisuApi.restoreVersion(note.id, versionId, hash)
     k.saver.rebase(r.note.id, r.note.body_md, r.note.content_hash)
-    editorRef.current?.replaceText(r.note.body_md)
+    showText(r.note)
     setNote(r.note)
     setWords(r.note.words)
     k.reload()
@@ -462,7 +500,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const openMove = async () => {
     // Grava o que está pendente antes: mover reescreve o texto de quem cita esta nota (e, às vezes, o desta).
     const id = loadedId.current
-    const text = editorRef.current?.getText()
+    const text = textNow()
     if (id && text != null) await k.saver.submit(id, text)
     setDialog('move')
   }
@@ -470,7 +508,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Depois de mover: realinha o gravador com o texto novo do servidor e atualiza caminho, pasta e título.
   const onMoved = (n: Note) => {
     k.saver.rebase(n.id, n.body_md, n.content_hash)
-    if (editorRef.current?.getText() !== n.body_md) editorRef.current?.replaceText(n.body_md)
+    if (textNow() !== n.body_md) showText(n)
     setNote((cur) => (cur ? { ...cur, path: n.path, folder: n.folder, title: n.title } : cur))
   }
 
@@ -478,7 +516,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const saveAsTemplate = async () => {
     if (!note) return
     const id = loadedId.current
-    const text = editorRef.current?.getText()
+    const text = textNow()
     if (id && text != null) await k.saver.submit(id, text)
     try {
       const r = await kurisuApi.saveTemplate(note.id)
@@ -491,7 +529,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const openAi = async (action: AiAction) => {
     // Grava o que está pendente antes: a IA lê o texto salvo e o aceite usa o hash dele.
     const id = loadedId.current
-    const text = editorRef.current?.getText()
+    const text = textNow()
     if (id && text != null) await k.saver.submit(id, text)
     setAi(action)
   }
@@ -499,7 +537,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Sugere flashcards desta nota. Grava o que está pendente antes: a IA lê o texto salvo.
   const openCards = async () => {
     const id = loadedId.current
-    const text = editorRef.current?.getText()
+    const text = textNow()
     if (id && text != null) await k.saver.submit(id, text)
     setDialog('cards')
   }
@@ -507,7 +545,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Aceitou a sugestão da IA: o servidor devolve a nota alterada e o editor passa a mostrar o texto novo.
   const onAiApplied = (n: Note) => {
     k.saver.rebase(n.id, n.body_md, n.content_hash)
-    editorRef.current?.replaceText(n.body_md)
+    showText(n)
     setNote(n)
     setWords(n.words)
     k.reload()
@@ -516,7 +554,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Abre o diálogo para ligar a nota a um item de outro agente (livro, filme, pessoa…), gravando antes.
   const openLink = async () => {
     const id = loadedId.current
-    const text = editorRef.current?.getText()
+    const text = textNow()
     if (id && text != null) await k.saver.submit(id, text)
     setDialog('link')
   }
@@ -524,7 +562,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   // Depois de ligar: o servidor reescreveu o texto/metadados da nota; sincroniza editor, contagem e painel de conexões.
   const onLinked = (n: Note) => {
     k.saver.rebase(n.id, n.body_md, n.content_hash)
-    if (editorRef.current?.getText() !== n.body_md) editorRef.current?.replaceText(n.body_md)
+    if (textNow() !== n.body_md) showText(n)
     setNote(n)
     setWords(n.words)
     setConnKey((c) => c + 1)
@@ -551,8 +589,47 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
   const isCodeNote = note?.frontmatter?.tipo === 'codigo'
   const isDrawing = !!note && isDrawingNote(note.body_md)
   // Tela cheia do desenho (cobre a área do app, sem a tela cheia do sistema). Cada nota abre fora dela.
-  const [drawFull, setDrawFull] = useState(false)
-  useEffect(() => { setDrawFull(false) }, [shownId])
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  // O canvas mora no shell; esta tela só diz onde ele aparece. Ao sair, o traço pendente é gravado antes.
+  const { show, hide } = deck
+  useEffect(() => {
+    const cur = noteRef.current
+    if (!slot || !shownId || !cur) return
+    show(shownId, cur.body_md, slot)
+    return () => hide(shownId)
+  }, [slot, shownId, show, hide])
+
+  // ── rolagem por nota ─────────────────────────────────────────────────────────────────────────────────────────
+  // A cada rolagem guarda a linha do topo; ao voltar, repõe a mesma linha no mesmo lugar, conferindo por alguns
+  // quadros porque o editor estima a altura das linhas que ainda não desenhou.
+  const placing = useRef(false)
+  const onScroll = () => {
+    const box = canvasRef.current
+    if (!box || !shownId || placing.current) return
+    const y = box.getBoundingClientRect().top
+    const pos = editorRef.current?.posAt(y) ?? null
+    const line = pos === null ? null : editorRef.current?.lineTop(pos) ?? null
+    sessions.scroll.set(shownId, { top: box.scrollTop, pos: line === null ? null : pos, offset: line === null ? 0 : line - y })
+  }
+  useEffect(() => {
+    const box = canvasRef.current
+    if (!box || !shownId) return
+    const spot: ScrollSpot = sessions.scroll.get(shownId) ?? { top: 0, pos: null, offset: 0 }
+    const place = () => {
+      const line = spot.pos === null ? null : editorRef.current?.lineTop(spot.pos) ?? null
+      box.scrollTop = line === null ? spot.top : box.scrollTop + line - box.getBoundingClientRect().top - spot.offset
+    }
+    let left = 6
+    let frame = 0
+    const stop = () => { cancelAnimationFrame(frame); placing.current = false }
+    const step = () => { place(); if (--left > 0) frame = requestAnimationFrame(step); else frame = requestAnimationFrame(stop) }
+    placing.current = true
+    step()
+    // Quem mexe manda: a reposição para na primeira ação da pessoa.
+    const events = ['wheel', 'pointerdown', 'keydown'] as const
+    events.forEach((e) => box.addEventListener(e, stop, { passive: true }))
+    return () => { stop(); events.forEach((e) => box.removeEventListener(e, stop)) }
+  }, [shownId, sessions])
 
   // Itens do menu "⋯"; alguns só aparecem conforme o tipo da nota (código, já ligada a item).
   const menuItems: MenuItem[] = [
@@ -570,55 +647,45 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
     { id: 'trash', label: 'Mandar para a lixeira…', onSelect: () => void trash() },
   ]
 
-  if (load === 'missing') {
-    return <ErrorState title="Essa nota não existe mais" hint="Ela pode ter sido apagada. Veja a Lixeira ou escolha outra nota." onRetry={() => k.goto({ view: 'notes', filter: { kind: 'all' } })} />
-  }
-  if (!note) {
-    return load === 'error' ? <ErrorState onRetry={() => setTries((n) => n + 1)} /> : <div className="kr-pad"><LoadingState variant="row" count={4} /></div>
+  const bar = { focus, onFocus, onBack }
+  if (load === 'missing' || !note) {
+    return (
+      <div className="kr-workspace" data-kurisu-caderno="" data-focus={focus ? 'true' : 'false'}>
+        <NoteBar {...bar} folder={k.explorer.byId.get(noteId)?.folder ?? null} />
+        {load === 'missing' ? <ErrorState title="Essa nota não existe mais" hint="Ela pode ter sido apagada. Veja a Lixeira ou escolha outra nota." onRetry={() => k.dropTab(noteId)} />
+          : load === 'error' ? <ErrorState onRetry={() => { setLoad('loading'); setTries((n) => n + 1) }} />
+          : <div className="kr-pad"><LoadingState variant="row" count={4} /></div>}
+      </div>
+    )
   }
 
-  // Migalhas do local da nota ("Pasta / Subpasta"); na raiz mostra "Raiz".
-  const crumbs = note.folder ? note.folder.split('/') : []
   return (
-    <div ref={rootRef} className="kr-workspace" data-kurisu-caderno="" style={appearanceStyle(k.prefs)} data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'} data-loading={load === 'loading' ? 'true' : 'false'}
+    <div ref={rootRef} className="kr-workspace" data-kurisu-caderno="" style={appearanceStyle(k.prefs)} data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'}
       onMouseMove={() => { const el = rootRef.current; if (el && el.dataset.typing === 'true') { el.dataset.typing = 'false'; clearTimeout(typingTimer.current) } }}>
-      <div className="kr-actions">
-        {onBack && <button type="button" className="kr-back" onClick={onBack}><Icon name="left" size={14} /> Notas</button>}
-        <p className="kr-crumbs" aria-label="Local da nota">{crumbs.length ? crumbs.join(' / ') : 'Raiz'}</p>
-        <span className="kr-grow" />
-        <span className="kr-status" data-status={status} data-flash={savedFlash ? 'true' : 'false'} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
-        {status === 'error' && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
-        {isDrawing && <IconButton icon={drawFull ? 'zen-exit' : 'zen'} label={drawFull ? 'Sair da tela cheia do desenho' : 'Desenho em tela cheia'} aria-pressed={drawFull} onClick={() => setDrawFull((v) => !v)} />}
-        <IconButton icon="pin" label={note.pinned ? 'Soltar a nota' : 'Fixar a nota'} aria-pressed={note.pinned} onClick={() => void togglePin()} />
-        <IconButton icon="info" label="Informações e sumário" aria-expanded={info} onClick={toggleInfo} />
-        {/* Modo zen: no zen o botão vira "Sair" (é o caminho visível de volta, já que o menu do app some junto). */}
-        <IconButton icon={focus ? 'zen-exit' : 'zen'} className="kr-focusbtn" label={focus ? 'Sair do modo zen (Esc)' : 'Modo zen (Ctrl+\\)'} aria-pressed={focus} onClick={onFocus} />
-        <span className="kr-menu">
-          <IconButton icon="more" label="Mais ações da nota" aria-expanded={menu} onClick={() => setMenu((v) => !v)} />
-          {menu && <Menu label="Ações da nota" items={menuItems} onClose={() => setMenu(false)} />}
-        </span>
-      </div>
+      <NoteBar {...bar} folder={note.folder} pinned={note.pinned} onPin={() => void togglePin()} info={{ open: info, toggle: toggleInfo }} items={menuItems}
+        drawing={isDrawing ? { full: deck.full, toggle: () => deck.setFull(!deck.full) } : undefined} />
 
       {conflict && (
         <div className="kr-banner" role="alert">
           <Icon name="warning" size={16} />
-          <p>A nota mudou em outro lugar. O que você escreveu está guardado em <b>{conflict.copy.title}</b>; aqui voltou a versão mais recente.</p>
-          <Button size="sm" onClick={() => { k.openNote(conflict.copy.id) }}>Abrir a cópia</Button>
-          <IconButton icon="close" label="Dispensar aviso" onClick={() => setConflict(null)} />
+          <p>A nota mudou em outro lugar. O que você escreveu está guardado em <b>{fileLabel(conflict)}</b>; aqui voltou a versão mais recente.</p>
+          <Button size="sm" onClick={() => { k.dismissConflict(noteId); k.openNote(conflict.id) }}>Abrir a cópia</Button>
+          <IconButton icon="close" label="Dispensar aviso" onClick={() => k.dismissConflict(noteId)} />
         </div>
       )}
 
-      <div ref={canvasRef} className="kr-canvas" aria-label="Editor">
+      <div ref={canvasRef} className="kr-canvas" aria-label="Editor" onScroll={onScroll}>
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
             {!isDrawing && <p className="kr-document-name">{note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title}</p>}
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             {isDrawing ? (
-              <DrawingEditor noteId={note.id} md={note.body_md} onChange={onChange} full={drawFull} onFullChange={setDrawFull} />
+              <div ref={setSlot} className="kr-drawing" aria-label="Desenho" />
             ) : (
             <NoteEditor
               ref={editorRef}
               noteId={note.id}
+              session={sessions.editor}
               initialText={note.body_md}
               onChange={onChange}
               onType={onType}
@@ -631,7 +698,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
               debounceMs={900}
               font={k.prefs.font}
               smartTypography={k.prefs.smartTypography}
-              autoFocus={autoFocus}
+              autoFocus={autoFocus?.id === note.id ? autoFocus.mode : false}
             />
             )}
           </article>
@@ -644,11 +711,15 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent }:
         </div>
       </div>
 
-      {!isDrawing && <footer className="kr-document-footer">
-        <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
-        <span className="kr-document-format">Markdown</span>
-        <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />
-      </footer>}
+      <footer className="kr-document-footer">
+        {!isDrawing && <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />}
+        <span className="kr-document-state">
+          <span className="kr-document-format">{isDrawing ? 'Excalidraw' : 'Markdown'}</span>
+          <span className="kr-status" data-status={status} data-flash={flash?.id === noteId ? 'true' : 'false'} role="status" aria-live="polite">{STATUS_LABEL[status]}</span>
+          {status === 'error' && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
+        </span>
+        {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
+      </footer>
 
       {!isDrawing && <OutlineRail outline={outline} editorRef={editorRef} canvasRef={canvasRef} onShownChange={setRailShown} />}
 

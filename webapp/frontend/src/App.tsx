@@ -32,7 +32,8 @@ const DesignShell = lazy(() => import('./pages/design/DesignShell').then((m) => 
 
 import { ExactRedirect, LEGACY_EXACT, LEGACY_PREFIXES, LegacyRedirect } from './lib/legacyRoutes' // Endereços antigos → rotas por nome do agente
 import { ApiError, api } from './lib/api'                        // Wrapper de fetch com cookie de sessão automático
-import { checkSession, LAST_USER_KEY, signOutWeb } from './pwa/session'             // Sessão que entende "sem conexão" (PWA/app)
+import { checkSession, LAST_USER_KEY, readLastUser, signOutWeb } from './pwa/session'
+import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessão que entende "sem conexão" (PWA/app)
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
 import { clearNativeSession, isNativeApp, signOut, storedUser } from './native/nativeAuth' // Sessão do app Android
@@ -133,6 +134,9 @@ function App() {
         signedOut = true
       } else if (isNativeApp()) await clearNativeSession()
       // A sessão acabou: sem o último usuário e o cache da API, o modo sem internet não reabre os dados.
+      // As abas do Caderno guardam só IDs, mas são da conta que está saindo.
+      const account = readLastUser(webStorage)?.email
+      if (reason === 'logout' && account) clearTabSessions(window.sessionStorage, account)
       webStorage.remove(LAST_USER_KEY)
       await clearOfflineData()
       let cleared = true

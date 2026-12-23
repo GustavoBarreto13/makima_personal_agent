@@ -27,7 +27,7 @@ import { AppearanceControls } from './components/Appearance'
 import { DEFAULT_PREFS, KurisuContext, migratePrefs, type KurisuCtx, type KurisuPrefs, type OpenNoteHandle, type SideMode } from './context'
 import { kurisuApi } from './kurisuApi'
 import { sha256Hex } from './lib/hash'
-import { indexExplorer } from './lib/explorer'
+import { fileLabel, indexExplorer } from './lib/explorer'
 import { toastUndo } from './lib/undo'
 import { remapPath } from './lib/treeDnd'
 import { useExplorerTree } from './lib/useExplorerTree'
@@ -35,11 +35,16 @@ import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
 import { NoteSaver, type Outcome } from './lib/saver'
 import { SyncProvider, useSync } from './lib/SyncProvider'
 import { useLoad } from './lib/useLoad'
+import { NoteSessions } from './lib/noteSessions'
+import { useDrawings } from './lib/useDrawings'
+import { useTabs } from './lib/useTabs'
+import { isDrawingNote } from './lib/excalidrawMd'
+import type { DocumentTab } from './components/TabStrip'
 import { Home } from './screens/Home'
 import { Notes } from './screens/Notes'
 import { Stats } from './screens/Stats'
 import { Trash } from './screens/Trash'
-import type { NoteFilter, NoteSummary, SpaceChoice } from './types'
+import type { Note, NoteFilter, NoteSummary, SpaceChoice } from './types'
 import './kurisu.css'
 
 // O grafo (desenho + disposição das forças) só carrega quando alguém abre a tela.
@@ -147,8 +152,11 @@ function KurisuApp() {
   // Escritas que saíram da fila offline mudaram o servidor: recarrega.
   useEffect(() => onOfflineSynced(reload), [reload])
 
+  // Aba para onde a tela está indo (ver `goTab`). Qualquer outro pedido de navegação cancela a espera.
+  const heading = useRef<{ id: string | undefined } | null>(null)
   // Navega: empurra a URL no histórico do navegador (voltar/avançar funcionam).
   const goto = useCallback((to: Route | ViewId) => {
+    heading.current = null
     const next: Route = adopt(typeof to === 'string' ? { view: to, filter: to === 'notes' ? lastFilter.current : ALL } : to)
     gotoSub(hashFor(next))
     window.scrollTo?.({ top: 0 })
@@ -188,13 +196,28 @@ function KurisuApp() {
   }, [prefs.expanded, setPrefs])
   const openUndo = useCallback(() => setUndoOpen(true), [])
 
+  const tabs = useTabs(prefs.space, route.noteId, tree?.files && !treeFailed ? explorer.byId : null)
+
   // Trocar de espaço: o filtro de pasta/tag que sobrou de outro espaço esvaziaria a lista, então volta a "todas".
   const changeSpace = useCallback((space: SpaceChoice) => {
     setPrefs({ space })
     setDest(null)
+    // A nota aberta só acompanha a troca se também for do espaço novo; senão entra a última aba de lá.
+    const id = route.noteId
+    if (id && space !== 'all') {
+      const root = explorer.byId.get(id)?.folder.split('/', 1)[0]
+      const own = prefs.space !== 'all' ? prefs.space : root && tree?.folders.find((n) => n.path === root)?.space === 'work' ? 'work' : 'personal'
+      if (own !== space) {
+        tabs.leave(id)
+        const last = tabs.lastOf(space)
+        lastFilter.current = ALL
+        goto(last ? { view: 'notes', filter: ALL, noteId: last } : { view: 'notes', filter: ALL })
+        return
+      }
+    }
     const f = route.filter
     if (route.view === 'notes' && !route.noteId && (f.kind === 'folder' || f.kind === 'tag' || (f.kind === 'root' && space === 'work'))) goto({ view: 'notes', filter: ALL })
-  }, [setPrefs, route, goto])
+  }, [setPrefs, route, goto, explorer, prefs.space, tree, tabs])
 
   // Quem pede para continuar escrevendo marca a nota: a tela dela põe o cursor no fim ao abrir.
   const focusEnd = useRef<string | null>(null)
@@ -206,18 +229,46 @@ function KurisuApp() {
 
   // ── gravação automática ──────────────────────────────────────────────────────────────────────────────────────
   const listeners = useRef(new Set<Listener>())
+  const sessions = useMemo(() => new NoteSessions(), [])
+  // O que a faixa de abas avisa: gravação que falhou e cópia de conflito ainda não vista.
+  const [failed, setFailed] = useState<Readonly<Record<string, true>>>({})
+  const [conflicts, setConflicts] = useState<Readonly<Record<string, NoteSummary>>>({})
+  const [kinds, setKinds] = useState<Readonly<Record<string, DocumentTab['kind']>>>({})
+  const dismissConflict = useCallback((id: string) => setConflicts((cur) => { const next = { ...cur }; delete next[id]; return next }), [])
+  const seeNote = useCallback((n: Note) => {
+    sessions.notes.set(n.id, n)
+    const kind = isDrawingNote(n.body_md) ? 'drawing' : n.frontmatter?.tipo === 'codigo' ? 'code' : 'text'
+    setKinds((cur) => (cur[n.id] === kind ? cur : { ...cur, [n.id]: kind }))
+  }, [sessions])
+  // O gravador nasce antes do baralho de desenhos; esta ref liga um ao outro.
+  const deckRef = useRef<{ replace: (id: string, md: string) => void }>({ replace: () => {} })
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Gravador automático das notas: avisa os ouvintes e atualiza a lista com espera (LIST_REFRESH_MS).
   const saver = useMemo(() => new NoteSaver({
     save: (id, text, base) => kurisuApi.saveText(id, text, base),
     hash: sha256Hex,
+    latest: (id) => sessions.text(id),
     onOutcome: (id, outcome) => {
+      const here = openNoteRef.current?.id() === id
+      if (outcome.kind === 'error') {
+        setFailed((cur) => ({ ...cur, [id]: true }))
+        if (!here) toast(`“${sessions.notes.get(id)?.title ?? 'Uma nota'}” não salvou. O texto está guardado na aba dela.`, { tone: 'error' })
+      } else setFailed((cur) => { if (!cur[id]) return cur; const next = { ...cur }; delete next[id]; return next })
+      if (outcome.kind === 'conflict') {
+        setConflicts((cur) => ({ ...cur, [id]: outcome.copy }))
+        // Aba escondida: a próxima visita abre a versão do servidor (o que foi digitado está na cópia).
+        if (!here) { seeNote(outcome.note); sessions.editor.states.delete(id); deckRef.current.replace(id, outcome.note.body_md) }
+      } else if (outcome.kind === 'saved' && !here) seeNote(outcome.note)
       listeners.current.forEach((fn) => fn(id, outcome))
       if ((outcome.kind === 'saved' || outcome.kind === 'conflict') && refreshTimer.current === undefined) {
         refreshTimer.current = setTimeout(() => { refreshTimer.current = undefined; setListRev((n) => n + 1) }, LIST_REFRESH_MS)
       }
     },
-  }), [])
+  }), [sessions, seeNote])
+  useEffect(() => onOfflineSynced(() => saver.synced()), [saver])
+  const saveDrawing = useCallback((id: string, md: string) => { void saver.submit(id, md) }, [saver])
+  const { deck, canvases } = useDrawings(sessions, saveDrawing, tabs.state.ids)
+  deckRef.current = deck
   // Ao desmontar, cancela o timer pendente.
   useEffect(() => () => clearTimeout(refreshTimer.current), [])
   // Registra um ouvinte do resultado das gravações e devolve a função que o remove.
@@ -245,6 +296,48 @@ function KurisuApp() {
       return null
     }
   }, [goto, reload, prefs.space, dest, explorer, route.noteId, restructure])
+
+  // ── abas ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  const { close, drop, reopen, move, allow, settle } = tabs
+  // Para onde a tela está indo: muda já no pedido, antes de a rota redesenhar. Fechar várias abas em seguida depende
+  // disso para não parar numa nota que acabou de perder a aba.
+  const noteIdRef = useRef(route.noteId)
+  // O roteador entrega as rotas em transição: com dois pedidos seguidos, o primeiro ainda pode aparecer depois do
+  // segundo. Enquanto o destino pedido não chega, as paradas no caminho não contam.
+  useEffect(() => {
+    if (heading.current && heading.current.id !== route.noteId) return
+    heading.current = null
+    noteIdRef.current = route.noteId
+    settle(route.noteId)
+  }, [route.noteId, settle])
+  const goTab = useCallback((id: string | null) => {
+    const moving = noteIdRef.current !== (id ?? undefined)
+    noteIdRef.current = id ?? undefined
+    if (id) allow(id)
+    goto(id ? { view: 'notes', filter: lastFilter.current, noteId: id } : { view: 'notes', filter: ALL })
+    if (moving) heading.current = { id: id ?? undefined }
+  }, [goto, allow])
+  const closeTab = useCallback(async (id: string) => {
+    if (openNoteRef.current?.id() === id) await openNoteRef.current.flush()
+    await saver.idle(id)
+    if (saver.status(id) === 'error') {
+      goTab(id)
+      toast('Ainda não deu para salvar esta nota, então a aba continua aberta.', { tone: 'error' })
+      return
+    }
+    const next = close(id)
+    dismissConflict(id)
+    if (noteIdRef.current === id) goTab(next)
+  }, [saver, close, goTab, dismissConflict])
+  const dropTab = useCallback((id: string) => { const next = drop(id); if (noteIdRef.current === id) goTab(next) }, [drop, goTab])
+  const reopenTab = useMemo(() => (tabs.state.closed.length ? () => goTab(reopen()) : null), [tabs.state.closed.length, reopen, goTab])
+  // Aba fechada há pouco ainda reabre com cursor e histórico; as mais antigas liberam a memória.
+  useEffect(() => { sessions.keepOnly(new Set([...tabs.state.ids, ...tabs.state.closed.slice(0, 10).map((t) => t.id), ...(route.noteId ? [route.noteId] : [])])) }, [sessions, tabs.state, route.noteId])
+  const documentTabs = useMemo<DocumentTab[]>(() => tabs.state.ids.map((id) => {
+    const file = explorer.byId.get(id) ?? sessions.notes.get(id)
+    const kind = kinds[id] ?? (/\.excalidraw(\.md)?$/i.test(file?.path ?? '') ? 'drawing' : 'text')
+    return { id, title: file ? fileLabel(file) : 'Nota', kind, attention: failed[id] ? 'error' : conflicts[id] ? 'conflict' : undefined }
+  }), [tabs.state.ids, explorer, sessions, kinds, failed, conflicts])
 
   // Abre (criando se preciso) a nota do dia.
   const openDaily = useCallback(async () => {
@@ -274,10 +367,10 @@ function KurisuApp() {
   // Contexto compartilhado com todas as telas do Caderno; useMemo evita recriá-lo (e re-renderizar tudo) sem necessidade.
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, setMode, pickFilter, dest, setDest,
-    restructure, openNoteRef, remapExpanded, openUndo, index, newNote, saver,
+    restructure, tabs: documentTabs, closeTab, dropTab, moveTab: move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, openNoteRef, remapExpanded, openUndo, index, newNote, saver,
     justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
     zen: immersive, setZen,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, documentTabs, closeTab, dropTab, move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 
   // Menu lateral: cada item tem atalho de teclado (key) e contadores vindos da árvore.
   const nav: NavGroup[] = [{
@@ -305,7 +398,12 @@ function KurisuApp() {
     graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
   }
   // "Hoje" não é uma tela: abre (ou cria) a nota do dia; os outros itens trocam de tela.
-  const onNavigate = (id: string) => { if (id === 'daily') void openDaily(); else goto(id as ViewId) }
+  const onNavigate = (id: string) => {
+    if (id === 'daily') void openDaily()
+    // De outra tela, "Notas" volta para a aba em que a pessoa estava.
+    else if (id === 'notes' && route.view !== 'notes' && tabs.state.active) goTab(tabs.state.active)
+    else goto(id as ViewId)
+  }
   // A lateral do Caderno é o explorador; a barra comum do shell só volta com servidor antigo.
   const side = legacyNav ? undefined : {
     label: 'Explorador do Caderno', collapsed: prefs.sideHidden, onCollapsedChange: (sideHidden: boolean) => setPrefs({ sideHidden }), width: prefs.sideWidth,
@@ -385,6 +483,7 @@ function KurisuApp() {
         }
       >
         {SCREENS[route.view]()}
+        {canvases}
         {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} onOpenNote={openNote} />}
         {undoOpen && <UndoDialog onClose={() => setUndoOpen(false)} />}
         {quick && <QuickSwitcher onClose={() => setQuick(false)} onPick={openNote} />}

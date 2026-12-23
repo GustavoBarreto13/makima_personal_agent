@@ -38,6 +38,8 @@ export interface NoteEditorHandle {
    * visível. Vale também para linhas fora da área desenhada (altura estimada). `null` se o editor não está montado.
    */
   lineTop: (pos: number) => number | null
+  /** Início da linha que está na altura `y` da janela; `null` acima do texto (nome da nota, propriedades). */
+  posAt: (y: number) => number | null
   /** Troca o texto por fora (restaurar versão, conflito resolvido). Não dispara `onChange`. */
   replaceText: (text: string) => void
   /** Aplica um comando de formatação à seleção (cápsula). */
@@ -52,6 +54,31 @@ export interface NoteEditorHandle {
 
 export type { CardKey } from '../../core/noteBlocks'
 
+/**
+ * Memória do editor por nota (seleção, histórico de desfazer e texto), guardada FORA do componente: sobrevive a sair da
+ * tela, a abrir um desenho no lugar do texto e a trocar de aba. Com ela, o estado guardado sempre vence `initialText`;
+ * quem usa apaga a entrada de `states` quando o texto do servidor deve valer.
+ */
+export interface NoteEditorSession {
+  states: Map<string, EditorState>
+  /** Editor montado agora: as funções dos estados guardados chamam sempre por aqui, nunca uma tela que já saiu. */
+  live: { current: NoteEditorProps | null }
+  ui: { current: { select: (range: { from: number; to: number } | null, view: EditorView) => void; code: (req: CodeEditorRequest) => void } | null }
+  view: { current: { id: string; view: EditorView } | null }
+  /** Casa fixa do autocomplete: os estados guardam este elemento, e ele acompanha a tela que estiver montada. */
+  tooltips: HTMLElement | null
+}
+
+export function createNoteEditorSession(): NoteEditorSession {
+  return { states: new Map(), live: { current: null }, ui: { current: null }, view: { current: null }, tooltips: null }
+}
+
+/** Texto atual de uma nota da sessão (aberta ou guardada); `null` se ela não passou pelo editor. */
+export function sessionText(s: NoteEditorSession, id: string): string | null {
+  const state = s.view.current?.id === id ? s.view.current.view.state : s.states.get(id)
+  return state?.doc.toString() ?? null
+}
+
 // Comandos de formatação da cápsula e dos atalhos.
 export type FormatCommand = 'bold' | 'italic' | 'highlight' | 'code' | 'heading' | 'bullet' | 'task' | 'quote' | 'link'
 
@@ -59,6 +86,8 @@ export type FormatCommand = 'bold' | 'italic' | 'highlight' | 'code' | 'heading'
 export interface NoteEditorProps {
   /** Identifica a nota: trocar o id guarda o estado da anterior e abre (ou cria) o da nova. */
   noteId: string
+  /** Memória por nota que vive fora do editor (abas do Caderno). Não muda com o editor montado. */
+  session?: NoteEditorSession
   /** Texto inicial da nota ao ser aberta. Mudanças posteriores só valem via `replaceText`. */
   initialText: string
   /** Texto com debounce (padrão 600 ms) e só se mudou. Recebe o id da nota que gerou a edição. */
@@ -128,10 +157,13 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   const { noteId, initialText, font = 'sans', autoFocus, className } = props
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
-  const states = useRef(new Map<string, EditorState>())
+  const own = useRef<NoteEditorSession | null>(null)
+  const s = props.session ?? (own.current ??= createNoteEditorSession())
+  const session = useRef(s).current
+  const kept = !!props.session
   const currentId = useRef(noteId)
   // Props de vida longa entram por ref: o EditorState nunca pode ficar com uma função velha.
-  const live = useRef(props)
+  const live = session.live as { current: NoteEditorProps }
   live.current = props
   const initialRef = useRef(initialText)
   initialRef.current = initialText
@@ -146,23 +178,30 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     if (!range || live.current.selectionMenu === false || isCoarsePointer()) { setSelMenu(null); return }
     setSelMenu(menuPosition(view, range, docRef.current))
   })
+  session.ui.current = { select: showSel.current, code: setCodeReq }
+  // O autocomplete dos estados guardados acompanha a tela atual.
+  if (kept) session.tooltips ??= document.createElement('div')
+  const { tooltipParent } = props
+  useEffect(() => { if (kept && session.tooltips) tooltipParent?.appendChild(session.tooltips) }, [kept, session, tooltipParent])
 
   // Estado do editor para uma nota: reaproveita o guardado (cursor e desfazer) se o texto não mudou; senão cria um novo.
   const stateFor = useCallback((id: string, text: string): EditorState => {
     // Estado guardado só vale se o texto ainda é o da nota (a nota pode ter mudado em outro lugar desde a última vez).
-    const cached = states.current.get(id)
-    if (cached && cached.doc.toString() === text) return cached
+    const cached = session.states.get(id)
+    if (cached && (kept || cached.doc.toString() === text)) return cached
     return createNoteState(text, {
-      tooltipParent: live.current.tooltipParent ?? undefined,
+      tooltipParent: session.tooltips ?? live.current.tooltipParent ?? undefined,
       debounceMs: live.current.debounceMs,
       cards: live.current.cards ? { onEdit: (k, i) => live.current.cards?.onEdit(k, i) } : undefined,
-      code: { onFullscreen: (req) => setCodeReq(req) },
+      code: { onFullscreen: (req) => session.ui.current?.code(req) },
       onType: () => live.current.onType?.(),
       onActivity: (e) => live.current.onActivity?.(e),
-      onSelect: (r, v) => showSel.current(r, v),
+      onSelect: (r, v) => session.ui.current?.select(r, v),
       smartTypography: () => live.current.smartTypography !== false,
       tapToWrite: isCoarsePointer(),
-      onDoc: (t) => live.current.onChange(id, t),
+      // O aviso chega atrasado (debounce): se o texto da nota foi trocado nesse meio tempo (versão do servidor), ele é velho
+      // e gravá-lo desfaria a troca.
+      onDoc: (t) => { if (sessionText(session, id) === t) live.current.onChange(id, t) },
       onAttach: live.current.onAttach ? (f) => live.current.onAttach?.(f) ?? Promise.resolve(null) : undefined,
       data: {
         notes: (q) => live.current.data.notes(q),
@@ -186,7 +225,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
         attachment: live.current.preview.attachment ? (p) => live.current.preview.attachment?.(p) ?? Promise.resolve(null) : undefined,
       },
     })
-  }, [])
+  }, [kept, live, session])
 
   // Monta o editor CodeMirror uma vez; o cleanup guarda o estado e o destrói.
   useEffect(() => {
@@ -194,6 +233,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     if (!parent) return
     const view = new EditorView({ parent, state: stateFor(currentId.current, initialRef.current) })
     viewRef.current = view
+    session.view.current = { id: currentId.current, view }
     if (autoFocus) placeCursor(view, autoFocus)
 
     // "Toque para escrever" (celular): o texto nasce só para ler, então rolar a nota nunca abre o teclado. Rolagem não
@@ -214,11 +254,10 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     parent.addEventListener('click', onTap)
     view.dom.addEventListener('focusout', onLeave)
 
-    const map = states.current
     return () => {
       parent.removeEventListener('click', onTap)
       view.dom.removeEventListener('focusout', onLeave)
-      map.set(currentId.current, view.state); view.destroy(); viewRef.current = null
+      session.states.set(currentId.current, view.state); session.view.current = null; view.destroy(); viewRef.current = null
     }
     // O editor monta uma vez; a troca de nota é o efeito abaixo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -228,14 +267,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
   useEffect(() => {
     const view = viewRef.current
     if (!view || currentId.current === noteId) return
-    states.current.set(currentId.current, view.state)
+    session.states.set(currentId.current, view.state)
     setSelMenu(null)
     currentId.current = noteId
+    session.view.current = { id: noteId, view }
     view.setState(stateFor(noteId, initialRef.current))
     // O estado guardado pode ter ficado "editável" (a nota estava com foco quando se saiu dela): no toque, volta a ler.
     if (isCoarsePointer()) setEditable(view, false)
     if (live.current.autoFocus) placeCursor(view, live.current.autoFocus)
-  }, [noteId, stateFor])
+  }, [noteId, stateFor, live, session])
 
   useImperativeHandle(ref, () => ({
     getText: () => viewRef.current?.state.doc.toString() ?? null,
@@ -259,10 +299,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       const at = Math.max(0, Math.min(pos, v.state.doc.length))
       try { return v.lineBlockAt(at).top + v.documentTop } catch { return null }
     },
+    posAt: (y) => {
+      const v = viewRef.current
+      if (!v) return null
+      try { return y < v.documentTop ? null : v.lineBlockAtHeight(y - v.documentTop).from } catch { return null }
+    },
     replaceText: (text) => {
       const v = viewRef.current
       if (!v) return
-      states.current.delete(currentId.current)
+      session.states.delete(currentId.current)
       v.setState(stateFor(currentId.current, text))
     },
     format: (cmd) => { const v = viewRef.current; if (v) COMMANDS[cmd](v) },
@@ -277,7 +322,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       setCodeReq({ from: f.from, code: fenceCode(v.state, f), lang: f.info.lang, title: f.info.title })
       return true
     },
-  }), [stateFor])
+  }), [stateFor, session])
 
   // Comandos do menu de seleção: agem no editor e deixam o menu onde está (a seleção continua).
   const run = (fn: (v: EditorView) => void) => { const v = viewRef.current; if (v) fn(v) }

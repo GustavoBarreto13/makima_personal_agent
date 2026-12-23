@@ -7,7 +7,7 @@
 // para a coluna quando desliga. Assim o Excalidraw nunca é remontado (zoom, seleção e desfazer continuam), e a tela
 // cheia escapa das caixas de contenção das colunas (um `position: fixed` ficaria preso a elas).
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton, LoadingState, usePortalRoot } from '../../../design'
 import { buildDrawing, drawingTitle, emptyDrawing, parseDrawing, type DrawingData, type DrawingElement } from '../lib/excalidrawMd'
@@ -56,40 +56,65 @@ interface Props {
   /** Tela cheia (controlada pela tela da nota, que tem o botão na barra de ações). */
   full: boolean
   onFullChange: (full: boolean) => void
+  /** Onde o canvas aparece quando quem o mantém vivo é o shell. `null` = aba escondida (o canvas fica fora da página). */
+  slot?: HTMLElement | null
+  /** Zoom e posição de quando este desenho foi visto pela última vez. */
+  view?: DrawingView
+  onView?: (view: DrawingView) => void
+}
+
+export type DrawingView = Pick<Record<string, unknown>, 'scrollX' | 'scrollY' | 'zoom'>
+
+export interface DrawingHandle {
+  /** Entrega já o que espera o atraso de gravação. */
+  flush: () => void
+  /** Markdown do desenho; `null` se ninguém mexeu nele. */
+  getText: () => string | null
 }
 
 // Editor de notas de desenho baseado em Excalidraw com suporte a tela cheia via portal.
-export function DrawingEditor({ noteId, md, onChange, full, onFullChange }: Props) {
+export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEditor({ noteId, md, onChange, full, onFullChange, slot: outer, view, onView }, ref) {
   // O desenho inicial é lido uma vez por nota; ler a cada edição reiniciaria o canvas (perde o zoom e a seleção).
   const initial = useMemo(() => parseDrawing(md) ?? emptyDrawing(), [noteId]) // eslint-disable-line react-hooks/exhaustive-deps
   const title = useRef(drawingTitle(md))
   const last = useRef(buildDrawing(initial, title.current))
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const live = useRef({ noteId, onChange })
-  live.current = { noteId, onChange }
+  const edited = useRef(false)
+  // Alguém já tocou no canvas? Ao abrir, o Excalidraw completa os elementos por conta própria, e isso não é edição.
+  const touched = useRef(false)
+  const touch = () => { touched.current = true }
+  const live = useRef({ noteId, onChange, onView })
+  live.current = { noteId, onChange, onView }
   const theme = useAppTheme()
 
   // Ao trocar de nota ou sair da tela, o que está esperando o atraso ainda vai para o salvamento.
   const pending = useRef<string | null>(null)
-  useEffect(() => () => {
+  const drain = useRef((id: string) => {
     clearTimeout(timer.current)
-    if (pending.current != null) live.current.onChange(live.current.noteId, pending.current)
+    const text = pending.current
     pending.current = null
-  }, [noteId])
+    if (text !== null) live.current.onChange(id, text)
+  }).current
+  // `noteId` da própria limpeza: o de `live` já seria o da nota seguinte, e o traço iria parar nela.
+  useEffect(() => () => drain(noteId), [noteId, drain])
+  useImperativeHandle(ref, () => ({ flush: () => drain(noteId), getText: () => (edited.current ? last.current : null) }), [noteId, drain])
 
   // O Excalidraw avisa a cada mudança; guardamos se ele está ocupado para decidir o que o Esc faz.
   const busy = useRef(false)
   // Serializa alterações do canvas para Markdown e agenda o salvamento com debounce.
   const handleChange = (elements: readonly unknown[], appState: Record<string, unknown>) => {
     busy.current = isBusy(appState)
+    live.current.onView?.({ scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom })
     const data: DrawingData = { ...emptyDrawing(), elements: elements as DrawingElement[], appState }
     const next = buildDrawing(data, title.current)
     // Mexer na tela (zoom, seleção) dispara o evento sem mudar o desenho: só salva se o texto mudou de verdade.
     if (next === last.current) return
     last.current = next
+    if (!touched.current) return // abrir para olhar nunca grava a nota
+    edited.current = true
     pending.current = next
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => { pending.current = null; live.current.onChange(live.current.noteId, next) }, 800)
+    timer.current = setTimeout(() => drain(noteId), 800)
   }
 
   // O canvas mora em `host`, que vai para a raiz do app (tela cheia) ou volta para a coluna (`slot`).
@@ -97,10 +122,11 @@ export function DrawingEditor({ noteId, md, onChange, full, onFullChange }: Prop
   const slot = useRef<HTMLDivElement>(null)
   const host = useMemo(() => { const d = document.createElement('div'); d.className = 'kr-drawing-host'; return d }, [])
   useLayoutEffect(() => {
-    const target = full ? root : slot.current
-    if (target && host.parentElement !== target) target.appendChild(host)
+    const target = outer === null ? null : full ? root : outer ?? slot.current
+    if (!target) host.remove()
+    else if (host.parentElement !== target) target.appendChild(host)
     host.dataset.full = full ? 'true' : 'false'
-  }, [full, root, host])
+  }, [full, root, host, outer])
   useEffect(() => () => host.remove(), [host])
 
   // Esc sai da tela cheia, mas só quando o Excalidraw não está usando a tecla (ver `isBusy`). Quando está ocupado, o
@@ -111,14 +137,12 @@ export function DrawingEditor({ noteId, md, onChange, full, onFullChange }: Prop
     if (full) { e.preventDefault(); e.stopPropagation(); onFullChange(false) }
   }
 
-  return (
-    <div ref={slot} className="kr-drawing" aria-label="Desenho">
-      {createPortal(
-        <div className="kr-drawing-in" onKeyDown={onKeyDown}>
+  const canvas = createPortal(
+        <div className="kr-drawing-in" onKeyDown={onKeyDown} onPointerDownCapture={touch} onKeyDownCapture={touch} onClickCapture={touch} onPasteCapture={touch} onDropCapture={touch}>
           <Suspense fallback={<div className="kr-pad"><LoadingState variant="row" count={3} /></div>}>
             <ExcalidrawCanvas
               key={noteId}
-              initialData={{ elements: initial.elements, appState: { ...initial.appState, theme }, scrollToContent: true }}
+              initialData={{ elements: initial.elements, appState: { ...initial.appState, ...view, theme }, scrollToContent: !view }}
               theme={theme}
               full={full}
               onToggleFull={() => onFullChange(!full)}
@@ -128,7 +152,6 @@ export function DrawingEditor({ noteId, md, onChange, full, onFullChange }: Prop
           {full && <IconButton className="kr-drawing-exit" icon="zen-exit" label="Sair da tela cheia (Esc)" onClick={() => onFullChange(false)} />}
         </div>,
         host,
-      )}
-    </div>
-  )
-}
+      )
+  return outer === undefined ? <div ref={slot} className="kr-drawing" aria-label="Desenho">{canvas}</div> : canvas
+})
