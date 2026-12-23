@@ -16,10 +16,13 @@ Usage:
 from __future__ import annotations
 
 import unicodedata
+from typing import Iterable
 
 import psycopg2.extras
 
 from agents.kurisu.notes import mdparse, paths
+
+BATCH = 1000   # linhas por INSERT/UPDATE em lote (o padrão do psycopg2 é 100)
 
 
 # (auxiliar) Normaliza acentos para a forma NFC e põe em minúsculas, para "Café" digitado de dois jeitos ser o mesmo.
@@ -32,15 +35,20 @@ def key_of_path(path: str) -> str:
     return mdparse.link_key(paths.title_from_path(path))
 
 
-def resolve_target(cur, target: str, source_folder: str = "") -> str | None:
-    """Id da nota ativa a que ``[[target]]`` se refere, ou ``None`` se não existe."""
-    # 1) acha as candidatas pelo nome do arquivo (link_key); 2) se o link traz pasta, exige o caminho; 3) senão prefere a nota da mesma pasta.
-    key = mdparse.link_key(target)
-    if not key:
-        return None
-    cur.execute(
-        "SELECT id, path, folder FROM kurisu_notes WHERE link_key = %s AND deleted_at IS NULL ORDER BY created_at, id", (key,))
-    rows = cur.fetchall()
+def _candidates(cur, keys: Iterable[str]) -> dict[str, list[dict]]:
+    """Notas ativas por nome de arquivo (``link_key``), da mais antiga para a mais nova, numa consulta só."""
+    wanted = sorted({k for k in keys if k})
+    out: dict[str, list[dict]] = {}
+    if wanted:
+        cur.execute("SELECT id, path, folder, link_key FROM kurisu_notes WHERE link_key = ANY(%s) AND deleted_at IS NULL"
+                    " ORDER BY created_at, id", (wanted,))
+        for r in cur.fetchall():
+            out.setdefault(r["link_key"], []).append(r)
+    return out
+
+
+def _pick(rows: list[dict], target: str, source_folder: str) -> str | None:
+    """Escolher, entre as notas de mesmo nome, a que ``[[target]]`` cita (as regras estão no topo do módulo)."""
     if not rows:
         return None
     # Normaliza separador de caminho (Windows/Unix) para detectar se o link especifica pasta.
@@ -50,110 +58,125 @@ def resolve_target(cur, target: str, source_folder: str = "") -> str | None:
         if not want.endswith(".md"):
             want += ".md"
         # Aceita caminho completo ou sufixo de pasta ("Sub/Nota" casa "Pasta/Sub/Nota.md").
-        hit = [r for r in rows if _nfc_lower(r["path"]) == want or _nfc_lower(r["path"]).endswith("/" + want)]
-        return hit[0]["id"] if hit else None
+        return next((r["id"] for r in rows if ("/" + _nfc_lower(r["path"])).endswith("/" + want)), None)
     # Sem pasta explícita: prioriza nota na mesma pasta da origem; senão cai na mais antiga (ORDER BY created_at).
-    same = [r for r in rows if r["folder"] == source_folder]
-    return (same or rows)[0]["id"]
+    return next((r["id"] for r in rows if r["folder"] == source_folder), rows[0]["id"])
 
 
-def is_ambiguous(cur, key: str, note_id: str) -> bool:
-    """Existe outra nota ativa (diferente de ``note_id``) com o mesmo nome de arquivo?"""
-    cur.execute("SELECT 1 FROM kurisu_notes WHERE link_key = %s AND deleted_at IS NULL AND id <> %s LIMIT 1", (key, note_id))
-    return cur.fetchone() is not None
+def resolve_target(cur, target: str, source_folder: str = "") -> str | None:
+    """Id da nota ativa a que ``[[target]]`` se refere, ou ``None`` se não existe."""
+    key = mdparse.link_key(target)
+    return _pick(_candidates(cur, [key]).get(key, []), target, source_folder)
 
 
-def write_links(cur, note_id: str, body: str, folder: str) -> int:
-    """Regravar os links da nota a partir do texto (apaga e insere). Devolve quantos links distintos ficaram."""
+def write_links(cur, notes: list[tuple[str, str, str]]) -> None:
+    """Regravar os links de uma ou mais notas a partir do texto (apaga e insere).
+
+    O número de consultas não depende de quantas notas vêm: nota a nota, mover uma pasta de 2.500 levava ~30 s.
+
+    Args:
+        notes: ``[(id, texto, pasta)]``.
+    """
+    if not notes:
+        return
     # Estratégia "apaga e regrava": mais simples que diffar e sempre reflete o texto atual da nota (tudo na transação do salvamento).
-    cur.execute("DELETE FROM kurisu_note_links WHERE source_id = %s", (note_id,))
-    rows: list[tuple] = []
-    seen: set[tuple] = set()
-    resolved: dict[str, str | None] = {}
-    for link in mdparse.extract_links(body):
-        target = link["target"]
-        if not target:
-            continue  # [[#Título]] aponta para a própria nota
-        if paths.is_attachment_target(target):
-            continue  # ![[anexos/x.png]] é um arquivo, não uma nota: não vira link pendente nem entra nos backlinks
-        kind = "embed" if link["embed"] else "wikilink"
-        heading = link["heading"] or ""
-        # O mesmo alvo repetido no texto conta uma vez só (por tipo e cabeçalho), senão os backlinks viram lista duplicada.
-        ident = (target, kind, heading)
-        if ident in seen:
-            continue
-        seen.add(ident)
-        if target not in resolved:
-            resolved[target] = resolve_target(cur, target, folder)
-        rows.append((note_id, resolved[target], target, mdparse.link_key(target), kind, heading, link["context"]))
-    if rows:
-        psycopg2.extras.execute_values(
-            cur,
-            "INSERT INTO kurisu_note_links (source_id, target_id, target_text, link_key, kind, heading, context) VALUES %s",
-            rows,
-        )
-    return len(rows)
+    cur.execute("DELETE FROM kurisu_note_links WHERE source_id = ANY(%s)", ([n[0] for n in notes],))
+    # (nota, alvo, tipo, título) → (pasta da nota, trecho). O mesmo alvo repetido no texto conta uma vez só, senão os
+    # backlinks viram lista duplicada; vale o trecho da primeira vez.
+    found: dict[tuple[str, str, str, str], tuple[str, str]] = {}
+    for note_id, body, folder in notes:
+        for link in mdparse.extract_links(body):
+            target = link["target"]
+            # [[#Título]] aponta para a própria nota; ![[anexos/x.png]] é um arquivo, não uma nota: nenhum dos dois é link.
+            if target and not paths.is_attachment_target(target):
+                ident = (note_id, target, "embed" if link["embed"] else "wikilink", link["heading"] or "")
+                found.setdefault(ident, (folder, link["context"]))
+    if not found:
+        return
+    keys = {target: mdparse.link_key(target) for _, target, _, _ in found}
+    rows = _candidates(cur, keys.values())
+    psycopg2.extras.execute_values(
+        cur,
+        "INSERT INTO kurisu_note_links (source_id, target_id, target_text, link_key, kind, heading, context) VALUES %s",
+        [(note_id, _pick(rows.get(keys[target], []), target, folder), target, keys[target], kind, heading, context)
+         for (note_id, target, kind, heading), (folder, context) in found.items()],
+        page_size=BATCH,
+    )
 
 
-def write_refs(cur, note_id: str, body: str) -> int:
-    """Regravar as referências a itens de outros agentes (``[Rótulo](agente:tipo:id)``)."""
-    cur.execute("DELETE FROM kurisu_note_refs WHERE note_id = %s", (note_id,))
-    refs = mdparse.extract_refs(body)
+def write_refs(cur, notes: list[tuple[str, str]]) -> None:
+    """Regravar as referências a itens de outros agentes (``[Rótulo](agente:tipo:id)``) de uma ou mais notas ``(id, texto)``."""
+    cur.execute("DELETE FROM kurisu_note_refs WHERE note_id = ANY(%s)", ([n[0] for n in notes],))
+    refs = [(note_id, r["agent"], r["entity_type"], r["entity_id"], r["label"]) for note_id, body in notes for r in mdparse.extract_refs(body)]
     if refs:
         psycopg2.extras.execute_values(
             cur,
             "INSERT INTO kurisu_note_refs (note_id, agent, entity_type, entity_id, label) VALUES %s ON CONFLICT DO NOTHING",
-            [(note_id, r["agent"], r["entity_type"], r["entity_id"], r["label"]) for r in refs],
+            refs,
+            page_size=BATCH,
         )
-    return len(refs)
 
 
-def resolve_pending(cur, key: str) -> int:
-    """Uma nota com ``link_key = key`` apareceu (criada, renomeada ou restaurada): ligar os links pendentes a ela."""
-    if not key:
-        return 0
+def resolve_pending(cur, keys: Iterable[str]) -> None:
+    """Notas com estes ``link_key`` apareceram (criadas, renomeadas ou restauradas): ligar os links pendentes a elas."""
+    wanted = sorted({k for k in keys if k})
+    if not wanted:
+        return
     cur.execute(
-        """SELECT l.source_id, l.target_text, l.kind, l.heading, n.folder
+        """SELECT l.source_id, l.target_text, l.link_key, l.kind, l.heading, n.folder
              FROM kurisu_note_links l JOIN kurisu_notes n ON n.id = l.source_id
-            WHERE l.target_id IS NULL AND l.link_key = %s AND n.deleted_at IS NULL""", (key,))
+            WHERE l.target_id IS NULL AND l.link_key = ANY(%s) AND n.deleted_at IS NULL""", (wanted,))
+    pending = cur.fetchall()
     # Reavalia cada link pendente usando a pasta da nota de origem para respeitar a regra de proximidade.
-    done = 0
-    for r in cur.fetchall():
-        target_id = resolve_target(cur, r["target_text"], r["folder"])
-        if target_id:
-            cur.execute(
-                "UPDATE kurisu_note_links SET target_id = %s WHERE source_id = %s AND target_text = %s AND kind = %s AND heading = %s",
-                (target_id, r["source_id"], r["target_text"], r["kind"], r["heading"]))
-            done += 1
-    return done
+    rows = _candidates(cur, {r["link_key"] for r in pending})
+    hits = [(r["source_id"], r["target_text"], r["kind"], r["heading"], target_id) for r in pending
+            if (target_id := _pick(rows.get(r["link_key"], []), r["target_text"], r["folder"]))]
+    if hits:
+        psycopg2.extras.execute_values(
+            cur,
+            """UPDATE kurisu_note_links l SET target_id = v.target_id
+                 FROM (VALUES %s) AS v(source_id, target_text, kind, heading, target_id)
+                WHERE l.source_id = v.source_id AND l.target_text = v.target_text AND l.kind = v.kind AND l.heading = v.heading""",
+            hits,
+            page_size=BATCH,
+        )
 
 
-def release_links_to(cur, note_id: str) -> None:
-    """A nota foi para a lixeira: os links que apontavam para ela voltam a ficar pendentes."""
-    cur.execute("UPDATE kurisu_note_links SET target_id = NULL WHERE target_id = %s", (note_id,))
+def release_links_to(cur, note_ids: list[str]) -> None:
+    """As notas foram para a lixeira: os links que apontavam para elas voltam a ficar pendentes."""
+    cur.execute("UPDATE kurisu_note_links SET target_id = NULL WHERE target_id = ANY(%s)", (note_ids,))
 
 
-def inbound_targets(cur, note_id: str) -> dict[str, set[str]]:
-    """``{id da nota de origem: {textos de alvo escritos}}`` dos links que apontam para ``note_id``."""
+def inbound_targets(cur, note_ids: list[str]) -> dict[str, dict[str, str]]:
+    """``{id da nota de origem: {alvo como foi escrito: id da nota citada}}`` dos links que apontam para ``note_ids``."""
     cur.execute(
-        """SELECT l.source_id, l.target_text FROM kurisu_note_links l JOIN kurisu_notes n ON n.id = l.source_id
-            WHERE l.target_id = %s AND n.deleted_at IS NULL""", (note_id,))
-    out: dict[str, set[str]] = {}
+        """SELECT l.source_id, l.target_text, l.target_id FROM kurisu_note_links l JOIN kurisu_notes n ON n.id = l.source_id
+            WHERE l.target_id = ANY(%s) AND n.deleted_at IS NULL""", (note_ids,))
+    out: dict[str, dict[str, str]] = {}
     for r in cur.fetchall():
-        out.setdefault(r["source_id"], set()).add(r["target_text"])
+        out.setdefault(r["source_id"], {})[r["target_text"]] = r["target_id"]
     return out
 
 
-def link_text_for(cur, old_target: str, note_id: str, new_path: str) -> str:
+def ambiguous(cur, moved: dict[str, str]) -> set[str]:
+    """Das notas ``{id: caminho}``, as que dividem o nome do arquivo com outra nota ativa."""
+    keys = {note_id: key_of_path(path) for note_id, path in moved.items()}
+    rows = _candidates(cur, keys.values())
+    return {note_id for note_id, key in keys.items() if any(r["id"] != note_id for r in rows.get(key, []))}
+
+
+def link_text_for(old_target: str, new_path: str, is_ambiguous: bool) -> str:
     """Como reescrever um link que apontava para a nota agora em ``new_path``.
 
     Quem escrevia o caminho continua com o caminho completo (sem ``.md``); quem escrevia só o nome continua só com o
-    nome, a não ser que ele passe a ser ambíguo — aí vira o caminho completo.
+    nome, a não ser que ele seja ambíguo (:func:`ambiguous`) — aí vira o caminho completo.
+
+    Example:
+        >>> link_text_for("Limites", "Escola/Limites.md", False)
+        'Limites'
+        >>> link_text_for("Faculdade/Limites", "Escola/Limites.md", False)
+        'Escola/Limites'
     """
-    # Remove a extensão `.md` do caminho completo para manter o padrão de wikilink.
-    stem = paths.title_from_path(new_path)
-    full = new_path[:-3] if new_path.lower().endswith(".md") else new_path
-    if "/" in (old_target or "").replace("\\", "/"):
-        return full
-    # Só qualifica com pasta quando o novo nome colide com outra nota ativa.
-    return full if is_ambiguous(cur, mdparse.link_key(stem), note_id) else stem
+    if is_ambiguous or "/" in (old_target or "").replace("\\", "/"):
+        return new_path[:-3] if new_path.lower().endswith(".md") else new_path
+    return paths.title_from_path(new_path)

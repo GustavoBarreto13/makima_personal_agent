@@ -10,6 +10,7 @@ Como rodar:
 
 import os
 import threading
+from contextlib import contextmanager
 
 import pytest
 
@@ -635,3 +636,67 @@ def test_gravacao_sem_mudar_propriedade_nao_enche_a_lista(banco):
     antes = len(U.list_undo()["items"])
     assert _propriedade(nota, _cabecalho(4, "outro corpo\n"))["undo_id"] is None
     assert len(U.list_undo()["items"]) == antes
+
+
+# ── pasta grande: o custo não pode crescer nota a nota ──────────────────────────────────────────────────────
+
+def _pasta_ligada(total, por_caminho):
+    """Notas em roda: cada uma cita a seguinte, e uma nota de fora cita todas."""
+    def link(i):
+        return f"[[{'Origem/' if por_caminho else ''}Nota {i % total}]]"
+    for i in range(total):
+        _nota(f"Nota {i}", "Origem", f"# Nota {i}\n\nver {link(i + 1)} #t{i}\n")
+    _nota("Fora", "", "# Fora\n\n" + "\n".join(link(i) for i in range(total)))
+
+
+@pytest.mark.parametrize("por_caminho", [False, True])
+@pytest.mark.parametrize("acao", ["mover", "excluir"])
+def test_pasta_grande_usa_o_mesmo_numero_de_consultas(banco, monkeypatch, por_caminho, acao):
+    """O tempo varia com a máquina; o número de idas ao banco, não: com 40 notas tem de ser igual a com 5."""
+    original = T._cursor
+    consultas = []
+
+    @contextmanager
+    def contado():
+        with original() as cur:
+            class Contador(type(cur)):
+                def execute(self, sql, params=None):
+                    consultas.append(sql)
+                    return super().execute(sql, params)
+            with cur.connection.cursor(cursor_factory=Contador) as outro:
+                yield outro
+
+    def medir(total):
+        _pasta_ligada(total, por_caminho)
+        antes, contas = _retrato(), []
+        monkeypatch.setattr(T, "_cursor", contado)
+
+        def passo(fn):
+            consultas.clear()
+            r = _ok(fn())
+            contas.append(len(consultas))
+            return r
+        r = passo(lambda: T.rename_folder("Origem", "Destino", undo=True) if acao == "mover" else T.delete_folder("Origem", confirm=True, undo=True))
+        r = passo(lambda: U.undo([r["undo_id"]]))
+        monkeypatch.setattr(T, "_cursor", original)
+        assert _retrato() == antes
+        monkeypatch.setattr(T, "_cursor", contado)
+        passo(lambda: U.undo(r["redo_ids"]))
+        monkeypatch.setattr(T, "_cursor", original)
+        with T._cursor() as cur:
+            cur.execute("TRUNCATE kurisu_notes, kurisu_folders, kurisu_folder_prefs, kurisu_undo CASCADE")
+        return contas
+
+    assert medir(5) == medir(40)
+
+
+def test_nota_que_cita_varias_da_pasta_tem_todos_os_links_reescritos_numa_versao_so(banco):
+    _pasta_ligada(6, por_caminho=True)
+    fora = next(n for n in T.list_notes(root=True)["items"] if n["title"] == "Fora")
+    r = _ok(T.rename_folder("Origem", "Destino", undo=True))
+    assert (r["rewritten_links"], r["rewritten_notes"]) == (12, 7)      # 6 da roda + a de fora, que cita as 6
+    # Antes só o primeiro link por caminho era reescrito; os outros ficavam apontando para a pasta antiga.
+    assert "Origem/" not in _ler(fora)["body_md"] and _ler(fora)["body_md"].count("[[Destino/Nota ") == 6
+    with T._cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM kurisu_note_versions WHERE note_id = %s", (fora["id"],))
+        assert cur.fetchone()["n"] == 1

@@ -119,7 +119,7 @@ def link_mention(note_id: str, source_id: str, base_hash: str, start: int | None
         chosen = found if all_mentions else [m for m in found if m["start"] == start and m["end"] == end]
         if not chosen:
             return _err("Não achei mais essa menção no texto.")
-        text_for_link = links.link_text_for(cur, "", note_id, target["path"])
+        text_for_link = links.link_text_for("", target["path"], bool(links.ambiguous(cur, {note_id: target["path"]})))
         body = src["body_md"]
         # De trás para frente: trocar o trecho final primeiro não desloca as posições dos anteriores.
         for m in reversed(chosen):
@@ -349,9 +349,10 @@ def migrate_v2(cur) -> int:
         stem = paths.title_from_path(r["path"])
         cur.execute("UPDATE kurisu_notes SET link_key = %s, follow_title = %s WHERE id = %s",
                     (links.key_of_path(r["path"]), paths.safe_filename(r["title"]).lower() == stem.lower(), r["id"]))
-    for r in rows:  # só depois de todas terem a chave: os links se resolvem contra o conjunto completo
-        links.write_links(cur, r["id"], r["body_md"], r["folder"])
-        links.write_refs(cur, r["id"], r["body_md"])
+    # Só depois de todas terem a chave: os links se resolvem contra o conjunto completo.
+    links.write_links(cur, [(r["id"], r["body_md"], r["folder"]) for r in rows])
+    links.write_refs(cur, [(r["id"], r["body_md"]) for r in rows])
+    for r in rows:
         people = [p["id"] for p in mdparse.extract_people(r["body_md"])]
         if people:
             _sync_people(cur, r["id"], people, False)

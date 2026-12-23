@@ -135,6 +135,9 @@ da mesma consulta das contagens, então `len(files) == counts.all` sempre; não 
   devolva por `tools._with_undo`. Escreveu no texto? `rec.text(nota, versão_de_antes, texto_novo)`. Some um caso a `test_kurisu_undo_db.py` (`_ida_e_volta`).
 - Campo que mudou depois da ação nunca é sobrescrito: `conflict` com `blocked_by` (a ação mais nova) ou com a saída escrita na mensagem.
 - `purge_note` apaga também o que o Desfazer guardava da nota.
+- **Pasta grande = operações em lote:** `_index_many`, `_snapshot_many`, `_rewrite_inbound`, `links.write_links`/`resolve_pending` recebem todas as
+  notas de uma vez, na mesma transação; o número de consultas não cresce com o de notas (`test_pasta_grande_usa_o_mesmo_numero_de_consultas`). Nunca
+  volte a chamar `_index` dentro de um laço por nota movida: além de lento, a reindexação no meio soltava os links por caminho para as demais.
 
 ## Ordem e espaço da barra lateral (fatia 7a, schema v9)
 

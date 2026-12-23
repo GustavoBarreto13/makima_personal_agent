@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 # Teto de caracteres por nota (protege banco e editor de colar arquivos gigantes).
 MAX_BODY = 1_000_000
+_INDEX_BATCH = 200   # notas por comando nas gravações em lote (cada linha leva o texto inteiro)
 # Colunas das listagens: tudo menos o texto inteiro (`body_md`), para a lista ser leve.
 _LIST_COLS = ("n.id, n.path, n.folder, n.title, n.preview, n.pinned, n.word_count, n.created_at, n.updated_at, "
               "n.content_hash, n.git_path, n.git_synced_hash")
@@ -201,24 +202,40 @@ def _derive(body: str) -> dict:
 
 def _index(cur, note_id: str, body: str, source: str, now: datetime) -> None:
     """Gravar o texto e recalcular tudo que é derivado dele, na mesma transação."""
-    d = _derive(body)
-    cur.execute(
-        """UPDATE kurisu_notes SET body_md = %s, title = %s, title_norm = %s, preview = %s, frontmatter = %s::jsonb,
-                  content_hash = %s, search_text = %s, search_vec = to_tsvector('portuguese', %s),
-                  word_count = %s, last_source = %s, updated_at = %s
-            WHERE id = %s""",
-        (body, d["title"], d["title_norm"], d["preview"], json.dumps(d["frontmatter"]), _hash(body),
-         d["search_text"], d["search_text"], d["words"], source, now, note_id),
-    )
-    # Tags são sempre recalculadas do texto: apaga e reinsere (derivado, nunca editado à mão).
-    cur.execute("DELETE FROM kurisu_note_tags WHERE note_id = %s", (note_id,))
-    if d["tags"]:
-        psycopg2.extras.execute_values(cur, "INSERT INTO kurisu_note_tags (note_id, tag) VALUES %s", [(note_id, t) for t in d["tags"]])
-    cur.execute("SELECT folder, has_people FROM kurisu_notes WHERE id = %s", (note_id,))
-    row = cur.fetchone()
-    links.write_links(cur, note_id, body, row["folder"])
-    links.write_refs(cur, note_id, body)
-    _sync_people(cur, note_id, [p["id"] for p in mdparse.extract_people(body)], bool(row["has_people"]))
+    _index_many(cur, {note_id: body}, source, now)
+
+
+def _index_many(cur, bodies: dict[str, str], source: str, now: datetime) -> None:
+    """O :func:`_index` de várias notas (``{id: texto}``) com um número fixo de consultas; só quem cita pessoas custa mais."""
+    # Em partes, para o comando enviado ao banco não carregar o texto de milhares de notas de uma vez.
+    for start in range(0, len(bodies), _INDEX_BATCH):
+        part = dict(list(bodies.items())[start:start + _INDEX_BATCH])
+        derived = {note_id: _derive(body) for note_id, body in part.items()}
+        psycopg2.extras.execute_values(
+            cur,
+            """UPDATE kurisu_notes n SET body_md = v.body, title = v.title, title_norm = v.title_norm, preview = v.preview,
+                      frontmatter = v.frontmatter::jsonb, content_hash = v.hash, search_text = v.search,
+                      search_vec = to_tsvector('portuguese', v.search), word_count = v.words, last_source = v.source,
+                      updated_at = v.now
+                 FROM (VALUES %s) AS v(id, body, title, title_norm, preview, frontmatter, hash, search, words, source, now)
+                WHERE n.id = v.id""",
+            [(note_id, body, d["title"], d["title_norm"], d["preview"], json.dumps(d["frontmatter"]), _hash(body),
+              d["search_text"], d["words"], source, now)
+             for (note_id, body), d in zip(part.items(), derived.values())],
+            page_size=_INDEX_BATCH,
+        )
+        ids = list(part)
+        # Tags são sempre recalculadas do texto: apaga e reinsere (derivado, nunca editado à mão).
+        cur.execute("DELETE FROM kurisu_note_tags WHERE note_id = ANY(%s)", (ids,))
+        tags = [(note_id, t) for note_id, d in derived.items() for t in d["tags"]]
+        if tags:
+            psycopg2.extras.execute_values(cur, "INSERT INTO kurisu_note_tags (note_id, tag) VALUES %s", tags, page_size=links.BATCH)
+        cur.execute("SELECT id, folder, has_people FROM kurisu_notes WHERE id = ANY(%s)", (ids,))
+        rows = {r["id"]: r for r in cur.fetchall()}
+        links.write_links(cur, [(note_id, body, rows[note_id]["folder"]) for note_id, body in part.items()])
+        links.write_refs(cur, list(part.items()))
+        for note_id, body in part.items():
+            _sync_people(cur, note_id, [p["id"] for p in mdparse.extract_people(body)], bool(rows[note_id]["has_people"]))
 
 
 def _sync_people(cur, note_id: str, person_ids: list[str], had_people: bool) -> None:
@@ -249,17 +266,28 @@ def _sync_entity(cur, note_id: str, body: str) -> None:
 
 def _snapshot(cur, note: dict, new_source: str, now: datetime, force: bool = False) -> str | None:
     """Guardar o texto ATUAL (que vai ser substituído) como versão, se a regra pedir. Devolve o id da versão criada."""
+    return _snapshot_many(cur, [note], new_source, now, force={note["id"]} if force else set()).get(note["id"])
+
+
+def _snapshot_many(cur, notes: list[dict], new_source: str, now: datetime, force: set[str]) -> dict[str, str]:
+    """O :func:`_snapshot` de várias notas. Devolve ``{id da nota: id da versão}`` só das que ganharam versão.
+
+    Args:
+        force: Ids que guardam versão sempre, sem passar pela regra de tempo e origem.
+    """
     # Quando guardar versão é decisão do motor puro `rules.should_snapshot` (tempo, troca de origem…).
-    cur.execute("SELECT max(created_at) AS last FROM kurisu_note_versions WHERE note_id = %s", (note["id"],))
-    last = cur.fetchone()["last"]
-    if not force and not rules.should_snapshot(last, note.get("last_source"), new_source, now):
-        return None
-    version_id = str(uuid.uuid4())
-    cur.execute(
-        "INSERT INTO kurisu_note_versions (id, note_id, body_md, source, created_at) VALUES (%s, %s, %s, %s, %s)",
-        (version_id, note["id"], note["body_md"], note.get("last_source") or "web", now),
-    )
-    return version_id
+    last: dict[str, datetime] = {}
+    asked = [n["id"] for n in notes if n["id"] not in force]
+    if asked:
+        cur.execute("SELECT note_id, max(created_at) AS last FROM kurisu_note_versions WHERE note_id = ANY(%s) GROUP BY note_id", (asked,))
+        last = {r["note_id"]: r["last"] for r in cur.fetchall()}
+    chosen = [n for n in notes if n["id"] in force or rules.should_snapshot(last.get(n["id"]), n.get("last_source"), new_source, now)]
+    out = {n["id"]: str(uuid.uuid4()) for n in chosen}
+    if chosen:
+        psycopg2.extras.execute_values(
+            cur, "INSERT INTO kurisu_note_versions (id, note_id, body_md, source, created_at) VALUES %s",
+            [(out[n["id"]], n["id"], n["body_md"], n.get("last_source") or "web", now) for n in chosen], page_size=_INDEX_BATCH)
+    return out
 
 
 def _insert_note(cur, path: str, body: str, source: str, now: datetime, follow_title: bool = True) -> str:
@@ -272,7 +300,7 @@ def _insert_note(cur, path: str, body: str, source: str, now: datetime, follow_t
         (note_id, path, paths.folder_of(path), key, follow_title, source, now, now),
     )
     _index(cur, note_id, body, source, now)
-    links.resolve_pending(cur, key)  # quem já citava [[este nome]] passa a apontar para a nota nova
+    links.resolve_pending(cur, [key])  # quem já citava [[este nome]] passa a apontar para a nota nova
     return note_id
 
 
@@ -600,12 +628,12 @@ def _rename(cur, row: dict, folder: str, title: str | None, now: datetime, follo
                 (new_path, paths.folder_of(new_path), key, follow, now, row["id"]))
     out = {"status": "ok", "rewritten_links": 0, "rewritten_notes": 0}
     if new_path != row["path"]:
-        links.resolve_pending(cur, key)
-        n_links, n_notes = _rewrite_inbound(cur, row["id"], new_path, now, log=rec.rewrites if rec else None, exact=exact)
+        links.resolve_pending(cur, [key])
+        n_links, n_notes = _rewrite_inbound(cur, {row["id"]: new_path}, now, log=rec.rewrites if rec else None, exact=exact)
         out.update(rewritten_links=n_links, rewritten_notes=n_notes)
         # os links da própria nota (nome só, mesma pasta) podem resolver diferente na pasta nova
         cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (row["id"],))  # depois da reescrita: ela pode citar a si mesma
-        links.write_links(cur, row["id"], cur.fetchone()["body_md"], paths.folder_of(new_path))
+        links.write_links(cur, [(row["id"], cur.fetchone()["body_md"], paths.folder_of(new_path))])
     return out
 
 
@@ -622,40 +650,59 @@ def _set_paths(cur, plan: list[tuple[str, str]], now: datetime) -> None:
                 (now, ids, [p for _, p in plan], [paths.folder_of(p) for _, p in plan], [links.key_of_path(p) for _, p in plan]))
 
 
-def _rewrite_inbound(cur, note_id: str, new_path: str, now: datetime, log: dict[str, dict] | None = None,
+def _refresh_links(cur, moved: dict[str, str]) -> None:
+    """Refazer os links DAS notas que mudaram de lugar (``{id: caminho}``): por nome, o alvo depende da pasta da origem."""
+    cur.execute("SELECT id, body_md FROM kurisu_notes WHERE id = ANY(%s)", (list(moved),))
+    links.write_links(cur, [(r["id"], r["body_md"], paths.folder_of(moved[r["id"]])) for r in cur.fetchall()])
+
+
+def _rewrite_inbound(cur, moved: dict[str, str], now: datetime, log: dict[str, dict] | None = None,
                      exact: bool = True, skip: frozenset[str] | set[str] = frozenset()) -> tuple[int, int]:
-    """Reescrever, nas notas que apontam para ``note_id``, os ``[[links]]`` para o novo caminho.
+    """Reescrever, nas notas que apontam para as que mudaram de lugar, os ``[[links]]`` para o novo caminho.
 
     Fora de blocos de código, preservando ``#título``, ``|apelido`` e ``!``. Cada nota alterada ganha uma versão
     (origem ``agent``) e é reindexada. Devolve ``(links_reescritos, notas_alteradas)``.
 
+    Todas as mudanças entram juntas: reescrevendo para uma nota de cada vez, a reindexação no meio soltava os links por
+    caminho para as outras notas da mesma pasta, e eles ficavam apontando para o lugar antigo.
+
     Args:
+        moved: ``{id da nota: caminho novo}``, já gravados no banco.
         log: Registro da ação (``Recorder.rewrites``): anota, por nota, a versão com o texto de antes e o hash de depois.
         exact: Guardar sempre a versão de antes (a volta sai letra por letra). ``False`` no renome automático, que
             acontece a cada título digitado e encheria o histórico; aí a volta refaz os links pela regra comum.
         skip: Notas que já voltaram ao texto original e não devem ser reescritas.
     """
-    inbound = links.inbound_targets(cur, note_id)
-    n_links = n_notes = 0
-    # Percorre quem aponta para a nota renomeada.
-    for source_id in sorted(set(inbound) - set(skip)):  # ordem fixa: duas renomeações ao mesmo tempo não se travam
-        row = _fetch(cur, source_id, lock=True)
-        if not row:
-            continue
-        targets = inbound[source_id]
-        new_body, n = mdparse.rewrite_links(
-            row["body_md"], lambda l: links.link_text_for(cur, l["target"], note_id, new_path) if l["target"] in targets else None)
+    if not moved:
+        return 0, 0
+    inbound = links.inbound_targets(cur, list(moved))
+    # Ordem fixa ao travar: duas renomeações ao mesmo tempo não se travam.
+    cur.execute("SELECT * FROM kurisu_notes WHERE id = ANY(%s) AND deleted_at IS NULL ORDER BY id FOR UPDATE",
+                (sorted(set(inbound) - set(skip)),))
+    rows = cur.fetchall()
+    shared = links.ambiguous(cur, moved)
+    n_links = 0
+    changed: dict[str, str] = {}
+    for row in rows:
+        targets = inbound[row["id"]]
+
+        def new_target(link: dict) -> str | None:
+            note_id = targets.get(link["target"])
+            return links.link_text_for(link["target"], moved[note_id], note_id in shared) if note_id else None
+
+        body, n = mdparse.rewrite_links(row["body_md"], new_target)
         if n:
-            first = log is not None and source_id not in log
-            version_id = _snapshot(cur, row, "agent", now, force=first and exact)
-            _index(cur, source_id, new_body, "agent", now)
-            if first and version_id:
-                log[source_id] = {"version": version_id, "hash": _hash(new_body)}
-            elif log is not None and source_id in log:
-                log[source_id]["hash"] = _hash(new_body)   # a mesma nota citava outra que também se moveu
+            changed[row["id"]] = body
             n_links += n
-            n_notes += 1
-    return n_links, n_notes
+    first = {i for i in changed if log is not None and i not in log}
+    versions = _snapshot_many(cur, [r for r in rows if r["id"] in changed], "agent", now, force=first if exact else set())
+    _index_many(cur, changed, "agent", now)
+    for source_id, body in changed.items():
+        if source_id in first and source_id in versions:
+            log[source_id] = {"version": versions[source_id], "hash": _hash(body)}
+        elif log is not None and source_id in log:
+            log[source_id]["hash"] = _hash(body)
+    return n_links, len(changed)
 
 
 def sync_name(note_id: str, undo: bool = False) -> dict:
@@ -720,7 +767,7 @@ def delete_note(note_id: str, undo: bool = False) -> dict:
         if not gone:
             return _err("Nota não encontrada.")
         # Quem apontava para a nota na lixeira volta a ser link pendente (resolve de novo se ela for restaurada).
-        links.release_links_to(cur, note_id)
+        links.release_links_to(cur, [note_id])
         return _with_undo({"status": "ok"}, rec, "note_trash", f"Mandar “{paths.title_from_path(gone['path'])}” para a lixeira")
 
 
@@ -749,8 +796,8 @@ def restore_note(note_id: str, undo: bool = False) -> dict:
         key = links.key_of_path(path)
         cur.execute("UPDATE kurisu_notes SET deleted_at = NULL, path = %s, folder = %s, link_key = %s, updated_at = %s WHERE id = %s",
                     (path, paths.folder_of(path), key, rules.now_utc(), note_id))
-        links.write_links(cur, note_id, row["body_md"], paths.folder_of(path))  # o que ela cita pode ter mudado na lixeira
-        links.resolve_pending(cur, key)
+        links.write_links(cur, [(note_id, row["body_md"], paths.folder_of(path))])  # o que ela cita pode ter mudado na lixeira
+        links.resolve_pending(cur, [key])
         return _with_undo({"status": "ok", "note": _full_by_id(cur, note_id)}, rec, "note_restore", f"Restaurar “{paths.title_from_path(path)}”")
 
 
@@ -956,14 +1003,9 @@ def rename_folder(path: str, new_path: str, undo: bool = False) -> dict:
                 return _err("Já existe uma nota com o mesmo nome na pasta de destino.")
         now = rules.now_utc()
         _set_paths(cur, plan, now)
-        rewritten_links = rewritten_notes = 0
-        for note_id, np in plan:  # só depois de TODOS terem o caminho novo: os links se resolvem contra o estado final
-            n_links, n_notes = _rewrite_inbound(cur, note_id, np, now, log=rec.rewrites if rec else None)
-            rewritten_links += n_links
-            rewritten_notes += n_notes
-        for note_id, np in plan:
-            cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (note_id,))
-            links.write_links(cur, note_id, cur.fetchone()["body_md"], paths.folder_of(np))
+        # Só depois de TODAS terem o caminho novo: os links se resolvem contra o estado final.
+        rewritten_links, rewritten_notes = _rewrite_inbound(cur, dict(plan), now, log=rec.rewrites if rec else None)
+        _refresh_links(cur, dict(plan))
         cur.execute("SELECT path FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
         listed = [r["path"] for r in cur.fetchall()]
         # Apaga todas antes de inserir: em A/B → A, a subpasta A/B/B vira A/B e não pode ser levada junto com a antiga.
@@ -1090,8 +1132,7 @@ def delete_folder(path: str, confirm: bool = False, undo: bool = False) -> dict:
         # Apagar pasta nunca destrói notas: vão para a lixeira e podem ser restauradas.
         if notes:
             cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = ANY(%s)", (rules.now_utc(), [n["id"] for n in notes]))
-            for n in notes:
-                links.release_links_to(cur, n["id"])
+            links.release_links_to(cur, [n["id"] for n in notes])
         cur.execute("DELETE FROM kurisu_folders WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
         cur.execute("DELETE FROM kurisu_folder_prefs WHERE path = %s OR left(path, %s) = %s", (path, len(path) + 1, path + "/"))
         return _with_undo({"status": "ok", "trashed": len(notes)}, rec, "folder_trash", f"Excluir a pasta {path}")

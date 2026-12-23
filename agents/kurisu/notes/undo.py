@@ -409,8 +409,7 @@ class _Undoing:
         trash = [i for i, f in plan.items() if f.get("deleted") is True]
         if trash:
             cur.execute("UPDATE kurisu_notes SET deleted_at = %s WHERE id = ANY(%s)", (self.now, trash))
-            for note_id in trash:
-                links.release_links_to(cur, note_id)
+            links.release_links_to(cur, trash)
         for note_id, fields in plan.items():
             if "pinned" in fields:
                 cur.execute("UPDATE kurisu_notes SET pinned = %s WHERE id = %s", (fields["pinned"], note_id))
@@ -459,31 +458,27 @@ class _Undoing:
         # Sair da lixeira só depois de todas estarem no lugar: o caminho é único apenas entre as notas vivas.
         cur.execute("UPDATE kurisu_notes SET deleted_at = NULL WHERE id = ANY(%s)", (revived,))
         restored = self._restore_rewrites() if exact else set()
-        for note_id, path in final.items():
-            T._rewrite_inbound(cur, note_id, path, self.now, log=self.rec.rewrites, skip=restored)  # noqa: SLF001
-        for note_id, path in final.items():   # só agora: os links de cada uma se resolvem contra o estado final
-            cur.execute("SELECT body_md FROM kurisu_notes WHERE id = %s", (note_id,))
-            links.write_links(cur, note_id, cur.fetchone()["body_md"], paths.folder_of(path))
-            links.resolve_pending(cur, links.key_of_path(path))
+        T._rewrite_inbound(cur, final, self.now, log=self.rec.rewrites, skip=restored)  # noqa: SLF001
+        T._refresh_links(cur, final)  # noqa: SLF001 — só agora: os links se resolvem contra o estado final
+        links.resolve_pending(cur, [links.key_of_path(path) for path in final.values()])
 
     def _restore_rewrites(self) -> set[str]:
         """Notas que tiveram links reescritos e não mudaram desde então voltam letra por letra."""
-        done: set[str] = set()
-        for note_id, rewrite in sorted(self.changes.get("rewrites", {}).items()):
-            # Vale também para quem está na lixeira: se ela for restaurada depois, os links já apontam para o nome certo.
-            self.cur.execute("SELECT * FROM kurisu_notes WHERE id = %s FOR UPDATE", (note_id,))
-            row = self.cur.fetchone()
-            if not row or row["content_hash"] != rewrite["hash"]:
-                continue
-            self.cur.execute("SELECT body_md FROM kurisu_note_versions WHERE id = %s", (rewrite["version"],))
-            old = self.cur.fetchone()
-            if not old:
-                continue
-            version_id = T._snapshot(self.cur, row, "agent", self.now, force=True)  # noqa: SLF001
-            T._index(self.cur, note_id, old["body_md"], "agent", self.now)  # noqa: SLF001
-            self.rec.rewrites[note_id] = {"version": version_id, "hash": T._hash(old["body_md"])}  # noqa: SLF001
-            done.add(note_id)
-        return done
+        rewrites = self.changes.get("rewrites", {})
+        if not rewrites:
+            return set()
+        # Vale também para quem está na lixeira: se ela for restaurada depois, os links já apontam para o nome certo.
+        self.cur.execute("SELECT * FROM kurisu_notes WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (list(rewrites),))
+        rows = {r["id"]: r for r in self.cur.fetchall() if r["content_hash"] == rewrites[r["id"]]["hash"]}
+        self.cur.execute("SELECT id, body_md FROM kurisu_note_versions WHERE id = ANY(%s)", ([rewrites[i]["version"] for i in rows],))
+        texts = {r["id"]: r["body_md"] for r in self.cur.fetchall()}
+        # Versão que já saiu do histórico: a nota fica de fora e só os links dela são refeitos.
+        old = {i: texts[rewrites[i]["version"]] for i in rows if rewrites[i]["version"] in texts}
+        versions = T._snapshot_many(self.cur, [rows[i] for i in old], "agent", self.now, force=set(old))  # noqa: SLF001
+        T._index_many(self.cur, old, "agent", self.now)  # noqa: SLF001
+        for note_id, body in old.items():
+            self.rec.rewrites[note_id] = {"version": versions[note_id], "hash": T._hash(body)}  # noqa: SLF001
+        return set(old)
 
     def _apply_texts(self, plan: dict[str, str]) -> None:
         """Gravar o texto de volta; o que sai vira versão (é dela que o Refazer parte)."""
