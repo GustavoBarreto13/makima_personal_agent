@@ -446,12 +446,16 @@
 .kr-list-items > .kr-note:nth-child(5), .kr-grid > .kr-card:nth-child(5) { animation-delay: calc(var(--ds-dur-stagger) * 4); }
 .kr-list-items > .kr-note:nth-child(n + 6), .kr-grid > .kr-card:nth-child(n + 6) { animation-delay: calc(var(--ds-dur-stagger) * 5); }
 
-/* nota de desenho (Excalidraw): sem folha, sem margem e sem rolagem da mesa — o canvas vai de ponta a ponta, abaixo da barra
-   de ações (a roda do mouse é do zoom do desenho, não da página). */
-.kr-workspace[data-kind="drawing"] .kr-canvas { display: flex; overflow: hidden; }
-.kr-workspace[data-kind="drawing"] .kr-doc { flex: 1; min-width: 0; min-height: 0; padding: 0; align-items: stretch; }
-.kr-workspace[data-kind="drawing"] .kr-page { display: flex; flex: 1; min-width: 0; min-height: 0; max-width: none; padding: 0; border-radius: 0; box-shadow: none; background: transparent; }
+/* nota de desenho (Excalidraw): nome, propriedades e quadro rolam juntos. Dentro do quadro a roda do mouse é do desenho; por
+   isso ele nunca toma a altura toda, e sempre sobra página em volta para rolar de volta. */
+.kr-workspace[data-kurisu-caderno][data-kind="drawing"] .kr-page { max-inline-size: none; padding-block-end: var(--ds-space-5); }
+.kr-drawing-name { display: block; box-sizing: border-box; inline-size: 100%; padding: 0; border: 0; border-radius: var(--ds-r-sm); background: transparent; text-overflow: ellipsis; }
+.kr-drawing-name:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; }
+.kr-drawing-card { display: flex; flex-direction: column; block-size: max(380px, calc(100dvh - 260px)); border: 1px solid var(--ds-notebook-line); border-radius: var(--ds-r-md); overflow: hidden; }
+.kr-drawing-card > header { display: flex; align-items: center; justify-content: space-between; padding: 2px var(--ds-space-2) 2px var(--ds-space-4); border-block-end: 1px solid var(--ds-notebook-line); font: 600 var(--ds-text-sm)/1.4 var(--ds-font-sans); color: var(--ds-notebook-ink); }
 .kr-drawing { position: relative; flex: 1; min-width: 0; min-height: 0; }
+/* celular: de borda a borda, senão a barra de ferramentas do Excalidraw não cabe */
+@media (max-width: 640px) { .kr-drawing-card { margin-inline: calc(var(--ds-space-4) * -1); border-inline: 0; border-radius: 0; } }
 /* o canvas mora neste <div>, que o DrawingEditor muda de lugar: na coluna (preenche o espaço) ou na raiz do app (tela cheia) */
 .kr-drawing-host { position: absolute; inset: 0; background: var(--ds-card); }
 .kr-drawing-host[data-full="false"] { animation: ds-fade var(--ds-dur-quick) var(--ds-ease-in) both; }

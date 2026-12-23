@@ -9,7 +9,8 @@ export interface PropertiesProps {
   source: boolean
   adding: boolean
   onCollapsedChange: (collapsed: boolean) => void
-  onSourceChange: (source: boolean) => void
+  /** Sem ela não há YAML à mostra (desenho não tem texto na tela). */
+  onSourceChange?: (source: boolean) => void
   onAddingChange: (adding: boolean) => void
   onEdit: (expected: string, edits: readonly TextEdit[]) => void
   sourceError?: string
@@ -178,11 +179,11 @@ export function Properties(props: PropertiesProps) {
     <div className="kr-properties-header">
       <Button size="sm" variant="ghost" className="kr-properties-toggle" icon={collapsed ? 'right' : 'down'} aria-expanded={!collapsed}
         aria-controls={fieldsId} onClick={() => onCollapsedChange(!collapsed)}>Propriedades</Button>
-      <IconButton icon="code" size={16} label="Alternar fonte YAML" aria-pressed={source}
+      {onSourceChange && <IconButton icon="code" size={16} label="Alternar fonte YAML" aria-pressed={source}
         onClick={() => {
           onCollapsedChange(false)
           if (!source || (!sourceError && meta.status !== 'invalid')) onSourceChange(!source)
-        }} />
+        }} />}
     </div>
     {(sourceError || meta.error) && <p className={`kr-properties-error ${!sourceError && meta.status === 'source' ? '' : 'ds-errmsg'}`}
       role={!sourceError && meta.status === 'source' ? 'status' : 'alert'}>{sourceError ?? meta.error}</p>}

@@ -13,7 +13,8 @@ export interface PropertiesPanel { collapsed: boolean; adding: boolean; draft: {
 /** Desfaz uma edição do painel. Devolve o texto novo da nota, ou `null` se as propriedades já mudaram depois. */
 export type PropertiesUndo = () => string | null
 
-const header = (text: string) => text.slice(0, frontmatterRange(text)?.to ?? 0)
+/** Cabeçalho YAML do texto, com os `---`; vazio se não há. */
+export const header = (text: string) => text.slice(0, frontmatterRange(text)?.to ?? 0)
 
 export class NoteProperties {
   readonly panels = new Map<string, PropertiesPanel>()

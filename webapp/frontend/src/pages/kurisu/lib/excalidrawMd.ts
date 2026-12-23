@@ -138,6 +138,13 @@ function patchDrawing(base: string, json: string, texts: string[], embedded: Rec
   return out.replace(/^(?=(?:%%[ \t]*\r?\n)?## Drawing[ \t]*\r?$)/m, () => `## Embedded Files${eol}${rows}${eol}`)
 }
 
+/** Palavras que a pessoa lê num desenho: os textos dele e o que estiver escrito acima dos dados. */
+export function drawingWords(md: string): number {
+  const written = md.replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*\r?$/m, '').split(/^# Excalidraw Data[ \t]*\r?$/m)[0]
+  const drawn = (parseDrawing(md)?.elements ?? []).filter((e) => !e.isDeleted && e.type === 'text').map((e) => e.text ?? '')
+  return [written, ...drawn].join(' ').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0
+}
+
 /** Título (`# Algo` antes do bloco de dados) para reescrever a nota sem perdê-lo. */
 export function drawingTitle(md: string): string {
   const m = /^---[\s\S]*?\n---[ \t]*\r?\n+#[ \t]+(?!Excalidraw Data)(.+)$/m.exec(md ?? '')

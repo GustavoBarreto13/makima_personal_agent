@@ -1,4 +1,4 @@
-// Nota de desenho (Excalidraw): o canvas ocupa a coluna da nota inteira, de ponta a ponta. O Excalidraw é grande
+// Nota de desenho (Excalidraw): o canvas mora num quadro abaixo do nome e das propriedades da nota. O Excalidraw é grande
 // (~1 MB), então só é baixado quando a primeira nota de desenho abre. Cada mudança vira Markdown (`excalidrawMd.ts`) e
 // sobe pelo mesmo caminho de salvamento das outras notas, com um pequeno atraso para não gravar a cada traço.
 //
@@ -77,6 +77,8 @@ export interface DrawingHandle {
   uploading: () => boolean
   /** Markdown do desenho; `null` se ninguém mexeu nele. */
   getText: () => string | null
+  /** O cabeçalho da nota mudou por fora do canvas (propriedades): o desenho segue o mesmo, e as próximas gravações o levam. */
+  rewrite: (md: string) => void
 }
 
 // Editor de notas de desenho baseado em Excalidraw com suporte a tela cheia via portal.
@@ -116,7 +118,13 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
     settled: async () => (await Promise.all(uploads.current)).every(Boolean),
     uploading: () => uploads.current.size > 0,
     getText: () => (edited.current ? last.current : null),
-  }), [noteId, drain])
+    rewrite: (next) => {
+      opened.current = { noteId, md: next }
+      const now = scene.current
+      last.current = buildDrawing(now ? { ...initial, elements: now.elements as DrawingElement[], appState: now.appState } : initial, title.current, next, embedded.current)
+      if (pending.current !== null) pending.current = last.current
+    },
+  }), [noteId, drain, initial])
 
   // O Excalidraw avisa a cada mudança; guardamos se ele está ocupado para decidir o que o Esc faz.
   const busy = useRef(false)
@@ -146,7 +154,7 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
     busy.current = isBusy(appState)
     live.current.onView?.({ scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom })
     const data: DrawingData = { ...initial, elements: elements as DrawingElement[], appState }
-    const next = buildDrawing(data, title.current, base, embedded.current)
+    const next = buildDrawing(data, title.current, opened.current.md, embedded.current)
     // Mexer na tela (zoom, seleção) dispara o evento sem mudar o desenho: só salva se o texto mudou de verdade.
     if (next === last.current) return
     last.current = next
@@ -168,6 +176,13 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
     host.dataset.full = full ? 'true' : 'false'
   }, [full, root, host, outer])
   useEffect(() => () => host.remove(), [host])
+  // O Excalidraw guarda onde está na página: sem este aviso, depois de rolar a nota o traço sairia longe do cursor.
+  const refresh = useRef<() => void>(() => {})
+  useEffect(() => {
+    const on = (e: Event) => { if (e.target instanceof Node && e.target.contains(host)) refresh.current() }
+    window.addEventListener('scroll', on, { capture: true, passive: true })
+    return () => window.removeEventListener('scroll', on, { capture: true })
+  }, [host])
 
   // Esc sai da tela cheia ou do modo foco, mas só quando o Excalidraw não está usando a tecla (ver `isBusy`). Na captura:
   // o Excalidraw consome todo Esc, mesmo sem nada para cancelar, e na volta ele nunca chegaria aqui.
@@ -191,7 +206,7 @@ export const DrawingEditor = forwardRef<DrawingHandle, Props>(function DrawingEd
               full={full}
               onToggleFull={() => onFullChange(!full)}
               onChange={handleChange}
-              onReady={(addFiles) => { void loadDrawingImages(embedded.current).then((list) => { if (list.length) addFiles(list) }) }}
+              onReady={(addFiles, measure) => { refresh.current = measure; void loadDrawingImages(embedded.current).then((list) => { if (list.length) addFiles(list) }) }}
             />}
           </Suspense>
           {full && <IconButton className="kr-drawing-exit" icon="zen-exit" label="Sair da tela cheia (Esc)" onClick={() => onFullChange(false)} />}

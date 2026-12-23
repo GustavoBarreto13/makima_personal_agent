@@ -10,7 +10,7 @@ import { toast } from '../../../design/headless/toast'
 import { applyTextEdits, validateFrontmatterSource, type TextEdit } from '../lib/frontmatter'
 import { onOfflineSynced } from '../../../lib/offlineWrites'
 import { NoteBar } from './NoteBar'
-import { isDrawingNote } from '../lib/excalidrawMd'
+import { drawingWords, isDrawingNote } from '../lib/excalidrawMd'
 import { FormatBar, NoteEditor, type CompletionData, type EditorActivity, type LivePreviewOptions, type NoteEditorHandle, type NoteTarget } from '../../../design/ui/note-editor'
 import { languageLabel } from '../../../design/ui/note-editor/codeFence'
 import { refDeepLink } from '../../violet/lib/refs'
@@ -39,6 +39,8 @@ import { KurisuTools, type KurisuTool } from './panel/KurisuTools'
 import { Outline } from './panel/Outline'
 import { SidePanel } from './panel/SidePanel'
 import type { NotePanel } from './panel/useNotePanel'
+import { DrawingName } from './DrawingName'
+import { header } from '../lib/noteProperties'
 import { Properties } from './Properties'
 import { WordCount } from './WordCount'
 
@@ -108,7 +110,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   const textNow = useCallback(() => (loadedId.current ? sessions.text(loadedId.current) : null), [sessions])
   // O servidor tem outro texto: ele passa a valer no editor (ou no canvas).
   const showText = useCallback((n: Note) => {
-    if (isDrawingNote(n.body_md)) kRef.current.deck.replace(n.id, n.body_md)
+    if (isDrawingNote(n.body_md)) { kRef.current.deck.replace(n.id, n.body_md); setSeen({ id: n.id, text: n.body_md }) }
     else if (editorRef.current) { editorRef.current.replaceText(n.body_md); setSeen({ id: n.id, text: n.body_md }) }
     else sessions.editor.states.delete(n.id)
   }, [sessions])
@@ -178,16 +180,35 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   }, [properties])
   const setPanel = (patch: { collapsed?: boolean; adding?: boolean }) => { Object.assign(properties.panel(noteId), patch); redrawPanel((n) => n + 1) }
   const showSource = (source: boolean) => { properties.showSource(noteId, source); readPanel(); redrawPanel((n) => n + 1) }
+  // No desenho não há editor de texto: o cabeçalho é trocado no texto da nota e o canvas segue com o mesmo desenho.
+  const editDrawingHeader = (expected: string, edits: readonly TextEdit[], mark: PropertyMark) => {
+    const { saver } = kRef.current
+    const read = () => sessions.text(noteId) ?? saver.textOf(noteId) ?? expected
+    const write = (text: string, by?: PropertyMark) => {
+      sessions.drawings.get(noteId)?.rewrite(text)
+      setSeen({ id: noteId, text })
+      void saver.submit(noteId, text, undefined, by)
+      return text
+    }
+    const before = read()
+    if (header(before) !== header(expected)) throw new Error('A nota mudou. Revise o campo e tente novamente.')
+    const after = write(applyTextEdits(before, edits), mark)
+    return () => {
+      const now = read()
+      return header(now) === header(after) ? write(header(before) + now.slice(header(now).length)) : null
+    }
+  }
   const editProperties = (expected: string, edits: readonly TextEdit[]) => {
     // O que o painel propõe passa pela mesma conferência da gravação, antes de tocar no texto.
     const problem = validateFrontmatterSource(expected, applyTextEdits(expected, edits))
     if (problem) throw new Error(problem)
-    const revert = properties.edit(noteId, expected, edits)
+    const mark: PropertyMark = {}
+    const inDrawing = isDrawingNote(expected)
+    const revert = inDrawing ? editDrawingHeader(expected, edits, mark) : properties.edit(noteId, expected, edits)
     readPanel()
     // Vai ao servidor já, com a marca: é o registro de lá que mantém o Desfazer depois de recarregar a página.
-    const mark: PropertyMark = {}
     const { saver } = kRef.current
-    void saver.submit(noteId, sessions.text(noteId) ?? expected, undefined, mark)
+    if (!inDrawing) void saver.submit(noteId, sessions.text(noteId) ?? expected, undefined, mark)
     setStatus(saver.status(noteId), noteId)
     toast('Propriedades atualizadas', { undo: async () => {
       await saver.idle(noteId)
@@ -645,6 +666,9 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // Tipos especiais de nota: de código (abre editor próprio) e de desenho (Excalidraw no lugar do editor de texto).
   const isCodeNote = note?.frontmatter?.tipo === 'codigo'
   const isDrawing = !!note && isDrawingNote(note.body_md)
+  const shownText = isDrawing ? note.body_md : ''
+  const drawn = useMemo(() => drawingWords(shownText), [shownText])
+  const fileName = note ? note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title : ''
   // O rodapé diz o formato de verdade: "Desenho", a linguagem da nota de código ou "Markdown".
   const codeLang = isCodeNote ? note?.frontmatter?.linguagem : undefined
   const formatName = isDrawing ? 'Desenho' : isCodeNote ? (typeof codeLang === 'string' && codeLang ? languageLabel(codeLang) : 'Código') : 'Markdown'
@@ -699,7 +723,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
   // Itens do menu "⋯"; alguns só aparecem conforme o tipo da nota (código, já ligada a item).
   const menuItems: MenuItem[] = [
     ...(isCodeNote ? [{ id: 'open-code', label: 'Abrir o código no editor', onSelect: () => { editorRef.current?.openCode() } }] : []),
-    ...(!isDrawing ? [{ id: 'add-property', label: 'Adicionar propriedade', onSelect: () => { readPanel(); if (properties.sourceOpen(noteId)) { if (sourceError) return; showSource(false) } setPanel({ collapsed: false, adding: true }) } }] : []),
+    { id: 'add-property', label: 'Adicionar propriedade', onSelect: () => { readPanel(); if (properties.sourceOpen(noteId)) { if (sourceError) return; showSource(false) } setPanel({ collapsed: false, adding: true }) } },
     { id: 'ai-summary', label: 'IA: resumir a nota…', onSelect: () => void runTool('summary') },
     { id: 'ai-links', label: 'IA: sugerir links…', onSelect: () => void runTool('links') },
     { id: 'ai-tags', label: 'IA: sugerir tags…', onSelect: () => void runTool('tags') },
@@ -754,8 +778,7 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     <>
     <div ref={rootRef} className="kr-workspace" data-kurisu-caderno="" style={appearanceStyle(k.prefs)} data-kind={isDrawing ? 'drawing' : undefined} data-focus={focus ? 'true' : 'false'}
       onMouseMove={() => { const el = rootRef.current; if (el && el.dataset.typing === 'true') { el.dataset.typing = 'false'; clearTimeout(typingTimer.current) } }}>
-      <NoteBar {...bar} folder={note.folder} pinned={note.pinned} onPin={() => void togglePin()} items={menuItems}
-        drawing={isDrawing ? { full: deck.full, toggle: () => deck.setFull(!deck.full) } : undefined} />
+      <NoteBar {...bar} folder={note.folder} pinned={note.pinned} onPin={() => void togglePin()} items={menuItems} />
 
       {conflict && (
         <div className="kr-banner" role="alert">
@@ -769,12 +792,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       <div ref={canvasRef} className="kr-canvas" aria-label="Editor" onScroll={onScroll}>
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
-            {!isDrawing && <p className="kr-document-name">{note.path.split('/').at(-1)?.replace(/\.md$/i, '') || note.title}</p>}
-            {!isDrawing && <Properties key={noteId} markdown={markdown} collapsed={panel.collapsed} adding={panel.adding} draft={panel.draft} source={properties.sourceOpen(noteId)} sourceError={sourceError}
-              onCollapsedChange={(collapsed) => setPanel({ collapsed })} onAddingChange={(adding) => setPanel({ adding })} onSourceChange={showSource} onEdit={editProperties} />}
+            {isDrawing ? <DrawingName key={noteId} noteId={noteId} name={fileName} /> : <p className="kr-document-name">{fileName}</p>}
+            <Properties key={noteId} markdown={markdown} collapsed={panel.collapsed} adding={panel.adding} draft={panel.draft} source={properties.sourceOpen(noteId)} sourceError={sourceError}
+              onCollapsedChange={(collapsed) => setPanel({ collapsed })} onAddingChange={(adding) => setPanel({ adding })} onSourceChange={isDrawing ? undefined : showSource} onEdit={editProperties} />
             <EntityBar note={note} reloadKey={connKey} onOpenHref={openHref} />
             {isDrawing ? (
-              <div ref={setSlot} className="kr-drawing" aria-label="Desenho" />
+              <section className="kr-drawing-card" aria-label="Desenho">
+                <header>
+                  <b>Desenho livre</b>
+                  <IconButton icon="zen" size={16} label="Desenho em tela cheia" onClick={() => deck.setFull(true)} />
+                </header>
+                <div ref={setSlot} className="kr-drawing" />
+              </section>
             ) : (
             <NoteEditor
               ref={editorRef}
@@ -801,20 +830,18 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       </div>
 
       <footer className="kr-document-footer" data-attention={status === 'error' || status === 'queued' || undefined}>
-        {!isDrawing && (
           <span className="kr-document-tools">
             <AppearanceButton prefs={k.prefs} setPrefs={k.setPrefs} />
             {/* mousedown não rouba o foco: a seleção do texto continua lá para receber o formato */}
-            <IconButton ref={formatRef} icon="font" size={16} label={k.prefs.capsule ? 'Recolher formatação' : 'Mostrar formatação'} aria-expanded={k.prefs.capsule}
-              onMouseDown={(e) => e.preventDefault()} onClick={() => k.setPrefs({ capsule: !k.prefs.capsule })} />
+            {!isDrawing && <IconButton ref={formatRef} icon="font" size={16} label={k.prefs.capsule ? 'Recolher formatação' : 'Mostrar formatação'} aria-expanded={k.prefs.capsule}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => k.setPrefs({ capsule: !k.prefs.capsule })} />}
           </span>
-        )}
         <span className="kr-document-state">
           <span className="kr-document-format">{formatName}</span>
           <span className="kr-status" data-status={status} data-flash={flash?.id === noteId ? 'true' : 'false'} role="status" aria-live="polite">{status === 'error' && sourceError ? 'Propriedades a revisar' : STATUS_LABEL[status]}</span>
           {status === 'error' && !sourceError && <Button size="sm" onClick={flush}>Tentar de novo</Button>}
         </span>
-        {!isDrawing && <WordCount words={words} today={today} goal={k.prefs.dailyGoal} />}
+        <WordCount words={isDrawing ? drawn : words} today={today} goal={k.prefs.dailyGoal} />
       </footer>
 
       {/* Fechada, a formatação mora no rodapé: flutuando, ela cobria palavras da nota nas telas médias. */}

@@ -14,8 +14,8 @@ interface Props {
   full: boolean
   onToggleFull: () => void
   onChange: (elements: readonly unknown[], appState: Record<string, unknown>, files: CanvasFiles) => void
-  /** O canvas está pronto para receber as imagens guardadas como anexo. */
-  onReady: (addFiles: (files: CanvasFile[]) => void) => void
+  /** O canvas está pronto para receber as imagens guardadas como anexo. `measure` relê a posição dele na página. */
+  onReady: (addFiles: (files: CanvasFile[]) => void, measure: () => void) => void
 }
 
 export default function ExcalidrawCanvas({ initialData, theme, full, onToggleFull, onChange, onReady }: Props) {
@@ -28,7 +28,7 @@ export default function ExcalidrawCanvas({ initialData, theme, full, onToggleFul
       // e trocar o tema (ele segue o do app).
       UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: false } }}
       onChange={(els, st, files) => onChange(els, st as unknown as Record<string, unknown>, files as unknown as CanvasFiles)}
-      excalidrawAPI={(api) => onReady((files) => api.addFiles(files as never))}
+      excalidrawAPI={(api) => onReady((files) => api.addFiles(files as never), () => api.refresh())}
     >
       <MainMenu>
         <MainMenu.Item icon={<Icon name={full ? 'zen-exit' : 'zen'} size={16} />} onSelect={onToggleFull}>
