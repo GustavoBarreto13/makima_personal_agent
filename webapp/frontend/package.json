@@ -56,7 +56,8 @@
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
-    "timepicker-ui": "4.4.0"
+    "timepicker-ui": "4.4.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",
