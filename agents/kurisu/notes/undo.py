@@ -16,12 +16,17 @@ Usage:
 
 from __future__ import annotations
 
+import json
+import logging
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterator
 
 import psycopg2
 
 from agents.kurisu.notes import journal, links, mdparse, merge3, paths, rules, tools as T
+
+logger = logging.getLogger(__name__)
 
 MAX_IDS = 50           # ações num pedido só ("Linkar todas" em várias notas)
 _DEADLOCK_TRIES = 3    # o banco escolhe uma vítima quando duas transações se cruzam: tentar de novo resolve
@@ -33,6 +38,10 @@ class _Blocked(Exception):
     def __init__(self, message: str, blocked_by: list[dict] | None = None) -> None:
         super().__init__(message)
         self.blocked_by = blocked_by or []
+
+
+class _KaguyaFailed(Exception):
+    """A Kaguya falhou no meio; a exceção desfaz a transação do Caderno."""
 
 
 def list_undo(limit: int = 20) -> dict:
@@ -62,9 +71,13 @@ def undo(ids: list[int]) -> dict:
     if not wanted or len(wanted) > MAX_IDS:
         return T._err("Informe de 1 a 50 ações para desfazer.")  # noqa: SLF001
     for attempt in range(_DEADLOCK_TRIES):
+        # A Kaguya grava na transação dela: aqui fica anotado o que mexer, para devolver se algo falhar depois.
+        applied: list[tuple[int, dict, bool]] = []
         try:
-            with T._cursor() as cur:  # noqa: SLF001
-                return _undo_all(cur, wanted)
+            with _compensating(applied), T._cursor() as cur:  # noqa: SLF001
+                return _undo_all(cur, wanted, applied)
+        except _KaguyaFailed as exc:
+            return {"status": "conflict", "message": str(exc), "blocked_by": []}
         except _Blocked as exc:
             return {"status": "conflict", "message": str(exc), "blocked_by": exc.blocked_by}
         except (psycopg2.errors.DeadlockDetected, psycopg2.errors.UniqueViolation):
@@ -74,7 +87,72 @@ def undo(ids: list[int]) -> dict:
     raise AssertionError("inalcançável: o laço sempre devolve")
 
 
-def _undo_all(cur: Any, ids: list[int]) -> dict:
+@contextmanager
+def _compensating(applied: list[tuple[int, dict, bool]]) -> Iterator[None]:
+    """Devolver a Kaguya ao estado anterior se o lote não chegar ao fim (inclusive se o ``commit`` falhar).
+
+    Deve envolver a transação do Caderno por fora, para rodar depois do rollback.
+
+    Args:
+        applied: ``(id da ação, tarefa, restaurou?)`` de cada mudança tentada na Kaguya, preenchida durante o lote.
+
+    Raises:
+        _KaguyaFailed: Quando a falha foi da Kaguya; a mensagem diz o que não deu para devolver.
+    """
+    try:
+        yield
+    except Exception as exc:
+        stuck = _revert_tasks(applied)
+        if not isinstance(exc, _KaguyaFailed):
+            raise
+        if not stuck:
+            raise _KaguyaFailed("A Kaguya não respondeu, então não mudei nada. Tente desfazer de novo.") from exc
+        names = ", ".join(f"“{task['title']}”" for _, task, _ in stuck)
+        raise _KaguyaFailed(f"A Kaguya parou no meio. O Caderno ficou como estava, mas estas tarefas já tinham mudado: {names}. "
+                            "Tente desfazer de novo para terminar.") from exc
+
+
+def _in_target(kaguya: Any, task: dict, restore: bool) -> bool:
+    """Dizer se a tarefa já está como a mudança a deixaria (viva ao restaurar, fora da lista ao excluir)."""
+    return (kaguya.get_task(task["id"])["status"] == "ok") == restore
+
+
+def _revert_tasks(applied: list[tuple[int, dict, bool]]) -> list[tuple[int, dict, bool]]:
+    """Voltar, da última para a primeira, o que já foi feito na Kaguya; devolve o que não deu para voltar."""
+    if not applied:
+        return []
+    from agents.kaguya import tools_tasks as kaguya  # noqa: PLC0415 — outro agente, só quando há tarefa
+    stuck: list[tuple[int, dict, bool]] = []
+    for entry_id, task, restored in reversed(applied):
+        try:
+            if _in_target(kaguya, task, restored):
+                result = kaguya.delete_task(task["id"]) if restored else kaguya.restore_task(task["id"])
+                if result["status"] != "ok":
+                    stuck.append((entry_id, task, restored))
+        except Exception:  # noqa: BLE001 — melhor esforço por tarefa: as demais ainda podem voltar
+            logger.warning("undo: não consegui devolver a tarefa %s na Kaguya.", task["id"], exc_info=True)
+            stuck.append((entry_id, task, restored))
+    if stuck:
+        _mark_pending(stuck)
+    return stuck
+
+
+def _mark_pending(stuck: list[tuple[int, dict, bool]]) -> None:
+    """Anotar na ação as tarefas que ficaram mudadas, para repetir o pedido contá-las (senão o Refazer as perderia)."""
+    try:
+        with T._cursor() as cur:  # noqa: SLF001
+            for entry_id in {e for e, _, _ in stuck}:
+                cur.execute("SELECT changes->'tasks'->'pending' AS pending FROM kurisu_undo WHERE id = %s FOR UPDATE", (entry_id,))
+                row = cur.fetchone()
+                if row:
+                    ids = sorted({*(row["pending"] or []), *(task["id"] for e, task, _ in stuck if e == entry_id)})
+                    cur.execute("UPDATE kurisu_undo SET changes = jsonb_set(changes, '{tasks,pending}', %s::jsonb) WHERE id = %s",
+                                (json.dumps(ids), entry_id))
+    except Exception:  # noqa: BLE001 — a mensagem ao usuário já lista as tarefas; não esconder a falha original
+        logger.warning("undo: não consegui anotar as tarefas pendentes.", exc_info=True)
+
+
+def _undo_all(cur: Any, ids: list[int], applied: list[tuple[int, dict, bool]]) -> dict:
     """Desfazer as ações em ordem, dentro da transação de quem chama."""
     # A trava vem primeiro: um segundo pedido igual espera aqui e já encontra a ação marcada como desfeita.
     journal.lock(cur)
@@ -103,9 +181,14 @@ def _undo_all(cur: Any, ids: list[int]) -> dict:
             redo_by_id[entry["id"]] = redo_id
     if pending_tasks:
         # Primeiro valida todas as ações de tarefas (somente leitura) para manter o lote tudo-ou-nada.
-        plans = [runner.plan_tasks() for runner in pending_tasks]
+        try:
+            plans = [runner.plan_tasks() for runner in pending_tasks]
+        except _Blocked:
+            raise
+        except Exception as exc:
+            raise _KaguyaFailed from exc
         for runner, plan in zip(pending_tasks, plans):
-            redo_id = runner.finish_tasks(plan)
+            redo_id = runner.finish_tasks(plan, applied)
             cur.execute("UPDATE kurisu_undo SET undone_at = %s, redo_id = %s WHERE id = %s",
                         (rules.now_utc(), redo_id, runner.entry["id"]))
             redo_by_id[runner.entry["id"]] = redo_id
@@ -187,7 +270,7 @@ class _Undoing:
                     if row:
                         self.rec.guard_hash(note_id, row["content_hash"])
         # Propaga referências de rótulo para que `purge_note` também limpe a linha de Refazer.
-        for meta_key in ("mention_target", "source_title", "source_note"):
+        for meta_key in journal.META_KEYS:
             if meta_key in self.changes:
                 self.rec.extra(meta_key, self.changes[meta_key])
         self.touched.update([*notes, *texts, *self.rec.rewrites])
@@ -456,7 +539,10 @@ class _Undoing:
         for task in change["items"]:
             now = kaguya.get_task(task["id"])
             if now["status"] != "ok":
-                continue       # já não existe: nada a tirar
+                # Se fomos nós que a excluímos numa tentativa interrompida, ela entra no Refazer; senão, nada a tirar.
+                if task["id"] in change.get("pending", []):
+                    eligible.append(task)
+                continue
             untouched = (now["title"], now.get("due_date"), now.get("completed_at"), now.get("subtasks") or []) == (
                 task["title"], task["due"], None, [])
             if untouched:
@@ -467,14 +553,27 @@ class _Undoing:
             raise _Blocked("Essas tarefas já foram mexidas na Kaguya, então elas ficam. Para tirá-las, exclua por lá.")
         return eligible, kept
 
-    def finish_tasks(self, plan: tuple[list[dict], int]) -> int | None:
+    def finish_tasks(self, plan: tuple[list[dict], int], applied: list[tuple[int, dict, bool]]) -> int | None:
         """Executar a mudança das tarefas na Kaguya (último passo do lote) e salvar o Refazer."""
         change = self.changes["tasks"]
         eligible, kept = plan
         from agents.kaguya import tools_tasks as kaguya  # noqa: PLC0415 — outro agente, só quando há tarefa
         done: list[dict] = []
         for task in eligible:
-            ok = (kaguya.restore_task(task["id"]) if change["restore"] else kaguya.delete_task(task["id"]))["status"] == "ok"
+            try:
+                if task["id"] in change.get("pending", []) and _in_target(kaguya, task, change["restore"]):
+                    ok = True      # ficou feita numa tentativa interrompida
+                else:
+                    # Anota antes de chamar: a chamada pode gravar e só então falhar.
+                    applied.append((self.entry["id"], task, change["restore"]))
+                    ok = (kaguya.restore_task(task["id"]) if change["restore"] else kaguya.delete_task(task["id"]))["status"] == "ok"
+                    # "Não encontrada" é normal (já não existe); erro com a tarefa ainda ali é falha da Kaguya.
+                    if not ok and not change["restore"] and not _in_target(kaguya, task, False):
+                        raise _KaguyaFailed
+            except _KaguyaFailed:
+                raise
+            except Exception as exc:
+                raise _KaguyaFailed from exc
             if ok:
                 done.append(task)
             else:

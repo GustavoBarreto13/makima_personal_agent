@@ -193,3 +193,5 @@ python -m pytest tests/agents/test_kurisu_notes_db.py   # precisa de DATABASE_UR
 
 `test_kurisu_notes_sql.py` valida a sintaxe das consultas com `pglast` (sem banco). Os testes de banco cobrem a concorrência
 (conflito vs. reenvio idempotente), lixeira, versões e a regra de caminho único.
+
+**Desfazer que mexe na Kaguya:** mudança nesse caminho (`undo.py`, aceite de tarefas em `ai.py`) é testada contra o schema **real** da Kaguya em `tests/agents/test_kurisu_undo_kaguya_db.py`, com o Google Calendar desligado e as falhas injetadas por cima das tools. Funções falsas sozinhas não bastam. Todo `redo_id` devolvido precisa mudar alguma coisa ao ser aplicado.

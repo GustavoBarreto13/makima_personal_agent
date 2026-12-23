@@ -502,9 +502,16 @@ def _accept_tasks(note: dict, items: list[Any] | str, undo: bool = False) -> dic
             return {**out, "undo_id": rec.save("ai_tasks", f"Criar {len(made)} tarefa(s) de “{note['title']}” na Kaguya")}
     except Exception:  # noqa: BLE001 — sem registro de Desfazer, desmancha as tarefas para não ficarem sem volta
         logger.warning("ai._accept_tasks: falha ao registrar Desfazer; revertendo %d tarefa(s) na Kaguya.", len(made), exc_info=True)
+        stayed: list[str] = []
         for task in made:
             try:
-                kaguya.delete_task(task["id"])
+                if kaguya.delete_task(task["id"])["status"] != "ok":
+                    stayed.append(task["title"])
             except Exception:  # noqa: BLE001 — melhor esforço por tarefa para não abandonar as demais
                 logger.warning("ai._accept_tasks: não consegui reverter a tarefa %s na Kaguya.", task["id"], exc_info=True)
+                stayed.append(task["title"])
+        if stayed:
+            names = ", ".join(f"“{title}”" for title in stayed)
+            return _err(f"Não consegui registrar o Desfazer, e estas tarefas ficaram criadas na Kaguya: {names}. "
+                        "Confira lá antes de tentar de novo, para não repetir.")
         return _err("Não consegui registrar o Desfazer das tarefas, então desmanchei a criação. Tente de novo.")
