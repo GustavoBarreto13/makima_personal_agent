@@ -21,6 +21,7 @@ o que é intenção futura e o que é só registro do passado:
 
 - [`referencia/POSTGRES.md`](referencia/POSTGRES.md) — o banco inteiro: 129 tabelas ativas em todos os domínios/infra, coluna a coluna, padrões e pegadinhas
 - [`referencia/NAMI_GUIA_DE_USO.md`](referencia/NAMI_GUIA_DE_USO.md) — Nami em linguagem leiga: começo, "Pra conferir", Desfazer e como ligar os avisos do Nubank no celular
+- [`referencia/ORCA.md`](referencia/ORCA.md) — equipe de agentes no Orca: o que é próprio da Makima (papéis e modelos ficam na skill global `equipe-orca`)
 - [`referencia/MAESTRI.md`](referencia/MAESTRI.md) — como remontar a equipe de agentes do Maestri do zero (cópia da configuração em [`referencia/maestri/`](referencia/maestri/))
 - [`referencia/BACKUP_POSTGRES.md`](referencia/BACKUP_POSTGRES.md) — como o backup diário funciona, como verificar e restaurar
 - [`referencia/APP_ANDROID_BUILD.md`](referencia/APP_ANDROID_BUILD.md) — app Android: chave de assinatura (onde estão as cópias), como gerar/instalar o APK (PC ou GitHub Actions) e como recuperar tudo se perder o PC

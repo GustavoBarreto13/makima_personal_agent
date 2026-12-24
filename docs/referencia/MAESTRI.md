@@ -1,5 +1,7 @@
 # Maestri: como remontar a equipe do zero
 
+> **Histórico.** Desde 24/12/2026 a equipe roda no Orca: veja [`ORCA.md`](ORCA.md).
+
 Guia para quando o Maestri fechar, for reinstalado ou mudar de máquina. Siga na ordem.
 Os comandos foram conferidos com `maestri <comando> --help`. O que não deu para conferir está como **(a confirmar)**.
 
