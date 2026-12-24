@@ -25,9 +25,6 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from pydantic import BaseModel, Field
 
-# calendar.monthrange calcula o último dia real do mês (evita 31 em meses de 30 dias).
-import calendar
-
 # A base dos cálculos de período (mês/ano corrente) é a data de São Paulo (`today_sp`), nunca `date.today()`:
 # o servidor roda em UTC e, depois das 21h locais, `date.today()` já apontaria para o dia seguinte.
 from agents.kaguya.tz import today_sp
@@ -39,9 +36,6 @@ from webapp.backend.deps import require_user
 from agents.db import run_select
 # Progresso descontando o capítulo/volume inicial dos mangás (módulo puro da Frieren).
 from agents.frieren.units import progress_fraction
-
-# Score de saúde financeira (spec 047, US3) — mesma tool usada pela tela da Nami.
-from agents.nami.tools_health import get_financial_health_score
 
 # O prefixo "/api/hub" é adicionado em main.py quando este router é incluído.
 router = APIRouter()
@@ -144,55 +138,53 @@ def _fmt_brl(v: float) -> str:
     return f"{sinal}R$ {numero}"
 
 
+def _brl(v: float) -> str:
+    """Formatar valor em reais sem '+' para positivos, mantendo '−' (U+2212) nos negativos.
+
+    Args:
+        v: Valor numérico em reais.
+
+    Returns:
+        String formatada em BRL (ex.: "R$ 450", "−R$ 200", "R$ 0").
+    """
+    t = _fmt_brl(v)
+    return t[1:] if t.startswith("+") else t
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # CÁLCULO POR AGENTE — cada função pode levantar exceção livremente
 # (capturada no endpoint, virando None para aquela chave)
 # ═════════════════════════════════════════════════════════════════════════════
 
 def _nami() -> dict:
-    """Calcular os 2 stats da Nami: saldo do mês + score de saúde financeira.
+    """Calcular os 2 stats da Nami: livre esta semana + livre no mês (spec 092, FR-027).
+
+    Reusa `get_month_plan("")` para exibir o mesmo número do Início da Nami,
+    sem duplicar a conta e sem mostrar o score de 0 a 100 na tela inicial.
 
     Returns:
         Dicionário de agente com:
-        - stat: saldo do mês corrente (receitas − despesas) formatado em BRL.
-        - stat2: score de saúde financeira 0-100 (spec 047, US3) — idêntico ao
-          exibido na tela da Nami, mesma tool (`get_financial_health_score`).
-          Calculado em try/except próprio: uma falha aqui não derruba o stat1
-          (saldo), mesmo princípio de isolamento do Hub, só que por stat.
+        - stat: livre esta semana formatado em BRL (ou "—" se indisponível).
+        - stat2: livre no mês formatado em BRL (ou "—" se indisponível).
     """
-    # Limites do mês corrente: primeiro dia (day=1) e último dia real do mês.
-    hoje = today_sp()
-    mes_ini = hoje.replace(day=1).isoformat()
-    # monthrange(ano, mes)[1] devolve o número de dias do mês (ex.: 30 em junho).
-    ultimo_dia = calendar.monthrange(hoje.year, hoje.month)[1]
-    mes_fim = hoje.replace(day=ultimo_dia).isoformat()
+    from agents.nami.tools_plan import get_month_plan
 
-    # Query 1 — saldo do mês: soma receitas e despesas separadamente no intervalo.
-    rows = run_select(
-        """
-        SELECT
-            COALESCE(SUM(CASE WHEN tipo = 'Receita' THEN valor ELSE 0 END), 0) AS receitas,
-            COALESCE(SUM(CASE WHEN tipo = 'Despesa' THEN valor ELSE 0 END), 0) AS despesas
-        FROM transactions
-        WHERE data BETWEEN %(ini)s AND %(fim)s
-          AND deleted = FALSE
-        """,
-        {"ini": mes_ini, "fim": mes_fim},
+    plano = get_month_plan("")
+    if plano.get("status") != "ok":
+        return _agent(_stat("—", "livre esta semana"), _stat("—", "livre no mês"))
+
+    livre_semana = plano.get("livre_semana")
+    livre_mes = plano.get("livre")
+    stat = (
+        _stat(_brl(float(livre_semana)), "livre esta semana")
+        if livre_semana is not None
+        else _stat("—", "livre esta semana")
     )
-    # Saldo = receitas menos despesas; coage para float (vem como Decimal do banco).
-    receitas = float(rows[0]["receitas"]) if rows else 0.0
-    despesas = float(rows[0]["despesas"]) if rows else 0.0
-    saldo = receitas - despesas
-    stat = _stat(_fmt_brl(saldo), "saldo do mês")
-
-    # Score de saúde financeira do mês corrente — isolado em try/except próprio
-    # para que uma falha aqui vire "—" só neste stat, sem apagar o saldo acima.
-    try:
-        health = get_financial_health_score(hoje.strftime("%Y-%m"))
-        stat2 = _stat(f"{health['score']}", "saúde financeira")
-    except Exception:
-        stat2 = _stat("—", "saúde financeira")
-
+    stat2 = (
+        _stat(_brl(float(livre_mes)), "livre no mês")
+        if livre_mes is not None
+        else _stat("—", "livre no mês")
+    )
     return _agent(stat, stat2)
 
 
@@ -599,11 +591,6 @@ def hub_summary(user: dict = Depends(require_user)) -> dict:
 # Cada bloco roda isolado: se falhar, a chave vira None/[] e o resto segue (sempre HTTP 200).
 # "Hoje" e "agora" SEMPRE no fuso America/Sao_Paulo (agents.kaguya.tz), nunca date.today().
 
-def _brl(v: float) -> str:
-    """Reais sem '+' para positivos; mantém o '−' (U+2212) dos negativos."""
-    t = _fmt_brl(v)
-    return t[1:] if t.startswith("+") else t
-
 
 def _now_block() -> dict:
     """Foco ativo. O próximo compromisso é preenchido por `hub_today` a partir da agenda semanal."""
@@ -680,7 +667,9 @@ def _numbers_block() -> dict:
 
         p = get_month_plan("")
         if p.get("status") == "ok":
-            out["nami_livre"] = {"v": _brl(float(p["livre"])), "k": "livre pra gastar", "href": "/nami"}
+            # Expõe o livre da semana (spec 092, FR-027); cai no livre do mês se não houver semanal.
+            valor = p["livre_semana"] if p.get("livre_semana") is not None else p["livre"]
+            out["nami_livre"] = {"v": _brl(float(valor)), "k": "livre esta semana", "href": "/nami"}
     except Exception:
         out["nami_livre"] = None
 
