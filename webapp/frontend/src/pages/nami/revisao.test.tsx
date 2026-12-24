@@ -447,6 +447,45 @@ describe('entrada cai numa conta', () => {
   })
 })
 
+describe('possível repetida também se corrige antes de responder', () => {
+  it('troca a categoria com a pergunta à vista e só depois diz que é outro gasto', async () => {
+    const dup = inboxItem('a', { maybe_duplicate_of: dupOf })
+    inbox([dup]); api.updateInbox.mockResolvedValue({ item: { ...dup, categoria: 'Supermercado' }, antes: { categoria: 'Lazer' } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Trocar categoria: Lazer/)); await user.click(await button('Supermercado'))
+    await button(/^Trocar categoria: Supermercado/)
+    expect(screen.getByText(/Parece o mesmo que “padaria”/)).toBeTruthy()
+    expect(api.acceptInbox).not.toHaveBeenCalled()
+    await settle()
+    await user.click(await button('É outro gasto: Loja a'))
+    expect(api.acceptInbox).toHaveBeenCalledExactlyOnceWith(['a'], { force_ids: ['a'] })
+  })
+
+  it('sem origem: corrigir só salva e volta à pergunta, sem lançar', async () => {
+    const dup = inboxItem('a', { maybe_duplicate_of: dupOf, card_id: null, origem_nome: null })
+    inbox([dup]); api.updateInbox.mockResolvedValue({ item: { ...dup, card_id: 'c1', origem_nome: 'Nubank' }, antes: { card_id: null } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Trocar categoria: Lazer/)); await user.click(await button('Corrigir outra coisa'))
+    await user.selectOptions(screen.getByLabelText('Saiu de'), 'card:c1')
+    await user.click(within(screen.getByRole('group', { name: 'Pra conferir' })).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Parece o mesmo que/))
+    expect(api.acceptInbox).not.toHaveBeenCalled()
+  })
+
+  it('pergunta descoberta ao confirmar some se a correção mostra que não é repetida', async () => {
+    inbox([inboxItem('a')])
+    api.acceptInbox.mockResolvedValueOnce({ accepted: [], needs_confirmation: [inboxItem('a', { maybe_duplicate_of: dupOf })], failed: [], undo_ids: [] })
+    api.updateInbox.mockResolvedValue({ item: inboxItem('a', { valor: 25 }), antes: { valor: 10 } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button('Tá certo: Loja a')); await screen.findByText(/Parece o mesmo que/); await settle()
+    await user.click(await button(/^Trocar categoria: Lazer/)); await user.click(await button('Corrigir outra coisa'))
+    await user.clear(screen.getByLabelText('Valor')); await user.type(screen.getByLabelText('Valor'), '25')
+    await user.click(within(screen.getByRole('group', { name: 'Pra conferir' })).getByRole('button', { name: 'Salvar' }))
+    await button('Tá certo: Loja a')
+    expect(screen.queryByText(/Parece o mesmo que/)).toBeNull()
+  })
+})
+
 it('recibo antigo: o servidor não desfaz, e a tela não diz que desfez', async () => {
   const user = await ignoreA()
   api.restoreInbox.mockResolvedValue({ restored: [] })

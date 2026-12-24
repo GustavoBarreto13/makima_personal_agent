@@ -162,6 +162,8 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     // O servidor diz o que mudou de verdade: escolher uma conta também tira o cartão, e a categoria pode mudar junto.
     const { item, antes } = await namiApi.updateInbox(i.id, patch)
     inbox.patch((d) => ({ ...d, items: d.items.map((x) => (x.id === i.id ? item : x)) }))
+    // O item volta com as perguntas refeitas para os dados novos: as descobertas antes da correção não valem mais.
+    setAsks((a) => put(a, i.id, null))
     if (Object.keys(antes).length > 0) nami.offerUndo(message, { type: 'inbox-edit', id: i.id, patch: antes, completing })
     return item
   }
@@ -176,12 +178,17 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     })
   }
 
-  /** Formulário: completa o que faltava e já lança, ou só corrige uma pendência que estava inteira. */
+  /** Salvar o formulário já lança? Só se faltava algo e não há a pergunta "é o mesmo?" esperando resposta. */
+  const launches = (i: InboxItem) => incomplete(i) && !i.maybe_duplicate_of
+
+  /** Formulário: completa o que faltava e já lança, ou só corrige uma pendência que estava inteira (ou que tem pergunta). */
   const submitForm = (i: InboxItem, patch: InboxPatch) => void act([i.id], async () => {
-    const item = Object.keys(patch).length > 0 ? await edit(i, patch, `Corrigido: ${patch.merchant ?? nameOf(i)}`, incomplete(i)) : i
+    const item = Object.keys(patch).length > 0 ? await edit(i, patch, `Corrigido: ${patch.merchant ?? nameOf(i)}`, launches(i)) : i
     closePanel(i.id)
     setDrafts((d) => put(d, i.id, null))
-    if (incomplete(i)) {
+    // Corrigiu uma possível repetida: a pergunta continua de pé e é lida de novo, já com os dados certos.
+    if (i.maybe_duplicate_of && item.maybe_duplicate_of) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
+    if (launches(i)) {
       // Já disse que não é repetido, mas agora parece uma conta fixa: a linha pergunta antes de lançar.
       if (notDup[i.id] && item.maybe_recurrence) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
       else await accept([item], forced(i))
@@ -244,7 +251,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
             <p className="nm-pend-top"><b>{name}</b><span className={i.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{i.kind === 'gasto' ? '' : '+ '}{nami.money(i.valor ?? 0)}</span></p>
             <div className="nm-pend-mid">
               <span className="nm-note">{meta}</span>
-              {!dup && !formOpen && (
+              {!formOpen && (
                 <Chip data-foco="categoria" className="ds-dim" aria-expanded={single ? undefined : catOpen} aria-label={`${single ? 'Corrigir' : 'Trocar categoria'}: ${catName(i.categoria)} (${name})`} aria-pressed={undefined} disabled={off} onClick={() => (single ? openForm(i.id) : catOpen ? setPanel(null) : openCategories(i.id))}>
                   {catName(i.categoria)} · {single ? 'corrigir' : i.categoria === NO_CATEGORY ? 'escolher' : 'trocar'}
                 </Chip>
@@ -272,7 +279,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
             draft={drafts[i.id] ?? formOf(i)}
             onDraft={(d) => setDrafts((all) => ({ ...all, [i.id]: d }))}
             disabled={off}
-            submitLabel={sending ? 'Salvando…' : incomplete(i) ? 'Tá certo' : 'Salvar'}
+            submitLabel={sending ? 'Salvando…' : launches(i) ? 'Tá certo' : 'Salvar'}
             onSubmit={(patch) => submitForm(i, patch)}
             onClose={() => closePanel(i.id)}
           />
