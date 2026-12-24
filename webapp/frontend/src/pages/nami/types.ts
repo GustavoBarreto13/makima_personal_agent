@@ -263,13 +263,15 @@ export interface FrequentItem {
 
 /** Item de "A pagar": conta fixa, assinatura ou fatura de cartão que vence em breve (ou já venceu). */
 export interface PlanPayable {
-  kind: 'conta' | 'assinatura' | 'fatura'
-  id: string            // id da recorrência, ou do cartão (fatura)
+  kind: 'conta' | 'assinatura' | 'fatura' | 'emprestimo' | 'pessoa'   // os dois últimos são dívidas (US 10)
+  id: string            // id da recorrência, do cartão (fatura), do empréstimo ou da dívida com pessoa
   name: string
   valor: number
   due: string           // YYYY-MM-DD
   status: 'pendente' | 'atrasada'
   invoice?: string      // só fatura: "AAAA-MM" do fechamento
+  parcela_numero?: number   // só empréstimo: qual parcela é esta
+  num_parcelas?: number     // só empréstimo: de quantas
 }
 
 /** Shape do GET /api/finances/plan */
@@ -302,6 +304,9 @@ export interface Plan {
   tracking_since: string | null // desde que dia a Nami está contando (AAAA-MM-DD)
   needs_setup: boolean          // true = mostrar o assistente de começo no lugar dos números
   loans_fora_do_livre: boolean  // true = há empréstimo ativo que o "livre" ainda não desconta (FR-075)
+  // Dívidas (US 10): dizem quando o Início mostra o caminho para "Minhas dívidas" (FR-059).
+  tem_divida_atrasada?: boolean
+  tem_parcela_divida_mes?: boolean
 }
 
 // ── "Pra conferir": pendências vindas do banco (spec 092) ────────────────────
@@ -331,6 +336,8 @@ export interface InboxItem {
   maybe_recurrence: { id: string; name: string; valor: number; due: string } | null
   /** Compras parceladas que este estorno parece cancelar: uma, ou várias iguais, da mais nova para a mais antiga. */
   maybe_installment_refund: InstallmentRefundOption[] | null
+  /** A parcela de empréstimo que este débito parece ser (FR-051). `valor_diferente`: o valor não bate com o previsto. */
+  maybe_loan?: { id: string; name: string; valor: number; due: string; parcela_numero: number; num_parcelas: number; valor_diferente: boolean } | null
   raw_text: string | null       // texto original do banco (só em "nao_entendi")
   status: 'pending' | 'accepted' | 'ignored'
   transaction_id: string | null
@@ -360,6 +367,8 @@ export interface InboxChoice {
   recurrence_ids?: Record<string, string>
   /** "É essa" num estorno: id da pendência → id da compra parcelada que ele cancela. */
   installment_refund_ids?: Record<string, string>
+  /** "É essa" numa parcela: id da pendência → id do empréstimo que ela paga. */
+  loan_ids?: Record<string, string>
 }
 
 /** Resposta do POST /inbox/accept. Uma chamada pode dar certo para uns ids e não para outros. */
@@ -390,7 +399,7 @@ export interface SetupBody {
 
 // ── Faturas de cartão derivadas (spec 071) ───────────────────────────────────
 
-export type InvoiceStatus = 'paga' | 'aberta' | 'fechada' | 'atrasada' | 'futura'
+export type InvoiceStatus = 'paga' | 'aberta' | 'fechada' | 'atrasada' | 'futura' | 'parcelada'
 
 export interface InvoiceItem {
   id: string | null
@@ -410,6 +419,8 @@ export interface Invoice {
   restante: number
   status: InvoiceStatus
   items: InvoiceItem[]
+  dias_atraso?: number            // só fatura atrasada
+  custo_atraso?: LateCost | null  // só fatura atrasada; sempre uma estimativa
 }
 
 /** Shape do GET /api/finances/cards/{id}/invoices */
@@ -447,3 +458,112 @@ export interface EntrySuggestion {
   account_id: string | null
   card_id: string | null
 }
+
+// ── Minhas dívidas (spec 092, US 10) ─────────────────────────────────────────
+
+/** Quanto custa deixar uma fatura atrasada. É sempre uma estimativa, nunca o valor do banco. */
+export interface LateCost {
+  dias_atraso: number
+  taxa_usada_mensal: number     // fração (0.145 = 14,5% ao mês)
+  taxa_estimada: boolean        // true = o cartão não tem taxa cadastrada, então vale a média do mercado
+  custo_acumulado: number
+  custo_por_dia: number
+  custo_por_mes: number
+}
+
+export type DebtKind = 'cartao' | 'emprestimo' | 'pessoa'
+/** "mais_cara" economiza juros; "menor_primeiro" dá vitórias rápidas. */
+export type DebtOrder = 'mais_cara' | 'menor_primeiro'
+export type DebtPace = 'leve' | 'equilibrado' | 'rapido' | 'personalizado'
+
+/** Uma dívida da lista única. Os campos opcionais só existem em alguns tipos. */
+export interface Debt {
+  id: string
+  tipo: DebtKind
+  name: string
+  saldo: number
+  valor_por_mes: number
+  taxa_juros_mensal: number
+  taxa_estimada: boolean
+  situacao: 'atrasada' | 'parcelada' | 'em_dia' | 'desconto_folha' | 'sem_data'
+  atrasada: boolean
+  dias_atraso: number
+  data_termino?: string | null          // AAAA-MM
+  data_termino_plano?: string | null    // AAAA-MM, contando o plano
+  proximo_vencimento?: string | null    // AAAA-MM-DD (empréstimo e pessoa)
+  parcelas_pagas?: number
+  num_parcelas_total?: number
+  custo_atraso?: LateCost | null
+  faturas_atrasadas?: { invoice_id: string; due: string; restante: number; dias_atraso: number }[]
+}
+
+/** O próximo ponto de chegada: a primeira dívida que acaba. */
+export interface DebtMilestone { divida_id: string; divida_nome: string; tipo: DebtKind; meses: number; prazo_texto: string; data_termino: string }
+/** A dívida que recebe o valor extra agora. */
+export interface NextDebt { id: string; tipo: DebtKind; name: string; saldo: number; valor_mes: number; extra_mes: number; meses_quitacao: number; data_termino: string }
+
+export interface ActiveDebtPlan {
+  ordem: DebtOrder
+  ritmo: DebtPace
+  extra_mensal: number
+  parte_mes: number
+  modo_mes_atual: 'normal' | 'minimo'
+  quanto_ja_diminuiu: number
+  proximo_marco: DebtMilestone | null
+  proxima_divida: NextDebt | null
+  data_termino: string | null
+}
+
+/** GET /debts */
+export interface DebtsOverview {
+  total_devido: number
+  total_por_mes: number
+  data_termino_ritmo_atual: string | null
+  cobre_juros_ritmo_atual: boolean
+  tem_atrasada: boolean
+  proximo_marco: DebtMilestone | null
+  plano_ativo: ActiveDebtPlan | null
+  dividas: Debt[]
+}
+
+export interface DebtPaceOption {
+  id: Exclude<DebtPace, 'personalizado'>
+  nome: string
+  marcado: boolean
+  extra_mensal: number
+  valor_por_mes: number
+  sobra_com_folga: number
+  data_termino: string | null
+  juros_total: number
+}
+
+/** GET /debts/plan: os ritmos possíveis para o que cabe no mês. */
+export interface DebtPlanOptions {
+  capacidade: { renda: number; cabe_extra_positivo: number }
+  precisa_gasto_dia_a_dia: boolean
+  ordem: DebtOrder
+  ritmos: DebtPaceOption[]
+  minimo_para_cair: number
+  renegociar_recomendado: boolean
+  nao_cabe_no_orcamento: boolean
+  valor_possivel_oferecer: number
+  comparacao_ordens: { economia_juros_mais_cara: number }
+}
+
+/** Corpo do POST /debts/plan. */
+export interface SaveDebtPlanBody { ritmo: DebtPace; ordem: DebtOrder; extra_mensal?: number; gasto_dia_a_dia?: number }
+/** Corpo do POST /debts/plan/pay. `emprestimo_extra` = além da parcela normal. */
+export interface PayDebtBody { tipo: DebtKind | 'emprestimo_extra'; debt_id: string; valor?: number; data?: string; from_account?: string; lanca_despesa?: boolean }
+export interface PayDebtResult { undo_token: string; quitou?: boolean; proxima_divida?: NextDebt | null }
+
+/** POST /debts/renegotiation/compare */
+export interface RenegotiationResult {
+  saldo_alvo: number
+  proposta: { total_pago: number; juros_total: number; taxa_implicita_mensal: number; data_termino: string; cabe_no_mes: boolean | null }
+  plano_atual: { quitavel: boolean; juros_total: number | null; data_termino: string | null }
+  economia_juros: number | null
+  vale_a_pena: boolean
+}
+
+/** GET /debts/pay-first */
+export interface PayFirst { ordem: { id: string; tipo: DebtKind; name: string; valor_mes: number; atrasada: boolean; cabe_no_valor: boolean | null }[] }

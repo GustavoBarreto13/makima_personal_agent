@@ -10,6 +10,7 @@ import type {
   RecurringStatusResponse, ShoppingList, ShoppingListDetail, ShoppingItem, FrequentItem,
   Plan, CardInvoices, AccountsOverview, EntrySuggestion, NamiStats,
   InboxItem, InboxPatch, InboxChoice, InboxAcceptResult, SetupInfo, SetupBody,
+  DebtsOverview, DebtPlanOptions, DebtOrder, SaveDebtPlanBody, PayDebtBody, PayDebtResult, RenegotiationResult, PayFirst,
 } from './types'
 
 export const namiApi = {
@@ -263,7 +264,7 @@ export const namiApi = {
   createPersonalLoan: (body: {
     direction: string; person_name: string; total_amount: number;
     installments: number; paid_installments?: number;
-    next_due_day?: number; note?: string;
+    next_due_day?: number; note?: string; due_date?: string; monthly_amount?: number;
   }): Promise<{ status: string; id: string }> =>
     api.post('/api/finances/personal-loans', body),
 
@@ -274,7 +275,7 @@ export const namiApi = {
     api.patch(`/api/finances/personal-loans/${id}`, body),
 
   /** Registra parcela paga do empréstimo p2p — só avança o contador, sem lançar despesa. */
-  payPersonalLoanInstallment: (id: string): Promise<{ status: string; paid_installments: number; installments: number }> =>
+  payPersonalLoanInstallment: (id: string): Promise<{ status: string; paid_installments: number; installments: number; undo_token?: string }> =>
     api.post(`/api/finances/personal-loans/${id}/payment`, {}),
 
   deletePersonalLoan: (id: string): Promise<{ status: string }> =>
@@ -303,7 +304,7 @@ export const namiApi = {
   /** Registra a parcela do mês — avança o contador, recalcula saldo e lança a despesa. */
   payLoanInstallment: (id: string, data?: string): Promise<{
     status: string; parcelas_pagas: number; parcelas_restantes: number;
-    saldo_restante: number; transaction_id: string; message: string
+    saldo_restante: number; transaction_id: string; message: string; undo_token: string
   }> =>
     api.post(`/api/finances/loans/${id}/payment`, { data: data ?? '' }),
 
@@ -324,6 +325,42 @@ export const namiApi = {
 
   getPayoffPriority: (): Promise<{ priority: PayoffPriorityItem[]; recomendacao: string }> =>
     api.get('/api/finances/loans/priority'),
+
+  // ── Minhas dívidas (spec 092, US 10) ──────────────────────────────────────────
+
+  /** Cartões, empréstimos e dívidas com pessoas numa lista só, com os totais e o plano ativo. */
+  getDebts: (): Promise<DebtsOverview> => api.get('/api/finances/debts'),
+
+  /** Os ritmos possíveis. `gasto`: gasto do dia a dia, quando ainda não há histórico. */
+  getDebtPlan: (ordem?: DebtOrder, gasto?: number): Promise<DebtPlanOptions> => {
+    const q = new URLSearchParams()
+    if (ordem) q.set('ordem', ordem)
+    if (gasto !== undefined) q.set('gasto_dia_a_dia', String(gasto))
+    return api.get(`/api/finances/debts/plan${q.size > 0 ? `?${q}` : ''}`)
+  },
+
+  saveDebtPlan: (body: SaveDebtPlanBody): Promise<{ undo_token: string }> => api.post('/api/finances/debts/plan', body),
+
+  /** "Este mês só o mínimo" e a volta ao ritmo normal. */
+  setDebtMonthMode: (modo: 'minimo' | 'normal'): Promise<{ undo_token: string }> => api.post('/api/finances/debts/plan/month-mode', { modo }),
+
+  /** Paga a parte do mês de uma dívida; o "livre" não muda. */
+  payDebt: (body: PayDebtBody): Promise<PayDebtResult> => api.post('/api/finances/debts/plan/pay', body),
+
+  compareRenegotiation: (parcelas: number, valor: number): Promise<RenegotiationResult> =>
+    api.post('/api/finances/debts/renegotiation/compare', { proposta_parcelas: parcelas, proposta_valor_parcela: valor }),
+
+  getPayFirst: (): Promise<PayFirst> => api.get('/api/finances/debts/pay-first'),
+
+  /** Desfaz qualquer ação de dívida pelo recibo dela. */
+  undoDebt: (undoToken: string): Promise<{ status: string }> => api.post('/api/finances/debts/undo', { undo_token: undoToken }),
+
+  /** Registra que uma fatura foi parcelada com o banco: ela sai do atraso e as parcelas vão para os próximos meses. */
+  parcelInvoice: (cardId: string, invoiceId: string, body: { num_parcelas: number; valor_parcela: number }): Promise<{ undo_token: string }> =>
+    api.post(`/api/finances/cards/${cardId}/invoices/${invoiceId}/installment-plan`, body),
+
+  /** Dívida com pessoa perdoada ou acertada por fora: sai da lista sem lançar gasto. */
+  resolvePersonalLoan: (id: string): Promise<{ undo_token: string }> => api.post(`/api/finances/personal-loans/${id}/resolve`, {}),
 
   // ── Parcelamentos (compras parceladas) ────────────────────────────────────────
 

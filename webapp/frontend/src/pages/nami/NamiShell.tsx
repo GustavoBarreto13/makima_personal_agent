@@ -16,7 +16,7 @@ import { AppShell, useShellRoute, ErrorState, LoadingState, Page, SettingRow, Se
 import { EntryForm } from './components/EntryForm'
 import { NavMenu } from './components/NavMenu'
 import { PayModal } from './components/PayModal'
-import { NamiContext, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
+import { NamiContext, type DebtCheer, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
 import { applySuggestion, canSaveQuickly, draftFromCapture, emptyDraft, toSources, txToDraft, type EntryDraft, type Source } from './lib/entry'
 import { MAIN, NAV, SCREENS as MENU } from './lib/menu'
 import { VIEW_HASH, viewFromHash } from './lib/routes'
@@ -26,6 +26,7 @@ import { namiApi } from './namiApi'
 import { Accounts } from './screens/Accounts'
 import { Budgets } from './screens/Budgets'
 import { Cards } from './screens/Cards'
+import { Debts } from './screens/Debts'
 import { Home } from './screens/Home'
 import { Installments } from './screens/Installments'
 import { Loans } from './screens/Loans'
@@ -65,8 +66,20 @@ export function NamiShell() {
   const [pay, setPay] = useState<PayRequest | null>(null)
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
-  // Desfazer das ações do Início: fica no shell para valer em qualquer tela da Nami.
-  const { offer: offerUndo, noUndo, last: lastUndo, undoLatest } = useUndo(namiApi, reload)
+  // Dívida que acabou de zerar. Fica no shell porque dá para quitar tanto no Início quanto em "Minhas dívidas".
+  const [cheer, setCheer] = useState<DebtCheer | null>(null)
+  const clearCheer = useCallback(() => setCheer(null), [])
+  // Desfazer das ações do Início: fica no shell para valer em qualquer tela da Nami. Desfez? A comemoração sai também.
+  const undone = useCallback(() => { setCheer(null); reload() }, [reload])
+  const { offer: offerUndo, noUndo, last: lastUndo, undoLatest } = useUndo(namiApi, undone)
+  const payDebt = useCallback<NamiCtx['payDebt']>(async (body, name) => {
+    const r = await namiApi.payDebt(body)
+    offerUndo(r.quitou ? `Quitada: ${name}` : `Pago: ${name}`, { type: 'debt', token: r.undo_token })
+    // Só a parcela normal sobra para a próxima: o valor extra do plano já segue sozinho para ela.
+    const monthly = body.tipo === 'emprestimo' || body.tipo === 'pessoa'
+    if (r.quitou) setCheer({ name, freed: monthly ? body.valor : 0, next: r.proxima_divida ?? null })
+    reload()
+  }, [offerUndo, reload])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
 
@@ -170,20 +183,20 @@ export function NamiShell() {
   // Contexto entregue às telas; `useMemo` evita re-renderizar todas a cada render do shell.
   const ctx = useMemo<NamiCtx>(() => ({
     accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
-    openPay: setPay, quickCapture, save, remove,
-  }), [accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
+    openPay: setPay, payDebt, cheer, clearCheer, quickCapture, save, remove,
+  }), [payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
 
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {
     home: `${month} de ${today.slice(0, 4)}`, transactions: 'Tudo que entrou e saiu', cards: 'Faturas e limites', recurring: 'Todo mês', summary: 'Retrospectiva',
-    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Dívidas', budgets: 'Limites por categoria', shopping: 'Mercado e mais',
+    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', budgets: 'Limites por categoria', shopping: 'Mercado e mais',
   }
   const subtitle = SUBTITLE[view] ?? 'Finanças'
 
   // Cada tela só é criada quando é a atual (funções, não elementos prontos).
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, transactions: () => <Transactions />, cards: () => <Cards />, recurring: () => <Recurring />, summary: () => <Summary />,
-    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, budgets: () => <Budgets />, shopping: () => <Shopping />,
+    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, budgets: () => <Budgets />, shopping: () => <Shopping />,
   }
   const body = boot === 'loading'
     ? <Page><LoadingState variant="stat" count={4} /></Page>

@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { useAutoRefresh } from '../../../design/headless/useAutoRefresh'
 import { Button, Collapse, ErrorState, Hero, LoadingState, Page, SectionHeader, SegmentedControl, Swap } from '../../../design'
+import { DebtCheerCard } from '../components/DebtCheer'
 import { EntryCapture } from '../components/EntryCapture'
 import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
@@ -43,8 +44,8 @@ export function Home() {
   const asked = new Map<string, string>()
   const waiting = (inbox.data?.items ?? []).filter((i) => !inbox.isDropped(i.id))
   waiting.forEach((i, n) => {
-    const id = i.maybe_recurrence?.id
-    if (id && !asked.has(id)) asked.set(id, n < VISIBLE ? 'Confira acima' : 'Está em Pra conferir')
+    // Conta fixa ou parcela de empréstimo: as duas viram "Paguei" no próximo vencimento, e pagar lá lançaria em dobro.
+    for (const id of [i.maybe_recurrence?.id, i.maybe_loan?.id]) if (id && !asked.has(id)) asked.set(id, n < VISIBLE ? 'Confira acima' : 'Está em Pra conferir')
   })
   const setup = plan.data !== null && (plan.data.needs_setup || wizard)
   const last = nami.lastUndo
@@ -100,8 +101,13 @@ export function Home() {
           />
           <span className="ds-sr-only" aria-live="polite">{said}</span>
           {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
+          <DebtCheerCard />
           <Inbox inbox={inbox} today={today} />
           {next && <NextDue item={next} itemKey={payableKey(next)} today={today} stale={plan.stale} asked={asked.get(next.id)} onTouch={() => { used.current = 'pay' }} onPaid={() => plan.drop(payableKey(next))} />}
+          {/* Só aparece quando há o que ver lá (FR-059). A frase não fala em atraso como falha: só diz onde está a ajuda. */}
+          {(p.tem_divida_atrasada || p.tem_parcela_divida_mes) && (
+            <Button className="nm-go" block iconRight="right" onClick={() => nami.goto('debts')}>{p.tem_divida_atrasada ? 'Tem uma dívida pedindo atenção' : 'Minhas dívidas deste mês'}</Button>
+          )}
           <section ref={capture} tabIndex={-1} className="nm-capture" aria-labelledby="nm-cap">
             <SectionHeader title="Lançar" id="nm-cap" />
             {nami.sources.length > 0 ? <EntryCapture /> : (

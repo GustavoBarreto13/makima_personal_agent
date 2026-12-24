@@ -5,7 +5,7 @@ import type { ViewId } from '../context'
 
 export const VIEW_HASH: Record<ViewId, string> = {
   home: 'inicio', transactions: 'lancamentos', cards: 'cartoes', recurring: 'recorrentes', summary: 'resumo',
-  accounts: 'contas', installments: 'parcelamentos', loans: 'emprestimos', budgets: 'orcamentos', shopping: 'lista-compras',
+  accounts: 'contas', installments: 'parcelamentos', loans: 'emprestimos', debts: 'dividas', budgets: 'orcamentos', shopping: 'lista-compras',
 }
 
 const ALIASES: Record<string, ViewId> = {
@@ -16,6 +16,7 @@ const ALIASES: Record<string, ViewId> = {
   assinaturas: 'recurring',
   'contas-fixas': 'recurring',
   financiamentos: 'loans',
+  'minhas-dividas': 'debts',
 }
 
 export function viewFromHash(hash: string): ViewId {

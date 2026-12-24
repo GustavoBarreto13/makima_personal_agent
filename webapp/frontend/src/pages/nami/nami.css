@@ -169,3 +169,15 @@
   /* a linha "Lançar" já está na tela: o "+" flutuante seria um segundo botão igual, por cima do campo */
   .ds-app:has(.nm-capture .ds-qc) .ds-fab { display: none; }
 }
+
+/* Minhas dívidas (US 10): ritmos empilhados, ajuda recolhida e guia de palavras */
+.nm-paces { display: flex; flex-direction: column; gap: var(--ds-space-2); width: 100%; }
+.nm-pend-panel > .nm-paces + .ds-seg { width: 100%; }
+.nm-on { border-color: var(--ds-accent); }
+.nm-help { padding: var(--ds-space-3) 0; }
+.nm-guide { margin: 0; }
+.nm-guide dt { font-weight: 700; }
+.nm-guide dd { margin: var(--ds-space-1) 0 0; color: var(--ds-ink-2); }
+.nm-after { margin-top: var(--ds-space-2); }
+/* o detalhe da dívida quebra em vez de cortar: "acaba em…" e "atrasada há…" precisam ser lidos inteiros */
+.nm-act .ds-t > .nm-wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; }

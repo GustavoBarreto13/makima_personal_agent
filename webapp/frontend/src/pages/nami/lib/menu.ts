@@ -10,6 +10,7 @@ export const SCREENS: Record<ViewId, Omit<NavEntry, 'id'>> = {
   home: { label: 'Início', icon: 'home', key: 'h' },
   transactions: { label: 'Lançamentos', icon: 'list', key: 'l' },
   cards: { label: 'Cartões', icon: 'card', key: 'c' },
+  debts: { label: 'Minhas dívidas', icon: 'savings' },
   recurring: { label: 'Recorrentes', icon: 'recurring', key: 'r' },
   summary: { label: 'Resumo', icon: 'stats', key: 's' },
   accounts: { label: 'Contas', icon: 'bank' },

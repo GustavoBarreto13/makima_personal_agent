@@ -6,8 +6,10 @@ import { fmtDate, MONTHS_SHORT, pluralize } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { Button, DetailPage, EmptyState, ErrorState, InfoRow, LoadingState, Page, ProgressBar, SectionHeader, StatusChip, type Status } from '../../../design'
+import { InvoicePlanForm } from '../components/DebtForms'
 import { CardForm } from '../components/CardForm'
 import { useNami } from '../context'
+import { lateText } from '../lib/debts'
 import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { Card, Invoice, InvoiceStatus } from '../types'
@@ -19,6 +21,7 @@ const STATUS: Record<InvoiceStatus, { status: Status; label: string }> = {
   fechada: { status: 'paused', label: 'Fechada' },
   atrasada: { status: 'dropped', label: 'Atrasada' },
   futura: { status: 'planned', label: 'Futura' },
+  parcelada: { status: 'done', label: 'Parcelada' },
 }
 
 // Rótulo da aba da fatura ("Out/26"); a fatura aberta ganha " · atual".
@@ -121,7 +124,7 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
         }
         tab={tab ?? current?.id ?? ''}
         onTab={setTab}
-        tabs={invoices.map((inv) => ({ id: inv.id, label: tabLabel(inv), content: <InvoiceView invoice={inv} /> }))}
+        tabs={invoices.map((inv) => ({ id: inv.id, label: tabLabel(inv), content: <InvoiceView invoice={inv} card={card} /> }))}
       />
       {invoices.length === 0 && <EmptyState icon="invoice" title="Nenhuma fatura ainda" hint="Lance uma compra neste cartão para ver a fatura." />}
     </Page>
@@ -129,8 +132,9 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
 }
 
 /** Conteúdo de uma fatura: total, pago, restante e lançamentos. */
-function InvoiceView({ invoice }: { invoice: Invoice }) {
+function InvoiceView({ invoice, card }: { invoice: Invoice; card: Card }) {
   const { money } = useNami()
+  const [split, setSplit] = useState(false)   // formulário "parcelei com o banco"
   const st = STATUS[invoice.status]
   return (
     <>
@@ -143,6 +147,13 @@ function InvoiceView({ invoice }: { invoice: Invoice }) {
       <p className="nm-note">
         Compras de {fmtDate(invoice.start)} a {fmtDate(invoice.closing)}. Pagamentos abatem da fatura mais antiga primeiro.
       </p>
+      {(invoice.status === 'atrasada' || invoice.status === 'fechada') && invoice.restante > 0 && (
+        <div className="nm-pend-panel">
+          {invoice.status === 'atrasada' && !!invoice.dias_atraso && <p className="nm-dup">{lateText(invoice.dias_atraso, invoice.custo_atraso, money)}</p>}
+          <Button size="sm" onClick={() => setSplit(true)}>Parcelei com o banco</Button>
+        </div>
+      )}
+      {split && <InvoicePlanForm cardId={card.id} cardName={card.name} invoiceId={invoice.id} valor={invoice.restante} onClose={() => setSplit(false)} />}
       {invoice.items.length === 0
         ? <p className="nm-note">Sem compras nesta fatura.</p>
         : (

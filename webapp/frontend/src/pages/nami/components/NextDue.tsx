@@ -24,12 +24,22 @@ export function NextDue({ item, itemKey, today, stale, asked, onTouch, onPaid }:
   const sending = busy.has(itemKey)
   const off = sending || stale
   const invoice = item.kind === 'fatura'
+  // Parcela de empréstimo paga em um toque. Dívida com pessoa abre o formulário: falta dizer de qual conta saiu.
+  const loan = item.kind === 'emprestimo'
+  const form = invoice || item.kind === 'pessoa'
+  const part = loan && item.parcela_numero ? `parcela ${item.parcela_numero} de ${item.num_parcelas}` : ''
   const open = () => { onTouch(); nami.openPay(payRequestOf(item)) }
 
   const pay = () => void run([itemKey], async () => {
     setNote(null)
     onTouch()
     try {
+      if (loan) {
+        await nami.payDebt({ tipo: 'emprestimo', debt_id: item.id, valor: item.valor, data: today }, item.name)
+        onPaid()
+        goFocus(() => box.current, box.current)
+        return
+      }
       const r = await namiApi.paySubscription(item.id, { valor: item.valor, data: today })
       onPaid()
       // O foco vai para o cartão, não para o botão: assim a próxima conta é lida antes de poder ser paga.
@@ -47,9 +57,9 @@ export function NextDue({ item, itemKey, today, stale, asked, onTouch, onPaid }:
       <SectionHeader title="Próximo vencimento" id="nm-vence" />
       <div ref={box} tabIndex={-1} role="group" aria-labelledby="nm-vence" className="ds-card nm-pend nm-box" aria-busy={sending || undefined}>
         <p className="nm-pend-top"><b>{item.name}</b><span className="nm-amt">{nami.money(item.valor)}</span></p>
-        <p className="nm-note">{item.due < today ? 'Venceu' : 'Vence'} {fmtRelative(item.due, today)}{invoice ? '' : ' · valor esperado'}</p>
-        {asked ? <p className="nm-dup">{asked}</p> : invoice
-          ? <Button variant="primary" block disabled={off} onClick={open}>Pagar</Button>
+        <p className="nm-note">{item.due < today ? 'Venceu' : 'Vence'} {fmtRelative(item.due, today)}{invoice ? '' : part ? ` · ${part}` : item.kind === 'pessoa' ? ' · combinado com a pessoa' : ' · valor esperado'}</p>
+        {asked ? <p className="nm-dup">{asked}</p> : form
+          ? <Button variant="primary" block disabled={off} onClick={open}>{invoice ? 'Pagar' : 'Paguei'}</Button>
           : (
             <div className="nm-two" ref={payButton}>
               <Button variant="primary" disabled={off} aria-label={`Paguei: ${item.name}`} onClick={pay}>{sending ? 'Enviando…' : 'Paguei'}</Button>

@@ -36,7 +36,7 @@ function BankLoans() {
 
   // Registra a próxima parcela; o servidor lança a despesa e atualiza o saldo devedor, então basta recarregar.
   const payInstallment = async (l: BankLoan) => {
-    try { const r = await namiApi.payLoanInstallment(l.id); nami.noUndo(); toast(r.message, { tone: 'success' }); nami.reload() }
+    try { await nami.payDebt({ tipo: 'emprestimo', debt_id: l.id, valor: l.valor_parcela }, l.name) }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível registrar a parcela.', { tone: 'error' }) }
   }
 
@@ -95,7 +95,11 @@ function PeopleLoans() {
 
   // Registra um pagamento do empréstimo entre pessoas.
   const pay = async (l: PersonalLoan) => {
-    try { await namiApi.payPersonalLoanInstallment(l.id); nami.noUndo(); toast(`Parcela de ${l.person_name} registrada`, { tone: 'success' }); nami.reload() }
+    try { const r = await namiApi.payPersonalLoanInstallment(l.id)
+      const message = `Parcela de ${l.person_name} registrada`
+      if (r.undo_token) nami.offerUndo(message, { type: 'debt', token: r.undo_token })
+      else { nami.noUndo(); toast(message, { tone: 'success' }) }
+      nami.reload() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível registrar.', { tone: 'error' }) }
   }
 

@@ -16,13 +16,18 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
   const accounts = nami.sources.filter((s) => s.kind === 'account')
   const isInvoice = req.kind === 'fatura'
   const isIncome = req.kind === 'renda'
+  const isDebt = req.kind === 'divida'
+  const isPerson = isDebt && req.tipo === 'pessoa'
 
   // Fatura: a conta vinculada ao cartão. Conta fixa/assinatura: vazio = a conta já cadastrada nela.
   const linked = useMemo(() => {
-    if (req.kind !== 'fatura') return ''
-    const card = nami.cards.find((c) => c.id === req.cardId)
+    // Pessoa não tem conta cadastrada: sugere a de sempre, à vista, para a pessoa trocar se quiser.
+    if (isPerson) return nami.defaultSource?.kind === 'account' ? nami.defaultSource.name : accounts[0]?.name ?? ''
+    const cardId = req.kind === 'fatura' ? req.cardId : isDebt && req.tipo === 'cartao' ? req.id : null
+    if (!cardId) return ''
+    const card = nami.cards.find((c) => c.id === cardId)
     return accounts.find((a) => a.id === card?.account_id)?.name ?? ''
-  }, [req, nami.cards, accounts])
+  }, [req, isDebt, isPerson, nami.cards, nami.defaultSource, accounts])
 
   // O valor vem preenchido com o esperado, mas o usuário pode corrigir para o real (ex.: conta de luz).
   const [valor, setValor] = useState<number | null>(req.valor)
@@ -49,6 +54,8 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
       if (req.kind === 'fatura') {
         const r = await namiApi.payCardBill(req.cardId, valor, { data: date, fromAccount: from || undefined })
         nami.offerUndo(`Fatura paga: ${req.name}`, { type: 'transfer', id: r.transfer_id })
+      } else if (req.kind === 'divida') {
+        await nami.payDebt({ tipo: req.tipo, debt_id: req.id, valor, data: date, from_account: from, ...(isPerson ? { lanca_despesa: from !== '' } : {}) }, req.name)
       } else {
         const r = await namiApi.paySubscription(req.id, { valor, data: date, conta: from || undefined })
         nami.offerUndo(`${isIncome ? 'Recebido' : 'Pago'}: ${req.name}`, { type: 'pay', id: req.id, transactionId: r.transaction_id })
@@ -57,7 +64,7 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
   }
   // "Pular este mês" avança o vencimento sem lançar nada; não existe para fatura.
   const skip = () => {
-    if (req.kind === 'fatura') return
+    if (req.kind === 'fatura' || req.kind === 'divida') return
     void run(async () => {
       await namiApi.skipSubscriptionCycle(req.id)
       const message = `${req.name}: este mês foi pulado`
@@ -71,24 +78,24 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
   return (
     <Modal
       size="sm"
-      title={isInvoice ? `Pagar fatura do ${req.name}` : isIncome ? `Receber ${req.name}` : `Confirmar ${req.name}`}
+      title={isInvoice ? `Pagar fatura do ${req.name}` : isDebt ? `Pagar ${req.name}` : isIncome ? `Receber ${req.name}` : `Confirmar ${req.name}`}
       onClose={onClose}
       footer={
         <>
-          {!isInvoice && <Button variant="ghost" onClick={skip} disabled={busy}>Pular este mês</Button>}
+          {!isInvoice && !isDebt && <Button variant="ghost" onClick={skip} disabled={busy}>Pular este mês</Button>}
           <Button onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" onClick={confirmPay} disabled={busy}>{busy ? 'Salvando…' : isInvoice ? 'Pagar' : isIncome ? 'Recebi' : 'Confirmar'}</Button>
+          <Button variant="primary" onClick={confirmPay} disabled={busy}>{busy ? 'Salvando…' : isInvoice ? 'Pagar' : isDebt ? 'Paguei' : isIncome ? 'Recebi' : 'Confirmar'}</Button>
         </>
       }
     >
-      <Field label={isInvoice ? 'Valor pago' : isIncome ? 'Valor recebido' : 'Valor real'} hint={isInvoice ? 'Pode ser a fatura toda ou só uma parte.' : isIncome ? 'Pode ser diferente do esperado.' : 'Pode ser diferente do esperado (conta de luz, por exemplo).'} error={error}>
+      <Field label={isInvoice || isDebt ? 'Valor pago' : isIncome ? 'Valor recebido' : 'Valor real'} hint={isInvoice ? 'Pode ser a fatura toda ou só uma parte.' : isDebt ? 'Se foi outro valor, é só trocar.' : isIncome ? 'Pode ser diferente do esperado.' : 'Pode ser diferente do esperado (conta de luz, por exemplo).'} error={error}>
         {(a) => <MoneyInput {...a} value={valor} onChange={(v) => { setValor(v); setError(null) }} />}
       </Field>
       <Field label="Data">{(a) => <DatePicker {...a} value={date} onChange={setDate} />}</Field>
       <Field label={isIncome ? 'Caiu em' : 'Pago com'} hint={isInvoice ? 'Sai desta conta e abate a dívida do cartão.' : undefined}>
         {(a) => (
           <Select {...a} value={from} onChange={(e) => setFrom(e.target.value)}>
-            {!isInvoice && <option value="">A conta cadastrada nele</option>}
+            {isPerson ? <option value="">Só marcar como pago, sem lançar</option> : !isInvoice && !linked && <option value="">A conta cadastrada nele</option>}
             {accounts.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
           </Select>
         )}

@@ -23,6 +23,7 @@ export type UndoAction =
   | { type: 'skip'; id: string; due: string }              // "Pular este mês": volta o vencimento
   | { type: 'transfer'; id: string }                       // pagar fatura
   | { type: 'setup'; token: string }                       // começo, pular, recomeçar
+  | { type: 'debt'; token: string }                        // qualquer ação de "Minhas dívidas"
 
   | { type: 'tx-created'; id: string }                     // lançou: apaga
   | { type: 'tx-edited'; id: string; body: Body<'updateTransaction', 1> }          // editou: volta os dados antigos
@@ -37,7 +38,7 @@ export type UndoAction =
 /** O corpo que uma função da API recebe (o argumento de número `N`). */
 type Body<K extends keyof typeof namiApi, N extends number = 0> = Parameters<(typeof namiApi)[K]>[N]
 
-export type UndoApi = Pick<typeof namiApi, 'restoreInbox' | 'updateInbox' | 'undoPaySubscription' | 'updateSubscription' | 'deleteTransfer' | 'undoSetup'
+export type UndoApi = Pick<typeof namiApi, 'restoreInbox' | 'updateInbox' | 'undoPaySubscription' | 'updateSubscription' | 'deleteTransfer' | 'undoSetup' | 'undoDebt'
   | 'deleteTransaction' | 'updateTransaction' | 'createTransaction' | 'createTransfer' | 'deleteInstallment' | 'createInstallment' | 'createSubscription'
   | 'createBudget' | 'addShoppingItems'> & LookApi
 
@@ -100,6 +101,7 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'skip': await api.updateSubscription(a.id, { next_billing: a.due }); return true
     case 'transfer': await api.deleteTransfer(a.id); return true
     case 'setup': await api.undoSetup(a.token); return true
+    case 'debt': await api.undoDebt(a.token); return true
     case 'tx-created': await api.deleteTransaction(a.id); return true
     case 'tx-edited': await api.updateTransaction(a.id, a.body); return true
     case 'tx-deleted': return { from: a.id, to: (await api.createTransaction(a.body, key)).id }

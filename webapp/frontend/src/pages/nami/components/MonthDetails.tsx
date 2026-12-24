@@ -110,7 +110,7 @@ function Split({ plan }: { plan: Plan }) {
 function PayRow({ item, today, asked }: { item: PlanPayable; today: string; asked?: string }) {
   const nami = useNami()
   const late = item.status === 'atrasada'
-  const icon = item.kind === 'fatura' ? 'card' : item.kind === 'assinatura' ? 'recurring' : 'invoice'
+  const icon = item.kind === 'fatura' ? 'card' : item.kind === 'emprestimo' ? 'loan' : item.kind === 'pessoa' ? 'person' : item.kind === 'assinatura' ? 'recurring' : 'invoice'
   const [reminded, setReminded] = useState(false)
   // Lembrete na Kaguya (spec 047): vira tarefa com a data de vencimento. A proteção contra duplicata é do servidor.
   const remind = async () => {

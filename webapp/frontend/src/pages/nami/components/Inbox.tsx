@@ -41,6 +41,14 @@ const recurrenceText = (i: InboxItem, rec: NonNullable<InboxItem['maybe_recurren
   return i.kind === 'entrada' ? `Parece o seu ${rec.name}, ${money(rec.valor)}, previsto para o dia ${day}.` : `Parece a sua conta ${rec.name}, ${money(rec.valor)}, vence dia ${day}.`
 }
 
+/** "Parece a parcela 5 de 24 do Carro, R$ 500,00, vence dia 10." Com outro valor, diz o previsto e o que muda. */
+const loanText = (i: InboxItem, loan: NonNullable<InboxItem['maybe_loan']>, money: (v: number) => string) => {
+  const which = `Parece a parcela ${loan.parcela_numero} de ${loan.num_parcelas} de ${loan.name}`
+  return loan.valor_diferente
+    ? `${which}, com outro valor: o previsto era ${money(loan.valor)} e saiu ${money(i.valor ?? 0)}.`
+    : `${which}, que vence dia ${Number(loan.due.slice(8, 10))}.`
+}
+
 /** Troca (ou limpa, com `null`) a entrada `id` de um dicionário, sem alterar o original. */
 function put<T>(map: Record<string, T>, id: string, value: T | null): Record<string, T> {
   const next = { ...map }
@@ -57,9 +65,9 @@ const QUICK = 6
 type Panel = { id: string; kind: 'category' | 'form' | 'refund'; all?: boolean } | null
 
 /** As perguntas que uma pendência pode trazer. */
-type Asks = Pick<InboxItem, 'maybe_duplicate_of' | 'maybe_recurrence' | 'maybe_installment_refund'>
-/** Além do repetido, há outra pergunta esperando resposta (conta fixa ou estorno de parcelado)? */
-const asksMore = (i: InboxItem) => !!i.maybe_recurrence || !!i.maybe_installment_refund?.length
+type Asks = Pick<InboxItem, 'maybe_duplicate_of' | 'maybe_recurrence' | 'maybe_installment_refund' | 'maybe_loan'>
+/** Além do repetido, há outra pergunta esperando resposta (conta fixa, estorno de parcelado ou parcela de empréstimo)? */
+const asksMore = (i: InboxItem) => !!i.maybe_loan || !!i.maybe_recurrence || !!i.maybe_installment_refund?.length
 
 export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string }) {
   const nami = useNami()
@@ -81,6 +89,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
       maybe_duplicate_of: notDup[i.id] ? null : i.maybe_duplicate_of ?? asks[i.id]?.maybe_duplicate_of ?? null,
       maybe_recurrence: i.maybe_recurrence ?? asks[i.id]?.maybe_recurrence ?? null,
       maybe_installment_refund: i.maybe_installment_refund ?? asks[i.id]?.maybe_installment_refund ?? null,
+      maybe_loan: i.maybe_loan ?? asks[i.id]?.maybe_loan ?? null,
     }))
   const shown = waiting.slice(0, VISIBLE)
   const hidden = (inbox.data?.items.length ?? 0) - waiting.length
@@ -137,8 +146,8 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     settle(r.accepted.map((a) => a.id))
     r.needs_confirmation.forEach((i) => {
       // A tela inteira precisa saber da pergunta: o próximo vencimento não oferece "Paguei" para a mesma conta.
-      inbox.patch((d) => ({ ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, maybe_recurrence: i.maybe_recurrence } : x)) }))
-      setAsks((a) => ({ ...a, [i.id]: { maybe_duplicate_of: i.maybe_duplicate_of, maybe_recurrence: i.maybe_recurrence, maybe_installment_refund: i.maybe_installment_refund } }))
+      inbox.patch((d) => ({ ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, maybe_recurrence: i.maybe_recurrence, maybe_loan: i.maybe_loan } : x)) }))
+      setAsks((a) => ({ ...a, [i.id]: { maybe_duplicate_of: i.maybe_duplicate_of, maybe_recurrence: i.maybe_recurrence, maybe_installment_refund: i.maybe_installment_refund, maybe_loan: i.maybe_loan } }))
       goFocus(inRow(i.id, '[data-foco="pergunta"]'))   // quem usa leitor de tela ouve a pergunta antes das respostas
     })
     r.failed.forEach((f) => {
@@ -152,7 +161,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     })
     if (r.undo_ids.length > 0) {
       const one = items.find((i) => i.id === r.accepted[0]?.id)
-      const done = one && choice.installment_refund_ids?.[one.id] ? 'Parcelas canceladas' : 'Lançado'
+      const done = one && choice.installment_refund_ids?.[one.id] ? 'Parcelas canceladas' : one && choice.loan_ids?.[one.id] ? 'Parcela paga' : 'Lançado'
       nami.offerUndo(r.accepted.length === 1 && one ? `${done}: ${nameOf(one)}` : `${r.accepted.length} lançados`, { type: 'inbox', ids: r.undo_ids }, r.accepted.map((a) => a.id))
     }
     if (r.accepted.length > 0) nami.reload()
@@ -251,6 +260,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     // Uma pergunta por vez: primeiro o repetido, depois o que falta preencher, por último a conta fixa ou a compra parcelada.
     const rec = !dup && !incomplete(i) ? i.maybe_recurrence : null
     const refunds = !dup && !incomplete(i) ? i.maybe_installment_refund ?? [] : []
+    const loan = !dup && !incomplete(i) ? i.maybe_loan ?? null : null
     const choosing = panel?.id === i.id && panel.kind === 'refund'
     const another = i.kind === 'entrada' ? 'É outra entrada' : i.kind === 'estorno' ? 'É outro estorno' : 'É outro gasto'
     const [yes, no] = i.kind === 'entrada' ? ['É esse', 'É outro'] : ['É essa', 'É outra']
@@ -336,6 +346,18 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
                   ? <Button data-foco="principal" disabled={off} aria-label={`Voltar: ${name}`} onClick={() => setPanel(null)}>Voltar</Button>
                   : <Button data-foco="principal" variant="primary" disabled={off} aria-label={`Escolher qual: ${name}`} onClick={() => setPanel({ id: i.id, kind: 'refund' })}>Escolher qual</Button>}
               <Button disabled={off} aria-label={`Não é: ${name}`} onClick={() => void act([i.id], () => accept([i], { force_ids: [i.id] }))}>Não é</Button>
+            </div>
+            <Button className="nm-ignore" variant="ghost" size="sm" disabled={off} aria-label={`Ignorar: ${name}`} onClick={() => void ignore(i)}>Ignorar</Button>
+          </>
+        ) : loan ? (
+          <>
+            <div className="nm-dup" data-foco="pergunta" tabIndex={-1}>
+              <p>{loanText(i, loan, nami.money)}</p>
+              <p>Se for, ela abate o empréstimo e não conta como gasto a mais.</p>
+            </div>
+            <div className="nm-two">
+              <Button data-foco="principal" variant="primary" disabled={off} aria-label={`É essa: ${name}`} onClick={() => void act([i.id], () => accept([i], { ...forced(i), loan_ids: { [i.id]: loan.id } }))}>{sending ? 'Enviando…' : 'É essa'}</Button>
+              <Button disabled={off} aria-label={`É outro gasto: ${name}`} onClick={() => void act([i.id], () => accept([i], { force_ids: [i.id] }))}>É outro gasto</Button>
             </div>
             <Button className="nm-ignore" variant="ghost" size="sm" disabled={off} aria-label={`Ignorar: ${name}`} onClick={() => void ignore(i)}>Ignorar</Button>
           </>

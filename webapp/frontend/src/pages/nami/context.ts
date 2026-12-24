@@ -5,9 +5,9 @@ import { createContext, useContext } from 'react'
 import type { CaptureResult } from '../../design/core/capture'
 import type { EntryDraft, EntryKind, Source } from './lib/entry'
 import type { UndoAction } from './lib/undo'
-import type { Account, Card, Category, Transaction } from './types'
+import type { Account, Card, Category, NextDebt, PayDebtBody, Transaction } from './types'
 
-export type ViewId = 'home' | 'transactions' | 'cards' | 'recurring' | 'summary' | 'accounts' | 'installments' | 'loans' | 'budgets' | 'shopping'
+export type ViewId = 'home' | 'transactions' | 'cards' | 'recurring' | 'summary' | 'accounts' | 'installments' | 'loans' | 'debts' | 'budgets' | 'shopping'
 
 /** O que abrir no formulário de lançamento. */
 export interface OpenEntry {
@@ -18,10 +18,14 @@ export interface OpenEntry {
   edit?: Transaction
 }
 
-/** Pedido de pagamento: conta fixa/assinatura (confirmar valor real) ou fatura de cartão. */
+/** Uma dívida que acabou de zerar: o que ela liberou por mês e qual é a próxima (FR-057). */
+export interface DebtCheer { name: string; freed: number; next: NextDebt | null }
+
+/** Pedido de pagamento: conta fixa/assinatura (confirmar valor real), fatura de cartão ou parte do mês de uma dívida. */
 export type PayRequest =
   | { kind: 'conta' | 'assinatura' | 'renda'; id: string; name: string; valor: number; /** Vencimento atual: permite desfazer o "Pular este mês". */ due?: string }
   | { kind: 'fatura'; cardId: string; name: string; valor: number; invoice?: string }
+  | { kind: 'divida'; tipo: PayDebtBody['tipo']; id: string; name: string; valor: number }
 
 export interface NamiCtx {
   accounts: Account[]
@@ -47,6 +51,11 @@ export interface NamiCtx {
   goto: (view: ViewId) => void
   openEntry: (open?: OpenEntry) => void
   openPay: (req: PayRequest) => void
+  /** Paga a parte do mês de uma dívida, oferece Desfazer e comemora se ela zerou. */
+  payDebt: (body: PayDebtBody & { valor: number }, name: string) => Promise<void>
+  /** A dívida zerada que ainda não foi comemorada na tela, ou null. */
+  cheer: DebtCheer | null
+  clearCheer: () => void
   /** Captura rápida: salva direto se deu para entender tudo; senão abre o formulário preenchido. */
   quickCapture: (r: CaptureResult, forceForm?: boolean) => boolean
   /** Grava um rascunho (ou edita) com aviso e "Desfazer". Lança erro com mensagem pronta para o usuário. */

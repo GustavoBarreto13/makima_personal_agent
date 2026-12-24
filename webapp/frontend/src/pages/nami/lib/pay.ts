@@ -5,6 +5,8 @@ import type { PlanPayable } from '../types'
 
 export const payRequestOf = (item: PlanPayable): PayRequest => (item.kind === 'fatura'
   ? { kind: 'fatura', cardId: item.id, name: item.name.replace(/^Fatura /, ''), valor: item.valor, invoice: item.invoice }
+  : item.kind === 'emprestimo' || item.kind === 'pessoa'
+    ? { kind: 'divida', tipo: item.kind, id: item.id, name: item.name, valor: item.valor }
   : { kind: item.kind, id: item.id, name: item.name, valor: item.valor, due: item.due })
 
 /** Identifica uma conta NAQUELE vencimento: pagar a de outubro não esconde a de novembro. */
