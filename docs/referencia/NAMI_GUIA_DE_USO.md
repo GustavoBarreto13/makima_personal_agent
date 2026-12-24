@@ -4,7 +4,7 @@ Rascunho da spec 092. Vale depois que a primeira entrega estiver publicada.
 
 ## A Nami em 5 linhas
 
-1. **Livre pra gastar** é o que sobra no mês. O que está em "Pra conferir" já sai dessa conta.
+1. **Livre esta semana** é quanto dá para gastar nesta semana. Contas fixas do mês e o que está em "Pra conferir" já saíram dessa conta.
 2. **Pra conferir** mostra o que o banco avisou, até 3 por vez. Nada é lançado sozinho.
 3. **Tá certo** lança. **Ignorar** tira da lista e devolve o valor ao livre.
 4. **Desfazer** vale por 10 minutos: no aviso, na linha "Desfazer · …" do Início ou com Ctrl+Z no computador.
@@ -22,11 +22,14 @@ Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer pas
 
 ## O Início
 
+- **Livre esta semana:** o número grande, com quanto dá por dia. É o livre do mês dividido pelas semanas que faltam. Toque em **Mês** para ver o mês inteiro.
+- **Se passou do que entra:** o número mostra quanto passou e, quando dá, um passo pequeno por dia. Não precisa resolver tudo hoje.
 - **Pra conferir:** para mudar a categoria, toque nela (aparece como "… · trocar"). Se faltar algo, o botão é **Completar**. Com mais de uma pronta, há **Tudo certo nestas N**.
 - Se parecer repetido, a Nami pergunta: **É o mesmo** ou **É outro gasto**. Se parecer uma conta sua: **É essa** ou **É outra**.
 - **Próximo vencimento:** **Paguei** lança o valor esperado. Se foi outro, **Outro valor**. Fatura de cartão: **Pagar**.
 - **Lançar:** escreva numa linha, por exemplo `45 ifood @nubank`.
 - O livre ainda não desconta parcelas de empréstimo.
+- **Menu:** Início, Lançamentos e Cartões ficam à vista. O resto (recorrentes, resumo, contas, parcelamentos, empréstimos, orçamentos e lista de compras) está em **Mais**.
 
 ## A notificação no celular
 

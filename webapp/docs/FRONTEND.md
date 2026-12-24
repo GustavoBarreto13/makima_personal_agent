@@ -140,11 +140,14 @@ direção de arte **"Carta náutica"**; página `conformant` no manifesto. Detal
 `#contas-fixas`, `#financiamentos`…) via `lib/routes.ts`. Os endereços soltos `/transactions`, `/accounts`, `/cards`, `/loans`, `/budgets`
 e `/subscriptions` redirecionam para a tela equivalente.
 
+**Menu (`lib/menu.ts`, spec 092 FR-026):** Início, Lançamentos, Cartões e **Mais** (`components/NavMenu.tsx`, no `navSlot` do `AppShell`). `MAIN` lista o que fica à vista (e as abas do celular);
+o resto das telas cai sozinho em "Mais", que começa recolhido no computador e vem aberto na gaveta do celular. Para pôr "Metas" no menu: id em `ViewId`, linha em `SCREENS` e id em `MAIN`.
+
 **Telas (`screens/`):**
 
 | Hash | Tela | O que mostra |
 |---|---|---|
-| `#inicio` | Home | Hero **"Livre pra gastar em <mês>"**, **Pra conferir**, **Próximo vencimento**, **Lançar** e **Ver detalhes do mês** (ver "Início" abaixo) |
+| `#inicio` | Home | Destaque **"Livre esta semana"** (alterna para o mês), **Pra conferir**, **Próximo vencimento**, **Lançar** e **Ver detalhes do mês** (ver "Início" abaixo) |
 | `#lancamentos` | Transactions | Todos os movimentos: busca no servidor (todos os meses), filtros do padrão (tipo, conta/cartão, categoria, período), agrupar por dia/mês/categoria/conta, CSV; transferência é tratada como par |
 | `#cartoes` | Cards | Cartões com limite usado; detalhe (`DetailPage`) com **uma aba por fatura** e "Pagar fatura" |
 | `#recorrentes` | Recurring | Conta fixa + assinatura + entrada (salário) numa lista, com a situação do mês e Paguei/Recebi/Pular |
@@ -158,7 +161,9 @@ e `/subscriptions` redirecionam para a tela equivalente.
 **Início (spec 092),** nesta ordem:
 
 - **Começo em 3 passos** (`SetupWizard`): quanto entra, contas fixas e cartão, com "Continuar", "Pular por agora" e "Voltar"; no último passo, "Ver quanto está livre". Grava tudo de uma vez no fim; o rascunho fica na aba.
-- **Hero:** "Inclui R$ X pra conferir" quando há pendências; no mês do começo ou recomeço, avisa que é estimativa.
+- **Destaque** (`Hero` + `lib/free.ts`): um número só. Abre em **"Livre esta semana"** (`livre_semana`) com o valor por dia; **Semana | Mês** alterna para `livre`. "Inclui R$ X pra conferir" quando há pendências; no mês do começo ou recomeço, avisa que é estimativa.
+  - **Mês estourado:** mostra quanto passou e, com `segurar_por_dia`, "Segurando R$ X por dia até <fim do mês>, volta ao azul". Se vier nulo, a frase não promete recuperação. Sem renda cadastrada, diz só o que sai e oferece "Dizer quanto entra por mês".
+  - **Celular (`< 640px`):** sem retrato, cartões mais baixos e linha rápida só com o campo até receber o toque. Em 390 × 844, com uma pendência, tudo até "Lançar" cabe sem rolar.
 - **Pra conferir** (`Inbox`, `InboxForm`): 3 por vez; "Tá certo", "Ignorar", troca de categoria, "Completar", "Tudo certo nestas N"; pergunta antes de lançar o que parece repetido ("É o mesmo") ou conta cadastrada ("É essa").
 - **Próximo vencimento** (`NextDue`): uma conta por vez, "Paguei" ou "Outro valor" (fatura: "Pagar").
 - **Lançar:** a linha rápida.
@@ -179,10 +184,11 @@ formulário faz gasto, entrada e transferência (para um cartão = pagar a fatur
 | `context.ts` | `NamiContext`: `openEntry`, `openPay`, `quickCapture`, `save`, `remove`, `money` (modo privacidade), `reload` |
 | `namiApi.ts` | Cliente tipado de `/api/finances/*` |
 | `lib/entry.ts`, `lib/submit.ts` | Rascunho, validação por campo, pedido à API, desfazer |
+| `lib/free.ts`, `lib/menu.ts` | O que o destaque do Início diz (semana, mês, estourado) e o menu num lugar só |
 | `lib/undo.ts`, `lib/setup.ts`, `lib/pay.ts` | Pilha de Desfazer, regras do começo e do pagamento |
 | `lib/txSchema.ts`, `lib/recurring.ts` | Esquemas de coleção (lançamentos, recorrentes) e regras puras (próximo vencimento, resumo) |
 | `lib/useLoad.ts` | Estados carregando/erro/dados de cada tela |
-| `components/` | `SetupWizard`, `Inbox`, `InboxForm`, `NextDue`, `MonthDetails`, `EntryCapture`, `EntryForm`, `PayModal`, `CardForm`, `RecurringForm`, `AccountForm`, `LoanForms`, `TxRow` |
+| `components/` | `NavMenu`, `SetupWizard`, `Inbox`, `InboxForm`, `NextDue`, `MonthDetails`, `EntryCapture`, `EntryForm`, `PayModal`, `CardForm`, `RecurringForm`, `AccountForm`, `LoanForms`, `TxRow` |
 | `nami.css` | Só o que o DS não tem (barra do mês, valores, linhas de ação), com tokens `--ds-*` |
 | `testApi.ts` | API simulada para os testes de tela |
 
