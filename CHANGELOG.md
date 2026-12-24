@@ -11,6 +11,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Changed
+- **Nami, "Livre esta semana" (spec 092):** o Início destaca quanto dá para gastar na semana e por dia, com opção de ver o mês; no mês estourado mostra quanto passou, sem prometer recuperação. Menu enxuto (Início, Lançamentos, Cartões e Mais); o card da Nami na tela da Makima mostra o mesmo número no lugar da nota de 0 a 100.
+
 ## [0.83.0] - 2026-12-24
 
 ### Added
