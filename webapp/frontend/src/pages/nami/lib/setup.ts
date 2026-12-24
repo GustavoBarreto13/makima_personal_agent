@@ -5,7 +5,7 @@ import type { SetupBody, SetupInfo } from '../types'
 export interface BillDraft { key: string; name: string; categoria: string; on: boolean; custom: boolean; valor: number | null; dia: string; aproximado: boolean }
 export interface CardDraft { name: string; last4: string; due: string }
 
-/** Tudo que a pessoa digitou. `skipped` marca passos pulados: o texto fica, mas não é enviado. */
+/** Tudo que a pessoa digitou. `skipped` marca passos pulados: o texto fica, mas não é enviado (menos o saldo, que é opcional). */
 export interface SetupDraft {
   step: number
   renda: number | null
@@ -57,12 +57,13 @@ export function stepErrors(d: SetupDraft, step: number): Record<string, string> 
   return e
 }
 
-/** Corpo do POST /setup, ou null quando não sobrou nada para gravar (tudo pulado). O saldo acompanha o passo 1. */
+/** Corpo do POST /setup, ou null quando não sobrou nada para gravar (tudo pulado).
+ *  O saldo vai sempre que foi digitado: quem não tem renda fixa pula o passo 1, mas sabe quanto tem na conta. */
 export function toBody(d: SetupDraft): SetupBody | null {
   const [noIncome, noBills, noCards] = d.skipped
   const body: SetupBody = {
     renda: noIncome || d.renda === null ? null : { valor: d.renda, dia: Number(d.rendaDia) },
-    saldo: noIncome ? null : d.saldo,
+    saldo: d.saldo,
     contas: noBills ? [] : d.bills.filter((b) => b.on).map((b) => ({ name: b.name.trim(), categoria: b.categoria, valor: b.valor as number, dia: Number(b.dia), aproximado: b.aproximado })),
     cartoes: noCards ? [] : d.cards.map((c) => ({ name: c.name.trim(), last4: c.last4, due_day: Number(c.due) })),
   }

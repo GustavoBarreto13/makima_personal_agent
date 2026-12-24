@@ -257,4 +257,27 @@ describe('Começo em 3 passos', () => {
     await waitFor(() => expect(api.skipSetup).toHaveBeenCalledTimes(1))
     expect(api.saveSetup).not.toHaveBeenCalled()
   })
+  it('pular o passo 1 não joga fora o saldo digitado', async () => {
+    plan({ needs_setup: true })
+    const user = userEvent.setup(); mount()
+    await user.type(await screen.findByLabelText(/^Quanto tem na conta hoje/), '1200')
+    for (let i = 0; i < 3; i++) await user.click(await button('Pular por agora'))
+    await waitFor(() => expect(api.saveSetup).toHaveBeenCalledExactlyOnceWith({ renda: null, saldo: 1200, contas: [], cartoes: [] }))
+    expect(api.skipSetup).not.toHaveBeenCalled()
+  })
+
+  it('aberto pela pessoa: depois de concluir e desfazer, reabre no passo 1 com tudo preenchido', async () => {
+    plan({ renda_total: 0 })
+    const user = userEvent.setup(); mount()
+    await user.click(await button('Dizer quanto entra por mês'))
+    await user.type(await screen.findByLabelText('Valor'), '5000'); await user.type(screen.getByLabelText('Dia em que cai'), '5')
+    await user.click(await button('Continuar'))
+    for (let i = 0; i < 2; i++) await user.click(await button('Pular por agora'))
+    await user.click(await button('Desfazer'))                // o assistente já saiu da tela
+    await waitFor(() => expect(api.undoSetup).toHaveBeenCalledWith('tok-setup'))
+    await settle()
+    await user.click(await button('Dizer quanto entra por mês'))
+    await screen.findByRole('heading', { name: 'Quanto entra por mês?' })
+    expect((screen.getByLabelText('Dia em que cai') as HTMLInputElement).value).toBe('5')
+  })
 })

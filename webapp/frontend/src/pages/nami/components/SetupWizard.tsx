@@ -59,7 +59,11 @@ export function SetupWizard({ onDone, onClose }: { onDone: () => void; onClose?:
     try {
       const body = toBody(final)
       const { undo_token } = body ? await namiApi.saveSetup(body) : await namiApi.skipSetup()
-      setD({ ...final, step: 0 })   // se desfizer, recomeça do passo 1 com tudo preenchido
+      // Se desfizer, recomeça do passo 1 com tudo preenchido. Grava aqui mesmo, sem esperar o efeito lá de cima:
+      // o assistente pode sair da tela logo a seguir, e um efeito de componente que saiu não roda.
+      const again = { ...final, step: 0 }
+      setD(again)
+      writeSession(KEY, again)
       nami.offerUndo(body ? 'Tudo pronto' : 'Começo pulado', { type: 'setup', token: undo_token })
       nami.reload()
       onDone()
