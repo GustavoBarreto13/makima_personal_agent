@@ -259,7 +259,7 @@ export interface FrequentItem {
   count: number
 }
 
-// ── Plano do mês — "livre pra gastar" (spec 071) ─────────────────────────────
+// ── Plano do mês — "livre esta semana" (specs 071 e 092) ─────────────────────────────
 
 /** Item de "A pagar": conta fixa, assinatura ou fatura de cartão que vence em breve (ou já venceu). */
 export interface PlanPayable {
@@ -285,6 +285,11 @@ export interface Plan {
   a_sair: number        // agendado + pendente
   livre: number         // pode ser negativo
   livre_por_dia: number | null
+  // Só no mês corrente (fora dele vêm nulos), spec 092 US 4:
+  semanas_restantes: number | null
+  reservado_metas_semana: number | null   // já descontado de `livre_semana`; 0 até as metas existirem
+  livre_semana: number | null             // pode ser negativo
+  segurar_por_dia: number | null          // mês estourado: quanto segurar por dia; nulo = não dá para voltar neste mês
   dias_restantes: number
   estourou: boolean
   barra: { gasto: number; a_sair: number; livre: number }

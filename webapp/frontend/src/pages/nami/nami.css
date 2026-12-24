@@ -133,3 +133,6 @@
 
 /* resultado do simulador */
 .nm-result { padding: var(--ds-space-4); line-height: 1.5; }
+
+/* "Mais" no menu lateral: as telas de dentro seguem o ritmo das de fora */
+.nm-more { display: flex; flex-direction: column; gap: 2px; }

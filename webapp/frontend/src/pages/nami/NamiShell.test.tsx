@@ -37,7 +37,7 @@ const CATEGORIES = [
 ]
 const PLAN = {
   month: '2026-10', is_current: true, renda_recebida: 5200, renda_pendente: 0, renda_total: 5200, gasto: 2380.5, agendado: 410, pendente: 640,
-  a_sair: 1050, livre: 1769.5, livre_por_dia: 63.2, dias_restantes: 28, estourou: false,
+  a_sair: 1050, livre: 1769.5, livre_por_dia: 63.2, semanas_restantes: 4, reservado_metas_semana: 0, livre_semana: 442.38, segurar_por_dia: null, dias_restantes: 28, estourou: false,
   barra: { gasto: 2380.5, a_sair: 1050, livre: 1769.5 }, saldo_contas: 4120.35,
   a_pagar: [
     { kind: 'conta', id: 's1', name: 'Internet', valor: 119.9, due: '2026-09-30', status: 'atrasada' },
@@ -75,7 +75,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStora
 const open = async () => {
   const user = userEvent.setup()
   render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
-  await screen.findAllByText(/1\.769,50/)        // o hero com o "livre pra gastar" (e a legenda da barra) apareceu
+  await screen.findAllByText(/442,38/)           // o destaque com o "livre esta semana" apareceu
   return user
 }
 // "Ver detalhes do mês" vem recolhido: abre e devolve a linha da conta pedida.
@@ -87,9 +87,28 @@ const detailRow = async (user: ReturnType<typeof userEvent.setup>, name: string)
 const captureInput = () => screen.getByLabelText('Lançar um gasto ou entrada em uma linha')
 
 describe('Início', () => {
-  it('mostra o livre do mês por dia; o resto fica recolhido e abre com as contas a pagar', async () => {
+  it('destaca o livre da semana, com o valor por dia, e alterna para o do mês', async () => {
     const user = await open()
-    expect(screen.getByText(/63,20 por dia nos próximos 28 dias/)).toBeTruthy()
+    const hero = screen.getByRole('region', { name: 'Livre esta semana' })
+    expect(within(hero).getByRole('heading').textContent).toMatch(/442,38/)
+    await user.click(within(hero).getByRole('button', { name: 'Mês' }))
+    expect(within(screen.getByRole('region', { name: 'Livre em outubro' })).getByRole('heading').textContent).toMatch(/1\.769,50/)
+    await user.click(screen.getByRole('button', { name: 'Semana' }))
+    expect(screen.getByRole('region', { name: 'Livre esta semana' })).toBeTruthy()
+  })
+
+  it('mês estourado: o valor que passou e um passo pequeno, sem alternar e sem culpa', async () => {
+    api.getPlan.mockResolvedValue({ ...PLAN, livre: -560, livre_por_dia: 0, livre_semana: -140, segurar_por_dia: 20, estourou: true })
+    render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
+    const hero = await screen.findByRole('region', { name: 'Passou do que entra em outubro' })
+    expect(within(hero).getByRole('heading').textContent).toMatch(/^R\$\s560,00$/)
+    expect(within(hero).getByText(/Segurando R\$\s20,00 por dia até 31 de out\., volta ao azul\./)).toBeTruthy()
+    expect(within(hero).queryByRole('button')).toBeNull()
+  })
+
+  it('mostra quanto dá por dia; o resto fica recolhido e abre com as contas a pagar', async () => {
+    const user = await open()
+    expect(screen.getByText(/63,20 por dia até 31 de out\./)).toBeTruthy()
     expect(screen.queryByText(/Saldo nas contas/)).toBeNull()
     const row = await detailRow(user, 'Internet')
     expect(screen.getByText(/Saldo nas contas/)).toBeTruthy()
@@ -266,6 +285,6 @@ describe('navegação', () => {
     localStorage.setItem('ds:prefs:nami', JSON.stringify({ hide: true, lastSource: '', art: 'default' }))
     render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
     await screen.findAllByText(/R\$ •••••/)
-    expect(screen.queryAllByText(/1\.769,50/)).toHaveLength(0)
+    expect(screen.queryAllByText(/442,38|1\.769,50/)).toHaveLength(0)
   })
 })

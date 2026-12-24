@@ -281,3 +281,35 @@ describe('Começo em 3 passos', () => {
     expect((screen.getByLabelText('Dia em que cai') as HTMLInputElement).value).toBe('5')
   })
 })
+
+describe('Menu enxuto (FR-026)', () => {
+  const menu = () => screen.getByRole('navigation', { name: 'Seções' })
+  // `inert` = recolhido: fora da vista, do Tab e do leitor de tela.
+  const names = () => within(menu()).getAllByRole('button').filter((b) => !b.closest('[inert]')).map((b) => b.getAttribute('title'))
+
+  it('o menu mostra só Início, Lançamentos, Cartões e Mais; "Mais" abre as outras telas', async () => {
+    const user = userEvent.setup(); mount()
+    await screen.findByRole('region', { name: 'Livre esta semana' })
+    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Mais'])
+    await user.click(within(menu()).getByRole('button', { name: 'Mais' }))
+    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Mais', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras'])
+    await user.click(within(menu()).getByRole('button', { name: 'Contas' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Contas' })).toBeTruthy()
+  })
+
+  it('link direto para uma tela de "Mais" abre o grupo e marca onde a pessoa está', async () => {
+    window.location.hash = '#orcamentos'
+    mount()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Orçamentos' })).toBeTruthy()
+    expect(within(menu()).getByRole('button', { name: 'Orçamentos' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('no celular, o "Mais" da barra de baixo já mostra as outras telas, sem um segundo toque', async () => {
+    setMockWidth(390)
+    const user = userEvent.setup(); mount()
+    const bar = await screen.findByRole('navigation', { name: 'Navegação principal' })
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Início', 'Lançamentos', 'Cartões', 'Mais'])
+    await user.click(within(bar).getByRole('button', { name: 'Mais' }))
+    expect(names()).toContain('Empréstimos')
+  })
+})

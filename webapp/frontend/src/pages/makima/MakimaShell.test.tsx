@@ -22,9 +22,9 @@ const TODAY: TodayPayload = {
     { id: 'overdue', agent: 'kaguya', tone: 'danger', icon: 'task', label: '2 tarefas vencidas', action: 'Ver', href: '/kaguya/hoje' },
     { id: 'pay-conta-1', agent: 'nami', tone: 'warn', icon: 'money', label: 'Luz · R$ 184 · 16/11', action: 'Ver', href: '/nami/recorrentes' },
   ],
-  numbers: { nami_livre: { v: 'R$ 1.240', k: 'livre pra gastar' }, kaguya_hoje: { v: '5', k: 'tarefas hoje' }, habitos: null },
+  numbers: { nami_livre: { v: 'R$ 1.240', k: 'livre esta semana' }, kaguya_hoje: { v: '5', k: 'tarefas hoje' }, habitos: null },
 }
-const SUMMARY: HubSummary = { nami: { stat: { v: '+R$ 2.480', k: 'saldo do mês' }, stat2: { v: '78', k: 'saúde' } }, kaguya: null }
+const SUMMARY: HubSummary = { nami: { stat: { v: 'R$ 1.240', k: 'livre esta semana' }, stat2: { v: 'R$ 2.480', k: 'livre no mês' } }, kaguya: null }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => {
@@ -169,7 +169,9 @@ describe('Seus números', () => {
 describe('aba Agentes', () => {
   it('lista os agentes, mostra o número só quando existe e tem ação rápida curta', async () => {
     const user = open('#agentes')
-    expect(await screen.findByText('+R$ 2.480')).toBeTruthy()
+    // Card da Nami (spec 092, FR-027): o livre da semana, sem nota de 0 a 100.
+    expect((await screen.findByText('R$ 1.240')).closest('small')?.textContent).toBe('R$ 1.240 · livre esta semana')
+    expect(screen.queryByText(/saúde/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Abrir Nami' })).toBeTruthy()
     expect(screen.queryByText('sem número agora')).toBeNull()
     expect(screen.getByLabelText('Buscar por nome ou domínio')).toBeTruthy()

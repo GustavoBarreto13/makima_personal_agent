@@ -1,25 +1,27 @@
 // Início: "quanto ainda posso gastar?" e só o que pede ação agora (spec 092). Ordem aprovada pelo dono:
-//   livre do mês → pra conferir → próximo vencimento → linha rápida → detalhes do mês (recolhidos).
+//   livre esta semana → pra conferir → próximo vencimento → linha rápida → detalhes do mês (recolhidos).
 // Recarregar é sempre silencioso: a tela não pisca e o que está sendo digitado não some.
 
 import { useLayoutEffect, useRef, useState } from 'react'
-import { fmtDate, MONTHS_LONG, todayISO } from '../../../design/core/format'
+import { todayISO } from '../../../design/core/format'
 import { useAutoRefresh } from '../../../design/headless/useAutoRefresh'
-import { Button, Collapse, ErrorState, Hero, LoadingState, Page, SectionHeader } from '../../../design'
+import { Button, Collapse, ErrorState, Hero, LoadingState, Page, SectionHeader, SegmentedControl, Swap } from '../../../design'
 import { EntryCapture } from '../components/EntryCapture'
 import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
 import { NextDue } from '../components/NextDue'
 import { SetupWizard } from '../components/SetupWizard'
 import { useNami } from '../context'
+import { freeView, type Span } from '../lib/free'
 import { payableKey } from '../lib/pay'
 import { useKeep } from '../lib/useKeep'
 import { ScreenMoved, useScreenGuard } from '../lib/useTapLock'
 import { namiApi } from '../namiApi'
-import type { Plan } from '../types'
 
 /** De quanto em quanto (ms) o Início se atualiza sozinho, além de sempre que a pessoa volta para o app. */
 const REFRESH_MS = 5 * 60_000
+/** O destaque mostra um número por vez; a pessoa alterna entre os dois. */
+const SPANS: { value: Span; label: string }[] = [{ value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }]
 
 export function Home() {
   const nami = useNami()
@@ -31,6 +33,7 @@ export function Home() {
   const [open, setOpen] = useState(false)
   const [opened, setOpened] = useState(false)   // os detalhes só são buscados na primeira vez que abrem
   const [wizard, setWizard] = useState(false)   // assistente aberto de novo pela pessoa
+  const [span, setSpan] = useState<Span>('week')
   useAutoRefresh(nami.reload, REFRESH_MS)
 
   const next = plan.data?.a_pagar.find((x) => !plan.isDropped(payableKey(x)))
@@ -61,6 +64,7 @@ export function Home() {
 
   if (plan.data === null) return <Page>{plan.status === 'error' ? <ErrorState onRetry={plan.retry} /> : <LoadingState variant="stat" count={4} />}</Page>
   const p = plan.data
+  const free = freeView(p, span, today, nami.money)
   if (setup) return <SetupWizard onDone={() => setWizard(false)} onClose={p.needs_setup ? undefined : () => setWizard(false)} />
 
   return (
@@ -74,11 +78,18 @@ export function Home() {
             </div>
           )}
           <Hero
-            eyebrow={`Livre pra gastar em ${MONTHS_LONG[Number(p.month.slice(5, 7)) - 1]}`}
+            eyebrow={free.label}
             eyebrowIcon="savings"
-            title={<>{p.livre < 0 ? '− ' : ''}{nami.money(Math.abs(p.livre))}</>}
-            meta={<HeroMeta plan={p} today={today} />}
-            actions={p.renda_total === 0 ? <Button variant="ghost" onClick={() => setWizard(true)}>Dizer quanto entra por mês</Button> : undefined}
+            title={<Swap k={free.label}>{nami.money(free.value)}</Swap>}
+            meta={
+              <div className="nm-hero-meta">
+                {p.inbox_pendente > 0 && <strong>Inclui {nami.money(p.inbox_pendente)} pra conferir</strong>}
+                {free.lines.map((line) => <span key={line}>{line}</span>)}
+              </div>
+            }
+            actions={p.renda_total === 0
+              ? <Button variant="ghost" onClick={() => setWizard(true)}>Dizer quanto entra por mês</Button>
+              : free.canSwitch ? <SegmentedControl label="Ver o livre de" value={span} options={SPANS} onChange={setSpan} /> : undefined}
           />
           {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
           <Inbox inbox={inbox} today={today} />
@@ -99,22 +110,5 @@ export function Home() {
         </div>
       </Page>
     </ScreenMoved.Provider>
-  )
-}
-
-/** As frases curtas embaixo do número: o que está incluído nele e como lê-lo. */
-function HeroMeta({ plan, today }: { plan: Plan; today: string }) {
-  const { money } = useNami()
-  const since = plan.tracking_since
-  const reading = plan.base === 'estimativa'
-    ? `É uma estimativa até o fim do mês, contando ${since && since !== today ? `desde ${fmtDate(since)}` : 'a partir de hoje'}`
-    : plan.livre < 0
-      ? `Já saiu ${money(-plan.livre)} a mais do que entra neste mês`
-      : plan.livre_por_dia !== null ? `≈ ${money(plan.livre_por_dia)} por dia nos próximos ${plan.dias_restantes} dias` : 'Fim do mês'
-  return (
-    <div className="nm-hero-meta">
-      {plan.inbox_pendente > 0 && <strong>Inclui {money(plan.inbox_pendente)} pra conferir</strong>}
-      <span>{reading.replace(/\.$/, '')}.</span>
-    </div>
   )
 }

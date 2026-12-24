@@ -16,7 +16,7 @@ export const namiApi = {
 
   // ── Plano do mês e resumo (spec 071) ─────────────────────────────────────────
 
-  /** "Livre pra gastar": renda, gasto, o que ainda vai sair e quanto está livre. Mês vazio = corrente. */
+  /** Plano do mês: renda, gasto, o que ainda vai sair e quanto está livre na semana e no mês. Mês vazio = corrente. */
   getPlan: (month: string = ''): Promise<Plan> =>
     api.get(`/api/finances/plan${month ? `?month=${month}` : ''}`),
 

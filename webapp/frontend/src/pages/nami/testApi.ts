@@ -29,7 +29,7 @@ export const DATA = {
   ],
   plan: {
     month: '2026-10', is_current: true, renda_recebida: 5200, renda_pendente: 0, renda_total: 5200, gasto: 2380.5, agendado: 410, pendente: 640,
-    a_sair: 1050, livre: 1769.5, livre_por_dia: 63.2, dias_restantes: 28, estourou: false, barra: { gasto: 2380.5, a_sair: 1050, livre: 1769.5 },
+    a_sair: 1050, livre: 1769.5, livre_por_dia: 63.2, semanas_restantes: 4, reservado_metas_semana: 0, livre_semana: 442.38, segurar_por_dia: null, dias_restantes: 28, estourou: false, barra: { gasto: 2380.5, a_sair: 1050, livre: 1769.5 },
     saldo_contas: 4120.35, a_pagar: [], top_categorias: [],
     inbox_pendente: 0, inbox_count: 0, base: 'mes', tracking_since: null, needs_setup: false, loans_fora_do_livre: false,
   },

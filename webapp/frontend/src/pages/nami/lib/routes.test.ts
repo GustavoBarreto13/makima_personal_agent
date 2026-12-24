@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { MAIN, MORE } from './menu'
 import { VIEW_HASH, viewFromHash } from './routes'
 
 describe('rotas por hash', () => {
   it('cada tela volta para si mesma', () => {
     for (const [view, hash] of Object.entries(VIEW_HASH)) expect(viewFromHash(`#${hash}`)).toBe(view)
+  })
+
+  it('toda tela está no menu uma vez só: à vista ou em "Mais"', () => {
+    expect([...MAIN, ...MORE].sort()).toEqual(Object.keys(VIEW_HASH).sort())
   })
 
   it('atalhos antigos continuam funcionando', () => {

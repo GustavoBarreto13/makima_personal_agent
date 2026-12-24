@@ -13,7 +13,7 @@ export interface WidgetDef {
 
 /** Catálogo de widgets de "Seus números" (a ordem aqui é a ordem padrão). */
 export const WIDGETS: WidgetDef[] = [
-  { id: 'nami_livre', label: 'Livre pra gastar', agent: 'nami', icon: 'money' },
+  { id: 'nami_livre', label: 'Livre esta semana', agent: 'nami', icon: 'money' },
   { id: 'kaguya_hoje', label: 'Tarefas de hoje', agent: 'kaguya', icon: 'task' },
   { id: 'habitos', label: 'Hábitos de hoje', agent: 'kaguya', icon: 'habit' },
   { id: 'futaba_jogando', label: 'Jogos em andamento', agent: 'futaba', icon: 'game' },

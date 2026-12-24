@@ -12,11 +12,13 @@ import type { CaptureResult } from '../../design/core/capture'
 import { confirm } from '../../design/headless/confirm'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, useShellRoute, ErrorState, LoadingState, Page, SettingRow, Select, Toggle, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, ErrorState, LoadingState, Page, SettingRow, Select, Toggle } from '../../design'
 import { EntryForm } from './components/EntryForm'
+import { NavMenu } from './components/NavMenu'
 import { PayModal } from './components/PayModal'
 import { NamiContext, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
 import { applySuggestion, canSaveQuickly, draftFromCapture, emptyDraft, toSources, txToDraft, type EntryDraft, type Source } from './lib/entry'
+import { MAIN, NAV, SCREENS as MENU } from './lib/menu'
 import { VIEW_HASH, viewFromHash } from './lib/routes'
 import { useUndo } from './lib/undo'
 import { deletedTransaction, submitEntry, updateEntry } from './lib/submit'
@@ -36,36 +38,6 @@ import './nami.css'
 
 // Dados fixos do agente (nome, retrato, arte padrão) vindos do registro único do Design System.
 const AGENT = getAgent('nami')
-
-// Menu lateral: o dia a dia em "Dinheiro" e o resto em "Mais"; `key` é o atalho de teclado da tela.
-const NAV: NavGroup[] = [
-  {
-    label: 'Dinheiro',
-    items: [
-      { id: 'home', label: 'Início', icon: 'home', key: 'h' },
-      { id: 'transactions', label: 'Lançamentos', icon: 'list', key: 'l' },
-      { id: 'cards', label: 'Cartões', icon: 'card', key: 'c' },
-      { id: 'recurring', label: 'Recorrentes', icon: 'recurring', key: 'r' },
-      { id: 'summary', label: 'Resumo', icon: 'stats', key: 's' },
-    ],
-  },
-  {
-    label: 'Mais',
-    items: [
-      { id: 'accounts', label: 'Contas', icon: 'bank' },
-      { id: 'installments', label: 'Parcelamentos', icon: 'group' },
-      { id: 'loans', label: 'Empréstimos', icon: 'loan' },
-      { id: 'budgets', label: 'Orçamentos', icon: 'goal' },
-      { id: 'shopping', label: 'Lista de compras', icon: 'cart' },
-    ],
-  },
-]
-
-// Título da barra superior de cada tela.
-const TITLES: Record<ViewId, string> = {
-  home: 'Início', transactions: 'Lançamentos', cards: 'Cartões', recurring: 'Recorrentes', summary: 'Resumo',
-  accounts: 'Contas', installments: 'Parcelamentos', loans: 'Empréstimos', budgets: 'Orçamentos', shopping: 'Lista de compras',
-}
 
 // Artes de fundo escolhíveis nas Preferências (o padrão do agente é a carta náutica).
 const ART_OPTIONS = [{ value: 'default', label: 'Padrão' }, { value: 'nautica', label: 'Carta náutica' }]
@@ -226,9 +198,10 @@ export function NamiShell() {
         nav={NAV}
         active={view}
         onNavigate={(id) => goto(id as ViewId)}
-        mobileTabs={['home', 'transactions', 'cards']}
+        navSlot={<NavMenu active={view} onNavigate={goto} />}
+        mobileTabs={MAIN}
         primary={{ label: 'Lançar', icon: 'add', key: 'n', onClick: () => openEntry() }}
-        title={TITLES[view]}
+        title={MENU[view].label}
         subtitle={subtitle}
         onGoAgent={(route) => navigate(route)}
         art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
