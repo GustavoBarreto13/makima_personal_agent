@@ -12,8 +12,8 @@ const accounts = [
   { id: 'a3', name: 'Antiga', status: 'encerrado', type: 'corrente', balance_inicial: 0 },
 ] as Account[]
 const cards = [
-  { id: 'c1', name: 'Nubank', status: 'ativo', limite: 5000, closing_day: 6, due_day: 13 },
-  { id: 'c2', name: 'Inter', status: 'ativo', limite: 2000, closing_day: 20, due_day: 27 },
+  { id: 'c1', name: 'Nubank', limite: 5000, closing_day: 6, due_day: 13 },
+  { id: 'c2', name: 'Inter', limite: 2000, closing_day: 20, due_day: 27 },
 ] as Card[]
 const categories = [
   { id: 'Supermercado', name: 'Supermercado', icon: '', color: '', kind: 'out' },
@@ -37,6 +37,10 @@ describe('resolução de nomes', () => {
     expect(resolveByName('nu', sources)).toBeNull()                // Nubank e NuConta
     expect(resolveByName('xyz', sources)).toBeNull()
     expect(resolveByName('', sources)).toBeNull()
+  })
+
+  it('cartão entra na lista mesmo sem `status`, que a API real não envia', () => {
+    expect(sources.filter((s) => s.kind === 'card').map((s) => s.name)).toEqual(['Nubank', 'Inter'])
   })
 
   it('contas encerradas não viram opção', () => {

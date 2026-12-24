@@ -14,7 +14,12 @@ export const DATA = {
     { id: 'a1', name: 'Itaú', type: 'corrente', balance_inicial: 2500, status: 'ativo' },
     { id: 'a2', name: 'NuConta', type: 'corrente', balance_inicial: 800, status: 'ativo' },
   ],
-  cards: [{ id: 'c1', name: 'Nubank', account_id: 'a1', limite: 5000, closing_day: 6, due_day: 13, status: 'ativo', divida_atual: 1840.9 }],
+  // Os mesmos campos que GET /api/finances/cards devolve de verdade. Ele só manda cartões ativos e NÃO manda `status`:
+  // não invente o campo aqui, senão o teste passa e a tela real fica sem cartões.
+  cards: [{
+    id: 'c1', name: 'Nubank', account_id: 'a1', conta: 'Itaú', limite: 5000, taxa_juros_mensal: 0, closing_day: 6, due_day: 13,
+    divida_atual: 1840.9, utilizacao_pct: 36.8, brand: null, last4: '1234', grad: null,
+  }],
   categories: [
     { id: 'Supermercado', name: 'Supermercado', icon: '', color: '', kind: 'out' },
     { id: 'Lazer', name: 'Lazer', icon: '', color: '', kind: 'out' },

@@ -50,7 +50,7 @@ export interface Account {
 
 // ── Cartão de crédito ────────────────────────────────────────────────────────
 
-/** Cartão de crédito com plástico visual. */
+/** Cartão de crédito com plástico visual. GET /cards só devolve os ativos, por isso não há `status` aqui. */
 export interface Card {
   id: string
   name: string
@@ -58,11 +58,10 @@ export interface Card {
   limite: number
   closing_day: number    // dia de fechamento da fatura (1–28)
   due_day: number        // dia de vencimento (1–28)
-  status: string
   // Campos novos adicionados pela migração 002-nami-financas:
-  brand?: string         // "Mastercard" | "Visa" | "Elo" | "American Express"
-  last4?: string         // últimos 4 dígitos
-  grad?: string          // CSS gradient string para o plástico
+  brand?: string | null  // "Mastercard" | "Visa" | "Elo" | "American Express"
+  last4?: string | null  // últimos 4 dígitos
+  grad?: string | null   // CSS gradient string para o plástico
   // Calculados por get_card_debt_summary (spec 042) — presentes em GET /cards:
   divida_atual?: number     // dívida no ciclo de faturamento atual
   utilizacao_pct?: number   // 0-100, dívida/limite

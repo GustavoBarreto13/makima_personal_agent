@@ -69,10 +69,11 @@ export function resolveByName<T extends { name: string }>(text: string, items: T
 }
 
 // Converte contas e cartões ativos em uma lista única de origens/destinos selecionáveis.
+// Só as contas são filtradas aqui: GET /cards já devolve apenas cartões ativos, e sem o campo `status`.
 export function toSources(accounts: Account[], cards: Card[]): Source[] {
   return [
     ...accounts.filter((a) => a.status === 'ativo' || a.status === 'ativa').map((a): Source => ({ kind: 'account', id: a.id, name: a.name })),
-    ...cards.filter((c) => c.status === 'ativo').map((c): Source => ({ kind: 'card', id: c.id, name: c.name })),
+    ...cards.map((c): Source => ({ kind: 'card', id: c.id, name: c.name })),
   ]
 }
 
