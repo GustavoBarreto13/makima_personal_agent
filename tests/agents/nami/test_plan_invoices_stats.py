@@ -58,10 +58,88 @@ def test_plan_estourou_nao_gera_gasto_diario_negativo():
     assert p["livre"] == -200.0 and p["estourou"] is True
     assert p["livre_por_dia"] == 0.0
     assert p["barra"]["livre"] == 0.0
+    assert p["semanas_restantes"] == 1
+    assert p["livre_semana"] == -200.0
+    assert p["reservado_metas_semana"] == 0.0
+    assert p["segurar_por_dia"] == 40.0
 
 
 def test_plan_fora_do_mes_corrente_nao_tem_gasto_por_dia():
-    assert plan.compute_plan(1000, 0, 100, 0, 0, 0)["livre_por_dia"] is None
+    p = plan.compute_plan(1000, 0, 100, 0, 0, 0)
+    assert p["livre_por_dia"] is None
+    assert p["livre_semana"] is None
+    assert p["semanas_restantes"] is None
+    assert p["reservado_metas_semana"] is None
+    assert p["segurar_por_dia"] is None
+
+
+def test_plan_livre_semana_semana_cheia_ultimo_dia_e_oito_dias():
+    # Semana cheia (7 dias): teto(7/7) = 1 semana; livre_por_dia coerente (700 / 7 = 100).
+    cheia = plan.compute_plan(1000, 0, 200, 0, 100, dias_restantes=7)
+    assert cheia["semanas_restantes"] == 1
+    assert cheia["livre_semana"] == 700.0
+    assert cheia["livre_por_dia"] == 100.0
+    assert cheia["reservado_metas_semana"] == 0.0
+    assert cheia["segurar_por_dia"] is None
+
+    # Último dia do mês (1 dia): mínimo 1 semana; livre_semana == livre == livre_por_dia.
+    ultimo = plan.compute_plan(1000, 0, 850, 0, 0, dias_restantes=1)
+    assert ultimo["semanas_restantes"] == 1
+    assert ultimo["livre_semana"] == 150.0
+    assert ultimo["livre_por_dia"] == 150.0
+    assert ultimo["segurar_por_dia"] is None
+
+    # 8 dias restantes: teto(8/7) = 2 semanas; livre_semana = 800 / 2 = 400; livre_por_dia = 800 / 8 = 100.
+    oito = plan.compute_plan(1000, 0, 200, 0, 0, dias_restantes=8)
+    assert oito["semanas_restantes"] == 2
+    assert oito["livre_semana"] == 400.0
+    assert oito["livre_por_dia"] == 100.0
+    assert oito["segurar_por_dia"] is None
+
+
+def test_plan_estourado_segurar_por_dia_e_sem_como_voltar():
+    # Estourado com dias e renda suficientes: 200 / 10 = 20 por dia; 100 / 3 arredonda para cima (33,34).
+    p = plan.compute_plan(3000, 0, 3200, 0, 0, dias_restantes=10)
+    assert p["livre_semana"] == -100.0
+    assert p["segurar_por_dia"] == 20.0
+    assert p["livre_por_dia"] == 0.0
+
+    p_centavos = plan.compute_plan(3000, 0, 3100, 0, 0, dias_restantes=3)
+    assert p_centavos["segurar_por_dia"] == 33.34
+    assert p_centavos["segurar_por_dia"] * 3 >= 100.0
+
+    # Último dia do mês estourado: não há dias seguintes no mês para compensar -> None.
+    ultimo = plan.compute_plan(3000, 0, 3100, 0, 0, dias_restantes=1)
+    assert ultimo["livre_semana"] == -100.0
+    assert ultimo["segurar_por_dia"] is None
+
+    # Déficit maior que toda a renda do mês: não há como voltar no mês -> None.
+    estouro_grande = plan.compute_plan(1000, 0, 2500, 0, 0, dias_restantes=10)
+    assert estouro_grande["livre_semana"] == -750.0
+    assert estouro_grande["segurar_por_dia"] is None
+
+
+def test_plan_sem_renda_livre_semana_e_segurar_por_dia():
+    # Sem renda e sem gasto: tudo zerado, sem estourar.
+    zerado = plan.compute_plan(0, 0, 0, 0, 0, dias_restantes=14)
+    assert zerado["livre_semana"] == 0.0
+    assert zerado["livre_por_dia"] == 0.0
+    assert zerado["estourou"] is False
+    assert zerado["segurar_por_dia"] is None
+
+    # Sem renda e com gasto: livre_semana negativo, sem como voltar ao azul no mês -> segurar_por_dia nulo.
+    gasto_sem_renda = plan.compute_plan(0, 0, 300, 0, 0, dias_restantes=10)
+    assert gasto_sem_renda["estourou"] is True
+    assert gasto_sem_renda["livre_semana"] == -150.0
+    assert gasto_sem_renda["segurar_por_dia"] is None
+
+
+def test_plan_reservado_metas_semana_entra_na_formula():
+    # 10 dias -> 2 semanas; livre 1000 -> 500/semana; reservando 100/semana -> 400/semana e 80/dia.
+    p = plan.compute_plan(1000, 0, 0, 0, 0, dias_restantes=10, reservado_metas_semana=100.0)
+    assert p["reservado_metas_semana"] == 100.0
+    assert p["livre_semana"] == 400.0
+    assert p["livre_por_dia"] == 80.0
 
 
 def test_plan_estorno_sobe_o_livre_sem_virar_renda_nem_deixar_gasto_negativo():

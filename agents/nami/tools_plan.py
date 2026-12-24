@@ -23,6 +23,7 @@ Usage:
 
 from calendar import monthrange
 from datetime import date, timedelta
+import math
 
 import psycopg2
 
@@ -48,6 +49,7 @@ def compute_plan(
     dias_restantes: int,
     inbox: float = 0.0,
     estorno: float = 0.0,
+    reservado_metas_semana: float = 0.0,
 ) -> dict:
     """Aritmética do plano do mês — função pura, sem banco.
 
@@ -60,10 +62,14 @@ def compute_plan(
         dias_restantes: dias do mês que faltam, contando hoje (0 fora do mês corrente).
         inbox: gastos que chegaram do banco e ainda não foram conferidos.
         estorno: estornos confirmados no cartão no mês (voltam para o livre sem virar renda).
+        reservado_metas_semana: valor semanal reservado para metas (0.0 enquanto metas não entram).
 
     Returns:
-        livre (pode ser negativo), livre_por_dia (None fora do mês corrente), `estourou` e os
-        três segmentos da barra (gasto / a_sair / livre).
+        Dicionário com ``renda_total``, ``a_sair``, ``livre`` (pode ser negativo),
+        ``livre_por_dia`` (None fora do mês corrente), ``estourou``, ``barra`` (gasto / a_sair / livre),
+        e os campos semanais da spec 092 (todos None fora do mês corrente): ``semanas_restantes``,
+        ``reservado_metas_semana``, ``livre_semana`` (pode ser negativo) e ``segurar_por_dia``
+        (quanto segurar por dia para voltar ao azul, ou None se no azul ou sem como voltar no mês).
     """
     # Renda total do mês = o que já entrou + o que ainda vai entrar (estorno nunca entra aqui).
     renda_total = renda_recebida + renda_pendente
@@ -73,13 +79,46 @@ def compute_plan(
     # na barra, o gasto exibido não fica negativo.
     gasto_liquido = max(gasto - estorno, 0.0)
     livre = renda_total - gasto + estorno - a_sair
+
+    if dias_restantes > 0:
+        # Semanas que faltam no mês: teto de dias_restantes / 7, mínimo 1.
+        semanas_restantes: int | None = max(math.ceil(dias_restantes / 7), 1)
+        reservado_metas: float | None = round(max(reservado_metas_semana, 0.0), 2)
+        # Reserva das metas já sai do livre disponível para manter semana e dia coerentes.
+        livre_disponivel = livre - reservado_metas * semanas_restantes
+        livre_semana_raw = round(livre_disponivel / semanas_restantes, 2)
+        # Evita -0.0 em arredondamento de float perto de zero.
+        livre_semana: float | None = 0.0 if livre_semana_raw == 0 else livre_semana_raw
+        # Saldo negativo não gera orçamento diário de gasto.
+        livre_por_dia: float | None = round(max(livre_disponivel, 0.0) / dias_restantes, 2)
+
+        # No vermelho: quanto segurar por dia nos dias restantes para zerar o déficit no mês.
+        # Não dá para voltar no mês no último dia, sem renda no mês ou se o déficit passa de toda a renda.
+        segurar_por_dia: float | None = None
+        if livre_disponivel < 0:
+            deficit = -livre_disponivel
+            if dias_restantes > 1 and renda_total > 0 and deficit <= renda_total:
+                # Arredonda para cima em centavos para garantir que segurar esse valor zera o déficit.
+                centavos = round(deficit * 100)
+                segurar_por_dia = ((centavos + dias_restantes - 1) // dias_restantes) / 100
+    else:
+        # Fora do mês corrente não há semana corrente nem sugestão diária.
+        semanas_restantes = None
+        reservado_metas = None
+        livre_semana = None
+        livre_por_dia = None
+        segurar_por_dia = None
+
     # `round(..., 2)` evita centavos quebrados de float (ex.: 0.1 + 0.2).
     return {
         "renda_total": round(renda_total, 2),
         "a_sair": round(a_sair, 2),
         "livre": round(livre, 2),
-        # Fora do mês corrente não há "dias restantes"; saldo negativo não gera orçamento diário.
-        "livre_por_dia": round(max(livre, 0.0) / dias_restantes, 2) if dias_restantes > 0 else None,
+        "livre_por_dia": livre_por_dia,
+        "semanas_restantes": semanas_restantes,
+        "reservado_metas_semana": reservado_metas,
+        "livre_semana": livre_semana,
+        "segurar_por_dia": segurar_por_dia,
         "estourou": livre < 0,
         # Os 3 segmentos da barra da tela; nenhum segmento tem tamanho negativo.
         "barra": {
@@ -170,11 +209,14 @@ def get_month_plan(month: str = "") -> dict:
 
     Returns:
         {"status": "ok", "month", "is_current", renda_recebida, renda_pendente, gasto,
-        agendado, pendente, livre, livre_por_dia, dias_restantes, estourou, barra,
+        agendado, pendente, livre, livre_por_dia, livre_semana, semanas_restantes,
+        reservado_metas_semana, segurar_por_dia, dias_restantes, estourou, barra,
         saldo_contas, a_pagar: [...], top_categorias: [{categoria, total, pct}]}.
-        `a_pagar` e `livre_por_dia` só existem para o mês corrente. Spec 092: inbox_pendente (já descontado),
-        inbox_count, base ("mes" ou "estimativa"), tracking_since, needs_setup e loans_fora_do_livre (as parcelas de
-        empréstimo ainda não entram na conta: avise).
+        `a_pagar`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana`
+        e `segurar_por_dia` só existem para o mês corrente (fora dele, os numéricos vêm None).
+        Spec 092: inbox_pendente (já descontado), inbox_count, base ("mes" ou "estimativa"),
+        tracking_since, needs_setup e loans_fora_do_livre (as parcelas de empréstimo ainda não
+        entram na conta: avise).
     """
     # "Hoje" no fuso de São Paulo (helper da Nami), nunca date.today() do servidor.
     today = _today_date()
@@ -276,7 +318,19 @@ def get_month_plan(month: str = "") -> dict:
             inbox = efeito["inbox"]
             pendente = max(pendente - efeito["pendente"], 0.0)
             renda_pendente += efeito["renda"]
-        plan = compute_plan(renda_recebida, renda_pendente, gasto, agendado, pendente, dias_restantes, inbox, estorno)
+        # Metas entram em outro bloco da spec 092; por enquanto a reserva semanal é 0.
+        reservado_metas_semana = 0.0
+        plan = compute_plan(
+            renda_recebida,
+            renda_pendente,
+            gasto,
+            agendado,
+            pendente,
+            dias_restantes,
+            inbox,
+            estorno,
+            reservado_metas_semana=reservado_metas_semana,
+        )
 
         # Top 5 categorias de gasto já realizado, com a participação de cada uma (%).
         cats = run_select(
