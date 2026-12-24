@@ -140,5 +140,5 @@ export function resetApi(api: TestApi): void {
 /** Pendência de exemplo (dados inventados); cada teste troca só o que interessa. */
 export const inboxItem = (id: string, patch: object = {}) => ({
   id, kind: 'gasto', source: 'banco', valor: 10, merchant: `Loja ${id}`, forma: 'credito', installments: 1, occurred_at: '2026-10-03T12:00:00-03:00', data: '2026-10-03',
-  categoria: 'Lazer', categoria_origem: 'lista', account_id: null, card_id: 'c1', origem_nome: 'Nubank', maybe_duplicate_of: null, maybe_recurrence: null, raw_text: null, status: 'pending', transaction_id: null, ...patch,
+  categoria: 'Lazer', categoria_origem: 'lista', account_id: null, card_id: 'c1', origem_nome: 'Nubank', maybe_duplicate_of: null, maybe_recurrence: null, maybe_installment_refund: null, raw_text: null, status: 'pending', transaction_id: null, ...patch,
 })

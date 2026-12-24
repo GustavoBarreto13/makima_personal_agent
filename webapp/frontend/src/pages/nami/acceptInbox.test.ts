@@ -14,4 +14,6 @@ it('manda só as decisões que a pessoa tomou', async () => {
   expect(post).toHaveBeenLastCalledWith('/api/finances/inbox/accept', { ids: ['a'], recurrence_ids: { a: 'r1' } })
   await namiApi.acceptInbox(['a'], { force_ids: ['a'] })
   expect(post).toHaveBeenLastCalledWith('/api/finances/inbox/accept', { ids: ['a'], force_ids: ['a'] })
+  await namiApi.acceptInbox(['a'], { force_ids: ['a'], installment_refund_ids: { a: 'g1' } })
+  expect(post).toHaveBeenLastCalledWith('/api/finances/inbox/accept', { ids: ['a'], force_ids: ['a'], installment_refund_ids: { a: 'g1' } })
 })

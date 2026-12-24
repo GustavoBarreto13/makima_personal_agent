@@ -66,6 +66,12 @@
 .nm-pend > .nm-two { width: 100%; max-width: 440px; }
 .nm-pend-note { margin: var(--ds-space-2) 0 0; color: var(--ds-danger); font-size: var(--ds-text-sm); font-weight: 600; }
 .nm-dup { margin: 0; overflow-wrap: anywhere; }
+.nm-dup p { margin: 0; }
+.nm-dup p + p { margin-top: var(--ds-space-1); color: var(--ds-ink-2); }
+/* opção em duas linhas (qual compra e o que acontece): o botão cresce com o texto, sem cortar */
+.nm-opt { justify-content: flex-start; height: auto; padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-r-md); text-align: left; white-space: normal; }
+.nm-opt .ds-lbl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nm-opt .ds-lbl span { color: var(--ds-ink-2); font-weight: 400; font-size: var(--ds-text-sm); }
 /* terceira saída da pergunta "parece a sua conta": discreta, embaixo das duas respostas */
 .nm-ignore { align-self: flex-start; }
 /* texto do banco: conteúdo de fora, sempre como citação e quebrando em qualquer ponto */
@@ -74,8 +80,8 @@
 .nm-center { text-align: center; }
 .nm-home { display: contents; }
 /* recebem o foco por código depois de uma ação; o anel só aparece para quem usa teclado */
-:is(.nm-box, .nm-dup, .nm-capture):focus { outline: none; }
-:is(.nm-box, .nm-dup, .nm-capture):focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; border-radius: var(--ds-r-md); }
+:is(.nm-box, .nm-dup, .nm-pend-note, .nm-capture):focus { outline: none; }
+:is(.nm-box, .nm-dup, .nm-pend-note, .nm-capture):focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; border-radius: var(--ds-r-md); }
 /* linha discreta com a última ação que ainda dá para desfazer; nome comprido termina em reticências */
 .nm-undo { align-self: flex-start; max-width: 100%; }
 .nm-undo .ds-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding-right: 2px; }

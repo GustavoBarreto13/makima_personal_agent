@@ -325,26 +325,44 @@ export interface InboxItem {
   maybe_duplicate_of: { kind: 'transaction' | 'inbox'; id: string; name: string; valor: number; data: string } | null
   /** A conta fixa (ou renda) que este gasto (ou entrada) parece estar pagando. */
   maybe_recurrence: { id: string; name: string; valor: number; due: string } | null
+  /** Compras parceladas que este estorno parece cancelar: uma, ou várias iguais, da mais nova para a mais antiga. */
+  maybe_installment_refund: InstallmentRefundOption[] | null
   raw_text: string | null       // texto original do banco (só em "nao_entendi")
   status: 'pending' | 'accepted' | 'ignored'
   transaction_id: string | null
 }
 
+/** Uma compra parcelada que um estorno pode cancelar, com o que já foi cobrado e o que ainda viria. */
+export interface InstallmentRefundOption {
+  id: string                    // o grupo de parcelas: vai em `installment_refund_ids`
+  name: string
+  total_valor: number
+  num_parcelas: number
+  first_due: string             // AAAA-MM-DD da 1ª parcela
+  parcelas_cobradas: number
+  valor_cobrado: number         // o que volta como estorno
+  parcelas_futuras: number      // as que serão canceladas
+  valor_futuro: number
+}
+
 /** Campos que a tela pode corrigir numa pendência (PATCH /inbox/{id}). */
 export type InboxPatch = Partial<Pick<InboxItem, 'categoria' | 'valor' | 'merchant' | 'kind' | 'account_id' | 'card_id' | 'data'>>
 
-/** O que a pessoa respondeu às perguntas "é o mesmo?" e "é a sua conta?", por id de pendência. */
+/** O que a pessoa respondeu às perguntas "é o mesmo?", "é a sua conta?" e "é o estorno desta compra?", por id de pendência. */
 export interface InboxChoice {
   /** "É outro gasto" / "É outra": lança separado. */
   force_ids?: string[]
   /** "É essa": id da pendência → id da recorrência que ela paga. */
   recurrence_ids?: Record<string, string>
+  /** "É essa" num estorno: id da pendência → id da compra parcelada que ele cancela. */
+  installment_refund_ids?: Record<string, string>
 }
 
 /** Resposta do POST /inbox/accept. Uma chamada pode dar certo para uns ids e não para outros. */
 export interface InboxAcceptResult {
-  accepted: { id: string; transaction_id: string }[]
-  needs_confirmation: InboxItem[]                // parecem repetidos ou uma conta fixa: a tela pergunta antes
+  /** `transaction_id` é null quando o estorno só cancelou parcelas futuras: nada tinha sido cobrado. */
+  accepted: { id: string; transaction_id: string | null }[]
+  needs_confirmation: InboxItem[]                // parecem repetidos, uma conta fixa ou estorno de parcelado: a tela pergunta antes
   failed: { id: string; message: string }[]
   undo_ids: string[]                             // texto opaco: guardar e devolver inteiro para /inbox/restore
 }

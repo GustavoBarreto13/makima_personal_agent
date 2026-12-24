@@ -9,6 +9,7 @@ import { Button, Chip, ErrorState, LoadingState, SectionHeader } from '../../../
 import { useNami } from '../context'
 import { categoriesFor, NO_CATEGORY } from '../lib/categories'
 import { friendly } from '../lib/errors'
+import { refundEffect, refundOption, refundQuestion } from '../lib/refund'
 import type { Keep } from '../lib/useKeep'
 import { useReturnFocus } from '../lib/useReturnFocus'
 import { useTapLock } from '../lib/useTapLock'
@@ -51,16 +52,22 @@ function put<T>(map: Record<string, T>, id: string, value: T | null): Record<str
 /** Quantas categorias aparecem antes de "Ver todas". */
 const QUICK = 6
 
-/** O que está aberto dentro de uma linha: a troca de categoria (`all`: com a lista inteira) ou o formulário. */
-type Panel = { id: string; kind: 'category' | 'form'; all?: boolean } | null
+/** O que está aberto dentro de uma linha: a troca de categoria (`all`: com a lista inteira), o formulário ou a escolha
+ *  entre compras parceladas iguais. */
+type Panel = { id: string; kind: 'category' | 'form' | 'refund'; all?: boolean } | null
+
+/** As perguntas que uma pendência pode trazer. */
+type Asks = Pick<InboxItem, 'maybe_duplicate_of' | 'maybe_recurrence' | 'maybe_installment_refund'>
+/** Além do repetido, há outra pergunta esperando resposta (conta fixa ou estorno de parcelado)? */
+const asksMore = (i: InboxItem) => !!i.maybe_recurrence || !!i.maybe_installment_refund?.length
 
 export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string }) {
   const nami = useNami()
   const [panel, setPanel] = useState<Panel>(null)
   // Avisos por linha.
   const [notes, setNotes] = useState<Record<string, string>>({})
-  // Perguntas que o servidor só descobriu na hora de confirmar (repetido, ou uma conta fixa).
-  const [asks, setAsks] = useState<Record<string, Pick<InboxItem, 'maybe_duplicate_of' | 'maybe_recurrence'>>>({})
+  // Perguntas que o servidor só descobriu na hora de confirmar (repetido, conta fixa ou estorno de compra parcelada).
+  const [asks, setAsks] = useState<Record<string, Asks>>({})
   // Respondidas com "É outro gasto". Fica só aqui: nada é enviado enquanto faltar responder a segunda pergunta.
   const [notDup, setNotDup] = useState<Record<string, true>>({})
   // O que foi digitado fica aqui em cima, por id: se a lista andar ou recarregar, o texto continua guardado.
@@ -73,17 +80,18 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
       ...i,
       maybe_duplicate_of: notDup[i.id] ? null : i.maybe_duplicate_of ?? asks[i.id]?.maybe_duplicate_of ?? null,
       maybe_recurrence: i.maybe_recurrence ?? asks[i.id]?.maybe_recurrence ?? null,
+      maybe_installment_refund: i.maybe_installment_refund ?? asks[i.id]?.maybe_installment_refund ?? null,
     }))
   const shown = waiting.slice(0, VISIBLE)
   const hidden = (inbox.data?.items.length ?? 0) - waiting.length
   const later = Math.max(0, (inbox.data?.total ?? 0) - hidden - shown.length)
   // Tudo que muda a altura da lista ou troca os botões de uma linha por outros (uma pergunta no lugar do "Tá certo").
   const { busy, run } = useTapLock([
-    inbox.data === null, inbox.stale, later > 0, !!panel?.all,
-    ...shown.map((i) => [i.id, !!i.maybe_duplicate_of, !!i.maybe_recurrence, incomplete(i), notes[i.id] ?? ''].join(':')),
+    inbox.data === null, inbox.stale, later > 0, !!panel?.all, panel?.kind === 'refund',
+    ...shown.map((i) => [i.id, !!i.maybe_duplicate_of, asksMore(i), incomplete(i), notes[i.id] ?? ''].join(':')),
   ].join('|'))
   // "Tudo certo" só leva o que dá para lançar sem perguntar nada.
-  const ready = shown.filter((i) => !incomplete(i) && !i.maybe_duplicate_of && !i.maybe_recurrence)
+  const ready = shown.filter((i) => !incomplete(i) && !i.maybe_duplicate_of && !asksMore(i))
   const anyBusy = ready.some((i) => busy.has(i.id))
 
   // O botão usado some (ou desabilita) e leva o foco do teclado junto; estes ajudantes dizem para onde ele volta.
@@ -130,13 +138,22 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     r.needs_confirmation.forEach((i) => {
       // A tela inteira precisa saber da pergunta: o próximo vencimento não oferece "Paguei" para a mesma conta.
       inbox.patch((d) => ({ ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, maybe_recurrence: i.maybe_recurrence } : x)) }))
-      setAsks((a) => ({ ...a, [i.id]: { maybe_duplicate_of: i.maybe_duplicate_of, maybe_recurrence: i.maybe_recurrence } }))
+      setAsks((a) => ({ ...a, [i.id]: { maybe_duplicate_of: i.maybe_duplicate_of, maybe_recurrence: i.maybe_recurrence, maybe_installment_refund: i.maybe_installment_refund } }))
       goFocus(inRow(i.id, '[data-foco="pergunta"]'))   // quem usa leitor de tela ouve a pergunta antes das respostas
     })
-    r.failed.forEach((f) => setNotes((n) => put(n, f.id, f.message)))
+    r.failed.forEach((f) => {
+      setNotes((n) => put(n, f.id, f.message))
+      if (!choice.installment_refund_ids?.[f.id]) return
+      // A compra parcelada mudou enquanto a pergunta estava na tela (já cancelada, por exemplo). O aviso diz o motivo e a
+      // lista se atualiza: se a pergunta não vale mais, volta o "Tá certo", que lança como estorno comum.
+      setAsks((a) => put(a, f.id, null))
+      closePanel(f.id, '[data-foco="aviso"]')
+      nami.reload()
+    })
     if (r.undo_ids.length > 0) {
       const one = items.find((i) => i.id === r.accepted[0]?.id)
-      nami.offerUndo(r.accepted.length === 1 && one ? `Lançado: ${nameOf(one)}` : `${r.accepted.length} lançados`, { type: 'inbox', ids: r.undo_ids }, r.accepted.map((a) => a.id))
+      const done = one && choice.installment_refund_ids?.[one.id] ? 'Parcelas canceladas' : 'Lançado'
+      nami.offerUndo(r.accepted.length === 1 && one ? `${done}: ${nameOf(one)}` : `${r.accepted.length} lançados`, { type: 'inbox', ids: r.undo_ids }, r.accepted.map((a) => a.id))
     }
     if (r.accepted.length > 0) nami.reload()
   }
@@ -153,9 +170,12 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
   const sayNotDup = (i: InboxItem) => {
     setNotDup((n) => ({ ...n, [i.id]: true }))
     if (noOrigin(i)) openForm(i.id)
-    else if (i.maybe_recurrence) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
+    else if (asksMore(i)) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
     else void act([i.id], () => accept([i], { force_ids: [i.id] }))
   }
+
+  /** "É essa": este estorno cancela a compra parcelada `groupId`. Se antes ele parecia repetido, essa resposta vai junto. */
+  const refund = (i: InboxItem, groupId: string) => void act([i.id], () => accept([i], { ...forced(i), installment_refund_ids: { [i.id]: groupId } }))
 
   /** Corrige campos da pendência e guarda o que havia antes. `completing`: o Desfazer se junta ao do lançamento. */
   const edit = async (i: InboxItem, patch: InboxPatch, message: string, completing = false): Promise<InboxItem> => {
@@ -189,8 +209,8 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     // Corrigiu uma possível repetida: a pergunta continua de pé e é lida de novo, já com os dados certos.
     if (i.maybe_duplicate_of && item.maybe_duplicate_of) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
     if (launches(i)) {
-      // Já disse que não é repetido, mas agora parece uma conta fixa: a linha pergunta antes de lançar.
-      if (notDup[i.id] && item.maybe_recurrence) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
+      // Já disse que não é repetido, mas agora parece uma conta fixa ou estorno de parcelado: a linha pergunta antes de lançar.
+      if (notDup[i.id] && asksMore(item)) goFocus(inRow(i.id, '[data-foco="pergunta"]'))
       else await accept([item], forced(i))
     } else nami.reload()   // o valor mudou: o "livre" muda junto
   })
@@ -228,8 +248,11 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     const sending = busy.has(i.id)
     const off = sending || inbox.stale   // lista antiga é só para consulta
     const dup = i.maybe_duplicate_of
-    // Uma pergunta por vez: primeiro o repetido, depois o que falta preencher, por último a conta fixa.
+    // Uma pergunta por vez: primeiro o repetido, depois o que falta preencher, por último a conta fixa ou a compra parcelada.
     const rec = !dup && !incomplete(i) ? i.maybe_recurrence : null
+    const refunds = !dup && !incomplete(i) ? i.maybe_installment_refund ?? [] : []
+    const choosing = panel?.id === i.id && panel.kind === 'refund'
+    const another = i.kind === 'entrada' ? 'É outra entrada' : i.kind === 'estorno' ? 'É outro estorno' : 'É outro gasto'
     const [yes, no] = i.kind === 'entrada' ? ['É esse', 'É outro'] : ['É essa', 'É outra']
     const name = nameOf(i)
     const meta = [i.kind === 'entrada' && 'Entrada', i.kind === 'estorno' && 'Estorno', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && `em ${i.installments}x`, fmtRelative(i.data, today)].filter(Boolean).join(' · ')
@@ -288,8 +311,33 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
             <p className="nm-dup" data-foco="pergunta" tabIndex={-1}>Parece o mesmo que “{dup.name}”, {nami.money(dup.valor)}, {fmtRelative(dup.data, today)}{dup.kind === 'transaction' ? ', que já está lançado' : ''}.</p>
             <div className="nm-two">
               <Button data-foco="principal" variant="primary" disabled={off} aria-label={`É o mesmo: ${name}`} onClick={() => void ignore(i)}>É o mesmo</Button>
-              <Button disabled={off} aria-label={`${i.kind === 'entrada' ? 'É outra entrada' : 'É outro gasto'}: ${name}`} onClick={() => sayNotDup(i)}>{i.kind === 'entrada' ? 'É outra entrada' : 'É outro gasto'}</Button>
+              <Button disabled={off} aria-label={`${another}: ${name}`} onClick={() => sayNotDup(i)}>{another}</Button>
             </div>
+          </>
+        ) : refunds.length > 0 ? (
+          <>
+            <div className="nm-dup" data-foco="pergunta" tabIndex={-1}>
+              <p>{refundQuestion(refunds, today, nami.money)}</p>
+              {refunds.length === 1 && <p>{refundEffect(refunds[0], nami.money)}</p>}
+            </div>
+            {/* Compras iguais ficam recolhidas até a pessoa pedir para escolher; aí cada uma mostra data e parcelas. */}
+            {choosing && refunds.length > 1 && (
+              <div className="nm-pend-panel" role="group" aria-label={`Qual compra foi estornada em ${name}`}>
+                {refunds.map((o) => {
+                  const { which, effect } = refundOption(o, today, nami.money)
+                  return <Button key={o.id} block className="nm-opt" disabled={off} onClick={() => refund(i, o.id)}><b>{which}</b> <span>{effect}</span></Button>
+                })}
+              </div>
+            )}
+            <div className="nm-two">
+              {refunds.length === 1
+                ? <Button data-foco="principal" variant="primary" disabled={off} aria-label={`É essa: ${name}`} onClick={() => refund(i, refunds[0].id)}>{sending ? 'Enviando…' : 'É essa'}</Button>
+                : choosing
+                  ? <Button data-foco="principal" disabled={off} aria-label={`Voltar: ${name}`} onClick={() => setPanel(null)}>Voltar</Button>
+                  : <Button data-foco="principal" variant="primary" disabled={off} aria-label={`Escolher qual: ${name}`} onClick={() => setPanel({ id: i.id, kind: 'refund' })}>Escolher qual</Button>}
+              <Button disabled={off} aria-label={`Não é: ${name}`} onClick={() => void act([i.id], () => accept([i], { force_ids: [i.id] }))}>Não é</Button>
+            </div>
+            <Button className="nm-ignore" variant="ghost" size="sm" disabled={off} aria-label={`Ignorar: ${name}`} onClick={() => void ignore(i)}>Ignorar</Button>
           </>
         ) : rec ? (
           <>
@@ -309,7 +357,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
             <Button disabled={off} aria-label={`Ignorar: ${name}`} onClick={() => void ignore(i)}>Ignorar</Button>
           </div>
         )}
-        {notes[i.id] && <p className="nm-pend-note" role="alert">{notes[i.id]}</p>}
+        {notes[i.id] && <p className="nm-pend-note" role="alert" data-foco="aviso" tabIndex={-1}>{notes[i.id]}</p>}
       </li>
     )
   }
