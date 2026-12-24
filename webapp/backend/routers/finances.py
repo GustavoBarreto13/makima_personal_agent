@@ -102,19 +102,34 @@ from agents.nami.tools_loans import (
     get_loan_balance,            # Saldo devedor atual de um empréstimo
     delete_loan,                 # Soft delete de empréstimo — marca deleted=TRUE
     update_loan,                 # Edita nome/notas/status/parcelas_pagas — spec 046
-    register_loan_payment,       # Registra parcela paga + lança despesa — spec 046
+    register_loan_payment,       # Registra parcela paga + lança despesa — spec 046 / 092
+    undo_loan_payment,           # Desfaz pagamento de parcela de empréstimo — spec 092
     simulate_early_payoff,       # Simulador: quitação antecipada — spec 046
     simulate_amortization,       # Simulador: amortização extraordinária — spec 046
     simulate_accelerated_payment, # Simulador: parcela acelerada — spec 046
-    compare_payoff_priority,     # Prioridade de quitação (avalanche, com cartões) — spec 046
+    compare_payoff_priority,     # Prioridade de quitação (avalanche/bola de neve) — spec 046 / 092
 )
 
-# Empréstimos pessoa-a-pessoa (spec 046) — mesma camada de lógica usada pelo Telegram
+# Minhas dívidas e plano de quitação (spec 092, US 10)
+from agents.nami.tools_debts import (
+    get_debts_overview,
+    simulate_debt_plan,
+    save_debt_plan,
+    set_debt_plan_month_mode,
+    pay_debt_plan_part,
+    compare_renegotiation_offer,
+    what_to_pay_first,
+    create_invoice_installment_plan,
+    undo_debt_action,
+)
+
+# Empréstimos pessoa-a-pessoa (spec 046 / 092) — mesma camada de lógica usada pelo Telegram
 from agents.nami.tools_personal_loans import (
     list_personal_loans,
     create_personal_loan,
     update_personal_loan,
     register_personal_loan_payment,
+    resolve_personal_loan,
     delete_personal_loan,
 )
 
@@ -295,6 +310,7 @@ class RegisterLoanBody(BaseModel):
     valor_parcela: float = 0.0   # Valor da parcela atual
     data_inicio: str = ""        # Data da 1ª parcela (vazio = hoje)
     conta: str = ""              # Conta de débito das parcelas
+    desconto_folha: bool = False  # True = descontado direto no salário (FR-050)
 
 
 class UpdateLoanBody(BaseModel):
@@ -306,8 +322,64 @@ class UpdateLoanBody(BaseModel):
 
 
 class RegisterLoanPaymentBody(BaseModel):
-    """Corpo da requisição para registrar parcela paga de um empréstimo (spec 046)."""
-    data: str = ""    # Data do pagamento YYYY-MM-DD (vazio = hoje)
+    """Corpo da requisição para registrar parcela paga de um empréstimo (spec 046 / 092)."""
+    data: str = ""                # Data do pagamento YYYY-MM-DD (vazio = hoje)
+    valor: Optional[float] = None  # Valor real pago (opcional; padrão = parcela do contrato)
+
+
+class UndoLoanPaymentBody(BaseModel):
+    """Qual pagamento de parcela de empréstimo desfazer (spec 092, FR-077)."""
+    transaction_id: str = ""
+    undo_token: str = ""
+
+
+class InvoiceInstallmentPlanBody(BaseModel):
+    """Corpo da requisição para registrar o parcelamento de uma fatura (spec 092, FR-054)."""
+    num_parcelas: int = Field(ge=2, le=60)
+    valor_parcela: float = Field(gt=0)
+    taxa_juros_mensal: Optional[float] = None
+    first_due: str = ""
+
+
+class SaveDebtPlanBody(BaseModel):
+    """Corpo da requisição para salvar/atualizar o plano de quitação de dívidas (spec 092, US 10)."""
+    ritmo: str = "equilibrado"
+    ordem: str = "mais_cara"
+    extra_mensal: Optional[float] = None
+    folga_mensal: Optional[float] = None
+    gasto_dia_a_dia: Optional[float] = None
+    origem_nota: Optional[str] = None
+    marcar_origem_perguntada: bool = False
+
+
+class DebtPlanMonthModeBody(BaseModel):
+    """Corpo da requisição para alternar um mês entre 'minimo' e 'normal' (US 10, cenário 13)."""
+    modo: str = "minimo"
+    month: str = ""
+
+
+class PayDebtPlanBody(BaseModel):
+    """Corpo da requisição para registrar o pagamento da parte do mês de uma dívida (FR-071/SC-016)."""
+    tipo: str  # "cartao" | "emprestimo" | "emprestimo_extra" | "pessoa"
+    debt_id: str
+    valor: Optional[float] = None
+    data: str = ""
+    from_account: str = ""
+    lanca_despesa: bool = False
+
+
+class CompareRenegotiationBody(BaseModel):
+    """Corpo da requisição para comparar uma proposta de renegociação com o plano atual (FR-070)."""
+    proposta_parcelas: int = Field(ge=1, le=240)
+    proposta_valor_parcela: float = Field(gt=0)
+    debt_ids: Optional[list[str]] = None
+    saldo_alvo: Optional[float] = None
+    taxa_atual_mensal: Optional[float] = None
+
+
+class DebtUndoBody(BaseModel):
+    """Token de Desfazer de qualquer ação de Minhas dívidas (FR-077)."""
+    undo_token: str
 
 
 class SimulateAmortizationBody(BaseModel):
@@ -388,12 +460,14 @@ class InboxAcceptBody(BaseModel):
 
     `force_ids`: o dono disse "é outro" (ou "estorno comum"). `recurrence_ids`: {pendência: recorrência} do "é esse".
     `installment_refund_ids`: {pendência: grupo de parcelas} do "é o estorno desta compra".
+    `loan_ids`: {pendência: empréstimo} do "é a parcela deste empréstimo" (FR-051).
     Um id pode vir em `force_ids` junto com um dos mapas quando havia duplicidade e ligação ao mesmo tempo.
     """
     ids: list[str] = Field(default=[], max_length=MAX_IDS)
     force_ids: list[str] = Field(default=[], max_length=MAX_IDS)
     recurrence_ids: dict[str, str] = Field(default={}, max_length=MAX_IDS)
     installment_refund_ids: dict[str, str] = Field(default={}, max_length=MAX_IDS)
+    loan_ids: dict[str, str] = Field(default={}, max_length=MAX_IDS)
 
 
 class InboxPatchBody(BaseModel):
@@ -601,7 +675,9 @@ def inbox_patch_endpoint(item_id: str, body: InboxPatchBody, user: dict = Depend
 @router.post("/inbox/accept")
 def inbox_accept_endpoint(body: InboxAcceptBody, user: dict = Depends(require_user)) -> dict:
     """Confirmar pendências ("Tá certo"): cada uma vira um lançamento; repetir não duplica."""
-    return _check_result(accept_inbox(body.ids, body.force_ids, body.recurrence_ids, body.installment_refund_ids))
+    return _check_result(
+        accept_inbox(body.ids, body.force_ids, body.recurrence_ids, body.installment_refund_ids, body.loan_ids)
+    )
 
 
 @router.post("/inbox/ignore")
@@ -1325,8 +1401,26 @@ def card_invoices_endpoint(
     months: int = Query(default=3, ge=0, le=12, description="Faturas futuras além da atual"),
     user: dict = Depends(require_user),
 ) -> dict:
-    """Faturas do cartão: atual, anteriores em aberto e próximas já comprometidas (spec 071)."""
+    """Faturas do cartão: atual, anteriores em aberto e próximas já comprometidas (spec 071 / 092)."""
     return _check_result(get_card_invoices(card_id, months))
+
+
+@router.post("/cards/{card_id}/invoices/{invoice_id}/installment-plan", status_code=201)
+def create_invoice_installment_plan_endpoint(
+    card_id: str,
+    invoice_id: str,
+    body: InvoiceInstallmentPlanBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Registrar que uma fatura do cartão foi parcelada (spec 092, FR-054, com Desfazer)."""
+    return _check_result(create_invoice_installment_plan(
+        card_id=card_id,
+        invoice_id=invoice_id,
+        num_parcelas=body.num_parcelas,
+        valor_parcela=body.valor_parcela,
+        taxa_juros_mensal=body.taxa_juros_mensal,
+        first_due=body.first_due,
+    ))
 
 
 @router.get("/cards/{card_id}/installments")
@@ -1412,6 +1506,7 @@ def register_loan_endpoint(
         valor_parcela=body.valor_parcela,
         primeiro_vencimento=body.data_inicio,
         conta=body.conta,
+        desconto_folha=body.desconto_folha,
     )
     return _check_result(result)
 
@@ -1475,40 +1570,150 @@ def register_loan_payment_endpoint(
     user: dict = Depends(require_user),
 ) -> dict:
     """Registrar o pagamento da parcela do mês — avança o contador, recalcula o
-    saldo devedor e lança a despesa correspondente (spec 046, US3).
+    saldo devedor, lança a despesa ligada e devolve undo_token (spec 046 / 092).
 
     Args:
         loan_id: ID único do empréstimo.
-        body: Data do pagamento (vazio = hoje).
+        body: Data e valor opcional do pagamento.
         user: Dados do usuário autenticado.
 
     Returns:
-        Dicionário com "status": "ok", parcelas pagas/restantes e saldo restante.
+        Dicionário com "status": "ok", parcelas pagas/restantes, saldo restante e undo_token.
 
     Raises:
-        HTTPException: 400 se o empréstimo não for encontrado, estiver quitado, ou inativo.
+        HTTPException: 400/404/409 se o empréstimo não for encontrado, estiver quitado ou inativo.
         HTTPException: 401 se o usuário não estiver autenticado.
     """
-    return _check_result(register_loan_payment(loan_id=loan_id, data=body.data))
+    return _check_result(register_loan_payment(loan_id=loan_id, data=body.data, valor=body.valor))
+
+
+@router.post("/loans/{loan_id}/payment/undo")
+def undo_loan_payment_endpoint(
+    loan_id: str,
+    body: UndoLoanPaymentBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Desfazer um pagamento de parcela de empréstimo (idempotente — spec 092, FR-077)."""
+    return _check_result(undo_loan_payment(
+        loan_id=loan_id,
+        transaction_id=body.transaction_id,
+        undo_token=body.undo_token,
+    ))
 
 
 @router.get("/loans/priority")
-def loan_payoff_priority(user: dict = Depends(require_user)) -> dict:
-    """Prioridade de quitação — Método Avalanche (empréstimos + cartões com dívida).
+def loan_payoff_priority(
+    strategy: str = Query(default="avalanche", description="Ordem: 'avalanche'/'mais_cara' ou 'snowball'/'menor_primeiro'"),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Prioridade de quitação — mais cara primeiro (padrão) ou menor primeiro (spec 046 / 092)."""
+    return _check_result(compare_payoff_priority(strategy=strategy))
 
-    Ordena da maior para a menor taxa de juros mensal — atacar a mais cara
-    primeiro minimiza o custo total de juros (spec 046, US2).
 
-    Args:
-        user: Dados do usuário autenticado.
+# ═════════════════════════════════════════════════════════════════════════════
+# ENDPOINTS — MINHAS DÍVIDAS E PLANO DE QUITAÇÃO (/debts) — spec 092, US 10
+# ═════════════════════════════════════════════════════════════════════════════
 
-    Returns:
-        Dicionário com "status": "ok", lista "priority" ordenada e "recomendacao".
+@router.get("/debts")
+def debts_overview_endpoint(user: dict = Depends(require_user)) -> dict:
+    """Visão única Minhas dívidas: cartões, empréstimos, pessoas, totais e término (FR-052)."""
+    return _check_result(get_debts_overview())
 
-    Raises:
-        HTTPException: 401 se o usuário não estiver autenticado.
-    """
-    return _check_result(compare_payoff_priority())
+
+@router.get("/debts/plan")
+def debts_plan_get_endpoint(
+    ordem: str = Query(default="", description="Ordem: 'mais_cara' ou 'menor_primeiro'"),
+    gasto_dia_a_dia: Optional[float] = Query(default=None, ge=0),
+    folga: Optional[float] = Query(default=None, ge=0),
+    renda: Optional[float] = Query(default=None, ge=0),
+    contas_fixas: Optional[float] = Query(default=None, ge=0),
+    extra_mensal: Optional[float] = Query(default=None, ge=0),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Simular os 3 ritmos (Leve, Equilibrado, Rápido) e comparar as duas ordens (FR-056/067/068)."""
+    return _check_result(simulate_debt_plan(
+        ordem=ordem,
+        gasto_dia_a_dia=gasto_dia_a_dia,
+        folga=folga,
+        renda=renda,
+        contas_fixas=contas_fixas,
+        extra_mensal=extra_mensal,
+    ))
+
+
+@router.post("/debts/plan")
+def debts_plan_save_endpoint(
+    body: SaveDebtPlanBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Salvar ou atualizar o plano de dívidas, congelando os cartões (FR-071, com Desfazer)."""
+    return _check_result(save_debt_plan(
+        ritmo=body.ritmo,
+        ordem=body.ordem,
+        extra_mensal=body.extra_mensal,
+        folga_mensal=body.folga_mensal,
+        gasto_dia_a_dia=body.gasto_dia_a_dia,
+        origem_nota=body.origem_nota,
+        marcar_origem_perguntada=body.marcar_origem_perguntada,
+    ))
+
+
+@router.post("/debts/plan/month-mode")
+def debts_plan_month_mode_endpoint(
+    body: DebtPlanMonthModeBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Alternar o mês entre 'Este mês só o mínimo' e o ritmo normal, sem culpa (US 10, cenário 13)."""
+    return _check_result(set_debt_plan_month_mode(modo=body.modo, month=body.month))
+
+
+@router.post("/debts/plan/pay", status_code=201)
+def debts_plan_pay_endpoint(
+    body: PayDebtPlanBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Registrar pagamento da parte do mês de uma dívida (delta R$ 0 no livre, com Desfazer)."""
+    return _check_result(pay_debt_plan_part(
+        tipo=body.tipo,
+        debt_id=body.debt_id,
+        valor=body.valor,
+        data=body.data,
+        from_account=body.from_account,
+        lanca_despesa=body.lanca_despesa,
+    ))
+
+
+@router.post("/debts/renegotiation/compare")
+def debts_renegotiation_compare_endpoint(
+    body: CompareRenegotiationBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Comparar proposta de renegociação do banco com o plano atual (FR-070, cenário 11)."""
+    return _check_result(compare_renegotiation_offer(
+        proposta_parcelas=body.proposta_parcelas,
+        proposta_valor_parcela=body.proposta_valor_parcela,
+        debt_ids=body.debt_ids,
+        saldo_alvo=body.saldo_alvo,
+        taxa_atual_mensal=body.taxa_atual_mensal,
+    ))
+
+
+@router.get("/debts/pay-first")
+def debts_pay_first_endpoint(
+    valor_disponivel: Optional[float] = Query(default=None, ge=0),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Ordenar o que pagar primeiro em mês apertado pelo custo de atrasar (FR-058, cenário 8)."""
+    return _check_result(what_to_pay_first(valor_disponivel=valor_disponivel))
+
+
+@router.post("/debts/undo")
+def debts_undo_endpoint(
+    body: DebtUndoBody,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Desfazer qualquer ação gravada em Minhas dívidas (idempotente — FR-077)."""
+    return _check_result(undo_debt_action(body.undo_token))
 
 
 @router.post("/loans/{loan_id}/simulate/payoff")
@@ -2297,44 +2502,52 @@ async def upload_icon(
 # a mesma camada de lógica agora atende webapp e Telegram.
 
 class CreatePersonalLoanBody(BaseModel):
-    """Corpo da requisição para registrar empréstimo informal entre pessoas."""
-    direction: str          # "lent" (emprestei) | "borrowed" (peguei emprestado)
-    person_name: str        # Nome da pessoa envolvida
-    total_amount: float     # Valor total do empréstimo
-    installments: int = 1   # Número de parcelas (1 = sem parcelamento)
-    paid_installments: int = 0  # Quantas parcelas já foram quitadas
-    next_due_day: Optional[int] = None  # Dia do mês de vencimento (1-28)
-    note: str = ""          # Observação livre
+    """Corpo da requisição para registrar empréstimo informal entre pessoas (spec 046 / 092)."""
+    direction: str                          # "lent" (emprestei) | "borrowed" (peguei emprestado)
+    person_name: str                        # Nome da pessoa envolvida
+    total_amount: float                     # Valor total do empréstimo
+    installments: int = 1                   # Número de parcelas (1 = sem parcelamento)
+    paid_installments: int = 0              # Quantas parcelas já foram quitadas
+    next_due_day: Optional[int] = None      # Dia do mês de vencimento (1-28)
+    due_date: Optional[str] = None          # Data de vencimento YYYY-MM-DD (FR-055)
+    monthly_amount: Optional[float] = None  # Valor mensal combinado (FR-055)
+    note: str = ""                          # Observação livre
 
 
 class UpdatePersonalLoanBody(BaseModel):
-    """Corpo da requisição para editar um empréstimo pessoa-a-pessoa (spec 046)."""
+    """Corpo da requisição para editar um empréstimo pessoa-a-pessoa (spec 046 / 092)."""
     person_name: str = ""
     total_amount: Optional[float] = None
     installments: Optional[int] = None
     paid_installments: Optional[int] = None
     next_due_day: Optional[int] = None
+    due_date: Optional[str] = None
+    monthly_amount: Optional[float] = None
+    clear_schedule: bool = False
     note: str = ""
+
+
+class RegisterPersonalLoanPaymentBody(BaseModel):
+    """Corpo opcional para pagar parcela/parte de dívida com pessoa (spec 092)."""
+    valor: Optional[float] = None
+    data: str = ""
+    lanca_despesa: bool = False
+    conta: str = ""
+
+
+class ResolvePersonalLoanBody(BaseModel):
+    """Marcar dívida com pessoa como perdoada ou acertada por fora (sem lançar gasto)."""
+    motivo: str = ""
 
 
 @router.get("/personal-loans")
 def list_personal_loans_endpoint(
     direction: str = Query(default="", description="Filtro opcional: 'lent' ou 'borrowed'"),
+    include_resolved: bool = Query(default=False, description="Incluir quitados e resolvidos"),
     user: dict = Depends(require_user),
 ) -> dict:
-    """Listar empréstimos pessoa-a-pessoa não deletados.
-
-    Args:
-        direction: Filtro opcional por direção — vazio traz os dois.
-        user: Dados do usuário autenticado.
-
-    Returns:
-        Dicionário com lista "loans".
-
-    Raises:
-        HTTPException: 401 se o usuário não estiver autenticado.
-    """
-    result = _check_result(list_personal_loans(direction=direction))
+    """Listar empréstimos pessoa-a-pessoa não deletados."""
+    result = _check_result(list_personal_loans(direction=direction, include_resolved=include_resolved))
     return {"loans": result["loans"]}
 
 
@@ -2343,24 +2556,12 @@ def create_personal_loan_endpoint(
     body: CreatePersonalLoanBody,
     user: dict = Depends(require_user),
 ) -> dict:
-    """Registrar um novo empréstimo pessoa-a-pessoa.
-
-    Args:
-        body: Dados do empréstimo (direction, person_name e total_amount são obrigatórios).
-        user: Dados do usuário autenticado.
-
-    Returns:
-        Dicionário com "status": "ok" e o id do registro criado.
-
-    Raises:
-        HTTPException: 400 se direction não for "lent" ou "borrowed".
-        HTTPException: 401 se o usuário não estiver autenticado.
-    """
+    """Registrar um novo empréstimo pessoa-a-pessoa (FR-055)."""
     return _check_result(create_personal_loan(
         direction=body.direction, person_name=body.person_name,
         total_amount=body.total_amount, installments=body.installments,
         paid_installments=body.paid_installments, next_due_day=body.next_due_day,
-        note=body.note,
+        due_date=body.due_date, monthly_amount=body.monthly_amount, note=body.note,
     ))
 
 
@@ -2370,46 +2571,37 @@ def update_personal_loan_endpoint(
     body: UpdatePersonalLoanBody,
     user: dict = Depends(require_user),
 ) -> dict:
-    """Editar campos de um empréstimo pessoa-a-pessoa (spec 046).
-
-    Args:
-        loan_id: ID único do empréstimo.
-        body: Campos a atualizar (todos opcionais).
-        user: Dados do usuário autenticado.
-
-    Returns:
-        Dicionário com "status": "ok".
-
-    Raises:
-        HTTPException: 400 se o empréstimo não for encontrado.
-        HTTPException: 401 se o usuário não estiver autenticado.
-    """
+    """Editar campos de um empréstimo pessoa-a-pessoa (spec 046 / 092)."""
     return _check_result(update_personal_loan(
         id=loan_id, person_name=body.person_name, total_amount=body.total_amount,
         installments=body.installments, paid_installments=body.paid_installments,
-        next_due_day=body.next_due_day, note=body.note,
+        next_due_day=body.next_due_day, due_date=body.due_date,
+        monthly_amount=body.monthly_amount, clear_schedule=body.clear_schedule, note=body.note,
     ))
 
 
 @router.post("/personal-loans/{loan_id}/payment", status_code=201)
 def register_personal_loan_payment_endpoint(
     loan_id: str,
+    body: Optional[RegisterPersonalLoanPaymentBody] = None,
     user: dict = Depends(require_user),
 ) -> dict:
-    """Registrar que uma parcela do empréstimo p2p foi paga — avança o contador (spec 046, US4).
+    """Registrar pagamento de parcela/parte do empréstimo p2p (spec 046 / 092, com Desfazer)."""
+    b = body or RegisterPersonalLoanPaymentBody()
+    return _check_result(register_personal_loan_payment(
+        id=loan_id, valor=b.valor, data=b.data, lanca_despesa=b.lanca_despesa, conta=b.conta,
+    ))
 
-    Args:
-        loan_id: ID único do empréstimo.
-        user: Dados do usuário autenticado.
 
-    Returns:
-        Dicionário com "status": "ok" e o progresso atualizado.
-
-    Raises:
-        HTTPException: 400 se o empréstimo não for encontrado ou já estiver quitado.
-        HTTPException: 401 se o usuário não estiver autenticado.
-    """
-    return _check_result(register_personal_loan_payment(id=loan_id))
+@router.post("/personal-loans/{loan_id}/resolve", status_code=200)
+def resolve_personal_loan_endpoint(
+    loan_id: str,
+    body: Optional[ResolvePersonalLoanBody] = None,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Marcar dívida com pessoa como resolvida/perdoada sem lançar gasto (com Desfazer)."""
+    b = body or ResolvePersonalLoanBody()
+    return _check_result(resolve_personal_loan(id=loan_id, motivo=b.motivo))
 
 
 @router.delete("/personal-loans/{loan_id}", status_code=200)

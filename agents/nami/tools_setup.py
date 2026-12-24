@@ -64,21 +64,40 @@ def plan_state() -> dict:
     """Ler de uma vez o que o plano do mês precisa saber além dos lançamentos
 
     Returns:
-        ``{tracking_since (date ou None), needs_setup, loans_fora_do_livre, inbox_count}``.
+        ``{tracking_since (date ou None), needs_setup, loans_fora_do_livre, inbox_count, has_debts}``.
     """
     ensure_schema()
     try:
         with cursor_dict() as cur:
             cur.execute("SELECT * FROM nami_settings WHERE id = 1")
             settings = cur.fetchone()
-            cur.execute("SELECT EXISTS (SELECT 1 FROM loans WHERE status = 'ativo' AND COALESCE(deleted, FALSE) = FALSE) AS loans, "
-                        "(SELECT COUNT(*) FROM nami_inbox WHERE status = 'pending') AS pendentes")
+            cur.execute(
+                """SELECT (
+                              EXISTS (SELECT 1 FROM loans WHERE status = 'ativo' AND COALESCE(deleted, FALSE) = FALSE)
+                           OR EXISTS (SELECT 1 FROM personal_loans WHERE deleted = FALSE AND direction = 'borrowed' AND COALESCE(status, 'ativo') = 'ativo')
+                           OR EXISTS (SELECT 1 FROM nami_debt_plan WHERE id = 1 AND ativo = TRUE)
+                           OR EXISTS (SELECT 1 FROM credit_cards WHERE status = 'ativo')
+                          ) AS has_debts,
+                          (SELECT COUNT(*) FROM nami_inbox WHERE status = 'pending') AS pendentes"""
+            )
             extra = cur.fetchone()
-            return {"tracking_since": settings["tracking_since"], "needs_setup": _falta_comecar(cur, settings),
-                    "loans_fora_do_livre": extra["loans"], "inbox_count": extra["pendentes"]}
+            # FR-050 entregue: parcelas de empréstimo agora entram no "livre" (encerra o aviso da FR-075).
+            return {
+                "tracking_since": settings["tracking_since"],
+                "needs_setup": _falta_comecar(cur, settings),
+                "loans_fora_do_livre": False,
+                "inbox_count": extra["pendentes"],
+                "has_debts": bool(extra["has_debts"]),
+            }
     except psycopg2.errors.UndefinedTable:
         # As tabelas novas ainda não existem, então não há pendência nem recomeço: é a verdade, não um chute.
-        return {"tracking_since": None, "needs_setup": False, "loans_fora_do_livre": False, "inbox_count": 0}
+        return {
+            "tracking_since": None,
+            "needs_setup": False,
+            "loans_fora_do_livre": False,
+            "inbox_count": 0,
+            "has_debts": False,
+        }
 
 
 @com_banco

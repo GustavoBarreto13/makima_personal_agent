@@ -50,6 +50,8 @@ def compute_plan(
     inbox: float = 0.0,
     estorno: float = 0.0,
     reservado_metas_semana: float = 0.0,
+    dividas_plano: float = 0.0,
+    desconto_folha: float = 0.0,
 ) -> dict:
     """Aritmética do plano do mês — função pura, sem banco.
 
@@ -58,11 +60,13 @@ def compute_plan(
         renda_pendente: entradas recorrentes (ou agendadas) que ainda vão cair.
         gasto: despesas já realizadas no mês.
         agendado: despesas com data futura dentro do mês (parcelas).
-        pendente: contas fixas/assinaturas ainda não pagas.
+        pendente: contas fixas/assinaturas e parcelas de empréstimo/pessoa ainda não pagas.
         dias_restantes: dias do mês que faltam, contando hoje (0 fora do mês corrente).
         inbox: gastos que chegaram do banco e ainda não foram conferidos.
         estorno: estornos confirmados no cartão no mês (voltam para o livre sem virar renda).
         reservado_metas_semana: valor semanal reservado para metas (0.0 enquanto metas não entram).
+        dividas_plano: parte do mês reservada pelo plano de dívidas (cartão congelado e extras).
+        desconto_folha: parcelas de empréstimo descontadas direto em folha (reduzem a renda).
 
     Returns:
         Dicionário com ``renda_total``, ``a_sair``, ``livre`` (pode ser negativo),
@@ -72,15 +76,18 @@ def compute_plan(
         reservado_metas_semana, 0)``, fechando com ``livre_por_dia``; no mês estourado, ``livre < 0``,
         devolve o próprio ``livre`` inteiro do mês sem dividir).
     """
-    # Renda total do mês = o que já entrou + o que ainda vai entrar (estorno nunca entra aqui).
-    renda_total = round(renda_recebida + renda_pendente, 2) + 0.0
-    # "A sair" = o que já tem data marcada (parcelas) + contas fixas ainda não pagas + o que falta conferir.
-    a_sair = round(agendado + pendente + inbox, 2) + 0.0
+    # Renda total líquida do mês = recebida + pendente − desconto em folha (estorno nunca entra aqui).
+    renda_total = round(max(renda_recebida + renda_pendente - desconto_folha, 0.0), 2) + 0.0
+    # "A sair" = agendado (parcelas) + pendente (contas + empréstimos) + pendências + parte do plano de dívidas.
+    a_sair = round(agendado + pendente + inbox + dividas_plano, 2) + 0.0
     # Estorno devolve dinheiro ao "livre" integralmente, mesmo se a compra veio de outro mês;
     # na barra, o gasto exibido não fica negativo.
     gasto_liquido = round(max(gasto - estorno, 0.0), 2) + 0.0
     # Arredonda e soma 0.0 antes de comparar: evita -0.0 de float virar `estourou = True` quando a sobra é zero.
-    livre = round(renda_recebida + renda_pendente - gasto + estorno - agendado - pendente - inbox, 2) + 0.0
+    livre = round(
+        renda_recebida + renda_pendente - desconto_folha - gasto + estorno - agendado - pendente - inbox - dividas_plano,
+        2,
+    ) + 0.0
 
     if dias_restantes > 0:
         # Semanas inteiras (teto) mantidas no contrato; o valor da semana usa dias reais
@@ -305,15 +312,35 @@ def get_month_plan(month: str = "") -> dict:
             desp, rend = _expected_recurring([s for s in subs["subscriptions"] if s["id"] not in pagas], year, m)
             pendente, renda_pendente = pendente + desp, renda_pendente + rend
 
+        # Empréstimos, dívidas com pessoas agendadas e parte do plano de dívidas do mês (US 10).
+        emprestimos_pendentes = 0.0
+        desconto_folha = 0.0
+        dividas_plano_mes = 0.0
+        tem_divida_atrasada = False
+        tem_parcela_divida_mes = False
+        if estado.get("has_debts"):
+            from agents.nami.tools_debts import debt_plan_month_effect
+
+            efeito_dividas = debt_plan_month_effect(year, m, today, since if estimativa else None, estimativa)
+            emprestimos_pendentes = efeito_dividas["emprestimos_pendentes"]
+            desconto_folha = efeito_dividas["desconto_folha"]
+            dividas_plano_mes = efeito_dividas["dividas_plano_mes"]
+            tem_divida_atrasada = efeito_dividas["tem_divida_atrasada"]
+            tem_parcela_divida_mes = efeito_dividas["tem_parcela_divida_mes"]
+            if efeito_dividas["a_pagar"]:
+                a_pagar = sorted([*a_pagar, *efeito_dividas["a_pagar"]], key=lambda x: (x["due"], x["name"]))
+
         # Conta o dia de hoje (+1); só faz sentido no mês corrente.
         dias_restantes = (end - today).days + 1 if is_current else 0
         inbox = 0.0
         if estado["inbox_count"]:
-            # Uma conta que chegou do banco sai de "a pagar" e passa a pesar como pendência: nunca conta duas vezes.
+            # Uma conta ou parcela de empréstimo que chegou do banco sai de "a pagar" e pesa só na pendência: nunca conta duas vezes.
             efeito = pending_effect(year, m, since if estimativa else None)
             inbox = efeito["inbox"]
             pendente = max(pendente - efeito["pendente"], 0.0)
+            emprestimos_pendentes = max(emprestimos_pendentes - efeito.get("loan_pendente", 0.0), 0.0)
             renda_pendente += efeito["renda"]
+        pendente = round(pendente + emprestimos_pendentes, 2)
         # Metas entram em outro bloco da spec 092; por enquanto a reserva semanal é 0.
         reservado_metas_semana = 0.0
         plan = compute_plan(
@@ -326,6 +353,8 @@ def get_month_plan(month: str = "") -> dict:
             inbox,
             estorno,
             reservado_metas_semana=reservado_metas_semana,
+            dividas_plano=dividas_plano_mes,
+            desconto_folha=desconto_folha,
         )
 
         # Top 5 categorias de gasto já realizado, com a participação de cada uma (%).
@@ -374,6 +403,11 @@ def get_month_plan(month: str = "") -> dict:
             "tracking_since": since.isoformat() if since else None,
             "needs_setup": estado["needs_setup"],
             "loans_fora_do_livre": estado["loans_fora_do_livre"],
+            "emprestimos_pendentes": round(emprestimos_pendentes, 2),
+            "desconto_folha": round(desconto_folha, 2),
+            "dividas_plano_mes": round(dividas_plano_mes, 2),
+            "tem_divida_atrasada": tem_divida_atrasada,
+            "tem_parcela_divida_mes": tem_parcela_divida_mes,
         }
     except psycopg2.Error as exc:
         return sem_banco("get_month_plan", exc)

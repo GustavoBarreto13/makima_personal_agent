@@ -61,8 +61,20 @@ from agents.nami.tools_loans import (
     simulate_accelerated_payment,
     compare_payoff_priority,
     register_loan_payment,
+    undo_loan_payment,
     update_loan,
     delete_loan,
+)
+from agents.nami.tools_debts import (
+    get_debts_overview,
+    simulate_debt_plan,
+    save_debt_plan,
+    set_debt_plan_month_mode,
+    pay_debt_plan_part,
+    compare_renegotiation_offer,
+    what_to_pay_first,
+    create_invoice_installment_plan,
+    undo_debt_action,
 )
 from agents.nami.tools_budgets import (
     set_budget,
@@ -79,6 +91,7 @@ from agents.nami.tools_personal_loans import (
     create_personal_loan,
     update_personal_loan,
     register_personal_loan_payment,
+    resolve_personal_loan,
     delete_personal_loan,
 )
 from agents.nami.tools_shopping import (
@@ -151,8 +164,19 @@ TOOLS = [
     simulate_accelerated_payment,
     compare_payoff_priority,
     register_loan_payment,
+    undo_loan_payment,
     update_loan,
     delete_loan,
+    # Minhas dívidas e plano de quitação (spec 092, US 10)
+    get_debts_overview,
+    simulate_debt_plan,
+    save_debt_plan,
+    set_debt_plan_month_mode,
+    pay_debt_plan_part,
+    compare_renegotiation_offer,
+    what_to_pay_first,
+    create_invoice_installment_plan,
+    undo_debt_action,
     # Orçamento por categoria
     set_budget,
     get_budget_status,
@@ -170,11 +194,12 @@ TOOLS = [
     undo_setup,
     # Score de saúde financeira
     get_financial_health_score,
-    # Empréstimos pessoa-a-pessoa (spec 046)
+    # Empréstimos pessoa-a-pessoa (spec 046 / 092)
     list_personal_loans,
     create_personal_loan,
     update_personal_loan,
     register_personal_loan_payment,
+    resolve_personal_loan,
     delete_personal_loan,
     # Lista de Compras (spec 045)
     create_shopping_list,
