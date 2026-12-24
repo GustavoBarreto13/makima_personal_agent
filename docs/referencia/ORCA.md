@@ -74,6 +74,6 @@ Depois da revisão aprovada e antes de dizer que a entrega acabou:
 
 1. **Mapear:** `./scripts/makima-check docs --since origin/master`.
 2. **Docs do repositório:** só os afetados, curtos e sem duplicar (checklist em "Operação e gotchas" no `AGENTS.md`). `CHANGELOG.md` em `[Unreleased]`.
-3. **Manual no Obsidian:** se mudou algo que o Gustavo vê ou usa, seguir a skill `manual-makima`.
+3. **Manual no Obsidian (`70 Documentação/Makima`):** conferir em toda entrega, seguindo a skill `manual-makima`. Atualizar o que mudou para quem usa e, se mudou o jeito de construir, os bastidores (pasta `09`). Commit e push do cofre só com ok do Gustavo.
 4. **Kaguya:** buscar antes de criar. O que ainda espera teste, decisão ou publicação vai para **Homolog**; só concluir o que não depende de mais nada. Pendências novas em passos pequenos e sem data.
 5. **Contar ao Gustavo:** docs, manual, tarefas e verificações, uma linha cada.
