@@ -1,6 +1,6 @@
 ---
 name: makima-design-system
-description: Use SEMPRE que for criar, migrar, alterar, animar ou revisar uma tela, componente ou estilo em webapp/frontend (pages/<agente>/, src/design/), e antes de usar qualquer ferramenta de design do repo (impeccable, transitions-dev, transitions-polish, design-taste-frontend, stageshow, TextReveal/SplitText). Diz quando usar cada ferramenta, o ponto forte de cada uma e a ordem. Aplica o Design System Makima (tokens --ds-*, AppShell, Hero, useCollection, QuickCapture, StatsPage, DetailPage, Stars 0-5 com meia estrela), pergunta a direção de arte da página, roda a auditoria e mantém o manifesto de conformidade. Não usar para backend.
+description: Use SEMPRE que for criar, migrar, alterar, animar ou revisar uma tela, componente ou estilo em webapp/frontend (pages/<agente>/, src/design/), e antes de usar qualquer ferramenta de design do repo (impeccable, transitions-dev, transitions-polish, apple-design, design-taste-frontend, stageshow, TextReveal/SplitText). Diz quando usar cada ferramenta, o ponto forte de cada uma e a ordem. Aplica o Design System Makima (tokens --ds-*, AppShell, Hero, useCollection, QuickCapture, StatsPage, DetailPage, Stars 0-5 com meia estrela), pergunta a direção de arte da página, roda a auditoria e mantém o manifesto de conformidade. Não usar para backend.
 user-invocable: true
 disable-model-invocation: false
 ---
@@ -20,14 +20,14 @@ arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O pad
 
 | Tarefa | Ferramentas, nesta ordem |
 |---|---|
-| Tela nova de agente / migração de shell | esta skill → `impeccable` (`shape`/`craft`) → Laboratório (3 direções) → código no DS → `transitions-polish` → verificação → antes/depois |
-| Ajuste visual em tela existente | esta skill → `impeccable` (`polish`/`layout`/`clarify`…) → código → `transitions refine` se for tempo/easing → verificação (+ antes/depois se a mudança for relevante) |
+| Tela nova de agente / migração de shell | esta skill → `impeccable` (`shape`/`craft`) → Laboratório (3 direções) → código no DS → `transitions-polish` → verificação → `apple-design` (revisão) → antes/depois |
+| Ajuste visual em tela existente | esta skill → `impeccable` (`polish`/`layout`/`clarify`…) → código → `transitions refine` se for tempo/easing → verificação (+ `apple-design` e antes/depois se a mudança for relevante) |
 | Animar algo, ou "o movimento está estranho" | `transitions-dev` (`transitions review`, depois `transitions apply <receita>`) → adaptar para `--ds-*` / `motion.css` → `transitions-polish` |
 | Componente ou padrão novo no `design/` | Laboratório (3 direções) → `design/` (`tokens.json`, `ui/`) → rota `/design` → `audit:design` + `npm test` → antes/depois |
 | Título de destaque animado | `TextReveal` do DS (nunca o `SplitText` direto) |
 | Página de apresentação / marketing (fora do app) | `design-taste-frontend` (a página) + `stageshow` (as ilustrações das telas) + look do DS |
 | Ilustração ou demo animada de uma tela da Makima | `stageshow` (kit em `webapp/frontend/src/showcase/`, look do DS, `film.mjs --gate`) |
-| Revisar uma tela pronta | `impeccable` (`critique`/`audit` + `detect`) |
+| Revisar uma tela pronta | `impeccable` (`critique`/`audit` + `detect`) → `apple-design` (segunda opinião) |
 
 ### Cada ferramenta: quando usar · ponto forte · quando NÃO usar
 
@@ -38,6 +38,17 @@ arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O pad
   certo (`shape`, `craft`, `polish`, `layout`, `typeset`, `colorize`, `adapt`, `clarify`, `distill`, `harden`, `animate`,
   `critique`, `audit`, `detect`) e acha problemas de UX, hierarquia e acessibilidade. **Não** decide cor, fonte ou
   componente: isso é do DS.
+- **`apple-design`** — segunda revisão, **depois** do `impeccable`, em tela nova, redesenho ou mudança relevante; também
+  para tirar dúvida de comportamento (folhas, formulários, alertas, desfazer, carregamento). **Ponto forte:** regras do
+  guia da Apple (HIG) citadas por página, revisão por 5 lentes (acessibilidade, convenções, acabamento, interação,
+  texto), achados com gravidade e notas de texto em português do Brasil. **Usar só o modo de revisão.** **Não** usar o
+  modo de construir tela, `assets/apple-style.css`, `references/tokens.md` como fonte de valores, nem os scripts
+  `pull-hig.mjs`, `sync-plugin.mjs` e `evals/`. Como a Makima é app web, valem os princípios e fundamentos, não as
+  convenções de iPhone/Mac. Traduzir cada correção para o DS; descartar o que o contrariar:
+  - cores, fontes, raios, ícones, durações e componentes: só os de `design/` (acento por agente);
+  - o seletor de tema claro/escuro/sistema **fica** (a Apple desaconselha);
+  - os painéis de vidro do "Vidro Líquido" **ficam** (a Apple reserva o vidro para navegação e controles);
+  - atalhos com `Ctrl` (Windows), não `⌘`.
 - **`transitions-dev`** — quando algo precisa animar: dropdown, modal, toast, accordion, abas, check, shake de erro, troca
   de número ou ícone, skeleton, texto. **Ponto forte:** 38 receitas CSS prontas, todas com `prefers-reduced-motion`.
   **Não** colar as classes `.t-*` nem as variáveis `--duration-*`/`--ease-*` dele: adaptar para `.ds-*`, tokens
@@ -68,7 +79,7 @@ arte vêm daqui, e em conflito com o Impeccable **o Design System vence**. O pad
 2. **Decidir:** direção de arte (pergunta única) → 3 direções no Laboratório (se for novo ou redesenho) → stats e facetas.
 3. **Construir:** só componentes e tokens do DS; o que faltar evolui o `design/` primeiro (com Laboratório).
 4. **Mover:** `transitions-dev` para o que precisa animar → `transitions-polish` para o timing.
-5. **Verificar:** `impeccable detect` + `npm run audit:design` + `npm test`; claro/escuro; celular < 640 px.
+5. **Verificar:** `impeccable detect` + `npm run audit:design` + `npm test`; claro/escuro; celular < 640 px. Por último, a revisão da `apple-design`.
 6. **Comparar:** antes/depois em prints (claro e escuro, 1440 e 390 px, modais afetados). Ajuste pequeno (espaço,
    texto, token) dispensa.
 7. **Fechar:** `conformance.json`, `npm run audit:design -- --report` e docs.

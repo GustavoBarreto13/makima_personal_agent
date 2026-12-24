@@ -11,14 +11,15 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
-### Changed
-- **Caderno da Kurisu redesenhado (spec 090):** árvore única de pastas e arquivos (com Busca e Tags) no lugar da coluna de lista, várias notas em abas que guardam cursor, rolagem e histórico, superfície contínua de escrita com novo padrão de entrelinha 1,5 (preferências já gravadas são mantidas), propriedades editáveis acima do texto sem reescrever o YAML, e painel direito com Sumário, Conexões e Kurisu. Desenhos ganham nome editável e abrem também os compactados pelo plugin Excalidraw.
-- **`makima-check affected`** confere os tipos (`tsc -b`) quando há TypeScript alterado.
+## [0.82.0] - 2026-12-23
 
 ### Added
 - **Nami sem esforço, primeira parte (spec 092):** o aviso de compra do Nubank vira pendência em "Pra conferir" (nada é lançado sem "Tá certo"); começo em 3 passos; "Recomeçar de hoje"; Início com próximo vencimento e Desfazer por 10 min. `/api/hooks/banco` passa a ser lido pela própria Nami, sem passar pelo Hermes.
 - **Nami, aviso de compra no celular (spec 092):** notificação com "Tá certo", "Ignorar" e "Desfazer" (pede a versão nova do app); a rota `banco` do Hermes saiu do repositório.
 - **Desfazer na organização do Caderno (spec 090):** criar, renomear, mover, fixar, lixeira, pastas, ordem, espaço, linkar, aceitar IA, restaurar versão, ligar a item e editar propriedade continuam desfazíveis depois de recarregar (30 dias). Tabelas novas `kurisu_undo`/`kurisu_undo_texts` (schema v13, sem migração de dados).
+
+### Changed
+- **Caderno da Kurisu redesenhado (spec 090):** árvore única de pastas e arquivos (com Busca e Tags) no lugar da coluna de lista, várias notas em abas que guardam cursor, rolagem e histórico, superfície contínua de escrita com novo padrão de entrelinha 1,5 (preferências já gravadas são mantidas), propriedades editáveis acima do texto sem reescrever o YAML, e painel direito com Sumário, Conexões e Kurisu. Desenhos ganham nome editável e abrem também os compactados pelo plugin Excalidraw.
 
 ### Fixed
 - **Nami, estorno (spec 092):** estorno confirmado no cartão volta para o "livre". Se for de uma compra parcelada, a Nami pergunta e, com "É essa", cancela as parcelas que faltam e devolve só o já cobrado, com Desfazer.
@@ -30,60 +31,134 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Caderno — mover pasta:** a nota que citava várias notas da pasta pelo caminho agora tem todos os links atualizados (antes, só o primeiro); mover e desfazer pastas grandes ficou cerca de 10 vezes mais rápido. O grafo de uma tag inclui as subtags.
 - **Caderno — integridade:** envio atrasado de texto ou desenho antigo vira cópia em vez de sobrescrever; imagem de desenho que não subiu não se perde; corrigidas falhas na edição de frontmatter.
 
-### Changed
-- **Flashcards — uma tela só de cards, no modelo do navegador do Anki:** "Cards" do baralho e "Buscar cards" viram a mesma tela, com filtros em árvore, tabela de colunas à escolha, card aberto ao lado em tela larga, termos `card:` e `note:` e **Mover → Novo subbaralho** com Desfazer. Reimportar com "Atualizar" recupera a data de criação original do Anki. Substitui a lista por baralho citada abaixo.
-- **Rotas limpas por nome do agente:** `/nami`, `/kaguya`, `/frieren`, `/akane`, `/marin`, `/mai`, `/komi`, `/violet`, `/yato`, `/kurisu`, `/futaba`, `/maomao` e `/avisos`, sem `#hash`, via `useShellRoute`. Mai e Yato ganharam URLs reais; rotas e `#hash` antigos redirecionam sozinhos e `makima://` vira barra limpa.
-- **Domínio `makima.gusstavo42-labs.com`:** passa a ser o endereço oficial (OAuth, `WEBAPP_PUBLIC_URL`, `.env.android`); o host anterior segue ativo só para APKs já instalados durante a migração.
+
+## [0.81.0] - 2026-12-22
 
 ### Added
 - **Flashcards — tela inicial clara e cards por baralho:** o topo diz quantos cards há para hoje, com um botão Revisar; nova lista de cards de cada baralho com interruptor Ativo, filtro, busca e ações em lote (Shift + clique, Ctrl+A, segurar no celular), tudo com um só Desfazer; ações do card explicadas em uma frase; o card volta a inclinar com o mouse sobre o texto.
+
+### Changed
+- **Flashcards — uma tela só de cards, no modelo do navegador do Anki:** "Cards" do baralho e "Buscar cards" viram a mesma tela, com filtros em árvore, tabela de colunas à escolha, card aberto ao lado em tela larga, termos `card:` e `note:` e **Mover → Novo subbaralho** com Desfazer. Reimportar com "Atualizar" recupera a data de criação original do Anki. Substitui a lista por baralho citada acima.
+- **`makima-check affected`** é o gate novo de desenvolvimento: roda os guardrails e só os testes afetados pelo diff, e confere os tipos (`tsc -b`) quando há TypeScript alterado.
+
+
+## [0.80.0] - 2026-12-22
+
+### Added
 - **Violet — carta para mim no futuro:** no compositor, "Pra mim no futuro" (1 mês, 6 meses, 1 ano ou outra data). Lacrada, o texto fica escondido até o dia; às 08:00 desse dia chega um aviso sem o texto, com link para a carta. Dá para abrir antes (com confirmação), desfazer o lacre por 10 minutos e desfazer o apagar de qualquer carta (tools `unseal_letter`/`restore_letter`).
+
+
+## [0.79.0] - 2026-12-22
+
+### Added
+- **Flashcards da Kurisu (spec 089), no lugar do Anki:** tela `/kurisu/cards` com FSRS-6, importação de `.apkg`, áudio TTS, editor com imagem, áudio e oclusão, modelos e opções de baralho, baralhos filtrados e estudo personalizado, estatísticas, exportação, revisão offline, pontes com Caderno, Tutor, Kaguya e base de conhecimento, e melhoria de cards pela Kurisu só com aprovação.
+
+
+## [0.78.0] - 2026-12-21
+
+### Added
 - **Login preserva o destino:** `GET /auth/login?next=/caminho` volta à tela pedida depois do OAuth; o `next` é sanitizado (só caminhos internos) contra open redirect.
+
+### Changed
+- **Rotas limpas por nome do agente:** `/nami`, `/kaguya`, `/frieren`, `/akane`, `/marin`, `/mai`, `/komi`, `/violet`, `/yato`, `/kurisu`, `/futaba`, `/maomao` e `/avisos`, sem `#hash`, via `useShellRoute`. Mai e Yato ganharam URLs reais; rotas e `#hash` antigos redirecionam sozinhos e `makima://` vira barra limpa.
+- **Domínio `makima.gusstavo42-labs.com`:** passa a ser o endereço oficial (OAuth, `WEBAPP_PUBLIC_URL`, `.env.android`); o host anterior segue ativo só para APKs já instalados durante a migração.
+- **WhatsApp:** ganhou acesso SSH à VPS, a Lucy saiu desse canal e o streaming foi desligado para o negrito sair sem asteriscos.
+- **Maomao — telas refeitas:** planejador semanal, diário de 14 dias, freezer e padrões; tirar ou remover refeições, lanches, sintomas e peso agora pode ser desfeito com Ctrl+Z.
+- **Futaba — tela Início** redesenhada, com destaque, estatísticas e painéis.
+
+
+## [0.77.0] - 2026-12-20
+
+### Added
+- **Maomao — nutrição e cuidado alimentar (spec 084):** agente e tela novos em `/maomao`, pensados para Crohn e subalimentação, sem meta, sequência nem culpa: refeições (também por foto), sintomas, suplementos, hidratação e peso; receitas, freezer com baixa automática, Modo Cozinha e lista de compras enviada à Nami; experimentos semanais na Kaguya, apoio "tá difícil comer agora", padrões e relatório de consulta. Tabelas `maomao_*` (`python -m scripts.migrate_maomao`).
 - **Kaguya** ganhou um formulário compartilhado para criar e editar tarefas, com descrição expansível, destino no Kanban, subtarefas editáveis, locais e vários lembretes. Aplique `agents/kaguya/schema_tasks_pg.sql` antes de atualizar os serviços.
+
+
+## [0.76.0] - 2026-12-19
+
+### Added
 - **Futaba — metadados:** a busca no IGDB limpa ®, ™, etiquetas de plataforma e "EA SPORTS" do nome da loja e só aceita título idêntico ou muito parecido; `scripts/futaba_backfill_metadata.py` (dry-run por padrão) preencheu os jogos sem IGDB. O tempo para zerar agora vem do IGDB (`game_time_to_beats`), porque o HowLongToBeat passou a exigir um desafio anti-robô; o script também preenche esse tempo.
 - **Futaba — ficha editável (pente fino):** status em 1 toque com Desfazer, nota por estrelas direto na ficha, resenha e anotações editáveis na própria página (Caderno da Kurisu), menu ⋯ com "Capa e fundo" (enviar foto reduzida no navegador, colar endereço ou remover), "Trocar jogo" (religa ao título certo do IGDB sem tocar em nota/sessões/texto) e datas de início/fim editáveis. Fotos ficam no Postgres (`game_images`) e saem por `/media/games/{id}/{cover|backdrop}` (rota pública só de imagem).
 - **Futaba — jogos (spec 083), fechamento:** pessoas da Komi na captura (`+Nome` resolve 0/1/várias, com cadastro ou escolha) e nas sessões/indicações; `patch_game` transacional; paginação sem teto de 500; reordenação atômica de listas (`PUT /api/games/lists/{id}/order`); sortear e "Jogar agora" com filtro de plataforma; botão "Sincronizar agora" por loja; Stats/Rewind no contrato `StatsPayload` (notas, estúdios, franquias, parceiros de co-op, maratona, comparação por ano/mês); dry-run do CSV compara com o catálogo; Futaba no Hoje, no "Continue de onde parou", na busca global e nos links compartilhados da Steam; calendário com teto por categoria (sessões não escondem lançamentos/marcos). Testes integrados com PostgreSQL descartável (Komi, Caderno, Steam/Xbox simulados, CSV, API, hub). Xbox real e APK não verificados.
+- **Futaba — agente de jogos (spec 083):** catálogo, sessões e listas em `/futaba`, com sincronização da Steam e do Xbox, importação por CSV, estatísticas e tools MCP.
+
+### Changed
+- **Chat — leitura no celular:** texto de 16px e, depois da resposta, os especialistas consultados voltam ao cabeçalho.
+
+
+## [0.75.0] - 2026-12-18
+
+### Added
+- **Desenvolvimento pessoal consulta o RAG da Kurisu em todos os agentes do Hermes:** nova seção no `SOUL.md` (pergunta antes e usa `buscar_na_base`; em cron não busca) e nota na skill `violet-diario` (tom franco, mas sem culpa nem ironia).
 - **Spec 088 entregue (digest organizador):** esforço (`effort` 1–3) e quem faz (`executor`) nas tarefas, com seletores no modal e no painel; contextos @casa/@escritório/@celular; classificação em lote com desfazer (`list_tasks_to_classify`/`classify_tasks`); motor de agenda, memória das sugestões e job `digest_outcomes`.
 - **Spec 088 — fases restantes:** capacidade do Meu Dia por esforço (`capacity.minutos_estimados`; IA sozinha não ocupa o usuário), `direcao` (meta, experimentos, valores) e linha opcional de energia 1–5 no digest, skill `kaguya-tarefas` com `effort`/`executor`/delegar/classificar e skills do claude.ai (`kaguya-tarefas`, `violet-diario`) atualizadas.
 - **Aviso do digest em seções fixas:** título do dia, 🗓 Agenda, 🎯 Prioridades (esforço e janela), 🕒 Janelas livres, 🤖 A IA pode adiantar, 🔁 Reorganizar?, 🎂 Aniversários — montadas pelo código; o Hermes escreve só a abertura.
+- **Spec 088 fechada (digest organizador da Kaguya):** `spec.md` (histórias, requisitos e critérios), plano de implementação no topo do `plan.md` (modelo de dados, arquivos por fase, testes, reversão) e `entregue-sem-plano.md` (registro do que foi feito direto na sessão, com estado e como desfazer). Só documentação.
+- **Experimentos antes de metas:** a skill `kaguya-tarefas` do Hermes, a memória dele, o `AGENTS.md` e a spec 088 registram o método (Tiny Experiments): oferecer experimento primeiro, meta só como direção leve, check-in sem julgamento e revisão no fim.
+- **Hermes sabe usar o GTD e o esforço da Kaguya:** a skill `kaguya-tarefas` ganhou a seção "GTD, esforço e como organizamos o dia" (resumo de GTD, Data inicial × Data fim × Adiar até, esforço Rápida/Média/Alta energia, foco fora de cena, regras para dias de baixa energia) e a `MEMORY.md` do Hermes recebeu o resumo.
 - **Botão do Conselho do Dia pede ao Hermes:** `POST /api/journal/counsel` chama o Hermes (`webapp/backend/counsel_via_hermes.py`) e só vale se o banco ficar com `model='hermes'`; senão cai no Gemini.
+- **Pente fino nas skills do Hermes (TDAH e depressão):** `rotinas-makima` (regra de tom para todos os avisos, digest com no máximo 3 itens), `violet-diario` (honesto, não duro; força da escrita sem cobrança), `despejo-do-dia`, `tempo-livre`, `nami-financas`, `frieren-livros` e `kurisu-conhecimento` ganharam regras curtas de tom e de carga.
+- **Lucy ganhou retrato e favicon:** `lucy.png` e `favicon-lucy.png` em `webapp/frontend/public/`, registrados em `design/agents.json` (o agente segue como "em breve" até existir a tela).
+- **Acessibilidade cognitiva como requisito global:** nova convenção no `AGENTS.md` (usuário com TDAH e depressão: poucas prioridades, energia em vez de horário, passos mínimos, sem cobrança nem sequências) e o mesmo contexto no `USER.md` do Hermes, que os crons passam a ler. Plano do digest organizador da Kaguya em `specs/088-digest-organizador/plan.md` (só planejamento).
+
+### Changed
+- **Digest da Kaguya só do Hermes (spec 088):** a geração antiga via Gemini (`generate_suggestion`, `build_whatsapp_digest`), o script `send_kaguya_digest.py` e o job `kaguya_digest` do scheduler foram removidos; `kaguya_digest` é fixo em `hermes` (`MOTOR_KAGUYA_DIGEST` saiu do compose). A skill `digest-dia` foi reescrita para usar o plano já calculado (`agenda_engine`), o diário de ontem, o histórico das sugestões e o dia sem tarefa. Novo job `digest_outcomes` (03:50). Só no repositório: precisa de deploy e de copiar a skill para o Hermes.
+- **Digest de e-mail da Lucy agora é só do Hermes:** o cron `digest-lucy` (8h15) virou o oficial depois de 8 dias em sombra: o aviso sai sem "(beta)" e, com mais contexto, agrupa alertas repetidos e oferece criar tarefa ou lançar gasto. O script das 8h segue classificando, etiquetando e gravando o histórico, mas não envia mais nada.
+- **Conselho do dia da Violet mais gentil (para TDAH e depressão):** o `TOM_VIOLET` deixa de confrontar e exigir (honesta e gentil, sem cobrança, passo mínimo de 5 min); o conselho cai de ~800–1.200 para ~250–450 palavras com até 2 ações, e o chat de resposta termina com pergunta ou passo mínimo. A revisão semanal e a análise emocional herdam o tom (o veredito "tapa na cara" da revisão ainda precisa de revisão). Só código, sem deploy.
 
 ### Fixed
 - **Crons do Hermes pulados após trocar o modelo:** o guarda de gasto do Hermes recusava jobs sem modelo fixo; os 7 crons foram fixados em `custom`/`gemini-4-hydrogen` (operação no volume; `hermes_crons.sh` passa a fixar ao recriar).
 
-### Changed
-- **Digest da Kaguya só do Hermes (spec 088):** a geração antiga via Gemini (`generate_suggestion`, `build_whatsapp_digest`), o script `send_kaguya_digest.py` e o job `kaguya_digest` do scheduler foram removidos; `kaguya_digest` é fixo em `hermes` (`MOTOR_KAGUYA_DIGEST` saiu do compose). A skill `digest-dia` foi reescrita para usar o plano já calculado (`agenda_engine`), o diário de ontem, o histórico das sugestões e o dia sem tarefa. Novo job `digest_outcomes` (03:50). Só no repositório: precisa de deploy e de copiar a skill para o Hermes.
-
-### Changed
-- **Conselho do dia da Violet mais gentil (para TDAH e depressão):** o `TOM_VIOLET` deixa de confrontar e exigir (honesta e gentil, sem cobrança, passo mínimo de 5 min); o conselho cai de ~800–1.200 para ~250–450 palavras com até 2 ações, e o chat de resposta termina com pergunta ou passo mínimo. A revisão semanal e a análise emocional herdam o tom (o veredito "tapa na cara" da revisão ainda precisa de revisão). Só código, sem deploy.
-- **Digest de e-mail da Lucy agora é só do Hermes:** o cron `digest-lucy` (8h15) virou o oficial depois de 8 dias em sombra: o aviso sai sem "(beta)" e, com mais contexto, agrupa alertas repetidos e oferece criar tarefa ou lançar gasto. O script das 8h segue classificando, etiquetando e gravando o histórico, mas não envia mais nada.
-
 ### Removed
-- **Digest antigo da Lucy (Python) removido:** saem `build_telegram_digest`, o envio em `scripts/send_lucy_digest.py` e a chave `MOTOR_LUCY_DIGEST` (o job fica fixo em `hermes`). Some o layout "Net Scan Matinal" com INTEL BRIEFING e custo em tokens.
 - **Vertex AI RAG removido da Kurisu:** a busca (`buscar_na_base`/`buscar_na_wiki`) responde só pelo RAG local no Postgres. Saem o job `sync_kurisu` (04:00), `agents/kurisu/memory/store.py` e `sync.py`, os scripts `setup_kurisu_rag`, `sync_kurisu_wiki` e `sync_kurisu_memory`, a dependência `google-cloud-aiplatform` e as variáveis `VERTEX_RAG_CORPUS`, `VERTEX_RAG_CORPUS_OPERACIONAL` e `RAG_BACKEND` (o motor é sempre o local).
+- **Digest antigo da Lucy (Python) removido:** saem `build_telegram_digest`, o envio em `scripts/send_lucy_digest.py` e a chave `MOTOR_LUCY_DIGEST` (o job fica fixo em `hermes`). Some o layout "Net Scan Matinal" com INTEL BRIEFING e custo em tokens.
+
+
+## [0.74.0] - 2026-12-17
 
 ### Added
-- **Spec 088 fechada (digest organizador da Kaguya):** `spec.md` (histórias, requisitos e critérios), plano de implementação no topo do `plan.md` (modelo de dados, arquivos por fase, testes, reversão) e `entregue-sem-plano.md` (registro do que foi feito direto na sessão, com estado e como desfazer). Só documentação.
-- **Pente fino nas skills do Hermes (TDAH e depressão):** `rotinas-makima` (regra de tom para todos os avisos, digest com no máximo 3 itens), `violet-diario` (honesto, não duro; força da escrita sem cobrança), `despejo-do-dia`, `tempo-livre`, `nami-financas`, `frieren-livros` e `kurisu-conhecimento` ganharam regras curtas de tom e de carga.
-- **Desenvolvimento pessoal consulta o RAG da Kurisu em todos os agentes do Hermes:** nova seção no `SOUL.md` (pergunta antes e usa `buscar_na_base`; em cron não busca) e nota na skill `violet-diario` (tom franco, mas sem culpa nem ironia).
-- **Experimentos antes de metas:** a skill `kaguya-tarefas` do Hermes, a memória dele, o `AGENTS.md` e a spec 088 registram o método (Tiny Experiments): oferecer experimento primeiro, meta só como direção leve, check-in sem julgamento e revisão no fim.
-- **Hermes sabe usar o GTD e o esforço da Kaguya:** a skill `kaguya-tarefas` ganhou a seção "GTD, esforço e como organizamos o dia" (resumo de GTD, Data inicial × Data fim × Adiar até, esforço Rápida/Média/Alta energia, foco fora de cena, regras para dias de baixa energia) e a `MEMORY.md` do Hermes recebeu o resumo. O campo `effort` ainda não existe (tarefa #984): até lá valem as tags `#5min` e `#alta-energia`.
-- **Lucy ganhou retrato e favicon:** `lucy.png` e `favicon-lucy.png` em `webapp/frontend/public/`, registrados em `design/agents.json` (o agente segue como "em breve" até existir a tela).
-- **Acessibilidade cognitiva como requisito global:** nova convenção no `AGENTS.md` (usuário com TDAH e depressão: poucas prioridades, energia em vez de horário, passos mínimos, sem cobrança nem sequências) e o mesmo contexto no `USER.md` do Hermes, que os crons passam a ler. Plano do digest organizador da Kaguya em `specs/088-digest-organizador/plan.md` (só planejamento).
+- **Caderno — grafo interativo:** notas e tags conectadas, com personalização e tela cheia.
 - **Makima — Hub pessoal (spec 087):** a home vira **Hoje · Chat · Agentes**. O Hoje mostra seus quatro agentes favoritos, o que pede atenção agora (foco, compromisso da próxima hora ou o mais urgente), a agenda de hoje e dos próximos seis dias sem repetições, e o que você estava lendo/assistindo/escrevendo; dá para concluir, adiar e marcar hábitos ali mesmo, e o **modo discreto** esconde títulos e valores com um toque. O Chat ganha **sessões por assunto** (criar, renomear, arquivar, excluir, "Continuar em nova sessão"), mensagens anteriores e cartões que só confirmam o que realmente deu certo — um pagamento de conta mostra Kaguya e Nami num cartão só, e uma conexão que cai nunca reenvia sozinha. Agentes ganha busca, galeria com retratos grandes e favoritos reordenáveis. Cada personagem pode ter várias artes (basta copiar para `src/design/portraits/<agente>/`): a arte muda todo dia e é a mesma no computador e no celular.
-- Akane — sessões de cinema (spec 086): pergunte "quais sessões de Duna hoje depois das 18h?" e receba cinema, horário, sala, formato e link de compra dos seus cinemas favoritos de São Paulo (fonte: Ingresso.com). Também funciona pela API do app (`/api/movies/sessoes`) e pelo terminal (`scripts/akane_sessoes.py`); dá para favoritar cinemas pelo chat, ver o que da watchlist está em cartaz, agendar a sessão na Kaguya e receber um aviso diário (10h) quando um filme da watchlist entra em cartaz.
-- Webhooks agênticos (spec 082, Fase 6): rota `github` (falha de CI na `master` vira aviso "CI · <workflow> falhou" na Central, autenticada pela assinatura HMAC do GitHub em `POST /api/hooks/github`) e filtros sem custo de IA para o Uptime Kuma (`infra_filtro.py`) e o GitHub (`github_filtro.py`). Ainda não ativados em produção.
-- RAG local da Kurisu (spec 085, fases 1–3 em código): índice próprio no Postgres (pgvector) com busca híbrida vetor + texto, motor `makima-embed` (FastEmbed), porta externa `/mcp/rag/` e `/api/rag/search`, CLI `scripts/qmd.py`, log de qualidade/desempenho e avisos `kurisu_rag_*`.
-- Conector único `/mcp/makima` no `makima-mcp`: as tools dos 11 agentes numa só URL para o claude.ai/Claude Duet, com prefixo por agente e anotações de leitura/destrutiva.
-- 12 skills novas em `claude_ai/skills/` (Nami, Frieren, Akane, Marin, Mai, Komi, Lucy, Kurisu ×2, Violet, Yato e a visão geral `makima`) e `claude_ai/build_skills.py` para gerar os zips.
 
 ### Changed
 - Chat do app: quem responde agora aparece como **Makima** (não mais "Hermes"), com a foto dela e a dos especialistas consultados ao lado ("Makima · com Kaguya"), também em perguntas que só consultam dados.
-- **Modais do app se deixam mexer (Design System):** no celular a folha de baixo e o painel lateral fecham arrastando; a folha sobe acima do teclado e o corpo rola sem vazar para a página; abrir um modal não abre mais o teclado sozinho; o texto das notas só abre o teclado com um toque (rolar não abre); as Preferências em tela larga não travam a página; menu, calendário e cores nunca passam da tela. A Aparência do texto do Caderno vira uma folha de baixo no celular.
+- **Hermes usa Claude como modelo principal** (`claude-sonnet-5-5`), com Codex e Gemini de reserva.
+
+### Fixed
+- **Chat:** teclado e envio mais estáveis no celular.
+
+
+## [0.73.0] - 2026-12-17
+
+### Added
+- Akane — sessões de cinema (spec 086): pergunte "quais sessões de Duna hoje depois das 18h?" e receba cinema, horário, sala, formato e link de compra dos seus cinemas favoritos de São Paulo (fonte: Ingresso.com). Também funciona pela API do app (`/api/movies/sessoes`) e pelo terminal (`scripts/akane_sessoes.py`); dá para favoritar cinemas pelo chat, ver o que da watchlist está em cartaz, agendar a sessão na Kaguya e receber um aviso diário (10h) quando um filme da watchlist entra em cartaz.
+
+### Changed
 - **Desenho do Caderno (Excalidraw):** o canvas ocupa a nota inteira, sem folha nem rolagem da mesa; ganhou "Tela cheia" que cobre a área do app (sem a tela cheia do sistema), menu enxuto e tema que acompanha o app ao vivo.
-- O passo do pytest do backend no CI ficou não bloqueante (`continue-on-error`) até os ~110 testes sem isolamento de banco serem consertados; o workflow `Testes` deixa de ficar vermelho e o GitHub para de mandar e-mail de "Run failed" a cada push.
+- **Modais do app se deixam mexer (Design System):** no celular a folha de baixo e o painel lateral fecham arrastando; a folha sobe acima do teclado e o corpo rola sem vazar para a página; abrir um modal não abre mais o teclado sozinho; o texto das notas só abre o teclado com um toque (rolar não abre); as Preferências em tela larga não travam a página; menu, calendário e cores nunca passam da tela. A Aparência do texto do Caderno vira uma folha de baixo no celular.
+- O workflow `Testes` roda o pytest do backend com banco isolado, sem mais e-mail de "Run failed" a cada push.
+
+### Fixed
+- **Datas no fuso de São Paulo:** Mai (conclusão, próximos episódios e episódio já lançado), resumo do Hoje e ano de nascimento na Komi não saem mais um dia errados perto da meia-noite.
+- **Akane:** a consulta de estatísticas voltou a funcionar.
+
+
+## [0.72.0] - 2026-12-14
+
+### Added
+- RAG local da Kurisu (spec 085, fases 1–3 em código): índice próprio no Postgres (pgvector) com busca híbrida vetor + texto, motor `makima-embed` (FastEmbed), porta externa `/mcp/rag/` e `/api/rag/search`, CLI `scripts/qmd.py`, log de qualidade/desempenho e avisos `kurisu_rag_*`.
+- **Caderno — pastas do vault configuráveis** por variável de ambiente (`vault_layout`), com script para mover para o layout novo; sem configurar, nada muda.
+- 12 skills novas em `claude_ai/skills/` (Nami, Frieren, Akane, Marin, Mai, Komi, Lucy, Kurisu ×2, Violet, Yato e a visão geral `makima`) e `claude_ai/build_skills.py` para gerar os zips.
+- Webhooks agênticos (spec 082, Fase 6): rota `github` (falha de CI na `master` vira aviso "CI · <workflow> falhou" na Central, autenticada pela assinatura HMAC do GitHub em `POST /api/hooks/github`) e filtros sem custo de IA para o Uptime Kuma (`infra_filtro.py`) e o GitHub (`github_filtro.py`). Ainda não ativados em produção.
+- Conector único `/mcp/makima` no `makima-mcp`: as tools dos 11 agentes numa só URL para o claude.ai/Claude Duet, com prefixo por agente e anotações de leitura/destrutiva.
+
+### Changed
 - A skill `digest-lucy` junta as falhas do GitHub Actions numa linha só em vez de uma por e-mail.
 - A skill `kaguya-tarefas` do claude.ai usa os nomes prefixados e o pagamento com a Nami passa a funcionar na mesma conversa.
+
+### Fixed
+- **Akane no Hermes:** a skill não manda mais apagar filme por uma tool que não existe.
+
 
 ## [0.71.0] - 2026-12-11
 
@@ -917,7 +992,18 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.71.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.82.0...HEAD
+[0.82.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.81.0...v0.82.0
+[0.81.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.80.0...v0.81.0
+[0.80.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.79.0...v0.80.0
+[0.79.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.78.0...v0.79.0
+[0.78.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.77.0...v0.78.0
+[0.77.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.76.0...v0.77.0
+[0.76.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.75.0...v0.76.0
+[0.75.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.74.0...v0.75.0
+[0.74.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.73.0...v0.74.0
+[0.73.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.72.0...v0.73.0
+[0.72.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.68.0...v0.69.0

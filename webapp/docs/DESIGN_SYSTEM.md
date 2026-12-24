@@ -332,7 +332,7 @@ erro aparecem com `reveal`. Receitas do transitions.dev entram **adaptadas** a `
 - **Antes e depois** — mudança visual relevante: prints do antes e do depois (claro e escuro, 1440 e 390 px, modais
   afetados); para movimento, também os tempos medidos no navegador. Ajuste pequeno (espaço, texto, token) dispensa.
 - **DS antes das telas** — se a tela pede algo que o `design/` não tem, evoluir o `design/` primeiro.
-- Quando usar cada ferramenta (Impeccable, transitions.dev, Taste Skill, Stageshow…): skill `makima-design-system`.
+- Quando usar cada ferramenta (Impeccable, apple-design, transitions.dev, Taste Skill, Stageshow…): skill `makima-design-system`.
 
 ## Responsividade e acessibilidade
 
