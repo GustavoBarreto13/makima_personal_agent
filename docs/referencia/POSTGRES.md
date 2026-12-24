@@ -49,7 +49,7 @@ diferentes.
 
 | Domínio / Bloco | Onde | Tabelas |
 |---|---|---|
-| **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
+| **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `card_invoice_plans`, `nami_debt_plan`, `nami_debt_plan_months`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
 | **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
 | **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
 | **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
@@ -200,6 +200,10 @@ O coração do domínio financeiro: todo gasto, receita ou transferência é uma
 | `subscription_id` | TEXT | SIM | — | Liga a uma assinatura (`subscriptions.id`), se a transação for a cobrança de uma. |
 | `subscription_due` | DATE | SIM | — | Vencimento que este pagamento quita (spec 092). Pode ser do mês vizinho ao de `data`. NULL em lançamento antigo ou ligado à mão: aí vale `data`. |
 | `installment_group_id` | TEXT | SIM | — | Liga a um grupo de parcelamento (`installment_groups.id`). |
+| `loan_id` | TEXT | SIM | — | Liga a um empréstimo (`loans.id`) quando o lançamento é pagamento de parcela ou amortização extra (spec 092, US 10). |
+| `loan_due` | DATE | SIM | — | Vencimento da parcela de empréstimo quitada; evita contar em dobro no plano do mês (spec 092). |
+| `personal_loan_id` | TEXT | SIM | — | Liga a uma dívida com pessoa (`personal_loans.id`) quando paga com lançamento (spec 092). |
+| `personal_loan_due` | DATE | SIM | — | Vencimento quitado da dívida com pessoa (spec 092). |
 | `transfer_id` | TEXT | SIM | — | Liga as duas pontas de uma transferência ou pagamento de fatura (spec 043/071). As duas são criadas e apagadas juntas. |
 | `source` | TEXT | SIM | — | Origem do registro (ex.: "telegram"). |
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Quando foi criada. |
@@ -326,6 +330,7 @@ SAC = amortização fixa, juros decrescem).
 | `num_parcelas_total` | INTEGER | SIM | — | Total de parcelas. |
 | `parcelas_pagas` | INTEGER | SIM | `0` | Quantas já foram pagas (avança em cada pagamento). |
 | `valor_parcela` | NUMERIC | SIM | — | Valor da parcela (em PRICE; em SAC é a inicial). |
+| `amortizacao_extra` | NUMERIC | NÃO | `0` | Soma de amortizações extraordinárias pagas pelo plano de dívidas; abatida do saldo devedor (spec 092). |
 | `primeiro_vencimento` | DATE | SIM | — | Vencimento da 1ª parcela. |
 | `conta` | TEXT | SIM | — | Conta de pagamento. |
 | `desconto_folha` | BOOLEAN | SIM | `FALSE` | Se é descontado direto na folha de pagamento. |
@@ -381,7 +386,7 @@ Itens dentro de uma lista de compras.
 
 **Índices:** `idx_shopping_list_items_list_id` em `(list_id)`.
 
-### `personal_loans` *(criada em `scripts/migrate_nami_webapp.py`)*
+### `personal_loans` *(specs 046 e 092 — agora também em `agents/nami/schema_pg.sql`)*
 
 Empréstimos pessoa-a-pessoa (emprestei / peguei emprestado), separados da tabela `loans` (PRICE/SAC).
 
@@ -394,6 +399,11 @@ Empréstimos pessoa-a-pessoa (emprestei / peguei emprestado), separados da tabel
 | `installments` | INTEGER | NÃO | `1` | Total de parcelas. |
 | `paid_installments` | INTEGER | NÃO | `0` | Parcelas pagas. |
 | `next_due_day` | INTEGER | SIM | — | Dia do vencimento (CHECK `1..28`). |
+| `due_date` | DATE | SIM | — | Data opcional de vencimento (1ª parcela ou pagamento único — FR-055). |
+| `monthly_amount` | NUMERIC(12,2) | SIM | — | Valor mensal opcional combinado (FR-055). |
+| `paid_amount` | NUMERIC(12,2) | NÃO | `0` | Valor total já pago (spec 092). |
+| `status` | TEXT | NÃO | `'ativo'` | `ativo` \| `quitado` \| `resolvido` (perdoada/paga por fora sem lançar gasto). |
+| `account_id` | TEXT | SIM | — | Conta opcional quando paga lançando despesa. |
 | `note` | TEXT | SIM | — | Observação. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `deleted` | BOOLEAN | NÃO | `FALSE` | *Soft delete*. |
@@ -463,16 +473,69 @@ Preferências da Nami: sempre uma linha só (`id = 1`).
 
 ### `nami_undo` *(spec 092)*
 
-Memória do Desfazer do começo, do pular, do recomeço e do "Paguei".
+Memória do Desfazer do começo, do pular, do recomeço, do "Paguei" e das ações de Minhas dívidas.
 
 | Coluna | Tipo | Nulo? | Default | Descrição |
 |---|---|---|---|---|
-| `token` | TEXT | PK | — | Token do Desfazer; no "Paguei", é o `transactions.id`. |
+| `token` | TEXT | PK | — | Token do Desfazer; no "Paguei" de assinatura, é o `transactions.id`. |
 | `seq` | BIGSERIAL | NÃO | — | Ordem das ações: permite desfazer em qualquer ordem. |
-| `action` | TEXT | NÃO | — | `setup` \| `skip` \| `restart` \| `pay`. |
-| `payload` | JSONB | NÃO | — | O que foi criado e como cada valor estava antes e depois. Num começo reenviado, também o envio trocado. |
+| `action` | TEXT | NÃO | — | `setup` \| `skip` \| `restart` \| `pay` \| `installment_refund` \| `loan_pay` \| `debt_plan` \| `debt_month_mode` \| `debt_pay_card` \| `debt_pay_loan_extra` \| `personal_loan_pay` \| `personal_loan_resolve` \| `invoice_plan`. |
+| `payload` | JSONB | NÃO | — | Estado anterior/criado para desfazer de forma idempotente. |
 | `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Quando aconteceu. |
 | `undone_at` | TIMESTAMPTZ | SIM | — | Quando foi desfeita. |
+
+### `card_invoice_plans` *(spec 092, FR-054)*
+
+Registro de parcelamento de fatura de cartão de crédito.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | UUID do parcelamento. |
+| `card_id` | TEXT | NÃO | — | Cartão (`credit_cards.id`). |
+| `invoice_id` | TEXT | NÃO | — | Fatura parcelada (`AAAA-MM`). |
+| `valor_fatura` | NUMERIC | NÃO | — | Restante da fatura na hora do parcelamento. |
+| `num_parcelas` | INTEGER | NÃO | — | Quantidade de parcelas. |
+| `valor_parcela` | NUMERIC | NÃO | — | Valor de cada parcela. |
+| `total_parcelado` | NUMERIC | NÃO | — | Total das parcelas (`num_parcelas × valor_parcela`). |
+| `taxa_juros_mensal` | NUMERIC | SIM | — | Taxa mensal informada (opcional). |
+| `first_due` | DATE | NÃO | — | Data da 1ª parcela. |
+| `settlement_tx_id` | TEXT | NÃO | — | Lançamento `Transferencia` interno no cartão que zera a fatura atrasada sem debitar conta. |
+| `installment_group_id` | TEXT | NÃO | — | Grupo em `installment_groups` com as parcelas futuras no cartão. |
+| `status` | TEXT | NÃO | `'ativo'` | `ativo` \| `desfeito` (CHECK). |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Criação. |
+
+**Índices:** `idx_card_invoice_plans_card` em `(card_id, invoice_id)`.
+
+### `nami_debt_plan` *(spec 092, US 10)*
+
+Plano de quitação de dívidas ativo: sempre uma linha só (`id = 1`).
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | SMALLINT | PK | `1` | CHECK `id = 1`. |
+| `ativo` | BOOLEAN | NÃO | `FALSE` | Se há um plano salvo e ativo. |
+| `ordem` | TEXT | NÃO | `'mais_cara'` | `mais_cara` \| `menor_primeiro` (CHECK). |
+| `ritmo` | TEXT | NÃO | `'equilibrado'` | `leve` \| `equilibrado` \| `rapido` \| `personalizado` (CHECK). |
+| `extra_mensal` | NUMERIC | NÃO | `0` | Valor extra mensal combinado além das parcelas obrigatórias. |
+| `folga_mensal` | NUMERIC | SIM | — | Folga fixa em reais; NULL usa o padrão (10% da renda). |
+| `gasto_dia_a_dia` | NUMERIC | SIM | — | Gasto mensal do dia a dia informado quando não há histórico. |
+| `divida_inicial_total` | NUMERIC | NÃO | `0` | Total devido no início do plano (calcula quanto já diminuiu — FR-073). |
+| `cartoes_congelados` | JSONB | NÃO | `'{}'` | Dívida anterior congelada por cartão (`{card_id: {name, saldo_inicial, saldo_atual, taxa_juros_mensal}}` — FR-071). |
+| `origem_perguntada` | BOOLEAN | NÃO | `FALSE` | Se a pergunta única da FR-074 já foi feita. |
+| `origem_nota` | TEXT | SIM | — | Anotação opcional sobre o que levou à dívida. |
+| `started_at` | DATE | SIM | — | Dia de início do plano (America/Sao_Paulo). |
+| `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Última alteração. |
+
+### `nami_debt_plan_months` *(spec 092, US 10)*
+
+Situação mensal do plano de dívidas: modo "Este mês só o mínimo" e pagamentos da parte do mês.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `month` | TEXT | PK | — | Mês `AAAA-MM`. |
+| `modo` | TEXT | NÃO | `'normal'` | `normal` \| `minimo` (CHECK). |
+| `pagamentos` | JSONB | NÃO | `'[]'` | Lista de pagamentos feitos para a parte do mês (mantém a reserva do cartão em delta R$ 0 e permite Desfazer). |
+| `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Última alteração. |
 
 ---
 

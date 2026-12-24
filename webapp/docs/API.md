@@ -151,7 +151,7 @@ Todos os endpoints de finanças exigem autenticação. A maior parte chama as to
 | `GET` | `/api/finances/trend` | Tendência mensal de receitas e despesas — card "Tendência de gastos" do Dashboard (spec 042). | `?months=N` |
 | `GET` | `/api/finances/health` | Score de saúde financeira (0–100) — card "Saúde financeira" do Dashboard (spec 042). | `?month=YYYY-MM` |
 | `GET` | `/api/finances/commitments/{month}` | Compromissos futuros (parcelas, assinaturas). | Path: `YYYY-MM` |
-| `GET` | `/api/finances/plan` | **"Livre esta semana" e plano do mês**: renda, gasto, o que ainda vai sair (contas fixas pendentes, parcelas agendadas e pendências da caixa), `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana`, saldo das contas, `a_pagar` (contas e faturas fechadas) e top categorias (specs 071 e 092). | `?month=YYYY-MM` (vazio = mês corrente) |
+| `GET` | `/api/finances/plan` | **"Livre esta semana" e plano do mês**: renda (já abatendo empréstimo com desconto em folha), gasto, o que ainda vai sair (contas fixas pendentes, parcelas agendadas, parcelas de empréstimo/dívida com pessoa agendada, parte do mês do plano de dívidas e pendências da caixa), `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana`, `emprestimos_pendentes`, `desconto_folha`, `dividas_plano_mes`, `tem_divida_atrasada`, `tem_parcela_divida_mes`, `loans_fora_do_livre: false`, saldo das contas, `a_pagar` (contas, faturas fechadas, parcelas de empréstimo e dívidas com pessoa agendadas) e top categorias (specs 071 e 092). | `?month=YYYY-MM` (vazio = mês corrente) |
 | `GET` | `/api/finances/stats` ★ | Retrospectiva no contrato `StatsPayload` do Design System: KPIs com delta contra o mesmo trecho do ano anterior, taxa de poupança, patrimônio líquido real, gasto/entrada por mês, mapa de calor, categorias e recordes (spec 071). | `?year=YYYY` (vazio = ano corrente), `&month=1-12` opcional |
 | `GET` | `/api/finances/suggest` | Autocompletar um lançamento: categoria e conta/cartão de lançamentos parecidos (spec 071). | `?q=` (mín. 2 letras) |
 | `GET` | `/api/finances/accounts/overview` | Saldo real (inicial + movimentos, só até hoje) de cada conta ativa e o total (spec 071). | — |
@@ -169,7 +169,7 @@ Formato de base: `specs/092-nami-sem-esforco/contracts/api.md` (congelado). O qu
 |---|---|---|
 | `GET` | `/api/finances/inbox` | Pendências vindas do banco (`?limit=`), mais antigas primeiro |
 | `PATCH` | `/api/finances/inbox/{id}` | Corrige uma pendência |
-| `POST` | `/api/finances/inbox/accept` · `/ignore` · `/restore` | Confirma, ignora ou desfaz (até 50 ids). No `accept`, `installment_refund_ids` `{pendência: grupo}` cancela as parcelas futuras de um estorno parcelado (pergunta vem em `maybe_installment_refund`) |
+| `POST` | `/api/finances/inbox/accept` · `/ignore` · `/restore` | Confirma, ignora ou desfaz (até 50 ids). No `accept`, `installment_refund_ids` `{pendência: grupo}` cancela as parcelas futuras de um estorno parcelado (`maybe_installment_refund`), e `loan_ids` `{pendência: empréstimo}` registra o débito automático como pagamento da parcela (`maybe_loan`, FR-051) sem contar como gasto solto nem em dobro. |
 | `GET` | `/api/finances/categories/top` | Categorias mais usadas |
 | `GET` · `POST` | `/api/finances/setup` | Situação e gravação do começo em 3 passos |
 | `POST` | `/api/finances/setup/skip` · `/restart` · `/undo` | Pula, recomeça de hoje ou desfaz |
@@ -289,7 +289,8 @@ dezembro, e janeiro já o mostra em `renda_recebida`. Saldo das contas, extrato 
 | `POST` | `/api/finances/cards` | Registra cartão (devolve 201). | Body: `RegisterCreditCardBody` |
 | `PATCH` | `/api/finances/cards/{card_id}` | Atualiza campos do cartão (limite, taxa, dias, campos visuais) — spec 043. Conta vinculada não é editável. | Body: `UpdateCardBody` |
 | `POST` | `/api/finances/cards/{card_id}/payment` | Paga a fatura: **transferência** da conta vinculada (ou `from_account`) para o cartão — debita a conta e abate a dívida, sem virar receita/despesa (devolve 201, com `transfer_id`). | Body: `CardPaymentBody` (`valor`, `data`, `from_account`) |
-| `GET` | `/api/finances/cards/{card_id}/invoices` | Faturas derivadas: atual, anteriores em aberto e próximas (total, pago, restante, vencimento, status, compras) — spec 071. | `?months=0-12` (faturas futuras, padrão 3) |
+| `GET` | `/api/finances/cards/{card_id}/invoices` | Faturas derivadas: atual, anteriores em aberto e próximas (total, pago, restante, vencimento, status, compras) — spec 071. Spec 092 (FR-053/054): faturas atrasadas trazem `dias_atraso` e `custo_atraso` (sempre marcado `estimativa: true`); faturas parceladas trazem `status: "parcelada"` e `parcelamento`. | `?months=0-12` (faturas futuras, padrão 3) |
+| `POST` | `/api/finances/cards/{card_id}/invoices/{invoice_id}/installment-plan` | Registra parcelamento de fatura (devolve 201 + `undo_token`): tira a fatura do atraso sem debitar conta nem inflar o "livre" atual e espalha as parcelas nas faturas e no "livre" dos meses seguintes (FR-054). | Body: `InvoiceInstallmentPlanBody` (`num_parcelas`, `valor_parcela`, `taxa_juros_mensal?`, `first_due?`) |
 | `DELETE` | `/api/finances/cards/{card_id}` | Encerra o cartão. | — |
 
 ### Empréstimos bancários / financiamentos unificados (spec 046)
@@ -303,15 +304,40 @@ idêntico ao do Telegram (SC-002).
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
 | `GET` | `/api/finances/loans` | Lista empréstimos/financiamentos com saldo devedor calculado. | `?status=ativo\|quitado\|todos` |
-| `POST` | `/api/finances/loans` | Registra empréstimo (devolve 201). | Body: `RegisterLoanBody` |
-| `GET` | `/api/finances/loans/{loan_id}/balance` | Saldo devedor do empréstimo. | — |
+| `POST` | `/api/finances/loans` | Registra empréstimo (devolve 201); aceita `desconto_folha` (FR-050). | Body: `RegisterLoanBody` |
+| `GET` | `/api/finances/loans/{loan_id}/balance` | Saldo devedor do empréstimo (já abate `amortizacao_extra`). | — |
 | `PATCH` | `/api/finances/loans/{loan_id}` | Edita nome/notas/status/parcelas_pagas. | Body: `UpdateLoanBody` |
-| `POST` | `/api/finances/loans/{loan_id}/payment` | Registra parcela paga — avança contador, recalcula saldo, lança despesa (devolve 201). | Body: `RegisterLoanPaymentBody` |
-| `GET` | `/api/finances/loans/priority` | Prioridade de quitação — Método Avalanche (empréstimos + cartões com dívida). | — |
+| `POST` | `/api/finances/loans/{loan_id}/payment` | Registra parcela paga — avança contador, recalcula saldo, lança despesa ligada (`loan_id`/`loan_due`), devolve `undo_token`, `quitou` e `celebracao` (devolve 201; delta R$ 0 no "livre"). | Body: `RegisterLoanPaymentBody` (`data?`, `valor?`) |
+| `POST` | `/api/finances/loans/{loan_id}/payment/undo` | Desfaz um pagamento de parcela de empréstimo (idempotente — FR-077). | Body: `UndoLoanPaymentBody` (`undo_token` ou `transaction_id`) |
+| `GET` | `/api/finances/loans/priority` | Prioridade de quitação — `mais_cara`/`avalanche` (padrão) ou `menor_primeiro`/`snowball` (empréstimos + cartões com dívida). | `?strategy=avalanche\|mais_cara\|snowball\|menor_primeiro` |
 | `POST` | `/api/finances/loans/{loan_id}/simulate/payoff` | Simula quitação antecipada hoje. | — |
 | `POST` | `/api/finances/loans/{loan_id}/simulate/amortization` | Simula amortização extraordinária. | Body: `SimulateAmortizationBody` |
 | `POST` | `/api/finances/loans/{loan_id}/simulate/accelerated` | Simula parcela acelerada. | Body: `SimulateAcceleratedBody` |
 | `DELETE` | `/api/finances/loans/{loan_id}` | Soft-delete do empréstimo. | — |
+
+### Minhas dívidas e plano de quitação (spec 092, US 10)
+
+Contrato completo para a tela "Minhas dívidas" (Bloco 3) e para o chat/MCP. Reaproveita `credit_cards`, `loans` e `personal_loans` sem duplicar cadastro.
+
+| Método | Caminho | Descrição | Body / Query |
+|---|---|---|---|
+| `GET` | `/api/finances/debts` | Visão única de todas as dívidas: `total_devido`, `total_por_mes`, `total_por_mes_sem_folha`, `total_desconto_folha`, `meses_ritmo_atual`, `data_termino_ritmo_atual`, `tem_atrasada`, `atrasadas_count`, `custo_atraso_mensal_estimado`, `proximo_marco`, `plano_ativo`, listas `cartoes`, `emprestimos`, `pessoas`, `dividas` e `defaults_config` (FR-052, SC-013). | — |
+| `GET` | `/api/finances/debts/plan` | Simula o plano: `capacidade` (`renda − fixas − parcelas − gasto_dia_a_dia − folga`), `precisa_gasto_dia_a_dia` (true quando não há histórico — FR-067), `ritmos` (Leve 30% / Equilibrado 60% marcado / Rápido 90%, filtrando qualquer ritmo que não cubra juros — FR-068), `minimo_para_cair`, `renegociar_recomendado`, `valor_possivel_oferecer`, `comparacao_ordens` (`mais_cara` × `menor_primeiro` com `economia_juros_mais_cara`), `quanto_ja_diminuiu` e `perguntar_origem` (FR-074). | `?ordem=mais_cara\|menor_primeiro&gasto_dia_a_dia=&folga=&renda=&contas_fixas=&extra_mensal=` |
+| `POST` | `/api/finances/debts/plan` | Salva/atualiza o plano ativo, congela a dívida atual dos cartões (FR-071) e devolve `undo_token`. Rejeita (400) ritmo que não cubra os juros. | Body: `SaveDebtPlanBody` (`ritmo`, `ordem`, `extra_mensal?`, `folga_mensal?`, `gasto_dia_a_dia?`, `origem_nota?`, `marcar_origem_perguntada?`) |
+| `POST` | `/api/finances/debts/plan/month-mode` | Alterna um mês entre `"minimo"` ("Este mês só o mínimo" — cenário 13, recalcula previsão sem culpa/atraso) e `"normal"`; devolve `undo_token`. | Body: `DebtPlanMonthModeBody` (`modo`, `month?`) |
+| `POST` | `/api/finances/debts/plan/pay` | Registra o pagamento da parte do mês (devolve 201 + `undo_token`, `quitou`, `celebracao`, `proxima_divida` — FR-057/071/SC-016): `cartao` (transferência, mantém reserva no mês → delta R$ 0), `emprestimo` (parcela normal → Despesa, solta reserva → delta R$ 0), `emprestimo_extra` (amortização extra → Despesa, solta reserva → delta R$ 0) ou `pessoa` (com ou sem Despesa → delta R$ 0). | Body: `PayDebtPlanBody` (`tipo`, `debt_id`, `valor?`, `data?`, `from_account?`, `lanca_despesa?`) |
+| `POST` | `/api/finances/debts/renegotiation/compare` | Compara proposta de renegociação do banco (`Nx de R$ Y`) com o plano atual: total pago, juros, taxa implícita, se cabe no mês, `economia_juros`, `vale_a_pena` e `resumo` (FR-070). | Body: `CompareRenegotiationBody` (`proposta_parcelas`, `proposta_valor_parcela`, `debt_ids?`, `saldo_alvo?`, `taxa_atual_mensal?`) |
+| `GET` | `/api/finances/debts/pay-first` | Mês apertado: ordena o que pagar primeiro pelo custo de atrasar (cartão atrasado > rotativo > empréstimo > pessoa sem juros), sem tom de culpa (FR-058). | `?valor_disponivel=` (opcional) |
+| `POST` | `/api/finances/debts/undo` | Desfaz qualquer ação gravada em Minhas dívidas (plano, modo mínimo, pagamento de parte do mês, parcela de empréstimo, parcelamento de fatura, dívida com pessoa resolvida). Idempotente (FR-077). | Body: `DebtUndoBody` (`undo_token`) |
+| `POST` | `/api/finances/personal-loans/{loan_id}/resolve` | Marca dívida com pessoa como perdoada ou acertada por fora, sem lançar gasto; devolve `undo_token`. | Body opcional: `ResolvePersonalLoanBody` (`motivo?`) |
+
+Regras de dinheiro e contrato da US 10:
+
+- **Parcela nunca conta duas vezes**: empréstimo ativo fora da folha entra em `emprestimos_pendentes` (somado em `pendente`) e em `a_pagar` (`kind: "emprestimo"`); quando paga, vira Despesa com `loan_id`/`loan_due` e a reserva sai de `pendente` (**delta R$ 0 no `livre`**). Empréstimo com `desconto_folha=true` abate de `renda_total` (`desconto_folha`) e não entra em `a_pagar`.
+- **Débito automático (`maybe_loan`)**: pendência na caixa com valor ±2% e data ±5 dias do vencimento forma par forte (pesa uma vez só antes de confirmar); confirmar com `loan_ids` registra o pagamento da parcela e `restore` desfaz tudo. Valor diferente até ±20% pergunta com `valor_diferente: true`.
+- **Saldo total nunca sai do `livre`**: só a parte combinada do mês (`dividas_plano_mes`, somada em `a_sair`). No cartão, só a dívida congelada no início entra no plano; compras novas continuam como gasto comum do mês. Pagar a parte do cartão (transferência) mantém a reserva até o fim do mês (**delta R$ 0 no `livre`**).
+- **Dívidas com pessoas (`personal_loans`)**: `POST`/`PATCH /api/finances/personal-loans` aceitam `due_date`, `monthly_amount` e `clear_schedule`; com data ou valor mensal (`direction='borrowed'`), entram em `a_pagar` (`kind: "pessoa"`) e no `livre`; sem agenda, ficam só na lista (`entra_no_livre: false`).
+- **Padrões ainda pendentes de confirmação do dono** (fáceis de mudar em `agents/nami/debt_math.py`): folga padrão `10%` da renda; ritmos `30%` / `60%` / `90%` do que cabe, com `equilibrado` marcado; teto legal de juros do rotativo em `100%` do principal congelado (Lei 14.690/2023) e taxa média BCB `14,5% a.m.` quando o cartão não tem taxa cadastrada (sempre `estimativa: true`).
 
 ### Orçamentos
 

@@ -26,8 +26,10 @@ nami_agent (Agent ADK — singleton)
     ├── tools_accounts.py     → contas financeiras
     ├── tools_installments.py → compras parceladas
     ├── tools_credit_cards.py → cartões de crédito
-    ├── tools_loans.py        → empréstimos e financiamentos bancários (PRICE/SAC + 6 simuladores)
-    ├── tools_personal_loans.py → empréstimos pessoa-a-pessoa (spec 046)
+    ├── tools_loans.py        → empréstimos e financiamentos bancários (PRICE/SAC + 6 simuladores + desfazer parcela)
+    ├── tools_personal_loans.py → empréstimos pessoa-a-pessoa (specs 046 e 092 — data/valor mensal opcionais e resolver por fora)
+    ├── debt_math.py          → motor puro de cálculo de dívidas, atraso, ritmos, bola de neve e renegociação (spec 092, US 10)
+    ├── tools_debts.py        → visão única "Minhas dívidas", plano de quitação, parcelamento de fatura e Desfazer (spec 092, US 10)
     ├── tools_budgets.py      → orçamento por categoria
     ├── tools_health.py       → score de saúde financeira
     ├── tools_shopping.py     → lista de compras (spec 045) — listas, itens, finalizar
@@ -69,10 +71,12 @@ Banco compartilhado do projeto (schema completo em `agents/nami/schema_pg.sql`; 
 | `budgets` | Orçamento mensal por categoria |
 | `accounts` | Contas financeiras (fonte canônica) |
 | `shopping_lists` / `shopping_list_items` | Lista de compras e seus itens (spec 045); no `schema_pg.sql` |
-| `personal_loans` | Empréstimos pessoa-a-pessoa (spec 046); criada por `scripts/migrate_nami_webapp.py`, não está no `schema_pg.sql` |
+| `personal_loans` | Empréstimos pessoa-a-pessoa (specs 046 e 092); agora também no `schema_pg.sql` (com `due_date`, `monthly_amount`, `paid_amount`, `status`) |
 | `nami_inbox` | Pendências vindas do banco, à espera do "Tá certo" (spec 092) |
 | `nami_merchant_rules` | Categoria e origem aprendidas por loja; recalculada, nunca editada à mão |
-| `nami_settings` / `nami_undo` | Início da contagem e memória do Desfazer (começo, recomeço, "Paguei") |
+| `nami_settings` / `nami_undo` | Início da contagem e memória do Desfazer (começo, recomeço, "Paguei", dívidas e plano) |
+| `card_invoice_plans` | Parcelamentos de fatura de cartão (spec 092, FR-054) |
+| `nami_debt_plan` / `nami_debt_plan_months` | Plano de quitação de dívidas (dívida congelada do cartão, ritmo, ordem) e modo/pagamentos do mês (spec 092, US 10) |
 
 ### Conexão
 
@@ -138,7 +142,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 
 ---
 
-## Tools públicas (75 no agente/MCP)
+## Tools públicas (86 no agente/MCP)
 
 > As tabelas abaixo listam as principais. Além delas, cada módulo tem o CRUD complementar
 > (`update_*` / `delete_*` de contas, cartões, empréstimos, parcelamentos, orçamentos e
@@ -177,7 +181,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `delete_subscription` | remove a recorrência (soft delete) |
 | `update_subscription` | Pausa, cancela, atualiza valor ou reclassifica (`kind`/`auto_lancar`) |
 | `get_recurring_status` | Enriquece cada recorrência com `cycle_status` (paga/pendente/atrasada/agendada) + custo fixo mensal + pendências de despesa + `renda_pendente` (renda fica fora do custo e das pendências — spec 044/071) |
-| `get_month_plan` | **"Livre esta semana" e plano do mês**: renda − gasto − parcelas agendadas − pendentes − pendências da caixa, `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana` (0 por enquanto), `a_pagar` (contas + faturas fechadas), top categorias (specs 071 e 092). No mês estourado (`livre < 0`), `livre_semana` devolve o `livre` inteiro do mês sem dividir pelas semanas; fora do mês corrente, os campos semanais e diários vêm `None` |
+| `get_month_plan` | **"Livre esta semana" e plano do mês**: renda (já sem `desconto_folha`) − gasto − parcelas agendadas − pendentes (contas fixas + parcelas de empréstimo + dívidas com pessoa agendadas) − parte do plano de dívidas (`dividas_plano_mes`) − pendências da caixa, `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana` (0 por enquanto), `a_pagar` (contas, faturas fechadas, empréstimos e dívidas com pessoa agendadas), `tem_divida_atrasada`, `tem_parcela_divida_mes`, `loans_fora_do_livre: False`, top categorias (specs 071 e 092). No mês estourado (`livre < 0`), `livre_semana` devolve o `livre` inteiro do mês sem dividir pelas semanas; fora do mês corrente, os campos semanais e diários vêm `None` |
 | `mark_subscription_paid` | Confirma pagamento de conta fixa com o valor REAL — cria a despesa vinculada e rola `next_billing` **atomicamente** via `get_conn()` (spec 044). Em `kind='renda'` grava **Receita** ("recebi"). O dia de vencimento é preservado (`_roll_billing_date`: dia 31 volta ao 31 nos meses que têm) |
 | `skip_subscription_cycle` | Rola `next_billing` sem lançar despesa — mês sem fatura (spec 044) |
 | `undo_subscription_payment` | Desfaz um "Paguei": apaga o lançamento e devolve o vencimento anterior, em qualquer ordem (spec 092) |
@@ -253,10 +257,27 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `simulate_early_payoff` | Custo de quitar antecipadamente em N meses |
 | `simulate_amortization` | Parcelas eliminadas por amortização extra |
 | `simulate_accelerated_payment` | Redução de prazo com parcela maior |
-| `compare_payoff_priority` | Ordena dívidas (cartões + empréstimos) por taxa DESC — avalanche |
-| `register_loan_payment` | Incrementa `parcelas_pagas` e cria transação Despesa |
+| `compare_payoff_priority` | Ordena dívidas (cartões + empréstimos) por `mais_cara`/`avalanche` (padrão) ou `menor_primeiro`/`snowball` |
+| `register_loan_payment` | Incrementa `parcelas_pagas`, cria transação Despesa ligada (`loan_id`/`loan_due`) e devolve `undo_token` (delta R$ 0 no livre) |
+| `undo_loan_payment` | Desfaz um pagamento de parcela de empréstimo (idempotente — spec 092) |
 | `update_loan` | Edita nome/notas/status/parcelas_pagas |
 | `delete_loan` | Soft delete — marca `deleted=TRUE` |
+
+### Minhas dívidas e plano de quitação — `tools_debts.py` e `debt_math.py` (spec 092, US 10)
+
+| Tool | Descrição |
+|---|---|
+| `get_debts_overview` | Visão única de cartões (com atraso/estimativa e parcelamentos), empréstimos e dívidas com pessoas: totais, valor por mês, data de término no ritmo atual e `plano_ativo` |
+| `simulate_debt_plan` | Calcula o que cabe (folga padrão 10%), 3 ritmos (30/60/90%, Equilibrado marcado; bloqueia ritmos que não cobrem juros), compara `mais_cara` × `menor_primeiro` e recomenda renegociação quando necessário |
+| `save_debt_plan` | Salva/atualiza o plano ativo, congela a dívida anterior dos cartões (FR-071) e devolve `undo_token` |
+| `set_debt_plan_month_mode` | Alterna o mês entre `"minimo"` ("Este mês só o mínimo") e `"normal"`, recalculando a data sem culpa, com `undo_token` |
+| `pay_debt_plan_part` | Paga a parte do mês de cartão (transferência, mantém reserva → delta R$ 0), empréstimo (parcela ou extra → Despesa, solta reserva → delta R$ 0) ou pessoa, com comemoração/bola de neve ao zerar e `undo_token` |
+| `compare_renegotiation_offer` | Compara proposta de renegociação (`Nx de R$ Y`) com o plano atual (juros, taxa implícita, se cabe no mês) |
+| `what_to_pay_first` | Mês apertado: ordena o que pagar primeiro pelo custo de atrasar (cartão atrasado > rotativo > empréstimo > pessoa sem juros), sem culpa |
+| `create_invoice_installment_plan` | Registra parcelamento de fatura: tira do atraso sem mexer na conta nem no livre atual e joga as parcelas nos próximos meses, com `undo_token` |
+| `undo_debt_action` | Desfazer idempotente de qualquer ação gravada em Minhas dívidas (`undo_token`) |
+
+- **Regras de dinheiro (US 10):** saldo total nunca sai do "livre", só a parte do mês; parcela de empréstimo e débito automático (`maybe_loan` em `tools_inbox.py` / `pareamento.py`) nunca contam duas vezes; pagar a parte do mês (cartão, empréstimo ou pessoa agendada) muda o "livre" em R$ 0; financiamento `imobiliario` recebe só a parcela normal; juros de cartão respeitam teto legal de 100% do principal congelado (Lei 14.690/2023) e taxa desconhecida usa a média BCB (`14,5% a.m.`) marcada como estimativa.
 
 Agora também exposto ao webapp via `/loans/*` (edição, registrar parcela, os 3 simuladores
 e `GET /loans/priority`) — spec 046 unificou o antigo `financings` (só webapp) nesta
@@ -273,7 +294,8 @@ SQL direto).
 | `list_personal_loans` | Lista por direção (`lent`\|`borrowed`) ou todos |
 | `create_personal_loan` | Cadastra empréstimo informal |
 | `update_personal_loan` | Edita campos (só os informados) |
-| `register_personal_loan_payment` | Avança `paid_installments` — NÃO lança despesa |
+| `register_personal_loan_payment` | Avança progresso/valor pago (devolve `undo_token`; delta R$ 0 no livre quando agendada; `lanca_despesa` opcional) |
+| `resolve_personal_loan` | Marca dívida com pessoa como resolvida/perdoada sem lançar gasto (com `undo_token`) |
 | `delete_personal_loan` | Soft delete |
 
 ### Orçamento — `tools_budgets.py`
