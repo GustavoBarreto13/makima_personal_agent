@@ -169,7 +169,7 @@ Formato de base: `specs/092-nami-sem-esforco/contracts/api.md` (congelado). O qu
 |---|---|---|
 | `GET` | `/api/finances/inbox` | Pendências vindas do banco (`?limit=`), mais antigas primeiro |
 | `PATCH` | `/api/finances/inbox/{id}` | Corrige uma pendência |
-| `POST` | `/api/finances/inbox/accept` · `/ignore` · `/restore` | Confirma, ignora ou desfaz (até 50 ids) |
+| `POST` | `/api/finances/inbox/accept` · `/ignore` · `/restore` | Confirma, ignora ou desfaz (até 50 ids). No `accept`, `installment_refund_ids` `{pendência: grupo}` cancela as parcelas futuras de um estorno parcelado (pergunta vem em `maybe_installment_refund`) |
 | `GET` | `/api/finances/categories/top` | Categorias mais usadas |
 | `GET` · `POST` | `/api/finances/setup` | Situação e gravação do começo em 3 passos |
 | `POST` | `/api/finances/setup/skip` · `/restart` · `/undo` | Pula, recomeça de hoje ou desfaz |

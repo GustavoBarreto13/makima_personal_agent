@@ -187,7 +187,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 |---|---|
 | `list_inbox` | O que chegou do banco e espera conferência; `total_valor` já está descontado do "livre" |
 | `edit_inbox_item` | Corrige categoria, valor, loja, tipo, data ou origem antes de confirmar |
-| `accept_inbox` | "Tá certo": vira lançamento. Repetir não duplica; possível repetido volta em `needs_confirmation` |
+| `accept_inbox` | "Tá certo": vira lançamento. Repetir não duplica; possível repetido volta em `needs_confirmation`. Estorno de compra parcelada também: só cancela as parcelas futuras com `installment_refund_ids`, depois de o usuário confirmar qual compra |
 | `ignore_inbox` / `restore_inbox` | Tira da caixa / desfaz aceite ou descarte |
 | `restart_tracking` / `undo_setup` | "Recomeçar de hoje" sem apagar nada / desfaz com o `undo_token` |
 
