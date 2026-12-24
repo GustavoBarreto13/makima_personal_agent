@@ -158,7 +158,7 @@ describe('Orçamentos', () => {
     await screen.findByText('Estourou')                              // espera carregar: o botão do carregamento é trocado
     await user.click(screen.getByRole('button', { name: 'Novo limite' }))
     const d = await dialog('Novo limite')
-    expect(within(within(d).getByLabelText('Categoria')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Moradia'])
+    expect(within(within(d).getByLabelText('Categoria')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Moradia', 'Educação'])
     await user.type(within(d).getByLabelText('Limite do mês'), '300')
     await user.click(within(d).getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(api.createBudget).toHaveBeenCalledWith({ month: expect.stringMatching(/^\d{4}-\d{2}$/), categoria: 'Moradia', limite: 300 }))
