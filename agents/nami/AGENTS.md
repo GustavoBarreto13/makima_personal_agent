@@ -177,7 +177,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `delete_subscription` | remove a recorrência (soft delete) |
 | `update_subscription` | Pausa, cancela, atualiza valor ou reclassifica (`kind`/`auto_lancar`) |
 | `get_recurring_status` | Enriquece cada recorrência com `cycle_status` (paga/pendente/atrasada/agendada) + custo fixo mensal + pendências de despesa + `renda_pendente` (renda fica fora do custo e das pendências — spec 044/071) |
-| `get_month_plan` | **"Livre pra gastar"** do mês: renda − gasto − parcelas agendadas − pendentes, `livre_por_dia`, `a_pagar` (contas + faturas fechadas), top categorias (spec 071) |
+| `get_month_plan` | **"Livre esta semana" e plano do mês**: renda − gasto − parcelas agendadas − pendentes − pendências da caixa, `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana` (0 por enquanto), `segurar_por_dia` (quando estourado e recuperável no mês), `a_pagar` (contas + faturas fechadas), top categorias (specs 071 e 092). Fora do mês corrente, os campos semanais e diários vêm `None` |
 | `mark_subscription_paid` | Confirma pagamento de conta fixa com o valor REAL — cria a despesa vinculada e rola `next_billing` **atomicamente** via `get_conn()` (spec 044). Em `kind='renda'` grava **Receita** ("recebi"). O dia de vencimento é preservado (`_roll_billing_date`: dia 31 volta ao 31 nos meses que têm) |
 | `skip_subscription_cycle` | Rola `next_billing` sem lançar despesa — mês sem fatura (spec 044) |
 | `undo_subscription_payment` | Desfaz um "Paguei": apaga o lançamento e devolve o vencimento anterior, em qualquer ordem (spec 092) |
@@ -215,6 +215,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - `undo_ids` são recibos opacos: passar a `restore_inbox` sem mudar. Edição se desfaz com os argumentos de `desfazer`.
 - Compra parcelada: `valor` é o **total**; do "livre" sai só a parcela do mês.
 - No mês de um começo ou recomeço depois do dia 1, `get_month_plan` devolve `base: "estimativa"` (a parte do mês que falta).
+- **"Livre esta semana" (`get_month_plan`, US 4):** no mês corrente, `semanas_restantes = max(ceil(dias_restantes / 7), 1)`, `reservado_metas_semana = 0.0` (já subtraído na fórmula) e `livre_semana = round(livre / semanas_restantes - reservado_metas_semana, 2)` (pode ser negativo). No vermelho, `segurar_por_dia` traz o valor diário (teto em centavos) para voltar ao azul, ou `None` quando não dá para voltar no mês (último dia, sem renda ou déficit maior que `renda_total`). Fora do mês corrente, todos os campos novos vêm `None`.
 
 ### Parcelas — `tools_installments.py`
 
@@ -384,9 +385,7 @@ agente, só scripts standalone que reusam as tools já existentes:
   no formulário de lançamento (campo "Pessoa" de `components/EntryForm.tsx`, busca via `komiApi.search`) e chips na listagem.
 - **Calendário (Kaguya)**: já funcionava desde a fatia 019 — `agents/nami/calendar_provider.py`
   é a fonte "nami" do Calendar Hub, renderizada como somente-leitura no calendário web.
-- **Hub (Makima)**: o card da Nami na home mostra o score de saúde financeira
-  (`GET /api/hub/summary`, stat2) — mesma tool `get_financial_health_score`, sem duplicar
-  lógica.
+- **Hub (Makima)**: o card da Nami na home mostra o **livre esta semana** (`GET /api/hub/summary` em `stat`, com o livre do mês em `stat2`, e `GET /api/hub/today` em `numbers.nami_livre`), usando `get_month_plan("")` sem duplicar lógica (spec 092, FR-027). A tool `get_financial_health_score` continua ativa para o chat e `GET /api/finances/health`.
 - **Lembretes (Kaguya)**: `POST /api/tasks/reminders` no webapp chama
   `create_expense_reminder` (já existia, cross-agent Kaguya→Nami) a partir do botão
   "Lembrar-me" nos próximos vencimentos do Dashboard.
