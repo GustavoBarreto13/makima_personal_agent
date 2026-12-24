@@ -164,6 +164,10 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
   const [parcelas, setParcelas] = useState(loan?.installments ?? 1)
   const [pagas, setPagas] = useState(loan?.paid_installments ?? 0)
   const [day, setDay] = useState(loan?.next_due_day ?? 5)
+  // Dívida minha sem data fica só na lista; com dia combinado, entra em "A pagar" e no livre (FR-055).
+  const [dated, setDated] = useState(loan ? loan.next_due_day != null : false)
+  const mine = direction === 'borrowed'
+  const hasDay = !mine || dated
   const [note, setNote] = useState(loan?.note ?? '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -175,8 +179,8 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
     if (pagas > parcelas) { setError('Parcelas pagas não podem passar do total.'); return }
     setSaving(true)
     try {
-      if (loan) await namiApi.updatePersonalLoan(loan.id, { person_name: person.trim(), total_amount: total, installments: parcelas, paid_installments: pagas, next_due_day: day, note })
-      else await namiApi.createPersonalLoan({ direction, person_name: person.trim(), total_amount: total, installments: parcelas, paid_installments: pagas, next_due_day: day, note })
+      if (loan) await namiApi.updatePersonalLoan(loan.id, { person_name: person.trim(), total_amount: total, installments: parcelas, paid_installments: pagas, ...(hasDay ? { next_due_day: day } : { clear_schedule: true }), note })
+      else await namiApi.createPersonalLoan({ direction, person_name: person.trim(), total_amount: total, installments: parcelas, paid_installments: pagas, ...(hasDay ? { next_due_day: day } : {}), note })
       nami.noUndo()
       toast(loan ? 'Empréstimo atualizado' : 'Empréstimo registrado', { tone: 'success' })
       nami.reload()
@@ -215,7 +219,8 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
         <Field label="Parcelas">{(a) => <NumberInput {...a} min={1} value={parcelas} onChange={(e) => setParcelas(Number(e.target.value))} />}</Field>
         <Field label="Já pagas">{(a) => <NumberInput {...a} min={0} value={pagas} onChange={(e) => setPagas(Number(e.target.value))} />}</Field>
       </div>
-      <Field label="Dia do mês da parcela" hint="Sem juros: é um acordo informal.">{(a) => <NumberInput {...a} min={1} max={28} value={day} onChange={(e) => setDay(Number(e.target.value))} />}</Field>
+      {mine && <SegmentedControl label="Quando pagar" value={dated ? 'day' : 'none'} onChange={(v) => setDated(v === 'day')} options={[{ value: 'none', label: 'Sem data' }, { value: 'day', label: 'Tem dia certo' }]} />}
+      {hasDay && <Field label="Dia do mês da parcela" hint={mine ? 'Entra em A pagar e já sai do livre.' : 'Sem juros: é um acordo informal.'}>{(a) => <NumberInput {...a} min={1} max={28} value={day} onChange={(e) => setDay(Number(e.target.value))} />}</Field>}
       <Field label="Observação">{(a) => <Textarea {...a} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
     </Modal>
   )

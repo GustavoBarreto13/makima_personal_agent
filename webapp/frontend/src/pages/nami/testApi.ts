@@ -86,6 +86,7 @@ export type TestApi = Record<string, Fn>
 export function makeApi(): TestApi {
   const names = [
     'getInbox', 'updateInbox', 'acceptInbox', 'ignoreInbox', 'restoreInbox', 'getTopCategories',
+    'getDebts', 'getDebtPlan', 'saveDebtPlan', 'setDebtMonthMode', 'payDebt', 'compareRenegotiation', 'getPayFirst', 'undoDebt', 'parcelInvoice', 'resolvePersonalLoan',
     'getSetup', 'saveSetup', 'skipSetup', 'restartSetup', 'undoSetup', 'undoPaySubscription',
     'getAccounts', 'getCards', 'getCategories', 'getPlan', 'listTransactions', 'suggestEntry', 'getCardInvoices', 'getRecurringStatus', 'getStats',
     'getAccountsOverview', 'getSubscriptions', 'getBudgets', 'createBudget', 'deleteBudget', 'getInstallments', 'getInstallmentDetail', 'getFutureCommitments', 'cancelInstallment', 'deleteInstallment', 'createInstallment',
@@ -134,6 +135,8 @@ export function resetApi(api: TestApi): void {
   api.ignoreInbox.mockImplementation(async (ids: string[]) => ({ ignored: ids, undo_ids: ids }))
   ok('getSetup', { needs_setup: true, tracking_since: null, contas_sugeridas: [{ key: 'aluguel', name: 'Aluguel', categoria: 'Moradia', icon: 'home' }, { key: 'luz', name: 'Luz', categoria: 'Moradia', icon: 'zap' }] })
   ok('saveSetup', { undo_token: 'tok-setup', tracking_since: '2026-10-04' }); ok('skipSetup', { undo_token: 'tok-skip' }); ok('restartSetup', { undo_token: 'tok-restart', tracking_since: '2026-10-04' })
+  ok('getDebts', { total_devido: 0, total_por_mes: 0, data_termino_ritmo_atual: null, cobre_juros_ritmo_atual: true, tem_atrasada: false, proximo_marco: null, plano_ativo: null, dividas: [] })
+  ok('payDebt', { undo_token: 'tok-debt', quitou: false }); ok('undoDebt', { status: 'ok' })
   ok('undoSetup', { status: 'ok' }); ok('undoPaySubscription', { status: 'ok' })
 }
 

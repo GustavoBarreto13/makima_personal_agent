@@ -184,6 +184,7 @@ formulário faz gasto, entrada e transferência (para um cartão = pagar a fatur
 | `NamiShell.tsx` | `AppShell`, nav, estado compartilhado (contas, cartões, categorias), ações comuns pelo contexto, atalhos, preferências |
 | `context.ts` | `NamiContext`: `openEntry`, `openPay`, `quickCapture`, `save`, `remove`, `money` (modo privacidade), `reload` |
 | `namiApi.ts` | Cliente tipado de `/api/finances/*` |
+| `screens/Debts.tsx` · `components/Debt*.tsx` · `lib/debts.ts` | Minhas dívidas (US 10): passo de agora, ritmos, ajuda recolhida, comemoração (`cheer` no contexto) e as regras puras com testes. Pagamentos passam por `payDebt` do contexto (Desfazer `debt`) |
 | `lib/entry.ts`, `lib/submit.ts` | Rascunho, validação por campo, pedido à API, desfazer |
 | `lib/free.ts`, `lib/menu.ts` | O que o destaque do Início diz (semana, mês, estourado) e o menu num lugar só |
 | `lib/undo.ts`, `lib/setup.ts`, `lib/pay.ts` | Pilha de Desfazer, regras do começo e do pagamento |

@@ -2,16 +2,17 @@
 // Ordem: próximo marco → o passo de agora → o plano → a lista (3 à vista) → ajuda recolhida.
 // A data final e o ritmo ficam nos detalhes (FR-073): o destaque é o próximo ponto de chegada, que está perto.
 
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
-import { Button, Collapse, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
+import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
 import { DebtCheerCard } from '../components/DebtCheer'
 import { InvoicePlanForm, OfferForm } from '../components/DebtForms'
 import { DebtHelp } from '../components/DebtHelp'
 import { DebtPlan } from '../components/DebtPlan'
 import { useNami } from '../context'
+import { categoryHue } from '../lib/categories'
 import { debtDetail, lateText, monthName, nextStep, paidThisMonth, type Step } from '../lib/debts'
 import { friendly } from '../lib/errors'
 import { useKeep } from '../lib/useKeep'
@@ -56,12 +57,13 @@ export function Debts() {
 
   return (
     <Page>
+      <div className="nm-debts">
       {view.stale && <div className="nm-stale" role="status"><span>Não consegui atualizar. Estes números são de antes.</span><Button size="sm" onClick={view.retry}>Tentar de novo</Button></div>}
       <Hero
         compact
         eyebrow={mark ? 'Próximo marco' : 'Total hoje'}
         eyebrowIcon="goal"
-        title={mark ? `Zerar ${mark.divida_nome} em ${mark.prazo_texto}` : nami.money(o.total_devido)}
+        title={mark ? `${mark.tipo === 'pessoa' ? 'Acertar com' : 'Zerar'} ${mark.divida_nome} em ${mark.prazo_texto}` : nami.money(o.total_devido)}
         meta={
           <div className="nm-hero-meta">
             {less > 0 && <strong>Já diminuiu {nami.money(less)}</strong>}
@@ -70,9 +72,7 @@ export function Debts() {
         }
         actions={<Button variant="ghost" size="sm" aria-expanded={details} aria-controls="nm-fim" iconRight={details ? 'up' : 'down'} onClick={() => setDetails(!details)}>Quando tudo acaba</Button>}
       />
-      <Collapse open={details} id="nm-fim">
-        <p className="ds-card nm-pend">{end && o.cobre_juros_ritmo_atual ? `No ritmo de hoje, a última acaba em ${monthName(end)}. É uma previsão: muda conforme o que você pagar.` : 'No ritmo de hoje ainda não há uma data. Escolher um ritmo ou renegociar cria uma.'}</p>
-      </Collapse>
+      {details && <p id="nm-fim" className="ds-card nm-pend">{end && o.cobre_juros_ritmo_atual ? `No ritmo de hoje, a última acaba em ${monthName(end)}. É uma previsão: muda conforme o que você pagar.` : 'No ritmo de hoje ainda não há uma data. Escolher um ritmo ou renegociar cria uma.'}</p>}
 
       <DebtCheerCard />
       <NowCard step={step} hasPlan={plan !== null} onSplit={setSplit} />
@@ -80,7 +80,7 @@ export function Debts() {
 
       <section aria-labelledby="nm-todas">
         <SectionHeader title="Suas dívidas" id="nm-todas" />
-        <div className="ds-list">{(all ? o.dividas : o.dividas.slice(0, VISIBLE)).map((d) => <DebtRow key={`${d.tipo}-${d.id}`} debt={d} today={today} />)}</div>
+        <div className="ds-list">{(all ? o.dividas : o.dividas.slice(0, VISIBLE)).map((d) => <DebtRow key={`${d.tipo}-${d.id}`} debt={d} today={today} agreed={plan?.proxima_divida?.id === d.id ? plan.proxima_divida.valor_mes : undefined} />)}</div>
         <div className="nm-pend-more nm-after">
           {o.dividas.length > VISIBLE && <Button variant="ghost" size="sm" iconRight={all ? 'up' : 'down'} aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todas (${o.dividas.length})`}</Button>}
           <Button variant="ghost" size="sm" icon="add" onClick={() => nami.goto('loans')}>Cadastrar outra</Button>
@@ -90,6 +90,7 @@ export function Debts() {
       <DebtHelp onOffer={() => setOffer(true)} />
       {offer && <OfferForm onClose={() => setOffer(false)} />}
       {split && <InvoicePlanForm cardId={split.debt.id} cardName={split.debt.name} invoiceId={split.invoice} valor={split.valor} onClose={() => setSplit(null)} />}
+      </div>
     </Page>
   )
 }
@@ -110,7 +111,7 @@ function NowCard({ step, hasPlan, onSplit }: { step: Step | null; hasPlan: boole
       <div className="ds-card nm-pend">
         <p className="nm-pend-top"><b>{debt.name}</b><span className="nm-amt">{nami.money(pay.valor)}</span></p>
         <p className="nm-dup">{text}</p>
-        {why === 'late' && <p className="nm-note">{debt.tipo === 'cartao' ? 'Pagar para os juros. Se não couber, parcelar com o banco costuma sair mais barato.' : debt.tipo === 'pessoa' ? 'Se não couber, dá para avisar e combinar outra data.' : 'Se não couber, o banco costuma aceitar conversar.'}</p>}
+        {why === 'late' && <p className="nm-note">{debt.tipo === 'cartao' ? hasPlan ? 'Este valor é a parte do mês no seu plano. Parcelar com o banco também é um caminho.' : 'Pagar para os juros. Se não couber, parcelar com o banco costuma sair mais barato.' : debt.tipo === 'pessoa' ? 'Se não couber, dá para avisar e combinar outra data.' : 'Se não couber, o banco costuma aceitar conversar.'}</p>}
         <div className="nm-two">
           <Button variant="primary" onClick={() => nami.openPay(pay)}>Paguei</Button>
           {invoice && <Button onClick={() => onSplit({ debt, invoice: invoice.invoice_id, valor: invoice.restante })}>Parcelei com o banco</Button>}
@@ -121,7 +122,7 @@ function NowCard({ step, hasPlan, onSplit }: { step: Step | null; hasPlan: boole
 }
 
 /** Uma dívida da lista: o nome, uma linha de detalhe e quanto falta. Pessoa pode ser marcada como acertada por fora. */
-function DebtRow({ debt, today }: { debt: Debt; today: string }) {
+function DebtRow({ debt, today, agreed }: { debt: Debt; today: string; agreed?: number }) {
   const nami = useNami()
   const { busy, run } = useTapLock(debt.id)
   const resolve = async () => {
@@ -136,9 +137,9 @@ function DebtRow({ debt, today }: { debt: Debt; today: string }) {
     })
   }
   return (
-    <div className="ds-lrow nm-act">
+    <div className="ds-lrow nm-act" style={{ '--ds-ch': categoryHue(debt.tipo) } as CSSProperties}>
       <span className="ds-lead"><Icon name={ICON[debt.tipo]} size={18} /></span>
-      <span className="ds-t"><b>{debt.name}</b><span className="nm-wrap">{debtDetail(debt, today, nami.money)}</span></span>
+      <span className="ds-t"><b>{debt.name}</b><span className="nm-wrap">{debtDetail(debt, today, nami.money, agreed)}</span></span>
       <span className="nm-amt">{nami.money(debt.saldo)}</span>
       {debt.tipo === 'pessoa' && <Button size="sm" variant="ghost" disabled={busy.size > 0} aria-label={`Já acertei com ${debt.name}`} onClick={() => void resolve()}>Já acertei</Button>}
     </div>

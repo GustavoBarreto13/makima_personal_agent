@@ -270,7 +270,7 @@ export const namiApi = {
 
   updatePersonalLoan: (id: string, body: {
     person_name?: string; total_amount?: number; installments?: number;
-    paid_installments?: number; next_due_day?: number; note?: string;
+    paid_installments?: number; next_due_day?: number; clear_schedule?: boolean; note?: string;
   }): Promise<{ status: string }> =>
     api.patch(`/api/finances/personal-loans/${id}`, body),
 

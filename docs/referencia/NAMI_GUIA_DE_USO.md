@@ -28,9 +28,33 @@ Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer pas
 - Se parecer repetido, a Nami pergunta: **É o mesmo** ou **É outro gasto**. Se parecer uma conta sua: **É essa** ou **É outra**.
 - **Próximo vencimento:** **Paguei** lança o valor esperado. Se foi outro, **Outro valor**. Fatura de cartão: **Pagar**.
 - **Lançar:** escreva numa linha, por exemplo `45 ifood @nubank`.
-- O livre ainda não desconta parcelas de empréstimo.
-- **Menu:** Início, Lançamentos e Cartões ficam à vista. O resto (recorrentes, resumo, contas, parcelamentos, empréstimos, orçamentos e lista de compras) está em **Mais**.
+- O livre já desconta a parcela de empréstimo do mês e a parte combinada no plano de dívidas. O total que você deve nunca sai do livre.
+- Se um débito parecer a parcela de um empréstimo, a Nami pergunta: **É essa** abate o empréstimo, **É outro gasto** lança separado.
+- **Menu:** Início, Lançamentos e Cartões ficam à vista. O resto (recorrentes, resumo, contas, parcelamentos, empréstimos, orçamentos e lista de compras) está em **Mais**, junto com **Minhas dívidas**.
 - **Botão +:** no celular, ele fica nas outras telas. No Início, use a linha **Lançar**; ao tocar nela aparece o formulário completo.
+
+## Minhas dívidas
+
+Fica em **Mais**. Quando há parcela no mês ou algo atrasado, o Início também mostra o caminho. Tudo ali tem **Desfazer**.
+
+- **O passo de agora:** uma coisa só. Toque em **Paguei** e confira o valor.
+- **Escolha um ritmo:** Leve, Equilibrado (já marcado) ou Rápido. Cada um diz quanto vai por mês, quanto sobra, quando acaba e os juros.
+- **Este mês só o mínimo:** para um mês difícil. A previsão se ajusta e o plano segue no mês seguinte.
+- **Parcelei com o banco:** diga em quantas vezes e o valor. A fatura sai do atraso e as parcelas vão para os próximos meses.
+- **Já acertei:** para dívida com pessoa perdoada ou paga por fora. Não lança gasto.
+- **Se precisar:** o que pagar primeiro num mês apertado e a comparação de uma proposta do banco.
+
+Dívida com pessoa sem data fica só na lista. Com dia certo, entra em "A pagar".
+
+### As palavras
+
+- **Rotativo:** quando a fatura não é paga inteira, o que faltou vira dívida com juros, dos mais altos que existem.
+- **Mínimo:** o menor valor que o banco aceita para a fatura não atrasar. O resto vai para o rotativo.
+- **Parcelar a fatura:** o banco divide em parcelas fixas. Quase sempre custa menos que o rotativo e tem data para acabar.
+- **Mais cara primeiro:** o extra vai para a de juros maiores. Você paga menos no total.
+- **Menor primeiro:** o extra vai para a menor. Ela some logo, mas pode custar um pouco mais.
+
+O custo do atraso é sempre uma estimativa. Para chegar mais perto, cadastre a taxa do cartão.
 
 ## A notificação no celular
 

@@ -2,7 +2,7 @@
 // Com plano ativo, tudo isso fica recolhido em uma linha: a escolha já foi feita e não precisa ser refeita.
 
 import { useState } from 'react'
-import { Button, Collapse, ErrorState, Field, LoadingState, MoneyInput, SectionHeader, SegmentedControl } from '../../../design'
+import { Button, ErrorState, Field, LoadingState, MoneyInput, SectionHeader, SegmentedControl } from '../../../design'
 import { useNami } from '../context'
 import { monthName } from '../lib/debts'
 import { friendly } from '../lib/errors'
@@ -44,7 +44,7 @@ export function DebtPlan({ active, onOffer }: { active: ActiveDebtPlan | null; o
             <Button variant="ghost" aria-expanded={open} aria-controls="nm-ritmos" iconRight={open ? 'up' : 'down'} onClick={() => setOpen(!open)}>Mudar o plano</Button>
           </div>
           {note && <p className="nm-pend-note" role="alert">{note}</p>}
-          <Collapse open={open} id="nm-ritmos">{open && <Paces active={active} onSaved={() => setOpen(false)} onOffer={onOffer} />}</Collapse>
+          {open && <div id="nm-ritmos"><Paces active={active} onSaved={() => setOpen(false)} onOffer={onOffer} /></div>}
         </div>
       ) : <Paces active={null} onSaved={() => undefined} onOffer={onOffer} />}
     </section>

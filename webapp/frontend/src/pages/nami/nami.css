@@ -181,3 +181,9 @@
 .nm-after { margin-top: var(--ds-space-2); }
 /* o detalhe da dívida quebra em vez de cortar: "acaba em…" e "atrasada há…" precisam ser lidos inteiros */
 .nm-act .ds-t > .nm-wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.nm-debts { display: contents; }
+/* celular: sem o retrato, o passo de agora cabe na primeira tela */
+@container ds-frame (max-width: 639px) {
+  .nm-debts .ds-hero-p { display: none; }
+  .nm-debts .ds-hero { min-height: 0; }
+}

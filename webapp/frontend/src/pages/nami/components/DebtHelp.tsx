@@ -54,7 +54,7 @@ function PayFirstList() {
   return (
     <>
       <p className="nm-note">Comece de cima. Se não der para tudo, o de baixo pode esperar uma conversa.</p>
-      <div className="ds-list">{list.data.ordem.slice(0, 3).map((x, i) => <InfoRow key={`${x.tipo}-${x.id}`} title={`${i + 1}. ${x.name}`} detail={WHY[x.tipo]} value={nami.money(x.valor_mes)} />)}</div>
+      <div className="ds-list">{list.data.ordem.slice(0, 3).map((x, i) => <InfoRow key={`${x.tipo}-${x.id}`} title={`${i + 1}. ${x.name}`} detail={WHY[x.tipo]} value={x.valor_mes > 0 ? nami.money(x.valor_mes) : 'Sem data'} />)}</div>
     </>
   )
 }

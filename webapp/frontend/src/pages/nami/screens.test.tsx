@@ -2,6 +2,7 @@
 // As telas da Nami (cartões, recorrentes, resumo, contas, orçamentos, parcelamentos, empréstimos, lista de compras)
 // pelo shell de verdade, com a API simulada: o que o usuário vê e o que cada ação manda para o servidor.
 
+import { todayISO } from '../../design/core/format'
 import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
@@ -199,7 +200,7 @@ describe('Empréstimos', () => {
     const fechar = within(d).getAllByRole('button', { name: 'Fechar' })
     await user.click(fechar[fechar.length - 1])                    // o do rodapé (o X do cabeçalho tem o mesmo nome)
     await user.click(screen.getByRole('button', { name: 'Paguei a parcela' }))
-    await waitFor(() => expect(api.payLoanInstallment).toHaveBeenCalledWith('l1'))
+    await waitFor(() => expect(api.payDebt).toHaveBeenCalledWith({ tipo: 'emprestimo', debt_id: 'l1', valor: 1150 }))
   })
 
   it('aba "Entre pessoas": quem me deve e registrar parcela recebida', async () => {
@@ -240,3 +241,36 @@ describe('Lista de compras', () => {
   })
 })
 
+describe('Minhas dívidas (US 10)', () => {
+  // Dados inventados: um empréstimo com parcela neste mês e quatro dívidas no total.
+  const month = todayISO().slice(0, 7)
+  const base = { tipo: 'emprestimo', saldo: 1000, valor_por_mes: 100, taxa_juros_mensal: 0.02, taxa_estimada: false, situacao: 'em_dia', atrasada: false, dias_atraso: 0 }
+  const names = ['Moto', 'Curso', 'Sofá', 'Notebook']
+  const debts = names.map((name, i) => ({ ...base, id: `d${i}`, name, proximo_vencimento: i === 0 ? `${month}-28` : '2099-01-10' }))
+  const overview = { total_devido: 4000, total_por_mes: 400, data_termino_ritmo_atual: '2028-06', cobre_juros_ritmo_atual: true, tem_atrasada: false, proximo_marco: null, plano_ativo: null, dividas: debts }
+  const pace = (id: string, nome: string, marcado: boolean) => ({ id, nome, marcado, valor_por_mes: 500, sobra_com_folga: 900, juros_total: 100, data_termino: '2027-11' })
+  const plan = { capacidade: { renda: 5000 }, precisa_gasto_dia_a_dia: false, valor_possivel_oferecer: 0, comparacao_ordens: { economia_juros_mais_cara: 50 }, ritmos: [pace('leve', 'Leve', false), pace('equilibrado', 'Equilibrado', true), pace('rapido', 'Rápido', false)] }
+  const start = () => {
+    vi.mocked(api.getDebts).mockResolvedValue(overview as never)
+    vi.mocked(api.getDebtPlan).mockResolvedValue(plan as never)
+    vi.mocked(api.saveDebtPlan).mockResolvedValue({ undo_token: 'tok-plan' } as never)
+    return open('#dividas')
+  }
+
+  it('mostra um passo só, três dívidas à vista e o resto recolhido', async () => {
+    const user = start()
+    expect(await screen.findByRole('heading', { name: 'O passo de agora' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Paguei' })).toHaveLength(1)
+    expect(screen.queryByText('Notebook')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Ver todas (4)' }))
+    expect(screen.getByText('Notebook')).toBeTruthy()
+  })
+
+  it('começa no ritmo já marcado e desfaz', async () => {
+    const user = start()
+    await user.click(await screen.findByRole('button', { name: 'Começar no Equilibrado' }))
+    await waitFor(() => expect(api.saveDebtPlan).toHaveBeenCalledWith({ ritmo: 'equilibrado', ordem: 'mais_cara' }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.undoDebt).toHaveBeenCalledWith('tok-plan'))
+  })
+})
