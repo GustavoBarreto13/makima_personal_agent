@@ -47,3 +47,10 @@ webapp/frontend/dist/
 
 # Pasta local de roles do Maestri (não versionar)
 .maestri/
+
+# apple-design (skill de terceiros): o texto do guia da Apple fica só na máquina.
+# O repositório é público e a licença MIT da skill não cobre esse texto.
+# O "liquid-glass.md" é escrito pelo autor da skill, então continua versionado.
+.claude/skills/apple-design/references/hig/*
+!.claude/skills/apple-design/references/hig/liquid-glass.md
+.claude/skills/apple-design/references/hig-lookup.md
