@@ -1,0 +1,449 @@
+"""Testes de integração de Minhas dívidas e plano de quitação em PostgreSQL REAL (spec 092, US 10).
+
+Cobre os 13 cenários da US 10, FR-050..059, FR-066..075, FR-077 e SC-012..016:
+parcelas de empréstimo no livre (e desconto em folha), débito automático na caixa
+"Pra conferir", atraso de cartão com estimativa, parcelamento de fatura, dívida com
+pessoa com/sem agenda e resolvida por fora, plano de dívidas com ritmos/ordens/congelamento,
+delta R$ 0 ao pagar parte do mês, "Este mês só o mínimo", renegociação, "o que pagar primeiro",
+Desfazer em todas as ações, rotas REST e toolset MCP.
+
+Só dados inventados. Sem ``DATABASE_URL`` (banco descartável) o módulo é pulado.
+"""
+
+import os
+from datetime import date, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+if not os.environ.get("DATABASE_URL"):
+    pytest.skip("DATABASE_URL não definida: precisa de um banco descartável.", allow_module_level=True)
+
+from agents.db import run_dml, run_select  # noqa: E402
+from agents.nami import (  # noqa: E402
+    schema,
+    tools,
+    tools_credit_cards as cc,
+    tools_debts as debts,
+    tools_inbox as inbox,
+    tools_loans as loans,
+    tools_personal_loans as ploans,
+    tools_plan as plan,
+    tools_setup as setup,
+    toolset,
+)
+from tests.agents.db_testing import banco_temporario  # noqa: E402
+from webapp.backend.deps import require_user  # noqa: E402
+from webapp.backend.main import app  # noqa: E402
+
+F = "/api/finances"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _banco():
+    with banco_temporario(f"nami_debts_pytest_{os.getpid()}", ["agents/komi/schema_pg.sql", "agents/nami/schema_pg.sql"]):
+        schema.reset_for_tests()
+        yield
+    schema.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def hoje(monkeypatch):
+    """Zerar todas as tabelas relevantes e fixar a data de referência em 2026-12-15."""
+    schema.ensure_schema(force=True)
+    for t in (
+        "transactions", "installment_groups", "card_invoice_plans", "nami_inbox",
+        "nami_merchant_rules", "nami_undo", "nami_debt_plan_months",
+        "subscriptions", "credit_cards", "loans", "personal_loans", "accounts",
+    ):
+        run_dml(f"DELETE FROM {t}")
+    run_dml("UPDATE nami_settings SET tracking_since = NULL, setup_done = FALSE, setup_skipped = FALSE")
+    run_dml(
+        "UPDATE nami_debt_plan SET ativo = FALSE, ordem = 'mais_cara', ritmo = 'equilibrado', "
+        "extra_mensal = 0, folga_mensal = NULL, gasto_dia_a_dia = NULL, divida_inicial_total = 0, "
+        "cartoes_congelados = '{}'::jsonb, origem_perguntada = FALSE, origem_nota = NULL, started_at = NULL "
+        "WHERE id = 1"
+    )
+
+    def muda(a: int, m: int, d: int):
+        alvo = date(a, m, d)
+        for mod in (tools, plan, setup, cc, loans, ploans, debts):
+            monkeypatch.setattr(mod, "_today_date", lambda alvo=alvo: alvo)
+            if hasattr(mod, "_today"):
+                monkeypatch.setattr(mod, "_today", lambda alvo=alvo: alvo.isoformat())
+        monkeypatch.setattr(inbox, "_agora", lambda alvo=alvo: datetime(alvo.year, alvo.month, alvo.day, 12, tzinfo=tools._TZ))
+        tools._invalidate_accounts_cache()
+        tools._invalidate_cards_cache()
+
+    muda(2026, 12, 15)
+    return muda
+
+
+@pytest.fixture
+def api():
+    antes = dict(app.dependency_overrides)
+    app.dependency_overrides[require_user] = lambda: {"email": "teste@example.com", "name": "Teste"}
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+    app.dependency_overrides.update(antes)
+
+
+def _setup_base(renda: float = 5000.0):
+    """Criar conta corrente Itau e renda mensal cadastrada."""
+    run_dml("INSERT INTO accounts (id, name, type, status, balance_inicial) VALUES ('acc1', 'Itau', 'corrente', 'ativo', 2000)")
+    tools._invalidate_accounts_cache()
+    if renda > 0:
+        run_dml(
+            "INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+            "VALUES ('sub-r', 'Salário', %(r)s, 'mensal', '2026-12-05', 5, 'Itau', 'acc1', 'Receita', 'renda', 'ativa')",
+            {"r": renda},
+        )
+
+
+def _cria_emprestimo(
+    name: str = "Carro Onix",
+    tipo: str = "veiculo",
+    valor_original: float = 12000.0,
+    taxa: float = 0.015,
+    num_parcelas: int = 24,
+    parcelas_pagas: int = 0,
+    valor_parcela: float = 500.0,
+    primeiro_vencimento: str = "2026-12-20",
+    desconto_folha: bool = False,
+) -> str:
+    r = loans.register_loan(
+        name=name, tipo=tipo, sistema_amortizacao="PRICE",
+        valor_original=valor_original, taxa_juros_mensal=taxa,
+        num_parcelas=num_parcelas, parcelas_pagas=parcelas_pagas,
+        valor_parcela=valor_parcela, primeiro_vencimento=primeiro_vencimento,
+        conta="Itau", desconto_folha=desconto_folha,
+    )
+    assert r["status"] == "ok", r
+    return r["id"]
+
+
+def _cria_cartao_com_atraso(
+    name: str = "Nubank",
+    taxa: float = 0.14,
+    valor_atrasado: float = 1000.0,
+    data_compra: str = "2026-10-15",
+) -> str:
+    r = cc.register_credit_card(
+        name=name, account_name="Itau", limite=5000.0,
+        taxa_juros_mensal=taxa, closing_day=6, due_day=13, current_debt=0.0,
+    )
+    assert r["status"] == "ok", r
+    cid = r["id"]
+    tx = tools.create_transaction(
+        name="Compra antiga", valor=valor_atrasado, tipo="Despesa",
+        categoria="Lazer", conta=name, card_id=cid, data=data_compra,
+    )
+    assert tx["status"] == "ok", tx
+    return cid
+
+
+# ─── Cenário 1, FR-050, SC-012, SC-016: Parcela de empréstimo no livre ───────
+
+def test_cenario_1_parcela_emprestimo_no_livre_a_pagar_paguei_delta_zero_e_desfazer():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(name="Carro", valor_parcela=500.0, primeiro_vencimento="2026-12-20")
+
+    p1 = plan.get_month_plan()
+    assert p1["loans_fora_do_livre"] is False
+    assert p1["emprestimos_pendentes"] == 500.0
+    assert p1["livre"] == 4500.0
+    assert p1["tem_parcela_divida_mes"] is True
+    assert any(a["kind"] == "emprestimo" and a["id"] == lid and a["valor"] == 500.0 for a in p1["a_pagar"])
+    # Semana e por dia fecham com o livre.
+    assert p1["livre_por_dia"] == round(p1["livre_semana"] / min(7, p1["dias_restantes"]), 2)
+
+    # Pagar a parcela muda o "livre" em R$ 0 (SC-016)!
+    pago = loans.register_loan_payment(lid, data="2026-12-15")
+    assert pago["status"] == "ok" and pago["undo_token"]
+    p2 = plan.get_month_plan()
+    assert p2["livre"] == 4500.0
+    assert p2["gasto"] == 500.0 and p2["emprestimos_pendentes"] == 0.0
+    assert not any(a["kind"] == "emprestimo" and a["id"] == lid for a in p2["a_pagar"])
+
+    # Desfazer restaura tudo e mantém o "livre" em R$ 4.500 (delta R$ 0).
+    assert debts.undo_debt_action(pago["undo_token"])["status"] == "ok"
+    assert debts.undo_debt_action(pago["undo_token"])["status"] == "ok"  # idempotente
+    p3 = plan.get_month_plan()
+    assert p3["livre"] == 4500.0 and p3["gasto"] == 0.0 and p3["emprestimos_pendentes"] == 500.0
+    assert any(a["kind"] == "emprestimo" and a["id"] == lid for a in p3["a_pagar"])
+
+
+def test_emprestimo_desconto_folha_abate_da_renda_e_nao_entra_em_a_pagar():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(name="Consignado", tipo="consignado", valor_parcela=400.0, desconto_folha=True)
+
+    p = plan.get_month_plan()
+    assert p["desconto_folha"] == 400.0
+    assert p["renda_total"] == 4600.0
+    assert p["livre"] == 4600.0
+    assert not any(a["id"] == lid for a in p["a_pagar"])
+
+
+# ─── Cenário 2, FR-051, SC-014: Débito automático na caixa "Pra conferir" ────
+
+def test_cenario_2_debito_automatico_reconhece_parcela_sem_contar_em_dobro_e_desfaz():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(name="Empréstimo Carro", valor_parcela=500.0, primeiro_vencimento="2026-12-16")
+    assert plan.get_month_plan()["livre"] == 4500.0
+
+    # Notificação do banco de débito de R$ 500 perto do vencimento.
+    iid = inbox.receive_notification(
+        "com.nu.production", "Pix enviado", "Você enviou um Pix de R$ 500,00 para Financeira", "2026-12-15T10:00:00",
+    )["id"]
+    item = inbox.list_inbox()["items"][0]
+    assert item["maybe_loan"] is not None
+    assert item["maybe_loan"]["id"] == lid and item["maybe_loan"]["valor_diferente"] is False
+
+    # Antes de confirmar: par forte pesa UMA vez só no "livre" (não dobra!).
+    assert plan.get_month_plan()["livre"] == 4500.0
+
+    # Tocar "Tá certo" sem loan_ids devolve em needs_confirmation (nunca liga calado).
+    r_ask = inbox.accept_inbox([iid])
+    assert len(r_ask["needs_confirmation"]) == 1 and r_ask["accepted"] == []
+
+    # Confirmar que é a parcela do empréstimo: abate saldo, muda livre em R$ 0 e não cria gasto solto!
+    r_ok = inbox.accept_inbox([iid], loan_ids={iid: lid})
+    assert len(r_ok["accepted"]) == 1
+    assert plan.get_month_plan()["livre"] == 4500.0
+    assert run_select("SELECT parcelas_pagas FROM loans WHERE id = %s", (lid,))[0]["parcelas_pagas"] == 1
+    tx = run_select("SELECT loan_id, valor FROM transactions WHERE id = %s", (r_ok["accepted"][0]["transaction_id"],))[0]
+    assert tx["loan_id"] == lid and float(tx["valor"]) == 500.0
+
+    # Desfazer via restore_inbox volta parcelas_pagas para 0 e pendência volta!
+    assert len(inbox.restore_inbox(r_ok["undo_ids"])["restored"]) == 1
+    assert run_select("SELECT parcelas_pagas FROM loans WHERE id = %s", (lid,))[0]["parcelas_pagas"] == 0
+    assert plan.get_month_plan()["livre"] == 4500.0
+
+
+def test_parcela_debitada_com_valor_diferente_pergunta_ao_dono():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(name="Financiamento", valor_parcela=500.0, primeiro_vencimento="2026-12-16")
+    # Valor com pequeno reajuste/juros de atraso (R$ 530 = +6%): pergunta com valor_diferente=True.
+    inbox.receive_notification(
+        "com.nu.production", "Boleto pago", "Boleto de R$ 530,00 pago em Banco", "2026-12-15T10:00:00",
+    )
+    item = inbox.list_inbox()["items"][0]
+    assert item["maybe_loan"] is not None
+    assert item["maybe_loan"]["id"] == lid and item["maybe_loan"]["valor_diferente"] is True
+
+
+# ─── Cenário 3, FR-053: Fatura atrasada com estimativa ───────────────────────
+
+def test_cenario_3_fatura_atrasada_mostra_dias_e_estimativa_de_custo():
+    _setup_base()
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.14, valor_atrasado=1000.0, data_compra="2026-10-15")
+    invs = cc.get_card_invoices(cid)["invoices"]
+    atrasada = next(i for i in invs if i["status"] == "atrasada")
+    assert atrasada["dias_atraso"] > 0
+    assert atrasada["custo_atraso"]["estimativa"] is True
+    assert atrasada["custo_atraso"]["custo_por_dia"] > 0
+
+    # Cartão sem taxa cadastrada usa média BCB e marca taxa_estimada=True.
+    cid2 = _cria_cartao_com_atraso(name="Itaú Card", taxa=0.0, valor_atrasado=800.0, data_compra="2026-10-15")
+    invs2 = cc.get_card_invoices(cid2)["invoices"]
+    atrasada2 = next(i for i in invs2 if i["status"] == "atrasada")
+    assert atrasada2["custo_atraso"]["estimativa"] is True and atrasada2["custo_atraso"]["taxa_estimada"] is True
+
+    # Visão geral de dívidas traz tudo junto (FR-052).
+    ov = debts.get_debts_overview()
+    assert ov["tem_atrasada"] is True and ov["atrasadas_count"] == 2
+    assert ov["total_devido"] == 1800.0
+
+
+# ─── Cenário 4, FR-054: Parcelamento de fatura + Desfazer ────────────────────
+
+def test_cenario_4_parcelamento_fatura_tira_atraso_entra_nos_meses_seguintes_e_desfaz():
+    _setup_base(renda=5000.0)
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.14, valor_atrasado=1000.0, data_compra="2026-10-15")
+    livre_dez_antes = plan.get_month_plan("2026-12")["livre"]
+    saldo_conta_antes = run_select("SELECT balance_inicial FROM accounts WHERE id = 'acc1'")[0]["balance_inicial"]
+
+    res = debts.create_invoice_installment_plan(
+        card_id=cid, invoice_id="2026-11", num_parcelas=6, valor_parcela=200.0, taxa_juros_mensal=0.05,
+        first_due="2027-01-05",
+    )
+    assert res["status"] == "ok" and res["undo_token"]
+
+    # Fatura deixa de constar como atrasada e não mexe no livre de dezembro nem na conta!
+    invs = cc.get_card_invoices(cid, months=6)["invoices"]
+    f_nov = next(i for i in invs if i["id"] == "2026-11")
+    assert f_nov["status"] == "parcelada" and f_nov["parcelamento"]["num_parcelas"] == 6
+    assert plan.get_month_plan("2026-12")["livre"] == livre_dez_antes
+    assert run_select("SELECT balance_inicial FROM accounts WHERE id = 'acc1'")[0]["balance_inicial"] == saldo_conta_antes
+
+    # Parcelas entram nas faturas e no "livre" dos meses seguintes (jan/2027).
+    assert plan.get_month_plan("2027-01")["agendado"] == 200.0
+    assert plan.get_month_plan("2027-01")["livre"] == 4800.0
+    # Total devido continua visível em Minhas dívidas (6x 200 = 1200).
+    assert debts.get_debts_overview()["total_devido"] == 1200.0
+
+    # Desfazer devolve a fatura para atrasada e limpa as parcelas futuras.
+    assert debts.undo_debt_action(res["undo_token"])["status"] == "ok"
+    invs_pos = cc.get_card_invoices(cid, months=6)["invoices"]
+    assert next(i for i in invs_pos if i["id"] == "2026-11")["status"] == "atrasada"
+    assert plan.get_month_plan("2027-01")["agendado"] == 0.0
+
+
+# ─── Cenário 5, FR-055: Dívida com pessoa com/sem agenda e resolvida ─────────
+
+def test_cenario_5_divida_com_pessoa_com_e_sem_agenda_e_resolvida_sem_gasto():
+    _setup_base(renda=5000.0)
+    # Sem data nem valor mensal: só aparece na lista, não entra no livre nem em a_pagar.
+    p_sem = ploans.create_personal_loan("borrowed", "João", 600.0)["id"]
+    assert plan.get_month_plan()["livre"] == 5000.0
+    assert not any(a["id"] == p_sem for a in plan.get_month_plan()["a_pagar"])
+    assert any(p["id"] == p_sem and p["entra_no_livre"] is False for p in debts.get_debts_overview()["pessoas"])
+
+    # Com data e valor mensal: entra em a_pagar e no livre!
+    p_com = ploans.create_personal_loan(
+        "borrowed", "Maria", 1000.0, installments=5, due_date="2026-12-20", monthly_amount=200.0,
+    )["id"]
+    pl = plan.get_month_plan()
+    assert pl["livre"] == 4800.0
+    assert any(a["kind"] == "pessoa" and a["id"] == p_com and a["valor"] == 200.0 for a in pl["a_pagar"])
+
+    # Pagar parte da Maria muda o livre em R$ 0 (mesmo sem lançar Despesa) e tem Desfazer!
+    pag = ploans.register_personal_loan_payment(p_com, valor=200.0, data="2026-12-15")
+    assert pag["status"] == "ok" and pag["undo_token"]
+    assert plan.get_month_plan()["livre"] == 4800.0
+    assert debts.undo_debt_action(pag["undo_token"])["status"] == "ok"
+    assert plan.get_month_plan()["livre"] == 4800.0
+
+    # Marcar João como perdoado/resolvido por fora: sai da lista sem lançar gasto, e Desfazer traz de volta!
+    res = ploans.resolve_personal_loan(p_sem, motivo="Perdoado")
+    assert res["status"] == "ok" and res["undo_token"]
+    assert not any(p["id"] == p_sem for p in debts.get_debts_overview()["pessoas"])
+    assert run_select("SELECT COUNT(*) AS n FROM transactions WHERE deleted = FALSE")[0]["n"] == 0
+    assert debts.undo_debt_action(res["undo_token"])["status"] == "ok"
+    assert any(p["id"] == p_sem for p in debts.get_debts_overview()["pessoas"])
+
+
+# ─── Cenários 6, 7, 9, 10, 12, 13: Plano de dívidas completo + Delta R$ 0 ───
+
+def test_cenarios_6_7_9_10_12_13_plano_congelado_pagar_delta_zero_minimo_e_bola_de_neve():
+    _setup_base(renda=5000.0)
+    run_dml(
+        "INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+        "VALUES ('sub-f', 'Aluguel', 1500, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Moradia', 'conta_fixa', 'ativa')"
+    )
+    # Dívida de R$ 8.000 no cartão Nubank (cenário 9, compra antiga de 5 meses atrás) + empréstimo menor de R$ 600.
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=8000.0, data_compra="2026-07-15")
+    lid = _cria_emprestimo(name="Empréstimo Pequeno", valor_original=600.0, taxa=0.015, num_parcelas=3, valor_parcela=200.0)
+
+    # Sem histórico recente de gastos -> pede gasto_dia_a_dia (FR-067).
+    sim0 = debts.simulate_debt_plan()
+    assert sim0["precisa_gasto_dia_a_dia"] is True and sim0["gasto_dia_a_dia_origem"] == "sem_historico"
+
+    # Informando gasto do dia a dia R$ 1.000 -> renda 5000 - fixas 1500 - parcela 200 - dia 1000 - folga 500 = cabe 1800.
+    sim = debts.simulate_debt_plan(gasto_dia_a_dia=1000.0)
+    assert sim["precisa_gasto_dia_a_dia"] is False
+    assert sim["capacidade"]["folga"] == 500.0 and sim["capacidade"]["cabe_extra"] == 1800.0
+    assert [r["id"] for r in sim["ritmos"]] == ["leve", "equilibrado", "rapido"]
+    assert sim["ritmo_marcado"] == "equilibrado"
+    assert sim["comparacao_ordens"]["mais_cara"]["primeira_divida"] == "Nubank"
+    assert sim["comparacao_ordens"]["menor_primeiro"]["primeira_divida"] == "Empréstimo Pequeno"
+    assert sim["comparacao_ordens"]["economia_juros_mais_cara"] >= 0
+
+    # Salvar plano com R$ 480/mês extra no cartão (cenário 9): livre desconta R$ 480 + R$ 200 parcela, NUNCA R$ 8.000!
+    salvo = debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=480.0, gasto_dia_a_dia=1000.0)
+    assert salvo["status"] == "ok" and salvo["undo_token"]
+    assert salvo["plano"]["cartoes_congelados"][cid]["saldo_inicial"] == 8000.0
+
+    p_antes = plan.get_month_plan()
+    # 5000 renda - 1500 aluguel - 200 parcela emp - 480 parte cartão plano = 2820! (Nunca 5000 - 8000!)
+    assert p_antes["dividas_plano_mes"] == 480.0
+    assert p_antes["livre"] == 2820.0
+
+    # Compra NOVA de R$ 50 no cartão entra no gasto do mês mas NÃO muda a dívida congelada do plano (FR-071)!
+    tools.create_transaction("Café", 50.0, "Despesa", "Comer Fora", conta="Nubank", card_id=cid, data="2026-12-15")
+    assert plan.get_month_plan()["livre"] == 2770.0
+    assert debts.get_debts_overview()["cartoes"][0]["saldo_congelado_plano"] == 8000.0
+
+    # Cenário 12 + SC-016: pagar a parte do mês do cartão (R$ 480 transferência) muda o livre em R$ 0!
+    pag_card = debts.pay_debt_plan_part("cartao", cid, valor=480.0, data="2026-12-15")
+    assert pag_card["status"] == "ok" and pag_card["saldo_restante"] == 7520.0
+    assert plan.get_month_plan()["livre"] == 2770.0  # delta R$ 0!
+
+    # Desfazer pagamento do cartão restaura tudo e mantém o livre em R$ 2.770!
+    assert debts.undo_debt_action(pag_card["undo_token"])["status"] == "ok"
+    assert plan.get_month_plan()["livre"] == 2770.0
+    assert debts.get_debts_overview()["cartoes"][0]["saldo_congelado_plano"] == 8000.0
+
+    # Cenário 7: quitar o empréstimo pequeno via amortização extra -> comemora e propõe bola de neve!
+    quita_emp = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=600.0, data="2026-12-15")
+    assert quita_emp["status"] == "ok" and quita_emp["quitou"] is True
+    assert quita_emp["celebracao"] and "Nubank" in quita_emp["celebracao"]
+    assert quita_emp["proxima_divida"]["name"] == "Nubank"
+    assert debts.undo_debt_action(quita_emp["undo_token"])["status"] == "ok"
+
+    # Cenário 13: "Este mês só o mínimo" recalcula data sem falar em atraso e tem Desfazer!
+    min_res = debts.set_debt_plan_month_mode("minimo")
+    assert min_res["status"] == "ok" and min_res["modo"] == "minimo"
+    assert "atraso" not in min_res["message"].lower()
+    assert debts.undo_debt_action(min_res["undo_token"])["status"] == "ok"
+
+    # Desfazer o plano inteiro desativa o plano.
+    assert debts.undo_debt_action(salvo["undo_token"])["status"] == "ok"
+    assert debts.get_debts_overview()["plano_ativo"] is None
+
+
+# ─── Cenários 8 e 11 + Rotas HTTP + Toolset MCP ──────────────────────────────
+
+def test_cenarios_8_e_11_rotas_rest_e_toolset(api):
+    _setup_base(renda=2500.0)
+    run_dml(
+        "INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+        "VALUES ('sub-f', 'Aluguel', 1600, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Moradia', 'conta_fixa', 'ativa')"
+    )
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.15, valor_atrasado=5000.0, data_compra="2026-10-15")
+    lid = _cria_emprestimo(name="Pessoal", valor_original=2000.0, taxa=0.02, num_parcelas=10, valor_parcela=220.0)
+    ploans.create_personal_loan("borrowed", "Amigo", 500.0, due_date="2026-12-25", monthly_amount=100.0)
+
+    # GET /debts
+    r_ov = api.get(f"{F}/debts")
+    assert r_ov.status_code == 200 and r_ov.json()["total_devido"] > 7000
+
+    # Cenário 11: nenhum ritmo cobre juros de R$ 5.000 a 15%/mês (R$ 750/mês) com renda 2500 -> renegociar!
+    r_plan = api.get(f"{F}/debts/plan?gasto_dia_a_dia=300")
+    assert r_plan.status_code == 200
+    body_plan = r_plan.json()
+    assert body_plan["ritmos"] == [] and body_plan["renegociar_recomendado"] is True
+    assert body_plan["minimo_para_cair"] > 750.0
+
+    # POST /debts/renegotiation/compare
+    r_comp = api.post(f"{F}/debts/renegotiation/compare", json={
+        "proposta_parcelas": 24, "proposta_valor_parcela": 260.0, "debt_ids": [cid],
+    })
+    assert r_comp.status_code == 200
+    assert r_comp.json()["proposta"]["total_pago"] == 6240.0
+
+    # Cenário 8: GET /debts/pay-first
+    r_first = api.get(f"{F}/debts/pay-first?valor_disponivel=500")
+    assert r_first.status_code == 200
+    nomes = [o["name"] for o in r_first.json()["ordem"]]
+    assert nomes == ["Nubank", "Pessoal", "Amigo"]
+
+    # POST /loans/{id}/payment + POST /loans/{id}/payment/undo
+    r_pay = api.post(f"{F}/loans/{lid}/payment", json={"data": "2026-12-15"})
+    assert r_pay.status_code == 201 and r_pay.json()["undo_token"]
+    r_undo = api.post(f"{F}/loans/{lid}/payment/undo", json={"undo_token": r_pay.json()["undo_token"]})
+    assert r_undo.status_code == 200
+
+    # GET /loans/priority?strategy=menor_primeiro
+    r_prio = api.get(f"{F}/loans/priority?strategy=menor_primeiro")
+    assert r_prio.status_code == 200 and r_prio.json()["strategy"] == "menor_primeiro"
+
+    # Todas as tools novas da US 10 estão no toolset do chat/MCP.
+    nomes_tools = {f.__name__ for f in toolset.TOOLS}
+    esperadas = {
+        "get_debts_overview", "simulate_debt_plan", "save_debt_plan",
+        "set_debt_plan_month_mode", "pay_debt_plan_part", "compare_renegotiation_offer",
+        "what_to_pay_first", "create_invoice_installment_plan", "undo_debt_action",
+        "undo_loan_payment", "resolve_personal_loan",
+    }
+    assert esperadas <= nomes_tools

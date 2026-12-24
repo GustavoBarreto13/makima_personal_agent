@@ -131,9 +131,9 @@ def test_conta_vencida_antes_do_recomeco_sai_de_a_pagar_e_o_mes_seguinte_e_norma
     assert p["base"] == "mes" and p["livre"] == 3100 - 1240 and "Luz" in [a["name"] for a in p["a_pagar"]]
 
 
-def test_emprestimo_ativo_avisa_que_esta_fora_do_livre():
+def test_emprestimo_ativo_agora_entra_no_livre_e_encerra_aviso_fr075():
     run_dml("INSERT INTO loans (id, name, status) VALUES ('e', 'Carro', 'ativo')")
-    assert plan.get_month_plan()["loans_fora_do_livre"] is True
+    assert plan.get_month_plan()["loans_fora_do_livre"] is False
 
 
 # ─── Começo ──────────────────────────────────────────────────────────────────

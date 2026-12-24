@@ -33,8 +33,10 @@ def _banco():
     schemas = ["agents/komi/schema_pg.sql", "agents/nami/schema_pg.sql", "notifications/schema_pg.sql", "webapp/backend/schema_pg.sql"]
     with banco_temporario(f"nami_push_pytest_{os.getpid()}", schemas):
         schema.reset_for_tests()
+        avisos_schema._READY = False
         yield
     schema.reset_for_tests()
+    avisos_schema._READY = False
 
 
 @pytest.fixture(autouse=True)

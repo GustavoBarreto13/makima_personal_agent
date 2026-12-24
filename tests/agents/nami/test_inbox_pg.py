@@ -75,6 +75,7 @@ def test_notificacao_vira_pendencia_no_formato_do_contrato_sem_lancar():
         "forma": "credito", "installments": 1, "occurred_at": "2026-12-23T12:00:00-03:00", "data": "2026-12-23",
         "categoria": "Comer Fora", "categoria_origem": "lista", "account_id": None, "card_id": "cartao",
         "origem_nome": "Nubank", "maybe_duplicate_of": None, "maybe_recurrence": None, "maybe_installment_refund": None,
+        "maybe_loan": None,
         "raw_text": None, "status": "pending", "transaction_id": None,
     }
     assert lancamentos() == []
