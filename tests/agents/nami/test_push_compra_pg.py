@@ -162,6 +162,18 @@ def test_parece_conta_fixa_so_abre_o_app(api, pushes):
     assert sem_botao(pushes[0]) and "Pode ser Netflix. Toque para conferir." in pushes[0]["body"]
 
 
+def test_estorno_de_parcelado_so_abre_o_app(api, pushes):
+    chega(api, titulo="Compra aprovada", texto="Compra de R$ 600,00 em 12x aprovada em MAGAZINE LUÍZA no cartão final 1234")
+    compra_id = run_select("SELECT id FROM nami_inbox ORDER BY created_at DESC LIMIT 1")[0]["id"]
+    tools_inbox.accept_inbox([compra_id])
+    pushes.clear()
+    chega(api, titulo="Compra estornada", texto="A compra de R$ 600,00 em MAGAZINE LUÍZA foi estornada")
+    assert sem_botao(pushes[0]) and "Pode ser estorno de parcelado. Toque para conferir." in pushes[0]["body"]
+    est_id = run_select("SELECT id FROM nami_inbox WHERE kind = 'estorno' LIMIT 1")[0]["id"]
+    r = toca(api, sign_action_token(est_id, "nami_inbox"), "nami_accept")
+    assert r.status_code == 409 and "Confira no app" in r.json()["detail"]
+
+
 def test_nao_entendi_so_abre_o_app_e_nao_mostra_o_texto_do_banco(api, pushes):
     chega(api, texto="Movimentação estranha SEGREDO de R$ 10,00 em débito")
     assert run_select("SELECT kind FROM nami_inbox")[0]["kind"] == "nao_entendi"

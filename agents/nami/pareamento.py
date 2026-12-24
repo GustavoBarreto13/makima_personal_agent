@@ -300,3 +300,61 @@ def parear_recorrencias(itens: list[dict], recorrencias: list[dict], pagos: set[
             ligacoes[item_id] = {"id": sub_id, "name": sub["name"], "valor": float(sub["valor"]), "due": vence,
                                  "ciclo": sub["ciclo"] or "mensal", "forte": not fraco, "dias": dias}
     return ligacoes
+
+
+def _mesma_loja(a: str | None, b: str | None) -> bool:
+    """Dizer se dois nomes de loja combinam (igualdade normalizada ou `parecidos`)."""
+    na = re.sub(r"\s+", " ", _norm(a or "")).strip()
+    nb = re.sub(r"\s+", " ", _norm(b or "")).strip()
+    return bool(na and nb) and (na == nb or parecidos(a, b))
+
+
+def parear_estorno_parcelado(itens: list[dict], grupos: list[dict]) -> dict[str, list[dict]]:
+    """Achar, para cada estorno pendente no cartão, as compras parceladas ativas que combinam.
+
+    Combina quando loja, cartão e valor total são iguais e ainda há ao menos uma parcela
+    futura (data posterior à data do estorno) para cancelar. Devolve TODAS as compras
+    candidatas (mais recente primeiro), para a pessoa escolher sem risco de cancelar a errada
+    quando houver duas compras iguais.
+
+    Args:
+        itens: Pendências ainda não resolvidas (`status == "pending"`).
+        grupos: Grupos ativos de parcelamento no cartão, cada um com ``id``, ``name``,
+            ``card_id``, ``total_valor``, ``num_parcelas``, ``first_due`` e ``parcelas``
+            (lista de ``{data, valor}`` das parcelas ainda não apagadas).
+
+    Returns:
+        ``{id da pendência: [{id, name, total_valor, num_parcelas, first_due,
+        parcelas_cobradas, valor_cobrado, parcelas_futuras, valor_futuro}, ...]}``.
+    """
+    achados: dict[str, list[dict]] = {}
+    for item in itens:
+        if item["kind"] != "estorno" or item["valor"] is None or not item.get("card_id") or not item.get("merchant"):
+            continue
+        valor_estorno = round(float(item["valor"]), 2)
+        candidatos = []
+        for g in grupos:
+            if g["card_id"] != item["card_id"] or round(float(g["total_valor"]), 2) != valor_estorno:
+                continue
+            if not _mesma_loja(item["merchant"], g["name"]):
+                continue
+            cobradas = [p for p in g["parcelas"] if p["data"] <= item["data"]]
+            futuras = [p for p in g["parcelas"] if p["data"] > item["data"]]
+            if not futuras:
+                continue
+            candidatos.append({
+                "id": g["id"],
+                "name": g["name"],
+                "total_valor": round(float(g["total_valor"]), 2),
+                "num_parcelas": int(g["num_parcelas"]),
+                "first_due": g["first_due"],
+                "parcelas_cobradas": len(cobradas),
+                "valor_cobrado": round(sum(float(p["valor"]) for p in cobradas), 2),
+                "parcelas_futuras": len(futuras),
+                "valor_futuro": round(sum(float(p["valor"]) for p in futuras), 2),
+            })
+        if candidatos:
+            # Mais recente primeiro; id desempata de forma determinística.
+            candidatos.sort(key=lambda c: (c["first_due"], c["id"]), reverse=True)
+            achados[item["id"]] = candidatos
+    return achados

@@ -51,6 +51,8 @@ def _pergunta(item: dict) -> str | None:
         return "Parece repetido. Toque para conferir."
     if item["maybe_recurrence"]:
         return f"Pode ser {item['maybe_recurrence']['name']}. Toque para conferir."
+    if item.get("maybe_installment_refund"):
+        return "Pode ser estorno de parcelado. Toque para conferir."
     if not item["account_id"] and not item["card_id"]:
         return "Falta o cartão ou a conta. Toque para escolher."
     return None

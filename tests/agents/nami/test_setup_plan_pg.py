@@ -1283,3 +1283,203 @@ def test_estorno_de_compra_em_fatura_ja_paga_vira_credito_e_desfazer_em_outra_or
     assert plan.get_month_plan()["livre"] == pytest.approx(2920.00, abs=0.01)
     inbox.restore_inbox(r2["undo_ids"])
     assert plan.get_month_plan()["livre"] == 2900.0
+
+
+# ─── A1: estorno de compra parcelada ("perguntar e cancelar") ────────────────
+
+def _compra_parcelada(hoje, valor="600,00", vezes=12, loja="MAGAZINE LUÍZA", dia="2026-12-20"):
+    hoje(*map(int, dia.split("-")))
+    pid = inbox.receive_notification(
+        "com.nu.production", "Compra aprovada",
+        f"Compra de R$ {valor} em {vezes}x aprovada em {loja} no cartão final 1234",
+        f"{dia}T10:00:00",
+    )["id"]
+    r = inbox.accept_inbox([pid])
+    assert len(r["accepted"]) == 1
+    gid = run_select("SELECT installment_group_id FROM nami_inbox WHERE id = %(i)s", {"i": pid})[0]["installment_group_id"]
+    return pid, gid, r["undo_ids"]
+
+
+def _meses_12():
+    return ["2026-12"] + [f"2027-{m:02d}" for m in range(1, 12)]
+
+
+def test_estorno_parcelado_600_em_12x_soma_bate_com_sem_compra_e_nenhum_mes_sobe(hoje):
+    """Obrigatório A1: compra 600 em 12x + estorno total -> nenhum mês acima de 'sem compra' e soma igual."""
+    hoje(2026, 12, 24)
+    _cartao_setup(closing_day=13, due_day=20)
+    run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, kind, status, conta, account_id) "
+            "VALUES ('sal', 'Salário', 3000, 'mensal', '2026-12-05', 5, 'renda', 'ativa', 'NuConta', 'c')")
+    gasta(3000, "2026-12-05", tipo="Receita", sub="sal")
+
+    sem_compra = {m: plan.get_month_plan(m)["livre"] for m in _meses_12()}
+
+    _, gid, _ = _compra_parcelada(hoje, "600,00", 12, "MAGAZINE LUÍZA", "2026-12-20")
+    hoje(2026, 12, 24)
+    com_compra = {m: plan.get_month_plan(m)["livre"] for m in _meses_12()}
+    assert all(com_compra[m] == pytest.approx(sem_compra[m] - 50.0, abs=0.01) for m in _meses_12())
+
+    est_id = _estorno("600,00", "MAGAZINE LUÍZA", "2026-12-24")
+    item = inbox.list_inbox(50)["items"][0]
+    assert item["maybe_installment_refund"] == [{
+        "id": gid, "name": "MAGAZINE LUÍZA", "total_valor": 600.0, "num_parcelas": 12,
+        "first_due": "2026-12-20", "parcelas_cobradas": 1, "valor_cobrado": 50.0,
+        "parcelas_futuras": 11, "valor_futuro": 550.0,
+    }]
+
+    # Sem resposta ("Tudo certo") NÃO lança.
+    sem_resp = inbox.accept_inbox([est_id])
+    assert sem_resp["accepted"] == [] and sem_resp["needs_confirmation"][0]["id"] == est_id
+
+    # "Sim": cancela as 11 parcelas futuras e lança estorno só dos R$ 50,00 já cobrados.
+    r = inbox.accept_inbox([est_id], installment_refund_ids={est_id: gid})
+    assert len(r["accepted"]) == 1 and r["failed"] == []
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": gid})) == 1
+    assert run_select("SELECT deleted FROM installment_groups WHERE id = %(g)s", {"g": gid}) == [{"deleted": True}]
+
+    apos_estorno = {m: plan.get_month_plan(m)["livre"] for m in _meses_12()}
+    for m in _meses_12():
+        assert apos_estorno[m] <= sem_compra[m] + 0.01, (m, apos_estorno[m], sem_compra[m])
+        assert apos_estorno[m] == pytest.approx(sem_compra[m], abs=0.01), (m, apos_estorno[m], sem_compra[m])
+    assert sum(apos_estorno.values()) == pytest.approx(sum(sem_compra.values()), abs=0.01)
+    assert tools_credit_cards._card_debt("card") == 0.0
+
+    # Desfazer em paralelo e repetido devolve as 11 parcelas, apaga o estorno e volta a pendência.
+    with ThreadPoolExecutor(4) as ex:
+        rs = list(ex.map(lambda _: inbox.restore_inbox(r["undo_ids"]), range(4)))
+    assert all(x["status"] == "ok" for x in rs)
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": gid})) == 12
+    assert run_select("SELECT deleted FROM installment_groups WHERE id = %(g)s", {"g": gid}) == [{"deleted": False}]
+    assert {m: plan.get_month_plan(m)["livre"] for m in _meses_12()} == com_compra
+    assert inbox.list_inbox(50)["items"][0]["maybe_installment_refund"][0]["id"] == gid
+
+
+def test_estorno_parcelado_resposta_nao_segue_como_estorno_comum(hoje):
+    """Responder 'não' (force_ids) lança estorno comum e mantém todas as parcelas vivas."""
+    hoje(2026, 12, 24)
+    _cartao_setup(closing_day=13, due_day=20)
+    gasta(3000, "2026-12-05", tipo="Receita")
+    _, gid, _ = _compra_parcelada(hoje, "600,00", 12, "MAGAZINE LUÍZA", "2026-12-20")
+    hoje(2026, 12, 24)
+    est_id = _estorno("600,00", "MAGAZINE LUÍZA", "2026-12-24")
+
+    r = inbox.accept_inbox([], force_ids=[est_id])
+    assert len(r["accepted"]) == 1
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": gid})) == 12
+    tx = run_select("SELECT valor, tipo FROM transactions WHERE id = %(i)s", {"i": r["accepted"][0]["transaction_id"]})[0]
+    assert tx == {"valor": 600.0, "tipo": "Receita"}
+
+    inbox.restore_inbox(r["undo_ids"])
+    assert inbox.list_inbox(50)["items"][0]["maybe_installment_refund"][0]["id"] == gid
+
+
+@pytest.mark.parametrize("ordem_desfazer", [(0, 1), (1, 0)])
+def test_duas_compras_parceladas_iguais_informa_data_e_parcelas_e_desfaz_em_outra_ordem(hoje, ordem_desfazer):
+    """Duas compras iguais: pergunta traz data e parcelas das duas; cancela só a escolhida e desfaz em qualquer ordem."""
+    _cartao_setup(closing_day=13, due_day=20)
+    _, g1, _ = _compra_parcelada(hoje, "600,00", 12, "MAGAZINE LUÍZA", "2026-10-15")
+    _, g2, _ = _compra_parcelada(hoje, "600,00", 12, "MAGAZINE LUÍZA", "2026-12-20")
+    hoje(2026, 12, 24)
+
+    est1 = inbox.receive_notification(
+        "com.nu.production", "Compra estornada", "A compra de R$ 600,00 em MAGAZINE LUÍZA foi estornada", "2026-12-24T10:00:00",
+    )["id"]
+    opcoes = inbox.list_inbox(50)["items"][0]["maybe_installment_refund"]
+    assert [(o["id"], o["first_due"], o["parcelas_cobradas"], o["valor_cobrado"], o["parcelas_futuras"]) for o in opcoes] == [
+        (g2, "2026-12-20", 1, 50.0, 11),
+        (g1, "2026-10-15", 3, 150.0, 9),
+    ]
+
+    # Pessoa escolhe cancelar a compra mais antiga (g1): só g1 é cancelada e g2 segue intacta.
+    r1 = inbox.accept_inbox([est1], installment_refund_ids={est1: g1})
+    assert len(r1["accepted"]) == 1
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g1})) == 3
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g2})) == 12
+    assert run_select("SELECT valor FROM transactions WHERE id = %(i)s", {"i": r1["accepted"][0]["transaction_id"]}) == [{"valor": 150.0}]
+
+    # Segundo estorno igual (outra hora): pergunta duplicado + oferece apenas g2; com force_ids + installment_refund_ids cancela g2.
+    est2 = inbox.receive_notification(
+        "com.nu.production", "Compra estornada", "A compra de R$ 600,00 em MAGAZINE LUÍZA foi estornada", "2026-12-24T11:00:00",
+    )["id"]
+    item2 = inbox.list_inbox(50)["items"][0]
+    assert item2["maybe_duplicate_of"] is not None and [o["id"] for o in item2["maybe_installment_refund"]] == [g2]
+    assert inbox.accept_inbox([est2], installment_refund_ids={est2: g2})["accepted"] == []  # falta responder o duplicado
+    r2 = inbox.accept_inbox([est2], force_ids=[est2], installment_refund_ids={est2: g2})
+    assert len(r2["accepted"]) == 1
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g2})) == 1
+
+    # Desfazer em qualquer ordem restaura exatamente o grupo correspondente.
+    pares = [(r1["undo_ids"], g1, g2, 1), (r2["undo_ids"], g2, g1, 3)]
+    primeiro, segundo = pares[ordem_desfazer[0]], pares[ordem_desfazer[1]]
+    inbox.restore_inbox(primeiro[0])
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": primeiro[1]})) == 12
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": primeiro[2]})) == primeiro[3]
+    inbox.restore_inbox(segundo[0])
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g1})) == 12
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g2})) == 12
+
+
+def test_estorno_parcelado_concorrencia_centavos_zero_cobrado_e_ordem_inversa_com_compra(hoje):
+    """Cobre disputa simultânea no mesmo grupo, centavos (3x de 100), 0 cobrada e desfazer compra antes do estorno."""
+    _cartao_setup(closing_day=13, due_day=20)
+    # 1) Centavos: 100 em 3x (33,34 + 33,33 + 33,33) -> estorna 33,34 e cancela 66,66.
+    _, g_cem, _ = _compra_parcelada(hoje, "100,00", 3, "LOJA CEM", "2026-12-20")
+    hoje(2026, 12, 24)
+    e_a = inbox.receive_notification("com.nu.production", "Compra estornada", "A compra de R$ 100,00 em LOJA CEM foi estornada", "2026-12-24T09:00:00")["id"]
+    e_b = inbox.receive_notification("com.nu.production", "Compra estornada", "A compra de R$ 100,00 em LOJA CEM foi estornada", "2026-12-24T10:00:00")["id"]
+    # Disputa simultânea pelo mesmo grupo: exatamente 1 cancela e o outro falha sem 500 nem duplicação.
+    with ThreadPoolExecutor(2) as ex:
+        rs = list(ex.map(lambda eid: inbox.accept_inbox([eid], force_ids=[eid], installment_refund_ids={eid: g_cem}), [e_a, e_b]))
+    assert sum(len(x["accepted"]) for x in rs) == 1 and sum(len(x["failed"]) for x in rs) == 1
+    vencedor = next(x for x in rs if x["accepted"])
+    assert run_select("SELECT valor FROM transactions WHERE id = %(i)s", {"i": vencedor["accepted"][0]["transaction_id"]}) == [{"valor": 33.34}]
+
+    # 2) Desfazer compra original antes de desfazer o estorno não ressuscita grupo zumbi.
+    p_orig, g_orig, undo_compra = _compra_parcelada(hoje, "600,00", 12, "MAGAZINE LUÍZA", "2026-12-20")
+    hoje(2026, 12, 24)
+    e_orig = _estorno("600,00", "MAGAZINE LUÍZA", "2026-12-24")
+    undo_est = inbox.accept_inbox([e_orig], installment_refund_ids={e_orig: g_orig})["undo_ids"]
+    inbox.restore_inbox(undo_compra)   # apaga a compra original primeiro
+    inbox.restore_inbox(undo_est)      # desfaz o estorno depois: não pode ressuscitar parcelas da compra desfeita
+    assert run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g_orig}) == []
+    assert run_select("SELECT deleted FROM installment_groups WHERE id = %(g)s", {"g": g_orig}) == [{"deleted": True}]
+
+    # 3) Compra com 0 parcelas cobradas (1ª parcela ainda futura): cancela todas sem lançar R$ 0,00 e desfaz inteiro.
+    hoje(2026, 12, 24)
+    from agents.nami import tools_installments as inst
+    g_fut = inst.create_installment("LOJA FUTURA", 300.0, 3, "", "Lazer", "2026-12-28", card_id="card")["group_id"]
+    e_fut = _estorno("300,00", "LOJA FUTURA", "2026-12-24")
+    # Aceitar em paralelo (idempotência) cancela uma vez só sem duplicar nem falhar.
+    with ThreadPoolExecutor(6) as ex:
+        rs_fut = list(ex.map(lambda _: inbox.accept_inbox([e_fut], installment_refund_ids={e_fut: g_fut}), range(6)))
+    assert all(len(x["accepted"]) == 1 and x["accepted"][0]["transaction_id"] is None for x in rs_fut)
+    assert len({x["undo_ids"][0] for x in rs_fut}) == 1
+    assert run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g_fut}) == []
+    inbox.restore_inbox(rs_fut[0]["undo_ids"])
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": g_fut})) == 3
+
+
+def test_estorno_que_nao_combina_com_parcelado_segue_direto_sem_perguntar(hoje):
+    """Outro valor, outra loja, outro cartão ou parcelado sem parcelas futuras: não pergunta."""
+    _cartao_setup(closing_day=13, due_day=20)
+    run_dml("INSERT INTO credit_cards (id, name, account_id, limite, closing_day, due_day, last4, status) "
+            "VALUES ('card2', 'Outro', 'c', 5000, 13, 20, '9999', 'ativo')")
+    tools._invalidate_cards_cache()
+    _, _, _ = _compra_parcelada(hoje, "600,00", 12, "MAGAZINE LUÍZA", "2026-12-20")
+    # Compra já totalmente cobrada (2x em out e nov -> 0 futuras em 24/12).
+    _, _, _ = _compra_parcelada(hoje, "200,00", 2, "LOJA TERMINADA", "2026-10-10")
+    hoje(2026, 12, 24)
+
+    e_valor = _estorno("500,00", "MAGAZINE LUÍZA", "2026-12-24")
+    e_loja = _estorno("600,00", "OUTRA LOJA", "2026-12-24")
+    e_fim = _estorno("200,00", "LOJA TERMINADA", "2026-12-24")
+    e_card = inbox.receive_notification(
+        "com.nu.production", "Compra estornada",
+        "A compra de R$ 600,00 em MAGAZINE LUÍZA foi estornada no cartão final 9999", "2026-12-24T12:00:00",
+    )["id"]
+
+    por_id = {i["id"]: i for i in inbox.list_inbox(50)["items"]}
+    for eid in (e_valor, e_loja, e_fim, e_card):
+        assert por_id[eid]["maybe_installment_refund"] is None
+    r = inbox.accept_inbox([e_valor, e_loja, e_fim, e_card])
+    assert len(r["accepted"]) == 4 and r["needs_confirmation"] == []

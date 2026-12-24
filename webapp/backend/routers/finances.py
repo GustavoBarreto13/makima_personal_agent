@@ -386,11 +386,14 @@ class InboxIdsBody(BaseModel):
 class InboxAcceptBody(BaseModel):
     """Pendências para confirmar (spec 092).
 
-    `force_ids`: o dono disse "é outro". `recurrence_ids`: {pendência: recorrência} do "é esse". Um id pode vir nos dois.
+    `force_ids`: o dono disse "é outro" (ou "estorno comum"). `recurrence_ids`: {pendência: recorrência} do "é esse".
+    `installment_refund_ids`: {pendência: grupo de parcelas} do "é o estorno desta compra".
+    Um id pode vir em `force_ids` junto com um dos mapas quando havia duplicidade e ligação ao mesmo tempo.
     """
     ids: list[str] = Field(default=[], max_length=MAX_IDS)
     force_ids: list[str] = Field(default=[], max_length=MAX_IDS)
     recurrence_ids: dict[str, str] = Field(default={}, max_length=MAX_IDS)
+    installment_refund_ids: dict[str, str] = Field(default={}, max_length=MAX_IDS)
 
 
 class InboxPatchBody(BaseModel):
@@ -598,7 +601,7 @@ def inbox_patch_endpoint(item_id: str, body: InboxPatchBody, user: dict = Depend
 @router.post("/inbox/accept")
 def inbox_accept_endpoint(body: InboxAcceptBody, user: dict = Depends(require_user)) -> dict:
     """Confirmar pendências ("Tá certo"): cada uma vira um lançamento; repetir não duplica."""
-    return _check_result(accept_inbox(body.ids, body.force_ids, body.recurrence_ids))
+    return _check_result(accept_inbox(body.ids, body.force_ids, body.recurrence_ids, body.installment_refund_ids))
 
 
 @router.post("/inbox/ignore")

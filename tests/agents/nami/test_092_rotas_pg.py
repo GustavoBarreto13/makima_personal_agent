@@ -190,6 +190,35 @@ def test_e_esse_pela_api(api):
     assert api.post(f"{F}/inbox/accept", json={"recurrence_ids": {id: 5}}).status_code == 422
 
 
+def test_estorno_parcelado_pela_api(api, monkeypatch):
+    """A1 ponta a ponta via HTTP: pergunta, sim cancela futuras, desfazer restaura e entrada inválida nunca dá 500."""
+    from datetime import date, datetime
+    monkeypatch.setattr(tools, "_today_date", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(tools_setup, "_today_date", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(tools_inbox, "_agora", lambda: datetime(2026, 12, 24, 12, tzinfo=tools._TZ))
+    api.post(f"{F}/setup", json=SETUP)
+    compra = chega(api, "Compra de R$ 600,00 em 12x aprovada em MAGAZINE LUÍZA no cartão final 1234", "Compra aprovada")
+    assert api.post(f"{F}/inbox/accept", json={"ids": [compra]}).json()["accepted"]
+    gid = run_select("SELECT id FROM installment_groups WHERE deleted = FALSE")[0]["id"]
+    est = chega(api, "A compra de R$ 600,00 em MAGAZINE LUÍZA foi estornada", "Compra estornada")
+
+    # Sem resposta: volta em needs_confirmation com maybe_installment_refund.
+    r = api.post(f"{F}/inbox/accept", json={"ids": [est]}).json()
+    assert r["accepted"] == [] and r["needs_confirmation"][0]["maybe_installment_refund"][0]["id"] == gid
+
+    # Grupo inexistente ou nulo não dá 500; volta em failed.
+    assert api.post(f"{F}/inbox/accept", json={"ids": [est], "installment_refund_ids": {est: "nao-existe"}}).json()["failed"]
+    assert api.post(f"{F}/inbox/accept", json={"installment_refund_ids": {str(i): "x" for i in range(51)}}).status_code in (400, 422)
+    assert api.post(f"{F}/inbox/accept", json={"installment_refund_ids": {est: 5}}).status_code == 422
+
+    # "Sim": cancela as 11 futuras e lança R$ 50,00; desfazer restaura as 12.
+    feito = api.post(f"{F}/inbox/accept", json={"ids": [est], "installment_refund_ids": {est: gid}}).json()
+    assert len(feito["accepted"]) == 1
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": gid})) == 1
+    assert api.post(f"{F}/inbox/restore", json={"ids": feito["undo_ids"]}).json()["restored"]
+    assert len(run_select("SELECT 1 FROM transactions WHERE installment_group_id = %(g)s AND deleted = FALSE", {"g": gid})) == 12
+
+
 @pytest.mark.parametrize("metodo, rota, corpo", [
     ("get", "/inbox", None), ("patch", "/inbox/x", {"valor": 1}), ("post", "/inbox/accept", {"ids": ["x"]}), ("post", "/inbox/ignore", {"ids": ["x"]}),
     ("post", "/inbox/restore", {"ids": ["x"]}), ("get", "/categories/top", None), ("get", "/setup", None), ("post", "/setup", SETUP),
