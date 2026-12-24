@@ -287,6 +287,7 @@ export const namiApi = {
     api.get(`/api/finances/loans?status=${status}`),
 
   registerLoan: (body: {
+    desconto_folha?: boolean;
     nome: string; tipo: string; sistema?: string; valor_original: number;
     taxa_juros_mensal: number; prazo_meses: number; parcelas_pagas?: number;
     valor_parcela: number; data_inicio?: string; conta: string;

@@ -16,7 +16,7 @@ export const LOAN_TYPES: Record<string, string> = { veiculo: 'Veículo', consign
 // ── empréstimo bancário ──────────────────────────────────────────────────────
 
 // Rascunho do formulário; `taxa` fica em % ao mês para o usuário, o backend guarda fração.
-interface LoanDraft { nome: string; tipo: string; sistema: 'PRICE' | 'SAC'; original: number | null; parcela: number | null; prazo: number; pagas: number; taxa: number; conta: string }
+interface LoanDraft { nome: string; tipo: string; sistema: 'PRICE' | 'SAC'; original: number | null; parcela: number | null; prazo: number; pagas: number; taxa: number; conta: string; folha: boolean }
 type LoanErrors = Partial<Record<keyof LoanDraft, string>>
 
 /** Formulário de empréstimo bancário (PRICE ou SAC): cria um novo ou edita só o nome e as parcelas pagas de um existente. */
@@ -25,6 +25,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
   // Só contas correntes podem pagar parcela (cartões ficam de fora da lista).
   const accounts = nami.sources.filter((s) => s.kind === 'account')
   const [d, setD] = useState<LoanDraft>(() => ({
+    folha: false,   // true = a parcela já sai do salário antes de ele cair (FR-050)
     nome: loan?.name ?? '', tipo: loan?.tipo ?? 'pessoal', sistema: loan?.sistema_amortizacao ?? 'PRICE', original: loan?.valor_original ?? null,
     parcela: loan?.valor_parcela ?? null, prazo: loan?.num_parcelas_total ?? 12, pagas: loan?.parcelas_pagas ?? 0,
     taxa: loan ? Math.round(loan.taxa_juros_mensal * 10000) / 100 : 1.5, conta: loan?.conta ?? accounts[0]?.name ?? '',
@@ -53,7 +54,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
       if (loan) await namiApi.updateLoan(loan.id, { name: d.nome.trim(), parcelas_pagas: d.pagas })
       else {
         await namiApi.registerLoan({
-          nome: d.nome.trim(), tipo: d.tipo, sistema: d.sistema, valor_original: d.original as number, taxa_juros_mensal: d.taxa / 100,
+          desconto_folha: d.folha, nome: d.nome.trim(), tipo: d.tipo, sistema: d.sistema, valor_original: d.original as number, taxa_juros_mensal: d.taxa / 100,
           prazo_meses: d.prazo, parcelas_pagas: d.pagas, valor_parcela: d.parcela as number, conta: d.conta,
         })
       }
@@ -94,6 +95,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
       {!loan && (
         <>
           <div className="ds-cols2" style={{ gap: 12 }}>
+            <SegmentedControl label="Como paga" value={d.folha ? 'salary' : 'account'} onChange={(v) => set({ folha: v === 'salary' })} options={[{ value: 'account', label: 'Sai da conta' }, { value: 'salary', label: 'Já sai do salário' }]} />
             <Field label="Tipo">{(a) => <Select {...a} value={d.tipo} onChange={(e) => set({ tipo: e.target.value })}>{Object.entries(LOAN_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>}</Field>
             <Field label="Conta que paga" error={errors.conta}>{(a) => <Select {...a} value={d.conta} onChange={(e) => set({ conta: e.target.value })}>{accounts.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}</Select>}</Field>
           </div>
