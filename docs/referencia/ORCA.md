@@ -38,7 +38,8 @@ O Coordenador copia a ficha do papel para dentro de cada tarefa, junto com a pas
 - Não lê nada da construção: relatório do construtor, conversa dele ou memória recente.
 - Falta de Desfazer é `AJUSTES`. Teste que só repete o código não conta como prova.
 - Repete só o que parecer suspeito, sem rodar o gate inteiro de novo.
-- Na segunda rodada, confere os achados anteriores e o que mudou.
+- **No máximo 2 rodadas.** Na segunda, confere os achados anteriores e o que mudou.
+- Terceira rodada só para falha grave: dinheiro errado, perda de dados, falha de segurança ou tela quebrada. O resto vira tarefa na Kaguya para depois.
 - Relatório curto: veredito (`APROVADO`, `AJUSTES`, `BLOQUEADO` ou `SEM VEREDITO`), achados por gravidade com arquivo e linha, o que não foi testado, se a API era real ou simulada e o que deveria virar verificação automática.
 - `SEM VEREDITO` (faltou cota, ambiente ou tempo) não vale como aprovação.
 
