@@ -89,6 +89,25 @@ def _origem_combina(a: dict, b: dict) -> bool:
     return oa == ob or (None, None) in (oa, ob)
 
 
+def _ignorada_antes(item: dict, lanc: dict) -> bool:
+    """Dizer se a pendência foi ignorada antes de o lançamento existir.
+
+    Uma pendência ignorada antes da criação do lançamento não podia ter sido descartada
+    como "é o mesmo" dele e não deve consumir o par de uma pendência mais nova.
+
+    Args:
+        item: Pendência da caixa (com `status` e, opcionalmente, `resolved_at`).
+        lanc: Lançamento candidato (com, opcionalmente, `lanc_criado`).
+
+    Returns:
+        True quando a pendência foi ignorada antes de `lanc` existir.
+    """
+    if item["status"] != "ignored":
+        return False
+    resolvida, criado = item.get("resolved_at"), lanc.get("lanc_criado")
+    return bool(resolvida and criado and resolvida < criado)
+
+
 def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, dict]:
     """Achar, para cada pendência, o lançamento ou a outra pendência que parece ser o mesmo gasto
 
@@ -106,11 +125,13 @@ def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, di
         tipo = "Receita" if item["kind"] in ("entrada", "estorno") else "Despesa"
         if item["valor"] is None or (tipo, item["valor"], item["installments"]) != (lanc["tipo"], lanc["valor"], lanc["parcelas"]):
             return None
+        if _ignorada_antes(item, lanc):
+            return None
         dias = min(abs((item["data"] - d).days) for d in (lanc["data"], lanc["criado"]) if d)
         return dias if dias <= JANELA_DIAS else None
 
     # 1) Com lançamentos digitados. Uma pendência já aceita foi dita diferente deles, então não gasta nenhum;
-    #    uma ignorada gasta ("é o mesmo que já lancei").
+    #    uma ignorada só gasta um lançamento que já existia quando ela foi ignorada ("é o mesmo que já lancei").
     opcoes: dict[str, list[tuple]] = {}
     for item in itens:
         if item["status"] == "accepted":
@@ -210,7 +231,9 @@ def parear_ja_pagas(itens: list[dict], lancamentos: list[dict], pares: dict[str,
         if item["id"] in pares or item["status"] == "accepted" or item["kind"] not in ("gasto", "entrada") or item["installments"] > 1:
             continue
         for la in lancamentos:
-            if not la["sub_name"] or la["id"] in usados or (la["sub_kind"] == "renda") != (item["kind"] == "entrada"):
+            if (not la["sub_name"] or la["id"] in usados
+                    or (la["sub_kind"] == "renda") != (item["kind"] == "entrada")
+                    or _ignorada_antes(item, la)):
                 continue
             dias = min(abs((d - item["data"]).days) for d in (la["quitado"], la["data"]))
             mesmo_mes = la["quitado"].replace(day=1) == item["data"].replace(day=1)

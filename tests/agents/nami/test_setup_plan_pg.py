@@ -1071,3 +1071,79 @@ def test_recomecar_tira_atraso_e_desfazer_devolve_inclusive_em_outra_ordem_e_em_
     assert setup.undo_setup(t_setup)["status"] == "ok"
     assert setup.undo_setup(t_restart2)["status"] == "ok"
     assert tools.get_recurring_status()["items"] == []
+
+
+# ─── B2: aviso ignorado antes do "Paguei" não rouba o par do aviso seguinte ──
+
+@pytest.mark.parametrize("valor_pago", [59.90, 60.00])
+@pytest.mark.parametrize("titulo_1", ["Pix enviado", "Aviso"])
+def test_aviso_ignorado_antes_do_paguei_nao_rouba_par_do_novo_aviso(hoje, valor_pago, titulo_1):
+    """Ignorar um aviso antes do 'Paguei' não pode consumir o lançamento: o aviso seguinte vem como repetido."""
+    hoje(2026, 12, 24)
+    _so(contas=[{"name": "Celular", "valor": 59.90, "dia": 26}])
+    sub_id = run_select("SELECT id FROM subscriptions WHERE name = 'Celular'")[0]["id"]
+
+    aviso_1 = inbox.receive_notification(
+        "com.nu.production", titulo_1, "Pix de R$ 59,90 para CLARO S.A realizado com sucesso", None,
+    )["id"]
+    undo_ign = inbox.ignore_inbox([aviso_1])["undo_ids"]
+
+    tx_id = tools.mark_subscription_paid(sub_id, valor_pago)["transaction_id"]
+    livre_apos_paguei = plan.get_month_plan()["livre"]
+
+    aviso_2 = inbox.receive_notification(
+        "com.nu.production", "Pix enviado", "Você enviou R$ 59,90 para CLARO S.A", None,
+    )["id"]
+
+    caixa = inbox.list_inbox(50)
+    item_2 = next(i for i in caixa["items"] if i["id"] == aviso_2)
+    assert item_2["maybe_duplicate_of"] is not None
+    assert item_2["maybe_duplicate_of"]["id"] == tx_id
+    assert item_2["maybe_duplicate_of"]["name"] == "Celular (pago)"
+    assert item_2["maybe_recurrence"] is None
+    assert caixa["total_valor"] == 0.0
+    assert plan.get_month_plan()["inbox_pendente"] == 0.0
+    assert plan.get_month_plan()["livre"] == livre_apos_paguei
+
+    # "Tá certo" sem force não lança em dobro.
+    aceite = inbox.accept_inbox([aviso_2])
+    assert aceite["accepted"] == [] and aceite["needs_confirmation"][0]["id"] == aviso_2
+    assert len(run_select("SELECT 1 FROM transactions WHERE deleted = FALSE")) == 1
+
+    # Desfazer o "Paguei" e o "Ignorar" em paralelo/repetido funciona e devolve a pergunta da conta fixa.
+    with ThreadPoolExecutor(4) as ex:
+        rs = list(ex.map(lambda _: tools.undo_subscription_payment(sub_id, tx_id), range(4)))
+    assert all(r["status"] == "ok" for r in rs)
+    item_2_sem_paguei = next(i for i in inbox.list_inbox(50)["items"] if i["id"] == aviso_2)
+    assert item_2_sem_paguei["maybe_duplicate_of"] is None
+    assert item_2_sem_paguei["maybe_recurrence"]["id"] == sub_id
+
+    # Desfazer o "Ignorar" do primeiro aviso também é idempotente em paralelo.
+    with ThreadPoolExecutor(4) as ex:
+        rs2 = list(ex.map(lambda _: inbox.restore_inbox(undo_ign), range(4)))
+    assert all(r["status"] == "ok" for r in rs2)
+    assert len(inbox.list_inbox(50)["items"]) == 2
+
+
+def test_desfazer_b2_em_outra_ordem_ignorar_primeiro_depois_paguei(hoje):
+    """Desfazer primeiro o Ignorar do aviso antigo e depois o Paguei mantém consistência sem duplicar."""
+    hoje(2026, 12, 24)
+    _so(contas=[{"name": "Celular", "valor": 59.90, "dia": 26}])
+    sub_id = run_select("SELECT id FROM subscriptions WHERE name = 'Celular'")[0]["id"]
+
+    aviso_1 = inbox.receive_notification(
+        "com.nu.production", "Pix enviado", "Pix de R$ 59,90 para CLARO S.A realizado com sucesso", None,
+    )["id"]
+    undo_ign = inbox.ignore_inbox([aviso_1])["undo_ids"]
+    tx_id = tools.mark_subscription_paid(sub_id, 59.90)["transaction_id"]
+    aviso_2 = inbox.receive_notification(
+        "com.nu.production", "Pix enviado", "Você enviou R$ 59,90 para CLARO S.A", None,
+    )["id"]
+
+    # Desfaz primeiro o Ignorar (aviso_1 volta como pending) e depois o Paguei.
+    assert inbox.restore_inbox(undo_ign)["restored"][0]["id"] == aviso_1
+    assert inbox.restore_inbox(undo_ign)["restored"][0]["id"] == aviso_1  # repetir não duplica
+    assert tools.undo_subscription_payment(sub_id, tx_id)["status"] == "ok"
+    assert tools.undo_subscription_payment(sub_id, tx_id)["status"] == "ok"
+    assert run_select("SELECT 1 FROM transactions WHERE deleted = FALSE") == []
+    assert {i["id"] for i in inbox.list_inbox(50)["items"]} == {aviso_1, aviso_2}

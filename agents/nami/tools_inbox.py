@@ -81,6 +81,7 @@ SELECT i.*, c.name AS card_name, a.name AS account_name, (t.id IS NOT NULL AND N
 _LANCAMENTOS = """
 SELECT t.id, t.name, t.tipo, t.data, COALESCE(g.total_valor, t.valor) AS valor, COALESCE(g.num_parcelas, 1) AS parcelas,
        CASE WHEN g.id IS NOT NULL THEN (g.created_at AT TIME ZONE 'America/Sao_Paulo')::date END AS criado,
+       COALESCE(g.created_at, t.created_at) AS lanc_criado,
        s.name AS sub_name, s.valor AS sub_valor, s.kind AS sub_kind, COALESCE(t.subscription_due, t.data) AS quitado
   FROM transactions t
   LEFT JOIN subscriptions s ON s.id = t.subscription_id
