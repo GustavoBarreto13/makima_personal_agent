@@ -1526,15 +1526,22 @@ def test_livre_semana_ultimo_dia_do_mes_no_azul_e_estourado(hoje):
     assert p_est["livre_por_dia"] == 0.0 and "segurar_por_dia" not in p_est
 
 
-def test_livre_semana_oito_dias_restantes_usa_teto_de_duas_semanas(hoje):
-    """24/12 -> 8 dias restantes -> teto(8/7) = 2 semanas."""
+def test_livre_semana_oito_dias_restantes_fecha_com_por_dia_sem_salto(hoje):
+    """Cenário 24/12 -> 8 dias restantes, livre 800: 100/dia e 700 na semana; em 25/12 após gastar 100, segue 700."""
     hoje(2026, 12, 24)
     _cenario_mensal_basico()
     gasta(1800, "2026-12-10")                  # livre = 3000 - 1800 - 400 = 800
-    p = plan.get_month_plan()
-    assert p["dias_restantes"] == 8 and p["semanas_restantes"] == 2
-    assert p["livre_semana"] == 400.0 and p["livre_por_dia"] == 100.0
-    assert p["reservado_metas_semana"] == 0.0
+    p24 = plan.get_month_plan()
+    assert p24["dias_restantes"] == 8 and p24["semanas_restantes"] == 2
+    assert p24["livre_semana"] == 700.0 and p24["livre_por_dia"] == 100.0
+    assert p24["reservado_metas_semana"] == 0.0
+
+    # Gastando exatamente a cota diária de R$ 100 no dia 24, em 25/12 o livre da semana segue R$ 700 (sem salto).
+    gasta(100, "2026-12-24")
+    hoje(2026, 12, 25)
+    p25 = plan.get_month_plan()
+    assert p25["dias_restantes"] == 7 and p25["semanas_restantes"] == 1
+    assert p25["livre"] == 700.0 and p25["livre_semana"] == 700.0 and p25["livre_por_dia"] == 100.0
 
 
 def test_livre_semana_estourado_nao_divide_deficit_pelas_semanas(hoje):

@@ -156,19 +156,45 @@ def _brl(v: float) -> str:
 # (capturada no endpoint, virando None para aquela chave)
 # ═════════════════════════════════════════════════════════════════════════════
 
+def _nami_primary_stat(plano: dict) -> dict:
+    """Montar o stat principal da Nami no Hub com os mesmos rótulos do Início (spec 092, FR-027).
+
+    Args:
+        plano: Resposta bem-sucedida de ``get_month_plan("")``.
+
+    Returns:
+        Dicionário ``{"v": valor, "k": rótulo}`` coerente com o Início da Nami:
+        - Mês estourado sem renda: valor sem sinal + ``"já saiu ou vai sair"``
+        - Mês estourado com renda: valor sem sinal + ``"passou do que entra"``
+        - Mês no azul com semanal: ``livre_semana`` + ``"livre esta semana"``
+        - Fallback sem semanal: ``livre`` + ``"livre no mês"`` (ou ``"—"`` se indisponível)
+    """
+    livre_mes = plano.get("livre")
+    if livre_mes is not None and float(livre_mes) < 0:
+        # Mesmo número e tom do Início: valor sem sinal + rótulo que distingue quando ainda não há renda.
+        rotulo = "já saiu ou vai sair" if plano.get("renda_total") == 0 else "passou do que entra"
+        return _stat(_brl(abs(float(livre_mes))), rotulo)
+
+    livre_semana = plano.get("livre_semana")
+    if livre_semana is not None:
+        return _stat(_brl(float(livre_semana)), "livre esta semana")
+    if livre_mes is not None:
+        return _stat(_brl(float(livre_mes)), "livre no mês")
+    return _stat("—", "livre esta semana")
+
+
 def _nami() -> dict:
     """Calcular os 2 stats da Nami: livre esta semana + livre no mês (spec 092, FR-027).
 
     Reusa `get_month_plan("")` para exibir o mesmo número do Início da Nami,
     sem duplicar a conta e sem mostrar o score de 0 a 100 na tela inicial.
-    No mês estourado (`livre < 0`), mostra quanto passou no mês inteiro (`livre`)
-    em vez de dividir pela semana, igual ao Início da Nami.
+    No mês estourado (`livre < 0`), mostra quanto passou no mês inteiro (`livre`, sem sinal)
+    com o mesmo rótulo do Início ("passou do que entra" ou "já saiu ou vai sair" sem renda).
 
     Returns:
         Dicionário de agente com:
-        - stat: livre esta semana em BRL (no mês estourado, o `livre` do mês inteiro com rótulo "no mês"),
-          ou "—" se indisponível.
-        - stat2: livre no mês em BRL (ou "—" se indisponível).
+        - stat: livre esta semana em BRL (ou excesso do mês inteiro / fallback "livre no mês" / "—").
+        - stat2: livre no mês em BRL (ou o mesmo stat no estouro / "—").
     """
     from agents.nami.tools_plan import get_month_plan
 
@@ -176,18 +202,11 @@ def _nami() -> dict:
     if plano.get("status") != "ok":
         return _agent(_stat("—", "livre esta semana"), _stat("—", "livre no mês"))
 
+    stat = _nami_primary_stat(plano)
     livre_mes = plano.get("livre")
     if livre_mes is not None and float(livre_mes) < 0:
-        # Mês estourado: mostra o total do mês inteiro, nunca a fatia semanal.
-        estouro = _stat(_brl(float(livre_mes)), "no mês")
-        return _agent(estouro, estouro)
+        return _agent(stat, stat)
 
-    livre_semana = plano.get("livre_semana")
-    stat = (
-        _stat(_brl(float(livre_semana)), "livre esta semana")
-        if livre_semana is not None
-        else _stat("—", "livre esta semana")
-    )
     stat2 = (
         _stat(_brl(float(livre_mes)), "livre no mês")
         if livre_mes is not None
@@ -675,13 +694,8 @@ def _numbers_block() -> dict:
 
         p = get_month_plan("")
         if p.get("status") == "ok":
-            # Mês estourado (livre < 0): mostra quanto passou no mês inteiro, igual ao Início.
-            if float(p["livre"]) < 0:
-                out["nami_livre"] = {"v": _brl(float(p["livre"])), "k": "no mês", "href": "/nami"}
-            else:
-                # No azul: expõe o livre da semana (spec 092, FR-027); cai no livre do mês se não houver semanal.
-                valor = p["livre_semana"] if p.get("livre_semana") is not None else p["livre"]
-                out["nami_livre"] = {"v": _brl(float(valor)), "k": "livre esta semana", "href": "/nami"}
+            # Mesmo stat principal do card da Nami (no azul semanal, no estouro total do mês, fallback "livre no mês").
+            out["nami_livre"] = {**_nami_primary_stat(p), "href": "/nami"}
     except Exception:
         out["nami_livre"] = None
 

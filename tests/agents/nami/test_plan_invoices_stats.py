@@ -8,6 +8,7 @@ Execute com:
 """
 
 from datetime import date
+import math
 from unittest.mock import patch
 
 import pytest
@@ -74,28 +75,42 @@ def test_plan_fora_do_mes_corrente_nao_tem_gasto_por_dia():
 
 
 def test_plan_livre_semana_semana_cheia_ultimo_dia_e_oito_dias():
-    # Semana cheia (7 dias): teto(7/7) = 1 semana; livre_por_dia coerente (700 / 7 = 100).
+    # Semana cheia (7 dias): 700 / 7 = 100/dia -> 700 na semana.
     cheia = plan.compute_plan(1000, 0, 200, 0, 100, dias_restantes=7)
     assert cheia["semanas_restantes"] == 1
     assert cheia["livre_semana"] == 700.0
     assert cheia["livre_por_dia"] == 100.0
     assert cheia["reservado_metas_semana"] == 0.0
 
-    # Último dia do mês (1 dia): mínimo 1 semana; livre_semana == livre == livre_por_dia.
+    # Último dia do mês (1 dia): min(7, 1) = 1 -> livre_semana == livre == livre_por_dia.
     ultimo = plan.compute_plan(1000, 0, 850, 0, 0, dias_restantes=1)
     assert ultimo["semanas_restantes"] == 1
     assert ultimo["livre_semana"] == 150.0
     assert ultimo["livre_por_dia"] == 150.0
 
-    # 8 dias restantes: teto(8/7) = 2 semanas; livre_semana = 800 / 2 = 400; livre_por_dia = 800 / 8 = 100.
+    # Cenário 24/12 (8 dias restantes, livre = 800): 100/dia -> 700 na semana (fecha 7 * 100, sem salto para 25/12).
     oito = plan.compute_plan(1000, 0, 200, 0, 0, dias_restantes=8)
     assert oito["semanas_restantes"] == 2
-    assert oito["livre_semana"] == 400.0
+    assert oito["livre_semana"] == 700.0
     assert oito["livre_por_dia"] == 100.0
+
+    # Coerência em toda a faixa de dias restantes: livre = 100 * dias -> semana = 100 * min(7, dias) e por dia = 100.
+    for dias in (31, 15, 9, 8, 7, 5, 1):
+        p = plan.compute_plan(100 * dias, 0, 0, 0, 0, dias_restantes=dias)
+        assert p["livre_por_dia"] == 100.0
+        assert p["livre_semana"] == 100.0 * min(7, dias)
+
+
+def test_plan_sobra_zero_com_centavos_nao_gera_menos_zero_nem_estouro():
+    # Probe de ponto flutuante (B1): 1000.10 - 513.94 - 486.16 = -5.68e-14 antes do arredondamento.
+    p = plan.compute_plan(1000.10, 0, 513.94, 0, 486.16, dias_restantes=10)
+    assert p["livre"] == 0.0 and math.copysign(1.0, p["livre"]) == 1.0
+    assert p["estourou"] is False
+    assert p["livre_semana"] == 0.0 and p["livre_por_dia"] == 0.0
 
 
 def test_plan_estourado_nao_divide_deficit_pelas_semanas():
-    # Com 10 dias restantes (2 semanas) e livre = -200, livre_semana devolve o déficit inteiro (-200), não -100.
+    # Com 10 dias restantes (2 semanas) e livre = -200, livre_semana devolve o déficit inteiro (-200), não fatia.
     p = plan.compute_plan(3000, 0, 3200, 0, 0, dias_restantes=10)
     assert p["estourou"] is True
     assert p["semanas_restantes"] == 2
@@ -123,12 +138,19 @@ def test_plan_sem_renda_livre_semana():
     assert gasto_sem_renda["livre_semana"] == -300.0
 
 
-def test_plan_reservado_metas_semana_entra_na_formula():
-    # 10 dias -> 2 semanas; livre 1000 -> 500/semana; reservando 100/semana -> 400/semana e 80/dia.
+def test_plan_reservado_metas_semana_entra_na_formula_e_respeita_piso_zero():
+    # 10 dias, livre 1000 -> fatia semanal 700; reservando 100/semana -> 600/semana e 85,71/dia (7 * 85,71 ~= 600).
     p = plan.compute_plan(1000, 0, 0, 0, 0, dias_restantes=10, reservado_metas_semana=100.0)
     assert p["reservado_metas_semana"] == 100.0
-    assert p["livre_semana"] == 400.0
-    assert p["livre_por_dia"] == 80.0
+    assert p["livre_semana"] == 600.0
+    assert p["livre_por_dia"] == 85.71
+    assert p["estourou"] is False
+
+    # Reserva maior que a fatia semanal com mês no azul (B2): piso 0, sem semana negativa enquanto estourou = False.
+    p_alto = plan.compute_plan(1000, 0, 0, 0, 0, dias_restantes=10, reservado_metas_semana=800.0)
+    assert p_alto["estourou"] is False
+    assert p_alto["livre_semana"] == 0.0
+    assert p_alto["livre_por_dia"] == 0.0
 
 
 def test_plan_estorno_sobe_o_livre_sem_virar_renda_nem_deixar_gasto_negativo():

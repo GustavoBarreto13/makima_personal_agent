@@ -215,7 +215,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - `undo_ids` são recibos opacos: passar a `restore_inbox` sem mudar. Edição se desfaz com os argumentos de `desfazer`.
 - Compra parcelada: `valor` é o **total**; do "livre" sai só a parcela do mês.
 - No mês de um começo ou recomeço depois do dia 1, `get_month_plan` devolve `base: "estimativa"` (a parte do mês que falta).
-- **"Livre esta semana" (`get_month_plan`, US 4):** no mês corrente, `semanas_restantes = max(ceil(dias_restantes / 7), 1)` e `reservado_metas_semana = 0.0` (já subtraído na fórmula quando no azul). Com `livre >= 0`, `livre_semana = round(livre / semanas_restantes - reservado_metas_semana, 2)`. No mês estourado (`livre < 0`), `livre_semana` **não** divide pelas semanas restantes (evita divisão enganosa) e devolve o próprio `livre` inteiro do mês. Fora do mês corrente, todos os campos novos vêm `None`.
+- **"Livre esta semana" (`get_month_plan`, US 4):** no mês corrente, `semanas_restantes = max(ceil(dias_restantes / 7), 1)` e `reservado_metas_semana = 0.0` (já subtraído na fórmula quando no azul). Com `livre >= 0`, `livre_semana = round(max(livre * min(7, dias_restantes) / dias_restantes - reservado_metas_semana, 0.0), 2)` — fecha com `livre_por_dia` sem saltos entre dias e nunca fica negativo com `estourou = False`. No mês estourado (`livre < 0`), `livre_semana` devolve o próprio `livre` inteiro do mês, sem dividir. `livre` é arredondado em 2 casas (sem `-0.0`) antes de avaliar `estourou`. Fora do mês corrente, todos os campos novos vêm `None`.
 
 ### Parcelas — `tools_installments.py`
 
@@ -385,7 +385,7 @@ agente, só scripts standalone que reusam as tools já existentes:
   no formulário de lançamento (campo "Pessoa" de `components/EntryForm.tsx`, busca via `komiApi.search`) e chips na listagem.
 - **Calendário (Kaguya)**: já funcionava desde a fatia 019 — `agents/nami/calendar_provider.py`
   é a fonte "nami" do Calendar Hub, renderizada como somente-leitura no calendário web.
-- **Hub (Makima)**: o card da Nami na home mostra o **livre esta semana** no azul (`GET /api/hub/summary` em `stat`, com o livre do mês em `stat2`, e `GET /api/hub/today` em `numbers.nami_livre`) e, no mês estourado (`livre < 0`), o `livre` inteiro do mês com rótulo `"no mês"` (igual ao Início, sem fatiar pela semana), usando `get_month_plan("")` sem duplicar lógica (spec 092, FR-027). A tool `get_financial_health_score` continua ativa para o chat e `GET /api/finances/health`.
+- **Hub (Makima)**: o card da Nami na home (`GET /api/hub/summary` em `stat` e `GET /api/hub/today` em `numbers.nami_livre`) mostra o **livre esta semana** no azul (`stat2` = livre no mês); no mês estourado (`livre < 0`), mostra o total do mês sem sinal com o mesmo rótulo do Início (`"passou do que entra"`, ou `"já saiu ou vai sair"` sem renda), e no fallback sem semanal usa `"livre no mês"` — tudo via `get_month_plan("")`, sem duplicar lógica (spec 092, FR-027). A tool `get_financial_health_score` continua ativa para o chat e `GET /api/finances/health`.
 - **Lembretes (Kaguya)**: `POST /api/tasks/reminders` no webapp chama
   `create_expense_reminder` (já existia, cross-agent Kaguya→Nami) a partir do botão
   "Lembrar-me" nos próximos vencimentos do Dashboard.

@@ -68,34 +68,36 @@ def compute_plan(
         Dicionário com ``renda_total``, ``a_sair``, ``livre`` (pode ser negativo),
         ``livre_por_dia`` (None fora do mês corrente), ``estourou``, ``barra`` (gasto / a_sair / livre),
         e os campos semanais da spec 092 (todos None fora do mês corrente): ``semanas_restantes``,
-        ``reservado_metas_semana`` e ``livre_semana`` (quando o mês está estourado, ``livre < 0``,
-        devolve o próprio ``livre`` inteiro do mês sem dividir pelas semanas restantes).
+        ``reservado_metas_semana`` e ``livre_semana`` (no azul, ``max(livre * min(7, dias) / dias -
+        reservado_metas_semana, 0)``, fechando com ``livre_por_dia``; no mês estourado, ``livre < 0``,
+        devolve o próprio ``livre`` inteiro do mês sem dividir).
     """
     # Renda total do mês = o que já entrou + o que ainda vai entrar (estorno nunca entra aqui).
-    renda_total = renda_recebida + renda_pendente
+    renda_total = round(renda_recebida + renda_pendente, 2) + 0.0
     # "A sair" = o que já tem data marcada (parcelas) + contas fixas ainda não pagas + o que falta conferir.
-    a_sair = agendado + pendente + inbox
+    a_sair = round(agendado + pendente + inbox, 2) + 0.0
     # Estorno devolve dinheiro ao "livre" integralmente, mesmo se a compra veio de outro mês;
     # na barra, o gasto exibido não fica negativo.
-    gasto_liquido = max(gasto - estorno, 0.0)
-    livre = renda_total - gasto + estorno - a_sair
+    gasto_liquido = round(max(gasto - estorno, 0.0), 2) + 0.0
+    # Arredonda e soma 0.0 antes de comparar: evita -0.0 de float virar `estourou = True` quando a sobra é zero.
+    livre = round(renda_recebida + renda_pendente - gasto + estorno - agendado - pendente - inbox, 2) + 0.0
 
     if dias_restantes > 0:
-        # Semanas que faltam no mês: teto de dias_restantes / 7, mínimo 1.
+        # Semanas inteiras (teto) mantidas no contrato; o valor da semana usa dias reais
+        # (`min(7, dias_restantes) / dias_restantes`) para fechar com `livre_por_dia` sem saltos.
         semanas_restantes: int | None = max(math.ceil(dias_restantes / 7), 1)
-        reservado_metas: float | None = round(max(reservado_metas_semana, 0.0), 2)
+        reservado_metas: float | None = round(max(reservado_metas_semana, 0.0), 2) + 0.0
+        dias_na_semana = min(7, dias_restantes)
         if livre < 0:
-            # Mês já estourado: não divide o déficit pelas semanas restantes (evita fazer o estouro parecer menor).
-            livre_disponivel = livre
-            livre_semana_raw = round(livre, 2)
+            # Mês já estourado: devolve o excesso do mês inteiro, sem dividir pelas semanas.
+            livre_semana: float | None = livre
+            livre_por_dia: float | None = 0.0
         else:
-            # Reserva das metas já sai do livre disponível para manter semana e dia coerentes.
-            livre_disponivel = livre - reservado_metas * semanas_restantes
-            livre_semana_raw = round(livre_disponivel / semanas_restantes, 2)
-        # Evita -0.0 em arredondamento de float perto de zero.
-        livre_semana: float | None = 0.0 if livre_semana_raw == 0 else livre_semana_raw
-        # Saldo negativo não gera orçamento diário de gasto.
-        livre_por_dia: float | None = round(max(livre_disponivel, 0.0) / dias_restantes, 2)
+            # Fração de 7 dias (ou os dias que faltam se < 7), já descontando a reserva de metas.
+            # Piso 0 mantém coerência com `estourou = False` quando a reserva de metas passa do semanal.
+            disponivel_semana = max(livre * dias_na_semana / dias_restantes - reservado_metas, 0.0)
+            livre_semana = round(disponivel_semana, 2) + 0.0
+            livre_por_dia = round(disponivel_semana / dias_na_semana, 2) + 0.0
     else:
         # Fora do mês corrente não há semana corrente nem orçamento diário.
         semanas_restantes = None
@@ -103,11 +105,10 @@ def compute_plan(
         livre_semana = None
         livre_por_dia = None
 
-    # `round(..., 2)` evita centavos quebrados de float (ex.: 0.1 + 0.2).
     return {
-        "renda_total": round(renda_total, 2),
-        "a_sair": round(a_sair, 2),
-        "livre": round(livre, 2),
+        "renda_total": renda_total,
+        "a_sair": a_sair,
+        "livre": livre,
         "livre_por_dia": livre_por_dia,
         "semanas_restantes": semanas_restantes,
         "reservado_metas_semana": reservado_metas,
@@ -115,9 +116,9 @@ def compute_plan(
         "estourou": livre < 0,
         # Os 3 segmentos da barra da tela; nenhum segmento tem tamanho negativo.
         "barra": {
-            "gasto": round(gasto_liquido, 2),
-            "a_sair": round(a_sair, 2),
-            "livre": round(max(livre, 0.0), 2),
+            "gasto": gasto_liquido,
+            "a_sair": a_sair,
+            "livre": round(max(livre, 0.0), 2) + 0.0,
         },
     }
 
