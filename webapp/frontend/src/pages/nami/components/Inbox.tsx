@@ -265,7 +265,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
           </div>
         )}
 
-        {!unread(i) && noOrigin(i) && !formOpen && <p className="nm-note">Falta só dizer de qual cartão ou conta.</p>}
+        {!unread(i) && noOrigin(i) && !formOpen && <p className="nm-note">{i.kind === 'entrada' ? 'Falta só dizer em qual conta entrou.' : 'Falta só dizer de qual cartão ou conta.'}</p>}
         {formOpen ? (
           <InboxForm
             item={i}

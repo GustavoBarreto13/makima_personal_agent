@@ -1,11 +1,12 @@
 // Completar um aviso que a Nami não entendeu, ou corrigir uma pendência: o que foi, quanto e de onde saiu.
 // Devolve só o que mudou. O rascunho mora no componente pai, para não se perder quando a lista recarrega.
 
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Button, Field, Input, MoneyInput, SegmentedControl, Select } from '../../../design'
 import { useNami } from '../context'
 import { categoriesFor, NO_CATEGORY } from '../lib/categories'
 import type { InboxItem, InboxPatch } from '../types'
+import { AccountForm } from './AccountForm'
 
 type Kind = 'gasto' | 'entrada' | 'estorno'
 export interface FormDraft {
@@ -33,6 +34,22 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
   const wanted = draft.categoria ?? item.categoria
   const categoria = categories.some((c) => c.id === wanted) ? wanted : ''
 
+  // Entrada cai numa conta, nunca num cartão; gasto e estorno valem para os dois. Como na categoria, o cartão já
+  // escolhido continua guardado no rascunho, para quem tocar em "Entrada" sem querer.
+  const income = draft.kind === 'entrada'
+  const sources = nami.sources.filter((s) => !income || s.kind === 'account').map((s) => ({ value: `${s.kind}:${s.id}`, name: s.name }))
+  const origin = sources.some((s) => s.value === draft.origin) ? draft.origin : ''
+
+  // Sem conta cadastrada: o cadastro abre por cima e, quando a conta nova chega, o foco vai para a lista que apareceu.
+  const [newAccount, setNewAccount] = useState(false)
+  const waiting = useRef(false)
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!waiting.current || newAccount || sources.length === 0) return
+    waiting.current = false
+    form.current?.querySelector('select')?.focus()
+  }, [newAccount, sources.length])
+
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (disabled) return
@@ -40,7 +57,7 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
     const found = {
       ...(draft.valor === null || !(draft.valor > 0) ? { valor: 'Ponha um valor. Pode ser aproximado.' } : {}),
       ...(merchant ? {} : { merchant: 'Escreva o que foi, do seu jeito.' }),
-      ...(draft.origin ? {} : { origin: 'Escolha o cartão ou a conta.' }),
+      ...(origin ? {} : { origin: sources.length === 0 ? 'Falta cadastrar uma conta.' : income ? 'Escolha a conta.' : 'Escolha o cartão ou a conta.' }),
     }
     if (Object.keys(found).length > 0) { setErrors(found); return }
     const patch: InboxPatch = {}
@@ -49,9 +66,9 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
     if (merchant !== item.merchant) patch.merchant = merchant
     // Só vai se a pessoa escolheu: sem isso, o servidor pode sugerir uma pelo nome.
     if (draft.categoria !== null && categoria && categoria !== item.categoria) patch.categoria = categoria
-    if (draft.origin && draft.origin !== originOf(item)) {
+    if (origin !== originOf(item)) {
       // Só uma origem vale por vez: escolher um cartão limpa a conta, e o contrário.
-      const [kind, id] = draft.origin.split(/:(.*)/)
+      const [kind, id] = origin.split(/:(.*)/)
       patch.card_id = kind === 'card' ? id : null
       patch.account_id = kind === 'account' ? id : null
     }
@@ -59,38 +76,48 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
   }
 
   return (
-    <form id={formId} className="nm-pend-panel" onSubmit={submit} noValidate>
-      <SegmentedControl
-        label="O que foi"
-        value={draft.kind}
-        onChange={(kind) => set({ kind })}
-        options={[{ value: 'gasto', label: 'Gasto' }, { value: 'entrada', label: 'Entrada' }, { value: 'estorno', label: 'Estorno' }]}
-      />
-      <Field label="Valor" error={errors.valor}>{(a) => <MoneyInput {...a} value={draft.valor} onChange={(valor) => set({ valor })} />}</Field>
-      <Field label="Nome" error={errors.merchant}>{(a) => <Input {...a} value={draft.merchant} placeholder="Ex.: Padaria" autoComplete="off" onChange={(e) => set({ merchant: e.target.value })} />}</Field>
-      <Field label={draft.kind === 'gasto' ? 'Saiu de' : 'Entrou em'} error={errors.origin}>
-        {(a) => (
-          <Select {...a} value={draft.origin} onChange={(e) => set({ origin: e.target.value })}>
-            <option value="">Escolha o cartão ou a conta</option>
-            {nami.sources.map((s) => <option key={`${s.kind}:${s.id}`} value={`${s.kind}:${s.id}`}>{s.name}</option>)}
-          </Select>
-        )}
-      </Field>
-      {/* Com uma opção só (entrada), não há o que escolher: o campo não aparece. */}
-      {categories.length > 1 && (
-        <Field label="Categoria" hint={!categoria || categoria === NO_CATEGORY ? 'Se não escolher, a Nami tenta pelo nome.' : undefined}>
-          {(a) => (
-            <Select {...a} value={categoria} onChange={(e) => set({ categoria: e.target.value })}>
-              {!categoria && <option value="">Escolher depois</option>}
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </Select>
-          )}
+    <>
+      <form id={formId} ref={form} className="nm-pend-panel" onSubmit={submit} noValidate>
+        <SegmentedControl
+          label="O que foi"
+          value={draft.kind}
+          onChange={(kind) => set({ kind })}
+          options={[{ value: 'gasto', label: 'Gasto' }, { value: 'entrada', label: 'Entrada' }, { value: 'estorno', label: 'Estorno' }]}
+        />
+        <Field label="Valor" error={errors.valor}>{(a) => <MoneyInput {...a} value={draft.valor} onChange={(valor) => set({ valor })} />}</Field>
+        <Field label="Nome" error={errors.merchant}>{(a) => <Input {...a} value={draft.merchant} placeholder="Ex.: Padaria" autoComplete="off" onChange={(e) => set({ merchant: e.target.value })} />}</Field>
+        <Field
+          label={draft.kind === 'gasto' ? 'Saiu de' : 'Entrou em'}
+          error={errors.origin}
+          hint={sources.length === 0 ? (draft.kind === 'gasto' ? 'Cadastre a conta de onde o dinheiro saiu.' : 'Cadastre a conta em que o dinheiro entrou.') : undefined}
+        >
+          {(a) => (sources.length === 0
+            ? <Button id={a.id} aria-describedby={a['aria-describedby']} aria-label="Cadastrar conta" icon="bank" onClick={() => { waiting.current = true; setNewAccount(true) }}>Cadastrar conta</Button>
+            : (
+              <Select {...a} value={origin} onChange={(e) => set({ origin: e.target.value })}>
+                <option value="">{income ? 'Escolha a conta' : 'Escolha o cartão ou a conta'}</option>
+                {sources.map((s) => <option key={s.value} value={s.value}>{s.name}</option>)}
+              </Select>
+            ))}
         </Field>
-      )}
-      <div className="nm-two">
-        <Button type="submit" variant="primary" disabled={disabled}>{submitLabel}</Button>
-        <Button onClick={onClose}>Fechar</Button>
-      </div>
-    </form>
+        {/* Com uma opção só (entrada), não há o que escolher: o campo não aparece. */}
+        {categories.length > 1 && (
+          <Field label="Categoria" hint={!categoria || categoria === NO_CATEGORY ? 'Se não escolher, a Nami tenta pelo nome.' : undefined}>
+            {(a) => (
+              <Select {...a} value={categoria} onChange={(e) => set({ categoria: e.target.value })}>
+                {!categoria && <option value="">Escolher depois</option>}
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
+        <div className="nm-two">
+          <Button type="submit" variant="primary" disabled={disabled}>{submitLabel}</Button>
+          <Button onClick={onClose}>Fechar</Button>
+        </div>
+      </form>
+      {/* Fora do <form>: salvar a conta não pode enviar também esta correção. */}
+      {newAccount && <AccountForm account={null} onClose={() => setNewAccount(false)} />}
+    </>
   )
 }

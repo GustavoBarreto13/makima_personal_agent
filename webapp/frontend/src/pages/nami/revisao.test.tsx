@@ -403,6 +403,50 @@ describe('categoria antes de confirmar', () => {
   })
 })
 
+describe('entrada cai numa conta', () => {
+  const options = (label: string) => [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((o) => o.textContent)
+
+  it('virar "Entrada" tira os cartões da lista; voltar para "Gasto" devolve o cartão', async () => {
+    inbox([inboxItem('a')])
+    api.updateInbox.mockResolvedValue({ item: inboxItem('a', { kind: 'entrada', card_id: null, account_id: 'a2' }), antes: { kind: 'gasto', card_id: 'c1', account_id: null } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Trocar categoria/)); await user.click(await button('Corrigir outra coisa'))
+    expect(options('Saiu de')).toContain('Nubank')
+    await user.click(screen.getByRole('button', { name: 'Entrada' }))
+    expect(options('Entrou em')).toEqual(['Escolha a conta', 'Itaú', 'NuConta'])
+    await user.click(within(screen.getByRole('group', { name: 'Pra conferir' })).getByRole('button', { name: 'Salvar' }))
+    expect(screen.getByText('Escolha a conta.')).toBeTruthy()
+    expect(api.updateInbox).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Gasto' }))
+    expect((screen.getByLabelText('Saiu de') as HTMLSelectElement).value).toBe('card:c1')
+    await user.click(screen.getByRole('button', { name: 'Estorno' }))                // estorno volta para o cartão
+    expect(options('Entrou em')).toContain('Nubank')
+    await user.click(screen.getByRole('button', { name: 'Entrada' }))
+    await user.selectOptions(screen.getByLabelText('Entrou em'), 'account:a2')
+    await user.click(within(screen.getByRole('group', { name: 'Pra conferir' })).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.updateInbox).toHaveBeenCalledWith('a', { kind: 'entrada', card_id: null, account_id: 'a2' }))
+  })
+
+  it('sem conta cadastrada: orienta e cadastra ali mesmo, sem perder o que foi digitado', async () => {
+    api.getAccounts.mockResolvedValue({ accounts: [] }); api.getCards.mockResolvedValue({ cards: [] })
+    inbox([inboxItem('a', { kind: 'nao_entendi', valor: null, merchant: null, card_id: null, raw_text: 'Aviso' })])
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Completar/))
+    await user.type(screen.getByLabelText('Nome'), 'Venda')
+    await user.click(screen.getByRole('button', { name: 'Entrada' }))
+    const form = within(screen.getByRole('group', { name: 'Pra conferir' }))
+    expect(form.getByText('Cadastre a conta em que o dinheiro entrou.')).toBeTruthy()
+    await user.click(form.getByRole('button', { name: 'Cadastrar conta' }))
+    const modal = within(await screen.findByRole('dialog'))
+    await user.type(modal.getByLabelText('Nome'), 'Itaú')
+    api.getAccounts.mockResolvedValue({ accounts: DATA.accounts })
+    await user.click(modal.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(options('Entrou em')).toContain('Itaú'))
+    expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('Venda')
+  })
+})
+
 it('recibo antigo: o servidor não desfaz, e a tela não diz que desfez', async () => {
   const user = await ignoreA()
   api.restoreInbox.mockResolvedValue({ restored: [] })
