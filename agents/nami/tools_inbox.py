@@ -754,6 +754,33 @@ def _validar_edicao(cur: Any, campos: dict) -> dict:
 
 
 @com_banco
+def get_inbox_item(id: str) -> dict:
+    """Ler uma pendência em qualquer situação (usado pelo aviso no celular e pelos botões dele)
+
+    Args:
+        id: Pendência.
+
+    Returns:
+        ``{"status": "ok", "item": InboxItem, "can_accept": bool, "undo_id": recibo ou None}``. `can_accept` diz se um toque
+        em "Tá certo" basta, sem pergunta para responder; `undo_id` desfaz a última ação, se a pendência já foi resolvida.
+    """
+    id = _texto_limpo(id)
+    with cursor_dict() as cur:
+        cur.execute("SELECT 1 FROM nami_inbox WHERE id = %s", (id,))
+        if not cur.fetchone():
+            return erro("not_found", "Não achei essa pendência.")
+        row = _completa(cur, id)
+        aberta = row["status"] == "pending"
+        livre = aberta and row["kind"] != "nao_entendi" and row["valor"] is not None and not row["dup"] and not row["rec"]
+        account_id, card_id = row["account_id"], row["card_id"]
+        if livre and not account_id and not card_id:
+            # O cartão pode ter sido cadastrado depois que o aviso chegou: a mesma busca que o aceite faz.
+            account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"])
+        return {"status": "ok", "item": _item(row), "undo_id": None if aberta else _recibo(id, row["action_seq"]),
+                "can_accept": bool(livre and _origem_ativa(cur, account_id, card_id))}
+
+
+@com_banco
 def update_inbox_item(id: str, campos: dict) -> dict:
     """Corrigir uma pendência antes de confirmar
 

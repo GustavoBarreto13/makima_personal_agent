@@ -232,11 +232,13 @@ CREATE TABLE IF NOT EXISTS nami_inbox (
     installment_group_id TEXT,
     resolved_at          TIMESTAMPTZ,
     action_seq           INTEGER NOT NULL DEFAULT 0,       -- número da última ação: um recibo de Desfazer velho não vale
+    burst_notified       BOOLEAN NOT NULL DEFAULT FALSE,   -- 1ª de uma sequência: o resumo "Chegaram mais compras" já saiu
     created_at           TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 -- Bancos de teste que já tinham a primeira versão da tabela.
 ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS has_quando BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS action_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS burst_notified BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_nami_inbox_status      ON nami_inbox(status, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_nami_inbox_fingerprint ON nami_inbox(fingerprint);
 CREATE INDEX IF NOT EXISTS idx_nami_inbox_merchant    ON nami_inbox(merchant_norm) WHERE status = 'accepted';

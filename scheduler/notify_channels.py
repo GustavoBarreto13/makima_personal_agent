@@ -39,6 +39,7 @@ import logging
 import os
 import re
 import time
+from html import unescape
 
 import requests
 
@@ -95,8 +96,8 @@ def _to_whatsapp_text(html: str) -> str:
     for tag, wrapper in (("b", "*"), ("strong", "*"), ("i", "_"), ("em", "_"), ("code", "`")):
         text = text.replace(f"<{tag}>", wrapper).replace(f"</{tag}>", wrapper)
     text = text.replace("<pre>", "```").replace("</pre>", "```")
-    text = re.sub(r"<[^>]+>", "", text)
-    return text
+    # Por último, "C&amp;A" volta a ser "C&A": estes canais mostram texto puro, não HTML.
+    return unescape(re.sub(r"<[^>]+>", "", text))
 
 
 # Limite do Discord por mensagem é 2000; deixamos folga para o que a rota do Hermes acrescentar.
@@ -113,7 +114,7 @@ def _to_discord_text(html: str) -> str:
     for tag, wrapper in (("b", "**"), ("strong", "**"), ("i", "*"), ("em", "*"), ("code", "`")):
         text = text.replace(f"<{tag}>", wrapper).replace(f"</{tag}>", wrapper)
     text = text.replace("<pre>", "```").replace("</pre>", "```")
-    return re.sub(r"<[^>]+>", "", text)
+    return unescape(re.sub(r"<[^>]+>", "", text))
 
 
 def _split_for_discord(text: str, limit: int = _DISCORD_MAX_CHARS) -> list[str]:
@@ -148,8 +149,10 @@ def _to_plain_text(html: str) -> str:
     Example:
         >>> _to_plain_text("<b>Oi</b> <i>mundo</i>")
         'Oi mundo'
+        >>> _to_plain_text("C&amp;A")
+        'C&A'
     """
-    return re.sub(r"<[^>]+>", "", html).strip()
+    return unescape(re.sub(r"<[^>]+>", "", html)).strip()
 
 
 def _fcm_multicast(
@@ -385,7 +388,8 @@ def _record_in_center(
             source_ref=source_ref,
         )
     except Exception as exc:  # noqa: BLE001 — a central nunca derruba o envio pelos canais
-        log.warning("Falha ao gravar o aviso na central (%s): %s", kind, exc)
+        # Só o tipo do erro: a mensagem do Postgres pode citar o aviso inteiro (valor e loja de uma compra, por exemplo).
+        log.warning("Falha ao gravar o aviso na central (%s): %s", kind, type(exc).__name__)
         return None
 
 

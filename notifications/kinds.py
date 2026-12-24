@@ -88,7 +88,7 @@ KINDS: dict[str, dict] = {
     "nami_compra_detectada": {
         "agent": "nami", "long": False,
         "label": "Compra detectada",
-        "description": "Notificação do banco lida pela Makima, com a proposta de lançamento para você confirmar.",
+        "description": "Compra que o banco avisou, para você confirmar ou ignorar. Várias seguidas viram um aviso só.",
     },
     # Kurisu (caderno e monitoramento do RAG — nascem só na central por padrão)
     "kurisu_leitura": {

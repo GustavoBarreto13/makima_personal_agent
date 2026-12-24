@@ -21,7 +21,6 @@ TIPOS_PERMITIDOS: tuple[str, ...] = (
     "makima_semana",
     "makima_pendencia",
     "infra_alerta",
-    "nami_compra_detectada",
     "kurisu_leitura",
     "nami_budget_alert",
     "nami_monthly_report",
@@ -86,7 +85,7 @@ def enviar_aviso(
     responder o usuário numa conversa. Se não há nada relevante a avisar, NÃO chame esta tool.
 
     Args:
-        tipo: Tipo do aviso: makima_semana, makima_pendencia, infra_alerta, nami_compra_detectada,
+        tipo: Tipo do aviso: makima_semana, makima_pendencia, infra_alerta,
             kurisu_leitura, nami_budget_alert, nami_monthly_report, kaguya_digest,
             violet_weekly_review ou lucy_digest.
         titulo: Título curto (até 120 caracteres).

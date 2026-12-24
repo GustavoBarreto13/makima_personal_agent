@@ -22,7 +22,26 @@ def client():
 # ─── token ───────────────────────────────────────────────────────────────────
 
 def test_token_vai_e_volta():
-    assert pa.read_action_token(pa.sign_action_token(42)) == 42
+    assert pa.read_action_token(pa.sign_action_token(42)) == ("task", 42)
+    assert pa.read_action_token(pa.sign_action_token("uuid-1", "nami_inbox")) == ("nami_inbox", "uuid-1")
+
+
+def test_token_antigo_de_tarefa_continua_valendo():
+    antigo = pa._serializer.dumps({"task_id": 42})  # formato de antes da spec 092, já na mão do celular
+    assert pa.read_action_token(antigo) == ("task", 42)
+
+
+@pytest.mark.parametrize("dados", [{"kind": "outro", "id": 1}, {"kind": "nami_inbox", "id": ""}, {"kind": "nami_inbox"},
+                                   {"kind": "task", "id": "abc"}, {}, [1]])
+def test_token_assinado_mas_com_conteudo_estranho_e_recusado(dados):
+    with pytest.raises(pa.PushActionError) as exc:
+        pa.read_action_token(pa._serializer.dumps(dados))
+    assert exc.value.status == 401
+
+
+def test_nao_assina_tipo_desconhecido():
+    with pytest.raises(ValueError):
+        pa.sign_action_token(1, "outro")
 
 
 def test_token_adulterado_ou_de_outro_contexto_e_recusado():
@@ -50,6 +69,28 @@ def test_rota_nao_exige_sessao_mas_exige_token(client):
 
 def test_acao_invalida(client):
     assert _post(client, pa.sign_action_token(1), "apagar").status_code == 400
+
+
+@pytest.mark.parametrize("kind, id, acao", [
+    ("nami_inbox", "u1", "complete"), ("nami_inbox", "u1", "snooze_1h"), ("nami_inbox", "u1", "tomorrow"),
+    ("nami_inbox", "7", "complete"), ("nami_undo", "u1~1", "complete"),
+    ("task", 7, "nami_accept"), ("task", 7, "nami_ignore"), ("task", 7, "nami_undo"),
+    # Desfazer exige o recibo da ação: o token da compra não serve, senão um aviso velho desfaria um aceite novo.
+    ("nami_inbox", "u1", "nami_undo"), ("nami_undo", "u1~1", "nami_accept"),
+])
+def test_token_de_um_tipo_nao_age_no_outro(client, kind, id, acao):
+    proibido = AssertionError("não devia agir")
+    with patch(f"{ROTA}.run_select", side_effect=proibido), patch(f"{ROTA}.tools_tasks", side_effect=proibido), \
+         patch(f"{ROTA}.tools_inbox") as caixa:
+        assert _post(client, pa.sign_action_token(id, kind), acao).status_code == 403
+    assert caixa.mock_calls == []
+
+
+def test_token_antigo_ainda_conclui_a_tarefa(client):
+    with patch(f"{ROTA}.run_select", return_value=[{"done": False}]), \
+         patch(f"{ROTA}.tools_tasks.complete_task", return_value={"status": "ok"}) as c:
+        assert _post(client, pa._serializer.dumps({"task_id": 7}), "complete").status_code == 200
+    c.assert_called_once_with(7, cascade=False)
 
 
 def test_concluir_chama_complete_task(client):

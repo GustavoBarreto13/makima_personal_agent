@@ -153,3 +153,8 @@ def test_skip_if_sent_nao_reenvia_aviso_ja_gravado(hermes, monkeypatch):
     assert hermes == []
     assert nc.send_notification("oi", channels=["discord"], dedup_key="k:nova", skip_if_sent=True) is True
     assert [u for u, _ in hermes] == ["http://hermes/webhooks/notify-discord"]
+
+
+@pytest.mark.parametrize("converte", [nc._to_plain_text, nc._to_whatsapp_text, nc._to_discord_text])
+def test_canais_de_texto_mostram_o_nome_da_loja_sem_codigo_html(converte):
+    assert converte("C&amp;A &lt;b&gt;") == "C&A <b>"

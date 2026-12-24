@@ -5,31 +5,52 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Trata o toque nos botões da notificação (Concluir / Adiar 1h / Amanhã).
+ * Trata o toque nos botões da notificação (tarefas da Kaguya e compras da Nami).
  *
  * <p>Chama {@code POST /api/push/action} com o token assinado que veio no push. Esse token vale só
- * para aquela tarefa, então o receptor não precisa da sessão do usuário (que gira a cada uso).
- * Deu certo: fecha a notificação. Deu errado: troca por um aviso "toque para abrir".
+ * para aquele item, então o receptor não precisa da sessão do usuário (que gira a cada uso).
+ *
+ * <ul>
+ *   <li>Tarefa: deu certo, fecha a notificação; deu errado, troca por um aviso "toque para abrir".
+ *   <li>Compra: a mesma notificação vira "Lançado" ou "Ignorado" com "Desfazer". Sem rede, ela fica como estava,
+ *       com os botões, e diz que não deu.
+ * </ul>
  */
 public class PushActionReceiver extends BroadcastReceiver {
 
+    /** Resposta do servidor: código HTTP e o JSON que veio junto (vazio se não era JSON). */
+    static final class Resposta {
+        final int status;
+        final JSONObject corpo;
+
+        Resposta(int status, JSONObject corpo) {
+            this.status = status;
+            this.corpo = corpo;
+        }
+
+        boolean ok() {
+            return status >= 200 && status < 300;
+        }
+    }
+
     @Override
     public void onReceive(Context ctx, Intent intent) {
-        final String token = intent.getStringExtra(MakimaMessagingService.EXTRA_TOKEN);
         final String acao = intent.getStringExtra(MakimaMessagingService.EXTRA_ACTION);
-        final int id = intent.getIntExtra(MakimaMessagingService.EXTRA_NOTIFICATION_ID, 0);
-        final String titulo = intent.getStringExtra(MakimaMessagingService.EXTRA_TITLE);
-        if (token == null || acao == null) return;
+        final Bundle dados = intent.getBundleExtra(MakimaMessagingService.EXTRA_DADOS);
+        if (acao == null || dados == null || dados.getString("token") == null) return;
 
         // goAsync: a rede não pode rodar na thread principal, mas o Android só deixa o receptor
         // "vivo" por alguns segundos — a thread avisa que terminou com finish().
@@ -37,22 +58,77 @@ public class PushActionReceiver extends BroadcastReceiver {
         final Context app = ctx.getApplicationContext();
         new Thread(() -> {
             try {
-                String erro = enviar(token, acao);
-                if (erro == null) {
-                    NotificationManagerCompat.from(app).cancel(id);
-                } else {
-                    mostrarFalha(app, id, titulo, erro);
+                Resposta r;
+                try {
+                    r = enviar(dados.getString("token"), acao);
+                } catch (Exception e) {
+                    r = null; // sem rede, ou a resposta se perdeu no caminho
                 }
-            } catch (Exception e) {
-                mostrarFalha(app, id, titulo, "Sem conexão — toque para abrir.");
+                if (acao.startsWith("nami_")) {
+                    MakimaMessagingService.desenhar(app, proximaCompra(dados, r), true);
+                } else {
+                    terminarTarefa(app, dados, r);
+                }
             } finally {
                 pendente.finish();
             }
         }).start();
     }
 
-    /** Faz o POST. Devolve {@code null} se deu certo, ou o texto do erro para mostrar ao usuário. */
-    private static String enviar(String token, String acao) throws Exception {
+    /**
+     * Decide como a notificação de uma compra fica depois do toque.
+     *
+     * @param dados O que está na tela agora.
+     * @param r Resposta do servidor, ou {@code null} se ele não respondeu.
+     * @return Os dados para desenhar de novo a mesma notificação.
+     */
+    static Bundle proximaCompra(Bundle dados, Resposta r) {
+        Bundle novo = new Bundle(dados);
+        novo.remove("aviso"); // a mensagem de uma falha anterior não vale mais
+
+        // Sem resposta ou com o servidor em apuros: os botões ficam. Tocar de novo é seguro, o servidor não lança duas vezes.
+        if (r == null) {
+            novo.putString("aviso", "Sem conexão. Toque no botão para tentar de novo.");
+            return novo;
+        }
+        if (!r.ok()) {
+            novo.putString("aviso", r.corpo.optString("detail", "Não deu agora. Toque para abrir."));
+            // 408, 429 e 5xx passam sozinhos. Nos outros casos a resposta está no app: tocar no botão de novo não ajudaria.
+            boolean passageiro = r.status == 408 || r.status == 429 || r.status >= 500;
+            if (!passageiro) novo.putString("actions", "");
+            return novo;
+        }
+
+        String desfazer = r.corpo.isNull("undo_token") ? "" : r.corpo.optString("undo_token", "");
+        if (desfazer.isEmpty()) {
+            // Foi um "Desfazer": volta a notificação original, com "Tá certo" e "Ignorar".
+            Bundle antes = dados.getBundle("antes");
+            return antes == null ? novo : antes;
+        }
+        // "Lançado" ou "Ignorado": guarda como era antes, para o Desfazer trazer de volta.
+        Bundle antes = new Bundle(novo);
+        novo.putBundle("antes", antes);
+        novo.putString("title", r.corpo.optString("message", "Feito"));
+        novo.putString("token", desfazer);
+        novo.putString("actions", "nami_undo");
+        return novo;
+    }
+
+    /** Tarefa: fecha a notificação se deu certo, ou mostra o motivo. */
+    private static void terminarTarefa(Context app, Bundle dados, Resposta r) {
+        int id = MakimaMessagingService.numero(dados);
+        if (r != null && r.ok()) {
+            NotificationManagerCompat.from(app).cancel(id);
+        } else {
+            // 409 (subtarefas abertas), 401 (botão vencido)...: o servidor manda o motivo em "detail".
+            mostrarFalha(app, id, dados.getString("title"), r == null
+                ? "Sem conexão — toque para abrir."
+                : r.corpo.optString("detail", "Não consegui — toque para abrir."));
+        }
+    }
+
+    /** Faz o POST e devolve a resposta, com sucesso ou com erro. */
+    private static Resposta enviar(String token, String acao) throws Exception {
         URL url = new URL(BuildConfig.API_BASE_URL + "/api/push/action");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         try {
@@ -68,26 +144,28 @@ public class PushActionReceiver extends BroadcastReceiver {
                 os.write(corpo.toString().getBytes(StandardCharsets.UTF_8));
             }
             int status = c.getResponseCode();
-            if (status >= 200 && status < 300) return null;
-            // 409 (subtarefas abertas), 401 (botão vencido)...: o servidor manda o motivo em "detail".
-            InputStream es = c.getErrorStream();
-            if (es != null) {
-                // readAllBytes só existe a partir do Android 13: leitura manual para valer em qualquer versão.
-                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-                byte[] bloco = new byte[1024];
-                int n;
-                while ((n = es.read(bloco)) != -1) buf.write(bloco, 0, n);
-                String txt = new String(buf.toByteArray(), StandardCharsets.UTF_8);
-                String detalhe = new JSONObject(txt).optString("detail", "");
-                if (!detalhe.isEmpty()) return detalhe;
+            String texto = ler(status >= 400 ? c.getErrorStream() : c.getInputStream());
+            try {
+                return new Resposta(status, new JSONObject(texto));
+            } catch (JSONException e) {
+                return new Resposta(status, new JSONObject()); // ex.: página de erro do servidor de entrada, em HTML
             }
-            return "Não consegui — toque para abrir.";
         } finally {
             c.disconnect();
         }
     }
 
-    /** Troca a notificação por um aviso de falha; tocar nele abre o app. */
+    /** Lê o corpo inteiro. readAllBytes só existe a partir do Android 13: leitura manual para valer em qualquer versão. */
+    private static String ler(InputStream entrada) throws Exception {
+        if (entrada == null) return "";
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] bloco = new byte[1024];
+        int n;
+        while ((n = entrada.read(bloco)) != -1) buf.write(bloco, 0, n);
+        return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    /** Troca a notificação de uma tarefa por um aviso de falha; tocar nele abre o app. */
     @SuppressLint("MissingPermission")
     private static void mostrarFalha(Context ctx, int id, String titulo, String texto) {
         Intent abrir = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());

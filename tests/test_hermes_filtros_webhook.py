@@ -86,3 +86,22 @@ def test_pela_entrada_padrao_como_o_hermes_chama():
     entrada_invalida = subprocess.run([sys.executable, str(RAIZ / "infra_filtro.py")], input="nao e json",
                                       capture_output=True, text=True)
     assert entrada_invalida.returncode == 0 and entrada_invalida.stdout == ""
+
+
+# ---------- script que cria as rotas ----------
+
+def test_script_de_rotas_nao_cria_mais_a_do_banco_e_remove_a_antiga(tmp_path):
+    """Roda o script com um `docker` FALSO, que só anota os pedidos: nada chega ao Hermes de verdade."""
+    falso, anotado = tmp_path / "docker", tmp_path / "pedidos.txt"
+    falso.write_text(f'#!/bin/sh\necho "$@" >> "{anotado}"\ncase "$*" in *"webhook list"*) echo "◆ banco"; echo "◆ leitura";; esac\n')
+    falso.chmod(0o755)
+    segredos = {f"HOOK_SECRET_{r}": "x" for r in ("INFRA_ALERTA", "LEITURA", "GITHUB")}     # sem o do banco: não é mais pedido
+    script = RAIZ.parents[1] / "scripts" / "hermes_webhooks.sh"
+    r = subprocess.run(["bash", str(script)], env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HERMES_CONTAINER": "falso", **segredos},
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    pedidos = anotado.read_text().splitlines()
+    criadas = [p.split("subscribe ")[1].split()[0] for p in pedidos if "webhook subscribe" in p]
+    assert criadas == ["infra-alerta", "leitura", "github"]
+    assert "exec falso hermes webhook remove banco" in pedidos
+    assert not any("banco_filtro" in p or "compra-detectada" in p for p in pedidos)

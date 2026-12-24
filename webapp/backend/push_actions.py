@@ -1,14 +1,17 @@
-"""Token assinado dos botões da notificação (Concluir / Adiar 1h / Amanhã).
+"""Token assinado dos botões da notificação (tarefas da Kaguya e compras da Nami).
 
 O botão da notificação roda código nativo SEM a sessão do usuário (o token de sessão do app gira
 a cada uso, e reaproveitar um antigo revoga o aparelho). Por isso o servidor manda, junto com o
-push, um token próprio: ele só vale para UMA tarefa e por poucas horas, e só serve para este
-endpoint — nunca abre o resto da API.
+push, um token próprio: ele só vale para UM item, de UM tipo, e por poucas horas, e só serve para
+este endpoint — nunca abre o resto da API.
 
 Usage:
-    token = sign_action_token(42)
-    task_id = read_action_token(token)   # 42, ou levanta PushActionError
+    token = sign_action_token(42)                      # tarefa 42
+    token = sign_action_token("<uuid>", "nami_inbox")  # compra em "Pra conferir"
+    kind, id = read_action_token(token)                # ou levanta PushActionError
 """
+
+from typing import NamedTuple
 
 import itsdangerous
 
@@ -20,8 +23,29 @@ _serializer = itsdangerous.URLSafeTimedSerializer(SESSION_SECRET, salt="makima-p
 # O lembrete sai até 15 min depois da hora e a tarefa pode ser adiada: 36 h cobrem "dormi e toquei de manhã".
 ACTION_MAX_AGE_SECONDS = 36 * 3600
 
-# Ações aceitas pelo endpoint (as mesmas que o app desenha como botões).
-VALID_ACTIONS = ("complete", "snooze_1h", "tomorrow")
+# O que cada tipo de token pode fazer. Um token nunca age fora da sua linha.
+# `nami_undo` é separado de propósito: o id dele é o RECIBO de uma ação, não a compra. Assim um aviso
+# antigo não desfaz uma confirmação mais nova, feita depois pelo app.
+ACTIONS_BY_KIND: dict[str, tuple[str, ...]] = {
+    "task": ("complete", "snooze_1h", "tomorrow"),
+    "nami_inbox": ("nami_accept", "nami_ignore"),
+    "nami_undo": ("nami_undo",),
+}
+
+# Todas as ações aceitas pelo endpoint (as mesmas que o app desenha como botões).
+VALID_ACTIONS = tuple(acao for acoes in ACTIONS_BY_KIND.values() for acao in acoes)
+
+
+class ActionTarget(NamedTuple):
+    """Item a que um token dá acesso.
+
+    Attributes:
+        kind: Tipo do item (chave de `ACTIONS_BY_KIND`).
+        id: Id da tarefa (número), da compra ou do recibo (texto).
+    """
+
+    kind: str
+    id: int | str
 
 
 class PushActionError(Exception):
@@ -38,33 +62,45 @@ class PushActionError(Exception):
         self.message = message
 
 
-def sign_action_token(task_id: int) -> str:
-    """Gerar o token que autoriza os botões de UMA tarefa.
+def sign_action_token(id: int | str, kind: str = "task") -> str:
+    """Gerar o token que autoriza os botões de UM item.
 
     Args:
-        task_id: Id da tarefa do lembrete.
+        id: Id da tarefa, da compra ou do recibo de desfazer.
+        kind: Tipo do item (chave de `ACTIONS_BY_KIND`).
 
     Returns:
         Token assinado (seguro para ir em dado de push).
+
+    Raises:
+        ValueError: Se o tipo não existir.
     """
-    return _serializer.dumps({"task_id": int(task_id)})
+    if kind not in ACTIONS_BY_KIND:
+        raise ValueError(f"tipo de token desconhecido: {kind!r}")
+    return _serializer.dumps({"kind": kind, "id": int(id) if kind == "task" else str(id)})
 
 
-def read_action_token(token: str) -> int:
-    """Validar o token e devolver a tarefa a que ele dá acesso.
+def read_action_token(token: str) -> ActionTarget:
+    """Validar o token e devolver o item a que ele dá acesso.
 
     Args:
         token: Token recebido do app.
 
     Returns:
-        Id da tarefa.
+        O tipo e o id do item.
 
     Raises:
         PushActionError: 401 se o token for inválido, adulterado ou vencido.
     """
     try:
         data = _serializer.loads(token, max_age=ACTION_MAX_AGE_SECONDS)
-        return int(data["task_id"])
+        if "task_id" in data:
+            # Formato de antes da spec 092: avisos que já estavam no celular continuam funcionando.
+            return ActionTarget("task", int(data["task_id"]))
+        kind, id = data["kind"], data["id"]
+        if kind not in ACTIONS_BY_KIND or not id:
+            raise ValueError("conteúdo inesperado")
+        return ActionTarget(kind, int(id) if kind == "task" else str(id))
     except (itsdangerous.BadSignature, KeyError, TypeError, ValueError) as exc:
         # SignatureExpired é subclasse de BadSignature: cai aqui também.
         raise PushActionError(401, "Botão expirado — abra o app.") from exc

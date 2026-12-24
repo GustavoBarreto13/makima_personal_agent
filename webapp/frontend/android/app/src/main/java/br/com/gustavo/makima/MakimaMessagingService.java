@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Bundle;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -17,73 +18,83 @@ import java.util.Map;
 /**
  * Recebe os pushes do Firebase.
  *
- * <p>Lembretes de tarefa chegam como "só dados" (kind = task_actions): o Android NÃO desenha nada
- * sozinho, então este serviço monta a notificação com os botões Concluir / Adiar 1h / Amanhã.
+ * <p>Avisos com botões chegam como "só dados": o Android NÃO desenha nada sozinho, então este serviço monta a
+ * notificação. São os lembretes de tarefa (Concluir / Adiar 1h / Amanhã) e as compras da Nami (Tá certo / Ignorar).
  * Qualquer outra mensagem segue para o plugin do Capacitor, exatamente como antes.
  */
 public class MakimaMessagingService extends MessagingService {
 
     /** Chaves usadas entre o serviço e o receptor dos botões. */
-    static final String EXTRA_TOKEN = "token";
     static final String EXTRA_ACTION = "action";
-    static final String EXTRA_NOTIFICATION_ID = "notification_id";
-    static final String EXTRA_TITLE = "title";
+    /** Tudo o que é preciso para desenhar a notificação de novo depois do toque. */
+    static final String EXTRA_DADOS = "dados";
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage message) {
         Map<String, String> dados = message.getData();
-        if ("task_actions".equals(dados.get("kind"))) {
-            mostrarComBotoes(dados);
+        // Sem o bloco "notification", ninguém mais desenha este aviso. Não olhamos o tipo (kind) de propósito: assim um
+        // tipo criado no futuro aparece mesmo em um app antigo, só que sem os botões que ele não conhece.
+        if (message.getNotification() == null && dados.get("title") != null) {
+            Bundle b = new Bundle();
+            for (Map.Entry<String, String> e : dados.entrySet()) b.putString(e.getKey(), e.getValue());
+            desenhar(getApplicationContext(), b, false);
             return;
         }
         super.onMessageReceived(message);
     }
 
-    /** Desenha a notificação da tarefa com os botões pedidos pelo servidor. */
+    /**
+     * Desenha a notificação com os botões pedidos em {@code actions}.
+     *
+     * @param ctx Contexto do app.
+     * @param dados Dados do push: {@code title, body, link, channel_id, private, task_id, token, actions} e, se algo deu
+     *     errado no toque anterior, {@code aviso}.
+     * @param silencioso {@code true} ao trocar uma notificação que já está na tela (não toca nem vibra de novo).
+     */
     @SuppressLint("MissingPermission") // sem a permissão (Android 13+) o aviso é simplesmente ignorado
-    private void mostrarComBotoes(Map<String, String> dados) {
-        Context ctx = getApplicationContext();
-        String canal = valor(dados, "channel_id", "kaguya");
-        String titulo = valor(dados, "title", "Makima");
-        String texto = valor(dados, "body", "");
-        String token = valor(dados, "token", "");
-        String link = valor(dados, "link", "makima://kaguya");
-        int id = idDaTarefa(dados);
+    static void desenhar(Context ctx, Bundle dados, boolean silencioso) {
+        String canal = dados.getString("channel_id", "kaguya");
+        String texto = dados.getString("body", "");
+        String aviso = dados.getString("aviso", "");
+        String token = dados.getString("token", "");
+        String link = dados.getString("link", "makima://kaguya");
+        int id = numero(dados);
 
         garantirCanal(ctx, canal);
 
-        // Tocar no corpo da notificação abre a tarefa (deep link tratado pelo NativeBridge).
+        // Tocar no corpo da notificação abre a tela certa (deep link tratado pelo NativeBridge).
         Intent abrir = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
         abrir.setPackage(ctx.getPackageName());
         abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent aoTocar = PendingIntent.getActivity(
             ctx, id, abrir, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        String completo = aviso.isEmpty() ? texto : aviso + "\n" + texto;
         NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, canal)
             .setSmallIcon(R.drawable.ic_stat_makima)
-            .setContentTitle(titulo)
-            .setContentText(texto)
+            .setContentTitle(dados.getString("title", "Makima"))
+            .setContentText(completo)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(completo)) // mostra as duas linhas ao abrir o aviso
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setSilent(silencioso)
             .setAutoCancel(true)
             .setContentIntent(aoTocar);
-        if ("1".equals(dados.get("private"))) {
+        // Vale também para "Lançado" e para os avisos de falha: o valor da compra continua escondido na tela bloqueada.
+        if ("1".equals(dados.getString("private"))) {
             b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
         }
 
-        String[] acoes = valor(dados, "actions", "").split(",");
-        for (int i = 0; i < acoes.length; i++) {
-            String rotulo = rotulo(acoes[i]);
+        for (String acao : dados.getString("actions", "").split(",")) {
+            String rotulo = rotulo(acao);
             if (rotulo == null || token.isEmpty()) continue;
             Intent it = new Intent(ctx, PushActionReceiver.class);
-            it.putExtra(EXTRA_TOKEN, token);
-            it.putExtra(EXTRA_ACTION, acoes[i]);
-            it.putExtra(EXTRA_NOTIFICATION_ID, id);
-            it.putExtra(EXTRA_TITLE, titulo);
-            // requestCode único por tarefa e botão: senão o Android reaproveitaria o PendingIntent de outra tarefa.
-            PendingIntent pi = PendingIntent.getBroadcast(
-                ctx, id * 10 + i, it, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            b.addAction(0, rotulo, pi);
+            // Endereço único por notificação e botão: senão o Android reaproveitaria o PendingIntent de outra.
+            it.setData(Uri.parse("makima-push://" + id + "/" + acao));
+            it.putExtra(EXTRA_ACTION, acao);
+            it.putExtra(EXTRA_DADOS, dados);
+            b.addAction(0, rotulo, PendingIntent.getBroadcast(
+                ctx, id, it, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         }
 
         NotificationManagerCompat.from(ctx).notify(id, b.build());
@@ -95,14 +106,17 @@ public class MakimaMessagingService extends MessagingService {
             case "complete": return "Concluir";
             case "snooze_1h": return "Adiar 1h";
             case "tomorrow": return "Amanhã";
+            case "nami_accept": return "Tá certo";
+            case "nami_ignore": return "Ignorar";
+            case "nami_undo": return "Desfazer";
             default: return null;
         }
     }
 
-    /** Id estável por tarefa: um novo aviso da mesma tarefa substitui o anterior em vez de empilhar. */
-    private static int idDaTarefa(Map<String, String> dados) {
+    /** Número estável por tarefa ou compra: um novo aviso do mesmo item substitui o anterior em vez de empilhar. */
+    static int numero(Bundle dados) {
         try {
-            return Integer.parseInt(valor(dados, "task_id", "0"));
+            return Integer.parseInt(dados.getString("task_id", "0"));
         } catch (NumberFormatException e) {
             return 0;
         }
@@ -115,10 +129,5 @@ public class MakimaMessagingService extends MessagingService {
             nm.createNotificationChannel(
                 new NotificationChannel(canal, canal, NotificationManager.IMPORTANCE_HIGH));
         }
-    }
-
-    private static String valor(Map<String, String> dados, String chave, String padrao) {
-        String v = dados.get(chave);
-        return v == null ? padrao : v;
     }
 }

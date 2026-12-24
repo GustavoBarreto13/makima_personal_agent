@@ -39,4 +39,11 @@ O schema detalhado (colunas, tipos, índices) fica em [`docs/referencia/POSTGRES
 `makima_semana` (longo), `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `kurisu_leitura` entram no catálogo
 (`kinds.py`) e aparecem sozinhos na tela de Canais. `send_notification(..., source_ref=)` grava a origem do aviso (nome do
 cron/rota do Hermes); é por ela que "Conversar sobre isso" acha a sessão do Hermes. `store.id_by_dedup(chave)` devolve o id
-de um aviso já gravado. Quem escreve esses avisos é o Hermes, pela tool `enviar_aviso` (`agents/avisos/`).
+de um aviso já gravado. Quem escreve esses avisos é o Hermes, pela tool `enviar_aviso` (`agents/avisos/`), menos `nami_compra_detectada`:
+esse é da própria Nami (`agents/nami/inbox_push.py`, spec 092) e está fora da lista do Hermes.
+
+**Aviso com botões** (`push_data` + `push_data_only=True`): o app desenha. O envelope é sempre `kind: "task_actions"`, para o app antigo também mostrar.
+
+**Privacidade na tela bloqueada:** o push dos agentes `nami`, `violet` e `lucy` sai como privado (`_PRIVATE_CHANNELS` em
+`scheduler/notify_channels.py`), e o app mantém isso ao redesenhar. O Android esconde título e texto se o aparelho estiver ajustado para
+ocultar conteúdo sensível na tela bloqueada; com o ajuste em "mostrar tudo", ele mostra.

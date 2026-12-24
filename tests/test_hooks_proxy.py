@@ -20,6 +20,7 @@ def client(monkeypatch):
     monkeypatch.setenv("HOOK_SECRET_LEITURA", "seg-hermes")
     chamadas, recebidas = [], []
     monkeypatch.setattr(hooks, "receive_notification", lambda *a: recebidas.append(a) or {"id": "novo"})
+    monkeypatch.setattr(hooks, "avisar_compra", lambda id: None)
 
     class _Resp:
         status_code = 200

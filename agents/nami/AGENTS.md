@@ -33,6 +33,7 @@ nami_agent (Agent ADK — singleton)
     ├── tools_shopping.py     → lista de compras (spec 045) — listas, itens, finalizar
     ├── tools_plan.py         → plano do mês: "livre pra gastar" + a pagar (spec 071)
     ├── tools_inbox.py        → caixa "Pra conferir": notificação do banco → pendência → lançamento (spec 092)
+    ├── inbox_push.py         → aviso de compra nova no celular, com "Tá certo" e "Ignorar" (spec 092)
     ├── tools_setup.py        → começo em 3 passos, "Recomeçar de hoje" e o Desfazer dos dois (spec 092)
     ├── pareamento.py         → parece repetido? parece conta cadastrada? (função pura, um para um)
     ├── bank_parse.py         → lê o texto da notificação do Nubank (função pura, sem banco nem IA)
@@ -207,6 +208,10 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
   Nunca volta mais de um mês. O job lança só o último vencimento, deste mês ou de até 7 dias. Meses esquecidos não são cobrados, mostrados nem lançados pelo job (`vencimento_a_lancar`). O próximo é sempre um ciclo ainda não quitado, também depois de desfazer.
 - Pendência de uma conta que acabou de ser paga por "Paguei" vira possível repetido (`parear_ja_pagas`), mesmo com valor um pouco diferente.
   Vale entre o vencimento quitado (menos 5 dias; renda, 7) e o dia do "Paguei" (mais 5), um para um. É pergunta: "É outro" lança.
+- **Aviso no celular (`inbox_push.py`):** o hook chama `avisar_compra(id)` depois de gravar e de responder; falha ali nunca perde a pendência.
+  Botões só quando um toque basta. Possível repetido, possível conta, "não entendi" e compra sem cartão nem conta só abrem o app. Enquanto não
+  houver 10 minutos sem compra, é uma sequência só: as 2 primeiras avisam uma a uma, a 3ª vira "Chegaram mais compras" (um resumo por sequência,
+  marcado em `nami_inbox.burst_notified`) e as demais ficam em silêncio. Na Central, cada uma tem a sua linha. Os botões chamam `accept_inbox`, `ignore_inbox` e `restore_inbox` por `/api/push/action`, sem `force_ids`.
 - `undo_ids` são recibos opacos: passar a `restore_inbox` sem mudar. Edição se desfaz com os argumentos de `desfazer`.
 - Compra parcelada: `valor` é o **total**; do "livre" sai só a parcela do mês.
 - No mês de um começo ou recomeço depois do dia 1, `get_month_plan` devolve `base: "estimativa"` (a parte do mês que falta).

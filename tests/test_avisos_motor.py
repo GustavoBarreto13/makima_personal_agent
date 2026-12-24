@@ -52,6 +52,11 @@ def test_todos_os_tipos_permitidos_existem_no_catalogo():
     assert set(toolset.TIPOS_PERMITIDOS) <= set(KINDS)
 
 
+def test_aviso_de_compra_e_so_da_nami():
+    # Desde a spec 092 quem avisa de compra é a Nami, com botões que lançam: texto de fora não pode imitar esse aviso.
+    assert "nami_compra_detectada" in KINDS and "nami_compra_detectada" not in toolset.TIPOS_PERMITIDOS
+
+
 def test_dominio_avisos_registrado():
     assert "avisos" in DOMAINS
     assert [t.__name__ for t in DOMAINS["avisos"]] == ["enviar_aviso"]

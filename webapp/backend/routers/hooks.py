@@ -32,9 +32,10 @@ from collections import defaultdict, deque
 
 import httpx
 import psycopg2
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from agents.nami.inbox_push import avisar_compra
 from agents.nami.tools_inbox import receive_notification
 
 logger = logging.getLogger("hooks")
@@ -125,7 +126,7 @@ def _assinatura_github_valida(corpo: bytes, enviada: str, segredo: str) -> bool:
     return hmac.compare_digest(enviada.encode(), esperada.encode())
 
 
-async def _entregar_a_nami(dados: object) -> dict:
+async def _entregar_a_nami(dados: object, depois: BackgroundTasks) -> dict:
     """Passar a notificação do banco para a caixa "Pra conferir" da Nami.
 
     A resposta é sempre a mesma, para quem está de fora não saber se a notificação era de compra. O texto nunca vai
@@ -133,6 +134,8 @@ async def _entregar_a_nami(dados: object) -> dict:
 
     Args:
         dados: JSON recebido (`app`, `titulo`, `texto` e, opcional, `quando`).
+        depois: Fila do FastAPI que roda DEPOIS da resposta. O aviso no celular vai nela: se demorar ou falhar, o hook já
+            respondeu e a pendência já está gravada.
 
     Returns:
         ``{"status": "accepted"}``.
@@ -145,20 +148,23 @@ async def _entregar_a_nami(dados: object) -> dict:
     app, titulo, texto = (str(dados.get(campo) or "") for campo in ("app", "titulo", "texto"))
     try:
         # As tools da Nami são síncronas: rodam numa thread para não travar os outros pedidos.
-        await run_in_threadpool(receive_notification, app, titulo, texto, dados.get("quando"))
+        nova = await run_in_threadpool(receive_notification, app, titulo, texto, dados.get("quando"))
     except psycopg2.Error as exc:
         logger.warning("hooks: a Nami não conseguiu gravar (%s)", type(exc).__name__)
         raise HTTPException(503, "Tente de novo em instantes") from None
+    if nova["id"]:      # None = não era movimentação ou é aviso repetido do banco
+        depois.add_task(avisar_compra, nova["id"])
     return {"status": "accepted"}
 
 
 @router.post("/{rota}", status_code=202)
-async def receber(rota: str, request: Request) -> dict:
+async def receber(rota: str, request: Request, depois: BackgroundTasks) -> dict:
     """Validar o token e entregar o corpo à Nami (`banco`) ou ao webhook do Hermes (as outras rotas).
 
     Args:
         rota: Uma das `ROTAS_PUBLICAS` (`github` autentica por assinatura HMAC, as outras por `X-Hook-Token`).
         request: Requisição (o token vem no cabeçalho `X-Hook-Token`; o corpo é JSON).
+        depois: Tarefas que o FastAPI roda depois de responder (preenchido por ele).
 
     Returns:
         ``{"status": "accepted"}`` — quem recebeu processa; o resultado aparece no app.
@@ -193,7 +199,7 @@ async def receber(rota: str, request: Request) -> dict:
     except ValueError:
         raise HTTPException(400, "O corpo precisa ser JSON")
     if rota == "banco":
-        return await _entregar_a_nami(dados)
+        return await _entregar_a_nami(dados, depois)
 
     url = os.environ.get("HERMES_WEBHOOK_URL", "http://makima-hermes:8644").rstrip("/") + f"/webhooks/{rota}"
     # Para o GitHub repassamos os cabeçalhos dele (o Hermes confere a assinatura de novo e filtra pelo tipo do
