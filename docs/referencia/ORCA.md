@@ -13,6 +13,27 @@ Papéis, modelos, cotas e fluxo vivem na skill global `equipe-orca` (`~/.claude/
 | Produção | containers `makima-*` e o banco `personal-agent-makimadb-*`. Workers não mexem neles |
 | Publicação | push na `master` publica. Só com ok do Gustavo para aquela entrega |
 
+## Fluxo e agentes
+
+Resumo para consulta rápida. Se divergir da skill `equipe-orca`, vale a skill.
+
+```text
+VOCÊ
+ └─ COORDENAÇÃO · Claude Sonnet (planeja, confere, faz commits)
+     1. Plano ............ espera o ok do Gustavo
+     2. Construção ....... numa worktree
+          Backend ........ Gemini Neon (agy)
+          Frontend ....... Claude Opus 5.6 (Claude Code)
+                           sem cota: Opus 5.5 (agy)
+     3. Gate ............. testes do projeto, uma vez
+     4. Revisão cruzada
+          do backend ..... Claude Opus 5.5 (agy)
+          do frontend .... Gemini Neon (agy)
+          até 2 rodadas; 3ª só por falha grave
+     5. Documentar ....... Coordenação
+     6. Entrega .......... push só com o ok do Gustavo
+```
+
 ## Fichas por papel
 
 O Coordenador copia a ficha do papel para dentro de cada tarefa, junto com a pasta, a spec, os arquivos permitidos e onde gravar o relatório. O que vale para todo worker (sem push, deploy, merge ou dados reais) está na skill `equipe-orca`.
