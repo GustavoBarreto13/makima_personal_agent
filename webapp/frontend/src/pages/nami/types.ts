@@ -289,7 +289,6 @@ export interface Plan {
   semanas_restantes: number | null
   reservado_metas_semana: number | null   // já descontado de `livre_semana`; 0 até as metas existirem
   livre_semana: number | null             // pode ser negativo
-  segurar_por_dia: number | null          // mês estourado: quanto segurar por dia; nulo = não dá para voltar neste mês
   dias_restantes: number
   estourou: boolean
   barra: { gasto: number; a_sair: number; livre: number }

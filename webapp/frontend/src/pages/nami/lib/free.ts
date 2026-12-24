@@ -1,5 +1,5 @@
-// O que o destaque do Início diz: "livre esta semana", "livre no mês" ou, no mês estourado, quanto passou e uma
-// sugestão pequena (spec 092, US 4). Regras puras, sem React: os números já vêm prontos do servidor.
+// O que o destaque do Início diz: "livre esta semana", "livre no mês" ou, no mês estourado, quanto passou no mês e
+// um passo pequeno (spec 092, US 4). Regras puras, sem React: os números já vêm prontos do servidor.
 
 import { fmtDate, MONTHS_LONG } from '../../../design/core/format'
 import type { Plan } from '../types'
@@ -36,10 +36,10 @@ export function freeView(plan: Plan, span: Span, today: string, money: (v: numbe
     const value = -plan.livre
     // Sem renda cadastrada não dá para dizer que "passou": só se sabe o que sai.
     if (plan.renda_total === 0) return { label: `Já saiu ou vai sair em ${month}`, value, canSwitch: false, lines: ['Ainda não sei quanto entra por mês, então só conto o que sai.'] }
-    // `segurar_por_dia` nulo = não dá para voltar neste mês: a frase não promete isso.
-    const hint = plan.segurar_por_dia != null
-      ? `Segurando ${money(plan.segurar_por_dia)} por dia até ${end}, volta ao azul.`
-      : `Tudo bem não fechar a conta este mês. Em ${MONTHS_LONG[(index + 1) % 12]} ela começa de novo.`
+    // Gastar menos não aumenta o "livre" (ele já desconta tudo que está previsto), só evita que passe mais. Por isso o
+    // passo é ficar no que já está previsto, sem prometer que o mês se recupera.
+    const until = plan.dias_restantes === 1 ? 'Por hoje' : `Até ${end}`
+    const hint = `${until}, só o que já está previsto. Em ${MONTHS_LONG[(index + 1) % 12]} a conta começa de novo.`
     return { label: `Passou do que entra em ${month}`, value, canSwitch: false, lines: [hint, ...estimate] }
   }
 

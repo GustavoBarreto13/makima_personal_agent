@@ -23,7 +23,7 @@ Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer pas
 ## O Início
 
 - **Livre esta semana:** o número grande, com quanto dá por dia. É o livre do mês dividido pelas semanas que faltam. Toque em **Mês** para ver o mês inteiro.
-- **Se passou do que entra:** o número mostra quanto passou e, quando dá, um passo pequeno por dia. Não precisa resolver tudo hoje.
+- **Se passou do que entra:** o número mostra quanto passou no mês. O passo é pequeno: até o fim do mês, só o que já está previsto. No mês seguinte a conta começa de novo.
 - **Pra conferir:** para mudar a categoria, toque nela (aparece como "… · trocar"). Se faltar algo, o botão é **Completar**. Com mais de uma pronta, há **Tudo certo nestas N**.
 - Se parecer repetido, a Nami pergunta: **É o mesmo** ou **É outro gasto**. Se parecer uma conta sua: **É essa** ou **É outra**.
 - **Próximo vencimento:** **Paguei** lança o valor esperado. Se foi outro, **Outro valor**. Fatura de cartão: **Pagar**.

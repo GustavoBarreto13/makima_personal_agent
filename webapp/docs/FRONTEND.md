@@ -162,7 +162,7 @@ o resto das telas cai sozinho em "Mais", que começa recolhido no computador e v
 
 - **Começo em 3 passos** (`SetupWizard`): quanto entra, contas fixas e cartão, com "Continuar", "Pular por agora" e "Voltar"; no último passo, "Ver quanto está livre". Grava tudo de uma vez no fim; o rascunho fica na aba.
 - **Destaque** (`Hero` + `lib/free.ts`): um número só. Abre em **"Livre esta semana"** (`livre_semana`) com o valor por dia; **Semana | Mês** alterna para `livre`. "Inclui R$ X pra conferir" quando há pendências; no mês do começo ou recomeço, avisa que é estimativa.
-  - **Mês estourado:** mostra quanto passou e, com `segurar_por_dia`, "Segurando R$ X por dia até <fim do mês>, volta ao azul". Se vier nulo, a frase não promete recuperação. Sem renda cadastrada, diz só o que sai e oferece "Dizer quanto entra por mês".
+  - **Mês estourado:** mostra quanto passou **no mês** (`−livre`, nunca a parte da semana) e um passo pequeno: "Até <fim do mês>, só o que já está previsto. Em <mês seguinte> a conta começa de novo". Não promete recuperação: gastar menos não aumenta o `livre`. O card da Makima deve mostrar o mesmo excesso do mês. Sem renda cadastrada, diz só o que sai e oferece "Dizer quanto entra por mês".
   - **Celular (`< 640px`):** sem retrato, cartões mais baixos e linha rápida só com o campo até receber o toque. Em 390 × 844, com uma pendência, tudo até "Lançar" cabe sem rolar.
 - **Pra conferir** (`Inbox`, `InboxForm`): 3 por vez; "Tá certo", "Ignorar", troca de categoria, "Completar", "Tudo certo nestas N"; pergunta antes de lançar o que parece repetido ("É o mesmo") ou conta cadastrada ("É essa").
 - **Próximo vencimento** (`NextDue`): uma conta por vez, "Paguei" ou "Outro valor" (fatura: "Pagar").

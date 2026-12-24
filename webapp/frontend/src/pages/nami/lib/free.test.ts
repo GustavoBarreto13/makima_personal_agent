@@ -5,7 +5,7 @@ import { freeView, monthEnd } from './free'
 // Os mesmos campos (e nomes) que GET /api/finances/plan devolve; valores inventados.
 const PLAN: Plan = {
   month: '2026-12', is_current: true, renda_recebida: 3000, renda_pendente: 0, renda_total: 3000, gasto: 1000, agendado: 0, pendente: 400,
-  a_sair: 400, livre: 1600, livre_por_dia: 200, semanas_restantes: 2, reservado_metas_semana: 0, livre_semana: 800, segurar_por_dia: null,
+  a_sair: 400, livre: 1600, livre_por_dia: 200, semanas_restantes: 2, reservado_metas_semana: 0, livre_semana: 800,
   dias_restantes: 8, estourou: false, barra: { gasto: 1000, a_sair: 400, livre: 1600 }, saldo_contas: null, a_pagar: [], top_categorias: [],
   inbox_pendente: 0, inbox_count: 0, base: 'mes', tracking_since: null, needs_setup: false, loans_fora_do_livre: false,
 }
@@ -22,15 +22,17 @@ describe('destaque do Início', () => {
     expect(view({ dias_restantes: 1 }).lines).toEqual(['Hoje é o último dia do mês.'])
   })
 
-  it('mês estourado: mostra quanto passou e o passo pequeno', () => {
-    expect(view({ livre: -160, livre_semana: -80, estourou: true, segurar_por_dia: 20 }))
-      .toEqual({ label: 'Passou do que entra em dezembro', value: 160, canSwitch: false, lines: ['Segurando R$ 20 por dia até 31 de dez., volta ao azul.'] })
+  it('mês estourado: mostra o excesso do mês (não o da semana) e um passo pequeno', () => {
+    expect(view({ livre: -160, livre_semana: -80, estourou: true }))
+      .toEqual({ label: 'Passou do que entra em dezembro', value: 160, canSwitch: false, lines: ['Até 31 de dez., só o que já está previsto. Em janeiro a conta começa de novo.'] })
   })
 
-  it('sem como voltar no mês: não promete recuperação, e dezembro vira janeiro', () => {
-    const [line] = view({ livre: -9000, livre_semana: -4500, estourou: true, segurar_por_dia: null }).lines
-    expect(line).toBe('Tudo bem não fechar a conta este mês. Em janeiro ela começa de novo.')
-    expect(line).not.toMatch(/azul/)
+  it('mês estourado no último dia: o passo é só para hoje', () => {
+    expect(view({ livre: -160, livre_semana: -160, estourou: true, dias_restantes: 1 }).lines).toEqual(['Por hoje, só o que já está previsto. Em janeiro a conta começa de novo.'])
+  })
+
+  it('mês estourado nunca promete recuperação, seja pouco ou muito', () => {
+    for (const livre of [-1, -9000]) expect(view({ livre, livre_semana: livre / 2, estourou: true }).lines.join(' ')).not.toMatch(/azul|recuper|segur/i)
   })
 
   it('sem renda cadastrada não diz que passou', () => {
