@@ -335,6 +335,74 @@ describe('Desfazer da edição usa o "antes" que o servidor devolve', () => {
   })
 })
 
+describe('categoria antes de confirmar', () => {
+  /** Os botões de categoria à vista no painel aberto da "Loja a". */
+  const chips = () => within(screen.getByRole('group', { name: 'Categoria de Loja a' })).getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'))
+
+  it('mostra poucas; "Ver todas" traz o resto, e uma fora das mais usadas é escolhida num toque', async () => {
+    inbox([inboxItem('a')])
+    api.updateInbox.mockResolvedValue({ item: inboxItem('a', { categoria: 'Educacao' }), antes: { categoria: 'Lazer' } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Trocar categoria: Lazer/))
+    await button('Supermercado')
+    expect(screen.queryByRole('button', { name: 'Educação' })).toBeNull()
+    const all = await button('Ver todas')
+    const release = await freeze()
+    await user.click(all)
+    await user.click(await button('Educação'))                       // segundo toque de um toque duplo: a lista cresceu sob o dedo
+    expect(api.updateInbox).not.toHaveBeenCalled()
+    release(); await settle()
+    await user.click(await button('Educação'))
+    expect(api.updateInbox).toHaveBeenCalledExactlyOnceWith('a', { categoria: 'Educacao' })
+    await button(/^Trocar categoria: Educação/)
+    await button('Desfazer · Categoria trocada: Loja a')
+  })
+
+  it('a categoria atual aparece marcada mesmo fora das mais usadas, sem passar de 6', async () => {
+    api.getTopCategories.mockResolvedValue({ items: ['Comer Fora', 'Supermercado', 'Lazer', 'Moradia', 'Pet', 'Viagem'] })
+    inbox([inboxItem('a', { categoria: 'Educacao' })])
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Trocar categoria: Educação/))
+    await button('Comer Fora')
+    expect(chips()).toHaveLength(6)
+    expect(chips().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)).toEqual(['Educação'])
+  })
+
+  it('o formulário também tem categoria, e só manda o que mudou', async () => {
+    const raw = inboxItem('a', { kind: 'nao_entendi', valor: null, merchant: null, categoria: 'Inbox', categoria_origem: 'nenhuma', raw_text: 'Aviso' })
+    inbox([raw]); api.updateInbox.mockResolvedValue({ item: inboxItem('a'), antes: { valor: null } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Completar/))
+    await user.type(screen.getByLabelText('Valor'), '8,50'); await user.type(screen.getByLabelText('Nome'), 'Curso')
+    await user.selectOptions(screen.getByLabelText('Categoria'), 'Educação')
+    // Passar por "Entrada" não apaga a escolha; lá só existe uma categoria, então o campo some.
+    await user.click(screen.getByRole('button', { name: 'Entrada' }))
+    expect(screen.queryByLabelText('Categoria')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Gasto' }))
+    await user.click(await button('Tá certo'))
+    await waitFor(() => expect(api.updateInbox).toHaveBeenCalledWith('a', { kind: 'gasto', valor: 8.5, merchant: 'Curso', categoria: 'Educacao' }))
+  })
+
+  it('categoria trocada pelo botão vale mais que a de um formulário fechado sem salvar', async () => {
+    inbox([inboxItem('a')])
+    api.updateInbox.mockResolvedValue({ item: inboxItem('a', { categoria: 'Supermercado' }), antes: { categoria: 'Lazer' } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button(/^Trocar categoria: Lazer/)); await user.click(await button('Corrigir outra coisa'))
+    await user.selectOptions(screen.getByLabelText('Categoria'), 'Moradia'); await user.click(await button('Fechar'))
+    await user.click(await button(/^Trocar categoria: Lazer/)); await user.click(await button('Supermercado'))
+    await button(/^Trocar categoria: Supermercado/); await settle()
+    await user.click(await button(/^Trocar categoria: Supermercado/)); await user.click(await button('Corrigir outra coisa'))
+    expect((screen.getByLabelText('Categoria') as HTMLSelectElement).value).toBe('Supermercado')
+  })
+
+  it('entrada só tem uma categoria: o botão abre direto a correção', async () => {
+    inbox([inboxItem('a', { kind: 'entrada', categoria: 'Receita', card_id: null, account_id: 'a1', origem_nome: 'Itaú' })])
+    const user = userEvent.setup(); mount()
+    await user.click(await button('Corrigir: Receita (Loja a)'))
+    expect(await screen.findByLabelText('Entrou em')).toBeTruthy()
+  })
+})
+
 it('recibo antigo: o servidor não desfaz, e a tela não diz que desfez', async () => {
   const user = await ignoreA()
   api.restoreInbox.mockResolvedValue({ restored: [] })

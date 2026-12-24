@@ -61,6 +61,7 @@
 .nm-pend-panel { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-3); }
 .nm-pend-panel > :is(.ds-field, .nm-two, .ds-seg) { width: 100%; }
 .nm-pend-panel .ds-seg button { flex: 1; }
+.nm-pend-more { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
 .nm-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-2); align-items: start; }
 .nm-pend > .nm-two { width: 100%; max-width: 440px; }
 .nm-pend-note { margin: var(--ds-space-2) 0 0; color: var(--ds-danger); font-size: var(--ds-text-sm); font-weight: 600; }

@@ -7,6 +7,7 @@ import { toast } from '../../../design/headless/toast'
 import { ApiError } from '../../../lib/api'
 import { Button, Chip, ErrorState, LoadingState, SectionHeader } from '../../../design'
 import { useNami } from '../context'
+import { categoriesFor, NO_CATEGORY } from '../lib/categories'
 import { friendly } from '../lib/errors'
 import type { Keep } from '../lib/useKeep'
 import { useReturnFocus } from '../lib/useReturnFocus'
@@ -47,8 +48,11 @@ function put<T>(map: Record<string, T>, id: string, value: T | null): Record<str
   return next
 }
 
-/** O que está aberto dentro de uma linha: a troca de categoria ou o formulário de completar/corrigir. */
-type Panel = { id: string; kind: 'category' | 'form' } | null
+/** Quantas categorias aparecem antes de "Ver todas". */
+const QUICK = 6
+
+/** O que está aberto dentro de uma linha: a troca de categoria (`all`: com a lista inteira) ou o formulário. */
+type Panel = { id: string; kind: 'category' | 'form'; all?: boolean } | null
 
 export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string }) {
   const nami = useNami()
@@ -75,7 +79,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
   const later = Math.max(0, (inbox.data?.total ?? 0) - hidden - shown.length)
   // Tudo que muda a altura da lista ou troca os botões de uma linha por outros (uma pergunta no lugar do "Tá certo").
   const { busy, run } = useTapLock([
-    inbox.data === null, inbox.stale, later > 0,
+    inbox.data === null, inbox.stale, later > 0, !!panel?.all,
     ...shown.map((i) => [i.id, !!i.maybe_duplicate_of, !!i.maybe_recurrence, incomplete(i), notes[i.id] ?? ''].join(':')),
   ].join('|'))
   // "Tudo certo" só leva o que dá para lançar sem perguntar nada.
@@ -164,7 +168,12 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
 
   const changeCategory = (i: InboxItem, categoria: string) => {
     if (categoria === i.categoria) { closePanel(i.id, '[data-foco="categoria"]'); return }
-    void act([i.id], async () => { await edit(i, { categoria }, `Categoria trocada: ${nameOf(i)}`); closePanel(i.id, '[data-foco="categoria"]') })
+    void act([i.id], async () => {
+      await edit(i, { categoria }, `Categoria trocada: ${nameOf(i)}`)
+      // Se havia outra categoria num formulário fechado sem salvar, vale esta, que é a mais recente. O resto do rascunho fica.
+      setDrafts((all) => (all[i.id] ? { ...all, [i.id]: { ...all[i.id], categoria: null } } : all))
+      closePanel(i.id, '[data-foco="categoria"]')
+    })
   }
 
   /** Formulário: completa o que faltava e já lança, ou só corrige uma pendência que estava inteira. */
@@ -184,11 +193,18 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     if (top === null) namiApi.getTopCategories().then((r) => setTop(r.items)).catch(() => setTop([]))
   }
 
-  const catName = (id: string) => nami.categories.find((c) => c.id === id)?.name ?? id
-  /** Até 6 categorias para um toque: as mais usadas; se não vieram, as primeiras da lista geral. */
+  const catName = (id: string) => (id === NO_CATEGORY ? 'Sem categoria' : nami.categories.find((c) => c.id === id)?.name ?? id)
+  /** Até 6 categorias para um toque: as mais usadas (ou as primeiras da lista), sempre com a atual entre elas. */
   const quick = (i: InboxItem): string[] => {
-    const all = nami.categories.filter((c) => (i.kind === 'entrada' ? c.kind === 'in' : c.kind === 'out')).map((c) => c.id)
-    return i.kind === 'entrada' || !top?.length ? all.slice(0, 6) : top
+    const all = categoriesFor(i.kind, nami.categories).map((c) => c.id)
+    const few = (i.kind === 'entrada' || !top?.length ? all : top).slice(0, QUICK)
+    const missing = i.categoria !== NO_CATEGORY && all.includes(i.categoria) && !few.includes(i.categoria)
+    return missing ? [...few.slice(0, QUICK - 1), i.categoria] : few
+  }
+  /** As que ficam guardadas em "Ver todas". Vêm depois das primeiras, para nenhuma mudar de lugar ao abrir. */
+  const others = (i: InboxItem): string[] => {
+    const few = quick(i)
+    return categoriesFor(i.kind, nami.categories).map((c) => c.id).filter((id) => !few.includes(id))
   }
 
   const body = () => {
@@ -212,6 +228,9 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     const meta = [i.kind === 'entrada' && 'Entrada', i.kind === 'estorno' && 'Estorno', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && `em ${i.installments}x`, fmtRelative(i.data, today)].filter(Boolean).join(' · ')
     const formOpen = panel?.id === i.id && panel.kind === 'form'
     const catOpen = panel?.id === i.id && panel.kind === 'category'
+    const showAll = catOpen && !!panel.all
+    // Entrada só tem uma categoria: não há o que trocar, então o botão vai direto para a correção.
+    const single = categoriesFor(i.kind, nami.categories).length <= 1
     return (
       <li key={i.id} data-item={i.id} className="ds-card nm-pend" aria-busy={sending || undefined}>
         {unread(i) ? (
@@ -226,8 +245,8 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
             <div className="nm-pend-mid">
               <span className="nm-note">{meta}</span>
               {!dup && !formOpen && (
-                <Chip data-foco="categoria" className="ds-dim" aria-expanded={catOpen} aria-label={`Trocar categoria: ${catName(i.categoria)} (${name})`} aria-pressed={undefined} disabled={off} onClick={() => (catOpen ? setPanel(null) : openCategories(i.id))}>
-                  {i.categoria === 'Inbox' ? 'Sem categoria · escolher' : `${catName(i.categoria)} · trocar`}
+                <Chip data-foco="categoria" className="ds-dim" aria-expanded={single ? undefined : catOpen} aria-label={`${single ? 'Corrigir' : 'Trocar categoria'}: ${catName(i.categoria)} (${name})`} aria-pressed={undefined} disabled={off} onClick={() => (single ? openForm(i.id) : catOpen ? setPanel(null) : openCategories(i.id))}>
+                  {catName(i.categoria)} · {single ? 'corrigir' : i.categoria === NO_CATEGORY ? 'escolher' : 'trocar'}
                 </Chip>
               )}
             </div>
@@ -237,9 +256,12 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
         {catOpen && (
           <div className="nm-pend-panel" role="group" aria-label={`Categoria de ${name}`}>
             <div className="ds-chips">
-              {quick(i).map((c) => <Chip key={c} className="ds-dim" on={c === i.categoria} disabled={off} onClick={() => changeCategory(i, c)}>{catName(c)}</Chip>)}
+              {[...quick(i), ...(showAll ? others(i) : [])].map((c) => <Chip key={c} className="ds-dim" on={c === i.categoria} disabled={off} onClick={() => changeCategory(i, c)}>{catName(c)}</Chip>)}
             </div>
-            <Button variant="ghost" size="sm" icon="edit" disabled={off} onClick={() => openForm(i.id)}>Corrigir outra coisa</Button>
+            <div className="nm-pend-more">
+              {others(i).length > 0 && <Button variant="ghost" size="sm" icon={showAll ? 'up' : 'down'} aria-expanded={showAll} disabled={off} onClick={() => setPanel({ id: i.id, kind: 'category', all: !showAll })}>{showAll ? 'Ver menos' : 'Ver todas'}</Button>}
+              <Button variant="ghost" size="sm" icon="edit" disabled={off} onClick={() => openForm(i.id)}>Corrigir outra coisa</Button>
+            </div>
           </div>
         )}
 

@@ -24,6 +24,7 @@ export const DATA = {
     { id: 'Supermercado', name: 'Supermercado', icon: '', color: '', kind: 'out' },
     { id: 'Lazer', name: 'Lazer', icon: '', color: '', kind: 'out' },
     { id: 'Moradia', name: 'Moradia', icon: '', color: '', kind: 'out' },
+    { id: 'Educacao', name: 'Educação', icon: '', color: '', kind: 'out' },   // de propósito fora das mais usadas (getTopCategories)
     { id: 'Receita', name: 'Receita', icon: '', color: '', kind: 'in' },
   ],
   plan: {

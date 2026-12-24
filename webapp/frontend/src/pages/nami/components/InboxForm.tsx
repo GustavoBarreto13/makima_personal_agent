@@ -4,16 +4,21 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Button, Field, Input, MoneyInput, SegmentedControl, Select } from '../../../design'
 import { useNami } from '../context'
+import { categoriesFor, NO_CATEGORY } from '../lib/categories'
 import type { InboxItem, InboxPatch } from '../types'
 
 type Kind = 'gasto' | 'entrada' | 'estorno'
-export interface FormDraft { kind: Kind; valor: number | null; merchant: string; origin: string }
+export interface FormDraft {
+  kind: Kind; valor: number | null; merchant: string; origin: string
+  /** Categoria escolhida aqui, ou null se a pessoa não mexeu nela (vale a da pendência). */
+  categoria: string | null
+}
 
 /** Origem em um texto só ("card:c1"), porque os ids de conta e cartão podem se repetir entre si. */
 const originOf = (i: InboxItem) => (i.card_id ? `card:${i.card_id}` : i.account_id ? `account:${i.account_id}` : '')
 
 /** Rascunho inicial a partir do que já se sabe da pendência. */
-export const formOf = (i: InboxItem): FormDraft => ({ kind: i.kind === 'nao_entendi' ? 'gasto' : i.kind, valor: i.valor, merchant: i.merchant ?? '', origin: originOf(i) })
+export const formOf = (i: InboxItem): FormDraft => ({ kind: i.kind === 'nao_entendi' ? 'gasto' : i.kind, valor: i.valor, merchant: i.merchant ?? '', origin: originOf(i), categoria: null })
 
 export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmit, onClose }: {
   item: InboxItem; draft: FormDraft; onDraft: (d: FormDraft) => void; disabled: boolean
@@ -23,6 +28,10 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
   const formId = useId()
   const [errors, setErrors] = useState<{ valor?: string; merchant?: string; origin?: string }>({})
   const set = (patch: Partial<FormDraft>) => { onDraft({ ...draft, ...patch }); setErrors({}) }
+  // A escolha continua no rascunho mesmo quando não serve para o tipo atual: voltar de "Entrada" para "Gasto" a traz de volta.
+  const categories = categoriesFor(draft.kind, nami.categories)
+  const wanted = draft.categoria ?? item.categoria
+  const categoria = categories.some((c) => c.id === wanted) ? wanted : ''
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -38,6 +47,8 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
     if (draft.kind !== item.kind) patch.kind = draft.kind
     if (draft.valor !== item.valor) patch.valor = draft.valor
     if (merchant !== item.merchant) patch.merchant = merchant
+    // Só vai se a pessoa escolheu: sem isso, o servidor pode sugerir uma pelo nome.
+    if (draft.categoria !== null && categoria && categoria !== item.categoria) patch.categoria = categoria
     if (draft.origin && draft.origin !== originOf(item)) {
       // Só uma origem vale por vez: escolher um cartão limpa a conta, e o contrário.
       const [kind, id] = draft.origin.split(/:(.*)/)
@@ -65,6 +76,17 @@ export function InboxForm({ item, draft, onDraft, disabled, submitLabel, onSubmi
           </Select>
         )}
       </Field>
+      {/* Com uma opção só (entrada), não há o que escolher: o campo não aparece. */}
+      {categories.length > 1 && (
+        <Field label="Categoria" hint={!categoria || categoria === NO_CATEGORY ? 'Se não escolher, a Nami tenta pelo nome.' : undefined}>
+          {(a) => (
+            <Select {...a} value={categoria} onChange={(e) => set({ categoria: e.target.value })}>
+              {!categoria && <option value="">Escolher depois</option>}
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          )}
+        </Field>
+      )}
       <div className="nm-two">
         <Button type="submit" variant="primary" disabled={disabled}>{submitLabel}</Button>
         <Button onClick={onClose}>Fechar</Button>
