@@ -36,6 +36,8 @@ def _banco():
         avisos_schema._READY = False
         yield
     schema.reset_for_tests()
+    # A Central de Avisos guarda "tabelas já criadas" na memória. Essas tabelas eram do banco temporário,
+    # que acabou de ser apagado: esquecer a marca faz o próximo teste criá-las no banco dele.
     avisos_schema._READY = False
 
 

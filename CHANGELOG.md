@@ -11,6 +11,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-24
+
 ### Changed
 - **Nami, "Livre esta semana" (spec 092):** o Início destaca quanto dá para gastar na semana e por dia, com opção de ver o mês; no mês estourado mostra quanto passou, sem prometer recuperação. Menu enxuto (Início, Lançamentos, Cartões e Mais); o card da Nami na tela da Makima mostra o mesmo número no lugar da nota de 0 a 100.
 
@@ -1001,7 +1003,8 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.83.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.0...HEAD
+[0.84.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.80.0...v0.81.0
