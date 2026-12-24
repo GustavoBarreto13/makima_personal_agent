@@ -29,7 +29,7 @@ export function freeView(plan: Plan, span: Span, today: string, money: (v: numbe
   const end = fmtDate(monthEnd(plan.month))   // já termina em ponto: "31 de dez."
   const since = plan.tracking_since
   const estimate = plan.base === 'estimativa'
-    ? [`É uma estimativa até o fim do mês, contando ${since && since !== today ? `desde ${fmtDate(since)}` : 'a partir de hoje.'}`]
+    ? [`É uma estimativa, contando ${since && since !== today ? `desde ${fmtDate(since)}` : 'a partir de hoje.'}`]
     : []
 
   if (plan.livre < 0) {

@@ -136,3 +136,19 @@
 
 /* "Mais" no menu lateral: as telas de dentro seguem o ritmo das de fora */
 .nm-more { display: flex; flex-direction: column; gap: 2px; }
+
+/* Início no celular (FR-025): o número e o que pede ação cabem na primeira tela, então tudo ali é mais baixo.
+   Os botões continuam com 44 px de altura; o que encolhe é o respiro e o que é só enfeite. */
+@container ds-frame (max-width: 639px) {
+  .ds-page:has(> .nm-home) { gap: var(--ds-space-4); }
+  .nm-home .ds-hero-p { display: none; }
+  .nm-home .ds-hero-in { padding: var(--ds-space-4); gap: var(--ds-space-2); }
+  /* "Semana | Mês" sobe para a linha do rótulo, no espaço que sobrava à direita */
+  .nm-home .ds-hero-in:has(.ds-seg) .ds-eyebrow { min-height: 44px; padding-right: 9em; }
+  .nm-home .ds-hero .ds-inline:has(.ds-seg) { position: absolute; top: var(--ds-space-3); right: var(--ds-space-3); }
+  .nm-home > section > .ds-card, .nm-home .nm-inbox > .nm-pend { padding: var(--ds-space-3) var(--ds-space-4); gap: var(--ds-space-2); }
+  .nm-home .nm-inbox { gap: var(--ds-space-2); }
+  .nm-home .nm-inbox .nm-pend-mid { margin-block: calc(-1 * var(--ds-space-1)); }
+  /* linha rápida parada: só o campo. Ao tocar (ou com texto), voltam os botões, os exemplos e a legenda */
+  .nm-capture .ds-qc:not(:focus-within):has(.ds-qc-in:placeholder-shown) > :is(.ds-qc-actions, .ds-qc-chips, .ds-qc-help) { display: none; }
+}

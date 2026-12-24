@@ -207,7 +207,7 @@ describe('Próximo vencimento, detalhes e recomeço', () => {
   it('estimativa em linguagem simples, aviso de empréstimo e navegação entre meses', async () => {
     plan({ base: 'estimativa', tracking_since: '2026-10-02', loans_fora_do_livre: true })
     const user = userEvent.setup(); mount()
-    expect(await screen.findByText(/estimativa até o fim do mês, contando desde 2 de out\.$/)).toBeTruthy()
+    expect(await screen.findByText(/estimativa, contando desde 2 de out\.$/)).toBeTruthy()
     await user.click(await button('Ver detalhes do mês'))
     expect(await screen.findByText(/ainda não desconta as parcelas de empréstimo/)).toBeTruthy()
     plan({ month: '2026-09', is_current: false, renda_total: 1234 })
