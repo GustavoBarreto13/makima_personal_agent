@@ -1416,6 +1416,8 @@ def get_recurring_status(kind: str = "", status: str = "ativa") -> dict:
 VENCIMENTO_DIAS = 5
 # Folga maior quando o vencimento vizinho é justamente o próximo gravado: salário do dia 5 costuma cair antes do feriado.
 PROXIMO_VENCIMENTO_DIAS = 7
+# Até quantos dias depois de vencer um pagamento ainda quita a conta do mês anterior: um mês, nunca mais que isso.
+ATRASO_MAXIMO_DIAS = 31
 
 
 def vencimento_mais_perto(sub: dict, dia: date, pagos: set[tuple[str, date]]) -> date | None:
@@ -1445,14 +1447,21 @@ def vencimento_mais_perto(sub: dict, dia: date, pagos: set[tuple[str, date]]) ->
 def vencimento_em_aberto(sub: dict, dia: date, pagos: set[tuple[str, date]]) -> date | None:
     """Dizer qual vencimento um pagamento feito neste dia quita
 
-    É o do MÊS da data, se estiver em aberto. O mês vizinho só vale com o vencimento a até 7 dias; o seguinte, só se o deste
-    mês não estiver em aberto (já pago, ou o vencimento gravado já passou dele). Meses esquecidos não puxam o pagamento.
-    Os argumentos são os de `vencimento_mais_perto`.
+    - O deste mês já chegou e está em aberto: é ele.
+    - Ainda não chegou, e o do mês anterior também está em aberto: o mais perto da data; no empate, o anterior.
+    - Só um está em aberto: é esse; o anterior, só se venceu há até 31 dias.
+    - O do mês seguinte só vale a até 7 dias, e se o deste mês não estiver em aberto.
+
+    Nunca volta mais de um mês: os esquecidos continuam esquecidos. Se o vencimento gravado já passou do mês anterior (ele
+    foi pulado, ou é de antes do cadastro), ele só vale a até 7 dias. Os argumentos são os de `vencimento_mais_perto`.
 
     Example:
         >>> aluguel = {"id": "r", "next_billing": "2026-10-01", "next_billing_day": 1, "ciclo": "mensal"}
         >>> vencimento_em_aberto(aluguel, date(2026, 12, 28), set()).isoformat()
         '2026-12-01'
+        >>> luz = {"id": "r", "next_billing": "2026-12-20", "next_billing_day": 20, "ciclo": "mensal"}
+        >>> vencimento_em_aberto(luz, date(2027, 1, 2), set()).isoformat()
+        '2026-12-20'
     """
     gravado = date.fromisoformat(sub["next_billing"]) if sub.get("next_billing") else None
     primeiro = dia.replace(day=1)
@@ -1460,9 +1469,12 @@ def vencimento_em_aberto(sub: dict, dia: date, pagos: set[tuple[str, date]]) -> 
     antes, deste, depois = (v if (v := _cycle_due_date(sub, mes)) and (sub["id"], mes) not in pagos else None for mes in meses)
     if deste and gravado and gravado <= dia:
         depois = None
-    vizinhos = [v for v in (antes, depois) if v and abs((v - dia).days) <= PROXIMO_VENCIMENTO_DIAS]
-    achados = vizinhos + ([deste] if deste else [])
+    # O alcance maior é só para o mês anterior que a recorrência ainda espera receber.
+    atraso = ATRASO_MAXIMO_DIAS if antes and gravado and gravado <= antes else PROXIMO_VENCIMENTO_DIAS
+    limites = ((antes, atraso), (deste, ATRASO_MAXIMO_DIAS), (depois, PROXIMO_VENCIMENTO_DIAS))
+    achados = [v for v, limite in limites if v and abs((v - dia).days) <= limite]
     if achados:
+        # Um vencimento deste mês que já chegou é sempre o mais perto. No empate, `min` fica com o primeiro: o anterior.
         return min(achados, key=lambda v: abs((v - dia).days))
     # Conta anual paga com meses de atraso: vale o último vencimento que já passou.
     ultimo = _ultimo_vencido(sub, gravado, dia) if gravado and sub.get("ciclo") == "anual" else None

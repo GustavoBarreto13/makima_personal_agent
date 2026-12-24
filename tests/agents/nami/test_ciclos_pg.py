@@ -68,6 +68,7 @@ MOMENTOS = [
     ("um dia depois", False, lambda v, n: v + timedelta(days=1), "V"),
     ("fim do mês", False, lambda v, n: no_mes(v.year, v.month, 31), "V"),
     ("fim do mês menos 3", False, lambda v, n: max(v, no_mes(v.year, v.month, 31) - timedelta(days=3)), "V"),
+    ("13 dias depois", False, lambda v, n: v + timedelta(days=13), "V"),
     ("começo do mês seguinte", False, lambda v, n: no_mes(v.year, v.month + 1, 2), "V"),
     ("fim do mês seguinte", False, lambda v, n: no_mes(v.year, v.month + 1, 28), "V"),
     ("dois meses depois", False, lambda v, n: no_mes(v.year, v.month + 2, 10), "V"),
@@ -82,15 +83,18 @@ MOMENTOS = [
 
 
 def devido(vence, pago_em, dia, ciclo):
-    """O ciclo que um pagamento quita: o do mês da data; o anterior só até 7 dias depois de vencer. Meses esquecidos ficam."""
+    """O ciclo que um pagamento quita: o deste mês, se já venceu; antes disso, o mais perto entre ele e o anterior.
+
+    Nunca volta mais de um mês. No empate, vale o anterior.
+    """
     if ciclo == "anual":
         while anda(vence, dia, ciclo) <= pago_em:
             vence = anda(vence, dia, ciclo)
         return vence
     if pago_em <= no_mes(vence.year, vence.month, 31):
         return vence
-    anterior = no_mes(pago_em.year, pago_em.month - 1, dia)
-    return anterior if (pago_em - anterior).days <= 7 else no_mes(pago_em.year, pago_em.month, dia)
+    anterior, deste = no_mes(pago_em.year, pago_em.month - 1, dia), no_mes(pago_em.year, pago_em.month, dia)
+    return deste if pago_em >= deste or (deste - pago_em) < (pago_em - anterior) else anterior
 
 
 def _rodizio(nome, dia, ciclo, como):
@@ -103,7 +107,7 @@ def _rodizio(nome, dia, ciclo, como):
 
 
 @pytest.mark.parametrize("ciclo", ["mensal", "anual"])
-@pytest.mark.parametrize("dia", [1, 5, 15, 30, 31])
+@pytest.mark.parametrize("dia", [1, 5, 15, 20, 30, 31])
 @pytest.mark.parametrize("nome, ja_no_proximo, quando, alvo", MOMENTOS, ids=[m[0] for m in MOMENTOS])
 def test_regra_pura_em_todas_as_combinacoes(nome, ja_no_proximo, quando, alvo, dia, ciclo):
     """Sem banco: todos os meses de 2027 e 2028, com o pagamento da vez e os três seguintes."""
@@ -242,7 +246,8 @@ def test_job_segue_depois_de_um_pagamento_sem_repetir_nem_pular(hoje, monkeypatc
         assert job.process()["errors"] == 0
     pagos = quitados(id)
     primeiro = devido(v, comeco, dia, "mensal")
-    assert pagos == [anda(primeiro, dia, "mensal", i) for i in range(len(pagos))] and len(pagos) >= 4 and proximo(id) > agora
+    assert pagos == [anda(primeiro, dia, "mensal", i) for i in range(len(pagos))] and len(pagos) >= 3
+    assert proximo(id) == anda(pagos[-1], dia, "mensal") and proximo(id) > agora     # nada vencido ficou para trás
 
 
 @pytest.mark.parametrize("dia", [1, 5, 15, 30, 31])
@@ -271,3 +276,52 @@ def test_job_nao_repete_mes_pago_quando_o_anterior_foi_desfeito(hoje, monkeypatc
     desfaz()
     monkeypatch.setattr(job, "_today_date", lambda: date(2027, 1, 20))
     assert job.process()["launched"] == 0 and quitados(id) == [date(2027, 1, 5)]
+
+
+# Exemplos do dono: (dia fixo, próximo vencimento gravado, vencimentos já pagos, dia do pagamento, quitado, próximo depois)
+EXEMPLOS = {
+    "vence 20/12, pago 02/01": (20, "2026-12-20", ["2026-11-20"], "2027-01-02", "2026-12-20", "2027-01-20"),
+    "vence dia 20, dezembro aberto, pago 15/01": (20, "2026-12-20", ["2026-11-20"], "2027-01-15", "2027-01-20", "2027-02-20"),
+    "vence 01/12, pago 28/12": (1, "2026-12-01", ["2026-11-01"], "2026-12-28", "2026-12-01", "2027-01-01"),
+    "vence 30/12, pago 02/01": (30, "2026-12-30", ["2026-11-30"], "2027-01-02", "2026-12-30", "2027-01-30"),
+    "dia 5, dezembro pago, cai 30/12": (5, "2027-01-05", ["2026-12-05"], "2026-12-30", "2027-01-05", "2027-02-05"),
+    "dia 5, outubro esquecido, pago 02/12": (5, "2026-10-05", ["2026-09-05"], "2026-12-02", "2026-12-05", "2027-01-05"),
+    "empate fica com o anterior": (16, "2026-11-16", ["2026-10-16"], "2026-12-01", "2026-11-16", "2026-12-16"),
+    "só o anterior em aberto, a 25 dias": (20, "2026-11-20", ["2026-12-20"], "2026-12-15", "2026-11-20", "2027-01-20"),
+    "só o anterior em aberto, a 53 dias": (5, "2026-11-05", ["2026-12-05"], "2026-12-28", "2027-01-05", "2027-02-05"),
+    # O próximo gravado já é janeiro (dezembro foi pulado ou é de antes do cadastro): dezembro não está em aberto.
+    "dezembro pulado, janeiro adiantado": (20, "2027-01-20", [], "2027-01-02", "2027-01-20", "2027-02-20"),
+}
+
+
+@pytest.mark.parametrize("kind", ["conta_fixa", "renda"])
+@pytest.mark.parametrize("como", ["paguei", "e_esse", "pular"])
+@pytest.mark.parametrize("exemplo", EXEMPLOS)
+def test_exemplos_do_dono(hoje, exemplo, como, kind):
+    dia, gravado, ja_pagos, pago_em, quitado, depois = [
+        [date.fromisoformat(x) for x in v] if isinstance(v, list) else date.fromisoformat(v) if isinstance(v, str) else v
+        for v in EXEMPLOS[exemplo]]
+    id = cria(gravado, dia, "mensal", kind)
+    for vence in ja_pagos:
+        run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, data, subscription_id, subscription_due) "
+                "VALUES (%(t)s, 'x', 100, %(tp)s, 'Moradia', 'x', %(d)s, %(i)s, %(d)s)",
+                {"t": f"{id}-{vence}", "tp": "Receita" if kind == "renda" else "Despesa", "d": vence, "i": id})
+    hoje(pago_em)
+    if como == "pular":
+        assert tools.skip_subscription_cycle(id)["status"] == "ok"
+        assert (quitados(id), proximo(id)) == (ja_pagos, depois)
+        return
+    if como == "e_esse" and exemplo == "só o anterior em aberto, a 53 dias":
+        # Nada em aberto perto da data: a caixa explica que já está em dia, em vez de adiantar janeiro sozinha.
+        with pytest.raises(AssertionError, match="já está em dia"):
+            e_esse(id, kind, True)
+        assert (quitados(id), proximo(id)) == (ja_pagos, gravado)
+        return
+    desfaz = paguei(id) if como == "paguei" else e_esse(id, kind, True)
+    assert (quitados(id), proximo(id)) == (sorted([*ja_pagos, quitado]), depois)
+    # O mês da data só aparece como pago se foi ele mesmo o quitado (ou se já estava pago): o "livre" não pode crescer.
+    deste_pago = pago_em.replace(day=1) in {v.replace(day=1) for v in [*ja_pagos, quitado]}
+    situacao = next(i["cycle_status"] for i in tools.get_recurring_status()["items"] if i["id"] == id)
+    assert (situacao == "paga") == deste_pago
+    desfaz()
+    assert (quitados(id), proximo(id)) == (ja_pagos, gravado)

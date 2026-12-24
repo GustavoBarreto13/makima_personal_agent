@@ -202,9 +202,11 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
   pergunte "este mês foi pago?" usa `COALESCE(subscription_due, data)`. Para "quanto gastei no mês", continua `data`.
 - **Renda ligada a recorrência** conta no "livre" do mês do vencimento (só em `get_month_plan`). Saldo, extrato e relatórios usam `data`.
 - **Avançar o vencimento tem uma regra só:** `ciclo_e_proximo` em `tools.py`, usada por "Paguei", "É esse", "Pular" e pelo job
-  `process_recurring_charges`. O pagamento quita o ciclo do mês da data; o mês vizinho só vale a até 7 dias, e o seguinte só se o deste mês
-  não estiver em aberto. Meses esquecidos não são cobrados, mostrados nem lançados pelo job (`vencimento_a_lancar`). O próximo é sempre um ciclo ainda não quitado, também depois de desfazer.
+  `process_recurring_charges`. O pagamento quita o vencimento deste mês, se já chegou; antes disso, o mais perto entre ele e o do
+  mês anterior ainda em aberto (empate: o anterior, até 31 dias). O mês seguinte só vale a até 7 dias e se o deste mês não estiver em aberto.
+  Nunca volta mais de um mês. O job lança só o último vencimento, deste mês ou de até 7 dias. Meses esquecidos não são cobrados, mostrados nem lançados pelo job (`vencimento_a_lancar`). O próximo é sempre um ciclo ainda não quitado, também depois de desfazer.
 - Pendência de uma conta que acabou de ser paga por "Paguei" vira possível repetido (`parear_ja_pagas`), mesmo com valor um pouco diferente.
+  Vale entre o vencimento quitado (menos 5 dias; renda, 7) e o dia do "Paguei" (mais 5), um para um. É pergunta: "É outro" lança.
 - `undo_ids` são recibos opacos: passar a `restore_inbox` sem mudar. Edição se desfaz com os argumentos de `desfazer`.
 - Compra parcelada: `valor` é o **total**; do "livre" sai só a parcela do mês.
 - No mês de um começo ou recomeço depois do dia 1, `get_month_plan` devolve `base: "estimativa"` (a parte do mês que falta).

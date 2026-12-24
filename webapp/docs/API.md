@@ -216,7 +216,9 @@ está, para não pular um mês. A mesma regra vale para `/pay`, `/skip` e o lan�
 
 "Pergunta" quer dizer voltar em `needs_confirmation`. Com os dois campos, a tela pergunta **primeiro** pelo repetido.
 Se a conta foi paga por "Paguei" com a pendência ainda na caixa, ela passa a trazer `maybe_duplicate_of` (o lançamento do "Paguei", mesmo com
-valor um pouco diferente) no lugar de `maybe_recurrence`. Um "É esse" de tela desatualizada volta em `needs_confirmation`.
+valor um pouco diferente) no lugar de `maybe_recurrence`. Vale para a pendência com data entre 5 dias antes do vencimento quitado (renda, 7) e
+5 dias depois do "Paguei", ou no mês desse vencimento. Exemplo: vence 28/11, o banco avisa em 5/12 e o "Paguei" é de 12/12. Cada lançamento
+explica uma pendência só, e "É outro" continua lançando. Um "É esse" de tela desatualizada volta em `needs_confirmation`.
 Se a recorrência já foi paga no ciclo, o item vai para `failed` com o motivo, e `force_ids` ainda permite lançar separado.
 
 No par **forte**, confirmar "É essa" **não muda o "livre"**, nem para gasto nem para renda:
@@ -231,8 +233,10 @@ Entrada sem recorrência em aberto no mês só soma depois de confirmada.
 **Mês do pagamento.** "Paguei", "É esse" e o lançamento automático guardam qual vencimento foi pago. O gasto conta no mês em que o dinheiro
 saiu; `recurring-status` e `plan` usam o vencimento para saber que mês foi quitado. Pagar em 30/12 o que vence em 1/1 é gasto de dezembro e
 deixa janeiro pago. Pagar em 2/1 o que venceu em 30/12 quita dezembro, e janeiro continua pendente. Lançamento antigo vale pela data.
-O pagamento quita o mês da sua data. O mês vizinho só vale com o vencimento a até 7 dias, e o seguinte só se o deste mês não estiver em aberto.
-Meses esquecidos ficam para trás: outubro em aberto e pagamento em dezembro quitam dezembro, e o próximo vencimento passa a janeiro.
+Regra das contas mensais: se o vencimento deste mês já chegou e está em aberto, é ele. Se ainda não chegou e o do mês anterior também está em
+aberto, vale o mais perto da data (empate: o anterior). O anterior só vale a até 31 dias; o seguinte, a até 7 e só se o deste mês não estiver em
+aberto. Exemplos: vence 20/12 e pago em 2/1 quita dezembro, e janeiro segue pendente; pago em 15/1 quita janeiro.
+Nunca volta mais de um mês. Os esquecidos ficam para trás: vence dia 5, com outubro em aberto, e pago em 2/12 quita dezembro; o próximo é janeiro.
 
 **Renda cadastrada** é diferente só em `plan`: conta no mês do **vencimento**. O salário que vence em 5/1 e caiu em 30/12 não sobe o "livre" de
 dezembro, e janeiro já o mostra em `renda_recebida`. Saldo das contas, extrato e relatórios continuam pela data.

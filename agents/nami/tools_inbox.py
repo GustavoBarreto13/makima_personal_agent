@@ -35,8 +35,8 @@ from agents.nami.bank_parse import MAX_LOJA, MAX_TEXTO, MAX_TITULO, VALOR_MAXIMO
 from agents.nami.pareamento import JANELA_DIAS, parear_ja_pagas, parear_recorrencias, parear_repetidos
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
-    _TZ, _like_pattern, _match_category, _norm, _touch_calendar, advance_billing_on_cursor, create_transaction_on_cursor,
-    undo_payment_on_cursor, vencimento_em_aberto,
+    _TZ, ATRASO_MAXIMO_DIAS, PROXIMO_VENCIMENTO_DIAS, _like_pattern, _match_category, _norm, _touch_calendar,
+    advance_billing_on_cursor, create_transaction_on_cursor, undo_payment_on_cursor, vencimento_em_aberto,
 )
 from agents.nami.tools_installments import create_installment_on_cursor, parcela_date, split_installments
 
@@ -44,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 MAX_IDS = 50                                  # teto de pendências por chamada (contrato)
 JANELA_REPETICAO = timedelta(minutes=2)       # o mesmo aviso dentro disto é a mesma compra
+# O banco pode avisar uns dias antes do vencimento, e o "Paguei" pode vir até um mês depois dele.
+ALCANCE_DO_PAGUEI = timedelta(days=ATRASO_MAXIMO_DIAS + PROXIMO_VENCIMENTO_DIAS)
 KINDS = ("gasto", "entrada", "estorno", "nao_entendi")
 CAMPOS_EDITAVEIS = ("categoria", "valor", "merchant", "kind", "account_id", "card_id", "data")
 
@@ -348,7 +350,8 @@ def _anexar_sugestoes(cur: Any, rows: list[dict]) -> list[dict]:
         # Um mês para trás mantém os pares iguais mesmo quando as pendências mais velhas são resolvidas.
         cur.execute(_SELECT + " WHERE i.data BETWEEN %s AND %s ORDER BY i.created_at, i.id", (faixa["de"] - timedelta(days=30), faixa["ate"]))
         itens = cur.fetchall()
-        cur.execute(_LANCAMENTOS, {"de": faixa["de"] - timedelta(days=30 + JANELA_DIAS), "ate": faixa["ate"] + timedelta(days=31)})
+        # Para a frente, até o "Paguei" mais tardio que ainda pode ser o pagamento que o banco avisou.
+        cur.execute(_LANCAMENTOS, {"de": faixa["de"] - timedelta(days=30 + JANELA_DIAS), "ate": faixa["ate"] + ALCANCE_DO_PAGUEI})
         lancamentos = cur.fetchall()
         pares = parear_repetidos(itens, lancamentos)
         recorrencias, pagos = _recorrencias(cur)

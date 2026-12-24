@@ -15,7 +15,7 @@ Usage:
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from difflib import SequenceMatcher
 
 from agents.nami.tools import PROXIMO_VENCIMENTO_DIAS, VENCIMENTO_DIAS, _norm, vencimento_em_aberto, vencimento_mais_perto
@@ -191,6 +191,10 @@ def _combina(item: dict, conta: str, tipo: str, valores: list, dias: int) -> str
 def parear_ja_pagas(itens: list[dict], lancamentos: list[dict], pares: dict[str, dict], ligacoes: dict[str, dict]) -> dict[str, dict]:
     """Achar as pendências cuja conta já foi paga por "Paguei", mesmo com o valor um pouco diferente
 
+    A data da pendência precisa estar perto do vencimento quitado ou do pagamento, no mês do vencimento quitado, ou entre
+    os dois: o banco avisa dia 05/12 e o dono toca em "Paguei" dia 12/12, para a conta que venceu em 28/11. Nome e valor
+    seguem as regras de `parear_recorrencias`; longe das duas datas, só o valor igual não basta.
+
     Args:
         itens: Pendências de qualquer situação.
         lancamentos: Os mesmos de `parear_repetidos`; `sub_name`, `sub_valor`, `sub_kind` e `quitado` descrevem a conta paga.
@@ -211,7 +215,10 @@ def parear_ja_pagas(itens: list[dict], lancamentos: list[dict], pares: dict[str,
             dias = min(abs((d - item["data"]).days) for d in (la["quitado"], la["data"]))
             mesmo_mes = la["quitado"].replace(day=1) == item["data"].replace(day=1)
             aberta = ligacoes.get(item["id"])
-            if (dias <= VENCIMENTO_DIAS or mesmo_mes) and (aberta is None or dias < aberta["dias"]) and (
+            # Entre o vencimento quitado e o dia do "Paguei", com a mesma folga de sempre nas duas pontas.
+            folga = timedelta(days=PROXIMO_VENCIMENTO_DIAS if la["sub_kind"] == "renda" else VENCIMENTO_DIAS)
+            no_caminho = la["quitado"] - folga <= item["data"] <= la["data"] + timedelta(days=VENCIMENTO_DIAS)
+            if (dias <= VENCIMENTO_DIAS or mesmo_mes or no_caminho) and (aberta is None or dias < aberta["dias"]) and (
                     tipo := _combina(item, la["sub_name"], la["sub_kind"], [la["valor"], la["sub_valor"]], dias)):
                 candidatas.append((tipo != "forte", dias, ordem, item["id"], la["id"], la))
     achados: dict[str, dict] = {}

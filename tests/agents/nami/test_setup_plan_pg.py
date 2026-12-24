@@ -892,3 +892,115 @@ def test_duas_compras_iguais_uma_paga_so_explica_uma(hoje):
     tools.mark_subscription_paid("r", 200)
     ids = [_pix("210,00", texto=SOL), _pix("205,00", texto=SOL)]
     assert sum(bool(i["maybe_duplicate_of"]) for i in inbox.list_inbox()["items"]) == 1 and len(ids) == 2
+
+
+# ─── Lupa: "Paguei" quitou o mês anterior e o aviso do banco ficou no meio do caminho ────────────────────────
+
+def _vivo(vence, kind):
+    run_dml("INSERT INTO accounts (id, name, type, status) VALUES ('c', 'NuConta', 'corrente', 'ativo')")
+    run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, kind, status, conta, account_id) VALUES "
+            "('r', 'Vivo', 100, 'mensal', %(v)s, %(d)s, %(k)s, 'ativa', 'NuConta', 'c')", {"v": vence, "d": int(vence[8:]), "k": kind})
+
+
+def _aviso(hoje, dia, kind, valor="100,00"):
+    """O banco avisa, neste dia, um pagamento (ou recebimento) da Vivo."""
+    hoje(*map(int, dia.split("-")))
+    return _pix(valor, *(("Pix recebido", "Você recebeu um Pix de R$ {} de Vivo") if kind == "renda"
+                         else ("Pix enviado", "Você enviou R$ {} para Vivo")))
+
+
+def _paguei_em(hoje, dia):
+    hoje(*map(int, dia.split("-")))
+    return tools.mark_subscription_paid("r", 100)["transaction_id"]
+
+
+def _perguntas():
+    """O que cada pendência pergunta: (repetido de qual lançamento, vencimento da conta sugerida)."""
+    return {i["id"]: ((i["maybe_duplicate_of"] or {}).get("id"), (i["maybe_recurrence"] or {}).get("due"))
+            for i in inbox.list_inbox(50)["items"]}
+
+
+@pytest.mark.parametrize("kind", ["conta_fixa", "renda"])
+@pytest.mark.parametrize("vence, aviso, paguei", [
+    ("2026-11-28", "2026-12-05", "2026-12-12"),       # o caso da Lupa: aviso a 7 dias do vencimento e a 7 do "Paguei"
+    ("2026-11-28", "2026-12-08", "2026-12-05"),       # ordem inversa: "Paguei" antes, aviso depois
+    ("2026-11-28", "2026-12-10", "2026-12-05"),       # o último dia da folga depois do "Paguei"
+    ("2026-12-01", "2026-11-26", "2026-12-31"),       # aviso adiantado e "Paguei" só no fim do mês
+])
+def test_aviso_entre_o_vencimento_e_o_paguei_e_possivel_repetido(hoje, vence, aviso, paguei, kind):
+    _vivo(vence, kind)
+    if aviso < paguei:
+        id = _aviso(hoje, aviso, kind)
+        assert _perguntas() == {id: (None, vence)}
+        tx = _paguei_em(hoje, paguei)
+    else:
+        tx = _paguei_em(hoje, paguei)
+        id = _aviso(hoje, aviso, kind)
+    assert _due() == [(paguei, vence)] and _perguntas() == {id: (tx, None)}
+    # O "livre" conta o dinheiro uma vez só: com ou sem a pendência na caixa, dá o mesmo.
+    com = plan.get_month_plan()
+    recibo = inbox.ignore_inbox([id])["undo_ids"]
+    assert (com["livre"], com["inbox_pendente"]) == (plan.get_month_plan()["livre"], 0.0)
+    inbox.restore_inbox(recibo)
+    # "Tudo certo" e "É essa" de uma tela desatualizada perguntam; nenhum lança.
+    for pedido in ({}, {"recurrence_ids": {id: "r"}}):
+        r = inbox.accept_inbox([id], **pedido)
+        assert r["accepted"] == [] and r["needs_confirmation"][0]["maybe_duplicate_of"]["id"] == tx
+    assert _due() == [(paguei, vence)]
+    # É pergunta, não descarte: "É outro" lança separado, e desfazer traz a pergunta de volta.
+    r = inbox.accept_inbox([id], force_ids=[id])
+    assert r["accepted"] and len(run_select("SELECT 1 FROM transactions WHERE deleted = FALSE")) == 2
+    inbox.restore_inbox(r["undo_ids"])
+    assert _perguntas() == {id: (tx, None)}
+    # Desfazer o "Paguei" devolve a pergunta da conta, e "É essa" quita o mesmo vencimento, uma vez.
+    tools.undo_subscription_payment("r", tx)
+    assert _perguntas() == {id: (None, vence)} and _vence("r") == date.fromisoformat(vence)
+    assert inbox.accept_inbox([id], recurrence_ids={id: "r"})["accepted"] and _due() == [(aviso, vence)]
+
+
+@pytest.mark.parametrize("kind", ["conta_fixa", "renda"])
+@pytest.mark.parametrize("valor", ["100,00", "112,00"])
+@pytest.mark.parametrize("aviso_nov, aviso_dez", [("2026-12-05", "2026-12-28"), ("2026-12-12", "2026-12-16")])
+def test_dois_meses_reais_seguidos_nao_sao_repetidos_um_do_outro(hoje, aviso_nov, aviso_dez, valor, kind):
+    _vivo("2026-11-28", kind)
+    novembro = _aviso(hoje, aviso_nov, kind, valor)
+    tx = _paguei_em(hoje, "2026-12-12")
+    dezembro = _aviso(hoje, aviso_dez, kind, valor)
+    esperado = {novembro: (tx, None), dezembro: (None, "2026-12-28")}
+    assert _perguntas() == esperado
+    # "É o mesmo" em novembro não faz a marca pular para o aviso de dezembro.
+    recibo = inbox.ignore_inbox([novembro])["undo_ids"]
+    assert _perguntas() == {dezembro: esperado[dezembro]}
+    inbox.restore_inbox(recibo)
+    # "É essa" em dezembro quita dezembro; novembro continua sendo o do "Paguei".
+    r = inbox.accept_inbox([dezembro], recurrence_ids={dezembro: "r"})
+    assert r["accepted"] and [d for _, d in _due()] == ["2026-11-28", "2026-12-28"] and _perguntas() == {novembro: (tx, None)}
+    inbox.restore_inbox(r["undo_ids"])
+    # Dezembro também pago por "Paguei": cada aviso fica com o seu lançamento.
+    tx_dez = _paguei_em(hoje, aviso_dez)
+    assert _perguntas() == {novembro: (tx, None), dezembro: (tx_dez, None)}
+
+
+@pytest.mark.parametrize("kind", ["conta_fixa", "renda"])
+def test_aviso_de_dezembro_sozinho_nao_e_repetido_do_paguei_de_novembro(hoje, kind):
+    _vivo("2026-11-28", kind)
+    _paguei_em(hoje, "2026-12-05")
+    id = _aviso(hoje, "2026-12-11", kind)                                  # um dia depois da folga
+    assert _perguntas() == {id: (None, "2026-12-28")}
+
+
+@pytest.mark.parametrize("kind, repetido", [("conta_fixa", False), ("renda", True)])
+def test_folga_antes_do_vencimento_e_de_5_dias_e_7_para_renda(hoje, kind, repetido):
+    _vivo("2026-12-05", kind)
+    id = _aviso(hoje, "2026-11-28", kind)
+    tx = _paguei_em(hoje, "2026-12-07")
+    assert (_perguntas()[id][0] == tx) == repetido
+
+
+def test_pix_sem_o_nome_da_conta_no_meio_do_caminho_nao_pergunta(hoje):
+    """Só o valor igual não basta longe das datas: o Pix para outra pessoa precisa continuar saindo do "livre"."""
+    _vivo("2026-11-28", "conta_fixa")
+    hoje(2026, 12, 5)
+    id = _pix("100,00", texto="Você enviou R$ {} para Fulano")
+    _paguei_em(hoje, "2026-12-12")
+    assert _perguntas() == {id: (None, None)} and plan.get_month_plan()["inbox_pendente"] == 100.0
