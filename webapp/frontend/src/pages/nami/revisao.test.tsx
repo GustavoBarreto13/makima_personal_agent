@@ -252,6 +252,15 @@ describe('Novo: "Parece a sua conta…"', () => {
     expect(api.acceptInbox).toHaveBeenCalledExactlyOnceWith(['a'], { force_ids: ['a'] })
   })
 
+  it('a que parece conta fixa também pode ser ignorada, com Desfazer (FR-088)', async () => {
+    inbox([inboxItem('a', { maybe_recurrence: conta })])
+    const user = userEvent.setup(); mount()
+    await user.click(await button('Ignorar: Loja a'))
+    expect(api.ignoreInbox).toHaveBeenCalledExactlyOnceWith(['a'])
+    expect(api.acceptInbox).not.toHaveBeenCalled()
+    await button('Desfazer · Ignorado: Loja a')
+  })
+
   it('"Tudo certo" pula a que tem pergunta', async () => {
     inbox([inboxItem('a'), inboxItem('b', { maybe_recurrence: conta }), inboxItem('c')])
     const user = userEvent.setup(); mount()

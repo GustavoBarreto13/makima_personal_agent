@@ -65,6 +65,8 @@
 .nm-pend > .nm-two { width: 100%; max-width: 440px; }
 .nm-pend-note { margin: var(--ds-space-2) 0 0; color: var(--ds-danger); font-size: var(--ds-text-sm); font-weight: 600; }
 .nm-dup { margin: 0; overflow-wrap: anywhere; }
+/* terceira saída da pergunta "parece a sua conta": discreta, embaixo das duas respostas */
+.nm-ignore { align-self: flex-start; }
 /* texto do banco: conteúdo de fora, sempre como citação e quebrando em qualquer ponto */
 .nm-raw { margin: 0; padding: var(--ds-space-3); border-radius: var(--ds-r-sm); background: var(--ds-card-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .nm-stale { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-2); margin-bottom: var(--ds-space-3); color: var(--ds-ink-2); font-size: var(--ds-text-sm); }

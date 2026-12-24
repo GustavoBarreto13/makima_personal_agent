@@ -260,6 +260,8 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
               <Button data-foco="principal" variant="primary" disabled={off} aria-label={`${yes}: ${name}`} onClick={() => void act([i.id], () => accept([i], { ...forced(i), recurrence_ids: { [i.id]: rec.id } }))}>{sending ? 'Enviando…' : yes}</Button>
               <Button disabled={off} aria-label={`${no}: ${name}`} onClick={() => void act([i.id], () => accept([i], { force_ids: [i.id] }))}>{no}</Button>
             </div>
+            {/* Toda pendência pode ser ignorada (FR-088), inclusive a que parece uma conta fixa. */}
+            <Button className="nm-ignore" variant="ghost" size="sm" disabled={off} aria-label={`Ignorar: ${name}`} onClick={() => void ignore(i)}>Ignorar</Button>
           </>
         ) : (
           <div className="nm-two">
