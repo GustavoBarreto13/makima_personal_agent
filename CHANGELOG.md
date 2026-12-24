@@ -4,8 +4,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões se
 [SemVer](https://semver.org/lang/pt-BR/) (0.x = ainda sem promessa de estabilidade).
 O status detalhado das specs vive no [ROADMAP.md](ROADMAP.md).
 
-- **MINOR** (`0.N.0`): entrega de funcionalidade (agente novo, spec concluída, bloco coeso de features).
-- **PATCH** (`0.N.x`): só correção, sem funcionalidade nova.
+- **MINOR** (`0.N.0`): só quando uma spec fica completa.
+- **PATCH** (`0.N.x`): todo o resto (parte de spec, melhoria, correção).
 
 As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da `master`.
 

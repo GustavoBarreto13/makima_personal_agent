@@ -95,7 +95,7 @@ Toda alteração de UI segue o fluxo `impeccable` sobre o Design System (`webapp
 
 ## Versionamento e release
 
-Monorepo em **SemVer `0.x`** (`MINOR` = feature ou breaking change; `PATCH` = correção; `docs`/`chore` não geram versão).
+Monorepo em **SemVer `0.x`**. O número do meio (`0.N.0`) só sobe quando uma **spec fica completa**; parte de spec, melhoria e correção sobem só o último (`0.x.N`). `docs`/`chore` não geram versão.
 
 Ao lançar release (sempre a partir da `master` limpa):
 1. Definir versão via `git describe --tags --abbrev=0` + commits desde a última tag.
