@@ -112,6 +112,20 @@ describe('Pra conferir', () => {
     await screen.findByText('Ignorado: Loja a')
   })
 
+  it('409 numa linha já resolvida em outro lugar: a lista se atualiza, o aviso fica e o Desfazer anterior também', async () => {
+    inbox([inboxItem('a'), inboxItem('b')])
+    const user = userEvent.setup(); mount()
+    await user.click(await button('Ignorar: Loja a'))
+    await screen.findByText('Ignorado: Loja a'); await settle()
+    const antes = api.getInbox.mock.calls.length
+    api.updateInbox.mockRejectedValueOnce(new ApiError('Essa já foi resolvida.', 409))
+    await user.click(await button(/^Trocar categoria: Lazer \(Loja b/))
+    await user.click(await button('Supermercado'))
+    await screen.findByText('Essa já foi resolvida.')
+    await waitFor(() => expect(api.getInbox.mock.calls.length).toBeGreaterThan(antes))
+    await button('Desfazer · Ignorado: Loja a')
+  })
+
   it('repetido descoberto ao confirmar: pergunta, e "É outro gasto" força o lançamento', async () => {
     const dup = inboxItem('a', { maybe_duplicate_of: { kind: 'transaction', id: 't', name: 'padaria', valor: 10, data: '2026-10-03' } })
     inbox([inboxItem('a')])

@@ -3,6 +3,8 @@
 
 import { useRef, useState } from 'react'
 import { fmtRelative } from '../../../design/core/format'
+import { toast } from '../../../design/headless/toast'
+import { ApiError } from '../../../lib/api'
 import { Button, Chip, ErrorState, LoadingState, SectionHeader } from '../../../design'
 import { useNami } from '../context'
 import { friendly } from '../lib/errors'
@@ -107,6 +109,13 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     catch (e) {
       const message = friendly(e, OFFLINE)
       goFocus(() => (from?.isConnected ? from : listRef.current))   // não deu: volta para o botão usado, para tentar de novo
+      if (e instanceof ApiError && e.status === 409) {
+        // Já resolvida em outro lugar (celular, outra aba): a lista se atualiza e a linha sai. O aviso fica num toast,
+        // porque a linha some; o Desfazer da ação anterior continua onde estava.
+        toast(message)
+        nami.reload()
+        return
+      }
       setNotes((n) => ids.reduce((acc, id) => put(acc, id, message), n))
     }
   })
