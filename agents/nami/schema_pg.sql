@@ -264,13 +264,90 @@ CREATE TABLE IF NOT EXISTS nami_settings (
 );
 INSERT INTO nami_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 
--- Memória do Desfazer do começo, do recomeço e do "Paguei": guarda como estava antes.
+-- Memória do Desfazer do começo, do recomeço, do "Paguei" e das ações de dívidas: guarda como estava antes.
 CREATE TABLE IF NOT EXISTS nami_undo (
     token      TEXT PRIMARY KEY,
     seq        BIGSERIAL,                      -- ordem em que as ações aconteceram
-    action     TEXT NOT NULL,                  -- setup | skip | restart | pay
+    action     TEXT NOT NULL,                  -- setup | skip | restart | pay | loan_pay | debt_* | invoice_plan | ...
     payload    JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     undone_at  TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_nami_undo_action ON nami_undo(action, seq);
+
+-- ─── Minhas dívidas e plano de quitação (spec 092, US 10) ────────────────────────────────────
+-- Vínculos de lançamento com parcela de empréstimo ou dívida com pessoa: evitam contar a parcela duas vezes
+-- e permitem desfazer qualquer pagamento de forma reversível.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS loan_id           TEXT;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS loan_due          DATE;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS personal_loan_id  TEXT;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS personal_loan_due DATE;
+CREATE INDEX IF NOT EXISTS idx_transactions_loan          ON transactions(loan_id)          WHERE loan_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_transactions_personal_loan ON transactions(personal_loan_id) WHERE personal_loan_id IS NOT NULL;
+
+-- Amortização extraordinária acumulada no empréstimo (paga via plano de dívidas ou extra).
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS amortizacao_extra NUMERIC NOT NULL DEFAULT 0;
+
+-- Garante que `personal_loans` (antes só em scripts/migrate_nami_webapp.py) exista num banco criado por este arquivo,
+-- e adiciona data/valor mensal opcionais (FR-055) e status/valor já pago.
+CREATE TABLE IF NOT EXISTS personal_loans (
+    id                TEXT PRIMARY KEY,
+    direction         TEXT NOT NULL CHECK (direction IN ('lent', 'borrowed')),
+    person_name       TEXT NOT NULL,
+    total_amount      NUMERIC(12, 2) NOT NULL,
+    installments      INTEGER NOT NULL DEFAULT 1,
+    paid_installments INTEGER NOT NULL DEFAULT 0,
+    next_due_day      INTEGER CHECK (next_due_day BETWEEN 1 AND 28),
+    note              TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted           BOOLEAN NOT NULL DEFAULT FALSE
+);
+ALTER TABLE personal_loans ADD COLUMN IF NOT EXISTS due_date       DATE;
+ALTER TABLE personal_loans ADD COLUMN IF NOT EXISTS monthly_amount NUMERIC(12, 2);
+ALTER TABLE personal_loans ADD COLUMN IF NOT EXISTS paid_amount    NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE personal_loans ADD COLUMN IF NOT EXISTS status         TEXT NOT NULL DEFAULT 'ativo';
+ALTER TABLE personal_loans ADD COLUMN IF NOT EXISTS account_id     TEXT;
+
+-- Parcelamento de fatura de cartão (FR-054): tira a fatura do atraso e espalha as parcelas nos meses seguintes.
+CREATE TABLE IF NOT EXISTS card_invoice_plans (
+    id                   TEXT PRIMARY KEY,
+    card_id              TEXT NOT NULL,
+    invoice_id           TEXT NOT NULL,        -- 'AAAA-MM' da fatura parcelada
+    valor_fatura         NUMERIC NOT NULL,     -- restante da fatura na hora do parcelamento
+    num_parcelas         INTEGER NOT NULL,
+    valor_parcela        NUMERIC NOT NULL,
+    total_parcelado      NUMERIC NOT NULL,
+    taxa_juros_mensal    NUMERIC,
+    first_due            DATE NOT NULL,
+    settlement_tx_id     TEXT NOT NULL,        -- crédito interno no cartão que zera a fatura atrasada (não mexe na conta)
+    installment_group_id TEXT NOT NULL,        -- grupo de parcelas futuras no cartão
+    status               TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'desfeito')),
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS idx_card_invoice_plans_card ON card_invoice_plans(card_id, invoice_id);
+
+-- Plano de quitação de dívidas: sempre uma linha (id = 1). Guarda ritmo, ordem, dívida congelada do cartão e folga.
+CREATE TABLE IF NOT EXISTS nami_debt_plan (
+    id                   SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    ativo                BOOLEAN NOT NULL DEFAULT FALSE,
+    ordem                TEXT NOT NULL DEFAULT 'mais_cara' CHECK (ordem IN ('mais_cara', 'menor_primeiro')),
+    ritmo                TEXT NOT NULL DEFAULT 'equilibrado' CHECK (ritmo IN ('leve', 'equilibrado', 'rapido', 'personalizado')),
+    extra_mensal         NUMERIC NOT NULL DEFAULT 0,
+    folga_mensal         NUMERIC,              -- NULL = usa o padrão (10% da renda)
+    gasto_dia_a_dia      NUMERIC,              -- informado pelo dono quando ainda não há histórico
+    divida_inicial_total NUMERIC NOT NULL DEFAULT 0,
+    cartoes_congelados   JSONB NOT NULL DEFAULT '{}'::jsonb, -- {card_id: {saldo_inicial, saldo_atual, taxa_juros_mensal}}
+    origem_perguntada    BOOLEAN NOT NULL DEFAULT FALSE,     -- FR-074: pergunta uma vez só, sem insistir
+    origem_nota          TEXT,
+    started_at           DATE,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO nami_debt_plan (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Situação mensal do plano de dívidas: "Este mês só o mínimo" e pagamentos feitos para a parte do mês.
+CREATE TABLE IF NOT EXISTS nami_debt_plan_months (
+    month      TEXT PRIMARY KEY,               -- 'AAAA-MM'
+    modo       TEXT NOT NULL DEFAULT 'normal' CHECK (modo IN ('normal', 'minimo')),
+    pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo, debt_id, valor, transfer_id, transaction_id, data, ativo}]
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
