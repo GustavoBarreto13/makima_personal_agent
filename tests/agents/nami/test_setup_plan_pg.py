@@ -1147,3 +1147,139 @@ def test_desfazer_b2_em_outra_ordem_ignorar_primeiro_depois_paguei(hoje):
     assert tools.undo_subscription_payment(sub_id, tx_id)["status"] == "ok"
     assert run_select("SELECT 1 FROM transactions WHERE deleted = FALSE") == []
     assert {i["id"] for i in inbox.list_inbox(50)["items"]} == {aviso_1, aviso_2}
+
+
+# ─── B4: estorno no cartão volta para o livre ────────────────────────────────
+
+def _cartao_setup(closing_day=13, due_day=20):
+    run_dml("INSERT INTO accounts (id, name, institution, type, status, balance_inicial) "
+            "VALUES ('c', 'NuConta', 'Nubank', 'corrente', 'ativo', 1000)")
+    run_dml("INSERT INTO credit_cards (id, name, account_id, limite, closing_day, due_day, last4, status) "
+            "VALUES ('card', 'Nubank', 'c', 5000, %(cl)s, %(du)s, '1234', 'ativo')",
+            {"cl": closing_day, "du": due_day})
+    tools._invalidate_accounts_cache()
+    tools._invalidate_cards_cache()
+
+
+def _estorno(valor="59,90", loja="SPOTIFY", dia="2026-12-24"):
+    return inbox.receive_notification(
+        "com.nu.production", "Compra estornada", f"A compra de R$ {valor} em {loja} foi estornada", f"{dia}T10:00:00",
+    )["id"]
+
+
+def test_estorno_confirmado_sobe_o_livre_uma_vez_sem_virar_renda_e_desfazer_reverte(hoje):
+    """Estorno no cartão (no mês e na estimativa) sobe o livre só após 'Tá certo', sem entrar como renda."""
+    hoje(2026, 12, 24)
+    setup.finish_setup(
+        renda={"valor": 3100, "dia": 5},
+        saldo=1000,
+        contas=[{"name": "Luz", "categoria": "Moradia", "valor": 310, "dia": 28, "aproximado": False}],
+        cartoes=[{"name": "Nubank", "last4": "1234", "due_day": 20}],
+    )
+    antes = plan.get_month_plan()
+
+    # Enquanto está pendente, estorno não mexe no livre.
+    est_id = _estorno("59,90", "SPOTIFY", "2026-12-24")
+    pendente = plan.get_month_plan()
+    assert pendente["livre"] == antes["livre"] and pendente["inbox_pendente"] == 0.0
+
+    # Ao confirmar "Tá certo", o livre sobe 59,90 uma única vez, sem virar renda nem deixar gasto negativo.
+    r = inbox.accept_inbox([est_id])
+    assert len(r["accepted"]) == 1
+    depois = plan.get_month_plan()
+    assert depois["livre"] == pytest.approx(antes["livre"] + 59.90, abs=0.01)
+    assert depois["renda_recebida"] == antes["renda_recebida"]
+    assert depois["renda_total"] == antes["renda_total"]
+    assert depois["gasto"] == 0.0 and depois["barra"]["gasto"] == 0.0
+
+    # Desfazer em paralelo e repetido devolve o livre exatamente ao valor anterior.
+    with ThreadPoolExecutor(4) as ex:
+        rs = list(ex.map(lambda _: inbox.restore_inbox(r["undo_ids"]), range(4)))
+    assert all(x["status"] == "ok" for x in rs)
+    voltou = plan.get_month_plan()
+    assert voltou["livre"] == antes["livre"] and voltou["renda_total"] == antes["renda_total"]
+
+
+def test_estorno_de_compra_em_fatura_fechada_abate_fatura_e_nao_conta_de_novo_ao_pagar(hoje):
+    """Compra na fatura já fechada: estorno sobe o livre uma vez, reduz a fatura e pagar o resto não muda o livre."""
+    hoje(2026, 12, 24)
+    _cartao_setup(closing_day=10, due_day=28)
+    gasta(3000, "2026-12-05", tipo="Receita")
+    # Compra de R$ 200 feita em 05/12 cai na fatura 2026-12 (fechou em 10/12, vence em 28/12 -> fechada).
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, card_id, data) "
+            "VALUES ('c1', 'SPOTIFY', 59.90, 'Despesa', 'Assinaturas', 'Nubank', 'card', '2026-12-05'),"
+            "('c2', 'Mercado', 140.10, 'Despesa', 'Supermercado', 'Nubank', 'card', '2026-12-05')")
+
+    antes = plan.get_month_plan()
+    assert antes["livre"] == 2800.0 and antes["gasto"] == 200.0
+    fatura_antes = next(i for i in tools_credit_cards.get_card_invoices("card")["invoices"] if i["id"] == "2026-12")
+    assert fatura_antes["status"] == "fechada" and fatura_antes["restante"] == 200.0
+
+    est_id = _estorno("59,90", "SPOTIFY", "2026-12-24")
+    r = inbox.accept_inbox([est_id])
+    depois = plan.get_month_plan()
+    assert depois["livre"] == pytest.approx(2859.90, abs=0.01)
+    assert depois["gasto"] == pytest.approx(140.10, abs=0.01)
+    assert depois["renda_recebida"] == 3000.0 and depois["renda_total"] == 3000.0
+
+    # A fatura fechada já cai para R$ 140,10 em `get_card_invoices` e em `a_pagar`.
+    fatura_depois = next(i for i in tools_credit_cards.get_card_invoices("card")["invoices"] if i["id"] == "2026-12")
+    assert fatura_depois["restante"] == pytest.approx(140.10, abs=0.01)
+    assert next(a for a in depois["a_pagar"] if a["kind"] == "fatura")["valor"] == pytest.approx(140.10, abs=0.01)
+
+    # Pagar o restante da fatura (transferência) quita o cartão sem mexer no livre.
+    pay = tools_credit_cards.register_card_payment("card", 140.10, data="2026-12-24")
+    assert pay["status"] == "ok"
+    apos_pagar = plan.get_month_plan()
+    assert apos_pagar["livre"] == depois["livre"]
+    fatura_paga = next(i for i in tools_credit_cards.get_card_invoices("card")["invoices"] if i["id"] == "2026-12")
+    assert fatura_paga["status"] == "paga" and fatura_paga["restante"] == 0.0
+
+    # Desfazer o estorno reverte o livre (volta a 2800) e reabre a diferença na fatura (59,90).
+    inbox.restore_inbox(r["undo_ids"])
+    assert plan.get_month_plan()["livre"] == 2800.0
+    fatura_reaberta = next(i for i in tools_credit_cards.get_card_invoices("card")["invoices"] if i["id"] == "2026-12")
+    assert fatura_reaberta["restante"] == pytest.approx(59.90, abs=0.01)
+
+
+def test_estorno_de_compra_em_fatura_ja_paga_vira_credito_e_desfazer_em_outra_ordem(hoje):
+    """Compra em fatura já paga: estorno sobe o livre uma vez, vira crédito na fatura aberta e desfaz em qualquer ordem."""
+    hoje(2026, 12, 24)
+    _cartao_setup(closing_day=10, due_day=18)
+    gasta(3000, "2026-12-05", tipo="Receita")
+    # Compra de novembro na fatura 2026-12 (fechou 10/12, venceu 18/12) e já paga em 18/12.
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, card_id, data) "
+            "VALUES ('antiga', 'SPOTIFY', 59.90, 'Despesa', 'Assinaturas', 'Nubank', 'card', '2026-11-25')")
+    assert tools_credit_cards.register_card_payment("card", 59.90, data="2026-12-18")["status"] == "ok"
+    # Compra nova em 20/12 já na fatura aberta 2027-01.
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, card_id, data) "
+            "VALUES ('nova', 'Livraria', 100.00, 'Despesa', 'Educacao', 'Nubank', 'card', '2026-12-20')")
+
+    antes = plan.get_month_plan()
+    assert antes["livre"] == 2900.0
+
+    est1 = _estorno("59,90", "SPOTIFY", "2026-12-24")
+    est2 = _estorno("20,00", "UBER", "2026-12-24")
+    r1 = inbox.accept_inbox([est1])
+    r2 = inbox.accept_inbox([est2])
+
+    depois = plan.get_month_plan()
+    assert depois["livre"] == pytest.approx(2979.90, abs=0.01)
+    assert depois["gasto"] == pytest.approx(20.10, abs=0.01)
+    assert depois["renda_total"] == 3000.0
+
+    # Fatura 2026-12 segue paga e os estornos abatem a fatura aberta 2027-01 (100 - 79,90 = 20,10).
+    invs = {i["id"]: i for i in tools_credit_cards.get_card_invoices("card")["invoices"]}
+    assert invs["2026-12"]["status"] == "paga" and invs["2026-12"]["restante"] == 0.0
+    assert invs["2027-01"]["status"] == "aberta" and invs["2027-01"]["restante"] == pytest.approx(20.10, abs=0.01)
+
+    # Pagar o restante da fatura aberta não altera o livre, nem no mês seguinte o estorno conta de novo.
+    assert tools_credit_cards.register_card_payment("card", 20.10, data="2026-12-24")["status"] == "ok"
+    assert plan.get_month_plan()["livre"] == depois["livre"]
+    assert plan.get_month_plan("2027-01")["livre"] == 0.0
+
+    # Desfazer fora de ordem (primeiro r1, depois r2) restaura exatamente o livre passo a passo.
+    inbox.restore_inbox(r1["undo_ids"])
+    assert plan.get_month_plan()["livre"] == pytest.approx(2920.00, abs=0.01)
+    inbox.restore_inbox(r2["undo_ids"])
+    assert plan.get_month_plan()["livre"] == 2900.0

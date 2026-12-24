@@ -9,6 +9,7 @@ A conta da tela inicial:
 
 Transferências e pagamento de fatura ficam de fora: são movimentação de dinheiro, não gasto.
 Compra no cartão conta no dia da compra, então a fatura não é descontada de novo.
+Estorno confirmado no cartão (`Receita` com `card_id`) devolve o valor ao "livre" sem virar renda.
 
 Pendências da caixa "Pra conferir" já descontam (spec 092). No mês de um começo ou recomeço depois do dia 1 não dá para
 saber o que já tinha saído, então a conta vira uma estimativa sobre a parte do mês que falta:
@@ -46,6 +47,7 @@ def compute_plan(
     pendente: float,
     dias_restantes: int,
     inbox: float = 0.0,
+    estorno: float = 0.0,
 ) -> dict:
     """Aritmética do plano do mês — função pura, sem banco.
 
@@ -57,16 +59,20 @@ def compute_plan(
         pendente: contas fixas/assinaturas ainda não pagas.
         dias_restantes: dias do mês que faltam, contando hoje (0 fora do mês corrente).
         inbox: gastos que chegaram do banco e ainda não foram conferidos.
+        estorno: estornos confirmados no cartão no mês (voltam para o livre sem virar renda).
 
     Returns:
         livre (pode ser negativo), livre_por_dia (None fora do mês corrente), `estourou` e os
-        três segmentos da barra (gasto / a_sair / livre) já somando a renda total.
+        três segmentos da barra (gasto / a_sair / livre).
     """
-    # Renda total do mês = o que já entrou + o que ainda vai entrar.
+    # Renda total do mês = o que já entrou + o que ainda vai entrar (estorno nunca entra aqui).
     renda_total = renda_recebida + renda_pendente
     # "A sair" = o que já tem data marcada (parcelas) + contas fixas ainda não pagas + o que falta conferir.
     a_sair = agendado + pendente + inbox
-    livre = renda_total - gasto - a_sair
+    # Estorno devolve dinheiro ao "livre" integralmente, mesmo se a compra veio de outro mês;
+    # na barra, o gasto exibido não fica negativo.
+    gasto_liquido = max(gasto - estorno, 0.0)
+    livre = renda_total - gasto + estorno - a_sair
     # `round(..., 2)` evita centavos quebrados de float (ex.: 0.1 + 0.2).
     return {
         "renda_total": round(renda_total, 2),
@@ -75,9 +81,9 @@ def compute_plan(
         # Fora do mês corrente não há "dias restantes"; saldo negativo não gera orçamento diário.
         "livre_por_dia": round(max(livre, 0.0) / dias_restantes, 2) if dias_restantes > 0 else None,
         "estourou": livre < 0,
-        # Os 3 segmentos da barra da tela; "livre" nunca é negativo (a barra não tem tamanho negativo).
+        # Os 3 segmentos da barra da tela; nenhum segmento tem tamanho negativo.
         "barra": {
-            "gasto": round(gasto, 2),
+            "gasto": round(gasto_liquido, 2),
             "a_sair": round(a_sair, 2),
             "livre": round(max(livre, 0.0), 2),
         },
@@ -207,16 +213,17 @@ def get_month_plan(month: str = "") -> dict:
         dia_no_plano = ("CASE WHEN tipo = 'Receita' AND subscription_id IS NOT NULL THEN COALESCE(subscription_due, data) "
                         "ELSE data END")
 
-        # Uma única consulta com 4 somas condicionais: renda/despesa já realizada (data <= hoje)
-        # e agendada (data futura). Renda só conta em conta (card_id nulo): em cartão é estorno.
-        # Transferências ficam de fora porque o tipo filtrado é só Receita/Despesa.
+        # Uma única consulta com somas condicionais: renda/despesa já realizada (data <= hoje),
+        # agendada (data futura) e estorno no cartão (Receita com card_id). Renda só conta em conta
+        # (card_id nulo); estorno volta ao livre sem virar renda. Transferências ficam de fora.
         tot = run_select(
             f"""
             SELECT
               COALESCE(SUM(CASE WHEN tipo = 'Receita' AND card_id IS NULL AND data <= %(today)s THEN valor ELSE 0 END), 0) AS renda_recebida,
               COALESCE(SUM(CASE WHEN tipo = 'Receita' AND card_id IS NULL AND data >  %(today)s THEN valor ELSE 0 END), 0) AS renda_agendada,
               COALESCE(SUM(CASE WHEN tipo = 'Despesa' AND data <= %(today)s THEN valor ELSE 0 END), 0) AS gasto,
-              COALESCE(SUM(CASE WHEN tipo = 'Despesa' AND data >  %(today)s THEN valor ELSE 0 END), 0) AS agendado
+              COALESCE(SUM(CASE WHEN tipo = 'Despesa' AND data >  %(today)s THEN valor ELSE 0 END), 0) AS agendado,
+              COALESCE(SUM(CASE WHEN tipo = 'Receita' AND card_id IS NOT NULL AND data <= %(today)s THEN valor ELSE 0 END), 0) AS estorno
               FROM transactions
              WHERE deleted = FALSE AND {dia_no_plano} BETWEEN %(start)s AND %(end)s {so_avulsos}
             """,
@@ -226,6 +233,7 @@ def get_month_plan(month: str = "") -> dict:
         renda_pendente = float(tot["renda_agendada"])
         gasto = float(tot["gasto"])
         agendado = float(tot["agendado"])
+        estorno = float(tot.get("estorno", 0))
 
         pendente = 0.0
         a_pagar: list[dict] = []
@@ -268,7 +276,7 @@ def get_month_plan(month: str = "") -> dict:
             inbox = efeito["inbox"]
             pendente = max(pendente - efeito["pendente"], 0.0)
             renda_pendente += efeito["renda"]
-        plan = compute_plan(renda_recebida, renda_pendente, gasto, agendado, pendente, dias_restantes, inbox)
+        plan = compute_plan(renda_recebida, renda_pendente, gasto, agendado, pendente, dias_restantes, inbox, estorno)
 
         # Top 5 categorias de gasto já realizado, com a participação de cada uma (%).
         cats = run_select(
@@ -302,7 +310,7 @@ def get_month_plan(month: str = "") -> dict:
             "is_current": is_current,
             "renda_recebida": round(renda_recebida, 2),
             "renda_pendente": round(renda_pendente, 2),
-            "gasto": round(gasto, 2),
+            "gasto": round(max(gasto - estorno, 0.0), 2),
             "agendado": round(agendado, 2),
             "pendente": round(pendente, 2),
             "dias_restantes": dias_restantes,

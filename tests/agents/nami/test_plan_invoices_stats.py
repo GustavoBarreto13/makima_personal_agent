@@ -64,6 +64,18 @@ def test_plan_fora_do_mes_corrente_nao_tem_gasto_por_dia():
     assert plan.compute_plan(1000, 0, 100, 0, 0, 0)["livre_por_dia"] is None
 
 
+def test_plan_estorno_sobe_o_livre_sem_virar_renda_nem_deixar_gasto_negativo():
+    # Estorno menor que o gasto: abate do gasto e sobe o livre na mesma medida.
+    p = plan.compute_plan(1000, 0, 200, 0, 0, 10, estorno=59.9)
+    assert p["renda_total"] == 1000.0
+    assert p["livre"] == 859.9 and p["barra"] == {"gasto": 140.1, "a_sair": 0.0, "livre": 859.9}
+
+    # Estorno maior que o gasto do mês (compra veio de mês anterior): gasto não fica negativo, mas o livre sobe inteiro.
+    p2 = plan.compute_plan(1000, 0, 20, 0, 0, 10, estorno=59.9)
+    assert p2["renda_total"] == 1000.0
+    assert p2["livre"] == 1039.9 and p2["barra"] == {"gasto": 0.0, "a_sair": 0.0, "livre": 1039.9}
+
+
 def test_expected_recurring_mensal_sempre_anual_so_no_mes_de_cobranca():
     items = [
         {"ciclo": "mensal", "valor": 100.0, "kind": "conta_fixa"},
