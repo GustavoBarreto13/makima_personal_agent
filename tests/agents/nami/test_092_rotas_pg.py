@@ -80,6 +80,24 @@ def test_pular_e_recomecar(api):
     assert api.post(f"{F}/setup/restart", json={}).json()["tracking_since"] == tools._today()
 
 
+def test_recurring_status_depois_do_setup_no_dia_24_nao_tem_atrasada(api, monkeypatch):
+    """B1 ponta a ponta: setup no dia 24 com renda dia 5 e conta fixa dia 10 não devolve atrasada."""
+    from datetime import date
+    monkeypatch.setattr(tools, "_today_date", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(tools_setup, "_today_date", lambda: date(2026, 12, 24))
+    r = api.post(f"{F}/setup", json={
+        "renda": {"valor": 5000, "dia": 5},
+        "contas": [{"name": "Aluguel", "categoria": "Moradia", "valor": 1500, "dia": 10, "aproximado": False}],
+    })
+    assert r.status_code == 200
+    rs = api.get(f"{F}/recurring-status")
+    assert rs.status_code == 200
+    items = {i["name"]: i for i in rs.json()["items"]}
+    assert items["Renda"]["next_billing"] == "2027-01-05" and items["Renda"]["cycle_status"] == "agendada"
+    assert items["Aluguel"]["next_billing"] == "2027-01-10" and items["Aluguel"]["cycle_status"] == "agendada"
+    assert rs.json()["pendentes_count"] == 0 and rs.json()["renda_pendente"] == 0.0
+
+
 def test_paguei_e_desfazer(api):
     api.post(f"{F}/setup", json=SETUP)
     sub = run_select("SELECT id, next_billing FROM subscriptions WHERE name = 'Luz'")[0]

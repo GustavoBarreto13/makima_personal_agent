@@ -1265,7 +1265,7 @@ def update_subscription(
 # Reaproveita a mesma tabela subscriptions (kind='conta_fixa') — a mecânica de
 # recorrência é idêntica; o que muda é o comportamento de confirmação de valor.
 
-def _cycle_status(sub: dict, today: date) -> str:
+def _cycle_status(sub: dict, today: date, since: date | None = None) -> str:
     """Deriva o status do ciclo corrente de uma recorrência — função pura, sem banco.
 
     IMPORTANTE: não usa `next_billing` como "vencimento deste ciclo" — esse campo é o
@@ -1277,9 +1277,12 @@ def _cycle_status(sub: dict, today: date) -> str:
         sub: dict com ao menos "ciclo", "next_billing" (ISO ou None),
             "next_billing_day" (int ou None).
         today: data de referência (sempre `_today_date()`, nunca `date.today()`).
+        since: data de início da contagem (`nami_settings.tracking_since`), ou None.
+            Vencimento anterior a `since` não é cobrado neste mês (decisão 7 da spec 092).
 
     Returns:
-        "agendada" — ciclo anual fora do mês de cobrança (edge case da spec 044).
+        "agendada" — ciclo anual fora do mês de cobrança (spec 044) ou vencido antes
+            de `since` (spec 092).
         "pendente" — dentro do ciclo, ainda não venceu.
         "atrasada" — dentro do ciclo, já venceu.
 
@@ -1290,6 +1293,9 @@ def _cycle_status(sub: dict, today: date) -> str:
     """
     due = _cycle_due_date(sub, today)
     if due is None:
+        return "agendada"
+    # Conta ou renda que venceu antes do começo/recomeço não é cobrada neste mês.
+    if since and due < since:
         return "agendada"
     return "atrasada" if today > due else "pendente"
 
@@ -1367,7 +1373,19 @@ def get_recurring_status(kind: str = "", status: str = "ativa") -> dict:
     ano_mes_fim = today.replace(day=monthrange(today.year, today.month)[1]).isoformat()
 
     # Sem a coluna nova (banco ainda não atualizado), vale só a data do lançamento.
-    dia_do_ciclo = "COALESCE(subscription_due, data)" if ensure_schema() else "data"
+    tem_schema = ensure_schema()
+    dia_do_ciclo = "COALESCE(subscription_due, data)" if tem_schema else "data"
+
+    # Vencimentos anteriores ao início da contagem (`tracking_since`) ficam como "agendada"
+    # para não cobrar o que já passou antes do começo ou de "Recomeçar de hoje" (spec 092).
+    since: date | None = None
+    if tem_schema:
+        try:
+            since_rows = run_select("SELECT tracking_since FROM nami_settings WHERE id = 1")
+            raw_since = since_rows[0].get("tracking_since") if since_rows else None
+            since = date.fromisoformat(raw_since) if isinstance(raw_since, str) else raw_since
+        except psycopg2.errors.UndefinedTable:
+            since = None
 
     items = []
     pendentes_count = 0
@@ -1394,7 +1412,7 @@ def get_recurring_status(kind: str = "", status: str = "ativa") -> dict:
         if paid_rows:
             cycle_status = "paga"
         else:
-            cycle_status = _cycle_status(sub, today)
+            cycle_status = _cycle_status(sub, today, since)
             if cycle_status in ("pendente", "atrasada"):
                 if is_renda:
                     renda_pendente += valor

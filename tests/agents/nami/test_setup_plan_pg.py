@@ -1004,3 +1004,70 @@ def test_pix_sem_o_nome_da_conta_no_meio_do_caminho_nao_pergunta(hoje):
     id = _pix("100,00", texto="Você enviou R$ {} para Fulano")
     _paguei_em(hoje, "2026-12-12")
     assert _perguntas() == {id: (None, None)} and plan.get_month_plan()["inbox_pendente"] == 100.0
+
+
+# ─── B1: recurring-status respeita tracking_since ────────────────────────────
+
+def test_comeco_no_dia_24_nao_marca_recorrencias_anteriores_como_atrasadas(hoje):
+    """Vencimento anterior a tracking_since sai de atrasada/pendente e vira agendada até o mês seguinte."""
+    hoje(2026, 12, 24)
+    setup.finish_setup(
+        renda={"valor": 5000, "dia": 5},
+        saldo=1200,
+        contas=[
+            {"name": "Aluguel", "categoria": "Moradia", "valor": 1500, "dia": 10, "aproximado": False},
+            {"name": "Luz", "categoria": "Moradia", "valor": 180, "dia": 28, "aproximado": True},
+        ],
+        cartoes=[],
+    )
+    st = tools.get_recurring_status()
+    por_nome = {it["name"]: it["cycle_status"] for it in st["items"]}
+    assert por_nome == {"Renda": "agendada", "Aluguel": "agendada", "Luz": "pendente"}
+    assert st["pendentes_count"] == 1 and st["renda_pendente"] == 0.0 and st["custo_fixo_mensal"] == 1680.0
+
+    # Conta que vence depois de tracking_since continua ficando atrasada normalmente se passar do dia.
+    hoje(2026, 12, 29)
+    por_nome_29 = {it["name"]: it["cycle_status"] for it in tools.get_recurring_status()["items"]}
+    assert por_nome_29 == {"Renda": "agendada", "Aluguel": "agendada", "Luz": "atrasada"}
+
+    # No mês seguinte, todas vencem depois de tracking_since e seguem o ciclo normal.
+    hoje(2027, 1, 3)
+    assert {it["name"]: it["cycle_status"] for it in tools.get_recurring_status()["items"]} == {
+        "Renda": "pendente", "Aluguel": "pendente", "Luz": "pendente"
+    }
+    hoje(2027, 1, 15)
+    assert {it["name"]: it["cycle_status"] for it in tools.get_recurring_status()["items"]} == {
+        "Renda": "atrasada", "Aluguel": "atrasada", "Luz": "pendente"
+    }
+
+
+def test_recomecar_tira_atraso_e_desfazer_devolve_inclusive_em_outra_ordem_e_em_paralelo(hoje):
+    """Recomeçar de hoje limpa o atraso anterior; desfazer devolve (repetido, fora de ordem ou simultâneo)."""
+    hoje(2026, 12, 15)
+    t_setup = setup.finish_setup(
+        renda={"valor": 5000, "dia": 5},
+        contas=[{"name": "Aluguel", "categoria": "Moradia", "valor": 1500, "dia": 10, "aproximado": False},
+                {"name": "Internet", "categoria": "Moradia", "valor": 100, "dia": 20, "aproximado": False}],
+    )["undo_token"]
+    # Internet vence dia 20: no dia 24 já está atrasada em relação ao tracking_since=15/12.
+    hoje(2026, 12, 24)
+    assert {it["name"]: it["cycle_status"] for it in tools.get_recurring_status()["items"]} == {
+        "Renda": "agendada", "Aluguel": "agendada", "Internet": "atrasada"
+    }
+    # Recomeçar no dia 24: Internet (dia 20 < 24) também deixa de estar atrasada.
+    t_restart = setup.restart_tracking()["undo_token"]
+    assert {it["name"]: it["cycle_status"] for it in tools.get_recurring_status()["items"]} == {
+        "Renda": "agendada", "Aluguel": "agendada", "Internet": "agendada"
+    }
+    # Desfazer o recomeço em paralelo e repetido volta para tracking_since=15/12 sem duplicar erro.
+    with ThreadPoolExecutor(4) as ex:
+        rs = list(ex.map(lambda _: setup.undo_setup(t_restart), range(4)))
+    assert all(r["status"] == "ok" for r in rs)
+    assert {it["name"]: it["cycle_status"] for it in tools.get_recurring_status()["items"]} == {
+        "Renda": "agendada", "Aluguel": "agendada", "Internet": "atrasada"
+    }
+    # E se o começo e um novo recomeço forem desfeitos em outra ordem (começo primeiro, depois recomeço):
+    t_restart2 = setup.restart_tracking()["undo_token"]
+    assert setup.undo_setup(t_setup)["status"] == "ok"
+    assert setup.undo_setup(t_restart2)["status"] == "ok"
+    assert tools.get_recurring_status()["items"] == []
