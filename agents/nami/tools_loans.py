@@ -1,75 +1,211 @@
 """Ferramentas de tracker de empréstimos e financiamentos para o agente Nami.
 
 Suporta sistemas PRICE (parcela fixa) e SAC (parcela decrescente).
-Permite cadastrar, consultar saldo devedor e simular amortizações e quitações.
+Permite cadastrar, consultar saldo devedor, registrar e desfazer pagamentos de parcelas
+(spec 092, FR-050/FR-077) e simular amortizações e quitações.
 
 Usage:
     Importado automaticamente pelo nami_agent em agents/nami/agent.py.
 """
 
+from __future__ import annotations
+
+from datetime import date
 import uuid
+from typing import Any
+
+import psycopg2.extras
 
 # Importa os helpers PostgreSQL compartilhados
-from agents.db import run_select, run_dml
+from agents.db import get_conn, run_dml, run_select
+from agents.nami.debt_math import mensagem_celebracao_quitacao
+from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
     _resolve_account,
-    create_transaction,
+    _today,
+    _today_date,
+    _touch_calendar,
+    create_transaction_on_cursor,
 )
-from agents.nami.tools_credit_cards import get_card_debt_summary
+from agents.nami.tools_credit_cards import _add_months, _clamp_day, get_card_debt_summary
+
+# Mapeamento do tipo do empréstimo para a categoria da despesa gerada ao pagar parcela.
+_CATEGORIA_MAP = {
+    "imobiliario": "Moradia",
+    "veiculo": "Transporte",
+}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Helpers matemáticos para cálculo de amortização
+# Helpers matemáticos e de calendário para empréstimos
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _price_pmt(pv: float, i: float, n: int) -> float:
-    """Calcula a parcela fixa do sistema PRICE (amortização francesa).
+    """Calcular a parcela fixa do sistema PRICE (amortização francesa).
 
     Args:
-        pv: Principal (valor original do empréstimo)
-        i: Taxa de juros mensal (ex.: 0.01 para 1%)
-        n: Número total de parcelas
+        pv: Principal (valor original do empréstimo).
+        i: Taxa de juros mensal (ex.: 0.01 para 1%).
+        n: Número total de parcelas.
 
     Returns:
         Valor da parcela mensal fixa.
     """
+    if n <= 0:
+        return 0.0
+    if i <= 0:
+        return pv / n
     # Fórmula: PMT = PV × i × (1+i)^n / ((1+i)^n - 1)
     return pv * i * (1 + i) ** n / ((1 + i) ** n - 1)
 
 
 def _price_balance(pv: float, i: float, n: int, k: int) -> float:
-    """Calcula o saldo devedor após k parcelas pagas no sistema PRICE.
+    """Calcular o saldo devedor após k parcelas pagas no sistema PRICE.
 
     Args:
-        pv: Principal original
-        i: Taxa de juros mensal
-        n: Total de parcelas
-        k: Parcelas já pagas
+        pv: Principal original.
+        i: Taxa de juros mensal.
+        n: Total de parcelas.
+        k: Parcelas já pagas.
 
     Returns:
         Saldo devedor restante após k pagamentos.
     """
+    if n <= 0 or k >= n:
+        return 0.0
+    if i <= 0:
+        return max(0.0, pv - k * (pv / n))
     # Fórmula: SD_k = PV×(1+i)^k - PMT×((1+i)^k - 1)/i
     pmt = _price_pmt(pv, i, n)
-    return pv * (1 + i) ** k - pmt * ((1 + i) ** k - 1) / i
+    return max(0.0, pv * (1 + i) ** k - pmt * ((1 + i) ** k - 1) / i)
 
 
 def _sac_balance(pv: float, n: int, k: int) -> float:
-    """Calcula o saldo devedor após k parcelas pagas no sistema SAC.
+    """Calcular o saldo devedor após k parcelas pagas no sistema SAC.
 
-    No SAC, a amortização (A = PV/n) é constante, então o saldo
-    decresce linearmente a cada mês.
+    No SAC, a amortização (A = PV/n) é constante, então o saldo decresce linearmente.
 
     Args:
-        pv: Principal original
-        n: Total de parcelas
-        k: Parcelas já pagas
+        pv: Principal original.
+        n: Total de parcelas.
+        k: Parcelas já pagas.
 
     Returns:
         Saldo devedor restante após k pagamentos.
     """
+    if n <= 0 or k >= n:
+        return 0.0
     # Fórmula: SD_k = PV - k × (PV/n)
-    return pv - k * (pv / n)
+    return max(0.0, pv - k * (pv / n))
+
+
+def loan_balance_value(loan: dict) -> float:
+    """Calcular o saldo devedor atual de um empréstimo, já abatendo amortização extra.
+
+    Args:
+        loan: Dicionário com campos de uma linha da tabela ``loans``.
+
+    Returns:
+        Saldo devedor atual em reais (>= 0), arredondado em 2 casas.
+    """
+    pv = float(loan.get("valor_original") or 0.0)
+    i = float(loan.get("taxa_juros_mensal") or 0.0)
+    n = int(loan.get("num_parcelas_total") or 0)
+    k = int(loan.get("parcelas_pagas") or 0)
+    extra = float(loan.get("amortizacao_extra") or 0.0)
+    if n <= 0 or pv <= 0:
+        return 0.0
+    if (loan.get("sistema_amortizacao") or "PRICE") == "PRICE":
+        base = _price_balance(pv, i, n, k)
+    else:
+        base = _sac_balance(pv, n, k)
+    return round(max(0.0, base - extra), 2) + 0.0
+
+
+def loan_installment_value(loan: dict) -> float:
+    """Calcular o valor da próxima parcela do empréstimo (PRICE fixa ou SAC recalculada).
+
+    Args:
+        loan: Dicionário com campos de uma linha da tabela ``loans``.
+
+    Returns:
+        Valor da parcela em reais (>= 0), arredondado em 2 casas.
+    """
+    saldo = loan_balance_value(loan)
+    if saldo <= 0.01:
+        return 0.0
+    sistema = loan.get("sistema_amortizacao") or "PRICE"
+    pv = float(loan.get("valor_original") or 0.0)
+    i = float(loan.get("taxa_juros_mensal") or 0.0)
+    n = int(loan.get("num_parcelas_total") or 0)
+    if sistema == "SAC" and pv > 0 and n > 0:
+        amort = pv / n
+        pmt = amort + saldo * i
+        return round(min(pmt, saldo + saldo * i), 2) + 0.0
+    val = float(loan.get("valor_parcela") or 0.0)
+    if val <= 0 and pv > 0 and n > 0:
+        val = _price_pmt(pv, i, n)
+    return round(min(val, saldo + saldo * i) if val > 0 else 0.0, 2) + 0.0
+
+
+def _parse_date(valor: Any) -> date | None:
+    """Converter date ou texto ISO em ``date``, ou None se vazio."""
+    if valor is None:
+        return None
+    if isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor)[:10])
+    except ValueError:
+        return None
+
+
+def loan_due_for_month(loan: dict, year: int, month: int) -> tuple[int, date] | None:
+    """Retornar ``(indice_0_based, data_vencimento)`` da parcela que cai em ``(year, month)``.
+
+    Usa ``primeiro_vencimento`` + meses consecutivos, respeitando ``num_parcelas_total``.
+
+    Args:
+        loan: Linha de ``loans``.
+        year: Ano desejado.
+        month: Mês desejado (1 a 12).
+
+    Returns:
+        Tupla ``(indice_0_based, data_vencimento)`` ou ``None`` se nenhuma parcela cai nesse mês.
+    """
+    pv = _parse_date(loan.get("primeiro_vencimento"))
+    n = int(loan.get("num_parcelas_total") or 0)
+    if pv is None or n <= 0:
+        return None
+    diff = (year - pv.year) * 12 + (month - pv.month)
+    if 0 <= diff < n:
+        return diff, _clamp_day(year, month, pv.day)
+    return None
+
+
+def loan_next_due_date(loan: dict, paid_dues: set[date] | None = None) -> date | None:
+    """Descobrir a data de vencimento da próxima parcela ainda não paga do empréstimo.
+
+    Args:
+        loan: Linha de ``loans``.
+        paid_dues: Conjunto opcional de ``loan_due`` já pagos (de ``transactions``).
+
+    Returns:
+        Próxima data de vencimento ou ``None`` se o empréstimo já terminou ou não tem data.
+    """
+    pv = _parse_date(loan.get("primeiro_vencimento"))
+    n = int(loan.get("num_parcelas_total") or 0)
+    k = int(loan.get("parcelas_pagas") or 0)
+    if pv is None or n <= 0 or k >= n:
+        return None
+    pagos = paid_dues or set()
+    # Começa a procurar pela parcela k (ou primeira não quitada em transactions).
+    for idx in range(k, n):
+        y, m = _add_months(pv.year, pv.month, idx)
+        due = _clamp_day(y, m, pv.day)
+        if due not in pagos:
+            return due
+    return None
 
 
 def _simulate_loan_months(
@@ -77,21 +213,21 @@ def _simulate_loan_months(
     i: float,
     pmt: float,
 ) -> tuple:
-    """Simula mês a mês um empréstimo com parcela fixa até quitação.
+    """Simular mês a mês um empréstimo com parcela fixa até quitação.
 
     Args:
-        start_balance: Saldo devedor inicial
-        i: Taxa de juros mensal
-        pmt: Valor da parcela mensal
+        start_balance: Saldo devedor inicial.
+        i: Taxa de juros mensal.
+        pmt: Valor da parcela mensal.
 
     Returns:
-        Tupla (meses_ate_quitacao, juros_total_pago)
+        Tupla ``(meses_ate_quitacao, juros_total_pago)``.
     """
     balance = start_balance
     meses = 0
     juros_total = 0.0
 
-    # Limite de 50 anos para evitar loop infinito em caso de parcela insuficiente
+    # Limite de 50 anos para evitar loop infinito em caso de parcela insuficiente.
     while balance > 0.01 and meses < 600:
         meses += 1
         juros = balance * i
@@ -128,18 +264,18 @@ def register_loan(
     """Cadastra um empréstimo ou financiamento no PostgreSQL.
 
     Args:
-        name: Nome do empréstimo (ex.: "Carro Onix", "Consignado Itaú")
-        tipo: Tipo — "veiculo" | "consignado" | "pessoal" | "imobiliario" | "outro"
-        sistema_amortizacao: "PRICE" (parcela fixa) ou "SAC" (parcela decrescente)
-        valor_original: Valor total financiado em reais
-        taxa_juros_mensal: Taxa mensal (ex.: 0.0099 para 0.99%)
-        num_parcelas: Total de parcelas do contrato
-        parcelas_pagas: Quantas já foram pagas até hoje
-        valor_parcela: Valor da parcela atual (para SAC: próxima parcela)
-        primeiro_vencimento: Data da 1ª parcela no formato AAAA-MM-DD
-        conta: Conta de débito (deve estar em accounts)
-        desconto_folha: True se for consignado/débito automático em folha
-        notes: Observações opcionais
+        name: Nome do empréstimo (ex.: "Carro Onix", "Consignado Itaú").
+        tipo: Tipo — "veiculo" | "consignado" | "pessoal" | "imobiliario" | "outro".
+        sistema_amortizacao: "PRICE" (parcela fixa) ou "SAC" (parcela decrescente).
+        valor_original: Valor total financiado em reais.
+        taxa_juros_mensal: Taxa mensal (ex.: 0.0099 para 0.99%).
+        num_parcelas: Total de parcelas do contrato.
+        parcelas_pagas: Quantas já foram pagas até hoje.
+        valor_parcela: Valor da parcela atual (para SAC: próxima parcela).
+        primeiro_vencimento: Data da 1ª parcela no formato AAAA-MM-DD.
+        conta: Conta de débito (deve estar em accounts).
+        desconto_folha: True se for consignado/débito automático em folha.
+        notes: Observações opcionais.
 
     Returns:
         Dicionário com "status": "ok" e id, ou "status": "error".
@@ -154,6 +290,7 @@ def register_loan(
     if acc_obj is None:
         return {"status": "error", "message": f"Conta não encontrada: '{conta}'. Use list_accounts() para ver as contas disponíveis."}
 
+    ensure_schema()
     loan_id = str(uuid.uuid4())
 
     sql = """
@@ -175,7 +312,7 @@ def register_loan(
         "num_parcelas":        int(num_parcelas),
         "parcelas_pagas":      int(parcelas_pagas),
         "valor_parcela":       float(valor_parcela),
-        "primeiro_vencimento": primeiro_vencimento,
+        "primeiro_vencimento": primeiro_vencimento or _today(),
         "conta":               acc_obj["name"],
         "account_id":          acc_obj["id"],
         "desconto_folha":      bool(desconto_folha),
@@ -193,38 +330,38 @@ def list_loans(status: str = "ativo") -> dict:
     """Lista todos os empréstimos com saldo devedor atual e parcelas restantes.
 
     Args:
-        status: "ativo" (padrão) ou "quitado" para filtrar por situação
+        status: "ativo" (padrão), "quitado" ou "todos" para filtrar por situação.
 
     Returns:
         Lista de empréstimos com saldo devedor calculado pelo sistema de amortização.
     """
-    # primeiro_vencimento::text converte date para string — equivalente ao CAST(... AS STRING) do BigQuery
-    sql = """
+    ensure_schema()
+    where = "WHERE (deleted = FALSE OR deleted IS NULL)"
+    params: dict[str, Any] = {}
+    if status and status != "todos":
+        where += " AND status = %(status)s"
+        params["status"] = status
+
+    sql = f"""
         SELECT id, name, tipo, sistema_amortizacao, valor_original, taxa_juros_mensal,
                num_parcelas_total, parcelas_pagas, valor_parcela,
+               COALESCE(amortizacao_extra, 0) AS amortizacao_extra,
                primeiro_vencimento::text AS primeiro_vencimento,
-               conta, desconto_folha, status, notes
+               conta, account_id, desconto_folha, status, notes
         FROM loans
-        WHERE status = %(status)s
-          AND (deleted = FALSE OR deleted IS NULL)
+        {where}
         ORDER BY taxa_juros_mensal DESC
     """
-    params = {"status": status}
 
     try:
         rows = run_select(sql, params)
 
-        # Calcula saldo devedor para cada empréstimo usando o sistema correto
         for loan in rows:
-            pv = loan["valor_original"]
-            i = loan["taxa_juros_mensal"]
-            n = loan["num_parcelas_total"]
-            k = loan["parcelas_pagas"]
-            if loan["sistema_amortizacao"] == "PRICE":
-                loan["saldo_devedor"] = round(_price_balance(pv, i, n, k), 2)
-            else:  # SAC
-                loan["saldo_devedor"] = round(_sac_balance(pv, n, k), 2)
-            loan["parcelas_restantes"] = n - k
+            loan["saldo_devedor"] = loan_balance_value(loan)
+            loan["proxima_parcela"] = loan_installment_value(loan)
+            n = int(loan.get("num_parcelas_total") or 0)
+            k = int(loan.get("parcelas_pagas") or 0)
+            loan["parcelas_restantes"] = max(n - k, 0)
 
         return {"status": "ok", "loans": rows, "count": len(rows)}
     except Exception as e:
@@ -235,12 +372,13 @@ def get_loan_balance(loan_id: str) -> dict:
     """Retorna saldo devedor atual, parcelas restantes e valor da próxima parcela.
 
     Args:
-        loan_id: ID do empréstimo (retornado por register_loan)
+        loan_id: ID do empréstimo (retornado por register_loan).
 
     Returns:
         Dicionário com saldo devedor, parcelas restantes e próxima parcela.
     """
-    sql = "SELECT * FROM loans WHERE id = %(id)s AND status = 'ativo'"
+    ensure_schema()
+    sql = "SELECT * FROM loans WHERE id = %(id)s AND status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)"
     params = {"id": loan_id}
 
     try:
@@ -249,29 +387,20 @@ def get_loan_balance(loan_id: str) -> dict:
             return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
 
         loan = rows[0]
-        pv = loan["valor_original"]
-        i = loan["taxa_juros_mensal"]
-        n = loan["num_parcelas_total"]
-        k = loan["parcelas_pagas"]
-        sistema = loan["sistema_amortizacao"]
-
-        if sistema == "PRICE":
-            saldo = _price_balance(pv, i, n, k)
-            proxima_parcela = loan["valor_parcela"]  # PRICE: parcela fixa
-        else:  # SAC
-            saldo = _sac_balance(pv, n, k)
-            a = pv / n  # amortização constante
-            proxima_parcela = a + saldo * i  # SAC: amortização + juros sobre saldo atual
+        n = int(loan["num_parcelas_total"] or 0)
+        k = int(loan["parcelas_pagas"] or 0)
+        saldo = loan_balance_value(loan)
+        proxima_parcela = loan_installment_value(loan)
 
         return {
             "status": "ok",
             "name": loan["name"],
-            "sistema": sistema,
-            "saldo_devedor": round(max(0, saldo), 2),
-            "parcelas_restantes": n - k,
-            "proxima_parcela": round(proxima_parcela, 2),
-            "taxa_juros_mensal": i,
-            "desconto_folha": loan["desconto_folha"],
+            "sistema": loan["sistema_amortizacao"],
+            "saldo_devedor": saldo,
+            "parcelas_restantes": max(n - k, 0),
+            "proxima_parcela": proxima_parcela,
+            "taxa_juros_mensal": float(loan["taxa_juros_mensal"] or 0.0),
+            "desconto_folha": bool(loan["desconto_folha"]),
         }
     except Exception as e:
         return {"status": "error", "message": str(e)}
@@ -284,7 +413,7 @@ def simulate_early_payoff(loan_id: str) -> dict:
     garantido pelo CDC, Código de Defesa do Consumidor).
 
     Args:
-        loan_id: ID do empréstimo a quitar
+        loan_id: ID do empréstimo a quitar.
 
     Returns:
         Dicionário com valor de quitação e economia estimada vs. seguir pagando.
@@ -297,9 +426,9 @@ def simulate_early_payoff(loan_id: str) -> dict:
     parcelas_restantes = balance_info["parcelas_restantes"]
     proxima_parcela = balance_info["proxima_parcela"]
 
-    # Custo total se continuar pagando normalmente (aproximação para SAC)
+    # Custo total se continuar pagando normalmente (aproximação para SAC).
     custo_continuar = proxima_parcela * parcelas_restantes
-    economia = custo_continuar - saldo
+    economia = max(0.0, custo_continuar - saldo)
 
     return {
         "status": "ok",
@@ -321,13 +450,14 @@ def simulate_amortization(loan_id: str, extra_value: float) -> dict:
     quantas parcelas são eliminadas e quanto se economiza em juros.
 
     Args:
-        loan_id: ID do empréstimo
-        extra_value: Valor extra a ser amortizado hoje (em reais)
+        loan_id: ID do empréstimo.
+        extra_value: Valor extra a ser amortizado hoje (em reais).
 
     Returns:
         Dicionário com parcelas eliminadas e economia de juros.
     """
-    sql = "SELECT * FROM loans WHERE id = %(id)s AND status = 'ativo'"
+    ensure_schema()
+    sql = "SELECT * FROM loans WHERE id = %(id)s AND status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)"
     params = {"id": loan_id}
 
     try:
@@ -336,20 +466,12 @@ def simulate_amortization(loan_id: str, extra_value: float) -> dict:
             return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
 
         loan = rows[0]
-        pv = loan["valor_original"]
-        i = loan["taxa_juros_mensal"]
-        n = loan["num_parcelas_total"]
-        k = loan["parcelas_pagas"]
-        pmt = loan["valor_parcela"]
+        i = float(loan["taxa_juros_mensal"] or 0.0)
+        pmt = loan_installment_value(loan) or float(loan["valor_parcela"] or 0.0)
+        saldo_atual = loan_balance_value(loan)
+        novo_saldo = max(0.0, saldo_atual - float(extra_value))
 
-        if loan["sistema_amortizacao"] == "PRICE":
-            saldo_atual = _price_balance(pv, i, n, k)
-        else:
-            saldo_atual = _sac_balance(pv, n, k)
-
-        novo_saldo = max(0.0, saldo_atual - extra_value)
-
-        # Simula os dois cenários mês a mês para calcular diferença de juros
+        # Simula os dois cenários mês a mês para calcular diferença de juros.
         meses_sem, juros_sem = _simulate_loan_months(saldo_atual, i, pmt)
         meses_com, juros_com = _simulate_loan_months(novo_saldo, i, pmt)
 
@@ -374,13 +496,14 @@ def simulate_accelerated_payment(loan_id: str, extra_monthly: float) -> dict:
     """Simula nova data de quitação pagando X a mais por mês.
 
     Args:
-        loan_id: ID do empréstimo
-        extra_monthly: Valor extra a pagar por mês (em reais)
+        loan_id: ID do empréstimo.
+        extra_monthly: Valor extra a pagar por mês (em reais).
 
     Returns:
         Dicionário com meses economizados e juros poupados.
     """
-    sql = "SELECT * FROM loans WHERE id = %(id)s AND status = 'ativo'"
+    ensure_schema()
+    sql = "SELECT * FROM loans WHERE id = %(id)s AND status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)"
     params = {"id": loan_id}
 
     try:
@@ -389,20 +512,13 @@ def simulate_accelerated_payment(loan_id: str, extra_monthly: float) -> dict:
             return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
 
         loan = rows[0]
-        pv = loan["valor_original"]
-        i = loan["taxa_juros_mensal"]
-        n = loan["num_parcelas_total"]
-        k = loan["parcelas_pagas"]
-        pmt = loan["valor_parcela"]
+        i = float(loan["taxa_juros_mensal"] or 0.0)
+        pmt = loan_installment_value(loan) or float(loan["valor_parcela"] or 0.0)
+        saldo = loan_balance_value(loan)
 
-        if loan["sistema_amortizacao"] == "PRICE":
-            saldo = _price_balance(pv, i, n, k)
-        else:
-            saldo = _sac_balance(pv, n, k)
-
-        # Simula o cenário atual e o acelerado para comparar
+        # Simula o cenário atual e o acelerado para comparar.
         meses_atual, juros_atual = _simulate_loan_months(saldo, i, pmt)
-        meses_novo, juros_novo = _simulate_loan_months(saldo, i, pmt + extra_monthly)
+        meses_novo, juros_novo = _simulate_loan_months(saldo, i, pmt + float(extra_monthly))
 
         meses_economizados = meses_atual - meses_novo
         economia_juros = max(0.0, juros_atual - juros_novo)
@@ -422,20 +538,31 @@ def simulate_accelerated_payment(loan_id: str, extra_monthly: float) -> dict:
         return {"status": "error", "message": str(e)}
 
 
-def compare_payoff_priority() -> dict:
-    """Lista cartões e empréstimos ativos ordenados por taxa de juros (maior primeiro).
+def compare_payoff_priority(strategy: str = "avalanche") -> dict:
+    """Lista cartões e empréstimos ativos ordenados pela estratégia escolhida.
 
-    Implementa a lógica do Método Avalanche: atacar a dívida mais cara primeiro
-    minimiza o custo total de juros pagos ao longo do tempo.
+    Suporta duas ordens (spec 092, FR-056/FR-069):
+      * ``"avalanche"`` ou ``"mais_cara"`` (padrão): maior taxa de juros primeiro — economiza juros.
+      * ``"snowball"`` ou ``"menor_primeiro"``: menor saldo primeiro — vitórias rápidas.
+
+    Args:
+        strategy: ``"avalanche"`` / ``"mais_cara"`` (padrão) ou ``"snowball"`` / ``"menor_primeiro"``.
 
     Returns:
         Lista priorizada de todas as dívidas com recomendação de ordem de ataque.
     """
+    ensure_schema()
+    estrategia = (strategy or "avalanche").strip().lower()
+    if estrategia not in ("avalanche", "mais_cara", "snowball", "menor_primeiro"):
+        return {"status": "error", "message": "strategy deve ser 'avalanche'/'mais_cara' ou 'snowball'/'menor_primeiro'"}
+    menor_primeiro = estrategia in ("snowball", "menor_primeiro")
+
     sql = """
-        SELECT id, name, taxa_juros_mensal, valor_original,
-               num_parcelas_total, parcelas_pagas, sistema_amortizacao, valor_parcela
+        SELECT id, name, tipo, taxa_juros_mensal, valor_original,
+               num_parcelas_total, parcelas_pagas, sistema_amortizacao, valor_parcela,
+               COALESCE(amortizacao_extra, 0) AS amortizacao_extra, desconto_folha
         FROM loans
-        WHERE status = 'ativo'
+        WHERE status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)
     """
 
     try:
@@ -444,48 +571,53 @@ def compare_payoff_priority() -> dict:
 
         priority = []
 
-        # Adiciona empréstimos com saldo devedor calculado
         for loan in loans:
-            pv = loan["valor_original"]
-            i = loan["taxa_juros_mensal"]
-            n = loan["num_parcelas_total"]
-            k = loan["parcelas_pagas"]
-            if loan["sistema_amortizacao"] == "PRICE":
-                saldo = _price_balance(pv, i, n, k)
-            else:
-                saldo = _sac_balance(pv, n, k)
-
+            saldo = loan_balance_value(loan)
+            if saldo <= 0.01:
+                continue
+            i = float(loan["taxa_juros_mensal"] or 0.0)
             priority.append({
+                "id": loan["id"],
                 "tipo": "emprestimo",
+                "subtipo": loan.get("tipo") or "outro",
                 "name": loan["name"],
                 "taxa_juros_mensal": i,
                 "taxa_juros_anual": round((1 + i) ** 12 - 1, 4),
-                "saldo_devedor": round(saldo, 2),
+                "saldo_devedor": saldo,
+                "recebe_extra": loan.get("tipo") != "imobiliario" and not loan.get("desconto_folha"),
             })
 
-        # Adiciona cartões com dívida ativa
         if card_summary["status"] == "ok":
             for card in card_summary["cards"]:
                 if card["divida_atual"] > 0:
-                    i = card["taxa_juros_mensal"]
+                    i = float(card["taxa_juros_mensal"] or 0.0)
                     priority.append({
+                        "id": card["id"],
                         "tipo": "cartao",
+                        "subtipo": "cartao",
                         "name": card["name"],
                         "taxa_juros_mensal": i,
                         "taxa_juros_anual": round((1 + i) ** 12 - 1, 4),
                         "saldo_devedor": card["divida_atual"],
+                        "recebe_extra": True,
                     })
 
-        # Ordena do maior para o menor juros (Método Avalanche)
-        priority.sort(key=lambda x: x["taxa_juros_mensal"], reverse=True)
+        if menor_primeiro:
+            priority.sort(key=lambda x: (x["saldo_devedor"], -x["taxa_juros_mensal"]))
+            rotulo = "Menor primeiro"
+        else:
+            priority.sort(key=lambda x: (-x["taxa_juros_mensal"], x["saldo_devedor"]))
+            rotulo = "Mais cara primeiro"
 
+        atacaveis = [p for p in priority if p["recebe_extra"]] or priority
         recomendacao = (
-            f"Método Avalanche: pague o mínimo em todos e concentre o dinheiro extra "
-            f"em '{priority[0]['name']}' ({priority[0]['taxa_juros_mensal']*100:.1f}%/mês) primeiro."
-        ) if priority else "Sem dívidas ativas!"
+            f"{rotulo}: mantenha as parcelas em dia e concentre o valor extra "
+            f"em '{atacaveis[0]['name']}' primeiro."
+        ) if atacaveis else "Sem dívidas ativas!"
 
         return {
             "status": "ok",
+            "strategy": "menor_primeiro" if menor_primeiro else "mais_cara",
             "priority": priority,
             "recomendacao": recomendacao,
         }
@@ -513,7 +645,7 @@ def update_loan(
         Dicionário com "status": "ok" ou "status": "error".
     """
     sets = ["updated_at = NOW()"]
-    params = {"id": loan_id}
+    params: dict[str, Any] = {"id": loan_id}
 
     if name:
         sets.append("name = %(name)s")
@@ -576,88 +708,266 @@ def delete_loan(loan_id: str) -> dict:
         return {"status": "error", "message": str(e)}
 
 
-def register_loan_payment(loan_id: str, data: str = "") -> dict:
-    """Registra o pagamento de uma parcela de empréstimo ou financiamento.
+# ─────────────────────────────────────────────────────────────────────────────
+# Pagamento e Desfazer de parcela de empréstimo (atômico — spec 092, FR-050/077)
+# ─────────────────────────────────────────────────────────────────────────────
 
-    Incrementa o contador de parcelas pagas no empréstimo E cria uma transação
-    tipo Despesa em `transactions` — mantendo a fonte da verdade unificada.
+def _escolher_loan_due(cur: Any, loan: dict, pay_date: date, loan_due_override: date | None = None) -> date | None:
+    """Decidir qual vencimento esta parcela está quitando (mês atual se em aberto, senão próximo)."""
+    if loan_due_override is not None:
+        return loan_due_override
+    cur.execute(
+        "SELECT loan_due FROM transactions WHERE deleted = FALSE AND loan_id = %s AND loan_due IS NOT NULL",
+        (loan["id"],),
+    )
+    pagos = {r["loan_due"] for r in cur.fetchall() if r["loan_due"]}
+    # Se há parcela do mês da data de pagamento ainda não quitada, quita ela (mantém o livre em delta 0).
+    no_mes = loan_due_for_month(loan, pay_date.year, pay_date.month)
+    if no_mes and no_mes[1] not in pagos:
+        return no_mes[1]
+    return loan_next_due_date(loan, pagos) or pay_date
+
+
+def register_loan_payment_on_cursor(
+    cur: Any,
+    loan_id: str,
+    data: str = "",
+    valor: float | None = None,
+    account_id: str = "",
+    conta: str = "",
+    source: str = "manual",
+    loan_due_override: date | None = None,
+    guardar_undo: bool = True,
+) -> dict:
+    """Registrar pagamento de uma parcela de empréstimo no cursor aberto (tudo-ou-nada).
+
+    Usada por ``register_loan_payment`` e por ``accept_inbox(..., loan_ids=...)`` para que
+    o pagamento de parcela (manual ou débito automático) siga exatamente a mesma regra:
+    cria a despesa ligada com ``loan_id`` e ``loan_due``, avança ``parcelas_pagas``,
+    marca ``status = 'quitado'`` ao zerar e grava recibo em ``nami_undo``.
 
     Args:
-        loan_id: ID do empréstimo (retornado por register_loan)
-        data: Data do pagamento no formato AAAA-MM-DD (padrão: hoje)
+        cur: Cursor psycopg2 (RealDictCursor) dentro de uma transação ativa.
+        loan_id: ID do empréstimo.
+        data: Data do pagamento ``AAAA-MM-DD`` (vazio = hoje em São Paulo).
+        valor: Valor real pago (None = valor calculado da parcela).
+        account_id: ID da conta de débito (opcional; usa a do empréstimo se vazio).
+        conta: Nome da conta de débito (opcional).
+        source: Origem do lançamento (``"manual"``, ``"banco"``, ``"plano_dividas"``).
+        loan_due_override: Data de vencimento específica quitada (opcional).
+        guardar_undo: Se True, grava registro em ``nami_undo`` e devolve ``undo_token``.
 
     Returns:
-        Dicionário com status, saldo restante e número de parcelas restantes.
+        Dicionário com ``status``, ``transaction_id``, ``undo_token``, ``parcelas_pagas``,
+        ``parcelas_restantes``, ``saldo_restante``, ``loan_due``, ``quitou`` e ``celebracao``.
     """
-    sql_loan = """
+    cur.execute(
+        """
         SELECT id, name, tipo, sistema_amortizacao, valor_original,
                taxa_juros_mensal, num_parcelas_total, parcelas_pagas,
-               valor_parcela, conta, desconto_folha, status
-        FROM loans
-        WHERE id = %(loan_id)s AND status = 'ativo'
-    """
-    params = {"loan_id": loan_id}
+               valor_parcela, COALESCE(amortizacao_extra, 0) AS amortizacao_extra,
+               primeiro_vencimento, conta, account_id, desconto_folha, status
+          FROM loans
+         WHERE id = %s AND status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)
+           FOR UPDATE
+        """,
+        (loan_id,),
+    )
+    loan = cur.fetchone()
+    if not loan:
+        return erro("not_found", f"Empréstimo não encontrado ou inativo: {loan_id}")
 
-    try:
-        loans = run_select(sql_loan, params)
-        if not loans:
-            return {"status": "error", "message": f"Empréstimo não encontrado ou inativo: {loan_id}"}
+    k = int(loan["parcelas_pagas"] or 0)
+    n = int(loan["num_parcelas_total"] or 0)
+    if n > 0 and k >= n:
+        return erro("conflict", f"Empréstimo '{loan['name']}' já está quitado ({n}/{n} parcelas)")
 
-        loan = loans[0]
-        k = loan["parcelas_pagas"]
-        n = loan["num_parcelas_total"]
+    pay_date_str = data or _today()
+    pay_date = date.fromisoformat(pay_date_str)
+    valor_efetivo = round(float(valor), 2) if valor is not None else loan_installment_value(loan)
+    if valor_efetivo <= 0:
+        valor_efetivo = round(float(loan["valor_parcela"] or 0.0), 2)
+    if valor_efetivo <= 0:
+        return erro("invalid", "O valor da parcela precisa ser maior que zero.")
 
-        if k >= n:
-            return {"status": "error", "message": f"Empréstimo '{loan['name']}' já está quitado ({n}/{n} parcelas)"}
+    categoria = _CATEGORIA_MAP.get(loan["tipo"], "Inbox")
+    loan_due = _escolher_loan_due(cur, loan, pay_date, loan_due_override)
+    acc_id = account_id or loan.get("account_id") or ""
+    acc_name = conta or loan.get("conta") or ""
 
-        # Mapeia tipo do empréstimo para categoria da transação
-        _CATEGORIA_MAP = {
-            "imobiliario": "Moradia",
-            "veiculo":     "Transporte",
-        }
-        categoria = _CATEGORIA_MAP.get(loan["tipo"], "Inbox")
+    # Cria a transação Despesa na mesma transação do banco.
+    tx = create_transaction_on_cursor(
+        cur,
+        name=f"Parcela {k + 1}/{n} — {loan['name']}" if n > 0 else f"Parcela — {loan['name']}",
+        valor=valor_efetivo,
+        tipo="Despesa",
+        categoria=categoria,
+        conta=acc_name,
+        account_id=acc_id,
+        data=pay_date_str,
+        source=source,
+    )
+    if tx.get("status") != "ok":
+        return erro("invalid", f"Erro ao registrar transação: {tx.get('message')}")
+    tx_id = tx["id"]
 
-        # Cria transação Despesa — registra o pagamento na fonte da verdade
-        tx = create_transaction(
-            name=f"Parcela {k + 1}/{n} — {loan['name']}",
-            valor=float(loan["valor_parcela"]),
-            tipo="Despesa",
-            categoria=categoria,
-            conta=loan["conta"],
-            data=data,
-        )
-        if tx.get("status") != "ok":
-            return {"status": "error", "message": f"Erro ao registrar transação: {tx.get('message')}"}
+    # Vincula loan_id e loan_due na transação criada para o plano nunca contar em dobro.
+    cur.execute(
+        "UPDATE transactions SET loan_id = %s, loan_due = %s WHERE id = %s",
+        (loan_id, loan_due, tx_id),
+    )
 
-        # Incrementa parcelas_pagas no empréstimo via UPDATE
-        sql_update = """
-            UPDATE loans
-            SET parcelas_pagas = parcelas_pagas + 1,
-                updated_at = NOW()
-            WHERE id = %(loan_id)s
+    k_novo = k + 1
+    saldo_restante = loan_balance_value({**loan, "parcelas_pagas": k_novo})
+    quitou = (n > 0 and k_novo >= n) or saldo_restante <= 0.01
+    novo_status = "quitado" if quitou else "ativo"
+
+    cur.execute(
         """
-        run_dml(sql_update, params)
+        UPDATE loans
+           SET parcelas_pagas = %s,
+               status = %s,
+               updated_at = NOW()
+         WHERE id = %s
+        """,
+        (k_novo, novo_status, loan_id),
+    )
 
-        # Calcula saldo restante após este pagamento
-        k_novo = k + 1
-        pv = loan["valor_original"]
-        i = loan["taxa_juros_mensal"]
-        if loan["sistema_amortizacao"] == "PRICE":
-            saldo_restante = max(0.0, _price_balance(pv, i, n, k_novo))
-        else:
-            saldo_restante = max(0.0, _sac_balance(pv, n, k_novo))
+    undo_token = None
+    if guardar_undo:
+        undo_token = str(uuid.uuid4())
+        cur.execute(
+            "INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'loan_pay', %s)",
+            (undo_token, psycopg2.extras.Json({
+                "loan_id": loan_id,
+                "transaction_id": tx_id,
+                "parcelas_pagas_antes": k,
+                "status_antes": loan["status"],
+                "loan_due": loan_due.isoformat() if loan_due else None,
+            })),
+        )
 
-        return {
-            "status": "ok",
-            "message": (
-                f"Parcela {k + 1}/{n} de '{loan['name']}' registrada — "
-                f"R${loan['valor_parcela']:.2f}. "
-                f"Saldo restante: R${saldo_restante:.2f} ({n - k_novo} parcelas)"
-            ),
-            "parcelas_pagas": k_novo,
-            "parcelas_restantes": n - k_novo,
-            "saldo_restante": round(saldo_restante, 2),
-            "transaction_id": tx.get("id"),
-        }
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+    celebracao = mensagem_celebracao_quitacao(loan["name"], valor_efetivo) if quitou else None
+    return {
+        "status": "ok",
+        "message": (
+            f"Parcela {k_novo}/{n} de '{loan['name']}' registrada — R${valor_efetivo:.2f}. "
+            f"Saldo restante: R${saldo_restante:.2f} ({max(n - k_novo, 0)} parcelas)"
+        ),
+        "parcelas_pagas": k_novo,
+        "parcelas_restantes": max(n - k_novo, 0),
+        "saldo_restante": saldo_restante,
+        "transaction_id": tx_id,
+        "loan_due": loan_due.isoformat() if loan_due else None,
+        "undo_token": undo_token,
+        "quitou": quitou,
+        "celebracao": celebracao,
+    }
+
+
+def undo_loan_payment_on_cursor(cur: Any, loan_id: str, transaction_id: str) -> bool:
+    """Desfazer pagamento de parcela de empréstimo no cursor aberto (idempotente).
+
+    Soft-deleta a transação e volta ``parcelas_pagas`` em 1 (e ``status`` para ``'ativo'``),
+    só se a transação ainda estiver viva.
+
+    Args:
+        cur: Cursor ativo dentro de uma transação.
+        loan_id: ID do empréstimo.
+        transaction_id: ID da transação criada pelo pagamento.
+
+    Returns:
+        ``True`` se encontrou a transação ligada ao empréstimo; ``False`` se não existe.
+    """
+    cur.execute(
+        "SELECT id, deleted FROM transactions WHERE id = %s AND loan_id = %s FOR UPDATE",
+        (transaction_id, loan_id),
+    )
+    tx = cur.fetchone()
+    if not tx:
+        return False
+    if tx["deleted"]:
+        return True
+    cur.execute("SELECT id, parcelas_pagas FROM loans WHERE id = %s FOR UPDATE", (loan_id,))
+    loan = cur.fetchone()
+    cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s", (transaction_id,))
+    if loan:
+        novo_k = max(int(loan["parcelas_pagas"] or 0) - 1, 0)
+        cur.execute(
+            "UPDATE loans SET parcelas_pagas = %s, status = 'ativo', updated_at = NOW() WHERE id = %s",
+            (novo_k, loan_id),
+        )
+    return True
+
+
+@com_banco
+def register_loan_payment(loan_id: str, data: str = "", valor: float | None = None) -> dict:
+    """Registra o pagamento de uma parcela de empréstimo ou financiamento.
+
+    Incrementa ``parcelas_pagas``, cria a transação Despesa ligada ao empréstimo
+    (``loan_id`` / ``loan_due``) e devolve ``undo_token`` para desfazer.
+    No plano do mês, pagar a parcela solta a reserva e muda o "livre" em R$ 0 (FR-071/SC-016).
+
+    Args:
+        loan_id: ID do empréstimo (retornado por register_loan).
+        data: Data do pagamento no formato AAAA-MM-DD (padrão: hoje em São Paulo).
+        valor: Valor real pago em reais (opcional; padrão = valor da parcela).
+
+    Returns:
+        Dicionário com status, saldo restante, parcelas restantes, ``transaction_id``,
+        ``undo_token``, ``quitou`` e ``celebracao``.
+    """
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            res = register_loan_payment_on_cursor(cur, loan_id=loan_id, data=data, valor=valor)
+    if res.get("status") == "ok":
+        _touch_calendar()
+    return res
+
+
+@com_banco
+def undo_loan_payment(loan_id: str = "", transaction_id: str = "", undo_token: str = "") -> dict:
+    """Desfaz o pagamento de uma parcela de empréstimo (idempotente — FR-077).
+
+    Apaga (exclusão lógica) a despesa criada e devolve ``parcelas_pagas`` e ``status``
+    para como estavam antes. Aceita ``undo_token`` ou o par ``(loan_id, transaction_id)``.
+
+    Args:
+        loan_id: ID do empréstimo (opcional quando ``undo_token`` é informado).
+        transaction_id: ID da transação devolvido por ``register_loan_payment`` (opcional).
+        undo_token: Token de Desfazer devolvido por ``register_loan_payment`` (opcional).
+
+    Returns:
+        ``{"status": "ok"}`` (também ao repetir), ou erro ``not_found``.
+    """
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            lid, tid = loan_id, transaction_id
+            acao = None
+            if undo_token:
+                cur.execute(
+                    "SELECT * FROM nami_undo WHERE token = %s AND action = 'loan_pay' FOR UPDATE",
+                    (undo_token,),
+                )
+                acao = cur.fetchone()
+                if not acao:
+                    return erro("not_found", "Não achei esse pagamento de empréstimo para desfazer.")
+                if acao["undone_at"]:
+                    return {"status": "ok"}
+                lid = acao["payload"]["loan_id"]
+                tid = acao["payload"]["transaction_id"]
+            if not lid or not tid:
+                return erro("invalid", "Informe undo_token ou loan_id e transaction_id.")
+            if not undo_loan_payment_on_cursor(cur, lid, tid):
+                return erro("not_found", "Não achei esse pagamento de empréstimo para desfazer.")
+            if acao:
+                cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (acao["token"],))
+            else:
+                # Marca eventual registro correspondente em nami_undo como desfeito.
+                cur.execute(
+                    "UPDATE nami_undo SET undone_at = clock_timestamp() "
+                    "WHERE action = 'loan_pay' AND undone_at IS NULL AND payload->>'transaction_id' = %s",
+                    (tid,),
+                )
+    _touch_calendar()
+    return {"status": "ok", "message": "Pagamento de parcela desfeito."}

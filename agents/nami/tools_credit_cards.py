@@ -216,6 +216,10 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
     cartão; não existe tabela de faturas. Compras parceladas aparecem na fatura certa de cada
     mês porque cada parcela é uma transação datada (spec 071).
 
+    Spec 092 (FR-053/FR-054): faturas atrasadas trazem ``dias_atraso`` e ``custo_atraso``
+    (sempre identificado como estimativa); faturas parceladas trazem ``status='parcelada'``
+    e ``parcelamento``.
+
     Args:
         card_id: ID do cartão.
         months: Quantas faturas futuras incluir além da atual (padrão 3).
@@ -227,7 +231,7 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
     try:
         cards = run_select(
             """
-            SELECT id, name, limite, closing_day, due_day
+            SELECT id, name, limite, taxa_juros_mensal, closing_day, due_day
               FROM credit_cards WHERE id = %(id)s AND status = 'ativo'
             """,
             {"id": card_id},
@@ -239,7 +243,7 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
         today = _today_date()
         rows = run_select(
             """
-            SELECT id, name, valor, tipo, data, installment_group_id
+            SELECT id, name, valor, tipo, data, installment_group_id, source
               FROM transactions
              WHERE card_id = %(id)s AND deleted = FALSE
              ORDER BY data
@@ -261,12 +265,51 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
         invoices = build_invoices(
             purchases, payments_total, int(card["closing_day"]), int(card["due_day"]), today, months,
         )
+
+        # Só consulta card_invoice_plans se houver quitação por parcelamento neste cartão
+        # (evita query extra em cartões sem parcelamento e mantém testes mockados intactos).
+        planos_por_fatura: dict[str, dict] = {}
+        if any(r.get("source") == "parcelamento_fatura" for r in rows):
+            planos = run_select(
+                """
+                SELECT id, invoice_id, valor_fatura, num_parcelas, valor_parcela,
+                       total_parcelado, taxa_juros_mensal, first_due::text AS first_due
+                  FROM card_invoice_plans
+                 WHERE card_id = %(id)s AND status = 'ativo'
+                """,
+                {"id": card_id},
+            )
+            planos_por_fatura = {p["invoice_id"]: p for p in planos}
+
+        from agents.nami.debt_math import estimar_custo_atraso_cartao
+
+        taxa_cartao = card.get("taxa_juros_mensal")
+        for inv in invoices:
+            if inv["id"] in planos_por_fatura:
+                pl = planos_por_fatura[inv["id"]]
+                inv["status"] = "parcelada"
+                inv["parcelamento"] = {
+                    "plan_id": pl["id"],
+                    "num_parcelas": int(pl["num_parcelas"]),
+                    "valor_parcela": round(float(pl["valor_parcela"]), 2),
+                    "total_parcelado": round(float(pl["total_parcelado"]), 2),
+                    "taxa_juros_mensal": float(pl["taxa_juros_mensal"]) if pl["taxa_juros_mensal"] is not None else None,
+                    "first_due": pl["first_due"],
+                }
+            elif inv["status"] == "atrasada" and inv["restante"] > 0:
+                dias_atraso = max((today - date.fromisoformat(inv["due"])).days, 0)
+                inv["dias_atraso"] = dias_atraso
+                inv["custo_atraso"] = estimar_custo_atraso_cartao(
+                    inv["restante"], dias_atraso, taxa_cartao,
+                )
+
         divida = _card_debt(card_id)
         limite = float(card["limite"] or 0)
         return {
             "status": "ok",
             "card": {
                 "id": card["id"], "name": card["name"], "limite": limite,
+                "taxa_juros_mensal": float(taxa_cartao) if taxa_cartao is not None else None,
                 "closing_day": int(card["closing_day"]), "due_day": int(card["due_day"]),
                 "divida_atual": round(divida, 2),
                 "limite_disponivel": round(max(0.0, limite - divida), 2),

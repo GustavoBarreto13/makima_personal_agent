@@ -33,7 +33,7 @@ import psycopg2.extras
 from agents.db import get_conn
 from agents.nami.bank_parse import MAX_LOJA, MAX_TEXTO, MAX_TITULO, VALOR_MAXIMO, parse_notification
 from agents.nami.pareamento import (
-    JANELA_DIAS, parear_estorno_parcelado, parear_ja_pagas, parear_recorrencias, parear_repetidos,
+    JANELA_DIAS, parear_emprestimos, parear_estorno_parcelado, parear_ja_pagas, parear_recorrencias, parear_repetidos,
 )
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
@@ -124,13 +124,19 @@ def _ids(*listas: list[str] | None) -> list[str]:
 
 def _item(row: dict) -> dict:
     """Transformar a linha do banco no `InboxItem` do contrato"""
-    dup, rec, inst_refund = row.get("dup"), row.get("rec"), row.get("inst_refund")
+    dup, rec, inst_refund, loan = row.get("dup"), row.get("rec"), row.get("inst_refund"), row.get("loan")
     if dup:
         dup = {"kind": dup["kind"], "id": dup["id"], "name": dup["name"], "valor": float(row["valor"]), "data": dup["data"].isoformat()}
     if rec:
         rec = {"id": rec["id"], "name": rec["name"], "valor": rec["valor"], "due": rec["due"].isoformat()}
     if inst_refund:
         inst_refund = [{**c, "first_due": c["first_due"].isoformat()} for c in inst_refund]
+    if loan:
+        loan = {
+            "id": loan["id"], "name": loan["name"], "valor": loan["valor"], "due": loan["due"].isoformat(),
+            "parcela_numero": loan["parcela_numero"], "num_parcelas": loan["num_parcelas"],
+            "valor_diferente": loan["valor_diferente"],
+        }
     return {
         "id": row["id"], "kind": row["kind"], "source": row["source"],
         "valor": None if row["valor"] is None else float(row["valor"]),
@@ -140,6 +146,7 @@ def _item(row: dict) -> dict:
         "account_id": row["account_id"], "card_id": row["card_id"],
         "origem_nome": row.get("card_name") or row.get("account_name") or "Nubank",
         "maybe_duplicate_of": dup, "maybe_recurrence": rec, "maybe_installment_refund": inst_refund,
+        "maybe_loan": loan,
         "raw_text": row["raw_text"] if row["kind"] == "nao_entendi" else None,
         "status": row["status"], "transaction_id": row["transaction_id"],
     }
@@ -317,13 +324,14 @@ def _efeito(rows: list[dict], year: int, month: int, hoje: date, since: date | N
         ``{inbox, pendente, renda}``: `inbox` é o que as pendências descontam; `pendente` sai das contas a pagar, porque
         passou para `inbox`; `renda` corrige a renda esperada para o valor que o banco avisou.
     """
-    inbox = pendente = renda = 0.0
+    inbox = pendente = renda = loan_pendente = 0.0
     dias = monthrange(year, month)[1]
     for r in rows:
         if (r["kind"] in ("estorno", "nao_entendi") or r["valor"] is None or (r["dup"] and r["dup"]["ja_pesa"])
                 or (since and r["data"] < since)):
             continue
         valor, rec = float(r["valor"]), r["rec"] if r["rec"] and r["rec"]["forte"] else None
+        loan = r["loan"] if r.get("loan") and r["loan"].get("forte") else None
         # O plano deste mês espera essa conta? Quem manda é o vencimento, não o dia em que o dinheiro saiu.
         esperada = bool(rec) and (rec["due"].year, rec["due"].month) == (year, month) >= (hoje.year, hoje.month)
         if r["kind"] == "entrada":
@@ -337,12 +345,20 @@ def _efeito(rows: list[dict], year: int, month: int, hoje: date, since: date | N
             continue
         if esperada:
             pendente += rec["valor"]
+        elif loan and (loan["due"].year, loan["due"].month) == (year, month) >= (hoje.year, hoje.month):
+            # Par forte com parcela de empréstimo: sai da reserva de empréstimos e pesa só pela pendência (FR-051).
+            loan_pendente += loan["valor"]
         demais, primeira = split_installments(valor, r["installments"])
         for i in range(r["installments"]):
             dia = parcela_date(r["data"], i)
             if (dia.year, dia.month) == (year, month):
                 inbox += primeira if i == 0 else demais
-    return {"inbox": round(inbox, 2), "pendente": round(pendente, 2), "renda": round(renda, 2)}
+    return {
+        "inbox": round(inbox, 2),
+        "pendente": round(pendente, 2),
+        "renda": round(renda, 2),
+        "loan_pendente": round(loan_pendente, 2),
+    }
 
 
 def _grupos_parcelados(cur: Any) -> list[dict]:
@@ -369,13 +385,45 @@ def _grupos_parcelados(cur: Any) -> list[dict]:
     return [{**g, "parcelas": por_grupo.get(g["id"], [])} for g in grupos]
 
 
+def _emprestimos_ativos(cur: Any) -> tuple[list[dict], dict[str, set[date]]]:
+    """Buscar empréstimos ativos fora da folha e os vencimentos já pagos em transactions."""
+    from agents.nami.tools_loans import loan_installment_value
+
+    cur.execute(
+        """SELECT id, name, tipo, sistema_amortizacao, valor_original, taxa_juros_mensal,
+                  num_parcelas_total, parcelas_pagas, valor_parcela,
+                  COALESCE(amortizacao_extra, 0) AS amortizacao_extra,
+                  primeiro_vencimento, conta, account_id, desconto_folha
+             FROM loans
+            WHERE status = 'ativo' AND COALESCE(deleted, FALSE) = FALSE
+              AND COALESCE(desconto_folha, FALSE) = FALSE
+            ORDER BY created_at, id"""
+    )
+    emps = []
+    for e in cur.fetchall():
+        pmt = loan_installment_value(e)
+        if pmt > 0:
+            emps.append({**e, "valor_parcela": pmt})
+    if not emps:
+        return [], {}
+    cur.execute(
+        "SELECT loan_id, loan_due FROM transactions "
+        "WHERE deleted = FALSE AND loan_id IS NOT NULL AND loan_due IS NOT NULL"
+    )
+    pagos: dict[str, set[date]] = {}
+    for r in cur.fetchall():
+        pagos.setdefault(r["loan_id"], set()).add(r["loan_due"])
+    return emps, pagos
+
+
 def _anexar_sugestoes(cur: Any, rows: list[dict]) -> list[dict]:
-    """Pôr em cada linha `dup` (repetido), `rec` (conta cadastrada) e `inst_refund` (estorno de parcelado)."""
+    """Pôr em cada linha `dup` (repetido), `rec` (conta cadastrada), `inst_refund` e `loan` (parcela de empréstimo)."""
     cur.execute("SELECT MIN(data) AS de, MAX(data) AS ate FROM nami_inbox WHERE status = 'pending'")
     faixa = cur.fetchone()
     pares: dict[str, dict] = {}
     ligacoes: dict[str, dict] = {}
     inst_refunds: dict[str, list[dict]] = {}
+    emprestimos_lig: dict[str, dict] = {}
     if faixa["de"]:
         # Um mês para trás mantém os pares iguais mesmo quando as pendências mais velhas são resolvidas.
         cur.execute(_SELECT + " WHERE i.data BETWEEN %s AND %s ORDER BY i.created_at, i.id", (faixa["de"] - timedelta(days=30), faixa["ate"]))
@@ -396,10 +444,18 @@ def _anexar_sugestoes(cur: Any, rows: list[dict]) -> list[dict]:
                 ligacoes.pop(id, None)     # uma pergunta só: não sugere também o próximo vencimento da mesma conta
         if any(i["kind"] == "estorno" and i["card_id"] for i in abertas):
             inst_refunds = parear_estorno_parcelado(abertas, _grupos_parcelados(cur))
+        emps, pagos_emp = _emprestimos_ativos(cur)
+        if emps:
+            emprestimos_lig = parear_emprestimos(abertas, emps, pagos_emp, set(pares), ligacoes)
+            # Se fechou par forte com empréstimo, não sugere recorrência fraca ao mesmo tempo.
+            for id, emp_par in emprestimos_lig.items():
+                if emp_par.get("forte") and id in ligacoes and not ligacoes[id].get("forte"):
+                    ligacoes.pop(id, None)
     for r in rows:
         aberta = r["status"] == "pending"
-        r["dup"], r["rec"], r["inst_refund"] = (
-            (pares.get(r["id"]), ligacoes.get(r["id"]), inst_refunds.get(r["id"])) if aberta else (None, None, None)
+        r["dup"], r["rec"], r["inst_refund"], r["loan"] = (
+            (pares.get(r["id"]), ligacoes.get(r["id"]), inst_refunds.get(r["id"]), emprestimos_lig.get(r["id"]))
+            if aberta else (None, None, None, None)
         )
     return rows
 
@@ -591,7 +647,13 @@ def _conferir_estorno_parcelado(cur: Any, row: dict, group_id: str, card_id: str
     return {"status": "ok", "grupo": grupo, "cobradas": cobradas, "futuras": futuras}
 
 
-def _lancar(cur: Any, row: dict, rec_id: str | None = None, inst_refund_id: str | None = None) -> dict:
+def _lancar(
+    cur: Any,
+    row: dict,
+    rec_id: str | None = None,
+    inst_refund_id: str | None = None,
+    loan_id: str | None = None,
+) -> dict:
     """Criar o lançamento de uma pendência travada e marcá-la como aceita
 
     Args:
@@ -600,6 +662,8 @@ def _lancar(cur: Any, row: dict, rec_id: str | None = None, inst_refund_id: str 
         rec_id: Recorrência escolhida em "É esse": o lançamento fica ligado a ela e o vencimento avança.
         inst_refund_id: Grupo de parcelamento escolhido em "É o estorno desta compra": cancela as
             parcelas futuras e lança como estorno só o que já foi cobrado, tudo na mesma transação.
+        loan_id: Empréstimo escolhido em "É a parcela deste empréstimo" (FR-051): registra o pagamento
+            da parcela, abate o saldo e não cria gasto solto nem conta em dobro.
 
     Returns:
         ``{"status": "ok", "transaction_id": id ou None}`` ou erro (nesse caso nada foi gravado).
@@ -614,6 +678,36 @@ def _lancar(cur: Any, row: dict, rec_id: str | None = None, inst_refund_id: str 
     account_id, card_id = row["account_id"], row["card_id"]
     if sub and not account_id and not card_id:
         account_id, card_id = sub["account_id"], sub["card_id"]     # o pagador já cadastrado na recorrência
+    if loan_id:
+        if row["kind"] != "gasto" or row["installments"] > 1:
+            return erro("invalid", "Só um gasto à vista pode ser ligado a uma parcela de empréstimo.")
+        from agents.nami.tools_loans import register_loan_payment_on_cursor
+
+        if not account_id and not card_id:
+            account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"])
+        origem_emp = _origem_ativa(cur, account_id, None) if account_id else ""
+        due_override = row["loan"]["due"] if row.get("loan") and row["loan"]["id"] == loan_id else None
+        feito_emp = register_loan_payment_on_cursor(
+            cur,
+            loan_id=loan_id,
+            data=row["data"].isoformat(),
+            valor=float(row["valor"]),
+            account_id=account_id or "",
+            conta=origem_emp or "",
+            source="banco",
+            loan_due_override=due_override,
+            guardar_undo=False,
+        )
+        if feito_emp.get("status") == "error":
+            return feito_emp
+        tx_id = feito_emp["transaction_id"]
+        cur.execute(
+            "UPDATE nami_inbox SET status = 'accepted', transaction_id = %s, installment_group_id = NULL, "
+            "resolved_at = clock_timestamp(), action_seq = action_seq + 1 WHERE id = %s",
+            (tx_id, row["id"]),
+        )
+        _atualizar_regra(cur, row["merchant_norm"])
+        return {"status": "ok", "transaction_id": tx_id}
     if not account_id and not card_id:
         # O cartão pode ter sido cadastrado depois que a notificação chegou.
         account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"])
@@ -686,19 +780,22 @@ def accept_inbox(
     force_ids: list[str] | None = None,
     recurrence_ids: dict[str, str] | None = None,
     installment_refund_ids: dict[str, str] | None = None,
+    loan_ids: dict[str, str] | None = None,
 ) -> dict:
     """Confirma pendências ("Tá certo"): cada uma vira um lançamento. Repetir a chamada não lança de novo.
 
     Args:
         ids: Ids das pendências (no máximo 50).
         force_ids: Ids que o usuário disse serem OUTRO gasto (ou estorno comum, sem cancelar parcelas):
-            lança separado do repetido, da conta cadastrada e do parcelado. Nunca preencha sem ele dizer.
+            lança separado do repetido, da conta cadastrada, do empréstimo e do parcelado. Nunca preencha sem ele dizer.
         recurrence_ids: {id da pendência: id da recorrência} quando o usuário confirmou que é aquela conta, assinatura ou
             renda (`maybe_recurrence`): o lançamento fica ligado a ela e o vencimento avança. Se o item também tem
             `maybe_duplicate_of`, o id precisa estar nos dois: em force_ids e aqui.
         installment_refund_ids: {id da pendência: id do grupo de parcelas} quando o usuário confirmou que é o estorno
             daquela compra parcelada (`maybe_installment_refund`): cancela as parcelas futuras e estorna só o cobrado.
             Se também tem `maybe_duplicate_of`, o id precisa estar em force_ids e aqui.
+        loan_ids: {id da pendência: id do empréstimo} quando o usuário confirmou que o débito automático é a parcela
+            daquele empréstimo (`maybe_loan`, FR-051): registra o pagamento e abate o saldo, sem contar como gasto solto.
 
     Returns:
         {"status": "ok", "accepted": [{id, transaction_id}], "needs_confirmation": [itens que pedem uma resposta],
@@ -706,7 +803,9 @@ def accept_inbox(
     """
     ligar = {_texto_limpo(k): _texto_limpo(v) for k, v in (recurrence_ids or {}).items()}
     inst_ligar = {_texto_limpo(k): _texto_limpo(v) for k, v in (installment_refund_ids or {}).items()}
-    todos, forcados = _ids(ids, force_ids, list(ligar), list(inst_ligar)), set(_ids(force_ids))
+    loan_ligar = {_texto_limpo(k): _texto_limpo(v) for k, v in (loan_ids or {}).items()}
+    todos = _ids(ids, force_ids, list(ligar), list(inst_ligar), list(loan_ligar))
+    forcados = set(_ids(force_ids))
     if len(todos) > MAX_IDS:
         return erro("invalid", f"No máximo {MAX_IDS} por vez.")
     accepted, confirmar, failed, recibos = [], [], [], {}
@@ -715,8 +814,9 @@ def accept_inbox(
             # Uma transação por pendência: o problema de uma não desfaz as outras.
             with cursor_dict() as cur:
                 row = _travar(cur, id)
-                if row and row["status"] == "pending" and id in ligar and id in inst_ligar:
-                    failed.append({"id": id, "message": "Escolha conta recorrente ou compra parcelada, não os dois."})
+                escolhas = int(id in ligar) + int(id in inst_ligar) + int(id in loan_ligar)
+                if row and row["status"] == "pending" and escolhas > 1:
+                    failed.append({"id": id, "message": "Escolha só um vínculo: conta recorrente, empréstimo ou compra parcelada."})
                     continue
                 if row and row["status"] == "pending" and id in ligar:
                     # Espera um "Paguei" que esteja no meio do caminho e olha de novo: a tela pode estar desatualizada.
@@ -725,6 +825,10 @@ def accept_inbox(
                 elif row and row["status"] == "pending" and id in inst_ligar:
                     # Espera outro cancelamento do mesmo grupo para enxergar o estado real antes de decidir.
                     cur.execute("SELECT 1 FROM installment_groups WHERE id = %s FOR UPDATE", (inst_ligar[id],))
+                    row = _completa(cur, id)
+                elif row and row["status"] == "pending" and id in loan_ligar:
+                    # Espera outro pagamento da mesma parcela para enxergar o estado real.
+                    cur.execute("SELECT 1 FROM loans WHERE id = %s FOR UPDATE", (loan_ligar[id],))
                     row = _completa(cur, id)
                 if row is None:
                     failed.append({"id": id, "message": "Não achei essa pendência."})
@@ -737,11 +841,12 @@ def accept_inbox(
                     row["dup"]
                     or (row["rec"] and id not in ligar)
                     or (row["inst_refund"] and id not in inst_ligar)
+                    or (row.get("loan") and id not in loan_ligar)
                 ):
                     # Sem resposta explícita, nunca lança nem cancela sozinho.
                     confirmar.append(_item(row))
                 else:
-                    feito = _lancar(cur, row, ligar.get(id), inst_ligar.get(id))
+                    feito = _lancar(cur, row, ligar.get(id), inst_ligar.get(id), loan_ligar.get(id))
                     if feito.get("status") == "error":
                         failed.append({"id": id, "message": feito["message"]})
                     else:
@@ -809,11 +914,17 @@ def restore_inbox(ids: list[str]) -> dict:
                 continue
             if row["status"] != "pending":
                 if row["transaction_id"]:
-                    cur.execute("SELECT subscription_id FROM transactions WHERE id = %s AND subscription_id IS NOT NULL", (row["transaction_id"],))
-                    if ligado := cur.fetchone():
+                    cur.execute("SELECT subscription_id, loan_id FROM transactions WHERE id = %s", (row["transaction_id"],))
+                    ligado = cur.fetchone()
+                    if ligado and ligado["subscription_id"]:
                         # Foi "É esse": devolve também o vencimento, com a mesma regra de desfazer o "Paguei".
                         with cur.connection.cursor() as comum:
                             undo_payment_on_cursor(comum, ligado["subscription_id"], row["transaction_id"])
+                    if ligado and ligado["loan_id"]:
+                        # Foi parcela de empréstimo (FR-051): devolve parcelas_pagas e status antes de apagar a transação.
+                        from agents.nami.tools_loans import undo_loan_payment_on_cursor
+
+                        undo_loan_payment_on_cursor(cur, ligado["loan_id"], row["transaction_id"])
                 # Se foi estorno de compra parcelada, devolve as parcelas futuras que esta ação cancelou.
                 recibo_atual = _recibo(id, row["action_seq"])
                 cur.execute(
@@ -916,7 +1027,7 @@ def get_inbox_item(id: str) -> dict:
         row = _completa(cur, id)
         aberta = row["status"] == "pending"
         livre = (aberta and row["kind"] != "nao_entendi" and row["valor"] is not None
-                 and not row["dup"] and not row["rec"] and not row["inst_refund"])
+                 and not row["dup"] and not row["rec"] and not row["inst_refund"] and not row.get("loan"))
         account_id, card_id = row["account_id"], row["card_id"]
         if livre and not account_id and not card_id:
             # O cartão pode ter sido cadastrado depois que o aviso chegou: a mesma busca que o aceite faz.

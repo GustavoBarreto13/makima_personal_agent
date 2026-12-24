@@ -23,6 +23,7 @@ from agents.nami.tools import PROXIMO_VENCIMENTO_DIAS, VENCIMENTO_DIAS, _norm, v
 JANELA_DIAS = 2             # diferença máxima de data para parecer repetido
 DIFERENCA_DE_VALOR = 0.20   # com o nome igual: até 20% de diferença (conta de luz varia)
 DIFERENCA_SEM_NOME = 0.05   # sem o nome, o valor precisa ser quase o mesmo
+DIFERENCA_PARCELA_FORTE = 0.02  # parcela de empréstimo: até 2% já pesa uma vez só no livre (FR-051)
 
 # Palavras que aparecem em qualquer pagamento e não ajudam a reconhecer ninguém.
 _GENERICAS = {"conta", "pagamento", "pago", "compra", "loja", "para", "ltda", "eireli", "brasil", "com", "www", "renda",
@@ -358,3 +359,126 @@ def parear_estorno_parcelado(itens: list[dict], grupos: list[dict]) -> dict[str,
             candidatos.sort(key=lambda c: (c["first_due"], c["id"]), reverse=True)
             achados[item["id"]] = candidatos
     return achados
+
+
+def _vencimento_emprestimo_perto(emp: dict, dia: date, pagos: set[date]) -> tuple[int, date] | None:
+    """Achar a parcela em aberto de ``emp`` mais próxima de ``dia`` (entre mês anterior, atual e seguinte)."""
+    from agents.nami.tools_credit_cards import _add_months
+    from agents.nami.tools_loans import loan_due_for_month
+
+    k = int(emp.get("parcelas_pagas") or 0)
+    melhor: tuple[int, int, date] | None = None
+    for delta in (-1, 0, 1):
+        y, m = _add_months(dia.year, dia.month, delta)
+        achado = loan_due_for_month(emp, y, m)
+        if achado is None:
+            continue
+        idx, due = achado
+        if idx < k or due in pagos:
+            continue
+        dist = abs((due - dia).days)
+        if melhor is None or dist < melhor[0]:
+            melhor = (dist, idx, due)
+    return (melhor[1], melhor[2]) if melhor is not None else None
+
+
+def parear_emprestimos(
+    itens: list[dict],
+    emprestimos: list[dict],
+    pagos_por_loan: dict[str, set[date]],
+    repetidas: set[str],
+    ligacoes_sub: dict[str, dict],
+) -> dict[str, dict]:
+    """Achar pendências que parecem débito automático de parcela de empréstimo (spec 092, FR-051).
+
+    Regras (um para um, só fora do cartão de crédito):
+      * **Par forte** (pesa uma vez só no "livre" antes da resposta): vencimento a até 5 dias
+        e valor até 2% diferente; ou nome do empréstimo na loja, vencimento a até 5 dias e
+        valor até 20% diferente.
+      * **Par fraco** (pergunta se é a parcela com outro valor, ex.: reajuste ou juros de atraso):
+        fora do cartão, vencimento a até 5 dias e valor até 20% diferente; ou nome do empréstimo
+        na loja com vencimento a até 10 dias.
+
+    Args:
+        itens: Pendências ainda abertas (``status == "pending"``).
+        emprestimos: Empréstimos ativos fora da folha (``desconto_folha = FALSE``).
+        pagos_por_loan: ``{loan_id: {datas de loan_due já pagas}}``.
+        repetidas: Ids que já parecem repetidos; escolhem por último.
+        ligacoes_sub: Recorrências já ligadas; par forte de recorrência tem prioridade.
+
+    Returns:
+        ``{id da pendência: {id, name, valor, due, parcela_numero, num_parcelas, forte,
+        valor_diferente, dias}}``.
+    """
+    candidatas = []
+    for ordem, item in enumerate(itens):
+        if (
+            item["kind"] != "gasto"
+            or item["installments"] > 1
+            or item["valor"] is None
+            or item.get("card_id")
+            or item.get("forma") == "credito"
+        ):
+            continue
+        # Se já fechou par forte com uma conta fixa/assinatura, não disputa com ela.
+        if (rec := ligacoes_sub.get(item["id"])) and rec.get("forte"):
+            continue
+        valor_item = float(item["valor"])
+        for emp in emprestimos:
+            valor_parc = float(emp.get("valor_parcela") or 0.0)
+            if valor_parc <= 0:
+                continue
+            achado = _vencimento_emprestimo_perto(emp, item["data"], pagos_por_loan.get(emp["id"], set()))
+            if achado is None:
+                continue
+            idx, due = achado
+            dias = abs((due - item["data"]).days)
+            diff_abs = abs(valor_item - valor_parc)
+            diff_pct = diff_abs / valor_parc
+            nome = tem_o_nome(item.get("merchant"), emp["name"])
+
+            if (dias <= VENCIMENTO_DIAS and diff_pct <= DIFERENCA_PARCELA_FORTE) or (
+                nome and dias <= VENCIMENTO_DIAS and diff_pct <= DIFERENCA_DE_VALOR
+            ):
+                forte = True
+            elif (dias <= VENCIMENTO_DIAS and diff_pct <= DIFERENCA_DE_VALOR and _fora_do_cartao(item)) or (
+                nome and dias <= 10 and diff_pct <= DIFERENCA_DE_VALOR
+            ):
+                forte = False
+            else:
+                continue
+
+            candidatas.append((
+                item["id"] in repetidas,
+                not forte,
+                dias,
+                not nome,
+                round(diff_abs, 2),
+                ordem,
+                item["id"],
+                emp["id"],
+                idx + 1,
+                due,
+                emp,
+                diff_abs > 0.01,
+            ))
+
+    ligacoes: dict[str, dict] = {}
+    usados: set[str] = set()
+    for _, fraco, dias, *_, item_id, loan_id, parc_num, due, emp, val_dif in sorted(
+        candidatas, key=lambda c: c[:8]
+    ):
+        if item_id not in ligacoes and loan_id not in usados:
+            usados.add(loan_id)
+            ligacoes[item_id] = {
+                "id": loan_id,
+                "name": emp["name"],
+                "valor": round(float(emp["valor_parcela"]), 2),
+                "due": due,
+                "parcela_numero": parc_num,
+                "num_parcelas": int(emp.get("num_parcelas_total") or 0),
+                "forte": not fraco,
+                "valor_diferente": val_dif,
+                "dias": dias,
+            }
+    return ligacoes
