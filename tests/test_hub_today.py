@@ -82,7 +82,7 @@ def test_semana_filtra_datas_duplicatas_e_dados_privados():
 
 
 def test_hub_nami_expoe_livre_da_semana_sem_score():
-    """Card da Nami em /api/hub/summary e /api/hub/today mostra o livre da semana (FR-027)."""
+    """Card da Nami em /api/hub/summary e /api/hub/today mostra livre da semana no azul e o mês inteiro no estouro."""
     from agents.nami.toolset import TOOLS
     from webapp.backend.routers.hub import _nami, _numbers_block
 
@@ -94,18 +94,19 @@ def test_hub_nami_expoe_livre_da_semana_sem_score():
         "stat2": {"v": "R$ 1.200", "k": "livre no mês"},
     }
 
-    plano_estourado = {"status": "ok", "livre": -300.0, "livre_semana": -150.0}
+    # No mês estourado, mostra o déficit do mês inteiro (livre), nunca a fatia semanal.
+    plano_estourado = {"status": "ok", "livre": -300.0, "livre_semana": -300.0}
     with patch("agents.nami.tools_plan.get_month_plan", return_value=plano_estourado):
         card_neg = _nami()
-    assert card_neg["stat"] == {"v": "−R$ 150", "k": "livre esta semana"}
-    assert card_neg["stat2"] == {"v": "−R$ 300", "k": "livre no mês"}
+    assert card_neg["stat"] == {"v": "−R$ 300", "k": "no mês"}
+    assert card_neg["stat2"] == {"v": "−R$ 300", "k": "no mês"}
 
     with patch("agents.nami.tools_plan.get_month_plan", return_value={"status": "error", "message": "sem banco"}):
         card_err = _nami()
     assert card_err["stat"] == {"v": "—", "k": "livre esta semana"}
     assert card_err["stat2"] == {"v": "—", "k": "livre no mês"}
 
-    # No painel "Hoje", o widget da Nami também expõe o livre esta semana.
+    # No painel "Hoje", o widget da Nami mostra livre esta semana no azul e o total do mês no estouro.
     with patch("agents.nami.tools_plan.get_month_plan", return_value=plano_azul), \
          patch("agents.kaguya.tools_tasks.list_tasks_today", side_effect=RuntimeError("x")), \
          patch("agents.kaguya.tools_habits.list_habits", side_effect=RuntimeError("x")), \
@@ -113,6 +114,14 @@ def test_hub_nami_expoe_livre_da_semana_sem_score():
          patch("agents.journal.tools.get_stats", side_effect=RuntimeError("x")):
         nums = _numbers_block()
     assert nums["nami_livre"] == {"v": "R$ 400", "k": "livre esta semana", "href": "/nami"}
+
+    with patch("agents.nami.tools_plan.get_month_plan", return_value=plano_estourado), \
+         patch("agents.kaguya.tools_tasks.list_tasks_today", side_effect=RuntimeError("x")), \
+         patch("agents.kaguya.tools_habits.list_habits", side_effect=RuntimeError("x")), \
+         patch(f"{R}.run_select", side_effect=RuntimeError("x")), \
+         patch("agents.journal.tools.get_stats", side_effect=RuntimeError("x")):
+        nums_neg = _numbers_block()
+    assert nums_neg["nami_livre"] == {"v": "−R$ 300", "k": "no mês", "href": "/nami"}
 
     # A tool de score usada pelo chat continua registrada e intacta.
     assert "get_financial_health_score" in [fn.__name__ for fn in TOOLS]

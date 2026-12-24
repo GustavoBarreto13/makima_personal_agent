@@ -161,11 +161,14 @@ def _nami() -> dict:
 
     Reusa `get_month_plan("")` para exibir o mesmo número do Início da Nami,
     sem duplicar a conta e sem mostrar o score de 0 a 100 na tela inicial.
+    No mês estourado (`livre < 0`), mostra quanto passou no mês inteiro (`livre`)
+    em vez de dividir pela semana, igual ao Início da Nami.
 
     Returns:
         Dicionário de agente com:
-        - stat: livre esta semana formatado em BRL (ou "—" se indisponível).
-        - stat2: livre no mês formatado em BRL (ou "—" se indisponível).
+        - stat: livre esta semana em BRL (no mês estourado, o `livre` do mês inteiro com rótulo "no mês"),
+          ou "—" se indisponível.
+        - stat2: livre no mês em BRL (ou "—" se indisponível).
     """
     from agents.nami.tools_plan import get_month_plan
 
@@ -173,8 +176,13 @@ def _nami() -> dict:
     if plano.get("status") != "ok":
         return _agent(_stat("—", "livre esta semana"), _stat("—", "livre no mês"))
 
-    livre_semana = plano.get("livre_semana")
     livre_mes = plano.get("livre")
+    if livre_mes is not None and float(livre_mes) < 0:
+        # Mês estourado: mostra o total do mês inteiro, nunca a fatia semanal.
+        estouro = _stat(_brl(float(livre_mes)), "no mês")
+        return _agent(estouro, estouro)
+
+    livre_semana = plano.get("livre_semana")
     stat = (
         _stat(_brl(float(livre_semana)), "livre esta semana")
         if livre_semana is not None
@@ -667,9 +675,13 @@ def _numbers_block() -> dict:
 
         p = get_month_plan("")
         if p.get("status") == "ok":
-            # Expõe o livre da semana (spec 092, FR-027); cai no livre do mês se não houver semanal.
-            valor = p["livre_semana"] if p.get("livre_semana") is not None else p["livre"]
-            out["nami_livre"] = {"v": _brl(float(valor)), "k": "livre esta semana", "href": "/nami"}
+            # Mês estourado (livre < 0): mostra quanto passou no mês inteiro, igual ao Início.
+            if float(p["livre"]) < 0:
+                out["nami_livre"] = {"v": _brl(float(p["livre"])), "k": "no mês", "href": "/nami"}
+            else:
+                # No azul: expõe o livre da semana (spec 092, FR-027); cai no livre do mês se não houver semanal.
+                valor = p["livre_semana"] if p.get("livre_semana") is not None else p["livre"]
+                out["nami_livre"] = {"v": _brl(float(valor)), "k": "livre esta semana", "href": "/nami"}
     except Exception:
         out["nami_livre"] = None
 

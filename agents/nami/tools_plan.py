@@ -68,8 +68,8 @@ def compute_plan(
         Dicionário com ``renda_total``, ``a_sair``, ``livre`` (pode ser negativo),
         ``livre_por_dia`` (None fora do mês corrente), ``estourou``, ``barra`` (gasto / a_sair / livre),
         e os campos semanais da spec 092 (todos None fora do mês corrente): ``semanas_restantes``,
-        ``reservado_metas_semana``, ``livre_semana`` (pode ser negativo) e ``segurar_por_dia``
-        (quanto segurar por dia para voltar ao azul, ou None se no azul ou sem como voltar no mês).
+        ``reservado_metas_semana`` e ``livre_semana`` (quando o mês está estourado, ``livre < 0``,
+        devolve o próprio ``livre`` inteiro do mês sem dividir pelas semanas restantes).
     """
     # Renda total do mês = o que já entrou + o que ainda vai entrar (estorno nunca entra aqui).
     renda_total = renda_recebida + renda_pendente
@@ -84,30 +84,24 @@ def compute_plan(
         # Semanas que faltam no mês: teto de dias_restantes / 7, mínimo 1.
         semanas_restantes: int | None = max(math.ceil(dias_restantes / 7), 1)
         reservado_metas: float | None = round(max(reservado_metas_semana, 0.0), 2)
-        # Reserva das metas já sai do livre disponível para manter semana e dia coerentes.
-        livre_disponivel = livre - reservado_metas * semanas_restantes
-        livre_semana_raw = round(livre_disponivel / semanas_restantes, 2)
+        if livre < 0:
+            # Mês já estourado: não divide o déficit pelas semanas restantes (evita fazer o estouro parecer menor).
+            livre_disponivel = livre
+            livre_semana_raw = round(livre, 2)
+        else:
+            # Reserva das metas já sai do livre disponível para manter semana e dia coerentes.
+            livre_disponivel = livre - reservado_metas * semanas_restantes
+            livre_semana_raw = round(livre_disponivel / semanas_restantes, 2)
         # Evita -0.0 em arredondamento de float perto de zero.
         livre_semana: float | None = 0.0 if livre_semana_raw == 0 else livre_semana_raw
         # Saldo negativo não gera orçamento diário de gasto.
         livre_por_dia: float | None = round(max(livre_disponivel, 0.0) / dias_restantes, 2)
-
-        # No vermelho: quanto segurar por dia nos dias restantes para zerar o déficit no mês.
-        # Não dá para voltar no mês no último dia, sem renda no mês ou se o déficit passa de toda a renda.
-        segurar_por_dia: float | None = None
-        if livre_disponivel < 0:
-            deficit = -livre_disponivel
-            if dias_restantes > 1 and renda_total > 0 and deficit <= renda_total:
-                # Arredonda para cima em centavos para garantir que segurar esse valor zera o déficit.
-                centavos = round(deficit * 100)
-                segurar_por_dia = ((centavos + dias_restantes - 1) // dias_restantes) / 100
     else:
-        # Fora do mês corrente não há semana corrente nem sugestão diária.
+        # Fora do mês corrente não há semana corrente nem orçamento diário.
         semanas_restantes = None
         reservado_metas = None
         livre_semana = None
         livre_por_dia = None
-        segurar_por_dia = None
 
     # `round(..., 2)` evita centavos quebrados de float (ex.: 0.1 + 0.2).
     return {
@@ -118,7 +112,6 @@ def compute_plan(
         "semanas_restantes": semanas_restantes,
         "reservado_metas_semana": reservado_metas,
         "livre_semana": livre_semana,
-        "segurar_por_dia": segurar_por_dia,
         "estourou": livre < 0,
         # Os 3 segmentos da barra da tela; nenhum segmento tem tamanho negativo.
         "barra": {
@@ -210,10 +203,12 @@ def get_month_plan(month: str = "") -> dict:
     Returns:
         {"status": "ok", "month", "is_current", renda_recebida, renda_pendente, gasto,
         agendado, pendente, livre, livre_por_dia, livre_semana, semanas_restantes,
-        reservado_metas_semana, segurar_por_dia, dias_restantes, estourou, barra,
+        reservado_metas_semana, dias_restantes, estourou, barra,
         saldo_contas, a_pagar: [...], top_categorias: [{categoria, total, pct}]}.
-        `a_pagar`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana`
-        e `segurar_por_dia` só existem para o mês corrente (fora dele, os numéricos vêm None).
+        `a_pagar`, `livre_por_dia`, `livre_semana`, `semanas_restantes` e
+        `reservado_metas_semana` só existem para o mês corrente (fora dele, os numéricos vêm None).
+        No mês estourado (`livre < 0`), `livre_semana` traz o próprio `livre` do mês inteiro,
+        sem dividir pelas semanas restantes.
         Spec 092: inbox_pendente (já descontado), inbox_count, base ("mes" ou "estimativa"),
         tracking_since, needs_setup e loans_fora_do_livre (as parcelas de empréstimo ainda não
         entram na conta: avise).

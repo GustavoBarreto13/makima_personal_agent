@@ -1508,23 +1508,22 @@ def test_livre_semana_semana_cheia_desconta_conta_fixa_e_pendencia(hoje):
     assert p["pendente"] == 400.0 and p["inbox_pendente"] == 100.0 and p["livre"] == 700.0
     assert p["reservado_metas_semana"] == 0.0
     assert p["livre_semana"] == 700.0 and p["livre_por_dia"] == 100.0
-    assert p["segurar_por_dia"] is None
+    assert "segurar_por_dia" not in p
 
 
 def test_livre_semana_ultimo_dia_do_mes_no_azul_e_estourado(hoje):
-    """31/12 -> 1 dia restante (mínimo 1 semana); no vermelho no último dia, segurar_por_dia é nulo."""
+    """31/12 -> 1 dia restante (mínimo 1 semana); no azul e no vermelho mantém o total do mês."""
     hoje(2026, 12, 31)
     _cenario_mensal_basico()
     gasta(2450, "2026-12-10")                  # livre = 3000 - 2450 - 400 = 150
     p = plan.get_month_plan()
     assert p["dias_restantes"] == 1 and p["semanas_restantes"] == 1
     assert p["livre_semana"] == 150.0 and p["livre_por_dia"] == 150.0
-    assert p["segurar_por_dia"] is None
 
     gasta(300, "2026-12-31")                   # agora livre = -150 no último dia do mês
     p_est = plan.get_month_plan()
     assert p_est["estourou"] is True and p_est["livre_semana"] == -150.0
-    assert p_est["livre_por_dia"] == 0.0 and p_est["segurar_por_dia"] is None
+    assert p_est["livre_por_dia"] == 0.0 and "segurar_por_dia" not in p_est
 
 
 def test_livre_semana_oito_dias_restantes_usa_teto_de_duas_semanas(hoje):
@@ -1535,37 +1534,31 @@ def test_livre_semana_oito_dias_restantes_usa_teto_de_duas_semanas(hoje):
     p = plan.get_month_plan()
     assert p["dias_restantes"] == 8 and p["semanas_restantes"] == 2
     assert p["livre_semana"] == 400.0 and p["livre_por_dia"] == 100.0
-    assert p["reservado_metas_semana"] == 0.0 and p["segurar_por_dia"] is None
+    assert p["reservado_metas_semana"] == 0.0
 
 
-def test_livre_semana_estourado_recuperavel_e_irrecuperavel(hoje):
-    """22/12 -> 10 dias restantes (2 semanas): estourado calcula segurar_por_dia; déficit > renda devolve nulo."""
+def test_livre_semana_estourado_nao_divide_deficit_pelas_semanas(hoje):
+    """22/12 -> 10 dias restantes (2 semanas): estourado devolve o déficit inteiro do mês em livre_semana."""
     hoje(2026, 12, 22)
     _cenario_mensal_basico()
     gasta(2800, "2026-12-10")                  # livre = 3000 - 2800 - 400 = -200
     p = plan.get_month_plan()
     assert p["estourou"] is True and p["dias_restantes"] == 10 and p["semanas_restantes"] == 2
-    assert p["livre"] == -200.0 and p["livre_semana"] == -100.0
-    assert p["livre_por_dia"] == 0.0 and p["segurar_por_dia"] == 20.0
-
-    gasta(3500, "2026-12-20")                  # livre = -3700 (maior que toda a renda de 3000)
-    p_alto = plan.get_month_plan()
-    assert p_alto["estourou"] is True and p_alto["livre_semana"] == -1850.0
-    assert p_alto["segurar_por_dia"] is None
+    assert p["livre"] == -200.0 and p["livre_semana"] == -200.0
+    assert p["livre_por_dia"] == 0.0 and "segurar_por_dia" not in p
 
 
 def test_livre_semana_sem_renda(hoje):
-    """Sem renda cadastrada: zerado fica em 0; com gasto fica negativo e sem segurar_por_dia."""
+    """Sem renda cadastrada: zerado fica em 0; com gasto devolve o total negativo sem dividir."""
     hoje(2026, 12, 22)                         # 10 dias restantes -> 2 semanas
     p_vazio = plan.get_month_plan()
     assert p_vazio["renda_total"] == 0.0 and p_vazio["livre"] == 0.0
     assert p_vazio["livre_semana"] == 0.0 and p_vazio["livre_por_dia"] == 0.0
-    assert p_vazio["reservado_metas_semana"] == 0.0 and p_vazio["segurar_por_dia"] is None
+    assert p_vazio["reservado_metas_semana"] == 0.0
 
     gasta(200, "2026-12-20")
     p_gasto = plan.get_month_plan()
-    assert p_gasto["estourou"] is True and p_gasto["livre_semana"] == -100.0
-    assert p_gasto["segurar_por_dia"] is None
+    assert p_gasto["estourou"] is True and p_gasto["livre"] == -200.0 and p_gasto["livre_semana"] == -200.0
 
 
 def test_livre_semana_mes_passado_campos_novos_nulos(hoje):
@@ -1577,10 +1570,10 @@ def test_livre_semana_mes_passado_campos_novos_nulos(hoje):
 
     passado = plan.get_month_plan("2026-11")
     assert passado["status"] == "ok" and passado["is_current"] is False and passado["livre"] == 1500.0
-    for campo in ("livre_semana", "semanas_restantes", "reservado_metas_semana", "segurar_por_dia", "livre_por_dia"):
+    for campo in ("livre_semana", "semanas_restantes", "reservado_metas_semana", "livre_por_dia"):
         assert passado[campo] is None
 
     futuro = plan.get_month_plan("2027-01")
     assert futuro["status"] == "ok" and futuro["is_current"] is False
-    for campo in ("livre_semana", "semanas_restantes", "reservado_metas_semana", "segurar_por_dia", "livre_por_dia"):
+    for campo in ("livre_semana", "semanas_restantes", "reservado_metas_semana", "livre_por_dia"):
         assert futuro[campo] is None
