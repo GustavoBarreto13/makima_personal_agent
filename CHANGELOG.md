@@ -11,19 +11,25 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
-## [0.82.0] - 2026-12-23
+## [0.83.0] - 2026-12-24
 
 ### Added
 - **Nami sem esforço, primeira parte (spec 092):** o aviso de compra do Nubank vira pendência em "Pra conferir" (nada é lançado sem "Tá certo"); começo em 3 passos; "Recomeçar de hoje"; Início com próximo vencimento e Desfazer por 10 min. `/api/hooks/banco` passa a ser lido pela própria Nami, sem passar pelo Hermes.
 - **Nami, aviso de compra no celular (spec 092):** notificação com "Tá certo", "Ignorar" e "Desfazer" (pede a versão nova do app); a rota `banco` do Hermes saiu do repositório.
+
+### Fixed
+- **Nami, estorno (spec 092):** estorno confirmado no cartão volta para o "livre". Se for de uma compra parcelada, a Nami pergunta e, com "É essa", cancela as parcelas que faltam e devolve só o já cobrado, com Desfazer.
+- **Nami, "Pra conferir" (spec 092):** qualquer categoria antes de confirmar; possível repetido pode ser corrigido; "Entrada" só oferece contas; aviso ignorado antes do "Paguei" não conta a despesa em dobro; nada aparece "Atrasada" por vencimento anterior ao começo.
+
+## [0.82.0] - 2026-12-23
+
+### Added
 - **Desfazer na organização do Caderno (spec 090):** criar, renomear, mover, fixar, lixeira, pastas, ordem, espaço, linkar, aceitar IA, restaurar versão, ligar a item e editar propriedade continuam desfazíveis depois de recarregar (30 dias). Tabelas novas `kurisu_undo`/`kurisu_undo_texts` (schema v13, sem migração de dados).
 
 ### Changed
 - **Caderno da Kurisu redesenhado (spec 090):** árvore única de pastas e arquivos (com Busca e Tags) no lugar da coluna de lista, várias notas em abas que guardam cursor, rolagem e histórico, superfície contínua de escrita com novo padrão de entrelinha 1,5 (preferências já gravadas são mantidas), propriedades editáveis acima do texto sem reescrever o YAML, e painel direito com Sumário, Conexões e Kurisu. Desenhos ganham nome editável e abrem também os compactados pelo plugin Excalidraw.
 
 ### Fixed
-- **Nami, estorno (spec 092):** estorno confirmado no cartão volta para o "livre". Se for de uma compra parcelada, a Nami pergunta e, com "É essa", cancela as parcelas que faltam e devolve só o já cobrado, com Desfazer.
-- **Nami, "Pra conferir" (spec 092):** qualquer categoria antes de confirmar; possível repetido pode ser corrigido; "Entrada" só oferece contas; aviso ignorado antes do "Paguei" não conta a despesa em dobro; nada aparece "Atrasada" por vencimento anterior ao começo.
 - **Caderno — link vazio:** abrir uma nota com `[[]]`, `[[Nota|]]` ou `[](endereço)` não derruba mais a tela, e o link só com espaço não some mais do texto.
 - **Caderno — quebras de linha do Windows:** editar uma nota CRLF, ou com as duas quebras, muda só as linhas editadas; criar link em várias linhas e inserir modelo não falham mais nessas notas. No espelho com o Obsidian, o arquivo mantém as quebras dele (e o BOM): editar uma linha muda só ela no Git, e diferença só de quebra não gera commit nem conflito.
 - **Caderno — espelho Git:** mover notas não cobre nem apaga mais arquivo do vault quando dois arquivos disputam o mesmo nome (ficam os dois, um com `(2)`), e a nota não vai mais para a lixeira por engano. Um arquivo que não é UTF-8 não para mais a sincronização. Nota restaurada da lixeira depois de uma sincronização interrompida não recebe mais o texto de outra (coluna nova `kurisu_git_state.pending`).
@@ -992,7 +998,8 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.82.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.79.0...v0.80.0
