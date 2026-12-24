@@ -431,6 +431,7 @@ banco antigo, por `agents/nami/schema.py` (`ensure_schema`) no primeiro uso.
 | `installment_group_id` | TEXT | SIM | — | Grupo criado, se parcelada. |
 | `resolved_at` | TIMESTAMPTZ | SIM | — | Quando foi aceita ou ignorada. |
 | `action_seq` | INTEGER | NÃO | `0` | Número da última ação, usado no recibo de Desfazer. Nunca volta. |
+| `burst_notified` | BOOLEAN | NÃO | `FALSE` | Na primeira compra de uma sequência: o resumo "Chegaram mais compras" já saiu no celular. |
 | `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Chegada. |
 
 "Parece repetido" e "parece conta cadastrada" **não** são colunas: são calculados na leitura (`agents/nami/pareamento.py`).

@@ -144,7 +144,7 @@ e `/subscriptions` redirecionam para a tela equivalente.
 
 | Hash | Tela | O que mostra |
 |---|---|---|
-| `#inicio` | Home | Hero **"Livre pra gastar"** (valor, por dia, saldo), barra gasto/ainda vai sair/livre com seletor de mês, linha rápida de lançamento, **A pagar** (Paguei / Pagar / Lembrar na Kaguya), pra onde foi, últimos lançamentos |
+| `#inicio` | Home | Hero **"Livre pra gastar em <mês>"**, **Pra conferir**, **Próximo vencimento**, **Lançar** e **Ver detalhes do mês** (ver "Início" abaixo) |
 | `#lancamentos` | Transactions | Todos os movimentos: busca no servidor (todos os meses), filtros do padrão (tipo, conta/cartão, categoria, período), agrupar por dia/mês/categoria/conta, CSV; transferência é tratada como par |
 | `#cartoes` | Cards | Cartões com limite usado; detalhe (`DetailPage`) com **uma aba por fatura** e "Pagar fatura" |
 | `#recorrentes` | Recurring | Conta fixa + assinatura + entrada (salário) numa lista, com a situação do mês e Paguei/Recebi/Pular |
@@ -154,6 +154,17 @@ e `/subscriptions` redirecionam para a tela equivalente.
 | `#emprestimos` | Loans | Aba bancários (saldo devedor, simuladores, qual atacar primeiro) e aba entre pessoas |
 | `#orcamentos` | Budgets | Limite por categoria/mês com aviso aos 90% e quando estoura |
 | `#lista-compras` | Shopping | Itens numa frase, carrinho (otimista), frequentes, finalizar vira 1 gasto |
+
+**Início (spec 092),** nesta ordem:
+
+- **Começo em 3 passos** (`SetupWizard`): quanto entra, contas fixas e cartão, com "Continuar", "Pular por agora" e "Voltar"; no último passo, "Ver quanto está livre". Grava tudo de uma vez no fim; o rascunho fica na aba.
+- **Hero:** "Inclui R$ X pra conferir" quando há pendências; no mês do começo ou recomeço, avisa que é estimativa.
+- **Pra conferir** (`Inbox`, `InboxForm`): 3 por vez; "Tá certo", "Ignorar", troca de categoria, "Completar", "Tudo certo nestas N"; pergunta antes de lançar o que parece repetido ("É o mesmo") ou conta cadastrada ("É essa").
+- **Próximo vencimento** (`NextDue`): uma conta por vez, "Paguei" ou "Outro valor" (fatura: "Pagar").
+- **Lançar:** a linha rápida.
+- **Ver detalhes do mês** (`MonthDetails`, recolhido): divisão do mês, pra onde foi, A pagar, últimos lançamentos, **Recomeçar de hoje** e o aviso de que o livre ainda não desconta parcelas de empréstimo.
+
+**Desfazer** (`lib/undo.ts`): pilha de até 10 ações na sessão da aba, por **10 minutos** (vale após recarregar). Aviso na tela por 15 s; depois, a linha "Desfazer · …" do Início e o **Ctrl+Z** (desligado com formulário ou janela aberta, ou se a última ação não tem Desfazer).
 
 **Lançar (um jeito só):** `lib/entry.ts` (lógica pura) transforma texto em `EntryDraft` → pedido à API. A linha rápida
 (`components/EntryCapture.tsx`, `QuickCapture` do DS) entende `45 ifood @nubank`, `1200 tv 10x @nubank`, `+3500 salário`, `ontem 30 uber`,
@@ -168,9 +179,10 @@ formulário faz gasto, entrada e transferência (para um cartão = pagar a fatur
 | `context.ts` | `NamiContext`: `openEntry`, `openPay`, `quickCapture`, `save`, `remove`, `money` (modo privacidade), `reload` |
 | `namiApi.ts` | Cliente tipado de `/api/finances/*` |
 | `lib/entry.ts`, `lib/submit.ts` | Rascunho, validação por campo, pedido à API, desfazer |
+| `lib/undo.ts`, `lib/setup.ts`, `lib/pay.ts` | Pilha de Desfazer, regras do começo e do pagamento |
 | `lib/txSchema.ts`, `lib/recurring.ts` | Esquemas de coleção (lançamentos, recorrentes) e regras puras (próximo vencimento, resumo) |
 | `lib/useLoad.ts` | Estados carregando/erro/dados de cada tela |
-| `components/` | `EntryForm`, `PayModal`, `CardForm`, `RecurringForm`, `AccountForm`, `LoanForms`, `TxRow` |
+| `components/` | `SetupWizard`, `Inbox`, `InboxForm`, `NextDue`, `MonthDetails`, `EntryCapture`, `EntryForm`, `PayModal`, `CardForm`, `RecurringForm`, `AccountForm`, `LoanForms`, `TxRow` |
 | `nami.css` | Só o que o DS não tem (barra do mês, valores, linhas de ação), com tokens `--ds-*` |
 | `testApi.ts` | API simulada para os testes de tela |
 

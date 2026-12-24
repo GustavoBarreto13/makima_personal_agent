@@ -24,7 +24,7 @@ Todas usam o conector único **makima** (`/mcp/makima/`), cujas tools têm o pre
 | `futaba-games` | `futaba_` | `hermes/skills/futaba-games` |
 | `maomao-nutricao` | `maomao_` | `hermes/skills/maomao-nutricao` |
 
-Não vêm: `rotinas-makima`, `alertas-infra`, `compra-detectada`, `digest-lucy`, `leitura-artigo` (dependem
+Não vêm: `rotinas-makima`, `alertas-infra`, `digest-lucy`, `leitura-artigo` (dependem
 de cron ou webhook do Hermes).
 
 ## Por que não é um symlink para a skill do Hermes

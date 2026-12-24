@@ -59,7 +59,27 @@ Todas exigem login (cookie ou bearer). Tabelas `mobile_devices` e `push_devices`
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| `POST` | `/api/push/action` | **Sem login**: a credencial é o token assinado de UMA tarefa (`makima-push-action`, 36 h) que veio no push. Corpo `{token, action}` com `action` ∈ `complete` · `snooze_1h` · `tomorrow`. `200` ok (concluir uma tarefa já concluída também devolve ok, sem repetir); `400` ação inválida; `401` token inválido/vencido; `404` tarefa inexistente; `409` há subtarefas abertas (abrir o app). Adiar move o bloco de tempo (`start_at`) ou `due_date`/`due_time`. |
+| `POST` | `/api/push/action` | **Sem login**: a credencial é o token assinado de UM item (`makima-push-action`, 36 h) que veio no push. Corpo `{token, action}`. As ações dependem do tipo do token (tabela abaixo). |
+
+O token carrega `{kind, id}` e só age no próprio tipo; ação de outro tipo responde `403`. Token antigo, `{task_id}`, continua valendo para tarefa.
+
+| `kind` do token | Ações | Sucesso (`200`) |
+|---|---|---|
+| `task` | `complete` · `snooze_1h` · `tomorrow` | `{status, message}`. Concluir de novo devolve ok, sem repetir. Adiar move o bloco de tempo (`start_at`) ou `due_date`/`due_time` |
+| `nami_inbox` (spec 092) | `nami_accept` · `nami_ignore` | `{status, message, undo: true, undo_token}` |
+| `nami_undo` (o `undo_token` acima) | `nami_undo` | `{status, message, undo: false, undo_token: null}` |
+
+Erros (`detail` pronto para mostrar): `400` ação inválida · `401` token inválido ou vencido · `403` token de outro tipo · `404` item não existe ·
+`409` decidir no app (tarefa com subtarefas abertas; compra que virou pergunta, "Confira no app."; Desfazer de uma ação que já não é a última) ·
+`503` falha passageira na compra, pode repetir.
+
+**Compra da Nami.** Repetir o toque não lança duas vezes. Se a compra já foi resolvida do outro jeito, a resposta é `200` com "Já estava lançado"
+ou "Já estava ignorado" e o `undo_token` certo. O botão nunca força um lançamento: possível repetido, possível conta cadastrada, "não entendi" e
+compra sem cartão nem conta só se resolvem na tela, e o push deles sai sem botões.
+
+Dados do push com botões: `{kind: "task_actions", task_id, token, actions, link, title, body, channel_id, private}`; a compra traz também `inbox_id` e
+`actions: "nami_accept,nami_ignore"`. O `kind` é o mesmo dos lembretes (o contrato previa `nami_inbox`) porque o app já instalado só desenha esse:
+sem atualizar, ele mostra o aviso sem botões. Em compra, `task_id` é só o número da notificação (de 1 bilhão em diante).
 
 ### Widgets da tela inicial (`/api/widgets/*`)
 
@@ -1619,19 +1639,19 @@ OpenAI, `stream: true`); ver `hermes/CLAUDE.md` § "Chat do app". Conversa **pr�
 
 ## Webhooks agênticos (`/api/hooks/*`) — spec 082, Fase 6
 
-Entrada pública (SEM login do app) para o celular, scripts e o GitHub falarem com o Hermes. O `makima-web` só valida e repassa
-pela rede interna; o Hermes (porta 8644) nunca fica exposto. Resposta é sempre `202 {"status":"accepted"}`: o resultado vira um
-aviso na Central de Avisos. Falha fechada: rota sem credencial configurada no `.env` responde 404 (finge que não existe).
+Entrada pública (SEM login do app) para o celular, scripts e o GitHub. A rota `banco` é lida pela própria **Nami** e vira pendência em
+"Pra conferir" (spec 092); o texto não vai ao Hermes. `leitura` e `github` são validadas aqui e repassadas ao Hermes pela rede interna; a porta
+8644 dele nunca fica exposta. Resposta aceita é sempre `202 {"status":"accepted"}`; o resultado vira um aviso na Central de Avisos. Falha fechada: rota sem credencial configurada no `.env` responde 404 (finge que não existe).
 Código: `webapp/backend/routers/hooks.py`; contratos e `curl` em `hermes/AGENTS.md` § "Webhooks agênticos".
 
 | Método | Rota | Credencial | Corpo | Limite |
 |---|---|---|---|---|
-| `POST` | `/api/hooks/banco` | cabeçalho `X-Hook-Token` (`HOOK_TOKENS`) | `{app, titulo, texto}` | 32 KB |
+| `POST` | `/api/hooks/banco` | cabeçalho `X-Hook-Token` (`HOOK_TOKENS`) | `{app, titulo, texto, quando?}` (`quando`: hora do aviso, em ISO ou em segundos/milissegundos; sem ele vale a hora da chegada) | 32 KB |
 | `POST` | `/api/hooks/leitura` | cabeçalho `X-Hook-Token` (`HOOK_TOKENS`) | `{titulo, url, texto}` | 32 KB |
 | `POST` | `/api/hooks/github` | assinatura `X-Hub-Signature-256` (HMAC-SHA256 do corpo com `HOOK_SECRET_GITHUB`) | evento `workflow_run` do GitHub | 256 KB |
 
 Erros: 401 token/assinatura errados · 404 rota ou segredo não configurado · 400 corpo não é JSON · 413 corpo grande ·
-429 mais de 30 chamadas/min na rota · 502 Hermes fora do ar. A rota `infra-alerta` (Uptime Kuma) **não** passa por aqui:
+429 mais de 30 chamadas/min na rota · 502 Hermes fora do ar (`leitura` e `github`) · 503 banco de dados fora do ar (só `banco`; tentar de novo). A rota `infra-alerta` (Uptime Kuma) **não** passa por aqui:
 o Kuma fala direto com o Hermes na rede interna.
 
 ## Nutrição (`/api/maomao`) — Maomao (spec 084, Fatias 1 a 3)

@@ -4,13 +4,43 @@ Rascunho da spec 092. Vale depois que a primeira entrega estiver publicada.
 
 ## A Nami em 5 linhas
 
-1. **Livre pra gastar** é o que sobra no mês. O que ainda está para conferir já sai dessa conta.
+1. **Livre pra gastar** é o que sobra no mês. O que está em "Pra conferir" já sai dessa conta.
 2. **Pra conferir** mostra o que o banco avisou, até 3 por vez. Nada é lançado sozinho.
 3. **Tá certo** lança. **Ignorar** tira da lista e devolve o valor ao livre.
-4. **Desfazer** aparece no aviso logo depois da ação, se você tocou no que não queria.
+4. **Desfazer** vale por 10 minutos: no aviso, na linha "Desfazer · …" do Início ou com Ctrl+Z no computador.
 5. **Recomeçar de hoje** fica em "Ver detalhes do mês". Os números passam a contar de hoje, e nada é apagado.
 
 Ficou uns dias sem abrir? Tudo bem. Comece por uma compra só.
+
+## Primeira vez: 3 passos
+
+1. **Quanto entra por mês?** Pode ser aproximado. O saldo da conta é opcional.
+2. **Quais contas são fixas?** Toque nas suas e ponha um valor aproximado.
+3. **Qual cartão você usa?** Nome, final e dia do vencimento.
+
+Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer passo dá para usar **Pular por agora** ou **Voltar**. No mês em que você começa, o número é uma estimativa.
+
+## O Início
+
+- **Pra conferir:** para mudar a categoria, toque nela (aparece como "… · trocar"). Se faltar algo, o botão é **Completar**. Com mais de uma pronta, há **Tudo certo nestas N**.
+- Se parecer repetido, a Nami pergunta: **É o mesmo** ou **É outro gasto**. Se parecer uma conta sua: **É essa** ou **É outra**.
+- **Próximo vencimento:** **Paguei** lança o valor esperado. Se foi outro, **Outro valor**. Fatura de cartão: **Pagar**.
+- **Lançar:** escreva numa linha, por exemplo `45 ifood @nubank`.
+- O livre ainda não desconta parcelas de empréstimo.
+
+## A notificação no celular
+
+Cada compra nova gera um aviso da Nami.
+
+- **Tá certo** lança e **Ignorar** tira da lista, sem abrir o app.
+- Depois do toque, o aviso mostra **Desfazer**.
+- Os botões só aparecem com a **versão nova do app** instalada. Sem ela, o aviso chega sem eles.
+- Se houver algo a responder (parece repetido, pode ser uma conta, falta o cartão), toque no aviso: o app abre.
+- A partir da 3ª compra em 10 minutos, vem um aviso só. Todas continuam em "Pra conferir".
+
+### Esconder o valor na tela bloqueada
+
+O aviso da Nami já é marcado como privado. Para o Android esconder o conteúdo, abra **Configurações → Notificações → Notificações na tela de bloqueio** e escolha **ocultar conteúdo sensível** **(a confirmar no aparelho: os nomes mudam)**.
 
 ---
 

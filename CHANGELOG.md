@@ -16,6 +16,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **`makima-check affected`** confere os tipos (`tsc -b`) quando há TypeScript alterado.
 
 ### Added
+- **Nami sem esforço, primeira parte (spec 092):** o aviso de compra do Nubank vira pendência em "Pra conferir" (nada é lançado sem "Tá certo"); começo em 3 passos; "Recomeçar de hoje"; Início com próximo vencimento e Desfazer por 10 min. `/api/hooks/banco` passa a ser lido pela própria Nami, sem passar pelo Hermes.
+- **Nami, aviso de compra no celular (spec 092):** notificação com "Tá certo", "Ignorar" e "Desfazer" (pede a versão nova do app); a rota `banco` do Hermes saiu do repositório.
 - **Desfazer na organização do Caderno (spec 090):** criar, renomear, mover, fixar, lixeira, pastas, ordem, espaço, linkar, aceitar IA, restaurar versão, ligar a item e editar propriedade continuam desfazíveis depois de recarregar (30 dias). Tabelas novas `kurisu_undo`/`kurisu_undo_texts` (schema v13, sem migração de dados).
 
 ### Fixed

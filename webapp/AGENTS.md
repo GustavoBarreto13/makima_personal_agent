@@ -31,7 +31,7 @@ webapp/
 │   └── routers/
 │       ├── auth.py     # /auth/login → /auth/callback → cookie ; /auth/logout ; /auth/me ; /auth/mobile* (app Android)
 │       ├── devices.py  # /api/devices: aparelhos conectados (revogar) e tokens de push
-│       ├── push_actions.py # /api/push/*: ações rápidas direto da notificação (Concluir, Adiar 1h/Amanhã)
+│       ├── push_actions.py # /api/push/*: botões da notificação (tarefa: Concluir, Adiar 1h, Amanhã; compra da Nami: Tá certo, Ignorar, Desfazer)
 │       ├── chat.py     # /api/chat/*: aba Conversar na home — proxy SSE para a API do Hermes + histórico
 │       ├── finances.py # /api/finances/* → wraps tools da Nami (PostgreSQL)
 │       ├── books.py    # /api/books/*   → wraps tools da Frieren (PostgreSQL)
@@ -320,6 +320,9 @@ Telas, rotas por hash e componentes: [`docs/FRONTEND.md`](docs/FRONTEND.md#viole
   notas, `audit.test.ts`), nenhuma em `makima`/`avisos`; o editor de notas ainda precisa de `@codemirror` no `node_modules`.
 
 ## Webhooks públicos (`/api/hooks`, spec 082)
-`routers/hooks.py`: `POST /api/hooks/{rota}` (rotas `banco` e `leitura`), SEM sessão: a credencial é o token da rota (`X-Hook-Token`, de `HOOK_TOKENS`).
-Falha fechada (sem token configurado = 404), corpo ≤ 32 KB, 30/min por rota; repassa ao Hermes (`$HERMES_WEBHOOK_URL`, padrão `http://makima-hermes:8644`, + `/webhooks/<rota>`) com `HOOK_SECRET_<ROTA>`.
+`routers/hooks.py`: `POST /api/hooks/{rota}` (rotas `banco`, `leitura` e `github`), SEM sessão: a credencial é o token da rota (`X-Hook-Token`, de `HOOK_TOKENS`; `github` usa a assinatura do GitHub).
+Falha fechada (sem token configurado = 404), corpo ≤ 32 KB (`github`, 256 KB), 30/min por rota.
+`banco` (`{app, titulo, texto, quando?}`) vai para a **Nami**, não para o Hermes (spec 092): grava a pendência, responde e só depois avisa no celular
+(`agents/nami/inbox_push.py`, em `BackgroundTasks`), então falha no aviso não muda a resposta. Banco de dados fora do ar = 503.
+`leitura` e `github` são repassadas ao Hermes (`$HERMES_WEBHOOK_URL`, padrão `http://makima-hermes:8644`, + `/webhooks/<rota>`) com `HOOK_SECRET_<ROTA>`.
 Responde 202; o resultado vira aviso na Central. Testes: `tests/test_hooks_proxy.py`. Detalhes e contratos: `hermes/AGENTS.md` § "Webhooks agênticos".
