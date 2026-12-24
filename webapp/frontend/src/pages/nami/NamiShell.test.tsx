@@ -92,6 +92,8 @@ describe('Início', () => {
     const hero = screen.getByRole('region', { name: 'Livre esta semana' })
     expect(within(hero).getByRole('heading').textContent).toMatch(/442,38/)
     await user.click(within(hero).getByRole('button', { name: 'Mês' }))
+    // quem usa leitor de tela ouve o número novo, não só "Mês"
+    expect(document.querySelector('[aria-live="polite"]:not([role])')?.textContent).toMatch(/^Livre em outubro: R\$/)
     expect(within(screen.getByRole('region', { name: 'Livre em outubro' })).getByRole('heading').textContent).toMatch(/1\.769,50/)
     await user.click(screen.getByRole('button', { name: 'Semana' }))
     expect(screen.getByRole('region', { name: 'Livre esta semana' })).toBeTruthy()

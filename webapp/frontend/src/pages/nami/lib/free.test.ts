@@ -44,7 +44,7 @@ describe('destaque do Início', () => {
   })
 
   it('a estimativa é avisada nos dois casos', () => {
-    expect(view({ base: 'estimativa', tracking_since: '2026-12-10' }).lines[1]).toBe('É uma estimativa, contando desde 10 de dez.')
+    expect(view({ base: 'estimativa', tracking_since: '2026-12-10' }).lines[1]).toBe('Estimativa, contando desde 10 de dez.')
     expect(view({ base: 'estimativa', tracking_since: '2026-12-24' }).lines[1]).toMatch(/a partir de hoje\.$/)
   })
 

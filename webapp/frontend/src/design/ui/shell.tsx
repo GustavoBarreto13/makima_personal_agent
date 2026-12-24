@@ -308,6 +308,8 @@ const SIDE_DRAWER_BELOW = 681
 /** Controle da lateral para quem está dentro do AppShell: mostrar, esconder e abrir as preferências. */
 export interface ShellSideControl {
   isPhone: boolean
+  /** Barra lateral estreita, só com ícones (tablet)? Rótulos precisam aparecer de outro jeito (ex.: `Menu` com `beside`). */
+  isRail: boolean
   /** A lateral está à vista agora (gaveta aberta no celular, ou não recolhida nas telas maiores)? */
   open: boolean
   show: () => void
@@ -319,7 +321,7 @@ export interface ShellSideControl {
   /** Itens globais do app que normalmente ficam na barra do topo. */
   extras: ReactNode
 }
-const NO_SIDE: ShellSideControl = { isPhone: false, open: true, show: () => {}, hide: () => {}, closeDrawer: () => {}, openPreferences: () => {}, openPalette: () => {}, extras: null }
+const NO_SIDE: ShellSideControl = { isPhone: false, isRail: false, open: true, show: () => {}, hide: () => {}, closeDrawer: () => {}, openPreferences: () => {}, openPalette: () => {}, extras: null }
 const ShellSideContext = createContext<ShellSideControl>(NO_SIDE)
 // Lê o controle da lateral; fora de um AppShell devolve ações vazias.
 export const useShellSide = (): ShellSideControl => useContext(ShellSideContext)
@@ -435,14 +437,14 @@ export function AppShell({
   // Mostrar/esconder a lateral: no celular é a gaveta; nas telas maiores é o "recolhida" que a tela guarda.
   const setCollapsed = side?.onCollapsedChange
   const sideControl = useMemo<ShellSideControl>(() => ({
-    isPhone, open: !sideHidden,
+    isPhone, isRail: bp === 'md' && !side, open: !sideHidden,
     show: () => { if (isPhone) setDrawer(true); else setCollapsed?.(false) },
     hide: () => { if (isPhone) setDrawer(false); else setCollapsed?.(true) },
     closeDrawer: () => setDrawer(false),
     openPreferences: () => { setDrawer(false); setPrefsOpen(true) },
     openPalette: () => { setDrawer(false); setPaletteOpen(true) },
     extras: globalExtra,
-  }), [isPhone, sideHidden, setCollapsed, globalExtra])
+  }), [isPhone, bp, side, sideHidden, setCollapsed, globalExtra])
   const bare = side?.topbar === false
   // "Mais" fica marcada quando a seção atual não está em nenhuma das abas de baixo (só na gaveta).
   const moreActive = !tabs.some((t) => t.id === active)
@@ -624,7 +626,7 @@ export function Hero({ eyebrow, eyebrowIcon = 'sparkles', title, meta, actions, 
         <p className="ds-eyebrow"><Icon name={eyebrowIcon} size={14} /> {eyebrow}</p>
         <h2>{title}</h2>
         {meta && <div className="ds-meta">{meta}</div>}
-        {actions && <div className="ds-inline" style={{ marginTop: 6 }}>{actions}</div>}
+        {actions && <div className="ds-inline">{actions}</div>}
       </div>
       {showPortrait && (
         <div className={cx('ds-hero-p', compact && 'ds-hero-p-compact')}>

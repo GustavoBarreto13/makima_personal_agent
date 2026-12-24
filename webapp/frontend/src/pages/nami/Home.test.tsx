@@ -304,6 +304,28 @@ describe('Menu enxuto (FR-026)', () => {
     expect(within(menu()).getByRole('button', { name: 'Orçamentos' }).getAttribute('aria-current')).toBe('page')
   })
 
+  it('no tablet, "Mais" abre um menu ao lado com ícone e nome, anda com as setas e devolve o foco', async () => {
+    setMockWidth(800)
+    const user = userEvent.setup(); mount()
+    await screen.findByRole('region', { name: 'Livre esta semana' })
+    const more = within(menu()).getByRole('button', { name: 'Mais' })
+    await user.click(more)
+    const pop = screen.getByRole('menu', { name: 'Mais telas' })
+    const items = within(pop).getAllByRole('menuitem')
+    expect(items.map((b) => b.textContent)).toEqual(['Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras'])
+    expect(menu().contains(pop)).toBe(false)                 // fora da barra estreita, que cortaria o menu
+    expect(document.activeElement).toBe(items[0])
+    await user.keyboard('{ArrowUp}')
+    expect(document.activeElement).toBe(items[6])            // dá a volta
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Mais telas' })).toBeNull())
+    expect(document.activeElement).toBe(more)
+    await user.click(more)
+    await user.click(screen.getByRole('menuitem', { name: 'Contas' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Contas' })).toBeTruthy()
+    expect(within(menu()).getByRole('button', { name: 'Mais' }).getAttribute('aria-current')).toBe('page')
+  })
+
   it('no celular, o "Mais" da barra de baixo já mostra as outras telas, sem um segundo toque', async () => {
     setMockWidth(390)
     const user = userEvent.setup(); mount()

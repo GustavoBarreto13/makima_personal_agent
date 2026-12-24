@@ -22,7 +22,7 @@ Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer pas
 
 ## O Início
 
-- **Livre esta semana:** o número grande, com quanto dá por dia. É o livre do mês dividido pelas semanas que faltam. Toque em **Mês** para ver o mês inteiro.
+- **Livre esta semana:** o número grande, com quanto dá por dia. É a parte do livre do mês que cabe nos próximos 7 dias. Toque em **Mês** para ver o mês inteiro.
 - **Se passou do que entra:** o número mostra quanto passou no mês. O passo é pequeno: até o fim do mês, só o que já está previsto. No mês seguinte a conta começa de novo.
 - **Pra conferir:** para mudar a categoria, toque nela (aparece como "… · trocar"). Se faltar algo, o botão é **Completar**. Com mais de uma pronta, há **Tudo certo nestas N**.
 - Se parecer repetido, a Nami pergunta: **É o mesmo** ou **É outro gasto**. Se parecer uma conta sua: **É essa** ou **É outra**.
@@ -30,6 +30,7 @@ Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer pas
 - **Lançar:** escreva numa linha, por exemplo `45 ifood @nubank`.
 - O livre ainda não desconta parcelas de empréstimo.
 - **Menu:** Início, Lançamentos e Cartões ficam à vista. O resto (recorrentes, resumo, contas, parcelamentos, empréstimos, orçamentos e lista de compras) está em **Mais**.
+- **Botão +:** no celular, ele fica nas outras telas. No Início, use a linha **Lançar**; ao tocar nela aparece o formulário completo.
 
 ## A notificação no celular
 

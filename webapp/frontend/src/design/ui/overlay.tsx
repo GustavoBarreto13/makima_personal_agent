@@ -2,13 +2,14 @@
 // Todas renderizam por portal dentro do .ds-app (OverlayRootContext), então cobrem sidebar e conteúdo
 // e respeitam a container query da moldura.
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { answerConfirm, confirm, usePendingConfirm } from '../headless/confirm'
 import { useExit } from '../headless/motion'
 import { useDismissable, useFocusTrap, useScrollFocusIntoView, useSwipeDismiss } from '../headless/overlay'
 import { useKeyboardInset } from '../headless/useKeyboardInset'
 import { Icon } from './Icon'
+import type { IconName } from './icons'
 import { Button, cx, IconButton } from './primitives'
 
 // ── raiz dos portais ─────────────────────────────────────────────────────────
@@ -176,33 +177,65 @@ export function Sheet({ title, onClose, footer, modal = true, children }: SheetP
 export interface MenuItem {
   id: string
   label: string
+  /** Ícone antes do rótulo (menus de navegação). */
+  icon?: IconName
   onSelect: () => void
   checked?: boolean
   disabled?: boolean
 }
 
-/** Menu de ações em popover; abre para o lado/cima que couber na tela. */
+/**
+ * Menu de ações em popover; abre para o lado/cima que couber na tela.
+ *
+ * `beside`: abre à direita desse botão, por cima da tela (portal). É para botões dentro de áreas que cortam o que sai
+ * delas, como a barra lateral estreita. Nesse modo o foco entra no menu, as setas ↑/↓ andam pelos itens e, ao fechar,
+ * o foco volta para o botão.
+ */
 // Componente Menu popover com reposicionamento automático nas bordas da viewport.
-export function Menu({ items, onClose, label, className }: { items: MenuItem[]; onClose: () => void; label: string; className?: string }) {
+export function Menu({ items, onClose, label, className, beside }: { items: MenuItem[]; onClose: () => void; label: string; className?: string; beside?: RefObject<HTMLElement | null> }) {
   // Referência do menu para medição e dismiss externo.
   const ref = useRef<HTMLDivElement>(null)
   // Controla a animação de saída do menu.
-  const { closing, close } = useExit(ref, onClose)
-  useDismissable(ref, close)
+  const { closing, close } = useExit(ref, () => {
+    // O foco só volta para o botão se ainda estava no menu: quem clicou em outro lugar continua onde clicou.
+    const at = document.activeElement
+    if (beside && (!at || at === document.body || ref.current?.contains(at))) beside.current?.focus()
+    onClose()
+  })
+  useDismissable(ref, close, true, beside)
+  // Posição ao lado do botão, medida dentro da moldura (só com `beside`).
+  const [pos, setPos] = useState<{ left: number; top: number }>()
   // Menu perto da borda direita (ex.: "…" no fim da linha) abria para fora da tela; se não couber, alinha pela direita.
   const [flip, setFlip] = useState(false)
   // Se não houver espaço embaixo, abre para cima.
   const [up, setUp] = useState(false)
   // Mede o menu antes de pintar e corrige o lado/altura se ele sair da tela.
   useLayoutEffect(() => {
+    if (beside) {
+      const el = ref.current
+      const frame = el?.offsetParent?.getBoundingClientRect()
+      const button = beside.current?.getBoundingClientRect()
+      // `offsetHeight` ignora a animação de entrada, que começa com o menu um pouco menor. Perto do fim da tela, sobe.
+      if (el && frame && button) setPos({ left: button.right - frame.left + 12, top: Math.max(8, Math.min(button.top - frame.top, frame.height - el.offsetHeight - 8)) })
+      el?.querySelector<HTMLButtonElement>('.ds-mi:not([disabled])')?.focus({ preventScroll: true })
+      return
+    }
     const r = ref.current?.getBoundingClientRect()
     if (!r) return
     if (r.right > window.innerWidth - 8) setFlip(true)
     // Sem espaço embaixo do botão: abre para cima, se lá houver mais espaço.
     if (r.bottom > window.innerHeight - 8 && r.top > window.innerHeight - r.bottom) setUp(true)
-  }, [])
-  return (
-    <div ref={ref} className={cx('ds-menu', flip && 'ds-menu-r', up && 'ds-pop-up', closing && 'ds-closing', className)} role="menu" aria-label={label}>
+  }, [beside])
+  // Setas ↑/↓ andam pelos itens (e dão a volta no fim da lista).
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const all = [...(ref.current?.querySelectorAll<HTMLButtonElement>('.ds-mi:not([disabled])') ?? [])]
+    const i = all.indexOf(document.activeElement as HTMLButtonElement)
+    all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
+  }
+  const menu = (
+    <div ref={ref} className={cx('ds-menu', beside && 'ds-menu-side', flip && 'ds-menu-r', up && 'ds-pop-up', closing && 'ds-closing', className)} style={pos} role="menu" aria-label={label} onKeyDown={beside ? onKey : undefined}>
       {items.map((it) => (
         <button
           key={it.id}
@@ -212,12 +245,13 @@ export function Menu({ items, onClose, label, className }: { items: MenuItem[]; 
           className={cx('ds-mi', it.checked && 'ds-on')}
           onClick={() => { it.onSelect(); close() }}
         >
-          {it.label}
+          {it.icon ? <span className="ds-mi-l"><Icon name={it.icon} size={18} />{it.label}</span> : it.label}
           {it.checked && <Icon name="check" size={14} />}
         </button>
       ))}
     </div>
   )
+  return beside ? <Portal>{menu}</Portal> : menu
 }
 
 // ── Confirmação (substitui window.confirm) ───────────────────────────────────

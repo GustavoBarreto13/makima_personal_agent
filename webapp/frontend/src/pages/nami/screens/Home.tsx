@@ -34,6 +34,7 @@ export function Home() {
   const [opened, setOpened] = useState(false)   // os detalhes só são buscados na primeira vez que abrem
   const [wizard, setWizard] = useState(false)   // assistente aberto de novo pela pessoa
   const [span, setSpan] = useState<Span>('week')
+  const [said, setSaid] = useState('')   // o que o leitor de tela fala ao alternar; vazio até a pessoa tocar
   useAutoRefresh(nami.reload, REFRESH_MS)
 
   const next = plan.data?.a_pagar.find((x) => !plan.isDropped(payableKey(x)))
@@ -65,12 +66,18 @@ export function Home() {
   if (plan.data === null) return <Page>{plan.status === 'error' ? <ErrorState onRetry={plan.retry} /> : <LoadingState variant="stat" count={4} />}</Page>
   const p = plan.data
   const free = freeView(p, span, today, nami.money)
+  const over = p.livre < 0
+  const changeSpan = (to: Span) => {
+    const next = freeView(p, to, today, nami.money)
+    setSpan(to)
+    setSaid(`${next.label}: ${nami.money(next.value)}`)
+  }
   if (setup) return <SetupWizard onDone={() => setWizard(false)} onClose={p.needs_setup ? undefined : () => setWizard(false)} />
 
   return (
     <ScreenMoved.Provider value={moved}>
       <Page>
-        <div className="nm-home" ref={review} onClickCapture={guard}>
+        <div className={over ? 'nm-home nm-over' : 'nm-home'} ref={review} onClickCapture={guard}>
           {plan.stale && (
             <div className="nm-stale" role="status">
               <span>Não consegui atualizar. Estes números são de antes.</span>
@@ -79,7 +86,7 @@ export function Home() {
           )}
           <Hero
             eyebrow={free.label}
-            eyebrowIcon="savings"
+            eyebrowIcon={over ? 'info' : 'savings'}   // cofrinho só quando há dinheiro livre
             title={<Swap k={free.label}>{nami.money(free.value)}</Swap>}
             meta={
               <div className="nm-hero-meta">
@@ -89,8 +96,9 @@ export function Home() {
             }
             actions={p.renda_total === 0
               ? <Button variant="ghost" onClick={() => setWizard(true)}>Dizer quanto entra por mês</Button>
-              : free.canSwitch ? <SegmentedControl label="Ver o livre de" value={span} options={SPANS} onChange={setSpan} /> : undefined}
+              : free.canSwitch ? <SegmentedControl label="Ver o livre de" value={span} options={SPANS} onChange={changeSpan} /> : undefined}
           />
+          <span className="ds-sr-only" aria-live="polite">{said}</span>
           {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
           <Inbox inbox={inbox} today={today} />
           {next && <NextDue item={next} itemKey={payableKey(next)} today={today} stale={plan.stale} asked={asked.get(next.id)} onTouch={() => { used.current = 'pay' }} onPaid={() => plan.drop(payableKey(next))} />}

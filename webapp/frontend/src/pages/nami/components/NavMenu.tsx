@@ -1,15 +1,18 @@
 // Menu lateral da Nami: Início, Lançamentos e Cartões à vista; o resto recolhido em "Mais" (spec 092, FR-026).
+// No tablet a barra só tem ícones: "Mais" abre um menu ao lado, com ícone e nome.
 // No celular, quem chega aqui já tocou em "Mais" na barra de baixo: a lista vem aberta, sem um segundo toque.
 
-import { useEffect, useState } from 'react'
-import { Collapse, Icon, useShellSide } from '../../../design'
+import { useEffect, useRef, useState } from 'react'
+import { Collapse, Icon, Menu, useShellSide } from '../../../design'
 import type { ViewId } from '../context'
 import { MAIN, MORE, SCREENS } from '../lib/menu'
 
 export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (id: ViewId) => void }) {
-  const { isPhone } = useShellSide()
+  const { isPhone, isRail } = useShellSide()
   const inside = MORE.includes(active)   // a tela atual mora em "Mais"?
   const [open, setOpen] = useState(inside)
+  const [pop, setPop] = useState(false)   // o menu ao lado, no tablet: nunca abre sozinho
+  const more = useRef<HTMLButtonElement>(null)
   // Chegou a uma tela de "Mais" por outro caminho (link, atalho, Ctrl+K): abre, para mostrar onde a pessoa está.
   useEffect(() => { if (inside) setOpen(true) }, [inside])
 
@@ -26,6 +29,14 @@ export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (i
         <>
           <span className="ds-nav-label ds-mono">Mais</span>
           {MORE.map(item)}
+        </>
+      ) : isRail ? (
+        <>
+          <button ref={more} type="button" className="ds-nav-item" title="Mais" aria-haspopup="menu" aria-expanded={pop} aria-current={inside ? 'page' : undefined} onClick={() => setPop(!pop)}>
+            <Icon name="more" size={18} />
+            <span className="ds-lbl">Mais</span>
+          </button>
+          {pop && <Menu beside={more} label="Mais telas" onClose={() => setPop(false)} items={MORE.map((id) => ({ id, label: SCREENS[id].label, icon: SCREENS[id].icon, checked: id === active, onSelect: () => onNavigate(id) }))} />}
         </>
       ) : (
         <>
