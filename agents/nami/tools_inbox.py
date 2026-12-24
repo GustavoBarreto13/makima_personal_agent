@@ -801,7 +801,7 @@ def update_inbox_item(id: str, campos: dict) -> dict:
         if row is None:
             return erro("not_found", "Não achei essa pendência.")
         if row["status"] != "pending":
-            return erro("conflict", "Essa já foi resolvida. Use Desfazer para mexer nela.")
+            return erro("conflict", "Essa já foi resolvida em outro lugar.")
         try:
             novo = _validar_edicao(cur, campos)
         except ValueError as exc:

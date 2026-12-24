@@ -362,8 +362,15 @@ def test_edicao_invalida_e_recusada(campos):
 
 def test_editar_resolvida_da_conflito():
     id = chega()
-    inbox.accept_inbox([id])
-    assert inbox.update_inbox_item(id, {"valor": 1})["code"] == "conflict"
+    r_aceite = inbox.accept_inbox([id])
+    conflito = inbox.update_inbox_item(id, {"valor": 1})
+    assert conflito["code"] == "conflict" and conflito["message"] == "Essa já foi resolvida em outro lugar."
+    # Depois de desfazer (inclusive repetido), volta a editar; se ignorada, também devolve o mesmo 409.
+    assert inbox.restore_inbox(r_aceite["undo_ids"])["restored"][0]["status"] == "pending"
+    assert inbox.restore_inbox(r_aceite["undo_ids"])["restored"][0]["status"] == "pending"
+    inbox.ignore_inbox([id])
+    conflito_ign = inbox.update_inbox_item(id, {"valor": 2})
+    assert conflito_ign["code"] == "conflict" and conflito_ign["message"] == "Essa já foi resolvida em outro lugar."
     assert inbox.update_inbox_item("nao-existe", {"valor": 1})["code"] == "not_found"
 
 

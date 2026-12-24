@@ -64,7 +64,8 @@ def test_do_comeco_ao_ta_certo_e_de_volta(api):
     assert api.patch(f"{F}/inbox/{id}", json={"categoria": "Lazer"}).json()["item"]["categoria"] == "Lazer"
     feito = api.post(f"{F}/inbox/accept", json={"ids": [id], "force_ids": []}).json()
     assert len(feito["undo_ids"]) == 1 and feito["accepted"][0]["transaction_id"]
-    assert api.patch(f"{F}/inbox/{id}", json={"categoria": "Pet"}).status_code == 409
+    conflito = api.patch(f"{F}/inbox/{id}", json={"categoria": "Pet"})
+    assert conflito.status_code == 409 and conflito.json()["detail"] == "Essa já foi resolvida em outro lugar."
     preso = api.post(f"{F}/setup/undo", json={"undo_token": r.json()["undo_token"]})
     assert preso.status_code == 409 and isinstance(preso.json()["detail"], str)
     assert api.post(f"{F}/inbox/restore", json={"ids": feito["undo_ids"]}).json()["restored"][0]["status"] == "pending"
