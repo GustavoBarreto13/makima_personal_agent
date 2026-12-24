@@ -55,13 +55,13 @@ describe('Item 1: o Desfazer continua à mão por 10 minutos', () => {
   it('a linha fica depois que o aviso some, e também ao voltar de outra página', async () => {
     const user = await ignoreA()
     act(() => __resetToasts())                                      // os 15 s do aviso passaram
-    await button('Desfazer: Ignorado: Loja a')
+    await button('Desfazer · Ignorado: Loja a')
     await user.click(screen.getByRole('button', { name: /^Contas/ }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pra conferir' })).toBeNull())
     await user.click(screen.getAllByRole('button', { name: /^Início/ })[0])
-    await user.click(await button('Desfazer: Ignorado: Loja a'))
+    await user.click(await button('Desfazer · Ignorado: Loja a'))
     await waitFor(() => expect(api.restoreInbox).toHaveBeenCalledWith(['a']))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer: / })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer · / })).toBeNull())
   })
 
   it('Ctrl+Z vale mesmo sem o aviso na tela', async () => {
@@ -75,18 +75,18 @@ describe('Item 1: o Desfazer continua à mão por 10 minutos', () => {
     const id = Date.now() - UNDO_WINDOW_MS + 2500
     sessionStorage.setItem('nami:desfazer', JSON.stringify([{ id, message: 'Ignorado: Loja a', action: { type: 'inbox', ids: ['a'] } }]))
     mount()
-    await button('Desfazer: Ignorado: Loja a')
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer: / })).toBeNull())
+    await button('Desfazer · Ignorado: Loja a')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer · / })).toBeNull())
   })
 
   it('toque duplo na linha desfaz só uma ação', async () => {
     const id = Date.now()
     sessionStorage.setItem('nami:desfazer', JSON.stringify(['a', 'b'].map((x, n) => ({ id: id + n, message: `Ignorado: Loja ${x}`, action: { type: 'inbox', ids: [x] } }))))
     const user = userEvent.setup(); mount()
-    await button('Desfazer: Ignorado: Loja b')
+    await button('Desfazer · Ignorado: Loja b')
     const release = await freeze()
-    await user.click(await button('Desfazer: Ignorado: Loja b'))
-    await user.click(await button('Desfazer: Ignorado: Loja a'))
+    await user.click(await button('Desfazer · Ignorado: Loja b'))
+    await user.click(await button('Desfazer · Ignorado: Loja a'))
     await screen.findByText(/^Desfeito/)
     release()
     expect(api.restoreInbox).toHaveBeenCalledExactlyOnceWith(['b'])
@@ -169,7 +169,7 @@ it('Item 6: fechar o aviso no ✕ vale também depois de recarregar; a linha con
   const user = await ignoreA()
   await user.click(await button('Fechar aviso'))
   cleanup(); __resetToasts(); mount()                               // F5
-  await button('Desfazer: Ignorado: Loja a')
+  await button('Desfazer · Ignorado: Loja a')
   expect(screen.queryByRole('button', { name: 'Desfazer' })).toBeNull()
 })
 
@@ -187,11 +187,11 @@ describe('Item 7: completar e lançar é um Desfazer só', () => {
   it('volta ao "Não entendi bem" original de uma vez', async () => {
     const user = userEvent.setup(); mount()
     await complete(user)
-    await button('Desfazer: Lançado: Café'); await settle()
-    await user.click(await button('Desfazer: Lançado: Café'))
+    await button('Desfazer · Lançado: Café'); await settle()
+    await user.click(await button('Desfazer · Lançado: Café'))
     await waitFor(() => expect(api.updateInbox).toHaveBeenLastCalledWith('a', ANTES))
     expect(api.restoreInbox).toHaveBeenCalledWith(['a'])
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer: / })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer · / })).toBeNull())
   })
 
   it('se o lançamento falhar, dá para desfazer só a correção', async () => {
@@ -199,8 +199,8 @@ describe('Item 7: completar e lançar é um Desfazer só', () => {
     const user = userEvent.setup(); mount()
     await complete(user)
     await screen.findByRole('alert')
-    await button('Desfazer: Corrigido: Café'); await settle()
-    await user.click(await button('Desfazer: Corrigido: Café'))
+    await button('Desfazer · Corrigido: Café'); await settle()
+    await user.click(await button('Desfazer · Corrigido: Café'))
     await waitFor(() => expect(api.updateInbox).toHaveBeenLastCalledWith('a', ANTES))
     expect(api.restoreInbox).not.toHaveBeenCalled()
   })
@@ -238,8 +238,8 @@ describe('Novo: "Parece a sua conta…"', () => {
     expect(await screen.findByText(/^Parece a sua conta Internet, .*100,00, vence dia 25\.$/)).toBeTruthy()
     await user.click(await button('É essa: Loja a'))
     expect(api.acceptInbox).toHaveBeenCalledExactlyOnceWith(['a'], { recurrence_ids: { a: 'r1' } })
-    await button('Desfazer: Lançado: Loja a'); await settle()
-    await user.click(await button('Desfazer: Lançado: Loja a'))
+    await button('Desfazer · Lançado: Loja a'); await settle()
+    await user.click(await button('Desfazer · Lançado: Loja a'))
     await waitFor(() => expect(api.restoreInbox).toHaveBeenCalledWith(['a|r1|2026-10-25']))
   })
 
@@ -299,7 +299,7 @@ describe('Desfazer da edição usa o "antes" que o servidor devolve', () => {
     await user.click(within(screen.getByRole('group', { name: 'Pra conferir' })).getByRole('button', { name: 'Salvar' }))
     expect(await screen.findByText(/^Itaú · /)).toBeTruthy()
     await settle()
-    await user.click(await button('Desfazer: Corrigido: Loja a'))
+    await user.click(await button('Desfazer · Corrigido: Loja a'))
     await waitFor(() => expect(api.updateInbox).toHaveBeenLastCalledWith('a', antes))
     expect(await screen.findByText(/^Nubank · /)).toBeTruthy()
   })
@@ -310,8 +310,8 @@ describe('Desfazer da edição usa o "antes" que o servidor devolve', () => {
     api.updateInbox.mockResolvedValue({ item: inboxItem('a', { categoria: 'Supermercado' }), antes })
     const user = userEvent.setup(); mount()
     await user.click(await button(/^Trocar categoria: Lazer/))
-    await user.click(await button('Supermercado')); await button(/^Desfazer: /); await settle()
-    await user.click(await button('Desfazer: Categoria trocada: Loja a'))
+    await user.click(await button('Supermercado')); await button(/^Desfazer · /); await settle()
+    await user.click(await button('Desfazer · Categoria trocada: Loja a'))
     await waitFor(() => expect(api.updateInbox).toHaveBeenLastCalledWith('a', antes))
   })
 
@@ -329,10 +329,10 @@ describe('Desfazer da edição usa o "antes" que o servidor devolve', () => {
 it('recibo antigo: o servidor não desfaz, e a tela não diz que desfez', async () => {
   const user = await ignoreA()
   api.restoreInbox.mockResolvedValue({ restored: [] })
-  await user.click(await button('Desfazer: Ignorado: Loja a'))
+  await user.click(await button('Desfazer · Ignorado: Loja a'))
   await screen.findByText(/já mudou em outro lugar/)
   expect(screen.queryByText(/^Desfeito/)).toBeNull()
-  await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer: / })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Desfazer · / })).toBeNull())
 })
 
 describe('a linha e o Ctrl+Z são sempre da última ação', () => {
@@ -347,7 +347,7 @@ describe('a linha e o Ctrl+Z são sempre da última ação', () => {
     older(); api.createTransaction.mockResolvedValue({ id: 'tx-7' })
     const user = userEvent.setup(); mount()
     await quick(user)
-    await button(/^Desfazer: Gasto de .*45,00/)
+    await button(/^Desfazer · Gasto de .*45,00/)
     await ctrlZ(user)
     await waitFor(() => expect(api.deleteTransaction).toHaveBeenCalledWith('tx-7'))
     expect(api.restoreInbox).not.toHaveBeenCalled()
@@ -360,7 +360,7 @@ describe('a linha e o Ctrl+Z são sempre da última ação', () => {
     await screen.findByText(/salvo no aparelho/)
     await ctrlZ(user)
     expect(api.restoreInbox).not.toHaveBeenCalled()
-    await user.click(await button('Desfazer: Ignorado: Loja a'))
+    await user.click(await button('Desfazer · Ignorado: Loja a'))
     await waitFor(() => expect(api.restoreInbox).toHaveBeenCalledWith(['a']))
   })
 
@@ -382,7 +382,7 @@ describe('a linha e o Ctrl+Z são sempre da última ação', () => {
     await ctrlZ(user)
     expect(api.restoreInbox).not.toHaveBeenCalled()
     await user.click(screen.getAllByRole('button', { name: /^Início/ })[0])
-    await button('Desfazer: Ignorado: Loja a')
+    await button('Desfazer · Ignorado: Loja a')
   })
 })
 
@@ -423,4 +423,17 @@ describe('a mesma conta em "Pra conferir" e no próximo vencimento', () => {
     const lista = (await screen.findByRole('heading', { name: 'A pagar' })).closest('section') as HTMLElement
     expect(within(lista).getByText('Está em Pra conferir')).toBeTruthy()
   })
+})
+
+// Todas as formas de aviso da Nami que têm dois-pontos no texto. O prefixo não pode trazer outro.
+it.each([
+  'Lançado: Café', 'Ignorado: Café', 'Corrigido: Café', 'Categoria trocada: Café', 'Pago: Luz', 'Recebido: Salário', 'Fatura paga: Nubank',
+  'Luz: este mês foi pulado', 'Excluído: Café', 'Apagada: TV', 'Removido: Arroz', 'Gasto de R$ 45,00: Café', 'Pronto: contando a partir de hoje',
+])('a linha e o "Desfeito" não repetem os dois-pontos: %s', async (message) => {
+  sessionStorage.setItem('nami:desfazer', JSON.stringify([{ id: Date.now(), message, action: { type: 'tx-created', id: 't1' } }]))
+  const user = userEvent.setup(); mount()
+  const line = await button(/^Desfazer ./)
+  expect(line.textContent?.split(':')).toHaveLength(2)
+  await user.click(line)
+  expect((await screen.findByText(/^Desfeito/)).textContent?.split(':')).toHaveLength(2)
 })

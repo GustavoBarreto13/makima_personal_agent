@@ -80,7 +80,7 @@ export function Home() {
             meta={<HeroMeta plan={p} today={today} />}
             actions={p.renda_total === 0 ? <Button variant="ghost" onClick={() => setWizard(true)}>Dizer quanto entra por mês</Button> : undefined}
           />
-          {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer: ${last.message}`}</Button>}
+          {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
           <Inbox inbox={inbox} today={today} />
           {next && <NextDue item={next} itemKey={payableKey(next)} today={today} stale={plan.stale} asked={asked.get(next.id)} onTouch={() => { used.current = 'pay' }} onPaid={() => plan.drop(payableKey(next))} />}
           <section ref={capture} tabIndex={-1} className="nm-capture" aria-labelledby="nm-cap">

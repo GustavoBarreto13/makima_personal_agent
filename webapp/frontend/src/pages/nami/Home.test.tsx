@@ -91,7 +91,7 @@ describe('Pra conferir', () => {
     await user.click(await button('Desfazer'))
     await screen.findByText(/Não deu para desfazer agora/)
     await user.click(await button('Desfazer'))
-    await screen.findByText('Desfeito: Lançado: Loja a')
+    await screen.findByText('Desfeito · Lançado: Loja a')
     expect(api.restoreInbox).toHaveBeenCalledTimes(2)
   })
 

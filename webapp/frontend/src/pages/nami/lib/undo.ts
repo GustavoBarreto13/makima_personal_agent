@@ -1,7 +1,7 @@
 // O Desfazer da Nami. Cada ação guarda uma receita simples de como voltar atrás (ids e, para recriar o que foi
 // excluído ou editado, os dados que ele tinha), empilhada na sessão da aba. Por isso o Desfazer continua valendo depois de um erro, de um 409
 // ("já resolvida") e até de recarregar a página. O aviso fica fixo na tela por alguns segundos, mesmo com a página
-// rolada; depois dele, a linha "Desfazer: …" do Início e o Ctrl+Z continuam valendo até o fim do prazo.
+// rolada; depois dele, a linha "Desfazer · …" do Início e o Ctrl+Z continuam valendo até o fim do prazo.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, setUndoFallback, toast } from '../../../design/headless/toast'
@@ -182,7 +182,7 @@ export function useUndo(api: UndoApi, reload: () => void) {
       remove(e.id)
       if (typeof done === 'object') { swapId(done); tellTwins(e.action, done.to) }
       undoneAt.current = Date.now()
-      if (done) toast(`Desfeito: ${e.message}`, { tone: 'success' })
+      if (done) toast(`Desfeito · ${e.message}`, { tone: 'success' })
       else toast('Isso já mudou em outro lugar. A lista foi atualizada.')
       latest.current.reload()
     } catch (err) {

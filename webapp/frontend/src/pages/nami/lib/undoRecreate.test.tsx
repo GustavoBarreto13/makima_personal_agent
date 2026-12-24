@@ -54,7 +54,7 @@ describe.each(cases)('$nome', ({ nome, action, create, list, row }) => {
     expect(reload).toHaveBeenCalled()
     await undo(r)
     expect(api[create]).toHaveBeenCalledTimes(1)
-    expect(texts(r)).toMatch(/Desfeito: x/)
+    expect(texts(r)).toMatch(/Desfeito · x/)
     expect(r.current.last).toBeNull()
   })
 
@@ -65,7 +65,7 @@ describe.each(cases)('$nome', ({ nome, action, create, list, row }) => {
     api[create].mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await undo(r); await undo(r)
     expect(api[create]).toHaveBeenCalledTimes(2)
-    expect(texts(r)).toMatch(/Desfeito: x/)
+    expect(texts(r)).toMatch(/Desfeito · x/)
   })
 })
 
