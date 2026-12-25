@@ -27,6 +27,12 @@ Pedido do Gustavo: implementar tudo; Claude constrói, Neon só revisa; 2 etapas
 | C | `092-c-instrucoes` | instruções, Hermes, dicas (US 12, 13, 14) | `ctx_2fee99e6f52e` |
 | D | `092-d-celular` | ritual, "Paguei" no aviso, widget, leitor nativo (US 7) | `ctx_51d46a0b220d` |
 
+**Testes (decisão do Gustavo, 25/12/2026):** até 40 novos por frente. As quatro saem juntas numa entrega só, e ele aprovou passar do limite
+**só desta vez** (uns 160): ao juntar, rodar o guardrail com `MAKIMA_TESTES_APROVADOS=1`. O CI de testes está desligado por ele: conferir aqui no
+servidor com `makima-check affected --since origin/master`, sem religar nada. O ok para publicar ainda precisa ser pedido no fim.
+
+**Servidor:** todo comando pesado passa por uma fila (`scratchpad/tarefas/pesado.sh`), porque a produção está na mesma máquina.
+
 Ao terminar cada uma: Neon revisa (até 2 rodadas); a Coordenação junta na branch `092-nami-sem-esforco`.
 
 **Etapa 2**, depois de juntar: guia no app e nas docs (US 8, #939), sobras pequenas (#1156), prova das quatro frentes juntas,
