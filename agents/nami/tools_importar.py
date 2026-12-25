@@ -63,9 +63,10 @@ def _casar_parcelas(linhas: list[dict], n: int, origem: tuple, candidatos: Candi
             if c["installments"] != li["parcelas"] or abs(c["valor"] - total) > folga or not _mesma_loja(c["merchant"], li["merchant"]):
                 continue
             # Alguns bancos repetem a data da compra em todas as parcelas; outros usam o mês de cada uma.
-            dias = min(abs((li["data"] - c["data"]).days) - JANELA_DIAS, abs((li["data"] - parcela_date(c["data"], n - 1)).days) - FOLGA_DA_PARCELA)
-            if dias <= 0 or (n == 1 and abs((li["data"] - c["data"]).days) <= JANELA_DIAS):
-                opcoes.setdefault(pos, []).append((c["status"] == "ignored", abs(dias), str(c["data"]), str(c.get("occurred_at")), str(c["id"])))
+            da_compra, da_parcela = abs((li["data"] - c["data"]).days), abs((li["data"] - parcela_date(c["data"], n - 1)).days)
+            if da_compra <= JANELA_DIAS or da_parcela <= FOLGA_DA_PARCELA:
+                # Entre duas compras possíveis, vale a de data mais perto.
+                opcoes.setdefault(pos, []).append((c["status"] == "ignored", min(da_compra, da_parcela), str(c["data"]), str(c.get("occurred_at")), str(c["id"])))
     return {pos: por_id[o[-1]] for pos, o in casar_um_a_um(opcoes).items()}
 
 

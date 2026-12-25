@@ -165,7 +165,11 @@ def duplicate_project(project_id: int, include_tasks: bool = True) -> dict:
 def _snapshot_task(task_id: int, today: date) -> Optional[dict]:
     """Árvore da tarefa como payload de template (datas viram deslocamento em dias a partir de hoje)."""
     rows = run_select(
-        f"SELECT id, {_COPY_FIELDS}, due_date, (to_jsonb(tasks)->>'privada')::boolean AS privada FROM tasks "
+        # Privada também quando a marca está numa tarefa acima dela (spec 092): fora de lá, o modelo perderia a proteção.
+        f"SELECT id, {_COPY_FIELDS}, due_date, EXISTS (WITH RECURSIVE acima AS ("
+        "  SELECT to_jsonb(a) AS linha, 0 AS nivel FROM tasks a WHERE a.id = tasks.id UNION ALL "
+        "  SELECT to_jsonb(a), c.nivel + 1 FROM tasks a JOIN acima c ON a.id = (c.linha->>'parent_id')::bigint WHERE c.nivel < 14) "
+        "  SELECT 1 FROM acima WHERE (linha->>'privada')::boolean) AS privada FROM tasks "
         "WHERE id = %(id)s AND deleted_at IS NULL", {"id": task_id}
     )
     if not rows:

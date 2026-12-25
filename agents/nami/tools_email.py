@@ -39,7 +39,7 @@ def _ler_local(e: dict, hoje: date) -> dict | None:
     pdfs = [{**p, "texto": extrair_texto(p["conteudo"]) if p["conteudo"] else None} for p in e.get("pdfs") or []]
     pago = bool(_JA_PAGO.search(_norm(assunto)))
     fala_de_boleto = bool(_PARECE_BOLETO.search(_norm(f"{assunto} {corpo[:1500]}")))
-    itens, fatura = [], False
+    itens = []
     for p in pdfs:
         ilegivel = not (p["texto"] or "").strip()
         if not (ilegivel or fala_de_boleto or achar_linha(p["texto"], hoje)):
@@ -48,14 +48,13 @@ def _ler_local(e: dict, hoje: date) -> dict | None:
         if ilegivel:
             # Sem ler o PDF não dá para garantir que não é de saúde.
             lido.update(suspeita=True, saude="sim" if lido["saude"] == "sim" else "duvida")
-        fatura = fatura or lido["fatura_de_cartao"]
         itens.append({"lido": lido, "pdf": p["conteudo"], "nome": p["nome"]})
     if not itens and achar_linha(corpo, hoje):
         lido = ler_boleto(corpo, assunto, quem, hoje)
-        # O banco que emite o cartão assina o e-mail: o nome dele vale mesmo sem "Beneficiário" no texto.
-        fatura = lido["fatura_de_cartao"]
         itens = [{"lido": lido, "pdf": None, "nome": None}]
     if itens:
+        # Só é "fatura" se não houver nenhum outro boleto junto: os dois podem vir no mesmo e-mail.
+        fatura = all(b["lido"]["fatura_de_cartao"] for b in itens)
         return {"tipo": "fatura" if fatura else "pago" if pago else "boleto", "itens": [b for b in itens if not b["lido"]["fatura_de_cartao"]] or itens}
     if pdfs and sugere_saude(f"{assunto} {quem} {corpo} {' '.join(p['texto'] or '' for p in pdfs)}"):
         return {"tipo": "saude", "itens": []}       # exame ou laudo em PDF: não é boleto, mas também não vai à IA

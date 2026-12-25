@@ -276,6 +276,11 @@ def test_compra_parcelada_nem_some_nem_se_repete():
     # Em novembro vem a 2ª parcela da compra antiga e uma compra nova igual.
     assert nums(fatura(["2026-11-18,Renner - Parcela 1/3,33.34", "2026-11-18,Renner - Parcela 2/3,33.33"])) == (1, 0, 1, 0)
     assert nums(fatura(["2026-12-18,Renner - Parcela 3/3,33.33"])) == (0, 0, 1, 0)
+    # Duas compras iguais em dias próximos: cada linha fica com a de data mais perto, senão a última viraria uma terceira compra.
+    zerar()
+    for dia in (1, 5):
+        inbox.receive_notification("com.nu.production", "Compra aprovada", "Compra de R$ 100,00 em 3x aprovada em Renner no cartão final 1234", f"2026-12-0{dia}T12:00:00-03:00")
+    assert nums(fatura(["2026-12-05,Renner - Parcela 1/3,33.34"])) == nums(fatura(["2026-11-29,Renner - Parcela 1/3,33.34"])) == (0, 0, 1, 0)
 
 
 def test_embaralhar_o_arquivo_nao_muda_o_que_a_pessoa_ve():
@@ -428,6 +433,10 @@ def test_lembrete_de_saude_nunca_chega_ao_google_por_nenhum_caminho(google):
         tools_tasks.create_task("Ligar antes", parent_id=t, due_date="2026-12-27")
         modelo = tools_templates.create_task_template(t, "Pagar clinica")["id"]
         assert tools_templates.apply_template(modelo)["status"] == "ok" and tools_templates.duplicate_task(t)["status"] == "ok"
+        # Tarefa comum que foi posta debaixo da privada: o modelo feito só dela também não pode escapar.
+        filha = tools_tasks.create_task("Levar exame")["id"]
+        run_dml("UPDATE tasks SET parent_id = %(t)s, due_date = '2026-12-27' WHERE id = %(f)s", {"t": t, "f": filha})
+        assert tools_templates.apply_template(tools_templates.create_task_template(filha, "Exame")["id"])["status"] == "ok"
         tools_tasks.set_recurrence(t, "FREQ=MONTHLY")
         tools_tasks.complete_task(t, cascade=True)
         tools_tasks.reopen_task(t), tools_tasks.delete_task(t), tools_tasks.restore_task(t)
