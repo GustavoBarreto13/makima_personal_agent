@@ -187,6 +187,32 @@ def test_montar_ritmos_nunca_oferece_ritmo_que_nao_cobre_juros():
     assert res_baixo["valor_possivel_oferecer"] == cap_baixo["cabe_extra_positivo"]
 
 
+def test_montar_ritmos_deficit_so_com_emprestimos_leva_a_renegociacao():
+    # Renda 2.000, contas fixas 1.200, gasto dia a dia 500, folga 200 -> sobram 100 antes das parcelas,
+    # mas o empréstimo cobra 500/mês (cabe_extra = -400). Não deve fabricar 3 ritmos idênticos!
+    dividas = [_divida("e1", "emprestimo", "Moto", saldo=6000.0, taxa=0.02, parcela=500.0)]
+    cap = dm.calcular_o_que_cabe(renda=2000.0, contas_fixas=1200.0, parcelas_obrigatorias=500.0, gasto_dia_a_dia=500.0)
+    res = dm.montar_ritmos(dividas, cap, hoje=HOJE)
+    assert cap["cabe_extra"] == -400.0
+    assert res["ritmos"] == []
+    assert res["nao_cabe_no_orcamento"] is True
+    assert res["renegociar_recomendado"] is True
+    assert res["valor_possivel_oferecer"] == 100.0
+
+
+def test_montar_ritmos_bloqueados_expoe_minimo_total_e_aviso():
+    dividas = [
+        _divida("c1", "cartao", "Nubank", saldo=5000.0, taxa=0.14, atrasada=True),
+        _divida("e1", "emprestimo", "Moto", saldo=3000.0, taxa=0.015, parcela=300.0),
+    ]
+    cap = dm.calcular_o_que_cabe(renda=4500.0, contas_fixas=1600.0, parcelas_obrigatorias=300.0, gasto_dia_a_dia=1150.0)
+    # folga 450 -> cabe_extra = 1000 -> leve 300 e equilibrado 600 bloqueados; rapido 900 passa.
+    res = dm.montar_ritmos(dividas, cap, hoje=HOJE)
+    assert res["ritmos_bloqueados"] == ["leve", "equilibrado"]
+    assert res["minimo_total_mes"] == round(300.0 + res["minimo_para_cair"], 2)
+    assert res["aviso_minimo_para_cair"] and "juros" in res["aviso_minimo_para_cair"]
+
+
 def test_comparar_proposta_renegociacao_mostra_economia_e_se_cabe():
     dividas = [_divida("c1", "cartao", "Nubank", saldo=3000.0, taxa=0.14, atrasada=True)]
     comp = dm.comparar_proposta_renegociacao(

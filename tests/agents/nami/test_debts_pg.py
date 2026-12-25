@@ -447,3 +447,185 @@ def test_cenarios_8_e_11_rotas_rest_e_toolset(api):
         "undo_loan_payment", "resolve_personal_loan",
     }
     assert esperadas <= nomes_tools
+
+
+# ─── Regressões da revisão rodada 1 (achados 1..7 + ajustes de tela) ─────────
+
+def test_r2_achado1_fatura_no_inicio_usa_parte_do_plano_e_quitar_fora_zera_reserva():
+    _setup_base(renda=5000.0)
+    run_dml(
+        "INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+        "VALUES ('sub-f', 'Aluguel', 1500, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Moradia', 'conta_fixa', 'ativa')"
+    )
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=8000.0, data_compra="2026-07-15")
+    assert debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=480.0, gasto_dia_a_dia=1000.0)["status"] == "ok"
+
+    # Início mostra só a parte do mês do plano (R$ 480), nunca a fatura atrasada inteira (R$ 8.000).
+    p0 = plan.get_month_plan()
+    fats = [a for a in p0["a_pagar"] if a["kind"] == "fatura"]
+    assert len(fats) == 1 and fats[0]["valor"] == 480.0 and fats[0]["plano_divida"] is True
+    assert p0["livre"] == 3020.0
+
+    # Pagar R$ 480 pela tela Cartões (register_card_payment) abate o congelado, zera restante do mês e mantém delta R$ 0.
+    r_parc = cc.register_card_payment(cid, 480.0, data="2026-12-15")
+    assert r_parc["status"] == "ok"
+    p_parc = plan.get_month_plan()
+    assert p_parc["livre"] == 3020.0
+    assert [a for a in p_parc["a_pagar"] if a["kind"] == "fatura"] == []
+    ov_parc = debts.get_debts_overview()
+    assert ov_parc["cartoes"][0]["saldo_congelado_plano"] == 7520.0
+    assert ov_parc["cartoes"][0]["pago_mes"] == 480.0
+    assert ov_parc["cartoes"][0]["parte_mes_restante"] == 0.0
+    assert ov_parc["plano_ativo"]["mes_resolvido"] is True
+
+    # Agora desfaz esse pagamento e quita a dívida INTEIRA de R$ 8.000 fora do plano: reserva zera em dez e jan!
+    tools.delete_transfer(r_parc["transfer_id"])
+    assert cc.register_card_payment(cid, 8000.0, data="2026-12-15")["status"] == "ok"
+    assert plan.get_month_plan("2026-12")["dividas_plano_mes"] == 0.0
+    assert plan.get_month_plan("2027-01")["dividas_plano_mes"] == 0.0
+    assert debts.get_debts_overview()["total_devido"] == 0.0
+
+
+def test_r2_achado2_amortizacao_extra_nao_apaga_parcela_normal_do_mes():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(name="Carro", valor_parcela=500.0, primeiro_vencimento="2026-12-20")
+    assert plan.get_month_plan()["livre"] == 4500.0
+
+    r = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=1000.0, data="2026-12-15")
+    assert r["status"] == "ok"
+    p1 = plan.get_month_plan()
+    assert p1["emprestimos_pendentes"] == 500.0
+    assert p1["livre"] == 3500.0
+    assert any(a["kind"] == "emprestimo" and a["id"] == lid for a in p1["a_pagar"])
+
+
+def test_r2_achado3_parcela_atrasada_mes_anterior_entra_no_livre_e_quita_mais_antiga(hoje):
+    _setup_base(renda=5000.0)
+    hoje(2026, 12, 3)
+    lid = _cria_emprestimo(name="Carro", valor_parcela=500.0, primeiro_vencimento="2026-10-20", parcelas_pagas=1)
+
+    p0 = plan.get_month_plan()
+    # Nov (atrasada) + Dez (pendente) = R$ 1.000 comprometidos até o fim de dezembro.
+    assert p0["emprestimos_pendentes"] == 1000.0
+    assert p0["livre"] == 4000.0
+    emp_a_pagar = [a for a in p0["a_pagar"] if a["kind"] == "emprestimo"]
+    assert any(a["due"] == "2026-11-20" and a["status"] == "atrasada" for a in emp_a_pagar)
+
+    # Pagar uma parcela quita a atrasada de novembro (2026-11-20), não a de dezembro!
+    r = loans.register_loan_payment(lid, data="2026-12-03")
+    assert r["status"] == "ok" and r["loan_due"] == "2026-11-20"
+    p1 = plan.get_month_plan()
+    assert p1["livre"] == 4000.0  # delta R$ 0!
+    assert p1["emprestimos_pendentes"] == 500.0
+    assert debts.get_debts_overview()["emprestimos"][0]["proximo_vencimento"] == "2026-12-20"
+
+
+def test_r2_achado4_pessoa_extra_com_despesa_mantem_delta_zero():
+    _setup_base(renda=5000.0)
+    pid = ploans.create_personal_loan(
+        "borrowed", "Maria", 1000.0, installments=5, due_date="2026-12-20", monthly_amount=200.0,
+    )["id"]
+    assert debts.save_debt_plan(ritmo="personalizado", ordem="menor_primeiro", extra_mensal=100.0, gasto_dia_a_dia=1000.0)["status"] == "ok"
+
+    p0 = plan.get_month_plan()
+    assert p0["livre"] == 4700.0 and p0["emprestimos_pendentes"] == 200.0 and p0["dividas_plano_mes"] == 100.0
+
+    r = debts.pay_debt_plan_part("pessoa", pid, valor=300.0, data="2026-12-15", from_account="Itau", lanca_despesa=True)
+    assert r["status"] == "ok"
+    p1 = plan.get_month_plan()
+    assert p1["livre"] == 4700.0  # delta R$ 0: extra não contou duas vezes!
+    assert p1["dividas_plano_mes"] == 0.0 and p1["gasto"] == 300.0
+
+
+def test_r2_achado5_desfazer_fora_de_ordem_preserva_pagamentos_posteriores():
+    _setup_base(renda=5000.0)
+    run_dml(
+        "INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+        "VALUES ('sub-f', 'Aluguel', 1500, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Moradia', 'conta_fixa', 'ativa')"
+    )
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=8000.0, data_compra="2026-07-15")
+    lid = _cria_emprestimo(name="Carro", valor_original=6000.0, valor_parcela=500.0, primeiro_vencimento="2026-12-20")
+    pid = ploans.create_personal_loan("borrowed", "Maria", 1000.0, installments=5, due_date="2026-12-20", monthly_amount=200.0)["id"]
+    debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=480.0, gasto_dia_a_dia=1000.0)
+
+    # 1) Cartão: dois pagamentos, desfaz o primeiro -> segundo pagamento de 300 continua no congelado (7700)!
+    pa = debts.pay_debt_plan_part("cartao", cid, valor=480.0, data="2026-12-15")
+    pb = debts.pay_debt_plan_part("cartao", cid, valor=300.0, data="2026-12-15")
+    assert debts.undo_debt_action(pa["undo_token"])["status"] == "ok"
+    c = debts.get_debts_overview()["cartoes"][0]
+    assert c["saldo_congelado_plano"] == 7700.0 and c["saldo_divida_atual"] == 7700.0
+
+    # 2) Editar plano -> pagar 200 -> desfazer edição do plano -> pagamento de 200 NÃO some (7500)!
+    edit_plan = debts.save_debt_plan(ritmo="personalizado", ordem="menor_primeiro", extra_mensal=600.0, gasto_dia_a_dia=1000.0)
+    debts.pay_debt_plan_part("cartao", cid, valor=200.0, data="2026-12-15")
+    assert debts.undo_debt_action(edit_plan["undo_token"])["status"] == "ok"
+    assert debts.get_debts_overview()["cartoes"][0]["saldo_congelado_plano"] == 7500.0
+
+    # 3) Pessoa: paga 200, paga 300, desfaz o de 200 -> paid_amount fica 300!
+    ma = ploans.register_personal_loan_payment(pid, valor=200.0, data="2026-12-15")
+    ploans.register_personal_loan_payment(pid, valor=300.0, data="2026-12-16")
+    assert debts.undo_debt_action(ma["undo_token"])["status"] == "ok"
+    assert float(run_select("SELECT paid_amount FROM personal_loans WHERE id = %s", (pid,))[0]["paid_amount"]) == 300.0
+
+    # 4) Empréstimo extra: paga 200, paga 300, desfaz o de 200 -> amortizacao_extra fica 300!
+    ea = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=200.0, data="2026-12-15")
+    debts.pay_debt_plan_part("emprestimo_extra", lid, valor=300.0, data="2026-12-16")
+    assert debts.undo_debt_action(ea["undo_token"])["status"] == "ok"
+    assert float(run_select("SELECT amortizacao_extra FROM loans WHERE id = %s", (lid,))[0]["amortizacao_extra"]) == 300.0
+    assert pb["status"] == "ok"
+
+
+def test_r2_achado6_e_7_debts_pago_mes_e_duas_faturas_atrasadas():
+    _setup_base(renda=5000.0)
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.10, valor_atrasado=1000.0, data_compra="2026-09-15")
+    # Segunda fatura atrasada (mais nova, menos dias de atraso).
+    tools.create_transaction("Outra antiga", 1000.0, "Despesa", "Lazer", conta="Nubank", card_id=cid, data="2026-10-15")
+
+    invs = cc.get_card_invoices(cid)["invoices"]
+    atrasadas = [i for i in invs if i["status"] == "atrasada"]
+    assert len(atrasadas) == 2
+    soma_individual = round(sum(i["custo_atraso"]["custo_acumulado"] for i in atrasadas), 2)
+
+    ov0 = debts.get_debts_overview()
+    assert ov0["cartoes"][0]["custo_atraso"]["custo_acumulado"] == pytest.approx(soma_individual, abs=0.02)
+    # Sem plano ativo, fatura atrasada à vista não entra como "por mês" recorrente (achado 8 da tela).
+    assert ov0["total_por_mes"] == 0.0 and ov0["total_atrasado_avista"] == 2000.0
+
+    # Com plano ativo de 480: /debts mostra pago_mes e parte_mes_restante antes e depois de pagar.
+    debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=480.0, gasto_dia_a_dia=1000.0)
+    ov1 = debts.get_debts_overview()
+    assert ov1["pago_mes_total"] == 0.0 and ov1["plano_ativo"]["parte_mes_restante"] == 480.0
+    assert ov1["plano_ativo"]["mes_resolvido"] is False
+    assert ov1["proximo_passo_mes"]["valor_restante"] == 480.0
+
+    debts.pay_debt_plan_part("cartao", cid, valor=480.0, data="2026-12-15")
+    ov2 = debts.get_debts_overview()
+    assert ov2["pago_mes_total"] == 480.0
+    assert ov2["plano_ativo"]["pago_mes"] == 480.0
+    assert ov2["plano_ativo"]["parte_mes_restante"] == 0.0
+    assert ov2["plano_ativo"]["mes_resolvido"] is True
+    assert ov2["proximo_passo_mes"] is None
+
+
+def test_r2_tela_desconto_folha_sem_conta_patch_folha_e_valor_liberado(api):
+    _setup_base(renda=5000.0)
+    # Cadastrar empréstimo com desconto em folha sem informar conta deve funcionar (201).
+    r_new = api.post(f"{F}/loans", json={
+        "nome": "Consignado Folha", "tipo": "consignado", "sistema": "PRICE",
+        "valor_original": 3000.0, "taxa_juros_mensal": 0.015, "prazo_meses": 10,
+        "parcelas_pagas": 0, "valor_parcela": 325.0, "data_inicio": "2026-12-20",
+        "conta": "", "desconto_folha": True,
+    })
+    assert r_new.status_code == 201, r_new.text
+    lid_folha = r_new.json()["id"]
+    assert plan.get_month_plan()["desconto_folha"] == 325.0
+
+    # PATCH /loans/{id} aceita alterar desconto_folha.
+    assert api.patch(f"{F}/loans/{lid_folha}", json={"desconto_folha": False}).status_code == 200
+    assert plan.get_month_plan()["desconto_folha"] == 0.0
+    assert plan.get_month_plan()["emprestimos_pendentes"] == 325.0
+
+    # Quitar empréstimo por amortização extra devolve valor_liberado_mensal == parcela mensal.
+    lid = _cria_emprestimo(name="Curto", valor_original=600.0, taxa=0.01, num_parcelas=3, valor_parcela=205.0)
+    r_q = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=600.0, data="2026-12-15")
+    assert r_q["quitou"] is True and r_q["valor_liberado_mensal"] == 205.0
