@@ -20,10 +20,11 @@ from typing import Any
 
 from agents.db import run_dml, run_select
 from agents.nami.inbox_push import LINK, _reais
+from agents.nami.recomeco import antes_do_recomeco
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import _TZ, _norm, _today_date, _touch_calendar, pay_subscription, undo_subscription_payment, valores_esperados
 from agents.nami.tools_inbox import cursor_dict
-from agents.nami.tools_loans import _escolher_loan_due, register_loan_payment_on_cursor, undo_loan_payment
+from agents.nami.tools_loans import _parcela_ja_paga, register_loan_payment_on_cursor, undo_loan_payment
 from agents.nami.tools_plan import get_month_plan
 from agents.nami.tools_setup import _guardar_desfazer, _mudar_settings, _travar_settings
 
@@ -281,16 +282,6 @@ def itens_a_pagar() -> dict[tuple[str, str, str], dict]:
             for a in itens if a["kind"] in ("conta", "assinatura", "emprestimo")}
 
 
-def antes_do_recomeco(due: date, desde: date | str | None) -> bool:
-    """Dizer se um vencimento é anterior ao "Recomeçar de hoje": conta fixa ou empréstimo, ele não é mais cobrado (FR-022)
-
-    Example:
-        >>> [antes_do_recomeco(date(2026, 12, 30), d) for d in (None, "2026-12-30", date(2027, 1, 1))]
-        [False, False, True]
-    """
-    return desde is not None and due.isoformat() < str(desde)
-
-
 def valores_do_mes(dia: date) -> dict[str, float]:
     """Ler quanto cada recorrência deve custar no mês de `dia`: o ponto ÚNICO usado na pergunta e no lançamento automático
 
@@ -411,19 +402,12 @@ def pay_due(alvo: str) -> dict:
         loan = cur.fetchone()
         if loan is None:
             return erro("not_found", "Não achei esse empréstimo. Confira no app.")
-        cur.execute("SELECT t.id, t.source, u.token FROM transactions t LEFT JOIN nami_undo u ON u.action = 'loan_pay' "
-                    "AND u.undone_at IS NULL AND u.payload->>'transaction_id' = t.id "
-                    "WHERE t.loan_id = %s AND t.loan_due = %s AND t.deleted = FALSE LIMIT 1", (id, due))
-        if pago := cur.fetchone():
-            return _feito(tipo, id, pago["token"] if pago["source"] == SOURCE else None, pago["id"], None, True)
-        if loan["desconto_folha"]:
+        ja_pago = _parcela_ja_paga(cur, loan, due)
+        if loan["desconto_folha"] and not (ja_pago or {}).get("already"):
             return erro("conflict", "Essa parcela agora sai direto do salário. Não precisa lançar.")
-        proxima = _escolher_loan_due(cur, loan, _today_date())
-        if loan["status"] != "ativo" or proxima > due:
-            return _feito(tipo, id, None, None, None, True)
-        if proxima != due:
-            return erro("conflict", "Tem uma parcela anterior em aberto. Confira no app.")
-        r = register_loan_payment_on_cursor(cur, id, valor=valor, source=SOURCE)
+        r = ja_pago or register_loan_payment_on_cursor(cur, id, valor=valor, source=SOURCE, vencimento=due)
+        if r.get("already"):
+            return _feito(tipo, id, r["recibo"] if r["source"] == SOURCE else None, r["transaction_id"], None, True)
         if r["status"] != "ok":
             # A mensagem de dentro fala com quem programa (cita nomes de funções): não vai para o aviso.
             logger.warning("Paguei do aviso: a parcela não foi lançada (%s)", r.get("code"))

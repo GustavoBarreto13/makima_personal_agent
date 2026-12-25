@@ -385,6 +385,7 @@ class PayDebtPlanBody(BaseModel):
     data: str = ""
     from_account: str = ""
     lanca_despesa: bool = False
+    vencimento: str = ""  # Vencimento que a tela mostrou, em empréstimo e pessoa (vazio = cliente antigo)
 
 
 class CompareRenegotiationBody(BaseModel):
@@ -462,6 +463,8 @@ class MarkSubscriptionPaidBody(BaseModel):
     valor: float          # Valor real pago em reais (pode diferir do valor esperado)
     data: str = ""        # Data do pagamento YYYY-MM-DD (vazio = hoje)
     conta: str = ""       # Conta/cartão de pagamento (vazio = usa o pagador já cadastrado)
+    vencimento: str = ""  # Vencimento que a tela mostrou (vazio = cliente antigo): mês já pago não é lançado de novo
+
 
 
 class UndoPaymentBody(BaseModel):
@@ -1700,6 +1703,7 @@ def debts_plan_pay_endpoint(
         data=body.data,
         from_account=body.from_account,
         lanca_despesa=body.lanca_despesa,
+        vencimento=body.vencimento,
     ))
 
 
@@ -2085,7 +2089,7 @@ def pay_subscription_endpoint(
         HTTPException: 401 se o usuário não estiver autenticado.
     """
     return _check_result(mark_subscription_paid(
-        id=sub_id, valor=body.valor, data=body.data, conta=body.conta,
+        id=sub_id, valor=body.valor, data=body.data, conta=body.conta, vencimento=body.vencimento,
     ))
 
 

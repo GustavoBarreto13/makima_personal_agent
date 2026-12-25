@@ -58,7 +58,7 @@ const ALL_PARTS: GuidePart[] = [
   { id: 'regras', title: 'Minhas regras', icon: 'values', text: 'O que você pede uma vez continua valendo, no app e na conversa. Dá para dizer o que não cortar, como a academia. Para voltar atrás, abra Últimas mudanças.', go: { label: 'Ver as regras', view: 'rules' } },
   { id: 'importar', title: 'Importar do banco', icon: 'import', text: 'No app do Nubank ou do Itaú, exporte a fatura ou o extrato em CSV ou OFX. Escolha o arquivo na Nami e veja o que vai entrar. O que já estava lá não repete.', go: { label: 'Importar um arquivo', view: 'import' } },
   { id: 'avisos', title: 'Avisos', icon: 'bell', text: 'Uma vez por semana, a Nami diz o que há pra conferir e quanto está livre. Quando uma conta vence, ela pergunta se você pagou. No app do celular, dá para ligar a leitura das compras do banco.', go: { label: 'Escolher os avisos', view: 'notices' } },
-  { id: 'recomecar', title: 'Recomeçar de hoje', icon: 'refresh', text: 'Ficou uns dias sem abrir? Tudo bem: os números podem contar só de hoje em diante. Nada é apagado, e dá para desfazer.', go: { label: 'Ir para Recomeçar', view: 'home', spot: 'recomecar' } },
+  { id: 'recomecar', title: 'Recomeçar de hoje', icon: 'refresh', text: 'Ficou uns dias sem abrir? Tudo bem: os números podem contar só de hoje em diante, e o que venceu antes deixa de ser cobrado. Nada é apagado, e dá para desfazer.', go: { label: 'Ir para Recomeçar', view: 'home', spot: 'recomecar' } },
 ]
 
 /** Só o que já funciona: a parte de uma tela que ainda não está no menu fica de fora e entra sozinha quando ela chegar. */

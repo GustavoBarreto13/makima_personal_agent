@@ -21,6 +21,7 @@ import psycopg2.extras  # Para ler linhas como dicionário
 import psycopg2  # Para reconhecer falha de banco e responder com texto amigável
 
 from agents.db import run_select, run_dml, get_conn
+from agents.nami.recomeco import antes_do_recomeco
 from agents.nami.schema import ensure_schema, sem_erro_cru
 
 # Fuso horário de São Paulo / Brasília — usado para garantir que as datas
@@ -1310,7 +1311,7 @@ def _cycle_status(sub: dict, today: date, since: date | None = None) -> str:
     if due is None:
         return "agendada"
     # Conta ou renda que venceu antes do começo/recomeço não é cobrada neste mês.
-    if since and due < since:
+    if antes_do_recomeco(due, since):
         return "agendada"
     return "atrasada" if today > due else "pendente"
 
@@ -1452,7 +1453,9 @@ def get_recurring_status(kind: str = "", status: str = "ativa") -> dict:
                 else:
                     pendentes_count += 1
 
-        items.append({**sub, "cycle_status": cycle_status})
+        # O vencimento deste ciclo (`next_billing` pode ser de um mês esquecido): é ele que a tela manda ao pagar.
+        vence = _cycle_due_date(sub, today)
+        items.append({**sub, "cycle_status": cycle_status, "vence": vence.isoformat() if vence else None})
 
     return {
         "status": "ok",
@@ -1564,7 +1567,8 @@ def _pula_quitados(sub: dict, vence: date, quitados: set[date]) -> date:
     return vence
 
 
-def ciclo_e_proximo(sub: dict, dia: date, pagos: set[tuple[str, date]], quitados: set[date]) -> tuple[date | None, date]:
+def ciclo_e_proximo(sub: dict, dia: date, pagos: set[tuple[str, date]], quitados: set[date],
+                    vencimento: date | None = None) -> tuple[date | None, date]:
     """Decidir o que um pagamento quita e qual fica sendo o próximo vencimento — a regra única do sistema, sem banco.
 
     Vale para "Paguei", "É esse", "Pular" e o lançamento automático. O próximo é sempre um ciclo ainda não quitado, para
@@ -1575,6 +1579,7 @@ def ciclo_e_proximo(sub: dict, dia: date, pagos: set[tuple[str, date]], quitados
         dia: Dia do pagamento.
         pagos: Ver `vencimento_mais_perto`; sem contar o pagamento que está sendo feito.
         quitados: Meses com vencimento gravado no lançamento (sem os antigos, que só têm a data).
+        vencimento: O vencimento que a tela ou o aviso mostrou. Quando informado, é ele, e não o mais perto da data.
 
     Example:
         >>> luz = {"id": "r", "next_billing": date(2027, 1, 20), "next_billing_day": 20, "ciclo": "mensal"}
@@ -1582,7 +1587,7 @@ def ciclo_e_proximo(sub: dict, dia: date, pagos: set[tuple[str, date]], quitados
         ['2026-12-20', '2027-01-20']
     """
     gravado = sub.get("next_billing")
-    pago = vencimento_em_aberto({**sub, "next_billing": gravado.isoformat() if gravado else None}, dia, pagos)
+    pago = vencimento or vencimento_em_aberto({**sub, "next_billing": gravado.isoformat() if gravado else None}, dia, pagos)
     if pago is None and gravado:
         # Tudo em dia: este pagamento adianta o próximo, sem voltar a meses esquecidos.
         pago = _pula_quitados(sub, _ultimo_vencido(sub, gravado, dia) or gravado, quitados)
@@ -1606,7 +1611,8 @@ def _meses_pagos(cur, id: str, menos: str = "") -> tuple[set[tuple[str, date]], 
     return {(id, mes) for mes, _ in linhas}, {mes for mes, gravado in linhas if gravado}
 
 
-def advance_billing_on_cursor(cur, sub: dict, transaction_id: str, dia: date, guarda_desfazer: bool = True) -> None:
+def advance_billing_on_cursor(cur, sub: dict, transaction_id: str, dia: date, guarda_desfazer: bool = True,
+                              vencimento: date | None = None) -> None:
     """Gravar qual vencimento foi pago e avançar o próximo, num cursor já aberto (sem commit).
 
     Mensal anda 1 mês e anual 1 ano, sempre a partir do vencimento atual (não de hoje), para não perder o dia em
@@ -1618,10 +1624,11 @@ def advance_billing_on_cursor(cur, sub: dict, transaction_id: str, dia: date, gu
         transaction_id: Lançamento do pagamento; é também o token do Desfazer.
         dia: Dia do pagamento. Com ele, `ciclo_e_proximo` decide o que foi quitado e se o vencimento anda.
         guarda_desfazer: False quando a tabela `nami_undo` ainda não existe; aí o vencimento sempre anda.
+        vencimento: Ver `ciclo_e_proximo`.
     """
     antes = sub.get("next_billing")
     if guarda_desfazer:
-        quitado, depois = ciclo_e_proximo(sub, dia, *_meses_pagos(cur, sub["id"], menos=transaction_id))
+        quitado, depois = ciclo_e_proximo(sub, dia, *_meses_pagos(cur, sub["id"], menos=transaction_id), vencimento)
         cur.execute("UPDATE transactions SET subscription_due = %s WHERE id = %s", (quitado, transaction_id))
         if depois == antes:
             # O vencimento fica onde está. O registro avisa o Desfazer que não há data para devolver.
@@ -1649,6 +1656,7 @@ def mark_subscription_paid(
     valor: float,
     data: str = "",
     conta: str = "",
+    vencimento: str = "",
 ) -> dict:
     """Confirma o pagamento de uma recorrência (spec 044, User Story 2) — atômico.
 
@@ -1662,11 +1670,18 @@ def mark_subscription_paid(
         valor: Valor real pago em reais.
         data: Data do pagamento AAAA-MM-DD (padrão: hoje).
         conta: Conta/cartão de pagamento — vazio usa o pagador já cadastrado na recorrência.
+        vencimento: Vencimento AAAA-MM-DD que "A pagar" mostrou. Com ele, um mês já pago não é lançado de novo.
 
     Returns:
-        {"status": "ok", "transaction_id": ...} ou {"status": "error", "message": ...}.
+        {"status": "ok", "transaction_id": ...}, com "already": true se já estava pago, ou {"status": "error", "message": ...}.
     """
-    return pay_subscription(id, valor, data, conta)
+    try:
+        due = date.fromisoformat(vencimento) if vencimento else None
+    except ValueError:
+        return {"status": "error", "message": f"Vencimento inválido: '{vencimento}'"}
+    if due and abs((due - _today_date()).days) > 366:
+        return {"status": "error", "message": "Esse vencimento está longe demais. Confira a data."}
+    return pay_subscription(id, valor, data, conta, vencimento=due)
 
 
 def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, vencimento: date | None = None,
@@ -1725,7 +1740,7 @@ def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, 
                             "DATE_TRUNC('month', CASE WHEN %s THEN subscription_due ELSE COALESCE(subscription_due, data) END) "
                             "= DATE_TRUNC('month', %s::date) ORDER BY created_at DESC LIMIT 1", (id, so_com_vencimento, vencimento))
                         if pago := cur.fetchone():
-                            return {"status": "ok", "already": True, "transaction_id": pago[0], "source": pago[1]}
+                            return {"status": "ok", "already": True, "message": "Já estava pago", "transaction_id": pago[0], "source": pago[1]}
                 # Pagador: usa o `conta` explícito se informado (resolve como conta
                 # bancária); senão, reaproveita o pagador já cadastrado na recorrência —
                 # que pode ser conta OU cartão (account_id/card_id mutuamente exclusivos,
@@ -1753,7 +1768,7 @@ def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, 
                 if tx.get("status") != "ok":
                     raise ValueError(tx.get("message", "Erro ao lançar despesa"))
 
-                advance_billing_on_cursor(cur, sub, tx["id"], date.fromisoformat(tx_date), guarda_desfazer)
+                advance_billing_on_cursor(cur, sub, tx["id"], date.fromisoformat(tx_date), guarda_desfazer, vencimento)
                 if vencimento:
                     cur.execute("SELECT subscription_due FROM transactions WHERE id = %s", (tx["id"],))
                     quitado = cur.fetchone()[0]

@@ -31,6 +31,7 @@ import psycopg2.extras
 from agents.nami import drive_boletos
 from agents.nami.bank_parse import VALOR_MAXIMO
 from agents.nami.boleto import e_de_saude, sugere_saude
+from agents.nami.recomeco import antes_do_recomeco, ler_recomeco
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _touch_calendar
 from agents.nami.tools_entradas import (
@@ -147,10 +148,12 @@ def list_boletos(status: str = "pending", limit: int = 3) -> dict:
     if status not in ("pending", "accepted", "ignored"):
         return erro("invalid", "Escolha pending, accepted ou ignored.")
     with cursor_dict() as cur:
+        desde = ler_recomeco(cur)   # antes da busca: o cursor guarda só o resultado da última consulta
         # Aceito que já foi pago, ou venceu há mais de um mês, não ajuda mais ninguém: sai da lista (o registro continua).
         cur.execute(_SELECT + "WHERE b.status = %s AND (b.status <> 'accepted' OR (b.pago_por IS NULL AND b.vencimento >= %s)) ORDER BY b.vencimento NULLS LAST, b.created_at, b.id",
                     (status, _agora().date() - timedelta(days=DIAS_GUARDADO)))
-        linhas = cur.fetchall()
+        # O que o dono já ignorou é só registro; o resto é cobrança, e ela segue a regra única do recomeço.
+        linhas = [b for b in cur.fetchall() if status == "ignored" or not b["vencimento"] or not antes_do_recomeco(b["vencimento"], desde)]
     return {"status": "ok", "items": [_item(b) for b in linhas[:max(1, min(int(limit), 50))]], "total": len(linhas),
             "drive_ligado": drive_boletos.ligado()}
 

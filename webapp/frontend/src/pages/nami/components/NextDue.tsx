@@ -3,12 +3,13 @@
 
 import { useRef, useState } from 'react'
 import { fmtRelative } from '../../../design/core/format'
+import { toast } from '../../../design/headless/toast'
 import { Button, SectionHeader } from '../../../design'
 import { useNami } from '../context'
 import { friendly } from '../lib/errors'
 import { useReturnFocus } from '../lib/useReturnFocus'
 import { useTapLock } from '../lib/useTapLock'
-import { payRequestOf } from '../lib/pay'
+import { ALREADY_PAID, payRequestOf } from '../lib/pay'
 import { namiApi } from '../namiApi'
 import type { PlanPayable } from '../types'
 import { Word } from './Word'
@@ -36,16 +37,17 @@ export function NextDue({ item, itemKey, today, stale, asked, onTouch, onPaid }:
     onTouch()
     try {
       if (loan) {
-        await nami.payDebt({ tipo: 'emprestimo', debt_id: item.id, valor: item.valor, data: today }, item.name)
+        await nami.payDebt({ tipo: 'emprestimo', debt_id: item.id, valor: item.valor, data: today, vencimento: item.due }, item.name)
         onPaid()
         goFocus(() => box.current, box.current)
         return
       }
-      const r = await namiApi.paySubscription(item.id, { valor: item.valor, data: today })
+      const r = await namiApi.paySubscription(item.id, { valor: item.valor, data: today, vencimento: item.due })
       onPaid()
       // O foco vai para o cartão, não para o botão: assim a próxima conta é lida antes de poder ser paga.
       goFocus(() => box.current, box.current)
-      nami.offerUndo(`Pago: ${item.name}`, { type: 'pay', id: item.id, transactionId: r.transaction_id })
+      if (r.already) toast(ALREADY_PAID)
+      else nami.offerUndo(`Pago: ${item.name}`, { type: 'pay', id: item.id, transactionId: r.transaction_id })
       nami.reload()
     } catch (e) {
       goFocus(() => payButton.current?.querySelector('button'))

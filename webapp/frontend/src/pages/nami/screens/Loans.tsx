@@ -36,7 +36,7 @@ function BankLoans() {
 
   // Registra a próxima parcela; o servidor lança a despesa e atualiza o saldo devedor, então basta recarregar.
   const payInstallment = async (l: BankLoan) => {
-    try { await nami.payDebt({ tipo: 'emprestimo', debt_id: l.id, valor: l.valor_parcela }, l.name) }
+    try { await nami.payDebt({ tipo: 'emprestimo', debt_id: l.id, valor: l.valor_parcela, vencimento: l.proximo_vencimento ?? undefined }, l.name) }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível registrar a parcela.', { tone: 'error' }) }
   }
 

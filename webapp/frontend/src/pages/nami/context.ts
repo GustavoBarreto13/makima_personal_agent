@@ -25,9 +25,9 @@ export interface DebtCheer { name: string; freed: number; next: NextDebt | null 
 
 /** Pedido de pagamento: conta fixa/assinatura (confirmar valor real), fatura de cartão ou parte do mês de uma dívida. */
 export type PayRequest =
-  | { kind: 'conta' | 'assinatura' | 'renda'; id: string; name: string; valor: number; /** Vencimento atual: permite desfazer o "Pular este mês". */ due?: string }
+  | { kind: 'conta' | 'assinatura' | 'renda'; id: string; name: string; valor: number; /** Vencimento atual: permite desfazer o "Pular este mês". */ due?: string; /** O vencimento mostrado, que é o que se paga. */ vencimento?: string }
   | { kind: 'fatura'; cardId: string; name: string; valor: number; invoice?: string }
-  | { kind: 'divida'; tipo: PayDebtBody['tipo']; id: string; name: string; valor: number }
+  | { kind: 'divida'; tipo: PayDebtBody['tipo']; id: string; name: string; valor: number; vencimento?: string }
 
 export interface NamiCtx {
   accounts: Account[]

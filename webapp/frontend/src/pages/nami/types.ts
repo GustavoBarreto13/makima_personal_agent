@@ -110,6 +110,8 @@ export type RecurringKind = 'assinatura' | 'conta_fixa' | 'renda'
 /** Uma recorrência (assinatura ou conta fixa) enriquecida com o status do mês. */
 export interface RecurringStatusItem extends Subscription {
   cycle_status: 'paga' | 'pendente' | 'atrasada' | 'agendada'
+  /** O vencimento deste ciclo. `next_billing` pode ser de um mês que ficou para trás. */
+  vence?: string | null
   /** Só quando a conta deste mês chegou com outro valor: aí `valor` é o deste mês e este é o de sempre. */
   valor_cadastrado?: number
 }
@@ -158,6 +160,7 @@ export interface BankLoan {
   notes?: string
   saldo_devedor: number            // calculado pelo backend
   parcelas_restantes: number       // calculado pelo backend
+  proximo_vencimento?: string | null  // a parcela que "Paguei" quita
 }
 
 /** Item da prioridade de quitação (GET /loans/priority) — empréstimo OU cartão. */
@@ -492,7 +495,9 @@ export interface Debt {
   valor_por_mes: number
   taxa_juros_mensal: number
   taxa_estimada: boolean
-  situacao: 'atrasada' | 'parcelada' | 'em_dia' | 'desconto_folha' | 'sem_data'
+  situacao: 'atrasada' | 'antes_do_recomeco' | 'parcelada' | 'em_dia' | 'desconto_folha' | 'sem_data'
+  /** Venceu antes de "Recomeçar de hoje": ninguém cobra, mas dá para pagar de propósito. */
+  parcela_antiga?: { vencimento: string; valor: number } | null
   atrasada: boolean
   dias_atraso: number
   data_termino?: string | null          // AAAA-MM
@@ -569,8 +574,8 @@ export interface DebtPlanOptions {
 /** Corpo do POST /debts/plan. */
 export interface SaveDebtPlanBody { ritmo: DebtPace; ordem: DebtOrder; extra_mensal?: number; gasto_dia_a_dia?: number }
 /** Corpo do POST /debts/plan/pay. `emprestimo_extra` = além da parcela normal. */
-export interface PayDebtBody { tipo: DebtKind | 'emprestimo_extra'; debt_id: string; valor?: number; data?: string; from_account?: string; lanca_despesa?: boolean }
-export interface PayDebtResult { undo_token: string; quitou?: boolean; valor_liberado_mensal?: number; proxima_divida?: NextDebt | null }
+export interface PayDebtBody { tipo: DebtKind | 'emprestimo_extra'; debt_id: string; valor?: number; data?: string; from_account?: string; lanca_despesa?: boolean; /** O vencimento que a tela mostrou: se já foi pago, o servidor avisa em vez de lançar de novo. */ vencimento?: string }
+export interface PayDebtResult { /** Já estava pago: nada foi lançado e não há o que desfazer. */ already?: boolean; undo_token: string; quitou?: boolean; valor_liberado_mensal?: number; proxima_divida?: NextDebt | null }
 
 /** POST /debts/renegotiation/compare */
 export interface RenegotiationResult {

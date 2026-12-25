@@ -190,6 +190,21 @@ describe('Próximo vencimento, detalhes e recomeço', () => {
   const internet = { kind: 'conta', id: 's1', name: 'Internet', valor: 97, due: '2026-10-05', status: 'pendente' }
   const luz = { ...internet, id: 's2', name: 'Luz' }
 
+  it('conta já paga pelo aviso, com esta tela aberta há tempo: avisa com calma, atualiza e não oferece Desfazer', async () => {
+    const carro = { ...luz, kind: 'emprestimo', id: 'l9', name: 'Carro' }
+    plan({ a_pagar: [internet, carro] })
+    api.paySubscription.mockImplementationOnce(async () => { plan({ a_pagar: [carro] }); return { status: 'ok', transaction_id: 'tx-9', already: true } })
+    api.payDebt.mockImplementationOnce(async () => { plan({ a_pagar: [] }); return { status: 'ok', already: true } })
+    const user = userEvent.setup(); mount()
+    await user.click(await button('Paguei: Internet'))
+    expect(await screen.findByText('Já estava pago')).toBeTruthy()
+    await new Promise((r) => setTimeout(r, 450))   // a tela ignora toques enquanto as contas mudam de lugar
+    await user.click(await button('Paguei: Carro'))
+    await waitFor(() => expect(api.payDebt).toHaveBeenCalledWith(expect.objectContaining({ debt_id: 'l9', vencimento: '2026-10-05' })))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Paguei: Carro' })).toBeNull())
+    expect(screen.queryByRole('button', { name: /^Desfazer/ })).toBeNull()
+  })
+
   it('"Paguei" lança num toque, mostra a próxima conta e desfaz', async () => {
     plan({ a_pagar: [internet, luz] })
     api.paySubscription.mockImplementationOnce(async () => { plan({ a_pagar: [luz] }); return { status: 'ok', transaction_id: 'tx-9' } })
@@ -199,7 +214,7 @@ describe('Próximo vencimento, detalhes e recomeço', () => {
     await user.dblClick(await button('Paguei: Internet'))
     await button('Paguei: Luz')
     release()
-    expect(api.paySubscription).toHaveBeenCalledExactlyOnceWith('s1', { valor: 97, data: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+    expect(api.paySubscription).toHaveBeenCalledExactlyOnceWith('s1', { valor: 97, data: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), vencimento: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
     await user.click(await button('Desfazer'))
     await waitFor(() => expect(api.undoPaySubscription).toHaveBeenCalledWith('s1', 'tx-9'))
   })

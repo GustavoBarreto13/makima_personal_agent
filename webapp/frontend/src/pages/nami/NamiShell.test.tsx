@@ -251,7 +251,7 @@ describe('pagar', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Confirmar Internet' })
     await user.click(within(dialog).getByRole('button', { name: 'Confirmar' }))
     await waitFor(() => expect(api.paySubscription).toHaveBeenCalledTimes(1))
-    expect(api.paySubscription).toHaveBeenCalledWith('s1', { valor: 119.9, data: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), conta: undefined })
+    expect(api.paySubscription).toHaveBeenCalledWith('s1', { valor: 119.9, data: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), conta: undefined, vencimento: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
   })
 
   it('"Pular este mês" não lança despesa', async () => {

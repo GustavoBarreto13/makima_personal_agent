@@ -29,6 +29,7 @@ import math
 import psycopg2
 
 from agents.db import run_select
+from agents.nami.recomeco import antes_do_recomeco
 from agents.nami.goal_math import dinheiro, repartir_reserva
 from agents.nami.schema import sem_banco
 from agents.nami.tools import (
@@ -232,8 +233,7 @@ def _a_pagar(
             })
 
     # Depois de "Recomeçar de hoje", o que venceu antes não volta para cobrar (FR-022).
-    if since:
-        out = [a for a in out if a["due"] >= since.isoformat()]
+    out = [a for a in out if not antes_do_recomeco(date.fromisoformat(a["due"]), since)]
     # Mais urgente primeiro (a data ISO ordena como texto); nome desempata.
     return sorted(out, key=lambda x: (x["due"], x["name"]))
 

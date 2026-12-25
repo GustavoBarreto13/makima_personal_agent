@@ -23,6 +23,7 @@ from agents.nami.debt_math import mensagem_celebracao_quitacao
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import _resolve_account, _today, _today_date, _touch_calendar, create_transaction_on_cursor
 from agents.nami.tools_credit_cards import _add_months, _clamp_day
+from agents.nami.tools_loans import JA_PAGO
 
 # Direções aceitas: "lent" = eu emprestei a alguém; "borrowed" = alguém me emprestou.
 DIRECTIONS_VALIDAS = {"lent", "borrowed"}
@@ -335,6 +336,13 @@ def update_personal_loan(
     return {"status": "ok", "message": "Empréstimo atualizado"}
 
 
+def _pago_no_mes(cur: Any, id: str, meses: set[str]) -> bool:
+    """Dizer se a dívida com a pessoa já recebeu algum pagamento num destes meses (``AAAA-MM``)"""
+    cur.execute("SELECT 1 FROM nami_debt_plan_months m, jsonb_array_elements(m.pagamentos) p WHERE m.month = ANY(%s) "
+                "AND p->>'debt_id' = %s AND COALESCE((p->>'ativo')::boolean, TRUE) LIMIT 1", (list(meses), id))
+    return cur.fetchone() is not None
+
+
 def register_personal_loan_payment_on_cursor(
     cur: Any,
     id: str,
@@ -342,6 +350,7 @@ def register_personal_loan_payment_on_cursor(
     data: str = "",
     lanca_despesa: bool = False,
     conta: str = "",
+    vencimento: date | None = None,
 ) -> dict:
     """Registrar pagamento de parcela/parte de dívida com pessoa no cursor aberto (atômico).
 
@@ -357,6 +366,7 @@ def register_personal_loan_payment_on_cursor(
         data: Data do pagamento ``AAAA-MM-DD`` (vazio = hoje em São Paulo).
         lanca_despesa: Se True, cria Despesa em ``transactions``.
         conta: Conta bancária (quando ``lanca_despesa=True``).
+        vencimento: O vencimento que a tela mostrou. Se já houve pagamento nesse mês, devolve ``already: True`` e não lança.
 
     Returns:
         Dicionário com progresso, saldo restante, ``undo_token``, ``quitou`` e ``celebracao``.
@@ -368,6 +378,9 @@ def register_personal_loan_payment_on_cursor(
     loan = cur.fetchone()
     if not loan:
         return erro("not_found", f"Empréstimo não encontrado: {id}")
+    if vencimento and (loan["status"] == "quitado" or _pago_no_mes(cur, id, {vencimento.isoformat()[:7], (data or _today())[:7]})):
+        # É a mesma pergunta de "A pagar": quem já recebeu alguma parte no mês não aparece mais lá.
+        return {"status": "ok", "already": True, "message": JA_PAGO}
     if (loan.get("status") or "ativo") != "ativo":
         return erro("conflict", f"Empréstimo com {loan['person_name']} já está resolvido ou quitado")
 
