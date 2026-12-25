@@ -161,9 +161,9 @@ def _load_task(task_id: int) -> dict | None:
                -- Marca `privada` (spec 092), da tarefa ou de qualquer tarefa acima dela. Lida por `to_jsonb` para o
                -- espelho continuar funcionando num banco que ainda não tem a coluna.
                EXISTS (WITH RECURSIVE acima AS (
-                           SELECT a.id, a.parent_id, to_jsonb(a) AS linha, 0 AS nivel FROM tasks a WHERE a.id = t.id
+                           SELECT to_jsonb(a) AS linha, 0 AS nivel FROM tasks a WHERE a.id = t.id
                            UNION ALL
-                           SELECT a.id, a.parent_id, to_jsonb(a), c.nivel + 1 FROM tasks a JOIN acima c ON a.id = c.parent_id WHERE c.nivel < 14)
+                           SELECT to_jsonb(a), c.nivel + 1 FROM tasks a JOIN acima c ON a.id = (c.linha->>'parent_id')::bigint WHERE c.nivel < 14)
                        SELECT 1 FROM acima WHERE (linha->>'privada')::boolean) AS privada
         FROM tasks t
         LEFT JOIN task_projects p ON p.id = t.project_id
