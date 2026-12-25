@@ -367,6 +367,7 @@ CREATE TABLE IF NOT EXISTS nami_comprovantes (
     transaction_id TEXT,                       -- ou lançamento digitado a que se refere
     criou          BOOLEAN NOT NULL DEFAULT FALSE,   -- foi ele que criou a pendência
     batch_id       TEXT,                       -- importação de que faz parte
+    outro          TEXT,                       -- quando não é gasto: "conta:<recorrência>" ou "boleto:<id>"
     data           DATE,
     valor          NUMERIC,
     merchant       TEXT,
